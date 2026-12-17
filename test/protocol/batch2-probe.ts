@@ -136,7 +136,7 @@ try {
       const g = h.quad.children[0].geometry.parameters; return Math.abs(g.width - 2) < 1e-6 && Math.abs(g.height - 1) < 0.01 && h.quad.children.length === 2; })`, 12000),
     await page(`const p = await import('/lib/realize/pictures.js'); const h = p._hung.get('moon'); return h ? { aspect: h.aspect, kids: h.quad?.children.length, g: h.quad?.children[0]?.geometry.parameters } : null;`));
   // a picture in a model's create (ported from picture-probe, 12-06): a create's comps reach the realizers only through
-  // the spawn's bag replay (models.js emitCompBag), as a late joiner's do; the held-load and pending paths are picture-note's
+  // the spawn's bag replay (models.js emitCompBag), as a late joiner's do; the held-load and pending paths are picture-realize's
   await empty("easel", [1.5, 0, -3], { model: "eidoverse/assets/models/corner_mug.glb", picture: { src: "eidoverse/assets/sky/moon_color_1k.jpg", width: 1, description: "the moon, on a mug" } });
   const picOf = (id: string) => `const { entities } = await import('/lib/world.js'), p = await import('/lib/realize/pictures.js'); const root = entities.get('${id}'), h = p._hung.get('${id}');
     let mat = null, quads = 0; h?.quad?.traverse((o) => { if (o.isMesh && !mat) mat = o.material; }); root?.traverse((o) => { if (o.userData?.pictureQuad) quads++; });

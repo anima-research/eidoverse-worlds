@@ -1290,11 +1290,6 @@ button.keybtn:active { box-shadow: inset 0 1px 3px rgb(0 0 0 / .6); }
 /* alt held = every frame is grabbable, and says so */
 body.altgrab .frame { cursor: grab; }
 body.altgrab .frame:active { cursor: grabbing; }
-/* scene-tree selection: text brightens toward the accent, same selected-
-   speaks-accent grammar as tabs/heads/dock */
-.sg-row.sel { background: rgb(255 255 255 / .06); }
-.sg-row.sel .n b { color: color-mix(in srgb, var(--brand) 45%, var(--fg)); }
-.sg-row.sel .d { color: color-mix(in srgb, var(--brand) 25%, var(--dim)); }
 
 /* --------------------------------------------------------------- overlays */
 .scrim {

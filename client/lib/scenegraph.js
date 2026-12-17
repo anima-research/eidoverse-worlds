@@ -1,251 +1,32 @@
-import { THREE } from './core.js';
-import { CONFIG, bus } from './base.js';
+import { bus } from './base.js';
 import * as Sel from './edit/selection.js';
-import { entities, metaOf, bagOf, avatarMounts } from './world.js';
-import { compEntries } from '../../shared/protocol/view.js';
-import { editorsFor, commitEdit } from './edit/inspect.js';
-import { requestDebug, replica, net } from './net.js';
-import { inspects, perceivable } from '../../shared/protocol/perceive.js';
-import { sendOps, del } from './edit/writes.js';
+import { entities } from './world.js';
+import { commitEdit } from './edit/inspect.js';
+import { requestDebug, replica } from './net.js';
+import { sendOps, hasBuildRights } from './edit/writes.js';
 import * as OP from '../../shared/requests.js';
 import { state } from './state.js';
 import { offIn } from './realize/models_field.js';
-import { makeSection, flashHint, html } from './ui/ui.js';
+import { makeSection } from './ui/ui.js';
 import { logChat } from './ui/chat.js';
-import { myState } from './player/controller.js';
-import { kindHint } from '../../shared/hierarchy.js';
-import { modelWord } from '../../shared/eido.js';
 import { called } from './ui/plainwords.js';
 import { escapeHtml as esc } from './ui/markup.js';
 
-
-
-const _wp = new THREE.Vector3();
-
-let sceneApi = null;
-let sceneBody = null;
-let arming = null;
-
-function badgesFor(id) {
-  const out = [];
-  for (const [type, data] of compEntries(bagOf(id))) {
-    if (type === 'motion' || type.startsWith('motion:')) {
-      out.push(`${type}(${data?.type ?? '…'})`);
-    } else if (type === 'reactions') {
-      out.push(`${type}(${Object.keys(data ?? {}).join(',')})`);
-    } else out.push(type);
-  }
-  return out;
-}
-
-/** Is this thing in my Hierarchy? Without inspect (perceive.js), only what is in the room: the server sends such a viewer
- *  only that, and the proxies their body meets, which carry `hidden` or hang under a thing that does. Unknown rights
- *  (before the snapshot) read as yes: the server sent only what I may have. */
-const listed = (id) => { const p = net.myRights?.permissions;
-  if (!Array.isArray(p) || inspects({ can: Object.fromEntries(p.map((k) => [k, true])) })) return true;
-  return !replica.st?.entities?.[id] || perceivable(replica.st, id); };
-export function treeData() {
-  const kids = new Map();
-  const roots = [];
-  for (const [id, obj] of entities) {
-    if (!listed(id)) continue;
-    const p = obj?.userData?.mountedTo;
-    if (p && entities.has(p)) {
-      if (!kids.has(p)) kids.set(p, []);
-      kids.get(p).push(id);
-    } else roots.push(id);
-  }
-  const occupants = new Map();
-  for (const [oid, m] of avatarMounts) {
-    if (!occupants.has(m.to)) occupants.set(m.to, []);
-    occupants.get(m.to).push(oid);
-  }
-  return { roots, kids, occupants };
-}
-
-let editingComp = null;
-
-function paintScene(force = false) {
-  if (!sceneBody) return;
-  const selected = sceneSelected();
-  if (!force) {
-    if (editingComp != null) return;
-    const ae = document.activeElement;
-    if (sceneBody.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae?.tagName ?? '')) return;
-  }
-  const { roots, kids, occupants } = treeData();
-  const rows = [];
-  const row = (id, depth) => {
-    const short = kindHint(bagOf(id));
-    const badges = badgesFor(id);
-    const scripts = behaviorRows.filter((b) => b.attach === id).map((b) => `📜${b.id}`);
-    rows.push(`<div class="who-row sg-row${id === selected ? ' sel' : ''}" data-id="${esc(id)}" style="cursor:pointer;padding-left:${depth * 14}px">
-      <span class="n">${depth ? '└ ' : ''}<b>${esc(id)}</b> <span style="color:var(--dim)">${esc(short)}</span></span>
-      <span class="d">${esc([...badges, ...scripts].join(' · '))}</span></div>`);
-    for (const r of occupants.get(id) ?? []) {
-      rows.push(`<div class="who-row" style="padding-left:${(depth + 1) * 14}px"><span class="n">└ 🧍 ${esc(r)}</span></div>`);
-    }
-    for (const k of kids.get(id) ?? []) row(k, depth + 1);
-  };
-  for (const id of roots.sort()) row(id, 0);
-
-  let inspector = '';
-  let eds = [];
-  if (selected && entities.has(selected)) {
-    const obj = entities.get(selected);
-    const meta = metaOf(selected);
-    const bag = bagOf(selected);
-    const pos = obj ? obj.getWorldPosition(_wp) : null;
-    const isLight = !!obj?.userData?.empty && !!bag?.light && bag.light.kind !== 'spot';
-
-    let transform = '';
-    if (obj) {
-      const n2 = (v) => Number(v.toFixed(2));
-      const locked = !!bag?.lock;
-      const cell = (f, v, step) => `<input type="number" data-tf="${f}" value="${v}" step="${step}" style="width:4.5em">`;
-      transform = `<div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:4px 0">
-        <span style="color:var(--dim)">${locked ? '🔒 ' : ''}${obj.userData.mountedTo ? 'local ' : ''}pos</span>
-        ${cell('x', n2(obj.position.x), 0.1)}${cell('y', n2(obj.position.y), 0.1)}${cell('z', n2(obj.position.z), 0.1)}
-        ${isLight ? '' : `<span style="color:var(--dim)">yaw°</span>${cell('yaw', Math.round(obj.rotation.y * 180 / Math.PI), 5)}
-        <span style="color:var(--dim)">scale</span>${cell('scale', n2(obj.scale?.x ?? 1), 0.05)}`}
-      </div>`;
-    }
-
-    const target = selected;
-    eds = editorsFor({ id: selected, obj, meta, bag, esc,
-      commit: (component, value) => sendOps([value == null ? OP.unset(target, component) : OP.set(target, component, value)], { what: `${component} on ${target}` }) });
-
-    const compRows = compEntries(bag).map(([type, data]) => {
-      if (editingComp === type) {
-        return `<div style="margin:2px 0"><b>${esc(type)}</b>
-          <textarea data-ce="json" spellcheck="false" style="width:100%;height:90px;font-size:11px;font-family:inherit">${esc(JSON.stringify(data, null, 1))}</textarea>
-          <div style="display:flex;gap:6px"><button data-ce="apply">apply</button><button data-ce="cancel">cancel</button></div></div>`;
-      }
-      return `<div style="display:flex;gap:6px;align-items:center">
-        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${esc(type)}</b> <span style="color:var(--dim);font-size:11px">${esc(JSON.stringify(data).slice(0, 60))}</span></span>
-        <button data-ce-edit="${esc(type)}" title="edit as JSON">✎</button>
-        <button data-ce-del="${esc(type)}" title="remove component">✕</button></div>`;
-    });
-    const newComp = editingComp === true
-      ? `<div style="margin:2px 0"><input data-ce="newtype" placeholder="type (e.g. sockets, recipe…)" style="width:14em">
-          <textarea data-ce="json" spellcheck="false" style="width:100%;height:90px;font-size:11px;font-family:inherit">{
-}</textarea>
-          <div style="display:flex;gap:6px"><button data-ce="apply">apply</button><button data-ce="cancel">cancel</button></div></div>`
-      : `<div><button data-ce-add title="attach a component — any type folds, evaluators give known ones behavior">+ component</button></div>`;
-
-    inspector = `<div style="border-top:1px solid var(--edge);margin-top:6px;padding-top:6px">
-      <div><b>${esc(selected)}</b> <span style="color:var(--dim)">${esc(meta?.model != null ? modelWord(meta.model) : '')}</span></div>
-      <div style="color:var(--dim)">${pos ? `at (${pos.x.toFixed(1)}, ${pos.y.toFixed(1)}, ${pos.z.toFixed(1)})` : 'loading'}${obj?.userData?.mountedTo ? ` · mounted on ${esc(obj.userData.mountedTo)}` : ''}</div>
-      ${transform}
-      ${eds.map((e) => e.html).join('')}
-      ${compRows.join('')}${newComp}
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
-        <button data-act="find">find</button>
-        <button data-act="attach">${arming === selected ? 'click new parent…' : 'attach to…'}</button>
-        ${obj?.userData?.mountedTo ? '<button data-act="detach">detach</button>' : ''}
-        <button data-act="remove">remove</button>
-      </div></div>`;
-  }
-  sceneBody.innerHTML = `<div class="stack" style="max-height:200px;overflow:auto">${rows.join('') || '<div style="color:var(--dim)">nothing placed yet</div>'}</div>${inspector}`;
-
-  for (const el of sceneBody.querySelectorAll('.sg-row')) {
-    el.onclick = () => {
-      const id = el.dataset.id;
-      if (arming && arming !== id) { doAttach(arming, id); arming = null; return; }
-      arming = null;
-      editingComp = null;
-      if (id === selected) Sel.clear(); else Sel.set([id]);
-    };
-  }
-  sceneBody.querySelector('[data-act="find"]')?.addEventListener('click', () => {
-    const obj = entities.get(selected);
-    if (!obj) return;
-    const p = obj.getWorldPosition(_wp);
-    flashHint(html`<b>${selected}</b> is ${p.distanceTo(myState.pos).toFixed(0)}m away at (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`, 5000);
-  });
-  sceneBody.querySelector('[data-act="attach"]')?.addEventListener('click', () => {
-    arming = arming === selected ? null : selected;
-    flashHint(arming ? 'now click the row of its new parent' : 'attach cancelled', 4000);
-    paintScene();
-  });
-  for (const e of eds) { try { e.wire(sceneBody); } catch { } }
-
-  for (const el of sceneBody.querySelectorAll('[data-tf]')) {
-    el.addEventListener('change', () => {
-      const f = el.dataset.tf, v = Number(el.value), id = selected;
-      if (Number.isNaN(v)) return;
-      const cur = state.st.entities?.[id] ?? {};
-      const axis = ['x', 'y', 'z'].indexOf(f);
-      let patch;
-      if (axis >= 0) { const pos = Array.isArray(cur.pos) && cur.pos.length === 3 ? [...cur.pos] : [0, 0, 0]; pos[axis] = v; patch = { pos }; }
-      else if (f === 'yaw') patch = { yaw: v * Math.PI / 180 };
-      else if (f === 'scale') patch = { scale: v };
-      else return;
-      sendOps([OP.setTransform(cur, id, patch)], { what: `move ${id}` });
-    });
-  }
-
-  for (const b of sceneBody.querySelectorAll('[data-ce-edit]')) {
-    b.onclick = () => { editingComp = b.dataset.ceEdit; paintScene(true); };
-  }
-  for (const b of sceneBody.querySelectorAll('[data-ce-del]')) {
-    b.onclick = () => { sendOps([OP.unset(selected, b.dataset.ceDel)], { what: `remove ${b.dataset.ceDel} from ${selected}` }); };
-  }
-  sceneBody.querySelector('[data-ce-add]')?.addEventListener('click', () => {
-    editingComp = true; paintScene(true);
-  });
-  sceneBody.querySelector('[data-ce="apply"]')?.addEventListener('click', () => {
-    const type = editingComp === true
-      ? (sceneBody.querySelector('[data-ce="newtype"]')?.value ?? '').trim()
-      : editingComp;
-    if (!type) { flashHint('component needs a type name', 4000); return; }
-    let data;
-    try { data = JSON.parse(sceneBody.querySelector('[data-ce="json"]').value); }
-    catch (err) { flashHint(`not valid JSON: ${err.message}`, 5000); return; }
-    sendOps([data == null ? OP.unset(selected, type) : OP.set(selected, type, data)], { what: `${type} on ${selected}` });
-    editingComp = null;
-    paintScene(true);
-  });
-  sceneBody.querySelector('[data-ce="cancel"]')?.addEventListener('click', () => {
-    editingComp = null; paintScene(true);
-  });
-
-  sceneBody.querySelector('[data-act="detach"]')?.addEventListener('click', () => doDetach(selected));
-  sceneBody.querySelector('[data-act="remove"]')?.addEventListener('click', () => {
-    del([selected]);
-    Sel.clear();
-  });
-}
+// The scene's shared selection and its parenting verbs, and the World panel's scripts tab. Things are read and edited in
+// one place, the Hierarchy and the Inspector (edit/panels.js). The World panel's older scene tab, a second inspector
+// with its own writes and no rights gate, is retired (#161).
 
 /** The selected thing's id, or null (edit/selection.js). */
 export const sceneSelected = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids[0] ?? null : null; };
-let editUI = false;
-bus.on('build-mode', (on) => { editUI = !!on; });
-/** Clear the inspector's selection (Esc, Edit ▸ deselect) — sceneSelect refuses a null id. */
+/** Clear the selection (Esc, Edit ▸ deselect) — sceneSelect refuses a null id. */
 export function sceneDeselect() {
   if (sceneSelected() == null) return;
-  arming = null; editingComp = null;
   Sel.clear();
 }
-/** World-click → panel: select the entity's row, open the scene section and scroll the row into view (build.js). */
+/** Select a thing (a world click, a Hierarchy row, a command). */
 export function sceneSelect(id) {
   if (id == null || (!entities.has(id) && !offIn(state.st.entities, id))) return;
-  arming = null;
-  editingComp = null;
-  if (!Sel.set([id])) followSelection(Sel.selection());
-}
-function followSelection({ ids, kind }) {
-  const id = kind === 'things' ? ids[0] ?? null : null;
-  if (!sceneApi) return;
-  if (id == null || editUI) { if (sceneApi.isOpen) paintScene(true); return; }
-  const reveal = () => {
-    paintScene(true);
-    sceneBody?.querySelector(`.sg-row[data-id="${CSS.escape(id)}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
-  };
-  const t = sceneApi.toggle(true);
-  reveal();
-  Promise.resolve(t).then(reveal).catch(() => {});
+  Sel.set([id]);
 }
 
 /** Attach, keeping the current world transform (glue, don't teleport); a named socket seats there instead. Also /mount. */
@@ -277,18 +58,14 @@ let pollTimer = null;
 let rosterMiss = null;
 let rosterAsked = 0, rosterShown = 0;
 
-const badgeSig = (rows) => rows.map((b) => `${b.attach ?? ''}\0${b.id}`).join('\n');
 async function refreshRoster() {
   const n = ++rosterAsked;
   let r = null, miss = null;
   try { r = await requestDebug({ scripts: true }); } catch (e) { miss = e.message; }
-  if (n < rosterShown) return false;
+  if (n < rosterShown) return;
   rosterShown = n; rosterMiss = miss;
-  if (!r) return false;
-  const next = (r.events ?? []).filter((e) => e.kind === 'script');
-  const changed = badgeSig(next) !== badgeSig(behaviorRows);
-  behaviorRows = next;
-  return changed;
+  if (!r) return;
+  behaviorRows = (r.events ?? []).filter((e) => e.kind === 'script');
 }
 
 let paintAsked = 0, paintShown = 0;
@@ -303,9 +80,7 @@ async function paintScripts() {
     consoleHtml = `<div style="border-top:1px solid var(--edge);margin-top:6px;padding-top:6px">
       <div><b>${esc(id)}</b> — <span style="color:${/^(active|asleep)/.test(String(d.status ?? '')) ? 'var(--ok, #7c9)' : 'var(--warn, #ea5)'}">${esc(d.status ?? '?')}</span></div>
       <pre style="max-height:150px;overflow:auto;margin:4px 0;font-size:11px;white-space:pre-wrap">${lines || (d.unread ? '(the log wasn\'t read)' : '(console empty — console.log() writes here)')}</pre>
-      <div style="display:flex;gap:6px">
-        <button data-act="unbind">remove</button>
-      </div></div>`;
+      ${hasBuildRights() ? '<div style="display:flex;gap:6px"><button data-act="unbind">remove</button></div>' : ''}</div>`;
   }
   if (n < paintShown || id !== watching) return;
   paintShown = n;
@@ -327,38 +102,22 @@ async function paintScripts() {
     const w = String(id); const i = w.indexOf('/');
     sendOps(w.startsWith('imported-behavior:') ? [OP.unset('@world', w)] : [OP.unset(w.slice(0, i), `script:${w.slice(i + 1)}`)], { what: `remove ${w}`, expect: false });
     watching = null;
-    setTimeout(async () => { await refreshRoster(); paintScripts(); paintScene(); }, 400);
+    setTimeout(async () => { await refreshRoster(); paintScripts(); }, 400);
   });
 }
 
 export function initSceneGraph() {
-  sceneApi = makeSection('🌳 scene', async (body) => {
-    sceneBody = body;
-    await refreshRoster();
-    paintScene();
-  }, { id: 'scene' });
-
   bus.on('hydrated', () => { if (replica.active && scriptsApi) { scriptsApi.remove(); scriptsApi = null; } });
+  bus.on('your-rights', () => { if (scriptsApi?.isOpen) paintScripts(); });
   scriptsApi = makeSection('📜 scripts', async (body) => {
     scriptsBody = body;
-    if (await refreshRoster() && sceneApi?.isOpen) paintScene();
+    await refreshRoster();
     await paintScripts();
     clearInterval(pollTimer);
     pollTimer = setInterval(async () => {
       if (!scriptsApi?.isOpen) { clearInterval(pollTimer); pollTimer = null; return; }
-      if (await refreshRoster() && sceneApi?.isOpen) paintScene();
+      await refreshRoster();
       await paintScripts();
     }, 2500);
   }, { id: 'scripts' });
-
-  let repaintQueued = false;
-  const repaint = () => {
-    if (repaintQueued || !sceneApi?.isOpen) return;
-    repaintQueued = true;
-    setTimeout(() => { repaintQueued = false; if (sceneApi?.isOpen) paintScene(); }, 300);
-  };
-  bus.on('entity', repaint);
-  bus.on('comp', repaint);
-  bus.on('mount', repaint);
-  bus.on('selection', followSelection);
 }

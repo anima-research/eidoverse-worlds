@@ -394,7 +394,9 @@ try {
     await page(`const n = await import('/lib/net.js'); n.net.myRights = { ...globalThis.__wasRights, role: 'basic', rank: 0, permissions: [] }; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); return true;`);
     check("V2 …and its Hierarchy lock icons can't be clicked", await waitFor(`${lockBtn(crate)}?.disabled === true`), await evalJson(`${lockBtn(crate)}?.outerHTML ?? null`));
     await page(`const n = await import('/lib/net.js'); n.net.myRights = globalThis.__wasRights; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); return true;`);
-    check("V3 an owner's are clickable again", await waitFor(`${lockBtn(crate)}?.disabled === false`)); }
+    check("V3 an owner's are clickable again", await waitFor(`${lockBtn(crate)}?.disabled === false`));
+    // the demotion closed builder mode (build.js: rights that end while building close builder mode)
+    await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`); }
 
   // ---- F: the mesh drag of a mounted child moves it in the world's frame (the old frame bug) ----
   // A low plinth (below eye level, so its top is what the pointer meets), turned 90° and scaled 0.6×, with a pebble

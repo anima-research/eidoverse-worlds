@@ -372,9 +372,9 @@ function fieldDOM(f, edit, ro = {}) {
           return many.length > 1 ? [{ k: 'resetsel', label: `reset the ${many.length} selected channels` }] : live.def !== undefined && live.value !== live.def && !live.disabled ? [{ k: 'reset', label: 'reset to default' }] : []; })()),
       ];
       contextMenu(e.clientX, e.clientY, items, (k) => {
-        if (k === 'copy') { fieldClip = { value: live.value }; try { navigator.clipboard?.writeText?.(typeof live.value === 'string' ? live.value : JSON.stringify(live.value)); } catch { } }
+        if (k === 'copy') { fieldClip = { value: live.value }; try { void navigator.clipboard?.writeText?.(typeof live.value === 'string' ? live.value : JSON.stringify(live.value))?.catch(() => { }); } catch { } }
         else if (k === 'paste') edit(live.k, fieldClip.value);
-        else if (k === 'path') { fieldClip = { value: live.path }; try { navigator.clipboard?.writeText?.(live.path); } catch { } }
+        else if (k === 'path') { fieldClip = { value: live.path }; try { void navigator.clipboard?.writeText?.(live.path)?.catch(() => { }); } catch { } }
         else if (k === 'reset') edit(live.k, live.def);
         else if (k === 'resetsel') void (async () => {
           for (const r of [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])]) {

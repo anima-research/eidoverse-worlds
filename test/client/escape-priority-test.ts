@@ -84,7 +84,7 @@ const overrides: Record<string, Record<string, unknown>> = {
     physicsApi: { mine: () => [] },
   },
   'ui/actions.js': { register() {} },
-  'edit/writes.js': { compsOf: () => ({}), revertPose() {}, hold: () => 1, holds: () => false, putBack() {}, sendOps() {} },
+  'edit/writes.js': { compsOf: () => ({}), revertPose() {}, hold: () => 1, holds: () => false, putBack() {}, sendOps() {}, hasBuildRights: () => true },
   'edit/inspect.js': { foldRecord: (id: string) => (entities.has(id) ? {} : null) },
 };
 const wanted = new Map<string, Set<string>>();

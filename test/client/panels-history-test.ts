@@ -32,7 +32,7 @@ const own: Record<string, Record<string, unknown>> = {
   "../net.js": { sendRequest: (verb: string, args: any) => { asked.push({ verb, args }); return answer(args); }, replica: { st: { entities: {} } }, net: {}, requestDebug: async () => ({}) },
   "../ui/ui.js": { flashHint() {}, html: (s: TemplateStringsArray, ...v: unknown[]) => s.reduce((a, x, i) => a + x + (i < v.length ? String(v[i]) : ""), "") },
   "./selection.js": { selection: () => (selId ? { kind: "things", ids: [selId] } : { kind: "world", ids: [] }) },
-  "../scenegraph.js": { sceneSelected: () => selId, treeData: () => [], sceneSelect() {} },
+  "../scenegraph.js": { sceneSelected: () => selId, sceneSelect() {} },
   "../state.js": { state: { st: {} }, onWorldChange: () => () => {} },
   "../player/controller.js": { myState: { pos: new THREE.Vector3() }, frameOn() {} },
 };

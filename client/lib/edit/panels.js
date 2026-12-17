@@ -11,7 +11,7 @@ import { flashHint, html } from '../ui/ui.js';
 import { openGripEditor } from './gripedit.js';
 import { makeSchemaFrame, resolveDelta, resolveDeltaEach, getScrubFeel, setScrubFeel, SCRUB_SPEEDS } from './fieldpanels.js';
 import { registerXRPanel } from '../xr/xrpanels.js';
-import { treeData, sceneSelected, sceneSelect } from '../scenegraph.js';
+import { sceneSelected, sceneSelect } from '../scenegraph.js';
 const OCC_ROW = 'occupant:';
 import * as Sel from './selection.js';
 import { latestRead } from './latestread.js';
@@ -202,7 +202,11 @@ function badgesFor(id) {
 let claimsByOthers = {};
 bus.on('claims', (c) => { claimsByOthers = c ?? {}; repaintAll(); });
 function hierarchyFields() {
-  const { occupants } = treeData();
+  const occupants = new Map();
+  for (const [oid, m] of avatarMounts) {
+    if (!occupants.has(m.to)) occupants.set(m.to, []);
+    occupants.get(m.to).push(oid);
+  }
   const world = state.st.entities ?? {};
   const sel = sceneSelected();
   const q = filter.trim().toLowerCase();
@@ -690,7 +694,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
   if (action === 'myhide' && id && id !== WORLD_ID) { myHide(id); return; }
   if (action === 'copyid' && id) { const cid = selection().includes(Sel.active()) ? Sel.active() : id;
-    try { void navigator.clipboard?.writeText(String(cid)); flashHint(`copied its id: ${cid}`); } catch { } return; }
+    try { void navigator.clipboard?.writeText(String(cid))?.catch(() => { }); flashHint(`copied its id: ${cid}`); } catch { } return; }
   if (action === 'ed:grabbable.gripedit') { openGripEditor(id); return; }
   if (action === 'ed:home.sethere') { void Edits.setHomeHere([id]); return; }
   if (id === WORLD_ID && WORLD_PICKS[action]) { pickWorld(action, payload); repaintAll(); return; }
@@ -1136,7 +1140,7 @@ export function initEditPanels() {
     sceneSelect(child);
   });
   bus.on('disabled-changed', () => repaintAll());
-  bus.on('build-mode', (on) => { if (!on) { armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
+  bus.on('build-mode', (on) => { if (!on) { arming = null; armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
   setEditHooks({ casting: lightCasting });
   setRemoveHook(() => removeMany(removable()));
   bus.on('edit-find', () => findSelected());

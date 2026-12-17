@@ -39,11 +39,15 @@ export function writesOf(req) {
   return ops.filter((o) => o.verb === 'set').map((o) => [idOut(o.args.id), o.args.component]);
 }
 
-/** May this viewer lift a lock? By the build permission (rights with no permissions list, from an older server: the
- *  owner only). The authority decides either way; this
+/** Does `r` carry both `build` and `inspect` (PROTOCOL §7: you cannot change what you cannot inspect)?
+ *  Rights with no permissions list (older server) fall back to owner. */
+export const hasBuildRights = (r = net.myRights) => (Array.isArray(r?.permissions)
+  ? r.permissions.includes('build') && r.permissions.includes('inspect')
+  : isOwner(r));
+
+/** May this viewer lift a lock? By build + inspect rights. The authority decides either way; this
  *  only chooses between the "Move anyway" dialog and the refusal. */
-export const mayLift = () => { const r = net.myRights; if (!r) return false;
-  return Array.isArray(r.permissions) ? r.permissions.includes('build') : isOwner(r); };
+export const mayLift = () => (net.myRights ? hasBuildRights(net.myRights) : false);
 
 /** Put a thing back where the log has it (a refused or cancelled gesture), and tell everyone who watched the drag. The
  *  sample ends the drag: the gesture is over, so it must not reopen a claim on anyone's screen. `only`: the pose's properties to put back, else every one. */

@@ -259,14 +259,14 @@ export const WIDGETS = {
   range: {
     dom(f, D) { const { row, setLabel, edit, el } = D;
       const { lo, hi, st, dp } = FACTS.range(f);
-      const sl = el('input', 'sp-range'); sl.type = 'range'; sl.min = lo; sl.max = hi; sl.step = st; sl.value = f.value ?? lo;
+      const sl = el('input', 'sp-range'); sl.type = 'range'; sl.min = lo; sl.max = hi; sl.step = st; sl.value = f.value ?? lo; sl.disabled = !!f.disabled;
       const out = el('span', 'sp-range-val', `${trimNum(+sl.value, dp)}${f.unit ?? ''}`);
       const paint = () => sl.style.setProperty('--p', `${((sl.value - lo) / (hi - lo || 1)) * 100}%`);
       paint();
       const face = () => { paint(); out.textContent = `${trimNum(+sl.value, dp)}${f.unit ?? ''}`; };
       sl.oninput = () => { face(); edit(f.k, +sl.value, null, { live: true }); };
       sl.onchange = () => { face(); edit(f.k, +sl.value); };
-      row.update = (nf) => { setLabel(nf); if (document.activeElement !== sl) { sl.value = nf.value ?? lo; face(); } };
+      row.update = (nf) => { setLabel(nf); sl.disabled = !!nf.disabled; if (document.activeElement !== sl) { sl.value = nf.value ?? lo; face(); } };
       row.append(sl, out);
     },
     legacy(f, P) { const { g, regions, C, font, pad, vx, width, rowH, y, roundRect } = P;
