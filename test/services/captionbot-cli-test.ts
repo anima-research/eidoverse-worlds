@@ -111,10 +111,10 @@ console.log('\nâ€” E. the spool goes after the lines are on it, before the end â
   // end's append is the first write to fail. A process stalled past those
   // 2 s misses the window (the end's row lands first), which says nothing
   // about the CLI, so that attempt is run again, up to three times. Retry
-  // ONLY on mechanical evidence of a missed window: both expected caption
-  // lines landed, the end row arrived >= 1500 ms after the last caption
-  // (proving the CLI did wait rather than skipping its 2 s delay), and the
-  // end row arrived before or during the swap.
+  // ONLY on mechanical evidence the product cannot produce: the test's own
+  // monotonic clock saw >= 1500 ms elapse between its last < 2 poll and the
+  // swap/kill (proving the test stalled rather than the CLI buffering or
+  // skipping its wait), plus both expected caption lines and waited() >= 1500 ms.
   const r = await S.retry('spool-swap', 'missed 2s end-of-session window', {
     max: 3,
     inconclusive: (x) => x.missedWindow,
@@ -122,7 +122,12 @@ console.log('\nâ€” E. the spool goes after the lines are on it, before the end â
     rmSync(spool, { recursive: true, force: true }); rmSync(`${spool}.lines`, { force: true });
     const proc = Bun.spawn([process.execPath, CLI], { env: envFor({ SPOOL: spool }), stdout: 'pipe', stderr: 'pipe' });
     // polled every 10 ms: the window is the CLI's 2 s
-    await tryUntil('The spool holds the rows for both caption lines.', () => parseRows(spool).length >= 2, { ms: 30_000, step: 10 });
+    let lastShort = performance.now();
+    await tryUntil('The spool holds the rows for both caption lines.', () => {
+      const n = parseRows(spool).length;
+      if (n < 2) lastShort = performance.now();
+      return n >= 2;
+    }, { ms: 30_000, step: 10 });
     const before = parseRows(spool);
     let swapped = false, renameLost = false;
     if (before.length === 2 && !before.some(isEndRow)) {
@@ -130,6 +135,7 @@ console.log('\nâ€” E. the spool goes after the lines are on it, before the end â
       renameSync(spool, `${spool}.lines`);
       try { renameSync(`${spool}.dir`, spool); swapped = true; } catch { renameLost = true; /* the end's row made a new file first: missed */ }
     } else proc.kill();
+    const testStalled = performance.now() - lastShort >= 1500;
     const code = await proc.exited;
     const out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
     const kept = swapped ? parseRows(`${spool}.lines`) : before;
@@ -137,7 +143,7 @@ console.log('\nâ€” E. the spool goes after the lines are on it, before the end â
     const endInKept = swapped && kept.length === 3 && hasBothLines(kept.filter(isCaptionRow)) && kept.some(isEndRow) && waited(kept);
     const recreated = renameLost ? parseRows(spool) : [];
     const endRecreated = renameLost && hasBothLines(before) && recreated.some(isEndRow) && waited([...before, ...recreated]);
-    const missedWindow = endInBefore || endInKept || endRecreated;
+    const missedWindow = testStalled && (endInBefore || endInKept || endRecreated);
     const caught = swapped && hasBothLines(kept);
     rmSync(`${spool}.dir`, { recursive: true, force: true });
     return { rows: before.length, kept, caught, missedWindow, code, out };
