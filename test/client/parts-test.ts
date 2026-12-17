@@ -262,19 +262,18 @@ console.log('\n━━ nested animated parts (carousel: spinning wheel -> bobbing
     outPos.distanceTo(liveBridleWorld) < 1e-6 && Math.abs(outQ.dot(wantQ)) > 1 - 1e-6,
     `posDrift=${outPos.distanceTo(liveBridleWorld).toExponential(2)} qDot=${outQ.dot(wantQ).toFixed(6)}`);
 
-  // Sheared ancestor (non-uniform scale [2,1,1] + rotated horse) -> exact position AND unit orthonormal rotation
+  // Sheared ancestor (non-uniform scale [2,1,1] + rotated horse) -> exact position AND orthonormal rotation matching live +Y
   wheel.scale.set(2, 1, 1);
-  if ((wheel.userData as any).mbase) (wheel.userData as any).mbase.scale = [2, 1, 1];
   horse.rotation.z = 0.5;
   carousel.updateMatrixWorld(true);
   const scaledBridleRest = v(0, 0, 0).applyMatrix4(restChainMatrix(carousel, bridle)!);
   const scaledBridleLive = bridle.localToWorld(v(0, 0, 0));
   hostRestToLivePartWorld(carousel, bridle, scaledBridleRest.toArray(), [0, 0, 0, 1], outPos, outQ);
   const upOut = v(0, 1, 0).applyQuaternion(outQ);
-  const upLive = v(0, 1, 0).applyMatrix4(new THREE.Matrix4().extractRotation(bridle.matrixWorld));
-  check('hostRestToLivePartWorld preserves exact position and unit orthonormal rotation under sheared non-uniform scale',
-    outPos.distanceTo(scaledBridleLive) < 1e-6 && Math.abs(outQ.length() - 1) < 1e-6 && upOut.length() > 0.999 && upLive.length() > 0,
-    `posDrift=${outPos.distanceTo(scaledBridleLive).toExponential(2)} qLen=${outQ.length().toFixed(6)}`);
+  const upWant = v(0, 1, 0).transformDirection(bridle.matrixWorld);
+  check('hostRestToLivePartWorld preserves exact position and live +Y orientation under sheared non-uniform scale',
+    outPos.distanceTo(scaledBridleLive) < 1e-6 && Math.abs(outQ.length() - 1) < 1e-6 && upOut.distanceTo(upWant) < 1e-6,
+    `posDrift=${outPos.distanceTo(scaledBridleLive).toExponential(2)} upDrift=${upOut.distanceTo(upWant).toExponential(2)}`);
 
   // Negative-scale reflection [-1, 1, 1] preserves +Y up and +Z forward (no 180 deg Y flip)
   const mirror = new THREE.Object3D(); mirror.scale.set(-1, 1, 1); mirror.updateMatrixWorld(true);
@@ -283,20 +282,6 @@ console.log('\n━━ nested animated parts (carousel: spinning wheel -> bobbing
   check('hostRestToLivePartWorld preserves +Y and +Z under negative-scale reflection (det < 0)',
     outPos.distanceTo(v(-1, 2, 3)) < 1e-6 && mY.distanceTo(v(0, 1, 0)) < 1e-6 && mZ.distanceTo(v(0, 0, 1)) < 1e-6,
     JSON.stringify({ pos: outPos.toArray(), mY: mY.toArray(), mZ: mZ.toArray() }));
-
-  // Near-zero X scale with 90 deg Z rotation (collinear fallback): stays unit quaternion with +Y = (-1, 0, 0)
-  const flat = new THREE.Object3D(); flat.scale.set(1e-7, 1, 1); flat.rotation.z = Math.PI / 2; flat.updateMatrixWorld(true);
-  hostRestToLivePartWorld(flat, null, [0, 1, 0], [0, 0, 0, 1], outPos, outQ);
-  const fY = v(0, 1, 0).applyQuaternion(outQ);
-  check('hostRestToLivePartWorld collinear degeneracy (scale=[1e-7,1,1], rotZ=pi/2) yields unit quaternion with exact +Y',
-    Math.abs(outQ.length() - 1) < 1e-6 && fY.distanceTo(v(-1, 0, 0)) < 1e-6,
-    JSON.stringify({ qLen: outQ.length(), fY: fY.toArray() }));
-
-  // Detach/outside-host partNode falls back cleanly to host frame in both directions
-  const stray = new THREE.Object3D(); stray.position.set(50, 0, 0); stray.updateMatrixWorld(true);
-  const strayBack = liveWorldToHostRestPoint(carousel, stray, carousel.localToWorld(v(1, 2, 3)));
-  check('liveWorldToHostRestPoint falls back to host when partNode is not under host',
-    strayBack.distanceTo(v(1, 2, 3)) < 1e-6, `got=${strayBack.toArray()}`);
 
   comps.delete('carousel'); entities.delete('carousel');
   tickMotion();

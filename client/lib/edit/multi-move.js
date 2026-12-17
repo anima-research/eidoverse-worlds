@@ -1,4 +1,5 @@
 import { THREE } from '../core.js';
+import { orthonormalTurn } from '../parts.js';
 import { entities, bagOf } from '../world.js';
 import { sendDrag } from '../net.js';
 import { reindexCollider } from '../colliders.js';
@@ -107,16 +108,8 @@ export function axesTurn(obj, out = new THREE.Quaternion()) {
   if (obj.parent) { obj.parent.updateWorldMatrix(true, false); _ax.copy(obj.parent.matrixWorld); } else _ax.identity();
   return turnOf(_ax.multiply(_ar.makeRotationFromQuaternion(obj.quaternion)), out);
 }
-/** The turn in a matrix's linear part, made orthonormal (z kept, then y, then x), so it is a unit quaternion even when a
- *  stretched carrier skews the axes. `.flipped` says the axes were left-handed (a mirror); x is flipped to right them. */
-function turnOf(m, out) {
-  m.extractBasis(_x, _y, _z);
-  const flipped = _x.dot(_v.crossVectors(_y, _z)) < 0;
-  _z.normalize(); _x.crossVectors(_y, _z).normalize(); _y.crossVectors(_z, _x);
-  out.setFromRotationMatrix(_ar.makeBasis(_x, _y, _z)).normalize();
-  out.flipped = flipped;
-  return out;
-}
+/** The turn in a matrix's linear part, made orthonormal (z kept, then y, then x; shared parts.js orthonormalTurn). */
+const turnOf = (m, out) => orthonormalTurn(m, out, 'z');
 /** A turn `d` read in a thing's handle axes (axesTurn), as a turn in its own axes. */
 export const localTurn = (d, flipped) => (flipped ? new THREE.Quaternion(d.x, -d.y, -d.z, d.w) : d.clone());
 const _ax = new THREE.Matrix4(), _ar = new THREE.Matrix4();

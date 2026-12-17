@@ -132,7 +132,7 @@ function partUnderHit(id, root, hitObj) {
 }
 
 const round3 = (n) => +n.toFixed(3);
-export function seatFromHit(id, root, hit) {
+function seatFromHit(id, root, hit) {
   const part = partUnderHit(id, root, hit.object);
   const partNode = part ? findPart(root, part) : null;
   const mp = liveWorldToHostRestPoint(root, partNode, hit.point, _saV);
@@ -203,10 +203,10 @@ export function updateSocketDrag() {
   if (!root) return;
   const hit = raycaster.intersectObject(root, true)[0];
   if (!hit) return;
-  const next = seatFromHit(seatSel.id, root, hit);
-  seatDrag.pending = next;
+  const { pos, part } = seatFromHit(seatSel.id, root, hit);
+  seatDrag.pending = { pos, part };
   const g = seatGizmos.get(seatSel.sock)?.g;
-  if (g) g.position.set(...next.pos);
+  if (g) g.position.set(...pos);
 }
 
 function commitSeatDrag() {

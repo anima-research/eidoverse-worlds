@@ -339,6 +339,9 @@ console.log('\nrealized lifecycle — four registries, one id, every seam\n');
   door('create', { id: 'cup', model: lib('cup'), components: { parent: { to: seat }, transform: { pos: [0, 0.1, 0] } } }); await settle(); drain();
   const cup = stub.entities.get('cup');
   check('cargo on the part socket rides inside it', cup?.parent === so, JSON.stringify({ parent: cup?.parent?.userData }));
+  door('set', { id: 'cup', component: 'transform', value: { pos: [0, 0.1, 0], scale: [3, 3, 3] } }); await settle(); drain();
+  check('a scale-only edit on a parented thing applies (sc in relKey)', Math.abs(cup.scale.x - 3) < 1e-6, JSON.stringify({ scale: cup.scale.toArray() }));
+  door('set', { id: 'cup', component: 'transform', value: { pos: [0, 0.1, 0], scale: [1, 1, 1] } }); await settle(); drain();
   // the swing swings (motion.js keeps the rest pose as mbase and turns the pivot): the seat and its cargo go with it
   pivot.userData.mbase = { pos: pivot.position.toArray(), quat: pivot.quaternion.toArray() };
   const before = wp(cup).clone();
