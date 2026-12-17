@@ -78,7 +78,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     const linesOf = (out: string) => ({ wall: out.split("\n").find((l: string) => l.includes("[wall-1]")) ?? "", trap: out.includes("trap-1") || out.includes("spike trap") });
     ag.myRights = { permissions: [] }; const basic = linesOf(ag.look());
     const inspBasic = await handleTool({ agent: ag } as any, "inspect", { id: "wall-1" });
-    ag.myRights = { permissions: ["build"] }; const builder = linesOf(ag.look());
+    ag.myRights = { permissions: ["build", "inspect"] }; const builder = linesOf(ag.look());
     check("without inspect, look leaves out a hidden thing, an edit lock, a walk-through collider and raw components, and the inspect tool is refused for a thing in view; a builder's look has them",
       inspBasic.isError === true && /inspect permission/.test(inspBasic.content?.[0]?.text ?? "") && !basic.trap && basic.wall && !/locked|walk-through|components:/.test(basic.wall) && builder.trap && /locked/.test(builder.wall) && /walk-through/.test(builder.wall) && /components:/.test(builder.wall), { basic, builder });
     ag.myRights = null; ag.replica = was;
@@ -100,7 +100,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
       x.entities.set(screen.id, structuredClone(screen)); (x.st.entities as any)[screen.id] = structuredClone(screen);
       x.entities.set(bare.id, structuredClone(bare)); (x.st.entities as any)[bare.id] = structuredClone(bare);
       x.request = async () => ({ ok: false });
-      x.myRights = { permissions: ["build"] };   // they inspect and edit: a builder's tools
+      x.myRights = { permissions: ["build", "inspect"] };   // they inspect and edit: a builder's tools
     }
     await a.ws.onmessage({ data: JSON.stringify({ type: "video-state", admitted: ["solstice"], states: [{ source: "solstice", state: "live", ageMs: 1000 }] }) });
     await b.ws.onmessage({ data: JSON.stringify({ type: "video-state", admitted: [], states: [{ source: "solstice", state: "offline", ageMs: 1000 }] }) });

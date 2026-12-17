@@ -183,7 +183,7 @@ const J = (v: unknown) => JSON.stringify(v);
 // ---- 4. picture-look (agent look() for picture component) ----
 {
   const GOOD = "eidoverse/assets/pictures/hearth_at_dusk.png";
-  const ag = new WorldAgent({ url: noWorldUrl(), name: "reader" }); ag.myRights = { permissions: ["build"] };   // written for a builder's full view (perceive.js)
+  const ag = new WorldAgent({ url: noWorldUrl(), name: "reader" }); ag.myRights = { permissions: ["build", "inspect"] };   // written for a builder's full view (perceive.js)
   const { seed, act } = agentOnDoor(ag, "picture");
   await seed({ console: { model: "store/8efae885a443a323.glb", pos: [1, 0, 1] } });
   const r1 = await act("set", { id: "console", component: "picture", value: { src: GOOD, description: "a print of the hearth at dusk" } }, { who: "antra" });
@@ -234,7 +234,7 @@ const J = (v: unknown) => JSON.stringify(v);
     (globalThis as any).WebSocket = FakeWS;
     let ag: any;
     try {
-      ag = new WorldAgent({ url: noWorldUrl(), name: "watcher", world: "skystamp" }); ag.myRights = { permissions: ["build"] };   // written for a builder's full view (perceive.js)
+      ag = new WorldAgent({ url: noWorldUrl(), name: "watcher", world: "skystamp" }); ag.myRights = { permissions: ["build", "inspect"] };   // written for a builder's full view (perceive.js)
       ag.connect().catch(() => {});
     } finally {
       (globalThis as any).WebSocket = RealWS;

@@ -29,7 +29,7 @@ const heard = (events: any[], n: number) => tryUntil(`${n} world-change events`,
 // The world is a scratch authority (test/harness/agent-scratch.ts), every write a door request at door time T0 (the coalescing
 // window is the agent's, not the door's); the agent takes the next view of its own fold after each, live or not.
 async function rig(name = "emitters", at: [number, number] = [0, 0]) {
-  const ag = new WorldAgent({ url: noWorldUrl(), name }); ag.myRights = { permissions: ["build"] };   // written for a builder's full view (perceive.js)
+  const ag = new WorldAgent({ url: noWorldUrl(), name }); ag.myRights = { permissions: ["build", "inspect"] };   // written for a builder's full view (perceive.js)
   ag.pos.x = at[0]; ag.pos.z = at[1];
   const events: any[] = [];
   ag.onEvent = (ev) => { if (ev.kind === "world-change") events.push(ev); };

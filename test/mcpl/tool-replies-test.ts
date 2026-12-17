@@ -15,7 +15,7 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
   ok(/position unknown/.test(head) && /vacate/.test(head) && /escape: true/.test(head) && !/\bsit\b/.test(head), "38 an unresolved seat's notice says vacate (escape if held), not sit", head); }
 
 // #62: look reads a disabled collider as walk-through; an enabled one still collides
-{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.myRights = { permissions: ["build"] };   // a builder's view (perceive.js)
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.myRights = { permissions: ["build", "inspect"] };   // a builder's view (perceive.js)
   ag.entities.set("off", { id: "off", model: "zz/crate.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1, collider: { shape: "box", enabled: false } });
   ag.entities.set("on", { id: "on", model: "zz/crate.glb", kind: "thing", pos: [2, 0, 2], yaw: 0, actor: "x", scale: 1, collider: { shape: "box" } });
   const L = ag.look(0).split("\n"), off = L.find((l: string) => l.includes("[off]")) ?? "", on = L.find((l: string) => l.includes("[on]")) ?? "";
@@ -286,7 +286,7 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     "27 an unanswered history read is an error that leaves the cursor where it was", { offline, r: textOf(r), cursor: ctx.cursor }); }
 
 // #291: a flight-recorder read that got no answer (not joined, or nothing within 8 s) is `failed`, and world_debug says so
-{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.myRights = { permissions: ["build"] };   // a builder's view (perceive.js)
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.myRights = { permissions: ["build", "inspect"] };   // a builder's view (perceive.js)
   const offline = await ag.worldDebug({ limit: 5 }), r = await handleTool(ctxOf(ag), "world_debug", {});
   const sent: any[] = [];
   ag.joined = true; ag.ws = { readyState: 1, send(x: string) { sent.push(JSON.parse(x)); } };
