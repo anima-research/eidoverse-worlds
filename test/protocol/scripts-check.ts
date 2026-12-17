@@ -74,7 +74,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["create needs scope.create", "authority/scripts.js", "if (!cap.create) refuse(\"scope\", `${cap.key} doesn't declare create: true`", "if (false) refuse(\"scope\", `${cap.key} doesn't declare create: true`", ["B22"]],
   ["created things stay in the subtree", "authority/gate.js", "if (cap?.kind === \"script\") for (const id of cap.made ?? []) if (s.entities[id] && !cap.ids.some(", "if (false) for (const id of cap.made ?? []) if (s.entities[id] && !cap.ids.some(", ["B22"]],
   ["a script's body effect meets consent", "authority/scriptrun.js", "const g = bodyGate(w, `script:${id}`, b.to, b.kind, { spec: b.spec, script: key, sponsor: sp.sponsor }); if (!g.ok) return mark(g.code, g.reason);", "const g = { ok: true, consent: \"standing\", deliver: () => {} };", ["C1"]],
-  ["the beat drains scripts", "authority/scriptrun.js", "checkpointSim(w);\n    drainAll(w);", "checkpointSim(w);\n    ;", ["E6"]],
+  ["the beat drains scripts", "authority/scriptrun.js", "budgeted as a request's are\n    drainAll(w);", "budgeted as a request's are\n    ;", ["E6"]],
   ["enter() restores the outer call's queues", "authority.js", "Object.assign(CTX, outer); w.changedQ = wq.changedQ; w.sayQ = wq.sayQ;", "Object.assign(CTX, outer); w.sayQ = wq.sayQ;", ["E5"]],
   ["a dry run meets the range too", "authority/scriptrun.js", "if (far) return mark(far.code,", "if (far && !dry) return mark(far.code,", ["C7"]],
   ["a script on @world has no place", "authority/scriptrun.js", "id === \"@world\" ? null : worldT(st, id)?.pos", "worldT(st, id)?.pos", ["C6"]],
@@ -151,6 +151,19 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a script on @world hears every use (world-level)", "authority/use.js", "out.push(activate(w, \"@world\", name,", "out.push(void (w, \"@world\", name,", ["WL1"]],
   ["a script on @world is the owner's to install", "authority/gate.js", "if (base === \"roles\") return \"grant\";\n  return \"owner\";", "if (base === \"roles\") return \"grant\";\n  return base === \"script\" ? \"thing\" : \"owner\";", ["WL2"]],
   ["a script set off by a reader without inspect runs under their view", "authority/scriptrun.js", "  if (!CTX.seen && !CTX.alias) return activateAs(w, id, name, ev);\n", "  return activateAs(w, id, name, ev);\n", ["PV1"]],
+  ["ruling 1: a re-run the auditor's host stopped is skipped", "scriptaudit.js", "else if (HOST_STOPS.has(fail))", "else if (false)", ["D5b"]],
+  ["r3: an act carrying `limits` is flagged, not skipped (C1)", "scriptaudit.js", "if (!lim.limits) { flags.push({ seq, check: \"limits\", why: lim.why }); return; }", "if (!lim.limits) { skipped.push({ seq, why: lim.why }); return; }", ["D5c"]],
+  ["r3: a `limits` field is never read past", "scriptaudit.js", "  if (b.limits !== undefined) return", "  if (false) return", ["D5c"]],
+  ["r3: an api with no row is flagged, not skipped", "scriptaudit.js", "{ limits: COUNTED_BY_API[api], api } : { why: `api ${JSON.stringify(api)} has no frozen counted limits here` };", "{ limits: COUNTED_BY_API[api], api } : { limits: COUNTED_BY_API[1], api: 1 };", ["D5c"]],
+  ["r3: sandbox isn't a host stop (C2)", "scriptaudit.js", "new Set([\"time\", \"unavailable\"])", "new Set([\"time\", \"unavailable\", \"sandbox\"])", ["D5c"]],
+  ["r4: an api is a whole number (SHOULD 2)", "scriptaudit.js", "Number.isInteger(api) && Object.hasOwn(", "Object.hasOwn(", ["D5c"]],
+  ["r4: only an absent api is api 1 (SHOULD 2)", "scriptaudit.js", "const api = b.api === undefined ? 1 : b.api;", "const api = b.api ?? 1;", ["D5c"]],
+  ["r4: a write's warnings give back the budget they ran out of (SHOULD 1)", "authority/followups.js", "    Object.assign(W, before);\n", "", ["E8"]],
+  ["a script's run is off the request's clock", "authority/scriptrun.js", "const res = offClock(() => w.scripts.run(", "const res = ((f) => f())(() => w.scripts.run(", ["E7"]],
+  ["the beat's cascades run on a request's budget", "authority/scriptrun.js", "    CTX.work = UP.workOf(w);", "    ", ["E6"]],
+  ["an inner time-out on a starved host is unavailable", "sandbox.js", "return h.finish(sv?.starved ? {", "return h.finish(false ? {", ["I8t"]],
+  ["r4: a starved inner time-out reads the CPU the process reports itself, on every OS (MUST 1)", "sandbox-child.js", "write({ done, cpu: cpu() });", "write({ done });", ["I8t"]],
+  ["a starved run isn't billed to its sponsor", "authority/scriptrun.js", "if (!dry && res.code !== \"unavailable\") {", "if (!dry) {", ["I8"]],
   ["CONTROL (no-op: must stay green)", "authority/scripts.js", "export const DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", "export const  DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", []],
 ];
 if (argv.includes("--mutants")) await runMutants("scripts-check", MUTANTS, {
@@ -194,6 +207,17 @@ function useSteady(s: any, actor: string, args: any, use = () => s.call(actor, "
 // and caps (B5, R5b, I5): on a slow host the product's clock stopped an innocent activation there ("failed time"), and that clock
 // is the I rows' subject, not theirs. Fuel and every cap still apply
 const UNHURRIED = SB?.SANDBOX ? { ...SB.SANDBOX, run: (x: any) => SB.SANDBOX.run({ ...x, limits: { ...x.limits, wallMs: 10_000 } }) } : undefined;
+// ruling 1 (12-16) rows: a host that ran an act past its api's fuel row, as no honest one can (D5b, D5c); what the request clock looks like to a script's run (E6, E7)
+const RAISED = SB?.SANDBOX ? { ...SB.SANDBOX, run: (x: any) => SB.SANDBOX.run({ ...x, limits: { ...x.limits, fuel: 600, wallMs: 10_000 } }) } : undefined;
+const CTXM = await import(TREE + "shared/protocol/authority/ctx.js");
+const SEEN: any[] = [], STOP = { pid: 0 };
+const CLOCKED = SB?.SANDBOX ? { ...SB.SANDBOX, run: (x: any) => { if (x.key !== "script:slow") SEEN.push({ key: x.key, left: CTXM.CTX.work.left, late: CTXM.clockMs() > CTXM.CTX.work.until });
+  const r = SB.SANDBOX.run(x); if (x.key === "script:slow") { const t = performance.now() + 1500; while (performance.now() < t); } return r; } } : undefined;   // a 1.5 s run, as slowDisk spins
+const HUNGRY = `let x = 0; for (let k = 0; k < 4e5; k++) x += k; world.set("self", "t/n", x);`;   // past 60 fuel ticks, well inside 600
+function hungry(s: any) { cast(s); s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
+  install(s, "bob", "box", "sum", onUse(HUNGRY), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
+  s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "sum" } } });
+  return useSteady(s, "vic", { id: "box", action: "go" }); }
 // the I rows' real-deadline bounds: each asserts what the run ended as (time, unavailable, killed) and that it came back; the
 // wall-clock bound only ends a hang, so it sits where a regression lands (a kill that never comes: the builtin's own seconds;
 // I3's warm wait outlasting its 3 s slow spares), not just above a healthy run (CI took 725, 837 and 1497 ms against 700 and 1000)
@@ -788,7 +812,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const after = useSteady(s, "vic", { id: "box", action: "idx" }); // the 4th failure in a row is still counted, never a hang (a starved run isn't a failure: asked again)
       const brief = (x: any) => ({ k: x.k, r: x.r, act: x.act, ms: x.ms, other: x.other, otherMs: x.otherMs, killed: /killed/.test(x.why ?? "") });
       return { fails: s.w().presence.scripts?.["box|idx"]?.fails, kills: SB.isolationStats().kills - k0, counted, after: st(s, after), starved: starved.map(brief), runs: runs.map(brief) }; },
-    good: (o) => o.runs.every((x: any) => x.r === "failed time" && x.killed && x.act !== null && x.act < BACK_MS && x.other && x.otherMs < BACK_MS) && o.starved.every((x: any) => x.act !== null && x.act < BACK_MS && x.other && x.otherMs < BACK_MS)
+    good: (o) => o.runs.every((x: any) => x.r === "failed time" && x.killed && x.act !== null && x.act < BACK_MS && x.other && x.otherMs < BACK_MS) && o.starved.every((x: any) => x.act === null && x.ms < BACK_MS && x.other && x.otherMs < BACK_MS)
       && o.kills >= 3 && o.counted.length >= 3 && o.counted.every((ms: number) => ms >= 250) && o.fails === 2 },
   { id: "I3", what: `isolation, back to back (duty opened, no spacing): scripts are killed faster than spare processes can start. Each use still ends as "time" or "unavailable", after the warm-process wait and the deadline (300 + 500 ms). No use waits out a spare's slow start (bound ${BACK_MS} ms)`, run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
@@ -800,8 +824,8 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const runs: string[] = []; let worst = 0, mismatch = 0;
       const each: (number | null)[] = [], whole: number[] = [], records: number[] = [];
       for (let i = 0; i < 6; i++) { const u = timedUse(s, "vic", { id: "box", action: "idx" }, 11000); const r = st(s, u.r);
-        each.push(u.act); whole.push(Math.round(u.ms)); records.push(u.runs); if (u.runs !== (["paused", "refused budget"].includes(r) ? 0 : 1)) mismatch++;
-        worst = Math.max(worst, u.act ?? 0); runs.push(r); }
+        each.push(u.act); whole.push(Math.round(u.ms)); records.push(u.runs); if (u.runs !== (["paused", "refused budget", "unavailable unavailable"].includes(r) ? 0 : 1)) mismatch++;
+        worst = Math.max(worst, u.act ?? (r === "unavailable unavailable" ? u.ms : 0)); runs.push(r); }
       delete process.env.EIDO_SANDBOX_TEST_DELAY; Bun.sleepSync(3300); // let the slow spares finish starting before the next case
       return { runs, worst, mismatch, records, each, whole }; },
     good: (o) => o.worst < BACK_MS && o.mismatch === 0 && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
@@ -818,11 +842,11 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
     good: (o) => o.ms < DUTY0.maxMs + 500 + 400 && o.rs.some((x: string) => /refused (busy|rate)/.test(x)) },
   { id: "I5", what: `review r2 #2: the authority's own work in a host call stays small. A script writes 32 times and then reads, on a world of 3000 things with big arrays. Its use reads the whole world at most ${I5_CEIL.reads} times and copies it at most ${I5_CEIL.copies} times. The work is counted, not timed`, opts: { scripts: UNHURRIED }, run(s) { cast(s);
       const big = Array.from({ length: 300 }, (_, i) => i);
-      // a batch the authority finds too costly for one request (its time cap is real time: a slow host reaches it sooner) is
+      // a batch the authority's clock stops (busy: its time cap is real time, so a slow host reaches it sooner) is
       // sent again as two halves; the setup only needs the 3000 things
       const refusedBatches: string[] = [];
       const put = (ops: any[]) => { const rb = s.call("olive", "batch", { requests: ops }, 11000);
-        if (!rb?.ok && rb?.refused?.code === "too-costly" && ops.length > 1) { refusedBatches.push(`split ${ops.length}`); put(ops.slice(0, ops.length >> 1)); put(ops.slice(ops.length >> 1)); }
+        if (!rb?.ok && ["too-costly", "busy"].includes(rb?.refused?.code) && ops.length > 1) { refusedBatches.push(`split ${ops.length}`); put(ops.slice(0, ops.length >> 1)); put(ops.slice(ops.length >> 1)); }
         else if (!rb?.ok) refusedBatches.push(show(rb)); };
       for (let b = 0; b < 30; b++) put(Array.from({ length: 100 }, (_, i) => ({ verb: "create", args: { id: `t${b}-${i}`, components: { "t/data": { xs: big } } } }))); // each batch in a 10 s window of its own, so the setup never meets the byte budget
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
@@ -881,7 +905,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (scriptrun.js)
       const next = s.call("vic", "use", { id: "box", action: "go" }, 2000);
       return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms), fails, next: st(s, next) }; },
-    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.act !== null && o.act < BACK_MS && o.fails === 0 && o.next === "ran" },
+    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.act === null && o.ms < BACK_MS && o.fails === 0 && o.next === "ran" },   // act null: a starved run isn't billed to its sponsor (Carbon 12-16)
   { id: "I8n", what: "review #260 rereview (macOS red): the same starved process on a host with no /proc (macOS, Windows: no CPU reading) still reads 'too busy', from the job never being taken (`go`), while a script that took its job and stuck in a slow builtin is still its own failure (`time`)", run(s) { cast(s); process.env.EIDO_SANDBOX_CPU = "none"; try {
       if (!SB?.isolationStats) return { absent: true };
       warmUp();
@@ -899,7 +923,22 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       Bun.sleepSync(800); warmUp(); // a fresh warm process (the starved one was killed), as I1 spaces its runs
       const busy = st(s, s.call("vic", "use", { id: "spin", action: "go" }));
       return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms), fails, next: st(s, next), busy };  } finally { delete process.env.EIDO_SANDBOX_CPU; } },
-    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.act !== null && o.act < BACK_MS && o.fails === 0 && o.next === "ran" && o.busy === "failed time" },
+    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.act === null && o.ms < BACK_MS && o.fails === 0 && o.next === "ran" && o.busy === "failed time" },
+  { id: "I8t", what: "a run the host starves part-way (stopped here inside its first world.* call, SIGSTOP, as an overloaded machine would), which its own inner clock then stops before the kill, reads 'too busy' (unavailable) like a killed one, not the script's time-out, and isn't counted toward its pause (Carbon 12-16)",
+    opts: { scripts: SB?.SANDBOX ? { ...SB.SANDBOX, run: (x: any) => SB.SANDBOX.run({ ...x, limits: { ...x.limits, fuel: 1e9, wallMs: 2000 }, count: () => { const pid = STOP.pid; STOP.pid = 0;
+      if (pid) { process.kill(pid, "SIGSTOP"); Bun.spawn([process.execPath, "-e", "setTimeout(() => process.kill(Number(process.env.STOP_PID), 'SIGCONT'), 1750)"], { env: { ...process.env, STOP_PID: String(pid) } }); }
+      return 0; } }) } : null }, run(s) { cast(s);   // resumed ~1.8 s on: a few hundred ms of CPU in its 2000 ms (STARVED 0.3), back before the 2200 ms kill
+      // with no /proc reading (EIDO_SANDBOX_CPU=none), as on macOS: the verdict comes from the CPU the process reports itself (Carbon r3 MUST 1)
+      process.env.EIDO_SANDBOX_CPU = "none"; try {
+      if (!SB?.isolationStats || !SB.SANDBOX.isolated()) return { absent: true };
+      warmUp();
+      s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
+      install(s, "bob", "box", "spin", onUse(`world.count(); for (;;) {}`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
+      s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "spin" } } });
+      STOP.pid = SB.isolationStats().next; if (!STOP.pid) return { pid: null };
+      const { r, ms } = timedUse(s, "vic", { id: "box", action: "go" });
+      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails: s.w().presence.scripts?.["box|spin"]?.fails ?? 0 }; } finally { delete process.env.EIDO_SANDBOX_CPU; } },
+    good: (o) => o.r === "unavailable unavailable" && /ran past its 2000 ms deadline, but the host was too busy/.test(o.why ?? "") && o.ms < BACK_MS && o.fails === 0 },
   { id: "I9", what: "re-review: reads that keep the AUTHORITY busy (a slow answer, 64 times) can't outlast the deadline by more than one answer (it's checked between answers) and count as the script's own time, never as a starved host", opts: { nameOf: (id: string) => { const t = performance.now(); while (performance.now() - t < 30) { /* a slow directory */ } return id; } },
     run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
@@ -1015,6 +1054,32 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       return { r: st(s, r), seen: comp(s, "dial", "t/seen"), flags: A.flags.map((f: any) => f.check), skipped: A.skipped?.length ?? null, why: A.skipped?.[0]?.why ?? null }; },
     opts: { nameOf: (id: string) => NAMES[id] ?? null },
     good: (o) => o.r === "ran" && o.seen === 1 && o.flags.length === 0 && o.skipped === 1 && /who was near/.test(o.why) },
+  { id: "D5b", what: "ruling 1 (12-16): an act whose re-run runs out of fuel under its api's row is flagged rerun, on its own engine and on one it says is another (Carbon r3 MUST 3: what the act names never makes a skip); the same act is skipped only when the auditor's own host stops the re-run (time, unavailable)", opts: { scripts: RAISED }, run(s) {
+      const r = hungry(s); if (!AU) return { absent: true };
+      const L0 = s.entries(), get = s.w().getBlob, k = r.script?.act;
+      const copy = () => F.readLog(Buffer.from(L0.map((e: any) => JSON.stringify(e)).join("\n") + "\n"));
+      const stopped = (code: string) => AU.auditScripts(L0, get, { run: () => ({ ok: false, code, why: "the host stopped it", logs: [], fuel: 3 }) });
+      const other = copy(); other[k].body.engine = "quickjs-emscripten@9.9.9/release-sync";
+      const A60 = AU.auditScripts(L0, get, { run: SB.runScript }), AO = AU.auditScripts(other, get, { run: SB.runScript });
+      const sum = (A: any) => `${A.flags.map((f: any) => f.check).join("+") || "-"}/${A.skipped.length}`;
+      return { r: st(s, r), limits: "limits" in (L0[k]?.body ?? {}), time: sum(stopped("time")), unavailable: sum(stopped("unavailable")), at60: sum(A60), at60why: A60.flags[0]?.why, other: sum(AO) }; },
+    good: (o) => o.r === "ran" && o.limits === false && o.time === "-/1" && o.unavailable === "-/1" && o.at60 === "rerun/0" && /fuel/.test(o.at60why ?? "") && o.other === "rerun/0" },
+  { id: "D5c", what: "r3 (Carbon r2 MUST 1): a tampered act (its change's value 1 → 2) is flagged `limits` when it carries a `limits` field (past any row, not a number, null, or the row itself) or names an api that isn't a whole number with a row (3, null, \"1\", [1]), and a `sandbox` failure is flagged `rerun` (not a host stop)", opts: { scripts: RAISED }, run(s) {
+      const r = hungry(s);
+      s.call("bob", "create", { id: "one", model: "crate", place: { at: [2, 0] } });
+      install(s, "bob", "one", "one", onUse(`world.set("self", "t/n", 1);`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
+      s.call("bob", "set", { id: "one", component: "reactions", value: { go: { kind: "script", script: "one" } } });
+      const r1 = useSteady(s, "vic", { id: "one", action: "go" }); if (!AU) return { absent: true };
+      const L0 = s.entries(), get = s.w().getBlob, h = r.script?.act, k = r1.script?.act;
+      const copy = () => F.readLog(Buffer.from(L0.map((e: any) => JSON.stringify(e)).join("\n") + "\n"));
+      const verdict = (A: any, seq: number) => A.flags.filter((f: any) => f.seq === seq).map((f: any) => f.check).join("+") || (A.skipped.some((x: any) => x.seq === seq) ? "skipped" : "verified");
+      const tamper = (L: any[]) => { const ch = L.find((e: any) => e.kind === "change" && e.cause === k); const op = ch ? (ch.op === "batch" ? ch.body.ops : [ch.body]).find((o: any) => o.comp === "t/n") : null; if (op) op.value = 2; return L; };
+      const on = (seq: number, edit: (b: any) => void, run: any = SB.runScript) => { const L = seq === k ? tamper(copy()) : copy(); edit(L[seq].body); return verdict(AU.auditScripts(L, get, { run }), seq); };
+      const failing = (code: string) => () => ({ ok: false, code, why: "a stand-in failure", logs: [], fuel: 3 });
+      return { r: [st(s, r), st(s, r1)], tampered: on(k, () => {}), honest: verdict(AU.auditScripts(L0, get, { run: SB.runScript }), k),
+        limits: [{ fuel: 601 }, { fuel: "x" }, null, { fuel: 60 }].map((v) => on(k, (b) => { b.limits = v; })), api: [3, null, "1", [1]].map((v) => on(k, (b) => { b.api = v; })), apiOne: on(k, (b) => { b.api = 1; }),
+        sandbox: on(h, () => {}, failing("sandbox")) }; },
+    good: (o) => o.r.join() === "ran,ran" && o.honest === "verified" && o.tampered === "rerun" && o.limits.join() === "limits,limits,limits,limits" && o.api.join() === "limits,limits,limits,limits" && o.apiOne === "rerun" && o.sandbox === "rerun" },
   { id: "D4d", what: "a forged near read under a forged name count (the script never asks a name, so nothing steered the re-run's reads) is flagged `reads`, not hidden as name-dependent", run(s) { cast(s);
       s.call("bob", "create", { id: "sign", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "sign", "count", onUse(`world.set("self", "t/count", { n: world.near(3).length });`), { scope: { ids: "self", comps: ["t/count"] }, on: ["use"] });
@@ -1198,7 +1263,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const mv = s.call("vic", "move", { to: [0, 0, 0.3] }), gr = s.call("vic", "grab", { id: "ball" }), dr = s.call("vic", "drop", { id: "ball" });
       return { setup: [show(mv), show(gr), show(dr)], nested: show(HOSTCB.nested), lamp: comp(s, "lamp", "t/n"), released: comp(s, "ball", "t/released"), moved: comp(s, "ball", "t/moved") }; },
     good: (o) => o.setup.every((x: string) => x === "ok") && o.nested === "ok" && o.lamp === 1 && o.released?.by === "vic" && o.moved === true },
-  { id: "E6", what: "the beat reaches scripts: a rest the heartbeat logs (settle, no request) fires changed:transform (second review 10-11 S2-2)", run(s) { cast(s);
+  { id: "E6", what: "the beat reaches scripts: a rest the heartbeat logs (settle, no request) fires changed:transform (second review 10-11 S2-2), its cascade on a request's counted budget, never an unbounded one (Carbon 12-16)", opts: { scripts: CLOCKED }, run(s) { cast(s); SEEN.length = 0;
       if (!D.settle) return { absent: true };
       s.call("olive", "set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } });
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
@@ -1208,8 +1273,28 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
       const n0 = s.entries().length; let beats = 0, wrote = 0;
       for (let k = 0; k < 200 && !wrote; k++) { s.advance(66); wrote = D.settle(s.w()); beats++; }
       const rest = s.entries().slice(n0).find((e: any) => e.kind === "change" && e.actor === "sim");
-      return { setup: [show(mv), show(gr), show(th)], beats, wrote, rest: !!rest, landed: comp(s, "mat", "t/landed") }; },
-    good: (o) => o.setup.every((x: string) => x === "ok") && o.wrote > 0 && o.rest && o.landed?.id === "ball" && o.landed?.by === "vic" },
+      return { setup: [show(mv), show(gr), show(th)], beats, wrote, rest: !!rest, landed: comp(s, "mat", "t/landed"), left: SEEN.filter((x) => x.key === "script:land").map((x) => x.left) }; },
+    good: (o) => o.setup.every((x: string) => x === "ok") && o.wrote > 0 && o.rest && o.landed?.id === "ball" && o.landed?.by === "vic" && o.left.length > 0 && o.left.every(Number.isFinite) },
+  { id: "E7", what: "a script's run is off the request's work clock (Carbon 12-16): after a slow first activation, the cascade it sets off starts with time left, not already past the clock", opts: { scripts: CLOCKED }, run(s) { cast(s); SEEN.length = 0;
+      const was = D.WORK_BUDGET.ms; D.WORK_BUDGET.ms = 500;
+      try { s.call("bob", "create", { id: "lever", model: "crate", place: { at: [0, 0] } }); s.call("bob", "create", { id: "watch", model: "crate", place: { at: [2, 0] } });
+        install(s, "bob", "lever", "slow", onUse(`world.set("self", "t/n", 1);`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
+        s.call("bob", "set", { id: "lever", component: "reactions", value: { pull: { kind: "script", script: "slow" } } });
+        install(s, "bob", "watch", "see", `world.on("changed:t/n", () => world.set("self", "t/seen", 1));\n`, { scope: { ids: ["self", "lever"], comps: ["t/seen"] }, on: ["changed:t/n"] });
+        const r = useSteady(s, "vic", { id: "lever", action: "pull" });
+        return { r: st(s, r), seen: comp(s, "watch", "t/seen"), late: SEEN.filter((x) => x.key === "script:see").map((x) => x.late) }; } finally { D.WORK_BUDGET.ms = was; } },
+    good: (o) => o.r === "ran" && o.seen === 1 && JSON.stringify(o.late) === "[false]" },
+  { id: "E8", what: "a write whose warnings run out of budget (here: a nudge of one of 80 crates in a heap, under a 300-unit budget) still lands, says what went unchecked, and leaves its cascade the budget it had, not the spent one (Carbon r3 SHOULD 1): the script it wakes runs with work left and writes", opts: { scripts: CLOCKED }, run(s) { cast(s); SEEN.length = 0;
+      const was = D.WORK_BUDGET.units;
+      try { s.call("bob", "batch", { requests: Array.from({ length: 80 }, (_, k) => ({ verb: "create", args: { id: `heap${k}`, model: "crate", place: { at: [0, 0] } } })) }, 20000);
+        const heap = Object.keys(s.w().state().entities).filter((k) => s.w().state().entities[k].c.model === "crate");
+        s.call("bob", "create", { id: "watch", model: "crate", place: { at: [6, 0] } });
+        install(s, "bob", "watch", "see", `world.on("changed:transform", (e) => { if (e.id !== "self") world.set("self", "transform", { pos: [0, 0, 0.02], q: [0, 0, 0, 1], scale: [1, 1, 1] }); });\n`, { scope: { ids: ["self", heap[0]], comps: ["transform"] }, on: ["changed:transform"] });
+        D.WORK_BUDGET.units = 300;
+        const r = s.call("bob", "set", { id: heap[0], component: "transform", value: { pos: [0.01, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+        return { heap: heap.length, r: show(r), unchecked: (r?.warnings ?? []).some((x: any) => x.kind === "unchecked"), moved: comp(s, "watch", "transform")?.pos?.[2], left: SEEN.filter((x) => x.key === "script:see").map((x) => x.left), last: s.call("bob", "scripts", {}).scripts?.find((x: any) => x.id === "watch")?.last?.at(-1) }; }
+      finally { D.WORK_BUDGET.units = was; } },
+    good: (o) => o.heap >= 80 && o.r === "ok" && o.unchecked && o.moved === 0.02 && o.left.length >= 1 && o.left[0] > 0 },
   // ---------------- P: params (the one signal store) ----------------
   { id: "P1", what: "world.param(id, name, n) writes params.<name> (merged into what's there; a seat pose reads it as param.<name>); a param.<name> key in another registered component (light, here) is refused like any unknown key", run(s) { cast(s);
       s.call("bob", "create", { id: "swing", components: { label: "swing", transform: { pos: [0, 0, 0] } } });   // no model here
@@ -1645,8 +1730,8 @@ serverCases.push({ id: "S3", server: true, what: "the server: `debug {script}` k
 serverCases.push({ id: "S2", server: true, what: "the server: while a hostile script (indexOf on crafted text) runs in one world, another world's requests keep answering within the deadline; each hostile run is stopped and shows as a failure (time) against its script",
   run: async () => {
     const W4 = path.join(root, "srv2"); fs.mkdirSync(W4, { recursive: true });
-    const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, ...scratchState(path.join(root, "opt")), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "",
-      ...(opt("sandbox") ? { EIDO_SANDBOX: opt("sandbox") } : {}) };
+    const env = { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: W4, ...scratchState(path.join(root, "opt")), SKIP_OPT_SWEEP: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", EIDO_FLIGHT_REHEARSAL: "", EIDO_METER_SCALE: "1",
+      ...(opt("sandbox") ? { EIDO_SANDBOX: opt("sandbox") } : {}) };   // scale 1: the shipped deadline (EIDO_METER_SCALE scales the script backstop too)
     for (const wn of ["alpha", "beta"]) { const f = Bun.spawnSync(["bun", "tools/world.ts", "found", wn, "--owner", "Ann"], { cwd: ENGINE, env }); if (f.exitCode !== 0) return { found: f.stderr.toString() }; }
     const srv = await startServer(env, root, { from: 9500, probe: "/worlds", ms: 115_000, cwd: ENGINE, tag: "srv2" });
     const { port } = srv;

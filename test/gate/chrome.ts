@@ -169,7 +169,7 @@ export function reapAtExit(child: { pid?: number; exitCode: number | null; signa
 
 /** One headless page, driven over raw CDP on the runtime's own WebSocket: the way every browser suite drives Chrome.
  *  Not playwright: under Bun on Windows its launch (extra pipe descriptors Bun's spawn doesn't pass) and its connectOverCDP
- *  (its websocket transport) both hang to their timeouts (10-22, Burrow: the same launch took 112 ms under Node). The page
+ *  (its websocket transport) both hang to their timeouts (10-22, local Windows host: the same launch took 112 ms under Node). The page
  *  starts blank with Runtime enabled, so an error in the first script is caught; `errors` collects uncaught exceptions
  *  and console.error. close() ends the browser and removes its profile. */
 export async function cdpPage({ args = [] }: { args?: string[] } = {}) {

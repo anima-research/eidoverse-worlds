@@ -379,7 +379,7 @@ export function unmappedOf(st) {
 const fatesOf = (c, fields) => { const b = Object.fromEntries(fields.filter((f) => FATES[`${c}.${f}`]).map((f) => [f, FATES[`${c}.${f}`]])); return Object.keys(b).length ? { becomes: b } : {}; };
 /** Every use in a v1 log of a feature v4 doesn't carry yet that still stands at its end: [{component, feature, id, seq,
  *  actor, ts}], in log order. A `comp` that removes one (data null), or a `remove` of its thing, ends the uses before it,
- *  so removing it on the old server (the refusal's remedy) clears the refusal. Empty for every old world on Burrow and every
+ *  so removing it on the old server (the refusal's remedy) clears the refusal. Empty for every archived v1 world and every
  *  fixture (checked 2026-10-18). */
 export function deferredFeatures(oldEntries) {
   const standing = new Map();
@@ -824,7 +824,7 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
   const addr = content ? (p) => { if (!seenModels.has(p)) seenModels.set(p, content(p) ?? null); return seenModels.get(p); } : null;
   const v1 = v1Empty(); const v4 = v4Empty(); const out = [];
   const stats = { in: oldEntries.length, out: 0, change: 0, verbs: {}, ops: 0, divergences: 0, firstDivergence: null, renamed: 0, guards: 0, guardsLive: 0, guardIds: [] };
-  const seen = { guards: new Set() };
+  const seen = { guards: new Set(), renamed: new Set() };
   let world = null;
   let lastTs = -Infinity;
   const push = (e) => { if (e.kind !== "genesis") e = { world, ...e };
@@ -902,7 +902,7 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
     if (sim.epoch && ts !== undefined) { stepTo(eidosim.tickOf(sim, ts)); logRests(Math.max(ts, clock())); }
     foldEntry(v1, e); eidosim.simEntry(sim, e, v1);
     lifeNow.step(e);
-    const actor = actorFor(e.actor); if (actor !== e.actor && !SYSTEM.has(e.actor)) stats.renamed++;
+    const actor = actorFor(e.actor); if (actor !== e.actor && !SYSTEM.has(e.actor)) seen.renamed.add(e.actor);
     const tl = push({ ...(e.verb === "say" ? { kind: "say", actor, body: unNegZero(((b) => (who && typeof b.to === "string" && !SYSTEM.has(b.to) ? { ...b, to: who(b.to, {}) } : b))(clone(e.args) ?? {})) }
       : { kind: "request", actor, verb: "imported", body: unNegZero({ verb: e.verb, args: noAcct(e, clone(e.args) ?? null), from: e.seq ?? null }) }), ...(ts !== undefined ? { ts } : {}) });
     const b = sim.bodies[e.args?.id];
@@ -941,6 +941,6 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
   stats.rights = mainRights(v1).report; if (effects.size) stats.effects = [...effects.keys()].sort();
   if (adjusted.size) stats.adjusted = [...adjusted.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : `${a.component}.${a.field}` < `${b.component}.${b.field}` ? -1 : 1));
   stats.guardIds = Object.entries(v1.entities ?? {}).filter(([, e]) => e?.comp?.guard && !e.comp.lock).map(([id]) => enc(id)).sort();
-  stats.guards = seen.guards.size; stats.guardsLive = stats.guardIds.length;
+  stats.guards = seen.guards.size; stats.guardsLive = stats.guardIds.length; stats.renamed = seen.renamed.size;
   return { out, stats, effects, final: { v1: finalV1, translated: projected }, ...(physics ? { theirs: sim } : {}) };
 }

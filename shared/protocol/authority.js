@@ -227,7 +227,7 @@ function placeholders(w, verb, args) {
 }
 
 /** Refusals that don't cost the asker rate (authority.js noteRefusal): about who they are, or the rate itself. */
-const UNCOUNTED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "banned", "muted"]);
+const UNCOUNTED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "busy", "banned", "muted"]);   // busy: the host's load or the world's moment, never the sender's doing (ruling 1)
 const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "inbox", "wait", "leave"]);
 const REFUSAL_RING = 200, RING_VALUE_BYTES = 2048;
 /** The authority's in-memory ring of refused requests WITH their values (what someone typed): diagnosis, never history.
@@ -312,4 +312,4 @@ export function operatorRepair(w, actor, verb, args = {}) {
       fix: "anything else goes through the world's own roles: repair a role (set {id: '@world', component: 'roles:<id>', value: {role: 'owner'}}), then act as that person" } };
   CTX.operator = actor; try { return request(w, actor, verb, args); } finally { CTX.operator = false; }
 }
-Object.assign(UP, { actEntry, actOf, activate, admit, body, boundsOf, changeEntry, changeShape, commit, danglingRefs, dist, enter, guess, guessThing, gripPoint, historyDiff, holdsRefs, homeScale, isNum, lacks, lastTouch, letGoEdited, lockCheck, mint, nearMiss, needThing, needWords, notAThing, offRefuse, opsTouching, outsideWorld, rateCheck, request, resolve, restampEngine, returnDue, returnHome, returnPlan, sameHome, occupantOf, occupyRights, serverWritten, setOccupant, settleSim, occupantOn, touchedOf, unknownKeys, vec3s, warnings, withoutRefs });
+Object.assign(UP, { workOf, actEntry, actOf, activate, admit, body, boundsOf, changeEntry, changeShape, commit, danglingRefs, dist, enter, guess, guessThing, gripPoint, historyDiff, holdsRefs, homeScale, isNum, lacks, lastTouch, letGoEdited, lockCheck, mint, nearMiss, needThing, needWords, notAThing, offRefuse, opsTouching, outsideWorld, rateCheck, request, resolve, restampEngine, returnDue, returnHome, returnPlan, sameHome, occupantOf, occupyRights, serverWritten, setOccupant, settleSim, occupantOn, touchedOf, unknownKeys, vec3s, warnings, withoutRefs });

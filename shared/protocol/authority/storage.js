@@ -20,6 +20,7 @@ export const posAt = (e, i) => { if (e && typeof e === "object") Object.definePr
  *   now: the authority's clock in ms (§2.1 ts); pace (optional): a monotonic ms clock the speed track measures elapsed
  *   time by (a stepped-back wall clock holds `now` still); presence: the unlogged presence plane (P1, P2).
  *   workClockMs (optional): one request's work clock (default WORK_BUDGET.ms); log, presence and blob writes run off it.
+ *   scriptWallMs (optional): an activation's wall-clock backstop (default scriptrules LIMITS.wallMs): the operator's, never recorded.
  */
 export function worldOf(io) {
   const { name, entries, getBlob, putBlob } = io;
@@ -41,6 +42,7 @@ export function worldOf(io) {
   w.bodyProfileOf = io.bodyProfileOf ?? null;
   w.clearIncomingReaches = io.clearIncomingReaches ?? null;
   w.workClockMs = io.workClockMs ?? null;
+  w.scriptWallMs = io.scriptWallMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };
   if (w.presence.seats && !w.presence.occupants) w.presence.occupants = w.presence.seats;
   delete w.presence.seats;

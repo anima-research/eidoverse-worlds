@@ -853,6 +853,22 @@ console.log('\nwings:');
     check('...and repeated calls do not compound the factor',
       Math.abs(joint.settings.stiffness - 1.0 * LIMP_SPRINGS.stiffness) < 1e-9,
       `stiffness ${joint.settings.stiffness}`);
+
+    // A-31: disposing a limp, uncombed avatar restores springbone settings and hair rest before handing the VRM back
+    const restQ = joint._initialLocalRotation.clone();
+    self._releaseHair = (Avatar.prototype as any)._releaseHair;
+    self._combHair = (Avatar.prototype as any)._combHair;
+    self.__simHair = true;
+    joint.bone.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.7);
+    self._releaseHair({ adopt: true });   // leaves _initialLocalRotation tilted like a fallen body
+    const wasTilted = !joint._initialLocalRotation.equals(restQ);
+    self.root = new THREE.Object3D(); self.gaze = new THREE.Object3D();
+    self.plate = { dispose() {} }; self.mixer = { stopAllAction() {} }; self._composed = new Map();
+    (Avatar.prototype as any).dispose.call(self);
+    check('A-31 dispose() restores limp spring settings, hips center, and combed hair rest before releasing VRM',
+      wasTilted && joint.settings.stiffness === 1.0 && joint.settings.gravityPower === 0.02
+      && joint._center === hips && joint._initialLocalRotation.equals(restQ),
+      JSON.stringify({ wasTilted, s: joint.settings.stiffness, g: joint.settings.gravityPower, c: joint._center === hips, q: joint._initialLocalRotation.toArray() }));
   }
 
   // Letting go of a DRAGGED body disposes its doll mid-tumble. Adopting the

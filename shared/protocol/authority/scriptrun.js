@@ -6,7 +6,7 @@ import * as SR from "../scriptrules.js";
 import { objectsOn } from "../features.js";
 import { effectFor, effectBlobName, EFFECT_KIND, ESSENTIAL_NAMES } from "../../particle_effects.js";
 import { livePoses, digestOf, simSnapshotOf, lostPlace, ends, endsUnder } from "../simlayer.js";
-import { CTX, UP } from "./ctx.js";
+import { CTX, UP, offClock } from "./ctx.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { readback, purgedSeqs, delOp, holdsCustody, isE, opsQuiet, setOp, versionSeq } from "./storage.js";
 import { worldT } from "./math.js";
@@ -80,11 +80,12 @@ function activateAs(w, id, name, ev) {
     if (D0.length >= DRY.n) return out("refused", { code: "rate", why: `${said(who)} has asked for ${D0.length} dry runs in the last minute; at most ${DRY.n}` });
     D0.push(now0); w.presenceDirty = true; }
   const t0 = performance.now();
-  const res = w.scripts.run({ text: blob.text, self: id, key, event, knobs: v.knobs ?? {}, now, seed, api: SR.API, st,
+  // off the request's clock: script time is DUTY's to share, and follow-ups keep their own time (docs/guide/SCRIPTS.md, Limits)
+  const res = offClock(() => w.scripts.run({ text: blob.text, self: id, key, event, knobs: v.knobs ?? {}, now, seed, api: SR.API, st, ...(w.scriptWallMs != null ? { limits: { wallMs: w.scriptWallMs } } : {}),
     near: (r) => [...here].filter(([, at]) => at && dist(at, me) <= r).map(([k, at]) => ({ id: k, d: r3(dist(at, me)) })).sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0)), count: () => here.size,
-    name: (who) => (typeof who === "string" && (isIdentity(who) || isScriptActor(who)) ? CTX.nameOf?.(who) ?? dec(who) ?? null : null) });
+    name: (who) => (typeof who === "string" && (isIdentity(who) || isScriptActor(who)) ? CTX.nameOf?.(who) ?? dec(who) ?? null : null) }), false);
   { const ms = performance.now() - t0; dutyLog.push({ at: performance.now(), ms, w: w.worldId }); }
-  if (!dry) { const ms = performance.now() - t0;
+  if (!dry && res.code !== "unavailable") { const ms = performance.now() - t0;   // a starved run isn't billed to its sponsor
     (w.presence.scriptRuns ??= []).push({ ts: now, id, key, sponsor: sp.sponsor, ms: Math.round(ms) }); w.presenceDirty = true; }
   if (!res.ok) return fail(res.code, res.why, res.logs);
   const logs = res.logs.length ? { logs: res.logs } : {};
@@ -144,6 +145,7 @@ export function settle(w, { maxTicks = 8 } = {}) {
     const n0 = w.entries.length;
     CTX.work = { left: Infinity, until: Infinity, k: 0 };
     restampEngine(w); settleSim(w); returnDue(w); checkpointSim(w);
+    CTX.work = UP.workOf(w);   // the cascades the beat sets off are budgeted as a request's are
     drainAll(w);
     return w.entries.length - n0;
   });

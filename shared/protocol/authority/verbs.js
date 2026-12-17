@@ -10,7 +10,7 @@ import { BATCH_OPS, validate } from "../verbspec.js";
 import { Refusal, refuse } from "./refuse.js";
 import { VOLATILE, createOps, delOp, nonce16, setOp } from "./storage.js";
 import { stored } from "./storage.js"; // separate from line 11 so scale-check's mutant anchor on line 11 stays verbatim
-import { SPATIAL, clockMs, spend } from "./spatial.js";
+import { SPATIAL, clockCheck, spend } from "./spatial.js";
 import { muteOf } from "./rights.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
@@ -123,7 +123,7 @@ function buildBatch(ctx, a, w) { {
         if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, `batch request ${i}${o.verb === "create" && o.args?.place && !validate(o.verb, o.args ?? {}) ? " place" : ""}: ${reason}`, fix, { ...rest, index: i }); }
       });
       (a.requests ?? []).forEach((o, i) => {
-        if (clockMs() > CTX.work.until) spend(Infinity, `a batch of ${a.requests.length} requests`, "split it into smaller batches");
+        clockCheck(`a batch of ${a.requests.length} requests`);
         const B = { create: buildCreate, set: buildSet, delete: buildDelete, place: buildPlace, turn: buildTurn,
           sky: (c, x) => buildSky(c, x, w), weather: (c, x) => buildWeather(c, x, w) }[o.verb];
         if (!B) refuse("shape", `batch request ${i}: '${o.verb}' can't go in a batch`, `batch takes ${BATCH_OPS.join(", ")}`);

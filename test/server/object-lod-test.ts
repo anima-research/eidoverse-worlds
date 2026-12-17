@@ -33,9 +33,10 @@
 // The fake toktx (the store-variants-test pattern) stands in for the
 // encoder; the one real-encoder receipt runs when the box has one.
 
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync, utimesSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { startServer as startServerIn } from "../harness/harness.ts";
+import { fakeKtx2Encoder } from "../fixtures/fake-ktx2.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { engineCopy, scratch } from "../gate/common.ts";
 import { tmpdir } from "node:os";
@@ -211,26 +212,8 @@ const glbJson = (bytes: Uint8Array) => {
   return JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + dv.getUint32(12, true))));
 };
 
-// the fake toktx (the store-variants-test pattern, ok-mode only)
-const CANNED_KTX2 = Uint8Array.from(atob(
-  "q0tUWCAyMLsNChoKAAAAAAEAAAAEAAAABAAAAAAAAAAAAAAAAQAAAAMAAAABAAAAmAAAACwAAADEAAAAeAAAAEABAAAAAAAAtwAAAAAAAAD5AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAD4AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAD3AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAAsAAAAAAAAAAIAKACjAQIAAwMAAAgAAAAAAAAAAAA/AAAAAAAAAAAA/////xIAAABLVFhvcmllbnRhdGlvbgByZAAAACcAAABLVFh3cml0ZXIAdG9rdHggdjQuNC4yIC8gbGlia3R4IHY0LjQuMgAALgAAAEtUWHdyaXRlclNjUGFyYW1zAC0tZW5jb2RlIGV0YzFzIC0tcWxldmVsIDEyOAAAAAAAAAADAAMALwAAAA0AAAArAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAALABIAAAAAAACIIEDVAAAAAGBQMu0EYGABMAAAAAAAAIBCAKQAAAAAAEGiR9GgYpPr//4cqVf9XVVVVBQDBRAAAAAAAAPJfbQCYAAAAAAAAQUYATAAQAAAAgEBxADABAAAAAACAAAIMBgo="),
-  (c) => c.charCodeAt(0));
-const FAKE_DIR = mkdtempSync(join(tmpdir(), "ew-lod-fake-"));
-writeFileSync(join(FAKE_DIR, "canned.ktx2"), CANNED_KTX2);
-writeFileSync(join(FAKE_DIR, "fake-toktx.ts"), `const argv = process.argv.slice(2);
-const fs = await import("node:fs");
-fs.copyFileSync(new URL("./canned.ktx2", import.meta.url), argv[argv.length - 2]);
-process.exit(0);
-`);
-let FAKE_TOKTX: string;
-if (process.platform === "win32") {
-  FAKE_TOKTX = join(FAKE_DIR, "toktx.cmd");
-  writeFileSync(FAKE_TOKTX, `@echo off\r\n"${process.execPath}" run "${join(FAKE_DIR, "fake-toktx.ts")}" %*\r\nexit /b %ERRORLEVEL%\r\n`);
-} else {
-  FAKE_TOKTX = join(FAKE_DIR, "toktx");
-  writeFileSync(FAKE_TOKTX, `#!/bin/sh\nexec "${process.execPath}" run "${join(FAKE_DIR, "fake-toktx.ts")}" "$@"\n`);
-  chmodSync(FAKE_TOKTX, 0o755);
-}
+// the stand-in toktx encoder (shared test/fixtures/fake-ktx2.ts)
+const { path: FAKE_TOKTX, dir: FAKE_DIR } = fakeKtx2Encoder("toktx");
 const NOWHERE = mkdtempSync(join(tmpdir(), "ew-lod-nowhere-"));
 const LOGS = mkdtempSync(join(tmpdir(), "ew-lod-log-"));
 const NO_ENCODER = { KTX2_TOKTX: join(NOWHERE, "no-such"), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE };
