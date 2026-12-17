@@ -241,6 +241,7 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       work.phase('parse');
       const gltf = await new Promise((res, rej) => makeLoader(true).parse(buf, '', res, rej));
       const vrm = gltf.userData.vrm;
+      if (!vrm) { VRMUtils.deepDispose?.(gltf.scene); throw new Error('not a VRM'); }
       // every bone's rest before anything writes it (avatar.js _rawRest): the skeleton pass drops unweighted joints
       vrm.userData ??= {};
       vrm.userData.contactSpecs = contactsFromGltf(gltf.parser?.json);
@@ -258,6 +259,19 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       // SkinnedMesh bounds are bind-pose: a posed multi-primitive body would lose parts to culling
       vrm.scene.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
       VRMUtils.rotateVRM0(vrm);
+      if (vrm.springBoneManager?.joints) {
+        const rest = new Map();
+        for (const j of vrm.springBoneManager.joints) {
+          if (!j) continue;
+          rest.set(j, {
+            q: j._initialLocalRotation?.clone() ?? null,
+            s: j.settings?.stiffness,
+            g: j.settings?.gravityPower,
+            center: j._center ?? null,
+          });
+        }
+        vrm.userData.springRest = rest;
+      }
       prepareObject(vrm.scene, { kind: 'body' });
       await work.yield();
       work.phase('textures');
@@ -289,6 +303,15 @@ function resetVrmInstance(vrm) {
   vrm.humanoid?.resetRawPose();
   vrm.expressionManager?.resetValues();
   vrm.scene.updateMatrixWorld(true);
+  if (vrm.userData?.springRest && vrm.springBoneManager?.joints) {
+    for (const j of vrm.springBoneManager.joints) {
+      const o = vrm.userData.springRest.get(j);
+      if (!o) continue;
+      if (o.q && j._initialLocalRotation) j._initialLocalRotation.copy(o.q);
+      if (j.settings) { j.settings.stiffness = o.s; j.settings.gravityPower = o.g; }
+      if (o.center !== undefined) j._center = o.center;
+    }
+  }
   vrm.springBoneManager?.reset();
   vrm.update(0);
 }

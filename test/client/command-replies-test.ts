@@ -47,6 +47,13 @@ const boom0 = await boomArgs('0'), boomBare = await boomArgs(''), boom50 = await
 check('/boom 0 sends power 0, not the default', boom0.power === 0 && boom0.radius === undefined, JSON.stringify(boom0));
 check('/boom alone sends neither number (the authority uses its defaults)', boomBare.power === undefined && boomBare.radius === undefined, JSON.stringify(boomBare));
 check('/boom 5 0 sends radius 0 too', boom50.power === 5 && boom50.radius === 0, JSON.stringify(boom50));
+// E-123: non-numeric or extra tokens never silently shift into power/radius
+for (const bad of ['x 5', 'foo', '1 2 3']) {
+  sentReqs.length = 0;
+  const out = await run('boom', bad);
+  check(`/boom ${bad} refuses with usage and sends no force request (E-123)`,
+    sentReqs.length === 0 && out.length === 1 && /usage: \/boom/.test(out[0]), JSON.stringify({ sent: sentReqs.length, out }));
+}
 
 // #291: requestDebug rejects when no answer came (net.js, history-request-test); /debug says so
 debugAnswer = async () => { throw new Error('debug: no answer within 8 s'); };

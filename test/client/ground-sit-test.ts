@@ -17,6 +17,7 @@ const { check, done } = suite('ground-sit');
 const base = resolve(import.meta.dir, '../../client/lib') + sep;
 const requests: [string, any][] = [];
 const postures: string[] = [];
+const chats: string[] = [];
 let groundSits = 0;
 let me: any = null;
 const myState: any = { pos: new THREE.Vector3(), yaw: 0, seat: null, clip: 'idle' };
@@ -50,7 +51,7 @@ const overrides: Record<string, Record<string, unknown>> = {
     worldHasOwner: () => true,
   },
   'net.js': { sendRequest: async (verb: string, args: any) => { requests.push([verb, args]); return { ok: true }; }, identities: new Map() },
-  'ui/chat.js': { logChat: () => {} },
+  'ui/chat.js': { logChat: (_w: string, t: string) => { chats.push(t); } },
   'ui/ui.js': { flashHint: () => {}, html: (s: TemplateStringsArray, ...v: unknown[]) => String.raw({ raw: s }, ...v) },
   'ui/plainwords.js': { plain: (w: string) => w, called: (id: string) => id, typeable: (w: string) => w },
   'edit/myview.js': { outOfMyView: () => false },
@@ -83,7 +84,7 @@ await import('../../client/lib/ui/commands/handlers.js');
 const { dispatch } = await import('../../client/lib/ui/commands/registry.js');
 const { dismountMe, updateMountedMe } = await import('../../client/lib/player/localbody.js');
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };   // sendRequest's answer, then take()
-const reset = () => { requests.length = 0; postures.length = 0; groundSits = 0; myState.seat = null; avatarMounts.clear(); me = null; };
+const reset = () => { requests.length = 0; postures.length = 0; chats.length = 0; groundSits = 0; myState.seat = null; avatarMounts.clear(); me = null; };
 
 seat('chair', 'chair', [0.6, 0, 0]);               // well inside X's reach
 seat('ground-bench', 'ground', [1, 0, 0]);         // its id and its label both start with "ground"
@@ -107,5 +108,16 @@ for (const how of ['at once', 'after a leave clip']) {
 }
 check('G2 off a seat to sit, at once or after its leave clip: off it, and sitting (not standing) where that put you',
   Object.values(off).every((o: any) => o.left && o.mounted === null && o.postures.at(-1) === 'sit'), JSON.stringify(off));
+
+// G3 (C-1): /sit <name> on a thing with no free seat (or an unknown/short name) tells you instead of silently sitting on the floor
+entities.set('rock', new THREE.Group()); bags.set('rock', { label: 'rock' });
+reset(); dispatch('sit', 'rock'); await settle();
+const rockRes = { postures: [...postures], groundSits, chats: [...chats] };
+reset(); dispatch('sit', 'ch'); await settle();
+const shortRes = { postures: [...postures], groundSits, chats: [...chats] };
+check('G3 /sit <name> with no free seat or unknown/short name logs a clear message instead of silently sitting on the floor (C-1)',
+  rockRes.postures.length === 0 && rockRes.groundSits === 0 && rockRes.chats.some((c) => /rock has no free seat/.test(c))
+  && shortRes.postures.length === 0 && shortRes.groundSits === 0 && shortRes.chats.some((c) => /nothing here called "ch"/.test(c)),
+  JSON.stringify({ rockRes, shortRes }));
 
 done();

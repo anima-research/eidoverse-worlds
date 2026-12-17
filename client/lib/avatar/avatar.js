@@ -1192,6 +1192,9 @@ export class Avatar {
     for (const node of this._rawComposed?.keys() ?? []) this._rawRelease(node);
     this._rawComposed?.clear();
     this.bodyRuntime?.dispose?.(this.vrm);
+    if (this.__simHair) this._releaseHair();
+    this._combHair();
+    if (this.__springsLimp) this._springsLimp(false);
     this.mixer.stopAllAction();
     this._composed.clear();
     releaseVRM(this.vrm);

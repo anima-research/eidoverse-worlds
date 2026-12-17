@@ -618,6 +618,19 @@ if (runs("EV1")) { let now = clock.t + 7000; const w = openLive(root + "erased/"
   ok(!r.ok && r.refused?.code === "rights" && /erased/.test(r.refused?.reason ?? "") && w.state().entities.box.c.label !== "tagged",
     "EV1 the purge erased whose rights installed tag: it acts for nobody (not as a newcomer, which here builds), and says why", r); }
 
+// ---- E-169: a set reaction targeting component "reactions" never recurses infinitely (RangeError) ----
+if (runs("EV2")) { let now = clock.t + 7200; const w = openLive(root + "react-rec/", "react-rec", { kindOf: LABKIND, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
+  call("ann", "create-world", { title: "react-rec" });
+  call("ann", "create", { id: "box", model: "crate", place: { at: [3, 3] }, components: { reactions: { b: { kind: "set", component: "label", value: "v1" } } } });
+  const r1 = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", field: "b", value: { kind: "set", component: "label", value: "v2" } }, b: { kind: "set", component: "label", value: "v1" } } });
+  const r2 = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", field: "b", value: { kind: "set", component: "label", value: "v3" } }, b: { kind: "set", component: "label", value: "v1" } } });
+  const rBad = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "bogus" } } } } });
+  const rBadInner = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "set", component: "label", value: 123 } } } } });
+  ok(r1.ok && r2.ok && !rBad.ok && rBad.refused?.code === "shape" && !rBadInner.ok && rBadInner.refused?.code === "shape",
+    "EV2 a set reaction targeting reactions.<field> stays editable without RangeError recursion, and invalid nested handlers AND non-reactions effects are still refused (E-169)",
+    { r1: r1.ok, r2: r2.ok, rBad: rBad.refused, rBadInner: rBadInner.refused }); }
+
 // ---- R: a per-op redaction reaches undo (review 11-05 B1: undo read the pre-rename `op` key and wrote the value back) ----
 if (runs("RD1")) { let now = clock.t + 7500; const w = openLive(root + "redact-undo/", "redact-undo", { kindOf: LABKIND, now: () => now, catalogue: LAB_CATALOGUE });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
