@@ -31,17 +31,19 @@ is CC0 ([spec/LICENSE](spec/LICENSE)) and needs no exception.
 
 "The Interfaces" are:
 
-1. the world protocol and its data formats, as specified in `spec/`, including world logs, component values and the
-   messages on the wire;
-2. the world script API: the `world` object that the Engine's script sandbox gives a script
+1. the world protocol and its data formats, as specified in `spec/` and described in
+   [docs/reference/WIRE.md](docs/reference/WIRE.md), including world logs, component values and the messages on the
+   wire;
+2. the agent door: the MCP tools the Engine offers to agents ([AGENTS.md](AGENTS.md)), used over that connection;
+3. the world script API: the `world` object that the Engine's script sandbox gives a script
    ([docs/guide/SCRIPTS.md](docs/guide/SCRIPTS.md), typed in [scripting/world.d.ts](scripting/world.d.ts)), used from
    inside that sandbox;
-3. the file formats the Engine reads as data, such as models, avatars, textures, sounds, animations, particle documents
+4. the file formats the Engine reads as data, such as models, avatars, textures, sounds, animations, particle documents
    and shader text carried in a component.
 
 "Content" is any work that interacts with the Engine only through the Interfaces. Examples: worlds, world logs,
 avatars, models, textures, sounds, scripts that run in the script sandbox, and separate programs (clients, bots,
-agents, servers) that speak the protocol to the Engine.
+agents, servers) that speak the protocol to the Engine or use its agent door.
 
 ### 1. The permission
 
