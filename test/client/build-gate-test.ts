@@ -123,14 +123,28 @@ check('...and cannot re-enter afterwards', build.isBuilding() === false);
     { object: floor, point: new stub.THREE.Vector3(0, 0, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } },
   ]);
   stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, clientX: 100, clientY: 100, preventDefault() {} });
-  // drag past threshold onto topMesh (child mesh of tbl) at y=0.8: aim.onto === 'tbl' sets to.y = 0.8 (not 0.8 + 0.2 = 1.0)
+  // drag past threshold onto topMesh (child mesh of tbl, different from startOnto='floor') at y=0.8: snaps to 0.8 (not 1.0)
   stub.setRayHits([{ object: topMesh, point: new stub.THREE.Vector3(1, 0.8, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } }]);
   window.dispatchEvent(new MouseEvent('mousemove', { clientX: 130, clientY: 100 }));
   build.updateBuild();
-  const yAfter = cup.position.y;
+  const yOntoNew = cup.position.y;
+  window.dispatchEvent(new MouseEvent('mouseup', { clientX: 130, clientY: 100 }));
+  // drag across the SAME surface it started on (F3): moves horizontally while keeping grab.y offset (zero jump on drag start)
+  cup.position.set(0, 0.75, 0);
+  stub.comps.set('cup', { transform: { pos: [0, 0.75, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+  stub.setRayHits([
+    { object: cupMesh, point: new stub.THREE.Vector3(0, 0.75, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } },
+    { object: topMesh, point: new stub.THREE.Vector3(0, 0.8, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } },
+  ]);
+  stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, clientX: 100, clientY: 100, preventDefault() {} });
+  stub.setRayHits([{ object: topMesh, point: new stub.THREE.Vector3(0.5, 0.8, 0), face: { normal: new stub.THREE.Vector3(0, 1, 0) } }]);
+  window.dispatchEvent(new MouseEvent('mousemove', { clientX: 130, clientY: 100 }));
+  build.updateBuild();
+  const xSameSurf = cup.position.x, ySameSurf = cup.position.y;
   build.setBuildMode(false);
-  check('C-9 single drag onto a child mesh walks up to the entity root so the dragged thing rests ON the surface',
-    Math.abs(yAfter - 0.8) < 1e-6, `cup.y=${yAfter} (expected 0.8, bug would give 1.0)`);
+  check('C-9 single drag onto a child mesh rests ON a new surface without jumping on the same surface (F3)',
+    Math.abs(yOntoNew - 0.8) < 1e-6 && Math.abs(xSameSurf - 0.5) < 1e-6 && Math.abs(ySameSurf - 0.75) < 1e-6,
+    `yOntoNew=${yOntoNew} (want 0.8), sameSurf=(${xSameSurf},${ySameSurf}) (want 0.5,0.75)`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

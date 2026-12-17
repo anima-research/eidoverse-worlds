@@ -369,7 +369,7 @@ function meshDelta() {
     return move && { move };
   }
   const aim = aimPoint(dragging.id); if (!aim) return null;
-  const to = aim.point.clone().add(dragging.grab); if (aim.onto) to.y = aim.point.y;
+  const to = aim.point.clone().add(dragging.grab); if (aim.onto && aim.onto !== dragging.startOnto) to.y = aim.point.y;
   return { move: to.sub(dragging.startPos) };
 }
 const still = (d) => !d || (d.move ? Math.max(Math.abs(d.move.x), Math.abs(d.move.y), Math.abs(d.move.z)) < 0.005
@@ -533,6 +533,7 @@ canvas.addEventListener('mousedown', (e) => {
     last: null,
     clientX: e.clientX,
     startPos: at,
+    startOnto: aim?.onto ?? null,
     depth: camera.position.distanceTo(at),
     grab: aim ? at.clone().sub(aim.point) : new THREE.Vector3(),
     plane: fol.ids.length ? (raycaster.setFromCamera(mouse, camera), MM.planeGrab(raycaster.ray, at, hit.point)) : null,
