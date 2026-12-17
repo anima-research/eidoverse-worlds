@@ -114,7 +114,8 @@ diagnostics, never in the world. Why each word: `docs/decisions/LOG-VOCABULARY.m
   never reads them. A change entry's `cause` is usually the request that
   asked for it. Logs written before 2026-12-16 may hold a request whose body is `{argNames, refused: {code}}`: a
   refusal the authority recorded then. It changed nothing and nothing names it as a cause; a writer never produces one,
-  a reader folds past it, and history doesn't list it. The names `argNames` and `refused` are reserved in a request body.
+  a reader folds past it, and history doesn't list it. Its body holds no values, so there is nothing to redact; a
+  purged one is a bare `{commitment}` and reads as a request, as it did before. The names `argNames` and `refused` are reserved in a request body.
 - **`physics`** — a physics event (a launch, a lift, a catch, the engine's
   digest or checkpoint); read only by readers that carry the world's engine
   (`PHYSICS.md`).
@@ -1283,7 +1284,7 @@ one projection every reader goes through.
   anything it touched is read: it takes back their own use of a thing they perceive (when that use wrote only to it)
   or a role they set on `@world`, and answers `rights` to anything else. Naming such a thing in any other
   request answers exactly as naming a thing that isn't there does: `not-found`, with suggestions drawn only from what
-  they perceive, and the request is logged with what they sent. A refusal that meets such a thing (a body walking into
+  they perceive, and nothing is appended (the flight recorder keeps what they sent, §7). A refusal that meets such a thing (a body walking into
   an invisible wall) calls it "something", with no id or label. A reply reads ids by where they stand: a field that
   names a thing never names one they can't perceive, and every other string is a word, never read as an id, since a
   world's ids can be ordinary words (a hidden thing called `sit` takes no `sit` out of any reply). A field a reply

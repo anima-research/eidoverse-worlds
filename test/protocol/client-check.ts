@@ -56,8 +56,8 @@ const LOG = () => path.join(worldsDir, WORLD, "world.jsonl");
 const entries = () => readLog(fs.readFileSync(LOG()));
 // my identity is the founder's opaque id (round-2 R1): the actor of the world's founding act
 const MY = () => entries().find((e: any) => e?.kind === "request" && e.verb === "create-world")?.actor;
-// my acts that CHANGED something: a refused request is recorded too (an act carrying {refused}, round-2 R7), and is
-// counted apart (myRefused), so "nothing was written" below means no change, with the attempt on the record
+// my acts that CHANGED something: a refused request is never appended (R 12-16); myRefused counts the legacy shape, so
+// "nothing was written" below means no change and no entry
 const myActs = () => entries().map((e, seq) => ({ e, seq })).filter(({ e }) => e?.kind === "request" && e.actor === MY() && !e.body?.refused);
 const myRefused = () => entries().filter((e) => e?.kind === "request" && e.actor === MY() && e.body?.refused).length;
 const disk = () => fold(entries());
