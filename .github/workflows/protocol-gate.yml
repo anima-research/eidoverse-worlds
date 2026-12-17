@@ -53,7 +53,7 @@ jobs:
         run: git fetch --no-tags https://github.com/anima-research/eidoverse-worlds.git main:refs/remotes/anima/main
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -158,7 +158,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: shard receipts
         # a missing receipt is the merge's to name; no receipts at all must not stop it here
         continue-on-error: true
