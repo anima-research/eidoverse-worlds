@@ -99,15 +99,16 @@ Named poses
   one-frame glTF animation clip inside the avatar's `.vrm`/`.glb` named
   `wings-folded` containing rotation keys for only the bones that move
   (e.g. `[LR]_Wing_(Upper|Lower)[_<n>]` — any unkeyed wing bone stays at
-  rest, and non-wing tracks are ignored by the wing consumer). In Blender,
+  rest, and non-wing tracks are ignored by the wing consumer). Pose names
+  must match `[a-z0-9][a-z0-9_-]*` (e.g. Blender's duplicate suffix
+  `wings-folded.001` does not match and is skipped silently). In Blender,
   pose the wing bones into an Action named `wings-folded`, then export as
   VRM 1.0 with the VRM Add-on's **Export glTF Animations** option enabled
-  (under Advanced Options), or export glTF Actions before running
-  `tools/glb2vrm.ts` (which preserves `animations` verbatim). At load time
-  (`shared/rigposes.js`), every valid-named glTF animation in the file is
-  read once into `vrm.userData.rigPoses` (first rotation key per bone,
-  supporting `LINEAR`, `STEP`, and `CUBICSPLINE`) so each consumer looks up
-  its own pose name cleanly while raw clip buffers are freed.
+  (under Advanced Options). At load time (`shared/rigposes.js`), every
+  valid-named glTF animation in the file is read once into
+  `vrm.userData.rigPoses` (first rotation key per bone, supporting
+  `LINEAR`, `STEP`, and `CUBICSPLINE`) so each consumer looks up its own
+  pose name cleanly while raw clip buffers are freed.
 
   The same packet carries a body's
   size and a person's voice state, each optional, absence meaning the

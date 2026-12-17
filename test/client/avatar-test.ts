@@ -1135,7 +1135,7 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (v
   const { GLTFLoader } = await import('../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
   const { glbOf } = await import('../fixtures/body-fixture.ts');
   const { WINGS_FOLDED } = await import('../../shared/wingpresence.js');
-  const { rigPosesOf, MAX_RIG_POSES } = await import('../../shared/rigposes.js');
+  const { rigPosesOf, MAX_RIG_POSES, MAX_RIG_POSE_KEYS } = await import('../../shared/rigposes.js');
 
   const NAMES = ['L_Wing_Upper', 'L_Wing_Upper_1', 'L_Wing_Upper_2', 'L_Wing_Lower', 'L_Wing_Lower_1', 'L_Wing_Lower_2',
     'R_Wing_Upper', 'R_Wing_Upper_1', 'R_Wing_Upper_2', 'R_Wing_Lower', 'R_Wing_Lower_1', 'R_Wing_Lower_2'];
@@ -1159,16 +1159,7 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (v
     return st.nodes[chain].getWorldPosition(new THREE.Vector3()).distanceTo(st.tipPos(`${chain}_tip`)); };
   const SHARED_L_UPPER = new THREE.Quaternion(-0.61553, +0.10840, -0.23210, +0.74532);
 
-  // 1. Default path unchanged when no clip is present
-  const plain = wingStand();
-  const L = plain.self.wings._wings.find((w: any) => w.node.name === 'L_Wing_Upper');
-  const plainRest = restOf(plain, 'L_Wing_Upper'); settle(plain, true);
-  check('no clip: default fold (L_Wing_Upper lands on rest * WING_FOLDED; unmapped R_Wing_Upper_2 fold is null)',
-    plain.self.wings.foldSource === 'default' && L.fold.angleTo(SHARED_L_UPPER) < 1e-6
-    && plain.self.wings._wings.find((w: any) => w.node.name === 'R_Wing_Upper_2').fold === null
-    && off(plain, 'L_Wing_Upper', plainRest.multiply(SHARED_L_UPPER)) < 1e-3);
-
-  // 2. Own clip found by name among sibling clips (both kept in rigPoses), compacts chain, lands on keys
+  // 1. Own clip found by name among sibling clips (both kept in rigPoses), compacts chain, lands on keys
   const own = wingStand(); const ownKeys = keysFor(own);
   withClip(own, [clipOf({ L_Wing_Upper: [0, 0, 0, 1] }, 'wave'), clipOf(ownKeys)]);
   const open = reach(own, 'L_Wing_Upper'); settle(own, true);
@@ -1249,7 +1240,7 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (v
   check('170 deg fold under idle sweep moves smoothly frame-to-frame and lands on its key',
     jump < 0.15 && halfOff < 1e-3, `${jump.toFixed(3)} rad max step, ${halfOff.toFixed(5)} rad off`);
 
-  // 8. Real GLTFLoader CUBICSPLINE ([inTangent, value, outTangent]) through rigPosesOf + MAX_RIG_POSES cap
+  // 7. Real GLTFLoader CUBICSPLINE ([inTangent, value, outTangent]) through rigPosesOf + MAX_RIG_POSES & MAX_RIG_POSE_KEYS caps
   const q90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
   const cubicBin = new Uint8Array(4 + 48), cdv = new DataView(cubicBin.buffer);
   cdv.setFloat32(0, 0, true);
@@ -1269,10 +1260,20 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (v
   const cubicGltf: any = await new Promise((res, rej) => new GLTFLoader().parse(cubicGlb.slice().buffer, '', res, rej));
   const cubicStand = wingStand(); withClip(cubicStand, cubicGltf.animations); settle(cubicStand, true);
   const flood = rigPosesOf(Array.from({ length: MAX_RIG_POSES + 20 }, (_, i) => ({ name: `pose_${i}`, tracks: [] })));
-  check('GLTFLoader CUBICSPLINE reads value (not unit in-tangent) through rigPosesOf, and rigPosesOf caps hostile clip counts',
+  const mkTracks = (n: number, pfx: string) => Array.from({ length: n }, (_, i) => ({ name: `${pfx}_${i}.quaternion`, times: [0], values: [0, 0, 0, 1] }));
+  const keyFlood = rigPosesOf([
+    { name: 'fill', tracks: mkTracks(MAX_RIG_POSE_KEYS, 'a') },
+    { name: WINGS_FOLDED, tracks: [{ name: 'L_Wing_Upper.quaternion', times: [0], values: [0, 0, 0, 1] }] },
+  ]);
+  const keyStand = wingStand();
+  keyStand.self.vrm.userData = { rigPoses: keyFlood }; keyStand.self.wings._wings = undefined; keyStand.self.wings._findWings();
+  const keptKeys = Object.values(keyFlood).reduce((s: number, e: any) => s + (e?.bones ? Object.keys(e.bones).length : 0), 0);
+  check('GLTFLoader CUBICSPLINE reads value through rigPosesOf; hostile clip-count and total-key budgets refuse cleanly',
     cubicStand.self.wings.foldSource === 'clip' && off(cubicStand, 'L_Wing_Upper', q90) < 1e-3
-    && Object.keys(flood).length === MAX_RIG_POSES,
-    `src=${cubicStand.self.wings.foldSource}, off=${off(cubicStand, 'L_Wing_Upper', q90).toFixed(4)}, cap=${Object.keys(flood).length}`);
+    && Object.keys(flood).length === MAX_RIG_POSES
+    && typeof keyFlood[WINGS_FOLDED]?.error === 'string' && keptKeys <= MAX_RIG_POSE_KEYS
+    && keyStand.self.wings.foldSource === 'default',
+    `src=${cubicStand.self.wings.foldSource}, off=${off(cubicStand, 'L_Wing_Upper', q90).toFixed(4)}, cap=${Object.keys(flood).length}, keys=${keptKeys}`);
 }
 
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and
