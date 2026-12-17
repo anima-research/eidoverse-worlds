@@ -1,4 +1,4 @@
-// gate: also=mutants:"--mutants"
+// gate: timeout=420 also=mutants:"--mutants"
 // test/protocol/perceive-check.ts — perception on the wire (PROTOCOL §7, Perception and inspection; server/sight.ts).
 // Against a real server: scratch port, scratch WORLDS_DIR, TRUST_NAMES. Ann owns the world (she inspects); Vic holds the
 // basic role (he doesn't). usage: bun test/protocol/perceive-check.ts [--mutants]
@@ -25,6 +25,10 @@
 //        climbed route), in the frame broadcast and in a late joiner's `present`; a thing they can see is still named
 //   WB14 a hidden private booth a viewer without inspect stands in is "this space" in their speech-state (its privacy
 //        notice still goes), never its label; the owner standing there is told its label
+//   WB15 a video-offer on a screen a viewer without inspect doesn't perceive (a hidden proxy, one hidden after they saw
+//        it) is answered byte for byte as an id that isn't there (no-video); a session closes when its screen is hidden,
+//        as one whose video came down, and so does an offer whose screen is hidden while it connects; the owner's
+//        offer on the hidden screen is answered
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -76,9 +80,12 @@ const MUTANTS = [
   ["the debug frame's scripts roster told to everyone", "server/messages.ts", "events: (all ? c.world.scripts.list() : []).map(", "events: c.world.scripts.list().map(", ["WB12"]],
   ["a script's debug log told to everyone", "server/messages.ts", "const b = all ? c.world.scripts.inspect(", "const b = true ? c.world.scripts.inspect(", ["WB12"]],
   ["others' debug lines told to everyone", "server/messages.ts", " && (all || e.who === c.id))", ")", ["WB12"]],
-  ["the frame broadcast's poses sent as they are", "server/server.ts", "c.ws.send(named && !w.sight.inspects(c) ? seenData() : data);", "c.ws.send(data);", ["WB13"]],
+  ["the frame broadcast's poses sent as they are", "server/server.ts", "c.ws.send(seen !== data && !w.sight.inspects(c) ? seen : data);", "c.ws.send(data);", ["WB13"]],
   ["the join's present poses sent as they are", "server/server.ts", "pose: w.sight.poseFor(c, settledPose(o.lastPose)),", "pose: settledPose(o.lastPose),", ["WB13"]],
   ["a booth's label told to a listener who doesn't perceive it", "server/speech-gate.ts", "const named = (v: any) => (v && this.w.sight && !this.w.sight.perceives(c, v.id) ?", "const named = (v: any) => (false ?", ["WB14"]],
+  ["a viewer is offered video of a screen it doesn't perceive", "server/videosources.ts", "  const v = perceives(c, c.world, msg.id) ? videoOf(c.world, msg.id) : undefined;", "  const v = videoOf(c.world, msg.id);", ["WB15"]],
+  ["a session outlives its screen being hidden", "server/videosources.ts", "boundOf(s.world, s.entity) !== s.bound || !perceives(s.client, s.world, s.entity)) await", "boundOf(s.world, s.entity) !== s.bound) await", ["WB15"]],
+  ["an offer whose screen is hidden while it connects is answered", "server/videosources.ts", "boundOf(world, msg.id) !== bound || !perceives(c, world, msg.id) ||", "boundOf(world, msg.id) !== bound ||", ["WB15"]],
   ["CONTROL (no-op: must stay green)", "server/sight.ts", "export const VIEW_MS = 66;", "export const VIEW_MS = 66;", []],
 ];
 if (argv.includes("--mutants")) {
@@ -106,6 +113,13 @@ const env = { ...process.env, WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), SK
   BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", SESSIONS_PATH: path.join(root, "sessions.json") };
 const r0 = Bun.spawnSync(["bun", "tools/world.ts", "found", "keep", "--owner", "Ann"], { cwd: ENGINE, env });
 ok(r0.exitCode === 0, "(setup) found keep, Ann owns it", r0.stderr.toString().slice(-300));
+// WB15: a WHEP appliance that answers every offer, and a registry admitting its screens' sources
+// (/slow holds its answer until the row lets it go: the screen is hidden while that offer connects)
+const SLOW = { hits: 0, go: null as Promise<void> | null };
+const whep = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (req) => { if (new URL(req.url).pathname === "/slow") { SLOW.hits++; await SLOW.go; } return new Response("v=0\r\n", { status: 201, headers: { location: `http://127.0.0.1:${whep.port}/s/1`, "content-type": "application/sdp" } }); } });
+process.on("exit", () => whep.stop(true));
+{ const vs = path.join(root, "video-sources.json"); env.VIDEO_SOURCES = vs;
+  fs.writeFileSync(vs, JSON.stringify({ sources: Object.fromEntries(["wb15-hid", "wb15-was", "wb15-seen"].map((id) => [id, { whep: `http://127.0.0.1:${whep.port}/whep` }]).concat([["wb15-slow", { whep: `http://127.0.0.1:${whep.port}/slow` }]])) })); }
 const { port, proc, dead } = await startServer(env, root, { from: 9460 });
 process.on("exit", () => { try { proc.kill(); } catch {} });
 ok(!dead, "(setup) the server is up");
@@ -422,6 +436,37 @@ if (runs("WB14")) {
     "WB14 a hidden private booth a viewer without inspect stands in is \"this space\" in their speech-state, never its label, and its privacy notice still goes; the owner standing there is told its label",
     { made: bo.ok, vic: JSON.stringify(v?.zone ?? null).slice(0, 300), ann: a?.zone?.label ?? null });
   for (const s of [vic, ann]) s.send({ type: "pose", pose: { p: [0, 0.4, 0], yaw: 0 } });
+}
+
+// ---- WB15: video on a screen the viewer doesn't perceive answers as an id that isn't there ----
+if (runs("WB15")) {
+  const mk = async (label, source, more = {}) => { const r = await ann.req("create", { components: { transform: tf([40, 0, 40]), label, video: { source }, ...more } }); return r.refs?.[0]?.id ?? Object.values(r.ids ?? {})[0]; };
+  const hid = await mk("WB15-HIDDEN", "wb15-hid", { hidden: true, mesh: { shape: "box", size: [1, 1, 1] } });   // a proxy: its id reaches Vic
+  const was = await mk("WB15-WAS", "wb15-was"), seen = await mk("WB15-SEEN", "wb15-seen");
+  await settled(vic, ann.rep.seq);
+  const hideWas = await ann.req("set", { id: was, component: "hidden", value: true });
+  // one offer per connection (a connection may offer once every 2 s): each from a basic connection of its own
+  const offer = async (s, id) => { const k = s.msgs.length; s.send({ type: "video-offer", id, sdp: "v=0", req: "wb15" });
+    await tryUntil("the video answer", () => s.msgs.slice(k).some((m) => m.type === "video-error" || m.type === "video-answer"), { ms: 4000, step: 25 }).catch(() => {});
+    return s.msgs.slice(k).find((m) => m.type === "video-error" || m.type === "video-answer") ?? null; };
+  const [b1, b2, b3] = [await sock("Vee15a"), await sock("Vee15b"), await sock("Vee15c")];
+  const absent = "zzwb15nothingzzzzzzzzzzzzz", same = (m, id) => JSON.stringify(m).replaceAll(id, "?");
+  const oHid = await offer(vic, hid), oWas = await offer(b1, was), oAbs = await offer(b2, absent), oAnn = await offer(ann, hid);
+  // a session on a screen Vic sees, then the screen hidden: it closes as one whose video came down
+  const oSeen = await offer(b3, seen); const k3 = b3.msgs.length;
+  const hideSeen = await ann.req("set", { id: seen, component: "hidden", value: true });
+  await tryUntil("the session closes", () => b3.msgs.slice(k3).some((m) => m.type === "video-closed"), { ms: 4000, step: 25 }).catch(() => {});
+  const closed = b3.msgs.slice(k3).find((m) => m.type === "video-closed") ?? null;
+  // a screen hidden while its offer is connecting: answered as one whose video came down meanwhile
+  const slow = await mk("WB15-SLOW", "wb15-slow"), b4 = await sock("Vee15d"); let go; SLOW.go = new Promise((r) => (go = r));
+  const pending = offer(b4, slow); await tryUntil("the offer reaches the appliance", () => SLOW.hits > 0, { ms: 4000, step: 10 }).catch(() => {});
+  const hideSlow = await ann.req("set", { id: slow, component: "hidden", value: true }); go(); const oSlow = await pending;
+  ok(!!hid && hideWas.ok && hideSeen.ok && oAbs?.code === "no-video" && same(oHid, hid) === same(oAbs, absent) && same(oWas, was) === same(oAbs, absent)
+      && oAnn?.type === "video-answer" && oSeen?.type === "video-answer" && closed?.code === "changed" && closed?.why === "the screen's video changed" && closed?.session === oSeen.session
+      && hideSlow.ok && oSlow?.code === "changed" && oSlow?.why === "the screen changed while connecting",
+    "WB15 a video-offer on a screen a viewer without inspect doesn't perceive (a hidden proxy, a screen hidden after they saw it) is answered byte for byte as an id that isn't there; a session closes when its screen is hidden, as one whose video came down, and an offer whose screen is hidden while it connects as one whose video came down meanwhile; the owner's offer on the hidden screen is answered",
+    { hid: JSON.stringify(oHid).slice(0, 200), was: JSON.stringify(oWas).slice(0, 200), absent: JSON.stringify(oAbs).slice(0, 200), ann: oAnn?.type ?? null, seen: oSeen?.type ?? null, closed: JSON.stringify(closed).slice(0, 200), slow: JSON.stringify(oSlow).slice(0, 200) });
+  for (const s of [b1, b2, b3, b4]) s.close();
 }
 
 ann.close(); vic.close();

@@ -204,15 +204,15 @@ const L = readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl")));
 const st = fold(L);
 ok(st.status === "ok" && !st.diagnostics.some(([, k]) => String(k).startsWith("malformed")), "S4 the log on disk reads back strictly", st.diagnostics.slice(0, 3));
 ok(L.every((e, i) => i === 0 || e.ts >= L[i - 1].ts) && L.filter((e) => e.kind === "request").length >= 6, "S4 ts never decreases; at least six acts are logged");
-{ // G4-130: each act and its result pair up: a change's cause is an earlier accepted act by the same actor; a refused act
-  // causes nothing; an accepted one causes at least one change (a log entry's seq is its index)
+{ // G4-130: each act and its result pair up: a change's cause is an earlier act by the same actor, and every act causes at
+  // least one change (a refused one appends nothing, 12-16; a log entry's seq is its index)
   const causes = new Set(L.filter((e) => e.kind === "change").map((e) => e.cause));
-  const orphan = L.map((e, i) => [e, i]).filter(([e, i]) => e.kind === "change" && !(L[e.cause]?.kind === "request" && L[e.cause].actor === e.actor && !L[e.cause].body?.refused && e.cause < i)).map(([e, i]) => ({ i, cause: e.cause }));
+  const orphan = L.map((e, i) => [e, i]).filter(([e, i]) => e.kind === "change" && !(L[e.cause]?.kind === "request" && L[e.cause].actor === e.actor && e.cause < i)).map(([e, i]) => ({ i, cause: e.cause }));
   const acts = L.map((e, i) => [e, i]).filter(([e]) => e.kind === "request");
-  const refusedWrote = acts.filter(([e, i]) => e.body?.refused && causes.has(i)).map(([e, i]) => `${i} ${e.verb}`), silent = acts.filter(([e, i]) => !e.body?.refused && !causes.has(i)).map(([e, i]) => `${i} ${e.verb}`);
-  ok(causes.size > 0 && !orphan.length && !refusedWrote.length && !silent.length && acts.some(([e]) => e.body?.refused),
-    "S4 each act pairs with its result: every change is caused by an earlier accepted act of its actor, a refused act (there are some) causes none, an accepted one causes at least one", { orphan, refusedWrote, silent }); }
-ok(L.filter((e) => e.kind === "request").every((e) => [ANN, BOB].includes(e.actor) || (e.actor === VIC && e.body?.refused) || (e.actor === "system" && e.verb === "repair-shapes")), "S4 acts are stamped with the connection's identity, never the payload's (Vic's are his refused attempts, recorded: round-2 R7; a system repair-shapes marker, where one is written, is the system's, review r8 M3)", [...new Set(L.map((e) => e.actor))]);
+  const silent = acts.filter(([e, i]) => !causes.has(i)).map(([e, i]) => `${i} ${e.verb}`);
+  ok(causes.size > 0 && !orphan.length && !silent.length,
+    "S4 each act pairs with its result: every change is caused by an earlier act of its actor, and every act causes at least one (a refused one appends nothing)", { orphan, silent }); }
+ok(L.filter((e) => e.kind === "request").every((e) => [ANN, BOB].includes(e.actor) || (e.actor === "system" && e.verb === "repair-shapes")), "S4 acts are stamped with the connection's identity, never the payload's (Vic's attempts are all refused, and a refusal appends nothing; a system repair-shapes marker, where one is written, is the system's, review r8 M3)", [...new Set(L.map((e) => e.actor))]);
 for (const c of [ann, bob, vic, spec]) ok(digest(heldBy(c).st) === asHeld(c, st), `S4 what ${c.id} holds (its own fold of what it was sent) = the log on disk as it may perceive it (digest)`);
 ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync was needed (one snapshot each)", [ann, bob, vic].map((c) => c.of("snapshot").length));
 { // the sky (which the v1 projection could only resync for) is just another entry in the stream now
@@ -463,11 +463,11 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(big && JSON.stringify(big).length < 600 && /…$/.test(big.line), "CM5 a refusal quoting 200 KB is recorded in under 600 bytes", big ? JSON.stringify(big).length : dbg2.events?.slice(-2));
   const wd = await HANDLERS.world_debug(oz, { kinds: ["refused"] }, {} as any, "world_debug");
   ok(/Vic's create \$?vics2 was refused \(rights\)/.test(T(wd)), "CM5 …and the agent's world_debug reads it", T(wd).slice(0, 300));
-  // CM6 the agent's history: verbs and before reach the authority; a refused attempt reads REFUSED; a v1 entry its own verb
+  // CM6 the agent's history: verbs and before reach the authority; a refused attempt isn't there; a v1 entry its own verb
   const wh = await HANDLERS.world_history(oz, { verbs: ["say"], limit: 3 }, {} as any, "world_history");
   ok(!wh.isError && /Zed: say "hi, I'm Zed"/.test(T(wh)) && T(wh).split("\n").filter((l) => /^#\d+/.test(l)).every((l) => / say /.test(l)), "CM6 world_history {verbs: ['say']} returns only says (verbs never reached the authority)", T(wh));
   const whc = await HANDLERS.world_history(oz, { verbs: ["create"], limit: 50 }, {} as any, "world_history");
-  ok(/Vic: tried create .*REFUSED \(rights\); nothing changed/.test(T(whc)) && !/Vic: create /.test(T(whc)), "CM6 a refused create reads as refused, not as a create", T(whc).slice(-500));
+  ok(!whc.isError && !/Vic: /.test(T(whc)), "CM6 a refused create isn't in the history (a refusal appends nothing)", T(whc).slice(-500));
   const first = Number(/#(\d+)/.exec(T(wh))?.[1]);
   const whb = await HANDLERS.world_history(oz, { limit: 2, before: first }, {} as any, "world_history");
   ok(T(whb).split("\n").filter((l) => /^#\d+/.test(l)).every((l) => Number(/#(\d+)/.exec(l)[1]) < first) && /more before #/.test(T(whb)), "CM6 before pages back (it was ignored)", T(whb));
@@ -479,6 +479,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(!whw.isError && seqs(T(whw)).length > 0 && seqs(T(whw)).every((n) => n > first - 6 && n < first), "CM6g before and after together read the window between them", T(whw).slice(0, 400));
   // G4-167: the page is 50 ENTRIES (an act's results print with it, so it shows fewer rows): read the request the tool sends and
   // what came back, not a row count ("> 30 rows" passed for any page over 30). garden's log is longer by now: there is more
+  for (let i = 0; i < 6; i++) await oz.request("say", { text: `more history ${i}` });   // refusals no longer fill the log: past 50 entries by hand
   let asked: any = null, whd: any = null; { const req = oz.request.bind(oz); oz.request = async (verb: string, args: any) => { const r = await req(verb, args); if (verb === "history") asked = { limit: args?.limit, got: r?.entries?.length }; return r; };
     whd = await HANDLERS.world_history(oz, {}, {} as any, "world_history"); oz.request = req; }
   ok(asked?.limit === 50 && asked?.got === 50 && /more before/.test(T(whd)), "CM6g a page is 50 by default (the tool asks the authority for 50 entries, gets 50, and says there are more before)", { asked, rows: seqs(T(whd)).length });
@@ -688,7 +689,7 @@ await bye(ann, bob, vic, spec);
     ws.onmessage = real;
     const L = readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))).filter((e: any) => e.kind === "request" && e.verb === "caption");
     const wrote = L.filter((e: any) => !e.body?.refused && e.body?.args?.text === "a lost receipt").length, dup = L.at(-1);
-    ok(lost === 1 && bot.acked === a0 + 1 && !bot.pendingCount && logs.slice(n0).some((l) => /no receipt .* resending/.test(l)) && wrote === 1 && !!dup?.body?.refused,
+    ok(lost === 1 && bot.acked === a0 + 1 && !bot.pendingCount && logs.slice(n0).some((l) => /no receipt .* resending/.test(l)) && wrote === 1 && L.filter((e: any) => e.body?.args?.text === "a lost receipt").length === 1,
       "CB-R a resent line that had already landed: the door refuses the duplicate, the bot reads that as its receipt (acked once), and the line is written once",
       { lost, acked: bot.acked - a0, pending: bot.pendingCount, wrote, last: dup?.body, said: logs.slice(n0) }); }
   bot.close(); await bye(own); }

@@ -7,7 +7,8 @@
 //   bun test/protocol/scars-check.ts --mutants       remove each fix in turn (a copy of those four): its rows must go red; a
 //                                                    no-op control mutation must stay green
 // Rows:
-//   L   a refused request is logged as its verb, its argument NAMES and its code; the values go to an in-memory ring
+//   L   a refused request appends nothing (R 12-16; older logs' refused entries are legacy, PROTOCOL §7): the values go to an
+//       in-memory ring, and a refused write still costs its asker rate
 //   K   look: a viewer sees their own consent table and who touches them; nobody else's
 //   O   sitting is consent, standing up is the exit (scars r8 M1): an edit by someone else that would move a seat
 //       (transform, parent, motion) lands and lets each occupant go; the seat's own reaction or script is the occupant exemption; moving
@@ -34,11 +35,11 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 
 // [name, file under shared/, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["a refused request logs its values again", "protocol/authority.js", "const body = { argNames: names.known, refused: { code, ...(viaHandler ? { handler: true } : {}) } };", "const body = { argNames: names.known, request: args, refused: { code, ...(viaHandler ? { handler: true } : {}) } };", ["L1"]],
-  ["argument names not filtered to the verb's own", "protocol/authority.js", "const known = spec ? keys.filter((k) => ownArg(spec.args, k) || UNIVERSAL_ARGS.has(k)) : [];", "const known = keys;", ["L2"]],
-  ["an invented verb's name is logged", "protocol/authority.js", "const asVerb = Object.hasOwn(VERBS, verb) || Object.hasOwn(RESERVED_VERBS, verb) || Object.hasOwn(REMOVED_VERBS, verb) ? verb : \"unknown-verb\";", "const asVerb = verb;", ["L4"]],
-  ["presence verbs' refusals are logged", "protocol/authority.js", "    if (PRESENCE_VERBS.has(verb)) return;", "", ["L5"]],
-  ["a refused grab of a body is logged", "protocol/authority.js", "    if (verb === \"grab\" && String(args?.id ?? \"\").startsWith(\"body:\")) return;", "", ["L5b"]],
+  ["a refused request is appended", "protocol/authority.js", "    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(actEntry(w, actor, verb, { refused: { code, args } }));\n", ["L1"]],
+  ["a refused write costs no rate", "protocol/authority.js", "    countRefused(w, actor);\n", "", ["L8"]],
+  ["a refusal's rate is forgotten at once", "protocol/authority/gate.js", "  return { acts: acts + refused, says, bytes: bytes + refused * REFUSED_BYTES };", "  return { acts, says, bytes };", ["L8"]],
+  ["a refused presence act costs rate", "protocol/authority.js", "    if (PRESENCE_VERBS.has(verb) || (verb", "    if ((verb", ["L8"]],
+  ["a refused grab of a body costs rate", "protocol/authority.js", " || (verb === \"grab\" && String(args?.id ?? \"\").startsWith(\"body:\"))", "", ["L8"]],
   ["the refusal ring", "protocol/authority.js", "  ring.push(rec); if (ring.length > REFUSAL_RING) ring.splice(0, ring.length - REFUSAL_RING);", "", ["L3"]],
   ["look shows everyone's table", "protocol/authority/reads.js", "...(id === actor ? { shield: shieldOf(P, id) } : {}),", "shield: shieldOf(P, id),", ["K1"]],
   ["look shows who touches whom", "protocol/authority/reads.js", ".filter(([k, r]) => r.to === id && (id === actor || k === actor)).map(([k]) => k) }));", ".filter(([k, r]) => r.to === id).map(([k]) => k) }));", ["K2"]],
@@ -68,6 +69,7 @@ D.fixtureIds?.(true);   // the fixtures below seed the ids they read (R 10-17: a
 const F = await import(TREE + "shared/protocol/fold.js");
 const REQ = await import(TREE + "shared/requests.js");
 const C = await import(TREE + "shared/protocol/consent.js");
+const G = await import(TREE + "shared/protocol/authority/gate.js");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("scars");
 
@@ -104,18 +106,14 @@ const read = (p: string) => fs.readFileSync(path.join(TREE, p), "utf8");
 
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
 const cases: Case[] = [
-  // ---------------- L: a refused request in the log ----------------
-  { id: "L1", what: "a refused set is logged as verb + argument names + code: the value a participant typed is nowhere in the log", run(s) { cast(s);
+  // ---------------- L: a refused request appends nothing ----------------
+  { id: "L1", what: "a refused write appends nothing: the asker is answered, the log is unchanged, and the value a participant typed is nowhere in it (only the in-memory ring, L3)", run(s) { cast(s);
       s.call("olive", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
+      const n0 = s.entries().length;
       const r = s.call("vic", "set", { id: "lamp", component: "label", value: "my phone is 555-0100" });
-      const a = lastAct(s);
-      return { r: code(r), verb: a?.verb, body: a?.body, log: JSON.stringify(s.entries()).includes("555-0100") }; },
-    good: (o) => o.r === "rights" && o.verb === "set" && JSON.stringify(o.body?.argNames) === '["component","id","value"]' && o.body?.refused?.code === "rights" && !("args" in (o.body ?? {})) && !o.log },
-  { id: "L2", what: "…argument names are the verb's own (VERBSPEC): a name the verb doesn't take is counted, never written (a key is text too)", run(s) { cast(s);
-      const r = s.call("vic", "set", { id: "nothing", component: "label", value: 1, "call me on 555-0100": true });
-      const a = lastAct(s);
-      return { r: code(r), body: a?.body, log: JSON.stringify(s.entries()).includes("555-0100") }; },
-    good: (o) => o.r === "unknown-arg" && JSON.stringify(o.body?.argNames) === '["component","id","value"]' && o.body?.unknownArgs === 1 && !o.log },
+      const v = s.call("vic", "zz-no-such-verb", { secret: "555-0100" });
+      return { r: code(r), v: code(v), appended: s.entries().length - n0, log: JSON.stringify(s.entries()).includes("555-0100") }; },
+    good: (o) => o.r === "rights" && o.v === "unknown-verb" && o.appended === 0 && !o.log },
   { id: "L3", what: "…the values go to the authority's in-memory ring (never persisted), capped", run(s) { cast(s);
       s.call("olive", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
       s.call("vic", "set", { id: "lamp", component: "label", value: "hello there" });
@@ -123,11 +121,6 @@ const cases: Case[] = [
       const big = s.call("vic", "set", { id: "lamp", component: "label", value: "x".repeat(5000) }); const ring2 = D.refusalRing ? D.refusalRing(s.w()) : [];
       return { last: ring.at(-1), bigLen: JSON.stringify(ring2.at(-1) ?? {}).length, reopened: D.refusalRing ? D.refusalRing(s.reopen()).length : -1, big: code(big) }; },
     good: (o) => o.last?.verb === "set" && o.last?.actor === "vic" && o.last?.code === "rights" && /hello there/.test(o.last?.args ?? "") && o.bigLen < 2600 && o.reopened === 0 },
-  { id: "L4", what: "…an invented verb is recorded as `unknown-verb` with no arguments at all: its name is the participant's text, so it goes to the ring only (scars r8 M3)", run(s) { cast(s);
-      const r = s.call("vic", "call-me-on-5550100", { secret: "555-0100" }); const a = lastAct(s);
-      const ring = D.refusalRing ? D.refusalRing(s.w()) : [];
-      return { r: code(r), verb: a?.verb, body: a?.body, log: JSON.stringify(s.entries()).includes("5550100") || JSON.stringify(s.entries()).includes("555-0100"), ring: ring.at(-1)?.verb }; },
-    good: (o) => o.r === "unknown-verb" && o.verb === "unknown-verb" && JSON.stringify(o.body?.argNames) === "[]" && o.body?.unknownArgs === 1 && !o.log && o.ring === "call-me-on-5550100" },
   { id: "L7", what: "one consent per body, and nothing around it (recut A2, house plan #260 10-20; two gates and two lists, R 10-28): what consent grants lands in presence fields (poseBy, draggedBy, tumble, the reaches a relay caches), and the authority and the relay write them in bodyconsent.js alone, where every path (a request, a script's world.pose, a seat, a stream) is decided first; a write anywhere else in shared/ or server/ is a path around the gates", run() {
       const walk = (d: string): string[] => fs.readdirSync(path.join(TREE, d), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === "node_modules" ? [] : walk(path.join(d, e.name))) : /\.(js|ts|mjs)$/.test(e.name) ? [path.join(d, e.name)] : []);
       const WRITE = /\.(poseBy|poseSponsor|draggedBy|dragSponsor|tumble)\s*(=[^=]|\?\?=)|reaches\s*\?\?=|\.reaches\)?\[[^\]]+\]\s*=[^=]/;
@@ -142,7 +135,7 @@ const cases: Case[] = [
       const b = s.w().presence.bodies.bob ?? {};
       return { r: show(r), poseBy: b.poseBy, hasPose: "pose" in b }; },
     good: (o) => o.r === "ok" && o.poseBy === "vic" && !o.hasPose },
-  { id: "L5", what: "a refused touch, body effect or consent write is never logged (presence: consent is never appended, scars r8 M3); a refused edit still is", run(s) { cast(s);
+  { id: "L5", what: "a refused touch, body effect or consent write is never logged (presence: consent is never appended, scars r8 M3), nor is a refused edit (L1)", run(s) { cast(s);
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [0.5, 0, 0] }); s.call("bob", "consent", { move: false, touch: false });
       const n0 = s.entries().length;
       const b = s.call("vic", "body", { to: "bob", kind: "shove" });
@@ -152,7 +145,7 @@ const cases: Case[] = [
       s.call("olive", "create", { id: "lamp", model: "crate", place: { at: [5, 0] } }); const n2 = s.entries().length;
       const e = s.call("vic", "set", { id: "lamp", component: "label", value: "x" });
       return { b: show(b), r: show(r), c: show(c), wrote: n1 - n0, edit: code(e), editLogged: s.entries().length - n2 }; },
-    good: (o) => /^refused/.test(o.b) && /^refused/.test(o.r) && /^refused/.test(o.c) && o.wrote === 0 && o.edit === "rights" && o.editLogged === 1 },
+    good: (o) => /^refused/.test(o.b) && /^refused/.test(o.r) && /^refused/.test(o.c) && o.wrote === 0 && o.edit === "rights" && o.editLogged === 0 },
   { id: "L5b", what: "…and a refused drag sent as grab {id: 'body:X'} (bodyverbs' alias for body {kind: drag}) is presence too: never logged; the asker gets body {kind: drag}'s uniform refusal, and only the body's owner's record keeps the cause (tel0s D6, 11-06)", run(s) { cast(s);
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [0.5, 0, 0] }); s.call("bob", "consent", { move: false });
       const n0 = s.entries().length; const g = s.call("vic", "grab", { id: "body:bob" }); const d = s.call("vic", "body", { to: "bob", kind: "drag" });
@@ -160,6 +153,17 @@ const cases: Case[] = [
       return { g: show(g), same: JSON.stringify(g.refused) === JSON.stringify(d.refused), why: mine.map((a: any) => a.why ?? null), n: mine[0]?.n, theirs: theirs.length, wrote: s.entries().length - n0 }; },
     good: (o) => /^refused consent/.test(o.g) && o.same && o.why.length === 1 && o.n === 2 && o.why.every((w: any) => typeof w === "string" && w.length > 0) && o.theirs === 0 && o.wrote === 0 },
   // ---------------- K: look ----------------
+  { id: "L8", what: "a refused write still costs its asker rate, as its log entry did, though nothing is appended: with 5 acts a window, after one good set and 4 refused sets a builder's good set is answered rate; refused presence acts, a refused grab of a body and dry runs cost nothing; past the window the good set lands", run(s) { cast(s);
+      s.call("olive", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
+      s.call("vic", "move", { to: [0, 0, 0] }); s.call("bob", "move", { to: [0.5, 0, 0] }); s.call("vic", "consent", { move: false, touch: false });
+      s.w().rate = { ...G.RATE_DEFAULT, n: 5 };
+      const free = []; for (let i = 0; i < 6; i++) free.push(code(s.call("bob", "body", { to: "vic", kind: "shove" })), code(s.call("bob", "grab", { id: "body:vic" })), code(s.call("bob", "set", { id: "zznothing", component: "label", value: "x", dry: true })));
+      const good0 = code(s.call("bob", "set", { id: "lamp", component: "label", value: "a" }) ) ?? "ok";
+      const sets = []; for (let i = 0; i < 4; i++) sets.push(code(s.call("bob", "set", { id: "zznothing", component: "label", value: `x${i}` })));
+      const good = code(s.call("bob", "set", { id: "lamp", component: "label", value: "b" })) ?? "ok";
+      clock.advance(G.RATE_DEFAULT.ms + 1000); const after = code(s.call("bob", "set", { id: "lamp", component: "label", value: "c" })) ?? "ok";
+      return { free: [...new Set(free)], good0, sets, good, after }; },
+    good: (o) => !o.free.includes("rate") && o.good0 === "ok" && o.sets.every((c: any) => c === "not-found") && o.good === "rate" && o.after === "ok" },
   { id: "K1", what: "look: vic sees his own consent gates, and nobody else's (bob's closed gates stay bob's)", run(s) { cast(s);
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [1, 0, 0] }); s.call("bob", "consent", { move: false, touch: false }); s.call("vic", "consent", { touch: true });
       const L = s.call("vic", "look", {}); const me = L.bodies?.find((b: any) => b.id === "vic"), him = L.bodies?.find((b: any) => b.id === "bob");
@@ -305,9 +309,9 @@ const cases: Case[] = [
   { id: "X5", what: "COMPONENT-LADDER: anything needing its own transform, lock, rights, refs or children is a child entity, not a key suffix", run() {
       return { rule: read("docs/contributing/COMPONENT-LADDER.md").includes("**anything that needs its own transform, lock, rights, references or children is a child entity, not a key suffix.**") }; },
     good: (o) => o.rule },
-  { id: "X6", what: "PROTOCOL §7 and §8 say what a refused act and a script act keep: argument names and a code; presence reads as counts, body effects without consent", run() {
+  { id: "X6", what: "PROTOCOL §7 and §8 say what a refused act and a script act keep: a refused act appends nothing; presence reads as counts, body effects without consent", run() {
       const spec = read("spec/PROTOCOL.md");
-      return { refused: spec.includes("`{args:\n<the names of the arguments the verb takes>, refused: {code}}`") || /refused: \{code\}\}`/.test(spec) && /never holds a value/.test(spec),
+      return { refused: /A refused request is answered to its asker and nothing is appended/.test(spec),
         oldRefused: spec.includes("(`{code, reason, fix}`) and nothing else is written"), reads: /never who was near or what anyone\s+is called/.test(spec), look: /`look` shows each viewer their own gates/.test(spec) }; },
     good: (o) => o.refused && !o.oldRefused && o.reads && o.look },
 ];

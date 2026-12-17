@@ -49,7 +49,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["in-the-way", "protocol/authority/manipulate.js", "&& sweptCovers(b, a.v, bd.at))", "&& false)", ["S15"]],
   ["reach to the oriented box", "protocol/authority/manipulate.js", "const ob = objectObbs(st, a.id);", "const ob = [];", ["S16"]],
   ["by mass", "protocol/authority/manipulate.js", "if (vh > cap + 1e-3 ||", "if (vh > SHOVE.maxV + 1e-3 ||", ["S17"]],
-  ["refused shoves unrecorded", "protocol/authority.js", "if (verb === \"punt\" && args?.contact === true) {", "if (false) {", ["S18"]],
+  ["refused shoves cost rate", "protocol/authority.js", " || (verb === \"punt\" && args?.contact === true)", "", ["S18"]],
   ["not through a wall", "protocol/authority/manipulate.js", "if (hit) refuse(\"out-of-reach\", `${idSaid(hit)} is between you", "if (false) refuse(\"out-of-reach\", `${idSaid(hit)} is between you", ["S19"]],
   // G4-173: S0, S1, S11, S14, S20 and S25 each have a mutant too
   ["the kick is no shove", "protocol/authority/bodyverbs.js", "if (a.contact !== undefined) shoveGate(w, st, me, a, flying, actor);\n    else if", "if (true) shoveGate(w, st, me, a, flying, actor);\n    else if", ["S0"]],
@@ -84,6 +84,7 @@ const D = await import(TREE + "shared/protocol/authority.js");
 // fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (mutants, control) imports another instance
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
+const G = await import(TREE + "shared/protocol/authority/gate.js");
 const SL = await import(TREE + "shared/protocol/simlayer.js");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("shove");
@@ -229,12 +230,12 @@ const cases: Case[] = [
       s.call("vic", "move", { to: [6, 0, -0.62], teleport: true }, 4000); const a1 = s.call("vic", "punt", { id: "anvil", v: [0, 0.1, 1], contact: true });
       return { c25: code(c25), c19: show(c19), b3: show(b3), a1: code(a1) }; },
     good: (o) => o.c25 === "too-fast" && o.c19 === "ok" && o.b3 === "ok" && o.a1 === "too-fast" },
-  { id: "S18", what: "a refused shove is never written to the log; the next refusal that is written (a kick) counts it as unrecorded", run(s) { cast(s, { kind: "dynamic", who: "builder" });
-      s.call("vic", "move", { to: AGAINST }); const n0 = s.entries().length;
-      for (let i = 0; i < 5; i++) s.call("vic", "punt", { id: "crate", v: [0, 0.2, 1.5], contact: true }, 500);
-      const n1 = s.entries().length; s.call("vic", "punt", { id: "crate", power: 2 }); const n2 = s.entries().length;
-      return { shoves: n1 - n0, kick: n2 - n1, unrecorded: s.entries().at(-1)?.body?.unrecorded ?? null }; },
-    good: (o) => o.shoves === 0 && o.kick === 1 && o.unrecorded === 5 },
+  { id: "S18", what: "a refused shove is never written to the log, and costs no rate (a body pushing against things sends many): with 3 acts a window, after five refused shoves a kick still lands", run(s) { cast(s);
+      s.call("vic", "move", { to: AGAINST }); s.call("vic", "move", { to: AGAINST }, 11000); s.w().rate = { ...G.RATE_DEFAULT, n: 3 }; const n0 = s.entries().length;
+      const shoves = []; for (let i = 0; i < 5; i++) shoves.push(code(s.call("vic", "punt", { id: "crate", v: [0, 0.3, 9], contact: true }, 500)));
+      const n1 = s.entries().length; const kick = s.call("vic", "punt", { id: "crate", power: 2 });
+      return { shoves: [...new Set(shoves)], wrote: n1 - n0, kick: show(kick) }; },
+    good: (o) => o.shoves.length === 1 && o.shoves[0] === "too-fast" && o.wrote === 0 && o.kick === "ok" },
   { id: "S19", what: "not through a wall: a wide crate behind a wall is out of a shove's reach though its near face is within it", run(s) { cast(s);
       s.call("olive", "create", { id: "wall", model: "crate", components: { lock: true, transform: { pos: [5, 0, 0], scale: [0.5, 4, 8] } } });
       s.call("olive", "create", { id: "big", model: "crate", components: { physics: { kind: "dynamic", who: "basic" }, transform: { pos: [6.65, 0, 0], scale: [5, 1, 5] } } });

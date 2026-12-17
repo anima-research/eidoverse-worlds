@@ -11,11 +11,12 @@ import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 import { opsOf } from "../shared/protocol/fold.js";
 import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
-/** What a speech-state calls a booth its listener doesn't perceive. */
-const UNSEEN_ZONE = "this space";
 import { liveWorldPose } from "../shared/protocol/simlayer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
+
+/** What a speech-state calls a booth its listener doesn't perceive. */
+const UNSEEN_ZONE = "this space";
 
 const ZONE_DEBOUNCE_MS = 250;
 export const PRIVACY_LOST_GRACE_MS = 1000;
@@ -915,7 +916,8 @@ export class SpeechGate {
     }
 
     // a booth this listener doesn't perceive (a proxy: its id goes, its label doesn't, perceive.js PROXY_FIELDS) is named
-    // as a place in what they're told, never by its label or name; its privacy notice still goes (server/sight.ts)
+    // as a place in what they're told, never by its label or name; its privacy notice still goes (server/sight.ts).
+    // A World always has its sight; only a suite's fake World (presence-check) comes without one
     const named = (v: any) => (v && this.w.sight && !this.w.sight.perceives(c, v.id) ? { ...v, label: UNSEEN_ZONE } : v);
     const activeZone = named(hold.id ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null);
     const activeVols = (activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : []).map(named);

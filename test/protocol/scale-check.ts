@@ -73,7 +73,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["look walks the children map", "shared/protocol/authority/reads.js", "for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };", "for (const k of Object.keys(st.entities).filter((x) => st.entities[x].c.parent?.to === id)) tree(k, fold ? d : d + 1, n + 1); };", ["S4"]],
   ["capacity.entities", "shared/protocol/authority/capacity.js", "if (after > before && after > cap.entities) refuse(\"full\"", "if (false) refuse(\"full\"", ["C1", "C2"]],
   ["capacity.guestEntities, all guests together", "shared/protocol/authority/capacity.js", "if (made <= gone || g - gone + made <= cap.guestEntities) return;", "return;", ["C3", "C3b"]],
-  ["a refused move is never logged", "shared/protocol/authority.js", [["    if (verb === \"move\") return;", "    if (verb === \"move\" && args?.teleport !== true && w.presence.bodies[actor]) return;"], ["const PRESENCE_VERBS = new Set([\"move\", \"drive\",", "const PRESENCE_VERBS = new Set([\"drive\","]], "", ["I1"]],
+  ["a refused move is never logged", "shared/protocol/authority.js", [["    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(actEntry(w, actor, verb, { refused: { code } }));\n"], ["const PRESENCE_VERBS = new Set([\"move\", \"drive\",", "const PRESENCE_VERBS = new Set([\"drive\","]], "", ["I1"]],
   ["solids: an enclosed cell is solid", "server/solids.ts", "const solid = (c: number) => occ[c] === 1 || out[c] === 0;", "const solid = (c: number) => occ[c] === 1;", ["I3"]],
   ["solids: cells merge only where their bounds line up", "server/solids.ts", "while (i1 + 1 < nx && free(i1 + 1, j, k) && same(idx(i1 + 1, j, k), s0, 1) && same(idx(i1 + 1, j, k), s0, 2)) i1++;", "while (i1 + 1 < nx && free(i1 + 1, j, k)) i1++;", ["I2"]],
   ["the catalogue measures solids", "server/modelcatalogue.ts", "...(sum!.solids ? { solids: sum!.solids } : {})", "", ["I4"]],
@@ -286,13 +286,13 @@ const cases: Case[] = [
     good: (o) => scaleGood(o) && !!o.work && Object.keys(S3_CEIL).every((k) => within(o.work[k], S3_CEIL[k])) },
 
   // ---------------- Q: the gates in front of the work ----------------
-  { id: "Q1", what: "a basic-role participant's place onto a table scaled 1000× is refused (rights) before any search, and still recorded as an attempt", run(s) { cast(s);
+  { id: "Q1", what: "a basic-role participant's place onto a table scaled 1000× is refused (rights) before any search, and appends nothing", run(s) { cast(s);
       s.call("olive", "create", { id: "big", model: "table", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });   // nothing on it is free
       s.call("olive", "create", { id: "mug", model: "crate", components: { transform: T0([2, 0, 600]) } });
       const n0 = s.w().entries.length; const x = timed(() => s.call("vic", "place", { id: "mug", on: "big" }));
-      return { code: code(x.r), ms: r1(x.ms), units: x.units, bound: BACKSTOP_MS, logged: s.w().entries.slice(n0).filter((e: any) => e.kind === "request" && e.body?.refused?.code === "rights").length }; },
-    good: (o) => o.code === "rights" && o.units === 0 && o.ms <= o.bound && o.logged === 1 },
+      return { code: code(x.r), ms: r1(x.ms), units: x.units, bound: BACKSTOP_MS, logged: s.w().entries.length - n0 }; },
+    good: (o) => o.code === "rights" && o.units === 0 && o.ms <= o.bound && o.logged === 0 },
   { id: "Q2", what: "a builder's place onto a 1000× table with nothing free on it ends inside the work budget: refused too-costly, saying why", run(s) { cast(s);
       s.call("olive", "create", { id: "big", model: "table", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });

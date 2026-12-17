@@ -42,7 +42,8 @@ client); a page from another build isn't a supported pair.
   `request` is answered refused `rate` (never run) and anything else is
   dropped; past `MSG_RATE` over-limit messages in a second, requests are
   dropped too. The authority's
-  own rate per identity over everything it makes the log hold (requests and says: entries and bytes per window: server policy,
+  own rate per identity over everything it makes the log hold (requests and says: entries and bytes per window; a
+  refused write counts as one, though nothing is appended for it: server policy,
   `server/config.ts` ACT_RATE, SAY_RATE, RATE_WINDOW_SEC, RATE_KIB, ANON_RATE_KIB; defaults 600, 20, 10 s, 2048, 32), refused with code `rate`.
 - No message may kill the process: handler errors answer
   `{type:"error", error:"that request failed server-side — it has been logged"}`.
@@ -116,6 +117,7 @@ Every message belongs to exactly one plane:
 | `rtc` | removed | — | — | removed 2026-10 with voice.js (§4 "retired"): the SFU signaling verbs replaced it. |
 | `attest` | presence | bound voice leg only | `{seq, digest, gen}` | per-utterance performance receipt; verified against `recentSays` (≤300s, sha256 of text, current gen) then broadcast as `performed`. |
 | `bc` | dev | anyone | `{tag}` | crash breadcrumbs, printed on disconnect. |
+| `video-offer` / `video-close` | presence | embodied | `{id, sdp, req?}` / `{session}` | a WHEP offer for the screen on thing `id` (server/videosources.ts), at most one per 2 s; answered `video-answer {id, session, sdp}` or `video-error {id, why, code}`. |
 | `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/screenshot`). |
 | `shader-refused` | service | any joined leg | `{id?, what, vs, fs, budget}` | this WebGL client refused a shader over the world's budget (`@world.capacity.shaderKB`, client/lib/render/syncgate.js): one `shader` line in the flight recorder, read by `debug` and `world_debug`. The client's claim: numbers and a sanitized name, at most 32 per connection and 10 per 10 s (server/messages.ts). Never logged. |
 | `capture-capabilities` | service | embodied legs | `{capture: {version: 1, engine: "unreal", scene}}` | an opt-in native donor says it can capture (server/screenshots.ts captureCapability); anything else clears it. |
@@ -228,6 +230,10 @@ Every message belongs to exactly one plane:
 - `renderer-travel` — `{world}`: the broker sends an idle roaming renderer to a world no renderer serves; it re-joins there on the same socket.
 - `notice` — `{text}`: something the person should know now that isn't chat (a timed grant ending in five minutes). Shown as a toast and a chat line.
 - `speech-state` — `{proximity, near, radius, effectiveRadius, earmuffs, inRange, zone}`: debounced per-listener speech status (who can hear you now, effective radius, and active `audio-volume` zone; `zone.notice` is server-authored and present strictly when `inOut === 0`, disclosing owner `readChat` access). To a listener without inspect, a zone on a thing they don't perceive is labelled "this space" (`zone.label` and the notice). Never logged.
+- `video-answer`, `video-error`, `video-closed` — about one screen, to the connection that offered. To a connection
+  without inspect, a screen it doesn't perceive answers `video-error` with code `no-video`, exactly as an id with no
+  video does, and an open session closes (`changed`) once its screen is hidden, as one whose video came down.
+  `video-state` — `{states, admitted}`: each admitted source's last state, to everyone; it names sources, not things.
 - `world-forked`, `world-reset` — admin outcomes.
 - `avatar-updated` / `avatar-profile-updated` — library changes (VRM upload,
   profile edit), broadcast to every world.

@@ -5,7 +5,7 @@ import { DEFAULT_WHO, grabOf, homeOf, checkGrabbable, wantsHome, fitsSocket, soc
 import { fold, opsOf, applyOps, cowState, applyCow, checkIJSON, isEntityId, isComponent, isIdentity, jcs, sha256, REDACTED, DIALECT, VERSION, keyOk } from "./fold.js";
 import { mintId, PERSON_ID, isPlaceholder } from "./ids.js";
 import { COMPONENTS, PENDULUM, defOf, registered, baseOf, isNamespaced, materialize, mapRefs, refsOf, refFields, outOfRange, rangeWords, resolveVersioned, statusOf, canonicalName, STATUSES } from "./componentspec.js";
-import { validate, verbHelp, ownArg, VERBSPEC, RESERVED_VERBS, REMOVED_VERBS } from "./verbspec.js";
+import { validate, verbHelp, VERBSPEC, RESERVED_VERBS, REMOVED_VERBS } from "./verbspec.js";
 import { dec, partSlot } from "./names.js";
 import { READ_ONLY } from "./verbclasses.js";
 import { isRefusalCode } from "./refusalcodes.js";
@@ -65,7 +65,7 @@ import { CAPACITY, CAPACITY_CEILING, capacityCheck } from "./authority/capacity.
 export { CAPACITY, CAPACITY_CEILING } from "./authority/capacity.js";
 import { isLookAt, isNum, nearMiss, restCheck, unknownKeys, valueCheck } from "./authority/checks.js";
 export { schemaRefusal } from "./authority/checks.js";
-import { Admitted, REPAIR_COMP, SAY_MAX, admit, lacks, lockCheck, needWords, rateCheck, spokenOf } from "./authority/gate.js";
+import { Admitted, REPAIR_COMP, SAY_MAX, admit, countRefused, lacks, lockCheck, needWords, rateCheck, spokenOf } from "./authority/gate.js";
 export { keyKind, seniorOwnerOf } from "./authority/gate.js";
 import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouching, stampMedia, stampModelHash, stampShapes, stripDry, touched, touchedOf, warnOrNot, warnings, withoutRefs } from "./authority/followups.js";
 export { TOUCH_HORIZON } from "./authority/followups.js";
@@ -139,7 +139,7 @@ export function request(w, actor, verb, args = {}) {
     return unalias(r);
   } catch (e) {
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
-    if (e instanceof Refusal) { noteCode(e.code); if (!UNLOGGED_REFUSALS.has(e)) logRefusal(w, actor, verb, asked, e.real ?? e.code, !!e.viaHandler); const { code, reason, fix, ...rest } = e;   // logged: the true code (refuse.js cantRun)
+    if (e instanceof Refusal) { noteCode(e.code); if (!UNCOUNTED_REFUSALS.has(e)) noteRefusal(w, actor, verb, asked, e.code); const { code, reason, fix, ...rest } = e;
       const r = { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } };
       const told = unalias(CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen, w.everIds?.()) : r);
       if (e.real && told?.refused) Object.defineProperty(told.refused, "real", { value: e.real });   // refuse.js cantRun: for the authority's records only
@@ -197,14 +197,14 @@ const noteCode = (c) => { if (!isRefusalCode(c)) UNSEEN_CODES.add(String(c)); };
 export function unregisteredCodes() { return [...UNSEEN_CODES]; }
 let FIXTURE_IDS = false;
 export function fixtureIds(on = true) { FIXTURE_IDS = !!on; }
-const UNLOGGED_REFUSALS = new WeakSet();
+const UNCOUNTED_REFUSALS = new WeakSet();
 const REF_KEYS = new Set(["id", "to", "on", "beside", "hang", "against", "near", "from", "target", "copy", "facing", "attach"]);
 const REF_LISTS = new Set(["targets", "marks", "ids", "refs"]);
 function placeholders(w, verb, args) {
   const creates = verb === "create" ? [[null, args]]
     : verb === "batch" && Array.isArray(args?.requests) ? args.requests.map((o, i) => [i, o && o.verb === "create" && o.args && typeof o.args === "object" ? o.args : null]).filter(([, a]) => a) : [];
   const at = (i) => (i === null ? "" : `batch request ${i}: `);
-  const no = (reason, fix) => { try { refuse("shape", reason, fix); } catch (e) { UNLOGGED_REFUSALS.add(e); throw e; } };
+  const no = (reason, fix) => { try { refuse("shape", reason, fix); } catch (e) { UNCOUNTED_REFUSALS.add(e); throw e; } };
   const keep = FIXTURE_IDS; const ids = {};
   const anyPh = creates.some(([, a]) => isPlaceholder(a.id));
   for (const [i, a] of creates) { if (a.id === undefined || a.id === null) continue;
@@ -224,16 +224,10 @@ function placeholders(w, verb, args) {
   return Object.keys(ids).length ? { args: out, ids } : null;
 }
 
-const UNLOGGED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "banned", "muted"]);
-const UNIVERSAL_ARGS = new Set(["dry", "throughLock", "expect"]);
+/** Refusals that don't cost the asker rate (authority.js noteRefusal): about who they are, or the rate itself. */
+const UNCOUNTED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "banned", "muted"]);
 const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "inbox", "wait", "leave"]);
 const REFUSAL_RING = 200, RING_VALUE_BYTES = 2048;
-function argNames(verb, args) {
-  const keys = args && typeof args === "object" && !Array.isArray(args) ? Object.keys(args) : [];
-  const spec = Object.hasOwn(VERBSPEC, verb) ? VERBSPEC[verb] : null;
-  const known = spec ? keys.filter((k) => ownArg(spec.args, k) || UNIVERSAL_ARGS.has(k)) : [];
-  return { known: known.sort(), unknown: keys.length - known.length };
-}
 /** The authority's in-memory ring of refused requests WITH their values (what someone typed): diagnosis, never history.
  *  Not persisted (a reopened world starts empty) and never written to the log. Newest last. */
 export function refusalRing(w) { return (w.refusals ?? []).slice(); }
@@ -243,22 +237,15 @@ function ringRefusal(w, actor, verb, args, code) {
   const ring = (w.refusals ??= []);
   ring.push(rec); if (ring.length > REFUSAL_RING) ring.splice(0, ring.length - REFUSAL_RING);
 }
-function logRefusal(w, actor, verb, args, code, viaHandler = false) {
+/** A refused request: answered to the asker, never appended to the log (R, 2026-12-16). It goes in the in-memory ring,
+ *  and a refused write still costs its asker rate: one act in the window writeRateOf reads (gate.js countRefused), as
+ *  its log entry did. Reads, dry runs, presence, a body's own grab, a contact punt and the codes in UNCOUNTED never did. */
+function noteRefusal(w, actor, verb, args, code) {
   try {
     if (w.exists) ringRefusal(w, actor, verb, args, code);
     if (!w.exists || !(Object.hasOwn(VERBS, verb) || /^[a-z][a-z0-9-]{0,31}$/.test(String(verb))) || READ_ONLY.has(verb) || args?.dry === true || !isIdentity(actor) || RESERVED.has(actor)) return;
-    if (verb === "move") return;
-    if (PRESENCE_VERBS.has(verb)) return;
-    if (verb === "grab" && String(args?.id ?? "").startsWith("body:")) return;
-    if (code === "rate") { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; }
-    if (verb === "punt" && args?.contact === true) { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; }
-    if (UNLOGGED.has(code)) return;
-    const names = argNames(verb, args);
-    const body = { argNames: names.known, refused: { code, ...(viaHandler ? { handler: true } : {}) } }; if (names.unknown) body.unknownArgs = names.unknown;
-    const asVerb = Object.hasOwn(VERBS, verb) || Object.hasOwn(RESERVED_VERBS, verb) || Object.hasOwn(REMOVED_VERBS, verb) ? verb : "unknown-verb";
-    const miss = (w.unrecorded ??= new Map()); const n = miss.get(actor) ?? 0; if (n) body.unrecorded = n;
-    try { rateCheck(w, actor, "act", jcs(body).length + 256); } catch (x) { if (x instanceof Refusal) { miss.set(actor, n + 1); return; } throw x; }
-    w.append(actEntry(w, actor, asVerb, body)); miss.delete(actor);
+    if (PRESENCE_VERBS.has(verb) || (verb === "grab" && String(args?.id ?? "").startsWith("body:")) || (verb === "punt" && args?.contact === true) || UNCOUNTED.has(code)) return;
+    countRefused(w, actor);
   } catch { }
 }
 const pick = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !["message", "stack"].includes(k)));

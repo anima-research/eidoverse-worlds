@@ -13,9 +13,6 @@ type Any = any;
  *  on (`use.id`), a climbed route (`climb.host`). server/posecheck.ts lets these through; the client fills them. */
 const POSE_THINGS: Record<string, (v: Any) => unknown> = { seat: (v) => v?.to, use: (v) => v?.id, climb: (v) => v?.host };
 const namesThing = (p: Any) => !!p && typeof p === "object" && Object.keys(POSE_THINGS).some((k) => p[k] != null);
-/** Does any of these poses carry a field that names a thing? The frame broadcast's fast path: when none does, every
- *  connection is sent the one shared frame. */
-export const posesNameThings = (poses: Record<string, Any>): boolean => Object.values(poses).some(namesThing);
 /** A pose without the fields naming a thing `sees` says no to (or that name nothing it can read); the same object when
  *  nothing goes. */
 function poseSeen(p: Any, sees: (id: string) => boolean): Any {
@@ -85,7 +82,7 @@ export class Sight {
   }
   /** Does this connection perceive this thing (inspects, or it is seen: not a proxy, not withheld)? A frame's words
    *  about a thing (a booth's label in speech-state) go only for these. */
-  perceives(c: Client, id: string): boolean { return this.inspects(c) || kindFor({ all: false, actor: null }, this.kinds(), id) === "seen"; }
+  perceives(c: Client, id: string): boolean { return this.inspects(c) || this.kinds().get(id) === "seen"; }
   /** A person's pose as this connection is told it (the join's `present`): a seat, a held thing pressed use on, or a
    *  climbed route that names a thing it gets nothing of on the log goes, by the same rule as idsFor (proxies stay). */
   poseFor(c: Client, pose: Any): Any { const sees = this.idsFor(c); return sees ? poseSeen(pose, sees) : pose; }

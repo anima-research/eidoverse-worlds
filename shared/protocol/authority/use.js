@@ -117,7 +117,7 @@ function buildUse(ctx, a) {
     // why a target was skipped (no home, locked, its home parent gone) is how the world is made: a reader without
     // inspect is told what moved, or the one line
     if (skipped.length && !CTX.seen) ctx.notes.push(...skipped.map((x) => ({ ...x, reset: "skipped" })));
-    if (!ops.length && CTX.seen) cantRun(a.id, action, "nothing-to-reset");   // what an inspector is told below
+    if (!ops.length && CTX.seen) cantRun(a.id, action);
     if (!ops.length) { const list = skipped.map((x) => `${idSaid(x.id)} (${x.why})`).join(", ");
       if (!skipped.length && !atHome) refuse("nothing-to-reset", `${a.id}'s '${action}' names no targets, so there is nothing to send home`, "someone who may edit it can give it targets (set its reactions); pressing again won't change that");
       if (!skipped.length) refuse("nothing-to-reset", `everything is already home (${atHome === 1 ? "its 1 target" : `all ${atHome} targets`})`, "there is nothing to send home: pressing again won't change that until one of them is moved");

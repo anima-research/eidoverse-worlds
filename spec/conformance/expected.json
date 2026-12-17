@@ -479,11 +479,6 @@
   "digest": "ab569bd597e331c85b5a000e8d33c715118a219caec8b8f0a47c204c2666d9be",
   "codes": []
  },
- "logs/23b-f2-request-refused.jsonl": {
-  "status": "ok",
-  "digest": "02e890d89599fdee6c30649d1b73c5959daff5b4849f98076ffe630446eb2e1f",
-  "codes": []
- },
  "logs/23c-f3-say.jsonl": {
   "status": "ok",
   "digest": "02e890d89599fdee6c30649d1b73c5959daff5b4849f98076ffe630446eb2e1f",
@@ -620,9 +615,9 @@
   "status": "ok",
   "digest": "02e890d89599fdee6c30649d1b73c5959daff5b4849f98076ffe630446eb2e1f",
   "codes": [
-   "5:redaction",
-   "3:noop:delete-missing-entity",
-   "3:noop:set-missing-entity"
+   "4:redaction",
+   "2:noop:delete-missing-entity",
+   "2:noop:set-missing-entity"
   ]
  },
  "logs/26-member-role.jsonl": {

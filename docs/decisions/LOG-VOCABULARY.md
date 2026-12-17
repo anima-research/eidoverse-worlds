@@ -9,7 +9,7 @@ Examples are quoted from `spec/conformance/` or from the code that writes the en
 | # | call | decision | where |
 |---|---|---|---|
 | D1 | versioning | The version is `{dialect, v}`. **There is no `minor`**: a genesis or hello carrying one is malformed, and the snapshot carries none. `dialect` names the protocol family; `v` is a hard semantic or wire break; `requires` (§F F-1) is the monotonic, additive, opt-in feature gate. New op, kind or component semantics declared before first use → `requires`. A changed meaning of existing bytes, of the envelope or genesis skeleton, or anything that can't be predeclared → bump `v`. A reader given an unknown `v` returns `unknown-version`: no world, no entry folded or cached (F20). An unknown `requires` id → `unsupported-feature`. An unknown `v` at the hello → `update-required` (F22). v1 worlds translate directly to this vocabulary; no intermediate dialect is ever stored (F10). The kernel is pinned once, by the first-deploy ceremony (`spec/kernel-vectors/first-deploy`, kernel-check K3) | §0, §5 |
-| D2 | `request` body | admitted `{args: {…}, salt}`; refused `{argNames: [names], refused: {code}, salt}`, plus the writer's optional `unknownArgs`, `unrecorded`, `operator`. `cause` is an envelope field, not a body field. Matches the wire's `{verb, args}`, keeps refused values out of the log, ends request-in-request. Readback rows read `args.*` | §1.1 |
+| D2 | `request` body | **Refused half superseded, 2026-12-16 (Riannon: "stop appending refusals"):** a refused request is never appended, and tools/drop-refusals.ts takes the ones older logs hold out. Was: admitted `{args: {…}, salt}`; refused `{argNames: [names], refused: {code}, salt}`, plus the writer's optional `unknownArgs`, `unrecorded`, `operator`. `cause` is an envelope field, not a body field. Matches the wire's `{verb, args}`, keeps refused values out of the log, ends request-in-request. Readback rows read `args.*` | §1.1 |
 | D3 | genesis + field spellings | genesis has no `verb`; `rewindWindow`; position `seq`, hash `head`; `op` on changes and batch items; `cascade`; `redaction`/`redacted`; redaction target `{seq, index?}`; `commitment`; kind `physics` (actor `sim` and the checkpoint body's `sim` keep their meanings); kind `governance` (the signing role stays `sequencer`); envelope `by` retired; actor `world` dropped (`system` covers authority-authored entries) | §1.2–1.7, 1.9, 1.12, 1.13, 1.15, §2.2, §2.3 |
 | D4 | `grant` / `for` | both are **out of the envelope**; either is `malformed:unknown-field`. Delegation returns as a feature or a new `v` once it has keys, signatures and semantics. The spec may reserve the concept in prose, never a field name | §1.11, §2.1 |
 | D5 | `cut` → snapshot | the `snapshot` wire message is flat (no `snapshot.cut`). It repeats the authoritative `{dialect, v, requires}`; `replica.adopt` refuses an unknown `{dialect, v}` whole with a visible `unknown-version` state (F7). On the wire `world` is the world id, as in the log; the directory name travels as `name`. Checkpoint blobs are written and read as `snapshotJson`; a blob keyed `cutJson` is skipped (F12) | §1.8 |
@@ -22,7 +22,7 @@ Examples are quoted from `spec/conformance/` or from the code that writes the en
 | D12 | migration authority | **none**: no migration | — |
 | D13 | `physics.kind` | **kept**: a scoped component field with conventional rigid-body values (`dynamic\|static\|kinematic\|none`), not the entry discriminator. Renaming it would rewrite state and churn digests for little cold-reading benefit. A future `bodyType` would be a component-version change, never vocabulary cleanup | §1.15 |
 
-Term set: `genesis · change · request · physics · say · redaction · governance`, with `change.op`, `request.verb`, `physics.verb`, `body.args` / `body.argNames`, `body.cascade`, `body.commitment`, `snapshot.seq`, redaction target `{seq, index?}`.
+Term set: `genesis · change · request · physics · say · redaction · governance`, with `change.op`, `request.verb`, `physics.verb`, `body.args`, `body.cascade`, `body.commitment`, `snapshot.seq`, redaction target `{seq, index?}`.
 
 ## 0. Three facts every row depends on
 
@@ -46,8 +46,8 @@ Each row: the decision, the referent, the surfaces, and the hash effect.
 
 ### 1.1 `act` → `request`
 
-- **Referent.** A request as the authority admitted or refused it. Admitted: `{args: {…}, salt}`; refused: `{argNames: [names], refused: {code}, salt}` (D2). The fold never reads it; the authority reads it back for the rows in `spec/readback.json` (`request:*`, `args.*`).
-- **Example** (`spec/conformance/logs/25-story.jsonl` line 1, chain fields elided): `{"kind":"request","ts":1001,"actor":"bob","verb":"delete","body":{"argNames":["id"],"refused":{"code":"locked"},"salt":"UWGy2eg11rNn2Sl6urvUTg"}}`.
+- **Referent.** A request as the authority admitted it, `{args: {…}, salt}` (D2; a refused one is never appended since 2026-12-16). The fold never reads it; the authority reads it back for the rows in `spec/readback.json` (`request:*`, `args.*`).
+- **Example** (`spec/conformance/logs/25-story.jsonl` line 1 before its redaction, chain fields elided): `{"kind":"request","ts":1002,"actor":"alice","verb":"delete","body":{"args":{"id":"shelf"},"salt":"UUPZ_XwQSbZtpmdmt87bSQ"}}`.
 - **Surfaces.** Wire: `log` entries; the request message is already `request`. Log: `KINDS`, the chain's body-purgeable kinds, `readback.json`, `verbclasses.js`. UI: the History panel and `mcpl/tools.ts historyLine` filter on `kind === "request"`.
 - **Hash.** Every request skeleton (the kind is in it). Digest, world id: none.
 - **v1 translator.** Writes `kind: "request"` with verbs `translated`, `imported`, `lift-sockets`, `translation-approved`. An `imported` body keeps v1's verb and args as provenance (`body.verb: "grant"`, `"ban"`, …). The v1 `sockets` map is no registry name: only the v1 translator knows it, and it lifts it into socket children with its own `lift-sockets` requests.
@@ -160,47 +160,46 @@ Every valid entry of the kind is a decision about who writes the world or what i
 
 Gone with §1.14: readers read components.
 
-## 3. The six-entry story
+## 3. The story
 
-`spec/conformance/logs/25-story.jsonl`, run by `spec/conformance/test_story.py` (F1 + F2 + F6 + F8 + F9). Chain fields `head`/`sig` are elided here; the fixture carries them. Line 2 is shown as stored, after line 5 redacted it. World id `sha256:4416ed919cbd56aa164ca6d4a54323d7d00c2dde60994dc9c95cb6a02556f2cc`, shortened below.
+`spec/conformance/logs/25-story.jsonl`, run by `spec/conformance/test_story.py` (F1 + F6 + F8 + F9; F2, a refused request, left it on 2026-12-16, when the authority stopped appending them). Chain fields `head`/`sig` are elided here; the fixture carries them. Line 1 is shown as stored, after line 4 redacted it. World id `sha256:4416ed919cbd56aa164ca6d4a54323d7d00c2dde60994dc9c95cb6a02556f2cc`, shortened below.
 
 ```jsonl
 {"kind":"genesis","actor":"system","body":{"dialect":"eidoverse-log","v":4,"nonce":"XWVu1u7BpaZTDFSETYiphg","owners":[["ed25519:BP7aKo17f474DD1aBSLG0a3Pb29Qs3yqQ6Ve0wSRVD0"]],"sequencer":"ed25519:9prLVyWUYAOt0-PHqJMvRi6S1MsIrtAkadAuWsfDcJc"}}
-{"world":"sha256:4416ed91…","kind":"request","ts":1001,"actor":"bob","verb":"delete","body":{"argNames":["id"],"refused":{"code":"locked"},"salt":"UWGy2eg11rNn2Sl6urvUTg"}}
 {"world":"sha256:4416ed91…","kind":"request","ts":1002,"actor":"alice","verb":"delete","body":{"commitment":"7ae472db599f3797e22b852f246c73b3221e4ea75b69b3e57d8189250e867f70"}}
-{"world":"sha256:4416ed91…","kind":"change","ts":1002,"actor":"alice","cause":2,"op":"batch","body":{"ops":[{"op":"delete","id":"shelf"},{"op":"set","id":"vase","comp":"transform","value":{"pos":[0,0.9,0]},"salt":"5hGJikDRuwCGCS7slx6mug"}],"cascade":[1]}}
-{"world":"sha256:4416ed91…","kind":"physics","ts":1002,"actor":"alice","cause":2,"verb":"launch","body":{"id":"vase","p":[0,0.9,0],"yaw":0,"q":[0,0,0,1],"v":[0,0,0],"handled":["alice"],"salt":"Gz4fypccq-7GOARwIgA8Vw"}}
-{"world":"sha256:4416ed91…","kind":"redaction","ts":1003,"actor":"system","body":{"values":[{"seq":2}]}}
-{"world":"sha256:4416ed91…","kind":"governance","ts":1004,"actor":"system","body":{"key":"ed25519:7vY8rgwiep8OmNeVW8VrGtplQW9LlPf8cmOx9Npkvxg","sigs":[{"key":"ed25519:9prLVyWUYAOt0-PHqJMvRi6S1MsIrtAkadAuWsfDcJc","v":"0EY8W4FmYTIcG2D8DnkTubTINSyEzQ5uqFXW_ogHxXg5UONg5aaKkpHfRMtkC3fSfwtWkPz3LAuU1b0lhjhTAQ"}]}}
+{"world":"sha256:4416ed91…","kind":"change","ts":1002,"actor":"alice","cause":1,"op":"batch","body":{"ops":[{"op":"delete","id":"shelf"},{"op":"set","id":"vase","comp":"transform","value":{"pos":[0,0.9,0]},"salt":"5hGJikDRuwCGCS7slx6mug"}],"cascade":[1]}}
+{"world":"sha256:4416ed91…","kind":"physics","ts":1002,"actor":"alice","cause":1,"verb":"launch","body":{"id":"vase","p":[0,0.9,0],"yaw":0,"q":[0,0,0,1],"v":[0,0,0],"handled":["alice"],"salt":"Gz4fypccq-7GOARwIgA8Vw"}}
+{"world":"sha256:4416ed91…","kind":"redaction","ts":1003,"actor":"system","body":{"values":[{"seq":1}]}}
+{"world":"sha256:4416ed91…","kind":"governance","ts":1004,"actor":"system","body":{"key":"ed25519:7vY8rgwiep8OmNeVW8VrGtplQW9LlPf8cmOx9Npkvxg","sigs":[{"key":"ed25519:9prLVyWUYAOt0-PHqJMvRi6S1MsIrtAkadAuWsfDcJc","v":"MPAhPil2EycW1S4Xr_xIICRX8XunAKwlSLSRAHTlEssqBsN-amX0thviTUPbScbOuurJaGn3E11UMqxP-3H4Cg"}]}}
 ```
 
 **Envelope rules it exercises** (`fold.js checkEntry`, `reader.py`, spec §1):
 
 | rule | lines |
 |---|---|
-| `world` on every entry after genesis, equal to the genesis id; none on genesis | 1–6 carry it; 0 doesn't |
-| `ts` integer ms, required after genesis, never decreasing | 1001, 1002, 1002, 1002, 1003, 1004 |
-| `cause` required on `change`, `0 ≤ cause < seq`; optional elsewhere | 3 and 4: `cause: 2`; 1, 5, 6: none |
-| `verb` only on `request`/`physics`; `op` only on `change` and its items; neither on `genesis`/`redaction`/`governance` | 1, 2, 4 `verb`; 3 `op`; 0, 5, 6 neither |
+| `world` on every entry after genesis, equal to the genesis id; none on genesis | 1–5 carry it; 0 doesn't |
+| `ts` integer ms, required after genesis, never decreasing | 1002, 1002, 1002, 1003, 1004 |
+| `cause` required on `change`, `0 ≤ cause < seq`; optional elsewhere | 2 and 3: `cause: 1`; 4, 5: none |
+| `verb` only on `request`/`physics`; `op` only on `change` and its items; neither on `genesis`/`redaction`/`governance` | 1, 3 `verb`; 2 `op`; 0, 4, 5 neither |
 | no `seq` field, no unknown envelope field (`for`, `grant`, `by`) | none present |
 | `cascade` non-empty, strictly ascending indices into `ops` | `[1]` into two ops |
 | a batch never contains a batch; each item has an `op` and that op's exact fields | `delete {id}`; `set {id, comp, value, salt}` |
-| redaction targets `{seq}` or `{seq, index}`, `0 < seq <` this seq, never a redaction, never a `roles:` set | `{seq: 2}`: a request, whose whole body is purgeable |
-| governance body ⊆ `{key, owners, fork, requiresAdd, sigs}`; a handoff is `key` alone, signed by the current sequencer | line 6: `key` ≠ `sigs[0].key`, which is the genesis sequencer |
+| redaction targets `{seq}` or `{seq, index}`, `0 < seq <` this seq, never a redaction, never a `roles:` set | `{seq: 1}`: a request, whose whole body is purgeable |
+| governance body ⊆ `{key, owners, fork, requiresAdd, sigs}`; a handoff is `key` alone, signed by the current sequencer | line 5: `key` ≠ `sigs[0].key`, which is the genesis sequencer |
 | genesis: exact fields, no `minor`, no `verb`; `nonce` ≥ 16 bytes; `owners` tiers of registrable keys; `sequencer` registrable | `rewindWindow`, `parent`, `requires`, `provenance` absent (optional) |
 
-**Read as prose.** 1: Bob requested `delete` and was refused, `locked`; the record keeps the name of the one argument he sent and nothing he typed. 2: Alice requested `delete shelf`; its body is now only a commitment. 3: the world changed because of 2: the shelf deleted and the vase set down, the second op a cascade of the first (not Alice's authorship). 4: a physics entry caused by the same request: the vase launched at rest, Alice handling it. 5: the system redacted line 2; its commitment still hashes, so the head is unchanged. 6: governance: the writer role handed to a new key, signed by the outgoing sequencer.
+**Read as prose.** 1: Alice requested `delete shelf`; its body is now only a commitment. 2: the world changed because of 1: the shelf deleted and the vase set down, the second op a cascade of the first (not Alice's authorship). 3: a physics entry caused by the same request: the vase launched at rest, Alice handling it. 4: the system redacted line 1; its commitment still hashes, so the head is unchanged. 5: governance: the writer role handed to a new key, signed by the outgoing sequencer.
 
-`"kind":"physics","actor":"alice"` is deliberate: the kind says what the entry is, `actor` whose doing it was. Two requests with the same `verb` differ by `refused` and by `args` vs `argNames`; a reader may key on either.
+`"kind":"physics","actor":"alice"` is deliberate: the kind says what the entry is, `actor` whose doing it was.
 
 ## 5. Conformance fixtures and mutations (D10)
 
-Each fixture is guarded by a mutation that proves it exercises what it names. Where the test lives: F1–F3, F8, F14 in `spec/conformance/test_reader.py`; F6, F9 in `test_story.py`; F4, F5, F7, F10, F12, F20 in `test/protocol/vocab-fixtures-check.ts`; F19 in `test/protocol/importer-check.ts`; F22–F31 in `test/protocol/freeze-check.ts` (F23 also across the access, setup, upgrade and join checks). F11, F13 and F15–F18 were migration fixtures and are retired with it; their ids are not reused.
+Each fixture is guarded by a mutation that proves it exercises what it names. Where the test lives: F1, F3, F8, F14 in `spec/conformance/test_reader.py`; F6, F9 in `test_story.py`; F4, F5, F7, F10, F12, F20 in `test/protocol/vocab-fixtures-check.ts`; F19 in `test/protocol/importer-check.ts`; F22–F31 in `test/protocol/freeze-check.ts` (F23 also across the access, setup, upgrade and join checks). F11, F13 and F15–F18 were migration fixtures and are retired with it; their ids are not reused.
 
 | # | fixture | proves | mutation that must go red |
 |---|---|---|---|
 | F1 | admitted request | `kind: "request"`, `verb`, `body.args` object, readback `args.*` resolves | readback keyed on `request.*` → the row reads unknown |
-| F2 | refused request | `body.argNames` is a list of names, no values anywhere in the line; `refused.code` | a refused line carrying `args` → malformed |
+| F2 | refused request | removed 2026-12-16: a refused request is never appended (D2) | — |
 | F3 | say | `kind: "say"`, no `verb`, body hashed as `{commitment}` | `verb` present on a say → malformed |
 | F4 | physics checkpoint | checkpoint body `seq`; body field `sim` kept; a boot resumes from it | a checkpoint carrying `at` → "checkpoint malformed; skipped" |
 | F5 | redaction + live-client resync | wire marker `{redacted: true}`; the client folds back to the same digest; `replica` resyncs on the kind | an old `{purged: true}` cell → digest never agrees; an entry of kind `purge` → folded past, no resync |

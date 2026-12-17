@@ -16,7 +16,6 @@ import { resolveLibFile } from "./libfile.ts";
 import { standingYFromLyingRoot } from "../shared/presencewire.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
-import { posesNameThings } from "./sight.ts";
 import { isWorldSaved } from "./worldlog.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
@@ -814,14 +813,14 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
     const head = { type: "frame", seq: w.frameSeq++, t: authorityNow(w) }, poses = Object.fromEntries(w.dirty);
     const data = JSON.stringify({ ...head, poses });
     w.dirty.clear();
-    // a pose that names a thing (a seat, a held thing pressed use on, a route) goes to a connection without inspect as
-    // server/sight.ts posesSeen: one copy for all of them, built only when some pose in this frame names a thing
-    const named = posesNameThings(poses);
-    let seen: string | null = null;
-    const seenData = () => (seen ??= ((p) => (p === poses ? data : JSON.stringify({ ...head, poses: p })))(w.sight.posesSeen(poses)));
+    // a pose that names a thing a connection without inspect can't perceive (a seat, a held thing pressed use on, a
+    // route) goes to it as server/sight.ts posesSeen: one copy for all of them. posesSeen returns the poses themselves
+    // when it strips nothing; only a frame it stripped reads each connection's inspect (live: a demotion counts at once)
+    const seenPoses = w.sight.posesSeen(poses);
+    const seen = seenPoses === poses ? data : JSON.stringify({ ...head, poses: seenPoses });
     for (const c of w.clients) {
       if ((c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED) continue;
-      c.ws.send(named && !w.sight.inspects(c) ? seenData() : data);
+      c.ws.send(seen !== data && !w.sight.inspects(c) ? seen : data);
     }
     // the broadcast first: recording is a side effect and its append never throws (server/frames.ts)
     if (RECORD) {

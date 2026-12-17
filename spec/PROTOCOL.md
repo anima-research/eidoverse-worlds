@@ -109,10 +109,8 @@ diagnostics, never in the world. Why each word: `docs/decisions/LOG-VOCABULARY.m
 
 - **`genesis`** — entry 0, and only entry 0 (§13).
 - **`change`** — the fold's only input (§3).
-- **`request`** — a request as the authority admitted or refused it. An
-  admitted one carries `body {args, salt}`; a refused one keeps only its verb
-  (the entry's own `verb`), the names of the arguments it sent (`argNames`),
-  and its refusal code (§7): never a value. Requests are history: the fold
+- **`request`** — a request as the authority admitted it, carrying `body {args, salt}` (a refused one is never
+  appended, §7). Requests are history: the fold
   never reads them. A change entry's `cause` is usually the request that
   asked for it.
 - **`physics`** — a physics event (a launch, a lift, a catch, the engine's
@@ -984,25 +982,14 @@ refuses the whole batch with that child's code and its index (`index`), never bu
 
 For any `change`, verb-specific checks MAY add to `admit`, never replace it. Accepted, the
 authority appends the request as a `request` entry (`body {args, salt}`) and its result as one `change` entry
-caused by it; a refused write is appended as a `request` entry whose body is `{argNames:
-[<the names of the arguments it sent>], refused: {code}}` (with
-`unknownArgs: n` when the request carried names the verb doesn't take, and
-`unrecorded: n` when refusals past the actor's budget went unwritten; `refused.handler: true` when what
-refused it was a handler the request set off), and
-nothing else is written. A refused request never holds a value or a name the
-verb doesn't know: a participant can't write text into a permanent, forkable
-record by being refused. The reference authority keeps the values in an
-in-memory ring for diagnosis, never persisted. Refusals that would only
-flood the log, such as rate limits, are answered without an entry. A
-refusal of what a body does or says about itself (`move`, `body`, `reach`,
-`consent`, `inbox`, `wait`, `leave`) is presence and is never logged. A verb
-the authority doesn't have is recorded as `unknown-verb`, because its name is
-the participant's own text; one the protocol had and removed (`whisper`) is refused
-and recorded by name as `removed`. **Every
+caused by it. A refused request is answered to its asker and nothing is appended. The reference authority keeps
+it, values included, in an in-memory ring for diagnosis, never persisted. A refused write still costs its asker
+rate, as an entry would; a refusal of what a body does or says about itself (`move`, `body`, `reach`, `consent`,
+`inbox`, `wait`, `leave`), and one about the asker's identity or the rate itself, doesn't. **Every
 code is registered** in `spec/refusal-codes.json` (code, meaning, when, and
 the words renamed before release; the reference keeps it in
-shared/protocol/refusalcodes.js, a pointer): a code is written into signed
-entries, so a removal or a changed meaning needs an acknowledged re-pin, and
+shared/protocol/refusalcodes.js, a pointer): a code is answered to every client, so a removal or a changed
+meaning needs an acknowledged re-pin, and
 a new one is a new row. A file named inside a `when` is a pointer too. **Every appended `change` passes the gate** (`admit`), except that the
 authority's own follow-ups inside a write pass it without the asker's rights, locks, keys or in-flight
 check (shape and value checks still apply) and are named in the entry's `cascade` (§3); a `say` passes its own
@@ -1019,7 +1006,7 @@ chains a new entry onto one the disk may not have.
 before it publishes:
 - `committed`: the reply is ok, and every line the request wrote is durable and published.
 - `rolled-back`: none of what it asked for was written (a refusal, or a failure before any of its lines reached
-  the log). The authority's own lines (a refused write's attempt record, rests that were due) may still be
+  the log). The authority's own lines (rests that were due) may still be
   written; they are published like any line and are not the asker's.
 - `ambiguous`: the asker can treat it as neither. A durable write failed (its line may or may not be on disk;
   the log is then refused writes until reopened), or the request was cut off after part of it was written. The
@@ -1301,9 +1288,9 @@ one projection every reader goes through.
   doesn't declare for such a reader isn't sent. A string spelled like a minted id is read as one in any field read as a
   word. A handler that can't run, and an edit lock on what they pick up, put, punt or drive, answer one line (`<thing>'s
   '<action>' can't run right now`, code `rights`), never the lock or who set it; a locked socket a put or a snap passes
-  over "can't take it right now". The authority's own records keep the true reason, the same whoever asked; such a
-  reader reads their own refused entry with the code they were told. Another person's pose names a thing (a seat, a
-  held thing, a route) only when they get that thing. Asking to inspect a thing you can see answers `rights`.
+  over "can't take it right now". The authority's own record of a held thing it returns (`return-held`) keeps the true
+  reason. Another person's pose names a thing (a seat, a held thing, a route) only when they get that thing, and a
+  screen they can't perceive has no video for them. Asking to inspect a thing you can see answers `rights`.
   A reference to such a thing (a look-at's target, a story's mark) is taken out of what they read, and so is what their
   own acts changed on it, in the reply and in `history`. How their own act ran (the script it ran, a handler's grant)
   is inspection, and a script on a thing they can't perceive acts and speaks as `script:@world`, the name `@world`'s own scripts

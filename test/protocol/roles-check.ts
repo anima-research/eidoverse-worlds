@@ -25,7 +25,7 @@
 //       reads ids by where they stand, never as words; IN16 is noninterference: twin worlds, hidden things named with words
 //       (every string its replies carry), with non-words, or gone, must answer a reader without inspect byte for byte
 //       alike; IN17 keeps each round-6 collision as its own line; IN18 a lock is inspection (one line, as a handler's, and in a socket's words); IN19 the record keeps
-//       the true reason (return-held); IN20 so does a refused request's own entry, read back as the reader was told
+//       the true reason (return-held)
 //   PL  the basic role (visitor → member → basic, none gone; member and guest reserved; a stored member reads as basic
 //       wherever a stored value is read: the fold, elide, a blueprint update, history; a stored guest is no role, and a
 //       who naming it admits owners only, admits included); W, LW `who` as a role id, {permission} or {roles}, and a lock's words
@@ -68,10 +68,6 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a lock told to a reader without inspect (grab, put, punt)", "protocol/authority/bodyverbs.js", "const lockedOut = (id, verb) => { if (CTX.seen) cantRun(id, verb, \"locked\"); };", "const lockedOut = () => {};", ["IN18"]],
   ["a lock met while held told to a reader without inspect", "protocol/authority/gate.js", "  if (CTX.seen) cantRun(op.id, CTX.verb, \"locked\");", "", ["IN18"]],
   ["a socket's lock told in words to a reader without inspect", "protocol/authority/manipulate.js", "why: CTX.seen ? \"that socket can't take it right now\" : `${lk} is locked`", "why: `${lk} is locked`", ["IN18"]],
-  ["a refused entry records the code its reader was told", "protocol/authority.js", "logRefusal(w, actor, verb, asked, e.real ?? e.code, !!e.viaHandler);", "logRefusal(w, actor, verb, asked, e.code, !!e.viaHandler);", ["IN20"]],
-  ["a handler's refusal recorded without saying so", "protocol/authority/refuse.js", "  if (viaHandler) markHandler(e); throw e; };", "  throw e; };", ["IN20"]],
-  ["a reset with nothing to send home read back as written", "protocol/perceive.js", "new Set([\"locked\", \"nothing-to-reset\"])", "new Set([\"locked\"])", ["IN20"]],
-  ["a reader's own refused entry read back as stored", "protocol/perceive.js", "[k, k === \"refused\" ? ownRefused(v) : v]", "[k, v]", ["IN20"]],
   ["the return-held record keeps what a basic holder was told", "protocol/authority/bodyverbs.js", "returnHeld(w, actor, id, r.refused?.real ?? r.refused?.code, \"left\");", "returnHeld(w, actor, id, r.refused?.code, \"left\");", ["IN19"]],
   ["a note on a hidden thing told without its id", "protocol/perceive.js", "      if (isObj(x) && isObj(s) && s.id === T && typeof x.id === \"string\" && at(x.id, T, `${p}.id`) === undefined) return;\n", "", ["IN15"]],
   ["a key naming a hidden thing kept", "protocol/perceive.js", "inFlight: { \"*keys\": T, \"*\": W },", "inFlight: W,", ["IN15"]],
@@ -96,7 +92,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a guess among things offers one they can't perceive", "protocol/authority.js", "&& (!CTX.seen || CTX.seen(k))));", "));", ["IN2", "IN16"]],
   ["a hidden solid named as the blocker", "protocol/authority/bodyverbs.js", "...(unseen(block) ? {} : { blocker: block })", "blocker: block", ["IN8"]],
   ["wait counts rests before it filters them", "protocol/authority/bodyverbs.js", "const rests = recentRests(w, now, sees).map(", "const rests = recentRests(w, now).map(", ["IN17"]],
-  ["a reset that resets nothing says why to a reader without inspect", "protocol/authority/use.js", "    if (!ops.length && CTX.seen) cantRun(a.id, action, \"nothing-to-reset\");", "", ["IN17"]],
+  ["a reset that resets nothing says why to a reader without inspect", "protocol/authority/use.js", "    if (!ops.length && CTX.seen) cantRun(a.id, action);\n", "", ["IN17"]],
   ["a reset's skips told to a reader without inspect", "protocol/authority/use.js", "if (skipped.length && !CTX.seen) ctx.notes.push(", "if (skipped.length) ctx.notes.push(", ["IN17"]],
   ["a gone thing's script named by its id", "protocol/authority/refuse.js", "|| !!CTX.mintW?.everIds?.().has(id));", ");", ["IN15"]],
   ["a gone thing's script named by its id in a reply", "protocol/perceive.js", " && (Object.hasOwn(st.entities, x) || !!ever?.has(x));", " && Object.hasOwn(st.entities, x);", ["IN15"]],
@@ -107,7 +103,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a put snaps to a hidden socket", "protocol/authority/manipulate.js", " || offChain(st, at) || unseen(at)) continue;", " || offChain(st, at)) continue;", ["IN16"]],
   ["undo: a use that moved the thing is taken back", "protocol/authority/undo.js", " && !places(o.op, o.comp));", ");", ["IN16"]],
   ["undo: a use that wrote an inspection component is judged by its writes", "protocol/authority/undo.js", " && perceivedComp(id, o.comp) && !places(", " && !places(", ["IN12", "IN16"]],
-  ["a handler's refused write is told why", "protocol/authority/gate.js", "    if (!CTX.seen) throw markHandler(e);\n    cantRun(who.cap.ids[0], who.cap.action, e.real ?? e.code, true); }", "    throw markHandler(e); }", ["IN16"]],
+  ["a handler's refused write is told why", "protocol/authority/gate.js", "  if (who.cap?.kind !== \"reaction\" || !CTX.seen) return admitAll(w, st, who, ops);\n", "  return admitAll(w, st, who, ops);\n", ["IN16"]],
   ["a fallen body's arrival list names a hidden one", "protocol/authority/bodyverbs.js", "(${idSaid(s.id)})`).join(\"; \")", "(${s.id})`).join(\"; \")", ["IN16"]],
   ["a contact push names the hidden wall", "protocol/authority/manipulate.js", "refuse(\"out-of-reach\", `${idSaid(hit)} is between you", "refuse(\"out-of-reach\", `${hit} is between you", ["IN16"]],
   // gate.js's `at` ("something's transform") isn't here: the one line below answers every refused handler write a reader
@@ -177,10 +173,9 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a mute's channels are the union", "protocol/authority/rights.js", "const channels = [...new Set(all.flatMap((m) => m.channels ?? [\"voice\", \"chat\"]))];", "const channels = strongest(all).channels ?? [\"voice\", \"chat\"];", ["V1b"]],
   ["a lift needs rights over every record", "protocol/authority/moderation.js", "for (const rec of inForce) {", "for (const rec of inForce.slice(-1)) {", ["V2"]],
   ["nobody lifts their own", "protocol/authority/moderation.js", "if (a.who === actor) refuse(\"rank\", `you can't lift a ${verb} on yourself`", "if (false) refuse(\"rank\", `you can't lift a ${verb} on yourself`", ["V5"]],
-  // a refused act's record never carries its values either (scars L1), so V7 sees the text only with both removed
-  ["a muted refusal isn't logged", "protocol/authority.js", [["\"banned\", \"muted\"]);", "\"banned\"]);"], ["const body = { argNames: names.known, refused: { code, ...(viaHandler ? { handler: true } : {}) } };", "const body = { argNames: names.known, request: args, refused: { code, ...(viaHandler ? { handler: true } : {}) } };"]], "", ["V7"]],
+  // a refusal appends nothing (scars L1), so V7 sees the text only with the mute gone and an append put back
+  ["a muted refusal isn't logged", "protocol/authority.js", [["\"banned\", \"muted\"]);", "\"banned\"]);"], ["    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(actEntry(w, actor, verb, { refused: { code, args } }));\n"]], "", ["V7"]],
   // …and the count alone: a muted refusal logged without its values must still turn V7 red (logged > 0)
-  ["a muted refusal isn't logged, even without its text", "protocol/authority.js", "\"banned\", \"muted\"]);", "\"banned\"]);", ["V7"]],
   ["custom ranks are range-checked on read", "protocol/roles.js", "|| d.rank < 1 || d.rank > 254) return null;", ") return null;", ["V9"]],
   ["seniority binds a capability's holder", "protocol/authority/gate.js", "const cap = who.cap; if (cap && cap.kind !== \"reaction\" && cap.kind !== \"script\") return;", "const cap = who.cap; if (cap) return;", ["V10"]],
   ["a banned person is refused", "protocol/authority.js", "if (w.exists && verb !== \"help\" && verb !== \"leave\" && CTX.operator !== actor && isBanned(w, actor)) refuse(\"banned\"", "if (false) refuse(\"banned\"", ["M2"]],
@@ -390,10 +385,13 @@ function twins(scenario: (t: any, v: string, n: Record<string, string>, H: (fn: 
   const play = (v: string, probe: boolean) => { clock.t = T0; const s0 = session(); let made = 0, k = 0; const rec: TwinRec[] = probe ? [] : (out[v] = []);
     const file = new RegExp(`(?<![A-Za-z0-9_-])${s0.name}(?![A-Za-z0-9_-])`, "g");
     const t = { ...s0, name: "twin", call: (...a: any[]) => { made++; return (s0.call as any)(...a); } };
-    // what happens only where the thing is: in absent, the same count of entries (refused, so nothing changes) and calls
+    // what happens only where the thing is: in absent, the same count of entries and calls. Making a hidden thing takes
+    // seqs, and every reply that names a seq must line up, so absent still pads; a refused write appends nothing since
+    // 12-16, so the pad is someone else's act written as it stands (a request whose change never came: nothing changes,
+    // and to vic it is another person's act, a commitment, as any would be)
     const H = (fn: () => void) => { const i = k++;
       if (v !== "absent") { const e0 = s0.w().entries.length, c0 = made, t0 = clock.t; fn(); if (v === "words") pads[i] = [s0.w().entries.length - e0, made - c0, clock.t - t0]; return; }
-      const [ne, nc, dt] = pads[i] as any, t0 = clock.t; for (let j = 0; j < Math.max(ne, nc); j++) { if (j < ne) s0.call("olive", "set", { id: "zzpad", component: "label", value: "x" }, j < nc ? 100 : 0); else s0.advance(100); }
+      const [ne, nc, dt] = pads[i] as any, t0 = clock.t; for (let j = 0; j < Math.max(ne, nc); j++) { if (j < ne) { s0.advance(j < nc ? 100 : 0); s0.w().append({ kind: "request", actor: "olive", verb: "set", body: { args: { id: "zzpad", component: "label", value: "x" } } }); } else s0.advance(100); }
       s0.advance(t0 + dt - clock.t); };
     // the hidden things called by what vic's replies say (words), or by non-words (odd): far off, with nothing to meet or
     // draw (a hidden mesh still enters the physics digest: the round-7 report)
@@ -777,7 +775,7 @@ const cases: Case[] = [
     // a put where only a hidden socket is doesn't snap into it: vic still perceives his key (a snap's note can't say so)
     good: (o) => o.here === 1 && o.keySeen === true && o.foreign === "foreign-engine" && o.fallen === "spawn" && o.landing === "rights" && o.calls > 1000
       && o.verbs === o.all - 2 && o.past > 1000 && IN16_OK.every((x) => o.okVerbs.includes(x))
-      && Object.entries(o.codes).every(([vb, cs]: any) => IN16_OK.includes(vb) || cs.includes(vb === "sculpt" ? "level-ground" : "rights")) && o.mism.length === 0 && o.audit.length === 0 && o.rested === 1 && Object.values(o.named).every((x: any) => x >= 10) },
+      && Object.entries(o.codes).every(([vb, cs]: any) => IN16_OK.includes(vb) || cs.includes(vb === "sculpt" ? "level-ground" : "rights")) && o.mism.length === 0 && o.audit.length === 0 && o.rested === 1 && Object.values(o.named).every((x: any) => x >= 5) },   // ≥ 5 since 12-16: a reader's own refused acts no longer come back in history, and their words were a share of what the smallest scenarios (handler, foreign) carry
   { id: "IN17", what: "each collision the round-6 reads reproduced, one line each: a hidden thing far off, found only by naming, called by a word a reply carries, changes nothing a reader without inspect is told (as when it isn't there): chat in their history, a door's actions and offers, a suggested action, a seat's action and socket, a socket's name and a person in look, who they touch, help's verbs and their role, schema's enums and who; wait's rests when a builder throws hidden things (none told, and the cap of 8 counts only what they perceive); and a reset that skips a visible locked thing answers one line, naming nothing it skipped and saying nothing of a lock, whether its other target is hidden and locked, hidden with no home, or deleted; one that sends a visible cup home tells nothing of the locked thing it skipped", run() {
       const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = (size: number[]) => ({ shape: "box", size });
       const HID = { hidden: true, collider: { enabled: false } };
@@ -863,21 +861,6 @@ const cases: Case[] = [
       && o.bea.every((x: any) => x[0] === "locked" && x[2] && x[3])
       && o.vicWords[0] === "occupied" && /right: that socket can't take it right now/.test(o.vicWords[1]) && !/lock/.test(o.vicWords[1]) && o.vicWords[2] === true && JSON.stringify(o.vicWords[3]) === JSON.stringify(["that socket can't take it right now"])
       && o.beaWords[0] === "occupied" && /right: s2 is locked/.test(o.beaWords[1]) && JSON.stringify(o.beaWords[3]) === JSON.stringify(["s2 is locked"]) },
-  { id: "IN20", what: "a refused request's own entry records the true code, the same whoever asked: a basic reader's grab of a locked box and use of a locked lever (its handler's write refused) are written locked, the lever's with handler: true, and a reset with nothing to send home is written nothing-to-reset, exactly as a builder's are; the basic reader reads them back in history as rights, and the builder as written", run(s) { cast(s);
-      const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = { shape: "box", size: [0.2, 0.2, 0.2] };
-      s.call("bob", "create", { id: "box", components: { label: "box", mesh: box, grabbable: { who: "basic" }, transform: T([0.5, 0, 0]) } });
-      s.call("bob", "create", { id: "lever", components: { label: "lever", mesh: box, reactions: { pull: { kind: "set", component: "transform", value: T([-0.5, 0, 0.3]), who: "basic" } }, transform: T([-0.5, 0, 0]) } });
-      s.call("bob", "create", { id: "bell", components: { label: "bell", mesh: box, reactions: { ring: { kind: "reset", targets: ["box"], who: "basic" } }, transform: T([0, 0, -0.5]) } });
-      for (const id of ["box", "lever"]) set(s, "bob", "lock", true, id);
-      const refusedOf = (es: any[], who: string) => es.filter((e: any) => e?.kind === "request" && e.actor === who && ["grab", "use"].includes(e.verb) && e.body?.refused).map((e: any) => [e.verb, e.body.refused]);
-      const out: any = {};
-      for (const who of ["vic", "bea"]) { s.call(who, "move", { to: [0, 0, 0] }); s.advance(2000);
-        const told = [s.call(who, "grab", { id: "box" })?.refused?.code, s.call(who, "use", { id: "lever", action: "pull" })?.refused?.code, s.call(who, "use", { id: "bell", action: "ring" })?.refused?.code];
-        out[who] = { told, stored: refusedOf([...s.w().entries], who), read: refusedOf(s.call(who, "history", { limit: 200 })?.entries ?? [], who) }; }
-      return out; },
-    good: (o) => { const truth = JSON.stringify([["grab", { code: "locked" }], ["use", { code: "locked", handler: true }], ["use", { code: "nothing-to-reset" }]]);
-      return o.vic.told.join() === "rights,rights,rights" && JSON.stringify(o.vic.stored) === truth && JSON.stringify(o.vic.read) === JSON.stringify([["grab", { code: "rights" }], ["use", { code: "rights" }], ["use", { code: "rights" }]])
-        && o.bea.told.join() === "locked,locked,nothing-to-reset" && JSON.stringify(o.bea.stored) === truth && JSON.stringify(o.bea.read) === truth; } },
   { id: "IN19", what: "the authority's own record holds what is true, not what a reader was told: a basic holder's leave whose drop meets a lock answers the one line, and the return-held act it writes says locked; the live log sends the holder that act only as a commitment, and their history doesn't list it", run(s) { cast(s);
       set(s, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
       s.call("bob", "create", { id: "key", components: { label: "key", mesh: { shape: "box", size: [0.1, 0.1, 0.1] }, grabbable: { who: "basic" }, transform: { pos: [0, 0, 0.4], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });

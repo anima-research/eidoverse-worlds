@@ -218,14 +218,10 @@ const UNTOLD = new Set();
 /** The fields of a viewer's own request entry they are told (its args as they sent them, and what the act was); how it
  *  ran (the script it ran, a handler's author and grant, a sponsor) is inspection. */
 const OWN_BODY = new Set(["args", "held", "action", "undoes", "inverse", "handled", "release", "socket", "volley", "radius", "power", "tiles", "clamped",
-  "argNames", "refused", "unknownArgs", "unrecorded", "teleport", "reason",
+  "teleport", "reason",
   // a translated act (tools/import-v1/translate-v1.js): its old verb and seq
   "verb", "from"]);
-/** Refusal codes a reader without inspect is only ever told as the one line (refuse.js cantRun): a lock, and a reset
- *  with nothing to send home. Their own refused entry keeps the true code; they read the code they were told. */
-const TOLD_AS_RIGHTS = new Set(["locked", "nothing-to-reset"]);
-const ownRefused = (r) => (!isObj(r) || typeof r.code !== "string" ? r : r.handler === true || TOLD_AS_RIGHTS.has(String(r.code)) ? { code: "rights" } : (({ handler: _h, ...x }) => x)(r));
-const ownBody = (b) => (isObj(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => OWN_BODY.has(k)).map(([k, v]) => [k, k === "refused" ? ownRefused(v) : v])) : b);
+const ownBody = (b) => (isObj(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => OWN_BODY.has(k))) : b);
 /** Who acted, as a viewer without inspection is told: a script acting from a thing they can't perceive is @world's. */
 export const actorSeen = (actor, sees) => (typeof actor === "string" && actor.startsWith("script:") && actor !== WORLD_SCRIPT && !sees(actor.slice(7)) ? WORLD_SCRIPT : actor);
 

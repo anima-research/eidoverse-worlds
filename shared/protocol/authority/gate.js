@@ -6,7 +6,7 @@ import * as R from "../roles.js";
 const { lockWord } = R;
 import { unNegZero } from "../round.js";
 import { CTX, UP } from "./ctx.js";
-import { Refusal, cantRun, idSaid, markHandler, refuse, said, unseen } from "./refuse.js";
+import { Refusal, cantRun, idSaid, refuse, said, unseen } from "./refuse.js";
 import { FOLLOW_UP, IMPORTED_ONLY, carryRoots, isE, lockedC, opsQuiet } from "./storage.js";
 import { featureOfOp, undeclared, worldDeclares } from "../features.js";
 import { ancestors } from "./math.js";
@@ -45,7 +45,7 @@ function rateCheck(w, actor, kind = "act", extra = 0) {
   if (kind === "say" ? r.says >= RATE.says : r.acts >= RATE.n) refuse("rate", `${said(actor)} has made ${kind === "say" ? r.says : r.acts} ${kind === "say" ? "says" : "entries"} in ${RATE.ms / 1000} s`, kind === "say" ? "slow down" : `wait until the oldest of them is ${RATE.ms / 1000} s old (a batch is refused until then too); after that a batch {requests} counts as one`);
   if (r.bytes + extra > cap) refuse("rate", `${said(actor)} has written ${Math.round(r.bytes / 1024)} KiB in ${RATE.ms / 1000} s${extra ? `, and this would make it ${Math.round((r.bytes + extra) / 1024)} KiB` : ""} (at most ${cap / 1024} KiB)`, "slow down; keep values small (a script's source or an effect goes through upload {text|effect})");
 }
-const forkCopyAct = (e) => e?.kind === "request" && e.verb === "fork-copy" && !e.body?.refused;
+const forkCopyAct = (e) => e?.kind === "request" && e.verb === "fork-copy";
 const copiedByFork = (w, e) => forkCopyAct(e) || (e.kind === "change" && forkCopyAct(w.entries[e.cause]));
 function writeRateOf(w, actor, ms) {
   const now = w.now(); let acts = 0, says = 0, bytes = 0;
@@ -54,7 +54,25 @@ function writeRateOf(w, actor, ms) {
     if (!isE(e) || e.actor !== actor || copiedByFork(w, e)) continue;
     if (e.kind === "request") acts++; else if (e.kind === "say") says++;
     bytes += bytesOf(e); }
-  return { acts, says, bytes };
+  const refused = refusedIn(w, actor, now, ms);
+  return { acts: acts + refused, says, bytes: bytes + refused * REFUSED_BYTES };
+}
+/** Refused writes cost their asker rate as their log entries did, but nothing is logged (authority.js noteRefusal): their
+ *  times are kept in memory, per world and asker, as long as the window. A restart forgets them, as it does every window.
+ *  A refusal past the limit isn't counted (it would have found no room in the log either). */
+const REFUSED_BYTES = 256;
+function refusedIn(w, actor, now, ms) {
+  const ts = w.refusedAt?.get(actor); if (!ts) return 0;
+  while (ts.length && now - ts[0] > ms) ts.shift();
+  if (!ts.length) w.refusedAt.delete(actor);
+  return ts.length;
+}
+function countRefused(w, actor) {
+  if (w.leaving === actor || CTX.forking) return;
+  const RATE = w.rate ?? RATE_DEFAULT, r = writeRateOf(w, actor, RATE.ms), cap = w.kindOf?.(actor) === "anon" ? RATE.anonBytes : RATE.bytes;
+  if (r.acts >= RATE.n || r.bytes + REFUSED_BYTES > cap) return;
+  const m = (w.refusedAt ??= new Map()); let ts = m.get(actor); if (!ts) m.set(actor, ts = []);
+  ts.push(w.now());
 }
 export const REPAIR_COMP = (c) => c === "access" || c === "default-role" || c === "role-defs" || (typeof c === "string" && c.startsWith("roles:"));
 const operatorRepairs = (who, op) => !!CTX.operator && CTX.operator === who.actor && !who.cap && op.id === "@world" && REPAIR_COMP(op.comp) && (op.op === "set" || op.op === "delete");
@@ -62,11 +80,10 @@ const operatorRepairs = (who, op) => !!CTX.operator && CTX.operator === who.acto
  *  (a rule a reset would break, a lock, a thing in flight, its author's rights) tells what the handler writes and what it
  *  meets, which is how the world is made. A rate refusal is about the reader, and goes as it is. */
 function admit(w, st, who, ops) {
-  if (who.cap?.kind !== "reaction") return admitAll(w, st, who, ops);
+  if (who.cap?.kind !== "reaction" || !CTX.seen) return admitAll(w, st, who, ops);
   try { return admitAll(w, st, who, ops); }
   catch (e) { if (!(e instanceof Refusal) || e.code === "rate") throw e;
-    if (!CTX.seen) throw markHandler(e);
-    cantRun(who.cap.ids[0], who.cap.action, e.real ?? e.code, true); }
+    cantRun(who.cap.ids[0], who.cap.action); }
 }
 function admitAll(w, st, who, ops) {
   const { actor, cap } = who;
@@ -297,4 +314,4 @@ function rolesCheck(st, s, ops) {
   const bad = R.checkRoleDefs(v, R.defsOf(wc0), held);
   if (bad) refuse(bad.code, `@world.role-defs: ${bad.reason}`, bad.fix, bad.didYouMean ? { didYouMean: bad.didYouMean } : undefined);
 }
-export { Admitted, SAY_MAX, admit, writtenRoles, lacks, lockCheck, needWords, rateCheck, rated, spokenOf };
+export { Admitted, SAY_MAX, admit, countRefused, writtenRoles, lacks, lockCheck, needWords, rateCheck, rated, spokenOf };

@@ -371,7 +371,6 @@ export function historyLine(e: any): string {
   if (e.kind !== "request" && e.kind !== "say") return `#${e.seq} ${when}${who}: ${e.kind}${e.verb ? ` ${e.verb}` : ""}${e.cause !== undefined ? ` (caused by #${e.cause})` : ""} ${typeof e.body === "string" ? e.body : args(e.body)}`;
   const b = e.body ?? {};
   if (e.verb === "imported") return `#${e.seq} ${when}${who}: ${b.verb ?? "?"} ${args(b.args)} (imported from the old log${Number.isInteger(b.from) ? `, #${b.from}` : ""})`;
-  if (b.refused) return `#${e.seq} ${when}${who}: tried ${e.verb} ${args(b.argNames)} — REFUSED (${b.refused.code}); nothing changed`;
   return `#${e.seq} ${when}${who}: ${e.verb} ${args(b.args ?? Object.fromEntries(Object.entries(b).filter(([k]) => k !== "salt")))}`;
 }
 async function presenceRefusal(ag: ToolAgent, t0: number, target: string, ms = 700): Promise<string | null> {

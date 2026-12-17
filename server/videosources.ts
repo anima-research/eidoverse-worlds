@@ -117,6 +117,10 @@ export function stateFrame(now = Date.now()) {
 }
 
 const videoOf = (world: any, entity: string): any => world?.state?.entities?.[entity]?.video;
+/** Does this viewer perceive the screen (server/sight.ts: inspects, or a seen thing)? One it doesn't (hidden, or a proxy)
+ *  answers every question here exactly as an id with no video does, and a session on it closes as one whose video came
+ *  down: what is hidden, and whether it shows anything, is inspection. A world without its sight perceives nothing. */
+const perceives = (c: any, world: any, entity: string): boolean => world?.sight?.perceives?.(c, entity) === true;
 const boundOf = (world: any, entity: string): string | null => { const v = videoOf(world, entity); return v && typeof v === "object" && typeof v.source === "string" ? JSON.stringify([v.source]) : null; };
 
 async function closeSession(s: Session, why: string, code: string): Promise<void> {
@@ -144,7 +148,7 @@ export async function offer(c: any, msg: any, now = Date.now()): Promise<object>
   if (now - last < OFFER_GAP_MS) return no(`too soon: one offer every ${OFFER_GAP_MS / 1000} s`, "too-soon", { retryAfterMs: Math.ceil(OFFER_GAP_MS - (now - last)) });
   LAST_OFFER.set(c, now);
   if (typeof msg.id !== "string" || typeof msg.sdp !== "string" || !msg.sdp || msg.sdp.length > SDP_MAX) return no("video-offer is {id, sdp, req?}: the screen's thing and an SDP offer", "malformed");
-  const v = videoOf(c.world, msg.id);
+  const v = perceives(c, c.world, msg.id) ? videoOf(c.world, msg.id) : undefined;
   if (!v || typeof v !== "object") return no(`${msg.id} has no video`, "no-video");
   const src = SOURCES.get(v.source);
   if (!src) return no(`the source '${String(v.source).slice(0, 40)}' isn't admitted on this server`, "not-admitted");
@@ -176,7 +180,7 @@ async function connect(c: any, msg: any, src: Source, token: string, inFlight: M
   if (!resource) return no("the projector's answer named no session this server can close", "refused");
   if (capped === null) { SESSIONS.set(s.id, s); await closeSession(s, "the projector's answer was too large", "refused"); return no(`the projector's answer was larger than ${SDP_MAX} bytes`, "refused"); }
   if (!answer) { SESSIONS.set(s.id, s); await closeSession(s, "the projector sent an empty answer", "refused"); return no("the projector sent an empty answer", "refused"); }
-  if (c.world !== world || c.spectator || boundOf(world, msg.id) !== bound || !world.clients?.has?.(c)) { SESSIONS.set(s.id, s); await closeSession(s, "the screen changed while connecting", "changed"); return no("the screen changed while connecting", "changed"); }
+  if (c.world !== world || c.spectator || boundOf(world, msg.id) !== bound || !perceives(c, world, msg.id) || !world.clients?.has?.(c)) { SESSIONS.set(s.id, s); await closeSession(s, "the screen changed while connecting", "changed"); return no("the screen changed while connecting", "changed"); }
   const nowSrc = SOURCES.get(src.id);
   if (!nowSrc || entryKey(nowSrc) !== entryKey(src)) {
     const code = nowSrc ? "source-changed" : "revoked";
@@ -194,16 +198,17 @@ export async function close(c: any, msg: any): Promise<void> {
   if (s && s.client === c) await closeSession(s, "closed by the viewer", "closed-by-viewer");
 }
 
-/** Close every session whose binding no longer holds: its viewer left, or its screen's video changed or came down. */
 /** Close every session a client holds, at once: it traveled, and its old world's screens mustn't count against its next. */
 export async function retireClient(c: any): Promise<void> {
   await Promise.all([...SESSIONS.values()].filter((s) => s.client === c).map((s) => closeSession(s, "the viewer left", "viewer-left")));
 }
 
+/** Close every session whose binding no longer holds: its viewer left, or its screen's video changed or came down (or
+ *  its viewer no longer perceives the screen, told exactly as a video that came down). */
 export async function sweep(): Promise<void> {
   for (const s of [...SESSIONS.values()]) {
     if (!s.world?.clients?.has?.(s.client) || s.client.world !== s.world) await closeSession(s, "the viewer left", "viewer-left");
-    else if (boundOf(s.world, s.entity) !== s.bound) await closeSession(s, "the screen's video changed", "changed");
+    else if (boundOf(s.world, s.entity) !== s.bound || !perceives(s.client, s.world, s.entity)) await closeSession(s, "the screen's video changed", "changed");
     else if (!SOURCES.has(s.source)) await closeSession(s, "the operator revoked this source", "revoked");
   }
 }

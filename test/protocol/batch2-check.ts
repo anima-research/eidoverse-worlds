@@ -413,19 +413,18 @@ const cases: Case[] = [
       const people = CR.creditsOf?.(s.entries(), "gate") ?? null;
       return { opened: comp(s, "gate", "openable")?.open, who: people?.map((p: any) => p.by) }; },
     good: (o) => o.opened === true && JSON.stringify(o.who) === '["bob"]' },
-  { id: "C4", what: "History's filter modes (client/lib/edit/historyrows.js): by person keeps one person's rows; biggest contributors ranks by deeds; a refused row is never a deed", run() {
+  { id: "C4", what: "History's filter modes (client/lib/edit/historyrows.js): by person keeps one person's rows; biggest contributors ranks by deeds", run() {
       const f = HR.historyView; if (!f) return { none: true };
       const nameOf = (id: string) => ({ "u-a": "Ann", "u-b": "Bob" } as any)[id] ?? id;
       const E = [
         { seq: 1, kind: "request", actor: "u-b", verb: "create", ts: 1000, body: { args: { id: "lamp" } } }, { seq: 2, kind: "change", actor: "u-b", verb: "batch", ts: 1000, cause: 1, body: {} },
         { seq: 3, kind: "request", actor: "u-a", verb: "set", ts: 2000, body: { args: { id: "lamp", component: "light" } } }, { seq: 4, kind: "change", actor: "u-a", verb: "set", ts: 2000, cause: 3, body: {} },
         { seq: 5, kind: "request", actor: "u-a", verb: "set", ts: 3000, body: { args: { id: "chair", component: "label" } } }, { seq: 6, kind: "change", actor: "u-a", verb: "set", ts: 3000, cause: 5, body: {} },
-        { seq: 7, kind: "request", actor: "u-b", verb: "delete", ts: 4000, body: { args: { id: "lamp" }, refused: { code: "rights" } } },
       ];
       const ann = f(E, nameOf, { mode: "person", who: "u-a" });
       const top = f(E, nameOf, { mode: "top" });
-      return { ann: ann.rows.map((r: any) => r.seq), top: top.people?.map((p: any) => [p.who, p.deeds]), refusedDeed: top.people?.some((p: any) => p.who === "Bob" && p.deeds !== 1) }; },
-    good: (o) => !o.none && JSON.stringify(o.ann) === "[5,3]" && JSON.stringify(o.top) === '[["Ann",2],["Bob",1]]' && !o.refusedDeed },
+      return { ann: ann.rows.map((r: any) => r.seq), top: top.people?.map((p: any) => [p.who, p.deeds]) }; },
+    good: (o) => !o.none && JSON.stringify(o.ann) === "[5,3]" && JSON.stringify(o.top) === '[["Ann",2],["Bob",1]]' },
 
   { id: "C5", what: "library per-asset credits (defs/library/credits.json, from the library's CREDITS.md): the crow names its generator and who rigged it; claude_suit is digi's, CC-BY; a model with no entry gets the models/ default and says what isn't recorded; every entry says where it comes from", run() {
       const LC = (globalThis as any).__LC; const t = (() => { try { return JSON.parse(fs.readFileSync(TREE + "defs/library/credits.json", "utf8")); } catch { return null; } })();
