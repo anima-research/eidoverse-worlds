@@ -48,6 +48,7 @@ mock.module(lib("render/capture.js"), () => ({
 }));
 mock.module(lib("avatar/fp_view.js"), () => ({
   composeFirstPerson: (opts: Record<string, unknown>) => { composed.push(opts); return "frame"; },
+  poseFirstPersonCamera: () => {},
 }));
 // net_capture.js also reads world.js's entities, for `at`
 mock.module(lib("world.js"), () => ({ entities: new Map() }));
