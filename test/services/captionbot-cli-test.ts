@@ -103,8 +103,9 @@ console.log('\nâ€” E. the spool goes after the lines are on it, before the end â
   // fails, and it is a missed window too, not an aborted suite (#381 bot
   // review 14). The 2 s itself is the CLI's own fixed wait: holding it
   // would need a seam in the CLI (review 13), which this test does not add.
-  let rows = 0, caught = false, code: number | null = null, out = '';
+  let rows = 0, caught = false, attempts = 0, code: number | null = null, out = '';
   for (let attempt = 1; attempt <= 3 && !caught; attempt++) {
+    attempts = attempt;
     rmSync(spool, { recursive: true, force: true }); rmSync(`${spool}.lines`, { force: true });
     const proc = Bun.spawn([process.execPath, CLI], { env: envFor({ SPOOL: spool }), stdout: 'pipe', stderr: 'pipe' });
     // polled every 10 ms: the window is the CLI's 2 s
@@ -120,6 +121,7 @@ console.log('\nâ€” E. the spool goes after the lines are on it, before the end â
     caught = swapped && rowsIn(`${spool}.lines`) === 2;
     rmSync(`${spool}.dir`, { recursive: true, force: true });
   }
+  if (caught && attempts > 1) S.flaky('spool-swap', 'missed 2s end-of-session window', attempts);
   check('the spool held both lines, and only them, before it went', caught, `rows=${rows}`);
   check('the end\'s failed write is said', /session's end queues anyway/.test(out), out.slice(-400));
   check('the summary says the end is NOT in the spool', /3 unconfirmed \(its end is NOT in the spool: /.test(out), out.slice(-400));

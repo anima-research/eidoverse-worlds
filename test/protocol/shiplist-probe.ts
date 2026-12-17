@@ -25,6 +25,7 @@ const CRATE = "eidoverse/assets/models/crate_large_blue.glb";
 let worldsDir = "";
 import { pagedEval } from "../harness/idalias.ts";
 import { pageWaiter, tryUntil, pause } from "../gate/wait.ts";
+import { flakyLine } from "../gate/suite.ts";
 // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); every page answer brings the
 // minted ids back (NODE), and N(name) reads a scene name as its id for the node-side checks
 const NAMES = ["mta", "mtb", "prbox0", "prbox1", "prbox2", "acbox", "anchor", "atbox", "box1", "clbox", "cloud", "ctbox", "cuball", "gate", "getool", "hdsign", "hpball", "htcrate", "hysign", "nhball", "nlbox", "pobase", "potop", "rbbtn", "rbtgt", "slcrate", "slfloor", "sthigh", "stlow", "syb", "syorb", "wbcrate", "wgcrate", "sba", "sbb", "crate-2", "crate-3"];
@@ -152,8 +153,10 @@ try {
     await waitDisk(() => disk().entities[N("gate")]?.c.openable?.open === false);
     await waitFor(`import('/lib/realize/openable.js').then((o) => (o.openableState('gate')?.f ?? 0) === 0)`, 8000);
   }
+  const d3Ok = moving.length >= 5 && drawnMid >= 3 && rest && first && rest[0] - first[0] >= 600 && last[1] === 1 && Math.abs(last[3] - Math.PI / 2) < 0.02;
+  if (d3Ok && tries > 1) console.log(flakyLine("D3", "frame-starved during gate swing", tries));
   check("D3 it swings, drawn: part-way for a while (the gate itself drawn between shut and open), then at rest a quarter turn from where it stood",
-    moving.length >= 5 && drawnMid >= 3 && rest && first && rest[0] - first[0] >= 600 && last[1] === 1 && Math.abs(last[3] - Math.PI / 2) < 0.02,
+    d3Ok,
     { why, tries, n: samp.length, framesInSwing, moving: moving.length, drawnMid, swingMs: rest && first ? rest[0] - first[0] : null, last, some: moving.slice(0, 4) });
   check("D4 open, the hint says close", await waitFor(`/E\\s*close\\s*“Gate”/.test(${hint})`, 4000), await evalJson(hint));
   await key("KeyE");

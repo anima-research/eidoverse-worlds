@@ -241,9 +241,9 @@ export function setAside(root: string, files: string[], base: string, prefix: st
 }
 
 /** The gate's record of a suite's output: the last `keep` chars once it passes `limit`, plus every verdict line (FAIL, SKIP,
- *  OPTIONAL, ✗) the cut dropped, so an early red can't fall off the tail (the evidence lines under it are not kept). */
+ *  OPTIONAL, FLAKY, ✗) the cut dropped, so an early red or retry can't fall off the tail (the evidence lines under it are not kept). */
 export function outputKeeper(limit = 4e6, keep = 2e6) {
-  let out = ""; const dropped: string[] = []; const MARK = /^\s*(FAIL|SKIP|OPTIONAL)\b|✗/;
+  let out = ""; const dropped: string[] = []; const MARK = /^\s*(FAIL|SKIP|OPTIONAL|FLAKY)\b|✗/;
   return {
     add(s: string) { out += s; if (out.length <= limit) return;
       let cut = out.length - keep; const nl = out.indexOf("\n", cut); if (nl >= 0) cut = nl + 1;   // on a line boundary: a kept half-line can't read as a verdict

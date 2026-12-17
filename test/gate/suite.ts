@@ -23,6 +23,10 @@ export type Opts = {
   print?: (kind: "ok" | "fail" | "na", what: string, detail: string) => void;
   onFail?: () => void;
 };
+/** Canonical countable line for an in-row retry after a named inconclusive attempt (run.ts collects these into tally+receipt). */
+export const flakyLine = (id: string, cause: string, attempts: number): string =>
+  `FLAKY ${id}: ${cause}, ${attempts} attempt${attempts === 1 ? "" : "s"}`;
+
 /** Why a POSIX file-mode row can't apply here, or null where modes exist. */
 export const NO_MODES = process.platform === "win32" ? "Windows has no POSIX file modes (stat says 666 for any writable file); the file is only as private as its directory's ACL" : null;
 export function suite(tag: string, o: Opts = {}) {
@@ -56,8 +60,10 @@ export function suite(tag: string, o: Opts = {}) {
   };
   /** A row this host can't observe, said as the gate's `OPTIONAL <id>: <why>` line (run.ts lists them): accounted for, never counted. */
   const optional = (id: string, why: string): void => { if (!activeRuns(id)) return; seen.add(id); console.log(`OPTIONAL ${id}: ${why}`); };
+  /** An in-row retry ran after a named inconclusive attempt: printed as `FLAKY <id>: <cause>, <n> attempts` for run.ts to tally. */
+  const flaky = (id: string, cause: string, attempts: number): void => { if (!activeRuns(id)) return; console.log(flakyLine(id, cause, attempts)); };
   return {
-    ok, optional,
+    ok, optional, flaky,
     check: (what: string, cond: unknown, detail?: unknown): void => ok(cond, what, detail),
     na,
     /** `file`'s POSIX mode is `want`; not applicable where there are no modes (NO_MODES). */

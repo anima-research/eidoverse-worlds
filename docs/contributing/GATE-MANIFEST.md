@@ -120,6 +120,7 @@ What a suite prints, and how the gate counts it:
 | a line `SKIP <name>: <why>` | **skipped** (one check): the suite counts as skipped even when it exits 0 |
 | a line `FAIL …` or `✗ …` | the failed check, echoed under the suite |
 | a line `OPTIONAL <name>: <why>` | an optional extension that didn't run. It is counted and listed, never a failure |
+| a line `FLAKY <row>: <cause>, <n> attempts` | an in-row retry after a named inconclusive attempt. Counted and listed in the tally and receipt; fails the gate under `--strict-flaky` (`GATE_STRICT_FLAKY=1`) |
 | any other exit, or a timeout | failed |
 
 A skip fails the gate, because every lane is required. A check that depends on host data should carry a fixture and
@@ -145,6 +146,7 @@ The run ends with a tally:
   total    107 passed, 0 failed, 0 skipped (every lane is required: a skip fails the gate)
   optional, not run: 3
           control-arm: …
+  flaky, retried: 0 (none)
 protocol gate: PASS
 ```
 
@@ -162,7 +164,7 @@ Linux and, where there is no `/proc`, by whether the process ever took the job (
 `.github/workflows/protocol-gate.yml` runs the whole gate on all three OSes on every PR and on pushes to `main` and
 the protocol PR's own branch, and each run uploads a receipt (`--receipt <file>`): the head (on a pull_request run, GitHub's merge of the PR
 into its base), whether the tree was dirty, OS, runtimes, the asset library's head, every suite's result and a hash of its
-output, and one hash over all of them; on a pull_request run, also the PR's own head (`prHead`) and the merge's parents
+output, `optional` and `flaky` tallies, `runAttempt` (from `GITHUB_RUN_ATTEMPT` on CI, so a manual rerun leaves a trace), and one hash over all of them; on a pull_request run, also the PR's own head (`prHead`) and the merge's parents
 (`mergeOf`), in each shard's receipt and in the merged `gate-receipt-<os>.json`. That receipt, not a sentence in a PR
 comment, is the evidence of a pass.
 

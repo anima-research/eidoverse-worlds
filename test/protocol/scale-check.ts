@@ -700,6 +700,7 @@ for (const c of cases) {
     try { o = c.id === "I4" ? await realGlbs() : c.id === "G3" ? await sameAsBase() : await c.run(session()); good = !!c.good(o); } catch (e: any) { o = { threw: `${e?.constructor?.name}: ${e?.message}`.slice(0, 300) }; }
     if (good || !timingOnly(c, o)) break;
     slow.push(slowest(o)); }
+  if (good && slow.length) SUITE.flaky(c.id, `over wall-clock bound (${slow.map((m) => `${m} ms`).join(", ")})`, slow.length + 1);
   SUITE.ok(good, `${c.id.padEnd(4)} ${c.what}${slow.length ? ` (${good ? "FLAKY" : "over the bound every time"}: ${slow.length} over-bound attempt(s): ${slow.map((m) => `${m} ms`).join(", ")})` : ""}`, o);
   if (good && o?.ms !== undefined) console.log(`       ${JSON.stringify(o.ms)}${o.work ? ` counted work [units, reads, copies] ${JSON.stringify(o.work)}` : ""} (backstop ${o.bound} ms)`);
 }

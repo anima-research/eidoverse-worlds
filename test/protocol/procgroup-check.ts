@@ -13,6 +13,7 @@
 // PG31c: `// gate: os=` — a suite for another OS is not this OS's gate (not in --manifest), is said by name when asked for, and
 //        is listed "not run on <os>" in the tally; one for this OS is an ordinary suite; an OS that isn't one is refused.
 // PG43: a deploy starts again an optional bot unit that stopped itself with 78 (a refused join).
+// PG44: run.ts collects FLAKY lines into tally+receipt, records GITHUB_RUN_ATTEMPT, and fails on --strict-flaky / GATE_STRICT_FLAKY=1.
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -30,7 +31,7 @@ if (process.env.PG40_STANDIN) {
   if (process.env.PG40_STANDIN === "hang") { setInterval(() => {}, 1000); await new Promise(() => {}); }
   process.exit(3);
 }
-const { check, na, done } = suite("procgroup-check", { cap: Infinity });
+const { check, na, done, flaky } = suite("procgroup-check", { cap: Infinity });
 import { suite } from "../gate/suite.ts";
 import { linkInto } from "../gate/common.ts";
 const win = process.platform === "win32";
@@ -181,10 +182,10 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
 
 { // a suite's early FAIL / SKIP survives the output cut; the gate reads them from the kept lines
   const { outputKeeper, failLines } = (await import("../gate/suites.ts")) as any; const k = typeof outputKeeper === "function" ? outputKeeper(4000, 2000) : null;
-  k?.add("ok   A1 fine\nFAIL B2 early red\n       {\"saw\":1}\nSKIP C3 not here\n"); for (let i = 0; i < 400; i++) k?.add("ok   filler row ".padEnd(40, "x") + "\n");
+  k?.add("ok   A1 fine\nFAIL B2 early red\n       {\"saw\":1}\nSKIP C3 not here\nFLAKY D4 starved, 2 attempts\n"); for (let i = 0; i < 400; i++) k?.add("ok   filler row ".padEnd(40, "x") + "\n");
   const lines: string[] = k?.lines() ?? [];
-  check("PG19 the gate's output keeper drops the middle, never a FAIL or SKIP line: an early red is still in the lines the gate greps and in its evidence",
-    !!k && k.out.length <= 4000 && !k.out.includes("B2 early red") && lines.some((l) => /^FAIL B2/.test(l)) && lines.some((l) => /^SKIP C3/.test(l)) && failLines(lines).some((l) => /^FAIL B2/.test(l)) && !lines.some((l) => /^xx/.test(l)),
+  check("PG19 the gate's output keeper drops the middle, never a FAIL, SKIP or FLAKY line: an early red or retry is still in the lines the gate greps and in its evidence",
+    !!k && k.out.length <= 4000 && !k.out.includes("B2 early red") && lines.some((l) => /^FAIL B2/.test(l)) && lines.some((l) => /^SKIP C3/.test(l)) && lines.some((l) => /^FLAKY D4/.test(l)) && failLines(lines).some((l) => /^FAIL B2/.test(l)) && !lines.some((l) => /^xx/.test(l)),
     { tail: k?.out.length, dropped: k?.dropped }); }
 { // an isolation row a host can't run is OPTIONAL on the receipt (run.ts `optional`), never a silent n/a
   const r = spawnSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), "scripts-check.ts"), "--only", "I1", "--no-server"], { encoding: "utf8", env: { ...process.env, EIDO_SANDBOX: "inprocess", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 120_000 });
@@ -362,7 +363,9 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     // "alive" says something only once the wait has read twice: its first read then answered (a read the bound cuts off ends
     // the wait). On a starved runner one fake `ps` can take seconds (5-7 s measured at nice 19 under 8x load), so a run with
     // one read is no verdict, and the bound doubles until a run has two (review #395 r3)
-    for (let ms = 1500; ms <= 24_000; ms *= 2) { got.alive = { ...run(`alive-${ms}`, `[ $n -le 1 ] && { ${alive}; exit 0; }; exit 1`, ms), ms }; if (!(got.alive.polls < 2)) break; }
+    let attempts = 0;
+    for (let ms = 1500; ms <= 24_000; ms *= 2) { attempts++; got.alive = { ...run(`alive-${ms}`, `[ $n -le 1 ] && { ${alive}; exit 0; }; exit 1`, ms), ms }; if (!(got.alive.polls < 2)) break; }
+    if (attempts > 1 && got.alive.polls >= 2) flaky("PG30", "starved ps got fewer than 2 polls", attempts);
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* left in tmp */ }
     const said = (c: any, re: RegExp) => typeof c.err === "string" && re.test(c.err);
     const counted = (c: any) => c.left === 0 && c.polls >= 5 && c.after === 0 && !said(c, /\[procgroup\]/);
@@ -382,9 +385,13 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   const lines = (m.stdout ?? "").trim().split("\n"), names = lines.slice(2).map((l) => l.split(" | ")[0].replace(/^\| /, ""));
   const ENG = path.resolve(path.dirname(runTs), "../.."), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg31-"));
   const ev = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, signal: r.signal, err: String(r.stderr ?? "").trim().slice(-600), out: String(r.stdout ?? "").trim().slice(-400), ...(r.error ? { error: String(r.error) } : {}) });
-  const callTmp = (a: string[]) => spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
+  const callTmp = (a: string[], extraEnv: Record<string, string | undefined> = {}) => {
+    const env: Record<string, string | undefined> = { ...E.env, ...extraEnv };
+    for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k];
+    return spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], { ...E, env });
+  };
   const combined = (r: ReturnType<typeof spawnSync>) => (r.stdout ?? "") + (r.stderr ?? "");
-  let runs: Record<string, any> = {}, nearMiss: Record<string, any> = {}, osKey: Record<string, any> = {}, control: any = null;
+  let runs: Record<string, any> = {}, nearMiss: Record<string, any> = {}, osKey: Record<string, any> = {}, flakyRun: any = null, control: any = null;
   try {
     for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
     control = ev(callTmp(["--manifest"]));
@@ -436,6 +443,18 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
       ...plant([[badVal, "// gate: os=plan9\nconsole.log('x');\n"]],
         [["bad-os --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: os="plan9"/]]),
     };
+    const flakySuite = p("test", "shared", "flaky-demo-test.ts"), fRec1 = path.join(tmp, "r1.json"), fRec2 = path.join(tmp, "r2.json");
+    fs.mkdirSync(path.dirname(path.join(tmp, flakySuite)), { recursive: true });
+    fs.writeFileSync(path.join(tmp, flakySuite), `console.log("FLAKY F1: starved, 2 attempts");\nconsole.log("FLAKY F1: starved again, 3 attempts");\nconsole.log("[flaky-demo] 1 passed, 0 failed");\n`);
+    const rNormal = callTmp(["flaky-demo", "--receipt", fRec1], { GITHUB_RUN_ATTEMPT: "2", GATE_STRICT_FLAKY: undefined });
+    const rStrictFlag = callTmp(["flaky-demo", "--strict-flaky", "--receipt", fRec2], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: undefined });
+    const rStrictEnv = callTmp(["flaky-demo"], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: "1" });
+    flakyRun = {
+      normal: { status: rNormal.status, out: combined(rNormal), rec: fs.existsSync(fRec1) ? JSON.parse(fs.readFileSync(fRec1, "utf8")) : null },
+      strictFlag: { status: rStrictFlag.status, out: combined(rStrictFlag), rec: fs.existsSync(fRec2) ? JSON.parse(fs.readFileSync(fRec2, "utf8")) : null },
+      strictEnv: { status: rStrictEnv.status, out: combined(rStrictEnv) },
+    };
+    fs.rmSync(path.join(tmp, flakySuite), { force: true });
     for (const d of links) fs.rmSync(path.join(tmp, d), { force: true });
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ } }
   const refused = (r: any) => r.status === 1 && r.said;
@@ -453,7 +472,16 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     Object.keys(osKey).length === 5 && Object.entries(osOk).every(([k, f]) => osKey[k] && f(osKey[k])), Object.fromEntries(Object.entries(osKey).map(([k, r]) => [k, osOk[k]?.(r) ? "ok" : r])));
   const gotNM = Object.fromEntries(Object.entries(nearMiss).map(([k, r]) => [k, refused(r) ? "refused" : r]));
   check("PG31b near-miss and misplaced gate comments across the whole file (case mismatch, missing colon, block comment, and // gate: below line 20) are all refused loudly",
-    Object.keys(nearMiss).length === 4 && Object.values(nearMiss).every(refused), gotNM); }
+    Object.keys(nearMiss).length === 4 && Object.values(nearMiss).every(refused), gotNM);
+  check("PG44 run.ts collects FLAKY lines into tally+receipt (keeping duplicates under #2), records GITHUB_RUN_ATTEMPT (and prints rerun when > 1), and fails on --strict-flaky or GATE_STRICT_FLAKY=1",
+    flakyRun?.normal?.status === 0 && /attempt\s+2 \(rerun/.test(flakyRun.normal.out) && /flaky, retried: 2/.test(flakyRun.normal.out)
+      && flakyRun.normal.rec?.runAttempt === 2 && flakyRun.normal.rec?.flaky?.["flaky-demo/F1"] === "starved, 2 attempts" && flakyRun.normal.rec?.flaky?.["flaky-demo/F1#2"] === "starved again, 3 attempts"
+      && flakyRun?.strictFlag?.status === 1 && flakyRun.strictFlag.rec?.verdict === "FAILED" && flakyRun.strictFlag.rec?.runAttempt === null
+      && flakyRun.strictFlag.rec?.suites?.[0]?.status === "fail" && flakyRun.strictFlag.rec?.flaky?.["flaky-demo/F1"] === "starved, 2 attempts"
+      && flakyRun?.strictEnv?.status === 1,
+    { normal: flakyRun?.normal && { status: flakyRun.normal.status, rec: flakyRun.normal.rec && { verdict: flakyRun.normal.rec.verdict, runAttempt: flakyRun.normal.rec.runAttempt, flaky: flakyRun.normal.rec.flaky } },
+      strictFlag: flakyRun?.strictFlag && { status: flakyRun.strictFlag.status, rec: flakyRun.strictFlag.rec && { verdict: flakyRun.strictFlag.rec.verdict, runAttempt: flakyRun.strictFlag.rec.runAttempt, suiteStatus: flakyRun.strictFlag.rec.suites?.[0]?.status, flaky: flakyRun.strictFlag.rec.flaky } },
+      strictEnv: flakyRun?.strictEnv?.status }); }
 
 { // PG41: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold
   const dv = new DataView(new ArrayBuffer(568)); dv.setUint32(0, 568, true);

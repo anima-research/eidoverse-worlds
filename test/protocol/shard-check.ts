@@ -96,6 +96,24 @@ const w6 = partition(suiteNamesOn("win32"), TWO.win32, 6), l6 = partition(suiteN
   ok(r.problems.length === 0 && r.merged.optional?.["control-arm"] === arm && r.merged.optional?.["clone-discard-counts"] === "CD1-CD4 not observable on win32"
     && r.merged.shards[1].optional?.["clone-discard-counts"] === "CD1-CD4 not observable on win32" && r.merged.shards[0].optional?.["clone-discard-counts"] === undefined,
     "M18 every shard's OPTIONAL lines reach the merged receipt (one per name, as run.ts keeps them) and each shard's own stay under shards[]: an N/A row's evidence is not dropped at the merge", { optional: r.merged.optional, perShard: r.merged.shards?.map((s: any) => s.optional) }); }
+{ const g = good();
+  g[0].receipt.flaky = { "scale/I4": "over wall-clock bound (2100 ms), 2 attempts" };
+  g[0].receipt.runAttempt = 1; g[2].receipt.runAttempt = 2;
+  const r = m(g), rStrict = m(g, { strictFlaky: true });
+  // CLI merge-receipts.ts: carries flaky + prints rerun shard, and exits 1 under --strict-flaky
+  const md = fs.mkdtempSync(path.join(os.tmpdir(), "shard-m19-")), inp = path.join(md, "in"); fs.mkdirSync(inp);
+  const realHead = spawnSync("git", ["-C", ENGINE, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  for (const x of g) fs.writeFileSync(path.join(inp, x.file), JSON.stringify({ ...x.receipt, head: realHead }));
+  const envClean = { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }; delete envClean.GATE_STRICT_FLAKY;
+  const c1 = spawnSync(process.execPath, ["test/gate/merge-receipts.ts", "--of", "4", "--out", path.join(md, "out1.json"), inp], { cwd: ENGINE, encoding: "utf8", env: envClean });
+  const c2 = spawnSync(process.execPath, ["test/gate/merge-receipts.ts", "--of", "4", "--out", path.join(md, "out2.json"), "--strict-flaky", inp], { cwd: ENGINE, encoding: "utf8", env: envClean });
+  fs.rmSync(md, { recursive: true, force: true });
+  ok(r.problems.length === 0 && r.merged.flaky?.["scale/I4"] === "over wall-clock bound (2100 ms), 2 attempts"
+    && r.merged.shards[0].flaky?.["scale/I4"] === "over wall-clock bound (2100 ms), 2 attempts" && r.merged.runAttempt === 2
+    && r.merged.shards[0].runAttempt === 1 && r.merged.shards[1].runAttempt === null && r.merged.shards[2].runAttempt === 2
+    && says(rStrict, /^flaky scale\/I4:/) && c1.status === 0 && /flaky, retried: 1/.test(c1.stdout) && /rerun: shard 3\/4 \(attempt 2\)/.test(c1.stdout) && c2.status === 1,
+    "M19 merge carries FLAKY lines and GITHUB_RUN_ATTEMPT across shards (max on merged, per-shard under shards[]), merge-receipts prints flaky tally and rerun shards, and --strict-flaky fails the merge",
+    { merged: { flaky: r.merged.flaky, runAttempt: r.merged.runAttempt }, strict: rStrict.problems, c1: [c1.status, c1.stdout.trim()], c2: c2.status }); }
 
 // ---- T: each OS's own times ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "shard-check-"));

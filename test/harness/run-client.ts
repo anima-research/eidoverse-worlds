@@ -177,10 +177,10 @@ const lane = async (q: string[]) => { while (q.length) {
   } };
 await Promise.all([lane(browserQ), ...Array.from({ length: Math.max(1, JOBS - (browserQ.length ? 1 : 0)) }, () => lane(otherQ))]);
 
-// several at a time share ports and scratch files: a red or a timeout is run again alone before it counts
+// diagnostic re-run alone when running in parallel: a file that failed beside others and passed alone is reported FLAKY and still fails the run
 if (!importOnly && JOBS > 1) for (const r of results.filter((x) => x.kind === "red" || x.kind === "timeout")) {
   const again = await run(r.file);
-  if (again.kind === "pass") { r.kind = "flaky"; r.why = `red beside others (${r.why}), passes alone`; console.log(`ok    ${rel(r.file)}  — alone`); }
+  if (again.kind === "pass") { r.kind = "flaky"; r.why = `red beside others (${r.why}), passes alone`; console.log(`FLAKY ${rel(r.file)}: ${r.why}, 2 attempts`); }
 }
 
 const by = (k: Res["kind"]) => results.filter((r) => r.kind === k).map((r) => rel(r.file)).sort();
@@ -194,5 +194,5 @@ if (left.length) console.log(`\n  left in the tree by this run (a killed test's 
 const unRun = unreached.filter((p) => todo.some((f) => rel(f) === p));
 console.log(`\n${unreached.length} of ${files.length} files are reached by no runner but this one${only.length ? ` (${unRun.length} in this run)` : ""}; --unreached lists them`);
 // import-only RUNS each file, so a long top-level test and a hung await both read "still running": reported SLOW, not a
-// failure (17 real suites take > 15 s); the full run fails on timeouts, and --strict-env's missing package is red in both
-process.exit(by("dead").length || by("red").length || (!importOnly && by("timeout").length) ? 1 : 0);
+// failure (17 real suites take > 15 s); the full run fails on timeouts and FLAKY diagnostic reruns, and --strict-env's missing package is red in both
+process.exit(by("dead").length || by("red").length || by("flaky").length || (!importOnly && by("timeout").length) ? 1 : 0);
