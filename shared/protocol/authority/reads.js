@@ -7,6 +7,7 @@ import { enginePoses } from "../simlayer.js";
 import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
+import { isRetiredRefusal } from "../refusal.js";
 import { modelOf } from "./catalogue.js";
 import { readback, isE, lockedC, versionOf } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
@@ -152,7 +153,7 @@ const READ_VERBS = {
     const told = (e) => !(isE(e) && e.kind === "change" && e.op === "batch" && !e.body?.ops?.length);
     const yours = (e) => all || !isE(e) || e.kind === "say" || e.actor === actor || (e.kind === "change" && Number.isInteger(e.cause) && w.entries[e.cause]?.actor === actor);
     const match0 = (e) => !vs || !isE(e) ? !vs : vs.has(e.verb) || vs.has(e.kind) || (e.verb === "imported" && vs.has(e.body?.verb));
-    const match = (e, seq) => yours(e) && match0(e) && !(isE(e) && e.kind === "say" && floor !== null && (!(seq > floor) || (typeof w.sayAudible === "function" && !w.sayAudible(actor, seq))));
+    const match = (e, seq) => yours(e) && match0(e) && !isRetiredRefusal(e) && !(isE(e) && e.kind === "say" && floor !== null && (!(seq > floor) || (typeof w.sayAudible === "function" && !w.sayAudible(actor, seq))));
     const row = (e, seq) => isE(e) ? { seq, actor: e.actor, ts: e.ts, kind: e.kind, verb: e.verb, ...(e.cause !== undefined ? { cause: e.cause } : {}), body: e.kind === "request" || e.kind === "say" ? e.body : JSON.stringify(e.body).slice(0, 160) } : { seq, malformed: e.code };
     const out = []; let more = false;
     if (a.after !== undefined) { for (let i = Math.max(0, a.after + 1); i < w.entries.length; i++) { if (!match(w.entries[i], i)) continue; const f = shown(w.entries[i]); if (!told(f)) continue; if (out.length === lim) { more = true; break; } out.push(row(f, i)); } }

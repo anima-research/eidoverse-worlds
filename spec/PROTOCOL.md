@@ -112,7 +112,9 @@ diagnostics, never in the world. Why each word: `docs/decisions/LOG-VOCABULARY.m
 - **`request`** — a request as the authority admitted it, carrying `body {args, salt}` (a refused one is never
   appended, §7). Requests are history: the fold
   never reads them. A change entry's `cause` is usually the request that
-  asked for it.
+  asked for it. Logs written before 2026-12-16 may hold a request whose body is `{argNames, refused: {code}}`: a
+  refusal the authority recorded then. It changed nothing and nothing names it as a cause; a writer never produces one,
+  a reader folds past it, and history doesn't list it. The names `argNames` and `refused` are reserved in a request body.
 - **`physics`** — a physics event (a launch, a lift, a catch, the engine's
   digest or checkpoint); read only by readers that carry the world's engine
   (`PHYSICS.md`).
@@ -1689,6 +1691,9 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
 
 The operator's procedure (the dry-run report and its hash, the in-place swap, rollback) is in
 `docs/operator/TRANSLATING-OLD-WORLDS.md`.
+
+The next world-making translation (a new `v`) drops the retired refused requests of §1 `request`; the engine's one
+reader of them (`isRetiredRefusal`, shared/protocol/refusal.js) then leaves with it. No log is rewritten in place.
 
 ## Version history
 

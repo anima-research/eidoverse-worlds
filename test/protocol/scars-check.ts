@@ -7,8 +7,8 @@
 //   bun test/protocol/scars-check.ts --mutants       remove each fix in turn (a copy of those four): its rows must go red; a
 //                                                    no-op control mutation must stay green
 // Rows:
-//   L   a refused request appends nothing (R 12-16; older logs' refused entries are legacy, PROTOCOL §7): the values go to an
-//       in-memory ring, and a refused write still costs its asker rate
+//   L   a refused request appends nothing (R 12-16; older logs' refused entries are legacy, PROTOCOL §1 request): the values go
+//       to an in-memory ring, a refused write still costs its asker rate, and history never lists a legacy one (L9)
 //   K   look: a viewer sees their own consent table and who touches them; nobody else's
 //   O   sitting is consent, standing up is the exit (scars r8 M1): an edit by someone else that would move a seat
 //       (transform, parent, motion) lands and lets each occupant go; the seat's own reaction or script is the occupant exemption; moving
@@ -40,6 +40,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a refusal's rate is forgotten at once", "protocol/authority/gate.js", "  return { acts: acts + refused, says, bytes: bytes + refused * REFUSED_BYTES };", "  return { acts, says, bytes };", ["L8"]],
   ["a refused presence act costs rate", "protocol/authority.js", "    if (PRESENCE_VERBS.has(verb) || (verb", "    if ((verb", ["L8"]],
   ["a refused grab of a body costs rate", "protocol/authority.js", " || (verb === \"grab\" && String(args?.id ?? \"\").startsWith(\"body:\"))", "", ["L8"]],
+  ["a legacy refused request is listed", "protocol/authority/reads.js", " && !isRetiredRefusal(e)", "", ["L9"]],
   ["the refusal ring", "protocol/authority.js", "  ring.push(rec); if (ring.length > REFUSAL_RING) ring.splice(0, ring.length - REFUSAL_RING);", "", ["L3"]],
   ["look shows everyone's table", "protocol/authority/reads.js", "...(id === actor ? { shield: shieldOf(P, id) } : {}),", "shield: shieldOf(P, id),", ["K1"]],
   ["look shows who touches whom", "protocol/authority/reads.js", ".filter(([k, r]) => r.to === id && (id === actor || k === actor)).map(([k]) => k) }));", ".filter(([k, r]) => r.to === id).map(([k]) => k) }));", ["K2"]],
@@ -164,6 +165,16 @@ const cases: Case[] = [
       clock.advance(G.RATE_DEFAULT.ms + 1000); const after = code(s.call("bob", "set", { id: "lamp", component: "label", value: "c" })) ?? "ok";
       return { free: [...new Set(free)], good0, sets, good, after }; },
     good: (o) => !o.free.includes("rate") && o.good0 === "ok" && o.sets.every((c: any) => c === "not-found") && o.good === "rate" && o.after === "ok" },
+  { id: "L9", what: "a legacy log's refused request (written before 2026-12-16) is never rewritten: it folds past, history lists the real acts around it and never it, for any viewer, either paging way, at their own seqs", run(s) { cast(s);
+      s.call("olive", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
+      const at = s.w().append({ kind: "request", actor: "vic", verb: "set", body: { argNames: ["id", "component", "value"], refused: { code: "rights" } } });
+      s.call("bob", "set", { id: "lamp", component: "label", value: "b" });
+      const w = s.reopen(), log = w.entries.map((e: any) => JSON.stringify([e.actor, e.kind, e.verb ?? null]));
+      const reads = [s.call("olive", "history", { limit: 200 }), s.call("olive", "history", { after: 0, limit: 200 }), s.call("vic", "history", { limit: 200 })];
+      return { at, legacy: !!w.entries[at]?.body?.refused, fold: F.fold(w.entries).status, label: w.state().entities.lamp?.c?.label,
+        listed: reads.map((r: any) => r.entries?.map((e: any) => e.seq) ?? r), same: reads.every((r: any) => r.entries?.every((e: any) => log[e.seq] === JSON.stringify([e.actor, e.kind, e.verb ?? null]))),
+        bob: reads[0].entries?.some((e: any) => e.actor === "bob" && e.verb === "set" && e.seq > at) }; },
+    good: (o) => o.legacy && o.fold === "ok" && o.label === "b" && o.same && o.bob && o.listed.every((l: any, i: number) => Array.isArray(l) && (i === 2 || l.length) && !l.includes(o.at)) },
   { id: "K1", what: "look: vic sees his own consent gates, and nobody else's (bob's closed gates stay bob's)", run(s) { cast(s);
       s.call("bob", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [1, 0, 0] }); s.call("bob", "consent", { move: false, touch: false }); s.call("vic", "consent", { touch: true });
       const L = s.call("vic", "look", {}); const me = L.bodies?.find((b: any) => b.id === "vic"), him = L.bodies?.find((b: any) => b.id === "bob");
