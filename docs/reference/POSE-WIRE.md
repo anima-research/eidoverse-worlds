@@ -100,8 +100,9 @@ Named poses
   `wings-folded` containing rotation keys for only the bones that move
   (e.g. `[LR]_Wing_(Upper|Lower)[_<n>]` — any unkeyed wing bone stays at
   rest, and non-wing tracks are ignored by the wing consumer). Pose names
-  must match `[a-z0-9][a-z0-9_-]*` (e.g. Blender's duplicate suffix
-  `wings-folded.001` does not match and is skipped silently). In Blender,
+  must match `[A-Za-z][A-Za-z0-9_-]{0,47}` (starts with a letter, up to 48
+  characters — e.g. Blender's duplicate suffix `wings-folded.001` does not
+  match and is skipped silently). In Blender,
   pose the wing bones into an Action named `wings-folded`, then export as
   VRM 1.0 with the VRM Add-on's **Export glTF Animations** option enabled
   (under Advanced Options). At load time (`shared/rigposes.js`), every

@@ -1135,7 +1135,7 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (v
   const { GLTFLoader } = await import('../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
   const { glbOf } = await import('../fixtures/body-fixture.ts');
   const { WINGS_FOLDED } = await import('../../shared/wingpresence.js');
-  const { rigPosesOf, MAX_RIG_POSES, MAX_RIG_POSE_KEYS } = await import('../../shared/rigposes.js');
+  const { rigPosesOf, MAX_RIG_POSES, MAX_POSE_BONES } = await import('../../shared/rigposes.js');
 
   const NAMES = ['L_Wing_Upper', 'L_Wing_Upper_1', 'L_Wing_Upper_2', 'L_Wing_Lower', 'L_Wing_Lower_1', 'L_Wing_Lower_2',
     'R_Wing_Upper', 'R_Wing_Upper_1', 'R_Wing_Upper_2', 'R_Wing_Lower', 'R_Wing_Lower_1', 'R_Wing_Lower_2'];
@@ -1240,7 +1240,7 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (v
   check('170 deg fold under idle sweep moves smoothly frame-to-frame and lands on its key',
     jump < 0.15 && halfOff < 1e-3, `${jump.toFixed(3)} rad max step, ${halfOff.toFixed(5)} rad off`);
 
-  // 7. Real GLTFLoader CUBICSPLINE ([inTangent, value, outTangent]) through rigPosesOf + MAX_RIG_POSES & MAX_RIG_POSE_KEYS caps
+  // 7. Real GLTFLoader CUBICSPLINE ([inTangent, value, outTangent]) through rigPosesOf + MAX_RIG_POSES & MAX_POSE_BONES caps
   const q90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
   const cubicBin = new Uint8Array(4 + 48), cdv = new DataView(cubicBin.buffer);
   cdv.setFloat32(0, 0, true);
@@ -1261,19 +1261,19 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (v
   const cubicStand = wingStand(); withClip(cubicStand, cubicGltf.animations); settle(cubicStand, true);
   const flood = rigPosesOf(Array.from({ length: MAX_RIG_POSES + 20 }, (_, i) => ({ name: `pose_${i}`, tracks: [] })));
   const mkTracks = (n: number, pfx: string) => Array.from({ length: n }, (_, i) => ({ name: `${pfx}_${i}.quaternion`, times: [0], values: [0, 0, 0, 1] }));
-  const keyFlood = rigPosesOf([
-    { name: 'fill', tracks: mkTracks(MAX_RIG_POSE_KEYS, 'a') },
-    { name: WINGS_FOLDED, tracks: [{ name: 'L_Wing_Upper.quaternion', times: [0], values: [0, 0, 0, 1] }] },
+  const atMax = rigPosesOf([
+    { name: 'heavy', tracks: mkTracks(MAX_POSE_BONES, 'a') },
+    { name: WINGS_FOLDED, tracks: [{ name: 'L_Wing_Upper.quaternion', times: [0], values: q90.toArray() }] },
   ]);
-  const keyStand = wingStand();
-  keyStand.self.vrm.userData = { rigPoses: keyFlood }; keyStand.self.wings._wings = undefined; keyStand.self.wings._findWings();
-  const keptKeys = Object.values(keyFlood).reduce((s: number, e: any) => s + (e?.bones ? Object.keys(e.bones).length : 0), 0);
-  check('GLTFLoader CUBICSPLINE reads value through rigPosesOf; hostile clip-count and total-key budgets refuse cleanly',
+  const overMax = rigPosesOf([{ name: WINGS_FOLDED, tracks: [{ name: 'L_Wing_Upper.quaternion', times: [0], values: q90.toArray() }, ...mkTracks(MAX_POSE_BONES, 'b')] }]);
+  const overStand = wingStand();
+  overStand.self.vrm.userData = { rigPoses: overMax }; overStand.self.wings._wings = undefined; overStand.self.wings._findWings();
+  check('GLTFLoader CUBICSPLINE reads value through rigPosesOf; clip-count and per-clip bone caps refuse cleanly without starving sibling clips',
     cubicStand.self.wings.foldSource === 'clip' && off(cubicStand, 'L_Wing_Upper', q90) < 1e-3
     && Object.keys(flood).length === MAX_RIG_POSES
-    && typeof keyFlood[WINGS_FOLDED]?.error === 'string' && keptKeys <= MAX_RIG_POSE_KEYS
-    && keyStand.self.wings.foldSource === 'default',
-    `src=${cubicStand.self.wings.foldSource}, off=${off(cubicStand, 'L_Wing_Upper', q90).toFixed(4)}, cap=${Object.keys(flood).length}, keys=${keptKeys}`);
+    && Object.keys(atMax.heavy?.bones ?? {}).length === MAX_POSE_BONES && !!atMax[WINGS_FOLDED]?.bones?.L_Wing_Upper
+    && typeof overMax[WINGS_FOLDED]?.error === 'string' && overStand.self.wings.foldSource === 'default',
+    `src=${cubicStand.self.wings.foldSource}, cap=${Object.keys(flood).length}, heavy=${Object.keys(atMax.heavy?.bones ?? {}).length}, over=${overMax[WINGS_FOLDED]?.error}`);
 }
 
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and
