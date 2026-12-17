@@ -56,8 +56,8 @@ const LOG = () => path.join(worldsDir, WORLD, "world.jsonl");
 const entries = () => readLog(fs.readFileSync(LOG()));
 // my identity is the founder's opaque id (round-2 R1): the actor of the world's founding act
 const MY = () => entries().find((e: any) => e?.kind === "request" && e.verb === "create-world")?.actor;
-// my acts that CHANGED something: a refused request is recorded too (an act carrying {refused}, round-2 R7), and is
-// counted apart (myRefused), so "nothing was written" below means no change, with the attempt on the record
+// my acts that CHANGED something: a refused request is never appended; myRefused counts the legacy shape, so
+// "nothing was written" below means no change and no entry
 const myActs = () => entries().map((e, seq) => ({ e, seq })).filter(({ e }) => e?.kind === "request" && e.actor === MY() && !e.body?.refused);
 const myRefused = () => entries().filter((e) => e?.kind === "request" && e.actor === MY() && e.body?.refused).length;
 const disk = () => fold(entries());
@@ -243,7 +243,7 @@ try {
   check("L1 moving the cup on bob's locked table asks first: 'This is locked. Move anyway?'", await waitFor(`${dlgTitle} === 'This is locked. Move anyway?'`), await evalJson(dlgTitle));
   const body = await evalJson(`document.querySelector('#confirm-center #cc-body')?.textContent ?? ''`);
   check("L2 …saying in one line which thing is locked and by whom, no agent teaching (R, 10-04)", body === "It rides “tbl”, which is locked by bob."   /* the table by its label, never its id (R 10-17) */, body);
-  check("L3 …and the refused try changed nothing; the attempt itself is on the record (round-2 R7)", myActs().length === n0 && myRefused() === rf0 + 1, { refused: myRefused(), before: rf0 });
+  check("L3 …and the refused try changed nothing, and nothing is on the record (a refusal appends nothing)", myActs().length === n0 && myRefused() === rf0, { refused: myRefused(), before: rf0 });
   await dlgClick("Move anyway");
   check("L4 Move anyway: ONE act, the same request with throughLock: true", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.body.args.throughLock === true && myActs().at(-1).e.body.args.id === IDS.of("cup")), myActs().slice(n0).map((a) => a.e.body.args));
   check("L5 …the cup moved, and the table is still locked", await waitDisk(() => Math.abs(disk().entities[IDS.of("cup")].c.transform.pos[0] - 0.4) < 1e-9 && disk().entities[IDS.of("tbl")].c.lock === true), [disk().entities[IDS.of("cup")].c.transform, disk().entities[IDS.of("tbl")].c.lock]);

@@ -400,10 +400,10 @@ r = run("23a-f1-request-admitted", [GEN_LINE,
     json.dumps({"world": WID, "kind": "request", "ts": 1, "actor": "alice", "verb": "set", "body": {"args": {"id": "@world", "component": "label", "value": "x"}, "salt": "UUPZ_XwQSbZtpmdmt87bSQ"}}),
     st("set", {"id": "@world", "comp": "label", "value": "x", "salt": "5hGJikDRuwCGCS7slx6mug"})])
 check("F1 an admitted request folds beside its change; the fold never reads it", r.status == "ok" and not r.diag and r.view()["@world"] == {"label": {"v": "x"}}, codes(r))
-# F2 a refused request: body.argNames lists names, never a value; refused.code
+# F2 legacy vector: a refused request as logs before 2026-12-16 hold it (PROTOCOL §1 request); a reader folds past it
 F2 = {"world": WID, "kind": "request", "ts": 1, "actor": "bob", "verb": "delete", "body": {"argNames": ["id"], "refused": {"code": "locked"}, "salt": "UWGy2eg11rNn2Sl6urvUTg"}}
 r = run("23b-f2-request-refused", [GEN_LINE, json.dumps(F2)])
-check("F2 a refused request is a request entry (argNames, refused.code) the fold never reads", r.status == "ok" and not r.diag and r.view() == {"@world": {}}, codes(r))
+check("F2 a legacy refused request (argNames, refused.code) folds; the fold never reads it", r.status == "ok" and not r.diag and r.view() == {"@world": {}}, codes(r))
 # F3 a say: no verb
 r = run("23c-f3-say", [GEN_LINE, json.dumps({"world": WID, "kind": "say", "ts": 1, "actor": "alice", "body": {"text": "hi", "salt": "Gz4fypccq-7GOARwIgA8Vw"}})])
 check("F3 a say carries no verb and folds nothing", r.status == "ok" and not r.diag and r.view() == {"@world": {}}, codes(r))

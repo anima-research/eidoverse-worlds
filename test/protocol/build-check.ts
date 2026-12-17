@@ -209,7 +209,7 @@ const cases: { id: string; what: string; run: (s: any) => any; good: (o: any) =>
       const acts = s.w().entries.filter((e: any) => e.kind === "request" && e.verb === "batch").length;
       const use = s.call("vic", "use", { id: "bell" });
       const st = s.w().state().entities.bell.c;
-      const view = s.call("vic", "scripts", { id: "bell" });
+      const view = s.call("olive", "scripts", { id: "bell" });   // the roster is inspection (vic's use is the point)
       const said = s.w().entries.filter((e: any) => e.kind === "say").map((e: any) => e.body?.text).at(-1) ?? null;
       return { name: plan.name, action: plan.action, up: show(up), inst: show(inst), acts, use: show(use), ran: use.script?.status ?? null, counter: st["local/counter"] ?? null, said,
         listed: (view.scripts ?? []).map((x: any) => `${x.script}:${x.status}`) }; },
@@ -224,8 +224,9 @@ const cases: { id: string; what: string; run: (s: any) => any; good: (o: any) =>
       const chime = s.call("vic", "use", { id: "gate", action: "chime" }); const counter = s.w().state().entities.gate.c["local/counter"] ?? null;
       const bad = NS.planNewScript({ id: "gate", name: "tick", text: NS.TEMPLATES.timer, trigger: "timer", every: 2 }, thing);
       const dup = NS.planNewScript({ id: "gate", name: "chime", text: "x", trigger: "use" }, s.w().state().entities.gate.c);
-      return { action: plan.action, inst: show(inst), kept: r?.use?.kind ?? null, chime: show(chime), ran: chime.script?.status ?? null, counter, bad: bad.errors, dup: dup.errors }; },
-    good: (o) => o.action === "chime" && o.inst === "ok" && o.kept === "toggle" && o.chime === "ok" && o.ran === "ran" && o.counter?.n === 1 && o.bad?.length === 1 && o.dup?.length === 1 },
+      // (that the script ran is read from its counter: how it ran isn't in a basic visitor's reply, perceive.js REPLY)
+      return { action: plan.action, inst: show(inst), kept: r?.use?.kind ?? null, chime: show(chime), counter, bad: bad.errors, dup: dup.errors }; },
+    good: (o) => o.action === "chime" && o.inst === "ok" && o.kept === "toggle" && o.chime === "ok" && o.counter?.n === 1 && o.bad?.length === 1 && o.dup?.length === 1 },
   { id: "K2b", what: "…and when the script's name is already one of its actions, the new script takes a free one: neither existing reaction is replaced (review of #260)", run(s) { cast(s);
       if (!NS) return { planner: "absent" };
       s.call("olive", "create", { id: "gate2", model: "crate", components: { transform: T0([2, 0, 0]), openable: { open: false }, reactions: { use: { kind: "toggle", component: "openable" }, chime: { kind: "toggle", component: "openable" } } } });

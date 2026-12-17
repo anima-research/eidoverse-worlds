@@ -11,6 +11,7 @@ import { admitMessage, newBucket, type MsgBucket } from "./msgrate.ts";
 import { accessTrace, lookup } from "./worldindex.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { SpeechGate } from "./speech-gate.ts";
+import { Sight } from "./sight.ts";
 import { setSfuSpeechGate } from "./sfuadapter.ts";
 import type { BodyBounds } from "../shared/contact.js";
 export { worldDirConflict } from "./livehost.ts";
@@ -65,10 +66,16 @@ export type Client = {
   /** Listener-side narrow-only hearing cap in metres (#67), presence-only, never logged. */
   earmuffsRadius?: number | null;
   speechStateKey?: string;
+  /** Does this connection inspect (server/sight.ts)? Set at each snapshot; a change sends it a fresh cut. */
+  sightAll?: boolean;
   contacts?: Record<string, any>;
   bounds?: BodyBounds | null;
 };
 
+/** A debug line about one connection's act, stamped with who and whether they inspected then (server/messages.ts debug). */
+export function debugFor(w: Pick<World, "debug"> & { sight?: Sight }, c: Client, kind: string, detail: Record<string, unknown>): void {
+  w.debug(kind, { who: c.id, actor: c.actorId ?? null, inspects: w.sight ? w.sight.inspects(c) : true, ...detail });
+}
 export class World {
   name: string;
   debugLog: Record<string, unknown>[] = [];
@@ -76,6 +83,7 @@ export class World {
     this.debugLog.push({ ts: Date.now(), kind, ...detail });
     if (this.debugLog.length > 300) this.debugLog.splice(0, this.debugLog.length - 300);
   }
+
   scripts!: ScriptHost;
   log: WorldLog;
   clients = new Set<Client>();
@@ -93,6 +101,8 @@ export class World {
   modStateKey?: string;
   sfuMutedIds?: Set<string>;
   speechGate!: SpeechGate;
+  /** What each connection may perceive of this world, on the wire (server/sight.ts). */
+  sight = new Sight(this);
   /** Per-speaker monotonic caption rate buckets (#33), keyed by actorId ?? id so reconnects and voice legs share one budget. */
   private captionBuckets = new Map<string, MsgBucket>();
   admitCaption(speakerKey: string, terminal: boolean, monoNow = performance.now()): boolean {
@@ -193,7 +203,8 @@ export class World {
   private logHost(log: WorldLog) {
     return {
       broadcast: (msg: unknown) => this.broadcast(msg),
-      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) => this.speechGate.broadcastEntries(from, entries, names),
+      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) =>
+        this.speechGate.broadcastEntries(from, entries, names, this.sight.prepare(entries)),
       rightsChanged: () => onRightsChanged(this),
       speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
@@ -246,7 +257,9 @@ export class World {
 
   broadcast(msg: unknown, except?: Client) {
     const data = JSON.stringify(msg);
-    for (const c of this.clients) if (c !== except) c.ws.send(data);
+    // a frame that names things (holds, drag, drive) goes to each connection as its sight allows (server/sight.ts)
+    for (const c of this.clients) { if (c === except) continue; const m = this.sight.frameFor(c, msg);
+      if (m === msg) c.ws.send(data); else if (m) c.ws.send(JSON.stringify(m)); }
   }
   readHistory(opts: { before?: number; after?: number; limit?: number; verbs?: Set<string> | null; floor?: number | null; actor?: string | null }) {
     return this.log.readHistory(opts);

@@ -4,7 +4,7 @@
 //             whose rights admitted the LATEST write to the key in its current life, a pause-only one aside). An authority that names someone else is caught.
 //   depth   — the number of behaviour acts in its cause chain, recomputed here, and the limit (8 by default).
 //   seed    — seed = H(world ‖ act seq ‖ entity/script key).
-//   re-run  — fold to `head`, load `src`, re-run with the recorded event, ts (the frozen clock), seed and presence reads,
+//   re-run  — fold to `head`, load `src`, re-run with the recorded event, ts (the frozen clock), seed, presence reads and counted limits,
 //             drop no-ops (scriptrules.elide, the authority's own rule), and compare with the change entry the act caused and
 //             with its says. An authority that altered one op, or a script whose result depended on anything else, is caught.
 //   reads   — an act records what its presence reads ASKED and how much came back ({near: [{r, n}], count, names: k}), never
@@ -28,7 +28,7 @@
 //             not proof of a forgery); the act is `skipped` only when no differing part is agreed on.
 // Replay of the WORLD never runs code (PROTOCOL §8); this re-run is an optional audit view.
 import { fold, opsOf, cascadeOf, jcs, redactedBodies } from "./fold.js";
-import { elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
+import { COUNTED_BY_API, elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
 import { KNOWN_FEATURES, OBJECT_ROOTS, declaredBefore, featureDecision } from "./features.js";
 import { canonRoles } from "./old-roles.js";
 import { effectiveOf, isOwner } from "./roles.js";
@@ -84,6 +84,18 @@ export const ARRIVAL_STAND_IN = "u-" + "a".repeat(20);
 export const ARRIVAL_STAND_IN_2 = "zq-stand-in";
 const whoReads = (r) => (r?.near ?? []).some((x) => !Array.isArray(x.ids) && x.n > 0) || (typeof r?.names === "number" && r.names > 0);
 const WHO_WHY = "its result depends on who was near or what someone is called, which the act doesn't record (only how many): it can't be re-run to the same result";
+// a re-run runs under its api's frozen counted row (scriptrules COUNTED_BY_API), never this auditor's live LIMITS, with only a
+// hang backstop of time. No authority records `limits` (no host can change a counted limit yet), so an act that carries the
+// field, or names an api with no row here, is flagged: what it ran under can't be what it says.
+function rerunLimits(b) {
+  if (b.limits !== undefined) return { why: "it carries `limits`, which no authority records: every act runs under its api's frozen counted limits" };
+  const api = b.api === undefined ? 1 : b.api;   // absent is api 1; anything else must be a whole number with a row (null, "1" and [1] aren't)
+  return Number.isInteger(api) && Object.hasOwn(COUNTED_BY_API, api) ? { limits: COUNTED_BY_API[api], api } : { why: `api ${JSON.stringify(api)} has no frozen counted limits here` };
+}
+// stops by this auditor's host, which say nothing about the act (a timed stop, a starved host). Nothing the act says turns a
+// failure into a skip: a counted limit (fuel, memory, stack) that falls on this auditor's build is flagged whatever engine the
+// act names, so an auditor on another build may see a false flag, never a forged act passed over (Carbon r3 MUST 3)
+const HOST_STOPS = new Set(["time", "unavailable"]);
 /**
  * @param {any[]} L the log (readLog's entries)
  * @param {(h: string) => any} getBlob
@@ -134,10 +146,14 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
       event.text = trig.body.text; if (trig.body.to !== undefined) event.to = trig.body.to; }
     if (b.on === "use" && isKinded(trig) && trig.body?.args?.args !== undefined) event.args = trig.body.args.args;
     const anonWho = ["enter", "leave", "grab", "release"].includes(b.on) && event.by === undefined; if (anonWho) event.by = ARRIVAL_STAND_IN;
-    const rerun = (ev) => run({ text: blob.text, self: id, key: b.script, event: ev, knobs: v.knobs ?? {}, now: a.ts, seed: b.seed, api: b.api ?? 1, st, reads: b.reads ?? { near: [], count: [], names: 0 }, limits: { wallMs: 10000 } });
+    const lim = rerunLimits(b); if (!lim.limits) { flags.push({ seq, check: "limits", why: lim.why }); return; }
+    const rerun = (ev) => run({ text: blob.text, self: id, key: b.script, event: ev, knobs: v.knobs ?? {}, now: a.ts, seed: b.seed, api: lim.api, st, reads: b.reads ?? { near: [], count: [], names: 0 }, limits: { ...lim.limits, wallMs: 10000 } });
     const res = rerun(event);
     const named = typeof b.reads?.names === "number" && b.reads.names > 0;
-    if (!res.ok) { if (named) skipped.push({ seq, why: WHO_WHY }); else flags.push({ seq, check: "rerun", why: `the re-run failed: ${res.code}: ${res.why}` }); return; }
+    if (!res.ok) { const fail = String(res.code);
+      if (named) skipped.push({ seq, why: WHO_WHY });
+      else if (HOST_STOPS.has(fail)) skipped.push({ seq, why: `the re-run was stopped by this auditor's host (${res.code}): a timed stop says nothing about the act` });
+      else flags.push({ seq, check: "rerun", why: `the re-run failed: ${res.code}: ${res.why}` }); return; }
     if (jcs(readShape(res.reads)) !== jcs(readShape(b.reads))) { if (named && readShape(res.reads).names > 0) { skipped.push({ seq, why: WHO_WHY }); return; }
       flags.push({ seq, check: "reads", why: "the re-run asked different presence reads than the act records", want: readShape(res.reads), got: readShape(b.reads) }); return; }
     const roots = declaredBefore(FD, OBJECT_ROOTS, seq);   // as the authority stamped them (scriptrules stampRoots)

@@ -44,6 +44,7 @@ import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leafforce.js";
 
 import { foldSkyEntry } from "../shared/forecast.js";
 import { makeReplica } from "../shared/protocol/replica.js";
+import { inspects as inspectsWith, perceivable } from "../shared/protocol/perceive.js";
 import { REDACTED } from "../shared/protocol/fold.js";
 import { diffView } from "../shared/viewdiff.js";
 import { emptyView, idOut } from "../shared/protocol/view.js";
@@ -776,6 +777,13 @@ export class WorldAgent {
               if (Number.isFinite(msg.yaw)) this.yaw = msg.yaw;
             }
             break;
+          case "view": {
+            // a fresh cut of the world for me (server/sight.ts): something became hidden or shown, or my rights changed
+            if (!this.replica?.active) break;
+            if (!this.replica.adopt(msg)) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(this.joinMsg())); break; }
+            await this.applyView(true, null, null);
+            break;
+          }
           case "log": {
             if (!this.replica?.active) break;
             const r = this.replica.ingest((msg as any).entries ?? [], (msg as any).from ?? -1, (msg as any).names, (msg as any).after, (msg as any).speech);
@@ -1026,7 +1034,7 @@ export class WorldAgent {
     this.st = next;
     this.reconcileFromFold();
     for (const c of d.things) {
-      try { this.onThingChange(c, was.get(c.id), live, actor ?? "world", ts ?? this.serverNow()); }
+      try { this.onThingChange(c, was.get(c.id), live, actor ?? "world", ts ?? this.serverNow(), (k) => was.get(k)); }
       catch (e) { console.error(`[agent] ${c.what} ${c.id}:`, e); }
     }
     const W = this.st as any;
@@ -1048,12 +1056,14 @@ export class WorldAgent {
   private grassInfo(args: any) {
     return { area: `${args.species ?? "grass"}, ${args.width ?? args.size}×${args.depth ?? args.size}m around ${JSON.stringify(args.center ?? [0, 0])}` };
   }
-  private onThingChange({ id, what, comp }: { id: string; what: string; comp?: string }, was: any, live: boolean, actor: string, ts: number) {
+  private onThingChange({ id, what, comp }: { id: string; what: string; comp?: string }, was: any, live: boolean, actor: string, ts: number, wasOf?: (id: string) => any) {
     const now = this.entities.get(id);
+    // what I'm told happened: only what I can perceive (a proxy is there for my feet, never for my senses)
+    const told = live && this.seesThing(id, what === "gone" ? was : null, wasOf);
     switch (what) {
       case "born":
-        if (live && now?.particles != null) { const fx = this.eff(id, this.serverNow()); if (fx.ok) this.senses.noteEmitter(actor, id, null, now.particles, fx.pos, ts); else { this.noteEffGap(id, fx.why); this.noteBuild(actor, now?.pos); } }
-        else if (live) this.noteBuild(actor, now?.pos);
+        if (told && now?.particles != null) { const fx = this.eff(id, this.serverNow()); if (fx.ok) this.senses.noteEmitter(actor, id, null, now.particles, fx.pos, ts); else { this.noteEffGap(id, fx.why); this.noteBuild(actor, now?.pos); } }
+        else if (told) this.noteBuild(actor, now?.pos);
         this.ground.trackSupport(this.ground.syncSupport(id));
         if (this.ground.carried(id)) this.ground.dropSupport(id);
         break;
@@ -1063,8 +1073,8 @@ export class WorldAgent {
         this.ground.syncParts(id);
         break;
       case "gone":
-        if (live && was?.particles != null) this.senses.noteEmitter(actor, id, was.particles, null, was?.pos, ts);
-        else if (live) this.noteBuild(actor, was?.pos);
+        if (told && was?.particles != null) this.senses.noteEmitter(actor, id, was.particles, null, was?.pos, ts);
+        else if (told) this.noteBuild(actor, was?.pos);
         this.ground.dropSupport(id);
         break;
       case "parent":
@@ -1072,7 +1082,7 @@ export class WorldAgent {
         this.ground.syncParts(id);
         break;
       case "comp":
-        if (comp === "particles" && live) {
+        if (comp === "particles" && told) {
           const fx = this.eff(id, this.serverNow());
           if (fx.ok) this.senses.noteEmitter(actor, id, was?.particles ?? null, now?.particles ?? null, fx.pos, ts);
           else this.noteEffGap(id, fx.why);
@@ -1592,6 +1602,17 @@ export class WorldAgent {
   flightCfg: any = null;
   flightCap: any = null;
   myRights: any = null;
+  /** Do I inspect here (perceive.js inspects: the resolved inspect permission)? Unknown rights read as no. */
+  inspects(): boolean { const p: unknown = this.myRights?.permissions; return Array.isArray(p) && inspectsWith({ can: Object.fromEntries(p.map((k) => [k, true])) }); }
+  /** Is this thing there for me: perceivable, or I inspect? What the server sends a viewer without inspect is already
+   *  only what they perceive and the proxies their body meets (perceive.js), which carry `hidden` or hang under a thing
+   *  that does, so this reads the fold. A thing just removed is decided from its record before removal (`was`), and what
+   *  it hung from from theirs (`wasOf`: a hidden parent a fresh cut took away with it). */
+  seesThing(id: string, was: any = null, wasOf: (id: string) => any = () => undefined): boolean { if (this.inspects()) return true; const st = this.replica?.st;
+    if (st?.entities?.[id]) return perceivable(st, id);
+    for (let r = was, n = 0; r && n < 33; n++) { if (r.hidden === true || r.disabled === true) return false;
+      const up = r.parent?.to; if (!up) return true; if (st?.entities?.[up]) return perceivable(st, up); r = wasOf(up); }
+    return true; }
   wingsFolded = false;
 
   bodyBoneNames: string[] | null = null;

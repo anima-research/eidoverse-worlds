@@ -312,12 +312,12 @@
    "when": "more scripts than script-settings.max"
   },
   "too-costly": {
-   "meaning": "more of the authority's time than one request may have",
-   "when": "a request past the work budget"
+   "meaning": "more counted work than one request may have",
+   "when": "a request past the work budget (counted: the same on every host)"
   },
   "busy": {
    "meaning": "not now",
-   "when": "an engine cut with things in flight (without force), or the scripts' share of the second is spent"
+   "when": "an engine cut with things in flight (without force), the scripts' share of the second is spent, or a request ran past its time on the authority's thread (the host's clock, not the counted work budget)"
   },
   "budget": {
    "meaning": "the script budget is spent",

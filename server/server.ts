@@ -18,6 +18,7 @@ import { standingYFromLyingRoot } from "../shared/presencewire.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
 import { isWorldSaved } from "./worldlog.ts";
+import { modelsOf } from "./sight.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { warmIndex, collidedWorlds, caseCollidedWorlds, lookup } from "./worldindex.ts";
@@ -123,7 +124,7 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   keepMapped = false,
   sameIdTakeover = false,
 }: { keepMapped?: boolean; sameIdTakeover?: boolean } = {}) {
-  const wasIn = w.clients.delete(c);
+  const wasIn = w.clients.delete(c); w.sight.forget(c);
   screenshots.retire(c);
   void retireVideo(c).catch(() => {});
   if (!keepMapped) unmap(c.ws);
@@ -220,9 +221,8 @@ let GEN = 0;
 const PAGE_SESSION_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const presenceSession = (c: Client) => (c.presenceSession ??= crypto.randomUUID());
 
-function sendGeomFollowup(w: World, c: Client) {
-  const libs = new Set<string>();
-  for (const e of Object.values(w.state.entities)) if (e.model) libs.add(e.model);
+function sendGeomFollowup(w: World, c: Client, state: Record<string, unknown>) {
+  const libs = modelsOf(state);   // only the models this connection's fold names (server/sight.ts)
   (async () => {
     const geom: Record<string, { bbox: unknown }> = {};
     for (const lib of libs) {
@@ -510,7 +510,7 @@ function buildSnapshot(w: World, c: Client) {
         .filter(x => x !== c && x.id === c.id && (x.surface ?? "world") !== "world")
         .map(x => ({ surface: x.surface, gen: x.gen })),
       recording: RECORD,
-      ...w.log.info(), ...w.log.clientSnapshot(actorIdOf(c)),
+      ...w.log.info(), ...w.sight.snapshotFor(c, w.log.clientSnapshot(actorIdOf(c))),
       ...versionLine(featureDecision(w.log.live?.entries ?? [], KNOWN_FEATURES).requires),
       chat: chatWindowFor(w, c),
       throughSeq: w.log.snapSeq,
@@ -518,7 +518,7 @@ function buildSnapshot(w: World, c: Client) {
       yourRights: rightsFor(w, c),
       restore: c.spectator || !c.actorId ? null : (w.poses[c.actorId] ?? null),
       present: [...w.clients].filter(o => o !== c && !o.spectator).map(o => ({
-        id: o.id, avatar: o.avatar, pose: settledPose(o.lastPose), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
+        id: o.id, avatar: o.avatar, pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
         ...(o.actorId ? { actorId: o.actorId } : {}),
         ...(w.log && o.anonymous ? { guest: true } : {}),
         surfaces: [...w.clients]
@@ -685,7 +685,7 @@ const server = Bun.serve({
           ws.send(JSON.stringify(snap));
           if (w.log) ws.send(JSON.stringify({ type: "mod-state", muted: mutedIn(w.log.sanctions()) }));
           ws.send(JSON.stringify(videoStateFrame()));   // the screens' sources now, not at the next 5 s poll
-          sendGeomFollowup(w, c);
+          sendGeomFollowup(w, c, snap.state);
           if (!c.spectator) w.broadcast({ type: "arrive", id: c.id, avatar: c.avatar, ...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c), ...(c.actorId ? { actorId: c.actorId } : {}), ...(w.log && c.anonymous ? { guest: true } : {}) }, c);
           if (w.log) sanctionSweep(w);
           if (!c.spectator) w.speechGate.syncStates(Date.now());
@@ -815,11 +815,17 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
     if (w.dirty.size === 0) continue;
     // t is the AUTHORITY's clock (spec/PHYSICS.md §5.1: max(last entry ts, wall)), never raw wall time: a log can run
     // ahead of the wall clock (physseeds SV1)
-    const data = JSON.stringify({ type: "frame", seq: w.frameSeq++, t: authorityNow(w), poses: Object.fromEntries(w.dirty) });
+    const head = { type: "frame", seq: w.frameSeq++, t: authorityNow(w) }, poses = Object.fromEntries(w.dirty);
+    const data = JSON.stringify({ ...head, poses });
     w.dirty.clear();
+    // a pose that names a thing a connection without inspect can't perceive (a seat, a held thing pressed use on, a
+    // route) goes to it as server/sight.ts posesSeen: one copy for all of them. posesSeen returns the poses themselves
+    // when it strips nothing; only a frame it stripped reads each connection's inspect (live: a demotion counts at once)
+    const seenPoses = w.sight.posesSeen(poses);
+    const seen = seenPoses === poses ? data : JSON.stringify({ ...head, poses: seenPoses });
     for (const c of w.clients) {
       if ((c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED) continue;
-      c.ws.send(data);
+      c.ws.send(seen !== data && !w.sight.inspects(c) ? seen : data);
     }
     // the broadcast first: recording is a side effect and its append never throws (server/frames.ts)
     if (RECORD) {

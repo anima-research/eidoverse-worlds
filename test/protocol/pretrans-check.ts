@@ -741,10 +741,13 @@ await C("D7", "no default lives only in help text: every 'default …' a help st
 await C("D8s", "the old map spelling of sockets is no name (Mica 11-05: its reservation went before deploy, acknowledged in the changelog; only the v1 translator knows the word); parent.socket is a legacy field; the pin holds", () => {
   const pin = JSON.parse(read("spec/registry-pin.json")); const breaks = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? ["no pinBreaks"];
   return [!Object.hasOwn(CAT.COMPONENTS, "sockets") && !Object.hasOwn(pin, "sockets") && /  - sockets: the name is gone/.test(read("spec/REGISTRY-CHANGELOG.md")) && (CAT.COMPONENTS.parent?.legacy ?? []).includes("socket") && CAT.COMPONENTS.parent.fields.socket === "string" && !breaks.length && !!CAT.COMPONENTS.socket, { sockets: CAT.COMPONENTS.sockets ?? null, legacy: CAT.COMPONENTS.parent?.legacy, breaks }]; });
-await C("D8", "a definition's meaning is pinned: a changed default, type or enum is caught (spec/registry-pin.json); additions are fine", () => {
+await C("D8", "a definition's meaning is pinned: a changed default, type or enum is caught (spec/registry-pin.json), and so is whether every visitor is sent it (perceived, either way); additions are fine", () => {
   const pin = JSON.parse(read("spec/registry-pin.json")); const now = CAT.pinOf?.(); const g = CAT.pinBreaks?.(pin, now) ?? ["no pinBreaks"];
   const was = CAT.COMPONENTS.light.defaults.intensity; CAT.COMPONENTS.light.defaults.intensity = 17;
   const moved = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? []; CAT.COMPONENTS.light.defaults.intensity = was;
+  const flip = (k: string, v: boolean | undefined) => { const d = CAT.COMPONENTS[k], w0 = d.perceived; if (v === undefined) delete d.perceived; else d.perceived = v; const b = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? []; if (w0 === undefined) delete d.perceived; else d.perceived = w0; return b; };
+  const toPerceived = flip("home", true), toInspection = flip("label", undefined);
+  if (!toPerceived.some((x: string) => /^home: inspection → perception/.test(x)) || !toInspection.some((x: string) => /^label: perception → inspection/.test(x))) return [false, { toPerceived, toInspection }];
   // an addition (with its meaning of absence stated: D11) is fine
   const am0 = CAT.COMPONENTS.light.absentMeans;   // light has its own absentMeans since the shape audit (10-16): put them back after the probe
   CAT.COMPONENTS.light.fields.extra = "number"; CAT.COMPONENTS.light.absentMeans = { ...(am0 ?? {}), extra: "no extra" }; const added = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? ["x"]; delete CAT.COMPONENTS.light.fields.extra; if (am0) CAT.COMPONENTS.light.absentMeans = am0; else delete CAT.COMPONENTS.light.absentMeans;

@@ -59,7 +59,7 @@ function vacatesFor(w, st, who, norm) {
       out.set(r, { who: r, socket: s.to, host: st.entities[s.to]?.c.parent?.to ?? null, id: op.id, field: op.comp }); } }
   return [...out.values()];
 }
-const vacateWhy = (u) => `${u.id}.${u.field} was changed by someone else, and it moves what ${u.who} occupied: they were let go where they were, standing (occupying is consent to the seat's own motion, not to anyone's edit)`;
+const vacateWhy = (u, name = String) => `${name(u.id) === u.id ? `${u.id}.${u.field}` : name(u.id)} was changed by someone else, and it moves what ${u.who} occupied: they were let go where they were, standing (occupying is consent to the seat's own motion, not to anyone's edit)`;
 function occupiedRefuse(w, st, id, actor, what) {
   const o = occupant(w, st, id, actor);
   if (o) refuse("occupied", `${said(o.who)} ${o.how} ${id} (or something on it), so it can't be ${what}`, "wait till they get up or step off", { by: o.who });

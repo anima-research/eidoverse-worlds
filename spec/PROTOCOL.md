@@ -109,12 +109,13 @@ diagnostics, never in the world. Why each word: `docs/decisions/LOG-VOCABULARY.m
 
 - **`genesis`** — entry 0, and only entry 0 (§13).
 - **`change`** — the fold's only input (§3).
-- **`request`** — a request as the authority admitted or refused it. An
-  admitted one carries `body {args, salt}`; a refused one keeps only its verb
-  (the entry's own `verb`), the names of the arguments it sent (`argNames`),
-  and its refusal code (§7): never a value. Requests are history: the fold
+- **`request`** — a request as the authority admitted it, carrying `body {args, salt}` (a refused one is never
+  appended, §7). Requests are history: the fold
   never reads them. A change entry's `cause` is usually the request that
-  asked for it.
+  asked for it. Logs written before 2026-12-16 may hold a request whose body is `{argNames, refused: {code}}`: a
+  refusal the authority recorded then. It changed nothing and nothing names it as a cause; a writer never produces one,
+  a reader folds past it, and history doesn't list it. Its body holds no values, so there is nothing to redact; a
+  purged one is a bare `{commitment}` and reads as a request, as it did before. The names `argNames` and `refused` are reserved in a request body.
 - **`physics`** — a physics event (a launch, a lift, a catch, the engine's
   digest or checkpoint); read only by readers that carry the world's engine
   (`PHYSICS.md`).
@@ -999,24 +1000,15 @@ refuses the whole batch with that child's code and its index (`index`), never bu
 
 For any `change`, verb-specific checks MAY add to `admit`, never replace it. Accepted, the
 authority appends the request as a `request` entry (`body {args, salt}`) and its result as one `change` entry
-caused by it; a refused write is appended as a `request` entry whose body is `{argNames:
-[<the names of the arguments it sent>], refused: {code}}` (with
-`unknownArgs: n` when the request carried names the verb doesn't take, and
-`unrecorded: n` when refusals past the actor's budget went unwritten), and
-nothing else is written. A refused request never holds a value or a name the
-verb doesn't know: a participant can't write text into a permanent, forkable
-record by being refused. The reference authority keeps the values in an
-in-memory ring for diagnosis, never persisted. Refusals that would only
-flood the log, such as rate limits, are answered without an entry. A
-refusal of what a body does or says about itself (`move`, `body`, `reach`,
-`consent`, `inbox`, `wait`, `leave`) is presence and is never logged. A verb
-the authority doesn't have is recorded as `unknown-verb`, because its name is
-the participant's own text; one the protocol had and removed (`whisper`) is refused
-and recorded by name as `removed`. **Every
+caused by it. A refused request is answered to its asker and nothing is appended. The reference authority keeps
+it, values included, in an in-memory ring for diagnosis, never persisted. A refused write still costs its asker
+rate, as an entry would; a refusal of what a body does or says about itself (`move`, `body`, `reach`, `consent`,
+`inbox`, `wait`, `leave`), and one about the asker's identity, the rate itself, or `busy` (the host's load or the
+world's moment, never the sender's doing, including an engine cut refused while things are in flight), doesn't. **Every
 code is registered** in `spec/refusal-codes.json` (code, meaning, when, and
 the words renamed before release; the reference keeps it in
-shared/protocol/refusalcodes.js, a pointer): a code is written into signed
-entries, so a removal or a changed meaning needs an acknowledged re-pin, and
+shared/protocol/refusalcodes.js, a pointer): a code is answered to every client, so a removal or a changed
+meaning needs an acknowledged re-pin, and
 a new one is a new row. A file named inside a `when` is a pointer too. **Every appended `change` passes the gate** (`admit`), except that the
 authority's own follow-ups inside a write pass it without the asker's rights, locks, keys or in-flight
 check (shape and value checks still apply) and are named in the entry's `cascade` (§3); a `say` passes its own
@@ -1033,7 +1025,7 @@ chains a new entry onto one the disk may not have.
 before it publishes:
 - `committed`: the reply is ok, and every line the request wrote is durable and published.
 - `rolled-back`: none of what it asked for was written (a refusal, or a failure before any of its lines reached
-  the log). The authority's own lines (a refused write's attempt record, rests that were due) may still be
+  the log). The authority's own lines (rests that were due) may still be
   written; they are published like any line and are not the asker's.
 - `ambiguous`: the asker can treat it as neither. A durable write failed (its line may or may not be on disk;
   the log is then refused writes until reopened), or the request was cut off after part of it was written. The
@@ -1133,7 +1125,8 @@ A permission added later is off for every role except the owner. A new
 permission may be split out of an older one, its parent. Wherever a `can`
 holds no value for the new permission, it reads as the parent does there. That
 holds for a role's `can`, the newcomer role's and a person's. This rule never ends,
-because a world's log may sit unopened for years.
+because a world's log may sit unopened for years. `inspect` is the first
+permission read through its parent: it was split out of `build`.
 
 A permission's name is never removed or reused, and its `needs` never grow. A
 retired permission stays a known name that grants nothing.
@@ -1257,7 +1250,8 @@ moderator-log record likewise), so history and the moderation log say who mended
 
 **1. Standing: what a role may do.** A role is a set of named permissions,
 each one sentence (`roles.js`): `build` (make things; change or delete what
-you made; shape the ground; publish blueprints), `editOthers` (change or delete what others
+you made; shape the ground; publish blueprints), `inspect` (see how things are made: below,
+Perception and inspection), `editOthers` (change or delete what others
 made), `editWorld` (sky, weather, grass, water, the card, spawn, bounds), `generate`
 (add models or pictures: the world's credit), `fly`, `scripts` (install and
 edit scripts: they act with your rights), `pauseScripts` (pause scripts whose
@@ -1307,6 +1301,84 @@ person's own gesture over their own acts; reverting someone else's act is a
 deliberate `undo {act}` from history, judged by rule 2 at the time it is
 asked. Nothing is silently lost on either side.
 
+### Perception and inspection
+
+Every kind of mind in a world follows one rule. Which component is which is marked on the registry itself
+(`componentspec.js`: `perceived`, and `sim` with the client line that reads it); `shared/protocol/perceive.js` holds the
+one projection every reader goes through.
+
+- **Perception** is what a body in the room could notice. That is what is drawn and switched on, where it is and how big
+  it is, what it says, and how it moves, glows and sounds. It is also what a thing visibly offers, like a seat or a
+  door's open, and what you learn by trying. Everyone has perception.
+- **Inspection** is how a thing was made. That is its components as stored, its scripts, hidden and switched-off things,
+  edit locks, who made it, and the change history. Inspection takes the `inspect` permission. Where a `can` stores no
+  value for it, it reads as `build` there ("Permissions", above), so a world that gave a role `build` before `inspect`
+  existed keeps every right it had; a stored `inspect: false` takes it away from anyone, even a role that builds or
+  pauses scripts. You can't change or pause what you can't read, so without `inspect` you build nothing, pause
+  nothing and inspect nothing, not even what you placed.
+- The basic role has `inspect` off in every world. Builder and up have it on. An owner can turn it on for basic with
+  `role-defs.basic.can.inspect`, like any other permission.
+- A component the registry doesn't mark as perceived is inspection, on `@world` too. A namespaced draft is perception
+  only when this engine's client draws it (`drafts.js` DRAWN).
+- For someone without inspection, a hidden or switched-off thing doesn't exist, and neither does anything under it.
+  `look`, `measure`, the Hierarchy and refusals leave it out. You can't change what you can't read, so for someone without inspection
+  every verb that changes how the world is made (one that needs `build` to succeed, a `batch` included, and `sculpt`,
+  `sky`, `weather`, `upload`, `force` and a script's dry run, `scripts {test}`) answers `rights` before anything they
+  named is read, and a live drag isn't relayed. A role that stores `inspect: false` beside `build` builds nothing. The one
+  write they may make is a role on `@world`, one request at a time. Their `undo` is decided from the act alone, before
+  anything it touched is read: it takes back only their own acts, a use of a thing they perceive (when that use wrote only to
+  it) or a role they set on `@world`, or their own undo of one (a redo), and answers `rights` to anything else, whoever's act it is and whether or not it
+  is one; a bare `undo` with nothing of theirs to take back names no one else. Naming such a thing in any other
+  request answers exactly as naming a thing that isn't there does: `not-found`, with suggestions drawn only from what
+  they perceive, and nothing is appended (the flight recorder keeps what they sent, §7). A refusal that meets such a thing (a body walking into
+  an invisible wall) calls it "something", with no id or label. A reply reads ids by where they stand: a field that
+  names a thing never names one they can't perceive, and every other string is a word, never read as an id, since a
+  world's ids can be ordinary words (a hidden thing called `sit` takes no `sit` out of any reply). A field a reply
+  doesn't declare for such a reader isn't sent. A string spelled like a minted id is read as one in any field read as a
+  word. A handler that can't run, and any edit lock they meet, answer one line (`<thing>'s '<action>' can't
+  run right now`, code `rights`; for a lock, the thing and verb they asked for), never the lock or who set it; a locked socket a put or a snap passes
+  over "can't take it right now". The authority's own record of a held thing it returns (`return-held`) keeps the true
+  reason. Another person's pose names a thing (a seat, a held thing, a route) only when they get that thing, and a
+  screen they can't perceive has no video for them. Asking to inspect a thing you can see answers `rights`.
+  A reference to such a thing (a look-at's target, a story's mark) is taken out of what they read, and so is what their
+  own acts changed on it, in the reply and in `history`. How their own act ran (the script it ran, a handler's grant)
+  is inspection, and a script on a thing they can't perceive acts and speaks as `script:@world`, the name `@world`'s own scripts
+  carry.
+- An action in `reactions` is perception: a bell says "ring". A handler with `hint: false` is the exception. Only
+  people who inspect are told about it, and `use` without an action never picks it, and anyone who may use it can do so by naming it. To
+  someone without inspection who may not, its name answers as a name the thing doesn't have. Labels and descriptions are perception.
+
+**On the wire.** A connection without inspection is sent only what it may perceive.
+
+- Its join snapshot holds the things it can perceive, each with its perceived components and what its body's own
+  simulation reads of it (its collider, a volume). An inspection component isn't sent, not even its name. A thing's
+  `reactions` lists only its told actions, and a reference to a thing it can't perceive is taken out.
+- A thing it can't perceive is not sent, with one exception. When its body's simulation meets the thing, like an
+  invisible wall, a water volume or a climbing route, the thing is sent as a **proxy**: its id with only what places it
+  and the fields the simulation reads now (a solid shape whose collider is on, a volume's zone and kind, a route; not a
+  booth's label or water's colour). A hidden thing the simulation doesn't read, such as one with its collider off, isn't
+  sent at all. A proxy carries `hidden` or hangs under a thing that does, so a client never draws, lists or names one.
+  What the simulation reads of any thing (a `water-exclusion`'s bodies) names only things the connection is sent.
+- The live log is filtered the same way. Ops on a thing that wasn't sent, or on a component that isn't, are dropped. A
+  perceived value is projected as in the snapshot; when nothing of it is left, the op is sent as that component's
+  delete. A launch, lift or catch of a thing it gets nothing of is sent with an empty body. Someone else's request body is sent as its §12 `{commitment}` stub, because a request's arguments can carry
+  whole components. The join's physics snapshot (what flies and who threw it, what is held up, the simulation's bodies, statics and contacts) goes through the same rule.
+- When something becomes hidden or shown, a proxy's simulation stops or starts reading something (its collider
+  switched off, its mesh deleted), or a connection's rights change, that connection is sent a fresh cut: a
+  `view` message holding a new fold and its seq. Nothing else about the join changes. Each connection gets at most one
+  `view` per presence frame.
+- Frames beside the log (who holds what, a builder's live drag, a hull's drive pose, the model files a join is told
+  about) name only things the connection gets on the log; what it holds itself stays in its `holds`.
+- A connection with inspection is sent the log as it is.
+- What this costs. A proxy carries what the simulation reads of it, whole: a moving solid's path and timing, a
+  volume's kind and strength. Someone with a modified client can learn that, the shape of invisible walls and volumes,
+  and the model file a hidden solid is fitted from, but not a hidden thing's label, description, actions or scripts;
+  hiding the rest would take server-side movement. Gaps in
+  `seq` and emptied entries show that something they can't perceive changed, by whom and when. Each flip sends every
+  connection without inspection the whole world again.
+- A filtered stream can't be checked against the chain (§12). A future verifying client will check only what its viewer
+  may perceive. Checking per viewer is a later design.
+
 ### Body ownership (avatars)
 
 Your body is yours. Today a body is presence, never an entity, so no write
@@ -1329,7 +1401,14 @@ sponsor's scripts go dormant; a banned sponsor's are suspended.
 
 Each activation that changes something is one `request` entry (actor `script:<entity>`,
 naming the source hash, sponsor, trigger, clock and seed) plus one
-all-or-nothing batch through the same `admit`. Every cause chain ends at a
+all-or-nothing batch through the same `admit`. The request also names the
+engine it ran on (`engine`). An act is re-run under its api's counted limits
+(fuel, memory, stack, calls, ops, says, bodies, uses, ids: `scriptrules.js`
+COUNTED_BY_API, never a reader's own defaults); a row never changes, and a new
+default is a new api's row. The act names no
+limits, and never a limit of time: wall time only guards the host's thread,
+so it never judges the work, and a re-run stopped by time is no evidence
+about the act. Every cause chain ends at a
 person. **Replay never re-runs code**: the fold reads the batch. The request
 records what its presence reads asked and how much came back (`reads
 {near: [{r, n}], count: [n], names: k}`), never who was near or what anyone
@@ -1683,6 +1762,9 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
 
 The operator's procedure (the dry-run report and its hash, the in-place swap, rollback) is in
 `docs/operator/TRANSLATING-OLD-WORLDS.md`.
+
+The next world-making translation (a new `v`) drops the retired refused requests of §1 `request`; the engine's one
+reader of them (`isRetiredRefusal`, shared/protocol/refusal.js) then leaves with it. No log is rewritten in place.
 
 ## Version history
 

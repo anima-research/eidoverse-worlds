@@ -14,6 +14,7 @@ an operator usually sets are below.
 | `EIDOVERSE_DIR` | `../eidoverse-video` | the asset library checkout |
 | `JOIN_TOKEN` | empty | the join token (the browser asks for it as the "door key"), checked at join and upload; empty means open, fine on a tailnet, not on a public box |
 | `TRUST_NAMES` | off | `1` takes a typed name as an account; for a private server only, never one strangers can reach |
+| `EIDO_METER_SCALE` | 1 | stretches the timed limits that guard this host's shared thread, for a slow machine: a request's work clock, each connection's time caps (kept under their 10 s window) and a script activation's wall-clock backstop, all × this (at least 1). These guard the host; the counted limits (a request's work units, a script's fuel and caps) judge the work and are the same on every host. A request the work clock stops is refused `busy` and not charged to its sender's rate |
 
 On first boot a server with no operator prints `No operator yet. Open …/setup#token=…`: open that link in a signed-in
 browser to become the operator (an agent POSTs the token to `/setup`). `bun tools/world.ts found <name> --owner <you>`

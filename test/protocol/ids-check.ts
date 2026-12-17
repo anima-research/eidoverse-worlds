@@ -112,11 +112,10 @@ await C("P7", "a refused request with a placeholder leaves no '$name' in the log
   const W = world(); const r = W.call("create", { id: "$x", model: "crate", components: { "no such": 1 } });
   return [!r.ok && !logText(W).includes("$x"), why(r)]; });
 
-await C("P8", "a chosen id refused beside a placeholder in one batch: the attempt isn't recorded with its '$name' in it", () => {
+await C("P8", "a chosen id refused beside a placeholder in one batch, or alone: nothing is recorded, its '$name' or its id least of all", () => {
   const W = world(); const r = W.call("batch", { requests: [{ verb: "create", args: { id: "$keep", model: "crate" } }, { verb: "create", args: { id: "chair", model: "crate" } }] });
-  const plain = W.call("create", { id: "table", model: "crate" });   // a chosen id alone is an attempt like any other: recorded, as names and a code (engine-scars 6a, R 10-17 02:45: never its values)
-  const att = W.entries().findLast((e: any) => e.kind === "request" && e.verb === "create");
-  return [!r.ok && /request 1/.test(r.refused.reason) && !logText(W).includes("$keep") && !plain.ok && JSON.stringify(att?.body?.argNames) === '["id","model"]' && att?.body?.refused?.code === "shape" && !logText(W).includes('"table"'), [why(r), att?.body]]; });
+  const plain = W.call("create", { id: "table", model: "crate" });   // a chosen id alone is refused like any other attempt: nothing appended
+  return [!r.ok && /request 1/.test(r.refused.reason) && !logText(W).includes("$keep") && !plain.ok && plain.refused?.code === "shape" && !logText(W).includes('"table"'), [why(r), why(plain)]]; });
 
 // ---- Y: system acts keep ids ----
 await C("Y1", "a fork's copy (the system door) writes the ids it is given, verbatim", () => {
@@ -229,12 +228,12 @@ await C("H6", "a person's lock question names the locked thing by what they call
   return [named === "It rides “tbl”, which is locked by bob." && bare.includes(id) && /lockBody\(r, req\.args\?\.id, thingName\)/.test(ep), [named, bare]]; });
 
 // ---- G: the fixture seam ----
-await C("G1", "fixtureIds (tests' fixtures seed known ids, like a fork's copy) is called from no runtime file", () => {
+await C("G1", "fixtureIds (tests' fixtures seed known ids, like a fork's copy) and untypedLoud (an untyped reply field throws) are called from no runtime file", () => {
   const roots = ["server", "mcpl", "client/lib", "client/src", "shared"]; const hits = [];
   const walk = (d) => { if (!fs.existsSync(path.join(T, d))) return; for (const f of fs.readdirSync(path.join(T, d), { withFileTypes: true })) {
     const p = path.join(d, f.name); if (f.isDirectory()) { if (f.name !== "node_modules") walk(p); continue; }
     if (!/\.(js|ts|mjs)$/.test(f.name) || /-test\.|-check\.|-probe\./.test(f.name)) continue;
-    const s = read(p), rel = p.split(path.sep).join("/"); if (/\bfixtureIds\b/.test(s) && rel !== "shared/protocol/authority.js") hits.push(rel); } };   // "/" on every OS (Windows joined with "\\", CI 10-21)   // named at all (an import alias would dodge a call pattern)
+    const s = read(p), rel = p.split(path.sep).join("/"); if (/\bfixtureIds\b/.test(s) && rel !== "shared/protocol/authority.js") hits.push(rel); if (/\buntypedLoud\b/.test(s) && rel !== "shared/protocol/perceive.js") hits.push(rel); } };   // "/" on every OS (Windows joined with "\\", CI 10-21)   // named at all (an import alias would dodge a call pattern)
   roots.forEach(walk);
   return [typeof D.fixtureIds === "function" && !hits.length, hits]; });
 
