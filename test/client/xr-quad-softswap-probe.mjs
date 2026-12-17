@@ -43,14 +43,18 @@ const ev = (fn, arg) => evalTimeout(pg, fn, arg);
 await iwerInit(pg, { cloud: 'off' });   // the sky guard: no unrelated sky bake (bot #333 118)
 await pg.addInitScript(() => {
   if (!window.__iwerDevice) { window.__probe = { fatal: 'IWER did not load' }; return; }
-  window.__probe = { grants: 0 };
+  window.__probe = { asks: 0, grants: 0 };
   const real = navigator.xr.requestSession.bind(navigator.xr);
-  navigator.xr.requestSession = async (...a) => { const s = await real(...a); window.__probe.grants++; return s; };
+  navigator.xr.requestSession = async (...a) => { window.__probe.asks++; const s = await real(...a); window.__probe.grants++; return s; };
 });
-const errs = [], tees = [];
+const errs = [], tees = [], xrTrail = [];   // xrTrail: the client's own '[xr] visor/enter' tees, so a stalled entry says which step it reached
 pg.on('pageerror', (e) => errs.push(String(e)));
 pg.on('console', (m) => { const t = m.text(); if (/\[xr\] panels (enter|exit)|domquad/.test(t)) tees.push(t); });
-pg.on('request', (r) => { const b = r.postData(); if (b && /\[xr\] panels (enter|exit)/.test(b)) tees.push(...(b.match(/\[xr\] panels (enter|exit) [\d.]+ ms/g) ?? [])); });
+pg.on('request', (r) => {
+  const b = r.postData(); if (!b) return;
+  if (/\[xr\] panels (enter|exit)/.test(b)) tees.push(...(b.match(/\[xr\] panels (enter|exit) [\d.]+ ms/g) ?? []));
+  xrTrail.push(...(b.match(/\[xr\] (visor|enter)[^"\\\n]{0,80}/g) ?? []));
+});
 
 try {
   await pg.goto(`${world.origin}/?world=staging&name=quadprobe&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
@@ -71,10 +75,10 @@ try {
   const q = () => ev(() => globalThis.__domQuads());
   let entryWhy = '';
   const enter = async (n) => {
-    const t0 = Date.now();
-    await ev(() => document.querySelector('#xrbtn').click());
+    const t0 = Date.now(), trail0 = xrTrail.length;
+    const btn = await ev(() => { const b = document.querySelector('#xrbtn'); const shown = getComputedStyle(b).display !== 'none'; b.click(); return shown ? 'shown' : 'HIDDEN (no glyph hook yet)'; });
     await pg.waitForFunction((n) => window.__probe.grants >= n && globalThis.__domQuads().staged > 0, n, { timeout: 30000 }).catch(() => {});
-    entryWhy = `${Date.now() - t0} ms, grants=${await ev(() => window.__probe.grants)}/${n}, session=${await ev(() => !!window.__iwerDevice?.activeSession)}, vrmic=${JSON.stringify(await ev(() => globalThis.__vrmic?.lastPre ?? null))}`;
+    entryWhy = `${Date.now() - t0} ms, button ${btn}, asks=${await ev(() => window.__probe.asks)} grants=${await ev(() => window.__probe.grants)}/${n}, trail=${JSON.stringify(xrTrail.slice(trail0).slice(-4))}, session=${await ev(() => !!window.__iwerDevice?.activeSession)}, vrmic=${JSON.stringify(await ev(() => globalThis.__vrmic?.lastPre ?? null))}`;
   };
   const exit = async () => {
     await ev(async () => { await window.__iwerDevice.activeSession?.end(); });

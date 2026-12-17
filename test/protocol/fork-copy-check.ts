@@ -291,9 +291,9 @@ async function untilCopying(to) { for (let i = 0; i < 100000; i++) { const n = c
 { const { w, call, refused } = world("fc13"); w.rate = { ...RATE_DEFAULT, n: 5 };
   const sent = []; for (let i = 0; i < 8; i++) { const r = call("fork-copy", { requests: [{ verb: "create", args: { id: `spam-${i}`, components: { label: "x" } } }] }); sent.push(r.ok ? "ok" : r.refused?.code); }
   refused.length = 0;
-  const logged = w.entries.filter((e) => e.kind === "request" && e.verb === "fork-copy").length;
+  const logged = w.entries.filter((e) => e.kind === "request" && e.verb === "fork-copy").length;   // none: a refusal appends nothing, yet costs rate
   const after = call("create", { id: "after-13", components: { label: "y" } });
-  ok(sent.every((x) => x === "rights" || x === "rate") && logged >= 1 && !after.ok && after.refused?.code === "rate",
+  ok(sent.every((x) => x === "rights" || x === "rate") && logged === 0 && !after.ok && after.refused?.code === "rate",
     "FC13 refused fork-copy requests count toward the sender's act rate: after them, an ordinary create is refused rate", { sent, logged, after: after.ok ? "ok" : after.refused }); }
 
 // ---- FC14 ----

@@ -63,7 +63,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a Location on another origin is never DELETEd with the read credential (#332 review 17)", "server/videosources.ts", "return u.origin === new URL(whep).origin ? u.toString() : null;", "return u.toString();", ["B11"]],
   ["a session nobody could close is not taken (#332 review 27)", "server/videosources.ts", "  if (!resource) return no(\"the projector's answer named no session this server can close\", \"refused\");\n", "", ["B11"]],
   ["an empty answer is closed and refused (#332 review 26)", "server/videosources.ts", "  if (!answer) { SESSIONS.set(s.id, s);", "  if (false) { SESSIONS.set(s.id, s);", ["B11"]],
-  ["an offer is checked against its viewer's world after the appliance answers (#332 review 28)", "server/videosources.ts", "if (c.world !== world || c.spectator || boundOf(world, msg.id) !== bound || !world.clients?.has?.(c)) {", "if (boundOf(c.world, msg.id) !== bound || !c.world.clients?.has?.(c)) {", ["B12"]],
+  ["an offer is checked against its viewer's world after the appliance answers (#332 review 28)", "server/videosources.ts", "if (c.world !== world || c.spectator || boundOf(world, msg.id) !== bound || !perceives(c, world, msg.id) || !world.clients?.has?.(c)) {", "if (boundOf(c.world, msg.id) !== bound || !perceives(c, world, msg.id) || !c.world.clients?.has?.(c)) {", ["B12"]],
   ["an offer is checked against its source's entry after the appliance answers (#332 review 28)", "server/videosources.ts", "  if (!nowSrc || entryKey(nowSrc) !== entryKey(src)) {\n    const code", "  if (false) {\n    const code", ["B12"]],
   ["a same-id change of an entry closes its sessions and forgets its state (#332 review 20)", "server/videosources.ts", "if (!now || entryKey(now) === entryKey(old)) continue;", "continue;", ["B13"]],
   ["a source back ready with no baseline forgets an older offline (#332 review 36)", "server/videosources.ts", "if (prev === undefined) { forgetSourceState(s.id); return; }", "if (prev === undefined) return;", ["B14"]],
@@ -71,7 +71,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a reader forgets what the latest frame doesn't list (#332 review 22)", "shared/video.js", "  for (const id of [...states.observed.keys()]) if (!seen.has(id)) states.observed.delete(id);\n", "", ["M9"]],
   ["separate connection stores keep same-named source observations and admitted lists isolated (#370)", "shared/video.js", "export const createSourceStates = () => ({ observed: new Map(), admitted: new Set() });", "export const createSourceStates = () => DEFAULT_STATES;", ["M9"]],
   ["an in-flight offer is checked against its source's entry by content, so an unrelated reload keeps it", "server/videosources.ts", "if (!nowSrc || entryKey(nowSrc) !== entryKey(src)) {", "if (nowSrc !== src) {", ["B12"]],
-  ["a session ends when its screen's video changes", "server/videosources.ts", "else if (boundOf(s.world, s.entity) !== s.bound) await closeSession(s, \"the screen's video changed\", \"changed\");", "", ["B5"]],
+  ["a session ends when its screen's video changes", "server/videosources.ts", "else if (boundOf(s.world, s.entity) !== s.bound || !perceives(s.client, s.world, s.entity)) await closeSession(s, \"the screen's video changed\", \"changed\");", "", ["B5"]],
   ["a session ends when its viewer leaves", "server/videosources.ts", "if (!s.world?.clients?.has?.(s.client) || s.client.world !== s.world) await closeSession(s, \"the viewer left\", \"viewer-left\");\n    else ", "", ["B5"]],
   ["a revoke closes the source's sessions", "server/videosources.ts", "for (const s of [...SESSIONS.values()]) if (s.source === id) void closeSession(s, \"the operator revoked this source\", \"revoked\");", "", ["B6"]],
   ["closing a session deletes the appliance's resource", "server/videosources.ts", "  if (s.resource) {\n    try { const r = await fetch(s.resource, { method: \"DELETE\"", "  if (false) {\n    try { const r = await fetch(s.resource, { method: \"DELETE\"", ["B5", "B6"]],
@@ -167,10 +167,12 @@ const foreignServer = Bun.serve({ port: 0, async fetch(req) { FOREIGN.log.push({
 const SECRET = "reader:s3cret-read-key";
 const REG = (extra = {}) => ({ sources: { solstice: { whep: `${APP}/screen/whep`, user: "reader", pass: "s3cret-read-key", api: APP, path: "screen" }, ...extra } });
 const install = (doc: any) => VS.installSources?.(VS.parseRegistry(doc).sources);
+// every viewer here perceives every screen (server/sight.ts); perceive-check WB15 is the one that doesn't
+const SEES_ALL = { perceives: () => true };
 // a viewer: a connection in a world whose state holds a thing with a video
 function viewer(world: any, sent: any[] = []) { const c: any = { world, spectator: false, ws: { send: (s: string) => sent.push(JSON.parse(s)) } }; world.clients.add(c); return { c, sent }; }
 // the sequencer's World.state is the VIEW (viewOf: components on the record, beside pos), so the fake is that shape exactly
-function fakeWorld(video: any, more: string[] = []) { const entities: any = { screen: { pos: [0, 0, 0], yaw: 0, video } }; for (const id of more) entities[id] = { pos: [0, 0, 0], yaw: 0, video: { ...video } }; return { state: { entities }, clients: new Set() }; }
+function fakeWorld(video: any, more: string[] = []) { const entities: any = { screen: { pos: [0, 0, 0], yaw: 0, video } }; for (const id of more) entities[id] = { pos: [0, 0, 0], yaw: 0, video: { ...video } }; return { state: { entities }, clients: new Set(), sight: SEES_ALL }; }
 const tick = () => pause("the broker's fire-and-forget closes reach the fake appliance", 5);
 
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
@@ -386,7 +388,7 @@ const cases: Case[] = [
       const posts = FAKE.log.filter((x) => x.method === "POST").length;
       const w2 = fakeWorld({ source: "elsewhere" }); const { c: c2 } = viewer(w2); const unadm = await VS.offer?.(c2, { id: "screen", sdp: "o" }, t);
       const prefetch = FAKE.log.filter((x) => x.method === "POST").length - posts;
-      const w3 = { state: { entities: { screen: { pos: [0, 0, 0], yaw: 0 } } }, clients: new Set() }; const { c: c3 } = viewer(w3); const novid = await VS.offer?.(c3, { id: "screen", sdp: "o" }, t);
+      const w3 = { state: { entities: { screen: { pos: [0, 0, 0], yaw: 0 } } }, clients: new Set(), sight: SEES_ALL }; const { c: c3 } = viewer(w3); const novid = await VS.offer?.(c3, { id: "screen", sdp: "o" }, t);
       const held = VS.sessionCount?.(c);
       for (const s of [...w.clients]) w.clients.delete(s); await VS.sweep?.();
       return { a: a?.type, b: b?.why, capped: capped?.why, again: again?.type, spec: spec?.why, unadm: unadm?.why, novid: novid?.why, held, prefetch }; },

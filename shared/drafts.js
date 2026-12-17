@@ -7,6 +7,13 @@ export function registerDraft(name, { title = name, summary = '', category = 'Lo
   READ.set(name, { name, title, summary, category, blank, applies });
 }
 export const readsDraft = (name) => READ.has(name);
+/** The namespaced drafts this engine's client DRAWS, each with the line that draws it: what a visitor sees of them is
+ *  perception (shared/protocol/perceive.js), so they reach every viewer. A draft read only in edit mode isn't here. */
+export const DRAWN = Object.freeze({
+  'antra/instances': 'client/lib/realize/instances-draft.js:38 (its copies are drawn)',
+  'antra/shader': 'client/lib/realize/material_draft.js:77 (its surface is drawn by the shader)',
+  'hesperus/material': 'client/lib/realize/material_draft.js:57 (its material override is drawn)',
+});
 export const draftsRead = () => [...READ.values()];
 
 export const TRUSTED = 'trusted-components';

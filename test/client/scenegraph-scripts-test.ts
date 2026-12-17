@@ -20,7 +20,7 @@ const modules: any = {
   'edit/selection.js': { selection: () => ({ kind: 'none', ids: [] }), select: noop, clear: noop },
   'world.js': { entities: worldEntities, metaOf: () => null, bagOf: () => null, avatarMounts: new Map() },
   'edit/inspect.js': { editorsFor: () => [], commitEdit: () => ({}) },
-  'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false } },
+  'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false }, net: {} },
   'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), del: noop },
   'state.js': { state: {} },
   'realize/models_field.js': { offIn: () => null },

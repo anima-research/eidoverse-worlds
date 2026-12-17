@@ -91,7 +91,7 @@ const cases = [
     baseBad: (o) => ok(o.use) && ok(o.author) && ok(o.other), nowGood: (o) => ok(o.use) && ok(o.author) && code(o.other) === "rights" },
   { id: "G1g", what: "a library entry's `by` was a stored copy of who published it, so it could lie; now it's a view", run(s) { cast(s); const h = publishCrate(s, "bob");
       s.call("bob", "set", { id: "@world", component: blueprintKey(h), value: { name: "bob's crate", by: "olive", parts: 1 } });
-      return { by: s.call("vic", "find", { kind: "blueprint" }).blueprints?.find((b) => b.hash === h)?.by }; },
+      return { by: s.call("ann", "find", { kind: "blueprint" }).blueprints?.find((b) => b.hash === h)?.by }; },
     baseBad: (o) => o.by === "olive", nowGood: (o) => o.by === "bob" },
   { id: "G1h", guard: true, what: "owner flows still work: a second owner edits roles the first owner wrote; hand-over in the right order", run(s) { cast(s);
       const add = s.call("olive", "set", { id: "@world", component: "roles:ann", value: { role: "owner" } });
@@ -272,16 +272,14 @@ const cases = [
       const L = s.world().entries; const moved = L.filter((e) => e.kind === "change" && e.actor === "vic" && JSON.stringify(e.body).includes('"book"')).length;
       return { before, g, after: posOf(s, "book"), stateByVicOnBook: moved }; },
     baseBad: (o) => ok(o.g) && o.stateByVicOnBook > 0, nowGood: (o) => code(o.g) === "rights" && o.stateByVicOnBook === 0 && o.after === o.before },
-  { id: "R6a", what: "33 C2: a small request that expands past the 1 MiB entry cap: the act is logged, its result isn't", run(s) { cast(s);
+  { id: "R6a", what: "33 C2: a small request that expands past the 1 MiB entry cap: refused too-big, and nothing is logged", run(s) { cast(s);
       s.call("bob", "create", { id: "fat", model: "crate", components: { "lab/blob": "x".repeat(60000) }, place: { at: [0, 0] } });
       const h = s.call("bob", "publish", { from: "fat", name: "fat" }).notes?.find((n) => n.record)?.record;
       const n0 = s.world().entries.length;
       const r = s.call("bob", "batch", { requests: Array.from({ length: 20 }, (_, i) => ({ verb: "create", args: { from: h, id: `fat-${i}` } })) });
-      const L = s.world().entries.slice(n0); return { r: show(r), newActs: L.filter((e) => e.kind === "request").length, newChanges: L.filter((e) => e.kind === "change").length,
-        refusedAct: L.filter((e) => e.kind === "request" && e.body?.refused?.code === "too-big").length }; },
-    // never an act that claims success with no result (33 C2); since round-2 R7 the refusal itself IS recorded, as an act
-    // that says it was refused (its request cut to 2 KiB), with no state
-    baseBad: (o) => o.newActs === 1 && o.newChanges === 0, nowGood: (o) => /refused too-big/.test(o.r) && o.newActs === 1 && o.refusedAct === 1 && o.newChanges === 0 },
+      const L = s.world().entries.slice(n0); return { r: show(r), newActs: L.filter((e) => e.kind === "request").length, newChanges: L.filter((e) => e.kind === "change").length }; },
+    // never an act that claims success with no result (33 C2); a refusal appends nothing
+    baseBad: (o) => o.newActs === 1 && o.newChanges === 0, nowGood: (o) => /refused too-big/.test(o.r) && o.newActs === 0 && o.newChanges === 0 },
   { id: "R6b", what: "33 C2: say with 1.1 MB of text throws inside the authority instead of refusing", run(s) { cast(s);
       const r = s.call("vic", "say", { text: "y".repeat(1100000) }); return { r: show(r) }; },
     baseBad: (o) => /CRASH/.test(o.r), nowGood: (o) => /refused too-big/.test(o.r) },

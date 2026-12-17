@@ -10,7 +10,7 @@ import { colliderOf } from '../../../shared/components.js';
 import { solidOff } from '../../../shared/protocol/simlayer.js';
 import { defsRegistry } from '../defs.js';
 import { applyHidden } from './models.js';
-import { collisionOwnedElsewhere, offIn } from './models_field.js';
+import { collisionOwnedElsewhere, hiddenIn, offIn } from './models_field.js';
 import { transformOf } from './structuretf.js';
 import { worldPose, ancestors } from '../../../shared/hierarchy.js';
 import { scale3 } from '../../../shared/scale3.js';
@@ -230,7 +230,10 @@ function realize(id, ent) {
   const sig = JSON.stringify(data);
   const prev = tracked.get(id);
 
+  // a hidden structure (or one under a hidden thing) still collides, and is never drawn
+  const shown = !hiddenIn(state.st.entities ?? {}, id);
   if (prev && prev.sig === sig) {
+    prev.group.visible = shown;
     poseGroup(prev.group, tf);
     fitStructureBoxes(id, prev.plan.boxes, tf);
     bus.emit('entity', { id, kind: 'collider' });
@@ -240,6 +243,7 @@ function realize(id, ent) {
   const plan = planStructure(data);
   const { group, geoms } = buildGroup(plan);
   poseGroup(group, tf);
+  group.visible = shown;
 
   if (prev) { scene.remove(prev.group); for (const g of prev.geoms) g.dispose(); }
   scene.add(group);
@@ -267,7 +271,7 @@ function onChange({ id, what, comp }) {
   try {
     switch (what) {
       case 'comp': if (comp === 'structure' || (comp === 'collider' && tracked.has(id))) realize(id, state.st.entities[id]);
-        else if (comp === 'disabled') reconcileStructures();
+        else if (comp === 'disabled' || comp === 'hidden') reconcileStructures();
         break;
       case 'parent': reconcileStructures(); break;
       case 'born': realize(id, state.st.entities[id]); break;

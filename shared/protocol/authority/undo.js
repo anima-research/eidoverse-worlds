@@ -1,9 +1,11 @@
 import { fold, foldedValue, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } from "../fold.js";
 import { materialize, refsOf } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
-import { UP } from "./ctx.js";
+import { CTX, UP } from "./ctx.js";
+import { perceivedComp } from "../perceive.js";
+import { isRetiredRefusal } from "../refusal.js";
 import { isRootC, movedWith, objectIn, originCoupled } from "../objects.js";
-import { refuse, said } from "./refuse.js";
+import { idSaid, refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
 import { satDepth, worldT } from "./math.js";
 import { isSocketC } from "./sockets.js";
@@ -35,7 +37,7 @@ function indexEntry(x, E, i) {
     const b = x.purged.has(i) ? null : e.body;
     if (e.verb === "undo" && b && b.undoes !== undefined) x.undone.add(b.undoes);
     if (e.verb === "undo" && b && Array.isArray(b.rollback?.acts)) for (const q of b.rollback.acts) x.undone.add(q);
-    if (e.verb !== "undo" && e.actor !== "system") x.lastAct = i;
+    if (e.verb !== "undo" && e.actor !== "system" && !isRetiredRefusal(e)) x.lastAct = i;
     if (e.actor === "system" && b && Number.isInteger(b.rest) && typeof b.id === "string" && !x.restAfter.has(`${b.rest}:${b.id}`)) x.restAfter.set(`${b.rest}:${b.id}`, i); }
   if (e.kind === "change") { x.changes.push(i);
     if (Number.isInteger(e.cause) && e.actor !== "sim" && !x.resultOf.has(e.cause)) x.resultOf.set(e.cause, i);
@@ -171,7 +173,7 @@ function buildUndo(ctx, a, w) {
     const hit = [...othersSince].find((x) => trial.entities[x] && newlyIn(o.id, x, mine));
     if (hit) aside.set(famOf(o.id), { id: o.id, hit, who: later.find((e) => opsQuiet(e).some((q) => q.id === hit))?.actor }); }
   for (let i = groups.length - 1; i >= 0; i--) { const o = groups[i].at(-1), a = aside.get(famOf(o.id)); if (!moves(groups[i]) || !a) continue;
-    skipped.push({ id: o.id, component: o.comp, why: `putting ${a.id === o.id ? "it" : `${idOut(a.id)}, which it goes back with,`} back would land it on ${a.hit}, which ${said(a.who)} has placed since`, by: a.who }); groups.splice(i, 1); }
+    skipped.push({ id: o.id, component: o.comp, why: `putting ${a.id === o.id ? "it" : `${idOut(a.id)}, which it goes back with,`} back would land it on ${idSaid(a.hit)}, which ${said(a.who)} has placed since`, by: a.who }); groups.splice(i, 1); }
   // a kid whose own parent group was set aside above still hangs under a parent being deleted: that create's group lets go of it
   for (const g of groups) for (const k of g.letGo ?? []) if (!groups.some((x) => x.some((o) => o.id === k && o.comp === "parent"))) { g.unshift(setOp(k, "transform", worldT(now, k)), delOp(k, "parent")); ctx.refs.add(k); }
   // an origin change (objects.js originPlan) writes a thing's transform and its children's together: it is put back whole
@@ -218,6 +220,17 @@ function buildUndo(ctx, a, w) {
     ctx.actExtra = { rollback: { actor: a.actor, since: from, acts: done } };
     ctx.undid = { kind: "rollback", acts: done.length, of: said(a.actor) };
     return all; }
+  // the act a chain of the reader's own undos (redos) of it starts from
+  const rootOf = (seq) => { let q = seq; for (let i = 0; i < 64 && E[q]?.actor === ctx.actor && E[q].verb === "undo"; i++) q = readBody(q)?.undoes; return q; };
+  // without inspect: only their own acts, a use of a thing they perceive that wrote only to it or a role on @world, or
+  // their own undo of one (a redo), decided from the act alone before anything else is read, even whose it is (PROTOCOL §7)
+  const seenGate = (t0, seq = t0?.seq) => { if (!CTX.seen) return;
+    const q = t0 ? rootOf(t0.seq) : null, t = Number.isInteger(q) && isE(E[q]) ? E[q] : null;
+    const r = t?.actor === ctx.actor ? result(t.seq) : null, ops = r ? opsQuiet(r) : [], id = t ? readBody(t.seq)?.args?.id : undefined;
+    const own = t?.verb === "use" && typeof id === "string" && CTX.seen(id) && ops.every((o) => o.id === id && o.comp !== undefined && perceivedComp(id, o.comp) && !places(o.op, o.comp));
+    const roles = ops.every((o) => o.id === "@world" && String(o.comp ?? "").startsWith("roles:"));
+    if (!ops.length || !(own || roles)) refuse("rights", `undoing act ${seq} changes how the world is made, which needs builder; ${youHold(ctx.st, ctx.actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" }); };
+  if (a.act !== undefined) seenGate(isE(E[a.act]) && E[a.act].kind === "request" ? E[a.act] : null, a.act);
   const othersAct = (seq) => { const e = E[seq]; if (!(isE(e) && e.kind === "request")) return undefined;
     if (RESERVED.has(e.actor)) refuse("rank", `act ${seq} was the authority's own, not a person's`, "undo takes back people's acts");
     const me = rankOf(ctx.st, ctx.actor), them = rankOf(ctx.st, e.actor), eo = may(ctx.st, ctx.actor, "editOthers");
@@ -227,7 +240,8 @@ function buildUndo(ctx, a, w) {
     : a.label ? pick((q) => readBody(q)?.args?.label === a.label && !X.undone.has(q) && X.resultOf.has(q))
     : pick((q) => E[q].verb !== "create-world" && depthOf(q) % 2 === 0 && !X.undone.has(q) && X.resultOf.has(q) && !changedNothing(q));
   if (!target) { const last = X.lastAct === null ? null : E[X.lastAct];
-    refuse("nothing", "nothing of yours to undo" + (last && last.actor !== ctx.actor ? ` (the latest change was ${said(last.actor)}'s; bare undo takes your own; undo {act: <seq>} takes theirs if your rank allows)` : ""), "history shows who did what; to change someone else's work, edit it (they'll see it)"); }
+    refuse("nothing", "nothing of yours to undo" + (last && last.actor !== ctx.actor && !CTX.seen ? ` (the latest change was ${said(last.actor)}'s; bare undo takes your own; undo {act: <seq>} takes theirs if your rank allows)` : ""), "history shows who did what; to change someone else's work, edit it (they'll see it)"); }
+  seenGate(target);
   if (target.verb === "create-world") refuse("founding", "founding a world can't be undone", "§2: @world can't be deleted or undone as a whole; to hand it over, give the new owner their role first");
   if (X.undone.has(target.seq)) { let head = target.seq; const chain = []; for (let i = 0; i < 64; i++) { const u = undoneBy(head); if (u === undefined) break; chain.push(u); head = u; }
     const live = head !== target.seq && depthOf(head) % 2 === 0 ? head : null;
@@ -244,10 +258,12 @@ function buildUndo(ctx, a, w) {
   if (!groups.length) refuse("conflict", "everything that act touched has been changed by someone else since", "their later change stands (undo never writes over it); if you still want yours, make the change again yourself, and history shows who did what", { skipped });
   if (skipped.length) ctx.notes.push({ skipped });
   ctx.actExtra = { undoes: target.seq };
-  const ureq = readBody(target.seq)?.args;
-  const ucap = readBody(target.seq)?.capability;
+  // your own use, or your own undo of it (a redo), writes on the handler's grant, not on build
+  const uq = rootOf(target.seq);
+  const ureq = readBody(uq)?.args;
+  const ucap = readBody(uq)?.capability;
   const uh = ureq?.id ? ctx.st.entities[ureq.id]?.c.reactions?.[ucap?.reaction] : undefined;
-  if (target.verb === "use" && target.actor === ctx.actor && ucap?.reaction && uh && (!uh.who || admits(ctx.st, ctx.actor, uh.who))) {
+  if (E[uq]?.verb === "use" && E[uq].actor === ctx.actor && ucap?.reaction && uh && (!uh.who || admits(ctx.st, ctx.actor, uh.who))) {
     const comps = [...new Set(groups.flat().map((o) => o.comp).filter(Boolean))];
     if (groups.flat().every((o) => o.id === ureq.id && o.comp !== undefined)) { reactionCap(ctx, ureq.id, comps[0], ucap.reaction); ctx.cap.comps = comps;
       ctx.actExtra = { undoes: target.seq, capability: ctx.actExtra.capability }; } }

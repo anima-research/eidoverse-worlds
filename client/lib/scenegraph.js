@@ -4,7 +4,8 @@ import * as Sel from './edit/selection.js';
 import { entities, metaOf, bagOf, avatarMounts } from './world.js';
 import { compEntries } from '../../shared/protocol/view.js';
 import { editorsFor, commitEdit } from './edit/inspect.js';
-import { requestDebug, replica } from './net.js';
+import { requestDebug, replica, net } from './net.js';
+import { inspects, perceivable } from '../../shared/protocol/perceive.js';
 import { sendOps, del } from './edit/writes.js';
 import * as OP from '../../shared/requests.js';
 import { state } from './state.js';
@@ -37,10 +38,17 @@ function badgesFor(id) {
   return out;
 }
 
+/** Is this thing in my Hierarchy? Without inspect (perceive.js), only what is in the room: the server sends such a viewer
+ *  only that, and the proxies their body meets, which carry `hidden` or hang under a thing that does. Unknown rights
+ *  (before the snapshot) read as yes: the server sent only what I may have. */
+const listed = (id) => { const p = net.myRights?.permissions;
+  if (!Array.isArray(p) || inspects({ can: Object.fromEntries(p.map((k) => [k, true])) })) return true;
+  return !replica.st?.entities?.[id] || perceivable(replica.st, id); };
 export function treeData() {
   const kids = new Map();
   const roots = [];
   for (const [id, obj] of entities) {
+    if (!listed(id)) continue;
     const p = obj?.userData?.mountedTo;
     if (p && entities.has(p)) {
       if (!kids.has(p)) kids.set(p, []);

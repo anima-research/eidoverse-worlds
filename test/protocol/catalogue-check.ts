@@ -26,7 +26,7 @@ const ONE = Object.freeze({ get: (n) => (n === "crate" ? { label: "a crate", siz
 
   // C2: a model its catalogue doesn't name is refused, truthfully: "no model called …", and how to find one; nothing changes
   const n0 = w.entries.length, r = request(w, "olive", "create", { id: "t", model: "table", components: TF });
-  ok("C2 a model the catalogue doesn't name is refused in plain words (no model called 'table'; find lists models): nothing changes (only the refusal is logged)",
+  ok("C2 a model the catalogue doesn't name is refused in plain words (no model called 'table'; find lists models): nothing changes (nothing is logged)",
     !r.ok && r.refused.code === "shape" && /no model called 'table'/.test(r.refused.reason) && /find/.test(r.refused.fix) && !w.state().entities.t && !w.entries.slice(n0).some((e) => e.kind === "change"), r.refused);
 
   // C3: previously valid authored state survives a host whose catalogue no longer names it: it folds and reads as written

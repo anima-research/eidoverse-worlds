@@ -142,7 +142,7 @@ console.log('\n7. the text tier — blueprints, create {from}, look() (mcpl), th
   const pub = W.call('publish', { from: 'lamp', name: 'Lamp' });
   const H = pub.notes.find((n: any) => n.record).record as string, hex = H.slice(7);
   W.call('create', { id: 'lampa', from: H, at: { pos: [2, 0, 2] } });
-  const ag: any = new WorldAgent({ url: noWorldUrl(), name: 'eye' });
+  const ag: any = new WorldAgent({ url: noWorldUrl(), name: 'eye' }); ag.myRights = { permissions: ["build", "inspect"] };   // written for a builder's full view (perceive.js)
   const sync = () => { ag.st = W.view(); ag.replica = { st: W.state(), active: true }; ag.reconcileFromFold(); };
   sync();
   // every handler reaches the authority through request() (10-14: there is no door()); here that is the in-process world

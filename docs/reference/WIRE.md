@@ -42,7 +42,8 @@ client); a page from another build isn't a supported pair.
   `request` is answered refused `rate` (never run) and anything else is
   dropped; past `MSG_RATE` over-limit messages in a second, requests are
   dropped too. The authority's
-  own rate per identity over everything it makes the log hold (requests and says: entries and bytes per window: server policy,
+  own rate per identity over everything it makes the log hold (requests and says: entries and bytes per window; a
+  refused write counts as one, though nothing is appended for it: server policy,
   `server/config.ts` ACT_RATE, SAY_RATE, RATE_WINDOW_SEC, RATE_KIB, ANON_RATE_KIB; defaults 600, 20, 10 s, 2048, 32), refused with code `rate`.
 - No message may kill the process: handler errors answer
   `{type:"error", error:"that request failed server-side — it has been logged"}`.
@@ -116,6 +117,7 @@ Every message belongs to exactly one plane:
 | `rtc` | removed | — | — | removed 2026-10 with voice.js (§4 "retired"): the SFU signaling verbs replaced it. |
 | `attest` | presence | bound voice leg only | `{seq, digest, gen}` | per-utterance performance receipt; verified against `recentSays` (≤300s, sha256 of text, current gen) then broadcast as `performed`. |
 | `bc` | dev | anyone | `{tag}` | crash breadcrumbs, printed on disconnect. |
+| `video-offer` / `video-close` | presence | embodied | `{id, sdp, req?}` / `{session}` | a WHEP offer for the screen on thing `id` (server/videosources.ts), at most one per 2 s; answered `video-answer {id, session, sdp}` or `video-error {id, why, code}`. |
 | `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/screenshot`). |
 | `shader-refused` | service | any joined leg | `{id?, what, vs, fs, budget}` | this WebGL client refused a shader over the world's budget (`@world.capacity.shaderKB`, client/lib/render/syncgate.js): one `shader` line in the flight recorder, read by `debug` and `world_debug`. The client's claim: numbers and a sanitized name, at most 32 per connection and 10 per 10 s (server/messages.ts). Never logged. |
 | `capture-capabilities` | service | embodied legs | `{capture: {version: 1, engine: "unreal", scene}}` | an opt-in native donor says it can capture (server/screenshots.ts captureCapability); anything else clears it. |
@@ -151,11 +153,23 @@ Every message belongs to exactly one plane:
   it whole with `unknown-version` (shared/protocol/replica.js `adopt`), never
   a half-view. Cost scales with the world, not its history. (`cut` was the
   old nested payload: docs/decisions/LOG-VOCABULARY.md §1.8.)
+  For a connection whose identity doesn't inspect (PROTOCOL §7, Perception and inspection), `state` and `physics` hold
+  only what it may perceive, and the proxies its body's simulation meets (each carries `hidden` or hangs under a thing
+  that does: never drawn, listed or named); `holds` names only those things, and what the connection holds itself. The
+  `holds`, `drag` and `drive` frames, and the join's `geom` follow-up, follow the same rule. `body-inbox` is the
+  `inbox` reply's projection, and `debug` tells such a connection no scripts and only its own lines.
+- `view` — `{type: "view", dialect, v, world, seq, state, physics, names, holds, mine, actor}`: a fresh cut of
+  the world for this connection alone (server/sight.ts), when something became hidden or shown or its rights changed
+  what it may inspect: at most one per connection per presence frame (66 ms), however many flips land. The client
+  adopts it as it adopts a snapshot's fold (replica.js `adopt`) and folds on from `seq + 1`; nothing else about the join
+  changes.
 - `geom` — async join follow-up: `{geom: {lib: {bbox}}}` placeholders. Sent once per join after the snapshot, even
   empty (`{}`: a world without models, or none the server could size): every size this join will get has come, and
   the arrival hold stops waiting on unsized models (client/lib/realize/models.js geomLanded).
 - `log` — `{world, from, entries, names?}`: the raw entries the authority just
-  appended, starting at seq `from`, fanned to everyone; `names` maps new
+  appended, starting at seq `from`, fanned to everyone (to a connection that doesn't inspect, filtered: ops on what it
+  isn't sent dropped, a perceived value projected, someone else's request body as `{commitment}`; `after` marks a
+  skip); `names` maps new
   identities to display names. The authored plane's only carrier. A gap, a
   redaction, a governance entry or a genesis means the client can't continue
   its snapshot and asks for a fresh one (`resync`).
@@ -179,7 +193,8 @@ Every message belongs to exactly one plane:
   normalized `[x,y,z,w]`: the full body's orientation, e.g. a swimmer's tilt) and
   `locomotion` (`{mode?, medium?, body?}`, strings ≤ 32: descriptive, never
   authority; docs/reference/UNDERWATER-PRESENCE.md); both ride `frame`, `present[].pose`
-  and `restore`.
+  and `restore`. To a connection without inspect, a pose's `seat`, `use` and `climb`, in `frame` and
+  `present[].pose`, go only when the thing they name is one it gets on the log (server/sight.ts posesSeen).
 - `clock` — `{t0, t}`: the answer to a client's `clock {t0}` (`t0` echoed, `t`
   the authority clock): a round-trip clock sample (`client/lib/serverclock.js`).
   `{t}` alone (no `t0`): the authority clock sent just before each `snapshot`
@@ -214,7 +229,11 @@ Every message belongs to exactly one plane:
   - `pitch`: `first` only. Gaze tilt in degrees, clamped to [-85, 85]; positive looks up, negative looks down. Omitted keeps the existing gaze of about −4.3° (dropped 0.6 m over 8 m).
 - `renderer-travel` — `{world}`: the broker sends an idle roaming renderer to a world no renderer serves; it re-joins there on the same socket.
 - `notice` — `{text}`: something the person should know now that isn't chat (a timed grant ending in five minutes). Shown as a toast and a chat line.
-- `speech-state` — `{proximity, near, radius, effectiveRadius, earmuffs, inRange, zone}`: debounced per-listener speech status (who can hear you now, effective radius, and active `audio-volume` zone; `zone.notice` is server-authored and present strictly when `inOut === 0`, disclosing owner `readChat` access). Never logged.
+- `speech-state` — `{proximity, near, radius, effectiveRadius, earmuffs, inRange, zone}`: debounced per-listener speech status (who can hear you now, effective radius, and active `audio-volume` zone; `zone.notice` is server-authored and present strictly when `inOut === 0`, disclosing owner `readChat` access). To a listener without inspect, a zone on a thing they don't perceive is labelled "this space" (`zone.label` and the notice). Never logged.
+- `video-answer`, `video-error`, `video-closed` — about one screen, to the connection that offered. To a connection
+  without inspect, a screen it doesn't perceive answers `video-error` with code `no-video`, exactly as an id with no
+  video does, and an open session closes (`changed`) once its screen is hidden, as one whose video came down.
+  `video-state` — `{states, admitted}`: each admitted source's last state, to everyone; it names sources, not things.
 - `world-forked`, `world-reset` — admin outcomes.
 - `avatar-updated` / `avatar-profile-updated` — library changes (VRM upload,
   profile edit), broadcast to every world.

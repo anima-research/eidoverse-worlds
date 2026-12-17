@@ -71,7 +71,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["evalLookAt slews at speed", "shared/lookat.js", "const ang = qangle(from, want), step = Math.min(speed, 20 * Math.PI) * Math.max(0, dt);", "const ang = qangle(from, want), step = Infinity;", ["L6"]],
   ["evalLookAt: no heading straight above", "shared/lookat.js", "if (h < 1e-6) {", "if (false) {", ["L6"]],
   ["the editor writes look-at", "shared/editschema.js", "LookAt: ['look-at', { target: '@viewer' }]", "LookAt: ['look', {}]", ["L5"]],
-  ["look says what it says", "shared/protocol/authority/reads.js", "    ...sayOf(st, e.c) };", " };", ["A1", "P5", "W4"]],
+  ["look says what it says", "shared/protocol/authority/reads.js", "    ...sayOf(st, e.c), ...whyNot(real, id, actor, acts) };", "    ...whyNot(real, id, actor, acts) };", ["A1", "P5", "W4"]],
   ["credits count change entries, not acts (a refused act changed nothing)", "shared/credits.js", "const ops = caused.get(e.seq); if (!ops) continue;", "const ops = caused.get(e.seq) ?? (e.body?.refused ? [{ verb: e.verb, id, comp: \"label\" }] : null); if (!ops) continue;", ["C2"]],
   ["credits: play isn't authorship", "shared/credits.js", "if (!BUILDING.has(verb)) continue;", "", ["C3"]],
   ["credits: moves group into sessions", "shared/credits.js", "if (last && last.by === by && last.what === what && ts - last.at < SESSION_MS) { last.at = ts; continue; }", "", ["C1"]],
@@ -413,19 +413,18 @@ const cases: Case[] = [
       const people = CR.creditsOf?.(s.entries(), "gate") ?? null;
       return { opened: comp(s, "gate", "openable")?.open, who: people?.map((p: any) => p.by) }; },
     good: (o) => o.opened === true && JSON.stringify(o.who) === '["bob"]' },
-  { id: "C4", what: "History's filter modes (client/lib/edit/historyrows.js): by person keeps one person's rows; biggest contributors ranks by deeds; a refused row is never a deed", run() {
+  { id: "C4", what: "History's filter modes (client/lib/edit/historyrows.js): by person keeps one person's rows; biggest contributors ranks by deeds", run() {
       const f = HR.historyView; if (!f) return { none: true };
       const nameOf = (id: string) => ({ "u-a": "Ann", "u-b": "Bob" } as any)[id] ?? id;
       const E = [
         { seq: 1, kind: "request", actor: "u-b", verb: "create", ts: 1000, body: { args: { id: "lamp" } } }, { seq: 2, kind: "change", actor: "u-b", verb: "batch", ts: 1000, cause: 1, body: {} },
         { seq: 3, kind: "request", actor: "u-a", verb: "set", ts: 2000, body: { args: { id: "lamp", component: "light" } } }, { seq: 4, kind: "change", actor: "u-a", verb: "set", ts: 2000, cause: 3, body: {} },
         { seq: 5, kind: "request", actor: "u-a", verb: "set", ts: 3000, body: { args: { id: "chair", component: "label" } } }, { seq: 6, kind: "change", actor: "u-a", verb: "set", ts: 3000, cause: 5, body: {} },
-        { seq: 7, kind: "request", actor: "u-b", verb: "delete", ts: 4000, body: { args: { id: "lamp" }, refused: { code: "rights" } } },
       ];
       const ann = f(E, nameOf, { mode: "person", who: "u-a" });
       const top = f(E, nameOf, { mode: "top" });
-      return { ann: ann.rows.map((r: any) => r.seq), top: top.people?.map((p: any) => [p.who, p.deeds]), refusedDeed: top.people?.some((p: any) => p.who === "Bob" && p.deeds !== 1) }; },
-    good: (o) => !o.none && JSON.stringify(o.ann) === "[5,3]" && JSON.stringify(o.top) === '[["Ann",2],["Bob",1]]' && !o.refusedDeed },
+      return { ann: ann.rows.map((r: any) => r.seq), top: top.people?.map((p: any) => [p.who, p.deeds]) }; },
+    good: (o) => !o.none && JSON.stringify(o.ann) === "[5,3]" && JSON.stringify(o.top) === '[["Ann",2],["Bob",1]]' },
 
   { id: "C5", what: "library per-asset credits (defs/library/credits.json, from the library's CREDITS.md): the crow names its generator and who rigged it; claude_suit is digi's, CC-BY; a model with no entry gets the models/ default and says what isn't recorded; every entry says where it comes from", run() {
       const LC = (globalThis as any).__LC; const t = (() => { try { return JSON.parse(fs.readFileSync(TREE + "defs/library/credits.json", "utf8")); } catch { return null; } })();

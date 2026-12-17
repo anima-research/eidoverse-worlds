@@ -6,7 +6,7 @@ import * as SR from "../scriptrules.js";
 import { objectsOn } from "../features.js";
 import { effectFor, effectBlobName, EFFECT_KIND, ESSENTIAL_NAMES } from "../../particle_effects.js";
 import { livePoses, digestOf, simSnapshotOf, lostPlace, ends, endsUnder } from "../simlayer.js";
-import { CTX, UP } from "./ctx.js";
+import { CTX, UP, offClock } from "./ctx.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { readback, purgedSeqs, delOp, holdsCustody, isE, opsQuiet, setOp, versionSeq } from "./storage.js";
 import { worldT } from "./math.js";
@@ -43,7 +43,15 @@ const pausedWhy = (rt) => `paused after ${rt.fails} failed activations in a row$
   "fix what failed, then set the script again; setting the same value only retries, which helps if the cause has passed";
 const sourceWhy = (blob, unreadable, src) => `${unreadable ? `its source ${src} couldn't be read here` : !blob ? `its source ${src} isn't stored here`
   : `its source ${src} isn't ${SR.LANG} source`}; upload the source again (upload {text}) and set the reply's src in the script`;
+/** A script runs as its sponsor, not as whoever set it off: what its run says (its log, a builder's to read) is the same
+ *  whoever pulled the lever, so the asker's view (CTX.seen, the stand-ins for what they named) is set aside while it runs.
+ *  Their reply doesn't carry the run (perceive.js REPLY has no script). */
 function activate(w, id, name, ev) {
+  if (!CTX.seen && !CTX.alias) return activateAs(w, id, name, ev);
+  const asker = { seen: CTX.seen, alias: CTX.alias }; CTX.seen = null; CTX.alias = null;
+  try { return activateAs(w, id, name, ev); } finally { Object.assign(CTX, asker); }
+}
+function activateAs(w, id, name, ev) {
   const st = w.state(), key = `script:${name}`, v = st.entities[id]?.c[key], cfg = scriptsCfg(st);
   const { cause, dry, requester, privateSay, ...event } = ev;
   const rt = dry ? { console: [] } : rtOf(w, id, name);
@@ -72,11 +80,12 @@ function activate(w, id, name, ev) {
     if (D0.length >= DRY.n) return out("refused", { code: "rate", why: `${said(who)} has asked for ${D0.length} dry runs in the last minute; at most ${DRY.n}` });
     D0.push(now0); w.presenceDirty = true; }
   const t0 = performance.now();
-  const res = w.scripts.run({ text: blob.text, self: id, key, event, knobs: v.knobs ?? {}, now, seed, api: SR.API, st,
+  // off the request's clock: script time is DUTY's to share, and follow-ups keep their own time (docs/guide/SCRIPTS.md, Limits)
+  const res = offClock(() => w.scripts.run({ text: blob.text, self: id, key, event, knobs: v.knobs ?? {}, now, seed, api: SR.API, st, ...(w.scriptWallMs != null ? { limits: { wallMs: w.scriptWallMs } } : {}),
     near: (r) => [...here].filter(([, at]) => at && dist(at, me) <= r).map(([k, at]) => ({ id: k, d: r3(dist(at, me)) })).sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0)), count: () => here.size,
-    name: (who) => (typeof who === "string" && (isIdentity(who) || isScriptActor(who)) ? CTX.nameOf?.(who) ?? dec(who) ?? null : null) });
+    name: (who) => (typeof who === "string" && (isIdentity(who) || isScriptActor(who)) ? CTX.nameOf?.(who) ?? dec(who) ?? null : null) }), false);
   { const ms = performance.now() - t0; dutyLog.push({ at: performance.now(), ms, w: w.worldId }); }
-  if (!dry) { const ms = performance.now() - t0;
+  if (!dry && res.code !== "unavailable") { const ms = performance.now() - t0;   // a starved run isn't billed to its sponsor
     (w.presence.scriptRuns ??= []).push({ ts: now, id, key, sponsor: sp.sponsor, ms: Math.round(ms) }); w.presenceDirty = true; }
   if (!res.ok) return fail(res.code, res.why, res.logs);
   const logs = res.logs.length ? { logs: res.logs } : {};
@@ -136,6 +145,7 @@ export function settle(w, { maxTicks = 8 } = {}) {
     const n0 = w.entries.length;
     CTX.work = { left: Infinity, until: Infinity, k: 0 };
     restampEngine(w); settleSim(w); returnDue(w); checkpointSim(w);
+    CTX.work = UP.workOf(w);   // the cascades the beat sets off are budgeted as a request's are
     drainAll(w);
     return w.entries.length - n0;
   });
@@ -388,12 +398,15 @@ const SCRIPT_VERBS = {
     const was = sponsorOf(w, a.id, key); ctx.actExtra = { adopts: { script: key, was: was?.sponsor ?? null, wasAt: was?.sponsorAt ?? null } }; ctx.refs.add(a.id);
     return [delOp(a.id, key), setOp(a.id, key, v)]; }),
   scripts(w, actor, a) { const st = w.state();
+    // what runs where, and why, is how a world was made: inspection
+    const all = !CTX.seen;   // the dispatch's answer (authority.js askerSees)
     if (a.test !== undefined) {
       if (!may(st, actor, "build")) refuse("rights", "a dry run needs builder (it spends the authority's time)", "");
       if (!a.test || typeof a.test !== "object" || typeof a.test.on !== "string") refuse("shape", "test is an event {on: 'use'|'tick'|'wake'|'say'|'enter'|'leave'|'grab'|'release'|'changed:<comp>', …}", "e.g. scripts {id: 'bell1', script: 'bell', test: {on: 'use', action: 'ring'}}");
       if (!st.entities[a.id]?.c[`script:${a.script}`]) refuse("not-found", `${a.id} has no script:${a.script}`, "scripts lists them");
       const { cause: _c, dry: _d, ...ev } = a.test;
       return { ok: true, dry: true, test: activate(w, a.id, a.script, { by: actor, ...ev, dry: true, requester: actor }) }; }
+    if (!all) refuse("rights", "what runs where is how a world was made, which takes the inspect permission", "an owner can give inspect to a role");
     return { ok: true, ...scriptsOf(w, st, a.id, typeof w.sayFloor === "function" ? w.sayFloor(actor) : null, actor) }; },
 };
 export { SCRIPT_VERBS, activate, drainAll, drainHeld, drainScripts, heldEvent, withAuthority };

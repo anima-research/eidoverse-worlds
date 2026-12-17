@@ -2,7 +2,7 @@ import { driveOf, helmOf, implausible, LEASE, slackAfter, slackNow, turnBetween 
 import { qNorm } from "../../rot.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
-import { Refusal, refuse, said } from "./refuse.js";
+import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
 import { holdsCustody, lockedC, qr3, scratch, setOp } from "./storage.js";
 import { ancestors, satDepth, worldT } from "./math.js";
 import { familyOf, geoOf, groundOf, hitsIx, hullOnly, near, spend, objectObbs } from "./spatial.js";
@@ -98,6 +98,13 @@ export function endDrivesBy(w, st, who) {
     else if (seat && familyOf(st, host).has(seat)) { commitLease(w, st, host, "alight", false); st = w.state(); } }
 }
 
+/** The pose that stands for `actor`'s own drive lease on `id`, or null: what a refused sample snaps back to when the
+ *  authority never saw it (server/messages.ts: a drive the busy meter refuses). Answers only the lease holder, never a
+ *  logged transform (so a busy refusal cannot probe hidden entities). A read only. */
+export function standingPose(w, id, actor) {
+  const L = w.presence?.drives?.[id];
+  return L?.by === actor && L.pose ? { pos: L.pose.pos.slice(), q: L.pose.q.slice() } : null;
+}
 /** The beat (server: the physics heartbeat): a lease whose stream stopped ends; a held one commits every LEASE.commitMs. */
 export function drives(w) {
   if (!w.exists || w.state().status !== "ok" || !holdsCustody(w) || !Object.keys(w.presence.drives ?? {}).length) return 0;
@@ -113,7 +120,7 @@ const DRIVE_VERBS = {
     const st = w.state(), e = st.entities[a.id];
     if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here");
     const spec = driveOf(e.c); if (!spec) refuse("doesnt-apply", `${a.id} has no drive: it isn't something to drive`, `a builder gives it one: set {id: '${a.id}', component: 'drive', value: {maxSpeed, turnRate}}`);
-    const helm = helmOf(st, a.id);
+    const helm0 = helmOf(st, a.id), helm = helm0 && !unseen(helm0) ? helm0 : null;
     if (!helm || occupantOf(w, st, actor)?.to !== helm) refuse("rights", helm ? `you aren't at ${a.id}'s helm (${helm})` : `${a.id} has no helm: a socket child with station {action: 'drive', input: {move: 'drive'}}`, helm ? `use {id: '${a.id}', action: 'drive', args: {socket: '${st.entities[helm].c.socket.name}'}} first` : "a builder adds one");
     const lock = [a.id, ...ancestors(st, a.id)].find((k) => lockedC(st.entities[k]?.c));
     if (lock) refuse("locked", `${lock === a.id ? a.id : `${a.id} hangs from ${lock}, which`} is locked: it can't be driven`, "someone who may lift the lock lifts it");
@@ -125,7 +132,7 @@ const DRIVE_VERBS = {
     if (bad) refuse(bad.what === "shape" ? "shape" : "too-fast", bad.what === "shape" ? `drive's ${bad.said}` : `${a.id} can't have gone there: ${bad.said}`, "drive from the pose that stands (the reply's pose)", stands);
     const B = boundsOf(st); if (B && outsideWorld(B, next.pos)) refuse("out-of-bounds", `[${next.pos.map(r3).join(", ")}] is outside this world`, "drive back inside its bounds", stands);
     const hit = hullHit(st, a.id, next, L.pose);
-    if (hit) refuse("solid", `${a.id} would run into ${hit === "ground" ? "the ground" : hit}`, "steer around it", { ...stands, blocker: hit });
+    if (hit) refuse("solid", `${a.id} would run into ${hit === "ground" ? "the ground" : idSaid(hit)}`, "steer around it", { ...stands, ...(hit !== "ground" && unseen(hit) ? {} : { blocker: hit }) });
     L.slack = slackAfter(slack, L.pose, next, dt, spec); L.pose = { pos: next.pos.slice(), q: next.q.slice() }; L.at = now; w.presenceDirty = true;
     const recorded = now - L.committed >= LEASE.commitMs && commitLease(w, st, a.id, "periodic", false);
     return { ok: true, recorded, pose: L.pose, driver: said(actor), ...(leases(w)[a.id] ? {} : { dropped: true }) };

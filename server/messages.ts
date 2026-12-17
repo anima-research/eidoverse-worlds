@@ -6,10 +6,11 @@ import { DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { currentIncarnation } from "./transport.ts";
 import { isOperator } from "./operators.ts";
 import { directoryFor, foldName, isMinted } from "./directory.ts";
-import { actorOf as actorIdOf } from "./requestwire.ts";
+import { actorOf as actorIdOf, chargeBusy } from "./requestwire.ts";
 import { qNorm } from "../shared/rot.js";
+import { standingPose } from "../shared/protocol/authority/drive.js";
 import { decide as consentDecide, refusalWords, refusalFix } from "../shared/protocol/consent.js";
-import { worlds, type World, type Client, authorityNow } from "./world.ts";
+import { debugFor, worlds, type World, type Client, authorityNow } from "./world.ts";
 import { stateSampleError, clampBodyScale } from "../shared/presencewire.js";
 import { screenshots } from "./screenshots.ts";
 import * as video from "./videosources.ts";
@@ -17,6 +18,7 @@ import { REMOVED_VERBS } from "../shared/protocol/verbspec.js";
 import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, bansLiftedBy, serverBansText, takePending, notPersisted } from "./moderation.ts";
 import { isOwner } from "../shared/protocol/roles.js";
 import { sha256 } from "../shared/protocol/hash.js";
+import { inspects } from "../shared/protocol/perceive.js";
 import { SHADER_KB } from "../shared/shaderbudget.js";
 
 const ACTOR_ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
@@ -92,7 +94,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       floor: c.world.sayFloorFor(c),
       actor: c.actorId ?? null,
     });
-    ws.send(JSON.stringify({ type: "history", reqId: msg.reqId ?? null, ...r }));
+    ws.send(JSON.stringify({ type: "history", reqId: msg.reqId ?? null, ...r, entries: c.world.sight.chatFor(c, r.entries) }));
   },
   "earmuffs": ({ c }, msg) => {
     if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;
@@ -101,8 +103,10 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "debug": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
     const limit = pageLimit(msg.limit);
+    // the scripts roster, a script's log and others' lines are inspection: to a viewer without it, as without them (perceive-check WB12)
+    const all = c.world.sight.inspects(c);
     if (msg.script != null) {
-      const b = c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c), c.actorId ?? null);
+      const b = all ? c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c), c.actorId ?? null) : null;
       ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null,
         script: String(msg.script),
         status: b?.status ?? "no such script",
@@ -111,12 +115,12 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     }
     if (msg.scripts) {
       ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null,
-        events: c.world.scripts.list().map((b) => ({ ts: 0, kind: "script", ...b })) }));
+        events: (all ? c.world.scripts.list() : []).map((b) => ({ ts: 0, kind: "script", ...b })) }));
       return;
     }
     const kinds = Array.isArray(msg.kinds) && msg.kinds.length ? new Set(msg.kinds.map(String)) : null;
     const events = c.world.debugLog
-      .filter((e) => !kinds || kinds.has(String(e.kind)))
+      .filter((e) => (!kinds || kinds.has(String(e.kind))) && (all || (!!c.actorId && e.actor === c.actorId && e.inspects === false)))
       .slice(-limit);
     ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null, events }));
   },
@@ -286,7 +290,8 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   },
   "drag": ({ c, ws, now, expel }, msg) => {
     if (!c.world || c.spectator) return;
-    if (!c.world.log!.rightsOf(actorIdOf(c)).can.build) return;
+    // a live drag changes the world: build, and inspect (you can't change what you can't read: perceive.js inspects)
+    { const r = c.world.log!.rightsOf(actorIdOf(c)); if (!r.can.build || !inspects(r)) return; }
     const q = qNorm(msg.q);
     // `end: true` is the last sample of a drag: receivers drop the claim it carried (docs/reference/WIRE.md: a live drag is a claim)
     const scale = Array.isArray(msg.scale) && msg.scale.length === 3 && msg.scale.every((n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) >= 1e-4 && Math.abs(n) <= 1000) ? msg.scale : null;
@@ -294,7 +299,9 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   },
   "drive": ({ c, ws }, msg) => {
     if (!c.world || c.spectator || typeof msg.id !== "string") return;
-    const r: any = c.world.log!.requestSync(actorIdOf(c), "drive", { id: msg.id, pos: msg.pos, q: msg.q });
+    const w = c.world, actor = actorIdOf(c); const { r: got, no } = chargeBusy(c, () => w.log!.requestSync(actor, "drive", { id: msg.id, pos: msg.pos, q: msg.q }));
+    // a sample the busy meter refused never reached the authority: snap the lease holder back to their standing pose
+    const r: any = no ? { ok: false, refused: { ...no, pose: w.log!.live ? standingPose(w.log!.live, msg.id, actor) : null } } : got;
     if (r?.ok) c.world.broadcast({ type: "drive", id: msg.id, pos: r.pose.pos, q: r.pose.q, by: c.id }, c);
     else ws.send(JSON.stringify({ type: "drive", id: msg.id, snap: true, ...(r?.refused?.pose ? { pos: r.refused.pose.pos, q: r.refused.pose.q } : {}), why: r?.refused?.reason ?? "refused" }));
   },
@@ -358,7 +365,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (shaderSeenRecently(c.world, key) || !admitShaderReport(c.world, c)) return;
     markShaderSeen(c.world, key);
     const size = kb(Math.max(fs, vs));
-    c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),
+    debugFor(c.world, c, "shader", { ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),
       line: sky
         ? (budget < SHADER_KB
           ? `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over this world's WebGL budget of ${budget} KB per shader. That budget is below the engine's default of ${SHADER_KB} KB.`

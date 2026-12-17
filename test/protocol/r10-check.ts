@@ -165,7 +165,8 @@ const cases: Case[] = [
       const out: any = {};
       for (const who of ["olive", "bob"]) { const s = session(); const o: any = leverUndo(s, who);
         o.u1 = show(s.call("vic", "use", { id: "lever", action: "go" })); o.author = lastUse(s)?.body?.capability?.author ?? null;
-        s.reopen(); o.u2 = show(s.call("vic", "use", { id: "lever", action: "go" })); out[who] = o; }
+        // after the reload, vic asks as a reader who inspects: a refused handler then says why, so u2 tells ran from refused
+        s.reopen(); s.call("olive", "set", { id: "@world", component: "role-defs", value: { basic: { can: { inspect: true } } } }); o.u2 = show(s.call("vic", "use", { id: "lever", action: "go" })); out[who] = o; }
       return out; },
     good: (o) => ["olive", "bob"].every((k) => o[k].c === "ok" && o[k].d === "ok" && o[k].dropped && o[k].un === "ok" && JSON.stringify(o[k].undoFU) === '["set lever.reactions"]' && o[k].u1 === "ok" && o[k].author === "bob" && /^ok$|nothing-to-reset/.test(o[k].u2)) },
   { id: "H2", what: "…every authorship reader agrees: creatorOf and lastSetterOf name bob (not the deleter, not nobody), the auditor's creatorAt and sponsorAt too; and demoted, bob's restored handler is refused as bob's (the owner's undo never raised it)", run() {
@@ -177,7 +178,9 @@ const cases: Case[] = [
         { kind: "request", actor: "olive", verb: "delete", body: {} }, { ...mk([{ op: "delete", id: "x" }, { op: "delete", id: "d", comp: "script:a" }], "olive", [1]), cause: 3 },
         { kind: "request", actor: "olive", verb: "undo", body: {} }, { ...mk([{ op: "create", id: "x" }, { op: "set", id: "d", comp: "script:a", value: { src: "s" } }], "olive", [1]), cause: 5 }];
       o.sponsor = AU.sponsorAt(H, "d", "script:a", H.length - 1)?.rights ?? null; o.hCreator = AU.creatorAt(H, "d", "script:a", H.length - 1)?.rights ?? null;
-      roles(s, { bob: "basic" }); o.demoted = show(s.call("vic", "use", { id: "lever", action: "go" }));
+      // whose handler was refused is in the reason, which is inspection: basic inspects here (no build comes with it)
+      roles(s, { bob: "basic" }); s.call("olive", "set", { id: "@world", component: "role-defs", value: { basic: { can: { inspect: true } } } });
+      o.demoted = show(s.call("vic", "use", { id: "lever", action: "go" }));
       return o; },
     good: (o) => o.un === "ok" && o.creator === "bob" && o.setter?.by === "bob" && o.setter?.deleted === false && o.at === "bob" && o.sponsor === "bob" && o.hCreator === "bob" && /set up by bob/.test(o.demoted) },
   { id: "H3", what: "…but a key's new life isn't merged with its old: after the follow-up delete, builder wes writes lever.reactions anew; its creator and author are wes", run(s) {

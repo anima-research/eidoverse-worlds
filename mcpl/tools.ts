@@ -110,7 +110,7 @@ const TOOL_ROWS = [
   { name: "edit", description: "Change fields on a placed thing by address (see inspect) — ONE request for the whole edit (one act; undo {act} takes it back), exactly what a person's edit sends: the transform channels become one whole `set transform` (local to its parent for a child). Numbers take Maya's relative math: \"+=1\", \"-=0.5\", \"*=-1\", \"+=10%\". Angles are typed in DEGREES: 90, \"90°\" or \"+=15\"; radians only by name, \"1.5708rad\"; a value with any other text after the number is refused, never read in part. Edits that can't be planned (unknown field, a cycle, bad JSON) are reported by name and the rest still go; a locked thing is refused by the authority with the way through (throughLock: true, if you may lift locks). \"parent.to\": \"lamp\" parents it under lamp where it stands (lamp is read the same way id is; null = make it a root); a child's pos/rot are local to its parent. set: {\"pos.x\": \"+=1\", \"light.intensity\": 24, \"flags.label\": \"the good chair\", \"comp.recipe\": \"{...}\"}. id \"@world\" edits the world entity: {\"sky.hours\": 17.5, \"weather.state\": \"rain\", \"terrain.amplitude\": \"+=1\"}. Pass dry:true to have the authority check it without writing." + named("id and parent.to"), inputSchema: { type: "object", properties: { id: { type: "string" }, set: { type: "object" }, dry: { type: "boolean" }, throughLock: { type: "boolean" } }, required: ["id", "set"] } },
   { name: "hierarchy", description: "The scene tree, as the browser's Hierarchy panel shows it: every placed thing, mounted things indented under their carrier, seated people as occupants, with each thing's label, lib, components and lock state. filter narrows to ids/labels/libs/component types containing the text (matches keep their ancestors). Cheaper than look() when you want structure, not surroundings.", inputSchema: { type: "object", properties: { filter: { type: "string" } } } },
   { name: "blueprints", description: "This world's blueprints: every published blueprint (a thing and everything under it, saved as one content-hashed record) with its short hash, name, part count and the copies placed from it. Pass hash for one. Publish with act {verb: \"publish\", args: {from, name}}; place a copy with create {from: \"sha256:<hash>\", at?}.", inputSchema: { type: "object", properties: { hash: { type: "string" } } } },
-  { name: "world_history", description: "Read the world log — the append-only record every world IS: who did what, newest page by default. Filter by verbs: the authority's (create, set, delete, place, use, undo, say, batch…); a world imported from an old log also holds its imported entries (verb 'imported'; each names the verb it was written with: filter by that verb). Page backwards with before, forwards with after, or read the window between them with both (the reply says where to continue); 50 a page by default. kinds picks the entry kinds shown (default ['request', 'say']; 'change' is what a request wrote, 'physics' what the physics did). A refused request is on the record as an attempt and reads REFUSED — it changed nothing. act {verb: 'history', args: {id}} reads one thing's own acts. This is the debugging primitive: the log is the world, so reading it is reading the world's source.", inputSchema: { type: "object", properties: { verbs: { type: "array", items: { type: "string" } }, kinds: { type: "array", items: { type: "string" } }, before: { type: "number" }, after: { type: "number" }, limit: { type: "number" } } } },
+  { name: "world_history", description: "Read the world log — the append-only record every world IS: who did what, newest page by default. Filter by verbs: the authority's (create, set, delete, place, use, undo, say, batch…); a world imported from an old log also holds its imported entries (verb 'imported'; each names the verb it was written with: filter by that verb). Page backwards with before, forwards with after, or read the window between them with both (the reply says where to continue); 50 a page by default. kinds picks the entry kinds shown (default ['request', 'say']; 'change' is what a request wrote, 'physics' what the physics did). A refused request isn't on the record: it changed nothing (world_debug lists refusals). act {verb: 'history', args: {id}} reads one thing's own acts. This is the debugging primitive: the log is the world, so reading it is reading the world's source.", inputSchema: { type: "object", properties: { verbs: { type: "array", items: { type: "string" } }, kinds: { type: "array", items: { type: "string" } }, before: { type: "number" }, after: { type: "number" }, limit: { type: "number" } } } },
   { name: "world_debug", description: "The world's flight recorder: why things BOUNCED. The log answers 'what happened'; this answers 'why didn't it' — every request the authority refused here (kind 'refused': who, the verb, the code, the authority's reason and how to fix it — rights, locks, shapes, rate limits, bans), and shaders a viewer's WebGL client refused as over the world's shader budget (kind 'shader': whose client, the thing, its size against @world.capacity.shaderKB; it is drawn more simply for them; the same shader once per world every 10 minutes). Pass script: <thing>/<name> to read ONE script's last activations (what console.log wrote, how each ended); scripts: true lists what scripts run here and why each is active, asleep, dormant or paused. Components (motion, sockets, reactions) are data, not scripts: they never appear in the scripts roster — world_history {verbs: ['set']} shows how one was written. In-memory, recent events only. Check here first when something doesn't do what you expected.", inputSchema: { type: "object", properties: { limit: { type: "number" }, kinds: { type: "array", items: { type: "string" } }, script: { type: "string" }, scripts: { type: "boolean" } } } },
   { name: "whois", description: "Who goes by a name here: their identity (u-…, what roles and bans name), the word they declare for themselves if they declared one while here (nothing is inferred), whether they are a guest (no account), their role in this world, whether they're here now and whether they're banned. Only people this world has seen (present, in its log, its roles or its moderator record), never the whole server. An identity (u-…) works as the name too.", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
 ];
@@ -167,6 +167,7 @@ export const TOOLS = TOOL_ROWS.map((t) => {
 for (const n of Object.keys(ANNOTATIONS)) if (!TOOL_ROWS.some((t) => t.name === n)) throw new Error(`[tools] annotations for "${n}", which isn't a tool`);
 
 import { recordComponents } from "../shared/protocol/view.js";
+import { perceivedComp } from "../shared/protocol/perceive.js";
 import { bodyStructure, noOwnCollider } from "./agent-result.ts";
 import { modelWord } from "../shared/eido.js";
 import { OBJECT_ROOTS } from "../shared/protocol/features.js";
@@ -360,8 +361,7 @@ const coord = (v: unknown) => (v == null ? NaN : Number(v));
 const notANumber = (v: unknown) => typeof v === "number" ? !Number.isFinite(v)
   : typeof v !== "string" || v.trim() === "" || !Number.isFinite(Number(v));
 /** One line of a world's history, as an agent reads it: who did what, with what arguments. An entry imported from an
- *  old log (an act `imported`) shows the verb and args it was written with, not `imported {}`; a refused request says it
- *  was refused, and never reads as a thing that happened. */
+ *  old log (an act `imported`) shows the verb and args it was written with, not `imported {}`. */
 export function historyLine(e: any): string {
   const who = actorName(String(e.actor)); const when = e.ts ? `${new Date(e.ts).toISOString()} ` : "";
   const args = (v: any) => { const j = JSON.stringify(v ?? {}); return j.length > 300 ? `${j.slice(0, 300)}…` : j; };
@@ -370,7 +370,6 @@ export function historyLine(e: any): string {
   if (e.kind !== "request" && e.kind !== "say") return `#${e.seq} ${when}${who}: ${e.kind}${e.verb ? ` ${e.verb}` : ""}${e.cause !== undefined ? ` (caused by #${e.cause})` : ""} ${typeof e.body === "string" ? e.body : args(e.body)}`;
   const b = e.body ?? {};
   if (e.verb === "imported") return `#${e.seq} ${when}${who}: ${b.verb ?? "?"} ${args(b.args)} (imported from the old log${Number.isInteger(b.from) ? `, #${b.from}` : ""})`;
-  if (b.refused) return `#${e.seq} ${when}${who}: tried ${e.verb} ${args(b.argNames)} — REFUSED (${b.refused.code}); nothing changed`;
   return `#${e.seq} ${when}${who}: ${e.verb} ${args(b.args ?? Object.fromEntries(Object.entries(b).filter(([k]) => k !== "salt")))}`;
 }
 async function presenceRefusal(ag: ToolAgent, t0: number, target: string, ms = 700): Promise<string | null> {
@@ -401,7 +400,8 @@ function legacyPlace(ag: ToolAgent, name: string): { x: number; z: number; what:
 
 const CHECK_MODEL = async (ag: WorldAgent, a: Record<string, any>, ms = 3 * HTTP_READ_MS) => {
   const e = a.id ? ag.entities.get(String(a.id)) : null;
-  if (a.id && !e) return fail(`no thing called "${a.id}" here`);
+  // a hidden proxy answers as no thing at all, as plain measure and inspect do (perceive.js)
+  if (a.id && (!e || !ag.seesThing(String(a.id)))) return fail(`no thing called "${a.id}" here`);
   const lib = String(e?.model ?? a.lib ?? "");
   if (!lib) return fail("measure {check: true} needs the id of a placed model, or a library path");
   let r: any;
@@ -1167,7 +1167,10 @@ export const HANDLERS: Record<string, ToolHandler> = {
   inspect: async (ag, a) => {
       { const t = namedThings(ag, a, ["id"]); if ("err" in t) return t.err; a = t.args; }
       const id = String(a.id ?? "");
-      if (id === WORLD_ID) {
+      // how a thing is made (its components, scripts, provenance), @world's included, is the inspect permission's
+      // (perceive.js, as the authority's inspect); look is perception
+      const noInspect = () => fail(`inspect: how a thing is made takes the inspect permission, which you don't hold here; look() shows what anyone can see of [${ag.handle(id)}], and an owner can give inspect to a role`);
+      if (id === WORLD_ID) { if (!ag.inspects()) return noInspect();
         const schema = worldSchema(ag.worldFold(), { now: Date.now() });
         if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
         return text(`[${WORLD_ID}] the world entity — ${describeWorld(ag.worldFold(), Date.now())}`
@@ -1177,7 +1180,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
           + `\nedit {id: "${WORLD_ID}", set: {"sky.hours": 17.5, "sky.clouds": "cirrus", "weather.state": "rain", "terrain.amplitude": "+=1", "grass.density": 1.4, "grass.mow": true}} — relative math works on every number.`);
       }
       const rec = ag.foldRecord(id) as any;
-      if (!rec) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
+      if (!rec || !ag.seesThing(id)) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
+      if (!ag.inspects()) return noInspect();
       const world = foldWorld(ag);
       const schema = inspectSchema(rec, id, { world, box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });
       if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
@@ -1229,17 +1233,20 @@ export const HANDLERS: Record<string, ToolHandler> = {
   },
   hierarchy: async (ag, a) => {
       const q = String(a.filter ?? "").trim().toLowerCase();
-      const ents = [...ag.entities.values()] as any[];
+      // without inspect, the tree is what's in the room: drawn, switched-on things, their perceived components, no lock or
+      // hidden badges (perceive.js)
+      const ins = ag.inspects();
+      const ents = ([...ag.entities.values()] as any[]).filter((e) => ag.seesThing(e.id));
       const kids = new Map<string, string[]>(); const roots: string[] = [];
-      for (const e of ents) { const p = ag.mounts.get(e.id)?.to; if (p && ag.entities.has(p)) { (kids.get(p) ?? kids.set(p, []).get(p)!).push(e.id); } else roots.push(e.id); }
+      for (const e of ents) { const p = ag.mounts.get(e.id)?.to; if (p && ag.entities.has(p) && ag.seesThing(p)) { (kids.get(p) ?? kids.set(p, []).get(p)!).push(e.id); } else roots.push(e.id); }
       const occupants = new Map<string, string[]>();
       for (const [who, m] of ag.mounts) if (!ag.entities.has(who)) (occupants.get(m.to) ?? occupants.set(m.to, []).get(m.to)!).push(who);
       const line = (e: any) => {
         const c = recordComponents(e);
-        const comps = Object.keys(c).filter((k) => k !== "lock" && k !== "label").map((k) => (k === "motion" || k.startsWith("motion:")) ? `${k}(${c[k]?.type ?? "…"})` : k === "socket" ? `socket(${c.socket?.name ?? ""}: ${socketRole(c)})` : k);
-        return `[${ag.handle(e.id)}]${c.label ? ` "${c.label}"` : ""} ${[e.model ? modelWord(e.model) : "", ...comps].filter(Boolean).join(" · ") || "empty"}${c.lock ? " · 🔒" : ""}${c.hidden ? " · hidden" : ""}`;
+        const comps = Object.keys(c).filter((k) => k !== "lock" && k !== "label" && (ins || perceivedComp(e.id, k))).map((k) => (k === "motion" || k.startsWith("motion:")) ? `${k}(${c[k]?.type ?? "…"})` : k === "socket" ? `socket(${c.socket?.name ?? ""}: ${socketRole(c)})` : k);
+        return `[${ag.handle(e.id)}]${c.label ? ` "${c.label}"` : ""} ${[e.model ? modelWord(e.model) : "", ...comps].filter(Boolean).join(" · ") || "empty"}${c.lock && ins ? " · 🔒" : ""}${c.hidden && ins ? " · hidden" : ""}`;
       };
-      const hit = (e: any) => !q || [e.id, e.model, e.model ? modelWord(e.model) : "", e?.label ?? "", ...Object.keys(recordComponents(e))].join(" ").toLowerCase().includes(q);
+      const hit = (e: any) => !q || [e.id, e.model, e.model ? modelWord(e.model) : "", e?.label ?? "", ...Object.keys(recordComponents(e)).filter((k) => ins || perceivedComp(e.id, k))].join(" ").toLowerCase().includes(q);
       const L: string[] = [];
       const walk = (id: string, depth: number): boolean => {
         const e = ag.entities.get(id) as any; if (!e) return false;
@@ -1259,6 +1266,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
       return text(L.join("\n"));
   },
   blueprints: async (ag, a) => {
+      // a world's blueprints can carry a whole puzzle: inspection (authority/reads.js find)
+      if (!ag.inspects()) return fail("blueprints: a world's blueprints are how its things were made, which takes the inspect permission, which you don't hold here; an owner can give inspect to a role");
       const lib = ag.worldBlueprints();
       const copies: Record<string, string[]> = {};
       const W = foldWorld(ag) as Record<string, any>;
