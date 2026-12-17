@@ -1,6 +1,7 @@
 # Third-party code in this repository
 
-This project is licensed under the AGPL-3.0 (`LICENSE`). Some files carry code
+This project is licensed under the AGPL-3.0 (`LICENSE`), with the content
+exception in `LICENSE-EXCEPTION.md`. Some files carry code
 lifted from other projects under their own, compatible licences; each such
 file keeps the original copyright and licence notice in its header, and is
 listed here.

@@ -93,7 +93,10 @@ worlds to need translating when it does.
 ## License
 
 The engine is AGPL-3.0 ([LICENSE](LICENSE)), as is eidoverse-video, whose
-assets and vegetation code it uses. Everything in `spec/` is CC0
+assets and vegetation code it uses. What you make with the engine is yours:
+worlds, avatars, assets, sandboxed scripts and programs that speak the protocol
+are outside the AGPL, under the content exception in
+[LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md). Everything in `spec/` is CC0
 ([spec/LICENSE](spec/LICENSE)), so anyone may implement the protocol. Code
 taken from other projects is listed in [THIRD-PARTY.md](THIRD-PARTY.md), and
 who made each library asset in `defs/library/credits.json`.
