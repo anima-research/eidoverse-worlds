@@ -256,7 +256,10 @@ export function outputKeeper(limit = 4e6, keep = 2e6) {
   const addPipe = (pipe: string, chunk: string) => {
     const s = (parts.get(pipe) ?? "") + chunk;
     const nl = s.lastIndexOf("\n");
-    if (nl < 0) { parts.set(pipe, s); return; }
+    if (nl < 0) {
+      if (s.length > limit) { parts.delete(pipe); add(s); } else parts.set(pipe, s);
+      return;
+    }
     const rest = s.slice(nl + 1);
     if (rest) parts.set(pipe, rest); else parts.delete(pipe);
     add(s.slice(0, nl + 1));
@@ -273,25 +276,14 @@ export function outputKeeper(limit = 4e6, keep = 2e6) {
   };
 }
 
-const unlockTree = (d: string) => {
-  try {
-    if (fs.lstatSync(d).isSymbolicLink()) return;
-    fs.chmodSync(d, 0o700);
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.isSymbolicLink()) continue;
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) unlockTree(p);
-      else try { fs.chmodSync(p, 0o600); } catch { /* gone */ }
-    }
-  } catch { /* gone */ }
-};
+const unlock = (d: string) => { try { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) unlock(path.join(d, e.name)); } catch { /* gone */ } };
 
-/** Remove a suite or gate scratch directory, tolerating read-only entries (a suite killed mid-test) and transient Windows
+/** Remove a suite or gate scratch directory, tolerating read-only dirs (a suite killed mid-test) and transient Windows
  *  EBUSY/EPERM handle-release windows (Bun's rmSync ignores maxRetries, so retry synchronously via Atomics.wait — works in
  *  process.on("exit") too). */
 export function removeScratch(dir: string, { label = dir, maxRetries = 5, retryDelay = 100 } = {}): boolean {
   try { fs.rmSync(dir, { recursive: true, force: true }); return true; } catch { /* unlock and retry below */ }
-  unlockTree(dir);
+  unlock(dir);
   const nap = new Int32Array(new SharedArrayBuffer(4));
   let lastErr: unknown;
   for (let i = 0; i <= maxRetries; i++) {

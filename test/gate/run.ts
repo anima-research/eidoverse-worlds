@@ -33,6 +33,7 @@ import { killSuiteAsync, killSuiteAtExit, stillRunning, suiteMembersAsync, winJo
 import { findChrome } from "./chrome.ts";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs"; import { createHash } from "node:crypto";
+import { finished } from "node:stream/promises";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE, controlNote, siblingBuiltAt } from "./common.ts";
@@ -305,20 +306,14 @@ async function run(name: string, file: string): Promise<{ code: number | null; s
   const timer = setTimeout(() => { timedOut = true; if (job) return job.kill(); void killGroup(child.pid!, "SIGTERM", { exited: gone }); setTimeout(() => void killGroup(child.pid!, "SIGKILL", { exited: gone }), 5000).unref(); }, timeoutOf(name) * 1000);
   // the watchdog: a suite still alive a minute past its timeout (its kill didn't land) is left behind and named, never waited on
   let stuck = false; let watchdog: ReturnType<typeof setTimeout> | undefined;
-  const [code, signal] = await new Promise<[number | null, string | null]>((res) => { child.on("exit", (c, s) => res([c, s])); child.on("error", (e) => { kept.addPipe("stderr", `spawn failed: ${e.message}\n`); res([null, null]); });
+  const [code, signal] = await new Promise<[number | null, string | null]>((res) => { child.on("exit", (c, s) => res([c, s])); child.on("error", (e) => { kept.addPipe("stderr", `\nspawn failed: ${e.message}\n`); res([null, null]); });
     watchdog = setTimeout(() => { stuck = true; timedOut = true; res([null, null]); }, (timeoutOf(name) + 60) * 1000); });
   clearTimeout(timer); clearTimeout(watchdog);
   // anything the suite started and left running: on Windows what is in its job (whoever's parent has exited since), elsewhere its process group
   const left = !child.pid ? [] : job ? await stillRunning(() => job.members()) : await stillRunning(() => suiteMembersAsync(child.pid!), { ms: process.platform === "win32" ? 1000 : 0 }), leftovers = left.length;
   if (job) { job.kill(); job.close(); currentJob = current = null; }   // closed: nothing may reach for this handle again (a signal during the wait below, a stuck suite's up to 3 s, would have)
   else if (child.pid) await killGroup(child.pid, "SIGKILL", { exited: () => !stuck || gone() });
-  const pipeEnd = (s: NodeJS.ReadableStream) => new Promise((r) => {
-    if ((s as any).readableEnded || (s as any).destroyed) return r(null);
-    const done = () => { clearTimeout(t); s.off("end", done); s.off("close", done); r(null); };
-    const t = setTimeout(done, 3000); t.unref?.();
-    s.once("end", done); s.once("close", done);
-  });
-  await Promise.all([pipeEnd(child.stdout!), pipeEnd(child.stderr!)]);   // the last output on both pipes, once the group is gone
+  await Promise.all([child.stdout!, child.stderr!].map((s) => finished(s, { signal: AbortSignal.timeout(3000) }).catch(() => {})));   // the last output on both pipes, once the group is gone
   kept.flush();
   current = null;
   if (!process.env.PROTOCOL_KEEP) removeScratch(dir, { label: `${name} scratch (${dir})` });

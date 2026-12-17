@@ -178,12 +178,8 @@ async function runWorker(file: string, scale: number): Promise<unknown> {
   let stopped = false;
   const term = setTimeout(() => { stopped = true; try { proc.kill("SIGTERM"); } catch { } }, timeoutMs);
   const kill = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { } }, timeoutMs + graceMs);
-  let exited: boolean;
-  try {
-    exited = await raceTimeout(proc.exited.then(() => true), timeoutMs + 2 * graceMs, false);
-  } finally {
-    clearTimeout(term); clearTimeout(kill);
-  }
+  const exited = await raceTimeout(proc.exited.then(() => true), timeoutMs + 2 * graceMs, false);
+  clearTimeout(term); clearTimeout(kill);
   if (!exited) {
     console.warn(`[check] worker ${proc.pid} for ${file} did not exit after SIGKILL — abandoned`);
     throw new Error("the check timed out");
