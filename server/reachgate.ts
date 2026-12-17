@@ -1,16 +1,21 @@
 import { CONTACT_POINTS } from "../shared/contact.js";
-import { namedPointClass, pointClass } from "../shared/protocol/consent.js";
+import { DEFAULT_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
+import { clampBodyScale } from "../shared/presencewire.js";
 import { normalizeReachTarget, REACH_LIMBS } from "../shared/reachwire.js";
 import { bodyBreakOf, bodyRangeOf } from "../shared/protocol/physconst.js";
 import { worldToBodyLocal } from "../shared/rot.js";
 import type { Client } from "./world.ts";
 
-type Cls = "touch" | "intimate";
+type Cls = "near" | "touch" | "intimate";
 type Hit = { tc: Client; cls: Cls; point: string | null };
 
 const fin3 = (p: unknown): p is number[] => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number" && Number.isFinite(n));
 const bodyLeg = (o: Client) => !o.spectator && (o.surface ?? "world") === "world";
 const sameBody = (c: Client, o: Client) => o === c || (!!c.actorId && o.actorId === c.actorId);
+const spaceLocalOf = (o: Client) => {
+  const m = o.world?.log && o.actorId ? o.world.log.consentSpaceOf(o.actorId) : DEFAULT_SPACE_M;
+  return m / clampBodyScale(o.lastPose?.scale);
+};
 function frameToWorld(pose: any, local: number[]): number[] | null {
   if (!fin3(pose?.p)) return null;
   const p = pose.p as number[], l = local;
@@ -29,7 +34,7 @@ function bodiesAt(c: Client, pt: number[]): Hit[] {
   for (const o of c.world?.clients ?? []) {
     if (!bodyLeg(o) || sameBody(c, o) || !fin3(o.lastPose?.p)) continue;
     const local = worldToBodyLocal(o.lastPose!.p!, pt, o.lastPose);
-    const cls = pointClass([0, 0, 0], local, o.bounds ?? null) as Cls | null;
+    const cls = reachHitClass([0, 0, 0], local, o.bounds ?? null, spaceLocalOf(o)) as Cls | null;
     if (cls) out.push({ tc: o, cls, point: null });
   }
   return out;
@@ -59,17 +64,20 @@ function touched(c: Client, pose: any, t: any): Hit[] | null {
     return [{ tc, cls: np.cls as Cls, point: np.point }];
   }
   if (t.space === undefined) return bodiesAt(c, t.p);
-  if (t.space === "self" || t.space === c.id) { const at = frameToWorld(pose, t.p); return at ? bodiesAt(c, at) : null; }
+  if (t.space === "self" || t.space === c.id) {
+    const at = frameToWorld(pose, t.p);
+    return at ? bodiesAt(c, at) : null;
+  }
   const tc = legNamed(c, t.space); if (!tc) return null;
   if (sameBody(c, tc)) return [];
   const local = worldToBodyLocal([0, 0, 0], t.p, { scale: tc.lastPose?.scale });
-  const cls = pointClass([0, 0, 0], local, tc.bounds ?? null) as Cls | null;
-  const own: Hit[] = cls ? [{ tc, cls, point: null }] : [];
   const at = frameToWorld(tc.lastPose, t.p);
+  const cls = reachHitClass([0, 0, 0], local, tc.bounds ?? null, spaceLocalOf(tc)) as Cls | null;
+  const own: Hit[] = cls ? [{ tc, cls, point: null }] : [];
   return at ? [...own, ...bodiesAt(c, at).filter((h) => h.tc !== tc && !sameBody(tc, h.tc))] : own;
 }
 
-/** Which bodies each valid limb in `pose.reach` currently aims at, using the same target resolution as `gateReach`. */
+/** Which bodies each valid limb in `pose.reach` currently touches (direct body/named hits, excluding `near` keep-away buffers). */
 export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | undefined): Map<string, Hit[]> {
   const out = new Map<string, Hit[]>();
   const bag = pose?.reach as Record<string, any> | null | undefined;
@@ -77,7 +85,7 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
   for (const limb of Object.keys(bag)) {
     if (!REACH_LIMBS.includes(limb)) continue;
     const t = normalizeReachTarget(bag[limb]?.t);
-    const hits = t ? touched(c, pose, t) : null;
+    const hits = t ? touched(c, pose, t)?.filter((h) => h.cls !== "near") : null;
     if (hits?.length) out.set(limb, hits);
   }
   return out;
@@ -108,7 +116,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     let admitted = true;
     for (const h of hits) {
       if (h.tc.actorId && world?.reachBlockedByBarrier?.(c, h.tc.actorId, limb)) { delete bag[limb]; admitted = false; break; }
-      if (rangeRefusal(c, pose.p, h.tc)) { delete bag[limb]; admitted = false; break; }
+      if (h.cls !== "near" && rangeRefusal(c, pose.p, h.tc)) { delete bag[limb]; admitted = false; break; }
       const v = log && c.actorId && h.tc.actorId ? log.reachAdmits(c.actorId, h.tc.actorId, h.cls, { point: h.point, limb, quiet }) : { ok: false };
       if (!v.ok) { delete bag[limb]; admitted = false; break; }
     }
@@ -116,7 +124,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
       if (t!.who !== undefined && hits[0]?.point && bag[limb]?.t && typeof bag[limb].t === "object") {
         bag[limb].t = { ...t, point: hits[0].point };
       }
-      for (const h of hits) if (h.tc.actorId) aimed.add(h.tc.actorId);
+      for (const h of hits) if (h.cls !== "near" && h.tc.actorId) aimed.add(h.tc.actorId);
     }
   }
   if (!Object.keys(bag).length) delete pose.reach;

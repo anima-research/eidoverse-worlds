@@ -10,7 +10,7 @@ import { actorOf as actorIdOf } from "./requestwire.ts";
 import { qNorm } from "../shared/rot.js";
 import { decide as consentDecide, refusalWords, refusalFix } from "../shared/protocol/consent.js";
 import { debugFor, worlds, type World, type Client, authorityNow } from "./world.ts";
-import { stateSampleError } from "../shared/presencewire.js";
+import { stateSampleError, clampBodyScale } from "../shared/presencewire.js";
 import { screenshots } from "./screenshots.ts";
 import * as video from "./videosources.ts";
 import { REMOVED_VERBS } from "../shared/protocol/verbspec.js";
@@ -328,8 +328,10 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     }
     gateReach(c, pose);
     const prevP = c.lastPose?.p;
+    const prevScale = clampBodyScale(c.lastPose?.scale);
     c.lastPose = pose;
     c.world.dirty.set(c.id, pose);
+    if (clampBodyScale(pose.scale) !== prevScale) c.world.regateReaches();
     if (c.world.speechGate && (!prevP || prevP[0] !== pose.p[0] || prevP[1] !== pose.p[1] || prevP[2] !== pose.p[2])) {
       c.world.speechGate.onPoseMoved(c);
     }

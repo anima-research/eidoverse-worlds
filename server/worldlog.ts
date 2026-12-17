@@ -4,6 +4,7 @@ import path from "node:path";
 import { WORLDS_DIR, STATE_CACHE_EVERY, SIM_CHECKPOINT_EVERY, RATE_POLICY, FORK_MAX_BYTES } from "./config.ts";
 import { directoryFor } from "./directory.ts";
 import { mkdirDurable, replaceDurable, syncDir, syncFile, syncTree } from "./durable.ts";
+import { DEFAULT_SPACE_M, spaceOf } from "../shared/protocol/consent.js";
 import { WORK_BUDGET, forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, actIndexOf, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives, inboxSeen } from "../shared/protocol/authority.js";
 import { authorityTime, METER_SCALE } from "./readmeter.ts";
 import { txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
@@ -210,6 +211,11 @@ export class WorldLog {
     if (threw !== null) { console.error(`[world:${this.name}] operator repair ${verb.slice(0, 32)} threw (${o.outcome}):`, threw); return txnRefusal(o); }
     if (r && typeof r === "object") r.txn = o.outcome;
     return r;
+  }
+  /** Wearer-owned personal-space margin in world metres (0 = off, default DEFAULT_SPACE_M). Private to `to`. */
+  consentSpaceOf(to: string): number {
+    if (this.retired) return DEFAULT_SPACE_M;
+    return spaceOf(this.live.presence, to);
   }
   /** The relay's per-packet question for a reach descriptor aimed at another body (authority.js reachAdmits): presence only,
    *  never a request (nothing appended). A refusal it noted goes straight to the reacher's socket. */

@@ -9,7 +9,7 @@ import { CONFIG, bus } from '../base.js';
 import { sendRequest, personName, guests, identities } from '../net.js';
 import { remotes } from '../player/remotes.js';
 import { incomingReaches } from '../player/reachnet.js';
-import { GATES, GATE_WORDS, BLOCK_FOLLOW_WORDS, gate, setGate, listed, listOf, setListed, onConsentChange, onHeldChange } from '../player/consent.js';
+import { GATES, GATE_WORDS, SPACE_WORDS, MAX_SPACE_M, BLOCK_FOLLOW_WORDS, gate, setGate, space, setSpace, listed, listOf, setListed, onConsentChange, onHeldChange } from '../player/consent.js';
 
 /** what people type into the lantern (Ctrl/⌘K) looking for these */
 const FIND = { move: ['consent', 'move', 'carry', 'push', 'shove', 'drag', 'personal space'], touch: ['consent', 'touch', 'hug', 'hold hands', 'pose', 'personal space'] };
@@ -40,6 +40,16 @@ export function initConsentPanel() {
       const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(cb);
       row.append(nm, ctl); body.appendChild(row); boxes[g] = cb;
     }
+    const fmtSpace = (v) => (v <= 0 ? 'off' : `${v.toFixed(2)} m`);
+    const sRow = document.createElement('div'); sRow.className = 'row wide'; sRow.title = SPACE_WORDS.tip;
+    const sNm = document.createElement('span'); sNm.className = 'nm'; sNm.textContent = SPACE_WORDS.label; sNm.title = SPACE_WORDS.tip;
+    const sOut = document.createElement('span'); sOut.dataset.spaceOut = '1'; sOut.textContent = fmtSpace(space());
+    const sIn = document.createElement('input'); sIn.type = 'range'; sIn.min = '0'; sIn.max = String(MAX_SPACE_M); sIn.step = '0.05'; sIn.value = String(space()); sIn.dataset.space = '1'; sIn.title = SPACE_WORDS.tip; sIn.setAttribute('aria-label', SPACE_WORDS.label);
+    sIn.oninput = () => { sOut.textContent = fmtSpace(Number(sIn.value)); };
+    sIn.onchange = () => { const v = Number(sIn.value); sOut.textContent = fmtSpace(v); if (setSpace(v)) flashHint(`${SPACE_WORDS.label}: ${fmtSpace(v)}`); };
+    const sCtl = document.createElement('span'); sCtl.className = 'ctl'; sCtl.append(sIn, ' ', sOut);
+    sRow.append(sNm, sCtl); body.appendChild(sRow);
+    const syncControls = () => { for (const g of GATES) boxes[g].checked = gate(g); const v = space(); sIn.value = String(v); sOut.textContent = fmtSpace(v); };
     const rule = document.createElement('div'); rule.className = 'row wide'; rule.dataset.note = 'rule';
     rule.textContent = "Everyone's switches start like yours; each person opens only their own."; body.appendChild(rule);
     const incoming = document.createElement('div'); incoming.dataset.incoming = '1'; body.appendChild(incoming);
@@ -67,8 +77,8 @@ export function initConsentPanel() {
     paintIncoming(incoming);
     paintLists();
     for (const ev of ['reach', 'touch', 'release']) bus.on(ev, () => paintIncoming(incoming));
-    onConsentChange(() => { for (const g of GATES) boxes[g].checked = gate(g); paintIncoming(incoming); paintLists(); paintTries(tries); });
-    onHeldChange(() => { for (const g of GATES) boxes[g].checked = gate(g); paintIncoming(incoming); paintLists(); paintTries(tries); });
+    onConsentChange(() => { syncControls(); paintIncoming(incoming); paintLists(); paintTries(tries); });
+    onHeldChange(() => { syncControls(); paintIncoming(incoming); paintLists(); paintTries(tries); });
   }, { id: 'body', host: 'settings', keywords: [...new Set([...FIND.move, ...FIND.touch])] });
 }
 

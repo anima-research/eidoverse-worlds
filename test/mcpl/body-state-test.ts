@@ -182,9 +182,9 @@ try {
   const targetSeated = await read(owner, { detail: "all", points: ["hand_r"] });
   check("a reach toward an unevaluated seated body does not claim arrival or return usable targets",
     !targetSeated.ok && targetSeated.reachEvaluation?.rightHand?.ok === false && !targetSeated.contacts?.hand_r?.reachTarget);
-  // Beside the peer, in no body's capsule: the three bodies share the origin, and a point inside them is body-late's to refuse.
-  owner.reaches.set("rightHand", { t: { p: [-.4, 1.2, .1], space: peer.name }, palm: false }); owner.tick();
-  await waitUntil("the relayed reach", () => relayed({ p: [-.4, 1.2, .1], space: peer.name }));
+  // Beside the peer, outside every body's default personal-space bubble (0.30 + 0.35 = 0.65 m): the three bodies share the origin, and a point inside body-late's bubble is body-late's to refuse.
+  owner.reaches.set("rightHand", { t: { p: [-.7, 1.2, .1], space: peer.name }, palm: false }); owner.tick();
+  await waitUntil("the relayed reach", () => relayed({ p: [-.7, 1.2, .1], space: peer.name }));
   check("a point in a seated body's known root frame remains usable without posture geometry",
     (await read(owner, { detail: "all" })).reachEvaluation?.rightHand?.ok === true);
   owner.releaseReach(); peer.clip = "idle"; peer.tick();
