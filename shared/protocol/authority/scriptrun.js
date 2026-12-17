@@ -404,7 +404,7 @@ const SCRIPT_VERBS = {
       if (!st.entities[a.id]?.c[`script:${a.script}`]) refuse("not-found", `${a.id} has no script:${a.script}`, "scripts lists them");
       const { cause: _c, dry: _d, ...ev } = a.test;
       return { ok: true, dry: true, test: activate(w, a.id, a.script, { by: actor, ...ev, dry: true, requester: actor }) }; }
-    if (!all) refuse("rights", "what runs where is how a world was made, which takes the inspect permission (or build)", "an owner can give inspect to a role");
+    if (!all) refuse("rights", "what runs where is how a world was made, which takes the inspect permission", "an owner can give inspect to a role");
     return { ok: true, ...scriptsOf(w, st, a.id, typeof w.sayFloor === "function" ? w.sayFloor(actor) : null, actor) }; },
 };
 export { SCRIPT_VERBS, activate, drainAll, drainHeld, drainScripts, heldEvent, withAuthority };

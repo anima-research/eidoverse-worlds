@@ -33,7 +33,7 @@ const warnings = (...a) => UP.warnings(...a);
  *  (authority.js askerSees), which has already refused any thing they named and can't perceive. */
 const viewerOf = () => ({ all: !CTX.seen });
 /** The refusal for what only those who inspect may read, to a reader who can see the thing. */
-const inspection = (id, what) => ({ ok: false, refused: { code: "rights", reason: `${what} is how a thing was made, which takes the inspect permission (or build)`, fix: `${id ? `look shows what anyone can see of ${id}; ` : ""}an owner can give inspect to a role` } });
+const inspection = (id, what) => ({ ok: false, refused: { code: "rights", reason: `${what} is how a thing was made, which takes the inspect permission`, fix: `${id ? `look shows what anyone can see of ${id}; ` : ""}an owner can give inspect to a role` } });
 const nameIn = (st, id) => objectName(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k), (m) => modelOf(m)?.label ?? null);
 const surfaceSize = (s) => (s.rect ? { size: [r3(2 * s.rect.hx), r3(2 * s.rect.hz)], xAxis: s.rect.u.map(r3) } : { size: [r3(s.max[0] - s.min[0]), r3(s.max[1] - s.min[1])] });
 /** One thing as look and inspect tell it. `st` is the fold as the reader may know it (spatial.js seenAround: for a

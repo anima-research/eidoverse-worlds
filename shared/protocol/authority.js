@@ -161,13 +161,12 @@ UP.readerSees = readerSees;
 /** A person's inbox messages as the inbox verb tells them (perceivedReply): server/worldlog.ts forwardInbox's body-inbox. */
 export function inboxSeen(w, actor, messages) { const sees = readerSees(w, actor);
   return sees ? perceivedReply({ ok: true, messages }, w.state(), sees, w.everIds?.()).messages ?? [] : messages; }
-/** The verbs every success of which needs build (or owner): a reader without inspect (so without build: perceive.js
- *  inspects) is refused `rights` by the dispatch, before anything they named is read, so no answer of these tells them
- *  whether a thing exists, what it holds or how it is made. A reader who inspects is answered by the verb, as before. */
+/** The verbs every success of which needs build (or owner): a reader without inspect (perceive.js inspects) is refused
+ *  `rights` by the dispatch, before anything they named is read, so no answer of these tells them whether a thing exists, what it holds or how it is made. A reader who inspects is answered by the verb, as before. */
 const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt"]);
 /** The one write a reader without inspect may still make, read as usual: a role on @world (grantRoles; @world is the
  *  room, perceived by all), one at a time (a batch is a build verb: its requests are never read for such a reader).
- *  pauseScripts implies inspect, so a pause never gets here. */
+ *  A pause is a set on a thing: a reader without inspect is refused it with the build verbs. */
 const withoutBuild = (verb, a) => (verb === "set" || verb === "delete") && a?.id === "@world" && String(a.component ?? "").startsWith("roles:");
 /** Every thing id a request names in an argument the verb spec types as one, and in expect, for a reader without
  *  inspect: each one they can't perceive is swapped, in `args`, for a fresh id that names nothing, so the verb answers

@@ -1297,9 +1297,9 @@ one projection every reader goes through.
 - **Inspection** is how a thing was made. That is its components as stored, its scripts, hidden and switched-off things,
   edit locks, who made it, and the change history. Inspection takes the `inspect` permission. Where a `can` stores no
   value for it, it reads as `build` there ("Permissions", above), so a world that gave a role `build` before `inspect`
-  existed keeps every right it had; a stored `inspect: false` takes it away even from a role that builds.
-  `pauseScripts` gives it too, since you can't pause what you can't read. Without one of them, you inspect nothing,
-  not even what you placed.
+  existed keeps every right it had; a stored `inspect: false` takes it away from anyone, even a role that builds or
+  pauses scripts. You can't change or pause what you can't read, so without `inspect` you build nothing, pause
+  nothing and inspect nothing, not even what you placed.
 - The basic role has `inspect` off in every world. Builder and up have it on. An owner can turn it on for basic with
   `role-defs.basic.can.inspect`, like any other permission.
 - A component the registry doesn't mark as perceived is inspection, on `@world` too. A namespaced draft is perception

@@ -230,7 +230,7 @@ drive {id, pos, q}                                # steer the hull (a thing with
 consent {…} · body {to, kind, spec?} · reach {who, point} · inbox   # your consent gates and lists; acting on another body (below)
 look · inspect {id} · measure {id} · find {kind, query?} · lint · history · schema {component?} · help {verb?}
                                                   # look and measure are perception (anyone); inspect, lint, blueprints,
-                                                  # scripts and others' history take inspect (or build): PROTOCOL §7
+                                                  # scripts and others' history take inspect: PROTOCOL §7
 create-world {title, text?}                        # refused `exists` in a world that exists; no MCPL tool founds one today
 ```
 

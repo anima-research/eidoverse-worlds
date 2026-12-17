@@ -25,7 +25,7 @@
 //       reads ids by where they stand, never as words; IN16 is noninterference: twin worlds, hidden things named with words
 //       (every string its replies carry), with non-words, or gone, must answer a reader without inspect byte for byte
 //       alike; IN17 keeps each round-6 collision as its own line; IN18 a lock is inspection (one line, as a handler's, and in a socket's words); IN19 the record keeps
-//       the true reason (return-held); IN22 inspect reads as build where unset (roles.js PARENT), a stored false wins
+//       the true reason (return-held); IN22 inspect reads as build where unset (roles.js PARENT), a stored false wins; IN23 no pause without inspect
 //   PL  the basic role (visitor → member → basic, none gone; member and guest reserved; a stored member reads as basic
 //       wherever a stored value is read: the fold, elide, a blueprint update, history; a stored guest is no role, and a
 //       who naming it admits owners only, admits included); W, LW `who` as a role id, {permission} or {roles}, and a lock's words
@@ -111,7 +111,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["picking up names the hidden things resting on it", "protocol/authority/bodyverbs.js", "set ${dependents.map(idSaid).join(\", \")} falling", "set ${dependents.join(\", \")} falling", ["IN16"]],
   ["a refusal names a hidden thing by its label", "protocol/authority/blueprints.js", "if (unseen(id)) return \"something\";", "", ["IN8"]],
   ["text names a hidden thing by its id", "protocol/authority/refuse.js", "const idSaid = (id) => (unseen(String(id)) ? \"something\" : String(id));", "const idSaid = (id) => String(id);", ["IN8", "IN16"]],
-  ["pauseScripts doesn't inspect", "protocol/perceive.js", " || eff?.can?.pauseScripts === true;", ";", ["M11"]],
+  ["pauseScripts inspects", "protocol/perceive.js", "export const inspects = (eff) => eff?.can?.inspect === true;", "export const inspects = (eff) => eff?.can?.inspect === true || eff?.can?.pauseScripts === true;", ["IN23"]],
   ["undo judges an act's writes before the reader's gate", "protocol/authority/undo.js", "  if (CTX.seen) { const r = result(target.seq)", "  if (false) { const r = result(target.seq)", ["IN12"]],
   ["undo: a use of a thing the reader can't perceive", "protocol/authority/undo.js", " && CTX.seen(id) && ops.every(", " && ops.every(", ["IN12"]],
   ["undo: a use whose writes reached other things", "protocol/authority/undo.js", "ops.every((o) => o.id === id && o.comp !== undefined && perceivedComp(id, o.comp) && !places(o.op, o.comp));", "true;", ["IN12"]],
@@ -126,8 +126,8 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a thing hidden in your hand is out of reach", "protocol/authority.js", " || w.presence?.holds?.[id]?.by === actor;", ";", ["IN11"]],
   ["hint: false ignored", "protocol/perceive.js", "if (!isObj(h) || h.hint === false) continue;", "if (!isObj(h)) continue;", ["IN3"]],
   ["use without an action may pick a secret one", "protocol/authority/use.js", ".canDo.filter((x) => told().includes(x)) : offers;", ".canDo : offers;", ["IN3"]],
-  ["the inspect permission itself ignored (only build reads)", "protocol/perceive.js", "eff?.can?.inspect === true || eff?.can?.pauseScripts", "eff?.can?.build === true || eff?.can?.pauseScripts", ["IN4", "IN22"]],
-  ["a stored inspect: false loses to build", "protocol/perceive.js", "eff?.can?.inspect === true || eff?.can?.pauseScripts", "eff?.can?.inspect === true || eff?.can?.build === true || eff?.can?.pauseScripts", ["IN22"]],
+  ["the inspect permission itself ignored (only build reads)", "protocol/perceive.js", "export const inspects = (eff) => eff?.can?.inspect === true;", "export const inspects = (eff) => eff?.can?.build === true;", ["IN4", "IN22"]],
+  ["a stored inspect: false loses to build", "protocol/perceive.js", "export const inspects = (eff) => eff?.can?.inspect === true;", "export const inspects = (eff) => eff?.can?.inspect === true || eff?.can?.build === true;", ["IN22"]],
   ["a split permission ignores its parent", "protocol/roles.js", "if (!Object.hasOwn(out, k) && Object.hasOwn(out, p)) out[k] = out[p];", "if (false) out[k] = out[p];", ["IN5", "IN22"]],
   ["build needs inspect (a stored role's build dropped)", "protocol/roles.js", "[\"build\", \"make things, and change or delete what you made; shape the ground; publish the world's blueprints\", []],", "[\"build\", \"make things, and change or delete what you made; shape the ground; publish the world's blueprints\", [\"inspect\"]],", ["IN5"]],
   ["lint open to all", "protocol/authority/reads.js", "    if (!viewerOf().all) return inspection(a.id, \"lint\");\n", "", ["IN6"]],
@@ -893,6 +893,16 @@ const cases: Case[] = [
       && o.give === "ok" && o.ann.i === true && o.ann.build === false && o.ann.trap === "ok" && o.before === "ok"
       && o.off === "ok" && o.bobI === false && o.bobBuild === true && o.bobPerm === false && o.after === "not-found" && o.bobLook === false && o.moI === true
       && o.panelAfter.builder === false && o.panelAfter.moderator === true },
+  { id: "IN23", what: "inspect is the one rule for pausing too (perceive.js inspects reads only the resolved inspect): a moderator whose world stores moderator.can.inspect: false is refused a pause of a builder's script, and a warden holding pauseScripts with no inspect inspects nothing and is refused the same pause; the script runs on", run(s) { cast(s);
+      s.call("bob", "create", { id: "b", model: "crate", place: { at: [0, 0] } });
+      const up = s.call("bob", "upload", { text: "export default (world, e) => { world.set('self', 'label', 'x'); }" });
+      set(s, "bob", "script:a", { src: up.src, scope: { ids: "self", comps: ["label"] }, on: ["use"] }, "b");
+      set(s, "olive", "role-defs", { moderator: { can: { inspect: false } }, warden: { name: "Warden", rank: 150, can: { pauseScripts: true } } }); role(s, "wa", { role: "warden" });
+      const pause = (who: string) => code(s.call(who, "set", { id: "b", component: "script:a", value: { ...s.w().state().entities.b.c["script:a"], paused: true } }));
+      const mo = eff(s, "mo"), wa = eff(s, "wa");
+      return { moPause: mo?.can?.pauseScripts, moI: P.inspects(mo), mo: pause("mo"), waPause: wa?.can?.pauseScripts, waI: P.inspects(wa), wa: pause("wa"),
+        paused: s.w().state().entities.b.c["script:a"]?.paused === true }; },
+    good: (o) => o.moPause === true && o.moI === false && o.mo === "rights" && o.waPause === true && o.waI === false && o.wa === "rights" && o.paused === false },
   { id: "B1", what: "(recut B1) no `role` variable compared to a built-in role name outside shared/protocol/roles.js, in shared/ server/ client/ mcpl/ (a roleOf(...) === \"owner\" call isn't checked)", run() {
       const hits: string[] = []; const RX = /\brole\s*[!=]==?\s*["'](owner|builder|moderator|basic|member|visitor|none)["']|["'](owner|builder|moderator|basic|member|visitor)["']\s*[!=]==?\s*[\w.?]*role\b|\[[^\]]*["'](builder|owner)["'][^\]]*\]\.includes\([\w.?]*role\)/;
       const walk = (d: string) => { for (const e of fs.readdirSync(TREE + d, { withFileTypes: true })) { const rel = d + "/" + e.name;
@@ -1153,8 +1163,8 @@ const cases: Case[] = [
       return { mute: show(s.call("mo", "mute", { who: "guest-9", minutes: 5 })), rank: eff(s, "guest-9")?.rank, bob: code(s.call("bob", "kick", { who: "guest-9" })) }; },
     good: (o) => o.mute === "ok" && o.rank === 100 && o.bob === "rights" },
 
-  { id: "M11", what: "pauseScripts alone (a warden at 150 with nothing else) pauses a builder's script, not an owner's; pausing needs the script, so the warden inspects, and keeps the rights they had: a batch of pauses, undoing their pause", run(s) { cast(s);
-      set(s, "olive", "role-defs", { warden: { name: "Warden", rank: 150, can: { pauseScripts: true } } }); role(s, "wa", { role: "warden" });
+  { id: "M11", what: "pauseScripts with inspect (a warden at 150 with nothing else) pauses a builder's script, not an owner's; pausing needs the script, so the warden needs inspect (IN23: without it, no pause), and keeps the rights they had: a batch of pauses, undoing their pause", run(s) { cast(s);
+      set(s, "olive", "role-defs", { warden: { name: "Warden", rank: 150, can: { pauseScripts: true, inspect: true } } }); role(s, "wa", { role: "warden" });
       const inst = (who: string, id: string) => { s.call(who, "create", { id, model: "crate", place: { at: [id === "b" ? 0 : 3, 0] } });
         const up = s.call(who, "upload", { text: "export default (world, e) => { world.set('self', 'label', 'x'); }" });
         set(s, who, "script:a", { src: up.src, scope: { ids: "self", comps: ["label"] }, on: ["use"] }, id); };

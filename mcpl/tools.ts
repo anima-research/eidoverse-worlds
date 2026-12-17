@@ -1178,7 +1178,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const rec = ag.foldRecord(id) as any;
       if (!rec || !ag.seesThing(id)) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
       // how a thing is made (its components, scripts, provenance) is the inspect permission's (perceive.js); look is perception
-      if (!ag.inspects()) return fail(`inspect: how a thing is made takes the inspect permission (or build), which you don't hold here; look() shows what anyone can see of [${ag.handle(id)}], and an owner can give inspect to a role`);
+      if (!ag.inspects()) return fail(`inspect: how a thing is made takes the inspect permission, which you don't hold here; look() shows what anyone can see of [${ag.handle(id)}], and an owner can give inspect to a role`);
       const world = foldWorld(ag);
       const schema = inspectSchema(rec, id, { world, box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });
       if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
