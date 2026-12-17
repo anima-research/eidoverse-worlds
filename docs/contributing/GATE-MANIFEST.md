@@ -164,7 +164,7 @@ Linux and, where there is no `/proc`, by whether the process ever took the job (
 `.github/workflows/protocol-gate.yml` runs the whole gate on all three OSes on every PR and on pushes to `main` and
 the protocol PR's own branch, and each run uploads a receipt (`--receipt <file>`): the head (on a pull_request run, GitHub's merge of the PR
 into its base), whether the tree was dirty, OS, runtimes, the asset library's head, every suite's result and a hash of its
-output, `optional` and `flaky` tallies, `runAttempt` (from `GITHUB_RUN_ATTEMPT` on CI, so a manual rerun leaves a trace), and one hash over all of them; on a pull_request run, also the PR's own head (`prHead`) and the merge's parents
+output, `optional` and `flaky` tallies, `runAttempt` (from `GITHUB_RUN_ATTEMPT` on CI, so a manual rerun leaves a trace in the receipt and on the PR checks page; `overwrite: true` replaces the prior attempt's shard receipt artifact, so the attempt-1 job log in GitHub Actions holds what failed), and one hash over all of them; on a pull_request run, also the PR's own head (`prHead`) and the merge's parents
 (`mergeOf`), in each shard's receipt and in the merged `gate-receipt-<os>.json`. That receipt, not a sentence in a PR
 comment, is the evidence of a pass.
 

@@ -189,13 +189,13 @@ process.exit(0);
   if (res.inWindow && tries > 1) flaky("at-exit", "run-client settled before SIGINT", tries);
   ok(res.inWindow && !!res.member && !res.alive, "run-client's Ctrl+C in a file's output grace kills its group's member: the leader had exited, the member still held the pipes (POSIX)", { ...res, tries });
 }
-{ // B-109 Ruling 7: a file that fails beside others and passes on run-client's lone diagnostic re-run is reported FLAKY and STILL exits 1
+{ // B-109 Ruling 7: a file that fails beside others and passes on run-client's lone diagnostic re-run is reported RED-BESIDE-OTHERS and STILL exits 1
   const fd = path.join(root, "flaky-exit"), marker = path.join(root, "flaky-once.flag"); fs.mkdirSync(fd);
   fs.writeFileSync(path.join(fd, "flaky-once-test.ts"), `import fs from "node:fs"; const f = ${JSON.stringify(marker)}; if (!fs.existsSync(f)) { fs.writeFileSync(f, "1"); process.exit(1); } console.log("ok alone"); process.exit(0);\n`);
   const rf = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", fd, "--jobs", "2", "--timeout", "15"],
     { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 30_000 });
   const outf = rf.stdout.toString() + rf.stderr.toString();
-  ok(rf.exitCode === 1 && /^FLAKY \S*flaky-once-test\.ts: red beside others .*, 2 attempts$/m.test(outf) && /red only beside others \(pass alone\): 1/.test(outf),
-    "run-client's diagnostic lone re-run prints FLAKY and still exits 1 (never hides a parallel failure behind exit 0)", { exitCode: rf.exitCode, out: outf.slice(-500) });
+  ok(rf.exitCode === 1 && /^RED-BESIDE-OTHERS \S*flaky-once-test\.ts: red beside others .*, 2 attempts$/m.test(outf) && /red only beside others \(pass alone\): 1/.test(outf),
+    "run-client's diagnostic lone re-run prints RED-BESIDE-OTHERS and still exits 1 (never hides a parallel failure behind exit 0)", { exitCode: rf.exitCode, out: outf.slice(-500) });
 }
 done();

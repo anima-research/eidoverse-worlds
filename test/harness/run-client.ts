@@ -172,15 +172,15 @@ const browserQ = todo.filter(launchesBrowser), otherQ = todo.filter((f) => !brow
 const browserSet = new Set(browserQ);   // the lane drains browserQ; the report reads this (bot #412)
 const lane = async (q: string[]) => { while (q.length) {
     const f = q.shift()!; const r = await run(f); results.push(r);
-    const mark = { pass: "ok   ", loaded: "ok   ", red: "RED  ", dead: "DEAD ", timeout: "SLOW ", env: "ENV  ", skip: "skip ", flaky: "FLAKY" }[r.kind];
+    const mark = { pass: "ok   ", loaded: "ok   ", red: "RED  ", dead: "DEAD ", timeout: "SLOW ", env: "ENV  ", skip: "skip ", flaky: "RED-BESIDE-OTHERS" }[r.kind];
     console.log(`${mark} ${rel(f)}${browserSet.has(f) ? " [browser, alone]" : ""}${r.why ? `  — ${r.why}` : ""}${r.kind === "red" && r.tail ? `\n        ${r.tail.replace(/\n/g, "\n        ")}` : ""}`);
   } };
 await Promise.all([lane(browserQ), ...Array.from({ length: Math.max(1, JOBS - (browserQ.length ? 1 : 0)) }, () => lane(otherQ))]);
 
-// diagnostic re-run alone when running in parallel: a file that failed beside others and passed alone is reported FLAKY and still fails the run
+// diagnostic re-run alone when running in parallel: a file that failed beside others and passed alone is reported RED-BESIDE-OTHERS and still fails the run
 if (!importOnly && JOBS > 1) for (const r of results.filter((x) => x.kind === "red" || x.kind === "timeout")) {
   const again = await run(r.file);
-  if (again.kind === "pass") { r.kind = "flaky"; r.why = `red beside others (${r.why}), passes alone`; console.log(`FLAKY ${rel(r.file)}: ${r.why}, 2 attempts`); }
+  if (again.kind === "pass") { r.kind = "flaky"; r.why = `red beside others (${r.why}), passes alone`; console.log(`RED-BESIDE-OTHERS ${rel(r.file)}: ${r.why}, 2 attempts`); }
 }
 
 const by = (k: Res["kind"]) => results.filter((r) => r.kind === k).map((r) => rel(r.file)).sort();

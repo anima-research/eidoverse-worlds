@@ -69,9 +69,10 @@ Retries:
 - **In-row retries** are allowed only inside the row itself, and must meet all four rules: (1) name the cause in the
   row, (2) use a mechanical "inconclusive" predicate proving the attempt said nothing about the product (a wrong product
   answer is never retried), (3) stay bounded (at most 3 attempts by default), and (4) print
-  `FLAKY <row>: <cause>, <n> attempts` whenever a retry ran and recovered (`suite().flaky(...)` or `flakyLine(...)` in
-  `test/gate/suite.ts`). `test/gate/run.ts` collects `FLAKY` lines into the tally and receipt, `merge-receipts.ts`
-  carries them across shards, and `--strict-flaky` (`GATE_STRICT_FLAKY=1`) fails the gate on any `FLAKY` line.
+  `FLAKY <row>: <cause>, <n> attempts` whenever a retry ran and reached a conclusive attempt (prefer `suite().retry(...)`
+  for new sites, or `suite().flaky(...)` / `flakyLine(...)` in `test/gate/suite.ts`). `test/gate/run.ts` collects `FLAKY`
+  lines into the tally and receipt, `merge-receipts.ts` carries them across shards (and annotates reruns/retries on CI),
+  and `--strict-flaky` (`GATE_STRICT_FLAKY=1`) fails the gate on any `FLAKY` line.
 
 The description:
 10. **State the test budget:** suites added and removed, gate seconds added (time the new or changed suites

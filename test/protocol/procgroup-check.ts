@@ -445,7 +445,13 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     };
     const flakySuite = p("test", "shared", "flaky-demo-test.ts"), fRec1 = path.join(tmp, "r1.json"), fRec2 = path.join(tmp, "r2.json");
     fs.mkdirSync(path.dirname(path.join(tmp, flakySuite)), { recursive: true });
-    fs.writeFileSync(path.join(tmp, flakySuite), `console.log("FLAKY F1: starved, 2 attempts");\nconsole.log("FLAKY F1: starved again, 3 attempts");\nconsole.log("[flaky-demo] 1 passed, 0 failed");\n`);
+    fs.writeFileSync(path.join(tmp, flakySuite), `import { suite } from "../gate/suite.ts";
+const S = suite("flaky-demo");
+const r = await S.retry("F1", "starved", { max: 3, inconclusive: (n) => n < 2 }, (a) => a);
+S.flaky("F1", "starved again", 3);
+S.ok(r === 2, "F1 recovered on attempt 2");
+S.done();
+`);
     const rNormal = callTmp(["flaky-demo", "--receipt", fRec1], { GITHUB_RUN_ATTEMPT: "2", GATE_STRICT_FLAKY: undefined });
     const rStrictFlag = callTmp(["flaky-demo", "--strict-flaky", "--receipt", fRec2], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: undefined });
     const rStrictEnv = callTmp(["flaky-demo"], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: "1" });
@@ -473,7 +479,7 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   const gotNM = Object.fromEntries(Object.entries(nearMiss).map(([k, r]) => [k, refused(r) ? "refused" : r]));
   check("PG31b near-miss and misplaced gate comments across the whole file (case mismatch, missing colon, block comment, and // gate: below line 20) are all refused loudly",
     Object.keys(nearMiss).length === 4 && Object.values(nearMiss).every(refused), gotNM);
-  check("PG44 run.ts collects FLAKY lines into tally+receipt (keeping duplicates under #2), records GITHUB_RUN_ATTEMPT (and prints rerun when > 1), and fails on --strict-flaky or GATE_STRICT_FLAKY=1",
+  check("PG44 run.ts collects FLAKY lines emitted via suite().flaky / suite().retry into tally+receipt (keeping duplicates under #2), records GITHUB_RUN_ATTEMPT (and prints rerun when > 1), and fails on --strict-flaky or GATE_STRICT_FLAKY=1",
     flakyRun?.normal?.status === 0 && /attempt\s+2 \(rerun/.test(flakyRun.normal.out) && /flaky, retried: 2/.test(flakyRun.normal.out)
       && flakyRun.normal.rec?.runAttempt === 2 && flakyRun.normal.rec?.flaky?.["flaky-demo/F1"] === "starved, 2 attempts" && flakyRun.normal.rec?.flaky?.["flaky-demo/F1#2"] === "starved again, 3 attempts"
       && flakyRun?.strictFlag?.status === 1 && flakyRun.strictFlag.rec?.verdict === "FAILED" && flakyRun.strictFlag.rec?.runAttempt === null

@@ -26,6 +26,19 @@ console.log(`  optional, not run: ${opt.length}${opt.length ? "" : " (none)"}`);
 const flk = Object.entries(merged.flaky);
 console.log(`  flaky, retried: ${flk.length}${flk.length ? "" : " (none)"}`); for (const [k, v] of flk) console.log(`          ${k}: ${v}`);
 const reruns = merged.shards.filter((s) => typeof s.runAttempt === "number" && s.runAttempt > 1);
-if (reruns.length) console.log(`  rerun: ${reruns.map((s) => `shard ${s.index}/${s.of} (attempt ${s.runAttempt})`).join(", ")}`);
+const rerunList = reruns.map((s) => `shard ${s.index}/${s.of} (attempt ${s.runAttempt})`).join(", ");
+if (reruns.length) console.log(`  rerun: ${rerunList}`);
+if (process.env.GITHUB_ACTIONS === "true") {
+  if (reruns.length) console.log(`::warning title=gate rerun::${rerunList}`);
+  if (flk.length) console.log(`::warning title=flaky retries::${flk.length} retried row(s): ${flk.map(([k, v]) => `${k} (${v})`).join("; ")}`);
+}
+const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+if (summaryFile && (reruns.length || flk.length)) {
+  const lines = [
+    ...(reruns.length ? [`- **Gate rerun:** ${rerunList}`] : []),
+    ...(flk.length ? [`- **Flaky retries (${flk.length}):** ${flk.map(([k, v]) => `\`${k}\` (${v})`).join(", ")}`] : []),
+  ];
+  fs.appendFileSync(summaryFile, lines.join("\n") + "\n");
+}
 console.log(`protocol gate (${of} shards merged): ${problems.length ? `FAILED (${problems.length} problem(s))` : "PASS"}; receipt: ${out}`);
 process.exit(problems.length ? 1 : 0);

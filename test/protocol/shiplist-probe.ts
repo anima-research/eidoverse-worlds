@@ -154,7 +154,7 @@ try {
     await waitFor(`import('/lib/realize/openable.js').then((o) => (o.openableState('gate')?.f ?? 0) === 0)`, 8000);
   }
   const d3Ok = moving.length >= 5 && drawnMid >= 3 && rest && first && rest[0] - first[0] >= 600 && last[1] === 1 && Math.abs(last[3] - Math.PI / 2) < 0.02;
-  if (d3Ok && tries > 1) console.log(flakyLine("D3", "frame-starved during gate swing", tries));
+  if (tries > 1 && !why.startsWith("starved")) console.log(flakyLine("D3", "frame-starved during gate swing", tries));
   check("D3 it swings, drawn: part-way for a while (the gate itself drawn between shut and open), then at rest a quarter turn from where it stood",
     d3Ok,
     { why, tries, n: samp.length, framesInSwing, moving: moving.length, drawnMid, swingMs: rest && first ? rest[0] - first[0] : null, last, some: moving.slice(0, 4) });

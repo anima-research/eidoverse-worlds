@@ -128,14 +128,18 @@ Bun.serve({ port: Number(process.env.PORT), hostname: '127.0.0.1', fetch: () => 
     try {
       const s1 = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ nonce: 'squatter' }) });
       held.push(s1);
+      const flakyLines: string[] = [];
       const c = await ownedChild({
         entry, name: 'echo', startMs: 10_000,
         ports: [s1.port, freePort(9300)],
         env: (port, nonce) => ({ ...process.env, PORT: String(port), NONCE: nonce, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }),
         healthy: async (port, nonce, proc) => { if (!kids.includes(proc)) kids.push(proc); return probe(port, nonce); },
+        onFlaky: (line) => flakyLines.push(line),
       });
       const leaked1 = kids.filter((k) => k !== c.proc && k.exitCode == null && k.signalCode == null).length;
-      check('ownedChild: a squatter on port 1 is retried on port 2 with no leaked child', c.port !== s1.port && leaked1 === 0, JSON.stringify({ port: c.port, squatted: s1.port, leaked1 }));
+      check('ownedChild: a squatter on port 1 is retried on port 2 with no leaked child and reports FLAKY',
+        c.port !== s1.port && leaked1 === 0 && flakyLines.length === 1 && flakyLines[0] === 'FLAKY port:echo: port squatted, 2 attempts',
+        JSON.stringify({ port: c.port, squatted: s1.port, leaked1, flakyLines }));
       await c.close();
       const s3 = [0, 1, 2].map(() => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('<html>not json</html>') }));
       held.push(...s3);

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, appendFileSync, readFileSync, renameSync } from "n
 import { tmpdir, loadavg, cpus, constants as osConstants } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
-import { suite } from "../gate/suite.ts";
+import { suite, flakyLine } from "../gate/suite.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
 import { idAliases } from "./idalias.ts";
 import { tryUntil, until, WAIT_SCALE } from "../gate/wait.ts";
@@ -147,6 +147,8 @@ export async function ownedChild(opts: {
   logPrefix?: string;
   rotateLogs?: boolean;
   onLine?: (line: string) => void;
+  /** Sink for countable FLAKY lines when a port-squat retry recovers (defaults to console.log; tests override to assert without polluting the gate tally). */
+  onFlaky?: (line: string) => void;
 }): Promise<OwnedChild> {
   const attempts = opts.attempts ?? (opts.port != null ? 1 : opts.ports?.length || 3);
   const startMs = opts.startMs ?? 15_000;
@@ -224,6 +226,7 @@ export async function ownedChild(opts: {
       const why = proc.exitCode != null ? `${label} exited ${proc.exitCode} before readiness` : `${label} never came up on :${port}`;
       throw Object.assign(new Error(tail ? `${why}\n${tail}` : why), { port, proc, nonce, logPath, errPath });
     }
+    if (attempt > 1) (opts.onFlaky ?? console.log)(flakyLine(`port:${label}`, "port squatted", attempt));
     return { port, proc, nonce, logPath, errPath, log: readLog, stderr: readErr, close };
   }
 }

@@ -60,10 +60,20 @@ export function suite(tag: string, o: Opts = {}) {
   };
   /** A row this host can't observe, said as the gate's `OPTIONAL <id>: <why>` line (run.ts lists them): accounted for, never counted. */
   const optional = (id: string, why: string): void => { if (!activeRuns(id)) return; seen.add(id); console.log(`OPTIONAL ${id}: ${why}`); };
-  /** An in-row retry ran after a named inconclusive attempt: printed as `FLAKY <id>: <cause>, <n> attempts` for run.ts to tally. */
-  const flaky = (id: string, cause: string, attempts: number): void => { if (!activeRuns(id)) return; console.log(flakyLine(id, cause, attempts)); };
+  /** An in-row retry ran after a named inconclusive attempt: always printed as `FLAKY <id>: <cause>, <n> attempts` for run.ts to tally. */
+  const flaky = (id: string, cause: string, attempts: number): void => { console.log(flakyLine(id, cause, attempts)); };
+  /** Run `fn(attempt)` up to `max` times (default 3) while `inconclusive(r)` holds; prints `FLAKY` when a retry reaches a conclusive attempt. */
+  const retry = async <T>(id: string, cause: string, opts: { max?: number; inconclusive: (r: T) => boolean }, fn: (attempt: number) => T | Promise<T>): Promise<T> => {
+    const max = opts.max ?? 3;
+    let res!: T;
+    for (let attempt = 1; attempt <= max; attempt++) {
+      res = await fn(attempt);
+      if (!opts.inconclusive(res)) { if (attempt > 1) flaky(id, cause, attempt); return res; }
+    }
+    return res;
+  };
   return {
-    ok, optional, flaky,
+    ok, optional, flaky, retry,
     check: (what: string, cond: unknown, detail?: unknown): void => ok(cond, what, detail),
     na,
     /** `file`'s POSIX mode is `want`; not applicable where there are no modes (NO_MODES). */
