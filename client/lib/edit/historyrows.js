@@ -1,12 +1,11 @@
 import { phraseOf } from '../../../shared/credits.js';
 export function worldHistoryRows(entries, nameOf) {
   return entries.filter((e) => e.kind === 'request').reverse().map((e) => {
-    const refused = e.body?.refused?.code ?? null, who = nameOf(e.actor);
+    const who = nameOf(e.actor);
     const verb = e.verb === 'imported' && typeof e.body?.verb === 'string' ? e.body.verb : e.verb;
     const changed = [e.body?.args?.component].filter(Boolean), target = e.body?.args?.id ?? null;
     const what = `${verb}${target ? ` ${target}` : ''}${changed.length ? ` · ${changed.join(', ')}` : ''}`;
-    return { seq: e.seq, by: e.actor, who, verb, changed, target, ts: e.ts ?? null, refused,
-      text: refused ? `${who} tried ${what} — refused (${refused}); nothing changed` : `${who} · ${what}` };
+    return { seq: e.seq, by: e.actor, who, verb, changed, target, ts: e.ts ?? null, text: `${who} · ${what}` };
   });
 }
 
@@ -17,10 +16,10 @@ export function historyView(list, nameOf, { mode = 'time', who = null } = {}) {
   if (mode === 'person') return { mode, rows: rows.filter((r) => r.by === who) };
   if (mode === 'top' || mode === 'person-list') {
     const people = new Map();
-    for (const r of rows) { const p = people.get(r.by) ?? { by: r.by, who: r.who ?? nameOf(r.by), deeds: 0, tried: 0, last: r.ts ?? null, did: [] };
-      if (r.refused) p.tried++; else { p.deeds++;
-        for (const c of r.changed?.length ? r.changed : [null]) { const what = c === '(created)' ? 'made it' : c === '(deleted)' ? 'took it away' : c ? phraseOf({ op: 'set', comp: c }) : r.verb;
-          if (!p.did.includes(what)) p.did.push(what); } }
+    for (const r of rows) { const p = people.get(r.by) ?? { by: r.by, who: r.who ?? nameOf(r.by), deeds: 0, last: r.ts ?? null, did: [] };
+      p.deeds++;
+      for (const c of r.changed?.length ? r.changed : [null]) { const what = c === '(created)' ? 'made it' : c === '(deleted)' ? 'took it away' : c ? phraseOf({ op: 'set', comp: c }) : r.verb;
+        if (!p.did.includes(what)) p.did.push(what); }
       people.set(r.by, p); }
     return { mode, rows, people: [...people.values()].sort((a, b) => b.deeds - a.deeds || String(a.who).localeCompare(String(b.who))) };
   }

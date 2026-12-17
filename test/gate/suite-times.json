@@ -502,7 +502,9 @@
   "splash": 0.1,
   "water-cross": 140.3,
   "water-import": 0.9,
-  "water-preview": 1.1
+  "water-preview": 1.1,
+  "perceive": 8,
+  "perceive-mutants": 74
  },
  "darwin": {
   "actionbar": 2,
@@ -1006,7 +1008,9 @@
   "splash": 0.1,
   "water-cross": 68.5,
   "water-import": 1.1,
-  "water-preview": 0.9
+  "water-preview": 0.9,
+  "perceive": 8,
+  "perceive-mutants": 74
  },
  "win32": {
   "actionbar": 2,
@@ -1510,6 +1514,8 @@
   "splash": 0.2,
   "water-cross": 15.9,
   "water-import": 1.9,
-  "water-preview": 1.5
+  "water-preview": 1.5,
+  "perceive": 8,
+  "perceive-mutants": 74
  }
 }

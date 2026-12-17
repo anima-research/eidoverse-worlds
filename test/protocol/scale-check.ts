@@ -73,7 +73,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["look walks the children map", "shared/protocol/authority/reads.js", "for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };", "for (const k of Object.keys(st.entities).filter((x) => st.entities[x].c.parent?.to === id)) tree(k, fold ? d : d + 1, n + 1); };", ["S4"]],
   ["capacity.entities", "shared/protocol/authority/capacity.js", "if (after > before && after > cap.entities) refuse(\"full\"", "if (false) refuse(\"full\"", ["C1", "C2"]],
   ["capacity.guestEntities, all guests together", "shared/protocol/authority/capacity.js", "if (made <= gone || g - gone + made <= cap.guestEntities) return;", "return;", ["C3", "C3b"]],
-  ["a refused move is never logged", "shared/protocol/authority.js", [["    if (verb === \"move\") return;", "    if (verb === \"move\" && args?.teleport !== true && w.presence.bodies[actor]) return;"], ["const PRESENCE_VERBS = new Set([\"move\", \"drive\",", "const PRESENCE_VERBS = new Set([\"drive\","]], "", ["I1"]],
+  ["a refused move is never logged", "shared/protocol/authority.js", [["    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(actEntry(w, actor, verb, { refused: { code } }));\n"], ["const PRESENCE_VERBS = new Set([\"move\", \"drive\",", "const PRESENCE_VERBS = new Set([\"drive\","]], "", ["I1"]],
   ["solids: an enclosed cell is solid", "server/solids.ts", "const solid = (c: number) => occ[c] === 1 || out[c] === 0;", "const solid = (c: number) => occ[c] === 1;", ["I3"]],
   ["solids: cells merge only where their bounds line up", "server/solids.ts", "while (i1 + 1 < nx && free(i1 + 1, j, k) && same(idx(i1 + 1, j, k), s0, 1) && same(idx(i1 + 1, j, k), s0, 2)) i1++;", "while (i1 + 1 < nx && free(i1 + 1, j, k)) i1++;", ["I2"]],
   ["the catalogue measures solids", "server/modelcatalogue.ts", "...(sum!.solids ? { solids: sum!.solids } : {})", "", ["I4"]],
@@ -224,7 +224,7 @@ function scaleCase(n: number, count = false) {
     const op = (k: string, f: () => any) => keep(k, run(f));
     op("delete", () => s.call("olive", "delete", { id: "base-0" }));
     op("step", () => { const at = s.w().presence.bodies.vic.at; return s.call("vic", "move", { to: [at[0], 0, at[2] < 2 ? 4.4 : 0.9] }, 1000); });
-    op("check", () => s.call("vic", "lint", {}));
+    op("check", () => s.call("bob", "lint", {}));
     op("place", () => s.call("bob", "place", { id: "c-7", on: "big", dry: true }));
     op("placeVisitor", () => s.call("vic", "place", { id: "c-7", on: "big" }));
     op("look", () => s.call("vic", "look", {}));
@@ -286,13 +286,13 @@ const cases: Case[] = [
     good: (o) => scaleGood(o) && !!o.work && Object.keys(S3_CEIL).every((k) => within(o.work[k], S3_CEIL[k])) },
 
   // ---------------- Q: the gates in front of the work ----------------
-  { id: "Q1", what: "a basic-role participant's place onto a table scaled 1000× is refused (rights) before any search, and still recorded as an attempt", run(s) { cast(s);
+  { id: "Q1", what: "a basic-role participant's place onto a table scaled 1000× is refused (rights) before any search, and appends nothing", run(s) { cast(s);
       s.call("olive", "create", { id: "big", model: "table", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });   // nothing on it is free
       s.call("olive", "create", { id: "mug", model: "crate", components: { transform: T0([2, 0, 600]) } });
       const n0 = s.w().entries.length; const x = timed(() => s.call("vic", "place", { id: "mug", on: "big" }));
-      return { code: code(x.r), ms: r1(x.ms), units: x.units, bound: BACKSTOP_MS, logged: s.w().entries.slice(n0).filter((e: any) => e.kind === "request" && e.body?.refused?.code === "rights").length }; },
-    good: (o) => o.code === "rights" && o.units === 0 && o.ms <= o.bound && o.logged === 1 },
+      return { code: code(x.r), ms: r1(x.ms), units: x.units, bound: BACKSTOP_MS, logged: s.w().entries.length - n0 }; },
+    good: (o) => o.code === "rights" && o.units === 0 && o.ms <= o.bound && o.logged === 0 },
   { id: "Q2", what: "a builder's place onto a 1000× table with nothing free on it ends inside the work budget: refused too-costly, saying why", run(s) { cast(s);
       s.call("olive", "create", { id: "big", model: "table", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });
@@ -304,7 +304,7 @@ const cases: Case[] = [
       s.call("olive", "create", { id: "plinth", model: "crate", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       const mk = s.call("olive", "create", { id: "vast", model: "table", components: { transform: T0([0, 1, 0], [10, 1, 10]), parent: { to: "plinth" } } });   // a scale's bound is 1000: 10× on a 1000× parent
       s.call("olive", "create", { id: "mug", model: "crate", components: { transform: T0([2, 0, 6000]) } });
-      const x = timed(() => s.call("bob", "place", { id: "mug", on: "vast" })); const after = timed(() => s.call("vic", "lint", { id: "mug" }));
+      const x = timed(() => s.call("bob", "place", { id: "mug", on: "vast" })); const after = timed(() => s.call("bob", "lint", { id: "mug" }));
       return { made: show(mk), code: code(x.r), why: x.r?.refused?.reason, after: after.units, meter: METER?.units }; },
     good: (o) => o.made === "ok" && o.code === "too-costly" && /^finding room for mug on vast/.test(o.why ?? "") && Number.isFinite(o.after) && Number.isFinite(o.meter) },
   { id: "Q2c", what: "the work clock: with no time left on it, the same search onto a 1000× table is refused too-costly at its first clock check, long before the units budget; the clock ships at 150 ms", run(s) { cast(s);
@@ -324,7 +324,7 @@ const cases: Case[] = [
     good: (o) => o.made === "ok" && o.fsyncs >= 2 && o.warned.includes("floating") && !o.warned.includes("unchecked") },
   { id: "Q3", what: "check {} on a heap of 700 things in one spot is refused too-costly inside the budget, saying what it was checking; a batch of 120 creates into the heap still lands, its warnings saying what went unchecked", run(s) { cast(s);
       fill(s, 700, () => [0, 0, 0]);
-      const [c, one, mk] = clockAt(Infinity, () => [timed(() => s.call("vic", "lint", {})), timed(() => s.call("vic", "lint", { id: "c-3" })),
+      const [c, one, mk] = clockAt(Infinity, () => [timed(() => s.call("bob", "lint", {})), timed(() => s.call("bob", "lint", { id: "c-3" })),
         timed(() => s.call("olive", "batch", { requests: Array.from({ length: 120 }, (_, k) => ({ verb: "create", args: { id: `more-0-${k}`, model: "crate", components: { transform: T0([0, 0, 0]) } } })) }, 20000))]);
       return { check: code(c.r), ms: r1(c.ms), units: c.units, budget: BUDGET, one: code(one.r), oneMs: r1(one.ms), batch: code(mk.r), batchMs: r1(mk.ms), bound: BACKSTOP_MS, made: !!s.w().state().entities["more-0-119"],
         unchecked: mk.r?.warnings?.find((x: any) => x.kind === "unchecked")?.things ?? 0, why: c.r?.refused?.reason }; },
@@ -522,7 +522,7 @@ const cases: Case[] = [
       s.call("olive", "create", { id: "cup", model: "book", components: { transform: T0([40, 0, 40]) } }, 20000);
       const ms: any = {}, codes: any = {}, work: any = {}, where: any = {};
       const op = (k: string, f: () => any) => { const x = counted(1500, f); ms[k] = r1(x.ms); codes[k] = code(x.r); work[k] = [x.units, x.reads, x.copies]; if (x.where.length) where[k] = x.where; };
-      op("check", () => s.call("vic", "lint", {})); op("look", () => s.call("vic", "look", {}));
+      op("check", () => s.call("bob", "lint", {})); op("look", () => s.call("vic", "look", {}));
       op("place", () => s.call("bob", "place", { id: "cup", on: "desk-0", dry: true }));
       return { work, ceil: S5_CEIL, ms, codes, bound: BACKSTOP_MS, where }; },
     good: (o) => !!o.ms && Object.values(o.ms).every((v: any) => v <= o.bound) && Object.keys(S5_CEIL).every((k) => within(o.work?.[k], S5_CEIL[k])) && JSON.stringify(o.codes) === '{"check":"ok","look":"ok","place":"ok"}' },
@@ -565,7 +565,7 @@ const cases: Case[] = [
         else if (k === 3) s.call("olive", "delete", { id: a });
         else if (k === 4) s.call("olive", "undo", {});
         else s.call("olive", "create", { model: "crate", components: { transform: T0([rand(40) - 20, 0, rand(40) - 20]) } });
-        s.call("vic", "lint", { id: a });   // a read of this state: its index is derived (or built) now
+        s.call("bob", "lint", { id: a });   // a read of this state: its index is derived (or built) now
         const d = D.indexAudit(s.w()); if (d.length) { bad.push([i, k, d]); if (bad.length > 3) break; } }
       return { bad }; },
     good: (o) => (o.skipped ? AT_BASE : o.bad.length === 0) },
@@ -609,14 +609,14 @@ function scenario() {
   c("ann", "create", { id: "lamp", model: "floor-lamp", place: { against: "w-1" } }, 2000);
   c("ann", "place", { id: "cr-0", on: "t-1", facing: "ch-1" }, 2000); c("ann", "place", { id: "c-3", near: "c-4" }, 2000); c("ann", "place", { id: "c-5", at: [30, 9] }, 2000);
   c("ann", "create", { id: "big", model: "crate", components: { transform: T0([-12, 0, -12], [3, 1, 3]) } }, 2000);
-  c("vic", "lint", {}); c("vic", "lint", { id: "c-14" }); c("vic", "lint", { id: "big" }); c("vic", "look", { limit: 300 }); c("vic", "measure", { id: "t-2" });
+  c("bob", "lint", {}); c("bob", "lint", { id: "c-14" }); c("bob", "lint", { id: "big" }); c("vic", "look", { limit: 300 }); c("vic", "measure", { id: "t-2" });
   c("olive", "delete", { id: "t-1" }, 2000); c("olive", "delete", { id: "t-4", dry: true }); c("olive", "delete", { id: "shelf-1" }, 2000);
   // written out whole (PROTOCOL §4: the authority now writes a grabbable's defaults into it; the base tree didn't), so both trees reply alike
   c("olive", "create", { id: "mug", model: "book", components: { grabbable: { who: BASE_RUNG, enabled: true, steal: true, range: 1.5, priority: 0, hold: "auto", twoHanded: false, throw: 1, release: "drop", returnAfter: 0 } }, place: { on: "t-5" } }, 2000);
   c("vic", "move", { to: [35, 0, 9] }); for (const p of [[33, 0, 7], [31, 0, 6], [29, 0, 5.5], [26, 0, 5], [24.6, 0, 12], [24, 0, 11]]) c("vic", "move", { to: p }, 1000);
   c("vic", "move", { to: [35, 0, 5.4], teleport: true }, 4000); c("vic", "grab", { id: "mug" }, 1000); c("vic", "put", { id: "mug", pos: [35, 0.75, 5.3] }, 1000);
   c("vic", "grab", { id: "mug" }, 1000); c("vic", "put", { id: "mug" }, 1000); c("vic", "move", { to: [21, 0, 4.4], teleport: true }, 4000); c("vic", "grab", { id: "cr-1" }, 1000);
-  c("vic", "lint", {}); c("vic", "look", { limit: 300 });
+  c("bob", "lint", {}); c("vic", "look", { limit: 300 });
   // a table scaled 12× with a slab in its middle: the nearest free spot, with and without offsets (one far off it)
   c("ann", "create", { id: "wide", model: "table", components: { transform: T0([60, 0, 60], [12, 1, 12]) } }, 2000); c("ann", "create", { id: "slab", model: "crate", components: { transform: T0([60, 0.75, 60], [4, 1, 4]) } }, 2000);
   for (const off of [undefined, [1000, 0], [0.3, -0.7], [-2, 2]]) c("ann", "place", { id: "c-50", on: "wide", ...(off ? { offset: off } : {}), dry: true });

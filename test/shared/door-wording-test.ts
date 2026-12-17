@@ -115,7 +115,7 @@ const goneBase = `http://127.0.0.1:${gone.port}`;
 gone.stop(true);
 
 const agent: any = {
-  httpBase: `http://127.0.0.1:${world.port}`, world: "w", name: "me",
+  httpBase: `http://127.0.0.1:${world.port}`, world: "w", name: "me", inspects: () => true, seesThing: () => true,   // a builder's tools (perceive.js)
   entities: new Map(), people: new Map(), pos: { x: 0, y: 0, z: 0 }, yaw: 0,
   heightAt: () => 0, verbs: [] as unknown[], verb(v: string, a: unknown) { this.verbs.push([v, a]); }, face() {},
   // Names resolve as a body resolves them; requests go to a stand-in authority that takes them.

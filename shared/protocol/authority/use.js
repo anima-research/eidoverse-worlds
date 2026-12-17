@@ -4,11 +4,11 @@ import { grabOf } from "../../grab.js";
 import { REDACTED } from "../fold.js";
 import { COMPONENTS, PENDULUM, unitTransform } from "../componentspec.js";
 import { r3 } from "../round.js";
-import { UP } from "./ctx.js";
-import { Refusal, refuse, said } from "./refuse.js";
+import { CTX, UP } from "./ctx.js";
+import { Refusal, cantRun, idSaid, refuse, said, unseen } from "./refuse.js";
 import { delOp, isE, lockedC, setOp } from "./storage.js";
 import { ancestors, qrot, worldT } from "./math.js";
-import { partsIn, objectAabb, objectGeom } from "./spatial.js";
+import { partsIn, objectAabb, objectGeom, seenAround } from "./spatial.js";
 import { implicitOpens, isSocketC, socketsOf, toggleOf } from "./sockets.js";
 import { objectIn } from "../objects.js";
 import { admits } from "./rights.js";
@@ -18,6 +18,7 @@ const actOf = (...a) => UP.actOf(...a);
 const activate = (...a) => UP.activate(...a);
 const commit = (...a) => UP.commit(...a);
 const guess = (...a) => UP.guess(...a);
+const guessThing = (...a) => UP.guessThing(...a);
 const homeScale = (...a) => UP.homeScale(...a);
 const lastTouch = (...a) => UP.lastTouch(...a);
 const offRefuse = (...a) => UP.offRefuse(...a);
@@ -50,21 +51,30 @@ function reactionCap(ctx, id, comp, action) {
   ctx.actExtra = { capability: { reaction: action, author: lt.actor, grantedAt: lt.seq } };
   ctx.cap = { kind: "reaction", ids: [id], comps: [comp], author: lt.actor, action };
 }
+/** The actions this asker is told a thing offers: all of them to a reader who inspects; else those in the thing as they
+ *  perceive it (spatial.js seenAround: a hint: false handler isn't there). Asked only when no action is named, or
+ *  to word a refusal: naming an action the thing has needs no list. */
+const toldOf = (ctx, id, offers) => (CTX.seen ? actionsOf(seenAround(ctx.st, [id]), id).filter((x) => offers.includes(x)) : offers);
 function buildUse(ctx, a) {
-  const e = ctx.st.entities[a.id]; if (!e) refuse("not-found", `no '${a.id}'`, "", { didYouMean: guess(a.id, Object.keys(ctx.st.entities)) });
+  // a thing a reader without inspect can't perceive was refused at the dispatch, just like one that isn't there
+  const e = ctx.st.entities[a.id]; if (!e) refuse("not-found", `no '${a.id}'`, "", { didYouMean: guessThing(a.id, ctx.st) });
   offRefuse(ctx.st, a.id, "used");
-  const offers = actionsOf(ctx.st, a.id);
-  if (a.action != null ? !offers.includes(a.action) : !offers.length) {
+  // to a reader without inspect, a secret action (hint: false) they may not use is one the thing doesn't have: its name
+  // answers as any other name it doesn't offer
+  const barred = (x) => { const h = handlerOf(e, x); return !!CTX.seen && h?.hint === false && !!h.who && !admits(ctx.st, ctx.asker ?? ctx.actor, h.who); };
+  const offers = actionsOf(ctx.st, a.id).filter((x) => !barred(x)); let t = null; const told = () => (t ??= toldOf(ctx, a.id, offers));
+  if (a.action != null ? !offers.includes(a.action) : !told().length) {
     const old = Object.entries(ctx.st.entities["@world"]?.c ?? {}).find(([k, b]) => k.startsWith("imported-behavior:") && b?.attach === a.id);
     if (old) { const name = old[0].slice("imported-behavior:".length);
       refuse("no-runtime", `${a.id}${a.action != null ? `'s '${a.action}'` : ""} was handled by main's behaviour '${name}', carried by translation; the authority doesn't run it`, `re-install it as script:${name} and give ${a.id} a reaction that runs it`); }
   }
-  if (a.action == null && !offers.length) refuse("no-action", `${a.id} has nothing to use: it offers no actions`, "inspect shows what a thing offers; a builder gives it reactions, or a seat (a socket child carrying a station)");
-  const mine = a.action == null ? offersFor(ctx.st, a.id, ctx.actor).canDo : offers;
+  // without an action, only what you're told it offers: a secret action (hint: false) runs only when it is named
+  if (a.action == null && !told().length) refuse("no-action", `${a.id} has nothing to use: it offers no actions`, "look shows what a thing offers; a builder gives it reactions, or a seat (a socket child carrying a station)");
+  const mine = a.action == null ? offersFor(ctx.st, a.id, ctx.actor).canDo.filter((x) => told().includes(x)) : offers;
   if (a.action == null && mine.length > 1) refuse("no-action", `${a.id} offers ${mine.length} things to do: say which`, `it offers: ${mine.join(", ")} (use {id: '${a.id}', action: '${mine[0]}'})`, { offers: mine });
-  const action = a.action ?? mine[0] ?? offers[0];
+  const action = a.action ?? mine[0] ?? told()[0];
   ctx.action = action;
-  if (!offers.includes(action)) refuse("no-action", `${a.id} doesn't '${action}'`, `it offers: ${offers.join(", ") || "nothing"}`, { didYouMean: guess(action, offers) });
+  if (!offers.includes(action)) refuse("no-action", `${a.id} doesn't '${action}'`, `it offers: ${told().join(", ") || "nothing"}`, { didYouMean: guess(action, told()) });
   const socks = bodySockets(ctx.st, a.id).filter((x) => x.body.action === action);
   if (socks.length && !e.c.reactions?.[action]) {
     const may = (x) => !x.body.who || admits(ctx.st, ctx.asker ?? ctx.actor, x.body.who);
@@ -76,7 +86,7 @@ function buildUse(ctx, a) {
     if (!ok.length) refuse("rights", `only ${whoWords(socks[0].body.who)} may ${action} ${a.id}`, "ask someone who can");
     const taken = (x) => (ctx.w ? occupantOn(ctx.w, ctx.st, x.id, ctx.actor) : null);
     const pick = socket != null ? ok.find((x) => x.slot === socket) : ok.find((x) => !taken(x)) ?? ok[0];
-    { const t = taken(pick); if (t) refuse("occupied", `${t.who ? said(t.who) : t.thing} ${t.who ? "sits" : "is"} in ${pick.host}'s ${pick.slot}${socket == null && ok.length > 1 ? `, and its other ${action} sockets are taken too` : ""}`, "one body per socket: wait till it's free, or pick another (args: {socket})", t.who ? { by: t.who } : { thing: t.thing }); }
+    { const t = taken(pick); if (t) refuse("occupied", `${t.who ? said(t.who) : idSaid(t.thing)} ${t.who ? "sits" : "is"} in ${pick.host}'s ${pick.slot}${socket == null && ok.length > 1 ? `, and its other ${action} sockets are taken too` : ""}`, "one body per socket: wait till it's free, or pick another (args: {socket})", t.who ? { by: t.who } : { thing: t.thing }); }
     let near = false;
     if (ctx.w) { const me = ctx.w.presence.bodies?.[ctx.actor], cur = occupantOf(ctx.w, ctx.st, ctx.actor);
       const from = cur && ctx.st.entities[cur.to] ? worldT(ctx.st, cur.to).pos : Array.isArray(me?.at) ? me.at : null;
@@ -104,8 +114,11 @@ function buildUse(ctx, a) {
         setOp(t, "transform", unitTransform({ pos: home.pos.slice(), q: (home.q ?? [0, 0, 0, 1]).slice(), scale: homeScale(ctx.st, t, home) })));
       sent.push(t); ctx.refs.add(t); }
     ctx.cap = { ...ctx.cap, ids: [a.id, ...sent], comps: ["transform", "parent"] };
-    if (skipped.length) ctx.notes.push(...skipped.map((x) => ({ ...x, reset: "skipped" })));
-    if (!ops.length) { const list = skipped.map((x) => `${x.id} (${x.why})`).join(", ");
+    // why a target was skipped (no home, locked, its home parent gone) is how the world is made: a reader without
+    // inspect is told what moved, or the one line
+    if (skipped.length && !CTX.seen) ctx.notes.push(...skipped.map((x) => ({ ...x, reset: "skipped" })));
+    if (!ops.length && CTX.seen) cantRun(a.id, action);
+    if (!ops.length) { const list = skipped.map((x) => `${idSaid(x.id)} (${x.why})`).join(", ");
       if (!skipped.length && !atHome) refuse("nothing-to-reset", `${a.id}'s '${action}' names no targets, so there is nothing to send home`, "someone who may edit it can give it targets (set its reactions); pressing again won't change that");
       if (!skipped.length) refuse("nothing-to-reset", `everything is already home (${atHome === 1 ? "its 1 target" : `all ${atHome} targets`})`, "there is nothing to send home: pressing again won't change that until one of them is moved");
       refuse("nothing-to-reset", `nothing was reset: skipped ${list}${atHome ? `; the rest ${atHome === 1 ? "is" : "are"} already home` : ""}`, "each skip says why; press again once that has changed"); }
@@ -150,14 +163,15 @@ function buildUse(ctx, a) {
 const objOf = (v) => (v && typeof v === "object" && !Array.isArray(v) && v !== REDACTED ? v : {});
 const barredBy = (e, h) => !!h?.unless && objOf(e.c[toggleOf(h).comp])[h.unless] === true;
 const bodySockets = (st, id) => { const e = st.entities[id]; const host = isSocketC(e?.c) ? e.c.parent?.to : id;
-  return socketsOf(st, host).filter((x) => host === id || x.id === id).map((x) => ({ ...x, slot: x.name, body: bodyOf(x.station) })).filter((x) => x.body); };
+  return socketsOf(st, host).filter((x) => (host === id || x.id === id) && !unseen(x.id)).map((x) => ({ ...x, slot: x.name, body: bodyOf(x.station) })).filter((x) => x.body); };
 const IMPLICIT_OPEN = Object.freeze({ kind: "toggle", component: "openable", field: "open", unless: "locked" });
 function unlockFix(e, id) {
   const q = (x) => JSON.stringify(String(x));
   const unlocks = (h) => (h?.kind === "toggle" && toggleOf(h).comp === "openable" && toggleOf(h).field === "locked" && !barredBy(e, h))
     || (h?.kind === "set" && h.component === "openable" && (h.field === "locked" ? h.value !== true
       : h.field === undefined && !!h.value && typeof h.value === "object" && !Array.isArray(h.value) && h.value.locked !== true));
-  const keys = Object.entries(e.c.reactions ?? {}).filter(([, h]) => unlocks(h)), setsOpen = keys.some(([, h]) => h.kind === "set" && h.field === undefined);
+  // a hint: false key, to a reader without inspect, is a key the door doesn't have (perceive.js reactionsSeen)
+  const keys = Object.entries(e.c.reactions ?? {}).filter(([, h]) => unlocks(h) && !(CTX.seen && h.hint === false)), setsOpen = keys.some(([, h]) => h.kind === "set" && h.field === undefined);
   const may = (h) => { const w = h.who ? whoWords(h.who) : "anyone"; return w === "anyone" ? "" : ` (only ${w} may)`; };
   const first = keys.length ? keys.map(([k, h]) => `use {id: ${q(id)}, action: ${q(k)}} unlocks it${may(h)}`).join("; or ")
     : `someone who may edit it can unlock it: set {id: ${q(id)}, component: "openable", value: {locked: false}, merge: true}`;

@@ -15,6 +15,9 @@ import { liveWorldPose } from "../shared/protocol/simlayer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 
+/** What a speech-state calls a booth its listener doesn't perceive. */
+const UNSEEN_ZONE = "this space";
+
 const ZONE_DEBOUNCE_MS = 250;
 export const PRIVACY_LOST_GRACE_MS = 1000;
 const MAX_AUDIENCE_MEMORY = 2048;
@@ -578,9 +581,12 @@ export class SpeechGate {
    *  - Legacy worlds without @world.speech or audio-volumes broadcast identically to main (zero audience tracking).
    *  - Active worlds send 0 live bytes on withheld says and attach `after: c.sentSeq` on next deliverable batch.
    *  - Audible says carry per-listener `speech: {[seq]: {loudness, distance}}`. */
-  broadcastEntries(from: number, entries: any[], allNames: Record<string, string> | null) {
+  broadcastEntries(from: number, entries: any[], allNames: Record<string, string> | null, sightOf?: (c: Client, wired: any[]) => (any | null)[]) {
     const active = this.isActive();
     const wired = entries.map(wireEntry);
+    // what each connection may perceive (server/sight.ts): the same array for one who inspects; else a filtered copy,
+    // where null is an entry this connection isn't sent (a fresh cut of the world is on its way to it)
+    const mineOf = (c: Client) => (sightOf ? sightOf(c, wired) : wired);
 
     if (!active) {
       // If the world was ever active (N-evict), record live audience for any new global says so post-booth global says
@@ -598,6 +604,8 @@ export class SpeechGate {
       const basePayload = { type: "log", world: this.w.name, from, entries: wired, ...(allNames ? { names: allNames } : {}) };
       const raw = JSON.stringify(basePayload);
       for (const c of this.w.clients) {
+        const mine = mineOf(c);
+        if (mine !== wired) { this.sendRuns(c, from, entries, mine, allNames); continue; }
         const needsAfter = c.sentSeq !== undefined && c.sentSeq < from - 1;
         if (needsAfter || this.deferredNames.get(c)?.size) {
           let sendNames: Record<string, string> | null = allNames && Object.keys(allNames).length ? { ...allNames } : null;
@@ -635,6 +643,8 @@ export class SpeechGate {
     }
 
     for (const c of this.w.clients) {
+      const mine = mineOf(c);
+      if (!hasSay && mine !== wired) { this.sendRuns(c, from, entries, mine, allNames); continue; }
       if (!hasSay) {
         let sendNames: Record<string, string> | null = allNames && Object.keys(allNames).length ? { ...allNames } : null;
         if (this.deferredNames.get(c)?.size) {
@@ -681,6 +691,7 @@ export class SpeechGate {
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
         const seq = from + i;
+        if (mine[i] === null) { flush(); continue; }
         if (e?.kind === "say") {
           const actor = String(e.actor ?? "");
           const v = this.evalSpeech(actor || null, actor || `seq:${seq}`, sayPosByIdx.get(i) ?? null, c, "text", true);
@@ -691,7 +702,7 @@ export class SpeechGate {
           }
           if (c.actorId) sayAudienceByIdx.get(i)?.add(c.actorId);
           if (runStart < 0) runStart = seq;
-          runEntries.push(wired[i]);
+          runEntries.push(mine[i]);   // as this connection may be told it (a hidden thing's script speaks as the world)
           addName(actor);
           if (typeof e.body?.to === "string") addName(e.body.to);
           if (!(actor && c.actorId && actor === c.actorId)) {
@@ -702,12 +713,31 @@ export class SpeechGate {
           }
         } else {
           if (runStart < 0) runStart = seq;
-          runEntries.push(wired[i]);
+          runEntries.push(mine[i]);
           runNames = this.addEntryNames(c, e, allNames, runNames);
         }
       }
       flush();
     }
+  }
+
+  /** One connection's entries in contiguous runs, skipping those it isn't sent (null), each run carrying `after` when
+   *  something before it was skipped (the replica then knows the gap is on purpose). Says go through as they are here:
+   *  in a world without proximity speech, every connection hears every say. */
+  private sendRuns(c: Client, from: number, entries: any[], mine: (any | null)[], allNames: Record<string, string> | null) {
+    let start = -1, run: any[] = [], names: Record<string, string> | null = null;
+    const flush = () => {
+      if (!run.length) return;
+      const after = c.sentSeq !== undefined && c.sentSeq < start - 1 ? c.sentSeq : undefined;
+      try { c.ws.send(JSON.stringify({ type: "log", world: this.w.name, from: start, ...(after !== undefined ? { after } : {}), entries: run, ...(names ? { names } : {}) })); } catch {}
+      c.sentSeq = start + run.length - 1; start = -1; run = []; names = null;
+    };
+    for (let i = 0; i < mine.length; i++) {
+      if (mine[i] === null) { flush(); continue; }
+      if (start < 0) { start = from + i; names = allNames && Object.keys(allNames).length ? { ...allNames } : null; }
+      run.push(mine[i]); names = this.addEntryNames(c, entries[i], allNames, names);
+    }
+    flush();
   }
 
   private recordAudience(seq: number, set: Set<string>) {
@@ -885,8 +915,12 @@ export class SpeechGate {
       if (heldVol) hold.sig = volSigOne(heldVol);
     }
 
-    const activeZone = hold.id ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null;
-    const activeVols = activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : [];
+    // a booth this listener doesn't perceive (a proxy: its id goes, its label doesn't, perceive.js PROXY_FIELDS) is named
+    // as a place in what they're told, never by its label or name; its privacy notice still goes (server/sight.ts).
+    // A World always has its sight; only a suite's fake World (presence-check) comes without one
+    const named = (v: any) => (v && this.w.sight && !this.w.sight.perceives(c, v.id) ? { ...v, label: UNSEEN_ZONE } : v);
+    const activeZone = named(hold.id ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null);
+    const activeVols = (activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : []).map(named);
     const nowPrivateVols = activeVols.filter((v) => v.inOut === 0);
     const nowPrivate = nowPrivateVols.length > 0;
     const prevPrivIds = this.lastSentPrivate.get(c) ?? [];

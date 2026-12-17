@@ -1,5 +1,5 @@
 import { forkWorld, foundOwnedWorld, recheckFix } from "./worldlog.ts";
-import { worldExists, worlds } from "./world.ts";
+import { debugFor, worldExists, worlds } from "./world.ts";
 import type { Client, World } from "./world.ts";
 import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, fileAddrSanction, liftAddrSanction, notPersisted, findBan } from "./moderation.ts";
 import { directoryFor, foldName } from "./directory.ts";
@@ -117,7 +117,7 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
     const reply = (r: Any) => { answered = true; ws.send(JSON.stringify({ type: "reply", id: rid, verb, ok: r.ok === true, ...(typeof r?.txn === "string" ? { txn: r.txn } : {}), reply: r })); };
     if (c.spectator && !READS.has(verb)) { reply({ ok: false, refused: { code: "spectator", reason: "spectators may read, not write", fix: "join embodied" } }); return; }
     const metered = READS.has(verb) || args.dry === true;
-    const metered_no = (no: Any) => { if (recordRefusal(c)) w.debug("refused", { who: c.id, verb: verb.slice(0, 32), code: no.code, line: `${c.id}'s ${verb.slice(0, 32)} was refused (${no.code}): ${no.reason}`.slice(0, 300) }); reply({ ok: false, refused: no }); };
+    const metered_no = (no: Any) => { if (recordRefusal(c)) debugFor(w, c, "refused", { verb: verb.slice(0, 32), code: no.code, line: `${c.id}'s ${verb.slice(0, 32)} was refused (${no.code}): ${no.reason}`.slice(0, 300) }); reply({ ok: false, refused: no }); };
     if (metered) { const no = reads.check(c, Date.now()); if (no) { metered_no(no); return; } }
     const mark = metered ? reads.record(c, Date.now()) : null;
     if (verb === "consent") { const gone = goneListing(w, args); if (gone) { reply({ ok: false, refused: gone }); return; } }
@@ -147,7 +147,7 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
       reply(r);
       if (r && !r.ok && r.refused && recordRefusal(c)) { const cap = (x: unknown, n: number) => { const t = String(x ?? ""); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
         const id = typeof args.id === "string" ? cap(args.id, 64) : null;
-        w.debug("refused", { who: c.id, verb: cap(verb, 32), ...(id ? { id } : {}), code: cap(r.refused.code, 32),
+        debugFor(w, c, "refused", { verb: cap(verb, 32), ...(id ? { id } : {}), code: cap(r.refused.code, 32),
           line: cap(`${c.id}'s ${verb}${id ? ` ${id}` : ""} was refused (${r.refused.code}): ${r.refused.reason ?? ""}${r.refused.fix ? ` — ${r.refused.fix}` : ""}`, 300) }); }
       if (r?.ok && PERSON_ACTS.has(verb)) { sweep?.(w);
         const who = String(args.who ?? ""); const notice = verb === "warn" ? { type: "warned", by: c.id, reason: String(args.reason ?? "") }

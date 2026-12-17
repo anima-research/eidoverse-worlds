@@ -5,6 +5,7 @@ import { NO_CATALOGUE, boxOfM, geomE } from "./catalogue.js";
 import { boxToObb, inRect, overlap, ownAabb, ownObbs, ownSurfaces, qinv, qrot, rectMeets, satCost, satDepth, worldT } from "./math.js";
 import { objectIn, partsOf } from "../objects.js";
 import { ROOTS, VOLATILE, isRoot } from "./storage.js";
+import { perceivedAround } from "../perceive.js";
 import { terrainParams, makeHeightField } from "../../terrainmath.js";
 import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrainshape.js";
 export const WORK_BUDGET = { units: 350000, ms: 150 };
@@ -216,4 +217,10 @@ function supportUnder(st, b, ignore) {
   return best.id === "ground" ? best : { ...best, id: objectIn(st, best.id) };
 }
 
-export { GEO, LASTIX, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, partsIn, spatial, spend, supportBelow, supportUnder, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces, objectSurfsIx };
+/** These things as the request's asker may know them (authority.js askerSees; perceive.js perceivedAround), or the fold
+ *  itself for one who inspects. A small fold of its own: its index is built apart, never in the shared one's place. */
+function seenAround(st, ids) {
+  if (!CTX.seen) return st;
+  const s = perceivedAround(st, ids, (k) => kidsMap(st).get(k)); VOLATILE.add(s.entities); return s;
+}
+export { seenAround, GEO, LASTIX, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, partsIn, spatial, spend, supportBelow, supportUnder, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces, objectSurfsIx };

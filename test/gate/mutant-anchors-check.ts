@@ -15,7 +15,7 @@ const TABLES: [string, string, string][] = [
   ["test/protocol/climb-env-check.ts", "MUTANTS", "shared"], ["test/protocol/describe-particles-check.ts", "MUTANTS", ""],
   ["test/protocol/drive-check.ts", "MUTANTS", "shared"], ["test/protocol/force-check.ts", "MUTANTS", "shared"],
   ["test/protocol/grab-check.ts", "MUTANTS", "shared"], ["test/protocol/names-check.ts", "MUTANTS", ""],
-  ["test/protocol/parity-check.ts", "MUTANTS", ""], ["test/protocol/physics-volume-check.ts", "MUTANTS", "shared"],
+  ["test/protocol/parity-check.ts", "MUTANTS", ""], ["test/protocol/perceive-check.ts", "MUTANTS", ""], ["test/protocol/physics-volume-check.ts", "MUTANTS", "shared"],
   ["test/protocol/r8-check.ts", "MUTANTS", "shared"], ["test/protocol/r9-check.ts", "MUTANTS", ""],
   ["test/protocol/r10-check.ts", "MUTANTS", ""], ["test/protocol/r11-check.ts", "MUTANTS", ""],
   ["test/protocol/roles-check.ts", "MUTANTS", "shared"], ["test/protocol/scale-check.ts", "MUTANTS", ""],

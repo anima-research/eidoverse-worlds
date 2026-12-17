@@ -15,9 +15,11 @@ export const RENAMED_ROLES = Object.freeze({ visitor: "basic" });
 /** The refusal's words for an unknown role id that is an old name (or ""): a world's own role of that id is just its role. */
 export const renamedRole = (wc, id) => (typeof id === "string" && Object.hasOwn(RENAMED_ROLES, id) && !roleDef(wc, id) ? `; '${id}' is called ${RENAMED_ROLES[id]} now` : "");
 
-/** Names are never removed or reused, `needs` never grow, a new one is off for all but owner (PROTOCOL §7 "Permissions"). */
+/** Names are never removed or reused, `needs` never grow, a new one is off for all but owner unless it is split out of a
+ *  parent (PARENT) (PROTOCOL §7 "Permissions"). */
 const LIST = [
   ["build", "make things, and change or delete what you made; shape the ground; publish the world's blueprints", []],
+  ["inspect", "see how things are made: their components and scripts, hidden and switched-off things, and the world's change history", []],
   ["editOthers", "change or delete things other people made (undo still goes only along rank)", ["build"]],
   ["editWorld", "change the world's look and layout: sky, weather, grass, water, the card, spawn points, bounds", ["build"]],
   ["generate", "add new models or pictures to the world's assets (the world's generation credit)", ["build"]],
@@ -30,6 +32,14 @@ const LIST = [
   ["grantRoles", "give or take roles ranked below yours, with only permissions you hold", []],
   ["readChat", "read back what was said here before you arrived (the world's chat history)", []],
 ];
+/** A permission split out of an older one reads as its parent wherever a `can` holds no value for it: in a role's `can`
+ *  (a built-in set included), the newcomer role's and a person's (PROTOCOL §7 "Permissions"; pinned: role-defs.vocab.parents).
+ *  Forever: a log may sit unopened for years. */
+export const PARENT = Object.freeze({ inspect: "build" });
+/** One `can` layer as stored (picked), with each split permission it leaves out read from its parent there. */
+const withParents = (layer) => { const out = { ...layer };
+  for (const [k, p] of Object.entries(PARENT)) if (!Object.hasOwn(out, k) && Object.hasOwn(out, p)) out[k] = out[p];
+  return out; };
 export const PERMISSIONS = Object.freeze(Object.fromEntries(LIST.map(([k, text, needs]) => [k, Object.freeze({ text, needs: Object.freeze(needs) })])));
 export const PERMISSION_NAMES = Object.freeze(LIST.map(([k]) => k));
 export const OWNER = "owner";
@@ -107,12 +117,15 @@ export function roleDef(wc, id) {
   if (RESERVED_IDS.has(id)) return null;   // guest, member, banned: words, never roles, even if an old role-defs holds one
   const defs = defsOf(wc); const d = Object.hasOwn(defs, id) && isObj(defs[id]) ? defs[id] : null;
   if (Object.hasOwn(BUILTIN, id)) {
-    const b = BUILTIN[id]; const can = { ...b.can, ...(isObj(d?.can) ? pickPermissions(d.can) : {}) };
+    const b = BUILTIN[id]; const can = withParents({ ...setOf(b.can), ...(isObj(d?.can) ? pickPermissions(d.can) : {}) });
     return { id, name: shownName(id, typeof d?.name === "string" ? d.name : b.name), rank: b.rank, can, builtin: true, ...(d?.note ? { note: d.note } : {}) };
   }
   if (!d || !CUSTOM_ID.test(id) || !Number.isInteger(d.rank) || d.rank < 1 || d.rank > 254) return null;
-  return { id, name: shownName(id, typeof d.name === "string" ? d.name : id), rank: d.rank, can: { ...on(), ...(isObj(d.can) ? pickPermissions(d.can) : {}) }, custom: true, ...(d.note ? { note: d.note } : {}) };
+  return { id, name: shownName(id, typeof d.name === "string" ? d.name : id), rank: d.rank, can: { ...on(), ...withParents(isObj(d.can) ? pickPermissions(d.can) : {}) }, custom: true, ...(d.note ? { note: d.note } : {}) };
 }
+/** A built-in set as stored values: every permission it holds, every other one it was released with, and nothing for a
+ *  permission split out later (so withParents reads it from its parent). */
+const setOf = (can) => Object.fromEntries(Object.entries(can).filter(([k]) => !Object.hasOwn(PARENT, k)));
 const pickPermissions = (can) => Object.fromEntries(Object.entries(can).filter(([k, v]) => Object.hasOwn(PERMISSIONS, k) && typeof v === "boolean"));
 
 /** Every role a world has, highest rank first (owner first): what the grid and the role pickers list. */
@@ -166,8 +179,8 @@ export function effectiveOf(wc, id, opts = {}) {
   const entry = isObj(wc?.[`roles:${id}`]) ? wc[`roles:${id}`] : null;
   if (role !== OWNER) {
     const dr = isObj(wc?.["default-role"]) ? wc["default-role"] : null;
-    if (!entry && !opts.anon && isObj(dr?.can)) Object.assign(can, pickPermissions(dr.can));
-    if (isObj(entry?.can)) Object.assign(can, pickPermissions(entry.can));
+    if (!entry && !opts.anon && isObj(dr?.can)) Object.assign(can, withParents(pickPermissions(dr.can)));
+    if (isObj(entry?.can)) Object.assign(can, withParents(pickPermissions(entry.can)));
     can = closeOver(can);
   }
   return { role, name: def.name, rank: def.rank, can, permissions: PERMISSION_NAMES.filter((k) => can[k]) };

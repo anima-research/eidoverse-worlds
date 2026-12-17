@@ -33,8 +33,9 @@ try {
   // ---- 2. drag-q ----
   {
     const out: any[] = [];
-    const roles: Record<string, string> = { "u-builder": "builder", "u-visitor": "basic" };
-    const world: any = { name: "w", log: { rightsOf: (id: string) => ({ can: { build: (roles[id] ?? "basic") !== "basic" } }) }, broadcast: (m: any) => out.push(m) };
+    // u-blind builds but may not inspect (a stored inspect: false): you can't change what you can't read
+    const roles: Record<string, string> = { "u-builder": "builder", "u-visitor": "basic", "u-blind": "blind" };
+    const world: any = { name: "w", log: { rightsOf: (id: string) => ({ can: { build: (roles[id] ?? "basic") !== "basic", inspect: roles[id] === "builder" } }) }, broadcast: (m: any) => out.push(m) };
     const ctx: any = { c: { id: "b", actorId: "u-builder", world, spectator: false }, ws: { send() {} }, now: Date.now(), expel() {} };
     let n = out.length;
     MESSAGES["drag"](ctx, { type: "drag", id: "crate", pos: [1, 0, 2], yaw: 0.3, q: [0, 0, 2, 2] });
@@ -54,8 +55,8 @@ try {
       check(`a live scale ${JSON.stringify(sc)} is ${relayed ? "" : "not "}relayed`, out.length === n + 1 && (relayed ? JSON.stringify(out.at(-1).scale) === JSON.stringify(sc) : !("scale" in out.at(-1))), JSON.stringify(out.at(-1)));
     }
     n = out.length;
-    MESSAGES["drag"]({ ...ctx, c: { id: "v", actorId: "u-visitor", world, spectator: false } }, { type: "drag", id: "crate", pos: [9, 0, 9], yaw: 0, q: [0, 0, 0, 1] });
-    check("a basic-role participant's drag is not relayed (the door's role, by identity)", out.length === n, JSON.stringify(out.slice(n)));
+    for (const who of ["u-visitor", "u-blind"]) MESSAGES["drag"]({ ...ctx, c: { id: "v", actorId: who, world, spectator: false } }, { type: "drag", id: "crate", pos: [9, 0, 9], yaw: 0, q: [0, 0, 0, 1] });
+    check("a basic-role participant's drag is not relayed (the door's role, by identity), nor a builder's who may not inspect", out.length === n, JSON.stringify(out.slice(n)));
   }
 
   // ---- 3. sfu-verb-gate (server/server.ts spectator/surface gate) ----

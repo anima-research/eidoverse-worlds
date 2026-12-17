@@ -5,7 +5,7 @@ import { DEFAULT_WHO, grabOf, homeOf, checkGrabbable, wantsHome, fitsSocket, soc
 import { fold, opsOf, applyOps, cowState, applyCow, checkIJSON, isEntityId, isComponent, isIdentity, jcs, sha256, REDACTED, DIALECT, VERSION, keyOk } from "./fold.js";
 import { mintId, PERSON_ID, isPlaceholder } from "./ids.js";
 import { COMPONENTS, PENDULUM, defOf, registered, baseOf, isNamespaced, materialize, mapRefs, refsOf, refFields, outOfRange, rangeWords, resolveVersioned, statusOf, canonicalName, STATUSES } from "./componentspec.js";
-import { validate, verbHelp, ownArg, VERBSPEC, RESERVED_VERBS, REMOVED_VERBS } from "./verbspec.js";
+import { validate, verbHelp, VERBSPEC, RESERVED_VERBS, REMOVED_VERBS } from "./verbspec.js";
 import { dec, partSlot } from "./names.js";
 import { READ_ONLY } from "./verbclasses.js";
 import { isRefusalCode } from "./refusalcodes.js";
@@ -32,7 +32,7 @@ import { r3, noNeg0, unNegZero } from "./round.js";
 import { shapeError, isBoxShape } from "./shapes.js";
 import { CTX, UP } from "./authority/ctx.js";
 import { SOCKETS_PER_HOST, isSocketC, socketRules, actionRules, socketsOf, allSockets, socketPoint, socketRole } from "./authority/sockets.js";
-import { Refusal, refuse, said } from "./authority/refuse.js";
+import { Refusal, notRun, refuse, said } from "./authority/refuse.js";
 import { NO_CATALOGUE, modelOf, geomOf, boxOfM, geomE, withCatalogue, meshShape } from "./authority/catalogue.js";
 export { NO_CATALOGUE, withCatalogue, MESH_SIZE, meshSize, meshGeom, meshShape } from "./authority/catalogue.js";
 import { readback } from "./authority/storage.js";
@@ -41,7 +41,7 @@ export { posAt, worldOf, seal, readback } from "./authority/storage.js";
 import { NONE, ancestors, descendants, localFrom, qYaw, qinv, qmul, qrot, satCost, satDepth, worldT, yawQ } from "./authority/math.js";
 import { SPATIAL, WORK_BUDGET, clockMs, familyOf, groundOf, groundReady, hitsIx, kidsMap, near, spatial, spend, supportBelow, supportUnder } from "./authority/spatial.js";
 export { WORK_BUDGET, indexAudit } from "./authority/spatial.js";
-import { RANK, RESERVED, backward, banOf, creatorOf, effective, entryBy, inForce, inForceOf, isBanned, isScriptActor, lastSetterOf, madeBy, may, modHolder, muteOf, ownersOf, rankOf, roleOf, sanctionsNow, wcOf, whoRank } from "./authority/rights.js";
+import { RANK, RESERVED, backward, banOf, creatorOf, effective, entryBy, inForce, inForceOf, isBanned, isScriptActor, lastSetterOf, madeBy, may, modHolder, muteOf, ownersOf, rankOf, roleOf, sanctionsNow, wcOf, whoRank, youHold } from "./authority/rights.js";
 export { effectiveIn, roleIn, inForceOf, banOf, isBanned, muteOf, sanctionsNow, creatorOf, lastSetterOf } from "./authority/rights.js";
 import { BODY_VERBS, bodyGate, forgetReaches, inboxPush, shieldOf } from "./authority/bodyconsent.js";
 export { reachAdmits, reachLetGo, noteRefused } from "./authority/bodyconsent.js";
@@ -65,13 +65,14 @@ import { CAPACITY, CAPACITY_CEILING, capacityCheck } from "./authority/capacity.
 export { CAPACITY, CAPACITY_CEILING } from "./authority/capacity.js";
 import { isLookAt, isNum, nearMiss, restCheck, unknownKeys, valueCheck } from "./authority/checks.js";
 export { schemaRefusal } from "./authority/checks.js";
-import { Admitted, REPAIR_COMP, SAY_MAX, admit, lacks, lockCheck, needWords, rateCheck, spokenOf } from "./authority/gate.js";
+import { Admitted, REPAIR_COMP, SAY_MAX, admit, countRefused, lacks, lockCheck, needWords, rateCheck, spokenOf } from "./authority/gate.js";
 export { keyKind, seniorOwnerOf } from "./authority/gate.js";
 import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouching, stampMedia, stampModelHash, stampShapes, stripDry, touched, touchedOf, warnOrNot, warnings, withoutRefs } from "./authority/followups.js";
 export { TOUCH_HORIZON } from "./authority/followups.js";
 import { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needThing, notAThing, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
 import { objectIn } from "./objects.js";
+import { inspects, perceivable, perceivedReply } from "./perceive.js";
 
 
 function wire(args) {
@@ -110,31 +111,87 @@ export function request(w, actor, verb, args = {}) {
     if (w.exists && FEATURE_VERBS.has(verb) && !declaredBefore(featureDecision(w.entries, KNOWN_FEATURES), FEATURE_VERBS.get(verb), w.entries.length))
       { const u = undeclared([FEATURE_VERBS.get(verb)]); refuse("unsupported-feature", u.reason, u.fix, { features: [FEATURE_VERBS.get(verb)], verb }); }
     if (w.exists && verb !== "help" && verb !== "leave" && CTX.operator !== actor && isBanned(w, actor)) refuse("banned", `${said(actor)} is banned from this world`, "the moderator log says so; ask a moderator");
+    CTX.seen = askerSees(w, actor); CTX.alias = null;
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
     const own = !CTX.forking;
     if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = workOf(w); }
     args = wire(args);
     const minted = h && w.exists && own ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
+    if (CTX.seen) CTX.alias = unseenAsMissing(w, verb, args, new Set(Object.values(minted?.ids ?? {})));
     const { throughLock, expect, ...plain } = args;
     if (throughLock !== undefined && typeof throughLock !== "boolean") refuse("shape", `throughLock is true or false, got ${JSON.stringify(throughLock)}`, "send throughLock: true to act through a lock you may remove");
     CTX.through = throughLock === true;
     const bad = validate(verb, plain); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); }
+    // after the request's own shape (which reads nothing of the world), before anything it names is read (BUILD_VERBS)
+    if (w.exists && CTX.seen && changesTheWorld(verb, args))
+      refuse("rights", `${verb} changes how the world is made, which needs builder; ${youHold(w.state(), actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" });
     if (expect !== undefined) expectCheck(w, expect);
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
     if (UP_TO_OBJECT.has(verb) && w.exists && typeof args.id === "string") { const t = objectIn(w.state(), args.id); if (t !== args.id) args = { ...args, id: t }; }   // R1: the object a part belongs to (objects.js)
-    const r = h(w, actor, args);
+    const seen = CTX.seen; let r = h(w, actor, args);
+    if (seen) r = perceivedReply(r, w.state(), seen);   // the asker's own reply, ok or refused, through the projection (perceive.js)
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
     if (own) drainAll(w);
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (r && r.refused && !r.refused.fix) r.refused.fix = verbHelp(verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb";
     if (r && r.refused) noteCode(r.refused.code);
-    return r;
+    return unalias(r);
   } catch (e) {
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
-    if (e instanceof Refusal) { noteCode(e.code); if (!UNLOGGED_REFUSALS.has(e)) logRefusal(w, actor, verb, args, e.code); const { code, reason, fix, ...rest } = e; return { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } }; }
+    if (e instanceof Refusal) { noteCode(e.code); if (!UNCOUNTED_REFUSALS.has(e)) noteRefusal(w, actor, verb, unalias(args), e.code);
+      // a lock and who set it are inspection: to a reader without inspect, any lock answers notRun's one line
+      if (CTX.seen && e.code === "locked") e = notRun(typeof args?.id === "string" ? args.id : null, verb, "locked");
+      const { code, reason, fix, ...rest } = e;
+      const r = { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } };
+      const told = unalias(CTX.seen && w.exists ? perceivedReply(r, w.state(), CTX.seen) : r);
+      if (e.real && told?.refused) Object.defineProperty(told.refused, "real", { value: e.real });   // for the authority's records only (refuse.js notRun)
+      return told; }
     throw e;
   } finally { exit(); }
 }
+/** What the asker may name (perceive.js): null when they inspect, or the request isn't one person's (an operator, a
+ *  fork); else whether a thing id is one they perceive. Refusals read it (guess, and the checks below): for a
+ *  reader without inspect, a thing they can't perceive answers exactly like a thing that isn't there. */
+function askerSees(w, actor) { return CTX.forking || CTX.operator === actor ? null : readerSees(w, actor); }
+/** askerSees for one person, outside a request (a frame the server pushes them): null when they inspect. */
+function readerSees(w, actor) {
+  if (!w.exists || inspects(effective(w.state(), actor))) return null;
+  // a thing in your own hand stays yours to perceive, so you can still put it down when it is hidden
+  return (id) => perceivable(w.state(), id) || w.presence?.holds?.[id]?.by === actor;
+}
+UP.readerSees = readerSees;
+/** A person's inbox messages as the inbox verb tells them (perceivedReply): server/worldlog.ts forwardInbox's body-inbox. */
+export function inboxSeen(w, actor, messages) { const sees = readerSees(w, actor);
+  return sees ? perceivedReply({ ok: true, messages }, w.state(), sees).messages ?? [] : messages; }
+/** The verbs that change how the world is made: refused `rights` to a reader without inspect before anything named is read (PROTOCOL §7). */
+const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt", "sculpt", "sky", "weather", "upload", "force"]);
+/** Does this request need inspect (BUILD_VERBS, a script's dry run), short of the one write without it (withoutBuild)? */
+const changesTheWorld = (verb, a) => (BUILD_VERBS.has(verb) || (verb === "scripts" && a?.test !== undefined)) && !withoutBuild(verb, a);
+/** The one write a reader without inspect may still make, read as usual: a role on @world (grantRoles; @world is the
+ *  room, perceived by all), one at a time (a batch is a build verb: its requests are never read for such a reader).
+ *  A pause is a set on a thing: a reader without inspect is refused it with the build verbs. */
+const withoutBuild = (verb, a) => (verb === "set" || verb === "delete") && a?.id === "@world" && String(a.component ?? "").startsWith("roles:");
+/** Every thing id a request names in an argument the verb spec types as one, and in expect, for a reader without
+ *  inspect: each one they can't perceive is swapped, in `args`, for a fresh id that names nothing, so the verb answers
+ *  exactly as for a thing that isn't there. The map (fresh → named) is how the answer, guess and the request's own
+ *  entry (actEntry) speak of it again by the name the asker gave (unalias); null when nothing was swapped. Ids this
+ *  request mints are skipped. The build verbs don't get here for such a reader (BUILD_VERBS), but for a role on @world. */
+function unseenAsMissing(w, verb, args, minted) {
+  const st = w.state(), ever = w.everIds?.() ?? new Set(); let alias = null; const as = new Map();
+  const swap = (o, k) => { const id = o[k]; if (typeof id !== "string" || !isEntityId(id) || id.startsWith("@") || minted.has(id) || !st.entities[id] || CTX.seen(id)) return;
+    let t = as.get(id); if (!t) { do t = mintId(); while (st.entities[t] || ever.has(t)); as.set(id, t); (alias ??= new Map()).set(t, id); }
+    o[k] = t; };
+  const spec = Object.hasOwn(VERBSPEC, verb) ? VERBSPEC[verb].args ?? {} : {};
+  for (const [k, t] of Object.entries(spec)) if (t?.type === "id") swap(args, k);
+  if (Array.isArray(args.expect)) for (const x of args.expect) if (x && typeof x === "object") swap(x, "id");
+  return alias;
+}
+/** An answer with every swapped id (unseenAsMissing) spoken by the name the asker gave. */
+function unalias(r) {
+  if (!CTX.alias || !r || typeof r !== "object") return r;
+  let t = JSON.stringify(r); for (const [k, id] of CTX.alias) t = t.replaceAll(k, id); return JSON.parse(t);
+}
+UP.unalias = unalias;
 /** Verbs that act on the object whose part was named (a hit leaf uses, grabs, punts or drives its door). */
 const UP_TO_OBJECT = new Set(["use", "grab", "punt", "drive"]);
 const UNSEEN_CODES = new Set();
@@ -142,14 +199,14 @@ const noteCode = (c) => { if (!isRefusalCode(c)) UNSEEN_CODES.add(String(c)); };
 export function unregisteredCodes() { return [...UNSEEN_CODES]; }
 let FIXTURE_IDS = false;
 export function fixtureIds(on = true) { FIXTURE_IDS = !!on; }
-const UNLOGGED_REFUSALS = new WeakSet();
+const UNCOUNTED_REFUSALS = new WeakSet();
 const REF_KEYS = new Set(["id", "to", "on", "beside", "hang", "against", "near", "from", "target", "copy", "facing", "attach"]);
 const REF_LISTS = new Set(["targets", "marks", "ids", "refs"]);
 function placeholders(w, verb, args) {
   const creates = verb === "create" ? [[null, args]]
     : verb === "batch" && Array.isArray(args?.requests) ? args.requests.map((o, i) => [i, o && o.verb === "create" && o.args && typeof o.args === "object" ? o.args : null]).filter(([, a]) => a) : [];
   const at = (i) => (i === null ? "" : `batch request ${i}: `);
-  const no = (reason, fix) => { try { refuse("shape", reason, fix); } catch (e) { UNLOGGED_REFUSALS.add(e); throw e; } };
+  const no = (reason, fix) => { try { refuse("shape", reason, fix); } catch (e) { UNCOUNTED_REFUSALS.add(e); throw e; } };
   const keep = FIXTURE_IDS; const ids = {};
   const anyPh = creates.some(([, a]) => isPlaceholder(a.id));
   for (const [i, a] of creates) { if (a.id === undefined || a.id === null) continue;
@@ -169,16 +226,10 @@ function placeholders(w, verb, args) {
   return Object.keys(ids).length ? { args: out, ids } : null;
 }
 
-const UNLOGGED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "banned", "muted"]);
-const UNIVERSAL_ARGS = new Set(["dry", "throughLock", "expect"]);
+/** Refusals that don't cost the asker rate (authority.js noteRefusal): about who they are, or the rate itself. */
+const UNCOUNTED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "banned", "muted"]);
 const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "inbox", "wait", "leave"]);
 const REFUSAL_RING = 200, RING_VALUE_BYTES = 2048;
-function argNames(verb, args) {
-  const keys = args && typeof args === "object" && !Array.isArray(args) ? Object.keys(args) : [];
-  const spec = Object.hasOwn(VERBSPEC, verb) ? VERBSPEC[verb] : null;
-  const known = spec ? keys.filter((k) => ownArg(spec.args, k) || UNIVERSAL_ARGS.has(k)) : [];
-  return { known: known.sort(), unknown: keys.length - known.length };
-}
 /** The authority's in-memory ring of refused requests WITH their values (what someone typed): diagnosis, never history.
  *  Not persisted (a reopened world starts empty) and never written to the log. Newest last. */
 export function refusalRing(w) { return (w.refusals ?? []).slice(); }
@@ -188,22 +239,15 @@ function ringRefusal(w, actor, verb, args, code) {
   const ring = (w.refusals ??= []);
   ring.push(rec); if (ring.length > REFUSAL_RING) ring.splice(0, ring.length - REFUSAL_RING);
 }
-function logRefusal(w, actor, verb, args, code) {
+/** A refused request: answered to the asker, never appended to the log. It goes in the in-memory ring,
+ *  and a refused write still costs its asker rate: one act in the window writeRateOf reads (gate.js countRefused), as
+ *  its log entry did. Reads, dry runs, presence, a body's own grab, a contact punt and the codes in UNCOUNTED never did. */
+function noteRefusal(w, actor, verb, args, code) {
   try {
     if (w.exists) ringRefusal(w, actor, verb, args, code);
     if (!w.exists || !(Object.hasOwn(VERBS, verb) || /^[a-z][a-z0-9-]{0,31}$/.test(String(verb))) || READ_ONLY.has(verb) || args?.dry === true || !isIdentity(actor) || RESERVED.has(actor)) return;
-    if (verb === "move") return;
-    if (PRESENCE_VERBS.has(verb)) return;
-    if (verb === "grab" && String(args?.id ?? "").startsWith("body:")) return;
-    if (code === "rate") { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; }
-    if (verb === "punt" && args?.contact === true) { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; }
-    if (UNLOGGED.has(code)) return;
-    const names = argNames(verb, args);
-    const body = { argNames: names.known, refused: { code } }; if (names.unknown) body.unknownArgs = names.unknown;
-    const asVerb = Object.hasOwn(VERBS, verb) || Object.hasOwn(RESERVED_VERBS, verb) || Object.hasOwn(REMOVED_VERBS, verb) ? verb : "unknown-verb";
-    const miss = (w.unrecorded ??= new Map()); const n = miss.get(actor) ?? 0; if (n) body.unrecorded = n;
-    try { rateCheck(w, actor, "act", jcs(body).length + 256); } catch (x) { if (x instanceof Refusal) { miss.set(actor, n + 1); return; } throw x; }
-    w.append(actEntry(w, actor, asVerb, body)); miss.delete(actor);
+    if (PRESENCE_VERBS.has(verb) || (verb === "grab" && String(args?.id ?? "").startsWith("body:")) || (verb === "punt" && args?.contact === true) || UNCOUNTED.has(code)) return;
+    countRefused(w, actor);
   } catch { }
 }
 const pick = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !["message", "stack"].includes(k)));
@@ -225,12 +269,18 @@ function expectCheck(w, list) {
 const GUESS_MAX = 80;
 function guess(s, opts) {
   s = String(s).slice(0, GUESS_MAX);
+  // a swapped id is guessed from by the name they gave (unseenAsMissing)
+  if (CTX.alias?.has(s)) s = CTX.alias.get(s);
   const d = (a, b) => { let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
     for (let i = 1; i <= a.length; i++) { const row = [i]; for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1)); prev = row; } return prev[b.length]; };
   const toks = (x) => String(x).toLowerCase().split(/[-_\s/:]+/).filter(Boolean);
   const share = (o) => { const a = toks(s), b = toks(o); return a.filter((t) => b.some((u) => u.startsWith(t) || t.startsWith(u))).length; };
   return opts.map((o) => [o, d(String(s), o) - 2 * share(o)]).sort((a, b) => a[1] - b[1]).filter(([o, n]) => n <= 3 || share(o) >= Math.max(1, toks(s).length - 1)).slice(0, 3).map(([o]) => o);
 }
+/** A guess among the things in `st` (@world too, unless `room` is false): for a reader without inspect, only those they
+ *  perceive (askerSees), so a thing they can't is never offered and never takes a place in the three. guess itself
+ *  guesses among words, and leaves every word in. */
+const guessThing = (s, st, room = true) => guess(s, Object.keys(st.entities).filter((k) => (room || k !== "@world") && (!CTX.seen || CTX.seen(k))));
 
 
 const VERBS = {
@@ -262,4 +312,4 @@ export function operatorRepair(w, actor, verb, args = {}) {
       fix: "anything else goes through the world's own roles: repair a role (set {id: '@world', component: 'roles:<id>', value: {role: 'owner'}}), then act as that person" } };
   CTX.operator = actor; try { return request(w, actor, verb, args); } finally { CTX.operator = false; }
 }
-Object.assign(UP, { actEntry, actOf, activate, admit, body, boundsOf, changeEntry, changeShape, commit, danglingRefs, dist, enter, guess, gripPoint, historyDiff, holdsRefs, homeScale, isNum, lacks, lastTouch, letGoEdited, lockCheck, mint, nearMiss, needThing, needWords, notAThing, offRefuse, opsTouching, outsideWorld, rateCheck, request, resolve, restampEngine, returnDue, returnHome, returnPlan, sameHome, occupantOf, occupyRights, serverWritten, setOccupant, settleSim, occupantOn, touchedOf, unknownKeys, vec3s, warnings, withoutRefs });
+Object.assign(UP, { actEntry, actOf, activate, admit, body, boundsOf, changeEntry, changeShape, commit, danglingRefs, dist, enter, guess, guessThing, gripPoint, historyDiff, holdsRefs, homeScale, isNum, lacks, lastTouch, letGoEdited, lockCheck, mint, nearMiss, needThing, needWords, notAThing, offRefuse, opsTouching, outsideWorld, rateCheck, request, resolve, restampEngine, returnDue, returnHome, returnPlan, sameHome, occupantOf, occupyRights, serverWritten, setOccupant, settleSim, occupantOn, touchedOf, unknownKeys, vec3s, warnings, withoutRefs });

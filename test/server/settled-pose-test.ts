@@ -148,7 +148,7 @@ const ck = (n: string, got: unknown, want: unknown) => ok(JSON.stringify(got) ==
   ck("the real function drops the once anim (pose.anim, either key)",
      /function settledPose\([^]*?= withoutOnceAnim\(pose/.test(src), true);
   ck("the JOIN SNAPSHOT uses it (this is the fix; reverting it fails here)",
-     /pose: settledPose\(o\.lastPose\)/.test(src), true);
+     /pose: w\.sight\.poseFor\(c, settledPose\(o\.lastPose\)\)/.test(src), true);   // and then the viewer's projection (server/sight.ts poseFor)
   ck("no raw lastPose ships to other clients",
      /pose: o\.lastPose\b/.test(src), false);
   ck("the restore path settles through it too (rememberPose: wireSettledPose) (#492)",

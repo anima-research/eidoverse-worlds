@@ -43,7 +43,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a say carries its sender's agent flag into the log", "server/requestwire.ts", "const r = await w.log.request(cap.actorId, verb, args, () => { if", "const r = await w.log.request(cap.actorId, verb, verb === \"say\" && c.declares ? { ...args, text: `${args.text} ${JSON.stringify({ agent: true })}` } : args, () => { if", ["D7"]],
   ["the old agent key declares", "server/server.ts", "c.declares = declarationOf(msg.declares) ?? undefined;", "c.declares = declarationOf(msg.declares) ?? (msg.agent ? \"agent\" : undefined);", ["D5"]],
   ["arrive drops the declaration", "server/server.ts", "...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c),", "session: presenceSession(c),", ["D3", "D4"]],
-  ["present drops the declaration", "server/server.ts", "pose: settledPose(o.lastPose), ...(o.declares ? { declares: o.declares } : {}),", "pose: settledPose(o.lastPose),", ["D3", "D4"]],
+  ["present drops the declaration", "server/server.ts", "pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}),", "pose: w.sight.poseFor(c, settledPose(o.lastPose)),", ["D3", "D4"]],
   ["no reserved names", "server/server.ts", "if (reservedAs && account !== `agent:token:${reservedAs}`) {", "if (false) {", ["D6"]],
   ["the agent declares nothing", "mcpl/agent.ts", "process.env.AGENT_DECLARES ?? \"agent\";", "process.env.AGENT_DECLARES ?? \"\";", ["D8"]],
   ["the agent reads the old key", "mcpl/agent.ts", "this.rememberBody(msg.id, msg.avatar, null, msg.declares);", "this.rememberBody(msg.id, msg.avatar, null, !!msg.agent);", ["D8"]],
@@ -271,7 +271,7 @@ const cases: Case[] = [
     good: (o) => /keep: true/.test(o.fold) && /important: true/.test(o.fold) },
   { id: "P5", what: "world_debug: main's behavior / behaviors are refused naming script / scripts, and an unknown argument is refused, not ignored (matrix #10)", async run() {
       const T = await import(TREE + "mcpl/tools.ts"); let asked = 0;
-      const ag: any = { worldDebug: async () => { asked++; return { events: [] }; } };
+      const ag: any = { inspects: () => true, worldDebug: async () => { asked++; return { events: [] }; } };
       const t = (r: any) => ({ err: r?.isError === true, text: r?.content?.[0]?.text ?? "" });
       const old = t(await T.HANDLERS.world_debug(ag, { behaviors: true }, {}, "world_debug")), one = t(await T.HANDLERS.world_debug(ag, { behavior: "door" }, {}, "world_debug"));
       const typo = t(await T.HANDLERS.world_debug(ag, { kind: ["refused"] }, {}, "world_debug")), fine = t(await T.HANDLERS.world_debug(ag, { scripts: true }, {}, "world_debug"));

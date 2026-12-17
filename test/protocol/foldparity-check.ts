@@ -179,8 +179,10 @@ async function equivalent(label, dir, { writes = true, wantTail = true, mustWrit
     seen++; const name = `fx-${path.basename(f, ".jsonl").replace(/[^a-z0-9-]/gi, "-").toLowerCase()}`, dir = path.join(W, name); fs.mkdirSync(dir, { recursive: true });
     try { fs.writeFileSync(logP(dir), resealed(E)); } catch { continue; }
     const { r: w } = await said(() => open(dir)); if (w.state().status !== "ok") continue;
-    grow(w, 60, "fx"); w.saveCache(); grow(w, 5, "fx");
-    const carried = fs.existsSync(cacheP(dir)) && !!cacheOf(dir).views; await equivalent(`fixture ${path.basename(f)}`, dir, { wantTail: carried, mustWrite: false }); n++; }
+    const n0 = w.entries.length; grow(w, 60, "fx"); const grew = w.entries.length > n0; w.saveCache(); grow(w, 5, "fx");
+    // nobody growing a fixture without roles may write, so it doesn't grow (a refusal appends nothing; before, 60
+    // refused lines grew it): a two-line one then has no prefix to leave on disk, and boots whole
+    const carried = fs.existsSync(cacheP(dir)) && !!cacheOf(dir).views && (grew || E.length > 2); await equivalent(`fixture ${path.basename(f)}`, dir, { wantTail: carried, mustWrite: false }); n++; }
   ok(n >= 2, "FP2 (setup) the conformance logs at spec/conformance/ and its logs/ (not physics/) that fold cleanly and hold no governance entry were each re-signed, grown and compared (at least two)", { n, seen }); }
 { const src = path.join(W, "noopc-src"); fs.mkdirSync(src, { recursive: true }); const w = open(src); grow(w, 120, "nc");   // a hand-made line: a create of a thing already live (noop:create-live), by ash
   const E = w.entries.map((e) => JSON.parse(JSON.stringify(e))), id = Object.keys(w.state().entities).find((k) => k !== "@world" && creatorOf(w, k)?.by === "rowan");   // rowan made it; the no-op create is ash's

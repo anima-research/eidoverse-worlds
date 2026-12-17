@@ -22,17 +22,14 @@ const { ok, done } = SU;
   const entries = [
     { seq: 7, kind: "request", actor: "u-a", verb: "set", ts: 1, body: { args: { id: "lamp", component: "light" } } },
     { seq: 8, kind: "change", actor: "u-a", op: "set", ts: 1, cause: 7, body: {} },
-    { seq: 9, kind: "request", actor: "u-b", verb: "delete", ts: 2, body: { argNames: ["id"], refused: { code: "rights" } } },
+    { seq: 9, kind: "request", actor: "u-b", verb: "delete", ts: 2, body: { args: { id: "lamp" } } },
     { seq: 10, kind: "say", actor: "u-b", ts: 3, body: { text: "hi" } },
   ];
   const rows = worldHistoryRows(entries, nameOf);
   ok(rows.length === 2, "HR1 only acts are rows (change/say are not)", rows.map((r: any) => r.seq));
   ok(rows[0].seq === 9 && rows[1].seq === 7, "HR2 newest first", rows.map((r: any) => r.seq));
-  const refused = rows.find((r: any) => r.seq === 9);
-  ok(refused?.refused === "rights", "HR3 a refused attempt is marked refused, with its code", refused);
-  ok(/refused/.test(refused?.text ?? "") && /tried/.test(refused?.text ?? ""), "HR4 …and reads as an attempt, not a deed", refused?.text);
   const doneRow = rows.find((r: any) => r.seq === 7);
-  ok(doneRow && !doneRow.refused && !/refused|tried/.test(doneRow.text) && /Ann/.test(doneRow.text) && /light/.test(doneRow.text), "HR5 a real act reads as done, with who and what", doneRow?.text);
+  ok(doneRow && !/refused|tried/.test(doneRow.text) && /Ann/.test(doneRow.text) && /light/.test(doneRow.text), "HR5 a real act reads as done, with who and what", doneRow?.text);
 
   const W = scratchWorld("histpages");
   const mk = W.call("create", { model: "crate" }); const id = mk.refs[0].id;

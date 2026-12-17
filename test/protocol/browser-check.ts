@@ -47,8 +47,10 @@ const work = async (base: string, texts: { cottage: string; mods: string[] }) =>
   // for byte), through the authority's fixture seam (R 10-17: a writer never chooses an id)
   M.authority.fixtureIds?.(true);
   const w = M.authority.worldOf(io);
+  // no models: this door has no catalogue (an earlier version's creates named one and were refused; a refusal
+  // appends nothing, so the scenario has to write)
   const reqs: [string, string, any][] = [["olive", "create-world", { title: "mem" }], ["olive", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } }],
-    ["bob", "create", { id: "table-1", model: "table", place: { at: [0, 0] } }], ["bob", "create", { id: "crate-1", model: "crate", place: { on: "table-1" } }],
+    ["bob", "create", { id: "table-1", components: { label: "table" } }], ["bob", "create", { id: "crate-1", components: { label: "crate", parent: { to: "table-1" } } }],
     ["olive", "set", { id: "table-1", component: "lock", value: true }], ["bob", "delete", { id: "table-1" }], ["bob", "undo", {}]];
   const results = reqs.map(([a, t, x]) => { T += 100; const r = M.authority.request(w, a, t, x); return r.ok ? "ok" : `refused ${r.refused?.code}`; });
   return { loaded, portable: H === M.hash.sha256Portable, abc: H("abc"), cottage: st.status === "ok" ? digest(st) : st.status,
