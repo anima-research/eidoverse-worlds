@@ -1400,7 +1400,11 @@ sponsor's scripts go dormant; a banned sponsor's are suspended.
 
 Each activation that changes something is one `request` entry (actor `script:<entity>`,
 naming the source hash, sponsor, trigger, clock and seed) plus one
-all-or-nothing batch through the same `admit`. Every cause chain ends at a
+all-or-nothing batch through the same `admit`. The request also names the
+engine and the counted limits the activation ran under (`engine`, `limits
+{fuel, memory, stack, calls, ops, says, bodies, uses, ids}`), and never a
+limit of time: wall time only guards the host's thread, so it never judges
+the work, and a re-run stopped by time is no evidence about the act. Every cause chain ends at a
 person. **Replay never re-runs code**: the fold reads the batch. The request
 records what its presence reads asked and how much came back (`reads
 {near: [{r, n}], count: [n], names: k}`), never who was near or what anyone

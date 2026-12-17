@@ -33,7 +33,7 @@ export function applyShared(st: Any, ops: Any[], seq: number) {
 }
 
 export type LiveOpts = { /** the act rate (server/config.ts RATE_POLICY); default: gate.js RATE_DEFAULT */ rate?: { n: number; says: number; ms: number; bytes: number; anonBytes: number }; now?: () => number; /** the speed track's elapsed-time clock (ms); default: performance.now, or `now` when given */ pace?: () => number;
-  /** one request's work clock in ms (server/worldlog.ts: WORK_BUDGET.ms × EIDO_METER_SCALE); default WORK_BUDGET.ms */ workClockMs?: number; catalogue?: Any; simModels?: Any; onAppend?: (seq: number, e: Any) => void;
+  /** one request's work clock in ms (server/worldlog.ts: WORK_BUDGET.ms × EIDO_METER_SCALE); default WORK_BUDGET.ms */ workClockMs?: number; /** a script activation's wall backstop (server/worldlog.ts: SCRIPT_WALL_MS × EIDO_METER_SCALE) */ scriptWallMs?: number; catalogue?: Any; simModels?: Any; onAppend?: (seq: number, e: Any) => void;
   /** the authority's governance keys file (§2.4); default <worlds dir>/.custody.json, shared by every world in it */ custodyFile?: string;
   /** id → display name (the authority directory, server/directory.ts); default: that worlds dir's directory */ nameOf?: (id: string) => string | null;
   /** id → account|anon|imported (the directory; the authority reads only "anon"); default: that worlds dir's directory */ kindOf?: (id: string) => string | null;
@@ -123,7 +123,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   const cv = custodyVerdict(custodyFile, entries, from0);
   if (!cv.ok) console.warn(`[world:${name}] read-only: ${cv.why} (expected ${cv.expected}, held ${cv.held ?? "none"}); no key is minted`);
   const w: Any = worldOf({
-    name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs,
+    name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs, scriptWallMs: opts.scriptWallMs,
     scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, sayAudible: opts.sayAudible, scriptHearsSay: opts.scriptHearsSay, sayIsPrivate: opts.sayIsPrivate, bodyProfileOf: opts.bodyProfileOf, clearIncomingReaches: opts.clearIncomingReaches,
     writeLine: (line: string) => appendDurable(logPath, line),
     presence: { bodies: {}, holds: {}, ...loadConsent(dir) }, savePresence: saveConsent(dir),

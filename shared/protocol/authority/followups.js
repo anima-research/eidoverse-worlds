@@ -268,8 +268,8 @@ function warnings(st, ids, strict = false) {
     if (B && (outsideWorld(B, b.min) || outsideWorld(B, b.max))) out.push({ id, kind: "out-of-bounds", bounds: B });
   }
   } catch (e) {
-    if (strict || !(e instanceof Refusal) || e.code !== "too-costly") throw e;
-    out.push({ kind: "unchecked", things: things.length - k, why: "checking the rest would take more of the authority's time than one request may have; lint {id} checks one thing" });
+    if (strict || !(e instanceof Refusal) || (e.code !== "too-costly" && e.code !== "busy")) throw e;
+    out.push({ kind: "unchecked", things: things.length - k, why: e.code === "busy" ? "the authority was too busy to check the rest just now; lint {id} checks one thing" : "checking the rest would take more of the authority's time than one request may have; lint {id} checks one thing" });
   } finally { CTX.work.what = was; }
   return out;
 }

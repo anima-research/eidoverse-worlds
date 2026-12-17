@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { jcs, isEntityId, isComponent } from "./fold.js";
-import { LIMITS, isParamName, API } from "./scriptrules.js";
+import { LIMITS, isParamName, API, profileOf } from "./scriptrules.js";
 import { materialize } from "./componentspec.js";
 import { isEido, modelWord } from "../eido.js";
 
@@ -166,7 +166,7 @@ export function makeHost(x) {
   const finish = (vm) => {
     if (stop) return { ok: false, ...stop, logs, fuel: vm.fuel };
     if (vm.fail) return { ok: false, ...vm.fail, logs, fuel: vm.fuel };
-    return { ok: true, ran: vm.ran, ops, says, bodies, uses, reads: reads.near.length || reads.count.length || reads.names ? { ...(reads.near.length ? { near: reads.near } : {}), ...(reads.count.length ? { count: reads.count } : {}), ...(reads.names ? { names: reads.names } : {}) } : null, logs, fuel: vm.fuel };
+    return { ok: true, ran: vm.ran, ops, says, bodies, uses, reads: reads.near.length || reads.count.length || reads.names ? { ...(reads.near.length ? { near: reads.near } : {}), ...(reads.count.length ? { count: reads.count } : {}), ...(reads.names ? { names: reads.names } : {}) } : null, logs, fuel: vm.fuel, limits: profileOf(L) };
   };
   return { call, finish, limits: L, input: { self: x.self, key: x.key, knobs: x.knobs ?? {}, now: x.now, seed: x.seed } };
 }
@@ -336,15 +336,20 @@ export function runIsolated(x) {
       if (performance.now() > deadline) return killAt();
       const t1 = performance.now(); const ans = h.call(m.h); const ok = send(c, ans, deadline); hostMs += performance.now() - t1;
       if (!ok) return killAt(); continue; }
-    if (m.done) return h.finish(m.done);
+    if (m.done) return h.finish(m.done.fail?.code === "time" && starvation().starved ? { fuel: m.done.fuel, fail: starvedFail("ran past its", L.wallMs) } : m.done);   // the inner clock is wall time too
     return stop({ fuel: null, fail: { code: "sandbox", why: "the sandbox process said something unexpected" } });
   }
-  function killAt() {
-      kills++; const cpu1 = cpuMs(c.proc.pid), wall = performance.now() - sentAt, used = cpu0 !== null && cpu1 !== null ? cpu1 - cpu0 : null, own = wall - hostMs;
+  function starvation() {
+      const cpu1 = cpuMs(c.proc.pid), wall = performance.now() - sentAt, used = cpu0 !== null && cpu1 !== null ? cpu1 - cpu0 : null, own = wall - hostMs;
       // where there's no /proc (macOS, Windows) the CPU reading is null; then a process that never even said it took the job
       // (`go`) by the deadline was never run by the host: the same verdict, from the one signal every OS gives
-      const starved = used !== null ? own > 0.5 * wall && used < STARVED * own : !started && own > 0.5 * wall;
-      if (starved) return stop({ fuel: null, fail: { code: "unavailable", why: `stopped at the ${L.wallMs + GRACE} ms deadline, but the host was too busy to run it (${used !== null ? `its process had ${used} ms of CPU in ${Math.round(wall)} ms` : `its process never took the job in ${Math.round(wall)} ms`}): not the script's doing` } });
+      return { starved: used !== null ? own > 0.5 * wall && used < STARVED * own : !started && own > 0.5 * wall, used, wall };
+  }
+  function starvedFail(how, ms) { const { used, wall } = starvation();
+      return { code: "unavailable", why: `${how} ${ms} ms deadline, but the host was too busy to run it (${used !== null ? `its process had ${used} ms of CPU in ${Math.round(wall)} ms` : `its process never took the job in ${Math.round(wall)} ms`}): not the script's doing` }; }
+  function killAt() {
+      kills++; const { starved, used } = starvation();
+      if (starved) return stop({ fuel: null, fail: starvedFail("stopped at the", L.wallMs + GRACE) });
       return stop({ fuel: null, fail: { code: "time", why: `stopped at the ${L.wallMs + GRACE} ms deadline: its sandbox process was killed (a loop, a native call that wouldn't yield, or reads that kept the authority busy${used !== null ? `; ${used} ms of CPU, ${Math.round(hostMs)} ms answering it` : ""})` } });
   }
 }

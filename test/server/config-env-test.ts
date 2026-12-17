@@ -25,12 +25,13 @@ const VARS: [string, string, number | null, number, number, boolean, number | un
   ["OPT_CHILD_TIMEOUT_MS", "t", 1_800_000, 1, 0, true, undefined, 1500], // 0 = never kill; NaN never armed the killer
   ["OPT_STOP_GRACE_MS", "q", 3000, 1, 0, true, undefined, 200],          // after the timeout closes the pipe; 0 = SIGKILL at once
   ["EIDO_METER_SCALE", "r", 1, 1, 1, true, undefined, 2],                // Infinity never refused a read (#391)
+  ["SCRIPT_WALL_MS", "x", 300, 1, 1, true, undefined, 1000],            // a script's wall backstop is the operator's (ruling 1, 12-16)
 ];
 // [raw, taken?] per variable; "" is unset
 const cases = VARS.map(([, , , , min, minOk, max, mid]): [string, boolean][] => [["", false], ["abc", false], ["-1", false], ["Infinity", false], [String(min), minOk],
   ...(minOk && min > 0 ? [[String(min - 1), false]] : []), ...(max !== undefined ? [[String(max), true], [String(max + 1), false]] : []), [String(mid), true]] as [string, boolean][]);
 const read = (env: Record<string, string>) => {
-  const r = spawnSync(process.execPath, ["-e", 'import { OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, PORT, UPLOAD_CAP, IMAGE_CAP, MSG_RATE, RATE_POLICY, optChildTimeoutMs, optStopGraceMs } from "./server/config.ts"; import { LIMITS } from "./server/limits.ts"; import { LIMITS as CL } from "./server/clientlog.ts"; import { READ } from "./server/readmeter.ts"; import { WORK_BUDGET } from "./shared/protocol/authority.js"; import { WorldLog } from "./server/worldlog.ts"; console.log(JSON.stringify({ r: READ.ms / 1500, w: new WorldLog("config-env").live.workClockMs / WORK_BUDGET.ms, b: OPT_MEM_BUDGET_MB, f: OPT_COST_FACTOR, s: SCREENSHOT_TIMEOUT_MS, g: SCREENSHOT_SWEEP_GRACE_MS, e: SCREENSHOT_SWEEP_EVERY_MS, p: PORT, u: UPLOAD_CAP, i: IMAGE_CAP, a: RATE_POLICY.n, k: RATE_POLICY.bytes, m: MSG_RATE, l: LIMITS.ID_LEN, t: optChildTimeoutMs(), q: optStopGraceMs(), c: CL.ipPer10Min }))'],
+  const r = spawnSync(process.execPath, ["-e", 'import { OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, PORT, UPLOAD_CAP, IMAGE_CAP, MSG_RATE, RATE_POLICY, optChildTimeoutMs, optStopGraceMs } from "./server/config.ts"; import { LIMITS } from "./server/limits.ts"; import { LIMITS as CL } from "./server/clientlog.ts"; import { READ } from "./server/readmeter.ts"; import { WORK_BUDGET } from "./shared/protocol/authority.js"; import { WorldLog } from "./server/worldlog.ts"; import * as CF from "./server/config.ts"; import * as RW from "./server/requestwire.ts"; const live = new WorldLog("config-env").live; console.log(JSON.stringify({ r: READ.ms / 1500, w: live.workClockMs / WORK_BUDGET.ms, x: CF.SCRIPT_WALL_MS, sw: live.scriptWallMs, rms: READ.ms, bms: RW.BUSY?.ms, b: OPT_MEM_BUDGET_MB, f: OPT_COST_FACTOR, s: SCREENSHOT_TIMEOUT_MS, g: SCREENSHOT_SWEEP_GRACE_MS, e: SCREENSHOT_SWEEP_EVERY_MS, p: PORT, u: UPLOAD_CAP, i: IMAGE_CAP, a: RATE_POLICY.n, k: RATE_POLICY.bytes, m: MSG_RATE, l: LIMITS.ID_LEN, t: optChildTimeoutMs(), q: optStopGraceMs(), c: CL.ipPer10Min }))'],
     { env: { ...process.env, WORLDS_DIR: process.env.WORLDS_DIR ?? "/tmp/config-env-test-worlds", ...env }, encoding: "utf8", cwd: import.meta.dir + "/../.." });
   return { v: JSON.parse(r.stdout.trim().split("\n").pop() ?? "") as Record<string, number>, warn: r.stderr + r.stdout };
 };
@@ -47,6 +48,9 @@ for (let i = 0; i < Math.max(...cases.map((c) => c.length)); i++) {
     if (got.v[key] !== want || (wantWarn ? !warned : named)) { fail++; console.error(`FAIL ${name}=${JSON.stringify(raw)}: got ${got.v[key]}, want ${want}; warning ${named ? "given" : "none"}, want ${wantWarn ? "one" : "none"}`); }
   });
 }
+// EIDO_METER_SCALE scales a served world's script wall backstop too, and never lifts a per-connection time cap past its 10 s window (Carbon 12-16)
+{ const got = read({ EIDO_METER_SCALE: "5", SCRIPT_WALL_MS: "400" }); rows++;
+  if (got.v.sw !== 2000 || got.v.rms !== 7500 || got.v.bms !== 8000) { fail++; console.error(`FAIL EIDO_METER_SCALE=5: script wall ${got.v.sw} (want 2000), read cap ${got.v.rms} (want 7500), busy cap ${got.v.bms} (want 8000, under the window)`); } }
 // a count (limits.ts LIMITS, clientlog.ts) is a whole number: a fraction falls back with the warning (EW_PAGE_MAX=1.5 left every page unbounded)
 { const got = read({ EW_ID_LEN: "1.5", CLIENTLOG_IP_PER_10MIN: "0.5" }); rows++;
   if (got.v.l !== 64 || got.v.c !== 30 || !got.warn.includes('EW_ID_LEN="1.5" is not valid') || !got.warn.includes('CLIENTLOG_IP_PER_10MIN="0.5" is not valid')) { fail++; console.error(`FAIL a fractional count: got l=${got.v.l} c=${got.v.c}, want 64 and 30 with warnings`); } }

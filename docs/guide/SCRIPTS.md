@@ -181,7 +181,7 @@ long as it rides; that field is reserved today (a write is refused), so no held 
 ```text
 812 request actor=vic        verb=use     body={args: {id: "bell1", action: "ring"}, runs: "script:bell"}
 813 request actor=script:bell1  verb=script  cause=812  body={script, src, sponsor, sponsorAt, on, trigger, event,
-                                                         head, seed, depth, engine, api, reads?, bodies?}
+                                                         head, seed, depth, engine, api, limits, reads?, bodies?}
 814 change actor=script:bell1  cause=813    the batch: every write, all or nothing
 815 say    actor=script:bell1  cause=813
 816 request actor=script:bell1  verb=use  cause=813  body={args: {id, action, args?}, sponsor, …}   a world.use: then the
@@ -189,7 +189,9 @@ long as it rides; that field is reserved today (a write is refused), so no held 
 ```
 A timer's or a presence event's act has `cause` = the entry that made its sponsor. Replay never runs code: the fold
 reads 814. An auditor may: `shared/protocol/scriptaudit.js` folds to the body's `seq`, re-runs the source with the recorded event,
-clock (the act's `ts`), `seed` and presence `reads`, and compares the writes. An act's `reads` say what was asked and
+clock (the act's `ts`), `seed`, presence `reads` and counted `limits`, and compares the writes. A re-run that fails is
+flagged only when it fails a count on the act's own engine; one stopped by the auditor's host (`time`, `unavailable`) or
+run on another engine is `skipped`. An act's `reads` say what was asked and
 how much came back (`{near: [{r, n}], count: [n], names: k}`; `nearby` is recorded under `near`), never who: so a re-run
 answers `world.near` and `world.nearby` with stand-ins (each `r` away) and `world.name` with `null`. When the writes and says still match, the act is verified; when they differ and the script
 read who was near or a name, the auditor lists it as `skipped` (it can't be re-run to that result), never as verified.
@@ -226,7 +228,7 @@ install a script is each role's `scripts` permission (`role-defs`). Everything e
 | | |
 |---|---|
 | fuel | 60 interrupt ticks per activation, about 18–40 ms of dense work (deterministic for one QuickJS build) |
-| wall-clock backstop | 300 ms per activation, host calls included; at 500 ms the authority kills the activation's sandbox process (where scripts run isolated: not on Windows, see Isolation) |
+| wall-clock backstop | 300 ms per activation (the operator's `SCRIPT_WALL_MS` × `EIDO_METER_SCALE`), host calls included; 200 ms later the authority kills the activation's sandbox process (where scripts run isolated: not on Windows, see Isolation). It guards the host and never judges the work: a run the host starved says `unavailable` and isn't counted against the script or its sponsor |
 | memory / native stack | 24 MB / 256 KB per activation |
 | reads per activation | 256; writes 256; says 4; body effects 4; uses 4 |
 | logged activations | 6 per minute per script (server) |

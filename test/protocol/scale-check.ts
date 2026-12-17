@@ -65,11 +65,12 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["shapes: no preview when no op can stamp one", "shared/protocol/authority/followups.js", "o.comp === \"physics-engine\")) return ops;", "o.comp === \"physics-engine\") && false) return ops;", ["S7"]],
   ["homes: no preview when nothing it weighs wants a home", "shared/protocol/authority/manipulate.js", "o.comp === \"grabbable\")))) return ops;", "o.comp === \"grabbable\"))) && false) return ops;", ["S7"]],
   ["place: a ring's sides bound its distance", "shared/protocol/authority/writes.js", "if (lb > best.d) break; }", "if (lb > best.d + 1e9) break; }", ["Q6"]],
-  ["the work budget", "shared/protocol/authority/spatial.js", "if ((CTX.work.left -= n) < 0 || ((CTX.work.k += n) >= 64 && ((CTX.work.k = 0), clockMs() > CTX.work.until))) {", "if (false) {", ["Q2", "Q3"]],
-  ["the work clock", "shared/protocol/authority/spatial.js", "((CTX.work.k = 0), clockMs() > CTX.work.until))) {", "((CTX.work.k = 0), false))) {", ["Q2c"]],
+  ["the work budget", "shared/protocol/authority/spatial.js", "if ((CTX.work.left -= n) < 0) trip(", "if (false) trip(", ["Q2", "Q3"]],
+  ["the work clock", "shared/protocol/authority/spatial.js", "((CTX.work.k = 0), clockMs() > CTX.work.until)) trip(", "((CTX.work.k = 0), false)) trip(", ["Q2c"]],
+  ["the work clock says busy, not too-costly", "shared/protocol/authority/spatial.js", "if (W.spent === \"busy\") refuse(\"busy\"", "if (false) refuse(\"busy\"", ["Q2c"]],
   ["a world's own work clock", "shared/protocol/authority.js", "until: clockMs() + (w.workClockMs ?? WORK_BUDGET.ms), k: 0 });", "until: clockMs() + WORK_BUDGET.ms, k: 0 });", ["Q2c"]],
   ["durable writes run off the work clock", "shared/protocol/authority/ctx.js", "finally { work.offClock = false; work.until += clockMs() - t0; }", "finally { work.offClock = false; }", ["Q2d"]],
-  ["a write's warnings never refuse it", "shared/protocol/authority/followups.js", "if (strict || !(e instanceof Refusal) || e.code !== \"too-costly\") throw e;", "throw e;", ["Q3"]],
+  ["a write's warnings never refuse it", "shared/protocol/authority/followups.js", "if (strict || !(e instanceof Refusal) || (e.code !== \"too-costly\" && e.code !== \"busy\")) throw e;", "throw e;", ["Q3"]],
   ["look walks the children map", "shared/protocol/authority/reads.js", "for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };", "for (const k of Object.keys(st.entities).filter((x) => st.entities[x].c.parent?.to === id)) tree(k, fold ? d : d + 1, n + 1); };", ["S4"]],
   ["capacity.entities", "shared/protocol/authority/capacity.js", "if (after > before && after > cap.entities) refuse(\"full\"", "if (false) refuse(\"full\"", ["C1", "C2"]],
   ["capacity.guestEntities, all guests together", "shared/protocol/authority/capacity.js", "if (made <= gone || g - gone + made <= cap.guestEntities) return;", "return;", ["C3", "C3b"]],
@@ -85,7 +86,9 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["reads per connection: how long", "server/readmeter.ts", "if (ms >= limits.ms) return", "if (false) return", ["Q4"]],
   ["a derived index re-files what rides on a change", "shared/protocol/authority/spatial.js", "for (const k of pk.get(t) ?? []) if (!touched.has(k)) todo.push(k);", "", ["G2"]],
   ["the work meter stays a count: spend(Infinity) refuses without adding to it", "shared/protocol/authority/spatial.js", "if (Number.isFinite(n)) WORK_METER.units += n;", "WORK_METER.units += n;", ["Q2b"]],
-  ["the busy meter's cap as shipped", "server/requestwire.ts", "ms: 3000 * METER_SCALE", "ms: 30000 * METER_SCALE", ["Q4c"]],
+  ["the busy meter's cap as shipped", "server/requestwire.ts", "ms: scaledMs(3000, 10_000)", "ms: scaledMs(30000, 10_000)", ["Q4c"]],
+  ["a drive sample is charged to the busy meter", "server/messages.ts", "const { r: got, no } = chargeBusy(c, () => w.log!.requestSync(", "const { r: got, no } = ((c: any, f: any) => ({ r: f(), no: null }))(c, () => w.log!.requestSync(", ["Q4d"]],
+  ["whois is on the busy meter", "server/requestwire.ts", "      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", "      if (verb === \"whois\") { reply(whois(w, args)); return; }\n      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", ["Q4d"]],
   ["the busy meter checks each request", "server/requestwire.ts", "?? busy.check(c, Date.now()); if (no)", "?? null; if (no)", ["Q4c"]],
   ["the busy meter is told how long each request took", "server/requestwire.ts", "if (mark) mark.ms = ms; spent.ms = ms;", "if (mark) mark.ms = ms;", ["Q4c"]],
   ["reads per connection: a read is charged when it answers", "server/readmeter.ts", "set ms(v: number) { this.#ms = v; this.t = this.clock(); }", "set ms(v: number) { this.#ms = v; }", ["Q4b"]],
@@ -307,15 +310,16 @@ const cases: Case[] = [
       const x = timed(() => s.call("bob", "place", { id: "mug", on: "vast" })); const after = timed(() => s.call("bob", "lint", { id: "mug" }));
       return { made: show(mk), code: code(x.r), why: x.r?.refused?.reason, after: after.units, meter: METER?.units }; },
     good: (o) => o.made === "ok" && o.code === "too-costly" && /^finding room for mug on vast/.test(o.why ?? "") && Number.isFinite(o.after) && Number.isFinite(o.meter) },
-  { id: "Q2c", what: "the work clock: with no time left on it, the same search onto a 1000× table is refused too-costly at its first clock check, long before the units budget; the clock ships at 150 ms", run(s) { cast(s);
+  { id: "Q2c", what: "the work clock (ruling 1, 12-16): with no time left on it, the same search onto a 1000× table, and a batch, are refused busy (the host's thread, never the work's size) at their first clock check, long before the units budget; the clock ships at 150 ms", run(s) { cast(s);
       s.call("olive", "create", { id: "big", model: "table", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "mug", model: "crate", components: { transform: T0([2, 0, 600]) } });
       if (!SPM?.WORK_BUDGET) return { missing: true };
       const x = clockAt(-1, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })));
+      const batch = clockAt(-1, () => s.call("bob", "batch", { requests: [{ verb: "create", args: { id: "b-1", model: "crate" } }] }));
       s.reopen({ workClockMs: -1 }); const own = clockAt(Infinity, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })));
-      return { code: code(x.r), units: x.units, own: code(own.r), ownUnits: own.units, budget: BUDGET, shipped: SHIPPED_MS }; },
-    good: (o) => o.code === "too-costly" && o.units > 0 && o.units < 1000 && o.own === "too-costly" && o.ownUnits > 0 && o.ownUnits < 1000 && o.shipped === 150 },
+      return { code: code(x.r), why: x.r?.refused?.reason, units: x.units, batch: code(batch), own: code(own.r), ownUnits: own.units, budget: BUDGET, shipped: SHIPPED_MS }; },
+    good: (o) => o.code === "busy" && /too busy .* its size wasn't the problem/.test(o.why ?? "") && o.units > 0 && o.units < 1000 && o.batch === "busy" && o.own === "busy" && o.ownUnits > 0 && o.ownUnits < 1000 && o.shipped === 150 },
   { id: "Q2d", what: `a create on a slow disk keeps its placement warnings: with each fsync taking ${SLOW_FSYNC_MS} ms, its durable writes run off the 150 ms work clock`, run(s) { cast(s);
       if (!SPM?.WORK_BUDGET) return { missing: true };
       fill(s, 80, () => [0, 0, 0]);
@@ -357,6 +361,21 @@ const cases: Case[] = [
       });
       return { got, why: why[3], scale: RM.METER_SCALE, cap: 3000 * RM.METER_SCALE }; },
     good: (o) => o.scale === 1 && o.cap === 3000 && o.got?.join() === "ok,ok,ok,rate" && (o.why ?? "").includes(`took ${o.cap} ms of the server's time in 10 s (at most ${o.cap};`) },
+  { id: "Q4d", what: "a drive sample and a whois are on the busy meter too (Carbon 12-16): three drives that each held the authority 1 s leave the connection's next request refused \"rate\", and a whois then is refused, not answered", async run() {
+      const RW = await imp1("server/requestwire.ts").catch(() => null), MS = await imp1("server/messages.ts").catch(() => null); if (!RM?.authorityTime || !RW || !MS) return { missing: true };
+      const me: any = { id: "me", actorId: "u-meterdrivemeterdrive" }; let drives = 0; const sent: any[] = [];
+      const w: any = { name: "meter", clients: new Set([me]), debug: () => {}, broadcast: () => {}, log: { roleOf: () => null, bannedHere: () => false, mutedHere: () => false, knownIds: () => [], live: {},
+        requestSync: () => { drives++; const r = { ok: true, pose: { pos: [0, 0, 0], q: [0, 0, 0, 1] } }; RM.authorityTime.set(r, 1000 * RM.METER_SCALE); return r; },
+        request: async () => { const r = { ok: true }; RM.authorityTime.set(r, 1); return r; } } }; me.world = w;
+      const ws = { send: (d: string) => sent.push(JSON.parse(d)) };
+      const ask = (verb: string, args: any) => new Promise<any>((res) => RW.REQUEST_MESSAGES.request({ c: me, ws: { send: (d: string) => res(JSON.parse(d)) }, expel: () => {}, sweep: () => {} }, { type: "request", id: 1, verb, args }));
+      let req: any, who: any;
+      await withFakeClock({ date: true }, async () => {
+        for (let i = 0; i < 3; i++) MS.MESSAGES.drive({ c: me, ws }, { type: "drive", id: "cart", pos: [0, 0, 0], q: [0, 0, 0, 1] });
+        req = await ask("set", { id: "@world", component: "note", value: 1 }); who = await ask("whois", { name: "someone" });
+      });
+      return { drives, snaps: sent.filter((m) => m.snap).length, req: req.reply?.refused?.code ?? "ok", who: who.reply?.refused?.code ?? (who.reply?.ok ? "answered" : "?") }; },
+    good: (o) => o.drives === 3 && o.snaps === 0 && o.req === "rate" && o.who === "rate" },
   { id: "Q5", what: "settling orphaned holds at load is bounded: 400 holders left by a crash end quickly, the first ≤16 settled, the rest said to wait (counts and time only; how each is put down is grab-check's)", run(s) { cast(s);
       const holds: any = {}, bodies: any = {};
       for (let made = 0; made < 400;) { const ops = []; for (let k = 0; k < 50; k++, made++) ops.push({ verb: "create", args: { id: `g-${made}`, model: "book", components: { transform: T0([made % 20, 0, Math.floor(made / 20)]), grabbable: { who: "basic" } } } });
@@ -542,8 +561,9 @@ const cases: Case[] = [
       s.call("olive", "set", { id: "@world", component: "capacity", value: { entities: 2400 } });
       fill(s, 2000); for (let k = 0; k < 3; k++) s.call("olive", "create", { id: `kid-${k}`, model: "book", components: { parent: { to: "c-0" }, transform: T0([0, 0.6, 0]) } });
       const x = counted(2000, () => s.call("vic", "look", {}));
-      return { work: [x.units, x.reads, x.copies], ceil: S4_CEIL, ms: r1(x.ms), bound: BACKSTOP_MS, n: x.r.things?.length, total: x.r.total, first: x.r.things?.slice(0, 40).map((t: any) => `${t.id}@${t.depth}`), where: x.where }; },
-    good: (o) => o.ms <= o.bound && within(o.work, S4_CEIL) && o.n === 40 && o.total === 2003 && JSON.stringify(o.first) === JSON.stringify(["c-0@0", "kid-0@1", "kid-1@1", "kid-2@1", ...Array.from({ length: 36 }, (_, i) => `c-${i + 1}@0`)]) },
+      const lim = [1e6, -1, 2.5].map((limit) => s.call("vic", "look", { limit }).things?.length);   // a limit is clamped to 1–500 things (Carbon 12-16)
+      return { work: [x.units, x.reads, x.copies], ceil: S4_CEIL, ms: r1(x.ms), bound: BACKSTOP_MS, n: x.r.things?.length, total: x.r.total, first: x.r.things?.slice(0, 40).map((t: any) => `${t.id}@${t.depth}`), where: x.where, lim }; },
+    good: (o) => o.ms <= o.bound && within(o.work, S4_CEIL) && o.n === 40 && o.total === 2003 && o.lim?.join() === "500,1,2" && JSON.stringify(o.first) === JSON.stringify(["c-0@0", "kid-0@1", "kid-1@1", "kid-2@1", ...Array.from({ length: 36 }, (_, i) => `c-${i + 1}@0`)]) },
   { id: "S7", what: "a dry place onto one known table at 2 000 things reads the whole world at most 3 times (the derived index, its children map, the reshape's occupant scan) and copies it at most 3 (admit's two working copies, the search's preview); main read it 7 times (also the return-home scan, two socket-rule child maps, place's descendants) and copied it 5 (also shapes' and homes' previews, made when no op could stamp anything)", run(s) { cast(s);
       s.call("olive", "set", { id: "@world", component: "capacity", value: { entities: 2400 } });
       const f = fill(s, 2000); if (!ok(f)) return { fill: show(f) };

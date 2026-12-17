@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { totalmem } from "node:os";
 import { envNumber } from "./limits.ts";
 import { envName } from "../shared/shims.js";
+import { LIMITS as SCRIPT_LIMITS } from "../shared/protocol/scriptrules.js";
 
 export const PORT = envNumber("PORT", 8940, (n) => Number.isInteger(n) && n >= 0 && n <= 65535);
 export const HOST = process.env.HOST ?? "0.0.0.0";
@@ -66,6 +67,8 @@ const RATE_WINDOW_SEC = envNumber("RATE_WINDOW_SEC", 10, (n) => n > 0);
 const RATE_KIB = envNumber("RATE_KIB", 2048, (n) => n > 0);
 const ANON_RATE_KIB = envNumber("ANON_RATE_KIB", 32, (n) => n > 0);
 export const RATE_POLICY = { n: ACT_RATE, says: SAY_RATE, ms: RATE_WINDOW_SEC * 1000, bytes: RATE_KIB * 1024, anonBytes: ANON_RATE_KIB * 1024 };
+/** A script activation's wall-clock backstop in ms (× EIDO_METER_SCALE): the host's guard against a hang, never a verdict on the work (fuel is; docs/guide/SCRIPTS.md, Limits). */
+export const SCRIPT_WALL_MS = envNumber("SCRIPT_WALL_MS", SCRIPT_LIMITS.wallMs, (n) => n >= 1);
 /** The largest world a fork copies, by its state as JSON (server/worldlog.ts forkWorld); a bigger one is refused before
  *  anything is copied. A fork isn't charged to the forker's live rate, so this is what bounds it. */
 export const FORK_MAX_BYTES = envNumber("FORK_MAX_MB", 32, (n) => n > 0) * 1_000_000;

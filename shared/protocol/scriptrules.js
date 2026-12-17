@@ -1,6 +1,6 @@
 // shared/protocol/scriptrules.js — the parts of scripts that the AUTHORITY, the SANDBOX and an AUDITOR must agree on
 // byte for byte. Pure: no node: imports, no sandbox (the authority is imported by browsers; the sandbox is injected).
-//   LIMITS   the budgets an activation runs under, named once.
+//   LIMITS   the budgets an activation runs under, named once; COUNTED, the ones its act records.
 //   SOURCE   what a script's source blob is: {lang: "js", api: <API>, text}, stored by its sha256 name (§2.2).
 //   hygiene  refusals at install that teach: Trojan Source, code hidden past column 1000, a BOM.
 //   seedOf   the activation's seed = H(world ‖ act seq ‖ entity/script key): what Math.random runs from.
@@ -30,6 +30,9 @@ export const LIMITS = Object.freeze({
   runs: 60,
   uploads: 20,
 });
+// the counted limits an act records (PROTOCOL §8, `limits`): what judges the work, so an auditor re-runs under them. Never wallMs (the host's)
+export const COUNTED = Object.freeze(["fuel", "memory", "stack", "calls", "ops", "says", "bodies", "uses", "ids"]);
+export const profileOf = (L) => Object.fromEntries(COUNTED.map((k) => [k, L[k]]));
 // what QuickJS build ran an activation (the act names it, as `sim` names its engine): an auditor re-runs with the same
 export const ENGINE = "quickjs-emscripten@0.32.0/release-sync";
 

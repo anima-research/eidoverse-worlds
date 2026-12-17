@@ -31,6 +31,7 @@ const warnings = (...a) => UP.warnings(...a);
 
 /** The refusal for what only those who inspect may read, to a reader who can see the thing. */
 const inspection = (id, what) => ({ ok: false, refused: { code: "rights", reason: `${what} is how a thing was made, which takes the inspect permission`, fix: `${id ? `look shows what anyone can see of ${id}; ` : ""}an owner can give inspect to a role` } });
+const LOOK_MAX = 500;   // things one look describes: each describe is unmetered work on the shared thread
 const nameIn = (st, id) => objectName(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k), (m) => modelOf(m)?.label ?? null);
 const surfaceSize = (s) => (s.rect ? { size: [r3(2 * s.rect.hx), r3(2 * s.rect.hz)], xAxis: s.rect.u.map(r3) } : { size: [r3(s.max[0] - s.min[0]), r3(s.max[1] - s.min[1])] });
 /** One thing as look and inspect tell it. `st` is the fold as the reader may know it (spatial.js seenAround: for a
@@ -76,7 +77,7 @@ const READ_VERBS = {
   },
   look(w, actor, a) {
     let st = w.state();
-    const lim = a.limit ?? 40;
+    const lim = Math.max(1, Math.min(LOOK_MAX, Math.floor(a.limit ?? 40)));
     const live = enginePoses(w.sim());
     // the tree is walked on the fold (its index is shared); a reader without inspect never reaches what they can't perceive,
     // and what is told is read from the projection of the things told (perceive.js)

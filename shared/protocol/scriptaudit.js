@@ -28,7 +28,7 @@
 //             not proof of a forgery); the act is `skipped` only when no differing part is agreed on.
 // Replay of the WORLD never runs code (PROTOCOL §8); this re-run is an optional audit view.
 import { fold, opsOf, cascadeOf, jcs, redactedBodies } from "./fold.js";
-import { elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
+import { COUNTED, ENGINE, elide, seedOf, stampMotions, stampRoots } from "./scriptrules.js";
 import { KNOWN_FEATURES, OBJECT_ROOTS, declaredBefore, featureDecision } from "./features.js";
 import { canonRoles } from "./old-roles.js";
 import { effectiveOf, isOwner } from "./roles.js";
@@ -84,12 +84,15 @@ export const ARRIVAL_STAND_IN = "u-" + "a".repeat(20);
 export const ARRIVAL_STAND_IN_2 = "zq-stand-in";
 const whoReads = (r) => (r?.near ?? []).some((x) => !Array.isArray(x.ids) && x.n > 0) || (typeof r?.names === "number" && r.names > 0);
 const WHO_WHY = "its result depends on who was near or what someone is called, which the act doesn't record (only how many): it can't be re-run to the same result";
+// a re-run runs under the act's recorded counts (`limits`), with only a hang backstop of time: a stop by the auditor's own host is never evidence
+const recordedLimits = (l) => Object.fromEntries(COUNTED.filter((k) => Number.isSafeInteger(l?.[k]) && l[k] > 0).map((k) => [k, l[k]]));
+const HOST_STOPS = new Set(["time", "unavailable", "sandbox"]);
 /**
  * @param {any[]} L the log (readLog's entries)
  * @param {(h: string) => any} getBlob
- * @param {{run?: Function, depth?: number}} opts run = the sandbox's runScript (omit to skip re-runs)
+ * @param {{run?: Function, depth?: number, engine?: string}} opts run = the sandbox's runScript (omit to skip re-runs); engine = the build run is
  */
-export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
+export function auditScripts(L, getBlob, { run = null, depth: maxD = 8, engine = ENGINE } = {}) {
   const FD = featureDecision(L, KNOWN_FEATURES);   // the log's feature declarations, read once
   const flags = [], skipped = []; let acts = 0, maxDepth = 0, reran = 0;
   L.forEach((a, seq) => {
@@ -134,10 +137,13 @@ export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
       event.text = trig.body.text; if (trig.body.to !== undefined) event.to = trig.body.to; }
     if (b.on === "use" && isKinded(trig) && trig.body?.args?.args !== undefined) event.args = trig.body.args.args;
     const anonWho = ["enter", "leave", "grab", "release"].includes(b.on) && event.by === undefined; if (anonWho) event.by = ARRIVAL_STAND_IN;
-    const rerun = (ev) => run({ text: blob.text, self: id, key: b.script, event: ev, knobs: v.knobs ?? {}, now: a.ts, seed: b.seed, api: b.api ?? 1, st, reads: b.reads ?? { near: [], count: [], names: 0 }, limits: { wallMs: 10000 } });
+    const rerun = (ev) => run({ text: blob.text, self: id, key: b.script, event: ev, knobs: v.knobs ?? {}, now: a.ts, seed: b.seed, api: b.api ?? 1, st, reads: b.reads ?? { near: [], count: [], names: 0 }, limits: { ...recordedLimits(b.limits), wallMs: 10000 } });
     const res = rerun(event);
     const named = typeof b.reads?.names === "number" && b.reads.names > 0;
-    if (!res.ok) { if (named) skipped.push({ seq, why: WHO_WHY }); else flags.push({ seq, check: "rerun", why: `the re-run failed: ${res.code}: ${res.why}` }); return; }
+    if (!res.ok) { if (named) skipped.push({ seq, why: WHO_WHY });
+      else if (HOST_STOPS.has(res.code ?? "")) skipped.push({ seq, why: `the re-run was stopped by this auditor's host (${res.code}): a timed stop says nothing about the act` });
+      else if (b.engine !== engine) skipped.push({ seq, why: `the act ran on ${b.engine ?? "an unrecorded engine"} and this re-run on ${engine}, where a counted limit can fall elsewhere (${res.code})` });
+      else flags.push({ seq, check: "rerun", why: `the re-run failed: ${res.code}: ${res.why}` }); return; }
     if (jcs(readShape(res.reads)) !== jcs(readShape(b.reads))) { if (named && readShape(res.reads).names > 0) { skipped.push({ seq, why: WHO_WHY }); return; }
       flags.push({ seq, check: "reads", why: "the re-run asked different presence reads than the act records", want: readShape(res.reads), got: readShape(b.reads) }); return; }
     const roots = declaredBefore(FD, OBJECT_ROOTS, seq);   // as the authority stamped them (scriptrules stampRoots)
