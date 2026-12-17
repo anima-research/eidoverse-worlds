@@ -443,7 +443,7 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
       ...plant([[badVal, "// gate: os=plan9\nconsole.log('x');\n"]],
         [["bad-os --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: os="plan9"/]]),
     };
-    const flakySuite = p("test", "shared", "flaky-demo-test.ts"), fRec1 = path.join(tmp, "r1.json"), fRec2 = path.join(tmp, "r2.json");
+    const flakySuite = p("test", "shared", "flaky-demo-test.ts"), exhaustSuite = p("test", "shared", "flaky-exhaust-test.ts"), fRec1 = path.join(tmp, "r1.json"), fRec2 = path.join(tmp, "r2.json");
     fs.mkdirSync(path.dirname(path.join(tmp, flakySuite)), { recursive: true });
     fs.writeFileSync(path.join(tmp, flakySuite), `import { suite } from "../gate/suite.ts";
 const S = suite("flaky-demo");
@@ -452,15 +452,26 @@ S.flaky("F1", "starved again", 3);
 S.ok(r === 2, "F1 recovered on attempt 2");
 S.done();
 `);
+    fs.writeFileSync(path.join(tmp, exhaustSuite), `import { suite } from "../gate/suite.ts";
+const S = suite("flaky-exhaust");
+let seen9 = 0, seen0 = 0;
+const r9 = await S.retry("F2", "always starved", { max: 9, inconclusive: () => true }, (a) => (seen9 = a));
+const r0 = await S.retry("F3", "zero cap", { max: 0, inconclusive: () => false }, (a) => (seen0 = a));
+S.ok(seen9 === 3 && r9 === 3 && seen0 === 1 && r0 === 1, "F3 clamp check", { seen9, r9, seen0, r0 });
+S.done();
+`);
     const rNormal = callTmp(["flaky-demo", "--receipt", fRec1], { GITHUB_RUN_ATTEMPT: "2", GATE_STRICT_FLAKY: undefined });
     const rStrictFlag = callTmp(["flaky-demo", "--strict-flaky", "--receipt", fRec2], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: undefined });
     const rStrictEnv = callTmp(["flaky-demo"], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: "1" });
+    const rExhaust = callTmp(["flaky-exhaust"], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: undefined });
     flakyRun = {
       normal: { status: rNormal.status, out: combined(rNormal), rec: fs.existsSync(fRec1) ? JSON.parse(fs.readFileSync(fRec1, "utf8")) : null },
       strictFlag: { status: rStrictFlag.status, out: combined(rStrictFlag), rec: fs.existsSync(fRec2) ? JSON.parse(fs.readFileSync(fRec2, "utf8")) : null },
       strictEnv: { status: rStrictEnv.status, out: combined(rStrictEnv) },
+      exhaust: { status: rExhaust.status, out: combined(rExhaust) },
     };
     fs.rmSync(path.join(tmp, flakySuite), { force: true });
+    fs.rmSync(path.join(tmp, exhaustSuite), { force: true });
     for (const d of links) fs.rmSync(path.join(tmp, d), { force: true });
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ } }
   const refused = (r: any) => r.status === 1 && r.said;
@@ -479,15 +490,16 @@ S.done();
   const gotNM = Object.fromEntries(Object.entries(nearMiss).map(([k, r]) => [k, refused(r) ? "refused" : r]));
   check("PG31b near-miss and misplaced gate comments across the whole file (case mismatch, missing colon, block comment, and // gate: below line 20) are all refused loudly",
     Object.keys(nearMiss).length === 4 && Object.values(nearMiss).every(refused), gotNM);
-  check("PG44 run.ts collects FLAKY lines emitted via suite().flaky / suite().retry into tally+receipt (keeping duplicates under #2), records GITHUB_RUN_ATTEMPT (and prints rerun when > 1), and fails on --strict-flaky or GATE_STRICT_FLAKY=1",
+  check("PG44 run.ts collects FLAKY lines emitted via suite().flaky / suite().retry into tally+receipt (keeping duplicates under #2), records GITHUB_RUN_ATTEMPT (and prints rerun when > 1), fails on --strict-flaky or GATE_STRICT_FLAKY=1, and suite().retry clamps max to 1..3 and fails by name on exhaustion",
     flakyRun?.normal?.status === 0 && /attempt\s+2 \(rerun/.test(flakyRun.normal.out) && /flaky, retried: 2/.test(flakyRun.normal.out)
       && flakyRun.normal.rec?.runAttempt === 2 && flakyRun.normal.rec?.flaky?.["flaky-demo/F1"] === "starved, 2 attempts" && flakyRun.normal.rec?.flaky?.["flaky-demo/F1#2"] === "starved again, 3 attempts"
       && flakyRun?.strictFlag?.status === 1 && flakyRun.strictFlag.rec?.verdict === "FAILED" && flakyRun.strictFlag.rec?.runAttempt === null
       && flakyRun.strictFlag.rec?.suites?.[0]?.status === "fail" && flakyRun.strictFlag.rec?.flaky?.["flaky-demo/F1"] === "starved, 2 attempts"
-      && flakyRun?.strictEnv?.status === 1,
+      && flakyRun?.strictEnv?.status === 1
+      && flakyRun?.exhaust?.status === 1 && /FAIL F2: inconclusive on all 3 attempts \(always starved\)/.test(flakyRun.exhaust.out) && /\[flaky-exhaust\] 1 passed, 1 failed/.test(flakyRun.exhaust.out) && !/flaky, retried: [1-9]/.test(flakyRun.exhaust.out),
     { normal: flakyRun?.normal && { status: flakyRun.normal.status, rec: flakyRun.normal.rec && { verdict: flakyRun.normal.rec.verdict, runAttempt: flakyRun.normal.rec.runAttempt, flaky: flakyRun.normal.rec.flaky } },
       strictFlag: flakyRun?.strictFlag && { status: flakyRun.strictFlag.status, rec: flakyRun.strictFlag.rec && { verdict: flakyRun.strictFlag.rec.verdict, runAttempt: flakyRun.strictFlag.rec.runAttempt, suiteStatus: flakyRun.strictFlag.rec.suites?.[0]?.status, flaky: flakyRun.strictFlag.rec.flaky } },
-      strictEnv: flakyRun?.strictEnv?.status }); }
+      strictEnv: flakyRun?.strictEnv?.status, exhaust: flakyRun?.exhaust && { status: flakyRun.exhaust.status, out: flakyRun.exhaust.out.slice(-400) } }); }
 
 { // PG41: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold
   const dv = new DataView(new ArrayBuffer(568)); dv.setUint32(0, 568, true);

@@ -28,9 +28,10 @@ console.log(`  flaky, retried: ${flk.length}${flk.length ? "" : " (none)"}`); fo
 const reruns = merged.shards.filter((s) => typeof s.runAttempt === "number" && s.runAttempt > 1);
 const rerunList = reruns.map((s) => `shard ${s.index}/${s.of} (attempt ${s.runAttempt})`).join(", ");
 if (reruns.length) console.log(`  rerun: ${rerunList}`);
+const escWarn = (s: string) => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 if (process.env.GITHUB_ACTIONS === "true") {
-  if (reruns.length) console.log(`::warning title=gate rerun::${rerunList}`);
-  if (flk.length) console.log(`::warning title=flaky retries::${flk.length} retried row(s): ${flk.map(([k, v]) => `${k} (${v})`).join("; ")}`);
+  if (reruns.length) console.log(`::warning title=gate rerun::${escWarn(rerunList)}`);
+  if (flk.length) console.log(`::warning title=flaky retries::${escWarn(`${flk.length} retried row(s): ${flk.map(([k, v]) => `${k} (${v})`).join("; ")}`)}`);
 }
 const summaryFile = process.env.GITHUB_STEP_SUMMARY;
 if (summaryFile && (reruns.length || flk.length)) {

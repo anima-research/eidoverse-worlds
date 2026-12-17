@@ -226,7 +226,7 @@ export async function ownedChild(opts: {
       const why = proc.exitCode != null ? `${label} exited ${proc.exitCode} before readiness` : `${label} never came up on :${port}`;
       throw Object.assign(new Error(tail ? `${why}\n${tail}` : why), { port, proc, nonce, logPath, errPath });
     }
-    if (attempt > 1) (opts.onFlaky ?? console.log)(flakyLine(`port:${label}`, "port squatted", attempt));
+    if (attempt > 1) (opts.onFlaky ?? console.log)(flakyLine(`port-${label.replace(/[:\s]+/g, "_")}`, "port squatted", attempt));
     return { port, proc, nonce, logPath, errPath, log: readLog, stderr: readErr, close };
   }
 }

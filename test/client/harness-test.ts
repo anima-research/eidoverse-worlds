@@ -137,8 +137,10 @@ Bun.serve({ port: Number(process.env.PORT), hostname: '127.0.0.1', fetch: () => 
         onFlaky: (line) => flakyLines.push(line),
       });
       const leaked1 = kids.filter((k) => k !== c.proc && k.exitCode == null && k.signalCode == null).length;
+      const parsedFlaky = flakyLines[0]?.match(/^FLAKY\s+(\S+?):\s*(.*)$/);
       check('ownedChild: a squatter on port 1 is retried on port 2 with no leaked child and reports FLAKY',
-        c.port !== s1.port && leaked1 === 0 && flakyLines.length === 1 && flakyLines[0] === 'FLAKY port:echo: port squatted, 2 attempts',
+        c.port !== s1.port && leaked1 === 0 && flakyLines.length === 1 && flakyLines[0] === 'FLAKY port-echo: port squatted, 2 attempts'
+          && parsedFlaky?.[1] === 'port-echo' && parsedFlaky?.[2] === 'port squatted, 2 attempts',
         JSON.stringify({ port: c.port, squatted: s1.port, leaked1, flakyLines }));
       await c.close();
       const s3 = [0, 1, 2].map(() => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('<html>not json</html>') }));

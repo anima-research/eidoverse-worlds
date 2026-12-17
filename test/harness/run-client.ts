@@ -194,5 +194,5 @@ if (left.length) console.log(`\n  left in the tree by this run (a killed test's 
 const unRun = unreached.filter((p) => todo.some((f) => rel(f) === p));
 console.log(`\n${unreached.length} of ${files.length} files are reached by no runner but this one${only.length ? ` (${unRun.length} in this run)` : ""}; --unreached lists them`);
 // import-only RUNS each file, so a long top-level test and a hung await both read "still running": reported SLOW, not a
-// failure (17 real suites take > 15 s); the full run fails on timeouts and FLAKY diagnostic reruns, and --strict-env's missing package is red in both
+// failure (17 real suites take > 15 s); the full run fails on timeouts and RED-BESIDE-OTHERS diagnostic reruns, and --strict-env's missing package is red in both
 process.exit(by("dead").length || by("red").length || by("flaky").length || (!importOnly && by("timeout").length) ? 1 : 0);

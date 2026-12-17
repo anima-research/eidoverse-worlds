@@ -62,14 +62,16 @@ export function suite(tag: string, o: Opts = {}) {
   const optional = (id: string, why: string): void => { if (!activeRuns(id)) return; seen.add(id); console.log(`OPTIONAL ${id}: ${why}`); };
   /** An in-row retry ran after a named inconclusive attempt: always printed as `FLAKY <id>: <cause>, <n> attempts` for run.ts to tally. */
   const flaky = (id: string, cause: string, attempts: number): void => { console.log(flakyLine(id, cause, attempts)); };
-  /** Run `fn(attempt)` up to `max` times (default 3) while `inconclusive(r)` holds; prints `FLAKY` when a retry reaches a conclusive attempt. */
+  /** Run `fn(attempt)` up to `max` times (clamped to 1..3, default 3) while `inconclusive(r)` holds; prints `FLAKY` on recovery, or fails by name when every attempt is inconclusive. */
   const retry = async <T>(id: string, cause: string, opts: { max?: number; inconclusive: (r: T) => boolean }, fn: (attempt: number) => T | Promise<T>): Promise<T> => {
-    const max = opts.max ?? 3;
+    const raw = opts.max ?? 3;
+    const max = Number.isFinite(raw) ? Math.max(1, Math.min(3, Math.trunc(raw))) : 3;
     let res!: T;
     for (let attempt = 1; attempt <= max; attempt++) {
       res = await fn(attempt);
       if (!opts.inconclusive(res)) { if (attempt > 1) flaky(id, cause, attempt); return res; }
     }
+    ok(false, `${id}: inconclusive on all ${max} attempts (${cause})`, res);
     return res;
   };
   return {
