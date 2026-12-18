@@ -1,6 +1,7 @@
 import { worldPose, offChain } from "./protocol/simlayer.js";
 import { qRotate, qConj } from "./rot.js";
 import { waterParams, mediumAt, waveHeight, inBox, excludes, MAX_WATER, MAX_AIR } from "./water.js";
+import { TAPER_START } from "./sound.js";
 
 const fin = Number.isFinite;
 const v3 = (x) => Array.isArray(x) && x.length === 3 && x.every(fin);
@@ -158,7 +159,7 @@ export function audioVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) 
     const inOut = fin(a.inOut) ? a.inOut : 1;
     const outIn = fin(a.outIn) ? a.outIn : 1;
     const audioRadius = fin(a.radius) && a.radius > 0 ? a.radius : null;
-    const audioNear = fin(a.near) && a.near > 0 ? (audioRadius != null ? Math.min(a.near, audioRadius) : a.near) : null;
+    const audioNear = fin(a.near) && a.near > 0 ? (audioRadius != null ? Math.min(a.near, TAPER_START * audioRadius) : a.near) : null;
     const base = { id, priority, label, inOut, outIn, audioNear, audioRadius, shape, center, q, toLocal };
     if (shape === "box") out.push({ ...base, size: z.size.map((x, i) => Math.abs(x) * scale[i]) });
     else if (shape === "sphere") out.push({ ...base, radius: z.radius * Math.max(scale[0], scale[1], scale[2]) });

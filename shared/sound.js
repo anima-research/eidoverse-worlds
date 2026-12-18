@@ -31,26 +31,30 @@ const num = (v, lo, hi, dflt) => {
   return v == null || !Number.isFinite(n) ? dflt : Math.min(hi, Math.max(lo, n));
 };
 
-// FALLOFF (BasisVR's voice curve, BasisVoiceAcoustics.cs DistanceGain): inverse-distance held at 1 inside near, times (1 − t)² over the last 5% of the range, so exactly 0 at radius
-// (Web Audio's `inverse` clamps at maxDistance and is heard across the world). client/lib/realize/sounds.js applies this gain
-// itself; its panner keeps only the direction.
+// FALLOFF (BasisVR's voice curve, BasisVoiceAcoustics.cs DistanceGain): inverse-distance held at 1 inside near, times
+// (1 − t)² over the last 5% of radius (TAPER_START = 0.95) so gain reaches exactly 0 at radius without an edge click
+// (Web Audio's `inverse` clamps at maxDistance and is heard across the world). client/lib/realize/sounds.js applies
+// this gain itself; its panner keeps only the direction.
 export const TAPER_START = 0.95;
-/** The distance gain at d metres from a sound: 1 inside near, inverse beyond, 0 at radius and past it. */
 /** A non-spatial (spatial off) sound's or video's gain at d metres: full inside the taper, then the same quadratic fade
  *  to silence at the radius that gainAt ends on. */
 export function evenGainAt(d, radius = SOUND_DEFAULTS.radius) {
-  if (!(d >= 0) || d >= radius) return 0;
+  if (!(d >= 0) || !(radius > 0) || d >= radius) return 0;
   const t0 = TAPER_START * radius;
   if (d <= t0) return 1;
   const t = (d - t0) / (radius - t0);
   return (1 - t) * (1 - t);
 }
 
+/** The distance gain at d metres from a sound (BasisVoiceAcoustics.DistanceGain): 1 inside near (up to 95% of radius),
+ *  inverse beyond, then a (1−t)² taper over the outer 5% to exactly 0 at radius and past it. */
 export function gainAt(d, near = SOUND_DEFAULTS.near, radius = SOUND_DEFAULTS.radius) {
-  if (!(d >= 0)) return 0;
+  if (!(d >= 0) || !(radius > 0)) return 0;
   if (d >= radius) return 0;
-  const inv = near / Math.max(d, near);
+  if (!(near > 0)) return 0;
   const t0 = TAPER_START * radius;
+  const n = Math.min(near, t0);
+  const inv = d <= n ? 1 : n / d;
   if (d <= t0) return inv;
   const t = (d - t0) / (radius - t0);
   return inv * (1 - t) * (1 - t);
@@ -68,13 +72,19 @@ export function normalizeSound(data, { clip = false } = {}) {
   const unknown = Object.keys(data).filter((k) => !KNOWN_KEYS.has(k) && !k.startsWith('_'));
   if (unknown.length) notes.push(`ignored by the evaluator: ${unknown.join(', ')} (accepted: ${[...KNOWN_KEYS].join(', ')})`);
   const radius = num(data.radius, 1, SOUND_MAX_RADIUS, SOUND_DEFAULTS.radius);
+  const maxNear = TAPER_START * radius;
+  const rawNear = num(data.near, Number.MIN_VALUE, SOUND_MAX_RADIUS, SOUND_DEFAULTS.near);
+  const near = Math.min(maxNear, rawNear);
+  if (data.near != null && Number.isFinite(Number(data.near)) && rawNear > maxNear) {
+    notes.push(`near (${rawNear}) clamped to ${+maxNear.toFixed(3)} m (95% of radius; the outer 5% fades smoothly to silence)`);
+  }
   const sound = {
     src: data.src,
     playing: data.playing !== false,
     loop: data.loop !== false,
     volume: num(data.volume, 0, 1, SOUND_DEFAULTS.volume),
     pitch: num(data.pitch, 0.5, 2, SOUND_DEFAULTS.pitch),
-    near: Math.min(radius, num(data.near, Number.MIN_VALUE, SOUND_MAX_RADIUS, SOUND_DEFAULTS.near)),
+    near,
     radius,
     spatial: data.spatial !== false,
   };

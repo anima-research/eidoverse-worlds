@@ -11,6 +11,7 @@ import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 import { opsOf } from "../shared/protocol/fold.js";
 import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
+import { TAPER_START } from "../shared/sound.js";
 import { liveWorldPose } from "../shared/protocol/simlayer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
@@ -964,7 +965,7 @@ export class SpeechGate {
 
     const speakingRadius = activeZone?.audioRadius ?? (this.cfg.proximity ? this.cfg.radius : null);
     const baseR = activeZone?.audioRadius ?? this.cfg.radius;
-    const baseNear = Math.min(activeZone?.audioNear ?? this.cfg.near, baseR);
+    const baseNear = Math.min(activeZone?.audioNear ?? this.cfg.near, TAPER_START * baseR);
     const ear = c.earmuffsRadius ?? null;
     const hearingRadius = (this.cfg.proximity || ear != null)
       ? Math.min(this.cfg.proximity ? this.cfg.radius : Infinity, ear ?? Infinity)
@@ -987,7 +988,7 @@ export class SpeechGate {
         private: nowPrivate,
         inOut: activeZone.inOut,
         outIn: activeZone.outIn,
-        ...(activeZone.audioNear != null ? { near: activeZone.audioNear } : {}),
+        ...(activeZone.audioNear != null ? { near: Math.min(activeZone.audioNear, TAPER_START * baseR) } : {}),
         ...(activeZone.audioRadius != null ? { radius: activeZone.audioRadius } : {}),
         ...(zoneNotice ? { notice: zoneNotice } : {}),
       } : null,
