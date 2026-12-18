@@ -105,6 +105,8 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["imported behaviours are listed", "authority/scriptrun.js", "...(id && id !== \"@world\" ? {} : { imported: importedBehaviours(w, st) })", "...{}", ["V1"]],
   ["UTC inside the sandbox", "sandbox.js", "P.getTimezoneOffset = function getTimezoneOffset() { return 0; };", "", ["D3"]],
   ["local-time methods are UTC", "sandbox.js", "P[\"get\" + k] = P[\"getUTC\" + k];", "", ["D3"]],
+  ["zoneless ISO date-time parses as UTC without consulting host DST", "sandbox.js", "if (m) return RealDate.parse(m[1] + \"T\" + m[2] + \"Z\");", "", ["D3"]],
+  ["zoneless non-ISO date strings parse as UTC without overriding explicit zones", "sandbox.js", "if (!hasZone) {", "if (false) {", ["D3"]],
   ["runs per script per minute", "authority/scripts.js", "if (runs >= cfg.runs) return", "if (false) return", ["B23"]],
   ["cpu per sponsor per minute", "authority/scripts.js", "if (ms >= cfg.cpu) return", "if (false) return", ["B23"]],
   ["a guest sponsor is a guest", "authority/gate.js", "const n = needOf(op); const eff = effective(st, holder);", "const n = needOf(op); const eff = effective(st, holder, false);", ["B24"]],
@@ -681,16 +683,24 @@ const cases: Case[] = [
       const again = SB.runScript({ text: s.w().getBlob(act1.body.src).text, self: "box", key: "script:clock", event: act1.body.event, now: act1.ts, seed: act1.body.seed, st: F.fold(s.entries(), { until: act1.body.seq }), limits: { wallMs: 30000 } });
       return { nowIsTs: t1?.now === act1?.ts, same: t1?.same, r1: t1?.r, r2: t2?.r, rerun: again.ops?.[0]?.value?.r }; },
     good: (o) => o.nowIsTs && o.same === true && JSON.stringify(o.r1) === JSON.stringify(o.rerun) && JSON.stringify(o.r1) !== JSON.stringify(o.r2) },
-  { id: "D3", what: "the sandbox's time zone is UTC wherever the authority runs: local-time methods, parsing and Date() agree under TZ=UTC and TZ=Asia/Tokyo", run() {
+  { id: "D3", what: "the sandbox's time zone is UTC wherever the authority runs: local-time methods, DST-gap/fold/zoneless parsing, explicit-zone parsing and Date() agree under TZ=UTC, TZ=Asia/Tokyo and TZ=America/Los_Angeles", run() {
       if (!SB) return { absent: true };
       const f = path.join(root, "tz-probe.ts");
       fs.writeFileSync(f, `import { runScript } from ${JSON.stringify(TREE + "shared/protocol/sandbox.js")};
 const r = runScript({ self: "b", key: "script:x", now: 1800000000000, seed: "ab".repeat(32), st: { entities: { b: { born: 1, c: {} } } }, event: { on: "use" },
-  text: 'world.on("use", () => { const d = new Date(); world.set("self", "t/t", [d.getHours(), d.getTimezoneOffset(), String(d), Date(), new Date(2020, 0, 1).getTime(), Date.parse("2020-01-01T00:00"), new Date("2020-01-01 12:30").getTime(), d.toLocaleString(), d.toTimeString()]); })' });
+  text: 'world.on("use", () => { const d = new Date(); world.set("self", "t/t", [d.getHours(), d.getTimezoneOffset(), String(d), Date(), new Date(2020, 0, 1).getTime(), Date.parse("2020-01-01T00:00"), new Date("2020-01-01 12:30").getTime(), Date.parse("2026-03-08T02:30:00"), Date.parse("2026-03-08 02:30:00"), Date.parse("2026-11-01T01:30:00"), Date.parse("Mar 8, 2026 02:30:00"), Date.parse("2026/03/08 02:30:00"), Date.parse("03-08-2026"), Date.parse("3/8/2026, 2:30:00 PM"), Date.parse("2026 Mar"), Date.parse("Sun Mar 8 2026 02:30:00 (PST)"), Date.parse("2026-03-08T02:30:00,500"), Date.parse("Sun, 08 Mar 2026 02:30:00 PST"), Date.parse("Sun Mar  8 02:30:00 PST 2026"), Date.parse("Sun Mar 08 2026 02:30:00 GMT-0800 (Pacific Standard Time)"), Date.parse("2026-03-08 02:30:00+05"), Date.parse("Sun, 08 Mar 2026 02:30:00 GMT+5"), Date.parse("2026-03-08 02:30:00.5 PM -0800"), Number.isNaN(Date.parse("  2026-03-08T02:30:00  ")), d.toLocaleString(), d.toTimeString()]); })' });
 console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // exit explicitly: a finished bun child can otherwise hold the suite open on Windows
       const out = (tz: string) => { const r = Bun.spawnSync(["bun", f], { env: { ...process.env, TZ: tz, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 30_000 }); return r.stdout.toString().trim() || `(no output: exit ${r.exitCode} signal ${r.signalCode})`; };
-      return { utc: out("UTC"), tokyo: out("Asia/Tokyo") }; },
-    good: (o) => o.utc.startsWith("[8,0,") && o.utc === o.tokyo },
+      const utc = out("UTC"), tokyo = out("Asia/Tokyo"), la = out("America/Los_Angeles");
+      let parsed: unknown = null; try { parsed = JSON.parse(utc); } catch {}
+      return { utc, tokyo, la, parsed }; },
+    good: (o) => { const a = Array.isArray(o.parsed) ? o.parsed : null;
+      const gapUtc = Date.UTC(2026, 2, 8, 2, 30, 0), foldUtc = Date.UTC(2026, 10, 1, 1, 30, 0), dayUtc = Date.UTC(2026, 2, 8, 0, 0, 0), pmUtc = Date.UTC(2026, 2, 8, 14, 30, 0), marUtc = Date.UTC(2026, 2, 1, 0, 0, 0), pstUtc = Date.UTC(2026, 2, 8, 10, 30, 0), p5Utc = Date.UTC(2026, 2, 7, 21, 30, 0), pmOffUtc = Date.UTC(2026, 2, 8, 22, 30, 0, 500);
+      return o.utc.startsWith("[8,0,") && o.utc === o.tokyo && o.utc === o.la && !!a
+        && a[7] === gapUtc && a[8] === gapUtc && a[9] === foldUtc && a[10] === gapUtc && a[11] === gapUtc
+        && a[12] === dayUtc && a[13] === pmUtc && a[14] === marUtc && a[15] === gapUtc && a[16] === gapUtc + 500
+        && a[17] === pstUtc && a[18] === pstUtc && a[19] === pstUtc && a[20] === p5Utc && a[21] === p5Utc
+        && a[22] === pmOffUtc && a[23] === true; } },
   { id: "B23", what: "the authority's own cost is metered, written or not: a script whose runs write nothing is held to `runs` a minute (the server's configuration, and its refusal says so), and a sponsor to `cpu` ms of sandbox time (the owner tightens it in script-settings)", run(s) { cast(s);
       s.call("bob", "create", { id: "ear", model: "crate", place: { at: [0, 0] } }); s.call("ann", "create", { id: "mill", model: "crate", place: { at: [2, 0] } });
       install(s, "bob", "ear", "idle", `world.on("say", () => {});\n`, { scope: { ids: "self", comps: ["t/n"] }, on: ["say"] });

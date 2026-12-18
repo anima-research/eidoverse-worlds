@@ -1149,7 +1149,7 @@
   },
   "docs": {
    "proximity": "true: open-air text and captions use the same distance cutoff as voice (gain > 0); false: open-air text is world-global",
-   "near": "full voice volume within this many metres (<= radius)",
+   "near": "full voice volume within this many metres (<= radius; reserves at least the last 1% of radius to fade smoothly to silence)",
    "radius": "silent at and beyond this many metres for voice, and cutoff for proximity text (1..200 m)"
   },
   "units": {
@@ -1286,7 +1286,7 @@
   ],
   "absentMeans": {
    "description": "no description: a reader gets the file name",
-   "law": "gain = min(1, near / distance) (inverse distance, full volume inside near), then a (1−t)² taper over the last 5% of radius to exactly 0 at radius: shared/sound.js gainAt"
+   "law": "gain = min(1, near / distance) (inverse distance, full volume inside near up to 99% of radius), then a (1−t)² taper from max(95% of radius, min(near, 99% of radius)) to exactly 0 at radius: shared/sound.js gainAt"
   },
   "docs": {
    "src": "the sound file: store/audio/…, eidoverse/assets/…, or an https link",
@@ -1294,7 +1294,7 @@
    "loop": "plays again when it ends",
    "volume": "linear amplitude gain (not dB): 0 silent to 1 full",
    "pitch": "playback rate: 2 = an octave up and twice as fast",
-   "near": "full volume within this many metres",
+   "near": "full volume within this many metres (reserving at least the last 1% of radius to fade smoothly to silence)",
    "radius": "silent at and beyond this many metres: nobody further hears it at all",
    "spatial": "positional; off: heard evenly everywhere inside its radius (room tone, music in a hall)",
    "t0": "when it started, epoch ms (the authority stamps it)",
@@ -1451,14 +1451,14 @@
    "source"
   ],
   "absentMeans": {
-   "law": "the sound component's distance law, unchanged: gain = min(1, near / distance), then a (1−t)² taper over the last 5% of radius to exactly 0 at radius (shared/sound.js gainAt)",
+   "law": "the sound component's distance law, unchanged: gain = min(1, near / distance) (full volume inside near up to 99% of radius), then a (1−t)² taper from max(95% of radius, min(near, 99% of radius)) to exactly 0 at radius (shared/sound.js gainAt)",
    "playback": "a live source: every viewer plays its live edge, with no shared playhead (a recorded source's playing and t0, when they exist, are absent = this)",
    "listener": "what a viewer hears is volume × their own media gain, which is theirs and never written"
   },
   "docs": {
    "source": "the stream: an id this server's operator admitted (1–40 lowercase letters, digits and hyphens), never a URL",
    "volume": "authored linear gain, 0 silent to 1 full; each viewer's own volume multiplies it and is never written",
-   "near": "full volume within this many metres",
+   "near": "full volume within this many metres (reserving at least the last 1% of radius to fade smoothly to silence)",
    "radius": "silent at and beyond this many metres",
    "spatial": "positional; off: heard evenly everywhere inside its radius",
    "width": "the screen's width, metres; its height follows the stream",
@@ -2926,7 +2926,7 @@
    "label": "human-readable room or zone name shown on entry and in look()",
    "inOut": "gain multiplier 0..1 for speech inside heard outside (0 = private booth: voice and text stay inside, honest entry notice tells occupants that owners can still read the log)",
    "outIn": "gain multiplier 0..1 for speech outside heard inside (0 = soundproof inward; 1 = one-way room that hears outside)",
-   "near": "full voice volume distance (m) for speakers inside this volume (<= radius)",
+   "near": "full voice volume distance (m) for speakers inside this volume (<= radius; reserves at least the last 1% of radius to fade smoothly to silence)",
    "radius": "silence edge and text cutoff (m, 1..200) for speakers inside this volume (may widen a stage or narrow a nook)"
   },
   "units": {
