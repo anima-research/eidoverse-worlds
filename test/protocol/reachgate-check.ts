@@ -48,9 +48,11 @@ function person(id, key, at) {
   w.log.requestSync(c.actorId, "consent", { touch: false });   // the gate's mechanics run against touch off, set explicitly (never by leaning on the default)
   const mv = w.log.requestSync(c.actorId, "move", { to: at }); if (!mv?.ok) console.log("  (debug) move", id, JSON.stringify(mv));   // the authority's body (the reach verb needs one)
   pose(c, { p: at, yaw: 0 });
+  commitFrames(c);
   return c;
 }
-function pose(c, p) { w.dirty.delete(c.id); MESSAGES["pose"]({ c, ws: c.ws, now: Date.now(), expel: () => {} }, { type: "pose", pose: structuredClone(p) }); return w.dirty.get(c.id); }
+function pose(c, p, now = Date.now()) { w.dirty.delete(c.id); MESSAGES["pose"]({ c, ws: c.ws, now, expel: () => {} }, { type: "pose", pose: structuredClone(p) }); return w.dirty.get(c.id); }
+const commitFrames = (...cs) => { w.commitRelayedPoses?.(cs.map((c) => c.id)); };
 const reachTo = (c, t, extra = {}) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0, reach: { rightHand: { t } }, ...extra });
 const refusals = (c, k = 0) => c.got.slice(k).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages).filter((m) => m.type === "reach-refused");
 const req = (c, verb, args) => w.log.requestSync(c.actorId, verb, args);
@@ -466,10 +468,22 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
   const set = w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: { range: 5 } });
   const c = puppet({ ragdoll: true }), d = puppet({ pose: { head: [0, 0, 0, 1] } });
   ok(set?.ok && c.got === 0 && /30\.0 m away/.test(c.err ?? "") && /5 m/.test(c.err ?? "") && d.got === 0 && g() === 0, "RR2 a world that sets range 5 refuses them from 30 m, saying how far and the world's range", { set, c, d });
-  pose(far, { p: [44, 0, 40], yaw: 0 });
+  let rrT = Date.now();
+  const moveRelay = (c, p) => {
+    const cur = c.lastPose?.p ?? p;
+    const d = Math.hypot(p[0] - cur[0], p[1] - cur[1], p[2] - cur[2]);
+    const steps = Math.max(1, Math.ceil(d / 3));   // honest client steps (<= TRACK.cap = 4 m each)
+    for (let i = 1; i <= steps; i++) {
+      const f = i / steps;
+      rrT += 600;   // 3 m / 0.6 s = 5 m/s, within TRACK.speed (6 m/s)
+      pose(c, { p: [cur[0] + (p[0] - cur[0]) * f, cur[1] + (p[1] - cur[1]) * f, cur[2] + (p[2] - cur[2]) * f], yaw: 0 }, rrT);
+      commitFrames(c);
+    }
+  };
+  moveRelay(far, [44, 0, 40]);
   ok(puppet({ ragdoll: true }).got === 1, "RR3 …and forwards them within it");
   req(una, "consent", { move: false }); ok(puppet({ ragdoll: true }).got === 0, "RR4 …where consent still decides");
-  pose(far, { p: [70, 0, 40], yaw: 0 }); const shut = puppet({ ragdoll: true });
+  moveRelay(far, [70, 0, 40]); const shut = puppet({ ragdoll: true });
   req(una, "consent", { move: true }); const open = puppet({ ragdoll: true });
   ok(shut.got === 0 && open.got === 0 && /get closer/.test(shut.err ?? "") && shut.err === open.err, "RR5 …and out of range the answer is the same whatever her gates, so distance can't read them", { shut, open });
   // RR6–RR9: the same rule at the other three sites. Each act runs once with Una's gates open and once shut (the arms);
@@ -499,7 +513,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     ok(off.nail.got === 0 && off.nail.err === relayNo("Una", "displace") && !off.hand.relayed && off.hand.notes.length === 1 && !/get closer|away/.test(off.hand.notes[0])
       && off.verb.code === "consent", "RR9 …with them shut, all three get the consent words, so the shut arm of RR6–RR8 was really shut", off); }
   // RR10–RR11: a drag starts in range, follows past it, and ends past the break distance (range × BODY_BREAK), told to both
-  { const nia = people.Nia, at = (c, x) => { pose(c, { p: [x, 0, 40], yaw: 0 }); return c.lastPose?.p?.[0] === x; };   // Una stands at x 40
+  { const nia = people.Nia, at = (c, x) => { moveRelay(c, [x, 0, 40]); return c.lastPose?.p?.[0] === x; };   // Una stands at x 40
     const send = (from, tgt, m, now = Date.now()) => { const k = tgt.got.length, kf = from.got.length;
       MESSAGES["bodydrag"]({ c: from, ws: from.ws, now, expel: () => {} }, { type: "bodydrag", target: tgt.id, ...m });
       return { tgt: tgt.got.slice(k).filter((x) => x.type === "bodydrag"), from: from.got.slice(kf).filter((x) => x.type === "bodydrag" || x.type === "error") }; };
@@ -531,7 +545,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     ok(on.got === 0 && off.got === 0 && /can't tell where/.test(on.err ?? "") && on.err === off.err, "RR13 a knock-over from someone with no pose yet is refused the same whatever her move gate (nothing to measure from)", { on, off }); }
   // RR14: a drag under way is one (dragger session, target session) pair: refreshed only by a pose sample, one per target,
   // gone with either session, and the owner's side of it answers under the same break distance. Range 5, Una at x 40.
-  { const nia = people.Nia, at = (c, x, z = 40) => { pose(c, { p: [x, 0, z], yaw: 0 }); return c.lastPose?.p?.[0] === x; };
+  { const nia = people.Nia, at = (c, x, z = 40) => { moveRelay(c, [x, 0, z]); return c.lastPose?.p?.[0] === x; };
     const send = (from, tgt, m, now) => { const k = tgt.got.length, kf = from.got.length;
       MESSAGES["bodydrag"]({ c: from, ws: from.ws, now, expel: () => {} }, { type: "bodydrag", target: tgt.id, ...m });
       return { tgt: tgt.got.slice(k).filter((x) => x.type === "bodydrag"), err: from.got.slice(kf).find((x) => x.type === "error")?.error ?? null }; };
@@ -567,6 +581,193 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
       bye(t + 50); niaMove(true);
       ok(shut && g && r.tgt.length === 0 && r.err === relayNo("Nia", "displace"), "RR14 with the dragger's move gate shut, the owner's unpin (an act on the dragger's body) is refused with the consent words", { shut, g, r }); }
     at(nia, 43); }
+    // RR15–RR17 (#344): the relay's body-range check never trusts a spoofed sub-tick or instant-teleport pose packet
+  {
+    const baseT = rrT + 20_000;
+    const spoofer = person("Spoof", "sp", [46, 0, 40]);   // 6 m from Una (outside range 5)
+    // RR15: sub-tick invisible lunge (6 m → 4.5 m → act → 6 m before any stage-frames tick relays the pose)
+    const subTickProbe = () => {
+      fresh();
+      pose(spoofer, { p: [44.5, 0, 40], yaw: 0 }, baseT + 10);   // NO commitFrames: sub-tick spoof
+      const kp = una.got.length, ksp = spoofer.got.length;
+      MESSAGES["puppet"]({ c: spoofer, ws: spoofer.ws, now: baseT + 10, expel: () => {} }, { type: "puppet", target: "Una", ragdoll: true });
+      const pup = { got: una.got.slice(kp).filter((x) => x.type === "puppet").length, err: spoofer.got.slice(ksp).find((x) => x.type === "error")?.error ?? null };
+      const dn = nail(spoofer, una);
+      const rh = hand(spoofer, una);
+      pose(spoofer, { p: [46, 0, 40], yaw: 0 }, baseT + 20);
+      commitFrames(spoofer);   // peers only ever see [46, 0, 40]
+      return { pup, dn, rh };
+    };
+    const r15 = arms(subTickProbe);
+    ok(r15.on.pup.got === 0 && r15.off.pup.got === 0 && /get closer/.test(r15.on.pup.err ?? "") && r15.on.pup.err === r15.off.pup.err
+      && r15.on.dn.got === 0 && r15.off.dn.got === 0 && /get closer/.test(r15.on.dn.err ?? "") && r15.on.dn.err === r15.off.dn.err
+      && !r15.on.rh.relayed && !r15.off.rh.relayed && r15.on.rh.notes.length === 0 && r15.off.rh.notes.length === 0,
+      "RR15 (#344) sub-tick invisible lunge (6 m → 4.5 m → act → 6 m before tick): puppet, drag nail, and reach all refused out-of-range identically regardless of gates", r15);
+
+    // RR16: instant 30 m teleport spoof (even waiting for a frame tick!) — speed-bounded rangeTrack never snaps 26 m in 1 packet
+    const jumpProbe = (tag, key) => {
+      const jumper = person(tag, key, [70, 0, 40]);   // fresh 30 m attacker per arm so both arms start from identical tokens
+      fresh();
+      pose(jumper, { p: [44, 0, 40], yaw: 0 }, baseT + 100);
+      commitFrames(jumper);
+      const kp = una.got.length, kj = jumper.got.length;
+      MESSAGES["puppet"]({ c: jumper, ws: jumper.ws, now: baseT + 100, expel: () => {} }, { type: "puppet", target: "Una", ragdoll: true });
+      const pup = { got: una.got.slice(kp).filter((x) => x.type === "puppet").length, err: jumper.got.slice(kj).find((x) => x.type === "error")?.error ?? null };
+      const dn = nail(jumper, una);
+      const rh = hand(jumper, una);
+      pose(jumper, { p: [70, 0, 40], yaw: 0 }, baseT + 110);
+      commitFrames(jumper);
+      return { pup, dn, rh };
+    };
+    const r16 = { on: gates(true) ? jumpProbe("JumpOn", "j1") : null, off: gates(false) ? jumpProbe("JumpOff", "j2") : null };
+    ok(r16.on.pup.got === 0 && r16.off.pup.got === 0 && /get closer/.test(r16.on.pup.err ?? "") && r16.on.pup.err === r16.off.pup.err
+      && r16.on.dn.got === 0 && r16.off.dn.got === 0 && /get closer/.test(r16.on.dn.err ?? "") && r16.on.dn.err === r16.off.dn.err
+      && !r16.on.rh.relayed && !r16.off.rh.relayed && r16.on.rh.notes.length === 0 && r16.off.rh.notes.length === 0,
+      "RR16 (#344) instant 30 m pose spoof across a tick: speed-bounded rangeTrack refuses puppet, drag nail, and reach identically regardless of gates", r16);
+
+    // RR17: honest controls — (a) smooth walking + frame tick lands in range; (b) authority-approved teleport + pose + frame tick lands in range
+    gates(true);
+    let wt = baseT + 5000;
+    pose(spoofer, { p: [44, 0, 40], yaw: 0 }, wt);
+    commitFrames(spoofer);
+    const kp1 = una.got.length;
+    MESSAGES["puppet"]({ c: spoofer, ws: spoofer.ws, now: wt, expel: () => {} }, { type: "puppet", target: "Una", ragdoll: true });
+    const walkedOk = una.got.slice(kp1).filter((x) => x.type === "puppet").length === 1;
+    const tpTgt = person("TpTgt", "2", [0, 0, 0]), tpAsk = person("TpAsk", "3", [18, 0, 0]);
+    req(tpTgt, "consent", { move: true, touch: true });
+    const tpMove = req(tpAsk, "move", { to: [2, 0, 0], teleport: true });
+    const tpNow = Date.now() + 50;
+    pose(tpAsk, { p: [2, 0, 0], yaw: 0 }, tpNow);
+    commitFrames(tpAsk);
+    const kp2 = tpTgt.got.length;
+    MESSAGES["puppet"]({ c: tpAsk, ws: tpAsk.ws, now: tpNow, expel: () => {} }, { type: "puppet", target: "TpTgt", ragdoll: true });
+    const tpOk = tpMove?.ok === true && tpTgt.got.slice(kp2).filter((x) => x.type === "puppet").length === 1;
+    ok(walkedOk && tpOk, "RR17 (#344 controls) honest step + tick and authority-approved teleport + pose + tick both succeed within range", { walkedOk, tpOk, tpMove });
+
+    // RR18 (#344): unprivileged clip:"fly" does NOT grant flight speed/cap; authorized fly permission DOES
+    {
+      const { directoryFor } = await import("../../server/directory.ts");
+      const noFly = person("NoFly", "4", [70, 0, 40]);
+      const tFly = Date.now();
+      pose(noFly, { p: [44, 0, 40], yaw: 0, clip: "fly" }, tFly + 100);
+      commitFrames(noFly);
+      const nfDist = Math.abs((noFly.rangeTrack?.relayed?.[0] ?? 70) - 70);
+      const yesFly = person("YesFly", "5", [70, 0, 40]);
+      yesFly.actorId = directoryFor(process.env.WORLDS_DIR).resolve({ sub: "local:yesfly", name: "YesFly" });
+      const grantFly = w.log.requestSync(OWNER, "set", { id: "@world", component: `roles:${yesFly.actorId}`, value: { role: "basic", can: { fly: true } } });
+      pose(yesFly, { p: [64, 0, 40], yaw: 0, clip: "fly" }, tFly + 400);
+      commitFrames(yesFly);
+      const yfDist = Math.abs((yesFly.rangeTrack?.relayed?.[0] ?? 70) - 70);
+      ok(grantFly?.ok && nfDist <= 4.7 && yfDist >= 5.9, "RR18 (#344) unprivileged clip:'fly' stays at ground cap/speed while fly-permitted client moves at flight speed", { grantFly, nfDist, yfDist });
+    }
+
+    // RR19 (#344): personal-space (`near`) probes from 30 m away (self-space spoof, bare world point, target-space) are stripped before reachAdmits
+    {
+      const prb = person("NearPrb", "6", [70, 0, 70]);   // empty air, >30 m from Una and Fen
+      req(una, "consent", { touch: false, space: 0.50 });
+      fresh();
+      const kPrb = prb.got.length;
+      const tP = Date.now() + 50;
+      const pSelf = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [0.3, 1.0, 0], space: "self" } } } }, tP);
+      const pWorld = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [40.3, 1.0, 40] } } } }, tP + 10);
+      const pTarget = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [0.3, 1.0, 0], space: "Una" } } } }, tP + 20);
+      const prbNotes = refusals(prb, kPrb);
+      ok(!!pSelf?.reach && !pWorld?.reach && !pTarget?.reach && prbNotes.length === 0,
+        "RR19 (#344) 30 m personal-space (near) probes: self-space resolves at real position (misses Una), while world-point and target-space are stripped before reachAdmits",
+        { pSelf: pSelf?.reach, pWorld: pWorld?.reach, pTarget: pTarget?.reach, prbNotes });
+    }
+
+    // RR20 (#344): distant physics-volume boost, stale/wide teleport permits, and ±1e308 overflow never break rangeTrack
+    {
+      const cr = w.log.requestSync(OWNER, "create", {
+        components: {
+          transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] },
+          zone: { shape: "box", size: [4, 4, 4] },
+          "physics-volume": { kind: "speed", factor: 10, modes: ["walk"] },
+        },
+      });
+      const volAtt = person("VolAtt", "7", [30, 0, 0]);
+      const tV = Date.now();
+      pose(volAtt, { p: [0, 0, 0], yaw: 0 }, tV + 50);
+      commitFrames(volAtt);
+      const volJump = Math.abs((volAtt.rangeTrack?.relayed?.[0] ?? 30) - 30);
+      const crId = cr?.refs?.[0]?.id;
+      if (crId) w.log.requestSync(OWNER, "delete", { id: crId });
+
+      // Wide snap outside TRACK.spawnR (2 m) and expired permit (> 10 s) both fail to snap
+      const permAtt = person("PermAtt", "c", [70, 0, 40]);
+      req(permAtt, "move", { to: [50, 0, 40], teleport: true });
+      const tPerm = Date.now();
+      pose(permAtt, { p: [44, 0, 40], yaw: 0, scale: 2 }, tPerm + 50); // 6 m from authAt [50,0,40] > spawnR 2 m
+      commitFrames(permAtt);
+      const wideSnapped = (permAtt.rangeTrack?.relayed?.[0] ?? 70) < 60;
+      pose(permAtt, { p: [50, 0, 40], yaw: 0 }, tPerm + 15_000); // 15 s later: permit expired!
+      commitFrames(permAtt);
+      const expiredSnapped = (permAtt.rangeTrack?.relayed?.[0] ?? 70) < 60;
+
+      // Extreme ±1e308 coordinates never produce NaN in rangeTrack.at
+      const ovf = person("OvfAtt", "d", [-1e308, 0, 0]);
+      pose(ovf, { p: [1e308, 0, 0], yaw: 0 }, Date.now() + 50);
+      commitFrames(ovf);
+      const finiteAt = ovf.rangeTrack?.at?.every(Number.isFinite) === true;
+
+      ok(cr?.ok && volJump <= 4.5 && !wideSnapped && !expiredSnapped && finiteAt,
+        "RR20 (#344) distant speed volume cannot grant 40 m lunge, wide/expired teleport permits do not snap, and ±1e308 never produces NaN",
+        { cr, volJump, wideSnapped, expiredSnapped, finiteAt, ovfAt: ovf.rangeTrack?.at });
+    }
+
+    // RR21 (#344 honest controls): downward freefall, actively dragged victim, and driven hull rider advance without false clamping
+    {
+      const faller = person("Faller", "e", [40, 30, 40]);
+      const tH = Date.now();
+      pose(faller, { p: [40, 22, 40], yaw: 0 }, tH + 200); // 8 m straight down in 200 ms (freefall)
+      commitFrames(faller);
+      const fallY = faller.rangeTrack?.relayed?.[1];
+
+      const dragger = person("DrgHon", "h", [40, 0, 40]);
+      const victim = person("VicHon", "i", [41, 0, 40]);
+      req(victim, "consent", { move: true, touch: true });
+      MESSAGES["bodydrag"]({ c: dragger, ws: dragger.ws, now: tH, expel: () => {} }, { type: "bodydrag", target: "VicHon", grab: { joint: "hips" } });
+      pose(victim, { p: [47, 0, 40], yaw: 0 }, tH + 100); // pulled 6 m within breakR (7.5 m)
+      commitFrames(victim);
+      const dragX = victim.rangeTrack?.relayed?.[0];
+      MESSAGES["bodydrag"]({ c: dragger, ws: dragger.ws, now: tH + 150, expel: () => {} }, { type: "bodydrag", target: "VicHon", end: true });
+
+      const boat = w.log.requestSync(OWNER, "create", {
+        components: {
+          transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] },
+          mesh: { shape: "box", size: [2, 1, 4] },
+          drive: { maxSpeed: 30, turnRate: 1, climbRate: 0 },
+        },
+      });
+      const boatId = boat?.refs?.[0]?.id;
+      const seat = boatId ? w.log.requestSync(OWNER, "create", {
+        components: {
+          parent: { to: boatId },
+          transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] },
+          socket: { name: "helm", accepts: ["body"] },
+          station: { action: "drive", input: { move: "drive" } },
+        },
+      }) : null;
+      const seatId = seat?.refs?.[0]?.id;
+      const driver = person("Driver", "j", [0, 0, 0]);
+      if (boatId && seatId) {
+        (w.log.live.presence.occupants ??= {})[driver.actorId] = { to: seatId, since: 1, t: tH };
+        (w.log.live.presence.drives ??= {})[boatId] = { by: driver.actorId, pose: { pos: [12, 0, 0], q: [0, 0, 0, 1] } };
+      }
+      pose(driver, { p: [12, 0, 0], yaw: 0 }, tH + 400); // 30 m/s hull drive -> 12 m in 400 ms
+      commitFrames(driver);
+      const driveX = driver.rangeTrack?.relayed?.[0];
+      if (boatId) delete w.log.live.presence.drives?.[boatId];
+      delete w.log.live.presence.occupants?.[driver.actorId];
+      if (seatId) w.log.requestSync(OWNER, "delete", { id: seatId });
+      if (boatId) w.log.requestSync(OWNER, "delete", { id: boatId });
+
+      ok(fallY === 22 && dragX === 47 && boat?.ok && seat?.ok && driveX === 12,
+        "RR21 (#344 honest controls) freefall, active drag follow, and driven hull rider advance cleanly without false clamping",
+        { fallY, dragX, driveX, boat, seat });
+    }
+  }
   w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: {} }); }
 
 // ---- RC (#183): target-side clear of incoming reaches without altering standing consent ----
@@ -710,6 +911,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
   //    (0.4 m from friend's root = inside friend's 0.5 m bubble, outside 0.8 m body range) succeeds on BOTH authority & relay!
   pose(vic, { p: [1.6, 0, 0], yaw: 0 });
   pose(sly, { p: [0, 0, 0], yaw: 0 });
+  commitFrames(vic, sly);
   req(vic, "move", { to: [1.6, 0, 0] });
   req(sly, "move", { to: [0, 0, 0] });
   req(vic, "consent", { touch: true, space: 0.50 });
@@ -723,6 +925,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     { rangeAuthNear, rangeRelayNear: rangeRelayNear?.reach });
   pose(vic, { p: [0, 0, 0], yaw: 0 });
   pose(sly, { p: [0.6, 0, 0], yaw: 0 });
+  commitFrames(vic, sly);
   req(vic, "move", { to: [0, 0, 0] });
   req(sly, "move", { to: [0.6, 0, 0] });
 }
@@ -780,17 +983,18 @@ let skipped = null; const SKIP = Symbol("skip");
   const srv = await startServer(env(), root, { from: 9740, cwd: ENGINE });
   const { port } = srv;
   let ag = null, vs = null, cws = null;
+  let msgs: any[] = [], vreq: any = null, vicPose: any = null;
   try {
     ok(!srv.dead, "(AG setup) the server is up");
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); const msgs = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); msgs = [];
     ws.onmessage = (ev) => msgs.push(JSON.parse(String(ev.data)));
     await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
     ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "yard", id: "Vic", avatar: "", replica: true }));
     await tryUntil("Vic's join is answered", () => msgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 50 });
-    let rn = 0; const vreq = async (verb, args = {}) => { const id = `q${++rn}`; ws.send(JSON.stringify({ type: "request", id, verb, args }));
+    let rn = 0; vreq = async (verb, args = {}) => { const id = `q${++rn}`; ws.send(JSON.stringify({ type: "request", id, verb, args }));
       const r = await tryUntil(`the reply to Vic's ${verb}`, () => msgs.find((m) => m.type === "reply" && m.id === id), { ms: 4000, step: 50 }); return r ? r.reply : { ok: false, timeout: true }; };
     vs = ws; if (!msgs.some((m) => m.type === "snapshot")) console.log("  (debug) Vic join:", JSON.stringify(msgs).slice(0, 400));
-    const vicPose = () => ws.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+    vicPose = () => ws.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
     vicPose();
     // AG4 (#14 S6 + S2 + S3/M1b): runs BEFORE the optional WorldAgent import so it is never skipped.
     // Verifies server reads contacts AND node-anchored receiver bounds from disk GLB at admitJoin and refreshes live on upload.
@@ -902,6 +1106,79 @@ let skipped = null; const SKIP = Symbol("skip");
       "AG3 target-side consent {clear} strips the reach on the wire, drops the agent's local descriptor, and keeps standing allow intact",
       { clr, reaches: [...ag.reaches.keys()], frames: msgs.slice(kAfter).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-2) });
   } catch (e) { if (e !== SKIP) ok(false, "AG threw", String(e?.stack ?? e).slice(0, 600)); else console.log(`  SKIP AG1-AG3: the agent can't load here (${skipped}); NODE_PATH=<node_modules with it> runs them`); }
+  // AG5 (#344): runs unconditionally (outside SKIP): real-server WebSocket checks against stage-frames for
+  // (a) sub-tick 30 m spoof (puppet + bodydrag nail + reach frame check), (b) sameIdTakeover, and (c) leave/rejoin
+  try {
+    const openWs = async (id: string) => {
+      const s = new WebSocket(`ws://127.0.0.1:${port}/ws`); const m: any[] = [];
+      s.onmessage = (ev) => m.push(JSON.parse(String(ev.data)));
+      await new Promise((r, j) => { s.onopen = r; s.onerror = j; });
+      s.send(JSON.stringify({ type: "join", hello: helloOf(), world: "yard", id, avatar: "", replica: true }));
+      await tryUntil(`${id} join answered`, () => m.some((x) => x.type === "snapshot"), { ms: 4000, step: 50 });
+      return { ws: s, msgs: m };
+    };
+    const ann = await openWs("Ann");
+    ann.ws.send(JSON.stringify({ type: "request", id: "rset", verb: "set", args: { id: "@world", component: "body-default", value: { range: 5 } } }));
+    await tryUntil("Ann set range 5", () => ann.msgs.some((m) => m.type === "reply" && m.id === "rset" && m.reply?.ok), { ms: 4000, step: 25 });
+    const runArm = async (tag: string, openGates: boolean) => {
+      await vreq("consent", { move: openGates, touch: openGates });
+      const sp = await openWs(tag);
+      const kInit = msgs.length;
+      vicPose();
+      sp.ws.send(JSON.stringify({ type: "pose", pose: { p: [30, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+      await tryUntil(`${tag} initial far frame`, () => msgs.slice(kInit).some((m) => m.type === "frame" && m.poses?.[tag]?.p?.[0] === 30), { ms: 3000, step: 25 });
+      const kv = msgs.length, ks = sp.msgs.length;
+      sp.ws.send(JSON.stringify({ type: "pose", pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "idle", reach: { rightHand: { t: { who: "Vic", point: "shoulder_l" } } } } }));
+      sp.ws.send(JSON.stringify({ type: "puppet", target: "Vic", ragdoll: true }));
+      sp.ws.send(JSON.stringify({ type: "bodydrag", target: "Vic", pinAt: { joint: "hips", at: [0, 1, 0] } }));
+      sp.ws.send(JSON.stringify({ type: "pose", pose: { p: [30, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+      await tryUntil(`${tag} receives 2 error replies`, () => sp.msgs.slice(ks).filter((m) => m.type === "error").length >= 2, { ms: 3000, step: 25 });
+      const kFrame = msgs.length;
+      sp.ws.send(JSON.stringify({ type: "pose", pose: { p: [30, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+      await tryUntil(`${tag} post-attack frame`, () => msgs.slice(kFrame).some((m) => m.type === "frame" && m.poses?.[tag]), { ms: 3000, step: 25 });
+      const errs = sp.msgs.slice(ks).filter((m) => m.type === "error").map((m) => m.error);
+      const delivered = msgs.slice(kv).filter((m) => (m.type === "puppet" || m.type === "bodydrag") && m.by === tag);
+      const leakedReach = msgs.slice(kv).some((m) => m.type === "frame" && m.poses?.[tag]?.reach);
+      try { sp.ws.close(); } catch {}
+      return { errs: errs.slice(0, 2), delivered: delivered.length, leakedReach };
+    };
+    const armOpen = await runArm("SpoofOpen", true), armShut = await runArm("SpoofShut", false);
+    ok(armOpen.delivered === 0 && armShut.delivered === 0 && !armOpen.leakedReach && !armShut.leakedReach
+      && armOpen.errs.length === 2 && JSON.stringify(armOpen.errs) === JSON.stringify(armShut.errs)
+      && armOpen.errs.every((e) => /get closer/.test(e)),
+      "AG5a (#344 real-server WS) sub-tick 30 m pose spoof -> puppet + drag nail + reach -> pose back refused identically regardless of Vic's gates with no reach leaked",
+      { armOpen, armShut });
+
+    // AG5b: sameIdTakeover and leave/rejoin do NOT reset kinematic rangeTrack (TRUST_NAMES accounts match by name)
+    await vreq("consent", { move: true, touch: true });
+    const tk1 = await openWs("Takeover");
+    const kTk = msgs.length;
+    tk1.ws.send(JSON.stringify({ type: "pose", pose: { p: [30, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+    await tryUntil("Takeover far frame", () => msgs.slice(kTk).some((m) => m.type === "frame" && m.poses?.Takeover?.p?.[0] === 30), { ms: 3000, step: 25 });
+    const tk2 = await openWs("Takeover"); // sameIdTakeover!
+    const kTk2 = tk2.msgs.length, kVicTk = msgs.length;
+    tk2.ws.send(JSON.stringify({ type: "pose", pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+    await tryUntil("Takeover2 frame", () => msgs.slice(kVicTk).some((m) => m.type === "frame" && m.poses?.Takeover), { ms: 3000, step: 25 });
+    tk2.ws.send(JSON.stringify({ type: "puppet", target: "Vic", ragdoll: true }));
+    await tryUntil("Takeover2 error", () => tk2.msgs.slice(kTk2).some((m) => m.type === "error"), { ms: 3000, step: 25 });
+    const tkErr = tk2.msgs.slice(kTk2).find((m) => m.type === "error")?.error ?? null;
+    const tkDel = msgs.slice(kVicTk).filter((m) => m.type === "puppet" && m.by === "Takeover").length;
+    try { tk1.ws.close(); } catch {} try { tk2.ws.close(); } catch {}
+    await tryUntil("Takeover leave broadcast", () => msgs.slice(kVicTk).some((m) => m.type === "leave" && m.id === "Takeover"), { ms: 3000, step: 25 });
+    // Now rejoin immediately after leave and try to spoof [0.5, 0, 0]
+    const rj = await openWs("Takeover");
+    const kRj = rj.msgs.length, kVicRj = msgs.length;
+    rj.ws.send(JSON.stringify({ type: "pose", pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+    await tryUntil("Rejoin frame", () => msgs.slice(kVicRj).some((m) => m.type === "frame" && m.poses?.Takeover), { ms: 3000, step: 25 });
+    rj.ws.send(JSON.stringify({ type: "puppet", target: "Vic", ragdoll: true }));
+    await tryUntil("Rejoin error", () => rj.msgs.slice(kRj).some((m) => m.type === "error"), { ms: 3000, step: 25 });
+    const rjErr = rj.msgs.slice(kRj).find((m) => m.type === "error")?.error ?? null;
+    const rjDel = msgs.slice(kVicRj).filter((m) => m.type === "puppet" && m.by === "Takeover").length;
+    try { rj.ws.close(); } catch {} try { ann.ws.close(); } catch {}
+    ok(tkDel === 0 && /get closer/.test(tkErr ?? "") && rjDel === 0 && /get closer/.test(rjErr ?? ""),
+      "AG5b (#344 real-server WS) neither sameIdTakeover nor immediate leave/rejoin resets kinematic rangeTrack",
+      { tkDel, tkErr, rjDel, rjErr });
+  } catch (e) { ok(false, "AG5 threw", String((e as any)?.stack ?? e).slice(0, 600)); }
   try { ag?.close(); } catch {} try { vs?.close(); } catch {} try { cws?.close(); } catch {} await srv.close(); }
 
 done(`${skipped ? ", AG skipped (agent can't load)" : ""}`);

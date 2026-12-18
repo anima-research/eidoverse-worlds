@@ -117,6 +117,20 @@ const ROWS: Row[] = [
   { name: "server/caller.ts stays pure (never imports or requires server/config or server/auth)",
     owner: [], scope: ["server/caller.ts"],
     forbidden: [/(?:from\s+|import\(\s*|require\(\s*)["'][^"']*\/(?:config|auth)(?:\.[jt]s)?["']/] },
+  // #344: relay body-range checks read server-held rangePosOf(), never raw c.lastPose.p or incoming pose.p
+  { name: "relay body-range checks measure from server/rangetrack.ts rangePosOf(), never raw lastPose.p or pose.p",
+    owner: ["server/rangetrack.ts"], scope: walk("server"),
+    forbidden: [/rangeRefusal\([^)]*(?:lastPose|pose\??\.p)/],
+    requires: [
+      ["server/reachgate.ts", /rangePosOf\(/],
+      ["server/messages.ts", /stepRangeTrack\(/],
+      ["server/messages.ts", /rangePosOf\(/],
+      ["server/server.ts", /commitRelayedPoses\(/],
+      ["server/server.ts", /saveDepartedRange\(/],
+    ] },
+  { name: "server/reachgate.ts never reads raw .p off lastPose or incoming pose (uses rangePosOf)",
+    owner: [], scope: ["server/reachgate.ts"],
+    forbidden: [/(?:lastPose|pose)(?:\?\.|!\.|\.)p\b/] },
 ];
 for (const row of ROWS) {
   const scan = (row.scope ?? files).filter((f) => !row.owner.includes(f) && !(row.exempt ?? []).includes(f));

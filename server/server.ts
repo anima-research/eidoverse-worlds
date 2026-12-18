@@ -131,8 +131,14 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   if (!c.superseded) retireAuxLeg(w, c);
   if (wasIn && !c.spectator) {
     if (!sameIdTakeover) {
-      try { if (c.lastPose && c.actorId && !c.anonymous) w.rememberPose(c.actorId, c.lastPose); }
+      try {
+        if (c.lastPose && c.actorId && !c.anonymous) {
+          const tracked = c.rangeTrack?.at;
+          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
+        }
+      }
       catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+      if (c.actorId && c.rangeTrack) w.saveDepartedRange(c.actorId, c.rangeTrack);
       w.dirty.delete(c.id);
       w.broadcast({ type: "leave", id: c.id, reason });
       w.scripts.onPresence("leave", c.id, c.actorId);
@@ -147,6 +153,7 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   c.hostStalled = false;
   c.hostStalledAt = undefined;
   c.stallProbedAt = undefined;
+  c.rangeTrack = undefined;
   c.world = null;
 }
 
@@ -435,6 +442,9 @@ function installJoin(c: Client, w: World) {
           other.superseded = true;
           retiredGen = other.gen;
           const sameId = (c.surface ?? "world") === "world" && !other.spectator && other.id === c.id;
+          if (sameId && other.rangeTrack) {
+            c.rangeTrack = { ...other.rangeTrack, at: [...other.rangeTrack.at], relayed: other.rangeTrack.relayed ? [...other.rangeTrack.relayed] : null };
+          }
           departClient(w, other, "replaced", "session takeover", { sameIdTakeover: sameId });
           other.ws.close?.(4002, "session takeover");
           console.log(`[world:${w.name}] ${c.id}/${c.surface} takeover — gen ${other.gen} retired`);
@@ -879,6 +889,8 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
     const head = { type: "frame", seq: w.frameSeq++, t: authorityNow(w) }, poses = Object.fromEntries(w.dirty);
     const data = JSON.stringify({ ...head, poses });
     w.dirty.clear();
+    w.commitRelayedPoses(Object.keys(poses));
+    w.regateReaches();
     // a pose that names a thing a connection without inspect can't perceive (a seat, a held thing pressed use on, a
     // route) goes to it as server/sight.ts posesSeen: one copy for all of them. posesSeen returns the poses themselves
     // when it strips nothing; only a frame it stripped reads each connection's inspect (live: a demotion counts at once)
@@ -935,7 +947,10 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
     for (const w of worlds.values()) {
       // ws close handlers never run on exit: everyone connected sleeps where they stand, as on a normal leave
       for (const c of w.clients) {
-        if (!c.spectator && !c.superseded && c.lastPose && c.actorId && !c.anonymous) w.rememberPose(c.actorId, c.lastPose);
+        if (!c.spectator && !c.superseded && c.lastPose && c.actorId && !c.anonymous) {
+          const tracked = c.rangeTrack?.at;
+          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
+        }
       }
       w.log.checkpointSim();
       w.log.saveStateCache();
