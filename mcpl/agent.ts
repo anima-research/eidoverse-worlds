@@ -689,32 +689,20 @@ export class WorldAgent {
             this.selfObservedAt = Date.now();
             this.st = emptyView();
             this.simRested.clear(); this.simFlying.clear();
-            const wasRestored = this.restoredPose;
             if (msg.restore && !this.restoredPose && !this.target && this.pos.x === 0 && this.pos.z === 0) {
               this.applyRestore(msg.restore);
             }
             this.restoredPose = true;
             this.trackArrived = false; this.trackAt = null;
-            const occupiedOnJoin: number[][] = [];
-            let arrivingSlotOnJoin = 0;
             for (const p of msg.present) {
               this.rememberBody(p.id, p.avatar, p.pose, p.declares);
               if (p.stalled === true) applyStalledWire(this.people.get(p.id), true);
               if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId);
-              if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) occupiedOnJoin.push(p.pose.p);
-              else arrivingSlotOnJoin++;
             }
             if (!(msg as any).state) { this.closed = true; finishReject(new Error("the server sent no world snapshot (an old server?)")); break; }
             this.replica = makeReplica();
             this.senses.skyStamp = this.senses.clockStamp = null;
             if (!this.replica.adopt(msg)) { this.closed = true; finishReject(new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this agent reads another (D5)`)); break; }
-            if (!wasRestored && !msg.restore && !this.target && this.pos.x === 0 && this.pos.z === 0) {
-              const sp = fallBackOf(this.replica.st);
-              if (sp) {
-                const pos = pickSpawnPos(sp, { occupied: occupiedOnJoin, arrivingSlot: arrivingSlotOnJoin, bounds: this.replica.st?.entities?.["@world"]?.c?.bounds ?? null });
-                this.pos.x = pos[0]; this.pos.y = pos[1]; this.pos.z = pos[2]; this.yaw = sp.yaw;
-              }
-            }
             this.briefing = resolveBriefing(msg.briefing, this.resolveRelative ? this.httpBase + "/" : null);
             this.st.recentChat = structuredClone(msg.chat?.recentChat ?? []);
             this.st.chatTotal = msg.chat?.chatTotal ?? 0;
@@ -2239,8 +2227,8 @@ export class WorldAgent {
       this.trackArrived = false; r = await this.request("move", { to });
       if (r?.ok) return take(r, to); code = r?.refused?.code; }
     if (code === "spawn") {
-      const sp = (this.replica?.st?.entities?.["@world"]?.c as any)?.spawn;
-      const at = Array.isArray(sp?.pos) && sp.pos.length === 3 && sp.pos.every(Number.isFinite) ? sp.pos.map(Number) : null;
+      const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
+      const at = sp ? pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null }) : null;
       if (at) { r = await this.request("move", { to: at });
         if (r?.ok) { this.pos.x = at[0]; this.pos.y = at[1]; this.pos.z = at[2]; this.returnBody();
           this.lastWalkNote = `this world's arrivals are at its spawn (${at.map((n: number) => n.toFixed(1)).join(", ")}): you arrived there and walked on from it`;

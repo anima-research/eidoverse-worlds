@@ -919,10 +919,13 @@ function placeMe(pos, yaw = null) {
 }
 /** Put my body at the world's arrival place, spreading within radius so arrivals don't stack; with a reason, the authority records it. */
 export function respawnMe(fold = worldFold(), reason, spread = null) {
-  const sp = fold && (reason ? fallBackOf(fold) : (spawnOf(fold) ?? (spread ? fallBackOf(fold) : null))); if (!sp) return null;
+  const explicit = fold ? spawnOf(fold) : null;
+  const hasCrowd = !!(spread && ((spread.occupied?.length ?? 0) > 0 || (spread.arrivingSlot ?? 0) > 0));
+  const sp = fold && (reason ? fallBackOf(fold) : (explicit ?? (hasCrowd ? fallBackOf(fold) : null)));
+  if (!sp) return null;
   const opts = spread ?? { occupied: occupiedHook() };
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
-  placeMe(pos, sp.yaw);
+  placeMe(pos, explicit || reason ? sp.yaw : null);
   if (reason) { flashHint('you fell out of the world: back at the start'); bus.emit('respawned', { reason, at: pos, spawn: sp.id }); Promise.resolve().then(() => respawnSend({ to: pos, teleport: true, reason })).catch(() => {}); }
   return { ...sp, pos };
 }

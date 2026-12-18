@@ -1,11 +1,11 @@
 import { worldPose, offChain } from "./protocol/simlayer.js";
+import { r3 } from "./protocol/round.js";
 import { qHeading } from "./rot.js";
 import { MOVER } from "./mover.js";
 import { KILL_MARGIN } from "./protocol/physconst.js";
 export { KILL_MARGIN };
 
 const v3 = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
-const r3 = (n) => Math.round(n * 1000) / 1000;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 /** Effective arrival defaults when @world.spawn is unset: origin facing +z, 2 m spread radius. */
@@ -51,10 +51,10 @@ export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 
   if (!sp || !v3(sp.pos)) return [...DEFAULT_SPAWN.pos];
   const base = [...sp.pos];
   const rad = Number.isFinite(sp.radius) ? sp.radius : DEFAULT_SPAWN.radius;
-  const R = Math.max(0, rad - 0.01);
+  const R = Math.max(0, rad - 0.02);
   if (!(R > 0)) return base;
   const boxed = !!bounds && v3(bounds.min) && v3(bounds.max);
-  const valid = (p) => !boxed || !outsideWorld(bounds, p);
+  const valid = (p) => Math.hypot(p[0] - base[0], p[2] - base[2]) <= rad && (!boxed || !outsideWorld(bounds, p));
   const nearby = [];
   for (const o of occupied ?? []) {
     if (!v3(o)) continue;
