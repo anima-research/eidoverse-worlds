@@ -145,6 +145,7 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   }
   c.stalled = false;
   c.hostStalled = false;
+  c.hostStalledAt = undefined;
   c.stallProbedAt = undefined;
   c.world = null;
 }
@@ -445,6 +446,7 @@ function installJoin(c: Client, w: World) {
     c.stallProbedAt = undefined;
     c.stalled = false;
     c.hostStalled = false;
+  c.hostStalledAt = undefined;
     w.clients.add(c);
     screenshots.noteJoin(c);
     if (c.tokenVerified && !c.spectator) screenshots.prewarm(w);
@@ -628,9 +630,15 @@ const server = Bun.serve({
       const now = Date.now();
       if (!held && msg.type !== "leave") noteClientHeard(c, now);
       if (msg.type === "pong") return;
-      // host-stalled is sent only on state transitions by an MCPL door and must not be dropped when a recovering
-      // agent bursts actions past MSG_RATE (otherwise the world stays stuck showing stalled until the next change).
-      const verdict = held || msg.type === "host-stalled" ? "run" : admitMessage(c.msgs, now, MSG_RATE);
+      // host-stalled is sent only on state transitions by an MCPL door; exempt at most one real transition per second
+      // from MSG_RATE so a recovering agent bursting actions doesn't stay stuck stalled, while preventing unthrottled
+      // true/false fanout spam.
+      const hostStallExempt = msg.type === "host-stalled"
+        && !!c.world && !c.spectator && (c.surface ?? "world") === "world"
+        && typeof msg.stalled === "boolean"
+        && msg.stalled !== !!c.hostStalled
+        && (c.hostStalledAt == null || now - c.hostStalledAt >= 1000);
+      const verdict = held || hostStallExempt ? "run" : admitMessage(c.msgs, now, MSG_RATE);
       if (verdict !== "run") {
         if (msg?.type === "request" && verdict === "refuse") { try { ws.send(JSON.stringify({ type: "reply", id: msg.id ?? null, verb: String(msg.verb ?? "").slice(0, 32), ok: false,
           reply: { ok: false, refused: { code: "rate", reason: `more than ${MSG_RATE} messages a second from this connection: this request wasn't run`, fix: "slow down and send it again" } } })); } catch { } }
@@ -646,8 +654,10 @@ const server = Bun.serve({
           // transport WS pings, turning into the server's `presence { id, stalled }` without touching voluntary pose.presence.
           if (!c.world || c.spectator || (c.surface ?? "world") !== "world") break;
           if (typeof msg.stalled !== "boolean") break;
+          const prevHost = !!c.hostStalled;
           const wasStalled = isStalled(c);
           c.hostStalled = msg.stalled;
+          if (prevHost !== msg.stalled) c.hostStalledAt = now;
           const nowStalled = isStalled(c);
           if (wasStalled !== nowStalled) {
             c.world.broadcast({ type: "presence", id: c.id, stalled: nowStalled }, c);

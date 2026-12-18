@@ -279,6 +279,26 @@ try {
     !postLeave.some((m) => m.type === "presence" && m.id === "stalled-leaver" && m.stalled === false), postLeave);
   leaver.close();
 
+  // host-stalled rate-limit exemption: one real transition per second bypasses an exhausted MSG_RATE bucket,
+  // while rapid true/false toggling within 1 s falls back under MSG_RATE (no unthrottled fanout spam).
+  const flapper = await openWorldSock("host-flapper", { autoPong: true });
+  await tryUntil("watcher sees host-flapper arrive", () =>
+    watcher.msgs.some((m) => m.type === "arrive" && m.id === "host-flapper"), { ms: 2000 });
+  const beforeFlap = watcher.msgs.length;
+  for (let i = 0; i < 150; i++) flapper.ws.send(JSON.stringify({ type: "noop-burst" }));
+  flapper.ws.send(JSON.stringify({ type: "host-stalled", stalled: true }));
+  await tryUntil("first real host-stalled transition bypasses exhausted MSG_RATE", () =>
+    watcher.msgs.slice(beforeFlap).some((m) => m.type === "presence" && m.id === "host-flapper" && m.stalled === true),
+    { ms: 2000 });
+  const afterFirst = watcher.msgs.length;
+  for (let i = 0; i < 20; i++) flapper.ws.send(JSON.stringify({ type: "host-stalled", stalled: i % 2 === 1 }));
+  flapper.close();
+  await tryUntil("watcher sees host-flapper leave (FIFO fence)", () =>
+    watcher.msgs.slice(afterFirst).some((m) => m.type === "leave" && m.id === "host-flapper"), { ms: 2000 });
+  const extraFlaps = watcher.msgs.slice(afterFirst).filter((m) => m.type === "presence" && m.id === "host-flapper");
+  check("rapid host-stalled toggling within 1 s is rate-limited (no unthrottled presence fanout) (#530)",
+    extraFlaps.length === 0, { extraFlaps: extraFlaps.length });
+
   agentViewer.close();
   late.close(); ghost.close(); staller.close(); responder.close(); watcher.close();
 } catch (e) {
