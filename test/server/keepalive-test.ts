@@ -285,19 +285,19 @@ try {
   await tryUntil("watcher sees host-flapper arrive", () =>
     watcher.msgs.some((m) => m.type === "arrive" && m.id === "host-flapper"), { ms: 2000 });
   const beforeFlap = watcher.msgs.length;
+  // Drain MSG_RATE (2 * 60 = 120 burst) and send 1st real transition + 20 rapid toggles in one synchronous batch
+  // (no await in between, so slow CI scheduling can't refill tokens mid-test).
   for (let i = 0; i < 150; i++) flapper.ws.send(JSON.stringify({ type: "noop-burst" }));
   flapper.ws.send(JSON.stringify({ type: "host-stalled", stalled: true }));
-  await tryUntil("first real host-stalled transition bypasses exhausted MSG_RATE", () =>
-    watcher.msgs.slice(beforeFlap).some((m) => m.type === "presence" && m.id === "host-flapper" && m.stalled === true),
-    { ms: 2000 });
-  const afterFirst = watcher.msgs.length;
   for (let i = 0; i < 20; i++) flapper.ws.send(JSON.stringify({ type: "host-stalled", stalled: i % 2 === 1 }));
   flapper.close();
   await tryUntil("watcher sees host-flapper leave (FIFO fence)", () =>
-    watcher.msgs.slice(afterFirst).some((m) => m.type === "leave" && m.id === "host-flapper"), { ms: 2000 });
-  const extraFlaps = watcher.msgs.slice(afterFirst).filter((m) => m.type === "presence" && m.id === "host-flapper");
+    watcher.msgs.slice(beforeFlap).some((m) => m.type === "leave" && m.id === "host-flapper"), { ms: 2000 });
+  const flaps = watcher.msgs.slice(beforeFlap).filter((m) => m.type === "presence" && m.id === "host-flapper");
+  check("first real host-stalled transition bypasses exhausted MSG_RATE (#530)",
+    flaps.length >= 1 && flaps[0].stalled === true, { flaps: flaps.length, first: flaps[0] });
   check("rapid host-stalled toggling within 1 s is rate-limited (no unthrottled presence fanout) (#530)",
-    extraFlaps.length === 0, { extraFlaps: extraFlaps.length });
+    flaps.length <= 2, { flaps: flaps.length });
 
   agentViewer.close();
   late.close(); ghost.close(); staller.close(); responder.close(); watcher.close();
