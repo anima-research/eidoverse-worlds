@@ -673,7 +673,11 @@ export class WorldAgent {
             }
             this.restoredPose = true;
             this.trackArrived = false; this.trackAt = null;
-            for (const p of msg.present) { this.rememberBody(p.id, p.avatar, p.pose, p.declares, p.stalled === true); if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId); }
+            for (const p of msg.present) {
+              this.rememberBody(p.id, p.avatar, p.pose, p.declares);
+              if (p.stalled === true) applyStalledWire(this.people.get(p.id), true);
+              if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId);
+            }
             if (!(msg as any).state) { this.closed = true; finishReject(new Error("the server sent no world snapshot (an old server?)")); break; }
             this.replica = makeReplica();
             this.senses.skyStamp = this.senses.clockStamp = null;
@@ -880,9 +884,9 @@ export class WorldAgent {
     });
   }
 
-  private rememberBody(id: string, avatar: string, pose: Pose | null, declares: unknown, stalled = false) {
+  private rememberBody(id: string, avatar: string, pose: Pose | null, declares: unknown) {
     this.bodyReader?.forget(id);
-    this.people.set(id, { id, avatar, pose, declares: typeof declares === "string" && declares ? declares : null, stalled, observedAt: pose ? Date.now() : null,
+    this.people.set(id, { id, avatar, pose, declares: typeof declares === "string" && declares ? declares : null, stalled: false, observedAt: pose ? Date.now() : null,
       bodyGeneration: ++this.bodyGenerationCounter });
   }
 
