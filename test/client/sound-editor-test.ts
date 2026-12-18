@@ -1,6 +1,6 @@
 // sound-editor-test — client/lib/realize/sounds.js under the house stubs: the shared playhead runs on the SERVER clock, not the
 // machine's, and a sound comp's graph in the world. (The World panel's html sound editor and its rows went with the old scene
-// tab, #161: the Inspector's Sound card edits sounds, through shared/editschema.js; the authority stamps t0, soundclock-check.)
+// tab, #543: the Inspector's Sound card edits sounds, through shared/editschema.js; the authority stamps t0, soundclock-check.)
 //
 //   bun test/client/sound-editor-test.ts
 //

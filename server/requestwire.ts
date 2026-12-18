@@ -4,6 +4,7 @@ import type { Client, World } from "./world.ts";
 import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, fileAddrSanction, liftAddrSanction, notPersisted, findBan } from "./moderation.ts";
 import { directoryFor, foldName } from "./directory.ts";
 import { WORLDS_DIR } from "./config.ts";
+import { LIMITS } from "./limits.ts";
 import { isBanned, inForceOf } from "../shared/protocol/authority.js";
 import { txnRefusal } from "../shared/protocol/authority/storage.js";
 import { WIRE_READS, PERSON_ACTS } from "../shared/protocol/verbclasses.js";
@@ -113,6 +114,23 @@ function inOrder(c: Client, ws: Ctx["ws"], fn: () => Promise<void>, unanswered?:
 
 export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
   ...UPGRADE_MESSAGES,
+  "see": ({ c, ws }, msg) => {
+    const w = c.world; if (!w) return;
+    const reqId = typeof msg.reqId === "string" || typeof msg.reqId === "number" ? String(msg.reqId).slice(0, 64) : null;
+    if (msg.id !== undefined && (typeof msg.id !== "string" || !msg.id.length || msg.id.length > LIMITS.ID_LEN)) {
+      ws.send(JSON.stringify({ type: "see", reqId, ok: false }));
+      return;
+    }
+    const now = Date.now();
+    const no = reads.check(c, now) ?? busy.check(c, now);
+    if (no) { ws.send(JSON.stringify({ type: "see", reqId, ok: false, refused: no })); return; }
+    const mark = reads.record(c, now), spent = busy.record(c, now), t0 = performance.now();
+    const id = typeof msg.id === "string" ? msg.id : undefined;
+    const limit = typeof msg.limit === "number" && Number.isFinite(msg.limit) ? msg.limit : undefined;
+    const r = w.sight.seeViewFor(c, { id, limit });
+    const ms = performance.now() - t0; mark.ms = ms; spent.ms = ms;
+    ws.send(JSON.stringify({ type: "see", reqId, ...r }));
+  },
   "request": ({ c, ws, expel, sweep }, msg) => {
     const w = c.world; if (!w) return;
     const rid = msg.id ?? null;

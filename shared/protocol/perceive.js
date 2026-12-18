@@ -32,6 +32,21 @@ export const perceivable = (st, id) => !!st.entities[id] && (id === "@world" || 
  *  (roles.js PARENT). Without it you build, pause and inspect nothing (PROTOCOL §7). */
 export const inspects = (eff) => eff?.can?.inspect === true;
 
+/** The four per-thing access levels (PROTOCOL §7):
+ *    "none"    — missing, unseen (hidden/disabled or under one), or a hidden proxy: never listed, picked, or named
+ *    "see"     — perceived only: name, description, visible actions/state/sockets (no transforms, components, history, scripts)
+ *    "inspect" — full read-only inspection (components, transforms, history, hidden things)
+ *    "edit"    — full builder access (inspect + build)
+ *  Own-avatar inspection plugs into this single function later without changing any view. */
+const LEVEL_RANK = Object.freeze({ none: 0, see: 1, inspect: 2, edit: 3 });
+export const hasLevel = (level, min) => (LEVEL_RANK[level] ?? 0) >= (LEVEL_RANK[min] ?? 4);
+const permOn = (eff, k) => (eff?.can ? eff.can[k] === true : Array.isArray(eff?.permissions) && eff.permissions.includes(k));
+export function levelFor(st, eff, id, _actor = null) {
+  if (!st?.entities || !Object.hasOwn(st.entities, id)) return "none";
+  if (inspects(eff) || (!eff?.can && permOn(eff, "inspect"))) return permOn(eff, "build") ? "edit" : "inspect";
+  return perceivable(st, id) ? "see" : "none";
+}
+
 /** A thing's `reactions` as perceived: the actions without hint: false, each with only what a use prompt reads. */
 export function reactionsSeen(v) {
   if (!isObj(v)) return v;

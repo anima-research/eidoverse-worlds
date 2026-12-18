@@ -392,11 +392,9 @@ try {
     check("V1 a basic-role participant's move of a locked thing: the refusal, in a person's words (the agents' beside them), and no dialog", refusedV && !dialogV && /^Couldn't move/.test(await evalJson(`__refused.at(-1).text`)) && (await evalJson(`__refused.at(-1).agentText`))?.startsWith(`move ${crate} refused by the authority (locked)`), { dialogV, last: await evalJson(`__refused.at(-1)`) });
     if (dialogV) await dlgClick("Cancel");
     await page(`const n = await import('/lib/net.js'); n.net.myRights = { ...globalThis.__wasRights, role: 'basic', rank: 0, permissions: [] }; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); return true;`);
-    check("V2 …and its Hierarchy lock icons can't be clicked", await waitFor(`${lockBtn(crate)}?.disabled === true`), await evalJson(`${lockBtn(crate)}?.outerHTML ?? null`));
-    await page(`const n = await import('/lib/net.js'); n.net.myRights = globalThis.__wasRights; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); return true;`);
-    check("V3 an owner's are clickable again", await waitFor(`${lockBtn(crate)}?.disabled === false`));
-    // the demotion closed builder mode (build.js: rights that end while building close builder mode)
-    await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`); }
+    check("V2 …demotion closes builder mode and leaves no clickable Hierarchy lock icon", await waitFor(`import('/lib/edit/build.js').then((b) => !b.isBuilding() && (!(${lockBtn(crate)}) || (${lockBtn(crate)}).disabled === true))`), await evalJson(`import('/lib/edit/build.js').then((b) => ({ building: b.isBuilding(), lock: ${lockBtn(crate)}?.outerHTML ?? null }))`));
+    await page(`const n = await import('/lib/net.js'); n.net.myRights = globalThis.__wasRights; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); (await import('/lib/edit/build.js')).setBuildMode(true); return true;`);
+    check("V3 an owner's are clickable again", await waitFor(`${lockBtn(crate)}?.disabled === false`)); }
 
   // ---- F: the mesh drag of a mounted child moves it in the world's frame (the old frame bug) ----
   // A low plinth (below eye level, so its top is what the pointer meets), turned 90° and scaled 0.6×, with a pebble

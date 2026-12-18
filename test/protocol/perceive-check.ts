@@ -33,6 +33,9 @@
 //   WB16 (no server) a physics entry, a proxy whose simulation stops reading a collider or mesh, a keyed motion and a
 //        water-exclusion's bodies all go through the one projection (perceive.js wireValue, entryFor, flipsBetween)
 //   WB17 (no server) the join snapshot's physics (lifted, launched, the sim's statics, boxes and contacts) too (physicsFor)
+//   WB18 (#161) read-only `see` view wire-byte leak test: every raw byte a basic client receives in read-only mode matches
+//        what an agent's `look` sees — flat alphabetical list, zero transforms, zero raw components, zero history, zero
+//        parent/child nesting, zero hidden/proxy/disabled ids (byte-identical miss vs hidden/proxy/disabled), zero secret actions
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -98,6 +101,13 @@ const MUTANTS = [
   ["a viewer is offered video of a screen it doesn't perceive", "server/videosources.ts", "  const v = perceives(c, c.world, msg.id) ? videoOf(c.world, msg.id) : undefined;", "  const v = videoOf(c.world, msg.id);", ["WB15"]],
   ["a session outlives its screen being hidden", "server/videosources.ts", "boundOf(s.world, s.entity) !== s.bound || !perceives(s.client, s.world, s.entity)) await", "boundOf(s.world, s.entity) !== s.bound) await", ["WB15"]],
   ["an offer whose screen is hidden while it connects is answered", "server/videosources.ts", "boundOf(world, msg.id) !== bound || !perceives(c, world, msg.id) ||", "boundOf(world, msg.id) !== bound ||", ["WB15"]],
+  ["WB18 see leaks transforms on the wire", "shared/protocol/authority/reads.js", "    level: lvl,\n    ...(desc ? { description: desc } : {}),", "    level: lvl,\n    at: e.c.transform?.pos,\n    ...(desc ? { description: desc } : {}),", ["WB18"]],
+  ["WB18 see leaks raw components on the wire", "shared/protocol/authority/reads.js", "    level: lvl,\n    ...(desc ? { description: desc } : {}),", "    level: lvl,\n    components: e.c,\n    ...(desc ? { description: desc } : {}),", ["WB18"]],
+  ["WB18 see leaks history/born provenance on the wire", "shared/protocol/authority/reads.js", "    level: lvl,\n    ...(desc ? { description: desc } : {}),", "    level: lvl,\n    born: e.born,\n    ...(desc ? { description: desc } : {}),", ["WB18"]],
+  ["WB18 see leaks parent/child nesting on the wire", "shared/protocol/authority/reads.js", "    level: lvl,\n    ...(desc ? { description: desc } : {}),", "    level: lvl,\n    ...(e.c.parent ? { in: e.c.parent.to } : {}),\n    ...(desc ? { description: desc } : {}),", ["WB18"]],
+  ["WB18 see skips perceivedRecord projection (leaks secret actions)", "shared/protocol/authority/reads.js", "    const seenSt = seenAround(st, told);", "    const seenSt = st;", ["WB18"]],
+  ["WB18 see ignores CTX.isAnon for anonymous guests", "shared/protocol/authority/reads.js", "  CTX.isAnon = (x) => w.kindOf?.(x) === \"anon\";", "  CTX.isAnon = () => false;", ["WB18"]],
+  ["WB18 see coerces invalid msg.id into full list dump", "server/requestwire.ts", "    if (msg.id !== undefined && (typeof msg.id !== \"string\" || !msg.id.length || msg.id.length > LIMITS.ID_LEN)) {", "    if (false && (typeof msg.id !== \"string\" || !msg.id.length || msg.id.length > LIMITS.ID_LEN)) {", ["WB18"]],
   ["CONTROL (no-op: must stay green)", "server/sight.ts", "export const VIEW_MS = 66;", "export const VIEW_MS = 66;", []],
 ];
 if (argv.includes("--mutants")) {
@@ -527,6 +537,83 @@ if (runs("WB17")) {
   ok(!told.includes("gem") && out?.lifted?.join() === "rock" && out?.launched?.cup?.by === "script:@world" && out?.launched?.cup?.handled?.join() === "u-ann,script:@world"
       && out?.launched?.cup?.woken === true && !!out?.sim?.statics?.rock && !!out?.sim?.bodies?.cup && !!out?.sim?.boxes?.cupmodel && out?.sim?.e2?.impulses?.length === 1 && out?.clock === 5,
     "WB17 the join snapshot's physics reaches a viewer without inspect through the same rule as the log: what is lifted, who threw a flight, the statics, the model boxes and the contact cache name nothing they get nothing of, and a field the rule doesn't list isn't sent", told.slice(0, 600));
+}
+
+// ---- WB18 (#161): read-only `see` view wire-byte leak test against live server + agent `look` parity ----
+if (runs("WB18")) {
+  const box = { shape: "box", size: [1, 1, 1] };
+  const batch = await ann.req("batch", { requests: [
+    { verb: "create", args: { id: "$tbl", components: { transform: tf([7.31, 0, -4.19]), mesh: box, collider: { shape: "box" }, label: "Cedar Table", description: "Hand-carved table", lock: true, openable: { open: false }, reactions: { open: { kind: "toggle" }, secret_knock: { kind: "toggle", hint: false } } } } },
+    { verb: "create", args: { id: "$cup", components: { transform: tf([0.42, 0.85, -0.17]), mesh: box, parent: { to: "$tbl" }, label: "Blue Mug", description: "Warm tea" } } },
+    { verb: "create", args: { id: "$sock", components: { transform: tf([0, 0.4, 0]), parent: { to: "$tbl" }, socket: { name: "bench" }, station: { action: "sit" } } } },
+    { verb: "create", args: { id: "$hid", components: { transform: tf([3.14, 0, 2.71]), mesh: box, collider: { enabled: false }, hidden: true, label: "Hidden Gem" } } },
+    { verb: "create", args: { id: "$prx", components: { transform: tf([-5.55, 0, 6.66]), mesh: box, hidden: true, label: "Secret Wall" } } },
+    { verb: "create", args: { id: "$off", components: { transform: tf([9.99, 0, 1.11]), mesh: box, disabled: true, label: "Off Lamp" } } },
+  ] });
+  const tbl = batch.ids?.$tbl, cup = batch.ids?.$cup, sockId = batch.ids?.$sock, hid = batch.ids?.$hid, prx = batch.ids?.$prx, off = batch.ids?.$off;
+  // Agent `look` baseline for basic-role Vic
+  const lookRes = await vic.req("look", { limit: 500 });
+  const lookIds = new Set((lookRes.things ?? []).map((t) => t.id));
+  // Record EVERY raw wire byte Vic receives while exercising read-only `see` mode
+  const rawSee: string[] = [];
+  const askSee = (reqId: string, body: Record<string, unknown> = {}) => new Promise<any>((resolve) => {
+    const onMsg = (ev: MessageEvent) => {
+      const s = String(ev.data);
+      const m = JSON.parse(s);
+      if (m.type === "see" && m.reqId === reqId) {
+        rawSee.push(s);
+        vic.ws.removeEventListener("message", onMsg);
+        resolve(m);
+      }
+    };
+    vic.ws.addEventListener("message", onMsg);
+    vic.ws.send(JSON.stringify({ type: "see", reqId, ...body }));
+  });
+  const listRes = await askSee("wb18-list");
+  const tblRes = await askSee("wb18-tbl", { id: tbl });
+  const cupRes = await askSee("wb18-cup", { id: cup });
+  const hidRes = await askSee("wb18-hid", { id: hid });
+  const prxRes = await askSee("wb18-prx", { id: prx });
+  const offRes = await askSee("wb18-off", { id: off });
+  const missRes = await askSee("wb18-miss", { id: "wb18-nonexistent" });
+  const worldRes = await askSee("wb18-world", { id: "@world" });
+  const badIdNum = await askSee("wb18-badnum", { id: 123 });
+  const badIdLong = await askSee("wb18-badlong", { id: "x".repeat(80) });
+  // MUST #1: anonymous guest (kind === "anon") in a world with elevated default-role: builder, guests: basic
+  const { seeView } = await import(ENGINE + "/shared/protocol/authority.js");
+  const anonWorld = {
+    exists: true,
+    kindOf: (id: string) => (id === "u-guest" ? "anon" : "human"),
+    state: () => ({ entities: {
+      "@world": { born: 0, c: { "roles:u-owner": { role: "owner" }, "default-role": { role: "builder", guests: "basic" } } },
+      vis: { born: 1, c: { label: "Chair", transform: tf([1, 0, 0]) } },
+      sec: { born: 2, c: { label: "Secret", hidden: true, transform: tf([2, 0, 0]) } },
+    } }),
+  };
+  const anonList = seeView(anonWorld, "u-guest");
+  const anonSec = seeView(anonWorld, "u-guest", { id: "sec" });
+  const anonSafe = anonList.ok && anonList.things?.length === 1 && anonList.things[0].id === "vis"
+    && anonList.things[0].level === "see" && anonSec.ok === false;
+  const bytes = rawSee.join("\n");
+  const seeIds = new Set((listRes.things ?? []).map((t) => t.id));
+  const idsMatchLook = seeIds.size === lookIds.size && [...seeIds].every((id) => lookIds.has(id));
+  const names = (listRes.things ?? []).map((t) => t.name);
+  const flatOrder = names.indexOf("Blue Mug") >= 0 && names.indexOf("Cedar Table") > names.indexOf("Blue Mug");
+  const norm = (r: any) => JSON.stringify({ ...r, reqId: null });
+  const sameMiss = norm(hidRes) === norm(missRes) && norm(prxRes) === norm(missRes) && norm(offRes) === norm(missRes)
+    && norm(worldRes) === norm(missRes) && norm(badIdNum) === norm(missRes) && norm(badIdLong) === norm(missRes) && missRes.ok === false;
+  const noTransforms = !/"(transform|pos|scale|at|world|bounds|size|pivot)":/.test(bytes) && !/(7\.31|-4\.19|0\.42|0\.85|-0\.17)/.test(bytes);
+  const noComponents = !/"(components|collider|lock|model|mesh|hidden|disabled|reactions|script)":/.test(bytes) && !bytes.includes("secret_knock");
+  const noHistory = !/"(history|madeBy|touched|born|versions|seq|act)":/.test(bytes) && !bytes.includes("u-ann");
+  const noNesting = !/"(parent|in|depth|children)":/.test(bytes) && !bytes.includes(sockId);
+  const noHidden = ![hid, prx, off, "Hidden Gem", "Secret Wall", "Off Lamp"].some((s) => bytes.includes(s));
+  const hasVisible = tblRes.ok && tblRes.thing?.id === tbl && tblRes.thing?.name === "Cedar Table"
+    && tblRes.thing?.description === "Hand-carved table" && tblRes.thing?.level === "see"
+    && tblRes.thing?.actions?.includes("open") && tblRes.thing?.sockets?.some((s) => s.name === "bench" && s.as === "station")
+    && cupRes.ok && cupRes.thing?.id === cup && cupRes.thing?.level === "see";
+  ok(batch.ok && idsMatchLook && flatOrder && sameMiss && anonSafe && noTransforms && noComponents && noHistory && noNesting && noHidden && hasVisible,
+    "WB18 read-only `see` wire bytes match agent `look` ids, are sorted flat, keep anonymous guests at basic under elevated default-role, reject invalid/@world/hidden/proxy/disabled ids byte-identically to missing, and leak zero transforms, raw components, history, parent/child nesting, secret actions, or hidden/proxy ids",
+    { idsMatchLook, lookOnly: [...lookIds].filter((x) => !seeIds.has(x)), seeOnly: [...seeIds].filter((x) => !lookIds.has(x)), flatOrder, sameMiss, anonSafe, noTransforms, noComponents, noHistory, noNesting, noHidden, hasVisible, sample: bytes.slice(0, 400) });
 }
 
 ann.close(); vic.close();

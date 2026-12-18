@@ -346,7 +346,7 @@ document.addEventListener('pointerlockchange', () => {
     if (!lockHinted) { flashHint(html`mouselook — <kbd>${keyLabel('view:mouselook')}</kbd> toggles · <kbd>Esc</kbd> frees the cursor`); lockHinted = true; }   // Esc: the browser's own pointer-lock exit, not a binding
   }
 });
-bus.on('build-mode', (on) => { if (on && locked) document.exitPointerLock(); });
+bus.on('inspect-mode', (m) => { if (m && locked) document.exitPointerLock(); });
 bus.on('build-mode', (on) => {
   if (!on) {
     if (freeCam.on) { Object.assign(freeCam, { dist: camDist, yaw: camYaw, pitch: camPitch, saved: true }); bus.emit('edit-freecam', false); }

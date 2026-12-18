@@ -2,7 +2,7 @@ import { svg as iconSvg } from '../ui/icons.js';
 import * as OP from '../../../shared/requests.js';
 import { LIGHT_DEFAULTS } from '../../../shared/components.js';
 import { THREE, scene, camera, canvas } from '../core.js';
-import { bus, report } from '../base.js';
+import { bus, CONFIG, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { discardObject, discardNow } from '../render/discard.js';
@@ -23,7 +23,6 @@ import { outOfMyView } from './myview.js';
 import * as Sel from './selection.js';
 import * as MM from './multi-move.js';
 import { claimEscape } from '../ui/windows.js';
-import { isOwner } from '../../../shared/protocol/roles.js';
 import { currentTool as structureTool, setTool as setStructureTool } from './structure_ui.js';
 import { state } from '../state.js';
 import * as Edits from './writes.js';
@@ -43,8 +42,11 @@ let selected = null;
 let dragging = null;
 
 let buildMode = false;
+let readOnlyMode = false;
 export const isBuilding = () => buildMode;
-claimEscape(() => (buildMode ? 'edit' : null));
+export const isReadOnly = () => readOnlyMode;
+export const isWorkspaceOpen = () => buildMode || readOnlyMode;
+claimEscape(() => (buildMode || readOnlyMode ? 'edit' : null));
 
 /** No edit mode on a phone (a coarse pointer on a phone-sized screen); tablets, headsets and touch laptops keep it. */
 export const editSurface = () => !(globalThis.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
@@ -53,15 +55,52 @@ export const editSurface = () => !(globalThis.matchMedia?.('(pointer: coarse)').
 export const mayEdit = () => {
   if (!editSurface()) return false;
   const r = net.myRights;
-  if (r?.role === undefined && !Array.isArray(r?.permissions)) return true;
+  if (!Edits.rightsKnown(r)) return true;
   return Edits.hasBuildRights(r);
 };
+/** May this client open the read-only basic inspector? Desktop/tablet, non-spectator. */
+export const maySee = () => {
+  if (!editSurface() || CONFIG?.spectate) return false;
+  const r = net.myRights;
+  return !Edits.rightsKnown(r) || r?.role !== 'spectator';
+};
+
+let seePickCheck = null;
+/** Panels register the server-projected `see` allowlist so read-only picking matches the server list. */
+export function setSeePickFilter(fn) { seePickCheck = fn; }
+
+export function setReadOnlyMode(on, { quiet = false } = {}) {
+  const want = !!on;
+  if (want && !maySee()) {
+    if (!quiet) flashHint(editSurface() ? 'read-only inspection is not available for spectators' : 'the inspector is for a desktop (or tablet); on a phone you can look around and play');
+    return readOnlyMode;
+  }
+  if (want && buildMode) setBuildMode(false, { quiet: true });
+  if (readOnlyMode === want) return readOnlyMode;
+  readOnlyMode = want;
+  document.body.classList.toggle('read-only-inspect', want);
+  if (!want) { seePress = null; Sel.clear(); }
+  if (!quiet) {
+    flashHint(want
+      ? html`read-only inspector — click a visible thing or pick from the list · <kbd>B</kbd> or <kbd>Esc</kbd> leaves`
+      : 'looking again');
+  }
+  bus.emit('inspect-mode', want ? 'see' : null);
+  return readOnlyMode;
+}
 
 export function setBuildMode(on, { quiet = false } = {}) {
   if (on && !mayEdit()) {
-    if (!quiet) flashHint(editSurface() ? 'builder mode needs build rights in this world' : 'builder mode is for a desktop (or tablet); on a phone you can look around and play');
+    if (!quiet) {
+      const r = net.myRights;
+      const missingInspect = Array.isArray(r?.permissions) && r.permissions.includes('build') && !r.permissions.includes('inspect');
+      flashHint(!editSurface() ? 'builder mode is for a desktop (or tablet); on a phone you can look around and play'
+        : missingInspect ? 'builder mode needs both build and inspect rights in this world'
+        : 'builder mode needs build rights in this world');
+    }
     return buildMode;
   }
+  if (on && readOnlyMode) setReadOnlyMode(false, { quiet: true });
   if (buildMode === on) return buildMode;
   buildMode = on;
   document.body.classList.toggle('build-mode', on);
@@ -73,9 +112,16 @@ export function setBuildMode(on, { quiet = false } = {}) {
       : 'looking again');
   }
   bus.emit('build-mode', on);
+  bus.emit('inspect-mode', on ? 'edit' : null);
   return buildMode;
 }
-export const toggleBuildMode = () => setBuildMode(!buildMode);
+export function toggleBuildMode() {
+  if (buildMode) return setBuildMode(false);
+  if (readOnlyMode) return setReadOnlyMode(false);
+  if (mayEdit()) return setBuildMode(true);
+  if (maySee()) return setReadOnlyMode(true);
+  return setBuildMode(true);
+}
 
 let tool = 'move';
 export const getTool = () => tool;
@@ -213,11 +259,22 @@ function followSelection() {
   drawOutlines();
 }
 bus.on('selection', followSelection);
-/** Build rights ended while building (a demotion, or B pressed before a slow join's rights said no): close builder mode and say why. */
+/** Build rights ended while building, or gained while in read-only mode: close cleanly back to plain view. */
 bus.on('your-rights', () => {
-  if (!buildMode || mayEdit()) return;
-  setBuildMode(false, { quiet: true });
-  flashHint("Builder mode closed: you don't have build rights here.", 6000);
+  if (buildMode && !mayEdit()) {
+    setBuildMode(false, { quiet: true });
+    flashHint("Builder mode closed: you don't have build rights here.", 6000);
+    return;
+  }
+  if (readOnlyMode && mayEdit()) {
+    setReadOnlyMode(false, { quiet: true });
+    flashHint('You have build rights here now — press B for builder mode.', 5000);
+    return;
+  }
+  if (readOnlyMode && !maySee()) {
+    setReadOnlyMode(false, { quiet: true });
+    flashHint('Read-only inspector closed.', 4000);
+  }
 });
 bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;
   if (only?.every((k) => k === 'mesh')) return;
@@ -465,7 +522,37 @@ function removeSelected() {
 }
 
 let barePress = null;
+let seePress = null;
+/** Is every node along `o`'s ancestor chain visible? Three.js's Raycaster ignores `visible = false`, so read-only
+ *  picking checks this explicitly — hidden things and hidden collider proxies are never hit, while solid visible
+ *  walls in front ARE hit and naturally occlude anything behind them. */
+function isVisibleInScene(o) {
+  for (let n = o; n; n = n.parent) if (n.visible === false) return false;
+  return true;
+}
+/** Read-only pick: nearest visible object, verified against shared `levelFor` (and the server's `see` list when
+ *  available). Returns the resolved root entity id or null; never reaches through walls or hits hidden/proxy things. */
+export function pickVisibleThing(nx, ny) {
+  mouse.set(nx, ny);
+  raycaster.setFromCamera(mouse, camera);
+  const targets = [];
+  for (const o of entities.values()) if (o && isVisibleInScene(o)) targets.push(o);
+  const hit = raycaster.intersectObjects(targets, true).find((h) => isVisibleInScene(h.object));
+  if (!hit) return null;
+  const eid = entityIdOf(hit.object);
+  if (!eid) return null;
+  const root = objectOfId(eid) ?? eid;
+  if (Edits.clientLevelFor(root) === 'none') return null;
+  if (seePickCheck && !seePickCheck(root)) return null;
+  return root;
+}
 addEventListener('mouseup', (e) => {
+  const sp = seePress; seePress = null;
+  if (sp && readOnlyMode && !buildMode && Math.hypot(e.clientX - sp.x, e.clientY - sp.y) <= 5) {
+    const picked = pickVisibleThing((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    if (picked) Sel.set([picked]); else Sel.clear();
+    return;
+  }
   const p = barePress; barePress = null;
   if (!p || !buildMode || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5) return;
   deselectAll(); if (socketSelected()) deselectSocket();
@@ -493,7 +580,13 @@ function pickHit(nx, ny) {
 }
 
 canvas.addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || !buildMode) return;
+  if (e.button !== 0) return;
+  if (readOnlyMode && !buildMode) {
+    if (e.altKey || document.pointerLockElement || pointerVeto()) return;   // keys: editCamera
+    seePress = { x: e.clientX, y: e.clientY };
+    return;
+  }
+  if (!buildMode) return;
   if (e.altKey) return;   // keys: editCamera
   if (socketArmed()) { socketMouseDown(e); e.preventDefault(); return; }
   if (ghost) return;
@@ -612,13 +705,17 @@ bus.on('key', (e) => {
     else if (socketSelected()) deselectSocket();
     else if (primaryThing()) deselectAll();
     else if (buildMode) setBuildMode(false);
+    else if (readOnlyMode) setReadOnlyMode(false);
     else return;
     e.preventDefault();
     return;
   }
   if ((e.ctrlKey || e.metaKey) && ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY')) {   // keys: undo
+    if (!Edits.hasBuildRights()) return;
     e.preventDefault?.(); redo(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); return; }   // keys: undo
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {   // keys: undo
+    if (!Edits.hasBuildRights()) return;
+    e.preventDefault(); undo(); return; }
   if (!buildMode) return;
 
   if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault(); resetKeys({ KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); return; }   // keys: resetTransform

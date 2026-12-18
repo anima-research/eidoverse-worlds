@@ -3,7 +3,7 @@
 //   U the Inspector's upload sends the file through the image door and refuses an answer outside the image store;
 //   7 a quad disposes only a texture it owns; 8 a held load against a changed intent; 9 a picture before its thing
 //   spawns; 10 a picture's anisotropy.
-// (Its rows 0–6 tested the World panel's html picture editor and its status line, retired with the scene tab, #161.)
+// (Its rows 0–6 tested the World panel's html picture editor and its status line, retired with the scene tab, #543.)
 //
 //   bun test/client/picture-realize-test.ts
 import { plugin } from 'bun';
@@ -28,7 +28,7 @@ GlobalRegistrator.register();
 const stub: any = await import('../stubs/guard-label-stub.mjs');
 const pics: any = await import('../../client/lib/realize/pictures.js');
 
-console.log('\nU. the Inspector\'s upload (ported from the html editor\'s U1/U2, #161: the door itself is image-upload\'s)');
+console.log('\nU. the Inspector\'s upload (ported from the html editor\'s U1/U2, #543: the door itself is image-upload\'s)');
 {
   const upload = stub.handlers.find(([type]: [string]) => type === 'picture')?.[1];
   check('(setup) pictures.js registered the Inspector\'s picture handler', typeof upload === 'function');

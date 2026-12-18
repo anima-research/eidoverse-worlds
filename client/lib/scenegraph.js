@@ -3,7 +3,7 @@ import * as Sel from './edit/selection.js';
 import { entities } from './world.js';
 import { commitEdit } from './edit/inspect.js';
 import { requestDebug, replica } from './net.js';
-import { sendOps, hasBuildRights } from './edit/writes.js';
+import { sendOps, hasBuildRights, hasInspectRights, unbindOps } from './edit/writes.js';
 import * as OP from '../../shared/requests.js';
 import { state } from './state.js';
 import { offIn } from './realize/models_field.js';
@@ -14,7 +14,7 @@ import { escapeHtml as esc } from './ui/markup.js';
 
 // The scene's shared selection and its parenting verbs, and the World panel's scripts tab. Things are read and edited in
 // one place, the Hierarchy and the Inspector (edit/panels.js). The World panel's older scene tab, a second inspector
-// with its own writes and no rights gate, is retired (#161).
+// with its own writes and no rights gate, was retired in #543 (read-only basic inspection in #161).
 
 /** The selected thing's id, or null (edit/selection.js). */
 export const sceneSelected = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids[0] ?? null : null; };
@@ -92,15 +92,19 @@ async function paintScripts() {
   });
 
   const miss = rosterMiss ? `<div style="color:var(--warn, #ea5)">the scripts couldn't be read (${esc(rosterMiss)})${rows.length ? ' — these are from the last answer' : ''}</div>` : '';
-  scriptsBody.innerHTML = `<div class="stack">${miss}${rows.join('') || (miss ? '' : '<div style="color:var(--dim)">no scripts here — a script is a script:&lt;name&gt; component on a thing (docs/guide/SCRIPTS.md)</div>')}</div>${consoleHtml}
+  const emptyScripts = hasInspectRights()
+    ? 'no scripts here — a script is a script:&lt;name&gt; component on a thing (docs/guide/SCRIPTS.md)'
+    : 'scripts need the inspect permission in this world';
+  scriptsBody.innerHTML = `<div class="stack">${miss}${rows.join('') || (miss ? '' : `<div style="color:var(--dim)">${emptyScripts}</div>`)}</div>${consoleHtml}
     <div style="color:var(--dim);font-size:11px;margin-top:4px">/debug [n] = flight recorder · agents: world_debug</div>`;
 
   for (const el of scriptsBody.querySelectorAll('.sg-script')) {
     el.onclick = () => { watching = el.dataset.id === watching ? null : el.dataset.id; paintScripts(); };
   }
   scriptsBody.querySelector('[data-act="unbind"]')?.addEventListener('click', async () => {
-    const w = String(id); const i = w.indexOf('/');
-    sendOps(w.startsWith('imported-behavior:') ? [OP.unset('@world', w)] : [OP.unset(w.slice(0, i), `script:${w.slice(i + 1)}`)], { what: `remove ${w}`, expect: false });
+    const ops = unbindOps(id);
+    if (!ops.length) return;
+    sendOps(ops, { what: `remove ${id}`, expect: false });
     watching = null;
     setTimeout(async () => { await refreshRoster(); paintScripts(); }, 400);
   });

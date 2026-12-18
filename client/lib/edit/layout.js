@@ -2,7 +2,7 @@ import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
 import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
 import { getFrame, allFrames } from '../ui/windows.js';
-import { setTool, getTool, undo, redo, deselectAll, setBuildMode, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, holdGhost, holdPicture } from './build.js';
+import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, holdGhost, holdPicture } from './build.js';
 import { THREE, scene } from '../core.js';
 import { svg as iconSvg } from '../ui/icons.js';
 import { withKeys, KEYHINTS } from './keyhints.js';
@@ -38,6 +38,7 @@ let els = null;
 let prevChat = null;
 let prevWorld = null;
 let on = false;
+let wsMode = null;   // 'edit' | 'see' | null
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -173,8 +174,13 @@ function build() {
   vbar.append(vmenu, camSw, wire, smenu);
   view.append(full);
   const mode = el('span', 'build-mode-label');
+  const roLabel = el('span', 'edit-ro-label', 'read-only inspector');
+  const roLeave = el('button', 'edit-btn edit-ro-leave', 'leave (B)');
+  roLeave.title = 'leave read-only inspector (B or Esc)';
+  roLeave.onclick = () => setReadOnlyMode(false);
+  roLabel.hidden = true; roLeave.hidden = true;
   const seat = el('span', 'edit-seat');
-  top.append(seat, menus, undoBtn, view, mode);
+  top.append(seat, menus, undoBtn, roLabel, roLeave, view, mode);
   bus.on('tool', () => { mode.textContent = getTool(); });
   mode.textContent = getTool();
 
@@ -183,7 +189,7 @@ function build() {
   dragSplit(split, (_dx, dy) => { L.leftSplit = clamp(L.leftSplit + dy / left.clientHeight, 0.15, 0.85); });
   addEventListener('resize', () => { if (on) apply(); });
 
-  els = { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, vbar };
+  els = { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, vbar, menus, undoBtn, view, mode, roLabel, roLeave };
   paintTools();
   return els;
 }
@@ -332,8 +338,9 @@ function unfitDock() {
 
 function apply() {
   if (!els || !on) return;
+  const readOnly = wsMode === 'see';
   const { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip } = els;
-  const rtab = RTABS.some(([id]) => id === L.rightTab) && getFrame(L.rightTab) ? L.rightTab : 'inspector';
+  const rtab = readOnly ? 'inspector' : (RTABS.some(([id]) => id === L.rightTab) && getFrame(L.rightTab) ? L.rightTab : 'inspector');
   right.dataset.tab = rtab;
   for (const b of rtabs.children) b.classList.toggle('on', b.dataset.tab === rtab);
   for (const [id] of RTABS) { const f = getFrame(id); if (f) f.el.style.flex = id === rtab ? '1 1 0' : ''; }
@@ -352,15 +359,15 @@ function apply() {
   document.body.style.setProperty('--edit-right-w', `${rightW}px`);
   const chat = getFrame('chat');
   const chatOn = !!chat?.visible;
-  const tab = TABS.some(([id]) => id === L.leftTab) && getFrame(L.leftTab) ? L.leftTab : 'build';
+  const tab = readOnly ? 'hierarchy' : (TABS.some(([id]) => id === L.leftTab) && getFrame(L.leftTab) ? L.leftTab : 'build');
   left.dataset.tab = tab;
   for (const b of tabs.children) b.classList.toggle('on', b.dataset.tab === tab);
-  const hh = (chatOn ? Math.round(left.clientHeight * L.leftSplit) : left.clientHeight) - tabs.offsetHeight;
+  const hh = (chatOn ? Math.round(left.clientHeight * L.leftSplit) : left.clientHeight) - (tabs.hidden ? 0 : tabs.offsetHeight);
   for (const [id] of TABS) { const f = getFrame(id); if (f) f.el.style.flex = id === tab ? `0 0 ${Math.max(0, hh)}px` : ''; }
   split.hidden = !chatOn;
   if (chat) chat.el.style.flex = '1 1 0';
   fitSeat();
-  paintStrip();
+  if (!readOnly) paintStrip();
 }
 
 let seatTimer = 0;
@@ -370,23 +377,45 @@ let playPanels = null;
 const PANELS_KEY = 'ew.edit.panels';
 function readPanels() { try { const v = JSON.parse(localStorage.getItem(PANELS_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } }
 function savePanels(ids) { try { localStorage.setItem(PANELS_KEY, JSON.stringify(ids)); } catch { } }
-function enter() {
-  const { top, tools, left, right, lsplit, rsplit, tabs, rtabs } = build();
+function enter(mode = 'edit') {
+  const readOnly = mode === 'see';
+  const { top, tools, left, right, lsplit, rsplit, tabs, rtabs, menus, undoBtn, view, mode: modeEl, roLabel, roLeave, strip } = build();
   on = true;
-  for (const e of [top, tools, left, right, lsplit, rsplit]) e.hidden = false;
-  els.vbar.hidden = false;
+  wsMode = mode;
+  for (const e of [top, left, right, lsplit, rsplit]) e.hidden = false;
+  // Read-only basic mode: no edit tool rail, no viewport bar (wireframe/flat/isolate/world-edge/free-cam/select-mask),
+  // no Build/Attributes/History tabs, no Edit/Create/Layout menus, and no Undo button.
+  tools.hidden = readOnly;
+  els.vbar.hidden = readOnly;
+  strip.hidden = true;
+  menus.hidden = readOnly;
+  undoBtn.hidden = readOnly;
+  view.hidden = readOnly;
+  modeEl.hidden = readOnly;
+  tabs.hidden = readOnly;
+  rtabs.hidden = readOnly;
+  roLabel.hidden = !readOnly;
+  roLeave.hidden = !readOnly;
   document.body.classList.add('edit-workspace');
+  document.body.classList.toggle('edit-readonly', readOnly);
   bus.emit('dock-moved');
   const bd = getFrame('build'), h = getFrame('hierarchy'), i = getFrame('inspector'), c = getFrame('chat');
-  bd?.dock(left); h?.dock(left);
-  left.prepend(tabs, ...[bd?.el, h?.el].filter(Boolean));
   const hs = getFrame('history'), at = getFrame('attributes');
-  i?.dock(right); at?.dock(right); hs?.dock(right);
-  right.prepend(rtabs, ...[i?.el, at?.el, hs?.el].filter(Boolean));
+  if (readOnly) {
+    h?.dock(left);
+    left.prepend(...[h?.el].filter(Boolean));
+    i?.dock(right);
+    right.prepend(...[i?.el].filter(Boolean));
+  } else {
+    bd?.dock(left); h?.dock(left);
+    left.prepend(tabs, ...[bd?.el, h?.el].filter(Boolean));
+    i?.dock(right); at?.dock(right); hs?.dock(right);
+    right.prepend(rtabs, ...[i?.el, at?.el, hs?.el].filter(Boolean));
+  }
   if (c) { prevChat = c.visible; c.dock(left); if (!c.visible) c.show(); }
   playPanels = loosePanels().filter((f) => f.visible).map((f) => f.id);
   for (const f of loosePanels()) if (f.visible) f.hide();
-  for (const id of readPanels()) getFrame(id)?.show();
+  if (!readOnly) for (const id of readPanels()) getFrame(id)?.show();
   const w = getFrame('world');
   prevWorld = !!w?.visible;
   if (w?.visible) w.hide();
@@ -396,12 +425,15 @@ function enter() {
 }
 function exit() {
   if (!els || !on) return;
+  const wasReadOnly = wsMode === 'see';
   on = false;
+  wsMode = null;
   clearInterval(seatTimer); seatTimer = 0;
   const { top, tools, left, right, lsplit, rsplit, strip } = els;
   for (const e of [top, tools, left, right, lsplit, rsplit, strip]) e.hidden = true;
   els.vbar.hidden = true;
   document.body.classList.remove('edit-workspace');
+  document.body.classList.remove('edit-readonly');
   unfitDock();
   bus.emit('dock-moved');
   setShade('shaded');
@@ -409,7 +441,7 @@ function exit() {
   const c = getFrame('chat');
   for (const f of [getFrame('build'), getFrame('hierarchy'), getFrame('inspector'), getFrame('attributes'), getFrame('history'), c]) { if (f) { f.el.style.flex = ''; f.undock(); } }
   if (c && prevChat != null) c[prevChat ? 'show' : 'hide']();
-  savePanels(loosePanels().filter((f) => f.visible).map((f) => f.id));
+  if (!wasReadOnly) savePanels(loosePanels().filter((f) => f.visible).map((f) => f.id));
   for (const f of loosePanels()) if (f.visible) f.hide();
   for (const id of playPanels ?? []) getFrame(id)?.show();
   playPanels = null;
@@ -420,9 +452,9 @@ function exit() {
 }
 
 export function initEditLayout() {
-  bus.on('build-mode', (v) => (v ? enter() : exit()));
-  return { apply, isOn: () => on };
+  bus.on('inspect-mode', (m) => { if (m) enter(m); else exit(); });
+  return { apply, isOn: () => on, mode: () => wsMode };
 }
 
-export const editLayoutDebug = () => ({ on, layout: { ...L }, tool: getTool(), tab: els?.left.dataset.tab ?? null,
+export const editLayoutDebug = () => ({ on, mode: wsMode, layout: { ...L }, tool: getTool(), tab: els?.left.dataset.tab ?? null,
   docked: allFrames().filter((f) => f.docked).map((f) => f.id) });
