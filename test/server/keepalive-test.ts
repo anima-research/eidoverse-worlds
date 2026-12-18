@@ -299,6 +299,22 @@ try {
   check("rapid host-stalled toggling within 1 s is rate-limited (no unthrottled presence fanout) (#530)",
     flaps.length <= 2, { flaps: flaps.length });
 
+  // Astra's recovery reproduction (#530): true -> exhaust MSG_RATE -> false within 1 s must ALWAYS clear stalled
+  const quickRec = await openWorldSock("host-quick-rec", { autoPong: true });
+  await tryUntil("watcher sees host-quick-rec arrive", () =>
+    watcher.msgs.some((m) => m.type === "arrive" && m.id === "host-quick-rec"), { ms: 2000 });
+  const beforeQuick = watcher.msgs.length;
+  quickRec.ws.send(JSON.stringify({ type: "host-stalled", stalled: true }));
+  for (let i = 0; i < 150; i++) quickRec.ws.send(JSON.stringify({ type: "noop-burst" }));
+  quickRec.ws.send(JSON.stringify({ type: "host-stalled", stalled: false }));
+  quickRec.close();
+  await tryUntil("watcher sees host-quick-rec leave (FIFO fence)", () =>
+    watcher.msgs.slice(beforeQuick).some((m) => m.type === "leave" && m.id === "host-quick-rec"), { ms: 2000 });
+  const quickEvents = watcher.msgs.slice(beforeQuick).filter((m) => m.type === "presence" && m.id === "host-quick-rec");
+  check("host-stalled:false within 1 s of true under exhausted MSG_RATE always clears stalled (#530)",
+    quickEvents.length === 2 && quickEvents[0].stalled === true && quickEvents[1].stalled === false,
+    { quickEvents });
+
   agentViewer.close();
   late.close(); ghost.close(); staller.close(); responder.close(); watcher.close();
 } catch (e) {

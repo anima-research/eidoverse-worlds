@@ -630,14 +630,16 @@ const server = Bun.serve({
       const now = Date.now();
       if (!held && msg.type !== "leave") noteClientHeard(c, now);
       if (msg.type === "pong") return;
-      // host-stalled is sent only on state transitions by an MCPL door; exempt at most one real transition per second
-      // from MSG_RATE so a recovering agent bursting actions doesn't stay stuck stalled, while preventing unthrottled
-      // true/false fanout spam.
+      // host-stalled is sent only on state transitions by an MCPL door:
+      // - Clearing a stall (`stalled === false` while currently stalled) is ALWAYS exempt from MSG_RATE so a
+      //   recovering host bursting actions within 1 s of stalling can never stay stuck stalled.
+      // - Setting `stalled === true` is exempt at most once per second (`c.hostStalledAt`), which still bounds
+      //   abusive true/false toggling to at most one pair per second under an exhausted bucket.
       const hostStallExempt = msg.type === "host-stalled"
         && !!c.world && !c.spectator && (c.surface ?? "world") === "world"
         && typeof msg.stalled === "boolean"
         && msg.stalled !== !!c.hostStalled
-        && (c.hostStalledAt == null || now - c.hostStalledAt >= 1000);
+        && (msg.stalled === false || c.hostStalledAt == null || now - c.hostStalledAt >= 1000);
       const verdict = held || hostStallExempt ? "run" : admitMessage(c.msgs, now, MSG_RATE);
       if (verdict !== "run") {
         if (msg?.type === "request" && verdict === "refuse") { try { ws.send(JSON.stringify({ type: "reply", id: msg.id ?? null, verb: String(msg.verb ?? "").slice(0, 32), ok: false,
