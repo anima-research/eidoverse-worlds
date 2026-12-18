@@ -155,8 +155,16 @@ try {
   await listener.say("@Visitor sequence-short-marker");
   await listener.say("@Visitor (guest) sequence-full-marker");
   visitor = await new Host(visitorToken, "annex").init();
-  await visitor.tool("catch_up", {});
-  check("sequence replay delivers nothing said while a non-admin was away (arrival-only)", !visitor.find("sequence-full-marker") && !visitor.find("sequence-short-marker"));
+  const visitorDefault = JSON.stringify((await visitor.tool("catch_up", {}))?.content ?? []);
+  const visitorRevisit = JSON.stringify((await visitor.tool("catch_up", { since: 0 }))?.content ?? []);
+  check("sequence replay delivers nothing said while a non-admin was away (arrival-only)",
+    !visitor.find("sequence-full-marker") && !visitor.find("sequence-short-marker")
+    && !visitorDefault.includes("sequence-full-marker") && !visitorDefault.includes("sequence-short-marker")
+    && !visitorRevisit.includes("sequence-full-marker") && !visitorRevisit.includes("sequence-short-marker"),
+    visitorRevisit.slice(0, 300));
+  check("#546 local transcript preserves both own and heard says from earlier visits across revisit without leaking away speech",
+    visitorRevisit.includes("history-name-marker") && visitorRevisit.includes("enrolled-name-annex"),
+    visitorRevisit.slice(0, 300));
 
   await listener.close();
   await visitor.say("@Listener absent-author-marker");

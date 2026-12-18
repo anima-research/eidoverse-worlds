@@ -6,6 +6,7 @@ import { createSourceStates, applyStateFrame, forgetAllSourceStates } from "../s
 import { r3 } from "../shared/protocol/round.js";
 import { BodyStateReader, type BodyObservation } from "./body-state.ts";
 import { mentionRegexFor } from "./mention.ts";
+import type { ChatCache } from "./chat-cache.ts";
 
 import { type ActResult, type Entity, type Pose, bodyStructure, done, refused, isDown, RAGDOLL_ROOT_DROP, WORLD_READ_MS, isSocketRec } from "./agent-result.ts";
 export { voiceNote } from "./agent-senses.ts";
@@ -421,9 +422,14 @@ export class WorldAgent {
     return !!mentionRegexFor([this.name, this.displayName], { dropQualifiers: this.dropMentionQualifiers })?.test(text);
   }
 
-  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean } = {}) {
+  /** Server-issued directory actorId for this agent (populated on snapshot; keys local chat cache). */
+  actorId: string | null = null;
+  readonly chatCache: ChatCache | null;
+
+  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
     this.tickEveryMs = opts.tickEveryMs ?? TICK_MS;
     this.resolveRelative = opts.resolveRelative ?? true;
+    this.chatCache = opts.chatCache ?? null;
     this.url = opts.url ?? process.env.WORLD_URL ?? DEFAULT_WORLD_URL;
     this.name = opts.name ?? process.env.AGENT_NAME ?? "claude";
     this.displayName = opts.displayName ?? process.env.AGENT_DISPLAY_NAME ?? "";
@@ -654,7 +660,19 @@ export class WorldAgent {
             break;
           case "snapshot":
             this.briefing = null;
-            this.snapshot = msg.state ? { dialect: msg.dialect, v: msg.v, world: msg.world, name: msg.name, seq: msg.seq } : null;
+            {
+              const prevWorld = this.snapshot?.world ?? null;
+              const prevActor = this.actorId;
+              const nextWorld = msg.state && typeof msg.world === "string" ? msg.world : null;
+              const nextActor = typeof msg.actor === "string" && msg.actor ? msg.actor : null;
+              if ((prevWorld && nextWorld && prevWorld !== nextWorld) || (prevActor && nextActor && prevActor !== nextActor)) {
+                this.inbox.length = 0;
+                this.senses.resetScope();
+                this.lastSeq = -1;
+              }
+              this.snapshot = msg.state ? { dialect: msg.dialect, v: msg.v, world: msg.world, name: msg.name, seq: msg.seq } : null;
+              this.actorId = nextActor;
+            }
             this.requires = Array.isArray(msg.requires) ? msg.requires : [];   // the features this world declares
             // Our surface generation, issued by the server on acceptance —
             // every attest must echo it or the receipt is refused.
