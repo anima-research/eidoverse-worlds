@@ -620,8 +620,9 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
       return { pup, dn, rh };
     };
     const r16 = { on: gates(true) ? jumpProbe("JumpOn", "j1") : null, off: gates(false) ? jumpProbe("JumpOff", "j2") : null };
-    ok(r16.on.pup.got === 0 && r16.off.pup.got === 0 && /get closer/.test(r16.on.pup.err ?? "") && r16.on.pup.err === r16.off.pup.err
-      && r16.on.dn.got === 0 && r16.off.dn.got === 0 && /get closer/.test(r16.on.dn.err ?? "") && r16.on.dn.err === r16.off.dn.err
+    const r16Refused = (e: string | null) => /get closer|can't tell where/.test(e ?? "");
+    ok(r16.on.pup.got === 0 && r16.off.pup.got === 0 && r16Refused(r16.on.pup.err) && r16.on.pup.err === r16.off.pup.err
+      && r16.on.dn.got === 0 && r16.off.dn.got === 0 && r16Refused(r16.on.dn.err) && r16.on.dn.err === r16.off.dn.err
       && !r16.on.rh.relayed && !r16.off.rh.relayed && r16.on.rh.notes.length === 0 && r16.off.rh.notes.length === 0,
       "RR16 (#344) instant 30 m pose spoof across a tick: speed-bounded rangeTrack refuses puppet, drag nail, and reach identically regardless of gates", r16);
 
@@ -766,6 +767,38 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
       ok(fallY === 22 && dragX === 47 && boat?.ok && seat?.ok && driveX === 12,
         "RR21 (#344 honest controls) freefall, active drag follow, and driven hull rider advance cleanly without false clamping",
         { fallY, dragX, driveX, boat, seat });
+    }
+
+    // RR22 (Caller's shown-vs-ranged probe, #344): two poses per frame — first beside target spending budget,
+    // second 60 m away so peers see 60 m on 150/150 frames while track stays near; puppet, drag, and reach MUST fail closed.
+    {
+      const phantom = person("Phantom", "k", [40.8, 0, 40]); // starts 0.8 m from Una [40,0,40]
+      let t22 = Date.now() + 10_000;
+      let farFrames = 0;
+      for (let f = 0; f < 150; f++) {
+        t22 += 67;
+        // Spend the frame's movement budget beside Una, then immediately send a far pose 60 m away before commitFrames
+        pose(phantom, { p: [40.8 + (f % 2 ? 0.45 : -0.45), 0, 40], yaw: 0 }, t22);
+        pose(phantom, { p: [100, 0, 40], yaw: 0 }, t22);
+        commitFrames(phantom);
+        if (phantom.rangeTrack?.shown?.[0] === 100) farFrames++;
+      }
+      const probe22 = () => {
+        fresh();
+        const kp = una.got.length, kj = phantom.got.length;
+        MESSAGES["puppet"]({ c: phantom, ws: phantom.ws, now: t22, expel: () => {} }, { type: "puppet", target: "Una", ragdoll: true });
+        const pup = { got: una.got.slice(kp).filter((x) => x.type === "puppet").length, err: phantom.got.slice(kj).find((x) => x.type === "error")?.error ?? null };
+        const dn = nail(phantom, una);
+        const rh = hand(phantom, una);
+        return { pup, dn, rh };
+      };
+      const r22 = arms(probe22);
+      ok(farFrames === 150
+        && r22.on.pup.got === 0 && r22.off.pup.got === 0 && /can't tell where/.test(r22.on.pup.err ?? "") && r22.on.pup.err === r22.off.pup.err
+        && r22.on.dn.got === 0 && r22.off.dn.got === 0 && /can't tell where/.test(r22.on.dn.err ?? "") && r22.on.dn.err === r22.off.dn.err
+        && !r22.on.rh.relayed && !r22.off.rh.relayed && r22.on.rh.notes.length === 0 && r22.off.rh.notes.length === 0,
+        "RR22 (#344 Caller's probe) 2-pose-per-frame near-track / far-shown spoof (150/150 frames shown 60 m away) fails closed on puppet, drag, and reach",
+        { farFrames, r22 });
     }
   }
   w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: {} }); }
@@ -1175,7 +1208,8 @@ let skipped = null; const SKIP = Symbol("skip");
     const rjErr = rj.msgs.slice(kRj).find((m) => m.type === "error")?.error ?? null;
     const rjDel = msgs.slice(kVicRj).filter((m) => m.type === "puppet" && m.by === "Takeover").length;
     try { rj.ws.close(); } catch {} try { ann.ws.close(); } catch {}
-    ok(tkDel === 0 && /get closer/.test(tkErr ?? "") && rjDel === 0 && /get closer/.test(rjErr ?? ""),
+    const ag5bRefused = (e: string | null) => /get closer|can't tell where/.test(e ?? "");
+    ok(tkDel === 0 && ag5bRefused(tkErr) && rjDel === 0 && ag5bRefused(rjErr),
       "AG5b (#344 real-server WS) neither sameIdTakeover nor immediate leave/rejoin resets kinematic rangeTrack",
       { tkDel, tkErr, rjDel, rjErr });
   } catch (e) { ok(false, "AG5 threw", String((e as any)?.stack ?? e).slice(0, 600)); }

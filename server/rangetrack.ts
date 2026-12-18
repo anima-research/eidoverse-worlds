@@ -17,6 +17,8 @@ export type RangeTrack = {
   at: P3;
   /** Last speed-bounded position actually broadcast to peers by stage-frames (null until first relayed frame). */
   relayed: P3 | null;
+  /** Last raw pose position actually broadcast to peers by stage-frames (must agree with `relayed` within tolerance). */
+  shown: P3 | null;
   /** Wall timestamp (ms) of the last token update. */
   ts: number;
   /** Remaining horizontal/upward distance budget (metres) for the speed token bucket. */
@@ -33,8 +35,10 @@ export type RangeTrack = {
 };
 
 const FLIGHT_CLIPS = new Set(["fly", "soar"]);
-/** Matches shared/flight.js DEFAULT_CONFIG.polar.maxSpeed without importing flight into server/ (flight-test invariant). */
-const FLIGHT_MAX_SPEED = 15;
+/** Matches shared/flight.js DEFAULT_CONFIG.polar.maxSpeed without importing flight into server/ (pinned in one-binding-test.ts). */
+export const FLIGHT_MAX_SPEED = 15;
+/** Max allowed disagreement between the speed-bounded track and the pose peers were actually shown (metres * scale). */
+const SHOWN_TOL_M = 0.5;
 const AUTH_PERMIT_MS = 10_000;
 const FALL_SPEED = 45;
 const FALL_CAP = 10;
@@ -194,11 +198,13 @@ export function stepRangeTrack(c: Client, pose: { p?: unknown; scale?: unknown; 
         ...saved,
         at: [saved.at[0], saved.at[1], saved.at[2]],
         relayed: null,
+        shown: null,
       };
     } else if (authAt) {
       rt = c.rangeTrack = {
         at: [authAt[0], authAt[1], authAt[2]],
         relayed: null,
+        shown: null,
         ts: now,
         tokens: TRACK.cap * authScale,
         fallTokens: FALL_CAP,
@@ -211,6 +217,7 @@ export function stepRangeTrack(c: Client, pose: { p?: unknown; scale?: unknown; 
         rt = c.rangeTrack = {
           at: [remP[0], remP[1], remP[2]],
           relayed: null,
+          shown: null,
           ts: now,
           tokens: TRACK.cap * authScale,
           fallTokens: FALL_CAP,
@@ -225,6 +232,7 @@ export function stepRangeTrack(c: Client, pose: { p?: unknown; scale?: unknown; 
           rt = c.rangeTrack = {
             at: [sp[0], sp[1], sp[2]],
             relayed: null,
+            shown: null,
             ts: now,
             tokens: TRACK.cap * authScale,
             fallTokens: FALL_CAP,
@@ -237,6 +245,7 @@ export function stepRangeTrack(c: Client, pose: { p?: unknown; scale?: unknown; 
           c.rangeTrack = {
             at: [p[0], p[1], p[2]],
             relayed: null,
+            shown: null,
             ts: now,
             tokens: TRACK.cap * authScale,
             fallTokens: FALL_CAP,
@@ -313,15 +322,20 @@ export function stepRangeTrack(c: Client, pose: { p?: unknown; scale?: unknown; 
   rt.scale = authBody?.size?.scale != null ? authScale : nextScale;
 }
 
-/** Commit `c.rangeTrack.at` as relayed after stage-frames broadcasts `c`'s pose to the world. */
+/** Commit `c.rangeTrack.at` and the exact pose position peers were shown after stage-frames broadcasts `c`'s pose. */
 export function commitRelayedPose(c: Client): void {
   if (c.rangeTrack && c.lastPose) {
     c.rangeTrack.relayed = [c.rangeTrack.at[0], c.rangeTrack.at[1], c.rangeTrack.at[2]];
+    const sp = (c.lastPose as any).p;
+    c.rangeTrack.shown = fin3(sp) ? [sp[0], sp[1], sp[2]] : null;
   }
 }
 
-/** Server-held position for relay body-range checks: null when no pose has been relayed yet (fail closed). */
+/** Server-held position for relay body-range checks: fails closed (null) when no pose has been relayed yet,
+ *  or when the position peers were shown disagrees with the speed-bounded track by more than SHOWN_TOL_M * scale. */
 export function rangePosOf(c: Client): P3 | null {
-  if (!c.lastPose || !c.rangeTrack?.relayed) return null;
-  return c.rangeTrack.relayed;
+  const rt = c.rangeTrack;
+  if (!c.lastPose || !rt?.relayed || !rt.shown) return null;
+  if (dist3(rt.relayed, rt.shown) > SHOWN_TOL_M * bodyScale(rt.scale)) return null;
+  return rt.relayed;
 }

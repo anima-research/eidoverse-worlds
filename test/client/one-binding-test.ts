@@ -144,6 +144,16 @@ for (const row of ROWS) {
   const lines = code("client/lib/xr/xr.js").split("\n").filter((l) => /buttons\[5\]/.test(l));
   check("VR: B/Y (button 5) is read in one place, the quick hide", lines.length === 1 && /xrPanelsHideToggle|menuBtnWas|const by = /.test(lines[0]), lines.join(" | "));
 }
+// #344: server/rangetrack.ts keeps FLIGHT_MAX_SPEED in sync with shared/flight.js without importing flight into server/
+{
+  const [{ FLIGHT_MAX_SPEED }, { DEFAULT_CONFIG: FLIGHT_CFG }] = await Promise.all([
+    import("../../server/rangetrack.ts"),
+    import("../../shared/flight.js"),
+  ]);
+  check("server/rangetrack.ts FLIGHT_MAX_SPEED matches shared/flight.js DEFAULT_CONFIG.polar.maxSpeed",
+    FLIGHT_MAX_SPEED === FLIGHT_CFG.polar.maxSpeed,
+    `rangetrack=${FLIGHT_MAX_SPEED} flight=${FLIGHT_CFG.polar.maxSpeed}`);
+}
 // every refusal the optimizer CLI exits 2 with names its KIND on a [verdict] line, read from the emitter itself
 {
   const cli = src("server/optimize.ts"), main = cli.slice(cli.indexOf("if (import.meta.main)"));
