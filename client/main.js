@@ -52,7 +52,7 @@ import {
   setPoseOverride, sendPuppet, sendAnim, builtIn,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/posecommands.js';
-import { updateBuild, toggleBuildMode, isBuilding, isWorkspaceOpen, editSurface, maySee } from './lib/edit/build.js';
+import { updateBuild, toggleBuildMode, isBuilding, isWorkspaceOpen, workspaceMode, editSurface, maySee } from './lib/edit/build.js';
 import { hasBuildRights } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
@@ -266,7 +266,7 @@ function start() {
     .catch((e) => console.warn('[voice] own-say hook not installed:', e));
   initSceneGraph();
   const editPanels = initEditPanels();
-  bus.on('inspect-mode', (mode) => editPanels.show(mode));
+  bus.on('build-mode', (_on, m) => editPanels.show(m !== undefined ? m : workspaceMode()));
   initGizmo();
   initGripEdit();
   initMaterialOverrides();

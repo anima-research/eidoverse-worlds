@@ -6,7 +6,8 @@ import { bus, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { entities, bagOf, avatarMounts, drawnModelOf, objectNameOf } from '../world.js';
 import { compEntries, compKeys } from '../../../shared/protocol/view.js';
-import { requestDebug, requestSee, sendRequest, replica, net } from '../net.js';
+import { hasLevel } from '../../../shared/protocol/perceive.js';
+import { requestDebug, sendRequest, replica, net } from '../net.js';
 import { flashHint, html } from '../ui/ui.js';
 import { openGripEditor } from './gripedit.js';
 import { makeSchemaFrame, resolveDelta, resolveDeltaEach, getScrubFeel, setScrubFeel, SCRUB_SPEEDS } from './fieldpanels.js';
@@ -19,7 +20,7 @@ import { backoff } from './backoff.js';
 import { state, onWorldChange } from '../state.js';
 import { treeRows, kindHint, ancestors } from '../../../shared/hierarchy.js';
 import { handleOf } from '../../../shared/thingref.js';
-import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter } from './build.js';
+import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter, workspaceMode } from './build.js';
 import { armSocketPlacement, socketArmed, cancelSocketArm } from './socketedit.js';
 import { defsRegistry } from '../defs.js';
 import { WORLD_ID, describeWorld, worldPick, worldChoice } from '../../../shared/worldentity.js';
@@ -170,7 +171,6 @@ function extendSelection(id) {
 }
 let behaviors = [];
 const running = (b) => b.status === 'active' || b.status === 'asleep';
-let shownMode = null;   // 'edit' | 'see' | null
 let rosterTimer = 0;
 let behaviorsMiss = null;
 let rosterAsked = 0, rosterShown = 0;
@@ -185,33 +185,33 @@ async function refreshBehaviors() {
   repaintAll();
 }
 
-// ── Server-projected read-only view for basic role (#161) ────────────────────────────────────────────────────────────
+// ── Server-projected read-only view via existing `look` verb (#161) ─────────────────────────────────────────────────
 const NEEDS_BUILD_ROW = Object.freeze([{ t: 'info', label: '', value: 'needs build rights in this world' }]);
-const seeState = { list: [], ids: new Set(), items: new Map(), loaded: false, loading: false, error: null, itemErrorId: null, listSeq: 0, itemSeq: 0 };
+const seeState = { list: [], ids: new Set(), byId: new Map(), loaded: false, loading: false, error: null, listSeq: 0 };
 const seePace = latestRead(250);
-const wantSee = () => !Edits.hasBuildRights() && (shownMode === 'see' || !!xrPanelsShown?.());
+const wantSee = () => !Edits.hasBuildRights() && (workspaceMode() === 'see' || !!xrPanelsShown?.());
+const thingLevel = (id) => seeState.byId.get(id)?.level ?? Edits.clientLevelFor(id);
+const seeHandle = (id) => handleOf(id, seeState.list.map((t) => t.id));
 function resetSeeState() {
-  seeState.list = []; seeState.ids = new Set(); seeState.items.clear();
-  seeState.loaded = false; seeState.loading = false; seeState.error = null; seeState.itemErrorId = null;
-}
-function dropSeeId(id) {
-  seeState.items.delete(id);
-  if (seeState.ids.delete(id)) seeState.list = seeState.list.filter((t) => t.id !== id);
-  if (sceneSelected() === id) Sel.clear();
+  seeState.list = []; seeState.ids = new Set(); seeState.byId.clear();
+  seeState.loaded = false; seeState.loading = false; seeState.error = null;
 }
 function refreshSeeList() {
   if (!wantSee()) return;
   const n = ++seeState.listSeq;
   seeState.loading = true;
-  seePace('see:list', () => requestSee().then((r) => {
+  seePace('see:list', () => sendRequest('look', { limit: 500 }).then((r) => {
     if (n !== seeState.listSeq || !wantSee()) return;
     seeState.loading = false;
     if (!r?.ok || !Array.isArray(r.things)) { seeState.error = 'could not load visible objects'; repaintAll(); return; }
     seeState.error = null;
-    seeState.itemErrorId = null;
-    seeState.list = r.things;
-    seeState.ids = new Set(r.things.map((t) => t.id));
-    for (const k of [...seeState.items.keys()]) if (!seeState.ids.has(k)) seeState.items.delete(k);
+    // Flat alphabetical order by display name (tie-break by id) so list order never shows parent/child nesting.
+    const sorted = [...r.things].sort((a, b) =>
+      String(a.name ?? a.id).localeCompare(String(b.name ?? b.id), undefined, { sensitivity: 'base' })
+      || String(a.id).localeCompare(String(b.id)));
+    seeState.list = sorted;
+    seeState.ids = new Set(sorted.map((t) => t.id));
+    seeState.byId = new Map(sorted.map((t) => [t.id, t]));
     seeState.loaded = true;
     const sel = sceneSelected();
     if (sel && !seeState.ids.has(sel)) Sel.clear();
@@ -221,23 +221,7 @@ function refreshSeeList() {
     seeState.loading = false; seeState.error = String(e?.message ?? e); repaintAll();
   }));
 }
-function refreshSeeItem(id) {
-  if (!id || !wantSee()) return;
-  const n = ++seeState.itemSeq;
-  seePace(`see:item:${id}`, () => requestSee({ id }).then((r) => {
-    if (n !== seeState.itemSeq || !wantSee()) return;
-    if (r?.ok && r.thing) { seeState.itemErrorId = null; seeState.items.set(r.thing.id, r.thing); }
-    else if (r && !r.ok && !r.refused) dropSeeId(id);
-    else if (r?.refused) seeState.itemErrorId = id;
-    repaintAll();
-  }).catch(() => {
-    if (n !== seeState.itemSeq) return;
-    seeState.itemErrorId = id;
-    seeState.items.delete(id);
-    repaintAll();
-  }));
-}
-/** Read-only flat object list: reads EXCLUSIVELY from server-projected `seeState.list` (zero client fold access,
+/** Read-only flat object list: reads EXCLUSIVELY from server `look` reply (zero client fold access,
  *  zero parent/child nesting, zero hidden/proxy ids, zero edit actions). */
 function readOnlyHierarchyFields() {
   if (wantSee() && !seeState.loaded && !seeState.loading && !seeState.error) refreshSeeList();
@@ -249,8 +233,8 @@ function readOnlyHierarchyFields() {
   const rows = hits.map((t) => ({
     id: t.id,
     label: String(t.name ?? t.id),
-    sub: t.id,
-    title: t.description ? `${t.name} (${t.id}) — ${t.description}` : `${t.name} (${t.id})`,
+    sub: `#${seeHandle(t.id)}`,
+    title: t.description ? `${t.name ?? t.id} (#${seeHandle(t.id)} · ${t.id}) — ${t.description}` : `${t.name ?? t.id} (#${seeHandle(t.id)} · ${t.id})`,
     depth: 0,
     noDrag: true,
     active: t.id === sel,
@@ -262,27 +246,27 @@ function readOnlyHierarchyFields() {
     { t: 'tree', k: 'sel', rows, empty: seeState.error ? `couldn't read visible things (${seeState.error})` : seeState.loading && !seeState.loaded ? 'loading visible things…' : q ? `nothing matches "${filter}"` : 'nothing visible here' },
   ];
 }
-/** Read-only details panel: reads EXCLUSIVELY from server-projected `see` response (name, id, description, and
- *  visible interaction words only — no transforms, no components, no history, no copy-out or edit controls). */
-function readOnlyInspectorFields() {
-  const id = sceneSelected();
+/** Read-only details panel: reads EXCLUSIVELY from server `look` reply (name, short handle, description, and
+ *  visible interaction words only — no transforms, no components, no history, no edit controls). */
+function readOnlyInspectorFields(id = sceneSelected()) {
   if (!id) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a visible thing or pick one from the list' }];
-  if (wantSee() && !seeState.items.has(id) && seeState.ids.has(id) && seeState.itemErrorId !== id) refreshSeeItem(id);
-  const item = seeState.items.get(id) ?? seeState.list.find((t) => t.id === id) ?? null;
+  if (wantSee() && !seeState.loaded && !seeState.loading && !seeState.error) refreshSeeList();
+  const item = seeState.byId.get(id) ?? null;
   if (!item) return [{ t: 'info', label: 'selection', value: 'not visible' }];
+  const handle = seeHandle(item.id);
   const f = [
-    { t: 'info', label: 'name', value: String(item.name ?? item.id) },
-    { t: 'info', label: 'id', value: String(item.id), dim: true },
+    { t: 'info', label: '', vrLabel: 'name', value: String(item.name ?? item.id), bar: true, cls: 'sp-title' },
+    { t: 'btn', k: 'copyid', label: `#${handle}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
+      hint: `#${handle} is a short form of its id (${item.id}). Click to copy the full id.` },
   ];
   if (item.description) f.push({ t: 'info', label: 'description', value: String(item.description) });
   if (Array.isArray(item.can) && item.can.length) f.push({ t: 'info', label: 'can', value: item.can.join(', ') });
   if (Array.isArray(item.state) && item.state.length) f.push({ t: 'info', label: 'state', value: item.state.join(', ') });
   if (Array.isArray(item.actions) && item.actions.length) f.push({ t: 'info', label: 'actions', value: item.actions.join(', ') });
   if (Array.isArray(item.sockets) && item.sockets.length) f.push({ t: 'info', label: 'spots', value: item.sockets.map((s) => `${s.name} (${s.as})`).join(', ') });
-  if (item.grab) f.push({ t: 'info', label: 'grab', value: String(item.grab) });
+  if (item.grab) f.push({ t: 'info', label: 'grab', value: typeof item.grab === 'string' ? item.grab : 'grabbable' });
   if (Array.isArray(item.says) && item.says.length) f.push({ t: 'info', label: 'says', value: item.says.join(' · ') });
   if (Array.isArray(item.notForYou) && item.notForYou.length) f.push({ t: 'info', label: 'restricted', value: item.notForYou.map((x) => `${x.action}: ${x.why}`).join('; ') });
-  f.push({ t: 'info', label: '', value: 'read-only view — matches what a basic-role agent sees with look', dim: true });
   return f;
 }
 
@@ -384,12 +368,12 @@ function myHide(id) {
 function hierarchyDispatch(action, payload, _field, opts = {}) {
   if (!Edits.hasBuildRights()) {
     if (action === 'filter') { filter = String(payload ?? ''); repaintAll(); return; }
-    if (action === 'sel' && typeof payload === 'string' && seeState.ids.has(payload)) { Sel.set([payload]); refreshSeeItem(payload); repaintAll(); return; }
+    if (action === 'sel' && typeof payload === 'string' && seeState.ids.has(payload)) { Sel.set([payload]); repaintAll(); return; }
     if (action === 'step') {
       const cur = sceneSelected();
       const i = visibleRows.indexOf(cur);
       const next = visibleRows[Math.max(0, Math.min(visibleRows.length - 1, (i < 0 ? 0 : i) + payload))];
-      if (next && next !== cur && seeState.ids.has(next)) { Sel.set([next]); refreshSeeItem(next); }
+      if (next && next !== cur && seeState.ids.has(next)) Sel.set([next]);
       repaintAll();
     }
     return;
@@ -674,10 +658,15 @@ const idHandle = (id) => handleOf(id, Object.keys(state.st.entities ?? {}).filte
 const idHandleRow = (id) => ({ t: 'btn', k: 'copyid', label: `#${idHandle(id)}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
   hint: `#${idHandle(id)} is a short form of its id (${id}), the one agents and the log use; the short form can grow as things are added. The id is permanent, minted by the world, and can't be renamed: the name is its label. Click to copy the full id.` });
 function inspectorFields() {
-  if (!Edits.hasBuildRights()) return readOnlyInspectorFields();
-  if (worldSel()) return worldFields();
   const id = sceneSelected();
-  if (!id || (!entities.has(id) && !offIn(state.st.entities, id))) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }];
+  // Pick field set per thing via levelFor (via server look's `level` or clientLevelFor), so future own-avatar
+  // inspection is a single change in levelFor rather than a global role flag here.
+  if (worldSel()) return Edits.hasBuildRights() ? worldFields() : readOnlyInspectorFields(null);
+  if (!id) return Edits.hasBuildRights()
+    ? [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }]
+    : readOnlyInspectorFields(null);
+  if (!hasLevel(thingLevel(id), 'inspect')) return readOnlyInspectorFields(id);
+  if (!entities.has(id) && !offIn(state.st.entities, id)) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }];
   const ids = selection();
   if (ids.length > 1) return multiFields(ids);
   const obj = entities.get(id); const bag = bagOf(id) ?? {};
@@ -785,14 +774,18 @@ function setEnabled(id, on) {
   }).finally(() => { enabledSettle++; repaintAll(); });
 }
 function inspectorDispatch(action, payload, field, opts = {}) {
-  if (!Edits.hasBuildRights()) return;
   const id = worldSel() ? WORLD_ID : sceneSelected(); const obj = entities.get(id);
+  const lvl = id && id !== WORLD_ID ? thingLevel(id) : (Edits.hasBuildRights() ? 'edit' : 'none');
+  if (action === 'copyid' && id && id !== WORLD_ID) {
+    if (hasLevel(lvl, 'see') && (hasLevel(lvl, 'inspect') || seeState.ids.has(id))) {
+      const cid = selection().includes(Sel.active()) ? Sel.active() : id;
+      try { void navigator.clipboard?.writeText(String(cid))?.catch(() => { }); flashHint(`copied its id: ${cid}`); } catch { }
+    }
+    return;
+  }
+  const canInspectHere = id === WORLD_ID ? Edits.hasBuildRights() : hasLevel(lvl, 'inspect');
+  if (!canInspectHere) return;
   if (action === 'fold') { toggleFold(id, payload); repaintAll(); return; }
-  if (action === '__run' && id && payload && typeof payload === 'object') {
-    const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
-    const ids = id === WORLD_ID ? null : selection();
-    let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
-    if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'history') { bus.emit('edit-righttab', 'history'); return; }
   if (action === 'goto') {
     const g = `c:${payload}`; if (!isOpen(id, g)) toggleFold(id, g);
@@ -804,12 +797,17 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     return;
   }
   if (action === 'ifilter') { ifilter = String(payload ?? ''); repaintAll(); return; }
-  if (action === 'hlock' && id && id !== WORLD_ID) { commitEdit(id, 'flags.lock', !bagOf(id)?.lock); return; }
   if (action.startsWith('selup:')) { sceneSelect(action.slice(6)); return; }
-  if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
   if (action === 'myhide' && id && id !== WORLD_ID) { myHide(id); return; }
-  if (action === 'copyid' && id) { const cid = selection().includes(Sel.active()) ? Sel.active() : id;
-    try { void navigator.clipboard?.writeText(String(cid))?.catch(() => { }); flashHint(`copied its id: ${cid}`); } catch { } return; }
+  const canEditHere = id === WORLD_ID ? Edits.hasBuildRights() : hasLevel(lvl, 'edit');
+  if (!canEditHere) return;
+  if (action === '__run' && id && payload && typeof payload === 'object') {
+    const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
+    const ids = id === WORLD_ID ? null : selection();
+    let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
+    if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
+  if (action === 'hlock' && id && id !== WORLD_ID) { commitEdit(id, 'flags.lock', !bagOf(id)?.lock); return; }
+  if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
   if (action === 'ed:grabbable.gripedit') { openGripEditor(id); return; }
   if (action === 'ed:home.sethere') { void Edits.setHomeHere([id]); return; }
   if (id === WORLD_ID && WORLD_PICKS[action]) { pickWorld(action, payload); repaintAll(); return; }
@@ -1241,11 +1239,11 @@ export function initEditPanels() {
     if (!o) { lastAway = null; return; } if (Math.round(o.getWorldPosition(_wp).distanceTo(myState.pos)) !== lastAway.m) repaintAll(); }, 500);
   bus.on('selection', () => {
     const id = sceneSelected();
-    if (wantSee()) { if (id) refreshSeeItem(id); return; }
+    if (wantSee()) return;
     if (id) revealPath(id);
   });
-  for (const ev of ['entity', 'comp', 'mount', 'build-mode', 'inspect-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state']) bus.on(ev, repaintAll);
-  for (const ev of ['entity', 'comp', 'view-adopted', 'your-rights']) bus.on(ev, () => { if (wantSee()) { refreshSeeList(); const id = sceneSelected(); if (id) refreshSeeItem(id); } });
+  for (const ev of ['entity', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state']) bus.on(ev, repaintAll);
+  for (const ev of ['entity', 'comp', 'view-adopted', 'your-rights']) bus.on(ev, () => { if (wantSee()) refreshSeeList(); });
   bus.on('snapshot-adopted', () => { resetSeeState(); if (wantSee()) refreshSeeList(); });
   setSeePickFilter((id) => (seeState.loaded ? seeState.ids.has(id) : Edits.clientLevelFor(id) !== 'none'));
   const WORLD_KEYS = new Set(['sky', 'terrain', 'grass', 'blueprints'])
@@ -1268,17 +1266,23 @@ export function initEditPanels() {
     sceneSelect(child);
   });
   bus.on('disabled-changed', () => repaintAll());
-  bus.on('inspect-mode', (mode) => { if (!mode) { arming = null; armingRef = null; endPoseScrub(); endGesture(); Sel.clear(); } });
+  bus.on('build-mode', () => {
+    if (!workspaceMode()) {
+      arming = null; armingRef = null; endPoseScrub(); endGesture();
+      // Preserve primary selection when leaving builder mode (main's behavior); read-only already cleared Sel in build.js.
+      const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear();
+    }
+  });
   setEditHooks({ casting: lightCasting });
   setRemoveHook(() => removeMany(removable()));
   bus.on('edit-find', () => findSelected());
   bus.on('edit-reset', (what) => resetTransform(what));
   bus.on('key', (e) => {   // Ctrl+D duplicates (Maya, Unity, Godot), Alt+D as well; preventDefault stops the bookmark
-    if (shownMode !== 'edit' || !Edits.hasBuildRights() || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
+    if (workspaceMode() !== 'edit' || !Edits.hasBuildRights() || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
     if (sceneSelected()) { e.preventDefault(); hierarchyDispatch('duplicate', sceneSelected()); }
   });
   bus.on('key', (e) => {
-    if (shownMode !== 'edit' || !Edits.hasBuildRights() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
+    if (workspaceMode() !== 'edit' || !Edits.hasBuildRights() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
     const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();
@@ -1304,14 +1308,13 @@ export function initEditPanels() {
       hierarchyDispatch('step', e.code === 'ArrowUp' ? -1 : 1);   // keys: none — ↑↓ step the hierarchy (editor key)
     });
   }
-  bus.on('selection', () => { if (shownMode === 'edit') refreshBehaviors(); });
+  bus.on('selection', () => { if (workspaceMode() === 'edit') refreshBehaviors(); });
   repaintAll();
   globalThis.__editPanels = editPanelsDebug;
   globalThis.__editStep = (d) => { const sel = sceneSelected(); const i = visibleRows.indexOf(sel); hierarchyDispatch('step', d); return { sel, i, rows: [...visibleRows], after: sceneSelected(), has: entities.has(visibleRows[i + d]) }; };
   import('./layout.js').then((m) => { globalThis.__editLayout = m.editLayoutDebug; });
   const show = (mode) => {
     const m = mode === true ? 'edit' : (mode === 'edit' || mode === 'see') ? mode : null;
-    shownMode = m;
     for (const p of PANELS) {
       const sf = frames.get(p.id); if (!sf) continue;
       if (!m) sf.frame.hide();

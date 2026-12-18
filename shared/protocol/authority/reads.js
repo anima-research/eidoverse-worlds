@@ -12,7 +12,7 @@ import { NO_CATALOGUE, modelOf } from "./catalogue.js";
 import { readback, isE, lockedC, versionOf } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { qrot, worldT } from "./math.js";
-import { WORK_BUDGET, clockMs, kidsMap, objectAabb, objectSurfaces, seenAround } from "./spatial.js";
+import { kidsMap, objectAabb, objectSurfaces, seenAround } from "./spatial.js";
 import { objectIn, objectName } from "../objects.js";
 import { isSocketC, socketsOf, socketRole } from "./sockets.js";
 import { backward, creatorOf, effective, lockStrength, madeBy, roleOf } from "./rights.js";
@@ -86,7 +86,7 @@ const READ_VERBS = {
     const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64 || levelFor(real, eff, id, actor) === "none") return; const fold = isSocketC(st.entities[id]?.c) || objectIn(st, id) !== id; if (!fold) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };
     ids.forEach((id) => tree(id, 0));
     const told = order.slice(0, lim); st = seenAround(real, told.map(([id]) => id));
-    const all2 = told.map(([id, d]) => ({ ...describe(st, id, live, w.presence.holds, { w, actor, real }), depth: d })); const total = order.length;
+    const all2 = told.map(([id, d]) => ({ ...describe(st, id, live, w.presence.holds, { w, actor, real }), depth: d, level: levelFor(real, eff, id, actor) })); const total = order.length;
     const P = w.presence; const bodies = Object.entries(P.bodies).map(([id, b]) => ({ id, at: b.at,
       ...(id === actor ? { shield: shieldOf(P, id) } : {}),
       ...(b.poseBy && (id === actor || b.poseBy === actor) ? { posedBy: b.poseBy } : {}), ...(b.draggedBy && (id === actor || b.draggedBy === actor) ? { draggedBy: b.draggedBy } : {}),
@@ -159,85 +159,3 @@ const READ_VERBS = {
     return { ok: true, entries: out, ...(more ? a.after !== undefined ? { next: out.at(-1).seq, more: "send after: next for newer" } : { next: out[0].seq, more: "send before: next for older" } : {}) }; },
 };
 export { READ_VERBS };
-
-/** One thing as the read-only browser view tells a viewer with level "see" (or above): ONLY perceived identity and
- *  interaction words — no transforms, no raw components, no history, no parent/child nesting, no hidden/proxy ids.
- *  Every entry is gated through `levelFor(st, eff, id)` on the server before anything leaves the wire. */
-function seeItem(seenSt, real, id, actor, lvl, full) {
-  const e = seenSt.entities[id];
-  if (!e) return null;
-  const g = grabOf(e.c);
-  const name = nameIn(seenSt, id);
-  const ax = readOut(e.c, { name, heldBy: null, sockets: socketsOf(seenSt, id) });
-  const rawDesc = ax.description;
-  const desc = rawDesc == null ? null : (full || graphemes(rawDesc) <= 200) ? rawDesc : `${[...rawDesc].slice(0, 200).join("")}…`;
-  const acts = actionsOf(seenSt, id);
-  const socks = socketsOf(seenSt, id).filter((x) => x.id).map((x) => ({ name: x.name, as: socketRole(seenSt.entities[x.id].c) }));
-  const grabText = g ? describeGrab(g, typeof name === "string" ? name : id) : null;
-  return {
-    id,
-    name,
-    level: lvl,
-    ...(desc ? { description: desc } : {}),
-    ...(ax.can.length ? { can: ax.can } : {}),
-    ...(ax.state.length ? { state: ax.state } : {}),
-    ...(acts.length ? { actions: acts } : {}),
-    ...(socks.length ? { sockets: socks } : {}),
-    ...(grabText ? { grab: grabText } : {}),
-    ...sayOf(seenSt, e.c),
-    ...whyNot(real, id, actor, acts),
-  };
-}
-
-/** Server-projected read-only view for a viewer (flat list when `id` is omitted; single thing when `id` is given).
- *  Consults `levelFor` for every entity before reading or serializing anything. Hidden, disabled, missing, and
- *  hidden-proxy ids are indistinguishable (`{ ok: false }` on single lookup; absent from the list).
- *  Binds CTX.isAnon, CTX.cat, CTX.nameOf, CTX.mintW, and CTX.work just like authority.js:enter so anonymous guests
- *  in elevated default-role worlds are always evaluated with `anon: true` (both in levelFor and in whyNot/offersFor). */
-export function seeView(w, actor, { id = undefined, limit = undefined, eff: givenEff = undefined } = {}) {
-  const st = w.exists ? w.state() : null;
-  if (!st?.entities) return id != null ? { ok: false } : { ok: true, things: [] };
-  const outer = { seen: CTX.seen, cat: CTX.cat, nameOf: CTX.nameOf, mintW: CTX.mintW, isAnon: CTX.isAnon, work: CTX.work };
-  CTX.isAnon = (x) => w.kindOf?.(x) === "anon";
-  CTX.cat = w.catalogue ?? NO_CATALOGUE;
-  CTX.nameOf = w.nameOf ?? null;
-  CTX.mintW = w;
-  CTX.work = { left: WORK_BUDGET.units, until: clockMs() + (w.workClockMs ?? WORK_BUDGET.ms), k: 0 };
-  try {
-    const eff = givenEff !== undefined ? givenEff : (actor ? effective(st, actor) : null);
-    const lvlOf = (eid) => levelFor(st, eff, eid, actor);
-    // Global inspectors read raw `st`; non-inspectors always read through perceivedRecord (seeItem still strips to
-    // safe `see` fields only; per-entity own-avatar inspection later will open READ_VERBS.inspect via `levelFor`).
-    CTX.seen = eff?.can?.inspect === true ? null : (x) => lvlOf(x) !== "none";
-    if (id != null) {
-      const raw = String(id);
-      if (raw === "@world" || lvlOf(raw) === "none") return { ok: false };
-      const root = objectIn(st, raw);
-      const eid = lvlOf(root) !== "none" ? root : raw;
-      const lvl = lvlOf(eid);
-      if (lvl === "none") return { ok: false };
-      const seenSt = seenAround(st, [eid]);
-      const item = seeItem(seenSt, st, eid, actor, lvl, true);
-      return item ? { ok: true, thing: item } : { ok: false };
-    }
-    const lim = Math.max(1, Math.min(LOOK_MAX, Math.floor(limit ?? LOOK_MAX)));
-    const visible = [];
-    for (const k of Object.keys(st.entities)) {
-      if (k === "@world") continue;
-      if (lvlOf(k) === "none") continue;
-      const e = st.entities[k];
-      if (isSocketC(e?.c) || objectIn(st, k) !== k) continue;
-      visible.push(k);
-    }
-    const total = visible.length;
-    if (total > lim) visible.sort((a, b) => a.localeCompare(b));
-    const told = visible.slice(0, lim);
-    const seenSt = seenAround(st, told);
-    // Flat alphabetical order by display name (tie-break by id) so list order never leaks parent/child nesting.
-    const items = told.map((k) => seeItem(seenSt, st, k, actor, lvlOf(k), false)).filter(Boolean);
-    items.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: "base" }) || String(a.id).localeCompare(String(b.id)));
-    return { ok: true, things: items, ...(total > lim ? { truncated: true, total } : {}) };
-  } finally {
-    CTX.seen = outer.seen; CTX.cat = outer.cat; CTX.nameOf = outer.nameOf; CTX.mintW = outer.mintW; CTX.isAnon = outer.isAnon; CTX.work = outer.work;
-  }
-}

@@ -5,7 +5,6 @@
 // most one per connection per VIEW_MS however many flips land in between.
 import { opsOf } from "../shared/protocol/fold.js";
 import { actorSeen, baseKinds, entryFor, flipsBetween, inspects, kindFor, levelFor, physicsFor, touchesSight, wireStateFor } from "../shared/protocol/perceive.js";
-import { seeView } from "../shared/protocol/authority.js";
 import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 
@@ -76,11 +75,6 @@ export class Sight {
     const st = this.w.log.live.state();
     const eff = c.actorId ? this.w.log.rightsOf(c.actorId) : null;
     return levelFor(st, eff, id, c.actorId ?? null);
-  }
-  /** Server-projected read-only view for this connection (flat list or single thing, gated by levelFor). */
-  seeViewFor(c: Client, opts: { id?: string; limit?: number } = {}): Any {
-    const eff = c.actorId ? this.w.log.rightsOf(c.actorId) : null;
-    return seeView(this.w.log.live, c.actorId ?? null, { ...opts, eff });
   }
   /** Does this connection perceive this thing (inspects, or it is seen: not a proxy, not withheld)? A frame's words
    *  about a thing (a booth's label in speech-state) go only for these. */

@@ -159,17 +159,6 @@ export function requestDebug(opts = {}) {
   });
 }
 
-/** Server-projected read-only view of visible things (or one thing by id), gated by levelFor on the server. */
-export function requestSee(opts = {}) {
-  if (!net.joined || net.ws?.readyState !== 1) return Promise.reject(new Error('see: not connected'));
-  const reqId = `s${++histId}`;
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => { pendingHistory.delete(reqId); reject(new Error('see: no answer within 8 s')); }, 8000);
-    pendingHistory.set(reqId, (m) => { clearTimeout(t); resolve(m); });
-    net.ws.send(JSON.stringify({ type: 'see', reqId, ...opts }));
-  });
-}
-
 /** Copy the current world into a brand-new name (server: owner-only). */
 export function sendWorldFork(to) {
   if (net.joined && net.ws?.readyState === 1) {
@@ -743,7 +732,7 @@ async function handle(msg, at) {
     }
     case 'drive': { bus.emit('drive', msg); break; }
 
-    case 'history': case 'debug': case 'see': {
+    case 'history': case 'debug': {
       const p = pendingHistory.get(msg.reqId);
       if (p) { pendingHistory.delete(msg.reqId); p(msg); }
       break;

@@ -13,7 +13,7 @@ const S = suite("panels-history");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 
 const edit = (p: string) => fileURLToPath(new URL(`../../client/lib/edit/${p}`, import.meta.url));
-const REAL = new Set(["./historyrows.js", "./backoff.js", "./latestread.js"]);
+const REAL = new Set(["./historyrows.js", "./backoff.js", "./latestread.js", "../../../shared/thingref.js"]);
 const exportsOf = (file: string) => {
   const src = readFileSync(file, "utf8"), names = new Set<string>();
   for (const m of src.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
@@ -22,22 +22,24 @@ const exportsOf = (file: string) => {
 };
 const THREE = await import("../../client/node_modules/three/build/three.module.js");
 let NOW = 1_800_000_000_000, selId: string | null = null, canBuild = true, xrOn = false;
+let levelOverride: Record<string, string> = {};
 const asked: any[] = [];
 let answer: (args: any) => Promise<any> = async () => ({ ok: true, entries: [] });
-let seeAnswer: (opts: any) => Promise<any> = async () => ({ ok: true, things: [] });
+let lookAnswer: (args: any) => Promise<any> = async () => ({ ok: true, things: [] });
 const own: Record<string, Record<string, unknown>> = {
   "../core.js": { THREE, scene: new THREE.Scene() },
   "../base.js": { bus: { on() {}, emit() {} }, CONFIG: { params: new URLSearchParams("world=t") } },
   "../serverclock.js": { serverNow: () => NOW },
   "../world.js": { entities: new Map(), bagOf: () => null, avatarMounts: new Map() },
-  "../net.js": { sendRequest: (verb: string, args: any) => { asked.push({ verb, args }); return answer(args); }, replica: { st: { entities: {} } }, net: {}, requestDebug: async () => ({}), requestSee: (o: any) => seeAnswer(o) },
+  "../net.js": { sendRequest: (verb: string, args: any) => { asked.push({ verb, args }); return verb === "look" ? lookAnswer(args) : answer(args); }, replica: { st: { entities: {} } }, net: {}, requestDebug: async () => ({}) },
   "../ui/ui.js": { flashHint() {}, html: (s: TemplateStringsArray, ...v: unknown[]) => s.reduce((a, x, i) => a + x + (i < v.length ? String(v[i]) : ""), "") },
   "../xr/xrpanels.js": { registerXRPanel() {}, xrPanelsShown: () => xrOn },
   "./selection.js": { selection: () => (selId ? { kind: "things", ids: [selId] } : { kind: "world", ids: [] }), clear() { selId = null; }, set(ids: string[]) { selId = ids[0] ?? null; } },
   "../scenegraph.js": { sceneSelected: () => selId, sceneSelect(id: string) { selId = id; } },
   "../state.js": { state: { st: { entities: { proxy: { hidden: true, label: "Secret Wall" } } } }, onWorldChange: () => () => {} },
   "../player/controller.js": { myState: { pos: new THREE.Vector3() }, frameOn() {} },
-  "./writes.js": { hasBuildRights: () => canBuild, hasInspectRights: () => canBuild, mayLift: () => canBuild, unbindOps: () => [], compsOf: () => ({}), nameOf: String, blueprints: () => [] },
+  "../../../shared/protocol/perceive.js": { hasLevel: (l: string, m: string) => (({ none: 0, see: 1, inspect: 2, edit: 3 } as any)[l] ?? 0) >= (({ none: 0, see: 1, inspect: 2, edit: 3 } as any)[m] ?? 4) },
+  "./writes.js": { hasBuildRights: () => canBuild, hasInspectRights: () => canBuild, clientLevelFor: (id: string) => levelOverride[id] ?? (canBuild ? "edit" : id === "proxy" ? "none" : "see"), mayLift: () => canBuild, unbindOps: () => [], compsOf: () => ({}), nameOf: String, blueprints: () => [] },
 };
 const src = readFileSync(edit("panels.js"), "utf8");
 for (const m of src.matchAll(/^import\s[\s\S]*?\sfrom\s+'(\.{1,2}\/[^']+)';/gm)) {
@@ -127,52 +129,56 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
   answer = fine; held.splice(0).forEach((f) => f()); fields();
   await tryUntil("the thing's retry read", async () => { await flush(); fields(); return !says(/couldn't read the log/) || undefined; }, { ms: 3_000 });
 }
-{ // #161 + #543 SHOULD 1: without build rights (including ?canvasquads VR where shownMode stays null),
+{ // #161 + #543 SHOULD 1: without build rights (including ?canvasquads VR where workspaceMode stays null),
   // build/attributes/history/console return only "needs build rights", while hierarchy/inspector lazily
-  // fetch from server `requestSee` (never walking state.st.entities) and evict stale ids on { ok: false }.
+  // fetch from existing server `look` (sorted flat, short #handle, never walking state.st.entities) and
+  // Inspector selects its field set per thing via `levelFor`.
   canBuild = false; xrOn = true; P._test.resetSeeState();
   const gateMsg = (rows: any[]) => rows.length === 1 && /needs build rights/.test(String(rows[0]?.value ?? ""));
   check("#161/#543 without build rights, build/buildVR/attributes/history/console panels return only a rights notice",
     gateMsg(P._test.panel("build").fields()) && gateMsg(P._test.panel("build").vr.fields())
       && gateMsg(P._test.panel("attributes").fields()) && gateMsg(P._test.panel("history").fields())
       && gateMsg(P._test.panel("console").fields()));
+  const longId = "zheqxe35zannoigvny53eapedq";
   let mugVisible = true;
-  seeAnswer = async (o) => (o?.id
-    ? (o.id === "mug" && mugVisible ? { ok: true, thing: { id: "mug", name: "Blue Mug", description: "Warm tea", level: "see", actions: ["sip"] } } : { ok: false })
-    : { ok: true, things: mugVisible ? [{ id: "mug", name: "Blue Mug", description: "Warm tea", level: "see" }] : [] });
+  lookAnswer = async () => ({
+    ok: true,
+    things: mugVisible ? [{ id: longId, name: "Blue Mug", description: "Warm tea", level: "see", actions: ["sip"], at: [7.31, 0, -4.19] }] : [],
+  });
   P._test.panel("hierarchy").fields();
-  const loaded = !!(await tryUntil("?canvasquads VR basic hierarchy lazily loads server see list", async () => {
+  const loaded = !!(await tryUntil("?canvasquads VR basic hierarchy lazily loads server look list", async () => {
     await flush();
     const t = (P._test.panel("hierarchy").fields() as any[]).find((x) => x.t === "tree");
-    return t?.rows?.length === 1 && t.rows[0].id === "mug";
+    return t?.rows?.length === 1 && t.rows[0].id === longId;
   }, { ms: 2_000 }));
   const hFields = P._test.panel("hierarchy").fields() as any[];
   const tree = hFields.find((x) => x.t === "tree");
   const hJson = JSON.stringify(hFields);
-  check("#161 read-only hierarchy (incl. ?canvasquads VR) loads flat server see list with zero proxies, lock icons, or edit menus",
+  check("#161 read-only hierarchy (incl. ?canvasquads VR) loads flat server look list with short #handle and zero proxies or edit menus",
     loaded && tree?.rows?.[0]?.depth === 0 && tree.rows[0].noDrag === true
+      && String(tree.rows[0].sub).startsWith("#") && String(tree.rows[0].sub).length < longId.length
       && !tree.rows[0].menu && !tree.rows[0].lockable && !hJson.includes("Secret Wall") && !hJson.includes("proxy"),
     hJson.slice(0, 300));
-  selId = "mug";
-  P._test.panel("inspector").fields();
-  const gotItem = !!(await tryUntil("read-only inspector lazily loads item details from server see", async () => {
-    await flush();
-    return JSON.stringify(P._test.panel("inspector").fields()).includes("sip");
-  }, { ms: 2_000 }));
+  selId = null;
+  P._test.panel("hierarchy").dispatch("sel", longId);
+  const selAfterClick = selId;
+  P._test.panel("hierarchy").dispatch("step", 1);
   const iFields = P._test.panel("inspector").fields() as any[];
   const iJson = JSON.stringify(iFields);
-  check("#161 read-only inspector shows name/id/description/actions with zero edit buttons, copy-id, transforms, or history",
-    gotItem && iFields.every((x) => x.t === "info") && iJson.includes("Blue Mug") && iJson.includes("Warm tea") && iJson.includes("sip")
-      && !iJson.includes("copyid") && !iJson.includes("placed by") && !iJson.includes("Transform"),
+  const handleBtn = iFields.find((x) => x.k === "copyid");
+  check("#161 read-only hierarchy click/step selects cleanly and inspector shows name, short #handle, description, and actions with zero transforms, history, or explanatory footer",
+    selAfterClick === longId && !!handleBtn && String(handleBtn.label).startsWith("#") && String(handleBtn.label).length < longId.length
+      && iJson.includes("Blue Mug") && iJson.includes("Warm tea") && iJson.includes("sip")
+      && !iJson.includes("7.31") && !iJson.includes("placed by") && !iJson.includes("Transform") && !iJson.includes("matches what a basic"),
     iJson.slice(0, 300));
-  // Eviction when thing becomes hidden: requestSee({ id: "mug" }) -> { ok: false } clears list, item, and selection
-  mugVisible = false;
-  P._test.panel("hierarchy").dispatch("sel", "mug");
-  const evicted = !!(await tryUntil("hidden thing evicted from seeState on { ok: false }", async () => {
-    await flush();
-    return selId === null && !JSON.stringify(P._test.panel("hierarchy").fields()).includes("Blue Mug");
-  }, { ms: 2_000 }));
-  check("#161 when server see answers { ok: false } for a newly hidden thing, stale list entry and selection clear", evicted);
+  // Per-thing levelFor seam: if levelFor returns "inspect" for a specific id (future own-avatar), Inspector leaves read-only path even without global build rights
+  levelOverride = { [longId]: "inspect" };
+  P._test.resetSeeState();
+  const ownFields = P._test.panel("inspector").fields() as any[];
+  check("#161 inspector chooses field set per thing via levelFor (not global hasBuildRights)",
+    !JSON.stringify(ownFields).includes("not visible"), JSON.stringify(ownFields));
+  levelOverride = {};
+  // Hidden proxy id is refused
   selId = "proxy";
   const pFields = P._test.panel("inspector").fields() as any[];
   check("#161 read-only inspector refuses unlisted hidden proxy id",

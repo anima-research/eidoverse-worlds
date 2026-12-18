@@ -143,9 +143,10 @@ check('...and tells the user why builder mode closed', stub.hints.slice(h2).some
 // Promotion via your-rights while in read-only mode closes read-only cleanly (no split half-edit state)
 asRole('basic');
 build.setReadOnlyMode(true, { quiet: true });
+check('workspaceMode() reports single source of truth ("see")', build.workspaceMode() === 'see');
 asRole('builder');
 stub.bus.emit('your-rights', (stub.net as any).myRights);
-check('promotion while in read-only mode closes read-only cleanly', build.isReadOnly() === false && build.isBuilding() === false);
+check('promotion while in read-only mode closes read-only cleanly', build.workspaceMode() === null && build.isReadOnly() === false && build.isBuilding() === false);
 
 // Losing inspect while keeping build also closes active builder mode (PROTOCOL §7)
 (stub.net as any).myRights = { role: 'custom', permissions: ['build', 'inspect'] };

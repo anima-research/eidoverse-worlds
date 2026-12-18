@@ -1932,7 +1932,7 @@ body.edit-workspace [data-frame="console"] { z-index: 30 !important; }   /* over
 .edit-strip, .edit-col, .edit-split { position: fixed; z-index: 26; }
 /* leaving build mode sets [hidden] on these; their own display rules (flex) outrank the UA's [hidden],
    so without this the bar, rail and columns stayed PAINTED after the mode ended (found 09-30) */
-:is(.edit-strip, .edit-col, .edit-split)[hidden] { display: none !important; }
+:is(.edit-strip, .edit-col, .edit-split, .edit-menus, .edit-btn, .edit-tool, .edit-ro-label, .edit-tab, .edit-tabs)[hidden] { display: none !important; }
 .edit-strip { z-index: 27; background: #1c1c1e; border: 1px solid rgb(255 255 255 / .08); box-sizing: border-box; }
 .edit-top { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-top: none; border-right: none; }
 .edit-tools { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-left: none; border-radius: 0 6px 6px 0; }

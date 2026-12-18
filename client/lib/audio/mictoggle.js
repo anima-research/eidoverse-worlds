@@ -286,7 +286,7 @@ bus.on('audio:ptt-held', paint);
 bus.on('audio:ptt-tail-end', paint);
 bus.on('style', paint);
 bus.on('xr:state', paint);
-bus.on('inspect-mode', () => requestAnimationFrame(() => { paint(); placeMic(); }));
+bus.on('build-mode', () => requestAnimationFrame(() => { paint(); placeMic(); }));
 setInterval(ensure, 1000);
 ensure();
 

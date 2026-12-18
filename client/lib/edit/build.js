@@ -41,12 +41,13 @@ let pickAsk = 0;
 let selected = null;
 let dragging = null;
 
-let buildMode = false;
-let readOnlyMode = false;
-export const isBuilding = () => buildMode;
-export const isReadOnly = () => readOnlyMode;
-export const isWorkspaceOpen = () => buildMode || readOnlyMode;
-claimEscape(() => (buildMode || readOnlyMode ? 'edit' : null));
+/** Single workspace mode: null (play) | 'see' (read-only basic view) | 'edit' (full builder mode). */
+let mode = null;
+export const workspaceMode = () => mode;
+export const isBuilding = () => mode === 'edit';
+export const isReadOnly = () => mode === 'see';
+export const isWorkspaceOpen = () => mode !== null;
+claimEscape(() => (mode ? 'edit' : null));
 
 /** No edit mode on a phone (a coarse pointer on a phone-sized screen); tablets, headsets and touch laptops keep it. */
 export const editSurface = () => !(globalThis.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
@@ -69,28 +70,9 @@ let seePickCheck = null;
 /** Panels register the server-projected `see` allowlist so read-only picking matches the server list. */
 export function setSeePickFilter(fn) { seePickCheck = fn; }
 
-export function setReadOnlyMode(on, { quiet = false } = {}) {
-  const want = !!on;
-  if (want && !maySee()) {
-    if (!quiet) flashHint(editSurface() ? 'read-only inspection is not available for spectators' : 'the inspector is for a desktop (or tablet); on a phone you can look around and play');
-    return readOnlyMode;
-  }
-  if (want && buildMode) setBuildMode(false, { quiet: true });
-  if (readOnlyMode === want) return readOnlyMode;
-  readOnlyMode = want;
-  document.body.classList.toggle('read-only-inspect', want);
-  if (!want) { seePress = null; Sel.clear(); }
-  if (!quiet) {
-    flashHint(want
-      ? html`read-only inspector — click a visible thing or pick from the list · <kbd>B</kbd> or <kbd>Esc</kbd> leaves`
-      : 'looking again');
-  }
-  bus.emit('inspect-mode', want ? 'see' : null);
-  return readOnlyMode;
-}
-
-export function setBuildMode(on, { quiet = false } = {}) {
-  if (on && !mayEdit()) {
+function setWorkspaceMode(next, { quiet = false } = {}) {
+  const want = next === 'edit' || next === 'see' ? next : null;
+  if (want === 'edit' && !mayEdit()) {
     if (!quiet) {
       const r = net.myRights;
       const missingInspect = Array.isArray(r?.permissions) && r.permissions.includes('build') && !r.permissions.includes('inspect');
@@ -98,26 +80,43 @@ export function setBuildMode(on, { quiet = false } = {}) {
         : missingInspect ? 'builder mode needs both build and inspect rights in this world'
         : 'builder mode needs build rights in this world');
     }
-    return buildMode;
+    return mode;
   }
-  if (on && readOnlyMode) setReadOnlyMode(false, { quiet: true });
-  if (buildMode === on) return buildMode;
-  buildMode = on;
-  document.body.classList.toggle('build-mode', on);
-  if (!on) { cancelGhost(); deselect(); resetSockets(); }
-  refreshSocketGizmos();
+  if (want === 'see' && !maySee()) {
+    if (!quiet) flashHint(editSurface() ? 'read-only view is not available for spectators' : 'the inspector is for a desktop (or tablet); on a phone you can look around and play');
+    return mode;
+  }
+  if (mode === want) return mode;
+  const prev = mode;
+  mode = want;
+  document.body.classList.toggle('build-mode', mode === 'edit');
+  document.body.classList.toggle('read-only-inspect', mode === 'see');
+  if (prev === 'edit') { cancelGhost(); deselect(); resetSockets(); }
+  if (prev === 'see') { seePress = null; Sel.clear(); }
+  if (prev === 'edit' || mode === 'edit') refreshSocketGizmos();
   if (!quiet) {
-    flashHint(on
+    flashHint(mode === 'edit'
       ? html`builder mode — <kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>Q</kbd> select · <kbd>F</kbd> find · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>B</kbd> leaves`
+      : mode === 'see'
+      ? html`read-only view — <kbd>B</kbd> or <kbd>Esc</kbd> leaves`
       : 'looking again');
   }
-  bus.emit('build-mode', on);
-  bus.emit('inspect-mode', on ? 'edit' : null);
-  return buildMode;
+  // One workspace event: arg1 is boolean (true = full edit mode) for existing listeners; arg2 is mode (null|'see'|'edit').
+  bus.emit('build-mode', mode === 'edit', mode);
+  return mode;
+}
+
+export function setReadOnlyMode(on, opts = {}) {
+  setWorkspaceMode(on ? 'see' : (mode === 'see' ? null : mode), opts);
+  return mode === 'see';
+}
+
+export function setBuildMode(on, opts = {}) {
+  setWorkspaceMode(on ? 'edit' : (mode === 'edit' ? null : mode), opts);
+  return mode === 'edit';
 }
 export function toggleBuildMode() {
-  if (buildMode) return setBuildMode(false);
-  if (readOnlyMode) return setReadOnlyMode(false);
+  if (mode) return setWorkspaceMode(null) === 'edit';
   if (mayEdit()) return setBuildMode(true);
   if (maySee()) return setReadOnlyMode(true);
   return setBuildMode(true);
@@ -158,7 +157,7 @@ setPointerClaim(() => ghost !== null || !!dragging?.armed);
 const pointerVetoes = [];
 const pointerVeto = () => pointerVetoes.some((f) => f());
 export function setPointerVeto(fn) { pointerVetoes.push(fn); }
-setBuildingProbe(() => buildMode);
+setBuildingProbe(() => mode === 'edit');
 
 const outlines = new Map();
 function outlineFor(id) {
@@ -170,7 +169,7 @@ let outlineTurn = 0;
 /** Every selected thing's box, the first one's brighter. The first MM.MAX_GROUP are measured again every frame (things they carry and
  *  moving parts included), and MM.MAX_GROUP of the rest in turn, so a big selection costs a bounded amount a frame. */
 function drawOutlines() {
-  const s = Sel.selection(); const ids = buildMode && s.kind === 'things' ? s.ids : [];
+  const s = Sel.selection(); const ids = mode === 'edit' && s.kind === 'things' ? s.ids : [];
   for (const [id, h] of outlines) if (!ids.includes(id)) { h.removeFromParent(); h.dispose?.(); outlines.delete(id); }
   const extra = ids.length - MM.MAX_GROUP, from = extra > 0 ? (outlineTurn = (outlineTurn + MM.MAX_GROUP) % extra) : 0;
   ids.forEach((id, i) => {
@@ -248,12 +247,12 @@ export function onDragCancel(fn) { dragCancels.push(fn); }
 export function refreshOutline() { drawOutlines(); }
 onEditHold((id) => {
   if (dragging && (dragging.g ? MM.idsOf(dragging.g) : [dragging.id]).includes(id)) return true;
-  const sid = buildMode ? primaryThing() : null;
+  const sid = mode === 'edit' ? primaryThing() : null;
   return sid != null && (id === sid || id === MM.leadOf(sid, tool));
 });
 function followSelection() {
   if (dragging?.armed && (Sel.mark() !== dragging.mark || MM.reparented(dragging.g))) cancelDrag();
-  const sid = buildMode ? primaryThing() : null; const obj = sid != null ? entities.get(sid) : null;
+  const sid = mode === 'edit' ? primaryThing() : null; const obj = sid != null ? entities.get(sid) : null;
   if (obj) { if (!selected || selected.id !== sid || selected.obj !== obj) selected = { id: sid, obj }; }
   else if (selected && !dragging) selected = null;
   drawOutlines();
@@ -261,19 +260,19 @@ function followSelection() {
 bus.on('selection', followSelection);
 /** Build rights ended while building, or gained while in read-only mode: close cleanly back to plain view. */
 bus.on('your-rights', () => {
-  if (buildMode && !mayEdit()) {
-    setBuildMode(false, { quiet: true });
+  if (mode === 'edit' && !mayEdit()) {
+    setWorkspaceMode(null, { quiet: true });
     flashHint("Builder mode closed: you don't have build rights here.", 6000);
     return;
   }
-  if (readOnlyMode && mayEdit()) {
-    setReadOnlyMode(false, { quiet: true });
+  if (mode === 'see' && mayEdit()) {
+    setWorkspaceMode(null, { quiet: true });
     flashHint('You have build rights here now — press B for builder mode.', 5000);
     return;
   }
-  if (readOnlyMode && !maySee()) {
-    setReadOnlyMode(false, { quiet: true });
-    flashHint('Read-only inspector closed.', 4000);
+  if (mode === 'see' && !maySee()) {
+    setWorkspaceMode(null, { quiet: true });
+    flashHint('Read-only view closed.', 4000);
   }
 });
 bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;
@@ -482,7 +481,7 @@ function commitSpawn() {
 }
 function selectWhenHere(id, ms = 3000) {
   const t0 = performance.now(), since = Sel.mark();
-  const go = () => { if (entities.has(id)) { if (buildMode) Sel.setIfUnchanged(since, [id]); return; } if (performance.now() - t0 < ms) setTimeout(go, 60); };
+  const go = () => { if (entities.has(id)) { if (mode === 'edit') Sel.setIfUnchanged(since, [id]); return; } if (performance.now() - t0 < ms) setTimeout(go, 60); };
   go();
 }
 
@@ -548,13 +547,13 @@ export function pickVisibleThing(nx, ny) {
 }
 addEventListener('mouseup', (e) => {
   const sp = seePress; seePress = null;
-  if (sp && readOnlyMode && !buildMode && Math.hypot(e.clientX - sp.x, e.clientY - sp.y) <= 5) {
+  if (sp && mode === 'see' && Math.hypot(e.clientX - sp.x, e.clientY - sp.y) <= 5) {
     const picked = pickVisibleThing((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     if (picked) Sel.set([picked]); else Sel.clear();
     return;
   }
   const p = barePress; barePress = null;
-  if (!p || !buildMode || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5) return;
+  if (!p || mode !== 'edit' || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5) return;
   deselectAll(); if (socketSelected()) deselectSocket();
 });
 let marquee = null; const _mc = new THREE.Vector3(), _mb = new THREE.Box3();
@@ -581,12 +580,12 @@ function pickHit(nx, ny) {
 
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
-  if (readOnlyMode && !buildMode) {
+  if (mode === 'see') {
     if (e.altKey || document.pointerLockElement || pointerVeto()) return;   // keys: editCamera
     seePress = { x: e.clientX, y: e.clientY };
     return;
   }
-  if (!buildMode) return;
+  if (mode !== 'edit') return;
   if (e.altKey) return;   // keys: editCamera
   if (socketArmed()) { socketMouseDown(e); e.preventDefault(); return; }
   if (ghost) return;
@@ -685,7 +684,7 @@ addEventListener('mouseup', () => {
 });
 
 canvas.addEventListener('click', (e) => {
-  if (!ghost || !buildMode) return;
+  if (!ghost || mode !== 'edit') return;
   commitSpawn();
   e.preventDefault();
 });
@@ -704,8 +703,7 @@ bus.on('key', (e) => {
     else if (ghost || holdPending()) cancelGhost();
     else if (socketSelected()) deselectSocket();
     else if (primaryThing()) deselectAll();
-    else if (buildMode) setBuildMode(false);
-    else if (readOnlyMode) setReadOnlyMode(false);
+    else if (mode) setWorkspaceMode(null);
     else return;
     e.preventDefault();
     return;
@@ -716,7 +714,7 @@ bus.on('key', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {   // keys: undo
     if (!Edits.hasBuildRights()) return;
     e.preventDefault(); undo(); return; }
-  if (!buildMode) return;
+  if (mode !== 'edit') return;
 
   if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault(); resetKeys({ KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); return; }   // keys: resetTransform
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault(); resetKeys('all'); return; }   // keys: resetTransform
