@@ -800,6 +800,46 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
         "RR22 (#344 Caller's probe) 2-pose-per-frame near-track / far-shown spoof (150/150 frames shown 60 m away) fails closed on puppet, drag, and reach",
         { farFrames, r22 });
     }
+
+    // RR23 (#344 Caller's empirical tolerance controls): honest runner surviving a 1.5 s stall + burst (measured gap ~1.77 m)
+    // and an honest runner on a slow 1 Hz link (measured gap 0.00 m) BOTH stay within SHOWN_TOL_M (2.0 m) and succeed.
+    {
+      req(tpTgt, "consent", { move: true, touch: true });
+      const staller = person("StallRun", "p", [-12, 0, 0]); // 12 m from TpTgt [0,0,0], inside world bounds
+      let tS = Date.now() + 30_000;
+      let sx = -12;
+      // Run smoothly 4 m (1 s at 4 m/s), then stall 1.5 s while running 6 m, then deliver 22 buffered poses in 1 ms each to x=-2 (2 m from TpTgt)
+      for (let i = 0; i < 15; i++) { tS += 67; sx += 4 * 0.067; pose(staller, { p: [sx, 0, 0], yaw: 0 }, tS); commitFrames(staller); }
+      const nBurst = 22;
+      for (let i = 0; i < nBurst; i++) {
+        tS += i === 0 ? 1500 : 1;
+        sx += 6 / nBurst;
+        pose(staller, { p: [sx, 0, 0], yaw: 0 }, tS);
+        commitFrames(staller);
+      }
+      const stallGap = Math.hypot((staller.rangeTrack?.relayed?.[0] ?? 0) - (staller.rangeTrack?.shown?.[0] ?? 0), 0);
+      const ks = tpTgt.got.length;
+      MESSAGES["puppet"]({ c: staller, ws: staller.ws, now: tS, expel: () => {} }, { type: "puppet", target: "TpTgt", ragdoll: true });
+      const stallOk = tpTgt.got.slice(ks).filter((x) => x.type === "puppet").length === 1;
+
+      const slow = person("SlowLink", "q", [-12, 0, 0]); // 12 m from TpTgt [0,0,0], inside world bounds
+      let tL = Date.now() + 60_000;
+      let lx = -12;
+      // 1 Hz slow link (1000 ms cadence at 4 m/s -> 4 m per packet) arriving at x=-4 (4 m from TpTgt)
+      for (let i = 0; i < 2; i++) {
+        tL += 1000; lx += 4;
+        pose(slow, { p: [lx, 0, 0], yaw: 0 }, tL);
+        commitFrames(slow);
+      }
+      const slowGap = Math.hypot((slow.rangeTrack?.relayed?.[0] ?? 0) - (slow.rangeTrack?.shown?.[0] ?? 0), 0);
+      const kl = tpTgt.got.length;
+      MESSAGES["puppet"]({ c: slow, ws: slow.ws, now: tL, expel: () => {} }, { type: "puppet", target: "TpTgt", ragdoll: true });
+      const slowOk = tpTgt.got.slice(kl).filter((x) => x.type === "puppet").length === 1;
+
+      ok(stallOk && stallGap > 0.5 && stallGap <= 2.0 && slowOk && slowGap <= 2.0,
+        "RR23 (#344 honest link controls) 1.5 s runner stall+burst (gap ~1.77 m) and 1 Hz slow link both stay inside SHOWN_TOL_M (2.0 m) and succeed",
+        { stallOk, stallGap, slowOk, slowGap });
+    }
   }
   w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: {} }); }
 

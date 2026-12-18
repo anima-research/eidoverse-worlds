@@ -37,8 +37,10 @@ export type RangeTrack = {
 const FLIGHT_CLIPS = new Set(["fly", "soar"]);
 /** Matches shared/flight.js DEFAULT_CONFIG.polar.maxSpeed without importing flight into server/ (pinned in one-binding-test.ts). */
 export const FLIGHT_MAX_SPEED = 15;
-/** Max allowed disagreement between the speed-bounded track and the pose peers were actually shown (metres * scale). */
-const SHOWN_TOL_M = 0.5;
+/** Max allowed disagreement between the speed-bounded track and the pose peers were actually shown (metres * scale).
+ *  Empirically set just above an honest runner's 1.5 s stall+burst gap (1.77 m) and slow/jittery-link gap (<= 1.0 m at
+ *  1 Hz / 1050 ms spikes), while still failing closed on any cross-room or two-pose-per-frame spoof (RR22, RR23). */
+const SHOWN_TOL_M = 2.0;
 const AUTH_PERMIT_MS = 10_000;
 const FALL_SPEED = 45;
 const FALL_CAP = 10;
