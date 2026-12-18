@@ -78,7 +78,7 @@ function build() {
     b.dataset.tool = t.id; b.disabled = !!t.disabled;
     b.title = withKeys(withKeys(t.title, { select: 'selectExtend', move: 'gizmo', rotate: 'gizmo', scale: 'gizmo', pivot: 'gizmo' }[t.id]), 'toolKeys');
     b.title = withKeys(b.title, { select: 'editCamera', move: 'resetTransform', rotate: 'resetTransform', scale: 'resetTransform', pivot: 'resetTransform' }[t.id]);
-    b.onclick = () => setTool(t.id);
+    b.onclick = () => { setTool(t.id); if (workspaceMode() === 'see' && t.id !== 'select' && selection().length && !canEditSel()) Edits.warnNoBuildRights(); };
     if (SPACES[t.id]?.length > 1) b.oncontextmenu = (e) => {
       e.preventDefault(); closeMenus();
       const pop = el('div', 'edit-menu-pop edit-space-pop');
@@ -170,7 +170,7 @@ function build() {
       label: `${f.visible ? '● ' : '○ '}${panelName(f.id)}`, run: () => { f.toggle(); if (f.visible) f.el.style.zIndex = '30'; },
     }))),
   );
-  const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = 'Ctrl+Z'; undoBtn.onclick = undo;
+  const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = 'Ctrl+Z'; undoBtn.onclick = () => (Edits.hasBuildRights() ? undo() : Edits.warnNoBuildRights());
   const view = el('div', 'edit-viewbtns');
   const tick = (on) => (on ? '✓ ' : '   ');   // a plain check mark: ☑ draws as a colour emoji on some systems
   const vmenu = menu('Viewport', () => [
@@ -415,13 +415,14 @@ function enter(mode = 'edit') {
   on = true;
   enteredMode = mode;
   for (const e of [top, tools, left, right, lsplit, rsplit]) e.hidden = false;
-  // Keep the normal left sidebar column (tools) behind the dock; hide only edit tool buttons inside it in read-only mode.
-  for (const b of tools.children) b.hidden = readOnly;
+  // Tool buttons and undo stay visible for basic users (same per-thing rule as menus, ready for own-avatar editing).
+  for (const b of tools.children) b.hidden = false;
+  // Keep viewport/free-cam/wireframe chrome hidden in basic mode (no wireframe/free-cam advantage);
+  // modeEl is the right-aligned active-tool-name readout (getTool()), hidden here so it doesn't crowd leave (B).
   els.vbar.hidden = readOnly;
   strip.hidden = true;
-  // Menus stay visible (Rab #11): each action enables/refuses per thing via levelFor or build rights.
   menus.hidden = false;
-  undoBtn.hidden = readOnly;
+  undoBtn.hidden = false;
   view.hidden = readOnly;
   modeEl.hidden = readOnly;
   tabs.hidden = false;

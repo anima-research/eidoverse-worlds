@@ -246,16 +246,19 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   const hG = stub.hints.length;
   stub.bus.emit('key', { code: 'KeyG', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   const hDrag = stub.hints.length;
+  build.setTool('move');
   stub.setRayHits([{ object: chair }]);
   stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, clientX: 100, clientY: 100, preventDefault() {} });
   window.dispatchEvent(new MouseEvent('mousemove', { clientX: 120, clientY: 100 }));
   window.dispatchEvent(new MouseEvent('mouseup', { clientX: 120, clientY: 100 }));
+  for (let i = 0; i < 6; i++) await Promise.resolve();
   const hDel = stub.hints.length;
   stub.bus.emit('key', { code: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   for (let i = 0; i < 6; i++) await Promise.resolve();
   const saw = (from: number, to: number) => stub.hints.slice(from, to).some((t: string) => t === Edits.NO_BUILD_RIGHTS);
-  check('#547 R3 Ctrl+Z, G, dragging a selected thing, and Delete each surface a refusal instead of a silent no-op',
-    saw(hZ, hG) && saw(hG, hDrag) && saw(hDrag, hDel) && stub.hints.slice(hDel).some((t: string) => /not in a world|builder permissions/.test(t)),
+  check('#547 R3/R4 Ctrl+Z, G, dragging a selected thing (move -> server), and Delete each surface a refusal instead of a silent no-op',
+    saw(hZ, hG) && saw(hG, hDrag) && stub.hints.slice(hDrag, hDel).some((t: string) => /not in a world|builder permissions/.test(t))
+      && stub.hints.slice(hDel).some((t: string) => /not in a world|builder permissions/.test(t)),
     JSON.stringify({ z: stub.hints.slice(hZ, hG), g: stub.hints.slice(hG, hDrag), drag: stub.hints.slice(hDrag, hDel), del: stub.hints.slice(hDel) }));
   build.setReadOnlyMode(false, { quiet: true });
 }

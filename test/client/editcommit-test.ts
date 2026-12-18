@@ -423,5 +423,19 @@ console.log("\nPAR: a reparent writes the parent and the transform under it, one
   check("G3-029 revertPose's drag carries the thing's scale, so a watcher of a scale drag sees it go back", !!d && JSON.stringify(d[4]?.scale) === JSON.stringify([1.5, 1.5, 1.5]), JSON.stringify(d));
   o.scale.set(1, 1, 1); }
 
+// #547 R4: a basic visitor's move on a crate is refused on the real server with NO_BUILD_RIGHTS
+{
+  H.W.call("set", { id: "@world", component: "roles:guest-basic", value: { role: "basic" } }, H.actor);
+  H.sync();
+  const prevActor = H.actor, prevRights = H.myRights, t0 = H.toasts.length;
+  H.actor = "guest-basic";
+  H.myRights = { role: "basic", permissions: [] };
+  const r = await Edits.sendOps([{ verb: "set", args: { id: "c1", component: "transform", value: { pos: [2, 0, 2], q: [0, 0, 0, 1], scale: [1, 1, 1] } } }], { what: "move c1" });
+  H.actor = prevActor; H.myRights = prevRights;
+  check("#547 R4 basic visitor move on a crate is refused on the real server with NO_BUILD_RIGHTS toast",
+    !r.ok && r.refused?.code === "rights" && r.refused?.needs === "build" && H.toasts.slice(t0).includes(Edits.NO_BUILD_RIGHTS),
+    JSON.stringify({ refused: r.refused, toasts: H.toasts.slice(t0) }));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

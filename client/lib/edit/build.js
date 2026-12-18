@@ -586,7 +586,7 @@ canvas.addEventListener('mousedown', (e) => {
     if (e.altKey || document.pointerLockElement || pointerVeto()) return;   // keys: editCamera
     const hit = pickVisibleThing((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     const onSelected = !!hit && hit === primaryThing() && !hasLevel(Edits.clientLevelFor(hit), 'edit');
-    seePress = { x: e.clientX, y: e.clientY, onSelected, warned: false };
+    seePress = { x: e.clientX, y: e.clientY, hit, onSelected, warned: false };
     return;
   }
   if (mode !== 'edit') return;
@@ -648,9 +648,10 @@ function pressedFirst(first, ids) { Sel.set([first, ...ids.filter((x) => x !== f
 
 const DRAG_SLOP = 4;
 addEventListener('mousemove', (e) => {
-  if (seePress?.onSelected && !seePress.warned && Math.hypot(e.clientX - seePress.x, e.clientY - seePress.y) > DRAG_SLOP) {
+  if (seePress?.onSelected && !seePress.warned && tool !== 'select' && Math.hypot(e.clientX - seePress.x, e.clientY - seePress.y) > DRAG_SLOP) {
     seePress.warned = true;
-    Edits.warnNoBuildRights();
+    const cur = Edits.compsOf(seePress.hit)?.transform ?? { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] };
+    void Edits.sendOps([OP.set(seePress.hit, 'transform', cur)], { what: `${tool} ${seePress.hit}` }).then((r) => { if (r?.noop) Edits.warnNoBuildRights(); });
   }
   if (!dragging) return;
   dragging.clientY = e.clientY;
@@ -733,9 +734,9 @@ bus.on('key', (e) => {
     }
     if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault?.(); if (canEdit) resetKeys({ KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); else Edits.warnNoBuildRights(); return; }   // keys: resetTransform
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault?.(); if (canEdit) resetKeys('all'); else Edits.warnNoBuildRights(); return; }   // keys: resetTransform
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && ['KeyG', 'KeyR', 'KeyP'].includes(e.code)) {   // keys: toolKeys
-      if (!canEdit) Edits.warnNoBuildRights();
-      return;
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {   // keys: toolKeys
+      const t = { KeyQ: 'select', KeyG: 'move', KeyR: 'scale', KeyP: 'pivot' }[e.code];   // keys: toolKeys
+      if (t) { setTool(t); if (t !== 'select' && !canEdit) Edits.warnNoBuildRights(); return; }
     }
     return;
   }
