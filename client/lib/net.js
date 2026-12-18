@@ -893,11 +893,6 @@ async function handle(msg, at) {
       net.modMuted = msg.muted && typeof msg.muted === 'object' ? msg.muted : {};
       bus.emit('roster');
       break;
-    case 'redacted-says':
-      if (onSnapshot._worldId && Array.isArray(msg.seqs) && msg.seqs.length) {
-        bus.emit('redacted-says', { worldId: onSnapshot._worldId, seqs: msg.seqs });
-      }
-      break;
 
     case 'notice':
       toast(String(msg.text ?? ''), 'warn', 20000);

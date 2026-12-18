@@ -110,12 +110,6 @@ export class WorldLog {
       sayIsPrivate: (actor: string) => (this.host?.sayIsPrivate ? this.host.sayIsPrivate(actor) : false),
       bodyProfileOf: (actor: string) => (this.host?.bodyProfileOf ? this.host.bodyProfileOf(actor) : null),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.host?.clearIncomingReaches?.(target, from, limb) ?? null,
-      onAppend: (_seq: number, x: Any) => {
-        if (x?.kind === "redaction") {
-          const seqs = this.redactedSaySeqs();
-          if (seqs.length) this.host?.broadcast({ type: "redacted-says", seqs });
-        }
-      },
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });
     for (const a of this.live.actors()) this.actors.add(a);

@@ -658,11 +658,6 @@ export class WorldAgent {
           case "your-rights":
             if (msg.rights) this.flying.acceptEffectiveRights(msg.rights, "world");
             break;
-          case "redacted-says":
-            if (this.snapshot?.world && Array.isArray((msg as any).seqs) && (msg as any).seqs.length) {
-              this.purgeRedactedSays(this.snapshot.world, (msg as any).seqs);
-            }
-            break;
           case "snapshot":
             this.briefing = null;
             {
