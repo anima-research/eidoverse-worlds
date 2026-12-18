@@ -154,6 +154,7 @@ const READ_VERBS = {
     const out = []; let more = false;
     if (a.after !== undefined) { for (let i = Math.max(0, a.after + 1); i < w.entries.length; i++) { if (!match(w.entries[i], i)) continue; const f = shown(w.entries[i]); if (!told(f)) continue; if (out.length === lim) { more = true; break; } out.push(row(f, i)); } }
     else { for (let i = Math.min(w.entries.length, a.before ?? Infinity) - 1; i >= 0; i--) { if (!match(w.entries[i], i)) continue; const f = shown(w.entries[i]); if (!told(f)) continue; if (out.length === lim) { more = true; break; } out.push(row(f, i)); } out.reverse(); }
-    return { ok: true, entries: out, ...(more ? a.after !== undefined ? { next: out.at(-1).seq, more: "send after: next for newer" } : { next: out[0].seq, more: "send before: next for older" } : {}) }; },
+    const floored = floor !== null && (!vs || vs.has("say"));
+    return { ok: true, entries: out, ...(floored ? { floored: true } : {}), ...(more ? a.after !== undefined ? { next: out.at(-1).seq, more: "send after: next for newer" } : { next: out[0].seq, more: "send before: next for older" } : {}) }; },
 };
 export { READ_VERBS };

@@ -399,6 +399,21 @@ console.log("the welcome note promises only history the reader can page back to"
   const floored = await notes({ total: 0, shown: 0, floored: true }), silent = await notes({ total: 0, shown: 0, floored: false });
   check("the welcome note says earlier speech isn't shown to a floored arrival, and never says scroll up when nothing is readable",
     floored === "Earlier speech, from before you arrived, isn't shown." && silent === "", { floored, silent });
+  // #546: on a WS reconnect the server resets arrivedSeq (total: 0, shown: 0, floored: true); lines already in the DOM must not get a fresh "before you arrived" banner above them,
+  // and if readChat was revoked while disconnected any stale "Scroll up for earlier." banner is cleared
+  { const { logChat, noteHistoryContext, logEl } = await freshChat();
+    noteHistoryContext({ total: 10, shown: 0, floored: false });   // initial unfloored banner
+    logChat("cairn", "already here", "", { seq: 10000, ts: Date.now() - 5000 });
+    logChat("cairn", "still here", "", { seq: 11000, ts: Date.now() - 4000 });
+    noteHistoryContext({ total: 0, shown: 0, floored: true, rejoin: true });
+    const afterFlooredRejoin = [...logEl.querySelectorAll(".hist-note")].map((n) => n.textContent).join("|");
+    noteHistoryContext({ total: 10, shown: 0, floored: false, rejoin: true });
+    const afterOwnerRejoin = [...logEl.querySelectorAll(".hist-note")].map((n) => n.textContent).join("|");
+    noteHistoryContext({ total: 2, shown: 0, floored: false, rejoin: true });
+    const afterAllVisible = [...logEl.querySelectorAll(".hist-note")].map((n) => n.textContent).join("|");
+    check("a reconnect drops stale scrollback prompts on floored rejoin, counts rendered lines on unfloored rejoin, and hides when total <= rendered",
+      afterFlooredRejoin === "" && afterOwnerRejoin === "showing 2 of 10 messages. Scroll up for earlier." && afterAllVisible === "",
+      { afterFlooredRejoin, afterOwnerRejoin, afterAllVisible }); }
 }
 
 console.log("a walk that ended at the present opens again once a trim makes history");

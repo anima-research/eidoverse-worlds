@@ -184,20 +184,29 @@ export async function resyncChatAfter(seq) {
 /** Tell an arrival that what they are looking at is a window, not the room's whole memory, and roughly how small.
  *  `total` is what this reader can page back to; `floored`: speech from before they arrived isn't readable (arrival-only),
  *  so with nothing readable the note says so, and never promises scrollback the history read would refuse. */
-export function noteHistoryContext({ total = null, shown = 0, spanMs = null, floored = false } = {}) {
+const FLOORED_NOTE = 'Earlier speech, from before you arrived, isn\'t shown.';
+export function noteHistoryContext({ total = null, shown = 0, spanMs = null, floored = false, rejoin = false } = {}) {
   if (!logEl) return;
+  // On a WS reconnect the server resets arrivedSeq, so a floored client's new snapshot arrives with total=0, shown=0
+  // while lines from this visit are already sitting in logEl; don't prepend "before you arrived" above them,
+  // and clear any stale "Scroll up for earlier." note if readChat was revoked while disconnected.
+  if (rejoin && renderedSeqs.size > 0 && floored && total === 0 && shown === 0) {
+    for (const n of logEl.querySelectorAll('.hist-note')) if (n.textContent !== FLOORED_NOTE) n.remove();
+    return;
+  }
+  const visibleShown = rejoin && renderedSeqs.size > 0 ? Math.max(shown, renderedSeqs.size) : shown;
   logEl.querySelectorAll('.hist-note').forEach((n) => n.remove());
   const known = typeof total === 'number' && total > 0;
-  if (known && total <= shown) return;
+  if (known && total <= visibleShown) return;
   if (total === 0 && !floored) return;
   const line = document.createElement('div');
   line.className = 'line sys hist-note';
-  const span = spanMs != null && spanMs < 120000 && shown > 1
+  const span = spanMs != null && spanMs < 120000 && visibleShown > 1
     ? ` — the last ${Math.max(1, Math.round(spanMs / 1000))}s of talking`
     : '';
   line.textContent = known
-    ? `showing ${shown} of ${total.toLocaleString()} messages${span}. Scroll up for earlier.`
-    : floored ? 'Earlier speech, from before you arrived, isn\'t shown.'
+    ? `showing ${visibleShown} of ${total.toLocaleString()} messages${span}. Scroll up for earlier.`
+    : floored ? FLOORED_NOTE
     : 'scroll up for earlier messages';
   logEl.prepend(line);
 }

@@ -92,7 +92,7 @@ NAMES.skipped = [NAMES];
 const NO = "not told";
 const REPLY = {
   ok: W, dry: W, recorded: W, seq: W, head: W, act: W, txn: W, at: W, inHandAt: W, hand: W, second: W, note: W, release: W, from: W, v: W, volley: W,
-  next: W, more: W, left: W, pose: W, driver: W, consent: W, outcome: W, delivered: W, class: W, table: W, now: W, channels: W, until: W, logged: W,
+  next: W, more: W, floored: W, left: W, pose: W, driver: W, consent: W, outcome: W, delivered: W, class: W, table: W, now: W, channels: W, until: W, logged: W,
   truncated: W, total: W, bounds: W, size: W, front: W, surfaces: W, models: W, blueprints: W, components: W, statuses: W, server: W, effects: W,
   src: W, name: W, effect: W, undid: W, sculpted: W, grip: W, offset: W, state: W, attempts: W, blocked: W, verbs: W, verb: W, doc: W, oneOf: W,
   args: W, example: W, held: W, target: W, operator: W,

@@ -317,12 +317,36 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const ctx = ctxOf(ag); await handleTool(ctx, "catch_up", {});
   ok(ctx.cursor.caughtUpTo === 10000, "105b a say arriving mid-read stays unread: the cursor is the lastSeq from before the read", ctx.cursor); }
 
-// #65 (bot2): past the 100-page cap, catch_up says which older says were not read, instead of calling the newest 20,000 the oldest
+// #65 (bot2) + #546: past the 100-page cap, catch_up names unread older speech and converts ×1000 stream seqs to raw #log indices for world_history
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.lastSeq = 30_000_000; let pages = 0;
   ag.history = async ({ before = 30_000_000 }: any) => { pages++; const page = Array.from({ length: 200 }, (_, i) => ({ seq: before - 200 * 1000 + i * 1000, ts: 0, actor: "Bea", verb: "say", args: { text: "x" } }));
     return { entries: page, oldestSeq: page[0].seq, hasMore: true }; };
   const ctx = ctxOf(ag); const out = textOf(await handleTool(ctx, "catch_up", { limit: 1 }));
-  ok(pages === 100 && /not read/.test(out) && /world_history/.test(out) && /more remain/.test(out), "65 a run longer than 100 pages is named as unread older speech, with the way to read it", out.slice(-240)); }
+  const outSince = textOf(await handleTool(ctxOf(ag), "catch_up", { since: 365_000, limit: 1 }));
+  ok(pages === 200 && /not read/.test(out) && /world_history \{before: 10000\}/.test(out) && /world_history \{after: 365, before: 10000\}/.test(outSince) && /more remain/.test(out),
+    "65 a run longer than 100 pages is named as unread older speech, with raw #log indices for world_history", { out: out.slice(-240), outSince: outSince.slice(-240) }); }
+
+// #546: floored catch_up and world_history name readChat; world_history hints raw #log scale for ×1000 / snapSeq (*999) args
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.lastSeq = 5000; ag.replica = { seq: 400 };
+  ag.joined = true;
+  ag.ws = { readyState: 1, send(x: string) { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [], oldestSeq: null, hasMore: false, floored: true })); } };
+  const ctxF = ctxOf(ag);
+  const cuFlooredInit = textOf(await handleTool(ctxF, "catch_up", {}));
+  const cuFlooredPoll = textOf(await handleTool(ctxF, "catch_up", {}));   // quiet incremental poll: caughtUpTo >= 0, no explicit since
+  ag.ws.send = (x: string) => { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [{ seq: 6000, ts: 0, actor: "Bea", verb: "say", args: { text: "hi" } }], oldestSeq: 6000, hasMore: false, floored: true })); };
+  const cuFlooredSince = textOf(await handleTool(ctxF, "catch_up", { since: 0 }));
+  const cuFlooredNext = textOf(await handleTool(ctxF, "catch_up", {}));
+  ag.ws.send = (x: string) => { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [], oldestSeq: null, hasMore: false, floored: false })); };
+  const cuClear = textOf(await handleTool(ctxOf(ag), "catch_up", {}));
+  ag.request = async (_v: string, args: any) => args.after >= 1000 ? { ok: true, entries: [] } : args.before >= 1000 ? { ok: true, entries: [{ seq: 399, ts: 0, actor: "Bea", kind: "say", verb: "say", body: { text: "hi" } }] } : { ok: true, entries: [], floored: true };
+  const whFloored = textOf(await handleTool(ctxOf(ag), "world_history", { verbs: ["say"] }));
+  const whNoSay = textOf(await handleTool(ctxOf(ag), "world_history", { kinds: ["request"] }));
+  const whScaleSnap = textOf(await handleTool(ctxOf(ag), "world_history", { after: 365999 }));
+  const whScaleBefore = textOf(await handleTool(ctxOf(ag), "world_history", { before: 365000 }));
+  ok(/readChat/.test(cuFlooredInit) && !/readChat/.test(cuFlooredPoll) && /readChat/.test(cuFlooredSince) && !/readChat/.test(cuFlooredNext)
+    && !/readChat/.test(cuClear) && /readChat/.test(whFloored) && !/readChat/.test(whNoSay) && /after: 365\b/.test(whScaleSnap) && /before: 365\b/.test(whScaleBefore),
+    "546 floored catch_up/world_history explain readChat (quiet on unfloored, non-say, or incremental poll), and ×1000/*999 after/before hint raw #log index",
+    { cuFlooredInit, cuFlooredPoll, cuFlooredSince, cuFlooredNext, cuClear, whFloored, whNoSay, whScaleSnap, whScaleBefore }); }
 
 // #28 (bot2): move {to: "?"} measures from where the body IS — its seat's composed position, as look() does
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.pos = { x: 0, y: 0, z: 0 };
