@@ -59,20 +59,40 @@ check("describe: malformed", describeSound(null) === "a sound (malformed declara
 check("describe never claims anything about the audio (no 'loud', 'hz', 'waveform')", !/loud|hz|waveform|db/i.test(describeSound({ src: GOOD, description: "x" })));
 
 // R 10-28 (item 18): a sound carries up to 200 m, still silent AT its radius (the 10-07 taper)
-{ const { SOUND_MAX_RADIUS, gainAt, evenGainAt, MAX_TAPER_START } = await import("../../shared/sound.js"); const { COMPONENTS } = await import("../../shared/protocol/componentspec.js"); const { videoGain } = await import("../../shared/video.js");
+{ const { SOUND_MAX_RADIUS, gainAt, evenGainAt, TAPER_START } = await import("../../shared/sound.js"); const { COMPONENTS } = await import("../../shared/protocol/componentspec.js"); const { normalizeVideo, videoGain } = await import("../../shared/video.js"); const { speechConfigOf, speechGain } = await import("../../shared/speech.js");
   const far = normalizeSound({ src: GOOD, description: "x", t0: 1, radius: 180, near: 150 }), over = normalizeSound({ src: GOOD, description: "x", t0: 1, radius: 500 });
   check("SOUND_MAX_RADIUS is 200 m: radius 180 (near 150) is kept, 500 is held to 200", SOUND_MAX_RADIUS === 200 && far.ok && far.sound.radius === 180 && far.sound.near === 150 && over.ok && over.sound.radius === 200, JSON.stringify([far.ok && far.sound, over.ok && over.sound]));
   const R = COMPONENTS.sound.ranges;
   check("…and the registry's ranges say the same (near and radius at most 200)", R.radius.max === SOUND_MAX_RADIUS && R.near.max === SOUND_MAX_RADIUS, JSON.stringify(R));
   check("…still silent at radius at 200 m (gain 0 at and past it, > 0 just inside)", gainAt(200, 1.5, 200) === 0 && gainAt(250, 1.5, 200) === 0 && gainAt(199, 1.5, 200) > 0 && gainAt(150, 1.5, 200) === 1.5 / 150);
-  // #369: near close to radius holds full volume inside near (up to MAX_TAPER_START * radius), still fading smoothly to 0 at radius
-  const nearMid = gainAt(9.7, 9.7, 10), nearTail = gainAt(9.85, 9.7, 10), nearEdge = gainAt(9.999, 9.7, 10);
-  const eqInside = gainAt(9.9, 10, 10), eqFade = gainAt(9.95, 10, 10), eqEdge = gainAt(9.999, 10, 10);
-  const wantMid = (9.9 / 9.95) * 0.25, wantEdge = (9.9 / 9.999) * 0.01 * 0.01;
+  // #369 (BasisVR BasisVoiceAcoustics.DistanceGain): outer 5% (TAPER_START = 0.95) always tapers smoothly to 0;
+  // near clamps at 0.95 * radius across gainAt, normalizeSound, normalizeVideo, videoGain, speechConfigOf, and speechGain.
+  const clampedSound = normalizeSound({ src: GOOD, description: "x", t0: 1, radius: 10, near: 10 });
+  const clampedVideo = normalizeVideo({ source: "stage", volume: 1, radius: 10, near: 10 });
+  const clampedSpeech = speechConfigOf({ speech: { proximity: true, radius: 10, near: 10 } });
+  const eqInside = gainAt(9.5, 10, 10), eqFade = gainAt(9.75, 10, 10), eqEdge = gainAt(9.99, 10, 10);
+  const wantMid = (9.5 / 9.75) * 0.25, wantEdge = (9.5 / 9.99) * 0.02 * 0.02;
   const vSpec = { source: "stage", volume: 1, near: 10, radius: 10 };
-  check("#369: near close to radius (9.7 / 10) stays full volume through near and tapers quadratically to 0", nearMid === 1 && Math.abs(nearTail - (9.7 / 9.85) * 0.25) < 1e-9 && nearEdge > 0 && nearEdge < 1e-4 && gainAt(10, 9.7, 10) === 0, JSON.stringify({ nearMid, nearTail, nearEdge }));
-  check("#369: near === radius (10 / 10) holds full volume to 99% of radius (9.9 m) and fades quadratically over the last 1% (sound & video)", MAX_TAPER_START === 0.99 && eqInside === 1 && Math.abs(eqFade - wantMid) < 1e-9 && Math.abs(eqEdge - wantEdge) < 1e-9 && gainAt(10, 10, 10) === 0 && videoGain(vSpec, 9.9) === 1 && Math.abs(videoGain(vSpec, 9.95) - wantMid) < 1e-9 && videoGain(vSpec, 10) === 0, JSON.stringify({ eqInside, eqFade, wantMid, eqEdge, wantEdge }));
-  check("non-positive/non-finite radius or near returns 0 cleanly without steps; Infinity near caps at 99% of finite radius", gainAt(0, 1, 0) === 0 && gainAt(0, 1, -5) === 0 && gainAt(0, 1, NaN) === 0 && evenGainAt(0, 0) === 0 && evenGainAt(0, -5) === 0 && evenGainAt(0, NaN) === 0 && gainAt(0, 0, 10) === 0 && gainAt(0, -2, 10) === 0 && gainAt(0, NaN, 10) === 0 && gainAt(9.9, Infinity, 10) === 1 && gainAt(10, Infinity, 10) === 0); }
+  const vDef = { source: "stage", volume: 1, radius: 1 };
+  const vFlat = { source: "stage", volume: 1, near: 10, radius: 10, spatial: false };
+  const earRes = speechGain({ proximity: true, near: 9.5, radius: 10 }, [], [0, 0, 0], [4.875, 0, 0], { mode: "voice", earmuffs: 5 });
+  const volRes = speechGain({ proximity: true, near: 3, radius: 20 }, [{ id: "v1", priority: 0, label: "room", inOut: 1, outIn: 1, audioNear: 9.5, audioRadius: 10, shape: "sphere", center: [0, 0, 0], q: [0, 0, 0, 1], toLocal: (p: number[]) => p, radius: 20 }], [0, 0, 0], [9.75, 0, 0], { mode: "voice" });
+  check("#369: normalizeSound, normalizeVideo, and speechConfigOf clamp near at 95% of radius with notes so near always stays full volume",
+    TAPER_START === 0.95
+    && clampedSound.ok && clampedSound.sound.near === 9.5 && clampedSound.notes.some((n: string) => /95%/.test(n)) && gainAt(clampedSound.sound.near, clampedSound.sound.near, clampedSound.sound.radius) === 1
+    && clampedVideo.ok && clampedVideo.video.near === 9.5 && clampedVideo.notes.some((n: string) => /95%/.test(n)) && videoGain(clampedVideo.video, clampedVideo.video.near) === 1
+    && clampedSpeech.near === 9.5,
+    JSON.stringify({ s: clampedSound.ok && clampedSound.sound.near, sn: clampedSound.ok && clampedSound.notes, v: clampedVideo.ok && clampedVideo.video.near, sp: clampedSpeech.near }));
+  check("#369: outer 5% BasisVR taper stays smooth (1-t)^2 and consistent across gainAt, videoGain, speechGain+earmuffs, and audio-volume",
+    eqInside === 1 && Math.abs(eqFade - wantMid) < 1e-9 && Math.abs(eqEdge - wantEdge) < 1e-9 && gainAt(10, 10, 10) === 0
+    && videoGain(vSpec, 9.5) === 1 && Math.abs(videoGain(vSpec, 9.75) - wantMid) < 1e-9 && videoGain(vSpec, 10) === 0
+    && Math.abs(videoGain(vDef, 0.975) - (0.95 / 0.975) * 0.25) < 1e-9 && videoGain(vFlat, 9.5) === 1 && Math.abs(videoGain(vFlat, 9.75) - 0.25) < 1e-9
+    && Math.abs(earRes.gain - (4.75 / 4.875) * 0.25) < 1e-9 && Math.abs(volRes.gain - wantMid) < 1e-9,
+    JSON.stringify({ eqInside, eqFade, eqEdge, vgMid: videoGain(vSpec, 9.75), vDef: videoGain(vDef, 0.975), ear: earRes.gain, vol: volRes.gain }));
+  check("non-positive/non-finite radius or near returns 0 cleanly without steps; Infinity near caps at 95% of finite radius",
+    gainAt(0, 1, 0) === 0 && gainAt(0, 1, -5) === 0 && gainAt(0, 1, NaN) === 0 && evenGainAt(0, 0) === 0 && evenGainAt(0, -5) === 0 && evenGainAt(0, NaN) === 0
+    && gainAt(0, 0, 10) === 0 && gainAt(0, -2, 10) === 0 && gainAt(0, NaN, 10) === 0
+    && gainAt(9.5, Infinity, 10) === 1 && Math.abs(gainAt(9.75, Infinity, 10) - wantMid) < 1e-9 && gainAt(10, Infinity, 10) === 0); }
 
 console.log("— 2. perception —");
 const T0 = 1_754_000_000_000;

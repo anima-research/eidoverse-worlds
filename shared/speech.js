@@ -3,7 +3,7 @@
 // and mcpl/agent.ts. Voice and text share shared/sound.js gainAt(d, near, radius) multiplied by
 // any crossed audio-volume boundary (inOut / outIn). Text stays binary: delivered iff gain > 0.
 
-import { gainAt } from "./sound.js";
+import { gainAt, TAPER_START } from "./sound.js";
 import { audioVolumesAt } from "./zone.js";
 
 export const SPEECH_DEFAULTS = Object.freeze({ proximity: false, near: 3, radius: 20 });
@@ -21,7 +21,7 @@ export function speechConfigOf(st) {
   const raw = st?.entities?.["@world"]?.c?.speech ?? st?.speech ?? null;
   if (!raw || typeof raw !== "object") return { ...SPEECH_DEFAULTS };
   const radius = fin(raw.radius) && raw.radius > 0 ? raw.radius : SPEECH_DEFAULTS.radius;
-  const near = fin(raw.near) && raw.near > 0 ? Math.min(raw.near, radius) : Math.min(SPEECH_DEFAULTS.near, radius);
+  const near = fin(raw.near) && raw.near > 0 ? Math.min(raw.near, TAPER_START * radius) : Math.min(SPEECH_DEFAULTS.near, TAPER_START * radius);
   return { proximity: raw.proximity === true, near, radius };
 }
 
@@ -117,9 +117,9 @@ export function speechGain(cfg, volumes, speakerPos, listenerPos, { mode = "text
   const listenerZone = lisVols[0] ?? null;
 
   const cfgRadius = fin(cfg?.radius) && cfg.radius > 0 ? cfg.radius : SPEECH_DEFAULTS.radius;
-  const cfgNear = fin(cfg?.near) && cfg.near > 0 ? Math.min(cfg.near, cfgRadius) : Math.min(SPEECH_DEFAULTS.near, cfgRadius);
+  const cfgNear = fin(cfg?.near) && cfg.near > 0 ? Math.min(cfg.near, TAPER_START * cfgRadius) : Math.min(SPEECH_DEFAULTS.near, TAPER_START * cfgRadius);
   const effRadius = fin(speakerZone?.audioRadius) && speakerZone.audioRadius > 0 ? speakerZone.audioRadius : cfgRadius;
-  const effNear = Math.min(fin(speakerZone?.audioNear) && speakerZone.audioNear > 0 ? speakerZone.audioNear : cfgNear, effRadius);
+  const effNear = Math.min(fin(speakerZone?.audioNear) && speakerZone.audioNear > 0 ? speakerZone.audioNear : cfgNear, TAPER_START * effRadius);
 
   let mult = 1;
   if (spkVols.length || lisVols.length) {
@@ -154,7 +154,7 @@ export function speechGain(cfg, volumes, speakerPos, listenerPos, { mode = "text
   }
   // Inside the 10% exit hysteresis band, clamp d slightly below effectiveRadius so gainAt stays > 0 until exit.
   const dEval = mode === "voice" ? distance : Math.min(distance, effectiveRadius * 0.9999);
-  const rawGain = mode === "voice" && distance >= effectiveRadius ? 0 : gainAt(dEval, Math.min(effNear, effectiveRadius), effectiveRadius);
+  const rawGain = mode === "voice" && distance >= effectiveRadius ? 0 : gainAt(dEval, Math.min(effNear, TAPER_START * effectiveRadius), effectiveRadius);
   const gain = rawGain * mult;
   // For voice inside the hysteresis band, SFU keeps forwarding (audible: true) while client audio fades smoothly to 0 at effectiveRadius.
   const audible = mode === "voice" ? (distance < cutoff && mult > 0) : gain > 0;

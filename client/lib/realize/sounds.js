@@ -21,8 +21,7 @@
 //   5. The listener has the last word on loudness: every graph ends in one world bus whose gain is the audio panel's
 //      `world volume` (voiceconsent.js volumeFor('world'), live on 'audio:volume'). What you hear is authored × yours.
 //   6. Silent at radius. The distance gain is shared/sound.js gainAt (BasisVR's natural curve: inverse inside, a
-//      (1-t)² taper over the last 5% — or from near when closer, reserving at least 1% — to exactly 0), applied on the
-//      sound's own gain node in the tick. The panner only
+//      (1-t)² taper over the last 5% to exactly 0), applied on the sound's own gain node in the tick. The panner only
 //      places it (HRTF direction, rolloff 0): Web Audio's `inverse` model clamps at maxDistance instead of reaching 0.
 //   7. At most VOICES (32) world sounds are heard at once, the loudest by what each would be heard at; the rest are
 //      paused (their playhead is found again on the shared clock when they come back).

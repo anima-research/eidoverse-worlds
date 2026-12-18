@@ -39,10 +39,11 @@ const PRELUDE = String.raw`"use strict";
     const m = /^((?:[+-]\d{6}|\d{4})-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?)$/.exec(s);
     if (m) return RealDate.parse(m[1] + "T" + m[2] + "Z");
     if (/^(?:[+-]\d{6}|\d{4})(?:-\d{2}(?:-\d{2})?)?$/.test(s)) return raw;
-    // Strip parenthetical comments QuickJS ignores before checking for an explicit zone name or post-time numeric offset.
-    const bare = s.replace(/\([^)]*\)/g, " ");
+    // Strip nested parenthetical comments QuickJS ignores before checking for an explicit zone name or valid post-time offset.
+    let bare = s;
+    while (/\([^()]*\)/.test(bare)) bare = bare.replace(/\([^()]*\)/g, " ");
     const hasZone = /\b(?:UTC|GMT|UT|Z|[ECMP][SD]T|WET|WEST|CET|CEST|EET|EEST)\b/i.test(bare)
-      || /\d:\d\d(?:[:.,]\d*)?(?:\s*(?:am|pm))?\s*[+-]\d{1,2}(?::?\d{2})?(?=\s|[.,/]|$)/i.test(bare);
+      || /\d:\d\d(?:[:.,]\d*)?(?:\s*(?:am|pm))?\s*[+-](?:[01]?\d|2[0-3])(?::?[0-5]\d)?(?=\s|[.,/]|$)/i.test(bare);
     if (!hasZone) {
       const gmt = RealDate.parse(s + " GMT");
       if (!Number.isNaN(gmt)) return gmt;
@@ -52,7 +53,15 @@ const PRELUDE = String.raw`"use strict";
   function FrozenDate(...a) {
     if (!new.target) return iso(new RealDate(NOW));
     if (!a.length) return new RealDate(NOW);
-    if (a.length === 1) return new RealDate(typeof a[0] === "string" ? parse(a[0]) : a[0] instanceof RealDate ? a[0].getTime() : a[0]);
+    if (a.length === 1) {
+      const x = a[0];
+      if (x instanceof RealDate) return new RealDate(x.getTime());
+      const p = x !== null && (typeof x === "object" || typeof x === "function")
+        ? (typeof x[Symbol.toPrimitive] === "function" ? x[Symbol.toPrimitive]("default") : typeof x.valueOf === "function" ? x.valueOf() : x)
+        : x;
+      const v = p !== null && (typeof p === "object" || typeof p === "function") ? String(x) : p;
+      return new RealDate(typeof v === "string" ? parse(v) : v);
+    }
     return new RealDate(RealDate.UTC(...a)); }
   FrozenDate.now = () => NOW; FrozenDate.UTC = RealDate.UTC; FrozenDate.parse = parse; FrozenDate.prototype = P;
   Object.defineProperty(P, "constructor", { value: FrozenDate });

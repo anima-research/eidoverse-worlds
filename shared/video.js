@@ -1,4 +1,4 @@
-import { gainAt, evenGainAt } from './sound.js';
+import { gainAt, evenGainAt, TAPER_START } from './sound.js';
 import { graphemes, graphemeList, quoted } from './text.js';
 
 export { gainAt };
@@ -92,10 +92,16 @@ export function normalizeVideo(data, { clip = false } = {}) {
   const unknown = Object.keys(data).filter((k) => !KNOWN_KEYS.has(k) && !k.startsWith('_'));
   if (unknown.length) notes.push(`ignored by the evaluator: ${unknown.join(', ')} (accepted: ${[...KNOWN_KEYS].join(', ')})`);
   const radius = num(data.radius, 1, VIDEO_MAX_RADIUS, VIDEO_DEFAULTS.radius);
+  const maxNear = TAPER_START * radius;
+  const rawNear = num(data.near, Number.MIN_VALUE, VIDEO_MAX_RADIUS, VIDEO_DEFAULTS.near);
+  const near = Math.min(maxNear, rawNear);
+  if (data.near != null && Number.isFinite(Number(data.near)) && rawNear > maxNear) {
+    notes.push(`near (${rawNear}) clamped to ${+maxNear.toFixed(3)} m (95% of radius; the outer 5% fades smoothly to silence)`);
+  }
   const video = {
     source: data.source,
     volume: num(data.volume, 0, 1, VIDEO_DEFAULTS.volume),
-    near: Math.min(radius, num(data.near, Number.MIN_VALUE, VIDEO_MAX_RADIUS, VIDEO_DEFAULTS.near)),
+    near,
     radius,
     spatial: data.spatial !== false,
     width: VIDEO_DEFAULTS.width,
@@ -120,7 +126,7 @@ export function normalizeVideo(data, { clip = false } = {}) {
 export function videoGain(video, d, listenerGain = 1) {
   const v = video ?? {};
   const radius = num(v.radius, 1, VIDEO_MAX_RADIUS, VIDEO_DEFAULTS.radius);
-  const near = Math.min(radius, num(v.near, Number.MIN_VALUE, VIDEO_MAX_RADIUS, VIDEO_DEFAULTS.near));
+  const near = Math.min(TAPER_START * radius, num(v.near, Number.MIN_VALUE, VIDEO_MAX_RADIUS, VIDEO_DEFAULTS.near));
   const lg = Number.isFinite(listenerGain) ? Math.min(1, Math.max(0, listenerGain)) : 1;
   return num(v.volume, 0, 1, VIDEO_DEFAULTS.volume) * (v.spatial === false ? evenGainAt(d, radius) : gainAt(d, near, radius)) * lg;
 }
