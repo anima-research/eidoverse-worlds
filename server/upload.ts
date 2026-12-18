@@ -514,6 +514,10 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
       if (tripoImportBusy) {
         return new Response("an avatar import is already running — try again in a minute", { status: 429 });
       }
+      // Re-verify caller right before spawning the up-to-5-minute import subprocess.
+      if (stoodOn && !principalStillHolds(first, resolveUploadCaller())) {
+        return confirmRefusal("while the body arrived");
+      }
       tripoImportBusy = true;
       const tmpIn = join(OPT_DIR, `.import-${name}.glb`);
       const stagedVrm = join(OPT_DIR, `${name}.vrm`);
@@ -535,8 +539,14 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
           return new Response(`tripo import failed verification — not installed:\n${log.slice(-800)}`,
             { status: 422 });
         }
-        if (stoodOn && !principalStillHolds(first, resolveUploadCaller())) {
-          return confirmRefusal("while the avatar import ran");
+        if (stoodOn) {
+          const afterImport = resolveUploadCaller();
+          // Caller P3 (#553): an aid1 that was valid before spawn and merely reached `exp` during the long import
+          // is not revoked; refuse only when the credential was revoked/removed or replaced.
+          const expiredOnly = first.kind === "agent" && !!first.aid1 && afterImport.aid1Reason === "expired";
+          if (!principalStillHolds(first, afterImport) && !expiredOnly) {
+            return confirmRefusal("while the avatar import ran");
+          }
         }
         syncFile(stagedVrm);
         renameSync(stagedVrm, join(dir, `${name}.vrm`));

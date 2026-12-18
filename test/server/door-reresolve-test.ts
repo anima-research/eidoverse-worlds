@@ -2,6 +2,7 @@
 // the body read: a credential revoked (or a session logged out) while the body streams in writes nothing. In-process and
 // deterministic: the body stream's second pull() does the revoke, and a stream's second pull runs only once the door is
 // reading (the first fills the queue at construction), so the first check has passed by then. Each revoke row has a control.
+import { generateKeyPairSync, createPublicKey, sign as cryptoSign } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,9 +17,21 @@ const ENROLLED = { "reresolve-bearer": { id: "uploader" } };
 mkdirSync(OPT);
 mkdirSync(join(root, "worlds"));
 writeFileSync(tokensPath, JSON.stringify(ENROLLED));
+const aidPair = generateKeyPairSync("ed25519");
+const aidSpki = createPublicKey(aidPair.privateKey).export({ format: "der", type: "spki" }) as Buffer;
+const AID_ISSUER_KEY = `ed25519:${aidSpki.subarray(aidSpki.length - 32).toString("base64url")}`;
+const AID_ISS = "id.test";
+function mintAgentAid1(ttlSec: number): string {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = { v: 1, iss: AID_ISS, sub: "agent:discord:553001", kind: "agent", name: "ImportBot", aud: "eidoverse", scopes: ["worlds:join"], iat: now, exp: now + ttlSec, jti: `up-${now}-${ttlSec}` };
+  const seg = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const sig = cryptoSign(null, Buffer.from(`aid1.${seg}`), aidPair.privateKey);
+  return `aid1.${seg}.${sig.toString("base64url")}`;
+}
 Object.assign(process.env, {
   SKIP_OPT_SWEEP: "1", WORLDS_DIR: join(root, "worlds"), OPT_DIR: OPT, EIDOVERSE_DIR: join(root, "lib"), JOIN_TOKEN: "door-key",
   AGENT_TOKENS_PATH: tokensPath, SESSIONS_PATH: join(root, "sessions.json"), CLIENTLOG_DIR: CLIENTLOG, KTX2_TOKTX: "",
+  HN_ISSUER_KEY: AID_ISSUER_KEY, HN_ISS: AID_ISS, HN_AUD: "eidoverse",
   UPLOAD_CAP_MB: "1",   // this suite's own cap: its over-cap row is 1.5 MB whatever the server's default is
 });
 const { handleUpload } = await import("../../server/upload.ts");
@@ -155,6 +168,20 @@ enrol();
   check("#342 Gate 1 (/upload tripo): bearer revoked during import subprocess → 401, nothing in roster",
     r1.status === 401 && !existsSync(rosterVrm("tripo_revoked")) && !existsSync(join(OPT, "tripo_revoked.vrm")),
     `${r1.status} ${(await r1.text()).slice(0, 90)} roster=${existsSync(rosterVrm("tripo_revoked"))}`);
+
+  // Caller P3 (#553): an aid1 that was valid before spawn and merely expires while the import runs is admitted
+  rmSync(startedFlag, { force: true }); rmSync(releaseFlag, { force: true });
+  const expAt = Math.floor(Date.now() / 1000) + 2;
+  const shortAid1 = mintAgentAid1(2);
+  const uExp = new URL("http://x/upload?as=avatar&name=tripo_aid1_expired");
+  const pExp = handleUpload(new Request(uExp, { method: "POST", headers: { authorization: `Bearer ${shortAid1}` }, body: tripoGlb }), uExp, srvAt(`198.51.100.${++n}`), { importScript: stubScript });
+  await until("tripo stub started (aid1 expiry)", () => existsSync(startedFlag), { ms: 10_000, step: 10 });
+  await until("aid1 expired past exp", () => Math.floor(Date.now() / 1000) > expAt, { ms: 5_000, step: 50 });
+  writeFileSync(releaseFlag, "1");
+  const rExp = await pExp;
+  check("#342 Gate 1 (/upload tripo, Caller P3): valid aid1 that merely expires during import is admitted",
+    rExp.status === 200 && existsSync(rosterVrm("tripo_aid1_expired")),
+    `${rExp.status} ${(await rExp.text()).slice(0, 90)} roster=${existsSync(rosterVrm("tripo_aid1_expired"))}`);
 
   enrol();
   rmSync(startedFlag, { force: true }); rmSync(releaseFlag, { force: true });
