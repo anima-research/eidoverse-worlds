@@ -18,7 +18,7 @@ The standard for `#14` is a tiny, deliberately dumb **cloud avatar GLB** test fi
 
 - **Geometry:** 4 simple puff meshes (main body puff, head puff, two side puffs) — plain glTF 2.0 binary, **zero** `VRMC_vrm` extension, **zero** `humanBones`, **zero** animation clips.
 - **Tags:** `root` (main puff), `head` + `gaze` (head puff), `reach:puff_l` and `reach:puff_r` (the two side puffs as 1-node effectors), `nameplate` (anchor above top puff), plus two authored `contacts` (`puff_top` social, `core` intimate).
-- **Acceptance bar:** Every body verb (`walk`, `jump`, `sit`, `reach`, `gaze`, `emote`, `ragdoll`, `pose`, `bodydrag`, plus `nameplate`/speech/reconnect) runs against the dumb cloud on every PR in CI. **If the dumb cloud can do it, nothing in the engine is privileged.** Any verb that fails or throws on the cloud exposes where humanoid privilege is still hiding.
+- **Acceptance bar:** Every body verb (`walk`, `jump`, `sit`, `reach`, `gaze`, `animate` / gesture, `ragdoll`, `pose`, `bodydrag`, plus `nameplate`/speech/reconnect) runs against the dumb cloud on every PR in CI. **If the dumb cloud can do it, nothing in the engine is privileged.** Any verb that fails or throws on the cloud exposes where humanoid privilege is still hiding.
 
 *(A nicer artistic cloud, FC's native avian crow, Mica's mineral feline, and optional tag presets belong in `-extras` later and are explicitly out of scope for `#14`.)*
 
@@ -112,7 +112,7 @@ Every verb succeeds functionally whenever its function is possible and reports t
 | **`sit`** | `seat` (else `root`) | Places `seat` anchor (else `root` bottom-center) onto the seat socket transform aligned to socket forward | Plays author `sit` clip anchored at `seat` | Always works |
 | **`reach`** | `reach:<name>` | Drives the named chain toward target: 2–3 node chain uses analytic IK; 1-node effector (e.g. cloud puff) translates/aims the node toward the target clamped to `maxExtendM` | Blends over idle/locomotion | One-line refusal naming the body's advertised `reach:*` tags (or `"this body has no reach tags"`) |
 | **`gaze` / `look_at`** | `gaze` → `head` → `root` | Rotates the resolved node toward the target within yaw/pitch clamp (soft yaw turn on `root` when only `root` exists) | Additive over idle | Always degrades cleanly to `head` → `root` |
-| **`emote` / `animate`** | optional glTF animation clip / morph expression | No matching clip/expression: does **not** distort the body or run humanoid VRMA retargeting; answers in one legible line (`"this body has no '<name>' clip — available: …"`) | Plays matching clip or expression | Legible one-line answer; zero distortion |
+| **`animate` / gesture** | optional glTF animation clip / morph expression | No matching clip/expression: does **not** distort the body or run humanoid VRMA retargeting; answers in one legible line (`"this body has no '<name>' clip — available: …"`) | Plays matching clip or expression | Legible one-line answer; zero distortion |
 | **`ragdoll` / `knockdown`** | `root`, optional physics/joint tags | Rigid-body tumble using the body's bounds (or multi-node spring/rigid puffs for tagged child nodes); recovers smoothly back to `root` | Blends into author recover/stand clip if present | Always works (single rigid-body root fallback) |
 | **`bodydrag`** | any tagged node or `root` | Pins/drags the addressed tagged node (or `root` rigid body), governed by the same consent/range rules as every other body | N/A | Unknown node falls back to `root` or refuses legibly |
 | **`pose`** | any tag in body's own advertised tag map | Applies local rotation/offset to the named tagged node(s) | Overrides clip on addressed nodes | One-line refusal listing the body's advertised tags |
@@ -153,11 +153,11 @@ Each stage ships as a small, independently testable PR:
   - Tag-driven `seat` socket placement and `gaze` → `head` → `root` fallback on browser & MCPL.
 - **Stage 3 — `reach` + `pose`:**
   - Open `reach:<name>` chains (1-node effector + multi-node IK) in `shared/reachwire.js`, `reachbone.js`, and `mcpl/physics.ts`; vocabulary-tagged `pose` map.
-- **Stage 4 — `emote` + `ragdoll` / `bodydrag`:**
-  - Honest one-line reply when an emote clip is absent (no VRMA distortion); rigid/tagged-node ragdoll & drag fallback. Full dumb-cloud CI acceptance suite turns green across every verb.
+- **Stage 4 — `animate` (gesture) + `ragdoll` / `bodydrag`:**
+  - Honest one-line reply when a gesture/animation clip is absent (no VRMA distortion); rigid/tagged-node ragdoll & drag fallback. Full dumb-cloud CI acceptance suite turns green across every verb.
 
 ## 8. Open Questions for FC & Mica Before Freezing
 
 1. **Tag authoring ergonomics:** Is per-node `extras.eidoverse.tags` (settable directly as Blender Custom Properties on bones/empties before GLB export) comfortable for authoring the crow and mineral feline, or is an external sidecar tag JSON also wanted in `-extras`?
 2. **1-node vs chain `reach:*` bounds:** For non-arm effectors (beak, paw, wingtip, tail tip, cloud puff), does `{ nodes: [...], maxExtendM }` cover both rigid-limb IK and flexible/floating effectors cleanly?
-3. **Emote reporting:** When an agent or human triggers an emote a body has no clip for, should the verb return `ok: true` with `visual: "none"` + a legible one-line note, or return a refusal? (Current lean: legible one-line note, zero body distortion.)
+3. **Missing gesture/clip reporting:** When an agent or human triggers an animation or gesture a body has no clip for, should the verb return `ok: true` with `visual: "none"` + a legible one-line note, or return a refusal? (Current lean: legible one-line note, zero body distortion.)
