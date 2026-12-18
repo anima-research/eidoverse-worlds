@@ -164,6 +164,38 @@ export function createChatLogStore(idb = globalThis.indexedDB, { maxPerBucket = 
         return { entries: [], hasMore: false, error: true };
       }
     },
+
+    async purgeSeqs(worldId, seqs) {
+      if (typeof worldId !== 'string' || !worldId) return 0;
+      const drop = new Set();
+      for (const s of seqs ?? []) if (typeof s === 'number' && Number.isSafeInteger(s) && s >= 0) drop.add(s);
+      if (!drop.size) return 0;
+      const db = await openDb();
+      const KR = getKeyRange();
+      if (!db || !KR) return 0;
+      try {
+        const range = KR.bound([worldId, '', 0], [worldId, '\uffff', Number.MAX_SAFE_INTEGER]);
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const done = txDone(tx);
+        done.catch(() => {});
+        const store = tx.objectStore(STORE_NAME);
+        let removed = 0;
+        await new Promise((resolve, reject) => {
+          const cur = store.openCursor(range, 'next');
+          cur.onsuccess = () => {
+            const c = cur.result;
+            if (!c) { resolve(); return; }
+            if (drop.has(c.value?.seq)) { c.delete(); removed++; }
+            c.continue();
+          };
+          cur.onerror = () => reject(cur.error);
+        });
+        await done;
+        return removed;
+      } catch {
+        return 0;
+      }
+    },
   };
 }
 
@@ -211,6 +243,21 @@ export function createMemoryChatLogStore({ maxPerBucket = MAX_LOCAL_ENTRIES } = 
         })),
         hasMore,
       };
+    },
+
+    async purgeSeqs(worldId, seqs) {
+      if (typeof worldId !== 'string' || !worldId) return 0;
+      const drop = new Set();
+      for (const s of seqs ?? []) if (typeof s === 'number' && Number.isSafeInteger(s) && s >= 0) drop.add(s);
+      if (!drop.size) return 0;
+      let removed = 0;
+      for (const [k, map] of buckets) {
+        let parsed = null;
+        try { parsed = JSON.parse(k); } catch { continue; }
+        if (!Array.isArray(parsed) || parsed[0] !== worldId) continue;
+        for (const s of drop) if (map.delete(s)) removed++;
+      }
+      return removed;
     },
   };
 }

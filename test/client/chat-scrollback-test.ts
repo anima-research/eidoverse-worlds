@@ -882,11 +882,31 @@ console.log("#546 Model A: client-held local transcript survives revisit/floor, 
     const p1 = await idbStore.readPage(W1, A1, { limit: 2 });
     const p2 = await idbStore.readPage(W1, A1, { before: p1.entries[0].seq, limit: 10 });
     const pZero = await idbStore.readPage(W1, A1, { before: 0, limit: 10 });
-    check("546 createChatLogStore IDB single-tx put+trim, prev-cursor paging, and before:0 boundary all work",
+    const idbPurged = await idbStore.purgeSeqs(W1, [5000]);
+    const pAfterPurge = await idbStore.readPage(W1, A1, { limit: 10 });
+    check("546 createChatLogStore IDB single-tx put+trim, prev-cursor paging, purgeSeqs, and before:0 boundary all work",
       p1.entries.length === 2 && p1.entries[0].seq === 5000 && p1.entries[1].seq === 6000 && p1.hasMore
       && p2.entries.length === 2 && p2.entries[0].seq === 3000 && p2.entries[1].seq === 4000 && !p2.hasMore
-      && pZero.entries.length === 0 && !pZero.error,
-      { p1, p2, pZero });
+      && pZero.entries.length === 0 && !pZero.error
+      && idbPurged === 1 && pAfterPurge.entries.map((e: any) => e.seq).join(",") === "3000,4000,6000",
+      { p1, p2, pZero, idbPurged, pAfterPurge });
+
+    // Live browser DOM + memory-store redaction scrub via purgeLocalSays
+    const { logChat: lcP, noteHistoryContext: nhcP, setLocalChatStore: slcsP, purgeLocalSays, waitForLocalChat: wflP, logEl: elP } = await freshChat();
+    const pStore = createMemoryChatLogStore({ maxPerBucket: 20 });
+    slcsP(pStore);
+    nhcP({ total: 0, shown: 0, floored: true, worldId: W1, actorId: A1 });
+    await wflP();
+    lcP("cairn", "keep-me", "", { seq: 1000, ts: t0 + 1000 });
+    lcP("cairn", "redact-me", "", { seq: 2000, ts: t0 + 2000 });
+    await wflP();
+    purgeLocalSays(W1, [2000]);
+    await wflP();
+    const domAfter = shownIn(elP);
+    const storeAfter = (await pStore.readPage(W1, A1, { limit: 10 })).entries.map((e: any) => e.seq);
+    check("546 purgeLocalSays scrubs redacted seq from both active DOM and local store",
+      domAfter.length === 1 && domAfter[0] === "keep-me" && storeAfter.join(",") === "1000",
+      { domAfter, storeAfter });
   }
 }
 

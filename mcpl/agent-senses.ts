@@ -454,11 +454,18 @@ export class AgentSenses {
     return { said: entries.map((e) => ({ ts: e.ts, who: e.actor, text: e.args?.text ?? "", seq: e.seq })), ...(failed ? { failed } : {}) };
   }
   /** The OLDEST `limit` says after `seq`, and whether more follow: the log pages newest-first, so page back to `seq`.
-   *  Merges locally cached personal transcript from earlier visits (#546 Model A) without ever caching readChat pulls
-   *  or exposing speech heard while away. */
-  async firstSaidSince(seq: number, limit: number): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; floored?: boolean; failed?: boolean; truncated?: boolean; fromLocal?: boolean; serverFirstSeq?: number }> {
+   *  When `includeLocal` is true (explicit `since` or continuing pagination), merges locally cached personal transcript
+   *  from earlier visits (#546 Model A) without ever caching readChat pulls or exposing speech heard while away.
+   *  On the first omitted-`since` call of a visit (`includeLocal: false`), returns only this visit's speech and sets
+   *  `hasPriorLocal` if older locally cached lines exist so callers don't open on ancient cached pages. */
+  async firstSaidSince(
+    seq: number,
+    limit: number,
+    opts: { includeLocal?: boolean } = {},
+  ): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; floored?: boolean; failed?: boolean; truncated?: boolean; fromLocal?: boolean; hasPriorLocal?: boolean; serverFirstSeq?: number }> {
     const worldId = this.a.snapshot?.world ?? null;
     const actorId = this.a.actorId;
+    const includeLocal = opts.includeLocal !== false;
     let all: any[] = [], before: number | undefined, n = 0, floored = false;
     for (; n < 100; n++) {
       const r = await this.a.history({ after: seq, ...(before != null ? { before } : {}), limit: 200, verbs: ["say"] });
@@ -469,6 +476,18 @@ export class AgentSenses {
     const serverSaid = all.map((e) => ({ ts: e.ts, who: e.actor, text: e.args?.text ?? "", seq: e.seq }));
     const serverFirstSeq = serverSaid.length ? serverSaid[0].seq : undefined;
     const sameScope = (this.a.snapshot?.world ?? null) === worldId && this.a.actorId === actorId;
+    if (!includeLocal) {
+      const serverSeqs = new Set(serverSaid.map((s) => s.seq));
+      const cachedTail = sameScope ? this.a.chatCache?.recent(worldId, actorId, 1)?.says ?? [] : [];
+      const hasPriorLocal = cachedTail.length > 0 && cachedTail.some((s) => !serverSeqs.has(s.seq));
+      return {
+        said: serverSaid.slice(0, limit),
+        more: serverSaid.length > limit,
+        ...(floored ? { floored: true } : {}),
+        ...(n === 100 ? { truncated: true, ...(serverFirstSeq !== undefined ? { serverFirstSeq } : {}) } : {}),
+        ...(hasPriorLocal ? { hasPriorLocal: true } : {}),
+      };
+    }
     const local = sameScope ? this.a.chatCache?.readSince(worldId, actorId, seq, limit + 1) : undefined;
     if (!local?.said.length) {
       return {

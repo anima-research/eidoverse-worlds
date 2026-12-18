@@ -990,25 +990,30 @@ export const HANDLERS: Record<string, ToolHandler> = {
   catch_up: async (ag, a, ctx, name) => {
       const hasSince = typeof a.since === "number" && Number.isFinite(a.since);
       const from = hasSince ? a.since : (ctx.cursor.caughtUpTo ?? -1);
+      const includeLocal = hasSince || ctx.cursor.caughtUpTo !== null;
       const n = Number(a.limit ?? 60), limit = Number.isFinite(n) ? Math.min(200, Math.max(1, Math.floor(n))) : 60;
       const covered = ag.lastSeq;
-      const { said, more, floored, failed, truncated, fromLocal, serverFirstSeq } = await ag.firstSaidSince(from, limit);
+      const { said, more, floored, failed, truncated, fromLocal, hasPriorLocal, serverFirstSeq } = await ag.firstSaidSince(from, limit, { includeLocal });
       if (failed) return { content: [{ type: "text", text: `catch_up: the world didn't answer the history read; nothing was read, so you are still at seq ${from} — call again` }], isError: true };
       ctx.cursor.caughtUpTo = more ? said[said.length - 1].seq : Math.max(from, covered, said[said.length - 1]?.seq ?? -1);
       const showFloor = floored && (from < 0 || hasSince);
+      const priorNote = !includeLocal && hasPriorLocal
+        ? " (your local transcript also holds earlier speech from prior visits — call catch_up {since: 0} to read back)"
+        : "";
       const floorHint = showFloor
         ? (fromLocal
           ? " (includes your local transcript from earlier visits — speech from before your first visit or while you were away isn't shown without the readChat permission)"
           : " (speech is arrival-only for you here — anything said before you arrived isn't shown without the readChat permission)")
         : "";
-      if (!said.length) return text(`nothing said since seq ${from}. You are up to seq ${ctx.cursor.caughtUpTo}.${floorHint}`);
+      if (!said.length) return text(`nothing said since seq ${from}. You are up to seq ${ctx.cursor.caughtUpTo}.${floorHint}${priorNote}`);
       const lines = said.map((m) => `[${m.seq}] ${m.who}: ${m.text}`);
       const toLogIndex = (s: number) => Math.max(0, Math.floor(s / 1000));
       const truncEnd = serverFirstSeq ?? said[0].seq;
       const whWindow = from >= 0 ? `{after: ${toLogIndex(from)}, before: ${toLogIndex(truncEnd)}}` : `{before: ${toLogIndex(truncEnd)}}`;
       const older = truncated ? `\n(older says between seq ${from} and ${truncEnd} were not read — more than 20,000 unread; world_history ${whWindow} reads them by raw #log index)` : "";
       const floorNote = showFloor ? `\n${floorHint.trim()}` : "";
-      return text(`${said.length} message(s) since seq ${from} (now at ${ag.lastSeq}):\n${lines.join("\n")}${older}${more ? "\n(more remain: call catch_up again)" : ""}${floorNote}`);
+      const priorLine = priorNote ? `\n${priorNote.trim()}` : "";
+      return text(`${said.length} message(s) since seq ${from} (now at ${ag.lastSeq}):\n${lines.join("\n")}${older}${more ? "\n(more remain: call catch_up again)" : ""}${floorNote}${priorLine}`);
 
   },
   create: async (ag, a, ctx, name) => {

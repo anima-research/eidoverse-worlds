@@ -188,6 +188,39 @@ export class ChatCache {
     };
   }
 
+  /** Scrub redacted stream seqs across ALL actor buckets for `worldId` and persist immediately (#546).
+   *  Ensures an operator's door-side transcript cache never retains a say after the operator redacts it. */
+  purgeSeqs(worldId: string | null | undefined, seqs: Iterable<number>): number {
+    if (typeof worldId !== "string" || !worldId) return 0;
+    const drop = new Set<number>();
+    for (const s of seqs) if (typeof s === "number" && Number.isSafeInteger(s) && s >= 0) drop.add(s);
+    if (!drop.size) return 0;
+    let removed = 0;
+    for (const [k, rows] of [...this.buckets.entries()]) {
+      let parsed: unknown = null;
+      try { parsed = JSON.parse(k); } catch { continue; }
+      if (!Array.isArray(parsed) || parsed[0] !== worldId) continue;
+      const kept: CachedSay[] = [];
+      for (const r of rows) {
+        if (drop.has(r.seq)) {
+          removed++;
+          this.totalBytes = Math.max(0, this.totalBytes - entryBytes(r));
+        } else {
+          kept.push(r);
+        }
+      }
+      if (kept.length !== rows.length) {
+        if (kept.length) this.buckets.set(k, kept);
+        else this.buckets.delete(k);
+      }
+    }
+    if (removed > 0) {
+      this.dirty = true;
+      this.flush();
+    }
+    return removed;
+  }
+
   private scheduleFlush(): void {
     if (!this.filePath) return;
     this.dirty = true;

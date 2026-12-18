@@ -11,6 +11,7 @@ import { txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/s
 import { LIMITS as SCRIPT_LIMITS } from "../shared/protocol/scriptrules.js";
 import { DISK } from "../shared/protocol/authority/ctx.js";
 import { clientSnapshotOf, spokenOf } from "../shared/protocol/replica.js";
+import { redactedBodies } from "../shared/protocol/fold.js";
 import { viewState, idOut } from "../shared/protocol/view.js";
 import { holdWire } from "../shared/grab.js";
 import { hear } from "../shared/chatwindow.js";
@@ -109,6 +110,12 @@ export class WorldLog {
       sayIsPrivate: (actor: string) => (this.host?.sayIsPrivate ? this.host.sayIsPrivate(actor) : false),
       bodyProfileOf: (actor: string) => (this.host?.bodyProfileOf ? this.host.bodyProfileOf(actor) : null),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.host?.clearIncomingReaches?.(target, from, limb) ?? null,
+      onAppend: (_seq: number, x: Any) => {
+        if (x?.kind === "redaction") {
+          const seqs = this.redactedSaySeqs();
+          if (seqs.length) this.host?.broadcast({ type: "redacted-says", seqs });
+        }
+      },
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });
     for (const a of this.live.actors()) this.actors.add(a);
@@ -396,6 +403,20 @@ export class WorldLog {
     this.poses[id] = settle(pose);
     try { replaceDurable(this.posesPath, JSON.stringify(this.poses)); } catch (err) { console.error(`[world:${this.name}] poses`, err); }
   }
+  /** Stream seqs (`rawSeq * 1000`) of every say whose body has been redacted in this world log (#546).
+   *  Carries only integer sequence numbers (never redacted content) so operator-side caches scrub redacted lines. */
+  redactedSaySeqs(): number[] {
+    const entries = this.live?.entries;
+    if (!Array.isArray(entries) || !entries.length) return [];
+    const bodies = redactedBodies(entries);
+    if (!bodies.size) return [];
+    const out: number[] = [];
+    for (const s of bodies) {
+      if (entries[s]?.kind === "say") out.push(s * 1000);
+    }
+    return out;
+  }
+
   info() { return { name: this.name, verbs: "send {type: 'request', id, verb, args}; reply {type: 'reply', id, …}" }; }
 }
 

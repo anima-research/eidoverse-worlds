@@ -375,7 +375,10 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     ag2.lastSeq = 4000;
     ag2.history = async () => ({ entries: [{ seq: 4000, ts: 400, actor: "Bea", verb: "say", args: { text: "visit2-live" } }], oldestSeq: 4000, hasMore: false, floored: true });
 
-    // Multi-page pagination across mixed local + server says (limit: 2 -> page1 [1000,2000] more, page2 [4000] done)
+    // I.M. catch (#546 R2): first omitted-since catch_up({}) of a new visit must open on THIS visit's speech (not oldest cached lines)
+    // and point at {since: 0} for prior-visit scrollback; explicit {since: 0} paginates mixed local + server says.
+    const ctxFirst = ctxOf(ag2);
+    const firstDefault = textOf(await handleTool(ctxFirst, "catch_up", {}));
     const ctxPag = ctxOf(ag2);
     const p1 = textOf(await handleTool(ctxPag, "catch_up", { since: 0, limit: 2 }));
     const p2 = textOf(await handleTool(ctxPag, "catch_up", { limit: 2 }));
@@ -385,6 +388,13 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     const cachedAfterPull = c2.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
     // NaN since falls back to cursor cleanly
     const nanRes = c2.readSince(W1, A1, Number.NaN, 10);
+
+    // Operator redaction scrub (#546 R2): purgeSeqs removes redacted says across all actors for worldId and persists to disk immediately
+    c2.record(W1, A2, { seq: 1000, ts: 100, who: "Bea", text: "visit1-bea" });
+    const purged = c2.purgeSeqs(W1, [1000]);
+    const cAfterPurge = new ChatCache(cachePath, { maxPerBucket: 50 });
+    const a1AfterPurge = cAfterPurge.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
+    const a2AfterPurge = cAfterPurge.readSince(W1, A2, 0, 10).said.map((s) => s.seq);
 
     // Isolation: world fork (W2) and other actor (A2) see zero cached lines from (W1, A1)
     const agFork: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl(), chatCache: c2 });
@@ -411,14 +421,16 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     const fail2 = cFail.flush(); // must STILL attempt write (dirty stayed true) and return false
 
     ok(flushed && modeOk
+      && firstDefault.includes("visit2-live") && !firstDefault.includes("visit1-bea") && /catch_up \{since: 0\}/.test(firstDefault) && ctxFirst.cursor.caughtUpTo === 4000
       && p1.includes("visit1-bea") && p1.includes("visit1-mine") && !p1.includes("visit2-live") && /more remain/.test(p1) && /local transcript from earlier visits/.test(p1)
       && p2.includes("visit2-live") && !/more remain/.test(p2) && ctxPag.cursor.caughtUpTo === 4000
       && sh2.says.some((s: any) => s.text === "visit1-mine") && shZero.says.length === 0 && shZero.truncated === true
       && JSON.stringify(cachedAfterPull) === "[1000,2000]" && nanRes.said.length === 0
-      && !cuFork.includes("visit1-bea") && !cuOther.includes("visit1-bea")
+      && purged === 2 && JSON.stringify(a1AfterPurge) === "[2000]" && a2AfterPurge.length === 0
+      && !cuFork.includes("visit1-mine") && !cuOther.includes("visit1-mine")
       && corruptEmpty && fail1 === false && fail2 === false,
-      "546 Phase 2 ChatCache persists (0600), paginates mixed local+server catch_up, handles limit=0/NaN/corrupt/failed-flush, never caches history pulls, and isolates (worldId, actorId)",
-      { flushed, modeOk, p1, p2, cursor: ctxPag.cursor.caughtUpTo, shZero, cachedAfterPull, corruptEmpty, fail1, fail2 });
+      "546 Phase 2 ChatCache persists (0600), opens first catch_up({}) on this visit, paginates explicit since, scrubs redactions on disk, handles limit=0/NaN/corrupt/failed-flush, and isolates (worldId, actorId)",
+      { flushed, modeOk, firstDefault, p1, p2, cursor: ctxPag.cursor.caughtUpTo, shZero, cachedAfterPull, purged, a1AfterPurge, a2AfterPurge, corruptEmpty, fail1, fail2 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

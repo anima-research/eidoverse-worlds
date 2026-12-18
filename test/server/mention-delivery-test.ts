@@ -162,9 +162,10 @@ try {
     && !visitorDefault.includes("sequence-full-marker") && !visitorDefault.includes("sequence-short-marker")
     && !visitorRevisit.includes("sequence-full-marker") && !visitorRevisit.includes("sequence-short-marker"),
     visitorRevisit.slice(0, 300));
-  check("#546 local transcript preserves both own and heard says from earlier visits across revisit without leaking away speech",
-    visitorRevisit.includes("history-name-marker") && visitorRevisit.includes("enrolled-name-annex"),
-    visitorRevisit.slice(0, 300));
+  check("#546 first omitted-since catch_up({}) does not dump prior-visit cache, while explicit {since: 0} restores both own and heard Visit 1 says without away speech",
+    !visitorDefault.includes("history-name-marker") && visitorDefault.includes("catch_up {since: 0}")
+    && visitorRevisit.includes("history-name-marker") && visitorRevisit.includes("enrolled-name-annex"),
+    { visitorDefault: visitorDefault.slice(0, 260), visitorRevisit: visitorRevisit.slice(0, 260) });
 
   await listener.close();
   await visitor.say("@Listener absent-author-marker");

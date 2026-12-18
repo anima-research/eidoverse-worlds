@@ -116,8 +116,26 @@ export function setLocalChatStore(store) {
   localWritePromise = Promise.resolve();
 }
 
-/** Resolves once any in-flight local transcript hydration and queued appends finish (deterministic test seam). */
+/** Resolves once any in-flight local transcript hydration and queued appends/purges finish (deterministic test seam). */
 export function waitForLocalChat() { return Promise.all([localHydratePromise, localWritePromise]); }
+
+/** Scrub redacted says from the active DOM and local IndexedDB/memory store (#546). */
+export function purgeLocalSays(worldId, seqs) {
+  if (!worldId || !Array.isArray(seqs) || !seqs.length) return;
+  const drop = new Set(seqs.filter((s) => typeof s === 'number' && Number.isSafeInteger(s) && s >= 0));
+  if (!drop.size) return;
+  if (localScope?.worldId === worldId && logEl) {
+    for (const s of drop) renderedSeqs.delete(s);
+    for (const row of [...logEl.children]) {
+      const rSeqs = seqsOf(row);
+      if (rSeqs.some((s) => drop.has(s))) row.remove();
+    }
+  }
+  localWritePromise = localWritePromise
+    .then(() => localStore.purgeSeqs?.(worldId, [...drop]))
+    .catch(() => {});
+}
+bus.on('redacted-says', ({ worldId, seqs } = {}) => purgeLocalSays(worldId, seqs));
 
 function persistLocalSay(who, text, meta) {
   if (!localScope || !who || who === '*') return;
@@ -283,6 +301,8 @@ const FLOORED_LOCAL_NOTE = 'Earlier speech from before your visits or while away
 
 async function hydrateLocalChat(worldId, actorId, gen, { floored = false, serverTotal = null } = {}) {
   if (!logEl) return;
+  await localWritePromise;
+  if (gen !== localGen || !logEl) return;
   let page;
   try {
     page = await localStore.readPage(worldId, actorId, { before: Infinity, limit: 40 });

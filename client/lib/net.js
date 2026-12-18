@@ -893,6 +893,11 @@ async function handle(msg, at) {
       net.modMuted = msg.muted && typeof msg.muted === 'object' ? msg.muted : {};
       bus.emit('roster');
       break;
+    case 'redacted-says':
+      if (onSnapshot._worldId && Array.isArray(msg.seqs) && msg.seqs.length) {
+        bus.emit('redacted-says', { worldId: onSnapshot._worldId, seqs: msg.seqs });
+      }
+      break;
 
     case 'notice':
       toast(String(msg.text ?? ''), 'warn', 20000);
@@ -945,7 +950,7 @@ async function onSnapshot(msg) {
   } else if (msg.renameRefused) { CONFIG.name = msg.you; localStorage.setItem('ew-name', msg.you);
     try { const u = new URL(location.href); if (u.searchParams.has('name')) { u.searchParams.set('name', msg.you); history.replaceState(null, '', u); } } catch { } }
   const nextWorldId = typeof msg.world === 'string' ? msg.world : null;
-  const nextActorId = typeof msg.actor === 'string' ? msg.actor : null;
+  const nextActorId = !msg.guest && typeof msg.actor === 'string' ? msg.actor : null;
   const scopeSwitched = (onSnapshot._worldId !== undefined && onSnapshot._worldId !== nextWorldId)
     || (onSnapshot._actorId !== undefined && onSnapshot._actorId !== nextActorId);
   onSnapshot._worldId = nextWorldId;
@@ -995,6 +1000,9 @@ async function onSnapshot(msg) {
   rememberWorld();
   forgetEmptyWorld();
 
+  if (nextWorldId && Array.isArray(msg.redactedSays) && msg.redactedSays.length) {
+    bus.emit('redacted-says', { worldId: nextWorldId, seqs: msg.redactedSays });
+  }
   const rc = msg.chat?.recentChat ?? [];
   noteHistoryContext({
     total: msg.chat?.chatTotal ?? null,
@@ -1002,8 +1010,8 @@ async function onSnapshot(msg) {
     shown: rc.length,
     spanMs: rc.length > 1 ? rc[rc.length - 1].ts - rc[0].ts : null,
     rejoin,
-    worldId: msg.world ?? null,
-    actorId: msg.actor ?? null,
+    worldId: nextWorldId,
+    actorId: nextActorId,
   });
 
   const initialPending = pending(P.FAR);

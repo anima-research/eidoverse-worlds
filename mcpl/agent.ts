@@ -658,6 +658,11 @@ export class WorldAgent {
           case "your-rights":
             if (msg.rights) this.flying.acceptEffectiveRights(msg.rights, "world");
             break;
+          case "redacted-says":
+            if (this.snapshot?.world && Array.isArray((msg as any).seqs) && (msg as any).seqs.length) {
+              this.purgeRedactedSays(this.snapshot.world, (msg as any).seqs);
+            }
+            break;
           case "snapshot":
             this.briefing = null;
             {
@@ -672,6 +677,9 @@ export class WorldAgent {
               }
               this.snapshot = msg.state ? { dialect: msg.dialect, v: msg.v, world: msg.world, name: msg.name, seq: msg.seq } : null;
               this.actorId = nextActor;
+              if (nextWorld && Array.isArray((msg as any).redactedSays) && (msg as any).redactedSays.length) {
+                this.purgeRedactedSays(nextWorld, (msg as any).redactedSays);
+              }
             }
             this.requires = Array.isArray(msg.requires) ? msg.requires : [];   // the features this world declares
             // Our surface generation, issued by the server on acceptance —
@@ -2666,9 +2674,18 @@ export class WorldAgent {
   ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }) { return this.senses.ping(p); }
   takePings() { return this.senses.takePings(); }
   skipInboxThrough(seq: number) { return this.senses.skipInboxThrough(seq); }
+  private purgeRedactedSays(worldId: string, seqs: number[]) {
+    this.chatCache?.purgeSeqs(worldId, seqs);
+    const drop = new Set(seqs);
+    for (let i = this.inbox.length - 1; i >= 0; i--) {
+      const m = this.inbox[i];
+      if (m.kind === "say" && typeof m.seq === "number" && drop.has(m.seq)) this.inbox.splice(i, 1);
+    }
+  }
+
   sayHistory(limit: number) { return this.senses.sayHistory(limit); }
   missedSince(...a: Parameters<AgentSenses["missedSince"]>) { return this.senses.missedSince(...a); }
-  firstSaidSince(seq: number, limit: number) { return this.senses.firstSaidSince(seq, limit); }
+  firstSaidSince(...a: Parameters<AgentSenses["firstSaidSince"]>) { return this.senses.firstSaidSince(...a); }
   myPlace(...a: Parameters<AgentSenses["myPlace"]>) { return this.senses.myPlace(...a); }
   look(...a: Parameters<AgentSenses["look"]>) { return this.senses.look(...a); }
 }
