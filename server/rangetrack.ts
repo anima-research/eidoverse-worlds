@@ -5,7 +5,6 @@
 // actively dragged victims, and authority-approved moves/teleports/respawns/seats.
 import { TRACK, bodyScale, tokensAfter, volumeFactor } from "../shared/mover.js";
 import { VOLUME_MODES, physicsVolumesOf, speedFactorAt } from "../shared/zone.js";
-import { DEFAULT_CONFIG as FLIGHT_DEFAULTS } from "../shared/flight.js";
 import { driveOf, SLACK as DRIVE_SLACK } from "../shared/drive.js";
 import { atASpawn, spawnsOf } from "../shared/spawn.js";
 import { DRAG_SILENCE_MS, bodyBreakOf } from "../shared/protocol/physconst.js";
@@ -34,6 +33,8 @@ export type RangeTrack = {
 };
 
 const FLIGHT_CLIPS = new Set(["fly", "soar"]);
+/** Matches shared/flight.js DEFAULT_CONFIG.polar.maxSpeed without importing flight into server/ (flight-test invariant). */
+const FLIGHT_MAX_SPEED = 15;
 const AUTH_PERMIT_MS = 10_000;
 const FALL_SPEED = 45;
 const FALL_CAP = 10;
@@ -281,8 +282,8 @@ export function stepRangeTrack(c: Client, pose: { p?: unknown; scale?: unknown; 
 
   const clip = typeof pose.clip === "string" ? pose.clip : "";
   if (FLIGHT_CLIPS.has(clip) && mayFly(c)) {
-    const flySpeed = Math.max(TRACK.speed * baseK, FLIGHT_DEFAULTS.polar.maxSpeed * Math.max(1, fac));
-    const flyCap = Math.max(TRACK.cap * baseK, FLIGHT_DEFAULTS.polar.maxSpeed * 0.5 * Math.max(1, fac));
+    const flySpeed = Math.max(TRACK.speed * baseK, FLIGHT_MAX_SPEED * Math.max(1, fac));
+    const flyCap = Math.max(TRACK.cap * baseK, FLIGHT_MAX_SPEED * 0.5 * Math.max(1, fac));
     avail = Math.max(avail, Math.min(flyCap, rt.tokens + flySpeed * dt / 1000));
   }
 
