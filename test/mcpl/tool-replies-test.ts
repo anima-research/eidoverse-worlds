@@ -355,20 +355,21 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const dir = mkdtempSync(join(tmpdir(), "eido-chatcache-"));
-  const cachePath = join(dir, "chat-cache.json");
+  const cacheDir = join(dir, "chat-cache");
   const W1 = "sha256:w-one", W2 = "sha256:w-fork", A1 = "u-aaaaaaaaaaaaaaaaaaaa", A2 = "u-bbbbbbbbbbbbbbbbbbbb";
   try {
-    const c1 = new ChatCache(cachePath, { maxPerBucket: 50 });
+    const c1 = new ChatCache(cacheDir, { maxPerBucket: 50 });
     const ag1: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl(), chatCache: c1 });
     ag1.snapshot = { dialect: "eidoverse", v: 2, world: W1, name: "w", seq: 10 };
     ag1.actorId = A1;
     ag1.senses.hearSay({ seq: 1000, ts: 100, actor: "Bea", verb: "say", args: { text: "visit1-bea" } }, true);
     ag1.senses.hearSay({ seq: 2000, ts: 200, actor: "me", verb: "say", args: { text: "visit1-mine" } }, true);
     const flushed = c1.flush();
-    const modeOk = process.platform === "win32" || (statSync(cachePath).mode & 0o777) === 0o600;
+    const a1File = join(cacheDir, `${A1}.jsonl`);
+    const modeOk = process.platform === "win32" || (statSync(a1File).mode & 0o777) === 0o600;
 
     // Reopen cache from disk in a fresh WorldAgent (Visit 2 after restart/travel; seq 3000 happened while away)
-    const c2 = new ChatCache(cachePath, { maxPerBucket: 50 });
+    const c2 = new ChatCache(cacheDir, { maxPerBucket: 50 });
     const ag2: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl(), chatCache: c2 });
     ag2.snapshot = { dialect: "eidoverse", v: 2, world: W1, name: "w", seq: 40 };
     ag2.actorId = A1;
@@ -389,10 +390,11 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     // NaN since falls back to cursor cleanly
     const nanRes = c2.readSince(W1, A1, Number.NaN, 10);
 
-    // Operator redaction scrub (#546 R2): purgeSeqs removes redacted says across all actors for worldId and persists to disk immediately
+    // Operator redaction scrub (#546 R2/R3): purgeSeqs removes redacted says across all actor files for worldId and rewrites atomically
     c2.record(W1, A2, { seq: 1000, ts: 100, who: "Bea", text: "visit1-bea" });
+    c2.flush();
     const purged = c2.purgeSeqs(W1, [1000]);
-    const cAfterPurge = new ChatCache(cachePath, { maxPerBucket: 50 });
+    const cAfterPurge = new ChatCache(cacheDir, { maxPerBucket: 50 });
     const a1AfterPurge = cAfterPurge.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
     const a2AfterPurge = cAfterPurge.readSince(W1, A2, 0, 10).said.map((s) => s.seq);
 
@@ -409,16 +411,20 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     agOther.history = async () => ({ entries: [], oldestSeq: null, hasMore: false, floored: true });
     const cuOther = textOf(await handleTool(ctxOf(agOther), "catch_up", { since: 0 }));
 
-    // Corrupt file recovery + failed flush keeps dirty=true so next flush retries
-    const corruptPath = join(dir, "corrupt.json");
-    writeFileSync(corruptPath, "{broken");
-    const cCorrupt = new ChatCache(corruptPath);
+    // Corrupt JSONL recovery + failed flush keeps pending lines so next flush retries
+    const corruptDir = join(dir, "corrupt-dir");
+    const cSeed = new ChatCache(corruptDir);
+    cSeed.record(W1, A1, { seq: 1000, ts: 1, who: "Bea", text: "ok" });
+    cSeed.flush();
+    writeFileSync(join(corruptDir, `${A1}.jsonl`), "{broken\n");
+    const cCorrupt = new ChatCache(corruptDir);
     const corruptEmpty = cCorrupt.recent(W1, A1, 5).says.length === 0;
-    const badPath = join(dir, "no-such-dir", "cache.json");
-    const cFail = new ChatCache(badPath);
+    const blockingFile = join(dir, "not-a-dir");
+    writeFileSync(blockingFile, "x");
+    const cFail = new ChatCache(join(blockingFile, "sub"));
     cFail.record(W1, A1, { seq: 1000, ts: 1, who: "Bea", text: "hi" });
     const fail1 = cFail.flush();
-    const fail2 = cFail.flush(); // must STILL attempt write (dirty stayed true) and return false
+    const fail2 = cFail.flush(); // must STILL attempt write (pending retained) and return false
 
     ok(flushed && modeOk
       && firstDefault.includes("visit2-live") && !firstDefault.includes("visit1-bea") && /catch_up \{since: 0\}/.test(firstDefault) && ctxFirst.cursor.caughtUpTo === 4000

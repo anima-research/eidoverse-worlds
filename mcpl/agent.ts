@@ -669,7 +669,7 @@ export class WorldAgent {
               const prevWorld = this.snapshot?.world ?? null;
               const prevActor = this.actorId;
               const nextWorld = msg.state && typeof msg.world === "string" ? msg.world : null;
-              const nextActor = typeof msg.actor === "string" && msg.actor ? msg.actor : null;
+              const nextActor = (msg as any).guest !== true && typeof msg.actor === "string" && msg.actor ? msg.actor : null;
               if ((prevWorld && nextWorld && prevWorld !== nextWorld) || (prevActor && nextActor && prevActor !== nextActor)) {
                 this.inbox.length = 0;
                 this.senses.resetScope();

@@ -1,5 +1,3 @@
 state.json
-chat-cache.json
-chat-cache.json.tmp
-chat-cache.json.*.tmp
+chat-cache/
 tokens.json

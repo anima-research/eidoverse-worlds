@@ -51,8 +51,8 @@ function readTokens(): Record<string, Auth> {
 
 const STATE_PATH = process.env.MCPL_STATE ?? fileURLToPath(new URL("./state.json", import.meta.url));
 const STATE_TMP = STATE_PATH + ".tmp";
-const CHAT_LOG_PATH = process.env.MCPL_CHAT_LOG ?? join(dirname(STATE_PATH), "chat-cache.json");
-const chatCache = new ChatCache(CHAT_LOG_PATH);
+const CHAT_CACHE_DIR = process.env.MCPL_CHAT_DIR ?? join(dirname(STATE_PATH), "chat-cache");
+const chatCache = new ChatCache(CHAT_CACHE_DIR);
 try { rmSync(STATE_TMP, { force: true }); } catch (e) { console.error("[mcpl] stale state tmp not removable:", (e as Error).message); }
 const _state: Record<string, unknown> = (() => {
   try { if (existsSync(STATE_PATH)) return JSON.parse(readFileSync(STATE_PATH, "utf8")); } catch { }
