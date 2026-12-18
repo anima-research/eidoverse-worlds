@@ -924,7 +924,8 @@ async function onSnapshot(msg) {
     toast(`you're appearing as “${msg.you}”`, 'info', 8000);
   } else if (msg.renameRefused) { CONFIG.name = msg.you; localStorage.setItem('ew-name', msg.you);
     try { const u = new URL(location.href); if (u.searchParams.has('name')) { u.searchParams.set('name', msg.you); history.replaceState(null, '', u); } } catch { } }
-  if (lastSeq >= 0) void resyncChatAfter(lastSeq);
+  const rejoin = lastSeq >= 0;
+  if (rejoin) void resyncChatAfter(lastSeq);
   if (typeof msg.throughSeq === 'number' && msg.throughSeq > lastSeq) lastSeq = msg.throughSeq;
   bus.emit('net', net);
   bus.emit('participant-sessions', msg.present ?? []);
@@ -973,6 +974,7 @@ async function onSnapshot(msg) {
     floored: msg.chat?.floored === true,
     shown: rc.length,
     spanMs: rc.length > 1 ? rc[rc.length - 1].ts - rc[0].ts : null,
+    rejoin,
   });
 
   const initialPending = pending(P.FAR);

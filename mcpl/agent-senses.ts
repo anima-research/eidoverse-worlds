@@ -417,14 +417,15 @@ export class AgentSenses {
     return { said: entries.map((e) => ({ ts: e.ts, who: e.actor, text: e.args?.text ?? "", seq: e.seq })), ...(failed ? { failed } : {}) };
   }
   /** The OLDEST `limit` says after `seq`, and whether more follow: the log pages newest-first, so page back to `seq`. */
-  async firstSaidSince(seq: number, limit: number): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; failed?: boolean; truncated?: boolean }> {
-    let all: any[] = [], before: number | undefined, n = 0;
+  async firstSaidSince(seq: number, limit: number): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; floored?: boolean; failed?: boolean; truncated?: boolean }> {
+    let all: any[] = [], before: number | undefined, n = 0, floored = false;
     for (; n < 100; n++) {
       const r = await this.a.history({ after: seq, ...(before != null ? { before } : {}), limit: 200, verbs: ["say"] });
       if (r.failed) return { said: [], more: true, failed: true };
+      if (r.floored) floored = true;
       all = [...r.entries, ...all]; if (!r.hasMore || !r.entries.length || r.oldestSeq == null) break; before = r.oldestSeq;
     }
-    return { said: all.slice(0, limit).map((e) => ({ ts: e.ts, who: e.actor, text: e.args?.text ?? "", seq: e.seq })), more: all.length > limit, ...(n === 100 ? { truncated: true } : {}) };
+    return { said: all.slice(0, limit).map((e) => ({ ts: e.ts, who: e.actor, text: e.args?.text ?? "", seq: e.seq })), more: all.length > limit, ...(floored ? { floored: true } : {}), ...(n === 100 ? { truncated: true } : {}) };
   }
 
   private bearing(dx: number, dz: number): string {

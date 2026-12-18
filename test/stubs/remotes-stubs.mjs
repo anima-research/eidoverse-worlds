@@ -53,7 +53,8 @@ export const parentIdOf = () => null;
 export const chatLines = [];   // what net.js handed the chat: [who, text, kind, opts]
 export const logChat = (...a) => { chatLines.push(a); };
 export const noteTyping = () => {};
-export const noteHistoryContext = () => {};
+export const historyContextCalls = [];
+export const noteHistoryContext = (opts) => { historyContextCalls.push(opts); };
 export const resyncCalls = [];   // chat-resync-wire-test reads what net.js asked for
 export const resyncChatAfter = async (seq) => { resyncCalls.push(seq); };
 export const moderatorHeader = (w) => `From a moderator of world ‹${w}›, not from Eidoverse`;

@@ -30,14 +30,14 @@ const snapshot = (throughSeq: number, entries: any[]) => ({ type: "snapshot", yo
 
 console.log("a re-join's snapshot resyncs chat from the last delivered seq");
 await _dispatch(snapshot(100, [say(101), say(102)]));
-check("the first snapshot resyncs nothing", stubs.resyncCalls.length === 0, JSON.stringify(stubs.resyncCalls));
+check("the first snapshot resyncs nothing", stubs.resyncCalls.length === 0 && stubs.historyContextCalls.at(-1)?.rejoin === false, JSON.stringify({ resync: stubs.resyncCalls, ctx: stubs.historyContextCalls }));
 // (ported 10-17) this client folds the log stream itself ({type: "log", entries} through its replica, which needs an
 // adopted cut these stubs don't build), so the live says between the two joins aren't fed here; what this pins is the
 // call site: lastSeq — in the chat's numbering, seq × 1000, as the snapshot's throughSeq is — is what the resync asks
 // from, read before the new snapshot moves it on
 // the socket drops; 30 more entries happen; the re-join's snapshot is past them
 await _dispatch(snapshot(130, [say(131), say(132)]));
-check("the second snapshot resyncs once", stubs.resyncCalls.length === 1, JSON.stringify(stubs.resyncCalls));
+check("the second snapshot resyncs once", stubs.resyncCalls.length === 1 && stubs.historyContextCalls.at(-1)?.rejoin === true, JSON.stringify({ resync: stubs.resyncCalls, ctx: stubs.historyContextCalls }));
 check("…from the last seq the old socket had (in the chat's numbering, unscaled)", stubs.resyncCalls[0] === 100, `${stubs.resyncCalls[0]}`);
 await _dispatch(snapshot(140, []));
 check("a third resyncs from the second's", stubs.resyncCalls[1] === 130, JSON.stringify(stubs.resyncCalls));

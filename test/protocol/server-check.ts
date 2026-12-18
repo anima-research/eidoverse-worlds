@@ -739,9 +739,10 @@ srv.proc.kill();
     ok(got.length === 0 && unf.entries.length === 0, "SH4 a non-admin's history page (filtered by say, or not) holds no line said before it arrived", [got.length, unf.entries.length, got.slice(0, 2)]);
     ok(last.floored === true && !last.hasMore, "SH4b …and its last page is marked floored: the walk stopped at its arrival, not at the log's beginning (G3-028)", [last.floored, last.hasMore]); }
   { const hb = await bob.req("history", { verbs: ["say"], limit: 200 }); const ha = await r.req("history", { verbs: ["say"], limit: 200 });
-    const hbAll = await bob.req("history", { limit: 200 });
-    ok(hb.ok && (hb.entries ?? []).length === 0 && !(hbAll.entries ?? []).some((e: any) => e.kind === "say") && (ha.entries ?? []).filter((e: any) => e.kind === "say").length === Math.min(200, N0 + lines),
-      "SH5 the authority's history request: a non-admin reads no say body from before it arrived (by verbs or not); the owner reads them all", [(hb.entries ?? []).length, (hbAll.entries ?? []).filter((e: any) => e.kind === "say").length, (ha.entries ?? []).length]); }
+    const hbAll = await bob.req("history", { limit: 200 }); const hbSet = await bob.req("history", { verbs: ["set"], limit: 200 });
+    ok(hb.ok && (hb.entries ?? []).length === 0 && !(hbAll.entries ?? []).some((e: any) => e.kind === "say") && (ha.entries ?? []).filter((e: any) => e.kind === "say").length === Math.min(200, N0 + lines)
+      && hb.floored === true && hbAll.floored === true && hbSet.floored !== true && ha.floored !== true,
+      "SH5 the authority's history request: a non-admin reads no say body from before it arrived (by verbs or not) and gets floored: true when says are in scope; the owner reads them all without floored", [(hb.entries ?? []).length, (hbAll.entries ?? []).filter((e: any) => e.kind === "say").length, (ha.entries ?? []).length, hb.floored, hbAll.floored, hbSet.floored, ha.floored]); }
   ok((await r.req("say", { text: "after bob came" })).ok, "SH6 (Ann speaks once Bob is here)");
   const heardLive = await tryUntil("Bob is sent Ann's line", () => bob.of("log").some((m: any) => (m.entries ?? []).some((e: any) => e.kind === "say" && e.body?.text === "after bob came")), { ms: 3000, step: 50 });   // G6-123: asserted below
   { const { got } = await all(bob); const hb = await bob.req("history", { verbs: ["say"] });
