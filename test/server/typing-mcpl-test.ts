@@ -69,6 +69,7 @@ try {
   const host = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=typing-test-token`);
   // each response the door sends, by request id
   const responses = new Map<number, any>(), answeredAt = new Map<number, number>();
+  let doorRegistered = false, initDone = false;
   const rpc = (obj: any) => host.send(JSON.stringify(obj));
   await new Promise<void>((res, rej) => {
     const t = setTimeout(() => rej(new Error("mcpl init timeout")), 6000);
@@ -76,13 +77,22 @@ try {
       params: { protocolVersion: "2024-11-05", capabilities: { experimental: { mcpl: {} } }, clientInfo: { name: "test", version: "0" } } });
     host.onmessage = (ev) => {
       const m = JSON.parse(String(ev.data));
-      if (m.id !== undefined && ("result" in m || "error" in m)) { responses.set(m.id, m); answeredAt.set(m.id, performance.now()); }
-      if (m.id === 1) { rpc({ jsonrpc: "2.0", method: "notifications/initialized" }); clearTimeout(t); res(); }
+      if (m.method === "channels/register") {
+        doorRegistered = true;
+        if (m.id !== undefined) rpc({ jsonrpc: "2.0", id: m.id, result: {} });
+      }
+      if (m.id !== undefined && ("result" in m || "error" in m)) {
+        responses.set(m.id, m); answeredAt.set(m.id, performance.now());
+        if (!initDone && m.id === 1) { initDone = true; rpc({ jsonrpc: "2.0", method: "notifications/initialized" }); clearTimeout(t); res(); }
+      }
     };
   });
 
-  // the agent's body joins the world: wait until the watcher sees it arrive
-  await until("the agent's body arrives in the world", () => seen.some((m) => m.type === "arrive" && m.id === "claude"), { ms: 15000 });
+  // the agent's body joins the world: wait until BOTH the watcher sees it arrive AND the MCPL door has registered its
+  // channel (which runs only after onWorldAttached sets this.attached = true — waiting on watcher's arrive alone raced
+  // slow Windows runs where arrive landed before claude's snapshot attached the door, dropping the first channels/typing)
+  await until("the agent's body arrives and the door registers its channel",
+    () => doorRegistered && seen.some((m) => m.type === "arrive" && m.id === "claude"), { ms: 15000 });
 
   const typingSeen = () => seen.filter((m) => m.type === "typing" && m.id === "claude").length;
   // chat is the log stream's say entries (opaque actors, named by the stream: harness.ts saysIn)

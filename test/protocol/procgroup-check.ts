@@ -18,7 +18,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
 import * as PG from "../gate/procgroup.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { tryUntil, pause } from "../gate/wait.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -814,6 +814,59 @@ await new Promise(() => {});
   if (!gone) { try { fs.chmodSync(roSub, 0o700); fs.rmSync(roRoot, { recursive: true, force: true }); } catch { /* best effort */ } }
   check("PG53 removeScratch removes a read-only subdir (POSIX) or transiently busy dir (Windows)",
     removed && gone, { removed, gone });
+}
+
+{ // PG54 (reapAtExit Chromium helper race, #541 Ubuntu shard 4): on POSIX a browser's helper grandchild outlives a plain
+  // child.kill('SIGKILL') and can write back into the profile dir after rmSync finishes. reapAtExit must kill the child's
+  // entire descendant tree and wait for every killed process to exit before removing the profile.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg54-"));
+  const profile = path.join(tmp, "profile");
+  fs.mkdirSync(profile);
+  const chromeUrl = new URL("../gate/chrome.ts", import.meta.url).href;
+  const helperFile = path.join(tmp, "helper.js");
+  const parentFile = path.join(tmp, "parent.js");
+  const probeFile = path.join(tmp, "probe.ts");
+  const readyFile = path.join(tmp, "ready.json");
+  // Helper simulates a Chromium GPU/storage subprocess that writes into `profile` 180 ms after the probe exits if still alive.
+  fs.writeFileSync(helperFile, `const fs = require("node:fs"), path = require("node:path");
+const profile = process.argv[2], ready = process.argv[3];
+fs.writeFileSync(ready + ".tmp", JSON.stringify({ helperPid: process.pid }));
+fs.renameSync(ready + ".tmp", ready);
+setTimeout(() => { try { fs.mkdirSync(profile, { recursive: true }); fs.writeFileSync(path.join(profile, "late.txt"), "recreated"); } catch {} }, 180);
+setTimeout(() => process.exit(0), 30_000);
+`);
+  fs.writeFileSync(parentFile, `const { spawn } = require("node:child_process");
+spawn(process.execPath, [process.argv[2], process.argv[3], process.argv[4]], { stdio: "ignore", windowsHide: true });
+setTimeout(() => process.exit(0), 30_000);
+`);
+  const waitUrl = new URL("../gate/wait.ts", import.meta.url).href;
+  fs.writeFileSync(probeFile, `import { spawn } from "node:child_process"; import fs from "node:fs";
+import { reapAtExit } from ${JSON.stringify(chromeUrl)};
+import { tryUntil } from ${JSON.stringify(waitUrl)};
+const child = spawn(process.execPath, [${JSON.stringify(parentFile)}, ${JSON.stringify(helperFile)}, ${JSON.stringify(profile)}, ${JSON.stringify(readyFile)}], { stdio: "ignore", windowsHide: true });
+reapAtExit(child, ${JSON.stringify(profile)});
+await tryUntil("helper writes ready file", () => fs.existsSync(${JSON.stringify(readyFile)}), { ms: 10_000, step: 20 });
+process.exit(0);
+`);
+  let helperPid = 0, profileLeft = true, helperAlive = true, exitCode = -1;
+  try {
+    const r = spawnSync(process.execPath, [probeFile], { encoding: "utf8", timeout: 30_000, windowsHide: true, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+    exitCode = r.status ?? -1;
+    try { helperPid = JSON.parse(fs.readFileSync(readyFile, "utf8")).helperPid || 0; } catch {}
+    // Give any surviving helper past its 180 ms timer to recreate the profile
+    await pause("surviving helper would recreate profile within 180 ms", 320);
+    profileLeft = fs.existsSync(profile);
+    helperAlive = helperPid > 0 && processTable().some((r) => r.pid === helperPid && !r.zombie);
+    if (helperAlive) {
+      if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(helperPid), "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 });
+      else try { process.kill(helperPid, "SIGKILL"); } catch {}
+    }
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
+  check("PG54 reapAtExit kills descendant helper processes before removing the profile so no surviving helper recreates it",
+    exitCode === 0 && helperPid > 0 && !helperAlive && !profileLeft,
+    { exitCode, helperPid, helperAlive, profileLeft });
 }
 
 done();
