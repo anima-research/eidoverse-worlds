@@ -285,6 +285,7 @@ bus.on('key', (e) => {
     if (climbing()) { cancelClimb(); e.worldHandled = true; }
     else if (startClimb(myState.pos)) { e.worldHandled = true; flashHint(`climbing — ${keyLabel('body:use')} to let go`); }
   }
+  if (workspaceNow?.()) return;
   BODY_KEYS.find((k) => commandIs(e, k.id))?.run();
 });
 
@@ -330,8 +331,8 @@ canvas.addEventListener('mousedown', (e) => {
 bus.on('edit-bare-press', () => { dragging = true; dragBtn = 0; dragMode = 'orbit'; });
 addEventListener('keyup', (e) => { if (e.key === 'Alt' && buildingNow()) e.preventDefault(); });   // keys: editCamera — a bare Alt release would focus the browser's menu bar mid-edit
 canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });   // no autoscroll / paste on a middle press
-let buildingNow = () => false;
-export function setBuildingProbe(fn) { buildingNow = fn; }
+let buildingNow = () => false, workspaceNow = () => false;
+export function setBuildingProbe(fn, ws = fn) { buildingNow = fn; workspaceNow = ws; }
 addEventListener('mouseup', () => { dragging = false; });
 // ---- mouselook --------------------------------------------------------------
 // The canvas captures the pointer, looking is free, Esc hands the cursor back; drag-orbit stays as the fallback and

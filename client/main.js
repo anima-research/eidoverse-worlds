@@ -180,7 +180,7 @@ initDock([
     id: 'edit', label: '🔧', icon: 'wrench', last: true,
     action: toggleBuildMode,
     active: () => isWorkspaceOpen(),
-    title: (on) => (on ? (isBuilding() ? 'leave builder mode (B)' : 'leave read-only inspector (B)') : (hasBuildRights() ? 'builder mode (B)' : 'read-only inspector (B)')),
+    title: (on) => (on ? 'leave builder mode (B)' : 'builder mode (B)'),
     gate: () => editSurface() && maySee(),
     deadWhy: () => (editSurface() ? null : ' — inspector is for a desktop or tablet'),
   },
@@ -340,7 +340,7 @@ const MAIN_KEYS = [
   { id: 'key:help', title: 'help — keys and controls', keywords: ['?', 'keys', 'controls', 'how'], group: 'view',
     guard: () => !isBuilding(), run: () => toggleHelp() },
   { id: 'panel:edit', run: () => toggleBuildMode() },
-  { id: 'key:photo', title: 'photo mode (free camera)', keywords: ['camera', 'picture'], group: 'view', guard: () => !isBuilding(), run: () => (helmHull() && !photoMode ? flashHint('photo mode needs the controls: get up from the helm first', 4000) : togglePhotoMode()) },
+  { id: 'key:photo', title: 'photo mode (free camera)', keywords: ['camera', 'picture'], group: 'view', guard: () => !isWorkspaceOpen(), run: () => (helmHull() && !photoMode ? flashHint('photo mode needs the controls: get up from the helm first', 4000) : togglePhotoMode()) },
   { id: 'key:hidehud', title: 'hide the HUD', keywords: ['interface', 'clean', 'photo'], group: 'view', icon: 'eye-slash',
     prevent: true, run: () => document.body.classList.toggle('photo') },
   { id: 'key:screenshot', title: 'save a screenshot', keywords: ['picture', 'capture'], group: 'view', prevent: true, run: () => saveScreenshot() },
@@ -348,7 +348,7 @@ const MAIN_KEYS = [
   { id: 'key:people', title: 'people here', keywords: ['who', 'present', 'roster', 'us'], group: 'panels', icon: 'users',
     plain: true, guard: () => !isBuilding(), run: () => togglePeopleHere() },   // plain: Ctrl+U is the browser's view-source
   { id: 'body:limp', title: 'go limp / get up', keywords: ['ragdoll', 'fall', 'flop'], group: 'body',
-    guard: () => !isBuilding(), run: () => (isDowned() ? getUp() : goLimp()) },
+    guard: () => !isWorkspaceOpen(), run: () => (isDowned() ? getUp() : goLimp()) },
 ];
 for (const { guard, prevent, plain, ...a } of MAIN_KEYS) registerAction(a.title ? { ...a, key: keyLabel(a.id) } : { id: a.id, key: keyLabel(a.id) });
 registerAction({ id: 'panel:chat', key: keyLabel('panel:chat') });

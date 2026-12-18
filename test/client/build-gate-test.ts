@@ -217,5 +217,48 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
     `yOntoNew=${yOntoNew} (want 0.8), sameSurf=(${xSameSurf},${ySameSurf}) (want 0.5,0.75)`);
 }
 
+// #547 R3: basic builder mode drops "read-only view" and never silently no-ops on disallowed actions
+{
+  const Edits = await import('../../client/lib/edit/writes.js');
+  const Sel = await import('../../client/lib/edit/selection.js');
+  asRole('basic');
+  const hEnter = stub.hints.length;
+  build.setReadOnlyMode(true);
+  const enterMsg = stub.hints.slice(hEnter).join(' ');
+  check('#547 R3 entering basic builder mode says builder mode (never "read-only view")',
+    /builder mode/.test(enterMsg) && !/read-only/i.test(enterMsg), enterMsg);
+  // writes.showRefusal uses NO_BUILD_RIGHTS for non-builder build-rights refusals, keeps plain() for non-build rights (/use, /ban) and builders
+  const basicRef = Edits.showRefusal('delete chair', { ok: false, refused: { code: 'rights', needs: 'build', reason: 'needs build' } });
+  const basicUseRef = Edits.showRefusal('use door', { ok: false, refused: { code: 'rights', reason: 'only owners may use door' } });
+  asRole('builder');
+  const builderRef = Edits.showRefusal('move chair', { ok: false, refused: { code: 'rights', needs: 'editOthers', reason: 'needs editOthers' } });
+  asRole('basic');
+  check('#547 R3 showRefusal maps non-builder build-rights refusal to NO_BUILD_RIGHTS while keeping non-build and builder plain()',
+    basicRef === Edits.NO_BUILD_RIGHTS && /only owners/.test(basicUseRef) && /editOthers/.test(builderRef), JSON.stringify({ basicRef, basicUseRef, builderRef }));
+  // Disallowed actions in basic builder mode (Ctrl+Z, KeyG, drag on selected thing, Delete) toast instead of silent no-op
+  stub.entities.clear(); stub.comps.clear(); stub.objectRoots.clear();
+  const chair = new stub.THREE.Group(); chair.userData.entityId = 'chair';
+  stub.entities.set('chair', chair);
+  stub.replica.st = { entities: { chair: { born: 1, c: { label: 'Chair', mesh: { shape: 'box', size: [1, 1, 1] } } } } };
+  Sel.set(['chair']);
+  const hZ = stub.hints.length;
+  stub.bus.emit('key', { code: 'KeyZ', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  const hG = stub.hints.length;
+  stub.bus.emit('key', { code: 'KeyG', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  const hDrag = stub.hints.length;
+  stub.setRayHits([{ object: chair }]);
+  stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, clientX: 100, clientY: 100, preventDefault() {} });
+  window.dispatchEvent(new MouseEvent('mousemove', { clientX: 120, clientY: 100 }));
+  window.dispatchEvent(new MouseEvent('mouseup', { clientX: 120, clientY: 100 }));
+  const hDel = stub.hints.length;
+  stub.bus.emit('key', { code: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  const saw = (from: number, to: number) => stub.hints.slice(from, to).some((t: string) => t === Edits.NO_BUILD_RIGHTS);
+  check('#547 R3 Ctrl+Z, G, dragging a selected thing, and Delete each surface a refusal instead of a silent no-op',
+    saw(hZ, hG) && saw(hG, hDrag) && saw(hDrag, hDel) && stub.hints.slice(hDel).some((t: string) => /not in a world|builder permissions/.test(t)),
+    JSON.stringify({ z: stub.hints.slice(hZ, hG), g: stub.hints.slice(hG, hDrag), drag: stub.hints.slice(hDrag, hDel), del: stub.hints.slice(hDel) }));
+  build.setReadOnlyMode(false, { quiet: true });
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

@@ -26,6 +26,7 @@ import { claimEscape } from '../ui/windows.js';
 import { currentTool as structureTool, setTool as setStructureTool } from './structure_ui.js';
 import { state } from '../state.js';
 import * as Edits from './writes.js';
+import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { refreshSocketGizmos, resetSockets, armSocketPlacement, socketArmed, socketSelected,
   cancelSocketArm, deselectSocket, socketMouseDown, socketKeyDown, updateSocketDrag } from './socketedit.js';
 
@@ -83,7 +84,7 @@ function setWorkspaceMode(next, { quiet = false } = {}) {
     return mode;
   }
   if (want === 'see' && !maySee()) {
-    if (!quiet) flashHint(editSurface() ? 'read-only view is not available for spectators' : 'the inspector is for a desktop (or tablet); on a phone you can look around and play');
+    if (!quiet) flashHint(editSurface() ? 'builder mode is not available for spectators' : 'builder mode is for a desktop (or tablet); on a phone you can look around and play');
     return mode;
   }
   if (mode === want) return mode;
@@ -98,7 +99,7 @@ function setWorkspaceMode(next, { quiet = false } = {}) {
     flashHint(mode === 'edit'
       ? html`builder mode — <kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>Q</kbd> select · <kbd>F</kbd> find · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>B</kbd> leaves`
       : mode === 'see'
-      ? html`read-only view — <kbd>B</kbd> or <kbd>Esc</kbd> leaves`
+      ? html`builder mode — <kbd>B</kbd> or <kbd>Esc</kbd> leaves`
       : 'looking again');
   }
   // One workspace event: arg1 is boolean (true = full edit mode) for existing listeners; arg2 is mode (null|'see'|'edit').
@@ -157,7 +158,7 @@ setPointerClaim(() => ghost !== null || !!dragging?.armed);
 const pointerVetoes = [];
 const pointerVeto = () => pointerVetoes.some((f) => f());
 export function setPointerVeto(fn) { pointerVetoes.push(fn); }
-setBuildingProbe(() => mode === 'edit');
+setBuildingProbe(() => mode === 'edit', () => mode !== null);
 
 const outlines = new Map();
 function outlineFor(id) {
@@ -272,7 +273,7 @@ bus.on('your-rights', () => {
   }
   if (mode === 'see' && !maySee()) {
     setWorkspaceMode(null, { quiet: true });
-    flashHint('Read-only view closed.', 4000);
+    flashHint('Builder mode closed.', 4000);
   }
 });
 bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;
@@ -545,6 +546,7 @@ export function pickVisibleThing(nx, ny) {
   if (seePickCheck && !seePickCheck(root)) return null;
   return root;
 }
+addEventListener('blur', () => { seePress = null; });
 addEventListener('mouseup', (e) => {
   const sp = seePress; seePress = null;
   if (sp && mode === 'see' && Math.hypot(e.clientX - sp.x, e.clientY - sp.y) <= 5) {
@@ -582,7 +584,9 @@ canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   if (mode === 'see') {
     if (e.altKey || document.pointerLockElement || pointerVeto()) return;   // keys: editCamera
-    seePress = { x: e.clientX, y: e.clientY };
+    const hit = pickVisibleThing((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    const onSelected = !!hit && hit === primaryThing() && !hasLevel(Edits.clientLevelFor(hit), 'edit');
+    seePress = { x: e.clientX, y: e.clientY, onSelected, warned: false };
     return;
   }
   if (mode !== 'edit') return;
@@ -644,6 +648,10 @@ function pressedFirst(first, ids) { Sel.set([first, ...ids.filter((x) => x !== f
 
 const DRAG_SLOP = 4;
 addEventListener('mousemove', (e) => {
+  if (seePress?.onSelected && !seePress.warned && Math.hypot(e.clientX - seePress.x, e.clientY - seePress.y) > DRAG_SLOP) {
+    seePress.warned = true;
+    Edits.warnNoBuildRights();
+  }
   if (!dragging) return;
   dragging.clientY = e.clientY;
   dragging.clientX = e.clientX;
@@ -709,11 +717,28 @@ bus.on('key', (e) => {
     return;
   }
   if ((e.ctrlKey || e.metaKey) && ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY')) {   // keys: undo
-    if (!Edits.hasBuildRights()) return;
+    if (!Edits.hasBuildRights()) { if (mode === 'see') { e.preventDefault?.(); Edits.warnNoBuildRights(); } return; }
     e.preventDefault?.(); redo(); return; }
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {   // keys: undo
-    if (!Edits.hasBuildRights()) return;
+    if (!Edits.hasBuildRights()) { if (mode === 'see') { e.preventDefault?.(); Edits.warnNoBuildRights(); } return; }
     e.preventDefault(); undo(); return; }
+  if (mode === 'see') {
+    const sel = primaryThing();
+    const canEdit = !!sel && hasLevel(Edits.clientLevelFor(sel), 'edit');
+    if (sel && (e.code === 'Delete' || e.code === 'Backspace' || (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyX'))) {   // keys: none — Delete/X removes the selection (editor tool key)
+      e.preventDefault?.();
+      if (canEdit) removeTargets();
+      else void Edits.del([sel]).then((r) => { if (r?.noop) Edits.warnNoBuildRights(); });
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault?.(); if (canEdit) resetKeys({ KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); else Edits.warnNoBuildRights(); return; }   // keys: resetTransform
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault?.(); if (canEdit) resetKeys('all'); else Edits.warnNoBuildRights(); return; }   // keys: resetTransform
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && ['KeyG', 'KeyR', 'KeyP'].includes(e.code)) {   // keys: toolKeys
+      if (!canEdit) Edits.warnNoBuildRights();
+      return;
+    }
+    return;
+  }
   if (mode !== 'edit') return;
 
   if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault(); resetKeys({ KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); return; }   // keys: resetTransform

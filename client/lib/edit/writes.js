@@ -88,10 +88,14 @@ export function putBack(g, ids) { for (const id of ids) { const ks = g ? POSE.fi
 export const holds = (g, id) => !!g && POSE.some((k) => newest.get(slot(id, k)) === g);
 const posedBy = (req) => writesOf(req).filter(([, k]) => POSE.includes(k));
 
+export const NO_BUILD_RIGHTS = 'You do not have builder permissions in this world.';
+export function warnNoBuildRights() { toast(NO_BUILD_RIGHTS, 'warn', 5000); return false; }
+
 /** Show a refusal in a person's words (plainwords.js: no code, no tool syntax, things by their labels). The authority's whole
  *  answer, as an agent's tool returns it, goes to the console and rides the event as agentText. */
 export function showRefusal(what, r) {
-  const text = plain(what, r), agentText = refusalText(what, r);
+  const text = (r?.refused?.code === 'rights' && !hasBuildRights() && r.refused.needs === 'build') ? NO_BUILD_RIGHTS : plain(what, r);
+  const agentText = refusalText(what, r);
   console.info('[editwrites] refused:', agentText);
   toast(text, 'warn', 9000);
   bus.emit('edit-refused', { what, refused: r.refused, text, agentText });
@@ -196,9 +200,9 @@ async function redo1() {
 /** Delete things: one id is `delete`, several are one `batch` (one act, one undo). A thing whose ancestor is also
  *  going is left out: the authority takes children with their parent. */
 export function del(ids) {
-  const st = replica.st; const set = new Set(ids.map(idIn));
-  const under = (x) => { let p = st.entities[x]?.c.parent?.to, n = 0; while (p && n++ < 32) { if (set.has(p)) return true; p = st.entities[p]?.c.parent?.to; } return false; };
-  const go = [...set].filter((x) => st.entities[x] && !under(x));
+  const ents = replica.st?.entities; const set = new Set(ids.map(idIn));
+  const under = (x) => { let p = ents?.[x]?.c?.parent?.to, n = 0; while (p && n++ < 32) { if (set.has(p)) return true; p = ents?.[p]?.c?.parent?.to; } return false; };
+  const go = [...set].filter((x) => (!ents || ents[x]) && !under(x));
   if (!go.length) return Promise.resolve({ ok: true, noop: true });
   const req = go.length === 1 ? { verb: 'delete', args: { id: go[0] } } : { verb: 'batch', args: { requests: go.map((id) => ({ verb: 'delete', args: { id } })) } };
   return send(req, { what: go.length === 1 ? `delete ${idOut(go[0])}` : `delete ${go.length} things` });

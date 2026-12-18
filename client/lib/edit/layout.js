@@ -112,24 +112,38 @@ function build() {
   const canEditSel = () => { const sel = selection(); return sel.length > 0 && sel.every((id) => hasLevel(Edits.clientLevelFor(id), 'edit')); };
   menus.append(
     menu('Edit', () => {
-      const mayBuild = Edits.hasBuildRights(), editSel = canEditSel();
-      const needBuild = 'needs build rights in this world';
-      const needEditThing = 'needs edit rights on the selected thing';
+      const mayBuild = Edits.hasBuildRights(), sel = selection();
+      const hasSel = sel.length > 0;
+      const editSel = canEditSel();
+      const refuseBuild = () => Edits.warnNoBuildRights();
+      const noEdit = !editSel && (hasSel || !mayBuild);
+      const needSelHint = () => flashHint('select something first', 3000, 'attn');
+      const tryOrRefuse = (p) => { void p.then((r) => { if (r?.noop) refuseBuild(); }); };
       return [
-        { label: 'undo\tCtrl+Z', run: undo, title: mayBuild ? KEYHINTS.undo.before : needBuild, disabled: !mayBuild },
-        { label: 'redo\tCtrl+Shift+Z', run: redo, title: mayBuild ? KEYHINTS.undo.before : needBuild, disabled: !mayBuild },
+        { label: 'undo\tCtrl+Z', run: mayBuild ? undo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : Edits.NO_BUILD_RIGHTS, limited: !mayBuild },
+        { label: 'redo\tCtrl+Shift+Z', run: mayBuild ? redo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : Edits.NO_BUILD_RIGHTS, limited: !mayBuild },
         { label: 'deselect\tEsc', run: deselectAll },
-        { label: 'delete\tDel', run: removeKeyTargets, title: editSel ? undefined : needEditThing, disabled: !editSel },
-        { label: 'make reset button (first selected resets the rest)', run: () => { const sel = selection(); if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn'); void Edits.makeResetButton(sel[0], sel.slice(1)); },
-          title: editSel ? 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands right now.' : needEditThing, disabled: !editSel },
-        { label: 'set home here', run: () => { const sel = selection(); if (!sel.length) return flashHint('select something first', 3000, 'attn'); void Edits.setHomeHere(sel); },
-          title: editSel ? 'Where a reset button sends the selected things back to: where they stand now.' : needEditThing, disabled: !editSel },
-        { label: workspaceMode() === 'see' ? 'leave read-only view\tB' : 'leave builder mode\tB', run: () => (workspaceMode() === 'see' ? setReadOnlyMode(false) : setBuildMode(false)) },
+        { label: 'delete\tDel',
+          run: editSel ? removeKeyTargets : noEdit ? () => (hasSel ? tryOrRefuse(Edits.del(sel)) : refuseBuild()) : needSelHint,
+          title: editSel ? undefined : noEdit ? Edits.NO_BUILD_RIGHTS : 'select something first', limited: !editSel },
+        { label: 'make reset button (first selected resets the rest)', run: () => {
+            if (noEdit) { if (sel.length >= 2) tryOrRefuse(Edits.makeResetButton(sel[0], sel.slice(1))); else refuseBuild(); return; }
+            if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn');
+            void Edits.makeResetButton(sel[0], sel.slice(1));
+          },
+          title: noEdit ? Edits.NO_BUILD_RIGHTS : 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands right now.', limited: noEdit },
+        { label: 'set home here', run: () => {
+            if (noEdit) { if (hasSel) tryOrRefuse(Edits.setHomeHere(sel)); else refuseBuild(); return; }
+            if (!hasSel) return needSelHint();
+            void Edits.setHomeHere(sel);
+          },
+          title: noEdit ? Edits.NO_BUILD_RIGHTS : 'Where a reset button sends the selected things back to: where they stand now.', limited: noEdit },
+        { label: 'leave builder mode\tB', run: () => (workspaceMode() === 'see' ? setReadOnlyMode(false) : setBuildMode(false)) },
       ];
     }),
     menu('Create', () => {
       const dis = !Edits.hasBuildRights();
-      const gate = (it) => (dis ? { ...it, disabled: true, title: 'needs build rights in this world' } : it);
+      const gate = (it) => (dis ? { ...it, limited: true, title: Edits.NO_BUILD_RIGHTS, run: () => Edits.warnNoBuildRights() } : it);
       return [
         gate({ label: 'Empty', run: () => holdGhost('@empty', 'empty'), title: 'a bare entity: a place to parent things under (Unity\'s Create Empty)' }),
         gate({ label: 'Light', run: () => holdGhost('@light', 'light'), title: 'a point light, placed where you click' }),
@@ -149,7 +163,7 @@ function build() {
       return [
         { label: 'reset workspace layout', run: () => { L = { ...DEF }; save(); apply(); } },
         { label: `${getFrame('chat')?.visible ? 'hide' : 'show'} chat`, run: () => { getFrame('chat')?.toggle(); apply(); } },
-        { label: `${getFrame('console')?.visible ? 'hide' : 'show'} console (scripts)`, run: () => getFrame('console')?.toggle(), disabled: !mayBuild, title: mayBuild ? undefined : 'needs build rights in this world' },
+        { label: `${getFrame('console')?.visible ? 'hide' : 'show'} console (scripts)`, run: mayBuild ? () => getFrame('console')?.toggle() : () => Edits.warnNoBuildRights(), limited: !mayBuild, title: mayBuild ? undefined : Edits.NO_BUILD_RIGHTS },
       ];
     }),
     menu('HUD Panels', () => allFrames().filter((f) => !f.docked && !f.el.classList.contains('edit')).map((f) => ({
@@ -187,13 +201,12 @@ function build() {
   vbar.append(vmenu, camSw, wire, smenu);
   view.append(full);
   const mode = el('span', 'build-mode-label');
-  const roLabel = el('span', 'edit-ro-label', 'read-only view');
   const roLeave = el('button', 'edit-btn edit-ro-leave', 'leave (B)');
-  roLeave.title = 'leave read-only view (B or Esc)';
+  roLeave.title = 'leave builder mode (B or Esc)';
   roLeave.onclick = () => setReadOnlyMode(false);
-  roLabel.hidden = true; roLeave.hidden = true;
+  roLeave.hidden = true;
   const seat = el('span', 'edit-seat');
-  top.append(seat, menus, undoBtn, roLabel, roLeave, view, mode);
+  top.append(seat, menus, undoBtn, roLeave, view, mode);
   bus.on('tool', () => { mode.textContent = getTool(); });
   mode.textContent = getTool();
 
@@ -202,7 +215,7 @@ function build() {
   dragSplit(split, (_dx, dy) => { L.leftSplit = clamp(L.leftSplit + dy / left.clientHeight, 0.15, 0.85); });
   addEventListener('resize', () => { if (on) apply(); });
 
-  els = { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, vbar, menus, undoBtn, view, mode, roLabel, roLeave };
+  els = { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, vbar, menus, undoBtn, view, mode, roLeave };
   paintTools();
   return els;
 }
@@ -289,7 +302,10 @@ function menu(label, items) {
       row.append(el('span', '', txt)); if (key) row.append(el('kbd', '', key));
       if (it.title) row.title = it.title;
       if (it.disabled) { row.disabled = true; row.style.opacity = '0.45'; }
-      else row.onclick = () => { closeMenus(); it.run(); };
+      else {
+        if (it.limited) { row.setAttribute('aria-disabled', 'true'); row.style.opacity = '0.45'; }
+        row.onclick = () => { closeMenus(); it.run(); };
+      }
       pop.append(row);
     }
     pop.hidden = false;
@@ -395,7 +411,7 @@ let enteredMode = null;
 function enter(mode = 'edit') {
   if (on) exit();
   const readOnly = mode === 'see';
-  const { top, tools, left, right, lsplit, rsplit, tabs, rtabs, menus, undoBtn, view, mode: modeEl, roLabel, roLeave, strip } = build();
+  const { top, tools, left, right, lsplit, rsplit, tabs, rtabs, menus, undoBtn, view, mode: modeEl, roLeave, strip } = build();
   on = true;
   enteredMode = mode;
   for (const e of [top, tools, left, right, lsplit, rsplit]) e.hidden = false;
@@ -403,7 +419,7 @@ function enter(mode = 'edit') {
   for (const b of tools.children) b.hidden = readOnly;
   els.vbar.hidden = readOnly;
   strip.hidden = true;
-  // Menus stay visible (Rab #11): each action enables/disables per thing via levelFor or build rights.
+  // Menus stay visible (Rab #11): each action enables/refuses per thing via levelFor or build rights.
   menus.hidden = false;
   undoBtn.hidden = readOnly;
   view.hidden = readOnly;
@@ -412,7 +428,6 @@ function enter(mode = 'edit') {
   rtabs.hidden = false;
   for (const b of tabs.children) b.hidden = readOnly && b.dataset.tab !== 'hierarchy';
   for (const b of rtabs.children) b.hidden = readOnly && b.dataset.tab !== 'inspector';
-  roLabel.hidden = !readOnly;
   roLeave.hidden = !readOnly;
   document.body.classList.add('edit-workspace');
   bus.emit('dock-moved');

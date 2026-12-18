@@ -800,7 +800,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action.startsWith('selup:')) { sceneSelect(action.slice(6)); return; }
   if (action === 'myhide' && id && id !== WORLD_ID) { myHide(id); return; }
   const canEditHere = id === WORLD_ID ? Edits.hasBuildRights() : hasLevel(lvl, 'edit');
-  if (!canEditHere) return;
+  if (!canEditHere) { if (!opts.live) Edits.warnNoBuildRights(); return; }
   if (action === '__run' && id && payload && typeof payload === 'object') {
     const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
     const ids = id === WORLD_ID ? null : selection();
@@ -1278,14 +1278,18 @@ export function initEditPanels() {
   bus.on('edit-find', () => findSelected());
   bus.on('edit-reset', (what) => resetTransform(what));
   bus.on('key', (e) => {   // Ctrl+D duplicates (Maya, Unity, Godot), Alt+D as well; preventDefault stops the bookmark
-    if (workspaceMode() !== 'edit' || !Edits.hasBuildRights() || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
-    if (sceneSelected()) { e.preventDefault(); hierarchyDispatch('duplicate', sceneSelected()); }
+    if (!workspaceMode() || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
+    if (!sceneSelected()) return;
+    e.preventDefault();
+    if (workspaceMode() === 'edit' && Edits.hasBuildRights()) hierarchyDispatch('duplicate', sceneSelected());
+    else Edits.warnNoBuildRights();
   });
   bus.on('key', (e) => {
-    if (workspaceMode() !== 'edit' || !Edits.hasBuildRights() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
+    if (!workspaceMode() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
     const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();
+    if (!ids.every((id) => hasLevel(thingLevel(id), 'edit'))) { Edits.warnNoBuildRights(); return; }
     const on = state.st.entities[ids[0]]?.disabled === true;
     for (const id of ids) setEnabled(id, on);
   });
@@ -1297,10 +1301,11 @@ export function initEditPanels() {
     hf.frame.el.addEventListener('keydown', (e) => {
       if (/INPUT|TEXTAREA/.test(e.target?.tagName ?? '')) return;
       if (e.code === 'F2') {   // keys: none — F2 renames in the hierarchy (editor key)
-        if (!Edits.hasBuildRights()) return;
         const sel = sceneSelected(); if (!sel) return;
+        e.preventDefault(); e.stopPropagation();
+        if (!hasLevel(thingLevel(sel), 'edit')) { Edits.warnNoBuildRights(); return; }
         const line = [...scroll.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === sel);
-        if (line?._rename) { e.preventDefault(); e.stopPropagation(); line._rename(); }
+        if (line?._rename) line._rename();
         return;
       }
       if (e.code !== 'ArrowUp' && e.code !== 'ArrowDown') return;   // keys: none — ↑↓ step the hierarchy (editor key)
