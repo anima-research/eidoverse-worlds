@@ -54,4 +54,36 @@ S.check('a chosen busy holds through hide and show', presence() === 'busy');
 setPresence('present');
 S.check('choosing present hands back to the clock', presence() === 'present');
 
+// #530: shared presencewire stalled helpers & lite participant roster parity
+const PW = await import('../../shared/presencewire.js');
+{
+  const r: any = { presence: 'busy', stalled: false };
+  S.check('presenceMark/Label pass through voluntary presence when healthy',
+    PW.presenceMark(r) === 'busy' && PW.presenceLabel(r) === 'busy');
+  S.check('applyStalledWire returns true on change and false on repeat',
+    PW.applyStalledWire(r, true) === true && PW.applyStalledWire(r, true) === false);
+  S.check('stalled overrides mark to away and label to connection stalled without overwriting presence',
+    PW.presenceMark(r) === 'away' && PW.presenceLabel(r) === 'connection stalled' && r.presence === 'busy');
+  S.check('clearing stalled restores voluntary presence',
+    PW.applyStalledWire(r, false) === true && PW.presenceMark(r) === 'busy' && PW.presenceLabel(r) === 'busy');
+  S.check('applyStalledWire ignores non-boolean input', PW.applyStalledWire(r, 'yes' as any) === false && r.stalled === false);
+  S.check('applyPresenceWire reports change boolean and ignores unknown values',
+    PW.applyPresenceWire(r, { presence: 'away' }) === true
+    && PW.applyPresenceWire(r, { presence: 'away' }) === false
+    && PW.applyPresenceWire(r, { presence: 'stalled' }) === false
+    && r.presence === 'away');
+}
+{
+  const PL = await import('../../client/lib/ui/participants_lite.js');
+  await PL.ensureRemote('alice', '', { stalled: true, presence: 'busy' });
+  const r: any = PL.remotes.get('alice');
+  S.check('lite ensureRemote preserves stalled and initial presence', r?.stalled === true && r?.presence === 'busy', r);
+  PL.pushPose('alice', { presence: 'away' });
+  S.check('lite pushPose updates remote presence', r?.presence === 'away', r);
+  await PL.ensureRemote('alice', '', { authority: true });
+  S.check('lite authority takeover clears predecessor stalled and presence (#530)',
+    r?.stalled === false && r?.presence === undefined, r);
+  PL.dropRemote('alice');
+}
+
 S.done();

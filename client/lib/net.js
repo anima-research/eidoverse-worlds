@@ -6,7 +6,7 @@ import { refusalText } from '../../shared/protocol/refusal.js';
 import { helloOf, refusalWords, NEWER_ENGINE } from '../../shared/protocol/hello.js';
 import { pending, P } from './render/scheduler.js';
 import { wingFoldPresence } from '../../shared/wingpresence.js';
-import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf } from '../../shared/presencewire.js';
+import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf, applyPresenceWire, applyStalledWire } from '../../shared/presencewire.js';
 import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './serverclock.js';
 import { presence } from './ui/presence.js';
 import { logChat, noteTyping, noteHistoryContext, resyncChatAfter, moderatorHeader } from './ui/chat.js';
@@ -686,6 +686,18 @@ async function handle(msg, at) {
 
     case 'clock': if (msg.t0 !== undefined) noteRoundTrip(msg.t0, msg.t, localNow()); else noteServerTime(msg.t, at); break;
 
+    case 'ping':
+      if (net.ws?.readyState === 1) net.ws.send(JSON.stringify({ type: 'pong' }));
+      break;
+
+    case 'presence': {
+      if (msg.id === net.myId) break;
+      const r = remotes.get(msg.id);
+      if (!r) { noteStalePresence(msg.id); break; }
+      if (applyStalledWire(r, msg.stalled)) bus.emit('roster');
+      break;
+    }
+
     case 'your-rights': {
       if (msg.rights) {
         net.myRights = msg.rights;
@@ -711,18 +723,26 @@ async function handle(msg, at) {
       break;
 
     case 'pose': {
-      if (remotes.has(msg.id)) pushPose(msg.id, msg.pose, msg.t);
-      else noteStalePresence(msg.id);
+      const r = remotes.get(msg.id);
+      if (r) {
+        if (applyPresenceWire(r, msg.pose)) bus.emit('roster');
+        pushPose(msg.id, msg.pose, msg.t);
+      } else noteStalePresence(msg.id);
       break;
     }
 
     case 'frame': {
       noteServerTime(msg.t, at);
+      let presenceChanged = false;
       for (const [id, pose] of Object.entries(msg.poses)) {
         if (id === net.myId) continue;
-        if (remotes.has(id)) pushPose(id, pose, msg.t);
-        else noteStalePresence(id);
+        const r = remotes.get(id);
+        if (r) {
+          if (applyPresenceWire(r, pose)) presenceChanged = true;
+          pushPose(id, pose, msg.t);
+        } else noteStalePresence(id);
       }
+      if (presenceChanged) bus.emit('roster');
       break;
     }
 
@@ -951,7 +971,7 @@ async function onSnapshot(msg) {
   for (const p of msg.present) {
     if (p.actorId) identities.set(p.id, p.actorId);
     if (p.guest) guests.add(p.id);
-    ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, authority: true })
+    ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, presence: p.pose?.presence, authority: true })
       .then(() => { if (p.pose) pushPose(p.id, p.pose); })
       .catch((e) => report(`present ${p.id}`, e));
   }

@@ -9,6 +9,7 @@ import { groundChange, groundLine } from "./ground-words.ts";
 import { SHORT_STINT_MS, APPROACH_REFRACT_MS, APPROACH_RADIUS, REARM_RADIUS, APPROACH_DWELL_MS, APPROACH_STILL_MPS, APPROACH_MAX_WAIT_MS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS, MOVER_MIN_M } from "./denoise.ts";
 import { waterStance } from "../shared/mover.js";
 import { foldedIn } from "../shared/wingpresence.js";
+import { presenceLabel } from "../shared/presencewire.js";
 import { onceAnimOf } from "../shared/onceanim.js";
 import { readBodyMode } from "../shared/bodymode.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
@@ -536,7 +537,9 @@ export class AgentSenses {
     L.push(others.length ? `\nPeople (${others.length}):` : "\nNobody else is here right now.");
     for (const p of others) {
       const xyz = posePosition(p.pose);
-      if (!p.pose || !xyz) { L.push(`  - ${p.id} (just arrived, position unknown)`); continue; }
+      const pres = presenceLabel({ presence: (p.pose as { presence?: unknown } | null)?.presence, stalled: p.stalled });
+      const presNote = pres !== "present" ? `; ${pres}` : "";
+      if (!p.pose || !xyz) { L.push(`  - ${p.id} (just arrived, position unknown${pres !== "present" ? `, ${pres}` : ""})`); continue; }
       const [x, , z] = xyz;
       const dx = x - me.x, dz = z - me.z;
       const doing = { idle: "standing", walk: "walking", run: "running", sit: "sitting", sitchair: "sitting on a chair", lie: "lying down" }[p.pose.clip] ?? p.pose.clip;
@@ -549,7 +552,7 @@ export class AgentSenses {
       const occupying = occ ? ` — on ${this.a.socketName(occ.to)}${this.a.seatSuffix(p.id, occ)}` : "";
       const lying = p.pose.clip === "ragdoll" || mode === "lie";
       const facing = !occ && !lying && Number.isFinite(p.pose.yaw) ? `, facing ${this.bearing(Math.sin(p.pose.yaw), Math.cos(p.pose.yaw))}` : "";
-      L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${winged}${occupying}${voiceNote(p.pose)}`);
+      L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
     // a part is told as part of its object; a thing I can't perceive (hidden, switched off) isn't there unless I inspect

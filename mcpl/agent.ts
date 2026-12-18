@@ -38,7 +38,7 @@ import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mo
 import { FOLD_RELEASED, inspectBody } from "../shared/flightbody.js";
 import { foldedIn, wingFoldPresence } from "../shared/wingpresence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/bodymode.js";
-import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf } from "../shared/presencewire.js";
+import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf, presenceWire, applyStalledWire } from "../shared/presencewire.js";
 import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leafforce.js";
 
 
@@ -87,7 +87,7 @@ const BODY_CAP = colliderFor(1);
 const GEOMETRY_LOADING = "things placed nearby are still loading their shape, so a walk now could pass through them — try again in a moment";
 const FALL_TAKEN = "superseded by something taking the body as it fell (a seat, a hand, a nail or a tumble)";
 export type BodySupport = "held" | "air" | "water" | "ground" | "none";
-export type Person = { id: string; avatar: string; pose: Pose | null; declares?: string | null; observedAt?: number | null; bodyGeneration?: number };
+export type Person = { id: string; avatar: string; pose: Pose | null; declares?: string | null; stalled?: boolean; observedAt?: number | null; bodyGeneration?: number };
 
 type WalkSupport = { kind: "terrain"; height: number } |
   { kind: "floor"; height: number; entity: string; level: number };
@@ -673,7 +673,7 @@ export class WorldAgent {
             }
             this.restoredPose = true;
             this.trackArrived = false; this.trackAt = null;
-            for (const p of msg.present) { this.rememberBody(p.id, p.avatar, p.pose, p.declares); if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId); }
+            for (const p of msg.present) { this.rememberBody(p.id, p.avatar, p.pose, p.declares, p.stalled === true); if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId); }
             if (!(msg as any).state) { this.closed = true; finishReject(new Error("the server sent no world snapshot (an old server?)")); break; }
             this.replica = makeReplica();
             this.senses.skyStamp = this.senses.clockStamp = null;
@@ -858,6 +858,14 @@ export class WorldAgent {
               if (done) { this.clockFences.delete(msg.t0); done(); }
             }
             break;
+          case "ping":
+            if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "pong" }));
+            break;
+          case "presence": {
+            const p = this.people.get(msg.id);
+            if (p) applyStalledWire(p, msg.stalled);
+            break;
+          }
           case "frame":
             this.noteServerTime((msg as { t?: unknown }).t);
             for (const [id, pose] of Object.entries(msg.poses as Record<string, Pose>)) {
@@ -872,9 +880,9 @@ export class WorldAgent {
     });
   }
 
-  private rememberBody(id: string, avatar: string, pose: Pose | null, declares: unknown) {
+  private rememberBody(id: string, avatar: string, pose: Pose | null, declares: unknown, stalled = false) {
     this.bodyReader?.forget(id);
-    this.people.set(id, { id, avatar, pose, declares: typeof declares === "string" && declares ? declares : null, observedAt: pose ? Date.now() : null,
+    this.people.set(id, { id, avatar, pose, declares: typeof declares === "string" && declares ? declares : null, stalled, observedAt: pose ? Date.now() : null,
       bodyGeneration: ++this.bodyGenerationCounter });
   }
 
@@ -1417,6 +1425,7 @@ export class WorldAgent {
       pose: {
         p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, speed: this.speed, clip: this.clip, bodyMode: this.bodyModeNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,
         ...wingFoldPresence(this.wingsFolded),
+        ...presenceWire(this.selfPresence),
         ...(this.heldPose && (this.heldPoseAuthored || this.clip === "ragdoll") ? { pose: this.heldPose } : {}),
         ...(this.pins.size ? { pins: [...this.pins].map(([j, at]) => ({ j, at })) } : {}),
         ...(this.clip === "ragdoll" && this.rootCanned() ? { floor: this.pos.y } : {}),
@@ -2448,6 +2457,12 @@ export class WorldAgent {
     return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
   }
 
+  private selfPresence: "present" | "away" | "busy" = "present";
+  setPresence(state: "present" | "away" | "busy") {
+    if (this.selfPresence === state) return;
+    this.selfPresence = state;
+    if (!this.closed && this.joined && this.ws?.readyState === 1) this.sendPoseNow();
+  }
   /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots
    *  up (TypingRelay) can stop them right away rather than waiting for the host's stop notification. */
   onSaid: (() => void) | null = null;

@@ -106,6 +106,7 @@ class Session {
   private seenTimer: ReturnType<typeof setInterval> | undefined;
   private typing = new TypingRelay();
   private stream = new StreamRelay();
+  private hostStalled = false;
   private mcplClient = false;
   private hostMcplVersion: string | null = null;
   /** The effective grant (§5.4), the only authorization input; null = no policy yet (granted()). Never
@@ -172,8 +173,15 @@ class Session {
     this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
   }
 
+  /** Surface a silent/half-open MCPL host to the world before MAX_MISSES terminates the socket (#530). */
+  setHostStalled(stalled: boolean) {
+    if (this.hostStalled === stalled) return;
+    this.hostStalled = stalled;
+    this.agent.setPresence(stalled ? "away" : "present");
+  }
+
   private createAgent(world: string): WorldAgent {
-    return new WorldAgent({
+    const a = new WorldAgent({
       name: this.auth.id,
       displayName: this.auth.name,
       dropMentionQualifiers: this.auth.dropMentionQualifiers ?? true,
@@ -183,6 +191,8 @@ class Session {
       resolveRelative: false,
       agentToken: this.agentToken,
     });
+    if (this.hostStalled) a.setPresence("away");
+    return a;
   }
 
   private mediaSock: WebSocket | null = null;
@@ -1385,8 +1395,10 @@ wss.on("connection", (ws, req) => {
 function startSession(session: Session, ws: WebSocket, auth: Auth) {
   const PING_MS = Number(process.env.MCPL_PING_SEC ?? 20) * 1000;
   const MAX_MISSES = Number(process.env.MCPL_PING_MISSES ?? 6);
+  const rawStall = Number(process.env.MCPL_STALL_MISSES ?? 1);
+  const STALL_MISSES = MAX_MISSES > 1 && Number.isFinite(rawStall) && rawStall >= 1 ? Math.min(MAX_MISSES - 1, Math.floor(rawStall)) : 0;
   let misses = 0;
-  const seen = () => { misses = 0; };
+  const seen = () => { misses = 0; session.setHostStalled(false); };
   ws.on("pong", seen);
   ws.on("message", seen);
   const pinger = setInterval(() => {
@@ -1397,6 +1409,7 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
       ws.terminate();
       return;
     }
+    if (STALL_MISSES > 0 && misses >= STALL_MISSES) session.setHostStalled(true);
     misses++;
     try { ws.ping(); } catch { }
   }, PING_MS);

@@ -34,9 +34,9 @@ function playOnce(name) {
 }
 
 function people() {
-  const list = [{ id: CONFIG.name, me: true, dist: null }];
+  const list = [{ id: CONFIG.name, me: true, dist: null, presence: 'present' }];
   for (const r of participants.remotes.values()) {
-    list.push({ id: r.id, me: false, declares: r.declares ?? null, dist: null });
+    list.push({ id: r.id, me: false, declares: r.declares ?? null, presence: r.presence ?? 'present', stalled: !!r.stalled, dist: null });
   }
   return list;
 }

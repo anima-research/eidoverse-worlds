@@ -479,11 +479,13 @@ console.log("\n— the browser takes the clock as its server clock —\n");
     drawn.avatar = { root: new stubs.THREE.Object3D(), pitch: 0,
       update() {}, setLimp() {}, setClip() {}, setPose() {}, clearPose() {}, playOnce() {} };
     const p0 = performance.now();
-    heldAt(p0, () => remotesMod.pushPose("drawn", { p: [0, 0, 0], yaw: 0 }, remotesMod.serverNow()));
-    const x = heldAt(p0 + 500, () => { remotesMod.pushPose("drawn", { p: [10, 0, 0], yaw: 0 }, remotesMod.serverNow()); remotesMod.updateRemotes(0.016); return drawn.avatar.root.position.x; });
+    heldAt(p0, () => remotesMod.pushPose("drawn", { p: [0, 0, 0], yaw: 0, presence: "present" }, remotesMod.serverNow()));
+    drawn.presence = "busy";
+    const x = heldAt(p0 + 500, () => { remotesMod.pushPose("drawn", { p: [10, 0, 0], yaw: 0, presence: "present" }, remotesMod.serverNow()); remotesMod.updateRemotes(0.016); return drawn.avatar.root.position.x; });
     // (serverNow() may still be slewing from the checks above: the expected point is read off the two stamps it gave)
     const [ta, tb] = drawn.buf.slice(-2).map((s: any) => s.t), want = 10 * (1 - 110 / (tb - ta));
     check("a remote body whose samples arrive on time is drawn 110 ms behind serverNow()", Math.abs(x - want) < 1e-6 && Math.abs(want - 7.8) < 0.3, `x = ${x}, want ${want} (10 with no buffer)`);
+    check("updateRemotes does not overwrite r.presence from lagged buffered poses (#530)", drawn.presence === "busy", drawn.presence);
     // house review of #260, client/lib I46: a fixed 110 ms starved the buffer on a slow link (samples arriving 300 ms
     // after their capture were all newer than the render point: the body froze at its newest pose, then jumped). The
     // delay follows the observed lateness: up fast, down slowly, never under 110 ms nor over the cap.

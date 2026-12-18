@@ -70,6 +70,10 @@ export type Client = {
   sightAll?: boolean;
   contacts?: Record<string, any>;
   bounds?: BodyBounds | null;
+  /** Server-derived connection liveness (#530): wall-clock ms of last inbound WS frame, probe timestamp, and stalled state. */
+  lastHeardAt?: number;
+  stallProbedAt?: number;
+  stalled?: boolean;
 };
 
 /** A debug line about one connection's act, stamped with who and whether they inspected then (server/messages.ts debug). */
