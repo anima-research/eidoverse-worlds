@@ -21,7 +21,7 @@ const modules: any = {
   'thingphysics.js': { punt: noop, grab: noop, put: noop, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
   'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scenegraph.js': { sceneAttach: noop, sceneDetach: noop },
   'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, vacateSeat: noop }, 'player/mybody.js': { getMe: () => null },
-  'edit/writes.js': { send: async (req: any) => { sent.push(req); return { ok: true }; } }, 'ui/stylepanel.js': { panelAlpha: () => 1, setPanelAlpha: noop },
+  'edit/writes.js': { send: async (req: any) => { sent.push(req); return { ok: true }; }, clientLevelFor: () => 'see' }, 'ui/stylepanel.js': { panelAlpha: () => 1, setPanelAlpha: noop },
 };
 for (const [name, exports] of Object.entries(modules)) mock.module(fileURLToPath(new URL('../../client/lib/' + name, import.meta.url)), () => exports as any);
 await import('../../client/lib/ui/commands/handlers.js');
