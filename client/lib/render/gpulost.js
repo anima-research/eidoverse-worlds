@@ -35,7 +35,9 @@ export function installGpuLostRecovery({ canvas, renderer, tee = () => {}, onSto
     tee(`[gpu] LOST (${why}) — ${act.reload ? 'reloading into the live world' : `${act.why}, not reloading again`}`);
     if (!act.reload) { onStop(why, act.why); return; }
     try { store?.setItem(GPU_RECOVERED_KEY, why); } catch {}
-    try { win.localStorage?.removeItem(win.__ewTripKey?.(new URLSearchParams(win.location.search)) ?? 'ew-boot-attempt'); } catch {}
+    win.__ewTripDisarmed = true;
+    if (typeof win.__ewTripDisarm === 'function') win.__ewTripDisarm();
+    else try { win.localStorage?.removeItem(win.__ewTripKey?.(new URLSearchParams(win.location.search)) ?? 'ew-boot-attempt'); } catch {}
     win.setTimeout(() => win.location.replace(recoveryUrl(win.location.href)), 400);
   };
   // preventDefault: the spec's "we intend to handle this"; without it no restore event is ever offered

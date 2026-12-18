@@ -112,11 +112,11 @@ try {
   const cl0 = await clash(pg);   // no strip at all is n/a only when the page lost its device (no chip to lay out); any clash is red
   await lost('…overlapping none of the rail, the glyphs or the action bar', cl0.length === 0, JSON.stringify(cl0), async () => cl0.join() === 'no strip' && await gone());
 
-  // a third chip, as the governor posts it on slow seconds (governor.js REDUCED_CHIP; lod-client-test holds when)
-  await pg.evaluate(async () => { const [{ statusChip }, { REDUCED_CHIP }] = await Promise.all([import('/lib/ui/statuschips.js'), import('/lib/render/governor.js')]); statusChip(REDUCED_CHIP); });
-  await until('the reduced-detail chip is up', () => chip(pg, 'quality-reduced'), { ms: 3000 });
+  // a third chip: the general "shaders simplified" chip fed by governor/sky/budget cuts (lod-client-test holds when)
+  await pg.evaluate(async () => { const { reportSimplified } = await import('/lib/ui/graphics-notice.js'); reportSimplified('gov:lod', { what: 'distant objects', why: 'frame budget' }); });
+  await until('the shaders-simplified chip is up', () => chip(pg, 'simplified'), { ms: 3000 });
   await frames(pg);
-  check('three chips (reduced detail the third): every chip still clear of the rail, glyphs and action bar', (await clash(pg)).length === 0, JSON.stringify(await clash(pg)));
+  check('three chips (shaders simplified the third): every chip still clear of the rail, glyphs and action bar', (await clash(pg)).length === 0, JSON.stringify(await clash(pg)));
   await pg.mouse.move(640, 500);
   await shot(pg, '10-status-chips-1280x720.png');
 
@@ -141,7 +141,7 @@ try {
     check('"got it" folds it; the chip stays for the visit', !!(await popShut(pg)) && !!(await chip(pg, 'gpu-recovered')));
   } else for (const row of ROWS1) await lost(row, false, 'no graphics-reset chip to click', gone);   // the precondition (no chip) is this branch
 
-  await pg.evaluate(async () => (await import('/lib/ui/statuschips.js')).clearStatusChip('quality-reduced'));
+  await pg.evaluate(async () => (await import('/lib/ui/graphics-notice.js')).clearSimplified('gov:lod'));
 
   // the WebGL 2 chip's own words (windows-latest boots WebGPU: no chip there)
   const onWebGL = backend === 'webgl';

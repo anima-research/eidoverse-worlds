@@ -374,7 +374,7 @@ function apply() {
   right.dataset.tab = rtab;
   for (const b of rtabs.children) b.classList.toggle('on', b.dataset.tab === rtab);
   for (const [id] of RTABS) { const f = getFrame(id); if (f) f.el.style.flex = id === rtab ? '1 1 0' : ''; }
-  const TOP = 40, RAIL = 48;
+  const TOP = 40, RAIL = 42;
   top.style.cssText = `left:0; right:0; top:0; height:${TOP}px`;
   const dockBottom = fitDock(TOP);
   tools.style.cssText = `left:0; top:${TOP}px; bottom:0; width:${RAIL}px; padding-top:${Math.max(46, Math.round(dockBottom - TOP + 8))}px`;
@@ -397,6 +397,7 @@ function apply() {
   split.hidden = !chatOn;
   if (chat) chat.el.style.flex = '1 1 0';
   fitSeat();
+  placeStatusChips();
   if (!readOnly) paintStrip();
 }
 

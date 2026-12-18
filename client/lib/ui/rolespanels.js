@@ -14,6 +14,7 @@ import { paintListed } from './accesspanel.js';
 import { serverNow, serverUntil } from '../serverclock.js';
 import { COMPONENTS, resolveVersioned, rangeWords, outOfRange } from '../../../shared/protocol/componentspec.js';
 import { SIM_ID } from '../../../shared/sim.js';
+import { DEFAULT_SPAWN, fallBackOf } from '../../../shared/spawn.js';
 import { escapeHtml as esc } from './markup.js';
 import { confirmCenter } from '../edit/confirmcenter.js';   // the house yes/no: the centre card, or the ask quad in a headset
 
@@ -284,21 +285,31 @@ function refreshCard(body, sent = null) {
 }
 function paintPlaces(body) {
   const sp = wc().spawn ?? null, bd = wc().bounds ?? null; const edit = has('editWorld');
+  const eff = sp ?? fallBackOf(replica.st) ?? DEFAULT_SPAWN;
+  const shownPos = sp?.pos ?? eff.pos;
+  const shownRad = sp?.radius ?? eff.radius ?? DEFAULT_SPAWN.radius;
   const v3 = (k, v) => `<span class="rp-v3">${[0, 1, 2].map((i) => `<input type="number" step="0.5" data-k="${k}" data-i="${i}" value="${v?.[i] ?? ''}" ${edit ? '' : 'disabled'} aria-label="${k} ${'xyz'[i]}">`).join('')}</span>`;
-  body.innerHTML = `<h4 class="rp-h">Spawn</h4><label class="rp-field">where people arrive ${v3('spawn', sp?.pos)}</label><label class="rp-field">within (m) <input type="number" step="0.5" min="0" data-k="radius" value="${sp?.radius ?? ''}" ${edit ? '' : 'disabled'}></label>`
+  body.innerHTML = `<h4 class="rp-h">Spawn</h4><label class="rp-field">where people arrive ${v3('spawn', shownPos)}</label><label class="rp-field">within (m) <input type="number" step="0.5" min="0" data-k="radius" value="${shownRad}" ${edit ? '' : 'disabled'}></label>`
     + `<h4 class="rp-h">Bounds</h4><label class="rp-field">min ${v3('min', bd?.min)}</label><label class="rp-field">max ${v3('max', bd?.max)}</label>`
     + (edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with world-editing permission)'));
-  body.querySelectorAll('input').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
+  body.querySelectorAll('input').forEach((x) => { x.defaultValue = x.value; x.addEventListener('keydown', (e) => e.stopPropagation()); });
   const raw = (k) => [0, 1, 2].map((i) => body.querySelector(`[data-k=${k}][data-i="${i}"]`).value.trim());
   const read = (k) => { const v = raw(k); if (v.every((x) => x === '')) return null; if (v.some((x) => x === '')) return 'partial'; return v.map(Number); };
+  const radInput = () => body.querySelector('[data-k=radius]');
+  const posDirty = () => [...body.querySelectorAll('[data-k=spawn]')].some((x) => x.value !== x.defaultValue);
+  const radDirty = () => radInput().value !== radInput().defaultValue;
+  const spawnDirty = () => posDirty() || radDirty();
   body.querySelector('[data-save]')?.addEventListener('click', () => {
-    const pos = read('spawn'), radius = body.querySelector('[data-k=radius]').value.trim(), min = read('min'), max = read('max');
+    const pos = read('spawn'), radius = radInput().value.trim(), min = read('min'), max = read('max');
     if (pos === 'partial') return toast('Spawn: fill in x, y and z (or leave all three empty)', 'warn');
     if (min === 'partial' || max === 'partial' || (min === null) !== (max === null)) return toast('Bounds: fill in all six numbers (or leave them all empty for no bounds)', 'warn');
-    if (pos === null && radius !== '') return toast('Spawn: a radius needs a place (x, y, z)', 'warn');
+    if (pos === null && radius !== '' && (sp || spawnDirty())) return toast('Spawn: a radius needs a place (x, y, z)', 'warn');
     const ops = [];
-    if (pos) ops.push({ verb: 'set', args: { id: '@world', component: 'spawn', value: { pos, radius: radius !== '' ? Number(radius) : null }, merge: true } });
-    else if (sp) ops.push({ verb: 'delete', args: { id: '@world', component: 'spawn' } });
+    if (pos && spawnDirty()) {
+      const val = { pos };
+      if (radDirty() || !sp || sp.radius !== undefined) val.radius = radius !== '' ? Number(radius) : null;
+      ops.push({ verb: 'set', args: { id: '@world', component: 'spawn', value: val, merge: true } });
+    } else if (pos === null && sp) ops.push({ verb: 'delete', args: { id: '@world', component: 'spawn' } });
     if (min) ops.push({ verb: 'set', args: { id: '@world', component: 'bounds', value: { min, max } } });
     else if (bd) ops.push({ verb: 'delete', args: { id: '@world', component: 'bounds' } });
     if (!ops.length) return toast('Places: nothing to save', 'info');

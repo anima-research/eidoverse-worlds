@@ -59,7 +59,7 @@ import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { worldPose } from "../shared/protocol/simlayer.js";
 import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
-import { fallBackOf, belowWorld, FELL } from "../shared/spawn.js";
+import { fallBackOf, pickSpawnPos, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
@@ -689,20 +689,32 @@ export class WorldAgent {
             this.selfObservedAt = Date.now();
             this.st = emptyView();
             this.simRested.clear(); this.simFlying.clear();
+            const wasRestored = this.restoredPose;
             if (msg.restore && !this.restoredPose && !this.target && this.pos.x === 0 && this.pos.z === 0) {
               this.applyRestore(msg.restore);
             }
             this.restoredPose = true;
             this.trackArrived = false; this.trackAt = null;
+            const occupiedOnJoin: number[][] = [];
+            let arrivingSlotOnJoin = 0;
             for (const p of msg.present) {
               this.rememberBody(p.id, p.avatar, p.pose, p.declares);
               if (p.stalled === true) applyStalledWire(this.people.get(p.id), true);
               if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId);
+              if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) occupiedOnJoin.push(p.pose.p);
+              else arrivingSlotOnJoin++;
             }
             if (!(msg as any).state) { this.closed = true; finishReject(new Error("the server sent no world snapshot (an old server?)")); break; }
             this.replica = makeReplica();
             this.senses.skyStamp = this.senses.clockStamp = null;
             if (!this.replica.adopt(msg)) { this.closed = true; finishReject(new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this agent reads another (D5)`)); break; }
+            if (!wasRestored && !msg.restore && !this.target && this.pos.x === 0 && this.pos.z === 0) {
+              const sp = fallBackOf(this.replica.st);
+              if (sp) {
+                const pos = pickSpawnPos(sp, { occupied: occupiedOnJoin, arrivingSlot: arrivingSlotOnJoin, bounds: this.replica.st?.entities?.["@world"]?.c?.bounds ?? null });
+                this.pos.x = pos[0]; this.pos.y = pos[1]; this.pos.z = pos[2]; this.yaw = sp.yaw;
+              }
+            }
             this.briefing = resolveBriefing(msg.briefing, this.resolveRelative ? this.httpBase + "/" : null);
             this.st.recentChat = structuredClone(msg.chat?.recentChat ?? []);
             this.st.chatTotal = msg.chat?.chatTotal ?? 0;
@@ -1184,14 +1196,23 @@ export class WorldAgent {
     this.pos.x = pos[0]; this.pos.y = pos[1]; this.pos.z = pos[2]; if (yaw !== undefined) this.yaw = yaw;
     this.returnBody();
   }
+  private occupiedPositions(): number[][] {
+    const out: number[][] = [];
+    for (const p of this.people.values()) {
+      if (p.id === this.name) continue;
+      if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) out.push(p.pose.p);
+    }
+    return out;
+  }
   async respawnFell() {
     const sp = this.replica?.st ? fallBackOf(this.replica.st) : null; if (!sp) return;
+    const pos = pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null });
     this.respawning = true;
     try {
-      this.placeBody(sp.pos, "respawn", sp.yaw);
-      const r = await this.request("move", { to: sp.pos, teleport: true, reason: FELL });
-      if (r?.ok) { this.trackAt = [...sp.pos]; this.trackArrived = true; }
-      this.lastWalkNote = `you fell below this world's bounds: you are back at its arrival place (${sp.pos.map((n: number) => n.toFixed(1)).join(", ")})${r?.ok ? "" : `, though the authority said ${r?.refused?.code ?? "nothing"}`}`;
+      this.placeBody(pos, "respawn", sp.yaw);
+      const r = await this.request("move", { to: pos, teleport: true, reason: FELL });
+      if (r?.ok) { this.trackAt = [...pos]; this.trackArrived = true; }
+      this.lastWalkNote = `you fell below this world's bounds: you are back at its arrival place (${pos.map((n: number) => n.toFixed(1)).join(", ")})${r?.ok ? "" : `, though the authority said ${r?.refused?.code ?? "nothing"}`}`;
     } finally { this.respawning = false; }
   }
   private refusedWords(r: any) {
@@ -1205,10 +1226,11 @@ export class WorldAgent {
     if (this.myOccupancy) return { ok: false, text: "You're on a seat. Vacate first, then call respawn." };
     const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
     if (!sp) return { ok: false, text: "This world hasn't loaded yet, so it has no arrival place to send you to." };
-    const r = await this.request("move", { to: sp.pos, teleport: true });
+    const pos = pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null });
+    const r = await this.request("move", { to: pos, teleport: true });
     if (!r?.ok) return { ok: false, text: this.refusedWords(r) };
-    this.placeBody(sp.pos, "asked", sp.yaw); this.trackAt = [...sp.pos]; this.trackArrived = true;
-    return { ok: true, text: `You're back at this world's arrival place (${sp.pos.map((n: number) => n.toFixed(1)).join(", ")}).` };
+    this.placeBody(pos, "asked", sp.yaw); this.trackAt = [...pos]; this.trackArrived = true;
+    return { ok: true, text: `You're back at this world's arrival place (${pos.map((n: number) => n.toFixed(1)).join(", ")}).` };
   }
   /** The unstuck tool: out of what the body is stuck in (shared/unstuck.js findFreeSpot on the feet's colliders), as an
    *  ordinary walk the authority judges: so within one walk of it (shared/unstuck.js REACH, measured in 3D). */

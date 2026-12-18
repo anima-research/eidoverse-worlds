@@ -798,6 +798,52 @@ console.log("DOCK BOOT — a first grant with nothing saved is written");
   check("a first grant saves the pins though the set already held the wrench", saved()?.includes("edit") === true, JSON.stringify(saved()));
 }
 
+console.log("HUD POLISH — dock flush corner, dynamic lantern bindings, 3-state settling, magnifying-glass search");
+{
+  localStorage.removeItem("ew-dock-pos");
+  document.body.innerHTML = CHROME;
+  const freshDock = await import(`../../client/lib/ui/ui-dock.js?boot=${++boots}`);
+  freshDock.initDock([]);
+  const dk = document.getElementById("dock") as HTMLElement;
+  check("default dock sits flush in the top corner (along=0, top=0px, data-corner=1)",
+    dk.style.top === "0px" && dk.style.left === "0px" && dk.dataset.corner === "1",
+    `top=${dk.style.top} left=${dk.style.left} corner=${dk.dataset.corner}`);
+
+  localStorage.removeItem("ew-lantern-seen");
+  const { BINDINGS } = await import("../../shared/input.js");
+  const cb = await import(`../../client/lib/ui/commandbar.js?hud=${++boots}`);
+  const origJump = [...BINDINGS.jump];
+  try {
+    cb.initLantern({ submit: () => {}, settleMs: 25 });
+    const pill = document.getElementById("lantern-pill") as HTMLElement;
+    const lnMark = document.querySelector("#lantern .ln-mark") as HTMLElement;
+    check("lantern starts expanded with hinted B2 carriage lantern and dynamic WASD/Space/Ctrl K bindings",
+      pill.dataset.state === "expanded"
+        && /M102\.4,38\.4/.test(pill.innerHTML)
+        && /WASD/.test(pill.textContent ?? "") && /Space/.test(pill.textContent ?? "") && /search/i.test(pill.textContent ?? ""),
+      pill.innerHTML.slice(0, 200));
+    check("Search menu header input wears magnifying-glass icon, not the lantern",
+      /M229\.66|magnifying|M224|circle/i.test(lnMark.innerHTML) && !/M102\.4,38\.4/.test(lnMark.innerHTML),
+      lnMark.innerHTML.slice(0, 160));
+    BINDINGS.jump = ["KeyJ"];
+    const dynamic = cb.lanternControls({ mac: false });
+    check("lanternControls() reads BINDINGS dynamically at render time (rebinding jump -> J updates immediately)",
+      dynamic.some((c: any) => c.label === "jump" && c.keys === "J"), JSON.stringify(dynamic));
+    const { tryUntil } = await import("../gate/wait.ts");
+    await tryUntil("lantern settles to glow", () => pill.dataset.state === "glow", { ms: 500, step: 10 });
+    check("after settleMs unseen lantern shrinks to icon-only glowing state (data-state=glow, no .lp-text)",
+      pill.dataset.state === "glow" && pill.classList.contains("glow") && !pill.querySelector(".lp-text"),
+      `state=${pill.dataset.state} cls=${pill.className}`);
+    cb.openLantern();
+    check("first click / openLantern settles lantern permanently to neutral icon state (data-state=neutral)",
+      pill.dataset.state === "neutral" && !pill.classList.contains("glow") && !pill.classList.contains("fresh") && localStorage.getItem("ew-lantern-seen") === "1",
+      `state=${pill.dataset.state} cls=${pill.className}`);
+    cb.closeLantern();
+  } finally {
+    BINDINGS.jump = origJump;
+  }
+}
+
 }
 
 S.done();

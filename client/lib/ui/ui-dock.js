@@ -189,7 +189,7 @@ export function dockEdgeFitsLeft() {
 }
 function loadDockEdge() {
   try { const p = JSON.parse(localStorage.getItem(DOCKPOS_LS) || 'null'); if (p?.edge) return p; } catch {}
-  return dockEdgeFitsLeft() ? { edge: 'left', along: 10 } : { edge: 'top', along: 10 };
+  return dockEdgeFitsLeft() ? { edge: 'left', along: 0 } : { edge: 'top', along: 0 };
 }
 function applyDockEdge({ edge, along }) {
   el.dock.dataset.edge = edge;
@@ -198,9 +198,10 @@ function applyDockEdge({ edge, along }) {
   d.classList.toggle('horizontal', horiz);
   d.style.left = d.style.right = d.style.top = d.style.bottom = 'auto';
   const r = d.getBoundingClientRect();
-  const max = horiz ? innerWidth - r.width - 4 : innerHeight - r.height - 4;
+  const max = Math.max(0, horiz ? innerWidth - r.width : innerHeight - r.height);
   // whole pixels: a fractional offset on a blur layer rasterizes every glyph soft
-  const a = Math.round(Math.max(4, Math.min(max, along)));
+  const a = Math.round(Math.max(0, Math.min(max, along)));
+  d.dataset.corner = a === 0 ? '1' : '0';
   if (edge === 'left') { d.style.left = '0'; d.style.top = `${a}px`; }
   if (edge === 'right') { d.style.right = '0'; d.style.top = `${a}px`; }
   if (edge === 'top') { d.style.top = '0'; d.style.left = `${a}px`; }

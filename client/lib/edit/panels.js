@@ -249,24 +249,24 @@ function readOnlyHierarchyFields() {
 /** Read-only details panel: reads EXCLUSIVELY from server `look` reply (name, short handle, description, and
  *  visible interaction words only — no transforms, no components, no history, no edit controls). */
 function readOnlyInspectorFields(id = sceneSelected()) {
-  if (!id) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a visible thing or pick one from the list' }];
+  if (!id) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a visible thing or pick one from the list', cls: 'sp-wrap' }];
   if (wantSee() && !seeState.loaded && !seeState.loading && !seeState.error) refreshSeeList();
   const item = seeState.byId.get(id) ?? null;
-  if (!item) return [{ t: 'info', label: 'selection', value: 'not visible' }];
+  if (!item) return [{ t: 'info', label: 'selection', value: 'not visible', cls: 'sp-wrap' }];
   const handle = seeHandle(item.id);
   const f = [
-    { t: 'info', label: '', vrLabel: 'name', value: String(item.name ?? item.id), bar: true, cls: 'sp-title' },
+    { t: 'info', label: '', vrLabel: 'name', value: String(item.name ?? item.id), bar: true, cls: 'sp-title sp-title-ro' },
     { t: 'btn', k: 'copyid', label: `#${handle}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
       hint: `#${handle} is a short form of its id (${item.id}). Click to copy the full id.` },
   ];
-  if (item.description) f.push({ t: 'info', label: 'description', value: String(item.description) });
-  if (Array.isArray(item.can) && item.can.length) f.push({ t: 'info', label: 'can', value: item.can.join(', ') });
-  if (Array.isArray(item.state) && item.state.length) f.push({ t: 'info', label: 'state', value: item.state.join(', ') });
-  if (Array.isArray(item.actions) && item.actions.length) f.push({ t: 'info', label: 'actions', value: item.actions.join(', ') });
-  if (Array.isArray(item.sockets) && item.sockets.length) f.push({ t: 'info', label: 'spots', value: item.sockets.map((s) => `${s.name} (${s.as})`).join(', ') });
-  if (item.grab) f.push({ t: 'info', label: 'grab', value: typeof item.grab === 'string' ? item.grab : 'grabbable' });
-  if (Array.isArray(item.says) && item.says.length) f.push({ t: 'info', label: 'says', value: item.says.join(' · ') });
-  if (Array.isArray(item.notForYou) && item.notForYou.length) f.push({ t: 'info', label: 'restricted', value: item.notForYou.map((x) => `${x.action}: ${x.why}`).join('; ') });
+  if (item.description) f.push({ t: 'info', label: 'description', value: String(item.description), cls: 'sp-wrap' });
+  if (Array.isArray(item.can) && item.can.length) f.push({ t: 'info', label: 'can', value: item.can.join(', '), cls: 'sp-wrap' });
+  if (Array.isArray(item.state) && item.state.length) f.push({ t: 'info', label: 'state', value: item.state.join(', '), cls: 'sp-wrap' });
+  if (Array.isArray(item.actions) && item.actions.length) f.push({ t: 'info', label: 'actions', value: item.actions.join(', '), cls: 'sp-wrap' });
+  if (Array.isArray(item.sockets) && item.sockets.length) f.push({ t: 'info', label: 'spots', value: item.sockets.map((s) => `${s.name} (${s.as})`).join(', '), cls: 'sp-wrap' });
+  if (item.grab) f.push({ t: 'info', label: 'grab', value: typeof item.grab === 'string' ? item.grab : 'grabbable', cls: 'sp-wrap' });
+  if (Array.isArray(item.says) && item.says.length) f.push({ t: 'info', label: 'says', value: item.says.join(' · '), cls: 'sp-wrap' });
+  if (Array.isArray(item.notForYou) && item.notForYou.length) f.push({ t: 'info', label: 'restricted', value: item.notForYou.map((x) => `${x.action}: ${x.why}`).join('; '), cls: 'sp-wrap' });
   return f;
 }
 

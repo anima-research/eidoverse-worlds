@@ -162,8 +162,8 @@ export function keyLabel(id, { all = false, mac = false } = {}) {
 const STICK_ORDER = ['forward', 'left', 'back', 'right'];
 /** The walk's keys, 'WASD' (first bindings) and 'arrows' when the second bindings are the arrow keys. */
 export function moveLabel() {
-  const first = STICK_ORDER.map((a) => codeLabel(BINDINGS[a][0])).join('');
-  const arrows = STICK_ORDER.every((a) => /^Arrow/.test(BINDINGS[a][1] ?? ''));
+  const first = STICK_ORDER.map((a) => { const c = BINDINGS[a]?.[0]; return c ? codeLabel(c) : ''; }).join('');
+  const arrows = STICK_ORDER.every((a) => /^Arrow/.test(BINDINGS[a]?.[1] ?? ''));
   return { keys: first, arrows };
 }
 /** Fill help text from the table: {{id}} is <kbd>first key</kbd>, {{id*}} every key ('C / Ctrl'), {{move}} the walk keys and arrows, {{move-keys}} the walk keys alone. */

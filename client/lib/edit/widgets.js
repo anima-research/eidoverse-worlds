@@ -184,7 +184,8 @@ export const WIDGETS = {
       const s = put(el('span', 'sp-info'), f.value, ro.icons);
       // a long value is cut at the panel's edge: hover shows it whole, a click unfolds it in place
       // a short value carries no title of its own: an empty one would hide the row's hint (an element's title="" is 'no advice')
-      const full = () => { const t = s.textContent ?? ''; if (t.length > 40) s.title = t; else s.removeAttribute('title'); s.classList.toggle('sp-info-long', t.length > 40); };
+      const wraps = /\bsp-wrap\b|\bsp-title-ro\b/.test(f.cls ?? '');
+      const full = () => { const t = s.textContent ?? ''; const long = !wraps && t.length > 40; if (long) s.title = t; else s.removeAttribute('title'); s.classList.toggle('sp-info-long', long); };
       full(); s.onclick = () => { if (s.classList.contains('sp-info-long')) s.classList.toggle('sp-info-open'); };
       row.append(s);
       row.update = (nf) => { setLabel(nf); put(s, nf.value, ro.icons); full(); };

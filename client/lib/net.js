@@ -975,13 +975,20 @@ async function onSnapshot(msg) {
   for (const id of [...remotes.keys()]) if (!present.has(id)) teardownParticipant(id);
 
   identities.clear(); guests.clear(); if (msg.actor) net.you = msg.actor;
+  // Snapshot occupancy synchronously BEFORE ensureRemote() resolves asynchronously, so arrival spawn spread sees
+  // everyone already in the world (and simultaneous pose-less joiners get distinct burst slots).
+  const snapById = new Map();
+  let snapArrivingSlot = 0;
   for (const p of msg.present) {
     if (p.actorId) identities.set(p.id, p.actorId);
     if (p.guest) guests.add(p.id);
+    if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) snapById.set(p.id, p.pose.p);
+    else snapArrivingSlot++;
     ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, presence: p.pose?.presence, authority: true })
       .then(() => { if (p.pose) pushPose(p.id, p.pose); })
       .catch((e) => report(`present ${p.id}`, e));
   }
+  net.arrivalSpread = { byId: snapById, arrivingSlot: snapArrivingSlot };
 
   if (!replica.adopt(msg)) {
     report('snapshot', new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this page reads another`));

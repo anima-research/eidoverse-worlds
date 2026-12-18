@@ -7,6 +7,9 @@ export function chooseClient(lite) {
     saved = localStorage.getItem('ew-lite') === (lite ? '1' : '0');
     if (!lite) {
       const q = new URLSearchParams(location.search);
+      globalThis.__ewTripDisarmed = true;
+      if (typeof globalThis.__ewTripDisarm === 'function') globalThis.__ewTripDisarm();
+      // Explicit user choice to try 3D resets any stale crash/retry flags for this world too.
       localStorage.removeItem(globalThis.__ewTripKey?.(q) ?? 'ew-boot-attempt');
       localStorage.removeItem(globalThis.__ewRetryKey?.(q) ?? 'ew-boot-retried');
     }

@@ -322,7 +322,13 @@ setRightsHook(() => net.myRights);
 setMeHook(() => getMe());
 
 setBoundsHook(() => replica.st?.entities?.['@world']?.c?.bounds ?? null);
-setRespawnHooks({ fold: () => replica.st ?? null, send: (args) => thingPhysicsRequest('move', args), ask: moveTracked, tracked: trackedPlace });
+setRespawnHooks({
+  fold: () => replica.st ?? null,
+  send: (args) => thingPhysicsRequest('move', args),
+  ask: moveTracked,
+  tracked: trackedPlace,
+  occupied: () => [...remotes.values()].map((r) => r.buf?.[r.buf.length - 1]?.p ?? (r.buf?.length ? r.avatar?.root?.position?.toArray() : null)).filter(Boolean),
+});
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
 setInputAvailable(() => net.joined && !CONFIG.renderer);
@@ -382,7 +388,18 @@ function people() {
 let hydrated = false, propsWait = false;
 bus.on('hydrated', () => {
   updateWater();
-  if (!restoredPosition) respawnMe(replica.st);
+  if (!restoredPosition) {
+    const snap = net.arrivalSpread ?? { byId: new Map(), arrivingSlot: 0 };
+    // Merge by participant id: keep synchronous snapshot poses for remotes still loading, and prefer live
+    // positions only once a remote has actually received a pose (avoiding pre-pushPose [0,0,0] artifacts).
+    const merged = new Map(snap.byId);
+    for (const [id, r] of remotes.entries()) {
+      const p = r.buf?.[r.buf.length - 1]?.p;
+      if (Array.isArray(p) && p.length === 3) merged.set(id, p);
+    }
+    respawnMe(replica.st, undefined, { occupied: [...merged.values()], arrivingSlot: snap.arrivingSlot });
+    net.arrivalSpread = null;
+  }
   hydrated = true; checkReady();
 });
 bus.on('world-reset', () => { restoredPosition=false;myState.q=undefined;myState.locomotion=undefined; });
