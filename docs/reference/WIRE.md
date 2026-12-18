@@ -232,8 +232,8 @@ Every message belongs to exactly one plane:
   while the attached host stops answering WS pongs (and clears it on the next
   pong or message); the server ORs `hostStalled` with wire `stalled` to emit
   the same `{type: "presence", id, stalled}` and `snapshot.present[].stalled`
-  without touching voluntary `pose.presence` or keeping healthy mid-turn
-  thinks from staying `"present"`.
+  without touching voluntary `pose.presence`, so healthy mid-turn thinks stay
+  `"present"`.
   `left` — `{world}`: confirms a client's explicit `{type: "leave"}` request.
   `surface-transition` — `{id, surface, gen, retired}`: aux-leg
   join/takeover visibility (sfu-* re-keying, TTS hold capability).

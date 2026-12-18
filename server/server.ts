@@ -628,7 +628,9 @@ const server = Bun.serve({
       const now = Date.now();
       if (!held && msg.type !== "leave") noteClientHeard(c, now);
       if (msg.type === "pong") return;
-      const verdict = held ? "run" : admitMessage(c.msgs, now, MSG_RATE);
+      // host-stalled is sent only on state transitions by an MCPL door and must not be dropped when a recovering
+      // agent bursts actions past MSG_RATE (otherwise the world stays stuck showing stalled until the next change).
+      const verdict = held || msg.type === "host-stalled" ? "run" : admitMessage(c.msgs, now, MSG_RATE);
       if (verdict !== "run") {
         if (msg?.type === "request" && verdict === "refuse") { try { ws.send(JSON.stringify({ type: "reply", id: msg.id ?? null, verb: String(msg.verb ?? "").slice(0, 32), ok: false,
           reply: { ok: false, refused: { code: "rate", reason: `more than ${MSG_RATE} messages a second from this connection: this request wasn't run`, fix: "slow down and send it again" } } })); } catch { } }
