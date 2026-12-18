@@ -117,28 +117,34 @@ try {
       ws.onerror = (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } };
     });
   const watcher = await openWorldSock("watcher", { spectate: true, autoPong: true });
-  const lastClaudePresence = () => {
-    for (let i = watcher.msgs.length - 1; i >= 0; i--) {
-      const p = watcher.msgs[i]?.type === "frame" ? watcher.msgs[i]?.poses?.claude?.presence : undefined;
-      if (p) return p;
+  const lastClaudeStalled = (from = 0) => {
+    for (let i = watcher.msgs.length - 1; i >= from; i--) {
+      const m = watcher.msgs[i];
+      if (m?.type === "presence" && m.id === "claude" && typeof m.stalled === "boolean") return m.stalled;
     }
     return null;
   };
+  const sawClaudePoseAway = (from = 0) =>
+    watcher.msgs.slice(from).some((m) => m?.type === "frame" && m.poses?.claude?.presence === "away");
+  const waitClaudeArrived = (from: number) =>
+    tryUntil("claude arrived on the world", () => watcher.msgs.slice(from).some((m) => m.type === "arrive" && m.id === "claude"), { ms: 4000 });
 
   // ── a thinking agent: connected, handshaken, then silent ──
+  const quietFrom = watcher.msgs.length;
   const quiet = await deafPeer();
   await handshake(quiet);
   check("a silent agent connects", quiet.closedAt === 0);
-  await tryUntil("agent initially reports present on the world", () => lastClaudePresence() === "present", { ms: 4000 });
-  check("connected agent reports present initially", lastClaudePresence() === "present", lastClaudePresence());
+  await waitClaudeArrived(quietFrom);
+  check("connected agent arrives without stalled flag (#530)", lastClaudeStalled(quietFrom) === null, lastClaudeStalled(quietFrom));
 
-  // OLD behaviour reaped it here (one missed pong). It must survive, and (#530) flip to away before the reap.
+  // OLD behaviour reaped it here (one missed pong). It must survive, and (#530) broadcast presence {stalled: true} without overwriting pose.presence.
   await pause("two missed pings: the single-miss check reaped here, the grace window must not", PING_SEC * 1000 * 2 + 400);
   check("survives missed pongs that the old single-miss check would have killed",
     quiet.closedAt === 0,
     `died after ${((quiet.closedAt - quiet.openedAt) / 1000).toFixed(1)}s`);
-  check("MCPL door marks silent host away before reaping (#530)",
-    quiet.closedAt === 0 && lastClaudePresence() === "away", lastClaudePresence());
+  check("MCPL door marks silent host connection stalled (not voluntary away) before reaping (#530)",
+    quiet.closedAt === 0 && lastClaudeStalled(quietFrom) === true && !sawClaudePoseAway(quietFrom),
+    { stalled: lastClaudeStalled(quietFrom), poseAway: sawClaudePoseAway(quietFrom) });
 
   // ...but a peer that never answers at all IS still reaped, just later.
   await tryUntil("the deaf peer is reaped", () => quiet.closedAt !== 0, { ms: PING_SEC * 1000 * (MISSES + 3) });
@@ -150,18 +156,23 @@ try {
   quiet.sock.destroy();
 
   // ── an agent that TALKS is alive, pongs or not: inbound traffic is proof ──
+  const chattyFrom = watcher.msgs.length;
   const chatty = await deafPeer();
   await handshake(chatty);
+  await waitClaudeArrived(chattyFrom);
   const talk = setInterval(() => chatty.send(JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/list" })),
     PING_SEC * 700);
   await pause("longer than the whole grace window: talking must keep it alive that long", PING_SEC * 1000 * (MISSES + 3));
   clearInterval(talk);
   check("an agent that keeps talking is never reaped, pongs or not",
     chatty.closedAt === 0, `died after ${((chatty.closedAt - chatty.openedAt) / 1000).toFixed(1)}s`);
-  check("talking MCPL host stays present (#530)", lastClaudePresence() === "present", lastClaudePresence());
+  check("talking MCPL host never stalls (#530)",
+    !watcher.msgs.slice(chattyFrom).some((m) => m.type === "presence" && m.id === "claude" && m.stalled === true),
+    watcher.msgs.slice(chattyFrom).filter((m) => m.type === "presence" && m.id === "claude"));
   chatty.sock.destroy();
 
   // ── a connected host mid-think (zero JSON-RPC traffic, answering transport WS pongs): never stalled or reaped (#530) ──
+  const thinkFrom = watcher.msgs.length;
   const thinking = await new Promise<{ ws: WebSocket; close(): void; closed(): boolean }>((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=keepalive-labtok`);
     let isClosed = false, done = false;
@@ -176,24 +187,29 @@ try {
     ws.onclose = () => { isClosed = true; };
     ws.onerror = (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } };
   });
-  await tryUntil("thinking host joins as present", () => lastClaudePresence() === "present", { ms: 4000 });
+  await waitClaudeArrived(thinkFrom);
   const beforeThink = watcher.msgs.length;
   await pause("past stall threshold with zero RPC traffic while WS pongs flow (mid-turn think)", PING_SEC * 1000 * 2 + 400);
-  const sawAwayDuringThink = watcher.msgs.slice(beforeThink).some((m) => m.type === "frame" && m.poses?.claude?.presence === "away");
-  check("connected host mid-think (answering WS pongs, zero RPCs) stays present and never stalls (#530)",
-    !thinking.closed() && !sawAwayDuringThink && lastClaudePresence() === "present",
-    { closed: thinking.closed(), sawAwayDuringThink, last: lastClaudePresence() });
+  const sawStalledDuringThink = watcher.msgs.slice(beforeThink).some((m) => m.type === "presence" && m.id === "claude" && m.stalled === true);
+  check("connected host mid-think (answering WS pongs, zero RPCs) stays unstalled and emits no presence {stalled:true} (#530)",
+    !thinking.closed() && !sawStalledDuringThink && !sawClaudePoseAway(beforeThink),
+    { closed: thinking.closed(), sawStalledDuringThink, poseAway: sawClaudePoseAway(beforeThink) });
   thinking.close();
 
-  // ── a stalled MCPL host that speaks again before reap recovers from away back to present (#530) ──
+  // ── a stalled MCPL host that speaks again before reap recovers from stalled back to unstalled (#530) ──
+  const recFrom = watcher.msgs.length;
   const recovering = await deafPeer();
   await handshake(recovering);
-  await tryUntil("recovering host starts present", () => lastClaudePresence() === "present", { ms: 4000 });
-  await tryUntil("recovering host flips to away after missed ping", () => lastClaudePresence() === "away", { ms: PING_SEC * 1000 * 3 + 500 });
-  check("silent host flips to away before recovery (#530)", lastClaudePresence() === "away", lastClaudePresence());
+  await waitClaudeArrived(recFrom);
+  await tryUntil("recovering host flips to stalled after missed ping", () => lastClaudeStalled(recFrom) === true, { ms: PING_SEC * 1000 * 3 + 500 });
+  check("silent host broadcasts presence {stalled: true} without voluntary away before recovery (#530)",
+    lastClaudeStalled(recFrom) === true && !sawClaudePoseAway(recFrom),
+    { stalled: lastClaudeStalled(recFrom), poseAway: sawClaudePoseAway(recFrom) });
   recovering.send(JSON.stringify({ jsonrpc: "2.0", id: 77, method: "tools/list" }));
-  await tryUntil("recovering host returns to present on inbound traffic", () => lastClaudePresence() === "present", { ms: 3000 });
-  check("silent host recovers to present on inbound traffic (#530)", lastClaudePresence() === "present", lastClaudePresence());
+  await tryUntil("recovering host broadcasts presence {stalled: false} on inbound traffic", () => lastClaudeStalled(recFrom) === false, { ms: 3000 });
+  check("silent host recovers to unstalled on inbound traffic without touching voluntary presence (#530)",
+    lastClaudeStalled(recFrom) === false && !sawClaudePoseAway(recFrom),
+    { stalled: lastClaudeStalled(recFrom), poseAway: sawClaudePoseAway(recFrom) });
   recovering.sock.destroy();
 
   // ── #530: world-server connection stall detection, ping/pong probe, snapshot parity, recovery, and agent look ──
@@ -229,6 +245,14 @@ try {
   const lookWhileStalled = agentViewer.look();
   check("agent look() reports stalled participant as connection stalled (#530)",
     /staller[^\n]*connection stalled/.test(lookWhileStalled), lookWhileStalled);
+
+  // Stop agentViewer's pose ticker past PRESENCE_STALL_MS: only its world-side `ping` -> `pong` handler keeps it unstalled.
+  clearInterval((agentViewer as any).ticker);
+  (agentViewer as any).ticker = null;
+  const beforeAgentPing = watcher.msgs.length;
+  await pause("past PRESENCE_STALL_MS with agent pose ticker paused so world ping->pong is exercised", 900);
+  const lookerStalled = watcher.msgs.slice(beforeAgentPing).some((m) => m.type === "presence" && m.id === "looker" && m.stalled === true);
+  check("WorldAgent answers world-side ping with pong even with pose ticker paused (#530)", !lookerStalled, { lookerStalled });
 
   // Recovery: sending pong clears stalled immediately and broadcasts stalled: false.
   staller.ws.send(JSON.stringify({ type: "pong" }));

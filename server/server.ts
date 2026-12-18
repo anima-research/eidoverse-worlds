@@ -144,6 +144,7 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
     }
   }
   c.stalled = false;
+  c.hostStalled = false;
   c.stallProbedAt = undefined;
   c.world = null;
 }
@@ -443,6 +444,7 @@ function installJoin(c: Client, w: World) {
     c.lastHeardAt = Date.now();
     c.stallProbedAt = undefined;
     c.stalled = false;
+    c.hostStalled = false;
     w.clients.add(c);
     screenshots.noteJoin(c);
     if (c.tokenVerified && !c.spectator) screenshots.prewarm(w);
@@ -524,7 +526,7 @@ function buildSnapshot(w: World, c: Client) {
       restore: c.spectator || !c.actorId ? null : (w.poses[c.actorId] ?? null),
       present: [...w.clients].filter(o => o !== c && !o.spectator).map(o => ({
         id: o.id, avatar: o.avatar, pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
-        ...(o.stalled ? { stalled: true } : {}),
+        ...(isStalled(o) ? { stalled: true } : {}),
         ...(o.actorId ? { actorId: o.actorId } : {}),
         ...(w.log && o.anonymous ? { guest: true } : {}),
         surfaces: [...w.clients]
@@ -546,12 +548,15 @@ function holdRejoin(c: Client, ws: unknown, raw: string, deliver: (ws: any, raw:
   }, wait);
 }
 
+const isStalled = (c: Client) => !!(c.stalled || c.hostStalled);
+
 function noteClientHeard(c: Client, now: number) {
+  const wasStalled = isStalled(c);
   c.lastHeardAt = now;
   c.stallProbedAt = undefined;
   if (c.stalled) {
     c.stalled = false;
-    if (c.world && !c.spectator && (c.surface ?? "world") === "world") {
+    if (wasStalled && !isStalled(c) && c.world && !c.spectator && (c.surface ?? "world") === "world") {
       c.world.broadcast({ type: "presence", id: c.id, stalled: false }, c);
     }
   }
@@ -634,6 +639,19 @@ const server = Bun.serve({
       // loop turns one bad request into a crash loop for everyone. Refusals are messages, failures are logs.
       try {
       switch (msg.type) {
+        case "host-stalled": {
+          // Self-only upstream host liveness (#530): an MCPL door reports when its attached host stops answering
+          // transport WS pings, turning into the server's `presence { id, stalled }` without touching voluntary pose.presence.
+          if (!c.world || c.spectator || (c.surface ?? "world") !== "world") break;
+          if (typeof msg.stalled !== "boolean") break;
+          const wasStalled = isStalled(c);
+          c.hostStalled = msg.stalled;
+          const nowStalled = isStalled(c);
+          if (wasStalled !== nowStalled) {
+            c.world.broadcast({ type: "presence", id: c.id, stalled: nowStalled }, c);
+          }
+          break;
+        }
         case "leave": {
           c.heldRejoin = undefined;
           if (c.heldRejoinTimer) { clearTimeout(c.heldRejoinTimer); c.heldRejoinTimer = undefined; }
@@ -871,8 +889,9 @@ if (PRESENCE_STALL_MS > 0) {
             c.stallProbedAt = now;
             try { c.ws.send(JSON.stringify({ type: "ping" })); } catch { }
           } else if (!c.stalled && c.stallProbedAt != null && silent >= PRESENCE_STALL_MS && now - c.stallProbedAt >= waitAfterProbe) {
+            const wasStalled = isStalled(c);
             c.stalled = true;
-            w.broadcast({ type: "presence", id: c.id, stalled: true }, c);
+            if (!wasStalled) w.broadcast({ type: "presence", id: c.id, stalled: true }, c);
           }
         }
       } catch (err) { console.error(`[world:${w.name}] presence-liveness`, err); }

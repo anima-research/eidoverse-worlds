@@ -173,11 +173,11 @@ class Session {
     this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
   }
 
-  /** Surface a silent/half-open MCPL host to the world before MAX_MISSES terminates the socket (#530). */
+  /** Surface a silent/half-open MCPL host to the world as stalled before MAX_MISSES terminates the socket (#530). */
   setHostStalled(stalled: boolean) {
     if (this.hostStalled === stalled) return;
     this.hostStalled = stalled;
-    this.agent.setPresence(stalled ? "away" : "present");
+    this.agent.setHostStalled(stalled);
   }
 
   private createAgent(world: string): WorldAgent {
@@ -191,7 +191,7 @@ class Session {
       resolveRelative: false,
       agentToken: this.agentToken,
     });
-    if (this.hostStalled) a.setPresence("away");
+    if (this.hostStalled) a.setHostStalled(true);
     return a;
   }
 

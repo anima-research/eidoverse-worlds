@@ -55,6 +55,8 @@ function retryBody(r) {
 
 export async function ensureRemote(id, avatarPath, meta = {}) {
   const existing = remotes.get(id);
+  const keepStalled = existing && !meta.authority && meta.stalled === undefined ? !!existing.stalled : !!meta.stalled;
+  const keepPresence = existing && !meta.authority && meta.presence === undefined ? existing.presence : meta.presence;
   if (existing) {
     if (meta.declares !== undefined) existing.declares = meta.declares;
     if (avatarPath && existing.avatarPath !== avatarPath) {
@@ -101,9 +103,9 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
     lastClip: 'idle',
     lodAcc: 0, lodTick: 0,
     speakingUntil: 0,
-    stalled: !!meta.stalled,
+    stalled: keepStalled,
   };
-  if (meta.presence !== undefined) applyPresenceWire(r, meta);
+  if (keepPresence !== undefined) applyPresenceWire(r, { presence: keepPresence });
   gens.set(id, r.gen);
   remotes.set(id, r);
   try {

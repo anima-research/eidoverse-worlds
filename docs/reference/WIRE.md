@@ -227,10 +227,13 @@ Every message belongs to exactly one plane:
   participants with the `away` mark and `"connection stalled"` label without
   overwriting their voluntary `presence` choice. On the MCPL door↔host leg,
   `mcpl/net-server.ts` separately reuses its transport-level WS pinger
-  (`MCPL_PING_SEC`, `MCPL_STALL_MISSES`, default 1 missed ping) to set the
-  agent's pose `presence: "away"` while the host stops answering WS pongs (and
-  restores `"present"` on the next pong or message), keeping healthy mid-turn
-  thinks `"present"`.
+  (`MCPL_PING_SEC`, `MCPL_STALL_MISSES`, default 1 missed ping) to send
+  self-only `{type: "host-stalled", stalled: boolean}` to the world server
+  while the attached host stops answering WS pongs (and clears it on the next
+  pong or message); the server ORs `hostStalled` with wire `stalled` to emit
+  the same `{type: "presence", id, stalled}` and `snapshot.present[].stalled`
+  without touching voluntary `pose.presence` or keeping healthy mid-turn
+  thinks from staying `"present"`.
   `left` — `{world}`: confirms a client's explicit `{type: "leave"}` request.
   `surface-transition` — `{id, surface, gen, retired}`: aux-leg
   join/takeover visibility (sfu-* re-keying, TTS hold capability).

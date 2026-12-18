@@ -38,7 +38,7 @@ import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mo
 import { FOLD_RELEASED, inspectBody } from "../shared/flightbody.js";
 import { foldedIn, wingFoldPresence } from "../shared/wingpresence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/bodymode.js";
-import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf, presenceWire, applyStalledWire } from "../shared/presencewire.js";
+import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf, applyStalledWire } from "../shared/presencewire.js";
 import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leafforce.js";
 
 
@@ -697,6 +697,9 @@ export class WorldAgent {
             this.speechState = null;
             if (this.earmuffsRadius != null && this.ws?.readyState === 1) {
               this.ws.send(JSON.stringify({ type: "earmuffs", radius: this.earmuffsRadius }));
+            }
+            if (this.hostStalled && this.ws?.readyState === 1) {
+              this.ws.send(JSON.stringify({ type: "host-stalled", stalled: true }));
             }
             this.resumeWalkGate();
             void this.replayConsent();
@@ -1429,7 +1432,6 @@ export class WorldAgent {
       pose: {
         p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, speed: this.speed, clip: this.clip, bodyMode: this.bodyModeNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,
         ...wingFoldPresence(this.wingsFolded),
-        ...presenceWire(this.selfPresence),
         ...(this.heldPose && (this.heldPoseAuthored || this.clip === "ragdoll") ? { pose: this.heldPose } : {}),
         ...(this.pins.size ? { pins: [...this.pins].map(([j, at]) => ({ j, at })) } : {}),
         ...(this.clip === "ragdoll" && this.rootCanned() ? { floor: this.pos.y } : {}),
@@ -2461,11 +2463,14 @@ export class WorldAgent {
     return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
   }
 
-  private selfPresence: "present" | "away" | "busy" = "present";
-  setPresence(state: "present" | "away" | "busy") {
-    if (this.selfPresence === state) return;
-    this.selfPresence = state;
-    if (!this.closed && this.joined && this.ws?.readyState === 1) this.sendPoseNow();
+  private hostStalled = false;
+  /** Report upstream MCPL host liveness to the world server (#530) without altering voluntary pose.presence. */
+  setHostStalled(stalled: boolean) {
+    if (this.hostStalled === stalled) return;
+    this.hostStalled = stalled;
+    if (!this.closed && this.joined && this.ws?.readyState === 1) {
+      this.ws.send(JSON.stringify({ type: "host-stalled", stalled }));
+    }
   }
   /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots
    *  up (TypingRelay) can stop them right away rather than waiting for the host's stop notification. */

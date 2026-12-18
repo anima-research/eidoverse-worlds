@@ -256,6 +256,11 @@ console.log("\n━━ #530: ping→pong, server presence stalled transitions, sn
   check("presence {stalled: true} sets stalled without clobbering busy and emits roster",
     remotes.get("peer530")?.stalled === true && remotes.get("peer530")?.presence === "busy" && rosterTicks > before,
     { stalled: remotes.get("peer530")?.stalled, presence: remotes.get("peer530")?.presence, rosterTicks, before });
+  await _dispatch({ type: "avatar-updated", path: "vrms/peer.vrm", name: "peer", v: 2 });
+  await settle();
+  check("non-authority avatar rebuild preserves stalled and voluntary presence without present flicker",
+    remotes.get("peer530")?.stalled === true && remotes.get("peer530")?.presence === "busy",
+    { stalled: remotes.get("peer530")?.stalled, presence: remotes.get("peer530")?.presence });
   await _dispatch({ type: "presence", id: "peer530", stalled: false });
   check("presence {stalled: false} clears stalled and preserves busy",
     remotes.get("peer530")?.stalled === false && remotes.get("peer530")?.presence === "busy");
