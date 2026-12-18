@@ -895,7 +895,7 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
     const data = JSON.stringify({ ...head, poses });
     w.dirty.clear();
     w.commitRelayedPoses(Object.keys(poses));
-    for (const c of w.clients) { if (c.rawLimbs || (c.lastPose as any)?.reach) { w.regateReaches(); break; } }
+    for (const c of w.clients) { if ((c.lastPose as any)?.reach) { w.regateReaches(); break; } }
     // a pose that names a thing a connection without inspect can't perceive (a seat, a held thing pressed use on, a
     // route) goes to it as server/sight.ts posesSeen: one copy for all of them. posesSeen returns the poses themselves
     // when it strips nothing; only a frame it stripped reads each connection's inspect (live: a demotion counts at once)
