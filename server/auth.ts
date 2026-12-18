@@ -1,9 +1,14 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { JtiCache, verifyToken, aid1Slug, type Aid1Payload } from "./aid1.ts";
-import { ROOT } from "./config.ts";
+import { JtiCache, type Aid1Payload } from "./aid1.ts";
+import { ROOT, JOIN_TOKEN, RENDERER_TOKEN } from "./config.ts";
 import { writePrivate } from "./fsutil.ts";
 import { readTokenRegistry } from "../mcpl/token-registry.ts";
+import {
+  resolveCaller, sessionIdOf, type HnSession,
+  type CallerInput, type CallerPolicy, type ResolvedCaller,
+} from "./caller.ts";
+export { sessionIdOf, type HnSession };
 
 import { HN_ISSUER_KEY, HN_ISS, HN_AUD } from "./aid1-issuer.ts";
 export { HN_ISSUER_KEY, HN_ISS, HN_AUD };
@@ -11,46 +16,42 @@ export const HN_LOGIN_URL = process.env.HN_LOGIN_URL ?? `https://${HN_ISS}/login
 export const HN_REQUIRE_LOGIN = process.env.HN_REQUIRE_LOGIN === "1";
 export const SESSION_TTL_MS = 12 * 60 * 60_000;
 
+/** Bind resolveCaller to this world server's live session map, agent token registry, aid1 config, and door keys. */
+export function worldCaller(input: CallerInput, policy: CallerPolicy): ResolvedCaller {
+  return resolveCaller(input, {
+    sessions: hnSessions,
+    agentTokens,
+    aid1: HN_ISSUER_KEY ? { issuerKey: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD, requireScopes: ["worlds:join"] } : undefined,
+    joinToken: JOIN_TOKEN,
+    rendererToken: RENDERER_TOKEN,
+  }, policy);
+}
+
 /** Verify a forwarded aid1 credential at a join-scoped door (ws join, upload) and hand back the identity it vouches
- *  for. The MCPL door (its own process and HN_* env) shares aid1Slug and keeps its own verify. */
+ *  for. The MCPL door (its own process and HN_* env) shares resolveCaller/aid1Slug and keeps its own store. */
 export function aid1JoinIdentity(tok: string): { slug: string; payload: Aid1Payload } | null {
-  if (!HN_ISSUER_KEY || !tok.startsWith("aid1.")) return null;
-  const v = verifyToken(tok, { issuerId: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD, requireScopes: ["worlds:join"] });
-  return v.ok ? { slug: aid1Slug(v.payload), payload: v.payload } : null;
+  return worldCaller({ token: tok }, { allowAid1: true, aid1Kind: "any" }).aid1;
 }
 
 /** The account an agent credential proves, the one derivation every door uses (account shapes: server/directory.ts header):
  *  null = no credential; `refused` = one was given and isn't a verified agent's. */
 export function accountOf(tok: string): { account: string; name: string } | { refused: string } | null {
   if (!tok) return null;
-  const at = agentTokens();
-  const enrolled = at.byToken.get(tok);
-  if (enrolled) return { account: `agent:token:${enrolled.toLowerCase()}`, name: enrolled };
-  const a = aid1JoinIdentity(tok);
-  if (!a || a.payload.kind !== "agent") return { refused: a ? "that credential isn't an agent's — sign in as yourself instead" : "that agent credential didn't verify" };
-  const via = at.bySub.get(a.payload.sub);
-  return via ? { account: `agent:token:${via.toLowerCase()}`, name: via } : { account: `aid1:${a.payload.iss}:${a.payload.sub}`, name: a.slug };
+  const r = worldCaller({ token: tok }, { allowAgentToken: true, allowAid1: true, aid1Kind: "agent" });
+  if (r.kind === "agent" && r.account && r.name) return { account: r.account, name: r.name };
+  return { refused: r.refused ?? "that agent credential didn't verify" };
 }
 
-export type HnSession = { sub: string; name: string; scopes: string[]; claims?: Record<string, unknown>; exp: number; native?: true; nativeWorld?: string };
 export const hnSessions = new Map<string, HnSession>();
 export const hnJti = new JtiCache();
-/** The session id an `ew_sess` cookie carries, or null. */
-export const sessionIdOf = (cookie: string | null): string | null => /(?:^|;\s*)ew_sess=([a-f0-9]{64})/.exec(cookie ?? "")?.[1] ?? null;
 export function sessionFromCookie(cookie: string | null): HnSession | null {
-  const sid = sessionIdOf(cookie);
-  if (!sid) return null;
-  const s = hnSessions.get(sid);
-  if (!s) return null;
-  if (s.exp < Date.now()) { hnSessions.delete(sid); return null; }
-  return s.sub.startsWith("human:") ? s : null;
+  return worldCaller({ cookie }, { allowSession: true }).session;
 }
 
 /** The session a request's cookie proves: only from this server's own page (Sec-Fetch-Site same-origin; a sibling subdomain
  *  is refused too), or with no fetch metadata (a native client). */
 export function sessionOfRequest(req: Request): HnSession | null {
-  const site = req.headers.get("sec-fetch-site");
-  return site === null || site === "same-origin" ? sessionFromCookie(req.headers.get("cookie")) : null;
+  return worldCaller({ req }, { allowSession: true }).session;
 }
 
 /** A browser upgrade from a page that isn't this server's (cross-site WebSocket hijacking): Sec-Fetch-Site decides when sent;
