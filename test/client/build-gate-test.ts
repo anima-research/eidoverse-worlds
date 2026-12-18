@@ -71,9 +71,53 @@ build.setBuildMode(true, { quiet: true });
 check('a quiet caller (holdGhost/armSocketPlacement) is gated too', build.isBuilding() === false);
 check('...but quietly, as asked', stub.hints.length === h1, JSON.stringify(stub.hints.slice(h1)));
 
-// KeyB routes through toggleBuildMode -> setBuildMode
+// KeyB routes through toggleBuildMode: for basic, opens read-only mode (NOT full builder mode)
 build.toggleBuildMode();
-check('KeyB/toggleBuildMode is gated by the same chokepoint', build.isBuilding() === false);
+check('KeyB/toggleBuildMode never enters builder mode for basic', build.isBuilding() === false);
+check('...and enters read-only inspector mode instead (#161)', build.isReadOnly() === true);
+build.toggleBuildMode();
+check('...and KeyB again leaves read-only inspector mode', build.isReadOnly() === false && build.isBuilding() === false);
+
+// Spectator cannot open either builder mode or read-only mode
+asRole('spectator');
+build.toggleBuildMode();
+check('spectator cannot enter builder mode or read-only inspector', build.isBuilding() === false && build.isReadOnly() === false);
+
+// Read-only picking (#161): visible objects pick through levelFor + server allowlist; hidden things,
+// hidden collider proxies, and things occluded behind a solid visible wall are never picked.
+{
+  asRole('basic');
+  build.setReadOnlyMode(true, { quiet: true });
+  stub.entities.clear(); stub.comps.clear(); stub.objectRoots.clear();
+  const wall = new stub.THREE.Group(); wall.userData.entityId = 'wall';
+  const chair = new stub.THREE.Group(); chair.userData.entityId = 'chair';
+  const hiddenGem = new stub.THREE.Group(); hiddenGem.userData.entityId = 'gem'; hiddenGem.visible = false;
+  const proxyWall = new stub.THREE.Group(); proxyWall.userData.entityId = 'proxy';
+  stub.entities.set('wall', wall); stub.entities.set('chair', chair);
+  stub.entities.set('gem', hiddenGem); stub.entities.set('proxy', proxyWall);
+  stub.replica.st = { entities: {
+    wall: { born: 1, c: { label: 'Wall', mesh: { shape: 'box', size: [4, 3, 0.2] } } },
+    chair: { born: 2, c: { label: 'Chair', mesh: { shape: 'box', size: [1, 1, 1] } } },
+    gem: { born: 3, c: { label: 'Hidden Gem', hidden: true } },
+    proxy: { born: 4, c: { label: 'Secret Wall', hidden: true, mesh: { shape: 'box', size: [2, 2, 0.2] } } },
+  } };
+  build.setSeePickFilter((id: string) => id === 'wall' || id === 'chair');
+  // Hidden object hit (visible=false) is skipped; visible chair picks cleanly
+  stub.setRayHits([{ object: hiddenGem }, { object: chair }]);
+  check('read-only pick skips hidden objects and selects visible thing', build.pickVisibleThing(0, 0) === 'chair');
+  // Hidden collider proxy (even if obj.visible were forced true) is rejected by levelFor
+  stub.setRayHits([{ object: proxyWall }]);
+  check('read-only pick refuses hidden collider proxy via levelFor', build.pickVisibleThing(0, 0) === null);
+  // Solid visible wall in front occludes a thing behind it (nearest visible hit wins)
+  stub.setRayHits([{ object: wall }, { object: chair }]);
+  check('read-only pick stops at nearest visible wall (no picking behind walls)', build.pickVisibleThing(0, 0) === 'wall');
+  // Unlisted id rejected by server see allowlist
+  build.setSeePickFilter((id: string) => id === 'wall');
+  stub.setRayHits([{ object: chair }]);
+  check('read-only pick respects server see allowlist', build.pickVisibleThing(0, 0) === null);
+  build.setSeePickFilter(null);
+  build.setReadOnlyMode(false, { quiet: true });
+}
 
 console.log('\nBUILD GATE — leaving is never gated');
 
@@ -87,14 +131,22 @@ check('demoted mid-session: LEAVING still works (never trapped)', build.isBuildi
 build.setBuildMode(true);
 check('...and cannot re-enter afterwards', build.isBuilding() === false);
 
-// Demotion via your-rights while building closes builder mode and says why
+// Demotion via your-rights while building closes builder mode straight to plain view (never silently enters read-only)
 asRole('builder');
 build.setBuildMode(true);
 const h2 = stub.hints.length;
 asRole('basic');
 stub.bus.emit('your-rights', (stub.net as any).myRights);
-check('demotion (your-rights losing build) closes active builder mode', build.isBuilding() === false);
+check('demotion (your-rights losing build) closes active builder mode straight to plain view', build.isBuilding() === false && build.isReadOnly() === false);
 check('...and tells the user why builder mode closed', stub.hints.slice(h2).some((t: string) => /Builder mode closed/.test(t)), JSON.stringify(stub.hints.slice(h2)));
+
+// Promotion via your-rights while in read-only mode closes read-only cleanly (no split half-edit state)
+asRole('basic');
+build.setReadOnlyMode(true, { quiet: true });
+check('workspaceMode() reports single source of truth ("see")', build.workspaceMode() === 'see');
+asRole('builder');
+stub.bus.emit('your-rights', (stub.net as any).myRights);
+check('promotion while in read-only mode closes read-only cleanly', build.workspaceMode() === null && build.isReadOnly() === false && build.isBuilding() === false);
 
 // Losing inspect while keeping build also closes active builder mode (PROTOCOL §7)
 (stub.net as any).myRights = { role: 'custom', permissions: ['build', 'inspect'] };
@@ -163,6 +215,52 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   check('C-9 single drag onto a child mesh rests ON a new surface without jumping on the same surface (F3)',
     Math.abs(yOntoNew - 0.8) < 1e-6 && Math.abs(xSameSurf - 0.5) < 1e-6 && Math.abs(ySameSurf - 0.75) < 1e-6,
     `yOntoNew=${yOntoNew} (want 0.8), sameSurf=(${xSameSurf},${ySameSurf}) (want 0.5,0.75)`);
+}
+
+// #547 R3: basic builder mode drops "read-only view" and never silently no-ops on disallowed actions
+{
+  const Edits = await import('../../client/lib/edit/writes.js');
+  const Sel = await import('../../client/lib/edit/selection.js');
+  asRole('basic');
+  const hEnter = stub.hints.length;
+  build.setReadOnlyMode(true);
+  const enterMsg = stub.hints.slice(hEnter).join(' ');
+  check('#547 R3 entering basic builder mode says builder mode (never "read-only view")',
+    /builder mode/.test(enterMsg) && !/read-only/i.test(enterMsg), enterMsg);
+  // writes.showRefusal uses NO_BUILD_RIGHTS for non-builder build-rights refusals, keeps plain() for non-build rights (/use, /ban) and builders
+  const basicRef = Edits.showRefusal('delete chair', { ok: false, refused: { code: 'rights', needs: 'build', reason: 'needs build' } });
+  const basicUseRef = Edits.showRefusal('use door', { ok: false, refused: { code: 'rights', reason: 'only owners may use door' } });
+  asRole('builder');
+  const builderRef = Edits.showRefusal('move chair', { ok: false, refused: { code: 'rights', needs: 'editOthers', reason: 'needs editOthers' } });
+  asRole('basic');
+  check('#547 R3 showRefusal maps non-builder build-rights refusal to NO_BUILD_RIGHTS while keeping non-build and builder plain()',
+    basicRef === Edits.NO_BUILD_RIGHTS && /only owners/.test(basicUseRef) && /editOthers/.test(builderRef), JSON.stringify({ basicRef, basicUseRef, builderRef }));
+  // Disallowed actions in basic builder mode (Ctrl+Z, KeyG, drag on selected thing, Delete) toast instead of silent no-op
+  stub.entities.clear(); stub.comps.clear(); stub.objectRoots.clear();
+  const chair = new stub.THREE.Group(); chair.userData.entityId = 'chair';
+  stub.entities.set('chair', chair);
+  stub.replica.st = { entities: { chair: { born: 1, c: { label: 'Chair', mesh: { shape: 'box', size: [1, 1, 1] } } } } };
+  Sel.set(['chair']);
+  const hZ = stub.hints.length;
+  stub.bus.emit('key', { code: 'KeyZ', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  const hG = stub.hints.length;
+  stub.bus.emit('key', { code: 'KeyG', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  const hDrag = stub.hints.length;
+  build.setTool('move');
+  stub.setRayHits([{ object: chair }]);
+  stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, clientX: 100, clientY: 100, preventDefault() {} });
+  window.dispatchEvent(new MouseEvent('mousemove', { clientX: 120, clientY: 100 }));
+  window.dispatchEvent(new MouseEvent('mouseup', { clientX: 120, clientY: 100 }));
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  const hDel = stub.hints.length;
+  stub.bus.emit('key', { code: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  const saw = (from: number, to: number) => stub.hints.slice(from, to).some((t: string) => t === Edits.NO_BUILD_RIGHTS);
+  check('#547 R3/R4 Ctrl+Z, G, dragging a selected thing (move -> server), and Delete each surface a refusal instead of a silent no-op',
+    saw(hZ, hG) && saw(hG, hDrag) && stub.hints.slice(hDrag, hDel).some((t: string) => /not in a world|builder permissions/.test(t))
+      && stub.hints.slice(hDel).some((t: string) => /not in a world|builder permissions/.test(t)),
+    JSON.stringify({ z: stub.hints.slice(hZ, hG), g: stub.hints.slice(hG, hDrag), drag: stub.hints.slice(hDrag, hDel), del: stub.hints.slice(hDel) }));
+  build.setReadOnlyMode(false, { quiet: true });
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

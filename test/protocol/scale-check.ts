@@ -730,7 +730,7 @@ async function sameAsBase() {
   // ('mug is 6.316 m from you' here, 6.349 at the base). Prose (reason, fix) is compared with every number blanked.
   // (no model in the scenario has sockets, so nothing here mints socket children the base wouldn't have: G3 compares
   // `after` and notes whole)
-  const noA11y = (x: any) => JSON.stringify(x, (k, v) => (k === "can" || k === "state" || k === "description" || (k === "order" && v === "a0") ? undefined   // parent.order: cut by the shape audit 10-16 (nothing read it)
+  const noA11y = (x: any) => JSON.stringify(x, (k, v) => (k === "can" || k === "state" || k === "description" || (k === "order" && v === "a0") || (k === "level" && (v === "none" || v === "see" || v === "inspect" || v === "edit")) ? undefined   // parent.order: cut 10-16; look.things[].level: added in #547 (#161)
     : k === "q" && Array.isArray(v) && v.length === 4 && v.every(Number.isFinite) ? unitQ(v)
     : (k === "reason" || k === "fix") && typeof v === "string" ? v.replace(/-?\d+(\.\d+)?/g, "#") : v));
   const diff = a.findIndex((x: any, i: number) => noA11y(x) !== noA11y(b[i]));

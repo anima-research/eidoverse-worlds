@@ -33,6 +33,9 @@
 //   WB16 (no server) a physics entry, a proxy whose simulation stops reading a collider or mesh, a keyed motion and a
 //        water-exclusion's bodies all go through the one projection (perceive.js wireValue, entryFor, flipsBetween)
 //   WB17 (no server) the join snapshot's physics (lifted, launched, the sim's statics, boxes and contacts) too (physicsFor)
+//   WB18 (#161) basic reader's `look` replies (consumed by the read-only Hierarchy/Inspector) and `levelFor` gates:
+//        visible things carry level "see", hidden/proxy/disabled things are absent from both the list and truncated `total`,
+//        secret actions stay withheld, and `inspect` is refused (join-snapshot collision proxies are main's WB3 design)
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -98,6 +101,9 @@ const MUTANTS = [
   ["a viewer is offered video of a screen it doesn't perceive", "server/videosources.ts", "  const v = perceives(c, c.world, msg.id) ? videoOf(c.world, msg.id) : undefined;", "  const v = videoOf(c.world, msg.id);", ["WB15"]],
   ["a session outlives its screen being hidden", "server/videosources.ts", "boundOf(s.world, s.entity) !== s.bound || !perceives(s.client, s.world, s.entity)) await", "boundOf(s.world, s.entity) !== s.bound) await", ["WB15"]],
   ["an offer whose screen is hidden while it connects is answered", "server/videosources.ts", "boundOf(world, msg.id) !== bound || !perceives(c, world, msg.id) ||", "boundOf(world, msg.id) !== bound ||", ["WB15"]],
+  ["WB18 look skips levelFor gate (counts and lists hidden things)", "shared/protocol/authority/reads.js", "if (n > 64 || levelFor(real, eff, id, actor) === \"none\") return;", "if (n > 64) return;", ["WB18"]],
+  ["WB18 look skips perceivedRecord projection (leaks secret actions)", "shared/protocol/authority/reads.js", "const told = order.slice(0, lim); st = seenAround(real, told.map(([id]) => id));", "const told = order.slice(0, lim); st = real;", ["WB18"]],
+  ["WB18 levelFor upgrades basic readers past see", "shared/protocol/perceive.js", "return perceivable(st, id) ? \"see\" : \"none\";", "return perceivable(st, id) ? \"edit\" : \"none\";", ["WB18"]],
   ["CONTROL (no-op: must stay green)", "server/sight.ts", "export const VIEW_MS = 66;", "export const VIEW_MS = 66;", []],
 ];
 if (argv.includes("--mutants")) {
@@ -527,6 +533,44 @@ if (runs("WB17")) {
   ok(!told.includes("gem") && out?.lifted?.join() === "rock" && out?.launched?.cup?.by === "script:@world" && out?.launched?.cup?.handled?.join() === "u-ann,script:@world"
       && out?.launched?.cup?.woken === true && !!out?.sim?.statics?.rock && !!out?.sim?.bodies?.cup && !!out?.sim?.boxes?.cupmodel && out?.sim?.e2?.impulses?.length === 1 && out?.clock === 5,
     "WB17 the join snapshot's physics reaches a viewer without inspect through the same rule as the log: what is lifted, who threw a flight, the statics, the model boxes and the contact cache name nothing they get nothing of, and a field the rule doesn't list isn't sent", told.slice(0, 600));
+}
+
+// ---- WB18 (#161): read-only `see` view wire-byte leak test against live server + agent `look` parity ----
+if (runs("WB18")) {
+  const box = { shape: "box", size: [1, 1, 1] };
+  const batch = await ann.req("batch", { requests: [
+    { verb: "create", args: { id: "$tbl", components: { transform: tf([7.31, 0, -4.19]), mesh: box, collider: { shape: "box" }, label: "Cedar Table", description: "Hand-carved table", lock: true, openable: { open: false }, reactions: { open: { kind: "toggle" }, secret_knock: { kind: "toggle", hint: false } } } } },
+    { verb: "create", args: { id: "$cup", components: { transform: tf([0.42, 0.85, -0.17]), mesh: box, parent: { to: "$tbl" }, label: "Blue Mug", description: "Warm tea" } } },
+    { verb: "create", args: { id: "$sock", components: { transform: tf([0, 0.4, 0]), parent: { to: "$tbl" }, socket: { name: "bench" }, station: { action: "sit" } } } },
+    { verb: "create", args: { id: "$hid", components: { transform: tf([3.14, 0, 2.71]), mesh: box, collider: { enabled: false }, hidden: true, label: "Hidden Gem" } } },
+    { verb: "create", args: { id: "$prx", components: { transform: tf([-5.55, 0, 6.66]), mesh: box, hidden: true, label: "Secret Wall" } } },
+    { verb: "create", args: { id: "$off", components: { transform: tf([9.99, 0, 1.11]), mesh: box, disabled: true, label: "Off Lamp" } } },
+  ] });
+  const tbl = batch.ids?.$tbl, cup = batch.ids?.$cup, hid = batch.ids?.$hid, prx = batch.ids?.$prx, off = batch.ids?.$off;
+  // Basic reader's `look` replies (consumed by the read-only Hierarchy/Inspector) + truncated total check
+  const fullLook = await vic.req("look", { limit: 500 });
+  const truncLook = await vic.req("look", { limit: 1 });
+  const ownerLook = await ann.req("look", { limit: 500 });
+  const visIds = new Set((fullLook.things ?? []).map((t) => t.id));
+  const bytes = JSON.stringify(fullLook);
+  const allBasicSee = fullLook.ok && (fullLook.things ?? []).length > 0 && (fullLook.things ?? []).every((t) => t.level === "see");
+  const ownerEdit = ownerLook.ok && (ownerLook.things ?? []).some((t) => t.id === tbl && t.level === "edit");
+  const noHiddenListed = ![hid, prx, off, "Hidden Gem", "Secret Wall", "Off Lamp", "secret_knock"].some((s) => bytes.includes(s));
+  const totalExcludesHidden = truncLook.ok && truncLook.truncated === true && truncLook.total === visIds.size
+    && (ownerLook.things?.length ?? 0) >= visIds.size + 3;
+  const hasVisible = visIds.has(tbl) && visIds.has(cup)
+    && (fullLook.things ?? []).some((t) => t.id === tbl && t.name === "Cedar Table" && t.description === "Hand-carved table" && t.actions?.includes("open"));
+  const inspVis = await vic.req("inspect", { id: tbl });
+  const inspHid = await vic.req("inspect", { id: hid });
+  const inspPrx = await vic.req("inspect", { id: prx });
+  const inspMiss = await vic.req("inspect", { id: "wb18-nonexistent" });
+  const inspectGated = !inspVis.ok && inspVis.refused?.code === "rights"
+    && !inspHid.ok && inspHid.refused?.code === "not-found"
+    && !inspPrx.ok && inspPrx.refused?.code === "not-found"
+    && !inspMiss.ok && inspMiss.refused?.code === "not-found";
+  ok(batch.ok && allBasicSee && ownerEdit && noHiddenListed && totalExcludesHidden && hasVisible && inspectGated,
+    "WB18 basic `look` replies return visible things at level 'see', exclude hidden/proxy/disabled from both list and truncated total, withhold secret actions, and keep inspect gated",
+    { allBasicSee, ownerEdit, noHiddenListed, totalExcludesHidden, visCount: visIds.size, truncTotal: truncLook.total, ownerCount: ownerLook.things?.length, hasVisible, inspectGated });
 }
 
 ann.close(); vic.close();

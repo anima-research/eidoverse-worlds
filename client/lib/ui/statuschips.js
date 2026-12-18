@@ -119,13 +119,13 @@ function place() {
     const cy = hud.top + hud.height / 2;
     let lo = hud.left, hi = hud.right;
     for (const g of glyphs) if (g.top <= cy && g.bottom >= cy) { lo = Math.min(lo, g.left); hi = Math.max(hi, g.right); }
-    for (const b of document.querySelectorAll('.edit-top:not([hidden]) > :not(.build-mode-label)')) {
+    for (const b of document.querySelectorAll('.edit-top:not([hidden]) > :not(.build-mode-label):not(.edit-ro-leave)')) {
       const r = visible(b); if (r && r.top <= cy && r.bottom >= cy) hi = Math.max(hi, r.right);
     }
     let end = edge === 'right' ? 0 : innerWidth;
     const pill = visible(document.getElementById('lantern-pill'));
     if (pill && pill.top <= cy && pill.bottom >= cy) end = edge === 'right' ? Math.max(end, pill.right + GAP) : Math.min(end, pill.left - GAP);
-    const modeLabel = visible(document.querySelector('.edit-top:not([hidden]) .build-mode-label'));
+    const modeLabel = visible(document.querySelector('.edit-top:not([hidden]) .build-mode-label, .edit-top:not([hidden]) .edit-ro-leave'));
     if (modeLabel && modeLabel.top <= cy && modeLabel.bottom >= cy && edge !== 'right') end = Math.min(end, modeLabel.left - GAP);
     const room = Math.max(80, edge === 'right' ? lo - GAP - end : end - hi - GAP - 4);
     strip.style.maxWidth = `${Math.round(room)}px`;

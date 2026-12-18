@@ -32,6 +32,20 @@ export const perceivable = (st, id) => !!st.entities[id] && (id === "@world" || 
  *  (roles.js PARENT). Without it you build, pause and inspect nothing (PROTOCOL §7). */
 export const inspects = (eff) => eff?.can?.inspect === true;
 
+/** The four per-thing access levels (PROTOCOL §7):
+ *    "none"    — missing, unseen (hidden/disabled or under one), or a hidden proxy: never listed, picked, or named
+ *    "see"     — perceived only: name, description, visible actions/state/sockets (no transforms, components, history, scripts)
+ *    "inspect" — full read-only inspection (components, transforms, history, hidden things)
+ *    "edit"    — full builder access (inspect + build)
+ *  Own-avatar inspection plugs into this single function later without changing any view. */
+const LEVEL_RANK = Object.freeze({ none: 0, see: 1, inspect: 2, edit: 3 });
+export const hasLevel = (level, min) => (LEVEL_RANK[level] ?? 0) >= (LEVEL_RANK[min] ?? 4);
+export function levelFor(st, eff, id, _actor = null) {
+  if (!st?.entities || !Object.hasOwn(st.entities, id)) return "none";
+  if (inspects(eff)) return eff?.can?.build === true ? "edit" : "inspect";
+  return perceivable(st, id) ? "see" : "none";
+}
+
 /** A thing's `reactions` as perceived: the actions without hint: false, each with only what a use prompt reads. */
 export function reactionsSeen(v) {
   if (!isObj(v)) return v;
@@ -104,7 +118,7 @@ const REPLY = {
   cameToRest: [{ id: T, on: S, at: W, secondsAgo: W, lost: W }], unsettled: [{ id: T, at: W, launch: W, why: W }], dropped: [{ id: T, ok: W, refused: W }],
   vacates: [{ who: A, socket: T }],
   things: [{ id: T, in: T, heldBy: A, sockets: [{ id: T, name: W, as: W }], name: W, description: W, can: W, state: W, at: W, moving: W, atRest: W,
-    heldAt: W, heldIn: W, grab: W, actions: W, openable: W, says: W, notForYou: W, depth: W }],
+    heldAt: W, heldIn: W, grab: W, actions: W, openable: W, says: W, notForYou: W, depth: W, level: W }],
   bodies: [{ id: A, posedBy: A, draggedBy: A, touchedBy: A, at: W, shield: W }],
   handled: A, of: A, touching: A, warned: A, muted: A, kicked: A, banned: A, unmuted: A, unbanned: A, you: { id: A, role: W, rank: W, permissions: W },
   ended: [{ actor: A, class: W }], cleared: [{ from: A, target: A, state: W, point: W, name: W, limb: W }],

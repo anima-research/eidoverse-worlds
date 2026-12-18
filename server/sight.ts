@@ -4,7 +4,7 @@
 // never sent, or take back what was), so that connection gets a fresh cut of the world instead: a `view` message, at
 // most one per connection per VIEW_MS however many flips land in between.
 import { opsOf } from "../shared/protocol/fold.js";
-import { actorSeen, baseKinds, entryFor, flipsBetween, inspects, kindFor, physicsFor, touchesSight, wireStateFor } from "../shared/protocol/perceive.js";
+import { actorSeen, baseKinds, entryFor, flipsBetween, inspects, kindFor, levelFor, physicsFor, touchesSight, wireStateFor } from "../shared/protocol/perceive.js";
 import type { Client, World } from "./world.ts";
 import { wireEntry } from "./worldlog.ts";
 
@@ -70,9 +70,15 @@ export class Sight {
     if (msg.type === "drag" || msg.type === "drive") { const sees = this.idsFor(c); return !sees || sees(String(msg.id)) ? msg : null; }
     return msg;
   }
+  /** This connection's per-thing access level ("none" | "see" | "inspect" | "edit", perceive.js levelFor). */
+  levelFor(c: Client, id: string): "none" | "see" | "inspect" | "edit" {
+    const st = this.w.log.live.state();
+    const eff = c.actorId ? this.w.log.rightsOf(c.actorId) : null;
+    return levelFor(st, eff, id, c.actorId ?? null);
+  }
   /** Does this connection perceive this thing (inspects, or it is seen: not a proxy, not withheld)? A frame's words
    *  about a thing (a booth's label in speech-state) go only for these. */
-  perceives(c: Client, id: string): boolean { return this.inspects(c) || this.kinds().get(id) === "seen"; }
+  perceives(c: Client, id: string): boolean { return this.levelFor(c, id) !== "none"; }
   /** A person's pose as this connection is told it (the join's `present`): a seat, a held thing pressed use on, or a
    *  climbed route that names a thing it gets nothing of on the log goes, by the same rule as idsFor (proxies stay). */
   poseFor(c: Client, pose: Any): Any { const sees = this.idsFor(c); return sees ? poseSeen(pose, sees) : pose; }

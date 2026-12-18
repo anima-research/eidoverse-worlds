@@ -8,7 +8,7 @@ import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { isRetiredRefusal } from "../refusal.js";
-import { modelOf } from "./catalogue.js";
+import { NO_CATALOGUE, modelOf } from "./catalogue.js";
 import { readback, isE, lockedC, versionOf } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { qrot, worldT } from "./math.js";
@@ -19,7 +19,7 @@ import { backward, creatorOf, effective, lockStrength, madeBy, roleOf } from "./
 import { shieldOf } from "./bodyconsent.js";
 import { actionsOf, offersFor, pivotOf } from "./use.js";
 import { BLUEPRINTS } from "./blueprints.js";
-import { baseKinds, entryFor, kindFor, perceivable } from "../perceive.js";
+import { baseKinds, entryFor, hasLevel, kindFor, levelFor, perceivable } from "../perceive.js";
 const danglingRefs = (...a) => UP.danglingRefs(...a);
 const guess = (...a) => UP.guess(...a);
 const guessThing = (...a) => UP.guessThing(...a);
@@ -81,11 +81,12 @@ const READ_VERBS = {
     const live = enginePoses(w.sim());
     // the tree is walked on the fold (its index is shared); a reader without inspect never reaches what they can't perceive,
     // and what is told is read from the projection of the things told (perceive.js)
-    const real = st, all = !CTX.seen; const ids = Object.keys(st.entities).filter((k) => k !== "@world" && !st.entities[k].c.parent);
-    const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64 || (!all && !perceivable(st, id))) return; const fold = isSocketC(st.entities[id]?.c) || objectIn(st, id) !== id; if (!fold) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };
+    const real = st, eff = CTX.seen ? effective(real, actor) : { can: { inspect: true, build: true } };
+    const ids = Object.keys(st.entities).filter((k) => k !== "@world" && !st.entities[k].c.parent);
+    const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64 || levelFor(real, eff, id, actor) === "none") return; const fold = isSocketC(st.entities[id]?.c) || objectIn(st, id) !== id; if (!fold) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };
     ids.forEach((id) => tree(id, 0));
     const told = order.slice(0, lim); st = seenAround(real, told.map(([id]) => id));
-    const all2 = told.map(([id, d]) => ({ ...describe(st, id, live, w.presence.holds, { w, actor, real }), depth: d })); const total = order.length;
+    const all2 = told.map(([id, d]) => ({ ...describe(st, id, live, w.presence.holds, { w, actor, real }), depth: d, level: levelFor(real, eff, id, actor) })); const total = order.length;
     const P = w.presence; const bodies = Object.entries(P.bodies).map(([id, b]) => ({ id, at: b.at,
       ...(id === actor ? { shield: shieldOf(P, id) } : {}),
       ...(b.poseBy && (id === actor || b.poseBy === actor) ? { posedBy: b.poseBy } : {}), ...(b.draggedBy && (id === actor || b.draggedBy === actor) ? { draggedBy: b.draggedBy } : {}),
@@ -95,7 +96,8 @@ const READ_VERBS = {
   inspect(w, actor, a) {
     const st = w.state(); const e = st.entities[a.id];
     if (!e) return { ok: false, refused: { code: "not-found", reason: `no '${a.id}'`, didYouMean: guessThing(String(a.id), st) } };
-    if (CTX.seen) return inspection(a.id, "inspect");
+    const lvl = CTX.seen ? levelFor(st, effective(st, actor), a.id, actor) : "edit";
+    if (!hasLevel(lvl, "inspect")) return inspection(a.id, "inspect");
     const piv = e.c.motion?.type === "pendulum" ? pivotOf(st, a.id) : undefined;
     const keys = Object.keys(e.c).filter((k) => !k.startsWith("terrain-tile:")), said = Object.fromEntries(Object.entries(e.c).map(([k, v]) => [k, tileSaid(k, v)]));
     return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w }), born: e.born, components: said, versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),

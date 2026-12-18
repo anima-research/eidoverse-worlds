@@ -52,8 +52,8 @@ import {
   setPoseOverride, sendPuppet, sendAnim, builtIn,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/posecommands.js';
-import { updateBuild, toggleBuildMode, isBuilding, editSurface } from './lib/edit/build.js';
-import { hasBuildRights as mayBuildStrict } from './lib/edit/writes.js';
+import { updateBuild, toggleBuildMode, isBuilding, isWorkspaceOpen, workspaceMode, editSurface, maySee } from './lib/edit/build.js';
+import { hasBuildRights } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
 import { state as worldState } from './lib/state.js';
@@ -128,7 +128,6 @@ import { deriveLandmarks, debugMarkers, landmarkWorld } from './lib/avatar/landm
 import { measureChain, solveChain } from './lib/avatar/reachbone.js';
 import { canonicalPoint } from '../shared/contact.js';
 import { initReachNet, setMyReach, clearMyReach } from './lib/player/reachnet.js';
-import { isOwner } from '../shared/protocol/roles.js';
 import { DEFAULT_BODY } from '../shared/avatardefs.js';
 import { holdHeightUntilSolid } from './lib/arrivalhold.js';
 import { restoreMyBody } from './lib/player/restore.js';
@@ -180,13 +179,13 @@ initDock([
   {
     id: 'edit', label: '🔧', icon: 'wrench', last: true,
     action: toggleBuildMode,
-    active: () => isBuilding(),
-    title: (on) => (on ? 'leave builder mode (B)' : null),
-    gate: () => editSurface() && mayBuildStrict(),
-    deadWhy: () => (editSurface() ? null : ' — builder mode is for a desktop or tablet'),
+    active: () => isWorkspaceOpen(),
+    title: (on) => (on ? 'leave builder mode (B)' : 'builder mode (B)'),
+    gate: () => editSurface() && maySee(),
+    deadWhy: () => (editSurface() ? null : ' — inspector is for a desktop or tablet'),
   },
 ]);
-setMenuSources({ buildRights: () => editSurface() && mayBuildStrict(), loginUrl: () => loginUrl() });
+setMenuSources({ buildRights: () => editSurface() && hasBuildRights(), loginUrl: () => loginUrl() });
 paintPresence(presence());
 bus.on('presence:me', paintPresence);
 initDebug({
@@ -267,7 +266,7 @@ function start() {
     .catch((e) => console.warn('[voice] own-say hook not installed:', e));
   initSceneGraph();
   const editPanels = initEditPanels();
-  bus.on('build-mode', (on) => editPanels.show(!!on));
+  bus.on('build-mode', (_on, m) => editPanels.show(m !== undefined ? m : workspaceMode()));
   initGizmo();
   initGripEdit();
   initMaterialOverrides();
@@ -327,7 +326,7 @@ setRespawnHooks({ fold: () => replica.st ?? null, send: (args) => thingPhysicsRe
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
 setInputAvailable(() => net.joined && !CONFIG.renderer);
-initClickUse({ editing: () => isBuilding(), busy: () => photoMode || isDowned(), myPos: () => myState.pos });
+initClickUse({ editing: () => isWorkspaceOpen(), busy: () => photoMode || isDowned(), myPos: () => myState.pos });
 initReachNet({
   me: () => getMe(),
   myId: () => CONFIG.name,
@@ -341,7 +340,7 @@ const MAIN_KEYS = [
   { id: 'key:help', title: 'help — keys and controls', keywords: ['?', 'keys', 'controls', 'how'], group: 'view',
     guard: () => !isBuilding(), run: () => toggleHelp() },
   { id: 'panel:edit', run: () => toggleBuildMode() },
-  { id: 'key:photo', title: 'photo mode (free camera)', keywords: ['camera', 'picture'], group: 'view', guard: () => !isBuilding(), run: () => (helmHull() && !photoMode ? flashHint('photo mode needs the controls: get up from the helm first', 4000) : togglePhotoMode()) },
+  { id: 'key:photo', title: 'photo mode (free camera)', keywords: ['camera', 'picture'], group: 'view', guard: () => !isWorkspaceOpen(), run: () => (helmHull() && !photoMode ? flashHint('photo mode needs the controls: get up from the helm first', 4000) : togglePhotoMode()) },
   { id: 'key:hidehud', title: 'hide the HUD', keywords: ['interface', 'clean', 'photo'], group: 'view', icon: 'eye-slash',
     prevent: true, run: () => document.body.classList.toggle('photo') },
   { id: 'key:screenshot', title: 'save a screenshot', keywords: ['picture', 'capture'], group: 'view', prevent: true, run: () => saveScreenshot() },
@@ -349,7 +348,7 @@ const MAIN_KEYS = [
   { id: 'key:people', title: 'people here', keywords: ['who', 'present', 'roster', 'us'], group: 'panels', icon: 'users',
     plain: true, guard: () => !isBuilding(), run: () => togglePeopleHere() },   // plain: Ctrl+U is the browser's view-source
   { id: 'body:limp', title: 'go limp / get up', keywords: ['ragdoll', 'fall', 'flop'], group: 'body',
-    guard: () => !isBuilding(), run: () => (isDowned() ? getUp() : goLimp()) },
+    guard: () => !isWorkspaceOpen(), run: () => (isDowned() ? getUp() : goLimp()) },
 ];
 for (const { guard, prevent, plain, ...a } of MAIN_KEYS) registerAction(a.title ? { ...a, key: keyLabel(a.id) } : { id: a.id, key: keyLabel(a.id) });
 registerAction({ id: 'panel:chat', key: keyLabel('panel:chat') });

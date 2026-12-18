@@ -12,9 +12,10 @@ import { entities, worldHasOwner, bagOf, avatarMounts } from '../../world.js';
 import { resolveThing, handleOf } from '../../../../shared/thingref.js';
 function thingNamed(word) {
   if (!word) return null;
-  const r = resolveThing(word, [...entities.keys()].map((id) => ({ id, label: bagOf(id)?.label })));
+  const visibleIds = [...entities.keys()].filter((id) => clientLevelFor(id) !== 'none');
+  const r = resolveThing(word, visibleIds.map((id) => ({ id, label: bagOf(id)?.label })));
   if (r.id) return { id: r.id };
-  if (r.ambiguous) return { err: `"${word}" names ${r.ambiguous.length} things — say which (its handle works): ${r.ambiguous.slice(0, 6).map((t) => `${typeof t.label === 'string' ? `"${t.label}" ` : ''}#${handleOf(t.id, entities.keys())}`).join(', ')}` };
+  if (r.ambiguous) return { err: `"${word}" names ${r.ambiguous.length} things — say which (its handle works): ${r.ambiguous.slice(0, 6).map((t) => `${typeof t.label === 'string' ? `"${t.label}" ` : ''}#${handleOf(t.id, visibleIds)}`).join(', ')}` };
   return null;
 }
 import {
@@ -34,7 +35,7 @@ import { getMe } from '../../player/mybody.js';
 import { setMyReach, clearMyReach } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
 import { keyLabel } from '../../../../shared/input.js';
-import { send } from '../../edit/writes.js';
+import { send, clientLevelFor } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
 import { TOUCH_GAP } from '../../../../shared/reachwire.js';
@@ -85,7 +86,10 @@ register('role', (arg) => {
     const r = net.myRights;
     if (!r) return logChat('*', 'not in a world yet');
     if (!worldHasOwner()) return logChat('*', `you: ${r.role}${extras((k) => !!r.permissions?.includes(k))} — this world has no owner, so everyone is capped at the basic role`);
-    return logChat('*', `you: ${r.role}${extras((k) => !!r.permissions?.includes(k))}${!r.permissions?.includes('build') ? ' — you can look, talk and use things; an owner can make you a builder' : ''}`);
+    const hasBuild = !!r.permissions?.includes('build'), hasInspect = !!r.permissions?.includes('inspect');
+    const hint = !hasBuild ? ' — you can look, talk and use things; an owner can make you a builder'
+      : !hasInspect ? ' — you have build without inspect, so builder mode is unavailable (PROTOCOL §7); an owner can add inspect' : '';
+    return logChat('*', `you: ${r.role}${extras((k) => !!r.permissions?.includes(k))}${hint}`);
   }
   lookupPerson(who).then((ppl) => {
     if (ppl === null) return logChat('*', `couldn't look up ${who} just now — try again`);

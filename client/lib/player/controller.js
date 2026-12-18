@@ -285,6 +285,7 @@ bus.on('key', (e) => {
     if (climbing()) { cancelClimb(); e.worldHandled = true; }
     else if (startClimb(myState.pos)) { e.worldHandled = true; flashHint(`climbing — ${keyLabel('body:use')} to let go`); }
   }
+  if (workspaceNow?.()) return;
   BODY_KEYS.find((k) => commandIs(e, k.id))?.run();
 });
 
@@ -330,8 +331,8 @@ canvas.addEventListener('mousedown', (e) => {
 bus.on('edit-bare-press', () => { dragging = true; dragBtn = 0; dragMode = 'orbit'; });
 addEventListener('keyup', (e) => { if (e.key === 'Alt' && buildingNow()) e.preventDefault(); });   // keys: editCamera — a bare Alt release would focus the browser's menu bar mid-edit
 canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });   // no autoscroll / paste on a middle press
-let buildingNow = () => false;
-export function setBuildingProbe(fn) { buildingNow = fn; }
+let buildingNow = () => false, workspaceNow = () => false;
+export function setBuildingProbe(fn, ws = fn) { buildingNow = fn; workspaceNow = ws; }
 addEventListener('mouseup', () => { dragging = false; });
 // ---- mouselook --------------------------------------------------------------
 // The canvas captures the pointer, looking is free, Esc hands the cursor back; drag-orbit stays as the fallback and
@@ -346,8 +347,8 @@ document.addEventListener('pointerlockchange', () => {
     if (!lockHinted) { flashHint(html`mouselook — <kbd>${keyLabel('view:mouselook')}</kbd> toggles · <kbd>Esc</kbd> frees the cursor`); lockHinted = true; }   // Esc: the browser's own pointer-lock exit, not a binding
   }
 });
-bus.on('build-mode', (on) => { if (on && locked) document.exitPointerLock(); });
-bus.on('build-mode', (on) => {
+bus.on('build-mode', (on, m) => {
+  if ((on || m) && locked) document.exitPointerLock();
   if (!on) {
     if (freeCam.on) { Object.assign(freeCam, { dist: camDist, yaw: camYaw, pitch: camPitch, saved: true }); bus.emit('edit-freecam', false); }
     editPan.set(0, 0, 0); camDist = Math.min(camDist, PLAY_DIST); camPitch = THREE.MathUtils.clamp(camPitch, -0.9, 1.2);

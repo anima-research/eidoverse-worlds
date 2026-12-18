@@ -5,7 +5,7 @@ import { JOINTS } from './ragdoll.js';
 import { makeRagdoll } from './bodysim.js';
 import { sendBodyDrag } from '../net.js';
 import { flashHint, toast } from '../ui/ui.js';
-import { isBuilding } from '../edit/build.js';
+import { isWorkspaceOpen } from '../edit/build.js';
 import { DRAG_SILENCE_MS } from '../../../shared/protocol/physconst.js';
 import { commandIs, keyLabel } from '../../../shared/input.js';
 
@@ -111,7 +111,7 @@ addEventListener('keydown', (e) => {
 }, true);
 
 function beginGrab(e) {
-  if (e.button !== 0 || isBuilding() || drag || !hooks) return;
+  if (e.button !== 0 || isWorkspaceOpen() || drag || !hooks) return;
   _ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   _ray.setFromCamera(_ndc, camera);
   const mk = pickMarker();

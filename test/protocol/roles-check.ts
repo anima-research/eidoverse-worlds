@@ -51,7 +51,7 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 const MUTANTS: [string, string, string | [string, string][], string, string[]][] = [
   // IN (perception and inspection)
   ["a hidden thing is perceivable", "protocol/perceive.js", "if (c && (c.hidden === true || c.disabled === true)) return k;", "if (c && (c.disabled === true)) return k;", ["IN1", "IN2"]],
-  ["inspect open to anyone who can see the thing", "protocol/authority/reads.js", "    if (CTX.seen) return inspection(a.id, \"inspect\");\n", "", ["IN1"]],
+  ["inspect open to anyone who can see the thing", "protocol/authority/reads.js", "    if (!hasLevel(lvl, \"inspect\")) return inspection(a.id, \"inspect\");\n", "", ["IN1"]],
   ["look reads the record, not the projection", "protocol/authority/reads.js", "st = seenAround(real, told.map(([id]) => id));", "st = real;", ["IN1", "IN3"]],
   ["a reference to a thing you can't perceive kept", "protocol/perceive.js", "  return mapRefs(k, pv, (x) => (sees(x) ? x : null)).value;", "  return pv;", ["IN1"]],
   ["the dispatch lets a thing you can't perceive through", "protocol/authority.js", "|| !st.entities[id] || CTX.seen(id)) return;", "|| true) return;", ["IN1", "IN2"]],

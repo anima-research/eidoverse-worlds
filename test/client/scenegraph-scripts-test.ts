@@ -20,7 +20,7 @@ const modules: any = {
   'world.js': { entities: worldEntities },
   'edit/inspect.js': { commitEdit: () => ({}) },
   'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false } },
-  'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), hasBuildRights: () => canEdit },
+  'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), hasBuildRights: () => canEdit, hasInspectRights: () => canEdit, unbindOps: (id: string) => [{ id }] },
   'state.js': { state: {} },
   'realize/models_field.js': { offIn: () => null },
   'ui/ui.js': { makeSection: (title: string, onOpen: any) => { sections.set(title, onOpen); return { isOpen: true, remove: noop }; } },
@@ -135,11 +135,10 @@ removed.length = 0;
 (body.querySelector('[data-act="unbind"]') as HTMLElement).click();
 check("remove, clicked under a header, removes that header's script", shown === 'lamp/blink' && removed.length === 1 && removed[0] === `remove ${shown}`, JSON.stringify({ shown, removed }));
 
-// without build rights the watched script's log shows, and no remove is offered (#161: the World panel writes only for builders)
+// without build rights the watched script's log shows, and no remove is offered (#543: the World panel writes only for builders)
 canEdit = false; debugAnswer = async (o) => (o.scripts ? { events: roster } : logLine('active', 'read only'));
 (body.querySelector('.sg-script[data-id="lamp/blink"]') as HTMLElement).click();
 await tick(); await tick();
 check("without build rights the watched script shows, with no remove", header() === 'lamp/blink' && /read only/.test(text()) && !body.querySelector('[data-act="unbind"]'), JSON.stringify({ header: header(), text: text() }));
-
 
 done();

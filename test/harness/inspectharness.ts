@@ -28,7 +28,7 @@ export function inspectHarness(tag = "inspect", { actor = "olive" } = {}) {
   const W = scratchWorld(tag, { owner: "olive" });
   W.call("set", { id: "@world", component: "roles:bob", value: { role: "builder" } });   // the "someone else" of H.other
   const H = globalThis.__ih = {
-    W, actor, sent: [], toasts: [], hints: [], status: [], asked: [], drags: [], choose: "cancel",
+    W, actor, myRights: { role: "owner" }, sent: [], toasts: [], hints: [], status: [], asked: [], drags: [], choose: "cancel",
     entities: new Map(), state: { st: viewState(W.state()) }, replica: { st: W.state() },
     sync() { H.state.st = viewState(W.state()); H.replica.st = W.state(); },
     /** settle the async sends (sendRequest answers at once; the lock dialog is a promise) */
@@ -56,7 +56,7 @@ export function inspectHarness(tag = "inspect", { actor = "olive" } = {}) {
             export const findPart = () => null; ${noop(["mountTransform", "setBodySeat", "socketWorldPos"])}`,
           state: `export const state = globalThis.__ih.state; export const onWorldChange = () => () => {}; ${noop(["applyView", "foldLive", "hydrate", "reset"])}`,
           net: `const H = globalThis.__ih;
-            export const net = { myId: H.actor, myRights: { role: 'owner' } };
+            export const net = { get myId() { return H.actor; }, get myRights() { return H.myRights; } };
             export const replica = H.replica; export const replicaActive = () => true;
             export const sendDrag = (...a) => { H.drags.push(a); };
             export const dragsOf = (id) => H.drags.filter((a) => a[0] === id).length;

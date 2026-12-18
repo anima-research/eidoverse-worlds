@@ -1009,6 +1009,7 @@ body.arranging .frame.st-t { --st-t-s: inset 0 2px 0 var(--sg); }
 body.arranging .frame.st-b { --st-b-s: inset 0 -2px 0 var(--sg); }
 /* Build mode has to be legible without reading the HUD: the cursor changes; the wrench wears the accent. */
 body.build-mode canvas { cursor: crosshair; }
+body.read-only-inspect canvas { cursor: pointer; }
 /* (the warm rim around the whole frame retired 09-13: the wrench wears the accent) */
 
 #trayzone {
@@ -1931,7 +1932,7 @@ body.edit-workspace [data-frame="console"] { z-index: 30 !important; }   /* over
 .edit-strip, .edit-col, .edit-split { position: fixed; z-index: 26; }
 /* leaving build mode sets [hidden] on these; their own display rules (flex) outrank the UA's [hidden],
    so without this the bar, rail and columns stayed PAINTED after the mode ended (found 09-30) */
-:is(.edit-strip, .edit-col, .edit-split)[hidden] { display: none !important; }
+:is(.edit-strip, .edit-col, .edit-split, .edit-menus, .edit-btn, .edit-tool, .edit-tab, .edit-tabs)[hidden] { display: none !important; }
 .edit-strip { z-index: 27; background: #1c1c1e; border: 1px solid rgb(255 255 255 / .08); box-sizing: border-box; }
 .edit-top { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-top: none; border-right: none; }
 .edit-tools { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-left: none; border-radius: 0 6px 6px 0; }
@@ -1957,6 +1958,7 @@ body.edit-workspace:has(.edit-menu-pop:not([hidden])) #dock { z-index: 45; }
 .edit-menu-item:hover { background: rgb(255 255 255 / .09); }
 .edit-menu-item kbd { color: #8e8e94; font: 11px var(--font-code); }
 .build-mode-label { margin-left: auto; margin-right: 10px; color: #8e8e94; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.edit-ro-leave { margin-left: auto; }
 .edit-col { display: flex; flex-direction: column; gap: 0; background: #151517; border-left: 1px solid rgb(255 255 255 / .06); border-right: 1px solid rgb(255 255 255 / .06); box-sizing: border-box; overflow: hidden; }
 .edit-split { background: transparent; z-index: 29; }
 .edit-split-v { width: 6px; cursor: ew-resize; }
