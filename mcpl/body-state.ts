@@ -306,8 +306,9 @@ export class BodyStateReader {
       const rig = await this.rig(o);
       const body = await ReachBody.fromSkeleton(rig.P, rig.parent, rig.gltf);
       if (!body) throw new Error("this door couldn't load its skeleton solver, so it can evaluate no body, and calling again won't change that; if you need joints and contacts, ask whoever runs this door");
+      const isHumanoid = Object.keys(rig.P).length > 0;
       let animation = null;
-      if (o.pose?.clip !== "ragdoll") {
+      if (isHumanoid && o.pose?.clip !== "ragdoll") {
         const swimming = SWIM_CLIPS.includes(o.pose?.clip), slot = swimming ? "idle" : o.pose?.clip ?? "idle";
         const which = swimming ? "the idle animation a swimmer is drawn over" : `the ${slot} animation`;
         animation = await this.clips.load(slot)

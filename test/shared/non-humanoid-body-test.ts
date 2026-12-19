@@ -360,6 +360,7 @@ const qApply = (q: number[], v: number[]) => {
     srv = await startServer({
       ...process.env,
       ...scratchState(),
+      EIDOVERSE_DIR: scratch, // zero -extras / zero idle.vrma on disk: non-humanoid bodies must never fetch humanoid VRMA!
       JOIN_TOKEN: JOIN,
       WORLDS_DIR: scratch,
       SKIP_OPT_SWEEP: "1",
