@@ -1,6 +1,6 @@
 # Local Inference Stack — Vision / Screenshot Slice (`#358` Design)
 
-*Status: Proposed design PR for review before building Slice 1.*
+*Status: Approved design + Slice 1 implementation PR (`#557`).*
 *Companion: [RENDERER-SEAM.md](RENDERER-SEAM.md) · [SFU-SPEC.md](SFU-SPEC.md) · [REMOTE-SCREENSHOTS.md](../operator/REMOTE-SCREENSHOTS.md).*
 
 ## 1. Why This Exists & Scope
@@ -110,7 +110,7 @@ At **every** layer, the GPU budget clamps the requested `{ width, height, fps }`
    - Continuous streaming sends images of residents in frame to an external model provider. Mirroring the world snapshot's existing `recording` indicator, an active `stream` session MUST advertise a **visible camera-light state on the streaming agent's body** so everyone in frame can see when live vision is running.
    - World owners can disable `stream` per world (world policy refusal with an honest reason, leaving `on-demand` unaffected or separately gated).
 
-## 4. Closing `#358`: Uptime Policy & Unreal Coexistence
+## 4. Uptime Policy & Unreal Coexistence
 
 - **Standing Commons coverage:** One supervised local browser-GPU (or draw-on-demand browser) vision worker serves Commons under the inference daemon's health/restart loop (watchdog ping + automatic restart on crash + operator alert via server `/health` & debug log if down > 60 s).
 - **Backend-agnostic (`engine`):** Today's `server/screenshots.ts` `engine: "auto" | "browser" | "unreal"` contract stays intact. If an Unreal worker connects and registers under the same capability handshake, it participates in the same scheduler and budget; when no Unreal worker is connected, `engine: "auto"` serves seamlessly from the supervised local browser worker (and explicit `engine: "unreal"` keeps its honest 503 message rather than silently pretending).
