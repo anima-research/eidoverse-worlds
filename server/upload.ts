@@ -16,6 +16,7 @@ import { sha256Bytes } from "../shared/protocol/hash.js";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
 import { bodyProfileForAvatarPath } from "./vrmheight.ts";
+import { bodyTagsFromGltf } from "../shared/bodytags.js";
 import { ipBucketKey } from "./clientlog.ts";
 import { disposable } from "./disposable.ts";
 
@@ -487,8 +488,8 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     return new Response("not a GLB container (glb/vrm)", { status: 415 });
   if (url.searchParams.get("as") === "avatar") {
     const raw = url.searchParams.get("name") ?? "unnamed";
-    const name = raw.replace(/\.vrm$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "unnamed";
-    if (existsSync(join(PATCH_DIR, "eidoverse/assets/vrms", `${name}.vrm`)))
+    const name = raw.replace(/\.(?:vrm|glb)$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "unnamed";
+    if (existsSync(join(PATCH_DIR, "eidoverse/assets/vrms", `${name}.vrm`)) || existsSync(join(PATCH_DIR, "eidoverse/assets/vrms", `${name}.glb`)))
       return new Response(`"${name}" is a patched body: patched/ wins over uploads, so this one would never be served. Upload it under another name.`, { status: 409 });
     const def = avatarDefs()[name]?.vrm;
     if (def && resolveLibFile(def))
@@ -500,8 +501,14 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
       const dv = new DataView(body.buffer, body.byteOffset);
       gjson = JSON.parse(new TextDecoder().decode(body.subarray(20, 20 + dv.getUint32(12, true))));
     } catch { }
+    const tagRes = gjson ? bodyTagsFromGltf(gjson) : null;
+    if (tagRes && !tagRes.ok) {
+      return new Response(`invalid body tags: ${tagRes.error}`, { status: 400 });
+    }
+    const tagWarnings = tagRes?.warnings ?? [];
     const isVRM = !!(gjson?.extensions?.VRMC_vrm || gjson?.extensions?.VRM);
     const nodeNames = new Set((gjson?.nodes ?? []).map((n: any) => n.name));
+    let outExt = isVRM ? ".vrm" : ".glb";
     if (!isVRM && ["Hip", "L_Thigh", "L_Upperarm"].every((b) => nodeNames.has(b))) {
       if (tripoImportBusy) {
         return new Response("an avatar import is already running — try again in a minute", { status: 429 });
@@ -528,14 +535,17 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
         syncFile(join(OPT_DIR, `${name}.vrm`));
         renameSync(join(OPT_DIR, `${name}.vrm`), join(dir, `${name}.vrm`));
         syncDir(dir);
+        outExt = ".vrm";
         charge();
         console.log(`[upload] tripo→vrm "${name}" imported by ${upBy}\n${log.split("\n").slice(-8).join("\n")}`);
       } finally { tripoImportBusy = false; }
     } else {
-      replaceDurable(join(dir, `${name}.vrm`), body); charge();
-      console.log(`[upload] avatar "${name}" (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
+      replaceDurable(join(dir, `${name}${outExt}`), body); charge();
+      const staleExt = outExt === ".vrm" ? ".glb" : ".vrm";
+      try { rmSync(join(dir, `${name}${staleExt}`), { force: true }); } catch { }
+      console.log(`[upload] avatar "${name}${outExt}" (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     }
-    const rel = `eidoverse/assets/vrms/${name}.vrm`;
+    const rel = `eidoverse/assets/vrms/${name}${outExt}`;
     const v = Date.now();
     const update = JSON.stringify({ type: "avatar-updated", name, path: rel, v });
     let notified = 0;
@@ -553,7 +563,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
       if (updatedHere) w.regateReaches?.();
     }
     if (notified) console.log(`[upload] avatar-updated "${name}" → ${notified} client(s)`);
-    return new Response(JSON.stringify({ name, path: rel }),
+    return new Response(JSON.stringify({ name, path: rel, ...(tagWarnings.length ? { warnings: tagWarnings } : {}) }),
       { headers: { "content-type": "application/json" } });
   }
   const hash = sha256Bytes(body).slice(0, 16);

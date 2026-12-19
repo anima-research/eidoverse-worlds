@@ -28,6 +28,9 @@ export class PoseClips {
   }
 
   apply(animation: any, body: any, time: number, rigKey: object = body.av.vrm) {
+    if (!body?.av?.vrm?.humanoid || !Object.keys(body.av.vrm.humanoid.humanBones ?? {}).length) {
+      return { clip: null, duration: 0, time: 0 };
+    }
     let bound = this.retargeted.get(rigKey);
     if (!bound) { bound = new Map(); this.retargeted.set(rigKey, bound); }
     if (!bound.has(animation)) {

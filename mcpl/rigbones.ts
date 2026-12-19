@@ -1,22 +1,31 @@
 import { glbJson, humanBones, stature, GLB_MAX_JSON } from "./rig.ts";
 import { contactsFromGltf, type ContactPoint } from "../shared/contact.js";
+import { bodyTagsFromGltf, gltfMeshBounds } from "../shared/bodytags.js";
 import { nameFromAvatarPath } from "../shared/seatcore.js";
 import { setOwn } from "../shared/humanoid.js";
 import { WORLD_READ_MS } from "./agent-result.ts";
 
 export type RigBones = {
-  /** every skin joint and humanoid bone, by node name */
+  /** every skin joint, humanoid bone, or named node (for unskinned non-humanoid GLBs), by node name */
   bones: string[];
   /** raw node name -> VRM humanoid name, for the rig's humanoid bones */
   humanoidOf: Record<string, string>;
   /** the ancestors of hips (Root, Armature): placed from hips every frame, not poseable */
   aboveHips: string[];
+  /** parsed BodyTagMap when valid */
+  bodyTags?: ReturnType<typeof bodyTagsFromGltf> | null;
 };
 
 /** What the door reads from a body's header: its rig and its stature, from one read, and the parsed glTF JSON they
  *  came from (physics.ts builds its stand-in skeleton from it: the skeleton is in the JSON, never in the BIN chunk). */
-type Reading = { rig: RigBones | null; height: number | null; gltf: any | null; contacts: Record<string, ContactPoint> | null };
-const NOTHING: Reading = { rig: null, height: null, gltf: null, contacts: null };
+type Reading = {
+  rig: RigBones | null;
+  height: number | null;
+  gltf: any | null;
+  contacts: Record<string, ContactPoint> | null;
+  bodyTags: ReturnType<typeof bodyTagsFromGltf> | null;
+};
+const NOTHING: Reading = { rig: null, height: null, gltf: null, contacts: null, bodyTags: null };
 /** Maximum cached header readings per process (LRU): bounds memory across re-exports and reconnects (#330). */
 export const READINGS_CAP = 64;
 const readings = new Map<string, Promise<Reading>>();
@@ -39,7 +48,16 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     try { g = buf && glbJson(buf); } catch { }
     if (!g || typeof g !== "object") return NOTHING;
     const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
-    return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)), gltf: g, contacts: or(() => contactsFromGltf(g)) };
+    const bodyTags = or(() => bodyTagsFromGltf(g));
+    let height = or(() => stature(g));
+    if (height == null) {
+      const box = or(() => gltfMeshBounds(g));
+      if (box) {
+        const span = box.max[1] - Math.min(0, box.min[1]);
+        if (Number.isFinite(span) && span > 0.05 && span <= 10) height = Math.round(span * 100) / 100;
+      }
+    }
+    return { rig: or(() => rigFromGltf(g)), height, gltf: g, contacts: or(() => contactsFromGltf(g)), bodyTags };
   });
   const settled: Promise<Reading> = read.catch((e) => {
     if (!(e instanceof ModelRefusal) && readings.get(key) === settled) readings.delete(key);
@@ -78,6 +96,11 @@ export function rigBonesFor(httpBase: string, avatarPath: string): Promise<RigBo
 /** Body-advertised contact points (`extras.eidoverse.contacts`, humanoid defaults, or bounds fallback) from the same cached header read. */
 export function contactsFor(httpBase: string, avatarPath: string): Promise<Record<string, ContactPoint> | null> {
   return readingOf(httpBase, avatarPath).then((r) => r.contacts, () => null);
+}
+
+/** Parsed BodyTagMap (`shared/bodytags.js`) from the same cached header read. */
+export function bodyTagsFor(httpBase: string, avatarPath: string): Promise<ReturnType<typeof bodyTagsFromGltf> | null> {
+  return readingOf(httpBase, avatarPath).then((r) => r.bodyTags, () => null);
 }
 
 /** A GLB's header and JSON chunk, the bytes server/vrmheight.ts reads from disk: 20 bytes say how long the JSON
@@ -205,7 +228,15 @@ export function rigFromGltf(g: any): RigBones | null {
     if (nodes[i]?.name) aboveHips.push(nodes[i].name);
   }
   const bones = [...idx].map((i) => nodes[i]?.name).filter((n): n is string => typeof n === "string" && !!n);
-  return bones.length ? { bones: [...new Set(bones)], humanoidOf, aboveHips } : null;
+  // For unskinned non-humanoid GLBs (e.g. rigid puff/mitten/antenna hierarchies), index all named glTF nodes so
+  // pose/tracks/body_state can address them by node name just like skinned bones.
+  const bt = (() => { try { return bodyTagsFromGltf(g); } catch { return null; } })();
+  if (!bones.length) {
+    for (const n of nodes) {
+      if (typeof n?.name === "string" && n.name.trim()) bones.push(n.name.trim());
+    }
+  }
+  return bones.length ? { bones: [...new Set(bones)], humanoidOf, aboveHips, bodyTags: bt } : null;
 }
 
 /** A body's standing height in metres, shared/rig.js's stature() over the same header bytes: the

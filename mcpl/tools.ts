@@ -7,7 +7,7 @@ import { shapeable } from "../shared/terrainshape.js";
 import { readdirSync } from "node:fs";
 import sharp from "sharp";
 import { validatePose, validateTracks, tracksSpan, poseReport, HUMANOID_BONES, mergePose, puppetPose } from "../shared/humanoid.js";
-import { rigBonesFor, contactsFor } from "./rigbones.ts";
+import { rigBonesFor, contactsFor, bodyTagsFor } from "./rigbones.ts";
 /** How long the door waits on one world-server read before the tool answers as failed (a hung server never holds a turn). */
 export const HTTP_READ_MS = 10_000;
 const READ = () => ({ signal: AbortSignal.timeout(HTTP_READ_MS) });
@@ -1426,6 +1426,19 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
   }
   if (a.name != null) {
     const n = String(a.name);
+    const bt = await bodyTagsFor(ag.httpBase, ag.avatar).catch(() => null);
+    if (bt?.ok && !bt.fromVrm) {
+      const slotMap = bt.clips ?? {};
+      const hasCreatorClip = Object.hasOwn(slotMap, n) || (bt.availableClips ?? []).includes(n);
+      if (!hasCreatorClip) {
+        ag.modeTracker?.declare(declaredBefore ?? null);
+        const available = [...new Set([...Object.keys(slotMap), ...(bt.availableClips ?? [])])];
+        return {
+          content: [{ type: "text", text: JSON.stringify({ ok: false, applied: false, code: "unsupported", clip: n, available }) }],
+          isError: true,
+        };
+      }
+    }
     const from = animFrom(ag, n);
     if (ANIM_POSES.has(n)) { const t = await ag.foldWings(true); if (!t.ok) { ag.modeTracker?.declare(declaredBefore ?? null); return fail(t.text); } if (ag.wingsFolded) ag.animBegan({ name: n, mode: "hold", kind: "pose" }); return playing(n, "hold", t.text, from); }
     const mode = (mode0 ?? ANIM_MODES[n] ?? "once") as "once" | "loop" | "hold";

@@ -144,7 +144,8 @@ export class Avatar {
     if (vrm.lookAt) vrm.lookAt.target = this.gaze;
 
     this.face = new Face(this);
-    this.head = vrm.humanoid?.getNormalizedBoneNode?.('head') ?? null;
+    this.bodyTags = vrm.userData?.bodyTags ?? null;
+    this.head = vrm.humanoid?.getNormalizedBoneNode?.('head') ?? this.tagNode('head') ?? null;
     this.pitch = 0;
     this._limp = false;
     this.wings = new Wings(this);
@@ -262,16 +263,39 @@ export class Avatar {
     a.timeScale = slot === 'swim' || slot === 'tread' ? 1 : clipRate(speed, CLIP_SPEED[slot], this.userScale);
   }
 
+  /** Look up a scene node by exact glTF node name (bones and non-bone nodes alike). */
+  _nodeByName(name) {
+    if (!name || !this.vrm?.scene) return null;
+    if (!this._namedNodes) {
+      this._namedNodes = new Map();
+      this.vrm.scene.traverse((o) => { if (o.name && !this._namedNodes.has(o.name)) this._namedNodes.set(o.name, o); });
+    }
+    return this._namedNodes.get(name) ?? null;
+  }
+
+  /** Resolve a singular body tag (`root`, `head`, `gaze`, `seat`, `pelvis`, `nameplate`) to its live Three.js node. */
+  tagNode(tag) {
+    const nm = this.bodyTags?.tags?.[tag];
+    return nm ? this._nodeByName(nm) : null;
+  }
+
   /** Standing height in metres, from the skeleton with its rotations zeroed (the head joint plus a forehead — the stature
-   *  rule the portrait framing uses), at this body's current size, cached per size. What water depth is measured against.
-   *  A hips translation is left as posed (restBonePositions), so a first reading under a crouching pose is low, and kept. */
+   *  rule the portrait framing uses), falling back to mesh bounds for non-humanoid bodies. */
   bodyHeight() {
     const key = this.userScale ?? 1;
     if (this._bodyH && this._bodyHKey === key) return this._bodyH;
     let h = 1.7 * key;
     try {
       const r = this.restBonePositions(['head']);
-      if (r?.head) h = Math.min(4, Math.max(0.5, r.head.y - this.root.position.y + 0.13));
+      if (r?.head) {
+        h = Math.min(4, Math.max(0.5, r.head.y - this.root.position.y + 0.13));
+      } else {
+        const box = this.visualBounds(new THREE.Box3());
+        if (box) {
+          const span = box.max.y - Math.min(this.root.position.y, box.min.y);
+          if (Number.isFinite(span) && span > 0.1) h = Math.min(4, Math.max(0.3, span));
+        }
+      }
     } catch { }
     this._bodyH = h; this._bodyHKey = key;
     return h;
@@ -318,9 +342,11 @@ export class Avatar {
 
   /** Fill in the clips that weren't needed to stand up, one at a time in idle moments. Safe to call twice. */
   async hydrateClips() {
+    if (!this.vrm.humanoid) return;
     if (this._hydrating) return this._hydrating;
     this._hydrating = (async () => {
       for (const [slot, name] of [...LATER_CLIPS.map((s) => [s, s]), ['sitchair', SEAT_CLIPS.chair]]) {
+        if (this.actions[slot]) continue;
         await idleYield();
         try {
           const clip = await clipFor(this.vrm, name);
@@ -335,10 +361,34 @@ export class Avatar {
     return this._hydrating;
   }
 
-  /** Play a gesture over locomotion. Returns when it's queued, not done. */
+  /** Play a gesture over locomotion. Creator-authored clips play as layered overlays (un-animated joints keep the
+   *  underlying locomotion/state clip); bodies without `vrm.humanoid` never retarget VRMA clips and return structured
+   *  `{ ok: false, applied: false, code: 'unsupported', available }` when the requested clip is missing. */
   async playOnce(name) {
+    // 1) Creator-authored clip slot (works for both non-humanoid and humanoid bodies)
+    const creatorAction = this.actions[name];
+    if (creatorAction && !this.vrm.humanoid) {
+      if (this.onceAnim && this.onceAnim.action !== creatorAction) this.cancelOnce();
+      creatorAction.setLoop(THREE.LoopOnce, 1);
+      creatorAction.clampWhenFinished = false;
+      creatorAction.enabled = true;
+      creatorAction.setEffectiveWeight(1);
+      creatorAction.reset().fadeIn(0.12).play();
+      const dur = creatorAction.getClip().duration || 0.5;
+      // Keep base state clip playing underneath so un-animated joints pass through instead of snapping to rest (§4)
+      this.onceAnim = { action: creatorAction, overlay: true, until: performance.now() + dur * 1000 };
+      return { ok: true, applied: true, clip: name };
+    }
+    if (!this.vrm.humanoid) {
+      return {
+        ok: false,
+        applied: false,
+        code: 'unsupported',
+        available: Object.keys(this.actions),
+      };
+    }
     const file = ANIM_CLIPS[name];
-    if (!file) return;
+    if (!file) return { ok: false, applied: false, code: 'unsupported', available: Object.keys(ANIM_CLIPS) };
     try {
       let action = this.extraClips.get(file);
       if (!action) {
@@ -353,7 +403,8 @@ export class Avatar {
       this.onceAnim = null;
       this._setAction(action, `once:${name}`);
       this.onceAnim = { action, until: performance.now() + dur * 1000 };
-    } catch (e) { report(`gesture ${name}`, e); }
+      return { ok: true, applied: true, clip: name };
+    } catch (e) { report(`gesture ${name}`, e); return { ok: false, applied: false, code: 'error', error: String(e?.message ?? e) }; }
   }
   cancelOnce() {
     if (!this.onceAnim) return;
@@ -366,7 +417,7 @@ export class Avatar {
   _resolveBones(names) {
     const out = [];
     for (const n of names) {
-      const node = this.vrm.humanoid?.getNormalizedBoneNode?.(n);
+      const node = this.vrm.humanoid?.getNormalizedBoneNode?.(n) ?? this._rawBone(n);
       if (node) out.push([n, node]);
     }
     return out;
@@ -377,7 +428,7 @@ export class Avatar {
       this._rawBones = new Map();
       this.vrm.scene.traverse((o) => { if (o.isBone && o.name && !this._rawBones.has(o.name)) this._rawBones.set(o.name, o); });
     }
-    return this._rawBones.get(name) ?? null;
+    return this._rawBones.get(name) ?? this._nodeByName(name);
   }
 
   _rawRest(node) {
@@ -1254,8 +1305,20 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false } =
     capEmissive(vrm, bodyDef?.def?.emissiveMax);
     work.phase('clips');
     const clips = {};
-    for (const slot of slots) {
-      try { clips[slot] = await clipFor(vrm, slot, { priority }); } catch (e) { report(`clip ${slot}`, e); }
+    // Register creator-authored glTF clips mapped in `asset.extras.eidoverse.body.clips` first (creator clips win;
+    // bodies without `vrm.humanoid` NEVER run humanoid VRMA retargeting — missing locomotion slots stay `clip: "none"`).
+    const rawAnims = Array.isArray(vrm.userData?.rawAnimations) ? vrm.userData.rawAnimations : [];
+    const byAnimName = new Map(rawAnims.map((a) => [a.name, a]));
+    const slotMap = vrm.userData?.bodyTags?.clips ?? {};
+    for (const [slot, clipName] of Object.entries(slotMap)) {
+      const anim = byAnimName.get(clipName);
+      if (anim) clips[slot] = anim;
+    }
+    if (vrm.humanoid) {
+      for (const slot of slots) {
+        if (clips[slot]) continue;
+        try { clips[slot] = await clipFor(vrm, slot, { priority }); } catch (e) { report(`clip ${slot}`, e); }
+      }
     }
     work.phase('compile');
     if (vrmWarmed(vrm)) {
@@ -1278,7 +1341,7 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false } =
     }
     const av = new Avatar(id, vrm, clips, { lamps: bodyDef?.def?.lamps !== false });
     av.bodyRuntime = bodyRuntime;
-    if (!full) av.hydrateClips();
+    if (!full && vrm.humanoid) av.hydrateClips();
     return av;
   } finally { loadDone(`avatar:${id}`); work.end(); }
 }

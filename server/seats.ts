@@ -316,7 +316,7 @@ export class SeatStore {
   rosterHas(name: string): boolean {
     const vrm = avatarDefs()[name]?.vrm;
     if (vrm && resolveLibFile(vrm)) return true;
-    return this.vrmDirs.some((d) => existsSync(join(d, `${name}.vrm`)));
+    return this.vrmDirs.some((d) => existsSync(join(d, `${name}.vrm`)) || existsSync(join(d, `${name}.glb`)));
   }
 
   judge(name: string, vrmPath: string): SeatVerdict {

@@ -24,6 +24,7 @@ import { setKeeper, discardNow } from './render/discard.js';
 import { markDrawBatchSource } from './render/draw_batches.js';
 import { libRelOf, modelWord } from '../../shared/eido.js';
 import { contactsFromGltf } from '../../shared/contact.js';
+import { bodyTagsFromGltf } from '../../shared/bodytags.js';
 import { rigPosesOf } from '../../shared/rigposes.js';
 
 const loads = new Map();
@@ -234,31 +235,52 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
   const work = beginWork(`vrm ${libPath.split('/').pop()}`);
   try {
     work.phase('download');
-    const url = await negotiated(libPath, libPath.split('?')[0].endsWith('.vrm'));
+    const url = await negotiated(libPath, /\.(?:vrm|glb)$/i.test(libPath.split('?')[0]));
     const buf = await fetchBytes(`/library/${url}`);
     work.phase('queued');
     return await enqueue(async () => {
       work.phase('parse');
       const gltf = await new Promise((res, rej) => makeLoader(true).parse(buf, '', res, rej));
-      const vrm = gltf.userData.vrm;
-      if (!vrm) { if (gltf.scene) VRMUtils.deepDispose?.(gltf.scene); throw new Error('not a VRM'); }
-      // every bone's rest before anything writes it (avatar.js _rawRest): the skeleton pass drops unweighted joints
+      const tagRes = bodyTagsFromGltf(gltf.parser?.json);
+      if (!tagRes.ok) {
+        if (gltf.scene) VRMUtils.deepDispose?.(gltf.scene);
+        throw new Error(`invalid body tags: ${tagRes.error}`);
+      }
+      if (tagRes.warnings.length) {
+        console.warn(`[bodytags] ${libPath.split('/').pop()}: ${tagRes.warnings.join('; ')}`);
+      }
+      const isVrm = Boolean(gltf.userData.vrm);
+      const vrm = gltf.userData.vrm ?? {
+        scene: gltf.scene,
+        animations: gltf.animations ?? [],
+        humanoid: null,
+        lookAt: null,
+        expressionManager: null,
+        springBoneManager: null,
+        meta: null,
+        update() {},
+        userData: {},
+      };
+      if (!vrm.scene) { throw new Error('body asset has no scene'); }
+      // every bone's (and tagged/named node's) rest before anything writes it (avatar.js _rawRest)
       vrm.userData ??= {};
+      vrm.userData.bodyTags = tagRes;
+      vrm.userData.rawAnimations = gltf.animations ?? [];
       vrm.userData.contactSpecs = contactsFromGltf(gltf.parser?.json);
       vrm.userData.rigPoses = rigPosesOf(gltf.animations);
       vrm.userData.boneRest = Object.create(null);
       vrm.scene.traverse((o) => {
-        if (o.isBone && o.name && !(o.name in vrm.userData.boneRest)) {
+        if ((o.isBone || !isVrm) && o.name && !(o.name in vrm.userData.boneRest)) {
           vrm.userData.boneRest[o.name] = { q: o.quaternion.toArray(), p: o.position.toArray(), s: o.scale.toArray() };
         }
       });
       vrmMeta.set(vrm, { libPath, bytes: buf.byteLength });
       await work.yield();
       work.phase('skeleton');
-      VRMUtils.combineSkeletons(vrm.scene);
-      // SkinnedMesh bounds are bind-pose: a posed multi-primitive body would lose parts to culling
-      vrm.scene.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
-      VRMUtils.rotateVRM0(vrm);
+      let hasSkinned = false;
+      vrm.scene.traverse((o) => { if (o.isSkinnedMesh) { hasSkinned = true; o.frustumCulled = false; } });
+      if (hasSkinned) VRMUtils.combineSkeletons(vrm.scene);
+      if (isVrm) VRMUtils.rotateVRM0(vrm);
       prepareObject(vrm.scene, { kind: 'body' });
       await work.yield();
       work.phase('textures');
@@ -288,10 +310,20 @@ function resetVrmInstance(vrm) {
   if (vrm.lookAt) { vrm.lookAt.target = null; vrm.lookAt.reset(); }
   vrm.humanoid?.resetNormalizedPose();
   vrm.humanoid?.resetRawPose();
+  if (!vrm.humanoid && vrm.userData?.boneRest && vrm.scene) {
+    const table = vrm.userData.boneRest;
+    vrm.scene.traverse((o) => {
+      const r = o.name && table[o.name];
+      if (!r) return;
+      o.position.fromArray(r.p);
+      o.quaternion.fromArray(r.q);
+      o.scale.fromArray(r.s);
+    });
+  }
   vrm.expressionManager?.resetValues();
   vrm.scene.updateMatrixWorld(true);
   vrm.springBoneManager?.reset();
-  vrm.update(0);
+  vrm.update?.(0);
 }
 
 function evictOldestPooled(keep = null) {

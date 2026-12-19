@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { glbJson, humanBones, worldPositions, worldRotations, isVrm0 } from "./rig.ts";
 import { headerAndJson, ModelRefusal } from "./rigbones.ts";
 import { CONTACT_POINTS, canonicalPoint, contactsFromGltf, contactsMatchingTags, normalizeContactTags } from "../shared/contact.js";
+import { bodyTagsFromGltf } from "../shared/bodytags.js";
 import { normalizeReachBag, reachTargetsWho, classifyIncomingReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
 import { ReachBody } from "./physics.ts";
 import { PoseClips } from "./pose-clips.ts";
@@ -45,9 +46,11 @@ class DownloadFailed extends Error {}
 
 function parseRig(bytes: Uint8Array): Rig {
   const g = glbJson(bytes), bones = humanBones(g);
+  const bt = bodyTagsFromGltf(g);
+  if (!bt.ok) throw new RigRefusal(`invalid body tags: ${bt.error}`);
   if (!bones || !Number.isInteger(bones.hips)) {
-    if (Object.values(contactsFromGltf(g)).some((s) => s.how === "declared")) return { P: {}, parent: {}, gltf: g };
-    throw new RigRefusal("the avatar's model has no humanoid skeleton, so calling again won't change that");
+    if (Array.isArray(g?.nodes) && g.nodes.length > 0) return { P: {}, parent: {}, gltf: g };
+    throw new RigRefusal("the avatar's model has no nodes or skeleton, so calling again won't change that");
   }
   const nodeParent = new Map<number, number>();
   g.nodes.forEach((n: any, i: number) => (n.children ?? []).forEach((j: number) => nodeParent.set(j, i)));

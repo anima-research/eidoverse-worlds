@@ -287,7 +287,7 @@ function start() {
         return wear(DEFAULT_BODY).then((av) => ({ av, path: DEFAULT_BODY })).catch((e2) => { report('avatar default', e2); return capsule(); });      }))
       .then(({ av, path }) => {
         setMe(av);
-        if (!av.isCapsule) announceWorn(path.split('/').pop().replace(/\.vrm.*$/, ''), path);
+        if (!av.isCapsule) announceWorn(path.split('/').pop().replace(/\.(?:vrm|glb).*$/i, ''), path);
         bodySettled = true;
         markPhase('body', 1);
         if (!av.isCapsule) whenCalm().then(() => contributeThumbnail(getMyAvatarName(), av.vrm, CONFIG.token, { path: getMyAvatarPath() }));

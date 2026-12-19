@@ -114,9 +114,9 @@ export function avatarRoster(): { name: string; path: string; height: number | n
     const dir = join(base, "eidoverse/assets/vrms");
     if (!existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
-      if (f.endsWith(".vrm") && !f.endsWith(".ktx2.vrm")) {
+      if ((f.endsWith(".vrm") && !f.endsWith(".ktx2.vrm")) || (f.endsWith(".glb") && !f.endsWith(".ktx2.glb"))) {
         const v = String(Math.round(Bun.file(join(dir, f)).lastModified));
-        seen.set(f.replace(".vrm", ""), { url: `eidoverse/assets/vrms/${f}?v=${v}`, file: join(dir, f), v });
+        seen.set(f.replace(/\.(?:vrm|glb)$/, ""), { url: `eidoverse/assets/vrms/${f}?v=${v}`, file: join(dir, f), v });
       }
     }
   }
