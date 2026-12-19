@@ -1,15 +1,15 @@
 import { makeSection } from './ui.js';
 import { bus } from '../base.js';
-import { checkRow, colorRow, sliderRow } from '../edit/rows.js';
+import { toggleRow, colorRow, sliderRow, sectionCard } from '../edit/rows.js';
 import { createResetGroup } from './settingsreset.js';
 import { alwaysNames, setAlwaysNames } from '../avatar/namereveal.js';
 
 const LS = 'ew-style-tokens';
 const FIELDS = [
-  { key: '--panel-rgb', label: 'panel',     kind: 'rgbTriplet', fallback: '#051414' },
-  { key: '--brand',     label: 'accent',    kind: 'hex',        fallback: '#8fe8c8' },
-  { key: '--attn',      label: 'attention', kind: 'hex',        fallback: '#ffc46b' },
-  { key: '--fg',        label: 'text',      kind: 'hex',        fallback: '#ebebe9' },
+  { key: '--panel-rgb', label: 'Panel',     kind: 'rgbTriplet', fallback: '#051414' },
+  { key: '--brand',     label: 'Accent',    kind: 'hex',        fallback: '#8fe8c8' },
+  { key: '--attn',      label: 'Attention', kind: 'hex',        fallback: '#ffc46b' },
+  { key: '--fg',        label: 'Text',      kind: 'hex',        fallback: '#ebebe9' },
 ];
 const FALLBACK_PANEL_A = 0.7;
 const FALLBACK_XR_PANEL_A = 1;
@@ -145,12 +145,13 @@ function setColorToken(f, hex) {
 
 export function initStylePanel() {
   applyStyleTokens();
-  makeSection('🎨 style', (body) => {
+  makeSection('Style', (body) => {
     if (body.dataset.init) { repaintAll?.(); return; }
     body.dataset.init = '1';
     body.innerHTML = '';
     const reset = createResetGroup('Style');
     const swatches = [];
+    const colorRows = [];
     for (const f of FIELDS) {
       const { row, input } = colorRow(f.label, currentHex(f), (hex) => setColorToken(f, hex));
       swatches.push([f, input]);
@@ -161,17 +162,17 @@ export function initStylePanel() {
         set: (hex) => setColorToken(f, hex),
         repaint: () => { input.value = currentHex(f); },
       });
-      body.appendChild(row);
+      colorRows.push(row);
     }
-    const vis = sliderRow('desktop panel opacity', {
+    const vis = sliderRow('Desktop panel opacity', {
       min: 0.3, max: 1, step: 0.02, value: panelAlpha(), vW: '34px',
-      hint: "the desktop panels' glass: lower lets the world show through. VR panels have their own dial below.",
+      hint: 'Desktop panel transparency. Lower lets the world show through.',
       fmt: (v) => Number(v).toFixed(2),
       onInput: (v) => { setPanelAlpha(v); return v; },
     });
     const xrVis = sliderRow('VR panel opacity', {
       min: XR_PANEL_A_RANGE[0], max: XR_PANEL_A_RANGE[1], step: 0.02, value: xrPanelAlphaToken(), vW: '34px',
-      hint: 'the panels in a headset: 1 is solid (the default); lower lets the world show through behind the text.',
+      hint: 'Headset panel opacity (1 is solid).',
       fmt: (v) => Number(v).toFixed(2),
       onInput: (v) => { setXrPanelAlpha(v); return v; },
     });
@@ -190,11 +191,10 @@ export function initStylePanel() {
       set: (v) => setXrPanelAlpha(v),
       repaint: () => repaintDial(xrVis, xrPanelAlphaToken()),
     });
-    body.append(vis.row, xrVis.row);
 
-    const names = checkRow('always show names', () => alwaysNames(), (on) => setAlwaysNames(!!on));
+    const names = toggleRow('Always show names', () => alwaysNames(), (on) => setAlwaysNames(!!on));
     names.id = 'style-always-names';
-    names.title = 'every name within range shows, through walls, all the time — what holding N does for a moment';
+    names.title = 'Keep nearby nameplates visible at all times (same as holding N).';
     const namesCb = names.querySelector('input');
     reset.bind(names, {
       get: () => !!alwaysNames(),
@@ -202,8 +202,12 @@ export function initStylePanel() {
       set: (v) => setAlwaysNames(!!v),
       repaint: () => { namesCb.checked = !!alwaysNames(); },
     });
-    body.appendChild(names);
-    body.appendChild(reset.footer());
+    body.append(
+      sectionCard('Colors', ...colorRows).group,
+      sectionCard('Opacity', vis.row, xrVis.row).group,
+      sectionCard('Nameplates', names).group,
+      reset.footer(),
+    );
 
     repaintAll = () => {
       for (const [f, inp] of swatches) inp.value = currentHex(f);

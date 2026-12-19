@@ -116,8 +116,9 @@ t('synth voice playing: the bar is gold, agreeing with the glyph', GOLD.test(lvl
   const turns = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };   // the handlers' microtasks and bus repaints
   const labelOf = (r) => r.querySelector('.nm')?.textContent?.trim();
   const labels = rows().filter((r) => r.querySelector('input[type=checkbox]') && r.style.display !== 'none').map(labelOf).filter(Boolean);
+  const lowLabels = labels.map((l) => l.toLowerCase());
   t('Setup: the audio panel has its checkbox rows (microphone, push-to-talk, hear voices, the TTS tick, monitor, speech-to-text, connect).',
-    ['microphone', 'push-to-talk', 'hear voices', 'text-to-speech model', 'speech-to-text'].every((l) => labels.includes(l)) && labels.length >= 7, labels.join(' | '));
+    ['microphone', 'push-to-talk', 'hear voices', 'text-to-speech model', 'speech-to-text'].every((l) => lowLabels.includes(l)) && labels.length >= 7, labels.join(' | '));
   const meter = body.querySelector('[data-lvl]'); meter.__probeTag = 'meter';
   const torn = [];
   for (const label of labels) {

@@ -1098,7 +1098,7 @@ vc.setPttMode(false);
 const hintOf = (re) => [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => re.test(x)) || '';
 const floorTip = () => document.querySelector('#sec-audio [data-meter]')?.title || '';
 const pttTip = () => hintOf(/^Transmit only while holding V/);
-const ungatedBox = [...document.querySelectorAll('#sec-audio .row')].find((r) => /transmit UNGATED/.test(r.textContent))?.querySelector('input');
+const ungatedBox = [...document.querySelectorAll('#sec-audio .row')].find((r) => /Transmit ungated/i.test(r.textContent))?.querySelector('input');
 synthOn = true; await sfu.sfuMic(false);   // onto the synth lane, so the next mic-on builds a lane afresh
 noGate = true; synthOn = false;
 await sfu.sfuMic(true);                    // the gate cannot be built, and nothing was consented: refused
@@ -1107,7 +1107,7 @@ t('the gate cannot be built, nothing consented: the sensitivity hint says the ma
   && !/opens your mic/.test(floorTip()), floorTip());
 // the refused attempt turned the mic off, so the tick alone would send nothing (finding 6 of #383's review)
 t('...and that the tick is not all: the refused attempt left the mic off, and the hint says to turn it on again after ticking',
-  mt.micLive() === false && /until you tick ‘transmit UNGATED’ below and turn your mic back on\.$/.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
+  mt.micLive() === false && /until you tick ‘Transmit ungated’ below and turn your mic back on\.$/.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
 ungatedBox.checked = true; ungatedBox.dispatchEvent(new Event('change'));   // the person's own tick
 t('"transmit UNGATED" ticked: the hint changes in that turn, and no longer says sound under the marker is not sent',
   ms.ungatedAllowed() === true && /Ungated transmission is on, so the white marker is not used\. Your raw mic audio, room noise included, is sent whenever the mic is on\. With push-to-talk, it is sent only while you hold the key\./.test(floorTip())
@@ -1125,7 +1125,7 @@ t('...and the push-to-talk hint promises no 50 ms tail there: the raw track is s
 // back to a device that can build the gate: the words follow the lane, with no event of their own
 ungatedBox.checked = false; ungatedBox.dispatchEvent(new Event('change'));
 t('the tick taken back with the mic still on: the hint asks for the tick alone (the mic is on already)',
-  mt.micLive() === true && /Your mic will not transmit until you tick ‘transmit UNGATED’ below\.$/.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
+  mt.micLive() === true && /Your mic will not transmit until you tick ‘Transmit ungated’ below\.$/.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
 synthOn = true; await sfu.sfuMic(false); noGate = false; synthOn = false;
 await sfu.sfuMic(true); negotiated(pc);
 t('the gate built again: both hints are the gated lane\'s again (the marker keeps quiet sound in; a release has its 50 ms tail)',

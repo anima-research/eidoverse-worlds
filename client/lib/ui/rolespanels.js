@@ -112,7 +112,23 @@ function syncRoleDock() {
   for (const k of ['bans', 'log', 'scripts']) { if (want[k] && !sections[k]) sections[k] = make[k](); else if (!want[k] && sections[k]) { sections[k].remove(); delete sections[k]; } }
 }
 
-const ro = (what = 'the owner') => `<p class="rp-ro">only ${what} changes this</p>`;
+const PERM_LABEL = {
+  build: 'Build',
+  inspect: 'Inspect',
+  editOthers: "Edit others' work",
+  editWorld: 'Edit world',
+  generate: 'Generate assets',
+  scripts: 'Run scripts',
+  pauseScripts: 'Pause scripts',
+  mute: 'Mute people',
+  kick: 'Kick people',
+  ban: 'Ban people',
+  grantRoles: 'Manage roles',
+  fly: 'Fly',
+  readChat: 'Read all chat',
+};
+const permLabel = (k) => PERM_LABEL[k] ?? k;
+const ro = (what = 'the owner') => `<p class="rp-ro">Only ${what} can change this.</p>`;
 const narrow = (body) => (body.closest('.frame')?.clientWidth ?? innerWidth) < 440;
 let gridRole = null;
 function defsValue() { const d = wc()['role-defs']; return d && typeof d === 'object' ? JSON.parse(JSON.stringify(d)) : {}; }
@@ -124,8 +140,8 @@ function paintRoles(body) {
     const on = !!r.can[k]; const lockedOwner = r.id === 'owner';
     const need = R.PERMISSIONS[k].needs.find((n) => !r.can[n]);
     const dis = !edit || lockedOwner || (!!need && !on);
-    const why = lockedOwner ? 'the owner holds every permission, always' : need && !on ? `needs ${need}: turn ${need} on first` : !edit ? 'only the owner changes this' : R.PERMISSIONS[k].text;
-    return `<td class="${need && !on ? 'rp-grey' : ''}"><input type="checkbox" data-r="${esc(r.id)}" data-k="${k}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} title="${esc(why)}" aria-label="${esc(`${r.name}: ${k}`)}"></td>`;
+    const why = lockedOwner ? 'The owner holds every permission, always.' : need && !on ? `Requires ${permLabel(need)}: turn ${permLabel(need)} on first.` : !edit ? 'Only the owner can change this.' : R.PERMISSIONS[k].text;
+    return `<td class="${need && !on ? 'rp-grey' : ''}"><input type="checkbox" data-r="${esc(r.id)}" data-k="${k}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} title="${esc(why)}" aria-label="${esc(`${r.name}: ${permLabel(k)}`)}"></td>`;
   };
   const head = (r) => `<th scope="col"><div class="rp-rname">${esc(r.name)}</div><div class="rp-dim">${holdersOf(r.id).length} ${holdersOf(r.id).length === 1 ? 'holder' : 'holders'}</div>`
     + (edit && r.custom ? `<select class="rp-above" data-r="${esc(r.id)}" title="place it above…">${roles.filter((x) => x.id !== r.id && x.id !== 'owner').map((x) => `<option value="${esc(x.id)}" ${R.rolesOf(wc()).find((y) => y.rank < r.rank)?.id === x.id ? 'selected' : ''}>above ${esc(x.name)}</option>`).join('')}</select><button type="button" class="rp-x" data-del="${esc(r.id)}" title="delete ${esc(r.name)}">×</button>` : '') + '</th>';
@@ -138,11 +154,11 @@ function paintRoles(body) {
   if (narrow(body)) {
     if (!roles.some((r) => r.id === gridRole)) gridRole = roles[0]?.id;
     const r = roles.find((x) => x.id === gridRole);
-    html = rowHtml('role', `<select class="rp-pick">${roles.map((x) => `<option value="${esc(x.id)}" ${x.id === gridRole ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)
-      + `<table class="rp-grid rp-one"><thead><tr><th></th>${head(r)}</tr></thead><tbody>${R.PERMISSION_NAMES.map((k) => `<tr><th scope="row"><b>${k}</b><div class="rp-dim">${esc(R.PERMISSIONS[k].text)}</div></th>${cell(r, k)}</tr>`).join('')}</tbody></table>${holders(r)}`;
+    html = rowHtml('Role', `<select class="rp-pick">${roles.map((x) => `<option value="${esc(x.id)}" ${x.id === gridRole ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)
+      + `<table class="rp-grid rp-one"><thead><tr><th></th>${head(r)}</tr></thead><tbody>${R.PERMISSION_NAMES.map((k) => `<tr><th scope="row" title="${esc(k)}"><b>${esc(permLabel(k))}</b><div class="rp-dim">${esc(R.PERMISSIONS[k].text)}</div></th>${cell(r, k)}</tr>`).join('')}</tbody></table>${holders(r)}`;
   } else {
     html = `<div class="rp-gridwrap"><table class="rp-grid"><thead><tr><th></th>${roles.map(head).join('')}</tr></thead><tbody>`
-      + R.PERMISSION_NAMES.map((k) => `<tr><th scope="row"><b>${k}</b><div class="rp-dim">${esc(R.PERMISSIONS[k].text)}</div></th>${roles.map((r) => cell(r, k)).join('')}</tr>`).join('')
+      + R.PERMISSION_NAMES.map((k) => `<tr><th scope="row" title="${esc(k)}"><b>${esc(permLabel(k))}</b><div class="rp-dim">${esc(R.PERMISSIONS[k].text)}</div></th>${roles.map((r) => cell(r, k)).join('')}</tr>`).join('')
       + `</tbody></table></div>${roles.map(holders).join('')}`;
   }
   body.innerHTML = html + (edit ? '<div class="rp-actions"><button type="button" class="rp-btn" data-add>+ Role</button></div>' : ro());
@@ -255,15 +271,15 @@ function paintWorld(body) {
   const pe = c['physics-engine'] ?? null;
   const num = (n) => (n == null ? '…' : n.toLocaleString('en'));
   const capRow = (k) => edit
-    ? rowHtml(esc(CAP_WORDS[k]), `<input type="number" step="1" min="${R2[k].min ?? ''}" max="${R2[k].max ?? ''}" data-cap="${k}" value="${c[CAP]?.[k] ?? ''}" placeholder="${cap.eff[k] ?? ''}" aria-label="${esc(CAP_WORDS[k])}"><span class="rp-dim">now ${num(cap.eff[k])} · ${esc(rangeWords(R2[k]))}</span>`, { title: CAP_DOCS[k] ?? '' })
+    ? rowHtml(esc(CAP_WORDS[k]), `<input type="number" step="1" min="${R2[k].min ?? ''}" max="${R2[k].max ?? ''}" data-cap="${k}" value="${c[CAP]?.[k] ?? ''}" placeholder="${cap.eff[k] ?? ''}" aria-label="${esc(CAP_WORDS[k])}"><span class="rp-dim">${num(cap.eff[k])} (${esc(rangeWords(R2[k]))})</span>`, { title: CAP_DOCS[k] ?? '' })
     : rowHtml(esc(CAP_WORDS[k]), `<b>${num(cap.eff[k])}</b>`, { title: CAP_DOCS[k] ?? '' });
-  body.innerHTML = `<h4 class="rp-h">Capacity</h4>`
-    + `<p class="rp-dim">gates against a world nobody can load, not targets${cap.written ? '' : " · nothing written: this server's defaults"}</p>`
+  body.innerHTML = `<div class="sec-group"><h4 class="rp-h">Capacity</h4><div class="sec-card">`
+    + `<p class="rp-dim">Limits keep worlds loadable${cap.written ? '' : ' · using server defaults'}.</p>`
     + CAP_FIELDS.map(capRow).join('') + `<p class="rp-cap-note rp-warn" hidden></p>`
-    + `<h4 class="rp-h">Physics</h4>`
-    + (edit ? rowHtml('things fly and fall', `<input type="checkbox" data-phys ${pe ? 'checked' : ''}><span class="note">(${esc(SIM_ID)})</span>`) : rowHtml('physics', `<span>${pe ? `on: ${esc(pe.engine)}` : 'off'}</span>`))
-    + `<p class="rp-dim">${pe ? `running ${esc(pe.engine)}${pe.tickMs ? ` at a ${pe.tickMs} ms tick` : ''}` : 'off: nothing flies or falls (motion components still play)'}${edit ? ' · turning it off is refused while anything is in flight' : ''}</p>`
-    + (edit ? '' : ro());
+    + `</div></div><div class="sec-group"><h4 class="rp-h">Physics</h4><div class="sec-card">`
+    + (edit ? rowHtml('World physics', `<input type="checkbox" data-phys ${pe ? 'checked' : ''}><span class="note">Objects can fall and collide</span>`, { title: `Engine: ${SIM_ID}`, cls: 'is-toggle' }) : rowHtml('World physics', `<span>${pe ? 'On' : 'Off'}</span>`, { title: pe ? `Engine: ${pe.engine}` : '' }))
+    + `<p class="rp-dim">${pe ? `Active${pe.tickMs ? ` (${pe.tickMs} ms tick)` : ''}.` : 'Off — motion components still play.'}${edit ? ' Cannot be turned off while objects are in flight.' : ''}</p>`
+    + `</div></div>` + (edit ? '' : ro());
   if (!edit) return;
   const note = body.querySelector('.rp-cap-note'); const say = (t) => { note.textContent = t; note.hidden = !t; };
   body.querySelectorAll('input').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
@@ -302,14 +318,16 @@ function paintPlaces(body) {
   const eff = sp ?? fallBackOf(replica.st) ?? DEFAULT_SPAWN;
   const shownPos = sp?.pos ?? eff.pos;
   const shownRad = sp?.radius ?? eff.radius ?? DEFAULT_SPAWN.radius;
-  const v3 = (k, v) => `<span class="rp-v3">${[0, 1, 2].map((i) => `<input type="number" step="0.5" data-k="${k}" data-i="${i}" value="${v?.[i] ?? ''}" ${edit ? '' : 'disabled'} aria-label="${k} ${'xyz'[i]}">`).join('')}</span>`;
-  body.innerHTML = `<h4 class="rp-h">Spawn</h4>`
-    + rowHtml('where people arrive', v3('spawn', shownPos), { tag: 'div' })
-    + rowHtml('within (m)', `<input type="number" step="0.5" min="0" data-k="radius" value="${shownRad}" ${edit ? '' : 'disabled'}>`)
-    + `<h4 class="rp-h">Bounds</h4>`
-    + rowHtml('min', v3('min', bd?.min), { tag: 'div' })
-    + rowHtml('max', v3('max', bd?.max), { tag: 'div' })
-    + (edit ? '<div class="rp-actions"><button type="button" class="rp-btn" data-save>Save</button></div>' : ro('the owner (or someone with world-editing permission)'));
+  const axes = ['X', 'Y', 'Z'];
+  const v3 = (k, v) => `<span class="rp-v3">${[0, 1, 2].map((i) => `<span class="rp-axis"><i class="ax-${axes[i].toLowerCase()}">${axes[i]}</i><input type="number" step="0.5" data-k="${k}" data-i="${i}" value="${v?.[i] ?? ''}" ${edit ? '' : 'disabled'} aria-label="${k} ${axes[i].toLowerCase()}"></span>`).join('')}</span>`;
+  body.innerHTML = `<div class="sec-group"><h4 class="rp-h">Spawn</h4><div class="sec-card">`
+    + rowHtml('Spawn point (m)', v3('spawn', shownPos), { tag: 'div' })
+    + rowHtml('Spread radius', `<input type="number" step="0.5" min="0" data-k="radius" value="${shownRad}" ${edit ? '' : 'disabled'}><span class="rp-unit">m</span>`)
+    + `</div></div><div class="sec-group"><h4 class="rp-h">Bounds</h4><div class="sec-card">`
+    + rowHtml('Min (m)', v3('min', bd?.min), { tag: 'div' })
+    + rowHtml('Max (m)', v3('max', bd?.max), { tag: 'div' })
+    + `</div></div>`
+    + (edit ? '<div class="rp-actions"><button type="button" class="rp-btn" data-save>Save</button></div>' : ro('the owner or a world editor'));
   body.querySelectorAll('input').forEach((x) => { x.defaultValue = x.value; x.addEventListener('keydown', (e) => e.stopPropagation()); });
   const raw = (k) => [0, 1, 2].map((i) => body.querySelector(`[data-k=${k}][data-i="${i}"]`).value.trim());
   const read = (k) => { const v = raw(k); if (v.every((x) => x === '')) return null; if (v.some((x) => x === '')) return 'partial'; return v.map(Number); };

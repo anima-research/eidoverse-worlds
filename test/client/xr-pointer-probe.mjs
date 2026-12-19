@@ -165,7 +165,7 @@ try {
     const rowLabel = sel.closest('.row')?.querySelector('.nm')?.textContent;
     // choose 'never' the way a person does: trigger on the button, then on the option in the list (inside the quad)
     __h.aimAt('right', 'settings', r.cx, r.cy); await __h.until(() => __h.dbg().heldEl === btn || btn.contains(__h.dbg().heldEl), 12); await __h.pull('right', () => tex.dom.querySelector('.dd-pop'));
-    const pop = tex.dom.querySelector('.dd-pop'), opt = pop && [...pop.querySelectorAll('.dd-opt')].find((o) => /^never/.test(o.textContent));
+    const pop = tex.dom.querySelector('.dd-pop'), opt = pop && [...pop.querySelectorAll('.dd-opt')].find((o) => /^(hidden|never)/i.test(o.textContent));
     let chose = null;
     if (opt) { const o = __h.rectIn('settings', opt); __h.aimAt('right', 'settings', o.cx, o.cy); await __h.until(() => __h.dbg().heldEl === opt || opt.contains(__h.dbg().heldEl), 12);
       await __h.pull('right', () => __h.prefs.xrPrefs.pointerVisibility === 'never'); chose = __h.prefs.xrPrefs.pointerVisibility; }
@@ -173,10 +173,10 @@ try {
     return { rowLabel, label, opts: [...sel.options].map((o) => o.value), atIsBtn, at: atTag, nativeHidden, ink: hi - lo, popInQuad: !!pop, chose, stored, after: btn.textContent.trim() };
   });
   console.log(`  · ${at()} row`, J(row));
-  check('Settings › VR\'s "pointer visibility" row (always / never / contextual, contextual by default) is in the VR quad: the house dropdown is what the laser finds there, drawn with ink, the native select hidden; a laser + trigger opens its list inside the quad and picks "never", and the pref and its storage follow',
-    row.rowLabel === 'pointer visibility' && J(row.opts) === J(['always', 'never', 'contextual']) && /^contextual/.test(row.label)
+  check('Settings › VR\'s "Pointer beam" row (always / never / contextual, contextual by default) is in the VR quad: the house dropdown is what the laser finds there, drawn with ink, the native select hidden; a laser + trigger opens its list inside the quad and picks "Hidden (still points)", and the pref and its storage follow',
+    row.rowLabel === 'Pointer beam' && J(row.opts) === J(['always', 'never', 'contextual']) && /^contextual/i.test(row.label)
     && row.atIsBtn && row.ink > 60 && row.nativeHidden
-    && row.popInQuad && row.chose === 'never' && row.stored === 'never' && /^never/.test(row.after), J(row));
+    && row.popInQuad && row.chose === 'never' && row.stored === 'never' && /^(hidden|never)/i.test(row.after), J(row));
 
   const drow = await ev(pg, async () => {
     const sel = document.getElementById('vr-dot-visibility'), btn = sel?.nextElementSibling, pv = document.getElementById('vr-pointer-visibility');
@@ -187,8 +187,8 @@ try {
       nextToPointer: pv?.closest('.row')?.nextElementSibling === sel.closest('.row'), pref: __h.prefs.xrPrefs.dotVisibility };
   });
   console.log(`  · ${at()} dot row`, J(drow));
-  check('Settings › VR has a "surface dot visibility" row right after pointer visibility: always / never / contextual, contextual by default, in the VR quad',
-    drow.label === 'surface dot visibility' && J(drow.opts) === J(['always', 'never', 'contextual']) && drow.value === 'contextual' && drow.pref === 'contextual' && drow.inQuad && drow.nextToPointer, J(drow));
+  check('Settings › VR has a "Surface dot" row right after Pointer beam: always / never / contextual, contextual by default, in the VR quad',
+    drow.label === 'Surface dot' && J(drow.opts) === J(['always', 'never', 'contextual']) && drow.value === 'contextual' && drow.pref === 'contextual' && drow.inQuad && drow.nextToPointer, J(drow));
 
   // ---- spots on the settings quad: a background point (no control) and a control with room around it ----------------
   const spots = await ev(pg, async () => {

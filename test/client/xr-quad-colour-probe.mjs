@@ -91,7 +91,7 @@ try {
     let sum = 0; for (let i = 0; i < d.length; i += 4) sum += Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
     return { bg, c: sum / (d.length / 4) }; }`;
   const ptt = (on) => ev(async (on) => {
-    const row = [...document.querySelectorAll('#sec-audio .row')].find((l) => l.querySelector('.nm')?.textContent.trim() === 'push-to-talk');
+    const row = [...document.querySelectorAll('#sec-audio .row')].find((l) => l.querySelector('.nm')?.textContent.trim().toLowerCase() === 'push-to-talk');
     const cb = row?.querySelector('input[type=checkbox]'); if (!cb) return null;
     if (cb.checked !== on) cb.click();   // setPttMode → bus 'audio:ptt' → dimFloor, synchronously
     const floor = document.querySelector('#sec-audio [data-meter]')?.closest('.row');
@@ -537,7 +537,7 @@ try {
     const vr = await ev(async () => {
       document.getElementById('sec-vr-tab')?.click();
       await globalThis.__poll(() => document.querySelectorAll('#sec-vr .row').length > 0, 10000);   // the tab builds its rows on open
-      const rows = [...document.querySelectorAll('#sec-vr .row')].filter((r) => /panel (sat|contr)/.test(r.querySelector('.nm')?.textContent ?? ''));
+      const rows = [...document.querySelectorAll('#sec-vr .row')].filter((r) => /panel (sat|contr)/i.test(r.querySelector('.nm')?.textContent ?? ''));
       const sat = rows.find((r) => /sat/.test(r.textContent))?.querySelector('input[type=range]');
       if (!sat) return { rows: rows.length };
       sat.value = '1.6'; sat.dispatchEvent(new Event('input'));

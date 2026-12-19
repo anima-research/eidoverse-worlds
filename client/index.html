@@ -79,7 +79,10 @@
   --hov:       rgb(255 255 255 / .06);
   --act:       rgb(255 255 255 / .10);
   --fg:        #ebebe9;
+  --val:       #f5f8f7;   /* live values/readouts — slightly brighter than labels for scannable hierarchy */
   --dim:       #97979b;
+  --surface-card:      rgb(255 255 255 / .032);
+  --surface-card-edge: rgb(255 255 255 / .075);
   --icon:      color-mix(in srgb, var(--brand) 55%, #c2c2c6);  /* icons carry a whisper of the brand (derived: follows the picker); base kept light so idle dock icons don't read muddy next to the lit state */
   --brand:     #8fe8c8;   /* THE seafoam — the only one; everything below derives */
   --brand-deep: color-mix(in srgb, var(--brand) 84%, #1a2a28);  /* the ∃ at rest when live */
@@ -105,13 +108,25 @@
   --warn:      var(--attn);
   --ping:      var(--attn);
 
+  /* Design token sheet (docs/contributing/UI-TOKENS.md): spacing, radii, type scale, weights */
+  --space-1:   4px;
+  --space-2:   8px;
+  --space-3:   12px;
+  --space-4:   16px;
+  --r-sm:      4px;
+  --r-md:      6px;
   --r:         10px;
+  --r-pill:    999px;
   --shadow:    0 8px 28px var(--well);
   --font:      ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  --fs-lg:     15px;
   --fs:        14px;
   --fs-sm:     12px;
   --fs-xs:     11px;   /* the ONE small size for chrome captions — tiles, chips, readouts (live, 09-05: unify the scales) */
+  --fw-norm:   400;
+  --fw-med:    500;
+  --fw-semi:   600;
   --speed:     .16s;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -768,27 +783,81 @@ input[type=range]::-moz-range-thumb {
    painted stark white against every teal sibling */
 input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%, #555); opacity: .5; }
 /* Checkboxes use the single unified house rule below (no duplicate .row tick pseudo-element). */
-.row .v { min-width: 34px; flex: none; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+.row .v { min-width: 34px; flex: none; text-align: right; color: var(--val); font-weight: var(--fw-med); font-variant-numeric: tabular-nums; }
 
 /* 🔴 ONE MASTER MENU ROW RULE (VR tab reference).
    Every menu under the house roof (World, Manage world, Settings, Debug, Profile) shares this grid:
    right-aligned label column (6–10rem; --row-label-col overrides) + stretched control cell against
    one clean centre line. .row-note spans full width for explanatory notes. */
-.row.wide { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; font-size: var(--fs-sm); }
+.row.wide { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; font-size: var(--fs-sm); min-height: 24px; }
 .row.wide.has-revert { grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr) 20px; }
+.row[hidden] { display: none; }
 .row-revert {
-  width: 20px; height: 20px; flex: none; padding: 0; border: none; border-radius: 4px;
+  width: 20px; height: 20px; flex: none; padding: 0; border: none; border-radius: var(--r-sm);
   background: none; color: var(--brand); font-size: 13px; line-height: 1;
   display: grid; place-items: center; cursor: pointer; opacity: .82;
 }
 .row-revert:hover { opacity: 1; background: var(--hov); color: var(--fg); }
 .row-revert.clean { visibility: hidden; pointer-events: none; }
+/* Grouped section cards inside Settings & Manage world panels */
+.sec-group { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-1); }
+.sec-group:first-child { margin-top: 0; }
+.sec-card {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: var(--space-2) var(--space-3); border-radius: var(--r-md);
+  background: var(--surface-card); border: 1px solid var(--surface-card-edge);
+}
+/* Compact ⓘ disclosure badge for moving long prose out of panel bodies */
+.info-tip {
+  display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: 5px; padding: 0;
+  border-radius: var(--r-pill); font-size: 10px; line-height: 1; font-style: normal;
+  background: none; color: var(--dim); border: 1px solid var(--edge); box-shadow: none;
+  vertical-align: middle; cursor: pointer; flex: none;
+}
+.info-tip:hover, .info-tip:focus-visible, .info-tip[aria-expanded="true"] { color: var(--brand); border-color: var(--brand); outline: none; }
+.info-detail {
+  display: block; grid-column: 1 / -1; margin: 4px 0 2px; padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--edge);
+  color: var(--dim); font-size: var(--fs-xs); line-height: 1.4; font-weight: var(--fw-norm);
+  letter-spacing: 0; text-transform: none;
+}
+.info-detail[hidden] { display: none; }
+/* Pill toggle switch for live on/off Settings preferences (Roles matrix keeps checkboxes) */
+.row.wide.is-toggle input[type=checkbox] {
+  width: 30px; height: 16px; box-sizing: border-box; border-radius: var(--r-pill); position: relative;
+  background: rgb(255 255 255 / .11); border: 1px solid var(--edge-hi);
+  transition: background var(--speed), border-color var(--speed);
+}
+.row.wide.is-toggle input[type=checkbox]::after {
+  content: ''; position: absolute; left: 2px; top: 50%; width: 10px; height: 10px;
+  transform: translateY(-50%); border-radius: 50%; background: var(--dim);
+  transition: left var(--speed), background var(--speed);
+}
+.row.wide.is-toggle input[type=checkbox]:checked {
+  background: color-mix(in srgb, var(--brand) 36%, rgb(var(--panel-rgb)));
+  border-color: var(--brand);
+}
+.row.wide.is-toggle input[type=checkbox]:checked::before { display: none; content: none; }
+.row.wide.is-toggle input[type=checkbox]:checked::after {
+  left: 16px; background: var(--brand);
+}
+/* Axis-labelled X/Y/Z number triples + unit suffix in Manage world Places */
+.rp-axis { display: inline-flex; align-items: center; gap: 3px; background: var(--well); border: 1px solid var(--edge); border-radius: var(--r-sm); padding-left: 5px; }
+.rp-axis > i { font-style: normal; font-size: 10px; font-weight: var(--fw-semi); letter-spacing: .02em; user-select: none; }
+.rp-axis > i.ax-x { color: #e06a62; }
+.rp-axis > i.ax-y { color: #82c45e; }
+.rp-axis > i.ax-z { color: #5f95e8; }
+.rp-axis > input[type=number] { border: none; background: transparent; width: 4.8em; padding: 3px 4px; color: var(--val); appearance: textfield; -moz-appearance: textfield; }
+.rp-axis > input[type=number]::-webkit-inner-spin-button, .rp-axis > input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.rp-unit { font-size: var(--fs-xs); color: var(--dim); margin-left: 2px; }
 .tab-reset-foot {
-  display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 7px;
+  display: flex; justify-content: flex-end; margin-top: var(--space-2); padding-top: var(--space-2);
   border-top: 1px solid var(--edge);
 }
-.tab-reset-btn { font-size: var(--fs-xs); padding: 3px 9px; }
-.tab-reset-btn:disabled { opacity: .38; cursor: default; }
+.tab-reset-btn { font-size: var(--fs-xs); padding: 4px 10px; border-radius: var(--r-sm); }
+.tab-reset-btn:not(:disabled) { color: var(--fg); border-color: var(--edge-hi); background: var(--well); }
+.tab-reset-btn:not(:disabled):hover { border-color: var(--brand); color: var(--brand); }
+.tab-reset-btn:disabled { opacity: .32; cursor: default; background: none; border-color: transparent; color: var(--dim); }
 .row.wide > .nm { width: auto; max-width: none; overflow: visible; text-align: right; color: var(--fg); line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
 .row.wide > label.nm { cursor: pointer; }
 /* selects stay compact and start-aligned; the CONTROL CELL stretches so a slider
@@ -1480,15 +1549,15 @@ body.photo #hudstatus, body.photo #stpop, body.photo #platecard { display: none 
 #hudstatus[data-edge="bottom"] { flex-direction: column-reverse; flex-wrap: nowrap; align-items: flex-start; }
 .stchip {
   --c: var(--attn);
-  display: inline-flex; align-items: center; gap: 5px; height: 22px; min-width: 0; padding: 0 8px 0 9px; border-radius: 999px;
-  font: var(--fs-xs)/1 var(--font); letter-spacing: .01em; color: var(--c); white-space: nowrap; cursor: pointer;
-  background: var(--chip); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; min-width: 0; padding: 0 8px 0 9px; border-radius: var(--r-pill);
+  font: var(--fs-xs)/1 var(--font); letter-spacing: .01em; color: color-mix(in srgb, var(--c) 76%, var(--dim)); white-space: nowrap; cursor: pointer;
+  background: rgb(var(--panel-rgb) / .68); border: 1px solid color-mix(in srgb, var(--c) 24%, var(--edge));
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .stchip .st-label { display: block; min-width: 0; line-height: 1; overflow: hidden; text-overflow: ellipsis; }
-.stchip[data-level="err"] { --c: var(--err); }
-.stchip svg { opacity: .75; flex: none; display: block; }
-.stchip:hover, .stchip[aria-expanded="true"] { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, var(--chip)); }
+.stchip[data-level="err"] { --c: var(--err); color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
+.stchip svg { opacity: .65; flex: none; display: block; }
+.stchip:hover, .stchip[aria-expanded="true"] { color: var(--c); border-color: color-mix(in srgb, var(--c) 65%, transparent); background: color-mix(in srgb, var(--c) 10%, var(--chip)); }
 .stchip:hover svg, .stchip[aria-expanded="true"] svg { opacity: 1; }
 #stpop {
   --c: var(--attn);
@@ -1789,24 +1858,23 @@ body.touch #touch { display: block; }
    client/lib/edit/theme.js (the VR painter imports it). Change both; test/client/edittheme-test.ts fails if they differ.
    Scoped to the edit workspace / edit frames only — the HUD outside build mode never sees them. */
 body.edit-workspace, .frame.edit {
-  --e-bg0: #161618; --e-bg1: #1e1e21; --e-bg2: #26262a; --e-well: #121214; --e-line: #2f2f35;
-  --e-hover: #2c2c31; --e-press: #36363c; --e-text: #d8d8dc; --e-dim: #8e8e96; --e-faint: #5e5e66;
-  --e-accent: #4d8ae0; --e-accent-bg: rgba(77,138,224,.18);
+  --e-bg0: #141818; --e-bg1: #1b2020; --e-bg2: #232929; --e-well: #101414; --e-line: #2c3434;
+  --e-hover: #283030; --e-press: #313a3a; --e-text: #dce3e2; --e-dim: #8f9a99; --e-faint: #5d6767;
+  --e-accent: #76d4b7; --e-accent-bg: rgba(118,212,183,.18);
   --e-x: #e06a62; --e-y: #82c45e; --e-z: #5f95e8; --e-danger: #e07a72; --e-driven: #c9a24a;
   --e-driven-edge: rgba(201,162,74,.45); --e-mine: #b08ad8;
 }
-/* Flat gray in build mode, every panel (R, 10-04: "flat gray is better for an editor — colors can't clash"). --panel
-   must be RE-DECLARED here: a custom property resolves its var()s where it is declared, so :root's --panel stays
-   baked teal however --panel-rgb is overridden below it — which is why docked chat/Inspector frames kept the tint. */
-body.edit-workspace { --panel-rgb: 30 30 33; --panel: rgb(var(--panel-rgb) / var(--panel-a)); }
+/* Play & Build = siblings, not twins: cool neutral slate (Play teal drained to ~5% chroma so scene colors stay true),
+   shared type/radii/mint accent, and a thin amber edge on the Build bar signaling edit mode. */
+body.edit-workspace { --panel-rgb: 27 32 32; --panel: rgb(var(--panel-rgb) / var(--panel-a)); }
 /* the house tokens, re-pointed INSIDE edit frames, so the shared renderers (edit/fieldpanels.js) and the
    frame chrome are reused untouched */
 .frame.edit, body.edit-workspace .frame.docked {
-  --panel-rgb: 30 30 33; --panel-a: .98;
-  --well: var(--e-well); --edge: var(--e-line); --edge-hi: #4a4a52;
-  --brand: #d2d2d6; --brand-deep: #9a9aa0; --ink-on-brand: #141416;
-  --fg: var(--e-text); --dim: var(--e-dim); --hov: var(--e-hover); --act: var(--e-press);
-  --r: 6px; font: 400 12px/1.35 var(--font); font-variant-numeric: tabular-nums; color: var(--e-text);
+  --panel-rgb: 27 32 32; --panel-a: .98;
+  --well: var(--e-well); --edge: var(--e-line); --edge-hi: #424e4e;
+  --brand: var(--e-accent); --brand-deep: #5ca891; --ink-on-brand: #0f2024;
+  --fg: var(--e-text); --val: #eef4f3; --dim: var(--e-dim); --hov: var(--e-hover); --act: var(--e-press);
+  --r: var(--r-md); font: var(--fw-norm) var(--fs-sm)/1.35 var(--font); font-variant-numeric: tabular-nums; color: var(--e-text);
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 .frame.edit::after, body.edit-workspace .frame.docked::after { box-shadow: inset 0 0 0 1px var(--e-line); }   /* a plain edge, not the HUD's gleam */
@@ -1876,16 +1944,16 @@ body.edit-workspace .frame.docked input[type=text], body.edit-workspace .frame.d
 .frame.edit .sp-vec { gap: 4px; }
 /* checkbox: never the native control (it rasterises differently on a VR quad) */
 .frame.edit input[type=checkbox], .edit-selbar input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0; flex: none;
-  background: var(--e-well); border: 1px solid #4a4a52; border-radius: 3px; cursor: pointer; }
-.frame.edit input[type=checkbox]:checked, .edit-selbar input[type=checkbox]:checked { background: var(--e-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
-.frame.edit input[type=checkbox]:focus-visible, .edit-selbar input[type=checkbox]:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(77 138 224 / .35); }
+  background: var(--e-well); border: 1px solid #424e4e; border-radius: 3px; cursor: pointer; }
+.frame.edit input[type=checkbox]:checked, .edit-selbar input[type=checkbox]:checked { background: var(--e-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f2024' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
+.frame.edit input[type=checkbox]:focus-visible, .edit-selbar input[type=checkbox]:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(118 212 183 / .35); }
 .frame.edit input[type=checkbox]:disabled { opacity: .45; cursor: not-allowed; }
-.frame.edit input[type=checkbox]:indeterminate, .edit-selbar input[type=checkbox]:indeterminate { background: var(--e-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
+.frame.edit input[type=checkbox]:indeterminate, .edit-selbar input[type=checkbox]:indeterminate { background: var(--e-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f2024' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
 /* select: a field with a chevron */
 .frame.edit .sp-enum { appearance: none; -webkit-appearance: none; padding-right: 22px; min-width: 96px;
   background: var(--e-well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e96' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 6px center / 12px no-repeat; }
 .frame.edit .sp-color { width: 40px; height: 22px; border: 1px solid var(--e-line); border-radius: 3px; padding: 2px; background-clip: content-box; }
-.frame.edit .sp-pick-cell.on { outline-color: var(--e-accent, #5fa8ff); }
+.frame.edit .sp-pick-cell.on { outline-color: var(--e-accent, #76d4b7); }
 /* button — default: press fill, text colour, radius 3, 24px. quiet: no fill, dim, hover fill. danger: quiet + danger */
 .frame.edit .sp-btn { background: var(--e-press); color: var(--e-text); border: none; border-radius: 3px; height: 24px; padding: 0 10px; font: 500 12px var(--font); box-shadow: none; }
 .frame.edit .sp-btn:hover { background: var(--e-press); filter: brightness(1.18); }
@@ -2113,7 +2181,7 @@ body.edit-workspace :is(#micbtn, #earbtn, #xrbtn):hover { background: var(--e-ho
 .edit-vbtn { width: 30px; height: 28px; padding: 0; font-size: 15px; line-height: 1; background: none; border: none; color: #b8b8bd; border-radius: 5px; cursor: pointer; }
 .edit-vbtn:hover { background: rgb(255 255 255 / .08); color: #fff; }
 .edit-seat { width: 40px; flex: none; align-self: center; height: 22px; box-sizing: border-box; border-right: 1px solid var(--e-line, #2f2f35); margin-right: 4px; }   /* the corner: ∃ + glyphs; width = fitSeat (edit/layout.js) */
-body.edit-workspace .edit-tools { z-index: 26; border-radius: 0; border-right: 1px solid rgb(255 255 255 / .08); background: #1a1a1c; }   /* under the dock (28): the rail is behind the wrench, never over it */
+body.edit-workspace .edit-tools { z-index: 26; border-radius: 0; border-right: 1px solid var(--e-line); background: var(--e-bg0); }   /* under the dock (28): the rail is behind the wrench, never over it */
 /* build-mode wrench keeps the same size as the dock wrench; filled icon + --attn tint + 2px edge bar signal active mode */
 body.edit-workspace #dock.horizontal button[data-toggles="edit"] { margin-top: 11px; margin-left: 0; }
 body.edit-workspace #dock.horizontal button[data-toggles="edit"]::after {
@@ -2149,7 +2217,7 @@ body.edit-workspace #trayzone { right: calc(var(--edit-right-w, 0px) + 10px); bo
 body.edit-workspace #hintbar { left: calc(var(--edit-left-edge, 0px) + (100vw - var(--edit-left-edge, 0px) - var(--edit-right-w, 0px)) / 2); }
 /* ---- build mode: the look, for the workspace's own chrome (DESIGN-SPEC 2026-09-30; tokens: the --e-* block above) */
 body.edit-workspace .edit-strip { background: var(--e-bg0); border-color: var(--e-line); }
-body.edit-workspace .edit-top { border-bottom: 1px solid var(--e-line); }
+body.edit-workspace .edit-top { border-bottom: 1px solid color-mix(in srgb, var(--attn) 38%, var(--e-line)); }
 body.edit-workspace .edit-col { background: var(--e-bg0); border-left-color: var(--e-line); border-right-color: var(--e-line); }
 body.edit-workspace .edit-split:hover { background: var(--e-line); }
 /* tool rail: every glyph the same grey; active = press + an accent glyph; key hints faint in the corner */

@@ -97,7 +97,7 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
     const name = sw.closest('.row')?.querySelector('.nm')?.textContent ?? sw.nextElementSibling?.textContent ?? `swatch ${i}`;
     check(`the ${name} swatch repaints one token the sheet declares`, !!key && key in SHEET && more.length === 0 && computed(key) !== SHEET[key], `${key} ${more}`);
     // which token, and to the colour picked (the label is what the person reads; the panel token is an r,g,b triple)
-    const WANT: Record<string, string> = { panel: '--panel-rgb', accent: '--brand', attention: '--attn', text: '--fg' };
+    const WANT: Record<string, string> = { Panel: '--panel-rgb', Accent: '--brand', Attention: '--attn', Text: '--fg' };
     const hex = sw.value.toLowerCase(), rgb = [1, 3, 5].map((o) => parseInt(hex.slice(o, o + 2), 16)).join(',');
     check(`the ${name} swatch writes ${WANT[name] ?? '(a token its label names)'}, the colour picked`, key === WANT[name] && computed(key).toLowerCase().split(/[\s,]+/).join(key === '--panel-rgb' ? ',' : '') === (key === '--panel-rgb' ? rgb : hex), `${key} = ${computed(key ?? '')}, picked ${hex}`);
     if (!key) continue;
@@ -110,7 +110,7 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
 
   // the two opacity dials: the desktop one says it is the desktop's, and VR has its own
   const DIALS = [
-    { label: 'desktop panel opacity', key: '--panel-a', start: '0.9', min: '0.3', max: '1', drag: '0.5', set: style.setPanelAlpha, code: 0.66, emits: true, follows: true },
+    { label: 'Desktop panel opacity', key: '--panel-a', start: '0.9', min: '0.3', max: '1', drag: '0.5', set: style.setPanelAlpha, code: 0.66, emits: true, follows: true },
     { label: 'VR panel opacity', key: '--xr-panel-a', start: '1', min: '0.6', max: '1', drag: '0.6', set: style.setXrPanelAlpha, code: 0.7, emits: true, follows: true, clamp: [0.2, '0.6'] as const },
   ];
   const dials = [...body.querySelectorAll('input[type=range]')] as HTMLInputElement[];
@@ -200,7 +200,7 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   const body = await openSection('video');
   const sel = (label: string) => body.querySelector(`select[aria-label^="${label}"]`) as HTMLSelectElement;
   const row = (el: Element) => el.closest('.row') as HTMLElement;
-  const renderer = sel('renderer');
+  const renderer = sel('Renderer');
   check('renderer row exists with three choices', !!renderer && renderer.options.length === 3);
   check('no reload button before a change', !row(renderer).querySelector('.reload'));
   renderer.value = 'webgl'; fire(renderer, 'change');
@@ -218,21 +218,21 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
 
   console.log('VIDEO — render scale reaches the governor and repaints the label');
   const c0 = calls.length;
-  const scale = sel('render scale');
+  const scale = sel('Render scale');
   scale.value = '0.7'; fire(scale, 'change');
   check('setRenderScale("0.7") called once', since(c0, 'setRenderScale').length === 1 && since(c0, 'setRenderScale')[0][1] === '0.7', JSON.stringify(since(c0, 'setRenderScale')));
-  check('the hint bar repaints "render scale: 70%"', ui.el.hint.innerHTML.includes('render scale: 70%'), ui.el.hint.innerHTML);
+  check('the hint bar repaints "Render scale: 70%"', ui.el.hint.innerHTML.includes('Render scale: 70%'), ui.el.hint.innerHTML);
   check('the select shows 70%', scale.selectedOptions[0]?.text === '70%', scale.selectedOptions[0]?.text);
 
   console.log('VIDEO — shadows / shadow resolution / antialiasing');
   const c1 = calls.length;
-  const res = sel('shadow resolution');
+  const res = sel('Shadow resolution');
   res.value = '4096'; fire(res, 'change');
   check('setShadowRes(4096) called with a NUMBER', since(c1, 'setShadowRes').length === 1 && since(c1, 'setShadowRes')[0][1] === 4096, JSON.stringify(since(c1, 'setShadowRes')));
-  check('the hint says 4096²', ui.el.hint.innerHTML.includes('4096²'));
+  check('the hint says High (4096)', ui.el.hint.innerHTML.includes('High (4096)'), ui.el.hint.innerHTML);
   const boxes = [...body.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[];
-  const shadows = boxes.find((b) => row(b).textContent?.includes('shadows'))!;
-  const msaa = boxes.find((b) => row(b).textContent?.includes('antialiasing'))!;
+  const shadows = boxes.find((b) => row(b).textContent?.includes('Shadows'))!;
+  const msaa = boxes.find((b) => row(b).textContent?.includes('Antialiasing'))!;
   check('shadows row starts on; resolution row shown', shadows.checked && !row(res).hidden);
   shadows.checked = false; fire(shadows, 'change');
   check('unchecking calls setShadows(false)', since(c1, 'setShadows').length === 1 && since(c1, 'setShadows')[0][1] === false, JSON.stringify(since(c1, 'setShadows')));
@@ -246,11 +246,11 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   { const t = (row(msaa).querySelector('button.reload') as HTMLElement).title;
     check('its reload title names ?msaa=, not the renderer\'s parameters (G2-050)', t.includes('?msaa=') && !t.includes('webgl'), t); }
   // texture filtering (render/anisotropy.js, real here: it reads and writes the pref itself): the viewer's dial, on reload
-  const aniso = sel('texture filtering');
-  check('a "texture filtering" row offers 1, 2, 4, 8, 16 (×) and shows the stored 2', !!aniso && [...aniso.options].map((o) => o.value).join(',') === '1,2,4,8,16' && aniso.value === '2' && aniso.selectedOptions[0]?.text === '2×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
+  const aniso = sel('Texture filtering');
+  check('a "Texture filtering" row offers 1, 2, 4, 8, 16 (×) and shows the stored 2', !!aniso && [...aniso.options].map((o) => o.value).join(',') === '1,2,4,8,16' && aniso.value === '2' && aniso.selectedOptions[0]?.text === '2×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
   aniso.value = '8'; fire(aniso, 'change');
   { const t = (row(aniso).querySelector('button.reload') as HTMLElement)?.title ?? '';
-    check('choosing 8× writes ew-anisotropy=8, the hint says so (on reload), and the row offers a reload with its own title (no address override, no "undefined")', localStorage.getItem('ew-anisotropy') === '8' && ui.el.hint.innerHTML.includes('texture filtering: 8×') && ui.el.hint.innerHTML.includes('on reload') && !!t && !t.includes('undefined') && !t.includes('address'), { stored: localStorage.getItem('ew-anisotropy'), hint: ui.el.hint.innerHTML, title: t }); }
+    check('choosing 8× writes ew-anisotropy=8, the hint says so (on reload), and the row offers a reload with its own title (no address override, no "undefined")', localStorage.getItem('ew-anisotropy') === '8' && ui.el.hint.innerHTML.includes('Texture filtering: 8×') && ui.el.hint.innerHTML.includes('on reload') && !!t && !t.includes('undefined') && !t.includes('address'), { stored: localStorage.getItem('ew-anisotropy'), hint: ui.el.hint.innerHTML, title: t }); }
 
   console.log('VIDEO — the same dials as a VR quad');
   const quad = xrPanels.get('settings');
@@ -390,8 +390,9 @@ console.log('TABS — every registered section is a tab; choosing one shows its 
   }
   frame.hide();
   for (const x of secs()) {
-    actions.run(`section:settings:${x.head.title}`); await tick(); await tick();
-    check(`the lantern action section:settings:${x.head.title} opens the frame on the ${x.key} tab`, frame.visible && state() === alone(x.key), `${frame.visible} ${state()}`);
+    const actId = `section:settings:${x.head.title.toLowerCase()}`;
+    actions.run(actId); await tick(); await tick();
+    check(`the lantern action ${actId} opens the frame on the ${x.key} tab`, frame.visible && state() === alone(x.key), `${frame.visible} ${state()}`);
   }
   // a frame shown with no tab chosen opens the one last chosen (never an empty pane)
   ui.collapseAll(); await tick();

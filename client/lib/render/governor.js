@@ -8,10 +8,8 @@ import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emit
 import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
 import { setLodBias } from '../player/remotes.js';
 import { setSystemEvery, getSystemEvery } from './frameloop.js';
-import { toast } from '../ui/ui.js';
+import { why } from '../debuglog.js';
 import { reportSimplified, clearSimplified, clearSimplifiedPrefix } from '../ui/graphics-notice.js';
-
-const building = () => typeof document !== 'undefined' && document.body?.classList.contains('build-mode');
 
 const RS_KEY = 'ew-render-scale';
 export const RENDER_SCALES = ['auto', '1', '0.85', '0.7'];
@@ -119,7 +117,7 @@ const LEVERS = [
       if (getSlotCap() === 0 || litCount() === 0) return false;
       setSlotCap(getSlotCap() - 1);
       reportSimplified('gov:lights', { what: 'extra lights', why: 'frame budget' });
-      if (!building()) toast('turned a light down to keep the frame rate — it still glows', 'warn', 6000);
+      why('governor', 'dimmed a point light to keep the frame rate (glow stays on)');
       return true;
     },
     restore() {
@@ -139,7 +137,7 @@ const LEVERS = [
       if (i < 0 || i >= EMITTER_TIERS.length - 1) return false;
       if (!setEmitterQuality(EMITTER_TIERS[i + 1])) return false;
       reportSimplified('gov:emitters', { what: 'particle effects', why: 'frame budget' });
-      if (!building()) toast('particle effects thinned to keep the frame rate', 'warn', 8000);
+      why('governor', 'thinned particle effects for frame budget');
       return true;
     },
     restore() {
@@ -172,7 +170,7 @@ const LEVERS = [
       grassDial = eff > 0.65 ? 0.6 : 0.35;
       setGrassDensity(grassDial);
       reportSimplified('gov:grass', { what: 'grass density', why: 'frame budget' });
-      if (!building()) toast('grass thinned to keep the frame rate', 'warn', 8000);
+      why('governor', 'thinned grass for frame budget');
       return true;
     },
     restore() {

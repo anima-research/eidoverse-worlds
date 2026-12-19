@@ -379,8 +379,9 @@ export function makeSection(title, onOpen, { id = '', host: hostName = 'world', 
   hostFrame.sections.push(api);
   hostFrame.fitStrip();
   if (!hostFrame._tabQueued) hostFrame._tabQueued = setTimeout(() => { hostFrame._tabQueued = null; hostFrame.ensureTab(); }, 0);
-  let actionId = `section:${hostName}:${label}`;
-  for (let n = 2; getAction(actionId); n++) actionId = `section:${hostName}:${label}#${n}`;
+  const actionKey = label.toLowerCase();
+  let actionId = `section:${hostName}:${actionKey}`;
+  for (let n = 2; getAction(actionId); n++) actionId = `section:${hostName}:${actionKey}#${n}`;
   const unregisterSelf = registerAction({
     id: actionId, title: label, group: hostName, keywords: [hostName, ...keywords],
     icon: glyph ?? undefined, detail: `open the ${label} tab`,

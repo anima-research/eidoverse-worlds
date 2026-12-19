@@ -4,7 +4,7 @@
 // these (spec/PROTOCOL.md §5); consentsync sends them. Same .row.wide / .nm / .ctl markup as the video and audio sections.
 // Below them, the refused tries on me, read from the authority each time the tab opens (nothing is pushed: PROTOCOL §5).
 import { makeSection, flashHint } from './ui.js';
-import { checkRow, sliderRow, noteRow, sectionHead } from '../edit/rows.js';
+import { toggleRow, sliderRow, noteRow, sectionHead, sectionCard } from '../edit/rows.js';
 import { createResetGroup } from './settingsreset.js';
 import { register as registerAction } from './actions.js';
 import { CONFIG, bus } from '../base.js';
@@ -28,15 +28,16 @@ async function clearIncoming(from = true, limb = undefined, label = 'incoming re
 export function initConsentPanel() {
   for (const g of GATES) registerAction({ id: `consent:${g}`, title: `${GATE_WORDS[g].label}: on / off`, group: 'body', keywords: FIND[g], detail: GATE_WORDS[g].tip, run: () => flip(g) });
   registerAction({ id: 'consent:clear-reaches', title: 'Clear incoming reaches', group: 'body', keywords: ['clear', 'reach', 'touch', 'hand off', 'personal space'], detail: 'end active reaches aimed at your body right now without changing your consent', run: () => { void clearIncoming(true); } });
-  makeSection('🧍 body', (body) => {
+  makeSection('Body', (body) => {
     if (body.dataset.init) { paintIncoming(body.querySelector('[data-incoming]')); void readTries(body.querySelector('[data-tries]')); return; }
     body.dataset.init = '1';
     body.dataset.panel = 'consent';
     const reset = createResetGroup('Body');
     const boxes = {};
+    const gateRows = [];
     for (const g of GATES) {
       const { label, tip } = GATE_WORDS[g];
-      const row = checkRow(label, () => gate(g), (on) => {
+      const row = toggleRow(label, () => gate(g), (on) => {
         if (setGate(g, on)) flashHint(`${label}: ${on ? 'on' : 'off'}`);
       }, { hint: tip, ariaLabel: label });
       const cb = row.querySelector('input');
@@ -47,9 +48,9 @@ export function initConsentPanel() {
         set: (v) => setGate(g, !!v),
         repaint: () => { cb.checked = gate(g); },
       });
-      body.appendChild(row); boxes[g] = cb;
+      gateRows.push(row); boxes[g] = cb;
     }
-    const fmtSpace = (v) => (v <= 0 ? 'off' : `${v.toFixed(2)} m`);
+    const fmtSpace = (v) => (v <= 0 ? 'Off' : `${v.toFixed(2)} m`);
     const { row: sRow, input: sIn, out: sOut } = sliderRow(SPACE_WORDS.label, {
       min: 0, max: MAX_SPACE_M, step: 0.05, value: space(),
       hint: SPACE_WORDS.tip, ariaLabel: SPACE_WORDS.label, vW: '44px',
@@ -65,13 +66,16 @@ export function initConsentPanel() {
       set: (v) => setSpace(v),
       repaint: () => { const v = space(); sIn.value = String(v); sOut.textContent = fmtSpace(v); },
     });
-    body.appendChild(sRow);
     const syncControls = () => { for (const g of GATES) boxes[g].checked = gate(g); const v = space(); sIn.value = String(v); sOut.textContent = fmtSpace(v); reset.sync(); };
-    body.appendChild(noteRow("Everyone's switches start like yours; each person opens only their own.", { dataNote: 'rule' }));
-    const incoming = document.createElement('div'); incoming.dataset.incoming = '1'; body.appendChild(incoming);
-    const lists = document.createElement('div'); lists.dataset.lists = '1'; body.appendChild(lists);
-    const tries = document.createElement('div'); tries.dataset.tries = '1'; body.appendChild(tries); void readTries(tries);
-    body.appendChild(reset.footer());
+    const incoming = document.createElement('div'); incoming.dataset.incoming = '1';
+    const lists = document.createElement('div'); lists.dataset.lists = '1';
+    const tries = document.createElement('div'); tries.dataset.tries = '1'; void readTries(tries);
+    body.append(
+      sectionCard('Consent', ...gateRows, noteRow('Everyone starts with the same defaults; changes apply only to your body.', { dataNote: 'rule' })).group,
+      sectionCard('Personal space', sRow).group,
+      incoming, lists, tries,
+      reset.footer(),
+    );
     const paintLists = () => {
       lists.textContent = '';
       for (const [list, title, says] of LISTS) {
@@ -88,7 +92,7 @@ export function initConsentPanel() {
         }
       }
       if (!lists.childElementCount) {
-        lists.append(noteRow('right-click someone in People Here to always or never allow them'));
+        lists.append(noteRow('Right-click someone in People Here to always or never allow them.'));
       }
     };
     paintIncoming(incoming);

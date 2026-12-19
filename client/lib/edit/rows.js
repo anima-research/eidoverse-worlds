@@ -92,10 +92,11 @@ export function sliderRow(labelText, {
 let rowIdSeq = 0;
 const nextRowId = () => `ew-row-${++rowIdSeq}`;
 
-/** A labelled checkbox row. Uses a <div> wrapper with <label for> on the text so a trailing
- *  per-field ↺ button sits outside <label> and clean-gutter clicks never toggle the box. */
-export function checkRow(labelText, get, set, { className = 'row', hint = '', ariaLabel = '' } = {}) {
-  const wrap = mk('div', className === 'row' ? 'row wide' : className);
+/** A labelled checkbox (or pill toggle when `toggle: true`) row. Uses a <div> wrapper with <label for>
+ *  on the text so a trailing per-field ↺ button sits outside <label> and clean-gutter clicks never toggle it. */
+export function checkRow(labelText, get, set, { className = 'row', hint = '', ariaLabel = '', toggle = false } = {}) {
+  const baseCls = className === 'row' ? 'row wide' : className;
+  const wrap = mk('div', toggle ? `${baseCls} is-toggle` : baseCls);
   if (hint) wrap.title = hint;
   const id = nextRowId();
   const cb = mk('input');
@@ -113,6 +114,10 @@ export function checkRow(labelText, get, set, { className = 'row', hint = '', ar
   wrap.append(nm, ctl);
   return wrap;
 }
+
+/** Convenience wrapper for live on/off Settings toggles (pill switch style). */
+export const toggleRow = (labelText, get, set, opts = {}) =>
+  checkRow(labelText, get, set, { ...opts, toggle: true });
 
 /** A labelled <select> row in the house skin. `options` is a key list or
  *  [value, text] pairs. Returns { row, select }. */
@@ -200,4 +205,37 @@ export function sectionHead(text) {
   const h = mk('div', 'sec-cap');
   h.textContent = text;
   return h;
+}
+
+/** A compact ⓘ disclosure button: shows hover tooltip on desktop AND toggles an inline detail line on click/tap (touch + VR). */
+export function infoBadge(tip, label = 'More information') {
+  const frag = document.createDocumentFragment();
+  const b = mk('button', 'info-tip');
+  b.type = 'button';
+  b.textContent = 'ⓘ';
+  b.title = tip;
+  b.setAttribute('aria-label', label);
+  b.setAttribute('aria-expanded', 'false');
+  const detail = mk('span', 'info-detail');
+  detail.textContent = tip;
+  detail.hidden = true;
+  b.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const open = detail.hidden;
+    detail.hidden = !open;
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  frag.append(b, detail);
+  return frag;
+}
+
+/** A titled group of rows wrapped in a subtle card surface (.sec-group > .sec-cap + .sec-card). */
+export function sectionCard(title, ...children) {
+  const group = mk('div', 'sec-group');
+  if (title) group.appendChild(sectionHead(title));
+  const card = mk('div', 'sec-card');
+  for (const c of children) if (c) card.appendChild(c);
+  group.appendChild(card);
+  return { group, card };
 }
