@@ -85,3 +85,8 @@ export const FRAME_MS = 66;
 // Bytes of unsent backlog before frames to a client are dropped. Keep tight: proxy and kernel buffers absorb a lot before
 // Bun's bufferedAmount rises. 32 KB ≈ half a second of frames.
 export const FRAME_SKIP_BUFFERED = 32_000;
+/** Silence window before the authority marks a participant connection stalled (#530). At half this window the server
+ *  probes with `{ type: "ping" }` so healthy background tabs (Chrome's 60 s timer throttle) wake via `ws.onmessage`
+ *  and reply `{ type: "pong" }`, while frozen tabs and half-open sockets go stalled well before Bun's 120 s idle drop.
+ *  0 disables stall detection. */
+export const PRESENCE_STALL_MS = envNumber("PRESENCE_STALL_MS", 30_000, (n) => n >= 0);

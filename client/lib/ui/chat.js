@@ -9,6 +9,7 @@ import { COMMANDS, resolveCommand } from './commands/registry.js';
 import { register as registerAction } from './actions.js';
 import { escapeHtml as esc } from './markup.js';
 import { versionReady } from '../version.js';
+import { presenceMark, presenceLabel } from '../../../shared/presencewire.js';
 
 const MAX_LINES = 400;
 const HISTORY = 'ew-chat-history';
@@ -720,7 +721,7 @@ function paintWho() {
   if (!chip) return;
   const people = getPeople(), others = people.filter((p) => !p.me).length;
   const dots = [...people.filter((p) => !p.me), ...people.filter((p) => p.me)].slice(0, 3).map((p) =>
-    `<span class="who-dot" data-presence="${esc(p.presence ?? 'present')}" style="background:${colorFor(p.id)}"></span>`).join('');
+    `<span class="who-dot" data-presence="${esc(presenceMark(p))}" style="background:${colorFor(p.id)}"></span>`).join('');
   chip.innerHTML = `<span class="who-dots">${dots}</span><span class="who-n">${others === 0 ? 'just you' : `${people.length} here`}</span>`;
   const bar = chip.parentElement, left = sideSt.pos === 'left';
   if (left && bar.firstElementChild !== chip) bar.prepend(chip);
@@ -756,7 +757,7 @@ function paintSide(force = false) {
     others === 0 ? 'just you' : `${others} other${others === 1 ? '' : 's'} here`;
   const html = people.length
       ? people.map((p) => `<button type="button" class="who-row ${p.me ? 'self' : ''}" data-name="${esc(p.id)}"${p.me || !personUi ? '' : ' aria-haspopup="menu"'}>
-          <span class="who-mark" data-presence="${esc(p.presence ?? 'present')}" title="${esc(p.presence ?? 'present')}"></span>
+          <span class="who-mark" data-presence="${esc(presenceMark(p))}" title="${esc(presenceLabel(p))}"></span>
           <span class="n" style="color:${colorFor(p.id)}">${esc(p.id)}${p.me ? ' (you)' : ''}</span>${personUi ? personUi.badgeHtml(p.id, esc) : ''}${personUi?.muted?.(p.id) ? '<span class="who-muted" title="muted by a moderator" aria-label="muted">⊘</span>' : ''}
           <span class="d">${p.dist == null ? '' : p.dist.toFixed(0) + 'm'}</span></button>${stripName === p.id && personUi ? '<div class="pm-strip" data-for="' + esc(p.id) + '"></div>' : ''}`).join('')
     : '<div class="who-empty">nobody yet</div>';

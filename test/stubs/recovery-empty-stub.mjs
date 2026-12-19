@@ -52,7 +52,11 @@ export function xrHandWorld() { return null; }   // occupybody.js: a socket's vr
 export function resetFingers() {}
 export const xrBodyDebug = () => null;
 // shared/presencewire.js — same: #197 wires presence through it; recovery never sends one.
-export function applyPresenceWire() {}
+export function applyPresenceWire() { return false; }
+export function applyStalledWire() { return false; }
+export function presenceMark(p) { return p?.stalled ? 'away' : (p?.presence ?? 'present'); }
+export function presenceLabel(p) { return p?.stalled ? 'connection stalled' : (p?.presence ?? 'present'); }
+export const STALL_WORD = 'connection stalled';
 export function applyVoiceWire() {}   // mic / hear ride the same packet (platecard.js); recovery never reads them
 export function presenceWire() { return null; }
 export function applyBodyWire() { return false; }   // this body's size / plate lift — recovery applies nothing

@@ -1,4 +1,5 @@
 import { bus } from '../base.js';
+import { applyPresenceWire, applyStalledWire } from '../../../shared/presencewire.js';
 
 export const remotes = new Map();
 
@@ -7,7 +8,13 @@ export { noteServerTime, serverNow } from '../serverclock.js';
 export async function ensureRemote(id, avatarPath, meta = {}) {
   const existing = remotes.get(id);
   if (existing) {
+    if (meta.authority) {
+      existing.stalled = false;
+      delete existing.presence;
+    }
     if (meta.declares !== undefined) existing.declares = meta.declares;
+    if (meta.stalled !== undefined) applyStalledWire(existing, !!meta.stalled);
+    if (meta.presence !== undefined) applyPresenceWire(existing, meta);
     if (avatarPath) existing.avatarPath = avatarPath;
     bus.emit('roster');
     return existing;
@@ -16,9 +23,11 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
     id,
     avatarPath: avatarPath || '',
     declares: meta.declares ?? null,
+    stalled: !!meta.stalled,
     speakingUntil: 0,
     typing: false,
   };
+  if (meta.presence !== undefined) applyPresenceWire(row, meta);
   remotes.set(id, row);
   bus.emit('roster');
   return row;
@@ -34,8 +43,11 @@ export function dropRemote(id, expected) {
   return r;
 }
 
-/** Poses are discarded (no bodies to drive); a named no-op keeps the interface whole. */
-export function pushPose() { }
+/** Lite has no 3D bodies to drive; keep only remote presence up to date for People Here. */
+export function pushPose(id, pose) {
+  const r = remotes.get(id);
+  if (r && applyPresenceWire(r, pose)) bus.emit('roster');
+}
 
 export function noteSpeaking(id, ms = 4000) {
   const r = remotes.get(id);

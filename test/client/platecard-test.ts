@@ -70,6 +70,18 @@ remotes.get("nearhear").avatar.label.userData.occluded = true; p = at("nearhear"
 check("an occluded plate opens no card", !st().open, st());
 remotes.get("nearhear").avatar.label.userData.occluded = false; PC.updatePlates(3500); PC.updatePlates(3900);
 check("a hearing, busy peer's card: mic on, headphones on, busy", st().for === "nearhear" && /mic on/.test(card.textContent!) && /headphones on/.test(card.textContent!) && /busy/.test(card.textContent!), card.textContent);
+remotes.get("nearhear").stalled = true; PC.updatePlates(3920);
+{
+  const pill = card.querySelector(".pc-pres");
+  check("stalled peer renders with away mark and connection stalled label without losing busy (#530)",
+    pill?.getAttribute("data-presence") === "away" && pill?.textContent === "connection stalled", pill?.outerHTML);
+}
+remotes.get("nearhear").stalled = false; PC.updatePlates(3940);
+{
+  const pill = card.querySelector(".pc-pres");
+  check("clearing stalled restores the participant's voluntary busy pill (#530)",
+    pill?.getAttribute("data-presence") === "busy" && pill?.textContent === "busy", pill?.outerHTML);
+}
 check("…headphones on wears a different glyph from headphones off", glyph("hear").length > 0 && glyph("hear") !== offGlyph, [glyph("hear").slice(0, 80), offGlyph.slice(0, 80)]);
 check("Esc is claimed while the card is open", W.escapeIsClaimed() === "platecard", W.escapeIsClaimed());
 const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }); document.body.dispatchEvent(ev);   // a real key lands on the page
