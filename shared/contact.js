@@ -270,6 +270,11 @@ function walkGltfScene(gltf, { strict = false, graph = null } = {}) {
   return { meshBounds, parentOf, byName };
 }
 
+/** Rest-pose mesh bounds `{ min, max }` from glTF POSITION accessors, or null if no mesh primitives. */
+export function gltfMeshBox(gltf) {
+  return walkGltfScene(gltf).meshBounds;
+}
+
 /** Root/bounds fallback contacts for a non-humanoid GLB with no declared `extras.eidoverse.contacts`. */
 export function boundsFallbackContacts(gltf, meshBounds = undefined) {
   const { min, max } = (meshBounds === undefined ? walkGltfScene(gltf).meshBounds : meshBounds)

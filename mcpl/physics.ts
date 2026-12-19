@@ -684,7 +684,7 @@ export class ReachBody {
     if (ch) return ch.L1 + ch.L2;
     const tagChain = this.bodyTags?.ok ? this.bodyTags.chains?.[limb] : null;
     if (!tagChain) return null;
-    if (tagChain.maxExtendM != null) return tagChain.maxExtendM;
+    if (tagChain.mode !== "aim" && tagChain.maxExtendM != null) return tagChain.maxExtendM;
     const joints = this.taggedJoints(tagChain);
     if (!joints || joints.length < 2) return null;
     let total = 0;

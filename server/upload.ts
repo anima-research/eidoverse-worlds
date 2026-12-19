@@ -552,8 +552,10 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     for (const w of worlds.values()) {
       let updatedHere = false;
       for (const c of w.clients) {
-        if (c.avatar && c.avatar.split(/[?#]/, 1)[0] === rel) {
-          const prof = bodyProfileForAvatarPath(c.avatar, String(v));
+        const curBase = c.avatar ? c.avatar.split(/[?#]/, 1)[0] : "";
+        if (curBase === `eidoverse/assets/vrms/${name}.vrm` || curBase === `eidoverse/assets/vrms/${name}.glb`) {
+          c.avatar = rel;
+          const prof = bodyProfileForAvatarPath(rel, String(v));
           c.contacts = prof.contacts;
           c.bounds = prof.bounds;
           updatedHere = true;

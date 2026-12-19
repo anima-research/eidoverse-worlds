@@ -2,7 +2,7 @@ import { bus } from '../base.js';
 import { canonicalPoint } from '../../../shared/contact.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import {
-  REACH_LIMBS, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, sameReach,
+  isReachLimbName, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, sameReach,
   reachTargetsWho, diffReach, classifyIncomingReach,
 } from '../../../shared/reachwire.js';
 
@@ -49,7 +49,9 @@ export function applyRemoteReach(r, sample) {
   const bag = normalizeReachBag(sample?.reach);
   const prev = r.lastReach ?? null;
   if (bag === prev) return;
-  for (const limb of REACH_LIMBS) {
+  const limbs = new Set([...Object.keys(bag ?? {}), ...Object.keys(prev ?? {})]);
+  for (const limb of limbs) {
+    if (!isReachLimbName(limb)) continue;
     const d = bag?.[limb] ?? null, p = prev?.[limb] ?? null;
     if (d && (!p || !sameReach(p, d))) {
       r.avatar?.setReach(limb, resolveEntryFn(r.id, d), { relation: d.t, palm: d.palm });
@@ -137,7 +139,8 @@ export function incomingReaches(myId, remoteMap) {
     const bag = r?.lastReach ?? normalizeReachBag(r?.lastPose?.reach);
     if (!bag) continue;
     const solved = r?.avatar?.reachStatus?.() ?? {};
-    for (const limb of REACH_LIMBS) {
+    for (const limb of Object.keys(bag)) {
+      if (!isReachLimbName(limb)) continue;
       const entry = bag[limb];
       if (!entry || !reachTargetsWho(entry, myId)) continue;
       const { contact, state } = classifyIncomingReach(solved[limb], entry);

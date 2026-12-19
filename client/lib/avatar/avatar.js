@@ -549,8 +549,11 @@ export class Avatar {
    *  `target` is either [x,y,z] in WORLD space or a function returning one —
    *  pass the function when the thing being reached for can move. */
   setReach(key, target, opts = {}) {
-    if (!REACH_CHAINS[key]) return false;
-    if (!this._measureChain(key)) return false;
+    const tagChain = this.bodyTags?.ok ? this.bodyTags.chains?.[key] : null;
+    if (!tagChain) {
+      if (!REACH_CHAINS[key]) return false;
+      if (!this._measureChain(key)) return false;
+    }
     this._reach ??= new Map();
     const prev = this._reach.get(key);
     this._reach.set(key, {
@@ -633,18 +636,35 @@ export class Avatar {
         r.bound = out.bound; r.gap = out.gap; r.penetration = 0; r.palmResidual = null;
         r.solved = { hand: this.root.localToWorld(_rv4.set(...out.tip)).toArray(), mode: out.mode, stretched: out.stretched };
         const table = this.vrm.userData?.boneRest ?? {};
+        const rootWorldQ = this.root.getWorldQuaternion(new THREE.Quaternion());
+        const invRootWorldQ = rootWorldQ.clone().invert();
         for (const sj of out.joints) {
           const n = this._nodeByName(sj.name);
           if (!n) continue;
           if (sj.q) {
             const rq = table[sj.name]?.q;
             const baseQ = rq ? new THREE.Quaternion().fromArray(rq) : new THREE.Quaternion();
-            const targetQ = baseQ.multiply(new THREE.Quaternion(sj.q[0], sj.q[1], sj.q[2], sj.q[3]));
+            const deltaRoot = new THREE.Quaternion(sj.q[0], sj.q[1], sj.q[2], sj.q[3]);
+            // Convert root-local delta rotation into n.parent's local frame before pre-multiplying rest orientation
+            n.parent?.updateWorldMatrix(true, false);
+            const pLocalQ = n.parent
+              ? invRootWorldQ.clone().multiply(n.parent.getWorldQuaternion(new THREE.Quaternion()))
+              : new THREE.Quaternion();
+            const deltaParent = pLocalQ.clone().invert().multiply(deltaRoot).multiply(pLocalQ);
+            const targetQ = deltaParent.multiply(baseQ).normalize();
             this._writeBone(n, targetQ.toArray(), r.weight);
+            n.updateMatrixWorld(true);
           }
-          if (sj.pos) {
+          const rootPos = sj.worldPos ?? sj.pos;
+          if (rootPos) {
             const rp = r._tagRestPos.get(n);
-            if (rp) n.position.copy(rp).lerp(new THREE.Vector3(sj.pos[0], sj.pos[1], sj.pos[2]), r.weight);
+            if (rp) {
+              const worldPt = this.root.localToWorld(new THREE.Vector3(rootPos[0], rootPos[1], rootPos[2]));
+              n.parent?.updateWorldMatrix(true, false);
+              const parentLocal = n.parent ? n.parent.worldToLocal(worldPt) : worldPt;
+              n.position.copy(rp).lerp(parentLocal, r.weight);
+              n.updateMatrixWorld(true);
+            }
           }
         }
         continue;

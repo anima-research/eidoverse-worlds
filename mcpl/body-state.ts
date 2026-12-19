@@ -47,7 +47,7 @@ class DownloadFailed extends Error {}
 function parseRig(bytes: Uint8Array): Rig {
   const g = glbJson(bytes), bones = humanBones(g);
   const bt = bodyTagsFromGltf(g);
-  if (!bt.ok) throw new RigRefusal(`invalid body tags: ${bt.error}`);
+  if (!bt.ok) throw new RigRefusal(`invalid body tags (${bt.error}), so calling again won't change that`);
   if (!bones || !Number.isInteger(bones.hips)) {
     if (Array.isArray(g?.nodes) && g.nodes.length > 0) return { P: {}, parent: {}, gltf: g };
     throw new RigRefusal("the avatar's model has no nodes or skeleton, so calling again won't change that");

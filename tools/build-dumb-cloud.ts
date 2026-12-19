@@ -77,15 +77,16 @@ function addBox(p: PrimData, cx: number, cy: number, cz: number, hx: number, hy:
 }
 
 function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
-  // Materials: 0=cloud white, 1=dark gem eye/smile, 2=rosy cheek, 3=knit red mitten, 4=cream cuff, 5=antenna stem, 6=gold tip
+  // Materials (glTF 2.0 baseColorFactor is linear RGB):
+  // 0=cloud white, 1=dark gem eye/smile, 2=rosy cheek, 3=knit crimson mitten, 4=cream cuff, 5=antenna stem, 6=gold bobble
   const materials = [
-    { name: "CloudPuff", pbrMetallicRoughness: { baseColorFactor: [0.95, 0.96, 0.99, 1], metallicFactor: 0.0, roughnessFactor: 0.85 } },
-    { name: "GemEye", pbrMetallicRoughness: { baseColorFactor: [0.16, 0.12, 0.11, 1], metallicFactor: 0.1, roughnessFactor: 0.25 } },
-    { name: "RosyCheek", pbrMetallicRoughness: { baseColorFactor: [0.95, 0.72, 0.74, 1], metallicFactor: 0.0, roughnessFactor: 0.9 } },
-    { name: "KnitMitten", pbrMetallicRoughness: { baseColorFactor: [0.83, 0.33, 0.28, 1], metallicFactor: 0.0, roughnessFactor: 0.9 } },
-    { name: "CreamCuff", pbrMetallicRoughness: { baseColorFactor: [0.95, 0.90, 0.84, 1], metallicFactor: 0.0, roughnessFactor: 0.92 } },
-    { name: "AntennaStem", pbrMetallicRoughness: { baseColorFactor: [0.84, 0.88, 0.95, 1], metallicFactor: 0.05, roughnessFactor: 0.7 } },
-    { name: "StarBobble", pbrMetallicRoughness: { baseColorFactor: [0.98, 0.84, 0.44, 1], metallicFactor: 0.15, roughnessFactor: 0.35 } },
+    { name: "CloudPuff", pbrMetallicRoughness: { baseColorFactor: [0.92, 0.94, 0.98, 1], metallicFactor: 0.0, roughnessFactor: 0.88 } },
+    { name: "GemEye", pbrMetallicRoughness: { baseColorFactor: [0.025, 0.018, 0.02, 1], metallicFactor: 0.1, roughnessFactor: 0.25 } },
+    { name: "RosyCheek", pbrMetallicRoughness: { baseColorFactor: [0.88, 0.24, 0.30, 1], metallicFactor: 0.0, roughnessFactor: 0.92 } },
+    { name: "KnitMitten", pbrMetallicRoughness: { baseColorFactor: [0.58, 0.035, 0.03, 1], metallicFactor: 0.0, roughnessFactor: 0.94 } },
+    { name: "CreamCuff", pbrMetallicRoughness: { baseColorFactor: [0.92, 0.82, 0.66, 1], metallicFactor: 0.0, roughnessFactor: 0.95 } },
+    { name: "AntennaStem", pbrMetallicRoughness: { baseColorFactor: [0.68, 0.75, 0.86, 1], metallicFactor: 0.05, roughnessFactor: 0.72 } },
+    { name: "StarBobble", pbrMetallicRoughness: { baseColorFactor: [0.94, 0.56, 0.06, 1], metallicFactor: 0.15, roughnessFactor: 0.35 } },
   ];
 
   // Mesh 0: CloudBody (puffy faceted cloud + cute face)
@@ -216,7 +217,6 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
       stretch: 1.0,
       weights: [0.2, 0.35, 0.45],
       limits: { maxBendDeg: [35, 45, 55] },
-      maxExtendM: 1.2,
       contact: { normal: [0, 1, 0], forward: [0, 0, 1], standoffM: 0.03 },
     },
   };

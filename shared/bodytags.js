@@ -12,7 +12,7 @@
 //  6. Digest-bound sidecars verify exact SHA-256 and refuse loudly on any conflict with embedded tags, chains, or clips.
 
 import { humanBones } from './rig.js';
-import { bodyProfileFromGltf } from './contact.js';
+import { gltfMeshBox } from './contact.js';
 
 export const SINGULAR_TAGS = Object.freeze(['root', 'head', 'gaze', 'seat', 'pelvis', 'nameplate']);
 export const REPEATABLE_PREFIXES = Object.freeze(['reach', 'foot']);
@@ -529,7 +529,7 @@ export function validateDragTarget(bodyTags, targetName, { humanoidJoints = null
   };
 }
 
-/** Compute rest-pose mesh bounds `{ min, max }` of a glTF asset via the shared `bodyProfileFromGltf` walker. */
+/** Compute rest-pose mesh bounds `{ min, max }` of a glTF asset via the shared `gltfMeshBox` walker. */
 export function gltfMeshBounds(gltf) {
-  return bodyProfileFromGltf(gltf)?.meshBox ?? null;
+  return gltfMeshBox(gltf);
 }

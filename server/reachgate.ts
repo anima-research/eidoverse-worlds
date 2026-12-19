@@ -1,7 +1,7 @@
 import { CONTACT_POINTS } from "../shared/contact.js";
 import { DEFAULT_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
 import { clampBodyScale } from "../shared/presencewire.js";
-import { normalizeReachTarget, REACH_LIMBS } from "../shared/reachwire.js";
+import { isReachLimbName, MAX_REACH_LIMBS, normalizeReachTarget } from "../shared/reachwire.js";
 import { bodyBreakOf, bodyRangeOf } from "../shared/protocol/physconst.js";
 import { worldToBodyLocal } from "../shared/rot.js";
 import type { Client } from "./world.ts";
@@ -82,8 +82,10 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
   const out = new Map<string, Hit[]>();
   const bag = pose?.reach as Record<string, any> | null | undefined;
   if (!bag || typeof bag !== "object" || Array.isArray(bag)) return out;
+  let seen = 0;
   for (const limb of Object.keys(bag)) {
-    if (!REACH_LIMBS.includes(limb)) continue;
+    if (!isReachLimbName(limb) || seen >= MAX_REACH_LIMBS) continue;
+    seen++;
     const t = normalizeReachTarget(bag[limb]?.t);
     const hits = t ? touched(c, pose, t)?.filter((h) => h.cls !== "near") : null;
     if (hits?.length) out.set(limb, hits);
@@ -107,8 +109,10 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
   const bag = pose.reach as Record<string, any> | null | undefined;
   if (bag == null) return finish();
   if (typeof bag !== "object" || Array.isArray(bag)) { delete pose.reach; return finish(); }
+  let seen = 0;
   for (const limb of Object.keys(bag)) {
-    if (!REACH_LIMBS.includes(limb)) { delete bag[limb]; continue; }
+    if (!isReachLimbName(limb) || seen >= MAX_REACH_LIMBS) { delete bag[limb]; continue; }
+    seen++;
     rawLimbs.add(limb);
     const t = normalizeReachTarget(bag[limb]?.t);
     const hits = t ? touched(c, pose, t) : null;

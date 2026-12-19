@@ -552,8 +552,15 @@ try {
   const sharedNeck = fixtureJson(), humanBones = sharedNeck.extensions.VRMC_vrm.humanoid.humanBones;
   humanBones.neck.node = humanBones.head.node;
   const flat = fixtureJson(); delete flat.extensions; delete flat.extensionsUsed;
+  const badTags = {
+    asset: { version: "2.0" },
+    nodes: [
+      { name: "HeadA", extras: { eidoverse: { tags: ["head"] } } },
+      { name: "HeadB", extras: { eidoverse: { tags: ["head"] } } },
+    ],
+  };
   const models = new Map<string, Uint8Array>([["shared-neck.vrm", glbOf(sharedNeck)], ["flat.vrm", glbOf(flat)],
-    ["junk.vrm", new TextEncoder().encode("not a model")], ["body.vrm", fixture()]]);
+    ["bad-tags.glb", glbOf(badTags)], ["junk.vrm", new TextEncoder().encode("not a model")], ["body.vrm", fixture()]]);
   const downloads = new Map<string, number>();
   let unreachable = false;
   const library = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
@@ -569,7 +576,12 @@ try {
     const turned: any = await reader.read("shared", "bones", undefined, () => limp("shared", "shared-neck.vrm", [Math.SQRT1_2, 0, 0, Math.SQRT1_2]));
     check("a bone named on another bone's node follows the pose with it", near(turned.joints?.head?.position, [0, 1, 0.8]) && near(turned.joints?.neck?.position, [0, 1, 0.8]),
       JSON.stringify({ head: turned.joints?.head?.position, neck: turned.joints?.neck?.position }));
-    for (const avatar of ["flat.vrm", "junk.vrm"]) {
+    // Under #14 a valid non-VRM GLB (`flat.vrm`) is a usable non-humanoid body (downloaded once); corrupt bytes & invalid tags refuse & cache once.
+    let flatLast: any;
+    for (let i = 0; i < 3; i++) flatLast = await reader.read("on-flat.vrm", "contacts", undefined, () => limp("on-flat.vrm", "flat.vrm"));
+    check("a plain non-VRM GLB (flat.vrm) loads as a non-humanoid body and is downloaded once", downloads.get("flat.vrm") === 1 && flatLast.ok === true && !!flatLast.contacts?.center,
+      JSON.stringify({ downloads: downloads.get("flat.vrm"), ok: flatLast?.ok, keys: Object.keys(flatLast?.contacts ?? {}) }));
+    for (const avatar of ["bad-tags.glb", "junk.vrm"]) {
       let last: any;
       const who = `on-${avatar}`;
       for (let i = 0; i < 3; i++) last = await reader.read(who, "bones", undefined, () => limp(who, avatar));
