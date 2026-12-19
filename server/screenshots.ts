@@ -77,6 +77,7 @@ type Pending = {
   scene: string;
   requestedWidth: number;
   requestedHeight: number;
+  explicitSize: boolean;
   deliveredTargetW: number;
   deliveredTargetH: number;
   clamped: boolean;
@@ -537,10 +538,11 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
           `(renderer ws buffered=${renderer.ws.getBufferedAmount?.() ?? "?"}) — 504`);
         p.finish({ ok: false, err: "renderer timed out", status: 504, retryAfter: 2 });
       }, waitMs);
+      const explicitSize = opts.width != null || opts.height != null;
       const p: Pending = {
         renderer, target, world, gen: renderer.gen,
         engine: renderer.capture?.engine ?? "browser", scene: renderer.capture?.scene ?? "world-fold",
-        requestedWidth: reqW, requestedHeight: reqH,
+        requestedWidth: reqW, requestedHeight: reqH, explicitSize,
         deliveredTargetW: sendW, deliveredTargetH: sendH,
         clamped: clamp.clamped, clampReasons: clamp.reasons,
         startedAt,
@@ -581,9 +583,9 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     const img = imageFromDataURL(msg.dataUrl);
     if (!img) log(`[screenshot] ${msg.id}: renderer ${who(c)} sent no valid PNG/JPEG/WebP (${typeof msg.dataUrl === "string" ? `${msg.dataUrl.length} chars` : typeof msg.dataUrl}) — 502`);
     if (!img) return p.finish({ ok: false, err: "renderer could not supply a valid image", status: 502 });
-    const clamped = p.clamped || img.width !== p.requestedWidth || img.height !== p.requestedHeight;
+    const clamped = p.clamped || (p.explicitSize && (img.width !== p.requestedWidth || img.height !== p.requestedHeight));
     const clampReasons = [...p.clampReasons];
-    if (!p.clamped && (img.width !== p.requestedWidth || img.height !== p.requestedHeight)) {
+    if (!p.clamped && p.explicitSize && (img.width !== p.requestedWidth || img.height !== p.requestedHeight)) {
       clampReasons.push(`renderer delivered ${img.width}x${img.height}`);
     }
     p.finish({

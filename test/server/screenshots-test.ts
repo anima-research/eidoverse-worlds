@@ -869,10 +869,67 @@ test("Slice 1a: private-booth speech never reaches an unprivileged renderer and 
   expect(gate.evalSpeech("u-alice", "alice", [0, 0, 0], renderer, "text").audible).toBe(false);
   gate.broadcastCaption(speaker, { type: "caption", id: "alice", text: "secret inside booth", utt: 1, state: "streaming" });
   expect(sentToRenderer).toHaveLength(0);
-  // And client Nameplate suppresses bubble sprites whenever CONFIG.renderer is true (§3.4)
-  const nameplateSrc = readFileSync(new URL("../../client/lib/avatar/nameplate.js", import.meta.url), "utf8");
-  expect(nameplateSrc).toContain("if (CONFIG.renderer) return;");
-  expect(nameplateSrc).toContain("!CONFIG.renderer");
+  // Behavioral Nameplate proof (I.M. review): real Nameplate draws a bubble normally, draws ZERO bubbles when CONFIG.renderer is true,
+  // and formatPlateLabel preserves " ● CAM" past the 24-char name cap.
+  const prevDoc = (globalThis as any).document;
+  const prevGCS = (globalThis as any).getComputedStyle;
+  const prevWin = (globalThis as any).window;
+  const prevLS = (globalThis as any).localStorage;
+  const prevLoc = (globalThis as any).location;
+  const prevAdd = (globalThis as any).addEventListener;
+  const fakeCtx = {
+    font: "", textAlign: "left", textBaseline: "alphabetic", fillStyle: "", strokeStyle: "", lineWidth: 1, letterSpacing: "",
+    measureText: (s: string) => ({ width: Math.max(8, String(s ?? "").length * 10), actualBoundingBoxAscent: 24, actualBoundingBoxDescent: 6 }),
+    beginPath() {}, roundRect() {}, fill() {}, stroke() {}, fillText() {}, clearRect() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() {},
+  };
+  (globalThis as any).document = {
+    documentElement: {},
+    addEventListener() {},
+    removeEventListener() {},
+    createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => fakeCtx }),
+  };
+  (globalThis as any).getComputedStyle = () => ({ getPropertyValue: () => "" });
+  (globalThis as any).location = { search: "", pathname: "/", origin: "http://127.0.0.1", host: "127.0.0.1", href: "http://127.0.0.1/" };
+  if (!(globalThis as any).addEventListener) (globalThis as any).addEventListener = () => {};
+  if (!(globalThis as any).window) (globalThis as any).window = { location: (globalThis as any).location, addEventListener() {} };
+  if (!(globalThis as any).localStorage) (globalThis as any).localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  try {
+    const THREE = await import("three/webgpu");
+    const { mock } = await import("bun:test");
+    mock.module("../../client/lib/core.js", () => ({ THREE, camera: new THREE.PerspectiveCamera() }));
+    const { CONFIG } = await import("../../client/lib/base.js");
+    const { Nameplate, formatPlateLabel } = await import("../../client/lib/avatar/nameplate.js");
+    expect(formatPlateLabel("a_very_long_resident_name_30ch", { cameraLight: true })).toBe("a_very_long_resident_nam ● CAM");
+    const mkAvatar = (id: string) => ({
+      id, root: new THREE.Group(), vrm: null, userScale: 1, puppetScale: 1, plateY: 0,
+      _plateRest: { topY: 1.7, headY: 1.55, headR: 0.12, drop: 0.15, height: 1.7 },
+      _measurePlateRest() { return this._plateRest; },
+    });
+    const prevRenderer = CONFIG.renderer;
+    try {
+      CONFIG.renderer = false;
+      const normalPlate = new Nameplate(mkAvatar("alice"));
+      normalPlate.say("hello room");
+      expect(normalPlate.bubble).not.toBeNull();
+      normalPlate.dispose();
+
+      CONFIG.renderer = true;
+      const rendererPlate = new Nameplate(mkAvatar("alice"));
+      rendererPlate.say("secret inside booth");
+      rendererPlate.say("streaming secret", { state: "streaming", utt: 1 });
+      expect(rendererPlate.bubble).toBeNull();
+      rendererPlate.dispose();
+    } finally {
+      CONFIG.renderer = prevRenderer;
+    }
+  } finally {
+    (globalThis as any).document = prevDoc;
+    (globalThis as any).getComputedStyle = prevGCS;
+    (globalThis as any).window = prevWin;
+    (globalThis as any).localStorage = prevLS;
+    (globalThis as any).location = prevLoc;
+    (globalThis as any).addEventListener = prevAdd;
+  }
 });
 
 // ---- Slice 1b: vision MCPL tool, 3-layer store, keeper-authenticated door UI, and per-call screenshot reporting ----
@@ -1244,4 +1301,40 @@ test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & 
     body: JSON.stringify({ world: "commons", follow: "someone" }),
   }), srvStub);
   expect(unauthStop.status).toBe(401);
+
+  // 3) Signed-in non-operator asking GET /screenshot?follow=<someone else> (on-demand OR per-wake) gets 403 (I.M. review)
+  const { hnSessions } = await import("../../server/auth.ts");
+  const { worlds } = await import("../../server/world.ts");
+  const { setLoadedWorlds } = await import("../../server/access.ts");
+  setLoadedWorlds(() => worlds);
+  const sid = "a".repeat(64);
+  const wname = "shot-auth-parity-test";
+  hnSessions.set(sid, { sub: "human:alice", name: "alice", scopes: ["worlds:join"], exp: Date.now() + 60_000 } as any);
+  const mockAlice = { id: "alice", account: "human:alice", spectator: false, ws: { readyState: 1, send() {} } } as any;
+  const mockOwner = { id: "owner", account: "human:owner", spectator: false, ws: { readyState: 1, send() {} } } as any;
+  worlds.set(wname, {
+    name: wname,
+    clients: new Set([mockAlice, mockOwner]),
+    mod: null,
+    log: { modLog: [], live: { state: () => ({ entities: { "@world": { c: { access: { join: "anyone" } } } } }) } },
+  } as any);
+  try {
+    const otherOnDemand = await route(new Request(`http://127.0.0.1/screenshot?world=${wname}&follow=owner`, {
+      headers: { cookie: `ew_sess=${sid}` },
+    }), srvStub);
+    if (otherOnDemand.status !== 403) throw new Error(`expected 403, got ${otherOnDemand.status}: ${await otherOnDemand.text()}`);
+    expect(otherOnDemand.status).toBe(403);
+    const otherPerWake = await route(new Request(`http://127.0.0.1/screenshot?world=${wname}&follow=owner&mode=per-wake`, {
+      headers: { cookie: `ew_sess=${sid}` },
+    }), srvStub);
+    expect(otherPerWake.status).toBe(403);
+    const selfShot = await route(new Request(`http://127.0.0.1/screenshot?world=${wname}&follow=alice`, {
+      headers: { cookie: `ew_sess=${sid}` },
+    }), srvStub);
+    expect(selfShot.status).not.toBe(401);
+    expect(selfShot.status).not.toBe(403);
+  } finally {
+    hnSessions.delete(sid);
+    worlds.delete(wname);
+  }
 });

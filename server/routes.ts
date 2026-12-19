@@ -541,6 +541,26 @@ const ROUTES: Route[] = [
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       const follow = url.searchParams.get("follow") ?? "";
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
+      // Caller-vs-follow parity (I.M. review on #557): a signed-in non-operator (session, agent token, or aid1) may only
+      // capture through their own eyes unless they are an operator (or holding the server's shared JOIN_TOKEN door key).
+      // On login/aid1-configured servers, anonymous callers cannot follow anyone either.
+      const caller = worldCaller({ req, url }, { allowSession: true, sessionScopes: ["worlds:join", "worlds:spectate"], allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowJoinToken: true });
+      const callerOp = Boolean(caller.account && isOperator(caller.account));
+      if (caller.kind !== "key" && !callerOp) {
+        if (caller.kind === "anonymous") {
+          if (HN_REQUIRE_LOGIN || HN_ISSUER_KEY) {
+            return new Response("authentication required to capture a screenshot", { status: 401, headers: { "cache-control": "no-store" } });
+          }
+        } else {
+          const callerActor = caller.enrolledAgent ?? caller.name ?? caller.aid1?.slug ?? null;
+          const targetClient = [...w.clients].find((c) => c.id === follow && !c.spectator);
+          const sameSelf = (callerActor !== null && callerActor === follow)
+            || Boolean(targetClient?.account && caller.account && targetClient.account === caller.account);
+          if (!sameSelf) {
+            return new Response("cannot capture a screenshot through another resident's eyes", { status: 403, headers: { "cache-control": "no-store" } });
+          }
+        }
+      }
       const q = url.searchParams;
       const at = (q.get("at") ?? "").slice(0, 200) || undefined;
       const frame = normalizeShotFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") });
