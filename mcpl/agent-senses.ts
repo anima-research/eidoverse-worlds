@@ -19,6 +19,7 @@ import { readOut, openAction } from "../shared/a11y.js";
 import { quoted } from "../shared/text.js";
 import { lightOf } from "../shared/components.js";
 import { describeCaptions } from "../shared/captions.js";
+import type { BodyPose, RecentOwnSay } from "./addressee.ts";
 import { describeStructure, describeHere, localizePoint } from "../shared/structure.js";
 import { INSTANCES, describeInstances } from "../shared/instances.js";
 import { type Effective } from "./effective.ts";
@@ -240,12 +241,36 @@ export class AgentSenses {
     for (const a of acts) this.a.gate.act(id, a.key, a.text);
   }
 
+  private recentOwnSays: RecentOwnSay[] = [];
+
   noteOwnSay(entry: any) {
     if (entry?.verb === "say" && entry?.actor === this.a.name && typeof entry?.args?.text === "string") {
-      this.a.ownSays.set(entry.seq, String(entry.args.text));
+      const text = String(entry.args.text);
+      this.a.ownSays.set(entry.seq, text);
       if (this.a.ownSays.size > 32) this.a.ownSays.delete(this.a.ownSays.keys().next().value as number);
-      this.a.onMedia?.({ type: "speak", seq: entry.seq, text: entry.args.text });
+      this.recentOwnSays.push({ text, ts: typeof entry.ts === "number" && Number.isFinite(entry.ts) ? entry.ts : Date.now() });
+      if (this.recentOwnSays.length > 16) this.recentOwnSays.shift();
+      this.a.onMedia?.({ type: "speak", seq: entry.seq, text });
     }
+  }
+
+  private bodyPoseOf(id: string, p: any, isAgent: boolean): BodyPose | null {
+    const mnt = this.a.mounts.get(id);
+    let pos: [number, number, number] | null = null;
+    if (mnt) {
+      const f = this.a.eff(mnt.to, this.a.serverNow());
+      if (f.ok) pos = [f.pos[0], f.pos[1], f.pos[2]];
+    }
+    if (!pos) {
+      const xyz = p?.p;
+      if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every((n: unknown) => typeof n === "number" && Number.isFinite(n))) return null;
+      pos = [xyz[0], xyz[1], xyz[2]];
+    }
+    const lying = p?.clip === "ragdoll" || readBodyMode(p) === "lie";
+    const noFace = !!mnt || lying;
+    const q = !noFace && Array.isArray(p?.q) && p.q.length === 4 ? (p.q as [number, number, number, number]) : undefined;
+    const yaw = !noFace && typeof p?.yaw === "number" && Number.isFinite(p.yaw) ? p.yaw : undefined;
+    return { id, pos, ...(q ? { q } : {}), ...(yaw !== undefined ? { yaw } : {}), isAgent };
   }
 
   hearSay(entry: any, live: boolean) {
@@ -268,9 +293,31 @@ export class AgentSenses {
       const pp = this.a.people.get(actor)?.pose;
       if (!pp || Math.hypot(pp.p[0] - this.a.pos.x, pp.p[2] - this.a.pos.z) <= this.a.activityRadiusM)
         this.act30.says.set(actor, (this.act30.says.get(actor) ?? 0) + 1);
-      const mention = this.a.mentionsMe(String(args.text)) || this.a.isMe(args.to);
+      const explicitMention = this.a.mentionsMe(String(args.text)) || this.a.isMe(args.to);
+      const speaker = this.bodyPoseOf(actor, pp, this.a.declaresOf(actor) === "agent");
+      const mePlace = this.myPlace();
+      const selfPose: BodyPose | null = mePlace
+        ? { id: this.a.name, pos: [mePlace.x, mePlace.y, mePlace.z], yaw: this.a.yaw, isAgent: true }
+        : null;
+      const others: BodyPose[] = [];
+      for (const [oid, person] of this.a.people) {
+        if (oid === this.a.name || oid === actor) continue;
+        const bp = this.bodyPoseOf(oid, person.pose, this.a.declaresOf(oid) === "agent");
+        if (bp) others.push(bp);
+      }
+      const decision = this.a.addresseeJudge({
+        speakerId: String(actor ?? ""),
+        speaker,
+        self: selfPose,
+        others,
+        text: String(args.text ?? ""),
+        explicitMention,
+        recentOwnSays: this.recentOwnSays,
+        now: typeof ts === "number" && Number.isFinite(ts) ? ts : Date.now(),
+      });
+      const mention = decision.by === "mention";
       if (mention) this.a.ping({ ts, kind: "mention", who: actor, text: args.text });
-      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention,
+      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention, addressed: decision.addressed, addressedBy: decision.by,
         ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
         ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
     }
