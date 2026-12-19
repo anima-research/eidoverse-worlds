@@ -1,6 +1,7 @@
 // gate: runner=bun-test
 // the broker speaks `capture` here, and an agent is a body with an agent's enrolment (tokenVerified), never a declaration
 import { test, expect } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { createScreenshotBroker, captureCapability, pngFromDataURL, imageFromDataURL, pixelAxisOutprivileges } from "../../server/screenshots.ts";
 import { createInferenceBudget } from "../../server/inference-budget.ts";
 import { resolveVisionConfig, clampVisionToBudget, estimateVisionTokens, formatDeliveredSize } from "../../shared/vision.js";
@@ -1351,7 +1352,7 @@ test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & 
         const od = await route(new Request("http://127.0.0.1/screenshot?world=" + w + "&follow=owner", { headers: { authorization: "Bearer test-shared-door-key-557" } }), srv);
         console.log(JSON.stringify({ start: start.status, stop: stop.status, od: od.status }));
       `],
-      cwd: new URL("../..", import.meta.url).pathname,
+      cwd: fileURLToPath(new URL("../..", import.meta.url)),
       env: { ...process.env, JOIN_TOKEN: "test-shared-door-key-557" },
     });
     expect(keyProbe.exitCode).toBe(0);
