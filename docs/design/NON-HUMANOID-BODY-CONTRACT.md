@@ -1,6 +1,6 @@
 # Non-Humanoid Resident-Body Contract (`#14` Design)
 
-*Status: Revised design PR folding in FC's review, Mica's review, and Rab's 3-PR scope cut (R4) before freeze.*
+*Status: Design + implementation PR (`#555`) closing `#14` — R5 folds in FC's review, Mica's review, SL/VRChat clip-override scars, and Rab's single-PR build plan.*
 *Companion: [AVATAR-DIRECTION.md](AVATAR-DIRECTION.md) (body ownership & wearer logs).*
 
 ## 1. Core Principle: No Body Types in the Engine, Only Tags
@@ -166,9 +166,12 @@ Demonstrates how a non-humanoid quadruped with zero humanoid bones expresses its
 
 ## 4. Verb-by-Verb Contract: Creator Clips, Structural Tag Actions, and Honest Refusals
 
-**Dispatch rule (no geometric animation defaults):**
-1. **Creator clip first:** if the body's `clips` map (or same-named glTF animation clip) defines a clip for the verb, play it on the body's own skeleton.
-2. **Otherwise structured refusal (`applied: false`):** for clip/gesture verbs without a matching clip, return `{ ok: false, applied: false, code: "unsupported", available: [...] }` listing the clips the body has and leave the body unchanged. Physical placement (`root` to spawn/seat, `nameplate` on its tag), generic IK (`reach`), clamped aim (`gaze`), and tagged-bone physics (`ragdoll`/`bodydrag`) operate directly on the declared tags without fabricating animation.
+**Clip-override rules (Second Life / VRChat lessons — no geometric animation defaults):**
+1. **Fixed state slots, never whole-controller replacement:** The engine owns a fixed list of state slots (body modes plus `idle`, `walk`, `run`, `jump`, `fall`, `land`, `sit`, `lie`). A body's `clips` map fills slots one at a time — creators never replace the locomotion state machine (avoiding VRChat's GoGoLoco whole-layer shadowing scar).
+2. **One clip per slot, owned by the body asset:** No second source can silently overwrite a slot; if a digest-bound sidecar adds clips, any slot conflict is refused by name.
+3. **One explicit rest-pose rule (no Write Defaults flag):** Joints a clip does not animate hold their rest pose — there is no per-clip Write Defaults toggle to mix up.
+4. **Implicit per-joint mask:** A clip owns *only* the joints it animates, so `reach` and `gaze` IK layer cleanly on top of `walk` without either system clobbering the other's bones.
+5. **Locomotion vs. gestures on missing clips:** A missing clip is **never** a failure for locomotion (`walk`/`run`/`jump`/`sit` still move/place `root` and report `clip: "none"`). Only gesture verbs (`animate`) refuse with structured `{ ok: false, applied: false, code: "unsupported", available: [...] }` and leave the body unchanged. *(Optional later: variant lists per slot and speed-scaled walk playback.)*
 
 | Verb | Tags / clips consulted | Behavior | Missing tags / clip (no false success) |
 |---|---|---|---|
@@ -202,19 +205,12 @@ Audit of current codebase sites assuming `vrm.humanoid` / `humanBones` (~30 non-
 - **Headless / MCPL:** `mcpl/rigbones.ts`, `mcpl/physics.ts`, `mcpl/agent.ts` (humanoid bone lookups for stature, reach, and body state).
 - **Conversion tool:** `tools/glb2vrm.ts` (fixed humanoid Tripo map; must state honestly that VRM conversion is humanoid-only while non-humanoid GLBs are worn natively via tags).
 
-## 7. Three-PR Rollout Plan (Closes `#14`)
+## 7. Single-PR Commit Plan (`#555` Closes `#14`)
 
-Cut from five stages to three focused, independently testable PRs (plus this frozen design doc):
+Per Rab's ruling, both the design doc and implementation ship together in **`#555`** as five focused, bisectable commits:
 
-- **Design PR (this doc):** Freeze tag schema, `root` ≠ `hips`, cardinality/admission rules, contact frames & N-node chains, clip map (no geometric defaults), honest refusals, optional SHA-256 sidecar, and the three-cloud acceptance test.
-- **PR 1 — Loader, clip map & placement:**
-  - Commit `shared/bodytags.js` (glTF tag reader + VRM auto-tag adapter with scene root → `root` and `hips` → `pelvis`/`seat`, duplicate singular refusal naming both nodes, reserved-tag typo warnings) and the dumb-cloud GLB fixtures (paired-puff + single-puff variants in `test/fixtures/`).
-  - Remove `client/lib/assets.js:244`'s `not a VRM` gate; route `avatar.js` & `mcpl/rigbones.ts` through `BodyTagMap` (never forging humanoid bones).
-  - Body-local `clips` map: creator clips always win by name, missing clips return structured `{ ok: false, applied: false, code: "unsupported", available: [...] }`.
-  - Root placement to spawn/seat and nameplate on its `nameplate` tag; short conformant-avatar guide (tags, cardinality, clip names, contact frames).
-- **PR 2 — Generic IK reach & gaze:**
-  - Generic IK solver (`CCDIKSolver`/FABRIK; Three.js ships `CCDIKSolver`) over any tagged `reach:*` N-node chain honoring authored contact frames, `restLengths`, joint `limits`, and `floating: true` 1-node effectors across `shared/reachwire.js`, `reachbone.js`, and `mcpl/physics.ts`; single-point (`beak`/`puff`) and wing-tip consent/touch parity rows.
-  - `gaze` aiming the `gaze` node with a turn clamp, plus vocabulary-tagged `pose`.
-  - Multi-cloud move & mutual-reach consent acceptance tests (clouds reaching toward each other).
-- **PR 3 — Ragdoll & `bodydrag`:**
-  - Per-tagged-bone colliders sized from the mesh for ragdoll (single root bounds fallback when untagged) and strict `bodydrag` target validation (refusing unknown targets). Full dumb-cloud CI floor green across every verb; closes `#14` (later articulated fixture for long skinned chains/gaits/tails follows when needed).
+1. **Commit 1 — Design contract (this doc, R5):** Freeze tag schema, `root` ≠ `hips`, cardinality/admission rules, contact frames & N-node chains, SL-style per-slot clip overrides (no geometric defaults, no Write Defaults flag, implicit per-joint mask), honest refusals, optional SHA-256 sidecar, and three-cloud acceptance.
+2. **Commit 2 — Loader, clip map & placement:** `shared/bodytags.js` (glTF tag reader + VRM auto-tag adapter with scene root → `root` and `hips` → `pelvis`/`seat`, duplicate singular refusal naming both nodes, reserved-tag typo warnings), dumb-cloud GLB fixtures (paired + single-puff), remove `client/lib/assets.js:244`'s `not a VRM` gate, route `avatar.js` & `mcpl/rigbones.ts` through `BodyTagMap`, per-slot `clips` map (`clip: "none"` on missing locomotion, structured `applied: false` on missing gesture), root placement to spawn/seat, and nameplate on its `nameplate` tag.
+3. **Commit 3 — Generic IK reach & gaze:** Generic IK solver (`CCDIKSolver`/FABRIK; Three.js ships `CCDIKSolver`) over any tagged `reach:*` N-node chain honoring authored contact frames, `restLengths`, joint `limits`, and `floating: true` 1-node effectors across `shared/reachwire.js`, `reachbone.js`, and `mcpl/physics.ts`; single-point (`beak`/`puff`) and wing-tip consent/touch parity rows; clamped `gaze` aiming the `gaze` node; vocabulary-tagged `pose`.
+4. **Commit 4 — Ragdoll & `bodydrag`:** Per-tagged-bone colliders sized from the mesh for ragdoll (single root bounds fallback when untagged) and strict `bodydrag` target validation (refusing unknown targets).
+5. **Commit 5 — Three-cloud acceptance test & conformance doc:** Three dumb clouds (Rab, Tycho, Hesperus) running move and mutual-reach consent tests in CI, plus the short conformant-avatar guide (tags, cardinality, clip names, contact frames). Closes `#14`.
