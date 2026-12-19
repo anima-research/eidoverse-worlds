@@ -21,6 +21,7 @@ import {
 } from "./declaration.ts";
 import { WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
 import { ChatCache } from "./chat-cache.ts";
+import { createVisionStore, fetchHostVisionBudget, handleVisionHttp, type AgentVisionSettings } from "./vision-store.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
@@ -63,6 +64,8 @@ const lastSeenSeq: Record<string, number> = (_state.__seq as Record<string, numb
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
 const activityCfg: Record<string, { pulseSec?: number; radiusM?: number }> =
   (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number }>) ?? {};
+const visionCfg: Record<string, AgentVisionSettings> =
+  (_state.__vision as Record<string, AgentVisionSettings>) ?? {};
 const lastWorld: Record<string, { world: string; home: string }> =
   (_state.__world as Record<string, { world: string; home: string }>) ?? {};
 function rememberWorld(id: string, world: string, home: string) {
@@ -75,12 +78,15 @@ const lastSeen: Record<string, number> = Object.fromEntries(
 ) as Record<string, number>;
 function persistState() {
   try {
-    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __avatar: chosenAvatar, __activity: activityCfg, __world: lastWorld }));
+    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __avatar: chosenAvatar, __activity: activityCfg, __vision: visionCfg, __world: lastWorld }));
   } catch (e) {
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     console.error("[mcpl] state persist failed:", (e as Error).message);
   }
 }
+const visionStore = createVisionStore(visionCfg, persistState, (id) => {
+  sessions.get(id)?.syncVisionMode();
+});
 
 // Without a JS handler, SIGTERM can land between persistState's write and rename; a handler makes it event-loop
 // ordered. SIGKILL mid-write is still possible: the boot sweep above recovers it.
@@ -184,6 +190,55 @@ class Session {
     if (this.hostStalled === stalled) return;
     this.hostStalled = stalled;
     this.agent.setHostStalled(stalled);
+  }
+
+  private lastWakeFrameAt = 0;
+
+  /** Sync live vision mode (called when `vision` tool or keeper settings UI updates this agent's settings). */
+  syncVisionMode() {
+    // Hooked by Slice 1c stream controller & camera light; per-wake reads live store at dispatch time.
+  }
+
+  private async fetchPerWakeFrame(): Promise<{ image: { type: "image"; data: string; mimeType: string }; note: string } | null> {
+    if (!this.attached) return null;
+    const resolved = visionStore.resolve(this.auth.id);
+    if (resolved.mode !== "per-wake") return null;
+    const preset = resolved.presets["per-wake"];
+    const now = Date.now();
+    const coalesceMs = preset.coalesceMs ?? 2000;
+    if (coalesceMs > 0 && now - this.lastWakeFrameAt < coalesceMs) return null;
+    this.lastWakeFrameAt = now;
+    try {
+      const qs = new URLSearchParams({
+        world: this.agent.world,
+        follow: this.agent.name,
+        view: "first",
+        renderer: "auto",
+        width: String(preset.width),
+        height: String(preset.height),
+        format: preset.format,
+        mode: "per-wake",
+        budget: "3500",
+      });
+      const r = await fetch(`${this.agent.httpBase}/screenshot?${qs.toString()}`, {
+        headers: this.agent.readHeaders,
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!r.ok) return null;
+      const b64 = Buffer.from(await r.arrayBuffer()).toString("base64");
+      const ct = (r.headers.get("content-type") ?? "image/jpeg").split(";")[0]!.trim().toLowerCase();
+      const mimeType = ct === "image/png" || ct === "image/webp" ? ct : "image/jpeg";
+      const w = r.headers.get("x-eidoverse-width") ?? String(preset.width);
+      const h = r.headers.get("x-eidoverse-height") ?? String(preset.height);
+      const clamped = r.headers.get("x-eidoverse-clamped") === "1";
+      const reason = r.headers.get("x-eidoverse-clamp-reason");
+      const note = clamped && reason
+        ? `[per-wake frame: ${w}x${h} ${mimeType}, clamped: ${reason}]`
+        : `[per-wake frame: ${w}x${h} ${mimeType}]`;
+      return { image: { type: "image", data: b64, mimeType }, note };
+    } catch {
+      return null;
+    }
   }
 
   private createAgent(world: string): WorldAgent {
@@ -485,24 +540,36 @@ class Session {
     if (!this.granted(CAP.channelsIncoming)) return;
     // author rendered INTO the text (hosts don't label it); the prefix is the ID, never the display name (token-registry.ts wireAuthors)
     const rendered = wire.renderLine(author, text);
-    const params: ChannelsIncomingParams = {
-      messages: [{
-        channelId: this.channelId,
-        messageId: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        author,
-        timestamp: new Date().toISOString(),
-        content: [{ type: "text", text: rendered }],
-        ...(opts?.tags ? { tags: opts.tags } : {}),
-        // TRANSITION SHIM: `tags` is the contract (§16); `mentioned` / `isExplicitMention` are pre-tag dialects hosts
-        // still route on. Delete once hosts read tags; neither is authority.
-        ...((opts?.mentioned || opts?.metadata)
-          ? { metadata: { ...(opts?.metadata ?? {}), ...(opts?.mentioned ? { mentioned: true, isExplicitMention: true } : {}) } }
-          : {}),
-      }],
+    const sendNow = (extraContent: any[] = [], extraMeta: Record<string, unknown> = {}) => {
+      if (!this.attached) return;
+      const params: ChannelsIncomingParams = {
+        messages: [{
+          channelId: this.channelId,
+          messageId: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          author,
+          timestamp: new Date().toISOString(),
+          content: [{ type: "text", text: rendered }, ...extraContent] as any,
+          ...(opts?.tags ? { tags: opts.tags } : {}),
+          // TRANSITION SHIM: `tags` is the contract (§16); `mentioned` / `isExplicitMention` are pre-tag dialects hosts
+          // still route on. Delete once hosts read tags; neither is authority.
+          ...((opts?.mentioned || opts?.metadata || Object.keys(extraMeta).length)
+            ? { metadata: { ...(opts?.metadata ?? {}), ...extraMeta, ...(opts?.mentioned ? { mentioned: true, isExplicitMention: true } : {}) } }
+            : {}),
+        }],
+      };
+      this.conn.sendRequest(method.CHANNELS_INCOMING, params).catch((e) => {
+        console.error(`[${ts()}] [deliver:${this.auth.id}] channels/incoming failed: ${(e as Error).message?.slice(0, 120)}`);
+      });
     };
-    this.conn.sendRequest(method.CHANNELS_INCOMING, params).catch((e) => {
-      console.error(`[${ts()}] [deliver:${this.auth.id}] channels/incoming failed: ${(e as Error).message?.slice(0, 120)}`);
-    });
+    // Slice 1b: in `per-wake` mode, attach at most ONE compact frame to addressed wakes (graceful fallback to text on busy/timeout).
+    if (opts?.mentioned && visionStore.resolve(this.auth.id).mode === "per-wake") {
+      void this.fetchPerWakeFrame().then((frame) => {
+        if (frame) sendNow([frame.image, { type: "text", text: frame.note }], { visionMode: "per-wake", hasFrame: true });
+        else sendNow();
+      });
+      return;
+    }
+    sendNow();
   }
 
   private wireAgentCallbacks(agent: WorldAgent) {
@@ -1096,6 +1163,8 @@ class Session {
       cursor: this,
       rememberAvatar: (path) => { chosenAvatar[this.auth.id] = path; persistState(); },
       rememberActivity: (cfg) => { activityCfg[this.auth.id] = cfg; persistState(); },
+      getVision: () => visionStore.get(this.auth.id),
+      setVision: (patch) => visionStore.update(this.auth.id, patch),
       travel: (world) => this.travelTool(world),
       leave: () => this.leaveTool(),
       laneLine: () => this.laneLine(),
@@ -1190,6 +1259,11 @@ const DOOR_HELP =
 
 const INSTANCE_NONCE = process.env.MCPL_INSTANCE_NONCE ?? "";
 const http = createServer((req, res) => {
+  if (handleVisionHttp(req, res, {
+    store: visionStore,
+    resolveToken: resolveMcplToken,
+    getHostBudget: () => fetchHostVisionBudget(WORLD_URL.replace(/^ws/, "http"), {}),
+  })) return;
   res.writeHead(req.url === "/healthz" ? 200 : 426, { "content-type": "text/plain; charset=utf-8", upgrade: "websocket" });
   res.end(req.url === "/healthz" ? (INSTANCE_NONCE ? `ok ${INSTANCE_NONCE}\n` : "ok\n") : DOOR_HELP);
 });

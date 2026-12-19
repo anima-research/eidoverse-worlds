@@ -867,3 +867,128 @@ test("Slice 1a: private-booth speech never reaches an unprivileged renderer and 
   expect(nameplateSrc).toContain("if (CONFIG.renderer) return;");
   expect(nameplateSrc).toContain("!CONFIG.renderer");
 });
+
+// ---- Slice 1b: vision MCPL tool, 3-layer store, keeper-authenticated door UI, and per-call screenshot reporting ----
+test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /api/vision, and honest per-call screenshot sizes", async () => {
+  const { createServer } = await import("node:http");
+  const { createVisionStore, handleVisionHttp } = await import("../../mcpl/vision-store.ts");
+  const { handleTool } = await import("../../mcpl/tools.ts");
+
+  const backing: Record<string, any> = {};
+  let persists = 0;
+  const store = createVisionStore(backing, () => { persists++; });
+  const tokens: Record<string, { id: string }> = {
+    "tok-alpha": { id: "alpha" },
+    "tok-beta": { id: "beta" },
+  };
+  const fakeBudget = { gpu: true, maxWidth: 1280, maxHeight: 720, maxStreamFps: 2, activeStreams: 0, maxActiveStreams: 4, frameMsUsedPerSec: 12, frameBudgetMsPerSec: 600 };
+
+  // 1) Spin up real HTTP server for keeper-authenticated door UI/API
+  const doorSrv = createServer((req, res) => {
+    if (!handleVisionHttp(req, res, {
+      store,
+      resolveToken: (tok) => (tok && tokens[tok] ? { auth: tokens[tok] } : {}),
+      getHostBudget: async () => fakeBudget,
+    })) { res.writeHead(404); res.end(); }
+  });
+  await new Promise<void>((r) => doorSrv.listen(0, "127.0.0.1", r));
+  const doorPort = (doorSrv.address() as any).port;
+  const doorBase = `http://127.0.0.1:${doorPort}`;
+
+  // 2) Spin up mock world HTTP server for /inference/budget and /screenshot
+  const seenShotUrls: string[] = [];
+  const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00, 0xff, 0xd9]);
+  const worldSrv = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(req) {
+      const u = new URL(req.url);
+      if (u.pathname === "/inference/budget") return Response.json(fakeBudget);
+      if (u.pathname === "/screenshot") {
+        seenShotUrls.push(u.search);
+        return new Response(jpgBytes, {
+          headers: {
+            "content-type": "image/jpeg",
+            "x-eidoverse-renderer": "browser",
+            "x-eidoverse-scene": "world-fold",
+            "x-eidoverse-width": "1280",
+            "x-eidoverse-height": "720",
+            "x-eidoverse-requested-width": u.searchParams.get("width") ?? "960",
+            "x-eidoverse-requested-height": u.searchParams.get("height") ?? "540",
+            "x-eidoverse-clamped": "1",
+            "x-eidoverse-clamp-reason": "maxWidth=1280, maxHeight=720",
+          },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  try {
+    // Keeper HTML page served cleanly
+    const htmlRes = await fetch(`${doorBase}/settings/vision`);
+    expect(htmlRes.status).toBe(200);
+    expect(await htmlRes.text()).toContain("Agent Vision Settings");
+
+    // Unauthenticated or wrong token refused (401)
+    expect((await fetch(`${doorBase}/api/vision`)).status).toBe(401);
+    expect((await fetch(`${doorBase}/api/vision`, { headers: { authorization: "Bearer bogus" } })).status).toBe(401);
+
+    // Keeper of alpha updates alpha's settings via /api/vision; beta remains untouched
+    const postRes = await fetch(`${doorBase}/api/vision`, {
+      method: "POST",
+      headers: { authorization: "Bearer tok-alpha", "content-type": "application/json" },
+      body: JSON.stringify({ mode: "per-wake", presets: { "on-demand": { width: 1600 } } }),
+    });
+    expect(postRes.status).toBe(200);
+    const postJson = await postRes.json() as any;
+    expect(postJson.agentId).toBe("alpha");
+    expect(postJson.resolved.mode).toBe("per-wake");
+    expect(postJson.resolved.presets["on-demand"]).toMatchObject({ width: 1280, height: 720 }); // budget-clamped!
+    expect(postJson.resolved.sources.presets["on-demand"].width).toBe("budget-clamp");
+    expect(persists).toBe(1);
+
+    // Invalid payload refused 400
+    expect((await fetch(`${doorBase}/api/vision`, {
+      method: "POST",
+      headers: { authorization: "Bearer tok-alpha", "content-type": "application/json" },
+      body: JSON.stringify({ mode: "bogus" }),
+    })).status).toBe(400);
+
+    // Beta's keeper sees beta's independent defaults
+    const betaJson = await (await fetch(`${doorBase}/api/vision`, { headers: { authorization: "Bearer tok-beta" } })).json() as any;
+    expect(betaJson.agentId).toBe("beta");
+    expect(betaJson.resolved.mode).toBe("on-demand");
+
+    // MCPL `vision` tool reads the exact same store written by the keeper UI
+    const fakeAgent = { httpBase: `http://127.0.0.1:${worldSrv.port}`, world: "commons", name: "alpha", readHeaders: {} } as any;
+    const ctx = {
+      agent: fakeAgent,
+      canPush: () => true,
+      heldActivity: [],
+      cursor: { caughtUpTo: null },
+      getVision: () => store.get("alpha"),
+      setVision: (p: unknown) => store.update("alpha", p),
+    };
+    const vRead = await handleTool(ctx, "vision", {});
+    const vData = JSON.parse(vRead.content[0].text);
+    expect(vData).toMatchObject({ ok: true, mode: "per-wake" });
+    expect(vData.tokenEstimate.tokensPerFrame).toBeGreaterThan(0);
+    expect(vData.hostBudget.maxWidth).toBe(1280);
+
+    // Layer 3 per-call screenshot override does NOT overwrite persisted settings and reports delivered+clamped dimensions honestly
+    const shotRes = await handleTool(ctx, "screenshot", { width: 3840, format: "jpeg" });
+    expect(shotRes.isError).toBeUndefined();
+    expect(seenShotUrls[0]).toContain("width=3840");
+    expect(seenShotUrls[0]).toContain("height=2160");
+    expect(seenShotUrls[0]).toContain("format=jpeg");
+    const imgBlock = shotRes.content.find((c: any) => c.type === "image");
+    const txtBlocks = shotRes.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
+    expect(imgBlock?.mimeType).toBe("image/jpeg");
+    expect(txtBlocks).toContain("delivered: 1280x720 image/jpeg (requested 3840x2160, clamped by host GPU budget: maxWidth=1280, maxHeight=720)");
+    expect(store.get("alpha").presets?.["on-demand"]?.width).toBe(1600);
+  } finally {
+    worldSrv.stop(true);
+    doorSrv.close();
+  }
+});
