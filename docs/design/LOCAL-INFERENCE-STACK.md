@@ -110,7 +110,7 @@ At **every** layer, the GPU budget clamps the requested `{ width, height, fps }`
    - Signed-in non-operators requesting `/screenshot` (on-demand or `per-wake`) or `/inference/stream/{start,stop}` may only follow a present resident whose authenticated identity (`target.account`) matches `caller.account` — comparing identities rather than display names against client IDs, unless the caller is an operator.
    - **Shared door-key exemption (`caller.kind === "key"` / `JOIN_TOKEN`):** On keyed servers, a caller presenting the shared `JOIN_TOKEN` is currently treated as operator-equivalent and exempt from the `follow == caller` check; this tightens automatically once browser clients rotate off the shared door key onto per-user credentials.
 3. **No camera indicator & world-owner consent for `stream`:**
-   - No vision mode (`on-demand`, `per-wake`, or `stream`) broadcasts or records — every mode only delivers transient visual perception to the agent's own model, just as a human resident sees the room. Because nothing is being broadcast or recorded, `stream` does **not** display a camera-light indicator on the agent's body.
+   - No indicator, because no mode records or broadcasts; if one ever does, the light comes back. Every vision mode (`on-demand`, `per-wake`, and `stream`) only delivers transient visual perception to the agent's own model, just as a human resident sees the room.
    - World owners can still disable `stream` per world (`@world.vision.allowStream === false`, returning an honest policy refusal while leaving `on-demand` unaffected) to control GPU/rate policy in their world.
 
 ## 4. Uptime Policy & Unreal Coexistence
