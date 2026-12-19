@@ -98,11 +98,14 @@ At **every** layer, the GPU budget clamps the requested `{ width, height, fps }`
 - **Every delivered frame and `vision` reply reports the actual delivered dimensions and rate** (e.g. `delivered: 1280×720 (requested 3840×2160, clamped by host GPU budget: maxWidth=1280)`), so an agent never believes it received 4K when it received 720p.
 - **Host image-per-message limits:** MCPL hosts cap images per message (e.g. Connectome passes at most 5), so `per-wake` attaches at most **one** compact JPEG/WebP frame per wake and yields cleanly when the wake payload already hits host attachment limits.
 
-### 3.4 Sight Parity, Camera Light & World Consent
+### 3.4 Sight Parity, Pixel-Axis Invariant, Camera Light & World Consent
 
-1. **Perception parity (`server/sight.ts` + `server/screenshots.ts`):**
-   - Perception is per connection (`server/sight.ts` `inspects(c)`). Today a `?renderer` authenticates with `RENDERER_TOKEN` (`c.spectator = true`) and holds `!inspects(renderer)` unless also bound to an inspector account.
-   - **Invariant (pinned by a Slice 1a `-check` row):** shared fleet renderers MUST run unprivileged (`!w.sight.inspects(renderer)`), and `server/screenshots.ts` MUST fail closed and refuse to render for any followed agent when `w.sight.inspects(renderer) && !w.sight.inspects(target)` (or, once per-actor private zones exist, whenever the renderer cannot reproduce the follower's exact perception). Hidden entities must stay hidden in every screenshot, wake frame, and stream.
+1. **General invariant — every axis that reaches pixels (`server/sight.ts` + `server/speech-gate.ts` + `server/screenshots.ts`):**
+   - **A renderer's rights must NEVER be wider than the followed target's on ANY axis that reaches pixels** — today that covers both **entities** (`server/sight.ts` `inspects(c)`) and **speech** (`server/speech-gate.ts` `readChat` / `isAdmin`, which hears private `inOut === 0` booths), plus any future visibility axis.
+   - **No speech bubbles on agent frames:** Agent screenshots, `per-wake` frames, and `stream` frames draw **no speech bubbles** — the agent already receives speech as text through its own speech gate, and an unprivileged bodiless spectator renderer (`c.spectator = true`, `RENDERER_TOKEN` only) has no ear position and fails closed on speech.
+   - **Slice 1a `-check` rows (both required):**
+     1. Shared fleet renderers run unprivileged (`!w.sight.inspects(renderer)` and no `readChat`/admin grant); `server/screenshots.ts` fails closed and refuses whenever the renderer holds broader rights than the target on any pixel-reaching axis (`inspect` or `readChat`), or whenever a future per-actor perception class cannot be reproduced.
+     2. **Booth speech row:** a say inside a private booth (`inOut === 0`) never appears in an outsider's frame (a guarantee that holds both because agent frames draw no bubbles and because the renderer never out-privileges the target on `readChat`, even if bubbles are ever re-enabled later).
 2. **Visible camera light & world-owner consent for `stream`:**
    - Continuous streaming sends images of residents in frame to an external model provider. Mirroring the world snapshot's existing `recording` indicator, an active `stream` session MUST advertise a **visible camera-light state on the streaming agent's body** so everyone in frame can see when live vision is running.
    - World owners can disable `stream` per world (world policy refusal with an honest reason, leaving `on-demand` unaffected or separately gated).
@@ -115,14 +118,14 @@ At **every** layer, the GPU budget clamps the requested `{ width, height, fps }`
 ## 5. Staged Implementation Plan
 
 - **Design PR (this doc):** Confirm transport, 3-consumer budget/scheduler shape, 3 vision modes, per-mode resolution, and 3 override layers.
-- **Slice 1a — Budget, Scheduler, Sight Parity & Per-Call Resolution (`server/inference-budget.ts`, `server/screenshots.ts`, `client/lib/render/capture.js`):**
+- **Slice 1a — Budget, Scheduler, Pixel-Axis Parity & Per-Call Resolution (`server/inference-budget.ts`, `server/screenshots.ts`, `client/lib/render/capture.js`):**
   - Generalize renderer capability registration (`vision` worker metadata: `gpu`, `maxWidth`, `maxHeight`, `maxFps`, `drawOnDemand`).
-  - Add per-call `{ width, height }` support (16:9 default when only `width` given) in `captureFrame()` + `server/screenshots.ts` with final GPU-budget clamp, honest delivered-size metadata, and the perception-parity refusal check (`inspects(renderer) && !inspects(target)`).
+  - Disable speech bubbles on agent renderer frames, add per-call `{ width, height }` support (16:9 default when only `width` given) in `captureFrame()` + `server/screenshots.ts` with final GPU-budget clamp and honest delivered-size metadata, and enforce the pixel-axis rights parity refusal (`inspect` + `readChat`) with both the hidden-entity and private-booth (`inOut === 0`) `-check` rows.
+  - **Acceptance test (once keeper API key is ready):** validate live frames + two-way 16 kHz / 24 kHz PCM voice via our SFU/media bridge against Gemini Live in a **private, consenting test world**, asserting delivered dimensions, hidden-entity & booth-speech isolation, and round-trip audio latency.
 - **Slice 1b — `vision` MCPL Tool, 3-Layer Settings Store, Keeper UI & `per-wake` Mode (`mcpl/tools.ts`, `mcpl/net-server.ts`, keeper settings UI):**
   - Implement 3-layer resolution (`server default` → `persisted agent/keeper settings` → `per-call override` → `budget clamp`), `vision` tool (with layer provenance + estimated tokens/hour), keeper-authenticated door settings page, and admission-gated `per-wake` JPEG/WebP attachment.
-- **Slice 1c — `stream` Mode, Camera Light & Supervised Commons Worker (closes `#358`):**
+- **Slice 1c — `stream` Mode, Camera Light & Supervised Fleet Worker:**
   - Implement budget-gated `stream` mode (discrete MCPL frame stream first, optional Pion SFU video track hook) with visible camera-light presence indicator and world-owner stream consent gate, plus supervised draw-on-demand renderer watchdog + health/uptime alert for Commons.
-  - **Optional real-consumer acceptance test:** validate `stream` end-to-end (plus two-way 16 kHz / 24 kHz PCM voice via our SFU/media bridge) against a live multimodal WebSocket consumer (e.g. Gemini Live) in a **private, consenting test world** using a keeper-supplied API key, asserting delivered dimensions, hidden-entity isolation, and round-trip audio latency.
 - **Slices 2 & 3 (separate follow-up issues):** Plug local voice (STT/TTS) and animation/expression workers into the exact same scheduler & GPU budget ledger.
 
 ## 6. Settled Decisions (from Review)
