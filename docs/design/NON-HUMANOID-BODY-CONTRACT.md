@@ -1,6 +1,6 @@
 # Non-Humanoid Resident-Body Contract (`#14` Design)
 
-*Status: Revised design PR folding in FC and Mica's reviews (R3) before freeze & Stage 0.*
+*Status: Revised design PR folding in FC's review, Mica's review, and Rab's 3-PR scope cut (R4) before freeze.*
 *Companion: [AVATAR-DIRECTION.md](AVATAR-DIRECTION.md) (body ownership & wearer logs).*
 
 ## 1. Core Principle: No Body Types in the Engine, Only Tags
@@ -10,7 +10,7 @@ The engine MUST NOT encode privileged body categories (`isHumanoid`, `quadruped`
 1. **Creators tag joints/anchors on their glTF 2.0 / GLB asset** (`root`, `head`, `gaze`, `seat`, `pelvis`, `nameplate`, `reach:<name>`, `foot:<name>`, plus Slice 1's `contacts` in `#516` and Slice 2's bounds).
 2. **VRM 1.0 `VRMC_vrm.humanoid.humanBones` becomes one automatic *source* of tags**, never a requirement or privilege. A VRM humanoid simply populates the same runtime `BodyTagMap` that a tagged glTF populates directly.
 3. **Tags compose freely on a single node** (e.g., a feline paw may carry both `foot:front_l` and `reach:paw_l`).
-4. **Creator clips win before geometric defaults.** When a body defines its own glTF animation clips for a verb (`walk`, `hop`, `flap`, `peck`, `sit`, `lie`, …), those clips dispatch directly on its own skeleton before any geometric fallback runs.
+4. **No engine-invented animation — creator clips only.** When a body defines its own glTF animation clips for a verb (`walk`, `hop`, `flap`, `peck`, `sit`, `lie`, …), those clips dispatch directly on its own skeleton. There are **no** engine-synthesized geometric animation defaults (no fake lean/bob/squash/stretch): if a verb asks for a clip the body does not have, it returns structured `applied: false` with the clips the body does have and leaves the body unchanged.
 5. **No false success.** If a verb requires a tag or creator clip the body does not have, it returns a structured unsupported/refusal result (naming what the body *does* advertise) and leaves the body unchanged — never distorting the body, silently substituting `root`, or claiming success.
 6. **Specific creature bodies and optional tag presets live in `-extras`, not in `-worlds`.** The engine privileges none of them.
 
@@ -22,11 +22,11 @@ The baseline floor for `#14` is a tiny, deliberately dumb **cloud avatar GLB** t
 
 - **Geometry:** 4 simple puff meshes (main body puff, head puff, two side puffs) — plain glTF 2.0 binary, **zero** `VRMC_vrm` extension, **zero** `humanBones`, **zero** animation clips.
 - **Tags:** `root` (locomotion root node), `head` + `gaze` (head puff), `reach:puff_l` and `reach:puff_r` (marked `floating: true` as 1-node free-floating effectors with authored contact frames), `nameplate` (anchor above top puff), plus two authored `contacts` (`puff_top` social, `core` intimate). A second minimal variant with a **single** `reach:puff` proves pairing is never assumed (covering single-point effectors like `reach:beak`).
-- **Floor bar:** Every body verb (`walk`, `jump`, `sit`, `reach`, `gaze`, `animate`/gesture, `ragdoll`, `pose`, `bodydrag`, plus `nameplate`/speech/reconnect) runs against the dumb cloud on every PR in CI. The cloud is **necessary, not sufficient**: it is the permanent CI floor catching minimal non-humanoid privilege, so no PR can accidentally re-introduce a VRM or humanoid-hand assumption.
+- **Closing acceptance (`#14`):** Three dumb clouds (Rab, Tycho, Hesperus) load into a world and run move and reach tests — including reaching *toward each other*, proving non-humanoid touch and personal space flow through consent — paired with a short **conformant-avatar doc** (tags, cardinality, clip names, and contact frames). The cloud fixture stays in CI on every PR as the permanent floor catching minimal non-humanoid privilege, so no PR can accidentally re-introduce a VRM or humanoid-hand assumption.
 
 ### 2.2 Articulated Non-Humanoid Fixture (later slice gate)
 
-Because a rigid puff cloud cannot prove skinned N-node chains, creator clip dispatch, multi-foot gaits, flexible tails, or articulated ragdoll, the slices that implement those seams (Stages 3–4 and follow-ups) add at least one **tagged articulated non-humanoid test fixture** (e.g. a tiny pinned quadruped/avian test rig; exact form is operator/lead call once a slice needs it).
+Because a rigid puff cloud cannot prove skinned long N-node chains, creator clip dispatch, multi-foot gaits, flexible tails, or articulated ragdoll, follow-up slices exercising those seams add at least one **tagged articulated non-humanoid test fixture** (e.g. a tiny pinned quadruped/avian test rig; exact form is operator/lead call once a slice needs it).
 
 *(Artistic avatars — a nicer cloud, FC's native avian crow, Mica's mineral feline — and optional tag presets live in `-extras` later and are out of scope for `#14`.)*
 
@@ -150,7 +150,7 @@ For existing or generated GLB bodies that cannot yet be safely re-exported in Bl
 
 - The sidecar MUST declare `"sha256": "<exact lowercase hex SHA-256 of the GLB bytes>"`.
 - The loader MUST verify the digest before applying any sidecar tags and **refuse loudly on mismatch** (never falling back to path- or filename-only matching).
-- Embedded `extras.eidoverse` inside the GLB remains the canonical format; the sidecar is an optional adapter and is not required to ship Stage 0 (timing is operator/lead call).
+- Embedded `extras.eidoverse` inside the GLB remains the canonical format; the sidecar is an optional adapter and is not required to ship PR 1 (timing is operator/lead call).
 
 ### 3.6 Worked Articulated Example — Mica's Mineral Feline
 
@@ -164,22 +164,23 @@ Demonstrates how a non-humanoid quadruped with zero humanoid bones expresses its
 
 *(Similarly, FC's native crow declares `root`, `head`, `gaze`, `seat`, `nameplate`, single-point `reach:beak`, paired `reach:wing_tip_l` / `reach:wing_tip_r`, and `clips: { idle, hop, flap, peck }` — with wing-tip and beak touches flowing through the exact same consent and touch events as any hand.)*
 
-## 4. Verb-by-Verb Contract: Creator Clips, Geometric Defaults, and Honest Refusals
+## 4. Verb-by-Verb Contract: Creator Clips, Structural Tag Actions, and Honest Refusals
 
-**Dispatch precedence:** (1) matching entry in the body's `clips` map (or same-named glTF animation clip) wins first; (2) otherwise, if the verb has a documented geometric default on the body's tags, it runs that geometric default; (3) otherwise, the verb returns a structured refusal/unsupported response and leaves the body unchanged.
+**Dispatch rule (no geometric animation defaults):**
+1. **Creator clip first:** if the body's `clips` map (or same-named glTF animation clip) defines a clip for the verb, play it on the body's own skeleton.
+2. **Otherwise structured refusal (`applied: false`):** for clip/gesture verbs without a matching clip, return `{ ok: false, applied: false, code: "unsupported", available: [...] }` listing the clips the body has and leave the body unchanged. Physical placement (`root` to spawn/seat, `nameplate` on its tag), generic IK (`reach`), clamped aim (`gaze`), and tagged-bone physics (`ragdoll`/`bodydrag`) operate directly on the declared tags without fabricating animation.
 
-| Verb | Tags / clips consulted | With creator clip (wins first) | Geometric default (tags present, no clip) | Missing tags / clip (no false success) |
-|---|---|---|---|---|
-| **`walk` / `run` / locomotion** | `clips.walk`/`run`, `root`, optional `foot:*` | Plays matching author glTF/VRMA clip layered over `root` motion | `root` translation along `MOVER` path + subtle velocity lean/bob on `root` | Always works (falls back to scene root) |
-| **`jump`** | `clips.jump`/`air`/`land`, `root` | Plays author jump/air/land clip | Parabolic `root` trajectory (`MOVER` gravity) + gentle vertical squash/stretch on `root` | Always works |
-| **`sit`** | `clips.sit`, `seat` → `pelvis` → `root` | Plays author `sit` clip anchored at `seat` | Places `seat` anchor (else `pelvis`, else bounds bottom-center on `root`) onto seat socket transform | Always works |
-| **`reach`** | `reach:<name>` (single-point or N-node chain) | Blends over idle/locomotion | Drives named `reach:*` chain toward target honoring `contact` frame (`normal`, `forward`, `standoffM`), `restLengths`, `limits`, `maxExtendM`; 1-node translation ONLY when `floating: true` (never detaches skinned limbs). Same consent & touch events for every `reach:*` (beak, wing tip, paw, puff, hand). | Structured refusal (`ok: false`) naming the body's advertised `reach:*` tags (or `"this body has no reach tags"`) |
-| **`gaze` / `look_at`** | `gaze` → `head` → `root` | Additive over idle | Rotates resolved node toward target within yaw/pitch clamp (soft yaw turn on `root` when only `root` exists) | Always degrades cleanly to `head` → `root` |
-| **`animate` / gesture** | body-local `clips` map / glTF clips / morph expressions | Dispatches matching creator clip (e.g. `hop`, `flap`, `peck`, `lie`) directly on the body's own skeleton | None (never distorts body or forces humanoid VRMA retargeting) | Structured `{ ok: false, applied: false, code: "unsupported", available: [...] }` naming available creator clips; body unchanged |
-| **`ragdoll` / `knockdown`** | `root`, `pelvis`, optional physics/joint tags | Blends into author recover/stand clip if present | Rigid-body tumble on `root` bounds (or articulated/multi-node physics on tagged chains in later slices); recovers cleanly to `root` | Always works (single rigid-body root fallback) |
-| **`bodydrag`** | explicitly named tagged node or `root` | N/A | Pins/drags the addressed tagged node (or `root` when omitted / `"root"`), governed by the same consent/range rules | Unknown target node name **refuses** (`ok: false`, listing advertised targets) — never silently drags `root` on a typo |
-| **`pose`** | any tag in body's own advertised `BodyTagMap` | Overrides clip on addressed nodes | Applies local rotation/offset to the named tagged node(s) | Structured refusal (`ok: false`) listing the body's advertised tags |
-| **`nameplate` / `speech`** | `nameplate` (else bounds top) | N/A | Positions nameplate and speech bubble above `nameplate` node (or bounds top `+ 0.25 m`) | Always works |
+| Verb | Tags / clips consulted | Behavior | Missing tags / clip (no false success) |
+|---|---|---|---|
+| **`walk` / `run` / `jump`** | `root`, optional `clips.walk`/`run`/`jump`, optional `foot:*` | Moves `root` along `MOVER` trajectory; plays matching creator clip when present (no engine-synthesized bob/lean/squash) | Always moves `root` (falls back to scene root) |
+| **`sit`** | `seat` → `pelvis` → `root`, optional `clips.sit` | Places `seat` anchor (else `pelvis`, else bounds bottom-center on `root`) onto the seat socket transform; plays creator `sit` clip when present | Always places `root` at seat |
+| **`reach`** | `reach:<name>` (single-point or N-node chain) | Runs generic IK (`CCDIKSolver`/FABRIK) over the tagged chain honoring `contact` frame (`normal`, `forward`, `standoffM`), `restLengths`, `limits`, `maxExtendM`; 1-node translation ONLY when `floating: true` (never detaches skinned limbs). Every `reach:*` (beak, wing tip, paw, puff, hand) triggers identical consent & touch events. | Structured refusal (`ok: false`) naming the body's advertised `reach:*` tags (or `"this body has no reach tags"`) |
+| **`gaze` / `look_at`** | `gaze` → `head` → `root` | Aims the resolved `gaze` node toward the target within a turn clamp | Degrades to `head` → `root` |
+| **`animate` / gesture** | body-local `clips` map / glTF clips / morph expressions | Plays the matching creator clip (e.g. `hop`, `flap`, `peck`, `lie`) directly on the body's own skeleton (never runs humanoid VRMA retargeting) | Structured `{ ok: false, applied: false, code: "unsupported", available: [...] }` naming available creator clips; body unchanged |
+| **`ragdoll` / `knockdown`** | `root`, `pelvis`, tagged bones | Per-tagged-bone colliders sized from the mesh; recovers cleanly to `root` (blends into creator recover clip if present) | Single rigid-body collider from bounds on `root` |
+| **`bodydrag`** | explicitly named tagged node or `root` | Pins/drags the addressed tagged node (or `root` when omitted / `"root"`), governed by the same consent/range rules | Unknown target node name **refuses** (`ok: false`, listing advertised targets) — never silently drags `root` on a typo |
+| **`pose`** | any tag in body's own advertised `BodyTagMap` | Applies local rotation/offset to the named tagged node(s) | Structured refusal (`ok: false`) listing the body's advertised tags |
+| **`nameplate` / `speech`** | `nameplate` (else bounds top) | Positions nameplate and speech bubble on the `nameplate` tag (or bounds top `+ 0.25 m`) | Always works |
 
 ## 5. One-Way Doors Guarded Up Front
 
@@ -201,20 +202,19 @@ Audit of current codebase sites assuming `vrm.humanoid` / `humanBones` (~30 non-
 - **Headless / MCPL:** `mcpl/rigbones.ts`, `mcpl/physics.ts`, `mcpl/agent.ts` (humanoid bone lookups for stature, reach, and body state).
 - **Conversion tool:** `tools/glb2vrm.ts` (fixed humanoid Tripo map; must state honestly that VRM conversion is humanoid-only while non-humanoid GLBs are worn natively via tags).
 
-## 7. Staged Rollout Plan
+## 7. Three-PR Rollout Plan (Closes `#14`)
 
-Each stage ships as a small, independently testable PR:
+Cut from five stages to three focused, independently testable PRs (plus this frozen design doc):
 
-- **Design PR (this doc):** Freeze tag schema, cardinality/admission rules, contact frames & N-node chains, clip map precedence, honest refusals, optional SHA-256 sidecar, and dumb-cloud floor + articulated-fixture gate.
-- **Stage 0 — Honest capability & fixtures:**
-  - Surface honest capability messages on avatar upload/conversion (never silently forging humanoid bones; refuse duplicate singular tags naming both nodes; warn on reserved-tag typos).
-  - Commit `shared/bodytags.js` (glTF tag reader + VRM auto-tag adapter with scene root → `root` and `hips` → `pelvis`/`seat`) and the dumb-cloud GLB fixtures (paired-puff + single-puff variants in `test/fixtures/`).
-- **Stage 1 — Loader + `walk` / `jump` / `nameplate`:**
-  - Remove `client/lib/assets.js:244`'s `not a VRM` gate; route `avatar.js` & `mcpl/rigbones.ts` through `BodyTagMap`.
-  - Cloud avatar wears, walks, jumps, speaks, shows nameplate, and survives reconnect.
-- **Stage 2 — `sit` + `gaze`:**
-  - Tag-driven `seat` socket placement and `gaze` → `head` → `root` fallback on browser & MCPL.
-- **Stage 3 — `reach` + `pose`:**
-  - Open `reach:<name>` chains (free-floating 1-node effectors + arbitrary N-node articulated IK with contact frames, rest lengths, and joint limits) in `shared/reachwire.js`, `reachbone.js`, and `mcpl/physics.ts`; vocabulary-tagged `pose` map; single-point (`beak`/`puff`) and wing-tip consent/touch parity rows.
-- **Stage 4 — `animate` (creator clip dispatch) + `ragdoll` / `bodydrag`:**
-  - Body-local `clips` map (creator clips win first; structured `applied: false` refusal with available clips when missing); strict `bodydrag` target validation (refuse unknown targets); rigid/articulated ragdoll fallback. Full dumb-cloud CI floor turns green across every verb, with the tagged articulated fixture gating skinned chains, multi-foot gaits, creator clip dispatch, and flexible tails.
+- **Design PR (this doc):** Freeze tag schema, `root` ≠ `hips`, cardinality/admission rules, contact frames & N-node chains, clip map (no geometric defaults), honest refusals, optional SHA-256 sidecar, and the three-cloud acceptance test.
+- **PR 1 — Loader, clip map & placement:**
+  - Commit `shared/bodytags.js` (glTF tag reader + VRM auto-tag adapter with scene root → `root` and `hips` → `pelvis`/`seat`, duplicate singular refusal naming both nodes, reserved-tag typo warnings) and the dumb-cloud GLB fixtures (paired-puff + single-puff variants in `test/fixtures/`).
+  - Remove `client/lib/assets.js:244`'s `not a VRM` gate; route `avatar.js` & `mcpl/rigbones.ts` through `BodyTagMap` (never forging humanoid bones).
+  - Body-local `clips` map: creator clips always win by name, missing clips return structured `{ ok: false, applied: false, code: "unsupported", available: [...] }`.
+  - Root placement to spawn/seat and nameplate on its `nameplate` tag; short conformant-avatar guide (tags, cardinality, clip names, contact frames).
+- **PR 2 — Generic IK reach & gaze:**
+  - Generic IK solver (`CCDIKSolver`/FABRIK; Three.js ships `CCDIKSolver`) over any tagged `reach:*` N-node chain honoring authored contact frames, `restLengths`, joint `limits`, and `floating: true` 1-node effectors across `shared/reachwire.js`, `reachbone.js`, and `mcpl/physics.ts`; single-point (`beak`/`puff`) and wing-tip consent/touch parity rows.
+  - `gaze` aiming the `gaze` node with a turn clamp, plus vocabulary-tagged `pose`.
+  - Multi-cloud move & mutual-reach consent acceptance tests (clouds reaching toward each other).
+- **PR 3 — Ragdoll & `bodydrag`:**
+  - Per-tagged-bone colliders sized from the mesh for ragdoll (single root bounds fallback when untagged) and strict `bodydrag` target validation (refusing unknown targets). Full dumb-cloud CI floor green across every verb; closes `#14` (later articulated fixture for long skinned chains/gaits/tails follows when needed).
