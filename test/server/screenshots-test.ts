@@ -869,8 +869,7 @@ test("Slice 1a: private-booth speech never reaches an unprivileged renderer and 
   expect(gate.evalSpeech("u-alice", "alice", [0, 0, 0], renderer, "text").audible).toBe(false);
   gate.broadcastCaption(speaker, { type: "caption", id: "alice", text: "secret inside booth", utt: 1, state: "streaming" });
   expect(sentToRenderer).toHaveLength(0);
-  // Behavioral Nameplate proof (I.M. review): real Nameplate draws a bubble normally, draws ZERO bubbles when CONFIG.renderer is true,
-  // and formatPlateLabel preserves " ● CAM" past the 24-char name cap.
+  // Behavioral Nameplate proof (I.M. review): real Nameplate draws a bubble normally and draws ZERO bubbles when CONFIG.renderer is true.
   const prevDoc = (globalThis as any).document;
   const prevGCS = (globalThis as any).getComputedStyle;
   const prevWin = (globalThis as any).window;
@@ -898,8 +897,7 @@ test("Slice 1a: private-booth speech never reaches an unprivileged renderer and 
     const { mock } = await import("bun:test");
     mock.module("../../client/lib/core.js", () => ({ THREE, camera: new THREE.PerspectiveCamera() }));
     const { CONFIG } = await import("../../client/lib/base.js");
-    const { Nameplate, formatPlateLabel } = await import("../../client/lib/avatar/nameplate.js");
-    expect(formatPlateLabel("a_very_long_resident_name_30ch", { cameraLight: true })).toBe("a_very_long_resident_nam ● CAM");
+    const { Nameplate } = await import("../../client/lib/avatar/nameplate.js");
     const mkAvatar = (id: string) => ({
       id, root: new THREE.Group(), vrm: null, userScale: 1, puppetScale: 1, plateY: 0,
       _plateRest: { topY: 1.7, headY: 1.55, headR: 0.12, drop: 0.15, height: 1.7 },
@@ -1075,14 +1073,13 @@ test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /
   }
 });
 
-// ---- Slice 1c Part 1: stream mode, camera light, world-owner stream consent, and supervised watchdog ----
-test("Slice 1c Part 1: stream admission, visible camera-light broadcasts, world-owner refusal, VisionStreamController, and renderer watchdog", async () => {
+// ---- Slice 1c Part 1: stream mode, world-owner stream consent, and supervised watchdog ----
+test("Slice 1c Part 1: stream admission, world-owner refusal, VisionStreamController, and renderer watchdog", async () => {
   const { createRendererWatchdog } = await import("../../server/renderer-watchdog.ts");
   const { VisionStreamController } = await import("../../mcpl/vision-stream.ts");
 
   const localBudget = createInferenceBudget({ gpu: true, maxWidth: 1280, maxHeight: 720, maxStreamFps: 4, maxActiveStreams: 2 });
-  const { broker, world, make, donor, target } = setup({ budget: localBudget });
-  const watcher = make("watcher");
+  const { broker, world, donor, target } = setup({ budget: localBudget });
 
   // 1) World owner disables streaming -> 403 on startStream & stream screenshot, while on-demand still works
   (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: false } } } } }) } };
@@ -1092,28 +1089,23 @@ test("Slice 1c Part 1: stream admission, visible camera-light broadcasts, world-
   broker.receive(donor.c, { id: donor.messages[0].id, dataUrl: png });
   expect(await od).toMatchObject({ ok: true });
 
-  // 2) Unleased mode="stream" is refused 403 (cameraLight must be ON via startStream first)
+  // 2) Unleased mode="stream" is refused 403 (must acquire a lease via startStream first)
   (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: true } } } } }) } };
   expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "stream" })).toMatchObject({ ok: false, status: 403 });
 
-  // 3) startStream turns ON cameraLight & broadcasts to peers; superseded predecessor retire does NOT extinguish live socket's light; real retire clears it
+  // 3) startStream admits a lease; superseded predecessor retire does NOT clear live socket's lease; mid-stream world owner disable clears it immediately
   const started = broker.startStream(world, "agent", { width: 640, height: 360, format: "jpeg", fps: 2 });
   expect(started).toMatchObject({ ok: true });
-  expect(target.c.cameraLight).toBe(true);
-  expect(watcher.messages.at(-1)).toEqual({ type: "camera-light", id: "agent", active: true });
   expect(localBudget.activeStreams()).toHaveLength(1);
 
   const oldSock = { ...target.c, superseded: true, gen: 0 } as Client;
   broker.retire(oldSock, true);
   expect(localBudget.activeStreams()).toHaveLength(1);
-  expect(target.c.cameraLight).toBe(true);
 
-  // Mid-stream world owner disable clears lease and cameraLight immediately on next stream frame request
+  // Mid-stream world owner disable clears lease immediately on next stream frame request
   (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: false } } } } }) } };
   expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "stream" })).toMatchObject({ ok: false, status: 403 });
-  expect(target.c.cameraLight).toBe(false);
   expect(localBudget.activeStreams()).toHaveLength(0);
-  expect(watcher.messages.at(-1)).toEqual({ type: "camera-light", id: "agent", active: false });
 
   // Server-side per-wake coalescing fires through broker.request(..., { mode: "per-wake" })
   const pw1 = broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "per-wake" });
@@ -1121,12 +1113,6 @@ test("Slice 1c Part 1: stream admission, visible camera-light broadcasts, world-
   broker.receive(donor.c, { id: pwShot.id, dataUrl: png });
   expect(await pw1).toMatchObject({ ok: true });
   expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "per-wake" })).toMatchObject({ ok: false, status: 429 });
-
-  // Nameplate 24-char truncation never strips ● CAM badge
-  const { readFileSync } = await import("node:fs");
-  const plateSrc = readFileSync(new URL("../../client/lib/avatar/nameplate.js", import.meta.url), "utf8");
-  expect(plateSrc).toContain("export function formatPlateLabel");
-  expect(plateSrc).toContain("const base = String(name ?? '').slice(0, 24);");
 
   // 4) VisionStreamController loops frames, invokes optional SFU hook, stops on 403, and releases superseded start
   const frames: any[] = [];
@@ -1258,20 +1244,17 @@ test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr und
 });
 
 test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & stop auth, /health watchdog) and expired-lease sweep cleanup", async () => {
-  // 1) Expired stream lease pruned by snapshot() BEFORE sweep() still extinguishes cameraLight on sweep()
+  // 1) Expired stream lease is pruned cleanly on sweep()
   let t = 0;
   const expBudget = createInferenceBudget({ gpu: true, streamLeaseTtlMs: 100 }, { now: () => t });
   const { broker, worldOf, join } = roamSetup({ budget: expBudget, now: () => t, sweepAfterMs: 0 });
   const w = worldOf("commons");
-  const agent = join(w, "agent", { tokenVerified: true });
-  const peer = join(w, "peer");
+  join(w, "agent", { tokenVerified: true });
   expect(broker.startStream(w, "agent", { width: 640, height: 360, fps: 1 })).toMatchObject({ ok: true });
-  expect(agent.c.cameraLight).toBe(true);
+  expect(expBudget.activeStreams()).toHaveLength(1);
   t = 500;
-  expect(expBudget.snapshot().activeStreams).toBe(0); // pruned before sweep()
   broker.sweep();
-  expect(agent.c.cameraLight).toBe(false);
-  expect(peer.messages.at(-1)).toEqual({ type: "camera-light", id: "agent", active: false });
+  expect(expBudget.activeStreams()).toHaveLength(0);
 
   // 2) Real server/routes.ts route() verification (catches missing imports like j/isOperator & enforces stream auth)
   const { route } = await import("../../server/routes.ts");

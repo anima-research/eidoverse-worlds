@@ -137,7 +137,7 @@ async function runLive() {
   const worker = new IkEasingAnimWorker();
   const readHeaders: Record<string, string> = AGENT_TOKEN ? { authorization: `Bearer ${AGENT_TOKEN}` } : {};
 
-  // 1) Start stream lease on world server (verifies consent + lights visible camera light)
+  // 1) Start stream lease on world server (verifies consent + GPU budget admission)
   const startRes = await fetch(`${WORLD_URL}/inference/stream/start`, {
     method: "POST",
     headers: { ...readHeaders, "content-type": "application/json" },
@@ -145,7 +145,7 @@ async function runLive() {
   });
   if (!startRes.ok) throw new Error(`stream start refused (${startRes.status}): ${await startRes.text()}`);
   const { lease } = await startRes.json() as any;
-  console.log(`[gemini-live-lab] stream admitted on "${LAB_WORLD}" (camera light ON):`, lease);
+  console.log(`[gemini-live-lab] stream admitted on "${LAB_WORLD}":`, lease);
 
   // 2) Open Gemini Live BidiGenerateContent session with manual activity control (Talk-at floor owns barge-in)
   const endpoint = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
@@ -231,7 +231,7 @@ async function runLive() {
       headers: { ...readHeaders, "content-type": "application/json" },
       body: JSON.stringify({ world: LAB_WORLD, follow: AGENT_NAME }),
     }).catch(() => {});
-    console.log("[gemini-live-lab] stream stopped (camera light OFF)");
+    console.log("[gemini-live-lab] stream stopped");
   }
 }
 

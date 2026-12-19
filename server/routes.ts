@@ -611,11 +611,12 @@ const ROUTES: Route[] = [
     handler: async ({ req, url, srv }) => {
       const jsonResp = (o: unknown, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
-      const resolveStreamCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any" });
+      const resolveStreamCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowJoinToken: true });
       const first = resolveStreamCaller();
       const firstActor = first.enrolledAgent ?? first.name ?? first.aid1?.slug ?? null;
       const firstOp = first.account ? isOperator(first.account) : false;
-      if (!firstActor && !firstOp) return jsonResp({ error: "agent or operator authentication required to start a vision stream" }, 401);
+      const firstKey = first.kind === "key";
+      if (!firstActor && !firstOp && !firstKey) return jsonResp({ error: "agent or operator authentication required to start a vision stream" }, 401);
       const raw = await readCapped(req, 8192);
       if (raw === null) return jsonResp({ error: "body exceeds 8192 bytes" }, 413);
       if (!samePrincipal(first, resolveStreamCaller())) return jsonResp({ error: "caller credential no longer valid" }, 401);
@@ -625,7 +626,7 @@ const ROUTES: Route[] = [
       const follow = typeof body?.follow === "string" ? body.follow : "";
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
-      if (!firstOp && !followsCallerIdentity(w, follow, first)) {
+      if (!firstOp && !firstKey && !followsCallerIdentity(w, follow, first)) {
         return jsonResp({ error: "cannot start a vision stream for another resident" }, 403);
       }
       const res = screenshots.startStream(w, follow, {
@@ -643,11 +644,12 @@ const ROUTES: Route[] = [
     handler: async ({ req, url, srv }) => {
       const jsonResp = (o: unknown, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
-      const resolveStreamCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any" });
+      const resolveStreamCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowJoinToken: true });
       const first = resolveStreamCaller();
       const firstActor = first.enrolledAgent ?? first.name ?? first.aid1?.slug ?? null;
       const firstOp = first.account ? isOperator(first.account) : false;
-      if (!firstActor && !firstOp) return jsonResp({ error: "agent or operator authentication required to stop a vision stream" }, 401);
+      const firstKey = first.kind === "key";
+      if (!firstActor && !firstOp && !firstKey) return jsonResp({ error: "agent or operator authentication required to stop a vision stream" }, 401);
       const raw = await readCapped(req, 8192);
       if (raw === null) return jsonResp({ error: "body exceeds 8192 bytes" }, 413);
       if (!samePrincipal(first, resolveStreamCaller())) return jsonResp({ error: "caller credential no longer valid" }, 401);
@@ -657,7 +659,7 @@ const ROUTES: Route[] = [
       const follow = typeof body?.follow === "string" ? body.follow : "";
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
-      if (!firstOp && !followsCallerIdentity(w, follow, first)) {
+      if (!firstOp && !firstKey && !followsCallerIdentity(w, follow, first)) {
         return jsonResp({ error: "cannot stop a vision stream for another resident" }, 403);
       }
       screenshots.stopStream(w, follow);

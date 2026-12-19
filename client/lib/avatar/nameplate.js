@@ -42,13 +42,8 @@ bus.on('style', () => { for (const a of liveAvatars) a.repaintLabel?.(); });
 const LABEL_FONT = '600 40px system-ui, "Segoe UI", sans-serif', LABEL_REF = 'Hdlgjpqy';
 const labelFont = (ctx) => { ctx.font = LABEL_FONT; try { ctx.letterSpacing = '1.5px'; } catch {} };
 let _labelCtx = null;
-/** Format a nameplate label without letting the 24-char name cap ever truncate a camera-light badge (§3.4). */
-export function formatPlateLabel(name, { seatApprox = false, cameraLight = false } = {}) {
-  const base = String(name ?? '').slice(0, 24);
-  return `${base}${seatApprox ? ' ≈' : ''}${cameraLight ? ' ● CAM' : ''}`;
-}
-const makeLabel = (name, opts = null) => {
-  const text = opts ? formatPlateLabel(name, opts) : String(name ?? '').slice(0, 24);
+const makeLabel = (name) => {
+  const text = String(name ?? '').slice(0, 24);
   const m = (_labelCtx ??= document.createElement('canvas').getContext('2d'));
   labelFont(m);
   const ink = m.measureText(text), ref = m.measureText(LABEL_REF);
@@ -387,7 +382,7 @@ export class Nameplate {
     const at = this.label.position.clone();
     this.a.root.remove(this.label);
     disposeSprite(this.label);
-    this.label = makeLabel(name, { seatApprox: !!this._seatApprox, cameraLight: !!this._cameraLight });
+    this.label = makeLabel(this._seatApprox ? `${name} ≈` : name);
     this.label.position.copy(at);
     this.a.root.add(this.label);
   }
@@ -397,13 +392,6 @@ export class Nameplate {
     if (this._seatApprox === !!on) return;
     this._seatApprox = !!on;
     this.setName(this.a.id);
-  }
-
-  /** Visible camera-light indicator when an agent's live vision `stream` mode is active (LOCAL-INFERENCE-STACK §3.4). */
-  setCameraLight(on) {
-    if (this._cameraLight === !!on) return;
-    this._cameraLight = !!on;
-    this.repaintLabel();
   }
 
   setTyping(state) {

@@ -3,11 +3,11 @@
  *
  * Manages discrete low-rate MCPL frame streaming (0.1–15 fps JPEG/WebP) with an optional WebRTC SFU
  * video track hook (`onSfuVideoTrack`) behind ONE session contract:
- *  - Calls `POST /inference/stream/start` on the world server to validate world-owner consent,
- *    GPU budget admission, and activate the visible `cameraLight` on the streaming body.
+ *  - Calls `POST /inference/stream/start` on the world server to validate world-owner consent and
+ *    GPU budget admission.
  *  - Pulls bounded non-overlapping frames at the admitted `fps` and delivers them via `onFrame`.
- *  - Automatically stops & calls `POST /inference/stream/stop` (extinguishing `cameraLight` and
- *    releasing the GPU budget lease) on disconnect, leave, travel, idle, or mode change.
+ *  - Automatically stops & calls `POST /inference/stream/stop` (releasing the GPU budget lease)
+ *    on disconnect, leave, travel, idle, or mode change.
  */
 
 export interface StreamStartConfig {
@@ -82,7 +82,7 @@ export class VisionStreamController {
         signal: AbortSignal.timeout(5000),
       });
       if (myGen !== this.gen) {
-        // Superseded while /start was in flight: release the server lease so cameraLight doesn't leak ON.
+        // Superseded while /start was in flight: release the server lease so it doesn't leak.
         if (r.ok) {
           void this.fetchImpl(`${cfg.httpBase}/inference/stream/stop`, {
             method: "POST",
@@ -210,7 +210,7 @@ export class VisionStreamController {
             signal: AbortSignal.timeout(2500),
           });
         } catch {
-          // Best-effort cleanup; world server also releases stream & cameraLight on disconnect
+          // Best-effort cleanup; world server also releases stream lease on disconnect
         }
       }
     }

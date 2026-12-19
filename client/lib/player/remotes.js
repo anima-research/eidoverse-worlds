@@ -57,7 +57,6 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
   const existing = remotes.get(id);
   const keepStalled = existing && !meta.authority && meta.stalled === undefined ? !!existing.stalled : !!meta.stalled;
   const keepPresence = existing && !meta.authority && meta.presence === undefined ? existing.presence : meta.presence;
-  const keepCameraLight = existing && !meta.authority && meta.cameraLight === undefined ? !!existing.cameraLight : !!meta.cameraLight;
   if (existing) {
     if (meta.declares !== undefined) existing.declares = meta.declares;
     if (avatarPath && existing.avatarPath !== avatarPath) {
@@ -72,10 +71,8 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
           gen: (gens.get(id) ?? 0) + 1,
           buf: [], lastClip: 'idle', lodAcc: 0, lodTick: 0, speakingUntil: 0,
           stalled: !!meta.stalled,
-          cameraLight: !!meta.cameraLight,
         };
         if (meta.presence !== undefined) applyPresenceWire(fresh, meta);
-        fresh.avatar?.plate?.setCameraLight?.(fresh.cameraLight);
         fresh.capsuleFor = existing.capsuleFor ?? null;
         fresh.retries = existing.retries ?? 0;
         gens.set(id, fresh.gen);
@@ -87,7 +84,6 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
             const av = await loadBody(id, fresh.avatarPath || DEFAULT_BODY).catch((e) => { report(`avatar ${id}`, e); fresh.capsuleFor = fresh.avatarPath || DEFAULT_BODY; return makeCapsuleAvatar(id); });
             if (remotes.get(id) !== fresh) { av.dispose(); return fresh; }
             fresh.avatar = av;
-            fresh.avatar.plate?.setCameraLight?.(fresh.cameraLight);
             if (fresh.buf.length) applyImmediate(fresh);
           } catch (e) { report(`avatar ${id}`, e); }
           fresh.loading = false;
@@ -96,7 +92,6 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
       }
       if (meta.stalled !== undefined) applyStalledWire(existing, !!meta.stalled);
       if (meta.presence !== undefined) applyPresenceWire(existing, meta);
-      if (meta.cameraLight !== undefined) { existing.cameraLight = !!meta.cameraLight; existing.avatar?.plate?.setCameraLight?.(existing.cameraLight); }
       if (existing.capsuleFor) retryBody(existing);
       return existing;
     }
@@ -109,7 +104,6 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
     lodAcc: 0, lodTick: 0,
     speakingUntil: 0,
     stalled: keepStalled,
-    cameraLight: keepCameraLight,
   };
   if (keepPresence !== undefined) applyPresenceWire(r, { presence: keepPresence });
   gens.set(id, r.gen);
@@ -117,7 +111,6 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
   try {
     r.avatar = await loadBody(id, avatarPath || DEFAULT_BODY).catch((e) => { report(`avatar ${id}`, e); r.capsuleFor = avatarPath || DEFAULT_BODY; return makeCapsuleAvatar(id); });
     if (remotes.get(id) !== r) { r.avatar.dispose(); return r; }
-    r.avatar.plate?.setCameraLight?.(r.cameraLight);
     if (r.buf.length) applyImmediate(r);
   } catch (e) { report(`avatar ${id}`, e); }
   r.loading = false;

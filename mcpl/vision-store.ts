@@ -157,7 +157,7 @@ const KEEPER_VISION_HTML = `<!doctype html>
         <select id="mode">
           <option value="on-demand">on-demand (default, 0 idle draw)</option>
           <option value="per-wake">per-wake (1 compact frame on wake)</option>
-          <option value="stream">stream (continuous, camera light on)</option>
+          <option value="stream">stream (continuous, budget-gated)</option>
         </select>
       </label>
     </fieldset>

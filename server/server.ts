@@ -545,7 +545,6 @@ function buildSnapshot(w: World, c: Client) {
       present: [...w.clients].filter(o => o !== c && !o.spectator).map(o => ({
         id: o.id, avatar: o.avatar, pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
         ...(isStalled(o) ? { stalled: true } : {}),
-        ...(o.cameraLight ? { cameraLight: true } : {}),
         ...(o.actorId ? { actorId: o.actorId } : {}),
         ...(w.log && o.anonymous ? { guest: true } : {}),
         surfaces: [...w.clients]

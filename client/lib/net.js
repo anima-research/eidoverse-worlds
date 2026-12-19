@@ -704,20 +704,6 @@ async function handle(msg, at) {
       break;
     }
 
-    case 'camera-light': {
-      if (msg.id === net.myId) {
-        bus.emit('camera-light', { id: msg.id, active: !!msg.active, self: true });
-        break;
-      }
-      const r = remotes.get(msg.id);
-      if (!r) break;
-      r.cameraLight = !!msg.active;
-      r.avatar?.plate?.setCameraLight?.(r.cameraLight);
-      bus.emit('camera-light', { id: msg.id, active: r.cameraLight, self: false });
-      bus.emit('roster');
-      break;
-    }
-
     case 'your-rights': {
       if (msg.rights) {
         net.myRights = msg.rights;
@@ -998,7 +984,7 @@ async function onSnapshot(msg) {
   for (const p of msg.present) {
     if (p.actorId) identities.set(p.id, p.actorId);
     if (p.guest) guests.add(p.id);
-    ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, cameraLight: !!p.cameraLight, presence: p.pose?.presence, authority: true })
+    ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, presence: p.pose?.presence, authority: true })
       .then(() => { if (p.pose) pushPose(p.id, p.pose); })
       .catch((e) => report(`present ${p.id}`, e));
   }

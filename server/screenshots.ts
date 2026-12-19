@@ -268,18 +268,6 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     && (c.ws.readyState == null || c.ws.readyState === 1);
   const workerIdOf = (c: Client) => `renderer:${c.id}:${c.gen ?? 0}`;
 
-  function broadcastCameraLight(world: World, target: Client, activeLight: boolean) {
-    const prev = Boolean(target.cameraLight);
-    target.cameraLight = activeLight;
-    if (prev === activeLight) return;
-    const raw = JSON.stringify({ type: "camera-light", id: target.id, active: activeLight });
-    for (const peer of world.clients) {
-      if (peer.ws.readyState == null || peer.ws.readyState === 1) {
-        try { peer.ws.send(raw); } catch { }
-      }
-    }
-  }
-
   function startStream(
     world: World,
     follow: string,
@@ -303,24 +291,19 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       fps: norm.fps ?? 1,
     }, safeCands[0]?.capture);
     if (!adm.ok) return { ok: false, err: adm.reason, status: 503 };
-    broadcastCameraLight(world, target, true);
     return { ok: true, lease: adm.lease, clamp: adm.clamp };
   }
 
   function stopStream(world: World | null, follow: string): boolean {
     if (!world) return false;
-    const released = budget.releaseStream(world.name, follow);
-    const target = [...world.clients].find((c) => c.id === follow && !c.spectator && !c.superseded);
-    if (target) broadcastCameraLight(world, target, false);
-    return released;
+    return budget.releaseStream(world.name, follow);
   }
 
   function retire(c: Client, leaving = true) {
     if (leaving) {
       budget.unregisterWorker(workerIdOf(c));
-      // Do not clear a newer takeover socket's lease/cameraLight when retiring a superseded predecessor
+      // Do not clear a newer takeover socket's lease when retiring a superseded predecessor
       if (!c.superseded && c.world) {
-        if (c.cameraLight) broadcastCameraLight(c.world, c, false);
         budget.releaseStream(c.world.name, c.id);
       }
     }
@@ -365,8 +348,8 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
         return fail(`stream vision is disabled by the owner of world "${world.name}" (on-demand screenshots remain available)`, 403);
       }
       const lease = budget.touchStreamLease(world.name, follow);
-      if (!lease || !target.cameraLight) {
-        return fail(`stream mode requires an active stream lease via POST /inference/stream/start (camera light must be on)`, 403);
+      if (!lease) {
+        return fail(`stream mode requires an active stream lease via POST /inference/stream/start`, 403);
       }
       // Enforce leased dimensions ceiling on every stream frame
       opts = {
@@ -611,13 +594,8 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   /** SWEEP: every world with an agent in it and no renderer gets a PARKED roamer (one with no agent where it is), so
    *  the first screenshot there finds the world loaded. */
   function sweep() {
-    // Reap expired stream leases and extinguish cameraLight on any client whose lease is gone/expired
+    // Reap expired stream leases
     budget.pruneExpiredStreams();
-    for (const c of allClients()) {
-      if (c.world && c.cameraLight && !c.superseded && !budget.getStreamLease(c.world.name, c.id)) {
-        broadcastCameraLight(c.world, c, false);
-      }
-    }
     const worlds = new Set<World>();
     for (const c of allClients()) {
       if (!c.world || !active(c, c.world)) continue;
