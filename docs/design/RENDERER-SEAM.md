@@ -88,8 +88,9 @@ shape for months:
 avatar.js (1839 — three-vrm woven through pose/gaze/springbones/
 expressions + the portrait RT), vegetation.js (1199 — inline TSL wind
 shader over the merged global namespace, vendored), assets.js (994 — the
-whole loader pipeline), sky.js (867 — two eval-loaded external renderers
-behind one verb), colliders.js (857 — MeshBVH IS the data structure),
+whole loader pipeline), sky.js (1150 — deliberate built-in SkyMesh +
+OMI_environment_sky gradient default, with optional lazy-loaded `-extras`
+cinematic sky modules behind the seam), colliders.js (857 — MeshBVH IS the data structure),
 flora.js (784), debug.js (727), sky_baked.js (523), materials.js (358 —
 mutates colorNode on every material in the world), core.js (282 — small,
 but it IS the seam and currently leaks the namespace).
