@@ -7,7 +7,7 @@ import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hel
 import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
 import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
-import { type HnSession, agentTokens, accountOf } from "./auth.ts";
+import { type HnSession, agentTokens, accountOf, worldCaller } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
 import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, type Told, type Expel } from "./access.ts";
 import { isOperator, mintSetupToken } from "./operators.ts";
@@ -298,14 +298,15 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     if (typeof msg.session === "string" && PAGE_SESSION_RE.test(msg.session)) c.presenceSession = msg.session;
     // #294: only a connection presenting RENDERER_TOKEN with renderer:true may serve screenshots or claim capture
     // (fail closed when RENDERER_TOKEN is unset — never fall back to loopback or untrusted client donors).
-    const hasRendererCred = Boolean(RENDERER_TOKEN) && String(msg.token ?? "") === RENDERER_TOKEN;
+    const hasRendererCred = worldCaller({ token: String(msg.token ?? "") }, { allowRendererToken: true }).renderer;
     c.trustedRenderer = Boolean(msg.renderer) && hasRendererCred;
     c.renderer = c.trustedRenderer;
     c.roam = c.trustedRenderer && Boolean(msg.roam);
     screenshots.configure(c, msg.capture);
     {
       const at = agentTokens();
-      let account: string | null = auth && c.sub ? c.sub : null;
+      c.sub = auth ? auth.sub : undefined;
+      let account: string | null = auth ? auth.sub : null;
       let agentName: string | null = null;
       const proven = accountOf(String(msg.agentToken ?? ""));
       if (proven && "refused" in proven) {
@@ -588,9 +589,8 @@ const server = Bun.serve({
       try {
         const c: Client = { id: `anon-${nextClientNum++}`, ws, world: null, avatar: "", lastPose: null, spectator: false,
           msgs: newBucket(2 * MSG_RATE), lastHeardAt: Date.now() };
-        const data = (ws as unknown as { data?: { session?: HnSession | null; addr?: string } }).data;
-        const sess = data?.session;
-        if (sess && sess.exp > Date.now()) { c.auth = sess; c.sub = sess.sub; }
+        const data = (ws as unknown as { data?: { sid?: string | null; addr?: string } }).data;
+        c.sid = data?.sid ?? null;
         c.addr = data?.addr ?? null;
         clients.set(ws, c);
       } catch (err) {
@@ -689,9 +689,15 @@ const server = Bun.serve({
             return;
           }
           c.heldRejoin = undefined;
-          const auth = c.auth && c.auth.exp > Date.now() ? c.auth : null;
-          const rendererKey = Boolean(RENDERER_TOKEN) && Boolean(msg.renderer) && String(msg.token ?? "") === RENDERER_TOKEN;
-          if (!auth && JOIN_TOKEN && String(msg.token ?? "") !== JOIN_TOKEN && !rendererKey) {
+          const auth = c.sid ? worldCaller({ sid: c.sid }, { allowSession: true }).session : null;
+          if (c.sid && !auth) {
+            ws.send(JSON.stringify({ type: "error", error: "your session ended — sign in again" }));
+            c.ws.close?.(4003, "session ended");
+            return;
+          }
+          const rendererKey = Boolean(msg.renderer) && worldCaller({ token: String(msg.token ?? "") }, { allowRendererToken: true }).renderer;
+          const joinKey = worldCaller({ token: String(msg.token ?? "") }, { allowJoinToken: true }).key;
+          if (!auth && JOIN_TOKEN && !joinKey && !rendererKey) {
             ws.send(JSON.stringify({ type: "error", error: "bad or missing join token" }));
             c.ws.close?.(4003, "bad token");
             return;

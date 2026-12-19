@@ -89,6 +89,34 @@ const ROWS: Row[] = [
     forbidden: [/\bnoCameraCollide\b/], requires: [["client/lib/colliders.js", /userData\?\.noCamCollide/]] },
   { name: "an editor's file picker opens after the rights warning (mediaprefs.js RIGHTS_WARNING, #634)", owner: [], scope: ["client/lib/realize/pictures.js", "client/lib/realize/sounds.js"],
     forbidden: [(l) => /q\('file'\)\?\.click\(\)/.test(l) && !/RIGHTS_WARNING/.test(l)] },
+  // #342: one caller resolver (server/caller.ts), no cached session objects on sockets, no hand-rolled Bearer/ew_sess/?token= parsers or per-door who()/resolveAgain()
+  { name: "caller resolution is server/caller.ts's (no cached session objects, hand-rolled Bearer/ew_sess/?token= parsers, or per-door who()/resolveAgain())",
+    owner: ["server/caller.ts"], scope: [...walk("server"), ...walk("mcpl")],
+    forbidden: [
+      /\b(?:c|client|sock)\??\.auth\b/,
+      /^\s*auth\??\s*:\s*HnSession\b/,
+      /\bdata\??\.session\b/,
+      /\bconst\s*\{[^}]*\bsession\b[^}]*\}\s*=\s*data\b/,
+      /\.headers\.get\(\s*['"`]authorization['"`]\s*\)/i,
+      /\/\^Bearer\\/,
+      /ew_sess=\(\[a-f0-9\]/,
+      /\.searchParams\.get\(\s*['"`]token['"`]\s*\)/,
+      /\b(?:function\s+resolveAgain|const\s+resolveAgain\s*=)\b/,
+      /\b(?:function\s+who\s*\(|const\s+who\s*=\s*\(\)\s*=>)/,
+    ],
+    requires: [
+      ["server/auth.ts", /from "\.\/caller\.ts"/],
+      ["server/access.ts", /worldCaller\(/],
+      ["mcpl/net-server.ts", /from "\.\.\/server\/caller\.ts"/],
+      ["server/upload.ts", /worldCaller\(/],
+      ["server/routes.ts", /worldCaller\(/],
+      ["server/setup.ts", /worldCaller\(/],
+      ["server/server.ts", /worldCaller\(/],
+      ["server/upgrade.ts", /worldCaller\(/],
+    ] },
+  { name: "server/caller.ts stays pure (never imports or requires server/config or server/auth)",
+    owner: [], scope: ["server/caller.ts"],
+    forbidden: [/(?:from\s+|import\(\s*|require\(\s*)["'][^"']*\/(?:config|auth)(?:\.[jt]s)?["']/] },
 ];
 for (const row of ROWS) {
   const scan = (row.scope ?? files).filter((f) => !row.owner.includes(f) && !(row.exempt ?? []).includes(f));

@@ -4,7 +4,6 @@ import { WORLDS_DIR } from "./config.ts";
 import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
-import type { HnSession } from "./auth.ts";
 import { gateReach, reachHitsOf } from "./reachgate.ts";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { admitMessage, newBucket, type MsgBucket } from "./msgrate.ts";
@@ -34,7 +33,7 @@ export type Client = {
   avatar: string;
   spectator: boolean;
   declares?: string;   // a status the participant declared at join (PROTOCOL §6a: its own word, e.g. "agent" or "ai"); absent = undeclared. Never inferred
-  auth?: HnSession;
+  sid?: string | null;
   sub?: string;
   superseded?: boolean;
   sfuMuted?: boolean; sanctionKey?: string;

@@ -226,7 +226,46 @@ try {
     const st = [(await upFrom("token=wrong", "203.0.113.21")).status, (await upFrom("token=authtest-claude-bearer&by=claude", "203.0.113.22")).status, (await upFrom(`token=${DOOR}`, "203.0.113.23")).status];
     check("/upload: a wrong token is refused (401), the enrolled bearer and the door key are accepted", st.join() === "401,200,200", st.join()); }
 
-  for (const s of [s1, s2, s3, s4, s5, t1, t2, t1b, s6, sN, fake, real, other]) { try { s.ws.close(); } catch { /* closed */ } }
+  // ---- Gate 4 (#342): /ws upgrade → /logout → join must refuse and leave the existing body open ----
+  const loAuth = await auth(mint({ sub: "human:discord:9990001", name: "LogoutRace" }));
+  const loExisting = await open({}, loAuth.cookie);
+  check("#342 Gate 4 setup: existing body joined", snap(loExisting)?.you === "LogoutRace");
+  const openRaw = (cookie: string): Promise<{ ws: WebSocket; sendJoin: () => Promise<Sock> }> => new Promise((resolve) => {
+    const ws = new WebSocket(WS_URL, { headers: { cookie } } as any);
+    const s: Sock = { ws, msgs: [], errors: [], closedWith: null };
+    let finish: ((v: Sock) => void) | null = null;
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(String(ev.data));
+      s.msgs.push(m);
+      if (m.type === "error") s.errors.push(m.error);
+      if (m.type === "snapshot" && finish) { const f = finish; finish = null; setTimeout(() => f(s), 50); }
+    };
+    ws.onclose = (ev) => { s.closedWith = ev.code; if (finish) { const f = finish; finish = null; f(s); } };
+    ws.onopen = () => resolve({
+      ws,
+      sendJoin: () => new Promise((res) => {
+        if (s.closedWith !== null) return res(s);
+        finish = res;
+        ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "authtest", replica: true }));
+        setTimeout(() => { if (finish) { const f = finish; finish = null; f(s); } }, 10_000);
+      }),
+    });
+  });
+  const staleSock = await openRaw(loAuth.cookie);
+  const loRes = await fetch(`${HTTP}/logout`, { method: "POST", headers: { cookie: loAuth.cookie } });
+  check("#342 Gate 4 setup: /logout succeeded", loRes.status === 200);
+  const staleJoin = await staleSock.sendJoin();
+  check("#342 Gate 4 (/ws → /logout → join): stale session refused and existing body stays open",
+    !snap(staleJoin) && staleJoin.closedWith === 4003 && loExisting.closedWith === null,
+    `closed=${staleJoin.closedWith} snap=${Boolean(snap(staleJoin))} existingClosed=${loExisting.closedWith}`);
+  const freshAuth = await auth(mint({ sub: "human:discord:9990001", name: "LogoutRace" }));
+  const ctrlSock = await openRaw(freshAuth.cookie);
+  const ctrlJoin = await ctrlSock.sendJoin();
+  check("#342 Gate 4 control: without logout, join succeeds and takes over existing body",
+    snap(ctrlJoin)?.you === "LogoutRace" && loExisting.closedWith === 4002,
+    `you=${snap(ctrlJoin)?.you} existingClosed=${loExisting.closedWith}`);
+
+  for (const s of [s1, s2, s3, s4, s5, t1, t2, t1b, s6, sN, fake, real, other, loExisting, staleJoin, ctrlJoin]) { try { s.ws.close(); } catch { /* closed */ } }
 } finally {
   await srv.close();
 }
