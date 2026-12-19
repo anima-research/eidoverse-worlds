@@ -1366,3 +1366,74 @@ test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & 
     worlds.delete(wname);
   }
 });
+
+test("Slice 1 live-MCPL regressions: stream/per-wake cooldown separation, server FPS & coalesce floor, monotonic margin, and renderMs accounting", async () => {
+  let t = 10_000;
+  const budget = createInferenceBudget(
+    { gpu: true, frameBudgetMsPerSec: 600, maxActiveStreams: 2, estStreamFrameMs: 40, minPerWakeCoalesceMs: 500 },
+    { now: () => t, workWindowMs: 5000 },
+  );
+  const { broker, world, donor } = setup({ cooldownMs: 2000, timeoutMs: 12_000, settleMarginMs: 2_000, now: () => t, queueMs: 5000, budget });
+
+  // 1) Stream lease: 2 fps frames bypass 2000ms on-demand cooldown, enforce lease format, reject >fps spam (429), and keep monotonic wait > 0
+  const lease = broker.startStream(world, "agent", { width: 320, height: 180, format: "jpeg", fps: 2 });
+  expect(lease.ok).toBe(true);
+  const s1 = broker.request(world, "agent", "first", "auto", {}, undefined, 2000, undefined, { width: 320, height: 180, format: "png", mode: "stream" });
+  expect(donor.messages.length).toBe(1);
+  expect(donor.messages[0].format).toBe("jpeg"); // lease format enforced over caller format
+  expect(donor.messages[0].wait).toBe(900); // waitMs=1500, margin=floor(1500*0.4)=600 -> 900
+  broker.receive(donor.c, { id: donor.messages[0].id, dataUrl: png, renderMs: 35 });
+  expect(await s1).toMatchObject({ ok: true });
+
+  // Too-fast stream pull (100ms < 425ms for 2 fps) -> 429 rate refusal
+  t += 100;
+  const sSpam = await broker.request(world, "agent", "first", "auto", {}, undefined, 2000, undefined, { width: 320, height: 180, format: "jpeg", mode: "stream" });
+  expect(sSpam).toMatchObject({ ok: false, status: 429 });
+
+  // Higher-priority on-demand immediately after a stream frame is NOT stalled by the stream's timestamp (no priority inversion)
+  const odAfterStream = broker.request(world, "agent", "first", "auto", {}, undefined, 3000);
+  const odStreamMsg = donor.messages.at(-1);
+  expect(odStreamMsg.id).not.toBe(donor.messages[0].id);
+  expect(odStreamMsg.wait).toBe(1500); // waitMs=2500, margin=1000 -> 1500 (strictly monotonic with waitMs=1500 -> 900)
+  broker.receive(donor.c, { id: odStreamMsg.id, dataUrl: png, renderMs: 35 });
+  expect(await odAfterStream).toMatchObject({ ok: true });
+
+  t += 400; // 500ms since s1 -> 2 fps admitted cleanly
+  const s2 = broker.request(world, "agent", "first", "auto", {}, undefined, 3500, undefined, { width: 320, height: 180, format: "jpeg", mode: "stream" });
+  const s2Msg = donor.messages.at(-1);
+  expect(s2Msg.wait).toBe(1800); // waitMs=3000, margin=1200 -> 1800 (strictly monotonic!)
+  broker.receive(donor.c, { id: s2Msg.id, dataUrl: png, renderMs: 35 });
+  expect(await s2).toMatchObject({ ok: true });
+  broker.stopStream(world, "agent");
+
+  // 2) Cold settle wait (3000ms elapsed, 40ms actual renderMs) must NOT falsely saturate 600ms/s GPU budget
+  t += 2500;
+  const od = broker.request(world, "agent", "first", "auto", {}, undefined, 10_000);
+  const odMsg = donor.messages.at(-1);
+  t += 3000;
+  broker.receive(donor.c, { id: odMsg.id, dataUrl: png, renderMs: 40 });
+  expect(await od).toMatchObject({ ok: true });
+  expect(budget.frameMsUsedPerSec(t)).toBeLessThan(100);
+
+  // 3) per-wake immediately after on-demand succeeds, honors custom coalesceMs (1000ms), and refuses caller bypass with coalesceMs=0
+  const pw1 = broker.request(world, "agent", "first", "auto", {}, undefined, 5000, undefined, { width: 320, height: 180, format: "jpeg", mode: "per-wake", coalesceMs: 1000 });
+  const pw1Msg = donor.messages.at(-1);
+  expect(pw1Msg.id).not.toBe(odMsg.id);
+  broker.receive(donor.c, { id: pw1Msg.id, dataUrl: png, renderMs: 30 });
+  expect(await pw1).toMatchObject({ ok: true });
+
+  t += 200; // Caller tries to bypass prior 1000ms window AND server 500ms floor with coalesceMs=0 -> 429
+  const pwBypass = await broker.request(world, "agent", "first", "auto", {}, undefined, 5000, undefined, { width: 320, height: 180, format: "jpeg", mode: "per-wake", coalesceMs: 0 });
+  expect(pwBypass).toMatchObject({ ok: false, status: 429 });
+
+  t += 900; // 1100ms total (> 1000ms custom coalesce, < 2000ms default) -> admitted!
+  const pw2 = broker.request(world, "agent", "first", "auto", {}, undefined, 5000, undefined, { width: 640, height: 360, format: "png", mode: "per-wake", coalesceMs: 0 });
+  const pw2Msg = donor.messages.at(-1);
+  expect(pw2Msg.id).not.toBe(pw1Msg.id);
+  broker.receive(donor.c, { id: pw2Msg.id, dataUrl: png, renderMs: 40 });
+  expect(await pw2).toMatchObject({ ok: true });
+
+  t += 200; // Even after coalesceMs=0 request, server minPerWakeCoalesceMs=500 floor holds -> 429
+  const pwFloor = await broker.request(world, "agent", "first", "auto", {}, undefined, 5000, undefined, { width: 640, height: 360, format: "png", mode: "per-wake", coalesceMs: 0 });
+  expect(pwFloor).toMatchObject({ ok: false, status: 429 });
+});

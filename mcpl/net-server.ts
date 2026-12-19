@@ -269,13 +269,18 @@ class Session {
         height_px: String(preset.height),
         format: preset.format,
         mode: "per-wake",
-        budget: "3500",
+        coalesce_ms: String(coalesceMs),
+        budget: "5000",
       });
       const r = await fetch(`${this.agent.httpBase}/screenshot?${qs.toString()}`, {
         headers: this.agent.readHeaders,
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(5000),
       });
-      if (!r.ok) return null;
+      if (!r.ok) {
+        const why = (await r.text().catch(() => "")).slice(0, 160).trim();
+        console.warn(`[${ts()}] [per-wake:${this.auth.id}] /screenshot returned ${r.status}${why ? `: ${why}` : ""}`);
+        return null;
+      }
       const b64 = Buffer.from(await r.arrayBuffer()).toString("base64");
       const ct = (r.headers.get("content-type") ?? "image/jpeg").split(";")[0]!.trim().toLowerCase();
       const mimeType = ct === "image/png" || ct === "image/webp" ? ct : "image/jpeg";
@@ -287,7 +292,8 @@ class Session {
         ? `[per-wake frame: ${w}x${h} ${mimeType}, clamped: ${reason}]`
         : `[per-wake frame: ${w}x${h} ${mimeType}]`;
       return { image: { type: "image", data: b64, mimeType }, note };
-    } catch {
+    } catch (e) {
+      console.warn(`[${ts()}] [per-wake:${this.auth.id}] /screenshot threw: ${(e as Error)?.message ?? e}`);
       return null;
     }
   }

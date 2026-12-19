@@ -581,8 +581,10 @@ const ROUTES: Route[] = [
       const format = (rawFmt || undefined) as ShotFormat | undefined;
       const rawMode = q.get("mode") ?? "";
       const mode = (rawMode === "per-wake" || rawMode === "stream" ? rawMode : "on-demand") as "on-demand" | "per-wake" | "stream";
+      const rawCoalesce = (q.get("coalesce_ms") ?? "").trim();
+      const coalesceMs = /^\d+$/.test(rawCoalesce) ? Number(rawCoalesce) : undefined;
       const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal,
-        { width, height, format, mode });
+        { width, height, format, mode, coalesceMs });
       if (!r.ok) return new Response(r.err, { status: r.status, headers: { "cache-control": "no-store",
         ...(r.retryAfter ? { "retry-after": String(r.retryAfter) } : {}) } });
       return new Response(r.bytes, { headers: {

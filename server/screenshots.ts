@@ -48,6 +48,7 @@ export type ShotOptions = {
   height?: number;
   format?: ShotFormat;
   mode?: "on-demand" | "per-wake" | "stream";
+  coalesceMs?: number;
 };
 export type ShotResult =
   | {
@@ -72,7 +73,7 @@ type Pending = {
   target: Client;
   world: World;
   gen?: number;
-  finish: (r: ShotResult) => void;
+  finish: (r: ShotResult, reportedRenderMs?: number) => void;
   engine: string;
   scene: string;
   requestedWidth: number;
@@ -249,6 +250,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     dropLogged.set(c, { at: t, unlogged: 0 });
   }
   const last = new WeakMap<Client, number>();
+  const lastOnDemand = new WeakMap<Client, number>();
   const travelling = new Map<string, { at: number; arrived: Promise<boolean> }>();
   const sent = new WeakMap<Client, { at: number; to: string }>();
   const pinnedSeen = new Map<string, number>();
@@ -347,19 +349,24 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
         stopStream(world, follow);
         return fail(`stream vision is disabled by the owner of world "${world.name}" (on-demand screenshots remain available)`, 403);
       }
-      const lease = budget.touchStreamLease(world.name, follow);
-      if (!lease) {
-        return fail(`stream mode requires an active stream lease via POST /inference/stream/start`, 403);
+      const adm = budget.admitStreamFrame(world.name, follow);
+      if (!adm.ok) {
+        return fail(adm.reason, adm.code === "no-lease" ? 403 : 429);
       }
-      // Enforce leased dimensions ceiling on every stream frame
+      const lease = adm.lease;
+      // Enforce leased dimensions ceiling and format on every stream frame
       opts = {
         ...opts,
         width: opts.width ? Math.min(opts.width, lease.width) : lease.width,
         height: opts.height ? Math.min(opts.height, lease.height) : lease.height,
-        format: (opts.format ?? lease.format) as ShotFormat,
+        format: lease.format as ShotFormat,
       };
     } else if (opts.mode === "per-wake") {
-      const normPw = normalizeVisionPreset({ width: opts.width, height: opts.height, format: opts.format }, { width: 960, height: 540, format: "jpeg" });
+      const normPw = normalizeVisionPreset(
+        { width: opts.width, height: opts.height, format: opts.format, coalesceMs: opts.coalesceMs },
+        { width: 960, height: 540, format: "jpeg", coalesceMs: 2000 },
+        { allowCoalesce: true },
+      );
       const adm = budget.admitPerWake(`${world.name}\0${follow}`, normPw);
       if (!adm.ok) return fail(adm.reason, 429);
     }
@@ -453,7 +460,12 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     if (signal?.aborted) return goneAway();
     const fail = (err: string, status: number): ShotResult => ({ ok: false, err, status });
     const prio = opts.mode === "stream" ? 4 : opts.mode === "per-wake" ? 3 : 2;
-    const free = (myPrio: number, olderThan: number) => pending.size >= maxPending ? undefined : candidatesIn(world, engine, target).find(c => now() - (last.get(c) ?? -Infinity) >= cooldownMs
+    // Stream frames are rate-governed by the active StreamLease fps + budget admission; per-wake frames are
+    // coalesced per agent by budget.admitPerWake. Both are still strictly non-overlapping on each renderer via `pending`.
+    // On-demand cooldown tracks `lastOnDemand` separately so lower-priority stream/per-wake frames never stall interactive on-demand shots.
+    const modeCooldownMs = opts.mode === "stream" || opts.mode === "per-wake" ? 0 : cooldownMs;
+    const free = (myPrio: number, olderThan: number) => pending.size >= maxPending ? undefined : candidatesIn(world, engine, target).find(c =>
+      (modeCooldownMs === 0 || now() - (lastOnDemand.get(c) ?? -Infinity) >= modeCooldownMs)
       && ![...pending.values()].some(p => p.renderer === c) && (c.ws.getBufferedAmount?.() ?? 0) < 256_000
       && !waiting.some(t => t.world === world && eligible(c, t.engine) && (t.priority < myPrio || (t.priority === myPrio && t.seq < olderThan))));
     const busy = (): ShotResult => ({ ok: false, err: "renderers busy; retry in a few seconds", status: 429, retryAfter: 2 });
@@ -470,7 +482,8 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       if (waiting.filter((t) => t.world === world).length >= maxQueued || waiting.length >= maxQueuedTotal) return busy();
       const ticket = { world, engine, priority: prio, seq: ++waitSeq };
       waiting.push(ticket);
-      const queueUntil = Math.min(now() + queueMs, deadline - Math.min(timeoutMs, 3_000));
+      const captureReserve = Math.min(timeoutMs, 3_000, Math.floor(Math.max(0, deadline - now()) * 0.5));
+      const queueUntil = Math.min(now() + queueMs, deadline - captureReserve);
       try {
         for (;;) {
           if (now() >= queueUntil) return busy();
@@ -514,6 +527,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     const id = `capture-${randomUUID()}`;
     const startedAt = now();
     last.set(chosen, startedAt);
+    if ((opts.mode ?? "on-demand") === "on-demand") lastOnDemand.set(chosen, startedAt);
     return new Promise(resolve => {
       const renderer = chosen;
       const timer = setTimeout(() => {
@@ -529,19 +543,33 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
         deliveredTargetW: sendW, deliveredTargetH: sendH,
         clamped: clamp.clamped, clampReasons: clamp.reasons,
         startedAt,
-        finish(r) {
+        finish(r, reportedRenderMs) {
           if (!pending.delete(id)) return;
           clearTimeout(timer);
-          budget.recordWorkMs(Math.max(0, now() - startedAt), "vision");
+          const elapsed = Math.max(0, now() - startedAt);
+          if (r.ok) {
+            // Prefer renderer-measured draw+readback time so HTTP model-download settle waits never masquerade as GPU saturation.
+            // Floor at 1ms when measured; cap un-instrumented renderers at 1000ms so slow software renderers still trip budget.
+            const workMs = typeof reportedRenderMs === "number" && Number.isFinite(reportedRenderMs) && reportedRenderMs >= 0
+              ? Math.max(1, Math.min(reportedRenderMs, elapsed))
+              : Math.min(elapsed, 1000);
+            budget.recordWorkMs(workMs, "vision");
+          } else if (r.status === 502 || r.status === 504) {
+            // Record bounded fallback cost for timeouts/invalid-frame failures so failing loops still trip budget protection.
+            budget.recordWorkMs(Math.min(elapsed, 250), "vision");
+          }
           resolve(r);
         },
       };
       pending.set(id, p);
       try {
+        // Continuous monotonic margin: equals settleMarginMs for normal budgets (>= 2.5x margin) while staying
+        // proportional for short stream/per-wake budgets so `wait` is never clamped to 0 (which breaks client waitPrepare).
+        const margin = Math.min(settleMarginMs, Math.floor(waitMs * 0.4));
         renderer.ws.send(JSON.stringify({
           type: "capture", id, follow, view, width: sendW, height: sendH,
           ...(sendFmt !== "png" ? { format: sendFmt } : {}),
-          wait: Math.max(0, waitMs - settleMarginMs),
+          wait: Math.max(0, waitMs - margin),
           ...(Object.keys(frame).length ? { frame } : {}),
           ...(at ? { at } : {}),
         }));
@@ -551,7 +579,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       }
     });
   }
-  function receive(c: Client, msg: { id?: unknown; dataUrl?: unknown; error?: unknown }) {
+  function receive(c: Client, msg: { id?: unknown; dataUrl?: unknown; error?: unknown; renderMs?: unknown }) {
     if (!c.trustedRenderer || !(c.renderer || c.capture)) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)}, which is not a renderer — dropped`);
     const p = typeof msg.id === "string" ? pending.get(msg.id) : undefined;
     if (!p) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)} for an expired or unknown screenshot — dropped`);
@@ -571,6 +599,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     if (!p.clamped && p.explicitSize && (img.width !== p.requestedWidth || img.height !== p.requestedHeight)) {
       clampReasons.push(`renderer delivered ${img.width}x${img.height}`);
     }
+    const reportedRenderMs = typeof msg.renderMs === "number" && Number.isFinite(msg.renderMs) && msg.renderMs >= 0 ? msg.renderMs : undefined;
     p.finish({
       ok: true,
       png: img.bytes,
@@ -584,7 +613,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       clampReasons,
       engine: p.engine,
       scene: p.scene,
-    });
+    }, reportedRenderMs);
   }
   /** PRE-WARM: a body that can ask for screenshots (an agent) arrived in `world`. If no renderer serves it, send a roamer
    *  now, so the world is loaded by the time the first screenshot is asked. Fire-and-forget; idempotent per world. */

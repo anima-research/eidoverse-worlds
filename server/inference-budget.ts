@@ -43,13 +43,15 @@ export interface HostBudgetConfig {
   allowSoftwareStream: boolean;
   /** Total VRAM budget reserved across loaded workers (MB). */
   vramMb: number;
-  /** Aggregate render/inference wall-time budget per rolling 1-second window (ms/s). */
+  /** Aggregate render/inference wall-time budget normalized to ms/s over the rolling smoothing window. */
   frameBudgetMsPerSec: number;
   /** Hard per-frame dimension ceilings. */
   maxWidth: number;
   maxHeight: number;
   /** Hard per-stream fps ceiling. */
   maxStreamFps: number;
+  /** Server-side minimum per-wake coalescing interval (ms); callers cannot request below this floor. */
+  minPerWakeCoalesceMs: number;
   /** Maximum simultaneous active vision streams across all agents. */
   maxActiveStreams: number;
   /** Estimated render cost (ms) per 640x360 stream frame (scaled by pixel count for admission accounting). */
@@ -73,6 +75,7 @@ export interface StreamLease {
   estMsPerSec: number;
   startedAt: number;
   lastSeenAt: number;
+  lastFrameAt: number | null;
 }
 
 export interface ScheduledJob<T> {
@@ -85,6 +88,7 @@ export interface ScheduledJob<T> {
 }
 
 const MAX_TRACKED_AGENTS = 1024;
+const MAX_WORK_SAMPLES = 4096;
 const BASE_STREAM_PIXELS = 640 * 360;
 
 const DEFAULT_CONFIG: HostBudgetConfig = {
@@ -96,6 +100,7 @@ const DEFAULT_CONFIG: HostBudgetConfig = {
   maxWidth: DEFAULT_HOST_VISION_BUDGET.maxWidth,
   maxHeight: DEFAULT_HOST_VISION_BUDGET.maxHeight,
   maxStreamFps: DEFAULT_HOST_VISION_BUDGET.maxStreamFps,
+  minPerWakeCoalesceMs: 500,
   maxActiveStreams: 4,
   estStreamFrameMs: 40,
   streamLeaseTtlMs: 30_000,
@@ -130,12 +135,12 @@ function capMapSize<K, V>(m: Map<K, V>, max: number) {
 
 export function createInferenceBudget(
   initial: Partial<HostBudgetConfig> = {},
-  { now = () => performance.now() }: { now?: () => number } = {},
+  { now = () => performance.now(), workWindowMs = 5000 }: { now?: () => number; workWindowMs?: number } = {},
 ) {
   let cfg: HostBudgetConfig = { ...DEFAULT_CONFIG, ...initial };
   const workers = new Map<string, WorkerRegistration>();
   const streams = new Map<string, StreamLease>();
-  const lastWakeByAgent = new Map<string, number>();
+  const lastWakeByAgent = new Map<string, { at: number; until: number }>();
   const workSamples: { at: number; ms: number; consumer: InferenceConsumer }[] = [];
 
   // Priority scheduler state with per-agent round-robin fairness within each tier
@@ -145,9 +150,10 @@ export function createInferenceBudget(
   let nextSeq = 0;
   let serveClock = 0;
 
+  const windowMs = Number.isFinite(workWindowMs) && workWindowMs >= 1000 ? workWindowMs : 5000;
   function pruneWork(t: number) {
-    const cutoff = t - 1000;
-    while (workSamples.length && workSamples[0]!.at < cutoff) workSamples.shift();
+    const cutoff = t - windowMs;
+    while (workSamples.length && workSamples[0]!.at <= cutoff) workSamples.shift();
   }
 
   function pruneExpiredStreams(t = now()): StreamLease[] {
@@ -161,11 +167,17 @@ export function createInferenceBudget(
     return expired;
   }
 
+  /** Sum of sample overlaps with [t - windowMs, t], normalized to ms/s (intentional sum for shared GPU contention). */
   function frameMsUsedPerSec(t = now()): number {
     pruneWork(t);
+    const cutoff = t - windowMs;
     let total = 0;
-    for (const s of workSamples) total += s.ms;
-    return Math.round(total * 10) / 10;
+    for (const s of workSamples) {
+      const start = Math.max(cutoff, s.at - s.ms);
+      const end = Math.min(t, s.at);
+      if (end > start) total += end - start;
+    }
+    return Math.round((total / (windowMs / 1000)) * 10) / 10;
   }
 
   function recordWorkMs(ms: number, consumer: InferenceConsumer = "vision"): void {
@@ -173,6 +185,9 @@ export function createInferenceBudget(
     const t = now();
     pruneWork(t);
     workSamples.push({ at: t, ms, consumer });
+    if (workSamples.length > MAX_WORK_SAMPLES) {
+      workSamples.splice(0, workSamples.length - MAX_WORK_SAMPLES);
+    }
   }
 
   function reservedVramMb(): number {
@@ -238,16 +253,18 @@ export function createInferenceBudget(
     return clampVisionToBudget(req, visionBudgetFor(opts.workerCap), { mode: opts.mode ?? "on-demand" });
   }
 
-  /** Admission control for `per-wake` mode (coalescing window + frame-ms headroom; §2.3). */
+  /** Admission control for `per-wake` mode (server-floored coalescing window + frame-ms headroom; §2.3). */
   function admitPerWake(
     agentKey: string,
     req: { width: number; height: number; format: string; coalesceMs?: number },
     workerCap?: { gpu?: boolean; maxWidth?: number; maxHeight?: number; maxFps?: number },
   ): { ok: true; clamp: ReturnType<typeof clampVisionToBudget> } | { ok: false; code: "coalesced" | "busy"; reason: string } {
     const t = now();
-    const coalesceMs = req.coalesceMs ?? 2000;
-    const prev = lastWakeByAgent.get(agentKey) ?? -Infinity;
-    if (coalesceMs > 0 && t - prev < coalesceMs) {
+    const minFloor = Math.max(0, Number.isFinite(cfg.minPerWakeCoalesceMs) ? cfg.minPerWakeCoalesceMs : 500);
+    const reqCoalesce = typeof req.coalesceMs === "number" && Number.isFinite(req.coalesceMs) && req.coalesceMs >= 0 ? req.coalesceMs : 2000;
+    const coalesceMs = Math.max(minFloor, reqCoalesce);
+    const prev = lastWakeByAgent.get(agentKey);
+    if (prev && (t < prev.until || (coalesceMs > 0 && t - prev.at < coalesceMs))) {
       return { ok: false, code: "coalesced", reason: `per-wake frame coalesced within ${coalesceMs} ms window` };
     }
     const used = frameMsUsedPerSec(t) + reservedStreamMsPerSec(t);
@@ -257,7 +274,7 @@ export function createInferenceBudget(
     const clamp = clampVision(req, { mode: "per-wake", workerCap });
     if (!clamp.ok) return { ok: false, code: "busy", reason: clamp.reason };
     lastWakeByAgent.delete(agentKey);
-    lastWakeByAgent.set(agentKey, t);
+    lastWakeByAgent.set(agentKey, { at: t, until: t + coalesceMs });
     capMapSize(lastWakeByAgent, MAX_TRACKED_AGENTS);
     return { ok: true, clamp };
   }
@@ -299,9 +316,10 @@ export function createInferenceBudget(
       estMsPerSec,
       startedAt: existing?.startedAt ?? t,
       lastSeenAt: t,
+      lastFrameAt: existing?.lastFrameAt ?? null,
     };
     streams.set(key, lease);
-    return { ok: true, lease, clamp };
+    return { ok: true, lease: { ...lease }, clamp };
   }
 
   function getStreamLease(world: string, agentId: string): StreamLease | null {
@@ -318,6 +336,28 @@ export function createInferenceBudget(
     if (!s) return null;
     s.lastSeenAt = t;
     return { ...s };
+  }
+
+  /** Admit one stream frame against the active lease's FPS ceiling and host GPU budget. */
+  function admitStreamFrame(
+    world: string,
+    agentId: string,
+  ): { ok: true; lease: StreamLease } | { ok: false; code: "no-lease" | "rate" | "busy"; reason: string } {
+    const t = now();
+    pruneExpiredStreams(t);
+    const s = streams.get(streamLeaseKey(world, agentId));
+    if (!s) return { ok: false, code: "no-lease", reason: "stream mode requires an active stream lease via POST /inference/stream/start" };
+    s.lastSeenAt = t;
+    const minIntervalMs = Math.max(50, Math.floor((1000 / Math.max(0.1, s.fps)) * 0.85));
+    if (s.lastFrameAt !== null && t - s.lastFrameAt < minIntervalMs) {
+      return { ok: false, code: "rate", reason: `stream frame rate exceeds leased ${s.fps} fps ceiling` };
+    }
+    const used = frameMsUsedPerSec(t);
+    if (used >= cfg.frameBudgetMsPerSec) {
+      return { ok: false, code: "busy", reason: `host GPU frame budget saturated (${used}/${cfg.frameBudgetMsPerSec} ms/s); retry later` };
+    }
+    s.lastFrameAt = t;
+    return { ok: true, lease: { ...s } };
   }
 
   function releaseStream(world: string, agentId: string): boolean {
@@ -474,6 +514,7 @@ export function createInferenceBudget(
     clampVision,
     admitPerWake,
     admitStream,
+    admitStreamFrame,
     getStreamLease,
     touchStreamLease,
     releaseStream,

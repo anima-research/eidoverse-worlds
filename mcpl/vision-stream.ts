@@ -133,6 +133,7 @@ export class VisionStreamController {
     const { width, height, format, fps } = this.lease;
     const intervalMs = Math.max(66, Math.round(1000 / Math.max(0.1, fps)));
     try {
+      const reqBudget = Math.min(6000, Math.max(3500, intervalMs * 2));
       const qs = new URLSearchParams({
         world,
         follow,
@@ -142,11 +143,11 @@ export class VisionStreamController {
         height_px: String(height),
         format,
         mode: "stream",
-        budget: String(Math.min(5000, Math.max(2000, intervalMs * 2))),
+        budget: String(reqBudget),
       });
       const r = await this.fetchImpl(`${httpBase}/screenshot?${qs.toString()}`, {
         headers: readHeaders,
-        signal: AbortSignal.timeout(Math.min(5500, Math.max(2500, intervalMs * 2))),
+        signal: AbortSignal.timeout(reqBudget + 500),
       });
       if (!this.active || myGen !== this.gen) return;
       if (r.status === 401 || r.status === 403 || r.status === 404) {
