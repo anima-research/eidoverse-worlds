@@ -175,7 +175,7 @@ try {
   // ── vr-a: Settings › Style › VR panel opacity. Default 1: the quad is opaque, in the opaque pass ──
   const vrA = async (v) => ev(async (v) => {
     const D = await import('./lib/xr/domquad.js');
-    const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR panel opacity');
+    const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR opacity');
     const input = row?.querySelector('input[type=range]');
     if (!input) return { found: false, desktopLabel: [...document.querySelectorAll('#sec-style .row .nm')].map((n) => n.textContent) };
     const before = input.value;
@@ -481,7 +481,7 @@ try {
       let mk = 0, mn = -1; for (const [k, n] of hist) if (n > mn) { mk = k; mn = n; }
       const backPx = Array.from(t2.getImageData(2, 2, 1, 1).data).slice(0, 3);
       // the dial on the quad shows the value the quad is at: readout text, and the thumb where HTMLMesh draws it
-      const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR panel opacity');
+      const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR opacity');
       const inp = row?.querySelector('input[type=range]'), readout = inp?.nextElementSibling?.textContent ?? null, value = inp?.value;
       const tq = D.domQuadTexture('settings'); tq.paused = false; tq.update();
       const qc = tq.image.getContext('2d'), er = tq.dom.getBoundingClientRect(), sc = tq.image.width / er.width;

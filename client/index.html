@@ -2182,13 +2182,15 @@ body.edit-workspace :is(#micbtn, #earbtn, #xrbtn):hover { background: var(--e-ho
 .edit-vbtn:hover { background: rgb(255 255 255 / .08); color: #fff; }
 .edit-seat { width: 40px; flex: none; align-self: center; height: 22px; box-sizing: border-box; border-right: 1px solid var(--e-line, #2f2f35); margin-right: 4px; }   /* the corner: ∃ + glyphs; width = fitSeat (edit/layout.js) */
 body.edit-workspace .edit-tools { z-index: 26; border-radius: 0; border-right: 1px solid var(--e-line); background: var(--e-bg0); }   /* under the dock (28): the rail is behind the wrench, never over it */
-/* build-mode wrench keeps the same size as the dock wrench; filled icon + --attn tint + 2px edge bar signal active mode */
+/* build-mode wrench keeps the same size as the dock wrench; filled icon + amber exit-sign box + 2px edge bar make leaving Build unmistakable */
 body.edit-workspace #dock.horizontal button[data-toggles="edit"] { margin-top: 11px; margin-left: 0; }
 body.edit-workspace #dock.horizontal button[data-toggles="edit"]::after {
   left: 5px; right: 5px; top: -6px; bottom: auto; width: auto; height: 1px;
 }
 body.edit-workspace #dock button[data-toggles="edit"].on {
-  color: var(--attn); background: none; box-shadow: none;
+  color: var(--attn);
+  background: color-mix(in srgb, var(--attn) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--attn) 65%, transparent);
 }
 body.edit-workspace #dock button[data-toggles="edit"].on::before { display: block; background: var(--attn); }
 /* a row's context menu (edit/fieldpanels.js contextMenu) */
@@ -2217,7 +2219,6 @@ body.edit-workspace #trayzone { right: calc(var(--edit-right-w, 0px) + 10px); bo
 body.edit-workspace #hintbar { left: calc(var(--edit-left-edge, 0px) + (100vw - var(--edit-left-edge, 0px) - var(--edit-right-w, 0px)) / 2); }
 /* ---- build mode: the look, for the workspace's own chrome (DESIGN-SPEC 2026-09-30; tokens: the --e-* block above) */
 body.edit-workspace .edit-strip { background: var(--e-bg0); border-color: var(--e-line); }
-body.edit-workspace .edit-top { border-bottom: 1px solid color-mix(in srgb, var(--attn) 38%, var(--e-line)); }
 body.edit-workspace .edit-col { background: var(--e-bg0); border-left-color: var(--e-line); border-right-color: var(--e-line); }
 body.edit-workspace .edit-split:hover { background: var(--e-line); }
 /* tool rail: every glyph the same grey; active = press + an accent glyph; key hints faint in the corner */

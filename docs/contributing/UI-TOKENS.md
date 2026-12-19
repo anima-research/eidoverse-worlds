@@ -20,7 +20,7 @@ Build mode stays colour-neutral so builders can judge lighting and materials acc
 
 - **Surface colour:** Play's deep teal (`rgb(5 20 20)`) drained to ~5% chroma cool slate (`--e-bg0: #141818`, `--e-bg1: #1b2020`, `--e-bg2: #232929`, `--e-well: #101414`, `--e-line: #2c3434`) — mirrored verbatim in `client/lib/edit/theme.js` (`edittheme-test.ts` enforces parity and ≥ 4.5:1 WCAG contrast).
 - **Shared family resemblance:** Same `--font`, `--fs-sm`, `--r-md`, row grid, and mint accent (`--e-accent: #76d4b7`).
-- **Mode signal:** Active filled `--attn` amber wrench + 2px `--attn` dock edge bar + subtle amber bottom edge on `.edit-top`.
+- **Mode signal:** Active filled `--attn` amber wrench in an amber exit-sign box + 2px `--attn` dock edge bar in Build mode (plain wrench with no box in Play mode).
 
 ## 3. Menu & Copy Conventions
 

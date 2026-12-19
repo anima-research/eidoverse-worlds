@@ -110,8 +110,8 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
 
   // the two opacity dials: the desktop one says it is the desktop's, and VR has its own
   const DIALS = [
-    { label: 'Desktop panel opacity', key: '--panel-a', start: '0.9', min: '0.3', max: '1', drag: '0.5', set: style.setPanelAlpha, code: 0.66, emits: true, follows: true },
-    { label: 'VR panel opacity', key: '--xr-panel-a', start: '1', min: '0.6', max: '1', drag: '0.6', set: style.setXrPanelAlpha, code: 0.7, emits: true, follows: true, clamp: [0.2, '0.6'] as const },
+    { label: 'Desktop opacity', key: '--panel-a', start: '0.9', min: '0.3', max: '1', drag: '0.5', set: style.setPanelAlpha, code: 0.66, emits: true, follows: true },
+    { label: 'VR opacity', key: '--xr-panel-a', start: '1', min: '0.6', max: '1', drag: '0.6', set: style.setXrPanelAlpha, code: 0.7, emits: true, follows: true, clamp: [0.2, '0.6'] as const },
   ];
   const dials = [...body.querySelectorAll('input[type=range]')] as HTMLInputElement[];
   const label = (el: Element) => el.closest('.row')?.querySelector('.nm')?.textContent ?? '';

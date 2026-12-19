@@ -164,13 +164,13 @@ export function initStylePanel() {
       });
       colorRows.push(row);
     }
-    const vis = sliderRow('Desktop panel opacity', {
+    const vis = sliderRow('Desktop opacity', {
       min: 0.3, max: 1, step: 0.02, value: panelAlpha(), vW: '34px',
       hint: 'Desktop panel transparency. Lower lets the world show through.',
       fmt: (v) => Number(v).toFixed(2),
       onInput: (v) => { setPanelAlpha(v); return v; },
     });
-    const xrVis = sliderRow('VR panel opacity', {
+    const xrVis = sliderRow('VR opacity', {
       min: XR_PANEL_A_RANGE[0], max: XR_PANEL_A_RANGE[1], step: 0.02, value: xrPanelAlphaToken(), vW: '34px',
       hint: 'Headset panel opacity (1 is solid).',
       fmt: (v) => Number(v).toFixed(2),
