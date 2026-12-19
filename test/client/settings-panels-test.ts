@@ -283,6 +283,25 @@ console.log('BODY — "never allow" on a refused try folds its row at once, even
   check('never allow folds the row at once', inOpen().join() === 'guests' && tries.querySelector('details [data-try="u-pest"]') !== null, tries.innerHTML);
   delete stub.replies.consent; }
 
+console.log('BODY — distance guard (#559): local toggle persists without wire traffic, reads back on fresh load, and syncs via lantern action');
+{ const body = await openSection('body'); await tick();
+  const dgMod = await import('../../client/lib/player/distanceguard.js');
+  const { get: getAction } = await import('../../client/lib/ui/actions.js');
+  const dgCb = body.querySelector('[data-distance-guard]') as HTMLInputElement;
+  const reqBefore = since(0, 'sendRequest').length;
+  check('distance guard checkbox renders off by default', !!dgCb && dgCb.checked === false && dgMod.distanceGuard() === false);
+  dgCb.checked = true; dgCb.dispatchEvent(new Event('change')); await tick();
+  check('toggling distance guard on persists locally with zero wire traffic',
+    dgMod.distanceGuard() === true && localStorage.getItem('ew-distance-guard') === '1' && since(0, 'sendRequest').length === reqBefore,
+    { on: dgMod.distanceGuard(), ls: localStorage.getItem('ew-distance-guard'), reqs: since(0, 'sendRequest').length - reqBefore });
+  const freshDg = await import('../../client/lib/player/distanceguard.js?reload=1');
+  check('fresh module load restores persisted ew-distance-guard=1', freshDg.distanceGuard() === true);
+  const act = getAction('consent:distance-guard');
+  check('lantern action consent:distance-guard toggles off, syncs checkbox, and persists 0',
+    !!act && (act.run(), dgMod.distanceGuard() === false && dgCb.checked === false && localStorage.getItem('ew-distance-guard') === '0'),
+    { found: !!act, on: dgMod.distanceGuard(), checked: dgCb.checked, ls: localStorage.getItem('ew-distance-guard') });
+}
+
 // ============================================================ profile: presence
 console.log('PROFILE — presence dispatch reaches setPresence; the dock dot repaints on presence:me');
 { const frame = profile.initProfile();
