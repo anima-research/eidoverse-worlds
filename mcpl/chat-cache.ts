@@ -15,7 +15,7 @@ import { writePrivate } from "../server/fsutil.ts";
 export type CachedSay = { seq: number; ts: number; who: string; text: string };
 
 const MAX_PER_WORLD = 2000;
-const FLUSH_DEBOUNCE_MS = 1000;
+const FLUSH_DEBOUNCE_MS = 100;
 const SAFE_ACTOR_RE = /^[A-Za-z0-9_.-]{1,128}$/;
 
 const validKey = (worldId: string | null | undefined, actorId: string | null | undefined): worldId is string =>
@@ -288,7 +288,18 @@ export class ChatCache {
       }
     } finally {
       this.asyncFlushing = false;
+      for (const st of this.actors.values()) {
+        if (st.needsRewrite || st.pending.length) { this.scheduleFlush(); break; }
+      }
     }
+  }
+
+  /** Flush pending lines for a single actor immediately (e.g. on session close). */
+  flushActor(actorId: string | null | undefined): boolean {
+    if (!this.dirPath || !actorId) return true;
+    const st = this.actors.get(actorId);
+    if (!st || (!st.needsRewrite && !st.pending.length)) return true;
+    return this.flushActorSync(actorId, st);
   }
 
   private flushActorSync(actorId: string, st: ActorState): boolean {

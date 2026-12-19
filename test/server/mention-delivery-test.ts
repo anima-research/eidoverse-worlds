@@ -189,7 +189,14 @@ try {
   // restart server + door against the same worlds & chat-cache/, rejoin visitor, and assert redacted say is purged
   // from both catch_up({since: 0}) and disk while sibling non-redacted Visit 1 say survives.
   writeFileSync(tokenPath, JSON.stringify(registry));
+  const cacheDir = join(h.SCRATCH, "chat-cache");
   for (const host of hosts.splice(0)) { try { host.ws.close(); } catch { } }
+  // Wait for the door to flush per-actor .jsonl before terminating (on Windows, SIGTERM is a hard TerminateProcess).
+  await until("door chat-cache flushed before restart", () => {
+    try {
+      return readdirSync(cacheDir).some((f) => f.endsWith(".jsonl") && readFileSync(join(cacheDir, f), "utf8").includes("history-name-marker"));
+    } catch { return false; }
+  }, { ms: 4000 });
   startedDoor.proc.kill("SIGTERM");
   h.seq.kill("SIGTERM");
   await Promise.all([startedDoor.proc.exited, h.seq.exited]);
@@ -232,7 +239,6 @@ try {
     host.init().then(resolve, reject);
   });
   const afterRedact = JSON.stringify((await visitor2.tool("catch_up", { since: 0 }))?.content ?? []);
-  const cacheDir = join(h.SCRATCH, "chat-cache");
   const diskText = readdirSync(cacheDir).filter((f) => f.endsWith(".jsonl")).map((f) => readFileSync(join(cacheDir, f), "utf8")).join("\n");
   check("#546 offline redaction scrubs redacted say from door cache on rejoin (snapshot.redactedSays ×1000) while keeping unredacted Visit 1 says",
     !afterRedact.includes("history-name-marker") && !diskText.includes("history-name-marker")
