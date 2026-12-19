@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync, existsSync, writeFileSync, renameSync, rmSync } from "node:fs";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -19,6 +20,7 @@ import {
   CAP, capabilityMatches, MCPL_ADVERTISEMENT, FEATURE_SETS,
 } from "./declaration.ts";
 import { WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
+import { ChatCache } from "./chat-cache.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
@@ -49,6 +51,8 @@ function readTokens(): Record<string, Auth> {
 
 const STATE_PATH = process.env.MCPL_STATE ?? fileURLToPath(new URL("./state.json", import.meta.url));
 const STATE_TMP = STATE_PATH + ".tmp";
+const CHAT_CACHE_DIR = process.env.MCPL_CHAT_DIR ?? join(dirname(STATE_PATH), "chat-cache");
+const chatCache = new ChatCache(CHAT_CACHE_DIR);
 try { rmSync(STATE_TMP, { force: true }); } catch (e) { console.error("[mcpl] stale state tmp not removable:", (e as Error).message); }
 const _state: Record<string, unknown> = (() => {
   try { if (existsSync(STATE_PATH)) return JSON.parse(readFileSync(STATE_PATH, "utf8")); } catch { }
@@ -81,6 +85,7 @@ function persistState() {
 // ordered. SIGKILL mid-write is still possible: the boot sweep above recovers it.
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.on(sig, () => {
+    chatCache.flush();
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     process.exit(0);
   });
@@ -190,6 +195,7 @@ class Session {
       url: process.env.WORLD_URL ?? DEFAULT_WORLD_URL,
       resolveRelative: false,
       agentToken: this.agentToken,
+      chatCache,
     });
     if (this.hostStalled) a.setHostStalled(true);
     return a;
@@ -258,6 +264,7 @@ class Session {
     this.seenTimer = undefined;
     this.typing.stop();
     this.stream.stop("abort");
+    chatCache.flushActor(this.agent.actorId);
     this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
     if (this.mediaServer) {

@@ -507,10 +507,13 @@ function chatWindowFor(w: World, c: Client) {
   return { recentChat: [], chatTotal: floor === null ? (w.state.chatTotal ?? 0) : w.log.readableSays(floor, c.actorId ?? null), floored: floor !== null };
 }
 function buildSnapshot(w: World, c: Client) {
+    const redactedSays = w.log?.redactedSaySeqs?.() ?? [];
     return {
       type: "snapshot",
       briefing: joinBriefing(),
       you: c.id,
+      ...(c.anonymous ? { guest: true } : {}),
+      ...(redactedSays.length ? { redactedSays } : {}),
       ...(c.account && !c.tokenVerified ? { renameAfter: (directoryFor(WORLDS_DIR).entry(c.actorId ?? "")?.renamedAt ?? 0) + RENAME_COOLDOWN_MS, renameCooldownDays: RENAME_COOLDOWN_MS / 86400000 } : {}),
       ...(c.renameRefused ? { renameRefused: c.renameRefused } : {}),
       ...(c.sub ? { yourSub: c.sub } : {}),

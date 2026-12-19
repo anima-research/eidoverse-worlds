@@ -944,6 +944,13 @@ async function onSnapshot(msg) {
     toast(`you're appearing as “${msg.you}”`, 'info', 8000);
   } else if (msg.renameRefused) { CONFIG.name = msg.you; localStorage.setItem('ew-name', msg.you);
     try { const u = new URL(location.href); if (u.searchParams.has('name')) { u.searchParams.set('name', msg.you); history.replaceState(null, '', u); } } catch { } }
+  const nextWorldId = typeof msg.world === 'string' ? msg.world : null;
+  const nextActorId = !msg.guest && typeof msg.actor === 'string' ? msg.actor : null;
+  const scopeSwitched = (onSnapshot._worldId !== undefined && onSnapshot._worldId !== nextWorldId)
+    || (onSnapshot._actorId !== undefined && onSnapshot._actorId !== nextActorId);
+  onSnapshot._worldId = nextWorldId;
+  onSnapshot._actorId = nextActorId;
+  if (scopeSwitched) lastSeq = -1;
   const rejoin = lastSeq >= 0;
   if (rejoin) void resyncChatAfter(lastSeq);
   if (typeof msg.throughSeq === 'number' && msg.throughSeq > lastSeq) lastSeq = msg.throughSeq;
@@ -988,6 +995,9 @@ async function onSnapshot(msg) {
   rememberWorld();
   forgetEmptyWorld();
 
+  if (nextWorldId && Array.isArray(msg.redactedSays) && msg.redactedSays.length) {
+    bus.emit('redacted-says', { worldId: nextWorldId, seqs: msg.redactedSays });
+  }
   const rc = msg.chat?.recentChat ?? [];
   noteHistoryContext({
     total: msg.chat?.chatTotal ?? null,
@@ -995,6 +1005,8 @@ async function onSnapshot(msg) {
     shown: rc.length,
     spanMs: rc.length > 1 ? rc[rc.length - 1].ts - rc[0].ts : null,
     rejoin,
+    worldId: nextWorldId,
+    actorId: nextActorId,
   });
 
   const initialPending = pending(P.FAR);
