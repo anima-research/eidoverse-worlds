@@ -7,6 +7,7 @@
  * to the agent's own keeper token (`Authorization: Bearer <token>`).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { bearerOf } from "../server/caller.ts";
 import {
   DEFAULT_HOST_VISION_BUDGET,
   DEFAULT_VISION_SETTINGS,
@@ -114,13 +115,6 @@ function readJsonBody(req: IncomingMessage): Promise<{ ok: true; body: unknown }
     });
     req.on("error", () => finish({ ok: false, status: 400, error: "request read failed" }));
   });
-}
-
-function bearerTokenOf(req: IncomingMessage): string | null {
-  const h = req.headers.authorization;
-  if (typeof h !== "string") return null;
-  const m = /^Bearer\s+(\S+)$/i.exec(h.trim());
-  return m ? m[1]! : null;
 }
 
 const KEEPER_VISION_HTML = `<!doctype html>
@@ -252,8 +246,16 @@ export function handleVisionHttp(
     res.end(JSON.stringify(body));
   };
 
-  // Strict keeper authentication: Authorization: Bearer <agent-token> only (never query strings).
-  const token = bearerTokenOf(req);
+  // Strict keeper authentication: Authorization: Bearer <agent-token> only (never query strings),
+  // parsed through server/caller.ts's single bearerOf() helper.
+  const token = bearerOf({
+    headers: {
+      get: (k: string) => {
+        const v = req.headers[k.toLowerCase()];
+        return typeof v === "string" ? v : null;
+      },
+    },
+  } as unknown as Request);
   if (!token) {
     json(401, { error: "keeper authentication required (Authorization: Bearer <agent-token>)" });
     return true;

@@ -1077,3 +1077,56 @@ test("Slice 1c Part 1: stream admission, visible camera-light broadcasts, world-
   wt = 80_000; wd.tick({ commons: 1 });
   expect(wd.status()).toMatchObject({ ok: true, alerts: [] });
 });
+
+// ---- Slice 1c Part 2: pluggable animation worker (targets + audio -> 15 Hz pose.xr) + Gemini Live lab dry-run ----
+test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr under shared Tier-5 budget across look_at, reach, gesture, and audio", async () => {
+  const { IkEasingAnimWorker, createAnimLoop } = await import("../../mcpl/anim-worker.ts");
+  const { sanePose } = await import("../../server/posecheck.ts");
+  const { dispatchDirectorCall } = await import("../labs/gemini-live-lab.ts");
+
+  const budget = createInferenceBudget({ gpu: true, maxConcurrentJobs: 1 });
+  const worker = new IkEasingAnimWorker();
+  expect(worker.backend).toBe("ik-easing");
+
+  // Director calls: look_at, reach (far point clamped to arm envelope), gesture (wave, point, open_hands, nod), audio RMS
+  expect(dispatchDirectorCall(worker, "look_at", { x: 2, y: 1.7, z: 2 })).toMatchObject({ ok: true });
+  expect(dispatchDirectorCall(worker, "reach", { hand: "left", x: 10, y: 5, z: 10 })).toMatchObject({ ok: true });
+  expect(dispatchDirectorCall(worker, "gesture", { name: "wave", hand: "right" })).toMatchObject({ ok: true });
+  worker.feedAudioRms(0.6);
+
+  const emitted: any[] = [];
+  for (let i = 0; i < 15; i++) {
+    const xr = await budget.schedule({
+      consumer: "animation",
+      tier: "animation",
+      agentId: "tycho",
+      run: async () => worker.step({ pos: [0, 0, 0], yaw: 0 }, 1 / 15),
+    });
+    const cleaned = sanePose({ p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle", xr }) as any;
+    expect(cleaned).not.toBeNull();
+    expect(cleaned?.xr?.h).toHaveLength(4);
+    expect(cleaned?.xr?.l).toHaveLength(7);
+    expect(cleaned?.xr?.r).toHaveLength(7);
+    expect(cleaned?.xr?.c).toHaveLength(4);
+    // Clamped inside arm envelope (<= 0.78 m from shoulder [0.19, 1.38, 0])
+    const lx = cleaned!.xr!.l![0]! - 0.19, ly = cleaned!.xr!.l![1]! - 1.38, lz = cleaned!.xr!.l![2]!;
+    expect(Math.hypot(lx, ly, lz)).toBeLessThanOrEqual(0.8);
+    emitted.push(cleaned!.xr);
+  }
+  expect(emitted).toHaveLength(15);
+
+  // Verify live 15 Hz anim loop schedules ticks and stops cleanly
+  const loopFrames: any[] = [];
+  const loop = createAnimLoop(worker, {
+    hz: 20,
+    agentId: "tycho",
+    getBody: () => ({ pos: [0, 0, 0], yaw: 0 }),
+    onPoseXr: (xr) => loopFrames.push(xr),
+    schedule: (j) => budget.schedule(j),
+  });
+  loop.start();
+  await Bun.sleep(130);
+  loop.stop();
+  expect(loopFrames.length).toBeGreaterThanOrEqual(2);
+  expect(loop.isRunning).toBe(false);
+});
