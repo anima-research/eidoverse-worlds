@@ -775,7 +775,22 @@ input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%
    right-aligned label column (6–10rem; --row-label-col overrides) + stretched control cell against
    one clean centre line. .row-note spans full width for explanatory notes. */
 .row.wide { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; font-size: var(--fs-sm); }
+.row.wide.has-revert { grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr) 20px; }
+.row-revert {
+  width: 20px; height: 20px; flex: none; padding: 0; border: none; border-radius: 4px;
+  background: none; color: var(--brand); font-size: 13px; line-height: 1;
+  display: grid; place-items: center; cursor: pointer; opacity: .82;
+}
+.row-revert:hover { opacity: 1; background: var(--hov); color: var(--fg); }
+.row-revert.clean { visibility: hidden; pointer-events: none; }
+.tab-reset-foot {
+  display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 7px;
+  border-top: 1px solid var(--edge);
+}
+.tab-reset-btn { font-size: var(--fs-xs); padding: 3px 9px; }
+.tab-reset-btn:disabled { opacity: .38; cursor: default; }
 .row.wide > .nm { width: auto; max-width: none; overflow: visible; text-align: right; color: var(--fg); line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+.row.wide > label.nm { cursor: pointer; }
 /* selects stay compact and start-aligned; the CONTROL CELL stretches so a slider
    or meter inside fills the row */
 .row.wide > select, .row.wide .ctl > select { max-width: 12rem; justify-self: start; }
@@ -1025,7 +1040,13 @@ body.read-only-inspect canvas { cursor: pointer; }
   padding: 7px 10px; font-size: var(--fs-sm); max-width: 100%;
   border-left: 3px solid var(--dim); white-space: pre-wrap; word-break: break-word;
   animation: toastin .18s ease-out; pointer-events: auto;
+  display: flex; align-items: center; gap: 8px;
 }
+.toast-act {
+  flex: none; padding: 2px 8px; font-size: var(--fs-xs); border-radius: 4px;
+  border: 1px solid var(--edge-hi); background: var(--well); color: var(--brand); cursor: pointer;
+}
+.toast-act:hover { background: var(--hov); color: var(--fg); }
 .toast.err  { border-left-color: var(--err); color: var(--err); }
 .toast.warn { border-left-color: var(--warn); color: var(--warn); }
 .toast.info { border-left-color: var(--accent); color: var(--fg); }
@@ -1242,33 +1263,34 @@ body.arranging #dock .dock-grip { display: grid; }
 #dock button.on::before {
   content: ''; position: absolute; border-radius: 2px;
   background: var(--brand); opacity: .9;
-  /* default (rail welded left / floating top-left): bar on the RIGHT edge */
-  top: 7px; bottom: 7px; right: -3px; width: 1.5px;   /* a smidge thinner than 2 (live, 09-04) */
+  /* default (rail welded left / floating top-left): 2px bar on the RIGHT edge */
+  top: 7px; bottom: 7px; right: -3px; width: 2px;
 }
 #dock[data-edge="right"]  button.on::before { right: auto; left: -3px; }
-#dock[data-edge="top"]    button.on::before { top: auto; right: 7px; left: 7px; bottom: -3px; width: auto; height: 1.5px; }
-#dock[data-edge="bottom"] button.on::before { bottom: auto; right: 7px; left: 7px; top: -3px; width: auto; height: 1.5px; }
+#dock[data-edge="top"]    button.on::before { top: auto; right: 7px; left: 7px; bottom: -3px; width: auto; height: 2px; }
+#dock[data-edge="bottom"] button.on::before { bottom: auto; right: 7px; left: 7px; top: -3px; width: auto; height: 2px; }
 #dock button.on:hover {
   color: color-mix(in srgb, var(--brand) 45%, white);
   background: color-mix(in srgb, var(--brand) 10%, var(--hov));
 }
-/* two weights per button: line at rest, fill when on (live, 09-04).
-   Exception: the Build wrench keeps ONE outline stroke and ONE size in play and build mode alike. */
+/* two weights per button: line at rest, fill when on (live, 09-04) — Build wrench follows the same rule (filled = active). */
 #dock button:not(.dock-grip) svg.ico-line + svg { display: none; }
 #dock button:not(.dock-grip).on svg.ico-line { display: none; }
 #dock button:not(.dock-grip).on svg.ico-line + svg { display: inline; }
-#dock button[data-toggles="edit"].on svg.ico-line { display: inline; }
-#dock button[data-toggles="edit"].on svg.ico-line + svg { display: none; }
-/* Build mode sits in its own demarcated square at the bottom bookend of the dock (opposite ∃ at top). */
+/* Build mode sits at the bottom bookend of the dock (opposite ∃ at top), set apart by a 1px hairline divider (no play-mode box). */
 #dock button[data-toggles="edit"] {
-  box-sizing: border-box;
-  margin-top: 6px;
-  border: 1px solid var(--edge-hi);
-  border-radius: 7px;
-  background: rgb(255 255 255 / .03);
+  position: relative;
+  margin-top: 11px;
 }
-#dock.horizontal button[data-toggles="edit"] { margin-top: 0; margin-left: 6px; }
-#dock button[data-toggles="edit"].on { color: var(--attn); border-color: color-mix(in srgb, var(--attn) 55%, transparent); }
+#dock button[data-toggles="edit"]::after {
+  content: ''; position: absolute; left: 5px; right: 5px; top: -6px;
+  height: 1px; background: var(--edge); pointer-events: none;
+}
+#dock.horizontal button[data-toggles="edit"] { margin-top: 0; margin-left: 11px; }
+#dock.horizontal button[data-toggles="edit"]::after {
+  left: -6px; right: auto; top: 5px; bottom: 5px; width: 1px; height: auto;
+}
+#dock button[data-toggles="edit"].on { color: var(--attn); }
 #dock button[data-toggles="edit"].on::before { background: var(--attn); }
 #dock button[hidden] { display: none; }
 /* keybtn: buttons that mirror physical KEYS read as key-caps — a darker well,
@@ -2092,10 +2114,13 @@ body.edit-workspace :is(#micbtn, #earbtn, #xrbtn):hover { background: var(--e-ho
 .edit-vbtn:hover { background: rgb(255 255 255 / .08); color: #fff; }
 .edit-seat { width: 40px; flex: none; align-self: center; height: 22px; box-sizing: border-box; border-right: 1px solid var(--e-line, #2f2f35); margin-right: 4px; }   /* the corner: ∃ + glyphs; width = fitSeat (edit/layout.js) */
 body.edit-workspace .edit-tools { z-index: 26; border-radius: 0; border-right: 1px solid rgb(255 255 255 / .08); background: #1a1a1c; }   /* under the dock (28): the rail is behind the wrench, never over it */
-/* build-mode wrench keeps the same size and outline stroke as the dock wrench; tint + edge bar signal active mode */
+/* build-mode wrench keeps the same size as the dock wrench; filled icon + --attn tint + 2px edge bar signal active mode */
+body.edit-workspace #dock.horizontal button[data-toggles="edit"] { margin-top: 11px; margin-left: 0; }
+body.edit-workspace #dock.horizontal button[data-toggles="edit"]::after {
+  left: 5px; right: 5px; top: -6px; bottom: auto; width: auto; height: 1px;
+}
 body.edit-workspace #dock button[data-toggles="edit"].on {
   color: var(--attn); background: none; box-shadow: none;
-  border-color: color-mix(in srgb, var(--attn) 55%, transparent);
 }
 body.edit-workspace #dock button[data-toggles="edit"].on::before { display: block; background: var(--attn); }
 /* a row's context menu (edit/fieldpanels.js contextMenu) */

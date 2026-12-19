@@ -3,10 +3,11 @@ import { chooseCenter } from '../edit/confirmcenter.js';   // the house question
 import { clampEarmuffs, SPEECH_DEFAULTS } from '../../../shared/speech.js';
 
 const KEY = 'eido.audio.prefs';
-const DEFAULTS = { recvVoice: false, volVoices: 1, volWorld: 1, volTts: 1, sttConsent: null,
+export const AUDIO_DEFAULTS = Object.freeze({ recvVoice: false, volVoices: 1, volWorld: 1, volTts: 1, sttConsent: null,
   micFloor: 0.12,
   pttMode: false,
-  earmuffs: null };
+  earmuffs: null });
+const DEFAULTS = AUDIO_DEFAULTS;
 
 // a stored false without sttAnswered is from before #386, when a dismissal was saved as false too: not an answer
 const answered = (p) => (p.sttConsent === false && !p.sttAnswered ? { ...p, sttConsent: null } : p);

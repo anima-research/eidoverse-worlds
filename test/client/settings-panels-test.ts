@@ -65,9 +65,20 @@ const openSection = async (id: string) => { (document.getElementById(`sec-${id}-
 
 // ============================================================ style: every swatch and dial
 console.log('STYLE — every swatch and dial repaints its token, persists it, survives a re-apply; reset clears them all');
-{ style.initStylePanel();
+{ // Pre-populate inline documentElement.style as index.html's pre-paint script does on reload (Carbon MUST #1)
+  localStorage.setItem('ew-style-tokens', JSON.stringify({ '--panel-a': '0.55' }));
+  document.documentElement.style.setProperty('--panel-a', '0.55');
+  style.initStylePanel();
   const body = await openSection('style');
   const SHEET: Record<string, string> = { '--panel-rgb': '20 24 28', '--brand': '#aabbcc', '--attn': '#ff5533', '--fg': '#eeeeee', '--panel-a': '.9', '--xr-panel-a': '1' };
+  const preDial = [...body.querySelectorAll('input[type=range]')][0] as HTMLInputElement;
+  const preRev = preDial.closest('.row')!.querySelector('.row-revert') as HTMLButtonElement;
+  check('reload with pre-painted inline override still recognizes sheet default and lights ↺ (MUST #1)',
+    computed('--panel-a') === '0.55' && !preRev.classList.contains('clean'), `${computed('--panel-a')} clean=${preRev.classList.contains('clean')}`);
+  preRev.click();
+  check('clicking ↺ after pre-painted reload returns to sheet default and clears ↺ cleanly (no stuck loop)',
+    computed('--panel-a') === SHEET['--panel-a'] && preRev.classList.contains('clean') && Object.keys(tokens()).length === 0,
+    `${computed('--panel-a')} clean=${preRev.classList.contains('clean')} ${JSON.stringify(tokens())}`);
   const inline = () => Object.fromEntries(Array.from({ length: root().length }, (_, i) => root().item(i)).map((k) => [k, root().getPropertyValue(k)]));
   // the key a control wrote is read off :root, not off its own emit, so a swatch that forgets to emit still has a row
   const wrote = (before: Record<string, string>) => Object.keys(inline()).filter((k) => before[k] !== root().getPropertyValue(k));
@@ -124,12 +135,63 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
   }
   survives('--panel-a');
 
-  (body.querySelector('button') as HTMLElement).click();   // reset to defaults
+  // Godot-style per-field ↺ + right-click Reset to default + per-tab Reset with Undo toast (#552 R4)
+  {
+    const tabBtn = body.querySelector('.tab-reset-btn') as HTMLButtonElement;
+    check('Reset this tab button exists and is enabled when style fields differ from default', !!tabBtn && !tabBtn.disabled);
+    const dial0Row = dials[0]!.closest('.row') as HTMLElement;
+    const dial0Rev = dial0Row.querySelector('.row-revert') as HTMLButtonElement;
+    const dial1Row = dials[1]!.closest('.row') as HTMLElement;
+    const dial1Rev = dial1Row.querySelector('.row-revert') as HTMLButtonElement;
+    await Promise.resolve();
+    check('modified desktop panel opacity shows its per-field ↺ button', !!dial0Rev && !dial0Rev.classList.contains('clean') && dial0Rev.tabIndex === 0);
+    // Per-field ↺ resets ONLY desktop panel opacity, leaving VR panel opacity modified
+    dial0Rev.click();
+    check('per-field ↺ reverts desktop panel opacity to default and hides ↺', computed('--panel-a') === SHEET['--panel-a'] && dial0Rev.classList.contains('clean') && dial0Rev.tabIndex === -1);
+    check('per-field ↺ leaves sibling VR panel opacity untouched', computed('--xr-panel-a') !== SHEET['--xr-panel-a']);
+    // Right-click on a clean field does NOT open context menu; on a modified field opens "Reset to default"
+    dial0Row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    check('right-click on an unmodified field opens no Reset context menu', !document.querySelector('.sp-ctx'));
+    dial1Row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    const ctxBtn = document.querySelector('.sp-ctx .sp-ctx-item') as HTMLButtonElement;
+    check('right-click on a modified field opens "Reset to default"', !!ctxBtn && /Reset to default/i.test(ctxBtn.textContent ?? ''));
+    ctxBtn?.click();
+    check('clicking right-click "Reset to default" reverts VR panel opacity', computed('--xr-panel-a') === SHEET['--xr-panel-a'] && dial1Rev.classList.contains('clean'));
+    // Re-modify both dials so Reset this tab + Undo toast can prove full round-trip
+    style.setPanelAlpha(0.5); style.setXrPanelAlpha(0.7);
+    await Promise.resolve();
+  }
+
+  const tabResetBtn = body.querySelector('.tab-reset-btn') as HTMLButtonElement;
+  tabResetBtn.click();   // Reset this tab (with Undo toast)
   const all = [...swatchKeys, ...DIALS.map((d) => d.key)];
   const left = all.filter((k) => computed(k) !== SHEET[k]);
   check('reset clears every live token back to the sheet', left.length === 0, left.map((k) => `${k}=${computed(k)}`).join(' '));
   check('reset empties the store', Object.keys(tokens()).length === 0, JSON.stringify(tokens()));
   check('reset repaints every dial from the sheet', DIALS.every((d, i) => dials[i]!.value === d.start), dials.map((x) => x.value).join(' '));
+  check('Reset this tab disables once all fields are at default', tabResetBtn.disabled === true);
+  // Undo toast restores pre-reset values cleanly — even after switching tabs — and subsequent edit invalidates Undo (MUST #3, SHOULD #4)
+  const namesRow = body.querySelector('#style-always-names') as HTMLElement;
+  const namesCb = namesRow.querySelector('input[type=checkbox]') as HTMLInputElement;
+  check('checkbox row uses <div> wrapper (not <label>) so clean gutter clicks never toggle it (MUST #2)', namesRow.tagName === 'DIV');
+  const wasChecked = namesCb.checked;
+  namesRow.click();
+  check('clicking empty row gutter does not toggle the checkbox (MUST #2)', namesCb.checked === wasChecked);
+  const undoBtn = document.querySelector('#toasts .toast-act') as HTMLButtonElement;
+  check('Reset this tab shows an Undo toast button', !!undoBtn && undoBtn.textContent === 'Undo');
+  await openSection('style');   // re-open tab before Undo (simulating tab switch, MUST #3)
+  undoBtn?.click();
+  check('clicking Undo after tab re-open restores pre-reset style dials and re-enables Reset this tab', computed('--panel-a') === '0.5' && computed('--xr-panel-a') === '0.7' && !tabResetBtn.disabled, `${computed('--panel-a')} ${computed('--xr-panel-a')}`);
+  // Edit after Reset invalidates Undo so newer edits are never clobbered (SHOULD #4)
+  document.querySelector('#toasts')?.replaceChildren();
+  tabResetBtn.click();
+  const undoBtn2 = document.querySelector('#toasts .toast-act') as HTMLButtonElement;
+  check('second Reset this tab shows a fresh Undo button', !!undoBtn2 && !undoBtn2.disabled);
+  dials[0]!.value = '0.42'; fire(dials[0]!, 'input');
+  undoBtn2?.click();
+  check('subsequent edit invalidates Undo toast so newer edit (0.42) is preserved (SHOULD #4)', computed('--panel-a') === '0.42', computed('--panel-a'));
+  tabResetBtn.click();
+  document.querySelector('#toasts')?.replaceChildren();
 }
 
 // ============================================================ video rows
@@ -151,6 +213,7 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
     check('its reload title names the renderer\'s own override (?webgl=1 / ?webgpu=1), not ?msaa= (G2-050)', t.includes('?webgl=1 or ?webgpu=1') && !t.includes('msaa'), t); }
   renderer.value = 'auto'; fire(renderer, 'change');
   check('auto removes the key', localStorage.getItem(stub.PREF_BACKEND) === null);
+  check('reverting renderer back to boot value clears the reload chip (SHOULD #5)', !row(renderer).querySelector('button.reload'));
   check('force WebGPU is greyed on a machine without WebGPU (stub: WEBGPU_POSSIBLE=false)', (renderer.querySelector('option[value=webgpu]') as HTMLOptionElement).disabled);
 
   console.log('VIDEO — render scale reaches the governor and repaints the label');

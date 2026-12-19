@@ -90,7 +90,7 @@ async function paintScripts(body) {
   body.querySelectorAll('button[data-s]').forEach((b) => { b.onclick = () => act('set', { id: b.dataset.id, component: b.dataset.s, value: { paused: b.dataset.p === '1' }, merge: true }, `${b.dataset.p === '1' ? 'pause' : 'resume'} ${b.dataset.id}`, () => paintScripts(body)); });
 }
 const rowHtml = (label, ctl, { title = '', cls = '', tag = 'label' } = {}) =>
-  `<${tag} class="row wide${cls ? ` ${cls}` : ''}"${title ? ` title="${esc(title)}"` : ''}><span class="nm"${title ? ` title="${esc(title)}"` : ''}>${label}</span><span class="ctl">${ctl}</span></${tag}>`;
+  `<${tag} class="row wide${cls ? ` ${cls}` : ''}"${title ? ` title="${esc(title)}"` : ''}><span class="nm"${title ? ` title="${esc(title)}"` : ''}>${label}</span> <span class="ctl">${ctl}</span></${tag}>`;
 
 export const mayDebug = () => isOwner() || has('build') || has('inspect');
 export const mayManageWorld = () => isOwner() || has('editWorld') || has('grantRoles') || R.MOD_POWERS.some(has);

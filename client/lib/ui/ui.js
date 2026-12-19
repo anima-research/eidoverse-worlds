@@ -20,8 +20,9 @@ export const el = {
 
 const liveToasts = new Map();
 
-export function toast(message, kind = 'info', ttl = kind === 'err' ? 9000 : 5000) {
-  const key = `${kind}:${message}`;
+let toastActionSeq = 0;
+export function toast(message, kind = 'info', ttl = kind === 'err' ? 9000 : 5000, action = null) {
+  const key = action ? `${kind}:${message}:act:${++toastActionSeq}` : `${kind}:${message}`;
   const existing = liveToasts.get(key);
   if (existing) {
     existing.n++;
@@ -37,10 +38,25 @@ export function toast(message, kind = 'info', ttl = kind === 'err' ? 9000 : 5000
   const count = document.createElement('span');
   count.className = 'ctx';
   node.append(body, count);
+  if (action && typeof action.onClick === 'function') {
+    const act = document.createElement('button');
+    act.type = 'button';
+    act.className = 'toast-act';
+    act.textContent = action.label || 'Undo';
+    act.onclick = (e) => {
+      e.stopPropagation();
+      if (act.disabled) return;
+      act.disabled = true;
+      dismiss(key);
+      action.onClick();
+    };
+    node.append(act);
+  }
   node.onclick = () => dismiss(key);
   el.toasts.appendChild(node);
   liveToasts.set(key, { node, count, n: 1, timer: setTimeout(() => dismiss(key), ttl) });
   while (el.toasts.children.length > 5) el.toasts.removeChild(el.toasts.firstChild);
+  return { dismiss: () => dismiss(key) };
 }
 function dismiss(key) {
   const t = liveToasts.get(key);

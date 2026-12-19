@@ -1,6 +1,7 @@
 import { makeSection } from '../ui/ui.js';
 import { checkRow as kitCheckRow, sliderRow as kitSliderRow } from '../edit/rows.js';
-import { audioPrefs, setVolume, receivingVoice, setReceiveVoice,
+import { createResetGroup } from '../ui/settingsreset.js';
+import { AUDIO_DEFAULTS, audioPrefs, setVolume, volumeFor, receivingVoice, setReceiveVoice,
   sttConsented, setSttConsent, isHushed, setHush,
   micFloor, setMicFloor, pttMode, setPttMode,
   earmuffsRadius, setEarmuffsRadius } from './voiceconsent.js';
@@ -23,14 +24,14 @@ const ROWS = [
 ];
 
 function slider(cat, label, hint, value) {
-  const { row, input, out } = kitSliderRow(label, {
+  const res = kitSliderRow(label, {
     min: 0, max: 1, step: 0.05, value, hint,
     fmt: (v) => `${Math.round(v * 100)}%`,
     onInput: (v) => setVolume(cat, v),
   });
-  input.dataset.cat = cat;
-  out.dataset.out = cat;
-  return row;
+  res.input.dataset.cat = cat;
+  res.out.dataset.out = cat;
+  return res;
 }
 
 function checkRow(label, hint, checked, onChange) {
@@ -65,10 +66,10 @@ const pttHint = () => PTT_KEY + (gateUnavailable() || gateLookahead() === false
     'short.') + ' It does not control a synthesized voice.';
 const setHint = (row, hint) => {
   if (row.hasAttribute('title') && row.title !== hint) row.title = hint;
-  for (const el of row.querySelectorAll('[title]')) if (el.title !== hint) el.title = hint;
+  for (const el of row.querySelectorAll('[title]')) if (el.title !== hint && !el.classList.contains('row-revert')) el.title = hint;
 };
 
-function micFloorRow(onLook = () => {}) {
+function micFloorRow(onLook = () => {}, onChange = () => {}, onUserDrag = () => {}) {
   const row = document.createElement('div');
   row.className = 'row wide';
   const hint = floorHint();
@@ -88,6 +89,10 @@ function micFloorRow(onLook = () => {}) {
   const thr = row.querySelector('[data-thr]');
   let hot = roomHears(), lookAt = 0, bgNow = null;
   const micIsLive = micLive;
+  const paintThr = () => {
+    thr.style.left = `${Math.min(100, Math.max(0, (micFloor() / FS) * 100))}%`;
+    out.textContent = `${Math.round(micFloor() * 500)}%`;
+  };
   const paintLive = () => {
     const bg = hot ? LVL_LIVE : (!micIsLive() || muteReason()) ? LVL_DARK : LVL_WARM;
     if (bg !== bgNow) { bgNow = bg; lvl.style.background = bg; }
@@ -96,18 +101,17 @@ function micFloorRow(onLook = () => {}) {
   paintLive();
   const look = () => { const next = roomHears(); if (next !== hot) { hot = next; paintLive(); } };
   row._unsubs = [bus.on('audio:mic', paintLive), bus.on('audio:mute', paintLive),
-    bus.on('audio:micfloor', () => paintLive()),
+    bus.on('audio:micfloor', () => { paintThr(); paintLive(); onChange(); }),
     bus.on('mic:indicator', look)];
   bus.emit('mic:hears', hot);
-  const paintThr = () => {
-    thr.style.left = `${Math.min(100, Math.max(0, (micFloor() / FS) * 100))}%`;
-    out.textContent = `${Math.round(micFloor() * 500)}%`;
-  };
   paintThr();
+  row._paintThr = paintThr;
   const setFromX = (ev) => {
     const r = meter.getBoundingClientRect();
     setMicFloor(((ev.clientX - r.left) / r.width) * FS);
     paintThr();
+    onUserDrag();
+    onChange();
   };
   meter.onpointerdown = (ev) => { meter.setPointerCapture(ev.pointerId); setFromX(ev); };
   meter.onpointermove = (ev) => { if (meter.hasPointerCapture?.(ev.pointerId)) setFromX(ev); };
@@ -135,7 +139,7 @@ function micFloorRow(onLook = () => {}) {
 }
 
 let _body = null;
-const _sync = { mic: null, hear: null, connect: null };
+const _sync = { mic: null, hear: null, connect: null, reset: null };
 
 function syncRows() {
   if (!_body) return;
@@ -144,6 +148,7 @@ function syncRows() {
   if (_sync.mic) _sync.mic.checked = micLive();
   if (_sync.hear) _sync.hear.checked = receivingVoice() && !isHushed();
   if (_sync.connect) _sync.connect.checked = receivingVoice();
+  _sync.reset?.sync();
 }
 
 function paint(body) {
@@ -152,6 +157,8 @@ function paint(body) {
   if (!_body) return;
   const body_ = _body;
   body_.innerHTML = '';
+  const reset = createResetGroup('Audio');
+  _sync.reset = reset;
   const p = audioPrefs();
   const micRow = checkRow('microphone',
     'transmit your voice — the mic glyph beside the HUD is this same switch',
@@ -162,8 +169,18 @@ function paint(body) {
   _sync.mic = micRow.querySelector('input');
   body_.append(micRow);
   const pttRow = checkRow('push-to-talk', pttHint(), pttMode(), (on) => setPttMode(on));
+  const pttCb = pttRow.querySelector('input');
+  reset.bind(pttRow, { get: () => pttMode(), def: AUDIO_DEFAULTS.pttMode, set: (v) => setPttMode(!!v), repaint: () => { pttCb.checked = pttMode(); } });
   body_.append(pttRow);
-  const floorRow = micFloorRow(() => setHint(pttRow, pttHint()));
+  const floorRow = micFloorRow(() => setHint(pttRow, pttHint()), () => reset.sync(), () => reset.dropUndo());
+  reset.bind(floorRow, {
+    get: () => micFloor(),
+    def: AUDIO_DEFAULTS.micFloor,
+    eq: (a, b) => Math.abs(a - b) < 1e-3,
+    disabled: () => pttMode(),
+    set: (v) => setMicFloor(v),
+    repaint: () => floorRow._paintThr?.(),
+  });
   body_.append(floorRow);
   const dimFloor = () => {
     const off = pttMode();
@@ -171,7 +188,7 @@ function paint(body) {
     floorRow.style.pointerEvents = off ? 'none' : '';
   };
   dimFloor();
-  floorRow._unsubs.push(bus.on('audio:ptt', dimFloor));
+  floorRow._unsubs.push(bus.on('audio:ptt', () => { dimFloor(); pttCb.checked = pttMode(); reset.sync(); }));
 
   const hearRow = checkRow('hear voices',
     'peers and agent speech — the 🎧 glyph is this same switch',
@@ -182,17 +199,21 @@ function paint(body) {
   _sync.hear = hearRow.querySelector('input');
   body_.append(hearRow);
   {
-    let lastEar = earmuffsRadius() ?? 3;
+    const DEFAULT_EAR_M = 3;
+    let lastEar = earmuffsRadius() ?? DEFAULT_EAR_M;
     const { row: earRangeRow, input: earInput, out: earOut } = kitSliderRow('earmuffs range', {
       min: 0.5, max: 20, step: 0.5, value: lastEar, vW: '40px',
       hint: 'narrows your own hearing (voice and text) to this radius — never widens past what the world or room allows',
       fmt: (v) => `${Number(v).toFixed(1)} m`,
       onInput: (v) => { const next = setEarmuffsRadius(v); if (next != null) lastEar = next; return next ?? v; },
     });
+    let earCb = null;
     const syncEar = () => {
       const r = earmuffsRadius();
+      if (earCb) earCb.checked = r != null;
       earRangeRow.style.display = r == null ? 'none' : '';
       if (r != null) { lastEar = r; earInput.value = String(r); earOut.textContent = `${r.toFixed(1)} m`; }
+      reset.sync();
     };
     const earToggle = checkRow('earmuffs (narrow hearing)',
       'narrows your own hearing radius for both voice and text (VRChat-style) — never widens past what the world or audio volume allows',
@@ -200,14 +221,41 @@ function paint(body) {
         setEarmuffsRadius(on ? lastEar : null);
         syncEar();
       });
+    earCb = earToggle.querySelector('input');
+    reset.bind(earToggle, {
+      get: () => earmuffsRadius(),
+      def: AUDIO_DEFAULTS.earmuffs,
+      eq: (a, b) => (a == null) === (b == null),
+      set: (v) => { setEarmuffsRadius(v); syncEar(); },
+      repaint: syncEar,
+    });
+    reset.bind(earRangeRow, {
+      get: () => earmuffsRadius() ?? DEFAULT_EAR_M,
+      def: DEFAULT_EAR_M,
+      eq: (a, b) => earmuffsRadius() == null || Math.abs(a - b) < 1e-3,
+      set: (v) => { if (earmuffsRadius() != null) setEarmuffsRadius(v); syncEar(); },
+      repaint: syncEar,
+    });
     syncEar();
+    floorRow._unsubs.push(bus.on('audio:earmuffs', syncEar));
     body_.append(earToggle, earRangeRow);
   }
   const ttsHost = document.createElement('div');
+  const volDials = new Map();
   for (const [cat, label, hint] of ROWS) {
     if (cat === 'tts') body_.append(ttsHost);
-    body_.append(slider(cat, label, hint,
-      cat === 'world' ? p.volWorld : cat === 'tts' ? p.volTts : p.volVoices));
+    const defVol = cat === 'world' ? AUDIO_DEFAULTS.volWorld : cat === 'tts' ? AUDIO_DEFAULTS.volTts : AUDIO_DEFAULTS.volVoices;
+    const s = slider(cat, label, hint, cat === 'world' ? p.volWorld : cat === 'tts' ? p.volTts : p.volVoices);
+    const repaintVol = () => { const v = volumeFor(cat); s.input.value = String(v); s.out.textContent = `${Math.round(v * 100)}%`; };
+    volDials.set(cat, repaintVol);
+    reset.bind(s.row, {
+      get: () => volumeFor(cat),
+      def: defVol,
+      eq: (a, b) => Math.abs(a - b) < 1e-3,
+      set: (v) => setVolume(cat, v),
+      repaint: repaintVol,
+    });
+    body_.append(s.row);
   }
   {
     const row = checkRow('hear my own mic (monitor)',
@@ -231,9 +279,15 @@ function paint(body) {
     bus.on('voice-gate-unavailable', () => { row.style.display = ''; });
     body_.append(row);
   }
-  body_.append(checkRow('speech-to-text',
+  const sttRow = checkRow('speech-to-text',
     'sends your mic audio to your browser vendor’s cloud to transcribe',
-    sttConsented(), (on) => setSttConsent(on)));
+    sttConsented(), (on) => setSttConsent(on));
+  const sttCb = sttRow.querySelector('input');
+  // def: false writes an explicit no (sttAnswered: true) rather than re-prompting with the consent modal
+  reset.bind(sttRow, { get: () => sttConsented(), def: false, set: (v) => setSttConsent(!!v), repaint: () => { sttCb.checked = sttConsented(); } });
+  floorRow._unsubs.push(bus.on('audio:stt-consent', () => { sttCb.checked = sttConsented(); reset.sync(); }));
+  floorRow._unsubs.push(bus.on('audio:volume', (e) => { volDials.get(e?.cat)?.(); reset.sync(); }));
+  body_.append(sttRow);
   const connectRow = checkRow('connect to other people’s audio',
     'on: your machine holds one live connection to the server, which forwards each speaker nearby. ' +
     'Off: nothing is sent to you at all — saves bandwidth and CPU in busy ' +
@@ -241,9 +295,16 @@ function paint(body) {
     'volume down; this unplugs the wire.',
     receivingVoice(), (on) => { setReceiveVoice(on); if (on) setHush(false); });
   _sync.connect = connectRow.querySelector('input');
+  reset.bind(connectRow, {
+    get: () => receivingVoice(),
+    def: AUDIO_DEFAULTS.recvVoice,
+    set: (v) => { setReceiveVoice(!!v); if (v) setHush(false); },
+    repaint: syncRows,
+  });
   body_.append(connectRow);
 
   ttsSection(ttsHost, () => {});
+  body_.append(reset.footer());
 }
 
 export function initAudioPanel() {

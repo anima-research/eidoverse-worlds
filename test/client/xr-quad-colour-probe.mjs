@@ -512,11 +512,11 @@ try {
   const rs = await ev(async () => {
     const S = await import('./lib/ui/stylepanel.js'); S.setXrPanelAlpha(0.7);
     document.getElementById('sec-style-tab')?.click();
-    const b = [...document.querySelectorAll('#sec-style button')].find((x) => /reset to defaults/.test(x.textContent));
+    const b = [...document.querySelectorAll('#sec-style button')].find((x) => /reset this tab/i.test(x.textContent));
     b?.click();
     return { css: getComputedStyle(document.documentElement).getPropertyValue('--xr-panel-a').trim(), stored: localStorage.getItem('ew-style-tokens'), clicked: !!b };
   });
-  check('vr-a: "reset to defaults" returns VR panels to 1', rs.clicked && rs.css === '1' && !/xr-panel-a/.test(rs.stored ?? ''), JSON.stringify(rs));
+  check('vr-a: "Reset this tab" returns VR panels to 1', rs.clicked && rs.css === '1' && !/xr-panel-a/.test(rs.stored ?? ''), JSON.stringify(rs));
 
   }
   // the grade last, as it ran before 12-06: every row above reads the ungraded quad (setGrade({1, 1}) at the top)

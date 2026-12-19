@@ -89,17 +89,24 @@ export function sliderRow(labelText, {
   return { row, input, out };
 }
 
-/** A labelled checkbox row. get/set keep the state in the caller's table. */
+let rowIdSeq = 0;
+const nextRowId = () => `ew-row-${++rowIdSeq}`;
+
+/** A labelled checkbox row. Uses a <div> wrapper with <label for> on the text so a trailing
+ *  per-field ↺ button sits outside <label> and clean-gutter clicks never toggle the box. */
 export function checkRow(labelText, get, set, { className = 'row', hint = '', ariaLabel = '' } = {}) {
-  const wrap = mk('label', className === 'row' ? 'row wide' : className);
+  const wrap = mk('div', className === 'row' ? 'row wide' : className);
   if (hint) wrap.title = hint;
+  const id = nextRowId();
   const cb = mk('input');
   cb.type = 'checkbox';
+  cb.id = id;
   cb.checked = !!get();
   if (hint) cb.title = hint;
   if (ariaLabel) cb.setAttribute('aria-label', ariaLabel);
   cb.onchange = () => set(cb.checked, cb, wrap);
-  const nm = mk('span', 'nm');
+  const nm = mk('label', 'nm');
+  nm.htmlFor = id;
   nm.textContent = labelText;
   if (hint) nm.title = hint;
   const ctl = mk('span', 'ctl'); ctl.append(cb);
@@ -130,12 +137,15 @@ export function selectRow(labelText, options, value, onChange, { hint = '', aria
 
 /** A labelled colour swatch row matching the house .row.wide grid. Returns { row, input }. */
 export function colorRow(labelText, value, onInput, { hint = '' } = {}) {
-  const row = mk('label', 'row wide');
+  const row = mk('div', 'row wide');
   if (hint) row.title = hint;
-  const nm = mk('span', 'nm');
+  const id = nextRowId();
+  const nm = mk('label', 'nm');
+  nm.htmlFor = id;
   nm.textContent = labelText;
   const input = mk('input');
   input.type = 'color';
+  input.id = id;
   input.value = value;
   if (onInput) input.oninput = () => onInput(input.value, input, row);
   const ctl = mk('span', 'ctl'); ctl.append(input);
@@ -164,6 +174,12 @@ export function needsReload(row, title) {
     ctl.style.flexWrap = 'wrap';
     ctl.appendChild(b);
   }
+}
+
+/** Toggle the inline "reload" chip to match whether a setting still differs from its boot value. */
+export function syncReload(row, needed, title) {
+  if (needed) needsReload(row, title);
+  else row.querySelector('.reload')?.remove();
 }
 
 export function btn(labelText, fn, cssText = '') {
