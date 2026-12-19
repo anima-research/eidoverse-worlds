@@ -28,10 +28,10 @@ async function waitPrepare(remaining) {
   if (remaining > 0) await Promise.race([p, settleClock.pause(remaining)]);
   if (!done) throw new Error('the renderer is still loading this world — shaders still compiling; try again in a few seconds');
 }
-async function posePrepareCapture(eye, lookAt, remaining) {
+async function posePrepareCapture(eye, lookAt, remaining, capOpts) {
   poseCamera(eye, lookAt);
   await waitPrepare(remaining());
-  return captureFrom(eye, lookAt);
+  return captureFrom(eye, lookAt, capOpts);
 }
 function aimAt(p) {
   if (!p || !camera?.position) return false;
@@ -68,6 +68,9 @@ export async function capture(msg) {
     const root = r.avatar.root;
     const fwd = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y));
     const frame = normalizeShotFrame(msg.frame);
+    const capOpts = (msg.width || msg.height || msg.format)
+      ? { width: msg.width, height: msg.height, format: msg.format }
+      : null;
     let dataUrl;
     if (msg.at) {
       const obj = entities.get(msg.at);
@@ -82,16 +85,16 @@ export async function capture(msg) {
       from.normalize();
       const dist = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 1.1;
       const eye = center.clone().addScaledVector(from, dist).add(new THREE.Vector3(0, radius * 0.25, 0));
-      dataUrl = await posePrepareCapture(eye, center, remaining);
+      dataUrl = await posePrepareCapture(eye, center, remaining, capOpts);
     } else if (msg.view === 'third') {
       const dist = frame.dist ?? 3.4;
       const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 2.1, 0)).addScaledVector(fwd, -dist);
       const look = root.position.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(fwd, 4 * dist / 3.4);
-      dataUrl = await posePrepareCapture(eye, look, remaining);
+      dataUrl = await posePrepareCapture(eye, look, remaining, capOpts);
     } else if (msg.view === 'selfie') {
       const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 1.6, 0)).addScaledVector(fwd, frame.dist ?? 2.6);
       const look = root.position.clone().add(new THREE.Vector3(0, 1.25, 0));
-      dataUrl = await posePrepareCapture(eye, look, remaining);
+      dataUrl = await posePrepareCapture(eye, look, remaining, capOpts);
     } else {
       const head = r.avatar.headWorldPosition(_shotHead);
       const box = head ? null : r.avatar.visualBounds(_shotBox);
@@ -109,7 +112,7 @@ export async function capture(msg) {
         camera, ...fp,
         head: head ? [head.x, head.y, head.z] : null,
         setOwnVisible: (v) => { root.visible = v && was; },
-        render: captureFrame,
+        render: () => captureFrame(capOpts),
       });
     }
     return { dataUrl };

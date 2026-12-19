@@ -39,7 +39,8 @@ import { checkFile, checkScale, CheckRefused } from "./buildcheck-queue.ts";
 import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
 import { inspects, perceivedState } from "../shared/protocol/perceive.js";
 import { viewState } from "../shared/protocol/view.js";
-import { screenshots } from "./screenshots.ts";
+import { screenshots, type ShotFormat } from "./screenshots.ts";
+import { inferenceBudget } from "./inference-budget.ts";
 import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.ts";
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
 import { defsPayload, avatarDefs, animationDefs } from "./defs.ts";
@@ -544,11 +545,38 @@ const ROUTES: Route[] = [
       const frame = normalizeShotFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") });
       const budget = Number(q.get("budget"));
       const callerBudget = Number.isFinite(budget) && budget >= 1_000 && budget <= 600_000 ? budget : undefined;
-      const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal);
+      const rawW = q.get("width"), rawH = q.get("height"), rawFmt = (q.get("format") ?? "").toLowerCase();
+      const width = rawW != null && rawW !== "" && Number.isFinite(Number(rawW)) && Number(rawW) > 0 ? Number(rawW) : undefined;
+      const height = rawH != null && rawH !== "" && Number.isFinite(Number(rawH)) && Number(rawH) > 0 ? Number(rawH) : undefined;
+      if (rawFmt && !["png", "jpeg", "webp"].includes(rawFmt)) {
+        return new Response("format must be png, jpeg, or webp", { status: 400, headers: { "cache-control": "no-store" } });
+      }
+      const format = (rawFmt || undefined) as ShotFormat | undefined;
+      const rawMode = q.get("mode") ?? "";
+      const mode = (rawMode === "per-wake" || rawMode === "stream" ? rawMode : "on-demand") as "on-demand" | "per-wake" | "stream";
+      const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal,
+        { width, height, format, mode });
       if (!r.ok) return new Response(r.err, { status: r.status, headers: { "cache-control": "no-store",
         ...(r.retryAfter ? { "retry-after": String(r.retryAfter) } : {}) } });
-      return new Response(r.png, { headers: { "content-type": "image/png", "cache-control": "no-store",
-        "x-content-type-options": "nosniff", "x-eidoverse-renderer": r.engine, "x-eidoverse-scene": r.scene } });
+      return new Response(r.bytes, { headers: {
+        "content-type": r.mime, "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "x-eidoverse-renderer": r.engine,
+        "x-eidoverse-scene": r.scene,
+        "x-eidoverse-width": String(r.width),
+        "x-eidoverse-height": String(r.height),
+        "x-eidoverse-requested-width": String(r.requestedWidth),
+        "x-eidoverse-requested-height": String(r.requestedHeight),
+        "x-eidoverse-clamped": r.clamped ? "1" : "0",
+        ...(r.clampReasons.length ? { "x-eidoverse-clamp-reason": r.clampReasons.join(", ") } : {}),
+      } });
+    },
+  },
+  {
+    match: (u) => u.pathname === "/inference/budget",
+    handler: ({ req }) => {
+      if (!mayRead(req)) return unauthorized();
+      return j(inferenceBudget.snapshot(), 200);
     },
   },
   {

@@ -1,7 +1,9 @@
 // gate: runner=bun-test
 // the broker speaks `capture` here, and an agent is a body with an agent's enrolment (tokenVerified), never a declaration
 import { test, expect } from "bun:test";
-import { createScreenshotBroker, captureCapability, pngFromDataURL } from "../../server/screenshots.ts";
+import { createScreenshotBroker, captureCapability, pngFromDataURL, imageFromDataURL, pixelAxisOutprivileges } from "../../server/screenshots.ts";
+import { createInferenceBudget } from "../../server/inference-budget.ts";
+import { resolveVisionConfig, clampVisionToBudget, estimateVisionTokens, formatDeliveredSize } from "../../shared/vision.js";
 import type { World, Client } from "../../server/world.ts";
 import { WAIT_SCALE, pause } from "../gate/wait.ts";   // a wall-clock bound stretches with PROTOCOL_TIMEOUT_SCALE (bot #333 187, 218)
 import { withFakeClock } from "../harness/fake-clock.ts";
@@ -680,4 +682,188 @@ test("a client without trustedRenderer cannot serve screenshots, roam, claim cap
   time = 4_000; spares.push(join(lobby, "spare3", { renderer: true, roam: true, spectator: true, trustedRenderer: true })); broker.sweep();
   expect(sentTo("other")).toBe(toOther);
   await Bun.sleep(450);
+});
+
+// ---- Slice 1a: shared budget, priority scheduler, per-call resolution, pixel-axis parity, no bubbles ----
+test("Slice 1a: generalized browser vision capability, JPEG/WebP decoding, and per-call 16:9 + budget clamp", async () => {
+  const bCap = captureCapability({ version: 1, engine: "browser", scene: "world-fold", kind: "vision", gpu: true, vramMb: 512, maxWidth: 1280, maxHeight: 720, maxFps: 5, drawOnDemand: true });
+  expect(bCap).toMatchObject({ version: 1, engine: "browser", scene: "world-fold", kind: "vision", gpu: true, maxWidth: 1280, maxHeight: 720, drawOnDemand: true });
+  expect(captureCapability({ version: 1, engine: "browser", scene: "underwater-prototype" })).toBeUndefined();
+
+  // Minimal valid 2x3 JPEG (SOI + SOF0[2x3] + EOI) and 4x2 VP8L WebP
+  const jpgBytes = Buffer.from([
+    0xff, 0xd8,
+    0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00,
+    0xff, 0xd9,
+  ]);
+  const jpgUrl = "data:image/jpeg;base64," + jpgBytes.toString("base64");
+  expect(imageFromDataURL(jpgUrl)).toMatchObject({ mime: "image/jpeg", width: 2, height: 3 });
+  expect(imageFromDataURL("data:image/jpeg;base64," + Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64"))).toBeNull();
+
+  // VP8L lossless WebP encoding 4x2: width-1=3 (0x0003), height-1=1 (0x0001 << 14 = 0x4000) -> 0x00004003
+  const vp8l = Buffer.alloc(25);
+  vp8l.write("RIFF", 0, "ascii");
+  vp8l.writeUInt32LE(25 - 8, 4);
+  vp8l.write("WEBP", 8, "ascii");
+  vp8l.write("VP8L", 12, "ascii");
+  vp8l.writeUInt32LE(5, 16);
+  vp8l[20] = 0x2f;
+  vp8l.writeUInt32LE(0x00004003, 21);
+  const webpUrl = "data:image/webp;base64," + vp8l.toString("base64");
+  expect(imageFromDataURL(webpUrl)).toMatchObject({ mime: "image/webp", width: 4, height: 2 });
+
+  // Broker clamps requested 3840 width (auto-derived 16:9 -> 2160) down to renderer maxWidth=1280 (720) and reports honestly
+  const localBudget = createInferenceBudget({ maxWidth: 1920, maxHeight: 1080, gpu: true });
+  const { broker, world, donor } = setup({ budget: localBudget });
+  broker.configure(donor.c, bCap);
+  const req = broker.request(world, "agent", "first", "browser", {}, undefined, undefined, undefined, { width: 3840, format: "jpeg" });
+  const msg = donor.messages[0];
+  expect(msg).toMatchObject({ type: "capture", width: 1280, height: 720, format: "jpeg" });
+  broker.receive(donor.c, { id: msg.id, dataUrl: jpgUrl });
+  const res = await req;
+  expect(res).toMatchObject({
+    ok: true,
+    mime: "image/jpeg",
+    width: 2,
+    height: 3,
+    requestedWidth: 3840,
+    requestedHeight: 2160,
+    clamped: true,
+    engine: "browser",
+  });
+  expect((res as any).clampReasons.some((s: string) => s.includes("maxWidth=1280"))).toBe(true);
+});
+
+test("Slice 1a: shared 3-consumer GPU budget ledger, 5-tier priority scheduler, and per-agent fairness", async () => {
+  let t = 0;
+  const b = createInferenceBudget({ vramMb: 1000, frameBudgetMsPerSec: 200, maxActiveStreams: 2, estStreamFrameMs: 50, gpu: true, maxConcurrentJobs: 1 }, { now: () => t });
+  expect(b.registerWorker({ id: "w-vis", kind: "vision", engine: "browser", gpu: true, vramMb: 600 })).toMatchObject({ ok: true });
+  expect(b.registerWorker({ id: "w-voice", kind: "voice", engine: "whisper", gpu: true, vramMb: 300 })).toMatchObject({ ok: true });
+  expect(b.registerWorker({ id: "w-anim", kind: "animation", engine: "neural", gpu: true, vramMb: 200 })).toMatchObject({ ok: false });
+
+  // Priority ordering: voice (1) > on-demand (2) > per-wake (3) > stream (4) > animation (5)
+  const order: string[] = [];
+  let releaseBlocker!: () => void;
+  const blockerGate = new Promise<void>((r) => { releaseBlocker = r; });
+  const blocker = b.schedule({ consumer: "vision", tier: "vision:stream", agentId: "init", run: () => blockerGate });
+  const pAnim = b.schedule({ consumer: "animation", tier: "animation", agentId: "a1", run: async () => { order.push("anim"); } });
+  const pStream = b.schedule({ consumer: "vision", tier: "vision:stream", agentId: "a1", run: async () => { order.push("stream"); } });
+  const pWake = b.schedule({ consumer: "vision", tier: "vision:per-wake", agentId: "a1", run: async () => { order.push("wake"); } });
+  const pDemand = b.schedule({ consumer: "vision", tier: "vision:on-demand", agentId: "a1", run: async () => { order.push("demand"); } });
+  const pVoice = b.schedule({ consumer: "voice", tier: "voice", agentId: "a1", run: async () => { order.push("voice"); } });
+  releaseBlocker();
+  await Promise.all([blocker, pAnim, pStream, pWake, pDemand, pVoice]);
+  expect(order).toEqual(["voice", "demand", "wake", "stream", "anim"]);
+
+  // Per-agent round-robin fairness within the same tier: A submits 2 jobs, B submits 1 -> A1, B1, A2
+  const rrOrder: string[] = [];
+  let release2!: () => void;
+  const gate2 = new Promise<void>((r) => { release2 = r; });
+  const b2 = b.schedule({ consumer: "vision", tier: "vision:on-demand", agentId: "seed", run: () => gate2 });
+  const jA1 = b.schedule({ consumer: "vision", tier: "vision:per-wake", agentId: "alpha", run: async () => { rrOrder.push("A1"); } });
+  const jA2 = b.schedule({ consumer: "vision", tier: "vision:per-wake", agentId: "alpha", run: async () => { rrOrder.push("A2"); } });
+  const jB1 = b.schedule({ consumer: "vision", tier: "vision:per-wake", agentId: "beta", run: async () => { rrOrder.push("B1"); } });
+  release2();
+  await Promise.all([b2, jA1, jA2, jB1]);
+  expect(rrOrder).toEqual(["A1", "B1", "A2"]);
+
+  // per-wake coalescing + software-host stream refusal
+  expect(b.admitPerWake("alpha", { width: 960, height: 540, format: "jpeg", coalesceMs: 2000 })).toMatchObject({ ok: true });
+  t += 500;
+  expect(b.admitPerWake("alpha", { width: 960, height: 540, format: "jpeg", coalesceMs: 2000 })).toMatchObject({ ok: false, code: "coalesced" });
+  t += 2000;
+  expect(b.admitPerWake("alpha", { width: 960, height: 540, format: "jpeg", coalesceMs: 2000 })).toMatchObject({ ok: true });
+
+  const sw = createInferenceBudget({ gpu: false, allowSoftwareStream: false });
+  expect(sw.admitStream("alpha", "commons", { width: 640, height: 360, format: "jpeg", fps: 1 })).toMatchObject({ ok: false });
+  sw.configure({ allowSoftwareStream: true });
+  const swOk = sw.admitStream("alpha", "commons", { width: 1280, height: 720, format: "jpeg", fps: 2 });
+  expect(swOk).toMatchObject({ ok: true });
+  if (swOk.ok) expect(swOk.lease).toMatchObject({ width: 640, height: 360, fps: 0.5 });
+
+  // 3-layer resolver provenance + token estimate
+  const resolved = resolveVisionConfig({
+    agentSettings: { mode: "stream", presets: { stream: { width: 1920, fps: 10 } } },
+    hostBudget: { gpu: true, maxWidth: 1280, maxHeight: 720, maxStreamFps: 2 },
+  });
+  expect(resolved.mode).toBe("stream");
+  expect(resolved.active).toMatchObject({ width: 1280, height: 720, fps: 2 });
+  expect(resolved.sources.presets.stream).toMatchObject({ width: "budget-clamp", fps: "budget-clamp" });
+  expect(resolved.tokenEstimate.tokensPerFrame).toBe(Math.ceil((1280 * 720) / 750));
+  expect(formatDeliveredSize(resolved.clamp)).toContain("clamped by host GPU budget");
+  expect(estimateVisionTokens({ width: 960, height: 540, mode: "per-wake" }).tokensPerFrame).toBe(692);
+});
+
+test("Slice 1a: pixel-axis rights parity refuses over-privileged inspect or readChat renderers and skips them for unprivileged peers", async () => {
+  const { broker, world, make, donor, target } = setup();
+  // Wire real sight.inspects & isAdmin/log.may predicates on the mock world
+  const inspectors = new Set<Client>([donor.c]);
+  const chatReaders = new Set<Client>();
+  (world as any).sight = { inspects: (c: Client) => inspectors.has(c) };
+  (world as any).isAdmin = (c: Client) => chatReaders.has(c);
+
+  // 1) Hidden-entity (inspect) axis: only renderer has inspect, target does not -> fail closed 403
+  expect(pixelAxisOutprivileges(world, donor.c, target.c)).toContain("inspect");
+  expect(await broker.request(world, "agent")).toMatchObject({ ok: false, status: 403 });
+  expect(donor.messages).toHaveLength(0);
+
+  // 2) Add an unprivileged fleet renderer -> broker automatically skips the over-privileged renderer and picks the safe one
+  const safe = make("fleet-safe", { renderer: true, spectator: true, trustedRenderer: true });
+  const shotP = broker.request(world, "agent");
+  expect(donor.messages).toHaveLength(0);
+  expect(safe.messages).toHaveLength(1);
+  broker.receive(safe.c, { id: safe.messages[0].id, dataUrl: png });
+  expect(await shotP).toMatchObject({ ok: true });
+
+  // 3) Private-booth (readChat / inOut===0) axis: if safe renderer gains readChat/isAdmin while target does not -> fail closed 403
+  chatReaders.add(safe.c);
+  expect(pixelAxisOutprivileges(world, safe.c, target.c)).toContain("readChat");
+  expect(await broker.request(world, "agent")).toMatchObject({ ok: false, status: 403 });
+
+  // 4) When target ALSO holds readChat (e.g. world owner), safe renderer is allowed again
+  chatReaders.add(target.c);
+  expect(pixelAxisOutprivileges(world, safe.c, target.c)).toBeNull();
+  const ownerShot = broker.request(world, "agent");
+  broker.receive(safe.c, { id: safe.messages[1].id, dataUrl: png });
+  expect(await ownerShot).toMatchObject({ ok: true });
+});
+
+test("Slice 1a: private-booth speech never reaches an unprivileged renderer and Nameplate draws zero bubbles under ?renderer", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { SpeechGate } = await import("../../server/speech-gate.ts");
+  const sentToRenderer: any[] = [];
+  const boothState = {
+    entities: {
+      "@world": { c: { speech: { proximity: true, near: 3, radius: 20 } } },
+      booth1: {
+        c: {
+          transform: { pos: [0, 0, 0], scale: [1, 1, 1] },
+          zone: { shape: "box", size: [4, 3, 4] },
+          "audio-volume": { inOut: 0, outIn: 0, label: "Quiet Booth" },
+        },
+      },
+    },
+  };
+  const speaker = { id: "alice", actorId: "u-alice", spectator: false, lastPose: { p: [0, 0, 0] }, ws: { readyState: 1, send() {} } } as any;
+  const outsider = { id: "bob", actorId: "u-bob", spectator: false, lastPose: { p: [8, 0, 0] }, ws: { readyState: 1, send() {} } } as any;
+  const renderer = { id: "renderer-fleet", actorId: null, spectator: true, renderer: true, trustedRenderer: true, lastPose: null, ws: { readyState: 1, send: (s: string) => sentToRenderer.push(JSON.parse(s)) } } as any;
+  const mockWorld = {
+    name: "booth-world",
+    clients: new Set([speaker, outsider, renderer]),
+    log: { seq: 1, live: { state: () => boothState }, may: () => false },
+    isAdmin: () => false,
+    sight: { inspects: () => false, perceives: () => true },
+    rangePosOf: (c: any) => c.lastPose?.p ?? null,
+    rangePosPairOf: (c: any) => (c.lastPose?.p ? [c.lastPose.p] : []),
+  } as any;
+  const gate = new SpeechGate(mockWorld);
+  // Speaker inside private booth (inOut=0) sends live caption + text say: neither outsider nor unprivileged bodiless renderer hears it
+  expect(gate.evalSpeech("u-alice", "alice", [0, 0, 0], outsider, "text").audible).toBe(false);
+  expect(gate.evalSpeech("u-alice", "alice", [0, 0, 0], renderer, "text").audible).toBe(false);
+  gate.broadcastCaption(speaker, { type: "caption", id: "alice", text: "secret inside booth", utt: 1, state: "streaming" });
+  expect(sentToRenderer).toHaveLength(0);
+  // And client Nameplate suppresses bubble sprites whenever CONFIG.renderer is true (§3.4)
+  const nameplateSrc = readFileSync(new URL("../../client/lib/avatar/nameplate.js", import.meta.url), "utf8");
+  expect(nameplateSrc).toContain("if (CONFIG.renderer) return;");
+  expect(nameplateSrc).toContain("!CONFIG.renderer");
 });
