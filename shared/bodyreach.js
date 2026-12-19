@@ -103,6 +103,62 @@ function qScaleAngle(q, t) {
   return qFromAxisAngle(axis, ang * t);
 }
 
+function qFromMatrix3(m) {
+  // m = [m00,m01,m02, m10,m11,m12, m20,m21,m22] (row-major 3x3 proper rotation)
+  const tr = m[0] + m[4] + m[8];
+  let x, y, z, w;
+  if (tr > 0) {
+    const s = Math.sqrt(tr + 1.0) * 2;
+    w = 0.25 * s;
+    x = (m[7] - m[5]) / s;
+    y = (m[2] - m[6]) / s;
+    z = (m[3] - m[1]) / s;
+  } else if (m[0] > m[4] && m[0] > m[8]) {
+    const s = Math.sqrt(1.0 + m[0] - m[4] - m[8]) * 2;
+    w = (m[7] - m[5]) / s;
+    x = 0.25 * s;
+    y = (m[1] + m[3]) / s;
+    z = (m[2] + m[6]) / s;
+  } else if (m[4] > m[8]) {
+    const s = Math.sqrt(1.0 + m[4] - m[0] - m[8]) * 2;
+    w = (m[2] - m[6]) / s;
+    x = (m[1] + m[3]) / s;
+    y = 0.25 * s;
+    z = (m[5] + m[7]) / s;
+  } else {
+    const s = Math.sqrt(1.0 + m[8] - m[0] - m[4]) * 2;
+    w = (m[3] - m[1]) / s;
+    x = (m[2] + m[6]) / s;
+    y = (m[5] + m[7]) / s;
+    z = 0.25 * s;
+  }
+  return qNormalize([x, y, z, w]);
+}
+
+function orthoFrame(primary, secondary) {
+  const a = vNorm(primary, [0, 0, 1]);
+  let proj = vSub(secondary, vScale(a, vDot(a, secondary)));
+  if (vLen(proj) < 1e-5) {
+    const alt = Math.abs(a[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    proj = vSub(alt, vScale(a, vDot(a, alt)));
+  }
+  const b = vNorm(proj, [0, 1, 0]);
+  const c = vCross(a, b);
+  return [a, b, c];
+}
+
+/** 2-axis orthonormal basis rotation mapping `(srcA, srcB)` -> `(dstA, dstB)` without twist ambiguity. */
+function qFromTwoAxes(srcA, srcB, dstA, dstB) {
+  const [sa, sb, sc] = orthoFrame(srcA, srcB);
+  const [da, db, dc] = orthoFrame(dstA, dstB);
+  const m = [
+    da[0] * sa[0] + db[0] * sb[0] + dc[0] * sc[0], da[0] * sa[1] + db[0] * sb[1] + dc[0] * sc[1], da[0] * sa[2] + db[0] * sb[2] + dc[0] * sc[2],
+    da[1] * sa[0] + db[1] * sb[0] + dc[1] * sc[0], da[1] * sa[1] + db[1] * sb[1] + dc[1] * sc[1], da[1] * sa[2] + db[1] * sb[2] + dc[1] * sc[2],
+    da[2] * sa[0] + db[2] * sb[0] + dc[2] * sc[0], da[2] * sa[1] + db[2] * sb[1] + dc[2] * sc[1], da[2] * sa[2] + db[2] * sb[2] + dc[2] * sc[2],
+  ];
+  return qFromMatrix3(m);
+}
+
 /**
  * Weighted Multi-Aim FK solver (`mode: "aim"`).
  * Rotates each joint in `joints[0..N-1]` to aim the chain's tip toward `target` with weighted falloff
@@ -219,6 +275,7 @@ export function solvePositionIK({
   maxBendDeg = 120,
   restLengths = null,
   contactNormal = [0, 0, 1],
+  contactForward = [0, 1, 0],
   targetNormal = null,
   iterations = 8,
 }) {
@@ -241,11 +298,21 @@ export function solvePositionIK({
     const gap = clamped ? dist - cap : 0;
     const reached = gap <= TOUCH_GAP;
     const bound = clamped ? ['reach'] : [];
-    // Orient effector contactNormal toward -targetNormal (or along reach direction from anchor)
-    const wantFace = Array.isArray(targetNormal) && targetNormal.length === 3 && targetNormal.every(Number.isFinite)
-      ? vNorm([-targetNormal[0], -targetNormal[1], -targetNormal[2]], [0, 0, 1])
-      : vNorm(v, [0, 0, 1]);
-    const tipQ = qFromUnitVectors(contactNormal, wantFace);
+    // 2-axis orientation:
+    // - With a surface normal: palm (`contactNormal`) presses flat onto `-targetNormal`, and fingertips (`contactForward`)
+    //   align along the reach vector so the cuff (`-contactForward`) points back toward the cloud anchor!
+    // - For an open point (no surface normal): fingertips (`contactForward`) aim outward along the reach vector so the
+    //   cuff points back toward the cloud, with palm facing forward cleanly.
+    const reachDir = vNorm(v, [0, 1, 0]);
+    const hasNormal = Array.isArray(targetNormal) && targetNormal.length === 3 && targetNormal.every(Number.isFinite);
+    let tipQ;
+    if (hasNormal) {
+      const wantPalm = vNorm([-targetNormal[0], -targetNormal[1], -targetNormal[2]], [0, -1, 0]);
+      tipQ = qFromTwoAxes(contactNormal, contactForward, wantPalm, reachDir);
+    } else {
+      const palmRef = Math.abs(vDot(reachDir, [0, 0, 1])) < 0.92 ? [0, 0, 1] : [0, 1, 0];
+      tipQ = qFromTwoAxes(contactForward, contactNormal, reachDir, palmRef);
+    }
     const tipLocalPos = N >= 2 ? vSub(solvedTip, origin) : solvedTip;
     const stretched = Math.round((Math.min(dist, cap) / restSpan) * 1000) / 1000;
     return {
@@ -398,6 +465,7 @@ export function solveTaggedChain(chain, joints, target, { targetNormal = null, t
     maxBendDeg: chain.limits?.maxBendDeg,
     restLengths: chain.restLengths ?? null,
     contactNormal: chain.contact?.normal ?? [0, 0, 1],
+    contactForward: chain.contact?.forward ?? [0, 1, 0],
     targetNormal,
   });
 }

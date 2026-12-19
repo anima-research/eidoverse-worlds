@@ -492,9 +492,10 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
     console.log(`[upload] audio ${arel}${aname ? ` ("${aname}")` : ""} (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     return new Response(JSON.stringify({ path: arel }), { headers: { "content-type": "application/json" } });
   }
-  if (body.length < 20 || new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true) !== 0x46546c67)
+  if (body.length < 12 || new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true) !== 0x46546c67)
     return new Response("not a GLB container (glb/vrm)", { status: 415 });
   if (url.searchParams.get("as") === "avatar") {
+    if (body.length < 20) return new Response("invalid GLB JSON chunk", { status: 400 });
     const raw = url.searchParams.get("name") ?? "unnamed";
     const name = raw.replace(/\.(?:vrm|glb)$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "unnamed";
     if (existsSync(join(PATCH_DIR, "eidoverse/assets/vrms", `${name}.vrm`)) || existsSync(join(PATCH_DIR, "eidoverse/assets/vrms", `${name}.glb`)))

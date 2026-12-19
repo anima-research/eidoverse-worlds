@@ -34,7 +34,8 @@ function infoFor(file: string, v: string): VrmInfo {
     try { h = stature(g); } catch { h = null; }
     try { const prof = bodyProfileFromGltf(g, contactAnchorCtxForGltf(g)); contacts = prof.contacts; bounds = prof.bounds; }
     catch { /* fail closed with empty contacts + FAIL_CLOSED_BODY_BOUNDS */ }
-    if (h == null && bounds?.meshBox) {
+    const isNonVrmBody = file.toLowerCase().endsWith(".glb") || Boolean(g?.asset?.extras?.eidoverse?.body);
+    if (h == null && isNonVrmBody && bounds?.meshBox) {
       const span = bounds.meshBox.max[1] - Math.min(0, bounds.meshBox.min[1]);
       if (Number.isFinite(span) && span > 0.05 && span <= 10) h = Math.round(span * 100) / 100;
     }

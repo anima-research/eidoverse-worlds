@@ -299,8 +299,10 @@ export class AgentReach {
       this.a.reaches.clear();
       return done(n ? "let go — all reaches released" : "you weren't reaching for anything");
     }
-    const limb = canonicalLimb(limbRaw);
-    if (!limb) return refused(unknownLimb(limbRaw, "released"));
+    const bt = this.reachBodySync(this.a.avatar)?.bodyTags ?? null;
+    const advertised = bt?.ok ? advertisedReachNames(bt) : REACH_LIMBS;
+    const limb = canonicalLimb(limbRaw, advertised);
+    if (!limb) return refused(unknownLimb(limbRaw, "released", bt?.ok ? advertised : undefined));
     const limbW = AgentReach.LIMB_WORD[limb] ?? limb;
     return done(this.a.reaches.delete(limb)
       ? `${limbW} released`

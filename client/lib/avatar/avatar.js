@@ -97,6 +97,19 @@ function clipTakeoff(clip) {
   clip.userData.takeoff = out;
   return out;
 }
+function restoreReachNodes(av) {
+  if (!av?._reach?.size) return;
+  for (const r of av._reach.values()) {
+    for (const node of [r._nu, r._nl, r._nh, ...(r._tagNodes ?? [])]) {
+      const c = node && av._composed?.get(node);
+      if (c?.live && node.quaternion.equals(c.out)) { node.quaternion.copy(c.base); c.live = false; }
+    }
+    if (r._tagRestPos) {
+      for (const [node, rp] of r._tagRestPos) node.position.copy(rp);
+    }
+  }
+}
+
 export class Avatar {
   static _seq = 0;
 
@@ -585,22 +598,9 @@ export class Avatar {
     return out;
   }
 
-  _restoreReachNodes() {
-    if (!this._reach?.size) return;
-    for (const r of this._reach.values()) {
-      for (const node of [r._nu, r._nl, r._nh, ...(r._tagNodes ?? [])]) {
-        const c = node && this._composed.get(node);
-        if (c?.live && node.quaternion.equals(c.out)) { node.quaternion.copy(c.base); c.live = false; }
-      }
-      if (r._tagRestPos) {
-        for (const [node, rp] of r._tagRestPos) node.position.copy(rp);
-      }
-    }
-  }
-
   _applyReach(dt, now) {
     if (!this._reach?.size) return;
-    this._restoreReachNodes();
+    restoreReachNodes(this);
     for (const [key, r] of this._reach) {
       if (r.wantWeight !== 0) continue;
       r.weight += (r.wantWeight - r.weight) * Math.min(1, 12 * dt);
@@ -1291,7 +1291,7 @@ export class Avatar {
 
     BC('av:reach');
     if (this._reach?.size && !this._limp) this._applyReach(dt, now);
-    else if (this._limp && this._reach?.size) { this._restoreReachNodes(); this._reach.clear(); }
+    else if (this._limp && this._reach?.size) { restoreReachNodes(this); this._reach.clear(); }
 
     this.face.update(dt, now);
 
@@ -1364,7 +1364,7 @@ export class Avatar {
     if (this.__simHair) this._releaseHair();
     this._combHair();
     if (this.__springsLimp) this._springsLimp(false);
-    this._restoreReachNodes();
+    restoreReachNodes(this);
     this._reach?.clear();
     this.mixer.stopAllAction();
     this._composed.clear();

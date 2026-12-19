@@ -209,19 +209,26 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
     && resolved?.source === 'clip',
     `poses=${Object.keys(poses).join(',')}, anims=${vrm?.scene?.animations?.length}, src=${resolved?.source}`);
 
-  // A-43: a plain GLB (with or without a scenes array) served under a .vrm path rejects with 'not a VRM', never raw TypeError
-  for (const [tag, json] of [
-    ['with-scene', { asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 }],
-    ['no-scenes', { asset: { version: '2.0' } }],
-  ]) {
-    const plainGlb = glbOf(json);
+  // A-43 (#14): a plain GLB with a scene loads cleanly as a non-humanoid body (never raw TypeError),
+  // while a plain GLB with no scenes rejects cleanly with 'body asset has no scene'.
+  {
+    const withScene = glbOf({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 });
     fetchHandler = async (p) => /\.vrm/.test(p)
-      ? new Response(plainGlb, { status: 200, headers: { 'content-length': String(plainGlb.byteLength) } })
+      ? new Response(withScene, { status: 200, headers: { 'content-length': String(withScene.byteLength) } })
+      : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    const loaded = await loadVRM('plain-non-humanoid-with-scene.vrm');
+    check('A-43 plain GLB (with-scene) loaded via loadVRM resolves as a non-humanoid body with bodyTags',
+      !!loaded?.scene && loaded.humanoid == null && loaded.userData?.bodyTags?.ok === true,
+      `scene=${!!loaded?.scene} humanoid=${loaded?.humanoid} ok=${loaded?.userData?.bodyTags?.ok}`);
+
+    const noScenes = glbOf({ asset: { version: '2.0' } });
+    fetchHandler = async (p) => /\.vrm/.test(p)
+      ? new Response(noScenes, { status: 200, headers: { 'content-length': String(noScenes.byteLength) } })
       : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
     let plainErr = null;
-    try { await loadVRM(`plain-not-vrm-${tag}.vrm`); } catch (e) { plainErr = e; }
-    check(`A-43 plain GLB (${tag}) loaded via loadVRM rejects with 'not a VRM', never raw TypeError`,
-      plainErr instanceof Error && !(plainErr instanceof TypeError) && plainErr.message === 'not a VRM',
+    try { await loadVRM('plain-not-vrm-no-scenes.vrm'); } catch (e) { plainErr = e; }
+    check("A-43 plain GLB (no-scenes) loaded via loadVRM rejects cleanly with 'body asset has no scene', never raw TypeError",
+      plainErr instanceof Error && !(plainErr instanceof TypeError) && plainErr.message === 'body asset has no scene',
       plainErr ? `${plainErr.constructor.name}: ${plainErr.message}` : 'resolved');
   }
 }

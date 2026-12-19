@@ -724,6 +724,12 @@ export class ReachBody {
       // Non-humanoid / tagged `reach:<name>` chain via shared `solveTaggedChain` (Aim Chain FK or Stretchy/Floating Position IK)
       const tagChain = this.bodyTags?.ok ? this.bodyTags.chains?.[limb] : null;
       if (!tagChain) {
+        if (this.bodyTags?.fromVrm && ["leftHand", "rightHand", "leftFoot", "rightFoot"].includes(limb)) {
+          return {
+            ok: false as const,
+            why: `this body's rig has no measurable ${limb} chain (missing upper/lower/end bones), so the solver can't move this limb; another limb may have one`,
+          };
+        }
         const adv = advertisedReachNames(this.bodyTags);
         return {
           ok: false as const,

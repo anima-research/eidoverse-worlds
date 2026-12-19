@@ -50,7 +50,8 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
     const bodyTags = or(() => bodyTagsFromGltf(g));
     let height = or(() => stature(g));
-    if (height == null) {
+    const isNonVrmBody = path.toLowerCase().endsWith(".glb") || Boolean(g?.asset?.extras?.eidoverse?.body);
+    if (height == null && isNonVrmBody) {
       const box = or(() => gltfMeshBounds(g));
       if (box) {
         const span = box.max[1] - Math.min(0, box.min[1]);
