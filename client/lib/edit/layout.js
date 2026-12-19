@@ -259,9 +259,9 @@ const menus = el('div', 'edit-menus');
   roLeave.title = 'leave inspector (B or Esc)';
   roLeave.onclick = () => setReadOnlyMode(false);
   roLeave.hidden = true;
-  const roTabs = el('span', 'edit-camsw edit-ro-tabs');
+  const roTabs = el('span', 'edit-ro-tabs');
   for (const [k, label] of [['hierarchy', 'Objects'], ['inspector', 'Details']]) {
-    const b = el('button', 'edit-btn edit-cam', label);
+    const b = el('button', 'edit-btn edit-ro-tab', label);
     b.dataset.roTab = k;
     b.onclick = () => { narrowTab = k; apply(); };
     roTabs.append(b);
