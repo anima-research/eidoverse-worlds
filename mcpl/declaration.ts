@@ -42,6 +42,7 @@ export const EIDO = {
   worldChange: "eidoverse:world-change",
   particles: "eidoverse:particles",
   ground: "eidoverse:ground",
+  visionFrame: "eidoverse:vision-frame",
 } as const;
 
 /** §16.3 core closure, as the producer's own obligation. Hosts MUST expand these
@@ -189,6 +190,10 @@ const TAG_ONTOLOGY = {
       desc: "Replayed history, not live traffic: something that happened while you were away. Carries its ORIGINAL addressing tags, so ten missed mentions still look like ten mentions — this tag is how you tell a reconnect from ten people speaking at once. The 'While you were away' header before them is a chat:system notice; the replayed messages are not.",
       facet: "lifecycle",
       stability: "stable",
+    },
+    [EIDO.visionFrame]: {
+      desc: "A discrete vision frame pushed in `stream` mode (width, height, fps in metadata; image block in content). Arrives alongside chat:ambient.",
+      facet: "lifecycle",
     },
   },
   suggestedTreatment: SUGGESTED_TREATMENT,

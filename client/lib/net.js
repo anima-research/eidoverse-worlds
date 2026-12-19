@@ -240,6 +240,12 @@ export function sendJoin() {
     avatar: hooks.myAvatarPath(),
     spectate: CONFIG.spectate || CONFIG.renderer,
     renderer: rendering,
+    ...(rendering ? {
+      capture: {
+        version: 1, engine: 'browser', scene: 'world-fold', kind: 'vision',
+        drawOnDemand: !!CONFIG.drawOnDemand, maxWidth: 1920, maxHeight: 1080, maxFps: 5,
+      },
+    } : {}),
     ...(rendering && CONFIG.roam ? { roam: true } : {}),
     token: CONFIG.token,
     ...(CONFIG.account ? { account: CONFIG.account } : {}),
