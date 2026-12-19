@@ -25,8 +25,8 @@ const STARTER = [
 export const starterModels = () => STARTER.map(([name, path]) => ({ name, path }));
 
 export function initPalette() {
-  makeSection('🧱 build', async (body) => { if (!body.dataset.init) await paintBuild(body); },
-    { id: 'build' });
+  makeSection('🧱 Props', async (body) => { if (!body.dataset.init) await paintBuild(body); },
+    { id: 'build', keywords: ['props', 'build', 'catalog'] });
   makeSection('🧍 avatar', paintAvatars, { id: 'avatar' });
   makeSection('🌿 ground', paintGround, { id: 'ground' });
   makeSection('☀ sky', paintSky, { id: 'sky' });

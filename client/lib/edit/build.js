@@ -309,6 +309,77 @@ function meshGhost(shape, [x, y, z]) {
   return obj;
 }
 const pictureOf = (lib) => (typeof lib === 'string' && lib.startsWith('@picture:') ? lib.slice(9) : null);
+const _center = new THREE.Vector2(0, 0);
+const _lookDir = new THREE.Vector3();
+/** Ground or surface point where the camera is currently looking (capped to 12 m from camera/body). */
+function lookSpawnPoint() {
+  if (camera) {
+    raycaster.setFromCamera(_center, camera);
+    const targets = [];
+    for (const o of entities.values()) if (o) targets.push(o);
+    const hits = raycaster.intersectObjects(targets, true);
+    if (hits.length && hits[0].distance <= 20) {
+      const h = hits[0];
+      const n = h.face?.normal ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : null;
+      if (!n || n.y > 0.6) return h.point.clone();
+    }
+    if (raycaster.ray.intersectPlane(groundPlane, _hit)) {
+      const origin = camera.position;
+      const d = _hit.clone().sub(origin); d.y = 0;
+      if (d.length() <= 14) return new THREE.Vector3(_hit.x, heightAt(_hit.x, _hit.z), _hit.z);
+    }
+    camera.getWorldDirection(_lookDir);
+    _lookDir.y = 0;
+    if (_lookDir.lengthSq() < 1e-6) _lookDir.set(Math.sin(myState.yaw ?? 0), 0, Math.cos(myState.yaw ?? 0));
+    else _lookDir.normalize();
+    const x = camera.position.x + _lookDir.x * 4, z = camera.position.z + _lookDir.z * 4;
+    return new THREE.Vector3(x, heightAt(x, z), z);
+  }
+  const yaw = myState.yaw ?? 0;
+  const x = myState.pos.x + Math.sin(yaw) * 2.5, z = myState.pos.z + Math.cos(yaw) * 2.5;
+  return new THREE.Vector3(x, heightAt(x, z), z);
+}
+
+/** Place one entity with `components` where the camera is looking via the same `create` verb agents use, then select it. */
+export async function createAtLook(components, { what = 'create', yOffset = 0 } = {}) {
+  setBuildMode(true, { quiet: true });
+  cancelGhost();
+  const p = lookSpawnPoint();
+  const pos = [+p.x.toFixed(3), +(p.y + yOffset).toFixed(3), +p.z.toFixed(3)];
+  const id = '$new';
+  const r = await Edits.sendOps([OP.create(id, { transform: { pos }, components })], { what, expect: false });
+  if (r?.ok) {
+    const pick = r.ids?.[id] ?? r.id;
+    if (pick) selectWhenHere(pick);
+  }
+  return r;
+}
+export async function createPictureAtLook() {
+  const { pickPicture } = await import('../realize/pictures.js');
+  const src = await pickPicture();
+  if (!src) return null;
+  return createAtLook({ picture: { src, width: 1 }, label: 'picture' }, { what: 'create picture' });
+}
+export async function createSoundAtLook() {
+  const { pickSound } = await import('../realize/sounds.js');
+  const src = await pickSound();
+  if (!src) return null;
+  return createAtLook({ sound: { src }, label: 'sound' }, { what: 'create sound', yOffset: 1 });
+}
+export async function placeBlueprintAtLook(hash, label = 'blueprint') {
+  setBuildMode(true, { quiet: true });
+  cancelGhost();
+  const p = lookSpawnPoint();
+  const pos = [+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)];
+  const r = await Edits.copyBlueprint(hash, { pos });
+  if (r?.ok) {
+    const pick = r.id ?? Object.values(r.ids ?? {})[0];
+    if (pick) selectWhenHere(pick);
+    flashHint(html`placed <b>${escapeHtml(label)}</b>`, 2400);
+  }
+  return r;
+}
+
 export async function holdPicture() {
   const ask = ++pickAsk;
   const { pickPicture } = await import('../realize/pictures.js');

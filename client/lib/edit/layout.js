@@ -2,7 +2,12 @@ import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
 import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
 import { getFrame, allFrames } from '../ui/windows.js';
-import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, holdGhost, holdPicture } from './build.js';
+import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
+import { armSocketPlacement } from './socketedit.js';
+import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
+import { LIGHT_DEFAULTS } from '../../../shared/components.js';
+import { MESH_DEFAULT } from '../meshdefaults.js';
+import { ESSENTIAL_NAMES, ESSENTIALS } from '../../../shared/particle_effects.js';
 import { THREE, scene } from '../core.js';
 import { svg as iconSvg } from '../ui/icons.js';
 import { withKeys, KEYHINTS } from './keyhints.js';
@@ -144,18 +149,59 @@ function build() {
     menu('Create', () => {
       const dis = !Edits.hasBuildRights();
       const gate = (it) => (dis ? { ...it, limited: true, title: Edits.NO_BUILD_RIGHTS, run: () => Edits.warnNoBuildRights() } : it);
+      const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+      const shapes = (COMPONENTS.mesh?.enums?.shape ?? ['box', 'sphere', 'cylinder', 'plane', 'capsule']).map((k) => {
+        const size = MESH_DEFAULT[k] ?? [1, 1, 1];
+        return gate({
+          label: cap(k),
+          run: () => createAtLook({ mesh: { shape: k, size }, label: k }, { what: `create ${k}` }),
+          title: `Create a ${k} primitive where the camera is looking`,
+        });
+      });
+      const lightDefaultsFor = (kind) => (
+        kind === 'spot' ? { ...LIGHT_DEFAULTS, kind: 'spot', angle: Math.PI / 4, inner: 0.2 }
+          : kind === 'directional' ? { kind: 'directional', color: 0xfff5e4, intensity: 3, daytime: 'full' }
+            : { ...LIGHT_DEFAULTS, kind: 'point' }
+      );
+      const lights = (COMPONENTS.light?.enums?.kind ?? ['point', 'spot', 'directional']).map((kind) => gate({
+        label: kind === 'directional' ? 'Directional (sun)' : cap(kind),
+        run: () => createAtLook({ light: lightDefaultsFor(kind), label: `${kind} light` }, { what: `create ${kind} light`, yOffset: 1.5 }),
+        title: COMPONENTS.light?.docs?.kind ?? `Create a ${kind} light`,
+      }));
+      const effects = ESSENTIAL_NAMES.map((name) => gate({
+        label: cap(name),
+        run: () => createAtLook({ particles: { effect: name, playing: true }, label: name }, { what: `create ${name} effect`, yOffset: 0.5 }),
+        title: `Create a ${ESSENTIALS[name]?.reads ?? name} particle emitter`,
+      }));
+      const sel = selection();
+      const hasSel = sel.length > 0;
+      const bps = Edits.blueprints();
+      const bpItems = bps.length
+        ? bps.map((b) => gate({
+            label: b.name || b.hash.slice(0, 14),
+            run: () => placeBlueprintAtLook(b.hash, b.name || 'blueprint'),
+            title: `${b.parts ?? '?'} part${b.parts === 1 ? '' : 's'} — place a copy where the camera is looking`,
+          }))
+        : [{ label: 'None yet', disabled: true, title: 'Select something and click Save as blueprint to publish one here' }];
+      const envs = [['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass']].map(([k, lab]) => gate({
+        label: lab,
+        run: () => { L = useTab(L, 'build'); save(); apply(); openWorldCard(k); },
+        title: `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
+      }));
       return [
-        gate({ label: 'Empty', run: () => holdGhost('@empty', 'empty'), title: 'a bare entity: a place to parent things under (Unity\'s Create Empty)' }),
-        gate({ label: 'Light', run: () => holdGhost('@light', 'light'), title: 'a point light, placed where you click' }),
-        ...[['box', 'Box'], ['sphere', 'Sphere'], ['cylinder', 'Cylinder'], ['plane', 'Plane'], ['capsule', 'Capsule']].map(([k, lab]) => gate({ label: lab, run: () => holdGhost(`@mesh:${k}`, k),
-          title: `a ${k}: a parametric body with no model (its mesh card sets shape and size), placed where you click` })),
-        gate({ label: 'Picture…', run: () => holdPicture(), title: 'an image of its own: pick a PNG, JPEG or WebP, then click where it stands (its height follows the image)' }),
-        gate({ label: 'Model from the library…', run: () => { L = useTab(L, 'build'); save(); apply(); setTimeout(() => document.querySelector('[data-frame="build"] input[type="text"], [data-frame="build"] input')?.focus(), 50); },
-          title: 'the Build tab: search the library, click a model, click the world' }),
-        gate({ label: 'Blueprint…', run: () => { L = useTab(L, 'build'); save(); apply(); }, title: 'the Build tab\'s Blueprints: saved groups of things, placed as copies' }),
-        { label: '— Environment —', run: () => {}, title: 'the world\'s sky, weather, ground and grass', disabled: true },
-        ...[['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass']].map(([k, lab]) => gate({ label: `   ${lab}`, run: () => { L = useTab(L, 'build'); save(); apply(); openWorldCard(k); },
-          title: `the world's ${lab.toLowerCase()}: its card in the Inspector, its presets in Build ▸ World` })),
+        gate({ label: 'Empty', run: () => createAtLook({ label: 'empty' }, { what: 'create empty' }), title: 'Create a bare entity for grouping or parenting' }),
+        { label: 'Shape', children: shapes, title: 'Parametric mesh primitives' },
+        { label: 'Light', children: lights, title: 'Scene lights' },
+        gate({ label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' }),
+        gate({ label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' }),
+        { label: 'Effect', children: effects, title: 'Built-in particle presets' },
+        hasSel
+          ? gate({ label: 'Seat / socket', run: () => armSocketPlacement(sel[0]), title: `Click a spot on ${sel[0]} to place a station socket` })
+          : { label: 'Seat / socket', disabled: true, title: 'Select a thing first to place a station socket on it' },
+        gate({ label: 'Model…', run: () => { L = useTab(L, 'build'); save(); apply(); setTimeout(() => document.querySelector('[data-frame="build"] input[type="text"], [data-frame="build"] input')?.focus(), 50); },
+          title: 'Open the Build library search to pick a 3D model' }),
+        { label: 'Blueprint', children: bpItems, title: 'Published blueprints in this world' },
+        { label: 'Environment', children: envs, title: 'World sky, weather, terrain, and grass' },
       ];
     }),
     menu('Layout', () => {
@@ -290,30 +336,60 @@ function menu(label, items) {
   const wrap = el('span', 'edit-menu');
   const b = el('button', 'edit-btn', `${label} ▾`);
   const pop = el('div', 'edit-menu-pop'); pop.hidden = true;
+  const makeLeaf = (it) => {
+    const row = el('button', 'edit-menu-item');
+    const [txt, key] = it.label.split('\t');
+    row.append(el('span', '', txt)); if (key) row.append(el('kbd', '', key));
+    if (it.title) row.title = it.title;
+    if (it.disabled) { row.disabled = true; row.style.opacity = '0.45'; }
+    else {
+      if (it.limited) { row.setAttribute('aria-disabled', 'true'); row.style.opacity = '0.45'; }
+      row.onclick = () => { closeMenus(); it.run(); };
+    }
+    return row;
+  };
   b.onclick = (e) => {
     e.stopPropagation();
     const open = pop.hidden;
     closeMenus();
     if (!open) return;
     pop.innerHTML = '';
+    const closeSubs = (except = null) => {
+      for (const s of pop.querySelectorAll('.edit-submenu-pop')) if (s !== except) s.hidden = true;
+      for (const t of pop.querySelectorAll('.edit-menu-item.sub-open')) if (t.nextElementSibling !== except) t.classList.remove('sub-open');
+    };
     for (const it of items()) {
-      const row = el('button', 'edit-menu-item');
-      const [txt, key] = it.label.split('\t');
-      row.append(el('span', '', txt)); if (key) row.append(el('kbd', '', key));
-      if (it.title) row.title = it.title;
-      if (it.disabled) { row.disabled = true; row.style.opacity = '0.45'; }
-      else {
-        if (it.limited) { row.setAttribute('aria-disabled', 'true'); row.style.opacity = '0.45'; }
-        row.onclick = () => { closeMenus(); it.run(); };
+      if (Array.isArray(it.children)) {
+        const subWrap = el('div', 'edit-menu-sub');
+        const row = el('button', 'edit-menu-item');
+        row.dataset.submenu = it.label.toLowerCase();
+        row.append(el('span', '', it.label), el('span', 'edit-sub-arrow', '▸'));
+        if (it.title) row.title = it.title;
+        const subPop = el('div', 'edit-submenu-pop'); subPop.hidden = true;
+        for (const ch of it.children) subPop.append(makeLeaf(ch));
+        const openSub = () => {
+          closeSubs(subPop);
+          subPop.hidden = false;
+          row.classList.add('sub-open');
+          const r = subPop.getBoundingClientRect();
+          subPop.classList.toggle('flip-left', r.right > innerWidth - 8);
+        };
+        subWrap.onmouseenter = openSub;
+        row.onclick = (ev) => { ev.stopPropagation(); if (subPop.hidden) openSub(); else closeSubs(); };
+        subWrap.append(row, subPop);
+        pop.append(subWrap);
+      } else {
+        const row = makeLeaf(it);
+        row.onmouseenter = () => closeSubs();
+        pop.append(row);
       }
-      pop.append(row);
     }
     pop.hidden = false;
   };
   wrap.append(b, pop);
   return wrap;
 }
-function closeMenus() { for (const p of document.querySelectorAll('.edit-menu-pop')) p.hidden = true; for (const p of document.querySelectorAll('.edit-space-pop')) p.remove(); }
+function closeMenus() { for (const p of document.querySelectorAll('.edit-menu-pop, .edit-submenu-pop')) p.hidden = true; for (const t of document.querySelectorAll('.edit-menu-item.sub-open')) t.classList.remove('sub-open'); for (const p of document.querySelectorAll('.edit-space-pop')) p.remove(); }
 addEventListener('pointerdown', (e) => { if (!(e.target instanceof Element && e.target.closest('.edit-menu, .edit-space-pop'))) closeMenus(); }, true);
 const menuOpen = () => [...document.querySelectorAll('.edit-menu-pop')].some((p) => !p.hidden) || !!document.querySelector('.edit-space-pop');
 addEventListener('keydown', (e) => { if (e.key !== 'Escape' || !menuOpen()) return; closeMenus(); e.preventDefault(); e.stopImmediatePropagation(); }, true);
