@@ -348,6 +348,100 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     "546 floored catch_up/world_history explain readChat (quiet on unfloored, non-say, or incremental poll), and ×1000/*999 after/before hint raw #log index",
     { cuFlooredInit, cuFlooredPoll, cuFlooredSince, cuFlooredNext, cuClear, whFloored, whNoSay, whScaleSnap, whScaleBefore }); }
 
+// #546 Phase 2: MCPL ChatCache persists per-(worldId, actorId) with 0600 mode across restarts/visits,
+// merges with floored catch_up & sayHistory (multi-page), never caches readChat pulls, and isolates resets/actors
+{ const { ChatCache } = await import("../../mcpl/chat-cache.ts");
+  const { mkdtempSync, rmSync, statSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "eido-chatcache-"));
+  const cacheDir = join(dir, "chat-cache");
+  const W1 = "sha256:w-one", W2 = "sha256:w-fork", A1 = "u-aaaaaaaaaaaaaaaaaaaa", A2 = "u-bbbbbbbbbbbbbbbbbbbb";
+  try {
+    const c1 = new ChatCache(cacheDir, { maxPerBucket: 50 });
+    const ag1: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl(), chatCache: c1 });
+    ag1.snapshot = { dialect: "eidoverse", v: 2, world: W1, name: "w", seq: 10 };
+    ag1.actorId = A1;
+    ag1.senses.hearSay({ seq: 1000, ts: 100, actor: "Bea", verb: "say", args: { text: "visit1-bea" } }, true);
+    ag1.senses.hearSay({ seq: 2000, ts: 200, actor: "me", verb: "say", args: { text: "visit1-mine" } }, true);
+    const flushed = c1.flush();
+    const a1File = join(cacheDir, `${A1}.jsonl`);
+    const modeOk = process.platform === "win32" || (statSync(a1File).mode & 0o777) === 0o600;
+
+    // Reopen cache from disk in a fresh WorldAgent (Visit 2 after restart/travel; seq 3000 happened while away)
+    const c2 = new ChatCache(cacheDir, { maxPerBucket: 50 });
+    const ag2: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl(), chatCache: c2 });
+    ag2.snapshot = { dialect: "eidoverse", v: 2, world: W1, name: "w", seq: 40 };
+    ag2.actorId = A1;
+    ag2.lastSeq = 4000;
+    ag2.history = async () => ({ entries: [{ seq: 4000, ts: 400, actor: "Bea", verb: "say", args: { text: "visit2-live" } }], oldestSeq: 4000, hasMore: false, floored: true });
+
+    // I.M. catch (#546 R2): first omitted-since catch_up({}) of a new visit must open on THIS visit's speech (not oldest cached lines)
+    // and point at {since: 0} for prior-visit scrollback; explicit {since: 0} paginates mixed local + server says.
+    const ctxFirst = ctxOf(ag2);
+    const firstDefault = textOf(await handleTool(ctxFirst, "catch_up", {}));
+    const ctxPag = ctxOf(ag2);
+    const p1 = textOf(await handleTool(ctxPag, "catch_up", { since: 0, limit: 2 }));
+    const p2 = textOf(await handleTool(ctxPag, "catch_up", { limit: 2 }));
+    const sh2 = ag2.sayHistory(10);
+    const shZero = ag2.sayHistory(0);
+    // Server history pull (seq 4000) was NOT persisted into chatCache (preserves readChat revocation boundary)
+    const cachedAfterPull = c2.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
+    // NaN since falls back to cursor cleanly
+    const nanRes = c2.readSince(W1, A1, Number.NaN, 10);
+
+    // Operator redaction scrub (#546 R2/R3): purgeSeqs removes redacted says across all actor files for worldId and rewrites atomically
+    c2.record(W1, A2, { seq: 1000, ts: 100, who: "Bea", text: "visit1-bea" });
+    c2.flush();
+    const purged = c2.purgeSeqs(W1, [1000]);
+    const cAfterPurge = new ChatCache(cacheDir, { maxPerBucket: 50 });
+    const a1AfterPurge = cAfterPurge.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
+    const a2AfterPurge = cAfterPurge.readSince(W1, A2, 0, 10).said.map((s) => s.seq);
+
+    // Isolation: world fork (W2) and other actor (A2) see zero cached lines from (W1, A1)
+    const agFork: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl(), chatCache: c2 });
+    agFork.snapshot = { dialect: "eidoverse", v: 2, world: W2, name: "w", seq: 1 };
+    agFork.actorId = A1;
+    agFork.history = async () => ({ entries: [], oldestSeq: null, hasMore: false, floored: true });
+    const cuFork = textOf(await handleTool(ctxOf(agFork), "catch_up", { since: 0 }));
+
+    const agOther: any = new WorldAgent({ name: "other", world: "w", url: noWorldUrl(), chatCache: c2 });
+    agOther.snapshot = { dialect: "eidoverse", v: 2, world: W1, name: "w", seq: 40 };
+    agOther.actorId = A2;
+    agOther.history = async () => ({ entries: [], oldestSeq: null, hasMore: false, floored: true });
+    const cuOther = textOf(await handleTool(ctxOf(agOther), "catch_up", { since: 0 }));
+
+    // Corrupt JSONL recovery + failed flush keeps pending lines so next flush retries
+    const corruptDir = join(dir, "corrupt-dir");
+    const cSeed = new ChatCache(corruptDir);
+    cSeed.record(W1, A1, { seq: 1000, ts: 1, who: "Bea", text: "ok" });
+    cSeed.flush();
+    writeFileSync(join(corruptDir, `${A1}.jsonl`), "{broken\n");
+    const cCorrupt = new ChatCache(corruptDir);
+    const corruptEmpty = cCorrupt.recent(W1, A1, 5).says.length === 0;
+    const blockingFile = join(dir, "not-a-dir");
+    writeFileSync(blockingFile, "x");
+    const cFail = new ChatCache(join(blockingFile, "sub"));
+    cFail.record(W1, A1, { seq: 1000, ts: 1, who: "Bea", text: "hi" });
+    const fail1 = cFail.flush();
+    const fail2 = cFail.flush(); // must STILL attempt write (pending retained) and return false
+
+    ok(flushed && modeOk
+      && firstDefault.includes("visit2-live") && !firstDefault.includes("visit1-bea") && /catch_up \{since: 0\}/.test(firstDefault) && ctxFirst.cursor.caughtUpTo === 4000
+      && p1.includes("visit1-bea") && p1.includes("visit1-mine") && !p1.includes("visit2-live") && /more remain/.test(p1) && /local transcript from earlier visits/.test(p1)
+      && p2.includes("visit2-live") && !/more remain/.test(p2) && ctxPag.cursor.caughtUpTo === 4000
+      && sh2.says.some((s: any) => s.text === "visit1-mine") && shZero.says.length === 0 && shZero.truncated === true
+      && JSON.stringify(cachedAfterPull) === "[1000,2000]" && nanRes.said.length === 0
+      && purged === 2 && JSON.stringify(a1AfterPurge) === "[2000]" && a2AfterPurge.length === 0
+      && !cuFork.includes("visit1-mine") && !cuOther.includes("visit1-mine")
+      && corruptEmpty && fail1 === false && fail2 === false,
+      "546 Phase 2 ChatCache persists (0600), opens first catch_up({}) on this visit, paginates explicit since, scrubs redactions on disk, handles limit=0/NaN/corrupt/failed-flush, and isolates (worldId, actorId)",
+      { flushed, modeOk, firstDefault, p1, p2, cursor: ctxPag.cursor.caughtUpTo, shZero, cachedAfterPull, purged, a1AfterPurge, a2AfterPurge, corruptEmpty, fail1, fail2 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // #28 (bot2): move {to: "?"} measures from where the body IS — its seat's composed position, as look() does
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.pos = { x: 0, y: 0, z: 0 };
   const thing = (id: string, pos: number[]) => ag.entities.set(id, { id, model: `zz/${id}.glb`, kind: "thing", pos, yaw: 0, actor: "x", scale: 1, places: { spot: { at: [0, 0, 0] } } });

@@ -731,4 +731,183 @@ console.log("a trim that takes the end marker alone opens the walk where it stan
   check("…with every say once, in order", wholeOnce(logEl, log).ok, wholeOnce(logEl, log).detail);
 }
 
+console.log("#546 Model A: client-held local transcript survives revisit/floor, pages older local entries, and isolates by (worldId, actorId)");
+{
+  const { createMemoryChatLogStore, createChatLogStore } = await import("../../client/lib/ui/chatlog-store.js");
+  const store = createMemoryChatLogStore({ maxPerBucket: 100 });
+  const W1 = "sha256:world-one", W2 = "sha256:world-reset", A1 = "u-aaaaaaaaaaaaaaaaaaaa", A2 = "u-bbbbbbbbbbbbbbbbbbbb";
+  const t0 = Date.now() - 120_000;
+
+  // Visit 1: actor A1 hears 55 live says in world W1 (including a spoken utterance with utt/t0)
+  {
+    const { logChat, noteHistoryContext, setLocalChatStore, waitForLocalChat } = await freshChat();
+    setLocalChatStore(store);
+    noteHistoryContext({ total: 0, shown: 0, floored: true, worldId: W1, actorId: A1 });
+    await waitForLocalChat();
+    for (let i = 1; i <= 55; i++) {
+      logChat(voices[i % 3], `#${i}`, "", {
+        seq: i * 1000, ts: t0 + i * 1000,
+        ...(i === 55 ? { spoken: true, utt: 7, t0: t0 + i * 1000 - 500 } : {}),
+      });
+    }
+    await waitForLocalChat();
+  }
+
+  // Visit 2: fresh page reload, server arrival floor hides everything from Visit 1 + while-away talk
+  {
+    const { logChat, noteHistoryContext, setLocalChatStore, waitForLocalChat, logEl } = await freshChat();
+    setLocalChatStore(store);
+    setLog([]); setFloored(true);
+    noteHistoryContext({ total: 0, shown: 0, floored: true, worldId: W1, actorId: A1 });
+    await waitForLocalChat();
+    const initial = shownIn(logEl);
+    const noteText = [...logEl.querySelectorAll(".hist-note")].map((n) => n.textContent).join("|");
+    const lastRow = logEl.lastElementChild as HTMLElement | null;
+    check("546 Visit 2 hydrates newest 40 heard says from Visit 1 across floored rejoin (preserving spoken utt)",
+      initial.length === 40 && initial[0] === "#16" && initial[39] === "#55"
+      && /showing 40 saved messages from your earlier visits/.test(noteText)
+      && lastRow?.dataset?.utt === "7",
+      { len: initial.length, first: initial[0], last: initial[39], noteText, utt: lastRow?.dataset?.utt });
+
+    await scrollToTop(logEl);
+    const all = shownIn(logEl);
+    check("546 scrolling up past server floor pages older local entries (#1..#15) and shows honest local-end marker",
+      all.length === 55 && all[0] === "#1" && all[54] === "#55" && isSorted(all)
+      && logEl.textContent!.includes("— earlier local transcript ends here. Speech from before your visits or while away isn't shown. —"),
+      { len: all.length, first: all[0], last: all[all.length - 1], top: logEl.firstElementChild?.textContent });
+
+    // Switching from a NON-EMPTY (W1, A1) scope to (W2, A1) even with rejoin: true must clear DOM, accept colliding seq 1000, and never pollute W1
+    noteHistoryContext({ total: 0, shown: 0, floored: true, rejoin: true, worldId: W2, actorId: A1 });
+    await waitForLocalChat();
+    const afterSwitchEmpty = shownIn(logEl);
+    // Emit colliding seq 1000 in W2; must render & persist only into W2
+    logChat("cairn", "w2-line", "", { seq: 1000, ts: t0 + 99_000 });
+    await waitForLocalChat();
+    const w2Shown = shownIn(logEl);
+    // Switching to null scope clears localScope so subsequent says do NOT write into W2
+    noteHistoryContext({ total: 0, shown: 0, floored: true, worldId: null, actorId: null });
+    logChat("cairn", "unscoped-line", "", { seq: 2000, ts: t0 + 100_000 });
+    await waitForLocalChat();
+    const w2Bucket = await store.readPage(W2, A1, { limit: 10 });
+    const w1First = (await store.readPage(W1, A1, { before: 2000, limit: 5 })).entries[0]?.args?.text;
+    check("546 switching from non-empty scope (even with rejoin:true) clears DOM/seqs, isolates colliding seqs, and null scope stops persistence",
+      afterSwitchEmpty.length === 0 && w2Shown.length === 1 && w2Shown[0] === "w2-line"
+      && w2Bucket.entries.length === 1 && w2Bucket.entries[0].args.text === "w2-line" && w1First === "#1",
+      { afterSwitchEmpty, w2Shown, w2Bucket, w1First });
+  }
+
+  // Distinct actor (A2) on W1 sees nothing from A1
+  {
+    const { noteHistoryContext, setLocalChatStore, waitForLocalChat, logEl } = await freshChat();
+    setLocalChatStore(store);
+    setLog([]); setFloored(true);
+    noteHistoryContext({ total: 0, shown: 0, floored: true, worldId: W1, actorId: A2 });
+    await waitForLocalChat();
+    check("546 distinct account (actorId) never sees A1's transcript", shownIn(logEl).length === 0, shownIn(logEl));
+  }
+
+  // Per-bucket cap eviction + boundary guards (before: 0, NaN)
+  {
+    const tiny = createMemoryChatLogStore({ maxPerBucket: 5 });
+    for (let i = 1; i <= 8; i++) await tiny.append(W1, A1, { seq: i * 1000, ts: t0 + i * 1000, actor: "cairn", text: `m${i}` });
+    const page = await tiny.readPage(W1, A1, { limit: 10 });
+    const zeroBefore = await tiny.readPage(W1, A1, { before: 0, limit: 10 });
+    const nanBefore = await tiny.readPage(W1, A1, { before: Number.NaN, limit: 10 });
+    check("546 local chat store caps bucket to newest maxPerBucket and handles before <= 0 / NaN safely",
+      page.entries.length === 5 && page.entries[0].seq === 4000 && page.entries[4].seq === 8000 && !page.hasMore
+      && zeroBefore.entries.length === 0 && nanBefore.entries.length === 0,
+      { page, zeroBefore, nanBefore });
+  }
+
+  // Real createChatLogStore (IndexedDB callback path: single-tx put+count+cursor trim, readPage prev cursor, before: 0)
+  {
+    const rows = new Map<string, any>();
+    const cmpKey = (a: any[], b: any[]) => a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[1] !== b[1] ? (a[1] < b[1] ? -1 : 1) : a[2] - b[2];
+    const fakeKR = { bound: (lower: any[], upper: any[], lowerOpen = false, upperOpen = false) => ({ lower, upper, lowerOpen, upperOpen }) };
+    const inRange = (k: any[], r: any) => {
+      const lo = cmpKey(k, r.lower), hi = cmpKey(k, r.upper);
+      return (r.lowerOpen ? lo > 0 : lo >= 0) && (r.upperOpen ? hi < 0 : hi <= 0);
+    };
+    const fakeIdb = {
+      open: () => {
+        const req: any = {};
+        const db = {
+          objectStoreNames: { contains: () => true },
+          createObjectStore: () => {},
+          transaction: () => {
+            let pending = 0;
+            const tx: any = {};
+            const settleTx = () => { if (pending === 0) queueMicrotask(() => { if (pending === 0) tx.oncomplete?.(); }); };
+            const schedule = (fn: () => void) => { pending++; queueMicrotask(() => { try { fn(); } finally { pending--; settleTx(); } }); };
+            tx.objectStore = () => ({
+              put: (rec: any) => { rows.set(JSON.stringify([rec.worldId, rec.actorId, rec.seq]), rec); settleTx(); },
+              count: (range: any) => {
+                const r: any = {};
+                schedule(() => {
+                  let c = 0;
+                  for (const v of rows.values()) if (inRange([v.worldId, v.actorId, v.seq], range)) c++;
+                  r.result = c; r.onsuccess?.();
+                });
+                return r;
+              },
+              openCursor: (range: any, dir: string) => {
+                const r: any = {};
+                const matched = [...rows.values()]
+                  .filter((v) => inRange([v.worldId, v.actorId, v.seq], range))
+                  .sort((a, b) => dir === "prev" ? b.seq - a.seq : a.seq - b.seq);
+                let idx = 0;
+                const step = () => schedule(() => {
+                  if (idx >= matched.length) { r.result = null; r.onsuccess?.(); return; }
+                  const v = matched[idx++];
+                  r.result = {
+                    value: v,
+                    delete: () => { rows.delete(JSON.stringify([v.worldId, v.actorId, v.seq])); },
+                    continue: () => step(),
+                  };
+                  r.onsuccess?.();
+                });
+                step();
+                return r;
+              },
+            });
+            return tx;
+          },
+        };
+        queueMicrotask(() => { req.result = db; req.onsuccess?.(); });
+        return req;
+      },
+    };
+    const idbStore = createChatLogStore(fakeIdb, { maxPerBucket: 4, keyRange: fakeKR });
+    for (let i = 1; i <= 6; i++) await idbStore.append(W1, A1, { seq: i * 1000, ts: t0 + i * 1000, actor: "cairn", text: `idb${i}` });
+    const p1 = await idbStore.readPage(W1, A1, { limit: 2 });
+    const p2 = await idbStore.readPage(W1, A1, { before: p1.entries[0].seq, limit: 10 });
+    const pZero = await idbStore.readPage(W1, A1, { before: 0, limit: 10 });
+    const idbPurged = await idbStore.purgeSeqs(W1, [5000]);
+    const pAfterPurge = await idbStore.readPage(W1, A1, { limit: 10 });
+    check("546 createChatLogStore IDB single-tx put+trim, prev-cursor paging, purgeSeqs, and before:0 boundary all work",
+      p1.entries.length === 2 && p1.entries[0].seq === 5000 && p1.entries[1].seq === 6000 && p1.hasMore
+      && p2.entries.length === 2 && p2.entries[0].seq === 3000 && p2.entries[1].seq === 4000 && !p2.hasMore
+      && pZero.entries.length === 0 && !pZero.error
+      && idbPurged === 1 && pAfterPurge.entries.map((e: any) => e.seq).join(",") === "3000,4000,6000",
+      { p1, p2, pZero, idbPurged, pAfterPurge });
+
+    // Live browser DOM + memory-store redaction scrub via purgeLocalSays
+    const { logChat: lcP, noteHistoryContext: nhcP, setLocalChatStore: slcsP, purgeLocalSays, waitForLocalChat: wflP, logEl: elP } = await freshChat();
+    const pStore = createMemoryChatLogStore({ maxPerBucket: 20 });
+    slcsP(pStore);
+    nhcP({ total: 0, shown: 0, floored: true, worldId: W1, actorId: A1 });
+    await wflP();
+    lcP("cairn", "keep-me", "", { seq: 1000, ts: t0 + 1000 });
+    lcP("cairn", "redact-me", "", { seq: 2000, ts: t0 + 2000 });
+    await wflP();
+    purgeLocalSays(W1, [2000]);
+    await wflP();
+    const domAfter = shownIn(elP);
+    const storeAfter = (await pStore.readPage(W1, A1, { limit: 10 })).entries.map((e: any) => e.seq);
+    check("546 purgeLocalSays scrubs redacted seq from both active DOM and local store",
+      domAfter.length === 1 && domAfter[0] === "keep-me" && storeAfter.join(",") === "1000",
+      { domAfter, storeAfter });
+  }
+}
+
 S.done();

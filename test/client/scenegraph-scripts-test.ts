@@ -42,7 +42,7 @@ globalThis.setInterval = ((fn: () => Promise<void>) => { poll = fn; return 0; })
 const text = () => body.textContent ?? '';
 const script = { kind: 'script', id: 'lamp/blink', attach: 'lamp', status: 'active' };
 debugAnswer = async () => ({ events: [script] });
-try { await sections.get('📜 scripts')!(body); } finally { globalThis.setInterval = realSetInterval; }
+try { await sections.get('📜 Scripts')!(body); } finally { globalThis.setInterval = realSetInterval; }
 check('(control) an answered roster lists its script', /lamp\/blink/.test(text()) && !!poll, text());
 debugAnswer = async () => { throw new Error('debug: no answer within 8 s'); };
 await poll!();

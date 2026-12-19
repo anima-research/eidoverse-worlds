@@ -9,6 +9,7 @@ import { groundChange, groundLine } from "./ground-words.ts";
 import { SHORT_STINT_MS, APPROACH_REFRACT_MS, APPROACH_RADIUS, REARM_RADIUS, APPROACH_DWELL_MS, APPROACH_STILL_MPS, APPROACH_MAX_WAIT_MS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS, MOVER_MIN_M } from "./denoise.ts";
 import { waterStance } from "../shared/mover.js";
 import { foldedIn } from "../shared/wingpresence.js";
+import { presenceLabel } from "../shared/presencewire.js";
 import { onceAnimOf } from "../shared/onceanim.js";
 import { readBodyMode } from "../shared/bodymode.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
@@ -251,7 +252,15 @@ export class AgentSenses {
     const { args, actor, ts } = entry;
     const seq = typeof (entry as { seq?: unknown }).seq === "number" ? (entry as { seq: number }).seq : null;
     if (seq != null && seq >= 0 && seq <= this.inboxSeen) return;
-    if (seq != null && seq >= 0) this.inboxSeen = seq;
+    if (seq != null && seq >= 0) {
+      this.inboxSeen = seq;
+      this.a.chatCache?.record(this.a.snapshot?.world ?? null, this.a.actorId, {
+        seq,
+        ts: typeof ts === "number" && Number.isFinite(ts) ? ts : Date.now(),
+        who: String(actor ?? ""),
+        text: String(args?.text ?? ""),
+      });
+    }
     this.a.inbox.push({ ts, kind: "say", who: actor, text: args.text, seq,
       ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
       ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
@@ -392,11 +401,39 @@ export class AgentSenses {
     this.inboxCursor = Math.max(0, this.inboxCursor - over);
   }
 
+  /** Reset per-world inbox cursor/trim state when the same WorldAgent reconnects to a different world/actor. */
+  resetScope() {
+    this.inboxSeen = -1;
+    this.inboxCursor = 0;
+    this.saysTrimmed = false;
+  }
+
   /** The newest `limit` says this body heard (limit above 0), and whether older chat existed: more says than that, or
-   *  says a trim took away (the door's channels/open history). */
+   *  says a trim took away (the door's channels/open history). Merges local personal transcript cache when present (#546). */
   sayHistory(limit: number) {
-    const says = this.a.inbox.filter((m) => m.kind === "say");
-    return { says: says.slice(-limit), truncated: says.length > limit || this.saysTrimmed };
+    const inboxSays = this.a.inbox.filter((m) => m.kind === "say");
+    const n = Math.floor(limit);
+    const cached = this.a.chatCache?.recent(this.a.snapshot?.world ?? null, this.a.actorId, n);
+    if (!(n > 0)) {
+      return { says: [], truncated: inboxSays.length > 0 || (cached?.truncated ?? false) || this.saysTrimmed };
+    }
+    if (!cached?.says.length) {
+      return { says: inboxSays.slice(-n), truncated: inboxSays.length > n || this.saysTrimmed };
+    }
+    const bySeq = new Map<number, (typeof inboxSays)[number]>();
+    const unseq: typeof inboxSays = [];
+    for (const s of cached.says) bySeq.set(s.seq, { ts: s.ts, kind: "say", who: s.who, text: s.text, seq: s.seq });
+    for (const m of inboxSays) {
+      if (typeof m.seq === "number" && m.seq >= 0) bySeq.set(m.seq, m);
+      else unseq.push(m);
+    }
+    const merged = [...bySeq.values(), ...unseq].sort((a, b) => {
+      const aSeq = typeof a.seq === "number" && a.seq >= 0 ? a.seq : null;
+      const bSeq = typeof b.seq === "number" && b.seq >= 0 ? b.seq : null;
+      if (aSeq !== null && bSeq !== null) return aSeq - bSeq;
+      return (a.ts ?? 0) - (b.ts ?? 0);
+    });
+    return { says: merged.slice(-n), truncated: merged.length > n || cached.truncated || this.saysTrimmed };
   }
 
   /** Advance the unread cursor past replayed history at or before `seq` (chat
@@ -416,8 +453,19 @@ export class AgentSenses {
     const { entries, failed } = await this.a.history({ after: seq, limit, verbs: ["say"] });
     return { said: entries.map((e) => ({ ts: e.ts, who: e.actor, text: e.args?.text ?? "", seq: e.seq })), ...(failed ? { failed } : {}) };
   }
-  /** The OLDEST `limit` says after `seq`, and whether more follow: the log pages newest-first, so page back to `seq`. */
-  async firstSaidSince(seq: number, limit: number): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; floored?: boolean; failed?: boolean; truncated?: boolean }> {
+  /** The OLDEST `limit` says after `seq`, and whether more follow: the log pages newest-first, so page back to `seq`.
+   *  When `includeLocal` is true (explicit `since` or continuing pagination), merges locally cached personal transcript
+   *  from earlier visits (#546 Model A) without ever caching readChat pulls or exposing speech heard while away.
+   *  On the first omitted-`since` call of a visit (`includeLocal: false`), returns only this visit's speech and sets
+   *  `hasPriorLocal` if older locally cached lines exist so callers don't open on ancient cached pages. */
+  async firstSaidSince(
+    seq: number,
+    limit: number,
+    opts: { includeLocal?: boolean } = {},
+  ): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; floored?: boolean; failed?: boolean; truncated?: boolean; fromLocal?: boolean; hasPriorLocal?: boolean; serverFirstSeq?: number }> {
+    const worldId = this.a.snapshot?.world ?? null;
+    const actorId = this.a.actorId;
+    const includeLocal = opts.includeLocal !== false;
     let all: any[] = [], before: number | undefined, n = 0, floored = false;
     for (; n < 100; n++) {
       const r = await this.a.history({ after: seq, ...(before != null ? { before } : {}), limit: 200, verbs: ["say"] });
@@ -425,7 +473,45 @@ export class AgentSenses {
       if (r.floored) floored = true;
       all = [...r.entries, ...all]; if (!r.hasMore || !r.entries.length || r.oldestSeq == null) break; before = r.oldestSeq;
     }
-    return { said: all.slice(0, limit).map((e) => ({ ts: e.ts, who: e.actor, text: e.args?.text ?? "", seq: e.seq })), more: all.length > limit, ...(floored ? { floored: true } : {}), ...(n === 100 ? { truncated: true } : {}) };
+    const serverSaid = all.map((e) => ({ ts: e.ts, who: e.actor, text: e.args?.text ?? "", seq: e.seq }));
+    const serverFirstSeq = serverSaid.length ? serverSaid[0].seq : undefined;
+    const sameScope = (this.a.snapshot?.world ?? null) === worldId && this.a.actorId === actorId;
+    if (!includeLocal) {
+      const serverSeqs = new Set(serverSaid.map((s) => s.seq));
+      const cachedTail = sameScope ? this.a.chatCache?.recent(worldId, actorId, 1)?.says ?? [] : [];
+      const hasPriorLocal = cachedTail.length > 0 && cachedTail.some((s) => !serverSeqs.has(s.seq));
+      return {
+        said: serverSaid.slice(0, limit),
+        more: serverSaid.length > limit,
+        ...(floored ? { floored: true } : {}),
+        ...(n === 100 ? { truncated: true, ...(serverFirstSeq !== undefined ? { serverFirstSeq } : {}) } : {}),
+        ...(hasPriorLocal ? { hasPriorLocal: true } : {}),
+      };
+    }
+    const local = sameScope ? this.a.chatCache?.readSince(worldId, actorId, seq, limit + 1) : undefined;
+    if (!local?.said.length) {
+      return {
+        said: serverSaid.slice(0, limit),
+        more: serverSaid.length > limit,
+        ...(floored ? { floored: true } : {}),
+        ...(n === 100 ? { truncated: true, ...(serverFirstSeq !== undefined ? { serverFirstSeq } : {}) } : {}),
+      };
+    }
+    const serverSeqs = new Set(serverSaid.map((s) => s.seq));
+    const bySeq = new Map<number, { ts: number; who: string; text: string; seq: number }>();
+    for (const s of local.said) bySeq.set(s.seq, s);
+    for (const s of serverSaid) bySeq.set(s.seq, s);
+    const merged = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+    const page = merged.slice(0, limit);
+    const fromLocal = page.some((s) => !serverSeqs.has(s.seq));
+    const more = merged.length > limit || local.more || serverSaid.length > limit;
+    return {
+      said: page,
+      more,
+      ...(floored ? { floored: true } : {}),
+      ...(n === 100 ? { truncated: true, ...(serverFirstSeq !== undefined ? { serverFirstSeq } : {}) } : {}),
+      ...(fromLocal ? { fromLocal: true } : {}),
+    };
   }
 
   private bearing(dx: number, dz: number): string {
@@ -536,7 +622,9 @@ export class AgentSenses {
     L.push(others.length ? `\nPeople (${others.length}):` : "\nNobody else is here right now.");
     for (const p of others) {
       const xyz = posePosition(p.pose);
-      if (!p.pose || !xyz) { L.push(`  - ${p.id} (just arrived, position unknown)`); continue; }
+      const pres = presenceLabel({ presence: (p.pose as { presence?: unknown } | null)?.presence, stalled: p.stalled });
+      const presNote = pres !== "present" ? `; ${pres}` : "";
+      if (!p.pose || !xyz) { L.push(`  - ${p.id} (just arrived, position unknown${pres !== "present" ? `, ${pres}` : ""})`); continue; }
       const [x, , z] = xyz;
       const dx = x - me.x, dz = z - me.z;
       const doing = { idle: "standing", walk: "walking", run: "running", sit: "sitting", sitchair: "sitting on a chair", lie: "lying down" }[p.pose.clip] ?? p.pose.clip;
@@ -549,7 +637,7 @@ export class AgentSenses {
       const occupying = occ ? ` — on ${this.a.socketName(occ.to)}${this.a.seatSuffix(p.id, occ)}` : "";
       const lying = p.pose.clip === "ragdoll" || mode === "lie";
       const facing = !occ && !lying && Number.isFinite(p.pose.yaw) ? `, facing ${this.bearing(Math.sin(p.pose.yaw), Math.cos(p.pose.yaw))}` : "";
-      L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${winged}${occupying}${voiceNote(p.pose)}`);
+      L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
     // a part is told as part of its object; a thing I can't perceive (hidden, switched off) isn't there unless I inspect

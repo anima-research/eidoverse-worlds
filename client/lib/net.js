@@ -6,7 +6,7 @@ import { refusalText } from '../../shared/protocol/refusal.js';
 import { helloOf, refusalWords, NEWER_ENGINE } from '../../shared/protocol/hello.js';
 import { pending, P } from './render/scheduler.js';
 import { wingFoldPresence } from '../../shared/wingpresence.js';
-import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf } from '../../shared/presencewire.js';
+import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf, applyPresenceWire, applyStalledWire } from '../../shared/presencewire.js';
 import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './serverclock.js';
 import { presence } from './ui/presence.js';
 import { logChat, noteTyping, noteHistoryContext, resyncChatAfter, moderatorHeader } from './ui/chat.js';
@@ -686,6 +686,18 @@ async function handle(msg, at) {
 
     case 'clock': if (msg.t0 !== undefined) noteRoundTrip(msg.t0, msg.t, localNow()); else noteServerTime(msg.t, at); break;
 
+    case 'ping':
+      if (net.ws?.readyState === 1) net.ws.send(JSON.stringify({ type: 'pong' }));
+      break;
+
+    case 'presence': {
+      if (msg.id === net.myId) break;
+      const r = remotes.get(msg.id);
+      if (!r) { noteStalePresence(msg.id); break; }
+      if (applyStalledWire(r, msg.stalled)) bus.emit('roster');
+      break;
+    }
+
     case 'your-rights': {
       if (msg.rights) {
         net.myRights = msg.rights;
@@ -711,18 +723,26 @@ async function handle(msg, at) {
       break;
 
     case 'pose': {
-      if (remotes.has(msg.id)) pushPose(msg.id, msg.pose, msg.t);
-      else noteStalePresence(msg.id);
+      const r = remotes.get(msg.id);
+      if (r) {
+        if (applyPresenceWire(r, msg.pose)) bus.emit('roster');
+        pushPose(msg.id, msg.pose, msg.t);
+      } else noteStalePresence(msg.id);
       break;
     }
 
     case 'frame': {
       noteServerTime(msg.t, at);
+      let presenceChanged = false;
       for (const [id, pose] of Object.entries(msg.poses)) {
         if (id === net.myId) continue;
-        if (remotes.has(id)) pushPose(id, pose, msg.t);
-        else noteStalePresence(id);
+        const r = remotes.get(id);
+        if (r) {
+          if (applyPresenceWire(r, pose)) presenceChanged = true;
+          pushPose(id, pose, msg.t);
+        } else noteStalePresence(id);
       }
+      if (presenceChanged) bus.emit('roster');
       break;
     }
 
@@ -924,6 +944,13 @@ async function onSnapshot(msg) {
     toast(`you're appearing as “${msg.you}”`, 'info', 8000);
   } else if (msg.renameRefused) { CONFIG.name = msg.you; localStorage.setItem('ew-name', msg.you);
     try { const u = new URL(location.href); if (u.searchParams.has('name')) { u.searchParams.set('name', msg.you); history.replaceState(null, '', u); } } catch { } }
+  const nextWorldId = typeof msg.world === 'string' ? msg.world : null;
+  const nextActorId = !msg.guest && typeof msg.actor === 'string' ? msg.actor : null;
+  const scopeSwitched = (onSnapshot._worldId !== undefined && onSnapshot._worldId !== nextWorldId)
+    || (onSnapshot._actorId !== undefined && onSnapshot._actorId !== nextActorId);
+  onSnapshot._worldId = nextWorldId;
+  onSnapshot._actorId = nextActorId;
+  if (scopeSwitched) lastSeq = -1;
   const rejoin = lastSeq >= 0;
   if (rejoin) void resyncChatAfter(lastSeq);
   if (typeof msg.throughSeq === 'number' && msg.throughSeq > lastSeq) lastSeq = msg.throughSeq;
@@ -948,13 +975,20 @@ async function onSnapshot(msg) {
   for (const id of [...remotes.keys()]) if (!present.has(id)) teardownParticipant(id);
 
   identities.clear(); guests.clear(); if (msg.actor) net.you = msg.actor;
+  // Snapshot occupancy synchronously BEFORE ensureRemote() resolves asynchronously, so arrival spawn spread sees
+  // everyone already in the world (and simultaneous pose-less joiners get distinct burst slots).
+  const snapById = new Map();
+  let snapArrivingSlot = 0;
   for (const p of msg.present) {
     if (p.actorId) identities.set(p.id, p.actorId);
     if (p.guest) guests.add(p.id);
-    ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, authority: true })
+    if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) snapById.set(p.id, p.pose.p);
+    else snapArrivingSlot++;
+    ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, presence: p.pose?.presence, authority: true })
       .then(() => { if (p.pose) pushPose(p.id, p.pose); })
       .catch((e) => report(`present ${p.id}`, e));
   }
+  net.arrivalSpread = { byId: snapById, arrivingSlot: snapArrivingSlot };
 
   if (!replica.adopt(msg)) {
     report('snapshot', new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this page reads another`));
@@ -968,6 +1002,9 @@ async function onSnapshot(msg) {
   rememberWorld();
   forgetEmptyWorld();
 
+  if (nextWorldId && Array.isArray(msg.redactedSays) && msg.redactedSays.length) {
+    bus.emit('redacted-says', { worldId: nextWorldId, seqs: msg.redactedSays });
+  }
   const rc = msg.chat?.recentChat ?? [];
   noteHistoryContext({
     total: msg.chat?.chatTotal ?? null,
@@ -975,6 +1012,8 @@ async function onSnapshot(msg) {
     shown: rc.length,
     spanMs: rc.length > 1 ? rc[rc.length - 1].ts - rc[0].ts : null,
     rejoin,
+    worldId: nextWorldId,
+    actorId: nextActorId,
   });
 
   const initialPending = pending(P.FAR);

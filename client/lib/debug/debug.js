@@ -10,7 +10,7 @@ import { colliders, frameOf } from '../colliders.js';
 import { closestParams, TUNING } from '../ragdoll/ragdoll.js';
 import { JOINT_SPECS, HAIR_TUNING, WING_TUNING } from '../ragdoll/ammodoll-tuning.js';
 import { BLINK, WING_IDLE, LIMP_SPRINGS } from '../avatar/avatar.js';
-import { makeFrame } from '../ui/windows.js';
+import { makeFrame, fitTabStrip } from '../ui/windows.js';
 import { sliderTable, checkRow, selectRow, btn, sectionHead } from '../edit/rows.js';
 import { toast, paintRangesIn } from '../ui/ui.js';
 
@@ -407,7 +407,7 @@ function buildWingPanel(stack) {
 const toastLike = (msg) => toast(msg);
 
 const viewRow = (label, key, onChange) => checkRow(label,
-  () => on[key], (v) => { on[key] = v; onChange?.(v); }, { className: 'row dbg-row' });
+  () => on[key], (v) => { on[key] = v; onChange?.(v); }, { className: 'row wide dbg-row' });
 
 /** @param p { ragdoll(), downed(), perf(), bill(), reLimp() }, passed in rather than imported, so this module stays a leaf. */
 export function initDebug(p = {}) {
@@ -453,10 +453,10 @@ export function initDebug(p = {}) {
   phys.appendChild(btns);
 
   const swBox = document.createElement('div');
-  swBox.style.cssText = 'display:flex;flex-direction:column;gap:3px';
+  swBox.style.cssText = 'display:flex;flex-direction:column;gap:4px';
   for (const [k, label] of SWITCHES) {
     swBox.appendChild(checkRow(label,
-      () => !!TUNING[k], (v) => { TUNING[k] = v ? 1 : 0; }, { className: 'row dbg-row' }));
+      () => !!TUNING[k], (v) => { TUNING[k] = v ? 1 : 0; }, { className: 'row wide dbg-row' }));
   }
   const repaintSwitches = () => {
     [...swBox.querySelectorAll('input')].forEach((cb, i) => { cb.checked = !!TUNING[SWITCHES[i][0]]; });
@@ -478,17 +478,14 @@ export function initDebug(p = {}) {
   import('./perfscope.js').then((m) => m.mountPerfPanel(stack, { toast: toastLike, section: (_parent, title, build) => tabs.group('perf', title, build) })).catch(() => {});
 
   tabs.group('perf', 'gpu timer', (body) => {
-    const row = document.createElement('label'); row.className = 'row dbg-row';
-    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = gpuTimerOn();
-    row.append(cb, document.createTextNode('time the world pass on the GPU'));
-    const btn = document.createElement('button'); btn.textContent = 'measure shadow pass';
     const out = document.createElement('pre'); out.className = 'dbg-stats'; out.style.whiteSpace = 'pre-wrap';
     const paint = () => { out.textContent = [gpuLine(), shadowPassLine()].join('\n'); };
-    cb.onchange = () => { setGpuTimer(cb.checked); paint(); };
-    btn.onclick = () => { measureShadowPass().then((r) => { if (r?.error) toastLike(`gpu timer: ${r.error}`); cb.checked = gpuTimerOn(); paint(); }); paint(); };
-    body.append(row, btn, out);
+    const row = checkRow('time the world pass on the GPU', () => gpuTimerOn(), (on) => { setGpuTimer(on); paint(); }, { className: 'row wide dbg-row' });
+    const cb = row.querySelector('input');
+    const b = btn('measure shadow pass', () => { measureShadowPass().then((r) => { if (r?.error) toastLike(`gpu timer: ${r.error}`); cb.checked = gpuTimerOn(); paint(); }); paint(); });
+    body.append(row, b, out);
     setInterval(() => { let x = false; try { x = xrPanelOpen('debug'); } catch { } if (body.isConnected && (body.offsetParent || x)) paint(); }, 1000);
-    if (!gpuTimerState().supported) { cb.disabled = true; btn.disabled = true; }
+    if (!gpuTimerState().supported) { cb.disabled = true; b.disabled = true; }
     paint();
   });
 
@@ -505,9 +502,11 @@ function dbgTabs(parent, names, shown) {
   const strip = document.createElement('div');
   strip.className = 'pf-tabs dbg-tabs'; strip.setAttribute('role', 'tablist');
   parent.appendChild(strip);
+  const fitStrip = () => fitTabStrip(strip);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitStrip).observe(strip);
   const tabs = new Map();
   let current = null;
-  const flush = () => { if (current && shown()) for (const g of tabs.get(current).pending.splice(0)) g(); };
+  const flush = () => { fitStrip(); if (current && shown()) for (const g of tabs.get(current).pending.splice(0)) g(); };
   const show = (name) => {
     current = name;
     for (const [n, t] of tabs) {

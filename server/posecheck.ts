@@ -1,4 +1,4 @@
-import { clampBodyScale, clampPlateY } from "../shared/presencewire.js";
+import { clampBodyScale, clampPlateY, PRESENCE_STATES } from "../shared/presencewire.js";
 import { cleanPoses } from "../shared/wingpresence.js";
 import { isBodyMode } from "../shared/bodymode.js";
 import { climbWire } from "../shared/climb.js";
@@ -36,6 +36,9 @@ export function sanePose(pose: unknown): Record<string, unknown> | null {
   for (const k of ["pose", "pins", "reach", "seat"]) if (p[k] != null && !finiteDeep(p[k], 0)) return null;
   if ("use" in p && !(p.use && typeof p.use === "object" && !Array.isArray(p.use) && typeof (p.use as Record<string, unknown>).id === "string" && Object.keys(p.use as object).every((k) => k === "id" || (k === "hand" && ["left", "right"].includes(String((p.use as Record<string, unknown>).hand)))))) delete p.use;
   for (const k of ["mic", "hear"]) if (k in p && typeof p[k] !== "boolean") delete p[k];
+  if ("presence" in p && !PRESENCE_STATES.includes(p.presence as string)) delete p.presence;
+  // Server-derived liveness (#530) is never carried inside client-authored pose frames.
+  if ("stalled" in p) delete p.stalled;
   if ("poses" in p) { const c = cleanPoses(p.poses); if (c) p.poses = c; else delete p.poses; }
   if ("wingsFolded" in p && typeof p.wingsFolded !== "boolean") delete p.wingsFolded;
   if ("bodyMode" in p && !isBodyMode(p.bodyMode)) delete p.bodyMode;

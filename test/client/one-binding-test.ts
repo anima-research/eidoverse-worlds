@@ -89,6 +89,48 @@ const ROWS: Row[] = [
     forbidden: [/\bnoCameraCollide\b/], requires: [["client/lib/colliders.js", /userData\?\.noCamCollide/]] },
   { name: "an editor's file picker opens after the rights warning (mediaprefs.js RIGHTS_WARNING, #634)", owner: [], scope: ["client/lib/realize/pictures.js", "client/lib/realize/sounds.js"],
     forbidden: [(l) => /q\('file'\)\?\.click\(\)/.test(l) && !/RIGHTS_WARNING/.test(l)] },
+  // #342: one caller resolver (server/caller.ts), no cached session objects on sockets, no hand-rolled Bearer/ew_sess/?token= parsers or per-door who()/resolveAgain()
+  { name: "caller resolution is server/caller.ts's (no cached session objects, hand-rolled Bearer/ew_sess/?token= parsers, or per-door who()/resolveAgain())",
+    owner: ["server/caller.ts"], scope: [...walk("server"), ...walk("mcpl")],
+    forbidden: [
+      /\b(?:c|client|sock)\??\.auth\b/,
+      /^\s*auth\??\s*:\s*HnSession\b/,
+      /\bdata\??\.session\b/,
+      /\bconst\s*\{[^}]*\bsession\b[^}]*\}\s*=\s*data\b/,
+      /\.headers\.get\(\s*['"`]authorization['"`]\s*\)/i,
+      /\/\^Bearer\\/,
+      /ew_sess=\(\[a-f0-9\]/,
+      /\.searchParams\.get\(\s*['"`]token['"`]\s*\)/,
+      /\b(?:function\s+resolveAgain|const\s+resolveAgain\s*=)\b/,
+      /\b(?:function\s+who\s*\(|const\s+who\s*=\s*\(\)\s*=>)/,
+    ],
+    requires: [
+      ["server/auth.ts", /from "\.\/caller\.ts"/],
+      ["server/access.ts", /worldCaller\(/],
+      ["mcpl/net-server.ts", /from "\.\.\/server\/caller\.ts"/],
+      ["server/upload.ts", /worldCaller\(/],
+      ["server/routes.ts", /worldCaller\(/],
+      ["server/setup.ts", /worldCaller\(/],
+      ["server/server.ts", /worldCaller\(/],
+      ["server/upgrade.ts", /worldCaller\(/],
+    ] },
+  { name: "server/caller.ts stays pure (never imports or requires server/config or server/auth)",
+    owner: [], scope: ["server/caller.ts"],
+    forbidden: [/(?:from\s+|import\(\s*|require\(\s*)["'][^"']*\/(?:config|auth)(?:\.[jt]s)?["']/] },
+  // #344: relay body-range checks read server-held rangePairOf(), never raw c.lastPose.p or incoming pose.p
+  { name: "relay body-range checks measure from server/rangetrack.ts rangePairOf(), never raw lastPose.p or pose.p",
+    owner: ["server/rangetrack.ts"], scope: walk("server"),
+    forbidden: [/rangeRefusal\([^)]*(?:lastPose|pose\??\.p)/],
+    requires: [
+      ["server/reachgate.ts", /rangePairOf\(/],
+      ["server/reachgate.ts", /rangeDistBetween\(/],
+      ["server/messages.ts", /stepRangeTrack\(/],
+      ["server/server.ts", /commitRelayedPoses\(/],
+      ["server/server.ts", /saveDepartedRange\(/],
+    ] },
+  { name: "server/reachgate.ts never reads raw .p off lastPose or incoming pose (uses rangePairOf)",
+    owner: [], scope: ["server/reachgate.ts"],
+    forbidden: [/(?:lastPose|pose)(?:\?\.|!\.|\.)p\b/] },
 ];
 for (const row of ROWS) {
   const scan = (row.scope ?? files).filter((f) => !row.owner.includes(f) && !(row.exempt ?? []).includes(f));
@@ -101,6 +143,16 @@ for (const row of ROWS) {
 {
   const lines = code("client/lib/xr/xr.js").split("\n").filter((l) => /buttons\[5\]/.test(l));
   check("VR: B/Y (button 5) is read in one place, the quick hide", lines.length === 1 && /xrPanelsHideToggle|menuBtnWas|const by = /.test(lines[0]), lines.join(" | "));
+}
+// #344: server/rangetrack.ts keeps FLIGHT_MAX_SPEED in sync with shared/flight.js without importing flight into server/
+{
+  const [{ FLIGHT_MAX_SPEED }, { DEFAULT_CONFIG: FLIGHT_CFG }] = await Promise.all([
+    import("../../server/rangetrack.ts"),
+    import("../../shared/flight.js"),
+  ]);
+  check("server/rangetrack.ts FLIGHT_MAX_SPEED matches shared/flight.js DEFAULT_CONFIG.polar.maxSpeed",
+    FLIGHT_MAX_SPEED === FLIGHT_CFG.polar.maxSpeed,
+    `rangetrack=${FLIGHT_MAX_SPEED} flight=${FLIGHT_CFG.polar.maxSpeed}`);
 }
 // every refusal the optimizer CLI exits 2 with names its KIND on a [verdict] line, read from the emitter itself
 {

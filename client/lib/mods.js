@@ -149,37 +149,37 @@ export const modsApi = {
 };
 
 export function initMods() {
-  makeSection('🧩 mods', async (body) => {
+  makeSection('🧩 Mods', async (body) => {
     let editing = null;
     const render = async () => {
       const mine = await listScripts();
       const rows = mine.map((s) => {
         const on = running.has(s.name);
         return `<div class="mod-row stacked">
-          <div class="mod-txt"><span class="mod-nm">${esc(s.name)}</span><span class="mod-note">${on ? 'running' : 'stopped'}${s.auto ? ' · runs on arrival' : ''}</span></div>
+          <div class="mod-txt"><span class="mod-nm">${esc(s.name)}</span><span class="mod-note">${on ? 'Running' : 'Stopped'}${s.auto ? ' · runs on arrival' : ''}</span></div>
           <div class="mod-btns">
-            <button data-run="${esc(s.name)}">${on ? 'stop' : 'run'}</button>
-            <button data-auto="${esc(s.name)}" title="run it every time you arrive">${s.auto ? 'autorun ✓' : 'autorun'}</button>
-            <button data-edit="${esc(s.name)}">edit</button>
-            <button data-del="${esc(s.name)}" title="delete this mod" aria-label="delete">✕</button></div>
+            <button data-run="${esc(s.name)}">${on ? 'Stop' : 'Run'}</button>
+            <button data-auto="${esc(s.name)}" title="Run it every time you arrive">${s.auto ? 'Autorun ✓' : 'Autorun'}</button>
+            <button data-edit="${esc(s.name)}">Edit</button>
+            <button data-del="${esc(s.name)}" title="Delete this mod" aria-label="Delete">✕</button></div>
         </div>`;
       }).join('');
       body.innerHTML = `
-        <div class="sec-cap">built in</div>
+        <div class="sec-cap">Built in</div>
         <div class="mod-row">
-          <div class="mod-txt"><span class="mod-nm">body engine</span><span class="mod-note">how your falls simulate — verlet: particles · ammo: Bullet, the janus rig. Click to cycle.</span></div>
+          <div class="mod-txt"><span class="mod-nm">Body engine</span><span class="mod-note">How your falls simulate — verlet: particles · ammo: Bullet, the janus rig. Click to cycle.</span></div>
           <button data-bodyeng="1">${bodyEngine()}</button></div>
         <div class="mod-row">
-          <div class="mod-txt"><span class="mod-nm">object physics</span><span class="mod-note">flights drawn here, and the things you walk into pushed. Off, for a slow device: things stand where the world last logged them. Only this browser changes</span></div>
-          <button data-corephys="1">${physicsEnabled() ? 'on ✓' : 'off'}</button></div>
-        <div class="sec-cap">your mods</div>
-        <div class="mod-note warn">local mods run with full access, as you — load only code you trust</div>
-        ${rows || '<div class="mod-note">no local mods yet</div>'}
-        <button data-new="1">+ new mod</button>
-        ${editing != null ? `<div class="sec-cap">${editing ? `editing ${esc(editing)}` : 'new mod'}</div>
-          <input id="mod-name" placeholder="mod name" value="${esc(editing)}" ${editing ? 'disabled' : ''}>
+          <div class="mod-txt"><span class="mod-nm">Object physics</span><span class="mod-note">Flights drawn here, and the things you walk into pushed. Off, for a slow device: things stand where the world last logged them. Only this browser changes.</span></div>
+          <button data-corephys="1">${physicsEnabled() ? 'On ✓' : 'Off'}</button></div>
+        <div class="sec-cap">Your mods</div>
+        <div class="mod-note warn">Local mods run with full access, as you — load only code you trust</div>
+        ${rows || '<div class="mod-note">No local mods yet</div>'}
+        <button data-new="1">+ New mod</button>
+        ${editing != null ? `<div class="sec-cap">${editing ? `Editing ${esc(editing)}` : 'New mod'}</div>
+          <input id="mod-name" placeholder="Mod name" value="${esc(editing)}" ${editing ? 'disabled' : ''}>
           <textarea id="mod-src" rows="14" spellcheck="false"></textarea>
-          <div class="btn-row"><button data-save="1">save</button><button data-cancel="1">cancel</button></div>` : ''}`;
+          <div class="btn-row"><button data-save="1">Save</button><button data-cancel="1">Cancel</button></div>` : ''}`;
       if (editing != null) {
         const rec = editing ? mine.find((s) => s.name === editing) : null;
         body.querySelector('#mod-src').value = rec?.source ?? TEMPLATE;

@@ -297,6 +297,35 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
   decoy.remove();
 }
 
+// --- #530: People Here renders stalled participants with away mark + "connection stalled" label, preserving voluntary presence
+{
+  const { bus } = await import("../stubs/chat-core-stub.mjs");
+  const prevRoster = roster;
+  roster = [{ id: "me", me: true, presence: "present" }, { id: "keir", presence: "busy", stalled: true }];
+  const side = frameStub.body!.querySelector(".chat-side")!;
+  if (side.classList.contains("closed")) (frameStub.body!.querySelector(".chat-side-tog") as HTMLElement).click();
+  bus.emit("roster");
+  const mark = side.querySelector('.who-row[data-name="keir"] .who-mark') as HTMLElement | null;
+  check("People Here renders stalled peer with away mark and connection stalled title (#530)",
+    mark?.dataset.presence === "away" && mark?.title === "connection stalled", mark?.outerHTML);
+  // Collapsed chip dot also uses away mark while stalled.
+  (frameStub.body!.querySelector(".chat-side-tog") as HTMLElement).click();
+  bus.emit("roster");
+  const dot = frameStub.body!.querySelector(".chat-who .who-dot") as HTMLElement | null;
+  check("collapsed People Here chip dot uses away mark while stalled (#530)",
+    dot?.dataset.presence === "away", dot?.outerHTML);
+  // Clearing stalled restores busy without overwriting voluntary presence.
+  roster = [{ id: "me", me: true, presence: "present" }, { id: "keir", presence: "busy", stalled: false }];
+  (frameStub.body!.querySelector(".chat-side-tog") as HTMLElement).click();
+  bus.emit("roster");
+  const restored = side.querySelector('.who-row[data-name="keir"] .who-mark') as HTMLElement | null;
+  check("clearing stalled restores busy mark and title in People Here (#530)",
+    restored?.dataset.presence === "busy" && restored?.title === "busy", restored?.outerHTML);
+  (frameStub.body!.querySelector(".chat-side-tog") as HTMLElement).click();
+  roster = prevRoster;
+  bus.emit("roster");
+}
+
 // --- /audio: the shipped report survives missing subsystems and names the real failures (one guarded probe each)
 {
   const w = window as any;

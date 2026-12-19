@@ -6,6 +6,7 @@ import { createSourceStates, applyStateFrame, forgetAllSourceStates } from "../s
 import { r3 } from "../shared/protocol/round.js";
 import { BodyStateReader, type BodyObservation } from "./body-state.ts";
 import { mentionRegexFor } from "./mention.ts";
+import type { ChatCache } from "./chat-cache.ts";
 
 import { type ActResult, type Entity, type Pose, bodyStructure, done, refused, isDown, RAGDOLL_ROOT_DROP, WORLD_READ_MS, isSocketRec } from "./agent-result.ts";
 export { voiceNote } from "./agent-senses.ts";
@@ -38,7 +39,7 @@ import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mo
 import { FOLD_RELEASED, inspectBody } from "../shared/flightbody.js";
 import { foldedIn, wingFoldPresence } from "../shared/wingpresence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/bodymode.js";
-import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf } from "../shared/presencewire.js";
+import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf, applyStalledWire } from "../shared/presencewire.js";
 import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leafforce.js";
 
 
@@ -58,7 +59,7 @@ import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { worldPose } from "../shared/protocol/simlayer.js";
 import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
-import { fallBackOf, belowWorld, FELL } from "../shared/spawn.js";
+import { fallBackOf, pickSpawnPos, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
@@ -87,7 +88,7 @@ const BODY_CAP = colliderFor(1);
 const GEOMETRY_LOADING = "things placed nearby are still loading their shape, so a walk now could pass through them — try again in a moment";
 const FALL_TAKEN = "superseded by something taking the body as it fell (a seat, a hand, a nail or a tumble)";
 export type BodySupport = "held" | "air" | "water" | "ground" | "none";
-export type Person = { id: string; avatar: string; pose: Pose | null; declares?: string | null; observedAt?: number | null; bodyGeneration?: number };
+export type Person = { id: string; avatar: string; pose: Pose | null; declares?: string | null; stalled?: boolean; observedAt?: number | null; bodyGeneration?: number };
 
 type WalkSupport = { kind: "terrain"; height: number } |
   { kind: "floor"; height: number; entity: string; level: number };
@@ -421,9 +422,14 @@ export class WorldAgent {
     return !!mentionRegexFor([this.name, this.displayName], { dropQualifiers: this.dropMentionQualifiers })?.test(text);
   }
 
-  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean } = {}) {
+  /** Server-issued directory actorId for this agent (populated on snapshot; keys local chat cache). */
+  actorId: string | null = null;
+  readonly chatCache: ChatCache | null;
+
+  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
     this.tickEveryMs = opts.tickEveryMs ?? TICK_MS;
     this.resolveRelative = opts.resolveRelative ?? true;
+    this.chatCache = opts.chatCache ?? null;
     this.url = opts.url ?? process.env.WORLD_URL ?? DEFAULT_WORLD_URL;
     this.name = opts.name ?? process.env.AGENT_NAME ?? "claude";
     this.displayName = opts.displayName ?? process.env.AGENT_DISPLAY_NAME ?? "";
@@ -654,7 +660,22 @@ export class WorldAgent {
             break;
           case "snapshot":
             this.briefing = null;
-            this.snapshot = msg.state ? { dialect: msg.dialect, v: msg.v, world: msg.world, name: msg.name, seq: msg.seq } : null;
+            {
+              const prevWorld = this.snapshot?.world ?? null;
+              const prevActor = this.actorId;
+              const nextWorld = msg.state && typeof msg.world === "string" ? msg.world : null;
+              const nextActor = (msg as any).guest !== true && typeof msg.actor === "string" && msg.actor ? msg.actor : null;
+              if ((prevWorld && nextWorld && prevWorld !== nextWorld) || (prevActor && nextActor && prevActor !== nextActor)) {
+                this.inbox.length = 0;
+                this.senses.resetScope();
+                this.lastSeq = -1;
+              }
+              this.snapshot = msg.state ? { dialect: msg.dialect, v: msg.v, world: msg.world, name: msg.name, seq: msg.seq } : null;
+              this.actorId = nextActor;
+              if (nextWorld && Array.isArray((msg as any).redactedSays) && (msg as any).redactedSays.length) {
+                this.purgeRedactedSays(nextWorld, (msg as any).redactedSays);
+              }
+            }
             this.requires = Array.isArray(msg.requires) ? msg.requires : [];   // the features this world declares
             // Our surface generation, issued by the server on acceptance —
             // every attest must echo it or the receipt is refused.
@@ -673,7 +694,11 @@ export class WorldAgent {
             }
             this.restoredPose = true;
             this.trackArrived = false; this.trackAt = null;
-            for (const p of msg.present) { this.rememberBody(p.id, p.avatar, p.pose, p.declares); if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId); }
+            for (const p of msg.present) {
+              this.rememberBody(p.id, p.avatar, p.pose, p.declares);
+              if (p.stalled === true) applyStalledWire(this.people.get(p.id), true);
+              if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId);
+            }
             if (!(msg as any).state) { this.closed = true; finishReject(new Error("the server sent no world snapshot (an old server?)")); break; }
             this.replica = makeReplica();
             this.senses.skyStamp = this.senses.clockStamp = null;
@@ -693,6 +718,9 @@ export class WorldAgent {
             this.speechState = null;
             if (this.earmuffsRadius != null && this.ws?.readyState === 1) {
               this.ws.send(JSON.stringify({ type: "earmuffs", radius: this.earmuffsRadius }));
+            }
+            if (this.hostStalled && this.ws?.readyState === 1) {
+              this.ws.send(JSON.stringify({ type: "host-stalled", stalled: true }));
             }
             this.resumeWalkGate();
             void this.replayConsent();
@@ -858,6 +886,14 @@ export class WorldAgent {
               if (done) { this.clockFences.delete(msg.t0); done(); }
             }
             break;
+          case "ping":
+            if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "pong" }));
+            break;
+          case "presence": {
+            const p = this.people.get(msg.id);
+            if (p) applyStalledWire(p, msg.stalled);
+            break;
+          }
           case "frame":
             this.noteServerTime((msg as { t?: unknown }).t);
             for (const [id, pose] of Object.entries(msg.poses as Record<string, Pose>)) {
@@ -874,7 +910,7 @@ export class WorldAgent {
 
   private rememberBody(id: string, avatar: string, pose: Pose | null, declares: unknown) {
     this.bodyReader?.forget(id);
-    this.people.set(id, { id, avatar, pose, declares: typeof declares === "string" && declares ? declares : null, observedAt: pose ? Date.now() : null,
+    this.people.set(id, { id, avatar, pose, declares: typeof declares === "string" && declares ? declares : null, stalled: false, observedAt: pose ? Date.now() : null,
       bodyGeneration: ++this.bodyGenerationCounter });
   }
 
@@ -1148,14 +1184,23 @@ export class WorldAgent {
     this.pos.x = pos[0]; this.pos.y = pos[1]; this.pos.z = pos[2]; if (yaw !== undefined) this.yaw = yaw;
     this.returnBody();
   }
+  private occupiedPositions(): number[][] {
+    const out: number[][] = [];
+    for (const p of this.people.values()) {
+      if (p.id === this.name) continue;
+      if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) out.push(p.pose.p);
+    }
+    return out;
+  }
   async respawnFell() {
     const sp = this.replica?.st ? fallBackOf(this.replica.st) : null; if (!sp) return;
+    const pos = pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null });
     this.respawning = true;
     try {
-      this.placeBody(sp.pos, "respawn", sp.yaw);
-      const r = await this.request("move", { to: sp.pos, teleport: true, reason: FELL });
-      if (r?.ok) { this.trackAt = [...sp.pos]; this.trackArrived = true; }
-      this.lastWalkNote = `you fell below this world's bounds: you are back at its arrival place (${sp.pos.map((n: number) => n.toFixed(1)).join(", ")})${r?.ok ? "" : `, though the authority said ${r?.refused?.code ?? "nothing"}`}`;
+      this.placeBody(pos, "respawn", sp.yaw);
+      const r = await this.request("move", { to: pos, teleport: true, reason: FELL });
+      if (r?.ok) { this.trackAt = [...pos]; this.trackArrived = true; }
+      this.lastWalkNote = `you fell below this world's bounds: you are back at its arrival place (${pos.map((n: number) => n.toFixed(1)).join(", ")})${r?.ok ? "" : `, though the authority said ${r?.refused?.code ?? "nothing"}`}`;
     } finally { this.respawning = false; }
   }
   private refusedWords(r: any) {
@@ -1169,10 +1214,11 @@ export class WorldAgent {
     if (this.myOccupancy) return { ok: false, text: "You're on a seat. Vacate first, then call respawn." };
     const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
     if (!sp) return { ok: false, text: "This world hasn't loaded yet, so it has no arrival place to send you to." };
-    const r = await this.request("move", { to: sp.pos, teleport: true });
+    const pos = pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null });
+    const r = await this.request("move", { to: pos, teleport: true });
     if (!r?.ok) return { ok: false, text: this.refusedWords(r) };
-    this.placeBody(sp.pos, "asked", sp.yaw); this.trackAt = [...sp.pos]; this.trackArrived = true;
-    return { ok: true, text: `You're back at this world's arrival place (${sp.pos.map((n: number) => n.toFixed(1)).join(", ")}).` };
+    this.placeBody(pos, "asked", sp.yaw); this.trackAt = [...pos]; this.trackArrived = true;
+    return { ok: true, text: `You're back at this world's arrival place (${pos.map((n: number) => n.toFixed(1)).join(", ")}).` };
   }
   /** The unstuck tool: out of what the body is stuck in (shared/unstuck.js findFreeSpot on the feet's colliders), as an
    *  ordinary walk the authority judges: so within one walk of it (shared/unstuck.js REACH, measured in 3D). */
@@ -2181,8 +2227,8 @@ export class WorldAgent {
       this.trackArrived = false; r = await this.request("move", { to });
       if (r?.ok) return take(r, to); code = r?.refused?.code; }
     if (code === "spawn") {
-      const sp = (this.replica?.st?.entities?.["@world"]?.c as any)?.spawn;
-      const at = Array.isArray(sp?.pos) && sp.pos.length === 3 && sp.pos.every(Number.isFinite) ? sp.pos.map(Number) : null;
+      const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
+      const at = sp ? pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null }) : null;
       if (at) { r = await this.request("move", { to: at });
         if (r?.ok) { this.pos.x = at[0]; this.pos.y = at[1]; this.pos.z = at[2]; this.returnBody();
           this.lastWalkNote = `this world's arrivals are at its spawn (${at.map((n: number) => n.toFixed(1)).join(", ")}): you arrived there and walked on from it`;
@@ -2448,6 +2494,15 @@ export class WorldAgent {
     return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
   }
 
+  private hostStalled = false;
+  /** Report upstream MCPL host liveness to the world server (#530) without altering voluntary pose.presence. */
+  setHostStalled(stalled: boolean) {
+    if (this.hostStalled === stalled) return;
+    this.hostStalled = stalled;
+    if (!this.closed && this.joined && this.ws?.readyState === 1) {
+      this.ws.send(JSON.stringify({ type: "host-stalled", stalled }));
+    }
+  }
   /** Called after each `say` this body sends (say(), or act {verb: "say"}: request()), so whoever keeps its typing dots
    *  up (TypingRelay) can stop them right away rather than waiting for the host's stop notification. */
   onSaid: (() => void) | null = null;
@@ -2624,9 +2679,18 @@ export class WorldAgent {
   ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }) { return this.senses.ping(p); }
   takePings() { return this.senses.takePings(); }
   skipInboxThrough(seq: number) { return this.senses.skipInboxThrough(seq); }
+  private purgeRedactedSays(worldId: string, seqs: number[]) {
+    this.chatCache?.purgeSeqs(worldId, seqs);
+    const drop = new Set(seqs);
+    for (let i = this.inbox.length - 1; i >= 0; i--) {
+      const m = this.inbox[i];
+      if (m.kind === "say" && typeof m.seq === "number" && drop.has(m.seq)) this.inbox.splice(i, 1);
+    }
+  }
+
   sayHistory(limit: number) { return this.senses.sayHistory(limit); }
   missedSince(...a: Parameters<AgentSenses["missedSince"]>) { return this.senses.missedSince(...a); }
-  firstSaidSince(seq: number, limit: number) { return this.senses.firstSaidSince(seq, limit); }
+  firstSaidSince(...a: Parameters<AgentSenses["firstSaidSince"]>) { return this.senses.firstSaidSince(...a); }
   myPlace(...a: Parameters<AgentSenses["myPlace"]>) { return this.senses.myPlace(...a); }
   look(...a: Parameters<AgentSenses["look"]>) { return this.senses.look(...a); }
 }

@@ -54,7 +54,7 @@ async function find() {
   if (box?.isConnected) paintListed(box);
 }
 
-/** Paint the Listed-here part into `b` (World Settings › Who may come in calls it). */
+/** Paint the Listed-here part into `b` (Manage world › Who may come in calls it). */
 export function paintListed(b) {
   box = b;
   const c = wc(), now = serverNow(), grant = mayGrant();
@@ -77,7 +77,8 @@ export function paintListed(b) {
     + `<h4 class="rp-h">Listed here (${rows.length})</h4>${rows.map(row).join('') || '<p class="rp-note">nobody is listed by name</p>'}`;
   if (grant && ui.role) {
     html += `<h4 class="rp-h">Add someone</h4><div class="ap-add"><input type="search" class="pm-text ap-q" placeholder="a name seen here, or an identity (u-…)" value="${esc(ui.q)}"> <button type="button" class="rp-btn ap-find">find</button></div>`
-      + `<label class="rp-field">as ${sel('ap-add-role', opts.map((r) => [r.id, r.name]), ui.role)}</label><label class="rp-field">for ${sel('ap-add-span', SPANS, ui.span)}</label>`
+      + `<label class="row wide"><span class="nm">as</span><span class="ctl">${sel('ap-add-role', opts.map((r) => [r.id, r.name]), ui.role)}</span></label>`
+      + `<label class="row wide"><span class="nm">for</span><span class="ctl">${sel('ap-add-span', SPANS, ui.span)}</span></label>`
       + (ui.hits ?? []).map((h) => `<div class="rp-row ap-hit" data-who="${esc(h.id)}"><div class="rp-main"><b>${esc(h.name)}</b> <span class="rp-dim">${esc(h.by)}</span></div><button type="button" class="rp-btn">add</button></div>`).join('')
       + (ui.note ? `<p class="rp-note ap-note">${esc(ui.note)}</p>` : '')
       + (unlisted.length ? `<h4 class="rp-h">Here now, not listed (${unlisted.length})</h4><div class="rp-actions ap-here">${unlisted.map((id) => `<button type="button" class="rp-btn" data-who="${esc(id)}">+ ${esc(whoName(id))}</button>`).join('')}</div>` : '');

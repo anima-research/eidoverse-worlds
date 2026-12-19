@@ -1,4 +1,5 @@
 export const PRESENCE_STATES = ['present', 'away', 'busy'];
+export const STALL_WORD = 'connection stalled';
 
 export function presenceWire(state) {
   return PRESENCE_STATES.includes(state) ? { presence: state } : {};
@@ -6,8 +7,31 @@ export function presenceWire(state) {
 
 export function applyPresenceWire(target, sample) {
   if (!target || !sample || !PRESENCE_STATES.includes(sample.presence)) return false;
+  const prev = target.presence;
   target.presence = sample.presence;
-  return true;
+  return prev !== sample.presence;
+}
+
+/** Server-derived connection liveness (#530): never read from client pose frames, only from server `presence` frames or
+ *  `snapshot.present[]`. Returns true when the stalled flag changed. */
+export function applyStalledWire(target, stalled) {
+  if (!target || typeof stalled !== 'boolean') return false;
+  const prev = !!target.stalled;
+  target.stalled = stalled;
+  return prev !== stalled;
+}
+
+/** Visual mark/dot state (#530): a stalled connection reuses the amber `away` mark without overwriting the user's own
+ *  presence choice once they recover. */
+export function presenceMark(p) {
+  if (p?.stalled) return 'away';
+  return PRESENCE_STATES.includes(p?.presence) ? p.presence : 'present';
+}
+
+/** Human-readable presence label for tooltips, plate card pills, and agent `look`. */
+export function presenceLabel(p) {
+  if (p?.stalled) return STALL_WORD;
+  return PRESENCE_STATES.includes(p?.presence) ? p.presence : 'present';
 }
 
 export function voiceWire(v) {

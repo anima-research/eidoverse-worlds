@@ -6,8 +6,8 @@ import { TRUST_NAMES } from "./config.ts";
 import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hello.js";
 import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
-import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
-import { type HnSession, agentTokens, accountOf } from "./auth.ts";
+import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
+import { type HnSession, agentTokens, accountOf, worldCaller } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
 import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, type Told, type Expel } from "./access.ts";
 import { isOperator, mintSetupToken } from "./operators.ts";
@@ -131,8 +131,14 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   if (!c.superseded) retireAuxLeg(w, c);
   if (wasIn && !c.spectator) {
     if (!sameIdTakeover) {
-      try { if (c.lastPose && c.actorId && !c.anonymous) w.rememberPose(c.actorId, c.lastPose); }
+      try {
+        if (c.lastPose && c.actorId && !c.anonymous) {
+          const tracked = c.rangeTrack?.at;
+          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
+        }
+      }
       catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+      if (c.actorId && c.rangeTrack) w.saveDepartedRange(c.actorId, c.rangeTrack);
       w.dirty.delete(c.id);
       w.broadcast({ type: "leave", id: c.id, reason });
       w.scripts.onPresence("leave", c.id, c.actorId);
@@ -143,6 +149,11 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
       retireRelayLeg(w, c.id);
     }
   }
+  c.stalled = false;
+  c.hostStalled = false;
+  c.hostStalledAt = undefined;
+  c.stallProbedAt = undefined;
+  c.rangeTrack = undefined;
   c.world = null;
 }
 
@@ -294,14 +305,15 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     if (typeof msg.session === "string" && PAGE_SESSION_RE.test(msg.session)) c.presenceSession = msg.session;
     // #294: only a connection presenting RENDERER_TOKEN with renderer:true may serve screenshots or claim capture
     // (fail closed when RENDERER_TOKEN is unset — never fall back to loopback or untrusted client donors).
-    const hasRendererCred = Boolean(RENDERER_TOKEN) && String(msg.token ?? "") === RENDERER_TOKEN;
+    const hasRendererCred = worldCaller({ token: String(msg.token ?? "") }, { allowRendererToken: true }).renderer;
     c.trustedRenderer = Boolean(msg.renderer) && hasRendererCred;
     c.renderer = c.trustedRenderer;
     c.roam = c.trustedRenderer && Boolean(msg.roam);
     screenshots.configure(c, msg.capture);
     {
       const at = agentTokens();
-      let account: string | null = auth && c.sub ? c.sub : null;
+      c.sub = auth ? auth.sub : undefined;
+      let account: string | null = auth ? auth.sub : null;
       let agentName: string | null = null;
       const proven = accountOf(String(msg.agentToken ?? ""));
       if (proven && "refused" in proven) {
@@ -430,6 +442,14 @@ function installJoin(c: Client, w: World) {
           other.superseded = true;
           retiredGen = other.gen;
           const sameId = (c.surface ?? "world") === "world" && !other.spectator && other.id === c.id;
+          if (sameId && other.rangeTrack) {
+            c.rangeTrack = {
+              ...other.rangeTrack,
+              at: [...other.rangeTrack.at],
+              relayed: other.rangeTrack.relayed ? [...other.rangeTrack.relayed] : null,
+              shown: other.rangeTrack.shown ? [...other.rangeTrack.shown] : null,
+            };
+          }
           departClient(w, other, "replaced", "session takeover", { sameIdTakeover: sameId });
           other.ws.close?.(4002, "session takeover");
           console.log(`[world:${w.name}] ${c.id}/${c.surface} takeover — gen ${other.gen} retired`);
@@ -438,6 +458,11 @@ function installJoin(c: Client, w: World) {
     }
     c.gen = ++GEN;
     c.legGen = w.legGen();
+    c.lastHeardAt = Date.now();
+    c.stallProbedAt = undefined;
+    c.stalled = false;
+    c.hostStalled = false;
+  c.hostStalledAt = undefined;
     w.clients.add(c);
     screenshots.noteJoin(c);
     if (c.tokenVerified && !c.spectator) screenshots.prewarm(w);
@@ -498,10 +523,13 @@ function chatWindowFor(w: World, c: Client) {
   return { recentChat: [], chatTotal: floor === null ? (w.state.chatTotal ?? 0) : w.log.readableSays(floor, c.actorId ?? null), floored: floor !== null };
 }
 function buildSnapshot(w: World, c: Client) {
+    const redactedSays = w.log?.redactedSaySeqs?.() ?? [];
     return {
       type: "snapshot",
       briefing: joinBriefing(),
       you: c.id,
+      ...(c.anonymous ? { guest: true } : {}),
+      ...(redactedSays.length ? { redactedSays } : {}),
       ...(c.account && !c.tokenVerified ? { renameAfter: (directoryFor(WORLDS_DIR).entry(c.actorId ?? "")?.renamedAt ?? 0) + RENAME_COOLDOWN_MS, renameCooldownDays: RENAME_COOLDOWN_MS / 86400000 } : {}),
       ...(c.renameRefused ? { renameRefused: c.renameRefused } : {}),
       ...(c.sub ? { yourSub: c.sub } : {}),
@@ -519,6 +547,7 @@ function buildSnapshot(w: World, c: Client) {
       restore: c.spectator || !c.actorId ? null : (w.poses[c.actorId] ?? null),
       present: [...w.clients].filter(o => o !== c && !o.spectator).map(o => ({
         id: o.id, avatar: o.avatar, pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
+        ...(isStalled(o) ? { stalled: true } : {}),
         ...(o.actorId ? { actorId: o.actorId } : {}),
         ...(w.log && o.anonymous ? { guest: true } : {}),
         surfaces: [...w.clients]
@@ -538,6 +567,20 @@ function holdRejoin(c: Client, ws: unknown, raw: string, deliver: (ws: any, raw:
     if (!r || clients.get(ws as never) !== c || c.superseded) return;
     try { deliver(ws, r, true); } catch (err) { console.error(`[ws] held re-join for ${c.id}`, err); }
   }, wait);
+}
+
+const isStalled = (c: Client) => !!(c.stalled || c.hostStalled);
+
+function noteClientHeard(c: Client, now: number) {
+  const wasStalled = isStalled(c);
+  c.lastHeardAt = now;
+  c.stallProbedAt = undefined;
+  if (c.stalled) {
+    c.stalled = false;
+    if (wasStalled && !isStalled(c) && c.world && !c.spectator && (c.surface ?? "world") === "world") {
+      c.world.broadcast({ type: "presence", id: c.id, stalled: false }, c);
+    }
+  }
 }
 
 const server = Bun.serve({
@@ -560,10 +603,9 @@ const server = Bun.serve({
     open(ws) {
       try {
         const c: Client = { id: `anon-${nextClientNum++}`, ws, world: null, avatar: "", lastPose: null, spectator: false,
-          msgs: newBucket(2 * MSG_RATE) };
-        const data = (ws as unknown as { data?: { session?: HnSession | null; addr?: string } }).data;
-        const sess = data?.session;
-        if (sess && sess.exp > Date.now()) { c.auth = sess; c.sub = sess.sub; }
+          msgs: newBucket(2 * MSG_RATE), lastHeardAt: Date.now() };
+        const data = (ws as unknown as { data?: { sid?: string | null; addr?: string } }).data;
+        c.sid = data?.sid ?? null;
         c.addr = data?.addr ?? null;
         clients.set(ws, c);
       } catch (err) {
@@ -601,9 +643,22 @@ const server = Bun.serve({
       if (c.superseded) return;
       let msg: any;
       try { msg = JSON.parse(String(raw)); } catch { return; }
+      if (!msg || typeof msg !== "object" || Array.isArray(msg)) return;
 
       const now = Date.now();
-      const verdict = held ? "run" : admitMessage(c.msgs, now, MSG_RATE);
+      if (!held && msg.type !== "leave") noteClientHeard(c, now);
+      if (msg.type === "pong") return;
+      // host-stalled is sent only on state transitions by an MCPL door:
+      // - Clearing a stall (`stalled === false` while currently stalled) is ALWAYS exempt from MSG_RATE so a
+      //   recovering host bursting actions within 1 s of stalling can never stay stuck stalled.
+      // - Setting `stalled === true` is exempt at most once per second (`c.hostStalledAt`), which still bounds
+      //   abusive true/false toggling to at most one pair per second under an exhausted bucket.
+      const hostStallExempt = msg.type === "host-stalled"
+        && !!c.world && !c.spectator && (c.surface ?? "world") === "world"
+        && typeof msg.stalled === "boolean"
+        && msg.stalled !== !!c.hostStalled
+        && (msg.stalled === false || c.hostStalledAt == null || now - c.hostStalledAt >= 1000);
+      const verdict = held || hostStallExempt ? "run" : admitMessage(c.msgs, now, MSG_RATE);
       if (verdict !== "run") {
         if (msg?.type === "request" && verdict === "refuse") { try { ws.send(JSON.stringify({ type: "reply", id: msg.id ?? null, verb: String(msg.verb ?? "").slice(0, 32), ok: false,
           reply: { ok: false, refused: { code: "rate", reason: `more than ${MSG_RATE} messages a second from this connection: this request wasn't run`, fix: "slow down and send it again" } } })); } catch { } }
@@ -614,6 +669,21 @@ const server = Bun.serve({
       // loop turns one bad request into a crash loop for everyone. Refusals are messages, failures are logs.
       try {
       switch (msg.type) {
+        case "host-stalled": {
+          // Self-only upstream host liveness (#530): an MCPL door reports when its attached host stops answering
+          // transport WS pings, turning into the server's `presence { id, stalled }` without touching voluntary pose.presence.
+          if (!c.world || c.spectator || (c.surface ?? "world") !== "world") break;
+          if (typeof msg.stalled !== "boolean") break;
+          const prevHost = !!c.hostStalled;
+          const wasStalled = isStalled(c);
+          c.hostStalled = msg.stalled;
+          if (prevHost !== msg.stalled) c.hostStalledAt = now;
+          const nowStalled = isStalled(c);
+          if (wasStalled !== nowStalled) {
+            c.world.broadcast({ type: "presence", id: c.id, stalled: nowStalled }, c);
+          }
+          break;
+        }
         case "leave": {
           c.heldRejoin = undefined;
           if (c.heldRejoinTimer) { clearTimeout(c.heldRejoinTimer); c.heldRejoinTimer = undefined; }
@@ -634,9 +704,15 @@ const server = Bun.serve({
             return;
           }
           c.heldRejoin = undefined;
-          const auth = c.auth && c.auth.exp > Date.now() ? c.auth : null;
-          const rendererKey = Boolean(RENDERER_TOKEN) && Boolean(msg.renderer) && String(msg.token ?? "") === RENDERER_TOKEN;
-          if (!auth && JOIN_TOKEN && String(msg.token ?? "") !== JOIN_TOKEN && !rendererKey) {
+          const auth = c.sid ? worldCaller({ sid: c.sid }, { allowSession: true }).session : null;
+          if (c.sid && !auth) {
+            ws.send(JSON.stringify({ type: "error", error: "your session ended — sign in again" }));
+            c.ws.close?.(4003, "session ended");
+            return;
+          }
+          const rendererKey = Boolean(msg.renderer) && worldCaller({ token: String(msg.token ?? "") }, { allowRendererToken: true }).renderer;
+          const joinKey = worldCaller({ token: String(msg.token ?? "") }, { allowJoinToken: true }).key;
+          if (!auth && JOIN_TOKEN && !joinKey && !rendererKey) {
             ws.send(JSON.stringify({ type: "error", error: "bad or missing join token" }));
             c.ws.close?.(4003, "bad token");
             return;
@@ -813,6 +889,10 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
   for (const w of worlds.values()) {
     try {
     if (w.dirty.size === 0) continue;
+    // Commit relayed tracked+shown positions and re-gate standing reaches BEFORE serializing this frame,
+    // so drawn hands and range/consent gating agree on the exact frame peers receive (zero 1-frame leak).
+    w.commitRelayedPoses(w.dirty.keys());
+    for (const c of w.clients) { if ((c.lastPose as any)?.reach) { w.regateReaches(); break; } }
     // t is the AUTHORITY's clock (spec/PHYSICS.md §5.1: max(last entry ts, wall)), never raw wall time: a log can run
     // ahead of the wall clock (physseeds SV1)
     const head = { type: "frame", seq: w.frameSeq++, t: authorityNow(w) }, poses = Object.fromEntries(w.dirty);
@@ -836,6 +916,31 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
   }
 } });
 
+if (PRESENCE_STALL_MS > 0) {
+  const probeAt = Math.max(1, Math.floor(PRESENCE_STALL_MS / 2));
+  const waitAfterProbe = Math.max(1, PRESENCE_STALL_MS - probeAt);
+  const everyMs = Math.max(50, Math.min(1000, Math.floor(PRESENCE_STALL_MS / 4)));
+  registerSystem({ name: "presence-liveness", everyMs, fn: () => {
+    const now = Date.now();
+    for (const w of worlds.values()) {
+      try {
+        for (const c of w.clients) {
+          if (c.spectator || c.superseded || (c.surface ?? "world") !== "world") continue;
+          const silent = now - (c.lastHeardAt ?? now);
+          if (!c.stalled && c.stallProbedAt == null && silent >= probeAt) {
+            c.stallProbedAt = now;
+            try { c.ws.send(JSON.stringify({ type: "ping" })); } catch { }
+          } else if (!c.stalled && c.stallProbedAt != null && silent >= PRESENCE_STALL_MS && now - c.stallProbedAt >= waitAfterProbe) {
+            const wasStalled = isStalled(c);
+            c.stalled = true;
+            if (!wasStalled) w.broadcast({ type: "presence", id: c.id, stalled: true }, c);
+          }
+        }
+      } catch (err) { console.error(`[world:${w.name}] presence-liveness`, err); }
+    }
+  } });
+}
+
 startTick(FRAME_MS);
 startVideo(() => worlds.values());
 
@@ -849,7 +954,10 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
     for (const w of worlds.values()) {
       // ws close handlers never run on exit: everyone connected sleeps where they stand, as on a normal leave
       for (const c of w.clients) {
-        if (!c.spectator && !c.superseded && c.lastPose && c.actorId && !c.anonymous) w.rememberPose(c.actorId, c.lastPose);
+        if (!c.spectator && !c.superseded && c.lastPose && c.actorId && !c.anonymous) {
+          const tracked = c.rangeTrack?.at;
+          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
+        }
       }
       w.log.checkpointSim();
       w.log.saveStateCache();

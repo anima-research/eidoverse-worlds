@@ -107,5 +107,12 @@ ok(sanePose({ ...good, pins: wide }) === null, "a container wider than MAX_KEYS 
   ok(sanePose({ ...good, clip: "ragdoll", floor: 0 })?.floor === 0, "a floor at height 0 is kept");
   ok(sanePose({ ...good, clip: "ragdoll", floor: 3.3 })?.floor === 3.3, "a finite floor relays as sent");
 }
+// #530: server-derived stalled liveness can never be forged via pose, and presence is allowlisted
+{
+  const forged = sanePose({ ...good, stalled: true, presence: "stalled" })!;
+  ok(forged && !("stalled" in forged) && !("presence" in forged), "client-forged stalled and unknown presence dropped");
+  const valid = sanePose({ ...good, presence: "away", stalled: false })!;
+  ok(valid?.presence === "away" && !("stalled" in valid), "valid presence kept while stalled is stripped");
+}
 console.log(`pose-handler: ${passed} ok`);
 if (ownDir) import("node:fs").then((fs) => { try { fs.rmSync(ownDir, { recursive: true, force: true }); } catch {} });

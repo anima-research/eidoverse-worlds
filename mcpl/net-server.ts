@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync, existsSync, writeFileSync, renameSync, rmSync } from "node:fs";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -19,6 +20,7 @@ import {
   CAP, capabilityMatches, MCPL_ADVERTISEMENT, FEATURE_SETS,
 } from "./declaration.ts";
 import { WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
+import { ChatCache } from "./chat-cache.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
@@ -27,7 +29,8 @@ import { eventTags, catchupHeaderTags, catchupReplayTags, missedReadNotice } fro
 import { TypingRelay } from "./typing-relay.ts";
 import { StreamRelay } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
-import { verifyToken, aid1Slug, type Aid1Payload } from "../server/aid1.ts";
+import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
+import { resolveCaller, queryTokenOf } from "../server/caller.ts";
 import { HN_ISSUER_KEY, HN_ISS, HN_AUD } from "../server/aid1-issuer.ts";
 import { atomicWrite } from "../server/fsutil.ts";
 import { displayNameIndex, lookupToken, readTokenRegistry, wireAuthors, type TokenAuth } from "./token-registry.ts";
@@ -49,6 +52,8 @@ function readTokens(): Record<string, Auth> {
 
 const STATE_PATH = process.env.MCPL_STATE ?? fileURLToPath(new URL("./state.json", import.meta.url));
 const STATE_TMP = STATE_PATH + ".tmp";
+const CHAT_CACHE_DIR = process.env.MCPL_CHAT_DIR ?? join(dirname(STATE_PATH), "chat-cache");
+const chatCache = new ChatCache(CHAT_CACHE_DIR);
 try { rmSync(STATE_TMP, { force: true }); } catch (e) { console.error("[mcpl] stale state tmp not removable:", (e as Error).message); }
 const _state: Record<string, unknown> = (() => {
   try { if (existsSync(STATE_PATH)) return JSON.parse(readFileSync(STATE_PATH, "utf8")); } catch { }
@@ -81,6 +86,7 @@ function persistState() {
 // ordered. SIGKILL mid-write is still possible: the boot sweep above recovers it.
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.on(sig, () => {
+    chatCache.flush();
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     process.exit(0);
   });
@@ -106,6 +112,7 @@ class Session {
   private seenTimer: ReturnType<typeof setInterval> | undefined;
   private typing = new TypingRelay();
   private stream = new StreamRelay();
+  private hostStalled = false;
   private mcplClient = false;
   private hostMcplVersion: string | null = null;
   /** The effective grant (§5.4), the only authorization input; null = no policy yet (granted()). Never
@@ -126,7 +133,7 @@ class Session {
   readonly home: string;
   private readonly recordStart: boolean;
   private readonly initialWait: WaitSpec | null;
-  private readonly recheckAuth: () => { ok: true; auth: Auth } | { ok: false; why: string };
+  private readonly recheckAuth: (targetWorld?: string) => { ok: true; auth: Auth } | { ok: false; why: string };
   constructor(
     private auth: Auth,
     private ws: WebSocket,
@@ -134,7 +141,7 @@ class Session {
     home?: string,
     recordStart = true,
     initialWait: WaitSpec | null = null,
-    recheckAuth?: () => { ok: true; auth: Auth } | { ok: false; why: string },
+    recheckAuth?: (targetWorld?: string) => { ok: true; auth: Auth } | { ok: false; why: string },
   ) {
     this.home = home ?? auth.world ?? "commons";
     this.recordStart = recordStart;
@@ -172,8 +179,15 @@ class Session {
     this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
   }
 
+  /** Surface a silent/half-open MCPL host to the world as stalled before MAX_MISSES terminates the socket (#530). */
+  setHostStalled(stalled: boolean) {
+    if (this.hostStalled === stalled) return;
+    this.hostStalled = stalled;
+    this.agent.setHostStalled(stalled);
+  }
+
   private createAgent(world: string): WorldAgent {
-    return new WorldAgent({
+    const a = new WorldAgent({
       name: this.auth.id,
       displayName: this.auth.name,
       dropMentionQualifiers: this.auth.dropMentionQualifiers ?? true,
@@ -182,7 +196,10 @@ class Session {
       url: process.env.WORLD_URL ?? DEFAULT_WORLD_URL,
       resolveRelative: false,
       agentToken: this.agentToken,
+      chatCache,
     });
+    if (this.hostStalled) a.setHostStalled(true);
+    return a;
   }
 
   private mediaSock: WebSocket | null = null;
@@ -248,6 +265,7 @@ class Session {
     this.seenTimer = undefined;
     this.typing.stop();
     this.stream.stop("abort");
+    chatCache.flushActor(this.agent.actorId);
     this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
     if (this.mediaServer) {
@@ -274,6 +292,15 @@ class Session {
     if (!joinAllowed(this.auth, target, this.home))
       return { ok: false, code: -32017, why: `world "${target}" is outside the worlds this credential is limited to; worlds marks where you may travel` };
     const a = await accessProbe(target, this.agentToken);
+    const chk = this.recheckAuth(target);
+    if (!chk.ok) {
+      if (chk.why === "world narrowed away") {
+        return { ok: false, code: -32017, why: `world "${target}" is outside the worlds this credential is limited to; worlds marks where you may travel` };
+      }
+      this.finishFatalJoin();
+      return { ok: false, code: -32001, why: "this credential stopped being valid; your host has to reconnect with a valid token" };
+    }
+    this.auth = { ...chk.auth, world: this.agent.world };
     if (!a) return { ok: false, code: -32024, why: `the world server didn't say whether you may go to "${target}", so nothing moved; try again in a moment` };
     if (a.authRejected) return { ok: false, code: -32001, why: `the world server rejected this credential; your host has to reconnect with a valid token` };
     if (isUpgradingState(a)) return { ok: false, code: -32024, why: `"${target}" is being upgraded and isn't open yet; try again in ~30s` };
@@ -333,6 +360,18 @@ class Session {
           : `your host didn't accept the move to "${w}" (${(e as Error).message.replace(/^RPC error -?\d+: /, "")})`;
       }
       if (!accepted) throw new JoinDeclined(declined);
+      const chkPrep = this.recheckAuth(w);
+      if (!chkPrep.ok) {
+        if (chkPrep.why === "world narrowed away") {
+          throw new JoinDeclined(`world "${w}" is outside the worlds this credential is limited to`);
+        }
+        this.finishFatalJoin();
+        throw new JoinDeclined("this credential stopped being valid; your host has to reconnect with a valid token");
+      }
+      if (founding && chkPrep.auth.create === false) {
+        throw new JoinDeclined(`no accessible world is named "${w}", and this credential may not found one`);
+      }
+      this.auth = { ...chkPrep.auth, world: this.agent.world };
     }
     // ── COMMIT (§3.2.3d-g) ────────────────────────────────────────────────
     // the epoch increments only once the new attachment is LIVE: it names the cutoff, so a transition that dies
@@ -360,6 +399,15 @@ class Session {
     this.heldActivity.length = 0;
     this.channelOpen = true;
     await next.connect();
+    const chkConn = this.recheckAuth(w);
+    if (!chkConn.ok || (founding && chkConn.auth.create === false)) {
+      next.onFatalClose = null;
+      next.close();
+      throw new Error(!chkConn.ok
+        ? (chkConn.why === "world narrowed away" ? `world "${w}" was narrowed away during travel` : "this credential stopped being valid during travel")
+        : "this credential may no longer found worlds");
+    }
+    this.auth = { ...chkConn.auth, world: w };
     this.epoch++;
     this.foundedHere = founding;
     this.onWorldAttached({ register: false, announceArrival: false, runCatchup: !wasAttached, record: true });
@@ -685,6 +733,14 @@ class Session {
     const wname = this.agent.world;
     const a = await accessProbe(wname, this.agentToken);
     if (stale()) return;
+    const chkAfterProbe = this.recheckAuth(wname);
+    if (!chkAfterProbe.ok) {
+      console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid after waiting probe (${chkAfterProbe.why}) — closing session`);
+      try { this.ws.close(4001, "unauthorized"); } catch { }
+      this.close();
+      return;
+    }
+    this.auth = { ...chkAfterProbe.auth, world: this.agent.world };
     if (!a) {
       this.waitReason = "world server not reachable yet";
       this.scheduleWaitRetry();
@@ -718,7 +774,17 @@ class Session {
     this.wireAgentCallbacks(next);
     try {
       await next.connect();
-      if (stale()) { next.close(); return; }
+      if (stale()) { next.onFatalClose = null; next.close(); return; }
+      const chkAfterConn = this.recheckAuth(wname);
+      if (!chkAfterConn.ok) {
+        next.onFatalClose = null;
+        next.close();
+        console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid after waiting connect (${chkAfterConn.why}) — closing session`);
+        try { this.ws.close(4001, "unauthorized"); } catch { }
+        this.close();
+        return;
+      }
+      this.auth = { ...chkAfterConn.auth, world: this.agent.world };
       this.agent.onFatalClose = null;
       this.agent.close();
       this.agent = next;
@@ -764,6 +830,14 @@ class Session {
 
   async serve() {
     await this.handshake();
+    const chkHs = this.recheckAuth(this.agent.world);
+    if (!chkHs.ok) {
+      console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid after handshake (${chkHs.why}) — closing session`);
+      try { this.ws.close(4001, "unauthorized"); } catch { }
+      this.close();
+      return;
+    }
+    this.auth = { ...chkHs.auth, world: this.agent.world };
     if (activityCfg[this.auth.id]) this.agent.setActivity(activityCfg[this.auth.id]);
     this.wireAgentCallbacks(this.agent);
     if (this.initialWait) {
@@ -771,6 +845,16 @@ class Session {
     } else {
       try {
         await this.agent.connect();
+        const chkConn = this.recheckAuth(this.agent.world);
+        if (!chkConn.ok) {
+          console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid after initial connect (${chkConn.why}) — closing session`);
+          this.agent.onFatalClose = null;
+          this.agent.close();
+          try { this.ws.close(4001, "unauthorized"); } catch { }
+          this.close();
+          return;
+        }
+        this.auth = { ...chkConn.auth, world: this.agent.world };
         this.onWorldAttached({ register: true, announceArrival: false, runCatchup: true, record: this.recordStart });
       } catch (e: any) {
         const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home);
@@ -1211,24 +1295,33 @@ const seqKey = (id: string, world: string) => `${id}@${world}`;
 const wire = wireAuthors(new Map<string, string>());
 const authorOf = (id: string) => wire.authorOf(id);
 const sessions = new Map<string, Session>();
+function resolveMcplToken(tok: string | null, registry?: Record<string, TokenAuth>): { auth?: Auth; aid1?: Aid1Payload; aidReason?: string } {
+  if (!tok) return {};
+  const r = resolveCaller<Auth>(
+    { token: tok },
+    {
+      lookupMcplToken: (t) => lookupToken(registry ?? readTokens(), t),
+      aid1: HN_ISSUER_KEY ? { issuerKey: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD, requireScopes: ["worlds:join"] } : undefined,
+    },
+    { allowAgentToken: true, allowAid1: true, aid1Kind: "any" },
+  );
+  if (r.mcplAuth) return { auth: r.mcplAuth };
+  if (r.aid1) return { auth: aid1Auth(r.aid1.payload), aid1: r.aid1.payload };
+  return { aidReason: r.aid1Reason };
+}
 wss.on("connection", (ws, req) => {
   // ws (Bun 1.4) throws an 'error' nobody listens for: a malformed frame from anyone would end every session. ws closes the socket itself.
   ws.on("error", (e) => console.error(`[${ts()}] [mcpl] socket error: ${(e as Error).message?.slice(0, 160)}`));
-  const token = new URL(req.url ?? "/", "http://localhost").searchParams.get("token");
+  const token = queryTokenOf(req.url ?? "/") || null;
   const registry = readTokens();
   wire.refreshIndex(displayNameIndex(registry));
-  let auth: Auth | undefined = token ? lookupToken(registry, token) : undefined;
-  let aidReason: string | null = null;
-  if (!auth && token?.startsWith("aid1.") && HN_ISSUER_KEY) {
-    const v = verifyToken(token, { issuerId: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD, requireScopes: ["worlds:join"] });
-    if (v.ok) {
-      const p = v.payload;
-      auth = aid1Auth(p);
-      console.log(`[${ts()}] aid1 agent: ${p.sub} ("${p.name}") exp ${new Date(p.exp * 1000).toISOString()}`);
-    } else {
-      console.error(`[${ts()}] aid1 token rejected: ${v.reason}`);
-      aidReason = v.reason;
-    }
+  const initial = resolveMcplToken(token, registry);
+  let auth: Auth | undefined = initial.auth;
+  const aidReason = initial.aidReason ?? null;
+  if (initial.aid1) {
+    console.log(`[${ts()}] aid1 agent: ${initial.aid1.sub} ("${initial.aid1.name}") exp ${new Date(initial.aid1.exp * 1000).toISOString()}`);
+  } else if (aidReason) {
+    console.error(`[${ts()}] aid1 token rejected: ${aidReason}`);
   }
   if (!auth) {
     refuseWithGuidance(ws, token ? (aidReason ? `token refused (${aidReason})` : "unrecognized token") : "no token provided");
@@ -1339,21 +1432,12 @@ wss.on("connection", (ws, req) => {
     held.length = 0;
   }
 
-  function resolveAgain(): Auth | undefined {
-    if (!token) return undefined;
-    const legacy = lookupToken(readTokens(), token);
-    if (legacy) return legacy;
-    if (!token.startsWith("aid1.") || !HN_ISSUER_KEY) return undefined;
-    const v = verifyToken(token, { issuerId: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD, requireScopes: ["worlds:join"] });
-    return v.ok ? aid1Auth(v.payload) : undefined;
-  }
-
   function admit(initialWait: WaitSpec | null = null) {
     if (ws.readyState !== 1) {
       console.log(`[${ts()}] [mcpl] ${auth!.id}: connection closed during admission — dropped`);
       return;
     }
-    const fresh = resolveAgain();
+    const fresh = resolveMcplToken(token).auth;
     if (fresh?.id !== auth!.id) {
       console.log(`[${ts()}] [audit] ${auth!.id}: credential no longer valid at admission — refusing connection`);
       refuse("token refused (it stopped being valid while the dial waited on the world)", renewHint);
@@ -1366,10 +1450,11 @@ wss.on("connection", (ws, req) => {
       return;
     }
     auth = { ...fresh, world: auth!.world };
-    const recheckAuth = (): { ok: true; auth: Auth } | { ok: false; why: string } => {
-      const f = resolveAgain();
+    const recheckAuth = (targetWorld?: string): { ok: true; auth: Auth } | { ok: false; why: string } => {
+      const f = resolveMcplToken(token).auth;
       if (f?.id !== auth!.id) return { ok: false, why: "token no longer valid" };
-      if (!joinAllowed(f, world, f.world ?? "commons")) return { ok: false, why: "world narrowed away" };
+      const checkWorld = targetWorld ?? auth!.world ?? "commons";
+      if (!joinAllowed(f, checkWorld, f.world ?? "commons")) return { ok: false, why: "world narrowed away" };
       return { ok: true, auth: f };
     };
     const prev = sessions.get(auth!.id);
@@ -1385,8 +1470,10 @@ wss.on("connection", (ws, req) => {
 function startSession(session: Session, ws: WebSocket, auth: Auth) {
   const PING_MS = Number(process.env.MCPL_PING_SEC ?? 20) * 1000;
   const MAX_MISSES = Number(process.env.MCPL_PING_MISSES ?? 6);
+  const rawStall = Number(process.env.MCPL_STALL_MISSES ?? 1);
+  const STALL_MISSES = MAX_MISSES > 1 && Number.isFinite(rawStall) && rawStall >= 1 ? Math.min(MAX_MISSES - 1, Math.floor(rawStall)) : 0;
   let misses = 0;
-  const seen = () => { misses = 0; };
+  const seen = () => { misses = 0; session.setHostStalled(false); };
   ws.on("pong", seen);
   ws.on("message", seen);
   const pinger = setInterval(() => {
@@ -1397,6 +1484,7 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
       ws.terminate();
       return;
     }
+    if (STALL_MISSES > 0 && misses >= STALL_MISSES) session.setHostStalled(true);
     misses++;
     try { ws.ping(); } catch { }
   }, PING_MS);

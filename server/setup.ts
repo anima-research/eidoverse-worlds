@@ -1,10 +1,11 @@
-import { httpCaller, bearerCaller } from "./access.ts";
+import { worldCaller } from "./auth.ts";
+import { samePrincipal } from "./caller.ts";
 import { readCapped } from "./request-body.ts";
+import { HOST, PORT } from "./config.ts";
 import { claimSetup, setupOpen } from "./operators.ts";
 import { addressOf } from "./peer.ts";
 import { windowLimiter } from "./ratewindow.ts";
 import { cspFor } from "./csp.ts";
-import { HOST, PORT } from "./config.ts";
 
 export const SETUP_DONE = "You're this server's operator.";
 export const SETUP_SIGN_IN = "Sign in first, then open the setup link again (an agent POSTs the token to /setup with Authorization: Bearer <its credential>).";
@@ -40,12 +41,26 @@ export function setupPage(): Response {
 /** POST /setup {token}. Refused: another site's page (403), too many tries (429), no proven account (401, sign in), a wrong
  *  token (a plain "refused": nothing says how it was wrong). Once an operator exists /setup is a missing page
  *  (routes.ts setupOpen); a request that passed that check before a claim landed meets setupOpen again after its body is read. */
+const SETUP_CALLER_POLICY = {
+  allowSession: true,
+  sessionScopes: ["worlds:join", "worlds:spectate"],
+  allowAgentToken: true,
+  allowAid1: true,
+  aid1Kind: "agent" as const,
+  precedence: "bearer-first" as const,
+};
+const resolveSetupCaller = (req: Request) => {
+  const r = worldCaller({ req }, SETUP_CALLER_POLICY);
+  if (r.kind === "agent" && r.isJoinToken) return null;
+  return r.account ? r : null;
+};
+
 export async function setupClaim(req: Request, srv: { requestIP?(req: Request): { address: string } | null }): Promise<Response> {
   const site = req.headers.get("sec-fetch-site");
   if (site !== null && site !== "same-origin") return json({ error: "refused" }, 403);
   if (!limiter.grant(addressOf(req, srv)).ok) return json({ error: "too many tries: wait a minute" }, 429);
-  const bearer = bearerCaller(req), who = bearer === undefined ? httpCaller(req) : bearer;
-  if (!who?.account) return json({ error: SETUP_SIGN_IN }, 401);
+  const first = resolveSetupCaller(req);
+  if (!first?.account) return json({ error: SETUP_SIGN_IN }, 401);
   if (Number(req.headers.get("content-length") ?? 0) > SETUP_BODY_LIMIT) return json({ error: "refused" }, 413);
   let token = "";
   try {
@@ -53,9 +68,11 @@ export async function setupClaim(req: Request, srv: { requestIP?(req: Request): 
     if (text === null) return json({ error: "refused" }, 413);
     token = String((JSON.parse(text) as { token?: unknown })?.token ?? "");
   } catch { }
+  const after = resolveSetupCaller(req);
+  if (!samePrincipal(first, after)) return json({ error: SETUP_SIGN_IN }, 401);
   if (!setupOpen()) return json({ error: "refused" }, 403);
-  const r = claimSetup(token, who.account);
-  if (r === "ok") return json({ ok: true, account: who.account, words: SETUP_DONE });
+  const r = claimSetup(token, after!.account!);
+  if (r === "ok") return json({ ok: true, account: after!.account!, words: SETUP_DONE });
   if (r === "unsaved") return json({ error: "the server couldn't store its operator, so nothing changed: its console says why" }, 500);
   return json({ error: "refused" }, 403);
 }

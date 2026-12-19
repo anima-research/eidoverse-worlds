@@ -108,7 +108,7 @@ try {
 
   // ---- B1: the status chips and the menu bar ----
   await stage("B1", async () => {
-    await page(`const s = await import('/lib/ui/statuschips.js'); const c = await import('/lib/ui/capnotice.js'); s.statusChip({ id: 'webgl', ...c.WEBGL, actions: [{ label: 'got it' }] }); const g = await import('/lib/render/governor.js'); s.statusChip(g.REDUCED_CHIP); return true;`);
+    await page(`const s = await import('/lib/ui/statuschips.js'); const c = await import('/lib/ui/capnotice.js'); s.statusChip({ id: 'webgl', ...c.WEBGL, actions: [{ label: 'got it' }] }); const gn = await import('/lib/ui/graphics-notice.js'); gn.reportSimplified('gov:lod', { what: 'distant objects', why: 'frame budget' }); return true;`);
     await buildMode(true); await sleep(2200);   // the strip re-places on its slow tick too
     const covered = await evalJson(`[...document.querySelectorAll('.edit-top .edit-btn, .edit-top .edit-vbtn')].filter((b) => b.getBoundingClientRect().width).map((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b.contains(e) ? null : (b.textContent.trim() || b.title) + ' ← ' + (e?.closest('.stchip')?.textContent ?? e?.className ?? '?'); }).filter(Boolean)`);
     const chips = await evalJson(`[...document.querySelectorAll('.stchip')].map((c) => c.textContent.trim())`);
@@ -118,11 +118,11 @@ try {
     check("B1b a real click on Edit ▾ opens the Edit menu (not a chip's card)", await waitFor(`[...document.querySelectorAll('.edit-menu-pop')].some((p) => !p.hidden && /undo/.test(p.textContent))`, 2000), await evalJson(`document.getElementById('stpop')?.hidden`));
     await press("Escape"); await sleep(300);
     check("B1d Esc closes the menu and leaves you in builder mode", await evalJson(`![...document.querySelectorAll('.edit-menu-pop')].some((p) => !p.hidden) && document.body.classList.contains('build-mode')`));
-    await clickEl(`document.getElementById('stchip-quality-reduced')`);
+    await clickEl(`document.getElementById('stchip-simplified')`);
     const acts = await evalJson(`[...document.querySelectorAll('#stpop .st-btns button')].map((b) => b.textContent)`);
     const hide = await clickEl(`[...document.querySelectorAll('#stpop .st-btns button')].find((b) => /hide|don/.test(b.textContent))`);
-    check("B1c the reduced-detail chip can be put away", hide && await waitFor(`!document.getElementById('stchip-quality-reduced')`, 2000), acts);
-    await page(`(await import('/lib/ui/statuschips.js')).clearStatusChip('webgl'); return true;`);
+    check("B1c the shaders-simplified chip can be put away", hide && await waitFor(`!document.getElementById('stchip-simplified')`, 2000), acts);
+    await page(`(await import('/lib/ui/graphics-notice.js')).clearSimplified('gov:lod'); (await import('/lib/ui/statuschips.js')).clearStatusChip('webgl'); return true;`);
   });
 
   // ---- B2: Enter in a number field ----

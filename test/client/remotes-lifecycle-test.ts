@@ -233,5 +233,56 @@ console.log("\n━━ kick/ban: the expel's leave broadcast walks the same funne
   check("and the expelled body cannot be resurrected by stragglers", !remotes.has("banned"));
 }
 
+console.log("\n━━ #530: ping→pong, server presence stalled transitions, snapshot parity, and buffered pose isolation ━━");
+{
+  const sent: string[] = [];
+  const { net } = await import("../../client/lib/net.js");
+  const prevWs = net.ws;
+  net.ws = { readyState: 1, send: (d: string) => sent.push(d) };
+  await _dispatch({ type: "ping" });
+  check("net.js answers server ping with pong", sent.some((d) => JSON.parse(d).type === "pong"), sent);
+  net.ws = prevWs;
+
+  let rosterTicks = 0;
+  bus.on("roster", () => { rosterTicks++; });
+  await _dispatch({ type: "arrive", id: "peer530", avatar: "vrms/peer.vrm" });
+  await settle();
+  await _dispatch({ type: "frame", t: 200, poses: { peer530: { ...pose(), presence: "present" } } });
+  await _dispatch({ type: "frame", t: 266, poses: { peer530: { ...pose(), presence: "busy" } } });
+  check("frame updates remote presence to busy immediately", remotes.get("peer530")?.presence === "busy", remotes.get("peer530")?.presence);
+
+  const before = rosterTicks;
+  await _dispatch({ type: "presence", id: "peer530", stalled: true });
+  check("presence {stalled: true} sets stalled without clobbering busy and emits roster",
+    remotes.get("peer530")?.stalled === true && remotes.get("peer530")?.presence === "busy" && rosterTicks > before,
+    { stalled: remotes.get("peer530")?.stalled, presence: remotes.get("peer530")?.presence, rosterTicks, before });
+  await _dispatch({ type: "avatar-updated", path: "vrms/peer.vrm", name: "peer", v: 2 });
+  await settle();
+  check("non-authority avatar rebuild preserves stalled and voluntary presence without present flicker",
+    remotes.get("peer530")?.stalled === true && remotes.get("peer530")?.presence === "busy",
+    { stalled: remotes.get("peer530")?.stalled, presence: remotes.get("peer530")?.presence });
+  await _dispatch({ type: "presence", id: "peer530", stalled: false });
+  check("presence {stalled: false} clears stalled and preserves busy",
+    remotes.get("peer530")?.stalled === false && remotes.get("peer530")?.presence === "busy");
+  await _dispatch({ type: "arrive", id: "peer530", avatar: "vrms/peer.vrm" });
+  await settle();
+  await _dispatch({ type: "presence", id: "peer530", stalled: true });
+  await _dispatch({ type: "arrive", id: "peer530", avatar: "vrms/peer.vrm" });
+  await settle();
+  check("authority arrive takeover resets predecessor stalled state in 3D remotes",
+    remotes.get("peer530")?.stalled === false);
+  await _dispatch({ type: "leave", id: "peer530" });
+  await _dispatch({
+    type: "snapshot", world: "testworld", you: "tester", seq: 1,
+    state: { v: 2, entities: {} },
+    present: [{ id: "snap530", avatar: "vrms/peer.vrm", stalled: true, pose: { ...pose(), presence: "busy" } }],
+  });
+  check("onSnapshot forwards p.stalled and p.pose.presence synchronously before avatar load finishes",
+    remotes.get("snap530")?.stalled === true && remotes.get("snap530")?.presence === "busy",
+    { stalled: remotes.get("snap530")?.stalled, presence: remotes.get("snap530")?.presence });
+  await settle();
+  await _dispatch({ type: "leave", id: "snap530" });
+}
+
 console.log("");
 process.exit(failures ? 1 : 0);

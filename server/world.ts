@@ -4,7 +4,6 @@ import { WORLDS_DIR } from "./config.ts";
 import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
-import type { HnSession } from "./auth.ts";
 import { gateReach, reachHitsOf } from "./reachgate.ts";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { admitMessage, newBucket, type MsgBucket } from "./msgrate.ts";
@@ -14,6 +13,7 @@ import { SpeechGate } from "./speech-gate.ts";
 import { Sight } from "./sight.ts";
 import { setSfuSpeechGate } from "./sfuadapter.ts";
 import type { BodyBounds } from "../shared/contact.js";
+import { commitRelayedPose, type RangeTrack } from "./rangetrack.ts";
 export { worldDirConflict } from "./livehost.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -34,7 +34,7 @@ export type Client = {
   avatar: string;
   spectator: boolean;
   declares?: string;   // a status the participant declared at join (PROTOCOL §6a: its own word, e.g. "agent" or "ai"); absent = undeclared. Never inferred
-  auth?: HnSession;
+  sid?: string | null;
   sub?: string;
   superseded?: boolean;
   sfuMuted?: boolean; sanctionKey?: string;
@@ -70,6 +70,15 @@ export type Client = {
   sightAll?: boolean;
   contacts?: Record<string, any>;
   bounds?: BodyBounds | null;
+  /** Server-derived connection liveness (#530): wall-clock ms of last inbound WS frame, probe timestamp, and stalled state. */
+  lastHeardAt?: number;
+  stallProbedAt?: number;
+  stalled?: boolean;
+  /** Upstream MCPL door↔host liveness (#530): reported by a door via `host-stalled`, OR'd with `stalled` for broadcast/snapshot. */
+  hostStalled?: boolean;
+  hostStalledAt?: number;
+  /** Server-held kinematic position for relay body-range checks (#344). */
+  rangeTrack?: RangeTrack;
 };
 
 /** A debug line about one connection's act, stamped with who and whether they inspected then (server/messages.ts debug). */
@@ -185,6 +194,28 @@ export class World {
       c.lastPose = p as Client["lastPose"]; this.dirty.set(c.id, p);
     }
   }
+  /** Commit speed-bounded range positions for every client whose pose just went out on stage-frames (#344). */
+  commitRelayedPoses(ids: Iterable<string>): void {
+    const sent = ids instanceof Set ? ids : new Set(ids);
+    for (const c of this.clients) {
+      if (!c.spectator && (c.surface ?? "world") === "world" && sent.has(c.id)) commitRelayedPose(c);
+    }
+  }
+  /** Recently departed range tracks keyed by actorId so leave/rejoin cannot reset kinematic range tracking (#344). */
+  private departedRanges = new Map<string, RangeTrack>();
+  saveDepartedRange(actorId: string, rt: RangeTrack): void {
+    this.departedRanges.delete(actorId);
+    this.departedRanges.set(actorId, { ...rt, at: [rt.at[0], rt.at[1], rt.at[2]], relayed: null, shown: null });
+    if (this.departedRanges.size > 512) this.departedRanges.delete(this.departedRanges.keys().next().value!);
+  }
+  takeDepartedRange(actorId: string, now: number): RangeTrack | null {
+    const rt = this.departedRanges.get(actorId);
+    if (!rt) return null;
+    this.departedRanges.delete(actorId);
+    if (now - rt.ts > 120_000) return null;
+    return rt;
+  }
+
   /** Speech is arrival-only (PROTOCOL §5): the log keeps every say, people receive speech only for the time they were
    *  present, and only whoever holds the readChat permission (owners hold every one) reads it back past their arrival. */
   isAdmin(c: Client): boolean { return !!c.actorId && this.log.may(c.actorId, "readChat"); }

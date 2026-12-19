@@ -85,12 +85,30 @@ export function renderDOM(body, fields, edit, ro = {}) {
   const via = (...a) => box.edit(...a);
   const rows = [];
   let folded = false;
+  let cardBody = null;
   for (const f of fields) {
     let row = null;
-    if (f.t === 'group') { folded = f.open === false || !!f.vrOnly; row = f.vrOnly ? null : fieldDOM(f, via, ro); }
-    else if ((!folded || f.unfold) && !f.vrOnly) row = fieldDOM(f, via, ro);
+    if (f.t === 'group') {
+      folded = f.open === false || !!f.vrOnly;
+      cardBody = null;
+      row = f.vrOnly ? null : fieldDOM(f, via, ro);
+      rows.push(row);
+      if (row) {
+        if (f.card) {
+          const card = el('div', `sp-card${f.open !== false ? ' open' : ''}`);
+          card.append(row);
+          if (f.open !== false) { cardBody = el('div', 'sp-card-body'); card.append(cardBody); }
+          body.append(card);
+        } else {
+          body.append(row);
+        }
+      }
+      continue;
+    }
+    if (f.unfold) cardBody = null;
+    if ((!folded || f.unfold) && !f.vrOnly) row = fieldDOM(f, via, ro);
     rows.push(row);
-    if (row) body.append(row);
+    if (row) (cardBody ?? body).append(row);
   }
   return { rows, box };
 }
@@ -108,8 +126,8 @@ export function contextMenu(x, y, items, pick) {
   }
   document.body.append(m);
   const r = m.getBoundingClientRect();
-  m.style.left = `${Math.min(x, innerWidth - r.width - 6)}px`;
-  m.style.top = `${Math.min(y, innerHeight - r.height - 6)}px`;
+  m.style.left = `${Math.max(6, Math.min(x, innerWidth - r.width - 6))}px`;
+  m.style.top = `${Math.max(6, Math.min(y, innerHeight - r.height - 6))}px`;
   const off = (e) => { if (e.type === 'keydown' && e.key !== 'Escape') return; if (e.type === 'pointerdown' && m.contains(e.target)) return; if (e.type === 'keydown') e.preventDefault(); closeContextMenu(); };
   m._off = off;
   for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, off, true);
@@ -368,7 +386,7 @@ function fieldDOM(f, edit, ro = {}) {
         { k: 'copy', label: 'copy value' },
         ...(canPaste ? [{ k: 'paste', label: `paste value  (${String(fieldClip.value).slice(0, 18)})` }] : []),
         ...(live.path ? [{ k: 'path', label: `copy path  (${live.path})` }] : []),
-        ...((() => { const many = row.classList.contains('chan-sel') ? [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])].filter((r) => r._reset?.(true)) : [];
+        ...((() => { const sc = row.closest?.('.schema-scroll') ?? row.parentElement; const many = row.classList.contains('chan-sel') ? [...(sc?.querySelectorAll('.sp-row.chan-sel') ?? [])].filter((r) => r._reset?.(true)) : [];
           return many.length > 1 ? [{ k: 'resetsel', label: `reset the ${many.length} selected channels` }] : live.def !== undefined && live.value !== live.def && !live.disabled ? [{ k: 'reset', label: 'reset to default' }] : []; })()),
       ];
       contextMenu(e.clientX, e.clientY, items, (k) => {
@@ -377,7 +395,8 @@ function fieldDOM(f, edit, ro = {}) {
         else if (k === 'path') { fieldClip = { value: live.path }; try { void navigator.clipboard?.writeText?.(live.path)?.catch(() => { }); } catch { } }
         else if (k === 'reset') edit(live.k, live.def);
         else if (k === 'resetsel') void (async () => {
-          for (const r of [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])]) {
+          const sc = row.closest?.('.schema-scroll') ?? row.parentElement;
+          for (const r of [...(sc?.querySelectorAll('.sp-row.chan-sel') ?? [])]) {
             if (!r._reset?.()) continue;
             for (let t = 0; t < 30 && r._reset?.(true); t++) await new Promise((z) => setTimeout(z, 50));
           }

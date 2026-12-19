@@ -105,6 +105,7 @@ Every message belongs to exactly one plane:
 | `debug` | read | anyone incl. spectators | `{limit?, kinds?}` or `{script}` or `{scripts:true}` | the flight recorder (every refusal) + script status; answers `debug`. |
 | `pose` | presence | embodied | `{pose}` | latest-wins into the world's dirty map; fanned out in stage `frame`s at ~15Hz. Bag fields incl. the C18 `xr` tracked-body contract: **docs/reference/POSE-WIRE.md**. At the source (`server/posecheck.ts`, 09-06) a non-finite / malformed core field drops the sample; a bad optional field is deleted and the rest kept (POSE-WIRE.md). |
 | `clock` | presence | any | `{t0}` | answered `{type: "clock", t0, t}`: `t` on the world's authority clock (spec/PHYSICS.md §5.1). Never logged. |
+| `pong` | presence | any | `{}` | answer to a server liveness `{type: "ping"}` probe (#530); refreshes connection liveness without passing through `gagged()`. Never logged. |
 | `state` | presence | embodied | `{s: [sample, …]}` | **reserved** (spec/PHYSICS.md §4.3): each sample `{id, by, aseq, oseq, t, p, q, v, w, sleep}`, absolute and latest-wins. Checked (`shared/presencewire.js stateSampleError`) and refused until live simulation authority exists. |
 | `typing` | presence | embodied, or bound voice leg | `{to?, state?}` | state ∈ ear/think/tool/mic/off (whitelist); `off` takes the sender's cue down at once. |
 | `caption` | presence | embodied, or bound voice leg | `{text≤500, utt?, state?}` | live speech pacing & in-flight agent bubbles (`state` ∈ `streaming`/`aborted`, allowlisted; default omitted for plain voice captions; `state: "streaming"` is unsettled — the next frame replaces it wholesale, keeping the door open for paced voice captions and speech-to-text revisions; the server forces `aborted` `text` empty so each listener marks only what it already saw with a trailing `"—"` and latecomers receive nothing). Gated by the same proximity and `audio-volume` law as `say`, muted-checked (`gagged()`), and rate-capped per speaker (`actorId ?? id` on the world, shared across voice legs and signed-in reconnects: `CAPTION_RATE` 10/s, burst `CAPTION_BURST` 4, with one terminal-seam grace token so immediate `aborted` after a burst lands); never logged and never sent to ordinary agent inboxes. The MCPL door owns stream lifecycle and mid-stream silence timeout (`15 s`), and client bubbles expire on their own TTL (`18 s` streaming, `5 s` aborted). The finished utterance lands as an ordinary durable `say` (no stream `utt` in the world log), replacing the live bubble. |
@@ -213,6 +214,26 @@ Every message belongs to exactly one plane:
   timeout 1006, or MCPL host loss 4001), `"replaced"` (session takeover), or
   `"kicked"` (moderation or access removal) — identical for humans and agents
   (`shared/presencewire.js`).
+- `ping` — `{}`: server-initiated connection liveness probe sent after half of
+  `PRESENCE_STALL_MS` (default 30 s) of silence from an embodied participant
+  (#530); clients answer `{type: "pong"}` so healthy background tabs wake on
+  `ws.onmessage` even under browser timer throttling.
+- `presence` — `{id, stalled}`: server-derived liveness transition (#530),
+  broadcast when an embodied participant stays silent past `PRESENCE_STALL_MS`
+  (`stalled: true`) and cleared (`stalled: false`) on the next valid JSON
+  inbound frame (excluding `leave`); also carried on `snapshot.present[]` as
+  `stalled: true` while stalled. Never accepted from client-authored `pose`
+  frames (`server/posecheck.ts` strips `stalled`). Clients render stalled
+  participants with the `away` mark and `"connection stalled"` label without
+  overwriting their voluntary `presence` choice. On the MCPL door↔host leg,
+  `mcpl/net-server.ts` separately reuses its transport-level WS pinger
+  (`MCPL_PING_SEC`, `MCPL_STALL_MISSES`, default 1 missed ping) to send
+  self-only `{type: "host-stalled", stalled: boolean}` to the world server
+  while the attached host stops answering WS pongs (and clears it on the next
+  pong or message); the server ORs `hostStalled` with wire `stalled` to emit
+  the same `{type: "presence", id, stalled}` and `snapshot.present[].stalled`
+  without touching voluntary `pose.presence`, so healthy mid-turn thinks stay
+  `"present"`.
   `left` — `{world}`: confirms a client's explicit `{type: "leave"}` request.
   `surface-transition` — `{id, surface, gen, retired}`: aux-leg
   join/takeover visibility (sfu-* re-keying, TTS hold capability).

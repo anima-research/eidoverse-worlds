@@ -26,7 +26,9 @@ function ensureStage() {
   // --xr-panel-a is "VR panel opacity". rgb(var()), never color-mix(): HTMLMesh's parser mangles color(srgb …).
   css.textContent = `#xr-stage .frame.panel { box-shadow: none; backdrop-filter: none; background: rgb(var(--panel-rgb) / var(--xr-panel-a, 1)); }
 #xr-stage .fr-head { backdrop-filter: none; }
-#xr-stage .fr-btns { display: none; }`;
+#xr-stage .fr-btns { display: none; }
+#xr-stage .sec-card { background: transparent; border-color: var(--edge); }
+#xr-stage .row.wide.is-toggle input[type=checkbox] { width: 15px; height: 15px; border-radius: 4px; }`;
   document.head.appendChild(css);
   stage = document.createElement('div'); stage.id = 'xr-stage';
   stage.style.cssText = 'position:fixed;left:-100000px;top:0;width:1px;height:1px;overflow:visible;visibility:visible;pointer-events:none;';

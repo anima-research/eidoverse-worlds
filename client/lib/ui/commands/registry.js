@@ -31,7 +31,7 @@ export const COMMANDS = [
   { name: 'role', help: 'what you may do here (or /role <name>: anyone this world has seen)' },
   { name: 'grant', help: '/grant <name> <role> [+gen|-gen] [+fly|-fly] [for 2h|forever] — owner (or grantRoles, below your rank); /grant * builder|basic sets the newcomer role for everyone signed in, /grant * +gen|-gen|+fly|-fly what they may do' },
   { name: 'revoke', help: '/revoke <name> — take back a role; they hold this world\'s default again (in a world for people listed only, they must leave)' },
-  { name: 'access', help: '/access invite-only|watch|public|open — who may come into this world (owner); /access alone shows it. World Settings › Access does this with buttons' },
+  { name: 'access', help: '/access invite-only|watch|public|open — who may come into this world (owner); /access alone shows it. Manage world › People & roles does this with buttons' },
   { name: 'members', help: 'who can come into this world, and until when' },
   { name: 'ban', help: '/ban <name> [reason] — ban someone ranked below you from this world, whether they are here or not. Any role with ban permission can do this; by default, that is moderators and owners' },
   { name: 'unban', help: '/unban <name> — lift every ban on someone here. Any role with ban permission can do this. Each ban must be one you made, or one made by someone you outrank. Owners can lift any ban' },

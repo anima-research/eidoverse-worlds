@@ -1,6 +1,7 @@
 import { THREE, scene, sun, hemi, renderer, camera } from '../core.js';
 const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
+import { reportSimplified, clearSimplified } from '../ui/graphics-notice.js';
 import { serverNow } from '../serverclock.js';
 import { loadEidoModule, primeFiles, listLibrary, fetchBytes } from '../assets.js';
 import { markPhase } from '../boot.js';
@@ -320,13 +321,17 @@ async function renderOnce() {
       if (e?.skyUnsupported) {
         degrade = 2;
         console.warn('[sky]', why);
-        bus.emit('sky-degraded', { msg: why });
+        clearSimplified('budget-sky');
+        reportSimplified('sky-unsupported', { what: 'sky', why: 'simpler path on this GPU' });
+        bus.emit('sky-degraded', { msg: why, cut: { id: 'sky-unsupported', what: 'sky', why: 'simpler path on this GPU' } });
         break;
       }
       const storage = /storageTexture|textureStore|storage texture/i.test(why);
       if (degrade === 0 && storage) {
         console.warn('[sky] GPU cache unsupported here — retrying without it:', why);
-        bus.emit('sky-degraded', { msg: 'this GPU cannot do the sky\'s cached lighting — running the simpler path' });
+        clearSimplified('budget-sky');
+        reportSimplified('sky-lighting', { what: 'sky lighting', why: 'simpler path on this GPU' });
+        bus.emit('sky-degraded', { msg: 'this GPU cannot do the sky\'s cached lighting — running the simpler path', cut: { id: 'sky-lighting', what: 'sky lighting', why: 'simpler path on this GPU' } });
       } else {
         report('eidoverse sky (falling back)', e);
       }
@@ -753,16 +758,22 @@ function onShaderRefused(rec) {
     clearCapWait(); heldQuality = null; if (xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
     teeNow(`[sky] the ${cloudQuality} cloud shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): cloudless for this visit`);
     cloudsOffByLimit = true;
+    clearSimplified('budget-sky');
+    reportSimplified('sky-clouds', { what: 'clouds', why: 'shader over this device’s limit' });
     bus.emit('sky-degraded', { msg: lowered || pageOwn
       ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over ${whose}`
-      : `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`, shader: true });
+      : `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`,
+      shader: true, cut: { id: 'sky-clouds', what: 'clouds', why: 'shader over this device’s limit' } });
     setTimeout(() => { if (skyApi === api) setCloudQuality('off', { persist: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
   } else {
     refusedRung = 'gradient';
     teeNow(`[sky] the cloudless sky's shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): the plain gradient stands in`);
+    clearSimplified('budget-sky');
+    reportSimplified('sky-gradient', { what: 'sky', why: 'shader over this device’s limit' });
     bus.emit('sky-degraded', { msg: lowered || pageOwn
       ? `The sky is a plain gradient on this visit. Its shader is ${kb} KB, over ${whose}`
-      : `The sky is a plain gradient on this visit. The engine's own sky shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader.`, shader: true });
+      : `The sky is a plain gradient on this visit. The engine's own sky shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader.`,
+      shader: true, cut: { id: 'sky-gradient', what: 'sky', why: 'shader over this device’s limit' } });
     showInterimSky(skyInner?.uniforms);
   }
   return true;
@@ -1065,7 +1076,9 @@ function noteSkyFailure(e) {
   console.error('[sky] per-frame failure:', why);
   if (!skyFaultReported) {
     skyFaultReported = true;
-    bus.emit('sky-degraded', { msg: `the sky hit a GPU fault (${why.slice(0, 70)}) — reload to retry it` });
+    clearSimplified('budget-sky');
+    reportSimplified('sky-fault', { what: 'sky', why: 'fallback after a graphics fault' });
+    bus.emit('sky-degraded', { msg: `the sky hit a GPU fault (${why.slice(0, 70)}) — reload to retry it`, cut: { id: 'sky-fault', what: 'sky', why: 'fallback after a graphics fault' } });
   }
 }
 let skyFaultReported = false;

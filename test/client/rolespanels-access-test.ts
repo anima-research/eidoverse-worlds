@@ -20,9 +20,10 @@ const on: Record<string, Function[]> = {};   // bus listeners, so a row can fire
 mock.module(L + "base.js", () => ({ bus: { on(k: string, f: Function) { (on[k] ??= []).push(f); }, emit() {} }, report() {}, CONFIG: { params: new URLSearchParams("world=t") } }));
 // a World Settings section: open only for the Card (the one the repaint row watches)
 const made: Record<string, any> = {};
-mock.module(L + "ui/ui.js", () => ({ makeSection: (_t: string, _p: unknown, o: any = {}) => (made[o.id] = { key: o.id, isOpen: o.id === "ws-card", body: document.createElement("div"), remove() {} }),
+const dockState: Record<string, boolean> = {};
+mock.module(L + "ui/ui.js", () => ({ makeSection: (_t: string, _p: unknown, o: any = {}) => (made[o.id] = { key: o.id, host: o.host, isOpen: o.id === "ws-card", body: document.createElement("div"), remove() { delete made[o.id]; } }),
   moderationFrame: () => null, worldSettingsFrame: () => null, toast() {} }));
-mock.module(L + "ui/ui-dock.js", () => ({ setDockEntry() {} }));
+mock.module(L + "ui/ui-dock.js", () => ({ setDockEntry(entry: any, on: boolean) { dockState[entry.id] = !!on; } }));
 mock.module(L + "ui/accesspanel.js", () => ({ paintListed() {} }));
 const { _test } = await import(L + "ui/rolespanels.js");
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
@@ -116,5 +117,34 @@ for (const door of ["open", "public"]) {
   const cb = b.querySelector('input[type=checkbox][data-r="crew"][data-k="fly"]') as any; cb.checked = true; cb.onchange(); await settle();
   check("R11b a toggle on a role shown as 'Owner (crew)' stores its name as written", sent[0]?.args?.value?.crew?.name === "Owner" && sent[0]?.args?.value?.crew?.can?.fly === true, JSON.stringify(sent[0]?.args));
   b.remove();
+}
+// Permission-gated dock entries (Debug + Manage world) and Moderation tabs folded into Manage world (PR #552 R3)
+{
+  const prevRights = net.myRights;
+  net.myRights = { role: "basic", rank: 0, permissions: [] };
+  _test.syncRoleDock();
+  check("R3 dock gating: basic sees neither Debug nor Manage world", dockState.debug === false && dockState["world-settings"] === false && !("moderation" in dockState), JSON.stringify(dockState));
+
+  net.myRights = { role: "builder", rank: 100, permissions: ["build", "inspect"] };
+  _test.syncRoleDock();
+  check("R3 dock gating: builder (build|inspect) gets Debug only", dockState.debug === true && dockState["world-settings"] === false, JSON.stringify(dockState));
+
+  net.myRights = { role: "decorator", rank: 50, permissions: ["editWorld"] };
+  _test.syncRoleDock();
+  check("R3 dock gating: custom editWorld role gets Manage world without Debug or mod tabs", dockState.debug === false && dockState["world-settings"] === true && !made["mod-bans"], JSON.stringify({ dockState, bans: !!made["mod-bans"] }));
+
+  net.myRights = { role: "moderator", rank: 150, permissions: ["ban", "mute", "kick", "pauseScripts", "grantRoles"] };
+  _test.syncRoleDock();
+  check("R3 dock gating + folded moderation: moderator gets Manage world with Bans/Log/Scripts hosted on world-settings",
+    dockState.debug === false && dockState["world-settings"] === true
+    && made["mod-bans"]?.host === "world-settings" && made["mod-log"]?.host === "world-settings" && made["mod-scripts"]?.host === "world-settings",
+    JSON.stringify({ dockState, hosts: { bans: made["mod-bans"]?.host, log: made["mod-log"]?.host, scripts: made["mod-scripts"]?.host } }));
+
+  net.myRights = { role: "basic", rank: 0, permissions: [] };
+  _test.syncRoleDock();
+  check("R3 dock gating: losing powers removes Debug, Manage world, and folded mod tabs",
+    dockState.debug === false && dockState["world-settings"] === false && !made["mod-bans"] && !made["mod-log"] && !made["mod-scripts"],
+    JSON.stringify({ dockState, bans: !!made["mod-bans"] }));
+  net.myRights = prevRights;
 }
 S.done();

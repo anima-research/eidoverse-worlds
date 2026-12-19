@@ -44,7 +44,7 @@ const { bodiesFields } = await import('../../client/lib/ui/bodies.js');
 const S = suite("bodies-wear");
 const check = (name, ok, detail) => S.check(name, ok, detail);
 const rowsOf = (f) => f.find((x) => x.t === 'list')?.rows ?? [];
-const wearing = (f) => f.find((x) => x.label === 'wearing')?.value;
+const wearing = (f) => f.find((x) => (x.label ?? '').toLowerCase() === 'wearing')?.value;
 const hasWear = (row) => (row?.actions ?? []).some((a) => a.k === 'wear');
 
 // ---------------------------------------------------------------- a body that loaded
@@ -90,7 +90,7 @@ f = bodiesFields();
 const size = byK(f, 'body-scale'), plate = byK(f, 'plate-y');
 check('this body: a size slider, 50–200 %', size?.t === 'range' && size.min === 50 && size.max === 200 && size.value === 100, JSON.stringify(size));
 check('this body: a nameplate slider, −30…+80 cm', plate?.t === 'range' && plate.min === -30 && plate.max === 80 && plate.value === 0, JSON.stringify(plate));
-check('this body: the resulting height in m (roster 1.60 m at 100%)', f.some((x) => x.label === 'height' && /^1\.60 m/.test(x.value)), JSON.stringify(f.find((x) => x.label === 'height')));
+check('this body: the resulting height in m (roster 1.60 m at 100%)', f.some((x) => (x.label ?? '').toLowerCase() === 'height' && /^1\.60 m/.test(x.value)), JSON.stringify(f.find((x) => (x.label ?? '').toLowerCase() === 'height')));
 check('this body: at default, no reset buttons', !byK(f, 'body-scale-reset') && !byK(f, 'plate-y-reset'));
 // a drag: one `input` per step; the body follows each, the store is written once after the value rests (not every pixel)
 for (let v = 101; v <= 150; v++) bodiesDispatch('body-scale', v);
@@ -101,7 +101,7 @@ check('...and the section reads the body, not the store, mid-drag', byK(bodiesFi
 await pause('the slider saves after it rests (SAVE_MS)', 300);
 check('once the value rests, the sliders write through to the worn body\'s prefs, once', state.prefs.scale === 1.5 && state.prefs.plateY === 0.3 && state.writes === 1, `${JSON.stringify(state.prefs)} in ${state.writes} writes`);
 f = bodiesFields();
-check('...the height reads 2.40 m (1.60 m at 100%)', f.some((x) => x.label === 'height' && /^2\.40 m \(1\.60 m at 100%\)/.test(x.value)), JSON.stringify(f.find((x) => x.label === 'height')));
+check('...the height reads 2.40 m (1.60 m at 100%)', f.some((x) => (x.label ?? '').toLowerCase() === 'height' && /^2\.40 m \(1\.60 m at 100%\)/.test(x.value)), JSON.stringify(f.find((x) => (x.label ?? '').toLowerCase() === 'height')));
 check('...and both resets appear', !!byK(f, 'body-scale-reset') && !!byK(f, 'plate-y-reset'));
 bodiesDispatch('plate-y-reset');
 check('nameplate reset → auto (0), size kept', state.prefs.plateY === 0 && state.prefs.scale === 1.5, JSON.stringify(state.prefs));

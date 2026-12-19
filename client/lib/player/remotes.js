@@ -9,7 +9,7 @@ import { applyRemoteReach, noteReachEvents } from './reachnet.js';
 import { syncClipPhase } from '../avatar/poseclips.js';
 import { applyWingFoldPresence } from '../../../shared/wingpresence.js';
 import { poseChannels, setOwn } from '../../../shared/humanoid.js';
-import { applyPresenceWire, applyVoiceWire, applyBodyWire, sampleTime } from '../../../shared/presencewire.js';
+import { applyPresenceWire, applyStalledWire, applyVoiceWire, applyBodyWire, sampleTime } from '../../../shared/presencewire.js';
 import { applyRemoteXR, resetFingers } from '../xr/xrbody.js';
 
 export const remotes = new Map();
@@ -55,6 +55,8 @@ function retryBody(r) {
 
 export async function ensureRemote(id, avatarPath, meta = {}) {
   const existing = remotes.get(id);
+  const keepStalled = existing && !meta.authority && meta.stalled === undefined ? !!existing.stalled : !!meta.stalled;
+  const keepPresence = existing && !meta.authority && meta.presence === undefined ? existing.presence : meta.presence;
   if (existing) {
     if (meta.declares !== undefined) existing.declares = meta.declares;
     if (avatarPath && existing.avatarPath !== avatarPath) {
@@ -68,7 +70,9 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
           loading: false, declares: meta.declares ?? existing.declares ?? null,
           gen: (gens.get(id) ?? 0) + 1,
           buf: [], lastClip: 'idle', lodAcc: 0, lodTick: 0, speakingUntil: 0,
+          stalled: !!meta.stalled,
         };
+        if (meta.presence !== undefined) applyPresenceWire(fresh, meta);
         fresh.capsuleFor = existing.capsuleFor ?? null;
         fresh.retries = existing.retries ?? 0;
         gens.set(id, fresh.gen);
@@ -86,6 +90,8 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
         }
         return fresh;
       }
+      if (meta.stalled !== undefined) applyStalledWire(existing, !!meta.stalled);
+      if (meta.presence !== undefined) applyPresenceWire(existing, meta);
       if (existing.capsuleFor) retryBody(existing);
       return existing;
     }
@@ -97,7 +103,9 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
     lastClip: 'idle',
     lodAcc: 0, lodTick: 0,
     speakingUntil: 0,
+    stalled: keepStalled,
   };
+  if (keepPresence !== undefined) applyPresenceWire(r, { presence: keepPresence });
   gens.set(id, r.gen);
   remotes.set(id, r);
   try {
@@ -219,7 +227,6 @@ export function applyRemoteBody(r, s) {
 
 function applyPresenceExtras(r, s) {
   applyWingFoldPresence(r.avatar, s);
-  applyPresenceWire(r, s);
   applyVoiceWire(r, s);
   applyRemoteBody(r, s);
   const clip = s.clip ?? 'idle';
@@ -273,7 +280,6 @@ export function updateRemotes(dt, now = performance.now()) {
         if (s) {
           applyPose(r, s, s, 1);
           applyWingFoldPresence(r.avatar, s);
-          applyPresenceWire(r, s);
           applyVoiceWire(r, s);
           applyRemoteBody(r, s);
           const once = onceAnimOf(s);

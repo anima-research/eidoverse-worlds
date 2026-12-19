@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, statSync, statfsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, statSync, statfsSync, rmSync, unlinkSync } from "node:fs";
 import { addressOf } from "./peer.ts";
-import { bearerOf } from "./access.ts";
+import { bearerOf, principalStillHolds } from "./caller.ts";
 import { join, basename, dirname, relative } from "node:path";
 import { JOIN_TOKEN, UPLOAD_CAP, IMAGE_CAP, ROOT, OPT_DIR, PATCH_DIR, STORE_MIN, LIBRARY_DIR, SKIP_OPT_SWEEP, OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, optChildTimeoutMs, optStopGraceMs } from "./config.ts";
 import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, verdictStands, freshOver, diskIdentity, sourceSidecar, recordedSource, sameIdentity, verdictMarker, readVerdict, KTX2_RECIPE, LOD_RECIPE } from "./store-variants.ts";
-import { agentTokens, aid1JoinIdentity, sessionOfRequest } from "./auth.ts";
+import { worldCaller } from "./auth.ts";
 import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
 import { storeNew, mkdirDurable, replaceDurable, syncFile, syncDir } from "./durable.ts";
@@ -375,13 +375,13 @@ export const SCRIPT_MOVED = "not stored: /upload?as=script went with the old pro
 
 const warnedQuery = new Set<string>();
 let inFlight = 0;
-export async function handleUpload(req: Request, url: URL, srv: UploadSrv): Promise<Response> {
+export async function handleUpload(req: Request, url: URL, srv: UploadSrv, opts?: { importScript?: string }): Promise<Response> {
   const stated = Number(req.headers.get("content-length")), holds = stated > 0 ? Math.min(stated, UPLOAD_CAP) : UPLOAD_CAP;
   if (inFlight > 0 && inFlight + holds > 2 * UPLOAD_CAP)
     return new Response("busy: other uploads are being read; try again in a few seconds", { status: 503, headers: { "retry-after": "5" } });
   inFlight += holds;
   let r: Response;
-  try { r = await uploadBy(req, url, srv); } finally { inFlight -= holds; }
+  try { r = await uploadBy(req, url, srv, opts); } finally { inFlight -= holds; }
   if (url.searchParams.has("token") && !bearerOf(req)) {
     const ip = addressOf(req, srv);
     if (!warnedQuery.has(ip) && warnedQuery.size < 1024) { warnedQuery.add(ip); console.warn(`[upload] ?token= is deprecated; send Authorization: Bearer (from ${ip})`); }
@@ -389,20 +389,30 @@ export async function handleUpload(req: Request, url: URL, srv: UploadSrv): Prom
   }
   return r;
 }
-async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Response> {
-  const upTok = bearerOf(req) || (url.searchParams.get("token") ?? "");
-  const who = () => {
-    const key = !!JOIN_TOKEN && upTok === JOIN_TOKEN;
-    const agent = agentTokens().byToken.get(upTok) ?? aid1JoinIdentity(upTok)?.slug;
-    const s = sessionOfRequest(req), person = s && s.scopes.includes("worlds:join") ? s : null;
-    const ids = [person && `person:${person.sub}`, agent && `agent:${agent}`, key && "key"].filter((x): x is string => !!x);
-    return { ids, agent, person: person?.name ?? null };
-  };
-  const first = who(), upAgent = first.agent, upPerson = first.person, stoodOn = first.ids[0];
+const UPLOAD_CALLER_POLICY = {
+  allowSession: true,
+  sessionScopes: ["worlds:join"],
+  allowAgentToken: true,
+  allowAid1: true,
+  aid1Kind: "any" as const,
+  allowJoinToken: true,
+  allowQueryToken: true,
+};
+async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importScript?: string }): Promise<Response> {
+  const resolveUploadCaller = () => worldCaller({ req, url }, UPLOAD_CALLER_POLICY);
+  const first = resolveUploadCaller(), stoodOn = first.principal;
   if (JOIN_TOKEN && !stoodOn)
     return new Response("sign in, or bring the door key (token required)", { status: 401 });
+  const upAgent = first.enrolledAgent ?? first.aid1?.slug ?? null;
+  const upPerson = first.session?.name ?? null;
   const upBy = (upPerson ?? url.searchParams.get("by") ?? upAgent ?? "?").slice(0, 64);
-  const uploader = stoodOn && stoodOn !== "key" && !(JOIN_TOKEN && upTok === JOIN_TOKEN) ? stoodOn : `address:${ipBucketKey(addressOf(req, srv))}`;
+  const uploader = stoodOn && stoodOn !== "key" && !first.key ? stoodOn : `address:${ipBucketKey(addressOf(req, srv))}`;
+  const confirmRefusal = (after: string) => new Response(
+    stoodOn!.startsWith("person:")
+      ? `not stored: your sign-in ended ${after} (sign in again and resend)`
+      : `not stored: the bearer this upload came with could not be confirmed ${after} (revoked, expired, or the registry unreadable); renew it and resend`,
+    { status: 401 },
+  );
   pruneWindows(Date.now());
   const u = uploadWin.get(uploader) ?? { t: 0, n: 0 };
   if (Date.now() - u.t >= 60_000) { u.t = Date.now(); u.n = 0; }
@@ -424,10 +434,8 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
   if (uploadBudget.perDayBytes > 0 && day.bytes + body.length > uploadBudget.perDayBytes) return dayRefused();
   if (diskNearlyFull(body.length)) return diskFull();
   const charge = () => { day.bytes += body.length; uploadDay.set(uploader, day); };
-  if (JOIN_TOKEN && !who().ids.includes(stoodOn!))
-    return new Response(stoodOn!.startsWith("person:")
-      ? "not stored: your sign-in ended while the upload was read (sign in again and resend)"
-      : "not stored: the bearer this upload came with could not be confirmed after the read (revoked, expired, or the registry unreadable); renew it and resend", { status: 401 });
+  if (stoodOn && !principalStillHolds(first, resolveUploadCaller()))
+    return confirmRefusal("after the read");
   if (url.searchParams.get("as") === "script") return new Response(SCRIPT_MOVED, { status: 415 });
   if (url.searchParams.get("as") === "image") {
     if (body.length > IMAGE_CAP) return new Response(`image too large (${IMAGE_CAP / 1e6}MB cap)`, { status: 413 });
@@ -520,33 +528,54 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
       if (tripoImportBusy) {
         return new Response("an avatar import is already running — try again in a minute", { status: 429 });
       }
+      // Re-verify caller right before spawning the up-to-5-minute import subprocess.
+      if (stoodOn && !principalStillHolds(first, resolveUploadCaller())) {
+        return confirmRefusal("while the body arrived");
+      }
       tripoImportBusy = true;
+      const tmpIn = join(OPT_DIR, `.import-${name}.glb`);
+      const stagedVrm = join(OPT_DIR, `${name}.vrm`);
+      let killer: ReturnType<typeof setTimeout> | null = null;
+      let installed = false;
       try {
-        const tmpIn = join(OPT_DIR, `.import-${name}.glb`);
         writeFileSync(tmpIn, body);
         // process.execPath, never "bun" (docs/history/INCIDENTS.md, the Windows shim)
-        const spawnArgs = [process.execPath, "run", join(ROOT, "tools/assets/import-tripo-avatar.ts"),
+        const spawnArgs = [process.execPath, "run", opts?.importScript ?? join(ROOT, "tools/assets/import-tripo-avatar.ts"),
           tmpIn, "--name", name, "--out", OPT_DIR];
         if (process.env.EW_AVATAR_DONOR) spawnArgs.push("--donor", process.env.EW_AVATAR_DONOR);
         const proc = Bun.spawn(disposable(spawnArgs), { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-        const killer = setTimeout(() => proc.kill(), 300_000);
+        killer = setTimeout(() => proc.kill(), 300_000);
         const code = await proc.exited;
-        clearTimeout(killer);
+        clearTimeout(killer); killer = null;
         const log = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
-        try { Bun.spawnSync(["rm", "-f", tmpIn]); } catch { }
         if (code !== 0) {
           console.log(`[upload] tripo import "${name}" FAILED verification\n${log.slice(-800)}`);
           return new Response(`tripo import failed verification — not installed:\n${log.slice(-800)}`,
             { status: 422 });
         }
-        syncFile(join(OPT_DIR, `${name}.vrm`));
-        renameSync(join(OPT_DIR, `${name}.vrm`), join(dir, `${name}.vrm`));
+        if (stoodOn) {
+          const afterImport = resolveUploadCaller();
+          // Caller P3 (#553): an aid1 that was valid before spawn and merely reached `exp` during the long import
+          // is not revoked; refuse only when the credential was revoked/removed or replaced.
+          const expiredOnly = first.kind === "agent" && !!first.aid1 && afterImport.aid1Reason === "expired";
+          if (!principalStillHolds(first, afterImport) && !expiredOnly) {
+            return confirmRefusal("while the avatar import ran");
+          }
+        }
+        syncFile(stagedVrm);
+        renameSync(stagedVrm, join(dir, `${name}.vrm`));
         try { rmSync(join(dir, `${name}.glb`), { force: true }); } catch { }
+        installed = true;
         syncDir(dir);
         outExt = ".vrm";
         charge();
         console.log(`[upload] tripo→vrm "${name}" imported by ${upBy}\n${log.split("\n").slice(-8).join("\n")}`);
-      } finally { tripoImportBusy = false; }
+      } finally {
+        if (killer) clearTimeout(killer);
+        try { unlinkSync(tmpIn); } catch { }
+        if (!installed) { try { unlinkSync(stagedVrm); } catch { } }
+        tripoImportBusy = false;
+      }
     } else {
       replaceDurable(join(dir, `${name}${outExt}`), body); charge();
       const staleExt = outExt === ".vrm" ? ".glb" : ".vrm";
