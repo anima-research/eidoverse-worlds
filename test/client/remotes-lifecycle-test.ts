@@ -284,5 +284,97 @@ console.log("\n━━ #530: ping→pong, server presence stalled transitions, sn
   await _dispatch({ type: "leave", id: "snap530" });
 }
 
+console.log("\n━━ distance guard (#559): 1.0 m from viewer head, headset/agent xr hands & desktop body, nameplate + ghost marker, VR exit, rotation, toggle off ━━");
+{
+  const { updateRemotes, pushPose, serverNow } = await import("../../client/lib/player/remotes.js") as any;
+  const { setDistanceGuard, distanceGuard, intrudesDistanceGuard, DISTANCE_GUARD_M } = await import("../../client/lib/player/distanceguard.js") as any;
+  const viewer = { head: [0, 1.5, 0] };
+
+  check("distance guard uses its own fixed ~1.0 m radius separate from #524's 0.35 m reach margin", DISTANCE_GUARD_M === 1.0, DISTANCE_GUARD_M);
+  // Direct geometry boundary & fallback checks
+  check("intrudesDistanceGuard checks 1.0 m boundary, viewer.pos fallback, rotated xr.l, and rejects non-finite coords",
+    intrudesDistanceGuard({ pos: [0, 0, 0], yaw: 0 }, { pos: [1.05, 0, 0], yaw: 0 }) === false
+    && intrudesDistanceGuard({ pos: [0, 0, 0], yaw: 0 }, { pos: [0.95, 0, 0], yaw: 0 }) === true
+    && intrudesDistanceGuard(viewer, { pos: [0, 0, 1.4], yaw: Math.PI / 2, xr: { l: [0.7, 1.5, 0, 0, 0, 0, 1] } }) === true
+    && intrudesDistanceGuard(viewer, { pos: [NaN, 0, 0], yaw: 0 }) === false);
+
+  setDistanceGuard(true);
+  // 1) Headset peer stands outside 1.0 m (1.4 m) and puts xr.r hand within 1.0 m of viewer's head ([0.6, 1.5, 0], d = 0.6 m)
+  // 2) Agent peer stands outside 1.0 m (1.4 m) and streams xr.r hand within 1.0 m ([0.8, 1.5, 0], d = 0.8 m)
+  // 3) Desktop peer walks to 0.85 m (inside 1.0 m guard, proving 1.0 m radius rather than 0.65 m reach bubble)
+  // 4) Rotated peer at [0, 0, 1.4] with yaw = Math.PI/2 puts xr.l at [0.7, 1.5, 0] -> world [0, 1.5, 0.7] (0.7 m from viewer head)
+  await _dispatch({ type: "arrive", id: "vrPeer", avatar: "vrms/vr.vrm" });
+  await _dispatch({ type: "arrive", id: "agentPeer", avatar: "vrms/agent.vrm" });
+  await _dispatch({ type: "arrive", id: "deskPeer", avatar: "vrms/desk.vrm" });
+  await _dispatch({ type: "arrive", id: "rotPeer", avatar: "vrms/rot.vrm" });
+  await settle();
+  const vrXr = { h: [0, 0, 0, 1], r: [-0.8, 1.5, 0, 0, 0, 0, 1], l: [0.3, 1.0, 0, 0, 0, 0, 1], c: [0, 0, 0, 0] };
+  const agentXrIn = { h: [0, 0, 0, 1], r: [-0.6, 1.5, 0, 0, 0, 0, 1] };
+  const now0 = serverNow();
+  pushPose("vrPeer", pose({ p: [1.4, 0, 0], yaw: 0, xr: vrXr }), now0);
+  pushPose("agentPeer", pose({ p: [1.4, 0, 0], yaw: 0, xr: agentXrIn }), now0);
+  pushPose("deskPeer", pose({ p: [0.85, 0, 0], yaw: 0 }), now0);
+  pushPose("rotPeer", pose({ p: [0, 0, 1.4], yaw: Math.PI / 2, xr: { h: [0, 0, 0, 1], l: [0.7, 1.5, 0, 0, 0, 0, 1] } }), now0);
+  const vrRec = remotes.get("vrPeer"), agRec = remotes.get("agentPeer"), dkRec = remotes.get("deskPeer"), rotRec = remotes.get("rotPeer");
+  updateRemotes(1 / 60, performance.now(), viewer);
+  check("headset xr hand within 1 m of viewer head hides body, keeps nameplate & ghost marker visible, and leaves sender pose untouched",
+    vrRec.avatar.vrm.scene.visible === false && vrRec.avatar.shadow.visible === false
+    && vrRec.avatar.root.visible === true && vrRec.avatar.label.visible === true && vrRec.avatar._ghost.visible === true
+    && vrRec.buf[0].xr.r[0] === -0.8 && vrRec.xrSample.r[0] === -0.8,
+    JSON.stringify({ hidden: vrRec.avatar._bodyHidden, vis: vrRec.avatar.vrm.scene.visible, ghost: vrRec.avatar._ghost.visible, label: vrRec.avatar.label.visible, xr: vrRec.xrSample }));
+  check("agent xr hand, rotated xr.l hand, and desktop body within 1 m are hidden identically with nameplate and ghost marker up (parity across all body types)",
+    agRec.avatar.vrm.scene.visible === false && agRec.avatar.shadow.visible === false && agRec.avatar.root.visible === true && agRec.avatar.label.visible === true && agRec.avatar._ghost.visible === true
+    && dkRec.avatar.vrm.scene.visible === false && dkRec.avatar.shadow.visible === false && dkRec.avatar.root.visible === true && dkRec.avatar.label.visible === true && dkRec.avatar._ghost.visible === true
+    && rotRec.avatar.vrm.scene.visible === false && rotRec.avatar._ghost.visible === true,
+    JSON.stringify({ agentVis: agRec.avatar.vrm.scene.visible, deskVis: dkRec.avatar.vrm.scene.visible, rotVis: rotRec.avatar.vrm.scene.visible }));
+
+  // Pulling agent xr hand back out, desktop stepping past 1.0 m, and rotPeer exiting VR (no xr field -> clears stale xrSample) restore visibility
+  const agOut = pose({ p: [1.4, 0, 0], yaw: 0, xr: { h: [0, 0, 0, 1], r: [0.3, 1.1, 0, 0, 0, 0, 1] } });
+  const dkOut = pose({ p: [1.5, 0, 0], yaw: 0 });
+  const rotExitVr = pose({ p: [0, 0, 1.4], yaw: Math.PI / 2 });
+  const origPerfNow = performance.now.bind(performance);
+  try {
+    let fakeNow = origPerfNow() + 100;
+    performance.now = () => fakeNow;
+    pushPose("agentPeer", agOut, serverNow());
+    pushPose("deskPeer", dkOut, serverNow());
+    pushPose("rotPeer", rotExitVr, serverNow());
+    fakeNow += 300;
+    pushPose("agentPeer", agOut, serverNow());
+    pushPose("deskPeer", dkOut, serverNow());
+    pushPose("rotPeer", rotExitVr, serverNow());
+    fakeNow += 200;
+    updateRemotes(1 / 60, fakeNow, viewer);
+    check("leaving 1 m radius or exiting VR (clearing stale xrSample) restores body visibility and hides ghost marker while intruder stays hidden",
+      agRec.avatar.vrm.scene.visible === true && agRec.avatar._ghost.visible === false
+      && dkRec.avatar.vrm.scene.visible === true && dkRec.avatar._ghost.visible === false
+      && rotRec.avatar.vrm.scene.visible === true && rotRec.avatar._ghost.visible === false && rotRec.xrOn === false && rotRec.xrSample === null
+      && vrRec.avatar.vrm.scene.visible === false && vrRec.avatar._ghost.visible === true,
+      JSON.stringify({ agentVis: agRec.avatar.vrm.scene.visible, deskVis: dkRec.avatar.vrm.scene.visible, rotVis: rotRec.avatar.vrm.scene.visible, rotXrOn: rotRec.xrOn, rotXrSample: rotRec.xrSample, vrVis: vrRec.avatar.vrm.scene.visible }));
+
+    // viewer === null unhides previously hidden avatar cleanly, then viewer restores hide
+    updateRemotes(1 / 60, fakeNow + 16, null);
+    const visWhenNoViewer = vrRec.avatar.vrm.scene.visible;
+    updateRemotes(1 / 60, fakeNow + 32, viewer);
+    const hiddenAgain = vrRec.avatar.vrm.scene.visible === false;
+    check("null viewer unhides safely and re-hides once viewer returns", visWhenNoViewer === true && hiddenAgain,
+      JSON.stringify({ visWhenNoViewer, hiddenAgain }));
+
+    // Toggling distance guard off makes the intruding headset avatar visible again immediately and hides its ghost marker
+    setDistanceGuard(false);
+    updateRemotes(1 / 60, fakeNow + 48, viewer);
+    check("toggling distance guard off makes intruding avatar visible again immediately and hides ghost marker",
+      distanceGuard() === false && vrRec.avatar.vrm.scene.visible === true && vrRec.avatar.shadow.visible === true && vrRec.avatar._ghost.visible === false,
+      JSON.stringify({ on: distanceGuard(), vrVis: vrRec.avatar.vrm.scene.visible, vrShadow: vrRec.avatar.shadow.visible, vrGhost: vrRec.avatar._ghost.visible }));
+  } finally {
+    performance.now = origPerfNow;
+  }
+
+  await _dispatch({ type: "leave", id: "vrPeer" });
+  await _dispatch({ type: "leave", id: "agentPeer" });
+  await _dispatch({ type: "leave", id: "deskPeer" });
+  await _dispatch({ type: "leave", id: "rotPeer" });
+}
+
 console.log("");
 process.exit(failures ? 1 : 0);
