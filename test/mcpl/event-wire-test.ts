@@ -97,7 +97,7 @@ check("an arrival is the world's notice, with no sender facet",
 {
   const door = await Bun.file(new URL("../../mcpl/net-server.ts", import.meta.url)).text();
   check("net-server.ts takes every event's tags from event-wire.ts", /from "\.\/event-wire\.ts"/.test(door)
-    && ["eventTags(", "catchupHeaderTags(", "catchupReplayTags("].every((f) => door.includes(f)));
+    && ["eventTags(", "catchupHeaderTags(", "catchupReplayTags(", "interruptNoticeTags("].every((f) => door.includes(f)));
   check("...and builds none inline", !/\btags\(CHAT\.|speechTags\(/.test(door));
 }
 
@@ -111,6 +111,134 @@ check("an arrival is the world's notice, with no sender facet",
   // comment lines and the prelude's close check (prelude-close-test, G2-059) may sit between the read and the notice
   check("(source) ...and net-server.ts hands missedSince's failed to it and delivers what it returns",
     /const \{ said, failed \} = await this\.agent\.missedSince\(sinceSeq\);\s*\n(?:\s*\/\/.*\n|\s*if \(this\.conn\.isClosed\) (?:return;|\{ console\.log\([^\n]*\); return; \})\s*\n)*\s*const notice = missedReadNotice\(failed, sinceSeq\);\s*\n\s*if \(notice\) this\.deliver\(notice,/.test(door));
+}
+
+// ---------------------------------------------------------------- voice-floor step 1: talk-at addressee slot + door-side stop
+{
+  const {
+    judgeAddressee, isAddressableSpeech, TALK_AT_MAX_DIST_M, TALK_AT_CONE_HALF_DEG,
+  } = await import("../../mcpl/addressee.ts");
+  const { VoiceFloor, quoteHeard } = await import("../../mcpl/voice-floor.ts");
+  const { StreamRelay } = await import("../../mcpl/stream-relay.ts");
+  const { interruptNoticeTags } = await import("../../mcpl/event-wire.ts");
+  const { qFromYaw } = await import("../../shared/rot.js");
+
+  const talkTags = eventTags("say", { addressed: true });
+  check("talk-at speech is chat:addressed without falsely adding chat:mention or chat:ambient",
+    has(talkTags, CHAT.addressed) && !has(talkTags, CHAT.mention) && !has(talkTags, CHAT.ambient) && !has(talkTags, CHAT.system), show(talkTags));
+  const intTags = interruptNoticeTags();
+  check("interruption notice carries chat:ambient + chat:system", has(intTags, CHAT.ambient) && has(intTags, CHAT.system), show(intTags));
+
+  const sp = (yaw: number, pos: [number, number, number] = [0, 0, 0]) => ({ id: "Rab", pos, yaw, isAgent: false });
+  const ag = (id: string, pos: [number, number, number]) => ({ id, pos, yaw: 0, isAgent: true });
+
+  // 1) Facing + near wakes (yaw=0 faces +Z, agent at [0, 0, 2.5]), plus q-based facing (yaw omitted, +90° -> +X)
+  const dNear = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2.5]), others: [], text: "Hey, can you hear me?" });
+  const dQuat = judgeAddressee({
+    speakerId: "Rab",
+    speaker: { id: "Rab", pos: [0, 0, 0], q: qFromYaw(Math.PI / 2) as [number, number, number, number], isAgent: false },
+    self: ag("Tycho", [2.5, 0, 0]),
+    others: [],
+    text: "Over here!",
+  });
+  check("talk-at: facing + near within 4 m wakes agent (both yaw and q)",
+    dNear.addressed && dNear.by === "talk-at" && dNear.winnerId === "Tycho"
+    && dQuat.addressed && dQuat.by === "talk-at"
+    && TALK_AT_MAX_DIST_M === 4.0 && TALK_AT_CONE_HALF_DEG === 45,
+    JSON.stringify({ dNear, dQuat }));
+
+  // 2) Facing away, out of range, different floor (dy > 2.5 m), seated/lying speaker (no yaw/q), or unresolved self (null) do NOT wake
+  const dAway = judgeAddressee({ speakerId: "Rab", speaker: sp(Math.PI), self: ag("Tycho", [0, 0, 2.5]), others: [], text: "Hey, can you hear me?" });
+  const dFar = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 5.5]), others: [], text: "Hey, can you hear me?" });
+  const dFloor = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 3.5, 2.0]), others: [], text: "Upstairs!" });
+  const dNoFace = judgeAddressee({ speakerId: "Rab", speaker: { id: "Rab", pos: [0, 0, 0], isAgent: false }, self: ag("Tycho", [0, 0, 2.0]), others: [], text: "Seated speaker" });
+  const dNoSelf = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: null, others: [], text: "Unresolved seat" });
+  check("talk-at: facing away, beyond 4 m, different floor, seated/lying speaker, or unresolved self never wakes",
+    !dAway.addressed && !dFar.addressed && !dFloor.addressed && !dNoFace.addressed && dNoFace.reason === "no-facing" && !dNoSelf.addressed && dNoSelf.reason === "no-pose",
+    JSON.stringify({ dAway, dFar, dFloor, dNoFace, dNoSelf }));
+
+  // 3) Two agents in cone: ONLY the one most directly in front wakes
+  const tychoPos = ag("Tycho", [0.1, 0, 2.5]);     // ~2° off +Z
+  const hespPos = ag("Hesperus", [1.0, 0, 2.0]);   // ~27° off +Z (actually closer in distance, wider angle)
+  const forTycho = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: tychoPos, others: [hespPos], text: "What do you think?" });
+  const forHesp = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: hespPos, others: [tychoPos], text: "What do you think?" });
+  check("talk-at: with two agents in cone, only the one most directly in front wakes",
+    forTycho.addressed && forTycho.winnerId === "Tycho" && !forHesp.addressed && forHesp.winnerId === "Tycho",
+    JSON.stringify({ forTycho, forHesp }));
+
+  // 4) Self-echo (same actor OR >=12-char recent echoed text) NEVER wakes, while short replies ("ok") & explicit @mentions STILL wake
+  const dSelf = judgeAddressee({ speakerId: "Tycho", speaker: ag("Tycho", [0, 0, 0]), self: ag("Tycho", [0, 0, 0]), others: [], text: "Hello there" });
+  const dEcho = judgeAddressee({
+    speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2]), others: [],
+    text: "the clouds look great tonight",
+    recentOwnSays: [{ text: "The clouds look great tonight!", ts: 1000 }],
+    now: 3000,
+  });
+  const dShortReply = judgeAddressee({
+    speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2]), others: [],
+    text: "ok",
+    recentOwnSays: [{ text: "ok", ts: 1000 }],
+    now: 2000,
+  });
+  const dMentionOverlap = judgeAddressee({
+    speakerId: "Rab", speaker: sp(Math.PI), self: ag("Tycho", [0, 0, 2]), others: [],
+    text: "@Tycho that sounds good let us go",
+    explicitMention: true,
+    recentOwnSays: [{ text: "that sounds good", ts: 1000 }],
+    now: 2000,
+  });
+  check("self-echo: own actor and >=12-char echo drop, while short reply ('ok') and explicit @mention still address",
+    !dSelf.addressed && dSelf.reason === "self"
+    && !dEcho.addressed && dEcho.reason === "self-echo"
+    && dShortReply.addressed && dShortReply.by === "talk-at"
+    && dMentionOverlap.addressed && dMentionOverlap.by === "mention",
+    JSON.stringify({ dSelf, dEcho, dShortReply, dMentionOverlap }));
+
+  // 5) Cough / non-speech NEVER wakes, and long punctuation input is O(N) (no ReDoS)
+  const dCough1 = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 1.5]), others: [], text: "*cough*" });
+  const dCough2 = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 1.5]), others: [], text: "[blank_audio]" });
+  const t0 = performance.now();
+  const longDotsOk = isAddressableSpeech(".".repeat(500) + "hello");
+  const longDotsMs = performance.now() - t0;
+  check("cough/non-speech markers never address and 500-dot input runs in linear time",
+    !dCough1.addressed && dCough1.reason === "non-speech"
+    && !dCough2.addressed && dCough2.reason === "non-speech"
+    && longDotsOk === true && longDotsMs < 25,
+    JSON.stringify({ dCough1, dCough2, longDotsOk, longDotsMs }));
+
+  // 6) AU1: turn already ended, audio clips still queued/playing -> hush+flush, clear queue, abort bubble, quote-safe notice, next tool result
+  const mediaOut: any[] = [];
+  const captionsOut: any[] = [];
+  const floor = new VoiceFloor(
+    (f) => mediaOut.push(f),
+    () => ({ caption: (text, utt, state) => captionsOut.push({ text, utt, state }) }),
+  );
+  floor.enqueue({ utt: 7, seq: 101, text: "First long sentence still playing after turn ended." });
+  floor.enqueue({ utt: 8, seq: 102, text: "Second queued sentence." });
+  floor.noteProgress(7, "It's\nfirst\x07line");
+  const cut = floor.onAddressedSpeech("Rab");
+  const toolNotices = floor.takeToolNotices();
+  check("AU1: addressed speech while audio plays sends hush+flush, clears queue, aborts bubble, sanitizes quotes/control chars, and queues notice for next tool result",
+    !!cut && cut.utt === 7 && cut.flushed === 2 && floor.active.length === 0
+    && mediaOut.some((m) => m.type === "hush" && m.utt === 7 && m.flush === true)
+    && captionsOut.some((c) => c.utt === 7 && c.text === "" && c.state === "aborted")
+    && cut.notice === "you were interrupted after: 'It\u2019s first line'"
+    && !quoteHeard("a'b\nc\x00d").includes("'") && !/[\x00-\x1f]/.test(quoteHeard("a'b\nc\x00d"))
+    && toolNotices.length === 1 && toolNotices[0] === cut.notice && floor.takeToolNotices().length === 0,
+    JSON.stringify({ cut, mediaOut, captionsOut, toolNotices }));
+
+  // 7) Streaming-only abort (including awaiting phase after last:true): aborts bubble with ZERO spurious hush sent to media sidecar
+  const sMedia: any[] = [], sCaps: any[] = [];
+  const sr = new StreamRelay(120, 15_000, 500, () => 100);
+  const sBody = { caption: (text: string, utt: number, state?: string) => sCaps.push({ text, utt, state }) };
+  sr.toolChunk({ toolCallId: "tc-await", name: "say", argument: "text", index: 0, delta: "Half-spoken thought", last: true }, sBody);
+  const sFloor = new VoiceFloor((f) => sMedia.push(f), () => sBody, () => sr.abortActive());
+  const sCut = sFloor.onAddressedSpeech("Rab");
+  check("streaming-only awaiting bubble abort sends caption aborted + notice with zero spurious hush",
+    !!sCut && sCut.utt === 1 && sMedia.length === 0
+    && sCaps.some((c) => c.utt === 1 && c.state === "aborted" && c.text === "")
+    && sCut.notice === "you were interrupted after: 'Half-spoken thought'",
+    JSON.stringify({ sCut, sMedia, sCaps }));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

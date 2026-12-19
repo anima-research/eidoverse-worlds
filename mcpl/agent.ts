@@ -6,6 +6,7 @@ import { createSourceStates, applyStateFrame, forgetAllSourceStates } from "../s
 import { r3 } from "../shared/protocol/round.js";
 import { BodyStateReader, type BodyObservation } from "./body-state.ts";
 import { mentionRegexFor } from "./mention.ts";
+import { judgeAddressee, type AddresseeJudge } from "./addressee.ts";
 import type { ChatCache } from "./chat-cache.ts";
 
 import { type ActResult, type Entity, type Pose, bodyStructure, done, refused, isDown, RAGDOLL_ROOT_DROP, WORLD_READ_MS, isSocketRec } from "./agent-result.ts";
@@ -336,7 +337,9 @@ export class WorldAgent {
   pings: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }[] = [];
   onPing: ((p: { ts: number; kind: string; who: string; text?: string }) => void) | null = null;
   /** live world events (say, act, arrive, leave, activity, weather, world-change) — the channel fan-out hook */
-  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; part?: "ground" }) => void) | null = null;
+  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; addressed?: boolean; addressedBy?: "mention" | "talk-at" | "none"; part?: "ground" }) => void) | null = null;
+  /** Swappable addressee decision slot (Weft slot 4, mcpl/addressee.ts). */
+  addresseeJudge: AddresseeJudge = judgeAddressee;
   /** MEDIA seam. The SFU's publish path is gated to the embodied primary, which
    *  for an agent is this server, so the door relays the media-signalling frames
    *  between the world and a local voice sidecar. The door never synthesizes,

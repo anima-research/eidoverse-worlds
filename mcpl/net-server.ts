@@ -25,9 +25,10 @@ import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
-import { eventTags, catchupHeaderTags, catchupReplayTags, missedReadNotice } from "./event-wire.ts";
+import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
 import { StreamRelay } from "./stream-relay.ts";
+import { VoiceFloor } from "./voice-floor.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
 import { resolveCaller, queryTokenOf } from "../server/caller.ts";
@@ -176,7 +177,7 @@ class Session {
         }
       }
     });
-    this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
+    this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); this.voiceFloor.reset(); this.pendingSpeakUtt = null; });
   }
 
   /** Surface a silent/half-open MCPL host to the world as stalled before MAX_MISSES terminates the socket (#530). */
@@ -204,9 +205,25 @@ class Session {
 
   private mediaSock: WebSocket | null = null;
   private mediaServer: { stop: (closeActiveConnections?: boolean) => void } | null = null;
+  private pendingSpeakUtt: { utt: number; text: string } | null = null;
+  private readonly voiceFloor = new VoiceFloor(
+    (frame) => { try { this.mediaSock?.send(JSON.stringify(frame)); } catch { } },
+    () => (this.attached ? this.agent : null),
+    () => this.stream.abortActive(),
+  );
 
   private startMediaBridge(port: number) {
     this.agent.onMedia = (frame) => {
+      if (frame?.type === "speak") {
+        const text = String(frame.text ?? "");
+        const matched = this.pendingSpeakUtt && this.pendingSpeakUtt.text === text ? this.pendingSpeakUtt.utt : null;
+        if (matched != null) this.pendingSpeakUtt = null;
+        const utt = matched ?? this.voiceFloor.allocUtt();
+        if (this.mediaSock) {
+          this.voiceFloor.enqueue({ utt, seq: Number(frame.seq), text });
+        }
+        return;
+      }
       try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
     };
     if (this.mediaServer) {
@@ -227,12 +244,29 @@ class Session {
         },
         message: (_ws, raw) => {
           try {
-            const frame = JSON.parse(String(raw)) as { type?: string; seq?: number };
-            if (frame?.type === "aired") { void this.attestAired(Number(frame.seq)); return; }
+            const frame = JSON.parse(String(raw)) as { type?: string; seq?: number; utt?: number; heard?: string };
+            if (frame?.type === "aired") {
+              this.voiceFloor.noteAired({ seq: Number(frame.seq) });
+              void this.attestAired(Number(frame.seq));
+              return;
+            }
+            if (frame?.type === "done") {
+              this.voiceFloor.noteAired({ utt: Number(frame.utt) });
+              return;
+            }
+            if (frame?.type === "progress") {
+              this.voiceFloor.noteProgress(Number(frame.utt), String(frame.heard ?? ""));
+              return;
+            }
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[door] bad media frame:", (e as Error).message); }
         },
-        close: (ws) => { if (this.mediaSock === (ws as never)) this.mediaSock = null; },
+        close: (ws) => {
+          if (this.mediaSock === (ws as never)) {
+            this.mediaSock = null;
+            this.voiceFloor.clearQueue();
+          }
+        },
       },
       error: (e: Error) => { console.warn("[door] media bridge error:", e.message); return undefined; },
     });
@@ -265,6 +299,8 @@ class Session {
     this.seenTimer = undefined;
     this.typing.stop();
     this.stream.stop("abort");
+    this.voiceFloor.reset();
+    this.pendingSpeakUtt = null;
     chatCache.flushActor(this.agent.actorId);
     this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
@@ -392,6 +428,8 @@ class Session {
     old.onFatalClose = null;
     this.typing.stop();
     this.stream.stop("abort");
+    this.voiceFloor.reset();
+    this.pendingSpeakUtt = null;
     old.close();
     this.agent = next;
     this.channelId = `world:${w}`;
@@ -516,9 +554,24 @@ class Session {
       const declares = this.agent.declaresOf(ev.who);
       const md = declares ? { metadata: { declares } } : {};
       if (ev.kind === "say") {
-        if (!this.channelOpen && !ev.mention) return;
-        this.deliver(ev.text!, authorOf(ev.who), ev.mention
-          ? { tags: eventTags("say", { declares, mention: true }), mentioned: true, ...md }
+        const isAddressed = !!(ev.mention || ev.addressed);
+        if (isAddressed) {
+          const cut = this.voiceFloor.onAddressedSpeech(ev.who);
+          if (cut) {
+            this.deliver(cut.notice, { id: "world", name: this.agent.world }, {
+              tags: interruptNoticeTags(),
+              metadata: { interrupted: true, utt: cut.utt, by: ev.who },
+            });
+          }
+        }
+        if (!this.channelOpen && !isAddressed) return;
+        const sayMeta = ev.addressedBy === "talk-at"
+          ? { metadata: { ...(declares ? { declares } : {}), addressedBy: "talk-at" } }
+          : md;
+        // Talk-at uses the same `mentioned: true` transition shim as ping-wire.ts so pre-tag hosts wake without
+        // needing `@`, while tag-aware hosts read `chat:addressed` (without `chat:mention`) + `metadata.addressedBy`.
+        this.deliver(ev.text!, authorOf(ev.who), isAddressed
+          ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
           : { tags: eventTags("say", { declares }), ...md });
       } else if (ev.kind === "act") {
         if (this.channelOpen) this.deliver(`* ${ev.who} ${ev.text}`, { id: "world", name: this.agent.world },
@@ -583,6 +636,8 @@ class Session {
       persistState();
       this.typing.stop();
       this.stream.stop("abort");
+      this.voiceFloor.reset();
+      this.pendingSpeakUtt = null;
       agent.onEvent = null;
       agent.onPing = null;
       agent.onSaid = null;
@@ -891,9 +946,23 @@ class Session {
               const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
               const toolArgs = (params.arguments ?? {}) as Record<string, any>;
               const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
-              const res = await handleTool(this.toolCtx(), toolName, toolArgs);
-              if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
-              this.conn.sendResponse(req.id, res);
+              if (toolName === "say" && streamUtt != null && typeof toolArgs.text === "string") {
+                this.pendingSpeakUtt = { utt: streamUtt, text: cutSpeech(toolArgs.text) };
+              }
+              let res: any;
+              try {
+                res = await handleTool(this.toolCtx(), toolName, toolArgs);
+              } finally {
+                if (toolName === "say") this.pendingSpeakUtt = null;
+              }
+              if (streamUtt != null && res?.isError) {
+                this.agent.caption("", streamUtt, "aborted");
+              }
+              const floorNotices = this.voiceFloor.takeToolNotices();
+              const out = floorNotices.length && res && Array.isArray(res.content)
+                ? { ...res, content: [...res.content, { type: "text", text: floorNotices.join("\n") }] }
+                : res;
+              this.conn.sendResponse(req.id, out);
               break;
             }
             case "mcpl/manifest":
@@ -1164,6 +1233,8 @@ class Session {
     this.clearWait();
     this.typing.stop();
     this.stream.stop("abort");
+    this.voiceFloor.reset();
+    this.pendingSpeakUtt = null;
     const old = this.agent;
     old.onEvent = null;
     old.onPing = null;

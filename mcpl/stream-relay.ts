@@ -221,6 +221,21 @@ export class StreamRelay {
     return e.shown ? e.utt : null;
   }
 
+  /** Abort the currently streaming or awaiting head bubble (if any) and return its `{ utt, text }` for barge-in reporting. */
+  abortActive(): { utt: number; text: string } | null {
+    let e = this.current;
+    if (!e || e.phase !== "streaming" || !e.shown) {
+      e = null;
+      for (const cand of this.entries.values()) {
+        if (cand.phase === "awaiting" && cand.shown) e = cand;
+      }
+    }
+    if (!e) return null;
+    const out = { utt: e.utt, text: e.lastSentText || e.text };
+    this.close(e, true);
+    return out;
+  }
+
   /** Stop every stream on disconnect, travel, leave, or grant revocation. */
   stop(reason: "abort" | "silent" = "abort"): void {
     for (const e of this.entries.values()) this.close(e, reason === "abort");

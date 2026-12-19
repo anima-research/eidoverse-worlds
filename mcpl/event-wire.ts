@@ -12,11 +12,12 @@ export type WireEventKind =
   | "say" | "act" | "activity" | "weather" | "world-change" | "arrive" | "leave";
 
 /** The tags a live world event is delivered with. `declares`: the speaker's declared word (PROTOCOL §6a rule 3),
- *  a sender facet on speech and acts only. `mention`: the speech named this agent. */
-export function eventTags(kind: WireEventKind, opts: { declares?: string | null; mention?: boolean; part?: "ground" } = {}): string[] {
+ *  a sender facet on speech and acts only. `mention`: the speech named this agent. `addressed`: addressed by mention
+ *  or talk-at (facing + near, addressee.ts). */
+export function eventTags(kind: WireEventKind, opts: { declares?: string | null; mention?: boolean; addressed?: boolean; part?: "ground" } = {}): string[] {
   switch (kind) {
     case "say":
-      return speechTags("say", opts.declares, !!opts.mention);
+      return speechTags("say", opts.declares, !!opts.mention, !!(opts.mention || opts.addressed));
     case "act":
       return speechTags("act", opts.declares);
     case "activity":
@@ -45,4 +46,9 @@ export function missedReadNotice(failed: boolean | undefined, sinceSeq: number):
 /** A replayed mention: its ORIGINAL addressing plus the catch-up marker; never a notice. */
 export function catchupReplayTags(): string[] {
   return tags(CHAT.mention, EIDO.catchup);
+}
+
+/** Door-side voice-floor interruption notice ("you were interrupted after: '…'"): a system notice, never speech. */
+export function interruptNoticeTags(): string[] {
+  return tags(CHAT.ambient, CHAT.system);
 }
