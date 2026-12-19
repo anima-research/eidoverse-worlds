@@ -307,6 +307,15 @@ const AUTH_PAGE = `<!doctype html><meta charset="utf-8"><title>entering…</titl
 </script>`;
 const AUTH_PAGE_CSP = cspFor(AUTH_PAGE);
 
+/** True iff `follow` is a present, non-spectator client in `w` whose authenticated identity (`account`) matches
+ *  `caller.account`. Compares identities rather than display names against client IDs so name changes or collisions
+ *  cannot let one principal capture or stream through another's eyes. */
+function followsCallerIdentity(w: World, follow: string, caller: ReturnType<typeof worldCaller>): boolean {
+  if (!follow || !caller.account) return false;
+  const target = [...w.clients].find((c) => c.id === follow && !c.spectator);
+  return Boolean(target?.account && target.account === caller.account);
+}
+
 const ROUTES: Route[] = [
   { match: u => u.pathname === "/native" || u.pathname.startsWith("/native/"), handler: ({ req }) => nativeLogin(req) },
   {
@@ -552,11 +561,7 @@ const ROUTES: Route[] = [
             return new Response("authentication required to capture a screenshot", { status: 401, headers: { "cache-control": "no-store" } });
           }
         } else {
-          const callerActor = caller.enrolledAgent ?? caller.name ?? caller.aid1?.slug ?? null;
-          const targetClient = [...w.clients].find((c) => c.id === follow && !c.spectator);
-          const sameSelf = (callerActor !== null && callerActor === follow)
-            || Boolean(targetClient?.account && caller.account && targetClient.account === caller.account);
-          if (!sameSelf) {
+          if (!followsCallerIdentity(w, follow, caller)) {
             return new Response("cannot capture a screenshot through another resident's eyes", { status: 403, headers: { "cache-control": "no-store" } });
           }
         }
@@ -620,7 +625,7 @@ const ROUTES: Route[] = [
       const follow = typeof body?.follow === "string" ? body.follow : "";
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
-      if (!firstOp && firstActor !== follow) {
+      if (!firstOp && !followsCallerIdentity(w, follow, first)) {
         return jsonResp({ error: "cannot start a vision stream for another resident" }, 403);
       }
       const res = screenshots.startStream(w, follow, {
@@ -652,7 +657,7 @@ const ROUTES: Route[] = [
       const follow = typeof body?.follow === "string" ? body.follow : "";
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
-      if (!firstOp && firstActor !== follow) {
+      if (!firstOp && !followsCallerIdentity(w, follow, first)) {
         return jsonResp({ error: "cannot stop a vision stream for another resident" }, 403);
       }
       screenshots.stopStream(w, follow);

@@ -1310,11 +1310,13 @@ test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & 
   const sid = "a".repeat(64);
   const wname = "shot-auth-parity-test";
   hnSessions.set(sid, { sub: "human:alice", name: "alice", scopes: ["worlds:join"], exp: Date.now() + 60_000 } as any);
-  const mockAlice = { id: "alice", account: "human:alice", spectator: false, ws: { readyState: 1, send() {} } } as any;
+  const mockAlice = { id: "alice_self", account: "human:alice", spectator: false, ws: { readyState: 1, send() {} } } as any;
+  const mockImpostorName = { id: "alice", account: "human:bob", spectator: false, ws: { readyState: 1, send() {} } } as any;
+  const mockImpostorAcct = { id: "human:alice", account: "human:charlie", spectator: false, ws: { readyState: 1, send() {} } } as any;
   const mockOwner = { id: "owner", account: "human:owner", spectator: false, ws: { readyState: 1, send() {} } } as any;
   worlds.set(wname, {
     name: wname,
-    clients: new Set([mockAlice, mockOwner]),
+    clients: new Set([mockAlice, mockImpostorName, mockImpostorAcct, mockOwner]),
     mod: null,
     log: { modLog: [], live: { state: () => ({ entities: { "@world": { c: { access: { join: "anyone" } } } } }) } },
   } as any);
@@ -1328,7 +1330,17 @@ test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & 
       headers: { cookie: `ew_sess=${sid}` },
     }), srvStub);
     expect(otherPerWake.status).toBe(403);
-    const selfShot = await route(new Request(`http://127.0.0.1/screenshot?world=${wname}&follow=alice`, {
+    // Identity (not display name): a second client named like caller's name OR caller's account still gets 403 (I.M. / Hesperus)
+    const nameCollision = await route(new Request(`http://127.0.0.1/screenshot?world=${wname}&follow=alice`, {
+      headers: { cookie: `ew_sess=${sid}` },
+    }), srvStub);
+    expect(nameCollision.status).toBe(403);
+    const acctCollision = await route(new Request(`http://127.0.0.1/screenshot?world=${wname}&follow=human%3Aalice`, {
+      headers: { cookie: `ew_sess=${sid}` },
+    }), srvStub);
+    expect(acctCollision.status).toBe(403);
+    // Own identity under a different display name is still admitted past auth
+    const selfShot = await route(new Request(`http://127.0.0.1/screenshot?world=${wname}&follow=alice_self`, {
       headers: { cookie: `ew_sess=${sid}` },
     }), srvStub);
     expect(selfShot.status).not.toBe(401);

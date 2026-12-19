@@ -106,7 +106,10 @@ At **every** layer, the GPU budget clamps the requested `{ width, height, fps }`
    - **Slice 1a `-check` rows (both required):**
      1. Shared fleet renderers run unprivileged (`!w.sight.inspects(renderer)` and no `readChat`/admin grant); `server/screenshots.ts` fails closed and refuses whenever the renderer holds broader rights than the target on any pixel-reaching axis (`inspect` or `readChat`), or whenever a future per-actor perception class cannot be reproduced.
      2. **Booth speech row:** a say inside a private booth (`inOut === 0`) never appears in an outsider's frame (a guarantee that holds both because agent frames draw no bubbles and because the renderer never out-privileges the target on `readChat`, even if bubbles are ever re-enabled later).
-2. **Visible camera light & world-owner consent for `stream`:**
+2. **Caller-vs-follow identity check (`server/routes.ts`):**
+   - Signed-in non-operators requesting `/screenshot` (on-demand or `per-wake`) or `/inference/stream/{start,stop}` may only follow a present resident whose authenticated identity (`target.account`) matches `caller.account` — comparing identities rather than display names against client IDs, unless the caller is an operator.
+   - **Shared door-key exemption (`caller.kind === "key"` / `JOIN_TOKEN`):** On keyed servers, a caller presenting the shared `JOIN_TOKEN` is currently treated as operator-equivalent and exempt from the `follow == caller` check; this tightens automatically once browser clients rotate off the shared door key onto per-user credentials.
+3. **Visible camera light & world-owner consent for `stream`:**
    - Continuous streaming sends images of residents in frame to an external model provider. Mirroring the world snapshot's existing `recording` indicator, an active `stream` session MUST advertise a **visible camera-light state on the streaming agent's body** so everyone in frame can see when live vision is running.
    - World owners can disable `stream` per world (world policy refusal with an honest reason, leaving `on-demand` unaffected or separately gated).
 
