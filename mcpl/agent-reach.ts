@@ -5,13 +5,19 @@ import { type ActResult, type Pose, done, refused, posePosition } from "./agent-
 import { ReachBody } from "./physics.ts";
 import { names } from "../shared/places.js";
 import { clampBodyScale } from "../shared/presencewire.js";
-import { canonicalLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
+import { REACH_LIMBS, canonicalLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
+import { advertisedReachNames } from "../shared/bodytags.js";
+import { bodyTagsFor } from "./rigbones.ts";
 import { shown } from "../shared/shown.js";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
 import { worldToBodyLocal } from "../shared/rot.js";
 
-const unknownLimb = (raw: unknown, done: string) =>
-  `there's no limb called ${shown(raw)}, so nothing was ${done}; limb takes leftHand, rightHand, leftFoot or rightFoot`;
+const unknownLimb = (raw: unknown, done: string, avail?: string[]) =>
+  avail && avail.length
+    ? `there's no limb called ${shown(raw)}, so nothing was ${done}; this body's reach tags are: ${avail.join(", ")}`
+    : avail
+      ? `this body has no reach tags, so nothing was ${done}`
+      : `there's no limb called ${shown(raw)}, so nothing was ${done}; limb takes leftHand, rightHand, leftFoot or rightFoot`;
 /** A point in a body's root frame → world, matching THREE's rotation.y=yaw
  *  (x' = x·cos + z·sin, z' = −x·sin + z·cos) — the same transform every
  *  browser's localToWorld applies to the same descriptor. */
@@ -223,8 +229,16 @@ export class AgentReach {
    *  {p:[x,y,z], space?: 'world'|'self'|id}). Sets the descriptor streaming
    *  either way; the reply says what the arm actually achieves. */
   async reach(limbRaw: string | undefined, targetRaw: unknown, opts: { palm?: boolean } = {}): Promise<ActResult> {
-    const limb = canonicalLimb(limbRaw ?? "rightHand");
-    if (!limb) return { ok: false, text: unknownLimb(limbRaw, "reached") };
+    const bt = (await bodyTagsFor(this.a.httpBase, this.a.avatar).catch(() => null))
+      ?? this.reachBodySync(this.a.avatar)?.bodyTags
+      ?? null;
+    const advertised = bt?.ok ? advertisedReachNames(bt) : REACH_LIMBS;
+    const defaultLimb = advertised.includes("rightHand") ? "rightHand" : advertised[0];
+    if (!limbRaw && !defaultLimb) {
+      return { ok: false, text: "this body has no reach tags, so nothing was reached" };
+    }
+    const limb = canonicalLimb(limbRaw ?? defaultLimb!, advertised);
+    if (!limb) return { ok: false, text: unknownLimb(limbRaw, "reached", bt?.ok ? advertised : undefined) };
     const t = normalizeReachTarget(targetRaw);
     if (!t) {
       return { ok: false, text: "reach couldn't use that target, so nothing was reached: pass {who, point} for a named contact point on a body (who a participant id from look), or {x, y, z} with an optional space ('world' by default, 'self' for your own frame, or a participant id for theirs)" };
@@ -244,7 +258,7 @@ export class AgentReach {
     if (this.a.joined) await this.refreshReachReading();
     const res = this.solveReachEntry(limb, entry);
     if (res.state === "ok" && res.reached) entry.reached = true;
-    const limbW = AgentReach.LIMB_WORD[limb];
+    const limbW = AgentReach.LIMB_WORD[limb] ?? limb;
     const what = describeTarget(t, this.a.name);
     const holders = this.reachHolders(t, undefined, MAX_SPACE_M).flatMap((h) => { const actor = this.a.actorIds.get(h.name); return actor ? [{ ...h, actor }] : []; });
     if (holders.length && this.a.joined) {
@@ -287,9 +301,10 @@ export class AgentReach {
     }
     const limb = canonicalLimb(limbRaw);
     if (!limb) return refused(unknownLimb(limbRaw, "released"));
+    const limbW = AgentReach.LIMB_WORD[limb] ?? limb;
     return done(this.a.reaches.delete(limb)
-      ? `${AgentReach.LIMB_WORD[limb]} released`
-      : `your ${AgentReach.LIMB_WORD[limb]} wasn't reaching for anything`);
+      ? `${limbW} released`
+      : `your ${limbW} wasn't reaching for anything`);
   }
 
   reachTick() {

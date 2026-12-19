@@ -6,6 +6,7 @@ import { swimPose, usesSwimPose } from '../../../shared/swimpose.js';
 import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
+import { solveTaggedChain, solveGazeAim } from '../../../shared/bodyreach.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
 import { attachLamps, releaseOwner, updateRequest, glowScale } from '../render/lightrig.js';
 import { setBodyShadows } from '../render/materials.js';
@@ -582,9 +583,14 @@ export class Avatar {
 
   _applyReach(dt, now) {
     if (!this._reach?.size) return;
-    for (const r of this._reach.values()) for (const node of [r._nu, r._nl, r._nh]) {
-      const c = node && this._composed.get(node);
-      if (c?.live && node.quaternion.equals(c.out)) { node.quaternion.copy(c.base); c.live = false; }
+    for (const r of this._reach.values()) {
+      for (const node of [r._nu, r._nl, r._nh, ...(r._tagNodes ?? [])]) {
+        const c = node && this._composed.get(node);
+        if (c?.live && node.quaternion.equals(c.out)) { node.quaternion.copy(c.base); c.live = false; }
+      }
+      if (r._tagRestPos) {
+        for (const [node, rp] of r._tagRestPos) node.position.copy(rp);
+      }
     }
     for (const [key, r] of this._reach) {
       if (r.wantWeight !== 0) continue;
@@ -599,7 +605,50 @@ export class Avatar {
     for (const { limb: key, reach: r } of plan.order) {
       if (r.wantWeight !== 0) r.weight += (r.wantWeight - r.weight) * Math.min(1, 12 * dt);
       const ch = this._measureChain(key);
-      if (!ch) { this._reach.delete(key); continue; }
+      if (!ch) {
+        // Non-humanoid / tagged reach chain (`bodyTags.chains[key]`: Aim Chain FK or Stretchy/Floating Position IK)
+        const tagChain = this.bodyTags?.ok ? this.bodyTags.chains?.[key] : null;
+        if (!tagChain) { this._reach.delete(key); continue; }
+        const raw = typeof r.target === 'function' ? r.target() : r.target;
+        const tw = Array.isArray(raw) ? raw : raw?.pos;
+        const normal = Array.isArray(raw) ? null : raw?.normal;
+        if (!tw || tw.length !== 3 || !tw.every(Number.isFinite)) { r.bound = ['no-target']; continue; }
+
+        this.root.updateMatrixWorld(true);
+        const invRoot = this.root.matrixWorld.clone().invert();
+        const localTarget = new THREE.Vector3(tw[0], tw[1], tw[2]).applyMatrix4(invRoot).toArray();
+        const localNormal = (r.palm !== false && Array.isArray(normal) && normal.length === 3 && normal.every(Number.isFinite))
+          ? new THREE.Vector3(normal[0], normal[1], normal[2]).transformDirection(invRoot).toArray()
+          : null;
+        const nodeObjs = tagChain.nodes.map((nm) => this._nodeByName(nm)).filter(Boolean);
+        if (nodeObjs.length !== tagChain.nodes.length) { r.bound = ['missing-nodes']; continue; }
+        r._tagRestPos ??= new Map(nodeObjs.map((n) => [n, n.position.clone()]));
+        r._tagNodes = nodeObjs;
+        const joints = nodeObjs.map((n, i) => ({
+          name: tagChain.nodes[i],
+          pos: n.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRoot).toArray(),
+        }));
+        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal });
+        if (!out.ok) { r.bound = [out.why]; continue; }
+        r.bound = out.bound; r.gap = out.gap; r.penetration = 0; r.palmResidual = null;
+        r.solved = { hand: this.root.localToWorld(_rv4.set(...out.tip)).toArray(), mode: out.mode, stretched: out.stretched };
+        const table = this.vrm.userData?.boneRest ?? {};
+        for (const sj of out.joints) {
+          const n = this._nodeByName(sj.name);
+          if (!n) continue;
+          if (sj.q) {
+            const rq = table[sj.name]?.q;
+            const baseQ = rq ? new THREE.Quaternion().fromArray(rq) : new THREE.Quaternion();
+            const targetQ = baseQ.multiply(new THREE.Quaternion(sj.q[0], sj.q[1], sj.q[2], sj.q[3]));
+            this._writeBone(n, targetQ.toArray(), r.weight);
+          }
+          if (sj.pos) {
+            const rp = r._tagRestPos.get(n);
+            if (rp) n.position.copy(rp).lerp(new THREE.Vector3(sj.pos[0], sj.pos[1], sj.pos[2]), r.weight);
+          }
+        }
+        continue;
+      }
 
       const raw = typeof r.target === 'function' ? r.target() : r.target;
       const tw = Array.isArray(raw) ? raw : raw?.pos;
@@ -1153,6 +1202,24 @@ export class Avatar {
 
     BC('av:park');
     if (this._limp) this._park();
+    // Clamped non-humanoid gaze aim (`gaze` -> `head` tag via shared `solveGazeAim`) when VRM lookAt is absent
+    if (!this.vrm.lookAt && !this._limp && this.gaze) {
+      const gazeNode = this.tagNode('gaze') ?? this.tagNode('head');
+      if (gazeNode && this.face?._gazeTarget) {
+        this.root.updateMatrixWorld(true);
+        const inv = this.root.matrixWorld.clone().invert();
+        const origin = gazeNode.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv).toArray();
+        const target = this.face._gazeTarget.clone().applyMatrix4(inv).toArray();
+        const g = solveGazeAim({ origin, target });
+        if (g.ok) {
+          const table = this.vrm.userData?.boneRest ?? {};
+          const rq = table[gazeNode.name]?.q;
+          const q = (rq ? new THREE.Quaternion().fromArray(rq) : new THREE.Quaternion())
+            .multiply(new THREE.Quaternion(g.q[0], g.q[1], g.q[2], g.q[3]));
+          this._writeBone(gazeNode, q.toArray(), 1);
+        }
+      }
+    }
 
     BC('av:head');
     if (this.head && !this._limp) {

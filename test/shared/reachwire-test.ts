@@ -23,7 +23,8 @@ console.log('\nlimb names, as people write them');
 check("'right' → rightHand", canonicalLimb('right') === 'rightHand');
 check("'left hand' → leftHand", canonicalLimb('left hand') === 'leftHand');
 check("'LEFT_FOOT' → leftFoot", canonicalLimb('LEFT_FOOT') === 'leftFoot');
-check("'tail' → null", canonicalLimb('tail') === null);
+check("'tail' allowed on open wire; rejected against humanoid-only allowedLimbs",
+  canonicalLimb('tail') === 'tail' && canonicalLimb('tail', REACH_LIMBS) === null && canonicalLimb('bad limb!') === null);
 check('four limbs', REACH_LIMBS.length === 4);
 
 console.log('\ntargets normalize or fold to nothing');
@@ -60,9 +61,12 @@ console.log('\nbags: unknown limbs and malformed entries drop');
     rightHand: { t: { who: 'a', point: 'head_top' }, palm: false, reached: true },
     leftHand: { t: { p: [0, 0, 0], space: 'self' } },
     tail: { t: { p: [0, 0, 0] } },
+    'bad limb!': { t: { p: [0, 0, 0] } },
+    constructor: { t: { p: [0, 0, 0] } },
     leftFoot: { t: { who: 'a', point: 'bad!point' } },
   });
-  check('two limbs survive', bag !== null && Object.keys(bag!).length === 2);
+  check('humanoid + custom reach:* limbs survive while malformed & prototype keys drop',
+    bag !== null && Object.keys(bag!).length === 3 && 'tail' in bag! && !('bad limb!' in bag!) && !Object.hasOwn(bag!, 'constructor'));
   check('palm:false kept', bag?.rightHand?.palm === false);
   check('reached kept', bag?.rightHand?.reached === true);
   check('empty bag → null', normalizeReachBag({ tail: {} }) === null);
