@@ -90,12 +90,14 @@ export function paintSky(body) {
     return a;
   };
 
-  const mkRow = (label, node) => {
+  const mkRow = (label, ...nodes) => {
     const row = document.createElement('div');
-    row.className = 'row';
+    row.className = 'row wide';
     const nm = document.createElement('span');
     nm.className = 'nm'; nm.textContent = label;
-    row.append(nm, node);
+    const ctl = document.createElement('span');
+    ctl.className = 'ctl'; ctl.append(...nodes);
+    row.append(nm, ctl);
     return row;
   };
 
@@ -231,8 +233,7 @@ export function paintSky(body) {
       commit.classList.add('dirty');
     };
     inputs[key] = input;
-    const row = mkRow(label, input);
-    row.appendChild(val);
+    const row = mkRow(label, input, val);
     if (BASIC_ONLY.has(key)) basicRows.push({ row, input });
     body.appendChild(row);
   }
@@ -259,7 +260,7 @@ export function paintSky(body) {
   const syncClockUi = () => {
     const g = gather(); const real = typeof g.tz === 'string' && g.tz !== '';
     for (const k of ['hours', 'rate']) {
-      const input = inputs[k], row = input?.parentNode; if (!input || !row) continue;
+      const input = inputs[k], row = input?.closest?.('.row') ?? input?.parentNode; if (!input || !row) continue;
       input.disabled = real;
       const d = real ? 'none' : '';
       if (row.style.display !== d) row.style.display = d;

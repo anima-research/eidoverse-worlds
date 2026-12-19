@@ -98,7 +98,7 @@ level = 0.3;
 await tryUntil('a playing synth voice reads live', () => GOLD.test(lvl.style.background));
 t('synth voice playing: the bar is gold, agreeing with the glyph', GOLD.test(lvl.style.background) && ms.micGateInfo().speaking === true, lvl.style.background);
 
-{ const row = lvl.closest('.sp-row');
+{ const row = lvl.closest('.row');
   const dimmed = () => row.style.opacity === '0.45' && row.style.pointerEvents === 'none';
   t('Setup: the sensitivity row is live while voice activation is on.', !!row && row.style.opacity === '' && row.style.pointerEvents === '', `${row?.style.opacity} ${row?.style.pointerEvents}`);
   vc.setPttMode(true);

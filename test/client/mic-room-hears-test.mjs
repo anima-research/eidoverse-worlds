@@ -479,7 +479,7 @@ globalThis.__builds.audio(fresh);
 const newLvl = fresh.querySelector('[data-lvl]');
 await pause('the old row\'s frame loop sees it detached', 300);
 // sentinels only a live listener would overwrite: the bar's colour (mic, mute, micfloor) and the row's dimming (ptt)
-const oldRow = oldLvl.closest('.sp-row'), newRow = newLvl?.closest('.sp-row');
+const oldRow = oldLvl.closest('.row'), newRow = newLvl?.closest('.row');
 for (const el of [oldLvl, newLvl]) el.style.background = 'rgb(1, 2, 3)';
 for (const el of [oldRow, newRow]) el.style.opacity = '0.33';
 ms.toggleMute(true); ms.toggleMute(false); bus.emit('audio:mic', true); bus.emit('audio:micfloor');
@@ -1098,7 +1098,7 @@ vc.setPttMode(false);
 const hintOf = (re) => [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => re.test(x)) || '';
 const floorTip = () => document.querySelector('#sec-audio [data-meter]')?.title || '';
 const pttTip = () => hintOf(/^Transmit only while holding V/);
-const ungatedBox = [...document.querySelectorAll('#sec-audio .sp-row')].find((r) => /transmit UNGATED/.test(r.textContent))?.querySelector('input');
+const ungatedBox = [...document.querySelectorAll('#sec-audio .row')].find((r) => /transmit UNGATED/.test(r.textContent))?.querySelector('input');
 synthOn = true; await sfu.sfuMic(false);   // onto the synth lane, so the next mic-on builds a lane afresh
 noGate = true; synthOn = false;
 await sfu.sfuMic(true);                    // the gate cannot be built, and nothing was consented: refused

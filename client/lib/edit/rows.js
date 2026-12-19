@@ -23,20 +23,24 @@ export const SELECT_CSS = 'font:11px var(--font); background:rgba(4,14,20,.9); '
 export function sliderTable(fields, obj, {
   get = (k) => obj[k], set = (k, v) => { obj[k] = v; },
   fmt = (k, v) => String(v), label = (k) => k, onSet = null,
+  title = null,
   vW = '44px',
 } = {}) {
-  const el = mk('div', null, 'display:flex;flex-direction:column;gap:3px');
+  const el = mk('div', null, 'display:flex;flex-direction:column;gap:4px');
   const repaint = () => {
     el.textContent = '';
     for (const [f, lo, hi, st] of fields) {
       if (get(f) === undefined) continue;
       const wrap = mk('div', 'row wide');
+      const tip = typeof title === 'function' ? title(f) : '';
+      if (tip) wrap.title = tip;
       const nm = mk('span', 'nm');
       nm.textContent = label(f);
+      if (tip) nm.title = tip;
       const sl = mk('input');
       sl.type = 'range'; sl.min = lo; sl.max = hi; sl.step = st; sl.value = get(f);
       const val = mk('span', 'v');
-      val.style.width = vW;
+      val.style.minWidth = vW;
       const show = () => { val.textContent = fmt(f, get(f)); };
       sl.oninput = () => { set(f, Number(sl.value)); show(); onSet?.(f); };
       show();
@@ -49,15 +53,55 @@ export function sliderTable(fields, obj, {
   return { el, repaint };
 }
 
+/** A single labelled slider row matching the house VR-tab kit. Returns { row, input, out }. */
+export function sliderRow(labelText, {
+  min = 0, max = 1, step = 0.05, value = 0,
+  fmt = (v) => String(v), onInput = null, onChange = null,
+  hint = '', ariaLabel = '', vW = '34px',
+} = {}) {
+  const row = mk('div', 'row wide');
+  if (hint) row.title = hint;
+  const nm = mk('span', 'nm');
+  nm.textContent = labelText;
+  if (hint) nm.title = hint;
+  const input = mk('input');
+  input.type = 'range';
+  input.min = String(min); input.max = String(max); input.step = String(step); input.value = String(value);
+  if (hint) input.title = hint;
+  if (ariaLabel || labelText) input.setAttribute('aria-label', ariaLabel || labelText);
+  const out = mk('span', 'v');
+  out.style.minWidth = vW;
+  out.textContent = fmt(Number(value));
+  input.oninput = () => {
+    const raw = Number(input.value);
+    const next = onInput ? onInput(raw, input, row) : raw;
+    out.textContent = fmt(next !== undefined ? next : raw);
+  };
+  if (onChange) {
+    input.onchange = () => {
+      const raw = Number(input.value);
+      const next = onChange(raw, input, row);
+      if (next !== undefined) out.textContent = fmt(next);
+    };
+  }
+  const ctl = mk('span', 'ctl'); ctl.append(input, out);
+  row.append(nm, ctl);
+  return { row, input, out };
+}
+
 /** A labelled checkbox row. get/set keep the state in the caller's table. */
-export function checkRow(labelText, get, set, { className = 'row' } = {}) {
+export function checkRow(labelText, get, set, { className = 'row', hint = '', ariaLabel = '' } = {}) {
   const wrap = mk('label', className === 'row' ? 'row wide' : className);
+  if (hint) wrap.title = hint;
   const cb = mk('input');
   cb.type = 'checkbox';
   cb.checked = !!get();
-  cb.onchange = () => set(cb.checked);
+  if (hint) cb.title = hint;
+  if (ariaLabel) cb.setAttribute('aria-label', ariaLabel);
+  cb.onchange = () => set(cb.checked, cb, wrap);
   const nm = mk('span', 'nm');
   nm.textContent = labelText;
+  if (hint) nm.title = hint;
   const ctl = mk('span', 'ctl'); ctl.append(cb);
   wrap.append(nm, ctl);
   return wrap;
@@ -65,20 +109,61 @@ export function checkRow(labelText, get, set, { className = 'row' } = {}) {
 
 /** A labelled <select> row in the house skin. `options` is a key list or
  *  [value, text] pairs. Returns { row, select }. */
-export function selectRow(labelText, options, value, onChange) {
+export function selectRow(labelText, options, value, onChange, { hint = '', ariaLabel = '' } = {}) {
   const row = mk('div', 'row wide');
+  if (hint) row.title = hint;
   const nm = mk('span', 'nm');
   nm.textContent = labelText;
-  const sel = mk('select', null, SELECT_CSS);
+  if (hint) nm.title = hint;
+  const sel = mk('select');
+  if (ariaLabel) sel.setAttribute('aria-label', ariaLabel);
   for (const o of options) {
     const [v, t] = Array.isArray(o) ? o : [o, o];
     sel.appendChild(new Option(t, v));
   }
-  if (value != null) sel.value = value;
-  if (onChange) sel.onchange = () => onChange(sel.value);
+  if (value != null) sel.value = String(value);
+  if (onChange) sel.onchange = () => onChange(sel.value, row);
   const ctl = mk('span', 'ctl'); ctl.append(sel);
   row.append(nm, ctl);
   return { row, select: sel };
+}
+
+/** A labelled colour swatch row matching the house .row.wide grid. Returns { row, input }. */
+export function colorRow(labelText, value, onInput, { hint = '' } = {}) {
+  const row = mk('label', 'row wide');
+  if (hint) row.title = hint;
+  const nm = mk('span', 'nm');
+  nm.textContent = labelText;
+  const input = mk('input');
+  input.type = 'color';
+  input.value = value;
+  if (onInput) input.oninput = () => onInput(input.value, input, row);
+  const ctl = mk('span', 'ctl'); ctl.append(input);
+  row.append(nm, ctl);
+  return { row, input };
+}
+
+/** A full-width quiet caption/note inside a menu pane (never squished into the left label column). */
+export function noteRow(text, { className = 'row-note', dataNote = '' } = {}) {
+  const d = mk('div', className);
+  if (dataNote) d.dataset.note = dataNote;
+  d.textContent = text;
+  return d;
+}
+
+/** Append an inline "reload" chip inside a row's `.ctl` when a setting takes effect on page reload. */
+export function needsReload(row, title) {
+  if (row.querySelector('.reload')) return;
+  const b = document.createElement('button');
+  b.className = 'reload'; b.textContent = 'reload';
+  b.title = title;
+  b.style.padding = '2px 7px';
+  b.onclick = () => location.reload();
+  const ctl = row.querySelector('.ctl');
+  if (ctl) {
+    ctl.style.flexWrap = 'wrap';
+    ctl.appendChild(b);
+  }
 }
 
 export function btn(labelText, fn, cssText = '') {
@@ -96,7 +181,7 @@ export function btnRow(...buttons) {
 }
 
 export function sectionHead(text) {
-  const h = mk('div', 'row', 'margin-top:6px;opacity:.75');
-  h.textContent = `— ${text} —`;
+  const h = mk('div', 'sec-cap');
+  h.textContent = text;
   return h;
 }

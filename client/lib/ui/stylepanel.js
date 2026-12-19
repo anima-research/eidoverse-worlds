@@ -1,6 +1,6 @@
 import { makeSection } from './ui.js';
 import { bus } from '../base.js';
-import { checkRow } from '../edit/rows.js';
+import { checkRow, colorRow, sliderRow, btn } from '../edit/rows.js';
 import { alwaysNames, setAlwaysNames } from '../avatar/namereveal.js';
 
 const LS = 'ew-style-tokens';
@@ -67,63 +67,47 @@ export function initStylePanel() {
   applyStyleTokens();
   makeSection('🎨 style', (body) => {
     body.innerHTML = '';
+    const swatches = [];
     for (const f of FIELDS) {
-      const row = document.createElement('label');
-      row.className = 'row';
-      row.style.cssText = 'display:flex;align-items:center;gap:10px;';
-      const sw = document.createElement('input');
-      sw.type = 'color';
-      sw.value = currentHex(f);
-      sw.oninput = () => {
-        const v = f.kind === 'rgbTriplet' ? hexToTriplet(sw.value) : sw.value;
+      const { row, input } = colorRow(f.label, currentHex(f), (hex) => {
+        const v = f.kind === 'rgbTriplet' ? hexToTriplet(hex) : hex;
         rootStyle().setProperty(f.key, v);
         bus.emit('style', { key: f.key, value: v });
         const o = load(); o[f.key] = v; save(o);
-      };
-      const name = document.createElement('span');
-      name.textContent = f.label;
-      row.append(sw, name);
+      });
+      swatches.push(input);
       body.appendChild(row);
     }
-    const dial = (label, title, min, max, get, set) => {
-      const row = document.createElement('label');
-      row.className = 'row'; row.title = title;
-      const nm = document.createElement('span');
-      nm.className = 'nm'; nm.textContent = label;
-      const input = document.createElement('input');
-      input.type = 'range'; input.min = min; input.max = max; input.step = 0.02;
-      input.value = get();
-      const val = document.createElement('span');
-      val.className = 'v'; val.textContent = Number(input.value).toFixed(2);
-      input.oninput = () => { set(input.value); val.textContent = Number(input.value).toFixed(2); };
-      row.append(nm, input, val);
-      body.appendChild(row);
-      return { repaint: () => { input.value = get(); val.textContent = Number(input.value).toFixed(2); } };
-    };
-    const vis = dial('desktop panel opacity', 'the desktop panels\' glass: lower lets the world show through. VR panels have their own dial below.',
-      0.3, 1, panelAlpha, setPanelAlpha);
-    const xrVis = dial('VR panel opacity', 'the panels in a headset: 1 is solid (the default); lower lets the world show through behind the text.',
-      ...XR_PANEL_A_RANGE, xrPanelAlphaToken, setXrPanelAlpha);
-    repaintDials = () => { vis.repaint(); xrVis.repaint(); };
+    const vis = sliderRow('desktop panel opacity', {
+      min: 0.3, max: 1, step: 0.02, value: panelAlpha(), vW: '34px',
+      hint: "the desktop panels' glass: lower lets the world show through. VR panels have their own dial below.",
+      fmt: (v) => Number(v).toFixed(2),
+      onInput: (v) => { setPanelAlpha(v); return v; },
+    });
+    const xrVis = sliderRow('VR panel opacity', {
+      min: XR_PANEL_A_RANGE[0], max: XR_PANEL_A_RANGE[1], step: 0.02, value: xrPanelAlphaToken(), vW: '34px',
+      hint: 'the panels in a headset: 1 is solid (the default); lower lets the world show through behind the text.',
+      fmt: (v) => Number(v).toFixed(2),
+      onInput: (v) => { setXrPanelAlpha(v); return v; },
+    });
+    const repaintDial = (d, v) => { d.input.value = String(v); d.out.textContent = Number(v).toFixed(2); };
+    body.append(vis.row, xrVis.row);
+    repaintDials = () => { repaintDial(vis, panelAlpha()); repaintDial(xrVis, xrPanelAlphaToken()); };
 
     const names = checkRow('always show names', () => alwaysNames(), (on) => setAlwaysNames(!!on));
     names.id = 'style-always-names';
     names.title = 'every name within range shows, through walls, all the time — what holding N does for a moment';
     body.appendChild(names);
 
-    const reset = document.createElement('button');
-    reset.textContent = 'reset to defaults';
-    reset.style.cssText = 'margin-top:6px;';
-    reset.onclick = () => {
+    const reset = btn('reset to defaults', () => {
       for (const f of FIELDS) rootStyle().removeProperty(f.key);
       rootStyle().removeProperty('--panel-a');
       rootStyle().removeProperty('--xr-panel-a');
       save({});
-      const inputs = reset.parentElement.querySelectorAll('input[type=color]');
-      FIELDS.forEach((f, i) => { inputs[i].value = currentHex(f); });
-      vis.repaint(); xrVis.repaint();
+      FIELDS.forEach((f, i) => { swatches[i].value = currentHex(f); });
+      repaintDials();
       bus.emit('style', { key: '*', value: null });
-    };
+    }, 'margin-top:6px;');
     body.appendChild(reset);
   }, { id: 'style', host: 'settings' });
 }

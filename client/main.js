@@ -69,7 +69,7 @@ import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
 import { initXR, updateXR, bindXRSelf, isPresenting } from './lib/xr/xr.js';
 import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, badgeHtml as personBadge } from './lib/ui/people.js';
-import { initRolesPanels, openModeration } from './lib/ui/rolespanels.js';
+import { initRolesPanels, openModeration, mayDebug } from './lib/ui/rolespanels.js';
 import { tickXRMirror } from './lib/xr/xrmirror.js';
 import { ensureXRBodyHook, bindXRBodySelf, xrAvatarYaw, xrLookPitch, xrWire, xrSimActive } from './lib/xr/xrbody.js';
 import { tickXRVignette } from './lib/xr/xrvignette.js';
@@ -174,7 +174,6 @@ initDock([
   { id: 'chat', label: '💬' },
   { id: 'world', label: '🧱' },
   { id: 'actions', label: '👋' },
-  { id: 'debug', label: '🐞' },
   { id: 'settings', label: '⚙️', icon: 'gear-six' },
   {
     id: 'edit', label: '🔧', icon: 'wrench', last: true,
@@ -350,7 +349,8 @@ const MAIN_KEYS = [
   { id: 'key:hidehud', title: 'hide the HUD', keywords: ['interface', 'clean', 'photo'], group: 'view', icon: 'eye-slash',
     prevent: true, run: () => document.body.classList.toggle('photo') },
   { id: 'key:screenshot', title: 'save a screenshot', keywords: ['picture', 'capture'], group: 'view', prevent: true, run: () => saveScreenshot() },
-  { id: 'panel:debug', prevent: true, run: () => toggleDebug() },
+  { id: 'panel:debug', title: 'debug panel', group: 'panels', icon: 'bug', detail: 'open / close the panel',
+    keywords: ['debug', 'panel'], when: () => mayDebug(), guard: () => mayDebug(), prevent: true, run: () => toggleDebug() },
   { id: 'key:people', title: 'people here', keywords: ['who', 'present', 'roster', 'us'], group: 'panels', icon: 'users',
     plain: true, guard: () => !isBuilding(), run: () => togglePeopleHere() },   // plain: Ctrl+U is the browser's view-source
   { id: 'body:limp', title: 'go limp / get up', keywords: ['ragdoll', 'fall', 'flop'], group: 'body',

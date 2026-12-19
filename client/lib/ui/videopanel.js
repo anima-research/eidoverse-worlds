@@ -1,4 +1,5 @@
 import { makeSection, flashHint } from './ui.js';
+import { selectRow as kitSelectRow, checkRow as kitCheckRow, noteRow, needsReload } from '../edit/rows.js';
 import { RENDER_SCALES, getRenderScale, setRenderScale,
   PARTICLE_TIERS, getParticleTier, setParticleTier,
   AVATAR_DETAILS, getAvatarDetail, setAvatarDetail, getFullDetail, setFullDetail } from '../render/governor.js';
@@ -16,41 +17,11 @@ import { myShadowPref, setMyShadowPref } from '../render/materials.js';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 const lsDel = (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } };
-function selectRow(label, hint, options, value, onChange) {
-  const row = document.createElement('div');
-  row.className = 'row wide';
-  const sel = document.createElement('select');
-  sel.setAttribute('aria-label', `${label} — local only, never shared with the world`);
-  for (const [v, text] of options) sel.appendChild(new Option(text, v));
-  sel.value = String(value);
-  sel.onchange = () => onChange(sel.value, row);
-  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = hint;
-  const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(sel);
-  row.append(nm, ctl);
-  return row;
-}
-function checkRow(label, hint, checked, onChange) {
-  const row = document.createElement('div');
-  row.className = 'row wide';
-  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = hint;
-  const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = checked; cb.title = hint;
-  cb.onchange = () => onChange(cb.checked, row);
-  const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(cb);
-  row.append(nm, ctl);
-  return row;
-}
+const selectRow = (label, hint, options, value, onChange) =>
+  kitSelectRow(label, options, value, onChange, { hint, ariaLabel: `${label} — local only, never shared with the world` }).row;
+const checkRow = (label, hint, checked, onChange) =>
+  kitCheckRow(label, () => checked, (on, _cb, row) => onChange(on, row), { hint });
 const builtWith = (override) => `this setting applies when the renderer is built — reload now to apply it (a ${override} in the address overrides it)`;
-function needsReload(row, title) {
-  if (row.querySelector('.reload')) return;
-  const b = document.createElement('button');
-  b.className = 'reload'; b.textContent = 'reload';
-  b.title = title;
-  b.style.padding = '2px 7px';
-  b.onclick = () => location.reload();
-  const ctl = row.querySelector('.ctl');
-  ctl.style.flexWrap = 'wrap';
-  ctl.appendChild(b);
-}
 const pct = (v) => v === 'auto' ? 'auto (adaptive)' : `${Math.round(v * 100)}%`;
 
 function videoFields() {
@@ -192,8 +163,7 @@ export function initVideoPanel() {
     body.appendChild(checkRow(UNTRUSTED_WORDS.label, UNTRUSTED_WORDS.hint, allowUntrusted(), (on) => {
       setAllowUntrusted(on); flashHint(on ? 'links from any site play for you now' : 'only this server\'s files and trusted hosts play for you');
     }));
-    const p = document.createElement('div'); p.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:2px 8px 6px;font-size:11px;color:var(--dim);line-height:1.4';
-    p.textContent = UNTRUSTED_WORDS.hint; body.appendChild(p);
+    body.appendChild(noteRow(UNTRUSTED_WORDS.hint));
   }, { id: 'safety', host: 'settings' });
   initConsentPanel();
 }

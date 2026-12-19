@@ -1,4 +1,5 @@
 import { makeSection } from '../ui/ui.js';
+import { checkRow as kitCheckRow, sliderRow as kitSliderRow } from '../edit/rows.js';
 import { audioPrefs, setVolume, receivingVoice, setReceiveVoice,
   sttConsented, setSttConsent, isHushed, setHush,
   micFloor, setMicFloor, pttMode, setPttMode,
@@ -22,31 +23,18 @@ const ROWS = [
 ];
 
 function slider(cat, label, hint, value) {
-  const row = document.createElement('div');
-  row.className = 'sp-row row wide';
-  row.innerHTML =
-    `<span class="nm" title="${hint}">${label}</span>` +
-    `<span class="ctl">` +
-      `<input type="range" min="0" max="1" step="0.05" value="${value}" data-cat="${cat}" style="flex:1">` +
-      `<span class="v" data-out="${cat}" style="min-width:34px;text-align:right">${Math.round(value * 100)}%</span>` +
-    `</span>`;
-  const input = row.querySelector('input');
-  const out = row.querySelector('[data-out]');
-  input.oninput = () => {
-    const v = setVolume(cat, input.value);
-    out.textContent = `${Math.round(v * 100)}%`;
-  };
+  const { row, input, out } = kitSliderRow(label, {
+    min: 0, max: 1, step: 0.05, value, hint,
+    fmt: (v) => `${Math.round(v * 100)}%`,
+    onInput: (v) => setVolume(cat, v),
+  });
+  input.dataset.cat = cat;
+  out.dataset.out = cat;
   return row;
 }
 
 function checkRow(label, hint, checked, onChange) {
-  const row = document.createElement('div');
-  row.className = 'sp-row row wide';
-  row.innerHTML =
-    `<span class="nm" title="${hint}">${label}</span>` +
-    `<span class="ctl"><input type="checkbox" ${checked ? 'checked' : ''} title="${hint}"></span>`;
-  row.querySelector('input').onchange = (e) => onChange(e.target.checked, e.target);
-  return row;
+  return kitCheckRow(label, () => checked, (on, cb) => onChange(on, cb), { hint });
 }
 
 const LVL_LIVE = '#ffd66b';
@@ -75,22 +63,24 @@ const pttHint = () => PTT_KEY + (gateUnavailable() || gateLookahead() === false
     'they first wait a short ~50 ms tail, so your last word is not cut short.'
   : 'When you let go, your mic and the gold bar turn off after a short ~50 ms tail, so your last word is not cut ' +
     'short.') + ' It does not control a synthesized voice.';
-const setHint = (row, hint) => { for (const el of row.querySelectorAll('[title]')) if (el.title !== hint) el.title = hint; };
+const setHint = (row, hint) => {
+  if (row.hasAttribute('title') && row.title !== hint) row.title = hint;
+  for (const el of row.querySelectorAll('[title]')) if (el.title !== hint) el.title = hint;
+};
 
 function micFloorRow(onLook = () => {}) {
   const row = document.createElement('div');
-  row.className = 'sp-row row wide';
+  row.className = 'row wide';
   const hint = floorHint();
   const FS = 0.2;
   row.innerHTML =
     `<span class="nm" title="${hint}">mic sensitivity</span>` +
     `<span class="ctl">` +
-    `<span data-meter title="${hint}" style="flex:1;min-width:60px;position:relative;height:14px;` +
-    `background:var(--well);border-radius:2px;overflow:hidden;cursor:ew-resize">` +
-    `<span data-lvl style="position:absolute;left:0;top:0;height:100%;width:0;background:${LVL_DARK}"></span>` +
-    `<span data-thr style="position:absolute;top:0;height:100%;width:2px;background:rgba(255,255,255,.85);opacity:1"></span>` +
+    `<span class="mic-meter" data-meter title="${hint}">` +
+      `<span class="mic-meter-track"><span class="mic-meter-lvl" data-lvl style="background:${LVL_DARK}"></span></span>` +
+      `<span class="mic-meter-thumb" data-thr></span>` +
     `</span>` +
-    `<span data-out style="min-width:34px;text-align:right">${Math.round(micFloor() * 500)}%</span>` +
+    `<span class="v" data-out>${Math.round(micFloor() * 500)}%</span>` +
     `</span>`;
   const meter = row.querySelector('[data-meter]');
   const out = row.querySelector('[data-out]');
@@ -110,7 +100,7 @@ function micFloorRow(onLook = () => {}) {
     bus.on('mic:indicator', look)];
   bus.emit('mic:hears', hot);
   const paintThr = () => {
-    thr.style.left = `calc(${Math.min(100, (micFloor() / FS) * 100)}% - 1px)`;
+    thr.style.left = `${Math.min(100, Math.max(0, (micFloor() / FS) * 100))}%`;
     out.textContent = `${Math.round(micFloor() * 500)}%`;
   };
   paintThr();
@@ -193,24 +183,16 @@ function paint(body) {
   body_.append(hearRow);
   {
     let lastEar = earmuffsRadius() ?? 3;
-    const earRangeRow = document.createElement('div');
-    earRangeRow.className = 'sp-row row wide';
-    earRangeRow.innerHTML =
-      `<span class="nm" title="narrows your own hearing (voice and text) to this radius — never widens past what the world or room allows">earmuffs range</span>` +
-      `<span class="ctl">` +
-        `<input type="range" min="0.5" max="20" step="0.5" value="${lastEar}" style="flex:1">` +
-        `<span class="v" style="min-width:40px;text-align:right">${lastEar.toFixed(1)} m</span>` +
-      `</span>`;
-    const earInput = earRangeRow.querySelector('input');
-    const earOut = earRangeRow.querySelector('.v');
+    const { row: earRangeRow, input: earInput, out: earOut } = kitSliderRow('earmuffs range', {
+      min: 0.5, max: 20, step: 0.5, value: lastEar, vW: '40px',
+      hint: 'narrows your own hearing (voice and text) to this radius — never widens past what the world or room allows',
+      fmt: (v) => `${Number(v).toFixed(1)} m`,
+      onInput: (v) => { const next = setEarmuffsRadius(v); if (next != null) lastEar = next; return next ?? v; },
+    });
     const syncEar = () => {
       const r = earmuffsRadius();
       earRangeRow.style.display = r == null ? 'none' : '';
       if (r != null) { lastEar = r; earInput.value = String(r); earOut.textContent = `${r.toFixed(1)} m`; }
-    };
-    earInput.oninput = () => {
-      const v = setEarmuffsRadius(Number(earInput.value));
-      if (v != null) { lastEar = v; earOut.textContent = `${v.toFixed(1)} m`; }
     };
     const earToggle = checkRow('earmuffs (narrow hearing)',
       'narrows your own hearing radius for both voice and text (VRChat-style) — never widens past what the world or audio volume allows',

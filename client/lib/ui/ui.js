@@ -292,13 +292,12 @@ export function settingsFrame() {
   return settingsFrameApi;
 }
 
-let moderationFrameApi = null, worldSettingsFrameApi = null;
+let worldSettingsFrameApi = null;
 export function moderationFrame() {
-  if (!moderationFrameApi) moderationFrameApi = tabbedFrame('moderation', { title: 'moderation', x: 70, y: 60, w: 360, h: 360, minW: 240, hidden: true });
-  return moderationFrameApi;
+  return worldSettingsFrame();
 }
 export function worldSettingsFrame() {
-  if (!worldSettingsFrameApi) worldSettingsFrameApi = tabbedFrame('world-settings', { title: 'world settings', x: 90, y: 80, w: Math.min(600, innerWidth - 24), h: 440, minW: 260, hidden: true });
+  if (!worldSettingsFrameApi) worldSettingsFrameApi = tabbedFrame('world-settings', { title: 'manage world', x: 90, y: 80, w: Math.min(600, innerWidth - 24), h: 440, minW: 260, hidden: true });
   return worldSettingsFrameApi;
 }
 const HOSTS = { settings: () => settingsFrame(), moderation: () => moderationFrame(), 'world-settings': () => worldSettingsFrame() };
@@ -307,7 +306,7 @@ const HOSTS = { settings: () => settingsFrame(), moderation: () => moderationFra
  *  The api is the accordion's: `box` (#sec-<id>, the pane, .open while chosen) holds `body`; `head`
  *  is the tab button (#sec-<id>-tab); toggle(true) chooses it, toggle(false) folds the pane away,
  *  toggle() flips. */
-export function makeSection(title, onOpen, { id = '', host: hostName = 'world', keywords = [] } = {}) {
+export function makeSection(title, onOpen, { id = '', host: hostName = 'world', keywords = [], when = undefined } = {}) {
   const hostFrame = (HOSTS[hostName] ?? panelFrame)();
   const box = document.createElement('div');
   box.className = 'sec';
@@ -369,6 +368,7 @@ export function makeSection(title, onOpen, { id = '', host: hostName = 'world', 
   const unregisterSelf = registerAction({
     id: actionId, title: label, group: hostName, keywords: [hostName, ...keywords],
     icon: glyph ?? undefined, detail: `open the ${label} tab`,
+    ...(when ? { when } : {}),
     run: () => api.toggle(true).catch((e) => report(title, e)),
   });
   return api;
@@ -376,7 +376,7 @@ export function makeSection(title, onOpen, { id = '', host: hostName = 'world', 
 
 /** Fold every open pane away (placing a ghost wants the view): the strips stay, no tab chosen. */
 export function collapseAll() {
-  for (const f of [worldFrame, settingsFrameApi, moderationFrameApi, worldSettingsFrameApi]) {
+  for (const f of [worldFrame, settingsFrameApi, worldSettingsFrameApi]) {
     if (f?._tabQueued) { clearTimeout(f._tabQueued); f._tabQueued = null; }
     for (const x of f?.sections ?? []) if (x.isOpen) x.toggle(false);
   }

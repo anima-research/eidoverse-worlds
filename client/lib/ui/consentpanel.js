@@ -4,6 +4,7 @@
 // these (spec/PROTOCOL.md §5); consentsync sends them. Same .row.wide / .nm / .ctl markup as the video and audio sections.
 // Below them, the refused tries on me, read from the authority each time the tab opens (nothing is pushed: PROTOCOL §5).
 import { makeSection, flashHint } from './ui.js';
+import { checkRow, sliderRow, noteRow, sectionHead } from '../edit/rows.js';
 import { register as registerAction } from './actions.js';
 import { CONFIG, bus } from '../base.js';
 import { sendRequest, personName, guests, identities } from '../net.js';
@@ -33,25 +34,25 @@ export function initConsentPanel() {
     const boxes = {};
     for (const g of GATES) {
       const { label, tip } = GATE_WORDS[g];
-      const row = document.createElement('div'); row.className = 'row wide'; row.title = tip;
-      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
-      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = gate(g); cb.title = tip; cb.dataset.gate = g; cb.setAttribute('aria-label', label);
-      cb.onchange = () => { if (setGate(g, cb.checked)) flashHint(`${label}: ${cb.checked ? 'on' : 'off'}`); };
-      const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(cb);
-      row.append(nm, ctl); body.appendChild(row); boxes[g] = cb;
+      const row = checkRow(label, () => gate(g), (on) => {
+        if (setGate(g, on)) flashHint(`${label}: ${on ? 'on' : 'off'}`);
+      }, { hint: tip, ariaLabel: label });
+      const cb = row.querySelector('input');
+      cb.dataset.gate = g;
+      body.appendChild(row); boxes[g] = cb;
     }
     const fmtSpace = (v) => (v <= 0 ? 'off' : `${v.toFixed(2)} m`);
-    const sRow = document.createElement('div'); sRow.className = 'row wide'; sRow.title = SPACE_WORDS.tip;
-    const sNm = document.createElement('span'); sNm.className = 'nm'; sNm.textContent = SPACE_WORDS.label; sNm.title = SPACE_WORDS.tip;
-    const sOut = document.createElement('span'); sOut.dataset.spaceOut = '1'; sOut.textContent = fmtSpace(space());
-    const sIn = document.createElement('input'); sIn.type = 'range'; sIn.min = '0'; sIn.max = String(MAX_SPACE_M); sIn.step = '0.05'; sIn.value = String(space()); sIn.dataset.space = '1'; sIn.title = SPACE_WORDS.tip; sIn.setAttribute('aria-label', SPACE_WORDS.label);
-    sIn.oninput = () => { sOut.textContent = fmtSpace(Number(sIn.value)); };
-    sIn.onchange = () => { const v = Number(sIn.value); sOut.textContent = fmtSpace(v); if (setSpace(v)) flashHint(`${SPACE_WORDS.label}: ${fmtSpace(v)}`); };
-    const sCtl = document.createElement('span'); sCtl.className = 'ctl'; sCtl.append(sIn, ' ', sOut);
-    sRow.append(sNm, sCtl); body.appendChild(sRow);
+    const { row: sRow, input: sIn, out: sOut } = sliderRow(SPACE_WORDS.label, {
+      min: 0, max: MAX_SPACE_M, step: 0.05, value: space(),
+      hint: SPACE_WORDS.tip, ariaLabel: SPACE_WORDS.label, vW: '44px',
+      fmt: fmtSpace,
+      onChange: (v) => { if (setSpace(v)) flashHint(`${SPACE_WORDS.label}: ${fmtSpace(v)}`); return v; },
+    });
+    sIn.dataset.space = '1';
+    sOut.dataset.spaceOut = '1';
+    body.appendChild(sRow);
     const syncControls = () => { for (const g of GATES) boxes[g].checked = gate(g); const v = space(); sIn.value = String(v); sOut.textContent = fmtSpace(v); };
-    const rule = document.createElement('div'); rule.className = 'row wide'; rule.dataset.note = 'rule';
-    rule.textContent = "Everyone's switches start like yours; each person opens only their own."; body.appendChild(rule);
+    body.appendChild(noteRow("Everyone's switches start like yours; each person opens only their own.", { dataNote: 'rule' }));
     const incoming = document.createElement('div'); incoming.dataset.incoming = '1'; body.appendChild(incoming);
     const lists = document.createElement('div'); lists.dataset.lists = '1'; body.appendChild(lists);
     const tries = document.createElement('div'); tries.dataset.tries = '1'; body.appendChild(tries); void readTries(tries);
@@ -59,9 +60,8 @@ export function initConsentPanel() {
       lists.textContent = '';
       for (const [list, title, says] of LISTS) {
         const people = listed(list); if (!people.length) continue;
-        const head = document.createElement('div'); head.className = 'row wide';
-        const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = title; nm.title = says; head.append(nm); lists.append(head);
-        if (list === 'block') { const note = document.createElement('div'); note.className = 'row wide'; note.dataset.note = 'block-follow'; note.textContent = `(${BLOCK_FOLLOW_WORDS})`; lists.append(note); }
+        const head = sectionHead(title); head.title = says; lists.append(head);
+        if (list === 'block') lists.append(noteRow(`(${BLOCK_FOLLOW_WORDS})`, { dataNote: 'block-follow' }));
         for (const p of people) {
           const row = document.createElement('div'); row.className = 'row wide'; row.dataset.list = list; row.dataset.id = p.id;
           const who = document.createElement('span'); who.className = 'nm'; who.textContent = p.visit ? `${p.name} (this visit)` : p.name; who.title = p.visit ? `${p.id}: a guest, kept until they leave` : p.id;
@@ -71,8 +71,9 @@ export function initConsentPanel() {
           row.append(who, ctl); lists.append(row);
         }
       }
-      if (!lists.childElementCount) { const hint = document.createElement('div'); hint.className = 'row wide';
-        const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = 'right-click someone in People Here to always or never allow them'; hint.append(nm); lists.append(hint); }
+      if (!lists.childElementCount) {
+        lists.append(noteRow('right-click someone in People Here to always or never allow them'));
+      }
     };
     paintIncoming(incoming);
     paintLists();

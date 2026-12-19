@@ -1,5 +1,5 @@
 import { makeSection, flashHint } from '../ui/ui.js';
-import { checkRow, selectRow, btn, sliderTable } from '../edit/rows.js';
+import { checkRow, selectRow, btn, sliderTable, noteRow } from '../edit/rows.js';
 import { currentGrade, setGrade, GRADE_DEFAULT, GRADE_RANGE } from './quadcolour.js';
 import { recentreXR, isPresenting } from './xr.js';
 import { xrPrefs, setXrPref } from './xr-prefs.js';
@@ -12,13 +12,9 @@ export function initVRPanel() {
     body.dataset.init = '1';
 
     const sensed = xrGlyphAvailable();
-    const note = document.createElement('div');
-    note.className = 'row';
-    const span = document.createElement('span'); span.className = 'note'; note.appendChild(span);
-    span.textContent = sensed
+    body.appendChild(noteRow(sensed
       ? 'This browser reports a VR runtime (a headset that is off or unplugged can still refuse entry). The visor glyph in the HUD enters and leaves VR.'
-      : 'No headset sensed. Chrome finds the OpenXR runtime only at browser start — if SteamVR came up after Chrome, use chrome://restart. These settings apply once one is found.';
-    body.appendChild(note);
+      : 'No headset sensed. Chrome finds the OpenXR runtime only at browser start — if SteamVR came up after Chrome, use chrome://restart. These settings apply once one is found.'));
 
     const { row: turn } = selectRow('turning', [['snap', 'snap (30°)'], ['smooth', 'smooth']], xrPrefs.turn,
       (v) => { setXrPref('turn', v); flashHint(`VR turning: ${v}`); });

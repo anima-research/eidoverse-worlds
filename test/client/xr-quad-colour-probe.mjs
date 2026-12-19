@@ -91,10 +91,10 @@ try {
     let sum = 0; for (let i = 0; i < d.length; i += 4) sum += Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
     return { bg, c: sum / (d.length / 4) }; }`;
   const ptt = (on) => ev(async (on) => {
-    const row = [...document.querySelectorAll('#sec-audio .sp-row')].find((l) => l.querySelector('.nm')?.textContent.trim() === 'push-to-talk');
+    const row = [...document.querySelectorAll('#sec-audio .row')].find((l) => l.querySelector('.nm')?.textContent.trim() === 'push-to-talk');
     const cb = row?.querySelector('input[type=checkbox]'); if (!cb) return null;
     if (cb.checked !== on) cb.click();   // setPttMode → bus 'audio:ptt' → dimFloor, synchronously
-    const floor = document.querySelector('#sec-audio [data-meter]')?.closest('.sp-row');
+    const floor = document.querySelector('#sec-audio [data-meter]')?.closest('.row');
     return { checked: cb.checked, opacity: floor ? getComputedStyle(floor).opacity : null };
   }, on);
   await ev(async () => { const F = await import('./lib/ui/windows.js'); F.getFrame('settings')?.show(); document.getElementById('sec-audio-tab').click(); });
@@ -212,7 +212,7 @@ try {
       const D = await import('./lib/xr/domquad.js');
       const t = D.domQuadTexture('settings'); await globalThis.__rastered(t, t0);   // the observer's re-raster of the change
       const cv = t.image, er = t.dom.getBoundingClientRect(), s = cv.width / er.width;
-      const r = document.querySelector('#sec-audio [data-meter]').closest('.sp-row').getBoundingClientRect();
+      const r = document.querySelector('#sec-audio [data-meter]').closest('.row').getBoundingClientRect();
       const x = Math.round((r.left - er.left) * s), y = Math.round((r.top - er.top) * s), w = Math.round(r.width * s), h = Math.round(r.height * s);
       const crop = document.createElement('canvas'); crop.width = w; crop.height = h; crop.getContext('2d').drawImage(cv, x, y, w, h, 0, 0, w, h);
       return { ...eval(fn)(cv.getContext('2d').getImageData(x, y, w, h).data), url: crop.toDataURL('image/png') };

@@ -83,7 +83,7 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
     const before = inline(), e0 = emitted.length;
     sw.value = `#1122${(0x30 + i).toString(16)}`; fire(sw, 'input');
     const [key, ...more] = wrote(before);
-    const name = sw.nextElementSibling?.textContent ?? `swatch ${i}`;
+    const name = sw.closest('.row')?.querySelector('.nm')?.textContent ?? sw.nextElementSibling?.textContent ?? `swatch ${i}`;
     check(`the ${name} swatch repaints one token the sheet declares`, !!key && key in SHEET && more.length === 0 && computed(key) !== SHEET[key], `${key} ${more}`);
     // which token, and to the colour picked (the label is what the person reads; the panel token is an r,g,b triple)
     const WANT: Record<string, string> = { panel: '--panel-rgb', accent: '--brand', attention: '--attn', text: '--fg' };

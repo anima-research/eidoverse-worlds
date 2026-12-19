@@ -678,9 +678,9 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
    It must read as the START of a sub-area (owner, 10-01: "looks nearly identical to other text"): a hairline
    above, brand-tinted capitals, more air above than below. The VR quad (htmlmesh) paints uppercase, the weight,
    the colour and a one-sided border, but not letter-spacing, so the caption holds up without the spacing. */
-.dbg-group, .sec-cap { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-  color: color-mix(in srgb, var(--brand) 70%, var(--dim)); border-top: 1px solid var(--edge); padding-top: 7px; margin: 10px 0 2px; }
-.dbg-group:first-child, .sec-cap:first-child { margin-top: 2px; padding-top: 0; border-top: 0; }
+.dbg-group, .sec-cap, .rp-h, .pf-bodies .sp-row:has(.sp-list) > .sp-label { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--brand) 70%, var(--dim)); border-top: 1px solid var(--edge); padding-top: 7px; margin: 10px 0 2px; text-align: left; }
+.dbg-group:first-child, .sec-cap:first-child, .rp-h:first-child { margin-top: 2px; padding-top: 0; border-top: 0; }
 /* a list nested in a pane is not a second scroller: the frame's .stack scrolls, this one only groups */
 .sec .stack { padding: 0; flex: none; min-height: auto; }
 /* the mods pane (mods.js): name + what it is on the left, its control on the right; a row with several
@@ -767,54 +767,48 @@ input[type=range]::-moz-range-thumb {
    detailed sky) keeps the house hue, dimmed — the UA's disabled range
    painted stark white against every teal sibling */
 input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%, #555); opacity: .5; }
-/* Checkboxes take the same accent as the sliders — seafoam fill, UA-contrast
-   (black) tick when checked. This existed via accent-color when the audio
-   panel first spent the house palette, and fell out of the selector when the
-   checkbox rows moved to .row.wide markup. */
-.row input[type=checkbox] {
-  /* custom box: accent-color only paints the CHECKED state in
-     Chromium — unchecked fell back to UA white. */
-  appearance: none; -webkit-appearance: none;
-  width: 15px; height: 15px; margin: 0; border-radius: 4px;
-  background: var(--well);
-  border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent);
-  display: inline-grid; place-items: center; cursor: pointer;
-}
-.row input[type=checkbox]:hover { border-color: color-mix(in srgb, var(--brand) 75%, transparent); }
-.row input[type=checkbox]:checked { background: var(--brand); border-color: var(--brand); }
-.row input[type=checkbox]:checked::before {
-  content: ''; width: 8px; height: 5px; margin-top: -2px;
-  border-left: 2px solid var(--ink-on-brand); border-bottom: 2px solid var(--ink-on-brand);
-  transform: rotate(-45deg);
-}
+/* Checkboxes use the single unified house rule below (no duplicate .row tick pseudo-element). */
 .row .v { min-width: 34px; flex: none; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 
-/* 🔴 .row.wide — the SAME row, for panels whose labels are sentences (reuse it: a private re-implementation
-   drifts). .row's 42px .nm cannot hold "connect to other people's audio", so this variant swaps flex for a
-   two-column grid with a label column wide enough for a sentence, and inherits gap, font-size and colour
-   from .row itself. Everything else (range accent, .v readout, .nm colour) already comes from the rules
-   above and needs no duplicate. */
-/* 🔴 THE ROW RULE. Labels sit in ONE not-very-wide column (6–10rem; --row-label-col overrides) and WRAP if they
-   must, RIGHT-justified; the control is left-justified beside it, both against one invisible line as the
-   build-mode panels do, never pushed to the far edge of a wide frame. .row = short label (42px) + slider +
-   readout; .row.wide = label + one control; .btn-row = buttons, each capped at 12rem.
-   No private layout rules anywhere. */
-.row.wide { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; }
-.row.wide > .nm { width: auto; max-width: none; overflow: visible; text-align: right; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+/* 🔴 ONE MASTER MENU ROW RULE (VR tab reference).
+   Every menu under the house roof (World, Manage world, Settings, Debug, Profile) shares this grid:
+   right-aligned label column (6–10rem; --row-label-col overrides) + stretched control cell against
+   one clean centre line. .row-note spans full width for explanatory notes. */
+.row.wide { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; font-size: var(--fs-sm); }
+.row.wide > .nm { width: auto; max-width: none; overflow: visible; text-align: right; color: var(--fg); line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
 /* selects stay compact and start-aligned; the CONTROL CELL stretches so a slider
-   or meter inside fills the row (Audio's did not — .ctl had been swept into the
-   12rem cap by a bad edit;) */
+   or meter inside fills the row */
 .row.wide > select, .row.wide .ctl > select { max-width: 12rem; justify-self: start; }
 .row.wide > .ctl { justify-self: stretch; display: flex; align-items: center; gap: 6px; min-width: 0; }
-/* a label + a bare control still lines up: the control owns the whole second
-   column, left-justified against the centre line */
+.row.wide > .ctl > input[type=range] { flex: 1; min-width: 0; }
+.row.wide > .ctl > input[type=text], .row.wide > .ctl > input:not([type]), .row.wide > .ctl > textarea { flex: 1; min-width: 0; width: 100%; box-sizing: border-box; }
+.row.wide > .ctl > input[type=number] { width: 7.5em; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.row.wide > .ctl > input[type=color] { width: 32px; height: 22px; padding: 1px; border: 1px solid var(--edge-hi); border-radius: 5px; background: var(--well); cursor: pointer; }
 .row.wide > input[type=checkbox] { justify-self: start; }
+.row.wide.rp-wide { align-items: start; }
+.row.wide.rp-wide > .nm { padding-top: 5px; }
 /* the control column, when a row needs several things side by side */
 .row .ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
-/* a status word riding beside a control — dim, because it reports rather than
-   labels. (.sp-note did this in the audio panel's private sheet; it is a house
-   concern, not that panel's.) */
 .row .note { color: var(--dim); }
+.row-note { display: block; width: 100%; box-sizing: border-box; font-size: var(--fs-xs); color: var(--dim); line-height: 1.4; margin: 2px 0; }
+/* unified mic-sensitivity slider-meter: shares the exact 6px rounded track and 12px circular thumb of input[type=range] */
+.mic-meter { flex: 1; min-width: 60px; position: relative; height: 18px; display: flex; align-items: center; cursor: ew-resize; touch-action: none; }
+.mic-meter-track { position: relative; width: 100%; height: 6px; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--control) 14%, rgb(255 255 255 / .07)); }
+.mic-meter-lvl { position: absolute; left: 0; top: 0; height: 100%; width: 0; border-radius: 999px; }
+.mic-meter-thumb { position: absolute; top: 50%; width: 12px; height: 12px; margin-left: -6px; margin-top: -6px;
+  border-radius: 50%; background: var(--control); border: 1px solid rgb(0 0 0 / .55); box-sizing: border-box; pointer-events: none; }
+.mic-meter:hover .mic-meter-thumb { background: color-mix(in srgb, var(--control) 78%, white); }
+/* Profile avatars tab shares the same master menu row grid as Settings / Manage world / Debug */
+.pf-bodies .schema-scroll { display: flex; flex-direction: column; gap: 4px; padding: 0; }
+.pf-bodies .sp-row { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; margin: 0; padding: 0; font-size: var(--fs-sm); }
+.pf-bodies .sp-row:has(.sp-range) { grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr) 44px; }
+.pf-bodies .sp-row:has(.sp-list), .pf-bodies .sp-row:has(.sp-btn) { grid-template-columns: minmax(0, 1fr); }
+.pf-bodies .sp-row > .sp-label { width: auto; text-align: right; color: var(--fg); line-height: 1.25; }
+.pf-bodies .sp-row:has(.sp-list) > .sp-label { margin-top: 6px; }
+.pf-bodies .sp-row > .sp-info { color: var(--dim); font-size: var(--fs-sm); }
+.pf-bodies .sp-row > .sp-range { width: 100%; min-width: 0; }
+.pf-bodies .sp-row > .sp-val { min-width: 34px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 
 /* who's-here list */
 /* .who-row is a <button> (chat.js): _contentClaims exempts only BUTTON/INPUT/
@@ -1116,8 +1110,17 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: vis
 /* 3-state settling lantern (HUD polish):
    1. expanded (first 60 s unseen): glowing pill with live keybindings
    2. glow (after 60 s until first click): compact icon-only lantern, still glowing
-   3. neutral (after first click): compact neutral HUD icon like the rest of the HUD */
+   3. neutral (after first click): dock recipe — no fill, no ring, --icon ink at .8, brightening only on hover/focus */
 #lantern-pill.settled { width: 36px; height: 36px; padding: 0; gap: 0; }
+#lantern-pill.settled:not(.fresh):not(.glow) {
+  background: none; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none;
+  border-radius: 7px;
+}
+#lantern-pill.settled:not(.fresh):not(.glow) .lp-glyph { color: var(--icon); opacity: .8; }
+#lantern-pill.settled:not(.fresh):not(.glow):hover,
+#lantern-pill.settled:not(.fresh):not(.glow):focus-visible { background: var(--hov); color: var(--fg); }
+#lantern-pill.settled:not(.fresh):not(.glow):hover .lp-glyph,
+#lantern-pill.settled:not(.fresh):not(.glow):focus-visible .lp-glyph { color: var(--fg); opacity: 1; }
 #lantern-pill.fresh {
   height: 40px; gap: 10px; padding: 0 14px; font-size: var(--fs-sm); color: #c6d6d0;
   background: rgb(var(--panel-rgb) / .78); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
@@ -1249,10 +1252,24 @@ body.arranging #dock .dock-grip { display: grid; }
   color: color-mix(in srgb, var(--brand) 45%, white);
   background: color-mix(in srgb, var(--brand) 10%, var(--hov));
 }
-/* two weights per button: line at rest, fill when on (live, 09-04) */
+/* two weights per button: line at rest, fill when on (live, 09-04).
+   Exception: the Build wrench keeps ONE outline stroke and ONE size in play and build mode alike. */
 #dock button:not(.dock-grip) svg.ico-line + svg { display: none; }
 #dock button:not(.dock-grip).on svg.ico-line { display: none; }
 #dock button:not(.dock-grip).on svg.ico-line + svg { display: inline; }
+#dock button[data-toggles="edit"].on svg.ico-line { display: inline; }
+#dock button[data-toggles="edit"].on svg.ico-line + svg { display: none; }
+/* Build mode sits in its own demarcated square at the bottom bookend of the dock (opposite ∃ at top). */
+#dock button[data-toggles="edit"] {
+  box-sizing: border-box;
+  margin-top: 6px;
+  border: 1px solid var(--edge-hi);
+  border-radius: 7px;
+  background: rgb(255 255 255 / .03);
+}
+#dock.horizontal button[data-toggles="edit"] { margin-top: 0; margin-left: 6px; }
+#dock button[data-toggles="edit"].on { color: var(--attn); border-color: color-mix(in srgb, var(--attn) 55%, transparent); }
+#dock button[data-toggles="edit"].on::before { background: var(--attn); }
 #dock button[hidden] { display: none; }
 /* keybtn: buttons that mirror physical KEYS read as key-caps — a darker well,
    no outline (the doctrine: visible boxes only for key-mirrors and committal actions) */
@@ -2075,12 +2092,12 @@ body.edit-workspace :is(#micbtn, #earbtn, #xrbtn):hover { background: var(--e-ho
 .edit-vbtn:hover { background: rgb(255 255 255 / .08); color: #fff; }
 .edit-seat { width: 40px; flex: none; align-self: center; height: 22px; box-sizing: border-box; border-right: 1px solid var(--e-line, #2f2f35); margin-right: 4px; }   /* the corner: ∃ + glyphs; width = fitSeat (edit/layout.js) */
 body.edit-workspace .edit-tools { z-index: 26; border-radius: 0; border-right: 1px solid rgb(255 255 255 / .08); background: #1a1a1c; }   /* under the dock (28): the rail is behind the wrench, never over it */
-/* the wrench carries the mode: an amber box, instead of a rim around the world */
+/* build-mode wrench keeps the same size and outline stroke as the dock wrench; tint + edge bar signal active mode */
 body.edit-workspace #dock button[data-toggles="edit"].on {
-  color: var(--attn); background: color-mix(in srgb, var(--attn) 16%, transparent);
-  box-shadow: inset 0 0 0 1.5px var(--attn); border-radius: 7px;
+  color: var(--attn); background: none; box-shadow: none;
+  border-color: color-mix(in srgb, var(--attn) 55%, transparent);
 }
-body.edit-workspace #dock button[data-toggles="edit"].on::before { display: none; }
+body.edit-workspace #dock button[data-toggles="edit"].on::before { display: block; background: var(--attn); }
 /* a row's context menu (edit/fieldpanels.js contextMenu) */
 .sp-group.sp-flash { box-shadow: inset 0 0 0 1.5px var(--e-text, #ddd); transition: box-shadow .3s; }
 .sp-ctx { position: fixed; z-index: 45; min-width: 160px; padding: 4px; background: #232326; border: 1px solid rgb(255 255 255 / .12);
@@ -2572,7 +2589,6 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 #platecard .pm-strip { margin: 4px 0 0; }
 #platecard[data-xr] .pc-btns { display: flex; }
 #platecard[data-xr] .pc-btns button[data-act="mention"] { display: none; }
-.rp-h { margin: 10px 0 4px; font-size: var(--fs-xs); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
 .rp-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--edge); }
 .rp-main { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); }
 .rp-sub { grid-column: 1; color: var(--dim); font-size: var(--fs-xs); overflow-wrap: anywhere; }
@@ -2585,15 +2601,13 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 .rp-filters { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
 .rp-filters .pm-chip { padding: 3px 9px; font-size: var(--fs-xs); }
 .rp-ended summary { cursor: pointer; color: var(--dim); font-size: var(--fs-xs); margin-top: 10px; }
-.rp-field { display: grid; grid-template-columns: 12em auto minmax(0, 1fr); align-items: center; gap: 4px 10px; margin: 6px 0; font-size: var(--fs-sm); }   /* the label, then its control beside it (R 10-10: inputs were pushed to the far edge) */
-.rp-field > input:not([type=checkbox]):not([type=number]) { grid-column: 2 / -1; width: 100%; box-sizing: border-box; min-width: 0; }   /* a text field runs to the edge; a number keeps its unit beside it */
-.rp-field > input[type=number], .rp-field > select { justify-self: start; max-width: 100%; }
-.rp-field > input[type=number] { width: 8em; box-sizing: border-box; }
-.rp-v3 input { width: 6.5em; box-sizing: border-box; font-variant-numeric: tabular-nums; }
-.rp-field.rp-wide { grid-template-columns: minmax(0, 1fr); }
-/* a dark checkbox, the panels' own ink (R 10-10: the browser's white one is "unconventional for the style") */
+.rp-box { display: flex; flex-direction: column; gap: 4px; }
+.rp-box .row.wide > .ctl { flex-wrap: wrap; }
+.rp-v3 input { width: 6.2em; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+/* ONE house checkbox rule across every menu and pane (no double tick; :where() avoids overriding .frame.edit hover borders) */
 input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 15px; height: 15px; margin: 0; flex: none; vertical-align: middle; cursor: pointer;
-  border: 1px solid var(--edge-hi, #4a5a5a); border-radius: 3px; background: var(--well, #0b1414) center / 11px 11px no-repeat; }
+  border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent); border-radius: 4px; background: var(--well, #0b1414) center / 11px 11px no-repeat; }
+:where(input[type=checkbox]):hover:not(:disabled) { border-color: color-mix(in srgb, var(--brand) 75%, transparent); }
 input[type=checkbox]:checked { background-color: var(--control, #6fd6b8); border-color: var(--control, #6fd6b8);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='%23061412' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 input[type=checkbox]:disabled { opacity: .45; cursor: default; }
@@ -2601,8 +2615,7 @@ input[type=checkbox]:disabled { opacity: .45; cursor: default; }
 input[type=checkbox]:indeterminate { background-color: var(--control, #6fd6b8); border-color: var(--control, #6fd6b8);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' fill='none' stroke='%23061412' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
 input[type=checkbox]:focus-visible { outline: 1px solid var(--edge-hi); outline-offset: 1px; }
-.rp-field textarea { width: 100%; box-sizing: border-box; }
-.rp-v3 { display: inline-flex; gap: 4px; flex-wrap: nowrap; }
+.rp-v3 { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .rp-ro { color: var(--dim); font-size: var(--fs-xs); font-style: italic; margin: 8px 0 0; }
 .rp-warn { color: var(--attn); font-size: var(--fs-sm); margin: 6px 0; }
 .rp-gridwrap { overflow-x: auto; }
