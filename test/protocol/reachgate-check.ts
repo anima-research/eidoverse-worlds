@@ -692,6 +692,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
       pose(volAtt, { p: [0, 0, 0], yaw: 0 }, tV + 50);
       commitFrames(volAtt);
       const volJump = Math.abs((volAtt.rangeTrack?.relayed?.[0] ?? 30) - 30);
+      w.clients.delete(volAtt);
       const crId = cr?.refs?.[0]?.id;
       if (crId) w.log.requestSync(OWNER, "delete", { id: crId });
 
@@ -794,15 +795,15 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
       };
       const r22 = arms(probe22);
       ok(farFrames === 150
-        && r22.on.pup.got === 0 && r22.off.pup.got === 0 && /can't tell where/.test(r22.on.pup.err ?? "") && r22.on.pup.err === r22.off.pup.err
-        && r22.on.dn.got === 0 && r22.off.dn.got === 0 && /can't tell where/.test(r22.on.dn.err ?? "") && r22.on.dn.err === r22.off.dn.err
+        && r22.on.pup.got === 0 && r22.off.pup.got === 0 && /60\.0 m away/.test(r22.on.pup.err ?? "") && r22.on.pup.err === r22.off.pup.err
+        && r22.on.dn.got === 0 && r22.off.dn.got === 0 && /60\.0 m away/.test(r22.on.dn.err ?? "") && r22.on.dn.err === r22.off.dn.err
         && !r22.on.rh.relayed && !r22.off.rh.relayed && r22.on.rh.notes.length === 0 && r22.off.rh.notes.length === 0,
-        "RR22 (#344 Caller's probe) 2-pose-per-frame near-track / far-shown spoof (150/150 frames shown 60 m away) fails closed on puppet, drag, and reach",
+        "RR22 (#344 Caller's probe) 2-pose-per-frame near-track / far-shown spoof (150/150 frames shown 60 m away) gets true 60.0 m refusal on puppet, drag, and reach",
         { farFrames, r22 });
     }
 
-    // RR23 (#344 Caller's empirical tolerance controls): honest runner surviving a 1.5 s stall + burst (measured gap ~1.77 m)
-    // and an honest runner on a slow 1 Hz link (measured gap 0.00 m) BOTH stay within SHOWN_TOL_M (2.0 m) and succeed.
+    // RR23 (#344 honest link controls): honest runner surviving a 1.5 s stall + burst (measured gap ~1.77 m)
+    // and an honest runner on a slow 1 Hz link BOTH succeed with no tolerance constant because both tracked and shown are inside range.
     {
       req(tpTgt, "consent", { move: true, touch: true });
       const staller = person("StallRun", "p", [-12, 0, 0]); // 12 m from TpTgt [0,0,0], inside world bounds
@@ -836,9 +837,58 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
       MESSAGES["puppet"]({ c: slow, ws: slow.ws, now: tL, expel: () => {} }, { type: "puppet", target: "TpTgt", ragdoll: true });
       const slowOk = tpTgt.got.slice(kl).filter((x) => x.type === "puppet").length === 1;
 
-      ok(stallOk && stallGap > 0.5 && stallGap <= 2.0 && slowOk && slowGap <= 2.0,
-        "RR23 (#344 honest link controls) 1.5 s runner stall+burst (gap ~1.77 m) and 1 Hz slow link both stay inside SHOWN_TOL_M (2.0 m) and succeed",
+      ok(stallOk && stallGap > 0.5 && slowOk,
+        "RR23 (#344 honest link controls) 1.5 s runner stall+burst and 1 Hz slow link both succeed when both tracked and shown are in range",
         { stallOk, stallGap, slowOk, slowGap });
+    }
+
+    // RR24 (#344 Caller's small-range 0.8 m world + drawn-hand agreement):
+    // In a 0.8 m world, a spoofer with tracked at 0.5 m and shown at 2.4 m (gap 1.9 m) is refused with "2.4 m away",
+    // an honest body with both at 0.5 m succeeds, and a self-space reach placed from shown still hits and strips against Una.
+    {
+      w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: { range: 0.8 } });
+      req(una, "consent", { move: true, touch: true });
+      const nearSpoof = person("SmallSpf", "r", [40.5, 0, 40]); // 0.5 m from Una [40,0,40]
+      let t24 = Date.now() + 90_000;
+      // Spend budget beside Una, then show 2.4 m away (gap 1.9 m)
+      for (let f = 0; f < 5; f++) {
+        t24 += 67;
+        pose(nearSpoof, { p: [40.5 + (f % 2 ? 0.3 : -0.3), 0, 40], yaw: 0 }, t24);
+        pose(nearSpoof, { p: [42.4, 0, 40], yaw: 0 }, t24);
+        commitFrames(nearSpoof);
+      }
+      const kp = una.got.length, kj = nearSpoof.got.length;
+      MESSAGES["puppet"]({ c: nearSpoof, ws: nearSpoof.ws, now: t24, expel: () => {} }, { type: "puppet", target: "Una", ragdoll: true });
+      const spfPup = { got: una.got.slice(kp).filter((x) => x.type === "puppet").length, err: nearSpoof.got.slice(kj).find((x) => x.type === "error")?.error ?? null };
+      const spfDrag = nail(nearSpoof, una);
+      const spfReach = hand(nearSpoof, una);
+
+      // Honest body at 0.5 m from Una (both tracked and shown inside 0.8 m) succeeds
+      const nearHon = person("SmallHon", "w", [40.5, 0, 40]);
+      const kh = una.got.length;
+      MESSAGES["puppet"]({ c: nearHon, ws: nearHon.ws, now: t24 + 100, expel: () => {} }, { type: "puppet", target: "Una", ragdoll: true });
+      const honOk = una.got.slice(kh).filter((x) => x.type === "puppet").length === 1;
+
+      // Self-space reach places the hand from `shown`, not `tracked`:
+      // even when tracked is 6.5 m left of Una (33.5) and shown is 0.5 m left of Una (39.5), a self-space reach
+      // aimed +0.5 m right lands on Una's drawn body (40.0) and MUST be stripped (not missed because tracked is at 33.5).
+      w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: {} }); // no range limit: purely consent check on drawn hand
+      req(una, "consent", { move: false, touch: false });
+      const handSpf = person("HandSpf", "x", [37.5, 0, 40]); // tracked starts at 37.5 (2.5 m from Una)
+      const tH24 = t24 + 200;
+      pose(handSpf, { p: [33.5, 0, 40], yaw: 0 }, tH24); // drain 4 m cap
+      pose(handSpf, { p: [39.5, 0, 40], yaw: 0 }, tH24 + 1); // shown jumps to 39.5 while tracked stays at 33.5
+      commitFrames(handSpf);
+      const selfReach = pose(handSpf, { p: [39.5, 0, 40], yaw: 0, reach: { rightHand: { t: { space: "self", p: [0.5, 1.0, 0] } } } }, tH24 + 10);
+      w.clients.delete(nearSpoof); w.clients.delete(nearHon); w.clients.delete(handSpf);
+
+      ok(spfPup.got === 0 && /2\.4 m away/.test(spfPup.err ?? "") && /0\.8 m/.test(spfPup.err ?? "")
+        && spfDrag.got === 0 && /2\.4 m away/.test(spfDrag.err ?? "")
+        && !spfReach.relayed && spfReach.notes.length === 0
+        && honOk
+        && !selfReach?.reach?.rightHand,
+        "RR24 (#344 small-range 0.8 m + drawn-hand agreement) 2.4 m shown spoof fails with '2.4 m away' in 0.8 m world, honest 0.5 m passes, and self-space reach from shown hits and strips against Una",
+        { spfPup, spfDrag, spfReach, honOk, selfReach: selfReach?.reach, tracked: handSpf.rangeTrack?.relayed, shown: handSpf.rangeTrack?.shown });
     }
   }
   w.log.requestSync(OWNER, "set", { id: "@world", component: "body-default", value: {} }); }

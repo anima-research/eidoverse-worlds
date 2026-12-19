@@ -2,7 +2,7 @@ import { WORLDS_DIR, FRAME_SKIP_BUFFERED } from "./config.ts";
 import { LIMITS } from "./limits.ts";
 import { sanePose } from "./posecheck.ts";
 import { gateReach, rangeRefusal } from "./reachgate.ts";
-import { stepRangeTrack, rangePosOf } from "./rangetrack.ts";
+import { stepRangeTrack } from "./rangetrack.ts";
 import { DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { currentIncarnation } from "./transport.ts";
 import { isOperator } from "./operators.ts";
@@ -38,7 +38,7 @@ function bodyRefusal(c: Client, tc: Client, cls: "shove" | "pose" | "displace"):
   if (c.actorId && c.actorId === tc.actorId) return null;
   const live = c.world?.log?.live;
   if (!live || !c.actorId || !tc.actorId) return JSON.stringify({ type: "error", error: `${tc.id}'s body isn't taking ${cls} right now` });
-  const far = rangeRefusal(c, rangePosOf(c), tc); if (far) return JSON.stringify({ type: "error", error: far });
+  const far = rangeRefusal(c, tc); if (far) return JSON.stringify({ type: "error", error: far });
   const d = consentDecide(live.presence, c.actorId, tc.actorId, cls, liveBodyDefault(live));
   if (d.mode === "deny") { c.world.log?.noteRefused(c.actorId, tc.actorId, cls); return consentError(tc.id, cls); }
   return null;
@@ -195,7 +195,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       const mine = dragOf(c, tc, now), theirs = mine ? null : dragOf(tc, c, now), held = !!(mine ?? theirs);
       const reply = !!theirs && Object.keys(msg).every((k) => ["type", "target", "targetActor", "pins", "end"].includes(k));
       if (msg.end != null) dragEnd(c, tc);
-      const far = rangeRefusal(c, rangePosOf(c), tc, held);
+      const far = rangeRefusal(c, tc, held);
       if (far && held) { dragEnd(c, tc); const why = { end: true, reason: "out-of-reach" };
         tc.ws.send(JSON.stringify({ ...addressed, ...why }));
         ws.send(JSON.stringify({ type: "bodydrag", by: tc.id, byActor: tc.actorId, ...why })); return; }

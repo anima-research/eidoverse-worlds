@@ -17,7 +17,7 @@ export type RangeTrack = {
   at: P3;
   /** Last speed-bounded position actually broadcast to peers by stage-frames (null until first relayed frame). */
   relayed: P3 | null;
-  /** Last raw pose position actually broadcast to peers by stage-frames (must agree with `relayed` within tolerance). */
+  /** Last raw pose position actually broadcast to peers by stage-frames (both `relayed` and `shown` must be in range). */
   shown: P3 | null;
   /** Wall timestamp (ms) of the last token update. */
   ts: number;
@@ -37,10 +37,6 @@ export type RangeTrack = {
 const FLIGHT_CLIPS = new Set(["fly", "soar"]);
 /** Matches shared/flight.js DEFAULT_CONFIG.polar.maxSpeed without importing flight into server/ (pinned in one-binding-test.ts). */
 export const FLIGHT_MAX_SPEED = 15;
-/** Max allowed disagreement between the speed-bounded track and the pose peers were actually shown (metres * scale).
- *  Empirically set just above an honest runner's 1.5 s stall+burst gap (1.77 m) and slow/jittery-link gap (<= 1.0 m at
- *  1 Hz / 1050 ms spikes), while still failing closed on any cross-room or two-pose-per-frame spoof (RR22, RR23). */
-const SHOWN_TOL_M = 2.0;
 const AUTH_PERMIT_MS = 10_000;
 const FALL_SPEED = 45;
 const FALL_CAP = 10;
@@ -106,13 +102,13 @@ function activeDriveSpeed(c: Client, st: any): { speed: number; climb: number } 
   return null;
 }
 
-function activeDraggerPos(c: Client, now: number): P3 | null {
+function activeDraggerPair(c: Client, now: number): RangePair | null {
   if (c.gen == null || !c.world) return null;
   for (const o of c.world.clients) {
     if (o === c) continue;
     const d = o.drags?.get(c.gen);
     if (d && d.by === o.gen && now - d.at <= DRAG_SILENCE_MS) {
-      const dp = rangePosOf(o);
+      const dp = rangePairOf(o);
       if (dp) return dp;
     }
   }
@@ -305,11 +301,12 @@ export function stepRangeTrack(c: Client, pose: { p?: unknown; scale?: unknown; 
     avail = Math.max(avail, Math.min(driveCap, rt.tokens + driveSpeed * dt / 1000));
   }
 
-  const draggerPos = activeDraggerPos(c, now);
-  if (draggerPos) {
+  const draggerPair = activeDraggerPair(c, now);
+  if (draggerPair) {
     const bd = st?.entities?.["@world"]?.c?.["body-default"];
     const maxDragR = Math.min(30, bodyBreakOf(bd) ?? 30);
-    if (dist3(p, draggerPos) <= maxDragR + 1e-9) {
+    const dragD = rangeDistToPoint(draggerPair, p);
+    if (dragD !== null && dragD <= maxDragR + 1e-9) {
       const dragCap = Math.max(TRACK.cap * baseK, DRAG_FOLLOW_CAP);
       avail = Math.max(avail, Math.min(dragCap, rt.tokens + DRAG_FOLLOW_SPEED * dt / 1000));
     }
@@ -333,11 +330,33 @@ export function commitRelayedPose(c: Client): void {
   }
 }
 
-/** Server-held position for relay body-range checks: fails closed (null) when no pose has been relayed yet,
- *  or when the position peers were shown disagrees with the speed-bounded track by more than SHOWN_TOL_M * scale. */
-export function rangePosOf(c: Client): P3 | null {
+export type RangePair = { tracked: P3; shown: P3 };
+
+/** Both server-held positions for `c` on the last relayed frame: speed-bounded `tracked` and peer-visible `shown`.
+ *  Returns null until stage-frames has broadcast at least one pose for `c`. */
+export function rangePairOf(c: Client): RangePair | null {
   const rt = c.rangeTrack;
   if (!c.lastPose || !rt?.relayed || !rt.shown) return null;
-  if (dist3(rt.relayed, rt.shown) > SHOWN_TOL_M * bodyScale(rt.scale)) return null;
-  return rt.relayed;
+  return { tracked: rt.relayed, shown: rt.shown };
+}
+
+/** Worst-case Euclidean distance between two bodies across both their speed-bounded `tracked` and peer-visible
+ *  `shown` positions, so BOTH must be inside range (no tolerance constant to tune). Returns null if either is unshown. */
+export function rangeDistBetween(a: RangePair | null, b: RangePair | null): number | null {
+  if (!a || !b) return null;
+  return Math.max(
+    dist3(a.tracked, b.tracked),
+    dist3(a.tracked, b.shown),
+    dist3(a.shown, b.tracked),
+    dist3(a.shown, b.shown),
+  );
+}
+
+/** Worst-case Euclidean distance from a body's `{ tracked, shown }` pair (with optional Y offset, e.g. hand height)
+ *  to a world point `pt`, so BOTH tracked and shown origins must be within reach. */
+export function rangeDistToPoint(a: RangePair | null, pt: readonly number[], yOffset = 0): number | null {
+  if (!a || !fin3(pt)) return null;
+  const d1 = Math.hypot(a.tracked[0] - pt[0], a.tracked[1] + yOffset - pt[1], a.tracked[2] - pt[2]);
+  const d2 = Math.hypot(a.shown[0] - pt[0], a.shown[1] + yOffset - pt[1], a.shown[2] - pt[2]);
+  return Math.max(d1, d2);
 }

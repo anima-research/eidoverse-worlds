@@ -889,13 +889,15 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
   for (const w of worlds.values()) {
     try {
     if (w.dirty.size === 0) continue;
+    // Commit relayed tracked+shown positions and re-gate standing reaches BEFORE serializing this frame,
+    // so drawn hands and range/consent gating agree on the exact frame peers receive (zero 1-frame leak).
+    w.commitRelayedPoses(w.dirty.keys());
+    for (const c of w.clients) { if ((c.lastPose as any)?.reach) { w.regateReaches(); break; } }
     // t is the AUTHORITY's clock (spec/PHYSICS.md §5.1: max(last entry ts, wall)), never raw wall time: a log can run
     // ahead of the wall clock (physseeds SV1)
     const head = { type: "frame", seq: w.frameSeq++, t: authorityNow(w) }, poses = Object.fromEntries(w.dirty);
     const data = JSON.stringify({ ...head, poses });
     w.dirty.clear();
-    w.commitRelayedPoses(Object.keys(poses));
-    for (const c of w.clients) { if ((c.lastPose as any)?.reach) { w.regateReaches(); break; } }
     // a pose that names a thing a connection without inspect can't perceive (a seat, a held thing pressed use on, a
     // route) goes to it as server/sight.ts posesSeen: one copy for all of them. posesSeen returns the poses themselves
     // when it strips nothing; only a frame it stripped reads each connection's inspect (live: a demotion counts at once)

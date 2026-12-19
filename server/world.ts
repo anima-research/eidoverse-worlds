@@ -205,7 +205,7 @@ export class World {
   private departedRanges = new Map<string, RangeTrack>();
   saveDepartedRange(actorId: string, rt: RangeTrack): void {
     this.departedRanges.delete(actorId);
-    this.departedRanges.set(actorId, { ...rt, at: [rt.at[0], rt.at[1], rt.at[2]], relayed: null });
+    this.departedRanges.set(actorId, { ...rt, at: [rt.at[0], rt.at[1], rt.at[2]], relayed: null, shown: null });
     if (this.departedRanges.size > 512) this.departedRanges.delete(this.departedRanges.keys().next().value!);
   }
   takeDepartedRange(actorId: string, now: number): RangeTrack | null {

@@ -5,7 +5,7 @@ import { normalizeReachTarget, REACH_LIMBS } from "../shared/reachwire.js";
 import { bodyBreakOf, bodyRangeOf, BODY_REACH, HAND_Y } from "../shared/protocol/physconst.js";
 import { worldToBodyLocal } from "../shared/rot.js";
 import type { Client } from "./world.ts";
-import { rangePosOf } from "./rangetrack.ts";
+import { rangeDistBetween, rangeDistToPoint, rangePairOf } from "./rangetrack.ts";
 
 type Cls = "near" | "touch" | "intimate";
 type Hit = { tc: Client; cls: Cls; point: string | null; at?: number[] };
@@ -33,7 +33,7 @@ function frameToWorld(origin: readonly number[] | null, pose: any, local: number
 function bodiesAt(c: Client, pt: number[]): Hit[] {
   const out: Hit[] = [];
   for (const o of c.world?.clients ?? []) {
-    const op = rangePosOf(o);
+    const op = rangePairOf(o)?.shown ?? null;
     if (!bodyLeg(o) || sameBody(c, o) || !op) continue;
     const local = worldToBodyLocal(op, pt, o.lastPose);
     const cls = reachHitClass([0, 0, 0], local, o.bounds ?? null, spaceLocalOf(o)) as Cls | null;
@@ -42,15 +42,14 @@ function bodiesAt(c: Client, pt: number[]): Hit[] {
   return out;
 }
 /** The world's range (@world.body-default.range), asked before consent so an answer out of range reads the same whatever
- *  `tc`'s gates. `from` is the asker's position (the caller says which pose); m between the two bodies' roots. `held`: a drag
- *  under way, measured against the break distance instead (physconst.js BODY_BREAK). Null = in range. */
-export function rangeRefusal(c: Client, from: unknown, tc: Client, held = false): string | null {
+ *  `tc`'s gates. Measures the farther of each body's speed-bounded `tracked` and peer-visible `shown` positions so both
+ *  must be in range. `held`: a drag under way, measured against the break distance instead (physconst.js BODY_BREAK). */
+export function rangeRefusal(c: Client, tc: Client, held = false): string | null {
   const bd = c.world?.log?.live?.state?.()?.entities?.["@world"]?.c?.["body-default"];
   const r = held ? bodyBreakOf(bd) : bodyRangeOf(bd);
   if (r == null) return null;
-  const b = rangePosOf(tc);
-  if (!Array.isArray(from) || !Array.isArray(b)) return `can't tell where you and ${tc.id} are yet — try again in a moment`;
-  const m = Math.hypot(from[0] - b[0], from[1] - b[1], from[2] - b[2]);
+  const m = rangeDistBetween(rangePairOf(c), rangePairOf(tc));
+  if (m == null) return `can't tell where you and ${tc.id} are yet — try again in a moment`;
   if (!Number.isFinite(m)) return `${tc.id} is too far away (this world's range is ${r} m) — get closer`;
   return m <= r ? null : `${tc.id} is ${m.toFixed(1)} m away (this world's range is ${r} m) — get closer`;
 }
@@ -68,13 +67,13 @@ function touched(c: Client, pose: any, t: any): Hit[] | null {
   }
   if (t.space === undefined) return bodiesAt(c, t.p);
   if (t.space === "self" || t.space === c.id) {
-    const at = frameToWorld(rangePosOf(c), pose, t.p);
+    const at = frameToWorld(rangePairOf(c)?.shown ?? null, pose, t.p);
     return at ? bodiesAt(c, at) : null;
   }
   const tc = legNamed(c, t.space); if (!tc) return null;
   if (sameBody(c, tc)) return [];
   const local = worldToBodyLocal([0, 0, 0], t.p, { scale: tc.lastPose?.scale });
-  const at = frameToWorld(rangePosOf(tc), tc.lastPose, t.p);
+  const at = frameToWorld(rangePairOf(tc)?.shown ?? null, tc.lastPose, t.p);
   const cls = reachHitClass([0, 0, 0], local, tc.bounds ?? null, spaceLocalOf(tc)) as Cls | null;
   const own: Hit[] = cls ? [{ tc, cls, point: null, ...(at ? { at } : {}) }] : [];
   return at ? [...own, ...bodiesAt(c, at).filter((h) => h.tc !== tc && !sameBody(tc, h.tc))] : own;
@@ -120,16 +119,15 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     for (const h of hits) {
       if (h.tc.actorId && world?.reachBlockedByBarrier?.(c, h.tc.actorId, limb)) { delete bag[limb]; admitted = false; break; }
       if (h.cls !== "near") {
-        if (rangeRefusal(c, rangePosOf(c), h.tc)) { delete bag[limb]; admitted = false; break; }
+        if (rangeRefusal(c, h.tc)) { delete bag[limb]; admitted = false; break; }
       } else {
         const bd = world?.log?.live?.state?.()?.entities?.["@world"]?.c?.["body-default"];
         if (bodyRangeOf(bd) != null) {
-          const from = rangePosOf(c), b = rangePosOf(h.tc);
+          const from = rangePairOf(c), b = rangePairOf(h.tc);
           if (!from || !b) { delete bag[limb]; admitted = false; break; }
           const sc = clampBodyScale(c.lastPose?.scale);
-          const pt = h.at;
-          if (!pt || !Number.isFinite(Math.hypot(from[0] - pt[0], from[1] + HAND_Y * sc - pt[1], from[2] - pt[2]))
-            || Math.hypot(from[0] - pt[0], from[1] + HAND_Y * sc - pt[1], from[2] - pt[2]) > (BODY_REACH + 0.5) * sc) {
+          const d = h.at ? rangeDistToPoint(from, h.at, HAND_Y * sc) : null;
+          if (d == null || !Number.isFinite(d) || d > (BODY_REACH + 0.5) * sc) {
             delete bag[limb]; admitted = false; break;
           }
         }
