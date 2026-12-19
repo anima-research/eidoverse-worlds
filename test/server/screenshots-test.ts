@@ -992,3 +992,88 @@ test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /
     doorSrv.close();
   }
 });
+
+// ---- Slice 1c Part 1: stream mode, camera light, world-owner stream consent, and supervised watchdog ----
+test("Slice 1c Part 1: stream admission, visible camera-light broadcasts, world-owner refusal, VisionStreamController, and renderer watchdog", async () => {
+  const { createRendererWatchdog } = await import("../../server/renderer-watchdog.ts");
+  const { VisionStreamController } = await import("../../mcpl/vision-stream.ts");
+
+  const localBudget = createInferenceBudget({ gpu: true, maxWidth: 1280, maxHeight: 720, maxStreamFps: 4, maxActiveStreams: 2 });
+  const { broker, world, make, donor, target } = setup({ budget: localBudget });
+  const watcher = make("watcher");
+
+  // 1) World owner disables streaming -> 403 on startStream & stream screenshot, while on-demand still works
+  (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: false } } } } }) } };
+  expect(broker.startStream(world, "agent", { width: 640, height: 360, fps: 1 })).toMatchObject({ ok: false, status: 403 });
+  expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "stream" })).toMatchObject({ ok: false, status: 403 });
+  const od = broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "on-demand" });
+  broker.receive(donor.c, { id: donor.messages[0].id, dataUrl: png });
+  expect(await od).toMatchObject({ ok: true });
+
+  // 2) World owner allows streaming -> startStream turns ON cameraLight & broadcasts to peers; retire turns it OFF & releases lease
+  (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: true } } } } }) } };
+  const started = broker.startStream(world, "agent", { width: 640, height: 360, format: "jpeg", fps: 2 });
+  expect(started).toMatchObject({ ok: true });
+  expect(target.c.cameraLight).toBe(true);
+  expect(watcher.messages.at(-1)).toEqual({ type: "camera-light", id: "agent", active: true });
+  expect(localBudget.activeStreams()).toHaveLength(1);
+
+  broker.retire(target.c, true);
+  expect(target.c.cameraLight).toBe(false);
+  expect(watcher.messages.at(-1)).toEqual({ type: "camera-light", id: "agent", active: false });
+  expect(localBudget.activeStreams()).toHaveLength(0);
+
+  // 3) VisionStreamController loops frames, invokes optional SFU hook, and stops cleanly calling /inference/stream/stop
+  const frames: any[] = [];
+  const sfuEvents: any[] = [];
+  let stopCalled = false;
+  const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00, 0xff, 0xd9]);
+  const mockFetch = (async (url: string) => {
+    if (url.endsWith("/inference/stream/start")) {
+      return new Response(JSON.stringify({ ok: true, lease: { width: 640, height: 360, format: "jpeg", fps: 10 } }), { status: 200 });
+    }
+    if (url.endsWith("/inference/stream/stop")) {
+      stopCalled = true;
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    return new Response(jpgBytes, {
+      status: 200,
+      headers: { "content-type": "image/jpeg", "x-eidoverse-width": "640", "x-eidoverse-height": "360" },
+    });
+  }) as unknown as typeof fetch;
+  const ctrl = new VisionStreamController((f) => frames.push(f), undefined, (l) => sfuEvents.push(l), mockFetch);
+  const stRes = await ctrl.start({ httpBase: "http://127.0.0.1:1", readHeaders: {}, world: "commons", follow: "agent", width: 640, height: 360, format: "jpeg", fps: 10 });
+  expect(stRes.ok).toBe(true);
+  await Bun.sleep(60);
+  await ctrl.stop();
+  expect(frames.length).toBeGreaterThanOrEqual(1);
+  expect(sfuEvents[0]).toMatchObject({ world: "commons", width: 640, height: 360, fps: 10 });
+  expect(sfuEvents.at(-1)).toBeNull();
+  expect(stopCalled).toBe(true);
+
+  // 4) Supervised renderer watchdog: restarts on outage, alerts after 60 s downtime, recovers cleanly
+  let wt = 0;
+  const spawned: string[] = [];
+  const logs: string[] = [];
+  const wd = createRendererWatchdog({
+    watchedWorlds: ["commons"],
+    alertAfterMs: 60_000,
+    restartCooldownMs: 15_000,
+    now: () => wt,
+    spawnRenderer: (w) => { spawned.push(w); },
+    log: (l) => { logs.push(l); },
+  });
+  wd.tick({ commons: 1 });
+  expect(wd.status()).toMatchObject({ ok: true, alerts: [], restarts: 0 });
+  wt = 10_000; wd.tick({ commons: 0 });
+  expect(spawned).toEqual(["commons"]);
+  expect(wd.status().alerts).toEqual([]);
+  wt = 20_000; wd.tick({ commons: 0 }); // inside 15s cooldown -> no second spawn yet
+  expect(spawned).toHaveLength(1);
+  wt = 75_000; wd.tick({ commons: 0 }); // past 60s alert + past cooldown
+  expect(spawned).toHaveLength(2);
+  expect(wd.status()).toMatchObject({ ok: false, alerts: ["commons"], restarts: 2 });
+  expect(logs.some((l) => l.includes("ALERT"))).toBe(true);
+  wt = 80_000; wd.tick({ commons: 1 });
+  expect(wd.status()).toMatchObject({ ok: true, alerts: [] });
+});

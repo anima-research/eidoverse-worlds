@@ -215,6 +215,13 @@ export function pixelAxisOutprivileges(world: World, renderer: Client, target: C
   return null;
 }
 
+/** World-owner stream consent gate (§3.4): defaults to allowed unless `@world.vision.allowStream === false`. */
+export function worldAllowsStream(world: World): boolean {
+  const vision = (world.log?.live?.state?.()?.entities?.["@world"]?.c as Record<string, any> | undefined)?.vision;
+  if (vision && typeof vision === "object" && vision.allowStream === false) return false;
+  return true;
+}
+
 export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, maxPending = 16, now = () => performance.now(),
   travelMs = 25_000, arrivalTimeoutMs = 40_000, pollMs = 200, recentMs = 5 * 60_000,
   queueMs = 20_000, maxQueued = 16, maxQueuedTotal = 64, budgetMs = 55_000, settleMarginMs = 2_000, pinnedGraceMs = 120_000, sweepAfterMs = 30_000,
@@ -255,8 +262,60 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     && (c.ws.readyState == null || c.ws.readyState === 1);
   const workerIdOf = (c: Client) => `renderer:${c.id}:${c.gen ?? 0}`;
 
+  function broadcastCameraLight(world: World, target: Client, activeLight: boolean) {
+    const prev = Boolean(target.cameraLight);
+    target.cameraLight = activeLight;
+    if (prev === activeLight) return;
+    const raw = JSON.stringify({ type: "camera-light", id: target.id, active: activeLight });
+    for (const peer of world.clients) {
+      if (peer.ws.readyState == null || peer.ws.readyState === 1) {
+        try { peer.ws.send(raw); } catch { }
+      }
+    }
+  }
+
+  function startStream(
+    world: World,
+    follow: string,
+    req: { width?: number; height?: number; format?: ShotFormat; fps?: number } = {},
+  ): { ok: true; lease: ReturnType<InferenceBudget["activeStreams"]>[number]; clamp: any } | { ok: false; err: string; status: number } {
+    const target = [...world.clients].find((c) => c.id === follow && !c.spectator && active(c, world));
+    if (!target) return { ok: false, err: `"${follow}" is not present in "${world.name}"`, status: 404 };
+    if (!worldAllowsStream(world)) {
+      return { ok: false, err: `stream vision is disabled by the owner of world "${world.name}" (on-demand screenshots remain available)`, status: 403 };
+    }
+    const rawCands = rawCandidatesIn(world, "auto");
+    const safeCands = rawCands.filter((c) => pixelAxisOutprivileges(world, c, target) === null);
+    if (rawCands.length && !safeCands.length) {
+      return { ok: false, err: `cannot stream for "${follow}": ${pixelAxisOutprivileges(world, rawCands[0]!, target)!}`, status: 403 };
+    }
+    const norm = normalizeVisionPreset(req, { width: 640, height: 360, format: "jpeg", fps: 1 }, { allowFps: true });
+    const adm = budget.admitStream(follow, world.name, {
+      width: norm.width,
+      height: norm.height,
+      format: norm.format,
+      fps: norm.fps ?? 1,
+    }, safeCands[0]?.capture);
+    if (!adm.ok) return { ok: false, err: adm.reason, status: 503 };
+    broadcastCameraLight(world, target, true);
+    return { ok: true, lease: adm.lease, clamp: adm.clamp };
+  }
+
+  function stopStream(world: World | null, follow: string): boolean {
+    const released = budget.releaseStream(follow);
+    if (world) {
+      const target = [...world.clients].find((c) => c.id === follow && !c.spectator);
+      if (target) broadcastCameraLight(world, target, false);
+    }
+    return released;
+  }
+
   function retire(c: Client, leaving = true) {
-    if (leaving) budget.unregisterWorker(workerIdOf(c));
+    if (leaving) {
+      budget.unregisterWorker(workerIdOf(c));
+      if (c.cameraLight && c.world) broadcastCameraLight(c.world, c, false);
+      budget.releaseStream(c.id);
+    }
     if (leaving && pinned(c) && c.world) pinnedSeen.set(c.world.name, now());
     for (const [id, p] of pending) if (p.renderer === c || p.target === c) {
       log(`[screenshot] ${id}: ${p.renderer === c ? "renderer" : "followed body"} ${who(c)} disconnected or changed session — 503`);
@@ -292,6 +351,9 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     if (!["auto", "unreal", "browser"].includes(engine)) return fail("renderer must be auto, unreal, or browser", 400);
     const target = [...world.clients].find(c => c.id === follow && !c.spectator && active(c, world));
     if (!target) return fail(`"${follow}" is not present in "${world.name}"`, 404);
+    if (opts.mode === "stream" && !worldAllowsStream(world)) {
+      return fail(`stream vision is disabled by the owner of world "${world.name}" (on-demand screenshots remain available)`, 403);
+    }
     asked.set(world.name, now());
     const ownDeadline = now() + Math.min(maxWait(), Math.max(budgetMs, timeoutMs + 2 * settleMarginMs));
     const deadline = typeof callerBudgetMs === "number" && Number.isFinite(callerBudgetMs) && callerBudgetMs > 0
@@ -541,6 +603,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   function setSweepGrace(ms: number) { sweepAfterMs = ms; }
   return {
     request, receive, retire, configure, noteJoin, setClients, setAdmission, setFrameTimeout, setSweepGrace, prewarm, sweep,
+    startStream, stopStream,
     budget,
     get pendingCount() { return pending.size; },
     get maxWaitMs() { return maxWait(); },

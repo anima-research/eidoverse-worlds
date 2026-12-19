@@ -22,6 +22,7 @@ import {
 import { WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
 import { ChatCache } from "./chat-cache.ts";
 import { createVisionStore, fetchHostVisionBudget, handleVisionHttp, type AgentVisionSettings } from "./vision-store.ts";
+import { VisionStreamController } from "./vision-stream.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
@@ -193,10 +194,58 @@ class Session {
   }
 
   private lastWakeFrameAt = 0;
+  private visionStream = new VisionStreamController(
+    (frame) => {
+      if (!this.attached || !this.granted(CAP.channelsIncoming)) return;
+      const note = frame.clamped && frame.clampReason
+        ? `[stream frame #${frame.seq}: ${frame.width}x${frame.height} ${frame.mimeType} @ ${frame.fps} fps, clamped: ${frame.clampReason}]`
+        : `[stream frame #${frame.seq}: ${frame.width}x${frame.height} ${frame.mimeType} @ ${frame.fps} fps]`;
+      const params: ChannelsIncomingParams = {
+        messages: [{
+          channelId: this.channelId,
+          messageId: `vstream-${Date.now()}-${frame.seq}`,
+          author: { id: "world", name: this.agent.world },
+          timestamp: new Date().toISOString(),
+          content: [{ type: "image", data: frame.data, mimeType: frame.mimeType }, { type: "text", text: note }] as any,
+          tags: [CHAT.ambient, EIDO.visionFrame],
+          metadata: { visionMode: "stream", seq: frame.seq, width: frame.width, height: frame.height, fps: frame.fps },
+        }],
+      };
+      this.conn.sendRequest(method.CHANNELS_INCOMING, params).catch((e) => {
+        console.error(`[${ts()}] [vstream:${this.auth.id}] channels/incoming failed: ${(e as Error).message?.slice(0, 120)}`);
+      });
+    },
+    (reason) => {
+      if (!this.attached || !this.granted(CAP.channelsIncoming)) return;
+      this.deliver(`* vision stream stopped: ${reason}`, { id: "world", name: this.agent.world }, {
+        tags: [CHAT.ambient, CHAT.system],
+        metadata: { visionStreamRefused: true, reason },
+      });
+    },
+  );
 
-  /** Sync live vision mode (called when `vision` tool or keeper settings UI updates this agent's settings). */
+  /** Sync live vision mode (called when `vision` tool or keeper settings UI updates this agent's settings, or on attach). */
   syncVisionMode() {
-    // Hooked by Slice 1c stream controller & camera light; per-wake reads live store at dispatch time.
+    if (!this.attached || !this.channelOpen) {
+      void this.visionStream.stop();
+      return;
+    }
+    const resolved = visionStore.resolve(this.auth.id);
+    if (resolved.mode !== "stream") {
+      void this.visionStream.stop();
+      return;
+    }
+    const p = resolved.presets.stream;
+    void this.visionStream.start({
+      httpBase: this.agent.httpBase,
+      readHeaders: this.agent.readHeaders,
+      world: this.agent.world,
+      follow: this.agent.name,
+      width: p.width,
+      height: p.height,
+      format: p.format,
+      fps: p.fps,
+    });
   }
 
   private async fetchPerWakeFrame(): Promise<{ image: { type: "image"; data: string; mimeType: string }; note: string } | null> {
@@ -320,6 +369,7 @@ class Session {
     this.seenTimer = undefined;
     this.typing.stop();
     this.stream.stop("abort");
+    void this.visionStream.stop();
     chatCache.flushActor(this.agent.actorId);
     this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
@@ -1018,6 +1068,7 @@ class Session {
                 break;
               }
               this.channelOpen = true;
+              this.syncVisionMode();
               const limit = Math.min(Math.max(p.history?.limit ?? 0, 0), 100);
               const { says, truncated } = this.agent.sayHistory(limit);
               this.conn.sendResponse(req.id, {
@@ -1047,6 +1098,7 @@ class Session {
                 break;
               }
               this.channelOpen = false;
+              this.syncVisionMode();
               this.conn.sendResponse(req.id, { closed: true });
               break;
             }
@@ -1180,6 +1232,7 @@ class Session {
     if (this.attached && target === this.agent.world) return text(`Already in "${target}".`);
     const gate = await this.travelGate(target);
     if (!gate.ok) return { content: [{ type: "text", text: `${stayed()}${gate.why}` }], isError: true };
+    await this.visionStream.stop();
     this.traveling = true;
     let fatal = false;
     try {
@@ -1233,6 +1286,7 @@ class Session {
     this.clearWait();
     this.typing.stop();
     this.stream.stop("abort");
+    void this.visionStream.stop();
     const old = this.agent;
     old.onEvent = null;
     old.onPing = null;

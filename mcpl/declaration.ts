@@ -42,6 +42,7 @@ export const EIDO = {
   worldChange: "eidoverse:world-change",
   particles: "eidoverse:particles",
   ground: "eidoverse:ground",
+  visionFrame: "eidoverse:vision-frame",
 } as const;
 
 /** §16.3 core closure, as the producer's own obligation. Hosts MUST expand these

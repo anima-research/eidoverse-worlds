@@ -382,7 +382,8 @@ export class Nameplate {
     const at = this.label.position.clone();
     this.a.root.remove(this.label);
     disposeSprite(this.label);
-    this.label = makeLabel(this._seatApprox ? `${name} ≈` : name);
+    const base = this._seatApprox ? `${name} ≈` : name;
+    this.label = makeLabel(this._cameraLight ? `${base} ● CAM` : base);
     this.label.position.copy(at);
     this.a.root.add(this.label);
   }
@@ -392,6 +393,13 @@ export class Nameplate {
     if (this._seatApprox === !!on) return;
     this._seatApprox = !!on;
     this.setName(this.a.id);
+  }
+
+  /** Visible camera-light indicator when an agent's live vision `stream` mode is active (LOCAL-INFERENCE-STACK §3.4). */
+  setCameraLight(on) {
+    if (this._cameraLight === !!on) return;
+    this._cameraLight = !!on;
+    this.repaintLabel();
   }
 
   setTyping(state) {

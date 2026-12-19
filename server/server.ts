@@ -35,6 +35,7 @@ import { directoryFor, foldName, accountTag, nameTagKey } from "./directory.ts";
 import { route, avatarRoster } from "./routes.ts";
 import { joinBriefing } from "./briefing.ts";
 import { screenshots } from "./screenshots.ts";
+import { rendererWatchdog } from "./renderer-watchdog.ts";
 import { registerSystem, startTick } from "./tick.ts";
 import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./videosources.ts";
 import { MESSAGES } from "./messages.ts";
@@ -220,7 +221,18 @@ screenshots.setClients(() => clients.values());
 screenshots.setAdmission((w, c) => entryFor(doorOfWorld(w), whoOf(c), "watch") === null);
 screenshots.setFrameTimeout(SCREENSHOT_TIMEOUT_MS);
 screenshots.setSweepGrace(SCREENSHOT_SWEEP_GRACE_MS);
-setInterval(() => { try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); } }, SCREENSHOT_SWEEP_EVERY_MS);
+setInterval(() => {
+  try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); }
+  try {
+    const counts = new Map<string, number>();
+    for (const c of clients.values()) {
+      if (c.world && c.trustedRenderer && (c.renderer || c.capture) && !c.superseded && (c.ws.readyState == null || c.ws.readyState === 1)) {
+        counts.set(c.world.name, (counts.get(c.world.name) ?? 0) + 1);
+      }
+    }
+    rendererWatchdog.tick(counts);
+  } catch (e) { console.error("[renderer-watchdog] tick failed:", e); }
+}, SCREENSHOT_SWEEP_EVERY_MS);
 let GEN = 0;
 const PAGE_SESSION_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const presenceSession = (c: Client) => (c.presenceSession ??= crypto.randomUUID());
@@ -533,6 +545,7 @@ function buildSnapshot(w: World, c: Client) {
       present: [...w.clients].filter(o => o !== c && !o.spectator).map(o => ({
         id: o.id, avatar: o.avatar, pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
         ...(isStalled(o) ? { stalled: true } : {}),
+        ...(o.cameraLight ? { cameraLight: true } : {}),
         ...(o.actorId ? { actorId: o.actorId } : {}),
         ...(w.log && o.anonymous ? { guest: true } : {}),
         surfaces: [...w.clients]

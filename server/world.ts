@@ -76,6 +76,8 @@ export type Client = {
   /** Upstream MCPL door↔host liveness (#530): reported by a door via `host-stalled`, OR'd with `stalled` for broadcast/snapshot. */
   hostStalled?: boolean;
   hostStalledAt?: number;
+  /** Visible camera-light indicator advertised on this body while live vision `stream` mode is active (§3.4). */
+  cameraLight?: boolean;
 };
 
 /** A debug line about one connection's act, stamped with who and whether they inspected then (server/messages.ts debug). */

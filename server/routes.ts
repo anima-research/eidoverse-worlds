@@ -41,6 +41,7 @@ import { inspects, perceivedState } from "../shared/protocol/perceive.js";
 import { viewState } from "../shared/protocol/view.js";
 import { screenshots, type ShotFormat } from "./screenshots.ts";
 import { inferenceBudget } from "./inference-budget.ts";
+import { rendererWatchdog } from "./renderer-watchdog.ts";
 import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.ts";
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
 import { defsPayload, avatarDefs, animationDefs } from "./defs.ts";
@@ -580,6 +581,48 @@ const ROUTES: Route[] = [
     },
   },
   {
+    match: (u) => u.pathname === "/inference/stream/start",
+    handler: async ({ req, srv }) => {
+      if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+      if (!mayRead(req)) return unauthorized();
+      const raw = await readCapped(req, 8192);
+      if (raw === null) return j({ error: "body exceeds 8192 bytes" }, 413);
+      if (!mayRead(req)) return unauthorized();
+      let body: any;
+      try { body = JSON.parse(raw); } catch { return j({ error: "invalid JSON body" }, 400); }
+      const wname = typeof body?.world === "string" ? body.world : "commons";
+      const follow = typeof body?.follow === "string" ? body.follow : "";
+      const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
+      if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
+      const res = screenshots.startStream(w, follow, {
+        width: typeof body?.width === "number" ? body.width : undefined,
+        height: typeof body?.height === "number" ? body.height : undefined,
+        format: body?.format === "png" || body?.format === "jpeg" || body?.format === "webp" ? body.format : undefined,
+        fps: typeof body?.fps === "number" ? body.fps : undefined,
+      });
+      if (!res.ok) return new Response(res.err, { status: res.status, headers: { "cache-control": "no-store" } });
+      return j({ ok: true, lease: res.lease, clamp: res.clamp }, 200);
+    },
+  },
+  {
+    match: (u) => u.pathname === "/inference/stream/stop",
+    handler: async ({ req, srv }) => {
+      if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+      if (!mayRead(req)) return unauthorized();
+      const raw = await readCapped(req, 8192);
+      if (raw === null) return j({ error: "body exceeds 8192 bytes" }, 413);
+      if (!mayRead(req)) return unauthorized();
+      let body: any;
+      try { body = JSON.parse(raw); } catch { return j({ error: "invalid JSON body" }, 400); }
+      const wname = typeof body?.world === "string" ? body.world : "commons";
+      const follow = typeof body?.follow === "string" ? body.follow : "";
+      const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
+      if (w && !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
+      screenshots.stopStream(w ?? null, follow);
+      return j({ ok: true }, 200);
+    },
+  },
+  {
     match: (u) => u.pathname === "/heightmap",
     handler: ({ req, url, srv }) => {
       if (!mayRead(req)) return unauthorized();
@@ -967,7 +1010,8 @@ const ROUTES: Route[] = [
   {
     match: (u) => u.pathname === "/health",
     handler: () => new Response(JSON.stringify({ ok: true, nonce: process.env.BENCH_NONCE ?? null, pid: process.pid,
-      recording: RECORD ? (framesStatus.stopped ? "stopped" : "on") : "off", ...(RECORD && framesStatus.stopped ? { recordingStopped: framesStatus.stopped } : {}) }),
+      recording: RECORD ? (framesStatus.stopped ? "stopped" : "on") : "off", ...(RECORD && framesStatus.stopped ? { recordingStopped: framesStatus.stopped } : {}),
+      rendererWatchdog: rendererWatchdog.status() }),
       { headers: { "content-type": "application/json" } }),
   },
   {
