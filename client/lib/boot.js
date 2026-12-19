@@ -211,9 +211,13 @@ const DWELL_MS = 60000;
 function disarmTripwire() {
   if (globalThis.__ewLite) return;
   const key = globalThis.__ewTripKey?.(new URLSearchParams(location.search)) ?? 'ew-boot-attempt';
-  // unconditional: a bfcache restore re-arms, so an "already cleared" guard would leave the flag set forever
+  // once dwell completes, disarm permanently (pageshow checks __ewTripDisarmed so bfcache won't re-arm)
   setTimeout(() => {
     globalThis.__ewTripDisarmed = true;
+    if (typeof globalThis.__ewTripDisarm === 'function') {
+      globalThis.__ewTripDisarm();
+      return;
+    }
     try {
       localStorage.removeItem(key);
       localStorage.removeItem(globalThis.__ewRetryKey?.(new URLSearchParams(location.search)) ?? 'ew-boot-retried');

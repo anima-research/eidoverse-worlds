@@ -35,10 +35,6 @@
 /* the icon buttons on the name line: the glyph centred, accent-blue when switched on (R 10-11) */
 .frame.edit .sp-row.sp-iconbtn .sp-btn.on, .frame.edit .sp-row.sp-iconbtn .sp-btn.on:hover { color: var(--e-accent, #4a9eff); }
 .frame.edit .sp-row.sp-iconbtn .sp-btn svg { display: block; }
-/* Add Component… / Add Script…: Blender's Add Modifier, a filled band that heads the component list, not a footnote to Transform */
-.frame.edit .sp-row.sp-add { margin-top: 10px; }
-.frame.edit .sp-row.sp-add .sp-btn, .frame.edit .sp-row.sp-add > button { background: color-mix(in srgb, var(--e-accent, #4a9eff) 22%, transparent); border-color: color-mix(in srgb, var(--e-accent, #4a9eff) 45%, transparent); color: var(--e-text); font-weight: 600; }
-.frame.edit .sp-row.sp-add .sp-btn:hover, .frame.edit .sp-row.sp-add > button:hover { background: color-mix(in srgb, var(--e-accent, #4a9eff) 34%, transparent); }
 /* a card's provenance pill, at the front of its title (R 10-11) */
 .sp-pill { display: inline-block; margin: 0 6px 0 1px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 15px; letter-spacing: .02em; text-transform: uppercase; vertical-align: 1px; }
 .sp-pill-draft { background: color-mix(in srgb, #e0a33a 22%, transparent); color: #e0a33a; box-shadow: inset 0 0 0 1px color-mix(in srgb, #e0a33a 55%, transparent); }
@@ -60,6 +56,7 @@
    · err      = failures only, never attention.
    =========================================================================== */
 :root {
+  color-scheme: dark;
   --bg:        #0c0c0d;
   /* --panel-a is the opacity fallback dial (visionOS "Tinted" lesson):
      glass legibility collapses over bright scenes, so the floor is one
@@ -79,7 +76,10 @@
   --hov:       rgb(255 255 255 / .06);
   --act:       rgb(255 255 255 / .10);
   --fg:        #ebebe9;
+  --val:       #f5f8f7;   /* live values/readouts — slightly brighter than labels for scannable hierarchy */
   --dim:       #97979b;
+  --surface-card:      rgb(255 255 255 / .032);
+  --surface-card-edge: rgb(255 255 255 / .075);
   --icon:      color-mix(in srgb, var(--brand) 55%, #c2c2c6);  /* icons carry a whisper of the brand (derived: follows the picker); base kept light so idle dock icons don't read muddy next to the lit state */
   --brand:     #8fe8c8;   /* THE seafoam — the only one; everything below derives */
   --brand-deep: color-mix(in srgb, var(--brand) 84%, #1a2a28);  /* the ∃ at rest when live */
@@ -105,13 +105,25 @@
   --warn:      var(--attn);
   --ping:      var(--attn);
 
+  /* Design token sheet (docs/contributing/UI-TOKENS.md): spacing, radii, type scale, weights */
+  --space-1:   4px;
+  --space-2:   8px;
+  --space-3:   12px;
+  --space-4:   16px;
+  --r-sm:      4px;
+  --r-md:      6px;
   --r:         10px;
+  --r-pill:    999px;
   --shadow:    0 8px 28px var(--well);
   --font:      ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  --fs-lg:     15px;
   --fs:        14px;
   --fs-sm:     12px;
   --fs-xs:     11px;   /* the ONE small size for chrome captions — tiles, chips, readouts (live, 09-05: unify the scales) */
+  --fw-norm:   400;
+  --fw-med:    500;
+  --fw-semi:   600;
   --speed:     .16s;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -202,6 +214,8 @@ input[type=text], input[type=search], input[type=number], input:not([type]), tex
   border-radius: 5px;
   padding: 6px 8px;
 }
+input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 input::placeholder, textarea::placeholder { color: var(--dim); }
 textarea { resize: vertical; }
 select {
@@ -221,6 +235,7 @@ select.dd-native { position: absolute !important; opacity: 0; pointer-events: no
 .dd { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 88px; max-width: 100%;
   padding: 3px 8px 3px 9px; background: var(--well); border: 1px solid var(--edge); border-radius: 6px; color: var(--fg); font-size: var(--fs-sm); cursor: pointer; text-align: left; }
 .row.wide .dd { min-width: min(88px, 100%); }   /* a narrow pane (a 200 px phone frame: 7rem label + 74 px) must not push the trigger past its edge */
+.row.wide.has-revert .dd { min-width: min(72px, calc(100% - 34px)); }   /* leave room for the inline 28px ↺ + 6px gap in narrow panes */
 .dd:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--edge)); }
 .dd[aria-expanded="true"] { border-color: var(--brand); }
 .dd svg, .dd-caret { flex: none; color: var(--dim); }
@@ -659,7 +674,7 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
 .tabbed { display: flex; flex-direction: column; min-height: 0; }
 .pf-tabs.sec-tabs { flex: none; margin: 6px 7px 0; overflow-x: auto; scrollbar-width: none; }
 .sec-tabs::-webkit-scrollbar { display: none; }
-.sec-tabs .pf-tab { flex: none; white-space: nowrap; padding: 6px 8px 7px; }
+.sec-tabs .pf-tab { flex: none; white-space: nowrap; gap: 4px; padding: 6px 6px 7px; font-size: var(--fs-xs); }
 .pf-tabs[data-fit="compact"] .pf-tab:not(.on):has(svg) > span,
 .pf-tabs[data-fit="icons"] .pf-tab:has(svg) > span { display: none; }
 .pf-tabs[data-fit="icons"] .pf-tab { padding: 6px 7px 7px; }
@@ -678,9 +693,9 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
    It must read as the START of a sub-area (owner, 10-01: "looks nearly identical to other text"): a hairline
    above, brand-tinted capitals, more air above than below. The VR quad (htmlmesh) paints uppercase, the weight,
    the colour and a one-sided border, but not letter-spacing, so the caption holds up without the spacing. */
-.dbg-group, .sec-cap { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-  color: color-mix(in srgb, var(--brand) 70%, var(--dim)); border-top: 1px solid var(--edge); padding-top: 7px; margin: 10px 0 2px; }
-.dbg-group:first-child, .sec-cap:first-child { margin-top: 2px; padding-top: 0; border-top: 0; }
+.dbg-group, .sec-cap, .rp-h, .pf-bodies .sp-row:has(.sp-list) > .sp-label { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--brand) 70%, var(--dim)); border-top: 1px solid var(--edge); padding-top: 7px; margin: 10px 0 2px; text-align: left; }
+.dbg-group:first-child, .sec-cap:first-child, .rp-h:first-child { margin-top: 2px; padding-top: 0; border-top: 0; }
 /* a list nested in a pane is not a second scroller: the frame's .stack scrolls, this one only groups */
 .sec .stack { padding: 0; flex: none; min-height: auto; }
 /* the mods pane (mods.js): name + what it is on the left, its control on the right; a row with several
@@ -767,54 +782,120 @@ input[type=range]::-moz-range-thumb {
    detailed sky) keeps the house hue, dimmed — the UA's disabled range
    painted stark white against every teal sibling */
 input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%, #555); opacity: .5; }
-/* Checkboxes take the same accent as the sliders — seafoam fill, UA-contrast
-   (black) tick when checked. This existed via accent-color when the audio
-   panel first spent the house palette, and fell out of the selector when the
-   checkbox rows moved to .row.wide markup. */
-.row input[type=checkbox] {
-  /* custom box: accent-color only paints the CHECKED state in
-     Chromium — unchecked fell back to UA white. */
-  appearance: none; -webkit-appearance: none;
-  width: 15px; height: 15px; margin: 0; border-radius: 4px;
-  background: var(--well);
-  border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent);
-  display: inline-grid; place-items: center; cursor: pointer;
-}
-.row input[type=checkbox]:hover { border-color: color-mix(in srgb, var(--brand) 75%, transparent); }
-.row input[type=checkbox]:checked { background: var(--brand); border-color: var(--brand); }
-.row input[type=checkbox]:checked::before {
-  content: ''; width: 8px; height: 5px; margin-top: -2px;
-  border-left: 2px solid var(--ink-on-brand); border-bottom: 2px solid var(--ink-on-brand);
-  transform: rotate(-45deg);
-}
-.row .v { min-width: 34px; flex: none; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+/* Checkboxes use the single unified house rule below (no duplicate .row tick pseudo-element). */
+.row .v { min-width: 34px; flex: none; text-align: right; color: var(--val); font-weight: var(--fw-med); font-variant-numeric: tabular-nums; }
 
-/* 🔴 .row.wide — the SAME row, for panels whose labels are sentences (reuse it: a private re-implementation
-   drifts). .row's 42px .nm cannot hold "connect to other people's audio", so this variant swaps flex for a
-   two-column grid with a label column wide enough for a sentence, and inherits gap, font-size and colour
-   from .row itself. Everything else (range accent, .v readout, .nm colour) already comes from the rules
-   above and needs no duplicate. */
-/* 🔴 THE ROW RULE. Labels sit in ONE not-very-wide column (6–10rem; --row-label-col overrides) and WRAP if they
-   must, RIGHT-justified; the control is left-justified beside it, both against one invisible line as the
-   build-mode panels do, never pushed to the far edge of a wide frame. .row = short label (42px) + slider +
-   readout; .row.wide = label + one control; .btn-row = buttons, each capped at 12rem.
-   No private layout rules anywhere. */
-.row.wide { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; }
-.row.wide > .nm { width: auto; max-width: none; overflow: visible; text-align: right; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+/* 🔴 ONE MASTER MENU ROW RULE (VR tab reference).
+   Every menu under the house roof (World, Manage world, Settings, Debug, Profile) shares this grid:
+   right-aligned label column (6–10rem; --row-label-col overrides) + stretched control cell against
+   one clean centre line. .row-note spans full width for explanatory notes. */
+.row.wide { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; font-size: var(--fs-sm); min-height: 24px; }
+.row[hidden] { display: none; }
+.row-revert, .sec > .body .row-revert {
+  width: 28px; min-width: 28px; height: 28px; flex: none; padding: 0; margin: -4px 0;
+  align-self: center; order: 99; border: none; border-radius: var(--r-sm);
+  background: none; color: var(--brand); font-size: 13px; line-height: 1;
+  display: grid; place-items: center; cursor: pointer; opacity: .82;
+}
+.row-revert:hover, .sec > .body .row-revert:hover { opacity: 1; background: var(--hov); color: var(--fg); }
+.row-revert.clean { visibility: hidden; pointer-events: none; }
+/* Grouped section cards inside Settings & Manage world panels */
+.sec-group { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-1); }
+.sec-group:first-child { margin-top: 0; }
+.sec-card {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: var(--space-2) var(--space-3); border-radius: var(--r-md);
+  background: var(--surface-card); border: 1px solid var(--surface-card-edge);
+}
+/* Compact SVG info disclosure badge for moving long prose out of panel bodies */
+.info-tip, .sec > .body .info-tip {
+  display: inline-grid; place-items: center; width: 20px; min-width: 20px; height: 20px; margin-left: 3px; padding: 0;
+  border-radius: var(--r-pill); border: none; box-shadow: none; background: none;
+  color: var(--icon); opacity: .85; vertical-align: middle; cursor: pointer; flex: none;
+}
+.info-tip svg { display: block; }
+.info-tip:hover, .info-tip:focus-visible, .info-tip[aria-expanded="true"],
+.sec > .body .info-tip:hover, .sec > .body .info-tip:focus-visible, .sec > .body .info-tip[aria-expanded="true"] {
+  color: var(--brand); opacity: 1; background: var(--hov); outline: none;
+}
+.info-detail {
+  display: block; grid-column: 1 / -1; margin: 4px 0 2px; padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--edge);
+  color: var(--dim); font-size: var(--fs-xs); line-height: 1.4; font-weight: var(--fw-norm);
+  letter-spacing: 0; text-transform: none;
+}
+.info-detail[hidden] { display: none; }
+/* Pill toggle switch for live on/off Settings preferences (Roles matrix keeps checkboxes) */
+.row.wide.is-toggle input[type=checkbox] {
+  width: 30px; height: 16px; box-sizing: border-box; border-radius: var(--r-pill); position: relative;
+  background: rgb(255 255 255 / .11); border: 1px solid var(--edge-hi);
+  transition: background var(--speed), border-color var(--speed);
+}
+.row.wide.is-toggle input[type=checkbox]::after {
+  content: ''; position: absolute; left: 2px; top: 50%; width: 10px; height: 10px;
+  transform: translateY(-50%); border-radius: 50%; background: var(--dim);
+  transition: left var(--speed), background var(--speed);
+}
+.row.wide.is-toggle input[type=checkbox]:checked {
+  background: color-mix(in srgb, var(--brand) 36%, rgb(var(--panel-rgb)));
+  border-color: var(--brand);
+}
+.row.wide.is-toggle input[type=checkbox]:checked::before { display: none; content: none; }
+.row.wide.is-toggle input[type=checkbox]:checked::after {
+  left: 16px; background: var(--brand);
+}
+/* Axis-labelled X/Y/Z number triples + unit suffix in Manage world Places */
+.rp-axis { display: inline-flex; align-items: center; gap: 3px; background: var(--well); border: 1px solid var(--edge); border-radius: var(--r-sm); padding-left: 5px; }
+.rp-axis > i { font-style: normal; font-size: 10px; font-weight: var(--fw-semi); letter-spacing: .02em; user-select: none; }
+.rp-axis > i.ax-x { color: #e06a62; }
+.rp-axis > i.ax-y { color: #82c45e; }
+.rp-axis > i.ax-z { color: #5f95e8; }
+.rp-axis > input[type=number] { border: none; background: transparent; width: 4.8em; padding: 3px 4px; color: var(--val); appearance: textfield; -moz-appearance: textfield; }
+.rp-axis > input[type=number]::-webkit-inner-spin-button, .rp-axis > input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.rp-unit { font-size: var(--fs-xs); color: var(--dim); margin-left: 2px; }
+.tab-reset-foot {
+  display: flex; justify-content: flex-end; margin-top: var(--space-2); padding-top: var(--space-2);
+  border-top: 1px solid var(--edge);
+}
+.tab-reset-btn { font-size: var(--fs-xs); padding: 4px 10px; border-radius: var(--r-sm); }
+.tab-reset-btn:not(:disabled) { color: var(--fg); border-color: var(--edge-hi); background: var(--well); }
+.tab-reset-btn:not(:disabled):hover { border-color: var(--brand); color: var(--brand); }
+.tab-reset-btn:disabled { opacity: .32; cursor: default; background: none; border-color: transparent; color: var(--dim); }
+.row.wide > .nm { width: auto; max-width: none; overflow: visible; text-align: right; color: var(--fg); line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+.row.wide > label.nm { cursor: pointer; }
 /* selects stay compact and start-aligned; the CONTROL CELL stretches so a slider
-   or meter inside fills the row (Audio's did not — .ctl had been swept into the
-   12rem cap by a bad edit;) */
+   or meter inside fills the row */
 .row.wide > select, .row.wide .ctl > select { max-width: 12rem; justify-self: start; }
 .row.wide > .ctl { justify-self: stretch; display: flex; align-items: center; gap: 6px; min-width: 0; }
-/* a label + a bare control still lines up: the control owns the whole second
-   column, left-justified against the centre line */
+.row.wide > .ctl > input[type=range] { flex: 1; min-width: 0; }
+.row.wide > .ctl > input[type=text], .row.wide > .ctl > input:not([type]), .row.wide > .ctl > textarea { flex: 1; min-width: 0; width: 100%; box-sizing: border-box; }
+.row.wide > .ctl > input[type=number] { width: 7.5em; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.row.wide > .ctl > input[type=color] { width: 32px; height: 22px; padding: 1px; border: 1px solid var(--edge-hi); border-radius: 5px; background: var(--well); cursor: pointer; }
 .row.wide > input[type=checkbox] { justify-self: start; }
+.row.wide.rp-wide { align-items: start; }
+.row.wide.rp-wide > .nm { padding-top: 5px; }
 /* the control column, when a row needs several things side by side */
 .row .ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
-/* a status word riding beside a control — dim, because it reports rather than
-   labels. (.sp-note did this in the audio panel's private sheet; it is a house
-   concern, not that panel's.) */
 .row .note { color: var(--dim); }
+.row-note { display: block; width: 100%; box-sizing: border-box; font-size: var(--fs-xs); color: var(--dim); line-height: 1.4; margin: 2px 0; }
+/* unified mic-sensitivity slider-meter: shares the exact 6px rounded track and 12px circular thumb of input[type=range] */
+.mic-meter { flex: 1; min-width: 60px; position: relative; height: 18px; display: flex; align-items: center; cursor: ew-resize; touch-action: none; }
+.mic-meter-track { position: relative; width: 100%; height: 6px; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--control) 14%, rgb(255 255 255 / .07)); }
+.mic-meter-lvl { position: absolute; left: 0; top: 0; height: 100%; width: 0; border-radius: 999px; }
+.mic-meter-thumb { position: absolute; top: 50%; width: 12px; height: 12px; margin-left: -6px; margin-top: -6px;
+  border-radius: 50%; background: var(--control); border: 1px solid rgb(0 0 0 / .55); box-sizing: border-box; pointer-events: none; }
+.mic-meter:hover .mic-meter-thumb { background: color-mix(in srgb, var(--control) 78%, white); }
+/* Profile avatars tab shares the same master menu row grid as Settings / Manage world / Debug */
+.pf-bodies .schema-scroll { display: flex; flex-direction: column; gap: 4px; padding: 0; }
+.pf-bodies .sp-row { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; margin: 0; padding: 0; font-size: var(--fs-sm); }
+.pf-bodies .sp-row:has(.sp-range) { grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr) 44px; }
+.pf-bodies .sp-row:has(.sp-list), .pf-bodies .sp-row:has(.sp-btn) { grid-template-columns: minmax(0, 1fr); }
+.pf-bodies .sp-row > .sp-label { width: auto; text-align: right; color: var(--fg); line-height: 1.25; }
+.pf-bodies .sp-row:has(.sp-list) > .sp-label { margin-top: 6px; }
+.pf-bodies .sp-row > .sp-info { color: var(--dim); font-size: var(--fs-sm); }
+.pf-bodies .sp-row > .sp-range { width: 100%; min-width: 0; }
+.pf-bodies .sp-row > .sp-val { min-width: 34px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 
 /* who's-here list */
 /* .who-row is a <button> (chat.js): _contentClaims exempts only BUTTON/INPUT/
@@ -843,7 +924,17 @@ input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%
   display: grid; place-items: center;
   color: var(--brand); border: none; cursor: pointer; background: none; box-shadow: none;
 }
-#dock #hud.emark { color: var(--dim); }                             /* local only */
+#dock #hud.emark { color: var(--dim); margin-bottom: 5px; }                             /* local only; bottom hairline sits on y=40px so Play and Build icons align pixel-for-pixel */
+#dock #hud.emark::after {
+  content: ''; position: absolute; left: 5px; right: 5px; bottom: -3px;
+  height: 1px; background: var(--edge); pointer-events: none;
+}
+#dock.horizontal #hud.emark { margin-bottom: 0; margin-right: 5px; }
+#dock.horizontal #hud.emark::after {
+  left: auto; right: -3px; top: 5px; bottom: 5px; width: 1px; height: auto;
+}
+body.edit-workspace #dock #hud.emark { margin-bottom: 5px; margin-right: 0; }
+body.edit-workspace #dock #hud.emark::after { display: none; }
 #dock #hud.emark.net-live { color: var(--brand); }   /* connected — the accent itself, same as an open panel's icon and the live mic/ear (ONE ink; live: line-weight off-icons solved readability, so on can be pure brand) */
 #dock #hud.emark:hover, #dock #hud.emark.net-live:hover { color: var(--fg); }   /* hover = white, like the rail's buttons (live, 09-04) */
 #dock #hud.emark.net-wait { color: var(--dim); animation: netpulse 2.6s ease-in-out infinite; }  /* trying */
@@ -1031,7 +1122,13 @@ body.read-only-inspect canvas { cursor: pointer; }
   padding: 7px 10px; font-size: var(--fs-sm); max-width: 100%;
   border-left: 3px solid var(--dim); white-space: pre-wrap; word-break: break-word;
   animation: toastin .18s ease-out; pointer-events: auto;
+  display: flex; align-items: center; gap: 8px;
 }
+.toast-act {
+  flex: none; padding: 2px 8px; font-size: var(--fs-xs); border-radius: 4px;
+  border: 1px solid var(--edge-hi); background: var(--well); color: var(--brand); cursor: pointer;
+}
+.toast-act:hover { background: var(--hov); color: var(--fg); }
 .toast.err  { border-left-color: var(--err); color: var(--err); }
 .toast.warn { border-left-color: var(--warn); color: var(--warn); }
 .toast.info { border-left-color: var(--accent); color: var(--fg); }
@@ -1086,10 +1183,11 @@ body.lantern-open #hintbar { visibility: hidden; }   /* the open panel's footer 
 @media (min-width: 601px) { #trayzone { bottom: 72px; } }
 #lantern-pill {
   position: fixed; bottom: var(--ln-b, 24px); left: var(--ln-x, 50%); transform: translateX(-50%); z-index: 38;
-  display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 12px; border-radius: 999px;
-  font: 400 13px/1 var(--font); color: var(--dim); cursor: text; white-space: nowrap;
+  display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 999px;
+  font: 400 13px/1 var(--font); color: var(--dim); cursor: pointer; white-space: nowrap;
   border: none; outline: none;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .07), 0 0 0 1px rgb(255 255 255 / .055), 0 2px 6px rgb(0 0 0 / .28);
+  transition: width .22s ease, height .22s ease, padding .22s ease, box-shadow .25s ease, color .18s ease;
 }
 #lantern-pill:hover { color: var(--fg); }
 #lantern-pill.open { visibility: hidden; }
@@ -1102,7 +1200,8 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: vis
 /* unpinned in the ∃ menu, or put away with the panels by Tab (commandbar.js paintRest): no resting line. Ctrl/Cmd+K
    still opens the lantern; the hint bar sits on --ln-x on its own, so "panels hidden" still shows in this spot */
 #lantern-pill.unpinned, #lantern-pill.quiet { display: none; }
-#lantern-pill .lp-glyph { display: flex; color: var(--brand); }
+#lantern-pill .lp-glyph { display: flex; align-items: center; justify-content: center; color: var(--icon); }
+#lantern-pill:hover .lp-glyph { color: var(--fg); }
 #lantern-pill .lp-text q { color: var(--brand); quotes: '‘' '’'; }
 #lantern-pill .lp-text kbd { margin-right: 2px; }
 #lantern-pill kbd, #lantern kbd, #hintbar kbd {
@@ -1111,14 +1210,39 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: vis
   box-shadow: inset 0 0 0 1px var(--edge), inset 0 -1px 0 rgb(255 255 255 / .04);
   font: 400 var(--fs-xs)/1 var(--font-code); color: var(--dim);
 }
-/* first visit: the lit line (the mockup's glow) */
+/* 3-state settling lantern (HUD polish):
+   1. expanded (first 60 s unseen): glowing pill with live keybindings
+   2. glow (after 60 s until first click): compact icon-only lantern, still glowing
+   3. neutral (after first click): round translucent dock-like bubble, outline + glyph in inactive-icon color at rest, lighting up on hover/focus */
+#lantern-pill.settled { width: 36px; height: 36px; padding: 0; gap: 0; box-sizing: border-box; }
+#lantern-pill.settled:not(.fresh):not(.glow) {
+  background: var(--panel); backdrop-filter: blur(16px) saturate(1.15); -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border: 1px solid color-mix(in srgb, var(--icon) 45%, transparent);
+  box-shadow: 0 1px 5px rgb(0 0 0 / .28);
+  border-radius: 999px;
+}
+#lantern-pill.settled:not(.fresh):not(.glow) .lp-glyph { color: var(--icon); opacity: .8; }
+#lantern-pill.settled:not(.fresh):not(.glow):hover,
+#lantern-pill.settled:not(.fresh):not(.glow):focus-visible {
+  background: color-mix(in srgb, white 7%, var(--panel));
+  border-color: var(--fg);
+  color: var(--fg);
+}
+#lantern-pill.settled:not(.fresh):not(.glow):hover .lp-glyph,
+#lantern-pill.settled:not(.fresh):not(.glow):focus-visible .lp-glyph { color: var(--fg); opacity: 1; }
 #lantern-pill.fresh {
-  height: 44px; gap: 10px; padding: 0 8px 0 16px; font-size: var(--fs); color: #c6d6d0;
+  height: 40px; gap: 10px; padding: 0 14px; font-size: var(--fs-sm); color: #c6d6d0;
   background: rgb(var(--panel-rgb) / .78); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .08), 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent),
     0 0 22px color-mix(in srgb, var(--brand) 16%, transparent), 0 0 60px color-mix(in srgb, var(--brand) 7%, transparent);
 }
-#lantern-pill.fresh .lp-glyph { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--brand) 55%, transparent)); }
+#lantern-pill.fresh .lp-glyph, #lantern-pill.glow .lp-glyph { color: var(--brand); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--brand) 55%, transparent)); }
+#lantern-pill.glow {
+  background: rgb(var(--panel-rgb) / .78); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .08), 0 0 0 1px color-mix(in srgb, var(--brand) 36%, transparent),
+    0 0 18px color-mix(in srgb, var(--brand) 22%, transparent), 0 0 42px color-mix(in srgb, var(--brand) 10%, transparent);
+}
+@media (prefers-reduced-motion: reduce) { #lantern-pill { transition: none; } }
 
 #lantern {
   position: fixed; bottom: var(--ln-b, 24px); left: var(--ln-px, var(--ln-x, 50%)); transform: translateX(-50%); z-index: 38;
@@ -1164,7 +1288,7 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: vis
 /* a phone: the keyboard owns the bottom, so the line opens at the TOP and the resting
    line is a glyph in the top-right corner (the world panel no longer lives there by default) */
 @media (max-width: 600px) {
-  #lantern-pill, #lantern-pill.fresh { top: 10px; bottom: auto; left: auto; right: 10px; transform: none; height: 36px; padding: 0 10px; }
+  #lantern-pill, #lantern-pill.fresh, #lantern-pill.glow, #lantern-pill.settled { top: 10px; bottom: auto; left: auto; right: 10px; transform: none; width: 36px; height: 36px; padding: 0; }
   #lantern-pill .lp-text, #lantern-pill kbd { display: none; }
   #lantern { top: 52px; bottom: auto; left: 50%; max-height: calc(100vh - 64px); }
   #lantern .ln-foot { display: none; }
@@ -1175,9 +1299,10 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: vis
 /* dock: one row of toggles so a closed frame is never lost */
 #dock {
   /* hotbar: ∃ + window glyphs, ONE movable unit. Grip appears only while
-     arranging, at the bottom. */
-  position: fixed; top: 10px; left: 10px; z-index: 27;
-  display: flex; flex-direction: column; gap: 2px; padding: 4px; align-items: center;
+     arranging, at the bottom. Flush top-left by default so play and builder
+     mode share the exact same corner pixel. */
+  position: fixed; top: 0; left: 0; z-index: 27;
+  display: flex; flex-direction: column; gap: 2px; padding: 3px 4px; align-items: center;
 }
 #dock .dock-grip {
   height: 14px; width: 100%; cursor: grab; display: none; place-items: center;
@@ -1226,20 +1351,35 @@ body.arranging #dock .dock-grip { display: grid; }
 #dock button.on::before {
   content: ''; position: absolute; border-radius: 2px;
   background: var(--brand); opacity: .9;
-  /* default (rail welded left / floating top-left): bar on the RIGHT edge */
-  top: 7px; bottom: 7px; right: -3px; width: 1.5px;   /* a smidge thinner than 2 (live, 09-04) */
+  /* default (rail welded left / floating top-left): 2px bar on the RIGHT edge */
+  top: 7px; bottom: 7px; right: -3px; width: 2px;
 }
 #dock[data-edge="right"]  button.on::before { right: auto; left: -3px; }
-#dock[data-edge="top"]    button.on::before { top: auto; right: 7px; left: 7px; bottom: -3px; width: auto; height: 1.5px; }
-#dock[data-edge="bottom"] button.on::before { bottom: auto; right: 7px; left: 7px; top: -3px; width: auto; height: 1.5px; }
+#dock[data-edge="top"]    button.on::before { top: auto; right: 7px; left: 7px; bottom: -3px; width: auto; height: 2px; }
+#dock[data-edge="bottom"] button.on::before { bottom: auto; right: 7px; left: 7px; top: -3px; width: auto; height: 2px; }
 #dock button.on:hover {
   color: color-mix(in srgb, var(--brand) 45%, white);
   background: color-mix(in srgb, var(--brand) 10%, var(--hov));
 }
-/* two weights per button: line at rest, fill when on (live, 09-04) */
+/* two weights per button: line at rest, fill when on (live, 09-04) — Build wrench follows the same rule (filled = active). */
 #dock button:not(.dock-grip) svg.ico-line + svg { display: none; }
 #dock button:not(.dock-grip).on svg.ico-line { display: none; }
 #dock button:not(.dock-grip).on svg.ico-line + svg { display: inline; }
+/* Build mode sits at the bottom bookend of the dock (opposite ∃ at top), set apart by a 1px hairline divider (no play-mode box). */
+#dock button[data-toggles="edit"] {
+  position: relative;
+  margin-top: 11px;
+}
+#dock button[data-toggles="edit"]::after {
+  content: ''; position: absolute; left: 5px; right: 5px; top: -6px;
+  height: 1px; background: var(--edge); pointer-events: none;
+}
+#dock.horizontal button[data-toggles="edit"] { margin-top: 0; margin-left: 11px; }
+#dock.horizontal button[data-toggles="edit"]::after {
+  left: -6px; right: auto; top: 5px; bottom: 5px; width: 1px; height: auto;
+}
+#dock button[data-toggles="edit"].on { color: var(--attn); }
+#dock button[data-toggles="edit"].on::before { background: var(--attn); }
 #dock button[hidden] { display: none; }
 /* keybtn: buttons that mirror physical KEYS read as key-caps — a darker well,
    no outline (the doctrine: visible boxes only for key-mirrors and committal actions) */
@@ -1248,9 +1388,13 @@ button.keybtn:hover { background: color-mix(in srgb, var(--well) 60%, var(--hov)
 button.keybtn:active { box-shadow: inset 0 1px 3px rgb(0 0 0 / .6); }
 /* the rail WELDS to its edge — it is part of the window frame, not a floating card */
 #dock[data-edge="left"]   { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none; }
+#dock[data-edge="left"][data-corner="1"] { border-top-right-radius: 0; border-top: none; }
 #dock[data-edge="right"]  { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
+#dock[data-edge="right"][data-corner="1"] { border-top-left-radius: 0; border-top: none; }
 #dock[data-edge="top"]    { border-top-left-radius: 0; border-top-right-radius: 0; border-top: none; }
+#dock[data-edge="top"][data-corner="1"] { border-bottom-left-radius: 0; border-left: none; }
 #dock[data-edge="bottom"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: none; }
+#dock[data-edge="bottom"][data-corner="1"] { border-top-left-radius: 0; border-left: none; }
 #dock.horizontal { flex-direction: row; }
 /* height:100% cannot resolve here — #dock sets `align-items: center`, so the
    grip never stretches and there is no definite height to percentage against.
@@ -1417,21 +1561,22 @@ body.photo #hudstatus, body.photo #stpop, body.photo #platecard { display: none 
    "reduced detail", "graphics reset". Amber = a caveat, red = a failure. statuschips.js writes left/top; the strip runs
    along the ∃'s row on a vertical rail and down (up) its column on a horizontal one. z 45: the glyphs' own layer —
    over frames (≤25), the rail (27) and the ∃ menu (40, which opens clear of it), under hints/toasts (60). */
-#hudstatus { position: fixed; z-index: 45; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }   /* wraps when the row runs out (statuschips.js sets max-width to the room) */
+#hudstatus { position: fixed; z-index: 45; display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; overflow: hidden; }
 #hudstatus[hidden] { display: none; }
 #hudstatus[data-edge="right"] { flex-direction: row-reverse; }
 #hudstatus[data-edge="top"] { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; }
 #hudstatus[data-edge="bottom"] { flex-direction: column-reverse; flex-wrap: nowrap; align-items: flex-start; }
 .stchip {
   --c: var(--attn);
-  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 9px; border-radius: 999px;
-  font: var(--fs-xs) var(--font); letter-spacing: .01em; color: var(--c); white-space: nowrap; cursor: pointer;
-  background: var(--chip); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; min-width: 0; padding: 0 8px 0 9px; border-radius: var(--r-pill);
+  font: var(--fs-xs)/1 var(--font); letter-spacing: .01em; color: color-mix(in srgb, var(--c) 76%, var(--dim)); white-space: nowrap; cursor: pointer;
+  background: rgb(var(--panel-rgb) / .68); border: 1px solid color-mix(in srgb, var(--c) 24%, var(--edge));
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
-.stchip[data-level="err"] { --c: var(--err); }
-.stchip svg { opacity: .75; flex: none; }
-.stchip:hover, .stchip[aria-expanded="true"] { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, var(--chip)); }
+.stchip .st-label { display: block; min-width: 0; line-height: 1; overflow: hidden; text-overflow: ellipsis; }
+.stchip[data-level="err"] { --c: var(--err); color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
+.stchip svg { opacity: .65; flex: none; display: block; }
+.stchip:hover, .stchip[aria-expanded="true"] { color: var(--c); border-color: color-mix(in srgb, var(--c) 65%, transparent); background: color-mix(in srgb, var(--c) 10%, var(--chip)); }
 .stchip:hover svg, .stchip[aria-expanded="true"] svg { opacity: 1; }
 #stpop {
   --c: var(--attn);
@@ -1444,6 +1589,8 @@ body.photo #hudstatus, body.photo #stpop, body.photo #platecard { display: none 
 #stpop[data-level="err"] { --c: var(--err); }
 #stpop b { color: var(--c); font-weight: 600; }
 #stpop p { margin: 0; color: var(--dim); }
+#stpop .st-list { margin: 0; padding-left: 16px; color: var(--dim); display: flex; flex-direction: column; gap: 3px; }
+#stpop .st-list li { margin: 0; }
 #stpop .st-btns { display: flex; gap: 6px; margin-top: 4px; }
 #stpop .st-btns button { padding: 4px 10px; font-size: var(--fs-xs); }
 /* THE PRE-VR MIC STEP (vrmic.js): the door's grammar at a third of its size — title chip, a sentence, one outlined action.
@@ -1730,27 +1877,27 @@ body.touch #touch { display: block; }
    client/lib/edit/theme.js (the VR painter imports it). Change both; test/client/edittheme-test.ts fails if they differ.
    Scoped to the edit workspace / edit frames only — the HUD outside build mode never sees them. */
 body.edit-workspace, .frame.edit {
-  --e-bg0: #161618; --e-bg1: #1e1e21; --e-bg2: #26262a; --e-well: #121214; --e-line: #2f2f35;
-  --e-hover: #2c2c31; --e-press: #36363c; --e-text: #d8d8dc; --e-dim: #8e8e96; --e-faint: #5e5e66;
-  --e-accent: #4d8ae0; --e-accent-bg: rgba(77,138,224,.18);
+  --e-bg0: #141818; --e-bg1: #1b2020; --e-bg2: #232929; --e-well: #101414; --e-line: #2c3434;
+  --e-hover: #283030; --e-press: #313a3a; --e-text: #dce3e2; --e-dim: #8f9a99; --e-faint: #5d6767;
+  --e-accent: #76d4b7; --e-accent-bg: rgba(118,212,183,.18);
   --e-x: #e06a62; --e-y: #82c45e; --e-z: #5f95e8; --e-danger: #e07a72; --e-driven: #c9a24a;
   --e-driven-edge: rgba(201,162,74,.45); --e-mine: #b08ad8;
 }
-/* Flat gray in build mode, every panel (R, 10-04: "flat gray is better for an editor — colors can't clash"). --panel
-   must be RE-DECLARED here: a custom property resolves its var()s where it is declared, so :root's --panel stays
-   baked teal however --panel-rgb is overridden below it — which is why docked chat/Inspector frames kept the tint. */
-body.edit-workspace { --panel-rgb: 30 30 33; --panel: rgb(var(--panel-rgb) / var(--panel-a)); }
+/* Play & Build = siblings, not twins: cool neutral slate (Play teal drained to ~5% chroma so scene colors stay true),
+   shared type/radii/mint accent, and a thin amber edge on the Build bar signaling edit mode. */
+body.edit-workspace { --panel-rgb: 27 32 32; --panel: rgb(var(--panel-rgb) / var(--panel-a)); }
 /* the house tokens, re-pointed INSIDE edit frames, so the shared renderers (edit/fieldpanels.js) and the
    frame chrome are reused untouched */
 .frame.edit, body.edit-workspace .frame.docked {
-  --panel-rgb: 30 30 33; --panel-a: .98;
-  --well: var(--e-well); --edge: var(--e-line); --edge-hi: #4a4a52;
-  --brand: #d2d2d6; --brand-deep: #9a9aa0; --ink-on-brand: #141416;
-  --fg: var(--e-text); --dim: var(--e-dim); --hov: var(--e-hover); --act: var(--e-press);
-  --r: 6px; font: 400 12px/1.35 var(--font); font-variant-numeric: tabular-nums; color: var(--e-text);
+  --panel-rgb: 27 32 32; --panel-a: .98;
+  --well: var(--e-well); --edge: var(--e-line); --edge-hi: #424e4e;
+  --brand: var(--e-accent); --brand-deep: #5ca891; --ink-on-brand: #0f2024;
+  --fg: var(--e-text); --val: #eef4f3; --dim: var(--e-dim); --hov: var(--e-hover); --act: var(--e-press);
+  --r: var(--r-md); font: var(--fw-norm) var(--fs-sm)/1.35 var(--font); font-variant-numeric: tabular-nums; color: var(--e-text);
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-.frame.edit::after, body.edit-workspace .frame.docked::after { box-shadow: inset 0 0 0 1px var(--e-line); }   /* a plain edge, not the HUD's gleam */
+.frame.edit::after { box-shadow: inset 0 0 0 1px var(--e-line); }   /* a plain edge, not the HUD's gleam */
+body.edit-workspace .frame.docked::after { box-shadow: none; }   /* docked columns own the single 1px seam — never double up borders */
 .frame.edit:not(.docked) { border-radius: 6px; }
 /* editor frames wear their names (the house hides frame heads outside
    arrangement mode — index.html .frame .fr-head — because the dock rail IS
@@ -1815,21 +1962,60 @@ body.edit-workspace .frame.docked input[type=text], body.edit-workspace .frame.d
 .frame.edit .sp-bump { width: 20px; height: 20px; padding: 0; background: none; color: var(--e-dim); border-radius: 2px; text-align: center; line-height: 20px; }
 .frame.edit .sp-bump:hover { background: var(--e-hover); color: var(--e-text); }
 .frame.edit .sp-vec { gap: 4px; }
-/* checkbox: never the native control (it rasterises differently on a VR quad) */
+/* checkbox: secondary outlined style (dark well, mint outline, mint check — calm when stacked in Hierarchy/Inspector) */
 .frame.edit input[type=checkbox], .edit-selbar input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0; flex: none;
-  background: var(--e-well); border: 1px solid #4a4a52; border-radius: 3px; cursor: pointer; }
-.frame.edit input[type=checkbox]:checked, .edit-selbar input[type=checkbox]:checked { background: var(--e-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
-.frame.edit input[type=checkbox]:focus-visible, .edit-selbar input[type=checkbox]:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(77 138 224 / .35); }
+  background: var(--e-well); border: 1px solid #424e4e; border-radius: 3px; cursor: pointer; }
+.frame.edit input[type=checkbox]:checked, .edit-selbar input[type=checkbox]:checked { background: var(--e-well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2376d4b7' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
+.frame.edit input[type=checkbox]:focus-visible, .edit-selbar input[type=checkbox]:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(118 212 183 / .35); }
 .frame.edit input[type=checkbox]:disabled { opacity: .45; cursor: not-allowed; }
-.frame.edit input[type=checkbox]:indeterminate, .edit-selbar input[type=checkbox]:indeterminate { background: var(--e-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
+.frame.edit input[type=checkbox]:indeterminate, .edit-selbar input[type=checkbox]:indeterminate { background: var(--e-well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2376d4b7' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
 /* select: a field with a chevron */
 .frame.edit .sp-enum { appearance: none; -webkit-appearance: none; padding-right: 22px; min-width: 96px;
   background: var(--e-well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e96' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 6px center / 12px no-repeat; }
 .frame.edit .sp-color { width: 40px; height: 22px; border: 1px solid var(--e-line); border-radius: 3px; padding: 2px; background-clip: content-box; }
-.frame.edit .sp-pick-cell.on { outline-color: var(--e-accent, #5fa8ff); }
+.frame.edit .sp-pick-cell.on { outline-color: var(--e-accent, #76d4b7); }
 /* button — default: press fill, text colour, radius 3, 24px. quiet: no fill, dim, hover fill. danger: quiet + danger */
 .frame.edit .sp-btn { background: var(--e-press); color: var(--e-text); border: none; border-radius: 3px; height: 24px; padding: 0 10px; font: 500 12px var(--font); box-shadow: none; }
 .frame.edit .sp-btn:hover { background: var(--e-press); filter: brightness(1.18); }
+/* Add Component… / Add Script…: secondary outlined style (dark well, mint border, mint text/icon; solid mint reserved for primary actions) */
+.frame.edit .sp-row.sp-add { margin-top: 10px; }
+.frame.edit .sp-row.sp-add .sp-btn, .frame.edit .sp-row.sp-add > button {
+  background: var(--e-well);
+  border: 1px solid color-mix(in srgb, var(--e-accent) 62%, transparent);
+  color: var(--e-accent);
+  font-weight: 600;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+.frame.edit .sp-row.sp-add .sp-btn svg, .frame.edit .sp-row.sp-add > button svg { color: var(--e-accent); }
+.frame.edit .sp-row.sp-add .sp-btn:hover, .frame.edit .sp-row.sp-add > button:hover {
+  background: color-mix(in srgb, var(--e-accent) 14%, var(--e-well));
+  border-color: var(--e-accent);
+  filter: none;
+}
+/* Attached Inspector components sit in distinct rounded cards/pills visually separated from the flush Transform section (no drag reordering) */
+.frame.edit .sp-card {
+  margin: 6px 0; border-radius: 8px; overflow: hidden;
+  background: var(--e-bg2); border: 1px solid var(--e-line);
+}
+.frame.edit .sp-card > .sp-f-group.sp-row { margin: 0; }
+.frame.edit .sp-card > .sp-f-group .sp-group {
+  height: 28px; background: transparent; border: none; padding: 0 10px;
+}
+.frame.edit .sp-card.open > .sp-f-group .sp-group {
+  border-bottom: 1px solid var(--e-line);
+}
+.frame.edit .sp-card-body {
+  background: var(--e-bg1); padding: 6px 8px; display: flex; flex-direction: column; gap: 2px;
+}
+.frame.edit .sp-card-body:empty { display: none; }
+.frame.edit .sp-f-btn.sp-row.sp-history { display: flex; margin: 10px 0 4px; }
+.frame.edit .sp-f-btn.sp-row.sp-history .sp-btn {
+  width: 100%; height: auto; min-height: 26px; padding: 5px 10px;
+  line-height: 1.35; white-space: normal; text-align: left;
+  background: var(--e-bg0); border: 1px solid var(--e-line); color: var(--e-dim);
+}
+.frame.edit .sp-f-btn.sp-row.sp-history .sp-btn:hover { color: var(--e-text); background: var(--e-hover); filter: none; }
 .frame.edit .sp-btn.danger, .frame.edit .sp-mini.danger { background: none; color: var(--e-danger); box-shadow: none; filter: none; }
 .frame.edit .sp-btn.danger:hover, .frame.edit .sp-mini.danger:hover { background: rgb(224 122 114 / .12); }
 .frame.edit .sp-mini, .frame.edit .sp-json-tog, .frame.edit .sp-revert, .frame.edit .sp-disc { background: none; border: none; box-shadow: none; color: var(--e-dim); border-radius: 3px; }
@@ -1907,7 +2093,7 @@ body.edit-workspace [data-frame="actions"] { display: none !important; }
 .sp-json-err { color: #e59a9a; font-size: 11px; min-height: 0; }
 .sp-json-err:empty { display: none; }
 .sp-f-json .sp-label:empty { display: none; }
-.sp-revert { flex: none; width: 18px; height: 18px; padding: 0; margin-left: 2px; background: none; border: none; color: var(--dim); font-size: 13px; line-height: 1; cursor: pointer; border-radius: 3px; }
+.sp-revert { flex: none; width: 24px; height: 24px; padding: 0; margin-left: 2px; background: none; border: none; color: var(--dim); font-size: 13px; line-height: 1; display: grid; place-items: center; cursor: pointer; border-radius: 3px; }
 .sp-revert:hover { color: var(--fg); background: rgb(255 255 255 / .08); }
 .sp-revert[hidden] { display: none; }
 .sp-rename { flex: 1 1 auto; min-width: 0; font: inherit; font-weight: 500; background: var(--well); color: var(--fg); border: 1px solid var(--edge-hi); border-radius: 3px; padding: 1px 4px; }
@@ -1932,11 +2118,11 @@ body.edit-workspace [data-frame="console"] { z-index: 30 !important; }   /* over
 .edit-strip, .edit-col, .edit-split { position: fixed; z-index: 26; }
 /* leaving build mode sets [hidden] on these; their own display rules (flex) outrank the UA's [hidden],
    so without this the bar, rail and columns stayed PAINTED after the mode ended (found 09-30) */
-:is(.edit-strip, .edit-col, .edit-split, .edit-menus, .edit-btn, .edit-tool, .edit-tab, .edit-tabs)[hidden] { display: none !important; }
-.edit-strip { z-index: 27; background: #1c1c1e; border: 1px solid rgb(255 255 255 / .08); box-sizing: border-box; }
-.edit-top { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-top: none; border-right: none; }
-.edit-tools { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-left: none; border-radius: 0 6px 6px 0; }
-.edit-tool { width: 36px; height: 34px; padding: 0; font-size: 17px; line-height: 1; background: none; border: none; color: #b8b8bd; border-radius: 6px; cursor: pointer; }
+:is(.edit-strip, .edit-col, .edit-split, .edit-menus, .edit-btn, .edit-tool, .edit-tab, .edit-tabs, .edit-viewbtns, .build-mode-label)[hidden] { display: none !important; }
+.edit-strip { z-index: 27; background: #1c1c1e; border: none; box-sizing: border-box; }
+.edit-top { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--e-line); }
+.edit-tools { display: flex; flex-direction: column; gap: 2px; padding: 4px; align-items: center; border-right: 1px solid var(--e-line); border-radius: 0; }
+.edit-tool { width: 34px; height: 34px; padding: 0; font-size: 17px; line-height: 1; background: none; border: none; color: #b8b8bd; border-radius: 6px; cursor: pointer; }
 .edit-tool:hover { background: rgb(255 255 255 / .07); color: #f0f0f2; }
 .edit-tool:disabled { opacity: .35; cursor: not-allowed; }
 .edit-tool { position: relative; }
@@ -1953,16 +2139,24 @@ body.edit-workspace [data-frame="console"] { z-index: 30 !important; }   /* over
    while one is open the bar rises over them, and the dock (the ∃ that sits on the bar, normally 28) with it */
 .edit-strip:has(.edit-menu-pop:not([hidden])) { z-index: 44; }
 body.edit-workspace:has(.edit-menu-pop:not([hidden])) #dock { z-index: 45; }
-.edit-menu-item { display: flex; justify-content: space-between; gap: 18px; width: 100%; text-align: left; background: none; border: none;
-  color: #e4e4e8; font: 12.5px var(--font); padding: 5px 9px; border-radius: 4px; cursor: pointer; }
-.edit-menu-item:hover { background: rgb(255 255 255 / .09); }
+.edit-menu-item { display: flex; justify-content: space-between; align-items: center; gap: 18px; width: 100%; text-align: left; background: none; border: none;
+  color: #e4e4e8; font: 12.5px var(--font); padding: 5px 9px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.edit-menu-item:hover, .edit-menu-item.sub-open { background: rgb(255 255 255 / .09); }
 .edit-menu-item kbd { color: #8e8e94; font: 11px var(--font-code); }
+.edit-menu-sub { position: relative; }
+.edit-menu-sub > .edit-menu-item .edit-sub-arrow { color: var(--e-dim, #8e8e94); font-size: 11px; margin-left: auto; }
+.edit-submenu-pop { position: absolute; top: -5px; left: calc(100% + 2px); min-width: 176px; max-height: 70vh; overflow-y: auto; padding: 4px; z-index: 42;
+  background: var(--e-bg1, #232326); border: 1px solid var(--e-line, rgb(255 255 255 / .12)); border-radius: 4px; box-shadow: 0 8px 24px rgb(0 0 0 / .45);
+  display: flex; flex-direction: column; }
+.edit-submenu-pop[hidden] { display: none; }
+.edit-submenu-pop.flip-left { left: auto; right: calc(100% + 2px); }
 .build-mode-label { margin-left: auto; margin-right: 10px; color: #8e8e94; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .edit-ro-leave { margin-left: auto; }
-.edit-col { display: flex; flex-direction: column; gap: 0; background: #151517; border-left: 1px solid rgb(255 255 255 / .06); border-right: 1px solid rgb(255 255 255 / .06); box-sizing: border-box; overflow: hidden; }
+.edit-col { display: flex; flex-direction: column; gap: 0; background: #151517; border: none; box-sizing: border-box; overflow: hidden; }
 .edit-split { background: transparent; z-index: 29; }
 .edit-split-v { width: 6px; cursor: ew-resize; }
-.edit-split-h { height: 6px; cursor: ns-resize; flex: 0 0 6px; position: relative; }
+.edit-split-h { height: 1px; cursor: ns-resize; flex: 0 0 1px; position: relative; background: var(--e-line); overflow: visible; }
+.edit-split-h::before { content: ''; position: absolute; left: 0; right: 0; top: -3px; bottom: -3px; cursor: ns-resize; }
 .edit-split:hover { background: rgb(255 255 255 / .12); }
 /* a docked frame: the column lays it out; the floating geometry paint() writes is ignored */
 .frame.docked { position: relative !important; left: auto !important; top: auto !important; width: auto !important;
@@ -1974,6 +2168,7 @@ body.edit-workspace .frame.docked { --panel-a: 1; }
 /* the WHOLE dock stays in builder mode (R 10-04: "keep the full dock in build mode"): ∃ (its mic / ear / goggles stay
    beside it in the bar, R 10-04), the panel buttons, the wrench, then the tools. What doesn't fit is hidden (edit/layout.js fitDock: ⋯ folds the panel buttons, HUD Panels ▾ lists the hidden ones), never a tool. */
 body.edit-workspace #dock { flex-direction: column !important; }
+body.edit-workspace #dock button.on::before { top: 7px; bottom: 7px; right: -3px; left: auto; width: 2px; height: auto; }
 body.edit-workspace #dock button.edit-overflow { display: none !important; }
 /* the viewport bar: floats on the view's top-left corner, the edit chrome's own tokens */
 .edit-viewbar { position: fixed; z-index: 29; display: flex; align-items: center; gap: 4px; padding: 3px 5px; border-radius: 6px;
@@ -1993,8 +2188,12 @@ body.edit-workspace #dock button.edit-overflow { display: none !important; }
 .frame.edit .sp-row.sp-enabled .sp-label { display: none; }
 .frame.edit .sp-row.sp-enabled input[type="checkbox"] { width: 15px; height: 15px; margin: 4px 3px 0 2px; accent-color: var(--e-accent); cursor: pointer; }
 .frame.edit .sp-row.sp-title .sp-info { font-size: 15px; font-weight: 600; padding-left: 2px; }
+.frame.edit .sp-row.sp-title-ro { width: calc(100% - 120px); }
+.frame.edit .sp-row.sp-title-ro .sp-info { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.3; }
+.frame.edit .sp-row.sp-wrap { align-items: flex-start; }
+.frame.edit .sp-row.sp-wrap .sp-info { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.35; }
 .frame.edit .sp-group .sp-group-sub { color: var(--e-dim); font-weight: 400; opacity: 0.8; }   /* 'Transform · 12 m away' (R 10-17 20:34) */
-.frame.edit .sp-row.sp-title:has(+ .sp-handle) { width: calc(100% - 78px - 110px); }   /* the dim #handle after the name (R 10-17 20:30) */
+.frame.edit .sp-row.sp-title:not(.sp-title-ro):has(+ .sp-handle) { width: calc(100% - 78px - 110px); }   /* the dim #handle after the name (R 10-17 20:30) */
 .frame.edit .sp-row.sp-iconbtn.sp-handle .sp-btn { width: auto; max-width: 110px; padding: 0 3px; font: 11px ui-monospace, monospace; color: var(--e-dim); opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 24px; }
 .frame.edit .sp-row.sp-title:has(+ .sp-handle + .sp-more) { width: calc(100% - 110px - 86px); }   /* several selected: no ☑ / eye / padlock, '+ N more' after the #handle (R 10-17 20:39) */
 .frame.edit .sp-row.sp-more .sp-label { display: none; }
@@ -2038,7 +2237,7 @@ body.edit-workspace #dock .dock-more.on { color: var(--e-accent, var(--brand)); 
    wrench under it at the head of the rail. Above the bar (27) so the ∃ is never under it. The mic /
    ear / goggles are NOT moved here: mictoggle.placeMic folds them to the ∃'s right exactly as it does
    on the HUD, and edit/layout.js's spacer (fitSeat) starts the menus after them. */
-body.edit-workspace #dock { top: -1px !important; left: 3px !important; gap: 2px; z-index: 28;   /* the normal dock's gap: 8 px read "exploded" next to it (R 10-11 14:41: 42 px pitch against 36) */
+body.edit-workspace #dock { top: 0 !important; left: 0 !important; gap: 2px; padding: 3px 4px; z-index: 28;   /* matches play mode's default top-left corner pixel-for-pixel so ∃, mic, ear and visor stay still */
   background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }   /* no HUD-tinted card behind the ∃ and the wrench: the bar and the rail ARE its ground */
 /* …grey-on-grey when OFF: the glyphs read their inks off themselves (mictoggle tok), so re-pointing the off tokens on these
    three elements alone re-inks them for the bar and nowhere else. Live keeps the brand and hot the attention gold, as on
@@ -2050,13 +2249,18 @@ body.edit-workspace :is(#micbtn, #earbtn, #xrbtn):hover { background: var(--e-ho
 .edit-vbtn { width: 30px; height: 28px; padding: 0; font-size: 15px; line-height: 1; background: none; border: none; color: #b8b8bd; border-radius: 5px; cursor: pointer; }
 .edit-vbtn:hover { background: rgb(255 255 255 / .08); color: #fff; }
 .edit-seat { width: 40px; flex: none; align-self: center; height: 22px; box-sizing: border-box; border-right: 1px solid var(--e-line, #2f2f35); margin-right: 4px; }   /* the corner: ∃ + glyphs; width = fitSeat (edit/layout.js) */
-body.edit-workspace .edit-tools { z-index: 26; border-radius: 0; border-right: 1px solid rgb(255 255 255 / .08); background: #1a1a1c; }   /* under the dock (28): the rail is behind the wrench, never over it */
-/* the wrench carries the mode: an amber box, instead of a rim around the world */
-body.edit-workspace #dock button[data-toggles="edit"].on {
-  color: var(--attn); background: color-mix(in srgb, var(--attn) 16%, transparent);
-  box-shadow: inset 0 0 0 1.5px var(--attn); border-radius: 7px;
+body.edit-workspace .edit-tools { z-index: 26; border-radius: 0; border-right: 1px solid var(--e-line); background: var(--e-bg0); }   /* under the dock (28): the rail is behind the wrench, never over it */
+/* build-mode wrench keeps the same size as the dock wrench; filled icon + amber exit-sign box + 2px edge bar make leaving Build unmistakable */
+body.edit-workspace #dock.horizontal button[data-toggles="edit"] { margin-top: 11px; margin-left: 0; }
+body.edit-workspace #dock.horizontal button[data-toggles="edit"]::after {
+  left: 5px; right: 5px; top: -6px; bottom: auto; width: auto; height: 1px;
 }
-body.edit-workspace #dock button[data-toggles="edit"].on::before { display: none; }
+body.edit-workspace #dock button[data-toggles="edit"].on {
+  color: var(--attn);
+  background: color-mix(in srgb, var(--attn) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--attn) 65%, transparent);
+}
+body.edit-workspace #dock button[data-toggles="edit"].on::before { display: block; background: var(--attn); }
 /* a row's context menu (edit/fieldpanels.js contextMenu) */
 .sp-group.sp-flash { box-shadow: inset 0 0 0 1.5px var(--e-text, #ddd); transition: box-shadow .3s; }
 .sp-ctx { position: fixed; z-index: 45; min-width: 160px; padding: 4px; background: #232326; border: 1px solid rgb(255 255 255 / .12);
@@ -2083,9 +2287,11 @@ body.edit-workspace #trayzone { right: calc(var(--edit-right-w, 0px) + 10px); bo
 body.edit-workspace #hintbar { left: calc(var(--edit-left-edge, 0px) + (100vw - var(--edit-left-edge, 0px) - var(--edit-right-w, 0px)) / 2); }
 /* ---- build mode: the look, for the workspace's own chrome (DESIGN-SPEC 2026-09-30; tokens: the --e-* block above) */
 body.edit-workspace .edit-strip { background: var(--e-bg0); border-color: var(--e-line); }
-body.edit-workspace .edit-top { border-bottom: 1px solid var(--e-line); }
-body.edit-workspace .edit-col { background: var(--e-bg0); border-left-color: var(--e-line); border-right-color: var(--e-line); }
+body.edit-workspace .edit-col { background: var(--e-bg0); }
+body.edit-workspace .edit-left { border-right: 1px solid var(--e-line); }
+body.edit-workspace .edit-right { border-left: 1px solid var(--e-line); }
 body.edit-workspace .edit-split:hover { background: var(--e-line); }
+body.edit-workspace #dock button:focus-visible { outline: 1px solid var(--edge-hi); outline-offset: -1px; }
 /* tool rail: every glyph the same grey; active = press + an accent glyph; key hints faint in the corner */
 body.edit-workspace .edit-tools { background: var(--e-bg0); border-right: 1px solid var(--e-line); }
 .edit-tool { color: var(--e-dim); border-radius: 4px; display: grid; place-items: center; }
@@ -2108,11 +2314,12 @@ body.edit-workspace .edit-tools { background: var(--e-bg0); border-right: 1px so
 body.edit-workspace .sp-ctx-item.danger { color: var(--e-danger); }
 /* Hierarchy | Create: the left column's top pane is one panel with two pages. The tab strip stands in
    for the two frames' title bars (28 px, bg0, like every editor frame head); the picked page shows. */
-.edit-tabs { display: flex; flex: 0 0 28px; height: 28px; box-sizing: border-box; background: var(--e-bg0); border-bottom: 1px solid var(--e-line); padding: 0 4px; gap: 0; }
-.edit-tab { background: none; border: none; border-radius: 0; height: 28px; padding: 0 12px; margin: 0; font: 600 12px var(--font); color: var(--e-dim); cursor: pointer;
+.edit-tabs { display: flex; flex: 0 0 28px; height: 28px; box-sizing: border-box; background: var(--e-bg0); border-bottom: 1px solid var(--e-line); padding: 0; gap: 0; }
+.edit-tab { background: none; border: none; border-left: 1px solid transparent; border-right: 1px solid transparent; border-radius: 0; height: 27px; padding: 0 12px; margin: 0; font: 600 12px var(--font); color: var(--e-dim); cursor: pointer;
   box-shadow: none; text-align: center; }
+.edit-tab:first-child { border-left: none; }
 .edit-tab:hover { color: var(--e-text); background: var(--e-hover); }
-.edit-tab.on { color: var(--e-text); background: var(--e-bg1); box-shadow: inset 0 -1px 0 var(--e-bg1); }
+.edit-tab.on { color: var(--e-text); background: var(--e-bg1); height: 28px; border-left-color: var(--e-line); border-right-color: var(--e-line); box-shadow: none; }
 .edit-tab:active { transform: none; }
 .edit-left > :is([data-frame="hierarchy"], [data-frame="build"]) > .fr-head { display: none !important; }
 .edit-left[data-tab="hierarchy"] > [data-frame="build"], .edit-left[data-tab="build"] > [data-frame="hierarchy"] { display: none !important; }
@@ -2374,12 +2581,54 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     };
     globalThis.__ewIsMobile = isMobile;   // test seam
 
+    const TRIP_STALE_MS = 15_000;
+    const TRIP_EXPIRE_MS = 600_000;
+    const TRIP_BEAT_MS = 3_000;
+    const tabId = (() => {
+      try {
+        let id = sessionStorage.getItem('ew-tab-id');
+        if (!id) { id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; sessionStorage.setItem('ew-tab-id', id); }
+        return id;
+      } catch { return ''; }
+    })();
+    const parseTrip = (raw) => {
+      if (raw == null) return null;
+      const s = String(raw);
+      const i = s.indexOf(':');
+      const tab = i >= 0 ? s.slice(0, i) : '';
+      const ts = Number(i >= 0 ? s.slice(i + 1) : s);
+      return Number.isFinite(ts) && ts > 0 ? { tab, ts } : null;
+    };
+    const tripIsCrash = (raw, now = Date.now(), myTab = tabId) => {
+      const p = parseTrip(raw);
+      if (!p) return false;
+      const age = now - p.ts;
+      if (age < 0 || age > TRIP_EXPIRE_MS) return false;
+      if (p.tab && myTab && p.tab === myTab) return true;
+      return age >= TRIP_STALE_MS;
+    };
+    const retryIsFresh = (raw, now = Date.now()) => {
+      const p = parseTrip(raw);
+      if (!p) return false;
+      const age = now - p.ts;
+      return age >= 0 && age <= TRIP_EXPIRE_MS;
+    };
+    globalThis.__ewTripIsCrash = tripIsCrash;   // test seam
+
     const params = new URLSearchParams(location.search);
+    const now = Date.now();
     let stored = null, lastBootDied = false, retried = false;
     try {
       stored = localStorage.getItem('ew-lite');
-      lastBootDied = localStorage.getItem(tripKey(params)) !== null;
-      retried = localStorage.getItem(retryKey(params)) !== null;
+      const rawTrip = localStorage.getItem(tripKey(params));
+      const rawRetry = localStorage.getItem(retryKey(params));
+      lastBootDied = tripIsCrash(rawTrip, now, tabId);
+      retried = retryIsFresh(rawRetry, now);
+      if (rawTrip != null && !lastBootDied) {
+        const p = parseTrip(rawTrip);
+        if (!p || now - p.ts > TRIP_EXPIRE_MS || now - p.ts < 0) localStorage.removeItem(tripKey(params));
+      }
+      if (rawRetry != null && !retried) localStorage.removeItem(retryKey(params));
     } catch { /* storage blocked (private window) — every signal below still applies */ }
 
     const { lite, why } = decideLite({
@@ -2404,22 +2653,37 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     // Arm the tripwire BEFORE a single engine byte is requested. boot.js disarms it once
     // the client has not only ARRIVED but gone quiet — deliberately not at finishBoot,
     // which fires when there is somewhere to stand and leaves the world's assets still
-    // streaming. The phone that prompted all this survives the arrival on the commons
-    // and dies during that tail, so a disarm at finishBoot would clear the flag moments
-    // before the very crash it exists to catch.
-    //
-    // PAGEHIDE listens from the moment the flag is written, not from arrival: closing or
-    // reloading a tab mid-load is a deliberate exit and must not trip the flag. An OOM kill
-    // or a hung renderer runs no handler, so those still count. A bfcache restore re-arms,
-    // unless boot.js has already disarmed for good.
-    //
-    // A RENDERER ARMS NOTHING. The tripwire can't demote it (rule 0), and its watchdog's kills
-    // would only leave a flag in the profile for whoever opens this world in it next.
+    // streaming. While armed, a 3 s heartbeat refreshes the timestamp so a second live tab
+    // never misreads this tab's active boot as a crash, and a stale flag from hours ago
+    // expires instead of tripping after a shutdown or reboot.
     const armKey = tripKey(params);
-    const arm = () => { try { localStorage.setItem(armKey, String(Date.now())); } catch { /* as above */ } };
+    const stamp = () => `${tabId}:${Date.now()}`;
+    let beat = null;
+    const stopBeat = () => { if (beat != null) { clearInterval(beat); beat = null; } };
+    const clearMine = () => {
+      stopBeat();
+      try {
+        const cur = localStorage.getItem(armKey);
+        if (!tabId || !cur || cur.startsWith(`${tabId}:`)) {
+          localStorage.removeItem(armKey);
+          localStorage.removeItem(retryKey(params));
+        }
+      } catch { /* as above */ }
+    };
+    globalThis.__ewTripDisarm = clearMine;
+    const arm = () => {
+      let ok = false;
+      try { localStorage.setItem(armKey, stamp()); ok = true; } catch { /* as above */ }
+      stopBeat();
+      if (!ok) return;
+      beat = setInterval(() => {
+        if (globalThis.__ewTripDisarmed) { stopBeat(); return; }
+        try { localStorage.setItem(armKey, stamp()); } catch { /* as above */ }
+      }, TRIP_BEAT_MS);
+    };
     if (!params.has('renderer')) {
       arm();
-      addEventListener('pagehide', () => { try { localStorage.removeItem(armKey); localStorage.removeItem(retryKey(params)); } catch { /* as above */ } });
+      addEventListener('pagehide', clearMine);
       addEventListener('pageshow', (e) => { if (e.persisted && !globalThis.__ewTripDisarmed) arm(); });
     }
 
@@ -2491,7 +2755,6 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 #platecard .pm-strip { margin: 4px 0 0; }
 #platecard[data-xr] .pc-btns { display: flex; }
 #platecard[data-xr] .pc-btns button[data-act="mention"] { display: none; }
-.rp-h { margin: 10px 0 4px; font-size: var(--fs-xs); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
 .rp-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--edge); }
 .rp-main { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); }
 .rp-sub { grid-column: 1; color: var(--dim); font-size: var(--fs-xs); overflow-wrap: anywhere; }
@@ -2504,24 +2767,21 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 .rp-filters { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
 .rp-filters .pm-chip { padding: 3px 9px; font-size: var(--fs-xs); }
 .rp-ended summary { cursor: pointer; color: var(--dim); font-size: var(--fs-xs); margin-top: 10px; }
-.rp-field { display: grid; grid-template-columns: 12em auto minmax(0, 1fr); align-items: center; gap: 4px 10px; margin: 6px 0; font-size: var(--fs-sm); }   /* the label, then its control beside it (R 10-10: inputs were pushed to the far edge) */
-.rp-field > input:not([type=checkbox]):not([type=number]) { grid-column: 2 / -1; width: 100%; box-sizing: border-box; min-width: 0; }   /* a text field runs to the edge; a number keeps its unit beside it */
-.rp-field > input[type=number], .rp-field > select { justify-self: start; max-width: 100%; }
-.rp-field > input[type=number] { width: 8em; box-sizing: border-box; }
-.rp-v3 input { width: 5em; box-sizing: border-box; }
-.rp-field.rp-wide { grid-template-columns: minmax(0, 1fr); }
-/* a dark checkbox, the panels' own ink (R 10-10: the browser's white one is "unconventional for the style") */
+.rp-box { display: flex; flex-direction: column; gap: 4px; }
+.rp-box .row.wide > .ctl { flex-wrap: wrap; }
+.rp-v3 input { width: 6.2em; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+/* ONE house checkbox rule across every menu and pane: secondary outlined style (dark well, mint outline, mint check — calm when stacked) */
 input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 15px; height: 15px; margin: 0; flex: none; vertical-align: middle; cursor: pointer;
-  border: 1px solid var(--edge-hi, #4a5a5a); border-radius: 3px; background: var(--well, #0b1414) center / 11px 11px no-repeat; }
-input[type=checkbox]:checked { background-color: var(--control, #6fd6b8); border-color: var(--control, #6fd6b8);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='%23061412' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  border: 1px solid color-mix(in srgb, var(--brand) 42%, transparent); border-radius: 4px; background: var(--well, #0b1414) center / 11px 11px no-repeat; }
+:where(input[type=checkbox]):hover:not(:disabled) { border-color: color-mix(in srgb, var(--brand) 78%, transparent); }
+input[type=checkbox]:checked { background-color: var(--well, #0b1414); border-color: var(--brand, #8fe8c8);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='%238fe8c8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 input[type=checkbox]:disabled { opacity: .45; cursor: default; }
 /* mixed (a multi-selection that differs, widgets.js sets .indeterminate): a dash, never read as unchecked */
-input[type=checkbox]:indeterminate { background-color: var(--control, #6fd6b8); border-color: var(--control, #6fd6b8);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' fill='none' stroke='%23061412' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
+input[type=checkbox]:indeterminate { background-color: var(--well, #0b1414); border-color: var(--brand, #8fe8c8);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' fill='none' stroke='%238fe8c8' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
 input[type=checkbox]:focus-visible { outline: 1px solid var(--edge-hi); outline-offset: 1px; }
-.rp-field textarea { width: 100%; box-sizing: border-box; }
-.rp-v3 { display: inline-flex; gap: 4px; } .rp-v3 input { width: 4.5em; }
+.rp-v3 { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .rp-ro { color: var(--dim); font-size: var(--fs-xs); font-style: italic; margin: 8px 0 0; }
 .rp-warn { color: var(--attn); font-size: var(--fs-sm); margin: 6px 0; }
 .rp-gridwrap { overflow-x: auto; }

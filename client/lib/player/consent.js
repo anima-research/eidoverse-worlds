@@ -1,5 +1,5 @@
 import { GATES, DEFAULT_GATES, DEFAULT_SPACE_M, MAX_SPACE_M, CONSENT_SHAPE } from '../../../shared/protocol/consent.js';
-export { GATES, DEFAULT_SPACE_M, MAX_SPACE_M };
+export { GATES, DEFAULT_GATES, DEFAULT_SPACE_M, MAX_SPACE_M };
 export const GATE_WORDS = {
   move: { label: 'Allow being moved', tip: 'Whether other people may move your body: shove or knock you over (a /boom blast too), drag you, carry you, or sit you down on something. On by default, unless this world sets its own default.' },
   touch: { label: 'Allow being posed and touched', tip: 'Whether other people may put their hands on you (anywhere, intimate places included), reach into your personal space, or pose your body. Off by default, unless this world sets its own default.' },
@@ -60,8 +60,10 @@ let world = '';
 /** the world this page syncs with (its authority's lists are the ones shown and sent to) */
 export function useWorld(name) { world = String(name ?? ''); }
 
-let heldGates = null, heldOff = {}, heldSpace = undefined;
+let heldGates = null, heldOff = {}, heldSpace = undefined, worldGatesDefault = {};
 const openedHere = (g) => current.opened?.[g] === world;
+/** The effective default for a gate in this world (the world's body-default if set, else built-in DEFAULT_GATES). */
+export const gateDefault = (g) => (typeof worldGatesDefault[g] === 'boolean' ? worldGatesDefault[g] : DEFAULT_GATES[g]);
 /** a gate as it shows, the one in force: what I chose, else what the authority last read (the table's, else the world's), else the built-in */
 export const gate = (g) => (current[g] === true && heldOff[g] && !openedHere(g) ? false : (current[g] ?? heldGates?.[g] ?? DEFAULT_GATES[g]) === true);
 export function setGate(g, on) { if (!GATES.includes(g) || (current[g] === !!on && gate(g) === !!on)) return false;
@@ -76,10 +78,11 @@ const heldListeners = new Set();
 const nameOf = (id) => current.allow[id] ?? current.block[id] ?? current.queue.find((q) => q.id === id)?.name ?? id;
 export function noteHeld(t, worldGates) { const next = { allow: Array.isArray(t?.allow) ? [...t.allow] : [], block: Array.isArray(t?.block) ? [...t.block] : [] };
   const bool = (v) => (typeof v === 'boolean' ? v : undefined);
+  const wDef = Object.fromEntries(GATES.map((g) => [g, bool(worldGates?.[g])]).filter(([, v]) => v !== undefined));
   const gates = Object.fromEntries(GATES.map((g) => [g, bool(t?.[g]) ?? bool(worldGates?.[g])]).filter(([, v]) => v !== undefined));
   const off = Object.fromEntries(GATES.filter((g) => t?.[g] === false).map((g) => [g, true]));
   const nextSpace = validSpace(t?.space);
-  const same = JSON.stringify(next) === JSON.stringify(held) && JSON.stringify(gates) === JSON.stringify(heldGates) && JSON.stringify(off) === JSON.stringify(heldOff) && nextSpace === heldSpace; held = next; heldGates = gates; heldOff = off; heldSpace = nextSpace;
+  const same = JSON.stringify(next) === JSON.stringify(held) && JSON.stringify(gates) === JSON.stringify(heldGates) && JSON.stringify(off) === JSON.stringify(heldOff) && nextSpace === heldSpace && JSON.stringify(wDef) === JSON.stringify(worldGatesDefault); held = next; heldGates = gates; heldOff = off; heldSpace = nextSpace; worldGatesDefault = wDef;
   const allow = Object.fromEntries(next.allow.map((id) => [id, nameOf(id)])), block = Object.fromEntries(next.block.map((id) => [id, nameOf(id)]));
   if (JSON.stringify([allow, block]) !== JSON.stringify([current.allow, current.block])) { current = { ...current, allow, block }; save(); }
   if (!same) for (const fn of heldListeners) fn(); }

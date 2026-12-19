@@ -23,7 +23,7 @@ The page [TERMS](TERMS.md) gives the name of each part, and the older names that
 ## Contributing — changing this repo
 
 [GATE-MANIFEST](contributing/GATE-MANIFEST.md) · [COMPONENT-LADDER](contributing/COMPONENT-LADDER.md) · [TOOL-LADDER](contributing/TOOL-LADDER.md) ·
-[LABS](contributing/LABS.md) · [SURFACE-PARITY](contributing/SURFACE-PARITY.md)
+[LABS](contributing/LABS.md) · [SURFACE-PARITY](contributing/SURFACE-PARITY.md) · [UI-TOKENS](contributing/UI-TOKENS.md)
 
 ## Reference — what is built, described
 

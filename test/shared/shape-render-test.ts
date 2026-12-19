@@ -265,7 +265,7 @@ await tryRow('MA', async () => {
 // ===================================================================== Create ▸ Picture: a non-technical way in (R 10-27)
 await tryRow('CP', () => {
   const menu = read('client/lib/edit/layout.js'), build = read('client/lib/edit/build.js');
-  check('CP1 the Create menu offers Picture, which picks an image and holds it to place', /label: 'Picture…', run: \(\) => holdPicture\(\)/.test(menu) && /export async function holdPicture\(/.test(build), '');
+  check('CP1 the Create menu offers Picture, which picks an image and places it', /label: 'Picture…', run: \(\) => createPictureAtLook\(\)/.test(menu) && /export async function createPictureAtLook\(/.test(build), '');
   check('CP2 …and placing it creates a thing with a picture {src, width} (its height follows the image)', /pictureOf\(ghost\.lib\)[^\n]*components: \{ picture: \{ src: pictureOf\(ghost\.lib\), width:/.test(build), '');
 });
 

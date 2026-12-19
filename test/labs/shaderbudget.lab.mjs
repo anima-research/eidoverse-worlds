@@ -33,8 +33,8 @@ async function boot(name, { query = '', guardKB = 0, cloud = 'off', init = null 
   await drawn(pg, 30);
   return { pg, errs, reloads };
 }
-const chip = (pg) => pg.evaluate(() => { const c = document.getElementById('stchip-sky'); return c ? { label: c.textContent.trim(), level: c.dataset.level } : null; });
-const chipBody = (pg) => pg.evaluate(async () => { const c = document.getElementById('stchip-sky'); if (!c) return null; c.click(); await new Promise(requestAnimationFrame); const t = document.getElementById('stpop')?.textContent ?? ''; c.click(); return t; });
+const chip = (pg) => pg.evaluate(() => { const c = document.getElementById('stchip-simplified'); return c ? { label: c.textContent.trim(), level: c.dataset.level } : null; });
+const chipBody = (pg) => pg.evaluate(async () => { const c = document.getElementById('stchip-simplified'); if (!c) return null; c.click(); await new Promise(requestAnimationFrame); const t = document.getElementById('stpop')?.textContent ?? ''; c.click(); return t; });
 const recorder = (pg) => pg.evaluate(async () => (await (await import('/lib/net.js')).requestDebug({ kinds: ['shader'] })).events ?? []);
 
 // the Windows runner's Chromium, launched without --enable-unsafe-webgpu, has no WebGPU adapter and a null WebGL 2 context
@@ -138,9 +138,9 @@ try {
     check('S2 the clouded sky\'s programs were refused, and only the sky\'s', Array.isArray(r.refused) && r.refused.length > 0 && r.refused.every((x) => x.sky), r.refused);
     check('S3 the sky fell to cloudless for this visit; the saved choice stays "medium"', sky === true && r.refusal?.rung === 'cloudless' && r.cloud === 'off' && r.saved === 'medium', r);
     check('S4 the cloudless baked dome is up and its bake is painted, not black', r.baked && Array.isArray(r.px) && r.px[0] + r.px[1] + r.px[2] > 0.02, r.px);
-    const c = await tryUntil('the sky chip', () => chip(pg).then((x) => (x?.label === 'sky simplified' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
+    const c = await tryUntil('the simplified chip', () => chip(pg).then((x) => (x?.label === 'shaders simplified' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
     const body = c ? await chipBody(pg) : null;
-    check('S5 the viewer is told: "sky simplified", the engine\'s own cloud shader\'s size and the limit, and never to raise it', !/raise/i.test(body ?? '') && /Clouds are off on this visit\. The engine's own cloud shader is \d+ KB, over the WebGL limit of 256 KB per shader\./.test(body ?? ''), { c, body });
+    check('S5 the viewer is told: "shaders simplified" with plain-language clouds cut and no KB internals', !/raise|\bKB\b/i.test(body ?? '') && /clouds\s+—\s+shader over this device/i.test(body ?? ''), { c, body });
     const ev = (await tryUntil('the sky\'s shader line', () => recorder(pg).then((e) => (e.some((x) => /sbsky's WebGL client drew the sky more simply/.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
     check('S6 an agent is told about the sky\'s refusal too', ev.some((x) => x.kind === 'shader' && x.sky === true && x.budget === 256 && x.fs > 256000 && !/raise/.test(x.line)), ev.slice(-1));
     const h = await pg.evaluate(async () => {

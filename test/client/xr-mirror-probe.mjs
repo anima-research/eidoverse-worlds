@@ -127,7 +127,7 @@ try {
   console.log('  · kill ', JSON.stringify(kill));
   check('killswitch: 30 slow frames in a row switch the mirror off for the session (29 passes drawn after the hold, then off)', kill.killed && kill.before === 29, JSON.stringify(kill));
   check('…and it stops drawing once off (no pass in the frames after)', kill.killed && kill.frames >= 4 && kill.after === 0, JSON.stringify(kill));
-  check('…and says so on the desktop (banner): why the mirror stopped', /Desktop view paused/.test(kill.banner ?? '') && KILLED.test(kill.banner ?? ''), kill.banner);
+  check('…and says so on the desktop (banner): why the mirror stopped', /Desktop mirror paused/.test(kill.banner ?? '') && KILLED.test(kill.banner ?? ''), kill.banner);
   const box = await ev(pg, () => { const b = document.querySelector('.xr-mirror-off'); if (!b) return null; const r = b.getBoundingClientRect();
     return { cx: Math.round(r.left + r.width / 2 - innerWidth / 2), cy: Math.round(r.top + r.height / 2 - innerHeight / 2), z: getComputedStyle(b).zIndex }; });
   check('B5 …centred on the desktop, over the frames', box && Math.abs(box.cx) <= 2 && Math.abs(box.cy) <= 2 && Number(box.z) > 60, J(box));

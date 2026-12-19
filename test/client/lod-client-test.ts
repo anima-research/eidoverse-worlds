@@ -51,8 +51,7 @@ plugin({
     // governor's cone (imported from render/ as ./x.js or ../x.js) — state, scheduler,
     // policy, fold and the bus stay REAL, and so do models.js and governor.js
     for (const f of ['^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?lightrig\\.js$', '^(\\.\\.?/)+(render/)?lightgizmo\\.js$', '^\\.\\./world\\.js$',
-      '^(\\.\\.?/)+(render/)?materials\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frameloop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$', '^(\\.\\.?/)+(ui/)?ui\\.js$',
-      '^(\\.\\.?/)+(ui/)?statuschips\\.js$']) {
+      '^(\\.\\.?/)+(render/)?materials\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frameloop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$']) {
       stubResolve(b, new RegExp(f), () => ({ path: STUB }));
     }
   },
@@ -474,6 +473,7 @@ console.log('\n  same-tier keeps — shared libs, in-flight interleavings, the p
 console.log('\n  entry points — the governor lever and the dial callback\n');
 {
   const G: any = await import('../../client/lib/render/governor.js');   // real, over the same stub cone: every lever below "lod" answers "nothing to shed"
+  const GN: any = await import('../../client/lib/ui/graphics-notice.js');
   M.modelQuality.setQuality('auto');
   spawnAt('gov', 25); await settle();                          // inside the auto edge (39m) — full
   drain();
@@ -482,18 +482,20 @@ console.log('\n  entry points — the governor lever and the dial callback\n');
   const hist = () => G.governorDebug().history as string[];
   let windows = 0;
   while (!hist().some((h) => h.startsWith('− lod')) && windows++ < 4) for (let i = 0; i < 4; i++) G.governPerformance(12);
-  check('slow seconds with nothing else to shed: the ladder reaches "lod" — the session dial sheds, and a status chip says so (no toast)',
-    M.modelQuality.shed === true && hist().some((h) => h.startsWith('− lod')) && stub.chips.has('quality-reduced')
-      && stub.chips.get('quality-reduced').level === 'attn' && stub.toasts.length === toastsBefore,
-    JSON.stringify({ shed: M.modelQuality.shed, hist: hist().slice(-3), chips: [...stub.chips.keys()], toasts: stub.toasts.slice(-1) }));
+  const cutsShed = GN.simplifiedCuts();
+  const noticeShed = GN.graphicsNotice();
+  check('slow seconds with nothing else to shed: the ladder reaches "lod" — the session dial sheds, and reports to the general simplified chip (no toast)',
+    M.modelQuality.shed === true && hist().some((h) => h.startsWith('− lod'))
+      && cutsShed.some((c: any) => c.id === 'gov:lod') && noticeShed?.label === 'shaders simplified' && stub.toasts.length === toastsBefore,
+    JSON.stringify({ shed: M.modelQuality.shed, hist: hist().slice(-3), cuts: cutsShed, toasts: stub.toasts.slice(-1) }));
   M.residencySweep(); await settle(); drain();   // drained: the governor's grace holds while a promote tail is pending
   check('…and it CROSSES into the realizer: gov (25m > the halved 19.5m edge) re-tiers to lod on the next beat',
     obj('gov')?.userData.tierAsked === 'lod' && obj('gov')?.userData.tier === 'lod', JSON.stringify(obj('gov')?.userData));
   windows = 0;
   while (M.modelQuality.shed && windows++ < 4) for (let i = 0; i < 6; i++) G.governPerformance(60);
-  check('smooth seconds: "lod" restores SILENTLY — the dial is off, no toast, and the chip goes with it',
-    !M.modelQuality.shed && hist().some((h) => h.startsWith('+ lod')) && stub.toasts.length === toastsBefore && !stub.chips.has('quality-reduced'),
-    JSON.stringify({ shed: M.modelQuality.shed, hist: hist().slice(-3), chips: [...stub.chips.keys()] }));
+  check('smooth seconds: "lod" restores SILENTLY — the dial is off, no toast, and the simplified cut clears',
+    !M.modelQuality.shed && hist().some((h) => h.startsWith('+ lod')) && stub.toasts.length === toastsBefore && !GN.simplifiedCuts().some((c: any) => c.id === 'gov:lod'),
+    JSON.stringify({ shed: M.modelQuality.shed, hist: hist().slice(-3), cuts: GN.simplifiedCuts() }));
   M.modelQuality.setQuality('full');
   drain();
   const histLen = hist().length;

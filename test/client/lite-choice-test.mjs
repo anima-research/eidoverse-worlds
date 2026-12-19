@@ -107,25 +107,38 @@ check('?lite=1 overrides saved full', d('lite=1', { stored: '0' }).lite === true
 
 console.log('  -- the page itself, end to end (the call site, not just the function) --');
 /** The page's inline script, run once against a stubbed browser: `search` is location.search, `nav` the navigator
- *  (a 3D-capable one unless it says otherwise), `st` localStorage. The caller keeps `st`, so consecutive loads can
- *  share it. Returns the decision and the keys left in storage. */
-const runPage = ({ search = '', nav = {}, st = new Map() } = {}) => {
+ *  (a 3D-capable one unless it says otherwise), `st` localStorage, `ss` sessionStorage (optional, simulates same tab).
+ *  The caller keeps `st`, so consecutive loads can share it. Returns the decision and the keys left in storage. */
+const died = (agoMs = 30_000, tab = 'dead-tab') => `${tab}:${Date.now() - agoMs}`;
+const runPage = ({ search = '', nav = {}, st = new Map(), ss = new Map() } = {}) => {
   const h = { ...g, location: { search }, navigator: { gpu: {}, ...nav },
     localStorage: { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem: (k, v) => st.set(k, String(v)), removeItem: (k) => st.delete(k) },
+    sessionStorage: { getItem: (k) => (ss.has(k) ? ss.get(k) : null), setItem: (k, v) => ss.set(k, String(v)), removeItem: (k) => ss.delete(k) },
+    setInterval: () => 1, clearInterval: () => {},
     addEventListener: () => {} };
   runInPage(src, h);
-  return { lite: h.__ewLite, why: h.__ewLiteWhy, keys: [...st.keys()] };
+  return { lite: h.__ewLite, why: h.__ewLiteWhy, keys: [...st.keys()], disarm: h.__ewTripDisarm };
 };
-const boot = (nav, tripped) => runPage({ nav, st: new Map(tripped ? [['ew-boot-attempt:default', '1']] : []) });
+const boot = (nav, tripped) => runPage({ nav, st: new Map(tripped ? [['ew-boot-attempt:default', died()]] : []) });
 const winUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36';
 const phoneUA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36';
 { // the page spends the retry when it takes it, so a second death in a row lands in lite
-  const st = new Map([['ew-boot-attempt:default', '1']]);
-  const run2 = () => runPage({ nav: { userAgent: winUA, deviceMemory: 8 }, st });
+  const st = new Map([['ew-boot-attempt:default', died()]]);
+  const ss = new Map([['ew-tab-id', 'same-tab']]);
+  const run2 = () => runPage({ nav: { userAgent: winUA, deviceMemory: 8 }, st, ss });
   const a1 = run2();
   check('page: a Windows desktop after a died boot loads FULL (retry), and spends its retry', a1.lite === false && a1.why === 'retry' && st.has('ew-boot-retried:default'), JSON.stringify(a1));
-  const a2 = run2();   // that retry died too (no handler ran): the trip key is still set
+  const a2 = run2();   // that retry died too (no handler ran, same tab reloaded): the trip key is still set
   check('page: …and if the retry dies too, the next visit is lite (crash)', a2.lite === true && a2.why === 'crash', JSON.stringify(a2));
+}
+{ // Item 12: live second tab, stale flag from hours ago, and genuine recent crash
+  const liveTab = runPage({ nav: { userAgent: winUA, deviceMemory: 8 }, st: new Map([['ew-boot-attempt:default', died(2_000, 'tab-a')]]) });
+  check('page (Item 12): a live second tab still booting (< 15 s heartbeat) does not false-trip retry', liveTab.lite === false && liveTab.why === 'default', JSON.stringify(liveTab));
+  const staleSt = new Map([['ew-boot-attempt:default', died(3_600_000, 'old-tab')], ['ew-boot-retried:default', String(Date.now() - 3_600_000)]]);
+  const stale = runPage({ nav: { userAgent: winUA, deviceMemory: 8 }, st: staleSt });
+  check('page (Item 12): a stale flag from hours/reboot ago (> 10 min) does not trip retry and clears stale retry', stale.lite === false && stale.why === 'default' && !staleSt.has('ew-boot-retried:default'), JSON.stringify({ stale, keys: [...staleSt.keys()] }));
+  const genuine = runPage({ nav: { userAgent: winUA, deviceMemory: 8 }, st: new Map([['ew-boot-attempt:default', died(30_000, 'crashed-tab')]]) });
+  check('page (Item 12): a genuine recent mid-boot crash (15 s..10 min untouched) still trips retry', genuine.lite === false && genuine.why === 'retry', JSON.stringify(genuine));
 }
 { const r = boot({ userAgent: phoneUA, deviceMemory: 4 }, true); check('page: an Android phone after a died boot loads lite (crash)', r.lite === true && r.why === 'crash', JSON.stringify(r)); }
 { const r = boot({ userAgent: winUA, deviceMemory: 8 }, false); check('page: a healthy desktop loads full (default)', r.lite === false && r.why === 'default', JSON.stringify(r)); }
@@ -133,27 +146,38 @@ const phoneUA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chr
 console.log('  -- the tripwire is per world: capability is a property of the (device, world) pair --');
 { // a page whose pagehide can be fired, so a clean exit is the page's own handler, not a hand-cleared key
   const visit = (world, st, nav = { userAgent: winUA, deviceMemory: 8 }, remembered) => {
-    const ls = {}; const h = { ...g, location: { search: world ? `?world=${world}` : '' }, navigator: { gpu: {}, ...nav }, __ewWorld: remembered ? { world: remembered } : undefined,
+    const ls = {}; const ss = new Map();
+    const h = { ...g, location: { search: world ? `?world=${world}` : '' }, navigator: { gpu: {}, ...nav }, __ewWorld: remembered ? { world: remembered } : undefined,
       localStorage: { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem: (k, v) => st.set(k, String(v)), removeItem: (k) => st.delete(k) },
+      sessionStorage: { getItem: (k) => (ss.has(k) ? ss.get(k) : null), setItem: (k, v) => ss.set(k, String(v)), removeItem: (k) => ss.delete(k) },
+      setInterval: () => 1, clearInterval: () => {},
       addEventListener: (t, f) => (ls[t] ??= []).push(f) };
     runInPage(src, h);
     return { lite: h.__ewLite, why: h.__ewLiteWhy, leave: () => (ls.pagehide ?? []).forEach((f) => f({ persisted: false })) };
   };
-  const st = new Map([['ew-boot-attempt:alpha', '1']]);
+  const st = new Map([['ew-boot-attempt:alpha', died()]]);
   const beta = visit('beta', st);
   check('page: a different world on the same desktop is not touched by alpha\'s died boot (default, not retry)', beta.lite === false && beta.why === 'default', JSON.stringify(beta));
   check('page: …and beta\'s full boot arms its own tripwire (the flag its clean exit clears below)', st.has('ew-boot-attempt:beta'), JSON.stringify([...st]));
-  const phone = visit('beta', new Map([['ew-boot-attempt:alpha', '1'], ['ew-boot-retried:alpha', '1']]), { userAgent: phoneUA, deviceMemory: 4 });
+  const phone = visit('beta', new Map([['ew-boot-attempt:alpha', died()], ['ew-boot-retried:alpha', String(Date.now() - 30_000)]]), { userAgent: phoneUA, deviceMemory: 4 });
   check('page: …nor on a phone (phone, not crash)', phone.why === 'phone', JSON.stringify(phone));
   // alpha's died boot takes its retry (the page writes it); beta's died boot must still get one of its own
-  const st2 = new Map([['ew-boot-attempt:alpha', '1'], ['ew-boot-attempt:beta', '1']]);
+  const st2 = new Map([['ew-boot-attempt:alpha', died()], ['ew-boot-attempt:beta', died()]]);
   const alpha2 = visit('alpha', st2), beta2 = visit('beta', st2);
   check('page: alpha\'s spent retry is alpha\'s: beta\'s died boot still gets its own retry', alpha2.why === 'retry' && beta2.why === 'retry', JSON.stringify([alpha2.why, beta2.why]));
   // no ?world=: the early-socket script's remembered world (globalThis.__ewWorld) is the world the page opens
-  const remembered = visit('', new Map([['ew-boot-attempt:alpha', '1']]), undefined, 'alpha');
+  const remembered = visit('', new Map([['ew-boot-attempt:alpha', died()]]), undefined, 'alpha');
   check('page: a bare link opening the remembered alpha finds alpha\'s died boot (retry)', remembered.why === 'retry', JSON.stringify(remembered));
   beta.leave();
   check('page: surviving beta (its clean exit) clears beta\'s flag and not alpha\'s', !st.has('ew-boot-attempt:beta') && st.has('ew-boot-attempt:alpha'), JSON.stringify([...st.keys()]));
+  // Cross-tab pagehide ownership: Tab B exiting cleanly must not wipe Tab A's active boot tripwire or spent retry.
+  const crossSt = new Map([['ew-boot-attempt:gamma', died(2_000, 'tab-a')], ['ew-boot-retried:gamma', String(Date.now() - 2_000)]]);
+  const tabB = visit('gamma', crossSt);
+  // Simulate Tab A re-stamping ownership before Tab B leaves:
+  crossSt.set('ew-boot-attempt:gamma', died(1_000, 'tab-a'));
+  tabB.leave();
+  check('page (Item 12): Tab B pagehide does not clear Tab A\'s tripwire or spent retry',
+    crossSt.has('ew-boot-attempt:gamma') && crossSt.has('ew-boot-retried:gamma'), JSON.stringify([...crossSt.keys()]));
 }
 
 console.log('  -- a renderer is never lite (rule 0; 2026-10-24, the roaming renderers) --');
@@ -173,7 +197,7 @@ check('?spectate is not a renderer: a died boot still counts for it', desk('spec
 /** The page itself at a given URL, from the given storage. */
 const bootAt = (search, nav, seed = []) => runPage({ search, nav, st: new Map(seed) });
 {
-  const tripped = [['ew-boot-attempt:roam-lobby-1', '1'], ['ew-boot-retried:roam-lobby-1', '1']];
+  const tripped = [['ew-boot-attempt:roam-lobby-1', died()], ['ew-boot-retried:roam-lobby-1', String(Date.now() - 30_000)]];
   const r = bootAt('?world=roam-lobby-1&renderer&roam&name=mac-gpu-roam-roam-lobby-1', { userAgent: macUA, deviceMemory: 8 }, tripped);
   check('page: a roaming renderer with a tripped flag AND a spent retry loads full', r.lite === false && r.why === 'renderer', JSON.stringify(r));
   const fresh = bootAt('?world=roam-lobby-1&renderer&roam', { userAgent: macUA, deviceMemory: 8 });

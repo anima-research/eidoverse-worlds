@@ -9,7 +9,7 @@ import { paint, escapeHtml } from './markup.js';
 import { register as registerAction } from './actions.js';
 import { openLantern, closeLantern, isLanternOpen, CHORD, pillPinned, setPillPinned } from './commandbar.js';
 import { el, openOverlay, resetHudLayout, toast, toggleHelp } from './ui.js';
-import { SEARCH_ENTRY, bindMenu, dockEntries, iconOf, paintDock, pins, savePins } from './ui-dock.js';
+import { SEARCH_ENTRY, DOCK_NAME, bindMenu, dockEntries, iconOf, paintDock, pins, savePins } from './ui-dock.js';
 import { keyLabel } from '../../../shared/input.js';
 const $ = (id) => document.getElementById(id);
 
@@ -117,15 +117,28 @@ export function toggleEMenu(force) {
   paintEMenu();
   anchorBeside(m);
 }
-function anchorBeside(node) {
-  const h = el.dock.getBoundingClientRect();
+const ANCHOR_GAP = 4;
+function anchorBeside(node, trigger = el.hud) {
+  const d = el.dock.getBoundingClientRect();
+  const tr = trigger?.getBoundingClientRect?.();
+  const h = (tr && tr.width > 0 && tr.height > 0) ? tr : d;
   const edge = el.dock.dataset.edge || 'left';
   node.style.left = node.style.top = '0px'; node.style.right = node.style.bottom = 'auto';
   const r = node.getBoundingClientRect();
-  let x = h.right, y = h.top;
-  if (edge === 'right') x = h.left - r.width;
-  else if (edge === 'top') { x = h.left; y = h.bottom; }
-  else if (edge === 'bottom') { x = h.left; y = h.top - r.height; }
+  let x, y;
+  if (edge === 'right') {
+    x = d.left - r.width - ANCHOR_GAP;
+    y = h.top + r.height <= innerHeight - 4 ? h.top : h.bottom - r.height;
+  } else if (edge === 'top') {
+    y = d.bottom + ANCHOR_GAP;
+    x = h.left + r.width <= innerWidth - 4 ? h.left : h.right - r.width;
+  } else if (edge === 'bottom') {
+    y = d.top - r.height - ANCHOR_GAP;
+    x = h.left + r.width <= innerWidth - 4 ? h.left : h.right - r.width;
+  } else {
+    x = d.right + ANCHOR_GAP;
+    y = h.top + r.height <= innerHeight - 4 ? h.top : h.bottom - r.height;
+  }
   node.style.left = `${Math.round(Math.max(4, Math.min(innerWidth - r.width - 4, x)))}px`;
   node.style.top = `${Math.round(Math.max(4, Math.min(innerHeight - r.height - 4, y)))}px`;
 }
@@ -354,11 +367,12 @@ function buildPanels(s) {
   s.appendChild(sep());
   s.appendChild(lanternRow());
   s.appendChild(sep());
-  const ordered = [...dockEntries].sort((a, b) => (a.last ? 1 : 0) - (b.last ? 1 : 0));
+  const ordered = [...dockEntries].sort((a, b) => ((a.last ? 100 : a.order ?? 0) - (b.last ? 100 : b.order ?? 0)));
   const flipPin = (id) => () => { pins.has(id) ? pins.delete(id) : pins.add(id); savePins(); };
   for (const entry of ordered) {
     const { id, action, gate } = entry;
     const icon = iconOf(entry);
+    const showName = DOCK_NAME[id]?.toLowerCase() ?? id;
     if (action) {
       const open = gate ? !!gate() : true;
       const row = document.createElement('button');
@@ -376,7 +390,7 @@ function buildPanels(s) {
     if (!getFrame(id)) continue;
     const row = document.createElement('button');
     row.className = 'mrow'; row.dataset.row = id;
-    row.innerHTML = `${fsvgOr(icon, 15)}<span class="mname">${escapeHtml(id)}</span>`;
+    row.innerHTML = `${fsvgOr(icon, 15)}<span class="mname">${escapeHtml(showName)}</span>`;
     row.onclick = () => { const f = getFrame(id); if (!f) return; f.toggle(); paintDock(); paintEMenu(); };
     row.appendChild(pinButton(id, flipPin(id)));
     s.appendChild(row);
