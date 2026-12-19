@@ -170,6 +170,7 @@ export class Ragdoll extends BodyEngineBase {
       }
     }
     // Non-humanoid fallback (§4): build tagged-bone + bounds particles so shove/fall/settle work without VRM humanoid bones.
+    this.nonHumanoid = !h;
     this._boundsRadius = null;
     if (!Object.keys(this.p).length) {
       avatar.root.updateMatrixWorld(true);
@@ -188,7 +189,7 @@ export class Ragdoll extends BodyEngineBase {
       const headNode = avatar.tagNode?.('head');
       if (headNode && headNode !== coreNode) {
         const hp = headNode.getWorldPosition(new THREE.Vector3());
-        if (hp.distanceTo(corePos) > 0.05) addParticle('head', headNode, hp);
+        if (hp.distanceTo(corePos) > 0.05) addParticle('tag:head', headNode, hp);
       }
       const bt = avatar.bodyTags;
       if (bt?.ok) {
@@ -197,7 +198,7 @@ export class Ragdoll extends BodyEngineBase {
           const tn = tipName ? avatar._nodeByName?.(tipName) : null;
           if (!tn) continue;
           const tp = tn.getWorldPosition(new THREE.Vector3());
-          if (tp.distanceTo(corePos) > 0.05) addParticle(name, tn, tp);
+          if (tp.distanceTo(corePos) > 0.05) addParticle(`tag:${name}`, tn, tp);
         }
       }
     }
@@ -221,14 +222,16 @@ export class Ragdoll extends BodyEngineBase {
     for (const j of Object.keys(this.p)) this.iw[j] = 1 / (MASS[j] ?? 1);
     this._pinFrom = new Map();
 
-    this.links = LINKS.filter(([a, b]) => this.p[a] && this.p[b])
-      .map(([a, b]) => ({
-        a, b, len: this.rest[a].distanceTo(this.rest[b]),
-        brace: BRACES.some((x) => x[0] === a && x[1] === b),
-      }))
-      .filter((l) => l.len > 1e-5);
+    this.links = this.nonHumanoid
+      ? []
+      : LINKS.filter(([a, b]) => this.p[a] && this.p[b])
+        .map(([a, b]) => ({
+          a, b, len: this.rest[a].distanceTo(this.rest[b]),
+          brace: BRACES.some((x) => x[0] === a && x[1] === b),
+        }))
+        .filter((l) => l.len > 1e-5);
     // For non-humanoid tagged bodies, connect every secondary tagged particle to the core (`hips`) with its rest length
-    if (!h && this.p.hips) {
+    if (this.nonHumanoid && this.p.hips) {
       for (const j of Object.keys(this.p)) {
         if (j === 'hips') continue;
         const len = this.rest.hips.distanceTo(this.rest[j]);
@@ -244,7 +247,7 @@ export class Ragdoll extends BodyEngineBase {
 
     this.flex = [];
     const FLEX_MIN_LINK = 0.03;
-    for (const [a, b, c, max] of FLEX) {
+    if (!this.nonHumanoid) for (const [a, b, c, max] of FLEX) {
       if (!this.rest[a] || !this.rest[b] || !this.rest[c]) continue;
       if (this.rest[b].distanceTo(this.rest[a]) < FLEX_MIN_LINK
         || this.rest[c].distanceTo(this.rest[b]) < FLEX_MIN_LINK) continue;
@@ -255,12 +258,12 @@ export class Ragdoll extends BodyEngineBase {
     }
 
     this.behind = [];
-    for (const [b, c, deg] of BEHIND) {
+    if (!this.nonHumanoid) for (const [b, c, deg] of BEHIND) {
       if (this.p[b] && this.p[c]) this.behind.push({ b, c, minFwd: -Math.sin(deg * D2R) });
     }
 
     this.cone = [];
-    for (const [b, c, half, tilt] of CONE) {
+    if (!this.nonHumanoid) for (const [b, c, half, tilt] of CONE) {
       if (!this.rest[b] || !this.rest[c]) continue;
       const axis = new THREE.Vector3();
       toLocal(_a.copy(this.rest[c]).sub(this.rest[b]).normalize(), axis);
@@ -272,7 +275,7 @@ export class Ragdoll extends BodyEngineBase {
     }
 
     this.hinge = [];
-    for (const [a, b, c, dir, maxFlex, side] of HINGE) {
+    if (!this.nonHumanoid) for (const [a, b, c, dir, maxFlex, side] of HINGE) {
       if (!this.rest[a] || !this.rest[b] || !this.rest[c]) continue;
       _a.copy(this.rest[b]).sub(this.rest[a]);
       if (_a.lengthSq() < 1e-8) continue;
@@ -308,7 +311,7 @@ export class Ragdoll extends BodyEngineBase {
 
     this.drive = [];
     this.driveBy = new Map();
-    for (const [bone, child] of CHAINS) {
+    if (!this.nonHumanoid) for (const [bone, child] of CHAINS) {
       const bn = this.nodes[bone];
       if (!bn || !this.p[child]) continue;
       const bwp = bn.getWorldPosition(new THREE.Vector3());
@@ -678,7 +681,8 @@ export class Ragdoll extends BodyEngineBase {
    *  instead of restarting (verlet-ragdoll.md §5). Format: rigmeasure.js snapshotPacker, shared with ammodoll. */
   snapshot() {
     const pack = snapshotPacker();
-    for (const name of JOINTS) {
+    const names = this.nonHumanoid ? Object.keys(this.p).slice(0, 24) : JOINTS;
+    for (const name of names) {
       const q = this.p[name];
       if (!q) continue;
       _v.copy(q).sub(this.prev[name]).divideScalar(FIXED_DT);

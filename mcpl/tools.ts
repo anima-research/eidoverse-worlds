@@ -1426,13 +1426,27 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
   }
   if (a.name != null) {
     const n = String(a.name);
+    const LOCOMOTION_SLOTS = new Set(["idle", "walk", "run", "jump", "fall", "sit", "sitchair", "lie", "swim", "tread", "fly"]);
     const bt = await bodyTagsFor(ag.httpBase, ag.avatar).catch(() => null);
+    const isGlbPath = typeof ag.avatar === "string" && /\.glb(?:[?#]|$)/i.test(ag.avatar);
+    if ((!bt || !bt.ok) && isGlbPath) {
+      ag.modeTracker?.declare(declaredBefore ?? null);
+      return {
+        content: [{ type: "text", text: JSON.stringify({ ok: false, applied: false, code: "unverified", clip: n, available: [] }) }],
+        isError: true,
+      };
+    }
     if (bt?.ok && !bt.fromVrm) {
       const slotMap = bt.clips ?? {};
-      const hasCreatorClip = Object.hasOwn(slotMap, n) || (bt.availableClips ?? []).includes(n);
+      const hasCreatorClip = Object.hasOwn(slotMap, n);
       if (!hasCreatorClip) {
+        const available = Object.keys(slotMap);
+        if (LOCOMOTION_SLOTS.has(n)) {
+          return {
+            content: [{ type: "text", text: JSON.stringify({ ok: true, applied: false, clip: "none", requested: n, available }) }],
+          };
+        }
         ag.modeTracker?.declare(declaredBefore ?? null);
-        const available = [...new Set([...Object.keys(slotMap), ...(bt.availableClips ?? [])])];
         return {
           content: [{ type: "text", text: JSON.stringify({ ok: false, applied: false, code: "unsupported", clip: n, available }) }],
           isError: true,

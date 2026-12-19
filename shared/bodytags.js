@@ -157,8 +157,9 @@ export function normalizeReachChain(name, raw, fallbackNode = null) {
   }
   if (!nodes.length) return null;
 
-  const floating = src.floating === true;
-  const stretch = normalizeStretch(src.stretch, floating);
+  const rawFloating = src.floating === true;
+  const stretch = normalizeStretch(src.stretch, rawFloating);
+  const floating = rawFloating && stretch !== 1.0;
   const explicitMode = typeof src.mode === 'string' && REACH_MODES.includes(src.mode.toLowerCase())
     ? src.mode.toLowerCase()
     : null;
@@ -233,12 +234,16 @@ export function bodyTagsFromGltf(gltf, { sidecar = null, glbSha256 = null } = {}
       const prev = target[name].chain;
       const sameNodes = prev.nodes.length === chain.nodes.length && prev.nodes.every((v, i) => v === chain.nodes[i]);
       if (sameNodes) return null;
-      // Allow asset.extras.eidoverse.body.chains to enrich a 1-node per-node reach:<name> when that node is the chain's tip
-      if (source === 'asset.body.chains' && target[name].source.startsWith('node:') && prev.nodes.length === 1 && chain.nodes[chain.nodes.length - 1] === prev.nodes[0]) {
+      // Allow asset.extras.eidoverse.body.chains to enrich a 1-node reach:<name> from node:* or asset.body.tags when that node is the chain's tip
+      if (source === 'asset.body.chains' && (target[name].source.startsWith('node:') || target[name].source === 'asset.body.tags')
+        && prev.nodes.length === 1 && chain.nodes[chain.nodes.length - 1] === prev.nodes[0]) {
         target[name] = { chain, source };
         return null;
       }
       return `duplicate tag "reach:${name}" declared on both "${prev.nodes[prev.nodes.length - 1]}" (${target[name].source}) and "${chain.nodes[chain.nodes.length - 1]}" (${source})`;
+    }
+    if (Object.keys(target).length >= MAX_CHAINS) {
+      return `body exceeds maximum of ${MAX_CHAINS} reach chains (offending chain "${name}" from ${source})`;
     }
     target[name] = { chain, source };
     return null;
@@ -320,7 +325,6 @@ export function bodyTagsFromGltf(gltf, { sidecar = null, glbSha256 = null } = {}
     }
     if (assetBody.chains && typeof assetBody.chains === 'object') {
       for (const [name, raw] of Object.entries(assetBody.chains)) {
-        if (Object.keys(embeddedChains).length >= MAX_CHAINS && !Object.hasOwn(embeddedChains, name)) break;
         if (!TAG_NAME_RE.test(name) || !isSafeKey(name)) {
           return { ok: false, error: `invalid reach chain name "${name}" in asset.body.chains`, warnings };
         }
@@ -331,14 +335,15 @@ export function bodyTagsFromGltf(gltf, { sidecar = null, glbSha256 = null } = {}
       }
     }
     if (assetBody.clips && typeof assetBody.clips === 'object') {
-      let clipCount = 0;
       for (const [slot, clipName] of Object.entries(assetBody.clips)) {
-        if (++clipCount > MAX_CLIPS) break;
         if (!CLIP_SLOT_RE.test(slot) || !isSafeKey(slot) || typeof clipName !== 'string' || !clipName.trim()) continue;
+        if (Object.keys(embeddedClips).length >= MAX_CLIPS && !Object.hasOwn(embeddedClips, slot)) {
+          return { ok: false, error: `body exceeds maximum of ${MAX_CLIPS} clip slots (offending slot "${slot}")`, warnings };
+        }
         const trimmed = clipName.trim();
         embeddedClips[slot] = trimmed;
-        if (availableClips.length > 0 && !clipSet.has(trimmed)) {
-          warnings.push(`clip slot "${slot}" references missing glTF animation "${trimmed}" (available: ${availableClips.join(', ')})`);
+        if (!clipSet.has(trimmed)) {
+          warnings.push(`clip slot "${slot}" references missing glTF animation "${trimmed}" (available: ${availableClips.join(', ') || 'none'})`);
         }
       }
     }
@@ -383,6 +388,25 @@ export function bodyTagsFromGltf(gltf, { sidecar = null, glbSha256 = null } = {}
             return { ok: false, error: `sidecar conflict on tag "foot:${name}": embedded declares "${mergedFeet[name]}" while sidecar declares "${nm}"`, warnings };
           }
           mergedFeet[name] = nm;
+        } else if (tag.startsWith('reach:')) {
+          const name = tag.slice(6).trim();
+          if (!TAG_NAME_RE.test(name) || !isSafeKey(name)) return { ok: false, error: `invalid sidecar reach tag "${tag}"`, warnings };
+          const ch = normalizeReachChain(name, null, nm);
+          if (Object.hasOwn(mergedChains, name)) {
+            const prev = mergedChains[name];
+            const prevTip = prev.nodes[prev.nodes.length - 1];
+            if (prevTip !== nm) {
+              return { ok: false, error: `sidecar conflict on tag "reach:${name}": embedded tip is "${prevTip}" while sidecar declares "${nm}"`, warnings };
+            }
+          } else {
+            if (Object.keys(mergedChains).length >= MAX_CHAINS) {
+              return { ok: false, error: `sidecar exceeds maximum of ${MAX_CHAINS} reach chains (offending tag "reach:${name}")`, warnings };
+            }
+            mergedChains[name] = ch;
+          }
+        } else {
+          const hint = reservedTagTypoHint(tag);
+          if (hint) warnings.push(`possible reserved-tag typo "${tag}" in sidecar (did you mean "${hint}"?)`);
         }
       }
     }
@@ -396,6 +420,9 @@ export function bodyTagsFromGltf(gltf, { sidecar = null, glbSha256 = null } = {}
             return { ok: false, error: `sidecar conflict on chain "${name}": embedded and sidecar declarations differ`, warnings };
           }
         } else {
+          if (Object.keys(mergedChains).length >= MAX_CHAINS) {
+            return { ok: false, error: `sidecar exceeds maximum of ${MAX_CHAINS} reach chains (offending chain "${name}")`, warnings };
+          }
           mergedChains[name] = ch;
         }
       }
@@ -407,7 +434,13 @@ export function bodyTagsFromGltf(gltf, { sidecar = null, glbSha256 = null } = {}
         if (Object.hasOwn(mergedClips, slot) && mergedClips[slot] !== trimmed) {
           return { ok: false, error: `sidecar conflict on clip slot "${slot}": embedded declares "${mergedClips[slot]}" while sidecar declares "${trimmed}"`, warnings };
         }
+        if (!Object.hasOwn(mergedClips, slot) && Object.keys(mergedClips).length >= MAX_CLIPS) {
+          return { ok: false, error: `sidecar exceeds maximum of ${MAX_CLIPS} clip slots (offending slot "${slot}")`, warnings };
+        }
         mergedClips[slot] = trimmed;
+        if (!clipSet.has(trimmed)) {
+          warnings.push(`sidecar clip slot "${slot}" references missing glTF animation "${trimmed}" (available: ${availableClips.join(', ') || 'none'})`);
+        }
       }
     }
   }

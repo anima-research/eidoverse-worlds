@@ -484,7 +484,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     console.log(`[upload] audio ${arel}${aname ? ` ("${aname}")` : ""} (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     return new Response(JSON.stringify({ path: arel }), { headers: { "content-type": "application/json" } });
   }
-  if (body.length < 12 || new DataView(body.buffer).getUint32(0, true) !== 0x46546c67)
+  if (body.length < 20 || new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true) !== 0x46546c67)
     return new Response("not a GLB container (glb/vrm)", { status: 415 });
   if (url.searchParams.get("as") === "avatar") {
     const raw = url.searchParams.get("name") ?? "unnamed";
@@ -498,14 +498,21 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     mkdirDurable(dir);
     let gjson: any = null;
     try {
-      const dv = new DataView(body.buffer, body.byteOffset);
-      gjson = JSON.parse(new TextDecoder().decode(body.subarray(20, 20 + dv.getUint32(12, true))));
-    } catch { }
-    const tagRes = gjson ? bodyTagsFromGltf(gjson) : null;
-    if (tagRes && !tagRes.ok) {
+      const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
+      const jsonLen = dv.getUint32(12, true);
+      const chunkType = dv.getUint32(16, true);
+      if (chunkType !== 0x4e4f534a || 20 + jsonLen > body.byteLength) {
+        return new Response("invalid GLB JSON chunk", { status: 400 });
+      }
+      gjson = JSON.parse(new TextDecoder().decode(body.subarray(20, 20 + jsonLen)));
+    } catch {
+      return new Response("invalid GLB JSON chunk", { status: 400 });
+    }
+    const tagRes = bodyTagsFromGltf(gjson);
+    if (!tagRes.ok) {
       return new Response(`invalid body tags: ${tagRes.error}`, { status: 400 });
     }
-    const tagWarnings = tagRes?.warnings ?? [];
+    const tagWarnings = tagRes.warnings ?? [];
     const isVRM = !!(gjson?.extensions?.VRMC_vrm || gjson?.extensions?.VRM);
     const nodeNames = new Set((gjson?.nodes ?? []).map((n: any) => n.name));
     let outExt = isVRM ? ".vrm" : ".glb";
@@ -534,6 +541,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
         }
         syncFile(join(OPT_DIR, `${name}.vrm`));
         renameSync(join(OPT_DIR, `${name}.vrm`), join(dir, `${name}.vrm`));
+        try { rmSync(join(dir, `${name}.glb`), { force: true }); } catch { }
         syncDir(dir);
         outExt = ".vrm";
         charge();

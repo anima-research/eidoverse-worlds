@@ -270,7 +270,7 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       vrm.userData.rigPoses = rigPosesOf(gltf.animations);
       vrm.userData.boneRest = Object.create(null);
       vrm.scene.traverse((o) => {
-        if ((o.isBone || !isVrm) && o.name && !(o.name in vrm.userData.boneRest)) {
+        if (o.name && !(o.name in vrm.userData.boneRest)) {
           vrm.userData.boneRest[o.name] = { q: o.quaternion.toArray(), p: o.position.toArray(), s: o.scale.toArray() };
         }
       });

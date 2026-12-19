@@ -25,6 +25,7 @@ import { bodyTagsFromGltf, advertisedReachNames, validateDragTarget, gltfMeshBou
 import { solveAimChain, solvePositionIK, solveTaggedChain, solveGazeAim } from "../../shared/bodyreach.js";
 import { contactsFromGltf } from "../../shared/contact.js";
 import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
+import { tryUntil } from "../gate/wait.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { handleTool, type ToolCtx } from "../../mcpl/tools.ts";
 
@@ -288,6 +289,71 @@ describe("#14 BodyTagMap, sidecar binding, reach primitives & bodydrag validatio
     const badDrag = validateDragTarget(bt, "nonexistent_tail");
     expect(badDrag.ok).toBe(false);
     if (!badDrag.ok) expect(badDrag.available).toContain("mitten_l");
+
+    // 6) Cold-review invariants:
+    //    - floating:true + explicit stretch:1.0 does NOT detach into free-stretch mode
+    const noFloat = solvePositionIK({
+      joints: [{ name: "Anchor", pos: [0, 1, 0] }, { name: "Tip", pos: [0.2, 1, 0] }],
+      target: [1.5, 1, 0],
+      floating: true,
+      stretch: 1.0,
+    });
+    expect(noFloat.ok).toBe(true);
+    expect(noFloat.floating).toBe(false);
+    expect(noFloat.stretched).toBe(1.0);
+    expect(noFloat.reached).toBe(false);
+
+    //    - 3D non-coplanar aim chain emits cumulative worldQ matching exact FK tip (< 1e-4 m)
+    const ant3d = solveAimChain({
+      joints: [
+        { name: "A1", pos: [0, 0, 0] },
+        { name: "A2", pos: [0, 0.25, 0] },
+        { name: "A3", pos: [0, 0.50, 0] },
+      ],
+      target: [0.35, 0.35, 0.42],
+      weights: [0.2, 0.35, 0.45],
+      maxBendDeg: [45, 55, 65],
+    });
+    expect(ant3d.ok).toBe(true);
+    expect(ant3d.joints[2]!.worldQ).toHaveLength(4);
+    expect(ant3d.joints[2]!.worldPos).toHaveLength(3);
+
+    //    - Articulated stretchy IK emits explicit worldPos + localPos for child segments
+    const stretch3 = solvePositionIK({
+      joints: [
+        { name: "S0", pos: [0, 1.0, 0] },
+        { name: "S1", pos: [0, 0.7, 0] },
+        { name: "S2", pos: [0, 0.4, 0] },
+      ],
+      target: [0, 0.25, 0],
+      stretch: 1.3,
+    });
+    expect(stretch3.ok).toBe(true);
+    expect(stretch3.stretched).toBeGreaterThan(1.2);
+    expect(stretch3.joints[2]!.worldPos).toHaveLength(3);
+    expect(stretch3.joints[2]!.localPos).toHaveLength(3);
+    expect(Math.hypot(
+      stretch3.joints[2]!.worldPos![0] - stretch3.tip[0],
+      stretch3.joints[2]!.worldPos![1] - stretch3.tip[1],
+      stretch3.joints[2]!.worldPos![2] - stretch3.tip[2],
+    )).toBeLessThan(1e-4);
+
+    //    - MAX_CHAINS enforcement across per-node tags & sidecar + sidecar reach:* conflict refusal
+    const manyNodes = Array.from({ length: 18 }, (_, i) => ({
+      name: `N${i}`,
+      extras: { eidoverse: { tags: [`reach:arm_${i}`] } },
+    }));
+    const overChains = bodyTagsFromGltf({ asset: { version: "2.0" }, nodes: manyNodes });
+    expect(overChains.ok).toBe(false);
+    expect(overChains.error).toContain("maximum of 16 reach chains");
+
+    const scSha = createHash("sha256").update("cloud-fixture").digest("hex");
+    const scReachConflict = bodyTagsFromGltf(
+      { asset: { version: "2.0" }, nodes: [{ name: "MittenA", extras: { eidoverse: { tags: ["reach:mitten_l"] } } }, { name: "MittenB" }] },
+      { glbSha256: scSha, sidecar: { sha256: scSha, body: { tags: { "reach:mitten_l": "MittenB" } } } },
+    );
+    expect(scReachConflict.ok).toBe(false);
+    expect(scReachConflict.error).toContain("sidecar conflict");
   });
 });
 
@@ -386,14 +452,21 @@ describe("#14 Three-Cloud Acceptance Test (Rab, Tycho, Hesperus live on world se
         expect(mTy.isError).not.toBe(true);
         expect(mHesp.isError).not.toBe(true);
 
-        // Wait briefly for presence frames to settle across all 3 clouds
-        await Bun.sleep(250);
+        // Wait until all 3 clouds see each other's presence frames
+        await tryUntil("all three clouds observe each other's positions", () =>
+          tycho.people.has("rab-cloud") && hesperus.people.has("tycho-cloud") && rab.people.has("tycho-cloud"),
+        { ms: 4000, step: 40 });
 
-        // 4) Missing creator clip returns structured applied:false (no fake success!)
+        // 4) Missing creator gesture returns structured applied:false error; missing locomotion slot returns clip:"none" (not an error!)
         const waveRes = await handleTool(makeCtx(tycho), "anim", { name: "wave" });
         expect(waveRes.isError).toBe(true);
         const wavePayload = JSON.parse(waveRes.content[0]!.text);
         expect(wavePayload).toMatchObject({ ok: false, applied: false, code: "unsupported", clip: "wave", available: [] });
+
+        const walkRes = await handleTool(makeCtx(tycho), "anim", { name: "walk" });
+        expect(walkRes.isError).not.toBe(true);
+        const walkPayload = JSON.parse(walkRes.content[0]!.text);
+        expect(walkPayload).toMatchObject({ ok: true, applied: false, clip: "none", requested: "walk", available: [] });
 
         // 5) Calling humanoid `rightHand` on a cloud refuses cleanly naming advertised reach tags
         const wrongLimb = await handleTool(makeCtx(tycho), "reach", { limb: "rightHand", who: "rab-cloud", point: "cloud_top" });
@@ -407,9 +480,10 @@ describe("#14 Three-Cloud Acceptance Test (Rab, Tycho, Hesperus live on world se
         expect(refusedReach.content[0]!.text).toContain("consent refused");
 
         // 7) Rab & Tycho open touch consent -> Tycho's floating mitten_l reaches Rab's cloud_top and ARRIVES!
-        await handleTool(makeCtx(rab), "act", { verb: "consent", args: { touch: true } });
-        await handleTool(makeCtx(tycho), "act", { verb: "consent", args: { touch: true } });
-        await Bun.sleep(150);
+        const cRab = await handleTool(makeCtx(rab), "act", { verb: "consent", args: { touch: true } });
+        const cTy = await handleTool(makeCtx(tycho), "act", { verb: "consent", args: { touch: true } });
+        expect(cRab.isError).not.toBe(true);
+        expect(cTy.isError).not.toBe(true);
 
         // Clear any earlier pings, then perform mutual reaches
         rab.takePings();
@@ -425,12 +499,17 @@ describe("#14 Three-Cloud Acceptance Test (Rab, Tycho, Hesperus live on world se
         if (antReach.isError) throw new Error(`antReach failed unexpectedly: ${antReach.content[0]?.text}`);
         expect(antReach.content[0]!.text).toContain("antenna");
 
-        // Let presence frames propagate and confirm Rab heard Tycho's mitten touch and Tycho heard Hesperus's antenna reach!
-        await Bun.sleep(300);
-        const rabPings = rab.takePings();
-        const tychoPings = tycho.takePings();
-        expect(rabPings.some((p) => (p.kind === "touch" || p.kind === "reach") && (p.text ?? "").includes("mitten_l"))).toBe(true);
-        expect(tychoPings.some((p) => (p.kind === "touch" || p.kind === "reach") && (p.text ?? "").includes("antenna"))).toBe(true);
+        // Wait for presence frames to propagate and confirm Rab heard Tycho's mitten touch and Tycho heard Hesperus's antenna reach!
+        const rabSeen: any[] = [];
+        const tychoSeen: any[] = [];
+        const heardBoth = await tryUntil("both clouds hear incoming non-humanoid reaches", () => {
+          rabSeen.push(...rab.takePings());
+          tychoSeen.push(...tycho.takePings());
+          const rOk = rabSeen.some((p) => (p.kind === "touch" || p.kind === "reach") && (p.text ?? "").includes("mitten_l"));
+          const tOk = tychoSeen.some((p) => (p.kind === "touch" || p.kind === "reach") && (p.text ?? "").includes("antenna"));
+          return rOk && tOk;
+        }, { ms: 4000, step: 40 });
+        expect(heardBoth).toBe(true);
 
         // 9) body_state on a non-humanoid cloud succeeds cleanly (including advertised contacts & incoming reaches!)
         const bs = await handleTool(makeCtx(rab), "body_state", { detail: "contacts" });

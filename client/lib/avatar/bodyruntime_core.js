@@ -96,6 +96,6 @@ export function defForBody(avatars, libPath) {
   if (!avatars || typeof libPath !== 'string') return null;
   const path = libPath.split('?')[0];
   for (const [name, d] of Object.entries(avatars)) if (d?.vrm === path) return { name, def: d };
-  const name = path.split('/').pop().replace(/\.vrm$/, '');
+  const name = path.split('/').pop().replace(/\.(?:vrm|glb)$/, '');
   return avatars[name] ? { name, def: avatars[name] } : null;
 }

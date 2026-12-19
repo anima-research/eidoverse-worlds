@@ -156,7 +156,12 @@ function beginGrab(e) {
   const jn = hitR.avatar.vrm?.humanoid?.getNormalizedBoneNode?.(joint)
     ?? hitR.avatar.tagNode?.(joint)
     ?? hitR.avatar._nodeByName?.(joint)
-    ?? hitR.avatar.root;
+    ?? ((joint === 'hips' || joint === 'root') ? hitR.avatar.root : null);
+  if (!jn) {
+    rd.dispose?.();
+    flashHint(`can't grab ${hitR.id}: no "${joint}" target on that body`);
+    return;
+  }
   const off = new THREE.Vector3();
   if (jn) {
     off.copy(_ray.ray.origin).addScaledVector(_ray.ray.direction, hit.along);
@@ -229,10 +234,9 @@ bus.on('bodydrag', (msg) => {
     if (draggedBy && draggedBy !== by) { sendBodyDrag(by, { end: true }); return; }
     if (msg.grab.joint && msg.grab.joint !== 'hips') {
       const av = hooks.myAvatar?.();
-      if (av?.bodyTags) {
-        const v = validateDragTarget(av.bodyTags, String(msg.grab.joint), { humanoidJoints: av.vrm?.humanoid ? JOINTS : null });
-        if (!v.ok) { sendBodyDrag(by, { end: true, reason: 'unknown-target' }); return; }
-      }
+      if (!av) { sendBodyDrag(by, { end: true, reason: 'no-avatar' }); return; }
+      const v = validateDragTarget(av.bodyTags ?? null, String(msg.grab.joint), { humanoidJoints: av.vrm?.humanoid ? JOINTS : null });
+      if (!v.ok) { sendBodyDrag(by, { end: true, reason: 'unknown-target' }); return; }
     }
     draggedBy = by;
     lastSampleAt = performance.now();

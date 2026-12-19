@@ -191,7 +191,12 @@ export function solveAimChain({ joints, target, weights, maxBendDeg, tipOffset, 
     reached,
     bound,
     shoulder: rootPos,
-    joints: joints.map((j, i) => ({ name: j.name, q: localQ[i] })),
+    joints: joints.map((j, i) => ({
+      name: j.name,
+      q: localQ[i],
+      worldQ: finalState.worldQ[i],
+      worldPos: finalState.pos[i],
+    })),
   };
 }
 
@@ -226,7 +231,8 @@ export function solvePositionIK({
   const restSpan = Math.max(0.05, vDist(origin, restTip));
 
   // Case A: Floating / unskinned free-stretch chain (e.g. Rab's floating cloud mittens!)
-  if (floating || stretch === 'free') {
+  // Explicit `stretch: 1.0` opts out of free-stretch detaching even if `floating: true` was passed.
+  if (stretch === 'free' || (floating && stretch !== 1.0)) {
     const cap = Math.min(MAX_REACH_EXTEND_M, maxExtendM ?? DEFAULT_FREE_EXTEND_M);
     const v = vSub(target, origin);
     const dist = vLen(v);
@@ -252,7 +258,7 @@ export function solvePositionIK({
       reached,
       bound,
       shoulder: origin,
-      joints: [{ name: joints[N - 1].name, pos: tipLocalPos, worldPos: solvedTip, q: tipQ }],
+      joints: [{ name: joints[N - 1].name, localPos: tipLocalPos, pos: tipLocalPos, worldPos: solvedTip, q: tipQ, worldQ: tipQ }],
     };
   }
 
@@ -317,6 +323,8 @@ export function solvePositionIK({
   // Convert solved world segment directions to clamped per-joint local rotations + verify honest FK tip
   const limitsRad = normalizeBendLimits(maxBendDeg, N).map((d) => d * DEG);
   const localQ = [];
+  const worldQ = [];
+  const fkPos = [[...origin]];
   let curWorldQ = [0, 0, 0, 1];
   let curPos = [...origin];
   let clampedAngle = false;
@@ -328,7 +336,9 @@ export function solvePositionIK({
     if (qAngleRad(rawQ) > limitsRad[i] + 1e-4) clampedAngle = true;
     localQ.push(clampedQ);
     curWorldQ = qNormalize(qMul(curWorldQ, clampedQ));
+    worldQ.push(curWorldQ);
     curPos = vAdd(curPos, qApply(curWorldQ, vScale(restDirs[i], effLens[i])));
+    fkPos.push([...curPos]);
   }
   // Tip orientation honoring targetNormal if supplied
   let tipQ = [0, 0, 0, 1];
@@ -338,6 +348,7 @@ export function solvePositionIK({
     tipQ = qClampAngle(qFromUnitVectors(contactNormal, wantLocal), limitsRad[N - 1]);
   }
   localQ.push(tipQ);
+  worldQ.push(qNormalize(qMul(curWorldQ, tipQ)));
 
   const gap = vDist(curPos, target);
   const reached = gap <= TOUCH_GAP;
@@ -357,7 +368,9 @@ export function solvePositionIK({
     joints: joints.map((j, i) => ({
       name: j.name,
       q: localQ[i],
-      ...(i > 0 && stretchScale > 1.0 ? { pos: vScale(restDirs[i - 1], effLens[i - 1]) } : {}),
+      worldQ: worldQ[i],
+      worldPos: fkPos[i],
+      ...(i > 0 && stretchScale > 1.0 ? { localPos: vScale(restDirs[i - 1], effLens[i - 1]) } : {}),
     })),
   };
 }

@@ -492,6 +492,7 @@ export function initLocalBody({ logChat: logChatFn }) {
     pushable: () => pushable(),
     isDowned: () => downed,
     myPos: () => myState.pos,
+    myAvatar: () => getMe(),
     beginDragged: beginDraggedMode,
     applyDragged: applyDraggedSample,
     endDragged: endDraggedMode,

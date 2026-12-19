@@ -18,7 +18,7 @@ The engine MUST NOT encode privileged body categories (`isHumanoid`, `quadruped`
 
 ### 2.1 The Dumb Cloud Floor (runs on every PR in CI)
 
-The baseline floor for `#14` is a tiny, deliberately dumb **cloud avatar GLB** test fixture committed in `-worlds` (`test/fixtures/dumb-cloud.glb`, `< 16 KB`):
+The baseline floor for `#14` is a tiny, deliberately dumb **cloud avatar GLB** test fixture committed in `-worlds` (`test/fixtures/dumb-cloud.glb`, ~34 KB; plus single-effector variant `test/fixtures/dumb-cloud-single.glb`, ~24 KB):
 
 - **Geometry:** Faceted low-poly white puff cloud with dark gem eyes, rosy cheeks, smile, **two floating knit-colored mittens** (no drawn arms — unskinned invisible chains), and a **3-joint top antenna** — plain glTF 2.0 binary, **zero** `VRMC_vrm` extension, **zero** `humanBones`, **zero** animation clips.
 - **Tags:** `root` (locomotion root node), `head` + `gaze` (cloud face/eyes), two floating-mitten IK chains `reach:mitten_l` and `reach:mitten_r` (`mode: "ik"`, `stretch: "free"`, capped `maxExtendM: 2.0`, authored contact frames), a 3-joint FK aim chain `reach:antenna` (`mode: "aim"`, weighted falloff toward the tip, per-joint bend clamps), `nameplate` (anchor above antenna), plus authored `contacts` (`cloud_top` social, `core` intimate). A second minimal variant (`test/fixtures/dumb-cloud-single.glb`) with a **single** `reach:antenna` proves pairing is never assumed (covering single-point effectors like `reach:beak`).
