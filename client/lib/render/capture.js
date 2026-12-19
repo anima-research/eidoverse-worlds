@@ -3,12 +3,14 @@ import { renderWorld } from './render.js';
 
 const FORMAT_MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
 const _prevSize = new THREE.Vector2();
+let _scaleCanvas = null;
 
 /** Render the live scene through the live camera and read the frame back
  *  as an image data URL (`png` default, or `jpeg`/`webp` when requested).
- *  Optional `{ width, height, format, quality }` resizes the drawing buffer
- *  temporarily and restores pixel ratio, canvas size, and camera aspect in `finally`.
- *  Throws on a readback under 512 bytes (or 2000 chars for PNG) so blank contexts fail loudly. */
+ *  Optional `{ width, height, format, quality }` sets camera aspect and either
+ *  downscales via a 2D canvas (avoiding WebGPU swapchain teardown on macOS Metal)
+ *  or temporarily resizes the drawing buffer when upscaling above the live buffer.
+ *  Throws on a readback under 400 chars (or 2000 chars for PNG) so blank contexts fail loudly. */
 export function captureFrame(opts = null) {
   // a handled GPU loss: the canvas still holds the LAST frame, and a readback would pass it off as now
   if (globalThis.__gpuLost?.fired) throw new Error('GPU lost: no frame to capture');
@@ -18,20 +20,32 @@ export function captureFrame(opts = null) {
   const mime = FORMAT_MIME[fmt];
   const quality = typeof opts?.quality === 'number' && opts.quality > 0 && opts.quality <= 1 ? opts.quality : (fmt === 'png' ? undefined : 0.85);
 
+  const domEl = renderer?.domElement;
+  const curBufW = domEl?.width ?? 0;
+  const curBufH = domEl?.height ?? 0;
+  const presenting = Boolean(renderer?.xr?.isPresenting);
+  const wantCustom = !presenting && reqW > 0 && reqH > 0 && (curBufW !== reqW || curBufH !== reqH);
+  // Downscale via a 2D canvas whenever the live drawing buffer already covers reqW×reqH,
+  // avoiding WebGPU/Metal swapchain re-creation on macOS Retina displays.
+  const canBlit = wantCustom && curBufW >= reqW && curBufH >= reqH && typeof document !== 'undefined' && typeof document.createElement === 'function';
   let resized = false;
+  let aspectChanged = false;
   let prevRatio = 1;
   let prevAspect = camera?.aspect;
-  const presenting = Boolean(renderer?.xr?.isPresenting);
-  if (!presenting && reqW && reqH && typeof renderer?.getSize === 'function' && typeof renderer?.setSize === 'function') {
+  if (wantCustom && camera?.isPerspectiveCamera) {
+    const nextAspect = reqW / reqH;
+    if (Math.abs((camera.aspect ?? 0) - nextAspect) > 1e-4) {
+      camera.aspect = nextAspect;
+      camera.updateProjectionMatrix();
+      aspectChanged = true;
+    }
+  }
+  if (wantCustom && !canBlit && typeof renderer?.getSize === 'function' && typeof renderer?.setSize === 'function') {
     renderer.getSize(_prevSize);
     prevRatio = typeof renderer.getPixelRatio === 'function' ? renderer.getPixelRatio() : 1;
     if (_prevSize.x !== reqW || _prevSize.y !== reqH || prevRatio !== 1) {
       renderer.setPixelRatio?.(1);
       renderer.setSize(reqW, reqH, false);
-      if (camera?.isPerspectiveCamera) {
-        camera.aspect = reqW / reqH;
-        camera.updateProjectionMatrix();
-      }
       resized = true;
     }
   }
@@ -40,7 +54,19 @@ export function captureFrame(opts = null) {
     // runs in the sync gate's one-shot scope, where every link (except a giant > 400 KB program) completes before draw.
     const gate = globalThis.__syncGate;
     if (gate?.oneShot) gate.oneShot(renderWorld); else renderWorld();
-    const url = quality !== undefined ? renderer.domElement.toDataURL(mime, quality) : renderer.domElement.toDataURL(mime);
+    let targetEl = domEl;
+    if (canBlit && domEl) {
+      _scaleCanvas ??= document.createElement('canvas');
+      if (_scaleCanvas.width !== reqW) _scaleCanvas.width = reqW;
+      if (_scaleCanvas.height !== reqH) _scaleCanvas.height = reqH;
+      const ctx = _scaleCanvas.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, reqW, reqH);
+        ctx.drawImage(domEl, 0, 0, curBufW, curBufH, 0, 0, reqW, reqH);
+        targetEl = _scaleCanvas;
+      }
+    }
+    const url = quality !== undefined ? targetEl.toDataURL(mime, quality) : targetEl.toDataURL(mime);
     const minLen = fmt === 'png' ? 2000 : 400;
     if (!url || url.length < minLen) throw new Error('empty frame readback');
     return url;
@@ -48,10 +74,10 @@ export function captureFrame(opts = null) {
     if (resized) {
       renderer.setPixelRatio?.(prevRatio);
       renderer.setSize(_prevSize.x, _prevSize.y, false);
-      if (camera?.isPerspectiveCamera && Number.isFinite(prevAspect)) {
-        camera.aspect = prevAspect;
-        camera.updateProjectionMatrix();
-      }
+    }
+    if (aspectChanged && camera?.isPerspectiveCamera && Number.isFinite(prevAspect)) {
+      camera.aspect = prevAspect;
+      camera.updateProjectionMatrix();
     }
   }
 }

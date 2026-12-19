@@ -1328,6 +1328,38 @@ test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & 
     }), srvStub);
     expect(selfShot.status).not.toBe(401);
     expect(selfShot.status).not.toBe(403);
+
+    // 4) Shared JOIN_TOKEN (key caller) is refused 403 on stream start/stop (I.M. / Hesperus ruling),
+    // while keeping on-demand GET /screenshot access on keyed servers.
+    // Spawn with a real JOIN_TOKEN env var so server/config.ts initializes JOIN_TOKEN at module load.
+    const keyProbe = Bun.spawnSync({
+      cmd: [process.execPath, "-e", `
+        const { route } = await import("./server/routes.ts");
+        const { worlds } = await import("./server/world.ts");
+        const { setLoadedWorlds } = await import("./server/access.ts");
+        setLoadedWorlds(() => worlds);
+        const w = "key-stream-probe";
+        const worldObj = { name: w, clients: new Set(), mod: null,
+          log: { modLog: [], live: { state: () => ({ entities: { "@world": { c: { access: { join: "anyone" } } } } }) } } };
+        const owner = { id: "owner", account: "human:owner", world: worldObj, spectator: false, ws: { readyState: 1, send() {} } };
+        worldObj.clients.add(owner);
+        worlds.set(w, worldObj);
+        const srv = { requestIP: () => ({ address: "127.0.0.1" }) };
+        const h = { authorization: "Bearer test-shared-door-key-557", "content-type": "application/json" };
+        const start = await route(new Request("http://127.0.0.1/inference/stream/start", { method: "POST", headers: h, body: JSON.stringify({ world: w, follow: "owner" }) }), srv);
+        const stop = await route(new Request("http://127.0.0.1/inference/stream/stop", { method: "POST", headers: h, body: JSON.stringify({ world: w, follow: "owner" }) }), srv);
+        const od = await route(new Request("http://127.0.0.1/screenshot?world=" + w + "&follow=owner", { headers: { authorization: "Bearer test-shared-door-key-557" } }), srv);
+        console.log(JSON.stringify({ start: start.status, stop: stop.status, od: od.status }));
+      `],
+      cwd: new URL("../..", import.meta.url).pathname,
+      env: { ...process.env, JOIN_TOKEN: "test-shared-door-key-557" },
+    });
+    expect(keyProbe.exitCode).toBe(0);
+    const keyRes = JSON.parse(new TextDecoder().decode(keyProbe.stdout).trim().split("\n").at(-1)!);
+    expect(keyRes.start).toBe(403);
+    expect(keyRes.stop).toBe(403);
+    expect(keyRes.od).not.toBe(401);
+    expect(keyRes.od).not.toBe(403);
   } finally {
     hnSessions.delete(sid);
     worlds.delete(wname);
