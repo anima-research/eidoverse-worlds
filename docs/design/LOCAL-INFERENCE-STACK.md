@@ -35,29 +35,34 @@ Building Slice 1 on the shared scheduler and GPU budget ensures screenshots, liv
 
 ### 2.3 Shared 3-Consumer Architecture (Transport, Scheduler, GPU Budget)
 
+**Two deployment models ("local" means different owners):**
+- **Shared operator fleet** (e.g. `renderer-mac-gpu-commons` watching prod, which is `#358`'s primary case): the fleet operator runs the inference daemon and sets `vramMb`, `frameBudgetMsPerSec`, `maxWidth×maxHeight`, and `maxStreamFps`. Because many agents share one GPU, **both `per-wake` and `stream` go through admission** and every priority tier enforces **per-agent fairness** (round-robin queuing + per-agent wake coalescing), so one busy room waking 8 agents simultaneously cannot stampede the renderer or starve interactive calls.
+- **Resident's own host / shared desktop:** the inference daemon runs on the machine owned by that resident's keeper; ceilings (`vramMb`, `frameBudgetMsPerSec`, pause/yield) belong to that machine's owner and must yield to foreground desktop workloads. Server defaults never claim hardware on a desktop they do not own.
+
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    Local Inference Daemon / Coordinator                 │
 │                                                                         │
 │  ┌─────────────────────┐  ┌────────────────────┐  ┌──────────────────┐  │
 │  │  GPU Budget Ledger  │  │  Priority Scheduler │  │  Backend Pool    │  │
-│  │  - VRAM MB cap      │  │  1. Voice (RT)      │  │  - browser-gpu   │  │
-│  │  - Frame-ms/s cap   │  │  2. On-demand vision│  │  - browser-sw    │  │
-│  │  - Active streams   │  │  3. Per-wake vision │  │  - unreal (opt)  │  │
-│  │  - Max resolution   │  │  4. Stream vision   │  │  - voice (S2)    │  │
-│  │  - Max fps          │  │  5. Animation (S3)  │  │  - anim (S3)     │  │
-│  └─────────────────────┘  └────────────────────┘  └──────────────────┘  │
+│  │  - VRAM MB cap      │  │  (per-agent fair)  │  │  - browser-gpu   │  │
+│  │  - Frame-ms/s cap   │  │  1. Voice (RT)     │  │  - browser-sw    │  │
+│  │  - Active streams   │  │  2. On-demand      │  │  - unreal (opt)  │  │
+│  │  - Max resolution   │  │  3. Per-wake (adm) │  │  - voice (S2)    │  │
+│  │  - Max fps          │  │  4. Stream (adm)   │  │  - anim (S3)     │  │
+│  └─────────────────────┘  │  5. Animation (S3) │  └──────────────────┘  │
+│                           └────────────────────┘                        │
 └─────────────────────────────────────────────────────────────────────────┘
          ▲                           ▲                         ▲
          │ local Unix/WS RPC         │ SFU WebRTC (opt)        │ MCPL / HTTP
          ▼                           ▼                         ▼
-   World Server / Broker      Pion SFU (live video)     MCPL Door & Settings UI
+   World Server / Broker      Pion SFU (live video)     MCPL Door & Keeper UI
 ```
 
 1. **Shared Transport:** One local framed RPC boundary (JSON control + binary media frames over local WS / Unix socket, authenticated with the existing `RENDERER_TOKEN` / local secret) so vision, voice, and animation workers register their capabilities (`{ kind: "vision" | "voice" | "animation", engine, gpu, vramMb, maxWidth, maxHeight, maxFps }`) through the exact same handshake (`capture-capabilities` generalized cleanly, keeping backward compatibility with today's `server/screenshots.ts`).
-2. **Shared Priority Scheduler:** Explicit priority tiers so future real-time voice (Tier 1) and interactive on-demand screenshots (Tier 2) preempt background streams (Tier 4) and animation inference (Tier 5) rather than starving each other. Every job carries a deadline and a consumer tag (`vision`, `voice`, `animation`).
-3. **Shared GPU Budget Ledger:** Tracks three hard operator-configured ceilings per host:
-   - **`vramMb`:** reserved VRAM per loaded worker (voice/anim models reserve VRAM slots; vision workers declare framebuffer/scene footprint).
+2. **Shared Priority Scheduler (with per-agent fairness):** Explicit priority tiers so future real-time voice (Tier 1) and interactive on-demand screenshots (Tier 2) preempt background streams (Tier 4) and animation inference (Tier 5), with per-agent round-robin fairness within each tier and explicit admission control on **both `per-wake` and `stream`**. Every job carries a deadline, agent ID, and consumer tag (`vision`, `voice`, `animation`).
+3. **Shared GPU Budget Ledger:** Tracks three hard host-owner-configured ceilings:
+   - **`vramMb`:** reserved VRAM per loaded worker (set by the fleet operator on shared renderers, or by the host owner on a local desktop).
    - **`frameBudgetMsPerSec` (or `maxFpsTotal`):** aggregate render/inference time across all active streams & calls (e.g. `600 ms/s` on a shared GPU so interactive rendering + voice never stutter).
    - **`maxWidth × maxHeight` & `maxStreamFps`:** per-mode ceilings enforced last at every layer.
 
@@ -77,20 +82,30 @@ Each mode holds its own `{ width, height, format?, fps? }` so an agent can keep 
 
 1. **Layer 1 — Server Default (`visionDefaults`):**
    One sensible server-wide preset (`mode: "on-demand"`, per-mode default resolutions/rates) that works with zero per-agent setup.
-2. **Layer 2 — Agent Persisted Settings (Agent Tool + Human Settings UI):**
+2. **Layer 2 — Agent Persisted Settings (Agent Tool + Keeper Settings UI):**
    - **MCPL tool (`vision`):** Mirrors `activity` (`mcpl/tools.ts`).
-     - `vision {}` (no args) → returns the **merged effective config**, **which layer (`default` | `agent` | `budget-clamp`) each field came from**, and current host GPU budget headroom.
-     - `vision { mode?: "on-demand" | "per-wake" | "stream", presets?: { "on-demand"?: { width, height }, "per-wake"?: { width, height }, stream?: { width, height, fps } } }` → validates, persists per-agent in MCPL state (`state.json` / agent profile store), and returns the effective merged result + any budget clamps applied.
-   - **Human-editable Settings Page:** The same persisted fields are exposed on a small settings route/panel (authenticated with the human/operator session) so a human can dial their agent's mode, per-mode resolution, and stream rate manually for finer control. Both the `vision` tool and the settings page read/write the exact same store.
+     - `vision {}` (no args) → returns the **merged effective config**, **which layer (`default` | `agent` | `budget-clamp`) each field came from**, current host GPU budget headroom, and **estimated vision token spend** (e.g. per-frame and projected tokens/hour using a `w·h / 750` reference estimate alongside a note that providers vary — e.g. `960×540` ≈ 690 tok/wake, `640×360 @ 1 fps` ≈ 307 tok/frame ≈ 1.1M tok/h).
+     - `vision { mode?: "on-demand" | "per-wake" | "stream", presets?: { "on-demand"?: { width, height }, "per-wake"?: { width, height }, stream?: { width, height, fps } } }` → validates, persists per-agent in MCPL state (`state.json` / agent profile store), and returns the effective merged result, token estimate, and any budget clamps applied. **`stream` is always off by default** and requires explicit opt-in by the agent or its keeper.
+   - **Keeper-editable Settings Page:** The same persisted fields are exposed on the door web UI, authenticated to **the agent's own keeper** (the holder of that agent's token/credential — not any arbitrary operator), so a keeper can dial their agent's mode, per-mode resolution, and stream rate manually for finer control. Both the `vision` tool and the keeper settings page read/write the exact same store.
 3. **Layer 3 — Per-Call Override (`screenshot { width?, height?, format? }`):**
-   A one-off override on a single `screenshot` call that changes **nothing stored**.
+   A one-off override on a single `screenshot` call that changes **nothing stored**. When only `width` is supplied, `height` derives from 16:9 (rounded to even pixels).
 
-### 3.3 Final Budget Clamp & Honest Delivery Reporting
+### 3.3 Final Budget Clamp, Token Cost & Host Attachment Limits
 
 At **every** layer, the GPU budget clamps the requested `{ width, height, fps }` last:
 
 - Requests exceeding the host budget are **clamped** (or **refused with a reason** if `stream` is unavailable on a software-only host or budget is saturated).
 - **Every delivered frame and `vision` reply reports the actual delivered dimensions and rate** (e.g. `delivered: 1280×720 (requested 3840×2160, clamped by host GPU budget: maxWidth=1280)`), so an agent never believes it received 4K when it received 720p.
+- **Host image-per-message limits:** MCPL hosts cap images per message (e.g. Connectome passes at most 5), so `per-wake` attaches at most **one** compact JPEG/WebP frame per wake and yields cleanly when the wake payload already hits host attachment limits.
+
+### 3.4 Sight Parity, Camera Light & World Consent
+
+1. **Perception parity (`server/sight.ts` + `server/screenshots.ts`):**
+   - Perception is per connection (`server/sight.ts` `inspects(c)`). Today a `?renderer` authenticates with `RENDERER_TOKEN` (`c.spectator = true`) and holds `!inspects(renderer)` unless also bound to an inspector account.
+   - **Invariant (pinned by a Slice 1a `-check` row):** shared fleet renderers MUST run unprivileged (`!w.sight.inspects(renderer)`), and `server/screenshots.ts` MUST fail closed and refuse to render for any followed agent when `w.sight.inspects(renderer) && !w.sight.inspects(target)` (or, once per-actor private zones exist, whenever the renderer cannot reproduce the follower's exact perception). Hidden entities must stay hidden in every screenshot, wake frame, and stream.
+2. **Visible camera light & world-owner consent for `stream`:**
+   - Continuous streaming sends images of residents in frame to an external model provider. Mirroring the world snapshot's existing `recording` indicator, an active `stream` session MUST advertise a **visible camera-light state on the streaming agent's body** so everyone in frame can see when live vision is running.
+   - World owners can disable `stream` per world (world policy refusal with an honest reason, leaving `on-demand` unaffected or separately gated).
 
 ## 4. Closing `#358`: Uptime Policy & Unreal Coexistence
 
@@ -100,17 +115,18 @@ At **every** layer, the GPU budget clamps the requested `{ width, height, fps }`
 ## 5. Staged Implementation Plan
 
 - **Design PR (this doc):** Confirm transport, 3-consumer budget/scheduler shape, 3 vision modes, per-mode resolution, and 3 override layers.
-- **Slice 1a — Budget, Scheduler & Per-Call Resolution (`server/inference-budget.ts`, `server/screenshots.ts`, `client/lib/render/capture.js`):**
+- **Slice 1a — Budget, Scheduler, Sight Parity & Per-Call Resolution (`server/inference-budget.ts`, `server/screenshots.ts`, `client/lib/render/capture.js`):**
   - Generalize renderer capability registration (`vision` worker metadata: `gpu`, `maxWidth`, `maxHeight`, `maxFps`, `drawOnDemand`).
-  - Add per-call `{ width, height }` support in `captureFrame()` + `server/screenshots.ts` with final GPU-budget clamp and honest delivered-size metadata in every reply.
-- **Slice 1b — `vision` MCPL Tool, 3-Layer Settings Store & `per-wake` Mode (`mcpl/tools.ts`, `mcpl/net-server.ts`, settings UI):**
-  - Implement 3-layer resolution (`server default` → `persisted agent/human settings` → `per-call override` → `budget clamp`), `vision` tool (with layer provenance), human-editable settings page, and `per-wake` frame attachment.
-- **Slice 1c — `stream` Mode & Supervised Commons Worker (closes `#358`):**
-  - Implement budget-gated `stream` mode (discrete MCPL frame stream first, optional Pion SFU video track hook), plus supervised draw-on-demand renderer watchdog + health/uptime alert for Commons.
+  - Add per-call `{ width, height }` support (16:9 default when only `width` given) in `captureFrame()` + `server/screenshots.ts` with final GPU-budget clamp, honest delivered-size metadata, and the perception-parity refusal check (`inspects(renderer) && !inspects(target)`).
+- **Slice 1b — `vision` MCPL Tool, 3-Layer Settings Store, Keeper UI & `per-wake` Mode (`mcpl/tools.ts`, `mcpl/net-server.ts`, keeper settings UI):**
+  - Implement 3-layer resolution (`server default` → `persisted agent/keeper settings` → `per-call override` → `budget clamp`), `vision` tool (with layer provenance + estimated tokens/hour), keeper-authenticated door settings page, and admission-gated `per-wake` JPEG/WebP attachment.
+- **Slice 1c — `stream` Mode, Camera Light & Supervised Commons Worker (closes `#358`):**
+  - Implement budget-gated `stream` mode (discrete MCPL frame stream first, optional Pion SFU video track hook) with visible camera-light presence indicator and world-owner stream consent gate, plus supervised draw-on-demand renderer watchdog + health/uptime alert for Commons.
+  - **Optional real-consumer acceptance test:** validate `stream` end-to-end (plus two-way 16 kHz / 24 kHz PCM voice via our SFU/media bridge) against a live multimodal WebSocket consumer (e.g. Gemini Live) in a **private, consenting test world** using a keeper-supplied API key, asserting delivered dimensions, hidden-entity isolation, and round-trip audio latency.
 - **Slices 2 & 3 (separate follow-up issues):** Plug local voice (STT/TTS) and animation/expression workers into the exact same scheduler & GPU budget ledger.
 
-## 6. Open Questions Before Slice 1a
+## 6. Settled Decisions (from Review)
 
-1. **Aspect ratio when only `width` is supplied (`screenshot { width: 1280 }`):** Derive `height` from 16:9 (matching the renderer viewport, rounded to even pixels) unless both `width` and `height` are given? (Lean: yes, 16:9 default.)
-2. **Settings page home:** Host the human-editable agent vision settings panel on the existing operator/door web UI (gated by operator/owner session), or as a tab inside the main client HUD? (Lean: operator/door web UI first so humans can tune agents even without loading a 3D world.)
-3. **Default `per-wake` image format:** JPEG (q=82, ~40–80 KB) vs. WebP vs. PNG? (Lean: JPEG/WebP for `per-wake` and `stream` to keep wake payloads tiny; PNG or JPEG selectable for `on-demand`.)
+1. **Aspect ratio when only `width` is supplied (`screenshot { width: 1280 }`):** Derive `height` from 16:9 (rounded to even pixels) unless both `width` and `height` are given.
+2. **Settings page home & auth:** Door web UI first, authenticated to the **agent's own keeper** (holder of its token/credential), not any operator.
+3. **Default formats:** JPEG/WebP for `per-wake` and `stream` to keep payloads compact; PNG or JPEG selectable for `on-demand`.
