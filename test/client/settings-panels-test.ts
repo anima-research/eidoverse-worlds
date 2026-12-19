@@ -287,7 +287,7 @@ console.log('BODY — "never allow" on a refused try folds its row at once, even
 console.log('PROFILE — presence dispatch reaches setPresence; the dock dot repaints on presence:me');
 { const frame = profile.initProfile();
   const quad = xrPanels.get('profile');
-  check('profile quad registered', !!quad && quad.title === 'profile');
+  check('profile quad registered', !!quad && quad.title === 'Profile');
   check('starts present', presence.presence() === 'present');
   // the desk frame paints only while visible (profile.js paint); open it first so the header follows
   frame.show(); await tick();
@@ -298,7 +298,7 @@ console.log('PROFILE — presence dispatch reaches setPresence; the dock dot rep
   check('the dock dot repaints (data-presence=busy)', dockBtn.dataset.presence === 'busy', String(dockBtn.dataset.presence));
   check('the dock title names the state', dockBtn.title === 'Profile · busy', dockBtn.title);
   check('the quad repaints', emits(e0, 'xr:repaint') >= 1);
-  check('the quad lists busy as active', quad.fields().find((x: any) => x.label === 'presence').rows.find((r: any) => r.active).id === 'busy');
+  check('the quad lists busy as active', quad.fields().find((x: any) => x.label.toLowerCase() === 'presence').rows.find((r: any) => r.active).id === 'busy');
   // the desk: the portrait IS the presence control
   const b = frame.body as HTMLElement;
   const portrait = b.querySelector('.pf-portrait') as HTMLElement;
@@ -342,7 +342,7 @@ console.log('BODIES — the list populates on avatar-worn, which setMe emits');
   // getMe() is fact, and the header must say the fact
   check('with no body in the scene the HEADER says None, not the intended name', /wearing <b>None<\/b>/.test(document.body.innerHTML), (document.body.innerHTML.match(/wearing <b>[^<]*<\/b>/) ?? ['(no header)'])[0]);
   check("...and the bodies panel agrees — no 'claude' beside 'nothing worn yet'", pane().querySelector('.sp-f-info .sp-info')?.textContent === 'None', pane().querySelector('.sp-f-info .sp-info')?.textContent ?? '');
-  check('nothing worn yet', pane().querySelector('.sp-empty')?.textContent?.startsWith('nothing worn yet') === true, pane().querySelector('.sp-list')?.textContent ?? '');
+  check('nothing worn yet', /^nothing worn yet/i.test(pane().querySelector('.sp-empty')?.textContent ?? ''), pane().querySelector('.sp-list')?.textContent ?? '');
   const e0 = emitted.length;
   mybody.announceWorn('fox', 'library/fox.vrm');
   check('announceWorn emits avatar-worn with the name (the switch site and the initial body call it)', emitted.slice(e0).some((e) => e[0] === 'avatar-worn' && e[1]?.name === 'fox'), JSON.stringify(emitted.slice(e0)));
@@ -356,7 +356,7 @@ console.log('BODIES — the list populates on avatar-worn, which setMe emits');
   const txt = pane().querySelector('.sp-list')?.textContent ?? '';
   check('a second body lists newest first', txt.indexOf('owl') < txt.indexOf('fox') && txt.indexOf('owl') >= 0, txt);
   const c0 = calls.length;
-  const wear = [...pane().querySelectorAll('button')].find((x) => x.textContent === 'wear') as HTMLElement;
+  const wear = [...pane().querySelectorAll('button')].find((x) => /^wear$/i.test(x.textContent ?? '')) as HTMLElement;
   check('a body that is not current offers "wear"', !!wear);
   wear?.click(); await tick();
   check('wear dispatches into switchAvatar(path, name)', since(c0, 'switchAvatar').length === 1 && since(c0, 'switchAvatar')[0][1].startsWith('library/'), JSON.stringify(since(c0, 'switchAvatar')));

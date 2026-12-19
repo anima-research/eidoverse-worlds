@@ -207,12 +207,14 @@ export function sectionHead(text) {
   return h;
 }
 
-/** A compact ⓘ disclosure button: shows hover tooltip on desktop AND toggles an inline detail line on click/tap (touch + VR). */
+const INFO_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 16v-4.5"/><circle cx="12" cy="8.2" r="1" fill="currentColor" stroke="none"/></svg>';
+
+/** A compact SVG info disclosure button: shows hover tooltip on desktop AND toggles an inline detail line on click/tap (touch + VR). */
 export function infoBadge(tip, label = 'More information') {
   const frag = document.createDocumentFragment();
   const b = mk('button', 'info-tip');
   b.type = 'button';
-  b.textContent = 'ⓘ';
+  b.innerHTML = INFO_SVG;
   b.title = tip;
   b.setAttribute('aria-label', label);
   b.setAttribute('aria-expanded', 'false');

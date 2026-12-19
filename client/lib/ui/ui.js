@@ -291,7 +291,7 @@ let worldFrame = null;
 export function panelFrame() {
   if (!worldFrame) {
     worldFrame = tabbedFrame('world', {
-      title: 'world', x: -10, y: 52, w: 280, h: 320, minW: 200,
+      title: 'World', x: -10, y: 52, w: 280, h: 320, minW: 200,
     });
   }
   return worldFrame;
@@ -301,7 +301,7 @@ let settingsFrameApi = null;
 export function settingsFrame() {
   if (!settingsFrameApi) {
     settingsFrameApi = tabbedFrame('settings', {
-      title: 'settings', x: -10, y: 384, w: 280, h: 280, minW: 210, hidden: true,
+      title: 'Settings', x: -10, y: 384, w: 280, h: 280, minW: 210, hidden: true,
     });
     ensureDockEntry({ id: 'settings', icon: 'gear-six' });
   }
@@ -313,7 +313,7 @@ export function moderationFrame() {
   return worldSettingsFrame();
 }
 export function worldSettingsFrame() {
-  if (!worldSettingsFrameApi) worldSettingsFrameApi = tabbedFrame('world-settings', { title: 'manage world', x: 90, y: 80, w: Math.min(600, innerWidth - 24), h: 440, minW: 260, hidden: true });
+  if (!worldSettingsFrameApi) worldSettingsFrameApi = tabbedFrame('world-settings', { title: 'Manage world', x: 90, y: 80, w: Math.min(600, innerWidth - 24), h: 440, minW: 260, hidden: true });
   return worldSettingsFrameApi;
 }
 const HOSTS = { settings: () => settingsFrame(), moderation: () => moderationFrame(), 'world-settings': () => worldSettingsFrame() };
@@ -334,7 +334,7 @@ export function makeSection(title, onOpen, { id = '', host: hostName = 'world', 
   if (id) head.id = `sec-${id}-tab`;
   const m = title.match(/^(\S+)\s+(.*)$/);
   const glyph = m && EMOJI_ICON[m[1].replace(/️/g, '')];
-  if (glyph && hasFill(glyph)) head.innerHTML = `${fsvg(glyph, 15)}<span>${m[2]}</span>`;
+  if (glyph && hasFill(glyph)) head.innerHTML = `${fsvg(glyph, 13)}<span>${m[2]}</span>`;
   else head.textContent = title;
   const label = /^[\p{L}\p{N}]/u.test(title) ? title : title.replace(/^\S+\s+/, '');
   head.title = label;

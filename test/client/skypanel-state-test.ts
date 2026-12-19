@@ -85,12 +85,12 @@ check("with nothing unsaved a new log is simply followed", you() === "" && slide
 // R 10-28 (item 13's bonus bug): the "world" select saved nothing (the sky stores no world since the 10-16 shape audit). Every
 // world control in the panel must commit what it shows: each option chosen, then ✓, is in what is sent. Local ones are exempt.
 console.log("SKY PANEL — every shared select commits what it shows");
-{ const local = (sel: Element) => /local/.test(sel.getAttribute("aria-label") ?? "") || /local/.test((sel.closest(".row") as HTMLElement | null)?.title ?? "");
+{ const local = (sel: Element) => /local/i.test(sel.getAttribute("aria-label") ?? "") || /local/i.test((sel.closest(".row") as HTMLElement | null)?.title ?? "");
   // fillClocks fills the clock select from defsRegistry() (async): wait for the stub's clock to land
   await tryUntil("the clock select filled", () => [...body.querySelectorAll("option")].some((o) => (o as HTMLOptionElement).value === "Europe/Paris"), { ms: 3000 });
   const dead: string[] = []; const tried: string[] = [];
   for (const sel of [...body.querySelectorAll("select")] as HTMLSelectElement[]) { if (local(sel)) continue;
-    const name = sel.closest(".row")?.querySelector(".nm")?.textContent ?? "?";
+    const name = (sel.closest(".row")?.querySelector(".nm")?.textContent ?? "?").toLowerCase();
     for (const o of [...sel.options].map((x) => x.value)) {
       sel.value = o; sel.dispatchEvent(new Event("change")); (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click();
       const sent = S.sent.at(-1)?.[1] ?? {}; tried.push(`${name}=${o}`);
@@ -103,7 +103,7 @@ console.log("SKY PANEL — every shared select commits what it shows");
 // sun and fill are registered sky fields; their sliders commit what they show
 console.log("SKY PANEL — the sun and fill sliders commit");
 { const got: Record<string, unknown> = {};
-  for (const key of ["sun", "fill"]) { const row = [...body.querySelectorAll(".row")].find((r) => r.querySelector(".nm")?.textContent === key);
+  for (const key of ["sun", "fill"]) { const row = [...body.querySelectorAll(".row")].find((r) => (r.querySelector(".nm")?.textContent ?? "").toLowerCase() === key);
     const inp = row?.querySelector('input[type="range"]') as HTMLInputElement | null; if (!inp) { got[key] = "no slider"; continue; }
     inp.value = "1.5"; inp.dispatchEvent(new Event("input")); (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click(); got[key] = S.sent.at(-1)?.[1]?.[key]; }
   check("sun 1.5 and fill 1.5 are in what ✓ sends", got.sun === 1.5 && got.fill === 1.5, JSON.stringify(got)); }
@@ -175,7 +175,7 @@ console.log("SKY PANEL — clouds⚙ in a headset: high greyed, a note only whil
 for (const inXR of [false, true]) for (const capped of [false, true]) {
   const b = fresh();
   S.inXR = inXR; bus.emit("xr:state", inXR); S.cap = capped ? { from: "high" } : null; bus.emit("cloud-cap");
-  const cloudRow = [...b.querySelectorAll(".row")].find((r) => r.querySelector(".nm")?.textContent === "clouds⚙");   // detail⚙ offers a high too
+  const cloudRow = [...b.querySelectorAll(".row")].find((r) => /^clouds\s*⚙$/i.test(r.querySelector(".nm")?.textContent?.trim() ?? ""));   // detail⚙ offers a high too
   const high = cloudRow?.querySelector('option[value="high"]') as HTMLOptionElement;
   const note = b.querySelector(".cloud-cap-note") as HTMLElement;
   const noted = !note.hidden && /medium \(baked\)/.test(note.textContent ?? "");
@@ -194,9 +194,9 @@ for (const ok of [true, false]) {
   sl.value = "9"; sl.dispatchEvent(new Event("input"));
   const btn = b.querySelector("button.dirty") as HTMLButtonElement;
   btn.click();
-  await tryUntil("the commit's reply is handled", () => (ok ? btn.textContent === "✓ logged" : btn.classList.contains("dirty")) || null, { ms: 1000 });
-  if (ok) check("G2-084 control: a write the authority took reads ✓ logged", btn.textContent === "✓ logged" && !btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
-  else check("G2-084 a refused write never reads ✓ logged, and stays unsaved", btn.textContent !== "✓ logged" && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  await tryUntil("the commit's reply is handled", () => (ok ? /^✓ logged$/i.test(btn.textContent ?? "") : btn.classList.contains("dirty")) || null, { ms: 1000 });
+  if (ok) check("G2-084 control: a write the authority took reads ✓ logged", /^✓ logged$/i.test(btn.textContent ?? "") && !btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  else check("G2-084 a refused write never reads ✓ logged, and stays unsaved", !/^✓ logged$/i.test(btn.textContent ?? "") && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
   b.remove();
 }
 S.reply = { ok: true };
@@ -213,7 +213,7 @@ for (const [what, echo] of [["a timed-out write that landed (its own echo first)
   btn.click();
   await pause("one macrotask: the stub's reply and the click handler behind it", 0);
   // the log speaks now: the sliders follow it (a refused value left in them would read as the world's), nothing unsaved
-  check(`G2-084 ${what}: not marked unsaved, and the panel follows the log`, !btn.classList.contains("dirty") && btn.textContent !== "✓ logged" && (echo === "own" || sl.value === "3"),
+  check(`G2-084 ${what}: not marked unsaved, and the panel follows the log`, !btn.classList.contains("dirty") && !/^✓ logged$/i.test(btn.textContent ?? "") && (echo === "own" || sl.value === "3"),
     `${btn.textContent} dirty=${btn.classList.contains("dirty")} slider=${sl.value}`);
   S.beforeReply = undefined;
   b.remove();
@@ -226,11 +226,11 @@ S.reply = { ok: true };
   sl.value = "7"; sl.dispatchEvent(new Event("input"));
   const btn = b.querySelector("button.dirty") as HTMLButtonElement;
   S.reply = { ok: true, act: 1 }; btn.click();
-  await tryUntil("the first commit reads logged", () => btn.textContent === "✓ logged" || null, { ms: 1000 });
+  await tryUntil("the first commit reads logged", () => /^✓ logged$/i.test(btn.textContent ?? "") || null, { ms: 1000 });
   sl.value = "8"; sl.dispatchEvent(new Event("input"));
   S.reply = { ok: false, refused: { code: "rights", reason: "the sky takes editWorld" } }; btn.click();
   await tryUntil("the refusal is handled", () => btn.classList.contains("dirty") || null, { ms: 1000 });
-  check("G2-084 a refusal inside the last success's ✓ logged window doesn't read logged", btn.textContent !== "✓ logged" && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  check("G2-084 a refusal inside the last success's ✓ logged window doesn't read logged", !/^✓ logged$/i.test(btn.textContent ?? "") && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
   await pause("the first success's 1.2 s label timer", 1300);
   b.remove();
 }
@@ -244,7 +244,7 @@ S.reply = { ok: true };
   S.reply = { ok: true, act: 1 }; btn.click();
   S.reply = { ok: false, refused: { code: "rights", reason: "no" } }; btn.click();   // before the first reply is handled
   await pause("both replies handled", 50);
-  check("G2-084 a refusal answered after an earlier in-flight ok doesn't read logged", btn.textContent !== "✓ logged", `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  check("G2-084 a refusal answered after an earlier in-flight ok doesn't read logged", !/^✓ logged$/i.test(btn.textContent ?? ""), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
   await pause("any 1.2 s label timer", 1300);
   b.remove();
 }
@@ -261,7 +261,7 @@ for (const [what, order] of [["an earlier write's ok while the later one is stil
   sl.value = "6"; sl.dispatchEvent(new Event("input")); S.reply = hold("B"); btn.click();
   const answer = { A: { ok: true, act: 1 }, B: { ok: false, refused: { code: "rights", reason: "no" } } } as Record<string, unknown>;
   for (const k of order) { held[k](answer[k]); await pause("one macrotask: that reply's handler", 0); }
-  check(`bot 7 ${what} doesn't read ✓ logged`, btn.textContent !== "✓ logged" && (order === "A" || btn.classList.contains("dirty")), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  check(`bot 7 ${what} doesn't read ✓ logged`, !/^✓ logged$/i.test(btn.textContent ?? "") && (order === "A" || btn.classList.contains("dirty")), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
   held.B?.(answer.B); await pause("one macrotask", 0);
   b.remove();
 }

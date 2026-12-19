@@ -177,7 +177,7 @@ export function setLocked(v) {
 document.body.classList.toggle('ui-locked', locked);
 
 const DEFAULT_LAYOUT = {
-  world:    { x: -8,  y: 8,   w: 407, h: 363, hidden: true },
+  world:    { x: -8,  y: 8,   w: 430, h: 363, hidden: true },
   chat:     { x: 10,  y: -10, w: 545, h: 307, hidden: false },
   settings: { x: -8,  y: 381, w: 407, h: 443, hidden: true },
   profile:  { x: 48,  y: 46,  w: 505, h: 452, hidden: true },
@@ -606,7 +606,7 @@ export function getFrame(id) { return frames.get(id); }
 /** How much label a tab strip (.pf-tabs) can afford, decided by measuring: full labels → the chosen tab
  *  alone keeps its label (data-fit=compact) → icons only (data-fit=icons) → the strip scrolls. */
 export function fitTabStrip(strip) {
-  if (!strip) return;
+  if (!strip || strip.clientWidth < 16) return;
   for (const level of ['', 'compact', 'icons']) {
     strip.dataset.fit = level;
     if (strip.scrollWidth <= strip.clientWidth + 1) return;

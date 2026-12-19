@@ -412,7 +412,6 @@ function paintTools() {
 
 const TOOLS_H = () => TOOLS.length * 36 + 16;
 let dockOpen = false;
-try { dockOpen = localStorage.getItem('ew.edit.dock') === 'open'; } catch { }
 function fitDock(TOP) {
   const dock = document.getElementById('dock'); if (!dock) return TOP;
   const wrench = dock.querySelector('button[data-toggles="edit"]');
@@ -420,7 +419,7 @@ function fitDock(TOP) {
   if (!more) {
     more = document.createElement('button'); more.className = 'dock-more'; more.title = 'more panels';
     more.innerHTML = '<svg width="20" height="6" viewBox="0 0 20 6" aria-hidden="true"><circle cx="3" cy="3" r="2.4" fill="currentColor"/><circle cx="10" cy="3" r="2.4" fill="currentColor"/><circle cx="17" cy="3" r="2.4" fill="currentColor"/></svg>';
-    more.onclick = (e) => { e.stopPropagation(); dockOpen = !dockOpen; try { localStorage.setItem('ew.edit.dock', dockOpen ? 'open' : 'folded'); } catch { } apply(); };
+    more.onclick = (e) => { e.stopPropagation(); dockOpen = !dockOpen; apply(); };
     dock.insertBefore(more, wrench ?? dock.querySelector('.dock-grip'));
   }
   for (const b of dock.querySelectorAll('.edit-overflow')) b.classList.remove('edit-overflow');
@@ -490,6 +489,7 @@ function enter(mode = 'edit') {
   const readOnly = mode === 'see';
   const { top, tools, left, right, lsplit, rsplit, tabs, rtabs, menus, undoBtn, view, mode: modeEl, roLeave, strip } = build();
   on = true;
+  dockOpen = false;
   enteredMode = mode;
   for (const e of [top, tools, left, right, lsplit, rsplit]) e.hidden = false;
   // Tool buttons and undo stay visible for basic users (same per-thing rule as menus, ready for own-avatar editing).

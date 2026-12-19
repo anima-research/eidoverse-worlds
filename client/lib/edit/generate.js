@@ -113,9 +113,9 @@ async function paint(body) {
 
   if (connected === false) {
     body.innerHTML = `
-      <p class="sub">conjure new objects from a prompt — images you approve,
-        then a 3D mesh, straight into the world. Powered by orrery.</p>
-      <button id="cj-connect">connect to orrery</button>`;
+      <p class="sub">Conjure new objects from a prompt — images you approve,
+        then a 3D mesh, straight into the world. Powered by Orrery.</p>
+      <button id="cj-connect">Connect to Orrery</button>`;
     body.querySelector('#cj-connect').onclick = async () => {
       try {
         const cfg = await api('/api/auth/config');
@@ -170,14 +170,14 @@ async function paint(body) {
         <img crossorigin="use-credentials"
              src="${esc(ORRERY)}/api/assets/${esc(c.img.id)}/file" data-star="${esc(c.node.id)}"
              title="use this one (starts the mesh)">`).join('')
-        || '<span class="sub">candidates finished but none readable — open orrery</span>'}</div>`;
+        || '<span class="sub">Candidates finished but none readable — open Orrery</span>'}</div>`;
     } else if (j.status === 'completed') {
       inner = `<div class="cj-done">
-        <button data-place="${idx}">${fsvg('sparkle', 12)} into the world</button>
-        <button data-avatar="${idx}" title="rigged results only">as avatar</button>
+        <button data-place="${idx}">${fsvg('sparkle', 12)} Into the world</button>
+        <button data-avatar="${idx}" title="Rigged results only">As avatar</button>
       </div>`;
     } else if (j.status === 'failed') {
-      inner = `<div class="sub">failed: ${esc(j.error ?? 'unknown')}</div>`;
+      inner = `<div class="sub">Failed: ${esc(j.error ?? 'unknown')}</div>`;
     } else {
       inner = `<div class="cj-bar"><div style="width:${prog ?? 4}%"></div></div>`;
     }
@@ -185,20 +185,20 @@ async function paint(body) {
       <div class="cj-head">
         <span class="cj-prompt" title="${esc(j.prompt)}">${esc(j.prompt.slice(0, 44))}</span>
         <span class="cj-stage">${esc(stage)}${prog != null ? ` ${prog}%` : ''}</span>
-        ${active(j) ? `<button class="cj-x" data-cancel="${idx}" title="cancel">✕</button>`
-                    : `<button class="cj-x" data-dismiss="${idx}" title="dismiss">✕</button>`}
+        ${active(j) ? `<button class="cj-x" data-cancel="${idx}" title="Cancel">✕</button>`
+                    : `<button class="cj-x" data-dismiss="${idx}" title="Dismiss">✕</button>`}
       </div>${inner}</div>`;
   }).join('');
 
   body.innerHTML = `
     <div class="cj-new">
       <input id="cj-prompt" type="text" maxlength="400" spellcheck="false"
-        placeholder="describe a thing… e.g. a rusted brass lighthouse" ${genOk ? '' : 'disabled'}>
-      <button id="cj-go" ${genOk ? '' : 'disabled'}>${fsvg('sparkle', 12)} conjure</button>
+        placeholder="Describe a thing… e.g. a rusted brass lighthouse" ${genOk ? '' : 'disabled'}>
+      <button id="cj-go" ${genOk ? '' : 'disabled'}>${fsvg('sparkle', 12)} Conjure</button>
     </div>
-    ${genOk ? '' : '<p class="sub">bringing new objects into this world needs the <b>gen</b> capability — ask its owner</p>'}
-    <div id="cj-jobs">${rows || '<p class="sub">nothing cooking — your conjures queue here with progress, and pause for your pick of the image candidates before any mesh is spent.</p>'}</div>
-    <p class="sub" style="margin-top:6px"><a href="${esc(ORRERY)}/" target="_blank" rel="noopener">open orrery ↗</a> for refs, retries, rigging and the full version tree.</p>`;
+    ${genOk ? '' : '<p class="sub">Bringing new objects into this world needs the <b>gen</b> capability — ask its owner.</p>'}
+    <div id="cj-jobs">${rows || '<p class="sub">Nothing cooking — your conjures queue here with progress, and pause for your pick of the image candidates before any mesh is spent.</p>'}</div>
+    <p class="sub" style="margin-top:6px"><a href="${esc(ORRERY)}/" target="_blank" rel="noopener">Open Orrery ↗</a> for refs, retries, rigging and the full version tree.</p>`;
 
   const promptEl = body.querySelector('#cj-prompt');
   const go = async () => {
@@ -283,7 +283,7 @@ export function initConjure() {
     .cj-done { display:flex; gap:4px; margin-top:5px; }`;
   document.head.appendChild(style);
 
-  makeSection('✨ conjure', async (body) => {
+  makeSection('✨ Conjure', async (body) => {
     bodyEl = body;
     await paint(body);
     schedule();

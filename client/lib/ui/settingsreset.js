@@ -7,8 +7,9 @@ import * as ui from './ui.js';
 const defaultEq = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-4 : a === b);
 
 /** Create a reset controller for one Settings tab.
- *  Each bound row gains a reserved 20px ↺ button (hidden when at default) and a right-click
- *  "Reset to default" menu item when modified. footer() builds the bottom "Reset this tab" bar. */
+ *  Each bound row gains a reserved inline ↺ button right beside its control (hidden when at default so
+ *  rows never jump) and a right-click "Reset to default" menu item when modified. footer() builds the
+ *  bottom "Reset this tab" bar. */
 export function createResetGroup(tabLabel) {
   const fields = [];
   let footBtn = null;
@@ -68,7 +69,8 @@ export function createResetGroup(tabLabel) {
     b.setAttribute('aria-hidden', 'true');
     b.disabled = true;
     b.tabIndex = -1;
-    row.appendChild(b);
+    const ctl = row.querySelector('.ctl');
+    (ctl ?? row).appendChild(b);
 
     const entry = { row, btn: b, ...spec };
     fields.push(entry);

@@ -35,10 +35,6 @@
 /* the icon buttons on the name line: the glyph centred, accent-blue when switched on (R 10-11) */
 .frame.edit .sp-row.sp-iconbtn .sp-btn.on, .frame.edit .sp-row.sp-iconbtn .sp-btn.on:hover { color: var(--e-accent, #4a9eff); }
 .frame.edit .sp-row.sp-iconbtn .sp-btn svg { display: block; }
-/* Add Component… / Add Script…: Blender's Add Modifier, a filled band that heads the component list, not a footnote to Transform */
-.frame.edit .sp-row.sp-add { margin-top: 10px; }
-.frame.edit .sp-row.sp-add .sp-btn, .frame.edit .sp-row.sp-add > button { background: color-mix(in srgb, var(--e-accent, #4a9eff) 22%, transparent); border-color: color-mix(in srgb, var(--e-accent, #4a9eff) 45%, transparent); color: var(--e-text); font-weight: 600; }
-.frame.edit .sp-row.sp-add .sp-btn:hover, .frame.edit .sp-row.sp-add > button:hover { background: color-mix(in srgb, var(--e-accent, #4a9eff) 34%, transparent); }
 /* a card's provenance pill, at the front of its title (R 10-11) */
 .sp-pill { display: inline-block; margin: 0 6px 0 1px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 15px; letter-spacing: .02em; text-transform: uppercase; vertical-align: 1px; }
 .sp-pill-draft { background: color-mix(in srgb, #e0a33a 22%, transparent); color: #e0a33a; box-shadow: inset 0 0 0 1px color-mix(in srgb, #e0a33a 55%, transparent); }
@@ -60,6 +56,7 @@
    · err      = failures only, never attention.
    =========================================================================== */
 :root {
+  color-scheme: dark;
   --bg:        #0c0c0d;
   /* --panel-a is the opacity fallback dial (visionOS "Tinted" lesson):
      glass legibility collapses over bright scenes, so the floor is one
@@ -217,6 +214,8 @@ input[type=text], input[type=search], input[type=number], input:not([type]), tex
   border-radius: 5px;
   padding: 6px 8px;
 }
+input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 input::placeholder, textarea::placeholder { color: var(--dim); }
 textarea { resize: vertical; }
 select {
@@ -236,6 +235,7 @@ select.dd-native { position: absolute !important; opacity: 0; pointer-events: no
 .dd { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 88px; max-width: 100%;
   padding: 3px 8px 3px 9px; background: var(--well); border: 1px solid var(--edge); border-radius: 6px; color: var(--fg); font-size: var(--fs-sm); cursor: pointer; text-align: left; }
 .row.wide .dd { min-width: min(88px, 100%); }   /* a narrow pane (a 200 px phone frame: 7rem label + 74 px) must not push the trigger past its edge */
+.row.wide.has-revert .dd { min-width: min(72px, calc(100% - 34px)); }   /* leave room for the inline 28px ↺ + 6px gap in narrow panes */
 .dd:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--edge)); }
 .dd[aria-expanded="true"] { border-color: var(--brand); }
 .dd svg, .dd-caret { flex: none; color: var(--dim); }
@@ -674,7 +674,7 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
 .tabbed { display: flex; flex-direction: column; min-height: 0; }
 .pf-tabs.sec-tabs { flex: none; margin: 6px 7px 0; overflow-x: auto; scrollbar-width: none; }
 .sec-tabs::-webkit-scrollbar { display: none; }
-.sec-tabs .pf-tab { flex: none; white-space: nowrap; padding: 6px 8px 7px; }
+.sec-tabs .pf-tab { flex: none; white-space: nowrap; gap: 4px; padding: 6px 6px 7px; font-size: var(--fs-xs); }
 .pf-tabs[data-fit="compact"] .pf-tab:not(.on):has(svg) > span,
 .pf-tabs[data-fit="icons"] .pf-tab:has(svg) > span { display: none; }
 .pf-tabs[data-fit="icons"] .pf-tab { padding: 6px 7px 7px; }
@@ -790,14 +790,14 @@ input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%
    right-aligned label column (6–10rem; --row-label-col overrides) + stretched control cell against
    one clean centre line. .row-note spans full width for explanatory notes. */
 .row.wide { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; font-size: var(--fs-sm); min-height: 24px; }
-.row.wide.has-revert { grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr) 20px; }
 .row[hidden] { display: none; }
-.row-revert {
-  width: 20px; height: 20px; flex: none; padding: 0; border: none; border-radius: var(--r-sm);
+.row-revert, .sec > .body .row-revert {
+  width: 28px; min-width: 28px; height: 28px; flex: none; padding: 0; margin: -4px 0;
+  align-self: center; order: 99; border: none; border-radius: var(--r-sm);
   background: none; color: var(--brand); font-size: 13px; line-height: 1;
   display: grid; place-items: center; cursor: pointer; opacity: .82;
 }
-.row-revert:hover { opacity: 1; background: var(--hov); color: var(--fg); }
+.row-revert:hover, .sec > .body .row-revert:hover { opacity: 1; background: var(--hov); color: var(--fg); }
 .row-revert.clean { visibility: hidden; pointer-events: none; }
 /* Grouped section cards inside Settings & Manage world panels */
 .sec-group { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-1); }
@@ -807,14 +807,17 @@ input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%
   padding: var(--space-2) var(--space-3); border-radius: var(--r-md);
   background: var(--surface-card); border: 1px solid var(--surface-card-edge);
 }
-/* Compact ⓘ disclosure badge for moving long prose out of panel bodies */
-.info-tip {
-  display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: 5px; padding: 0;
-  border-radius: var(--r-pill); font-size: 10px; line-height: 1; font-style: normal;
-  background: none; color: var(--dim); border: 1px solid var(--edge); box-shadow: none;
-  vertical-align: middle; cursor: pointer; flex: none;
+/* Compact SVG info disclosure badge for moving long prose out of panel bodies */
+.info-tip, .sec > .body .info-tip {
+  display: inline-grid; place-items: center; width: 20px; min-width: 20px; height: 20px; margin-left: 3px; padding: 0;
+  border-radius: var(--r-pill); border: none; box-shadow: none; background: none;
+  color: var(--icon); opacity: .85; vertical-align: middle; cursor: pointer; flex: none;
 }
-.info-tip:hover, .info-tip:focus-visible, .info-tip[aria-expanded="true"] { color: var(--brand); border-color: var(--brand); outline: none; }
+.info-tip svg { display: block; }
+.info-tip:hover, .info-tip:focus-visible, .info-tip[aria-expanded="true"],
+.sec > .body .info-tip:hover, .sec > .body .info-tip:focus-visible, .sec > .body .info-tip[aria-expanded="true"] {
+  color: var(--brand); opacity: 1; background: var(--hov); outline: none;
+}
 .info-detail {
   display: block; grid-column: 1 / -1; margin: 4px 0 2px; padding: var(--space-1) var(--space-2);
   border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--edge);
@@ -921,16 +924,16 @@ input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%
   display: grid; place-items: center;
   color: var(--brand); border: none; cursor: pointer; background: none; box-shadow: none;
 }
-#dock #hud.emark { color: var(--dim); margin-bottom: 11px; }                             /* local only; bottom hairline mirrors the Build wrench bookend */
+#dock #hud.emark { color: var(--dim); margin-bottom: 5px; }                             /* local only; bottom hairline sits on y=40px so Play and Build icons align pixel-for-pixel */
 #dock #hud.emark::after {
-  content: ''; position: absolute; left: 5px; right: 5px; bottom: -6px;
+  content: ''; position: absolute; left: 5px; right: 5px; bottom: -3px;
   height: 1px; background: var(--edge); pointer-events: none;
 }
-#dock.horizontal #hud.emark { margin-bottom: 0; margin-right: 11px; }
+#dock.horizontal #hud.emark { margin-bottom: 0; margin-right: 5px; }
 #dock.horizontal #hud.emark::after {
-  left: auto; right: -6px; top: 5px; bottom: 5px; width: 1px; height: auto;
+  left: auto; right: -3px; top: 5px; bottom: 5px; width: 1px; height: auto;
 }
-body.edit-workspace #dock #hud.emark { margin-bottom: 0; margin-right: 0; }
+body.edit-workspace #dock #hud.emark { margin-bottom: 5px; margin-right: 0; }
 body.edit-workspace #dock #hud.emark::after { display: none; }
 #dock #hud.emark.net-live { color: var(--brand); }   /* connected — the accent itself, same as an open panel's icon and the live mic/ear (ONE ink; live: line-weight off-icons solved readability, so on can be pure brand) */
 #dock #hud.emark:hover, #dock #hud.emark.net-live:hover { color: var(--fg); }   /* hover = white, like the rail's buttons (live, 09-04) */
@@ -1210,15 +1213,21 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: vis
 /* 3-state settling lantern (HUD polish):
    1. expanded (first 60 s unseen): glowing pill with live keybindings
    2. glow (after 60 s until first click): compact icon-only lantern, still glowing
-   3. neutral (after first click): dock recipe — no fill, no ring, --icon ink at .8, brightening only on hover/focus */
-#lantern-pill.settled { width: 36px; height: 36px; padding: 0; gap: 0; }
+   3. neutral (after first click): round translucent dock-like bubble, outline + glyph in inactive-icon color at rest, lighting up on hover/focus */
+#lantern-pill.settled { width: 36px; height: 36px; padding: 0; gap: 0; box-sizing: border-box; }
 #lantern-pill.settled:not(.fresh):not(.glow) {
-  background: none; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none;
-  border-radius: 7px;
+  background: var(--panel); backdrop-filter: blur(16px) saturate(1.15); -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border: 1px solid color-mix(in srgb, var(--icon) 45%, transparent);
+  box-shadow: 0 1px 5px rgb(0 0 0 / .28);
+  border-radius: 999px;
 }
 #lantern-pill.settled:not(.fresh):not(.glow) .lp-glyph { color: var(--icon); opacity: .8; }
 #lantern-pill.settled:not(.fresh):not(.glow):hover,
-#lantern-pill.settled:not(.fresh):not(.glow):focus-visible { background: var(--hov); color: var(--fg); }
+#lantern-pill.settled:not(.fresh):not(.glow):focus-visible {
+  background: color-mix(in srgb, white 7%, var(--panel));
+  border-color: var(--fg);
+  color: var(--fg);
+}
 #lantern-pill.settled:not(.fresh):not(.glow):hover .lp-glyph,
 #lantern-pill.settled:not(.fresh):not(.glow):focus-visible .lp-glyph { color: var(--fg); opacity: 1; }
 #lantern-pill.fresh {
@@ -1887,7 +1896,8 @@ body.edit-workspace { --panel-rgb: 27 32 32; --panel: rgb(var(--panel-rgb) / var
   --r: var(--r-md); font: var(--fw-norm) var(--fs-sm)/1.35 var(--font); font-variant-numeric: tabular-nums; color: var(--e-text);
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-.frame.edit::after, body.edit-workspace .frame.docked::after { box-shadow: inset 0 0 0 1px var(--e-line); }   /* a plain edge, not the HUD's gleam */
+.frame.edit::after { box-shadow: inset 0 0 0 1px var(--e-line); }   /* a plain edge, not the HUD's gleam */
+body.edit-workspace .frame.docked::after { box-shadow: none; }   /* docked columns own the single 1px seam — never double up borders */
 .frame.edit:not(.docked) { border-radius: 6px; }
 /* editor frames wear their names (the house hides frame heads outside
    arrangement mode — index.html .frame .fr-head — because the dock rail IS
@@ -1952,13 +1962,13 @@ body.edit-workspace .frame.docked input[type=text], body.edit-workspace .frame.d
 .frame.edit .sp-bump { width: 20px; height: 20px; padding: 0; background: none; color: var(--e-dim); border-radius: 2px; text-align: center; line-height: 20px; }
 .frame.edit .sp-bump:hover { background: var(--e-hover); color: var(--e-text); }
 .frame.edit .sp-vec { gap: 4px; }
-/* checkbox: never the native control (it rasterises differently on a VR quad) */
+/* checkbox: secondary outlined style (dark well, mint outline, mint check — calm when stacked in Hierarchy/Inspector) */
 .frame.edit input[type=checkbox], .edit-selbar input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0; flex: none;
   background: var(--e-well); border: 1px solid #424e4e; border-radius: 3px; cursor: pointer; }
-.frame.edit input[type=checkbox]:checked, .edit-selbar input[type=checkbox]:checked { background: var(--e-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f2024' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
+.frame.edit input[type=checkbox]:checked, .edit-selbar input[type=checkbox]:checked { background: var(--e-well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2376d4b7' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
 .frame.edit input[type=checkbox]:focus-visible, .edit-selbar input[type=checkbox]:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(118 212 183 / .35); }
 .frame.edit input[type=checkbox]:disabled { opacity: .45; cursor: not-allowed; }
-.frame.edit input[type=checkbox]:indeterminate, .edit-selbar input[type=checkbox]:indeterminate { background: var(--e-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f2024' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
+.frame.edit input[type=checkbox]:indeterminate, .edit-selbar input[type=checkbox]:indeterminate { background: var(--e-well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2376d4b7' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E") center / 10px no-repeat; border-color: var(--e-accent); }
 /* select: a field with a chevron */
 .frame.edit .sp-enum { appearance: none; -webkit-appearance: none; padding-right: 22px; min-width: 96px;
   background: var(--e-well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e96' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 6px center / 12px no-repeat; }
@@ -1967,6 +1977,45 @@ body.edit-workspace .frame.docked input[type=text], body.edit-workspace .frame.d
 /* button — default: press fill, text colour, radius 3, 24px. quiet: no fill, dim, hover fill. danger: quiet + danger */
 .frame.edit .sp-btn { background: var(--e-press); color: var(--e-text); border: none; border-radius: 3px; height: 24px; padding: 0 10px; font: 500 12px var(--font); box-shadow: none; }
 .frame.edit .sp-btn:hover { background: var(--e-press); filter: brightness(1.18); }
+/* Add Component… / Add Script…: secondary outlined style (dark well, mint border, mint text/icon; solid mint reserved for primary actions) */
+.frame.edit .sp-row.sp-add { margin-top: 10px; }
+.frame.edit .sp-row.sp-add .sp-btn, .frame.edit .sp-row.sp-add > button {
+  background: var(--e-well);
+  border: 1px solid color-mix(in srgb, var(--e-accent) 62%, transparent);
+  color: var(--e-accent);
+  font-weight: 600;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+.frame.edit .sp-row.sp-add .sp-btn svg, .frame.edit .sp-row.sp-add > button svg { color: var(--e-accent); }
+.frame.edit .sp-row.sp-add .sp-btn:hover, .frame.edit .sp-row.sp-add > button:hover {
+  background: color-mix(in srgb, var(--e-accent) 14%, var(--e-well));
+  border-color: var(--e-accent);
+  filter: none;
+}
+/* Attached Inspector components sit in distinct rounded cards/pills visually separated from the flush Transform section (no drag reordering) */
+.frame.edit .sp-card {
+  margin: 6px 0; border-radius: 8px; overflow: hidden;
+  background: var(--e-bg2); border: 1px solid var(--e-line);
+}
+.frame.edit .sp-card > .sp-f-group.sp-row { margin: 0; }
+.frame.edit .sp-card > .sp-f-group .sp-group {
+  height: 28px; background: transparent; border: none; padding: 0 10px;
+}
+.frame.edit .sp-card.open > .sp-f-group .sp-group {
+  border-bottom: 1px solid var(--e-line);
+}
+.frame.edit .sp-card-body {
+  background: var(--e-bg1); padding: 6px 8px; display: flex; flex-direction: column; gap: 2px;
+}
+.frame.edit .sp-card-body:empty { display: none; }
+.frame.edit .sp-f-btn.sp-row.sp-history { display: flex; margin: 10px 0 4px; }
+.frame.edit .sp-f-btn.sp-row.sp-history .sp-btn {
+  width: 100%; height: auto; min-height: 26px; padding: 5px 10px;
+  line-height: 1.35; white-space: normal; text-align: left;
+  background: var(--e-bg0); border: 1px solid var(--e-line); color: var(--e-dim);
+}
+.frame.edit .sp-f-btn.sp-row.sp-history .sp-btn:hover { color: var(--e-text); background: var(--e-hover); filter: none; }
 .frame.edit .sp-btn.danger, .frame.edit .sp-mini.danger { background: none; color: var(--e-danger); box-shadow: none; filter: none; }
 .frame.edit .sp-btn.danger:hover, .frame.edit .sp-mini.danger:hover { background: rgb(224 122 114 / .12); }
 .frame.edit .sp-mini, .frame.edit .sp-json-tog, .frame.edit .sp-revert, .frame.edit .sp-disc { background: none; border: none; box-shadow: none; color: var(--e-dim); border-radius: 3px; }
@@ -2044,7 +2093,7 @@ body.edit-workspace [data-frame="actions"] { display: none !important; }
 .sp-json-err { color: #e59a9a; font-size: 11px; min-height: 0; }
 .sp-json-err:empty { display: none; }
 .sp-f-json .sp-label:empty { display: none; }
-.sp-revert { flex: none; width: 18px; height: 18px; padding: 0; margin-left: 2px; background: none; border: none; color: var(--dim); font-size: 13px; line-height: 1; cursor: pointer; border-radius: 3px; }
+.sp-revert { flex: none; width: 24px; height: 24px; padding: 0; margin-left: 2px; background: none; border: none; color: var(--dim); font-size: 13px; line-height: 1; display: grid; place-items: center; cursor: pointer; border-radius: 3px; }
 .sp-revert:hover { color: var(--fg); background: rgb(255 255 255 / .08); }
 .sp-revert[hidden] { display: none; }
 .sp-rename { flex: 1 1 auto; min-width: 0; font: inherit; font-weight: 500; background: var(--well); color: var(--fg); border: 1px solid var(--edge-hi); border-radius: 3px; padding: 1px 4px; }
@@ -2070,9 +2119,9 @@ body.edit-workspace [data-frame="console"] { z-index: 30 !important; }   /* over
 /* leaving build mode sets [hidden] on these; their own display rules (flex) outrank the UA's [hidden],
    so without this the bar, rail and columns stayed PAINTED after the mode ended (found 09-30) */
 :is(.edit-strip, .edit-col, .edit-split, .edit-menus, .edit-btn, .edit-tool, .edit-tab, .edit-tabs, .edit-viewbtns, .build-mode-label)[hidden] { display: none !important; }
-.edit-strip { z-index: 27; background: #1c1c1e; border: 1px solid rgb(255 255 255 / .08); box-sizing: border-box; }
-.edit-top { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-top: none; border-right: none; }
-.edit-tools { display: flex; flex-direction: column; gap: 2px; padding: 4px; align-items: center; border-left: none; border-radius: 0 6px 6px 0; }
+.edit-strip { z-index: 27; background: #1c1c1e; border: none; box-sizing: border-box; }
+.edit-top { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--e-line); }
+.edit-tools { display: flex; flex-direction: column; gap: 2px; padding: 4px; align-items: center; border-right: 1px solid var(--e-line); border-radius: 0; }
 .edit-tool { width: 34px; height: 34px; padding: 0; font-size: 17px; line-height: 1; background: none; border: none; color: #b8b8bd; border-radius: 6px; cursor: pointer; }
 .edit-tool:hover { background: rgb(255 255 255 / .07); color: #f0f0f2; }
 .edit-tool:disabled { opacity: .35; cursor: not-allowed; }
@@ -2103,10 +2152,11 @@ body.edit-workspace:has(.edit-menu-pop:not([hidden])) #dock { z-index: 45; }
 .edit-submenu-pop.flip-left { left: auto; right: calc(100% + 2px); }
 .build-mode-label { margin-left: auto; margin-right: 10px; color: #8e8e94; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .edit-ro-leave { margin-left: auto; }
-.edit-col { display: flex; flex-direction: column; gap: 0; background: #151517; border-left: 1px solid rgb(255 255 255 / .06); border-right: 1px solid rgb(255 255 255 / .06); box-sizing: border-box; overflow: hidden; }
+.edit-col { display: flex; flex-direction: column; gap: 0; background: #151517; border: none; box-sizing: border-box; overflow: hidden; }
 .edit-split { background: transparent; z-index: 29; }
 .edit-split-v { width: 6px; cursor: ew-resize; }
-.edit-split-h { height: 6px; cursor: ns-resize; flex: 0 0 6px; position: relative; }
+.edit-split-h { height: 1px; cursor: ns-resize; flex: 0 0 1px; position: relative; background: var(--e-line); overflow: visible; }
+.edit-split-h::before { content: ''; position: absolute; left: 0; right: 0; top: -3px; bottom: -3px; cursor: ns-resize; }
 .edit-split:hover { background: rgb(255 255 255 / .12); }
 /* a docked frame: the column lays it out; the floating geometry paint() writes is ignored */
 .frame.docked { position: relative !important; left: auto !important; top: auto !important; width: auto !important;
@@ -2118,6 +2168,7 @@ body.edit-workspace .frame.docked { --panel-a: 1; }
 /* the WHOLE dock stays in builder mode (R 10-04: "keep the full dock in build mode"): ∃ (its mic / ear / goggles stay
    beside it in the bar, R 10-04), the panel buttons, the wrench, then the tools. What doesn't fit is hidden (edit/layout.js fitDock: ⋯ folds the panel buttons, HUD Panels ▾ lists the hidden ones), never a tool. */
 body.edit-workspace #dock { flex-direction: column !important; }
+body.edit-workspace #dock button.on::before { top: 7px; bottom: 7px; right: -3px; left: auto; width: 2px; height: auto; }
 body.edit-workspace #dock button.edit-overflow { display: none !important; }
 /* the viewport bar: floats on the view's top-left corner, the edit chrome's own tokens */
 .edit-viewbar { position: fixed; z-index: 29; display: flex; align-items: center; gap: 4px; padding: 3px 5px; border-radius: 6px;
@@ -2236,8 +2287,11 @@ body.edit-workspace #trayzone { right: calc(var(--edit-right-w, 0px) + 10px); bo
 body.edit-workspace #hintbar { left: calc(var(--edit-left-edge, 0px) + (100vw - var(--edit-left-edge, 0px) - var(--edit-right-w, 0px)) / 2); }
 /* ---- build mode: the look, for the workspace's own chrome (DESIGN-SPEC 2026-09-30; tokens: the --e-* block above) */
 body.edit-workspace .edit-strip { background: var(--e-bg0); border-color: var(--e-line); }
-body.edit-workspace .edit-col { background: var(--e-bg0); border-left-color: var(--e-line); border-right-color: var(--e-line); }
+body.edit-workspace .edit-col { background: var(--e-bg0); }
+body.edit-workspace .edit-left { border-right: 1px solid var(--e-line); }
+body.edit-workspace .edit-right { border-left: 1px solid var(--e-line); }
 body.edit-workspace .edit-split:hover { background: var(--e-line); }
+body.edit-workspace #dock button:focus-visible { outline: 1px solid var(--edge-hi); outline-offset: -1px; }
 /* tool rail: every glyph the same grey; active = press + an accent glyph; key hints faint in the corner */
 body.edit-workspace .edit-tools { background: var(--e-bg0); border-right: 1px solid var(--e-line); }
 .edit-tool { color: var(--e-dim); border-radius: 4px; display: grid; place-items: center; }
@@ -2260,11 +2314,12 @@ body.edit-workspace .edit-tools { background: var(--e-bg0); border-right: 1px so
 body.edit-workspace .sp-ctx-item.danger { color: var(--e-danger); }
 /* Hierarchy | Create: the left column's top pane is one panel with two pages. The tab strip stands in
    for the two frames' title bars (28 px, bg0, like every editor frame head); the picked page shows. */
-.edit-tabs { display: flex; flex: 0 0 28px; height: 28px; box-sizing: border-box; background: var(--e-bg0); border-bottom: 1px solid var(--e-line); padding: 0 4px; gap: 0; }
-.edit-tab { background: none; border: none; border-radius: 0; height: 28px; padding: 0 12px; margin: 0; font: 600 12px var(--font); color: var(--e-dim); cursor: pointer;
+.edit-tabs { display: flex; flex: 0 0 28px; height: 28px; box-sizing: border-box; background: var(--e-bg0); border-bottom: 1px solid var(--e-line); padding: 0; gap: 0; }
+.edit-tab { background: none; border: none; border-left: 1px solid transparent; border-right: 1px solid transparent; border-radius: 0; height: 27px; padding: 0 12px; margin: 0; font: 600 12px var(--font); color: var(--e-dim); cursor: pointer;
   box-shadow: none; text-align: center; }
+.edit-tab:first-child { border-left: none; }
 .edit-tab:hover { color: var(--e-text); background: var(--e-hover); }
-.edit-tab.on { color: var(--e-text); background: var(--e-bg1); box-shadow: inset 0 -1px 0 var(--e-bg1); }
+.edit-tab.on { color: var(--e-text); background: var(--e-bg1); height: 28px; border-left-color: var(--e-line); border-right-color: var(--e-line); box-shadow: none; }
 .edit-tab:active { transform: none; }
 .edit-left > :is([data-frame="hierarchy"], [data-frame="build"]) > .fr-head { display: none !important; }
 .edit-left[data-tab="hierarchy"] > [data-frame="build"], .edit-left[data-tab="build"] > [data-frame="hierarchy"] { display: none !important; }
@@ -2715,16 +2770,16 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 .rp-box { display: flex; flex-direction: column; gap: 4px; }
 .rp-box .row.wide > .ctl { flex-wrap: wrap; }
 .rp-v3 input { width: 6.2em; box-sizing: border-box; font-variant-numeric: tabular-nums; }
-/* ONE house checkbox rule across every menu and pane (no double tick; :where() avoids overriding .frame.edit hover borders) */
+/* ONE house checkbox rule across every menu and pane: secondary outlined style (dark well, mint outline, mint check — calm when stacked) */
 input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 15px; height: 15px; margin: 0; flex: none; vertical-align: middle; cursor: pointer;
-  border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent); border-radius: 4px; background: var(--well, #0b1414) center / 11px 11px no-repeat; }
-:where(input[type=checkbox]):hover:not(:disabled) { border-color: color-mix(in srgb, var(--brand) 75%, transparent); }
-input[type=checkbox]:checked { background-color: var(--control, #6fd6b8); border-color: var(--control, #6fd6b8);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='%23061412' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  border: 1px solid color-mix(in srgb, var(--brand) 42%, transparent); border-radius: 4px; background: var(--well, #0b1414) center / 11px 11px no-repeat; }
+:where(input[type=checkbox]):hover:not(:disabled) { border-color: color-mix(in srgb, var(--brand) 78%, transparent); }
+input[type=checkbox]:checked { background-color: var(--well, #0b1414); border-color: var(--brand, #8fe8c8);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='%238fe8c8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 input[type=checkbox]:disabled { opacity: .45; cursor: default; }
 /* mixed (a multi-selection that differs, widgets.js sets .indeterminate): a dash, never read as unchecked */
-input[type=checkbox]:indeterminate { background-color: var(--control, #6fd6b8); border-color: var(--control, #6fd6b8);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' fill='none' stroke='%23061412' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
+input[type=checkbox]:indeterminate { background-color: var(--well, #0b1414); border-color: var(--brand, #8fe8c8);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' fill='none' stroke='%238fe8c8' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
 input[type=checkbox]:focus-visible { outline: 1px solid var(--edge-hi); outline-offset: 1px; }
 .rp-v3 { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .rp-ro { color: var(--dim); font-size: var(--fs-xs); font-style: italic; margin: 8px 0 0; }

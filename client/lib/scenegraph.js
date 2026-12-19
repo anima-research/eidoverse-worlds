@@ -113,7 +113,7 @@ async function paintScripts() {
 export function initSceneGraph() {
   bus.on('hydrated', () => { if (replica.active && scriptsApi) { scriptsApi.remove(); scriptsApi = null; } });
   bus.on('your-rights', () => { if (scriptsApi?.isOpen) paintScripts(); });
-  scriptsApi = makeSection('📜 scripts', async (body) => {
+  scriptsApi = makeSection('📜 Scripts', async (body) => {
     scriptsBody = body;
     await refreshRoster();
     await paintScripts();

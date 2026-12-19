@@ -15,14 +15,14 @@ import { stateLines } from '../ui/statelines.js';
 import { modelQuality, dialModelQuality } from '../realize/models.js';
 
 const SLIDERS = [
-  ['hours', 'time', 0, 24, 0.1, 12],
-  ['rate', 'rate', 0, 48, 0.5, 0],
-  ['azimuth', 'azim', 0, 360, 5, 180],
-  ['sun', 'sun', 0, 2.5, 0.05, 1],
-  ['ambient', 'ambnt', 0, 2.5, 0.05, 1],
-  ['fill', 'fill', 0, 2.5, 0.05, 1],
-  ['exposure', 'expos', 0.3, 1.8, 0.05, 1],
-  ['fog', 'fog', 0, 3, 0.05, 1],
+  ['hours', 'Time', 0, 24, 0.1, 12],
+  ['rate', 'Rate', 0, 48, 0.5, 0],
+  ['azimuth', 'Azimuth', 0, 360, 5, 180],
+  ['sun', 'Sun', 0, 2.5, 0.05, 1],
+  ['ambient', 'Ambient', 0, 2.5, 0.05, 1],
+  ['fill', 'Fill', 0, 2.5, 0.05, 1],
+  ['exposure', 'Exposure', 0.3, 1.8, 0.05, 1],
+  ['fog', 'Fog', 0, 3, 0.05, 1],
 ];
 
 export function paintSky(body) {
@@ -122,24 +122,24 @@ export function paintSky(body) {
   bus.on('defs-updated', fillPresets);
   body.appendChild(presetWrap);
 
-  const { row: wxRow, select: wx } = selectRow('wx', WEATHERS, null,
+  const { row: wxRow, select: wx } = selectRow('Weather', WEATHERS, null,
     (v) => preview({ weather: v, transition: 12 }));
   body.appendChild(wxRow);
 
-  const { row: clRow, select: cl } = selectRow('cloud', CLOUDS, 'cumulus',
+  const { row: clRow, select: cl } = selectRow('Clouds', CLOUDS, 'cumulus',
     (v) => preview({ clouds: v }));
   body.appendChild(clRow);
 
-  const { row: syRow, select: sy } = selectRow('sky', [['eidoverse', 'detailed'], ['skymesh', 'basic']], 'eidoverse',
+  const { row: syRow, select: sy } = selectRow('Sky', [['eidoverse', 'Detailed'], ['skymesh', 'Basic']], 'eidoverse',
     (v) => preview({ system: v }));
   body.appendChild(syRow);
-  const { row: sqRow, select: sq } = selectRow('detail⚙', SKY_QUALITY, skyQuality(), (v) => { setSkyQuality(v); flashHint(`sky detail ${v}: applies when the sky is next built (reload to see it now)`); });
-  sqRow.title = 'local performance setting — not shared with the world'; void sq;
+  const { row: sqRow, select: sq } = selectRow('Detail ⚙', SKY_QUALITY, skyQuality(), (v) => { setSkyQuality(v); flashHint(`sky detail ${v}: applies when the sky is next built (reload to see it now)`); });
+  sqRow.title = 'Local performance setting — not shared with the world'; void sq;
   body.appendChild(sqRow);
 
-  const { row: cqRow, select: cq } = selectRow('clouds⚙', CLOUD_QUALITY, getCloudChoice(),
+  const { row: cqRow, select: cq } = selectRow('Clouds ⚙', CLOUD_QUALITY, getCloudChoice(),
     (v) => { setCloudQuality(v); flashHint(`clouds: ${v} (yours only). The first time a setting is used, your GPU may pause a few seconds to compile it`); });
-  cqRow.title = 'local performance setting — not shared with the world';
+  cqRow.title = 'Local performance setting — not shared with the world';
   body.appendChild(cqRow);
   const cqNote = document.createElement('div');
   cqNote.className = 'cloud-cap-note';
@@ -160,7 +160,7 @@ export function paintSky(body) {
   bus.on('cloud-cap', syncCap);
   syncCap();
 
-  const { row: gqRow, select: gq } = selectRow('grass⚙', GRASS_QUALITY, null, null);
+  const { row: gqRow, select: gq } = selectRow('Grass ⚙', GRASS_QUALITY, null, null);
   gq.setAttribute('aria-label', 'grass quality — local only, never shared with the world');
   const gqState = document.createElement('span');
   gqState.style.cssText = 'margin-left:auto; white-space:nowrap; color:var(--accent); font-size:10px;';
@@ -201,8 +201,8 @@ export function paintSky(body) {
   bus.on('grass-budget', syncGrassRow);
   body.appendChild(gqRow);
 
-  const { row: mqRow, select: mq } = selectRow('models⚙',
-    MODEL_QUALITY.map((v) => [v, v === 'auto' ? 'auto' : v === 'full' ? 'full detail' : 'eco (reduce sooner)']),
+  const { row: mqRow, select: mq } = selectRow('Models ⚙',
+    MODEL_QUALITY.map((v) => [v, v === 'auto' ? 'Auto' : v === 'full' ? 'Full detail' : 'Eco (reduce sooner)']),
     modelQuality.quality,
     (v) => flashHint(dialModelQuality(v)));
   mq.setAttribute('aria-label', 'model detail tier — local only, never shared with the world');
@@ -241,12 +241,12 @@ export function paintSky(body) {
   bus.on('sky-ready', syncBasicOnly);
   bus.on('sky-state', syncBasicOnly);
 
-  const { row: ckRow, select: ck } = selectRow('clock',
-    [['', 'authored (slider)']], '', null);
+  const { row: ckRow, select: ck } = selectRow('Clock',
+    [['', 'Authored (slider)']], '', null);
   const fillClocks = () => defsRegistry().then((reg) => {
     const sa = skyArgs(); const want = typeof sa.tz === 'string' ? sa.tz : ck.value;
     ck.textContent = '';
-    ck.appendChild(new Option('authored (slider)', ''));
+    ck.appendChild(new Option('Authored (slider)', ''));
     for (const c of Object.values(reg.skyClocks ?? {})) {
       if (c?.tz) ck.appendChild(new Option(c.label ?? c.tz, c.tz));
     }
@@ -280,13 +280,13 @@ export function paintSky(body) {
   ckRow.title = 'real time: the sun tracks the named city’s actual clock — noon is noon';
   body.appendChild(ckRow);
 
-  commit.textContent = '✓ log to world';
-  commit.title = 'share this sky with everyone, permanently';
+  commit.textContent = '✓ Log to world';
+  commit.title = 'Share this sky with everyone, permanently';
   let loggedTimer = 0, commitSeq = 0;
   commit.onclick = async () => {
     // clean at once, so the write's own echo (which can beat its reply) forgets `local`; a refusal makes it unsaved again.
     // A ✓ logged still showing is the last write's, not this one's
-    clearTimeout(loggedTimer); commit.textContent = '✓ log to world';
+    clearTimeout(loggedTimer); commit.textContent = '✓ Log to world';
     commit.classList.remove('dirty');
     const seq = ++commitSeq;
     const before = loggedSky();
@@ -295,8 +295,8 @@ export function paintSky(body) {
     // writes.js said why; never "logged" (G2-084). Unsaved again only if no log landed meanwhile (a timeout that landed,
     // or someone else's sky): then the log speaks, and an unsaved mark would sit over its values
     if (!r?.ok) { if (loggedSky() === before) commit.classList.add('dirty'); return; }
-    commit.textContent = '✓ logged';
-    loggedTimer = setTimeout(() => { commit.textContent = '✓ log to world'; }, 1200);
+    commit.textContent = '✓ Logged';
+    loggedTimer = setTimeout(() => { commit.textContent = '✓ Log to world'; }, 1200);
   };
   body.appendChild(commit);
 

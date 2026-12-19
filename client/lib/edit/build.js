@@ -309,11 +309,12 @@ function meshGhost(shape, [x, y, z]) {
   return obj;
 }
 const pictureOf = (lib) => (typeof lib === 'string' && lib.startsWith('@picture:') ? lib.slice(9) : null);
-const _center = new THREE.Vector2(0, 0);
-const _lookDir = new THREE.Vector3();
+let _center = null, _lookDir = null;
 /** Ground or surface point where the camera is currently looking (capped to 12 m from camera/body). */
 function lookSpawnPoint() {
   if (camera) {
+    _center ??= new THREE.Vector2(0, 0);
+    _lookDir ??= new THREE.Vector3();
     raycaster.setFromCamera(_center, camera);
     const targets = [];
     for (const o of entities.values()) if (o) targets.push(o);
