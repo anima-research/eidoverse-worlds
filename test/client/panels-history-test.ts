@@ -147,9 +147,10 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
       && gateMsg(P._test.panel("console").fields()));
   const longId = "zheqxe35zannoigvny53eapedq";
   let mugVisible = true;
+  let mugLevel = "see";
   lookAnswer = async () => ({
     ok: true,
-    things: mugVisible ? [{ id: longId, name: "Blue Mug", asset: "Ceramic Mug", description: "Warm tea", level: "see", actions: ["sip"], at: [7.31, 0, -4.19] }] : [],
+    things: mugVisible ? [{ id: longId, name: "Blue Mug", asset: "mimic", description: "Warm tea", level: mugLevel, actions: ["sip"], at: [7.31, 0, -4.19] }] : [],
   });
   P._test.panel("hierarchy").fields();
   const loaded = !!(await tryUntil("?canvasquads VR basic hierarchy lazily loads server look list", async () => {
@@ -165,6 +166,10 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
       && String(tree.rows[0].sub).startsWith("#") && String(tree.rows[0].sub).length < longId.length
       && !tree.rows[0].menu && !tree.rows[0].lockable && !hJson.includes("Secret Wall") && !hJson.includes("proxy"),
     hJson.slice(0, 300));
+  // Filter by hidden asset must NOT match for readers without inspect
+  P._test.panel("hierarchy").dispatch("filter", "mimic");
+  const filteredBasic = ((P._test.panel("hierarchy").fields() as any[]).find((x) => x.t === "tree")?.rows ?? []) as any[];
+  P._test.panel("hierarchy").dispatch("filter", "");
   selId = null;
   P._test.panel("hierarchy").dispatch("sel", longId);
   const selAfterClick = selId;
@@ -172,19 +177,29 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
   const iFields = P._test.panel("inspector").fields() as any[];
   const iJson = JSON.stringify(iFields);
   const handleBtn = iFields.find((x) => x.k === "copyid");
-  check("#161 read-only hierarchy click/step selects cleanly and inspector shows name, model/asset, short #handle, description, and actions with zero transforms, history, or explanatory footer",
-    selAfterClick === longId && !!handleBtn && String(handleBtn.label).startsWith("#") && String(handleBtn.label).length < longId.length
-      && iJson.includes("Blue Mug") && iFields.some((x) => x.label === "model" && x.value === "Ceramic Mug") && iJson.includes("Warm tea") && iJson.includes("sip")
+  check("#161 read-only hierarchy click/step selects cleanly and withholds asset/model from both filter and inspector for readers without inspect",
+    selAfterClick === longId && filteredBasic.length === 0 && !!handleBtn && String(handleBtn.label).startsWith("#") && String(handleBtn.label).length < longId.length
+      && iJson.includes("Blue Mug") && !iFields.some((x) => x.label === "model") && !iJson.includes("mimic") && iJson.includes("Warm tea") && iJson.includes("sip")
       && !iJson.includes("7.31") && !iJson.includes("placed by") && !iJson.includes("Transform") && !iJson.includes("matches what a basic"),
-    iJson.slice(0, 350));
-  // Explicit workspaceMode === "see" stays strictly read-only even for builders/owners (e.g. phone or looking-mode Inspect)
-  canBuild = true; wsMode = "see";
+    { filteredBasic, iJson: iJson.slice(0, 350) });
+  // Explicit workspaceMode === "see" stays strictly read-only even for builders/owners (e.g. phone or looking-mode Inspect),
+  // and shows + filters by `asset` only when `level` grants inspect.
+  canBuild = true; wsMode = "see"; mugLevel = "edit"; P._test.resetSeeState();
+  P._test.panel("hierarchy").fields();
+  await tryUntil("inspect-level see list reloads", async () => {
+    await flush();
+    const f = P._test.panel("inspector").fields() as any[];
+    return f.some((x) => x.label === "model" && x.value === "mimic");
+  }, { ms: 2_000 });
+  P._test.panel("hierarchy").dispatch("filter", "mimic");
+  const filteredInspect = ((P._test.panel("hierarchy").fields() as any[]).find((x) => x.t === "tree")?.rows ?? []) as any[];
+  P._test.panel("hierarchy").dispatch("filter", "");
   const builderSeeFields = P._test.panel("inspector").fields() as any[];
-  check("#161 explicit 'see' workspace mode stays strictly read-only even for builders/owners",
-    builderSeeFields.some((x) => x.label === "model" && x.value === "Ceramic Mug")
+  check("#161 explicit 'see' workspace mode stays strictly read-only for builders/owners and shows/filters asset only when level grants inspect",
+    filteredInspect.length === 1 && builderSeeFields.some((x) => x.label === "model" && x.value === "mimic")
       && !JSON.stringify(builderSeeFields).includes("placed by") && !JSON.stringify(builderSeeFields).includes("Transform"),
-    JSON.stringify(builderSeeFields));
-  wsMode = null; canBuild = false;
+    { filteredInspect, builderSeeFields: JSON.stringify(builderSeeFields) });
+  wsMode = null; canBuild = false; mugLevel = "see";
   // Per-thing levelFor seam: if levelFor returns "inspect" for a specific id (future own-avatar), Inspector leaves read-only path even without global build rights
   levelOverride = { [longId]: "inspect" };
   P._test.resetSeeState();

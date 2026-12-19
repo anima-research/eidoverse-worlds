@@ -193,6 +193,7 @@ const explicitSee = () => workspaceMode() === 'see';
 const wantSee = () => explicitSee() || (!Edits.hasBuildRights() && !!xrPanelsShown?.());
 const isSeeView = () => explicitSee() || !Edits.hasBuildRights();
 const thingLevel = (id) => seeState.byId.get(id)?.level ?? Edits.clientLevelFor(id);
+const canSeeAsset = (t) => hasLevel(t?.level ?? 'none', 'inspect');
 const seeHandle = (id) => handleOf(id, seeState.list.map((t) => t.id));
 function resetSeeState() {
   seeState.list = []; seeState.ids = new Set(); seeState.byId.clear();
@@ -230,7 +231,7 @@ function readOnlyHierarchyFields() {
   const q = filter.trim().toLowerCase();
   const sel = sceneSelected();
   const hits = q
-    ? seeState.list.filter((t) => `${t.name ?? ''} ${t.asset ?? ''} ${t.id ?? ''} ${t.description ?? ''}`.toLowerCase().includes(q))
+    ? seeState.list.filter((t) => `${t.name ?? ''} ${canSeeAsset(t) ? (t.asset ?? '') : ''} ${t.id ?? ''} ${t.description ?? ''}`.toLowerCase().includes(q))
     : seeState.list;
   const rows = hits.map((t) => ({
     id: t.id,
@@ -261,7 +262,7 @@ function readOnlyInspectorFields(id = sceneSelected()) {
     { t: 'btn', k: 'copyid', label: `#${handle}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
       hint: `#${handle} is a short form of its id (${item.id}). Click to copy the full id.` },
   ];
-  if (item.asset) f.push({ t: 'info', label: 'model', value: String(item.asset), cls: 'sp-wrap' });
+  if (item.asset && canSeeAsset(item)) f.push({ t: 'info', label: 'model', value: String(item.asset), cls: 'sp-wrap' });
   if (item.description) f.push({ t: 'info', label: 'description', value: String(item.description), cls: 'sp-wrap' });
   if (Array.isArray(item.can) && item.can.length) f.push({ t: 'info', label: 'can', value: item.can.join(', '), cls: 'sp-wrap' });
   if (Array.isArray(item.state) && item.state.length) f.push({ t: 'info', label: 'state', value: item.state.join(', '), cls: 'sp-wrap' });
