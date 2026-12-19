@@ -13,7 +13,8 @@ import { readback, isE, lockedC, versionOf } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { qrot, worldT } from "./math.js";
 import { kidsMap, objectAabb, objectSurfaces, seenAround } from "./spatial.js";
-import { objectIn, objectName } from "../objects.js";
+import { modelWord } from "../../eido.js";
+import { objectIn, objectName, drawnModel } from "../objects.js";
 import { isSocketC, socketsOf, socketRole } from "./sockets.js";
 import { backward, creatorOf, effective, lockStrength, madeBy, roleOf } from "./rights.js";
 import { shieldOf } from "./bodyconsent.js";
@@ -33,16 +34,18 @@ const warnings = (...a) => UP.warnings(...a);
 const inspection = (id, what) => ({ ok: false, refused: { code: "rights", reason: `${what} is how a thing was made, which takes the inspect permission`, fix: `${id ? `look shows what anyone can see of ${id}; ` : ""}an owner can give inspect to a role` } });
 const LOOK_MAX = 500;   // things one look describes: each describe is unmetered work on the shared thread
 const nameIn = (st, id) => objectName(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k), (m) => modelOf(m)?.label ?? null);
+const assetIn = (st, id) => { const m = drawnModel(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k)), lbl = m ? (modelOf(m)?.label ?? null) : null;
+  if (!m) return null; const w = modelWord(m, () => lbl); return w && w !== "thing" ? w : null; };
 const surfaceSize = (s) => (s.rect ? { size: [r3(2 * s.rect.hx), r3(2 * s.rect.hz)], xAxis: s.rect.u.map(r3) } : { size: [r3(s.max[0] - s.min[0]), r3(s.max[1] - s.min[1])] });
 /** One thing as look and inspect tell it. `st` is the fold as the reader may know it (spatial.js seenAround: for a
  *  reader without inspect, no hidden thing, no inspection component, no reference to what they can't perceive); `real` is
  *  the fold itself, read only for whether the reader may do something (who may use what). */
 function describe(st, id, live = {}, holds = {}, { full = false, w = null, actor = null, real = st } = {}) {
-  const e = st.entities[id]; const t = worldT(st, id); const g = grabOf(e.c); const name = nameIn(st, id);
+  const e = st.entities[id]; const t = worldT(st, id); const g = grabOf(e.c); const name = nameIn(st, id); const asset = assetIn(st, id);
   const ax = readOut(e.c, { name, heldBy: holds[id] ? said(holds[id].by) : null, sockets: socketsOf(st, id) });
   const desc = ax.description == null ? null : full || graphemes(ax.description) <= 200 ? ax.description : `${[...ax.description].slice(0, 200).join("")}…${st === real ? " (inspect for all)" : ""}`;
   const acts = actionsOf(st, id);
-  return { id, name, ...(desc ? { description: desc } : {}), ...(ax.can.length ? { can: ax.can } : {}), ...(ax.state.length ? { state: ax.state } : {}), at: t.pos.map((n) => Math.round(n * 100) / 100),
+  return { id, name, ...(asset ? { asset } : {}), ...(desc ? { description: desc } : {}), ...(ax.can.length ? { can: ax.can } : {}), ...(ax.state.length ? { state: ax.state } : {}), at: t.pos.map((n) => Math.round(n * 100) / 100),
     ...(live[id] && !live[id].resting ? { moving: live[id] } : {}),
     ...(live[id]?.resting ? { at: live[id].pos.map((n) => Math.round(n * 100) / 100), atRest: "where it came to rest; not yet on the record" } : {}), ...(holds[id] ? { heldBy: holds[id].by, heldAt: holds[id].pose.pos.map((n) => Math.round(n * 100) / 100), ...(holds[id].hand ? { heldIn: holds[id].hand } : {}) } : {}),
     ...(g ? { grab: describeGrab(g, typeof name === "string" ? name : id) } : {}),

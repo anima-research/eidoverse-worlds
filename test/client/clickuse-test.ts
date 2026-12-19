@@ -19,7 +19,7 @@ const STUBS: Record<string, string> = {
   world: `import { rootOf } from ${JSON.stringify(OBJECTS_PATH)};
     export const entities = new Map(); export const bags = {}; export const bagOf = (id) => bags[id]; export const socketsOn = () => [];
     export const objectOfId = (id) => rootOf((k) => bags[k], String(id)); globalThis.__cu.world = { entities, bags };`,
-  'edit/fieldpanels': `export const menus = []; export function contextMenu(x, y, items) { menus.push(items); } export function closeContextMenu() {} globalThis.__cu.panels = { menus };`,
+  'edit/fieldpanels': `export const menus = []; export function contextMenu(x, y, items, pick) { menus.push({ items, pick }); } export function closeContextMenu() {} globalThis.__cu.panels = { menus };`,
   'ui/ui': `export const flashHint = () => {};`,
   'xr/xrask': `export const xrActive = () => false;`,
   'ui/plainwords': `export const nameOf = (id) => id; export const plain = (w) => w;`,
@@ -77,7 +77,7 @@ check('holding the crate, its menu does not offer to pick it up', !own.includes(
 
 // ---- holding the crate, a right-click on the desk: put the crate on the desk, where the click landed
 panels.menus.length = 0; click(2);
-const menu = panels.menus.at(-1)?.map((i: any) => i.k) ?? null;
+const menu = panels.menus.at(-1)?.items?.map((i: any) => i.k) ?? null;
 check('holding the crate, right-clicking the desk offers to put it on the desk', !!menu && menu.includes('puton'), JSON.stringify(menu));
 // ---- …and a left-click on the desk sets it down on the desk's top
 tp.calls.length = 0; click(0); await new Promise((r) => setImmediate(r));
@@ -88,7 +88,7 @@ check('holding the crate, left-clicking the desk puts it down there, on its top'
 thing('ball', [0.3, 0.3, 0.3], [0, 0.8, -2], { label: 'ball' });   // in the line of the click, in front of the desk
 tp.calls.length = 0; click(0); await new Promise((r) => setImmediate(r));
 check('holding the crate, left-clicking a ball picks the ball up (its own first use)', JSON.stringify(tp.calls) === '[["grab","ball"]]', JSON.stringify(tp.calls));
-panels.menus.length = 0; click(2); const bm = panels.menus.at(-1)?.map((i: any) => i.k) ?? null;
+panels.menus.length = 0; click(2); const bm = panels.menus.at(-1)?.items?.map((i: any) => i.k) ?? null;
 check('holding the crate, right-clicking the ball offers to put the crate on it', !!bm && bm[0] === 'puton', JSON.stringify(bm));
 scene.remove(world.entities.get('ball')); world.entities.delete('ball'); delete world.bags.ball;
 
@@ -96,6 +96,40 @@ scene.remove(world.entities.get('ball')); world.entities.delete('ball'); delete 
 tp.held.splice(0, Infinity); panels.menus.length = 0; click(2);
 check('holding nothing, a right-click on the desk opens no menu', panels.menus.length === 0, JSON.stringify(panels.menus));
 check('holding nothing, the crate offers pick up', keys(cu.offersOf('crate')).includes('grab'));
+
+// ---- #161 looking-mode right-click Inspect: plain visible things offer read-only inspect, interactive things list it after actions, left-click stays quiet, spectator omits it
+{
+  const inspected: string[] = [];
+  let allowInspect = true;
+  cu.initClickUse({
+    editing: () => false, busy: () => false, myPos: () => new THREE.Vector3(0, 0, 0),
+    canInspect: () => allowInspect,
+    pickInspect: () => 'desk',
+    inspect: (id: string) => inspected.push(id),
+  });
+  panels.menus.length = 0; tp.calls.length = 0;
+  click(0);
+  check('#161 left-click on plain desk still does nothing (no accidental inspect)', inspected.length === 0 && tp.calls.length === 0);
+  click(2);
+  const deskMenuEntry = panels.menus.at(-1);
+  const deskMenu = deskMenuEntry?.items?.map((i: any) => i.k) ?? null;
+  deskMenuEntry?.pick?.('inspect');
+  check('#161 right-click on plain decorative desk offers read-only inspect and invokes hooks.inspect',
+    JSON.stringify(deskMenu) === '["inspect"]' && JSON.stringify(inspected) === '["desk"]' && tp.calls.length === 0,
+    JSON.stringify({ deskMenu, inspected, calls: tp.calls }));
+  // Interactive crate right-click offers grab first and inspect second
+  world.entities.get('crate').position.set(0, 0.8, -2); world.entities.get('crate').updateMatrixWorld(true);
+  panels.menus.length = 0; click(2);
+  const crateMenu = panels.menus.at(-1)?.items?.map((i: any) => i.k) ?? null;
+  check('#161 right-click on interactive crate offers grab first and inspect after',
+    !!crateMenu && crateMenu[0] === 'grab' && crateMenu.includes('inspect'), JSON.stringify(crateMenu));
+  // Spectator (canInspect: false) sees no inspect entry on desk or crate
+  allowInspect = false;
+  world.entities.get('crate').position.set(3, 0.25, 0); world.entities.get('crate').updateMatrixWorld(true);
+  panels.menus.length = 0; click(2);
+  check('#161 spectator right-click on plain desk opens no inspect menu', panels.menus.length === 0, JSON.stringify(panels.menus));
+  cu.initClickUse({ editing: () => false, busy: () => false, myPos: () => new THREE.Vector3(0, 0, 0) });
+}
 
 // ---- a door built as an object root at its hinge with its leaf as a part (no root of its own): the click lands on the leaf's
 // mesh and goes to the door, which offers open; a leaf with its own root stays an object of its own

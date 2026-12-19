@@ -1,4 +1,4 @@
-import { bagOf, entities } from '../world.js';
+import { bagOf, entities, drawnModelOf } from '../world.js';
 import { state } from '../state.js';
 import { plainRefusal, warningText } from '../../../shared/protocol/refusal.js';
 import { modelWord } from '../../../shared/eido.js';
@@ -12,7 +12,7 @@ export function nameOf(id) {
   if (!rec && !entities.has(id) && !c) return null;
   const L = c?.label ?? rec?.label;
   if (typeof L === 'string' && L.trim()) return `“${L.trim().slice(0, 40)}”`;
-  const lib = rec?.model;
+  const lib = drawnModelOf(id) ?? c?.model ?? rec?.model;
   return lib ? `the ${stem(lib)}` : 'that thing';
 }
 /** A thing in a person's sentence: what nameOf calls it, else its id (never an opaque id where a name exists). */

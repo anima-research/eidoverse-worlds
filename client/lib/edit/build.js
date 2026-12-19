@@ -60,14 +60,15 @@ export const mayEdit = () => {
   if (!Edits.rightsKnown(r)) return true;
   return Edits.hasBuildRights(r);
 };
-/** May this client open the read-only basic inspector? Desktop/tablet, non-spectator. */
+/** May this client open the read-only basic inspector? Any non-spectator, including touch/narrow viewports (#161). */
 export const maySee = () => {
-  if (!editSurface() || CONFIG?.spectate) return false;
+  if (CONFIG?.spectate) return false;
   const r = net.myRights;
   return !Edits.rightsKnown(r) || r?.role !== 'spectator';
 };
 
 let seePickCheck = null;
+let seeEnteredWithoutEdit = false;
 /** Panels register the server-projected `see` allowlist so read-only picking matches the server list. */
 export function setSeePickFilter(fn) { seePickCheck = fn; }
 
@@ -77,23 +78,24 @@ function setWorkspaceMode(next, { quiet = false } = {}) {
     if (!quiet) {
       const r = net.myRights;
       const missingInspect = Array.isArray(r?.permissions) && r.permissions.includes('build') && !r.permissions.includes('inspect');
-      flashHint(!editSurface() ? 'builder mode is for a desktop (or tablet); on a phone you can look around and play'
+      flashHint(!editSurface() ? 'builder mode is for a desktop (or tablet); on a phone you can inspect and play'
         : missingInspect ? 'builder mode needs both build and inspect rights in this world'
         : 'builder mode needs build rights in this world');
     }
     return mode;
   }
   if (want === 'see' && !maySee()) {
-    if (!quiet) flashHint(editSurface() ? 'builder mode is not available for spectators' : 'builder mode is for a desktop (or tablet); on a phone you can look around and play');
+    if (!quiet) flashHint('inspector is not available for spectators');
     return mode;
   }
   if (mode === want) return mode;
   const prev = mode;
   mode = want;
+  seeEnteredWithoutEdit = mode === 'see' && !mayEdit();
   document.body.classList.toggle('build-mode', mode === 'edit');
   document.body.classList.toggle('read-only-inspect', mode === 'see');
   if (prev === 'edit') { cancelGhost(); deselect(); resetSockets(); }
-  if (prev === 'see') { seePress = null; Sel.clear(); }
+  if (prev === 'see') { seePress = null; seeTouch = null; Sel.clear(); }
   if (prev === 'edit' || mode === 'edit') refreshSocketGizmos();
   if (!quiet) {
     flashHint(mode === 'edit'
@@ -121,6 +123,31 @@ export function toggleBuildMode() {
   if (mayEdit()) return setBuildMode(true);
   if (maySee()) return setReadOnlyMode(true);
   return setBuildMode(true);
+}
+/** Can this client inspect `id` right now (non-spectator, perceivable, and allowed by server see list)? */
+export function canInspectThing(id) {
+  if (!maySee() || id == null) return false;
+  const root = objectOfId(id) ?? id;
+  if (Edits.clientLevelFor(root) === 'none') return false;
+  if (seePickCheck && !seePickCheck(root)) return false;
+  return true;
+}
+/** Open read-only `'see'` inspection focused on `id` (or the object list if `id` is null). Zero writes, zero leases. */
+export function inspectThing(id = null) {
+  if (!maySee()) {
+    flashHint('inspector is not available for spectators');
+    return false;
+  }
+  let target = null;
+  if (id != null) {
+    if (!canInspectThing(id)) return false;
+    target = objectOfId(id) ?? id;
+  }
+  if (mode !== 'see') {
+    if (setWorkspaceMode('see', { quiet: !!target }) !== 'see') return false;
+  }
+  if (target) Sel.set([target]);
+  return true;
 }
 
 let tool = 'move';
@@ -266,7 +293,8 @@ bus.on('your-rights', () => {
     flashHint("Builder mode closed: you don't have build rights here.", 6000);
     return;
   }
-  if (mode === 'see' && mayEdit()) {
+  if (mode === 'see' && !mayEdit()) seeEnteredWithoutEdit = true;
+  if (mode === 'see' && seeEnteredWithoutEdit && mayEdit()) {
     setWorkspaceMode(null, { quiet: true });
     flashHint('You have build rights here now — press B for builder mode.', 5000);
     return;
@@ -595,6 +623,9 @@ function removeSelected() {
 
 let barePress = null;
 let seePress = null;
+let seeTouch = null;
+let lastSeeTouchAt = -Infinity;
+const SEE_TOUCH_SLOP = 10, SEE_TOUCH_MS = 500;
 /** Is every node along `o`'s ancestor chain visible? Three.js's Raycaster ignores `visible = false`, so read-only
  *  picking checks this explicitly — hidden things and hidden collider proxies are never hit, while solid visible
  *  walls in front ARE hit and naturally occlude anything behind them. */
@@ -618,11 +649,49 @@ export function pickVisibleThing(nx, ny) {
   if (seePickCheck && !seePickCheck(root)) return null;
   return root;
 }
-addEventListener('blur', () => { seePress = null; });
+/** Read-only pick at screen coordinates (or screen center when pointer-locked / omitted). */
+export function pickVisibleAt(clientX = null, clientY = null) {
+  if (document.pointerLockElement === canvas || clientX == null || clientY == null) return pickVisibleThing(0, 0);
+  const r = canvas.getBoundingClientRect?.();
+  const w = r?.width || innerWidth || 1, h = r?.height || innerHeight || 1;
+  const left = r?.width ? r.left : 0, top = r?.height ? r.top : 0;
+  return pickVisibleThing(((clientX - left) / w) * 2 - 1, -((clientY - top) / h) * 2 + 1);
+}
+addEventListener('blur', () => { seePress = null; seeTouch = null; });
+canvas.addEventListener('touchstart', (e) => {
+  if (mode !== 'see' || pointerVeto()) { seeTouch = null; return; }
+  const ts = e.targetTouches ?? e.touches;
+  if (!ts || ts.length !== 1) { seeTouch = null; return; }
+  const t = ts[0];
+  seeTouch = { id: t.identifier, x: t.clientX, y: t.clientY, t: performance.now() };
+}, { passive: true });
+addEventListener('touchmove', (e) => {
+  if (!seeTouch) return;
+  const list = e.touches ?? e.changedTouches ?? [];
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i];
+    if (t.identifier === seeTouch.id && Math.hypot(t.clientX - seeTouch.x, t.clientY - seeTouch.y) > SEE_TOUCH_SLOP) { seeTouch = null; return; }
+  }
+}, { passive: true });
+addEventListener('touchcancel', () => { seeTouch = null; }, { passive: true });
+addEventListener('touchend', (e) => {
+  const st = seeTouch;
+  if (!st) return;
+  const list = e.changedTouches ?? [];
+  let match = null;
+  for (let i = 0; i < list.length; i++) if (list[i].identifier === st.id) { match = list[i]; break; }
+  if (!match) return;
+  seeTouch = null;
+  lastSeeTouchAt = performance.now();
+  if (mode !== 'see') return;
+  if (Math.hypot(match.clientX - st.x, match.clientY - st.y) > SEE_TOUCH_SLOP || lastSeeTouchAt - st.t > SEE_TOUCH_MS) return;
+  const picked = pickVisibleAt(match.clientX, match.clientY);
+  if (picked) Sel.set([picked]); else Sel.clear();
+}, { passive: true });
 addEventListener('mouseup', (e) => {
   const sp = seePress; seePress = null;
   if (sp && mode === 'see' && Math.hypot(e.clientX - sp.x, e.clientY - sp.y) <= 5) {
-    const picked = pickVisibleThing((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    const picked = pickVisibleAt(e.clientX, e.clientY);
     if (picked) Sel.set([picked]); else Sel.clear();
     return;
   }
@@ -655,8 +724,9 @@ function pickHit(nx, ny) {
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   if (mode === 'see') {
+    if (performance.now() - lastSeeTouchAt < 700) return;
     if (e.altKey || document.pointerLockElement || pointerVeto()) return;   // keys: editCamera
-    const hit = pickVisibleThing((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    const hit = pickVisibleAt(e.clientX, e.clientY);
     const onSelected = !!hit && hit === primaryThing() && !hasLevel(Edits.clientLevelFor(hit), 'edit');
     seePress = { x: e.clientX, y: e.clientY, hit, onSelected, warned: false };
     return;
@@ -790,25 +860,27 @@ bus.on('key', (e) => {
     return;
   }
   if ((e.ctrlKey || e.metaKey) && ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY')) {   // keys: undo
-    if (!Edits.hasBuildRights()) { if (mode === 'see') { e.preventDefault?.(); Edits.warnNoBuildRights(); } return; }
+    if (mode === 'see') { e.preventDefault?.(); if (!Edits.hasBuildRights()) Edits.warnNoBuildRights(); else flashHint(editSurface() ? 'read-only inspect — press B to leave, then B for builder mode' : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play'); return; }
+    if (!Edits.hasBuildRights()) return;
     e.preventDefault?.(); redo(); return; }
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {   // keys: undo
-    if (!Edits.hasBuildRights()) { if (mode === 'see') { e.preventDefault?.(); Edits.warnNoBuildRights(); } return; }
+    if (mode === 'see') { e.preventDefault?.(); if (!Edits.hasBuildRights()) Edits.warnNoBuildRights(); else flashHint(editSurface() ? 'read-only inspect — press B to leave, then B for builder mode' : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play'); return; }
+    if (!Edits.hasBuildRights()) return;
     e.preventDefault(); undo(); return; }
   if (mode === 'see') {
     const sel = primaryThing();
-    const canEdit = !!sel && hasLevel(Edits.clientLevelFor(sel), 'edit');
+    const roHint = () => (!Edits.hasBuildRights() ? Edits.warnNoBuildRights() : flashHint(editSurface() ? 'read-only inspect — press B to leave, then B for builder mode' : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play'));
     if (sel && (e.code === 'Delete' || e.code === 'Backspace' || (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyX'))) {   // keys: none — Delete/X removes the selection (editor tool key)
       e.preventDefault?.();
-      if (canEdit) removeTargets();
-      else void Edits.del([sel]).then((r) => { if (r?.noop) Edits.warnNoBuildRights(); });
+      if (!Edits.hasBuildRights()) void Edits.del([sel]).then((r) => { if (r?.noop) Edits.warnNoBuildRights(); });
+      else roHint();
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault?.(); if (canEdit) resetKeys({ KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); else Edits.warnNoBuildRights(); return; }   // keys: resetTransform
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault?.(); if (canEdit) resetKeys('all'); else Edits.warnNoBuildRights(); return; }   // keys: resetTransform
+    if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault?.(); roHint(); return; }   // keys: resetTransform
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault?.(); roHint(); return; }   // keys: resetTransform
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {   // keys: toolKeys
       const t = { KeyQ: 'select', KeyG: 'move', KeyR: 'scale', KeyP: 'pivot' }[e.code];   // keys: toolKeys
-      if (t) { setTool(t); if (t !== 'select' && !canEdit) Edits.warnNoBuildRights(); return; }
+      if (t) { setTool(t); if (t !== 'select') roHint(); return; }
     }
     return;
   }

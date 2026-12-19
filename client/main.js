@@ -52,7 +52,7 @@ import {
   setPoseOverride, sendPuppet, sendAnim, builtIn,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/posecommands.js';
-import { updateBuild, toggleBuildMode, isBuilding, isWorkspaceOpen, workspaceMode, editSurface, maySee } from './lib/edit/build.js';
+import { updateBuild, toggleBuildMode, isBuilding, isReadOnly, isWorkspaceOpen, workspaceMode, editSurface, mayEdit, maySee, inspectThing, canInspectThing, pickVisibleAt } from './lib/edit/build.js';
 import { hasBuildRights } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
@@ -179,9 +179,8 @@ initDock([
     id: 'edit', label: '🔧', icon: 'wrench', last: true,
     action: toggleBuildMode,
     active: () => isWorkspaceOpen(),
-    title: (on) => (on ? 'leave builder mode (B)' : 'builder mode (B)'),
-    gate: () => editSurface() && maySee(),
-    deadWhy: () => (editSurface() ? null : ' — inspector is for a desktop or tablet'),
+    title: (on) => (on ? (isReadOnly() ? 'leave inspector (B)' : 'leave builder mode (B)') : (mayEdit() ? 'builder mode (B)' : 'inspect world (B)')),
+    gate: () => maySee(),
   },
 ]);
 setMenuSources({ buildRights: () => editSurface() && hasBuildRights(), loginUrl: () => loginUrl() });
@@ -331,7 +330,15 @@ setRespawnHooks({
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
 setInputAvailable(() => net.joined && !CONFIG.renderer);
-initClickUse({ editing: () => isWorkspaceOpen(), busy: () => photoMode || isDowned(), myPos: () => myState.pos });
+initClickUse({
+  editing: () => isWorkspaceOpen(),
+  busy: () => photoMode || isDowned(),
+  myPos: () => myState.pos,
+  canInspect: () => maySee(),
+  canInspectThing: (id) => canInspectThing(id),
+  pickInspect: (x, y) => pickVisibleAt(x, y),
+  inspect: (id) => inspectThing(id),
+});
 initReachNet({
   me: () => getMe(),
   myId: () => CONFIG.name,
@@ -345,6 +352,8 @@ const MAIN_KEYS = [
   { id: 'key:help', title: 'help — keys and controls', keywords: ['?', 'keys', 'controls', 'how'], group: 'view',
     guard: () => !isBuilding(), run: () => toggleHelp() },
   { id: 'panel:edit', run: () => toggleBuildMode() },
+  { id: 'world:inspect', title: 'inspect what\'s in front of you', keywords: ['inspect', 'examine', 'look', 'what is this', 'info', 'object', 'name'], group: 'view', icon: 'info',
+    when: () => maySee() && !isWorkspaceOpen(), run: () => { inspectThing(pickVisibleAt()); } },
   { id: 'key:photo', title: 'photo mode (free camera)', keywords: ['camera', 'picture'], group: 'view', guard: () => !isWorkspaceOpen(), run: () => (helmHull() && !photoMode ? flashHint('photo mode needs the controls: get up from the helm first', 4000) : togglePhotoMode()) },
   { id: 'key:hidehud', title: 'hide the HUD', keywords: ['interface', 'clean', 'photo'], group: 'view', icon: 'eye-slash',
     prevent: true, run: () => document.body.classList.toggle('photo') },

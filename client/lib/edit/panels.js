@@ -189,7 +189,9 @@ async function refreshBehaviors() {
 const NEEDS_BUILD_ROW = Object.freeze([{ t: 'info', label: '', value: 'needs build rights in this world' }]);
 const seeState = { list: [], ids: new Set(), byId: new Map(), loaded: false, loading: false, error: null, listSeq: 0 };
 const seePace = latestRead(250);
-const wantSee = () => !Edits.hasBuildRights() && (workspaceMode() === 'see' || !!xrPanelsShown?.());
+const explicitSee = () => workspaceMode() === 'see';
+const wantSee = () => explicitSee() || (!Edits.hasBuildRights() && !!xrPanelsShown?.());
+const isSeeView = () => explicitSee() || !Edits.hasBuildRights();
 const thingLevel = (id) => seeState.byId.get(id)?.level ?? Edits.clientLevelFor(id);
 const seeHandle = (id) => handleOf(id, seeState.list.map((t) => t.id));
 function resetSeeState() {
@@ -228,7 +230,7 @@ function readOnlyHierarchyFields() {
   const q = filter.trim().toLowerCase();
   const sel = sceneSelected();
   const hits = q
-    ? seeState.list.filter((t) => `${t.name ?? ''} ${t.id ?? ''} ${t.description ?? ''}`.toLowerCase().includes(q))
+    ? seeState.list.filter((t) => `${t.name ?? ''} ${t.asset ?? ''} ${t.id ?? ''} ${t.description ?? ''}`.toLowerCase().includes(q))
     : seeState.list;
   const rows = hits.map((t) => ({
     id: t.id,
@@ -252,13 +254,14 @@ function readOnlyInspectorFields(id = sceneSelected()) {
   if (!id) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a visible thing or pick one from the list', cls: 'sp-wrap' }];
   if (wantSee() && !seeState.loaded && !seeState.loading && !seeState.error) refreshSeeList();
   const item = seeState.byId.get(id) ?? null;
-  if (!item) return [{ t: 'info', label: 'selection', value: 'not visible', cls: 'sp-wrap' }];
+  if (!item) return [{ t: 'info', label: 'selection', value: seeState.error ? `couldn't read visible things (${seeState.error})` : (seeState.loading || !seeState.loaded) ? 'loading details…' : 'not visible', cls: 'sp-wrap' }];
   const handle = seeHandle(item.id);
   const f = [
     { t: 'info', label: '', vrLabel: 'name', value: String(item.name ?? item.id), bar: true, cls: 'sp-title sp-title-ro' },
     { t: 'btn', k: 'copyid', label: `#${handle}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
       hint: `#${handle} is a short form of its id (${item.id}). Click to copy the full id.` },
   ];
+  if (item.asset) f.push({ t: 'info', label: 'model', value: String(item.asset), cls: 'sp-wrap' });
   if (item.description) f.push({ t: 'info', label: 'description', value: String(item.description), cls: 'sp-wrap' });
   if (Array.isArray(item.can) && item.can.length) f.push({ t: 'info', label: 'can', value: item.can.join(', '), cls: 'sp-wrap' });
   if (Array.isArray(item.state) && item.state.length) f.push({ t: 'info', label: 'state', value: item.state.join(', '), cls: 'sp-wrap' });
@@ -286,7 +289,7 @@ function badgesFor(id) {
 let claimsByOthers = {};
 bus.on('claims', (c) => { claimsByOthers = c ?? {}; repaintAll(); });
 function hierarchyFields() {
-  if (!Edits.hasBuildRights()) return readOnlyHierarchyFields();
+  if (isSeeView()) return readOnlyHierarchyFields();
   const occupants = new Map();
   for (const [oid, m] of avatarMounts) {
     if (!occupants.has(m.to)) occupants.set(m.to, []);
@@ -296,7 +299,7 @@ function hierarchyFields() {
   const sel = sceneSelected();
   const q = filter.trim().toLowerCase();
   const nameOnly = (id) => { const c = bagOf(id); const l = c?.label; return typeof l === 'string' && l ? l : typeof c?.socket?.name === 'string' ? c.socket.name : null; };
-  const shownName = (id) => nameOnly(id) ?? (kindHint(world[id]) || 'thing');
+  const shownName = (id) => nameOnly(id) ?? (drawnModelOf(id) ? String(objectNameOf(id)) : (kindHint(world[id]) || 'thing'));
   const labelOf = (id) => { const l = shownName(id); return hopts.ids ? `${l}  (${id})` : l; };
   const twinOf = (() => { if (hopts.ids) return () => null; const all = Object.keys(world).filter((k) => k !== WORLD_ID); const groups = new Map();
     for (const k of all) { const key = `${world[k]?.parent?.to ?? ''}\u0000${shownName(k).trim().toLowerCase()}`; groups.set(key, (groups.get(key) ?? 0) + 1); }
@@ -366,7 +369,7 @@ function myHide(id) {
   repaintAll();
 }
 function hierarchyDispatch(action, payload, _field, opts = {}) {
-  if (!Edits.hasBuildRights()) {
+  if (isSeeView()) {
     if (action === 'filter') { filter = String(payload ?? ''); repaintAll(); return; }
     if (action === 'sel' && typeof payload === 'string' && seeState.ids.has(payload)) { Sel.set([payload]); repaintAll(); return; }
     if (action === 'step') {
@@ -648,7 +651,7 @@ function lastChange(id) {
   return v.created ? `made by ${Edits.nameOf(v.by)} · ${ago(v.ts)}` : `${Edits.nameOf(v.by)} · ${sec?.title ?? comp} · ${ago(v.ts)}`;
 }
 
-const thingName = (id) => { const l = bagOf(id)?.label; return typeof l === 'string' && l ? l : (kindHint(state.st.entities?.[id]) || 'thing'); };
+const thingName = (id) => { const l = bagOf(id)?.label; return typeof l === 'string' && l ? l : (drawnModelOf(id) ? String(objectNameOf(id)) : (kindHint(state.st.entities?.[id]) || 'thing')); };
 const enabledBox = (id) => { const on = state.st.entities[id]?.disabled !== true;
   const words = on ? 'Enabled. Untick to switch it off for everyone: it stays in the Hierarchy, but nobody downloads, sees or touches it, and it has no physics (what hangs under it goes with it).'
     : 'Switched off for everyone: nobody downloads, sees or touches it. Tick to switch it back on.';
@@ -662,10 +665,11 @@ function inspectorFields() {
   const id = sceneSelected();
   // Pick field set per thing via levelFor (via server look's `level` or clientLevelFor), so future own-avatar
   // inspection is a single change in levelFor rather than a global role flag here.
-  if (worldSel()) return Edits.hasBuildRights() ? worldFields() : readOnlyInspectorFields(null);
-  if (!id) return Edits.hasBuildRights()
+  if (worldSel()) return !explicitSee() && Edits.hasBuildRights() ? worldFields() : readOnlyInspectorFields(null);
+  if (!id) return !explicitSee() && Edits.hasBuildRights()
     ? [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }]
     : readOnlyInspectorFields(null);
+  if (explicitSee() && Edits.hasBuildRights()) return readOnlyInspectorFields(id);
   if (!hasLevel(thingLevel(id), 'inspect')) return readOnlyInspectorFields(id);
   if (!entities.has(id) && !offIn(state.st.entities, id)) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }];
   const ids = selection();
@@ -784,6 +788,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     }
     return;
   }
+  if (explicitSee() && Edits.hasBuildRights()) return;
   const canInspectHere = id === WORLD_ID ? Edits.hasBuildRights() : hasLevel(lvl, 'inspect');
   if (!canInspectHere) return;
   if (action === 'fold') { toggleFold(id, payload); repaintAll(); return; }
@@ -1268,8 +1273,10 @@ export function initEditPanels() {
   });
   bus.on('disabled-changed', () => repaintAll());
   bus.on('build-mode', () => {
-    if (!workspaceMode()) {
+    if (workspaceMode() !== 'edit') {
       arming = null; armingRef = null; endPoseScrub(); endGesture();
+    }
+    if (!workspaceMode()) {
       // Preserve primary selection when leaving builder mode (main's behavior); read-only already cleared Sel in build.js.
       const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear();
     }
@@ -1283,6 +1290,7 @@ export function initEditPanels() {
     if (!sceneSelected()) return;
     e.preventDefault();
     if (workspaceMode() === 'edit' && Edits.hasBuildRights()) hierarchyDispatch('duplicate', sceneSelected());
+    else if (workspaceMode() === 'see' && Edits.hasBuildRights()) flashHint('read-only inspect — press B to leave, then B for builder mode', 3500);
     else Edits.warnNoBuildRights();
   });
   bus.on('key', (e) => {
@@ -1290,7 +1298,7 @@ export function initEditPanels() {
     const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();
-    if (!ids.every((id) => hasLevel(thingLevel(id), 'edit'))) { Edits.warnNoBuildRights(); return; }
+    if (workspaceMode() !== 'edit' || !ids.every((id) => hasLevel(thingLevel(id), 'edit'))) { if (!Edits.hasBuildRights()) Edits.warnNoBuildRights(); return; }
     const on = state.st.entities[ids[0]]?.disabled === true;
     for (const id of ids) setEnabled(id, on);
   });
