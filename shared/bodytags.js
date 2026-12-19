@@ -481,6 +481,54 @@ export function advertisedReachNames(bodyTags) {
   return Object.keys(bodyTags.chains);
 }
 
+/**
+ * Validate a `bodydrag` target node/tag against a body's advertised `BodyTagMap` (§4).
+ * - Omitted or `"root"` resolves cleanly to `'root'`.
+ * - Any explicitly named unknown target MUST refuse (`ok: false`, listing advertised targets) — never silently drag `root` on a typo.
+ */
+export function validateDragTarget(bodyTags, targetName, { humanoidJoints = null } = {}) {
+  if (targetName == null || targetName === '' || targetName === 'root') {
+    return { ok: true, target: 'root', node: bodyTags?.tags?.root ?? 'root' };
+  }
+  if (typeof targetName !== 'string') {
+    return { ok: false, error: 'bodydrag target must be a string tag or node name', available: ['root'] };
+  }
+  const want = targetName.trim();
+  const available = new Set(['root']);
+  if (bodyTags?.ok) {
+    for (const [tag, nm] of Object.entries(bodyTags.tags ?? {})) {
+      available.add(tag);
+      if (typeof nm === 'string' && nm) available.add(nm);
+    }
+    for (const [name, ch] of Object.entries(bodyTags.chains ?? {})) {
+      available.add(name);
+      available.add(`reach:${name}`);
+      for (const nm of ch.nodes ?? []) available.add(nm);
+    }
+    for (const [name, nm] of Object.entries(bodyTags.feet ?? {})) {
+      available.add(`foot:${name}`);
+      if (typeof nm === 'string' && nm) available.add(nm);
+    }
+  }
+  if (Array.isArray(humanoidJoints)) {
+    for (const j of humanoidJoints) available.add(j);
+  }
+  if (available.has(want)) {
+    const bareReach = want.startsWith('reach:') ? want.slice(6) : want;
+    const node = bodyTags?.tags?.[want]
+      ?? bodyTags?.chains?.[bareReach]?.nodes?.at(-1)
+      ?? (want.startsWith('foot:') ? bodyTags?.feet?.[want.slice(5)] : null)
+      ?? want;
+    return { ok: true, target: want, node };
+  }
+  const list = [...available];
+  return {
+    ok: false,
+    error: `unknown bodydrag target "${want}" (advertised targets: ${list.slice(0, 16).join(', ')})`,
+    available: list,
+  };
+}
+
 /** Compute rest-pose mesh bounds `{ min, max }` of a glTF asset via the shared `bodyProfileFromGltf` walker. */
 export function gltfMeshBounds(gltf) {
   return bodyProfileFromGltf(gltf)?.meshBox ?? null;

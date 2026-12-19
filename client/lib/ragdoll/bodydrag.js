@@ -4,6 +4,7 @@ import { remotes, draggedLocal } from '../player/remotes.js';
 import { JOINTS } from './ragdoll.js';
 import { makeRagdoll } from './bodysim.js';
 import { sendBodyDrag } from '../net.js';
+import { validateDragTarget } from '../../../shared/bodytags.js';
 import { flashHint, toast } from '../ui/ui.js';
 import { isWorkspaceOpen } from '../edit/build.js';
 import { DRAG_SILENCE_MS } from '../../../shared/protocol/physconst.js';
@@ -37,10 +38,28 @@ function pickBody(ndc) {
   _ray.setFromCamera(ndc, camera);
   let best = null;
   for (const r of grabbables()) {
-    const h = r.avatar.vrm.humanoid;
-    for (const j of JOINTS) {
-      const node = h?.getNormalizedBoneNode?.(j);
-      if (!node) continue;
+    const h = r.avatar.vrm?.humanoid;
+    const candidates = [];
+    if (h) {
+      for (const j of JOINTS) {
+        const node = h.getNormalizedBoneNode?.(j);
+        if (node) candidates.push([j, node]);
+      }
+    } else {
+      const core = r.avatar.tagNode?.('pelvis') ?? r.avatar.tagNode?.('root') ?? r.avatar.root;
+      if (core) candidates.push(['hips', core]);
+      const head = r.avatar.tagNode?.('head');
+      if (head && head !== core) candidates.push(['head', head]);
+      const bt = r.avatar.bodyTags;
+      if (bt?.ok) {
+        for (const [name, ch] of Object.entries(bt.chains ?? {})) {
+          const tip = ch.nodes?.[ch.nodes.length - 1];
+          const tn = tip ? r.avatar._nodeByName?.(tip) : null;
+          if (tn) candidates.push([name, tn]);
+        }
+      }
+    }
+    for (const [j, node] of candidates) {
       node.getWorldPosition(_tmp);
       const offRay = _ray.ray.distanceToPoint(_tmp);
       if (offRay > PICK_R) continue;
@@ -134,7 +153,10 @@ function beginGrab(e) {
 
   hitR.avatar.root.updateMatrixWorld(true);
   const rd = makeRagdoll(hitR.avatar, null, hitR.avatar.restBonePositions());
-  const jn = hitR.avatar.vrm.humanoid?.getNormalizedBoneNode?.(joint);
+  const jn = hitR.avatar.vrm?.humanoid?.getNormalizedBoneNode?.(joint)
+    ?? hitR.avatar.tagNode?.(joint)
+    ?? hitR.avatar._nodeByName?.(joint)
+    ?? hitR.avatar.root;
   const off = new THREE.Vector3();
   if (jn) {
     off.copy(_ray.ray.origin).addScaledVector(_ray.ray.direction, hit.along);
@@ -205,6 +227,13 @@ bus.on('bodydrag', (msg) => {
       { pushable: hooks.pushable(), downed: hooks.isDowned(), draggedBy });
     if (!hooks.isDowned()) { sendBodyDrag(by, { end: true }); return; }
     if (draggedBy && draggedBy !== by) { sendBodyDrag(by, { end: true }); return; }
+    if (msg.grab.joint && msg.grab.joint !== 'hips') {
+      const av = hooks.myAvatar?.();
+      if (av?.bodyTags) {
+        const v = validateDragTarget(av.bodyTags, String(msg.grab.joint), { humanoidJoints: av.vrm?.humanoid ? JOINTS : null });
+        if (!v.ok) { sendBodyDrag(by, { end: true, reason: 'unknown-target' }); return; }
+      }
+    }
     draggedBy = by;
     lastSampleAt = performance.now();
     hooks.beginDragged(by);
