@@ -36,7 +36,7 @@ export function createVisionStore(
   onChanged?: (agentId: string, settings: AgentVisionSettings) => void,
 ): VisionStore {
   const get = (agentId: string): AgentVisionSettings => {
-    const raw = backing[agentId];
+    const raw = Object.hasOwn(backing, agentId) ? backing[agentId] : undefined;
     return raw && typeof raw === "object" ? structuredClone(raw) : {};
   };
 
@@ -97,15 +97,18 @@ function readJsonBody(req: IncomingMessage): Promise<{ ok: true; body: unknown }
       settled = true;
       resolve(out);
     };
+    let overflow = false;
     req.on("data", (chunk: Buffer) => {
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
-        req.destroy();
-        return finish({ ok: false, status: 413, error: "request body too large" });
+        overflow = true;
+        chunks.length = 0;
+        return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
+      if (overflow) return finish({ ok: false, status: 413, error: "request body too large" });
       try {
         const raw = Buffer.concat(chunks).toString("utf8").trim();
         finish({ ok: true, body: raw ? JSON.parse(raw) : {} });
@@ -231,6 +234,9 @@ export function handleVisionHttp(
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "referrer-policy": "no-referrer",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'",
     });
     res.end(req.method === "HEAD" ? "" : KEEPER_VISION_HTML);
     return true;
@@ -266,8 +272,11 @@ export function handleVisionHttp(
     return true;
   }
 
+  const safeBudget = () => deps.getHostBudget().catch(() => ({ ...DEFAULT_HOST_VISION_BUDGET, source: "fallback" }));
+
   if (req.method === "GET") {
-    void deps.getHostBudget().then((hostBudget) => {
+    void safeBudget().then((hostBudget) => {
+      if (deps.resolveToken(token).auth?.id !== auth.id) return json(401, { error: "invalid or expired keeper token" });
       const settings = deps.store.get(auth.id);
       const resolved = deps.store.resolve(auth.id, { hostBudget });
       json(200, { agentId: auth.id, settings, resolved, hostBudget });
@@ -278,9 +287,28 @@ export function handleVisionHttp(
   if (req.method === "POST") {
     void readJsonBody(req).then(async (parsed) => {
       if (!parsed.ok) return json(parsed.status, { error: parsed.error });
-      const upd = deps.store.update(auth.id, parsed.body);
+      if (deps.resolveToken(token).auth?.id !== auth.id) return json(401, { error: "invalid or expired keeper token" });
+      const v = validateAgentVisionSettings(parsed.body);
+      if (!v.ok) return json(400, { error: v.error });
+      const hostBudget = await safeBudget();
+      if (deps.resolveToken(token).auth?.id !== auth.id) return json(401, { error: "invalid or expired keeper token" });
+      // Preview merged settings against host budget BEFORE persisting so un-admittable `stream` is never stored.
+      const cur = deps.store.get(auth.id);
+      const mergedPresets: Record<string, any> = { ...(cur.presets ?? {}) };
+      if (v.value.presets) {
+        for (const [m, p] of Object.entries(v.value.presets)) {
+          mergedPresets[m] = { ...(mergedPresets[m] ?? {}), ...(p as any) };
+        }
+      }
+      const candidate: AgentVisionSettings = {
+        ...cur,
+        ...(v.value.mode !== undefined ? { mode: v.value.mode } : {}),
+        ...(v.value.presets ? { presets: mergedPresets } : {}),
+      };
+      const preview = resolveVisionConfig({ serverDefaults: DEFAULT_VISION_SETTINGS, agentSettings: candidate, hostBudget });
+      if (!preview.clamp.ok) return json(400, { error: preview.clamp.reason, resolved: preview, hostBudget });
+      const upd = deps.store.update(auth.id, v.value);
       if (!upd.ok) return json(400, { error: upd.error });
-      const hostBudget = await deps.getHostBudget();
       const resolved = deps.store.resolve(auth.id, { hostBudget });
       json(200, { agentId: auth.id, settings: upd.settings, resolved, hostBudget });
     });

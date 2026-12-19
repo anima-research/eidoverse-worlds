@@ -81,7 +81,18 @@ export class VisionStreamController {
         }),
         signal: AbortSignal.timeout(5000),
       });
-      if (myGen !== this.gen) return { ok: false, reason: "stream superseded" };
+      if (myGen !== this.gen) {
+        // Superseded while /start was in flight: release the server lease so cameraLight doesn't leak ON.
+        if (r.ok) {
+          void this.fetchImpl(`${cfg.httpBase}/inference/stream/stop`, {
+            method: "POST",
+            headers: { ...cfg.readHeaders, "content-type": "application/json" },
+            body: JSON.stringify({ world: cfg.world, follow: cfg.follow }),
+            signal: AbortSignal.timeout(2500),
+          }).catch(() => {});
+        }
+        return { ok: false, reason: "stream superseded" };
+      }
       if (!r.ok) {
         const txt = (await r.text()).slice(0, 240).trim() || `HTTP ${r.status}`;
         this.onRefused?.(txt);
@@ -128,7 +139,7 @@ export class VisionStreamController {
         view: "first",
         renderer: "auto",
         width: String(width),
-        height: String(height),
+        height_px: String(height),
         format,
         mode: "stream",
         budget: String(Math.min(5000, Math.max(2000, intervalMs * 2))),
@@ -138,12 +149,20 @@ export class VisionStreamController {
         signal: AbortSignal.timeout(Math.min(5500, Math.max(2500, intervalMs * 2))),
       });
       if (!this.active || myGen !== this.gen) return;
-      if (r.status === 403) {
-        // World owner disabled streaming mid-session -> stop immediately and notify
-        const why = (await r.text()).slice(0, 200).trim() || "stream disabled by world owner";
+      if (r.status === 401 || r.status === 403 || r.status === 404) {
+        // Permanent refusal (revoked auth, world owner disabled stream, or departed) -> stop immediately and notify
+        const why = (await r.text()).slice(0, 200).trim() || `stream stopped (HTTP ${r.status})`;
         await this.stop();
         this.onRefused?.(why);
         return;
+      }
+      if (r.status === 503) {
+        const why = (await r.text()).slice(0, 200).trim();
+        if (/software-only|disabled|budget/i.test(why)) {
+          await this.stop();
+          this.onRefused?.(why || "stream refused by host budget");
+          return;
+        }
       }
       if (r.ok) {
         const data = Buffer.from(await r.arrayBuffer()).toString("base64");

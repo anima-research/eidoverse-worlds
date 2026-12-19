@@ -69,7 +69,7 @@ import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor
 import { interruptedVisitorText } from "./oldworlds.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { setupPage, setupClaim } from "./setup.ts";
-import { setupOpen } from "./operators.ts";
+import { setupOpen, isOperator } from "./operators.ts";
 import { ClientLogRate, ClientLogStore, LIMITS as CLIENTLOG_LIMITS, scrub, holdsPrivateKey, boundLines } from "./clientlog.ts";
 import { readCapped, readCappedBytes } from "./request-body.ts";
 
@@ -546,7 +546,8 @@ const ROUTES: Route[] = [
       const frame = normalizeShotFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") });
       const budget = Number(q.get("budget"));
       const callerBudget = Number.isFinite(budget) && budget >= 1_000 && budget <= 600_000 ? budget : undefined;
-      const rawW = q.get("width"), rawH = q.get("height"), rawFmt = (q.get("format") ?? "").toLowerCase();
+      // Pixel dimensions use `width` & `height_px` (`height` is camera elevation in metres for third/selfie framing).
+      const rawW = q.get("width"), rawH = q.get("height_px"), rawFmt = (q.get("format") ?? "").toLowerCase();
       const width = rawW != null && rawW !== "" && Number.isFinite(Number(rawW)) && Number(rawW) > 0 ? Number(rawW) : undefined;
       const height = rawH != null && rawH !== "" && Number.isFinite(Number(rawH)) && Number(rawH) > 0 ? Number(rawH) : undefined;
       if (rawFmt && !["png", "jpeg", "webp"].includes(rawFmt)) {
@@ -577,23 +578,31 @@ const ROUTES: Route[] = [
     match: (u) => u.pathname === "/inference/budget",
     handler: ({ req }) => {
       if (!mayRead(req)) return unauthorized();
-      return j(inferenceBudget.snapshot(), 200);
+      return Response.json(inferenceBudget.snapshot(), { status: 200, headers: { "cache-control": "no-store" } });
     },
   },
   {
     match: (u) => u.pathname === "/inference/stream/start",
-    handler: async ({ req, srv }) => {
+    handler: async ({ req, url, srv }) => {
+      const jsonResp = (o: unknown, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
-      if (!mayRead(req)) return unauthorized();
+      const resolveStreamCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any" });
+      const first = resolveStreamCaller();
+      const firstActor = first.enrolledAgent ?? first.name ?? first.aid1?.slug ?? null;
+      const firstOp = first.account ? isOperator(first.account) : false;
+      if (!firstActor && !firstOp) return jsonResp({ error: "agent or operator authentication required to start a vision stream" }, 401);
       const raw = await readCapped(req, 8192);
-      if (raw === null) return j({ error: "body exceeds 8192 bytes" }, 413);
-      if (!mayRead(req)) return unauthorized();
+      if (raw === null) return jsonResp({ error: "body exceeds 8192 bytes" }, 413);
+      if (!samePrincipal(first, resolveStreamCaller())) return jsonResp({ error: "caller credential no longer valid" }, 401);
       let body: any;
-      try { body = JSON.parse(raw); } catch { return j({ error: "invalid JSON body" }, 400); }
+      try { body = JSON.parse(raw); } catch { return jsonResp({ error: "invalid JSON body" }, 400); }
       const wname = typeof body?.world === "string" ? body.world : "commons";
       const follow = typeof body?.follow === "string" ? body.follow : "";
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
+      if (!firstOp && firstActor !== follow) {
+        return jsonResp({ error: "cannot start a vision stream for another resident" }, 403);
+      }
       const res = screenshots.startStream(w, follow, {
         width: typeof body?.width === "number" ? body.width : undefined,
         height: typeof body?.height === "number" ? body.height : undefined,
@@ -601,25 +610,33 @@ const ROUTES: Route[] = [
         fps: typeof body?.fps === "number" ? body.fps : undefined,
       });
       if (!res.ok) return new Response(res.err, { status: res.status, headers: { "cache-control": "no-store" } });
-      return j({ ok: true, lease: res.lease, clamp: res.clamp }, 200);
+      return jsonResp({ ok: true, lease: res.lease, clamp: res.clamp }, 200);
     },
   },
   {
     match: (u) => u.pathname === "/inference/stream/stop",
-    handler: async ({ req, srv }) => {
+    handler: async ({ req, url, srv }) => {
+      const jsonResp = (o: unknown, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
-      if (!mayRead(req)) return unauthorized();
+      const resolveStreamCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any" });
+      const first = resolveStreamCaller();
+      const firstActor = first.enrolledAgent ?? first.name ?? first.aid1?.slug ?? null;
+      const firstOp = first.account ? isOperator(first.account) : false;
+      if (!firstActor && !firstOp) return jsonResp({ error: "agent or operator authentication required to stop a vision stream" }, 401);
       const raw = await readCapped(req, 8192);
-      if (raw === null) return j({ error: "body exceeds 8192 bytes" }, 413);
-      if (!mayRead(req)) return unauthorized();
+      if (raw === null) return jsonResp({ error: "body exceeds 8192 bytes" }, 413);
+      if (!samePrincipal(first, resolveStreamCaller())) return jsonResp({ error: "caller credential no longer valid" }, 401);
       let body: any;
-      try { body = JSON.parse(raw); } catch { return j({ error: "invalid JSON body" }, 400); }
+      try { body = JSON.parse(raw); } catch { return jsonResp({ error: "invalid JSON body" }, 400); }
       const wname = typeof body?.world === "string" ? body.world : "commons";
       const follow = typeof body?.follow === "string" ? body.follow : "";
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
-      if (w && !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
-      screenshots.stopStream(w ?? null, follow);
-      return j({ ok: true }, 200);
+      if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
+      if (!firstOp && firstActor !== follow) {
+        return jsonResp({ error: "cannot stop a vision stream for another resident" }, 403);
+      }
+      screenshots.stopStream(w, follow);
+      return jsonResp({ ok: true }, 200);
     },
   },
   {

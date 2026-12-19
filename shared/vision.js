@@ -143,7 +143,12 @@ export function validateAgentVisionSettings(raw) {
  * Preserves aspect ratio when scaling down to fit maxWidth × maxHeight.
  */
 export function clampVisionToBudget(req, budget = DEFAULT_HOST_VISION_BUDGET, { mode = "on-demand" } = {}) {
-  const b = { ...DEFAULT_HOST_VISION_BUDGET, ...(budget || {}) };
+  const b = { ...DEFAULT_HOST_VISION_BUDGET };
+  if (budget && typeof budget === "object") {
+    for (const [k, v] of Object.entries(budget)) {
+      if (v !== undefined) b[k] = v;
+    }
+  }
   const isStream = mode === "stream";
   if (isStream && !b.gpu && !b.allowSoftwareStream) {
     return {
@@ -267,7 +272,7 @@ export function resolveVisionConfig({
     clamps[m] = clamped;
 
     const src = {
-      width: pc.width !== undefined ? "per-call" : (ag.width !== undefined ? "agent" : "default"),
+      width: pc.width !== undefined ? "per-call" : (ag.width !== undefined ? "agent" : (onlyHeight ? (pc.height !== undefined ? "per-call" : "agent") : "default")),
       height: pc.height !== undefined ? "per-call" : (ag.height !== undefined ? "agent" : (onlyWidth ? (pc.width !== undefined ? "per-call" : "agent") : "default")),
       format: pc.format !== undefined ? "per-call" : (ag.format !== undefined ? "agent" : "default"),
       ...(allowFps ? { fps: pc.fps !== undefined ? "per-call" : (ag.fps !== undefined ? "agent" : "default") } : {}),

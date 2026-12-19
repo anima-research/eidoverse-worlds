@@ -191,6 +191,10 @@ const TAG_ONTOLOGY = {
       facet: "lifecycle",
       stability: "stable",
     },
+    [EIDO.visionFrame]: {
+      desc: "A discrete vision frame pushed in `stream` mode (width, height, fps in metadata; image block in content). Arrives alongside chat:ambient.",
+      facet: "lifecycle",
+    },
   },
   suggestedTreatment: SUGGESTED_TREATMENT,
   // Deprecated alias, accepted by hosts written against RFC-001 revision 1

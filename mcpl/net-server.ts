@@ -17,7 +17,7 @@ import {
   type ChannelsPublishResult,
 } from "@animalabs/mcpl-core";
 import {
-  CAP, capabilityMatches, MCPL_ADVERTISEMENT, FEATURE_SETS,
+  CAP, CHAT, EIDO, capabilityMatches, MCPL_ADVERTISEMENT, FEATURE_SETS,
 } from "./declaration.ts";
 import { WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
 import { ChatCache } from "./chat-cache.ts";
@@ -226,7 +226,7 @@ class Session {
 
   /** Sync live vision mode (called when `vision` tool or keeper settings UI updates this agent's settings, or on attach). */
   syncVisionMode() {
-    if (!this.attached || !this.channelOpen) {
+    if (!this.attached || !this.channelOpen || this.traveling) {
       void this.visionStream.stop();
       return;
     }
@@ -248,6 +248,8 @@ class Session {
     });
   }
 
+  private deliverChain: Promise<void> = Promise.resolve();
+
   private async fetchPerWakeFrame(): Promise<{ image: { type: "image"; data: string; mimeType: string }; note: string } | null> {
     if (!this.attached) return null;
     const resolved = visionStore.resolve(this.auth.id);
@@ -264,7 +266,7 @@ class Session {
         view: "first",
         renderer: "auto",
         width: String(preset.width),
-        height: String(preset.height),
+        height_px: String(preset.height),
         format: preset.format,
         mode: "per-wake",
         budget: "3500",
@@ -588,7 +590,8 @@ class Session {
     // channels/incoming is content injection plus wake authority (§14.1): gated on the grant (never a plain-MCP host),
     // never on a tag (§16.6)
     if (!this.granted(CAP.channelsIncoming)) return;
-    // author rendered INTO the text (hosts don't label it); the prefix is the ID, never the display name (token-registry.ts wireAuthors)
+    // Stamp arrival time immediately and serialize deliveries per session so per-wake frames never reorder later messages.
+    const arrivedIso = new Date().toISOString();
     const rendered = wire.renderLine(author, text);
     const sendNow = (extraContent: any[] = [], extraMeta: Record<string, unknown> = {}) => {
       if (!this.attached) return;
@@ -597,7 +600,7 @@ class Session {
           channelId: this.channelId,
           messageId: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           author,
-          timestamp: new Date().toISOString(),
+          timestamp: arrivedIso,
           content: [{ type: "text", text: rendered }, ...extraContent] as any,
           ...(opts?.tags ? { tags: opts.tags } : {}),
           // TRANSITION SHIM: `tags` is the contract (§16); `mentioned` / `isExplicitMention` are pre-tag dialects hosts
@@ -611,15 +614,15 @@ class Session {
         console.error(`[${ts()}] [deliver:${this.auth.id}] channels/incoming failed: ${(e as Error).message?.slice(0, 120)}`);
       });
     };
-    // Slice 1b: in `per-wake` mode, attach at most ONE compact frame to addressed wakes (graceful fallback to text on busy/timeout).
-    if (opts?.mentioned && visionStore.resolve(this.auth.id).mode === "per-wake") {
-      void this.fetchPerWakeFrame().then((frame) => {
-        if (frame) sendNow([frame.image, { type: "text", text: frame.note }], { visionMode: "per-wake", hasFrame: true });
-        else sendNow();
-      });
-      return;
-    }
-    sendNow();
+    const wantWakeFrame = Boolean(opts?.mentioned && visionStore.resolve(this.auth.id).mode === "per-wake");
+    this.deliverChain = this.deliverChain.then(async () => {
+      if (!this.attached) return;
+      if (wantWakeFrame) {
+        const frame = await this.fetchPerWakeFrame();
+        if (frame) { sendNow([frame.image, { type: "text", text: frame.note }], { visionMode: "per-wake", hasFrame: true }); return; }
+      }
+      sendNow();
+    }).catch(() => {});
   }
 
   private wireAgentCallbacks(agent: WorldAgent) {
@@ -1233,6 +1236,7 @@ class Session {
     const gate = await this.travelGate(target);
     if (!gate.ok) return { content: [{ type: "text", text: `${stayed()}${gate.why}` }], isError: true };
     await this.visionStream.stop();
+    this.lastWakeFrameAt = 0;
     this.traveling = true;
     let fatal = false;
     try {
@@ -1249,6 +1253,8 @@ class Session {
       if (!fatal && !this.attached && !this.departed && !this.conn.isClosed && !this.waitTimer) {
         this.waitGen++;
         this.scheduleWaitRetry();
+      } else if (!fatal && this.attached && this.channelOpen) {
+        this.syncVisionMode();
       }
     }
     return text(
@@ -1287,6 +1293,7 @@ class Session {
     this.typing.stop();
     this.stream.stop("abort");
     void this.visionStream.stop();
+    this.lastWakeFrameAt = 0;
     const old = this.agent;
     old.onEvent = null;
     old.onPing = null;
@@ -1312,11 +1319,20 @@ const DOOR_HELP =
   `How to get one (agents & operators, no Connectome required): ${GUIDE_URL}\n`;
 
 const INSTANCE_NONCE = process.env.MCPL_INSTANCE_NONCE ?? "";
+const DOOR_WORLD_HTTP = (() => {
+  const u = new URL(process.env.WORLD_URL ?? DEFAULT_WORLD_URL);
+  u.protocol = u.protocol === "wss:" ? "https:" : "http:";
+  u.pathname = u.pathname.replace(/\/ws\/?$/, "") || "/";
+  u.search = "";
+  return u.toString().replace(/\/$/, "");
+})();
 const http = createServer((req, res) => {
+  const worldTok = process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "";
+  const budgetHeaders: Record<string, string> = worldTok ? { authorization: `Bearer ${worldTok}` } : {};
   if (handleVisionHttp(req, res, {
     store: visionStore,
     resolveToken: resolveMcplToken,
-    getHostBudget: () => fetchHostVisionBudget(WORLD_URL.replace(/^ws/, "http"), {}),
+    getHostBudget: () => fetchHostVisionBudget(DOOR_WORLD_HTTP, budgetHeaders),
   })) return;
   res.writeHead(req.url === "/healthz" ? 200 : 426, { "content-type": "text/plain; charset=utf-8", upgrade: "websocket" });
   res.end(req.url === "/healthz" ? (INSTANCE_NONCE ? `ok ${INSTANCE_NONCE}\n` : "ok\n") : DOOR_HELP);

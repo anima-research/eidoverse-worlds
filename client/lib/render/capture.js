@@ -21,7 +21,8 @@ export function captureFrame(opts = null) {
   let resized = false;
   let prevRatio = 1;
   let prevAspect = camera?.aspect;
-  if (reqW && reqH && typeof renderer?.getSize === 'function' && typeof renderer?.setSize === 'function') {
+  const presenting = Boolean(renderer?.xr?.isPresenting);
+  if (!presenting && reqW && reqH && typeof renderer?.getSize === 'function' && typeof renderer?.setSize === 'function') {
     renderer.getSize(_prevSize);
     prevRatio = typeof renderer.getPixelRatio === 'function' ? renderer.getPixelRatio() : 1;
     if (_prevSize.x !== reqW || _prevSize.y !== reqH || prevRatio !== 1) {

@@ -705,11 +705,15 @@ async function handle(msg, at) {
     }
 
     case 'camera-light': {
-      if (msg.id === net.myId) break;
+      if (msg.id === net.myId) {
+        bus.emit('camera-light', { id: msg.id, active: !!msg.active, self: true });
+        break;
+      }
       const r = remotes.get(msg.id);
       if (!r) break;
       r.cameraLight = !!msg.active;
       r.avatar?.plate?.setCameraLight?.(r.cameraLight);
+      bus.emit('camera-light', { id: msg.id, active: r.cameraLight, self: false });
       bus.emit('roster');
       break;
     }

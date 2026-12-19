@@ -52,8 +52,10 @@ export interface HostBudgetConfig {
   maxStreamFps: number;
   /** Maximum simultaneous active vision streams across all agents. */
   maxActiveStreams: number;
-  /** Estimated render cost (ms) per stream frame used for stream admission accounting. */
+  /** Estimated render cost (ms) per 640x360 stream frame (scaled by pixel count for admission accounting). */
   estStreamFrameMs: number;
+  /** Lease idle TTL (ms): unrefreshed stream leases auto-expire if a client vanishes. */
+  streamLeaseTtlMs: number;
   /** Max concurrent executing jobs on the scheduler (default 1 for single-GPU serialization). */
   maxConcurrentJobs: number;
   /** Maximum queued jobs before rejecting with saturated. */
@@ -61,6 +63,7 @@ export interface HostBudgetConfig {
 }
 
 export interface StreamLease {
+  key: string;
   agentId: string;
   world: string;
   width: number;
@@ -69,6 +72,7 @@ export interface StreamLease {
   format: string;
   estMsPerSec: number;
   startedAt: number;
+  lastSeenAt: number;
 }
 
 export interface ScheduledJob<T> {
@@ -79,6 +83,9 @@ export interface ScheduledJob<T> {
   signal?: AbortSignal;
   run: () => Promise<T>;
 }
+
+const MAX_TRACKED_AGENTS = 1024;
+const BASE_STREAM_PIXELS = 640 * 360;
 
 const DEFAULT_CONFIG: HostBudgetConfig = {
   deployment: "shared-fleet",
@@ -91,6 +98,7 @@ const DEFAULT_CONFIG: HostBudgetConfig = {
   maxStreamFps: DEFAULT_HOST_VISION_BUDGET.maxStreamFps,
   maxActiveStreams: 4,
   estStreamFrameMs: 40,
+  streamLeaseTtlMs: 30_000,
   maxConcurrentJobs: 1,
   maxQueuedJobs: 64,
 };
@@ -108,6 +116,16 @@ interface QueuedTask {
   run: () => Promise<unknown>;
   resolve: (v: any) => void;
   reject: (e: unknown) => void;
+}
+
+export const streamLeaseKey = (world: string, agentId: string) => `${world}\0${agentId}`;
+
+function capMapSize<K, V>(m: Map<K, V>, max: number) {
+  while (m.size > max) {
+    const first = m.keys().next().value;
+    if (first === undefined) break;
+    m.delete(first);
+  }
 }
 
 export function createInferenceBudget(
@@ -132,6 +150,17 @@ export function createInferenceBudget(
     while (workSamples.length && workSamples[0]!.at < cutoff) workSamples.shift();
   }
 
+  function pruneExpiredStreams(t = now()): StreamLease[] {
+    const expired: StreamLease[] = [];
+    for (const [k, s] of streams) {
+      if (t - s.lastSeenAt > cfg.streamLeaseTtlMs) {
+        streams.delete(k);
+        expired.push(s);
+      }
+    }
+    return expired;
+  }
+
   function frameMsUsedPerSec(t = now()): number {
     pruneWork(t);
     let total = 0;
@@ -152,7 +181,8 @@ export function createInferenceBudget(
     return total;
   }
 
-  function reservedStreamMsPerSec(): number {
+  function reservedStreamMsPerSec(t = now()): number {
+    pruneExpiredStreams(t);
     let total = 0;
     for (const s of streams.values()) total += s.estMsPerSec;
     return Math.round(total * 10) / 10;
@@ -167,12 +197,15 @@ export function createInferenceBudget(
   function registerWorker(
     w: Omit<WorkerRegistration, "registeredAt">,
   ): { ok: true; worker: WorkerRegistration } | { ok: false; reason: string } {
+    if (!Number.isFinite(w.vramMb) || w.vramMb < 0) {
+      return { ok: false, reason: "worker vramMb must be a non-negative finite number" };
+    }
     const existing = workers.get(w.id);
-    const needed = reservedVramMb() - (existing?.vramMb ?? 0) + Math.max(0, w.vramMb);
+    const needed = reservedVramMb() - (existing?.vramMb ?? 0) + w.vramMb;
     if (needed > cfg.vramMb) {
       return { ok: false, reason: `VRAM budget exceeded (${needed} MB > ${cfg.vramMb} MB cap)` };
     }
-    const rec: WorkerRegistration = { ...w, vramMb: Math.max(0, w.vramMb), registeredAt: now() };
+    const rec: WorkerRegistration = { ...w, vramMb: w.vramMb, registeredAt: now() };
     workers.set(w.id, rec);
     return { ok: true, worker: rec };
   }
@@ -207,48 +240,56 @@ export function createInferenceBudget(
 
   /** Admission control for `per-wake` mode (coalescing window + frame-ms headroom; §2.3). */
   function admitPerWake(
-    agentId: string,
+    agentKey: string,
     req: { width: number; height: number; format: string; coalesceMs?: number },
     workerCap?: { gpu?: boolean; maxWidth?: number; maxHeight?: number; maxFps?: number },
   ): { ok: true; clamp: ReturnType<typeof clampVisionToBudget> } | { ok: false; code: "coalesced" | "busy"; reason: string } {
     const t = now();
     const coalesceMs = req.coalesceMs ?? 2000;
-    const prev = lastWakeByAgent.get(agentId) ?? -Infinity;
+    const prev = lastWakeByAgent.get(agentKey) ?? -Infinity;
     if (coalesceMs > 0 && t - prev < coalesceMs) {
       return { ok: false, code: "coalesced", reason: `per-wake frame coalesced within ${coalesceMs} ms window` };
     }
-    const used = frameMsUsedPerSec(t) + reservedStreamMsPerSec();
+    const used = frameMsUsedPerSec(t) + reservedStreamMsPerSec(t);
     if (used >= cfg.frameBudgetMsPerSec) {
       return { ok: false, code: "busy", reason: `host GPU frame budget saturated (${used}/${cfg.frameBudgetMsPerSec} ms/s); falling back to on-demand` };
     }
     const clamp = clampVision(req, { mode: "per-wake", workerCap });
     if (!clamp.ok) return { ok: false, code: "busy", reason: clamp.reason };
-    lastWakeByAgent.set(agentId, t);
+    lastWakeByAgent.delete(agentKey);
+    lastWakeByAgent.set(agentKey, t);
+    capMapSize(lastWakeByAgent, MAX_TRACKED_AGENTS);
     return { ok: true, clamp };
   }
 
-  /** Admission control for `stream` mode (GPU/software policy + active-stream cap + frame-ms headroom; §2.2, §2.3). */
+  /** Admission control for `stream` mode (GPU/software policy + active-stream cap + pixel-scaled frame-ms headroom). */
   function admitStream(
     agentId: string,
     world: string,
     req: { width: number; height: number; format: string; fps: number },
     workerCap?: { gpu?: boolean; maxWidth?: number; maxHeight?: number; maxFps?: number },
   ): { ok: true; lease: StreamLease; clamp: ReturnType<typeof clampVisionToBudget> } | { ok: false; reason: string } {
-    const clamp = clampVision(req, { mode: "stream", workerCap });
+    const t = now();
+    pruneExpiredStreams(t);
+    const effBudget = visionBudgetFor(workerCap);
+    const clamp = clampVisionToBudget(req, effBudget, { mode: "stream" });
     if (!clamp.ok || !clamp.delivered) {
       return { ok: false, reason: clamp.reason ?? "stream mode refused by host GPU budget" };
     }
-    const existing = streams.get(agentId);
-    const maxStreams = cfg.gpu ? cfg.maxActiveStreams : (cfg.allowSoftwareStream ? Math.min(cfg.maxActiveStreams, 1) : 0);
+    const key = streamLeaseKey(world, agentId);
+    const existing = streams.get(key);
+    const maxStreams = effBudget.gpu ? cfg.maxActiveStreams : (cfg.allowSoftwareStream ? Math.min(cfg.maxActiveStreams, 1) : 0);
     if (!existing && streams.size >= maxStreams) {
       return { ok: false, reason: `active stream limit reached (${streams.size}/${maxStreams})` };
     }
-    const estMsPerSec = Math.round(clamp.delivered.fps * cfg.estStreamFrameMs * 10) / 10;
-    const projectedMs = reservedStreamMsPerSec() - (existing?.estMsPerSec ?? 0) + estMsPerSec;
+    const pixelRatio = Math.max(0.25, (clamp.delivered.width * clamp.delivered.height) / BASE_STREAM_PIXELS);
+    const estMsPerSec = Math.round(clamp.delivered.fps * cfg.estStreamFrameMs * pixelRatio * 10) / 10;
+    const projectedMs = reservedStreamMsPerSec(t) - (existing?.estMsPerSec ?? 0) + estMsPerSec;
     if (projectedMs > cfg.frameBudgetMsPerSec) {
       return { ok: false, reason: `stream would exceed host GPU frame budget (${projectedMs} > ${cfg.frameBudgetMsPerSec} ms/s)` };
     }
     const lease: StreamLease = {
+      key,
       agentId,
       world,
       width: clamp.delivered.width,
@@ -256,24 +297,39 @@ export function createInferenceBudget(
       fps: clamp.delivered.fps,
       format: clamp.delivered.format,
       estMsPerSec,
-      startedAt: now(),
+      startedAt: existing?.startedAt ?? t,
+      lastSeenAt: t,
     };
-    streams.set(agentId, lease);
+    streams.set(key, lease);
     return { ok: true, lease, clamp };
   }
 
-  function releaseStream(agentId: string): boolean {
-    return streams.delete(agentId);
+  function getStreamLease(world: string, agentId: string): StreamLease | null {
+    const t = now();
+    pruneExpiredStreams(t);
+    const s = streams.get(streamLeaseKey(world, agentId));
+    return s ? { ...s } : null;
+  }
+
+  function touchStreamLease(world: string, agentId: string): StreamLease | null {
+    const t = now();
+    pruneExpiredStreams(t);
+    const s = streams.get(streamLeaseKey(world, agentId));
+    if (!s) return null;
+    s.lastSeenAt = t;
+    return { ...s };
+  }
+
+  function releaseStream(world: string, agentId: string): boolean {
+    return streams.delete(streamLeaseKey(world, agentId));
   }
 
   function activeStreams(): StreamLease[] {
-    return [...streams.values()];
+    pruneExpiredStreams();
+    return [...streams.values()].map((s) => ({ ...s }));
   }
 
-  /** Pick the next queued job: strict priority tier first, then per-agent round-robin fairness within the tier. */
-  function pickNextTask(): QueuedTask | null {
-    const t = now();
-    // Evict expired jobs first
+  function evictStaleQueued(t: number) {
     for (let i = queue.length - 1; i >= 0; i--) {
       const item = queue[i]!;
       if (item.signal?.aborted) {
@@ -286,6 +342,12 @@ export function createInferenceBudget(
         item.reject(new Error("scheduler deadline exceeded"));
       }
     }
+  }
+
+  /** Pick the next queued job: strict priority tier first, then per-agent round-robin fairness within the tier. */
+  function pickNextTask(): QueuedTask | null {
+    const t = now();
+    evictStaleQueued(t);
     if (!queue.length) return null;
     let bestIdx = 0;
     let best = queue[0]!;
@@ -295,7 +357,6 @@ export function createInferenceBudget(
         best = cand; bestIdx = i; continue;
       }
       if (cand.priority === best.priority) {
-        // Per-agent round-robin fairness: prefer the agent served least recently in this tier
         const tierServed = lastServedByTier.get(cand.tier);
         const candLast = tierServed?.get(cand.agentId) ?? -1;
         const bestLast = tierServed?.get(best.agentId) ?? -1;
@@ -308,7 +369,9 @@ export function createInferenceBudget(
     cleanupAbort(best);
     let tierMap = lastServedByTier.get(best.tier);
     if (!tierMap) { tierMap = new Map(); lastServedByTier.set(best.tier, tierMap); }
+    tierMap.delete(best.agentId);
     tierMap.set(best.agentId, ++serveClock);
+    capMapSize(tierMap, MAX_TRACKED_AGENTS);
     return best;
   }
 
@@ -346,8 +409,9 @@ export function createInferenceBudget(
   /** Submit work to the shared 3-consumer priority scheduler. */
   function schedule<T>(job: ScheduledJob<T>): Promise<T> {
     if (job.signal?.aborted) return Promise.reject(new Error("aborted"));
-    if (queue.length >= cfg.maxQueuedJobs) return Promise.reject(new Error("inference scheduler queue full"));
     const t = now();
+    evictStaleQueued(t);
+    if (queue.length >= cfg.maxQueuedJobs) return Promise.reject(new Error("inference scheduler queue full"));
     return new Promise<T>((resolve, reject) => {
       const task: QueuedTask = {
         consumer: job.consumer,
@@ -380,6 +444,7 @@ export function createInferenceBudget(
 
   function snapshot() {
     const t = now();
+    pruneExpiredStreams(t);
     return {
       deployment: cfg.deployment,
       gpu: cfg.gpu,
@@ -387,7 +452,7 @@ export function createInferenceBudget(
       vramUsedMb: reservedVramMb(),
       vramMb: cfg.vramMb,
       frameMsUsedPerSec: frameMsUsedPerSec(t),
-      reservedStreamMsPerSec: reservedStreamMsPerSec(),
+      reservedStreamMsPerSec: reservedStreamMsPerSec(t),
       frameBudgetMsPerSec: cfg.frameBudgetMsPerSec,
       activeStreams: streams.size,
       maxActiveStreams: cfg.gpu ? cfg.maxActiveStreams : (cfg.allowSoftwareStream ? Math.min(cfg.maxActiveStreams, 1) : 0),
@@ -409,7 +474,10 @@ export function createInferenceBudget(
     clampVision,
     admitPerWake,
     admitStream,
+    getStreamLease,
+    touchStreamLease,
     releaseStream,
+    pruneExpiredStreams,
     activeStreams,
     recordWorkMs,
     frameMsUsedPerSec,

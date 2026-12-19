@@ -30,7 +30,8 @@ const AGENT_NAME = process.env.AGENT_NAME ?? "Tycho";
 const AGENT_TOKEN = process.env.AGENT_TOKEN ?? "";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY ?? "";
 const GEMINI_LIVE_MODEL = process.env.GEMINI_LIVE_MODEL ?? "models/gemini-2.5-flash-native-audio-preview-12-2025";
-const DURATION_SEC = Math.max(5, Math.min(300, Number(process.env.LAB_DURATION_SEC ?? 30)));
+const rawDur = Number(process.env.LAB_DURATION_SEC ?? 30);
+const DURATION_SEC = Number.isFinite(rawDur) ? Math.max(5, Math.min(300, rawDur)) : 30;
 
 /** Director tool declarations handed to Gemini Live (maps directly to IkEasingAnimWorker + pose.reach). */
 export const DIRECTOR_TOOLS = [
@@ -81,20 +82,24 @@ export const DIRECTOR_TOOLS = [
 
 export function dispatchDirectorCall(worker: IkEasingAnimWorker, name: string, args: Record<string, any>): { ok: boolean; note: string } {
   if (name === "look_at") {
-    const t: DirectorTarget = { kind: "look_at", worldPos: [Number(args.x), Number(args.y), Number(args.z)] };
+    const x = Number(args.x), y = Number(args.y), z = Number(args.z);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return { ok: false, note: "look_at requires finite x, y, z" };
+    const t: DirectorTarget = { kind: "look_at", worldPos: [x, y, z] };
     worker.setDirectorTarget(t);
-    return { ok: true, note: `looking at [${args.x}, ${args.y}, ${args.z}]` };
+    return { ok: true, note: `looking at [${x}, ${y}, ${z}]` };
   }
   if (name === "reach") {
+    const x = Number(args.x), y = Number(args.y), z = Number(args.z);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return { ok: false, note: "reach requires finite x, y, z" };
     const hand = args.hand === "left" ? "left" : "right";
-    worker.setDirectorTarget({ kind: "reach", hand, worldPos: [Number(args.x), Number(args.y), Number(args.z)] });
-    return { ok: true, note: `reaching ${hand} toward [${args.x}, ${args.y}, ${args.z}]` };
+    worker.setDirectorTarget({ kind: "reach", hand, worldPos: [x, y, z] });
+    return { ok: true, note: `reaching ${hand} toward [${x}, ${y}, ${z}]` };
   }
   if (name === "gesture") {
     const valid = ["wave", "point", "open_hands", "nod", "rest"] as const;
-    const g = valid.includes(args.name) ? args.name : "rest";
-    worker.setDirectorTarget({ kind: "gesture", name: g, hand: args.hand === "left" ? "left" : "right" });
-    return { ok: true, note: `gesture ${g}` };
+    if (!valid.includes(args.name)) return { ok: false, note: `unknown gesture: ${String(args.name)}` };
+    worker.setDirectorTarget({ kind: "gesture", name: args.name, hand: args.hand === "left" ? "left" : "right" });
+    return { ok: true, note: `gesture ${args.name}` };
   }
   return { ok: false, note: `unknown director function: ${name}` };
 }
@@ -122,12 +127,13 @@ async function runDryRun() {
 }
 
 async function runLive() {
-  if (LAB_WORLD === "commons" && process.env.LAB_ALLOW_WORLD !== "1") {
+  if (LAB_WORLD.trim().toLowerCase() === "commons" && process.env.LAB_ALLOW_WORLD !== "1") {
     throw new Error("Refusing to stream public 'commons' in lab mode without LAB_ALLOW_WORLD=1. Use a private, consenting test world (LAB_WORLD=...).");
   }
   if (!GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY is required for live mode (or pass --dry-run to test local wiring without calling external APIs).");
   }
+  const scrub = (s: unknown) => String(s ?? "").replaceAll(GEMINI_API_KEY, "[REDACTED]");
   const worker = new IkEasingAnimWorker();
   const readHeaders: Record<string, string> = AGENT_TOKEN ? { authorization: `Bearer ${AGENT_TOKEN}` } : {};
 
@@ -143,29 +149,13 @@ async function runLive() {
 
   // 2) Open Gemini Live BidiGenerateContent session with manual activity control (Talk-at floor owns barge-in)
   const endpoint = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
-  const ws = new WebSocket(endpoint);
-  const latencies: { visionMs: number[]; modelTtfbMs: number[]; poseTicks: number } = { visionMs: [], modelTtfbMs: [], poseTicks: 0 };
+  const latencies: { visionMs: number[]; modelTtfbMs: number[]; poseTicks: number; lastXr: any } = { visionMs: [], modelTtfbMs: [], poseTicks: 0, lastXr: null };
   let lastFrameSentAt = 0;
+  let ws: WebSocket | null = null;
+  let poseTimer: ReturnType<typeof setInterval> | null = null;
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      ws.onopen = () => {
-        ws.send(JSON.stringify({
-          setup: {
-            model: GEMINI_LIVE_MODEL,
-            generationConfig: { responseModalities: ["AUDIO"] },
-            realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
-            tools: DIRECTOR_TOOLS,
-            systemInstruction: {
-              parts: [{ text: "You are an embodied resident in a private Eidoverse test world. Keep replies natural and concise. Use look_at, reach, and gesture to move expressively." }],
-            },
-          },
-        }));
-        resolve();
-      };
-      ws.onerror = (e) => reject(new Error(`Gemini Live WS error: ${String(e)}`));
-    });
-
+    ws = new WebSocket(endpoint);
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(String(ev.data));
@@ -178,24 +168,47 @@ async function runLive() {
         }
         for (const call of msg.toolCall?.functionCalls ?? []) {
           const out = dispatchDirectorCall(worker, call.name, call.args ?? {});
-          ws.send(JSON.stringify({
-            toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: out }] },
-          }));
+          if (ws?.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: out }] },
+            }));
+          }
         }
       } catch { }
     };
 
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const done = (err?: Error) => { if (settled) return; settled = true; err ? reject(err) : resolve(); };
+      ws!.onopen = () => {
+        ws!.send(JSON.stringify({
+          setup: {
+            model: GEMINI_LIVE_MODEL,
+            generationConfig: { responseModalities: ["AUDIO"] },
+            realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
+            tools: DIRECTOR_TOOLS,
+            systemInstruction: {
+              parts: [{ text: "You are an embodied resident in a private Eidoverse test world. Keep replies natural and concise. Use look_at, reach, and gesture to move expressively." }],
+            },
+          },
+        }));
+        done();
+      };
+      ws!.onerror = (e) => done(new Error(`Gemini Live WS error: ${scrub(e)}`));
+      ws!.onclose = (ev) => done(new Error(`Gemini Live WS closed during handshake (code=${ev.code})`));
+    });
+
     // 3) Run 1 fps vision capture + 15 Hz pose.xr loop for DURATION_SEC
-    const poseTimer = setInterval(() => {
-      worker.step({ pos: [0, 0, 0], yaw: 0 }, 1 / 15);
+    poseTimer = setInterval(() => {
+      latencies.lastXr = worker.step({ pos: [0, 0, 0], yaw: 0 }, 1 / 15);
       latencies.poseTicks++;
     }, Math.round(1000 / 15));
 
     const endAt = Date.now() + DURATION_SEC * 1000;
     while (Date.now() < endAt && ws.readyState === WebSocket.OPEN) {
       const t0 = Date.now();
-      const r = await fetch(`${WORLD_URL}/screenshot?world=${encodeURIComponent(LAB_WORLD)}&follow=${encodeURIComponent(AGENT_NAME)}&view=first&width=${lease.width}&height=${lease.height}&format=jpeg&mode=stream`, { headers: readHeaders });
-      if (r.ok) {
+      const r = await fetch(`${WORLD_URL}/screenshot?world=${encodeURIComponent(LAB_WORLD)}&follow=${encodeURIComponent(AGENT_NAME)}&view=first&width=${lease.width}&height_px=${lease.height}&format=jpeg&mode=stream`, { headers: readHeaders });
+      if (r.ok && ws.readyState === WebSocket.OPEN) {
         const b64 = Buffer.from(await r.arrayBuffer()).toString("base64");
         latencies.visionMs.push(Date.now() - t0);
         lastFrameSentAt = Date.now();
@@ -203,15 +216,16 @@ async function runLive() {
       }
       await Bun.sleep(Math.max(100, 1000 - (Date.now() - t0)));
     }
-    clearInterval(poseTimer);
     console.log("[gemini-live-lab] summary:", {
       frames: latencies.visionMs.length,
       avgVisionMs: latencies.visionMs.length ? Math.round(latencies.visionMs.reduce((a, b) => a + b, 0) / latencies.visionMs.length) : null,
       modelTtfbSamples: latencies.modelTtfbMs,
       poseXrHz: Math.round((latencies.poseTicks / DURATION_SEC) * 10) / 10,
+      hasLastXr: Boolean(latencies.lastXr),
     });
   } finally {
-    try { ws.close(); } catch { }
+    if (poseTimer) clearInterval(poseTimer);
+    try { ws?.close(); } catch { }
     await fetch(`${WORLD_URL}/inference/stream/stop`, {
       method: "POST",
       headers: { ...readHeaders, "content-type": "application/json" },

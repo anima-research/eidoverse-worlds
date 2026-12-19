@@ -50,8 +50,10 @@ const REST_LEFT: [number, number, number] = [0.24, 0.94, 0.14];
 const REST_RIGHT: [number, number, number] = [-0.24, 0.94, 0.14];
 const ID_Q: [number, number, number, number] = [0, 0, 0, 1];
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const clamp = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const fin3 = (p: unknown): p is readonly [number, number, number] =>
+  Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number" && Number.isFinite(n));
 
 function qFromPitchYaw(pitch: number, yaw: number): [number, number, number, number] {
   const hy = yaw / 2, hp = pitch / 2;
@@ -76,7 +78,8 @@ function slerpApprox(
   return (qNorm(out) ?? ID_Q) as [number, number, number, number];
 }
 
-function worldToRootLocal(body: BodyFrame, worldPos: readonly [number, number, number]): [number, number, number] {
+function worldToRootLocal(body: BodyFrame, worldPos: readonly [number, number, number]): [number, number, number] | null {
+  if (!fin3(body?.pos) || !fin3(worldPos)) return null;
   const dx = worldPos[0] - body.pos[0];
   const dy = worldPos[1] - body.pos[1];
   const dz = worldPos[2] - body.pos[2];
@@ -86,10 +89,13 @@ function worldToRootLocal(body: BodyFrame, worldPos: readonly [number, number, n
   return [loc[0] / s, loc[1] / s, loc[2] / s];
 }
 
-function clampHandEnvelope(side: "left" | "right", p: readonly [number, number, number]): [number, number, number] {
+function clampHandEnvelope(side: "left" | "right", p: readonly [number, number, number] | null): [number, number, number] {
+  const fallback = side === "left" ? REST_LEFT : REST_RIGHT;
+  if (!fin3(p)) return [...fallback];
   const sx = side === "left" ? SHOULDER_HALF_X : -SHOULDER_HALF_X;
   const dx = p[0] - sx, dy = p[1] - SHOULDER_Y, dz = p[2];
   const len = Math.hypot(dx, dy, dz);
+  if (!Number.isFinite(len)) return [...fallback];
   if (len <= MAX_ARM_REACH_M || !(len > 1e-6)) return [p[0], p[1], p[2]];
   const k = MAX_ARM_REACH_M / len;
   return [sx + dx * k, SHOULDER_Y + dy * k, dz * k];
@@ -123,15 +129,16 @@ export class IkEasingAnimWorker implements AnimationWorker {
       return;
     }
     if (target.kind === "look_at") {
-      if (target.worldPos.every(Number.isFinite)) {
+      if (fin3(target.worldPos)) {
         this.lookTarget = [target.worldPos[0], target.worldPos[1], target.worldPos[2]];
       }
       return;
     }
     if (target.kind === "reach") {
-      if (!target.worldPos.every(Number.isFinite)) return;
+      if (!fin3(target.worldPos)) return;
       const p: [number, number, number] = [target.worldPos[0], target.worldPos[1], target.worldPos[2]];
-      const curl: [number, number] = target.curl
+      const curl: [number, number] = Array.isArray(target.curl) && target.curl.length === 2
+        && Number.isFinite(target.curl[0]) && Number.isFinite(target.curl[1])
         ? [clamp(target.curl[0], 0, 1), clamp(target.curl[1], 0, 1)]
         : [0.1, 0.15];
       if (target.hand === "left") { this.leftTarget = p; this.leftCurl = curl; }
@@ -168,10 +175,12 @@ export class IkEasingAnimWorker implements AnimationWorker {
     let yaw = 0, pitch = 0;
     if (this.lookTarget) {
       const loc = worldToRootLocal(body, this.lookTarget);
-      const dy = loc[1] - HEAD_Y;
-      const horiz = Math.hypot(loc[0], loc[2]);
-      yaw = clamp(Math.atan2(loc[0], Math.max(0.05, loc[2])), -MAX_HEAD_YAW, MAX_HEAD_YAW);
-      pitch = clamp(-Math.atan2(dy, Math.max(0.1, horiz)), -MAX_HEAD_PITCH, MAX_HEAD_PITCH);
+      if (loc) {
+        const dy = loc[1] - HEAD_Y;
+        const horiz = Math.hypot(loc[0], loc[2]);
+        yaw = clamp(Math.atan2(loc[0], Math.max(0.05, loc[2])), -MAX_HEAD_YAW, MAX_HEAD_YAW);
+        pitch = clamp(-Math.atan2(dy, Math.max(0.1, horiz)), -MAX_HEAD_PITCH, MAX_HEAD_PITCH);
+      }
     }
     if (this.gesture?.name === "nod") {
       pitch = clamp(pitch + Math.sin(this.gesture.t * Math.PI * 3.5) * 0.22, -MAX_HEAD_PITCH, MAX_HEAD_PITCH);

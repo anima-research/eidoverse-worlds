@@ -121,27 +121,29 @@ function parsePng(png: Buffer): { width: number; height: number } | null {
 function parseJpeg(jpg: Buffer): { width: number; height: number } | null {
   if (jpg.length < 16 || jpg[0] !== 0xff || jpg[1] !== 0xd8 || jpg[jpg.length - 2] !== 0xff || jpg[jpg.length - 1] !== 0xd9) return null;
   let at = 2;
+  let dims: { width: number; height: number } | null = null;
+  let sawSos = false;
   while (at + 4 <= jpg.length) {
     if (jpg[at] !== 0xff) return null;
     while (at < jpg.length && jpg[at] === 0xff) at++;
     if (at >= jpg.length) return null;
     const marker = jpg[at++]!;
-    if (marker === 0xd9 || marker === 0xda) break; // EOI or SOS (no SOF before SOS -> invalid)
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue; // standalone markers
+    if (marker === 0xd9) break;
+    if (marker === 0xda) { sawSos = true; break; }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
     if (at + 2 > jpg.length) return null;
     const segLen = jpg.readUInt16BE(at);
     if (segLen < 2 || at + segLen > jpg.length) return null;
-    // SOF0..SOF15 excluding DHT(C4), JPG(C8), DAC(CC)
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      if (segLen < 7) return null;
+      if (segLen < 8) return null;
       const height = jpg.readUInt16BE(at + 3);
       const width = jpg.readUInt16BE(at + 5);
       if (!width || !height || width > MAX_DIM_DECODE || height > MAX_DIM_DECODE || width * height > MAX_PIXELS_DECODE) return null;
-      return { width, height };
+      dims = { width, height };
     }
     at += segLen;
   }
-  return null;
+  return dims && sawSos ? dims : null;
 }
 
 function parseWebp(webp: Buffer): { width: number; height: number } | null {
@@ -149,18 +151,20 @@ function parseWebp(webp: Buffer): { width: number; height: number } | null {
   const riffSize = webp.readUInt32LE(4);
   if (riffSize + 8 !== webp.length) return null;
   const fourcc = webp.toString("ascii", 12, 16);
+  const chunkSize = webp.readUInt32LE(16);
   let width = 0, height = 0;
   if (fourcc === "VP8X") {
-    if (webp.length < 30) return null;
+    if (webp.length < 30 || chunkSize !== 10) return null;
     width = 1 + (webp[24]! | (webp[25]! << 8) | (webp[26]! << 16));
     height = 1 + (webp[27]! | (webp[28]! << 8) | (webp[29]! << 16));
   } else if (fourcc === "VP8 ") {
-    if (webp.length < 30 || webp[23] !== 0x9d || webp[24] !== 0x01 || webp[25] !== 0x2a) return null;
+    if (webp.length < 30 || (webp[20]! & 1) !== 0 || webp[23] !== 0x9d || webp[24] !== 0x01 || webp[25] !== 0x2a) return null;
     width = webp.readUInt16LE(26) & 0x3fff;
     height = webp.readUInt16LE(28) & 0x3fff;
   } else if (fourcc === "VP8L") {
     if (webp.length < 25 || webp[20] !== 0x2f) return null;
     const bits = webp.readUInt32LE(21);
+    if ((bits >>> 29) !== 0) return null;
     width = (bits & 0x3fff) + 1;
     height = ((bits >>> 14) & 0x3fff) + 1;
   } else {
@@ -202,7 +206,8 @@ export function imageFromDataURL(value: unknown): { bytes: Buffer; mime: "image/
  * Returns a non-null refusal reason when the renderer out-privileges the target, else null.
  */
 export function pixelAxisOutprivileges(world: World, renderer: Client, target: Client): string | null {
-  const rInspects = Boolean(world.sight?.inspects?.(renderer));
+  // Include renderer.sightAll to cover the 66 ms Sight.flush() post-demotion window (server/sight.ts)
+  const rInspects = Boolean(world.sight?.inspects?.(renderer) || renderer.sightAll);
   const tInspects = Boolean(world.sight?.inspects?.(target));
   if (rInspects && !tInspects) {
     return "renderer holds wider inspect rights than target (cannot render hidden entities for a non-inspecting resident)";
@@ -248,7 +253,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   const pinnedSeen = new Map<string, number>();
   const roamerFailed = new WeakMap<Client, { until: number; count: number }>();
   const backedOff = (c: Client) => (roamerFailed.get(c)?.until ?? -Infinity) > now();
-  const waiting: { world: World; engine: string; seq: number }[] = [];
+  const waiting: { world: World; engine: string; priority: number; seq: number }[] = [];
   const eligible = (c: Client, engine: string) => engine === "auto" || (c.capture?.engine ?? "browser") === engine;
   const joinedAt = new WeakMap<Client, number>();
   const pinned = (c: Client) => !!c.trustedRenderer && !!c.renderer && !c.roam;
@@ -302,19 +307,21 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   }
 
   function stopStream(world: World | null, follow: string): boolean {
-    const released = budget.releaseStream(follow);
-    if (world) {
-      const target = [...world.clients].find((c) => c.id === follow && !c.spectator);
-      if (target) broadcastCameraLight(world, target, false);
-    }
+    if (!world) return false;
+    const released = budget.releaseStream(world.name, follow);
+    const target = [...world.clients].find((c) => c.id === follow && !c.spectator && !c.superseded);
+    if (target) broadcastCameraLight(world, target, false);
     return released;
   }
 
   function retire(c: Client, leaving = true) {
     if (leaving) {
       budget.unregisterWorker(workerIdOf(c));
-      if (c.cameraLight && c.world) broadcastCameraLight(c.world, c, false);
-      budget.releaseStream(c.id);
+      // Do not clear a newer takeover socket's lease/cameraLight when retiring a superseded predecessor
+      if (!c.superseded && c.world) {
+        if (c.cameraLight) broadcastCameraLight(c.world, c, false);
+        budget.releaseStream(c.world.name, c.id);
+      }
     }
     if (leaving && pinned(c) && c.world) pinnedSeen.set(c.world.name, now());
     for (const [id, p] of pending) if (p.renderer === c || p.target === c) {
@@ -351,8 +358,26 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     if (!["auto", "unreal", "browser"].includes(engine)) return fail("renderer must be auto, unreal, or browser", 400);
     const target = [...world.clients].find(c => c.id === follow && !c.spectator && active(c, world));
     if (!target) return fail(`"${follow}" is not present in "${world.name}"`, 404);
-    if (opts.mode === "stream" && !worldAllowsStream(world)) {
-      return fail(`stream vision is disabled by the owner of world "${world.name}" (on-demand screenshots remain available)`, 403);
+    if (opts.mode === "stream") {
+      if (!worldAllowsStream(world)) {
+        stopStream(world, follow);
+        return fail(`stream vision is disabled by the owner of world "${world.name}" (on-demand screenshots remain available)`, 403);
+      }
+      const lease = budget.touchStreamLease(world.name, follow);
+      if (!lease || !target.cameraLight) {
+        return fail(`stream mode requires an active stream lease via POST /inference/stream/start (camera light must be on)`, 403);
+      }
+      // Enforce leased dimensions ceiling on every stream frame
+      opts = {
+        ...opts,
+        width: opts.width ? Math.min(opts.width, lease.width) : lease.width,
+        height: opts.height ? Math.min(opts.height, lease.height) : lease.height,
+        format: (opts.format ?? lease.format) as ShotFormat,
+      };
+    } else if (opts.mode === "per-wake") {
+      const normPw = normalizeVisionPreset({ width: opts.width, height: opts.height, format: opts.format }, { width: 960, height: 540, format: "jpeg" });
+      const adm = budget.admitPerWake(`${world.name}\0${follow}`, normPw);
+      if (!adm.ok) return fail(adm.reason, 429);
     }
     asked.set(world.name, now());
     const ownDeadline = now() + Math.min(maxWait(), Math.max(budgetMs, timeoutMs + 2 * settleMarginMs));
@@ -443,9 +468,10 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     const goneAway = (): ShotResult => ({ ok: false, err: "the asker went away", status: 499 });
     if (signal?.aborted) return goneAway();
     const fail = (err: string, status: number): ShotResult => ({ ok: false, err, status });
-    const free = (olderThan: number) => pending.size >= maxPending ? undefined : candidatesIn(world, engine, target).find(c => now() - (last.get(c) ?? -Infinity) >= cooldownMs
+    const prio = opts.mode === "stream" ? 4 : opts.mode === "per-wake" ? 3 : 2;
+    const free = (myPrio: number, olderThan: number) => pending.size >= maxPending ? undefined : candidatesIn(world, engine, target).find(c => now() - (last.get(c) ?? -Infinity) >= cooldownMs
       && ![...pending.values()].some(p => p.renderer === c) && (c.ws.getBufferedAmount?.() ?? 0) < 256_000
-      && !waiting.some(t => t.world === world && t.seq < olderThan && eligible(c, t.engine)));
+      && !waiting.some(t => t.world === world && eligible(c, t.engine) && (t.priority < myPrio || (t.priority === myPrio && t.seq < olderThan))));
     const busy = (): ShotResult => ({ ok: false, err: "renderers busy; retry in a few seconds", status: 429, retryAfter: 2 });
     if (!active(target, world)) return fail(`"${follow}" is not present in "${world.name}"`, 404);
     const gone = (): ShotResult => ({ ok: false, err: noRenderer(world, engine), status: 503, retryAfter: 2 });
@@ -455,10 +481,10 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       return fail(`cannot capture for "${follow}": ${pixelAxisOutprivileges(world, rawNow[0]!, target)!}`, 403);
     }
     if (!safeNow.length) return gone();
-    let renderer = free(Infinity);
+    let renderer = free(prio, Infinity);
     if (!renderer) {
       if (waiting.filter((t) => t.world === world).length >= maxQueued || waiting.length >= maxQueuedTotal) return busy();
-      const ticket = { world, engine, seq: ++waitSeq };
+      const ticket = { world, engine, priority: prio, seq: ++waitSeq };
       waiting.push(ticket);
       const queueUntil = Math.min(now() + queueMs, deadline - Math.min(timeoutMs, 3_000));
       try {
@@ -473,7 +499,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
             return fail(`cannot capture for "${follow}": ${pixelAxisOutprivileges(world, curRaw[0]!, target)!}`, 403);
           }
           if (!curSafe.length) return gone();
-          if ((renderer = free(ticket.seq))) break;
+          if ((renderer = free(ticket.priority, ticket.seq))) break;
         }
       } finally { waiting.splice(waiting.indexOf(ticket), 1); }
     }
@@ -583,6 +609,13 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   /** SWEEP: every world with an agent in it and no renderer gets a PARKED roamer (one with no agent where it is), so
    *  the first screenshot there finds the world loaded. */
   function sweep() {
+    // Reap expired stream leases and extinguish cameraLight on any client whose lease is gone/expired
+    budget.pruneExpiredStreams();
+    for (const c of allClients()) {
+      if (c.world && c.cameraLight && !c.superseded && !budget.getStreamLease(c.world.name, c.id)) {
+        broadcastCameraLight(c.world, c, false);
+      }
+    }
     const worlds = new Set<World>();
     for (const c of allClients()) {
       if (!c.world || !active(c, c.world)) continue;

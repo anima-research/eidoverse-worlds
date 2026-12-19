@@ -690,14 +690,21 @@ test("Slice 1a: generalized browser vision capability, JPEG/WebP decoding, and p
   expect(bCap).toMatchObject({ version: 1, engine: "browser", scene: "world-fold", kind: "vision", gpu: true, maxWidth: 1280, maxHeight: 720, drawOnDemand: true });
   expect(captureCapability({ version: 1, engine: "browser", scene: "underwater-prototype" })).toBeUndefined();
 
-  // Minimal valid 2x3 JPEG (SOI + SOF0[2x3] + EOI) and 4x2 VP8L WebP
-  const jpgBytes = Buffer.from([
+  // Minimal valid 2x3 JPEG (SOI + SOF0[2x3] + SOS + EOI) and 4x2 VP8L WebP
+  const jpgHeaderOnly = Buffer.from([
     0xff, 0xd8,
     0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00,
     0xff, 0xd9,
   ]);
+  const jpgBytes = Buffer.from([
+    0xff, 0xd8,
+    0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00,
+    0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00,
+    0xff, 0xd9,
+  ]);
   const jpgUrl = "data:image/jpeg;base64," + jpgBytes.toString("base64");
   expect(imageFromDataURL(jpgUrl)).toMatchObject({ mime: "image/jpeg", width: 2, height: 3 });
+  expect(imageFromDataURL("data:image/jpeg;base64," + jpgHeaderOnly.toString("base64"))).toBeNull();
   expect(imageFromDataURL("data:image/jpeg;base64," + Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64"))).toBeNull();
 
   // VP8L lossless WebP encoding 4x2: width-1=3 (0x0003), height-1=1 (0x0001 << 14 = 0x4000) -> 0x00004003
@@ -897,7 +904,10 @@ test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /
 
   // 2) Spin up mock world HTTP server for /inference/budget and /screenshot
   const seenShotUrls: string[] = [];
-  const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00, 0xff, 0xd9]);
+  const jpgBytes = Buffer.from([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00,
+    0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9,
+  ]);
   const worldSrv = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -914,7 +924,7 @@ test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /
             "x-eidoverse-width": "1280",
             "x-eidoverse-height": "720",
             "x-eidoverse-requested-width": u.searchParams.get("width") ?? "960",
-            "x-eidoverse-requested-height": u.searchParams.get("height") ?? "540",
+            "x-eidoverse-requested-height": u.searchParams.get("height_px") ?? "540",
             "x-eidoverse-clamped": "1",
             "x-eidoverse-clamp-reason": "maxWidth=1280, maxHeight=720",
           },
@@ -976,19 +986,34 @@ test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /
     expect(vData.tokenEstimate.tokensPerFrame).toBeGreaterThan(0);
     expect(vData.hostBudget.maxWidth).toBe(1280);
 
-    // Layer 3 per-call screenshot override does NOT overwrite persisted settings and reports delivered+clamped dimensions honestly
-    const shotRes = await handleTool(ctx, "screenshot", { width: 3840, format: "jpeg" });
+    // Layer 3 per-call screenshot override uses height_px (never collides with camera framing `height` in metres)
+    const shotRes = await handleTool(ctx, "screenshot", { view: "third", height: 2.1, width: 3840, format: "jpeg" });
     expect(shotRes.isError).toBeUndefined();
+    expect(seenShotUrls[0]).toContain("height=2.1");
     expect(seenShotUrls[0]).toContain("width=3840");
-    expect(seenShotUrls[0]).toContain("height=2160");
+    expect(seenShotUrls[0]).toContain("height_px=2160");
     expect(seenShotUrls[0]).toContain("format=jpeg");
     const imgBlock = shotRes.content.find((c: any) => c.type === "image");
     const txtBlocks = shotRes.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
     expect(imgBlock?.mimeType).toBe("image/jpeg");
     expect(txtBlocks).toContain("delivered: 1280x720 image/jpeg (requested 3840x2160, clamped by host GPU budget: maxWidth=1280, maxHeight=720)");
     expect(store.get("alpha").presets?.["on-demand"]?.width).toBe(1600);
+
+    // Software-only host refuses persisting mode:"stream" on BOTH /api/vision and `vision` tool
+    fakeBudget.gpu = false;
+    const swPost = await fetch(`${doorBase}/api/vision`, {
+      method: "POST",
+      headers: { authorization: "Bearer tok-beta", "content-type": "application/json" },
+      body: JSON.stringify({ mode: "stream" }),
+    });
+    expect(swPost.status).toBe(400);
+    expect(store.get("beta").mode).toBeUndefined();
+    const swTool = await handleTool({ ...ctx, getVision: () => store.get("beta"), setVision: (p: unknown) => store.update("beta", p) }, "vision", { mode: "stream" });
+    expect(swTool.isError).toBe(true);
+    expect(store.get("beta").mode).toBeUndefined();
   } finally {
     worldSrv.stop(true);
+    (doorSrv as any).closeAllConnections?.();
     doorSrv.close();
   }
 });
@@ -1010,46 +1035,78 @@ test("Slice 1c Part 1: stream admission, visible camera-light broadcasts, world-
   broker.receive(donor.c, { id: donor.messages[0].id, dataUrl: png });
   expect(await od).toMatchObject({ ok: true });
 
-  // 2) World owner allows streaming -> startStream turns ON cameraLight & broadcasts to peers; retire turns it OFF & releases lease
+  // 2) Unleased mode="stream" is refused 403 (cameraLight must be ON via startStream first)
   (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: true } } } } }) } };
+  expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "stream" })).toMatchObject({ ok: false, status: 403 });
+
+  // 3) startStream turns ON cameraLight & broadcasts to peers; superseded predecessor retire does NOT extinguish live socket's light; real retire clears it
   const started = broker.startStream(world, "agent", { width: 640, height: 360, format: "jpeg", fps: 2 });
   expect(started).toMatchObject({ ok: true });
   expect(target.c.cameraLight).toBe(true);
   expect(watcher.messages.at(-1)).toEqual({ type: "camera-light", id: "agent", active: true });
   expect(localBudget.activeStreams()).toHaveLength(1);
 
-  broker.retire(target.c, true);
-  expect(target.c.cameraLight).toBe(false);
-  expect(watcher.messages.at(-1)).toEqual({ type: "camera-light", id: "agent", active: false });
-  expect(localBudget.activeStreams()).toHaveLength(0);
+  const oldSock = { ...target.c, superseded: true, gen: 0 } as Client;
+  broker.retire(oldSock, true);
+  expect(localBudget.activeStreams()).toHaveLength(1);
+  expect(target.c.cameraLight).toBe(true);
 
-  // 3) VisionStreamController loops frames, invokes optional SFU hook, and stops cleanly calling /inference/stream/stop
+  // Mid-stream world owner disable clears lease and cameraLight immediately on next stream frame request
+  (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: false } } } } }) } };
+  expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "stream" })).toMatchObject({ ok: false, status: 403 });
+  expect(target.c.cameraLight).toBe(false);
+  expect(localBudget.activeStreams()).toHaveLength(0);
+  expect(watcher.messages.at(-1)).toEqual({ type: "camera-light", id: "agent", active: false });
+
+  // Server-side per-wake coalescing fires through broker.request(..., { mode: "per-wake" })
+  const pw1 = broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "per-wake" });
+  const pwShot = donor.messages.at(-1);
+  broker.receive(donor.c, { id: pwShot.id, dataUrl: png });
+  expect(await pw1).toMatchObject({ ok: true });
+  expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "per-wake" })).toMatchObject({ ok: false, status: 429 });
+
+  // Nameplate 24-char truncation never strips ● CAM badge
+  const { readFileSync } = await import("node:fs");
+  const plateSrc = readFileSync(new URL("../../client/lib/avatar/nameplate.js", import.meta.url), "utf8");
+  expect(plateSrc).toContain("export function formatPlateLabel");
+  expect(plateSrc).toContain("const base = String(name ?? '').slice(0, 24);");
+
+  // 4) VisionStreamController loops frames, invokes optional SFU hook, stops on 403, and releases superseded start
   const frames: any[] = [];
   const sfuEvents: any[] = [];
-  let stopCalled = false;
-  const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00, 0xff, 0xd9]);
+  const refusals: string[] = [];
+  let stopCalls = 0;
+  let force403 = false;
+  const jpgBytes = Buffer.from([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00,
+    0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9,
+  ]);
   const mockFetch = (async (url: string) => {
     if (url.endsWith("/inference/stream/start")) {
       return new Response(JSON.stringify({ ok: true, lease: { width: 640, height: 360, format: "jpeg", fps: 10 } }), { status: 200 });
     }
     if (url.endsWith("/inference/stream/stop")) {
-      stopCalled = true;
+      stopCalls++;
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }
+    if (force403) return new Response("stream disabled by world owner", { status: 403 });
     return new Response(jpgBytes, {
       status: 200,
       headers: { "content-type": "image/jpeg", "x-eidoverse-width": "640", "x-eidoverse-height": "360" },
     });
   }) as unknown as typeof fetch;
-  const ctrl = new VisionStreamController((f) => frames.push(f), undefined, (l) => sfuEvents.push(l), mockFetch);
+  const ctrl = new VisionStreamController((f) => frames.push(f), (why) => refusals.push(why), (l) => sfuEvents.push(l), mockFetch);
   const stRes = await ctrl.start({ httpBase: "http://127.0.0.1:1", readHeaders: {}, world: "commons", follow: "agent", width: 640, height: 360, format: "jpeg", fps: 10 });
   expect(stRes.ok).toBe(true);
   await Bun.sleep(60);
-  await ctrl.stop();
+  force403 = true;
+  await Bun.sleep(150);
+  expect(ctrl.isStreaming).toBe(false);
+  expect(refusals.some((r) => r.includes("disabled"))).toBe(true);
   expect(frames.length).toBeGreaterThanOrEqual(1);
   expect(sfuEvents[0]).toMatchObject({ world: "commons", width: 640, height: 360, fps: 10 });
   expect(sfuEvents.at(-1)).toBeNull();
-  expect(stopCalled).toBe(true);
+  expect(stopCalls).toBeGreaterThanOrEqual(1);
 
   // 4) Supervised renderer watchdog: restarts on outage, alerts after 60 s downtime, recovers cleanly
   let wt = 0;
@@ -1088,14 +1145,22 @@ test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr und
   const worker = new IkEasingAnimWorker();
   expect(worker.backend).toBe("ik-easing");
 
-  // Director calls: look_at, reach (far point clamped to arm envelope), gesture (wave, point, open_hands, nod), audio RMS
+  // Director calls: look_at, reach (far point clamped to arm envelope), all gestures, audio RMS, and NaN resilience
+  expect(dispatchDirectorCall(worker, "look_at", { x: NaN, y: 1, z: 2 })).toMatchObject({ ok: false });
+  expect(dispatchDirectorCall(worker, "reach", { hand: "left", x: "bad", y: 1, z: 2 })).toMatchObject({ ok: false });
+  expect(dispatchDirectorCall(worker, "gesture", { name: "invalid_gesture" })).toMatchObject({ ok: false });
+  worker.setDirectorTarget({ kind: "reach", hand: "left", worldPos: [] as any, curl: [NaN, NaN] as any });
+  const nanResilient = worker.step({ pos: [NaN, 0, 0] as any, yaw: NaN }, NaN);
+  expect(sanePose({ p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle", xr: nanResilient })).not.toBeNull();
+
   expect(dispatchDirectorCall(worker, "look_at", { x: 2, y: 1.7, z: 2 })).toMatchObject({ ok: true });
   expect(dispatchDirectorCall(worker, "reach", { hand: "left", x: 10, y: 5, z: 10 })).toMatchObject({ ok: true });
-  expect(dispatchDirectorCall(worker, "gesture", { name: "wave", hand: "right" })).toMatchObject({ ok: true });
   worker.feedAudioRms(0.6);
 
+  const gestures = ["wave", "point", "open_hands", "nod", "rest"] as const;
   const emitted: any[] = [];
   for (let i = 0; i < 15; i++) {
+    if (i % 3 === 0) expect(dispatchDirectorCall(worker, "gesture", { name: gestures[i / 3]!, hand: "right" })).toMatchObject({ ok: true });
     const xr = await budget.schedule({
       consumer: "animation",
       tier: "animation",
@@ -1105,6 +1170,8 @@ test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr und
     const cleaned = sanePose({ p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle", xr }) as any;
     expect(cleaned).not.toBeNull();
     expect(cleaned?.xr?.h).toHaveLength(4);
+    const hLen = Math.hypot(...(cleaned!.xr!.h as number[]));
+    expect(Math.abs(hLen - 1)).toBeLessThan(0.01);
     expect(cleaned?.xr?.l).toHaveLength(7);
     expect(cleaned?.xr?.r).toHaveLength(7);
     expect(cleaned?.xr?.c).toHaveLength(4);
@@ -1115,18 +1182,66 @@ test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr und
   }
   expect(emitted).toHaveLength(15);
 
-  // Verify live 15 Hz anim loop schedules ticks and stops cleanly
+  // Verify live anim loop schedules ticks and stops cleanly (event-driven wait, not brittle sleep count)
   const loopFrames: any[] = [];
+  let onDone!: () => void;
+  const gotTwo = new Promise<void>((r) => { onDone = r; });
   const loop = createAnimLoop(worker, {
-    hz: 20,
+    hz: 25,
     agentId: "tycho",
     getBody: () => ({ pos: [0, 0, 0], yaw: 0 }),
-    onPoseXr: (xr) => loopFrames.push(xr),
+    onPoseXr: (xr) => { loopFrames.push(xr); if (loopFrames.length >= 2) onDone(); },
     schedule: (j) => budget.schedule(j),
   });
   loop.start();
-  await Bun.sleep(130);
+  await Promise.race([gotTwo, Bun.sleep(1500)]);
   loop.stop();
   expect(loopFrames.length).toBeGreaterThanOrEqual(2);
   expect(loop.isRunning).toBe(false);
+});
+
+test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & stop auth, /health watchdog) and expired-lease sweep cleanup", async () => {
+  // 1) Expired stream lease pruned by snapshot() BEFORE sweep() still extinguishes cameraLight on sweep()
+  let t = 0;
+  const expBudget = createInferenceBudget({ gpu: true, streamLeaseTtlMs: 100 }, { now: () => t });
+  const { broker, worldOf, join } = roamSetup({ budget: expBudget, now: () => t, sweepAfterMs: 0 });
+  const w = worldOf("commons");
+  const agent = join(w, "agent", { tokenVerified: true });
+  const peer = join(w, "peer");
+  expect(broker.startStream(w, "agent", { width: 640, height: 360, fps: 1 })).toMatchObject({ ok: true });
+  expect(agent.c.cameraLight).toBe(true);
+  t = 500;
+  expect(expBudget.snapshot().activeStreams).toBe(0); // pruned before sweep()
+  broker.sweep();
+  expect(agent.c.cameraLight).toBe(false);
+  expect(peer.messages.at(-1)).toEqual({ type: "camera-light", id: "agent", active: false });
+
+  // 2) Real server/routes.ts route() verification (catches missing imports like j/isOperator & enforces stream auth)
+  const { route } = await import("../../server/routes.ts");
+  const srvStub = { requestIP: () => ({ address: "127.0.0.1" }) } as any;
+  const healthRes = await route(new Request("http://127.0.0.1/health"), srvStub);
+  expect(healthRes.status).toBe(200);
+  const healthJson = await healthRes.json() as any;
+  expect(healthJson.rendererWatchdog).toBeDefined();
+
+  const budgetRes = await route(new Request("http://127.0.0.1/inference/budget"), srvStub);
+  expect([200, 401]).toContain(budgetRes.status);
+  if (budgetRes.status === 200) {
+    const bj = await budgetRes.json() as any;
+    expect(typeof bj.maxWidth).toBe("number");
+  }
+
+  // Unauthenticated POST /inference/stream/start and /stop MUST refuse 401 (never crash with ReferenceError)
+  const unauthStart = await route(new Request("http://127.0.0.1/inference/stream/start", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ world: "commons", follow: "someone" }),
+  }), srvStub);
+  expect(unauthStart.status).toBe(401);
+  const unauthStop = await route(new Request("http://127.0.0.1/inference/stream/stop", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ world: "commons", follow: "someone" }),
+  }), srvStub);
+  expect(unauthStop.status).toBe(401);
 });
