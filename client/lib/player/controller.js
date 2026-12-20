@@ -192,8 +192,12 @@ export const myState = {
   floor: undefined,
 };
 
-let xrPresenting = () => false;
-export function setXrProbe(fn) { xrPresenting = fn; }
+let xrPresenting = () => false, xrYawHook = null, xrSnapYawHook = null;
+export function setXrProbe(fn, { yaw, snapYaw } = {}) {
+  xrPresenting = fn;
+  xrYawHook = typeof yaw === 'function' ? yaw : null;
+  xrSnapYawHook = typeof snapYaw === 'function' ? snapYaw : null;
+}
 let posture = null;
 let vy = 0, grounded = true, mantle = null, airborneFor = 0, jumped = false, wantMove = false;
 
@@ -302,11 +306,13 @@ let occupyHook = () => false;
 export function setOccupyHook(fn) { occupyHook = fn; }
 
 function faceNearbyOnSit() {
-  if (xrPresenting()) return;
-  const nearYaw = yawTowardNearest([myState.pos.x, myState.pos.y, myState.pos.z], liveOccupiedHook(), myState.yaw, { keepIfFacing: true });
-  if (nearYaw !== null && nearYaw !== myState.yaw) {
+  const inXR = xrPresenting();
+  const curYaw = inXR && xrYawHook ? xrYawHook() : myState.yaw;
+  const nearYaw = yawTowardNearest([myState.pos.x, myState.pos.y, myState.pos.z], liveOccupiedHook(), curYaw, { keepIfFacing: true });
+  if (nearYaw !== null && nearYaw !== curYaw) {
     myState.yaw = nearYaw;
-    if (firstPerson) setCamYaw(nearYaw + Math.PI);
+    if (inXR) xrSnapYawHook?.(nearYaw);
+    else if (firstPerson) setCamYaw(nearYaw + Math.PI);
   }
 }
 
