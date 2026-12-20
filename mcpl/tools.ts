@@ -989,8 +989,14 @@ export const HANDLERS: Record<string, ToolHandler> = {
           ? ctx.floorPrefs.set(floorSet)
           : ctx.floorPrefs.get())
         : { talkAt: ag.talkAt, interruptible: true };
-      if (opts.pulseSec != null || opts.radiusM != null || floorSet.talkAt !== undefined || floorSet.interruptible !== undefined) {
-        ctx.rememberActivity?.({ ...cur, talkAt: floor.talkAt, interruptible: floor.interruptible });
+      const patch: { pulseSec?: number; radiusM?: number; talkAt?: boolean; interruptible?: boolean } = {
+        ...(opts.pulseSec != null ? { pulseSec: cur.pulseSec } : {}),
+        ...(opts.radiusM != null ? { radiusM: cur.radiusM } : {}),
+        ...(floorSet.talkAt !== undefined ? { talkAt: floor.talkAt } : {}),
+        ...(floorSet.interruptible !== undefined ? { interruptible: floor.interruptible } : {}),
+      };
+      if (Object.keys(patch).length) {
+        ctx.rememberActivity?.(patch);
       }
       const floorLine = ` Voice floor: talk_at=${floor.talkAt ? "on" : "off"}, interruptible=${floor.interruptible ? "on" : "off"}.`;
       if (!ctx.canPush()) {

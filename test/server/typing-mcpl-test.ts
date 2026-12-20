@@ -26,6 +26,7 @@ await Bun.write(tokensPath, JSON.stringify({
   "typing-test-token": { id: "claude", name: "Claude", world: "commons" },
   "flood-test-token": { id: "flooder", name: "Flooder", world: "commons" },
   "second-agent-token": { id: "otherbot", name: "OtherBot", world: "commons" },
+  "quiet-agent-token": { id: "quietbot", name: "QuietBot", world: "commons", talkAt: false, interruptible: false },
 }));
 // a "no dots" row: a whole re-assert period, and a second more, with no signal IS the test (the relay re-asserts every
 // TYPING_REASSERT_MS, so a relay left running shows at least once in it)
@@ -487,26 +488,62 @@ try {
     rpc({ jsonrpc: "2.0", id: onId, method: "tools/call", params: { name: "activity", arguments: { talk_at: true } } });
     await until("claude restored talk_at=true", () => responses.has(onId), { ms: 4000 });
 
-    // 2d) Live mid-sentence streaming interruption MUST suppress the paired tools/call (never post or speak the aborted line!)
+    // 2d) Live two-say turn interruption MUST suppress BOTH paired tools/calls (never post or speak either aborted line!)
     const midCapFrom = all.length, midLogFrom = all.length, midMfFrom = mediaFrames.length;
     rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
-      params: { toolCallId: "tc-barge-1", name: "say", argument: "text", index: 0, delta: "Let me tell you", arguments: {} } });
-    await until("watcher sees mid-sentence streaming caption", () =>
+      params: { toolCallId: "tc-barge-1", name: "say", argument: "text", index: 0, delta: "First half of turn", last: true, arguments: {} } });
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-barge-2", name: "say", argument: "text", index: 0, delta: "Let me tell you", arguments: {} } });
+    await until("watcher sees second mid-sentence streaming caption", () =>
       all.slice(midCapFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Let me tell you"), { ms: 3000 });
     const incMidInt = incoming.length;
     wSay("Wait, stop a second please.");
     await until("claude gets mid-sentence interruption notice", () => incoming.slice(incMidInt).find((m) => m.metadata?.interrupted === true), { ms: 4000 });
-    const bargeCallId = nextId++;
-    rpc({ jsonrpc: "2.0", id: bargeCallId, method: "tools/call",
-      params: { name: "say", arguments: { text: "Let me tell you the whole unstopped line." }, _meta: { "mcpl/toolCallId": "tc-barge-1" } } });
-    const bargeRes = await until("suppressed say tools/call answered", () => responses.get(bargeCallId), { ms: 4000 });
-    await pause("confirm suppressed say wrote zero durable log and zero media speak", 150);
-    const bargeText = (bargeRes?.result?.content ?? []).map((c: any) => c.text).join("\n");
-    const leakedDurable = saysIn(all.slice(midLogFrom)).some((s) => /whole unstopped line/.test(s.text));
-    const leakedSpeak = mediaFrames.slice(midMfFrom).some((f) => f.type === "speak" && /whole unstopped line/.test(String(f.text ?? "")));
-    check("mid-sentence barge-in suppresses paired say tools/call: zero durable log, zero media speak, reports not said",
-      /not said/i.test(bargeText) && /Let me tell you/.test(bargeText) && !leakedDurable && !leakedSpeak,
-      JSON.stringify({ bargeText, leakedDurable, leakedSpeak }));
+    const bargeCall1 = nextId++, bargeCall2 = nextId++;
+    rpc({ jsonrpc: "2.0", id: bargeCall1, method: "tools/call",
+      params: { name: "say", arguments: { text: "First half unstopped leak." }, _meta: { "mcpl/toolCallId": "tc-barge-1" } } });
+    rpc({ jsonrpc: "2.0", id: bargeCall2, method: "tools/call",
+      params: { name: "say", arguments: { text: "Second half unstopped leak." }, _meta: { "mcpl/toolCallId": "tc-barge-2" } } });
+    const bargeRes1 = await until("suppressed say #1 tools/call answered", () => responses.get(bargeCall1), { ms: 4000 });
+    const bargeRes2 = await until("suppressed say #2 tools/call answered", () => responses.get(bargeCall2), { ms: 4000 });
+    await pause("confirm suppressed two-say turn wrote zero durable log and zero media speak", 150);
+    const bargeText1 = (bargeRes1?.result?.content ?? []).map((c: any) => c.text).join("\n");
+    const bargeText2 = (bargeRes2?.result?.content ?? []).map((c: any) => c.text).join("\n");
+    const leakedDurable = saysIn(all.slice(midLogFrom)).some((s) => /unstopped leak/.test(s.text));
+    const leakedSpeak = mediaFrames.slice(midMfFrom).some((f) => f.type === "speak" && /unstopped leak/.test(String(f.text ?? "")));
+    check("two-say mid-turn barge-in suppresses BOTH paired say tools/calls: zero durable log, zero media speak",
+      /not said/i.test(bargeText1) && /not said/i.test(bargeText2) && !leakedDurable && !leakedSpeak,
+      JSON.stringify({ bargeText1, bargeText2, leakedDurable, leakedSpeak }));
+
+    // 2e) Operator token-row default (`talkAt: false, interruptible: false`) reaches the agent AND setting pulse_sec alone does not lock in defaults
+    const hostQ = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=quiet-agent-token`);
+    const qResponses = new Map<number, any>();
+    const rpcQ = (o: any) => hostQ.send(JSON.stringify(o));
+    await new Promise<void>((res, rej) => {
+      const t = setTimeout(() => rej(new Error("quietbot init timeout")), 6000);
+      hostQ.onopen = () => rpcQ({ jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: { experimental: { mcpl: {} } }, clientInfo: { name: "testQ", version: "0" } } });
+      hostQ.onmessage = (ev) => {
+        const m = JSON.parse(String(ev.data));
+        if (m.method === "channels/register" && m.id !== undefined) rpcQ({ jsonrpc: "2.0", id: m.id, result: {} });
+        if (m.method === "channels/incoming" && m.id !== undefined) rpcQ({ jsonrpc: "2.0", id: m.id, result: {} });
+        if (m.id !== undefined && ("result" in m || "error" in m)) {
+          qResponses.set(m.id, m);
+          if (m.id === 1) { rpcQ({ jsonrpc: "2.0", method: "notifications/initialized" }); clearTimeout(t); res(); }
+        }
+      };
+    });
+    await until("quietbot arrives", () => all.some((m) => m.type === "arrive" && m.id === "quietbot"), { ms: 8000 });
+    rpcQ({ jsonrpc: "2.0", id: 301, method: "tools/call", params: { name: "activity", arguments: { pulse_sec: 30 } } });
+    const qActRes = await until("quietbot activity response", () => qResponses.get(301), { ms: 4000 });
+    const qActText = (qActRes?.result?.content ?? []).map((c: any) => c.text).join("\n");
+    const savedState = JSON.parse(await Bun.file(tokensPath + ".state.json").text()) as { __activity?: Record<string, Record<string, unknown>> };
+    const quietSaved = savedState.__activity?.quietbot ?? {};
+    hostQ.close();
+    check("operator token-row talkAt:false/interruptible:false reaches agent and setting pulse_sec alone does not lock in floor defaults",
+      qActText.includes("talk_at=off") && qActText.includes("interruptible=off")
+      && quietSaved.pulseSec === 30 && !("talkAt" in quietSaved) && !("interruptible" in quietSaved),
+      JSON.stringify({ qActText, quietSaved }));
 
     // 3) Live AU1 + cough + voice self-echo + barge-in stop:
     //    claude says a line (turn ends immediately, media sidecar holds speak frame without sending aired yet)

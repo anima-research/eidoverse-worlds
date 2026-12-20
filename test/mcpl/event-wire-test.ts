@@ -271,20 +271,23 @@ check("an arrival is the world's notice, with no sender facet",
     && qLong.startsWith("…") && qLong.endsWith("🕯️✨tail-end") && !hasLoneSurrogate,
     JSON.stringify({ cutNoProg, qLong, hasLoneSurrogate }));
 
-  // 7) Streaming-only abort (including awaiting phase after last:true): aborts bubble, records toolCallId for suppression, zero spurious hush
+  // 7) Streaming-only abort (including two-say turn with multiple awaiting/streaming bubbles): aborts ALL and records every toolCallId, zero spurious hush
   const sMedia: any[] = [], sCaps: any[] = [];
   const sr = new StreamRelay(120, 15_000, 500, () => 100);
   const sBody = { caption: (text: string, utt: number, state?: string) => sCaps.push({ text, utt, state }) };
-  sr.toolChunk({ toolCallId: "tc-await", name: "say", argument: "text", index: 0, delta: "Half-spoken thought", last: true }, sBody);
+  sr.toolChunk({ toolCallId: "tc-await-1", name: "say", argument: "text", index: 0, delta: "First line", last: true }, sBody);
+  sr.toolChunk({ toolCallId: "tc-await-2", name: "say", argument: "text", index: 0, delta: "Half-spoken thought", last: true }, sBody);
   const sFloor = new VoiceFloor((f) => sMedia.push(f), () => sBody, () => sr.abortActive());
   const sCut = sFloor.onAddressedSpeech("Rab");
-  const suppressedText = sr.consumeInterrupted("tc-await");
-  check("streaming-only awaiting bubble abort sends caption aborted + notice, records toolCallId for suppression, with zero spurious hush",
-    !!sCut && sCut.utt === 1 && sMedia.length === 0
+  const sup1 = sr.consumeInterrupted("tc-await-1");
+  const sup2 = sr.consumeInterrupted("tc-await-2");
+  check("streaming-only two-say abort cancels BOTH toolCallIds with aborted seams + notice and zero spurious hush",
+    !!sCut && sCut.utt === 2 && sMedia.length === 0
     && sCaps.some((c) => c.utt === 1 && c.state === "aborted" && c.text === "")
+    && sCaps.some((c) => c.utt === 2 && c.state === "aborted" && c.text === "")
     && sCut.notice === "you were interrupted after: 'Half-spoken thought'"
-    && suppressedText === "Half-spoken thought" && sr.consumeInterrupted("tc-await") === null,
-    JSON.stringify({ sCut, sMedia, sCaps, suppressedText }));
+    && sup1 === "First line" && sup2 === "Half-spoken thought" && sr.consumeInterrupted("tc-await-2") === null,
+    JSON.stringify({ sCut, sMedia, sCaps, sup1, sup2 }));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

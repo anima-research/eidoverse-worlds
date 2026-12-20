@@ -223,27 +223,29 @@ export class StreamRelay {
     return e.shown ? e.utt : null;
   }
 
-  /** Abort the currently streaming or awaiting head bubble (if any) and return its `{ utt, text, toolCallId }` for barge-in reporting.
-   *  Records `toolCallId` so the paired `tools/call` arriving afterwards is suppressed instead of saying the whole line anyway. */
+  /** Abort EVERY currently streaming or awaiting bubble (e.g. a two-say turn) and return the latest shown
+   *  `{ utt, text, toolCallId }` for barge-in reporting. Records EVERY aborted `toolCallId` so none of their
+   *  paired `tools/call`s arriving afterwards leak into the world log or media sidecar. */
   abortActive(): { utt: number; text: string; toolCallId: string } | null {
-    let e = this.current;
-    if (!e || e.phase !== "streaming" || !e.shown) {
-      e = null;
-      for (const cand of this.entries.values()) {
-        if (cand.phase === "awaiting" && cand.shown) e = cand;
-      }
+    const active: StreamEntry[] = [];
+    for (const cand of this.entries.values()) {
+      if (cand.phase === "streaming" || cand.phase === "awaiting") active.push(cand);
     }
-    if (!e) return null;
-    const out = { utt: e.utt, text: e.lastSentText || e.text, toolCallId: e.id };
-    this.interrupted.delete(e.id);
-    this.interrupted.set(e.id, out.text);
+    if (!active.length) return null;
+    let reported: { utt: number; text: string; toolCallId: string } | null = null;
+    for (const e of active) {
+      const text = e.lastSentText || e.text;
+      this.interrupted.delete(e.id);
+      this.interrupted.set(e.id, text);
+      if (e.shown || !reported) reported = { utt: e.utt, text, toolCallId: e.id };
+      this.close(e, true);
+    }
     while (this.interrupted.size > MAX_ENTRIES) {
       const oldest = this.interrupted.keys().next().value;
       if (oldest === undefined) break;
       this.interrupted.delete(oldest);
     }
-    this.close(e, true);
-    return out;
+    return reported;
   }
 
   /** If `toolCallId` was aborted by barge-in before its paired `tools/call` arrived, consume and return the shown text. */
