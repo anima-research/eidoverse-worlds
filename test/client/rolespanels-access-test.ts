@@ -147,4 +147,25 @@ for (const door of ["open", "public"]) {
     JSON.stringify({ dockState, bans: !!made["mod-bans"] }));
   net.myRights = prevRights;
 }
+// Manage world full pass: active door button carries .rp-on + aria-pressed="true", and all tabs share .sec-card
+{
+  replica.st.entities["@world"].c = { access: { join: "anyone" }, "default-role": { role: "builder" } };
+  const b = document.createElement("div"); document.body.append(b); _test.paintAccess(b);
+  const openBtn = b.querySelector('button[data-door="open"]');
+  const pubBtn = b.querySelector('button[data-door="public"]');
+  check("Manage world: active door preset gets .rp-on and aria-pressed=true (others do not)",
+    openBtn?.classList.contains("rp-on") && openBtn?.getAttribute("aria-pressed") === "true"
+    && !pubBtn?.classList.contains("rp-on") && pubBtn?.getAttribute("aria-pressed") === "false",
+    JSON.stringify({ open: openBtn?.outerHTML, pub: pubBtn?.outerHTML }));
+  b.remove();
+
+  const carded = (fn: (el: HTMLElement) => void) => {
+    const el = document.createElement("div"); document.body.append(el); fn(el);
+    const ok = !!el.querySelector(".sec-card"); el.remove(); return ok;
+  };
+  check("Manage world: Roles, Access, World, Card, and Places all render inside .sec-card",
+    carded(_test.paintRoles) && carded(_test.paintAccess) && carded(_test.paintWorld)
+    && carded(_test.paintCard) && carded(_test.paintPlaces),
+    "one or more tabs rendered without .sec-card");
+}
 S.done();

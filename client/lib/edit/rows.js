@@ -1,3 +1,5 @@
+import { escapeHtml } from '../ui/markup.js';
+
 const mk = (tag, className, cssText) => {
   const n = document.createElement(tag);
   if (className) n.className = className;
@@ -240,4 +242,17 @@ export function sectionCard(title, ...children) {
   for (const c of children) if (c) card.appendChild(c);
   group.appendChild(card);
   return { group, card };
+}
+
+/** HTML string sibling of the house .row.wide grid (for panels that repaint tables/lists from state).
+ *  `label` is escaped; `ctl` is trusted markup produced by the caller. */
+export function rowHtml(label, ctl, { title = '', cls = '', tag = 'label' } = {}) {
+  const t = title ? ` title="${escapeHtml(title)}"` : '';
+  return `<${tag} class="row wide${cls ? ` ${cls}` : ''}"${t}><span class="nm"${t}>${escapeHtml(label)}</span> <span class="ctl">${ctl}</span></${tag}>`;
+}
+
+/** HTML string sibling of sectionCard() (.sec-group > .sec-cap + .sec-card). */
+export function cardHtml(title, innerHtml, { headCls = '', cardCls = '' } = {}) {
+  const head = title ? `<h4 class="sec-cap${headCls ? ` ${headCls}` : ''}">${escapeHtml(title)}</h4>` : '';
+  return `<div class="sec-group">${head}<div class="sec-card${cardCls ? ` ${cardCls}` : ''}">${innerHtml}</div></div>`;
 }
