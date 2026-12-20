@@ -62,6 +62,46 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   ag.mounts.delete("apricot");
   check("off the seat, facing returns", facingIs(lineFor("apricot", ag.look()), "E"));
 
+  // relative bearing (ahead / behind / left / right) and mutual facing (facing you / facing away / sideways)
+  {
+    const { yawTowardNearest } = await import("../../shared/facing.js");
+    ag.pos.x = 0; ag.pos.y = 0; ag.pos.z = 0; ag.yaw = 0; // facing +Z (South): left is +X (East), right is -X (West)
+    ag.people.set("ahead-p", { id: "ahead-p", avatar: "", pose: { p: [0, 0, 2], yaw: Math.PI, speed: 0, clip: "idle" } });   // ahead, facing -Z (toward us)
+    ag.people.set("behind-p", { id: "behind-p", avatar: "", pose: { p: [0, 0, -2], yaw: Math.PI, speed: 0, clip: "idle" } }); // behind, facing -Z (away from us)
+    ag.people.set("left-p", { id: "left-p", avatar: "", pose: { p: [2, 0, 0], yaw: 0, speed: 0, clip: "idle" } });            // to our left, facing +Z (sideways)
+    ag.people.set("right-p", { id: "right-p", avatar: "", pose: { p: [-2, 0, 0], yaw: Math.PI / 2, speed: 0, clip: "idle" } }); // to our right, facing +X (toward us)
+    const outRel = ag.look();
+    check("look reports relative bearing (ahead / behind / to your left / to your right) from viewer yaw",
+      lineFor("ahead-p", outRel).includes("(ahead)")
+      && lineFor("behind-p", outRel).includes("(behind)")
+      && lineFor("left-p", outRel).includes("(to your left)")
+      && lineFor("right-p", outRel).includes("(to your right)"),
+      [lineFor("ahead-p", outRel), lineFor("behind-p", outRel), lineFor("left-p", outRel), lineFor("right-p", outRel)].join(" | "));
+    check("look reports mutual facing (facing you / facing away) and omits it when sideways",
+      lineFor("ahead-p", outRel).includes("facing N (facing you)")
+      && lineFor("behind-p", outRel).includes("facing N (facing away)")
+      && lineFor("right-p", outRel).includes("facing E (facing you)")
+      && !lineFor("left-p", outRel).includes("facing you") && !lineFor("left-p", outRel).includes("facing away"),
+      [lineFor("ahead-p", outRel), lineFor("behind-p", outRel), lineFor("left-p", outRel), lineFor("right-p", outRel)].join(" | "));
+
+    // setPosture("sit") turns toward the nearest nearby person on the same floor
+    ag.people.clear();
+    ag.people.set("far-p", { id: "far-p", avatar: "", pose: { p: [0, 0, 12], yaw: 0, speed: 0, clip: "idle" } });
+    ag.people.set("upstairs-p", { id: "upstairs-p", avatar: "", pose: { p: [0, 4, 1], yaw: 0, speed: 0, clip: "idle" } });
+    ag.yaw = 0;
+    ag.setPosture("sit");
+    const stayedWhenAlone = Math.abs(ag.yaw) < 1e-6;
+    ag.people.set("near-east", { id: "near-east", avatar: "", pose: { p: [3, 0, 0], yaw: -Math.PI / 2, speed: 0, clip: "idle" } });
+    ag.setPosture("sit");
+    const turnedEast = Math.abs(ag.yaw - Math.PI / 2) < 1e-3;
+    check("setPosture('sit') turns toward the nearest person on the same floor within 8 m (ignoring far/other-floor people)",
+      stayedWhenAlone && turnedEast && yawTowardNearest([0, 0, 0], [[0, 4, 1], [0, 0, 12]], 1.25) === 1.25,
+      JSON.stringify({ stayedWhenAlone, turnedEast, yaw: ag.yaw }));
+    ag.people.clear();
+    ag.setPosture("idle");
+    ag.yaw = 0;
+  }
+
   { const rec: any = { id: "chair-1", pos: [1, 0, 1], q: [0, 0, 0, 1], yaw: 0, scale: 1, "copy-of": { from: "sha256:" + "ab".repeat(32), key: "root" } };
     ag.entities.set(rec.id, rec); (ag.st.entities as any)[rec.id] = rec;
     ag.myRights = { permissions: ["inspect"] };   // provenance is inspection (perceive.js)

@@ -26,6 +26,7 @@ import { recordComponents } from "../shared/protocol/view.js";
 import { perceivedComp } from "../shared/protocol/perceive.js";
 import { modelWord } from "../shared/eido.js";
 import { R2D } from "../shared/euler.js";
+import { relativeBearing, facingRelation } from "../shared/facing.js";
 
 const EMITTER_COALESCE_MS = Number(process.env.EW_EMITTER_COALESCE_SEC ?? 4) * 1000;
 /** What a person's voice state means for YOU, in words. Read from the live pose (shared/presencewire.js voiceWire,
@@ -636,8 +637,15 @@ export class AgentSenses {
       const occ = this.a.mounts.get(p.id);
       const occupying = occ ? ` — on ${this.a.socketName(occ.to)}${this.a.seatSuffix(p.id, occ)}` : "";
       const lying = p.pose.clip === "ragdoll" || mode === "lie";
-      const facing = !occ && !lying && Number.isFinite(p.pose.yaw) ? `, facing ${this.bearing(Math.sin(p.pose.yaw), Math.cos(p.pose.yaw))}` : "";
-      L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
+      const rel = meKnown && Number.isFinite(this.a.yaw) ? relativeBearing([me.x, me.y, me.z], this.a.yaw, xyz) : null;
+      const relBit = rel ? ` (${rel})` : "";
+      const faceRel = meKnown && !occ && !lying && Number.isFinite(p.pose.yaw)
+        ? facingRelation([me.x, me.y, me.z], xyz, p.pose.yaw)
+        : null;
+      const facing = !occ && !lying && Number.isFinite(p.pose.yaw)
+        ? `, facing ${this.bearing(Math.sin(p.pose.yaw), Math.cos(p.pose.yaw))}${faceRel ? ` (${faceRel})` : ""}`
+        : "";
+      L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)}${relBit} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
     // a part is told as part of its object; a thing I can't perceive (hidden, switched off) isn't there unless I inspect

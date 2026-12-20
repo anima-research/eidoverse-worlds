@@ -33,6 +33,7 @@ import { FOLD_RELEASED, inspectBody } from '../../../shared/flightbody.js';
 import { applyOwnedWingFold } from '../../../shared/wingpresence.js';
 import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
 import { spawnOf, fallBackOf, pickSpawnPos, belowWorld, FELL } from '../../../shared/spawn.js';
+import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from './groundstep.js';
 
@@ -312,6 +313,8 @@ function toggleSit() {
     flashHint(html`seated — <kbd>${keyLabel('body:sit')}</kbd> to stand`);
   } else {
     myState.seat = null;
+    const nearYaw = yawTowardNearest([myState.pos.x, myState.pos.y, myState.pos.z], occupiedHook(), null);
+    if (nearYaw !== null) { myState.yaw = nearYaw; setCamYaw(nearYaw + Math.PI); }
   }
   posture = 'sit';
 }
@@ -925,7 +928,8 @@ export function respawnMe(fold = worldFold(), reason, spread = null) {
   if (!sp) return null;
   const opts = spread ?? { occupied: occupiedHook() };
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
-  placeMe(pos, explicit || reason ? sp.yaw : null);
+  const yaw = yawTowardNearest(pos, opts.occupied, explicit || reason ? sp.yaw : null);
+  placeMe(pos, yaw);
   if (reason) { flashHint('you fell out of the world: back at the start'); bus.emit('respawned', { reason, at: pos, spawn: sp.id }); Promise.resolve().then(() => respawnSend({ to: pos, teleport: true, reason })).catch(() => {}); }
   return { ...sp, pos };
 }
@@ -938,7 +942,7 @@ export async function respawnAsked(fold = worldFold(), spread = null) {
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
   const r = await askMove(pos, { teleport: true }).catch(() => null);
   if (!r?.ok) return { ok: false, refused: r?.refused ?? null };
-  rise(); placeMe(pos, sp.yaw);
+  rise(); placeMe(pos, yawTowardNearest(pos, opts.occupied, sp.yaw));
   return { ok: true, at: pos, spawn: sp.id };
 }
 /** /unstuck: my body out of what it is caught inside, by shared/unstuck.js findFreeSpot on the walker's own colliders
@@ -960,7 +964,10 @@ export async function unstickMe() {
 export function sitHere() {
   if (myState.seat?.chair) { flashHint("You're already sitting"); return false; }
   if (mountedHook()) return offToSitHook();
-  posture = 'sit'; myState.seat = null; return true;
+  posture = 'sit'; myState.seat = null;
+  const nearYaw = yawTowardNearest([myState.pos.x, myState.pos.y, myState.pos.z], occupiedHook(), null);
+  if (nearYaw !== null) { myState.yaw = nearYaw; setCamYaw(nearYaw + Math.PI); }
+  return true;
 }
 export function standUp() {
   if (mountedHook()) { occupyHook(); return; }

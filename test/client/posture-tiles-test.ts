@@ -165,4 +165,31 @@ console.log('\nswimming in a water volume is swimming, to /unstuck too (offGroun
   check('P17 …and an agreed /respawn out of it stands it at once: not swimming before the next tick', ctl.offGround() === null, ctl.offGround());
   pool(false); reset(); }
 
+// Facing on ground sit and arrival (shared/facing.js yawTowardNearest)
+{
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0;
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] }); // someone 3 m East (+X, yaw = +pi/2)
+  sitHere();
+  const sitYaw = myState.yaw;
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0;
+  setRespawnHooks({ occupied: () => [] });
+  sitHere();
+  const aloneYaw = myState.yaw;
+  check('sitHere() turns toward a nearby person by default and leaves yaw unchanged when alone',
+    Math.abs(sitYaw - Math.PI / 2) < 1e-3 && Math.abs(aloneYaw) < 1e-3,
+    JSON.stringify({ sitYaw, aloneYaw }));
+
+  reset();
+  myState.yaw = 0;
+  const sp = ctl.respawnMe(fold, undefined, { occupied: [[0, 0, -2]] }); // person at (0, 0, -2)
+  const expectedYaw = Math.atan2(0 - sp!.pos[0], -2 - sp!.pos[2]);
+  check('respawnMe() turns toward the nearest person near spawn by default',
+    Math.abs(myState.yaw - expectedYaw) < 1e-3,
+    JSON.stringify({ yaw: myState.yaw, expectedYaw, pos: sp?.pos }));
+  setRespawnHooks({ occupied: () => [] });
+  reset();
+}
+
 S.done();
