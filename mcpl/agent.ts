@@ -715,6 +715,7 @@ export class WorldAgent {
             await this.applyView(false, null, null);
             if (this.closed) { finishReject(new Error("agent closed while it joined")); break; }
             if (freshArrival) {
+              this.explicitFacing = false;
               const sp = this.replica?.st ? spawnOf(this.replica.st) : null;
               this.yaw = yawTowardNearest([this.pos.x, this.pos.y, this.pos.z], this.occupiedPositions(), sp?.yaw ?? this.yaw);
             }
@@ -1188,6 +1189,7 @@ export class WorldAgent {
       this.clip = "idle";
     }
     this.hipsAboveRoot = null; this.slumpDrop = null;
+    this.explicitFacing = false;
     this.pos.x = pos[0]; this.pos.y = pos[1]; this.pos.z = pos[2]; if (yaw !== undefined) this.yaw = yaw;
     this.returnBody();
   }
@@ -2016,6 +2018,7 @@ export class WorldAgent {
     const supportAt = support.kind === "terrain" ? (wx: number, wz: number) => this.heightAt(wx, wz) : () => support.height;
     const standFrom = { x: this.pos.x, y: feetY, z: this.pos.z };
     this.hipsAboveRoot = null; this.slumpDrop = null;
+    this.explicitFacing = false;
     this.pos.y = inWorld(this.world, () => (collidersReady() ? standOn(standFrom, supportAt) : null)) ?? support.height;
     this.returnBody({ resting: true, vy: 0 }); this.stallTicks = 0; this.walkStall = null;
     this.legTolerance = routed ? NAV_NUDGE : 0;
@@ -2397,7 +2400,8 @@ export class WorldAgent {
     this.abandonWalk(); this.clip = "idle";
   }
 
-  face(x: number, z: number) { this.yaw = Math.atan2(x - this.pos.x, z - this.pos.z); }
+  private explicitFacing = false;
+  face(x: number, z: number) { this.yaw = Math.atan2(x - this.pos.x, z - this.pos.z); this.explicitFacing = true; }
 
   private notJoined(): Error {
     return new Error(this.closed
@@ -2580,7 +2584,7 @@ export class WorldAgent {
       this.returnBody();
     }
     if (clip === "idle" && this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
-    if ((clip === "sit" || clip === "sitchair") && !this.myOccupancy) {
+    if ((clip === "sit" || clip === "sitchair") && !this.myOccupancy && !this.explicitFacing) {
       this.yaw = yawTowardNearest([this.pos.x, this.pos.y, this.pos.z], this.occupiedPositions(), this.yaw);
     }
     this.clip = clip;

@@ -97,6 +97,12 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     check("setPosture('sit') turns toward the nearest person on the same floor within 8 m (ignoring far/other-floor people)",
       stayedWhenAlone && turnedEast && yawTowardNearest([0, 0, 0], [[0, 4, 1], [0, 0, 12]], 1.25) === 1.25,
       JSON.stringify({ stayedWhenAlone, turnedEast, yaw: ag.yaw }));
+    // Explicit face() before sitting wins over turn-toward-nearest fallback ("sit side by side watching the sunset")
+    ag.face(0, -10);
+    const sunsetYaw = ag.yaw;
+    ag.setPosture("sit");
+    check("explicit face() before setPosture('sit') wins over turn-toward-nearest fallback",
+      Math.abs(ag.yaw - sunsetYaw) < 1e-6, JSON.stringify({ sunsetYaw, yaw: ag.yaw }));
     ag.people.clear();
     ag.setPosture("idle");
     ag.yaw = 0;
