@@ -21,6 +21,7 @@ import { isOwner } from "../shared/protocol/roles.js";
 import { sha256 } from "../shared/protocol/hash.js";
 import { inspects } from "../shared/protocol/perceive.js";
 import { SHADER_KB } from "../shared/shaderbudget.js";
+import { sfuLegAdmitted, sfuLegGen } from "./sfuadapter.ts";
 
 const ACTOR_ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
 const liveBodyDefault = (live: any) => live.state?.()?.entities?.["@world"]?.c?.["body-default"] ?? {};
@@ -239,7 +240,9 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   },
   "attest": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
-    if (c.surface !== "voice" || c.auxBound !== true) {
+    const boundVoiceAux = c.surface === "voice" && c.auxBound === true;
+    const primarySfu = !c.spectator && (c.surface ?? "world") === "world" && sfuLegAdmitted(c.world.name, c.id);
+    if (!boundVoiceAux && !primarySfu) {
       ws.send(JSON.stringify({ type: "error", error: "attest is for the identity's bound voice leg" }));
       return;
     }
@@ -249,7 +252,13 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       ws.send(JSON.stringify({ type: "error", error: "invalid attest: integer seq and non-empty digest required" }));
       return;
     }
-    if (msg.gen !== c.gen) {
+    const liveMediaGen = sfuLegAdmitted(c.world.name, c.id) ? sfuLegGen(c.world.name, c.id) : null;
+    if (liveMediaGen != null && !c.ownsRelayLeg) {
+      ws.send(JSON.stringify({ type: "error", error: "attest must come from the socket owning the active voice leg" }));
+      return;
+    }
+    const genOk = (boundVoiceAux && msg.gen === c.gen) || (liveMediaGen != null && msg.gen === liveMediaGen);
+    if (!genOk) {
       ws.send(JSON.stringify({ type: "error", error: "attest surface-generation mismatch" }));
       return;
     }
@@ -268,10 +277,11 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       ws.send(JSON.stringify({ type: "error", error: "attest digest mismatch" }));
       return;
     }
+    const performedGen = Math.max(c.gen ?? 0, liveMediaGen ?? 0);
     const performed = JSON.stringify({ type: "performed",
       rung: "authorized-claim",
       incarnation: currentIncarnation(),
-      id: c.id, seq, gen: c.gen, surface: c.surface });
+      id: c.id, seq, gen: performedGen, surface: boundVoiceAux ? "voice" : "voice-relay" });
     const logSeq = Math.floor(seq / 1000);
     for (const t of c.world.clients) {
       if (t === c || (c.actorId && t.actorId === c.actorId) || c.world.speechGate.sayAudible(t.actorId ?? null, logSeq)) {

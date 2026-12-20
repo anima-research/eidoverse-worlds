@@ -222,17 +222,29 @@ class Session {
           if (this.mediaSock) { try { this.mediaSock.close(4001, "replaced"); } catch {} }
           this.mediaSock = ws as never;
           console.log(`[door] media sidecar attached on :${port} — asking for a credential`);
-          try { this.agent.requestMediaCredential({ publish: true, subscribe: false }); }
+          try { this.agent.requestMediaCredential({ publish: true, subscribe: true }); }
           catch (e) { console.warn("[door] credential ask failed:", (e as Error).message); }
         },
         message: (_ws, raw) => {
           try {
-            const frame = JSON.parse(String(raw)) as { type?: string; seq?: number };
+            const frame = JSON.parse(String(raw)) as { type?: string; seq?: number; active?: boolean; publish?: boolean; subscribe?: boolean };
             if (frame?.type === "aired") { void this.attestAired(Number(frame.seq)); return; }
+            if (frame?.type === "relay-cred") {
+              try { this.agent.requestMediaCredential({ publish: frame.publish !== false, subscribe: frame.subscribe !== false }); }
+              catch (e) { console.warn("[door] credential re-ask failed:", (e as Error).message); }
+              return;
+            }
+            if (frame?.type === "speaking") { this.agent.speaking(frame.active === true); return; }
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[door] bad media frame:", (e as Error).message); }
         },
-        close: (ws) => { if (this.mediaSock === (ws as never)) this.mediaSock = null; },
+        close: (ws) => {
+          if (this.mediaSock === (ws as never)) {
+            this.mediaSock = null;
+            try { this.agent.speaking(false); } catch {}
+            try { this.agent.sendMedia({ type: "voice-consent", recv: false }); } catch {}
+          }
+        },
       },
       error: (e: Error) => { console.warn("[door] media bridge error:", e.message); return undefined; },
     });

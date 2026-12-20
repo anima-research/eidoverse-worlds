@@ -41,6 +41,7 @@ export type Client = {
   tokenVerified?: boolean;
   trustedRenderer?: boolean;
   auxBound?: boolean;
+  ownsRelayLeg?: boolean;
   gen?: number;
   legGen?: number;
   presenceSession?: string;

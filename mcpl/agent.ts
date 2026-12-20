@@ -353,6 +353,7 @@ export class WorldAgent {
   ownSays = new Map<number, string>();
   videoStates = createSourceStates();
   surfaceGen: number | null = null;
+  mediaGen: number | null = null;
 
   /** The performance receipt. Sent by the DOOR, never the sidecar: attest is
    *  identity-bearing, and a sidecar able to mint one could suppress listeners'
@@ -363,8 +364,14 @@ export class WorldAgent {
     const digest = Array.from(new Uint8Array(
       await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))))
       .map((b) => b.toString(16).padStart(2, "0")).join("");
-    this.ws.send(JSON.stringify({ type: "attest", seq, digest, gen: this.surfaceGen }));
+    this.ws.send(JSON.stringify({ type: "attest", seq, digest, gen: this.mediaGen ?? this.surfaceGen }));
     return true;
+  }
+
+  /** Set or clear the speaking (`mic`) indicator for this body on the world presence plane. */
+  speaking(active: boolean) {
+    if (!this.joined || this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({ type: "typing", to: null, state: active ? "mic" : "off" }));
   }
   reaches = new Map<string, { t: any; palm?: false; reached?: true }>();
   private clipClockName = "";
@@ -650,6 +657,9 @@ export class WorldAgent {
           case "surface-transition":
           case "voice-service":
           case "voice-moderated":
+            if (msg.type === "relay-cred" && typeof msg.gen === "number") this.mediaGen = msg.gen;
+            else if (msg.type === "surface-transition" && msg.id === this.name && msg.surface === "voice-relay" && msg.gen == null
+              && (msg.retired == null || this.mediaGen === msg.retired)) this.mediaGen = null;
             this.onMedia?.(msg);
             break;
           case "holds":

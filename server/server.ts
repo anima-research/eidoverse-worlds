@@ -51,7 +51,7 @@ import { inForceOf } from "../shared/protocol/authority.js";
 import { newBucket, admitMessage } from "./msgrate.ts";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
 import { mintSfuCredential, setSfuConsent, setSfuModeratorMute, revokeSfuLeg, sfuDiag,
-  sfuAcceptAnswer, sfuAcceptIce, sfuNegotiate, sfuSetPosition, registerSfuSender, admitSfuLeg, liveLegState, sfuLegAdmitted, markSfuLegAdmitted } from "./sfuadapter.ts";
+  sfuAcceptAnswer, sfuAcceptIce, sfuNegotiate, sfuSetPosition, registerSfuSender, admitSfuLeg, liveLegState, sfuLegAdmitted, sfuLegGen, markSfuLegAdmitted } from "./sfuadapter.ts";
 ensureServerDirs();
 bootIncarnation(process.env.RELAY_STATE_DIR ?? OPT_DIR);
 
@@ -65,6 +65,7 @@ onVoiceServiceChange((state, incarnation, why) => {
 
 function retireRelayLeg(w: World, id: string) {
   if (!relayEnabled()) return;
+  for (const t of w.clients) if (t.id === id) t.ownsRelayLeg = false;
   const leg = revokeSfuLeg(w.name, id);
   if (leg) {
     const retire = JSON.stringify({ type: "surface-transition",
@@ -72,6 +73,19 @@ function retireRelayLeg(w: World, id: string) {
     for (const t of w.clients) t.ws.send(retire);
     console.log(`[world:${w.name}] ${id}/voice-relay revoked — gen ${leg.gen}`);
   }
+}
+
+/** Embodied primary OR cryptographically bound voice aux leg (`surface: "voice"` with `auxBound: true`). */
+const isVoiceEligible = (c: Client) =>
+  (!c.spectator && (c.surface ?? "world") === "world") || (c.surface === "voice" && c.auxBound === true);
+
+function sfuPrimaryFor(w: World, c: Client): Client | null {
+  if (!c.spectator && (c.surface ?? "world") === "world") return c;
+  if (c.surface === "voice" && c.auxBound === true) {
+    return [...w.clients].find((t) =>
+      !t.spectator && (t.surface ?? "world") === "world" && t.id === c.id && !!t.account && t.account === c.account) ?? null;
+  }
+  return null;
 }
 
 function settledPose(pose: unknown): Record<string, unknown> | null {
@@ -129,6 +143,10 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   void retireVideo(c).catch(() => {});
   if (!keepMapped) unmap(c.ws);
   if (!c.superseded) retireAuxLeg(w, c);
+  if (c.ownsRelayLeg) {
+    c.ownsRelayLeg = false;
+    if (c.spectator) retireRelayLeg(w, c.id);
+  }
   if (wasIn && !c.spectator) {
     if (!sameIdTakeover) {
       try {
@@ -771,7 +789,7 @@ const server = Bun.serve({
         }
         case "sfu-answer": {
           if (!c.world || !relayEnabled()) return;
-          if (c.spectator || (c.surface ?? "world") !== "world") return;
+          if (!isVoiceEligible(c) || !c.ownsRelayLeg) return;
           {
             if (sfuLegAdmitted(c.world.name, c.id)) {
               const sdpOk = String(msg.sdp ?? "");
@@ -779,13 +797,14 @@ const server = Bun.serve({
               void sfuAcceptAnswer(c.world.name, c.id, sdpOk, Number((msg as { gen?: unknown }).gen ?? NaN) || undefined);
               return;
             }
+            const primary = sfuPrimaryFor(c.world, c);
             const cl = (msg as { cred?: Record<string, unknown> }).cred;
             const verdict = cl
               ? admitSfuLeg(c.world.name, {
                   world: String(cl.world ?? ""), id: String(cl.id ?? ""),
                   primaryGen: Number(cl.primaryGen ?? -1), mediaGen: Number(cl.mediaGen ?? -1),
                   incarnation: String(cl.incarnation ?? ""), nonce: String(cl.nonce ?? ""),
-                }, liveLegState(c.world.name, c.id, c.gen))
+                }, liveLegState(c.world.name, c.id, primary?.gen))
               : { admit: false as const, reason: "no credential presented" };
             if (verdict.admit) markSfuLegAdmitted(c.world.name, c.id);
             if (!verdict.admit) {
@@ -802,7 +821,7 @@ const server = Bun.serve({
         }
         case "sfu-ice": {
           if (!c.world || !relayEnabled()) return;
-          if (c.spectator || (c.surface ?? "world") !== "world") return;
+          if (!isVoiceEligible(c) || !c.ownsRelayLeg) return;
           sfuAcceptIce(c.world.name, c.id, msg.candidate, typeof msg.gen === "number" ? msg.gen : undefined);
           return;
         }
@@ -816,22 +835,29 @@ const server = Bun.serve({
         case "sfu-want-negotiate": {
           // the client added a track and needs an offer: it ASKS, since the server owns every offer (glare)
           if (!c.world || !relayEnabled()) return;
-          if (c.spectator || (c.surface ?? "world") !== "world") return;
+          if (!isVoiceEligible(c) || !c.ownsRelayLeg) return;
           sfuNegotiate(c.world.name, c.id, (payload) => ws.send(JSON.stringify(payload)));
           return;
         }
         case "relay-cred": {
           if (!c.world) return;
           if (!relayEnabled()) { ws.send(JSON.stringify({ type: "error", error: "no voice relay configured" })); return; }
-          if (c.spectator || (c.surface ?? "world") !== "world") {
-            ws.send(JSON.stringify({ type: "error", error: "relay-cred is the embodied primary's ask" }));
+          if (!isVoiceEligible(c)) {
+            ws.send(JSON.stringify({ type: "error", error: "relay-cred is for the embodied primary or its bound voice leg" }));
+            return;
+          }
+          const primary = sfuPrimaryFor(c.world, c);
+          if (!primary || primary.gen == null) {
+            ws.send(JSON.stringify({ type: "error", error: "no embodied primary live for this voice leg" }));
             return;
           }
           const mediaGen = ++GEN;
           {
-            const cred = mintSfuCredential(c.world.name, c.id, c.gen!, mediaGen);
+            for (const o of c.world.clients) if (o.id === c.id) o.ownsRelayLeg = false;
+            c.ownsRelayLeg = true;
+            const cred = mintSfuCredential(c.world.name, c.id, primary.gen, mediaGen);
             registerSfuSender(c.world.name, c.id, (payload) => ws.send(JSON.stringify(payload)));
-            c.sfuMuted = undefined;
+            primary.sfuMuted = undefined;
             if (c.world.log) sanctionSweep(c.world);
             const transition = JSON.stringify({ type: "surface-transition",
               id: c.id, surface: "voice-relay", gen: mediaGen, retired: null });
@@ -865,9 +891,11 @@ const server = Bun.serve({
           return;
         }
         case "voice-consent": {
-          if (!c.world || c.spectator) return;
+          if (!c.world || !isVoiceEligible(c)) return;
           if (!relayEnabled()) return;
-          const r = setSfuConsent(c.world.name, c.id, c.gen ?? 0, msg.recv === true);
+          const legGen = sfuLegGen(c.world.name, c.id);
+          if (legGen != null && !c.ownsRelayLeg) return;
+          const r = setSfuConsent(c.world.name, c.id, legGen ?? c.gen ?? 0, msg.recv === true);
           ws.send(JSON.stringify({ type: "voice-consent", recv: msg.recv === true,
             applied: r.changed, ...(r.reason ? { note: r.reason } : {}) }));
           return;
