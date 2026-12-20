@@ -60,7 +60,7 @@ import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { worldPose } from "../shared/protocol/simlayer.js";
 import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
-import { fallBackOf, pickSpawnPos, belowWorld, FELL } from "../shared/spawn.js";
+import { spawnOf, fallBackOf, pickSpawnPos, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
@@ -706,10 +706,6 @@ export class WorldAgent {
             this.replica = makeReplica();
             this.senses.skyStamp = this.senses.clockStamp = null;
             if (!this.replica.adopt(msg)) { this.closed = true; finishReject(new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this agent reads another (D5)`)); break; }
-            if (freshArrival) {
-              const sp = this.replica?.st ? spawnOf(this.replica.st) : null;
-              this.yaw = yawTowardNearest([this.pos.x, this.pos.y, this.pos.z], this.occupiedPositions(), sp?.yaw ?? this.yaw);
-            }
             this.briefing = resolveBriefing(msg.briefing, this.resolveRelative ? this.httpBase + "/" : null);
             this.st.recentChat = structuredClone(msg.chat?.recentChat ?? []);
             this.st.chatTotal = msg.chat?.chatTotal ?? 0;
@@ -718,6 +714,10 @@ export class WorldAgent {
             this.feetSettling = true;
             await this.applyView(false, null, null);
             if (this.closed) { finishReject(new Error("agent closed while it joined")); break; }
+            if (freshArrival) {
+              const sp = this.replica?.st ? spawnOf(this.replica.st) : null;
+              this.yaw = yawTowardNearest([this.pos.x, this.pos.y, this.pos.z], this.occupiedPositions(), sp?.yaw ?? this.yaw);
+            }
             for (const id of this.ground.heldIds()) if (!this.entities.has(id)) this.ground.dropSupport(id);
             void this.ground.supportReady(10_000).then(() => { if (this.settleGen === sGen) this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
