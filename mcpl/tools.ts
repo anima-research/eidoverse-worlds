@@ -993,7 +993,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const includeLocal = hasSince || ctx.cursor.caughtUpTo !== null;
       const n = Number(a.limit ?? 60), limit = Number.isFinite(n) ? Math.min(200, Math.max(1, Math.floor(n))) : 60;
       const covered = ag.lastSeq;
-      const { said, more, floored, failed, truncated, fromLocal, hasPriorLocal, serverFirstSeq } = await ag.firstSaidSince(from, limit, { includeLocal });
+      const { said, more, floored, failed, error, truncated, fromLocal, hasPriorLocal, serverFirstSeq } = await ag.firstSaidSince(from, limit, { includeLocal });
+      if (error) return { content: [{ type: "text", text: `catch_up: ${error}` }], isError: true };
       if (failed) return { content: [{ type: "text", text: `catch_up: the world didn't answer the history read; nothing was read, so you are still at seq ${from} — call again` }], isError: true };
       ctx.cursor.caughtUpTo = more ? said[said.length - 1].seq : Math.max(from, covered, said[said.length - 1]?.seq ?? -1);
       const showFloor = floored && (from < 0 || hasSince);

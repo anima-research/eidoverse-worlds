@@ -2605,7 +2605,7 @@ export class WorldAgent {
   }
 
   history(opts: { before?: number; after?: number; limit?: number; verbs?: string[] } = {}):
-      Promise<{ entries: any[]; oldestSeq: number | null; hasMore: boolean; floored?: boolean; failed?: boolean }> {
+      Promise<{ entries: any[]; oldestSeq: number | null; hasMore: boolean; floored?: boolean; failed?: boolean; error?: string }> {
     if (!this.joined || this.ws?.readyState !== 1) {
       return Promise.resolve({ entries: [], oldestSeq: null, hasMore: false, failed: true });
     }
@@ -2617,7 +2617,7 @@ export class WorldAgent {
       }, 8000);
       this.pendingHistory.set(reqId, (m) => {
         clearTimeout(t);
-        resolve({ entries: m.entries ?? [], oldestSeq: m.oldestSeq ?? null, hasMore: !!m.hasMore, ...(m.floored === true ? { floored: true } : {}) });
+        resolve({ entries: m.entries ?? [], oldestSeq: m.oldestSeq ?? null, hasMore: !!m.hasMore, ...(m.floored === true ? { floored: true } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}) });
       });
       this.ws!.send(JSON.stringify({ type: "history", reqId, ...opts }));
     });

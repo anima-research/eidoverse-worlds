@@ -87,6 +87,18 @@ export const shaderSeenSize = (w: World): number => shaderSeen.get(w)?.size ?? 0
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
+    const head = Math.max(0, c.world.log.live.entries.length - 1);
+    const badAfter = typeof msg.after === "number" && Number.isFinite(msg.after) && msg.after > head;
+    const badBefore = typeof msg.before === "number" && Number.isFinite(msg.before) && msg.before > head + 1;
+    if (badAfter || badBefore) {
+      const bad = badAfter ? `after (${msg.after})` : `before (${msg.before})`;
+      ws.send(JSON.stringify({
+        type: "history", reqId: msg.reqId ?? null,
+        error: `${bad} is past this world's log head (#${head}); say seqs are raw log seqs since #571 (no ×1000 scaling) — reload or update your client`,
+        entries: [], oldestSeq: null, hasMore: false, floored: c.world.sayFloorFor(c) !== null,
+      }));
+      return;
+    }
     const r = c.world.readHistory({
       before: typeof msg.before === "number" ? msg.before : Infinity,
       after: typeof msg.after === "number" ? msg.after : -Infinity,

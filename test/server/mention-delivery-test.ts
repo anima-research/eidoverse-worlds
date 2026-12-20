@@ -41,8 +41,8 @@ const h = await scratchSequencer("mention-delivery", {
   },
 });
 const statePath = join(h.SCRATCH, "state.json");
-// First visitor admission exercises the older timestamp-only replay path.
-writeFileSync(statePath, JSON.stringify({ "visitor-guest": 1 }));
+// First visitor admission exercises the older timestamp-only replay path, and legacy ×1000 __seq entries exercise the one-time #571 migration.
+writeFileSync(statePath, JSON.stringify({ "visitor-guest": 1, __seq: { "commons:legacy-bot": 42000, "annex:legacy-bot": 7000 } }));
 const examplePath = join(h.SCRATCH, "tokens.example.json");
 writeFileSync(examplePath, "{}");
 const startedDoor = await startDoor({
@@ -109,8 +109,22 @@ class Host {
 }
 
 try {
+  // #571 Row 1 (I.M.): state.json __seq migrates ÷1000 once on first boot and stamps __seqScale: 1
+  const stateAfterBoot1 = JSON.parse(readFileSync(statePath, "utf8"));
+  check("#571 state.json migrates legacy ×1000 __seq cursors once on boot and stamps __seqScale: 1",
+    stateAfterBoot1.__seqScale === 1
+    && stateAfterBoot1.__seq?.["commons:legacy-bot"] === 42
+    && stateAfterBoot1.__seq?.["annex:legacy-bot"] === 7,
+    stateAfterBoot1);
   let listener = await new Host("listener-token").init();
   const artie = await new Host("artie-token").init();
+  // #571 server-side guard: an old ×1000 cursor past the log head returns an explicit error naming raw log seqs since #571
+  const oldWh = await listener.request("tools/call", { name: "world_history", arguments: { after: 38378000 } });
+  const oldCu = await listener.request("tools/call", { name: "catch_up", arguments: { since: 38378000 } });
+  check("#571 server guard refuses history cursors past the log head with an explicit raw-log-seq error",
+    oldWh?.isError === true && /raw log seqs since #571/.test(oldWh.content?.[0]?.text ?? "")
+    && oldCu?.isError === true && /raw log seqs since #571/.test(oldCu.content?.[0]?.text ?? ""),
+    { oldWh: oldWh?.content?.[0]?.text, oldCu: oldCu?.content?.[0]?.text });
   let twinSaid = "";
   try { await new Host("dup-token").init(); twinSaid = "admitted"; } catch (error) { twinSaid = String(error); }
   check("a case-duplicate enrolment id proves nobody at the door: its session is refused or closed", /-32001|"closed":true/.test(twinSaid), twinSaid);
@@ -221,6 +235,12 @@ try {
   }, h.SCRATCH, { from: srv2.port + 100, tag: "door2" });
   h.track(door2.proc);
   if (door2.dead) throw new Error(`MCPL door2 failed to start (exit ${door2.proc.exitCode})`);
+  const stateAfterBoot2 = JSON.parse(readFileSync(statePath, "utf8"));
+  check("#571 state.json __seq stays unchanged on reboot (not divided by 1000 a second time)",
+    stateAfterBoot2.__seqScale === 1
+    && stateAfterBoot2.__seq?.["commons:legacy-bot"] === 42
+    && stateAfterBoot2.__seq?.["annex:legacy-bot"] === 7,
+    stateAfterBoot2);
 
   const visitor2 = await new Promise<Host>((resolve, reject) => {
     const host = new Host(visitorToken, "annex");
