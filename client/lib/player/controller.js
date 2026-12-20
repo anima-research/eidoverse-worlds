@@ -12,6 +12,7 @@ import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
 import { heldFloor, releaseHeightHold } from '../arrivalhold.js';
 import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
+import * as Win from '../ui/windows.js';
 import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion_clip.js';
 import { bodyModeOf } from '../../../shared/bodymode.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/watervolumes.js';
@@ -348,7 +349,7 @@ document.addEventListener('pointerlockchange', () => {
   }
 });
 bus.on('build-mode', (on, m) => {
-  if ((on || m) && locked) document.exitPointerLock();
+  if ((on || m) && locked) { Win.noteOwnPointerLockExit?.(); document.exitPointerLock(); }
   if (!on) {
     if (freeCam.on) { Object.assign(freeCam, { dist: camDist, yaw: camYaw, pitch: camPitch, saved: true }); bus.emit('edit-freecam', false); }
     editPan.set(0, 0, 0); camDist = Math.min(camDist, PLAY_DIST); camPitch = THREE.MathUtils.clamp(camPitch, -0.9, 1.2);
@@ -367,7 +368,7 @@ addEventListener('keydown', (e) => {
   if (!commandIs(e, 'view:mouselook') || e.repeat) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;   // keys: none — bare M, outside build mode (modified presses are the browser's)
   if (buildingNow() || inputBlocked()) return;
-  if (locked) document.exitPointerLock();
+  if (locked) { Win.noteOwnPointerLockExit?.(); document.exitPointerLock(); }
   else relock();
 });
 
@@ -835,7 +836,7 @@ export function togglePhotoMode() {
     flashHint(html`photo mode — <kbd>${moveLabel().keys}</kbd>+<kbd>${keyLabel('camDown')}${keyLabel('camUp')}</kbd> fly · <kbd>${keyLabel('zoomIn')}</kbd><kbd>${keyLabel('zoomOut')}</kbd> lens · <kbd>${keyLabel('key:hidehud')}</kbd> hide UI · <kbd>${keyLabel('key:screenshot')}</kbd> save · <kbd>${keyLabel('key:photo')}</kbd> exit`, 6000);
   } else {
     camera.fov = DESKTOP_FOV; camera.updateProjectionMatrix();
-    document.body.classList.remove('photo');
+    if (Win.setHudHidden) Win.setHudHidden(false); else document.body.classList.remove('photo');
   }
   return photoMode;
 }

@@ -1,4 +1,5 @@
 import { bus } from '../base.js';
+import { commandIs } from '../../../shared/input.js';
 
 const LS = (id) => `ew-frame-${id}`;
 
@@ -653,3 +654,64 @@ export function resetLayout() {
   for (const f of frames.values()) f.resetLayout();
   setLocked(false);
 }
+
+/** Whether F1 has hidden the entire HUD (`body.photo`). */
+export const hudHidden = () => !!document.body?.classList?.contains('photo');
+/** Show or hide the entire 2D HUD (`body.photo`), keeping the 3D canvas visible. */
+export function setHudHidden(on) {
+  if (on && document.documentElement?.classList?.contains('lite')) return false;
+  const next = !!on;
+  document.body?.classList?.toggle('photo', next);
+  if (next) {
+    // Blur any focused HUD control so a hidden input/button can't trap focus or swallow keys while HUD is hidden.
+    const a = document.activeElement;
+    if (a && a !== document.body && a.tagName !== 'CANVAS' && typeof a.blur === 'function') a.blur();
+  }
+  return next;
+}
+export const toggleHudHidden = () => setHudHidden(!hudHidden());
+
+let ownFsExit = false, wasFs = !!document.fullscreenElement;
+export function noteOwnFullscreenExit() { ownFsExit = true; }
+document.addEventListener('fullscreenchange', () => {
+  const nowFs = !!document.fullscreenElement;
+  if (wasFs && !nowFs) {
+    const own = ownFsExit; ownFsExit = false;
+    if (!own && hudHidden()) setHudHidden(false);
+  } else if (nowFs) {
+    ownFsExit = false;
+  }
+  wasFs = nowFs;
+});
+document.addEventListener('fullscreenerror', () => { ownFsExit = false; });
+
+let ownPlExit = false, wasPl = !!document.pointerLockElement;
+export function noteOwnPointerLockExit() { ownPlExit = true; }
+document.addEventListener('pointerlockchange', () => {
+  const nowPl = !!document.pointerLockElement;
+  if (wasPl && !nowPl) {
+    const own = ownPlExit; ownPlExit = false;
+    if (!own && hudHidden()) setHudHidden(false);
+  } else if (nowPl) {
+    ownPlExit = false;
+  }
+  wasPl = nowPl;
+});
+
+// Capture-phase key handler for F1 (hide/show entire HUD, including Build mode) and bare Escape
+// (always restores a hidden HUD ON TOP OF Escape's other functions — never prevents default or stops propagation).
+addEventListener('keydown', (e) => {
+  if (commandIs(e, 'cancel') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (hudHidden()) setHudHidden(false);
+    return;
+  }
+  if (commandIs(e, 'key:hidehud') && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (document.querySelector('#door.open, #splash:not(.gone)')) return;
+    const a = document.activeElement;
+    const inField = !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
+    if (!inField || hudHidden() || /^F\d+$/.test(e.key)) {
+      e.preventDefault();
+      if (!e.repeat) toggleHudHidden();
+    }
+  }
+}, true);
