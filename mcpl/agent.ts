@@ -817,7 +817,7 @@ export class WorldAgent {
             const r = this.replica.ingest((msg as any).entries ?? [], (msg as any).from ?? -1, (msg as any).names, (msg as any).after, (msg as any).speech);
             if (r.resync) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(this.joinMsg())); break; }
             for (const x of r.says) {
-              const e = { seq: x.seq * 1000, ts: x.ts, actor: x.actor, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(typeof x.loudness === "number" ? { loudness: x.loudness } : {}), ...(typeof x.distance === "number" ? { distance: x.distance } : {}) } };
+              const e = { seq: x.seq, ts: x.ts, actor: x.actor, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(typeof x.loudness === "number" ? { loudness: x.loudness } : {}), ...(typeof x.distance === "number" ? { distance: x.distance } : {}) } };
               this.lastSeq = Math.max(this.lastSeq, e.seq);
               this.senses.noteOwnSay(e);
               hear(this.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });

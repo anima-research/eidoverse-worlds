@@ -240,7 +240,7 @@ try {
   });
   const afterRedact = JSON.stringify((await visitor2.tool("catch_up", { since: 0 }))?.content ?? []);
   const diskText = readdirSync(cacheDir).filter((f) => f.endsWith(".jsonl")).map((f) => readFileSync(join(cacheDir, f), "utf8")).join("\n");
-  check("#546 offline redaction scrubs redacted say from door cache on rejoin (snapshot.redactedSays ×1000) while keeping unredacted Visit 1 says",
+  check("#546 offline redaction scrubs redacted say from door cache on rejoin (snapshot.redactedSays) while keeping unredacted Visit 1 says",
     !afterRedact.includes("history-name-marker") && !diskText.includes("history-name-marker")
     && afterRedact.includes("enrolled-name-annex") && diskText.includes("enrolled-name-annex"),
     { afterRedact: afterRedact.slice(0, 260), diskHasRedacted: diskText.includes("history-name-marker"), diskHasKept: diskText.includes("enrolled-name-annex") });

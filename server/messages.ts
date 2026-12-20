@@ -272,7 +272,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       rung: "authorized-claim",
       incarnation: currentIncarnation(),
       id: c.id, seq, gen: c.gen, surface: c.surface });
-    const logSeq = Math.floor(seq / 1000);
+    const logSeq = seq;
     for (const t of c.world.clients) {
       if (t === c || (c.actorId && t.actorId === c.actorId) || c.world.speechGate.sayAudible(t.actorId ?? null, logSeq)) {
         try { t.ws.send(performed); } catch {}
