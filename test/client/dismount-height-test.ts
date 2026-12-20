@@ -19,7 +19,7 @@ const STUBS: Record<string, string> = {
   controller: `import * as THREE from ${JSON.stringify(THREE_PATH)};
     export const myState = { pos: new THREE.Vector3(), yaw: 0, speed: 0, clip: 'idle' };
     export const camYaw = 0, camPitch = 0; export const setCamYaw = () => {}; export const updateFollowCamera = () => {};
-    export const postures = []; export const setPosture = (p) => postures.push(p); export const setOccupyHook = () => {}; export const setMountedHook = () => {}; export const setRespawnHooks = () => {};
+    export const postures = []; export const setPosture = (p) => postures.push(p); export const setOccupyHook = () => {}; export const setMountedHook = () => {}; export const setRespawnHooks = () => {}; export const occupiedPositions = () => globalThis.__dm.occupied ?? [];
     globalThis.__dm.ctl = { myState, postures };`,
   world: `export const avatarMounts = new Map(); export const entities = new Map(); export const bags = {}; export const bagOf = () => null;
     export const socket = { host: 'balcony-chair', station: { action: 'sit' } };
@@ -129,6 +129,19 @@ check('D4 (control) let go on the ground floor, I stand at 0', Math.abs(ctl.mySt
     blocked && Math.abs(pb.x - 4) < 1e-9 && Math.abs(pb.y - 3.45) < 1e-9 && Math.abs(pb.z + 2) < 1e-9
       && clear && Math.abs(pc.x - 4) < 1e-9 && Math.abs(pc.y - 3.45) < 1e-9 && Math.abs(pc.z + 1.3) < 1e-9,
     `blocked=[${pb.x},${pb.y},${pb.z}] clear=[${pc.x},${pc.y},${pc.z}]`);
+}
+
+// D6: someone standing right at the default exit spot [4, 3.45, -1.3]: dismount steps beside them instead of stacking
+{
+  G.__dm.occupied = [[4, 3.45, -1.3]];
+  seatOn({ action: 'sit' });
+  const ok6 = lb.dismountMe('menu');
+  const p6 = ctl.myState.pos.clone();
+  G.__dm.occupied = [];
+  const sep = Math.hypot(p6.x - 4, p6.z + 1.3);
+  check('D6 dismount steps beside a person standing at the default exit spot (keeps upper floor height)',
+    ok6 && Math.abs(p6.y - 3.45) < 1e-9 && sep >= 0.94,
+    `ok=${ok6} pos=[${p6.x.toFixed(2)},${p6.y.toFixed(2)},${p6.z.toFixed(2)}] sep=${sep.toFixed(2)}`);
 }
 
 console.log(`\n${fail ? `\x1b[31m${fail} failed\x1b[0m` : '\x1b[32mall passed\x1b[0m'} — ${pass}/${pass + fail}`);

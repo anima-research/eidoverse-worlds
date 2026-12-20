@@ -8,6 +8,7 @@ import { COMPONENTS, materialize } from './protocol/componentspec.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
 import { MOVER } from './mover.js';
+import { pickBesidePos, BODY_SEP_M } from './spawn.js';
 
 export const ANCHORS = COMPONENTS.station.enums.anchor;
 const LEAVE_BY = COMPONENTS.station.enums.leaveBy;
@@ -131,7 +132,7 @@ function applyHostLinear(host, v) {
  *     via `isClear(from, reach)`; if blocked, the seat's own `seat.pos` (never refuse to stand).
  *  Note: clearance covers structure walls on the headless agent (`walkStructures`) and one ray on the browser
  *  (`raySegment`); furniture clearance is a known follow-up. */
-export function seatExitPos({ at = null, seat = null, exit = null, host = null, fallbackPos = [0, 0, 0], fallbackYaw = 0, isClear = null, radius = MOVER.body.radius }) {
+export function seatExitPos({ at = null, seat = null, exit = null, host = null, fallbackPos = [0, 0, 0], fallbackYaw = 0, isClear = null, radius = MOVER.body.radius, occupied = null }) {
   const yaw0 = isNum(seat?.yaw) ? seat.yaw : fallbackYaw;
   if (Array.isArray(at) && at.length === 3 && at.every(isNum)) {
     return { pos: [at[0], at[1], at[2]], yaw: yaw0, fromAt: true };
@@ -150,6 +151,10 @@ export function seatExitPos({ at = null, seat = null, exit = null, host = null, 
     const step = [seat.pos[0] + dx * SEAT_EXIT_STEP_M, seat.pos[1], seat.pos[2] + dz * SEAT_EXIT_STEP_M];
     const reach = [seat.pos[0] + dx * (SEAT_EXIT_STEP_M + radius), seat.pos[1], seat.pos[2] + dz * (SEAT_EXIT_STEP_M + radius)];
     pos = (!isClear || isClear(seat.pos, reach)) ? step : [seat.pos[0], seat.pos[1], seat.pos[2]];
+  }
+  if (Array.isArray(occupied) && occupied.length) {
+    const clearFn = isClear && seat?.pos ? (p) => isClear(seat.pos, p) : null;
+    pos = pickBesidePos(pos, { occupied, minSep: BODY_SEP_M, maxRadius: 1.5, isClear: clearFn });
   }
   return { pos, yaw, fromAt: false };
 }

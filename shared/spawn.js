@@ -3,7 +3,13 @@ import { r3 } from "./protocol/round.js";
 import { qHeading } from "./rot.js";
 import { MOVER } from "./mover.js";
 import { KILL_MARGIN } from "./protocol/physconst.js";
+import { CORE_RADIUS_M, DEFAULT_SPACE_M } from "./protocol/consent.js";
 export { KILL_MARGIN };
+
+/** Horizontal clearance radius around one body: core radius + #524 personal-space margin (0.65 m). */
+export const BODY_AVOID_R = +(CORE_RADIUS_M + DEFAULT_SPACE_M).toFixed(2);
+/** Center-to-center spacing when landing beside someone: two core radii + #524 personal-space margin (0.95 m). */
+export const BODY_SEP_M = +(CORE_RADIUS_M * 2 + DEFAULT_SPACE_M).toFixed(2);
 
 const v3 = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -46,15 +52,17 @@ export function fallBackOf(st) {
 
 /** Choose a non-stacking arrival spot within sp.radius (Vogel spiral + max-min fallback).
  *  Solo arrival (no nearby occupied bodies and arrivingSlot === 0) returns exact sp.pos so sightlines stay stable.
- *  Always stays inside sp.radius (with a 1 cm wire-rounding margin) and inside bounds when provided. */
-export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 0, minSep = 1.0, samples = 24 } = {}) {
+ *  Always stays inside sp.radius (with a 1 cm wire-rounding margin), inside bounds, and passing optional `isClear`. */
+export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 0, minSep = 1.0, samples = 24, isClear = null } = {}) {
   if (!sp || !v3(sp.pos)) return [...DEFAULT_SPAWN.pos];
   const base = [...sp.pos];
   const rad = Number.isFinite(sp.radius) ? sp.radius : DEFAULT_SPAWN.radius;
   const R = Math.max(0, rad - 0.02);
   if (!(R > 0)) return base;
   const boxed = !!bounds && v3(bounds.min) && v3(bounds.max);
-  const valid = (p) => Math.hypot(p[0] - base[0], p[2] - base[2]) <= rad && (!boxed || !outsideWorld(bounds, p));
+  const valid = (p) => Math.hypot(p[0] - base[0], p[2] - base[2]) <= rad
+    && (!boxed || !outsideWorld(bounds, p))
+    && (!isClear || isClear(p));
   const nearby = [];
   for (const o of occupied ?? []) {
     if (!v3(o)) continue;
@@ -103,6 +111,50 @@ export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 
     if (d > bestDist) { bestDist = d; bestCand = cand; }
   }
   return bestCand ?? base;
+}
+
+/** Step cleanly beside nearby bodies if `origin` overlaps anyone within `minSep` (default `BODY_SEP_M` = 0.95 m),
+ *  reusing pickSpawnPos's Vogel golden-angle spiral. Returns `origin` unchanged when already clear. */
+export function pickBesidePos(origin, { occupied = [], bounds = null, minSep = BODY_SEP_M, maxRadius = 2.0, samples = 24, isClear = null } = {}) {
+  if (!v3(origin)) return [...DEFAULT_SPAWN.pos];
+  let crowded = false;
+  for (const o of occupied ?? []) {
+    if (!v3(o)) continue;
+    if (Math.abs(o[1] - origin[1]) >= 2.0) continue;
+    if (Math.hypot(o[0] - origin[0], o[2] - origin[2]) < minSep) { crowded = true; break; }
+  }
+  if (!crowded) return [...origin];
+  return pickSpawnPos({ pos: origin, radius: maxRadius }, { occupied, bounds, minSep, samples, isClear });
+}
+
+/** Smooth tangential detour around nearby bodies on the same floor during straight-line auto-walking (browser click-to-walk).
+ *  Returns normalized `[dx, dz]` (unchanged when path ahead is clear). */
+export function steerAroundBodies(pos, dirXZ, occupied = [], { radius = BODY_AVOID_R, lookAhead = 1.6, goalDist = Infinity } = {}) {
+  if (!v3(pos) || !Array.isArray(dirXZ) || dirXZ.length < 2) return dirXZ;
+  const len = Math.hypot(dirXZ[0], dirXZ[1]);
+  if (!(len > 1e-6)) return [0, 0];
+  const fx = dirXZ[0] / len, fz = dirXZ[1] / len;
+  let blocker = null, bestAlong = Infinity;
+  for (const o of occupied ?? []) {
+    if (!v3(o) || Math.abs(o[1] - pos[1]) >= 1.8) continue;
+    const vx = o[0] - pos[0], vz = o[2] - pos[2];
+    const along = vx * fx + vz * fz;
+    if (along <= 0.05 || along > lookAhead || along >= goalDist - 0.15) continue;
+    const lateral = vx * -fz + vz * fx; // signed distance to the right/left of forward
+    if (Math.abs(lateral) < radius && along < bestAlong) {
+      bestAlong = along;
+      blocker = { along, lateral };
+    }
+  }
+  if (!blocker) return [fx, fz];
+  // Steer smoothly away from the blocker's side (if dead-center, pass to the right)
+  const sign = blocker.lateral >= 0 ? -1 : 1;
+  const urgency = Math.min(1, (radius - Math.abs(blocker.lateral)) / radius + 0.35);
+  const rx = -fz * sign * urgency;
+  const rz = fx * sign * urgency;
+  const nx = fx + rx, nz = fz + rz;
+  const nlen = Math.hypot(nx, nz);
+  return nlen > 1e-6 ? [nx / nlen, nz / nlen] : [fx, fz];
 }
 
 export const outsideWorld = (B, p) => p[0] < B.min[0] || p[0] > B.max[0] || p[2] < B.min[2] || p[2] > B.max[2] || p[1] > B.max[1];

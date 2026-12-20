@@ -13,7 +13,7 @@ import { THREE } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { mergePose } from '../../../shared/humanoid.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, camYaw, camPitch, setCamYaw,
+  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, bagOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -125,6 +125,7 @@ export function dismountMe(kind = 'menu', at = null, end = 'stand') {
     host: hostFrame,
     fallbackPos: [myState.pos.x, myState.pos.y, myState.pos.z],
     fallbackYaw: myState.yaw,
+    occupied: occupiedPositions(),
     isClear: (from, reach) => {
       const dx = reach[0] - from[0], dz = reach[2] - from[2], d = Math.hypot(dx, dz);
       return d < 1e-6 || raySegment(_exO.set(from[0], from[1] + 0.5, from[2]), _exD.set(dx / d, 0, dz / d), d, host) === null;

@@ -165,4 +165,35 @@ console.log('\nswimming in a water volume is swimming, to /unstuck too (offGroun
   check('P17 …and an agreed /respawn out of it stands it at once: not swimming before the next tick', ctl.offGround() === null, ctl.offGround());
   pool(false); reset(); }
 
+console.log('\nbodies don\'t stack: bare sit beside someone + spawn/steer helpers');
+{
+  const { pickBesidePos, steerAroundBodies, BODY_SEP_M } = await import('../../shared/spawn.js');
+  const clearP = pickBesidePos([0, 0, 0], { occupied: [[3, 0, 0]] });
+  check('pickBesidePos: returns exact origin when nobody is within BODY_SEP_M',
+    clearP[0] === 0 && clearP[2] === 0, JSON.stringify(clearP));
+  const besideP = pickBesidePos([0, 0, 0], { occupied: [[0, 0, 0]], isClear: (p: number[]) => p[0] <= 0.2 });
+  check('pickBesidePos: steps >= BODY_SEP_M beside an overlapping body while respecting isClear wall guard',
+    Math.hypot(besideP[0], besideP[2]) >= BODY_SEP_M - 1e-6 && besideP[0] <= 0.2, JSON.stringify(besideP));
+  const straight = steerAroundBodies([0, 0, 0], [1, 0], [[0, 0, 2]]);
+  const steered = steerAroundBodies([0, 0, 0], [1, 0], [[1.0, 0, 0]]);
+  check('steerAroundBodies: leaves clear paths straight and deflects tangentially around a body dead ahead',
+    Math.abs(straight[0] - 1) < 1e-6 && Math.abs(straight[1]) < 1e-6 && Math.abs(steered[1]) > 0.4,
+    JSON.stringify({ straight, steered }));
+
+  reset();
+  myState.pos.set(0, 0, 0);
+  setRespawnHooks({ occupied: () => [[0, 0, 0]] });
+  sitHere();
+  const sep = Math.hypot(myState.pos.x, myState.pos.z);
+  check('sitHere: steps >= BODY_SEP_M beside an overlapping body instead of sitting on top of them',
+    getPosture() === 'sit' && sep >= BODY_SEP_M - 1e-6, `sep=${sep.toFixed(2)} pos=${JSON.stringify(myState.pos.toArray())}`);
+  reset();
+  myState.pos.set(0, 0, 0);
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] });
+  sitHere();
+  check('sitHere: stays put when nobody is within BODY_SEP_M',
+    getPosture() === 'sit' && myState.pos.x === 0 && myState.pos.z === 0, JSON.stringify(myState.pos.toArray()));
+  setRespawnHooks({ occupied: () => [] });
+}
+
 S.done();

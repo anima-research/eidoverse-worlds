@@ -268,4 +268,21 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     check("no suggestion is computed for a name longer than any tool's could be", nearestTool("y".repeat(65)) === undefined && nearestTool("screenshoot")?.[0] === "screenshot"); }
 }
 
+{
+  // Bodies don't stack on bare agent sit: setPosture("sit") steps >= BODY_SEP_M beside an overlapping person
+  // and stays put when nobody is overlapping.
+  const { BODY_SEP_M } = await import("../../shared/spawn.js");
+  const a = new WorldAgent({ url: noWorldUrl(), name: "sit-a" });
+  a.people.set("Rab", { id: "Rab", avatar: "a.vrm", agent: false, pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "sit" } });
+  a.setPosture("sit");
+  const sep = Math.hypot(a.pos.x, a.pos.z);
+  check("agent setPosture('sit'): steps >= BODY_SEP_M beside an overlapping person instead of stacking",
+    a.clip === "sit" && sep >= BODY_SEP_M - 1e-6, { pos: a.pos, sep });
+  const b = new WorldAgent({ url: noWorldUrl(), name: "sit-b" });
+  b.people.set("Rab", { id: "Rab", avatar: "a.vrm", agent: false, pose: { p: [3, 0, 0], yaw: 0, speed: 0, clip: "sit" } });
+  b.setPosture("sit");
+  check("agent setPosture('sit'): stays put when nobody is within BODY_SEP_M",
+    b.clip === "sit" && b.pos.x === 0 && b.pos.z === 0, b.pos);
+}
+
 S.done();

@@ -134,5 +134,61 @@ for (const row of ROWS) {
   check("at 20× scale, a stack of thin layers above the limit doesn't hide the slab beneath them",
     r.onto === "scaled" && r.y > 6.27 && r.y <= 6.28 + 1e-6, JSON.stringify(r));
 }
+{
+  const { BODY_AVOID_R } = await import("../../shared/spawn.js");
+  // Dynamic body avoidance in open space: route curves around a standing person at (0, 0, 0)
+  C.clearColliders();
+  const gOpen = makeNavGrid(probe);
+  const blocker = { x: 0, y: 0, z: 0 };
+  const segMinDist = (pts: { x: number; z: number }[], o: { x: number; z: number }) => {
+    let best = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
+      const t = l2 > 1e-12 ? Math.max(0, Math.min(1, ((o.x - a.x) * dx + (o.z - a.z) * dz) / l2)) : 0;
+      best = Math.min(best, Math.hypot(a.x + dx * t - o.x, a.z + dz * t - o.z));
+    }
+    return best;
+  };
+  const rDetour: any = gOpen.route({ x: -3, y: 0, z: 0 }, { x: 3, z: 0, y: 0, avoid: [blocker] });
+  const minClear = "points" in rDetour ? segMinDist([{ x: -3, z: 0 }, ...rDetour.points], blocker) : -1;
+  check("navgrid avoid: routes around a standing body in open space instead of walking through them",
+    "points" in rDetour && rDetour.points.length >= 2 && minClear >= BODY_AVOID_R - 0.05,
+    JSON.stringify({ pts: rDetour.points, minClear }));
+
+  // Target right on top of a standing body: expands goal search and lands cleanly beside them
+  const rTarget: any = gOpen.route({ x: -3, y: 0, z: 0 }, { x: 0, z: 0, y: 0, avoid: [blocker] });
+  const end = "points" in rTarget ? rTarget.points.at(-1) : null;
+  const endSep = end ? Math.hypot(end.x - blocker.x, end.z - blocker.z) : -1;
+  check("navgrid avoid: destination right on top of a person lands beside them outside BODY_AVOID_R",
+    !!end && endSep >= BODY_AVOID_R - 1e-6 && endSep <= 1.25,
+    JSON.stringify({ end, endSep }));
+
+  // Body blocking a 1-person doorway: falls back gracefully instead of refusing the walk
+  const gDoor = boxWorld([[-0.2, 0, -5, 0.2, 3, -0.5], [-0.2, 0, 0.5, 0.2, 3, 5]], "exact");
+  const rDoor: any = gDoor.route({ x: -3, y: 0, z: 0 }, { x: 3, z: 0, y: 0, avoid: [{ x: 0, y: 0, z: 0 }] });
+  check("navgrid avoid: falls back when a body seals off the only doorway (never traps a walker)",
+    "points" in rDoor && Math.hypot(rDoor.points.at(-1).x - 3, rDoor.points.at(-1).z) < 0.3,
+    JSON.stringify(rDoor));
+
+  // findSeat with occupied bodies: skips an occupied single chair and picks a free lateral slot on a bench
+  C.clearColliders();
+  const chair = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 0.6), undefined);
+  chair.position.set(0, 0.25, 0); chair.updateMatrixWorld(true);
+  C.fitCollider("chair1", chair, { collide: "box" });
+  const freeChair = C.findSeat({ x: 0.4, y: 0, z: 0 }, 1.2, null, []);
+  const takenChair = C.findSeat({ x: 0.4, y: 0, z: 0 }, 1.2, null, [[0, 0.5, 0]]);
+  check("findSeat: skips an occupied single chair when someone already sits on it",
+    freeChair?.id === "chair1" && takenChair === null,
+    JSON.stringify({ freeChair, takenChair }));
+
+  C.clearColliders();
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.6), undefined);
+  bench.position.set(0, 0.25, 0); bench.updateMatrixWorld(true);
+  C.fitCollider("bench1", bench, { collide: "box" });
+  const benchSlot = C.findSeat({ x: 0.7, y: 0, z: 0.2 }, 1.2, null, [[0, 0.5, 0]]);
+  check("findSeat: picks a free lateral slot on a wide bench when the center is occupied",
+    benchSlot?.id === "bench1" && Math.hypot(benchSlot.x - 0, benchSlot.z - 0) >= BODY_AVOID_R,
+    JSON.stringify(benchSlot));
+}
 console.log(`\n${tally.passed} passed, ${tally.failed} failed`);
 process.exit(tally.failed ? 1 : 0);

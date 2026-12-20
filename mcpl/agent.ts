@@ -59,7 +59,7 @@ import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { worldPose } from "../shared/protocol/simlayer.js";
 import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
-import { fallBackOf, pickSpawnPos, belowWorld, FELL } from "../shared/spawn.js";
+import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
@@ -297,6 +297,7 @@ export class WorldAgent {
       host: hostEff?.ok ? hostEff : null,
       fallbackPos: [this.pos.x, this.pos.y, this.pos.z],
       fallbackYaw: this.yaw,
+      occupied: this.occupiedPositions(),
       isClear: (from: number[], reach: number[]) => this.walkStructures(this.walkSupport(from[1], from[0], from[2]))
         .every((s) => s.clear({ x: from[0], z: from[2] }, { x: reach[0], z: reach[2] })),
     });
@@ -689,6 +690,7 @@ export class WorldAgent {
             this.selfObservedAt = Date.now();
             this.st = emptyView();
             this.simRested.clear(); this.simFlying.clear();
+            const freshArrival = !msg.restore && !this.restoredPose && !this.target && this.pos.x === 0 && this.pos.z === 0;
             if (msg.restore && !this.restoredPose && !this.target && this.pos.x === 0 && this.pos.z === 0) {
               this.applyRestore(msg.restore);
             }
@@ -711,6 +713,19 @@ export class WorldAgent {
             this.feetSettling = true;
             await this.applyView(false, null, null);
             if (this.closed) { finishReject(new Error("agent closed while it joined")); break; }
+            if (freshArrival && this.replica?.st) {
+              const occupied = this.occupiedPositions();
+              const arrivingSlot = (msg.present as Array<{ id: string; pose?: Pose | null }>)
+                .filter((p) => p.id !== this.name && !p.pose && p.id < this.name).length;
+              const explicit = spawnOf(this.replica.st);
+              const sp = explicit ?? (occupied.length > 0 || arrivingSlot > 0 ? fallBackOf(this.replica.st) : null);
+              if (sp) {
+                const pos = pickSpawnPos(sp, { occupied, arrivingSlot, bounds: this.replica.st.entities?.["@world"]?.c?.bounds ?? null });
+                this.pos.x = pos[0]; this.pos.z = pos[2];
+                this.pos.y = explicit ? pos[1] : this.heightAt(pos[0], pos[2]);
+                if (explicit) this.yaw = sp.yaw;
+              }
+            }
             for (const id of this.ground.heldIds()) if (!this.entities.has(id)) this.ground.dropSupport(id);
             void this.ground.supportReady(10_000).then(() => { if (this.settleGen === sGen) this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
@@ -1185,10 +1200,12 @@ export class WorldAgent {
     this.returnBody();
   }
   private occupiedPositions(): number[][] {
-    const out: number[][] = [];
+    const out: number[][] = [], now = this.serverNow();
     for (const p of this.people.values()) {
       if (p.id === this.name) continue;
-      if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) out.push(p.pose.p);
+      const eff = this.mounts.has(p.id) ? this.eff(p.id, now) : null;
+      const pos = eff?.ok ? eff.pos : p.pose?.p;
+      if (Array.isArray(pos) && pos.length === 3) out.push(pos);
     }
     return out;
   }
@@ -1965,13 +1982,14 @@ export class WorldAgent {
         if (this.navGrid?.gen !== navKey) this.navGrid = { gen: navKey, grid: makeNavGrid(probe) };
         grid = this.navGrid.grid;
       }
+      const avoid = this.occupiedPositions().map(([ax, ay, az]) => ({ x: ax, y: ay, z: az }));
       const nav = inWorld(this.world, () => {
         const fy = standOn(feet, surface) ?? feetY;
         const from = { x: fromX, y: fy, z: fromZ };
         return withoutColliders(passable, () => {
-          const first = grid.route(from, { x, z, y, ...near });
+          const first = grid.route(from, { x, z, y, ...near, avoid });
           if (!("refusal" in first) || !near.bodyAt) return first;
-          const beside = grid.route(from, { x, z, y, ...near, above: 0 });
+          const beside = grid.route(from, { x, z, y, ...near, above: 0, avoid });
           return "refusal" in beside ? first : beside;
         });
       });
@@ -2563,6 +2581,29 @@ export class WorldAgent {
       this.returnBody();
     }
     if (clip === "idle" && this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
+    if ((clip === "sit" || clip === "sitchair") && !this.myOccupancy) {
+      const occupied = this.occupiedPositions();
+      if (occupied.length) {
+        const from = [this.pos.x, this.pos.y, this.pos.z];
+        const terrain = (x: number, z: number) => this.groundAt(x, z, this.pos.y);
+        const bounds = this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null;
+        const next = pickBesidePos(from, {
+          occupied,
+          bounds,
+          isClear: (p: number[]) => {
+            if (!collidersReady()) return true;
+            const probe = { x: p[0], y: p[1], z: p[2] };
+            const g = inWorld(this.world, () => standOn(probe, terrain));
+            return g != null && Math.hypot(probe.x - p[0], probe.z - p[2]) < 0.05 && Math.abs(g - p[1]) < 0.6;
+          },
+        });
+        if (next[0] !== from[0] || next[2] !== from[2]) {
+          this.pos.x = next[0]; this.pos.z = next[2];
+          this.pos.y = this.feetGround(false, { x: next[0], y: next[1], z: next[2] });
+          this.returnBody();
+        }
+      }
+    }
     this.clip = clip;
   }
 
