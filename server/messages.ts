@@ -94,7 +94,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       const bad = badAfter ? `after (${msg.after})` : `before (${msg.before})`;
       ws.send(JSON.stringify({
         type: "history", reqId: msg.reqId ?? null,
-        error: `${bad} is past this world's log head (#${head}); say seqs are raw log seqs since #571 (no ×1000 scaling) — reload or update your client`,
+        error: `${bad} is past this world's log head (#${head}) — stale cursor or pre-#571 ×1000 seq (say seqs are raw log seqs since #571); omit since or pass since: ${head} (browsers: reload)`,
         entries: [], oldestSeq: null, hasMore: false, floored: c.world.sayFloorFor(c) !== null,
       }));
       return;

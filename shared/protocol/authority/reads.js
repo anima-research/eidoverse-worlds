@@ -144,10 +144,10 @@ const READ_VERBS = {
     if (a.before !== undefined && a.after !== undefined) refuse("shape", "page one way: before or after, not both", "before: older than that seq (the reply's next); after: newer than it");
     const head = Math.max(0, w.entries.length - 1);
     if (typeof a.after === "number" && Number.isFinite(a.after) && a.after > head) {
-      refuse("bounds", `after (${a.after}) is past this world's log head (#${head}); say seqs are raw log seqs since #571 (no ×1000 scaling)`, `page with raw log seqs ≤ ${head}, or omit after/before for the latest page`);
+      refuse("bounds", `after (${a.after}) is past this world's log head (#${head}) — stale cursor or pre-#571 ×1000 seq (say seqs are raw log seqs since #571)`, `omit after/before for the latest page, or pass raw log seqs ≤ ${head}`);
     }
     if (typeof a.before === "number" && Number.isFinite(a.before) && a.before > head + 1) {
-      refuse("bounds", `before (${a.before}) is past this world's log head (#${head}); say seqs are raw log seqs since #571 (no ×1000 scaling)`, `page with raw log seqs ≤ ${head + 1}, or omit before/after for the latest page`);
+      refuse("bounds", `before (${a.before}) is past this world's log head (#${head}) — stale cursor or pre-#571 ×1000 seq (say seqs are raw log seqs since #571)`, `omit before/after for the latest page, or pass raw log seqs ≤ ${head + 1}`);
     }
     const lim = Math.max(1, Math.min(200, a.limit ?? 12)); const vs = a.verbs?.length ? new Set(a.verbs) : null;
     const floor = typeof w.sayFloor === "function" ? w.sayFloor(actor) : null;
