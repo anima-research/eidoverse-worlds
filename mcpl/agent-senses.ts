@@ -515,13 +515,14 @@ export class AgentSenses {
     seq: number,
     limit: number,
     opts: { includeLocal?: boolean } = {},
-  ): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; floored?: boolean; failed?: boolean; truncated?: boolean; fromLocal?: boolean; hasPriorLocal?: boolean; serverFirstSeq?: number }> {
+  ): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; floored?: boolean; failed?: boolean; error?: string; truncated?: boolean; fromLocal?: boolean; hasPriorLocal?: boolean; serverFirstSeq?: number }> {
     const worldId = this.a.snapshot?.world ?? null;
     const actorId = this.a.actorId;
     const includeLocal = opts.includeLocal !== false;
     let all: any[] = [], before: number | undefined, n = 0, floored = false;
     for (; n < 100; n++) {
       const r = await this.a.history({ after: seq, ...(before != null ? { before } : {}), limit: 200, verbs: ["say"] });
+      if (r.error) return { said: [], more: false, error: r.error };
       if (r.failed) return { said: [], more: true, failed: true };
       if (r.floored) floored = true;
       all = [...r.entries, ...all]; if (!r.hasMore || !r.entries.length || r.oldestSeq == null) break; before = r.oldestSeq;
