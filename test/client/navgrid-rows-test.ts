@@ -163,6 +163,13 @@ for (const row of ROWS) {
     !!end && endSep >= BODY_AVOID_R - 1e-6 && endSep <= 1.25,
     JSON.stringify({ end, endSep }));
 
+  // Intentional close approach (0.35 m, outside CORE_RADIUS_M): still reaches the requested point for touch/hug
+  const rClose: any = gOpen.route({ x: 0, y: 0, z: 2 }, { x: 0, z: 0.35, y: 0, avoid: [blocker] });
+  const endClose = "points" in rClose ? rClose.points.at(-1) : null;
+  check("navgrid avoid: explicit close destination (>= CORE_RADIUS_M) still reaches within arm's length",
+    !!endClose && Math.hypot(endClose.x, endClose.z - 0.35) < 0.05,
+    JSON.stringify(endClose));
+
   // Body blocking a 1-person doorway: falls back gracefully instead of refusing the walk
   const gDoor = boxWorld([[-0.2, 0, -5, 0.2, 3, -0.5], [-0.2, 0, 0.5, 0.2, 3, 5]], "exact");
   const rDoor: any = gDoor.route({ x: -3, y: 0, z: 0 }, { x: 3, z: 0, y: 0, avoid: [{ x: 0, y: 0, z: 0 }] });

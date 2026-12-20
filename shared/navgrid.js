@@ -1,5 +1,6 @@
 import { MOVER } from "./mover.js";
 import { BODY_AVOID_R } from "./spawn.js";
+import { CORE_RADIUS_M } from "./protocol/consent.js";
 
 export const NAV_CELL = 0.2;
 export const NAV_OFF = 0.0131;
@@ -178,15 +179,23 @@ export function makeNavGrid(raw) {
     return out;
   }
 
-  function normalizeAvoid(raw) {
+  function normalizeAvoid(raw, from, to) {
     if (!Array.isArray(raw) || !raw.length) return null;
+    if (Math.hypot(to.x - from.x, to.z - from.z) < 0.05) return null;
+    const ty = to.y != null && Number.isFinite(to.y) ? to.y : from.y;
     const out = [];
     for (const b of raw) {
+      let x, y, z, r;
       if (Array.isArray(b) && b.length >= 3 && Number.isFinite(b[0]) && Number.isFinite(b[1]) && Number.isFinite(b[2])) {
-        out.push({ x: b[0], y: b[1], z: b[2], r: BODY_AVOID_R });
+        [x, y, z] = b; r = BODY_AVOID_R;
       } else if (b && typeof b === "object" && Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.z)) {
-        out.push({ x: b.x, y: b.y, z: b.z, r: Number.isFinite(b.r) && b.r > 0 ? b.r : BODY_AVOID_R });
-      }
+        ({ x, y, z } = b); r = Number.isFinite(b.r) && b.r > 0 ? b.r : BODY_AVOID_R;
+      } else continue;
+      // An explicit destination outside a body's physical core (>= CORE_RADIUS_M, e.g. 0.35 m for touch/hug)
+      // intentionally approaches that person; keep avoiding bystanders and core-overlapping targets (< CORE_RADIUS_M).
+      const gd = Math.hypot(to.x - x, to.z - z);
+      if (Math.abs(ty - y) < 1.8 && gd >= CORE_RADIUS_M && gd < r) continue;
+      out.push({ x, y, z, r });
     }
     return out.length ? out : null;
   }
@@ -230,7 +239,7 @@ export function makeNavGrid(raw) {
   function route(from, to) {
     budget = NAV_MAX_PROBES;
     try {
-      const avoid = normalizeAvoid(to.avoid);
+      const avoid = normalizeAvoid(to.avoid, from, to);
       if (!avoid) return routeIn(from, to, null);
       const res = routeIn(from, to, avoid);
       return "refusal" in res ? routeIn(from, to, null) : res;

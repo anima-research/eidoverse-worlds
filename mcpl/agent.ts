@@ -59,7 +59,7 @@ import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { worldPose } from "../shared/protocol/simlayer.js";
 import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
-import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, belowWorld, FELL } from "../shared/spawn.js";
+import { fallBackOf, pickSpawnPos, pickBesidePos, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
@@ -690,7 +690,6 @@ export class WorldAgent {
             this.selfObservedAt = Date.now();
             this.st = emptyView();
             this.simRested.clear(); this.simFlying.clear();
-            const freshArrival = !msg.restore && !this.restoredPose && !this.target && this.pos.x === 0 && this.pos.z === 0;
             if (msg.restore && !this.restoredPose && !this.target && this.pos.x === 0 && this.pos.z === 0) {
               this.applyRestore(msg.restore);
             }
@@ -713,19 +712,6 @@ export class WorldAgent {
             this.feetSettling = true;
             await this.applyView(false, null, null);
             if (this.closed) { finishReject(new Error("agent closed while it joined")); break; }
-            if (freshArrival && this.replica?.st) {
-              const occupied = this.occupiedPositions();
-              const arrivingSlot = (msg.present as Array<{ id: string; pose?: Pose | null }>)
-                .filter((p) => p.id !== this.name && !p.pose && p.id < this.name).length;
-              const explicit = spawnOf(this.replica.st);
-              const sp = explicit ?? (occupied.length > 0 || arrivingSlot > 0 ? fallBackOf(this.replica.st) : null);
-              if (sp) {
-                const pos = pickSpawnPos(sp, { occupied, arrivingSlot, bounds: this.replica.st.entities?.["@world"]?.c?.bounds ?? null });
-                this.pos.x = pos[0]; this.pos.z = pos[2];
-                this.pos.y = explicit ? pos[1] : this.heightAt(pos[0], pos[2]);
-                if (explicit) this.yaw = sp.yaw;
-              }
-            }
             for (const id of this.ground.heldIds()) if (!this.entities.has(id)) this.ground.dropSupport(id);
             void this.ground.supportReady(10_000).then(() => { if (this.settleGen === sGen) this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
