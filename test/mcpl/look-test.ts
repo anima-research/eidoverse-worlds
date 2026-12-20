@@ -84,25 +84,113 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
       && !lineFor("left-p", outRel).includes("facing you") && !lineFor("left-p", outRel).includes("facing away"),
       [lineFor("ahead-p", outRel), lineFor("behind-p", outRel), lineFor("left-p", outRel), lineFor("right-p", outRel)].join(" | "));
 
-    // setPosture("sit") turns toward the nearest nearby person on the same floor
+    // setPosture("sit") turns toward the nearest live person on the same floor (ignoring far, other-floor, and stalled bodies)
     ag.people.clear();
     ag.people.set("far-p", { id: "far-p", avatar: "", pose: { p: [0, 0, 12], yaw: 0, speed: 0, clip: "idle" } });
     ag.people.set("upstairs-p", { id: "upstairs-p", avatar: "", pose: { p: [0, 4, 1], yaw: 0, speed: 0, clip: "idle" } });
+    ag.people.set("stalled-p", { id: "stalled-p", avatar: "", stalled: true, pose: { p: [-2, 0, 0], yaw: 0, speed: 0, clip: "idle" } } as any);
     ag.yaw = 0;
     ag.setPosture("sit");
     const stayedWhenAlone = Math.abs(ag.yaw) < 1e-6;
+    ag.setPosture("idle");
     ag.people.set("near-east", { id: "near-east", avatar: "", pose: { p: [3, 0, 0], yaw: -Math.PI / 2, speed: 0, clip: "idle" } });
     ag.setPosture("sit");
     const turnedEast = Math.abs(ag.yaw - Math.PI / 2) < 1e-3;
-    check("setPosture('sit') turns toward the nearest person on the same floor within 8 m (ignoring far/other-floor people)",
-      stayedWhenAlone && turnedEast && yawTowardNearest([0, 0, 0], [[0, 4, 1], [0, 0, 12]], 1.25) === 1.25,
-      JSON.stringify({ stayedWhenAlone, turnedEast, yaw: ag.yaw }));
-    // Explicit face() before sitting wins over turn-toward-nearest fallback ("sit side by side watching the sunset")
+    // Repeated sit while already seated does not re-turn toward a closer passer-by
+    ag.people.set("passerby", { id: "passerby", avatar: "", pose: { p: [0, 0, -1], yaw: 0, speed: 0, clip: "idle" } });
+    ag.setPosture("sit");
+    const stayedOnRepeatSit = Math.abs(ag.yaw - Math.PI / 2) < 1e-3;
+    check("setPosture('sit') turns toward nearest live same-floor person within 8 m, skips stalled, and does not re-turn on repeat sit",
+      stayedWhenAlone && turnedEast && stayedOnRepeatSit && yawTowardNearest([0, 0, 0], [[0, 4, 1], [0, 0, 12]], 1.25) === 1.25,
+      JSON.stringify({ stayedWhenAlone, turnedEast, stayedOnRepeatSit, yaw: ag.yaw }));
+
+    // Crowd cone rule: facing a friend 3 m ahead with a closer bystander 1.5 m to the side keeps yaw toward the friend
+    ag.setPosture("idle");
+    ag.people.clear();
+    ag.yaw = 0; // facing +Z (South)
+    ag.people.set("friend", { id: "friend", avatar: "", pose: { p: [0, 0, 3], yaw: Math.PI, speed: 0, clip: "idle" } });
+    ag.people.set("bystander", { id: "bystander", avatar: "", pose: { p: [1.5, 0, 0], yaw: 0, speed: 0, clip: "idle" } });
+    ag.setPosture("sit");
+    check("bare sit keeps yaw when someone in range is already in your ±45° cone (does not yank to closer side bystander)",
+      Math.abs(ag.yaw) < 1e-6 && lineFor("friend", ag.look()).includes("(ahead)"),
+      JSON.stringify({ yaw: ag.yaw, friend: lineFor("friend", ag.look()) }));
+
+    // Explicit face() before sitting wins even when facing empty space
+    ag.setPosture("idle");
     ag.face(0, -10);
     const sunsetYaw = ag.yaw;
     ag.setPosture("sit");
     check("explicit face() before setPosture('sit') wins over turn-toward-nearest fallback",
       Math.abs(ag.yaw - sunsetYaw) < 1e-6, JSON.stringify({ sunsetYaw, yaw: ag.yaw }));
+
+    // Mounted other's effective position (eff) is used instead of stale pose.p (M3)
+    ag.setPosture("idle");
+    (ag as any).explicitFacing = false;
+    ag.yaw = 0;
+    ag.people.clear();
+    ag.people.set("seated-friend", { id: "seated-friend", avatar: "", pose: { p: [0, 0, 50], yaw: 0, speed: 0, clip: "sitchair" } });
+    ag.mounts.set("seated-friend", { to: "bench-east", slot: "seat" });
+    const origEff = (ag as any).eff.bind(ag);
+    (ag as any).eff = (id: string, now?: number) => {
+      if (id === "seated-friend") return { ok: true, pos: [3, 0, 0], yaw: Math.PI, scale: 1 };
+      if (id === ag.name) return { ok: true, pos: [0, 0, 0], yaw: Math.PI, scale: 1 };
+      return origEff(id, now);
+    };
+    ag.setPosture("sit");
+    const turnedToMounted = Math.abs(ag.yaw - Math.PI / 2) < 1e-3;
+    ag.mounts.delete("seated-friend");
+    // Seated self look() uses selfEff.yaw (North) rather than pre-seat ag.yaw (South) (Finding 2)
+    ag.setPosture("idle");
+    ag.yaw = 0; // pre-seat South
+    ag.mounts.set(ag.name, { to: "bench-north", slot: "seat" });
+    ag.people.clear();
+    ag.people.set("north-friend", { id: "north-friend", avatar: "", pose: { p: [0, 0, -3], yaw: 0, speed: 0, clip: "idle" } });
+    const seatedOut = ag.look();
+    check("occupiedPositions uses eff() for mounted others (M3) and seated look uses selfEff.yaw for relative bearings",
+      turnedToMounted && lineFor("north-friend", seatedOut).includes("(ahead)") && seatedOut.includes("facing N, seated on"),
+      JSON.stringify({ turnedToMounted, line: lineFor("north-friend", seatedOut), head: seatedOut.split("\n")[0] }));
+    ag.mounts.delete(ag.name);
+    (ag as any).eff = origEff;
+
+    // Fresh arrival (snapshot without restore, M2), respawnAsked (M5), and trackHere spawn branch (M4) turn toward nearby live person
+    const agJoin: any = new WorldAgent({ url: noWorldUrl(), name: "join-face" });
+    agJoin.applyView = async () => {};
+    agJoin.request = async () => ({ ok: true });
+    agJoin.ws = { readyState: 1, send() {}, close() {} };
+    agJoin.people.set("welcomer", { id: "welcomer", avatar: "", pose: { p: [3, 0, 0], yaw: -Math.PI / 2, speed: 0, clip: "idle" } });
+    // M5: respawnAsked turns toward person near spawn
+    agJoin.replica = { st: { entities: { "@world": { c: { spawn: { pos: [0, 0, 0], yaw: 0, radius: 0 } } } } } };
+    agJoin.yaw = 0;
+    const rRespawn = await agJoin.respawnAsked();
+    const respawnTurned = rRespawn.ok && Math.abs(agJoin.yaw - Math.PI / 2) < 1e-3;
+    // M4: trackHere spawn branch turns toward person near spawn
+    agJoin.yaw = 0;
+    agJoin.trackArrived = false;
+    let calls = 0;
+    agJoin.request = async (_verb: string, args: any) => (++calls === 1 ? { ok: false, refused: { code: "spawn" } } : { ok: true, at: args.to });
+    await agJoin.trackHere([10, 0, 0]);
+    const spawnBranchTurned = Math.abs(agJoin.yaw - Math.PI / 2) < 1e-3;
+    // M2: snapshot fresh arrival turns toward nearby person
+    const RealWS2 = globalThis.WebSocket;
+    class SnapWS { readyState = 1; onopen: any; onclose: any; onmessage: any; onerror: any; send() {} close() {} }
+    (globalThis as any).WebSocket = SnapWS;
+    let snapTurned = false;
+    try {
+      const agSnap: any = new WorldAgent({ url: "ws://snap-face.invalid/ws", name: "snap-face" });
+      agSnap.applyView = async () => {};
+      const pConn = agSnap.connect();
+      agSnap.people.set("greeter", { id: "greeter", avatar: "", pose: { p: [-3, 0, 0], yaw: Math.PI / 2, speed: 0, clip: "idle" } });
+      const { versionLine } = await import("../../shared/protocol/hello.js");
+      await agSnap.ws.onmessage({ data: JSON.stringify({ type: "snapshot", ...versionLine([]), world: "test", actor: "u-snap", seq: 1, you: "snap-face", present: [{ id: "greeter", avatar: "", pose: { p: [-3, 0, 0], yaw: Math.PI / 2, speed: 0, clip: "idle" } }], state: { seq: 1, entities: {} } }) });
+      await pConn;
+      snapTurned = Math.abs(agSnap.yaw - (-Math.PI / 2)) < 1e-3;
+      agSnap.close();
+    } finally { (globalThis as any).WebSocket = RealWS2; }
+    agJoin.close();
+    check("fresh snapshot arrival (M2), trackHere spawn branch (M4), and respawnAsked (M5) turn toward nearby live person",
+      snapTurned && spawnBranchTurned && respawnTurned,
+      JSON.stringify({ snapTurned, spawnBranchTurned, respawnTurned }));
+
     ag.people.clear();
     ag.setPosture("idle");
     ag.yaw = 0;

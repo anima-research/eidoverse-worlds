@@ -560,11 +560,13 @@ export class AgentSenses {
     const selfOcc = this.a.mounts.get(this.a.name);
     const selfEff = selfOcc ? this.a.eff(this.a.name, nowMs) : null;
     const meKnown = !selfOcc || selfEff?.ok === true;
+    const selfYaw = selfOcc ? (selfEff?.ok && Number.isFinite(selfEff.yaw) ? selfEff.yaw : NaN) : this.a.yaw;
+    const headerYaw = Number.isFinite(selfYaw) ? selfYaw : this.a.yaw;
     const me = this.a.myPlace(nowMs) ?? this.a.pos;
     const selfSeatNote = selfEff?.ok && selfEff.seat?.state === "approximate" ? ` (seat approximate: ${selfEff.seat.reason})` : "";
     const seated = selfOcc ? `, seated on ${this.a.socketName(selfOcc.to)}${selfEff?.ok && selfEff.moving ? ` (carried by its ${selfEff.moving})` : ""}${selfSeatNote}` : "";
     if (meKnown) {
-      L.push(`You are "${this.a.name}" in world "${this.a.world}" at (${me.x.toFixed(1)}, ${me.z.toFixed(1)}), ground height ${(this.a.float.on ? this.a.heightAt(me.x, me.z) : me.y).toFixed(2)}m${this.waterHere(me.x, me.z, me.y)}, facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}.`);
+      L.push(`You are "${this.a.name}" in world "${this.a.world}" at (${me.x.toFixed(1)}, ${me.z.toFixed(1)}), ground height ${(this.a.float.on ? this.a.heightAt(me.x, me.z) : me.y).toFixed(2)}m${this.waterHere(me.x, me.z, me.y)}, facing ${this.bearing(Math.sin(headerYaw), Math.cos(headerYaw))}${seated}.`);
     } else {
       L.push(`You are "${this.a.name}" in world "${this.a.world}", position unknown (${selfEff && !selfEff.ok ? selfEff.why : "seat unresolved"}), facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}. Distances are withheld until your seat resolves — vacate gets you up, back to a stamped position (vacate {escape: true} if the seat holds you; walking, where the seat allows it).`);
     }
@@ -637,7 +639,7 @@ export class AgentSenses {
       const occ = this.a.mounts.get(p.id);
       const occupying = occ ? ` — on ${this.a.socketName(occ.to)}${this.a.seatSuffix(p.id, occ)}` : "";
       const lying = p.pose.clip === "ragdoll" || mode === "lie";
-      const rel = meKnown && Number.isFinite(this.a.yaw) ? relativeBearing([me.x, me.y, me.z], this.a.yaw, xyz) : null;
+      const rel = meKnown && Number.isFinite(selfYaw) ? relativeBearing([me.x, me.y, me.z], selfYaw, xyz) : null;
       const relBit = rel ? ` (${rel})` : "";
       const faceRel = meKnown && !occ && !lying && Number.isFinite(p.pose.yaw)
         ? facingRelation([me.x, me.y, me.z], xyz, p.pose.yaw)

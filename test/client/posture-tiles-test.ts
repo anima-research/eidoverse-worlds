@@ -168,18 +168,42 @@ console.log('\nswimming in a water volume is swimming, to /unstuck too (offGroun
 // Facing on ground sit and arrival (shared/facing.js yawTowardNearest)
 {
   reset();
-  myState.pos.set(0, 0, 0); myState.yaw = 0;
+  myState.pos.set(0, 0, 0); myState.yaw = 0; ctl.setCamYaw(0.25);
   setRespawnHooks({ occupied: () => [[3, 0, 0]] }); // someone 3 m East (+X, yaw = +pi/2)
   sitHere();
   const sitYaw = myState.yaw;
+  const thirdPersonCamUnchanged = Math.abs(ctl.camYaw - 0.25) < 1e-6;
   reset();
   myState.pos.set(0, 0, 0); myState.yaw = 0;
   setRespawnHooks({ occupied: () => [] });
   sitHere();
   const aloneYaw = myState.yaw;
-  check('sitHere() turns toward a nearby person by default and leaves yaw unchanged when alone',
-    Math.abs(sitYaw - Math.PI / 2) < 1e-3 && Math.abs(aloneYaw) < 1e-3,
-    JSON.stringify({ sitYaw, aloneYaw }));
+  // Crowd cone: facing a friend 3 m South (+Z) with a bystander 1.5 m East keeps yaw South
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0;
+  setRespawnHooks({ occupied: () => [[0, 0, 3], [1.5, 0, 0]] });
+  sitHere();
+  const keptConeYaw = Math.abs(myState.yaw) < 1e-6;
+  // VR: bare sit does not snap yaw or camera
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; ctl.setCamYaw(0.25);
+  ctl.setXrProbe(() => true);
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] });
+  sitHere();
+  const vrUnchanged = Math.abs(myState.yaw) < 1e-6 && Math.abs(ctl.camYaw - 0.25) < 1e-6;
+  ctl.setXrProbe(() => false);
+  // First-person desktop: bare sit turns both body and camera (M6)
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; ctl.setCamYaw(0.25);
+  stub.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -2000 }));
+  const inFP = ctl.firstPerson;
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] });
+  sitHere();
+  const fpTurnedBoth = inFP && Math.abs(myState.yaw - Math.PI / 2) < 1e-3 && Math.abs(ctl.camYaw - (-Math.PI / 2)) < 1e-3;
+  stub.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 2000 }));
+  check('sitHere() turns body in 3P without jumping camera, turns camera too in 1P, respects cone, and skips VR',
+    Math.abs(sitYaw - Math.PI / 2) < 1e-3 && thirdPersonCamUnchanged && Math.abs(aloneYaw) < 1e-3 && keptConeYaw && vrUnchanged && fpTurnedBoth,
+    JSON.stringify({ sitYaw, thirdPersonCamUnchanged, aloneYaw, keptConeYaw, vrUnchanged, inFP, fpTurnedBoth, yaw: myState.yaw, camYaw: ctl.camYaw }));
 
   reset();
   myState.yaw = 0;

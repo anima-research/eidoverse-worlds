@@ -84,12 +84,17 @@ export function facingRelation(selfPos, otherPos, otherYaw) {
 /**
  * Yaw (radians) turning from `pos` toward the nearest person in `others` within `maxDist` (horizontal)
  * and `maxDy` (vertical). Returns `fallbackYaw` when nobody qualifies.
+ * When `opts.keepIfFacing` is true and `fallbackYaw` is finite, keeps `fallbackYaw` unchanged if ANY
+ * qualifying person in range is already within ±45° (`FACING_COS_MIN`) of `fallbackYaw`.
  */
 export function yawTowardNearest(pos, others, fallbackYaw = null, opts = {}) {
   const me = toXYZ(pos);
   if (!me || !others) return fallbackYaw;
   const maxDist = Number.isFinite(opts.maxDist) ? opts.maxDist : FACE_NEARBY_MAX_DIST_M;
   const maxDy = Number.isFinite(opts.maxDy) ? opts.maxDy : FACE_NEARBY_MAX_DY_M;
+  const keepIfFacing = !!opts.keepIfFacing && Number.isFinite(fallbackYaw);
+  const sinF = keepIfFacing ? Math.sin(fallbackYaw) : 0;
+  const cosF = keepIfFacing ? Math.cos(fallbackYaw) : 0;
   let best = null;
   let bestDist = Infinity;
   for (const item of others) {
@@ -100,6 +105,7 @@ export function yawTowardNearest(pos, others, fallbackYaw = null, opts = {}) {
     const dz = p[2] - me[2];
     const d = Math.hypot(dx, dz);
     if (!(d >= MIN_SEP_M) || d > maxDist) continue;
+    if (keepIfFacing && (dx * sinF + dz * cosF) / d >= FACING_COS_MIN) return fallbackYaw;
     if (d < bestDist) {
       bestDist = d;
       best = [dx, dz];
