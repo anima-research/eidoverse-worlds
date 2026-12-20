@@ -8,10 +8,15 @@
  * - Speaker must be within `TALK_AT_MAX_DIST_M` (4.0 m horizontally, `TALK_AT_MAX_DY_M` 2.5 m vertically).
  * - Listener must lie within the speaker's forward facing cone (`±TALK_AT_CONE_HALF_DEG` = ±45° from +Z rotated by yaw/q).
  * - Seated or lying/ragdolled speakers have no reliable horizontal talk-at facing (explicit @mentions still work).
- * - If multiple present agents qualify inside the cone, ONLY the one most directly in front of the speaker wakes
- *   (highest cos(angle), tie-broken by shortest horizontal distance, then lexicographical id).
- * - Self-echo (same actor or >=12-char text matching recent own speech within `SELF_ECHO_WINDOW_MS`, checked after
- *   explicit @mentions) and non-speech noises (coughs, sneezes, throat clears, punctuation-only) NEVER address anyone.
+ * - If multiple present people (humans or talk-at-enabled agents) qualify inside the cone, ONLY the one most
+ *   directly in front of the speaker wins (highest cos(angle), tie-broken by shortest horizontal distance, then id);
+ *   if another person is more directly in front, the agent does not wake.
+ * - Speakers who declare `agent` do not implicitly wake other agents via talk-at (explicit @mentions still work),
+ *   preventing two facing agents from looping indefinitely.
+ * - Explicit @mentions (`to: <me>` or `@name`) ALWAYS address before non-speech filtering (so `{ to: "claude", text: "👍" }`
+ *   or `"?"` reaches the agent as a mention).
+ * - Acoustic self-echo (only checked on spoken/STT turns, not typed text, and never dropping replies that quote + add
+ *   substantial new text) and non-speech noises NEVER implicitly address anyone.
  */
 import { qNorm, qFromYaw, qRotate } from "../shared/rot.js";
 
@@ -32,7 +37,7 @@ export interface BodyPose {
   pos: readonly [number, number, number];
   yaw?: number;
   q?: readonly [number, number, number, number];
-  /** True for present agents (`declares === "agent"` or `self`); only agents compete for MCPL wake. */
+  /** True for present agents (`declares === "agent"` or `self`). */
   isAgent?: boolean;
 }
 
@@ -48,6 +53,10 @@ export interface AddresseeInput {
   others: readonly BodyPose[];
   text: string;
   explicitMention?: boolean;
+  /** False when the agent (or operator) turned talk-at facing wake off (explicit mentions still wake). Default true. */
+  talkAtEnabled?: boolean;
+  /** True when the turn arrived via voice/STT (enables acoustic self-echo suppression). False for typed text. Default true. */
+  spoken?: boolean;
   recentOwnSays?: readonly RecentOwnSay[];
   now?: number;
 }
@@ -102,8 +111,12 @@ export function isAddressableSpeech(text: string): boolean {
   return false;
 }
 
-/** True when incoming text looks like an acoustic echo of what this agent just spoke within `SELF_ECHO_WINDOW_MS`.
- *  Requires >= `ECHO_MIN_CHARS` (12) so short human replies ("ok", "yes", "thanks", "wait") are never suppressed. */
+/** Extra characters beyond the echoed own-say length that indicate a real reply quoting the agent, not pure acoustic bleed. */
+const ECHO_EXTRA_REPLY_CHARS = 16;
+
+/** True when incoming voice/STT text looks like an acoustic echo of what this agent just spoke within `SELF_ECHO_WINDOW_MS`.
+ *  Requires >= `ECHO_MIN_CHARS` (12) so short replies ("ok", "yes", "thanks", "wait") are never suppressed, and
+ *  does not drop a reply that quotes the agent and adds >= `ECHO_EXTRA_REPLY_CHARS` of new text. */
 export function matchesRecentOwnSpeech(
   text: string,
   recentOwnSays: readonly RecentOwnSay[] | undefined,
@@ -117,7 +130,8 @@ export function matchesRecentOwnSpeech(
     if (!Number.isFinite(rec.ts) || now - rec.ts > SELF_ECHO_WINDOW_MS || now - rec.ts < -2_000) continue;
     const own = normalizeSpeechText(rec.text);
     if (own.length < ECHO_MIN_CHARS) continue;
-    if (norm === own || own.includes(norm) || norm.includes(own)) return true;
+    if (norm === own || own.includes(norm)) return true;
+    if (norm.includes(own) && norm.length <= own.length + ECHO_EXTRA_REPLY_CHARS) return true;
   }
   return false;
 }
@@ -140,14 +154,17 @@ export const judgeAddressee: AddresseeJudge = (input) => {
   if (selfId && input.speakerId && input.speakerId.toLowerCase() === selfId.toLowerCase()) {
     return { addressed: false, by: "none", reason: "self", winnerId: null };
   }
-  if (!isAddressableSpeech(input.text)) {
-    return { addressed: false, by: "none", reason: "non-speech", winnerId: null };
-  }
-  // Explicit @mention from another speaker always addresses (never swallowed by acoustic self-echo).
+  // Explicit @mention / `to:` from another speaker ALWAYS addresses — even short reactions like "👍" or "?".
   if (input.explicitMention) {
     return { addressed: true, by: "mention", reason: "mention", winnerId: selfId || null };
   }
-  if (matchesRecentOwnSpeech(input.text, input.recentOwnSays, now)) {
+  if (input.talkAtEnabled === false) {
+    return { addressed: false, by: "none", reason: "talk-at-disabled", winnerId: null };
+  }
+  if (!isAddressableSpeech(input.text)) {
+    return { addressed: false, by: "none", reason: "non-speech", winnerId: null };
+  }
+  if (input.spoken !== false && matchesRecentOwnSpeech(input.text, input.recentOwnSays, now)) {
     return { addressed: false, by: "none", reason: "self-echo", winnerId: null };
   }
 
@@ -156,22 +173,26 @@ export const judgeAddressee: AddresseeJudge = (input) => {
   if (!sp || !me || !fin3(sp.pos) || !fin3(me.pos)) {
     return { addressed: false, by: "none", reason: "no-pose", winnerId: null };
   }
+  // Agents do not implicitly wake each other by facing (prevents two-agent facing loops); use explicit mentions.
+  if (sp.isAgent) {
+    return { addressed: false, by: "none", reason: "agent-speaker", winnerId: null };
+  }
   const fwd = speakerForwardXZ(sp);
   if (!fwd) {
     return { addressed: false, by: "none", reason: "no-facing", winnerId: null };
   }
 
-  // Compete across all present agents (self + other present agents) so only the single agent
-  // most directly in front of the speaker wakes on talk-at.
+  // Compete across ALL present non-stalled embodied people (humans AND eligible agents) so a person
+  // directly in front of the speaker wins the cone over an agent off to the side.
   const candidates: BodyPose[] = [{ ...me, isAgent: true }];
   for (const o of input.others) {
-    if (!o || !o.isAgent || !o.id) continue;
+    if (!o || !o.id) continue;
     if (o.id.toLowerCase() === selfId.toLowerCase()) continue;
     if (o.id.toLowerCase() === input.speakerId.toLowerCase()) continue;
     candidates.push(o);
   }
 
-  let best: { id: string; cos: number; dist: number } | null = null;
+  let best: { id: string; cos: number; dist: number; isAgent: boolean } | null = null;
   for (const c of candidates) {
     if (!fin3(c.pos)) continue;
     const dx = c.pos[0] - sp.pos[0];
@@ -188,7 +209,7 @@ export const judgeAddressee: AddresseeJudge = (input) => {
       || (Math.abs(cos - best.cos) <= 1e-4 && dist < best.dist - 1e-4)
       || (Math.abs(cos - best.cos) <= 1e-4 && Math.abs(dist - best.dist) <= 1e-4 && c.id < best.id)
     ) {
-      best = { id: c.id, cos, dist };
+      best = { id: c.id, cos, dist, isAgent: !!c.isAgent };
     }
   }
 
@@ -199,5 +220,9 @@ export const judgeAddressee: AddresseeJudge = (input) => {
   if (best.id.toLowerCase() === selfId.toLowerCase()) {
     return { addressed: true, by: "talk-at", reason: "talk-at", winnerId: best.id, distanceM: best.dist, angleDeg };
   }
-  return { addressed: false, by: "none", reason: "another-agent-more-in-front", winnerId: best.id, distanceM: best.dist, angleDeg };
+  return {
+    addressed: false, by: "none",
+    reason: best.isAgent ? "another-agent-more-in-front" : "another-person-more-in-front",
+    winnerId: best.id, distanceM: best.dist, angleDeg,
+  };
 };

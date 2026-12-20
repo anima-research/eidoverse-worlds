@@ -302,9 +302,13 @@ export class AgentSenses {
       const others: BodyPose[] = [];
       for (const [oid, person] of this.a.people) {
         if (oid === this.a.name || oid === actor) continue;
-        const bp = this.bodyPoseOf(oid, person.pose, this.a.declaresOf(oid) === "agent");
+        if (person.stalled) continue;
+        const isAgent = this.a.declaresOf(oid) === "agent";
+        if (isAgent && (person.pose as { talkAt?: unknown } | null)?.talkAt === false) continue;
+        const bp = this.bodyPoseOf(oid, person.pose, isAgent);
         if (bp) others.push(bp);
       }
+      const spoken = args.spoken === true || /^🎙/.test(String(args.text ?? ""));
       const decision = this.a.addresseeJudge({
         speakerId: String(actor ?? ""),
         speaker,
@@ -312,6 +316,8 @@ export class AgentSenses {
         others,
         text: String(args.text ?? ""),
         explicitMention,
+        talkAtEnabled: this.a.talkAt,
+        spoken,
         recentOwnSays: this.recentOwnSays,
         now: typeof ts === "number" && Number.isFinite(ts) ? ts : Date.now(),
       });

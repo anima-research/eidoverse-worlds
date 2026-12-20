@@ -85,6 +85,8 @@ interface StreamEntry {
 export class StreamRelay {
   /** Single source of truth for every `toolCallId`'s lifecycle phase. */
   private entries = new Map<string, StreamEntry>();
+  /** ToolCallIds aborted by door-side barge-in whose paired `tools/call` has not yet arrived (maps id -> shown text). */
+  private interrupted = new Map<string, string>();
   /** Currently streaming entry (if any; always in `this.entries` with `phase === "streaming"`). */
   private current: StreamEntry | null = null;
   private nextUtt = 0;
@@ -221,8 +223,9 @@ export class StreamRelay {
     return e.shown ? e.utt : null;
   }
 
-  /** Abort the currently streaming or awaiting head bubble (if any) and return its `{ utt, text }` for barge-in reporting. */
-  abortActive(): { utt: number; text: string } | null {
+  /** Abort the currently streaming or awaiting head bubble (if any) and return its `{ utt, text, toolCallId }` for barge-in reporting.
+   *  Records `toolCallId` so the paired `tools/call` arriving afterwards is suppressed instead of saying the whole line anyway. */
+  abortActive(): { utt: number; text: string; toolCallId: string } | null {
     let e = this.current;
     if (!e || e.phase !== "streaming" || !e.shown) {
       e = null;
@@ -231,14 +234,30 @@ export class StreamRelay {
       }
     }
     if (!e) return null;
-    const out = { utt: e.utt, text: e.lastSentText || e.text };
+    const out = { utt: e.utt, text: e.lastSentText || e.text, toolCallId: e.id };
+    this.interrupted.delete(e.id);
+    this.interrupted.set(e.id, out.text);
+    while (this.interrupted.size > MAX_ENTRIES) {
+      const oldest = this.interrupted.keys().next().value;
+      if (oldest === undefined) break;
+      this.interrupted.delete(oldest);
+    }
     this.close(e, true);
     return out;
+  }
+
+  /** If `toolCallId` was aborted by barge-in before its paired `tools/call` arrived, consume and return the shown text. */
+  consumeInterrupted(toolCallId: string): string | null {
+    const text = this.interrupted.get(toolCallId);
+    if (text === undefined) return null;
+    this.interrupted.delete(toolCallId);
+    return text;
   }
 
   /** Stop every stream on disconnect, travel, leave, or grant revocation. */
   stop(reason: "abort" | "silent" = "abort"): void {
     for (const e of this.entries.values()) this.close(e, reason === "abort");
     this.entries.clear();
+    this.interrupted.clear();
   }
 }

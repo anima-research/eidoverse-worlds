@@ -399,6 +399,8 @@ export class WorldAgent {
     this.onEvent?.(ev);
   });
   activityRadiusM = ACTIVITY_RADIUS_M;
+  /** Whether facing/talk-at wakes this agent without an explicit mention (published as `talkAt: false` on pose when off). */
+  talkAt = true;
   worldInfo: Record<string, unknown> = {};
   speechState: any = null;
   earmuffsRadius: number | null = null;
@@ -429,7 +431,7 @@ export class WorldAgent {
   actorId: string | null = null;
   readonly chatCache: ChatCache | null;
 
-  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
+  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
     this.tickEveryMs = opts.tickEveryMs ?? TICK_MS;
     this.resolveRelative = opts.resolveRelative ?? true;
     this.chatCache = opts.chatCache ?? null;
@@ -437,6 +439,7 @@ export class WorldAgent {
     this.name = opts.name ?? process.env.AGENT_NAME ?? "claude";
     this.displayName = opts.displayName ?? process.env.AGENT_DISPLAY_NAME ?? "";
     this.dropMentionQualifiers = opts.dropMentionQualifiers ?? true;
+    this.talkAt = opts.talkAt ?? true;
     this.world = opts.world ?? process.env.WORLD_NAME ?? "commons";
     this.avatar = opts.avatar ?? process.env.AGENT_AVATAR ?? DEFAULT_BODY;
     this.agentToken = opts.agentToken ?? process.env.AGENT_TOKEN ?? "";
@@ -1472,6 +1475,7 @@ export class WorldAgent {
         ...(this.pendingAnim ? { anim: this.pendingAnim } : {}),
         ...(this.reaches.size ? { reach: Object.fromEntries(this.reaches) } : {}),
         ...(this.myOccupancy ? { seat: this.myOccupancy } : {}),
+        ...(this.talkAt ? {} : { talkAt: false }),
       },
     }));
     this.pendingAnim = null;
@@ -2669,6 +2673,11 @@ export class WorldAgent {
   readonly senses = new AgentSenses(this);
   setActivity(opts: { pulseSec?: number; radiusM?: number }) { return this.senses.setActivity(opts); }
   getActivity() { return this.senses.getActivity(); }
+  setTalkAt(on: boolean) {
+    this.talkAt = !!on;
+    if (this.joined && this.ws?.readyState === 1) this.sendPoseNow();
+    return this.talkAt;
+  }
   private notePose(...a: Parameters<AgentSenses["notePose"]>) { return this.senses.notePose(...a); }
   setEarmuffs(radius: number | null) {
     this.earmuffsRadius = clampEarmuffs(radius);

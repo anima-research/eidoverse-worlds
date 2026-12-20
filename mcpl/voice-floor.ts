@@ -13,6 +13,7 @@
  *     queues it so it ALSO rides on the agent's next MCPL `tools/call` result.
  */
 import type { StreamBody } from "./stream-relay.ts";
+import { graphemeList } from "../shared/text.js";
 
 export interface QueuedUtterance {
   utt: number;
@@ -36,7 +37,9 @@ const MAX_PROGRESS_CHARS = MAX_NOTICE_CHARS * 2;
 const MAX_PENDING_NOTICES = 4;
 
 /** Strip control chars/line separators and replace single quotes with typographic apostrophe so listener-heard
- *  text stays strictly inside its single-quoted prose span and can never break out as protocol rows. */
+ *  text stays strictly inside its single-quoted prose span and can never break out as protocol rows.
+ *  Uses grapheme boundaries (never splitting emoji/surrogate pairs) and keeps the TAIL on long lines
+ *  so the agent sees where the interruption actually landed. */
 export function quoteHeard(text: string): string {
   const clean = String(text ?? "")
     .replace(/[\x00-\x1f\x7f\u2028\u2029]+/g, " ")
@@ -44,8 +47,9 @@ export function quoteHeard(text: string): string {
     .replace(/\s+/g, " ")
     .trim();
   if (!clean) return "(before anything aired)";
-  if (clean.length <= MAX_NOTICE_CHARS) return clean;
-  return `${clean.slice(0, MAX_NOTICE_CHARS - 1).trimEnd()}…`;
+  const gs = graphemeList(clean);
+  if (gs.length <= MAX_NOTICE_CHARS) return clean;
+  return `…${gs.slice(-(MAX_NOTICE_CHARS - 1)).join("").trimStart()}`;
 }
 
 export class VoiceFloor {
@@ -82,7 +86,10 @@ export class VoiceFloor {
   /** Sidecar reported partial spoken text for an airing utterance (`{ type: "progress", utt, heard }`). */
   noteProgress(utt: number, heard: string): void {
     const entry = this.queue.find((q) => q.utt === utt);
-    if (entry && typeof heard === "string") entry.heardText = heard.slice(0, MAX_PROGRESS_CHARS);
+    if (entry && typeof heard === "string") {
+      const gs = graphemeList(heard);
+      entry.heardText = gs.length <= MAX_PROGRESS_CHARS ? heard : gs.slice(-MAX_PROGRESS_CHARS).join("");
+    }
   }
 
   /** Sidecar finished airing an utterance (`aired` by seq or `done` by utt). */
@@ -106,6 +113,7 @@ export class VoiceFloor {
 
     const utt = head ? head.utt : streaming!.utt;
     const flushed = this.queue.length;
+    const hasConfirmedProgress = head ? !!head.heardText.trim() : true;
     const rawHeard = head
       ? (head.heardText.trim() ? head.heardText : head.text)
       : streaming!.text;
@@ -121,7 +129,12 @@ export class VoiceFloor {
       this.getBody()?.caption("", utt, "aborted");
     }
 
-    const notice = `you were interrupted after: '${heard}'`;
+    const verb = hasConfirmedProgress ? "after" : "while saying";
+    const extraQueued = Math.max(0, flushed - 1);
+    const tail = extraQueued > 0
+      ? ` (${extraQueued} more queued line${extraQueued === 1 ? "" : "s"} not spoken)`
+      : "";
+    const notice = `you were interrupted ${verb}: '${heard}'${tail}`;
     this.pendingToolNotices.push(notice);
     while (this.pendingToolNotices.length > MAX_PENDING_NOTICES) this.pendingToolNotices.shift();
     return { utt, by, heard, flushed, notice };

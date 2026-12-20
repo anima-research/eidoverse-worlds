@@ -28,7 +28,7 @@ import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
 import { StreamRelay } from "./stream-relay.ts";
-import { VoiceFloor } from "./voice-floor.ts";
+import { VoiceFloor, quoteHeard } from "./voice-floor.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
 import { resolveCaller, queryTokenOf } from "../server/caller.ts";
@@ -46,7 +46,7 @@ const ts = () => new Date().toISOString().slice(11, 19);
 const TOKENS_PATH = process.env.MCPL_TOKENS ?? fileURLToPath(new URL("./tokens.json", import.meta.url));
 const TOKENS_EXAMPLE_PATH = process.env.MCPL_TOKENS_EXAMPLE ?? fileURLToPath(new URL("./tokens.example.json", import.meta.url));
 
-type Auth = TokenAuth & { dropMentionQualifiers?: boolean };
+type Auth = TokenAuth & { dropMentionQualifiers?: boolean; talkAt?: boolean; interruptible?: boolean };
 function readTokens(): Record<string, Auth> {
   return readTokenRegistry(TOKENS_PATH, TOKENS_EXAMPLE_PATH);
 }
@@ -62,8 +62,8 @@ const _state: Record<string, unknown> = (() => {
 })();
 const lastSeenSeq: Record<string, number> = (_state.__seq as Record<string, number>) ?? {};
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
-const activityCfg: Record<string, { pulseSec?: number; radiusM?: number }> =
-  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number }>) ?? {};
+const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; interruptible?: boolean }> =
+  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; interruptible?: boolean }>) ?? {};
 const lastWorld: Record<string, { world: string; home: string }> =
   (_state.__world as Record<string, { world: string; home: string }>) ?? {};
 function rememberWorld(id: string, world: string, home: string) {
@@ -187,11 +187,22 @@ class Session {
     this.agent.setHostStalled(stalled);
   }
 
+  private applySavedPrefs(ag: WorldAgent) {
+    const saved = activityCfg[this.auth.id];
+    if (saved) ag.setActivity(saved);
+    const talkAt = saved?.talkAt ?? this.auth.talkAt ?? true;
+    const interruptible = saved?.interruptible ?? this.auth.interruptible ?? true;
+    ag.setTalkAt(talkAt);
+    this.voiceFloor.interruptible = interruptible;
+  }
+
   private createAgent(world: string): WorldAgent {
+    const saved = activityCfg[this.auth.id];
     const a = new WorldAgent({
       name: this.auth.id,
       displayName: this.auth.name,
       dropMentionQualifiers: this.auth.dropMentionQualifiers ?? true,
+      talkAt: saved?.talkAt ?? this.auth.talkAt ?? true,
       world,
       avatar: chosenAvatar[this.auth.id] ?? this.auth.avatar,
       url: process.env.WORLD_URL ?? DEFAULT_WORLD_URL,
@@ -417,7 +428,7 @@ class Session {
     const old = this.agent;
     const next = this.createAgent(w);
     this.wireAgentCallbacks(next);
-    if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    this.applySavedPrefs(next);
     if (old.earmuffsRadius != null) next.setEarmuffs(old.earmuffsRadius);
     // detach BEFORE close: frames already queued can fire the old body's onmessage after close() returns, and the
     // shared closures would attribute a late say to the new world's channel
@@ -824,7 +835,7 @@ class Session {
       return;
     }
     const next = this.createAgent(wname);
-    if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    this.applySavedPrefs(next);
     if (this.agent?.earmuffsRadius != null) next.setEarmuffs(this.agent.earmuffsRadius);
     this.wireAgentCallbacks(next);
     try {
@@ -893,7 +904,7 @@ class Session {
       return;
     }
     this.auth = { ...chkHs.auth, world: this.agent.world };
-    if (activityCfg[this.auth.id]) this.agent.setActivity(activityCfg[this.auth.id]);
+    this.applySavedPrefs(this.agent);
     this.wireAgentCallbacks(this.agent);
     if (this.initialWait) {
       this.beginWaiting(this.initialWait.why);
@@ -945,6 +956,15 @@ class Session {
               const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : null;
               const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
               const toolArgs = (params.arguments ?? {}) as Record<string, any>;
+              const interruptedText = toolCallId ? this.stream.consumeInterrupted(toolCallId) : null;
+              if (interruptedText !== null) {
+                const floorNotices = this.voiceFloor.takeToolNotices();
+                const why = floorNotices.length
+                  ? floorNotices.join("\n")
+                  : `you were interrupted after: '${quoteHeard(interruptedText)}'`;
+                this.conn.sendResponse(req.id, { content: [{ type: "text", text: `not said — ${why}` }] });
+                break;
+              }
               const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
               if (toolName === "say" && streamUtt != null && typeof toolArgs.text === "string") {
                 this.pendingSpeakUtt = { utt: streamUtt, text: cutSpeech(toolArgs.text) };
@@ -1164,7 +1184,15 @@ class Session {
       heldActivity: this.heldActivity,
       cursor: this,
       rememberAvatar: (path) => { chosenAvatar[this.auth.id] = path; persistState(); },
-      rememberActivity: (cfg) => { activityCfg[this.auth.id] = cfg; persistState(); },
+      rememberActivity: (cfg) => { activityCfg[this.auth.id] = { ...activityCfg[this.auth.id], ...cfg }; persistState(); },
+      floorPrefs: {
+        get: () => ({ talkAt: this.agent.talkAt, interruptible: this.voiceFloor.interruptible }),
+        set: (p) => {
+          if (typeof p.talkAt === "boolean") this.agent.setTalkAt(p.talkAt);
+          if (typeof p.interruptible === "boolean") this.voiceFloor.interruptible = p.interruptible;
+          return { talkAt: this.agent.talkAt, interruptible: this.voiceFloor.interruptible };
+        },
+      },
       travel: (world) => this.travelTool(world),
       leave: () => this.leaveTool(),
       laneLine: () => this.laneLine(),

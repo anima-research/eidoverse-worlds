@@ -433,7 +433,8 @@ try {
     await until("otherbot positioned near [1.2, 2.0]", () => all.some((m) => m.type === "frame" && m.poses?.otherbot?.p && Math.hypot(m.poses.otherbot.p[0] - 1.2, m.poses.otherbot.p[2] - 2.0) < 0.3), { ms: 8000 });
 
     let wReqId = 500;
-    const wSay = (text: string) => watcher.send(JSON.stringify({ type: "request", id: `w${++wReqId}`, verb: "say", args: { text } }));
+    const wSay = (text: string, extra: Record<string, unknown> = {}) =>
+      watcher.send(JSON.stringify({ type: "request", id: `w${++wReqId}`, verb: "say", args: { text, ...extra } }));
 
     // 1) Facing away (yaw = Math.PI -> -Z): neither agent gets chat:addressed
     watcher.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: Math.PI, speed: 0, clip: "idle" } }));
@@ -459,7 +460,55 @@ try {
       && !!hitB && !hitB.tags?.includes("chat:addressed") && hitB.metadata?.mentioned !== true,
       JSON.stringify({ hitA, hitB }));
 
-    // 3) Live AU1 + cough + self-echo + barge-in stop:
+    // 2b) Explicit mention (`to: claude`) with emoji-only "👍" STILL reaches claude as chat:mention + chat:addressed
+    const incEmoji = incoming.length;
+    wSay("👍", { to: "claude" });
+    const emojiMsg = await until("claude receives to:claude emoji mention", () => incoming.slice(incEmoji).find((m) => m.content?.[0]?.text?.includes("👍")), { ms: 4000 });
+    check("explicit `to: claude` with emoji-only '👍' still reaches agent as chat:mention + chat:addressed",
+      !!emojiMsg && emojiMsg.tags?.includes("chat:mention") && emojiMsg.tags?.includes("chat:addressed") && emojiMsg.metadata?.mentioned === true,
+      JSON.stringify(emojiMsg));
+
+    // 2c) Off-switch (`activity { talk_at: false }`): publishes talkAt:false on pose so claude does NOT swallow the cone for otherbot
+    const offId = nextId++;
+    rpc({ jsonrpc: "2.0", id: offId, method: "tools/call", params: { name: "activity", arguments: { talk_at: false } } });
+    await until("claude set talk_at=false", () => responses.has(offId), { ms: 4000 });
+    await until("claude talkAt:false relayed on pose", () => {
+      for (let i = all.length - 1; i >= 0; i--) if (all[i].type === "frame" && all[i].poses?.claude) return all[i].poses.claude.talkAt === false;
+      return false;
+    }, { ms: 3000 });
+    const incOffA = incoming.length, incOffB = incoming2.length;
+    wSay("Who is listening in front of me?");
+    const offHitA = await until("claude hears line while talk_at=false", () => incoming.slice(incOffA).find((m) => m.content?.[0]?.text?.includes("Who is listening")), { ms: 4000 });
+    const offHitB = await until("otherbot wakes when claude has talk_at=false", () => incoming2.slice(incOffB).find((m) => m.content?.[0]?.text?.includes("Who is listening")), { ms: 4000 });
+    check("activity { talk_at: false } publishes talkAt:false so opted-out agent stays ambient and otherbot wins the cone",
+      !!offHitA && !offHitA.tags?.includes("chat:addressed") && !!offHitB && offHitB.tags?.includes("chat:addressed") && offHitB.metadata?.addressedBy === "talk-at",
+      JSON.stringify({ offHitA, offHitB }));
+    const onId = nextId++;
+    rpc({ jsonrpc: "2.0", id: onId, method: "tools/call", params: { name: "activity", arguments: { talk_at: true } } });
+    await until("claude restored talk_at=true", () => responses.has(onId), { ms: 4000 });
+
+    // 2d) Live mid-sentence streaming interruption MUST suppress the paired tools/call (never post or speak the aborted line!)
+    const midCapFrom = all.length, midLogFrom = all.length, midMfFrom = mediaFrames.length;
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-barge-1", name: "say", argument: "text", index: 0, delta: "Let me tell you", arguments: {} } });
+    await until("watcher sees mid-sentence streaming caption", () =>
+      all.slice(midCapFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Let me tell you"), { ms: 3000 });
+    const incMidInt = incoming.length;
+    wSay("Wait, stop a second please.");
+    await until("claude gets mid-sentence interruption notice", () => incoming.slice(incMidInt).find((m) => m.metadata?.interrupted === true), { ms: 4000 });
+    const bargeCallId = nextId++;
+    rpc({ jsonrpc: "2.0", id: bargeCallId, method: "tools/call",
+      params: { name: "say", arguments: { text: "Let me tell you the whole unstopped line." }, _meta: { "mcpl/toolCallId": "tc-barge-1" } } });
+    const bargeRes = await until("suppressed say tools/call answered", () => responses.get(bargeCallId), { ms: 4000 });
+    await pause("confirm suppressed say wrote zero durable log and zero media speak", 150);
+    const bargeText = (bargeRes?.result?.content ?? []).map((c: any) => c.text).join("\n");
+    const leakedDurable = saysIn(all.slice(midLogFrom)).some((s) => /whole unstopped line/.test(s.text));
+    const leakedSpeak = mediaFrames.slice(midMfFrom).some((f) => f.type === "speak" && /whole unstopped line/.test(String(f.text ?? "")));
+    check("mid-sentence barge-in suppresses paired say tools/call: zero durable log, zero media speak, reports not said",
+      /not said/i.test(bargeText) && /Let me tell you/.test(bargeText) && !leakedDurable && !leakedSpeak,
+      JSON.stringify({ bargeText, leakedDurable, leakedSpeak }));
+
+    // 3) Live AU1 + cough + voice self-echo + barge-in stop:
     //    claude says a line (turn ends immediately, media sidecar holds speak frame without sending aired yet)
     const mf0 = mediaFrames.length;
     const sayTurnId = nextId++;
@@ -476,9 +525,9 @@ try {
     const coughInterrupted = incoming.slice(incCough).some((m) => m.metadata?.interrupted === true);
     const hushAfterCough = mediaFrames.filter((f) => f.type === "hush").length;
 
-    // Self-echo text does NOT trigger hush or interruption notice
+    // Spoken/STT self-echo text does NOT trigger hush or interruption notice
     const incEcho = incoming.length;
-    wSay("This long answer is still airing after my turn ended.");
+    wSay("This long answer is still airing after my turn ended.", { spoken: true, utt: 99 });
     await until("claude saw echoed text", () => incoming.slice(incEcho).some((m) => m.content?.[0]?.text?.includes("still airing after my turn ended")), { ms: 4000 });
     const echoInterrupted = incoming.slice(incEcho).some((m) => m.metadata?.interrupted === true);
     const hushAfterEcho = mediaFrames.filter((f) => f.type === "hush").length;
