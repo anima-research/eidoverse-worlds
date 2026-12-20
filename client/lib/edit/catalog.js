@@ -25,33 +25,20 @@ const STARTER = [
 export const starterModels = () => STARTER.map(([name, path]) => ({ name, path }));
 
 export function initPalette() {
-  makeSection('🧱 build', async (body) => { if (!body.dataset.init) await paintBuild(body); },
-    { id: 'build' });
-  makeSection('🧍 avatar', paintAvatars, { id: 'avatar' });
-  makeSection('🌿 ground', paintGround, { id: 'ground' });
-  makeSection('☀ sky', paintSky, { id: 'sky' });
+  makeSection('🧱 Props', async (body) => { if (!body.dataset.init) await paintBuild(body); },
+    { id: 'build', keywords: ['props', 'build', 'catalog'] });
+  makeSection('🧍 Avatar', paintAvatars, { id: 'avatar' });
+  makeSection('🌿 Ground', paintGround, { id: 'ground' });
+  makeSection('☀ Sky', paintSky, { id: 'sky' });
 }
 
 async function paintBuild(body) {
   body.dataset.init = '1';
   body.innerHTML = '';
 
-  const prim = document.createElement('button');
-  prim.textContent = '💡 add light';
-  prim.title = 'place a light source';
-  prim.onclick = () => holdGhost('@light', 'light');
-  body.appendChild(prim);
-  for (const shape of ['box', 'sphere', 'cylinder', 'plane', 'capsule']) {
-    const b = document.createElement('button');
-    b.textContent = `▢ add ${shape}`;
-    b.title = `place a ${shape}: a parametric body with no model`;
-    b.onclick = () => holdGhost(`@mesh:${shape}`, shape);
-    body.appendChild(b);
-  }
-
   const search = document.createElement('input');
   search.type = 'search';
-  search.placeholder = 'search the library…';
+  search.placeholder = 'Search the library…';
   search.addEventListener('keydown', (e) => e.stopPropagation());
   body.appendChild(search);
 
@@ -159,7 +146,7 @@ async function paintBuild(body) {
       optBadge(card, it.opt, it.perf, it.perfOriginal, it.path, it.rebuildable, (it.path?.split('/').pop() ?? it.name).replace(/\.glb$/i, '').replace(/_/g, ' '));
       grid.appendChild(card);
     }
-    if (!items.length) grid.innerHTML = '<div style="color:var(--dim);font-size:11px">nothing matched</div>';
+    if (!items.length) grid.innerHTML = '<div style="color:var(--dim);font-size:11px">Nothing matched</div>';
   };
 
   const starter = () => STARTER.map(([name, path]) =>

@@ -205,18 +205,25 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   const GN = await import('../../client/lib/ui/graphics-notice.js').catch(() => null);
   ok('N0 the graphics notice is decided by a pure function (graphicsNotice)', typeof GN?.graphicsNotice === 'function');
   if (GN) {
-    const budget = { kb: 500, source: 'world', defaultKB: 256, worldKB: 500, refused: 1, sky: 1, plainKB: 500, skyKB: 500 };
-    const skyMsg = 'Clouds are off on this visit.';
-    const notice = (off) => GN.graphicsNotice({ budget, skyMsg, dismissed: new Set(off), owner: false });
-    const both = notice([]), noLimit = notice(['shader-limit']), noSky = notice(['sky']), none = notice(['sky', 'shader-limit']);
-    ok('N1 a raised world with a refused sky: one chip with both, and its "don\'t show again" covers both topics',
-      both && both.body.includes(skyMsg) && /raised its shader limit to 500 KB/.test(both.body) && JSON.stringify(both.dismissAs) === '["sky","shader-limit"]', both);
-    ok('N2 the shader-limit news dismissed: the sky\'s line still shows', noLimit && noLimit.body.includes(skyMsg) && !/raised/.test(noLimit.body) && noLimit.label === 'sky simplified', noLimit);
-    ok('N3 the sky\'s news dismissed: the shader-limit line still shows', noSky && !noSky.body.includes(skyMsg) && /raised/.test(noSky.body) && noSky.label === 'shader limit raised', noSky);
-    ok('N4 both dismissed: no chip', none === null, none);
-    const page = GN.graphicsNotice({ budget: { ...budget, source: 'param', kb: 50, plainKB: 50, worldKB: null, sky: 0 }, skyMsg: null, dismissed: new Set(), owner: true });
-    ok('N5 under ?shaderkb the refused-shader line names this page\'s limit, and the owner is not told to raise the world\'s',
-      /too big for this page's WebGL limit of 50 KB per shader/.test(page?.body ?? '') && /This page sets its own shader limit with \?shaderkb/.test(page.body) && !/World Settings/.test(page.body), page);
+    ok('N0b empty cuts produce no chip', GN.graphicsNotice({ cuts: [], dismissed: new Set() }) === null);
+    const cuts = [
+      { id: 'sky-clouds', what: 'clouds', why: 'shader over this device’s limit' },
+      { id: 'gov:detail', what: 'shadows and avatar detail', why: 'frame budget' },
+    ];
+    const both = GN.graphicsNotice({ cuts, dismissed: new Set() });
+    ok('N1 multiple cuts produce ONE general "shaders simplified" chip with one plain-language line per cut and no KB internals',
+      both && both.id === 'simplified' && both.label === 'shaders simplified' && both.lines?.length === 2
+        && both.lines[0] === 'clouds — shader over this device’s limit'
+        && both.lines[1] === 'shadows and avatar detail — frame budget'
+        && !/\bKB\b|\?shaderkb/i.test(both.body)
+        && JSON.stringify(both.dismissAs) === '["simplified"]', both);
+    ok('N2 dismissing "simplified" hides the general chip', GN.graphicsNotice({ cuts, dismissed: new Set(['simplified']) }) === null);
+    GN.reportSimplified('test:a', { what: 'clouds', why: 'shader over this device’s limit' });
+    GN.reportSimplified('test:b', { what: 'distant objects', why: 'frame budget' });
+    ok('N3 central registry collects cuts from any producer and clears cleanly',
+      GN.simplifiedCuts().length === 2 && GN.graphicsNotice()?.lines?.length === 2);
+    GN.clearSimplifiedPrefix('test:');
+    ok('N4 clearing all cuts removes the chip', GN.simplifiedCuts().length === 0 && GN.graphicsNotice() === null);
   }
 }
 // The render-path decision table (ported from syncgate-probe's real-client runs, 12-06; the probe keeps the rows only a

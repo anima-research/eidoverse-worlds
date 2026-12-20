@@ -299,7 +299,7 @@ try {
   const x = await ev(async () => {
     const xr = globalThis.EW.renderer.xr;
     document.querySelector('#sec-vr-tab')?.click();
-    const pick = () => [...document.querySelectorAll('#sec-vr select')].find((s) => [...s.options].some((o) => /headset asks/.test(o.textContent)));
+    const pick = () => [...document.querySelectorAll('#sec-vr select')].find((s) => [...s.options].some((o) => /(?:headset asks|runtime default)/i.test(o.textContent)));
     const sel = await globalThis.__byFrame(pick, 10000);
     return { row: sel ? { opts: [...sel.options].map((o) => o.value), value: sel.value } : null, scale: xr.getFramebufferScaleFactor(), asked: window.__layerAsk };
   });

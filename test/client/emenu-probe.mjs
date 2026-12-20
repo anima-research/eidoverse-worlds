@@ -101,12 +101,12 @@ try {
   await pg.mouse.move(900, 420);
   await shot(pg, '01-closed-1280x720.png');
 
-  // THE TOP LEVEL, hanging beside the rail, over the glyphs
+  // THE TOP LEVEL, hanging beside the opening button (#hud), ~4px off the rail's right edge
   await pg.click('#hud');
   await until('the ∃ menu opens', async () => (await state(pg)).menu, { ms: 3000 });
-  const dock = await box(pg, '#dock'), m = await box(pg, '#emenu'), mic = await box(pg, '#micbtn');
-  const want = dock && m && { l: Math.round(Math.max(4, Math.min(1280 - m.w - 4, dock.r))), t: Math.round(Math.max(4, Math.min(720 - m.h - 4, dock.t))) };
-  check('∃ opens the menu beside the rail: at its right edge, level with its top', want && Math.abs(m.l - want.l) <= 1 && Math.abs(m.t - want.t) <= 1, JSON.stringify({ dock, m, want }));
+  const dock = await box(pg, '#dock'), hud = await box(pg, '#hud'), m = await box(pg, '#emenu'), mic = await box(pg, '#micbtn');
+  const want = dock && hud && m && { l: Math.round(Math.max(4, Math.min(1280 - m.w - 4, dock.r + 4))), t: Math.round(Math.max(4, Math.min(720 - m.h - 4, hud.t))) };
+  check('∃ opens the menu beside the opening button: 4px off the rail edge, tops aligned', want && Math.abs(m.l - want.l) <= 1 && Math.abs(m.t - want.t) <= 1, JSON.stringify({ dock, hud, m, want }));
   check('…over the mic/ear glyphs, and on top of them', mic && m.l < mic.r && m.r > mic.l && m.t < mic.b && m.b > mic.t
     && await pg.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#emenu'), [mic.cx, mic.cy]), JSON.stringify({ m, mic }));
   check('…and opening it is not HUD layout mode', !(await state(pg)).arranging);

@@ -20,8 +20,9 @@ export const el = {
 
 const liveToasts = new Map();
 
-export function toast(message, kind = 'info', ttl = kind === 'err' ? 9000 : 5000) {
-  const key = `${kind}:${message}`;
+let toastActionSeq = 0;
+export function toast(message, kind = 'info', ttl = kind === 'err' ? 9000 : 5000, action = null) {
+  const key = action ? `${kind}:${message}:act:${++toastActionSeq}` : `${kind}:${message}`;
   const existing = liveToasts.get(key);
   if (existing) {
     existing.n++;
@@ -37,10 +38,25 @@ export function toast(message, kind = 'info', ttl = kind === 'err' ? 9000 : 5000
   const count = document.createElement('span');
   count.className = 'ctx';
   node.append(body, count);
+  if (action && typeof action.onClick === 'function') {
+    const act = document.createElement('button');
+    act.type = 'button';
+    act.className = 'toast-act';
+    act.textContent = action.label || 'Undo';
+    act.onclick = (e) => {
+      e.stopPropagation();
+      if (act.disabled) return;
+      act.disabled = true;
+      dismiss(key);
+      action.onClick();
+    };
+    node.append(act);
+  }
   node.onclick = () => dismiss(key);
   el.toasts.appendChild(node);
   liveToasts.set(key, { node, count, n: 1, timer: setTimeout(() => dismiss(key), ttl) });
   while (el.toasts.children.length > 5) el.toasts.removeChild(el.toasts.firstChild);
+  return { dismiss: () => dismiss(key) };
 }
 function dismiss(key) {
   const t = liveToasts.get(key);
@@ -275,7 +291,7 @@ let worldFrame = null;
 export function panelFrame() {
   if (!worldFrame) {
     worldFrame = tabbedFrame('world', {
-      title: 'world', x: -10, y: 52, w: 280, h: 320, minW: 200,
+      title: 'World', x: -10, y: 52, w: 280, h: 320, minW: 200,
     });
   }
   return worldFrame;
@@ -285,20 +301,19 @@ let settingsFrameApi = null;
 export function settingsFrame() {
   if (!settingsFrameApi) {
     settingsFrameApi = tabbedFrame('settings', {
-      title: 'settings', x: -10, y: 384, w: 280, h: 280, minW: 210, hidden: true,
+      title: 'Settings', x: -10, y: 384, w: 280, h: 280, minW: 210, hidden: true,
     });
     ensureDockEntry({ id: 'settings', icon: 'gear-six' });
   }
   return settingsFrameApi;
 }
 
-let moderationFrameApi = null, worldSettingsFrameApi = null;
+let worldSettingsFrameApi = null;
 export function moderationFrame() {
-  if (!moderationFrameApi) moderationFrameApi = tabbedFrame('moderation', { title: 'moderation', x: 70, y: 60, w: 360, h: 360, minW: 240, hidden: true });
-  return moderationFrameApi;
+  return worldSettingsFrame();
 }
 export function worldSettingsFrame() {
-  if (!worldSettingsFrameApi) worldSettingsFrameApi = tabbedFrame('world-settings', { title: 'world settings', x: 90, y: 80, w: Math.min(600, innerWidth - 24), h: 440, minW: 260, hidden: true });
+  if (!worldSettingsFrameApi) worldSettingsFrameApi = tabbedFrame('world-settings', { title: 'Manage world', x: 90, y: 80, w: Math.min(600, innerWidth - 24), h: 440, minW: 260, hidden: true });
   return worldSettingsFrameApi;
 }
 const HOSTS = { settings: () => settingsFrame(), moderation: () => moderationFrame(), 'world-settings': () => worldSettingsFrame() };
@@ -307,7 +322,7 @@ const HOSTS = { settings: () => settingsFrame(), moderation: () => moderationFra
  *  The api is the accordion's: `box` (#sec-<id>, the pane, .open while chosen) holds `body`; `head`
  *  is the tab button (#sec-<id>-tab); toggle(true) chooses it, toggle(false) folds the pane away,
  *  toggle() flips. */
-export function makeSection(title, onOpen, { id = '', host: hostName = 'world', keywords = [] } = {}) {
+export function makeSection(title, onOpen, { id = '', host: hostName = 'world', keywords = [], when = undefined } = {}) {
   const hostFrame = (HOSTS[hostName] ?? panelFrame)();
   const box = document.createElement('div');
   box.className = 'sec';
@@ -319,7 +334,7 @@ export function makeSection(title, onOpen, { id = '', host: hostName = 'world', 
   if (id) head.id = `sec-${id}-tab`;
   const m = title.match(/^(\S+)\s+(.*)$/);
   const glyph = m && EMOJI_ICON[m[1].replace(/️/g, '')];
-  if (glyph && hasFill(glyph)) head.innerHTML = `${fsvg(glyph, 15)}<span>${m[2]}</span>`;
+  if (glyph && hasFill(glyph)) head.innerHTML = `${fsvg(glyph, 13)}<span>${m[2]}</span>`;
   else head.textContent = title;
   const label = /^[\p{L}\p{N}]/u.test(title) ? title : title.replace(/^\S+\s+/, '');
   head.title = label;
@@ -364,11 +379,13 @@ export function makeSection(title, onOpen, { id = '', host: hostName = 'world', 
   hostFrame.sections.push(api);
   hostFrame.fitStrip();
   if (!hostFrame._tabQueued) hostFrame._tabQueued = setTimeout(() => { hostFrame._tabQueued = null; hostFrame.ensureTab(); }, 0);
-  let actionId = `section:${hostName}:${label}`;
-  for (let n = 2; getAction(actionId); n++) actionId = `section:${hostName}:${label}#${n}`;
+  const actionKey = label.toLowerCase();
+  let actionId = `section:${hostName}:${actionKey}`;
+  for (let n = 2; getAction(actionId); n++) actionId = `section:${hostName}:${actionKey}#${n}`;
   const unregisterSelf = registerAction({
     id: actionId, title: label, group: hostName, keywords: [hostName, ...keywords],
     icon: glyph ?? undefined, detail: `open the ${label} tab`,
+    ...(when ? { when } : {}),
     run: () => api.toggle(true).catch((e) => report(title, e)),
   });
   return api;
@@ -376,7 +393,7 @@ export function makeSection(title, onOpen, { id = '', host: hostName = 'world', 
 
 /** Fold every open pane away (placing a ghost wants the view): the strips stay, no tab chosen. */
 export function collapseAll() {
-  for (const f of [worldFrame, settingsFrameApi, moderationFrameApi, worldSettingsFrameApi]) {
+  for (const f of [worldFrame, settingsFrameApi, worldSettingsFrameApi]) {
     if (f?._tabQueued) { clearTimeout(f._tabQueued); f._tabQueued = null; }
     for (const x of f?.sections ?? []) if (x.isOpen) x.toggle(false);
   }

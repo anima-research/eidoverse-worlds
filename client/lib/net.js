@@ -285,7 +285,7 @@ function onLog(msg) {
   const r = replica.ingest(msg.entries ?? [], msg.from ?? -1, msg.names, msg.after, msg.speech);
   if (r.resync) { console.warn(`[replica] can't continue this client's cut (${r.why}): asking for a fresh snapshot`); rejoin(); return; }
   for (const x of r.says) {
-    const e = { seq: x.seq * 1000, ts: x.ts, actor: x.actor, verb: 'say', args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(x.loudness !== undefined ? { loudness: x.loudness } : {}), ...(x.distance !== undefined ? { distance: x.distance } : {}) } };
+    const e = { seq: x.seq, ts: x.ts, actor: x.actor, verb: 'say', args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(x.loudness !== undefined ? { loudness: x.loudness } : {}), ...(x.distance !== undefined ? { distance: x.distance } : {}) } };
     hear(shadowState.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });
     if (e.seq > lastSeq) { lastSeq = e.seq; bus.emit('live-entry', e); noteSpeaking(e.actor); }
   }
@@ -981,13 +981,20 @@ async function onSnapshot(msg) {
   for (const id of [...remotes.keys()]) if (!present.has(id)) teardownParticipant(id);
 
   identities.clear(); guests.clear(); if (msg.actor) net.you = msg.actor;
+  // Snapshot occupancy synchronously BEFORE ensureRemote() resolves asynchronously, so arrival spawn spread sees
+  // everyone already in the world (and simultaneous pose-less joiners get distinct burst slots).
+  const snapById = new Map();
+  let snapArrivingSlot = 0;
   for (const p of msg.present) {
     if (p.actorId) identities.set(p.id, p.actorId);
     if (p.guest) guests.add(p.id);
+    if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) snapById.set(p.id, p.pose.p);
+    else snapArrivingSlot++;
     ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, presence: p.pose?.presence, authority: true })
       .then(() => { if (p.pose) pushPose(p.id, p.pose); })
       .catch((e) => report(`present ${p.id}`, e));
   }
+  net.arrivalSpread = { byId: snapById, arrivingSlot: snapArrivingSlot };
 
   if (!replica.adopt(msg)) {
     report('snapshot', new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this page reads another`));

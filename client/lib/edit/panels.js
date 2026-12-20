@@ -249,24 +249,24 @@ function readOnlyHierarchyFields() {
 /** Read-only details panel: reads EXCLUSIVELY from server `look` reply (name, short handle, description, and
  *  visible interaction words only — no transforms, no components, no history, no edit controls). */
 function readOnlyInspectorFields(id = sceneSelected()) {
-  if (!id) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a visible thing or pick one from the list' }];
+  if (!id) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a visible thing or pick one from the list', cls: 'sp-wrap' }];
   if (wantSee() && !seeState.loaded && !seeState.loading && !seeState.error) refreshSeeList();
   const item = seeState.byId.get(id) ?? null;
-  if (!item) return [{ t: 'info', label: 'selection', value: 'not visible' }];
+  if (!item) return [{ t: 'info', label: 'selection', value: 'not visible', cls: 'sp-wrap' }];
   const handle = seeHandle(item.id);
   const f = [
-    { t: 'info', label: '', vrLabel: 'name', value: String(item.name ?? item.id), bar: true, cls: 'sp-title' },
+    { t: 'info', label: '', vrLabel: 'name', value: String(item.name ?? item.id), bar: true, cls: 'sp-title sp-title-ro' },
     { t: 'btn', k: 'copyid', label: `#${handle}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
       hint: `#${handle} is a short form of its id (${item.id}). Click to copy the full id.` },
   ];
-  if (item.description) f.push({ t: 'info', label: 'description', value: String(item.description) });
-  if (Array.isArray(item.can) && item.can.length) f.push({ t: 'info', label: 'can', value: item.can.join(', ') });
-  if (Array.isArray(item.state) && item.state.length) f.push({ t: 'info', label: 'state', value: item.state.join(', ') });
-  if (Array.isArray(item.actions) && item.actions.length) f.push({ t: 'info', label: 'actions', value: item.actions.join(', ') });
-  if (Array.isArray(item.sockets) && item.sockets.length) f.push({ t: 'info', label: 'spots', value: item.sockets.map((s) => `${s.name} (${s.as})`).join(', ') });
-  if (item.grab) f.push({ t: 'info', label: 'grab', value: typeof item.grab === 'string' ? item.grab : 'grabbable' });
-  if (Array.isArray(item.says) && item.says.length) f.push({ t: 'info', label: 'says', value: item.says.join(' · ') });
-  if (Array.isArray(item.notForYou) && item.notForYou.length) f.push({ t: 'info', label: 'restricted', value: item.notForYou.map((x) => `${x.action}: ${x.why}`).join('; ') });
+  if (item.description) f.push({ t: 'info', label: 'description', value: String(item.description), cls: 'sp-wrap' });
+  if (Array.isArray(item.can) && item.can.length) f.push({ t: 'info', label: 'can', value: item.can.join(', '), cls: 'sp-wrap' });
+  if (Array.isArray(item.state) && item.state.length) f.push({ t: 'info', label: 'state', value: item.state.join(', '), cls: 'sp-wrap' });
+  if (Array.isArray(item.actions) && item.actions.length) f.push({ t: 'info', label: 'actions', value: item.actions.join(', '), cls: 'sp-wrap' });
+  if (Array.isArray(item.sockets) && item.sockets.length) f.push({ t: 'info', label: 'spots', value: item.sockets.map((s) => `${s.name} (${s.as})`).join(', '), cls: 'sp-wrap' });
+  if (item.grab) f.push({ t: 'info', label: 'grab', value: typeof item.grab === 'string' ? item.grab : 'grabbable', cls: 'sp-wrap' });
+  if (Array.isArray(item.says) && item.says.length) f.push({ t: 'info', label: 'says', value: item.says.join(' · '), cls: 'sp-wrap' });
+  if (Array.isArray(item.notForYou) && item.notForYou.length) f.push({ t: 'info', label: 'restricted', value: item.notForYou.map((x) => `${x.action}: ${x.why}`).join('; '), cls: 'sp-wrap' });
   return f;
 }
 
@@ -587,7 +587,8 @@ function pushCards(f, schema, id, opts = {}) {
     const prov = sec.present !== false ? touchLine(touched[wireOf(sec)]) : null;
     const acts = sec.removable && sec.key ? [{ k: `ed:remove.${sec.key}`, icon: 'x', title: `remove ${sec.title}`, danger: true }] : [];
     const dot = sec.trusted ? 'trusted' : sec.draft ? 'draft' : (sec.key && String(sec.key).includes('/') ? 'foreign' : null);
-    f.push({ t: 'group', k: key, actions: acts, ...(dot ? { dot } : {}), label: `${sec.title}${locked && sec.type === 'Transform' ? ' 🔒' : ''}${sec.present === false ? (sec.type === 'Parent' ? ' · none' : ' · default') : ''}`, ...(away && sec.type === 'Transform' ? away : {}), hint: `${prov ? `${prov}\n` : ''}${sec.summary} — ${sec.category} · engine record ${(sec.hash ?? 'draft').slice(0, 12)}${sec.status ? ` · ${sec.status}${sec.status === 'trial' ? ' (its shape may change during the alpha)' : ''}` : ''}${sec.part ? ` · part: ${sec.part}` : ''}`, open: isOpen(id, key), ...(prov ? { prov } : {}) });
+    const isCard = sec.type !== 'Transform';
+    f.push({ t: 'group', k: key, ...(isCard ? { card: true } : {}), actions: acts, ...(dot ? { dot } : {}), label: `${sec.title}${locked && sec.type === 'Transform' ? ' 🔒' : ''}${sec.present === false ? (sec.type === 'Parent' ? ' · none' : ' · default') : ''}`, ...(away && sec.type === 'Transform' ? away : {}), hint: `${prov ? `${prov}\n` : ''}${sec.summary} — ${sec.category} · engine record ${(sec.hash ?? 'draft').slice(0, 12)}${sec.status ? ` · ${sec.status}${sec.status === 'trial' ? ' (its shape may change during the alpha)' : ''}` : ''}${sec.part ? ` · part: ${sec.part}` : ''}`, open: isOpen(id, key), ...(prov ? { prov } : {}) });
     for (const [label, value] of sec.info ?? []) f.push({ t: 'info', label, value });
     const quat = [];
     for (const addr of sec.fields) {
@@ -727,7 +728,7 @@ function inspectorFields() {
       hint: mayScript() ? 'write a script that runs when someone uses this, or on a timer' : 'making scripts needs the scripts switch (the owner gives it)' }); }
     pushCards(f, schema, id, { locked, afterTransform: adds, away });
     const lc = lastChange(id);   // unfold: on a thing whose only card is Transform, the folded Add Component group comes right before it
-    if (lc) f.push({ t: 'btn', k: 'history', unfold: true, label: `last change: ${lc} — History ›`, hint: 'the most recent change to this thing, from the world log. History lists them all, newest first; each card\'s tooltip says who last set it' });
+    if (lc) f.push({ t: 'btn', k: 'history', unfold: true, cls: 'sp-history', label: `Last change: ${lc} — History ›`, hint: 'the most recent change to this thing, from the world log. History lists them all, newest first; each card\'s tooltip says who last set it' });
   } else {
   f.push({ t: 'group', k: 'channels', label: `Channels${locked ? ' 🔒' : ''}${obj.userData.mountedTo ? ' (mounted)' : ''}`, open: isOpen(id, 'channels') });
   for (const c of channels(schema)) {
@@ -754,7 +755,7 @@ function inspectorFields() {
 
   const mine = behaviors.filter((b) => b.attach === id);
   const scriptsUp = !!schema.sections && id !== WORLD_ID;
-  if (mine.length || (id !== WORLD_ID && !scriptsUp)) f.push({ t: 'group', k: 'behaviors', label: mine.length ? `Scripts (${mine.length})` : 'Scripts', open: isOpen(id, 'behaviors') });
+  if (mine.length || (id !== WORLD_ID && !scriptsUp)) f.push({ t: 'group', k: 'behaviors', card: true, label: mine.length ? `Scripts (${mine.length})` : 'Scripts', open: isOpen(id, 'behaviors') });
   if (mine.length) f.push({ t: 'list', k: 'scripts', rows: mine.map((b) => ({ id: b.id, label: `${running(b) ? '▶' : '⏸'} ${b.id}`, sub: `${b.timers ? `${b.timers}⏲ ` : ''}${b.status ?? ''}`, actions: [{ k: 'unbind', label: 'remove', danger: true }] })) });
   if (id !== WORLD_ID && !scriptsUp) f.push({ t: 'btn', k: 'newscript', label: 'new script…', icon: 'scrollText', deskOnly: true, disabled: !mayScript(),
     hint: mayScript() ? 'write a script that runs when someone uses this, or on a timer' : 'making scripts needs the scripts switch (the owner gives it)' });

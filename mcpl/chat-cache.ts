@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { writePrivate } from "../server/fsutil.ts";
 
 export type CachedSay = { seq: number; ts: number; who: string; text: string };
+const CACHE_VERSION = 2;
 
 const MAX_PER_WORLD = 2000;
 const FLUSH_DEBOUNCE_MS = 100;
@@ -99,14 +100,17 @@ export class ChatCache {
         if (!r || typeof r.w !== "string" || !r.w) { badLines++; continue; }
         if (typeof r.seq !== "number" || !Number.isSafeInteger(r.seq) || r.seq < 0) { badLines++; continue; }
         if (typeof r.who !== "string" || !r.who || r.who === "*") { badLines++; continue; }
+        const legacy = r.v !== CACHE_VERSION;
+        const seq = legacy ? Math.floor(r.seq / 1000) : r.seq;
+        if (legacy) st.needsRewrite = true;
         let s = seen.get(r.w);
         if (!s) seen.set(r.w, (s = new Set()));
-        if (s.has(r.seq)) continue;
-        s.add(r.seq);
+        if (s.has(seq)) continue;
+        s.add(seq);
         let list = st.worlds.get(r.w);
         if (!list) st.worlds.set(r.w, (list = []));
         list.push({
-          seq: r.seq,
+          seq,
           ts: typeof r.ts === "number" && Number.isFinite(r.ts) ? r.ts : 0,
           who: r.who,
           text: String(r.text ?? ""),
@@ -122,6 +126,7 @@ export class ChatCache {
           st.needsRewrite = true;
         }
       }
+      if (st.needsRewrite && this.dirPath) this.flushActorSync(actorId, st);
     } catch (e) {
       console.warn(`[mcpl] chat-cache ${file} unreadable; starting empty:`, (e as Error).message);
     }
@@ -163,7 +168,7 @@ export class ChatCache {
     }
 
     if (this.dirPath) {
-      st.pending.push(JSON.stringify({ w: worldId, seq: clean.seq, ts: clean.ts, who: clean.who, text: clean.text }) + "\n");
+      st.pending.push(JSON.stringify({ v: CACHE_VERSION, w: worldId, seq: clean.seq, ts: clean.ts, who: clean.who, text: clean.text }) + "\n");
       const totalKept = [...st.worlds.values()].reduce((a, b) => a + b.length, 0);
       if (st.diskLines + st.pending.length > Math.max(this.maxPerBucket * 2, totalKept * 2)) {
         st.needsRewrite = true;
@@ -246,7 +251,7 @@ export class ChatCache {
     const out: string[] = [];
     for (const [w, rows] of st.worlds) {
       for (const r of rows) {
-        out.push(JSON.stringify({ w, seq: r.seq, ts: r.ts, who: r.who, text: r.text }));
+        out.push(JSON.stringify({ v: CACHE_VERSION, w, seq: r.seq, ts: r.ts, who: r.who, text: r.text }));
       }
     }
     return { text: out.length ? out.join("\n") + "\n" : "", lines: out.length };

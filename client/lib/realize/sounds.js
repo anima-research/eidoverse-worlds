@@ -218,16 +218,18 @@ function pickFile(accept) {
     inp.click();
   });
 }
-async function uploadThenSet(id) {
+export async function pickSound() {
   flashHint(`🔊 ${RIGHTS_WARNING}`, 4000);
-  const file = await pickFile(SOUND_ACCEPT); if (!file) return;
+  const file = await pickFile(SOUND_ACCEPT); if (!file) return null;
   flashHint(`uploading ${file.name}…`);
-  try {
-    const path = await uploadSound(file);
-    const r = commitEdit(id, 'sound.src', path);
-    if (r.errors?.length) flashHint(`🔊 ${r.errors.join(' · ')}`, 6000);
-    else flashHint(`🔊 ${path.split('/').pop()} — playing`, 3000);
-  } catch (err) { toast(`sound upload failed — ${err.message}`, 'warn', 8000); }
+  try { return await uploadSound(file); }
+  catch (err) { toast(`sound upload failed — ${err.message}`, 'warn', 8000); return null; }
+}
+async function uploadThenSet(id) {
+  const path = await pickSound(); if (!path) return;
+  const r = commitEdit(id, 'sound.src', path);
+  if (r.errors?.length) flashHint(`🔊 ${r.errors.join(' · ')}`, 6000);
+  else flashHint(`🔊 ${path.split('/').pop()} — playing`, 3000);
 }
 registerHandler('sound', (id, _obj, k, _v, opts) => { if (k !== 'upload' || opts?.live) return false; uploadThenSet(id); return true; });
 registerHandler('sound', (id, _obj, k, _v, opts) => { if (k !== 'mute' || opts?.live) return false; const m = toggleMineMuted(id); flashHint(m ? '🔇 muted for you (nobody else)' : '🔊 you hear it again', 2500); return true; });

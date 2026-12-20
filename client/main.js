@@ -69,7 +69,7 @@ import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
 import { initXR, updateXR, bindXRSelf, isPresenting } from './lib/xr/xr.js';
 import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, badgeHtml as personBadge } from './lib/ui/people.js';
-import { initRolesPanels, openModeration } from './lib/ui/rolespanels.js';
+import { initRolesPanels, openModeration, mayDebug } from './lib/ui/rolespanels.js';
 import { tickXRMirror } from './lib/xr/xrmirror.js';
 import { ensureXRBodyHook, bindXRBodySelf, xrAvatarYaw, xrLookPitch, xrWire, xrSimActive } from './lib/xr/xrbody.js';
 import { tickXRVignette } from './lib/xr/xrvignette.js';
@@ -174,7 +174,6 @@ initDock([
   { id: 'chat', label: '💬' },
   { id: 'world', label: '🧱' },
   { id: 'actions', label: '👋' },
-  { id: 'debug', label: '🐞' },
   { id: 'settings', label: '⚙️', icon: 'gear-six' },
   {
     id: 'edit', label: '🔧', icon: 'wrench', last: true,
@@ -322,7 +321,13 @@ setRightsHook(() => net.myRights);
 setMeHook(() => getMe());
 
 setBoundsHook(() => replica.st?.entities?.['@world']?.c?.bounds ?? null);
-setRespawnHooks({ fold: () => replica.st ?? null, send: (args) => thingPhysicsRequest('move', args), ask: moveTracked, tracked: trackedPlace });
+setRespawnHooks({
+  fold: () => replica.st ?? null,
+  send: (args) => thingPhysicsRequest('move', args),
+  ask: moveTracked,
+  tracked: trackedPlace,
+  occupied: () => [...remotes.values()].map((r) => r.buf?.[r.buf.length - 1]?.p ?? (r.buf?.length ? r.avatar?.root?.position?.toArray() : null)).filter(Boolean),
+});
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
 setInputAvailable(() => net.joined && !CONFIG.renderer);
@@ -344,7 +349,8 @@ const MAIN_KEYS = [
   { id: 'key:hidehud', title: 'hide the HUD', keywords: ['interface', 'clean', 'photo'], group: 'view', icon: 'eye-slash',
     prevent: true, run: () => document.body.classList.toggle('photo') },
   { id: 'key:screenshot', title: 'save a screenshot', keywords: ['picture', 'capture'], group: 'view', prevent: true, run: () => saveScreenshot() },
-  { id: 'panel:debug', prevent: true, run: () => toggleDebug() },
+  { id: 'panel:debug', title: 'debug panel', group: 'panels', icon: 'bug', detail: 'open / close the panel',
+    keywords: ['debug', 'panel'], when: () => mayDebug(), guard: () => mayDebug(), prevent: true, run: () => toggleDebug() },
   { id: 'key:people', title: 'people here', keywords: ['who', 'present', 'roster', 'us'], group: 'panels', icon: 'users',
     plain: true, guard: () => !isBuilding(), run: () => togglePeopleHere() },   // plain: Ctrl+U is the browser's view-source
   { id: 'body:limp', title: 'go limp / get up', keywords: ['ragdoll', 'fall', 'flop'], group: 'body',
@@ -382,7 +388,18 @@ function people() {
 let hydrated = false, propsWait = false;
 bus.on('hydrated', () => {
   updateWater();
-  if (!restoredPosition) respawnMe(replica.st);
+  if (!restoredPosition) {
+    const snap = net.arrivalSpread ?? { byId: new Map(), arrivingSlot: 0 };
+    // Merge by participant id: keep synchronous snapshot poses for remotes still loading, and prefer live
+    // positions only once a remote has actually received a pose (avoiding pre-pushPose [0,0,0] artifacts).
+    const merged = new Map(snap.byId);
+    for (const [id, r] of remotes.entries()) {
+      const p = r.buf?.[r.buf.length - 1]?.p;
+      if (Array.isArray(p) && p.length === 3) merged.set(id, p);
+    }
+    respawnMe(replica.st, undefined, { occupied: [...merged.values()], arrivingSlot: snap.arrivingSlot });
+    net.arrivalSpread = null;
+  }
   hydrated = true; checkReady();
 });
 bus.on('world-reset', () => { restoredPosition=false;myState.q=undefined;myState.locomotion=undefined; });

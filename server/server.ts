@@ -132,8 +132,14 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   if (!c.superseded) retireAuxLeg(w, c);
   if (wasIn && !c.spectator) {
     if (!sameIdTakeover) {
-      try { if (c.lastPose && c.actorId && !c.anonymous) w.rememberPose(c.actorId, c.lastPose); }
+      try {
+        if (c.lastPose && c.actorId && !c.anonymous) {
+          const tracked = c.rangeTrack?.at;
+          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
+        }
+      }
       catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+      if (c.actorId && c.rangeTrack) w.saveDepartedRange(c.actorId, c.rangeTrack);
       w.dirty.delete(c.id);
       w.broadcast({ type: "leave", id: c.id, reason });
       w.scripts.onPresence("leave", c.id, c.actorId);
@@ -148,6 +154,7 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   c.hostStalled = false;
   c.hostStalledAt = undefined;
   c.stallProbedAt = undefined;
+  c.rangeTrack = undefined;
   c.world = null;
 }
 
@@ -447,6 +454,14 @@ function installJoin(c: Client, w: World) {
           other.superseded = true;
           retiredGen = other.gen;
           const sameId = (c.surface ?? "world") === "world" && !other.spectator && other.id === c.id;
+          if (sameId && other.rangeTrack) {
+            c.rangeTrack = {
+              ...other.rangeTrack,
+              at: [...other.rangeTrack.at],
+              relayed: other.rangeTrack.relayed ? [...other.rangeTrack.relayed] : null,
+              shown: other.rangeTrack.shown ? [...other.rangeTrack.shown] : null,
+            };
+          }
           departClient(w, other, "replaced", "session takeover", { sameIdTakeover: sameId });
           other.ws.close?.(4002, "session takeover");
           console.log(`[world:${w.name}] ${c.id}/${c.surface} takeover — gen ${other.gen} retired`);
@@ -886,6 +901,10 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
   for (const w of worlds.values()) {
     try {
     if (w.dirty.size === 0) continue;
+    // Commit relayed tracked+shown positions and re-gate standing reaches BEFORE serializing this frame,
+    // so drawn hands and range/consent gating agree on the exact frame peers receive (zero 1-frame leak).
+    w.commitRelayedPoses(w.dirty.keys());
+    for (const c of w.clients) { if ((c.lastPose as any)?.reach) { w.regateReaches(); break; } }
     // t is the AUTHORITY's clock (spec/PHYSICS.md §5.1: max(last entry ts, wall)), never raw wall time: a log can run
     // ahead of the wall clock (physseeds SV1)
     const head = { type: "frame", seq: w.frameSeq++, t: authorityNow(w) }, poses = Object.fromEntries(w.dirty);
@@ -947,7 +966,10 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
     for (const w of worlds.values()) {
       // ws close handlers never run on exit: everyone connected sleeps where they stand, as on a normal leave
       for (const c of w.clients) {
-        if (!c.spectator && !c.superseded && c.lastPose && c.actorId && !c.anonymous) w.rememberPose(c.actorId, c.lastPose);
+        if (!c.spectator && !c.superseded && c.lastPose && c.actorId && !c.anonymous) {
+          const tracked = c.rangeTrack?.at;
+          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
+        }
       }
       w.log.checkpointSim();
       w.log.saveStateCache();

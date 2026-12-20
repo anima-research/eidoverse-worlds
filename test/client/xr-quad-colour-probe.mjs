@@ -91,10 +91,10 @@ try {
     let sum = 0; for (let i = 0; i < d.length; i += 4) sum += Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
     return { bg, c: sum / (d.length / 4) }; }`;
   const ptt = (on) => ev(async (on) => {
-    const row = [...document.querySelectorAll('#sec-audio .sp-row')].find((l) => l.querySelector('.nm')?.textContent.trim() === 'push-to-talk');
+    const row = [...document.querySelectorAll('#sec-audio .row')].find((l) => l.querySelector('.nm')?.textContent.trim().toLowerCase() === 'push-to-talk');
     const cb = row?.querySelector('input[type=checkbox]'); if (!cb) return null;
     if (cb.checked !== on) cb.click();   // setPttMode → bus 'audio:ptt' → dimFloor, synchronously
-    const floor = document.querySelector('#sec-audio [data-meter]')?.closest('.sp-row');
+    const floor = document.querySelector('#sec-audio [data-meter]')?.closest('.row');
     return { checked: cb.checked, opacity: floor ? getComputedStyle(floor).opacity : null };
   }, on);
   await ev(async () => { const F = await import('./lib/ui/windows.js'); F.getFrame('settings')?.show(); document.getElementById('sec-audio-tab').click(); });
@@ -175,7 +175,7 @@ try {
   // ── vr-a: Settings › Style › VR panel opacity. Default 1: the quad is opaque, in the opaque pass ──
   const vrA = async (v) => ev(async (v) => {
     const D = await import('./lib/xr/domquad.js');
-    const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR panel opacity');
+    const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR opacity');
     const input = row?.querySelector('input[type=range]');
     if (!input) return { found: false, desktopLabel: [...document.querySelectorAll('#sec-style .row .nm')].map((n) => n.textContent) };
     const before = input.value;
@@ -212,7 +212,7 @@ try {
       const D = await import('./lib/xr/domquad.js');
       const t = D.domQuadTexture('settings'); await globalThis.__rastered(t, t0);   // the observer's re-raster of the change
       const cv = t.image, er = t.dom.getBoundingClientRect(), s = cv.width / er.width;
-      const r = document.querySelector('#sec-audio [data-meter]').closest('.sp-row').getBoundingClientRect();
+      const r = document.querySelector('#sec-audio [data-meter]').closest('.row').getBoundingClientRect();
       const x = Math.round((r.left - er.left) * s), y = Math.round((r.top - er.top) * s), w = Math.round(r.width * s), h = Math.round(r.height * s);
       const crop = document.createElement('canvas'); crop.width = w; crop.height = h; crop.getContext('2d').drawImage(cv, x, y, w, h, 0, 0, w, h);
       return { ...eval(fn)(cv.getContext('2d').getImageData(x, y, w, h).data), url: crop.toDataURL('image/png') };
@@ -481,7 +481,7 @@ try {
       let mk = 0, mn = -1; for (const [k, n] of hist) if (n > mn) { mk = k; mn = n; }
       const backPx = Array.from(t2.getImageData(2, 2, 1, 1).data).slice(0, 3);
       // the dial on the quad shows the value the quad is at: readout text, and the thumb where HTMLMesh draws it
-      const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR panel opacity');
+      const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR opacity');
       const inp = row?.querySelector('input[type=range]'), readout = inp?.nextElementSibling?.textContent ?? null, value = inp?.value;
       const tq = D.domQuadTexture('settings'); tq.paused = false; tq.update();
       const qc = tq.image.getContext('2d'), er = tq.dom.getBoundingClientRect(), sc = tq.image.width / er.width;
@@ -512,11 +512,11 @@ try {
   const rs = await ev(async () => {
     const S = await import('./lib/ui/stylepanel.js'); S.setXrPanelAlpha(0.7);
     document.getElementById('sec-style-tab')?.click();
-    const b = [...document.querySelectorAll('#sec-style button')].find((x) => /reset to defaults/.test(x.textContent));
+    const b = [...document.querySelectorAll('#sec-style button')].find((x) => /reset this tab/i.test(x.textContent));
     b?.click();
     return { css: getComputedStyle(document.documentElement).getPropertyValue('--xr-panel-a').trim(), stored: localStorage.getItem('ew-style-tokens'), clicked: !!b };
   });
-  check('vr-a: "reset to defaults" returns VR panels to 1', rs.clicked && rs.css === '1' && !/xr-panel-a/.test(rs.stored ?? ''), JSON.stringify(rs));
+  check('vr-a: "Reset this tab" returns VR panels to 1', rs.clicked && rs.css === '1' && !/xr-panel-a/.test(rs.stored ?? ''), JSON.stringify(rs));
 
   }
   // the grade last, as it ran before 12-06: every row above reads the ungraded quad (setGrade({1, 1}) at the top)
@@ -537,7 +537,7 @@ try {
     const vr = await ev(async () => {
       document.getElementById('sec-vr-tab')?.click();
       await globalThis.__poll(() => document.querySelectorAll('#sec-vr .row').length > 0, 10000);   // the tab builds its rows on open
-      const rows = [...document.querySelectorAll('#sec-vr .row')].filter((r) => /panel (sat|contr)/.test(r.querySelector('.nm')?.textContent ?? ''));
+      const rows = [...document.querySelectorAll('#sec-vr .row')].filter((r) => /panel (sat|contr)/i.test(r.querySelector('.nm')?.textContent ?? ''));
       const sat = rows.find((r) => /sat/.test(r.textContent))?.querySelector('input[type=range]');
       if (!sat) return { rows: rows.length };
       sat.value = '1.6'; sat.dispatchEvent(new Event('input'));

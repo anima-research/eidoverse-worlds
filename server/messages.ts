@@ -2,6 +2,7 @@ import { WORLDS_DIR, FRAME_SKIP_BUFFERED } from "./config.ts";
 import { LIMITS } from "./limits.ts";
 import { sanePose } from "./posecheck.ts";
 import { gateReach, rangeRefusal } from "./reachgate.ts";
+import { stepRangeTrack } from "./rangetrack.ts";
 import { DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { currentIncarnation } from "./transport.ts";
 import { isOperator } from "./operators.ts";
@@ -37,7 +38,7 @@ function bodyRefusal(c: Client, tc: Client, cls: "shove" | "pose" | "displace"):
   if (c.actorId && c.actorId === tc.actorId) return null;
   const live = c.world?.log?.live;
   if (!live || !c.actorId || !tc.actorId) return JSON.stringify({ type: "error", error: `${tc.id}'s body isn't taking ${cls} right now` });
-  const far = rangeRefusal(c, c.lastPose?.p, tc); if (far) return JSON.stringify({ type: "error", error: far });
+  const far = rangeRefusal(c, tc); if (far) return JSON.stringify({ type: "error", error: far });
   const d = consentDecide(live.presence, c.actorId, tc.actorId, cls, liveBodyDefault(live));
   if (d.mode === "deny") { c.world.log?.noteRefused(c.actorId, tc.actorId, cls); return consentError(tc.id, cls); }
   return null;
@@ -86,6 +87,18 @@ export const shaderSeenSize = (w: World): number => shaderSeen.get(w)?.size ?? 0
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
+    const head = Math.max(0, c.world.log.live.entries.length - 1);
+    const badAfter = typeof msg.after === "number" && Number.isFinite(msg.after) && msg.after > head;
+    const badBefore = typeof msg.before === "number" && Number.isFinite(msg.before) && msg.before > head + 1;
+    if (badAfter || badBefore) {
+      const bad = badAfter ? `after (${msg.after})` : `before (${msg.before})`;
+      ws.send(JSON.stringify({
+        type: "history", reqId: msg.reqId ?? null,
+        error: `${bad} is past this world's log head (#${head}) — stale cursor or pre-#571 ×1000 seq (say seqs are raw log seqs since #571); omit since or pass since: ${head} (browsers: reload)`,
+        entries: [], oldestSeq: null, hasMore: false, floored: c.world.sayFloorFor(c) !== null,
+      }));
+      return;
+    }
     const r = c.world.readHistory({
       before: typeof msg.before === "number" ? msg.before : Infinity,
       after: typeof msg.after === "number" ? msg.after : -Infinity,
@@ -194,7 +207,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       const mine = dragOf(c, tc, now), theirs = mine ? null : dragOf(tc, c, now), held = !!(mine ?? theirs);
       const reply = !!theirs && Object.keys(msg).every((k) => ["type", "target", "targetActor", "pins", "end"].includes(k));
       if (msg.end != null) dragEnd(c, tc);
-      const far = rangeRefusal(c, c.lastPose?.p, tc, held);
+      const far = rangeRefusal(c, tc, held);
       if (far && held) { dragEnd(c, tc); const why = { end: true, reason: "out-of-reach" };
         tc.ws.send(JSON.stringify({ ...addressed, ...why }));
         ws.send(JSON.stringify({ type: "bodydrag", by: tc.id, byActor: tc.actorId, ...why })); return; }
@@ -271,7 +284,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       rung: "authorized-claim",
       incarnation: currentIncarnation(),
       id: c.id, seq, gen: c.gen, surface: c.surface });
-    const logSeq = Math.floor(seq / 1000);
+    const logSeq = seq;
     for (const t of c.world.clients) {
       if (t === c || (c.actorId && t.actorId === c.actorId) || c.world.speechGate.sayAudible(t.actorId ?? null, logSeq)) {
         try { t.ws.send(performed); } catch {}
@@ -329,6 +342,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
         console.log(`[world:${c.world.name}] dropped non-finite pose from ${c.id} (×${cc.badPose})`);
       return;
     }
+    stepRangeTrack(c, pose, now);
     gateReach(c, pose);
     const prevP = c.lastPose?.p;
     const prevScale = clampBodyScale(c.lastPose?.scale);

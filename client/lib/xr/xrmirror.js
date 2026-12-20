@@ -82,8 +82,8 @@ function showMirrorBanner(why, kind = 'killed') {
   banner.style.background = `color-mix(in srgb, ${tone} 14%, var(--bg, #101818))`;
   banner.style.border = `1px solid color-mix(in srgb, ${tone} 70%, transparent)`;
   banner.innerHTML = kind === 'killed'
-    ? '<b>Desktop view paused while you\'re in VR</b><br>' + why + '<br><span style="opacity:.75;font-size:13px">It comes back on your next entry (Settings › VR › desktop view).</span>'
-    : '<b>In VR</b><br><span style="opacity:.75;font-size:13px">The desktop view is off (Settings › VR › desktop view).</span>';
+    ? '<b>Desktop mirror paused while you\'re in VR</b><br>' + why + '<br><span style="opacity:.75;font-size:13px">It comes back on your next entry (Settings › VR › Desktop mirror).</span>'
+    : '<b>In VR</b><br><span style="opacity:.75;font-size:13px">Desktop mirror is off (Settings › VR › Desktop mirror).</span>';
 }
 const hideMirrorBanner = () => { banner?.remove(); banner = null; bannerKind = null; };
 const syncInVRLabel = () => {

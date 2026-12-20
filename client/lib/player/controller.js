@@ -32,7 +32,7 @@ import { worldFlightProvider, resolveFlight } from '../../../shared/flightcap.js
 import { FOLD_RELEASED, inspectBody } from '../../../shared/flightbody.js';
 import { applyOwnedWingFold } from '../../../shared/wingpresence.js';
 import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
-import { spawnOf, fallBackOf, belowWorld, FELL } from '../../../shared/spawn.js';
+import { spawnOf, fallBackOf, pickSpawnPos, belowWorld, FELL } from '../../../shared/spawn.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from './groundstep.js';
 
@@ -900,14 +900,15 @@ export function setPosture(p) { posture = p; }
 let mountedHook = () => false, offToSitHook = () => false;
 /** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (localbody.js dismountMe) */
 export function setMountedHook(fn, offToSit) { if (typeof fn === 'function') mountedHook = fn; if (typeof offToSit === 'function') offToSitHook = offToSit; }
-let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {};
+let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [];
 /** fold: the world's state; send: a fall's move (sent after the body lands); ask: a move asked before the body goes
  *  (client/lib/thingphysics.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered;
  *  tracked: where the authority has my body ([x, y, z], thingphysics.js trackedPlace), null when it tracks none.
  *  limp: where a limp body would stand ({x, y, z}, localbody.js standingPlace), null when it isn't limp; rise: gets it up
  *  (getUp), run only once a move is agreed, so a refused or needless one leaves it lying, as an agent's (agent.ts placeBody). */
-export function setRespawnHooks({ fold, send, ask, tracked, limp, rise: up } = {}) {
+export function setRespawnHooks({ fold, send, ask, tracked, limp, rise: up, occupied } = {}) {
   if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask;
+  if (typeof occupied === 'function') occupiedHook = occupied;
   if (typeof tracked === 'function') trackedAt = tracked; if (typeof limp === 'function') limpAt = limp; if (typeof up === 'function') rise = up;
 }
 function placeMe(pos, yaw = null) {
@@ -916,22 +917,29 @@ function placeMe(pos, yaw = null) {
   myState.pos.fromArray(pos);
   if (yaw !== null) { myState.yaw = yaw; setCamYaw(yaw + Math.PI); }
 }
-/** Put my body at the world's arrival place, if any (shared/spawn.js spawnOf; after a fall, fallBackOf), facing its yaw; with a reason, the authority records it. */
-export function respawnMe(fold = worldFold(), reason) {
-  const sp = fold && (reason ? fallBackOf(fold) : spawnOf(fold)); if (!sp) return null;
-  placeMe(sp.pos, sp.yaw);
-  if (reason) { flashHint('you fell out of the world: back at the start'); bus.emit('respawned', { reason, at: sp.pos, spawn: sp.id }); Promise.resolve().then(() => respawnSend({ to: sp.pos, teleport: true, reason })).catch(() => {}); }
-  return sp;
+/** Put my body at the world's arrival place, spreading within radius so arrivals don't stack; with a reason, the authority records it. */
+export function respawnMe(fold = worldFold(), reason, spread = null) {
+  const explicit = fold ? spawnOf(fold) : null;
+  const hasCrowd = !!(spread && ((spread.occupied?.length ?? 0) > 0 || (spread.arrivingSlot ?? 0) > 0));
+  const sp = fold && (reason ? fallBackOf(fold) : (explicit ?? (hasCrowd ? fallBackOf(fold) : null)));
+  if (!sp) return null;
+  const opts = spread ?? { occupied: occupiedHook() };
+  const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
+  placeMe(pos, explicit || reason ? sp.yaw : null);
+  if (reason) { flashHint('you fell out of the world: back at the start'); bus.emit('respawned', { reason, at: pos, spawn: sp.id }); Promise.resolve().then(() => respawnSend({ to: pos, teleport: true, reason })).catch(() => {}); }
+  return { ...sp, pos };
 }
 /** /respawn: ask the authority to teleport my body to the world's arrival place (fallBackOf, as after a fall), and go
  *  there only when it agrees. → {ok: true, at, spawn}, or {ok: false, refused} (the authority's refusal; null when it
  *  didn't answer), or {ok: false, unloaded: true}. */
-export async function respawnAsked(fold = worldFold()) {
+export async function respawnAsked(fold = worldFold(), spread = null) {
   const sp = fold && fallBackOf(fold); if (!sp) return { ok: false, unloaded: true };
-  const r = await askMove(sp.pos, { teleport: true }).catch(() => null);
+  const opts = spread ?? { occupied: occupiedHook() };
+  const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
+  const r = await askMove(pos, { teleport: true }).catch(() => null);
   if (!r?.ok) return { ok: false, refused: r?.refused ?? null };
-  rise(); placeMe(sp.pos, sp.yaw);
-  return { ok: true, at: sp.pos, spawn: sp.id };
+  rise(); placeMe(pos, sp.yaw);
+  return { ok: true, at: pos, spawn: sp.id };
 }
 /** /unstuck: my body out of what it is caught inside, by shared/unstuck.js findFreeSpot on the walker's own colliders
  *  (from where a limp body would stand), within one walk of where the authority has it, asked of the authority as an

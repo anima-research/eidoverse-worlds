@@ -62,6 +62,12 @@ const _state: Record<string, unknown> = (() => {
   return {};
 })();
 const lastSeenSeq: Record<string, number> = (_state.__seq as Record<string, number>) ?? {};
+const seqMigrated = _state.__seqScale !== 1 && Object.keys(lastSeenSeq).length > 0;
+if (seqMigrated) {
+  for (const [k, v] of Object.entries(lastSeenSeq)) {
+    if (typeof v === "number" && Number.isFinite(v)) lastSeenSeq[k] = Math.floor(v / 1000);
+  }
+}
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
 const activityCfg: Record<string, { pulseSec?: number; radiusM?: number }> =
   (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number }>) ?? {};
@@ -79,7 +85,7 @@ const lastSeen: Record<string, number> = Object.fromEntries(
 ) as Record<string, number>;
 function persistState() {
   try {
-    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __avatar: chosenAvatar, __activity: activityCfg, __vision: visionCfg, __world: lastWorld }));
+    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __vision: visionCfg, __world: lastWorld }));
   } catch (e) {
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     console.error("[mcpl] state persist failed:", (e as Error).message);
@@ -88,6 +94,7 @@ function persistState() {
 const visionStore = createVisionStore(visionCfg, persistState, (id) => {
   sessions.get(id)?.syncVisionMode();
 });
+if (seqMigrated) persistState();
 
 // Without a JS handler, SIGTERM can land between persistState's write and rename; a handler makes it event-loop
 // ordered. SIGKILL mid-write is still possible: the boot sweep above recovers it.

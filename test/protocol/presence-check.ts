@@ -289,9 +289,9 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const attLogSeq = attIdx >= 0 && Number.isInteger(nearGotAttSay?.from) ? nearGotAttSay.from + attIdx : -1;
   if (attLogSeq >= 0 && spkVoice.snap?.gen != null) {
     const digest = crypto.createHash("sha256").update("attested-close").digest("hex");
-    spkVoice.send({ type: "attest", seq: attLogSeq * 1000, digest, gen: spkVoice.snap.gen });
+    spkVoice.send({ type: "attest", seq: attLogSeq, digest, gen: spkVoice.snap.gen });
   }
-  const nearGotPerf = await tryUntil("Near receives performed for audible say", () => near.since(knP).some((m) => m.type === "performed" && m.seq === attLogSeq * 1000), { ms: 2000, step: 20 });
+  const nearGotPerf = await tryUntil("Near receives performed for audible say", () => near.since(knP).some((m) => m.type === "performed" && m.seq === attLogSeq), { ms: 2000, step: 20 });
   await pause("confirm PA/PF/performed zero leakage", 150);
   const specGotOpen = proxSpec.since(ksP).some((m) => m.type === "log" || m.type === "typing" || m.type === "performed" || m.type === "speech-state");
   const farAuxGotOpen = farAux.since(kfa).some((m) => m.type === "log" || m.type === "typing" || m.type === "performed");

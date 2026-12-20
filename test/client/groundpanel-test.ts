@@ -58,7 +58,7 @@ for (const drop of ["grassHeight", "grassDensity"]) {
 // a6: grow with no planting to grow never sends a delete (mow is the only delete)
 {
   const b = await mount({ ...PAL, plantings: {} }); sent.length = 0;
-  const grow = [...b.querySelectorAll("button")].find((x) => /grow/.test(x.textContent ?? "")) as any;
+  const grow = [...b.querySelectorAll("button")].find((x) => /grow/i.test(x.textContent ?? "")) as any;
   check("setup: the grow button is painted", !!grow, JSON.stringify({ buttons: [...b.querySelectorAll("button")].map((x) => x.textContent), reports: reports.map((r) => String(r[1])) }));
   grow?.click(); await settle();
   check("a6 grow with no planting sends nothing (never a delete)", !sent.some((r) => r.verb === "delete"), JSON.stringify(sent));
@@ -100,7 +100,7 @@ for (const drop of ["grassHeight", "grassDensity"]) {
 // control: the real palette grows a grass set
 {
   const b = await mount(PAL); sent.length = 0;
-  ([...b.querySelectorAll("button")].find((x) => /grow/.test(x.textContent ?? "")) as any)?.click(); await settle();
+  ([...b.querySelectorAll("button")].find((x) => /grow/i.test(x.textContent ?? "")) as any)?.click(); await settle();
   check("control: grow with a planting sends set @world grass", sent.length === 1 && sent[0].verb === "set" && sent[0].args.component === "grass", JSON.stringify(sent));
   b.remove();
 }
@@ -141,15 +141,15 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   const PAL2 = { tints: { meadow: { layer: "#557744", grass: "#88aa55" }, dusk: { layer: "#445566", grass: "#556677" } }, shapes: { hills: 4 },
     grassHeight: { meadow: 0.4, tall: 0.8 }, grassDensity: { normal: 1, thick: 2 },
     plantings: { meadow: { args: { kind: "blades" }, blade: true, tint: "grass" }, corn: { args: { species: "corn" } } } };
-  const pick = (b: any, label: string, value: string) => { const row = [...b.querySelectorAll(".row")].find((r: any) => r.querySelector(".nm")?.textContent === label) as any;
+  const pick = (b: any, label: string, value: string) => { const row = [...b.querySelectorAll(".row")].find((r: any) => (r.querySelector(".nm")?.textContent ?? "").toLowerCase() === label.toLowerCase()) as any;
     const sel = row?.querySelector("select"); if (sel) { sel.value = value; sel.onchange?.(); } return !!sel; };
-  const button = (b: any, re: RegExp) => ([...b.querySelectorAll("button")].find((x: any) => re.test(x.textContent ?? "")) as any);
+  const button = (b: any, re: RegExp) => ([...b.querySelectorAll("button")].find((x: any) => new RegExp(re.source, re.flags.includes("i") ? re.flags : re.flags + "i").test(x.textContent ?? "")) as any);
   const grassSends = () => sent.filter((r) => r.verb === "set" && r.args.component === "grass").map((r) => r.args.value);
   const CORN = { species: "corn", density: 2 };
   const fresh = async (grass: any) => { world.st = { entities: {}, ...(grass ? { grass } : {}) }; worldCbs.clear(); const b = await mount(PAL2); sent.length = 0; return b; };
 
   let b = await fresh(CORN);
-  const shown = (label: string) => ([...b.querySelectorAll(".row")].find((r: any) => r.querySelector(".nm")?.textContent === label) as any)?.querySelector("select")?.value;
+  const shown = (label: string) => ([...b.querySelectorAll(".row")].find((r: any) => (r.querySelector(".nm")?.textContent ?? "").toLowerCase() === label.toLowerCase()) as any)?.querySelector("select")?.value;
   check("G2-023 the pickers show the world's planting and density (corn, thick), not the panel's defaults", shown("plant") === "corn" && shown("grass") === "thick",
     JSON.stringify({ plant: shown("plant"), grass: shown("grass") }));
   pick(b, "tint", "dusk"); await settle();
@@ -229,8 +229,8 @@ for (const drop of ["grassHeight", "grassDensity"]) {
 }
 // review of #440, on the shipped palette (defs/ground/_palette.json)
 const REAL = JSON.parse(readFileSync(new URL("../../defs/ground/_palette.json", import.meta.url), "utf8"));
-const shownR = (b: any, label: string) => ([...b.querySelectorAll(".row")].find((r: any) => r.querySelector(".nm")?.textContent === label) as any)?.querySelector("select")?.value;
-const pickR = (b: any, label: string, value: string) => { const sel = ([...b.querySelectorAll(".row")].find((r: any) => r.querySelector(".nm")?.textContent === label) as any)?.querySelector("select");
+const shownR = (b: any, label: string) => ([...b.querySelectorAll(".row")].find((r: any) => (r.querySelector(".nm")?.textContent ?? "").toLowerCase() === label.toLowerCase()) as any)?.querySelector("select")?.value;
+const pickR = (b: any, label: string, value: string) => { const sel = ([...b.querySelectorAll(".row")].find((r: any) => (r.querySelector(".nm")?.textContent ?? "").toLowerCase() === label.toLowerCase()) as any)?.querySelector("select");
   if (!sel) throw new Error(`no ${label} picker`); sel.value = value; sel.onchange(); };
 const grassOut = () => sent.filter((r) => r.verb === "set" && r.args.component === "grass").map((r) => r.args.value);
 const openR = async (grass: any) => { world.st = { entities: {}, grass }; worldCbs.clear(); reply = { ok: true }; const b = await mount(REAL); sent.length = 0; return b; };
@@ -301,7 +301,7 @@ const held = () => { let release!: () => void; hold = new Promise<void>((r) => {
 { // bot 8: a refused mow leaves the grass the pickers' to edit
   const b = await openR({ species: "corn", width: 40, depth: 30, center: [0, 0], density: 1 });
   reply = { ok: false, refused: { code: "denied", reason: "no" } };
-  ([...b.querySelectorAll("button")].find((x: any) => /mow/.test(x.textContent ?? "")) as any).click(); await settle(); await settle();
+  ([...b.querySelectorAll("button")].find((x: any) => /mow/i.test(x.textContent ?? "")) as any).click(); await settle(); await settle();
   reply = { ok: true };
   pickR(b, "grass", "lush"); await settle(); await settle();
   check("#440 r2 8: a refused mow leaves the corn growing, and a density pick still edits it",

@@ -891,6 +891,72 @@ console.log("#546 Model A: client-held local transcript survives revisit/floor, 
       && idbPurged === 1 && pAfterPurge.entries.map((e: any) => e.seq).join(",") === "3000,4000,6000",
       { p1, p2, pZero, idbPurged, pAfterPurge });
 
+    // #571 Row 2 (I.M.): IndexedDB v1→v2 upgrade migrates ×1000 rows to raw log seqs, and raw redactedSays purges them
+    const v1Rows = new Map<string, any>([
+      [JSON.stringify([W1, A1, 4000]), { worldId: W1, actorId: A1, seq: 4000, ts: t0 + 4000, actor: "cairn", text: "keep-v1" }],
+      [JSON.stringify([W1, A1, 7000]), { worldId: W1, actorId: A1, seq: 7000, ts: t0 + 7000, actor: "cairn", text: "redact-v1" }],
+    ]);
+    const fakeIdbV1 = {
+      open: (_name: string, ver: number) => {
+        const req: any = {};
+        const makeStore = (schedule: (fn: () => void) => void, settleTx: () => void) => ({
+          getAll: () => { const r: any = {}; schedule(() => { r.result = [...v1Rows.values()]; r.onsuccess?.(); }); return r; },
+          clear: () => { v1Rows.clear(); settleTx(); },
+          put: (rec: any) => { v1Rows.set(JSON.stringify([rec.worldId, rec.actorId, rec.seq]), rec); settleTx(); },
+          count: (range: any) => {
+            const r: any = {};
+            schedule(() => { let c = 0; for (const v of v1Rows.values()) if (inRange([v.worldId, v.actorId, v.seq], range)) c++; r.result = c; r.onsuccess?.(); });
+            return r;
+          },
+          openCursor: (range: any, dir: string) => {
+            const r: any = {};
+            const matched = [...v1Rows.values()].filter((v) => inRange([v.worldId, v.actorId, v.seq], range)).sort((a, b) => dir === "prev" ? b.seq - a.seq : a.seq - b.seq);
+            let idx = 0;
+            const step = () => schedule(() => {
+              if (idx >= matched.length) { r.result = null; r.onsuccess?.(); return; }
+              const v = matched[idx++];
+              r.result = { value: v, delete: () => { v1Rows.delete(JSON.stringify([v.worldId, v.actorId, v.seq])); }, continue: () => step() };
+              r.onsuccess?.();
+            });
+            step();
+            return r;
+          },
+        });
+        const db = {
+          objectStoreNames: { contains: () => true },
+          createObjectStore: () => {},
+          transaction: () => {
+            let pending = 0;
+            const tx: any = {};
+            const settleTx = () => { if (pending === 0) queueMicrotask(() => { if (pending === 0) tx.oncomplete?.(); }); };
+            const schedule = (fn: () => void) => { pending++; queueMicrotask(() => { try { fn(); } finally { pending--; settleTx(); } }); };
+            tx.objectStore = () => makeStore(schedule, settleTx);
+            return tx;
+          },
+        };
+        queueMicrotask(() => {
+          req.result = db;
+          if (ver >= 2) {
+            req.transaction = db.transaction();
+            req.onupgradeneeded?.({ oldVersion: 1, target: req });
+            queueMicrotask(() => queueMicrotask(() => { req.onsuccess?.(); }));
+          } else {
+            req.onsuccess?.();
+          }
+        });
+        return req;
+      },
+    };
+    const migratedStore = createChatLogStore(fakeIdbV1, { maxPerBucket: 10, keyRange: fakeKR });
+    const beforePurge = await migratedStore.readPage(W1, A1, { limit: 10 });
+    const purgedRaw = await migratedStore.purgeSeqs(W1, [7]);
+    const afterPurge = await migratedStore.readPage(W1, A1, { limit: 10 });
+    check("571 createChatLogStore IDB v1→v2 upgrade migrates ×1000 rows to raw seqs and raw purgeSeqs scrubs them",
+      beforePurge.entries.map((e: any) => e.seq).join(",") === "4,7"
+      && purgedRaw === 1
+      && afterPurge.entries.map((e: any) => e.seq).join(",") === "4",
+      { beforePurge, purgedRaw, afterPurge });
+
     // Live browser DOM + memory-store redaction scrub via purgeLocalSays
     const { logChat: lcP, noteHistoryContext: nhcP, setLocalChatStore: slcsP, purgeLocalSays, waitForLocalChat: wflP, logEl: elP } = await freshChat();
     const pStore = createMemoryChatLogStore({ maxPerBucket: 20 });

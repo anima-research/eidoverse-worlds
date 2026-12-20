@@ -800,7 +800,7 @@ try {
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('pt'); return true;`);
   const provOK = await waitFor(`(() => { const g = [...document.querySelectorAll('[data-frame="inspector"] .sp-group')].find((b) => /Transform/.test(b.textContent)); const row = g?.closest('[title]'); return !!row && /(set by|as made by) .+ · (just now|\\d+ min ago)/.test(row.title); })()`, 6000);
   check("PR1 the Transform card's tooltip says who last set it, and when", provOK, await evalJson(`[...document.querySelectorAll('[data-frame="inspector"] .sp-group')].find((b) => /Transform/.test(b.textContent))?.closest('[title]')?.title`));
-  check("PR2 the cards end in one 'last change' line (the doorway to History)", await waitFor(`[...document.querySelectorAll('[data-frame="inspector"] .sp-row, [data-frame="inspector"] [class*="sp-f"]')].some((r) => /last change/.test(r.textContent) && /(just now|min ago)/.test(r.textContent))`, 4000), await evalJson(`[...document.querySelectorAll('[data-frame="inspector"] *')].map((r) => r.textContent).find((t) => /last change/.test(t))`));
+  check("PR2 the cards end in one 'last change' line (the doorway to History)", await waitFor(`[...document.querySelectorAll('[data-frame="inspector"] .sp-row, [data-frame="inspector"] [class*="sp-f"]')].some((r) => /last change/i.test(r.textContent) && /(just now|min ago)/.test(r.textContent))`, 4000), await evalJson(`[...document.querySelectorAll('[data-frame="inspector"] *')].map((r) => r.textContent).find((t) => /last change/i.test(t))`));
 
   // drivers are ordinary cards; a driven field's ~ leads to its driver (R 10-04: follow Blender/Unity/Godot/Roblox/Resonite)
   const mset = await page(`const r = await (await import('/lib/net.js')).sendRequest('set', { id: 'pt', component: 'motion', value: { type: 'pendulum', axis: [0, 0, 1], amp: 0.1, period: 3 } }); return JSON.stringify(r?.ok);`);
@@ -917,14 +917,14 @@ try {
     const gpanel = `const d = document.createElement('div'); document.body.appendChild(d); (await import('/lib/edit/groundpanel.js')).paintGround(d); window.__gp = d;
       window.__gbtn = (re) => [...window.__gp.querySelectorAll('button, .sp-btn')].find((b) => re.test(b.textContent)); return true;`;
     await page(gpanel);
-    check("GR0 (setup) the ground panel paints, with its palette (async: wait for the button)", await waitFor(`!!window.__gbtn?.(/reshuffle/)`), await evalJson(`window.__gp?.textContent?.slice(0, 200)`));
+    check("GR0 (setup) the ground panel paints, with its palette (async: wait for the button)", await waitFor(`!!window.__gbtn?.(/reshuffle/i)`), await evalJson(`window.__gp?.textContent?.slice(0, 200)`));
     const t0 = JSON.stringify(st4().entities["@world"]?.c?.terrain ?? null); let n0 = myActs().length;
-    await evalJson(`(window.__gbtn(/reshuffle/).click(), true)`);
+    await evalJson(`(window.__gbtn(/reshuffle/i).click(), true)`);
     check("GR1 reshuffle is ONE act, set @world terrain, and the ground changed", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "set" && JSON.stringify(st4().entities["@world"]?.c?.terrain ?? null) !== t0),
       { acts: myActs().slice(n0).map((a) => a.e.verb), refused: await evalJson(`__refused.map((r) => r.text)`), toasts: await evalJson(`[...document.querySelectorAll('.toast')].map((t) => t.textContent.slice(0, 160))`) });
-    n0 = myActs().length; await evalJson(`(window.__gbtn(/grow/).click(), true)`);
+    n0 = myActs().length; await evalJson(`(window.__gbtn(/grow/i).click(), true)`);
     check("GR2 grow plants grass: set @world grass", await waitDisk(() => myActs().length === n0 + 1 && !!st4().entities["@world"]?.c?.grass), { acts: myActs().slice(n0).map((a) => a.e.verb), refused: await evalJson(`__refused.map((r) => r.text)`) });
-    n0 = myActs().length; await evalJson(`(window.__gbtn(/^mow$/).click(), true)`);
+    n0 = myActs().length; await evalJson(`(window.__gbtn(/^mow$/i).click(), true)`);
     check("GR3 mow clears it: one act, and @world has no grass", await waitDisk(() => myActs().length === n0 + 1 && !st4().entities["@world"]?.c?.grass), { acts: myActs().slice(n0).map((a) => a.e.verb), refused: await evalJson(`__refused.map((r) => r.text)`) });
     // GR4: the tint row writes what the Build tab's recipe writes: the first layer recoloured, its repeat and
     // every later layer kept (it replaced them with one layer at repeat 16)
@@ -933,7 +933,7 @@ try {
     check("GR4 (setup) a two-layer terrain is set, and the page has it", await waitDisk(() => st4().entities["@world"]?.c?.terrain?.layers?.length === 2)
       && await waitFor(`import('/lib/world.js').then((w) => w.terrainEditBase()?.layers?.length === 2)`, 4000), set2);
     n0 = myActs().length;
-    await evalJson(`(() => { const sel = [...window.__gp.querySelectorAll('.row')].find((r) => r.querySelector('.nm')?.textContent === 'tint')?.querySelector('select'); sel.value = [...sel.options].map((o) => o.value).find((v) => v !== sel.value); sel.onchange(); return true; })()`);
+    await evalJson(`(() => { const sel = [...window.__gp.querySelectorAll('.row')].find((r) => (r.querySelector('.nm')?.textContent ?? '').toLowerCase() === 'tint')?.querySelector('select'); sel.value = [...sel.options].map((o) => o.value).find((v) => v !== sel.value); sel.onchange(); return true; })()`);
     const layersAfter = () => st4().entities["@world"]?.c?.terrain?.layers ?? [];
     check("GR4 the tint row recolours the first layer and keeps its repeat and the second layer (the Build tab's recipe)", await waitDisk(() => myActs().length === n0 + 1 && layersAfter()[0]?.color !== two[0].color) && layersAfter().length === 2 && layersAfter()[0].repeat === 4 && JSON.stringify(layersAfter()[1]) === JSON.stringify(two[1]),
       { layers: layersAfter(), acts: myActs().slice(n0).map((a) => a.e.verb) });

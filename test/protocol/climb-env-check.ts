@@ -275,6 +275,34 @@ await C("K9e", "KillZ, a declared spawn the box can't take (outside it): fallBac
   const back = s.call("move", { to: home.pos, teleport: true, reason: "below-bounds" }, "vic");
   return [home?.id === null && JSON.stringify(home.pos) === "[0,-10,0]" && back.ok === true, { home, back: show(back) }]; });
 
+await C("K9f", "spawn spread (pickSpawnPos): solo arrival lands at exact spawn; occupied center spreads ≥ 1 m away inside radius (atASpawn true); burst slots spread without stacking; bounds clamp; crowded max-min still picks farthest clear spot", () => {
+  if (SP.__missing || typeof SP.pickSpawnPos !== "function") return [false, "shared/spawn.js has no pickSpawnPos"];
+  const s = session();
+  s.call("set", { id: "@world", component: "spawn", value: { pos: [0, 0, 0], radius: 2 } });
+  const sp = SP.spawnOf(s.st());
+  const solo = SP.pickSpawnPos(sp, { occupied: [] });
+  const second = SP.pickSpawnPos(sp, { occupied: [[0, 0, 0]] });
+  const d2 = Math.hypot(second[0], second[2]);
+  const burst0 = SP.pickSpawnPos(sp, { occupied: [], arrivingSlot: 0 });
+  const burst1 = SP.pickSpawnPos(sp, { occupied: [], arrivingSlot: 1 });
+  const burst2 = SP.pickSpawnPos(sp, { occupied: [], arrivingSlot: 2 });
+  // Simultaneous burst joiners arriving into an ALREADY-occupied world still spread onto distinct spots:
+  const occBurst1 = SP.pickSpawnPos(sp, { occupied: [[0, 0, 0]], arrivingSlot: 1 });
+  const occBurst2 = SP.pickSpawnPos(sp, { occupied: [[0, 0, 0]], arrivingSlot: 2 });
+  const crowd: number[][] = [];
+  for (let i = 0; i < 6; i++) crowd.push(SP.pickSpawnPos(sp, { occupied: crowd }));
+  const bounded = SP.pickSpawnPos({ pos: [0, 0, 0], radius: 2 }, { occupied: [[0, 0, 0]], bounds: { min: [-0.5, -10, -0.5], max: [2, 10, 2] } });
+  const allValid = [solo, second, burst0, burst1, burst2, occBurst1, occBurst2, ...crowd].every((p) => SP.atASpawn(s.st(), p));
+  const distinctBurst = Math.hypot(burst1[0] - burst0[0], burst1[2] - burst0[2]) >= 0.99
+    && Math.hypot(burst2[0] - burst1[0], burst2[2] - burst1[2]) >= 0.99
+    && Math.hypot(occBurst2[0] - occBurst1[0], occBurst2[2] - occBurst1[2]) >= 0.99;
+  return [
+    JSON.stringify(solo) === "[0,0,0]" && d2 >= 1.0 && d2 <= 2.0 && distinctBurst && allValid
+      && bounded[0] >= -0.5 && bounded[2] >= -0.5 && crowd.every((p, i) => i === 0 || Math.hypot(p[0], p[2]) <= 2.0),
+    { solo, second, d2, burst0, burst1, burst2, occBurst1, occBurst2, bounded, crowdCount: crowd.length },
+  ];
+});
+
 await C("K10", "@world.sky.gradient {top, horizon, bottom?} (linear 0..1) taken, a bad one refused; lookOf reads it (an absent bottom is the horizon) and the first directional light thing by id as the sun, standing along its +Z", () => {
   const s = session();
   const good = s.call("set", { id: "@world", component: "sky", value: { gradient: { top: [0.03, 0.25, 0.53], horizon: [0.5, 0.7, 0.8] } } });

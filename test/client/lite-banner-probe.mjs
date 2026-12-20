@@ -53,7 +53,7 @@ try {
     return p.waitForFunction((want) => globalThis.__ewLite === want && !new URLSearchParams(location.search).has('lite'), lite, { timeout: 30000, polling: 250 }).then(() => true, () => false); };
   const run = async (label, q, seed, dev = PHONE) => {
     const ctx = await b.newContext(dev); const p = await ctx.newPage(); watchErrs(p);
-    if (seed) await p.addInitScript(() => { if (sessionStorage.getItem('probe-seeded')) return; sessionStorage.setItem('probe-seeded', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now() - 5000)); })   /* ONE death, not one per navigation */;
+    if (seed) await p.addInitScript(() => { if (sessionStorage.getItem('probe-seeded')) return; sessionStorage.setItem('probe-seeded', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now() - 30000)); })   /* ONE death, not one per navigation */;
     await p.goto(`${O}/?world=busy&name=${label}&key=${K}${q}`);
     await p.waitForFunction(() => globalThis.__ewLite !== undefined && document.querySelector('#lite-action-host #hud'), null, { timeout: 30000 });
     await tryUntil('the lite card is up', () => p.evaluate(() => !!document.getElementById('lite-banner')), { ms: 10000 }); await frames(p);
@@ -89,7 +89,7 @@ try {
   // THE LOOP the review found: that full boot dies (OOM). The next visit to the SAME address must land in lite, once.
   // (an OOM runs no pagehide, which a navigation from a live page always fires — so the death is planted at the start
   //  of the NEXT document, the state an OOM-killed tab leaves behind)
-  await p.addInitScript(() => { if (sessionStorage.getItem('probe-died')) return; sessionStorage.setItem('probe-died', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now())); });
+  await p.addInitScript(() => { if (sessionStorage.getItem('probe-died')) return; sessionStorage.setItem('probe-died', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now() - 30000)); });
   await settle(p); await p.goto(p.url()); await p.waitForFunction(() => globalThis.__ewLite !== undefined, null, { timeout: 30000 });
   const again = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
   ok('…and if the 3D world then kills the phone, reloading that address lands in lite (crash), not the same crash', again.lite === true && again.why === 'crash', JSON.stringify(again));
@@ -161,7 +161,7 @@ try {
 
   { // a DESKTOP whose last boot died: full client, plus a pill offering the light version
     const ctx = await b.newContext(DESK); const p = await ctx.newPage(); watchErrs(p);
-    await p.addInitScript(() => { if (sessionStorage.getItem('probe-seeded')) return; sessionStorage.setItem('probe-seeded', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now() - 5000)); })   /* ONE death, not one per navigation */;
+    await p.addInitScript(() => { if (sessionStorage.getItem('probe-seeded')) return; sessionStorage.setItem('probe-seeded', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now() - 30000)); })   /* ONE death, not one per navigation */;
     await p.goto(`${O}/?world=busy&name=deskcrash&key=${K}`);
     await p.waitForFunction(() => globalThis.__ewLite !== undefined, null, { timeout: 30000 });
     const d = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
@@ -224,7 +224,7 @@ try {
     ok('∃ menu: a row\'s tooltip shows beside the menu, level with its row, off the rows', T.show && T.clear && T.level, JSON.stringify(T));
     await p.mouse.move(5, 600);
     ok('…and goes when the pointer leaves the row', !!(await tryUntil('the tooltip goes', () => p.evaluate(() => !document.getElementById('tipchip').classList.contains('show')), { ms: 3000 })));
-    ok('the bar at the bottom wears the lantern (the Panels row\'s icon, R 10-08), not the ∃ or the old lighthouse', await p.evaluate(() => { const g = document.querySelector('#lantern-pill .lp-glyph')?.innerHTML ?? ''; return /M72,84V74/.test(g) && !/M208,80/.test(g) && !/M4\.675 3/.test(g); }));
+    ok('the bar at the bottom wears the hinted B2 carriage lantern, not the ∃ or the old lighthouse', await p.evaluate(() => { const g = document.querySelector('#lantern-pill .lp-glyph')?.innerHTML ?? ''; return /M102\.4,38\.4/.test(g) && !/M208,80/.test(g) && !/M4\.675 3/.test(g); }));
     // Enter on the FOCUSED cancel button cancels (review #212: Enter used to mean yes whatever had focus); Tab stays in the card
     ok('…the menu reopens for the next press', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
     await p.keyboard.press('Tab');
