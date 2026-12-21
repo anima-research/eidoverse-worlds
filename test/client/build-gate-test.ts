@@ -245,6 +245,7 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   stub.bus.emit('key', { code: 'KeyZ', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   const hG = stub.hints.length;
   stub.bus.emit('key', { code: 'KeyG', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  stub.requestsSent.length = 0;
   const hDrag = stub.hints.length;
   build.setTool('move');
   stub.setRayHits([{ object: chair }]);
@@ -254,12 +255,21 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   for (let i = 0; i < 6; i++) await Promise.resolve();
   const hDel = stub.hints.length;
   stub.bus.emit('key', { code: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  stub.bus.emit('key', { code: 'KeyX', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   for (let i = 0; i < 6; i++) await Promise.resolve();
   const saw = (from: number, to: number) => stub.hints.slice(from, to).some((t: string) => t === Edits.NO_BUILD_RIGHTS);
-  check('#547 R3/R4 Ctrl+Z, G, dragging a selected thing (move -> server), and Delete each surface a refusal instead of a silent no-op',
-    saw(hZ, hG) && saw(hG, hDrag) && stub.hints.slice(hDrag, hDel).some((t: string) => /not in a world|builder permissions/.test(t))
-      && stub.hints.slice(hDel).some((t: string) => /not in a world|builder permissions/.test(t)),
-    JSON.stringify({ z: stub.hints.slice(hZ, hG), g: stub.hints.slice(hG, hDrag), drag: stub.hints.slice(hDrag, hDel), del: stub.hints.slice(hDel) }));
+  check('#547 R3/R4 Ctrl+Z, G, drag, and Delete/X in see mode surface NO_BUILD_RIGHTS locally without sending doomed write requests',
+    saw(hZ, hG) && saw(hG, hDrag) && saw(hDrag, hDel) && saw(hDel, stub.hints.length) && stub.requestsSent.length === 0,
+    JSON.stringify({ z: stub.hints.slice(hZ, hG), g: stub.hints.slice(hG, hDrag), drag: stub.hints.slice(hDrag, hDel), del: stub.hints.slice(hDel), reqs: stub.requestsSent }));
+  // Effective permission (not rank name): a moderator lacking `build` also sends zero write requests on Delete/X
+  (stub.net as any).myRights = { role: 'moderator', permissions: ['inspect', 'kick'] };
+  stub.requestsSent.length = 0;
+  const hModDel = stub.hints.length;
+  stub.bus.emit('key', { code: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  check('#562 effective-permission gate: moderator lacking build sends zero delete requests in see mode and sees NO_BUILD_RIGHTS',
+    stub.requestsSent.length === 0 && saw(hModDel, stub.hints.length),
+    JSON.stringify({ reqs: stub.requestsSent, hints: stub.hints.slice(hModDel) }));
   build.setReadOnlyMode(false, { quiet: true });
 }
 

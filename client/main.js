@@ -10,6 +10,7 @@ import { CONFIG, bus, report, tee, colorFor, emptyWorldNotice } from './lib/base
 import { versionReady } from './lib/version.js';
 import { makeAvatar, makeCapsuleAvatar, ANIM_ORDER } from './lib/avatar/avatar.js';
 import { commandIs, gestureOf, keyLabel } from '../shared/input.js';
+import * as Win from './lib/ui/windows.js';
 import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
 import { updateSky, updateAutoSystems, skyArgs, setCloudQuality, hideSkyForWater } from './lib/sky/sky.js';
 import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, bagOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainEditBase, noteTerrainSent, terrainPending } from './lib/world.js';
@@ -326,6 +327,7 @@ setRespawnHooks({
   ask: moveTracked,
   tracked: trackedPlace,
   occupied: () => [...remotes.values()].map((r) => r.buf?.[r.buf.length - 1]?.p ?? (r.buf?.length ? r.avatar?.root?.position?.toArray() : null)).filter(Boolean),
+  liveOccupied: () => [...remotes.values()].filter((r) => !r.stalled).map((r) => r.buf?.[r.buf.length - 1]?.p ?? (r.buf?.length ? r.avatar?.root?.position?.toArray() : null)).filter(Boolean),
 });
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
@@ -355,8 +357,6 @@ const MAIN_KEYS = [
   { id: 'world:inspect', title: 'inspect what\'s in front of you', keywords: ['inspect', 'examine', 'look', 'what is this', 'info', 'object', 'name'], group: 'view', icon: 'info',
     when: () => maySee() && !isWorkspaceOpen(), run: () => { inspectThing(pickVisibleAt()); } },
   { id: 'key:photo', title: 'photo mode (free camera)', keywords: ['camera', 'picture'], group: 'view', guard: () => !isWorkspaceOpen(), run: () => (helmHull() && !photoMode ? flashHint('photo mode needs the controls: get up from the helm first', 4000) : togglePhotoMode()) },
-  { id: 'key:hidehud', title: 'hide the HUD', keywords: ['interface', 'clean', 'photo'], group: 'view', icon: 'eye-slash',
-    prevent: true, run: () => document.body.classList.toggle('photo') },
   { id: 'key:screenshot', title: 'save a screenshot', keywords: ['picture', 'capture'], group: 'view', prevent: true, run: () => saveScreenshot() },
   { id: 'panel:debug', title: 'debug panel', group: 'panels', icon: 'bug', detail: 'open / close the panel',
     keywords: ['debug', 'panel'], when: () => mayDebug(), guard: () => mayDebug(), prevent: true, run: () => toggleDebug() },
@@ -366,6 +366,7 @@ const MAIN_KEYS = [
     guard: () => !isWorkspaceOpen(), run: () => (isDowned() ? getUp() : goLimp()) },
 ];
 for (const { guard, prevent, plain, ...a } of MAIN_KEYS) registerAction(a.title ? { ...a, key: keyLabel(a.id) } : { id: a.id, key: keyLabel(a.id) });
+registerAction({ id: 'key:hidehud', title: 'hide the HUD', keywords: ['interface', 'clean', 'photo'], group: 'view', icon: 'eye-slash', key: keyLabel('key:hidehud'), run: () => Win.toggleHudHidden?.() });
 registerAction({ id: 'panel:chat', key: keyLabel('panel:chat') });
 
 bus.on('key', (e) => {
@@ -472,7 +473,25 @@ registerSystem('me-update', (dt, t, now) => {
 });
 registerSystem('bodydrag', (dt, t, now) => updateBodyDrag(dt, now));
 registerSystem('mods', (dt, t, now) => tickMods(dt, now));
-registerSystem('remotes', (dt, t, now) => updateRemotes(dt, now));
+const _dgViewerHead = new THREE.Vector3();
+registerSystem('remotes', (dt, t, now) => {
+  const me = getMe();
+  let viewer = null;
+  if (isPresenting()) {
+    camera.getWorldPosition(_dgViewerHead);
+    viewer = { head: [_dgViewerHead.x, _dgViewerHead.y, _dgViewerHead.z] };
+  } else if (me?.root) {
+    const hv = me.headWorldPosition?.(_dgViewerHead) ?? (me.head?.getWorldPosition ? me.head.getWorldPosition(_dgViewerHead) : null);
+    const head = hv ? [hv.x, hv.y, hv.z] : null;
+    viewer = {
+      pos: [me.root.position.x, me.root.position.y, me.root.position.z],
+      q: [me.root.quaternion.x, me.root.quaternion.y, me.root.quaternion.z, me.root.quaternion.w],
+      scale: me.userScale ?? 1,
+      ...(head ? { head } : {}),
+    };
+  }
+  updateRemotes(dt, now, viewer);
+});
 registerSystem('splashes', (dt) => updateSplashes(dt));   // after every body has moved: wakes, rings, thrown water
 registerSystem('gaze', (dt, t, now) => updateGaze(myState.pos, getMe(), CONFIG.name, now));
 initPlates({ camera, canvas, scene, remotes, myPos: () => (getMe() ? myState.pos : null), presenting: () => isPresenting(),

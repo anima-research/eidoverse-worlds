@@ -1,7 +1,8 @@
 import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
 import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
-import { getFrame, allFrames } from '../ui/windows.js';
+import * as Win from '../ui/windows.js';
+const { getFrame, allFrames } = Win;
 import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, editSurface, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
 import { armSocketPlacement } from './socketedit.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
@@ -119,42 +120,48 @@ function build() {
   }
   bus.on('tool', paintTools);
 
-const menus = el('div', 'edit-menus');
+  const menus = el('div', 'edit-menus');
   const canEditSel = () => { if (workspaceMode() !== 'edit') return false; const sel = selection(); return sel.length > 0 && sel.every((id) => hasLevel(Edits.clientLevelFor(id), 'edit')); };
-  menus.append(
-    menu('Edit', () => {
-      const inSee = workspaceMode() === 'see';
-      const mayBuild = !inSee && Edits.hasBuildRights(), sel = selection();
-      const hasSel = sel.length > 0;
-      const editSel = canEditSel();
-      const refuseBuild = roRefuse;
-      const noEdit = !editSel && (hasSel || !mayBuild);
-      const needSelHint = () => flashHint('select something first', 3000, 'attn');
-      const tryOrRefuse = (p) => { void p.then((r) => { if (r?.noop) refuseBuild(); }); };
-      const roOrTry = (fn) => (inSee && Edits.hasBuildRights() ? refuseBuild() : tryOrRefuse(fn()));
+  const editMenu = menu('Edit', () => {
+    const inSee = workspaceMode() === 'see';
+    const leaveItem = { label: inSee ? 'leave inspector\tB' : 'leave builder mode\tB', run: () => (inSee ? setReadOnlyMode(false) : setBuildMode(false)) };
+    // Hide write controls when the viewer lacks effective build rights (leaving own-avatar editing for when avatar building exists).
+    if (!Edits.hasBuildRights()) {
       return [
-        { label: 'undo\tCtrl+Z', run: mayBuild ? undo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : roTitle(), limited: !mayBuild },
-        { label: 'redo\tCtrl+Shift+Z', run: mayBuild ? redo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : roTitle(), limited: !mayBuild },
         { label: 'deselect\tEsc', run: deselectAll },
-        { label: 'delete\tDel',
-          run: editSel ? removeKeyTargets : noEdit ? () => (hasSel ? roOrTry(() => Edits.del(sel)) : refuseBuild()) : needSelHint,
-          title: editSel ? undefined : noEdit ? roTitle() : 'select something first', limited: !editSel },
-        { label: 'make reset button (first selected resets the rest)', run: () => {
-            if (noEdit) { if (sel.length >= 2) roOrTry(() => Edits.makeResetButton(sel[0], sel.slice(1))); else refuseBuild(); return; }
-            if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn');
-            void Edits.makeResetButton(sel[0], sel.slice(1));
-          },
-          title: noEdit ? roTitle() : 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands now.', limited: noEdit },
-        { label: 'set home here', run: () => {
-            if (noEdit) { if (hasSel) roOrTry(() => Edits.setHomeHere(sel)); else refuseBuild(); return; }
-            if (!hasSel) return needSelHint();
-            void Edits.setHomeHere(sel);
-          },
-          title: noEdit ? roTitle() : 'Where a reset button sends the selected things back to: where they stand now.', limited: noEdit },
-        { label: inSee ? 'leave inspector\tB' : 'leave builder mode\tB', run: () => (inSee ? setReadOnlyMode(false) : setBuildMode(false)) },
+        leaveItem,
       ];
-    }),
-    menu('Create', () => {
+    }
+    const mayBuild = !inSee && Edits.hasBuildRights(), sel = selection();
+    const hasSel = sel.length > 0;
+    const editSel = canEditSel();
+    const refuseBuild = roRefuse;
+    const noEdit = !editSel && (hasSel || !mayBuild);
+    const needSelHint = () => flashHint('select something first', 3000, 'attn');
+    return [
+      { label: 'undo\tCtrl+Z', run: mayBuild ? undo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : roTitle(), limited: !mayBuild },
+      { label: 'redo\tCtrl+Shift+Z', run: mayBuild ? redo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : roTitle(), limited: !mayBuild },
+      { label: 'deselect\tEsc', run: deselectAll },
+      { label: 'delete\tDel',
+        run: editSel ? removeKeyTargets : noEdit ? refuseBuild : needSelHint,
+        title: editSel ? undefined : noEdit ? roTitle() : 'select something first', limited: !editSel },
+      { label: 'make reset button (first selected resets the rest)', run: () => {
+          if (noEdit) { refuseBuild(); return; }
+          if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn');
+          void Edits.makeResetButton(sel[0], sel.slice(1));
+        },
+        title: noEdit ? roTitle() : 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands now.', limited: noEdit },
+      { label: 'set home here', run: () => {
+          if (noEdit) { refuseBuild(); return; }
+          if (!hasSel) return needSelHint();
+          void Edits.setHomeHere(sel);
+        },
+        title: noEdit ? roTitle() : 'Where a reset button sends the selected things back to: where they stand now.', limited: noEdit },
+      leaveItem,
+    ];
+  });
+  editMenu.dataset.menu = 'edit';
+  const createMenu = menu('Create', () => {
       const dis = workspaceMode() !== 'edit' || !Edits.hasBuildRights();
       const gate = (it) => (dis ? { ...it, limited: true, title: roTitle(), run: roRefuse } : it);
       const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
@@ -211,19 +218,20 @@ const menus = el('div', 'edit-menus');
         { label: 'Blueprint', children: bpItems, title: 'Published blueprints in this world' },
         { label: 'Environment', children: envs, title: 'World sky, weather, terrain, and grass' },
       ];
-    }),
-    menu('Layout', () => {
+    });
+  createMenu.dataset.menu = 'create';
+  const layoutMenu = menu('Layout', () => {
       const mayBuild = workspaceMode() === 'edit' && Edits.hasBuildRights();
       return [
         { label: 'reset workspace layout', run: () => { L = { ...DEF }; save(); apply(); } },
         { label: `${getFrame('chat')?.visible ? 'hide' : 'show'} chat`, run: () => { getFrame('chat')?.toggle(); apply(); } },
-        { label: `${getFrame('console')?.visible ? 'hide' : 'show'} console (scripts)`, run: mayBuild ? () => getFrame('console')?.toggle() : roRefuse, limited: !mayBuild, title: mayBuild ? undefined : roTitle() },
+        ...(Edits.hasBuildRights() ? [{ label: `${getFrame('console')?.visible ? 'hide' : 'show'} console (scripts)`, run: mayBuild ? () => getFrame('console')?.toggle() : roRefuse, limited: !mayBuild, title: mayBuild ? undefined : roTitle() }] : []),
       ];
-    }),
-    menu('HUD Panels', () => allFrames().filter((f) => !f.docked && !f.el.classList.contains('edit')).map((f) => ({
+    });
+  const hudPanelsMenu = menu('HUD Panels', () => allFrames().filter((f) => !f.docked && !f.el.classList.contains('edit')).map((f) => ({
       label: `${f.visible ? '● ' : '○ '}${panelName(f.id)}`, run: () => { f.toggle(); if (f.visible) f.el.style.zIndex = '30'; },
-    }))),
-  );
+    })));
+  menus.append(editMenu, createMenu, layoutMenu, hudPanelsMenu);
   const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = 'Ctrl+Z'; undoBtn.onclick = () => (workspaceMode() === 'edit' && Edits.hasBuildRights() ? undo() : roRefuse());
   const view = el('div', 'edit-viewbtns');
   const tick = (on) => (on ? '✓ ' : '   ');   // a plain check mark: ☑ draws as a colour emoji on some systems
@@ -333,7 +341,10 @@ function toggleIsolate() {
   flashHint(`isolated: ${n} thing${n === 1 ? '' : 's'} shown, in your view only — Viewport ▸ isolate selected again shows the rest`, 4000);
 }
 
-function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.(); }
+function toggleFullscreen() {
+  if (document.fullscreenElement) { Win.noteOwnFullscreenExit?.(); Promise.resolve(document.exitFullscreen?.()).catch(() => {}); }
+  else document.documentElement.requestFullscreen?.();
+}
 register({ id: 'view:fullscreen', title: 'full screen', key: 'F11', group: 'view',
   keywords: ['fullscreen', 'full screen', 'video', 'record', 'hide browser', 'kiosk'],
   detail: 'the whole screen, no browser chrome: F11 or the button toggles it; Esc leaves it', run: toggleFullscreen });
@@ -500,7 +511,11 @@ function apply() {
   }
   tools.hidden = false; lsplit.hidden = false; rsplit.hidden = false;
   left.hidden = false; right.hidden = false;
-  menus.hidden = false; undoBtn.hidden = false; roTabs.hidden = true;
+  const hideWrites = !Edits.hasBuildRights();
+  menus.hidden = false; undoBtn.hidden = hideWrites; roTabs.hidden = true;
+  const createBtn = menus.querySelector('[data-menu="create"]');
+  if (createBtn) createBtn.hidden = hideWrites;
+  for (const b of tools.children) b.hidden = hideWrites && b.dataset.tool !== 'select';
   tabs.hidden = false; rtabs.hidden = false;
   tools.style.cssText = `left:0; top:${TOP}px; bottom:0; width:${RAIL}px; padding-top:${Math.max(46, Math.round(dockBottom - TOP + 8))}px`;
   strip.style.cssText = `left:${RAIL + Math.round(L.leftW)}px; right:${Math.round(L.rightW)}px; top:${TOP}px`;
@@ -543,14 +558,18 @@ function enter(mode = 'edit') {
   dockOpen = false;
   enteredMode = mode;
   for (const e of [top, tools, left, right, lsplit, rsplit]) e.hidden = false;
-  // Tool buttons and undo stay visible for basic users (same per-thing rule as menus, ready for own-avatar editing).
-  for (const b of tools.children) b.hidden = false;
+  // Hide write controls (Create, Undo, gizmo tools) whenever the viewer lacks effective build rights
+  // (leaving own-avatar editing for when avatar building exists).
+  const hideWrites = !Edits.hasBuildRights();
+  for (const b of tools.children) b.hidden = hideWrites && b.dataset.tool !== 'select';
   // Keep viewport/free-cam/wireframe chrome hidden in basic mode (no wireframe/free-cam advantage);
   // modeEl is the right-aligned active-tool-name readout (getTool()), hidden here so it doesn't crowd leave (B).
   els.vbar.hidden = readOnly;
   strip.hidden = true;
   menus.hidden = false;
-  undoBtn.hidden = false;
+  const createBtn = menus.querySelector('[data-menu="create"]');
+  if (createBtn) createBtn.hidden = hideWrites;
+  undoBtn.hidden = hideWrites;
   view.hidden = readOnly;
   modeEl.hidden = readOnly;
   tabs.hidden = false;

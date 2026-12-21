@@ -792,8 +792,8 @@ const DRAG_SLOP = 4;
 addEventListener('mousemove', (e) => {
   if (seePress?.onSelected && !seePress.warned && tool !== 'select' && Math.hypot(e.clientX - seePress.x, e.clientY - seePress.y) > DRAG_SLOP) {
     seePress.warned = true;
-    const cur = Edits.compsOf(seePress.hit)?.transform ?? { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] };
-    void Edits.sendOps([OP.set(seePress.hit, 'transform', cur)], { what: `${tool} ${seePress.hit}` }).then((r) => { if (r?.noop) Edits.warnNoBuildRights(); });
+    if (!Edits.hasBuildRights()) Edits.warnNoBuildRights();
+    else flashHint(editSurface() ? 'read-only inspect — press B to leave, then B for builder mode' : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play');
   }
   if (!dragging) return;
   dragging.clientY = e.clientY;
@@ -870,10 +870,9 @@ bus.on('key', (e) => {
   if (mode === 'see') {
     const sel = primaryThing();
     const roHint = () => (!Edits.hasBuildRights() ? Edits.warnNoBuildRights() : flashHint(editSurface() ? 'read-only inspect — press B to leave, then B for builder mode' : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play'));
-    if (sel && (e.code === 'Delete' || e.code === 'Backspace' || (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyX'))) {   // keys: none — Delete/X removes the selection (editor tool key)
+    if (sel && (e.code === 'Delete' || e.code === 'Backspace' || (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyX'))) {   // keys: none — Delete/X refused in see mode without sending a doomed delete
       e.preventDefault?.();
-      if (!Edits.hasBuildRights()) void Edits.del([sel]).then((r) => { if (r?.noop) Edits.warnNoBuildRights(); });
-      else roHint();
+      roHint();
       return;
     }
     if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault?.(); roHint(); return; }   // keys: resetTransform

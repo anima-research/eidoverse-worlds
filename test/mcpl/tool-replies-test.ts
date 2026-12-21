@@ -317,36 +317,34 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const ctx = ctxOf(ag); await handleTool(ctx, "catch_up", {});
   ok(ctx.cursor.caughtUpTo === 10000, "105b a say arriving mid-read stays unread: the cursor is the lastSeq from before the read", ctx.cursor); }
 
-// #65 (bot2) + #546: past the 100-page cap, catch_up names unread older speech and converts ×1000 stream seqs to raw #log indices for world_history
-{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.lastSeq = 30_000_000; let pages = 0;
-  ag.history = async ({ before = 30_000_000 }: any) => { pages++; const page = Array.from({ length: 200 }, (_, i) => ({ seq: before - 200 * 1000 + i * 1000, ts: 0, actor: "Bea", verb: "say", args: { text: "x" } }));
+// #65 (bot2) + #546: past the 100-page cap, catch_up names unread older speech using the same unscaled #log seqs as world_history
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.lastSeq = 30_000; let pages = 0;
+  ag.history = async ({ before = 30_000 }: any) => { pages++; const page = Array.from({ length: 200 }, (_, i) => ({ seq: before - 200 + i, ts: 0, actor: "Bea", verb: "say", args: { text: "x" } }));
     return { entries: page, oldestSeq: page[0].seq, hasMore: true }; };
   const ctx = ctxOf(ag); const out = textOf(await handleTool(ctx, "catch_up", { limit: 1 }));
-  const outSince = textOf(await handleTool(ctxOf(ag), "catch_up", { since: 365_000, limit: 1 }));
+  const outSince = textOf(await handleTool(ctxOf(ag), "catch_up", { since: 365, limit: 1 }));
   ok(pages === 200 && /not read/.test(out) && /world_history \{before: 10000\}/.test(out) && /world_history \{after: 365, before: 10000\}/.test(outSince) && /more remain/.test(out),
-    "65 a run longer than 100 pages is named as unread older speech, with raw #log indices for world_history", { out: out.slice(-240), outSince: outSince.slice(-240) }); }
+    "65 a run longer than 100 pages is named as unread older speech, with matching world_history seqs", { out: out.slice(-240), outSince: outSince.slice(-240) }); }
 
-// #546: floored catch_up and world_history name readChat; world_history hints raw #log scale for ×1000 / snapSeq (*999) args
-{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.lastSeq = 5000; ag.replica = { seq: 400 };
+// #546: floored catch_up and world_history name readChat (quiet on unfloored, non-say, or incremental poll)
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.lastSeq = 5; ag.replica = { seq: 400 };
   ag.joined = true;
   ag.ws = { readyState: 1, send(x: string) { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [], oldestSeq: null, hasMore: false, floored: true })); } };
   const ctxF = ctxOf(ag);
   const cuFlooredInit = textOf(await handleTool(ctxF, "catch_up", {}));
   const cuFlooredPoll = textOf(await handleTool(ctxF, "catch_up", {}));   // quiet incremental poll: caughtUpTo >= 0, no explicit since
-  ag.ws.send = (x: string) => { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [{ seq: 6000, ts: 0, actor: "Bea", verb: "say", args: { text: "hi" } }], oldestSeq: 6000, hasMore: false, floored: true })); };
+  ag.ws.send = (x: string) => { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [{ seq: 6, ts: 0, actor: "Bea", verb: "say", args: { text: "hi" } }], oldestSeq: 6, hasMore: false, floored: true })); };
   const cuFlooredSince = textOf(await handleTool(ctxF, "catch_up", { since: 0 }));
   const cuFlooredNext = textOf(await handleTool(ctxF, "catch_up", {}));
   ag.ws.send = (x: string) => { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [], oldestSeq: null, hasMore: false, floored: false })); };
   const cuClear = textOf(await handleTool(ctxOf(ag), "catch_up", {}));
-  ag.request = async (_v: string, args: any) => args.after >= 1000 ? { ok: true, entries: [] } : args.before >= 1000 ? { ok: true, entries: [{ seq: 399, ts: 0, actor: "Bea", kind: "say", verb: "say", body: { text: "hi" } }] } : { ok: true, entries: [], floored: true };
+  ag.request = async () => ({ ok: true, entries: [], floored: true });
   const whFloored = textOf(await handleTool(ctxOf(ag), "world_history", { verbs: ["say"] }));
   const whNoSay = textOf(await handleTool(ctxOf(ag), "world_history", { kinds: ["request"] }));
-  const whScaleSnap = textOf(await handleTool(ctxOf(ag), "world_history", { after: 365999 }));
-  const whScaleBefore = textOf(await handleTool(ctxOf(ag), "world_history", { before: 365000 }));
   ok(/readChat/.test(cuFlooredInit) && !/readChat/.test(cuFlooredPoll) && /readChat/.test(cuFlooredSince) && !/readChat/.test(cuFlooredNext)
-    && !/readChat/.test(cuClear) && /readChat/.test(whFloored) && !/readChat/.test(whNoSay) && /after: 365\b/.test(whScaleSnap) && /before: 365\b/.test(whScaleBefore),
-    "546 floored catch_up/world_history explain readChat (quiet on unfloored, non-say, or incremental poll), and ×1000/*999 after/before hint raw #log index",
-    { cuFlooredInit, cuFlooredPoll, cuFlooredSince, cuFlooredNext, cuClear, whFloored, whNoSay, whScaleSnap, whScaleBefore }); }
+    && !/readChat/.test(cuClear) && /readChat/.test(whFloored) && !/readChat/.test(whNoSay),
+    "546 floored catch_up/world_history explain readChat (quiet on unfloored, non-say, or incremental poll)",
+    { cuFlooredInit, cuFlooredPoll, cuFlooredSince, cuFlooredNext, cuClear, whFloored, whNoSay }); }
 
 // #546 Phase 2: MCPL ChatCache persists per-(worldId, actorId) with 0600 mode across restarts/visits,
 // merges with floored catch_up & sayHistory (multi-page), never caches readChat pulls, and isolates resets/actors
@@ -426,6 +424,19 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     const fail1 = cFail.flush();
     const fail2 = cFail.flush(); // must STILL attempt write (pending retained) and return false
 
+    // Legacy v1 JSONL (no `v: 2`, old ×1000 seqs) migrates once to unscaled log seqs and rewrites as v: 2 (no double-divide)
+    const migDir = join(dir, "mig-dir");
+    const cSeedMig = new ChatCache(migDir);
+    cSeedMig.record(W1, A1, { seq: 1, ts: 1, who: "Bea", text: "seed" });
+    cSeedMig.flush();
+    writeFileSync(join(migDir, `${A1}.jsonl`),
+      JSON.stringify({ w: W1, seq: 12000, ts: 10, who: "Bea", text: "legacy-12" }) + "\n"
+      + JSON.stringify({ w: W1, seq: 25000, ts: 20, who: "Bea", text: "legacy-25" }) + "\n");
+    const cMig1 = new ChatCache(migDir);
+    const migSeqs1 = cMig1.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
+    const cMig2 = new ChatCache(migDir);
+    const migSeqs2 = cMig2.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
+
     ok(flushed && modeOk
       && firstDefault.includes("visit2-live") && !firstDefault.includes("visit1-bea") && /catch_up \{since: 0\}/.test(firstDefault) && ctxFirst.cursor.caughtUpTo === 4000
       && p1.includes("visit1-bea") && p1.includes("visit1-mine") && !p1.includes("visit2-live") && /more remain/.test(p1) && /local transcript from earlier visits/.test(p1)
@@ -434,9 +445,10 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
       && JSON.stringify(cachedAfterPull) === "[1000,2000]" && nanRes.said.length === 0
       && purged === 2 && JSON.stringify(a1AfterPurge) === "[2000]" && a2AfterPurge.length === 0
       && !cuFork.includes("visit1-mine") && !cuOther.includes("visit1-mine")
-      && corruptEmpty && fail1 === false && fail2 === false,
-      "546 Phase 2 ChatCache persists (0600), opens first catch_up({}) on this visit, paginates explicit since, scrubs redactions on disk, handles limit=0/NaN/corrupt/failed-flush, and isolates (worldId, actorId)",
-      { flushed, modeOk, firstDefault, p1, p2, cursor: ctxPag.cursor.caughtUpTo, shZero, cachedAfterPull, purged, a1AfterPurge, a2AfterPurge, corruptEmpty, fail1, fail2 });
+      && corruptEmpty && fail1 === false && fail2 === false
+      && JSON.stringify(migSeqs1) === "[12,25]" && JSON.stringify(migSeqs2) === "[12,25]",
+      "546 Phase 2 ChatCache persists (0600), opens first catch_up({}) on this visit, paginates explicit since, scrubs redactions on disk, migrates legacy ×1000 JSONL once, handles limit=0/NaN/corrupt/failed-flush, and isolates (worldId, actorId)",
+      { flushed, modeOk, firstDefault, p1, p2, cursor: ctxPag.cursor.caughtUpTo, shZero, cachedAfterPull, purged, a1AfterPurge, a2AfterPurge, corruptEmpty, fail1, fail2, migSeqs1, migSeqs2 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

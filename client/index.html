@@ -1552,10 +1552,10 @@ kbd {
 .capnotice p { margin: 0; color: var(--dim); flex: 1 1 100%; font-size: var(--fs-sm); line-height: 1.35; }   /* its own full-width line under the title; `flex:1; min-width:0` in a wrapping row shrank it to one word per line (owner, 09-19: 'go home you're drunk') */   /* wraps — the 09-12 ellipsis left 'T…' beside the title (owner, 09-19) */
 .capnotice .cn-btns { display: flex; gap: 6px; flex: none; }
 .capnotice .cn-btns button { padding: 4px 10px; font-size: var(--fs-xs); }
-/* photo mode hides every chrome layer but keeps the canvas */
-body.photo .frame, body.photo #hud, body.photo #trayzone,
-body.photo #hintbar, body.photo #dock, body.photo #lantern-pill,
-body.photo #hudstatus, body.photo #stpop, body.photo #platecard { display: none !important; }
+/* F1 (hide HUD) hides every HUD/overlay element mounted on body — panels, dock, voice/VR buttons
+   (#micbtn, #earbtn, #xrbtn), build-mode chrome (.edit-*), popovers, touch controls, notices —
+   leaving only the 3D canvas (plus hidden media elements and pre-entry splash/door/VR veil). */
+html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(style):not(#splash):not(#door):not(.xr-veil) { display: none !important; }
 
 /* THE STATUS STRIP (statuschips.js): small pills on the ∃'s status line, past the mic/ear glyphs — "WebGL 2 ⓘ",
    "reduced detail", "graphics reset". Amber = a caveat, red = a failure. statuschips.js writes left/top; the strip runs

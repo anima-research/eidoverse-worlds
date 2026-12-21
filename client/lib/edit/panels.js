@@ -31,6 +31,7 @@ import { starterModels } from './catalog.js';
 import { spawnAhead } from '../xr/worldquad.js';
 import { libLabels, modelName } from '../assets.js';
 import { offIn } from '../realize/models_field.js';
+import { materializationStatus, retryMaterialization } from '../realize/models.js';
 import { schemaFor, commitEdit, commitMany, planEdit, keepView, setEditHooks, endGesture, foldRecord, mayShape, mayGround } from './inspect.js';
 import { channels, fieldAt, ADD_WORDS, libLabel } from '../../../shared/editschema.js';
 import { askCenter, confirmCenter } from './confirmcenter.js';
@@ -318,7 +319,9 @@ function hierarchyFields() {
     const id = t.id; const bag = bagOf(id) ?? {};
     const badges = hopts.kinds ? badgesFor(id) : [];
     const off = offIn(world, id);
-    if (!entities.get(id) && !off) badges.unshift('loading…');
+    const status = !off ? materializationStatus(id) : null;
+    if (status && (status.state !== 'ready' || hopts.kinds)) badges.unshift(status.label);
+    else if (!status && !entities.get(id) && !off) badges.unshift('loading…');
     if (bag.hidden === true) badges.push('hidden');
     if (claimsByOthers[id]) badges.push(`editing: ${claimsByOthers[id]}`);
     { const tw = twinOf(id); if (tw) badges.unshift(tw); }
@@ -662,6 +665,17 @@ let lastAway = null;
 const idHandle = (id) => handleOf(id, Object.keys(state.st.entities ?? {}).filter((k) => k !== WORLD_ID));
 const idHandleRow = (id) => ({ t: 'btn', k: 'copyid', label: `#${idHandle(id)}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
   hint: `#${idHandle(id)} is a short form of its id (${id}), the one agents and the log use; the short form can grow as things are added. The id is permanent, minted by the world, and can't be renamed: the name is its label. Click to copy the full id.` });
+function loadStatusFields(id) {
+  const status = materializationStatus(id);
+  if (!status) return [];
+  const f = [{
+    t: 'info', k: 'load-status', label: 'loading', role: 'status', cls: 'sp-wrap',
+    value: status.error ? `${status.label} — ${status.error}` : status.label,
+    hint: status.error ?? status.label,
+  }];
+  if (status.retryAvailable) f.push({ t: 'btn', k: 'retry', label: 'Retry loading', hint: 'queue another download attempt for this object (only in your view)' });
+  return f;
+}
 function inspectorFields() {
   const id = sceneSelected();
   // Pick field set per thing via levelFor (via server look's `level` or clientLevelFor), so future own-avatar
@@ -683,12 +697,17 @@ function inspectorFields() {
     return [enabledBox(id), { t: 'info', label: '', vrLabel: 'name', value: thingName(id), bar: true, cls: 'sp-title' }, handleRow,
       { t: 'info', label: 'state', value: self ? 'switched off: nobody downloads, sees or touches it' : `switched off with ${thingName(up)}, which it hangs under` },
       ...(self ? [] : [{ t: 'btn', k: `selup:${up}`, label: `select ${thingName(up)}` }])]; }
-  if (!obj) return [{ t: 'info', label: 'state', value: 'loading…', hint: 'its model is still downloading' }];
+  const loadFields = loadStatusFields(id);
+  if (!obj) {
+    if (!loadFields.length) return [{ t: 'info', label: 'state', value: 'loading…', hint: 'its model is still downloading' }];
+    return [enabledBox(id), { t: 'info', label: '', vrLabel: 'name', value: thingName(id), bar: true, cls: 'sp-title' }, handleRow, ...loadFields];
+  }
   const locked = !!bag.lock;
   const wp = obj.getWorldPosition(_wp); const awayM = Math.round(wp.distanceTo(myState.pos)); lastAway = { id, m: awayM };
   const away = { sub: `${awayM} m away`, subHint: `${awayM} m from you; in the world at (${wp.x.toFixed(1)}, ${wp.y.toFixed(1)}, ${wp.z.toFixed(1)})` };
 
   const f = [
+    ...loadFields,
     { t: 'info', label: 'placed by', value: placedBy(id), hint: 'who first made it' },
   ];
 
@@ -806,6 +825,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action === 'ifilter') { ifilter = String(payload ?? ''); repaintAll(); return; }
   if (action.startsWith('selup:')) { sceneSelect(action.slice(6)); return; }
   if (action === 'myhide' && id && id !== WORLD_ID) { myHide(id); return; }
+  if (action === 'retry' && id && id !== WORLD_ID) { retryMaterialization(id); repaintAll(); return; }
   const canEditHere = id === WORLD_ID ? Edits.hasBuildRights() : hasLevel(lvl, 'edit');
   if (!canEditHere) { if (!opts.live) Edits.warnNoBuildRights(); return; }
   if (action === '__run' && id && payload && typeof payload === 'object') {
@@ -1249,7 +1269,7 @@ export function initEditPanels() {
     if (wantSee()) return;
     if (id) revealPath(id);
   });
-  for (const ev of ['entity', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state']) bus.on(ev, repaintAll);
+  for (const ev of ['entity', 'materialization', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state']) bus.on(ev, repaintAll);
   for (const ev of ['entity', 'comp', 'view-adopted', 'your-rights']) bus.on(ev, () => { if (wantSee()) refreshSeeList(); });
   bus.on('snapshot-adopted', () => { resetSeeState(); if (wantSee()) refreshSeeList(); });
   setSeePickFilter((id) => (seeState.loaded ? seeState.ids.has(id) : Edits.clientLevelFor(id) !== 'none'));

@@ -1071,7 +1071,14 @@ export async function initXR() {
       setTimeout(() => { location.href = u; }, 300);
     });
   }
-  setXrProbe(() => presenting);
+  setXrProbe(() => presenting, {
+    yaw: () => camYawWorld(),
+    snapYaw: (targetYaw) => {
+      if (!presenting || !Number.isFinite(targetYaw)) return;
+      rig.rotation.y = wrapPi(rig.rotation.y + wrapPi(targetYaw - camYawWorld()));
+      syncRigToBody();
+    },
+  });
 }
 
 export const xrPointerDebug = () => Object.fromEntries(['left', 'right'].map((side) => {

@@ -26,6 +26,7 @@ import { recordComponents } from "../shared/protocol/view.js";
 import { perceivedComp } from "../shared/protocol/perceive.js";
 import { modelWord } from "../shared/eido.js";
 import { R2D } from "../shared/euler.js";
+import { relativeBearing, facingRelation } from "../shared/facing.js";
 
 const EMITTER_COALESCE_MS = Number(process.env.EW_EMITTER_COALESCE_SEC ?? 4) * 1000;
 /** What a person's voice state means for YOU, in words. Read from the live pose (shared/presencewire.js voiceWire,
@@ -462,13 +463,14 @@ export class AgentSenses {
     seq: number,
     limit: number,
     opts: { includeLocal?: boolean } = {},
-  ): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; floored?: boolean; failed?: boolean; truncated?: boolean; fromLocal?: boolean; hasPriorLocal?: boolean; serverFirstSeq?: number }> {
+  ): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; more: boolean; floored?: boolean; failed?: boolean; error?: string; truncated?: boolean; fromLocal?: boolean; hasPriorLocal?: boolean; serverFirstSeq?: number }> {
     const worldId = this.a.snapshot?.world ?? null;
     const actorId = this.a.actorId;
     const includeLocal = opts.includeLocal !== false;
     let all: any[] = [], before: number | undefined, n = 0, floored = false;
     for (; n < 100; n++) {
       const r = await this.a.history({ after: seq, ...(before != null ? { before } : {}), limit: 200, verbs: ["say"] });
+      if (r.error) return { said: [], more: false, error: r.error };
       if (r.failed) return { said: [], more: true, failed: true };
       if (r.floored) floored = true;
       all = [...r.entries, ...all]; if (!r.hasMore || !r.entries.length || r.oldestSeq == null) break; before = r.oldestSeq;
@@ -559,11 +561,13 @@ export class AgentSenses {
     const selfOcc = this.a.mounts.get(this.a.name);
     const selfEff = selfOcc ? this.a.eff(this.a.name, nowMs) : null;
     const meKnown = !selfOcc || selfEff?.ok === true;
+    const selfYaw = selfOcc ? (selfEff?.ok && Number.isFinite(selfEff.yaw) ? selfEff.yaw : NaN) : this.a.yaw;
+    const headerYaw = Number.isFinite(selfYaw) ? selfYaw : this.a.yaw;
     const me = this.a.myPlace(nowMs) ?? this.a.pos;
     const selfSeatNote = selfEff?.ok && selfEff.seat?.state === "approximate" ? ` (seat approximate: ${selfEff.seat.reason})` : "";
     const seated = selfOcc ? `, seated on ${this.a.socketName(selfOcc.to)}${selfEff?.ok && selfEff.moving ? ` (carried by its ${selfEff.moving})` : ""}${selfSeatNote}` : "";
     if (meKnown) {
-      L.push(`You are "${this.a.name}" in world "${this.a.world}" at (${me.x.toFixed(1)}, ${me.z.toFixed(1)}), ground height ${(this.a.float.on ? this.a.heightAt(me.x, me.z) : me.y).toFixed(2)}m${this.waterHere(me.x, me.z, me.y)}, facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}.`);
+      L.push(`You are "${this.a.name}" in world "${this.a.world}" at (${me.x.toFixed(1)}, ${me.z.toFixed(1)}), ground height ${(this.a.float.on ? this.a.heightAt(me.x, me.z) : me.y).toFixed(2)}m${this.waterHere(me.x, me.z, me.y)}, facing ${this.bearing(Math.sin(headerYaw), Math.cos(headerYaw))}${seated}.`);
     } else {
       L.push(`You are "${this.a.name}" in world "${this.a.world}", position unknown (${selfEff && !selfEff.ok ? selfEff.why : "seat unresolved"}), facing ${this.bearing(Math.sin(this.a.yaw), Math.cos(this.a.yaw))}${seated}. Distances are withheld until your seat resolves — vacate gets you up, back to a stamped position (vacate {escape: true} if the seat holds you; walking, where the seat allows it).`);
     }
@@ -636,8 +640,15 @@ export class AgentSenses {
       const occ = this.a.mounts.get(p.id);
       const occupying = occ ? ` — on ${this.a.socketName(occ.to)}${this.a.seatSuffix(p.id, occ)}` : "";
       const lying = p.pose.clip === "ragdoll" || mode === "lie";
-      const facing = !occ && !lying && Number.isFinite(p.pose.yaw) ? `, facing ${this.bearing(Math.sin(p.pose.yaw), Math.cos(p.pose.yaw))}` : "";
-      L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
+      const rel = meKnown && Number.isFinite(selfYaw) ? relativeBearing([me.x, me.y, me.z], selfYaw, xyz) : null;
+      const relBit = rel ? ` (${rel})` : "";
+      const faceRel = meKnown && !occ && !lying && Number.isFinite(p.pose.yaw)
+        ? facingRelation([me.x, me.y, me.z], xyz, p.pose.yaw)
+        : null;
+      const facing = !occ && !lying && Number.isFinite(p.pose.yaw)
+        ? `, facing ${this.bearing(Math.sin(p.pose.yaw), Math.cos(p.pose.yaw))}${faceRel ? ` (${faceRel})` : ""}`
+        : "";
+      L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)}${relBit} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
     // a part is told as part of its object; a thing I can't perceive (hidden, switched off) isn't there unless I inspect
