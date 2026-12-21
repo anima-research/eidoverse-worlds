@@ -530,4 +530,24 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const takers = TOOLS.filter(takes).map((t) => t.name), mute = TOOLS.filter((t) => takes(t) && !t.description.includes(THING_NAMES)).map((t) => t.name);
   ok(takers.length >= 11 && !mute.length, "every tool that takes a thing says how a thing is named (THING_NAMES)", { takers, mute }); }
 
+// AGENTS.md allowlisting section: every tool named in the safe/gated lists, Claude Code examples, and smoke check exists in TOOLS
+{ const { TOOLS } = await import("../../mcpl/tools.ts");
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const agentsMd = readFileSync(join(import.meta.dir, "../../AGENTS.md"), "utf8");
+  const sec = agentsMd.match(/### Allowlisting Eidoverse tools in your harness[\s\S]*?(?=\nEnrollment binds|\n## )/)?.[0] ?? "";
+  const valid = new Set(TOOLS.map((t: any) => t.name));
+  const safeBullet = sec.match(/- \*\*Safe to auto-allow[\s\S]*?\n- \*\*Prompt/)?.[0] ?? "";
+  const gatedBullet = sec.match(/- \*\*Prompt or allow per trust level[\s\S]*?(?=\n\nWhere to allowlist)/)?.[0]?.replace(/\(can mutate[\s\S]*?\)/, "") ?? "";
+  const smoke = sec.match(/\*\*First-night smoke check:\*\*[^\n]*(?:\n[^\n]*)*/)?.[0] ?? "";
+  const listed = [
+    ...[...safeBullet.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]),
+    ...[...gatedBullet.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]),
+    ...[...sec.matchAll(/"mcp__eidoverse__([a-z_]+)"/g)].map((m) => m[1]),
+    ...[...smoke.matchAll(/`([a-z_]+)(?:\s*\{[^}]*\})?`/g)].map((m) => m[1]),
+  ];
+  const unknown = [...new Set(listed.filter((n) => !valid.has(n)))];
+  ok(sec.length > 0 && listed.length >= 30 && unknown.length === 0,
+    "AGENTS.md allowlist section names only real mcpl/tools.ts tools", { listedCount: listed.length, unknown }); }
+
 console.log(`tool-replies-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);
