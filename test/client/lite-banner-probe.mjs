@@ -177,13 +177,17 @@ try {
       await shoot(p, { path: SHOT.replace('.png', '-desktop-retry.png') });
     }
     // the ∃ menu offers the light version, behind a centred confirmation (owner, 10-01)
-    await p.keyboard.press('Escape'); await tryUntil('the pill popover folds', () => p.evaluate(() => document.getElementById('stpop')?.hidden !== false), { ms: 3000 });
+    // On headless Linux SwiftShader a single software sky-bake frame stalls the renderer main thread for 4-8 s
+    // (probe-harness.mjs), longer than a 3-5 s wait; keep every full-3D desktop wait >= 15-20 s so a bake frame
+    // cannot expire waitForSelector before setTimeout(mark, ARM_MS) runs (5/5 Ubuntu shard-6 captures showed
+    // cancel-confirm/final-switch-confirm timing out at 6.1-8.4 s with cc.armed=true immediately after).
+    await p.keyboard.press('Escape'); await tryUntil('the pill popover folds', () => p.evaluate(() => document.getElementById('stpop')?.hidden !== false), { ms: 15000 });
     // reopen the real menu: the pointer on the ∃ first (disarms ui-menu.js's 450 ms mouse-away close), a click only if the
     // menu is hidden (a click on an open menu shuts it), then the row must be visible. No force-click.
     const menuRow = async () => {
       await p.locator('#hud').hover();
       if (await p.evaluate(() => document.getElementById('emenu')?.hidden !== false)) await p.locator('#hud').click();
-      return p.waitForSelector('#emenu .mrow[data-item=lite]', { state: 'visible', timeout: 5000 }).then(() => true, () => false);
+      return p.waitForSelector('#emenu .mrow[data-item=lite]', { state: 'visible', timeout: 15000 }).then(() => true, () => false);
     };
     // track clicks landing on .mrow[data-item=lite] and capture full DOM state if #confirm-center[data-armed] ever times out
     await p.evaluate(() => {
@@ -192,7 +196,7 @@ try {
     });
     const waitArmed = async (where) => {
       const t0 = Date.now();
-      try { await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 }); return; }
+      try { await p.waitForSelector('#confirm-center[data-armed]', { timeout: 20000 }); return; }
       catch (e) {
         const snap = await p.evaluate(() => {
           const cc = document.getElementById('confirm-center'), m = document.getElementById('emenu'), lite = document.querySelector('#emenu .mrow[data-item=lite]');
@@ -215,15 +219,15 @@ try {
     await p.locator('#emenu .mrow[data-item=lite]').click();
     const C = await p.evaluate(() => { const c = document.querySelector('#confirm-center .cc-card')?.getBoundingClientRect(); return c && { cx: Math.round((c.left + c.right) / 2 - innerWidth / 2), cy: Math.round((c.top + c.bottom) / 2 - innerHeight / 2), ok: document.querySelector('#confirm-center .cc-ok').textContent, focus: document.activeElement?.className }; });
     ok('…asks first, in the middle of the screen, Switch focused', !!C && Math.abs(C.cx) <= 2 && Math.abs(C.cy) <= 2 && C.ok === 'Switch' && C.focus === 'cc-ok', JSON.stringify(C));
-    await p.keyboard.press('Escape'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 3000 }); await frames(p);
+    await p.keyboard.press('Escape'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 15000 }); await frames(p);
     ok('…Esc says no: the dialog closes and nothing navigates', await p.evaluate(() => !document.getElementById('confirm-center') && !/lite=1/.test(location.search)));
     // a waterfall row's tooltip sits BESIDE the menus, never over the rows below it (owner, 10-01)
-    await menuRow(); await p.locator('#emenu .mrow[data-item=save]').hover(); await tryUntil('the row\'s tooltip shows', () => p.evaluate(() => document.getElementById('tipchip')?.classList.contains('show')), { ms: 5000 });
+    await menuRow(); await p.locator('#emenu .mrow[data-item=save]').hover(); await tryUntil('the row\'s tooltip shows', () => p.evaluate(() => document.getElementById('tipchip')?.classList.contains('show')), { ms: 15000 });
     const T = await p.evaluate(() => { const t = document.getElementById('tipchip'), m = document.getElementById('emenu').getBoundingClientRect(), r = document.querySelector('#emenu .mrow[data-item=save]').getBoundingClientRect(), tr = t.getBoundingClientRect();
       return { show: t.classList.contains('show'), clear: tr.left >= m.right || tr.right <= m.left, level: Math.abs((tr.top + tr.bottom) / 2 - (r.top + r.bottom) / 2) <= 2 || tr.top <= 6 /* the top row's tall tip is held on screen */, tipTop: Math.round(tr.top) }; });
     ok('∃ menu: a row\'s tooltip shows beside the menu, level with its row, off the rows', T.show && T.clear && T.level, JSON.stringify(T));
     await p.mouse.move(5, 600);
-    ok('…and goes when the pointer leaves the row', !!(await tryUntil('the tooltip goes', () => p.evaluate(() => !document.getElementById('tipchip').classList.contains('show')), { ms: 3000 })));
+    ok('…and goes when the pointer leaves the row', !!(await tryUntil('the tooltip goes', () => p.evaluate(() => !document.getElementById('tipchip').classList.contains('show')), { ms: 15000 })));
     ok('the bar at the bottom wears the hinted B2 carriage lantern, not the ∃ or the old lighthouse', await p.evaluate(() => { const g = document.querySelector('#lantern-pill .lp-glyph')?.innerHTML ?? ''; return /M102\.4,38\.4/.test(g) && !/M208,80/.test(g) && !/M4\.675 3/.test(g); }));
     // Enter on the FOCUSED cancel button cancels (review #212: Enter used to mean yes whatever had focus); Tab stays in the card
     ok('…the menu reopens for the next press', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
@@ -232,7 +236,7 @@ try {
     await p.keyboard.press('Tab');
     const backOk = await p.evaluate(() => document.activeElement?.classList.contains('cc-ok'));
     await p.keyboard.press('Tab'); await waitArmed('cancel-confirm');   // no key counts in the card's first moment (confirmcenter.js ARM_MS)
-    await p.keyboard.press('Enter'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 3000 }); await frames(p);
+    await p.keyboard.press('Enter'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 15000 }); await frames(p);
     ok('confirm: Tab cycles OK ↔ Cancel inside the card; Enter on Cancel cancels', onNo && backOk && await p.evaluate(() => !document.getElementById('confirm-center') && globalThis.__ewLite === false));
     ok('…and again before the final Switch', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
     await waitArmed('final-switch-confirm');   // armed first: landedAfter settles the full page's errors right before the click

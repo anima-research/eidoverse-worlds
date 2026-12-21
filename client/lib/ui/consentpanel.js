@@ -12,12 +12,14 @@ import { sendRequest, personName, guests, identities } from '../net.js';
 import { remotes } from '../player/remotes.js';
 import { incomingReaches } from '../player/reachnet.js';
 import { GATES, DEFAULT_SPACE_M, GATE_WORDS, SPACE_WORDS, MAX_SPACE_M, BLOCK_FOLLOW_WORDS, gate, gateDefault, setGate, space, setSpace, listed, listOf, setListed, onConsentChange, onHeldChange } from '../player/consent.js';
+import { DISTANCE_GUARD_WORDS, distanceGuard, setDistanceGuard, onDistanceGuardChange } from '../player/distanceguard.js';
 
 /** what people type into the lantern (Ctrl/⌘K) looking for these */
 const FIND = { move: ['consent', 'move', 'carry', 'push', 'shove', 'drag', 'personal space'], touch: ['consent', 'touch', 'hug', 'hold hands', 'pose', 'personal space'] };
 const LIMB_WORDS = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
 const STATE_WORDS = { contact: 'in contact', out_of_range: 'out of range', tracking: 'reaching' };
 const flip = (g) => { const on = !gate(g); if (setGate(g, on)) flashHint(`${GATE_WORDS[g].label}: ${on ? 'on' : 'off'}`); };
+const flipDistanceGuard = () => { const on = !distanceGuard(); if (setDistanceGuard(on)) flashHint(`${DISTANCE_GUARD_WORDS.label}: ${on ? 'on' : 'off'}`); };
 const LISTS = [['allow', 'Always allowed', 'always yes, whatever the switches say'], ['block', 'Never allowed', `always no, whatever the switches say; ${BLOCK_FOLLOW_WORDS}`]];
 
 async function clearIncoming(from = true, limb = undefined, label = 'incoming reaches') {
@@ -28,6 +30,7 @@ async function clearIncoming(from = true, limb = undefined, label = 'incoming re
 export function initConsentPanel() {
   for (const g of GATES) registerAction({ id: `consent:${g}`, title: `${GATE_WORDS[g].label}: on / off`, group: 'body', keywords: FIND[g], detail: GATE_WORDS[g].tip, run: () => flip(g) });
   registerAction({ id: 'consent:clear-reaches', title: 'Clear incoming reaches', group: 'body', keywords: ['clear', 'reach', 'touch', 'hand off', 'personal space'], detail: 'end active reaches aimed at your body right now without changing your consent', run: () => { void clearIncoming(true); } });
+  registerAction({ id: 'consent:distance-guard', title: `${DISTANCE_GUARD_WORDS.label}: on / off`, group: 'body', keywords: ['distance guard', 'personal space', 'hide', 'bubble', 'vr', 'hands'], detail: DISTANCE_GUARD_WORDS.tip, run: () => flipDistanceGuard() });
   makeSection('Body', (body) => {
     if (body.dataset.init) { paintIncoming(body.querySelector('[data-incoming]')); void readTries(body.querySelector('[data-tries]')); return; }
     body.dataset.init = '1';
@@ -66,13 +69,24 @@ export function initConsentPanel() {
       set: (v) => setSpace(v),
       repaint: () => { const v = space(); sIn.value = String(v); sOut.textContent = fmtSpace(v); },
     });
-    const syncControls = () => { for (const g of GATES) boxes[g].checked = gate(g); const v = space(); sIn.value = String(v); sOut.textContent = fmtSpace(v); reset.sync(); };
+    const dgRow = toggleRow(DISTANCE_GUARD_WORDS.label, () => distanceGuard(), (on) => {
+      if (setDistanceGuard(on)) flashHint(`${DISTANCE_GUARD_WORDS.label}: ${on ? 'on' : 'off'}`);
+    }, { hint: DISTANCE_GUARD_WORDS.tip, ariaLabel: DISTANCE_GUARD_WORDS.label });
+    const dgCb = dgRow.querySelector('input');
+    dgCb.dataset.distanceGuard = '1';
+    reset.bind(dgRow, {
+      get: () => distanceGuard(),
+      def: false,
+      set: (v) => setDistanceGuard(!!v),
+      repaint: () => { dgCb.checked = distanceGuard(); },
+    });
+    const syncControls = () => { for (const g of GATES) boxes[g].checked = gate(g); const v = space(); sIn.value = String(v); sOut.textContent = fmtSpace(v); dgCb.checked = distanceGuard(); reset.sync(); };
     const incoming = document.createElement('div'); incoming.dataset.incoming = '1';
     const lists = document.createElement('div'); lists.dataset.lists = '1';
     const tries = document.createElement('div'); tries.dataset.tries = '1'; void readTries(tries);
     body.append(
       sectionCard('Consent', ...gateRows, noteRow('Everyone starts with the same defaults; changes apply only to your body.', { dataNote: 'rule' })).group,
-      sectionCard('Personal space', sRow).group,
+      sectionCard('Personal space', sRow, dgRow).group,
       incoming, lists, tries,
       reset.footer(),
     );
@@ -100,7 +114,8 @@ export function initConsentPanel() {
     for (const ev of ['reach', 'touch', 'release']) bus.on(ev, () => paintIncoming(incoming));
     onConsentChange(() => { syncControls(); paintIncoming(incoming); paintLists(); paintTries(tries); });
     onHeldChange(() => { syncControls(); paintIncoming(incoming); paintLists(); paintTries(tries); });
-  }, { id: 'body', host: 'settings', keywords: [...new Set([...FIND.move, ...FIND.touch])] });
+    onDistanceGuardChange(() => { syncControls(); });
+  }, { id: 'body', host: 'settings', keywords: [...new Set([...FIND.move, ...FIND.touch, 'distance guard', 'hide', 'bubble'])] });
 }
 
 function paintIncoming(box) {
