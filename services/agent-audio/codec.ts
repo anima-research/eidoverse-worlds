@@ -132,6 +132,7 @@ export class FfmpegOpusEncoder implements OpusEncoder {
       const p = Bun.spawn({
         cmd: [
           this.bin, "-hide_banner", "-loglevel", "error",
+          "-probesize", "32", "-analyzeduration", "0",
           "-f", "s16le", "-ar", String(this.inRate), "-ac", String(this.inChannels), "-i", "pipe:0",
           "-ar", "48000", "-ac", "1",
           "-c:a", "libopus", "-b:a", `${this.bitrateKbps}k`,
@@ -155,13 +156,22 @@ export class FfmpegOpusEncoder implements OpusEncoder {
     return this.startPromise;
   }
 
-  /** Serialized encode + drain so overlapping callers never cross-contaminate rxCount waiters. */
+  /** Serialized encode + drain so overlapping callers never cross-contaminate rxCount waiters.
+   *  When `expectedFrames > 0`, appends 60 ms of trailing silence (not counted in `expectedFrames`) to flush
+   *  libopus's lookahead + resampler tail so the final ~40 ms never stalls waiting for the next utterance. */
   encodeAndDrain(pcm: Uint8Array, expectedFrames: number, timeoutMs = 2000): Promise<void> {
     const run = this.opChain.then(async () => {
       if (!pcm.byteLength || this.closed) return;
       const base = this.rxCount;
-      await this.writePcm48k(pcm);
-      if (expectedFrames > 0) await this.drainFrom(base, expectedFrames, timeoutMs);
+      if (expectedFrames > 0) {
+        const padBytes = Math.max(2, Math.round(this.inRate * 0.06)) * this.inChannels * 2;
+        const padded = new Uint8Array(pcm.byteLength + padBytes);
+        padded.set(pcm, 0);
+        await this.writePcm48k(padded);
+        await this.drainFrom(base, expectedFrames, timeoutMs);
+      } else {
+        await this.writePcm48k(pcm);
+      }
     });
     this.opChain = run.catch(() => {});
     return run;

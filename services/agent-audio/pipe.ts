@@ -366,12 +366,12 @@ export class AgentAudioPipe {
   }
 
   /** Feed raw PCM16LE (at `cfg.inRate`/`cfg.inChannels`) into the encoder -> pacer -> SFU. */
-  feedPcm(pcm: Uint8Array, sayRef?: { seq: number; text: string } | null): Promise<void> {
+  feedPcm(pcm: Uint8Array, sayRef?: { seq: number; text: string } | null, opts?: { drain?: boolean }): Promise<void> {
     if (!pcm.byteLength || this.closed) return Promise.resolve();
     const myClearGen = this.clearGen;
     const boundSay = sayRef !== undefined ? sayRef : this.consumePendingSay();
     const bytesPerFrame = Math.max(2, Math.round((this.cfg.inRate * this.cfg.inChannels * 2) / 50));
-    const expectedFrames = Math.max(1, Math.floor(pcm.byteLength / bytesPerFrame));
+    const expectedFrames = opts?.drain === false ? 0 : Math.max(1, Math.floor(pcm.byteLength / bytesPerFrame));
     const run = this.encodeChain.then(async () => {
       if (this.closed || this.clearGen !== myClearGen) return;
       const enc = this.ensureEncoder();
@@ -542,12 +542,16 @@ export class AgentAudioPipe {
         merged.set(value, buf.byteLength);
         let off = 0;
         while (off + chunkBytes <= merged.byteLength) {
-          await this.feedPcm(merged.subarray(off, off + chunkBytes));
+          await this.feedPcm(merged.subarray(off, off + chunkBytes), null, { drain: false });
           off += chunkBytes;
         }
         buf = merged.subarray(off);
       }
       if (buf.byteLength >= 2 && !this.closed) await this.feedPcm(buf);
+      else if (!this.closed && this.encoder) {
+        const tailSilence = new Uint8Array(Math.max(2, Math.round(this.cfg.inRate * 0.06)) * this.cfg.inChannels * 2);
+        await this.feedPcm(tailSilence);
+      }
     } catch (e) {
       if (!this.closed) this.log(`stdin error: ${(e as Error).message}`);
     }

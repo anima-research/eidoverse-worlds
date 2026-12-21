@@ -50,6 +50,27 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     } finally {
       enc24.close();
     }
+
+    // Two consecutive 2-second utterances (100 frames each) through one real encoder: both must drain all 100 frames
+    // well before timeout (catches ffmpeg input-probe stalls and trapped Opus lookahead tail).
+    let multiCount = 0;
+    const multiEnc = new FfmpegOpusEncoder(() => { multiCount++; }, { inRate: 48000, inChannels: 1 });
+    try {
+      const pcm2s = new Uint8Array(48000 * 2 * 2);
+      const dv = new DataView(pcm2s.buffer);
+      for (let i = 0; i < 48000 * 2; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 12000), true);
+      const res: Array<{ frames: number; ms: number }> = [];
+      for (let line = 0; line < 2; line++) {
+        const before = multiCount;
+        const t0 = Date.now();
+        await multiEnc.encodeAndDrain(pcm2s, 100, 3000);
+        res.push({ frames: multiCount - before, ms: Date.now() - t0 });
+      }
+      check("FfmpegOpusEncoder drains two consecutive 2 s lines (100 frames each) without probe or tail timeout",
+        res.every((r) => r.frames >= 100 && r.ms < 1500), JSON.stringify(res));
+    } finally {
+      multiEnc.close();
+    }
   }
 
   // CLI defaults & validation
