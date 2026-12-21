@@ -36,6 +36,10 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 
 /** Probes one plan may make (every probe, not just expansions) before it is refused, so no plan holds the event loop. */
 export const NAV_MAX_PROBES = 200_000;
+/** Smaller probe caps for the optional body-avoidance passes so long walks across crowds never stall the shared event
+ *  loop; the plain static-world fallback still gets the full NAV_MAX_PROBES. */
+export const NAV_AVOID_PROBES = 55_000;
+export const NAV_CORE_PROBES = 15_000;
 const NAV_MAX_COLUMNS = 300_000;
 const OVER_BUDGET = new Error("navgrid: over budget");
 /** Probes made by every grid in this process, so a test counts a plan's work rather than timing it (navgrid-test). */
@@ -274,8 +278,8 @@ export function makeNavGrid(raw) {
     return best ? [best, goalP] : null;
   }
 
-  function tryRoute(from, to, avoid) {
-    budget = NAV_MAX_PROBES;
+  function tryRoute(from, to, avoid, maxProbes = NAV_MAX_PROBES) {
+    budget = maxProbes;
     try { return routeIn(from, to, avoid); }
     catch (err) {
       if (err !== OVER_BUDGET) throw err;
@@ -287,22 +291,23 @@ export function makeNavGrid(raw) {
    *   - `to.y`: the standing height nearest it, at most a step (or `to.above`) above and `to.below` beneath; a
    *     sealed-off upper room is a refusal, not the room below;
    *   - `to.inside`: only spots inside the region count;
-   *   - `to.avoid`: dynamic body circles to route around when a clear path exists (falls back to CORE_RADIUS_M in
-   *     tight huddles, then plain route with a fresh probe budget so bystanders never trap or falsely refuse a walk).
+   *   - `to.avoid`: dynamic body circles to route around when a clear path exists (uses bounded avoidance probe
+   *     budgets — NAV_AVOID_PROBES, then CORE_RADIUS_M at NAV_CORE_PROBES — before falling back to the plain
+   *     static-world route with the full NAV_MAX_PROBES budget so bystanders never trap, refuse, or stall the loop).
    *   - otherwise the body's own storey if the destination has one, else the lowest floor there, else any
    *     reachable spot at OTHER_FLOOR_COST.
    *  Every such spot is a goal; cost counts distance from the asked point twice, so a point inside a wall is
    *  reached on the body's side, not round by the door. */
   function route(from, to) {
     const avoid = normalizeAvoid(to.avoid, from, to);
-    if (!avoid) return tryRoute(from, to, null);
-    const r1 = tryRoute(from, to, avoid);
+    if (!avoid) return tryRoute(from, to, null, NAV_MAX_PROBES);
+    const r1 = tryRoute(from, to, avoid, NAV_AVOID_PROBES);
     if (!("refusal" in r1)) return r1;
     // Middle tier: shrink all bodies to physical core (CORE_RADIUS_M) before dropping avoidance altogether
     const coreAvoid = avoid.map((b) => ({ ...b, r: Math.min(b.r, CORE_RADIUS_M) }));
-    const r2 = tryRoute(from, to, coreAvoid);
+    const r2 = tryRoute(from, to, coreAvoid, NAV_CORE_PROBES);
     if (!("refusal" in r2)) return r2;
-    return tryRoute(from, to, null);
+    return tryRoute(from, to, null, NAV_MAX_PROBES);
   }
 
   function routeIn(from, to, avoid) {

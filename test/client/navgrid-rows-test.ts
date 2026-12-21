@@ -199,6 +199,18 @@ for (const row of ROWS) {
     "points" in rRing && Math.hypot(rRing.points.at(-1).x, rRing.points.at(-1).z) < 0.25 && ringMinCore >= 0.25,
     JSON.stringify({ pts: rRing.points, ringMinCore }));
 
+  // 130 m walk across a line of 25 bystanders: bounded avoidance probe budget prevents event-loop stall and never refuses
+  let crowdProbes = 0;
+  const gCrowd = makeNavGrid({
+    surfaceUnder: () => 0,
+    stand: () => { crowdProbes++; return { ground: 0, push: 0 }; },
+  });
+  const line25 = Array.from({ length: 25 }, (_, i) => ({ x: 65, y: 0, z: (i - 12) * 0.9 }));
+  const rCrowd: any = gCrowd.route({ x: 0, y: 0, z: 0 }, { x: 130, y: 0, z: 0, avoid: line25 });
+  check("navgrid avoid: 130 m walk across a line of 25 bystanders succeeds with bounded probe cost (no 400k stall)",
+    "points" in rCrowd && Math.hypot(rCrowd.points.at(-1).x - 130, rCrowd.points.at(-1).z) < 0.3 && crowdProbes <= 85_000,
+    JSON.stringify({ crowdProbes, ok: "points" in rCrowd, pts: rCrowd.points?.length }));
+
   // Body blocking a 1-person doorway: falls back gracefully instead of refusing the walk
   const gDoor = boxWorld([[-0.2, 0, -5, 0.2, 3, -0.5], [-0.2, 0, 0.5, 0.2, 3, 5]], "exact");
   const rDoor: any = gDoor.route({ x: -3, y: 0, z: 0 }, { x: 3, z: 0, y: 0, avoid: [{ x: 0, y: 0, z: 0 }] });
