@@ -5,7 +5,7 @@
 
 import { gainAt, TAPER_START } from "./sound.js";
 import { audioVolumesAt } from "./zone.js";
-import { rolesOf } from "./protocol/roles.js";
+import { rolesOf, roleDef } from "./protocol/roles.js";
 
 export const SPEECH_DEFAULTS = Object.freeze({ proximity: false, near: 3, radius: 20 });
 export const NEW_WORLD_SPEECH = Object.freeze({ proximity: true, near: 3, radius: 20 });
@@ -34,22 +34,28 @@ export function clampEarmuffs(radius) {
   return Math.max(EARMUFFS_MIN_M, Math.min(SPEECH_MAX_RADIUS, n));
 }
 
-const BUILTIN_PLURAL = { owner: "owners", moderator: "moderators", builder: "builders", basic: "basic" };
+const BUILTIN_PLURAL = { owner: "owners", moderator: "moderators", builder: "builders", basic: "basic members" };
+const PERSONAL_READCHAT_HEDGE = "and anyone else the owners have given it to";
 
-/** Human-readable role labels currently holding readChat in folded world state `st` (highest rank first). */
+/** Human-readable role/group labels currently holding readChat in folded world state `st` (highest rank first).
+ *  Includes `default-role.can.readChat` plainly when set (since that covers every signed-in newcomer). */
 export function readChatRolesOf(st) {
   const wc = st?.entities?.["@world"]?.c ?? null;
   if (!wc) return null;
-  return rolesOf(wc)
+  const list = rolesOf(wc)
     .filter((r) => r.can?.readChat)
     .map((r) => (r.builtin && r.name === r.id[0].toUpperCase() + r.id.slice(1) ? BUILTIN_PLURAL[r.id] : r.name));
+  const dr = wc["default-role"];
+  if (dr && typeof dr === "object" && dr.can?.readChat === true) {
+    const newcomerDef = roleDef(wc, typeof dr.role === "string" ? dr.role : "basic");
+    if (!newcomerDef?.can?.readChat) list.push("everyone with an account");
+  }
+  return list;
 }
 
 function formatReadChatHolders(readChatRoles) {
-  if (!Array.isArray(readChatRoles) || !readChatRoles.length) return "owners and moderators by default";
-  if (readChatRoles.length === 1) return readChatRoles[0];
-  if (readChatRoles.length === 2) return `${readChatRoles[0]} and ${readChatRoles[1]}`;
-  return `${readChatRoles.slice(0, -1).join(", ")}, and ${readChatRoles[readChatRoles.length - 1]}`;
+  if (!Array.isArray(readChatRoles) || !readChatRoles.length) return `owners by default, ${PERSONAL_READCHAT_HEDGE}`;
+  return `${readChatRoles.join(", ")}, ${PERSONAL_READCHAT_HEDGE}`;
 }
 
 /** Server-authored disclosure shown on entering or editing an audio-volume:

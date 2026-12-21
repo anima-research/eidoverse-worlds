@@ -68,7 +68,7 @@ export class SpeechGate {
   private pendingReadersChanged = new Set<Client>();
   private geoSyncTimer: ReturnType<typeof setTimeout> | null = null;
   /** speaker client → last sent zone info so a world edit removing/neutralizing a room emits an honest reach line */
-  private lastZoneInfo = new WeakMap<Client, { id: string; label: string; notice: string | null }>();
+  private lastZoneInfo = new WeakMap<Client, { id: string; label: string; notice: string | null; enteredNotice: string | null }>();
   /** speaker client → `inOut === 0` volume ids from the last `speech-state` actually sent (N-flicker fail-private) */
   private lastSentPrivate = new WeakMap<Client, string[]>();
   /** speaker client → short grace hold after `privacyLost` so in-flight says sent before the notice landed stay withheld */
@@ -941,12 +941,15 @@ export class SpeechGate {
     const wasPrivate = prevPrivIds.length > 0;
     const privacyLost = wasPrivate && !nowPrivate;
     const prevZoneInfo = this.lastZoneInfo.get(c) ?? null;
-    const readersChanged = this.pendingReadersChanged.delete(c);
+    this.pendingReadersChanged.delete(c);
     const sameZone = !!prevZoneInfo && !!activeZone && activeZone.id === prevZoneInfo.id;
-    const sameZoneEdit = (geoChanged || readersChanged) && sameZone;
-    const zoneNotice = (!geoChanged && !readersChanged && sameZone)
-      ? prevZoneInfo.notice
-      : audioVolumeNotice(activeZone, this.cfg, activeVols, !sameZoneEdit, this.readChatRoles);
+    const nextEnteredNotice = audioVolumeNotice(activeZone, this.cfg, activeVols, true, this.readChatRoles);
+    const noticeChanged = sameZone && nextEnteredNotice !== prevZoneInfo.enteredNotice;
+    const zoneNotice = sameZone
+      ? (noticeChanged
+        ? audioVolumeNotice(activeZone, this.cfg, activeVols, false, this.readChatRoles)
+        : prevZoneInfo.notice)
+      : nextEnteredNotice;
     const flooded = this.isClientFlooded(c, now);
     let geomNotice: string | null = null;
     if (privacyLost) {
@@ -1024,7 +1027,7 @@ export class SpeechGate {
         this.lastSentPrivate.delete(c);
       }
       if (flooded) this.floodNoticed.add(c);
-      if (activeZone) this.lastZoneInfo.set(c, { id: activeZone.id, label: activeZone.label || activeZone.id, notice: zoneNotice });
+      if (activeZone) this.lastZoneInfo.set(c, { id: activeZone.id, label: activeZone.label || activeZone.id, notice: zoneNotice, enteredNotice: nextEnteredNotice });
       else this.lastZoneInfo.delete(c);
     }
     return hasPendingZone;
