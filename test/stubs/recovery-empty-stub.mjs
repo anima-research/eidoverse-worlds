@@ -60,6 +60,7 @@ export const STALL_WORD = 'connection stalled';
 export function applyVoiceWire() {}   // mic / hear ride the same packet (platecard.js); recovery never reads them
 export function presenceWire() { return null; }
 export function applyBodyWire() { return false; }   // this body's size / plate lift — recovery applies nothing
+export const clampBodyScale = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(4, Math.max(0.25, v)) : 1);
 export function bodyWire() { return {}; }
 export function leavePhrase() { return 'left'; }
 export function leaveReasonOf() { return 'left'; }

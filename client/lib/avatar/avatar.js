@@ -110,6 +110,23 @@ function restoreReachNodes(av) {
   }
 }
 
+let _ghostGeo = null, _ghostMat = null;
+const _ghostTmp = new THREE.Vector3();
+function makeGhostMarker() {
+  if (!_ghostGeo) {
+    _ghostGeo = new THREE.OctahedronGeometry(0.14, 0);
+    _ghostMat = new THREE.MeshBasicMaterial({ color: 0x9ec5fe, transparent: true, opacity: 0.45, depthWrite: false });
+  }
+  const m = new THREE.Mesh(_ghostGeo, _ghostMat);
+  m.name = 'distance-guard-ghost';
+  m.scale.set(0.75, 1.35, 0.75);
+  m.position.y = 1.05;
+  m.visible = false;
+  m.userData.isBody = true;
+  m.raycast = () => {};
+  return m;
+}
+
 export class Avatar {
   static _seq = 0;
 
@@ -120,7 +137,7 @@ export class Avatar {
     this.root.userData.isBody = true;
     this.root.userData.who = id;
     this.root.add(vrm.scene);
-    this.userScale = 1; this.plateY = 0; this._puppet = 1;
+    this.userScale = 1; this.plateY = 0; this._puppet = 1; this._bodyHidden = false; this._shadowWant = true; this._ghost = null;
     vrm.scene.scale.setScalar(1);
     this._lampOwner = `body:${id}:${++Avatar._seq}`;
     this._lamps = [];
@@ -1185,6 +1202,40 @@ export class Avatar {
     this.setClip('idle');
   }
 
+  _placeGhost() {
+    if (!this._ghost) return;
+    const s = Math.max(0.5, Math.min(2.0, this.userScale ?? 1));
+    this._ghost.scale.set(0.75 * s, 1.35 * s, 0.75 * s);
+    let y = 1.05 * (this.userScale ?? 1);
+    const hp = this.headWorldPosition(_ghostTmp);
+    if (hp) {
+      const hy = hp.y - this.root.position.y;
+      if (Number.isFinite(hy)) y = Math.max(0.25 * s, Math.min(1.05 * (this.userScale ?? 1), hy * 0.65));
+    }
+    this._ghost.position.y = y;
+  }
+
+  /** Hide/show this avatar's body mesh, lamps, and ground shadow while keeping its nameplate and a small ghost-diamond
+   *  marker visible so nobody is ever completely invisible (distanceguard.js, #559). */
+  setBodyHidden(hidden) {
+    const next = !!hidden;
+    if (next === this._bodyHidden) return;
+    this._bodyHidden = next;
+    if (this.vrm?.scene) this.vrm.scene.visible = !next;
+    if (this.shadow) this.shadow.visible = !next && this._shadowWant;
+    if (next) {
+      for (const { key } of this._lamps ?? []) updateRequest(key, { intensity: 0 });
+      if (!this._ghost) {
+        this._ghost = makeGhostMarker();
+        this.root.add(this._ghost);
+      }
+      this._placeGhost();
+      this._ghost.visible = true;
+    } else if (this._ghost) {
+      this._ghost.visible = false;
+    }
+  }
+
   /** Your own plate is hidden while presenting (xr.js hideLabel) and in desktop first person (controller.js). */
   get ownPlateHidden() { return !!(this.hideLabel || this.firstPersonView); }
 
@@ -1329,7 +1380,7 @@ export class Avatar {
       const k = (LAMP_FLOOR + (LAMP_PEAK - LAMP_FLOOR) * breath) * day;
       for (const { m, base } of this._lampMats) m.emissiveIntensity = base * k;
       for (const { key, intensity } of this._lamps) {
-        updateRequest(key, { intensity: intensity * (LAMP_FLOOR
+        updateRequest(key, { intensity: this._bodyHidden ? 0 : intensity * (LAMP_FLOOR
           + (LAMP_PEAK - LAMP_FLOOR) * breath) });
       }
     }
@@ -1342,9 +1393,11 @@ export class Avatar {
       const k = THREE.MathUtils.clamp(1 - gap / 3, 0, 1);
       this.shadow.scale.setScalar((0.55 + 0.45 * k) * (this.userScale ?? 1));
       this.shadow.material.opacity = k * k;
-      this.shadow.visible = k > 0.02;
+      this._shadowWant = k > 0.02;
+      this.shadow.visible = !this._bodyHidden && this._shadowWant;
     }
 
+    if (this._ghost && this._bodyHidden) this._placeGhost();
     BC('av:plates');
 
     this.plate.update(dt, now);
@@ -1355,6 +1408,7 @@ export class Avatar {
     this._disposed = true;
     releaseOwner(this._lampOwner);
     for (const { m, base } of this._lampMats ?? []) m.emissiveIntensity = base;
+    if (this._ghost) { this.root.remove(this._ghost); this._ghost = null; }
     scene.remove(this.root);
     scene.remove(this.gaze);
     this.plate.dispose();
