@@ -6,7 +6,7 @@ import { bodyTagsFromGltf, advertisedReachNames } from "../shared/bodytags.js";
 import { resolveLibFile } from "./libfile.ts";
 
 const { stature, contactAnchorCtxForGltf } = rigMath(THREE);
-type VrmInfo = { v: string; h: number | null; contacts: Record<string, ContactPoint>; bounds: BodyBounds | null; reachLimbs: Set<string> | null };
+type VrmInfo = { v: string; h: number | null; contacts: Record<string, ContactPoint>; bounds: BodyBounds | null; reachLimbs: Set<string> };
 const memo = new Map<string, VrmInfo>();
 
 function headerAndJson(file: string): Uint8Array {
@@ -29,7 +29,7 @@ function infoFor(file: string, v: string): VrmInfo {
   let h: number | null = null;
   let contacts: Record<string, ContactPoint> = Object.create(null);
   let bounds: BodyBounds | null = FAIL_CLOSED_BODY_BOUNDS;
-  let reachLimbs: Set<string> | null = null;
+  let reachLimbs: Set<string> = new Set();
   let transient = false;
   try {
     const g = glbJson(headerAndJson(file));

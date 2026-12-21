@@ -32,6 +32,8 @@ fs.mkdirSync(process.env.WORLDS_DIR, { recursive: true });
 const { foundWorld } = await import("../../server/worldlog.ts");
 const { World } = await import("../../server/world.ts");
 const { MESSAGES } = await import("../../server/messages.ts");
+const { reachHitsOf } = await import("../../server/reachgate.ts");
+const { bodyProfileForAvatarPath } = await import("../../server/vrmheight.ts");
 const { REACH_NOTE_MS, refusalWords, refusalFix, setConsent } = await import("../../shared/protocol/consent.js");
 const relayNo = (to, cls) => `${refusalWords(to, cls)}. ${refusalFix(cls)}`;
 const { ok, done } = suite("reachgate-check", { cap: 500 });
@@ -454,6 +456,51 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
   const during = !!live.presence.reaches?.[sam.actorId];
   idle(sam);
   ok(during && !live.presence.reaches?.[sam.actorId], "RG16c after Sam lets go, the allowed touch is no longer under way", { during, after: live.presence.reaches?.[sam.actorId] }); }
+// LM1–LM4 (#555 relay limb-name validation): advertised limb list enforced in gateReach & reachHitsOf,
+// missing list defaults to the 4 humanoid limbs (never fails open), refused/unreadable body fails closed (empty set),
+// and MAX_REACH_LIMBS (16) caps per-packet limbs.
+{ const tgt = person("LmTgt", "lt", [-10, 0, -10]);
+  const cloud = person("LmCloud", "lc", [-10.5, 0, -10]);
+  req(tgt, "consent", { touch: true });
+  const sh = { who: "LmTgt", point: "shoulder_l" };
+
+  cloud.reachLimbs = new Set(["antenna", "mitten_l"]);
+  const out1 = pose(cloud, { p: [-10.5, 0, -10], yaw: 0, reach: { mitten_l: { t: sh }, rightHand: { t: sh }, tentacle99: { t: sh } } });
+  const hits1 = reachHitsOf(cloud, { p: [-10.5, 0, -10], yaw: 0, reach: { mitten_l: { t: sh }, rightHand: { t: sh } } });
+  ok(JSON.stringify(Object.keys(out1?.reach ?? {})) === JSON.stringify(["mitten_l"])
+    && hits1.has("mitten_l") && !hits1.has("rightHand"),
+    "LM1 gateReach and reachHitsOf keep advertised non-humanoid limb (mitten_l) and drop unadvertised rightHand / made-up names",
+    { relayed: Object.keys(out1?.reach ?? {}), hits: [...hits1.keys()] });
+
+  cloud.reachLimbs = null;
+  const openBag: Record<string, any> = { rightHand: { t: sh } };
+  for (let i = 0; i < 16; i++) openBag[`tentacle_${i}`] = { t: sh };
+  const out2 = pose(cloud, { p: [-10.5, 0, -10], yaw: 0, reach: openBag });
+  ok(JSON.stringify(Object.keys(out2?.reach ?? {})) === JSON.stringify(["rightHand"]),
+    "LM2 missing limb list (null) falls back to the 4 humanoid defaults and never fails open to made-up names",
+    Object.keys(out2?.reach ?? {}));
+
+  cloud.reachLimbs = new Set();
+  const out3 = pose(cloud, { p: [-10.5, 0, -10], yaw: 0, reach: { rightHand: { t: sh }, leftHand: { t: sh } } });
+  const badDir = path.join(root, "opt", "eidoverse", "assets", "vrms");
+  fs.mkdirSync(badDir, { recursive: true });
+  const corruptPath = path.join(badDir, "corrupt_lm3.glb");
+  fs.writeFileSync(corruptPath, new Uint8Array([0x00, 0x01, 0x02, 0x03]));
+  const corruptProf = bodyProfileForAvatarPath("eidoverse/assets/vrms/corrupt_lm3.glb");
+  ok(!out3?.reach && corruptProf.reachLimbs !== null && corruptProf.reachLimbs.size === 0,
+    "LM3 empty limb list (refused tags or unreadable body file) fails closed with 0 admitted limbs",
+    { relayed: out3?.reach, corruptSize: corruptProf.reachLimbs?.size ?? null });
+
+  const twenty = Array.from({ length: 20 }, (_, i) => `arm_${i}`);
+  cloud.reachLimbs = new Set(twenty);
+  const bigBag: Record<string, any> = {};
+  for (const k of twenty) bigBag[k] = { t: sh };
+  const out4 = pose(cloud, { p: [-10.5, 0, -10], yaw: 0, reach: bigBag });
+  ok(Object.keys(out4?.reach ?? {}).length === 16,
+    "LM4 per-packet MAX_REACH_LIMBS (16) caps limbs even when more are advertised",
+    Object.keys(out4?.reach ?? {}).length);
+  w.clients.delete(tgt); w.clients.delete(cloud); }
+
 // RR (R 10-28 13:44, "lift caps in general"): the relay forwards a puppet or a grab from any distance unless the world sets a
 // range (@world.body-default.range, m); consent still decides
 { const P = await import("../../shared/protocol/physconst.js");
