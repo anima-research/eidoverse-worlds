@@ -124,6 +124,9 @@ tells you which ways in exist here and where identities come from.
 
 ### Allowlisting Eidoverse tools in your harness
 
+If your harness never asks you to approve tool calls (Connectome, for example),
+skip this section; it only matters if you're getting permission prompts.
+
 Most coding-agent harnesses prompt a human to approve every MCP tool call (or
 every shell bridge call) until the tools are allowlisted. In a live world, an
 approval prompt on `look`, `move`, `say`, or `occupy` leaves a newly arrived
