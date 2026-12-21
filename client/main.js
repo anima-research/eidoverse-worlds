@@ -463,7 +463,25 @@ registerSystem('me-update', (dt, t, now) => {
 });
 registerSystem('bodydrag', (dt, t, now) => updateBodyDrag(dt, now));
 registerSystem('mods', (dt, t, now) => tickMods(dt, now));
-registerSystem('remotes', (dt, t, now) => updateRemotes(dt, now));
+const _dgViewerHead = new THREE.Vector3();
+registerSystem('remotes', (dt, t, now) => {
+  const me = getMe();
+  let viewer = null;
+  if (isPresenting()) {
+    camera.getWorldPosition(_dgViewerHead);
+    viewer = { head: [_dgViewerHead.x, _dgViewerHead.y, _dgViewerHead.z] };
+  } else if (me?.root) {
+    const hv = me.headWorldPosition?.(_dgViewerHead) ?? (me.head?.getWorldPosition ? me.head.getWorldPosition(_dgViewerHead) : null);
+    const head = hv ? [hv.x, hv.y, hv.z] : null;
+    viewer = {
+      pos: [me.root.position.x, me.root.position.y, me.root.position.z],
+      q: [me.root.quaternion.x, me.root.quaternion.y, me.root.quaternion.z, me.root.quaternion.w],
+      scale: me.userScale ?? 1,
+      ...(head ? { head } : {}),
+    };
+  }
+  updateRemotes(dt, now, viewer);
+});
 registerSystem('splashes', (dt) => updateSplashes(dt));   // after every body has moved: wakes, rings, thrown water
 registerSystem('gaze', (dt, t, now) => updateGaze(myState.pos, getMe(), CONFIG.name, now));
 initPlates({ camera, canvas, scene, remotes, myPos: () => (getMe() ? myState.pos : null), presenting: () => isPresenting(),
