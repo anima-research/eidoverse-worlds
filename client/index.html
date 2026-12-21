@@ -2118,7 +2118,7 @@ body.edit-workspace [data-frame="console"] { z-index: 30 !important; }   /* over
 .edit-strip, .edit-col, .edit-split { position: fixed; z-index: 26; }
 /* leaving build mode sets [hidden] on these; their own display rules (flex) outrank the UA's [hidden],
    so without this the bar, rail and columns stayed PAINTED after the mode ended (found 09-30) */
-:is(.edit-strip, .edit-col, .edit-split, .edit-menus, .edit-btn, .edit-tool, .edit-tab, .edit-tabs, .edit-camsw, .edit-ro-tabs, .edit-viewbtns, .build-mode-label)[hidden] { display: none !important; }
+:is(.edit-strip, .edit-col, .edit-split, .edit-menus, .edit-menu, .edit-btn, .edit-tool, .edit-tab, .edit-tabs, .edit-camsw, .edit-ro-tabs, .edit-viewbtns, .build-mode-label)[hidden] { display: none !important; }
 .edit-strip { z-index: 27; background: #1c1c1e; border: none; box-sizing: border-box; }
 .edit-top { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--e-line); }
 .edit-tools { display: flex; flex-direction: column; gap: 2px; padding: 4px; align-items: center; border-right: 1px solid var(--e-line); border-radius: 0; }
