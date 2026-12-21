@@ -3,7 +3,7 @@ import type { Client, World } from "./world.ts";
 import { doorOf } from "./access.ts";
 import { LIMITS } from "./limits.ts";
 import { inferenceBudget, type InferenceBudget } from "./inference-budget.ts";
-import { normalizeVisionPreset, MIN_VISION_DIM, MAX_VISION_DIM, MIN_STREAM_FPS, MAX_STREAM_FPS_CEILING } from "../shared/vision.js";
+import { normalizeVisionPreset, DEFAULT_VISION_SETTINGS, MIN_VISION_DIM, MAX_VISION_DIM, MIN_STREAM_FPS, MAX_STREAM_FPS_CEILING } from "../shared/vision.js";
 
 export type CaptureCapability = {
   version: 1;
@@ -268,7 +268,6 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   const asked = new Map<string, number>();
   const active = (c: Client, w: World) => c.world === w && w.clients.has(c) && !c.superseded
     && (c.ws.readyState == null || c.ws.readyState === 1);
-  const workerIdOf = (c: Client) => `renderer:${c.id}:${c.gen ?? 0}`;
 
   function startStream(
     world: World,
@@ -303,7 +302,6 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
 
   function retire(c: Client, leaving = true) {
     if (leaving) {
-      budget.unregisterWorker(workerIdOf(c));
       // Do not clear a newer takeover socket's lease when retiring a superseded predecessor
       if (!c.superseded && c.world) {
         budget.releaseStream(c.world.name, c.id);
@@ -318,24 +316,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   }
   function configure(c: Client, value: unknown) {
     retire(c, false);
-    const cap = c.trustedRenderer && (c.surface ?? "world") === "world" ? captureCapability(value) : undefined;
-    c.capture = cap;
-    if (cap) {
-      budget.registerWorker({
-        id: workerIdOf(c),
-        kind: cap.kind ?? "vision",
-        engine: cap.engine,
-        scene: cap.scene,
-        gpu: cap.gpu ?? (cap.engine === "unreal"),
-        vramMb: cap.vramMb ?? 0,
-        maxWidth: cap.maxWidth,
-        maxHeight: cap.maxHeight,
-        maxFps: cap.maxFps,
-        drawOnDemand: cap.drawOnDemand,
-      });
-    } else {
-      budget.unregisterWorker(workerIdOf(c));
-    }
+    c.capture = c.trustedRenderer && (c.surface ?? "world") === "world" ? captureCapability(value) : undefined;
   }
   function request(world: World, follow: string, view = "first", engine = "auto",
     frame: { dist?: number; height?: number; pitch?: number } = {}, at?: string, callerBudgetMs?: number, signal?: AbortSignal,
@@ -361,14 +342,6 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
         height: opts.height ? Math.min(opts.height, lease.height) : lease.height,
         format: lease.format as ShotFormat,
       };
-    } else if (opts.mode === "per-wake") {
-      const normPw = normalizeVisionPreset(
-        { width: opts.width, height: opts.height, format: opts.format, coalesceMs: opts.coalesceMs },
-        { width: 960, height: 540, format: "jpeg", coalesceMs: 2000 },
-        { allowCoalesce: true },
-      );
-      const adm = budget.admitPerWake(`${world.name}\0${follow}`, normPw);
-      if (!adm.ok) return fail(adm.reason, 429);
     }
     asked.set(world.name, now());
     const ownDeadline = now() + Math.min(maxWait(), Math.max(budgetMs, timeoutMs + 2 * settleMarginMs));
@@ -477,6 +450,17 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       return fail(`cannot capture for "${follow}": ${pixelAxisOutprivileges(world, rawNow[0]!, target)!}`, 403);
     }
     if (!safeNow.length) return gone();
+    // Per-wake coalescing runs AFTER renderer & parity checks so 503/403 never burn the window,
+    // and floors at cooldownMs so `?mode=per-wake&coalesce_ms=0` cannot bypass the on-demand cooldown.
+    if (opts.mode === "per-wake") {
+      const normPw = normalizeVisionPreset(
+        { width: opts.width, height: opts.height, format: opts.format, coalesceMs: opts.coalesceMs },
+        DEFAULT_VISION_SETTINGS.presets["per-wake"],
+        { allowCoalesce: true },
+      );
+      const adm = budget.admitPerWake(`${world.name}\0${follow}`, normPw, safeNow[0]?.capture, { minFloorMs: cooldownMs });
+      if (!adm.ok) return fail(adm.reason, 429);
+    }
     let renderer = free(prio, Infinity);
     if (!renderer) {
       if (waiting.filter((t) => t.world === world).length >= maxQueued || waiting.length >= maxQueuedTotal) return busy();
@@ -506,9 +490,12 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     if (parityErr) return fail(`cannot capture for "${follow}": ${parityErr}`, 403);
 
     // Normalize per-call { width, height, format } and apply final GPU-budget clamp (§3.3)
+    const fallbackPreset = opts.mode === "per-wake"
+      ? DEFAULT_VISION_SETTINGS.presets["per-wake"]
+      : DEFAULT_VISION_SETTINGS.presets["on-demand"];
     const normalized = normalizeVisionPreset(
       { width: opts.width, height: opts.height, format: opts.format },
-      { width: 960, height: 540, format: "png" },
+      fallbackPreset,
     );
     const clamp = budget.clampVision(normalized, {
       mode: opts.mode ?? "on-demand",
@@ -621,7 +608,8 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     if (!rawCandidatesIn(world, "auto").length) void summon(world, "prewarm");
   }
   /** SWEEP: every world with an agent in it and no renderer gets a PARKED roamer (one with no agent where it is), so
-   *  the first screenshot there finds the world loaded. */
+   *  the first screenshot there finds the world loaded. It covers what pre-warm doesn't (a roamer's watchdog restart,
+   *  a renderer leaving, an agent that arrived while every roamer was busy). Run when a roamer joins and on a timer. */
   function sweep() {
     // Reap expired stream leases
     budget.pruneExpiredStreams();
@@ -638,16 +626,26 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       void startSummon(w, "sweep");
     }
   }
+  /** The server's client registry, for finding roaming renderers in other worlds. */
   function setClients(fn: () => Iterable<Client>) { allClients = fn; }
+  /** Would `world` let this renderer in? Injected by the server (access.ts entryFor, watching) so the broker loads no server
+   *  state; until wired, every world admits. */
   function setAdmission(fn: (world: World, c: Client) => boolean) { admits = fn; }
+  /** The frame window (config.ts SCREENSHOT_TIMEOUT_SEC), injected by the server like the admission check, so this module
+   *  never loads server config itself. */
   function setFrameTimeout(ms: number) { timeoutMs = ms; }
+  /** A client has (re)joined a world: the server calls this at every join, travel included. A roamer that joined
+   *  within the arrival window may still be loading that world (dispatch). */
   function noteJoin(c: Client) { joinedAt.set(c, now()); }
+  /** The sweep's grace after a start (config.ts SCREENSHOT_SWEEP_GRACE_SEC), injected the same way. */
   function setSweepGrace(ms: number) { sweepAfterMs = ms; }
   return {
     request, receive, retire, configure, noteJoin, setClients, setAdmission, setFrameTimeout, setSweepGrace, prewarm, sweep,
     startStream, stopStream,
     budget,
     get pendingCount() { return pending.size; },
+    /** The longest a request can wait: a roamer's journey, then its first frame. GET /screenshot sizes its own HTTP
+     *  timeout from this. A request's own deadline is never later than this. */
     get maxWaitMs() { return maxWait(); },
   };
 }

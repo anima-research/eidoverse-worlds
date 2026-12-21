@@ -742,38 +742,9 @@ test("Slice 1a: generalized browser vision capability, JPEG/WebP decoding, and p
   expect((res as any).clampReasons.some((s: string) => s.includes("maxWidth=1280"))).toBe(true);
 });
 
-test("Slice 1a: shared 3-consumer GPU budget ledger, 5-tier priority scheduler, and per-agent fairness", async () => {
+test("Slice 1a: host inference budget ledger, per-wake coalescing, software-GPU refusal, and default-size agreement", async () => {
   let t = 0;
-  const b = createInferenceBudget({ vramMb: 1000, frameBudgetMsPerSec: 200, maxActiveStreams: 2, estStreamFrameMs: 50, gpu: true, maxConcurrentJobs: 1 }, { now: () => t });
-  expect(b.registerWorker({ id: "w-vis", kind: "vision", engine: "browser", gpu: true, vramMb: 600 })).toMatchObject({ ok: true });
-  expect(b.registerWorker({ id: "w-voice", kind: "voice", engine: "whisper", gpu: true, vramMb: 300 })).toMatchObject({ ok: true });
-  expect(b.registerWorker({ id: "w-anim", kind: "animation", engine: "neural", gpu: true, vramMb: 200 })).toMatchObject({ ok: false });
-
-  // Priority ordering: voice (1) > on-demand (2) > per-wake (3) > stream (4) > animation (5)
-  const order: string[] = [];
-  let releaseBlocker!: () => void;
-  const blockerGate = new Promise<void>((r) => { releaseBlocker = r; });
-  const blocker = b.schedule({ consumer: "vision", tier: "vision:stream", agentId: "init", run: () => blockerGate });
-  const pAnim = b.schedule({ consumer: "animation", tier: "animation", agentId: "a1", run: async () => { order.push("anim"); } });
-  const pStream = b.schedule({ consumer: "vision", tier: "vision:stream", agentId: "a1", run: async () => { order.push("stream"); } });
-  const pWake = b.schedule({ consumer: "vision", tier: "vision:per-wake", agentId: "a1", run: async () => { order.push("wake"); } });
-  const pDemand = b.schedule({ consumer: "vision", tier: "vision:on-demand", agentId: "a1", run: async () => { order.push("demand"); } });
-  const pVoice = b.schedule({ consumer: "voice", tier: "voice", agentId: "a1", run: async () => { order.push("voice"); } });
-  releaseBlocker();
-  await Promise.all([blocker, pAnim, pStream, pWake, pDemand, pVoice]);
-  expect(order).toEqual(["voice", "demand", "wake", "stream", "anim"]);
-
-  // Per-agent round-robin fairness within the same tier: A submits 2 jobs, B submits 1 -> A1, B1, A2
-  const rrOrder: string[] = [];
-  let release2!: () => void;
-  const gate2 = new Promise<void>((r) => { release2 = r; });
-  const b2 = b.schedule({ consumer: "vision", tier: "vision:on-demand", agentId: "seed", run: () => gate2 });
-  const jA1 = b.schedule({ consumer: "vision", tier: "vision:per-wake", agentId: "alpha", run: async () => { rrOrder.push("A1"); } });
-  const jA2 = b.schedule({ consumer: "vision", tier: "vision:per-wake", agentId: "alpha", run: async () => { rrOrder.push("A2"); } });
-  const jB1 = b.schedule({ consumer: "vision", tier: "vision:per-wake", agentId: "beta", run: async () => { rrOrder.push("B1"); } });
-  release2();
-  await Promise.all([b2, jA1, jA2, jB1]);
-  expect(rrOrder).toEqual(["A1", "B1", "A2"]);
+  const b = createInferenceBudget({ frameBudgetMsPerSec: 200, maxActiveStreams: 2, estStreamFrameMs: 50, gpu: true }, { now: () => t });
 
   // per-wake coalescing + software-host stream refusal
   expect(b.admitPerWake("alpha", { width: 960, height: 540, format: "jpeg", coalesceMs: 2000 })).toMatchObject({ ok: true });
@@ -782,12 +753,39 @@ test("Slice 1a: shared 3-consumer GPU budget ledger, 5-tier priority scheduler, 
   t += 2000;
   expect(b.admitPerWake("alpha", { width: 960, height: 540, format: "jpeg", coalesceMs: 2000 })).toMatchObject({ ok: true });
 
+  // Bug 1: software renderer (gpu: false on capability OR host) is refused stream mode by default
+  expect(b.admitStream("alpha", "commons", { width: 640, height: 360, format: "jpeg", fps: 1 }, { gpu: false })).toMatchObject({ ok: false });
   const sw = createInferenceBudget({ gpu: false, allowSoftwareStream: false });
   expect(sw.admitStream("alpha", "commons", { width: 640, height: 360, format: "jpeg", fps: 1 })).toMatchObject({ ok: false });
   sw.configure({ allowSoftwareStream: true });
   const swOk = sw.admitStream("alpha", "commons", { width: 1280, height: 720, format: "jpeg", fps: 2 });
   expect(swOk).toMatchObject({ ok: true });
   if (swOk.ok) expect(swOk.lease).toMatchObject({ width: 640, height: 360, fps: 0.5 });
+
+  // Bug 2: mode=per-wake&coalesce_ms=0 cannot bypass cooldownMs, and a 503 with no renderer does NOT burn the coalesce window
+  {
+    let bt = 10_000;
+    const b2 = createInferenceBudget({ gpu: true, minPerWakeCoalesceMs: 500 }, { now: () => bt });
+    const { broker, worldOf, join } = roamSetup({ budget: b2, cooldownMs: 2000, now: () => bt });
+    const w = worldOf("commons");
+    join(w, "agent");
+    // No renderer yet -> 503 must NOT consume the per-wake coalesce window
+    expect(await broker.request(w, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "per-wake", coalesceMs: 0 })).toMatchObject({ ok: false, status: 503 });
+    const r = join(w, "renderer-a", { spectator: true, renderer: true, trustedRenderer: true });
+    const p1 = broker.request(w, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "per-wake", coalesceMs: 0 });
+    broker.receive(r.c, { id: r.messages.at(-1).id, dataUrl: png });
+    expect(await p1).toMatchObject({ ok: true });
+    // Even after 1000 ms (> 500 ms floor), cooldownMs=2000 still holds -> coalesced 429
+    bt += 1000;
+    expect(await broker.request(w, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "per-wake", coalesceMs: 0 })).toMatchObject({ ok: false, status: 429 });
+    // Bug 3: plain on-demand shot agrees with DEFAULT_VISION_SETTINGS (960x540)
+    bt += 3000;
+    const pPlain = broker.request(w, "agent", "first", "auto");
+    const wireMsg = r.messages.at(-1);
+    broker.receive(r.c, { id: wireMsg.id, dataUrl: png });
+    expect(await pPlain).toMatchObject({ ok: true, requestedWidth: 960, requestedHeight: 540 });
+    expect(resolveVisionConfig({}).presets["on-demand"]).toMatchObject({ width: 960, height: 540, format: "png" });
+  }
 
   // 3-layer resolver provenance + token estimate
   const resolved = resolveVisionConfig({
@@ -1115,9 +1113,8 @@ test("Slice 1c Part 1: stream admission, world-owner refusal, VisionStreamContro
   expect(await pw1).toMatchObject({ ok: true });
   expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "per-wake" })).toMatchObject({ ok: false, status: 429 });
 
-  // 4) VisionStreamController loops frames, invokes optional SFU hook, stops on 403, and releases superseded start
+  // 4) VisionStreamController loops frames, stops on 403, and releases lease cleanly
   const frames: any[] = [];
-  const sfuEvents: any[] = [];
   const refusals: string[] = [];
   let stopCalls = 0;
   let force403 = false;
@@ -1139,7 +1136,7 @@ test("Slice 1c Part 1: stream admission, world-owner refusal, VisionStreamContro
       headers: { "content-type": "image/jpeg", "x-eidoverse-width": "640", "x-eidoverse-height": "360" },
     });
   }) as unknown as typeof fetch;
-  const ctrl = new VisionStreamController((f) => frames.push(f), (why) => refusals.push(why), (l) => sfuEvents.push(l), mockFetch);
+  const ctrl = new VisionStreamController((f) => frames.push(f), (why) => refusals.push(why), mockFetch);
   const stRes = await ctrl.start({ httpBase: "http://127.0.0.1:1", readHeaders: {}, world: "commons", follow: "agent", width: 640, height: 360, format: "jpeg", fps: 10 });
   expect(stRes.ok).toBe(true);
   await Bun.sleep(60);
@@ -1148,44 +1145,38 @@ test("Slice 1c Part 1: stream admission, world-owner refusal, VisionStreamContro
   expect(ctrl.isStreaming).toBe(false);
   expect(refusals.some((r) => r.includes("disabled"))).toBe(true);
   expect(frames.length).toBeGreaterThanOrEqual(1);
-  expect(sfuEvents[0]).toMatchObject({ world: "commons", width: 640, height: 360, fps: 10 });
-  expect(sfuEvents.at(-1)).toBeNull();
   expect(stopCalls).toBeGreaterThanOrEqual(1);
 
-  // 4) Supervised renderer watchdog: restarts on outage, alerts after 60 s downtime, recovers cleanly
+  // 5) Renderer watchdog: defaults to empty watch list (Bug 5: ok:true with no renderers); alerts after 60 s when configured, recovers cleanly
+  const defaultWd = createRendererWatchdog();
+  defaultWd.tick({});
+  expect(defaultWd.status()).toMatchObject({ ok: true, watchedWorlds: [], alerts: [] });
   let wt = 0;
-  const spawned: string[] = [];
   const logs: string[] = [];
   const wd = createRendererWatchdog({
     watchedWorlds: ["commons"],
     alertAfterMs: 60_000,
-    restartCooldownMs: 15_000,
     now: () => wt,
-    spawnRenderer: (w) => { spawned.push(w); },
     log: (l) => { logs.push(l); },
   });
   wd.tick({ commons: 1 });
-  expect(wd.status()).toMatchObject({ ok: true, alerts: [], restarts: 0 });
+  expect(wd.status()).toMatchObject({ ok: true, alerts: [] });
   wt = 10_000; wd.tick({ commons: 0 });
-  expect(spawned).toEqual(["commons"]);
   expect(wd.status().alerts).toEqual([]);
-  wt = 20_000; wd.tick({ commons: 0 }); // inside 15s cooldown -> no second spawn yet
-  expect(spawned).toHaveLength(1);
-  wt = 75_000; wd.tick({ commons: 0 }); // past 60s alert + past cooldown
-  expect(spawned).toHaveLength(2);
-  expect(wd.status()).toMatchObject({ ok: false, alerts: ["commons"], restarts: 2 });
+  wt = 75_000; wd.tick({ commons: 0 });
+  expect(wd.status()).toMatchObject({ ok: false, alerts: ["commons"] });
   expect(logs.some((l) => l.includes("ALERT"))).toBe(true);
   wt = 80_000; wd.tick({ commons: 1 });
   expect(wd.status()).toMatchObject({ ok: true, alerts: [] });
 });
 
-// ---- Slice 1c Part 2: pluggable animation worker (targets + audio -> 15 Hz pose.xr) + Gemini Live lab dry-run ----
-test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr under shared Tier-5 budget across look_at, reach, gesture, and audio", async () => {
+// ---- Slice 1c Part 2: pluggable animation worker (targets + audio -> 15 Hz pose.xr) + WorldAgent xr wire ----
+test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr across look_at, reach, gesture, and audio, and WorldAgent relays pose.xr", async () => {
   const { IkEasingAnimWorker, createAnimLoop } = await import("../../mcpl/anim-worker.ts");
+  const { WorldAgent } = await import("../../mcpl/agent.ts");
   const { sanePose } = await import("../../server/posecheck.ts");
   const { dispatchDirectorCall } = await import("../labs/gemini-live-lab.ts");
 
-  const budget = createInferenceBudget({ gpu: true, maxConcurrentJobs: 1 });
   const worker = new IkEasingAnimWorker();
   expect(worker.backend).toBe("ik-easing");
 
@@ -1205,12 +1196,7 @@ test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr und
   const emitted: any[] = [];
   for (let i = 0; i < 15; i++) {
     if (i % 3 === 0) expect(dispatchDirectorCall(worker, "gesture", { name: gestures[i / 3]!, hand: "right" })).toMatchObject({ ok: true });
-    const xr = await budget.schedule({
-      consumer: "animation",
-      tier: "animation",
-      agentId: "tycho",
-      run: async () => worker.step({ pos: [0, 0, 0], yaw: 0 }, 1 / 15),
-    });
+    const xr = worker.step({ pos: [0, 0, 0], yaw: 0 }, 1 / 15);
     const cleaned = sanePose({ p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle", xr }) as any;
     expect(cleaned).not.toBeNull();
     expect(cleaned?.xr?.h).toHaveLength(4);
@@ -1226,7 +1212,18 @@ test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr und
   }
   expect(emitted).toHaveLength(15);
 
-  // Verify live anim loop schedules ticks and stops cleanly (event-driven wait, not brittle sleep count)
+  // Verify WorldAgent.setXrPose relays pose.xr in sendPoseNow() and clears cleanly
+  const ag = new WorldAgent({ name: "tycho", world: "commons", url: "ws://127.0.0.1:0/ws" });
+  const sentPoses: any[] = [];
+  (ag as any).ws = { send: (raw: string) => sentPoses.push(JSON.parse(raw)) };
+  ag.setXrPose(emitted[0]);
+  ag.sendPoseNow();
+  ag.setXrPose(null);
+  ag.sendPoseNow();
+  expect(sentPoses[0]?.pose?.xr).toEqual(emitted[0]);
+  expect(sentPoses[1]?.pose?.xr).toBeUndefined();
+
+  // Verify live anim loop drives ticks and stops cleanly
   const loopFrames: any[] = [];
   let onDone!: () => void;
   const gotTwo = new Promise<void>((r) => { onDone = r; });
@@ -1235,7 +1232,6 @@ test("Slice 1c Part 2: IkEasingAnimWorker emits sanePose-valid 15 Hz pose.xr und
     agentId: "tycho",
     getBody: () => ({ pos: [0, 0, 0], yaw: 0 }),
     onPoseXr: (xr) => { loopFrames.push(xr); if (loopFrames.length >= 2) onDone(); },
-    schedule: (j) => budget.schedule(j),
   });
   loop.start();
   await Promise.race([gotTwo, Bun.sleep(1500)]);
@@ -1422,11 +1418,15 @@ test("Slice 1 live-MCPL regressions: stream/per-wake cooldown separation, server
   broker.receive(donor.c, { id: pw1Msg.id, dataUrl: png, renderMs: 30 });
   expect(await pw1).toMatchObject({ ok: true });
 
-  t += 200; // Caller tries to bypass prior 1000ms window AND server 500ms floor with coalesceMs=0 -> 429
+  t += 200; // Caller tries to bypass prior window AND cooldownMs=2000 with coalesceMs=0 -> 429
   const pwBypass = await broker.request(world, "agent", "first", "auto", {}, undefined, 5000, undefined, { width: 320, height: 180, format: "jpeg", mode: "per-wake", coalesceMs: 0 });
   expect(pwBypass).toMatchObject({ ok: false, status: 429 });
 
-  t += 900; // 1100ms total (> 1000ms custom coalesce, < 2000ms default) -> admitted!
+  t += 900; // 1100ms total (< cooldownMs=2000): coalesceMs=0 STILL cannot bypass cooldownMs -> 429!
+  const pwCooldownGuard = await broker.request(world, "agent", "first", "auto", {}, undefined, 5000, undefined, { width: 640, height: 360, format: "png", mode: "per-wake", coalesceMs: 0 });
+  expect(pwCooldownGuard).toMatchObject({ ok: false, status: 429 });
+
+  t += 1000; // 2100ms total (>= cooldownMs=2000) -> admitted!
   const pw2 = broker.request(world, "agent", "first", "auto", {}, undefined, 5000, undefined, { width: 640, height: 360, format: "png", mode: "per-wake", coalesceMs: 0 });
   const pw2Msg = donor.messages.at(-1);
   expect(pw2Msg.id).not.toBe(pw1Msg.id);

@@ -1472,6 +1472,13 @@ export class WorldAgent {
 
   private clockFences = new Map<number, () => void>();
   private clockFenceSeq = 0;
+  /** Optional continuous VR/XR rig target pose (`pose.xr`) driven by an animation worker (`mcpl/anim-worker.ts`). */
+  private xrPose: Record<string, unknown> | null = null;
+
+  /** Set or clear the continuous `pose.xr` payload relayed on outgoing presence frames. */
+  setXrPose(xr: Record<string, unknown> | null) {
+    this.xrPose = xr;
+  }
 
   /** Send the current pose frame immediately (used by the 20 Hz tick and by syncPoseFence). */
   sendPoseNow() {
@@ -1486,6 +1493,7 @@ export class WorldAgent {
         ...(this.pendingAnim ? { anim: this.pendingAnim } : {}),
         ...(this.reaches.size ? { reach: Object.fromEntries(this.reaches) } : {}),
         ...(this.myOccupancy ? { seat: this.myOccupancy } : {}),
+        ...(this.xrPose ? { xr: this.xrPose } : {}),
       },
     }));
     this.pendingAnim = null;

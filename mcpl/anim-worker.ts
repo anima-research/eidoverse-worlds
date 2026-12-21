@@ -248,7 +248,7 @@ export class IkEasingAnimWorker implements AnimationWorker {
   }
 }
 
-/** Run an AnimationWorker at `hz` (default 15 Hz), optionally scheduling each tick in Tier 5 of `InferenceBudget`. */
+/** Run an AnimationWorker at `hz` (default 15 Hz), calling `onPoseXr` on every tick. */
 export function createAnimLoop(
   worker: AnimationWorker,
   opts: {
@@ -256,30 +256,23 @@ export function createAnimLoop(
     agentId: string;
     getBody: () => BodyFrame;
     onPoseXr: (xr: PoseXr) => void;
-    schedule?: <T>(job: { consumer: "animation"; tier: "animation"; agentId: string; run: () => Promise<T> }) => Promise<T>;
   },
 ) {
   const hz = clamp(opts.hz ?? 15, 1, 30);
   const intervalMs = Math.round(1000 / hz);
   let timer: ReturnType<typeof setInterval> | null = null;
   let running = false;
-  let inFlight = false;
   let lastAt = performance.now();
 
   const tick = () => {
-    if (!running || inFlight) return;
-    inFlight = true;
+    if (!running) return;
     const now = performance.now();
     const dt = Math.max(0.001, (now - lastAt) / 1000);
     lastAt = now;
-    const run = async () => {
+    try {
       const xr = worker.step(opts.getBody(), dt);
       opts.onPoseXr(xr);
-    };
-    const p = opts.schedule
-      ? opts.schedule({ consumer: "animation", tier: "animation", agentId: opts.agentId, run })
-      : run();
-    void p.catch(() => {}).finally(() => { inFlight = false; });
+    } catch { }
   };
 
   return {

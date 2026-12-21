@@ -1,8 +1,7 @@
 /**
  * MCPL door vision stream controller (docs/design/LOCAL-INFERENCE-STACK.md §2.1, §3.1, §3.4, §5 Slice 1c).
  *
- * Manages discrete low-rate MCPL frame streaming (0.1–15 fps JPEG/WebP) with an optional WebRTC SFU
- * video track hook (`onSfuVideoTrack`) behind ONE session contract:
+ * Manages discrete low-rate MCPL frame streaming (0.1–15 fps JPEG/WebP) behind ONE session contract:
  *  - Calls `POST /inference/stream/start` on the world server to validate world-owner consent and
  *    GPU budget admission.
  *  - Pulls bounded non-overlapping frames at the admitted `fps` and delivers them via `onFrame`.
@@ -51,7 +50,6 @@ export class VisionStreamController {
   constructor(
     private readonly onFrame: (frame: StreamFrame) => void,
     private readonly onRefused?: (reason: string) => void,
-    private readonly onSfuVideoTrack?: (lease: StreamLeaseInfo | null) => void,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
@@ -109,7 +107,6 @@ export class VisionStreamController {
       this.lease = lease;
       this.active = true;
       this.seq = 0;
-      this.onSfuVideoTrack?.(lease);
       this.scheduleNext(myGen, 0);
       return { ok: true, lease };
     } catch (e) {
@@ -200,19 +197,16 @@ export class VisionStreamController {
     this.active = false;
     this.lease = null;
     this.cfg = null;
-    if (wasActive) {
-      this.onSfuVideoTrack?.(null);
-      if (prevCfg) {
-        try {
-          await this.fetchImpl(`${prevCfg.httpBase}/inference/stream/stop`, {
-            method: "POST",
-            headers: { ...prevCfg.readHeaders, "content-type": "application/json" },
-            body: JSON.stringify({ world: prevCfg.world, follow: prevCfg.follow }),
-            signal: AbortSignal.timeout(2500),
-          });
-        } catch {
-          // Best-effort cleanup; world server also releases stream lease on disconnect
-        }
+    if (wasActive && prevCfg) {
+      try {
+        await this.fetchImpl(`${prevCfg.httpBase}/inference/stream/stop`, {
+          method: "POST",
+          headers: { ...prevCfg.readHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ world: prevCfg.world, follow: prevCfg.follow }),
+          signal: AbortSignal.timeout(2500),
+        });
+      } catch {
+        // Best-effort cleanup; world server also releases stream lease on disconnect
       }
     }
   }

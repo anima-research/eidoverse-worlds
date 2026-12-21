@@ -1,48 +1,19 @@
 /**
- * Shared 3-consumer local inference GPU budget ledger & priority scheduler
+ * Local inference host budget ledger for vision capture modes (on-demand, per-wake, stream)
  * (docs/design/LOCAL-INFERENCE-STACK.md §2.3).
  *
- * Serves vision, voice (Slice 2), and animation (Slice 1c / Slice 3) through ONE shared
- * budget and priority queue with per-agent round-robin fairness so busy rooms cannot
- * stampede a shared renderer or starve interactive calls.
+ * Enforces hardware-vs-software stream admission, active stream caps, pixel-scaled frame-ms
+ * accounting, server-floored per-wake coalescing, and per-stream FPS ceilings.
  */
 import { clampVisionToBudget, DEFAULT_HOST_VISION_BUDGET } from "../shared/vision.js";
 
 export type InferenceConsumer = "vision" | "voice" | "animation";
-export type InferenceTier = "voice" | "vision:on-demand" | "vision:per-wake" | "vision:stream" | "animation";
-
-/** Explicit priority order (lower number = higher priority; §2.3). */
-export const TIER_PRIORITY: Record<InferenceTier, number> = {
-  "voice": 1,
-  "vision:on-demand": 2,
-  "vision:per-wake": 3,
-  "vision:stream": 4,
-  "animation": 5,
-};
-
-export interface WorkerRegistration {
-  id: string;
-  kind: InferenceConsumer;
-  engine: string;
-  scene?: string;
-  gpu: boolean;
-  vramMb: number;
-  maxWidth?: number;
-  maxHeight?: number;
-  maxFps?: number;
-  drawOnDemand?: boolean;
-  registeredAt: number;
-}
 
 export interface HostBudgetConfig {
-  /** Shared fleet vs. resident's own desktop (§2.3). */
-  deployment: "shared-fleet" | "resident-desktop";
   /** True when GPU acceleration is available for vision/inference workers. */
   gpu: boolean;
   /** Operator opt-in allowing capped software-only streaming (false by default). */
   allowSoftwareStream: boolean;
-  /** Total VRAM budget reserved across loaded workers (MB). */
-  vramMb: number;
   /** Aggregate render/inference wall-time budget normalized to ms/s over the rolling smoothing window. */
   frameBudgetMsPerSec: number;
   /** Hard per-frame dimension ceilings. */
@@ -58,10 +29,6 @@ export interface HostBudgetConfig {
   estStreamFrameMs: number;
   /** Lease idle TTL (ms): unrefreshed stream leases auto-expire if a client vanishes. */
   streamLeaseTtlMs: number;
-  /** Max concurrent executing jobs on the scheduler (default 1 for single-GPU serialization). */
-  maxConcurrentJobs: number;
-  /** Maximum queued jobs before rejecting with saturated. */
-  maxQueuedJobs: number;
 }
 
 export interface StreamLease {
@@ -78,24 +45,13 @@ export interface StreamLease {
   lastFrameAt: number | null;
 }
 
-export interface ScheduledJob<T> {
-  consumer: InferenceConsumer;
-  tier: InferenceTier;
-  agentId: string;
-  deadlineMs?: number;
-  signal?: AbortSignal;
-  run: () => Promise<T>;
-}
-
 const MAX_TRACKED_AGENTS = 1024;
 const MAX_WORK_SAMPLES = 4096;
 const BASE_STREAM_PIXELS = 640 * 360;
 
 const DEFAULT_CONFIG: HostBudgetConfig = {
-  deployment: "shared-fleet",
   gpu: true,
   allowSoftwareStream: false,
-  vramMb: 4096,
   frameBudgetMsPerSec: 600,
   maxWidth: DEFAULT_HOST_VISION_BUDGET.maxWidth,
   maxHeight: DEFAULT_HOST_VISION_BUDGET.maxHeight,
@@ -104,24 +60,7 @@ const DEFAULT_CONFIG: HostBudgetConfig = {
   maxActiveStreams: 4,
   estStreamFrameMs: 40,
   streamLeaseTtlMs: 30_000,
-  maxConcurrentJobs: 1,
-  maxQueuedJobs: 64,
 };
-
-interface QueuedTask {
-  consumer: InferenceConsumer;
-  tier: InferenceTier;
-  priority: number;
-  agentId: string;
-  enqueuedAt: number;
-  deadlineAt: number;
-  seq: number;
-  signal?: AbortSignal;
-  abortListener?: () => void;
-  run: () => Promise<unknown>;
-  resolve: (v: any) => void;
-  reject: (e: unknown) => void;
-}
 
 export const streamLeaseKey = (world: string, agentId: string) => `${world}\0${agentId}`;
 
@@ -138,17 +77,9 @@ export function createInferenceBudget(
   { now = () => performance.now(), workWindowMs = 5000 }: { now?: () => number; workWindowMs?: number } = {},
 ) {
   let cfg: HostBudgetConfig = { ...DEFAULT_CONFIG, ...initial };
-  const workers = new Map<string, WorkerRegistration>();
   const streams = new Map<string, StreamLease>();
   const lastWakeByAgent = new Map<string, { at: number; until: number }>();
   const workSamples: { at: number; ms: number; consumer: InferenceConsumer }[] = [];
-
-  // Priority scheduler state with per-agent round-robin fairness within each tier
-  const queue: QueuedTask[] = [];
-  const lastServedByTier = new Map<InferenceTier, Map<string, number>>();
-  let running = 0;
-  let nextSeq = 0;
-  let serveClock = 0;
 
   const windowMs = Number.isFinite(workWindowMs) && workWindowMs >= 1000 ? workWindowMs : 5000;
   function pruneWork(t: number) {
@@ -167,7 +98,7 @@ export function createInferenceBudget(
     return expired;
   }
 
-  /** Sum of sample overlaps with [t - windowMs, t], normalized to ms/s (intentional sum for shared GPU contention). */
+  /** Sum of sample overlaps with [t - windowMs, t], normalized to ms/s. */
   function frameMsUsedPerSec(t = now()): number {
     pruneWork(t);
     const cutoff = t - windowMs;
@@ -190,12 +121,6 @@ export function createInferenceBudget(
     }
   }
 
-  function reservedVramMb(): number {
-    let total = 0;
-    for (const w of workers.values()) total += w.vramMb;
-    return total;
-  }
-
   function reservedStreamMsPerSec(t = now()): number {
     pruneExpiredStreams(t);
     let total = 0;
@@ -206,27 +131,6 @@ export function createInferenceBudget(
   function configure(patch: Partial<HostBudgetConfig>): HostBudgetConfig {
     cfg = { ...cfg, ...patch };
     return { ...cfg };
-  }
-
-  /** Register a vision, voice, or animation worker against the shared VRAM budget. */
-  function registerWorker(
-    w: Omit<WorkerRegistration, "registeredAt">,
-  ): { ok: true; worker: WorkerRegistration } | { ok: false; reason: string } {
-    if (!Number.isFinite(w.vramMb) || w.vramMb < 0) {
-      return { ok: false, reason: "worker vramMb must be a non-negative finite number" };
-    }
-    const existing = workers.get(w.id);
-    const needed = reservedVramMb() - (existing?.vramMb ?? 0) + w.vramMb;
-    if (needed > cfg.vramMb) {
-      return { ok: false, reason: `VRAM budget exceeded (${needed} MB > ${cfg.vramMb} MB cap)` };
-    }
-    const rec: WorkerRegistration = { ...w, vramMb: w.vramMb, registeredAt: now() };
-    workers.set(w.id, rec);
-    return { ok: true, worker: rec };
-  }
-
-  function unregisterWorker(id: string): boolean {
-    return workers.delete(id);
   }
 
   /** Effective vision ceilings combining host config with an optional specific renderer worker's caps. */
@@ -258,9 +162,12 @@ export function createInferenceBudget(
     agentKey: string,
     req: { width: number; height: number; format: string; coalesceMs?: number },
     workerCap?: { gpu?: boolean; maxWidth?: number; maxHeight?: number; maxFps?: number },
+    opts: { minFloorMs?: number } = {},
   ): { ok: true; clamp: ReturnType<typeof clampVisionToBudget> } | { ok: false; code: "coalesced" | "busy"; reason: string } {
     const t = now();
-    const minFloor = Math.max(0, Number.isFinite(cfg.minPerWakeCoalesceMs) ? cfg.minPerWakeCoalesceMs : 500);
+    const cfgFloor = Math.max(0, Number.isFinite(cfg.minPerWakeCoalesceMs) ? cfg.minPerWakeCoalesceMs : 500);
+    const callFloor = typeof opts.minFloorMs === "number" && Number.isFinite(opts.minFloorMs) && opts.minFloorMs > 0 ? opts.minFloorMs : 0;
+    const minFloor = Math.max(cfgFloor, callFloor);
     const reqCoalesce = typeof req.coalesceMs === "number" && Number.isFinite(req.coalesceMs) && req.coalesceMs >= 0 ? req.coalesceMs : 2000;
     const coalesceMs = Math.max(minFloor, reqCoalesce);
     const prev = lastWakeByAgent.get(agentKey);
@@ -322,22 +229,6 @@ export function createInferenceBudget(
     return { ok: true, lease: { ...lease }, clamp };
   }
 
-  function getStreamLease(world: string, agentId: string): StreamLease | null {
-    const t = now();
-    pruneExpiredStreams(t);
-    const s = streams.get(streamLeaseKey(world, agentId));
-    return s ? { ...s } : null;
-  }
-
-  function touchStreamLease(world: string, agentId: string): StreamLease | null {
-    const t = now();
-    pruneExpiredStreams(t);
-    const s = streams.get(streamLeaseKey(world, agentId));
-    if (!s) return null;
-    s.lastSeenAt = t;
-    return { ...s };
-  }
-
   /** Admit one stream frame against the active lease's FPS ceiling and host GPU budget. */
   function admitStreamFrame(
     world: string,
@@ -369,128 +260,12 @@ export function createInferenceBudget(
     return [...streams.values()].map((s) => ({ ...s }));
   }
 
-  function evictStaleQueued(t: number) {
-    for (let i = queue.length - 1; i >= 0; i--) {
-      const item = queue[i]!;
-      if (item.signal?.aborted) {
-        queue.splice(i, 1);
-        cleanupAbort(item);
-        item.reject(new Error("aborted"));
-      } else if (t >= item.deadlineAt) {
-        queue.splice(i, 1);
-        cleanupAbort(item);
-        item.reject(new Error("scheduler deadline exceeded"));
-      }
-    }
-  }
-
-  /** Pick the next queued job: strict priority tier first, then per-agent round-robin fairness within the tier. */
-  function pickNextTask(): QueuedTask | null {
-    const t = now();
-    evictStaleQueued(t);
-    if (!queue.length) return null;
-    let bestIdx = 0;
-    let best = queue[0]!;
-    for (let i = 1; i < queue.length; i++) {
-      const cand = queue[i]!;
-      if (cand.priority < best.priority) {
-        best = cand; bestIdx = i; continue;
-      }
-      if (cand.priority === best.priority) {
-        const tierServed = lastServedByTier.get(cand.tier);
-        const candLast = tierServed?.get(cand.agentId) ?? -1;
-        const bestLast = tierServed?.get(best.agentId) ?? -1;
-        if (candLast < bestLast || (candLast === bestLast && cand.seq < best.seq)) {
-          best = cand; bestIdx = i;
-        }
-      }
-    }
-    queue.splice(bestIdx, 1);
-    cleanupAbort(best);
-    let tierMap = lastServedByTier.get(best.tier);
-    if (!tierMap) { tierMap = new Map(); lastServedByTier.set(best.tier, tierMap); }
-    tierMap.delete(best.agentId);
-    tierMap.set(best.agentId, ++serveClock);
-    capMapSize(tierMap, MAX_TRACKED_AGENTS);
-    return best;
-  }
-
-  function cleanupAbort(task: QueuedTask) {
-    if (task.signal && task.abortListener) {
-      task.signal.removeEventListener("abort", task.abortListener);
-    }
-  }
-
-  function pump() {
-    while (running < cfg.maxConcurrentJobs) {
-      const next = pickNextTask();
-      if (!next) break;
-      running++;
-      const t0 = now();
-      Promise.resolve()
-        .then(() => next.run())
-        .then(
-          (val) => {
-            recordWorkMs(now() - t0, next.consumer);
-            running--;
-            next.resolve(val);
-            pump();
-          },
-          (err) => {
-            recordWorkMs(now() - t0, next.consumer);
-            running--;
-            next.reject(err);
-            pump();
-          },
-        );
-    }
-  }
-
-  /** Submit work to the shared 3-consumer priority scheduler. */
-  function schedule<T>(job: ScheduledJob<T>): Promise<T> {
-    if (job.signal?.aborted) return Promise.reject(new Error("aborted"));
-    const t = now();
-    evictStaleQueued(t);
-    if (queue.length >= cfg.maxQueuedJobs) return Promise.reject(new Error("inference scheduler queue full"));
-    return new Promise<T>((resolve, reject) => {
-      const task: QueuedTask = {
-        consumer: job.consumer,
-        tier: job.tier,
-        priority: TIER_PRIORITY[job.tier],
-        agentId: job.agentId,
-        enqueuedAt: t,
-        deadlineAt: job.deadlineMs != null ? t + Math.max(1, job.deadlineMs) : Infinity,
-        seq: ++nextSeq,
-        signal: job.signal,
-        run: job.run,
-        resolve,
-        reject,
-      };
-      if (job.signal) {
-        task.abortListener = () => {
-          const idx = queue.indexOf(task);
-          if (idx >= 0) {
-            queue.splice(idx, 1);
-            cleanupAbort(task);
-            reject(new Error("aborted"));
-          }
-        };
-        job.signal.addEventListener("abort", task.abortListener, { once: true });
-      }
-      queue.push(task);
-      pump();
-    });
-  }
-
   function snapshot() {
     const t = now();
     pruneExpiredStreams(t);
     return {
-      deployment: cfg.deployment,
       gpu: cfg.gpu,
       allowSoftwareStream: cfg.allowSoftwareStream,
-      vramUsedMb: reservedVramMb(),
-      vramMb: cfg.vramMb,
       frameMsUsedPerSec: frameMsUsedPerSec(t),
       reservedStreamMsPerSec: reservedStreamMsPerSec(t),
       frameBudgetMsPerSec: cfg.frameBudgetMsPerSec,
@@ -499,30 +274,23 @@ export function createInferenceBudget(
       maxWidth: cfg.maxWidth,
       maxHeight: cfg.maxHeight,
       maxStreamFps: cfg.maxStreamFps,
-      queuedJobs: queue.length,
-      runningJobs: running,
-      workers: [...workers.values()],
+      minPerWakeCoalesceMs: cfg.minPerWakeCoalesceMs,
     };
   }
 
   return {
     configure,
     get config() { return { ...cfg }; },
-    registerWorker,
-    unregisterWorker,
     visionBudgetFor,
     clampVision,
     admitPerWake,
     admitStream,
     admitStreamFrame,
-    getStreamLease,
-    touchStreamLease,
     releaseStream,
     pruneExpiredStreams,
     activeStreams,
     recordWorkMs,
     frameMsUsedPerSec,
-    schedule,
     snapshot,
   };
 }

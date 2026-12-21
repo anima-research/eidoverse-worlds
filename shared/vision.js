@@ -18,7 +18,7 @@ export const MAX_STREAM_FPS_CEILING = 15;
 export const DEFAULT_VISION_SETTINGS = Object.freeze({
   mode: "on-demand",
   presets: Object.freeze({
-    "on-demand": Object.freeze({ width: 1280, height: 720, format: "png" }),
+    "on-demand": Object.freeze({ width: 960, height: 540, format: "png" }),
     "per-wake": Object.freeze({ width: 960, height: 540, format: "jpeg", coalesceMs: DEFAULT_WAKE_COALESCE_MS }),
     stream: Object.freeze({ width: 640, height: 360, format: "jpeg", fps: 1 }),
   }),

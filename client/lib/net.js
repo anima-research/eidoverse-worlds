@@ -227,6 +227,19 @@ export function sendDrive(id, pos, q) {
 const PAGE_SESSION = (globalThis.__ewPageSession ??= globalThis.crypto?.randomUUID?.()
   ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 
+/** Detect whether this browser renderer is backed by a hardware GPU (false for SwiftShader / llvmpipe software renderers). */
+function detectHardwareGpu() {
+  try {
+    const c = document.createElement?.('canvas');
+    const gl = c?.getContext?.('webgl2') || c?.getContext?.('webgl');
+    if (!gl) return true;
+    const dbg = gl.getExtension?.('WEBGL_debug_renderer_info');
+    const name = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) ?? '');
+    if (/swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name)) return false;
+    return true;
+  } catch { return true; }
+}
+
 export function sendJoin() {
   const id = CONFIG.renderer ? `renderer-${CONFIG.name}`
     : CONFIG.spectate ? `retina-${CONFIG.name}` : CONFIG.name;
@@ -242,7 +255,7 @@ export function sendJoin() {
     renderer: rendering,
     ...(rendering ? {
       capture: {
-        version: 1, engine: 'browser', scene: 'world-fold', kind: 'vision',
+        version: 1, engine: 'browser', scene: 'world-fold', kind: 'vision', gpu: detectHardwareGpu(),
         drawOnDemand: !!CONFIG.drawOnDemand, maxWidth: 1920, maxHeight: 1080, maxFps: 5,
       },
     } : {}),

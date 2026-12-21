@@ -35,7 +35,7 @@ import { envName, oldRouteOf } from "../shared/shims.js";
 import { shown } from "../shared/shown.js";
 import { partHint } from "./effective.ts";
 import { DEFAULT_HOST_VISION_BUDGET, resolveVisionConfig, validateAgentVisionSettings, formatDeliveredSize } from "../shared/vision.js";
-import { fetchHostVisionBudget, type AgentVisionSettings } from "./vision-store.ts";
+import { fetchHostVisionBudget, mergeVisionSettings, type AgentVisionSettings } from "./vision-store.ts";
 const keyRefused = (status: number) => status === 403
   ? "this world shows its state only to the people it lets in; it read this body's key and doesn't let this body in (403). Calling again won't change that: the world's owners decide who comes in"
   : "this world shows its state only to the people it lets in, and it didn't take this body's read key (401). Calling again won't change that: the host's operator issues this body's key, and the world's owners decide who comes in";
@@ -619,17 +619,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const v = validateAgentVisionSettings(patch);
       if (!v.ok) return fail(`vision: ${v.error}`);
       // Validate against host GPU budget BEFORE persisting so an un-admittable `stream` mode is never saved to state.json.
-      const mergedPresets: Record<string, any> = { ...(cur.presets ?? {}) };
-      if (v.value.presets) {
-        for (const [m, p] of Object.entries(v.value.presets)) {
-          mergedPresets[m] = { ...(mergedPresets[m] ?? {}), ...(p as any) };
-        }
-      }
-      const candidate: AgentVisionSettings = {
-        ...cur,
-        ...(v.value.mode !== undefined ? { mode: v.value.mode } : {}),
-        ...(v.value.presets ? { presets: mergedPresets } : {}),
-      };
+      const candidate = mergeVisionSettings(cur, v.value);
       const preview = resolveVisionConfig({ agentSettings: candidate, hostBudget });
       if (!preview.clamp.ok) return fail(`vision: ${preview.clamp.reason}`);
       if (ctx.setVision) {

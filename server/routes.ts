@@ -609,8 +609,9 @@ const ROUTES: Route[] = [
     },
   },
   {
-    match: (u) => u.pathname === "/inference/stream/start",
+    match: (u) => u.pathname === "/inference/stream/start" || u.pathname === "/inference/stream/stop",
     handler: async ({ req, url, srv }) => {
+      const action = url.pathname.endsWith("/start") ? "start" : "stop";
       const jsonResp = (o: unknown, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       const resolveStreamCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any" });
@@ -619,7 +620,7 @@ const ROUTES: Route[] = [
       const firstOp = first.account ? isOperator(first.account) : false;
       if (!firstActor && !firstOp) {
         return jsonResp(
-          { error: first.isJoinToken ? "shared join key cannot start a vision stream; agent or operator identity required" : "agent or operator authentication required to start a vision stream" },
+          { error: first.isJoinToken ? `shared join key cannot ${action} a vision stream; agent or operator identity required` : `agent or operator authentication required to ${action} a vision stream` },
           first.isJoinToken ? 403 : 401,
         );
       }
@@ -633,7 +634,11 @@ const ROUTES: Route[] = [
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
       if (!firstOp && !followsCallerIdentity(w, follow, first)) {
-        return jsonResp({ error: "cannot start a vision stream for another resident" }, 403);
+        return jsonResp({ error: `cannot ${action} a vision stream for another resident` }, 403);
+      }
+      if (action === "stop") {
+        screenshots.stopStream(w, follow);
+        return jsonResp({ ok: true }, 200);
       }
       const res = screenshots.startStream(w, follow, {
         width: typeof body?.width === "number" ? body.width : undefined,
@@ -643,37 +648,6 @@ const ROUTES: Route[] = [
       });
       if (!res.ok) return new Response(res.err, { status: res.status, headers: { "cache-control": "no-store" } });
       return jsonResp({ ok: true, lease: res.lease, clamp: res.clamp }, 200);
-    },
-  },
-  {
-    match: (u) => u.pathname === "/inference/stream/stop",
-    handler: async ({ req, url, srv }) => {
-      const jsonResp = (o: unknown, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
-      if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
-      const resolveStreamCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any" });
-      const first = resolveStreamCaller();
-      const firstActor = first.enrolledAgent ?? first.name ?? first.aid1?.slug ?? null;
-      const firstOp = first.account ? isOperator(first.account) : false;
-      if (!firstActor && !firstOp) {
-        return jsonResp(
-          { error: first.isJoinToken ? "shared join key cannot stop a vision stream; agent or operator identity required" : "agent or operator authentication required to stop a vision stream" },
-          first.isJoinToken ? 403 : 401,
-        );
-      }
-      const raw = await readCapped(req, 8192);
-      if (raw === null) return jsonResp({ error: "body exceeds 8192 bytes" }, 413);
-      if (!samePrincipal(first, resolveStreamCaller())) return jsonResp({ error: "caller credential no longer valid" }, 401);
-      let body: any;
-      try { body = JSON.parse(raw); } catch { return jsonResp({ error: "invalid JSON body" }, 400); }
-      const wname = typeof body?.world === "string" ? body.world : "commons";
-      const follow = typeof body?.follow === "string" ? body.follow : "";
-      const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
-      if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
-      if (!firstOp && !followsCallerIdentity(w, follow, first)) {
-        return jsonResp({ error: "cannot stop a vision stream for another resident" }, 403);
-      }
-      screenshots.stopStream(w, follow);
-      return jsonResp({ ok: true }, 200);
     },
   },
   {

@@ -1,25 +1,20 @@
 /**
- * Slice 1c Multimodal End-to-End Lab — Gemini Live + 1 fps Vision Stream + Two-Way SFU Voice + 15 Hz `pose.xr`
- * (docs/design/LOCAL-INFERENCE-STACK.md §5).
+ * Slice 1c Multimodal End-to-End Lab — Gemini Live + 1 fps Vision Stream + 15 Hz `pose.xr`
+ * (docs/design/LOCAL-INFERENCE-STACK.md §5; two-way voice rides #565's agent audio pipe).
  *
  * Lives in `test/labs/` (NOT in the CI gate): requires a keeper-supplied `GEMINI_API_KEY` and a
  * private, consenting test world.
  *
- * Room-floor design (measured here, not yet settled):
- *   Configures Gemini Live with `automaticActivityDetection: { disabled: true }` so our own Talk-at
- *   floor logic decides who is addressing the agent and sends explicit
- *   `activityStart` / `activityEnd` + speaker label (`"<who> is speaking"`), rather than letting
- *   provider-side single-stream VAD cut off on a background cough or bystander conversation.
- *
  * Usage:
- *   # Local dry-run (verifies wiring, 15 Hz pose.xr validation, Tier-5 budget scheduling, safety guard):
+ *   # Local dry-run (verifies wiring, 15 Hz pose.xr validation, WorldAgent xr hook, safety guard):
  *   bun test/labs/gemini-live-lab.ts --dry-run
  *
  *   # Live run against a private consenting test world:
  *   GEMINI_API_KEY=... WORLD_URL=http://127.0.0.1:8940 LAB_WORLD=lab-private-live \
  *     AGENT_NAME=Tycho AGENT_TOKEN=... bun test/labs/gemini-live-lab.ts
  */
-import { IkEasingAnimWorker, type DirectorTarget } from "../../mcpl/anim-worker.ts";
+import { IkEasingAnimWorker, createAnimLoop } from "../../mcpl/anim-worker.ts";
+import { WorldAgent } from "../../mcpl/agent.ts";
 import { createInferenceBudget } from "../../server/inference-budget.ts";
 import { sanePose } from "../../server/posecheck.ts";
 
@@ -113,12 +108,7 @@ async function runDryRun() {
 
   let validFrames = 0;
   for (let i = 0; i < 15; i++) {
-    const xr = await budget.schedule({
-      consumer: "animation",
-      tier: "animation",
-      agentId: AGENT_NAME,
-      run: async () => worker.step({ pos: [0, 0, 0], yaw: 0 }, 1 / 15),
-    });
+    const xr = worker.step({ pos: [0, 0, 0], yaw: 0 }, 1 / 15);
     const pose = sanePose({ p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle", xr });
     if (pose?.xr) validFrames++;
   }
@@ -137,22 +127,39 @@ async function runLive() {
   const worker = new IkEasingAnimWorker();
   const readHeaders: Record<string, string> = AGENT_TOKEN ? { authorization: `Bearer ${AGENT_TOKEN}` } : {};
 
+  // 0) Join the world as a real WorldAgent so 15 Hz pose.xr rides outgoing presence frames
+  const wsUrl = WORLD_URL.replace(/^http/, "ws") + "/ws";
+  const agent = new WorldAgent({ name: AGENT_NAME, world: LAB_WORLD, url: wsUrl, agentToken: AGENT_TOKEN || undefined });
+  await agent.connect();
+  const latencies: { visionMs: number[]; modelTtfbMs: number[]; poseTicks: number; lastXr: any } = { visionMs: [], modelTtfbMs: [], poseTicks: 0, lastXr: null };
+  const animLoop = createAnimLoop(worker, {
+    hz: 15,
+    agentId: AGENT_NAME,
+    getBody: () => ({ pos: [agent.pos.x, agent.pos.y, agent.pos.z], yaw: agent.yaw }),
+    onPoseXr: (xr) => {
+      latencies.lastXr = xr;
+      latencies.poseTicks++;
+      agent.setXrPose(xr as unknown as Record<string, unknown>);
+    },
+  });
+
   // 1) Start stream lease on world server (verifies consent + GPU budget admission)
   const startRes = await fetch(`${WORLD_URL}/inference/stream/start`, {
     method: "POST",
     headers: { ...readHeaders, "content-type": "application/json" },
     body: JSON.stringify({ world: LAB_WORLD, follow: AGENT_NAME, width: 640, height: 360, format: "jpeg", fps: 1 }),
   });
-  if (!startRes.ok) throw new Error(`stream start refused (${startRes.status}): ${await startRes.text()}`);
+  if (!startRes.ok) {
+    agent.close();
+    throw new Error(`stream start refused (${startRes.status}): ${await startRes.text()}`);
+  }
   const { lease } = await startRes.json() as any;
   console.log(`[gemini-live-lab] stream admitted on "${LAB_WORLD}":`, lease);
 
-  // 2) Open Gemini Live BidiGenerateContent session with manual activity control (Talk-at floor owns barge-in)
+  // 2) Open Gemini Live BidiGenerateContent session with manual activity control
   const endpoint = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
-  const latencies: { visionMs: number[]; modelTtfbMs: number[]; poseTicks: number; lastXr: any } = { visionMs: [], modelTtfbMs: [], poseTicks: 0, lastXr: null };
   let lastFrameSentAt = 0;
   let ws: WebSocket | null = null;
-  let poseTimer: ReturnType<typeof setInterval> | null = null;
 
   try {
     ws = new WebSocket(endpoint);
@@ -198,11 +205,8 @@ async function runLive() {
       ws!.onclose = (ev) => done(new Error(`Gemini Live WS closed during handshake (code=${ev.code})`));
     });
 
-    // 3) Run 1 fps vision capture + 15 Hz pose.xr loop for DURATION_SEC
-    poseTimer = setInterval(() => {
-      latencies.lastXr = worker.step({ pos: [0, 0, 0], yaw: 0 }, 1 / 15);
-      latencies.poseTicks++;
-    }, Math.round(1000 / 15));
+    // 3) Run 1 fps vision capture + live 15 Hz pose.xr loop for DURATION_SEC
+    animLoop.start();
 
     const endAt = Date.now() + DURATION_SEC * 1000;
     while (Date.now() < endAt && ws.readyState === WebSocket.OPEN) {
@@ -224,7 +228,9 @@ async function runLive() {
       hasLastXr: Boolean(latencies.lastXr),
     });
   } finally {
-    if (poseTimer) clearInterval(poseTimer);
+    animLoop.stop();
+    agent.setXrPose(null);
+    agent.close();
     try { ws?.close(); } catch { }
     await fetch(`${WORLD_URL}/inference/stream/stop`, {
       method: "POST",

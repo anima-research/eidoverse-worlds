@@ -30,6 +30,19 @@ export interface VisionStore {
   resolve(agentId: string, opts?: { perCall?: any; modeOverride?: string | null; hostBudget?: any }): ReturnType<typeof resolveVisionConfig>;
 }
 
+/** Merge a validated vision settings patch onto existing per-agent settings without clobbering sibling modes/fields. */
+export function mergeVisionSettings(cur: AgentVisionSettings, patch: AgentVisionSettings): AgentVisionSettings {
+  const next: AgentVisionSettings = { ...cur };
+  if (patch.mode !== undefined) next.mode = patch.mode;
+  if (patch.presets) {
+    next.presets = { ...(cur.presets ?? {}) };
+    for (const [mode, p] of Object.entries(patch.presets)) {
+      (next.presets as any)[mode] = { ...((cur.presets as any)?.[mode] ?? {}), ...(p as any) };
+    }
+  }
+  return next;
+}
+
 export function createVisionStore(
   backing: Record<string, AgentVisionSettings>,
   persist: () => void,
@@ -43,15 +56,7 @@ export function createVisionStore(
   const update = (agentId: string, patch: unknown): { ok: true; settings: AgentVisionSettings } | { ok: false; error: string } => {
     const v = validateAgentVisionSettings(patch);
     if (!v.ok) return { ok: false, error: v.error };
-    const cur = get(agentId);
-    const next: AgentVisionSettings = { ...cur };
-    if (v.value.mode !== undefined) next.mode = v.value.mode;
-    if (v.value.presets) {
-      next.presets = { ...(cur.presets ?? {}) };
-      for (const [mode, p] of Object.entries(v.value.presets)) {
-        (next.presets as any)[mode] = { ...((cur.presets as any)?.[mode] ?? {}), ...(p as any) };
-      }
-    }
+    const next = mergeVisionSettings(get(agentId), v.value);
     backing[agentId] = next;
     persist();
     onChanged?.(agentId, structuredClone(next));
@@ -293,18 +298,7 @@ export function handleVisionHttp(
       const hostBudget = await safeBudget();
       if (deps.resolveToken(token).auth?.id !== auth.id) return json(401, { error: "invalid or expired keeper token" });
       // Preview merged settings against host budget BEFORE persisting so un-admittable `stream` is never stored.
-      const cur = deps.store.get(auth.id);
-      const mergedPresets: Record<string, any> = { ...(cur.presets ?? {}) };
-      if (v.value.presets) {
-        for (const [m, p] of Object.entries(v.value.presets)) {
-          mergedPresets[m] = { ...(mergedPresets[m] ?? {}), ...(p as any) };
-        }
-      }
-      const candidate: AgentVisionSettings = {
-        ...cur,
-        ...(v.value.mode !== undefined ? { mode: v.value.mode } : {}),
-        ...(v.value.presets ? { presets: mergedPresets } : {}),
-      };
+      const candidate = mergeVisionSettings(deps.store.get(auth.id), v.value);
       const preview = resolveVisionConfig({ serverDefaults: DEFAULT_VISION_SETTINGS, agentSettings: candidate, hostBudget });
       if (!preview.clamp.ok) return json(400, { error: preview.clamp.reason, resolved: preview, hostBudget });
       const upd = deps.store.update(auth.id, v.value);
