@@ -142,6 +142,18 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
       preCleared >= 4 && closedCount === 1 && postQueued === 0,
       JSON.stringify({ preCleared, closedCount, postQueued }));
   }
+
+  // Startup-close leak guard (Hesperus): close() during UDP bind must never spawn an orphaned ffmpeg or leak the socket
+  {
+    const leakEnc = new FfmpegOpusEncoder(() => {}, { inRate: 48000, inChannels: 1, onError: () => {} });
+    const startDone = leakEnc.encodeAndDrain(new Uint8Array(1920), 1, 500).catch(() => {});
+    leakEnc.close();
+    await startDone;
+    const leakedProc = (leakEnc as unknown as { proc: unknown }).proc !== null;
+    const leakedUdp = (leakEnc as unknown as { udp: unknown }).udp !== null;
+    check("FfmpegOpusEncoder.close() during startup bind spawns no orphan ffmpeg and closes its UDP socket",
+      !leakedProc && !leakedUdp, JSON.stringify({ leakedProc, leakedUdp }));
+  }
 }
 
 // ---- 2. Live world server + in-process SFU end-to-end proof ----

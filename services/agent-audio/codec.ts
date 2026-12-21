@@ -121,7 +121,13 @@ export class FfmpegOpusEncoder implements OpusEncoder {
             res();
           });
         });
+        if (this.closed) {
+          try { sock.close(); } catch {}
+          if (this.udp === sock) this.udp = null;
+          return;
+        }
       }
+      if (this.closed) return;
       this.lastStderr = "";
       const p = Bun.spawn({
         cmd: [
@@ -162,8 +168,9 @@ export class FfmpegOpusEncoder implements OpusEncoder {
   }
 
   private async writePcm48k(pcm: Uint8Array): Promise<void> {
-    if (!pcm.byteLength) return;
+    if (!pcm.byteLength || this.closed) return;
     await this.ensureUp();
+    if (this.closed) return;
     const p = this.proc;
     if (!p || p.exitCode !== null) throw new Error("ffmpeg encoder exited unexpectedly");
     try {

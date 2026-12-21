@@ -417,14 +417,18 @@ export class AgentAudioPipe {
   }
 
   /** Immediate barge-in flush: drops every queued packet, retires any in-flight encoder so stale frames cannot
-   *  refill the pacer, cancels all pending marks, and ensures no cleared utterance attests. */
+   *  refill the pacer (keeping an idle warm encoder alive), cancels all pending marks, and ensures no cleared
+   *  utterance attests. */
   clear(): number {
+    const wasEncoding = this.activeEncodeGen !== null;
     this.clearGen++;
     this.activeEncodeGen = null;
     this.pendingSay = null;
-    const oldEnc = this.encoder;
-    this.encoder = null;
-    try { oldEnc?.close(); } catch {}
+    if (wasEncoding) {
+      const oldEnc = this.encoder;
+      this.encoder = null;
+      try { oldEnc?.close(); } catch {}
+    }
     const dropped = this.pacer.clear();
     this.pendingAttestCount = 0;
     return dropped;
