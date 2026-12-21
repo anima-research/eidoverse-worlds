@@ -16,6 +16,7 @@ import { COMPONENTS, resolveVersioned, rangeWords, outOfRange } from '../../../s
 import { SIM_ID } from '../../../shared/sim.js';
 import { DEFAULT_SPAWN, fallBackOf } from '../../../shared/spawn.js';
 import { escapeHtml as esc } from './markup.js';
+import { rowHtml, cardHtml } from '../edit/rows.js';
 import { confirmCenter } from '../edit/confirmcenter.js';   // the house yes/no: the centre card, or the ask quad in a headset
 
 const wc = () => replica.st?.entities?.['@world']?.c ?? {};
@@ -47,27 +48,28 @@ async function paintBans(body) {
     + `<div class="rp-sub">${rec.reason ? `${esc(rec.reason)} · ` : ''}by ${esc(rec.by ?? personName(rec.actor))}${rec.ts ? ` · ${ago(rec.ts)}` : ''} · ends ${ends(rec.until)}</div>`
     + `${lift ? `<button type="button" class="rp-btn" data-lift="${lift}" data-who="${esc(who)}">${lift === 'unban' ? 'Unban' : 'Unmute'}</button>` : ''}</div>`;
   const bans = now.filter((x) => x.ban), mutes = now.filter((x) => x.mute);
-  body.innerHTML = `<h4 class="rp-h">Banned now</h4>${bans.length ? bans.map((x) => row(x.who, x.ban, 'banned', mayLift(x.ban, 'ban') && 'unban')).join('') : '<p class="rp-note">nobody</p>'}`
-    + `<h4 class="rp-h">Muted now</h4>${mutes.length ? mutes.map((x) => row(x.who, x.mute, (x.mute.channels ?? ['voice', 'chat']).join(' + '), mayLift(x.mute, 'mute') && 'unmute')).join('') : '<p class="rp-note">nobody</p>'}`
-    + `<details class="rp-ended"><summary>Ended bans (${(r.ended ?? []).length})</summary>${(r.ended ?? []).map((m) => row(m.who, m, 'ended', null)).join('') || '<p class="rp-note">none</p>'}</details>`;
+  const ended = r.ended ?? [];
+  body.innerHTML = cardHtml('Banned now', bans.length ? bans.map((x) => row(x.who, x.ban, 'banned', mayLift(x.ban, 'ban') && 'unban')).join('') : '<p class="rp-note">Nobody is banned right now.</p>')
+    + cardHtml('Muted now', mutes.length ? mutes.map((x) => row(x.who, x.mute, (x.mute.channels ?? ['voice', 'chat']).join(' + '), mayLift(x.mute, 'mute') && 'unmute')).join('') : '<p class="rp-note">Nobody is muted right now.</p>')
+    + `<div class="sec-group"><details class="rp-ended sec-card"><summary>Ended bans (${ended.length})</summary>${ended.map((m) => row(m.who, m, 'ended', null)).join('') || '<p class="rp-note">None.</p>'}</details></div>`;
   body.querySelectorAll('button[data-lift]').forEach((b) => { b.onclick = () => act(b.dataset.lift, { who: b.dataset.who }, `${b.dataset.lift} ${nm(b.dataset.who)}`, () => paintBans(body)); });
 }
-const VERB_CHIPS = [['ban', 'bans'], ['mute', 'mutes'], ['kick', 'kicks'], ['warn', 'warns'], ['role', 'roles'], ['auto-cooldown', 'automatic']];
+const VERB_CHIPS = [['ban', 'Bans'], ['mute', 'Mutes'], ['kick', 'Kicks'], ['warn', 'Warns'], ['role', 'Roles'], ['auto-cooldown', 'Automatic']];
 async function paintLog(body, { more = false } = {}) {
   if (!more) modBefore = null;
   const r = await sendRequest('modlog', { ...(modWho ? { who: modWho } : {}), ...(modBefore ? { before: modBefore } : {}), limit: 50 });
-  if (!r?.ok) { body.innerHTML = `<p class="rp-note">${esc(r?.refused?.reason ?? "couldn't read the log")}</p>`; return; }
+  if (!r?.ok) { body.innerHTML = cardHtml('Moderation log', `<p class="rp-note">${esc(r?.refused?.reason ?? "Couldn't read the log.")}</p>`); return; }
   const recs = (r.records ?? []).filter((x) => !modVerbs.size || modVerbs.has(x.verb) || (modVerbs.has('ban') && x.verb === 'unban') || (modVerbs.has('mute') && x.verb === 'unmute'));
   const line = (x) => `<div class="rp-row"><div class="rp-main"><span class="rp-dim">${new Date(x.ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span> `
     + `<b>${esc(x.by ?? personName(x.actor))}</b>${x.actor && x.actor !== 'system' ? badge(x.actor) : ''} <span class="rp-verb" data-verb="${esc(x.verb)}">${esc(x.verb === 'role' ? (x.role ? `made ${x.role}` : 'took a role from') : x.verb)}</span> <b>${esc(x.name ?? personName(x.who))}</b></div>`
     + `<div class="rp-sub">${[x.reason, x.channels ? x.channels.join(' + ') : null, x.until !== undefined ? `ends ${ends(x.until)}` : null, x.verb === 'auto-cooldown' ? x.why : null].filter(Boolean).map(esc).join(' · ')}</div></div>`;
-  const head = `<div class="rp-filters"><input type="search" class="rp-search" placeholder="find a person by name" value="${esc(modWho ? personName(modWho) : '')}">`
-    + `<div class="pm-chips">${VERB_CHIPS.map(([v, l]) => `<button type="button" class="pm-chip" data-v="${v}" aria-pressed="${modVerbs.has(v)}">${l}</button>`).join('')}</div></div>`;
-  if (!more) body.innerHTML = `${head}<div class="rp-list"></div>`;
+  const head = cardHtml('Filter', `<div class="rp-filters"><input type="search" class="rp-search" placeholder="Find a person by name" value="${esc(modWho ? personName(modWho) : '')}">`
+    + `<div class="pm-chips">${VERB_CHIPS.map(([v, l]) => `<button type="button" class="pm-chip" data-v="${v}" aria-pressed="${modVerbs.has(v)}">${l}</button>`).join('')}</div></div>`);
+  if (!more) body.innerHTML = `${head}${cardHtml('Activity', '<div class="rp-list"></div>')}`;
   const list = body.querySelector('.rp-list');
   list.querySelector('.rp-more')?.remove();
-  list.insertAdjacentHTML('beforeend', recs.map(line).join('') || (more ? '' : '<p class="rp-note">nothing yet</p>'));
-  if (r.next) { modBefore = r.next; list.insertAdjacentHTML('beforeend', '<button type="button" class="rp-btn rp-more">older</button>'); list.querySelector('.rp-more').onclick = () => paintLog(body, { more: true }); }
+  list.insertAdjacentHTML('beforeend', recs.map(line).join('') || (more ? '' : '<p class="rp-note">No moderation events yet.</p>'));
+  if (r.next) { modBefore = r.next; list.insertAdjacentHTML('beforeend', '<button type="button" class="rp-btn rp-more">Older</button>'); list.querySelector('.rp-more').onclick = () => paintLog(body, { more: true }); }
   if (!more) {
     body.querySelectorAll('.pm-chip').forEach((b) => { b.onclick = () => { const v = b.dataset.v; if (modVerbs.has(v)) modVerbs.delete(v); else modVerbs.add(v); paintLog(body); }; });
     const s = body.querySelector('.rp-search'); s.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key !== 'Enter') return;
@@ -77,7 +79,7 @@ async function paintLog(body, { more = false } = {}) {
 }
 async function paintScripts(body) {
   const r = await sendRequest('scripts', {});
-  if (!r?.ok) { body.innerHTML = `<p class="rp-note">${esc(r?.refused?.reason ?? "couldn't read the scripts")}</p>`; return; }
+  if (!r?.ok) { body.innerHTML = cardHtml('Scripts', `<p class="rp-note">${esc(r?.refused?.reason ?? "Couldn't read the scripts.")}</p>`); return; }
   const rows = (r.scripts ?? []).map((x) => {
     const paused = x.status === 'paused'; const mine = x.sponsor === me().id;
     const may = isOwner() || mine || (has('pauseScripts') && x.sponsor && rankOfId(x.sponsor) < me().rank);
@@ -86,11 +88,9 @@ async function paintScripts(body) {
     return `<div class="rp-row"><div class="rp-main"><b>${esc(x.id)}</b> <code>${esc(String(x.script).replace(/^script:/, ''))}</code> <span class="rp-status" data-s="${esc(x.status)}">${esc(x.status)}</span></div>`
       + `<div class="rp-sub">sponsor ${esc(x.sponsor ? personName(x.sponsor) : 'nobody')}${x.sponsor ? badge(x.sponsor) : ''}${paused ? ` · paused${x.pausedBy ? ` by ${esc(personName(x.pausedBy))}` : ''}${x.pausedTs ? `, ${ago(x.pausedTs)}` : ''}` : ''}</div>${btn}</div>`;
   }).join('');
-  body.innerHTML = rows || '<p class="rp-note">no scripts here</p>';
+  body.innerHTML = cardHtml('Scripts', rows || '<p class="rp-note">No scripts in this world.</p>');
   body.querySelectorAll('button[data-s]').forEach((b) => { b.onclick = () => act('set', { id: b.dataset.id, component: b.dataset.s, value: { paused: b.dataset.p === '1' }, merge: true }, `${b.dataset.p === '1' ? 'pause' : 'resume'} ${b.dataset.id}`, () => paintScripts(body)); });
 }
-const rowHtml = (label, ctl, { title = '', cls = '', tag = 'label' } = {}) =>
-  `<${tag} class="row wide${cls ? ` ${cls}` : ''}"${title ? ` title="${esc(title)}"` : ''}><span class="nm"${title ? ` title="${esc(title)}"` : ''}>${label}</span> <span class="ctl">${ctl}</span></${tag}>`;
 
 export const mayDebug = () => isOwner() || has('build') || has('inspect');
 export const mayManageWorld = () => isOwner() || has('editWorld') || has('grantRoles') || R.MOD_POWERS.some(has);
@@ -161,7 +161,7 @@ function paintRoles(body) {
       + R.PERMISSION_NAMES.map((k) => `<tr><th scope="row" title="${esc(k)}"><b>${esc(permLabel(k))}</b><div class="rp-dim">${esc(R.PERMISSIONS[k].text)}</div></th>${roles.map((r) => cell(r, k)).join('')}</tr>`).join('')
       + `</tbody></table></div>${roles.map(holders).join('')}`;
   }
-  body.innerHTML = html + (edit ? '<div class="rp-actions"><button type="button" class="rp-btn" data-add>+ Role</button></div>' : ro());
+  body.innerHTML = `<div class="sec-card">${html}${edit ? '<div class="rp-actions"><button type="button" class="rp-btn" data-add>+ Role</button></div>' : ro()}</div>`;
   body.querySelector('.rp-pick')?.addEventListener('change', (e) => { gridRole = e.target.value; paintRoles(body); });
   body.querySelectorAll('input[type=checkbox][data-k]').forEach((cb) => { cb.onchange = () => {
     const rid = cb.dataset.r, k = cb.dataset.k; const r = R.roleDef(wc(), rid); const d = defsValue();
@@ -185,8 +185,8 @@ function paintRoles(body) {
 function addRole(body) {
   const box = document.createElement('div'); box.className = 'pm-form rp-add';
   const roles = R.rolesOf(wc()).filter((r) => r.id !== 'owner');
-  box.innerHTML = rowHtml('name', '<input class="pm-text" maxlength="32" placeholder="Crew">')
-    + rowHtml('place it above', `<select>${roles.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select>`)
+  box.innerHTML = rowHtml('Name', '<input class="pm-text" maxlength="32" placeholder="Crew">')
+    + rowHtml('Place above', `<select>${roles.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select>`)
     + '<div class="pm-btns"><button type="button" class="pm-cancel">Cancel</button><button type="button" class="pm-go">Add</button></div>';
   body.querySelector('.rp-actions').before(box);
   const inp = box.querySelector('input'); inp.addEventListener('keydown', (e) => e.stopPropagation()); inp.focus();
@@ -216,6 +216,7 @@ function deleteRole(rid, body) {
       { verb: 'set', args: { id: '@world', component: 'role-defs', value: d } }];
     act('batch', { requests: ops, label: `delete role ${rid}` }, `move ${ids.length} to ${to} and delete ${rid}`).then(() => paintRoles(body)); };
 }
+const DOOR_LABELS = { open: 'Open', public: 'Public', watch: 'Watch only', 'invite-only': 'Invite-only' };
 function paintAccess(body) {
   const a = wc().access ?? {}, dr = wc()['default-role'] ?? {}; const edit = isOwner();
   const roles = R.rolesOf(wc()).filter((r) => r.id !== 'owner');
@@ -223,16 +224,18 @@ function paintAccess(body) {
   const warn = def && (R.MOD_POWERS.some((k) => def.can[k]) || def.can.generate || dr.can?.generate) ? `<p class="rp-warn">Everyone signed in who arrives holds ${esc(R.roleWords(wc(), def.id))}: they ${R.MOD_POWERS.some((k) => def.can[k]) ? 'may moderate anyone ranked below them, guests included' : ''}${R.MOD_POWERS.some((k) => def.can[k]) && (def.can.generate || dr.can?.generate) ? ' and ' : ''}${def.can.generate || dr.can?.generate ? "spend the world's generation credit" : ''}.</p>` : '';
   const sel = (k, opts, v) => `<select data-k="${k}" ${edit ? '' : 'disabled'}>${opts.map(([x, l]) => `<option value="${esc(x)}" ${x === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const door = doorOf(wc());
-  body.innerHTML = `<div class="rp-actions rp-doors">${Object.keys(DOORS).map((d) => `<button type="button" class="rp-btn${d === door ? ' rp-on' : ''}" data-door="${d}" title="${esc(DOORS[d])}" ${edit ? '' : 'disabled'}>${d === 'watch' ? 'watch only' : d}</button>`).join('')}</div>`
-    + `<p class="rp-dim">${esc(door === 'signed-in' ? 'anyone signed in may come in' : DOORS[door])}</p>`
+  const doorNote = door === 'signed-in' ? 'Anyone signed in may come in.' : `${DOORS[door].charAt(0).toUpperCase()}${DOORS[door].slice(1)}.`;
+  body.innerHTML = `<div class="sec-card">`
+    + `<div class="rp-actions rp-doors">${Object.keys(DOORS).map((d) => `<button type="button" class="rp-btn${d === door ? ' rp-on' : ''}" data-door="${d}" aria-pressed="${d === door}" title="${esc(DOORS[d])}" ${edit ? '' : 'disabled'}>${esc(DOOR_LABELS[d] ?? d)}</button>`).join('')}</div>`
+    + `<p class="rp-dim">${esc(doorNote)}</p>`
     + rowHtml('Who can come in', sel('join', [['anyone', 'Anyone'], ['signed-in', 'Signed-in participants'], ['listed', 'Only participants with a role here']], a.join ?? 'anyone'))
-    + (a.join === 'listed' ? rowHtml('Everyone else', sel('watch', [['', 'can\'t see this world'], ['anyone', 'may watch (no body)']], a.watch ?? '')) : '')
+    + (a.join === 'listed' ? rowHtml('Everyone else', sel('watch', [['', 'Can\'t see this world'], ['anyone', 'May watch (no body)']], a.watch ?? '')) : '')
     + rowHtml('Participants who arrive get', sel('role', roles.map((r) => [r.id, r.name]), def?.id ?? R.BASE))
     + rowHtml('Participants without an account get', sel('guests', roles.filter((r) => r.rank <= (def?.rank ?? 0)).map((r) => [r.id, r.name]), R.guestRoleOf(wc())))
-    + rowHtml('Most participants at once', `<input type="number" min="1" max="200" data-k="max" value="${a.max ?? ''}" placeholder="no limit" ${edit ? '' : 'disabled'}>`)
-    + rowHtml('Accounts at least', `<input type="number" min="0" max="365" step="1" data-k="minAccountDays" value="${a.minAccountDays || ''}" placeholder="any age" ${edit ? '' : 'disabled'}><span class="note">days old</span>`)
-    + `<p class="rp-dim">when set, guests can't come in; agents are exempt</p>`
-    + `<p class="rp-dim">moderators and owners this world lists get in unless banned${a.soft ? ` · recommended: ${a.soft}` : ''}</p>${warn}${edit ? '' : ro()}`;
+    + rowHtml('Most participants at once', `<input type="number" min="1" max="200" data-k="max" value="${a.max ?? ''}" placeholder="No limit" ${edit ? '' : 'disabled'}>`)
+    + rowHtml('Accounts at least', `<input type="number" min="0" max="365" step="1" data-k="minAccountDays" value="${a.minAccountDays || ''}" placeholder="Any age" ${edit ? '' : 'disabled'}><span class="note">days old</span>`)
+    + `<p class="rp-dim">When set, guests can't come in; agents are exempt. Moderators and owners listed here get in unless banned${a.soft ? ` · recommended: ${a.soft}` : ''}.</p>${warn}${edit ? '' : ro()}`
+    + `</div>`;
   body.querySelectorAll('button[data-door]').forEach((bt) => { bt.onclick = async () => { const d = bt.dataset.door; if (d === door) return;
     const noRole = () => (d === 'invite-only' || d === 'watch' ? [...new Set(identities.values())].filter((id) => !listedIn(wc(), id, serverNow())).length : 0);
     // counted again once it is answered: someone who arrived while it was asked is asked about too
@@ -271,15 +274,15 @@ function paintWorld(body) {
   const pe = c['physics-engine'] ?? null;
   const num = (n) => (n == null ? '…' : n.toLocaleString('en'));
   const capRow = (k) => edit
-    ? rowHtml(esc(CAP_WORDS[k]), `<input type="number" step="1" min="${R2[k].min ?? ''}" max="${R2[k].max ?? ''}" data-cap="${k}" value="${c[CAP]?.[k] ?? ''}" placeholder="${cap.eff[k] ?? ''}" aria-label="${esc(CAP_WORDS[k])}"><span class="rp-dim">${num(cap.eff[k])} (${esc(rangeWords(R2[k]))})</span>`, { title: CAP_DOCS[k] ?? '' })
-    : rowHtml(esc(CAP_WORDS[k]), `<b>${num(cap.eff[k])}</b>`, { title: CAP_DOCS[k] ?? '' });
-  body.innerHTML = `<div class="sec-group"><h4 class="rp-h">Capacity</h4><div class="sec-card">`
-    + `<p class="rp-dim">Limits keep worlds loadable${cap.written ? '' : ' · using server defaults'}.</p>`
-    + CAP_FIELDS.map(capRow).join('') + `<p class="rp-cap-note rp-warn" hidden></p>`
-    + `</div></div><div class="sec-group"><h4 class="rp-h">Physics</h4><div class="sec-card">`
-    + (edit ? rowHtml('World physics', `<input type="checkbox" data-phys ${pe ? 'checked' : ''}><span class="note">Objects can fall and collide</span>`, { title: `Engine: ${SIM_ID}`, cls: 'is-toggle' }) : rowHtml('World physics', `<span>${pe ? 'On' : 'Off'}</span>`, { title: pe ? `Engine: ${pe.engine}` : '' }))
-    + `<p class="rp-dim">${pe ? `Active${pe.tickMs ? ` (${pe.tickMs} ms tick)` : ''}.` : 'Off — motion components still play.'}${edit ? ' Cannot be turned off while objects are in flight.' : ''}</p>`
-    + `</div></div>` + (edit ? '' : ro());
+    ? rowHtml(CAP_WORDS[k], `<input type="number" step="1" min="${R2[k].min ?? ''}" max="${R2[k].max ?? ''}" data-cap="${k}" value="${c[CAP]?.[k] ?? ''}" placeholder="${cap.eff[k] ?? ''}" aria-label="${esc(CAP_WORDS[k])}"><span class="rp-dim">${num(cap.eff[k])} (${esc(rangeWords(R2[k]))})</span>`, { title: CAP_DOCS[k] ?? '' })
+    : rowHtml(CAP_WORDS[k], `<b>${num(cap.eff[k])}</b>`, { title: CAP_DOCS[k] ?? '' });
+  body.innerHTML = cardHtml('Capacity',
+    `<p class="rp-dim">Limits keep worlds loadable${cap.written ? '' : ' · using server defaults'}.</p>`
+    + CAP_FIELDS.map(capRow).join('') + `<p class="rp-cap-note rp-warn" hidden></p>`)
+    + cardHtml('Physics',
+      (edit ? rowHtml('World physics', `<input type="checkbox" data-phys ${pe ? 'checked' : ''}><span class="note">Objects can fall and collide</span>`, { title: `Engine: ${SIM_ID}`, cls: 'is-toggle' }) : rowHtml('World physics', `<span>${pe ? 'On' : 'Off'}</span>`, { title: pe ? `Engine: ${pe.engine}` : '' }))
+      + `<p class="rp-dim">${pe ? `Active${pe.tickMs ? ` (${pe.tickMs} ms tick)` : ''}.` : 'Off — motion components still play.'}${edit ? ' Cannot be turned off while objects are in flight.' : ''}</p>`)
+    + (edit ? '' : ro());
   if (!edit) return;
   const note = body.querySelector('.rp-cap-note'); const say = (t) => { note.textContent = t; note.hidden = !t; };
   body.querySelectorAll('input').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
@@ -296,10 +299,11 @@ function paintWorld(body) {
 }
 function paintCard(body) {
   const ab = wc().about ?? {}; const edit = has('editWorld');
-  body.innerHTML = rowHtml('Name', `<input data-k="name" value="${esc(ab.name ?? '')}" ${edit ? '' : 'disabled'}>`)
+  body.innerHTML = cardHtml('World card',
+    rowHtml('Name', `<input data-k="name" value="${esc(ab.name ?? '')}" ${edit ? '' : 'disabled'}>`)
     + rowHtml('Description', `<textarea data-k="text" rows="4" ${edit ? '' : 'disabled'}>${esc(ab.text ?? '')}</textarea>`, { cls: 'rp-wide' })
-    + rowHtml('Address', `<code>${esc(CONFIG.params.get('world') ?? '')}</code>`)
-    + (edit ? '<div class="rp-actions"><button type="button" class="rp-btn" data-save>Save</button></div>' : ro('the owner (or someone with world-editing permission)'));
+    + rowHtml('Address', `<code>${esc(CONFIG.params.get('world') ?? '')}</code>`))
+    + (edit ? '<div class="rp-actions rp-foot"><button type="button" class="rp-btn rp-primary" data-save>Save</button></div>' : ro('the owner (or someone with world-editing permission)'));
   // what was painted, as the field holds it (an input drops a newline its attribute kept): the repaint's draft test reads this
   body.querySelectorAll('[data-k]').forEach((x) => { x.defaultValue = x.value; });
   body.querySelectorAll('input,textarea').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
@@ -320,14 +324,13 @@ function paintPlaces(body) {
   const shownRad = sp?.radius ?? eff.radius ?? DEFAULT_SPAWN.radius;
   const axes = ['X', 'Y', 'Z'];
   const v3 = (k, v) => `<span class="rp-v3">${[0, 1, 2].map((i) => `<span class="rp-axis"><i class="ax-${axes[i].toLowerCase()}">${axes[i]}</i><input type="number" step="0.5" data-k="${k}" data-i="${i}" value="${v?.[i] ?? ''}" ${edit ? '' : 'disabled'} aria-label="${k} ${axes[i].toLowerCase()}"></span>`).join('')}</span>`;
-  body.innerHTML = `<div class="sec-group"><h4 class="rp-h">Spawn</h4><div class="sec-card">`
-    + rowHtml('Spawn point (m)', v3('spawn', shownPos), { tag: 'div' })
-    + rowHtml('Spread radius', `<input type="number" step="0.5" min="0" data-k="radius" value="${shownRad}" ${edit ? '' : 'disabled'}><span class="rp-unit">m</span>`)
-    + `</div></div><div class="sec-group"><h4 class="rp-h">Bounds</h4><div class="sec-card">`
-    + rowHtml('Min (m)', v3('min', bd?.min), { tag: 'div' })
-    + rowHtml('Max (m)', v3('max', bd?.max), { tag: 'div' })
-    + `</div></div>`
-    + (edit ? '<div class="rp-actions"><button type="button" class="rp-btn" data-save>Save</button></div>' : ro('the owner or a world editor'));
+  body.innerHTML = cardHtml('Spawn',
+    rowHtml('Spawn point (m)', v3('spawn', shownPos), { tag: 'div' })
+    + rowHtml('Spread radius', `<input type="number" step="0.5" min="0" data-k="radius" value="${shownRad}" ${edit ? '' : 'disabled'}><span class="rp-unit">m</span>`))
+    + cardHtml('Bounds',
+      rowHtml('Min (m)', v3('min', bd?.min), { tag: 'div' })
+      + rowHtml('Max (m)', v3('max', bd?.max), { tag: 'div' }))
+    + (edit ? '<div class="rp-actions rp-foot"><button type="button" class="rp-btn rp-primary" data-save>Save</button></div>' : ro('the owner or a world editor'));
   body.querySelectorAll('input').forEach((x) => { x.defaultValue = x.value; x.addEventListener('keydown', (e) => e.stopPropagation()); });
   const raw = (k) => [0, 1, 2].map((i) => body.querySelector(`[data-k=${k}][data-i="${i}"]`).value.trim());
   const read = (k) => { const v = raw(k); if (v.every((x) => x === '')) return null; if (v.some((x) => x === '')) return 'partial'; return v.map(Number); };
@@ -357,19 +360,19 @@ function paintOld(body) {
   const st = replica.st?.entities ?? {}; const c = wc(); const edit = isOwner();
   const legacy = Object.keys(c).filter((k) => IMPORTED.test(k));
   const things = Object.entries(st).filter(([id, e]) => id !== '@world' && Object.keys(e.c ?? {}).some((k) => IMPORTED.test(k)));
-  body.innerHTML = (!legacy.length && !things.length) ? '<p class="rp-note">nothing carried over from an older world</p>'
-    : `<p class="rp-dim">what translation from the old world carried, kept as it was; the old behaviours don't run here (re-install them as scripts)</p>`
+  body.innerHTML = `<div class="sec-card">${(!legacy.length && !things.length) ? '<p class="rp-note">Nothing carried over from an older world.</p>'
+    : `<p class="rp-dim">Carried over from an older world as-is; old behaviours do not run here (re-install them as scripts).</p>`
     + legacy.map((k) => `<div class="rp-row"><div class="rp-main"><code>${esc(k)}</code> ${k.startsWith('imported-behavior:') ? '<span class="rp-status" data-s="needs-reinstall">not running yet</span>' : ''}</div>${edit ? `<button type="button" class="rp-btn" data-rm="${esc(k)}">Remove</button>` : ''}</div>`).join('')
-    + (things.length ? `<h4 class="rp-h">Things (${things.length})</h4>` + things.slice(0, 50).map(([id, e]) => `<div class="rp-row"><div class="rp-main"><b>${esc(id)}</b> ${Object.keys(e.c).filter((k) => IMPORTED.test(k)).map((k) => `<code>${esc(k)}</code>`).join(' ')}</div></div>`).join('') : '')
-    + (edit ? '' : ro());
+    + (things.length ? `<div class="sec-cap">Things (${things.length})</div>` + things.slice(0, 50).map(([id, e]) => `<div class="rp-row"><div class="rp-main"><b>${esc(id)}</b> ${Object.keys(e.c).filter((k) => IMPORTED.test(k)).map((k) => `<code>${esc(k)}</code>`).join(' ')}</div></div>`).join('') : '')
+    + (edit ? '' : ro())}</div>`;
   body.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => act('delete', { id: '@world', component: b.dataset.rm }, `remove ${b.dataset.rm}`, () => paintOld(body)); });
 }
 
 function parts(...ps) { return (body) => {
   if (body.childElementCount !== ps.length || [...body.children].some((d) => !d.classList.contains('rp-part'))) {
-    body.innerHTML = ''; for (let k = 0; k < ps.length; k++) { const d = document.createElement('div'); d.className = 'rp-part'; body.appendChild(d); } }
+    body.innerHTML = ''; for (let k = 0; k < ps.length; k++) { const d = document.createElement('div'); d.className = 'rp-part sec-group'; body.appendChild(d); } }
   ps.forEach(([h, paint, when], k) => { const d = body.children[k]; if (when && !when()) { d.hidden = true; return; } d.hidden = false;
-    const box = d.querySelector(':scope > .rp-box') ?? (() => { if (h) d.insertAdjacentHTML('beforeend', `<h4 class="rp-h">${esc(h)}</h4>`); const b = document.createElement('div'); b.className = 'rp-box'; d.appendChild(b); return b; })();
+    const box = d.querySelector(':scope > .rp-box') ?? (() => { if (h) d.insertAdjacentHTML('beforeend', `<h4 class="sec-cap rp-h">${esc(h)}</h4>`); const b = document.createElement('div'); b.className = 'rp-box'; d.appendChild(b); return b; })();
     paint(box); }); }; }
 const carriedOver = () => { const st = replica.st?.entities ?? {}; return Object.keys(wc()).some((k) => IMPORTED.test(k)) || Object.entries(st).some(([id, e]) => id !== '@world' && Object.keys(e.c ?? {}).some((k) => IMPORTED.test(k))); };
 const paintPeople = parts(['Roles', paintRoles], ['Who may come in', paintAccess]);
