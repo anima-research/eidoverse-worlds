@@ -328,6 +328,7 @@ setRespawnHooks({
   ask: moveTracked,
   tracked: trackedPlace,
   occupied: () => [...remotes.values()].map((r) => r.buf?.[r.buf.length - 1]?.p ?? (r.buf?.length ? r.avatar?.root?.position?.toArray() : null)).filter(Boolean),
+  liveOccupied: () => [...remotes.values()].filter((r) => !r.stalled).map((r) => r.buf?.[r.buf.length - 1]?.p ?? (r.buf?.length ? r.avatar?.root?.position?.toArray() : null)).filter(Boolean),
 });
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
