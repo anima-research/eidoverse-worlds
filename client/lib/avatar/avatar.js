@@ -295,8 +295,17 @@ export class Avatar {
     a.timeScale = slot === 'swim' || slot === 'tread' ? 1 : clipRate(speed, CLIP_SPEED[slot], this.userScale);
   }
 
-  /** Look up a scene node by exact glTF node name (bones and non-bone nodes alike). */
-  _nodeByName(name) {
+  /** Look up a scene node by glTF node index first (surviving Three.js name sanitization of `Mitten.L`, spaces,
+   *  and unnamed nodes), falling back to exact Three.js `.name` when `gltfNodes` is absent. */
+  _nodeByName(name, idx = null) {
+    const byIdx = this.vrm?.userData?.gltfNodes;
+    if (byIdx) {
+      if (Number.isInteger(idx) && byIdx.has(idx)) return byIdx.get(idx);
+      if (name && this.bodyTags?.nodeIndexByName?.has(name)) {
+        const mapped = byIdx.get(this.bodyTags.nodeIndexByName.get(name));
+        if (mapped) return mapped;
+      }
+    }
     if (!name || !this.vrm?.scene) return null;
     if (!this._namedNodes) {
       this._namedNodes = new Map();
@@ -308,7 +317,8 @@ export class Avatar {
   /** Resolve a singular body tag (`root`, `head`, `gaze`, `seat`, `pelvis`, `nameplate`) to its live Three.js node. */
   tagNode(tag) {
     const nm = this.bodyTags?.tags?.[tag];
-    return nm ? this._nodeByName(nm) : null;
+    const idx = this.bodyTags?.tagIndices?.[tag];
+    return (nm || Number.isInteger(idx)) ? this._nodeByName(nm, idx) : null;
   }
 
   /** Standing height in metres, from the skeleton with its rotations zeroed (the head joint plus a forehead — the stature
@@ -660,8 +670,9 @@ export class Avatar {
         const localNormal = (r.palm !== false && Array.isArray(normal) && normal.length === 3 && normal.every(Number.isFinite))
           ? new THREE.Vector3(normal[0], normal[1], normal[2]).transformDirection(invRoot).toArray()
           : null;
-        const nodeObjs = tagChain.nodes.map((nm) => this._nodeByName(nm)).filter(Boolean);
+        const nodeObjs = tagChain.nodes.map((nm, i) => this._nodeByName(nm, tagChain.nodeIndices?.[i])).filter(Boolean);
         if (nodeObjs.length !== tagChain.nodes.length) { r.bound = ['missing-nodes']; continue; }
+        const chainNodeMap = new Map(tagChain.nodes.map((nm, i) => [nm, nodeObjs[i]]));
         r._tagRestPos ??= new Map(nodeObjs.map((n) => [n, n.position.clone()]));
         r._tagNodes = nodeObjs;
         const rootWorldQ = this.root.getWorldQuaternion(new THREE.Quaternion());
@@ -680,7 +691,7 @@ export class Avatar {
         r.solved = { hand: this.root.localToWorld(_rv4.set(...out.tip)).toArray(), mode: out.mode, stretched: out.stretched };
         const applyPos = out.floating || (typeof out.stretched === 'number' && out.stretched > 1.0001);
         for (const sj of out.joints) {
-          const n = this._nodeByName(sj.name);
+          const n = chainNodeMap.get(sj.name) ?? this._nodeByName(sj.name);
           if (!n) continue;
           const solvedWQ = sj.worldQ ?? sj.q;
           if (solvedWQ) {
@@ -907,7 +918,9 @@ export class Avatar {
       if (l && r) {
         p = l.getWorldPosition(_sa1).add(r.getWorldPosition(_sa2)).multiplyScalar(0.5);
       } else if (this.bodyTags?.ok && this.bodyTags.feet) {
-        const footNodes = Object.values(this.bodyTags.feet).map((nm) => this._nodeByName(nm)).filter(Boolean);
+        const footNodes = Object.entries(this.bodyTags.feet)
+          .map(([fk, nm]) => this._nodeByName(nm, this.bodyTags.footIndices?.[fk]))
+          .filter(Boolean);
         if (footNodes.length) {
           p = _sa1.set(0, 0, 0);
           for (const fn of footNodes) p.add(fn.getWorldPosition(_sa2));

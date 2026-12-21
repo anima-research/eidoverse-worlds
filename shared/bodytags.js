@@ -138,35 +138,55 @@ export function bodyTagsFromGltf(gltf) {
     : [];
   const clipSet = new Set(availableClips);
 
-  const embeddedSingular = Object.create(null); // tag -> { node, source }
-  const embeddedFeet = Object.create(null);     // name -> { node, source }
+  const embeddedSingular = Object.create(null); // tag -> { node, nodeIdx, source }
+  const embeddedFeet = Object.create(null);     // name -> { node, nodeIdx, source }
   const embeddedChains = Object.create(null);   // name -> { chain, source }
   const embeddedClips = Object.create(null);    // slot -> clipName
 
-  const registerSingular = (target, tag, nodeName, source) => {
+  const sameNodeRef = (prev, nodeName, nodeIdx) => (
+    Number.isInteger(prev.nodeIdx) && Number.isInteger(nodeIdx)
+      ? prev.nodeIdx === nodeIdx
+      : prev.node === nodeName
+  );
+  const attachIndices = (chain, tipIdx = null) => {
+    const idxs = chain.nodes.map((nm, k) => (
+      k === chain.nodes.length - 1 && Number.isInteger(tipIdx)
+        ? tipIdx
+        : (nodeIndexByName.get(nm) ?? null)
+    ));
+    return { ...chain, nodeIndices: idxs };
+  };
+
+  const registerSingular = (target, tag, nodeName, nodeIdx, source) => {
     if (Object.hasOwn(target, tag)) {
-      if (target[tag].node === nodeName) return null;
+      if (sameNodeRef(target[tag], nodeName, nodeIdx)) return null;
       return `duplicate singular tag "${tag}" declared on both "${target[tag].node}" (${target[tag].source}) and "${nodeName}" (${source})`;
     }
-    target[tag] = { node: nodeName, source };
+    target[tag] = { node: nodeName, nodeIdx: Number.isInteger(nodeIdx) ? nodeIdx : (nodeIndexByName.get(nodeName) ?? null), source };
     return null;
   };
-  const registerFoot = (target, name, nodeName, source) => {
+  const registerFoot = (target, name, nodeName, nodeIdx, source) => {
     if (Object.hasOwn(target, name)) {
-      if (target[name].node === nodeName) return null;
+      if (sameNodeRef(target[name], nodeName, nodeIdx)) return null;
       return `duplicate tag "foot:${name}" declared on both "${target[name].node}" (${target[name].source}) and "${nodeName}" (${source})`;
     }
-    target[name] = { node: nodeName, source };
+    target[name] = { node: nodeName, nodeIdx: Number.isInteger(nodeIdx) ? nodeIdx : (nodeIndexByName.get(nodeName) ?? null), source };
     return null;
   };
   const registerChain = (target, name, chain, source) => {
     if (Object.hasOwn(target, name)) {
       const prev = target[name].chain;
-      const sameNodes = prev.nodes.length === chain.nodes.length && prev.nodes.every((v, i) => v === chain.nodes[i]);
+      const sameNodes = prev.nodes.length === chain.nodes.length && prev.nodes.every((v, i) => (
+        Number.isInteger(prev.nodeIndices?.[i]) && Number.isInteger(chain.nodeIndices?.[i])
+          ? prev.nodeIndices[i] === chain.nodeIndices[i]
+          : v === chain.nodes[i]
+      ));
       if (sameNodes) return null;
       if (source === 'asset.body.chains' && (target[name].source.startsWith('node:') || target[name].source === 'asset.body.tags')
         && prev.nodes.length === 1 && chain.nodes[chain.nodes.length - 1] === prev.nodes[0]) {
-        target[name] = { chain, source };
+        const mergedIndices = [...(chain.nodeIndices ?? [])];
+        if (Number.isInteger(prev.nodeIndices?.[0])) mergedIndices[mergedIndices.length - 1] = prev.nodeIndices[0];
+        target[name] = { chain: { ...chain, nodeIndices: mergedIndices }, source };
         return null;
       }
       return `duplicate tag "reach:${name}" declared on both "${prev.nodes[prev.nodes.length - 1]}" (${target[name].source}) and "${chain.nodes[chain.nodes.length - 1]}" (${source})`;
@@ -190,7 +210,7 @@ export function bodyTagsFromGltf(gltf) {
       const t = raw.trim();
       if (!t) continue;
       if (SINGULAR_TAGS.includes(t)) {
-        const err = registerSingular(embeddedSingular, t, nm, `node:${nm}`);
+        const err = registerSingular(embeddedSingular, t, nm, i, `node:${nm}#${i}`);
         if (err) return { ok: false, error: err, warnings };
       } else if (t.startsWith('reach:')) {
         const name = t.slice(6).trim();
@@ -199,14 +219,14 @@ export function bodyTagsFromGltf(gltf) {
         }
         const ch = normalizeReachChain(name, ev.reach, nm);
         if (!ch) return { ok: false, error: `empty reach chain for "${t}" on node "${nm}"`, warnings };
-        const err = registerChain(embeddedChains, name, ch, `node:${nm}`);
+        const err = registerChain(embeddedChains, name, attachIndices(ch, i), `node:${nm}#${i}`);
         if (err) return { ok: false, error: err, warnings };
       } else if (t.startsWith('foot:')) {
         const name = t.slice(5).trim();
         if (!TAG_NAME_RE.test(name) || !isSafeKey(name)) {
           return { ok: false, error: `invalid foot tag "${t}" on node "${nm}"`, warnings };
         }
-        const err = registerFoot(embeddedFeet, name, nm, `node:${nm}`);
+        const err = registerFoot(embeddedFeet, name, nm, i, `node:${nm}#${i}`);
         if (err) return { ok: false, error: err, warnings };
       } else {
         warnings.push(`unrecognised tag "${t}" on node "${nm}"`);
@@ -221,19 +241,20 @@ export function bodyTagsFromGltf(gltf) {
       for (const [tag, nodeRef] of Object.entries(assetBody.tags)) {
         if (typeof nodeRef !== 'string' || !nodeRef.trim()) continue;
         const nm = nodeRef.trim();
+        const idx = nodeIndexByName.get(nm) ?? null;
         if (SINGULAR_TAGS.includes(tag)) {
-          const err = registerSingular(embeddedSingular, tag, nm, 'asset.body.tags');
+          const err = registerSingular(embeddedSingular, tag, nm, idx, 'asset.body.tags');
           if (err) return { ok: false, error: err, warnings };
         } else if (tag.startsWith('foot:')) {
           const name = tag.slice(5).trim();
           if (!TAG_NAME_RE.test(name) || !isSafeKey(name)) return { ok: false, error: `invalid foot tag "${tag}" in asset.body.tags`, warnings };
-          const err = registerFoot(embeddedFeet, name, nm, 'asset.body.tags');
+          const err = registerFoot(embeddedFeet, name, nm, idx, 'asset.body.tags');
           if (err) return { ok: false, error: err, warnings };
         } else if (tag.startsWith('reach:')) {
           const name = tag.slice(6).trim();
           if (!TAG_NAME_RE.test(name) || !isSafeKey(name)) return { ok: false, error: `invalid reach tag "${tag}" in asset.body.tags`, warnings };
           const ch = normalizeReachChain(name, null, nm);
-          const err = registerChain(embeddedChains, name, ch, 'asset.body.tags');
+          const err = registerChain(embeddedChains, name, attachIndices(ch, idx), 'asset.body.tags');
           if (err) return { ok: false, error: err, warnings };
         } else {
           warnings.push(`unrecognised tag "${tag}" on node "${nm}"`);
@@ -247,7 +268,7 @@ export function bodyTagsFromGltf(gltf) {
         }
         const ch = normalizeReachChain(name, raw);
         if (!ch) return { ok: false, error: `reach chain "${name}" in asset.body.chains has no nodes`, warnings };
-        const err = registerChain(embeddedChains, name, ch, 'asset.body.chains');
+        const err = registerChain(embeddedChains, name, attachIndices(ch), 'asset.body.chains');
         if (err) return { ok: false, error: err, warnings };
       }
     }
@@ -267,11 +288,19 @@ export function bodyTagsFromGltf(gltf) {
   }
 
   const tags = Object.create(null);
+  const tagIndices = Object.create(null);
   const feet = Object.create(null);
+  const footIndices = Object.create(null);
   const chains = Object.create(null);
   const clips = Object.create(null);
-  for (const [k, v] of Object.entries(embeddedSingular)) tags[k] = v.node;
-  for (const [k, v] of Object.entries(embeddedFeet)) feet[k] = v.node;
+  for (const [k, v] of Object.entries(embeddedSingular)) {
+    tags[k] = v.node;
+    if (Number.isInteger(v.nodeIdx)) tagIndices[k] = v.nodeIdx;
+  }
+  for (const [k, v] of Object.entries(embeddedFeet)) {
+    feet[k] = v.node;
+    if (Number.isInteger(v.nodeIdx)) footIndices[k] = v.nodeIdx;
+  }
   for (const [k, v] of Object.entries(embeddedChains)) chains[k] = v.chain;
   for (const [k, v] of Object.entries(embeddedClips)) clips[k] = v;
 
@@ -280,45 +309,52 @@ export function bodyTagsFromGltf(gltf) {
   const fromVrm = Boolean(hb && Object.keys(hb).length > 0);
   const sceneIdx = Number.isInteger(gltf?.scene) ? gltf.scene : 0;
   const rootNodes = Array.isArray(gltf?.scenes?.[sceneIdx]?.nodes) ? gltf.scenes[sceneIdx].nodes : [];
-  const sceneRootName = Number.isInteger(rootNodes[0]) && rootNodes[0] < nodeNames.length ? nodeNames[rootNodes[0]] : null;
+  const sceneRootIdx = Number.isInteger(rootNodes[0]) && rootNodes[0] < nodeNames.length ? rootNodes[0] : null;
+  const sceneRootName = sceneRootIdx !== null ? nodeNames[sceneRootIdx] : null;
 
   if (fromVrm) {
-    const nodeNameOf = (boneKey) => {
+    const nodeIdxOf = (boneKey) => {
       const idx = hb[boneKey];
-      return Number.isInteger(idx) && idx >= 0 && idx < nodeNames.length ? nodeNames[idx] : null;
+      return Number.isInteger(idx) && idx >= 0 && idx < nodeNames.length ? idx : null;
     };
-    if (!tags.root && sceneRootName) tags.root = sceneRootName;
-    const hipsName = nodeNameOf('hips');
-    if (!tags.pelvis && hipsName) tags.pelvis = hipsName;
-    if (!tags.seat && hipsName) tags.seat = hipsName;
-    const headName = nodeNameOf('head');
-    if (!tags.head && headName) tags.head = headName;
-    if (!tags.gaze && headName) tags.gaze = headName;
+    const setVrmTag = (tag, idx) => {
+      if (!tags[tag] && idx !== null) { tags[tag] = nodeNames[idx]; tagIndices[tag] = idx; }
+    };
+    setVrmTag('root', sceneRootIdx);
+    const hipsIdx = nodeIdxOf('hips');
+    setVrmTag('pelvis', hipsIdx);
+    setVrmTag('seat', hipsIdx);
+    const headIdx = nodeIdxOf('head');
+    setVrmTag('head', headIdx);
+    setVrmTag('gaze', headIdx);
 
     const addVrmChain = (chainName, boneKeys) => {
       if (Object.hasOwn(chains, chainName)) return;
-      const chainNodes = boneKeys.map(nodeNameOf).filter(Boolean);
-      if (chainNodes.length === boneKeys.length) {
-        chains[chainName] = normalizeReachChain(chainName, { nodes: chainNodes, mode: 'ik', stretch: 1.0 });
+      const chainIdxs = boneKeys.map(nodeIdxOf).filter((x) => x !== null);
+      if (chainIdxs.length === boneKeys.length) {
+        const ch = normalizeReachChain(chainName, { nodes: chainIdxs.map((idx) => nodeNames[idx]), mode: 'ik', stretch: 1.0 });
+        chains[chainName] = { ...ch, nodeIndices: chainIdxs };
       }
     };
     addVrmChain('leftHand', ['leftUpperArm', 'leftLowerArm', 'leftHand']);
     addVrmChain('rightHand', ['rightUpperArm', 'rightLowerArm', 'rightHand']);
     addVrmChain('leftFoot', ['leftUpperLeg', 'leftLowerLeg', 'leftFoot']);
     addVrmChain('rightFoot', ['rightUpperLeg', 'rightLowerLeg', 'rightFoot']);
-    const lf = nodeNameOf('leftFoot'), rf = nodeNameOf('rightFoot');
-    if (lf && !Object.hasOwn(feet, 'left')) feet.left = lf;
-    if (rf && !Object.hasOwn(feet, 'right')) feet.right = rf;
+    const lfIdx = nodeIdxOf('leftFoot'), rfIdx = nodeIdxOf('rightFoot');
+    if (lfIdx !== null && !Object.hasOwn(feet, 'left')) { feet.left = nodeNames[lfIdx]; footIndices.left = lfIdx; }
+    if (rfIdx !== null && !Object.hasOwn(feet, 'right')) { feet.right = nodeNames[rfIdx]; footIndices.right = rfIdx; }
   }
 
-  if (!tags.root && sceneRootName) tags.root = sceneRootName;
-  if (!tags.gaze && tags.head) tags.gaze = tags.head;
-  if (!tags.seat && tags.pelvis) tags.seat = tags.pelvis;
+  if (!tags.root && sceneRootIdx !== null) { tags.root = sceneRootName; tagIndices.root = sceneRootIdx; }
+  if (!tags.gaze && tags.head) { tags.gaze = tags.head; if (tagIndices.head != null) tagIndices.gaze = tagIndices.head; }
+  if (!tags.seat && tags.pelvis) { tags.seat = tags.pelvis; if (tagIndices.pelvis != null) tagIndices.seat = tagIndices.pelvis; }
 
   return {
     ok: true,
     tags,
+    tagIndices,
     feet,
+    footIndices,
     chains,
     clips,
     availableClips,

@@ -265,6 +265,17 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       // every bone's (and tagged/named node's) rest before anything writes it (avatar.js _rawRest)
       vrm.userData ??= {};
       vrm.userData.bodyTags = tagRes;
+      // Map glTF node index -> live Three.js Object3D so Blender-sanitized names (e.g. `Mitten.L` -> `MittenL`,
+      // spaces -> `_`, or unnamed nodes) resolve reliably by index instead of Three.js's rewritten `.name`.
+      const gltfNodes = new Map();
+      if (gltf.parser?.associations) {
+        for (const [obj, assoc] of gltf.parser.associations) {
+          if (assoc && typeof assoc.nodes === 'number' && !gltfNodes.has(assoc.nodes)) {
+            gltfNodes.set(assoc.nodes, obj);
+          }
+        }
+      }
+      vrm.userData.gltfNodes = gltfNodes;
       vrm.userData.rawAnimations = gltf.animations ?? [];
       vrm.userData.contactSpecs = contactsFromGltf(gltf.parser?.json);
       vrm.userData.rigPoses = rigPosesOf(gltf.animations);

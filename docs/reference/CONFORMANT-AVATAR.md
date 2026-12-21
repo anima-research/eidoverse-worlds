@@ -6,7 +6,7 @@ VRM 1.0 avatars automatically populate this same `BodyTagMap` via their `VRMC_vr
 
 ## 1. Core Tags & Cardinality
 
-Attach per-node tags under `node.extras.eidoverse.tags` (array of strings) and/or asset-level declarations under `asset.extras.eidoverse.body`.
+Attach per-node tags under `node.extras.eidoverse.tags` (array of strings) and/or asset-level declarations under `asset.extras.eidoverse.body`. Tagged nodes resolve by glTF node index in the browser, so Blender naming conventions (`Mitten.L`, spaces, or unnamed nodes) work without renaming.
 
 | Tag | Cardinality | Role | Fallback when omitted |
 |---|---|---|---|
@@ -14,15 +14,15 @@ Attach per-node tags under `node.extras.eidoverse.tags` (array of strings) and/o
 | `head` | 0–1 (singular) | Primary head / first-person eye reference | Top-center of mesh bounds |
 | `gaze` | 0–1 (singular) | Clamped look-at aim pivot | `head`, else `root` |
 | `seat` | 0–1 (singular) | Anchor placed on seat sockets | `pelvis`, else bounds bottom on `root` |
-| `pelvis` | 0–1 (singular) | Core / ragdoll center pivot | `root` |
+| `pelvis` | 0–1 (singular) | Core pivot | `root` |
 | `nameplate` | 0–1 (singular) | Anchor for nameplate & speech bubble | Bounds top `+ 0.25 m` |
-| `reach:<name>` | 0..N (unique `<name>`) | Reach effector or chain (IK or FK aim) | Refuses naming advertised `reach:*` |
+| `reach:<name>` | 0..N (unique `<name>`) | Reach effector or chain (`aim` or floating `ik`) | Refuses naming advertised `reach:*` |
 | `foot:<name>` | 0..N (unique `<name>`) | Ground / stride reference (composes with `reach:*`) | Bounds bottom `min.y` |
 
-- **Duplicates refuse loudly at upload** naming both conflicting nodes.
-- **Reserved-tag typos** (e.g. `hed`, `raech:paw_l`, `namplate`) emit upload warnings so typos never vanish silently. Unknown non-reserved author tags survive untouched.
+- **Duplicates refuse loudly at upload** naming both conflicting nodes (including two distinct nodes that share the same name).
+- **Unrecognised tags** emit upload warnings (`unrecognised tag "<tag>" on node "<name>"`) so typos never vanish silently.
 
-## 2. Reach Primitives: Aim Chain (FK) vs. Position IK + Stretch
+## 2. Reach Primitives: Aim Chain (FK) vs. Floating Effector IK
 
 Declare chains in `asset.extras.eidoverse.body.chains.<name>` (or per-node `node.extras.eidoverse.reach`):
 
@@ -49,11 +49,10 @@ Declare chains in `asset.extras.eidoverse.body.chains.<name>` (or per-node `node
               "stretch": 1.0,
               "weights": [0.2, 0.35, 0.45],
               "limits": { "maxBendDeg": [35, 45, 55] },
-              "maxExtendM": 1.2,
               "contact": { "normal": [0, 1, 0], "forward": [0, 0, 1], "standoffM": 0.03 }
             }
           },
-          "clips": {}
+          "clips": { "puff": "PuffBounce" }
         },
         "contacts": {
           "cloud_top": { "node": "CloudRoot", "offset": [0, 1.42, 0], "normal": [0, 1, 0], "tier": "social", "tags": ["head"] },
@@ -66,25 +65,18 @@ Declare chains in `asset.extras.eidoverse.body.chains.<name>` (or per-node `node
 ```
 
 - **`mode: "aim"` (Multi-Aim FK):** Rotates each joint along the chain with weighted falloff (`weights`, clamped per joint by `limits.maxBendDeg`) to point the tip at the target. Ideal for heads, beaks, antennas, tails, ears, and eyes. Never stretches bones.
-- **`mode: "ik"` (Position IK):** Solves end-effector placement for hands, paws, tentacles, and floating mittens.
-- **`stretch` (creator-declared only):**
-  - Default `1.0` (no stretch — skinned limbs never deform like taffy; the engine never falls back to stretch on its own).
-  - Numeric factor `(1.0..4.0]` enables bounded stretchy IK along an articulated chain.
-  - `"free"` (or `floating: true`) lets unskinned/floating effectors translate toward targets, always strictly capped by `maxExtendM` (hard engine ceiling `3.0 m`) and gated by normal range and consent checks.
-- **Contact frame (`contact`):** Optional `{ normal, forward, standoffM }` orienting paw pads, mittens, beaks, or wing tips against the touched surface.
+- **`mode: "ik"` (Floating Effector IK):** Translates and orients an unskinned floating effector (`floating: true` and/or `stretch: "free"`), strictly capped by `maxExtendM` (hard engine ceiling `3.0 m`) and gated by normal range and consent checks. Articulated multi-joint non-humanoid IK is not supported yet and refuses honestly (`mode: "aim"` or floating effectors cover current non-humanoid rigs; VRM humanoid arms/legs continue using two-bone IK).
+- **`stretch`:** Default `1.0` (no stretch — skinned limbs never stretch on their own). `"free"` (or `floating: true`) enables floating-effector translation within `maxExtendM`.
+- **Contact frame (`contact`):** Optional `{ normal, forward, standoffM }` orienting mittens, beaks, or effectors against the touched surface.
 
 ## 3. Creator Clips & Layer Stack
 
-Map canonical or author clip slots in `asset.extras.eidoverse.body.clips` (`{ "idle": "MyIdle", "walk": "MyHop", "sit": "MySquish", "peck": "MyPeck" }`):
+Map canonical or author clip slots in `asset.extras.eidoverse.body.clips` (`{ "idle": "MyIdle", "walk": "MyHop", "puff": "PuffBounce" }`):
 
 - **Evaluation order:** `rest → body-state clip → one active gesture overlay → explicit pose / reach / gaze → springs`.
 - **No synthetic geometric defaults:** Missing locomotion clips move `root` cleanly with `clip: "none"`. Missing gesture clips return `{ ok: false, applied: false, code: "unsupported", available: [...] }` and leave the body unchanged.
-- **Implicit per-joint mask:** Gesture overlays animate only the joints in their tracks; un-animated joints keep playing the underlying locomotion/state clip.
+- **Implicit per-joint mask:** Gesture overlays run on a dedicated gesture mixer at full weight on animated joints while un-animated joints keep playing the underlying locomotion/state clip.
 
-## 4. Digest-Bound Sidecars (Optional)
+## 4. Reference Fixture
 
-An optional `<asset>.tags.json` sidecar MUST declare `"sha256": "<lowercase 64-hex SHA-256 of the GLB bytes>"`. Any digest mismatch or any conflict between embedded `extras.eidoverse` and sidecar declarations (across tags, chains, or clips) is refused loudly naming both sources.
-
-## 5. Reference Fixture
-
-See `tools/build-dumb-cloud.ts` and `test/fixtures/dumb-cloud.glb` for a minimal zero-VRM reference body combining floating mittens (`mode: "ik"`, `stretch: "free"`), an FK antenna (`mode: "aim"`), clamped gaze, authored contacts, and missing-clip honesty.
+See `tools/build-dumb-cloud.ts` and `test/fixtures/dumb-cloud.glb` for a minimal zero-VRM reference body combining floating mittens (`mode: "ik"`, `stretch: "free"`), an FK antenna (`mode: "aim"`), a creator gesture clip (`puff` → `PuffBounce`), clamped gaze, authored contacts, and missing-clip honesty.

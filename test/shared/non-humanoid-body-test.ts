@@ -17,6 +17,7 @@
 //      mutual IK-mitten + FK-antenna reaches flowing through real consent gates and touch events.
 
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -154,6 +155,49 @@ function makeGlbFromJson(obj: unknown): Uint8Array {
   });
   check("unrecognised tag emits flat warning naming tag and node",
     unrec.ok === true && unrec.warnings.some((w: string) => w.includes("headd") && w.includes("MyNoggin")), unrec);
+
+  const dupSameName = bodyTagsFromGltf({
+    asset: { version: "2.0" },
+    nodes: [
+      { name: "Head", extras: { eidoverse: { tags: ["head"] } } },
+      { name: "Head", extras: { eidoverse: { tags: ["head"] } } },
+    ],
+  });
+  check("two distinct nodes sharing the same name both tagged head refuse loudly",
+    dupSameName.ok === false && dupSameName.error.includes("duplicate singular tag"), dupSameName);
+
+  // Real GLTFLoader index resolution (Hesperus): Blender names `Mitten.L`, `Left Mitten`, and an unnamed node
+  // get sanitized by Three.js (`MittenL`, `Left_Mitten`, `""`), so lookup MUST resolve by glTF node index!
+  const blenderGlb = makeGlbFromJson({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "CloudRoot", children: [1, 2, 3], extras: { eidoverse: { tags: ["root"] } } },
+      { name: "Mitten.L", translation: [-0.5, 1.0, 0], extras: { eidoverse: { tags: ["reach:mitten_l"], reach: { mode: "ik", floating: true, stretch: "free" } } } },
+      { name: "Left Mitten", translation: [0.5, 1.0, 0], extras: { eidoverse: { tags: ["reach:left_mitten"], reach: { mode: "ik", floating: true, stretch: "free" } } } },
+      { translation: [0, 1.5, 0], extras: { eidoverse: { tags: ["head"] } } },
+    ],
+  });
+  const loadedGltf: any = await new Promise((res, rej) => new GLTFLoader().parse(blenderGlb.buffer, "", res, rej));
+  const gltfNodes = new Map<number, THREE.Object3D>();
+  for (const [obj, assoc] of loadedGltf.parser.associations) {
+    if (assoc && typeof assoc.nodes === "number" && !gltfNodes.has(assoc.nodes)) gltfNodes.set(assoc.nodes, obj);
+  }
+  const bbt = bodyTagsFromGltf(loadedGltf.parser.json);
+  const resolvedMittenDot = bbt.ok ? gltfNodes.get(bbt.chains.mitten_l?.nodeIndices?.[0]) : null;
+  const resolvedSpaceMitten = bbt.ok ? gltfNodes.get(bbt.chains.left_mitten?.nodeIndices?.[0]) : null;
+  const resolvedUnnamedHead = bbt.ok ? gltfNodes.get(bbt.tagIndices?.head) : null;
+  check("real GLTFLoader resolves Mitten.L, Left Mitten, and an unnamed tagged node by glTF node index",
+    bbt.ok === true
+    && resolvedMittenDot?.name === "MittenL" && Math.abs(resolvedMittenDot.position.x - (-0.5)) < 1e-4
+    && resolvedSpaceMitten?.name === "Left_Mitten" && Math.abs(resolvedSpaceMitten.position.x - 0.5) < 1e-4
+    && resolvedUnnamedHead?.name === "" && Math.abs(resolvedUnnamedHead.position.y - 1.5) < 1e-4,
+    {
+      mitten: resolvedMittenDot ? [resolvedMittenDot.name, resolvedMittenDot.position.toArray()] : null,
+      space: resolvedSpaceMitten ? [resolvedSpaceMitten.name, resolvedSpaceMitten.position.toArray()] : null,
+      unnamed: resolvedUnnamedHead ? [resolvedUnnamedHead.name, resolvedUnnamedHead.position.toArray()] : null,
+    });
 
   const manyNodes = Array.from({ length: 18 }, (_, i) => ({
     name: `N${i}`,
