@@ -438,5 +438,107 @@ neutralPad(); seatMove = 'none'; avatarMounts.delete('me');
   input.noteInput('keyboard'); seatMove = 'none'; ambient = null;
 }
 
+// ---- F1 hide entire HUD (incl. Build mode) & bare Escape restores it on top of its other functions ----
+{
+  const Win = await import('../../client/lib/ui/windows.js');
+  const f1 = (repeat = false) => {
+    const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'F1', key: 'F1', repeat });
+    window.dispatchEvent(ev);
+    return ev;
+  };
+  // Pre-entry door blocks F1; once closed, F1 works in Play and Build mode (even with an input focused)
+  const door = document.createElement('div'); door.id = 'door'; door.className = 'scrim open';
+  document.body.append(door);
+  f1();
+  assert.equal(Win.hudHidden(), false, 'F1 does not hide the HUD while the join door is open');
+  door.classList.remove('open');
+
+  setBuildMode(true, { quiet: true });
+  select('lamp');
+  const field = document.createElement('input');
+  document.body.append(field);
+  field.focus();
+  const f1Ev = f1();
+  assert.equal(f1Ev.defaultPrevented, true, 'F1 prevents browser help popup');
+  assert.equal(Win.hudHidden(), true, 'F1 hides the HUD in Build mode even while an input is focused');
+  assert.notEqual(document.activeElement, field, 'hiding the HUD blurs focused HUD controls');
+  f1(true);
+  assert.equal(Win.hudHidden(), true, 'held F1 repeat does not strobe the HUD back on');
+
+  // Bare Escape restores the hidden HUD ON TOP OF its normal Build-mode function (deselecting lamp)
+  const escBuild = escape();
+  assert.equal(Win.hudHidden(), false, 'Esc brings the hidden HUD back in Build mode');
+  assert.equal(hasSelection(), false, 'Esc still deselects on the same press');
+  assert.equal(escBuild.defaultPrevented, true, 'build mode still consumes Escape as before');
+  setBuildMode(false, { quiet: true });
+
+  // Bare Escape in Play mode restores HUD AND still runs cancel (stands up)
+  actions.length = 0; sitOnABench();
+  f1();
+  assert.equal(Win.hudHidden(), true, 'F1 hides the HUD in Play mode');
+  escape();
+  assert.equal(Win.hudHidden(), false, 'Esc brings the hidden HUD back in Play mode');
+  assert.deepEqual(actions, ['cancel'], 'Esc still fires cancel alongside restoring the HUD');
+  assert.equal(myState.seat, null, 'Esc still stands you up on the same press');
+
+  // Browser-swallowed Escape on fullscreen exit restores the HUD; F11 programmatic exit keeps it hidden
+  let fsEl: Element | null = document.documentElement;
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fsEl });
+  document.dispatchEvent(new Event('fullscreenchange'));
+  f1();
+  assert.equal(Win.hudHidden(), true);
+  fsEl = null;
+  document.dispatchEvent(new Event('fullscreenchange'));
+  assert.equal(Win.hudHidden(), false, 'browser-swallowed Esc leaving fullscreen restores the HUD');
+  fsEl = document.documentElement;
+  document.dispatchEvent(new Event('fullscreenchange'));
+  f1();
+  Win.noteOwnFullscreenExit();
+  fsEl = null;
+  document.dispatchEvent(new Event('fullscreenchange'));
+  assert.equal(Win.hudHidden(), true, 'programmatic F11 fullscreen exit leaves HUD hidden');
+  Win.setHudHidden(false);
+
+  // Browser-swallowed Escape on pointer-lock exit restores the HUD; M programmatic exit keeps it hidden
+  let plEl: Element | null = canvas;
+  Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => plEl });
+  document.dispatchEvent(new Event('pointerlockchange'));
+  f1();
+  assert.equal(Win.hudHidden(), true);
+  plEl = null;
+  document.dispatchEvent(new Event('pointerlockchange'));
+  assert.equal(Win.hudHidden(), false, 'browser-swallowed Esc leaving pointer lock restores the HUD');
+  plEl = canvas;
+  document.dispatchEvent(new Event('pointerlockchange'));
+  f1();
+  Win.noteOwnPointerLockExit();
+  plEl = null;
+  document.dispatchEvent(new Event('pointerlockchange'));
+  assert.equal(Win.hudHidden(), true, 'programmatic M pointer-lock exit leaves HUD hidden');
+  Win.setHudHidden(false);
+
+  // CSS class-wide hiding rule in client/index.html hides every body-mounted HUD/voice/VR/build-mode element
+  const htmlSrc = readFileSync(`${import.meta.dir}/../../client/index.html`, 'utf8');
+  const rule = htmlSrc.match(/html:not\(\.lite\)\s+body\.photo\s*>\s*([^{]+)\{\s*display:\s*none\s*!important;\s*\}/);
+  assert.ok(rule, 'client/index.html uses a class-wide body.photo > :not(...) rule instead of a fragile ID allowlist');
+  const sel = `html:not(.lite) body.photo > ${rule![1].trim()}`;
+  const mic = Object.assign(document.createElement('button'), { id: 'micbtn' });
+  const ear = Object.assign(document.createElement('button'), { id: 'earbtn' });
+  const xr = Object.assign(document.createElement('button'), { id: 'xrbtn' });
+  const top = Object.assign(document.createElement('div'), { className: 'edit-top' });
+  const vid = document.createElement('video');
+  const veil = Object.assign(document.createElement('div'), { className: 'xr-veil' });
+  document.body.append(mic, ear, xr, top, vid, veil);
+  Win.setHudHidden(true);
+  for (const [name, el] of [['#micbtn', mic], ['#earbtn', ear], ['#xrbtn', xr], ['.edit-top', top]] as const) {
+    assert.equal(el.matches(sel), true, `body.photo CSS hides ${name}`);
+  }
+  for (const [name, el] of [['canvas', canvas], ['video', vid], ['#door', door], ['.xr-veil', veil]] as const) {
+    assert.equal(el.matches(sel), false, `body.photo CSS keeps ${name}`);
+  }
+  Win.setHudHidden(false);
+  for (const el of [door, field, mic, ear, xr, top, vid, veil]) el.remove();
+}
+
 console.log('Escape priority, input lifetime, limp/seat thresholds and E arbitration checks passed');
 process.exit(0);
