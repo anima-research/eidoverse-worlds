@@ -16,7 +16,7 @@ import type { RtpPacket } from "werift";
 
 export const OPUS_CLOCK_HZ = 48000;
 export const OPUS_FRAME_SAMPLES = 960; // 20 ms @ 48 kHz
-const REBASE_GAP_MS = 2000;
+const REBASE_GAP_MS = 100;
 const TICK_MS = 5;
 const IDLE_LINGER_MS = 250;
 
@@ -139,6 +139,7 @@ export class RtpPacer {
     if (on && this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     if (this.active === on) return;
     this.active = on;
+    if (!on) { this.baseWall = 0; this.baseTs = 0; }
     try { this.opts.onActiveChange?.(on); } catch {}
   }
 

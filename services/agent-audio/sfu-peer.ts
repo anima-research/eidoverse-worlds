@@ -76,7 +76,6 @@ export class SfuPeer {
   private iceState = "new";
   private connState = "new";
   private activeSpeakers = new Set<string>();
-  private connectWaiters = new Set<() => void>();
   private closed = false;
   private readonly log: (msg: string) => void;
 
@@ -146,7 +145,6 @@ export class SfuPeer {
       } else if (st === "closed") {
         this.clearStallTimer();
       }
-      this.notifyWaiters();
     });
 
     pc.connectionStateChange.subscribe((st) => {
@@ -154,7 +152,6 @@ export class SfuPeer {
       this.connState = st;
       if (st === "connected" || st === "failed" || st === "closed") this.clearStallTimer();
       this.cb.onStateChange?.({ iceState: this.iceState, connectionState: this.connState });
-      this.notifyWaiters();
     });
 
     pc.ontrack = (e) => {
@@ -259,33 +256,6 @@ export class SfuPeer {
     }
   }
 
-  /** Wait until ICE + DTLS reach connected state (used by preflight & tests). */
-  waitConnected(timeoutMs = 8000): Promise<void> {
-    if (this.isConnected()) return Promise.resolve();
-    if (this.closed) return Promise.reject(new Error("sfu peer closed"));
-    return new Promise<void>((resolve, reject) => {
-      const check = () => {
-        if (this.closed || this.connState === "closed" || this.iceState === "closed") {
-          done(new Error("sfu peer closed"));
-        } else if (this.isConnected()) {
-          done();
-        } else if (this.iceState === "failed" || this.connState === "failed") {
-          done(new Error(`SFU connection failed (ice=${this.iceState}, conn=${this.connState})`));
-        }
-      };
-      const timer = setTimeout(() => {
-        done(new Error(`SFU connection timed out after ${timeoutMs} ms (ice=${this.iceState}, conn=${this.connState})`));
-      }, timeoutMs);
-      const done = (err?: Error) => {
-        clearTimeout(timer);
-        this.connectWaiters.delete(check);
-        if (err) reject(err); else resolve();
-      };
-      this.connectWaiters.add(check);
-      check();
-    });
-  }
-
   /** True only when both ICE and DTLS have reached connected state (matches client voicesfu.js). */
   isConnected(): boolean {
     return !!this.pc && this.connState === "connected";
@@ -310,11 +280,6 @@ export class SfuPeer {
   close(): void {
     this.closed = true;
     this.teardownPc();
-    this.notifyWaiters();
-  }
-
-  private notifyWaiters(): void {
-    for (const fn of [...this.connectWaiters]) fn();
   }
 
   private clearStallTimer(): void {

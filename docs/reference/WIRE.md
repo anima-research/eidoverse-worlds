@@ -116,7 +116,7 @@ Every message belongs to exactly one plane:
 | `bodydrag` | presence | embodied | `{target, grab?/end?/pose?/p?/yaw?/sim?/pinAt?/unpin?/pins?}` | ragdoll takeover stream, routed to the body's owner; `sim` = ≤24 joints × {j,p,v}. Where the world sets a range, a drag under way that passes 1.5 × it is ended by the server: each side gets `bodydrag {by: <the other>, end: true, reason: "out-of-reach"}` (spec/PROTOCOL.md §5 "Body consent"). |
 | `whisper` | removed | — | — | removed 2026-10-18: answered `error {about: "whisper", refused: {code: "removed", reason, fix}}`; the text goes nowhere (not delivered, held or logged). |
 | `rtc` | removed | — | — | removed 2026-10 with voice.js (§4 "retired"): the SFU signaling verbs replaced it. |
-| `attest` | presence | bound voice leg, or embodied primary with admitted SFU leg | `{seq, digest, gen}` | per-utterance performance receipt; verified against `recentSays` (≤300s, sha256 of text, live surface or SFU `mediaGen`) then broadcast as `performed`. |
+| `attest` | presence | bound voice leg only | `{seq, digest, gen}` | per-utterance performance receipt; verified against `recentSays` (≤300s, sha256 of text, current gen) then broadcast as `performed`. |
 | `bc` | dev | anyone | `{tag}` | crash breadcrumbs, printed on disconnect. |
 | `video-offer` / `video-close` | presence | embodied | `{id, sdp, req?}` / `{session}` | a WHEP offer for the screen on thing `id` (server/videosources.ts), at most one per 2 s; answered `video-answer {id, session, sdp}` or `video-error {id, why, code}`. |
 | `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/screenshot`). |

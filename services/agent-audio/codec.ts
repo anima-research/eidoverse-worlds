@@ -2,12 +2,10 @@
  * Source-agnostic Opus RTP encoder/decoder seam.
  *
  * Outbound:
- *   - `FfmpegOpusEncoder`: ONE persistent ffmpeg subprocess encoding 48 kHz mono PCM16LE
- *     to Opus 48 kHz RTP on a loopback ephemeral UDP port (0 -> OS-assigned, so multiple
- *     agents never collide on port 5004). No `-re` flag: pacing belongs to RtpPacer.
- *   - `decodeEncodedAudioToPcm48k`: one-shot ffmpeg decode for MP3/OGG/WebM/Opus blobs
- *     (e.g. ElevenLabs mp3_44100_128) -> 48 kHz mono PCM16LE.
- *   - `OpusPassthrough`: zero-ffmpeg helper wrapping raw 20 ms Opus payloads directly into
+ *   - `FfmpegOpusEncoder`: ONE persistent ffmpeg subprocess encoding s16le PCM (at `inRate`/`inChannels`,
+ *     resampled by ffmpeg to 48 kHz mono) to Opus 48 kHz RTP on a loopback ephemeral UDP port.
+ *     No `-re` flag: pacing belongs to RtpPacer.
+ *   - `OpusPacketizer`: zero-ffmpeg helper wrapping raw 20 ms Opus payloads directly into
  *     monotonically sequenced RTP packets (payloadType 111, 960 samples/frame).
  *
  * Inbound (optional `--hear`):
@@ -62,7 +60,7 @@ export class OpusPacketizer {
   }
 }
 
-/** Persistent ffmpeg 48 kHz mono s16le -> Opus/48k RTP over an OS-assigned loopback UDP socket. */
+/** Persistent ffmpeg s16le PCM -> Opus/48k RTP over an OS-assigned loopback UDP socket. */
 export class FfmpegOpusEncoder implements OpusEncoder {
   private udp: Socket | null = null;
   private port = 0;
@@ -71,6 +69,8 @@ export class FfmpegOpusEncoder implements OpusEncoder {
   private rxWaiters: Array<() => void> = [];
   private closed = false;
   private readonly bin: string;
+  private readonly inRate: number;
+  private readonly inChannels: number;
   private readonly bitrateKbps: number;
   private readonly onError: (msg: string) => void;
   private startPromise: Promise<void> | null = null;
@@ -79,9 +79,11 @@ export class FfmpegOpusEncoder implements OpusEncoder {
 
   constructor(
     private onRtp: (rtp: RtpPacket) => void,
-    opts: { ffmpegBin?: string; bitrateKbps?: number; onError?: (msg: string) => void } = {},
+    opts: { ffmpegBin?: string; inRate?: number; inChannels?: number; bitrateKbps?: number; onError?: (msg: string) => void } = {},
   ) {
     this.bin = resolveFfmpegBin(opts.ffmpegBin);
+    this.inRate = opts.inRate && opts.inRate > 0 ? Math.round(opts.inRate) : 48000;
+    this.inChannels = opts.inChannels && opts.inChannels > 0 ? Math.round(opts.inChannels) : 1;
     this.bitrateKbps = opts.bitrateKbps ?? 48;
     this.onError = opts.onError ?? ((m) => console.warn("[agent-audio:enc]", m));
   }
@@ -124,7 +126,8 @@ export class FfmpegOpusEncoder implements OpusEncoder {
       const p = Bun.spawn({
         cmd: [
           this.bin, "-hide_banner", "-loglevel", "error",
-          "-f", "s16le", "-ar", "48000", "-ac", "1", "-i", "pipe:0",
+          "-f", "s16le", "-ar", String(this.inRate), "-ac", String(this.inChannels), "-i", "pipe:0",
+          "-ar", "48000", "-ac", "1",
           "-c:a", "libopus", "-b:a", `${this.bitrateKbps}k`,
           "-application", "voip", "-frame_duration", "20", "-vbr", "on",
           "-payload_type", "111", "-f", "rtp", `rtp://127.0.0.1:${this.port}`,
@@ -209,29 +212,6 @@ export class FfmpegOpusEncoder implements OpusEncoder {
       this.udp = null;
     }
   }
-}
-
-/** Decode any ffmpeg-readable audio container (MP3, OGG, WAV, WebM, M4A) into 48 kHz mono PCM16LE. */
-export async function decodeAudioToPcm48k(bytes: Uint8Array, ffmpegBin?: string, timeoutMs = 15_000): Promise<Uint8Array> {
-  const bin = resolveFfmpegBin(ffmpegBin);
-  const proc = Bun.spawn({
-    cmd: [bin, "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-f", "s16le", "-ar", "48000", "-ac", "1", "pipe:1"],
-    stdin: "pipe", stdout: "pipe", stderr: "pipe",
-  });
-  let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; try { proc.kill(); } catch {} }, timeoutMs);
-  try {
-    proc.stdin.write(bytes);
-    proc.stdin.end();
-  } catch {}
-  const [code, outBuf, errTxt] = await Promise.all([
-    proc.exited,
-    new Response(proc.stdout).arrayBuffer(),
-    new Response(proc.stderr).text(),
-  ]).finally(() => clearTimeout(timer));
-  if (timedOut) throw new Error(`ffmpeg decode timed out after ${timeoutMs} ms`);
-  if (code !== 0) throw new Error(`ffmpeg decode failed (exit ${code}): ${errTxt.trim().slice(0, 240)}`);
-  return new Uint8Array(outBuf);
 }
 
 /** Decode incoming Opus RTP packets for one remote speaker into mono PCM16LE at `outRate` Hz via ffmpeg. */

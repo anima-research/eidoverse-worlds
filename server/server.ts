@@ -75,10 +75,7 @@ function retireRelayLeg(w: World, id: string) {
   }
 }
 
-/** Embodied primary OR cryptographically bound voice aux leg (`surface: "voice"` with `auxBound: true`). */
-const isVoiceEligible = (c: Client) =>
-  (!c.spectator && (c.surface ?? "world") === "world") || (c.surface === "voice" && c.auxBound === true);
-
+/** Embodied primary for `c` (self if embodied, or the live embodied primary a bound `surface: "voice"` aux leg belongs to). */
 function sfuPrimaryFor(w: World, c: Client): Client | null {
   if (!c.spectator && (c.surface ?? "world") === "world") return c;
   if (c.surface === "voice" && c.auxBound === true) {
@@ -789,7 +786,8 @@ const server = Bun.serve({
         }
         case "sfu-answer": {
           if (!c.world || !relayEnabled()) return;
-          if (!isVoiceEligible(c) || !c.ownsRelayLeg) return;
+          const primary = sfuPrimaryFor(c.world, c);
+          if (!primary || !c.ownsRelayLeg) return;
           {
             if (sfuLegAdmitted(c.world.name, c.id)) {
               const sdpOk = String(msg.sdp ?? "");
@@ -797,7 +795,6 @@ const server = Bun.serve({
               void sfuAcceptAnswer(c.world.name, c.id, sdpOk, Number((msg as { gen?: unknown }).gen ?? NaN) || undefined);
               return;
             }
-            const primary = sfuPrimaryFor(c.world, c);
             const cl = (msg as { cred?: Record<string, unknown> }).cred;
             const verdict = cl
               ? admitSfuLeg(c.world.name, {
@@ -821,7 +818,7 @@ const server = Bun.serve({
         }
         case "sfu-ice": {
           if (!c.world || !relayEnabled()) return;
-          if (!isVoiceEligible(c) || !c.ownsRelayLeg) return;
+          if (!sfuPrimaryFor(c.world, c) || !c.ownsRelayLeg) return;
           sfuAcceptIce(c.world.name, c.id, msg.candidate, typeof msg.gen === "number" ? msg.gen : undefined);
           return;
         }
@@ -835,20 +832,16 @@ const server = Bun.serve({
         case "sfu-want-negotiate": {
           // the client added a track and needs an offer: it ASKS, since the server owns every offer (glare)
           if (!c.world || !relayEnabled()) return;
-          if (!isVoiceEligible(c) || !c.ownsRelayLeg) return;
+          if (!sfuPrimaryFor(c.world, c) || !c.ownsRelayLeg) return;
           sfuNegotiate(c.world.name, c.id, (payload) => ws.send(JSON.stringify(payload)));
           return;
         }
         case "relay-cred": {
           if (!c.world) return;
           if (!relayEnabled()) { ws.send(JSON.stringify({ type: "error", error: "no voice relay configured" })); return; }
-          if (!isVoiceEligible(c)) {
-            ws.send(JSON.stringify({ type: "error", error: "relay-cred is for the embodied primary or its bound voice leg" }));
-            return;
-          }
           const primary = sfuPrimaryFor(c.world, c);
           if (!primary || primary.gen == null) {
-            ws.send(JSON.stringify({ type: "error", error: "no embodied primary live for this voice leg" }));
+            ws.send(JSON.stringify({ type: "error", error: "relay-cred is for the embodied primary or its bound voice leg" }));
             return;
           }
           const mediaGen = ++GEN;
@@ -891,7 +884,7 @@ const server = Bun.serve({
           return;
         }
         case "voice-consent": {
-          if (!c.world || !isVoiceEligible(c)) return;
+          if (!c.world || !sfuPrimaryFor(c.world, c)) return;
           if (!relayEnabled()) return;
           const legGen = sfuLegGen(c.world.name, c.id);
           if (legGen != null && !c.ownsRelayLeg) return;

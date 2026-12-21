@@ -1,738 +1,587 @@
 /**
- * AgentAudioPipe — first-class, source-agnostic bidirectional audio pipe on the
- * eidoverse human SFU voice lane.
+ * Source-agnostic, harness-agnostic agent audio pipe on the human WebRTC SFU lane.
  *
- * Connects either:
- *   1. Directly to a world server `/ws` as a cryptographically bound `surface: "voice"`
- *      auxiliary leg (works locally OR remotely, e.g. against wss://eidoverse.animalabs.ai/ws), OR
- *   2. To a co-located MCPL door's loopback media bridge (`EIDO_MEDIA_PORT`).
- *
- * Audio sources are completely agnostic:
- *   - Raw PCM16LE (any rate/channels) via programmatic API, loopback WS binary frames, or stdin
- *   - Encoded audio blobs (WAV, MP3, OGG, WebM — e.g. ElevenLabs / Piper / Kokoro)
- *   - Raw 20 ms Opus frames (zero-ffmpeg path)
- *   - Optional auto-voicing of own world `say` entries via `--tts-cmd` or `speechbridge v1`
- *
- * Inbound hearing is opt-in (fail-closed by default via `voice-consent`), yielding per-speaker
- * PCM16LE (default 16 kHz mono for STT / Live API) or raw Opus RTP payloads.
+ * Single attachment path: joins the world server as a cryptographically bound
+ * `surface: "voice"` auxiliary leg (attached to the agent's live embodied primary),
+ * negotiates directly with the world's in-process SFU, and exposes:
+ *   - Loopback WebSocket (`--listen`, bound strictly to 127.0.0.1; refuses any HTTP
+ *     request or WS upgrade carrying an `Origin` header to block browser CSRF):
+ *       - Binary frames: raw PCM16LE at `inRate` Hz (ffmpeg resamples to 48 kHz mono -> Opus)
+ *         or raw 20 ms Opus payloads (`inFormat: "opus"`).
+ *       - JSON control: `{type:"clear"}` (alias `hush`), `{type:"hear", recv:true|false}`,
+ *         `{type:"status"}`, `{type:"attest-after", seq, text}`.
+ *       - Outbound JSON events: `{type:"say", seq, text, by}` (own world says for external TTS
+ *         adapters), `{type:"heard", speaker, format, rate, pcm|opus}` (opt-in `--hear`),
+ *         `{type:"aired", seq}`, `{type:"status", ...}`.
+ *   - Optional stdin PCM16LE stream (`--stdio-in`).
+ *   - Own-say `attest {seq, digest, gen}` sent ONLY after `RtpPacer.mark()` confirms the
+ *     utterance's packets actually aired, and cancelled unconditionally by `clear()`.
  */
 import type { RtpPacket } from "werift";
-import { helloOf, refusalWords } from "../../shared/protocol/hello.js";
+import { helloOf } from "../../shared/protocol/hello.js";
 import { sha256 } from "../../shared/protocol/hash.js";
-import {
-  DEFAULT_TTS_GAIN_DB,
-  parseWavPcm16,
-  preparePcm48k,
-  sentenceFinal,
-  ttsChunks,
-} from "./pcm-craft.ts";
-import { OPUS_CLOCK_HZ, OPUS_FRAME_SAMPLES, RtpPacer } from "./pacer.ts";
-import {
-  FfmpegOpusDecoder,
-  FfmpegOpusEncoder,
-  OpusPacketizer,
-  decodeAudioToPcm48k,
-  type OpusEncoder,
-} from "./codec.ts";
+import { FfmpegOpusDecoder, FfmpegOpusEncoder, OpusPacketizer, type OpusEncoder } from "./codec.ts";
+import { OPUS_FRAME_SAMPLES, RtpPacer } from "./pacer.ts";
 import { SfuPeer, type SfuCredential } from "./sfu-peer.ts";
-import { synthViaCommand, synthViaSpeechbridge } from "./preflight.ts";
+
+export type InFormat = "pcm" | "opus";
+export type OutFormat = "pcm" | "opus";
 
 export interface AgentAudioConfig {
-  /** World WebSocket URL (`ws(s)://host/ws`) for direct bound `surface: "voice"` aux leg. */
-  worldUrl?: string;
-  /** World name (required with `worldUrl`). */
-  world?: string;
-  /** Participant display name / id (required with `worldUrl` when not inferred by `agentToken`). */
+  worldUrl: string;
+  world: string;
   id?: string;
-  /** World join key (`JOIN_TOKEN`) or `aid1` bearer token. */
-  token?: string;
-  /** Agent bearer token (`agentToken`, e.g. lab `tokens.json` or `aid1` JWT). */
   agentToken?: string;
-  /** Alternative: connect to a co-located MCPL door's loopback media bridge (`ws://127.0.0.1:<EIDO_MEDIA_PORT>`). */
-  bridgeUrl?: string;
-
-  /** Local loopback WS server port (bound strictly to 127.0.0.1). Set 0 or omit to disable. */
+  token?: string;
   listenPort?: number;
-  /** Default input stream config for binary WS frames / stdio. */
-  inFormat?: "pcm" | "opus";
+  stdioIn?: boolean;
   inRate?: number;
   inChannels?: number;
-  /** Default utterance craft for JSON audio clips (default false for continuous raw streams, true for TTS). */
-  craft?: boolean;
-  gainDb?: number;
-
-  /** Opt-in remote hearing (fail-closed default: false). */
+  inFormat?: InFormat;
   hear?: boolean;
-  outFormat?: "pcm" | "opus";
   outRate?: number;
-
-  /** Optional auto-voicing of own world `say` entries. */
-  ttsCmd?: string;
-  ttsRawRate?: number;
-  speechbridgeUrl?: string;
-
-  /** Optional custom encoder/ffmpeg binary (DI hook for tests). */
+  outFormat?: OutFormat;
   ffmpegBin?: string;
-  encoderFactory?: (onRtp: (rtp: RtpPacket) => void) => OpusEncoder;
-
-  onHeard?: (ev: { speaker: string; format: "pcm" | "opus"; rate: number; channels: number; data: Uint8Array }) => void;
-  onOwnSay?: (ev: { seq: number; text: string }) => void;
-  onAired?: (seq: number) => void;
+  bitrateKbps?: number;
+  WebSocketImpl?: typeof WebSocket;
+  createEncoder?: (onRtp: (rtp: RtpPacket) => void) => OpusEncoder;
   onWorldClose?: (code: number, reason: string) => void;
-  onError?: (msg: string) => void;
   log?: (msg: string) => void;
 }
 
-const DECODER_IDLE_REAP_MS = 15_000;
+export const EXIT_OK = 0;
+export const EXIT_USAGE = 2;
+export const EXIT_PREFLIGHT = 3;
+export const EXIT_AUTH = 4;
+export const EXIT_PRIMARY = 5;
+export const EXIT_SFU = 6;
+
+const SPEAKER_IDLE_MS = 15_000;
+const STDIN_CHUNK_MS = 20;
+
+/** True when a loopback HTTP request or WS upgrade carries an Origin header (browser CSRF). */
+export function hasCrossOriginHeader(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  return origin !== null && origin.trim().length > 0;
+}
 
 export class AgentAudioPipe {
-  private readonly cfg: AgentAudioConfig;
-  private readonly log: (m: string) => void;
-  private readonly onError: (m: string) => void;
-  private ws: WebSocket | null = null;
+  readonly cfg: Required<Pick<AgentAudioConfig, "inRate" | "inChannels" | "inFormat" | "outRate" | "outFormat" | "bitrateKbps">> & AgentAudioConfig;
+  private readonly log: (msg: string) => void;
+  private readonly WsImpl: typeof WebSocket;
+
+  private worldWs: WebSocket | null = null;
   private sfu: SfuPeer;
   private pacer: RtpPacer;
   private encoder: OpusEncoder | null = null;
   private packetizer = new OpusPacketizer();
   private decoders = new Map<string, { dec: FfmpegOpusDecoder; lastAt: number }>();
-  private decoderReaper: ReturnType<typeof setInterval> | null = null;
-  private localServer: { stop: (closeAll?: boolean) => void; port: number } | null = null;
-  private localClients = new Set<{ send(data: string | Uint8Array): void; close?(code?: number, reason?: string): void }>();
+  private decReaper: ReturnType<typeof setInterval> | null = null;
+  private httpServer: ReturnType<typeof Bun.serve> | null = null;
+  private wsClients = new Set<Bun.ServerWebSocket<unknown>>();
 
-  private joined = false;
-  private auxGen: number | null = null;
-  private myId: string;
-  private myActorId: string | null = null;
+  private myId = "";
+  private myActor: string | null = null;
+  private myGen: number | null = null;
   private names: Record<string, string> = {};
+  private joined = false;
   private headSeq = -1;
-  private ownSays = new Map<number, string>();
-  private hearing: boolean;
   private muted = false;
-  private inFormat: "pcm" | "opus";
-  private inRate: number;
-  private inChannels: number;
-  private outFormat: "pcm" | "opus";
-  private outRate: number;
-  private defaultCraft: boolean;
-  private defaultGainDb: number;
-  private speakChain: Promise<void> = Promise.resolve();
-  private speakCueTimer: ReturnType<typeof setInterval> | null = null;
-  private bridgeCredTimer: ReturnType<typeof setTimeout> | null = null;
+  private hearEnabled: boolean;
   private closed = false;
-  private readyResolve: (() => void) | null = null;
-  private readyReject: ((e: Error) => void) | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private backoffMs = 1000;
+
+  private clearGen = 0;
+  private pendingSay: { seq: number; text: string } | null = null;
+  private pendingAttestCount = 0;
+  private attestedSeqs = new Set<number>();
+  private fatalExitCode: number | null = null;
+  private fatalReason: string | null = null;
+  private exitWaiters: Array<(r: { code: number; reason: string }) => void> = [];
+  private readyWaiters: Array<(err?: Error) => void> = [];
+  private encodeChain: Promise<void> = Promise.resolve();
 
   constructor(cfg: AgentAudioConfig) {
-    this.cfg = cfg;
-    this.log = cfg.log ?? ((m) => console.log(`[agent-audio ${new Date().toISOString().slice(11, 19)}] ${m}`));
-    this.onError = cfg.onError ?? ((m) => console.error(`[agent-audio] ${m}`));
-    this.myId = cfg.id ?? "";
-    this.hearing = cfg.hear === true;
-    this.inFormat = cfg.inFormat ?? "pcm";
-    this.inRate = cfg.inRate ?? 24000;
-    this.inChannels = cfg.inChannels ?? 1;
-    this.outFormat = cfg.outFormat ?? "pcm";
-    this.outRate = cfg.outRate ?? 16000;
-    this.defaultCraft = cfg.craft === true;
-    this.defaultGainDb = cfg.gainDb ?? 0;
+    this.cfg = {
+      ...cfg,
+      inRate: cfg.inRate ?? 48000,
+      inChannels: cfg.inChannels ?? 1,
+      inFormat: cfg.inFormat ?? "pcm",
+      outRate: cfg.outRate ?? 16000,
+      outFormat: cfg.outFormat ?? "pcm",
+      bitrateKbps: cfg.bitrateKbps ?? 48,
+    };
+    this.hearEnabled = cfg.hear === true;
+    this.log = cfg.log ?? ((m) => console.log(`[agent-audio] ${m}`));
+    this.WsImpl = cfg.WebSocketImpl ?? WebSocket;
+
+    this.sfu = new SfuPeer({
+      send: (msg) => this.sendWorld(msg),
+      onRemoteRtp: (speaker, rtp) => this.handleInboundRtp(speaker, rtp),
+      onStateChange: ({ iceState, connectionState }) => {
+        this.log(`sfu ice=${iceState} conn=${connectionState}`);
+        if (connectionState === "connected") {
+          this.sendConsent(this.hearEnabled);
+          this.resolveReady();
+          this.broadcastStatus();
+        }
+      },
+      onIceStall: (detail) => this.log(`sfu stall: ${detail}`),
+      log: (m) => this.log(m),
+    });
 
     this.pacer = new RtpPacer(
       (rtp) => this.sfu.writeRtp(rtp),
-      { onActiveChange: (active) => this.handleSpeakingChange(active) },
+      {
+        onActiveChange: (speaking) => {
+          this.sendWorld({ type: "typing", to: null, state: speaking ? "mic" : "off" });
+        },
+      },
     );
+  }
 
-    this.sfu = new SfuPeer({
-      send: (frame) => this.sendSignal(frame),
-      onRemoteRtp: (speaker, rtp) => this.handleRemoteRtp(speaker, rtp),
-      onStateChange: (st) => {
-        this.broadcastLocal({ type: "ice-state", ...st });
-        if (this.sfu.isConnected()) this.settleReady();
-      },
-      onIceStall: (detail) => {
-        this.onError(detail);
-        this.broadcastLocal({ type: "error", error: detail });
-        this.settleReady(new Error(detail));
-      },
-      log: this.log,
+  /** Start loopback WS server (if configured), world connection, and optional stdin stream. */
+  async start(): Promise<void> {
+    if (this.cfg.listenPort != null) this.startLoopbackServer(this.cfg.listenPort);
+    this.decReaper = setInterval(() => this.reapIdleDecoders(), 5000);
+    if (typeof (this.decReaper as { unref?: () => void }).unref === "function") (this.decReaper as { unref: () => void }).unref();
+    this.connectWorld();
+    if (this.cfg.stdioIn) void this.pumpStdin();
+  }
+
+  /** Wait until SFU ICE+DTLS is connected (or fatal close / timeout). */
+  waitReady(timeoutMs = 12_000): Promise<void> {
+    if (this.sfu.isConnected()) return Promise.resolve();
+    if (this.fatalReason) return Promise.reject(new Error(this.fatalReason));
+    if (this.closed) return Promise.reject(new Error("pipe closed"));
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const i = this.readyWaiters.indexOf(fn);
+        if (i >= 0) this.readyWaiters.splice(i, 1);
+        reject(new Error(`timed out waiting for SFU connection (${timeoutMs} ms)`));
+      }, timeoutMs);
+      const fn = (err?: Error) => {
+        clearTimeout(timer);
+        if (err) reject(err); else resolve();
+      };
+      this.readyWaiters.push(fn);
     });
   }
 
-  private settleReady(err?: Error): void {
-    const res = this.readyResolve;
-    const rej = this.readyReject;
-    this.readyResolve = null;
-    this.readyReject = null;
-    if (err) rej?.(err);
-    else res?.();
+  /** Resolves when the pipe hits a non-retryable exit condition (4002 takeover, 4004 auth, 4007/4008/4009 primary). */
+  waitExit(): Promise<{ code: number; reason: string }> {
+    if (this.fatalExitCode != null) return Promise.resolve({ code: this.fatalExitCode, reason: this.fatalReason ?? "" });
+    return new Promise((resolve) => this.exitWaiters.push(resolve));
   }
 
-  private getEncoder(): OpusEncoder {
+  private resolveReady(err?: Error): void {
+    for (const fn of this.readyWaiters.splice(0)) fn(err);
+  }
+
+  private failFatal(code: number, reason: string): void {
+    if (this.fatalExitCode != null) return;
+    this.fatalExitCode = code;
+    this.fatalReason = reason;
+    this.log(`fatal (exit ${code}): ${reason}`);
+    this.resolveReady(new Error(reason));
+    for (const fn of this.exitWaiters.splice(0)) fn({ code, reason });
+    this.close();
+  }
+
+  // ---- World WebSocket (bound surface: "voice" aux leg) ----
+
+  private connectWorld(): void {
+    if (this.closed) return;
+    const url = new URL(this.cfg.worldUrl);
+    if (this.cfg.token) url.searchParams.set("token", this.cfg.token);
+    this.log(`connecting to ${url.origin}${url.pathname} (world=${this.cfg.world})`);
+    const ws = new this.WsImpl(url.toString());
+    this.worldWs = ws;
+
+    ws.onopen = () => {
+      if (this.worldWs !== ws) return;
+      this.backoffMs = 1000;
+      const join: Record<string, unknown> = {
+        type: "join",
+        hello: helloOf(),
+        world: this.cfg.world,
+        surface: "voice",
+        replica: true,
+      };
+      if (this.cfg.id) join.id = this.cfg.id;
+      if (this.cfg.agentToken) join.agentToken = this.cfg.agentToken;
+      ws.send(JSON.stringify(join));
+    };
+
+    ws.onmessage = (ev) => {
+      if (this.worldWs !== ws) return;
+      let msg: Record<string, unknown>;
+      try { msg = JSON.parse(String(ev.data)); } catch { return; }
+      this.handleWorldMessage(msg);
+    };
+
+    ws.onclose = (ev) => {
+      if (this.worldWs !== ws) return;
+      this.worldWs = null;
+      this.joined = false;
+      const code = ev.code;
+      const reason = ev.reason || "";
+      if (!this.closed) this.cfg.onWorldClose?.(code, reason);
+      if (code === 4002) return this.failFatal(EXIT_OK, `superseded by another voice leg (4002${reason ? `: ${reason}` : ""})`);
+      if (code === 4004) return this.failFatal(EXIT_AUTH, `world auth refused (4004${reason ? `: ${reason}` : ""})`);
+      if (code === 4007 || code === 4008 || code === 4009) {
+        return this.failFatal(EXIT_PRIMARY, `voice leg closed (${code}${reason ? `: ${reason}` : ""})`);
+      }
+      if (!this.closed) {
+        const wait = this.backoffMs;
+        this.backoffMs = Math.min(this.backoffMs * 2, 15_000);
+        this.log(`world ws closed (${code} ${reason}); reconnecting in ${wait} ms`);
+        this.reconnectTimer = setTimeout(() => this.connectWorld(), wait);
+      }
+    };
+
+    ws.onerror = () => {};
+  }
+
+  private sendWorld(msg: Record<string, unknown>): void {
+    if (this.worldWs && this.worldWs.readyState === WebSocket.OPEN) {
+      try { this.worldWs.send(JSON.stringify(msg)); } catch {}
+    }
+  }
+
+  private handleWorldMessage(msg: Record<string, unknown>): void {
+    switch (msg.type) {
+      case "snapshot": {
+        this.joined = true;
+        this.myId = String(msg.you ?? this.cfg.id ?? "");
+        this.myActor = typeof msg.actor === "string" ? msg.actor : null;
+        this.myGen = typeof msg.gen === "number" ? msg.gen : null;
+        if (msg.names && typeof msg.names === "object") Object.assign(this.names, msg.names as Record<string, string>);
+        this.headSeq = Number.isInteger(msg.seq) ? Number(msg.seq) : -1;
+        const mutedChannels = (msg.yourRights as { muted?: { channels?: string[] } } | undefined)?.muted?.channels;
+        this.muted = Array.isArray(mutedChannels) && mutedChannels.includes("voice");
+        this.log(`joined world=${this.cfg.world} as ${this.myId} (gen=${this.myGen})`);
+        this.sendWorld({ type: "relay-cred", publish: true, subscribe: true });
+        if (this.hearEnabled) this.sendConsent(true);
+        this.broadcastStatus();
+        break;
+      }
+      case "relay-cred": {
+        this.sfu.connect(msg as unknown as SfuCredential);
+        if (this.hearEnabled) this.sendConsent(true);
+        break;
+      }
+      case "sfu-offer": {
+        if (typeof msg.sdp === "string") void this.sfu.onOffer(msg.sdp);
+        break;
+      }
+      case "sfu-ice": {
+        this.sfu.onIce(msg.candidate);
+        break;
+      }
+      case "sfu-route": {
+        if (typeof msg.speaker === "string") this.sfu.noteRoute(msg.speaker);
+        break;
+      }
+      case "surface-transition": {
+        const ownLeg = !!this.myId && msg.id === this.myId;
+        if (ownLeg && msg.surface === "voice-relay" && msg.gen == null
+            && (msg.retired == null || msg.retired === this.sfu.mediaGen())) {
+          this.log("sfu leg retired by server; stopping local SFU peer");
+          this.clear();
+          this.sfu.close();
+        } else if (!ownLeg && this.hearEnabled && (msg.surface === "voice" || msg.surface === "voice-relay")
+            && msg.gen != null && this.sfu.isConnected()) {
+          this.sendWorld({ type: "sfu-want-negotiate" });
+        }
+        break;
+      }
+      case "log": {
+        if (msg.names && typeof msg.names === "object") Object.assign(this.names, msg.names as Record<string, string>);
+        const entries = Array.isArray(msg.entries) ? msg.entries : [];
+        const from = Number(msg.from ?? 0);
+        for (let i = 0; i < entries.length; i++) {
+          const e = entries[i] as Record<string, unknown> | undefined;
+          if (!e) continue;
+          const rawSeq = Number.isInteger(e.seq) ? Number(e.seq) : (from + i);
+          if (rawSeq <= this.headSeq) continue;
+          this.headSeq = rawSeq;
+          const verb = e.verb ?? e.kind;
+          if (verb !== "say") continue;
+          const rawActor = String(e.actor ?? "");
+          const actorName = this.names[rawActor] ?? rawActor;
+          const isMine = (this.myActor != null && rawActor === this.myActor) || (!!this.myId && actorName === this.myId);
+          if (!isMine) continue;
+          const text = String((e.args as { text?: unknown } | undefined)?.text ?? (e.body as { text?: unknown } | undefined)?.text ?? "");
+          if (!text) continue;
+          const seq = rawSeq;
+          this.pendingSay = { seq, text };
+          this.broadcastWs({ type: "say", seq, text, by: this.myId });
+        }
+        break;
+      }
+      case "voice-moderated": {
+        if (this.myId && msg.id === this.myId) {
+          this.muted = msg.muted === true;
+          this.log(`voice-moderated: muted=${this.muted}`);
+          if (this.muted) this.clear();
+          this.broadcastStatus();
+        }
+        break;
+      }
+      case "error": {
+        this.log(`world error: ${String(msg.error ?? "")}`);
+        break;
+      }
+    }
+  }
+
+  private sendConsent(recv: boolean): void {
+    if (this.joined) this.sendWorld({ type: "voice-consent", recv });
+  }
+
+  // ---- Outbound audio ingestion & barge-in ----
+
+  private ensureEncoder(): OpusEncoder {
     if (!this.encoder) {
-      this.encoder = this.cfg.encoderFactory
-        ? this.cfg.encoderFactory((rtp) => this.pacer.enqueue(rtp))
+      this.encoder = this.cfg.createEncoder
+        ? this.cfg.createEncoder((rtp) => this.pacer.enqueue(rtp))
         : new FfmpegOpusEncoder((rtp) => this.pacer.enqueue(rtp), {
             ffmpegBin: this.cfg.ffmpegBin,
-            onError: (m) => this.onError(`encoder: ${m}`),
+            inRate: this.cfg.inRate,
+            inChannels: this.cfg.inChannels,
+            bitrateKbps: this.cfg.bitrateKbps,
+            onError: (m) => this.log(`enc: ${m}`),
           });
     }
     return this.encoder;
   }
 
-  /** Connect to the world (or local door bridge), establish the SFU leg, and optionally open the local WS server. */
-  async start(opts: { connectTimeoutMs?: number } = {}): Promise<{ listenPort: number | null }> {
-    if (this.closed) throw new Error("pipe closed");
-    if (!this.cfg.worldUrl && !this.cfg.bridgeUrl) {
-      throw new Error("either worldUrl or bridgeUrl is required");
-    }
-    if (this.cfg.listenPort != null && this.cfg.listenPort >= 0) {
-      this.startLocalServer(this.cfg.listenPort);
-    }
-    this.decoderReaper = setInterval(() => this.reapIdleDecoders(), 5000);
-
-    const connectTimeoutMs = opts.connectTimeoutMs ?? 12_000;
-    const ready = new Promise<void>((res, rej) => {
-      const to = setTimeout(() => {
-        this.settleReady(new Error(`SFU voice leg did not connect within ${connectTimeoutMs} ms (${JSON.stringify(this.sfu.diag())})`));
-      }, connectTimeoutMs);
-      this.readyResolve = () => { clearTimeout(to); res(); };
-      this.readyReject = (e: Error) => { clearTimeout(to); rej(e); };
+  /** Feed raw PCM16LE (at `cfg.inRate`/`cfg.inChannels`) into the encoder -> pacer -> SFU. */
+  feedPcm(pcm: Uint8Array, sayRef?: { seq: number; text: string } | null): Promise<void> {
+    if (!pcm.byteLength || this.closed) return Promise.resolve();
+    const myClearGen = this.clearGen;
+    const boundSay = sayRef !== undefined ? sayRef : this.consumePendingSay();
+    const bytesPerFrame = Math.max(2, Math.round((this.cfg.inRate * this.cfg.inChannels * 2) / 50));
+    const expectedFrames = Math.max(1, Math.floor(pcm.byteLength / bytesPerFrame));
+    const enc = this.ensureEncoder();
+    const run = this.encodeChain.then(async () => {
+      if (this.closed || this.clearGen !== myClearGen) return;
+      await enc.encodeAndDrain(pcm, expectedFrames, Math.max(2000, expectedFrames * 30));
+      if (this.closed || this.clearGen !== myClearGen) return;
+      if (boundSay) this.scheduleAttest(boundSay, myClearGen);
     });
-
-    this.openUpstream();
-    await ready;
-    return { listenPort: this.localServer?.port ?? null };
+    this.encodeChain = run.catch((e) => this.log(`feedPcm error: ${(e as Error).message}`));
+    return run;
   }
 
-  private openUpstream(): void {
-    const url = this.cfg.bridgeUrl ?? this.cfg.worldUrl!;
-    const isBridge = !!this.cfg.bridgeUrl;
-    const ws = new WebSocket(url);
-    this.ws = ws;
-
-    ws.onopen = () => {
-      if (this.ws !== ws || this.closed) return;
-      if (isBridge) {
-        this.joined = true;
-        this.log(`connected to local MCPL media bridge ${url}`);
-        if (this.hearing) this.sendSignal({ type: "voice-consent", recv: true });
-        // If the door's initial credential ask fired before world join settled, proactively re-ask.
-        this.bridgeCredTimer = setTimeout(() => {
-          this.bridgeCredTimer = null;
-          if (!this.closed && this.joined && this.sfu.mediaGen() == null) {
-            this.sendSignal({ type: "relay-cred", publish: true, subscribe: true });
-          }
-        }, 600);
-      } else {
-        ws.send(JSON.stringify({
-          type: "join",
-          hello: helloOf(),
-          world: this.cfg.world ?? "commons",
-          id: this.myId || "agent",
-          surface: "voice",
-          replica: true,
-          ...(this.cfg.token ? { token: this.cfg.token } : {}),
-          ...(this.cfg.agentToken ? { agentToken: this.cfg.agentToken } : {}),
-        }));
-        this.log(`joining ${this.cfg.world ?? "commons"} at ${url} as bound voice leg`);
-      }
-    };
-
-    ws.onmessage = (ev) => {
-      if (this.ws !== ws || this.closed) return;
-      let msg: Record<string, unknown>;
-      try { msg = JSON.parse(String(ev.data)) as Record<string, unknown>; } catch { return; }
-      this.handleUpstreamMessage(msg, isBridge);
-    };
-
-    ws.onerror = () => {
-      if (this.ws !== ws || this.closed) return;
-      const err = new Error(`upstream WebSocket error (${url})`);
-      this.onError(err.message);
-      this.settleReady(err);
-    };
-
-    ws.onclose = (ev) => {
-      if (this.ws !== ws) return;
-      this.joined = false;
-      this.stopSpeakingCue();
-      if (this.bridgeCredTimer) { clearTimeout(this.bridgeCredTimer); this.bridgeCredTimer = null; }
-      if (!this.closed) {
-        const reason = ev.reason || `closed (${ev.code})`;
-        this.log(`upstream closed: ${ev.code} ${reason}`);
-        this.settleReady(new Error(`upstream closed before SFU connected (${ev.code}: ${reason})`));
-        this.cfg.onWorldClose?.(ev.code, reason);
-      }
-    };
+  /** Feed one raw 20 ms Opus payload directly into the pacer (zero ffmpeg). */
+  feedOpus(opusFrame: Uint8Array, sayRef?: { seq: number; text: string } | null): void {
+    if (!opusFrame.byteLength || this.closed) return;
+    const myClearGen = this.clearGen;
+    const boundSay = sayRef !== undefined ? sayRef : this.consumePendingSay();
+    this.pacer.enqueue(this.packetizer.wrap(opusFrame, OPUS_FRAME_SAMPLES));
+    if (boundSay) this.scheduleAttest(boundSay, myClearGen);
   }
 
-  private handleUpstreamMessage(msg: Record<string, unknown>, isBridge: boolean): void {
-    const t = String(msg.type ?? "");
-    if (t === "error") {
-      const err = String(msg.error ?? "unknown error");
-      this.onError(`world error: ${err}`);
-      this.broadcastLocal({ type: "error", error: err });
-      if (!this.sfu.isConnected()) this.settleReady(new Error(err));
-      return;
-    }
-    if (t === "refused") {
-      const why = refusalWords(msg as never);
-      this.onError(`join refused: ${why}`);
-      this.settleReady(new Error(`join refused: ${why}`));
-      return;
-    }
-    if (t === "snapshot") {
-      this.joined = true;
-      if (typeof msg.you === "string" && msg.you) this.myId = msg.you;
-      if (typeof msg.actor === "string" && msg.actor) this.myActorId = msg.actor;
-      if (msg.names && typeof msg.names === "object") Object.assign(this.names, msg.names as Record<string, string>);
-      if (typeof msg.gen === "number") this.auxGen = msg.gen;
-      if (Number.isInteger(msg.seq)) this.headSeq = Number(msg.seq);
-      const mutedChannels = (msg.yourRights as { muted?: { channels?: string[] } } | undefined)?.muted?.channels;
-      this.muted = Array.isArray(mutedChannels) && mutedChannels.includes("voice");
-      this.log(`joined world as ${this.myId}/voice (gen=${this.auxGen ?? "?"}) — requesting SFU credential`);
-      this.sendSignal({ type: "relay-cred", publish: true, subscribe: true });
-      if (this.hearing) this.sendSignal({ type: "voice-consent", recv: true });
-      return;
-    }
-    if (t === "relay-cred") {
-      if (this.bridgeCredTimer) { clearTimeout(this.bridgeCredTimer); this.bridgeCredTimer = null; }
-      const cred = msg as unknown as SfuCredential;
-      if (!this.myId && typeof cred.id === "string" && cred.id) this.myId = cred.id;
-      this.sfu.connect(cred);
-      if (this.hearing) this.sendSignal({ type: "voice-consent", recv: true });
-      return;
-    }
-    if (t === "sfu-route") {
-      if (typeof msg.speaker === "string") this.sfu.noteRoute(msg.speaker);
-      return;
-    }
-    if (t === "sfu-offer") {
-      void this.sfu.onOffer(String(msg.sdp ?? ""));
-      return;
-    }
-    if (t === "sfu-ice") {
-      this.sfu.onIce(msg.candidate);
-      return;
-    }
-    if (t === "surface-transition") {
-      const ownLeg = !!this.myId && msg.id === this.myId;
-      if (ownLeg && msg.surface === "voice-relay" && msg.gen == null
-          && (msg.retired == null || msg.retired === this.sfu.mediaGen())) {
-        this.log("voice-relay leg retired by server — stopping local SFU peer");
-        this.pacer.clear();
-        this.sfu.close();
-      } else if (this.hearing && (msg.surface === "voice" || msg.surface === "voice-relay")
-          && !ownLeg && msg.gen != null && this.sfu.isConnected()) {
-        this.sendSignal({ type: "sfu-want-negotiate" });
-      }
-      this.broadcastLocal(msg);
-      return;
-    }
-    if (t === "voice-moderated") {
-      if (this.myId && msg.id === this.myId) this.muted = msg.muted === true;
-      this.broadcastLocal(msg);
-      return;
-    }
-    if (t === "voice-consent" || t === "voice-service") {
-      this.broadcastLocal(msg);
-      return;
-    }
-    // Own say triggers: from MCPL door bridge (`{ type: "speak", seq, text }`) OR direct world WS (`log` entry).
-    if (t === "speak" && isBridge && typeof msg.text === "string") {
-      const seq = Number(msg.seq);
-      if (Number.isSafeInteger(seq)) this.rememberOwnSay(seq, msg.text);
-      this.handleOwnSay(Number.isSafeInteger(seq) ? seq : undefined, msg.text);
-      return;
-    }
-    if (t === "log") {
-      if (msg.names && typeof msg.names === "object") Object.assign(this.names, msg.names as Record<string, string>);
-      if (!Array.isArray(msg.entries)) return;
-      const from = Number(msg.from ?? 0);
-      for (let i = 0; i < msg.entries.length; i++) {
-        const e = msg.entries[i] as Record<string, unknown> | undefined;
-        if (!e) continue;
-        const rawSeq = Number.isInteger(e.seq) ? Number(e.seq) : (from + i);
-        const sparseSeq = rawSeq * 1000;
-        if (rawSeq <= this.headSeq) continue;
-        this.headSeq = rawSeq;
-        const verb = e.verb ?? e.kind;
-        const rawActor = String(e.actor ?? "");
-        const actorName = this.names[rawActor] ?? rawActor;
-        const isMe = (this.myActorId != null && rawActor === this.myActorId) || (!!this.myId && actorName === this.myId);
-        const text = String((e.args as { text?: unknown } | undefined)?.text ?? (e.body as { text?: unknown } | undefined)?.text ?? "");
-        if (verb === "say" && isMe && text) {
-          if (Number.isSafeInteger(sparseSeq)) this.rememberOwnSay(sparseSeq, text);
-          this.handleOwnSay(Number.isSafeInteger(sparseSeq) ? sparseSeq : undefined, text);
-        }
-      }
-    }
+  private consumePendingSay(): { seq: number; text: string } | null {
+    const s = this.pendingSay;
+    this.pendingSay = null;
+    return s;
   }
 
-  private rememberOwnSay(seq: number, text: string): void {
-    this.ownSays.set(seq, text);
-    if (this.ownSays.size > 64) {
-      const oldest = this.ownSays.keys().next().value;
-      if (oldest !== undefined) this.ownSays.delete(oldest);
-    }
-  }
-
-  private handleOwnSay(seq: number | undefined, text: string): void {
-    if (seq != null) this.cfg.onOwnSay?.({ seq, text });
-    this.broadcastLocal({ type: "say", ...(seq != null ? { seq } : {}), text });
-    if (this.cfg.ttsCmd || this.cfg.speechbridgeUrl) {
-      void this.speakText(text, seq).catch((e) => this.onError(`speakText error: ${(e as Error).message}`));
-    }
-  }
-
-  /** Synthesize and air text through the configured `--tts-cmd` or `--speechbridge`, with join craft & attest. */
-  speakText(text: string, seq?: number): Promise<void> {
-    const chunks = ttsChunks(text);
-    if (!chunks.length) return Promise.resolve();
-    const synthOne = (chunk: string) =>
-      this.cfg.ttsCmd
-        ? synthViaCommand(this.cfg.ttsCmd, chunk, { rawRate: this.cfg.ttsRawRate, ffmpegBin: this.cfg.ffmpegBin })
-        : synthViaSpeechbridge(this.cfg.speechbridgeUrl!, chunk, { name: this.myId || "agent", world: this.cfg.world ?? "world" });
-    // Eager parallel synth: all chunks synthesize immediately; playback order stays strictly serial.
-    const pending = chunks.map((c) => synthOne(c).catch((e) => {
-      this.onError(`tts synth failed for "${c.slice(0, 40)}": ${(e as Error).message}`);
-      return null;
-    }));
-    let allSucceeded = true;
-    for (let i = 0; i < chunks.length; i++) {
-      const isLast = i === chunks.length - 1;
-      const breathAfter = sentenceFinal(chunks[i]) || isLast;
-      this.speakChain = this.speakChain.then(async () => {
-        const res = await pending[i];
-        if (!res) { allSucceeded = false; return; }
-        try {
-          await this.speakPcm(res.pcm, {
-            rate: res.rate,
-            channels: res.channels,
-            craft: true,
-            gainDb: this.cfg.gainDb ?? DEFAULT_TTS_GAIN_DB,
-            breathAfter,
-            ...(isLast && allSucceeded && seq != null ? { seq } : {}),
-          });
-        } catch (e) {
-          allSucceeded = false;
-          this.onError(`speakPcm failed: ${(e as Error).message}`);
-        }
-      });
-    }
-    return this.speakChain;
-  }
-
-  /** Feed raw PCM16LE audio (any sample rate & channels) onto the SFU voice lane. */
-  async speakPcm(
-    pcm: Uint8Array,
-    opts: { rate?: number; channels?: number; craft?: boolean; gainDb?: number; breathAfter?: boolean; seq?: number } = {},
-  ): Promise<void> {
-    if (this.closed || !pcm.byteLength) return;
-    const rate = opts.rate ?? this.inRate;
-    const channels = opts.channels ?? this.inChannels;
-    const pcm48 = preparePcm48k(pcm, rate, channels, {
-      craft: opts.craft ?? this.defaultCraft,
-      gainDb: opts.gainDb ?? this.defaultGainDb,
-      breathAfter: opts.breathAfter,
+  private scheduleAttest(say: { seq: number; text: string }, myClearGen: number): void {
+    if (this.attestedSeqs.has(say.seq)) return;
+    this.pendingAttestCount++;
+    this.pacer.mark((allDelivered) => {
+      this.pendingAttestCount = Math.max(0, this.pendingAttestCount - 1);
+      if (!allDelivered || this.closed || this.clearGen !== myClearGen) return;
+      if (this.myGen == null || this.attestedSeqs.has(say.seq)) return;
+      this.attestedSeqs.add(say.seq);
+      this.sendWorld({ type: "attest", seq: say.seq, digest: sha256(say.text), gen: this.myGen });
+      this.broadcastWs({ type: "aired", seq: say.seq });
     });
-    if (!pcm48.byteLength) return;
-    const enc = this.getEncoder();
-    const wantAttest = opts.seq != null && Number.isSafeInteger(opts.seq);
-    const expectedFrames = wantAttest ? Math.max(1, Math.floor((pcm48.byteLength >> 1) / OPUS_FRAME_SAMPLES)) : 0;
-    await enc.encodeAndDrain(pcm48, expectedFrames, 2000);
-    if (wantAttest) {
-      const seq = opts.seq!;
-      this.pacer.mark((delivered) => {
-        if (delivered && this.sfu.isConnected()) this.attestAired(seq);
-      });
-    }
   }
 
-  /** Feed an encoded audio blob (WAV, MP3, OGG, WebM — e.g. ElevenLabs) onto the SFU voice lane. */
-  async speakEncoded(
-    bytes: Uint8Array,
-    opts: { format?: "wav" | "auto"; craft?: boolean; gainDb?: number; breathAfter?: boolean; seq?: number } = {},
-  ): Promise<void> {
-    if (this.closed || !bytes.byteLength) return;
-    const isWav = bytes.byteLength >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
-    if (opts.format === "wav" || isWav) {
-      const { pcm, rate, channels } = parseWavPcm16(bytes);
-      await this.speakPcm(pcm, { rate, channels, craft: opts.craft, gainDb: opts.gainDb, breathAfter: opts.breathAfter, seq: opts.seq });
-      return;
-    }
-    const pcm48 = await decodeAudioToPcm48k(bytes, this.cfg.ffmpegBin);
-    await this.speakPcm(pcm48, { rate: 48000, channels: 1, craft: opts.craft, gainDb: opts.gainDb, breathAfter: opts.breathAfter, seq: opts.seq });
-  }
-
-  /** Feed one raw pre-encoded 20 ms Opus frame directly onto the SFU voice lane (zero ffmpeg). */
-  speakOpusFrame(payload: Uint8Array, opts: { samples?: number; marker?: boolean; seq?: number } = {}): void {
-    if (this.closed || !payload.byteLength) return;
-    const samples = opts.samples ?? OPUS_FRAME_SAMPLES;
-    const rtp = this.packetizer.wrap(payload, samples, opts.marker === true);
-    this.pacer.enqueue(rtp, samples);
-    if (opts.seq != null && Number.isSafeInteger(opts.seq)) {
-      const seq = opts.seq;
-      this.pacer.mark((delivered) => {
-        if (delivered && this.sfu.isConnected()) this.attestAired(seq);
-      });
-    }
-  }
-
-  /** Barge-in / flush: immediately stop airing queued audio and cancel pending attestations. */
+  /** Immediate barge-in flush: drops every queued packet, cancels all pending marks, and ensures no cleared utterance attests. */
   clear(): number {
-    return this.pacer.clear();
+    this.clearGen++;
+    this.pendingSay = null;
+    const dropped = this.pacer.clear();
+    this.pendingAttestCount = 0;
+    return dropped;
   }
 
-  /** Toggle opt-in listening to remote participants on the SFU (fail-closed by default). */
-  setHear(on: boolean): void {
-    this.hearing = on;
-    if (this.joined) this.sendSignal({ type: "voice-consent", recv: on });
-    if (!on) this.closeAllDecoders();
-  }
+  // ---- Inbound audio (opt-in --hear) ----
 
-  /** Send performance attestation for `seq` AFTER its final RTP packet actually aired. */
-  private attestAired(seq: number): void {
-    if (this.closed || !this.joined || !this.ws || this.ws.readyState !== 1) return;
-    if (this.cfg.bridgeUrl) {
-      try { this.ws.send(JSON.stringify({ type: "aired", seq })); } catch { return; }
-    } else {
-      const text = this.ownSays.get(seq);
-      if (text == null) return;
-      const digest = sha256(text);
-      const gen = this.sfu.mediaGen() ?? this.auxGen;
-      if (gen == null) return;
-      try { this.ws.send(JSON.stringify({ type: "attest", seq, digest, gen })); } catch { return; }
+  setHear(recv: boolean): void {
+    this.hearEnabled = recv;
+    this.sendConsent(recv);
+    if (!recv) {
+      for (const { dec } of this.decoders.values()) dec.close();
+      this.decoders.clear();
     }
-    this.cfg.onAired?.(seq);
-    this.broadcastLocal({ type: "aired", seq });
+    this.broadcastStatus();
   }
 
-  private handleSpeakingChange(active: boolean): void {
-    this.stopSpeakingCue();
-    if (!this.joined || this.closed) return;
-    const sendCue = (on: boolean) => {
-      if (!this.joined || !this.ws || this.ws.readyState !== 1) return;
-      if (this.cfg.bridgeUrl) {
-        this.ws.send(JSON.stringify({ type: "speaking", active: on }));
-      } else {
-        this.ws.send(JSON.stringify({ type: "typing", to: null, state: on ? "mic" : "off" }));
-      }
-    };
-    sendCue(active);
-    if (active) {
-      this.speakCueTimer = setInterval(() => sendCue(true), 1500);
-    }
-  }
-
-  private stopSpeakingCue(): void {
-    if (this.speakCueTimer) { clearInterval(this.speakCueTimer); this.speakCueTimer = null; }
-  }
-
-  private handleRemoteRtp(speaker: string, rtp: RtpPacket): void {
-    if (!this.hearing || this.closed) return;
-    if (this.outFormat === "opus") {
-      const payload = new Uint8Array(rtp.payload);
-      this.cfg.onHeard?.({ speaker, format: "opus", rate: OPUS_CLOCK_HZ, channels: 2, data: payload });
-      this.broadcastLocal({
-        type: "heard", speaker, format: "opus", rate: OPUS_CLOCK_HZ, channels: 2,
-        opus: Buffer.from(payload).toString("base64"),
-      });
+  private handleInboundRtp(speaker: string, rtp: RtpPacket): void {
+    if (!this.hearEnabled || this.closed || !this.wsClients.size) return;
+    if (this.cfg.outFormat === "opus") {
+      this.broadcastWs({ type: "heard", speaker, format: "opus", rate: 48000, opus: rtp.payload.toString("base64") });
       return;
     }
-    let rec = this.decoders.get(speaker);
-    if (!rec) {
-      const dec = new FfmpegOpusDecoder(this.outRate, (pcm) => {
-        if (!this.hearing || this.closed) return;
-        this.cfg.onHeard?.({ speaker, format: "pcm", rate: this.outRate, channels: 1, data: pcm });
-        this.broadcastLocal({
-          type: "heard", speaker, format: "pcm", rate: this.outRate, channels: 1,
-          samples: pcm.byteLength >> 1,
-          pcm: Buffer.from(pcm).toString("base64"),
-        });
-      }, { ffmpegBin: this.cfg.ffmpegBin, onError: (m) => this.onError(`decoder(${speaker}): ${m}`) });
-      rec = { dec, lastAt: Date.now() };
-      this.decoders.set(speaker, rec);
+    let entry = this.decoders.get(speaker);
+    if (!entry) {
+      const dec = new FfmpegOpusDecoder(
+        this.cfg.outRate,
+        (pcm) => this.broadcastWs({ type: "heard", speaker, format: "pcm", rate: this.cfg.outRate, pcm: Buffer.from(pcm).toString("base64") }),
+        { ffmpegBin: this.cfg.ffmpegBin, onError: (m) => this.log(`dec(${speaker}): ${m}`) },
+      );
+      entry = { dec, lastAt: Date.now() };
+      this.decoders.set(speaker, entry);
     }
-    rec.lastAt = Date.now();
-    rec.dec.feedRtp(rtp);
+    entry.lastAt = Date.now();
+    entry.dec.feedRtp(rtp);
   }
 
   private reapIdleDecoders(): void {
     const now = Date.now();
-    for (const [speaker, rec] of this.decoders) {
-      if (now - rec.lastAt > DECODER_IDLE_REAP_MS) {
-        rec.dec.close();
-        this.decoders.delete(speaker);
+    for (const [id, entry] of this.decoders) {
+      if (now - entry.lastAt > SPEAKER_IDLE_MS) {
+        entry.dec.close();
+        this.decoders.delete(id);
       }
     }
   }
 
-  private closeAllDecoders(): void {
-    for (const rec of this.decoders.values()) rec.dec.close();
-    this.decoders.clear();
-  }
+  // ---- Loopback WS + /status server (strictly 127.0.0.1, Origin CSRF refused) ----
 
-  private sendSignal(frame: Record<string, unknown>): void {
-    if (!this.ws || this.ws.readyState !== 1) return;
-    try { this.ws.send(JSON.stringify(frame)); } catch {}
-  }
-
-  status() {
-    const s = this.sfu.diag();
-    return {
-      joined: this.joined,
-      id: this.myId,
-      connected: s.connected,
-      iceState: s.iceState,
-      connectionState: s.connectionState,
-      mediaGen: s.mediaGen,
-      speaking: this.pacer.isSpeaking(),
-      queuedMs: this.pacer.queuedMs(),
-      txPackets: s.txPackets,
-      rxPackets: s.rxPackets,
-      muted: this.muted,
-      hearing: this.hearing,
-      speakers: s.speakers,
-      inFormat: this.inFormat,
-      inRate: this.inRate,
-      inChannels: this.inChannels,
-      outFormat: this.outFormat,
-      outRate: this.outRate,
-    };
-  }
-
-  private startLocalServer(port: number): void {
-    const srv = Bun.serve({
-      port,
+  private startLoopbackServer(port: number): void {
+    this.httpServer = Bun.serve({
       hostname: "127.0.0.1",
-      fetch: (req, server) => {
-        if (server.upgrade(req)) return undefined;
-        const url = new URL(req.url);
-        if (url.pathname === "/status" || url.pathname === "/health") {
-          return Response.json(this.status());
+      port,
+      fetch: (req, srv) => {
+        if (hasCrossOriginHeader(req)) {
+          return new Response("cross-origin loopback access refused", { status: 403 });
         }
-        return new Response("agent-audio: WebSocket audio pipe (GET /status for JSON)", { status: 426 });
+        const path = new URL(req.url).pathname;
+        if (path === "/status") {
+          return new Response(JSON.stringify(this.status()), {
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (srv.upgrade(req)) return undefined;
+        return new Response("agent-audio loopback WebSocket\n", { status: 200 });
       },
       websocket: {
         open: (ws) => {
-          this.localClients.add(ws as never);
+          this.wsClients.add(ws);
           ws.send(JSON.stringify({ type: "status", ...this.status() }));
+        },
+        close: (ws) => {
+          this.wsClients.delete(ws);
         },
         message: (ws, raw) => {
           if (typeof raw !== "string") {
-            const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBuffer);
-            if (this.inFormat === "opus") {
-              this.speakOpusFrame(bytes);
-            } else {
-              void this.speakPcm(bytes, { rate: this.inRate, channels: this.inChannels, craft: this.defaultCraft, gainDb: this.defaultGainDb })
-                .catch((e) => {
-                  this.onError(`binary pcm error: ${(e as Error).message}`);
-                  try { ws.send(JSON.stringify({ type: "error", error: (e as Error).message })); } catch {}
-                });
-            }
+            const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+            if (this.cfg.inFormat === "opus") this.feedOpus(bytes);
+            else void this.feedPcm(bytes);
             return;
           }
-          try {
-            const m = JSON.parse(raw) as Record<string, unknown>;
-            this.handleLocalCommand(ws as never, m);
-          } catch (e) {
-            ws.send(JSON.stringify({ type: "error", error: `bad JSON: ${(e as Error).message}` }));
+          let cmd: Record<string, unknown>;
+          try { cmd = JSON.parse(raw); } catch { return; }
+          if (cmd.type === "clear" || cmd.type === "hush") {
+            const dropped = this.clear();
+            ws.send(JSON.stringify({ type: "cleared", dropped }));
+          } else if (cmd.type === "hear") {
+            this.setHear(cmd.recv === true);
+          } else if (cmd.type === "status") {
+            ws.send(JSON.stringify({ type: "status", ...this.status() }));
+          } else if (cmd.type === "attest-after" && typeof cmd.seq === "number" && typeof cmd.text === "string") {
+            this.pendingSay = { seq: cmd.seq, text: cmd.text };
           }
         },
-        close: (ws) => { this.localClients.delete(ws as never); },
       },
     });
-    this.localServer = { stop: (c) => srv.stop(c), port: srv.port ?? port };
-    this.log(`local audio pipe listening on ws://127.0.0.1:${this.localServer.port}`);
+    this.log(`loopback WS listening on ws://127.0.0.1:${this.httpServer.port}`);
   }
 
-  private handleLocalCommand(
-    ws: { send(data: string | Uint8Array): void },
-    m: Record<string, unknown>,
-  ): void {
-    const t = String(m.type ?? "");
-    if (t === "status") {
-      ws.send(JSON.stringify({ type: "status", ...this.status() }));
-      return;
-    }
-    if (t === "config") {
-      if (m.inFormat === "pcm" || m.inFormat === "opus") this.inFormat = m.inFormat;
-      if (typeof m.inRate === "number" && m.inRate >= 8000 && m.inRate <= 96000) this.inRate = Math.round(m.inRate);
-      if (typeof m.inChannels === "number" && (m.inChannels === 1 || m.inChannels === 2)) this.inChannels = m.inChannels;
-      if (m.outFormat === "pcm" || m.outFormat === "opus") this.outFormat = m.outFormat;
-      if (typeof m.outRate === "number" && m.outRate >= 8000 && m.outRate <= 48000) this.outRate = Math.round(m.outRate);
-      if (typeof m.craft === "boolean") this.defaultCraft = m.craft;
-      if (typeof m.gainDb === "number" && Number.isFinite(m.gainDb)) this.defaultGainDb = m.gainDb;
-      ws.send(JSON.stringify({ type: "status", ...this.status() }));
-      return;
-    }
-    if (t === "hear") {
-      this.setHear(m.recv === true);
-      ws.send(JSON.stringify({ type: "status", ...this.status() }));
-      return;
-    }
-    if (t === "clear" || t === "stop") {
-      const dropped = this.clear();
-      ws.send(JSON.stringify({ type: "cleared", dropped }));
-      return;
-    }
-    if (t === "audio") {
-      const seq = typeof m.seq === "number" && Number.isSafeInteger(m.seq) ? m.seq : undefined;
-      const craft = typeof m.craft === "boolean" ? m.craft : this.defaultCraft;
-      const gainDb = typeof m.gainDb === "number" ? m.gainDb : this.defaultGainDb;
-      const breathAfter = m.breathAfter === true;
-      if (typeof m.opus === "string") {
-        this.speakOpusFrame(Buffer.from(m.opus, "base64"), { seq, marker: m.marker === true });
-      } else if (typeof m.wav === "string") {
-        void this.speakEncoded(Buffer.from(m.wav, "base64"), { format: "wav", craft, gainDb, breathAfter, seq })
-          .catch((e) => ws.send(JSON.stringify({ type: "error", error: (e as Error).message })));
-      } else if (typeof m.encoded === "string") {
-        void this.speakEncoded(Buffer.from(m.encoded, "base64"), { format: "auto", craft, gainDb, breathAfter, seq })
-          .catch((e) => ws.send(JSON.stringify({ type: "error", error: (e as Error).message })));
-      } else if (typeof m.pcm === "string") {
-        const rate = typeof m.rate === "number" ? m.rate : this.inRate;
-        const channels = typeof m.channels === "number" ? m.channels : this.inChannels;
-        void this.speakPcm(Buffer.from(m.pcm, "base64"), { rate, channels, craft, gainDb, breathAfter, seq })
-          .catch((e) => ws.send(JSON.stringify({ type: "error", error: (e as Error).message })));
-      } else {
-        ws.send(JSON.stringify({ type: "error", error: "audio frame requires pcm, wav, encoded, or opus base64 field" }));
+  private async pumpStdin(): Promise<void> {
+    const chunkBytes = Math.max(2, Math.round((this.cfg.inRate * this.cfg.inChannels * 2 * STDIN_CHUNK_MS) / 1000));
+    const reader = Bun.stdin.stream().getReader();
+    let buf = new Uint8Array(0);
+    try {
+      while (!this.closed) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value?.byteLength) continue;
+        const merged = new Uint8Array(buf.byteLength + value.byteLength);
+        merged.set(buf, 0);
+        merged.set(value, buf.byteLength);
+        let off = 0;
+        while (off + chunkBytes <= merged.byteLength) {
+          await this.feedPcm(merged.subarray(off, off + chunkBytes));
+          off += chunkBytes;
+        }
+        buf = merged.subarray(off);
       }
-      return;
+      if (buf.byteLength >= 2 && !this.closed) await this.feedPcm(buf);
+    } catch (e) {
+      if (!this.closed) this.log(`stdin error: ${(e as Error).message}`);
     }
-    if (t === "speak-text" && typeof m.text === "string") {
-      if (!this.cfg.ttsCmd && !this.cfg.speechbridgeUrl) {
-        ws.send(JSON.stringify({ type: "error", error: "no --tts-cmd or --speechbridge configured" }));
-        return;
-      }
-      const seq = typeof m.seq === "number" && Number.isSafeInteger(m.seq) ? m.seq : undefined;
-      void this.speakText(m.text, seq).catch((e) => this.onError(`speak-text error: ${(e as Error).message}`));
-      return;
-    }
-    ws.send(JSON.stringify({ type: "error", error: `unknown command "${t}"` }));
   }
 
-  private broadcastLocal(msg: Record<string, unknown>): void {
-    if (this.localClients.size === 0) return;
-    const raw = JSON.stringify(msg);
-    for (const c of this.localClients) {
-      try { c.send(raw); } catch {}
+  private broadcastWs(payload: Record<string, unknown>): void {
+    if (!this.wsClients.size) return;
+    const text = JSON.stringify(payload);
+    for (const ws of this.wsClients) {
+      try { ws.send(text); } catch {}
     }
+  }
+
+  private broadcastStatus(): void {
+    this.broadcastWs({ type: "status", ...this.status() });
+  }
+
+  listenPort(): number | null {
+    return this.httpServer?.port ?? null;
+  }
+
+  status() {
+    const sfu = this.sfu.diag();
+    return {
+      world: this.cfg.world,
+      id: this.myId || this.cfg.id || null,
+      joined: this.joined,
+      connected: sfu.connected,
+      muted: this.muted,
+      hear: this.hearEnabled,
+      inRate: this.cfg.inRate,
+      inFormat: this.cfg.inFormat,
+      outRate: this.cfg.outRate,
+      outFormat: this.cfg.outFormat,
+      queuedMs: this.pacer.queuedMs(),
+      speaking: this.pacer.isSpeaking(),
+      pendingAttests: this.pendingAttestCount,
+      ...sfu,
+    };
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.settleReady(new Error("pipe closed"));
-    this.stopSpeakingCue();
-    if (this.bridgeCredTimer) { clearTimeout(this.bridgeCredTimer); this.bridgeCredTimer = null; }
-    if (this.decoderReaper) { clearInterval(this.decoderReaper); this.decoderReaper = null; }
+    if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+    if (this.decReaper) { clearInterval(this.decReaper); this.decReaper = null; }
     this.pacer.close();
     this.encoder?.close();
     this.encoder = null;
-    this.closeAllDecoders();
+    for (const { dec } of this.decoders.values()) dec.close();
+    this.decoders.clear();
     this.sfu.close();
-    if (this.ws) { try { this.ws.close(1000, "closed"); } catch {} this.ws = null; }
-    if (this.localServer) { try { this.localServer.stop(true); } catch {} this.localServer = null; }
-    this.localClients.clear();
+    if (this.worldWs) { try { this.worldWs.close(); } catch {} this.worldWs = null; }
+    if (this.httpServer) { try { this.httpServer.stop(true); } catch {} this.httpServer = null; }
+    this.wsClients.clear();
+    this.resolveReady(new Error("pipe closed"));
   }
 }

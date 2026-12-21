@@ -63,16 +63,16 @@ try {
   {
     const src = readFileSync(new URL("../../server/server.ts", import.meta.url), "utf8");
     const PRIMARY_ONLY = /c\.spectator \|\| \(c\.surface \?\? "world"\) !== "world"/;
-    const VOICE_ELIGIBLE = /!isVoiceEligible\(c\)/;
-    check("isVoiceEligible admits only embodied primary or bound voice aux leg",
-      /const isVoiceEligible = \(c: Client\) =>\s*\(!c\.spectator && \(c\.surface \?\? "world"\) === "world"\) \|\| \(c\.surface === "voice" && c\.auxBound === true\);/.test(src));
+    const VOICE_ELIGIBLE = /sfuPrimaryFor\(c\.world,\s*c\)/;
+    check("sfuPrimaryFor admits only embodied primary or bound voice aux leg",
+      /function sfuPrimaryFor\(w: World, c: Client\): Client \| null \{[\s\S]*?!c\.spectator && \(c\.surface \?\? "world"\) === "world"[\s\S]*?c\.surface === "voice" && c\.auxBound === true/.test(src));
     for (const verb of ["sfu-answer", "sfu-ice", "sfu-want-negotiate", "relay-cred", "voice-consent"]) {
       const i = src.indexOf(`case "${verb}":`);
-      if (i < 0) { check(`${verb} gates on isVoiceEligible`, false, "case not found"); continue; }
+      if (i < 0) { check(`${verb} gates on sfuPrimaryFor`, false, "case not found"); continue; }
       const end = src.indexOf("\n        }", i);
-      if (end < 0) { check(`${verb} gates on isVoiceEligible`, false, "its body's terminator not found"); continue; }
+      if (end < 0) { check(`${verb} gates on sfuPrimaryFor`, false, "its body's terminator not found (a re-indent would read to the end of the file)"); continue; }
       const body = src.slice(i, end);
-      check(`${verb} gates on isVoiceEligible`, VOICE_ELIGIBLE.test(body));
+      check(`${verb} gates on sfuPrimaryFor`, VOICE_ELIGIBLE.test(body));
     }
     {
       const i = src.indexOf('case "sfu-pos":');
