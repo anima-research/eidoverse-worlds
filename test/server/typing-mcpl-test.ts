@@ -26,7 +26,7 @@ await Bun.write(tokensPath, JSON.stringify({
   "typing-test-token": { id: "claude", name: "Claude", world: "commons" },
   "flood-test-token": { id: "flooder", name: "Flooder", world: "commons" },
   "second-agent-token": { id: "otherbot", name: "OtherBot", world: "commons" },
-  "quiet-agent-token": { id: "quietbot", name: "QuietBot", world: "commons", talkAt: false, interruptible: false },
+  "quiet-agent-token": { id: "quietbot", name: "QuietBot", world: "commons", talkAt: false },
 }));
 // a "no dots" row: a whole re-assert period, and a second more, with no signal IS the test (the relay re-asserts every
 // TYPING_REASSERT_MS, so a relay left running shows at least once in it)
@@ -540,41 +540,30 @@ try {
     const savedState = JSON.parse(await Bun.file(tokensPath + ".state.json").text()) as { __activity?: Record<string, Record<string, unknown>> };
     const quietSaved = savedState.__activity?.quietbot ?? {};
     hostQ.close();
-    check("operator token-row talkAt:false/interruptible:false reaches agent and setting pulse_sec alone does not lock in floor defaults",
-      qActText.includes("talk_at=off") && qActText.includes("interruptible=off")
-      && quietSaved.pulseSec === 30 && !("talkAt" in quietSaved) && !("interruptible" in quietSaved),
+    check("operator token-row talkAt:false reaches agent and setting pulse_sec alone does not lock in talkAt",
+      qActText.includes("Talk-at: off")
+      && quietSaved.pulseSec === 30 && !("talkAt" in quietSaved),
       JSON.stringify({ qActText, quietSaved }));
 
-    // 3) Live AU1 + cough + voice self-echo + barge-in stop:
-    //    claude says a line (turn ends immediately, media sidecar holds speak frame without sending aired yet)
+    // 3) Live room-mic self-echo guard + bare `{type:"hush"}` to attached media sidecar on addressed speech:
+    //    claude says a line -> same line heard back via room mic (`spoken: true`) stays ambient & sends 0 hush;
+    //    real addressed speech sends bare `{type:"hush"}` with zero host abort RPCs and does NOT append duplicate notices to later unrelated tools.
     const mf0 = mediaFrames.length;
     const sayTurnId = nextId++;
-    rpc({ jsonrpc: "2.0", id: sayTurnId, method: "tools/call", params: { name: "say", arguments: { text: "This long answer is still airing after my turn ended." } } });
+    const ownLine = "This long answer is still airing after my turn ended.";
+    rpc({ jsonrpc: "2.0", id: sayTurnId, method: "tools/call", params: { name: "say", arguments: { text: ownLine } } });
     await until("claude say tool finished (turn over)", () => responses.has(sayTurnId), { ms: 5000 });
-    const spkFrame = await until("media bridge received speak frame with utt", () => mediaFrames.slice(mf0).find((f) => f.type === "speak" && Number.isInteger(f.utt)), { ms: 4000 });
-    mediaWs.send(JSON.stringify({ type: "progress", utt: spkFrame.utt, heard: "This long answer" }));
+    const spkFrame = await until("media bridge received speak frame", () => mediaFrames.slice(mf0).find((f) => f.type === "speak" && f.text === ownLine), { ms: 4000 });
 
-    // Cough does NOT trigger hush or interruption notice (checked synchronously on same host socket)
     const hushBefore = mediaFrames.filter((f) => f.type === "hush").length;
-    const incCough = incoming.length;
-    wSay("*cough*");
-    await until("claude saw cough text", () => incoming.slice(incCough).some((m) => m.content?.[0]?.text?.includes("*cough*")), { ms: 4000 });
-    const coughInterrupted = incoming.slice(incCough).some((m) => m.metadata?.interrupted === true);
-    const hushAfterCough = mediaFrames.filter((f) => f.type === "hush").length;
-
-    // Spoken/STT self-echo text does NOT trigger hush or interruption notice
     const incEcho = incoming.length;
-    wSay("This long answer is still airing after my turn ended.", { spoken: true, utt: 99 });
-    await until("claude saw echoed text", () => incoming.slice(incEcho).some((m) => m.content?.[0]?.text?.includes("still airing after my turn ended")), { ms: 4000 });
-    const echoInterrupted = incoming.slice(incEcho).some((m) => m.metadata?.interrupted === true);
+    wSay(ownLine, { spoken: true, utt: 99 });
+    const echoHit = await until("claude saw room-mic echoed line", () => incoming.slice(incEcho).find((m) => m.content?.[0]?.text?.includes("still airing after my turn ended")), { ms: 4000 });
     const hushAfterEcho = mediaFrames.filter((f) => f.type === "hush").length;
 
-    // Now watcher talks at claude -> door sends hush {utt, flush: true}, aborts caption, delivers interruption notice, attaches to next tools/call, and sends ZERO host abort RPCs
-    const capFrom = all.length, incInt = incoming.length, methodsBefore = hostMethods.length;
+    const incInt = incoming.length, methodsBefore = hostMethods.length;
     wSay("Hold on a second!");
-    const hushFrame = await until("media bridge received hush", () => mediaFrames.slice(mf0).find((f) => f.type === "hush" && f.utt === spkFrame.utt && f.flush === true), { ms: 4000 });
-    const abortCap = await until("world received aborted caption for utt", () => all.slice(capFrom).find((m) => m.type === "caption" && m.id === "claude" && m.utt === spkFrame.utt && m.state === "aborted" && m.text === ""), { ms: 4000 });
-    const intNotice = await until("channel received interrupted notice", () => incoming.slice(incInt).find((m) => m.metadata?.interrupted === true), { ms: 4000 });
+    const hushFrame = await until("media bridge received bare hush", () => mediaFrames.slice(mf0).find((f) => f.type === "hush"), { ms: 4000 });
     const lookId = nextId++;
     rpc({ jsonrpc: "2.0", id: lookId, method: "tools/call", params: { name: "look", arguments: {} } });
     const lookRes = await until("next tools/call answered", () => responses.get(lookId), { ms: 5000 });
@@ -583,12 +572,11 @@ try {
 
     mediaWs.close();
     host2.close();
-    check("voice-floor AU1 live: cough & self-echo never hush; addressed talk-at sends hush+flush, aborts bubble, notifies channel, attaches notice to next tool result, and sends zero host abort RPCs",
-      !!spkFrame && !coughInterrupted && !echoInterrupted && hushAfterCough === hushBefore && hushAfterEcho === hushBefore
-      && !!hushFrame && !!abortCap && !!intNotice && hostAbortRpcs.length === 0
-      && intNotice.content?.[0]?.text?.includes("you were interrupted after: 'This long answer'")
-      && lookTexts.includes("you were interrupted after: 'This long answer'"),
-      JSON.stringify({ spkFrame, coughInterrupted, echoInterrupted, hushBefore, hushAfterCough, hushAfterEcho, hushFrame, abortCap, intNotice, hostAbortRpcs, hasToolNotice: lookTexts.includes("you were interrupted after:") }));
+    check("room-mic self-echo stays ambient with zero hush; addressed talk-at sends bare {type:'hush'} with zero host abort RPCs and no duplicate notice on unrelated tools",
+      !!spkFrame && !!echoHit && !echoHit.tags?.includes("chat:addressed") && hushAfterEcho === hushBefore
+      && !!hushFrame && Object.keys(hushFrame).length === 1 && hostAbortRpcs.length === 0
+      && !lookTexts.includes("you were interrupted"),
+      JSON.stringify({ spkFrame, echoHit, hushBefore, hushAfterEcho, hushFrame, hostAbortRpcs }));
   }
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up

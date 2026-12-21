@@ -19,7 +19,7 @@ import { readOut, openAction } from "../shared/a11y.js";
 import { quoted } from "../shared/text.js";
 import { lightOf } from "../shared/components.js";
 import { describeCaptions } from "../shared/captions.js";
-import type { BodyPose, RecentOwnSay } from "./addressee.ts";
+import { judgeAddressee, type BodyPose, type RecentOwnSay } from "./addressee.ts";
 import { describeStructure, describeHere, localizePoint } from "../shared/structure.js";
 import { INSTANCES, describeInstances } from "../shared/instances.js";
 import { type Effective } from "./effective.ts";
@@ -309,8 +309,8 @@ export class AgentSenses {
         const bp = this.bodyPoseOf(oid, person.pose, isAgent);
         if (bp) others.push(bp);
       }
-      const spoken = args.spoken === true || /^🎙/.test(String(args.text ?? ""));
-      const decision = this.a.addresseeJudge({
+      const spoken = args.spoken === true;
+      const decision = judgeAddressee({
         speakerId: String(actor ?? ""),
         speaker,
         self: selfPose,

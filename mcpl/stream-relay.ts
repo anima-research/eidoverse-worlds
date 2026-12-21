@@ -22,6 +22,8 @@
  *   and `markCommitted` / `isCommitted` ensures duplicate calls commit once.
  */
 
+import { graphemeList } from "../shared/text.js";
+
 export type CaptionState = "streaming" | "aborted";
 
 /** What the relay signals through: the body the host's stream belongs to. */
@@ -48,9 +50,25 @@ export interface ToolInputAbortParams {
 export const STREAM_CADENCE_MS = 120;
 /** Mid-stream silence watchdog (before `last: true`): abandoned stream closes cleanly as `aborted`. */
 export const STREAM_OVERDUE_MS = 15_000;
+/** Watchdog for `awaiting` entries whose paired `tools/call` never arrives, so stale streams never report fake interruptions. */
+export const STREAM_AWAIT_OVERDUE_MS = 30_000;
 /** Matches server `LIMITS.CAPTION_LEN` (surrogate-safe cut). */
 export const STREAM_MAX_CHARS = 500;
 const MAX_ENTRIES = 64;
+const MAX_NOTICE_CHARS = 180;
+
+/** Quote listener-heard text safely on grapheme boundaries, keeping the tail on long lines. */
+export function quoteHeard(text: string): string {
+  const clean = String(text ?? "")
+    .replace(/[\x00-\x1f\x7f\u2028\u2029]+/g, " ")
+    .replace(/'/g, "\u2019")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return "(before anything aired)";
+  const gs = graphemeList(clean);
+  if (gs.length <= MAX_NOTICE_CHARS) return clean;
+  return `…${gs.slice(-(MAX_NOTICE_CHARS - 1)).join("").trimStart()}`;
+}
 
 /** The newest `max` chars, never starting inside a surrogate pair; when clipped mid-text,
  *  advances past a partial leading word (if whitespace appears within 40 chars) so wrapped lines stay calm. */
@@ -96,6 +114,7 @@ export class StreamRelay {
     private readonly overdueMs = STREAM_OVERDUE_MS,
     private readonly maxChars = STREAM_MAX_CHARS,
     private readonly now: () => number = () => performance.now(),
+    private readonly awaitOverdueMs = STREAM_AWAIT_OVERDUE_MS,
   ) {}
 
   private clearTimers(e: StreamEntry): void {
@@ -203,6 +222,10 @@ export class StreamRelay {
       this.clearTimers(e);
       if (this.current === e) this.current = null;
       e.phase = "awaiting";
+      e.overdueTimer = setTimeout(() => {
+        e.overdueTimer = null;
+        if (e.phase === "awaiting") this.close(e, true);
+      }, this.awaitOverdueMs);
     } else if (e.text) {
       this.armOverdue(e);
     }

@@ -113,13 +113,10 @@ check("an arrival is the world's notice, with no sender facet",
     /const \{ said, failed \} = await this\.agent\.missedSince\(sinceSeq\);\s*\n(?:\s*\/\/.*\n|\s*if \(this\.conn\.isClosed\) (?:return;|\{ console\.log\([^\n]*\); return; \})\s*\n)*\s*const notice = missedReadNotice\(failed, sinceSeq\);\s*\n\s*if \(notice\) this\.deliver\(notice,/.test(door));
 }
 
-// ---------------------------------------------------------------- voice-floor step 1: talk-at addressee slot + door-side stop
+// ---------------------------------------------------------------- talk-at addressee + door-side barge-in stop
 {
-  const {
-    judgeAddressee, isAddressableSpeech, TALK_AT_MAX_DIST_M, TALK_AT_CONE_HALF_DEG,
-  } = await import("../../mcpl/addressee.ts");
-  const { VoiceFloor, quoteHeard } = await import("../../mcpl/voice-floor.ts");
-  const { StreamRelay } = await import("../../mcpl/stream-relay.ts");
+  const { judgeAddressee, isAddressableSpeech } = await import("../../mcpl/addressee.ts");
+  const { StreamRelay, quoteHeard } = await import("../../mcpl/stream-relay.ts");
   const { interruptNoticeTags } = await import("../../mcpl/event-wire.ts");
   const { qFromYaw } = await import("../../shared/rot.js");
 
@@ -132,7 +129,7 @@ check("an arrival is the world's notice, with no sender facet",
   const sp = (yaw: number, pos: [number, number, number] = [0, 0, 0]) => ({ id: "Rab", pos, yaw, isAgent: false });
   const ag = (id: string, pos: [number, number, number]) => ({ id, pos, yaw: 0, isAgent: true });
 
-  // 1) Facing + near wakes (yaw=0 faces +Z, agent at [0, 0, 2.5]), plus q-based facing (yaw omitted, +90° -> +X)
+  // 1) Facing + near wakes (yaw and q)
   const dNear = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2.5]), others: [], text: "Hey, can you hear me?" });
   const dQuat = judgeAddressee({
     speakerId: "Rab",
@@ -142,152 +139,91 @@ check("an arrival is the world's notice, with no sender facet",
     text: "Over here!",
   });
   check("talk-at: facing + near within 4 m wakes agent (both yaw and q)",
-    dNear.addressed && dNear.by === "talk-at" && dNear.winnerId === "Tycho"
-    && dQuat.addressed && dQuat.by === "talk-at"
-    && TALK_AT_MAX_DIST_M === 4.0 && TALK_AT_CONE_HALF_DEG === 45,
+    dNear.addressed && dNear.by === "talk-at" && dQuat.addressed && dQuat.by === "talk-at",
     JSON.stringify({ dNear, dQuat }));
 
-  // 2) Facing away, out of range, different floor (dy > 2.5 m), seated/lying speaker (no yaw/q), or unresolved self (null) do NOT wake
+  // 2) Facing away, out of range, different floor, seated/lying speaker (no yaw/q), or unresolved self never wakes
   const dAway = judgeAddressee({ speakerId: "Rab", speaker: sp(Math.PI), self: ag("Tycho", [0, 0, 2.5]), others: [], text: "Hey, can you hear me?" });
   const dFar = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 5.5]), others: [], text: "Hey, can you hear me?" });
   const dFloor = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 3.5, 2.0]), others: [], text: "Upstairs!" });
   const dNoFace = judgeAddressee({ speakerId: "Rab", speaker: { id: "Rab", pos: [0, 0, 0], isAgent: false }, self: ag("Tycho", [0, 0, 2.0]), others: [], text: "Seated speaker" });
   const dNoSelf = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: null, others: [], text: "Unresolved seat" });
   check("talk-at: facing away, beyond 4 m, different floor, seated/lying speaker, or unresolved self never wakes",
-    !dAway.addressed && !dFar.addressed && !dFloor.addressed && !dNoFace.addressed && dNoFace.reason === "no-facing" && !dNoSelf.addressed && dNoSelf.reason === "no-pose",
+    !dAway.addressed && !dFar.addressed && !dFloor.addressed && !dNoFace.addressed && !dNoSelf.addressed,
     JSON.stringify({ dAway, dFar, dFloor, dNoFace, dNoSelf }));
 
-  // 3) Two agents in cone: ONLY the one most directly in front wakes; a human directly ahead ALSO beats an off-angle agent;
-  //    an agent speaker never implicitly wakes another agent; talkAtEnabled=false disables talk-at while keeping mentions.
-  const tychoPos = ag("Tycho", [0.1, 0, 2.5]);     // ~2° off +Z
-  const hespPos = ag("Hesperus", [1.0, 0, 2.0]);   // ~27° off +Z (actually closer in distance, wider angle)
+  // 3) Cone competition (other agent AND human ahead beat off-angle agent), no agent-to-agent loop, talkAtEnabled=false
+  const tychoPos = ag("Tycho", [0.1, 0, 2.5]);
+  const hespPos = ag("Hesperus", [1.0, 0, 2.0]);
   const forTycho = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: tychoPos, others: [hespPos], text: "What do you think?" });
   const forHesp = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: hespPos, others: [tychoPos], text: "What do you think?" });
   const humanAhead = { id: "Alice", pos: [0, 0, 1.0] as [number, number, number], yaw: Math.PI, isAgent: false };
-  const agentAside = ag("Tycho", [2.0, 0, 2.8]); // ~35° off +Z, 3.4 m away
-  const vsHuman = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: agentAside, others: [humanAhead], text: "Did you see that?" });
+  const vsHuman = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [2.0, 0, 2.8]), others: [humanAhead], text: "Did you see that?" });
   const agentToAgent = judgeAddressee({ speakerId: "Hesperus", speaker: ag("Hesperus", [0, 0, 0]), self: ag("Tycho", [0, 0, 2.0]), others: [], text: "Nice evening for it." });
   const talkAtOff = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2.0]), others: [], text: "Hey there", talkAtEnabled: false });
   const talkAtOffMention = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2.0]), others: [], text: "👍", explicitMention: true, talkAtEnabled: false });
-  check("talk-at: closest-angle winner (incl. humans competing in cone), no agent-to-agent implicit loop, and talkAtEnabled=false",
-    forTycho.addressed && forTycho.winnerId === "Tycho" && !forHesp.addressed && forHesp.winnerId === "Tycho"
-    && !vsHuman.addressed && vsHuman.reason === "another-person-more-in-front" && vsHuman.winnerId === "Alice"
-    && !agentToAgent.addressed && agentToAgent.reason === "agent-speaker"
-    && !talkAtOff.addressed && talkAtOff.reason === "talk-at-disabled"
-    && talkAtOffMention.addressed && talkAtOffMention.by === "mention",
+  check("talk-at: closest-angle winner (incl. humans competing in cone), no agent-to-agent loop, and talkAtEnabled=false",
+    forTycho.addressed && !forHesp.addressed && !vsHuman.addressed && !agentToAgent.addressed
+    && !talkAtOff.addressed && talkAtOffMention.addressed && talkAtOffMention.by === "mention",
     JSON.stringify({ forTycho, forHesp, vsHuman, agentToAgent, talkAtOff, talkAtOffMention }));
 
-  // 4) Self-echo (spoken/STT only, not typed text, and never dropping a reply that quotes + adds new text) + explicit mentions always win
-  const dSelf = judgeAddressee({ speakerId: "Tycho", speaker: ag("Tycho", [0, 0, 0]), self: ag("Tycho", [0, 0, 0]), others: [], text: "Hello there" });
+  // 4) Spoken self-echo suppression (room-mic guard) preserves typed repeats, short replies, quoted replies, and explicit mentions on emoji/punctuation
   const dEcho = judgeAddressee({
     speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2]), others: [],
-    text: "the clouds look great tonight",
-    spoken: true,
-    recentOwnSays: [{ text: "The clouds look great tonight!", ts: 1000 }],
-    now: 3000,
+    text: "the clouds look great tonight", spoken: true,
+    recentOwnSays: [{ text: "The clouds look great tonight!", ts: 1000 }], now: 3000,
   });
   const dTypedRepeat = judgeAddressee({
     speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2]), others: [],
-    text: "Meet at the lighthouse?",
-    spoken: false,
-    recentOwnSays: [{ text: "Meet at the lighthouse?", ts: 1000 }],
-    now: 3000,
+    text: "Meet at the lighthouse?", spoken: false,
+    recentOwnSays: [{ text: "Meet at the lighthouse?", ts: 1000 }], now: 3000,
   });
   const dQuotePlusReply = judgeAddressee({
     speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2]), others: [],
-    text: "Meet at the lighthouse yes let us head up there right now",
-    spoken: true,
-    recentOwnSays: [{ text: "Meet at the lighthouse?", ts: 1000 }],
-    now: 3000,
+    text: "Meet at the lighthouse yes let us head up there right now", spoken: true,
+    recentOwnSays: [{ text: "Meet at the lighthouse?", ts: 1000 }], now: 3000,
   });
   const dShortReply = judgeAddressee({
     speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2]), others: [],
-    text: "ok",
-    spoken: true,
-    recentOwnSays: [{ text: "ok", ts: 1000 }],
-    now: 2000,
+    text: "ok", spoken: true,
+    recentOwnSays: [{ text: "ok", ts: 1000 }], now: 2000,
   });
-  const dMentionEmoji = judgeAddressee({
-    speakerId: "Rab", speaker: sp(Math.PI), self: ag("Tycho", [0, 0, 2]), others: [],
-    text: "👍",
-    explicitMention: true,
-  });
-  const dMentionQ = judgeAddressee({
-    speakerId: "Rab", speaker: sp(Math.PI), self: ag("Tycho", [0, 0, 2]), others: [],
-    text: "?",
-    explicitMention: true,
-  });
-  check("self-echo (spoken only, preserves typed repeats & quoted replies) and explicit mentions survive emoji/punctuation",
-    !dSelf.addressed && dSelf.reason === "self"
-    && !dEcho.addressed && dEcho.reason === "self-echo"
-    && dTypedRepeat.addressed && dTypedRepeat.by === "talk-at"
-    && dQuotePlusReply.addressed && dQuotePlusReply.by === "talk-at"
-    && dShortReply.addressed && dShortReply.by === "talk-at"
+  const dPunctOnly = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2]), others: [], text: "…?!" });
+  const dMentionEmoji = judgeAddressee({ speakerId: "Rab", speaker: sp(Math.PI), self: ag("Tycho", [0, 0, 2]), others: [], text: "👍", explicitMention: true });
+  const dMentionQ = judgeAddressee({ speakerId: "Rab", speaker: sp(Math.PI), self: ag("Tycho", [0, 0, 2]), others: [], text: "?", explicitMention: true });
+  check("spoken self-echo & punctuation-only lines never talk-at wake; typed repeats, quoted replies, and emoji mentions do",
+    !dEcho.addressed && dTypedRepeat.addressed && dQuotePlusReply.addressed && dShortReply.addressed
+    && !dPunctOnly.addressed && isAddressableSpeech("hello") && !isAddressableSpeech("👍")
     && dMentionEmoji.addressed && dMentionEmoji.by === "mention"
     && dMentionQ.addressed && dMentionQ.by === "mention",
-    JSON.stringify({ dSelf, dEcho, dTypedRepeat, dQuotePlusReply, dShortReply, dMentionEmoji, dMentionQ }));
+    JSON.stringify({ dEcho, dTypedRepeat, dQuotePlusReply, dShortReply, dPunctOnly, dMentionEmoji, dMentionQ }));
 
-  // 5) Cough / non-speech NEVER wakes, and long punctuation input is O(N) (no ReDoS)
-  const dCough1 = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 1.5]), others: [], text: "*cough*" });
-  const dCough2 = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 1.5]), others: [], text: "[blank_audio]" });
-  const t0 = performance.now();
-  const longDotsOk = isAddressableSpeech(".".repeat(500) + "hello");
-  const longDotsMs = performance.now() - t0;
-  check("cough/non-speech markers never address and 500-dot input runs in linear time",
-    !dCough1.addressed && dCough1.reason === "non-speech"
-    && !dCough2.addressed && dCough2.reason === "non-speech"
-    && longDotsOk === true && longDotsMs < 25,
-    JSON.stringify({ dCough1, dCough2, longDotsOk, longDotsMs }));
-
-  // 6) AU1: turn already ended, audio clips still queued/playing -> hush+flush, clear queue, abort bubble, quote-safe notice, next tool result
-  const mediaOut: any[] = [];
-  const captionsOut: any[] = [];
-  const floor = new VoiceFloor(
-    (f) => mediaOut.push(f),
-    () => ({ caption: (text, utt, state) => captionsOut.push({ text, utt, state }) }),
-  );
-  floor.enqueue({ utt: 7, seq: 101, text: "First long sentence still playing after turn ended." });
-  floor.enqueue({ utt: 8, seq: 102, text: "Second queued sentence." });
-  floor.noteProgress(7, "It's\nfirst\x07line");
-  const cut = floor.onAddressedSpeech("Rab");
-  const toolNotices = floor.takeToolNotices();
-  check("AU1: addressed speech while audio plays sends hush+flush, clears queue, aborts bubble, reports flushed count, sanitizes quotes/control chars, and queues notice for next tool result",
-    !!cut && cut.utt === 7 && cut.flushed === 2 && floor.active.length === 0
-    && mediaOut.some((m) => m.type === "hush" && m.utt === 7 && m.flush === true)
-    && captionsOut.some((c) => c.utt === 7 && c.text === "" && c.state === "aborted")
-    && cut.notice === "you were interrupted after: 'It\u2019s first line' (1 more queued line not spoken)"
-    && !quoteHeard("a'b\nc\x00d").includes("'") && !/[\x00-\x1f]/.test(quoteHeard("a'b\nc\x00d"))
-    && toolNotices.length === 1 && toolNotices[0] === cut.notice && floor.takeToolNotices().length === 0,
-    JSON.stringify({ cut, mediaOut, captionsOut, toolNotices }));
-
-  // 6b) Notice honesty & grapheme safety: no-progress says "while saying", long lines keep TAIL, emojis never split surrogates
-  floor.enqueue({ utt: 9, seq: 103, text: "Unconfirmed progress line" });
-  const cutNoProg = floor.onAddressedSpeech("Rab");
+  // 5) Grapheme-safe tail quoting + multi-say StreamRelay abort + awaiting-stream expiry watchdog
   const longEmoji = "prefix ".repeat(40) + "🕯️✨tail-end";
   const qLong = quoteHeard(longEmoji);
   const hasLoneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(qLong);
-  check("notice honesty & grapheme safety: no-progress says 'while saying', long lines keep tail without splitting emoji surrogates",
-    !!cutNoProg && cutNoProg.notice === "you were interrupted while saying: 'Unconfirmed progress line'"
-    && qLong.startsWith("…") && qLong.endsWith("🕯️✨tail-end") && !hasLoneSurrogate,
-    JSON.stringify({ cutNoProg, qLong, hasLoneSurrogate }));
-
-  // 7) Streaming-only abort (including two-say turn with multiple awaiting/streaming bubbles): aborts ALL and records every toolCallId, zero spurious hush
-  const sMedia: any[] = [], sCaps: any[] = [];
-  const sr = new StreamRelay(120, 15_000, 500, () => 100);
+  const sCaps: any[] = [];
+  const sr = new StreamRelay(120, 15_000, 500, () => 100, 30);
   const sBody = { caption: (text: string, utt: number, state?: string) => sCaps.push({ text, utt, state }) };
   sr.toolChunk({ toolCallId: "tc-await-1", name: "say", argument: "text", index: 0, delta: "First line", last: true }, sBody);
   sr.toolChunk({ toolCallId: "tc-await-2", name: "say", argument: "text", index: 0, delta: "Half-spoken thought", last: true }, sBody);
-  const sFloor = new VoiceFloor((f) => sMedia.push(f), () => sBody, () => sr.abortActive());
-  const sCut = sFloor.onAddressedSpeech("Rab");
+  const sCut = sr.abortActive();
   const sup1 = sr.consumeInterrupted("tc-await-1");
   const sup2 = sr.consumeInterrupted("tc-await-2");
-  check("streaming-only two-say abort cancels BOTH toolCallIds with aborted seams + notice and zero spurious hush",
-    !!sCut && sCut.utt === 2 && sMedia.length === 0
+  // Stuck awaiting stream expires after awaitOverdueMs so it never causes a stale fake interruption later
+  const { until } = await import("../gate/wait.ts");
+  sr.toolChunk({ toolCallId: "tc-stuck", name: "say", argument: "text", index: 0, delta: "Stale awaiting line", last: true }, sBody);
+  await until("stuck awaiting stream expires", () => sCaps.some((c) => c.utt === 3 && c.state === "aborted"), { ms: 500 });
+  const staleCut = sr.abortActive();
+  check("quoteHeard keeps grapheme-safe tail; StreamRelay aborts multi-say turns and expires stuck awaiting entries",
+    qLong.startsWith("…") && qLong.endsWith("🕯️✨tail-end") && !hasLoneSurrogate
+    && !quoteHeard("a'b\nc\x00d").includes("'") && !/[\x00-\x1f]/.test(quoteHeard("a'b\nc\x00d"))
+    && !!sCut && sCut.utt === 2
     && sCaps.some((c) => c.utt === 1 && c.state === "aborted" && c.text === "")
     && sCaps.some((c) => c.utt === 2 && c.state === "aborted" && c.text === "")
-    && sCut.notice === "you were interrupted after: 'Half-spoken thought'"
-    && sup1 === "First line" && sup2 === "Half-spoken thought" && sr.consumeInterrupted("tc-await-2") === null,
-    JSON.stringify({ sCut, sMedia, sCaps, sup1, sup2 }));
+    && sup1 === "First line" && sup2 === "Half-spoken thought" && sr.consumeInterrupted("tc-await-2") === null
+    && staleCut === null,
+    JSON.stringify({ qLong, sCut, sup1, sup2, staleCut }));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

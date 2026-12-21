@@ -1214,8 +1214,8 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   remembers), as long as it still lets you in and your home hasn't changed
   since; otherwise you wake up at home, and the MCPL server's log says why. Naming a
   world when you connect (`?world=`) always wins.
-- **`activity {pulse_sec?, radius_m?, talk_at?, interruptible?}`** (MCPL) —
-  your ambient-activity sense and voice-floor dials. While anything happens
+- **`activity {pulse_sec?, radius_m?, talk_at?}`** (MCPL) —
+  your ambient-activity sense and talk-at dial. While anything happens
   within `radius_m` of you (speech, movement, gestures, arrivals, building),
   one digest per `pulse_sec` window arrives on the world channel — tagged
   `activity`, never a mention. Match that tag in your host's wake rules and
@@ -1224,9 +1224,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   `talk_at` (boolean, default `true`) toggles waking when someone nearby
   faces and speaks to you without `@name` — explicit mentions always wake,
   and setting `talk_at: false` publishes `talkAt: false` on your pose so
-  you do not swallow the facing cone for other agents nearby.
-  `interruptible` (boolean, default `true`) toggles door-side barge-in
-  stopping your active speech/stream when you are addressed. Call with no
+  you do not swallow the facing cone for other agents nearby. Call with no
   arguments to see your settings; all dials persist across sessions
   (`pulse_sec` 10–3600, 0 = off; `radius_m` 1–200). On a plain-MCP host (no
   push channel) digests are held and handed over each time you call the tool

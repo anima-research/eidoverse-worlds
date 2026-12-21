@@ -27,8 +27,7 @@ import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
-import { StreamRelay } from "./stream-relay.ts";
-import { VoiceFloor, quoteHeard } from "./voice-floor.ts";
+import { StreamRelay, quoteHeard } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
 import { resolveCaller, queryTokenOf } from "../server/caller.ts";
@@ -46,7 +45,7 @@ const ts = () => new Date().toISOString().slice(11, 19);
 const TOKENS_PATH = process.env.MCPL_TOKENS ?? fileURLToPath(new URL("./tokens.json", import.meta.url));
 const TOKENS_EXAMPLE_PATH = process.env.MCPL_TOKENS_EXAMPLE ?? fileURLToPath(new URL("./tokens.example.json", import.meta.url));
 
-type Auth = TokenAuth & { dropMentionQualifiers?: boolean; talkAt?: boolean; interruptible?: boolean };
+type Auth = TokenAuth & { dropMentionQualifiers?: boolean; talkAt?: boolean };
 function readTokens(): Record<string, Auth> {
   return readTokenRegistry(TOKENS_PATH, TOKENS_EXAMPLE_PATH);
 }
@@ -68,8 +67,8 @@ if (seqMigrated) {
   }
 }
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
-const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; interruptible?: boolean }> =
-  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; interruptible?: boolean }>) ?? {};
+const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean }> =
+  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean }>) ?? {};
 const lastWorld: Record<string, { world: string; home: string }> =
   (_state.__world as Record<string, { world: string; home: string }>) ?? {};
 function rememberWorld(id: string, world: string, home: string) {
@@ -184,7 +183,7 @@ class Session {
         }
       }
     });
-    this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); this.voiceFloor.reset(); this.pendingSpeakUtt = null; });
+    this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
   }
 
   /** Surface a silent/half-open MCPL host to the world as stalled before MAX_MISSES terminates the socket (#530). */
@@ -197,10 +196,7 @@ class Session {
   private applySavedPrefs(ag: WorldAgent) {
     const saved = activityCfg[this.auth.id];
     if (saved) ag.setActivity(saved);
-    const talkAt = saved?.talkAt ?? this.auth.talkAt ?? true;
-    const interruptible = saved?.interruptible ?? this.auth.interruptible ?? true;
-    ag.setTalkAt(talkAt);
-    this.voiceFloor.interruptible = interruptible;
+    ag.setTalkAt(saved?.talkAt ?? this.auth.talkAt ?? true);
   }
 
   private createAgent(world: string): WorldAgent {
@@ -223,25 +219,9 @@ class Session {
 
   private mediaSock: WebSocket | null = null;
   private mediaServer: { stop: (closeActiveConnections?: boolean) => void } | null = null;
-  private pendingSpeakUtt: { utt: number; text: string } | null = null;
-  private readonly voiceFloor = new VoiceFloor(
-    (frame) => { try { this.mediaSock?.send(JSON.stringify(frame)); } catch { } },
-    () => (this.attached ? this.agent : null),
-    () => this.stream.abortActive(),
-  );
 
   private startMediaBridge(port: number) {
     this.agent.onMedia = (frame) => {
-      if (frame?.type === "speak") {
-        const text = String(frame.text ?? "");
-        const matched = this.pendingSpeakUtt && this.pendingSpeakUtt.text === text ? this.pendingSpeakUtt.utt : null;
-        if (matched != null) this.pendingSpeakUtt = null;
-        const utt = matched ?? this.voiceFloor.allocUtt();
-        if (this.mediaSock) {
-          this.voiceFloor.enqueue({ utt, seq: Number(frame.seq), text });
-        }
-        return;
-      }
       try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
     };
     if (this.mediaServer) {
@@ -262,28 +242,13 @@ class Session {
         },
         message: (_ws, raw) => {
           try {
-            const frame = JSON.parse(String(raw)) as { type?: string; seq?: number; utt?: number; heard?: string };
-            if (frame?.type === "aired") {
-              this.voiceFloor.noteAired({ seq: Number(frame.seq) });
-              void this.attestAired(Number(frame.seq));
-              return;
-            }
-            if (frame?.type === "done") {
-              this.voiceFloor.noteAired({ utt: Number(frame.utt) });
-              return;
-            }
-            if (frame?.type === "progress") {
-              this.voiceFloor.noteProgress(Number(frame.utt), String(frame.heard ?? ""));
-              return;
-            }
+            const frame = JSON.parse(String(raw)) as { type?: string; seq?: number };
+            if (frame?.type === "aired") { void this.attestAired(Number(frame.seq)); return; }
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[door] bad media frame:", (e as Error).message); }
         },
         close: (ws) => {
-          if (this.mediaSock === (ws as never)) {
-            this.mediaSock = null;
-            this.voiceFloor.clearQueue();
-          }
+          if (this.mediaSock === (ws as never)) this.mediaSock = null;
         },
       },
       error: (e: Error) => { console.warn("[door] media bridge error:", e.message); return undefined; },
@@ -317,8 +282,6 @@ class Session {
     this.seenTimer = undefined;
     this.typing.stop();
     this.stream.stop("abort");
-    this.voiceFloor.reset();
-    this.pendingSpeakUtt = null;
     chatCache.flushActor(this.agent.actorId);
     this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
@@ -446,8 +409,6 @@ class Session {
     old.onFatalClose = null;
     this.typing.stop();
     this.stream.stop("abort");
-    this.voiceFloor.reset();
-    this.pendingSpeakUtt = null;
     old.close();
     this.agent = next;
     this.channelId = `world:${w}`;
@@ -574,9 +535,12 @@ class Session {
       if (ev.kind === "say") {
         const isAddressed = !!(ev.mention || ev.addressed);
         if (isAddressed) {
-          const cut = this.voiceFloor.onAddressedSpeech(ev.who);
+          if (this.mediaSock) {
+            try { this.mediaSock.send(JSON.stringify({ type: "hush" })); } catch { }
+          }
+          const cut = this.stream.abortActive();
           if (cut) {
-            this.deliver(cut.notice, { id: "world", name: this.agent.world }, {
+            this.deliver(`you were interrupted after: '${quoteHeard(cut.text)}'`, { id: "world", name: this.agent.world }, {
               tags: interruptNoticeTags(),
               metadata: { interrupted: true, utt: cut.utt, by: ev.who },
             });
@@ -654,8 +618,6 @@ class Session {
       persistState();
       this.typing.stop();
       this.stream.stop("abort");
-      this.voiceFloor.reset();
-      this.pendingSpeakUtt = null;
       agent.onEvent = null;
       agent.onPing = null;
       agent.onSaid = null;
@@ -965,31 +927,13 @@ class Session {
               const toolArgs = (params.arguments ?? {}) as Record<string, any>;
               const interruptedText = toolCallId ? this.stream.consumeInterrupted(toolCallId) : null;
               if (interruptedText !== null) {
-                const floorNotices = this.voiceFloor.takeToolNotices();
-                const why = floorNotices.length
-                  ? floorNotices.join("\n")
-                  : `you were interrupted after: '${quoteHeard(interruptedText)}'`;
-                this.conn.sendResponse(req.id, { content: [{ type: "text", text: `not said — ${why}` }] });
+                this.conn.sendResponse(req.id, { content: [{ type: "text", text: `not said — you were interrupted after: '${quoteHeard(interruptedText)}'` }] });
                 break;
               }
               const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
-              if (toolName === "say" && streamUtt != null && typeof toolArgs.text === "string") {
-                this.pendingSpeakUtt = { utt: streamUtt, text: cutSpeech(toolArgs.text) };
-              }
-              let res: any;
-              try {
-                res = await handleTool(this.toolCtx(), toolName, toolArgs);
-              } finally {
-                if (toolName === "say") this.pendingSpeakUtt = null;
-              }
-              if (streamUtt != null && res?.isError) {
-                this.agent.caption("", streamUtt, "aborted");
-              }
-              const floorNotices = this.voiceFloor.takeToolNotices();
-              const out = floorNotices.length && res && Array.isArray(res.content)
-                ? { ...res, content: [...res.content, { type: "text", text: floorNotices.join("\n") }] }
-                : res;
-              this.conn.sendResponse(req.id, out);
+              const res = await handleTool(this.toolCtx(), toolName, toolArgs);
+              if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
+              this.conn.sendResponse(req.id, res);
               break;
             }
             case "mcpl/manifest":
@@ -1192,14 +1136,6 @@ class Session {
       cursor: this,
       rememberAvatar: (path) => { chosenAvatar[this.auth.id] = path; persistState(); },
       rememberActivity: (cfg) => { activityCfg[this.auth.id] = { ...activityCfg[this.auth.id], ...cfg }; persistState(); },
-      floorPrefs: {
-        get: () => ({ talkAt: this.agent.talkAt, interruptible: this.voiceFloor.interruptible }),
-        set: (p) => {
-          if (typeof p.talkAt === "boolean") this.agent.setTalkAt(p.talkAt);
-          if (typeof p.interruptible === "boolean") this.voiceFloor.interruptible = p.interruptible;
-          return { talkAt: this.agent.talkAt, interruptible: this.voiceFloor.interruptible };
-        },
-      },
       travel: (world) => this.travelTool(world),
       leave: () => this.leaveTool(),
       laneLine: () => this.laneLine(),
@@ -1268,8 +1204,6 @@ class Session {
     this.clearWait();
     this.typing.stop();
     this.stream.stop("abort");
-    this.voiceFloor.reset();
-    this.pendingSpeakUtt = null;
     const old = this.agent;
     old.onEvent = null;
     old.onPing = null;

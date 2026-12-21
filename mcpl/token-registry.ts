@@ -11,8 +11,6 @@ export type TokenAuth = {
   create?: boolean;
   /** Operator default for talk-at facing wake (`false` disables implicit facing wake; agent can override via `activity`). */
   talkAt?: boolean;
-  /** Operator default for door-side barge-in interruption (`false` disables; agent can override via `activity`). */
-  interruptible?: boolean;
 };
 
 type Log = Pick<Console, "error" | "warn">;
@@ -79,7 +77,6 @@ export function readTokenRegistry(tokensPath: string, examplePath: string, log: 
         : undefined,
       create: typeof auth.create === "boolean" ? auth.create : undefined,
       talkAt: typeof auth.talkAt === "boolean" ? auth.talkAt : undefined,
-      interruptible: typeof auth.interruptible === "boolean" ? auth.interruptible : undefined,
     };
   }
   return accepted;
