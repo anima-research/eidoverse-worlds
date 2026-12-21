@@ -93,6 +93,7 @@ export class AgentAudioPipe {
   private backoffMs = 1000;
 
   private clearGen = 0;
+  private activeEncodeGen: number | null = null;
   private pendingSay: { seq: number; text: string } | null = null;
   private pendingAttestCount = 0;
   private attestedSeqs = new Set<number>();
@@ -345,15 +346,21 @@ export class AgentAudioPipe {
 
   private ensureEncoder(): OpusEncoder {
     if (!this.encoder) {
-      this.encoder = this.cfg.createEncoder
-        ? this.cfg.createEncoder((rtp) => this.pacer.enqueue(rtp))
-        : new FfmpegOpusEncoder((rtp) => this.pacer.enqueue(rtp), {
+      let enc!: OpusEncoder;
+      const onRtp = (rtp: RtpPacket) => {
+        if (this.closed || this.encoder !== enc || this.activeEncodeGen !== this.clearGen) return;
+        this.pacer.enqueue(rtp);
+      };
+      enc = this.cfg.createEncoder
+        ? this.cfg.createEncoder(onRtp)
+        : new FfmpegOpusEncoder(onRtp, {
             ffmpegBin: this.cfg.ffmpegBin,
             inRate: this.cfg.inRate,
             inChannels: this.cfg.inChannels,
             bitrateKbps: this.cfg.bitrateKbps,
             onError: (m) => this.log(`enc: ${m}`),
           });
+      this.encoder = enc;
     }
     return this.encoder;
   }
@@ -365,10 +372,15 @@ export class AgentAudioPipe {
     const boundSay = sayRef !== undefined ? sayRef : this.consumePendingSay();
     const bytesPerFrame = Math.max(2, Math.round((this.cfg.inRate * this.cfg.inChannels * 2) / 50));
     const expectedFrames = Math.max(1, Math.floor(pcm.byteLength / bytesPerFrame));
-    const enc = this.ensureEncoder();
     const run = this.encodeChain.then(async () => {
       if (this.closed || this.clearGen !== myClearGen) return;
-      await enc.encodeAndDrain(pcm, expectedFrames, Math.max(2000, expectedFrames * 30));
+      const enc = this.ensureEncoder();
+      this.activeEncodeGen = myClearGen;
+      try {
+        await enc.encodeAndDrain(pcm, expectedFrames, Math.max(2000, expectedFrames * 30));
+      } finally {
+        if (this.activeEncodeGen === myClearGen) this.activeEncodeGen = null;
+      }
       if (this.closed || this.clearGen !== myClearGen) return;
       if (boundSay) this.scheduleAttest(boundSay, myClearGen);
     });
@@ -404,10 +416,15 @@ export class AgentAudioPipe {
     });
   }
 
-  /** Immediate barge-in flush: drops every queued packet, cancels all pending marks, and ensures no cleared utterance attests. */
+  /** Immediate barge-in flush: drops every queued packet, retires any in-flight encoder so stale frames cannot
+   *  refill the pacer, cancels all pending marks, and ensures no cleared utterance attests. */
   clear(): number {
     this.clearGen++;
+    this.activeEncodeGen = null;
     this.pendingSay = null;
+    const oldEnc = this.encoder;
+    this.encoder = null;
+    try { oldEnc?.close(); } catch {}
     const dropped = this.pacer.clear();
     this.pendingAttestCount = 0;
     return dropped;

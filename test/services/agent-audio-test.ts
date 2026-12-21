@@ -108,6 +108,40 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     dropped === 2 && !marks.some((m) => m.label === "utt-aborted"),
     JSON.stringify({ dropped, marks }));
   pacer.close();
+
+  // Mid-encode clear() race (Weft R2): late frames emitted by an in-flight encoder after clear() must NEVER refill the pacer.
+  {
+    let releaseSecondHalf!: () => void;
+    let firstHalfEmitted!: () => void;
+    const firstHalfReady = new Promise<void>((res) => { firstHalfEmitted = res; });
+    const gate = new Promise<void>((res) => { releaseSecondHalf = res; });
+    let closedCount = 0;
+    let seq = 100;
+    const racePipe = new AgentAudioPipe({
+      worldUrl: "ws://127.0.0.1:0/ws", world: "commons", id: "race-bot",
+      createEncoder: (onRtp) => ({
+        async encodeAndDrain() {
+          for (let i = 0; i < 5; i++) onRtp(mkRtp(seq++, seq * OPUS_FRAME_SAMPLES));
+          firstHalfEmitted();
+          await gate;
+          // Simulate ffmpeg still flushing 40 stale frames after clear() landed mid-encode
+          for (let i = 0; i < 40; i++) onRtp(mkRtp(seq++, seq * OPUS_FRAME_SAMPLES));
+        },
+        close() { closedCount++; },
+      }),
+      log: () => {},
+    });
+    const feedDone = racePipe.feedPcm(new Uint8Array(48000 * 2));
+    await firstHalfReady;
+    const preCleared = racePipe.clear();
+    releaseSecondHalf();
+    await feedDone;
+    const postQueued = racePipe.status().queuedMs;
+    racePipe.close();
+    check("mid-encode clear() retires in-flight encoder and drops late frames instead of refilling pacer",
+      preCleared >= 4 && closedCount === 1 && postQueued === 0,
+      JSON.stringify({ preCleared, closedCount, postQueued }));
+  }
 }
 
 // ---- 2. Live world server + in-process SFU end-to-end proof ----
