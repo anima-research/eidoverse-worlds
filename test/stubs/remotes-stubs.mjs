@@ -12,7 +12,7 @@ export const bus = {
   emit(t, p) { for (const f of [...(handlers.get(t) ?? [])]) f(p); },
 };
 export const CONFIG = { name: 'tester', world: 'testworld', params: new URLSearchParams() };
-export const camera = { position: new THREE_REAL.Vector3(0, 1.6, 0) };
+export const camera = { position: new THREE_REAL.Vector3(0, 1.6, 0), getWorldPosition(out) { return out.copy(this.position); } };
 export const scene = { add() {}, remove() {} };
 export const renderer = {};
 export const canvas = { addEventListener() {} };
@@ -79,14 +79,29 @@ export const pendingLoads = [];
 export let holdLoads = false;
 export const setHoldLoads = (v) => { holdLoads = v; };
 
-const fakeAvatar = () => ({
-  root: { position: Object.assign(new THREE_REAL.Vector3(), { set() {}, copy() {} }), rotation: { y: 0 } },
-  dispose() { disposeCount++; },
-  transientResets: 0,
-  resetTransients() { this.transientResets++; },   // the generation-end seam (#97)
-  setTyping() {}, playAnimation() {}, setClip() {}, setPose() {}, clearPose() {},
-  setLimp() {}, playOnce() {}, setGazeTarget() {}, update() {},
-});
+const _stubUp = new THREE_REAL.Vector3(0, 1, 0);
+const fakeAvatar = () => {
+  const quat = new THREE_REAL.Quaternion();
+  return {
+    root: {
+      position: new THREE_REAL.Vector3(),
+      quaternion: quat,
+      rotation: { y: 0, set(_x, y) { this.y = y; quat.setFromAxisAngle(_stubUp, y); } },
+      visible: true,
+    },
+    vrm: { scene: { visible: true }, humanoid: null },
+    shadow: { visible: true },
+    label: { visible: true },
+    _ghost: { visible: false },
+    _bodyHidden: false,
+    setBodyHidden(h) { this._bodyHidden = !!h; this.vrm.scene.visible = !this._bodyHidden; this.shadow.visible = !this._bodyHidden; this._ghost.visible = this._bodyHidden; },
+    dispose() { disposeCount++; },
+    transientResets: 0,
+    resetTransients() { this.transientResets++; },   // the generation-end seam (#97)
+    setTyping() {}, playAnimation() {}, setClip() {}, setPose() {}, clearPose() {},
+    setLimp() {}, playOnce() {}, setGazeTarget() {}, update() {},
+  };
+};
 
 export const makeCapsuleAvatar = (id) => ({ id, isCapsule: true, root: { position: { set() {}, copy() {} } }, vrm: { scene: {}, humanoid: null }, actions: {}, setClip() {}, setPose() {}, playOnce() {}, update() {}, dispose() {}, hydrateClips() { return Promise.resolve(); } });   // the floor makeAvatar falls to (fixes PR); shaped like the real one's surface
 export const makeAvatar = (id, path) => {

@@ -373,7 +373,8 @@ export async function loadGLB(libPath, { tier = 'full' } = {}) {
   loadsInFlight.set(glbKey, (loadsInFlight.get(glbKey) ?? 0) + 1);
   try {
   if (!glbCache.has(glbKey)) {
-    const key = `glb:${short}`;
+    // Key the tray by cache key, not truncated label, so distinct libs or tiers track separately.
+    const key = `glb:${glbKey}`;
     loadTrack(key, short);
     const p = (async () => {
       const work = beginWork(`glb ${short}`);
