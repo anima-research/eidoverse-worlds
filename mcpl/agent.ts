@@ -59,7 +59,7 @@ import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { worldPose } from "../shared/protocol/simlayer.js";
 import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
-import { fallBackOf, pickSpawnPos, pickBesidePos, belowWorld, FELL } from "../shared/spawn.js";
+import { fallBackOf, pickSpawnPos, pickBesidePos, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
@@ -2576,6 +2576,8 @@ export class WorldAgent {
         const next = pickBesidePos(from, {
           occupied,
           bounds,
+          triggerDist: BODY_SIT_OVERLAP_M,
+          minSep: BODY_SIT_STEP_M,
           isClear: (p: number[]) => {
             if (!collidersReady()) return true;
             const probe = { x: p[0], y: p[1], z: p[2] };

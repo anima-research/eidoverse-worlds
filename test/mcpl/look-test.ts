@@ -269,19 +269,19 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
 }
 
 {
-  // Bodies don't stack on bare agent sit: setPosture("sit") steps >= BODY_SEP_M beside an overlapping person
-  // and stays put when nobody is overlapping.
-  const { BODY_SEP_M } = await import("../../shared/spawn.js");
+  // Bodies don't stack on bare agent sit: setPosture("sit") steps directly away (~0.61 m) only on real overlap
+  // (< CORE_RADIUS_M = 0.30 m), and stays put when sitting beside a friend at 0.5 m (or holding hands at 0.35 m).
+  const { BODY_SIT_STEP_M } = await import("../../shared/spawn.js");
   const a = new WorldAgent({ url: noWorldUrl(), name: "sit-a" });
-  a.people.set("Rab", { id: "Rab", avatar: "a.vrm", agent: false, pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "sit" } });
+  a.people.set("Rab", { id: "Rab", avatar: "a.vrm", agent: false, pose: { p: [0.15, 0, 0], yaw: 0, speed: 0, clip: "sit" } });
   a.setPosture("sit");
-  const sep = Math.hypot(a.pos.x, a.pos.z);
-  check("agent setPosture('sit'): steps >= BODY_SEP_M beside an overlapping person instead of stacking",
-    a.clip === "sit" && sep >= BODY_SEP_M - 1e-6, { pos: a.pos, sep });
+  const gap = Math.hypot(a.pos.x - 0.15, a.pos.z);
+  check("agent setPosture('sit'): steps directly away (~0.60 m) from a core-overlapping person without jumping 1.5 m away",
+    a.clip === "sit" && gap >= BODY_SIT_STEP_M - 1e-3 && gap <= 0.75 && a.pos.x < 0, { pos: a.pos, gap });
   const b = new WorldAgent({ url: noWorldUrl(), name: "sit-b" });
-  b.people.set("Rab", { id: "Rab", avatar: "a.vrm", agent: false, pose: { p: [3, 0, 0], yaw: 0, speed: 0, clip: "sit" } });
+  b.people.set("Rab", { id: "Rab", avatar: "a.vrm", agent: false, pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "sit" } });
   b.setPosture("sit");
-  check("agent setPosture('sit'): stays put when nobody is within BODY_SEP_M",
+  check("agent setPosture('sit'): sitting beside a friend at 0.5 m stays put",
     b.clip === "sit" && b.pos.x === 0 && b.pos.z === 0, b.pos);
 }
 

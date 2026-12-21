@@ -4,7 +4,7 @@ import { bus } from './base.js';
 import { MeshBVH, estimateMemoryInBytes } from 'three-mesh-bvh';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gridAccumulator, decideSupportClass, validTopGrid } from '../../shared/supportclass.js';
-import { BODY_AVOID_R } from '../../shared/spawn.js';
+import { BODY_AVOID_R, BODY_SAME_FLOOR_M } from '../../shared/spawn.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const colliders = new Map();
@@ -691,7 +691,7 @@ export function findSeat(pos, range = 1.2, skip = null, occupied = null) {
     if (!occupied?.length) return false;
     for (const o of occupied) {
       if (!Array.isArray(o) || o.length < 3) continue;
-      if (Math.abs(o[1] - y) < 1.2 && Math.hypot(o[0] - x, o[2] - z) < BODY_AVOID_R) return true;
+      if (Math.abs(o[1] - y) < BODY_SAME_FLOOR_M && Math.hypot(o[0] - x, o[2] - z) < BODY_AVOID_R) return true;
     }
     return false;
   };

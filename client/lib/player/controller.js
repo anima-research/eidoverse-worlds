@@ -32,7 +32,7 @@ import { worldFlightProvider, resolveFlight } from '../../../shared/flightcap.js
 import { FOLD_RELEASED, inspectBody } from '../../../shared/flightbody.js';
 import { applyOwnedWingFold } from '../../../shared/wingpresence.js';
 import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
-import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, steerAroundBodies, belowWorld, FELL } from '../../../shared/spawn.js';
+import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, steerAroundBodies, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from './groundstep.js';
 
@@ -969,6 +969,8 @@ function stepBesideIfCrowded() {
   const next = pickBesidePos(from, {
     occupied,
     bounds: worldBounds(),
+    triggerDist: BODY_SIT_OVERLAP_M,
+    minSep: BODY_SIT_STEP_M,
     isClear: (p) => {
       _besideProbe.set(p[0], p[1], p[2]);
       const g = resolveColliders(_besideProbe, heightAt, cap.r, cap.tall, false);

@@ -185,13 +185,13 @@ console.log('\nbodies don\'t stack: bare sit beside someone + spawn/steer helper
   setRespawnHooks({ occupied: () => [[0, 0, 0]] });
   sitHere();
   const sep = Math.hypot(myState.pos.x, myState.pos.z);
-  check('sitHere: steps >= BODY_SEP_M beside an overlapping body instead of sitting on top of them',
-    getPosture() === 'sit' && sep >= BODY_SEP_M - 1e-6, `sep=${sep.toFixed(2)} pos=${JSON.stringify(myState.pos.toArray())}`);
+  check('sitHere: steps directly away (>= 0.60 m, <= 0.70 m) from a stacked body instead of sitting on top or jumping 1.5 m',
+    getPosture() === 'sit' && sep >= 0.59 && sep <= 0.75, `sep=${sep.toFixed(2)} pos=${JSON.stringify(myState.pos.toArray())}`);
   reset();
   myState.pos.set(0, 0, 0);
-  setRespawnHooks({ occupied: () => [[3, 0, 0]] });
+  setRespawnHooks({ occupied: () => [[0.5, 0, 0]] });
   sitHere();
-  check('sitHere: stays put when nobody is within BODY_SEP_M',
+  check('sitHere: sitting beside a friend at 0.5 m stays put (never pushes friends apart)',
     getPosture() === 'sit' && myState.pos.x === 0 && myState.pos.z === 0, JSON.stringify(myState.pos.toArray()));
   setRespawnHooks({ occupied: () => [] });
 }

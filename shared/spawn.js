@@ -8,8 +8,14 @@ export { KILL_MARGIN };
 
 /** Horizontal clearance radius around one body: core radius + #524 personal-space margin (0.65 m). */
 export const BODY_AVOID_R = +(CORE_RADIUS_M + DEFAULT_SPACE_M).toFixed(2);
-/** Center-to-center spacing when landing beside someone: two core radii + #524 personal-space margin (0.95 m). */
+/** Center-to-center spacing when landing beside someone on spawn/dismount: two core radii + #524 personal-space margin (0.95 m). */
 export const BODY_SEP_M = +(CORE_RADIUS_M * 2 + DEFAULT_SPACE_M).toFixed(2);
+/** Bare-sit overlap trigger: matches walk's close-approach boundary (CORE_RADIUS_M = 0.30 m) so friends sitting close stay put. */
+export const BODY_SIT_OVERLAP_M = CORE_RADIUS_M;
+/** Bare-sit unstack step: two core radii (0.60 m) so shoulders clear without pushing friends 1.5 m away. */
+export const BODY_SIT_STEP_M = +(CORE_RADIUS_M * 2).toFixed(2);
+/** Shared vertical window for treating two bodies as on the same floor (1.8 m). */
+export const BODY_SAME_FLOOR_M = 1.8;
 
 const v3 = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -66,7 +72,7 @@ export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 
   const nearby = [];
   for (const o of occupied ?? []) {
     if (!v3(o)) continue;
-    if (Math.abs(o[1] - base[1]) >= 2.0) continue;
+    if (Math.abs(o[1] - base[1]) >= BODY_SAME_FLOOR_M) continue;
     if (Math.hypot(o[0] - base[0], o[2] - base[2]) <= R + minSep) nearby.push(o);
   }
   const slot = Number.isInteger(arrivingSlot) && arrivingSlot > 0 ? arrivingSlot : 0;
@@ -113,18 +119,35 @@ export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 
   return bestCand ?? base;
 }
 
-/** Step cleanly beside nearby bodies if `origin` overlaps anyone within `minSep` (default `BODY_SEP_M` = 0.95 m),
- *  reusing pickSpawnPos's Vogel golden-angle spiral. Returns `origin` unchanged when already clear. */
-export function pickBesidePos(origin, { occupied = [], bounds = null, minSep = BODY_SEP_M, maxRadius = 2.0, samples = 24, isClear = null } = {}) {
+/** Step cleanly beside nearby bodies if `origin` is closer than `triggerDist` (default `minSep`) to anyone on the same
+ *  floor. First tries the smallest step directly away from the nearest overlapping body to distance `minSep`; falls back
+ *  to pickSpawnPos's Vogel golden-angle spiral if blocked by a wall or third person. Returns `origin` unchanged when clear. */
+export function pickBesidePos(origin, { occupied = [], bounds = null, triggerDist = undefined, minSep = BODY_SEP_M, maxRadius = 2.0, samples = 24, isClear = null } = {}) {
   if (!v3(origin)) return [...DEFAULT_SPAWN.pos];
-  let crowded = false;
+  const trig = Number.isFinite(triggerDist) ? triggerDist : minSep;
+  const sameFloor = [];
+  let nearest = null, nearestD = Infinity;
   for (const o of occupied ?? []) {
     if (!v3(o)) continue;
-    if (Math.abs(o[1] - origin[1]) >= 2.0) continue;
-    if (Math.hypot(o[0] - origin[0], o[2] - origin[2]) < minSep) { crowded = true; break; }
+    if (Math.abs(o[1] - origin[1]) >= BODY_SAME_FLOOR_M) continue;
+    sameFloor.push(o);
+    const d = Math.hypot(origin[0] - o[0], origin[2] - o[2]);
+    if (d < trig && d < nearestD) { nearestD = d; nearest = o; }
   }
-  if (!crowded) return [...origin];
-  return pickSpawnPos({ pos: origin, radius: maxRadius }, { occupied, bounds, minSep, samples, isClear });
+  if (!nearest) return [...origin];
+  // Smallest step directly away from the nearest overlapping body (avoids jumping 1.5 m along an arbitrary spiral angle).
+  const dx = nearestD > 1e-4 ? (origin[0] - nearest[0]) / nearestD : 1;
+  const dz = nearestD > 1e-4 ? (origin[2] - nearest[2]) / nearestD : 0;
+  const targetR = minSep + 0.01;
+  const direct = [r3(nearest[0] + dx * targetR), origin[1], r3(nearest[2] + dz * targetR)];
+  const boxed = !!bounds && v3(bounds.min) && v3(bounds.max);
+  if (Math.hypot(direct[0] - origin[0], direct[2] - origin[2]) <= maxRadius
+    && (!boxed || !outsideWorld(bounds, direct))
+    && (!isClear || isClear(direct))
+    && sameFloor.every((o) => Math.hypot(direct[0] - o[0], direct[2] - o[2]) >= minSep - 1e-3)) {
+    return direct;
+  }
+  return pickSpawnPos({ pos: origin, radius: maxRadius }, { occupied: sameFloor, bounds, minSep, samples, isClear });
 }
 
 /** Smooth tangential detour around nearby bodies on the same floor during straight-line auto-walking (browser click-to-walk).
@@ -136,7 +159,7 @@ export function steerAroundBodies(pos, dirXZ, occupied = [], { radius = BODY_AVO
   const fx = dirXZ[0] / len, fz = dirXZ[1] / len;
   let blocker = null, bestAlong = Infinity;
   for (const o of occupied ?? []) {
-    if (!v3(o) || Math.abs(o[1] - pos[1]) >= 1.8) continue;
+    if (!v3(o) || Math.abs(o[1] - pos[1]) >= BODY_SAME_FLOOR_M) continue;
     const vx = o[0] - pos[0], vz = o[2] - pos[2];
     const along = vx * fx + vz * fz;
     if (along <= 0.05 || along > lookAhead || along >= goalDist - 0.15) continue;

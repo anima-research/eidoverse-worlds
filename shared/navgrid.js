@@ -1,5 +1,5 @@
 import { MOVER } from "./mover.js";
-import { BODY_AVOID_R } from "./spawn.js";
+import { BODY_AVOID_R, BODY_SAME_FLOOR_M } from "./spawn.js";
 import { CORE_RADIUS_M } from "./protocol/consent.js";
 
 export const NAV_CELL = 0.2;
@@ -192,9 +192,12 @@ export function makeNavGrid(raw) {
         ({ x, y, z } = b); r = Number.isFinite(b.r) && b.r > 0 ? b.r : BODY_AVOID_R;
       } else continue;
       // An explicit destination outside a body's physical core (>= CORE_RADIUS_M, e.g. 0.35 m for touch/hug)
-      // intentionally approaches that person; keep avoiding bystanders and core-overlapping targets (< CORE_RADIUS_M).
+      // intentionally approaches that person: shrink their circle to keep their core protected while letting the
+      // walker curve around to the asked side instead of cutting through their middle.
       const gd = Math.hypot(to.x - x, to.z - z);
-      if (Math.abs(ty - y) < 1.8 && gd >= CORE_RADIUS_M && gd < r) continue;
+      if (Math.abs(ty - y) < BODY_SAME_FLOOR_M && gd >= CORE_RADIUS_M && gd < r) {
+        r = Math.max(0.20, Math.min(CORE_RADIUS_M, gd - 0.02));
+      }
       out.push({ x, y, z, r });
     }
     return out.length ? out : null;
@@ -204,7 +207,7 @@ export function makeNavGrid(raw) {
     if (!avoid) return false;
     for (let k = 0; k < avoid.length; k++) {
       const b = avoid[k];
-      if (Math.abs(y - b.y) < 1.8 && Math.hypot(x - b.x, z - b.z) < b.r) return true;
+      if (Math.abs(y - b.y) < BODY_SAME_FLOOR_M && Math.hypot(x - b.x, z - b.z) < b.r) return true;
     }
     return false;
   }
@@ -214,7 +217,7 @@ export function makeNavGrid(raw) {
   function segBlocked(avoid, a, b) {
     if (!avoid) return false;
     const dx = b.x - a.x, dz = b.z - a.z, len2 = dx * dx + dz * dz;
-    const minY = Math.min(a.y, b.y) - 1.8, maxY = Math.max(a.y, b.y) + 1.8;
+    const minY = Math.min(a.y, b.y) - BODY_SAME_FLOOR_M, maxY = Math.max(a.y, b.y) + BODY_SAME_FLOOR_M;
     for (let k = 0; k < avoid.length; k++) {
       const o = avoid[k];
       if (o.y < minY || o.y > maxY) continue;
@@ -226,28 +229,80 @@ export function makeNavGrid(raw) {
     return false;
   }
 
+  /** Fast O(1) local tangent detour when the straight line is free of static colliders and only blocked by dynamic
+   *  body circles — avoids searching a full 100+ m A* box for a single bystander on the line. */
+  function localAvoidDetour(avoid, startP, goalP) {
+    const dx = goalP.x - startP.x, dz = goalP.z - startP.z;
+    const len = Math.hypot(dx, dz);
+    if (!(len > 0.2)) return null;
+    const fx = dx / len, fz = dz / len;
+    const nx = -fz, nz = fx;
+    const minY = Math.min(startP.y, goalP.y) - BODY_SAME_FLOOR_M;
+    const maxY = Math.max(startP.y, goalP.y) + BODY_SAME_FLOOR_M;
+    const blockers = [];
+    for (const o of avoid) {
+      if (o.y < minY || o.y > maxY) continue;
+      if (Math.hypot(startP.x - o.x, startP.z - o.z) < o.r) continue;
+      const vx = o.x - startP.x, vz = o.z - startP.z;
+      const along = vx * fx + vz * fz;
+      const t = Math.max(0, Math.min(len, along));
+      const px = startP.x + fx * t, pz = startP.z + fz * t;
+      if (Math.hypot(px - o.x, pz - o.z) < o.r) blockers.push({ o, along, lateral: vx * nx + vz * nz });
+    }
+    if (!blockers.length) return null;
+    let best = null, bestLen = Infinity;
+    for (const side of [1, -1]) {
+      let maxOffset = 0, sumAlong = 0;
+      for (const { o, along, lateral } of blockers) {
+        const need = side * lateral + o.r + 0.20;
+        if (need > maxOffset) maxOffset = need;
+        sumAlong += Math.max(0.15, Math.min(len - 0.15, along));
+      }
+      const midAlong = sumAlong / blockers.length;
+      const mx = startP.x + fx * midAlong + nx * side * maxOffset;
+      const mz = startP.z + fz * midAlong + nz * side * maxOffset;
+      const guessY = startP.y + (goalP.y - startP.y) * (midAlong / len);
+      const st = probe.stand(mx, guessY, mz);
+      if (st.push >= NAV_NUDGE || Math.abs(st.ground - guessY) > NAV_STEP) continue;
+      const mid = { x: mx, y: st.ground, z: mz };
+      if (bodyBlocked(avoid, mid.x, mid.y, mid.z)) continue;
+      if (segBlocked(avoid, startP, mid) || segBlocked(avoid, mid, goalP)) continue;
+      if (!clear(startP, mid) || !clear(mid, goalP)) continue;
+      const total = Math.hypot(mid.x - startP.x, mid.z - startP.z) + Math.hypot(goalP.x - mid.x, goalP.z - mid.z);
+      if (total < bestLen) { bestLen = total; best = mid; }
+    }
+    return best ? [best, goalP] : null;
+  }
+
+  function tryRoute(from, to, avoid) {
+    budget = NAV_MAX_PROBES;
+    try { return routeIn(from, to, avoid); }
+    catch (err) {
+      if (err !== OVER_BUDGET) throw err;
+      return { refusal: `too far to plan through what is placed in one go (${Math.hypot(to.x - from.x, to.z - from.z).toFixed(0)}m) — walk part of the way first` };
+    } finally { budget = Infinity; }
+  }
+
   /** Route from a standing body to (to.x, to.z), arriving on the floor the walk means:
    *   - `to.y`: the standing height nearest it, at most a step (or `to.above`) above and `to.below` beneath; a
    *     sealed-off upper room is a refusal, not the room below;
    *   - `to.inside`: only spots inside the region count;
-   *   - `to.avoid`: dynamic body circles to route around when a clear path exists (falls back gracefully if a body
-   *     completely blocks the only corridor/doorway).
+   *   - `to.avoid`: dynamic body circles to route around when a clear path exists (falls back to CORE_RADIUS_M in
+   *     tight huddles, then plain route with a fresh probe budget so bystanders never trap or falsely refuse a walk).
    *   - otherwise the body's own storey if the destination has one, else the lowest floor there, else any
    *     reachable spot at OTHER_FLOOR_COST.
    *  Every such spot is a goal; cost counts distance from the asked point twice, so a point inside a wall is
    *  reached on the body's side, not round by the door. */
   function route(from, to) {
-    budget = NAV_MAX_PROBES;
-    try {
-      const avoid = normalizeAvoid(to.avoid, from, to);
-      if (!avoid) return routeIn(from, to, null);
-      const res = routeIn(from, to, avoid);
-      return "refusal" in res ? routeIn(from, to, null) : res;
-    }
-    catch (err) {
-      if (err !== OVER_BUDGET) throw err;
-      return { refusal: `too far to plan through what is placed in one go (${Math.hypot(to.x - from.x, to.z - from.z).toFixed(0)}m) — walk part of the way first` };
-    } finally { budget = Infinity; }
+    const avoid = normalizeAvoid(to.avoid, from, to);
+    if (!avoid) return tryRoute(from, to, null);
+    const r1 = tryRoute(from, to, avoid);
+    if (!("refusal" in r1)) return r1;
+    // Middle tier: shrink all bodies to physical core (CORE_RADIUS_M) before dropping avoidance altogether
+    const coreAvoid = avoid.map((b) => ({ ...b, r: Math.min(b.r, CORE_RADIUS_M) }));
+    const r2 = tryRoute(from, to, coreAvoid);
+    if (!("refusal" in r2)) return r2;
+    return tryRoute(from, to, null);
   }
 
   function routeIn(from, to, avoid) {
@@ -269,12 +324,13 @@ export function makeNavGrid(raw) {
     };
     const reach = to.reach ?? 0.6;
     const allSpots = spotsNear(to.x, to.z, reach, to.inside);
-    let spots = avoid ? allSpots.filter((g) => !bodyBlocked(avoid, at(g.i), g.y, at(g.j))) : allSpots;
+    const spotFree = (g) => exactOf(g) || !bodyBlocked(avoid, at(g.i), g.y, at(g.j));
+    let spots = avoid ? allSpots.filter(spotFree) : allSpots;
     if (avoid && allSpots.length > 0 && spots.length === 0) {
       let maxR = BODY_AVOID_R;
       for (const b of avoid) if (b.r > maxR) maxR = b.r;
       const expanded = spotsNear(to.x, to.z, Math.max(reach, maxR + NAV_CELL), to.inside);
-      spots = expanded.filter((g) => !bodyBlocked(avoid, at(g.i), g.y, at(g.j)));
+      spots = expanded.filter(spotFree);
     }
     const sameStorey = spots.some((g) => Math.abs(g.y - from.y) <= NAV_STEP);
     let floorY = -Infinity;
@@ -298,7 +354,12 @@ export function makeNavGrid(raw) {
     }
     const startP = { x: from.x, y: start.y, z: from.z };
     const outOf = (g) => exactOf(g) ? { x: to.x, y: g.y, z: to.z } : { x: at(g.i), y: g.y, z: at(g.j) };
-    if (!segBlocked(avoid, startP, outOf(goal)) && clear(startP, outOf(goal))) return { points: [outOf(goal)], snapped: !exactOf(goal) };
+    const goalP = outOf(goal);
+    if (!segBlocked(avoid, startP, goalP) && clear(startP, goalP)) return { points: [goalP], snapped: !exactOf(goal) };
+    if (avoid && clear(startP, goalP)) {
+      const detour = localAvoidDetour(avoid, startP, goalP);
+      if (detour) return { points: detour, snapped: !exactOf(goal) };
+    }
 
     const lo = { i: Math.floor((Math.min(from.x, to.x) - NAV_PAD) / NAV_CELL), j: Math.floor((Math.min(from.z, to.z) - NAV_PAD) / NAV_CELL) };
     const hi = { i: Math.ceil((Math.max(from.x, to.x) + NAV_PAD) / NAV_CELL), j: Math.ceil((Math.max(from.z, to.z) + NAV_PAD) / NAV_CELL) };

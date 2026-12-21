@@ -8,7 +8,7 @@ import { COMPONENTS, materialize } from './protocol/componentspec.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
 import { MOVER } from './mover.js';
-import { pickBesidePos, BODY_AVOID_R, BODY_SEP_M } from './spawn.js';
+import { pickBesidePos, BODY_AVOID_R, BODY_SEP_M, BODY_SAME_FLOOR_M } from './spawn.js';
 
 export const ANCHORS = COMPONENTS.station.enums.anchor;
 const LEAVE_BY = COMPONENTS.station.enums.leaveBy;
@@ -154,10 +154,10 @@ export function seatExitPos({ at = null, seat = null, exit = null, host = null, 
   }
   if (Array.isArray(occupied) && occupied.length) {
     const blocked = occupied.some((o) => Array.isArray(o) && o.length === 3
-      && Math.abs(o[1] - pos[1]) < 2.0 && Math.hypot(o[0] - pos[0], o[2] - pos[2]) < BODY_AVOID_R);
+      && Math.abs(o[1] - pos[1]) < BODY_SAME_FLOOR_M && Math.hypot(o[0] - pos[0], o[2] - pos[2]) < BODY_AVOID_R);
     if (blocked) {
       const clearFn = isClear && seat?.pos ? (p) => isClear(seat.pos, p) : null;
-      pos = pickBesidePos(pos, { occupied, minSep: BODY_SEP_M, maxRadius: 1.5, isClear: clearFn });
+      pos = pickBesidePos(pos, { occupied, triggerDist: BODY_AVOID_R, minSep: BODY_SEP_M, maxRadius: 1.5, isClear: clearFn });
     }
   }
   return { pos, yaw, fromAt: false };

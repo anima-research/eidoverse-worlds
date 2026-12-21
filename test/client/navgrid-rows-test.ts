@@ -163,12 +163,41 @@ for (const row of ROWS) {
     !!end && endSep >= BODY_AVOID_R - 1e-6 && endSep <= 1.25,
     JSON.stringify({ end, endSep }));
 
-  // Intentional close approach (0.35 m, outside CORE_RADIUS_M): still reaches the requested point for touch/hug
-  const rClose: any = gOpen.route({ x: 0, y: 0, z: 2 }, { x: 0, z: 0.35, y: 0, avoid: [blocker] });
+  // Intentional close approach (0.35 m, outside CORE_RADIUS_M): from the far side curves around the person's core
+  // instead of cutting through their middle (0.000 m), and lands cleanly at (0, 0.35).
+  const rClose: any = gOpen.route({ x: 0, y: 0, z: -2 }, { x: 0, z: 0.35, y: 0, avoid: [blocker] });
   const endClose = "points" in rClose ? rClose.points.at(-1) : null;
-  check("navgrid avoid: explicit close destination (>= CORE_RADIUS_M) still reaches within arm's length",
-    !!endClose && Math.hypot(endClose.x, endClose.z - 0.35) < 0.05,
-    JSON.stringify(endClose));
+  const closePass = "points" in rClose ? segMinDist([{ x: 0, z: -2 }, ...rClose.points], blocker) : -1;
+  check("navgrid avoid: far-side close approach (0.35 m) curves around the person's core instead of cutting through (0,0)",
+    !!endClose && Math.hypot(endClose.x, endClose.z - 0.35) < 0.05 && closePass >= 0.25,
+    JSON.stringify({ pts: rClose.points, endClose, closePass }));
+
+  // No dead band just past BODY_AVOID_R (0.66 m lands at 0.66 m, not snapped to 0.81 m)
+  const rEdge: any = gOpen.route({ x: 0, y: 0, z: 3 }, { x: 0, z: 0.66, y: 0, avoid: [blocker] });
+  const endEdge = "points" in rEdge ? rEdge.points.at(-1) : null;
+  check("navgrid avoid: destination just outside BODY_AVOID_R (0.66 m) lands at 0.66 m without dead-band snap",
+    !!endEdge && Math.hypot(endEdge.x, endEdge.z - 0.66) < 0.05,
+    JSON.stringify(endEdge));
+
+  // Long 130 m open-field walk with a bystander on the line: succeeds via fast O(1) local detour (not 200k-probe refusal)
+  const rLong: any = gOpen.route({ x: 0, y: 0, z: 0 }, { x: 130, z: 0, y: 0, avoid: [{ x: 65, y: 0, z: 0 }] });
+  const longClear = "points" in rLong ? segMinDist([{ x: 0, z: 0 }, ...rLong.points], { x: 65, z: 0 }) : -1;
+  check("navgrid avoid: 130 m walk with a bystander dead on the line succeeds via local detour instead of refusing on probe budget",
+    "points" in rLong && rLong.points.length === 2 && Math.hypot(rLong.points.at(-1).x - 130, rLong.points.at(-1).z) < 0.05 && longClear >= BODY_AVOID_R - 0.05,
+    JSON.stringify({ rLong, longClear }));
+
+  // Ring of 8 bodies at 1.0 m radius around (0,0): middle-tier CORE_RADIUS_M fallback reaches center without walking through anyone's core
+  const ring = Array.from({ length: 8 }, (_, k) => {
+    const a = (k * Math.PI * 2) / 8;
+    return { x: Math.cos(a), y: 0, z: Math.sin(a) };
+  });
+  const rRing: any = gOpen.route({ x: -3, y: 0, z: 0 }, { x: 0, z: 0, y: 0, avoid: ring });
+  const ringMinCore = "points" in rRing
+    ? Math.min(...ring.map((b) => segMinDist([{ x: -3, z: 0 }, ...rRing.points], b)))
+    : -1;
+  check("navgrid avoid: ring of 8 bodies at 1 m falls back to CORE_RADIUS_M before dropping avoidance, keeping clear of every core",
+    "points" in rRing && Math.hypot(rRing.points.at(-1).x, rRing.points.at(-1).z) < 0.25 && ringMinCore >= 0.25,
+    JSON.stringify({ pts: rRing.points, ringMinCore }));
 
   // Body blocking a 1-person doorway: falls back gracefully instead of refusing the walk
   const gDoor = boxWorld([[-0.2, 0, -5, 0.2, 3, -0.5], [-0.2, 0, 0.5, 0.2, 3, 5]], "exact");
