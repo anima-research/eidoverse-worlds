@@ -11,6 +11,7 @@ import { applyWingFoldPresence } from '../../../shared/wingpresence.js';
 import { poseChannels, setOwn } from '../../../shared/humanoid.js';
 import { applyPresenceWire, applyStalledWire, applyVoiceWire, applyBodyWire, sampleTime } from '../../../shared/presencewire.js';
 import { applyRemoteXR, resetFingers } from '../xr/xrbody.js';
+import { distanceGuard, intrudesDistanceGuard } from './distanceguard.js';
 
 export const remotes = new Map();
 
@@ -193,7 +194,7 @@ function blendXR(xa, xb, k) {
 function applyXRPresence(r, a, b, k) {
   const xb = b?.xr;
   if (!xb) {
-    if (r.xrOn) { r.xrOn = false; if (r.xrHookAv) { r.xrHookAv.onBeforeVrmUpdate = null; resetFingers(r.xrHookAv.vrm); } r.xrHookAv = null; }
+    if (r.xrOn) { r.xrOn = false; r.xrSample = null; if (r.xrHookAv) { r.xrHookAv.onBeforeVrmUpdate = null; resetFingers(r.xrHookAv.vrm); } r.xrHookAv = null; }
     return;
   }
   r.xrOn = true;
@@ -256,13 +257,38 @@ export function setLodBias(v) { lodBias = v; }
 export const draggedLocal = new Set();
 
 const _eye = new THREE.Vector3();
-export function updateRemotes(dt, now = performance.now()) {
+const _dgHead = new THREE.Vector3();
+function applyDistanceGuard(r, viewer) {
+  const av = r.avatar;
+  if (!av) return;
+  const setHidden = (h) => {
+    if (typeof av.setBodyHidden === 'function') av.setBodyHidden(h);
+    else if (av.vrm?.scene) av.vrm.scene.visible = !h;
+  };
+  if (!viewer || !distanceGuard()) { setHidden(false); return; }
+  const rp = av.root?.position;
+  if (!rp) { setHidden(false); return; }
+  const rq = av.root.quaternion;
+  const headV = typeof av.headWorldPosition === 'function'
+    ? av.headWorldPosition(_dgHead)
+    : (typeof av.head?.getWorldPosition === 'function' ? av.head.getWorldPosition(_dgHead) : null);
+  const head = headV ? [headV.x, headV.y, headV.z] : null;
+  const hidden = intrudesDistanceGuard(viewer, {
+    pos: [rp.x, rp.y, rp.z],
+    ...(rq ? { q: [rq.x, rq.y, rq.z, rq.w] } : { yaw: av.root.rotation?.y ?? 0 }),
+    scale: r.scale ?? av.userScale ?? 1,
+    head,
+    xr: r.xrOn ? (r.xrSample ?? null) : null,
+  });
+  setHidden(hidden);
+}
+export function updateRemotes(dt, now = performance.now(), viewer = null) {
   const now0 = serverNow();
   const eye = camera.getWorldPosition(_eye);
 
   for (const r of remotes.values()) {
     if (!r.avatar) continue;
-    if (draggedLocal.has(r.id)) { r.avatar.update(dt, now); continue; }
+    if (draggedLocal.has(r.id)) { r.avatar.update(dt, now); applyDistanceGuard(r, viewer); continue; }
     const buf = r.buf;
     const renderAt = now0 - interpDelay(r.late ?? null);
 
@@ -297,6 +323,7 @@ export function updateRemotes(dt, now = performance.now()) {
         r.lodAcc += dt;
         r.lodTick = (r.lodTick + 1) % Math.max(1, every);
         if (r.lodTick === 0) { r.avatar.update(r.lodAcc, now); r.lodAcc = 0; }
+        applyDistanceGuard(r, viewer);
         continue;
       }
     } else {
@@ -342,6 +369,7 @@ export function updateRemotes(dt, now = performance.now()) {
     r.lodAcc += dt;
     r.lodTick = (r.lodTick + 1) % Math.max(1, every);
     if (r.lodTick === 0) { r.avatar.update(r.lodAcc, now); r.lodAcc = 0; }
+    applyDistanceGuard(r, viewer);
   }
 }
 

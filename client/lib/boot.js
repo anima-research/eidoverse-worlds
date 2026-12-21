@@ -100,7 +100,7 @@ const TIPS = [
   ['1', 'Number keys play the bar\'s gestures, in its order (sit/stand/lie are X and Z). The bar shows which is which.'],
   ['Tab', '<b>Tab</b> hides every open panel and brings back exactly what you had. <b>F11</b> is full screen; <b>Esc</b> leaves it.'],
   ['●', 'Click your portrait in the profile to set present, away or busy. Everyone here sees it beside your name.'],
-  ['P', '<b>P</b> is photo mode: free camera, <b>F1</b> hides the UI, <b>F2</b> saves the shot.'],
+  ['P', '<b>P</b> is photo mode: free camera, <b>F1</b> hides the HUD (<b>Esc</b> brings it back), <b>F2</b> saves the shot.'],
   ['▦', 'Every panel moves and resizes. Where you put them is remembered.'],
 ];
 let tipIdx = Math.floor(Math.random() * TIPS.length);

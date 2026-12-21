@@ -21,7 +21,6 @@ import { isOwner } from "../shared/protocol/roles.js";
 import { sha256 } from "../shared/protocol/hash.js";
 import { inspects } from "../shared/protocol/perceive.js";
 import { SHADER_KB } from "../shared/shaderbudget.js";
-import { sfuLegAdmitted, sfuLegGen } from "./sfuadapter.ts";
 
 const ACTOR_ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
 const liveBodyDefault = (live: any) => live.state?.()?.entities?.["@world"]?.c?.["body-default"] ?? {};
@@ -88,6 +87,18 @@ export const shaderSeenSize = (w: World): number => shaderSeen.get(w)?.size ?? 0
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
+    const head = Math.max(0, c.world.log.live.entries.length - 1);
+    const badAfter = typeof msg.after === "number" && Number.isFinite(msg.after) && msg.after > head;
+    const badBefore = typeof msg.before === "number" && Number.isFinite(msg.before) && msg.before > head + 1;
+    if (badAfter || badBefore) {
+      const bad = badAfter ? `after (${msg.after})` : `before (${msg.before})`;
+      ws.send(JSON.stringify({
+        type: "history", reqId: msg.reqId ?? null,
+        error: `${bad} is past this world's log head (#${head}) — stale cursor or pre-#571 ×1000 seq (say seqs are raw log seqs since #571); omit since or pass since: ${head} (browsers: reload)`,
+        entries: [], oldestSeq: null, hasMore: false, floored: c.world.sayFloorFor(c) !== null,
+      }));
+      return;
+    }
     const r = c.world.readHistory({
       before: typeof msg.before === "number" ? msg.before : Infinity,
       after: typeof msg.after === "number" ? msg.after : -Infinity,
@@ -240,9 +251,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   },
   "attest": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
-    const boundVoiceAux = c.surface === "voice" && c.auxBound === true;
-    const primarySfu = !c.spectator && (c.surface ?? "world") === "world" && sfuLegAdmitted(c.world.name, c.id);
-    if (!boundVoiceAux && !primarySfu) {
+    if (c.surface !== "voice" || c.auxBound !== true) {
       ws.send(JSON.stringify({ type: "error", error: "attest is for the identity's bound voice leg" }));
       return;
     }
@@ -252,13 +261,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       ws.send(JSON.stringify({ type: "error", error: "invalid attest: integer seq and non-empty digest required" }));
       return;
     }
-    const liveMediaGen = sfuLegAdmitted(c.world.name, c.id) ? sfuLegGen(c.world.name, c.id) : null;
-    if (liveMediaGen != null && !c.ownsRelayLeg) {
-      ws.send(JSON.stringify({ type: "error", error: "attest must come from the socket owning the active voice leg" }));
-      return;
-    }
-    const genOk = (boundVoiceAux && msg.gen === c.gen) || (liveMediaGen != null && msg.gen === liveMediaGen);
-    if (!genOk) {
+    if (msg.gen !== c.gen) {
       ws.send(JSON.stringify({ type: "error", error: "attest surface-generation mismatch" }));
       return;
     }
@@ -277,12 +280,11 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       ws.send(JSON.stringify({ type: "error", error: "attest digest mismatch" }));
       return;
     }
-    const performedGen = Math.max(c.gen ?? 0, liveMediaGen ?? 0);
     const performed = JSON.stringify({ type: "performed",
       rung: "authorized-claim",
       incarnation: currentIncarnation(),
-      id: c.id, seq, gen: performedGen, surface: boundVoiceAux ? "voice" : "voice-relay" });
-    const logSeq = Math.floor(seq / 1000);
+      id: c.id, seq, gen: c.gen, surface: c.surface });
+    const logSeq = seq;
     for (const t of c.world.clients) {
       if (t === c || (c.actorId && t.actorId === c.actorId) || c.world.speechGate.sayAudible(t.actorId ?? null, logSeq)) {
         try { t.ws.send(performed); } catch {}
