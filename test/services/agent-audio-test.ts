@@ -175,6 +175,25 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     check("FfmpegOpusEncoder.close() during startup bind spawns no orphan ffmpeg and closes its UDP socket",
       !leakedProc && !leakedUdp, JSON.stringify({ leakedProc, leakedUdp }));
   }
+
+  // Streaming `--stdio-in` path (Hesperus): 100 x 20 ms chunks fed with drain:false + EOF tail flush must deliver frames
+  {
+    const streamPipe = new AgentAudioPipe({
+      worldUrl: "ws://127.0.0.1:0/ws", world: "commons", id: "stream-bot",
+      inRate: 48000, inChannels: 1, log: () => {},
+    });
+    const chunk20ms = new Uint8Array(960 * 2);
+    const dv = new DataView(chunk20ms.buffer);
+    for (let i = 0; i < 960; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 12000), true);
+    for (let i = 0; i < 100; i++) await streamPipe.feedPcm(chunk20ms, null, { drain: false });
+    await streamPipe.feedPcm(new Uint8Array(Math.round(48000 * 0.06) * 2));
+    const streamedOk = await tryUntil("streaming chunks arrive in pacer",
+      () => streamPipe.status().queuedMs >= 1600, { ms: 2000 });
+    const queuedMs = streamPipe.status().queuedMs;
+    streamPipe.close();
+    check("streaming feedPcm(drain:false) + EOF flush delivers queued frames (never dropped after write returns)",
+      streamedOk, JSON.stringify({ queuedMs }));
+  }
 }
 
 // ---- 2. Live world server + in-process SFU end-to-end proof ----

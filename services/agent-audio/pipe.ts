@@ -93,7 +93,9 @@ export class AgentAudioPipe {
   private backoffMs = 1000;
 
   private clearGen = 0;
-  private activeEncodeGen: number | null = null;
+  private encoderGen = 0;
+  private activeEncode = false;
+  private streamingPending = false;
   private pendingSay: { seq: number; text: string } | null = null;
   private pendingAttestCount = 0;
   private attestedSeqs = new Set<number>();
@@ -346,9 +348,10 @@ export class AgentAudioPipe {
 
   private ensureEncoder(): OpusEncoder {
     if (!this.encoder) {
+      this.encoderGen = this.clearGen;
       let enc!: OpusEncoder;
       const onRtp = (rtp: RtpPacket) => {
-        if (this.closed || this.encoder !== enc || this.activeEncodeGen !== this.clearGen) return;
+        if (this.closed || this.encoder !== enc || this.encoderGen !== this.clearGen) return;
         this.pacer.enqueue(rtp);
       };
       enc = this.cfg.createEncoder
@@ -375,13 +378,19 @@ export class AgentAudioPipe {
     const run = this.encodeChain.then(async () => {
       if (this.closed || this.clearGen !== myClearGen) return;
       const enc = this.ensureEncoder();
-      this.activeEncodeGen = myClearGen;
+      if (expectedFrames === 0) {
+        this.streamingPending = true;
+        await enc.encodeAndDrain(pcm, 0);
+        return;
+      }
+      this.activeEncode = true;
       try {
         await enc.encodeAndDrain(pcm, expectedFrames, Math.max(2000, expectedFrames * 30));
       } finally {
-        if (this.activeEncodeGen === myClearGen) this.activeEncodeGen = null;
+        this.activeEncode = false;
       }
       if (this.closed || this.clearGen !== myClearGen) return;
+      this.streamingPending = false;
       if (boundSay) this.scheduleAttest(boundSay, myClearGen);
     });
     this.encodeChain = run.catch((e) => this.log(`feedPcm error: ${(e as Error).message}`));
@@ -420,14 +429,17 @@ export class AgentAudioPipe {
    *  refill the pacer (keeping an idle warm encoder alive), cancels all pending marks, and ensures no cleared
    *  utterance attests. */
   clear(): number {
-    const wasEncoding = this.activeEncodeGen !== null;
+    const inFlight = this.activeEncode || this.streamingPending;
     this.clearGen++;
-    this.activeEncodeGen = null;
+    this.activeEncode = false;
+    this.streamingPending = false;
     this.pendingSay = null;
-    if (wasEncoding) {
+    if (inFlight) {
       const oldEnc = this.encoder;
       this.encoder = null;
       try { oldEnc?.close(); } catch {}
+    } else {
+      this.encoderGen = this.clearGen;
     }
     const dropped = this.pacer.clear();
     this.pendingAttestCount = 0;
