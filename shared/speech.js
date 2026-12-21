@@ -5,6 +5,7 @@
 
 import { gainAt, TAPER_START } from "./sound.js";
 import { audioVolumesAt } from "./zone.js";
+import { rolesOf } from "./protocol/roles.js";
 
 export const SPEECH_DEFAULTS = Object.freeze({ proximity: false, near: 3, radius: 20 });
 export const NEW_WORLD_SPEECH = Object.freeze({ proximity: true, near: 3, radius: 20 });
@@ -33,23 +34,42 @@ export function clampEarmuffs(radius) {
   return Math.max(EARMUFFS_MIN_M, Math.min(SPEECH_MAX_RADIUS, n));
 }
 
+const BUILTIN_PLURAL = { owner: "owners", moderator: "moderators", builder: "builders", basic: "basic" };
+
+/** Human-readable role labels currently holding readChat in folded world state `st` (highest rank first). */
+export function readChatRolesOf(st) {
+  const wc = st?.entities?.["@world"]?.c ?? null;
+  if (!wc) return null;
+  return rolesOf(wc)
+    .filter((r) => r.can?.readChat)
+    .map((r) => (r.builtin && r.name === r.id[0].toUpperCase() + r.id.slice(1) ? BUILTIN_PLURAL[r.id] : r.name));
+}
+
+function formatReadChatHolders(readChatRoles) {
+  if (!Array.isArray(readChatRoles) || !readChatRoles.length) return "owners and moderators by default";
+  if (readChatRoles.length === 1) return readChatRoles[0];
+  if (readChatRoles.length === 2) return `${readChatRoles[0]} and ${readChatRoles[1]}`;
+  return `${readChatRoles.slice(0, -1).join(", ")}, and ${readChatRoles[readChatRoles.length - 1]}`;
+}
+
 /** Server-authored disclosure shown on entering or editing an audio-volume:
  *  - Any containing volume with inOut === 0 (even when wrapped in a higher-priority volume): private booth disclosure
- *    naming everyone allowed to read all chat (not only owners).
+ *    naming every role allowed to read all chat in this world (not only owners).
  *  - Attenuated room (0 < inOut < 1): honest notice that voice is quieter outside while text still carries to full range.
  *  - Reach-changing volume (widening or narrowing speaking radius vs world open-air reach): explicit reach notice.
  *  `entered === false` (in-place edit while stationary inside the same volume) phrases it as "<Name> changed:" instead of "Entered <Name>." */
-export function audioVolumeNotice(vol, cfg = null, containingVols = null, entered = true) {
+export function audioVolumeNotice(vol, cfg = null, containingVols = null, entered = true, readChatRoles = null) {
   const list = Array.isArray(containingVols) && containingVols.length ? containingVols : (vol ? [vol] : []);
   const priv = list.find((v) => v && v.inOut === 0) ?? null;
   if (priv) {
     const name = priv.label || priv.id;
     const lead = entered ? `Entered ${name}.` : `${name} changed:`;
+    const who = formatReadChatHolders(readChatRoles);
     const outBlocked = list.some((v) => v && v.outIn === 0);
     if (outBlocked) {
-      return `${lead} People outside can't hear or read you here, and you can't hear them. People allowed to read all chat here (owners by default) can read it.`;
+      return `${lead} People outside can't hear or read you here, and you can't hear them. People allowed to read all chat here (${who}) can read it.`;
     }
-    return `${lead} People outside can't hear or read you here. People allowed to read all chat here (owners by default) can read it.`;
+    return `${lead} People outside can't hear or read you here. People allowed to read all chat here (${who}) can read it.`;
   }
   if (!vol) return null;
   const name = vol.label || vol.id;

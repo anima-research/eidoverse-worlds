@@ -14,7 +14,7 @@ import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
 import { TAPER_START } from "../shared/sound.js";
 import { liveWorldPose } from "../shared/protocol/simlayer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
-import { speechConfigOf, speechGain, audioVolumeNotice, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
+import { speechConfigOf, speechGain, audioVolumeNotice, readChatRolesOf, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 
 /** What a speech-state calls a booth its listener doesn't perceive. */
 const UNSEEN_ZONE = "this space";
@@ -60,9 +60,12 @@ export class SpeechGate {
   private floodNoticed = new WeakSet<Client>();
   private floodTimer: ReturnType<typeof setTimeout> | null = null;
   private geoKey = "";
+  private readChatRoles: string[] | null = null;
+  private readersKey = "";
   private pendingGeoChange = false;
   private pendingCfgChanged = false;
   private pendingChangedClients = new Set<Client>();
+  private pendingReadersChanged = new Set<Client>();
   private geoSyncTimer: ReturnType<typeof setTimeout> | null = null;
   /** speaker client → last sent zone info so a world edit removing/neutralizing a room emits an honest reach line */
   private lastZoneInfo = new WeakMap<Client, { id: string; label: string; notice: string | null }>();
@@ -104,6 +107,9 @@ export class SpeechGate {
     }
     for (const c of this.pendingChangedClients) {
       if (!this.w.clients.has(c)) this.pendingChangedClients.delete(c);
+    }
+    for (const c of this.pendingReadersChanged) {
+      if (!this.w.clients.has(c)) this.pendingReadersChanged.delete(c);
     }
   }
 
@@ -163,9 +169,16 @@ export class SpeechGate {
     const initial = this.cacheSeq === -1;
     this.cacheSeq = seq;
     const st = live?.state?.();
-    if (!st) { this.cfg = { ...SPEECH_DEFAULTS }; this.volumes = []; this.spawnPos = [0, 0, 0]; this.geoKey = ""; return false; }
+    if (!st) { this.cfg = { ...SPEECH_DEFAULTS }; this.volumes = []; this.spawnPos = [0, 0, 0]; this.geoKey = ""; this.readChatRoles = null; this.readersKey = ""; return false; }
     const nextCfg = speechConfigOf(st);
     const nextVolumes = audioVolumesOf(st);
+    const nextReaders = readChatRolesOf(st);
+    const nextReadersKey = JSON.stringify(nextReaders);
+    if (!initial && nextReadersKey !== this.readersKey) {
+      for (const c of this.w.clients) this.pendingReadersChanged.add(c);
+    }
+    this.readChatRoles = nextReaders;
+    this.readersKey = nextReadersKey;
     const nextGeoKey = JSON.stringify([nextCfg, nextVolumes.map(volSigOne)]);
     const changed = !initial && nextGeoKey !== this.geoKey;
     const prevCfg = this.cfg;
@@ -928,8 +941,12 @@ export class SpeechGate {
     const wasPrivate = prevPrivIds.length > 0;
     const privacyLost = wasPrivate && !nowPrivate;
     const prevZoneInfo = this.lastZoneInfo.get(c) ?? null;
-    const sameZoneEdit = geoChanged && !!prevZoneInfo && !!activeZone && activeZone.id === prevZoneInfo.id;
-    const zoneNotice = audioVolumeNotice(activeZone, this.cfg, activeVols, !sameZoneEdit);
+    const readersChanged = this.pendingReadersChanged.delete(c);
+    const sameZone = !!prevZoneInfo && !!activeZone && activeZone.id === prevZoneInfo.id;
+    const sameZoneEdit = (geoChanged || readersChanged) && sameZone;
+    const zoneNotice = (!geoChanged && !readersChanged && sameZone)
+      ? prevZoneInfo.notice
+      : audioVolumeNotice(activeZone, this.cfg, activeVols, !sameZoneEdit, this.readChatRoles);
     const flooded = this.isClientFlooded(c, now);
     let geomNotice: string | null = null;
     if (privacyLost) {
@@ -1039,6 +1056,14 @@ export class SpeechGate {
       }
     }
     if (hasPendingZone) this.scheduleDebounce();
+  }
+
+  /** Refresh privacy-booth readChat-holder notices when @world role-defs change (without triggering geo flood). */
+  onWorldRightsChanged() {
+    this.refresh();
+    if (!this.pendingReadersChanged.size) return;
+    if (!this.isActive()) { this.pendingReadersChanged.clear(); return; }
+    this.syncStates(Date.now(), false);
   }
 
   /** Push debounced `speech-state` updates on joins, leaves, world config/zone edits, or debounce flush. */
