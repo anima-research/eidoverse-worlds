@@ -21,7 +21,7 @@ def check(name, ok, detail=""):
 # The world speaks the protocol: a join says replica (an embodied client that doesn't is refused), a say is a door
 # request answered by reply, and chat reaches clients as `say` entries of the log stream (actors are opaque
 # ids; the stream's `names` and the snapshot's cut.names say who). A say's chat number — what an attest names — is
-# its log position × 1000 (server/worldlog.ts sayLine).
+# its log position (server/worldlog.ts sayLine).
 NAMES = {}
 def learn(m):
     if m.get("type") == "snapshot": NAMES.update((m.get("cut") or {}).get("names") or {})

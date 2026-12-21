@@ -196,4 +196,62 @@ console.log('\nbodies don\'t stack: bare sit beside someone + spawn/steer helper
   setRespawnHooks({ occupied: () => [] });
 }
 
+// Facing on ground sit and arrival (shared/facing.js yawTowardNearest)
+{
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; ctl.setCamYaw(0.25);
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] }); // someone 3 m East (+X, yaw = +pi/2)
+  sitHere();
+  const sitYaw = myState.yaw;
+  const thirdPersonCamUnchanged = Math.abs(ctl.camYaw - 0.25) < 1e-6;
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0;
+  setRespawnHooks({ occupied: () => [] });
+  sitHere();
+  const aloneYaw = myState.yaw;
+  // Crowd cone: facing a friend 3 m South (+Z) with a bystander 1.5 m East keeps yaw South
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0;
+  setRespawnHooks({ occupied: () => [[0, 0, 3], [1.5, 0, 0]] });
+  sitHere();
+  const keptConeYaw = Math.abs(myState.yaw) < 1e-6;
+  // VR: bare sit performs a single-frame snap toward the nearest live person (respecting gaze cone)
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; ctl.setCamYaw(0.25);
+  const snapped: number[] = [];
+  ctl.setXrProbe(() => true, { yaw: () => 0, snapYaw: (y: number) => snapped.push(y) });
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] });
+  sitHere();
+  const vrSnapped = Math.abs(myState.yaw - Math.PI / 2) < 1e-3 && snapped.length === 1 && Math.abs(snapped[0] - Math.PI / 2) < 1e-3;
+  // VR cone: headset already facing someone in ±45° does not snap
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; snapped.length = 0;
+  setRespawnHooks({ occupied: () => [[0, 0, 3], [1.5, 0, 0]] });
+  sitHere();
+  const vrKeptCone = Math.abs(myState.yaw) < 1e-6 && snapped.length === 0;
+  ctl.setXrProbe(() => false);
+  // First-person desktop: bare sit turns both body and camera (M6)
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; ctl.setCamYaw(0.25);
+  stub.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -2000 }));
+  const inFP = ctl.firstPerson;
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] });
+  sitHere();
+  const fpTurnedBoth = inFP && Math.abs(myState.yaw - Math.PI / 2) < 1e-3 && Math.abs(ctl.camYaw - (-Math.PI / 2)) < 1e-3;
+  stub.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 2000 }));
+  check('sitHere() turns body in 3P without jumping camera, snaps view in 1P and VR, and respects ±45° cone',
+    Math.abs(sitYaw - Math.PI / 2) < 1e-3 && thirdPersonCamUnchanged && Math.abs(aloneYaw) < 1e-3 && keptConeYaw && vrSnapped && vrKeptCone && fpTurnedBoth,
+    JSON.stringify({ sitYaw, thirdPersonCamUnchanged, aloneYaw, keptConeYaw, vrSnapped, vrKeptCone, inFP, fpTurnedBoth, yaw: myState.yaw, camYaw: ctl.camYaw }));
+
+  reset();
+  myState.yaw = 0;
+  const sp = ctl.respawnMe(fold, undefined, { occupied: [[0, 0, -2]] }); // person at (0, 0, -2)
+  const expectedYaw = Math.atan2(0 - sp!.pos[0], -2 - sp!.pos[2]);
+  check('respawnMe() turns toward the nearest person near spawn by default',
+    Math.abs(myState.yaw - expectedYaw) < 1e-3,
+    JSON.stringify({ yaw: myState.yaw, expectedYaw, pos: sp?.pos }));
+  setRespawnHooks({ occupied: () => [] });
+  reset();
+}
+
 S.done();

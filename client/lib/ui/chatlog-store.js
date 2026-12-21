@@ -5,7 +5,7 @@
 //   - world resets/forks (new genesis worldId) and distinct accounts (actorId) never collide.
 
 export const DB_NAME = 'ew-chat-log';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 export const STORE_NAME = 'entries';
 export const MAX_LOCAL_ENTRIES = 2000;
 
@@ -51,10 +51,21 @@ export function createChatLogStore(idb = globalThis.indexedDB, { maxPerBucket = 
     const p = new Promise((resolve) => {
       try {
         const req = idb.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = () => {
+        req.onupgradeneeded = (ev) => {
           const db = req.result;
           if (!db.objectStoreNames.contains(STORE_NAME)) {
             db.createObjectStore(STORE_NAME, { keyPath: ['worldId', 'actorId', 'seq'] });
+          } else if ((ev?.oldVersion ?? 0) < 2 && req.transaction) {
+            const store = req.transaction.objectStore(STORE_NAME);
+            const getAll = store.getAll();
+            getAll.onsuccess = () => {
+              const rows = Array.isArray(getAll.result) ? getAll.result : [];
+              store.clear();
+              for (const r of rows) {
+                if (!r || !Number.isSafeInteger(r.seq) || r.seq < 0) continue;
+                store.put({ ...r, seq: Math.floor(r.seq / 1000) });
+              }
+            };
           }
         };
         req.onsuccess = () => {

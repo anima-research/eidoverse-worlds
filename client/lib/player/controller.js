@@ -12,6 +12,7 @@ import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
 import { heldFloor, releaseHeightHold } from '../arrivalhold.js';
 import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
+import * as Win from '../ui/windows.js';
 import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion_clip.js';
 import { bodyModeOf } from '../../../shared/bodymode.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/watervolumes.js';
@@ -33,6 +34,7 @@ import { FOLD_RELEASED, inspectBody } from '../../../shared/flightbody.js';
 import { applyOwnedWingFold } from '../../../shared/wingpresence.js';
 import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, steerAroundBodies, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
+import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from './groundstep.js';
 
@@ -191,8 +193,12 @@ export const myState = {
   floor: undefined,
 };
 
-let xrPresenting = () => false;
-export function setXrProbe(fn) { xrPresenting = fn; }
+let xrPresenting = () => false, xrYawHook = null, xrSnapYawHook = null;
+export function setXrProbe(fn, { yaw, snapYaw } = {}) {
+  xrPresenting = fn;
+  xrYawHook = typeof yaw === 'function' ? yaw : null;
+  xrSnapYawHook = typeof snapYaw === 'function' ? snapYaw : null;
+}
 let posture = null;
 let vy = 0, grounded = true, mantle = null, airborneFor = 0, jumped = false, wantMove = false;
 
@@ -300,6 +306,17 @@ for (const a of BODY_KEYS) registerAction({ ...a, key: keyLabel(a.id), group: 'b
 let occupyHook = () => false;
 export function setOccupyHook(fn) { occupyHook = fn; }
 
+function faceNearbyOnSit() {
+  const inXR = xrPresenting();
+  const curYaw = inXR && xrYawHook ? xrYawHook() : myState.yaw;
+  const nearYaw = yawTowardNearest([myState.pos.x, myState.pos.y, myState.pos.z], liveOccupiedHook(), curYaw, { keepIfFacing: true });
+  if (nearYaw !== null && nearYaw !== curYaw) {
+    myState.yaw = nearYaw;
+    if (inXR) xrSnapYawHook?.(nearYaw);
+    else if (firstPerson) setCamYaw(nearYaw + Math.PI);
+  }
+}
+
 function toggleSit() {
   if (occupyHook()) return;
   if (posture === 'sit') { posture = null; myState.seat = null; return; }
@@ -313,6 +330,7 @@ function toggleSit() {
   } else {
     myState.seat = null;
     stepBesideIfCrowded();
+    faceNearbyOnSit();
   }
   posture = 'sit';
 }
@@ -349,7 +367,7 @@ document.addEventListener('pointerlockchange', () => {
   }
 });
 bus.on('build-mode', (on, m) => {
-  if ((on || m) && locked) document.exitPointerLock();
+  if ((on || m) && locked) { Win.noteOwnPointerLockExit?.(); document.exitPointerLock(); }
   if (!on) {
     if (freeCam.on) { Object.assign(freeCam, { dist: camDist, yaw: camYaw, pitch: camPitch, saved: true }); bus.emit('edit-freecam', false); }
     editPan.set(0, 0, 0); camDist = Math.min(camDist, PLAY_DIST); camPitch = THREE.MathUtils.clamp(camPitch, -0.9, 1.2);
@@ -368,7 +386,7 @@ addEventListener('keydown', (e) => {
   if (!commandIs(e, 'view:mouselook') || e.repeat) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;   // keys: none — bare M, outside build mode (modified presses are the browser's)
   if (buildingNow() || inputBlocked()) return;
-  if (locked) document.exitPointerLock();
+  if (locked) { Win.noteOwnPointerLockExit?.(); document.exitPointerLock(); }
   else relock();
 });
 
@@ -839,7 +857,7 @@ export function togglePhotoMode() {
     flashHint(html`photo mode — <kbd>${moveLabel().keys}</kbd>+<kbd>${keyLabel('camDown')}${keyLabel('camUp')}</kbd> fly · <kbd>${keyLabel('zoomIn')}</kbd><kbd>${keyLabel('zoomOut')}</kbd> lens · <kbd>${keyLabel('key:hidehud')}</kbd> hide UI · <kbd>${keyLabel('key:screenshot')}</kbd> save · <kbd>${keyLabel('key:photo')}</kbd> exit`, 6000);
   } else {
     camera.fov = DESKTOP_FOV; camera.updateProjectionMatrix();
-    document.body.classList.remove('photo');
+    if (Win.setHudHidden) Win.setHudHidden(false); else document.body.classList.remove('photo');
   }
   return photoMode;
 }
@@ -904,16 +922,18 @@ export function setPosture(p) { posture = p; }
 let mountedHook = () => false, offToSitHook = () => false;
 /** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (localbody.js dismountMe) */
 export function setMountedHook(fn, offToSit) { if (typeof fn === 'function') mountedHook = fn; if (typeof offToSit === 'function') offToSitHook = offToSit; }
-let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [];
+let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [], liveOccupiedHook = () => occupiedHook();
 export const occupiedPositions = () => occupiedHook();
 /** fold: the world's state; send: a fall's move (sent after the body lands); ask: a move asked before the body goes
  *  (client/lib/thingphysics.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered;
  *  tracked: where the authority has my body ([x, y, z], thingphysics.js trackedPlace), null when it tracks none.
  *  limp: where a limp body would stand ({x, y, z}, localbody.js standingPlace), null when it isn't limp; rise: gets it up
  *  (getUp), run only once a move is agreed, so a refused or needless one leaves it lying, as an agent's (agent.ts placeBody). */
-export function setRespawnHooks({ fold, send, ask, tracked, limp, rise: up, occupied } = {}) {
+export function setRespawnHooks({ fold, send, ask, tracked, limp, rise: up, occupied, liveOccupied } = {}) {
   if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask;
   if (typeof occupied === 'function') occupiedHook = occupied;
+  if (typeof liveOccupied === 'function') liveOccupiedHook = liveOccupied;
+  else if (typeof occupied === 'function') liveOccupiedHook = occupied;
   if (typeof tracked === 'function') trackedAt = tracked; if (typeof limp === 'function') limpAt = limp; if (typeof up === 'function') rise = up;
 }
 function placeMe(pos, yaw = null) {
@@ -930,7 +950,9 @@ export function respawnMe(fold = worldFold(), reason, spread = null) {
   if (!sp) return null;
   const opts = spread ?? { occupied: occupiedHook() };
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
-  placeMe(pos, explicit || reason ? sp.yaw : null);
+  const faceTargets = spread ? opts.occupied : liveOccupiedHook();
+  const yaw = yawTowardNearest(pos, faceTargets, explicit || reason ? sp.yaw : null);
+  placeMe(pos, yaw);
   if (reason) { flashHint('you fell out of the world: back at the start'); bus.emit('respawned', { reason, at: pos, spawn: sp.id }); Promise.resolve().then(() => respawnSend({ to: pos, teleport: true, reason })).catch(() => {}); }
   return { ...sp, pos };
 }
@@ -943,7 +965,8 @@ export async function respawnAsked(fold = worldFold(), spread = null) {
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
   const r = await askMove(pos, { teleport: true }).catch(() => null);
   if (!r?.ok) return { ok: false, refused: r?.refused ?? null };
-  rise(); placeMe(pos, sp.yaw);
+  const faceTargets = spread ? opts.occupied : liveOccupiedHook();
+  rise(); placeMe(pos, yawTowardNearest(pos, faceTargets, sp.yaw));
   return { ok: true, at: pos, spawn: sp.id };
 }
 /** /unstuck: my body out of what it is caught inside, by shared/unstuck.js findFreeSpot on the walker's own colliders
@@ -988,8 +1011,11 @@ function stepBesideIfCrowded() {
 export function sitHere() {
   if (myState.seat?.chair) { flashHint("You're already sitting"); return false; }
   if (mountedHook()) return offToSitHook();
+  const wasSitting = posture === 'sit';
   stepBesideIfCrowded();
-  posture = 'sit'; myState.seat = null; return true;
+  posture = 'sit'; myState.seat = null;
+  if (!wasSitting) faceNearbyOnSit();
+  return true;
 }
 export function standUp() {
   if (mountedHook()) { occupyHook(); return; }

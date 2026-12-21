@@ -21,7 +21,7 @@ import { ENGINE_CATALOGUE, warm, modelsIn } from "./modelcatalogue.ts";
 
 type Any = any;
 /** One chat line as this server's readers hold it (the chat window, history pages, the attest lookup): a say entry
- *  numbered seq × 1000, its actor a display name. */
+ *  numbered by its log seq, its actor a display name. */
 export type ChatLine = { seq: number; ts: number; actor: string; verb: "say"; args: { text: string; to?: string; spoken?: boolean; utt?: number; t0?: number } };
 export type WorldView = { entities: Record<string, Any>; terrain: Any; terrainFeatures: Record<string, Any>; terrainTiles: Record<string, number[]>; grass: Any; sky: Any; assets: Any[]; recentChat: Any[]; chatTotal: number; roles: Record<string, Any>; bans: Record<string, Any> };
 
@@ -138,7 +138,7 @@ export class WorldLog {
   }
   private sayLine(e: Any): ChatLine {
     const who = (x: string) => directoryFor(WORLDS_DIR).nameOf(x) ?? idOut(x);
-    return { seq: e.seq * 1000, ts: e.ts, actor: who(String(e.actor)), verb: "say", args: { text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: who(String(e.body.to)) } : {}), ...spokenOf(e.body) } } as ChatLine;
+    return { seq: e.seq, ts: e.ts, actor: who(String(e.actor)), verb: "say", args: { text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: who(String(e.body.to)) } : {}), ...spokenOf(e.body) } } as ChatLine;
   }
   private hearSay(e: Any) {
     const line = this.sayLine(e);
@@ -154,8 +154,8 @@ export class WorldLog {
   }
   /** the position of the last entry (a `seq`; the chain hash is `headAt`) */
   get seq(): number { return this.live.entries.length - 1; }
-  /** The last chat number this world could have issued (seq × 1000 + 999): legs opened after it number above it. */
-  get snapSeq(): number { return this.seq * 1000 + 999; }
+  /** The last log seq this world has issued: entries appended after it number above it. */
+  get snapSeq(): number { return this.seq; }
 
   /** One request, as `actor` (an identity the caller has already encoded). Warms any model it names first, so
    *  the authority can measure it; the authority call itself is synchronous.
@@ -335,7 +335,7 @@ export class WorldLog {
     for (let k = S.length - 1; k >= 0; k--) { const e = E[S[k]]; if (!e || e.kind !== "say" || e.body?.commitment !== undefined) continue;
       if (floor !== null && !(e.seq > floor)) break;
       if (floor !== null && this.host?.sayAudible && !this.host.sayAudible(actor, e.seq)) continue;
-      const seq = e.seq * 1000; if (seq >= before) continue; if (seq <= after) break;
+      const seq = e.seq; if (seq >= before) continue; if (seq <= after) break;
       if (out.length === limit) { more = true; break; } out.push(this.sayLine(e)); }
     out.reverse();
     return { entries: out, oldestSeq: out.length ? out[0].seq : null, hasMore: more, floored: floor !== null };
@@ -397,7 +397,7 @@ export class WorldLog {
     this.poses[id] = settle(pose);
     try { replaceDurable(this.posesPath, JSON.stringify(this.poses)); } catch (err) { console.error(`[world:${this.name}] poses`, err); }
   }
-  /** Stream seqs (`rawSeq * 1000`) of every say whose body has been redacted in this world log (#546).
+  /** Log seqs of every say whose body has been redacted in this world log (#546).
    *  Carries only integer sequence numbers (never redacted content) so operator-side caches scrub redacted lines. */
   redactedSaySeqs(): number[] {
     const entries = this.live?.entries;
@@ -406,7 +406,7 @@ export class WorldLog {
     if (!bodies.size) return [];
     const out: number[] = [];
     for (const s of bodies) {
-      if (entries[s]?.kind === "say") out.push(s * 1000);
+      if (entries[s]?.kind === "say") out.push(s);
     }
     return out;
   }
