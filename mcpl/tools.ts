@@ -16,6 +16,7 @@ const readWhy = (e: unknown, what: string) => (e as Error)?.name === "TimeoutErr
   ? `the world's server didn't send ${what} within ${HTTP_READ_MS / 1000} s; calling again may work`
   : `couldn't read ${what} from the world's server (${(e as Error)?.message || "no reason given"}); calling again may work`;
 import { CONTACT_POINTS, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS, canonicalPoint } from "../shared/contact.js";
+import { CLIP_SLOTS } from "../shared/clipdefs.js";
 import { inspectSchema, editOps, describeSchema, faceSchema } from "../shared/editschema.js";
 import { qFromEuler, rotOrderOf, rotDegOf, R2D } from "../shared/euler.js";
 import { qFromYaw } from "../shared/rot.js";
@@ -1431,10 +1432,9 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
   }
   if (a.name != null) {
     const n = String(a.name);
-    const LOCOMOTION_SLOTS = new Set(["idle", "walk", "run", "jump", "fall", "sit", "sitchair", "lie", "swim", "tread", "fly"]);
+    const LOCOMOTION_SLOTS = new Set([...CLIP_SLOTS, "sitchair", "fall", "swim", "tread"]);
     const bt = await bodyTagsFor(ag.httpBase, ag.avatar).catch(() => null);
-    const isGlbPath = typeof ag.avatar === "string" && /\.glb(?:[?#]|$)/i.test(ag.avatar);
-    if ((!bt || !bt.ok) && isGlbPath) {
+    if (bt && !bt.ok) {
       ag.modeTracker?.declare(declaredBefore ?? null);
       return {
         content: [{ type: "text", text: JSON.stringify({ ok: false, applied: false, code: "unverified", clip: n, available: [] }) }],

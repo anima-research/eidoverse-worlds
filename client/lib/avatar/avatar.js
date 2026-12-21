@@ -6,7 +6,7 @@ import { swimPose, usesSwimPose } from '../../../shared/swimpose.js';
 import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
-import { solveTaggedChain, solveGazeAim } from '../../../shared/bodyreach.js';
+import { solveTaggedChain, solveAimChain } from '../../../shared/bodyreach.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
 import { attachLamps, releaseOwner, updateRequest, glowScale } from '../render/lightrig.js';
 import { setBodyShadows } from '../render/materials.js';
@@ -151,6 +151,7 @@ export class Avatar {
     }
 
     this.mixer = new THREE.AnimationMixer(vrm.scene);
+    this._gestureMixer = new THREE.AnimationMixer(vrm.scene);
     this.actions = {};
     this.extraClips = new Map();
     for (const [slot, clip] of Object.entries(clips)) {
@@ -396,19 +397,22 @@ export class Avatar {
    *  underlying locomotion/state clip); bodies without `vrm.humanoid` never retarget VRMA clips and return structured
    *  `{ ok: false, applied: false, code: 'unsupported', available }` when the requested clip is missing. */
   async playOnce(name) {
-    // 1) Creator-authored clip slot wins for both non-humanoid and humanoid bodies (§4)
+    // 1) Creator-authored clip slot wins for both non-humanoid and humanoid bodies (§4).
+    // Play on a dedicated gesture mixer after the base mixer so animated joints take 100% weight
+    // instead of normalizing 50/50 with the base clip, while un-animated joints pass through intact.
     const creatorSlots = this.vrm.userData?.bodyTags?.clips ?? null;
-    const creatorAction = (creatorSlots && Object.hasOwn(creatorSlots, name)) ? this.actions[name] : null;
-    if (creatorAction) {
-      if (this.onceAnim && this.onceAnim.action !== creatorAction) this.cancelOnce();
-      creatorAction.setLoop(THREE.LoopOnce, 1);
-      creatorAction.clampWhenFinished = false;
-      creatorAction.enabled = true;
-      creatorAction.setEffectiveWeight(1);
-      creatorAction.reset().fadeIn(0.12).play();
-      const dur = creatorAction.getClip().duration || 0.5;
-      // Keep base state clip playing underneath so un-animated joints pass through instead of snapping to rest (§4)
-      this.onceAnim = { action: creatorAction, overlay: true, until: performance.now() + dur * 1000 };
+    const creatorBase = (creatorSlots && Object.hasOwn(creatorSlots, name)) ? this.actions[name] : null;
+    if (creatorBase) {
+      if (this.onceAnim) this.cancelOnce();
+      const clip = creatorBase.getClip();
+      const gestureAction = this._gestureMixer.clipAction(clip);
+      gestureAction.setLoop(THREE.LoopOnce, 1);
+      gestureAction.clampWhenFinished = false;
+      gestureAction.enabled = true;
+      gestureAction.setEffectiveWeight(1);
+      gestureAction.reset().play();
+      const dur = clip.duration || 0.5;
+      this.onceAnim = { action: gestureAction, overlay: true, until: performance.now() + dur * 1000 };
       return { ok: true, applied: true, clip: name };
     }
     if (!this.vrm.humanoid) {
@@ -440,8 +444,17 @@ export class Avatar {
   }
   cancelOnce() {
     if (!this.onceAnim) return;
-    const action = this.onceAnim.action;
+    const { action, overlay } = this.onceAnim;
     this.onceAnim = null;
+    if (overlay) {
+      action.stop();
+      this._gestureMixer.stopAllAction();
+      // Three.js skips re-writing constant base tracks after a second mixer stops; flush live base bindings back now.
+      for (const b of this.mixer._bindings ?? []) {
+        if (b.useCount > 0) b.binding.setValue(b.buffer, 0);
+      }
+      return;
+    }
     action.fadeOut(0.25);   // a clamped LoopOnce holds its final frame at full weight forever otherwise
     if (this.current === action) this.current = null;
   }
@@ -460,7 +473,7 @@ export class Avatar {
       this._rawBones = new Map();
       this.vrm.scene.traverse((o) => { if (o.isBone && o.name && !this._rawBones.has(o.name)) this._rawBones.set(o.name, o); });
     }
-    return this._rawBones.get(name) ?? this._nodeByName(name);
+    return this._rawBones.get(name) ?? (!this.vrm?.humanoid ? this._nodeByName(name) : null);
   }
 
   _rawRest(node) {
@@ -581,7 +594,8 @@ export class Avatar {
    *  pass the function when the thing being reached for can move. */
   setReach(key, target, opts = {}) {
     const tagChain = this.bodyTags?.ok ? this.bodyTags.chains?.[key] : null;
-    if (!tagChain) {
+    const usesTwoBone = !tagChain || (this.bodyTags.fromVrm && tagChain.mode !== 'aim' && tagChain.stretch === 1.0 && Boolean(REACH_CHAINS[key]));
+    if (usesTwoBone) {
       if (!REACH_CHAINS[key]) return false;
       if (!this._measureChain(key)) return false;
     }
@@ -1280,6 +1294,7 @@ export class Avatar {
     if (this._sb) this._applySeatBlend(dt);
     BC('av:mixer');
     this.mixer.update(dt);
+    if (this.onceAnim?.overlay) this._gestureMixer.update(dt);
     if (this.bodyRuntime && !this._limp) this.bodyRuntime.afterMixer(this.vrm, this.mixer);
     for (const node of this._swimNodes ?? []) {
       const r=this._composed.get(node);
@@ -1297,7 +1312,7 @@ export class Avatar {
 
     BC('av:park');
     if (this._limp) this._park();
-    // Clamped non-humanoid gaze aim (`gaze` -> `head` tag via shared `solveGazeAim`) when VRM lookAt is absent
+    // Clamped non-humanoid gaze aim (1-joint `solveAimChain` on `gaze` -> `head` tag) when VRM lookAt is absent
     let gazeWroteHead = false;
     if (!this.vrm.lookAt && !this._limp && this.face?._hasGaze && this.face.gazeGoal) {
       const gazeNode = this.tagNode('gaze') ?? this.tagNode('head');
@@ -1306,12 +1321,13 @@ export class Avatar {
         const inv = this.root.matrixWorld.clone().invert();
         const origin = gazeNode.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv).toArray();
         const target = this.face.gazeGoal.clone().applyMatrix4(inv).toArray();
-        const g = solveGazeAim({ origin, target });
-        if (g.ok) {
+        const g = solveAimChain({ joints: [{ name: gazeNode.name || 'gaze', pos: origin }], target, maxBendDeg: 60, tipOffset: [0, 0, 1] });
+        const gq = g.ok ? g.joints?.[0]?.q : null;
+        if (gq) {
           const rootWorldQ = this.root.getWorldQuaternion(new THREE.Quaternion());
           const invRootWorldQ = rootWorldQ.clone().invert();
           const baseRootQ = invRootWorldQ.clone().multiply(gazeNode.getWorldQuaternion(new THREE.Quaternion()));
-          const wantRootQ = new THREE.Quaternion(g.q[0], g.q[1], g.q[2], g.q[3]).multiply(baseRootQ);
+          const wantRootQ = new THREE.Quaternion(gq[0], gq[1], gq[2], gq[3]).multiply(baseRootQ);
           gazeNode.parent?.updateWorldMatrix(true, false);
           const pRootQ = gazeNode.parent
             ? invRootWorldQ.clone().multiply(gazeNode.parent.getWorldQuaternion(new THREE.Quaternion()))
@@ -1421,6 +1437,7 @@ export class Avatar {
     restoreReachNodes(this);
     this._reach?.clear();
     this.mixer.stopAllAction();
+    this._gestureMixer.stopAllAction();
     this._composed.clear();
     releaseVRM(this.vrm);
   }

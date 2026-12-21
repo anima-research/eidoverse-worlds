@@ -1,6 +1,6 @@
 import { glbJson, humanBones, stature, GLB_MAX_JSON } from "./rig.ts";
-import { contactsFromGltf, type ContactPoint } from "../shared/contact.js";
-import { bodyTagsFromGltf, gltfMeshBounds } from "../shared/bodytags.js";
+import { contactsFromGltf, gltfMeshBox, type ContactPoint } from "../shared/contact.js";
+import { bodyTagsFromGltf } from "../shared/bodytags.js";
 import { nameFromAvatarPath } from "../shared/seatcore.js";
 import { setOwn } from "../shared/humanoid.js";
 import { WORLD_READ_MS } from "./agent-result.ts";
@@ -12,8 +12,6 @@ export type RigBones = {
   humanoidOf: Record<string, string>;
   /** the ancestors of hips (Root, Armature): placed from hips every frame, not poseable */
   aboveHips: string[];
-  /** parsed BodyTagMap when valid */
-  bodyTags?: ReturnType<typeof bodyTagsFromGltf> | null;
 };
 
 /** What the door reads from a body's header: its rig and its stature, from one read, and the parsed glTF JSON they
@@ -50,9 +48,8 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
     const bodyTags = or(() => bodyTagsFromGltf(g));
     let height = or(() => stature(g));
-    const isNonVrmBody = path.toLowerCase().endsWith(".glb") || Boolean(g?.asset?.extras?.eidoverse?.body);
-    if (height == null && isNonVrmBody) {
-      const box = or(() => gltfMeshBounds(g));
+    if (height == null) {
+      const box = or(() => gltfMeshBox(g));
       if (box) {
         const span = box.max[1] - Math.min(0, box.min[1]);
         if (Number.isFinite(span) && span > 0.05 && span <= 10) height = Math.round(span * 100) / 100;
@@ -231,13 +228,12 @@ export function rigFromGltf(g: any): RigBones | null {
   const bones = [...idx].map((i) => nodes[i]?.name).filter((n): n is string => typeof n === "string" && !!n);
   // For unskinned non-humanoid GLBs (e.g. rigid puff/mitten/antenna hierarchies), index all named glTF nodes so
   // pose/tracks/body_state can address them by node name just like skinned bones.
-  const bt = (() => { try { return bodyTagsFromGltf(g); } catch { return null; } })();
   if (!bones.length) {
     for (const n of nodes) {
       if (typeof n?.name === "string" && n.name.trim()) bones.push(n.name.trim());
     }
   }
-  return bones.length ? { bones: [...new Set(bones)], humanoidOf, aboveHips, bodyTags: bt } : null;
+  return bones.length ? { bones: [...new Set(bones)], humanoidOf, aboveHips } : null;
 }
 
 /** A body's standing height in metres, shared/rig.js's stature() over the same header bytes: the

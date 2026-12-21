@@ -169,13 +169,13 @@ export class Ragdoll extends BodyEngineBase {
         addParticle(j, node, node.getWorldPosition(new THREE.Vector3()));
       }
     }
-    // Non-humanoid fallback (§4): build tagged-bone + bounds particles so shove/fall/settle work without VRM humanoid bones.
+    // Non-humanoid fallback (§4): single bounds collider on `root` so shove/fall/settle work without VRM humanoid bones.
     this.nonHumanoid = !h;
     this._boundsRadius = null;
     if (!Object.keys(this.p).length) {
       avatar.root.updateMatrixWorld(true);
       const box = avatar.visualBounds?.(new THREE.Box3()) ?? null;
-      const coreNode = avatar.tagNode?.('pelvis') ?? avatar.tagNode?.('root') ?? avatar.root;
+      const coreNode = avatar.tagNode?.('root') ?? avatar.root;
       const corePos = box
         ? box.getCenter(new THREE.Vector3())
         : coreNode.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.5, 0));
@@ -186,21 +186,6 @@ export class Ragdoll extends BodyEngineBase {
         this._boundsRadius = 0.3;
       }
       addParticle('hips', coreNode, corePos);
-      const headNode = avatar.tagNode?.('head');
-      if (headNode && headNode !== coreNode) {
-        const hp = headNode.getWorldPosition(new THREE.Vector3());
-        if (hp.distanceTo(corePos) > 0.05) addParticle('tag:head', headNode, hp);
-      }
-      const bt = avatar.bodyTags;
-      if (bt?.ok) {
-        for (const [name, ch] of Object.entries(bt.chains ?? {})) {
-          const tipName = ch.nodes?.[ch.nodes.length - 1];
-          const tn = tipName ? avatar._nodeByName?.(tipName) : null;
-          if (!tn) continue;
-          const tp = tn.getWorldPosition(new THREE.Vector3());
-          if (tp.distanceTo(corePos) > 0.05) addParticle(`tag:${name}`, tn, tp);
-        }
-      }
     }
     if (seedVel?.j) {
       for (const s of seedJoints(seedVel)) {
@@ -230,14 +215,6 @@ export class Ragdoll extends BodyEngineBase {
           brace: BRACES.some((x) => x[0] === a && x[1] === b),
         }))
         .filter((l) => l.len > 1e-5);
-    // For non-humanoid tagged bodies, connect every secondary tagged particle to the core (`hips`) with its rest length
-    if (this.nonHumanoid && this.p.hips) {
-      for (const j of Object.keys(this.p)) {
-        if (j === 'hips') continue;
-        const len = this.rest.hips.distanceTo(this.rest[j]);
-        if (len > 1e-5) this.links.push({ a: 'hips', b: j, len, brace: false });
-      }
-    }
 
     this.frame = { r: new THREE.Vector3(), u: new THREE.Vector3(), f: new THREE.Vector3() };
     this._frame(this.rest);

@@ -87,6 +87,7 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
   let seen = 0;
   for (const limb of Object.keys(bag)) {
     if (!isReachLimbName(limb) || seen >= MAX_REACH_LIMBS) continue;
+    if (c.reachLimbs && !c.reachLimbs.has(limb)) continue;
     seen++;
     const t = normalizeReachTarget(bag[limb]?.t);
     const hits = t ? touched(c, pose, t)?.filter((h) => h.cls !== "near") : null;
@@ -113,7 +114,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
   if (typeof bag !== "object" || Array.isArray(bag)) { delete pose.reach; return finish(); }
   let seen = 0;
   for (const limb of Object.keys(bag)) {
-    if (!isReachLimbName(limb) || seen >= MAX_REACH_LIMBS) { delete bag[limb]; continue; }
+    if (!isReachLimbName(limb) || seen >= MAX_REACH_LIMBS || (c.reachLimbs && !c.reachLimbs.has(limb))) { delete bag[limb]; continue; }
     seen++;
     rawLimbs.add(limb);
     const t = normalizeReachTarget(bag[limb]?.t);

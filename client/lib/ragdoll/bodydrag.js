@@ -4,7 +4,6 @@ import { remotes, draggedLocal } from '../player/remotes.js';
 import { JOINTS } from './ragdoll.js';
 import { makeRagdoll } from './bodysim.js';
 import { sendBodyDrag } from '../net.js';
-import { validateDragTarget } from '../../../shared/bodytags.js';
 import { flashHint, toast } from '../ui/ui.js';
 import { isWorkspaceOpen } from '../edit/build.js';
 import { DRAG_SILENCE_MS } from '../../../shared/protocol/physconst.js';
@@ -46,18 +45,8 @@ function pickBody(ndc) {
         if (node) candidates.push([j, node]);
       }
     } else {
-      const core = r.avatar.tagNode?.('pelvis') ?? r.avatar.tagNode?.('root') ?? r.avatar.root;
+      const core = r.avatar.tagNode?.('root') ?? r.avatar.root;
       if (core) candidates.push(['hips', core]);
-      const head = r.avatar.tagNode?.('head');
-      if (head && head !== core) candidates.push(['head', head]);
-      const bt = r.avatar.bodyTags;
-      if (bt?.ok) {
-        for (const [name, ch] of Object.entries(bt.chains ?? {})) {
-          const tip = ch.nodes?.[ch.nodes.length - 1];
-          const tn = tip ? r.avatar._nodeByName?.(tip) : null;
-          if (tn) candidates.push([name, tn]);
-        }
-      }
     }
     for (const [j, node] of candidates) {
       node.getWorldPosition(_tmp);
@@ -232,11 +221,12 @@ bus.on('bodydrag', (msg) => {
       { pushable: hooks.pushable(), downed: hooks.isDowned(), draggedBy });
     if (!hooks.isDowned()) { sendBodyDrag(by, { end: true }); return; }
     if (draggedBy && draggedBy !== by) { sendBodyDrag(by, { end: true }); return; }
-    if (msg.grab.joint && msg.grab.joint !== 'hips') {
+    if (msg.grab.joint && msg.grab.joint !== 'hips' && msg.grab.joint !== 'root') {
       const av = hooks.myAvatar?.();
-      if (!av) { sendBodyDrag(by, { end: true, reason: 'no-avatar' }); return; }
-      const v = validateDragTarget(av.bodyTags ?? null, String(msg.grab.joint), { humanoidJoints: av.vrm?.humanoid ? JOINTS : null });
-      if (!v.ok) { sendBodyDrag(by, { end: true, reason: 'unknown-target' }); return; }
+      if (!av?.vrm?.humanoid || !JOINTS.includes(String(msg.grab.joint))) {
+        sendBodyDrag(by, { end: true, reason: 'unknown-target' });
+        return;
+      }
     }
     draggedBy = by;
     lastSampleAt = performance.now();

@@ -304,24 +304,15 @@ export function validateTracks(tracks, opts = {}) {
     return out;
   }
   const known = opts.known ? new Set(opts.known) : null;
-  const rigBones = opts.rig?.bones ? new Set(opts.rig.bones) : null;
-  const aboveHips = opts.rig?.aboveHips ? new Set(opts.rig.aboveHips) : null;
   const maxKeys = opts.maxKeys ?? 64;
   for (const [raw, keys] of Object.entries(tracks)) {
-    let name = canonicalBone(raw);
-    if (!name && rigBones?.has(raw)) {
-      if (aboveHips?.has(raw)) {
-        out.rejected.push({ name: raw, why: 'ancestor of hips (driven from hips, not animatable directly)' });
-        continue;
-      }
-      name = raw;
-    }
+    const name = canonicalBone(raw);
     if (!name) {
       const suggest = suggestBone(raw);
-      out.rejected.push({ name: raw, why: rigBones ? 'not a bone or node on this rig' : 'not a VRM humanoid bone', ...(suggest ? { suggest } : {}) });
+      out.rejected.push({ name: raw, why: 'not a VRM humanoid bone', ...(suggest ? { suggest } : {}) });
       continue;
     }
-    if (known && !known.has(name) && !rigBones?.has(name)) { out.absent.push(name); continue; }
+    if (known && !known.has(name)) { out.absent.push(name); continue; }
     if (Object.hasOwn(out.tracks, name)) {
       out.rejected.push({ name: raw, why: `also names ${name}, already tracked here — one bone, one track` });
       continue;

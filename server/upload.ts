@@ -523,9 +523,13 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
     }
     const tagWarnings = tagRes.warnings ?? [];
     const isVRM = !!(gjson?.extensions?.VRMC_vrm || gjson?.extensions?.VRM);
+    const hasExplicitBodyTags = Boolean(
+      gjson?.asset?.extras?.eidoverse?.body
+      || (gjson?.nodes ?? []).some((n: any) => Array.isArray(n?.extras?.eidoverse?.tags) && n.extras.eidoverse.tags.length > 0),
+    );
     const nodeNames = new Set((gjson?.nodes ?? []).map((n: any) => n.name));
     let outExt = isVRM ? ".vrm" : ".glb";
-    if (!isVRM && ["Hip", "L_Thigh", "L_Upperarm"].every((b) => nodeNames.has(b))) {
+    if (!isVRM && !hasExplicitBodyTags && ["Hip", "L_Thigh", "L_Upperarm"].every((b) => nodeNames.has(b))) {
       if (tripoImportBusy) {
         return new Response("an avatar import is already running — try again in a minute", { status: 429 });
       }
@@ -596,6 +600,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
           const prof = bodyProfileForAvatarPath(rel, String(v));
           c.contacts = prof.contacts;
           c.bounds = prof.bounds;
+          c.reachLimbs = prof.reachLimbs;
           updatedHere = true;
         }
         c.ws.send(update); notified++;

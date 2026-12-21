@@ -750,39 +750,6 @@ export class ReachBody {
         : null;
       const solved = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal });
       if (!solved.ok) return { ok: false as const, why: String(solved.why) };
-      if (opts.apply && Array.isArray(solved.joints)) {
-        const rootWorldQ = this.av.root.getWorldQuaternion(new T.Quaternion());
-        const invRootWorldQ = rootWorldQ.clone().invert();
-        const nodeObjs = tagChain.nodes.map((nm: string) => this.av.namedNodes?.get(nm) ?? null);
-        const baseRootQs = new Map<any, any>();
-        for (const no of nodeObjs) {
-          if (no) baseRootQs.set(no, invRootWorldQ.clone().multiply(no.getWorldQuaternion(new T.Quaternion())));
-        }
-        const applyPos = solved.floating || (typeof solved.stretched === "number" && solved.stretched > 1.0001);
-        for (const sj of solved.joints) {
-          const no = this.av.namedNodes?.get(sj.name);
-          if (!no) continue;
-          const solvedWQ = sj.worldQ ?? sj.q;
-          if (solvedWQ) {
-            const baseRootQ = baseRootQs.get(no) ?? new T.Quaternion();
-            const wantRootQ = new T.Quaternion(solvedWQ[0], solvedWQ[1], solvedWQ[2], solvedWQ[3]).multiply(baseRootQ);
-            no.parent?.updateWorldMatrix(true, false);
-            const pRootQ = no.parent
-              ? invRootWorldQ.clone().multiply(no.parent.getWorldQuaternion(new T.Quaternion()))
-              : new T.Quaternion();
-            no.quaternion.copy(pRootQ.invert().multiply(wantRootQ).normalize());
-            no.updateMatrixWorld(true);
-          }
-          if (applyPos && sj.worldPos) {
-            const worldPt = this.av.root.localToWorld(new T.Vector3(sj.worldPos[0], sj.worldPos[1], sj.worldPos[2]));
-            no.parent?.updateWorldMatrix(true, false);
-            const parentLocal = no.parent ? no.parent.worldToLocal(worldPt) : worldPt;
-            no.position.copy(parentLocal);
-            no.updateMatrixWorld(true);
-          }
-        }
-        this.av.root.updateMatrixWorld(true);
-      }
       const worldShoulder = this.av.root.localToWorld(new T.Vector3(...solved.shoulder)).toArray() as number[];
       const worldTip = this.av.root.localToWorld(new T.Vector3(...solved.tip)).toArray() as number[];
       return {

@@ -149,11 +149,28 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
   const meshes: any[] = [];
   let byteOffset = 0;
 
-  const pushVec3 = (arr: number[], computeMinMax: boolean) => {
+  const pushScalar = (arr: number[], computeMinMax: boolean) => {
     const f32 = new Float32Array(arr);
     const bytes = new Uint8Array(f32.buffer);
     const viewIdx = bufferViews.length;
-    bufferViews.push({ buffer: 0, byteOffset, byteLength: bytes.byteLength, target: 34962 });
+    bufferViews.push({ buffer: 0, byteOffset, byteLength: bytes.byteLength });
+    chunks.push(bytes);
+    byteOffset += bytes.byteLength;
+    const acc: any = { bufferView: viewIdx, componentType: 5126, count: arr.length, type: "SCALAR" };
+    if (computeMinMax) {
+      acc.min = [Math.min(...arr)];
+      acc.max = [Math.max(...arr)];
+    }
+    const accIdx = accessors.length;
+    accessors.push(acc);
+    return accIdx;
+  };
+
+  const pushVec3 = (arr: number[], computeMinMax: boolean, isAttr = true) => {
+    const f32 = new Float32Array(arr);
+    const bytes = new Uint8Array(f32.buffer);
+    const viewIdx = bufferViews.length;
+    bufferViews.push({ buffer: 0, byteOffset, byteLength: bytes.byteLength, ...(isAttr ? { target: 34962 } : {}) });
     chunks.push(bytes);
     byteOffset += bytes.byteLength;
     const count = arr.length / 3;
@@ -253,6 +270,20 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
     contacts.mitten_r = { node: "MittenR", offset: [0, 0, 0.05], normal: [0, 0, 1], tier: "social", tags: ["hand", "hand_r"] };
   }
 
+  const animations: any[] = [];
+  const clips: Record<string, string> = {};
+  if (withMittens) {
+    // Minimal 3-keyframe creator gesture clip ("PuffBounce", slot "puff"): lifts CloudBody +0.22m and returns to rest.
+    const timeAcc = pushScalar([0.0, 0.2, 0.4], true);
+    const transAcc = pushVec3([0, 0, 0, 0, 0.22, 0, 0, 0, 0], false, false);
+    animations.push({
+      name: "PuffBounce",
+      samplers: [{ input: timeAcc, output: transAcc, interpolation: "LINEAR" }],
+      channels: [{ sampler: 0, target: { node: 1, path: "translation" } }],
+    });
+    clips.puff = "PuffBounce";
+  }
+
   const gltf: any = {
     asset: {
       version: "2.0",
@@ -268,7 +299,7 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
               nameplate: "NameplateAnchor",
             },
             chains,
-            clips: {},
+            clips,
           },
           contacts,
         },
@@ -279,6 +310,7 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
     nodes,
     meshes,
     materials,
+    ...(animations.length ? { animations } : {}),
     accessors,
     bufferViews,
     buffers: [{ byteLength: byteOffset }],

@@ -286,6 +286,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     const prof = bodyProfileForAvatarPath(c.avatar);
     c.contacts = prof.contacts;
     c.bounds = prof.bounds;
+    c.reachLimbs = prof.reachLimbs;
   }
     {
       const rawSurface = msg.surface == null ? "world" : String(msg.surface);
