@@ -228,16 +228,24 @@ const PAGE_SESSION = (globalThis.__ewPageSession ??= globalThis.crypto?.randomUU
   ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 
 /** Detect whether this browser renderer is backed by a hardware GPU (false for SwiftShader / llvmpipe software renderers). */
+let cachedHardwareGpu = null;
 function detectHardwareGpu() {
+  if (cachedHardwareGpu !== null) return cachedHardwareGpu;
+  let gl = null;
   try {
     const c = document.createElement?.('canvas');
-    const gl = c?.getContext?.('webgl2') || c?.getContext?.('webgl');
-    if (!gl) return true;
+    gl = c?.getContext?.('webgl2') || c?.getContext?.('webgl') || null;
+    if (!gl) { cachedHardwareGpu = false; return false; }
     const dbg = gl.getExtension?.('WEBGL_debug_renderer_info');
-    const name = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) ?? '');
-    if (/swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name)) return false;
-    return true;
-  } catch { return true; }
+    const name = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) ?? '').trim();
+    cachedHardwareGpu = Boolean(name) && !/swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name);
+    return cachedHardwareGpu;
+  } catch {
+    cachedHardwareGpu = false;
+    return false;
+  } finally {
+    try { gl?.getExtension?.('WEBGL_lose_context')?.loseContext(); } catch {}
+  }
 }
 
 export function sendJoin() {
