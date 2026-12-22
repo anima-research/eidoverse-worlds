@@ -25,9 +25,9 @@ import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
-import { eventTags, catchupHeaderTags, catchupReplayTags, missedReadNotice } from "./event-wire.ts";
+import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
-import { StreamRelay } from "./stream-relay.ts";
+import { StreamRelay, quoteHeard } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
 import { resolveCaller, queryTokenOf } from "../server/caller.ts";
@@ -45,7 +45,7 @@ const ts = () => new Date().toISOString().slice(11, 19);
 const TOKENS_PATH = process.env.MCPL_TOKENS ?? fileURLToPath(new URL("./tokens.json", import.meta.url));
 const TOKENS_EXAMPLE_PATH = process.env.MCPL_TOKENS_EXAMPLE ?? fileURLToPath(new URL("./tokens.example.json", import.meta.url));
 
-type Auth = TokenAuth & { dropMentionQualifiers?: boolean };
+type Auth = TokenAuth & { dropMentionQualifiers?: boolean; talkAt?: boolean };
 function readTokens(): Record<string, Auth> {
   return readTokenRegistry(TOKENS_PATH, TOKENS_EXAMPLE_PATH);
 }
@@ -67,8 +67,8 @@ if (seqMigrated) {
   }
 }
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
-const activityCfg: Record<string, { pulseSec?: number; radiusM?: number }> =
-  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number }>) ?? {};
+const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean }> =
+  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean }>) ?? {};
 type DepartedMemo = { world: string; dial?: string };
 const lastWorld: Record<string, { world: string; home: string }> =
   (_state.__world as Record<string, { world: string; home: string }>) ?? {};
@@ -225,11 +225,19 @@ class Session {
     this.agent.setHostStalled(stalled);
   }
 
+  private applySavedPrefs(ag: WorldAgent) {
+    const saved = activityCfg[this.auth.id];
+    if (saved) ag.setActivity(saved);
+    ag.setTalkAt(saved?.talkAt ?? this.auth.talkAt ?? true);
+  }
+
   private createAgent(world: string): WorldAgent {
+    const saved = activityCfg[this.auth.id];
     const a = new WorldAgent({
       name: this.auth.id,
       displayName: this.auth.name,
       dropMentionQualifiers: this.auth.dropMentionQualifiers ?? true,
+      talkAt: saved?.talkAt ?? this.auth.talkAt ?? true,
       world,
       avatar: chosenAvatar[this.auth.id] ?? this.auth.avatar,
       url: process.env.WORLD_URL ?? DEFAULT_WORLD_URL,
@@ -271,7 +279,9 @@ class Session {
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[door] bad media frame:", (e as Error).message); }
         },
-        close: (ws) => { if (this.mediaSock === (ws as never)) this.mediaSock = null; },
+        close: (ws) => {
+          if (this.mediaSock === (ws as never)) this.mediaSock = null;
+        },
       },
       error: (e: Error) => { console.warn("[door] media bridge error:", e.message); return undefined; },
     });
@@ -420,7 +430,7 @@ class Session {
     const old = this.agent;
     const next = this.createAgent(w);
     this.wireAgentCallbacks(next);
-    if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    this.applySavedPrefs(next);
     if (old.earmuffsRadius != null) next.setEarmuffs(old.earmuffsRadius);
     // detach BEFORE close: frames already queued can fire the old body's onmessage after close() returns, and the
     // shared closures would attribute a late say to the new world's channel
@@ -555,9 +565,27 @@ class Session {
       const declares = this.agent.declaresOf(ev.who);
       const md = declares ? { metadata: { declares } } : {};
       if (ev.kind === "say") {
-        if (!this.channelOpen && !ev.mention) return;
-        this.deliver(ev.text!, authorOf(ev.who), ev.mention
-          ? { tags: eventTags("say", { declares, mention: true }), mentioned: true, ...md }
+        const isAddressed = !!(ev.mention || ev.addressed);
+        if (isAddressed) {
+          if (this.mediaSock) {
+            try { this.mediaSock.send(JSON.stringify({ type: "hush" })); } catch { }
+          }
+          const cut = this.stream.abortActive();
+          if (cut) {
+            this.deliver(`you were interrupted after: '${quoteHeard(cut.text)}'`, { id: "world", name: this.agent.world }, {
+              tags: interruptNoticeTags(),
+              metadata: { interrupted: true, utt: cut.utt, by: ev.who },
+            });
+          }
+        }
+        if (!this.channelOpen && !isAddressed) return;
+        const sayMeta = ev.addressedBy === "talk-at"
+          ? { metadata: { ...(declares ? { declares } : {}), addressedBy: "talk-at" } }
+          : md;
+        // Talk-at uses the same `mentioned: true` transition shim as ping-wire.ts so pre-tag hosts wake without
+        // needing `@`, while tag-aware hosts read `chat:addressed` (without `chat:mention`) + `metadata.addressedBy`.
+        this.deliver(ev.text!, authorOf(ev.who), isAddressed
+          ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
           : { tags: eventTags("say", { declares }), ...md });
       } else if (ev.kind === "act") {
         if (this.channelOpen) this.deliver(`* ${ev.who} ${ev.text}`, { id: "world", name: this.agent.world },
@@ -811,7 +839,7 @@ class Session {
       return;
     }
     const next = this.createAgent(wname);
-    if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    this.applySavedPrefs(next);
     if (this.agent?.earmuffsRadius != null) next.setEarmuffs(this.agent.earmuffsRadius);
     this.wireAgentCallbacks(next);
     try {
@@ -882,7 +910,7 @@ class Session {
       return;
     }
     this.auth = { ...chkHs.auth, world: this.agent.world };
-    if (activityCfg[this.auth.id]) this.agent.setActivity(activityCfg[this.auth.id]);
+    this.applySavedPrefs(this.agent);
     this.wireAgentCallbacks(this.agent);
     if (this.departed) {
       // Deliberate leave persists across reconnects and restarts: close the idle WorldAgent so no timers run until travel.
@@ -938,6 +966,11 @@ class Session {
               const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : null;
               const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
               const toolArgs = (params.arguments ?? {}) as Record<string, any>;
+              const interruptedText = toolCallId ? this.stream.consumeInterrupted(toolCallId) : null;
+              if (interruptedText !== null) {
+                this.conn.sendResponse(req.id, { content: [{ type: "text", text: `not said — you were interrupted after: '${quoteHeard(interruptedText)}'` }] });
+                break;
+              }
               const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
               const res = await handleTool(this.toolCtx(), toolName, toolArgs);
               if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
@@ -1144,7 +1177,7 @@ class Session {
       heldActivity: this.heldActivity,
       cursor: this,
       rememberAvatar: (path) => { chosenAvatar[this.auth.id] = path; persistState(); },
-      rememberActivity: (cfg) => { activityCfg[this.auth.id] = cfg; persistState(); },
+      rememberActivity: (cfg) => { activityCfg[this.auth.id] = { ...activityCfg[this.auth.id], ...cfg }; persistState(); },
       travel: (world) => this.travelTool(world),
       leave: () => this.leaveTool(),
       laneLine: () => this.laneLine(),

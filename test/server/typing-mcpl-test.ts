@@ -8,7 +8,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, saysIn, startServer, startDoor } from "../harness/harness.ts";
+import { foundWorlds, saysIn, startServer, startDoor, kernelPort } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { until, came, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
@@ -25,6 +25,8 @@ const tokensPath = join(worldsDir, "tokens.json");
 await Bun.write(tokensPath, JSON.stringify({
   "typing-test-token": { id: "claude", name: "Claude", world: "commons" },
   "flood-test-token": { id: "flooder", name: "Flooder", world: "commons" },
+  "second-agent-token": { id: "otherbot", name: "OtherBot", world: "commons" },
+  "quiet-agent-token": { id: "quietbot", name: "QuietBot", world: "commons", talkAt: false },
 }));
 // a "no dots" row: a whole re-assert period, and a second more, with no signal IS the test (the relay re-asserts every
 // TYPING_REASSERT_MS, so a relay left running shows at least once in it)
@@ -46,9 +48,11 @@ try {
   }, worldsDir, { from: 9400, ms: 20_000, tag: "world" });
   if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.logPath}`);
   const WPORT = startedWorld.port;
+  const MEDIA_PORT = kernelPort();
   startedDoor = await startDoor({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
     MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
+    EIDO_MEDIA_PORT: String(MEDIA_PORT),
   }, worldsDir, { from: WPORT + 10, ms: 20_000, tag: "door" });
   if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
   const MPORT = startedDoor.port;
@@ -67,8 +71,10 @@ try {
 
   // a raw MCP host connecting to the MCPL door as the "claude" agent
   const host = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=typing-test-token`);
-  // each response the door sends, by request id
+  // each response the door sends, by request id, plus incoming channel deliveries and server->host methods
   const responses = new Map<number, any>(), answeredAt = new Map<number, number>();
+  const incoming: any[] = [];
+  const hostMethods: string[] = [];
   let doorRegistered = false, initDone = false;
   const rpc = (obj: any) => host.send(JSON.stringify(obj));
   await new Promise<void>((res, rej) => {
@@ -77,8 +83,13 @@ try {
       params: { protocolVersion: "2024-11-05", capabilities: { experimental: { mcpl: {} } }, clientInfo: { name: "test", version: "0" } } });
     host.onmessage = (ev) => {
       const m = JSON.parse(String(ev.data));
+      if (typeof m.method === "string") hostMethods.push(m.method);
       if (m.method === "channels/register") {
         doorRegistered = true;
+        if (m.id !== undefined) rpc({ jsonrpc: "2.0", id: m.id, result: {} });
+      }
+      if (m.method === "channels/incoming" && Array.isArray(m.params?.messages)) {
+        incoming.push(...m.params.messages);
         if (m.id !== undefined) rpc({ jsonrpc: "2.0", id: m.id, result: {} });
       }
       if (m.id !== undefined && ("result" in m || "error" in m)) {
@@ -384,6 +395,188 @@ try {
     check("#33 RFC-017 §3.4: late tools/call for an already-closed stream still commits durably with no utt",
       !lateRes?.result?.isError && !!lateCommitted && lateCommitted.body?.utt === undefined,
       JSON.stringify({ res: lateRes?.result, body: lateCommitted?.body }));
+  }
+
+  // ---- Voice-floor step 1: live talk-at addressee + AU1 door-side barge-in stop ----
+  {
+    const mediaFrames: any[] = [];
+    const mediaWs = new WebSocket(`ws://127.0.0.1:${MEDIA_PORT}`);
+    await new Promise<void>((res, rej) => {
+      const t = setTimeout(() => rej(new Error("media bridge open timeout")), 5000);
+      mediaWs.onopen = () => { clearTimeout(t); res(); };
+      mediaWs.onerror = (e) => { clearTimeout(t); rej(e); };
+      mediaWs.onmessage = (ev) => mediaFrames.push(JSON.parse(String(ev.data)));
+    });
+
+    // Attach a second agent (otherbot) on the same door to prove only the faced agent wakes
+    const host2 = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=second-agent-token`);
+    const incoming2: any[] = [];
+    let reg2 = false, init2 = false;
+    const rpc2 = (obj: any) => host2.send(JSON.stringify(obj));
+    await new Promise<void>((res, rej) => {
+      const t = setTimeout(() => rej(new Error("host2 init timeout")), 6000);
+      host2.onopen = () => rpc2({ jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: { experimental: { mcpl: {} } }, clientInfo: { name: "test2", version: "0" } } });
+      host2.onmessage = (ev) => {
+        const m = JSON.parse(String(ev.data));
+        if (m.method === "channels/register") { reg2 = true; if (m.id !== undefined) rpc2({ jsonrpc: "2.0", id: m.id, result: {} }); }
+        if (m.method === "channels/incoming" && Array.isArray(m.params?.messages)) { incoming2.push(...m.params.messages); if (m.id !== undefined) rpc2({ jsonrpc: "2.0", id: m.id, result: {} }); }
+        if (m.id === 1 && !init2 && ("result" in m || "error" in m)) { init2 = true; rpc2({ jsonrpc: "2.0", method: "notifications/initialized" }); clearTimeout(t); res(); }
+      };
+    });
+    await until("otherbot arrives and registers", () => reg2 && all.some((m) => m.type === "arrive" && m.id === "otherbot"), { ms: 10_000 });
+
+    // Place claude at [0, 0, 2.5], otherbot at [1.2, 0, 2.0] (~31° off +Z, well inside ±45° cone), watcher at [0, 0, 0]
+    const moveClaude = nextId++;
+    rpc({ jsonrpc: "2.0", id: moveClaude, method: "tools/call", params: { name: "move", arguments: { to: [0, 2.5] } } });
+    rpc2({ jsonrpc: "2.0", id: 201, method: "tools/call", params: { name: "move", arguments: { to: [1.2, 2.0] } } });
+    await until("claude finished positioning", () => responses.has(moveClaude), { ms: 8000 });
+    await until("otherbot positioned near [1.2, 2.0]", () => all.some((m) => m.type === "frame" && m.poses?.otherbot?.p && Math.hypot(m.poses.otherbot.p[0] - 1.2, m.poses.otherbot.p[2] - 2.0) < 0.3), { ms: 8000 });
+
+    let wReqId = 500;
+    const wSay = (text: string, extra: Record<string, unknown> = {}) =>
+      watcher.send(JSON.stringify({ type: "request", id: `w${++wReqId}`, verb: "say", args: { text, ...extra } }));
+
+    // 1) Facing away (yaw = Math.PI -> -Z): neither agent gets chat:addressed
+    watcher.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: Math.PI, speed: 0, clip: "idle" } }));
+    await until("watcher facing away relayed", () => all.some((m) => m.type === "frame" && m.poses?.watcher?.yaw && Math.abs(m.poses.watcher.yaw - Math.PI) < 0.05), { ms: 3000 });
+    const inc1 = incoming.length;
+    wSay("Talking to the wall behind me.");
+    const awayMsg = await until("claude hears facing-away say", () => incoming.slice(inc1).find((m) => m.content?.[0]?.text?.includes("Talking to the wall behind me.")), { ms: 4000 });
+    check("voice-floor talk-at: facing away delivers ambient (not addressed)",
+      !!awayMsg && !awayMsg.tags?.includes("chat:addressed") && awayMsg.metadata?.mentioned !== true, JSON.stringify(awayMsg));
+
+    // 2) Facing directly toward claude (yaw = 0 -> +Z): ONLY claude wakes as chat:addressed (talk-at), NOT otherbot
+    watcher.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+    await until("watcher facing +Z relayed", () => {
+      for (let i = all.length - 1; i >= 0; i--) if (all[i].type === "frame" && all[i].poses?.watcher) return Math.abs(all[i].poses.watcher.yaw) < 0.05;
+      return false;
+    }, { ms: 3000 });
+    const inc2a = incoming.length, inc2b = incoming2.length;
+    wSay("Hey, what do you think of the sky?");
+    const hitA = await until("claude receives talk-at", () => incoming.slice(inc2a).find((m) => m.content?.[0]?.text?.includes("what do you think of the sky")), { ms: 4000 });
+    const hitB = await until("otherbot receives same line", () => incoming2.slice(inc2b).find((m) => m.content?.[0]?.text?.includes("what do you think of the sky")), { ms: 4000 });
+    check("voice-floor talk-at: two agents in cone -> only faced agent wakes as chat:addressed (talk-at)",
+      !!hitA && hitA.tags?.includes("chat:addressed") && !hitA.tags?.includes("chat:mention") && hitA.metadata?.mentioned === true && hitA.metadata?.addressedBy === "talk-at"
+      && !!hitB && !hitB.tags?.includes("chat:addressed") && hitB.metadata?.mentioned !== true,
+      JSON.stringify({ hitA, hitB }));
+
+    // 2b) Explicit mention (`to: claude`) with emoji-only "👍" STILL reaches claude as chat:mention + chat:addressed
+    const incEmoji = incoming.length;
+    wSay("👍", { to: "claude" });
+    const emojiMsg = await until("claude receives to:claude emoji mention", () => incoming.slice(incEmoji).find((m) => m.content?.[0]?.text?.includes("👍")), { ms: 4000 });
+    check("explicit `to: claude` with emoji-only '👍' still reaches agent as chat:mention + chat:addressed",
+      !!emojiMsg && emojiMsg.tags?.includes("chat:mention") && emojiMsg.tags?.includes("chat:addressed") && emojiMsg.metadata?.mentioned === true,
+      JSON.stringify(emojiMsg));
+
+    // 2c) Off-switch (`activity { talk_at: false }`): publishes talkAt:false on pose so claude does NOT swallow the cone for otherbot
+    const offId = nextId++;
+    rpc({ jsonrpc: "2.0", id: offId, method: "tools/call", params: { name: "activity", arguments: { talk_at: false } } });
+    await until("claude set talk_at=false", () => responses.has(offId), { ms: 4000 });
+    await until("claude talkAt:false relayed on pose", () => {
+      for (let i = all.length - 1; i >= 0; i--) if (all[i].type === "frame" && all[i].poses?.claude) return all[i].poses.claude.talkAt === false;
+      return false;
+    }, { ms: 3000 });
+    const incOffA = incoming.length, incOffB = incoming2.length;
+    wSay("Who is listening in front of me?");
+    const offHitA = await until("claude hears line while talk_at=false", () => incoming.slice(incOffA).find((m) => m.content?.[0]?.text?.includes("Who is listening")), { ms: 4000 });
+    const offHitB = await until("otherbot wakes when claude has talk_at=false", () => incoming2.slice(incOffB).find((m) => m.content?.[0]?.text?.includes("Who is listening")), { ms: 4000 });
+    check("activity { talk_at: false } publishes talkAt:false so opted-out agent stays ambient and otherbot wins the cone",
+      !!offHitA && !offHitA.tags?.includes("chat:addressed") && !!offHitB && offHitB.tags?.includes("chat:addressed") && offHitB.metadata?.addressedBy === "talk-at",
+      JSON.stringify({ offHitA, offHitB }));
+    const onId = nextId++;
+    rpc({ jsonrpc: "2.0", id: onId, method: "tools/call", params: { name: "activity", arguments: { talk_at: true } } });
+    await until("claude restored talk_at=true", () => responses.has(onId), { ms: 4000 });
+
+    // 2d) Live two-say turn interruption MUST suppress BOTH paired tools/calls (never post or speak either aborted line!)
+    const midCapFrom = all.length, midLogFrom = all.length, midMfFrom = mediaFrames.length;
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-barge-1", name: "say", argument: "text", index: 0, delta: "First half of turn", last: true, arguments: {} } });
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk",
+      params: { toolCallId: "tc-barge-2", name: "say", argument: "text", index: 0, delta: "Let me tell you", arguments: {} } });
+    await until("watcher sees second mid-sentence streaming caption", () =>
+      all.slice(midCapFrom).find((m) => m.type === "caption" && m.id === "claude" && m.state === "streaming" && m.text === "Let me tell you"), { ms: 3000 });
+    const incMidInt = incoming.length;
+    wSay("Wait, stop a second please.");
+    await until("claude gets mid-sentence interruption notice", () => incoming.slice(incMidInt).find((m) => m.metadata?.interrupted === true), { ms: 4000 });
+    const bargeCall1 = nextId++, bargeCall2 = nextId++;
+    rpc({ jsonrpc: "2.0", id: bargeCall1, method: "tools/call",
+      params: { name: "say", arguments: { text: "First half unstopped leak." }, _meta: { "mcpl/toolCallId": "tc-barge-1" } } });
+    rpc({ jsonrpc: "2.0", id: bargeCall2, method: "tools/call",
+      params: { name: "say", arguments: { text: "Second half unstopped leak." }, _meta: { "mcpl/toolCallId": "tc-barge-2" } } });
+    const bargeRes1 = await until("suppressed say #1 tools/call answered", () => responses.get(bargeCall1), { ms: 4000 });
+    const bargeRes2 = await until("suppressed say #2 tools/call answered", () => responses.get(bargeCall2), { ms: 4000 });
+    await pause("confirm suppressed two-say turn wrote zero durable log and zero media speak", 150);
+    const bargeText1 = (bargeRes1?.result?.content ?? []).map((c: any) => c.text).join("\n");
+    const bargeText2 = (bargeRes2?.result?.content ?? []).map((c: any) => c.text).join("\n");
+    const leakedDurable = saysIn(all.slice(midLogFrom)).some((s) => /unstopped leak/.test(s.text));
+    const leakedSpeak = mediaFrames.slice(midMfFrom).some((f) => f.type === "speak" && /unstopped leak/.test(String(f.text ?? "")));
+    check("two-say mid-turn barge-in suppresses BOTH paired say tools/calls: zero durable log, zero media speak",
+      /not said/i.test(bargeText1) && /not said/i.test(bargeText2) && !leakedDurable && !leakedSpeak,
+      JSON.stringify({ bargeText1, bargeText2, leakedDurable, leakedSpeak }));
+
+    // 2e) Operator token-row default (`talkAt: false, interruptible: false`) reaches the agent AND setting pulse_sec alone does not lock in defaults
+    const hostQ = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=quiet-agent-token`);
+    const qResponses = new Map<number, any>();
+    const rpcQ = (o: any) => hostQ.send(JSON.stringify(o));
+    await new Promise<void>((res, rej) => {
+      const t = setTimeout(() => rej(new Error("quietbot init timeout")), 6000);
+      hostQ.onopen = () => rpcQ({ jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: { experimental: { mcpl: {} } }, clientInfo: { name: "testQ", version: "0" } } });
+      hostQ.onmessage = (ev) => {
+        const m = JSON.parse(String(ev.data));
+        if (m.method === "channels/register" && m.id !== undefined) rpcQ({ jsonrpc: "2.0", id: m.id, result: {} });
+        if (m.method === "channels/incoming" && m.id !== undefined) rpcQ({ jsonrpc: "2.0", id: m.id, result: {} });
+        if (m.id !== undefined && ("result" in m || "error" in m)) {
+          qResponses.set(m.id, m);
+          if (m.id === 1) { rpcQ({ jsonrpc: "2.0", method: "notifications/initialized" }); clearTimeout(t); res(); }
+        }
+      };
+    });
+    await until("quietbot arrives", () => all.some((m) => m.type === "arrive" && m.id === "quietbot"), { ms: 8000 });
+    rpcQ({ jsonrpc: "2.0", id: 301, method: "tools/call", params: { name: "activity", arguments: { pulse_sec: 30 } } });
+    const qActRes = await until("quietbot activity response", () => qResponses.get(301), { ms: 4000 });
+    const qActText = (qActRes?.result?.content ?? []).map((c: any) => c.text).join("\n");
+    const savedState = JSON.parse(await Bun.file(tokensPath + ".state.json").text()) as { __activity?: Record<string, Record<string, unknown>> };
+    const quietSaved = savedState.__activity?.quietbot ?? {};
+    hostQ.close();
+    check("operator token-row talkAt:false reaches agent and setting pulse_sec alone does not lock in talkAt",
+      qActText.includes("Talk-at: off")
+      && quietSaved.pulseSec === 30 && !("talkAt" in quietSaved),
+      JSON.stringify({ qActText, quietSaved }));
+
+    // 3) Live room-mic self-echo guard + bare `{type:"hush"}` to attached media sidecar on addressed speech:
+    //    claude says a line -> same line heard back via room mic (`spoken: true`) stays ambient & sends 0 hush;
+    //    real addressed speech sends bare `{type:"hush"}` with zero host abort RPCs and does NOT append duplicate notices to later unrelated tools.
+    const mf0 = mediaFrames.length;
+    const sayTurnId = nextId++;
+    const ownLine = "This long answer is still airing after my turn ended.";
+    rpc({ jsonrpc: "2.0", id: sayTurnId, method: "tools/call", params: { name: "say", arguments: { text: ownLine } } });
+    await until("claude say tool finished (turn over)", () => responses.has(sayTurnId), { ms: 5000 });
+    const spkFrame = await until("media bridge received speak frame", () => mediaFrames.slice(mf0).find((f) => f.type === "speak" && f.text === ownLine), { ms: 4000 });
+
+    const hushBefore = mediaFrames.filter((f) => f.type === "hush").length;
+    const incEcho = incoming.length;
+    wSay(ownLine, { spoken: true, utt: 99 });
+    const echoHit = await until("claude saw room-mic echoed line", () => incoming.slice(incEcho).find((m) => m.content?.[0]?.text?.includes("still airing after my turn ended")), { ms: 4000 });
+    const hushAfterEcho = mediaFrames.filter((f) => f.type === "hush").length;
+
+    const incInt = incoming.length, methodsBefore = hostMethods.length;
+    wSay("Hold on a second!");
+    const hushFrame = await until("media bridge received bare hush", () => mediaFrames.slice(mf0).find((f) => f.type === "hush"), { ms: 4000 });
+    const lookId = nextId++;
+    rpc({ jsonrpc: "2.0", id: lookId, method: "tools/call", params: { name: "look", arguments: {} } });
+    const lookRes = await until("next tools/call answered", () => responses.get(lookId), { ms: 5000 });
+    const lookTexts = (lookRes?.result?.content ?? []).map((c: any) => c.text).join("\n");
+    const hostAbortRpcs = hostMethods.slice(methodsBefore).filter((m) => /abort|cancel|interrupt/i.test(m));
+
+    mediaWs.close();
+    host2.close();
+    check("room-mic self-echo stays ambient with zero hush; addressed talk-at sends bare {type:'hush'} with zero host abort RPCs and no duplicate notice on unrelated tools",
+      !!spkFrame && !!echoHit && !echoHit.tags?.includes("chat:addressed") && hushAfterEcho === hushBefore
+      && !!hushFrame && Object.keys(hushFrame).length === 1 && hostAbortRpcs.length === 0
+      && !lookTexts.includes("you were interrupted"),
+      JSON.stringify({ spkFrame, echoHit, hushBefore, hushAfterEcho, hushFrame, hostAbortRpcs }));
   }
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up
