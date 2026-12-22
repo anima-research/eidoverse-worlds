@@ -17,7 +17,7 @@ export { shadowCacheOn, SHADOW_UPDATE_BUDGET, setShadowUpdateBudget, shadowUpdat
 export { registerCaster, releaseCaster, casterCasting, casterCount, getCasterCeiling, setCasterBudget,
   getCasterBudget, FADE_MS, fadingCount } from './casters.js';
 
-const _slotsParam = Number(CONFIG.params.get('slots') ?? 8);
+const _slotsParam = Number(CONFIG.params.get('slots') ?? settings.get('lights.lampCount'));   // ?slots= is the lab's: any count to 16
 const N_SLOTS = Number.isFinite(_slotsParam) ? Math.max(0, Math.min(16, Math.round(_slotsParam))) : 8;
 
 const rigGroup = new THREE.Group();
@@ -46,7 +46,7 @@ export const LAMP_SHADOW_CHOICES = SETTINGS['shadows.lampCount'].values;
 export const lampShadowCount = () => settings.get('shadows.lampCount');
 const _spotRaw = CONFIG.params.get('spots');
 const _spotParam = _spotRaw == null || _spotRaw === '' ? NaN : Number(_spotRaw);
-const N_SPOT = Number.isFinite(_spotParam) && _spotParam >= 0 ? Math.min(8, Math.round(_spotParam)) : 2;
+const N_SPOT = Number.isFinite(_spotParam) && _spotParam >= 0 ? Math.min(8, Math.round(_spotParam)) : settings.get('lights.spotCount');
 const _spotShadowsParam = CONFIG.params.get('spotshadows');
 // Every casting light's map is a sampler in every lit material: past the context's fragment texture units a program
 // fails to link (WebGL 2) or to get its bind group (WebGPU). MATERIAL_SAMPLERS is a fully mapped glTF material.
@@ -339,7 +339,7 @@ settings.subscribe('shadows.spotResolution', sizeSpotMaps);
 // snapped to its texel grid, the last 10% of each split blended into the next and the shadow faded out from 80 m, the
 // disk shadows.sunResolution's 2 texels in every tile, normal bias 2 texels of the tile and Godot's depth bias.
 let csm = null;
-const CSM_FAR = +CONFIG.params.get('csmfar') || 100;
+const CSM_FAR = +CONFIG.params.get('csmfar') || settings.get('shadows.sunDistance');
 const CSM_MARGIN = 100;
 sun.shadow.radius = kernelRadius(sun);
 if (SUN_CASCADES >= 2) {

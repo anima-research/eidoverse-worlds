@@ -44,6 +44,7 @@ const CASES = {
   spot1on: { stored: null, n: 1, spots: 'on', url: '?spotshadows=1' },    // the A/B override: born casting-shaped at the default
   spotload: { stored: null, n: 1, spots: 'load' },   // a world that arrives with a casting spot, switched off
   spot1off: { stored: null, n: 1, spots: 'off', url: '?spotshadows=0' },  // the A/B override: no spot ever casts
+  pools: { stored: null, n: 1, set: { 'lights.lampCount': 16, 'lights.spotCount': 4, 'shadows.sunDistance': 200, 'shadows.lampUpdates': 8 } },   // the viewer's rows for the pools
 };
 // the full scenario runs at these; the others only check the boot shape
 const FULL = ['n1', 'n2', 'n4'];
@@ -59,7 +60,8 @@ if (CASE) {
   if (C.url) globalThis.happyDOM?.setURL?.(`http://localhost/${C.url}`);   // before the stub reads CONFIG.params
   localStorage.removeItem('ew-shadows');   // the viewer's switch: absent = on
   if (C.stored == null) localStorage.removeItem('ew-lamp-shadows'); else localStorage.setItem('ew-lamp-shadows', C.stored);
-  const { THREE, camera, renderer } = await import('../stubs/core-stub.mjs');
+  if (C.set) localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: C.set }));
+  const { THREE, camera, renderer, sun } = await import('../stubs/core-stub.mjs');
   // the context's fragment texture units, as WebGL 2 reports them (MAX_TEXTURE_IMAGE_UNITS = 0x8872); absent: unreadable
   if (C.units) renderer.backend = { isWebGLBackend: true, gl: { MAX_TEXTURE_IMAGE_UNITS: 0x8872, getParameter: (k) => (k === 0x8872 ? C.units : 0) } };
   const rig = await import('../../client/lib/render/lightrig.js');
@@ -103,6 +105,11 @@ if (CASE) {
   check(`each of the ${N} casting slot(s) takes the lean point shadow (pointshadow.js)`, leanOn.length === N && leanOn.every(Boolean), leanOn.join(','));
   check(`one row per casting slot in rigDebug().shadows.slots`, castRows().length === N, castRows().length);
   check('lampShadowCount() reads the stored choice back', rig.lampShadowCount?.() === (+C.stored || 1) || (C.stored === '3' && rig.lampShadowCount?.() === 1), rig.lampShadowCount?.());
+  if (C.set || CASE === 'default') {   // read once at boot, but for the last, which a change reaches live
+    const got = () => [d()._slots.length, d()._spotSlots.length, sun.shadow.shadowNode?.maxFar, rig.shadowUpdateBudget()], want = C.set ? Object.values(C.set) : [8, 2, 100, 2], { settings } = await import('../../client/lib/settings.js');
+    check(`P1 lamps lit at once, spotlights, the sun's shadow distance and lamp shadow updates are the settings' rows (${want})`, JSON.stringify(got()) === JSON.stringify(want), got());
+    settings.set('shadows.lampUpdates', 4); check('P2 …and lamp shadow updates follow a change at once', got()[3] === 4, got()); settings.set('shadows.lampUpdates', null);
+  }
   if (C.stored === '8') {
     const units = C.url?.includes('texunits=64') ? 64 : C.units ?? 16;
     check(`F1 dial 8 asked, ${units} texture units${C.url ? ` (${C.url})` : ''}: ${N} casting point slot(s), what fits beside the sun, the environment, the cloud noise and a fully mapped material`,

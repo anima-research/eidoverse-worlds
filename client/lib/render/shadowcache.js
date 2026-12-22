@@ -1,16 +1,18 @@
 import { THREE, scene, renderer } from '../core.js';
 import { CONFIG } from '../base.js';
+import { settings, SETTINGS } from '../settings.js';
 import { castsInto } from './casters.js';
 
 // three redraws a shadow map every frame while shadow.autoUpdate is on; off, needsUpdate draws it once and three's
 // ShadowNode clears the flag after that draw, which is how a cached slot's hand-off is confirmed (c.draws).
 const SHADOW_CACHE = CONFIG.params.get('shadowcache') !== '0';
 export const shadowCacheOn = () => SHADOW_CACHE;
-export const SHADOW_UPDATE_BUDGET = 2;
+export const SHADOW_UPDATE_BUDGET = SETTINGS['shadows.lampUpdates'].default;
 const _budgetParam = Number(CONFIG.params.get('shadowbudget') ?? NaN);
-let _shadowBudget = Number.isFinite(_budgetParam) && _budgetParam >= 1 ? Math.round(_budgetParam) : SHADOW_UPDATE_BUDGET;
+let _shadowBudget = Number.isFinite(_budgetParam) && _budgetParam >= 1 ? Math.round(_budgetParam) : settings.get('shadows.lampUpdates');
 export function setShadowUpdateBudget(k) { if (Number.isFinite(+k)) _shadowBudget = Math.max(1, Math.round(+k)); }
 export const shadowUpdateBudget = () => _shadowBudget;
+settings.subscribe('shadows.lampUpdates', setShadowUpdateBudget);
 let _cl = [], _sc = [], _holderOf = () => null, _castsNow = () => false, _skip = null;
 const newRecord = () => ({
   drawn: null, drawnMarks: [], cur: [], marks: [], force: 'first', staleSince: -1, reason: null, deforming: false,

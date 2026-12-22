@@ -334,9 +334,18 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   quad.dispatch('textures.anisotropy', '2');
   check('quad dispatch(textures.anisotropy, "2") stores 2 and the quad shows 2 active', stored()['textures.anisotropy'] === 2 && anisoList(quad.fields())?.rows.find((r: any) => r.active)?.id === '2', { stored: stored()['textures.anisotropy'], list: anisoList(quad.fields()) });
 
+  console.log('VIDEO — quality: one row moves every row still on auto, and leaves a chosen one');
+  { const tier = sel('Quality'), first = [...body.querySelectorAll('.row .nm')][0]?.textContent, auto = (l: string) => sel(l)?.options[0]?.text;
+    check('Quality is the first row, offering auto (which says it is medium), low, medium, high, ultra', first === 'Quality' && !!tier && [...tier.options].map((o) => o.text).join() === 'Auto (Medium),Low,Medium,High,Ultra' && tier.value === 'auto', { first, options: tier && [...tier.options].map((o) => o.text) });
+    settings.set('shadows.casters', 48); const before = auto('Particles');
+    if (tier) { tier.value = 'low'; fire(tier, 'change'); }
+    check('low: a row on auto takes low\'s value and says so, one the viewer chose stays', settings.tier() === 'low' && stored().tier === 'low' && before === 'Auto (now: Full)' && auto('Particles') === 'Auto (now: Low)' && settings.get('shadows.casters') === 48, { before, after: auto('Particles'), casters: settings.get('shadows.casters') });
+    check('…it is on the VR quad too', quad.fields().find((x: any) => x.label === 'Quality')?.rows.find((r: any) => r.active)?.id === 'low');
+    if (tier) { tier.value = 'auto'; fire(tier, 'change'); } settings.set('shadows.casters', null); check('auto again is medium', settings.tier() === 'medium'); }
+
   console.log('VIDEO — cards and reset: every row in a card, ↺ and Reset this tab give back the unset value (the tier\'s), Undo what was chosen');
   { const caps = [...body.querySelectorAll('.sec-cap')].map((e) => e.textContent), loose = [...body.querySelectorAll('.row')].filter((x) => !x.closest('.sec-card'));
-    check('the rows sit in the cards Display, Shadows, Effects, Quality', caps.join() === 'Display,Shadows,Effects,Quality' && !loose.length, { caps, loose: loose.length }); }
+    check('the rows sit in the cards Display, Shadows, Lights, Effects, Quality', caps.join() === 'Display,Shadows,Lights,Effects,Quality' && !loose.length, { caps, loose: loose.length }); }
   quad.dispatch('render.scale', '0.7'); await tick();
   const rev = row(scale).querySelector('.row-revert') as HTMLButtonElement;
   check('a choice made on the VR quad lights the desktop row\'s ↺', !rev.classList.contains('clean'));

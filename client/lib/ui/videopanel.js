@@ -18,14 +18,17 @@ const capFirst = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
 // The cards and their rows. A registry row no card names goes at the end of Quality, so every row has its place.
 const CARDS = [
-  ['Display', ['render.backend', 'render.scale', 'quality.fullDetail', 'view.brightness', 'render.msaa', 'render.screenSpaceAA', 'render.debanding']],
-  ['Shadows', ['shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.lampCount', 'shadows.groundCue']],
+  ['Display', ['tier', 'render.backend', 'render.scale', 'quality.fullDetail', 'view.brightness', 'render.msaa', 'render.screenSpaceAA', 'render.debanding']],
+  ['Shadows', ['shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.lampCount', 'shadows.lampUpdates', 'shadows.sunDistance', 'shadows.groundCue']],
+  ['Lights', ['lights.lampCount', 'lights.spotCount']],
   ['Effects', ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'gi.quality']],
   ['Quality', ['textures.anisotropy', 'particles.density', 'foliage.blend', 'avatars.updateRate', 'models.detail', 'grass.density', 'sky.detail', 'sky.clouds']],
 ];
 const SHADOW_LABELS = { 1024: 'Low (1024)', 2048: 'Medium (2048)', 4096: 'High (4096)' };
 const SPOT_LABELS = { 512: 'Low (512)', 1024: 'Medium (1024)', 2048: 'High (2048)' };
 const SHOW = {
+  tier: (v) => (v === 'auto' ? 'Auto (Medium)' : capFirst(v)),
+  'shadows.sunDistance': (v) => `${v} m`,
   'render.backend': (v) => ({ auto: 'Auto', webgl: 'Force WebGL 2', webgpu: 'Force WebGPU' })[v],
   'render.scale': (v) => `${Math.round(v * 100)}%`,
   'post.glow': (v) => `${v}%`,
@@ -131,7 +134,7 @@ function backendWarning(row, val) {
  *  the governor), so its subscription paints the control, the reload chip and the ↺ alike. */
 function settingRow(id, r, reset) {
   const hint = id === 'render.backend' ? backendHint()
-    : id === 'render.msaa' && CONFIG.params.has('msaa') ? `${r.hint} This page’s ?msaa= overrides it until you drop it from the address.` : r.hint ?? '';
+    : id === 'render.msaa' && CONFIG.params.has('msaa') ? `${r.hint} This page’s ?msaa= overrides it until you drop it from the address.` : id === 'tier' && CONFIG.params.has('tier') ? `${r.hint} This page’s ?tier= is used until you choose here.` : r.hint ?? '';
   // an address override wins on every reload, so ?msaa= leaves nothing for a reload to apply
   const pending = () => r.reload && settings.pendingReload(id) && !(id === 'render.msaa' && CONFIG.params.has('msaa'));
   const after = (v) => {

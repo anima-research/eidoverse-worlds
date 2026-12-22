@@ -9,7 +9,8 @@ const on = { 1: true, 0: false };
  *  move an unset row; `was` / `wasMap` the old localStorage key and its spellings; `label`, `hint`, `showIf`,
  *  `hidden` for the panel. Medium is main's default for every row. */
 export const SETTINGS = {
-  tier: { type: 'enum', values: ['auto', ...TIERS], default: 'auto', hidden: true, label: 'quality tier' },
+  tier: { type: 'enum', values: ['auto', ...TIERS], default: 'auto', label: 'Quality',
+    hint: 'One choice for everything here that is still on Auto. Low suits phones, headsets and older laptops; High and Ultra want a strong graphics card. Anything you set yourself stays as you set it. Auto is Medium for now, on every device. A few rows need a reload, and say so.' },
   'render.backend': { type: 'enum', values: ['auto', 'webgl', 'webgpu'], default: 'auto', reload: true, was: 'ew-backend',
     label: 'Renderer' },
   'quality.fullDetail': { type: 'bool', default: false, was: 'ew-full-detail', wasMap: on,
@@ -34,9 +35,19 @@ export const SETTINGS = {
   'shadows.lampCount': { type: 'enum', values: [1, 2, 4, 8], tiers: { low: 1, medium: 1, high: 2, ultra: 4 }, reload: true,
     was: 'ew-lamp-shadows', label: 'Shadowed lamps', showIf: 'shadows.enabled',
     hint: 'How many lamps cast shadows at once, of the ones the world asks to (those whose light reaches the view first, then important ones; the rest still light). Each costs a shadow pass of everything its light reaches: six views for a point light, one for a spot. Set when the renderer is built, so it applies on reload.' },
+  // Godot's directional_shadow_max_distance (its default 100), the viewer's here: the sun is not a thing with a setting of its own
+  'shadows.sunDistance': { type: 'enum', values: [50, 100, 200], default: 100, reload: true, label: 'Sun shadow distance', showIf: 'shadows.enabled',
+    hint: 'How far from you the sun still casts shadows. Nearer makes them sharper, farther lets distant buildings keep theirs. Applies on reload.' },
+  'shadows.lampUpdates': { type: 'enum', values: [1, 2, 4, 8], default: 2, label: 'Lamp shadow updates', showIf: 'shadows.enabled',
+    hint: 'How many lamps may redraw their shadows in one frame. If shadows of moving people stutter in a room with several lamps, raise it. It costs more only while something moves. Changes live.' },
   'shadows.groundCue': { type: 'enum', values: ['blob', 'real'], tiers: { low: 'blob', medium: 'real', high: 'real', ultra: 'real' },
     label: 'Body shadows', showIf: 'shadows.enabled',
     hint: 'How people’s bodies meet the ground. real: each body casts a real shadow from the sun and from spotlights, chosen like any other shadow caster (see shadow casters). blob: a soft dark patch that lies on the ground under each body instead, the cheapest. A body that casts no real shadow always gets the patch. Changes live.' },
+  // the light rig's pools (render/lightrig.js), fixed when the renderer is built: every lit pixel pays for every one, used or not
+  'lights.lampCount': { type: 'enum', values: [4, 8, 12, 16], default: 8, reload: true, label: 'Lamps lit at once',
+    hint: 'How many lamps light things at the same time. Where a world has more, the ones that matter most to your view win and the rest go dark. More costs frame rate everywhere, even where no lamp is near. Applies on reload.' },
+  'lights.spotCount': { type: 'enum', values: [2, 4, 8], default: 2, reload: true, label: 'Spotlights lit at once',
+    hint: 'The same for spotlights, which are counted apart from lamps. Applies on reload.' },
   // comfort, not cost alone: a world's post effects are the owner's look, and each viewer may turn them down or off (the
   // world cannot turn them back on). Applied on top of the world's values (render/post.js). The standing rule: every
   // world post effect gets a viewer control here that can only reduce it, and post.enabled off covers all of them
