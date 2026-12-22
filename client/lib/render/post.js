@@ -271,6 +271,7 @@ function build(renderer, scene, camera, key) {
   let aa = null;
   if (smaaCurve !== null) {
     aa = smaaNode(renderOutput(vec4(out, color.a), smaaCurve, THREE.LinearSRGBColorSpace));
+    for (const n of [aa, aa.textureNode]) n.updateBeforeType = THREE.NodeUpdateType.RENDER;   // SMAA and the picture it reads: once per draw, as the scene pass (a still: PXA10)
     encode = renderOutput(aa, THREE.NoToneMapping, renderer.outputColorSpace);
     pipe.outputNode = deband(encode);   // Godot dithers in SMAA's blend, last
   }

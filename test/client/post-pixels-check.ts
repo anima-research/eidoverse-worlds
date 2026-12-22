@@ -344,6 +344,24 @@ try {
   check("PXA9 …and a still settles auto exposure on the view it draws, in that same draw (0.1 | 0.7 measures 0.4: the plain picture of it at exposure 1)",
     Math.abs(still.ae?.lum - 0.4) < 0.01 && still.aeDiff.max <= 1, JSON.stringify({ ae: still.ae, diff: still.aeDiff }));
 
+  // PXA10: SMAA too (high and ultra): three's SMAANode and the picture it reads run once per animation frame unless told otherwise,
+  // so an agent's screenshot showed the pose before it. SMAA alone, then under glow
+  const smaaStill = await js(`const p = globalThis.__pp, post = await import('/lib/render/post.js'), { settings } = await import('/lib/settings.js'), out = {};
+    const at = (px, x, y) => Math.round(p.lum(px, x, y, 0, 4));
+    p.S.add(p.hot);
+    try { settings.set('render.screenSpaceAA', 'smaa');
+      for (const [k, b] of [['smaa', 0], ['glow+smaa', 1.5]]) {
+        p.hot.position.set(1.6, 0, 0); await p.renderer.compileAsync(p.S, p.cam); globalThis.__setB(b); await p.settle(p.postFrame); const [x0, y0] = p.proj(p.hot);
+        await new Promise((r) => requestAnimationFrame(r));
+        const before = await p.postFrame(); p.hot.position.set(0.2, 1.5, 0); const moved = await p.postFrame(), [x1, y1] = p.proj(p.hot);   // one task: one animation frame
+        out[k] = { passes: post.postDebug().passes, before: { old: at(before, x0, y0), new: at(before, x1, y1) }, moved: { old: at(moved, x0, y0), new: at(moved, x1, y1) } };
+      }
+    } finally { settings.set('render.screenSpaceAA', null); globalThis.__setB(0); p.hot.position.set(1.6, 0, 0); await p.postFrame(); p.S.remove(p.hot); }
+    return out;`);
+  console.log(`  · ${JSON.stringify(smaaStill)}`);
+  check("PXA10 under SMAA, alone and after glow, a second draw in one animation frame (a still) draws the scene as it is now, not the pose before it",
+    ["smaa", "glow+smaa"].every((k) => { const r = smaaStill[k]; return r?.passes === k && r.moved.new > r.before.new + 40 && r.moved.old < r.before.old - 40; }), JSON.stringify(smaaStill));
+
   // AMBIENT OCCLUSION (Godot's ssao_*, render/ao.js). A floor, a box on it and an unlit panel in the box's crease, through a
   // camera looking down at them; the lights are switched per row: an ambient light (three's indirect diffuse, which AO
   // occludes), a sun (direct: AO must leave it alone, Godot's ssao_light_affect 0) and an environment as the sky makes it
