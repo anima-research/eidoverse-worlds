@@ -418,7 +418,7 @@ export class Avatar {
       this._gestureMixer ??= new THREE.AnimationMixer(this.vrm.scene);
       const gestureAction = this._gestureMixer.clipAction(clip);
       gestureAction.setLoop(THREE.LoopOnce, 1);
-      gestureAction.clampWhenFinished = false;
+      gestureAction.clampWhenFinished = true;
       gestureAction.enabled = true;
       gestureAction.setEffectiveWeight(1);
       gestureAction.reset().play();
@@ -462,7 +462,7 @@ export class Avatar {
       this._gestureMixer?.stopAllAction();
       // Three.js skips re-writing constant base tracks after a second mixer stops; flush live base bindings back now.
       for (const b of this.mixer._bindings ?? []) {
-        if (b.useCount > 0) b.binding.setValue(b.buffer, 0);
+        if (b.useCount > 0) b.binding.setValue(b.buffer, (this.mixer._accuIndex + 1) * b.valueSize);
       }
       return;
     }
@@ -1303,12 +1303,18 @@ export class Avatar {
   update(dt, now = performance.now()) {
     this._stepXfade(dt);
     const BC = globalThis.__ewBC ?? (() => {});
-    if (this.onceAnim && now > this.onceAnim.until) this.cancelOnce();
+    if (this.onceAnim && (now > this.onceAnim.until || (this.onceAnim.overlay && this.onceAnim.action.paused))) this.cancelOnce();
 
     if (this._sb) this._applySeatBlend(dt);
     BC('av:mixer');
     this.mixer.update(dt);
-    if (this.onceAnim?.overlay) this._gestureMixer?.update(dt);
+    if (this.onceAnim?.overlay && this._gestureMixer) {
+      this._gestureMixer.update(dt);
+      // Three.js PropertyMixer.apply skips writing unchanged keyframes, letting a moving base/idle mixer win during a held gesture pose; flush active gesture bindings each frame.
+      for (const b of this._gestureMixer._bindings ?? []) {
+        if (b.useCount > 0) b.binding.setValue(b.buffer, (this._gestureMixer._accuIndex + 1) * b.valueSize);
+      }
+    }
     if (this.bodyRuntime && !this._limp) this.bodyRuntime.afterMixer(this.vrm, this.mixer);
     for (const node of this._swimNodes ?? []) {
       const r=this._composed.get(node);

@@ -75,7 +75,7 @@ let nowMs: number | null = null;
 fakeClock({ perf: (real) => nowMs ?? real() });
 
 const stub = await import('../stubs/actionbar-stub.mjs');
-const { initActionBar, ringActionEntries } = await import('../../client/lib/ui/actionbar.js');
+const { initActionBar, ringActionEntries, canPlayAnim } = await import('../../client/lib/ui/actionbar.js');
 const { ANIM_ORDER, myState, postureCalls, busLog, played, xrPanels, bus } = stub;
 
 // the same column math the bar uses (a mirror, so the expectations are numbers not calls)
@@ -322,6 +322,21 @@ console.log('ACTIONBAR — a defs push rebuilds the lantern\'s gesture actions, 
   check('the kept ones are still there with their keys', A.get('bar:wave')?.key === '1' && A.get('bar:cheer')?.key === '2');
   check('posture:stand survives the rebuild', !!A.get('posture:stand'));
   ANIM_ORDER.splice(0, ANIM_ORDER.length, ...saved); bus.emit('animnames-updated');
+}
+
+console.log('ACTIONBAR — canPlayAnim honors declared AND loaded clips on non-humanoid bodies (#555)');
+{
+  const humanoid = { vrm: { humanoid: {} }, actions: {} };
+  const cloud = {
+    vrm: { humanoid: null, userData: { bodyTags: { clips: { cheer: 'PuffBounce', dance: 'MissingClip' } } } },
+    actions: { cheer: {} },
+  };
+  check('humanoid body keeps every emote enabled; non-humanoid enables only slots whose clip actually loaded',
+    canPlayAnim(humanoid, 'wave') === true
+    && canPlayAnim(cloud, 'cheer') === true
+    && canPlayAnim(cloud, 'dance') === false
+    && canPlayAnim(cloud, 'wave') === false,
+    JSON.stringify({ h: canPlayAnim(humanoid, 'wave'), cheer: canPlayAnim(cloud, 'cheer'), dance: canPlayAnim(cloud, 'dance'), wave: canPlayAnim(cloud, 'wave') }));
 }
 
 console.log('ACTIONBAR — a viewport restore clears the chrome, like show() does (real windows.js, child sequence)');

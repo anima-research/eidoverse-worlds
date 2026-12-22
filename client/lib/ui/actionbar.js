@@ -18,7 +18,7 @@ let litAnim = null, litUntil = 0;
 export function canPlayAnim(me, name) {
   if (!me?.vrm || me.vrm.humanoid) return true;
   const clips = me.vrm.userData?.bodyTags?.clips;
-  return Boolean(clips && Object.hasOwn(clips, name));
+  return Boolean(clips && Object.hasOwn(clips, name) && me.actions?.[name]);
 }
 function triggerAnim(name, { highlight = false, onPaint = null } = {}) {
   const me = getMe();

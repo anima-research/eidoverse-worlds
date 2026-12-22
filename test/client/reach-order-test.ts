@@ -123,5 +123,31 @@ for(const order of ['left-first','right-first'])for(const warmed of [false,true]
  const noneMsgs=messages.slice(m2);
  check('body with no reach chains says so plainly on /touch and /letgo',
   noneMsgs.length>=2&&noneMsgs.every(m=>/nothing to reach with/i.test(m)));
+
+ // Non-humanoid /anim (#555): accept body's own loaded gesture clips (e.g. puff), exclude locomotion & missing clips, honor playOnce refusal.
+ const animPlayed:string[]=[];
+ let animRefuse=false;
+ const animCloud:any={
+  vrm:{humanoid:null,userData:{bodyTags:{ok:true,fromVrm:false,clips:{idle:'IdleBob',puff:'PuffBounce',cheer:'PuffBounce',ghost:'MissingClip'}}}},
+  actions:{idle:{},puff:{},cheer:{}},
+  playOnce(n:string){animPlayed.push(n);return animRefuse?{ok:false,applied:false,code:'unsupported'}:{ok:true,applied:true,clip:n};},
+ };
+ current=animCloud;
+ const m3=messages.length;
+ dispatch('anim','puff');
+ dispatch('anim','wave');
+ animRefuse=true;
+ dispatch('anim','cheer');
+ await Promise.resolve();
+ const animMsgs=messages.slice(m3);
+ check('non-humanoid /anim plays body clips (puff), refuses wave listing loaded gesture clips (not idle/missing), and logs playOnce refusal',
+  animPlayed.includes('puff')&&!animPlayed.includes('wave')
+   &&animMsgs.some(m=>m.includes('puff')&&m.includes('cheer')&&!m.includes('idle')&&!m.includes('ghost'))
+   &&animMsgs.some(m=>m.includes('doesn\'t have a "cheer"')));
+ current={vrm:{humanoid:null,userData:{bodyTags:{ok:true,fromVrm:false,clips:{idle:'IdleBob'}}}},actions:{idle:{}},playOnce:()=>({ok:false})};
+ const m4=messages.length;
+ dispatch('anim','wave');
+ check('non-humanoid body with only locomotion clips says it has no gesture animations on /anim',
+  messages.slice(m4).some(m=>/no gesture animations/i.test(m)));
 }
 console.log(fail?`${fail} failed`:'all passed');process.exit(fail?1:0);

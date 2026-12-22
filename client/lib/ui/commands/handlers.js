@@ -29,6 +29,8 @@ import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
+import { CLIP_SLOTS } from '../../../../shared/clipdefs.js';
+const LOCOMOTION_SLOTS = new Set([...CLIP_SLOTS, 'sitchair', 'swim', 'tread']);
 import { setPushable, pushable } from '../../player/consent.js';
 import { trySitOn, vacateSeat } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
@@ -532,12 +534,27 @@ register('sit', (arg) => {
 });
 
 register('anim', (arg) => {
-  const name = (arg || '').trim().toLowerCase();
-  if (!ANIM_ORDER.includes(name) && !Object.keys(ANIM_CLIPS).includes(name)) {
-    return logChat('*', `actions: ${Object.keys(ANIM_CLIPS).join(', ')}`);
+  const raw = (arg || '').trim();
+  const me = getMe();
+  const isNonHumanoid = Boolean(me?.vrm && !me.vrm.humanoid);
+  const bodySlots = me?.vrm?.userData?.bodyTags?.clips ?? {};
+  const bodyClips = Object.keys(bodySlots).filter((k) => !LOCOMOTION_SLOTS.has(k) && Boolean(me?.actions?.[k]));
+  const allowed = isNonHumanoid
+    ? bodyClips
+    : [...new Set([...Object.keys(ANIM_CLIPS), ...ANIM_ORDER, ...bodyClips])];
+  const name = allowed.find((k) => k.toLowerCase() === raw.toLowerCase()) ?? '';
+  if (!name) {
+    return logChat('*', allowed.length
+      ? `actions: ${allowed.join(', ')}`
+      : 'this body has no gesture animations');
   }
-  getMe()?.playOnce(name);
-  myState.anim = name;
+  Promise.resolve(me?.playOnce(name)).then((res) => {
+    if (res && res.ok === false) {
+      logChat('*', `this body doesn't have a "${name}" animation${allowed.length ? ` (available: ${allowed.join(', ')})` : ''}`);
+      return;
+    }
+    myState.anim = name;
+  });
 });
 
 register('goto', (arg) => {
