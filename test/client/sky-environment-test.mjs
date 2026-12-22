@@ -5,11 +5,11 @@
 //
 // What it pins: no environment is today's look on both paths (exposure 1, or the basic sky's dusk factor; fog 0.018; the
 // world's ambient light at 0, every other light as before); each field reaches the renderer; the ambient is Godot's mix,
-// the sky's share scaling the hemisphere AFTER the detailed sky's per-frame rewrite and not compounding; the old
-// sky.exposure / sky.fog are not read (no hosted world runs the current protocol); a change re-tunes without rebuilding the sky; a
+// the sky's share scaling the hemisphere AFTER the detailed sky's per-frame rewrite and not compounding; a stored
+// sky.exposure / sky.fog is read through the view (view.js environmentWithOldSky), never by sky.js itself; a change re-tunes without rebuilding the sky; a
 // preview stands in until the world's own arrives. The door's half is shape-render's EN rows.
 // The rows that turn red, and the line of the product that turns them (scratch mutants: ~/eido/scratch/environment/):
-//   · exposure read from sky args (a.exposure) again                   → EV7
+//   · exposure read from sky args (a.exposure) again (applied twice)   → EV7
 //   · tonemapExposure not multiplied in                                → EV3
 //   · fogDensity ignored / multiplied by 0.018 again                   → EV4
 //   · the AmbientLight born above 0, or added on first use             → EV1
@@ -24,6 +24,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
 import { pause } from '../gate/wait.ts';
 import { suite } from "../gate/suite.ts";
+import { viewState } from '../../shared/protocol/view.js';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
 let HEMI_REWRITE = 0;   // the detailed sky's per-frame hemisphere value (0: the fake update() leaves it alone)
@@ -187,8 +188,11 @@ try {
     check(`${P} ${system}: …the constant part is the same at midnight (#450's point: a floor of light the hour does not change)`, near(mixNight.amb, Math.PI * E * 0.75) && same(mixNight.ambC, COL), mixNight);
     const share1 = await at(base, { ambientLightColor: COL, ambientLightEnergy: E });
     check(`EV6 ${system}: with the share absent (1: all the sky's), the colour adds nothing and the hemisphere is the sky's own`, share1.amb === 0 && near(share1.hemi, none.hemi, 1e-6), share1);
-    const old = await at({ ...base, exposure: 0.5, fog: 3 }, null);
-    check(`EV7 ${system}: a stored sky.exposure or sky.fog is not read (no hosted world runs the current protocol: the move carries no old-name read)`, near(old.exp, none.exp) && near(old.fog, 0.018), old);
+    // through the view, as a client gets it: six hosted worlds store exposure 1 and fog 1 (main's defaults, 12-21)
+    const stored = (look) => { const v = viewState({ entities: { '@world': { born: 0, c: { sky: { ...base, ...look } } } } }); return at(v.sky, v.environment); };
+    const old1 = await stored({ exposure: 1, fog: 1 }), oldT = await stored({ exposure: 0.5, fog: 0.444 });
+    check(`EV7 ${system}: a stored sky with exposure 1 and fog 1 draws exactly what main draws (fog 0.018 × 1, exposure × 1, every light as with neither); 0.5 and 0.444 draw main's 0.5 × and 0.007992`,
+      old1.exp === none.exp && old1.fog === 0.018 && same(old1.others, none.others) && old1.hemi === none.hemi && old1.amb === 0 && near(oldT.exp, 0.5 * none.exp) && near(oldT.fog, 0.018 * 0.444, 1e-12), { old1, none, oldT });
   }
 
   HEMI_REWRITE = 0;
