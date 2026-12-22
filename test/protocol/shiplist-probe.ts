@@ -720,22 +720,30 @@ try {
   // one crate per arm (a thrown one lands out of reach); a gentle throw straight ahead at 2 m/s
   const mk = async (id: string) => { const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: '${id}', model: '${CRATE}', components: { label: 'Predicted', grabbable: { enabled: true }, physics: { kind: 'dynamic', who: 'basic' }, transform: { pos: [${pm[0] + 0.7}, 0, ${pm[1] + 0.3}], scale: 0.3 } } });`);
     check(`(setup) a crate for the throw (${id})`, made?.ok, made); await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('${id}'))`, '${id}'); await sleep(800); };
-  // one throw, sampled every frame for 1.2 s: when the drawn crate first leaves the hand (> 5 cm), and the largest one-frame move
+  // one throw, sampled every drawn frame for 1.2 s: which frame it leaves the hand (> 5 cm), whether that frame
+  // drew before the lagged authority reply arrived, the longest inter-frame gap, and the largest one-frame move
   const arm = async (predictOn: boolean, id: string) => { await mk(id); return page(`const t = await import('/lib/thingphysics.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE;
     const r = await t.physicsApi.grab('${id}'); if (!r?.ok) return { grab: r }; await new Promise((res) => setTimeout(res, 900));
+    await new Promise((res) => requestAnimationFrame(() => res()));
     t.physicsApi.predict(${predictOn}); t.physicsApi.lag(300);
     const o = w.entities.get('${id}'), v = new T.Vector3(); const at = () => { o.updateWorldMatrix(true, false); return o.getWorldPosition(v).toArray(); };
-    const p0 = at(), t0 = performance.now(), S = []; let prev = p0, jump = 0, left = null;
+    const p0 = at(), t0 = performance.now(), S = []; let prev = p0, prevNow = 0, maxGap = 0, jump = 0, n = 0;
+    let left = null, leftFrame = null, leftBeforeReply = false, replyAt = null, replyFrame = null;
     const done = t.physicsApi.throw(2);
-    await new Promise((res) => { const f = () => { const p = at(), now = performance.now() - t0; const d = Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]), j = Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
-      if (left === null && d > 0.05) left = now; if (j > jump) jump = j; prev = p; S.push([Math.round(now), +d.toFixed(3)]); if (now < 1200) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+    done.then(() => { replyAt = Math.round(performance.now() - t0); replyFrame = n; });
+    await new Promise((res) => { const f = () => { n++; const p = at(), now = performance.now() - t0;
+      const gap = now - prevNow; if (gap > maxGap) maxGap = gap; prevNow = now;
+      const d = Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]), j = Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
+      if (left === null && d > 0.05) { left = Math.round(now); leftFrame = n; leftBeforeReply = replyAt === null; }
+      if (j > jump) jump = j; prev = p; S.push([n, Math.round(now), +d.toFixed(3)]); if (now < 1200) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
     const reply = await done; t.physicsApi.lag(0); t.physicsApi.predict(true);
     await new Promise((res) => setTimeout(res, 2500));
-    return { ok: !!reply?.ok, refused: reply?.refused ?? null, left, jump: +jump.toFixed(3), pending: t.physicsApi.pending(), swaps: t.physicsApi.swaps(), tail: S.filter((x, i) => i % 6 === 0).slice(0, 14) };`); };
+    return { ok: !!reply?.ok, refused: reply?.refused ?? null, left, leftFrame, leftBeforeReply, replyAt, replyFrame, maxGap: Math.round(maxGap), jump: +jump.toFixed(3), pending: t.physicsApi.pending(), swaps: t.physicsApi.swaps(), tail: S.slice(0, 18) };`); };
+  const prDiag = (a: any) => a ? { left: a.left, leftFrame: a.leftFrame, leftBeforeReply: a.leftBeforeReply, replyAt: a.replyAt, replyFrame: a.replyFrame, maxGap: a.maxGap, tail: a.tail } : a;
   const control = await arm(false, 'prbox0');
-  check("PR0 (control) with prediction off and a 300 ms request lag, the thrown crate waits in the hand for the lag", control?.ok && control.left !== null && control.left >= 250, control);
+  check("PR0 (control) with prediction off and a 300 ms request lag, the thrown crate waits in the hand until the reply arrives", control?.ok && control.left !== null && control.left >= 250 && control.leftBeforeReply === false, prDiag(control));
   const real = await arm(true, 'prbox1');
-  check("PR1 with prediction the crate leaves the hand at least 150 ms sooner than without, under the same lag", real?.ok && real.left !== null && control?.left !== null && real.left < control.left - 150, { real: real?.left, control: control?.left });
+  check("PR1 with prediction the crate leaves the hand within 6 drawn frames and before the lagged reply arrives (control waits for the reply)", real?.ok && real.leftFrame !== null && real.leftFrame <= 6 && real.leftBeforeReply === true && control?.leftBeforeReply === false, { real: prDiag(real), control: prDiag(control) });
   check("PR2 …and when the real entry lands no single frame moves it more than 35 cm (the guess and the truth agree, or the difference decays)", real?.ok && real.jump < 0.35, real);
   check("PR3 …and nothing is left pending once the entry is in", real?.ok && Object.keys(real.pending ?? {}).length === 0, real?.pending);
   // PR4: the page's clock STEPS (a wall clock that jumps against the page's monotonic one: an estimate left on the old
