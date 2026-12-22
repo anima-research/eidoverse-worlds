@@ -2000,7 +2000,7 @@
    }
   },
   "absentMeans": {
-   "tonemapMode": "aces: three's ACES Filmic, the curve every world had before the field (Godot's own default is linear). A world founded since 2026-12-10 gets neutral at its founding",
+   "tonemapMode": "aces: three's ACES Filmic, the curve every world had before the field (Godot's own default is linear). A new world stores neutral when it is founded; a fork keeps what its parent stores",
    "tonemapExposure": "1: the picture as the sky lights it",
    "fogDensity": "0.018: the fog every world had before the field",
    "ambientLightColor": "black (Godot's default): it adds nothing while the sky gives all the ambient",

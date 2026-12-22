@@ -291,7 +291,7 @@ export const COMPONENTS = {
                  ssaoRadius: { min: 0.01, max: 16 }, ssaoIntensity: { min: 0, max: 16 }, ssaoPower: { min: 0.01, max: 16 },
                  ssilRadius: { min: 0.01, max: 16 }, ssilIntensity: { min: 0, max: 16 }, ssilNormalRejection: { min: 0, max: 1 } },
                units: { tonemapExposure: "×", fogDensity: "1/m", ssaoRadius: "m", ssilRadius: "m" },
-               absentMeans: { tonemapMode: "aces: three's ACES Filmic, the curve every world had before the field (Godot's own default is linear). A world founded since 2026-12-10 gets neutral at its founding", tonemapExposure: "1: the picture as the sky lights it", fogDensity: "0.018: the fog every world had before the field",
+               absentMeans: { tonemapMode: "aces: three's ACES Filmic, the curve every world had before the field (Godot's own default is linear). A new world stores neutral when it is founded; a fork keeps what its parent stores", tonemapExposure: "1: the picture as the sky lights it", fogDensity: "0.018: the fog every world had before the field",
                  ambientLightColor: "black (Godot's default): it adds nothing while the sky gives all the ambient", ambientLightEnergy: "1 (Godot's default)",
                  ambientLightSkyContribution: "1: all the ambient light is the sky's, the look every world had",
                  glowEnabled: "false: no glow, the look every world had (Godot's default)", glowIntensity: "0.3 (Godot's latest default; 4.4 had 0.8)", glowStrength: "1 (Godot's default)", glowBloom: "0: only what is above the threshold glows (Godot's default)",

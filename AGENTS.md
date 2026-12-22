@@ -636,6 +636,9 @@ doesn't compile with its line and column.
 
 ### Sky and weather
 
+The world's exposure, tone curve, fog, glow and soft shadows are `@world`'s `environment`:
+[docs/guide/LOOK.md](docs/guide/LOOK.md) says what each setting does, with an example.
+
 The sky is `@world.sky`, written by a `sky` request (the `editWorld`
 permission; or `edit
 {id: "@world", set: {"sky.hours": 17.5}}`). It takes a `forecast` policy

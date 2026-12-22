@@ -324,8 +324,8 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   ambientLightSkyContribution?}` (trial; Godot's `Environment` property names,
   camelCased) is what is done to light whatever lit it: the tone curve
   (`linear | reinhard | aces | agx | neutral`, three's curves, absent `aces`;
-  a world founded since 2026-12-10 starts with `neutral`, written at founding as
-  starter config, so no world founded before changes look)
+  a new world starts with `neutral`, written at founding as starter config, so no
+  world founded before changes look; a fork keeps what its parent stores)
   and the exposure before it, glow (Godot's `glow*` fields at Godot's latest
   defaults, off unless `glowEnabled`; each viewer may turn it down or off for
   themselves, never up), auto exposure (Godot 3's `autoExposure*` fields, off
