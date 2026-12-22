@@ -34,26 +34,41 @@ my-audio-source | bun services/agent-audio/index.ts \
   - `{"type":"heard","speaker":"...","format":"pcm"|"opus","rate":N,"pcm"|"opus":"<base64>"}`: remote speech in earshot when hearing is enabled.
   - `{"type":"status", ...}`: live connection, queue, and SFU diagnostics.
 
-## Example external TTS adapter (~25 lines)
+## Example external TTS adapter (~25 lines, warm streaming Piper)
 
-Sources live outside the pipe so any engine (Piper, Kokoro, ElevenLabs, Gemini Live) plugs into the same interface:
+Sources live outside the pipe so any engine (Piper, Kokoro, ElevenLabs, Gemini Live) plugs into the same interface. Keep the TTS process warm across lines so model load (~1.5 s) happens once instead of on every `say`:
 
 ```ts
-const ws = new WebSocket("ws://127.0.0.1:8935");
+const ws = new WebSocket("ws://127.0.0.1:8935"); // start pipe with --in-rate 22050 for Piper
+let piper: Bun.Subprocess<"pipe", "pipe", "inherit"> | null = null;
 let gen = 0;
-ws.onmessage = async (ev) => {
-  const msg = JSON.parse(String(ev.data));
-  if (msg.type !== "say") return;
+
+function spawnPiper() {
   const myGen = ++gen;
   const p = Bun.spawn(["piper", "--model", "voice.onnx", "--output-raw"], { stdin: "pipe", stdout: "pipe" });
-  p.stdin.write(msg.text); p.stdin.end();
-  const pcm = new Uint8Array(await new Response(p.stdout).arrayBuffer());
-  if (gen === myGen && pcm.byteLength) {
-    ws.send(JSON.stringify({ type: "attest-after", seq: msg.seq, text: msg.text }));
-    ws.send(pcm);
-  }
+  piper = p;
+  (async () => {
+    for await (const chunk of p.stdout) {
+      if (gen === myGen && chunk.byteLength) ws.send(chunk);
+    }
+  })();
+}
+spawnPiper();
+
+ws.onmessage = (ev) => {
+  const msg = JSON.parse(String(ev.data));
+  if (msg.type !== "say" || !piper) return;
+  ws.send(JSON.stringify({ type: "attest-after", seq: msg.seq, text: msg.text }));
+  piper.stdin.write(msg.text.replace(/\s+/g, " ").trim() + "\n");
+  piper.stdin.flush();
 };
-// On barge-in: gen++; ws.send(JSON.stringify({ type: "clear" }));
+
+// On barge-in: kill stale Piper synthesis, flush the pipe, and warm a fresh process:
+function bargeIn() {
+  ws.send(JSON.stringify({ type: "clear" }));
+  try { piper?.kill(); } catch {}
+  spawnPiper();
+}
 ```
 
 ## Exit codes
