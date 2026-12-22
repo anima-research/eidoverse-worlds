@@ -17,6 +17,7 @@ import { makeReplica } from '../../shared/protocol/replica.js';
 import { redialer, REDIAL } from '../../shared/redial.js';
 import { actorName } from '../../shared/protocol/names.js';
 import { refusalFix } from '../../shared/protocol/consent.js';
+import { bodyAvoidRadius } from '../../shared/spawn.js';
 import { stepSpeechNotice } from '../../shared/speech.js';
 import { CHORD } from './ui/commandbar.js';
 export const replica = makeReplica({ freeze: CONFIG.dev });
@@ -990,7 +991,9 @@ async function onSnapshot(msg) {
   for (const p of msg.present) {
     if (p.actorId) identities.set(p.id, p.actorId);
     if (p.guest) guests.add(p.id);
-    if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) snapById.set(p.id, p.pose.p);
+    if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) {
+      snapById.set(p.id, { x: p.pose.p[0], y: p.pose.p[1], z: p.pose.p[2], r: bodyAvoidRadius(null, p.pose.scale) });
+    }
     else snapArrivingSlot++;
     ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, presence: p.pose?.presence, authority: true })
       .then(() => { if (p.pose) pushPose(p.id, p.pose); })

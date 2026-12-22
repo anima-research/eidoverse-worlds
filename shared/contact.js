@@ -248,18 +248,16 @@ function walkGltfScene(gltf, { strict = false, graph = null } = {}) {
     }
   };
   const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  if (meshes.length) {
-    if (nodes.length) {
-      for (const idx of order) {
-        const pIdx = parentOf.get(idx);
-        const parentM = (pIdx !== undefined && nodeWorlds[pIdx]) ? nodeWorlds[pIdx] : ID;
-        const m = mulMat(parentM, nodeMat(nodes[idx]));
-        nodeWorlds[idx] = m;
-        if (Number.isInteger(nodes[idx]?.mesh)) addMesh(nodes[idx].mesh, m);
-      }
-    } else {
-      for (let i = 0; i < meshes.length; i++) addMesh(i, ID);
+  if (nodes.length) {
+    for (const idx of order) {
+      const pIdx = parentOf.get(idx);
+      const parentM = (pIdx !== undefined && nodeWorlds[pIdx]) ? nodeWorlds[pIdx] : ID;
+      const m = mulMat(parentM, nodeMat(nodes[idx]));
+      nodeWorlds[idx] = m;
+      if (meshes.length && Number.isInteger(nodes[idx]?.mesh)) addMesh(nodes[idx].mesh, m);
     }
+  } else if (meshes.length) {
+    for (let i = 0; i < meshes.length; i++) addMesh(i, ID);
   }
   const meshBounds = Number.isFinite(min[0])
     ? {
@@ -267,7 +265,35 @@ function walkGltfScene(gltf, { strict = false, graph = null } = {}) {
       max: [clampNum(max[0], -MAX_CONTACT_EXTENT_M, MAX_CONTACT_EXTENT_M), clampNum(max[1], MIN_CONTACT_Y_M, MAX_CONTACT_Y_M), clampNum(max[2], -MAX_CONTACT_EXTENT_M, MAX_CONTACT_EXTENT_M)],
     }
     : null;
-  return { meshBounds, parentOf, byName };
+  return { meshBounds, nodeWorlds, parentOf, byName };
+}
+
+/** Estimate an avatar's unscaled horizontal half-width in metres from its glTF JSON (browser + agent parity).
+ *  - Humanoids: shoulder/hip joint half-span plus upper-arm/hip pad (avoids T-pose outstretched-arm inflation).
+ *  - Non-humanoids: horizontal mesh bounding-box half-extent max(dx, dz) / 2.
+ *  Returns null when no reliable horizontal measurement is present (callers fall back to CORE_RADIUS_M). */
+export function bodyHalfWidthFromGltf(gltf) {
+  if (!gltf || typeof gltf !== 'object') return null;
+  const hb = humanBones(gltf);
+  const { meshBounds, nodeWorlds } = walkGltfScene(gltf);
+  if (hb) {
+    const pos = (name) => {
+      const idx = hb[name];
+      const m = Number.isInteger(idx) ? nodeWorlds[idx] : null;
+      return m ? [m[12], m[13], m[14]] : null;
+    };
+    const span = (a, b, pad) => {
+      const p = pos(a), q = pos(b);
+      if (!p || !q) return 0;
+      const d = Math.hypot(p[0] - q[0], p[2] - q[2]) / 2;
+      return Number.isFinite(d) && d > 0 ? d + pad : 0;
+    };
+    const hw = Math.max(span('leftUpperArm', 'rightUpperArm', 0.12), span('leftUpperLeg', 'rightUpperLeg', 0.10));
+    return hw > 0 && Number.isFinite(hw) ? +hw.toFixed(3) : null;
+  }
+  if (!meshBounds) return null;
+  const hw = Math.max(meshBounds.max[0] - meshBounds.min[0], meshBounds.max[2] - meshBounds.min[2]) / 2;
+  return hw > 0 && Number.isFinite(hw) ? +hw.toFixed(3) : null;
 }
 
 /** Root/bounds fallback contacts for a non-humanoid GLB with no declared `extras.eidoverse.contacts`. */
