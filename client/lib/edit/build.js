@@ -29,6 +29,8 @@ import * as Edits from './writes.js';
 import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { refreshSocketGizmos, resetSockets, armSocketPlacement, socketArmed, socketSelected,
   cancelSocketArm, deselectSocket, socketMouseDown, socketKeyDown, updateSocketDrag } from './socketedit.js';
+import { syncSelectOutline, clearSelectOutline, selectOutlineDebug } from './select-outline.js';
+export { selectOutlineDebug };
 
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -216,6 +218,8 @@ function drawOutlines() {
     if (h.visible && k >= 0 && (k - from + extra) % extra >= MM.MAX_GROUP) return;
     o.updateWorldMatrix(true, true); h.box.setFromObject(o); h.visible = true;
   });
+  if (mode === 'see') syncSelectOutline(s.kind === 'things' ? s.ids : [], entities);
+  else clearSelectOutline();
 }
 
 let inspector = null;
@@ -294,6 +298,8 @@ function followSelection() {
   drawOutlines();
 }
 bus.on('selection', followSelection);
+bus.on('build-mode', () => drawOutlines());
+for (const ev of ['entity', 'mount', 'myview']) bus.on(ev, () => { if (mode === 'see') drawOutlines(); });
 /** Build rights ended while building, or gained while in read-only mode: close cleanly back to plain view. */
 bus.on('your-rights', () => {
   if (mode === 'edit' && !mayEdit()) {

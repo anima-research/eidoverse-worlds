@@ -17,6 +17,7 @@ function buildExact(obj) {
   const geoms = [];
   let meshes = 0;
   obj.traverse((o) => {
+    if (o.userData?.collision === false || o.userData?.isGizmo) return;
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
     meshes++;
     for(let parent=o;parent&&parent!==obj.parent;parent=parent.parent)
@@ -64,6 +65,7 @@ function localBox(obj) {
   _lbInv.copy(obj.matrixWorld).invert();
   const box = new THREE.Box3();
   obj.traverse((o) => {
+    if (o.userData?.collision === false || o.userData?.isGizmo) return;
     const g = o.geometry;
     if (!g) return;
     if (g.boundingBox === null) g.computeBoundingBox();
@@ -158,6 +160,7 @@ export function topLie(obj, box) {
   const rel = new THREE.Matrix4();
   const v = new THREE.Vector3();
   obj.traverse((o) => {
+    if (o.userData?.collision === false || o.userData?.isGizmo) return;
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
     const pos = o.geometry.attributes.position;
     rel.multiplyMatrices(inv, o.matrixWorld);
