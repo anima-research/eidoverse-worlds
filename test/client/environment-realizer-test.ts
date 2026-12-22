@@ -4,13 +4,13 @@
 // world.js (the builders) is stood in and records each call; state.js and the realizer are real.
 // Mutation (must go red): in environment.js make groundArgs return null without st.terrain (I8), or apply terrain/grass in
 // reconcileEnvironment only when present (I55); make skyOf answer the plain clear day on level ground (CS1); drop the sky
-// re-apply from the terrain case (CS2).
+// re-apply from the terrain case (CS2); let any stored environment make a world new in plainGroundOf (PG1).
 import { mock } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 const calls: [string, any][] = [];
 mock.module(fileURLToPath(new URL('../../client/lib/world.js', import.meta.url)), () => ({
   applyTerrainState: (a: any) => calls.push(['terrain', a]), applyGrassState: (a: any) => calls.push(['grass', a]),
-  applySkyFolded: (a: any) => calls.push(['sky', a]), applyEnvironmentState: (a: any) => calls.push(['env', a]), applyAssetState: (a: any) => calls.push(['asset', a]),
+  applySkyFolded: (a: any) => calls.push(['sky', a]), applyEnvironmentState: (a: any) => calls.push(['env', a]), applyAssetState: (a: any) => calls.push(['asset', a]), applyGroundLook: (a: any) => calls.push(['look', a]),
 }));
 const S: any = await import('../../client/lib/state.js');
 const { emptyView, viewState } = await import('../../shared/protocol/view.js');
@@ -66,6 +66,15 @@ check('CS1 no sky and level ground: no sky is drawn; a terrain: the plain clear 
   last('sky') !== undefined && bare === null && flat === null && JSON.stringify(hills) === JSON.stringify({ clouds: 'clear' }) && JSON.stringify(own) === JSON.stringify(noon), JSON.stringify({ bare, flat, hills, own }));
 S.hydrate(emptyView()); calls.length = 0; S.applyView({ ...emptyView(), terrain: { size: 160 } });
 check('CS2 laying a terrain in a world with no sky changes the sky drawn, at once', JSON.stringify(last('sky')?.[1]) === JSON.stringify({ clouds: 'clear' }), JSON.stringify(calls));
+
+// PG: a world made before the tiled ground keeps the plain one under its own sky. What marks a new world is the tone curve its
+// founding stores, not any environment: a weather change moves an old sky's fog into one, and the floor must not change with it
+const look = (c: any) => { calls.length = 0; S.hydrate(view(c)); return last('look')?.[1]; }, neutral = { tonemapMode: 'neutral' };
+const pg = { old: look({ sky: noon }), fogged: look({ sky: prod }), newWorld: look({ sky: noon, environment: neutral }), noSky: look({}), hills: look({ sky: noon, terrain: { size: 160 } }), flat: look({ sky: noon, terrain: { kind: 'flat', height: 2 } }) };
+S.hydrate(view({ sky: prod })); calls.length = 0; S.applyView(view({ sky: { hours: 12, weather: 'rain' }, environment: { fogDensity: 0.007992 } })); const weathered = last('look')?.[1];
+calls.length = 0; S.applyView(view({ sky: noon, environment: neutral })); const picked = last('look')?.[1];
+check('PG1 an old world with a sky and level ground keeps the plain ground, also after a weather change moves its fog into environment; a new world, one with no sky, and one with a terrain do not; a curve stored later applies at once',
+  JSON.stringify({ ...pg, weathered, picked }) === JSON.stringify({ old: true, fogged: true, newWorld: false, noSky: false, hills: false, flat: true, weathered: true, picked: false }), JSON.stringify({ ...pg, weathered, picked }));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

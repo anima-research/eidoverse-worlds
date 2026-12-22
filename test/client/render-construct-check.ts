@@ -4,6 +4,7 @@
 //   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth); far off it fades as the ground does
 //   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
 //   EN  the construct's environment: its gradient with no sky, black under a sky that writes none; the sky's share at 0 takes its diffuse, not its reflections
+//   PG  a world made before the tiled ground (no stored tone curve) stands on the plain one under its sky
 //   WA  the construct under water: its stars hidden, its ground wearing the water's fog
 //   SU  a directional light is the sun: a turning thing turns it, and deleting it hands back the sun it found (no sky)
 //   bun test/client/render-construct-check.ts   (SHOT_DIR=<dir> keeps the frames)
@@ -148,6 +149,22 @@ try {
   const underBasic = await rest();
   check("EN2 A sky that does not write the environment, drawn after the construct, has a black environment: the construct's gradient is not left behind.",
     basic?.ok && underBasic.impl === "skymesh" && Array.isArray(underBasic.envNow) && underBasic.envNow.every((c: number[]) => Math.max(...c) <= 0.004), JSON.stringify({ impl: underBasic.impl, read: underBasic.envNow }));
+  // ---- PG: under that sky, the same world with its founding's tone curve gone is a world made before the tiled ground, and
+  // stands on the plain one: a 2 m grid instead of metre tiles. Seen from straight above, between the lines of both ----
+  const floorNow = (name: string) => js(`const { THREE, plainGroundShown } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
+    for (let i = 0; i < 20; i++) await new Promise((r) => requestAnimationFrame(r));
+    const S = c.myState.pos, X = Math.round((S.x - 9) / 2) * 2 + 0.5, Z = Math.round((S.z - 9) / 2) * 2 + 0.5;
+    let url = null, error = null; try { url = captureFrom(new THREE.Vector3(X, 1, Z + 0.001), new THREE.Vector3(X, 0, Z)); } catch (e) { error = e.message; }
+    return { url, error, plain: plainGroundShown(), gone: !!globalThis.__gpuLost?.fired };`)
+    .then((r: any) => { const img = r.url ? shot(r.url, name) : null; return { ...r, url: undefined, c: img ? patch(img, img.width / 2, img.height / 2) : null }; });
+  const envWas = await js(`return (await import('/lib/state.js')).state.st.environment ?? null;`);
+  const env = (value: unknown) => js(`return await (await import('/lib/net.js')).sendRequest(${JSON.stringify(value === null ? "delete" : "set")}, ${JSON.stringify(value === null ? { id: "@world", component: "environment" } : { id: "@world", component: "environment", value })});`);
+  await env({ tonemapMode: "aces" }); const tiled = await floorNow("pg-tiled");   // the same curve on both, so only the floor differs
+  await env(null); const plain = await floorNow("pg-plain");
+  if (envWas) await env(envWas);
+  { const sPg: Seen = { windows: WINDOWS, gpuGone: tiled.gone || plain.gone, fallback: fb, ref: plain.c };
+    row("PG2", "Under a sky on level ground, a world with no stored tone curve is drawn on the plain blue-grey ground, brighter and bluer than the tiled one a new world has.",
+      pixelVerdict(plain.plain === true && tiled.plain === false && !!plain.c && !!tiled.c && plain.c[2] >= tiled.c[2] + 3 && lum(plain.c) > lum(tiled.c) + 1, sPg), unseen(sPg), JSON.stringify({ tiled, plain, envWas })); }
   await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
   await until("The basic sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
   const base0 = await rest();

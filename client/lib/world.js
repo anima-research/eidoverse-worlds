@@ -1,6 +1,6 @@
 import { bodyOf } from '../../shared/components.js';
 import { socketsUnder, resolveSeat } from '../../shared/sockbody.js';
-import { THREE, scene, camera, renderer } from './core.js';
+import { THREE, scene, camera, renderer, showPlainGround } from './core.js';
 import { report, bus, CONFIG } from './base.js';
 import { net, replica } from './net.js';
 import { enc, dec } from '../../shared/protocol/names.js';
@@ -302,6 +302,9 @@ export function applyGrassState(args) {
 export function applyEnvironmentState(e) {
   try { applyEnvironment(e); } catch (err) { report('environment', err); }
 }
+
+/** Which default ground a world with no terrain stands on: the plain one it was made on, or the tiled one (core.js). */
+export const applyGroundLook = (plain) => showPlainGround(plain);
 
 let skyGated = false;
 const SKY_GATE_MAX_MS = 25000;

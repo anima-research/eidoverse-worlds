@@ -214,6 +214,22 @@ ground.add(groundRim);
 // they travel in the vertex shader, so their bounds say nothing (and XR per-eye culling misjudges huge planes): never culled
 for (const m of [ground, groundRim]) { m.receiveShadow = true; m.frustumCulled = false; }
 ground.userData.flatGround = true;   // what it draws: the plane y = its height, everywhere (groundecal.js reads it)
+// The plain ground: what stood here before the tiled one (a blue-grey disc under a 2 m grid and two lines through the
+// origin). A world made then, with a sky and no terrain, keeps it (realize/environment.js plainGroundOf). It hangs under
+// the tiled ground, so the ground's height and visibility are its own.
+const plainGround = new THREE.Mesh(new THREE.CircleGeometry(1500, 128).rotateX(-Math.PI / 2), new THREE.MeshStandardNodeMaterial({ color: 0x2a3440, roughness: 0.9, metalness: 0.05 }));
+// GridHelper draws every line in one buffer, where a bright line loses the depth test to a dark one crossing it: so the
+// grid is all dark, and the two lines through the origin are their own object, a hair higher. No line writes depth, and
+// 2 and 4 cm clear the depth error a few metres out on WebGL.
+const plainGrid = new THREE.GridHelper(160, 80, 0x242c36, 0x242c36), plainAxes = new THREE.LineSegments(
+  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-80, 0, 0), new THREE.Vector3(80, 0, 0), new THREE.Vector3(0, 0, -80), new THREE.Vector3(0, 0, 80)]), new THREE.LineBasicMaterial({ color: 0x6a7078 }));
+plainGrid.position.y = 0.02; plainGrid.renderOrder = 1; plainAxes.position.y = 0.04; plainAxes.renderOrder = 2;
+for (const o of [plainGrid, plainAxes]) { o.material.depthWrite = false; o.raycast = () => {}; }
+plainGround.receiveShadow = true;
+for (const o of [plainGround, plainGrid, plainAxes]) { o.frustumCulled = false; o.visible = false; ground.add(o); }
+/** Draw the plain ground (true) or the tiled one. Its own mesh stays in the scene either way: only what is drawn changes. */
+export function showPlainGround(on) { ground.material.visible = groundRim.visible = !on; plainGround.visible = plainGrid.visible = plainAxes.visible = !!on; }
+export const plainGroundShown = () => plainGround.visible;
 scene.add(ground);
 
 globalThis.THREE = Object.assign({}, THREE, TSL);
