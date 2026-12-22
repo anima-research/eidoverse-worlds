@@ -38,7 +38,7 @@ import { keyLabel } from '../../../../shared/input.js';
 import { send, clientLevelFor } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
-import { TOUCH_GAP } from '../../../../shared/reachwire.js';
+import { TOUCH_GAP, REACH_LIMBS, canonicalLimb, defaultReachLimb } from '../../../../shared/reachwire.js';
 import { panelAlpha, setPanelAlpha } from '../stylepanel.js';
 
 register('help', () => toggleHelp());
@@ -304,6 +304,11 @@ function shovePerson(target, pow, word) {
 }
 
 const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
+const limbWord = (limb) => LIMB_WORD[limb] ?? limb;
+const myReachChains = () => {
+  const bt = getMe()?.bodyTags;
+  return bt?.ok ? (bt.chains ?? {}) : null;
+};
 const pointOf = (words, available = CONTACT_POINTS) => {
   const joined = words.join(' ');
   if (!joined) return null;
@@ -316,6 +321,10 @@ const specsOf = (who) => {
 };
 
 register('touch', (arg) => {
+  const chains = myReachChains();
+  const advertised = chains ? Object.keys(chains) : REACH_LIMBS;
+  const defLimb = defaultReachLimb(chains);
+  if (!defLimb) return logChat('*', 'this body has nothing to reach with');
   const parts = (arg || '').trim().split(/\s+/).filter(Boolean);
   let who = null, rest = parts;
   if (parts.length) {
@@ -338,14 +347,21 @@ register('touch', (arg) => {
   }
   const available = targetWho ? specsOf(targetWho) : CONTACT_POINTS;
   const availNames = Object.keys(available);
-  let limb = 'rightHand';
+  let limb = defLimb;
   let words = rest;
-  const last = rest[rest.length - 1]?.toLowerCase();
-  if (last === 'left' || last === 'right') {
+  const last = rest[rest.length - 1];
+  const lastLow = last?.toLowerCase();
+  if (last) {
     const before = rest.slice(0, -1);
-    if (before.length === 0 || pointOf(before, available)) {
-      limb = last === 'left' ? 'leftHand' : 'rightHand';
-      words = before;
+    const canBeTail = before.length > 0 ? Boolean(pointOf(before, available)) : !pointOf(rest, available);
+    if (canBeTail) {
+      const resolved = canonicalLimb(last, advertised);
+      if (resolved) {
+        limb = resolved;
+        words = before;
+      } else if (lastLow === 'left' || lastLow === 'right') {
+        return logChat('*', `this body has no ${lastLow} reach chain — available: ${advertised.join(', ')}`);
+      }
     }
   }
   const defaultPoint = availNames.includes('shoulder_l') ? 'shoulder_l' : availNames[0];
@@ -362,23 +378,32 @@ register('touch', (arg) => {
   const err = setMyReach(limb, { who, point });
   if (err) return logChat('*', err);
   const whose = who === CONFIG.name ? 'your own' : `${who}'s`;
-  logChat('*', `you reach for ${whose} ${point} (${LIMB_WORD[limb]})…`);
+  const lw = limbWord(limb);
+  logChat('*', `you reach for ${whose} ${point} (${lw})…`);
   setTimeout(() => {
     const s = getMe()?.reachStatus?.()?.[limb];
     if (!s || !Number.isFinite(s.gap)) return;
     if (s.gap <= TOUCH_GAP) {
-      logChat('*', `…your ${LIMB_WORD[limb]} reaches ${whose} ${point} (endpoint gap ${Math.round(s.gap * 1000)}mm) — tracking continues until /letgo`);
+      logChat('*', `…your ${lw} reaches ${whose} ${point} (endpoint gap ${Math.round(s.gap * 1000)}mm) — tracking continues until /letgo`);
     } else {
-      logChat('*', `…${s.gap.toFixed(2)}m short${s.bound?.length ? ` (${s.bound.join(', ')})` : ''} — the arm stays reaching; step closer and it will land`);
+      logChat('*', `…${s.gap.toFixed(2)}m short${s.bound?.length ? ` (${s.bound.join(', ')})` : ''} — your ${lw} stays reaching; step closer and it will land`);
     }
   }, 600);
 });
 
 register('letgo', (arg) => {
-  const v = (arg || '').trim().toLowerCase();
-  const limb = v === 'left' ? 'leftHand' : v === 'right' ? 'rightHand' : null;
+  const v = (arg || '').trim();
+  if (!v) {
+    clearMyReach(null);
+    return logChat('*', 'you let go');
+  }
+  const chains = myReachChains();
+  const advertised = chains ? Object.keys(chains) : REACH_LIMBS;
+  if (!advertised.length) return logChat('*', 'this body has nothing to reach with');
+  const limb = canonicalLimb(v, advertised);
+  if (!limb) return logChat('*', `no reach chain called "${v}" — available: ${advertised.join(', ')}`);
   clearMyReach(limb);
-  logChat('*', limb ? `you lower your ${LIMB_WORD[limb]}` : 'you let go');
+  logChat('*', `you lower your ${limbWord(limb)}`);
 });
 register('pushable', (arg) => {
   const v = (arg || '').trim().toLowerCase();

@@ -76,4 +76,52 @@ for(const order of ['left-first','right-first'])for(const warmed of [false,true]
  dispatch('letgo','');for(let f=0;f<200;f++)frame(all,f);
  check(`${label}: letgo all removes every cyclic entry`,all._reach.size===0&&!myReachBag());
 }
+
+// Non-humanoid /touch and /letgo (#555): resolve body's advertised reach:* chains (default IK mitten, left/right, explicit chain name, real chat wording, and no-reach refusal).
+{
+ const makeNonHumanoid=(chains:Record<string,any>)=>{
+  const active=new Map<string,any>();
+  const av:any={
+   bodyTags:{ok:true,fromVrm:false,chains},
+   vrm:{userData:{contactSpecs:{cloud_top:{},antenna_tip:{}}}},
+   root:{position:new THREE.Vector3()},
+   setReach(k:string,t:any,o:any){if(!Object.hasOwn(chains,k))return false;active.set(k,{t,o});return true;},
+   clearReach(k:string|null){if(k==null)active.clear();else active.delete(k);},
+   reachStatus(){return {};},
+   _active:active,
+  };
+  current=av;
+  initReachNet({me:()=>av,myId:()=>'owner',avatarOf:(id:string)=>id==='owner'?av:null});
+  clearMyReach();
+  return av;
+ };
+ const cloud=makeNonHumanoid({antenna:{mode:'aim',nodes:['A','B']},mitten_l:{mode:'ik',nodes:['C','D']},mitten_r:{mode:'ik',nodes:['E','F']}});
+ const m0=messages.length;
+ dispatch('touch','self');
+ dispatch('touch','self left');
+ dispatch('touch','self antenna');
+ const touchMsgs=messages.slice(m0);
+ check('non-humanoid /touch picks default mitten_r, left→mitten_l, explicit antenna, and uses real chain names in chat',
+  cloud._active.has('mitten_r')&&cloud._active.has('mitten_l')&&cloud._active.has('antenna')
+   &&touchMsgs.some(m=>m.includes('(mitten_r)'))&&touchMsgs.some(m=>m.includes('(mitten_l)'))&&touchMsgs.some(m=>m.includes('(antenna)'))
+   &&!touchMsgs.some(m=>m.includes('right hand')||m.includes('undefined')));
+ const m1=messages.length;
+ dispatch('letgo','left');
+ dispatch('letgo','antenna');
+ dispatch('letgo','bogus');
+ const letgoMsgs=messages.slice(m1);
+ check('non-humanoid /letgo clears left→mitten_l and explicit antenna with real names, and refuses unknown chain without wiping survivor',
+  !cloud._active.has('mitten_l')&&!cloud._active.has('antenna')&&cloud._active.has('mitten_r')
+   &&letgoMsgs.some(m=>m.includes('mitten_l'))&&letgoMsgs.some(m=>m.includes('antenna'))
+   &&letgoMsgs.some(m=>/no reach chain called "bogus"/.test(m)));
+ dispatch('letgo','');
+
+ makeNonHumanoid({});
+ const m2=messages.length;
+ dispatch('touch','self');
+ dispatch('letgo','left');
+ const noneMsgs=messages.slice(m2);
+ check('body with no reach chains says so plainly on /touch and /letgo',
+  noneMsgs.length>=2&&noneMsgs.every(m=>/nothing to reach with/i.test(m)));
+}
 console.log(fail?`${fail} failed`:'all passed');process.exit(fail?1:0);

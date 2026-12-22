@@ -5,7 +5,7 @@ import { type ActResult, type Pose, done, refused, posePosition } from "./agent-
 import { ReachBody } from "./physics.ts";
 import { names } from "../shared/places.js";
 import { clampBodyScale } from "../shared/presencewire.js";
-import { REACH_LIMBS, canonicalLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
+import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
 import { advertisedReachNames } from "../shared/bodytags.js";
 import { bodyTagsFor } from "./rigbones.ts";
 import { shown } from "../shared/shown.js";
@@ -233,7 +233,7 @@ export class AgentReach {
       ?? this.reachBodySync(this.a.avatar)?.bodyTags
       ?? null;
     const advertised = bt?.ok ? advertisedReachNames(bt) : REACH_LIMBS;
-    const defaultLimb = advertised.includes("rightHand") ? "rightHand" : advertised[0];
+    const defaultLimb = defaultReachLimb(bt?.ok ? bt.chains : null);
     if (!limbRaw && !defaultLimb) {
       return { ok: false, text: "this body has no reach tags, so nothing was reached" };
     }

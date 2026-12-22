@@ -41,8 +41,28 @@ const LIMB_BY_KEY = new Map(Object.entries({
   leftfoot: 'leftFoot', rightfoot: 'rightFoot',
   leftleg: 'leftFoot', rightleg: 'rightFoot',
 }));
+const isSideLimb = (name, side) => {
+  const low = name.toLowerCase();
+  return side === 'left'
+    ? (low.startsWith('left') || low.endsWith('_l') || low.endsWith('_left'))
+    : (low.startsWith('right') || low.endsWith('_r') || low.endsWith('_right'));
+};
+/** Pick the default reach chain for a body: `rightHand` when present, else a right-side IK chain,
+ *  else the first IK chain, else a right-side chain, else the first advertised chain (or null if none). */
+export function defaultReachLimb(chains) {
+  if (!chains) return 'rightHand';
+  const names = Array.isArray(chains) ? chains : Object.keys(chains);
+  if (!names.length) return null;
+  if (names.includes('rightHand')) return 'rightHand';
+  const ik = Array.isArray(chains) ? names : names.filter((n) => chains[n]?.mode !== 'aim');
+  return ik.find((n) => isSideLimb(n, 'right'))
+    ?? ik[0]
+    ?? names.find((n) => isSideLimb(n, 'right'))
+    ?? names[0];
+}
 /** Tolerant limb naming: 'right', 'right hand', 'right_hand' → 'rightHand', plus body-advertised `reach:<name>` chains.
- *  When `allowedLimbs` is supplied, validates strictly against the body's advertised effectors (no false success). */
+ *  When `allowedLimbs` is supplied, validates strictly against the body's advertised effectors (no false success),
+ *  mapping generic 'left'/'right' to a matching side effector (e.g. `mitten_l`/`mitten_r`) on non-humanoid bodies. */
 export function canonicalLimb(name, allowedLimbs = null) {
   if (typeof name !== 'string') return null;
   const trimmed = name.trim();
@@ -56,6 +76,10 @@ export function canonicalLimb(name, allowedLimbs = null) {
     if (ci) return ci;
     const alias = LIMB_BY_KEY.get(low.replace(/[\s_-]+/g, ''));
     if (alias && allowedLimbs.includes(alias)) return alias;
+    if (low === 'left' || low === 'right') {
+      const sideHit = allowedLimbs.find((a) => isSideLimb(a, low));
+      if (sideHit) return sideHit;
+    }
     return null;
   }
   const alias = LIMB_BY_KEY.get(stripped.toLowerCase().replace(/[\s_-]+/g, ''));
