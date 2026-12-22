@@ -7,7 +7,7 @@
 import { existsSync } from "node:fs";
 import type { RtpPacket } from "werift";
 import { suite } from "../gate/suite.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { pause, tryUntil } from "../gate/wait.ts";
 import { FfmpegOpusEncoder, resolveFfmpegBin } from "../../services/agent-audio/codec.ts";
 import { runCodecPreflight } from "../../services/agent-audio/preflight.ts";
 import { AgentAudioPipe } from "../../services/agent-audio/pipe.ts";
@@ -97,6 +97,60 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   streamPipe.close();
   check("streaming feedPcm(drain:false) + EOF flush delivers queued frames (never dropped after write returns)",
     streamedOk, JSON.stringify({ queuedMs }));
+}
+
+// 6. Inbound --hear 16 kHz PCM decode path (Live API / STT format):
+// Encode a real 440 Hz tone into Opus RTP packets, feed them into AgentAudioPipe's inbound decoder path
+// (outFormat: "pcm", outRate: 16000), and verify loopback WS receives non-silent 16 kHz PCM16LE frames tagged by speaker.
+{
+  const pkts: RtpPacket[] = [];
+  const enc = new FfmpegOpusEncoder((rtp) => pkts.push(rtp), { ffmpegBin: resolvedFfmpeg, inRate: 48000, inChannels: 1 });
+  const tone = new Uint8Array(48000 * 2 * 0.6); // 600 ms @ 48 kHz mono
+  const dv = new DataView(tone.buffer);
+  for (let i = 0; i < 48000 * 0.6; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 14000), true);
+  try {
+    await enc.encodeAndDrain(tone, 28, 4000);
+  } finally {
+    enc.close();
+  }
+
+  const pipe = new AgentAudioPipe({
+    worldUrl: "ws://127.0.0.1:0/ws", world: "commons", id: "hear-bot",
+    listenPort: 0, ffmpegBin: resolvedFfmpeg, outFormat: "pcm", outRate: 16000, hear: true, log: () => {},
+  });
+  (pipe as unknown as { startLoopbackServer(p: number): void }).startLoopbackServer(0);
+  const port = pipe.listenPort();
+  const heard: Array<{ speaker: string; format: string; rate: number; pcm: string }> = [];
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+  try {
+    await new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = (e) => rej(e); });
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(String(ev.data));
+      if (m.type === "heard") heard.push(m);
+    };
+    const feed = (pipe as unknown as { handleInboundRtp(s: string, r: RtpPacket): void }).handleInboundRtp.bind(pipe);
+    for (const rtp of pkts) {
+      feed("human", rtp);
+      await pause("pace synthetic 20 ms Opus RTP packets into decoder", 15);
+    }
+    const gotPcm = await tryUntil("16 kHz PCM heard frames arrive over loopback WS",
+      () => heard.reduce((n, m) => n + Buffer.from(m.pcm, "base64").byteLength, 0) >= 3200, { ms: 4000 });
+    const bytes = heard.reduce((n, m) => n + Buffer.from(m.pcm, "base64").byteLength, 0);
+    let peak = 0;
+    for (const m of heard) {
+      const b = Buffer.from(m.pcm, "base64");
+      for (let i = 0; i + 1 < b.byteLength; i += 2) peak = Math.max(peak, Math.abs(b.readInt16LE(i)));
+    }
+    const metaOk = heard.length > 0 && heard.every((m) => m.speaker === "human" && m.format === "pcm" && m.rate === 16000);
+    pipe.setHear(false);
+    const clearedDecoders = (pipe as unknown as { decoders: Map<string, unknown> }).decoders.size === 0;
+    check("inbound --hear decodes Opus RTP to non-silent 16 kHz PCM16LE over loopback WS (tagged by speaker) and cleans up on setHear(false)",
+      gotPcm && bytes <= 24000 && metaOk && peak > 500 && clearedDecoders,
+      JSON.stringify({ pkts: pkts.length, msgs: heard.length, bytes, peak, metaOk, clearedDecoders }));
+  } finally {
+    try { ws.close(); } catch {}
+    pipe.close();
+  }
 }
 
 S.done();

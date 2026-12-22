@@ -332,6 +332,6 @@ export class FfmpegOpusDecoder {
     this.closed = true;
     this.pendingRtp.length = 0;
     if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
-    if (this.proc) { try { this.proc.kill(); } catch {} this.proc = null; }
+    if (this.proc) { try { this.proc.kill("SIGKILL"); } catch {} this.proc = null; }
   }
 }
