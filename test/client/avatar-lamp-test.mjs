@@ -254,6 +254,8 @@ console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on thre
   const r2 = lies(av), p2 = av.groundDecal.geometry.attributes.position;
   let onStep = 0; for (let i = 0; i < (p2?.count ?? 0); i++) if (p2.getX(i) < -9 && Math.abs(p2.getY(i) - 0.25) < 0.005) onStep++;
   check('D2 at a stair edge: the decal reaches the step\'s top as well as the floor, and every part lies on a surface: none off it, none floating', av.groundDecal.visible && r2.off === 0 && r2.above === 0 && onStep > 0, { ...r2, onStep });
+  { const was = av.groundDecal.visible; av.setBodyHidden(true); const atOnce = av.groundDecal.visible; av.update(1 / 60, performance.now()); const after = av.groundDecal.visible; av.setBodyHidden(false);
+    check('D10 a body the distance guard hides takes its ground decal with it, at once and over updates, and brings it back', was && !atOnce && !after && av.groundDecal.visible, { was, atOnce, after, back: av.groundDecal.visible }); }
   // D4: the patch is reused while the body stays on it; the projection follows through its uniform
   { const b0 = groundDecalStats().builds;
     av.root.position.x += 0.1; av.update(1 / 60, performance.now());

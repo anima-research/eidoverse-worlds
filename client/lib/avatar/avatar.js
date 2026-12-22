@@ -126,7 +126,7 @@ export class Avatar {
     this.root.userData.isBody = true;
     this.root.userData.who = id;
     this.root.add(vrm.scene);
-    this.userScale = 1; this.plateY = 0; this._puppet = 1; this._bodyHidden = false; this._shadowWant = true; this._ghost = null;
+    this.userScale = 1; this.plateY = 0; this._puppet = 1; this._bodyHidden = false; this._shadowWant = true; this._decalWant = false; this._ghost = null;
     vrm.scene.scale.setScalar(1);
     this._lampOwner = `body:${id}:${++Avatar._seq}`;
     this._lamps = [];
@@ -1101,6 +1101,7 @@ export class Avatar {
     this._bodyHidden = next;
     if (this.vrm?.scene) this.vrm.scene.visible = !next;
     if (this.shadow) this.shadow.visible = !next && this._shadowWant;
+    if (this.groundDecal) this.groundDecal.visible = !next && this._decalWant;
     if (next) {
       for (const { key } of this._lamps ?? []) updateRequest(key, { intensity: 0 });
       if (!this._ghost) {
