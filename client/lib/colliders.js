@@ -4,7 +4,7 @@ import { bus } from './base.js';
 import { MeshBVH, estimateMemoryInBytes } from 'three-mesh-bvh';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gridAccumulator, decideSupportClass, validTopGrid } from '../../shared/supportclass.js';
-import { BODY_AVOID_R } from '../../shared/spawn.js';
+import { BODY_AVOID_R, occupiedEntry } from '../../shared/spawn.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const colliders = new Map();
@@ -689,11 +689,12 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
 export function findSeat(pos, range = 1.2, skip = null, occupied = null) {
   const spotTaken = (x, y, z) => {
     if (!occupied?.length) return false;
-    for (const o of occupied) {
-      if (!Array.isArray(o) || o.length < 3) continue;
+    for (const raw of occupied) {
+      const o = occupiedEntry(raw);
+      if (!o) continue;
       // Only count bodies actually seated near the seat top (<= 0.2 m vertically) so someone standing on the floor
       // next to a chair (rise 0.25–0.85 m) never prevents sitting in it.
-      if (Math.abs(o[1] - y) <= 0.2 && Math.hypot(o[0] - x, o[2] - z) < BODY_AVOID_R) return true;
+      if (Math.abs(o.y - y) <= 0.2 && Math.hypot(o.x - x, o.z - z) < o.r) return true;
     }
     return false;
   };

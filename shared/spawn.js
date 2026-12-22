@@ -4,10 +4,15 @@ import { qHeading } from "./rot.js";
 import { MOVER } from "./mover.js";
 import { KILL_MARGIN } from "./protocol/physconst.js";
 import { CORE_RADIUS_M, DEFAULT_SPACE_M } from "./protocol/consent.js";
+import { clampBodyScale } from "./presencewire.js";
 export { KILL_MARGIN };
 
 /** Horizontal clearance radius around one body: core radius + #524 personal-space margin (0.65 m). */
 export const BODY_AVOID_R = +(CORE_RADIUS_M + DEFAULT_SPACE_M).toFixed(2);
+/** Floor for avatar-size-aware clearance so small (0.5x) bodies still keep polite room (0.45 m). */
+export const BODY_AVOID_MIN_R = 0.45;
+/** Cap for avatar-size-aware clearance so a giant or wide avatar cannot wall off a doorway or corridor (1.25 m). */
+export const BODY_AVOID_MAX_R = 1.25;
 /** Center-to-center spacing when landing beside someone on spawn/dismount: two core radii + #524 personal-space margin (0.95 m). */
 export const BODY_SEP_M = +(CORE_RADIUS_M * 2 + DEFAULT_SPACE_M).toFixed(2);
 /** Bare-sit overlap trigger: matches walk's close-approach boundary (CORE_RADIUS_M = 0.30 m) so friends sitting close stay put. */
@@ -17,7 +22,23 @@ export const BODY_SIT_STEP_M = +(CORE_RADIUS_M * 2).toFixed(2);
 /** Shared vertical window for treating two bodies as on the same floor (1.8 m). */
 export const BODY_SAME_FLOOR_M = 1.8;
 
+/** Compute one avatar's horizontal avoidance radius from its unscaled half-width and live body scale, capped at BODY_AVOID_MAX_R. */
+export function bodyAvoidRadius(halfWidth = CORE_RADIUS_M, scale = 1) {
+  const hw = Number.isFinite(halfWidth) && halfWidth > 0 ? halfWidth : CORE_RADIUS_M;
+  const s = clampBodyScale(scale);
+  return Math.min(BODY_AVOID_MAX_R, Math.max(BODY_AVOID_MIN_R, +(hw * s + DEFAULT_SPACE_M).toFixed(2)));
+}
+
 const v3 = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+/** Normalize an occupied-body entry from either `[x, y, z]` or `{ x, y, z, r? }` into `{ x, y, z, r }`. */
+export function occupiedEntry(o) {
+  if (v3(o)) return { x: o[0], y: o[1], z: o[2], r: BODY_AVOID_R };
+  if (o && typeof o === "object" && Number.isFinite(o.x) && Number.isFinite(o.y) && Number.isFinite(o.z)) {
+    const r = Number.isFinite(o.r) && o.r > 0 ? Math.min(BODY_AVOID_MAX_R, o.r) : BODY_AVOID_R;
+    return { x: o.x, y: o.y, z: o.z, r };
+  }
+  return null;
+}
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 /** Effective arrival defaults when @world.spawn is unset: origin facing +z, 2 m spread radius. */
@@ -70,10 +91,12 @@ export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 
     && (!boxed || !outsideWorld(bounds, p))
     && (!isClear || isClear(p));
   const nearby = [];
-  for (const o of occupied ?? []) {
-    if (!v3(o)) continue;
-    if (Math.abs(o[1] - base[1]) >= BODY_SAME_FLOOR_M) continue;
-    if (Math.hypot(o[0] - base[0], o[2] - base[2]) <= R + minSep) nearby.push(o);
+  for (const raw of occupied ?? []) {
+    const o = occupiedEntry(raw);
+    if (!o) continue;
+    if (Math.abs(o.y - base[1]) >= BODY_SAME_FLOOR_M) continue;
+    const req = Number.isFinite(raw?.sep) && raw.sep > 0 ? raw.sep : Math.max(minSep, o.r + CORE_RADIUS_M);
+    if (Math.hypot(o.x - base[0], o.z - base[2]) <= R + req) nearby.push({ ...o, req });
   }
   const slot = Number.isInteger(arrivingSlot) && arrivingSlot > 0 ? arrivingSlot : 0;
   if (nearby.length === 0 && slot === 0 && valid(base)) return base;
@@ -96,11 +119,11 @@ export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 
     return base;
   }
 
-  const minDist = (p) => {
+  const minMargin = (p) => {
     let best = Infinity;
     for (const o of nearby) {
-      const d = Math.hypot(p[0] - o[0], p[2] - o[2]);
-      if (d < best) best = d;
+      const m = Math.hypot(p[0] - o.x, p[2] - o.z) - o.req;
+      if (m < best) best = m;
     }
     return best;
   };
@@ -108,13 +131,13 @@ export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 
   const order = slot > 0
     ? Array.from({ length: samples }, (_, j) => ((slot - 1 + j) % samples) + 1).concat(0)
     : Array.from({ length: samples + 1 }, (_, k) => k);
-  let bestCand = null, bestDist = -1;
+  let bestCand = null, bestMargin = -Infinity;
   for (const k of order) {
     const cand = k === 0 ? base : spiralAt(k);
     if (!valid(cand)) continue;
-    const d = minDist(cand);
-    if (d >= minSep) return cand;
-    if (d > bestDist) { bestDist = d; bestCand = cand; }
+    const m = minMargin(cand);
+    if (m >= 0) return cand;
+    if (m > bestMargin) { bestMargin = m; bestCand = cand; }
   }
   return bestCand ?? base;
 }
@@ -126,25 +149,29 @@ export function pickBesidePos(origin, { occupied = [], bounds = null, triggerDis
   if (!v3(origin)) return [...DEFAULT_SPAWN.pos];
   const trig = Number.isFinite(triggerDist) ? triggerDist : minSep;
   const sameFloor = [];
-  let nearest = null, nearestD = Infinity;
-  for (const o of occupied ?? []) {
-    if (!v3(o)) continue;
-    if (Math.abs(o[1] - origin[1]) >= BODY_SAME_FLOOR_M) continue;
-    sameFloor.push(o);
-    const d = Math.hypot(origin[0] - o[0], origin[2] - o[2]);
-    if (d < trig && d < nearestD) { nearestD = d; nearest = o; }
+  let nearest = null, nearestMargin = Infinity, nearestD = Infinity;
+  for (const raw of occupied ?? []) {
+    const o = occupiedEntry(raw);
+    if (!o) continue;
+    if (Math.abs(o.y - origin[1]) >= BODY_SAME_FLOOR_M) continue;
+    const extra = Math.max(0, o.r - BODY_AVOID_R);
+    const entry = { ...o, sep: minSep + extra };
+    sameFloor.push(entry);
+    const d = Math.hypot(origin[0] - o.x, origin[2] - o.z);
+    const m = d - (trig + extra);
+    if (m < 0 && m < nearestMargin) { nearestMargin = m; nearestD = d; nearest = entry; }
   }
   if (!nearest) return [...origin];
   // Smallest step directly away from the nearest overlapping body (avoids jumping 1.5 m along an arbitrary spiral angle).
-  const dx = nearestD > 1e-4 ? (origin[0] - nearest[0]) / nearestD : 1;
-  const dz = nearestD > 1e-4 ? (origin[2] - nearest[2]) / nearestD : 0;
-  const targetR = minSep + 0.01;
-  const direct = [r3(nearest[0] + dx * targetR), origin[1], r3(nearest[2] + dz * targetR)];
+  const dx = nearestD > 1e-4 ? (origin[0] - nearest.x) / nearestD : 1;
+  const dz = nearestD > 1e-4 ? (origin[2] - nearest.z) / nearestD : 0;
+  const targetR = nearest.sep + 0.01;
+  const direct = [r3(nearest.x + dx * targetR), origin[1], r3(nearest.z + dz * targetR)];
   const boxed = !!bounds && v3(bounds.min) && v3(bounds.max);
   if (Math.hypot(direct[0] - origin[0], direct[2] - origin[2]) <= maxRadius
     && (!boxed || !outsideWorld(bounds, direct))
     && (!isClear || isClear(direct))
-    && sameFloor.every((o) => Math.hypot(direct[0] - o[0], direct[2] - o[2]) >= minSep - 1e-3)) {
+    && sameFloor.every((o) => Math.hypot(direct[0] - o.x, direct[2] - o.z) >= o.sep - 1e-3)) {
     return direct;
   }
   return pickSpawnPos({ pos: origin, radius: maxRadius }, { occupied: sameFloor, bounds, minSep, isClear });
@@ -166,10 +193,11 @@ export function sidestep(a, b, bodies, ok, { ahead = Infinity, maxClusters = 32 
   const fx = dx / len, fz = dz / len, nx = -fz, nz = fx;
   const yLo = Math.min(a.y, b.y) - BODY_SAME_FLOOR_M, yHi = Math.max(a.y, b.y) + BODY_SAME_FLOOR_M;
   const B = [];
-  for (const o of bodies) {
-    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.y) || !Number.isFinite(o.z)) continue;
+  for (const raw of bodies) {
+    const o = occupiedEntry(raw);
+    if (!o) continue;
     if (o.y < yLo || o.y > yHi) continue;
-    const baseR = Number.isFinite(o.r) && o.r > 0 ? o.r : BODY_AVOID_R;
+    const baseR = o.r;
     const s = (o.x - a.x) * fx + (o.z - a.z) * fz, l = (o.x - a.x) * nx + (o.z - a.z) * nz;
     // Standing beside someone or approaching them intentionally: keep only the circle radius both ends lie outside.
     const r = Math.min(baseR, Math.hypot(s, l) - 0.1, Math.hypot(s - len, l) - 0.1);
@@ -247,8 +275,8 @@ export function autoWalkStep(a, pos, occupied, now, ok = null) {
     if (a.wps.length && ok && !ok(here, a.wps[0])) a.wps = null;
   }
   if (!a.wps?.length && ok && occupied?.length) {
-    const bodies = occupied.map((o) => (Array.isArray(o) ? { x: o[0], y: o[1], z: o[2], r: BODY_AVOID_R } : o));
-    const pts = sidestep(here, { x: a.x, y: pos[1], z: a.z }, bodies, ok, { ahead: 3.0, maxClusters: 4 });
+    const bodies = occupied.map(occupiedEntry).filter(Boolean);
+    const pts = sidestep(here, { x: a.x, y: pos[1], z: a.z }, bodies, ok, { ahead: 4.0, maxClusters: 4 });
     if (pts.length) a.wps = pts;
   }
   const tx = a.wps?.length ? a.wps[0].x : a.x;

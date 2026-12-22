@@ -1,5 +1,5 @@
 import { MOVER } from "./mover.js";
-import { BODY_AVOID_R, BODY_SAME_FLOOR_M, sidestep } from "./spawn.js";
+import { BODY_AVOID_R, BODY_SAME_FLOOR_M, sidestep, occupiedEntry } from "./spawn.js";
 import { CORE_RADIUS_M } from "./protocol/consent.js";
 
 export const NAV_CELL = 0.2;
@@ -186,8 +186,8 @@ export function makeNavGrid(raw) {
     if (Math.hypot(to.x - from.x, to.z - from.z) < 0.05) return null;
     const out = [];
     for (const b of raw) {
-      if (!b || typeof b !== "object" || !Number.isFinite(b.x) || !Number.isFinite(b.y) || !Number.isFinite(b.z)) continue;
-      out.push({ x: b.x, y: b.y, z: b.z, r: Number.isFinite(b.r) && b.r > 0 ? b.r : BODY_AVOID_R });
+      const o = occupiedEntry(b);
+      if (o) out.push(o);
     }
     return out.length ? out : null;
   }

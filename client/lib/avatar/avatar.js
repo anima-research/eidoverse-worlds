@@ -21,6 +21,7 @@ import { surfaceUnder } from '../colliders.js';
 import { DRIVEN_BONES } from '../ragdoll/ragdoll.js';
 import { Nameplate } from './nameplate.js';
 import { clampBodyScale, clampPlateY, clipRate } from '../../../shared/bodyscale.js';
+import { CORE_RADIUS_M } from '../../../shared/protocol/consent.js';
 import { SEAT_CLIP_FILE } from '../../../shared/seatcore.js';
 import { planReaches } from '../../../shared/reachorder.js';
 import { poseChannels } from '../../../shared/humanoid.js';
@@ -292,6 +293,12 @@ export class Avatar {
     } catch { }
     this._bodyH = h; this._bodyHKey = key;
     return h;
+  }
+
+  /** Unscaled horizontal half-width in metres (from glTF shoulders/hips or non-humanoid mesh bounds; falls back to CORE_RADIUS_M). */
+  bodyHalfWidth() {
+    const hw = this.vrm?.userData?.bodyHalfWidth;
+    return Number.isFinite(hw) && hw > 0 ? hw : CORE_RADIUS_M;
   }
 
   _swimLayer(dt, now) {

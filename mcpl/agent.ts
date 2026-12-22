@@ -23,7 +23,7 @@ import { mergePose } from "../shared/humanoid.js";
 import { resolveBriefing } from "../shared/briefing.js";
 import { requestGrid, shapeReady, withShaping } from "../shared/terrainshape.js";
 import { foldOffset } from "../shared/clockoffset.js";
-import { bodyHeightFor, forgetReadings, headerAndJson } from "./rigbones.ts";
+import { bodyHeightFor, bodyHalfWidthFor, cachedBodyHalfWidth, forgetReadings, headerAndJson } from "./rigbones.ts";
 import { glbJson } from "./rig.ts";
 import { surfaceOffset, waveClock } from "../shared/waves.js";
 import { floatStep, footprintSurface } from "../shared/buoyancy.js";
@@ -60,7 +60,7 @@ import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { worldPose } from "../shared/protocol/simlayer.js";
 import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
-import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
+import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, bodyAvoidRadius, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
@@ -922,6 +922,9 @@ export class WorldAgent {
     this.bodyReader?.forget(id);
     this.people.set(id, { id, avatar, pose, declares: typeof declares === "string" && declares ? declares : null, stalled: false, observedAt: pose ? Date.now() : null,
       bodyGeneration: ++this.bodyGenerationCounter });
+    if (id !== this.name && this.ws?.readyState === 1 && avatar && this.httpBase) {
+      void bodyHalfWidthFor(this.httpBase, avatar).catch(() => {});
+    }
   }
 
   private invalidateBodyAsset(name: string, path?: string, v?: unknown) {
@@ -945,6 +948,9 @@ export class WorldAgent {
       if (fresh) p.avatar = fresh;
       p.bodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(p.id);
+      if (p.id !== this.name && this.ws?.readyState === 1 && p.avatar && this.httpBase) {
+        void bodyHalfWidthFor(this.httpBase, p.avatar).catch(() => {});
+      }
     }
   }
 
@@ -1195,17 +1201,18 @@ export class WorldAgent {
     this.pos.x = pos[0]; this.pos.y = pos[1]; this.pos.z = pos[2]; if (yaw !== undefined) this.yaw = yaw;
     this.returnBody();
   }
-  private occupiedPositions(opts?: { liveOnly?: boolean }): number[][] {
-    const out: number[][] = [];
+  private occupiedPositions(opts?: { liveOnly?: boolean }): { x: number; y: number; z: number; r: number }[] {
+    const out: { x: number; y: number; z: number; r: number }[] = [];
     const now = this.serverNow();
     for (const p of this.people.values()) {
       if (p.id === this.name) continue;
       if (opts?.liveOnly && p.stalled) continue;
+      const r = bodyAvoidRadius(cachedBodyHalfWidth(this.httpBase, p.avatar) ?? undefined, p.pose?.scale);
       if (this.mounts.has(p.id)) {
         const e = this.eff(p.id, now);
-        if (e.ok) { out.push([e.pos[0], e.pos[1], e.pos[2]]); continue; }
+        if (e.ok) { out.push({ x: e.pos[0], y: e.pos[1], z: e.pos[2], r }); continue; }
       }
-      if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) out.push(p.pose.p);
+      if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) out.push({ x: p.pose.p[0], y: p.pose.p[1], z: p.pose.p[2], r });
     }
     return out;
   }
@@ -1983,7 +1990,7 @@ export class WorldAgent {
         if (this.navGrid?.gen !== navKey) this.navGrid = { gen: navKey, grid: makeNavGrid(probe) };
         grid = this.navGrid.grid;
       }
-      const avoid = this.occupiedPositions().map(([ax, ay, az]) => ({ x: ax, y: ay, z: az }));
+      const avoid = this.occupiedPositions();
       const nav = inWorld(this.world, () => {
         const fy = standOn(feet, surface) ?? feetY;
         const from = { x: fromX, y: fy, z: fromZ };

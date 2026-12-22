@@ -333,6 +333,74 @@ for (const row of ROWS) {
   check("findSeat: picks a free lateral slot on a wide bench when the center is occupied",
     benchSlot?.id === "bench1" && Math.hypot(benchSlot.x - 0, benchSlot.z - 0) >= BODY_AVOID_R,
     JSON.stringify(benchSlot));
+
+  // Avatar-size-aware clearance (Item 10): real horizontal width × scale, capped at BODY_AVOID_MAX_R.
+  const { bodyHalfWidthFromGltf } = await import("../../shared/contact.js");
+  const { bodyAvoidRadius, BODY_AVOID_MIN_R, BODY_AVOID_MAX_R, BODY_SIT_STEP_M, pickSpawnPos, pickBesidePos } = await import("../../shared/spawn.js");
+  const { readFileSync } = await import("node:fs");
+  const claudeRig = JSON.parse(readFileSync(new URL("../fixtures/claude-rig.json", import.meta.url), "utf8"));
+  // Attach wide T-pose outstretched-arm mesh bounds to claudeRig so falling back to meshBounds would fail (~0.85 m instead of ~0.30 m).
+  const meshedHuman = {
+    ...claudeRig,
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ min: [-0.85, 0, -0.15], max: [0.85, 1.6, 0.15] }],
+    nodes: claudeRig.nodes.map((n: any, i: number) => (i === 0 ? { ...n, mesh: 0 } : n)),
+  };
+  const humanHw = bodyHalfWidthFromGltf(meshedHuman);
+  const cloudGltf = {
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ min: [-0.668, 0.603, -0.23], max: [0.668, 1.782, 0.32] }],
+  };
+  const cloudHw = bodyHalfWidthFromGltf(cloudGltf);
+  const rDef = bodyAvoidRadius(undefined, 1), rFloor = bodyAvoidRadius(0.1, 0.5), rSmall = bodyAvoidRadius(0.3, 0.5), rBig = bodyAvoidRadius(0.3, 2.0);
+  const rCloud = bodyAvoidRadius(cloudHw!, 1.0), rGiant = bodyAvoidRadius(cloudHw!, 2.0), rHuge = bodyAvoidRadius(5.0, 2.0);
+  check("avatar-width clearance: humanoid uses shoulder span (no T-pose inflation), non-humanoid uses mesh width, floor/cap enforced",
+    humanHw != null && humanHw >= 0.25 && humanHw <= 0.40
+    && cloudHw != null && Math.abs(cloudHw - 0.668) < 1e-3
+    && rDef === BODY_AVOID_R && rFloor === BODY_AVOID_MIN_R && rSmall >= BODY_AVOID_MIN_R && rSmall < BODY_AVOID_R
+    && rBig > BODY_AVOID_R && rBig < BODY_AVOID_MAX_R
+    && rCloud > rBig && rGiant === BODY_AVOID_MAX_R && rHuge === BODY_AVOID_MAX_R,
+    JSON.stringify({ humanHw, cloudHw, rDef, rFloor, rSmall, rBig, rCloud, rGiant, rHuge }));
+
+  // Open space gives wide/scaled bodies wider clearance, caps giant avoidance near BODY_AVOID_MAX_R (not 4.0 m),
+  // and a giant in a 1 m doorway still lets walkers pass straight through.
+  C.clearColliders();
+  const gOpen2 = makeNavGrid(probe);
+  const rWideNav: any = gOpen2.route({ x: -4, y: 0, z: 0 }, { x: 4, z: 0, y: 0, avoid: [{ x: 0, y: 0, z: 0, r: 1.05 }] });
+  const wideMinD = segMinDist([{ x: -4, y: 0, z: 0 }, ...rWideNav.points], { x: 0, z: 0 });
+  const rCappedNav: any = gOpen2.route({ x: -6, y: 0, z: 0 }, { x: 6, z: 0, y: 0, avoid: [{ x: 0, y: 0, z: 0, r: 4.0 }] });
+  const cappedMinD = segMinDist([{ x: -6, y: 0, z: 0 }, ...rCappedNav.points], { x: 0, z: 0 });
+  const gGiantDoor = boxWorld([[4.8, 0, -6, 5.2, 3, -0.5], [4.8, 0, 0.5, 5.2, 3, 6]], "exact");
+  const rGiantDoor: any = gGiantDoor.route({ x: 0, y: 0, z: 0 }, { x: 8, z: 0, y: 0, avoid: [{ x: 5, y: 0, z: 0, r: 4.0 }] });
+  check("navgrid avatar-width: 1.05 m body clears wide, giant r=4.0 is capped near BODY_AVOID_MAX_R, and 1 m doorway walks straight through",
+    !rWideNav.refusal && wideMinD >= 1.0
+    && !rCappedNav.refusal && cappedMinD >= BODY_AVOID_MAX_R - 0.05 && cappedMinD < 2.2
+    && !rGiantDoor.refusal && Math.hypot(rGiantDoor.points.at(-1).x - 8, rGiantDoor.points.at(-1).z) < 0.2,
+    JSON.stringify({ wideMinD, cappedMinD, rGiantDoor }));
+
+  // pickSpawnPos, pickBesidePos (including bare-sit fallback sep preservation), and findSeat honor per-body { x, y, z, r }.
+  const spawnWide = pickSpawnPos({ pos: [0, 0, 0], radius: 2.0 }, { occupied: [{ x: 0, y: 0, z: 0, r: 1.1 }] });
+  const besideWide = pickBesidePos([0.5, 0, 0], { occupied: [{ x: 0, y: 0, z: 0, r: 1.1 }], maxRadius: 2.0 });
+  // Direct step blocked by wall -> spiral fallback MUST preserve bare-sit sep (0.60 m), not jump to 0.95 m!
+  const besideSitFallback = pickBesidePos([0, 0, 0], {
+    occupied: [{ x: 0, y: 0, z: 0, r: BODY_AVOID_R }],
+    triggerDist: 0.3, minSep: BODY_SIT_STEP_M, maxRadius: 2.0,
+    isClear: (p: number[]) => p[0] < 0.2,
+  });
+  const sitFallbackDist = Math.hypot(besideSitFallback[0], besideSitFallback[2]);
+  C.clearColliders();
+  const wideBench = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.5, 0.6), undefined);
+  wideBench.position.set(0, 0.25, 0); wideBench.updateMatrixWorld(true);
+  C.fitCollider("wideBench", wideBench, { collide: "box" });
+  const wbFree = C.findSeat({ x: 0.7, y: 0, z: 0.2 }, 1.5, null, []);
+  const wbTakenByGiant = C.findSeat({ x: 0.7, y: 0, z: 0.2 }, 1.5, null, [{ x: 0, y: wbFree?.y ?? 0.75, z: 0, r: 1.2 }]);
+  check("pickSpawnPos, pickBesidePos (preserving bare-sit sep on fallback), and findSeat honor per-body {x,y,z,r}",
+    Math.hypot(spawnWide[0], spawnWide[2]) >= 1.35
+    && Math.hypot(besideWide[0], besideWide[2]) >= 1.35
+    && sitFallbackDist >= BODY_SIT_STEP_M - 0.01 && sitFallbackDist < 0.85
+    && wbTakenByGiant === null,
+    JSON.stringify({ spawnWide, besideWide, besideSitFallback, sitFallbackDist, wbTakenByGiant }));
 }
 console.log(`\n${tally.passed} passed, ${tally.failed} failed`);
 process.exit(tally.failed ? 1 : 0);
