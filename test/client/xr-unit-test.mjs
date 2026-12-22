@@ -9,10 +9,7 @@ import { separateXRPass, withXREyes } from '../../client/lib/xr/xrpass.js';
 import { guardPixelRatioInXR } from '../../client/lib/xr/xrpixelratio.js';
 import { XR_RES_SCALES } from '../../client/lib/xr/xr-prefs.js';
 import * as P from '../../client/lib/xr/xrpointer.js';
-import { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE, loadGrade, LUMA, acesFilmicInverseJS } from '../../client/lib/xr/quadgrade.js';
-import * as QG from '../../client/lib/xr/quadgrade.js';   // the other curves' twins (environment.tonemapMode), read by name so a missing one fails its rows, not the file
-import { THREE_AGX, THREE_NEUTRAL, THREE_REINHARD_SHAPE, AGX_POLY_SIGNED, agxForward, neutralForward, reinhardForward, linearForward, eotf as EOTF, oetf as OETF } from './tonemap-forward.mjs';
-  // three's forward, its numbers read out of the three the client serves (tonemap-forward.mjs)
+import { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE, loadGrade, LUMA } from '../../client/lib/xr/quadgrade.js';
 import { headsetSeenAt, migrateHeadsetSeen, headsetSeenRecently, HEADSET_SEEN_TTL_MS } from '../../client/lib/xr/headset_seen.js';
 import { tolerateNullXRFramebuffer } from '../../client/lib/xr/xr_nullfb.js';
 import { suite } from '../gate/suite.ts';
@@ -195,7 +192,7 @@ console.log('\nPOINTER LASER SETTING');
   check('dot always: on any surface; never: nowhere; an unknown mode is contextual', dv('always') === '0111' && dv('never') === '0000' && dv('bogus') === dv('contextual'), `${dv('always')} ${dv('never')}`);
 }
 
-// ---- 5. VR panel grade & inverse ACES (client/lib/xr/quadgrade.js) ----
+// ---- 5. VR panel grade (client/lib/xr/quadgrade.js) ----
 console.log('\nVR PANEL GRADE (pure)');
 {
   const near = (a, b, e = 1e-9) => a.every((v, i) => Math.abs(v - b[i]) <= e);
@@ -227,32 +224,6 @@ console.log('\nVR PANEL GRADE (pure)');
     if (prevLS) Object.defineProperty(globalThis, 'localStorage', prevLS);
     else delete globalThis.localStorage;
   }
-
-  console.log('INVERSE ACES (the JS twin against three\'s forward)');
-  const src = readFileSync(new URL('../../client/node_modules/three/src/nodes/display/ToneMappingFunctions.js', import.meta.url), 'utf8');
-  const nums = (s) => s.replace(/-\s+/g, '-').match(/-?\d*\.\d+/g).map(Number);
-  const mat = (name) => nums(src.match(new RegExp(`const ${name} = mat3\\(([^)]*)\\)`))?.[1] ?? '');
-  const IN = mat('ACESInputMat'), OUT = mat('ACESOutputMat');
-  const fit = nums(src.match(/const RRTAndODTFit = [\s\S]*?return a\.div\( b \);/)?.[0] ?? '');
-  check('three\'s forward ACES read from source (two 3×3 matrices, five fit constants)', IN.length === 9 && OUT.length === 9 && fit.length === 5, JSON.stringify({ IN, OUT, fit }));
-  const mul3 = (m, v) => [0, 1, 2].map((i) => m[i * 3] * v[0] + m[i * 3 + 1] * v[1] + m[i * 3 + 2] * v[2]);
-  const rrt = (v) => (v * (v + fit[0]) - fit[1]) / (v * (v + fit[2]) * fit[3] + fit[4]);
-  const forward = (c, e) => mul3(OUT, mul3(IN, c.map((x) => x * e / 0.6)).map(rrt)).map((x) => Math.min(1, Math.max(0, x)));
-  const eotf = (s) => (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4), oetf = (l) => (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
-  const worst = {};
-  for (const e of [0.5, 0.78, 1, 1.3]) {
-    let w = 0, at = null;
-    for (let r = 0; r <= 255; r += 5) for (let g = 0; g <= 255; g += 5) for (let b = 0; b <= 255; b += 5) {
-      const back = forward(acesFilmicInverseJS([r, g, b].map((x) => eotf(x / 255)), e), e).map((x) => oetf(x) * 255);
-      const err = Math.max(Math.abs(back[0] - r), Math.abs(back[1] - g), Math.abs(back[2] - b));
-      if (err > w) { w = err; at = [r, g, b]; }
-    }
-    worst[e] = { err: +w.toFixed(4), at };
-  }
-  check('forward ∘ inverse is the identity on the sRGB grid at every exposure (worst < 0.5 of an 8-bit step)', Object.values(worst).every((x) => x.err < 0.5), JSON.stringify(worst));
-  const white = forward(acesFilmicInverseJS([1, 1, 1], 0.78), 0.78);
-  check('white comes back white (within 1e-4, the constants\' 8 places)', white.every((v) => v > 1 - 1e-4), JSON.stringify(white));
-  check('a saturated hue needs a negative linear input (why the shader does not clamp at 0)', acesFilmicInverseJS([eotf(0x8f / 255), eotf(0xe8 / 255), eotf(0xc8 / 255)], 0.78)[0] < 0);
 }
 
 // ---- 6. Headset-seen history & TTL (client/lib/xr/headset_seen.js) ----

@@ -23,13 +23,11 @@
 // Mutations, each seen red (12-06): in htmlmesh.js EIDO (10), no swatch for a colour input (style); EIDO (9), only
 // display:none skipped (sky); EIDO (12), no opacity layer (dimmed, dimmed real); no uppercase (caption capitals); in
 // index.html, a first caption with its rule (caption rule); in audiopanel.js, PTT never dims (dimmed real, desktop); in
-// domquad.js applyPanelAlpha, the material never transparent (vr-a blends); in quadcolour.js, no ACES undo (colour,
+// domquad.js applyPanelAlpha, the material never transparent (vr-a blends); in quadcolour.js, no panel mark (colour,
 // grade), saturation fixed at 1 (grade).
 // Run one headless browser at a time; clouds are forced off before boot here.
 import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { agxForward, neutralForward, reinhardForward, linearForward, eotf, oetf } from './tonemap-forward.mjs';
-import * as QG from '../../client/lib/xr/quadgrade.js';
 
 const C = checker(), { check, done } = C;
 const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-quad-colour.lab.mjs: every row; the gate: the smoke pass
@@ -392,9 +390,9 @@ try {
     await renderer.compileAsync(sc, cam);
     const got = read();
     const fbt = [...(renderer._frameBufferTargets?.values?.() ?? [])].map((t) => ({ type: t.texture.type, samples: t.samples }));
-    const served = await fetch('/lib/xr/quadcolour.js').then((r) => r.text()).then((t) => /div\(toneMappingExposure\);/.test(t) && !/max\(mat3/.test(t)).catch(() => null);
+    const served = await fetch('/lib/xr/quadcolour.js').then((r) => r.text()).then((t) => /markPanel\(m, lin/.test(t)).catch(() => null);
     const gl = renderer.backend?.gl; const cbf = gl ? !!gl.getExtension('EXT_color_buffer_float') : null;
-    console.log('[colourprobe] fbt', JSON.stringify(fbt), 'served-unclamped', served, 'EXT_color_buffer_float', cbf);
+    console.log('[colourprobe] fbt', JSON.stringify(fbt), 'served-marked', served, 'EXT_color_buffer_float', cbf);
     const exposure = renderer.toneMappingExposure, toneMapping = renderer.toneMapping;
     const url = (() => { renderer.render(sc, cam); const g = renderer.domElement; const tmp = document.createElement('canvas'); tmp.width = g.width; tmp.height = g.height; tmp.getContext('2d').drawImage(g, 0, 0); return tmp.toDataURL('image/png'); })();
     renderer.toneMappingExposure = exp0;
@@ -403,8 +401,22 @@ try {
     return { names, want: cols, got, exposure, toneMapping, url, size: [size.x, size.y, dpr], depth };
   }, [tokens, exposure, path]);
   const setGrade = (g) => ev(async (g) => { (await import('./lib/xr/quadcolour.js')).setGrade(g, false); return true; }, g);
+  // a see-through panel (--xr-panel-a under 1) and a panel's soft edge: over the world, each is the panel's own colour by its coverage and
+  // the curved scene by the rest, never darker for being partly covered
+  const see = await ev(async () => { const { THREE, renderer } = await import('./lib/core.js'), Q = await import('./lib/xr/quadcolour.js');
+    const lin = (v) => new THREE.Color(v, v, v), sc = new THREE.Scene(); sc.background = lin(0.5);
+    const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 10); cam.position.z = 1; const g0 = Q.currentGrade(); Q.setGrade({ saturation: 1, contrast: 1 }, false);
+    const plate = (alpha, x) => { const cv = document.createElement('canvas'); cv.width = cv.height = 8; const g = cv.getContext('2d'); g.fillStyle = `rgba(188,188,188,${alpha})`; g.fillRect(0, 0, 8, 8); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 2), new THREE.MeshBasicMaterial({ map: t, transparent: true })); Q.quadMaterial(m, renderer); m.position.x = x; sc.add(m); return m; };
+    const ms = [0.2, 0.5, 0.8, 1].map((a, i) => plate(a, -0.6 + i * 0.4)); await renderer.compileAsync(sc, cam); renderer.render(sc, cam);
+    const d = renderer.domElement, tmp = document.createElement('canvas'); tmp.width = d.width; tmp.height = d.height; const x = tmp.getContext('2d'); x.drawImage(d, 0, 0);
+    const at = (u) => Array.from(x.getImageData(Math.round(((u + 1) / 2) * d.width), d.height >> 1, 1, 1).data); const got = { scene: at(-0.95), panels: ms.map((m) => at(m.position.x)) };
+    for (const m of ms) { m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); } Q.setGrade(g0, false); return got; });
+  console.log(`  · see-through plates (sRGB 188 at 0.2, 0.5, 0.8, 1) over linear 0.5: ${JSON.stringify(see)}`);
+  check('colour: a see-through panel lies between the scene and its own colour by its coverage, and the frame stays opaque', see.panels.every((p, i) => {
+    const c = [0.2, 0.5, 0.8, 1][i]; return p[3] === 255 && Math.abs(p[0] - (see.scene[0] + (188 - see.scene[0]) * c)) <= 4; }), JSON.stringify(see));
   await setGrade({ saturation: 1, contrast: 1 });
-  if (FULL) {   // the ungraded output pass: full matrix only (the default grade below reads the same pass; its ACES-undo mutant is red there too)
+  if (FULL) {   // the ungraded output pass: full matrix only (the default grade below reads the same pass; its no-mark mutant is red there too)
   const m = await measure();
   save('quad-output-swatches', m.url);
   const rows = m.names.map((k, i) => ({ k, want: m.want[i], got: `#${m.got[i].map((v) => v.toString(16).padStart(2, '0')).join('')}`, d: Math.max(...m.got[i].map((v, j) => Math.abs(v - hexRgb(m.want[i])[j]))) }));
@@ -427,24 +439,11 @@ try {
   console.log(`  · head-locked plate: ${mp.names.map((k, i) => `${k} ${mp.want[i]}→#${mp.got[i].map((v) => v.toString(16).padStart(2, '0')).join('')}`).join(', ')}; depth ${JSON.stringify(mp.depth)}`);
   check('colour: a head-locked plate (blended, depth off) shows the token colours too, and keeps its depth settings',
     rowsP.every((r) => r.d <= 4) && mp.depth.test === false && mp.depth.write === false, `${rowsP.map((r) => `${r.k} Δ${r.d}`).join(', ')} ${JSON.stringify(mp.depth)}`);
-  // environment.tonemapMode: the world picks the curve (tonemap.js setTonemap, which sky.js calls beside the exposure); the quad's
-  // shader branches on uTonemap, so it undoes whichever curve is live (each quad here is built after the switch: that a
-  // quad built earlier follows too rests on the branch being a uniform, pinned in one-binding-test). Off a curve's image (a saturated highlight AgX or Neutral never
-  // makes) no input reaches the token, so each colour is held to what the JS twins predict the GPU paints, and the
-  // distance to the token is reported beside it.
-  const FWD = { agx: agxForward, neutral: neutralForward, reinhard: reinhardForward, linear: linearForward };
-  const INV = { agx: QG.agxInverseJS, neutral: QG.neutralInverseJS, reinhard: QG.reinhardInverseJS, linear: QG.linearInverseJS };
+  // environment.tonemapMode: the panels are kept out of the world's curve (render/panelmark.js), so every token is itself under each
   for (const k of ['agx', 'neutral', 'reinhard', 'linear', 'aces']) {
-    const set = await ev(async (k) => { try { const { renderer } = await import('./lib/core.js'); return (await import('./lib/render/tonemap.js')).setTonemap(renderer, k); } catch (e) { return `error: ${e?.message ?? e}`; } }, k);
-    const mk = await measure(0.78);
-    const rowsK = mk.names.map((n, i) => {
-      const tok = hexRgb(mk.want[i]);
-      const want = k === 'aces' || !INV[k] ? tok : FWD[k](INV[k](tok.map((v) => eotf(v / 255)), 0.78), 0.78).map((v) => Math.round(oetf(Math.min(1, Math.max(0, v))) * 255));
-      return { n, want, got: mk.got[i], d: Math.max(...want.map((v, j) => Math.abs(v - mk.got[i][j]))), dTok: Math.max(...tok.map((v, j) => Math.abs(v - mk.got[i][j]))) };
-    });
-    console.log(`  · tonemap ${k} (set → ${set}, renderer ${mk.toneMapping}, exposure ${mk.exposure}): ${rowsK.map((r) => `${r.n} #${r.got.map((v) => v.toString(16).padStart(2, '0')).join('')} (Δtwin ${r.d}, Δtoken ${r.dTok})`).join(', ')}`);
-    check(`colour: environment.tonemapMode ${k}: the quad undoes the live ${k} curve (uTonemap, set by setTonemap) (every token within 4 of what the twin predicts)`,
-      set === k && rowsK.every((r) => r.d <= 4), `set ${set}; ${rowsK.map((r) => `${r.n} Δ${r.d}`).join(', ')}`);
+    const set = await ev(async (k) => (await import('./lib/render/tonemap.js')).setTonemap((await import('./lib/core.js')).renderer, k), k);
+    const mk = await measure(0.78), rowsK = mk.names.map((n, i) => ({ n, d: Math.max(...hexRgb(mk.want[i]).map((v, j) => Math.abs(v - mk.got[i][j]))) }));
+    check(`colour: environment.tonemapMode ${k}: every token colour is itself on the panel (max Δ ≤ 4)`, set === k && rowsK.every((r) => r.d <= 4), `set ${set}; ${rowsK.map((r) => `${r.n} Δ${r.d}`).join(', ')}`);
   }
   // the REAL settings and world quads (their own material, as domquad builds them) through the output pass, for the eye
   for (const id of ['settings', 'world']) {

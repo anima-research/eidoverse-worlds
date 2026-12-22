@@ -244,25 +244,25 @@ try {
   const c3 = look();
   check('EV11c …and with it taken away the construct is at rest again', near(c3.exp, 1) && near(c3.fog, REST.fog) && near(c3.hemi, REST.hemi[2]) && c3.amb === 0, c3);
   // tonemapMode (Godot's tonemap_mode; the lab's sky.tonemap, re-homed): the curve is set where the exposure is, on both
-  // sky paths and on the construct; the VR quads are told which curve to undo (render/tonemap.js uTonemap)
+  // sky paths and on the construct
   {
     let TM = null; try { TM = await import('../../client/lib/render/tonemap.js'); } catch (e) { check('tonemap.js loads', false, e?.message ?? String(e)); }
     const CURVE = { linear: THREE.LinearToneMapping, reinhard: THREE.ReinhardToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping };
     const NAMES = Object.keys(CURVE);
-    const tm = () => ({ tm: renderer.toneMapping, u: TM?.uTonemap?.value ?? null, exp: renderer.toneMappingExposure });
+    const tm = () => ({ tm: renderer.toneMapping, exp: renderer.toneMappingExposure });
     check('EV13 tonemap.js reads its curves from the registry (environment.enums.tonemapMode, one binding) and says absent = aces', JSON.stringify(TM?.TONEMAPS) === JSON.stringify(NAMES) && TM?.TONEMAP_ABSENT === 'aces', TM?.TONEMAPS);
     for (const system of ['skymesh', 'eidoverse']) {
       const base = { system, world: 'earth', clouds: 'cumulus', weather: 'clear', hours: 12 };
       await at(base, { tonemapMode: 'agx' });
       await at(base, null); const a0 = tm();
-      check(`EV13 ${system}: no tonemapMode is today's curve, three's ACES Filmic, after a world that set agx; quads told aces`, a0.tm === THREE.ACESFilmicToneMapping && a0.u === NAMES.indexOf('aces'), a0);
+      check(`EV13 ${system}: no tonemapMode is today's curve, three's ACES Filmic, after a world that set agx`, a0.tm === THREE.ACESFilmicToneMapping, a0);
       const got = [];
-      for (const [i, k] of NAMES.entries()) { await at(base, { tonemapMode: k, tonemapExposure: 1.5 }); const r = tm(); got.push({ k, ...r, ok: r.tm === CURVE[k] && r.u === i && near(r.exp, 1.5 * a0.exp) }); }
-      check(`EV13 ${system}: each curve reaches the renderer (three's constant) and the quads (its index), the exposure unchanged by it`, got.every((g) => g.ok), got.filter((g) => !g.ok));
+      for (const k of NAMES) { await at(base, { tonemapMode: k, tonemapExposure: 1.5 }); const r = tm(); got.push({ k, ...r, ok: r.tm === CURVE[k] && near(r.exp, 1.5 * a0.exp) }); }
+      check(`EV13 ${system}: each curve reaches the renderer (three's constant), the exposure unchanged by it`, got.every((g) => g.ok), got.filter((g) => !g.ok));
       const b = BAKE.builds; sky.applyEnvironment({ tonemapMode: 'neutral' }); const n1 = tm();
       check(`EV14 ${system}: a change of curve applies at once, with no sky render or rebuild`, n1.tm === THREE.NeutralToneMapping && BAKE.builds === b, n1);
       sky.applyEnvironment({ tonemapMode: 'filmic' }); const u1 = tm(); sky.applyEnvironment({ tonemapMode: 4 }); const u2 = tm();
-      check(`EV15 ${system}: an unknown curve that reaches a client anyway (filmic, 4: the door refuses both) draws the absent curve`, [u1, u2].every((r) => r.tm === THREE.ACESFilmicToneMapping && r.u === NAMES.indexOf('aces')), [u1, u2]);
+      check(`EV15 ${system}: an unknown curve that reaches a client anyway (filmic, 4: the door refuses both) draws the absent curve`, [u1, u2].every((r) => r.tm === THREE.ACESFilmicToneMapping), [u1, u2]);
     }
     sky.applyEnvironment({ tonemapMode: 'linear' }); sky.previewEnvironment({ tonemapMode: 'agx' }); const pv = tm(); sky.previewEnvironment(null); const pe = tm();
     check('EV16 a preview stands in for the curve too, and ending it puts the logged one back', pv.tm === THREE.AgXToneMapping && pe.tm === THREE.LinearToneMapping, [pv, pe]);

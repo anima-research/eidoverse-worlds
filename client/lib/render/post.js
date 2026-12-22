@@ -36,8 +36,8 @@
 // multiplies the scene colour ahead of the output pass, so the picture is exposed at tonemapExposure × the sky's (the output
 // pass's toneMappingExposure) × scale / the adapted luminance, and glow's high pass reads the same factor: Godot's glow
 // threshold is on the exposed colour, so auto exposure moves what glows. A headset draws plain (no auto exposure: exposure is
-// tonemapExposure × the sky's, which every world must look right at); the in-world VR quads (xr/quadcolour.js) undo only
-// toneMappingExposure, so a headset that ever draws auto exposure must undo its factor there too.
+// tonemapExposure × the sky's, which every world must look right at); the in-world VR quads are kept out of the
+// curve by the plain path's output pass (panelmark.js keepPanels), so a headset that ever draws this pipeline needs that here too.
 //
 // The plain path stays the plain path: with no glow asked for (glowEnabled absent or false, intensity 0) or the viewer's
 // post effects off or glow at 0%, nothing is built and the frame is renderer.render(); losing the last pass disposes the

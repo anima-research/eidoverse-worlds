@@ -12,7 +12,7 @@ import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
 import { installSyncGate, syncGateParams } from './render/syncgate.js';
 import { settings } from './settings.js';
-import { installDeband } from './render/deband.js';
+import { installOutput } from './render/deband.js';
 
 export { THREE, TSL };
 
@@ -118,7 +118,7 @@ export const xrPixelRatio = guardPixelRatioInXR(renderer);
 globalThis.__xrPixelRatioGuarded = !!xrPixelRatio;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-globalThis.__debandInstalled = installDeband(renderer);   // the plain path's last pass (render/deband.js)
+globalThis.__debandInstalled = installOutput(renderer);   // the plain path's last pass (render/deband.js)
 // XR-READY CONTEXT: three's WebGL backend creates its context without xrCompatible, so the FIRST entry awaits
 // gl.makeXRCompatible() (cheap on one GPU, a context switch or loss on a multi-GPU laptop). On a machine a headset was
 // seen on, ask at creation instead. Built HERE, not at the constructor: three derives antialias from currentSamples,
