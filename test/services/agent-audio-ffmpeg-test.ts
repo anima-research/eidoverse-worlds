@@ -4,7 +4,9 @@
 // fails loudly (exit 77) if ffmpeg is missing rather than skipping quietly.
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/services/agent-audio-ffmpeg-test.ts
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { RtpPacket } from "werift";
 import { suite } from "../gate/suite.ts";
 import { pause, tryUntil } from "../gate/wait.ts";
@@ -184,6 +186,9 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     const gotFirst = await tryUntil("initial 16 kHz PCM arrives before decoder exit",
       () => bytesFor("human") >= 2400, { ms: 4000 });
     const decMap = (pipe as unknown as { decoders: Map<string, { dec: { proc: Bun.Subprocess | null } }> }).decoders;
+    const lastStart = (pipe as unknown as { decoderLastStart: Map<string, number> }).decoderLastStart;
+    // Simulate a decoder that has been running longer than the 2 s restart cooldown.
+    lastStart.set("human", Date.now() - 5000);
     const firstDec = decMap.get("human")?.dec;
     firstDec?.proc?.kill("SIGKILL");
     const evicted = await tryUntil("dead decoder is evicted from decoders map on exit",
@@ -203,6 +208,46 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   } finally {
     try { ws.close(); } catch {}
     pipe.close();
+  }
+}
+
+// 8. Startup-crash rate limit: a stand-in ffmpeg that exits immediately must NOT spawn a process per 20 ms RTP packet
+// (2 s per-speaker cooldown bounds ~2.5 s of speech to a couple of spawns instead of ~125).
+{
+  const dir = mkdtempSync(join(tmpdir(), "eido-dec-cool-"));
+  const countFile = join(dir, "spawns.txt");
+  const fakeFfmpeg = join(dir, "fake-ffmpeg.sh");
+  writeFileSync(fakeFfmpeg, `#!/bin/sh\necho x >> ${JSON.stringify(countFile)}\necho "unsupported option" >&2\nexit 1\n`);
+  chmodSync(fakeFfmpeg, 0o755);
+
+  const logs: string[] = [];
+  const pipe = new AgentAudioPipe({
+    worldUrl: "ws://127.0.0.1:0/ws", world: "commons", id: "cool-bot",
+    listenPort: 0, ffmpegBin: fakeFfmpeg, outFormat: "pcm", outRate: 16000, hear: true,
+    log: (m) => logs.push(m),
+  });
+  (pipe as unknown as { startLoopbackServer(p: number): void }).startLoopbackServer(0);
+  const port = pipe.listenPort();
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+  try {
+    await new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = (e) => rej(e); });
+    const feed = (pipe as unknown as { handleInboundRtp(s: string, r: RtpPacket): void }).handleInboundRtp.bind(pipe);
+    // Use one real Opus packet template from a single quick encode (or synthetic payload) and feed 125 frames (~2.5 s)
+    const { OpusPacketizer } = await import("../../services/agent-audio/codec.ts");
+    const pktz = new OpusPacketizer();
+    for (let i = 0; i < 125; i++) {
+      feed("human", pktz.wrap(new Uint8Array([0xf8, 0xff, 0xfe])));
+      await pause("pace 20 ms RTP packets against crashing decoder", 20);
+    }
+    await pause("let last fake ffmpeg exit cleanly", 80);
+    const spawns = existsSync(countFile) ? readFileSync(countFile, "utf8").trim().split("\n").filter(Boolean).length : 0;
+    check("inbound --hear rate-limits restarts when ffmpeg exits at startup (<= 3 spawns over 2.5 s of 20 ms packets)",
+      spawns >= 1 && spawns <= 3,
+      JSON.stringify({ spawns, logLines: logs.length }));
+  } finally {
+    try { ws.close(); } catch {}
+    pipe.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

@@ -57,6 +57,7 @@ export const EXIT_PRIMARY = 5;
 export const EXIT_SFU = 6;
 
 const SPEAKER_IDLE_MS = 15_000;
+const DECODER_RESTART_COOLDOWN_MS = 2_000;
 const STDIN_CHUNK_MS = 20;
 
 /** True when a loopback HTTP request or WS upgrade carries an Origin header (browser CSRF). */
@@ -76,6 +77,7 @@ export class AgentAudioPipe {
   private encoder: OpusEncoder | null = null;
   private packetizer = new OpusPacketizer();
   private decoders = new Map<string, { dec: FfmpegOpusDecoder; lastAt: number }>();
+  private decoderLastStart = new Map<string, number>();
   private decReaper: ReturnType<typeof setInterval> | null = null;
   private httpServer: ReturnType<typeof Bun.serve> | null = null;
   private wsClients = new Set<Bun.ServerWebSocket<unknown>>();
@@ -462,6 +464,7 @@ export class AgentAudioPipe {
     if (!recv) {
       for (const { dec } of this.decoders.values()) dec.close();
       this.decoders.clear();
+      this.decoderLastStart.clear();
     }
     this.broadcastStatus();
   }
@@ -479,6 +482,9 @@ export class AgentAudioPipe {
       entry = undefined;
     }
     if (!entry) {
+      const now = Date.now();
+      if (now - (this.decoderLastStart.get(speaker) ?? 0) < DECODER_RESTART_COOLDOWN_MS) return;
+      this.decoderLastStart.set(speaker, now);
       const dec = new FfmpegOpusDecoder(
         this.cfg.outRate,
         (pcm) => this.broadcastWs({ type: "heard", speaker, format: "pcm", rate: this.cfg.outRate, pcm: Buffer.from(pcm).toString("base64") }),
@@ -488,7 +494,7 @@ export class AgentAudioPipe {
           onExit: () => { if (this.decoders.get(speaker)?.dec === dec) this.decoders.delete(speaker); },
         },
       );
-      entry = { dec, lastAt: Date.now() };
+      entry = { dec, lastAt: now };
       this.decoders.set(speaker, entry);
     }
     entry.lastAt = Date.now();
@@ -502,6 +508,9 @@ export class AgentAudioPipe {
         entry.dec.close();
         this.decoders.delete(id);
       }
+    }
+    for (const [id, startedAt] of this.decoderLastStart) {
+      if (!this.decoders.has(id) && now - startedAt > SPEAKER_IDLE_MS) this.decoderLastStart.delete(id);
     }
   }
 
@@ -632,6 +641,7 @@ export class AgentAudioPipe {
     this.encoder = null;
     for (const { dec } of this.decoders.values()) dec.close();
     this.decoders.clear();
+    this.decoderLastStart.clear();
     this.sfu.close();
     if (this.worldWs) { try { this.worldWs.close(); } catch {} this.worldWs = null; }
     if (this.httpServer) { try { this.httpServer.stop(true); } catch {} this.httpServer = null; }
