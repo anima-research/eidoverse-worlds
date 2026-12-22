@@ -34,7 +34,7 @@ const LOCOMOTION_SLOTS = new Set([...CLIP_SLOTS, 'sitchair', 'swim', 'tread']);
 import { setPushable, pushable } from '../../player/consent.js';
 import { trySitOn, vacateSeat } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
-import { setMyReach, clearMyReach } from '../../player/reachnet.js';
+import { setMyReach, clearMyReach, limbLabel, reachToward } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
 import { keyLabel } from '../../../../shared/input.js';
 import { send, clientLevelFor } from '../../edit/writes.js';
@@ -305,8 +305,7 @@ function shovePerson(target, pow, word) {
   logChat('*', `you ${word} ${target}`);
 }
 
-const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
-const limbWord = (limb) => LIMB_WORD[limb] ?? limb;
+const limbWord = limbLabel;
 const myReachChains = () => {
   const bt = getMe()?.bodyTags;
   return bt?.ok ? (bt.chains ?? {}) : null;
@@ -377,20 +376,7 @@ register('touch', (arg) => {
   who = targetWho;
   if (!who) return logChat('*', 'nobody nearby to touch — /touch <name> works from farther away');
   if (who !== CONFIG.name && !remotes.get(who)?.avatar) return logChat('*', `${who} isn't here (or still loading)`);
-  const err = setMyReach(limb, { who, point });
-  if (err) return logChat('*', err);
-  const whose = who === CONFIG.name ? 'your own' : `${who}'s`;
-  const lw = limbWord(limb);
-  logChat('*', `you reach for ${whose} ${point} (${lw})…`);
-  setTimeout(() => {
-    const s = getMe()?.reachStatus?.()?.[limb];
-    if (!s || !Number.isFinite(s.gap)) return;
-    if (s.gap <= TOUCH_GAP) {
-      logChat('*', `…your ${lw} reaches ${whose} ${point} (endpoint gap ${Math.round(s.gap * 1000)}mm) — tracking continues until /letgo`);
-    } else {
-      logChat('*', `…${s.gap.toFixed(2)}m short${s.bound?.length ? ` (${s.bound.join(', ')})` : ''} — your ${lw} stays reaching; step closer and it will land`);
-    }
-  }, 600);
+  reachToward(limb, who, point, logChat);
 });
 
 register('letgo', (arg) => {

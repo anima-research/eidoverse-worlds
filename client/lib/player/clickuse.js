@@ -38,8 +38,7 @@ export function offersOf(id, { spot = null } = {}) {
 }
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-/** The nearest thing under the pointer that offers something: its id (a part's object), or null. */
-export function thingAt(clientX, clientY) {
+function thingHit(clientX, clientY) {
   const lock = document.pointerLockElement === canvas, r = canvas.getBoundingClientRect();
   if (lock) ndc.set(0, 0); else ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
@@ -48,9 +47,15 @@ export function thingAt(clientX, clientY) {
   const holding = physicsApi.mine().length > 0;
   for (const [id, o] of entities) if (o && !through(id) && (holding || canGrab(id) || actionsOf(id).length || occupiableOf(id) || physicsApi.mine().includes(id))) targets.push(o);
   if (!targets.length) return null;
-  let root = ray.intersectObjects(targets, true).find((h) => h.distance > NEAR && !outOfMyView(h.object))?.object;
+  const hit = ray.intersectObjects(targets, true).find((h) => h.distance > NEAR && !outOfMyView(h.object));
+  if (!hit) return null;
+  let root = hit.object;
   while (root && !root.userData.entityId) root = root.parent;
-  return root ? objectOfId(root.userData.entityId) : null;
+  return root ? { id: objectOfId(root.userData.entityId), distance: hit.distance } : null;
+}
+/** The nearest thing under the pointer that offers something: its id (a part's object), or null. */
+export function thingAt(clientX, clientY) {
+  return thingHit(clientX, clientY)?.id ?? null;
 }
 
 const WALK_MAX = 14;
@@ -99,7 +104,14 @@ canvas.addEventListener('mousedown', (e) => { press = (e.button === 0 || e.butto
 addEventListener('mouseup', (e) => {
   const p = press; press = null;
   if (!p || e.button !== p.b || off() || Math.hypot(e.clientX - p.x, e.clientY - p.y) > CLICK_TRAVEL || performance.now() - p.t > CLICK_MS) return;
-  const over = thingAt(e.clientX, e.clientY), heldNow = physicsApi.mine()[0];
+  const hit = thingHit(e.clientX, e.clientY), over = hit?.id ?? null, heldNow = physicsApi.mine()[0];
+  if (p.b === 2) {
+    const person = hooks?.personAt?.(e.clientX, e.clientY) ?? null;
+    if (person?.id && (!hit || person.distance < hit.distance)) {
+      hooks.openPersonMenu?.(person.id, e.clientX, e.clientY);
+      return;
+    }
+  }
   if (!over && heldNow && p.b === 0) { const spot = aimPoint(e.clientX, e.clientY); void (spot ? putAtSpot(heldNow, spot) : physicsApi.put(heldNow)); return; }
   const id = over ?? heldNow; if (!id) return;
   const own = offersOf(id), spotted = over && heldNow && (p.b === 2 || !own.length) ? offersOf(id, { spot: aimPoint(e.clientX, e.clientY) }) : null;

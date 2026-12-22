@@ -29,7 +29,7 @@ import { pushable, bodyTable, onConsentChange, noteHeld, forget, landed, useWorl
 import { makeConsentSync } from './consentsync.js';
 import { bodyActAsPuppet, reachRefusedWords } from './bodyact.js';
 import { CHORD } from '../ui/commandbar.js';
-import { clearMyReach, clearMyReachesAt } from './reachnet.js';
+import { clearMyReach, clearMyReachesAt, noteReachRefused } from './reachnet.js';
 import { getMe, myBodyPrefs } from './mybody.js';
 import { floorUnderLyingBody, standingYWithoutAvatar } from '../getup.js';
 
@@ -463,19 +463,25 @@ export function initLocalBody({ logChat: logChatFn }) {
     for (const m of Array.isArray(msg?.messages) ? msg.messages : []) {
       if (m?.type === 'reach-refused') {
         const toName = [...identities].find(([, id]) => id === m.to)?.[0] ?? null;
-        clearMyReachesAt(toName, typeof m.limb === 'string' ? m.limb : null);
+        if (toName) {
+          clearMyReachesAt(toName, typeof m.limb === 'string' ? m.limb : null);
+          if (m.class === 'touch' || m.class === 'intimate') noteReachRefused(toName, m.class);
+        }
         reachRefused(m, () => toName);
         continue;
       }   // never a raw id
       if (m?.type === 'reach-revoked') {
         const byName = [...identities].find(([, id]) => id === m.by)?.[0] ?? null;
-        const dropped = clearMyReachesAt(byName, typeof m.limb === 'string' ? m.limb : null);
+        const dropped = byName ? clearMyReachesAt(byName, typeof m.limb === 'string' ? m.limb : null) : [];
         if (dropped.length) toast(`${byName ?? 'someone'} cleared your incoming reach`, 'info', 4000);
         continue;
       }
       if (m?.type === 'body-revoked' && (m.class === 'touch' || m.class === 'intimate')) {
         const byName = [...identities].find(([, id]) => id === m.by)?.[0] ?? null;
-        clearMyReachesAt(byName);
+        if (byName) {
+          clearMyReachesAt(byName);
+          noteReachRefused(byName, m.class);
+        }
         continue;
       }
       const p = bodyActAsPuppet(m); if (!p) continue;

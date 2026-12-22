@@ -1,10 +1,14 @@
 import { bus } from '../base.js';
-import { canonicalPoint } from '../../../shared/contact.js';
+import { CONTACT_POINTS, canonicalPoint } from '../../../shared/contact.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import {
+  REACH_LIMBS, defaultReachLimb,
   isReachLimbName, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, sameReach,
   reachTargetsWho, diffReach, classifyIncomingReach,
 } from '../../../shared/reachwire.js';
+
+export const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
+export const limbLabel = (limb) => (Object.hasOwn(LIMB_WORD, limb) ? LIMB_WORD[limb] : String(limb));
 
 let hooks = {
   me: () => null,
@@ -81,6 +85,89 @@ export function noteReachEvents(r, pose) {
 
 
 let myBag = null;
+const refusedTouch = new Map();
+
+/** Record a server-pushed refusal/revocation for `who` (client-local observation only; never leaks gate vs block). */
+export function noteReachRefused(who, cls = 'touch') {
+  if (who) refusedTouch.set(who, { cls, at: Date.now() });
+}
+export function clearReachRefused(who = null) {
+  if (who) refusedTouch.delete(who);
+  else refusedTouch.clear();
+}
+export function reachRefusedFor(who) {
+  return who ? (refusedTouch.get(who) ?? null) : null;
+}
+bus.on('participant-teardown', (id) => clearReachRefused(id));
+bus.on('world-reset', () => clearReachRefused(null));
+
+/** Active reach chains advertised by my current body (from bodyTags.chains, falling back to REACH_LIMBS on untagged/capsule VRMs). */
+export function myReachLimbs() {
+  const me = hooks.me();
+  if (!me) return [];
+  const bt = me.bodyTags;
+  const chains = bt?.ok ? (bt.chains ?? {}) : null;
+  return chains ? Object.keys(chains) : [...REACH_LIMBS];
+}
+export function myDefaultReachLimb() {
+  const me = hooks.me();
+  if (!me) return null;
+  const bt = me.bodyTags;
+  const chains = bt?.ok ? (bt.chains ?? {}) : null;
+  return defaultReachLimb(chains);
+}
+/** Contact point specs advertised by `who`'s loaded body (null when `who` has no loaded avatar). */
+export function contactSpecsOf(who) {
+  const av = hooks.avatarOf(who);
+  if (!av) return null;
+  return av.vrm?.userData?.contactSpecs ?? CONTACT_POINTS;
+}
+/** My active outgoing reaches currently aimed at `targetId`. */
+export function myReachesAt(targetId) {
+  if (!myBag || !targetId) return [];
+  const out = [];
+  for (const [limb, entry] of Object.entries(myBag)) {
+    if (!reachTargetsWho(entry, targetId)) continue;
+    out.push({ limb, point: entry.t?.point ?? null, reached: !!entry.reached });
+  }
+  return out;
+}
+
+const REFUSE_CLEAR_AFTER_MS = 16000;
+
+/** Shared execution path for `/touch` and the right-click person menu: starts reaching and reports gap feedback. */
+export function reachToward(limb, who, point, logChatFn = null) {
+  const err = setMyReach(limb, { who, point });
+  if (err) { logChatFn?.('*', err); return err; }
+  const entry = myBag?.[limb];
+  const myId = hooks.myId();
+  const whose = who === myId ? 'your own' : `${who}'s`;
+  const lw = limbLabel(limb);
+  logChatFn?.('*', `you reach for ${whose} ${point} (${lw})…`);
+  setTimeout(() => {
+    if (!entry || myBag?.[limb] !== entry) return;
+    const prevRef = refusedTouch.get(who);
+    if (prevRef && Date.now() - prevRef.at < REFUSE_CLEAR_AFTER_MS) return;
+    if (prevRef) clearReachRefused(who);
+    const s = hooks.me()?.reachStatus?.()?.[limb];
+    if (!s || !Number.isFinite(s.gap)) return;
+    if (s.gap <= TOUCH_GAP) {
+      logChatFn?.('*', `…your ${lw} reaches ${whose} ${point} (endpoint gap ${Math.round(s.gap * 1000)}mm) — tracking continues until /letgo`);
+    } else {
+      logChatFn?.('*', `…${s.gap.toFixed(2)}m short${s.bound?.length ? ` (${s.bound.join(', ')})` : ''} — your ${lw} stays reaching; step closer and it will land`);
+    }
+  }, 600);
+  return null;
+}
+
+/** Shared release path for `/letgo` and the right-click person menu. */
+export function releaseReachAt(who, limb = null, logChatFn = null) {
+  const dropped = clearMyReachesAt(who, limb);
+  if (!dropped.length) return [];
+  if (dropped.length === 1) logChatFn?.('*', `you lower your ${limbLabel(dropped[0])}`);
+  else logChatFn?.('*', `you let go of ${who}`);
+  return dropped;
+}
 
 /**
  * Reach with my own body. `spec` shapes (generous: this is the EW console surface):

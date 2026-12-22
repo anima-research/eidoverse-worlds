@@ -128,4 +128,29 @@ world.bags['swing-seat'] = { parent: { to: 'swing' } };
 swing.remove(seat); scene.updateMatrixWorld(true);
 check('control: the same swing with no seat below is out of reach', UPm.usable() === null, JSON.stringify(UPm.usable()));
 
+// ---- Item 7 (#555): right-clicking a 3D remote person opens the person menu unless a closer usable prop is in front
+{
+  const opened: [string, number, number][] = [];
+  let personHit: { id: string; distance: number } | null = { id: 'sunny', distance: 2.0 };
+  cu.initClickUse({
+    editing: () => false,
+    busy: () => false,
+    myPos: () => new THREE.Vector3(0, 0, 0),
+    personAt: () => personHit,
+    openPersonMenu: (who: string, x: number, y: number) => opened.push([who, x, y]),
+  });
+  panels.menus.length = 0;
+  click(2);
+  const openedSolo = opened.length === 1 && opened[0][0] === 'sunny' && panels.menus.length === 0;
+  // A closer usable prop (on the center ray at z=-2, distance ~2.1) wins over a person behind it (distance 4.0)
+  thing('ball', [0.4, 0.4, 0.4], [0, 0.8, -2], { label: 'ball' });
+  personHit = { id: 'sunny', distance: 4.0 };
+  opened.length = 0; panels.menus.length = 0;
+  click(2);
+  const propWon = opened.length === 0 && panels.menus.length === 1;
+  scene.remove(world.entities.get('ball')); world.entities.delete('ball'); delete world.bags.ball;
+  check('right-clicking a 3D remote person opens the person menu, while a closer usable prop still wins',
+    openedSolo && propWon, JSON.stringify({ openedSolo, propWon, opened, menus: panels.menus.length }));
+}
+
 S.done();
