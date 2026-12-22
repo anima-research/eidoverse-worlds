@@ -27,6 +27,7 @@ let toast = (m, kind) => console.log(`[net:${kind ?? 'info'}] ${m}`);
 export const net = {
   ws: null,
   joined: false,
+  joinSeq: 0,
   myId: null,
   mySub: null,
   status: 'connecting',
@@ -235,6 +236,7 @@ export function sendJoin() {
     warnedNoRenderer = true;
     console.warn("[net] ?renderer, but this client has no renderer: it does not join as one. A door key admits it as a spectator; the renderers' credential admits renderers only, so with that it is refused.");
   }
+  if (net.joined) bus.emit('rejoin-sent');
   net.ws.send(JSON.stringify({
     type: 'join', world: CONFIG.world, id,
     avatar: hooks.myAvatarPath(),
@@ -928,6 +930,7 @@ async function onSnapshot(msg) {
   bus.emit('your-rights', net.myRights);
   markPhase('connect', 1);
   net.joined = true;
+  net.joinSeq++;
   redial.reset();
   everJoined = true;
   worldSaved = false;
