@@ -380,12 +380,20 @@ export class AgentAudioPipe {
       const enc = this.ensureEncoder();
       if (expectedFrames === 0) {
         this.streamingPending = true;
-        await enc.encodeAndDrain(pcm, 0);
+        try {
+          await enc.encodeAndDrain(pcm, 0);
+        } catch (e) {
+          if (this.closed || this.clearGen !== myClearGen) return;
+          throw e;
+        }
         return;
       }
       this.activeEncode = true;
       try {
         await enc.encodeAndDrain(pcm, expectedFrames, Math.max(2000, expectedFrames * 30));
+      } catch (e) {
+        if (this.closed || this.clearGen !== myClearGen) return;
+        throw e;
       } finally {
         this.activeEncode = false;
       }
