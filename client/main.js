@@ -119,7 +119,7 @@ import {
 } from './lib/player/localbody.js';
 import { posable, pushable, setPosable, setPushable } from './lib/player/consent.js';
 import { updateVoiceMouths } from './lib/audio/voicemouths.js';
-import { initActionBar } from './lib/ui/actionbar.js';
+import { initActionBar, canPlayAnim } from './lib/ui/actionbar.js';
 import { initXRKeyboard } from './lib/xr/xrkeyboard.js';
 import { initXRAsk } from './lib/xr/xrask.js';
 import { initCommands, saveScreenshot } from './lib/ui/commands/handlers.js';
@@ -360,6 +360,7 @@ for (const { guard, prevent, plain, ...a } of MAIN_KEYS) registerAction(a.title 
 registerAction({ id: 'key:hidehud', title: 'hide the HUD', keywords: ['interface', 'clean', 'photo'], group: 'view', icon: 'eye-slash', key: keyLabel('key:hidehud'), run: () => Win.toggleHudHidden?.() });
 registerAction({ id: 'panel:chat', key: keyLabel('panel:chat') });
 
+bus.on('anim-unsupported', ({ name }) => { toast(`this body doesn't have a "${name}" animation`, 'info', 3000); });
 bus.on('key', (e) => {
   if (commandIs(e, 'key:help-anywhere')) { toggleHelp(); return; }
   const k = MAIN_KEYS.find((m) => commandIs(e, m.id) && (!m.plain || !(e.ctrlKey || e.altKey || e.metaKey)) && (!m.guard || m.guard()));
@@ -369,6 +370,7 @@ bus.on('key', (e) => {
   if (n && me) {
     const name = ANIM_ORDER[n - 1];
     if (!name) return;
+    if (!canPlayAnim(me, name)) { toast(`this body doesn't have a "${name}" animation`, 'info', 3000); return; }
     me.playOnce(name);
     myState.anim = name;
     flashHint(name);

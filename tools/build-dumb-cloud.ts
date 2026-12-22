@@ -273,7 +273,7 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
   const animations: any[] = [];
   const clips: Record<string, string> = {};
   if (withMittens) {
-    // Minimal 3-keyframe creator gesture clip ("PuffBounce", slot "puff"): lifts CloudBody +0.22m and returns to rest.
+    // Minimal 3-keyframe creator gesture clip ("PuffBounce", slots "puff" & "cheer"): lifts CloudBody +0.22m and returns to rest.
     const timeAcc = pushScalar([0.0, 0.2, 0.4], true);
     const transAcc = pushVec3([0, 0, 0, 0, 0.22, 0, 0, 0, 0], false, false);
     animations.push({
@@ -282,6 +282,45 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
       channels: [{ sampler: 0, target: { node: 1, path: "translation" } }],
     });
     clips.puff = "PuffBounce";
+    clips.cheer = "PuffBounce";
+
+    // Simple 1.2s creator dance clip ("CloudDance", slot "dance"): bobs/sways CloudBody while alternating MittenL/MittenR.
+    const dTime = pushScalar([0.0, 0.3, 0.6, 0.9, 1.2], true);
+    const dBody = pushVec3([
+      0, 0, 0,
+      -0.12, 0.18, 0,
+      0, 0.04, 0,
+      0.12, 0.18, 0,
+      0, 0, 0,
+    ], false, false);
+    const dMittenL = pushVec3([
+      -0.18, 0.04, 0.08,
+      -0.22, 0.34, 0.14,
+      -0.18, 0.04, 0.08,
+      -0.14, -0.06, 0.06,
+      -0.18, 0.04, 0.08,
+    ], false, false);
+    const dMittenR = pushVec3([
+      0.18, -0.04, 0.08,
+      0.14, -0.10, 0.06,
+      0.18, -0.04, 0.08,
+      0.22, 0.34, 0.14,
+      0.18, -0.04, 0.08,
+    ], false, false);
+    animations.push({
+      name: "CloudDance",
+      samplers: [
+        { input: dTime, output: dBody, interpolation: "LINEAR" },
+        { input: dTime, output: dMittenL, interpolation: "LINEAR" },
+        { input: dTime, output: dMittenR, interpolation: "LINEAR" },
+      ],
+      channels: [
+        { sampler: 0, target: { node: 1, path: "translation" } },
+        { sampler: 1, target: { node: 8, path: "translation" } },
+        { sampler: 2, target: { node: 10, path: "translation" } },
+      ],
+    });
+    clips.dance = "CloudDance";
   }
 
   const gltf: any = {
