@@ -613,7 +613,7 @@ export function noiseTexture(hex, scale = 0.22) {
 const denoFiles = new Map();
 const textDecoder = new TextDecoder();
 
-/** Paths are library-relative ("eidoverse/sky_system.js"); a missing file is reported, not fatal: a world degrades. */
+/** Paths are library-relative ("eidoverse/sky_system.js"); optional -extras files may be absent. */
 export async function primeFiles(paths, { concurrency = 6 } = {}) {
   const missing = [];
   const q = paths.filter((p) => !denoFiles.has(p));
@@ -736,13 +736,20 @@ const eidoModules = new Map();
 /** Eval-load a toolkit module by name ("terrain.js"); concurrent callers share one fetch. */
 export function loadEidoModule(name) {
   if (!eidoModules.has(name)) {
-    eidoModules.set(name, (async () => {
+    const p = (async () => {
       const r = await fetch(`/library/eidoverse/${name}`);
-      if (!r.ok) throw new Error(`module ${name}: ${r.status}`);
+      if (!r.ok) {
+        const e = new Error(`module ${name}: ${r.status}`);
+        e.status = r.status;
+        throw e;
+      }
       const src = await r.text();
       denoFiles.set(`eidoverse/${name}`, new TextEncoder().encode(src));
       (0, eval)(src);
-    })());
+    })();
+    eidoModules.set(name, p);
+    // Keep 404 cached (optional -extras absent on this server); evict transient network/5xx errors so retries can re-fetch.
+    p.catch((e) => { if (e?.status !== 404 && eidoModules.get(name) === p) eidoModules.delete(name); });
   }
   return eidoModules.get(name);
 }
