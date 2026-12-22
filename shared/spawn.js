@@ -241,7 +241,9 @@ export function autoWalkStep(a, pos, occupied, now, ok = null) {
   if (now - a.bestAt > 900) return { done: "blocked" };
   const here = { x: pos[0], y: pos[1], z: pos[2] };
   if (a.wps?.length) {
-    while (a.wps.length && Math.hypot(a.wps[0].x - pos[0], a.wps[0].z - pos[2]) < 0.12) a.wps.shift();
+    const passed = (w, n) => Math.hypot(w.x - pos[0], w.z - pos[2]) < 0.12
+      || Math.hypot(n.x - pos[0], n.z - pos[2]) <= Math.hypot(n.x - w.x, n.z - w.z);
+    while (a.wps.length && passed(a.wps[0], a.wps[1] ?? a)) a.wps.shift();
     if (a.wps.length && ok && !ok(here, a.wps[0])) a.wps = null;
   }
   if (!a.wps?.length && ok && occupied?.length) {

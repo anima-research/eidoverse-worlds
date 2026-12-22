@@ -9,7 +9,7 @@ plugin({ name: "core-stub", setup(b) { stubResolve(b, /^(\.\.?\/)+core\.js$/, ()
 const { THREE } = await import(STUB);
 const { mergeGeometries } = await import("../../client/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js");
 const C: any = await import("../../client/lib/colliders.js");
-const { makeNavGrid, NAV_NUDGE, NAV_MAX_PROBES, navStats } = await import("../../shared/navgrid.js");
+const { makeNavGrid, NAV_NUDGE, NAV_MAX_PROBES, NAV_SIDESTEP_PROBES, navStats } = await import("../../shared/navgrid.js");
 const P = await import("../../shared/places.js");
 const { mkCheck } = await import("../harness/harness.ts");
 const { check, tally } = mkCheck();
@@ -229,11 +229,25 @@ for (const row of ROWS) {
     "points" in rDoor && Math.hypot(rDoor.points.at(-1).x - 7, rDoor.points.at(-1).z) < 0.3 && yardProbes < 2000,
     JSON.stringify({ rDoor, yardProbes }));
 
+  // Sidestep budget fallback: an 80 m x 1.0 m narrow corridor with 14 bystanders naturally exhausts NAV_SIDESTEP_PROBES;
+  // route() must fall back to the plain static route instead of refusing.
+  const gCorridor = boxWorld([
+    [-2, 0, -1.0, 82, 3, -0.5], // north wall
+    [-2, 0, 0.5, 82, 3, 1.0],   // south wall
+  ], "exact");
+  const corridorCrowd = Array.from({ length: 14 }, (_, k) => ({ x: 5 + k * 5, y: 0, z: 0 }));
+  const pCorridor0 = navStats.probes;
+  const rCorridor: any = gCorridor.route({ x: 0, y: 0, z: 0 }, { x: 80, z: 0, y: 0, avoid: corridorCrowd });
+  const corridorProbes = navStats.probes - pCorridor0;
+  check("navgrid sidestep: exceeding NAV_SIDESTEP_PROBES falls back to the plain static route (never refuses)",
+    corridorProbes >= NAV_SIDESTEP_PROBES && "points" in rCorridor && rCorridor.points.length === 1 && Math.hypot(rCorridor.points[0].x - 80, rCorridor.points[0].z) < 0.3,
+    JSON.stringify({ corridorProbes, limit: NAV_SIDESTEP_PROBES, rCorridor }));
+
   // Browser click-to-walk (autoWalkStep + wall-aware sidestep) through an occupied doorway: never pushed into doorframe,
   // arrives cleanly across 0.9–1.4 m doorway sweep, sidesteps in open space, while a solid wall still reports "blocked".
   {
-    const simDoorWalk = (doorWidth: number, startZ: number, personX: number, personZ: number, solid = false) => {
-      const half = doorWidth / 2, bodyR = 0.2, wallHalfT = 0.15, speed = 2.6, dt = 1 / 60;
+    const simDoorWalk = (doorWidth: number, startZ: number, personX: number, personZ: number, solid = false, speed = 2.6, dt = 1 / 60) => {
+      const half = doorWidth / 2, bodyR = 0.2, wallHalfT = 0.15;
       const clampWall = (x: number, z: number): [number, number] => {
         const inWallZ = Math.abs(z) < wallHalfT + bodyR;
         if (!inWallZ) return [x, z];
@@ -258,14 +272,15 @@ for (const row of ROWS) {
       let x = 0, z = startZ, minBodyDist = Infinity;
       const a: any = { x: 0, z: 2.5, t0: 0, ms: 10_000, best: Math.hypot(0 - x, 2.5 - z), bestAt: 0 };
       const occupied = [[personX, 0, personZ]];
-      for (let step = 0; step < 600; step++) {
+      const maxSteps = Math.ceil(10 / dt);
+      for (let step = 0; step < maxSteps; step++) {
         const now = step * dt * 1000;
         minBodyDist = Math.min(minBodyDist, Math.hypot(x - personX, z - personZ));
         const r = autoWalkStep(a, [x, 0, z], occupied, now, ok);
-        if (r.done) return { done: r.done, minBodyDist };
+        if (r.done) return { done: r.done, minBodyDist, endDist: Math.hypot(a.x - x, a.z - z) };
         [x, z] = clampWall(x + r.dir[0] * speed * dt, z + r.dir[1] * speed * dt);
       }
-      return { done: "timeout", minBodyDist };
+      return { done: "timeout", minBodyDist, endDist: Math.hypot(a.x - x, a.z - z) };
     };
     const door1m = simDoorWalk(1.0, -2.5, 0, 0);
     const solidWall = simDoorWalk(1.0, -2.5, 0, 0, true);
@@ -284,6 +299,16 @@ for (const row of ROWS) {
     check("autoWalkStep (sidestep): 1 m doorway & 0.9–1.4 m sweep never block, open space sidesteps (>= 0.6 m), solid wall still blocks",
       door1m.done === "arrived" && solidWall.done === "blocked" && sweepBlocked === 0 && openSpace.done === "arrived" && openSpace.minBodyDist >= 0.6,
       JSON.stringify({ door1m, solidWall, openSpace, sweepTotal, sweepBlocked }));
+
+    // Low-fps (10–15 fps at 4 m/s, step size 27–40 cm > 12 cm): passing a detour waypoint must advance past it
+    // instead of oscillating around the waypoint and stalling partway as "blocked".
+    const fps15 = simDoorWalk(20, -2.5, 0, 0, false, 4.0, 1 / 15);
+    const fps12 = simDoorWalk(20, -2.5, 0, 0, false, 4.0, 1 / 12);
+    const fps10 = simDoorWalk(20, -2.5, 0, 0, false, 4.0, 1 / 10);
+    const lowFpsOk = (r: any) => (r.done === "arrived" || r.endDist < 0.5) && r.minBodyDist >= 0.55;
+    check("autoWalkStep (sidestep): 10–15 fps steps at 4 m/s pass detour waypoints cleanly without stalling partway",
+      lowFpsOk(fps15) && lowFpsOk(fps12) && lowFpsOk(fps10),
+      JSON.stringify({ fps15, fps12, fps10 }));
   }
 
   // findSeat with occupied bodies: someone standing next to a chair on the floor (y=0) does NOT block sitting,
