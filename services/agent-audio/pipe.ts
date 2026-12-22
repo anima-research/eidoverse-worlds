@@ -9,7 +9,7 @@
  *       - Binary frames: raw PCM16LE at `inRate` Hz (ffmpeg resamples to 48 kHz mono -> Opus)
  *         or raw 20 ms Opus payloads (`inFormat: "opus"`).
  *       - JSON control: `{type:"clear"}` (alias `hush`), `{type:"hear", recv:true|false}`,
- *         `{type:"status"}`, `{type:"attest-after", seq, text}`.
+ *         `{type:"status"}`, `{type:"attest-mode", auto:true|false}`, `{type:"attest-after", seq, text}`.
  *       - Outbound JSON events: `{type:"say", seq, text, by}` (own world says for external TTS
  *         adapters), `{type:"heard", speaker, format, rate, pcm|opus}` (opt-in `--hear`),
  *         `{type:"aired", seq}`, `{type:"status", ...}`.
@@ -110,6 +110,8 @@ export class AgentAudioPipe {
   private encoderGen = 0;
   private activeEncode = false;
   private streamingPending = false;
+  private pendingEncodes = 0;
+  private autoAttest = true;
   private pendingSay: { seq: number; text: string } | null = null;
   private pendingAttestCount = 0;
   private attestedSeqs = new Set<number>();
@@ -360,7 +362,7 @@ export class AgentAudioPipe {
           const text = String((e.args as { text?: unknown } | undefined)?.text ?? (e.body as { text?: unknown } | undefined)?.text ?? "");
           if (!text) continue;
           const seq = rawSeq;
-          this.pendingSay = { seq, text };
+          if (this.autoAttest) this.pendingSay = { seq, text };
           this.broadcastWs({ type: "say", seq, text, by: this.myId });
         }
         break;
@@ -416,34 +418,54 @@ export class AgentAudioPipe {
     const boundSay = sayRef !== undefined ? sayRef : this.consumePendingSay();
     const bytesPerFrame = Math.max(2, Math.round((this.cfg.inRate * this.cfg.inChannels * 2) / 50));
     const expectedFrames = opts?.drain === false ? 0 : Math.max(1, Math.floor(pcm.byteLength / bytesPerFrame));
+    this.pendingEncodes++;
     const run = this.encodeChain.then(async () => {
-      if (this.closed || this.clearGen !== myClearGen) return;
-      const enc = this.ensureEncoder();
-      if (expectedFrames === 0) {
-        this.streamingPending = true;
+      try {
+        if (this.closed || this.clearGen !== myClearGen) return;
+        const enc = this.ensureEncoder();
+        if (expectedFrames === 0) {
+          this.streamingPending = true;
+          try {
+            await enc.encodeAndDrain(pcm, 0);
+          } catch (e) {
+            if (this.closed || this.clearGen !== myClearGen) return;
+            throw e;
+          }
+          return;
+        }
+        this.activeEncode = true;
         try {
-          await enc.encodeAndDrain(pcm, 0);
+          await enc.encodeAndDrain(pcm, expectedFrames, Math.max(2000, expectedFrames * 30));
         } catch (e) {
           if (this.closed || this.clearGen !== myClearGen) return;
           throw e;
+        } finally {
+          this.activeEncode = false;
         }
-        return;
-      }
-      this.activeEncode = true;
-      try {
-        await enc.encodeAndDrain(pcm, expectedFrames, Math.max(2000, expectedFrames * 30));
-      } catch (e) {
         if (this.closed || this.clearGen !== myClearGen) return;
-        throw e;
+        this.streamingPending = false;
+        if (boundSay) this.scheduleAttest(boundSay, myClearGen);
       } finally {
-        this.activeEncode = false;
+        this.pendingEncodes = Math.max(0, this.pendingEncodes - 1);
       }
-      if (this.closed || this.clearGen !== myClearGen) return;
-      this.streamingPending = false;
-      if (boundSay) this.scheduleAttest(boundSay, myClearGen);
     });
     this.encodeChain = run.catch((e) => this.log(`feedPcm error: ${(e as Error).message}`));
     return run;
+  }
+
+  /** Attest `say` once all audio already queued (in encodeChain + pacer) has finished airing. */
+  attestAfter(say: { seq: number; text: string }): void {
+    if (this.closed) return;
+    const myClearGen = this.clearGen;
+    if (this.pendingEncodes === 0) {
+      this.scheduleAttest(say, myClearGen);
+      return;
+    }
+    const run = this.encodeChain.then(() => {
+      if (this.closed || this.clearGen !== myClearGen) return;
+      this.scheduleAttest(say, myClearGen);
+    });
+    this.encodeChain = run.catch((e) => this.log(`attestAfter error: ${(e as Error).message}`));
   }
 
   /** Feed one raw 20 ms Opus payload directly into the pacer (zero ffmpeg). */
@@ -579,6 +601,7 @@ export class AgentAudioPipe {
         },
         close: (ws) => {
           this.wsClients.delete(ws);
+          if (this.wsClients.size === 0) this.autoAttest = true;
         },
         message: (ws, raw) => {
           if (typeof raw !== "string") {
@@ -596,8 +619,11 @@ export class AgentAudioPipe {
             this.setHear(cmd.recv === true);
           } else if (cmd.type === "status") {
             ws.send(JSON.stringify({ type: "status", ...this.status() }));
+          } else if (cmd.type === "attest-mode" && typeof cmd.auto === "boolean") {
+            this.autoAttest = cmd.auto;
+            if (!cmd.auto) this.pendingSay = null;
           } else if (cmd.type === "attest-after" && typeof cmd.seq === "number" && typeof cmd.text === "string") {
-            this.pendingSay = { seq: cmd.seq, text: cmd.text };
+            this.attestAfter({ seq: cmd.seq, text: cmd.text });
           }
         },
       },

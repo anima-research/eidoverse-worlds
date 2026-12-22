@@ -625,6 +625,40 @@ try {
   check("barge-in clear/hush drops queued packets and never attests cleared utterance",
     !falsePerformed && !falseAired, JSON.stringify({ seq: say2.seq, falsePerformed, falseAired }));
 
+  // Streaming multi-chunk back-to-back says with attest-mode {auto:false} + end-of-utterance attest-after:
+  // two says arrive before any audio; each streams multiple frames then sends attest-after at its end.
+  // Neither attests early on chunk 1, #3 attests before #4, and #4 never attests while #3 is still airing.
+  local2.ws.send(JSON.stringify({ type: "attest-mode", auto: false }));
+  const sayText3 = "First back-to-back streamed line.";
+  const sayText4 = "Second back-to-back streamed line.";
+  agentPrimary.ws.send(JSON.stringify({ type: "request", id: "say-3", verb: "say", args: { text: sayText3 } }));
+  agentPrimary.ws.send(JSON.stringify({ type: "request", id: "say-4", verb: "say", args: { text: sayText4 } }));
+  await until("loopback WS receives both back-to-back say echoes",
+    () => local2.msgs.some((m) => m.type === "say" && m.text === sayText3)
+      && local2.msgs.some((m) => m.type === "say" && m.text === sayText4), { ms: 3000 });
+  const say3 = local2.msgs.find((m) => m.type === "say" && m.text === sayText3) as { seq: number };
+  const say4 = local2.msgs.find((m) => m.type === "say" && m.text === sayText4) as { seq: number };
+  // Stream say-3 in 8 frames (160 ms), confirm neither attest fired after first chunks, then mark end of say-3,
+  // then stream say-4 in 8 frames (160 ms) and mark end of say-4.
+  for (let i = 0; i < 4; i++) local2.ws.send(fakeOpus);
+  await pause("confirm no early attest mid-line", 60);
+  const earlyAired = local2.msgs.some((m) => m.type === "aired" && (m.seq === say3.seq || m.seq === say4.seq));
+  for (let i = 0; i < 4; i++) local2.ws.send(fakeOpus);
+  local2.ws.send(JSON.stringify({ type: "attest-after", seq: say3.seq, text: sayText3 }));
+  for (let i = 0; i < 8; i++) local2.ws.send(fakeOpus);
+  local2.ws.send(JSON.stringify({ type: "attest-after", seq: say4.seq, text: sayText4 }));
+  const bothAired = await tryUntil("both back-to-back streamed lines air and attest",
+    () => local2.msgs.some((m) => m.type === "aired" && m.seq === say3.seq)
+      && local2.msgs.some((m) => m.type === "aired" && m.seq === say4.seq), { ms: 4000 });
+  const airedOrder = local2.msgs
+    .filter((m) => m.type === "aired" && (m.seq === say3.seq || m.seq === say4.seq))
+    .map((m) => m.seq);
+  const bothPerformed = human.msgs.some((m) => m.type === "performed" && m.id === "tycho-bot" && m.seq === say3.seq)
+    && human.msgs.some((m) => m.type === "performed" && m.id === "tycho-bot" && m.seq === say4.seq);
+  check("attest-mode auto:false + end-of-utterance attest-after attests back-to-back multi-chunk lines strictly in order and never early",
+    !earlyAired && bothAired && bothPerformed && airedOrder[0] === say3.seq && airedOrder[1] === say4.seq,
+    JSON.stringify({ earlyAired, bothAired, bothPerformed, airedOrder, say3: say3.seq, say4: say4.seq }));
+
   // 2i. Closing owning aux leg revokes SFU relay leg cleanly; primary departure reaps aux leg (4007)
   const retiredBefore = human.msgs.filter((m) => m.type === "surface-transition" && m.id === "tycho-bot" && m.surface === "voice-relay" && m.gen === null).length;
   pipe2.close();
