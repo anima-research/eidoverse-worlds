@@ -12,7 +12,7 @@ export const sendOps = async (ops) => { for (const o of [].concat(ops)) S.sent.p
 export const flashHint = () => {};
 
 export const S = { logged: null, args: {}, previewing: false, impl: 'eidoverse', cloudQuality: 'medium', choice: null, sent: [], reply: { ok: true },
-  rendering: false, degraded: false, cap: null, inXR: false };
+  rendering: false, degraded: false, extrasAvailable: true, cap: null, inXR: false };
 /** what applySky does to the state the panel reads */
 export function logSky(args) {
   S.args = { ...args }; S.logged = { args: S.args, t0: args.ts ?? Date.now() }; S.previewing = false;
@@ -25,6 +25,7 @@ export const loggedSky = () => S.logged;
 export const skyPreviewing = () => S.previewing;
 export const skyRendering = () => S.rendering;
 export const skyDegraded = () => S.degraded;
+export const skyExtrasAvailable = () => S.extrasAvailable !== false;
 export const getCloudQuality = () => S.cloudQuality;
 export const cloudsOffByBudget = () => S.cloudsOffByBudget ?? false;
 export const getCloudChoice = () => S.choice ?? S.cloudQuality;

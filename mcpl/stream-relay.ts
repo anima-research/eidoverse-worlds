@@ -22,6 +22,8 @@
  *   and `markCommitted` / `isCommitted` ensures duplicate calls commit once.
  */
 
+import { graphemeList } from "../shared/text.js";
+
 export type CaptionState = "streaming" | "aborted";
 
 /** What the relay signals through: the body the host's stream belongs to. */
@@ -48,9 +50,25 @@ export interface ToolInputAbortParams {
 export const STREAM_CADENCE_MS = 120;
 /** Mid-stream silence watchdog (before `last: true`): abandoned stream closes cleanly as `aborted`. */
 export const STREAM_OVERDUE_MS = 15_000;
+/** Watchdog for `awaiting` entries whose paired `tools/call` never arrives, so stale streams never report fake interruptions. */
+export const STREAM_AWAIT_OVERDUE_MS = 30_000;
 /** Matches server `LIMITS.CAPTION_LEN` (surrogate-safe cut). */
 export const STREAM_MAX_CHARS = 500;
 const MAX_ENTRIES = 64;
+const MAX_NOTICE_CHARS = 180;
+
+/** Quote listener-heard text safely on grapheme boundaries, keeping the tail on long lines. */
+export function quoteHeard(text: string): string {
+  const clean = String(text ?? "")
+    .replace(/[\x00-\x1f\x7f\u2028\u2029]+/g, " ")
+    .replace(/'/g, "\u2019")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return "(before anything aired)";
+  const gs = graphemeList(clean);
+  if (gs.length <= MAX_NOTICE_CHARS) return clean;
+  return `…${gs.slice(-(MAX_NOTICE_CHARS - 1)).join("").trimStart()}`;
+}
 
 /** The newest `max` chars, never starting inside a surrogate pair; when clipped mid-text,
  *  advances past a partial leading word (if whitespace appears within 40 chars) so wrapped lines stay calm. */
@@ -85,6 +103,8 @@ interface StreamEntry {
 export class StreamRelay {
   /** Single source of truth for every `toolCallId`'s lifecycle phase. */
   private entries = new Map<string, StreamEntry>();
+  /** ToolCallIds aborted by door-side barge-in whose paired `tools/call` has not yet arrived (maps id -> shown text). */
+  private interrupted = new Map<string, string>();
   /** Currently streaming entry (if any; always in `this.entries` with `phase === "streaming"`). */
   private current: StreamEntry | null = null;
   private nextUtt = 0;
@@ -94,6 +114,7 @@ export class StreamRelay {
     private readonly overdueMs = STREAM_OVERDUE_MS,
     private readonly maxChars = STREAM_MAX_CHARS,
     private readonly now: () => number = () => performance.now(),
+    private readonly awaitOverdueMs = STREAM_AWAIT_OVERDUE_MS,
   ) {}
 
   private clearTimers(e: StreamEntry): void {
@@ -201,6 +222,10 @@ export class StreamRelay {
       this.clearTimers(e);
       if (this.current === e) this.current = null;
       e.phase = "awaiting";
+      e.overdueTimer = setTimeout(() => {
+        e.overdueTimer = null;
+        if (e.phase === "awaiting") this.close(e, true);
+      }, this.awaitOverdueMs);
     } else if (e.text) {
       this.armOverdue(e);
     }
@@ -221,9 +246,43 @@ export class StreamRelay {
     return e.shown ? e.utt : null;
   }
 
+  /** Abort EVERY currently streaming or awaiting bubble (e.g. a two-say turn) and return the latest shown
+   *  `{ utt, text, toolCallId }` for barge-in reporting. Records EVERY aborted `toolCallId` so none of their
+   *  paired `tools/call`s arriving afterwards leak into the world log or media sidecar. */
+  abortActive(): { utt: number; text: string; toolCallId: string } | null {
+    const active: StreamEntry[] = [];
+    for (const cand of this.entries.values()) {
+      if (cand.phase === "streaming" || cand.phase === "awaiting") active.push(cand);
+    }
+    if (!active.length) return null;
+    let reported: { utt: number; text: string; toolCallId: string } | null = null;
+    for (const e of active) {
+      const text = e.lastSentText || e.text;
+      this.interrupted.delete(e.id);
+      this.interrupted.set(e.id, text);
+      if (e.shown || !reported) reported = { utt: e.utt, text, toolCallId: e.id };
+      this.close(e, true);
+    }
+    while (this.interrupted.size > MAX_ENTRIES) {
+      const oldest = this.interrupted.keys().next().value;
+      if (oldest === undefined) break;
+      this.interrupted.delete(oldest);
+    }
+    return reported;
+  }
+
+  /** If `toolCallId` was aborted by barge-in before its paired `tools/call` arrived, consume and return the shown text. */
+  consumeInterrupted(toolCallId: string): string | null {
+    const text = this.interrupted.get(toolCallId);
+    if (text === undefined) return null;
+    this.interrupted.delete(toolCallId);
+    return text;
+  }
+
   /** Stop every stream on disconnect, travel, leave, or grant revocation. */
   stop(reason: "abort" | "silent" = "abort"): void {
     for (const e of this.entries.values()) this.close(e, reason === "abort");
     this.entries.clear();
+    this.interrupted.clear();
   }
 }

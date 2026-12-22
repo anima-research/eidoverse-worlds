@@ -36,6 +36,7 @@ export function sanePose(pose: unknown): Record<string, unknown> | null {
   for (const k of ["pose", "pins", "reach", "seat"]) if (p[k] != null && !finiteDeep(p[k], 0)) return null;
   if ("use" in p && !(p.use && typeof p.use === "object" && !Array.isArray(p.use) && typeof (p.use as Record<string, unknown>).id === "string" && Object.keys(p.use as object).every((k) => k === "id" || (k === "hand" && ["left", "right"].includes(String((p.use as Record<string, unknown>).hand)))))) delete p.use;
   for (const k of ["mic", "hear"]) if (k in p && typeof p[k] !== "boolean") delete p[k];
+  if ("talkAt" in p && typeof p.talkAt !== "boolean") delete p.talkAt;
   if ("presence" in p && !PRESENCE_STATES.includes(p.presence as string)) delete p.presence;
   // Server-derived liveness (#530) is never carried inside client-authored pose frames.
   if ("stalled" in p) delete p.stalled;

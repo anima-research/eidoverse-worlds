@@ -25,9 +25,9 @@ import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
-import { eventTags, catchupHeaderTags, catchupReplayTags, missedReadNotice } from "./event-wire.ts";
+import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
-import { StreamRelay } from "./stream-relay.ts";
+import { StreamRelay, quoteHeard } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
 import { resolveCaller, queryTokenOf } from "../server/caller.ts";
@@ -45,7 +45,7 @@ const ts = () => new Date().toISOString().slice(11, 19);
 const TOKENS_PATH = process.env.MCPL_TOKENS ?? fileURLToPath(new URL("./tokens.json", import.meta.url));
 const TOKENS_EXAMPLE_PATH = process.env.MCPL_TOKENS_EXAMPLE ?? fileURLToPath(new URL("./tokens.example.json", import.meta.url));
 
-type Auth = TokenAuth & { dropMentionQualifiers?: boolean };
+type Auth = TokenAuth & { dropMentionQualifiers?: boolean; talkAt?: boolean };
 function readTokens(): Record<string, Auth> {
   return readTokenRegistry(TOKENS_PATH, TOKENS_EXAMPLE_PATH);
 }
@@ -67,13 +67,39 @@ if (seqMigrated) {
   }
 }
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
-const activityCfg: Record<string, { pulseSec?: number; radiusM?: number }> =
-  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number }>) ?? {};
+const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean }> =
+  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean }>) ?? {};
+type DepartedMemo = { world: string; dial?: string };
 const lastWorld: Record<string, { world: string; home: string }> =
   (_state.__world as Record<string, { world: string; home: string }>) ?? {};
+const departedWorld: Record<string, DepartedMemo | string> =
+  (_state.__departed as Record<string, DepartedMemo | string>) ?? {};
+function departedOf(id: string): DepartedMemo | undefined {
+  if (!Object.hasOwn(departedWorld, id)) return undefined;
+  const raw = departedWorld[id];
+  if (typeof raw === "string") return WORLD_NAME_RE.test(raw) ? { world: raw } : undefined;
+  if (!raw || typeof raw !== "object" || typeof raw.world !== "string" || !WORLD_NAME_RE.test(raw.world)) return undefined;
+  const dial = typeof raw.dial === "string" && WORLD_NAME_RE.test(raw.dial) ? raw.dial : undefined;
+  return dial && dial !== raw.world ? { world: raw.world, dial } : { world: raw.world };
+}
+function shouldStayDeparted(dep: DepartedMemo, dialWorld: string | null): boolean {
+  return dialWorld === null || dialWorld === dep.world || (dep.dial !== undefined && dialWorld === dep.dial);
+}
 function rememberWorld(id: string, world: string, home: string) {
-  if (lastWorld[id]?.world === world && lastWorld[id]?.home === home) return;
+  const hadDeparted = Object.hasOwn(departedWorld, id);
+  if (!hadDeparted && lastWorld[id]?.world === world && lastWorld[id]?.home === home) return;
+  if (hadDeparted) delete departedWorld[id];
   lastWorld[id] = { world, home };
+  persistState();
+}
+function rememberDeparted(id: string, world: string, dial: string | null = null) {
+  delete lastWorld[id];
+  departedWorld[id] = dial && dial !== world ? { world, dial } : { world };
+  persistState();
+}
+function clearDeparted(id: string) {
+  if (!Object.hasOwn(departedWorld, id)) return;
+  delete departedWorld[id];
   persistState();
 }
 const lastSeen: Record<string, number> = Object.fromEntries(
@@ -81,7 +107,7 @@ const lastSeen: Record<string, number> = Object.fromEntries(
 ) as Record<string, number>;
 function persistState() {
   try {
-    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __world: lastWorld }));
+    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __world: lastWorld, __departed: departedWorld }));
   } catch (e) {
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     console.error("[mcpl] state persist failed:", (e as Error).message);
@@ -140,7 +166,8 @@ class Session {
   readonly home: string;
   private readonly recordStart: boolean;
   private readonly initialWait: WaitSpec | null;
-  private readonly recheckAuth: (targetWorld?: string) => { ok: true; auth: Auth } | { ok: false; why: string };
+  private readonly recheckAuth: (targetWorld?: string | null) => { ok: true; auth: Auth } | { ok: false; why: string };
+  private readonly dialWorld: string | null;
   constructor(
     private auth: Auth,
     private ws: WebSocket,
@@ -148,18 +175,23 @@ class Session {
     home?: string,
     recordStart = true,
     initialWait: WaitSpec | null = null,
-    recheckAuth?: (targetWorld?: string) => { ok: true; auth: Auth } | { ok: false; why: string },
+    recheckAuth?: (targetWorld?: string | null) => { ok: true; auth: Auth } | { ok: false; why: string },
+    initialDeparted: string | null = null,
+    dialWorld: string | null = null,
   ) {
     this.home = home ?? auth.world ?? "commons";
     this.recordStart = recordStart;
     this.initialWait = initialWait;
     this.recheckAuth = recheckAuth ?? (() => ({ ok: true, auth: this.auth }));
+    this.dialWorld = dialWorld;
+    this.departed = initialDeparted !== null;
+    if (this.departed) this.channelOpen = false;
     this.conn = McplConnection.fromWebSocket(ws as never);
     // The connection re-emits its socket's error as its own 'error' (with Bun 1.4's ws, a malformed frame), and a
     // connection with no 'error' listener throws, ending the door and every session with it. This only reports it: a
     // socket's error closes the connection on its own.
     this.conn.on("error", (e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] connection error: ${(e as Error).message?.slice(0, 160)}`));
-    this.agent = this.createAgent(auth.world ?? "commons");
+    this.agent = this.createAgent(initialDeparted ?? auth.world ?? "commons");
     this.channelId = `world:${this.agent.world}`;
     this.agent.onSaid = () => this.typing.stop();
     this.conn.on("notification", (n) => {
@@ -193,11 +225,19 @@ class Session {
     this.agent.setHostStalled(stalled);
   }
 
+  private applySavedPrefs(ag: WorldAgent) {
+    const saved = activityCfg[this.auth.id];
+    if (saved) ag.setActivity(saved);
+    ag.setTalkAt(saved?.talkAt ?? this.auth.talkAt ?? true);
+  }
+
   private createAgent(world: string): WorldAgent {
+    const saved = activityCfg[this.auth.id];
     const a = new WorldAgent({
       name: this.auth.id,
       displayName: this.auth.name,
       dropMentionQualifiers: this.auth.dropMentionQualifiers ?? true,
+      talkAt: saved?.talkAt ?? this.auth.talkAt ?? true,
       world,
       avatar: chosenAvatar[this.auth.id] ?? this.auth.avatar,
       url: process.env.WORLD_URL ?? DEFAULT_WORLD_URL,
@@ -239,7 +279,9 @@ class Session {
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[door] bad media frame:", (e as Error).message); }
         },
-        close: (ws) => { if (this.mediaSock === (ws as never)) this.mediaSock = null; },
+        close: (ws) => {
+          if (this.mediaSock === (ws as never)) this.mediaSock = null;
+        },
       },
       error: (e: Error) => { console.warn("[door] media bridge error:", e.message); return undefined; },
     });
@@ -388,7 +430,7 @@ class Session {
     const old = this.agent;
     const next = this.createAgent(w);
     this.wireAgentCallbacks(next);
-    if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    this.applySavedPrefs(next);
     if (old.earmuffsRadius != null) next.setEarmuffs(old.earmuffsRadius);
     // detach BEFORE close: frames already queued can fire the old body's onmessage after close() returns, and the
     // shared closures would attribute a late say to the new world's channel
@@ -481,7 +523,7 @@ class Session {
       accepted: true,
       mode: unavailable.length ? "degraded" : "full",
       ...(unavailable.length ? { unavailableFeatures: unavailable } : {}),
-      notes: [],
+      notes: this.departed ? [this.departedNotice()] : [],
     };
   }
 
@@ -523,9 +565,27 @@ class Session {
       const declares = this.agent.declaresOf(ev.who);
       const md = declares ? { metadata: { declares } } : {};
       if (ev.kind === "say") {
-        if (!this.channelOpen && !ev.mention) return;
-        this.deliver(ev.text!, authorOf(ev.who), ev.mention
-          ? { tags: eventTags("say", { declares, mention: true }), mentioned: true, ...md }
+        const isAddressed = !!(ev.mention || ev.addressed);
+        if (isAddressed) {
+          if (this.mediaSock) {
+            try { this.mediaSock.send(JSON.stringify({ type: "hush" })); } catch { }
+          }
+          const cut = this.stream.abortActive();
+          if (cut) {
+            this.deliver(`you were interrupted after: '${quoteHeard(cut.text)}'`, { id: "world", name: this.agent.world }, {
+              tags: interruptNoticeTags(),
+              metadata: { interrupted: true, utt: cut.utt, by: ev.who },
+            });
+          }
+        }
+        if (!this.channelOpen && !isAddressed) return;
+        const sayMeta = ev.addressedBy === "talk-at"
+          ? { metadata: { ...(declares ? { declares } : {}), addressedBy: "talk-at" } }
+          : md;
+        // Talk-at uses the same `mentioned: true` transition shim as ping-wire.ts so pre-tag hosts wake without
+        // needing `@`, while tag-aware hosts read `chat:addressed` (without `chat:mention`) + `metadata.addressedBy`.
+        this.deliver(ev.text!, authorOf(ev.who), isAddressed
+          ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
           : { tags: eventTags("say", { declares }), ...md });
       } else if (ev.kind === "act") {
         if (this.channelOpen) this.deliver(`* ${ev.who} ${ev.text}`, { id: "world", name: this.agent.world },
@@ -620,7 +680,10 @@ class Session {
     this.waitReason = null;
     this.clearWait();
     this.waitRedial.reset();
-    if (opts.record && sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, attachedAgent.world, this.home);
+    if (sessions.get(this.auth.id) === this) {
+      if (opts.record) rememberWorld(this.auth.id, attachedAgent.world, this.home);
+      else clearDeparted(this.auth.id);
+    }
     const mediaPort = Number(process.env.EIDO_MEDIA_PORT ?? 0);
     if (mediaPort > 0) this.startMediaBridge(mediaPort);
 
@@ -776,7 +839,7 @@ class Session {
       return;
     }
     const next = this.createAgent(wname);
-    if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    this.applySavedPrefs(next);
     if (this.agent?.earmuffsRadius != null) next.setEarmuffs(this.agent.earmuffsRadius);
     this.wireAgentCallbacks(next);
     try {
@@ -813,10 +876,12 @@ class Session {
     }
   }
 
+  private departedNotice(): string {
+    return `You are not in any world right now (you left "${this.agent.world}"). Use \`worlds\` to see open worlds or \`travel <world>\` to go somewhere.`;
+  }
+
   private waitingMessage() {
-    if (this.departed) {
-      return `You are not in any world right now (you left "${this.agent.world}"). Use \`worlds\` to see open worlds or \`travel <world>\` to enter one.`;
-    }
+    if (this.departed) return this.departedNotice();
     return `"${this.agent.world}" is not open yet (${this.waitReason ?? "waiting for it to open"}). Your session is being held and will attach automatically once it opens.`;
   }
 
@@ -837,7 +902,7 @@ class Session {
 
   async serve() {
     await this.handshake();
-    const chkHs = this.recheckAuth(this.agent.world);
+    const chkHs = this.recheckAuth(this.departed ? this.dialWorld : this.agent.world);
     if (!chkHs.ok) {
       console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid after handshake (${chkHs.why}) — closing session`);
       try { this.ws.close(4001, "unauthorized"); } catch { }
@@ -845,9 +910,13 @@ class Session {
       return;
     }
     this.auth = { ...chkHs.auth, world: this.agent.world };
-    if (activityCfg[this.auth.id]) this.agent.setActivity(activityCfg[this.auth.id]);
+    this.applySavedPrefs(this.agent);
     this.wireAgentCallbacks(this.agent);
-    if (this.initialWait) {
+    if (this.departed) {
+      // Deliberate leave persists across reconnects and restarts: close the idle WorldAgent so no timers run until travel.
+      this.agent.onFatalClose = null;
+      this.agent.close();
+    } else if (this.initialWait) {
       this.beginWaiting(this.initialWait.why);
     } else {
       try {
@@ -897,6 +966,11 @@ class Session {
               const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : null;
               const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
               const toolArgs = (params.arguments ?? {}) as Record<string, any>;
+              const interruptedText = toolCallId ? this.stream.consumeInterrupted(toolCallId) : null;
+              if (interruptedText !== null) {
+                this.conn.sendResponse(req.id, { content: [{ type: "text", text: `not said — you were interrupted after: '${quoteHeard(interruptedText)}'` }] });
+                break;
+              }
               const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
               const res = await handleTool(this.toolCtx(), toolName, toolArgs);
               if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
@@ -1027,10 +1101,11 @@ class Session {
     // the manifest (§5.1) with its §17.2 revision, as mcpl/manifest answers; cast because mcpl-core-ts types are 0.4's
     const serverCaps = MANIFEST_WITH_REVISION as unknown as McplCapabilities;
     const capabilities: InitializeCapabilities = { tools: {}, ...(mcplRequested ? { experimental: { mcpl: serverCaps } } : {}) };
-    const result: McplInitializeResult = {
+    const result: McplInitializeResult & { instructions?: string } = {
       protocolVersion: "2024-11-05",
       capabilities,
       serverInfo: { name: "eidoverse-worlds", version: "0.1.0" },
+      ...(this.departed ? { instructions: this.departedNotice() } : {}),
     };
     this.conn.sendResponse(msg.request.id, result);
     const inited = await this.conn.nextMessage();
@@ -1102,7 +1177,7 @@ class Session {
       heldActivity: this.heldActivity,
       cursor: this,
       rememberAvatar: (path) => { chosenAvatar[this.auth.id] = path; persistState(); },
-      rememberActivity: (cfg) => { activityCfg[this.auth.id] = cfg; persistState(); },
+      rememberActivity: (cfg) => { activityCfg[this.auth.id] = { ...activityCfg[this.auth.id], ...cfg }; persistState(); },
       travel: (world) => this.travelTool(world),
       leave: () => this.leaveTool(),
       laneLine: () => this.laneLine(),
@@ -1151,23 +1226,26 @@ class Session {
     }
     if (!this.attached) {
       if (this.departed) {
-        return text("You are not in any world right now. Use `worlds` to see open worlds or `travel <world>` to enter one.");
+        return text(this.departedNotice());
       }
       const waitingWorld = this.agent.world;
       this.clearWait();
       this.waitReason = null;
       this.departed = true;
+      if (sessions.get(this.auth.id) === this) rememberDeparted(this.auth.id, waitingWorld, this.dialWorld);
       return text(`Stopped waiting for "${waitingWorld}". You are not in any world right now. Use \`worlds\` to see open worlds or \`travel <world>\` to enter one.`);
     }
     const leftWorld = this.agent.world;
     const leaving = this.channelId;
     clearInterval(this.seenTimer);
     this.seenTimer = undefined;
-    lastSeen[this.auth.id] = Date.now();
-    if (this.agent.lastSeq >= 0) {
-      lastSeenSeq[seqKey(this.auth.id, leftWorld)] = this.agent.lastSeq;
+    if (sessions.get(this.auth.id) === this) {
+      lastSeen[this.auth.id] = Date.now();
+      if (this.agent.lastSeq >= 0) {
+        lastSeenSeq[seqKey(this.auth.id, leftWorld)] = this.agent.lastSeq;
+      }
+      rememberDeparted(this.auth.id, leftWorld, this.dialWorld);
     }
-    persistState();
     this.clearWait();
     this.typing.stop();
     this.stream.stop("abort");
@@ -1339,25 +1417,26 @@ wss.on("connection", (ws, req) => {
   const held: unknown[] = [];
   const hold = (data: unknown) => held.push(data);
   ws.on("message", hold);
-  const reqWorld = new URL(req.url ?? "/", "http://localhost").searchParams.get("world");
-  const dialWorld = reqWorld;
+  const dialWorld = new URL(req.url ?? "/", "http://localhost").searchParams.get("world") || null;
   const mintedWorld = auth.world ?? "commons";
-  if (reqWorld && reqWorld !== (auth.world ?? "commons")) {
-    if (joinAllowed(auth, reqWorld)) {
-      console.log(`[${ts()}] [mcpl] ${auth.id} dial-time world "${reqWorld}" granted (policy)`);
-      auth = { ...auth, world: reqWorld };
+  if (dialWorld && dialWorld !== mintedWorld) {
+    if (joinAllowed(auth, dialWorld)) {
+      console.log(`[${ts()}] [mcpl] ${auth.id} dial-time world "${dialWorld}" granted (policy)`);
+      auth = { ...auth, world: dialWorld };
     } else {
       // RFC-005 §3.3: NO SILENT FALLBACK to another world; refuse, naming the denied destination
-      console.log(`[${ts()}] [audit] dial-time world "${reqWorld}" DENIED for ${auth.id} — refusing connection`);
-      refuseWithGuidance(ws, `world "${reqWorld}" is outside the worlds this credential is limited to`);
+      console.log(`[${ts()}] [audit] dial-time world "${dialWorld}" DENIED for ${auth.id} — refusing connection`);
+      refuseWithGuidance(ws, `world "${dialWorld}" is outside the worlds this credential is limited to`);
       return;
     }
   }
+  const dep = departedOf(auth.id);
+  const stayDeparted = dep !== undefined && shouldStayDeparted(dep, dialWorld);
   const chosen = dialWorld !== null && dialWorld !== mintedWorld;
   const memo = !dialWorld ? lastWorld[auth.id] : undefined;
   const resume = memo && memo.home === mintedWorld && memo.world !== mintedWorld
     && WORLD_NAME_RE.test(memo.world) && joinAllowed(auth, memo.world, mintedWorld) ? memo.world : undefined;
-  if (memo && !resume && memo.world !== mintedWorld) {
+  if (!stayDeparted && memo && !resume && memo.world !== mintedWorld) {
     const why = memo.home !== mintedWorld ? `its home changed from "${memo.home}" to "${mintedWorld}"`
       : !WORLD_NAME_RE.test(memo.world) ? "the remembered name is not a world name"
         : "its credential no longer allows that world";
@@ -1367,6 +1446,17 @@ wss.on("connection", (ws, req) => {
   let recordStart = true;
   {
     void (async () => {
+      if (stayDeparted) {
+        const r = await accessProbe(mintedWorld, token ?? "");
+        if (r?.authRejected) {
+          console.log(`[${ts()}] [audit] ${auth!.id}: world server rejected credential during departed reconnect — refusing connection`);
+          refuse("token refused by the world server", renewHint);
+          return;
+        }
+        console.log(`[${ts()}] [mcpl] ${auth!.id}: staying out on reconnect (left "${dep!.world}") — waiting for travel`);
+        admit(null, dep!.world);
+        return;
+      }
       if (resume) {
         const r = await accessProbe(resume, token ?? "");
         if (r?.authRejected) {
@@ -1439,7 +1529,7 @@ wss.on("connection", (ws, req) => {
     held.length = 0;
   }
 
-  function admit(initialWait: WaitSpec | null = null) {
+  function admit(initialWait: WaitSpec | null = null, initialDeparted: string | null = null) {
     if (ws.readyState !== 1) {
       console.log(`[${ts()}] [mcpl] ${auth!.id}: connection closed during admission — dropped`);
       return;
@@ -1450,23 +1540,36 @@ wss.on("connection", (ws, req) => {
       refuse("token refused (it stopped being valid while the dial waited on the world)", renewHint);
       return;
     }
-    const world = auth!.world ?? "commons";
-    if (!joinAllowed(fresh, world, fresh.world ?? "commons")) {
-      console.log(`[${ts()}] [audit] ${auth!.id}: world "${world}" narrowed away during admission — refusing connection`);
-      refuse(`world "${world}" is outside the worlds this credential is limited to`, renewHint);
+    // Re-check live departed state after async probes so a concurrent leave never gets undone by an in-flight dial
+    // (and a concurrent travel while a departed dial was probing retries cleanly instead of taking over as departed).
+    const liveDep = departedOf(auth!.id);
+    const liveStayDeparted = liveDep !== undefined && shouldStayDeparted(liveDep, dialWorld);
+    if (liveStayDeparted) {
+      initialDeparted = liveDep!.world;
+      initialWait = null;
+    } else if (initialDeparted !== null) {
+      refuseLater("session state changed while admitting; retry", 1);
+      return;
+    }
+    const policyWorld = initialDeparted ? dialWorld : (auth!.world ?? "commons");
+    if (policyWorld !== null && !joinAllowed(fresh, policyWorld, fresh.world ?? "commons")) {
+      console.log(`[${ts()}] [audit] ${auth!.id}: world "${policyWorld}" narrowed away during admission — refusing connection`);
+      refuse(`world "${policyWorld}" is outside the worlds this credential is limited to`, renewHint);
       return;
     }
     auth = { ...fresh, world: auth!.world };
-    const recheckAuth = (targetWorld?: string): { ok: true; auth: Auth } | { ok: false; why: string } => {
+    const recheckAuth = (targetWorld?: string | null): { ok: true; auth: Auth } | { ok: false; why: string } => {
       const f = resolveMcplToken(token).auth;
       if (f?.id !== auth!.id) return { ok: false, why: "token no longer valid" };
-      const checkWorld = targetWorld ?? auth!.world ?? "commons";
-      if (!joinAllowed(f, checkWorld, f.world ?? "commons")) return { ok: false, why: "world narrowed away" };
+      if (targetWorld !== null) {
+        const checkWorld = targetWorld ?? auth!.world ?? "commons";
+        if (!joinAllowed(f, checkWorld, f.world ?? "commons")) return { ok: false, why: "world narrowed away" };
+      }
       return { ok: true, auth: f };
     };
     const prev = sessions.get(auth!.id);
     if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close({ hostLost: true }); }
-    const session = new Session(auth!, ws, token ?? "", mintedWorld, recordStart, initialWait, recheckAuth);
+    const session = new Session(auth!, ws, token ?? "", mintedWorld, recordStart, initialWait, recheckAuth, initialDeparted, dialWorld);
     wire.rememberAuthor(auth!);
     sessions.set(auth!.id, session);
     startSession(session, ws, auth!);

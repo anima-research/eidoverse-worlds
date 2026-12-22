@@ -90,19 +90,10 @@ function airFog() {
   return output;
 }
 let previousFog = null, installed = false, dirty = true, fold = { entities: {} };
-let skyDome=null, skySaved=null;
+let skySaved=null;
 const warned=new Set();
 function warn(message){if(!warned.has(message)){warned.add(message);report('water',new Error(message));}}
 function updateEnvironmentSky(look) {
-  if(skyDome){scene.remove(skyDome);skyDome.geometry.dispose();skyDome.material.dispose();skyDome=null;}
-  if(look?.gradient){
-    const g=look.gradient,c=(v)=>new THREE.Color().setRGB(v[0],v[1],v[2],THREE.LinearSRGBColorSpace);
-    const mat=new THREE.MeshBasicNodeMaterial({side:THREE.BackSide,depthWrite:false}),y=TSL.positionLocal.y.div(18000);
-    mat.colorNode=TSL.mix(TSL.mix(TSL.color(c(g.horizon)),TSL.color(c(g.top)),y.max(0).pow(.45)),TSL.color(c(g.bottom??g.horizon)),y.negate().max(0).pow(.45));
-    skyDome=new THREE.Mesh(new THREE.SphereGeometry(18000,32,16),mat);
-    skyDome.userData.skyExempt=true;skyDome.userData.noWet=true;skyDome.userData.noCloudShadow=true;skyDome.renderOrder=-100;
-    scene.add(skyDome);
-  }
   if(!look?.sun){
     envLight=null;
     if(skySaved){sun.color.copy(skySaved.sunColor);sun.intensity=skySaved.sunIntensity;sun.position.copy(skySaved.sunPosition);skySaved=null;}
@@ -270,7 +261,6 @@ export function updateWater() {
   airCount.value=airs.length;
   updateWaterView();
   if(lookDirty){lookDirty=false;const f=foldOfView(state.st),look=lookOf(f,state.st.sky,{poseOf:id=>poseFor(f,id)});lookIds.clear();if(look.sun)lookIds.add(look.sun.id);updateEnvironmentSky(look);}
-  if(skyDome)skyDome.position.copy(camera.position);
 }
 const volumeIds = new Set();
 onWorldChange(ev=>{ if(zoneChangeTouches(ev,state.st.entities,volumeIds))dirty=true; if(lookChangeTouches(ev,lookIds))lookDirty=true; });

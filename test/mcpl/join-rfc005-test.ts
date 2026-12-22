@@ -235,10 +235,10 @@ async function connectHost(token: string, query = "", mode: "accept" | "decline"
     clientInfo: { name: "join-test", version: "0" },
   });
   rpc({ jsonrpc: "2.0", method: "notifications/initialized" });
-  await request("featureSets/update", {
+  const policy = await request("featureSets/update", {
     effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle", "channels.join", "channels.publish", "channels.incoming"],
   });
-  return { ws, request, inbound, init };
+  return { ws, request, inbound, init, policy };
 }
 
 /** A plain-MCP client: the same transport, but `initialize` omits capabilities.experimental.mcpl, so the server sets
@@ -967,6 +967,97 @@ async function shut(h: { ws: WebSocket }) {
       !backHome.result?.isError && sawTimeout === true,
       JSON.stringify(obsMsgs.slice(kHostLoss).filter((m) => m.type === "leave")));
     obsWs.close();
+
+    // ── 4c-ii. sticky leave across reconnect, pinned ?world=, empty ?world=, home world, and door restart ──
+    const worldPresent = async (w: string, id: string): Promise<boolean> => {
+      const r = await fetch(`http://127.0.0.1:${WPORT}/worlds`, { headers: { authorization: "Bearer roamer-token" } });
+      const b = await r.json() as { worlds?: { name: string; people?: ({ id: string } | string)[] }[] };
+      const entry = b.worlds?.find((x) => x.name === w);
+      return !!entry?.people?.some((p) => (typeof p === "string" ? p : p.id) === id);
+    };
+    // Start with a pinned ?world=commons host config, travel to annex, then leave annex
+    const s1 = await connectHost("roamer-token", "&world=commons");
+    const movedAnnex = await s1.request("tools/call", { name: "travel", arguments: { world: "annex" } });
+    const leftAnnex = await s1.request("tools/call", { name: "leave", arguments: {} });
+    await shut(s1);
+
+    // Reconnect without ?world= (and with empty ?world=): stays out of all worlds on /worlds and explains why
+    const s2 = await connectHost("roamer-token", RESUME);
+    const ch2 = (await s2.request("channels/list", {})).result?.channels ?? [];
+    const look2 = txt(await s2.request("tools/call", { name: "look", arguments: {} }));
+    await shut(s2);
+    const s2Empty = await connectHost("roamer-token", "&world=");
+    const ch2Empty = (await s2Empty.request("channels/list", {})).result?.channels ?? [];
+    check("#58 reconnect without ?world= (or empty ?world=) after leave stays out on /worlds and explains why",
+      !movedAnnex.result?.isError && !leftAnnex.result?.isError
+        && ch2.length === 0 && ch2Empty.length === 0
+        && /left "annex".*travel/i.test(s2.init.result?.instructions ?? "")
+        && /left "annex".*travel/i.test(s2.policy.result?.notes?.[0] ?? "")
+        && /^Lane: not in any world \(left "annex"\)/.test(look2)
+        && !(await worldPresent("annex", "roamer")) && !(await worldPresent("commons", "roamer")),
+      JSON.stringify({ ch2, ch2Empty, instr: s2.init.result?.instructions, notes: s2.policy.result?.notes, look2 }));
+    await shut(s2Empty);
+
+    // Reconnect with ?world=annex (left world) OR ?world=commons (unchanged pinned config URL): both stay out
+    const s3Left = await connectHost("roamer-token", "&world=annex");
+    const ch3Left = (await s3Left.request("channels/list", {})).result?.channels ?? [];
+    await shut(s3Left);
+    const s3Pin = await connectHost("roamer-token", "&world=commons");
+    const ch3Pin = (await s3Pin.request("channels/list", {})).result?.channels ?? [];
+    check("#58 reconnect with ?world= naming either the world left or the pinned dial world still stays out on /worlds",
+      ch3Left.length === 0 && ch3Pin.length === 0
+        && /left "annex".*travel/i.test(s3Left.init.result?.instructions ?? "")
+        && /left "annex".*travel/i.test(s3Pin.init.result?.instructions ?? "")
+        && !(await worldPresent("annex", "roamer")) && !(await worldPresent("commons", "roamer")),
+      JSON.stringify({ ch3Left, ch3Pin, instrLeft: s3Left.init.result?.instructions, instrPin: s3Pin.init.result?.instructions }));
+    await shut(s3Pin);
+
+    // Door restart: persisted departure survives a process restart
+    await restartDoor();
+    const s4 = await connectHost("roamer-token", RESUME);
+    const ch4 = (await s4.request("channels/list", {})).result?.channels ?? [];
+    check("#58 deliberate leave survives a door restart and /worlds still shows agent absent",
+      ch4.length === 0
+        && /left "annex".*travel/i.test(s4.init.result?.instructions ?? "")
+        && !(await worldPresent("annex", "roamer")) && !(await worldPresent("commons", "roamer")),
+      JSON.stringify({ ch4, instr: s4.init.result?.instructions }));
+    await shut(s4);
+
+    // Dialing a genuinely DIFFERENT world (?world=keep) enters and clears persisted departure
+    const s5 = await connectHost("roamer-token", "&world=keep");
+    const ch5 = (await s5.request("channels/list", {})).result?.channels ?? [];
+    const depAfterKeep = JSON.parse(readFileSync(statePath, "utf8")).__departed?.roamer;
+    check("#58 dialing ?world= for a different world enters it and clears persisted departure",
+      ch5[0]?.id === "world:keep"
+        && !s5.init.result?.instructions
+        && (s5.policy.result?.notes ?? []).length === 0
+        && depAfterKeep === undefined
+        && (await worldPresent("keep", "roamer")),
+      JSON.stringify({ ch5, instr: s5.init.result?.instructions, notes: s5.policy.result?.notes, depAfterKeep }));
+
+    // Leaving the HOME world (commons) also sticks across reconnect without ?world=
+    const toHome = await s5.request("tools/call", { name: "travel", arguments: { world: "commons" } });
+    const leftHome = await s5.request("tools/call", { name: "leave", arguments: {} });
+    await shut(s5);
+    const s6 = await connectHost("roamer-token", RESUME);
+    const ch6 = (await s6.request("channels/list", {})).result?.channels ?? [];
+    check("#58 reconnect without ?world= after leaving home world stays out (does not drop into commons)",
+      !toHome.result?.isError && !leftHome.result?.isError
+        && ch6.length === 0
+        && /left "commons".*travel/i.test(s6.init.result?.instructions ?? "")
+        && !(await worldPresent("commons", "roamer")),
+      JSON.stringify({ ch6, instr: s6.init.result?.instructions }));
+
+    // Explicit travel after departed reconnect re-attaches AND clears departure so a later RESUME enters again
+    const reEntered = await s6.request("tools/call", { name: "travel", arguments: { world: "commons" } });
+    await shut(s6);
+    const s7 = await connectHost("roamer-token", RESUME);
+    const ch7 = (await s7.request("channels/list", {})).result?.channels ?? [];
+    check("#58 explicit travel after departed reconnect clears departure so a subsequent reconnect enters normally",
+      !reEntered.result?.isError && ch7[0]?.id === "world:commons" && !s7.init.result?.instructions
+        && (await worldPresent("commons", "roamer")),
+      JSON.stringify({ reEntered: txt(reEntered), ch7, instr: s7.init.result?.instructions }));
+    await shut(s7);
   }
 
   // ── 5. world server down → travel refused before detaching; connection kept ─

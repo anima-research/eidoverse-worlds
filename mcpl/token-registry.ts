@@ -9,6 +9,8 @@ export type TokenAuth = {
   /** `false` narrows founding away. Absent: no narrowing, though no agent founds through the door today (a join
    *  never founds; founding is tools/world.ts found). */
   create?: boolean;
+  /** Operator default for talk-at facing wake (`false` disables implicit facing wake; agent can override via `activity`). */
+  talkAt?: boolean;
 };
 
 type Log = Pick<Console, "error" | "warn">;
@@ -74,6 +76,7 @@ export function readTokenRegistry(tokensPath: string, examplePath: string, log: 
         ? auth.worlds.filter((world): world is string => typeof world === "string")
         : undefined,
       create: typeof auth.create === "boolean" ? auth.create : undefined,
+      talkAt: typeof auth.talkAt === "boolean" ? auth.talkAt : undefined,
     };
   }
   return accepted;

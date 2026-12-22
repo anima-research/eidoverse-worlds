@@ -26,7 +26,7 @@ function menuFor(display) {
   if (!them.id && !them.me) return [{ id: 'mention', label: 'Mention' }, ...reachItems(display)];
   const items = R.personActions(me, them, { muted: them.muted });
   if (them.me) return items;
-  return [...items, ...reachItems(display), ...consentItems(them.id)];
+  return [...items, ...reachItems(display), { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
 }
 export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(display));
   return b ? `<span class="who-badge" data-tone="${b.tone}">${esc(b.text)}</span>` : ''; };

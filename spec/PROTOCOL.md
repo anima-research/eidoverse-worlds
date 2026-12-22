@@ -1119,7 +1119,8 @@ permission's `needs` are pinned in `spec/registry-pin.json` (`role-defs.vocab`).
 The permissions in each built-in set never change once released. So a role can
 do the same things on every engine version. Its `can` may be stored in full, in
 part, or not at all, and a writer MAY do any of these. If a world should start
-out differently, it gets starter config at founding, as it gets `default-role`.
+out differently, it gets starter config at founding, as it gets `default-role`
+(newly founded worlds start with `role-defs: { moderator: { can: { readChat: true } } }`).
 
 A permission added later is off for every role except the owner. A new
 permission may be split out of an older one, its parent. Wherever a `can`

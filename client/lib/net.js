@@ -27,9 +27,11 @@ let toast = (m, kind) => console.log(`[net:${kind ?? 'info'}] ${m}`);
 export const net = {
   ws: null,
   joined: false,
+  joinSeq: 0,
   myId: null,
   mySub: null,
   status: 'connecting',
+  downSince: null,   // performance.now() of the first failed dial since the last live moment; null while live, refused or waiting on a full world
   latency: null,
 };
 
@@ -235,6 +237,7 @@ export function sendJoin() {
     warnedNoRenderer = true;
     console.warn("[net] ?renderer, but this client has no renderer: it does not join as one. A door key admits it as a spectator; the renderers' credential admits renderers only, so with that it is refused.");
   }
+  if (net.joined) bus.emit('rejoin-sent');
   net.ws.send(JSON.stringify({
     type: 'join', world: CONFIG.world, id,
     avatar: hooks.myAvatarPath(),
@@ -594,6 +597,8 @@ function onSocketClosed(ev) {
   if (sock && net.ws && sock !== net.ws) { if (sock === intentionalClose) intentionalClose = false; return; }
   clearInterval(clockTimer); clockTimer = null;
   net.joined = false;
+  const downSince = net.downSince;
+  net.downSince = null;
   if (intentionalClose && (intentionalClose === true || intentionalClose === sock || !sock)) { intentionalClose = false; return; }
   if (ev.code === 4002) {
     net.status = 'rejected';
@@ -658,6 +663,7 @@ function onSocketClosed(ev) {
     return;
   }
   net.status = 'retrying';
+  net.downSince = downSince ?? performance.now();
   bus.emit('net', net);
   setTimeout(connect, redial.next());
 }
@@ -928,10 +934,12 @@ async function onSnapshot(msg) {
   bus.emit('your-rights', net.myRights);
   markPhase('connect', 1);
   net.joined = true;
+  net.joinSeq++;
   redial.reset();
   everJoined = true;
   worldSaved = false;
   net.status = 'live';
+  net.downSince = null;
   net.myId = msg.you;
   net.mySub = msg.yourSub ?? null;
   net.renameAfter = msg.renameAfter ?? null; net.renameCooldownDays = msg.renameCooldownDays ?? null;
