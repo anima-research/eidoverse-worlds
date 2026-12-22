@@ -30,6 +30,7 @@ export const net = {
   myId: null,
   mySub: null,
   status: 'connecting',
+  downSince: null,   // performance.now() of the first failed dial since the last live moment; null while live, refused or waiting on a full world
   latency: null,
 };
 
@@ -594,6 +595,8 @@ function onSocketClosed(ev) {
   if (sock && net.ws && sock !== net.ws) { if (sock === intentionalClose) intentionalClose = false; return; }
   clearInterval(clockTimer); clockTimer = null;
   net.joined = false;
+  const downSince = net.downSince;
+  net.downSince = null;
   if (intentionalClose && (intentionalClose === true || intentionalClose === sock || !sock)) { intentionalClose = false; return; }
   if (ev.code === 4002) {
     net.status = 'rejected';
@@ -658,6 +661,7 @@ function onSocketClosed(ev) {
     return;
   }
   net.status = 'retrying';
+  net.downSince = downSince ?? performance.now();
   bus.emit('net', net);
   setTimeout(connect, redial.next());
 }
@@ -932,6 +936,7 @@ async function onSnapshot(msg) {
   everJoined = true;
   worldSaved = false;
   net.status = 'live';
+  net.downSince = null;
   net.myId = msg.you;
   net.mySub = msg.yourSub ?? null;
   net.renameAfter = msg.renameAfter ?? null; net.renameCooldownDays = msg.renameCooldownDays ?? null;
