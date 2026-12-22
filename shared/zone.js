@@ -209,11 +209,18 @@ export function foldOfView(view) {
   return { entities };
 }
 
+/** Normalize an OMI_environment_sky gradient ({ top, horizon, bottom? } linear [r, g, b] 0..1; absent bottom = horizon), or null. */
+export function normalizeGradient(g) {
+  const rgb = (c) => v3(c) && c.every((x) => x >= 0 && x <= 1);
+  return g && typeof g === "object" && !Array.isArray(g) && rgb(g.top) && rgb(g.horizon)
+    ? { top: [...g.top], horizon: [...g.horizon], bottom: rgb(g.bottom) ? [...g.bottom] : [...g.horizon] }
+    : null;
+}
+
 /** The authored look: {gradient (@world.sky.gradient, OMI_environment_sky; bottom absent = horizon) | null, sun | null}. The sun
  *  is the first directional light thing by id (componentspec light): {id, color, intensity, toward (unit, world: its +Z)}. */
 export function lookOf(st, sky, { poseOf = (id) => worldPose(st, id) } = {}) {
-  const g = sky?.gradient, rgb = (c) => v3(c) && c.every((x) => x >= 0 && x <= 1);
-  const gradient = g && rgb(g.top) && rgb(g.horizon) ? { top: [...g.top], horizon: [...g.horizon], bottom: rgb(g.bottom) ? [...g.bottom] : [...g.horizon] } : null;
+  const gradient = normalizeGradient(sky?.gradient);
   let sun = null;
   for (const id of Object.keys(st?.entities ?? {}).sort()) { const L = st.entities[id].c.light;
     if (id === "@world" || L?.kind !== "directional" || offChain(st, id)) continue;

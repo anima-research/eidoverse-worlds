@@ -456,9 +456,10 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
     const g3 = await sock(S4.port); const jg3 = await g3.join("heath", "visitor-z");
     ok(/moderation power/.test(visBans) && kk.ok && !!jg2.snapshot && bb.ok && !jg3.snapshot && /banned/.test(jg3.errors.join(" ")),
       "RS9 the ban list is for moderators; after a guest's kick a fresh guest from the address gets in, after a guest's ban it doesn't", [visBans.slice(0, 60), kk.ok, jg2.errors, bb.refused, jg3.errors]);
-    // RS10 (R 10-18): speech is arrival-only. "the secret word is heron" was said (RS4) before Fern's new leg (mo) and Newt
-    // arrived: neither a moderator nor a stranger reads it back, by the history message, the authority's history or the
-    // join's window; an owner (Wren, an owner since RS7) joining later reads the master log, and its join counts it
+    // RS10 (R 10-18, updated 12-20): speech is arrival-only for roles without readChat. "the secret word is heron" was said (RS4)
+    // before Fern's new leg (mo) and Newt arrived: Newt (basic) reads none of it back; Fern (moderator, holding readChat via
+    // new-world starter role-defs) and Wren (owner) arriving later read the master log; turning moderator readChat off in role-defs
+    // stops a freshly arriving moderator from reading it back
     const heron = (x) => JSON.stringify(x ?? null).includes("heron");
     // each read records that a page CAME (a slow reply is not a withheld line): {got, heron}
     const hist2 = async (c) => { const id = `h${Math.random()}`; const k5 = c.msgs.length; c.raw({ type: "history", reqId: id, limit: 300 });
@@ -468,10 +469,16 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
     const nt = await sock(S4.port); const jn = await nt.join("heath", "Newt", { agentToken: mint({ kind: "agent", name: "Newt", sub: "agent:newt@home.test" }) });
     const w2 = await sock(S4.port); const jw2 = await w2.join("heath", "Wren", { agentToken: "tok-wren" });   // a takeover of Wren's leg: a fresh arrival
     const seen10 = { newtWs: await hist2(nt), newtReq: await histReq(nt, { limit: 200 }), newtJoin: heron(jn.snapshot?.state) || jn.snapshot?.chat?.chatTotal !== 0,
-      fernWs: await hist2(mo), fernReq: await histReq(mo, { verbs: ["say"], limit: 200 }), fernJoin: heron(jm.snapshot?.state) || jm.snapshot?.chat?.chatTotal !== 0,
+      fernWs: await hist2(mo), fernReq: await histReq(mo, { verbs: ["say"], limit: 200 }), fernTotal: jm.snapshot?.chat?.chatTotal,
       ownerWs: await hist2(w2), ownerReq: await histReq(w2, { verbs: ["say"], limit: 200 }), ownerTotal: jw2.snapshot?.chat?.chatTotal, ownerWindow: jw2.snapshot?.chat?.recentChat?.length };
-    ok(!!jn.snapshot && !!jw2.snapshot && none(seen10.newtWs) && none(seen10.newtReq) && !seen10.newtJoin && none(seen10.fernWs) && none(seen10.fernReq) && !seen10.fernJoin && some(seen10.ownerWs) && some(seen10.ownerReq) && seen10.ownerTotal > 0 && seen10.ownerWindow === 0,
-      "RS10 speech is arrival-only: a stranger and a moderator who arrived after a say read none of it back (history, the authority's history, the join); an owner arriving later reads the master log", seen10);
+    const modOff = await w2.req("set", { id: "@world", component: "role-defs", value: { moderator: { can: { readChat: false } } } });
+    const mo2 = await sock(S4.port); const jm2 = await mo2.join("heath", "Fern", { agentToken: "tok-fern" });
+    const seen10Off = { modOff: modOff.ok ?? modOff, ws: await hist2(mo2), req: await histReq(mo2, { verbs: ["say"], limit: 200 }), join: heron(jm2.snapshot?.state) || jm2.snapshot?.chat?.chatTotal !== 0 };
+    ok(!!jn.snapshot && !!jw2.snapshot && none(seen10.newtWs) && none(seen10.newtReq) && !seen10.newtJoin
+      && some(seen10.fernWs) && some(seen10.fernReq) && seen10.fernTotal > 0
+      && some(seen10.ownerWs) && some(seen10.ownerReq) && seen10.ownerTotal > 0 && seen10.ownerWindow === 0
+      && seen10Off.modOff === true && none(seen10Off.ws) && none(seen10Off.req) && !seen10Off.join,
+      "RS10 speech is arrival-only: a stranger without readChat reads none of it back; a moderator in a new world (starter readChat) and an owner read the master log; removing moderator readChat via role-defs restores the arrival floor", { seen10, seen10Off });
     // RS10b (the house's view, #260 10-20): reading speech back is a permission a role holds (readChat), not a role named in
     // the protocol: Newt, granted readChat alone, reads the master log on a fresh arrival; still nothing for Newt before it
     const gr = await w2.req("set", { id: "@world", component: `roles:${you(jn)}`, value: { role: "basic", can: { readChat: true } } });
@@ -485,7 +492,7 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
     ok(seen10c.joined && none(seen10c.ws) && none(seen10c.req) && seen10c.total === 0,
       "RS10c a server operator with no role in a world reads none of its speech from before arriving (history, the authority's history, the join)", seen10c);
     op.close();
-    for (const x of [vy, mo, gv, g2, nt, w2, nt2]) x.close(); }
+    for (const x of [vy, mo, mo2, gv, g2, nt, w2, nt2]) x.close(); }
   for (const x of [own, fern, wren]) x.close(); S4.proc.kill(); }
 
 // ---- AG (pure): a Discord account's age is its snowflake's timestamp; the gate's policy, case by case ----

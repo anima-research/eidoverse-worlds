@@ -2,12 +2,13 @@ import { bus } from '../base.js';
 import { net, sendRequest, replica, identities, presentName, personName } from '../net.js';
 import { toast } from './ui.js';
 import { escapeHtml as esc } from './markup.js';
+import { rowHtml, cardHtml } from '../edit/rows.js';
 import * as R from '../../../shared/protocol/roles.js';
 import { listedIn, leftWords } from '../../../shared/protocol/access.js';
 import { serverNow, serverUntil } from '../serverclock.js';
 
 const ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
-const SPANS = [['', 'no end'], ['3600000', '1 hour'], ['86400000', '1 day'], ['604800000', '1 week']];
+const SPANS = [['', 'No end'], ['3600000', '1 hour'], ['86400000', '1 day'], ['604800000', '1 week']];
 const wc = () => replica.st?.entities?.['@world']?.c ?? {};
 const me = () => { const r = net.myRights ?? {}; return { id: net.you, role: r.role ?? 'basic', rank: r.rank ?? 0, permissions: r.permissions ?? [] }; };
 const isOwner = () => R.isOwner(me());
@@ -67,21 +68,23 @@ export function paintListed(b) {
   const row = (r) => {
     const bits = [r.role, here.has(r.id) ? 'here now' : null, Number.isSafeInteger(r.until) ? leftWords(r.until, now) : null, r.id === net.you ? 'you' : null].filter(Boolean);
     const ctl = grant && mayChange(r.id, r.role)
-      ? sel('ap-role', opts.map((x) => [x.id, x.name]), r.role)
-        + sel('ap-until', [['', 'ends ▸'], ...SPANS.map(([v, l]) => [v || 'never', l])], '')
-        + `<button type="button" class="rp-btn ap-rm" title="take ${esc(whoName(r.id))} off the list">✕</button>` : '';
+      ? `<span class="rp-row-ctls">${sel('ap-role', opts.map((x) => [x.id, x.name]), r.role)}`
+        + `${sel('ap-until', [['', 'Ends ▸'], ...SPANS.map(([v, l]) => [v || 'never', l])], '')}`
+        + `<button type="button" class="rp-btn ap-rm" title="Take ${esc(whoName(r.id))} off the list">✕</button></span>` : '';
     return `<div class="rp-row ap-row" data-who="${esc(r.id)}"><div class="rp-main"><b>${esc(whoName(r.id))}</b> <span class="rp-dim">${esc(bits.join(' · '))}</span></div>${ctl}</div>`;
   };
   const unlisted = [...new Set(identities.values())].filter((id) => id !== net.you && !listedIn(c, id, now));
-  let html = `<p class="rp-dim ap-you">your identity here: <code>${esc(net.you ?? '…')}</code> (an owner can add you by it)</p>`
-    + `<h4 class="rp-h">Listed here (${rows.length})</h4>${rows.map(row).join('') || '<p class="rp-note">nobody is listed by name</p>'}`;
+  const listedInner = `<p class="rp-dim ap-you">Your identity here: <code>${esc(net.you ?? '…')}</code> (an owner can add you by it).</p>`
+    + (rows.map(row).join('') || '<p class="rp-note">Nobody is listed by name.</p>');
+  let html = cardHtml(`Listed here (${rows.length})`, listedInner);
   if (grant && ui.role) {
-    html += `<h4 class="rp-h">Add someone</h4><div class="ap-add"><input type="search" class="pm-text ap-q" placeholder="a name seen here, or an identity (u-…)" value="${esc(ui.q)}"> <button type="button" class="rp-btn ap-find">find</button></div>`
-      + `<label class="row wide"><span class="nm">as</span><span class="ctl">${sel('ap-add-role', opts.map((r) => [r.id, r.name]), ui.role)}</span></label>`
-      + `<label class="row wide"><span class="nm">for</span><span class="ctl">${sel('ap-add-span', SPANS, ui.span)}</span></label>`
-      + (ui.hits ?? []).map((h) => `<div class="rp-row ap-hit" data-who="${esc(h.id)}"><div class="rp-main"><b>${esc(h.name)}</b> <span class="rp-dim">${esc(h.by)}</span></div><button type="button" class="rp-btn">add</button></div>`).join('')
+    const addInner = `<div class="ap-add"><input type="search" class="pm-text ap-q" placeholder="Name seen here, or identity (u-…)" value="${esc(ui.q)}"><button type="button" class="rp-btn ap-find">Find</button></div>`
+      + rowHtml('Role', sel('ap-add-role', opts.map((r) => [r.id, r.name]), ui.role))
+      + rowHtml('Duration', sel('ap-add-span', SPANS, ui.span))
+      + (ui.hits ?? []).map((h) => `<div class="rp-row ap-hit" data-who="${esc(h.id)}"><div class="rp-main"><b>${esc(h.name)}</b> <span class="rp-dim">${esc(h.by)}</span></div><button type="button" class="rp-btn">Add</button></div>`).join('')
       + (ui.note ? `<p class="rp-note ap-note">${esc(ui.note)}</p>` : '')
-      + (unlisted.length ? `<h4 class="rp-h">Here now, not listed (${unlisted.length})</h4><div class="rp-actions ap-here">${unlisted.map((id) => `<button type="button" class="rp-btn" data-who="${esc(id)}">+ ${esc(whoName(id))}</button>`).join('')}</div>` : '');
+      + (unlisted.length ? `<div class="sec-cap">Here now, not listed (${unlisted.length})</div><div class="rp-actions ap-here">${unlisted.map((id) => `<button type="button" class="rp-btn" data-who="${esc(id)}">+ ${esc(whoName(id))}</button>`).join('')}</div>` : '');
+    html += cardHtml('Add someone', addInner);
   }
   if (ui.refused) html += `<p class="rp-warn ap-refused">${esc(ui.refused)}</p>`;
   b.innerHTML = html;
