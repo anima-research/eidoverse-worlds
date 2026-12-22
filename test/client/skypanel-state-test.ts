@@ -267,38 +267,5 @@ for (const [what, order] of [["an earlier write's ok while the later one is stil
 }
 S.reply = { ok: true };
 
-// #551 Step 2: when optional -extras sky modules are absent, skypanel stays calm (never blames the GPU) and shows gradient skies cleanly
-console.log("SKY PANEL — #551 optional -extras absent and gradient sky");
-{
-  Object.assign(S, { rendering: false, degraded: false, extrasAvailable: false, cloudQuality: "off", impl: "skymesh" });
-  logSky({ hours: 12, rate: 0, weather: "clear" });
-  const b = fresh();
-  const sy = [...b.querySelectorAll("select")].find((s) => [...(s as HTMLSelectElement).options].some((o) => o.value === "skymesh")) as HTMLSelectElement;
-  const detOpt = [...sy.options].find((o) => o.value === "eidoverse") as HTMLOptionElement;
-  check("#551 absent -extras with unset system: no GPU-fault note, no clouds⚙ nag, Sky select shows skymesh and disables eidoverse",
-    youOf(b) === "" && sy.value === "skymesh" && detOpt?.disabled === true,
-    JSON.stringify({ you: youOf(b), sy: sy.value, disabled: detOpt?.disabled }));
-  logSky({ hours: 12, rate: 0, system: "eidoverse" });
-  check("#551 absent -extras with explicit system: eidoverse says extras not installed (never blames GPU)",
-    /extras not installed/.test(youOf(b)) && !/GPU/.test(youOf(b)), youOf(b));
-  logSky({ hours: 12, rate: 0, gradient: { top: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8] } });
-  S.degraded = true; bus.emit("sky-degraded");
-  const wLine = b.querySelector(".state-world")?.textContent ?? "";
-  check("#551 gradient sky names itself cleanly in the world line with no GPU-fault note even if degraded",
-    wLine.includes("gradient sky") && youOf(b) === "", JSON.stringify({ wLine, you: youOf(b) }));
-  S.degraded = false;
-  // Opening panel while extrasAvailable is true, then 404 arrives: Sky select flips from disabled eidoverse -> skymesh
-  Object.assign(S, { extrasAvailable: true, impl: "eidoverse" });
-  logSky({ hours: 12, rate: 0 });
-  const b2 = fresh();
-  const sy2 = [...b2.querySelectorAll("select")].find((s) => [...(s as HTMLSelectElement).options].some((o) => o.value === "skymesh")) as HTMLSelectElement;
-  S.extrasAvailable = false; S.impl = "skymesh"; bus.emit("sky-state");
-  check("#551 panel open across first 404 flips unset Sky select from disabled eidoverse to skymesh",
-    sy2.value === "skymesh", sy2.value);
-  b2.remove();
-  b.remove();
-  Object.assign(S, { extrasAvailable: true, cloudQuality: "medium", impl: "eidoverse" });
-}
-
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

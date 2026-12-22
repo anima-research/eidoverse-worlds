@@ -9,7 +9,7 @@ import { previewSky, skyArgs, skyImpl, WEATHERS, CLOUDS, SKY_QUALITY, skyQuality
 import { GRASS_QUALITY, getGrassQuality, setGrassQuality,
   getGrassDensity, getGrassShed, getGrassApplied } from '../terrain.js';
 import { MODEL_QUALITY } from '../render/lod_policy.js';
-import { loggedSky, skyPreviewing, skyRendering, skyDegraded, skyExtrasAvailable, getCloudQuality, cloudsOffByBudget } from '../sky/sky.js';
+import { loggedSky, skyPreviewing, skyRendering, skyDegraded, getCloudQuality, cloudsOffByBudget } from '../sky/sky.js';
 import { effectiveClock } from '../../../shared/forecast.js';
 import { stateLines } from '../ui/statelines.js';
 import { modelQuality, dialModelQuality } from '../realize/models.js';
@@ -47,8 +47,7 @@ export function paintSky(body) {
     if (!L) { lines.set('no sky logged yet', skyRendering() ? 'loading…' : null); return; }
     const a = L.args;
     const parts = [];
-    if (a.gradient) parts.push('gradient sky');
-    else if (a.system === 'skymesh') parts.push('basic sky');
+    if (a.system === 'skymesh') parts.push('basic sky');
     const ec = effectiveClock({ ...a, ts: L.t0 }, serverNow());
     if (ec.mode === 'real') parts.push(`real clock (${ec.tz})`);
     else {
@@ -57,7 +56,7 @@ export function paintSky(body) {
         + `${ec.mode === 'rated' ? ' (running)' : ''}${ec.requestedTz ? ` (tz ${ec.requestedTz} not recognised)` : ''}`);
     }
     if (a.weather) parts.push(a.weather);
-    const basic = a.system === 'skymesh' || !!a.gradient || !skyExtrasAvailable();
+    const basic = a.system === 'skymesh';
     const clouds = basic ? a.clouds : (CLOUDS.includes(a.clouds) ? a.clouds : 'cumulus');
     if (clouds) parts.push(`clouds ${clouds}`);
     if (a.world && a.world !== 'earth') parts.push(a.world);
@@ -66,8 +65,7 @@ export function paintSky(body) {
     if (skyPreviewing()) you.push('previewing (not logged)');
     else if (commit.classList.contains('dirty')) you.push("your unsaved edits aren't shown — a new sky was logged");
     if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your clouds⚙ is off)');
-    if (skyDegraded() && a.system !== 'skymesh' && !a.gradient) you.push("the basic sky (this GPU can't run the full one)");
-    else if (!skyExtrasAvailable() && a.system === 'eidoverse' && !a.gradient) you.push('built-in sky (detailed sky extras not installed)');
+    if (skyDegraded() && a.system !== 'skymesh') you.push("the basic sky (this GPU can't run the full one)");
     lines.set(parts.join(' · '), you.join(' · '));
   };
   bus.on('sky-state', readState);
@@ -132,8 +130,8 @@ export function paintSky(body) {
     (v) => preview({ clouds: v }));
   body.appendChild(clRow);
 
-  const { row: syRow, select: sy } = selectRow('Sky', [['skymesh', 'SkyMesh (built-in)'], ['eidoverse', 'Detailed (extras)']], 'skymesh',
-    (v) => preview({ system: v, gradient: undefined }));
+  const { row: syRow, select: sy } = selectRow('Sky', [['eidoverse', 'Detailed'], ['skymesh', 'Basic']], 'eidoverse',
+    (v) => preview({ system: v }));
   body.appendChild(syRow);
   const { row: sqRow, select: sq } = selectRow('Detail ⚙', SKY_QUALITY, skyQuality(), (v) => { setSkyQuality(v); flashHint(`sky detail ${v}: applies when the sky is next built (reload to see it now)`); });
   sqRow.title = 'Local performance setting — not shared with the world'; void sq;
@@ -215,10 +213,6 @@ export function paintSky(body) {
   const basicRows = [];
   const syncBasicOnly = () => {
     const dead = skyImpl() === 'eidoverse';
-    const hasExtras = skyExtrasAvailable();
-    const detailedOpt = [...sy.options].find((o) => o.value === 'eidoverse');
-    if (detailedOpt && detailedOpt.disabled !== !hasExtras) detailedOpt.disabled = !hasExtras;
-    if (!hasExtras && !skyArgs().system && sy.value === 'eidoverse') sy.value = 'skymesh';
     for (const { row, input } of basicRows) {
       if (input.disabled !== dead) input.disabled = dead;
       const d = dead ? 'none' : '';
@@ -315,7 +309,7 @@ export function paintSky(body) {
     }
     if (a.weather) wx.value = a.weather;
     if (a.clouds) cl.value = a.clouds;
-    sy.value = a.system === 'skymesh' || (!a.system && !skyExtrasAvailable()) ? 'skymesh' : 'eidoverse';
+    sy.value = a.system === 'skymesh' ? 'skymesh' : 'eidoverse';
     const realTz = typeof a.tz === 'string' ? a.tz : '';
     ck.value = realTz;
     if (realTz && ck.value !== realTz) fillClocks();

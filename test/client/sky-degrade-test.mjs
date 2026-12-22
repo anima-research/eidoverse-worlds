@@ -89,14 +89,10 @@ function fakeSystem() {
   return Object.assign(sys, { domes, uniforms: {}, dispose() { for (const d of domes) d.removeFromParent(); engineDispose(); } });
 }
 // LIB: what the asset library lists under eidoverse/assets/sky and what fails to prime (the weather sounds live there, not in the engine)
-const LIB = { sky: [], missing: [], primeCalls: 0, loadCalls: 0, fail404: false };
+const LIB = { sky: [], missing: [] };
 mock.module(lib('assets.js'), () => ({
-  primeFiles: async (paths) => { LIB.primeCalls++; return paths.filter((p) => LIB.missing.includes(p)); },
-  listLibrary: async (dir) => (dir.endsWith('/sky') ? LIB.sky.map((path) => ({ path })) : []),
-  fetchBytes: async () => new Uint8Array(),
-  async loadEidoModule(name) {
-    LIB.loadCalls++;
-    if (LIB.fail404) { const e = new Error(`module ${name}: 404`); e.status = 404; throw e; }
+  primeFiles: async (paths) => paths.filter((p) => LIB.missing.includes(p)), listLibrary: async (dir) => (dir.endsWith('/sky') ? LIB.sky.map((path) => ({ path })) : []), fetchBytes: async () => new Uint8Array(),
+  async loadEidoModule() {
     globalThis.makeSkySystem = (args) => fakeSystem(args);   // through sky.js's setter, as sky_system's eval assigns it
     globalThis.makeSky = async (o = {}) => {
       BAKE.builds++; BAKE.audio = o.audio; KNOBS.push(globalThis.__ewEnv?.LCACHE ?? 'on');
@@ -120,39 +116,4 @@ try {
   check('setup: the first build ran with the light cache on, and failed on its storage texture', KNOBS[0] === 'on' && degraded.length >= 1, { KNOBS, degraded });
   check('b2 the retry builds without the light cache (level 1), as its message says', KNOBS[1] === '0', { KNOBS });
   check('…and that sky stands: not given up to SkyMesh', !sky.skyDegraded(), { KNOBS, reports });
-
-  // #551 Step 2: deliberate built-in SkyMesh default, OMI_environment_sky gradient sky, and clean -extras 404 seam
-  {
-    const l0 = LIB.loadCalls, p0 = LIB.primeCalls, r0 = reports.length;
-    await sky.applySky({ system: 'skymesh', hours: 10, ts: 2 });
-    const hasMesh = scene.children.some((c) => c.name === 'SkyMesh');
-    check('#551 SkyMesh runs directly with zero -extras fetches and skyDegraded() === false',
-      sky.skyImpl() === 'skymesh' && hasMesh && LIB.loadCalls === l0 && LIB.primeCalls === p0 && reports.length === r0 && !sky.skyDegraded(),
-      { impl: sky.skyImpl(), hasMesh, loads: LIB.loadCalls - l0, primes: LIB.primeCalls - p0, reports: reports.slice(r0) });
-
-    await sky.applySky({ gradient: { top: [0.05, 0.2, 0.6], horizon: [0.6, 0.75, 0.85] }, hours: 0, exposure: 1, ts: 3 });
-    const gradObj = scene.children.find((c) => c.name === 'gradient sky');
-    const gradExposure = renderer.toneMappingExposure;
-    sky.hideSkyForWater(true);
-    const hiddenUnderWater = gradObj?.visible === false;
-    sky.hideSkyForWater(false);
-    const shownAgain = gradObj?.visible === true;
-    check('#551 OMI_environment_sky gradient sky runs built-in with zero -extras fetches, un-dimmed exposure, and obeys hideSkyForWater',
-      sky.skyImpl() === 'gradient' && !!gradObj && !scene.children.some((c) => c.name === 'SkyMesh') && gradExposure === 1
-        && hiddenUnderWater && shownAgain && LIB.loadCalls === l0 && LIB.primeCalls === p0 && !sky.skyDegraded(),
-      { impl: sky.skyImpl(), hasGrad: !!gradObj, gradExposure, hiddenUnderWater, shownAgain });
-
-    // Missing -extras (sky_worlds.js 404): checks sky_worlds.js once BEFORE primeFor, zero retries, zero reports, zero GPU-degraded flag
-    LIB.fail404 = true;
-    const l1 = LIB.loadCalls, p1 = LIB.primeCalls, d1 = degraded.length, r1 = reports.length;
-    await sky.applySky({ hours: 14, clouds: 'clear', ts: 4 });
-    const afterFirst = { loads: LIB.loadCalls - l1, primes: LIB.primeCalls - p1, degradedEv: degraded.length - d1, reports: reports.length - r1,
-      impl: sky.skyImpl(), deg: sky.skyDegraded(), extras: sky.skyExtrasAvailable(), gradGone: !scene.children.some((c) => c.name === 'gradient sky') };
-    await sky.applySky({ hours: 16, clouds: 'clear', ts: 5 });
-    const loadsAfterSecond = LIB.loadCalls - l1;
-    check('#551 absent -extras (404) tears down gradient, switches cleanly to built-in SkyMesh once with zero primeFiles spray, zero reports, and skyDegraded() === false',
-      afterFirst.loads === 1 && afterFirst.primes === 0 && afterFirst.degradedEv === 0 && afterFirst.reports === 0
-        && afterFirst.impl === 'skymesh' && afterFirst.deg === false && afterFirst.extras === false && afterFirst.gradGone && loadsAfterSecond === 1,
-      { afterFirst, loadsAfterSecond });
-  }
 } finally { S.done(); }

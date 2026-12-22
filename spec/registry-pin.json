@@ -1819,7 +1819,7 @@
    "forecast": "no forecast: the authored weather holds",
    "override": "no manual weather inside the current forecast segment",
    "gradient": "the renderer's own sky (its day, clouds and weather)",
-   "system": "skymesh (the engine's built-in SkyMesh default; upgrades to eidoverse when optional -extras sky modules are installed)",
+   "system": "eidoverse: the detailed sky",
    "colors": "the sky's own colours",
    "audio": "off: no weather sounds (main's default)",
    "sun": "1: the sun at its own strength (a multiplier, as main's sun slider)",
@@ -1844,7 +1844,7 @@
    "forecast": "a weather policy {seed, states: [name | {state, weight}], dwell: [min, max] s, k: [min, max], transition: s, epoch (stamped)}",
    "override": "a weather act inside a forecast segment {state, k?, ts} (stamped)",
    "gradient": "a painted sky in place of the day's: {top, horizon, bottom?}, each a linear [r, g, b] 0..1 (OMI_environment_sky gradient; absent bottom = horizon). rate: 0 already pins the clock",
-   "system": "skymesh (the engine's built-in SkyMesh default) | eidoverse (detailed volumetric sky from optional -extras)",
+   "system": "eidoverse (the detailed sky) | skymesh (the basic sky, for weak GPUs)",
    "colors": "tints {star? (or sun), cloud?, sky?, fog?, shield?}, each [r, g, b] 0..1 (SWEEP-3 S1, main's)",
    "audio": "plays the asset library's weather sounds (rain, thunder) when this server has them; silent otherwise (main's sky.audio; read when the sky is built)"
   },

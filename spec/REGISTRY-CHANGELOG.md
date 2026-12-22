@@ -520,3 +520,6 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
 - 2026-12-19: Issue #551 Step 2 (sky seam): SkyMesh is the built-in default sky and eidoverse is an optional lazy-loaded -extras module
   - sky.system: its meaning of absence "eidoverse: the detailed sky" → "skymesh (the engine's built-in SkyMesh default; upgrades to eidoverse when optional -extras sky modules are installed)"
   - sky.system: its meaning "eidoverse (the detailed sky) | skymesh (the basic sky, for weak GPUs)" → "skymesh (the engine's built-in SkyMesh default) | eidoverse (detailed volumetric sky from optional -extras)"
+- 2026-12-22: Revert PR #563 on deploy candidate branch (pending sky.gradient owner choice)
+  - sky.system: its meaning of absence "skymesh (the engine's built-in SkyMesh default; upgrades to eidoverse when optional -extras sky modules are installed)" → "eidoverse: the detailed sky"
+  - sky.system: its meaning "skymesh (the engine's built-in SkyMesh default) | eidoverse (detailed volumetric sky from optional -extras)" → "eidoverse (the detailed sky) | skymesh (the basic sky, for weak GPUs)"
