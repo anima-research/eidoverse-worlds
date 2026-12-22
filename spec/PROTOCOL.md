@@ -346,7 +346,8 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   Godot's other SSAO and SSIL dials, height fog and adjustments are reserved names in it. A write of
   `sky.exposure` or `sky.fog` is refused with where it went; a stored one is
   read where `environment` sets no field for it (exposure as it is, fog × 0.018
-  per metre). Not three.js's `scene.environment`, which is the sky's image light.
+  per metre), and the next write or undo over that sky moves it there in the same
+  change, so the look stays. Not three.js's `scene.environment`, which is the sky's image light.
 - **A water body is a thing.** `water` on a thing (the same fields, `level` in
   its own frame, absent = its zone's top; `flow` may be `[x, y, z]`) fills its
   sibling `zone {shape, size, priority?, blend?, weight?, global?}` (trial; after
