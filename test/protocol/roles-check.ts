@@ -374,7 +374,7 @@ const TWIN_SOCKS = TWIN_NAMES.filter(([k]) => /Sock$/.test(k)).flatMap(([, a, b]
 // the verbs that answer a reader without inspect ok, each at least once in IN16; every other verb (but create-world and
 // fork-copy, which aren't theirs to send) answers them rights past its arguments: build, editWorld, scripts, moderation or
 // inspect, which basic lacks. sculpt meets the room's level floor first (nothing shapes it), past its arguments too
-const IN16_OK = ["body", "caption", "consent", "drive", "drop", "effect", "find", "grab", "help", "history", "inbox", "leave", "look", "measure", "move", "punt", "put", "reach", "say", "schema", "throw", "undo", "use", "wait"];
+const IN16_OK = ["body", "caption", "consent", "drive", "drop", "effect", "find", "grab", "help", "history", "inbox", "leave", "look", "measure", "move", "punt", "put", "reach", "say", "schema", "throw", "undo", "use", "vacate", "wait"];
 type TwinRec = { verb: string; args: string; code: string; past: boolean; n: number; seen: string };
 /** Every string in a value, its keys too. */
 const stringsIn = (x: any, out = new Set<string>()): Set<string> => { if (typeof x === "string") out.add(x); else if (Array.isArray(x)) for (const y of x) stringsIn(y, out);
@@ -652,7 +652,7 @@ const cases: Case[] = [
         const u = ask("undo", {}); if (v === "words") landing = code(u);
         ask("move", { to: [12, 0, 12], teleport: true }); ask("move", { to: [10.5, 0, 10.5], teleport: true }); ask("move", { to: [0, 0, 0], teleport: true });
         for (const x of ["candle", "note", "noteqz", "hello there"]) ask("say", { text: x });
-        ask("use", { id: "stoolvq", action: "sit" }); ask("look", {}); ask("move", { to: [0, 0, 0], teleport: true });
+        ask("use", { id: "stoolvq", action: "sit" }); ask("look", {}); ask("vacate", { socket: "stoolseatvq" }); ask("use", { id: "stoolvq", action: "sit" }); ask("move", { to: [0, 0, 0], teleport: true });
         ask("history", {}); ask("look", {});
         // what a hand, a person beside you and a screen you caption allow, while vic stands where he arrived
         ask("grab", { id: "keyvq" }); ask("move", { to: [0.1, 0, 0] }); ask("drop", { id: "keyvq" }); ask("wait", {}); ask("grab", { id: "keyvq" }); ask("throw", { id: "keyvq", v: [0, 1, 1] }); ask("wait", {});

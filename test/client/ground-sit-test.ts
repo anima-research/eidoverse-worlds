@@ -18,6 +18,8 @@ const base = resolve(import.meta.dir, '../../client/lib') + sep;
 const requests: [string, any][] = [];
 const postures: string[] = [];
 const chats: string[] = [];
+const busEvents: [string, any][] = [];
+let requestHandler: ((verb: string, args: any) => any) | null = null;
 let groundSits = 0;
 let me: any = null;
 const myState: any = { pos: new THREE.Vector3(), yaw: 0, seat: null, clip: 'idle' };
@@ -38,7 +40,7 @@ const seat = (host: string, label: string, at: number[], station: any = { action
 const REAL = new Set(['player/localbody.js', 'ui/commands/handlers.js', 'ui/commands/registry.js']);
 const overrides: Record<string, Record<string, unknown>> = {
   'core.js': { THREE, camera: new THREE.PerspectiveCamera(60, 1, 0.05, 100) },
-  'base.js': { CONFIG: { name: 'me' }, bus: { on() {}, emit() {} }, report() {} },
+  'base.js': { CONFIG: { name: 'me' }, bus: { on() {}, emit(t: string, p?: any) { busEvents.push([t, p]); } }, report() {} },
   'player/controller.js': { myState, keys: new Set(), xrIntent: {}, camYaw: 0, camPitch: 0, setPosture: (p: string) => { postures.push(p); }, sitHere: () => { groundSits++; } },
   'world.js': {
     avatarMounts, entities, bags: () => bags, bagOf: (id: string) => bags.get(id) ?? null,
@@ -50,7 +52,7 @@ const overrides: Record<string, Record<string, unknown>> = {
     mountTransform: () => null,
     worldHasOwner: () => true,
   },
-  'net.js': { sendRequest: async (verb: string, args: any) => { requests.push([verb, args]); return { ok: true }; }, identities: new Map() },
+  'net.js': { sendRequest: async (verb: string, args: any) => { requests.push([verb, args]); return requestHandler ? requestHandler(verb, args) : { ok: true }; }, identities: new Map() },
   'ui/chat.js': { logChat: (_w: string, t: string) => { chats.push(t); } },
   'ui/ui.js': { flashHint: () => {}, html: (s: TemplateStringsArray, ...v: unknown[]) => String.raw({ raw: s }, ...v) },
   'ui/plainwords.js': { plain: (w: string) => w, called: (id: string) => id, typeable: (w: string) => w },
@@ -84,7 +86,7 @@ await import('../../client/lib/ui/commands/handlers.js');
 const { dispatch } = await import('../../client/lib/ui/commands/registry.js');
 const { dismountMe, updateMountedMe } = await import('../../client/lib/player/localbody.js');
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };   // sendRequest's answer, then take()
-const reset = () => { requests.length = 0; postures.length = 0; chats.length = 0; groundSits = 0; myState.seat = null; avatarMounts.clear(); me = null; };
+const reset = () => { requests.length = 0; postures.length = 0; chats.length = 0; busEvents.length = 0; requestHandler = null; groundSits = 0; myState.seat = null; myState.pos.set(0, 0, 0); avatarMounts.clear(); me = null; };
 
 seat('chair', 'chair', [0.6, 0, 0]);               // well inside X's reach
 seat('ground-bench', 'ground', [1, 0, 0]);         // its id and its label both start with "ground"
@@ -119,5 +121,117 @@ check('G3 /sit <name> with no free seat or unknown/short name logs a clear messa
   rockRes.postures.length === 0 && rockRes.groundSits === 0 && rockRes.chats.some((c) => /rock has no free seat/.test(c))
   && shortRes.postures.length === 0 && shortRes.groundSits === 0 && shortRes.chats.some((c) => /nothing here called "ch"/.test(c)),
   JSON.stringify({ rockRes, shortRes }));
+
+// G4-G6: real localbody.js trySitOn + dismountMe wired to real shared/protocol/authority.js
+{
+  const D = await import('../../shared/protocol/authority.js');
+  const P = await import('../../shared/protocol/perceive.js');
+  const { custodyAt } = await import('../../server/custody.ts');
+  const { scratch } = await import('../gate/common.ts');
+  const { trySitOn } = await import('../../client/lib/player/localbody.js');
+  const root = scratch('ground-sit-vacate');
+  P.untypedLoud(true);
+  let clockMs = 1_700_000_000_000;
+  let seqW = 0;
+  const makeWorld = (withMug: boolean) => {
+    let saves = 0;
+    const w = D.worldOf({
+      name: withMug ? `mug-world-${++seqW}` : `quiet-world-${++seqW}`,
+      entries: [],
+      now: () => (clockMs += 1000),
+      writeLine: () => {},
+      presence: { bodies: {}, holds: {} },
+      savePresence: () => { saves++; },
+      custody: custodyAt(resolve(root, `custody-${seqW}.json`)),
+    });
+    const req = (actor: string, verb: string, args: any = {}) => D.request(w, actor, verb, args);
+    req('owner', 'create-world', { title: w.name });
+    req('owner', 'set', { id: '@world', component: 'default-role', value: { role: 'basic' } });
+    req('owner', 'set', { id: '@world', component: 'spawn', value: { pos: [0, 0, 0], radius: 3 } });
+    const c1 = req('owner', 'create', { components: { label: 'chair1', transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } }).refs[0].id;
+    const s1 = req('owner', 'create', { components: { parent: { to: c1 }, transform: { pos: [0, 0.5, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: 'seat' }, station: { action: 'sit' } } }).refs[0].id;
+    const c2 = req('owner', 'create', { components: { label: 'chair2', transform: { pos: [16, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } }).refs[0].id;
+    const s2 = req('owner', 'create', { components: { parent: { to: c2 }, transform: { pos: [0, 0.5, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: 'seat' }, station: { action: 'sit' } } }).refs[0].id;
+    if (withMug) {
+      req('owner', 'create', { components: { label: 'mug', transform: { pos: [1, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, grabbable: {} } });
+    }
+    return { w, req, c1, s1, c2, s2, getSaves: () => saves };
+  };
+  const registerChair = (host: string, sock: string, label: string, at: number[]) => {
+    entities.set(host, new THREE.Group());
+    bags.set(host, { label });
+    bags.set(sock, { socket: { name: 'seat' }, station: { action: 'sit' } });
+    parents.set(sock, host);
+    where.set(sock, at);
+  };
+
+  // G4 (red on main): world without physics/grabbables, two seats 16 m apart (> 3.5 m).
+  // Basic (non-inspect) untracked visitor sits on chair 1, gets up, walks to chair 2, sits on chair 2.
+  {
+    reset();
+    const { w, req, c1, s1, c2, s2, getSaves } = makeWorld(false);
+    registerChair(c1, s1, 'chair1', [0, 0.5, 0]);
+    registerChair(c2, s2, 'chair2', [16, 0.5, 0]);
+    requestHandler = (verb, args) => req('visitor', verb, args);
+    const logBefore = w.entries.length;
+    myState.pos.set(0, 0, 0);
+    trySitOn(c1); await settle();
+    const onChair1 = avatarMounts.get('me')?.to === s1 && w.presence.occupants?.visitor?.to === s1;
+    const savesBeforeVacate = getSaves();
+    dismountMe('menu'); await settle();
+    const savesDelta = getSaves() - savesBeforeVacate;
+    const emittedVacating = busEvents.some(([t, p]) => t === 'seat-vacating' && typeof p?.then === 'function');
+    const afterLeave = avatarMounts.get('me') == null && !w.presence.occupants?.visitor && w.presence.bodies.visitor === undefined;
+    myState.pos.set(16, 0, 0);
+    trySitOn(c2); await settle();
+    const onChair2 = avatarMounts.get('me')?.to === s2 && w.presence.occupants?.visitor?.to === s2;
+    check('G4 non-physics world: basic untracked visitor sits chair 1, gets up (1 savePresence), walks 16 m, sits chair 2 (no body fabricated, nothing logged)',
+      onChair1 && afterLeave && onChair2 && emittedVacating && savesDelta === 1 && w.presence.bodies.visitor === undefined && w.entries.length === logBefore,
+      JSON.stringify({ onChair1, afterLeave, onChair2, emittedVacating, savesDelta, body: w.presence.bodies.visitor, logDelta: w.entries.length - logBefore, chats }));
+
+    // G5: a late "vacate chair 1" arriving after sitting on chair 2 leaves chair 2 occupancy intact (as basic user under untypedLoud)
+    const late = req('visitor', 'vacate', { socket: s1 });
+    check('G5 late vacate naming chair 1 does not clear occupancy on chair 2',
+      late?.ok === true && late.vacated === false && w.presence.occupants?.visitor?.to === s2,
+      JSON.stringify({ late, occ: w.presence.occupants?.visitor }));
+  }
+
+  // G6: world with a grabbable mug (tracked basic body) — vacate runs endDrivesBy -> vacateAt -> clearOccupant in order
+  {
+    reset();
+    const { w, req, getSaves } = makeWorld(true);
+    // Boat starts at [2.5, 0, 0]; visitor arrives at [0, 0, 0], boards helm, drives boat to [6.0, 0, 0], then vacates.
+    // Exact order matters: endDrivesBy commits [6.0, 0, 0] before vacateAt reads the seat's world pos -> body lands at [6.0, 0.5, 0].
+    const boat = req('owner', 'create', { components: { label: 'boat', transform: { pos: [2.5, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, drive: { maxSpeed: 6, turnRate: 1.5 } } }).refs[0].id;
+    const helm = req('owner', 'create', { components: { parent: { to: boat }, transform: { pos: [0, 0.5, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: 'helm' }, station: { action: 'drive', input: { move: 'drive' } } } }).refs[0].id;
+    entities.set(boat, new THREE.Group());
+    bags.set(boat, { label: 'boat' });
+    bags.set(helm, { socket: { name: 'helm' }, station: { action: 'drive', input: { move: 'drive' } } });
+    parents.set(helm, boat);
+    where.set(helm, [2.5, 0.5, 0]);
+    requestHandler = (verb, args) => req('visitor', verb, args);
+
+    const arr = req('visitor', 'move', { to: [0, 0, 0] });
+    myState.pos.set(2.5, 0, 0);
+    trySitOn(boat); await settle();
+    const drv = req('visitor', 'drive', { id: boat, pos: [6.0, 0, 0], q: [0, 0, 0, 1] });
+    const savesBefore = getSaves();
+    dismountMe('menu'); await settle();
+    const savesDelta = getSaves() - savesBefore;
+    const atAfter = w.presence.bodies.visitor?.at;
+    const busAt = busEvents.find(([t]) => t === 'seat-vacated')?.[1];
+    // Next step to [8.5, 0, 0] is 2.5 m from the committed helm [6.0, 0.5, 0] (within TRACK.cap), vs 8.5 m from pre-seat [0, 0, 0]
+    const nextStep = req('visitor', 'move', { to: [8.5, 0, 0] });
+    const vacateLogged = w.entries.some((e: any) => e.verb === 'vacate');
+    check('G6 tracked basic body (world with grabbable mug): vacate ends drive, stamps vacateAt at driven seat pos, clears occupant (1 savePresence), logs no vacate act, and next move measures from the seat',
+      arr?.ok === true && drv?.ok === true && !w.presence.occupants?.visitor
+      && !w.presence.drives?.[boat] && savesDelta === 1
+      && Array.isArray(atAfter) && Math.abs(atAfter[0] - 6.0) < 1e-3 && Math.abs(atAfter[1] - 0.5) < 1e-3
+      && Array.isArray(busAt) && Math.abs(busAt[0] - 6.0) < 1e-3
+      && nextStep?.ok === true && !vacateLogged,
+      JSON.stringify({ arr: arr?.ok, drv, occ: w.presence.occupants?.visitor, drives: w.presence.drives, savesDelta, atAfter, busAt, nextStep, vacateLogged }));
+  }
+  P.untypedLoud(false);
+}
 
 done();

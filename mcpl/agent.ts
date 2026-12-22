@@ -260,7 +260,7 @@ export class WorldAgent {
         const by = this.nameOfActor(String(m.from ?? "")) ?? String(m.from ?? "someone"); this.knockDown(by, lean, "knocks you over"); }
       else if (m.type === "body") text = `reached your body (${m.kind}${m.spec?.point ? `, ${m.spec.point}` : ""}): the world let it (consent: ${m.consent})`;
       else if (m.type === "vacated") {
-        if (vacatedFromMine(m, this.myOccupancy)) { const on = this.socketName(m.socket); this.setOccupant(null, vacatedAt(m));
+        if (vacatedFromMine(m, this.myOccupancy)) { const on = this.socketName(m.socket); this.setOccupant(null, vacatedAt(m), true);
           text = `moved ${on}, the seat you were on, so you are standing where it was${typeof m.why === "string" ? ` (${m.why})` : ""}`; } }
       else if (m.type === "body-revoked") {
         const cls = String(m.class ?? "");
@@ -306,7 +306,8 @@ export class WorldAgent {
     const y = this.feetGround(false, pt);
     return { x: pt.x, y, z: pt.z, yaw: exit.yaw };
   }
-  setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null) {
+  pendingVacate: Promise<unknown> | null = null;
+  setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null, fromAuthority = false): Promise<unknown> | void {
     if (seat) {
       if (this.flight) this.endFlight("seat");
       ++this.bodyEpoch;
@@ -328,9 +329,21 @@ export class WorldAgent {
       this.hipsAboveRoot = null; this.slumpDrop = null;
       ++this.bodyEpoch;
     }
+    if (this.trackArrived && Array.isArray(at) && at.length === 3) this.trackAt = at.slice();
     this.myOccupancy = null;
     this.mounts.delete(this.name);
     if (was) this.returnBody();
+    if (was?.to && !fromAuthority && this.joined && this.ws?.readyState === 1) {
+      const prevTrack = this.trackAt;
+      const p = this.request("vacate", { socket: was.to }).then((r: any) => {
+        if (this.trackArrived && this.trackAt === prevTrack && Array.isArray(r?.at) && r.at.length === 3) {
+          this.trackAt = r.at.slice();
+        }
+        return r;
+      }).catch(() => {}).finally(() => { if (this.pendingVacate === p) this.pendingVacate = null; });
+      this.pendingVacate = p;
+      return p;
+    }
   }
   people = new Map<string, Person>();
   inbox: InboxItem[] = [];
@@ -1862,7 +1875,7 @@ export class WorldAgent {
     const now = () => {
       const p = this.walkNow(x, z, run, left(), tolerance, y, near);
       if (receipt) receipt.refusal = this.walkRefusal;
-      return p;
+      return this.pendingVacate ? p.then(async (ok) => { await this.pendingVacate; return ok; }) : p;
     };
     const ready = () => {
       if (!this.ground.supportPending.size) return now();
