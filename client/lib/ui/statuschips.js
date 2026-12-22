@@ -194,8 +194,7 @@ function paintOffline(downSince) {
   if (show === chips.has('offline')) return;
   if (!show) { clearStatusChip('offline'); return; }
   statusChip({ id: 'offline', level: 'err', label: 'Can’t connect, still trying…', title: 'Not connected to this world',
-    body: 'You can look around, but nothing you do here reaches the world or the people in it. This page keeps trying by itself. If it goes on for a while, reload.',
-    actions: [{ label: 'reload', run: () => location.reload() }, { label: 'keep waiting' }] });
+    body: 'You can look around, but nobody can see you move and you can’t build. If you write in the chat, your message is sent when the connection is back. This page keeps trying by itself.' });
 }
 
 export function paintHud(status, downSince = null) {
