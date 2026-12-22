@@ -225,8 +225,8 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   const hEnter = stub.hints.length;
   build.setReadOnlyMode(true);
   const enterMsg = stub.hints.slice(hEnter).join(' ');
-  check('#547 R3 entering basic builder mode says builder mode (never "read-only view")',
-    /builder mode/.test(enterMsg) && !/read-only/i.test(enterMsg), enterMsg);
+  check('#562 entering inspector says inspector (never "builder mode" or "read-only view")',
+    /inspector/.test(enterMsg) && !/builder mode|read-only/i.test(enterMsg), enterMsg);
   // writes.showRefusal uses NO_BUILD_RIGHTS for non-builder build-rights refusals, keeps plain() for non-build rights (/use, /ban) and builders
   const basicRef = Edits.showRefusal('delete chair', { ok: false, refused: { code: 'rights', needs: 'build', reason: 'needs build' } });
   const basicUseRef = Edits.showRefusal('use door', { ok: false, refused: { code: 'rights', reason: 'only owners may use door' } });
@@ -235,7 +235,7 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   asRole('basic');
   check('#547 R3 showRefusal maps non-builder build-rights refusal to NO_BUILD_RIGHTS while keeping non-build and builder plain()',
     basicRef === Edits.NO_BUILD_RIGHTS && /only owners/.test(basicUseRef) && /editOthers/.test(builderRef), JSON.stringify({ basicRef, basicUseRef, builderRef }));
-  // Disallowed actions in basic builder mode (Ctrl+Z, KeyG, drag on selected thing, Delete) toast instead of silent no-op
+  // Disallowed shortcuts in inspector mode (Ctrl+Z, KeyG, Delete/X) toast instead of silent no-op (zero doomed writes)
   stub.entities.clear(); stub.comps.clear(); stub.objectRoots.clear();
   const chair = new stub.THREE.Group(); chair.userData.entityId = 'chair';
   stub.entities.set('chair', chair);
@@ -246,21 +246,14 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   const hG = stub.hints.length;
   stub.bus.emit('key', { code: 'KeyG', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   stub.requestsSent.length = 0;
-  const hDrag = stub.hints.length;
-  build.setTool('move');
-  stub.setRayHits([{ object: chair }]);
-  stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, clientX: 100, clientY: 100, preventDefault() {} });
-  window.dispatchEvent(new MouseEvent('mousemove', { clientX: 120, clientY: 100 }));
-  window.dispatchEvent(new MouseEvent('mouseup', { clientX: 120, clientY: 100 }));
-  for (let i = 0; i < 6; i++) await Promise.resolve();
   const hDel = stub.hints.length;
   stub.bus.emit('key', { code: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   stub.bus.emit('key', { code: 'KeyX', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   for (let i = 0; i < 6; i++) await Promise.resolve();
   const saw = (from: number, to: number) => stub.hints.slice(from, to).some((t: string) => t === Edits.NO_BUILD_RIGHTS);
-  check('#547 R3/R4 Ctrl+Z, G, drag, and Delete/X in see mode surface NO_BUILD_RIGHTS locally without sending doomed write requests',
-    saw(hZ, hG) && saw(hG, hDrag) && saw(hDrag, hDel) && saw(hDel, stub.hints.length) && stub.requestsSent.length === 0,
-    JSON.stringify({ z: stub.hints.slice(hZ, hG), g: stub.hints.slice(hG, hDrag), drag: stub.hints.slice(hDrag, hDel), del: stub.hints.slice(hDel), reqs: stub.requestsSent }));
+  check('#547 R3/R4 Ctrl+Z, G, and Delete/X in see mode surface NO_BUILD_RIGHTS locally without sending doomed write requests',
+    saw(hZ, hG) && saw(hG, hDel) && saw(hDel, stub.hints.length) && stub.requestsSent.length === 0,
+    JSON.stringify({ z: stub.hints.slice(hZ, hG), g: stub.hints.slice(hG, hDel), del: stub.hints.slice(hDel), reqs: stub.requestsSent }));
   // Effective permission (not rank name): a moderator lacking `build` also sends zero write requests on Delete/X
   (stub.net as any).myRights = { role: 'moderator', permissions: ['inspect', 'kick'] };
   stub.requestsSent.length = 0;

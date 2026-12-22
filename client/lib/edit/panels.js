@@ -20,7 +20,7 @@ import { backoff } from './backoff.js';
 import { state, onWorldChange } from '../state.js';
 import { treeRows, kindHint, ancestors } from '../../../shared/hierarchy.js';
 import { handleOf } from '../../../shared/thingref.js';
-import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter, workspaceMode } from './build.js';
+import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter, workspaceMode, refuseWrite } from './build.js';
 import { armSocketPlacement, socketArmed, cancelSocketArm } from './socketedit.js';
 import { defsRegistry } from '../defs.js';
 import { WORLD_ID, describeWorld, worldPick, worldChoice } from '../../../shared/worldentity.js';
@@ -1311,15 +1311,14 @@ export function initEditPanels() {
     if (!sceneSelected()) return;
     e.preventDefault();
     if (workspaceMode() === 'edit' && Edits.hasBuildRights()) hierarchyDispatch('duplicate', sceneSelected());
-    else if (workspaceMode() === 'see' && Edits.hasBuildRights()) flashHint('read-only inspect — press B to leave, then B for builder mode', 3500);
-    else Edits.warnNoBuildRights();
+    else refuseWrite();
   });
   bus.on('key', (e) => {
     if (!workspaceMode() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
     const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();
-    if (workspaceMode() !== 'edit' || !ids.every((id) => hasLevel(thingLevel(id), 'edit'))) { if (!Edits.hasBuildRights()) Edits.warnNoBuildRights(); return; }
+    if (workspaceMode() !== 'edit' || !ids.every((id) => hasLevel(thingLevel(id), 'edit'))) { if (workspaceMode() === 'see') refuseWrite(); else if (!Edits.hasBuildRights()) Edits.warnNoBuildRights(); return; }
     const on = state.st.entities[ids[0]]?.disabled === true;
     for (const id of ids) setEnabled(id, on);
   });

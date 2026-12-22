@@ -101,7 +101,7 @@ function setWorkspaceMode(next, { quiet = false } = {}) {
     flashHint(mode === 'edit'
       ? html`builder mode — <kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>Q</kbd> select · <kbd>F</kbd> find · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>B</kbd> leaves`
       : mode === 'see'
-      ? html`builder mode — <kbd>B</kbd> or <kbd>Esc</kbd> leaves`
+      ? html`inspector — <kbd>B</kbd> or <kbd>Esc</kbd> leaves`
       : 'looking again');
   }
   // One workspace event: arg1 is boolean (true = full edit mode) for existing listeners; arg2 is mode (null|'see'|'edit').
@@ -132,6 +132,14 @@ export function canInspectThing(id) {
   if (seePickCheck && !seePickCheck(root)) return false;
   return true;
 }
+/** Refuse a write shortcut or action outside full edit mode, naming the right reason. */
+export function refuseWrite() {
+  if (!Edits.hasBuildRights()) Edits.warnNoBuildRights();
+  else flashHint(editSurface()
+    ? 'inspector is read-only — press B to leave, then B for builder mode'
+    : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play', 3500);
+}
+
 /** Open read-only `'see'` inspection focused on `id` (or the object list if `id` is null). Zero writes, zero leases. */
 export function inspectThing(id = null) {
   if (!maySee()) {
@@ -301,7 +309,7 @@ bus.on('your-rights', () => {
   }
   if (mode === 'see' && !maySee()) {
     setWorkspaceMode(null, { quiet: true });
-    flashHint('Builder mode closed.', 4000);
+    flashHint('Inspector closed.', 4000);
   }
 });
 bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;
@@ -726,9 +734,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (mode === 'see') {
     if (performance.now() - lastSeeTouchAt < 700) return;
     if (e.altKey || document.pointerLockElement || pointerVeto()) return;   // keys: editCamera
-    const hit = pickVisibleAt(e.clientX, e.clientY);
-    const onSelected = !!hit && hit === primaryThing() && !hasLevel(Edits.clientLevelFor(hit), 'edit');
-    seePress = { x: e.clientX, y: e.clientY, hit, onSelected, warned: false };
+    seePress = { x: e.clientX, y: e.clientY };
     return;
   }
   if (mode !== 'edit') return;
@@ -790,11 +796,6 @@ function pressedFirst(first, ids) { Sel.set([first, ...ids.filter((x) => x !== f
 
 const DRAG_SLOP = 4;
 addEventListener('mousemove', (e) => {
-  if (seePress?.onSelected && !seePress.warned && tool !== 'select' && Math.hypot(e.clientX - seePress.x, e.clientY - seePress.y) > DRAG_SLOP) {
-    seePress.warned = true;
-    if (!Edits.hasBuildRights()) Edits.warnNoBuildRights();
-    else flashHint(editSurface() ? 'read-only inspect — press B to leave, then B for builder mode' : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play');
-  }
   if (!dragging) return;
   dragging.clientY = e.clientY;
   dragging.clientX = e.clientX;
@@ -860,26 +861,25 @@ bus.on('key', (e) => {
     return;
   }
   if ((e.ctrlKey || e.metaKey) && ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY')) {   // keys: undo
-    if (mode === 'see') { e.preventDefault?.(); if (!Edits.hasBuildRights()) Edits.warnNoBuildRights(); else flashHint(editSurface() ? 'read-only inspect — press B to leave, then B for builder mode' : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play'); return; }
+    if (mode === 'see') { e.preventDefault?.(); refuseWrite(); return; }
     if (!Edits.hasBuildRights()) return;
     e.preventDefault?.(); redo(); return; }
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {   // keys: undo
-    if (mode === 'see') { e.preventDefault?.(); if (!Edits.hasBuildRights()) Edits.warnNoBuildRights(); else flashHint(editSurface() ? 'read-only inspect — press B to leave, then B for builder mode' : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play'); return; }
+    if (mode === 'see') { e.preventDefault?.(); refuseWrite(); return; }
     if (!Edits.hasBuildRights()) return;
     e.preventDefault(); undo(); return; }
   if (mode === 'see') {
     const sel = primaryThing();
-    const roHint = () => (!Edits.hasBuildRights() ? Edits.warnNoBuildRights() : flashHint(editSurface() ? 'read-only inspect — press B to leave, then B for builder mode' : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play'));
     if (sel && (e.code === 'Delete' || e.code === 'Backspace' || (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyX'))) {   // keys: none — Delete/X refused in see mode without sending a doomed delete
       e.preventDefault?.();
-      roHint();
+      refuseWrite();
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault?.(); roHint(); return; }   // keys: resetTransform
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault?.(); roHint(); return; }   // keys: resetTransform
+    if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault?.(); refuseWrite(); return; }   // keys: resetTransform
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault?.(); refuseWrite(); return; }   // keys: resetTransform
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {   // keys: toolKeys
       const t = { KeyQ: 'select', KeyG: 'move', KeyR: 'scale', KeyP: 'pivot' }[e.code];   // keys: toolKeys
-      if (t) { setTool(t); if (t !== 'select') roHint(); return; }
+      if (t) { setTool(t); if (t !== 'select') refuseWrite(); return; }
     }
     return;
   }
