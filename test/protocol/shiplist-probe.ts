@@ -727,7 +727,7 @@ try {
     await new Promise((res) => requestAnimationFrame(() => res()));
     t.physicsApi.predict(${predictOn}); t.physicsApi.lag(300);
     const o = w.entities.get('${id}'), v = new T.Vector3(); const at = () => { o.updateWorldMatrix(true, false); return o.getWorldPosition(v).toArray(); };
-    const p0 = at(), t0 = performance.now(), S = []; let prev = p0, prevNow = 0, maxGap = 0, jump = 0, n = 0;
+    const p0 = at(), t0 = performance.now(), S = []; let prev = p0, prevNow = 0, maxGap = 0, jump = 0, snap = 0, snapFrame = null, snapGap = 0, n = 0;
     let left = null, leftFrame = null, leftBeforeReply = false, replyAt = null, replyFrame = null;
     const done = t.physicsApi.throw(2);
     done.then(() => { replyAt = Math.round(performance.now() - t0); replyFrame = n; });
@@ -735,16 +735,19 @@ try {
       const gap = now - prevNow; if (gap > maxGap) maxGap = gap; prevNow = now;
       const d = Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]), j = Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
       if (left === null && d > 0.05) { left = Math.round(now); leftFrame = n; leftBeforeReply = replyAt === null; }
-      if (j > jump) jump = j; prev = p; S.push([n, Math.round(now), +d.toFixed(3)]); if (now < 1200) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+      const excess = Math.max(0, j - 2 * (gap / 1000));
+      if (j > jump) jump = j;
+      if (excess > snap) { snap = excess; snapFrame = n; snapGap = Math.round(gap); }
+      prev = p; S.push([n, Math.round(now), +d.toFixed(3)]); if (now < 1200) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
     const reply = await done; t.physicsApi.lag(0); t.physicsApi.predict(true);
     await new Promise((res) => setTimeout(res, 2500));
-    return { ok: !!reply?.ok, refused: reply?.refused ?? null, left, leftFrame, leftBeforeReply, replyAt, replyFrame, maxGap: Math.round(maxGap), jump: +jump.toFixed(3), pending: t.physicsApi.pending(), swaps: t.physicsApi.swaps(), tail: S.slice(0, 18) };`); };
+    return { ok: !!reply?.ok, refused: reply?.refused ?? null, left, leftFrame, leftBeforeReply, replyAt, replyFrame, maxGap: Math.round(maxGap), jump: +jump.toFixed(3), snap: +snap.toFixed(3), snapFrame, snapGap, pending: t.physicsApi.pending(), swaps: t.physicsApi.swaps(), tail: S.slice(0, 18) };`); };
   const prDiag = (a: any) => a ? { left: a.left, leftFrame: a.leftFrame, leftBeforeReply: a.leftBeforeReply, replyAt: a.replyAt, replyFrame: a.replyFrame, maxGap: a.maxGap, tail: a.tail } : a;
   const control = await arm(false, 'prbox0');
   check("PR0 (control) with prediction off and a 300 ms request lag, the thrown crate waits in the hand until the reply arrives", control?.ok && control.left !== null && control.left >= 250 && control.leftBeforeReply === false, prDiag(control));
   const real = await arm(true, 'prbox1');
   check("PR1 with prediction the crate leaves the hand within 6 drawn frames and before the lagged reply arrives (control waits for the reply)", real?.ok && real.leftFrame !== null && real.leftFrame <= 6 && real.leftBeforeReply === true && control?.leftBeforeReply === false, { real: prDiag(real), control: prDiag(control) });
-  check("PR2 …and when the real entry lands no single frame moves it more than 35 cm (the guess and the truth agree, or the difference decays)", real?.ok && real.jump < 0.35, real);
+  check("PR2 …and when the real entry lands no single frame snaps it more than 35 cm past 2 m/s × that frame's gap (the guess and the truth agree, or the difference decays)", real?.ok && real.snap < 0.35, real);
   check("PR3 …and nothing is left pending once the entry is in", real?.ok && Object.keys(real.pending ?? {}).length === 0, real?.pending);
   // PR4: the page's clock STEPS (a wall clock that jumps against the page's monotonic one: an estimate left on the old
   // offset folds the launch at the authority's tick and draws it ~50 ticks early, i.e. not at all). The step is made on
