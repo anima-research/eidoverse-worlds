@@ -245,16 +245,16 @@ export class FfmpegOpusDecoder {
   constructor(
     private outRate: number,
     private onPcm: (pcm: Uint8Array) => void,
-    opts: { ffmpegBin?: string; onError?: (msg: string) => void } = {},
+    opts: { ffmpegBin?: string; onError?: (msg: string) => void; onExit?: () => void } = {},
   ) {
     this.bin = resolveFfmpegBin(opts.ffmpegBin);
     const onErr = opts.onError ?? ((m) => console.warn("[agent-audio:dec]", m));
-    this.ready = this.start(onErr).catch((e) => {
+    this.ready = this.start(onErr, opts.onExit).catch((e) => {
       if (!this.closed) onErr(`decoder startup failed: ${(e as Error).message}`);
     });
   }
 
-  private async start(onError: (msg: string) => void): Promise<void> {
+  private async start(onError: (msg: string) => void, onExit?: () => void): Promise<void> {
     // Pick a free UDP port on loopback, close the probe socket, and hand that port to ffmpeg's SDP input.
     const probe = createSocket("udp4");
     this.rtpPort = await new Promise<number>((res, rej) => {
@@ -279,12 +279,22 @@ export class FfmpegOpusDecoder {
       cmd: [
         this.bin, "-hide_banner", "-loglevel", "error",
         "-protocol_whitelist", "pipe,udp,rtp",
+        "-listen_timeout", "86400",
         "-f", "sdp", "-i", "pipe:0",
         "-f", "s16le", "-ar", String(this.outRate), "-ac", "1", "pipe:1",
       ],
       stdin: "pipe", stdout: "pipe", stderr: "pipe",
     });
     this.proc = p;
+    void p.exited.then(() => {
+      if (this.proc === p) this.proc = null;
+      if (!this.closed) {
+        this.closed = true;
+        this.pendingRtp.length = 0;
+        if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
+        onExit?.();
+      }
+    }).catch(() => {});
     try {
       p.stdin.write(sdp);
       p.stdin.end();
@@ -326,6 +336,10 @@ export class FfmpegOpusDecoder {
     if (this.sender && this.rtpPort) {
       try { this.sender.send(buf, this.rtpPort, "127.0.0.1"); } catch {}
     }
+  }
+
+  isAlive(): boolean {
+    return !this.closed && (this.proc === null ? !this.started : this.proc.exitCode === null);
   }
 
   close(): void {

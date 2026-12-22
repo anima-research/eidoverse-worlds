@@ -172,6 +172,34 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     check("inbound --hear decodes two simultaneous speakers to separate 16 kHz PCM16LE streams and stops/reaps cleanly on setHear(false)",
       gotBoth && bytesA <= 24000 && bytesB <= 24000 && metaOk && peakA > 500 && peakB > 500 && activeDecoders === 2 && clearedDecoders && stoppedAfterOff,
       JSON.stringify({ bytesA, bytesB, peakA, peakB, activeDecoders, clearedDecoders, stoppedAfterOff, extraAfterOff: heard.length - countAfterOff }));
+
+    // 7. Decoder unexpected exit / crash recovery: killing a speaker's ffmpeg decoder evicts it from the map,
+    // and the next incoming RTP packets transparently spawn a fresh decoder and deliver non-silent 16 kHz PCM again.
+    pipe.setHear(true);
+    heard.length = 0;
+    for (let i = 0; i < half; i++) {
+      feed("human", pktsA[i]!);
+      await pause("pace initial packets before simulated decoder exit", 15);
+    }
+    const gotFirst = await tryUntil("initial 16 kHz PCM arrives before decoder exit",
+      () => bytesFor("human") >= 2400, { ms: 4000 });
+    const decMap = (pipe as unknown as { decoders: Map<string, { dec: { proc: Bun.Subprocess | null } }> }).decoders;
+    const firstDec = decMap.get("human")?.dec;
+    firstDec?.proc?.kill("SIGKILL");
+    const evicted = await tryUntil("dead decoder is evicted from decoders map on exit",
+      () => decMap.get("human")?.dec !== firstDec, { ms: 2000 });
+    heard.length = 0;
+    for (let i = 0; i < half; i++) {
+      feed("human", pktsA[i]!);
+      await pause("pace recovery packets after decoder exit", 15);
+    }
+    const gotRecovered = await tryUntil("16 kHz PCM resumes on a fresh decoder after unexpected exit",
+      () => bytesFor("human") >= 2400, { ms: 4000 });
+    const recoveredBytes = bytesFor("human");
+    const recoveredPeak = peakFor("human");
+    check("inbound --hear evicts a dead ffmpeg decoder and transparently recovers on subsequent packets",
+      gotFirst && evicted && gotRecovered && recoveredPeak > 500,
+      JSON.stringify({ gotFirst, evicted, gotRecovered, recoveredBytes, recoveredPeak }));
   } finally {
     try { ws.close(); } catch {}
     pipe.close();

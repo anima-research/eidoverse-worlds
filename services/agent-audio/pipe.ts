@@ -473,11 +473,20 @@ export class AgentAudioPipe {
       return;
     }
     let entry = this.decoders.get(speaker);
+    if (entry && !entry.dec.isAlive()) {
+      entry.dec.close();
+      this.decoders.delete(speaker);
+      entry = undefined;
+    }
     if (!entry) {
       const dec = new FfmpegOpusDecoder(
         this.cfg.outRate,
         (pcm) => this.broadcastWs({ type: "heard", speaker, format: "pcm", rate: this.cfg.outRate, pcm: Buffer.from(pcm).toString("base64") }),
-        { ffmpegBin: this.cfg.ffmpegBin, onError: (m) => this.log(`dec(${speaker}): ${m}`) },
+        {
+          ffmpegBin: this.cfg.ffmpegBin,
+          onError: (m) => this.log(`dec(${speaker}): ${m}`),
+          onExit: () => { if (this.decoders.get(speaker)?.dec === dec) this.decoders.delete(speaker); },
+        },
       );
       entry = { dec, lastAt: Date.now() };
       this.decoders.set(speaker, entry);
