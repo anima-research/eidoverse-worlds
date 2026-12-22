@@ -106,12 +106,12 @@ NAMES.skipped = [NAMES];
 const NO = "not told";
 const REPLY = {
   ok: W, dry: W, recorded: W, seq: W, head: W, act: W, txn: W, at: W, inHandAt: W, hand: W, second: W, note: W, release: W, from: W, v: W, volley: W,
-  next: W, more: W, floored: W, left: W, pose: W, driver: W, consent: W, outcome: W, delivered: W, class: W, table: W, now: W, channels: W, until: W, logged: W,
+  next: W, more: W, floored: W, left: W, vacated: W, pose: W, driver: W, consent: W, outcome: W, delivered: W, class: W, table: W, now: W, channels: W, until: W, logged: W,
   truncated: W, total: W, bounds: W, size: W, front: W, surfaces: W, models: W, blueprints: W, components: W, statuses: W, server: W, effects: W,
   src: W, name: W, effect: W, undid: W, sculpted: W, grip: W, offset: W, state: W, attempts: W, blocked: W, verbs: W, verb: W, doc: W, oneOf: W,
   args: W, example: W, held: W, target: W, operator: W,
   script: NO,
-  id: T, holding: T, flying: T, carrying: T, resettles: T,
+  id: T, socket: T, holding: T, flying: T, carrying: T, resettles: T,
   settled: { id: T, in: T, pos: W, home: { parent: { to: T }, pos: W, q: W, scale: W } },
   attach: { to: T, host: T, socket: W, action: W, who: W, sync: W, reach: W, poses: W, pose: W, look: W, leave: W, leaveBy: W, input: W, hold: W,
     fromSeat: W, exit: W, enter: W, approach: W, anchor: W },

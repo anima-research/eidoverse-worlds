@@ -260,7 +260,7 @@ export class WorldAgent {
         const by = this.nameOfActor(String(m.from ?? "")) ?? String(m.from ?? "someone"); this.knockDown(by, lean, "knocks you over"); }
       else if (m.type === "body") text = `reached your body (${m.kind}${m.spec?.point ? `, ${m.spec.point}` : ""}): the world let it (consent: ${m.consent})`;
       else if (m.type === "vacated") {
-        if (vacatedFromMine(m, this.myOccupancy)) { const on = this.socketName(m.socket); this.setOccupant(null, vacatedAt(m));
+        if (vacatedFromMine(m, this.myOccupancy)) { const on = this.socketName(m.socket); this.setOccupant(null, vacatedAt(m), true);
           text = `moved ${on}, the seat you were on, so you are standing where it was${typeof m.why === "string" ? ` (${m.why})` : ""}`; } }
       else if (m.type === "body-revoked") {
         const cls = String(m.class ?? "");
@@ -306,7 +306,8 @@ export class WorldAgent {
     const y = this.feetGround(false, pt);
     return { x: pt.x, y, z: pt.z, yaw: exit.yaw };
   }
-  setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null) {
+  pendingVacate: Promise<unknown> | null = null;
+  setOccupant(seat: { to: string; pose?: string; at?: number } | null, at?: number[] | null, fromAuthority = false): Promise<unknown> | void {
     if (seat) {
       if (this.flight) this.endFlight("seat");
       ++this.bodyEpoch;
@@ -328,16 +329,28 @@ export class WorldAgent {
       this.hipsAboveRoot = null; this.slumpDrop = null;
       ++this.bodyEpoch;
     }
+    if (this.trackArrived && Array.isArray(at) && at.length === 3) this.trackAt = at.slice();
     this.myOccupancy = null;
     this.mounts.delete(this.name);
     if (was) this.returnBody();
+    if (was?.to && !fromAuthority && this.joined && this.ws?.readyState === 1) {
+      const prevTrack = this.trackAt;
+      const p = this.request("vacate", { socket: was.to }).then((r: any) => {
+        if (this.trackArrived && this.trackAt === prevTrack && Array.isArray(r?.at) && r.at.length === 3) {
+          this.trackAt = r.at.slice();
+        }
+        return r;
+      }).catch(() => {}).finally(() => { if (this.pendingVacate === p) this.pendingVacate = null; });
+      this.pendingVacate = p;
+      return p;
+    }
   }
   people = new Map<string, Person>();
   inbox: InboxItem[] = [];
   pings: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }[] = [];
   onPing: ((p: { ts: number; kind: string; who: string; text?: string }) => void) | null = null;
   /** live world events (say, act, arrive, leave, activity, weather, world-change) — the channel fan-out hook */
-  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; part?: "ground" }) => void) | null = null;
+  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; addressed?: boolean; addressedBy?: "mention" | "talk-at" | "none"; part?: "ground" }) => void) | null = null;
   /** MEDIA seam. The SFU's publish path is gated to the embodied primary, which
    *  for an agent is this server, so the door relays the media-signalling frames
    *  between the world and a local voice sidecar. The door never synthesizes,
@@ -397,6 +410,8 @@ export class WorldAgent {
     this.onEvent?.(ev);
   });
   activityRadiusM = ACTIVITY_RADIUS_M;
+  /** Whether facing/talk-at wakes this agent without an explicit mention (published as `talkAt: false` on pose when off). */
+  talkAt = true;
   worldInfo: Record<string, unknown> = {};
   speechState: any = null;
   earmuffsRadius: number | null = null;
@@ -427,7 +442,7 @@ export class WorldAgent {
   actorId: string | null = null;
   readonly chatCache: ChatCache | null;
 
-  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
+  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
     this.tickEveryMs = opts.tickEveryMs ?? TICK_MS;
     this.resolveRelative = opts.resolveRelative ?? true;
     this.chatCache = opts.chatCache ?? null;
@@ -435,6 +450,7 @@ export class WorldAgent {
     this.name = opts.name ?? process.env.AGENT_NAME ?? "claude";
     this.displayName = opts.displayName ?? process.env.AGENT_DISPLAY_NAME ?? "";
     this.dropMentionQualifiers = opts.dropMentionQualifiers ?? true;
+    this.talkAt = opts.talkAt ?? true;
     this.world = opts.world ?? process.env.WORLD_NAME ?? "commons";
     this.avatar = opts.avatar ?? process.env.AGENT_AVATAR ?? DEFAULT_BODY;
     this.agentToken = opts.agentToken ?? process.env.AGENT_TOKEN ?? "";
@@ -1494,6 +1510,7 @@ export class WorldAgent {
         ...(this.reaches.size ? { reach: Object.fromEntries(this.reaches) } : {}),
         ...(this.myOccupancy ? { seat: this.myOccupancy } : {}),
         ...(this.xrPose ? { xr: this.xrPose } : {}),
+        ...(this.talkAt ? {} : { talkAt: false }),
       },
     }));
     this.pendingAnim = null;
@@ -1870,7 +1887,7 @@ export class WorldAgent {
     const now = () => {
       const p = this.walkNow(x, z, run, left(), tolerance, y, near);
       if (receipt) receipt.refusal = this.walkRefusal;
-      return p;
+      return this.pendingVacate ? p.then(async (ok) => { await this.pendingVacate; return ok; }) : p;
     };
     const ready = () => {
       if (!this.ground.supportPending.size) return now();
@@ -2698,6 +2715,11 @@ export class WorldAgent {
   readonly senses = new AgentSenses(this);
   setActivity(opts: { pulseSec?: number; radiusM?: number }) { return this.senses.setActivity(opts); }
   getActivity() { return this.senses.getActivity(); }
+  setTalkAt(on: boolean) {
+    this.talkAt = !!on;
+    if (this.joined && this.ws?.readyState === 1) this.sendPoseNow();
+    return this.talkAt;
+  }
   private notePose(...a: Parameters<AgentSenses["notePose"]>) { return this.senses.notePose(...a); }
   setEarmuffs(radius: number | null) {
     this.earmuffsRadius = clampEarmuffs(radius);

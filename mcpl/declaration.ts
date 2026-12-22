@@ -71,12 +71,15 @@ export function tags(...list: (string | false | null | undefined)[]): string[] {
   return [...out];
 }
 
-/** The tags a world's say and act are delivered with (net-server.ts's onEvent): a say is ambient, or addressed when it
- *  mentions this body; an act is ambient and eidoverse:act; each with the sender's facet (senderFacet). */
-export function speechTags(kind: "say" | "act", declares: string | null | undefined, mention = false): string[] {
+/** The tags a world's say and act are delivered with (net-server.ts's onEvent): a say is ambient, addressed by
+ *  explicit mention (`chat:mention` + `chat:addressed`), or addressed by talk-at (`chat:addressed` without
+ *  `chat:mention`); an act is ambient and eidoverse:act; each with the sender's facet (senderFacet). */
+export function speechTags(kind: "say" | "act", declares: string | null | undefined, mention = false, addressed = false): string[] {
   const from = senderFacet(declares);
   if (kind === "act") return tags(CHAT.ambient, EIDO.act, from);
-  return mention ? tags(CHAT.mention, CHAT.addressed, from) : tags(CHAT.ambient, from);
+  if (mention) return tags(CHAT.mention, CHAT.addressed, from);
+  if (addressed) return tags(CHAT.addressed, from);
+  return tags(CHAT.ambient, from);
 }
 
 /** The complete, closed set of legal `uses` values (SPEC §6.2 / Appendix B.2).
