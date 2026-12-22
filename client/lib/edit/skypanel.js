@@ -65,7 +65,7 @@ export function paintSky(body) {
     if (skyRendering()) you.push('loading…');
     if (skyPreviewing()) you.push('previewing (not logged)');
     else if (commit.classList.contains('dirty')) you.push("your unsaved edits aren't shown — a new sky was logged");
-    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your Clouds setting in Settings › Video is off)');
+    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your clouds setting in Video settings is off)');
     if (skyDegraded() && a.system !== 'skymesh' && !a.gradient) you.push("the basic sky (this GPU can't run the full one)");
     else if (!skyExtrasAvailable() && a.system === 'eidoverse' && !a.gradient) you.push('built-in sky (detailed sky extras not installed)');
     lines.set(parts.join(' · '), you.join(' · '));

@@ -6,7 +6,7 @@ import { ROOM_BOX } from '../../../shared/zone.js';
 /** What Create ▸ GI volume places: a room-sized box standing on the click. */
 export const GI_PLACE = Object.freeze({ size: ROOM_BOX, label: 'GI volume' });
 /** A volume's state on this viewer, as its builder-mode outline shows it. */
-export const GI_OUTLINE = Object.freeze({ ghost: 0xffffff, baked: 0xffc070, baking: 0x66ccff, stale: 0x66ccff, off: 0x8a8a8a });
+export const GI_OUTLINE = Object.freeze({ baked: 0xffc070, baking: 0x66ccff, stale: 0x66ccff, off: 0x8a8a8a });
 /** Each volume's state as its outline last showed it (render/gi.js writes it in builder mode; the Inspector's status line reads it). */
 export const giStatus = new Map();
 /** How bright the part behind walls is, of the part in front: Godot's unselected-gizmo alpha (EditorNode3DGizmoPlugin::create_material, × 0.3). */

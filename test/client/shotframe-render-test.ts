@@ -155,9 +155,9 @@ for (const view of Object.keys(DEFAULT)) for (const [field, v] of [["pitch", 20]
   const NC: any = await import("../../client/lib/render/net_capture.js"), log: string[] = [];
   NC.setScreenshotLook?.({ hold: (q: string) => { log.push(`hold ${q}`); return () => log.push("release"); }, info: (q?: string) => ({ quality: q ?? "own" }) });
   const n0 = shots.length, orig = shots.push.bind(shots); (shots as any).push = (x: any) => { log.push("shot"); return orig(x); };
-  const a = await snapshot({ follow: "t", view: "third", frame: { quality: "ultra" } });
-  const b = await snapshot({ follow: "t", view: "third", frame: { quality: "max" } });
-  const c = await snapshot({ follow: "nobody", view: "third", frame: { quality: "low" } });
+  const a = (await shoot({ follow: "t", view: "third", frame: { quality: "ultra" } })).r;
+  const b = (await shoot({ follow: "t", view: "third", frame: { quality: "max" } })).r;
+  const c = (await shoot({ follow: "nobody", view: "third", frame: { quality: "low" } })).r;
   (shots as any).push = orig;
   check("quality: the tier is held for the shot and released after it, also when the capture fails; a quality that isn't a tier holds nothing; the reply carries how it was drawn",
     log.join(",") === "hold ultra,shot,release,shot,hold low,release" && (a as any).render?.quality === "ultra" && (b as any).render?.quality === "own" && !!(c as any).error && shots.length === n0 + 2,

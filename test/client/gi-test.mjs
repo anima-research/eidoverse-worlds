@@ -565,9 +565,9 @@ if (G) {
   check('O6 …and forgets it when the outline goes', !GO.giStatus.has('room'), [...GO.giStatus]);
   roomMeshes.delete('room'); G.setGiPref(level0);
   const lay = read('client/lib/edit/layout.js'), bld = read('client/lib/edit/build.js');
-  check('O5 Create ▸ GI volume (the editor loads only render/gioutline.js, never the bake) holds a GI-volume ghost, and placing it writes a thing with a box zone of GI_PLACE\'s size, standing on the click, and a gi-volume',
-    /label: 'GI volume', run: \(\) => holdGhost\('@gi-volume'/.test(lay) && /ghost\.lib === '@gi-volume'\) sent = Edits\.sendOps\(\[OP\.create\(id, \{ transform: \{ pos: \[p\.x, p\.y \+ GI_PLACE\.size\[1\] \/ 2, p\.z\] \}, components: \{ label: GI_PLACE\.label, zone: \{ shape: 'box', size: \[\.\.\.GI_PLACE\.size\] \}, 'gi-volume': \{\} \}/.test(bld)
-      && same(G.GI_PLACE.size, [6, 3, 6]) && /from '\.\.\/render\/gioutline\.js'/.test(bld) && !/render\/gi\.js'/.test(bld), '');
+  check('O5 Create ▸ GI volume (the editor loads only render/gioutline.js, never the bake) writes a thing with a box zone of GI_PLACE\'s size, standing where the camera looks, and a gi-volume',
+    /label: 'GI volume',\s*run: \(\) => createAtLook\(\{ zone: \{ shape: 'box', size: \[\.\.\.GI_PLACE\.size\] \}, 'gi-volume': \{\}, label: GI_PLACE\.label \}, \{ what: 'create GI volume', yOffset: GI_PLACE\.size\[1\] \/ 2 \}/.test(lay)
+      && same(G.GI_PLACE.size, [6, 3, 6]) && /from '\.\.\/render\/gioutline\.js'/.test(lay) && !/render\/gi\.js'/.test(lay + bld), '');
 }
 
 if (G) {

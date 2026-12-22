@@ -114,7 +114,7 @@ console.log("SKY PANEL — the exposure and fog sliders write the environment, n
 { logSky({ ...S.args, exposure: 0.7, fog: 2 });   // a sky stored before the move still carries the old fields
   logEnvironment({ ambientLightSkyContribution: 0.5 });
   const row = (nm: string) => [...body.querySelectorAll(".row")].find((r) => r.querySelector(".nm")?.textContent === nm)?.querySelector('input[type="range"]') as HTMLInputElement | null;
-  const ex = row("expos"), fg = row("fog");
+  const ex = row("Exposure"), fg = row("Fog");
   const n0 = S.sent.length;
   if (ex) { ex.value = "1.5"; ex.dispatchEvent(new Event("input")); }
   const pv = S.envPreview;
@@ -139,7 +139,7 @@ const CASES: [boolean, string, string, (b: HTMLElement) => Promise<void> | void,
   [false, "cumulus", "previewing", () => previewSky({ ...S.args, hours: 7 }), /previewing \(not logged\)/],
   [false, "cumulus", "unsaved edits under a new log", (b) => { const r = b.querySelector('input[type="range"]') as HTMLInputElement; r.value = "7";
     r.dispatchEvent(new Event("input")); logSky({ ...S.args, hours: 15 }); }, /unsaved edits aren't shown/],
-  [false, "cumulus", "clouds off (the viewer's)", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, /no clouds \(your Clouds setting in Settings › Video is off\)/],
+  [false, "cumulus", "clouds off (the viewer's)", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, /no clouds \(your clouds setting in Video settings is off\)/],
   [true, "cumulus", "clouds off (the viewer's)", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, null],
   [false, "cumulus", "degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, /the basic sky \(this GPU can't run the full one\)/],
   [true, "cumulus", "degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, null],

@@ -80,11 +80,12 @@ for (let i = 0; i < 30; i++) tick(40);
 check('control — off, sustained mid fps: the cruise DOES step pixels', dbg().pixelRatio < 1, visible());
 fullDetail(true); fullDetail(false); G.applyPendingPixelRatio();
 
-// a renderer session pins full detail for this page only (main.js: setFullDetail(true, { persist: false }))
-mem.set('ew-full-detail', '0');
-G.setFullDetail(true, { persist: false });
-check('persist:false — on, and nothing written', G.getFullDetail() === true && mem.get('ew-full-detail') === '0', [...mem]);
-G.setFullDetail(false, { persist: false }); G.applyPendingPixelRatio();
+// a renderer session pins full detail for this page only (main.js: settings.hold({ 'quality.fullDetail': true }))
+{ const wrote = mem.get('ew-settings'); for (let i = 0; i < 30; i++) tick(40);
+  const before = dbg().pixelRatio, release = settings.hold({ 'quality.fullDetail': true }), s1 = sheds();
+  for (let i = 0; i < 60; i++) tick(12);
+  check('held — what was shed is back, nothing sheds, and nothing is written', before < 1 && dbg().pixelRatio === 1 && sheds() === s1 && settings.get('quality.fullDetail') === true && mem.get('ew-settings') === wrote, { before, now: visible(), store: [...mem] });
+  release(); G.applyPendingPixelRatio(); }
 
 // GRASS SHED, THEN CLEARED: restore() needs a live field, so the switch must reset the budget itself
 for (let i = 0; i < 150 && S.grass >= 1; i++) tick(12);
