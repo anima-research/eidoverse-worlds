@@ -17,7 +17,6 @@
 //      mutual IK-mitten + FK-antenna reaches flowing through real consent gates and touch events.
 
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -31,6 +30,7 @@ import { suite } from "../gate/suite.ts";
 import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
+import { ReachBody } from "../../mcpl/physics.ts";
 import { handleTool, type ToolCtx } from "../../mcpl/tools.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -166,38 +166,38 @@ function makeGlbFromJson(obj: unknown): Uint8Array {
   check("two distinct nodes sharing the same name both tagged head refuse loudly",
     dupSameName.ok === false && dupSameName.error.includes("duplicate singular tag"), dupSameName);
 
-  // Real GLTFLoader index resolution (Hesperus): Blender names `Mitten.L`, `Left Mitten`, and an unnamed node
-  // get sanitized by Three.js (`MittenL`, `Left_Mitten`, `""`), so lookup MUST resolve by glTF node index!
-  const blenderGlb = makeGlbFromJson({
-    asset: { version: "2.0" },
+  // Real mcpl/physics.ts ReachBody solving Blender-named `Mitten.L` AND an unnamed tagged node by glTF index (Hesperus #2)
+  const blenderJson = {
+    asset: {
+      version: "2.0",
+      extras: {
+        eidoverse: {
+          body: {
+            chains: {
+              mitten_l: { nodes: ["MittenAnchor", "Mitten.L"], mode: "ik", floating: true, stretch: "free", maxExtendM: 2.0 },
+            },
+          },
+          contacts: {
+            mitten_dot: { node: "Mitten.L", offset: [0, 0, 0.05], normal: [0, 0, 1], tier: "social" },
+          },
+        },
+      },
+    },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [
-      { name: "CloudRoot", children: [1, 2, 3], extras: { eidoverse: { tags: ["root"] } } },
-      { name: "Mitten.L", translation: [-0.5, 1.0, 0], extras: { eidoverse: { tags: ["reach:mitten_l"], reach: { mode: "ik", floating: true, stretch: "free" } } } },
-      { name: "Left Mitten", translation: [0.5, 1.0, 0], extras: { eidoverse: { tags: ["reach:left_mitten"], reach: { mode: "ik", floating: true, stretch: "free" } } } },
-      { translation: [0, 1.5, 0], extras: { eidoverse: { tags: ["head"] } } },
+      { name: "CloudRoot", children: [1, 3], extras: { eidoverse: { tags: ["root"] } } },
+      { name: "MittenAnchor", translation: [-0.4, 1.0, 0], children: [2] },
+      { name: "Mitten.L", translation: [-0.1, 0, 0], extras: { eidoverse: { tags: ["reach:mitten_l"] } } },
+      { translation: [0, 1.5, 0], extras: { eidoverse: { tags: ["head", "reach:unnamed_tip"], reach: { mode: "ik", floating: true, stretch: "free", maxExtendM: 2.0 } } } },
     ],
-  });
-  const loadedGltf: any = await new Promise((res, rej) => new GLTFLoader().parse(blenderGlb.buffer, "", res, rej));
-  const gltfNodes = new Map<number, THREE.Object3D>();
-  for (const [obj, assoc] of loadedGltf.parser.associations) {
-    if (assoc && typeof assoc.nodes === "number" && !gltfNodes.has(assoc.nodes)) gltfNodes.set(assoc.nodes, obj);
-  }
-  const bbt = bodyTagsFromGltf(loadedGltf.parser.json);
-  const resolvedMittenDot = bbt.ok ? gltfNodes.get(bbt.chains.mitten_l?.nodeIndices?.[0]) : null;
-  const resolvedSpaceMitten = bbt.ok ? gltfNodes.get(bbt.chains.left_mitten?.nodeIndices?.[0]) : null;
-  const resolvedUnnamedHead = bbt.ok ? gltfNodes.get(bbt.tagIndices?.head) : null;
-  check("real GLTFLoader resolves Mitten.L, Left Mitten, and an unnamed tagged node by glTF node index",
-    bbt.ok === true
-    && resolvedMittenDot?.name === "MittenL" && Math.abs(resolvedMittenDot.position.x - (-0.5)) < 1e-4
-    && resolvedSpaceMitten?.name === "Left_Mitten" && Math.abs(resolvedSpaceMitten.position.x - 0.5) < 1e-4
-    && resolvedUnnamedHead?.name === "" && Math.abs(resolvedUnnamedHead.position.y - 1.5) < 1e-4,
-    {
-      mitten: resolvedMittenDot ? [resolvedMittenDot.name, resolvedMittenDot.position.toArray()] : null,
-      space: resolvedSpaceMitten ? [resolvedSpaceMitten.name, resolvedSpaceMitten.position.toArray()] : null,
-      unnamed: resolvedUnnamedHead ? [resolvedUnnamedHead.name, resolvedUnnamedHead.position.toArray()] : null,
-    });
+  };
+  const rb = await ReachBody.fromSkeleton({}, null, blenderJson);
+  const rbMitten = rb?.solve("mitten_l", [-1.2, 1.0, 0]);
+  const rbUnnamed = rb?.solve("unnamed_tip", [0, 2.0, 0.4]);
+  check("headless ReachBody solves reaches on both Blender Mitten.L and an unnamed tagged node by glTF index",
+    !!rb && rbMitten?.ok === true && rbMitten.gap === 0 && rbUnnamed?.ok === true && rbUnnamed.gap === 0,
+    { rbMitten, rbUnnamed });
 
   const manyNodes = Array.from({ length: 18 }, (_, i) => ({
     name: `N${i}`,

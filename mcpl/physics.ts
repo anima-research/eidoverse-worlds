@@ -701,8 +701,12 @@ export class ReachBody {
     this.av.root.updateMatrixWorld(true);
     const invRoot = this.av.root.matrixWorld.clone().invert();
     const out: { name: string; pos: number[] }[] = [];
-    for (const nm of tagChain.nodes ?? []) {
-      const node = this.anchorCtx.rawNode?.(nm) ?? this.anchorCtx.boneNode?.(nm);
+    const nodes = tagChain.nodes ?? [];
+    const indices = tagChain.nodeIndices ?? [];
+    for (let i = 0; i < nodes.length; i++) {
+      const nm = nodes[i];
+      const idx = indices[i];
+      const node = this.anchorCtx.rawNode?.(nm, idx) ?? this.anchorCtx.boneNode?.(nm);
       if (!node) return null;
       const wp = this.anchorCtx.localToWorld(node, [0, 0, 0]);
       if (!Array.isArray(wp) || wp.length !== 3) return null;

@@ -415,6 +415,7 @@ export class Avatar {
     if (creatorBase) {
       if (this.onceAnim) this.cancelOnce();
       const clip = creatorBase.getClip();
+      this._gestureMixer ??= new THREE.AnimationMixer(this.vrm.scene);
       const gestureAction = this._gestureMixer.clipAction(clip);
       gestureAction.setLoop(THREE.LoopOnce, 1);
       gestureAction.clampWhenFinished = false;
@@ -458,7 +459,7 @@ export class Avatar {
     this.onceAnim = null;
     if (overlay) {
       action.stop();
-      this._gestureMixer.stopAllAction();
+      this._gestureMixer?.stopAllAction();
       // Three.js skips re-writing constant base tracks after a second mixer stops; flush live base bindings back now.
       for (const b of this.mixer._bindings ?? []) {
         if (b.useCount > 0) b.binding.setValue(b.buffer, 0);
@@ -1307,7 +1308,7 @@ export class Avatar {
     if (this._sb) this._applySeatBlend(dt);
     BC('av:mixer');
     this.mixer.update(dt);
-    if (this.onceAnim?.overlay) this._gestureMixer.update(dt);
+    if (this.onceAnim?.overlay) this._gestureMixer?.update(dt);
     if (this.bodyRuntime && !this._limp) this.bodyRuntime.afterMixer(this.vrm, this.mixer);
     for (const node of this._swimNodes ?? []) {
       const r=this._composed.get(node);
@@ -1450,7 +1451,7 @@ export class Avatar {
     restoreReachNodes(this);
     this._reach?.clear();
     this.mixer.stopAllAction();
-    this._gestureMixer.stopAllAction();
+    this._gestureMixer?.stopAllAction();
     this._composed.clear();
     releaseVRM(this.vrm);
   }

@@ -23,6 +23,8 @@ globalThis.fetch = (...a) => fetchHandler(...a);
 const { works } = await import('../stubs/loadwork-stub.mjs');
 const { armBodyGate, bodyGateArmed, releaseBodyGate, bodyGateOpen, awaitBodyGate } = await import('../../client/lib/render/bodygate.js');
 const { fetchBytes, makeLoader, loadGLB, loadVRM } = await import('../../client/lib/assets.js');
+const { Avatar } = await import('../../client/lib/avatar/avatar.js');
+const { deriveLandmarks } = await import('../../client/lib/avatar/landmarks.js');
 const { resolveWingFold } = await import('../../client/lib/avatar/wings.js');
 const { WINGS_FOLDED } = await import('../../shared/wingpresence.js');
 const { parseGlb } = await import('../../server/glbparse.ts');
@@ -230,6 +232,63 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
     check("A-43 plain GLB (no-scenes) loaded via loadVRM rejects cleanly with 'body asset has no scene', never raw TypeError",
       plainErr instanceof Error && !(plainErr instanceof TypeError) && plainErr.message === 'body asset has no scene',
       plainErr ? `${plainErr.constructor.name}: ${plainErr.message}` : 'resolved');
+  }
+
+  // A-44 (#555): real loadVRM -> real Avatar -> real deriveLandmarks with Blender-sanitized names
+  // (`Mitten.L` -> `MittenL`, `Left Mitten` -> `Left_Mitten`) and an unnamed tagged node (`head`).
+  // Exercises `assets.js` gltfNodes, `avatar.js` `_nodeByName`/`tagNode`/`_applyReach`, and `landmarks.js` `rawNode`.
+  {
+    const blenderGlb = glbOf({
+      asset: {
+        version: '2.0',
+        extras: {
+          eidoverse: {
+            body: {
+              chains: {
+                mitten_l: { nodes: ['MittenAnchor', 'Mitten.L'], mode: 'ik', floating: true, stretch: 'free', maxExtendM: 2.0 },
+                left_mitten: { nodes: ['MittenAnchor', 'Left Mitten'], mode: 'ik', floating: true, stretch: 'free', maxExtendM: 2.0 },
+              },
+            },
+            contacts: {
+              mitten_dot: { node: 'Mitten.L', offset: [0, 0, 0.05], normal: [0, 0, 1], tier: 'social' },
+            },
+          },
+        },
+      },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [
+        { name: 'CloudRoot', children: [1, 4], extras: { eidoverse: { tags: ['root'] } } },
+        { name: 'MittenAnchor', translation: [-0.4, 1.0, 0], children: [2, 3] },
+        { name: 'Mitten.L', translation: [-0.1, 0, 0], extras: { eidoverse: { tags: ['reach:mitten_l'] } } },
+        { name: 'Left Mitten', translation: [0.1, 0, 0], extras: { eidoverse: { tags: ['reach:left_mitten'] } } },
+        { translation: [0, 1.5, 0], extras: { eidoverse: { tags: ['head'] } } },
+      ],
+    });
+    fetchHandler = async (p) => /\.glb/.test(p)
+      ? new Response(blenderGlb, { status: 200, headers: { 'content-length': String(blenderGlb.byteLength) } })
+      : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    const loaded = await loadVRM('blender-sanitized-names.glb');
+    const av = new Avatar('blender-cloud', loaded, {}, { lamps: false });
+    try {
+      const headNode = av.tagNode('head');
+      const setOk = av.setReach('mitten_l', [-1.2, 1.0, 0], { weight: 1 });
+      av._applyReach(0.25, 250);
+      const status = av.reachStatus().mitten_l;
+      const marks = deriveLandmarks(av);
+      const mittenDot = marks.get('mitten_dot');
+      check('A-44 real loadVRM + Avatar + deriveLandmarks resolve Mitten.L reach/contact and unnamed head node by glTF index',
+        !!headNode && headNode.name === '' && Math.abs(headNode.position.y - 1.5) < 1e-4
+        && setOk === true && status?.gap === 0 && !status.bound?.includes('missing-nodes')
+        && mittenDot?.how === 'declared' && mittenDot?.node?.name === 'MittenL',
+        JSON.stringify({
+          head: headNode ? [headNode.name, headNode.position.toArray()] : null,
+          setOk, status,
+          contact: mittenDot ? { how: mittenDot.how, node: mittenDot.node?.name } : null,
+        }));
+    } finally {
+      av.dispose();
+    }
   }
 }
 
