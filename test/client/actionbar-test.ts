@@ -331,7 +331,7 @@ console.log('ACTIONBAR — canPlayAnim honors declared AND loaded clips on non-h
     vrm: { humanoid: null, userData: { bodyTags: { clips: { cheer: 'PuffBounce', dance: 'MissingClip' } } } },
     actions: { cheer: {} },
   };
-  check('humanoid body keeps every emote enabled; non-humanoid enables only slots whose clip actually loaded',
+  check('humanoid body keeps every gesture enabled; non-humanoid enables only slots whose clip actually loaded',
     canPlayAnim(humanoid, 'wave') === true
     && canPlayAnim(cloud, 'cheer') === true
     && canPlayAnim(cloud, 'dance') === false
