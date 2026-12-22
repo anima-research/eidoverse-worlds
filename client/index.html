@@ -1289,6 +1289,7 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: vis
    line is a glyph in the top-right corner (the world panel no longer lives there by default) */
 @media (max-width: 600px) {
   #lantern-pill, #lantern-pill.fresh, #lantern-pill.glow, #lantern-pill.settled { top: 10px; bottom: auto; left: auto; right: 10px; transform: none; width: 36px; height: 36px; padding: 0; }
+  body.edit-workspace #lantern-pill, body.edit-workspace #lantern-pill.fresh, body.edit-workspace #lantern-pill.glow, body.edit-workspace #lantern-pill.settled { top: 48px; }
   #lantern-pill .lp-text, #lantern-pill kbd { display: none; }
   #lantern { top: 52px; bottom: auto; left: 50%; max-height: calc(100vh - 64px); }
   #lantern .ln-foot { display: none; }

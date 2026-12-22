@@ -474,6 +474,7 @@ function apply() {
   top.style.cssText = `left:0; right:0; top:0; height:${TOP}px`;
   const dockBottom = fitDock(TOP);
   roLeave.textContent = narrow && !editSurface() ? 'leave' : 'leave (B)';
+  const chat = getFrame('chat');
   if (narrow) {
     tools.hidden = true; lsplit.hidden = true; rsplit.hidden = true;
     menus.hidden = true; undoBtn.hidden = true; roTabs.hidden = false;
@@ -488,10 +489,12 @@ function apply() {
     right.style.cssText = sheetCss;
     document.body.style.setProperty('--edit-left-edge', '0px');
     document.body.style.setProperty('--edit-right-w', '0px');
+    // Keep chat floating in narrow mode (hierarchy fills the sheet and Details hides `left`), so reopening it via
+    // ••• → Chat puts it on screen above the sheet on both tabs.
+    if (chat?.docked === left) { chat.el.style.flex = ''; chat.undock(); }
     // Auto-hide chat only on entering narrow mode so a phone user who explicitly reopens chat can keep it open.
     if (!wasNarrow) {
       wasNarrow = true;
-      const chat = getFrame('chat');
       if (chat?.visible) { hidChatForNarrow = true; chat.hide(); }
     }
     left.dataset.tab = 'hierarchy';
@@ -522,8 +525,8 @@ function apply() {
   rsplit.style.cssText = `right:${rightW - 3}px; top:${TOP}px; bottom:0`;
   document.body.style.setProperty('--edit-left-edge', `${RAIL + leftW}px`);
   document.body.style.setProperty('--edit-right-w', `${rightW}px`);
-  const chat = getFrame('chat');
-  if (hidChatForNarrow && chat && !chat.visible) { hidChatForNarrow = false; chat.show(); }
+  if (chat && chat.docked !== left) chat.dock(left);
+  if (hidChatForNarrow) { hidChatForNarrow = false; if (chat && !chat.visible) chat.show(); }
   const chatOn = !!chat?.visible;
   const tab = readOnly ? 'hierarchy' : (TABS.some(([id]) => id === L.leftTab) && getFrame(L.leftTab) ? L.leftTab : 'build');
   left.dataset.tab = tab;
@@ -578,7 +581,7 @@ function enter(mode = 'edit') {
     i?.dock(right); at?.dock(right); hs?.dock(right);
     right.prepend(rtabs, ...[i?.el, at?.el, hs?.el].filter(Boolean));
   }
-  if (c) { prevChat = c.visible; c.dock(left); if (!c.visible && !isNarrowSee()) c.show(); }
+  if (c) { prevChat = c.visible; if (!isNarrowSee()) { c.dock(left); if (!c.visible) c.show(); } }
   playPanels = loosePanels().filter((f) => f.visible).map((f) => f.id);
   for (const f of loosePanels()) if (f.visible) f.hide();
   if (!readOnly) for (const id of readPanels()) getFrame(id)?.show();

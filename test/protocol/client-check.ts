@@ -410,6 +410,34 @@ try {
     check("V2b read-only inspector mode (no build permission) hides Create, Undo, transform tools, and viewport chrome (painted), keeping Select (#562)",
       v2b.tools.length === 1 && v2b.tools[0] === 'select' && v2b.undoPainted === false && v2b.createExists === true && v2b.createPainted === false && v2b.vbarHidden === true && v2b.viewHidden === true, v2b);
     await page(`(await import('/lib/edit/build.js')).setReadOnlyMode(false, { quiet: true }); return true;`);
+    // V2c (#562 phone inspector): at 390×844, leave isn't covered by #lantern-pill, and opening Chat via ••• → Chat
+    // shows a floating chat box on screen with height > 0 on both Objects and Details tabs.
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await waitFor(`innerWidth === 390 && innerHeight === 844`);
+    await page(`(await import('/lib/edit/build.js')).toggleBuildMode(); return true;`);
+    await waitFor(`!document.querySelector('.edit-ro-tabs')?.hidden`);
+    const v2c = await page(`const W = await import('/lib/ui/windows.js');
+      const leave = document.querySelector('.edit-ro-leave');
+      const lr = leave?.getBoundingClientRect();
+      const hit = lr ? document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2) : null;
+      const pill = document.getElementById('lantern-pill')?.getBoundingClientRect();
+      document.querySelector('#dock .dock-more')?.click();
+      document.querySelector('#dock button[data-toggles="chat"]')?.click();
+      const box = () => { const c = W.getFrame('chat'); const r = c?.el.getBoundingClientRect();
+        return { vis: !!c?.visible, docked: !!c?.docked, x: r ? Math.round(r.left) : -1, y: r ? Math.round(r.top) : -1, w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0 }; };
+      const onObj = box();
+      document.querySelector('.edit-ro-tab[data-ro-tab="inspector"]')?.click();
+      const onDet = box();
+      return { leaveOk: !!leave && (hit === leave || leave.contains(hit)), hitId: hit?.id || hit?.className || null,
+        lr: lr && [Math.round(lr.left), Math.round(lr.top), Math.round(lr.width), Math.round(lr.height)],
+        pill: pill && [Math.round(pill.left), Math.round(pill.top), Math.round(pill.width), Math.round(pill.height)],
+        onObj, onDet };`);
+    const onScreen = (b: any) => b?.vis === true && b?.docked === false && b.w > 40 && b.h > 40 && b.x >= 0 && b.y >= 0 && b.x + b.w <= 390 && b.y + b.h <= 844;
+    check("V2c phone inspector (390×844): leave isn't covered by lantern-pill, and ••• → Chat opens on screen with height > 0 on Objects & Details (#562)",
+      v2c?.leaveOk === true && onScreen(v2c?.onObj) && onScreen(v2c?.onDet), v2c);
+    await page(`(await import('/lib/edit/build.js')).setReadOnlyMode(false, { quiet: true }); return true;`);
+    await cdp.send("Emulation.clearDeviceMetricsOverride", {});
+    await waitFor(`innerWidth >= 1000`);
     await page(`const n = await import('/lib/net.js'); n.net.myRights = globalThis.__wasRights; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); (await import('/lib/edit/build.js')).setBuildMode(true); return true;`);
     check("V3 an owner's are clickable again", await waitFor(`${lockBtn(crate)}?.disabled === false`)); }
 
