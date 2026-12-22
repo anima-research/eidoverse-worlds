@@ -329,7 +329,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   and the exposure before it, glow (Godot's `glow*` fields at Godot's latest
   defaults, off unless `glowEnabled`; each viewer may turn it down or off for
   themselves, never up), auto exposure (Godot 3's `autoExposure*` fields, off
-  unless `autoExposureEnabled`, but `autoExposureMinLuma` absent is 0.16, a lift of at most ×2.5, not Godot 3's ×8: × scale / the view's average brightness, clamped
+  unless `autoExposureEnabled`, but `autoExposureMinLuma` absent is 0.16, a lift of at most ×2.5, not Godot 3's ×8: × scale / the view's average brightness, a pixel counting as at most 1 in it (Godot counts it whole), clamped
   and eased; one adapted value per viewer's head, runtime only, never logged or
   synced; a viewer may turn it off and a client may skip it, so a world must look
   right at `tonemapExposure` × the sky's), ambient occlusion (Godot's `ssao*`

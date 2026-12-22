@@ -256,8 +256,9 @@ try {
     const red = await view([0.3, 0.1, 0.05], undefined, {});
     const split = await view([0.02, 0.02, 0.02], [0.38, 0.38, 0.38], {});
     const bright = await view([0.1, 0.1, 0.1], undefined, { autoExposureScale: 0.8, autoExposureMinLuma: 0.2 });
+    const sky = await view([0.1, 0.1, 0.1], [20, 20, 20], {});
     await a.none();
-    return { grey: grey.got, greyForced: grey.d.autoExposure?.view, greyDiff: p.diff(grey.first, ref2), dark: dark.got, darkDiff: p.diff(dark.first, ref25), red: red.got, split: split.got, bright: bright.got, passes: grey.d.passes };`);
+    return { sky: sky.got, grey: grey.got, greyForced: grey.d.autoExposure?.view, greyDiff: p.diff(grey.first, ref2), dark: dark.got, darkDiff: p.diff(dark.first, ref25), red: red.got, split: split.got, bright: bright.got, passes: grey.d.passes };`);
   console.log(`  · ${JSON.stringify(flat)}`);
   check("PXA1 auto exposure alone (no glow), a flat view at 0.2: a pipeline whose FIRST frame measures 0.2 and exposes × 0.4 / 0.2 = 2, the same picture as the plain path at exposure 2 (a multiplier with tonemapExposure, nothing else)",
     flat.passes === "ae" && Math.abs(flat.grey?.lum - 0.2) < 2e-3 && Math.abs(flat.grey?.factor - 2) < 0.02 && flat.greyForced?.forced === 1 && flat.greyDiff.max <= 1, JSON.stringify({ grey: flat.grey, forced: flat.greyForced, diff: flat.greyDiff }));
@@ -265,6 +266,7 @@ try {
     Math.abs(flat.dark?.lum - 0.16) < 1e-4 && flat.darkDiff.max <= 1, JSON.stringify({ dark: flat.dark, diff: flat.darkDiff }));
   check("PXA3 the measure is the brightest channel (Godot), not luminance: a view at linear (0.3, 0.1, 0.05) measures 0.3 (its luminance is 0.14)", Math.abs(flat.red?.lum - 0.3) < 2e-3, JSON.stringify(flat.red));
   check("PXA4 the measure is the arithmetic mean over the view (Godot), not a log mean: half 0.02, half 0.38 measures 0.2 (a log mean would be 0.087)", Math.abs(flat.split?.lum - 0.2) < 0.01, JSON.stringify(flat.split));
+  check("PXA11 a pixel counts as at most 1 (ours; Godot counts it whole): half the view at 0.1 under a sky at 20 measures 0.55, not 10, so the sky does not black out the ground", Math.abs(flat.sky?.lum - 0.55) < 0.01, JSON.stringify(flat.sky));
   check("PXA5 the fields reach the GPU: scale 0.8 over a min luma of 0.2 holds a view at 0.1 to 0.2, exposure 4", Math.abs(flat.bright?.lum - 0.2) < 1e-4 && Math.abs(flat.bright?.factor - 4) < 0.01, JSON.stringify(flat.bright));
 
   // the adaptation's clock is the test's (the node's `clock`): each frame is 1/60 s later, so k is known, whatever the machine's

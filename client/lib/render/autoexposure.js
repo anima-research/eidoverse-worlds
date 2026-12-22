@@ -12,6 +12,10 @@
 //   · apply: exposure × scale / lum, in the tone map pass, where tonemapExposure is applied: the adapted exposure multiplies with
 //     tonemapExposure × the sky's. Glow (post.js) reads the same factor, since Godot's glow threshold is on the exposed colour.
 // Where we differ from Godot, each on purpose:
+//   · a pixel counts as at most METER_MAX, 1 (white before exposure), in the average; Godot counts it whole. The basic sky's
+//     dome is 9 to 20 at noon over ground of 0.02 to 0.09, so counted whole it set the exposure alone and the ground went
+//     black. A sky, a lamp or a fire now weighs what white paper would. The average is then never over 1, so the most a view
+//     is darkened is × scale, and a maxLuma over 1 does nothing.
 //   · k = 1 − exp(−speed × dt), not Godot's speed × dt: the same for small steps (0.5/s at 60 Hz: 0.00830 vs 0.00833), but it
 //     never passes 1, so a high speed at a low frame rate cannot overshoot and ring (Godot's can, up to 64× past the target).
 //   · a forced set is clamped to [minLuma, maxLuma] too (Godot's EXPOSURE_FORCE_SET skips the clamp): a still and the live view
@@ -34,6 +38,7 @@ export const AE_ABSENT = Object.freeze({ enabled: false, scale: 0.4, speed: 0.5,
 export const SHRINK = Object.freeze([243, 81, 27, 9, 3]);   // Godot 3's exposure_shrink sizes above the final 1 × 1
 export const FORCE_AFTER_S = 1;      // Godot 3: a frame more than a second after the last takes the measured value at once
 export const LUMA_FLOOR = 1e-4;
+export const METER_MAX = 1;          // the most one pixel counts for in the average
 
 // the shader's twins (test/client/post-test.mjs holds the GPU to them through post-pixels)
 /** this frame's share of the way to the measured value */
@@ -95,7 +100,7 @@ export class AutoExposureNode extends TempNode {
       const b = max(q.add(1).mul(src).div(SHRINK[0]), a.add(1));
       const sum = vec4(0).toVar();
       Loop({ start: a.x, end: b.x, type: 'int', name: 'i' }, ({ i }) => {
-        Loop({ start: a.y, end: b.y, type: 'int', name: 'j' }, ({ j }) => { sum.addAssign(this._src.load(ivec2(i, j))); });
+        Loop({ start: a.y, end: b.y, type: 'int', name: 'j' }, ({ j }) => { sum.addAssign(min(this._src.load(ivec2(i, j)), METER_MAX)); });
       });
       const n = float(b.x.sub(a.x).mul(b.y.sub(a.y)));
       const c = sum.rgb.div(n);
