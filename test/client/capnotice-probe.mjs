@@ -200,6 +200,21 @@ try {
   // the seeded reason untaken (takeGpuRecovered gives nothing once the loss fired)
   await lost('…across a reload: a second recovery, seeded before it, shows no graphics chip', !!stored && !!reseeded && !(await chip(pg, 'gpu-recovered')),
     JSON.stringify({ stored: !!stored, reseeded: reseeded ?? null, chip: await chip(pg, 'gpu-recovered') }), async () => dismissedLost || (!reseeded && await gone()));
+  // a socket that is refused or lost leaves a world that looks fine: the page says so in words, past a short drop, and stops once it's in
+  await pg.evaluate(async () => { const { net } = await import('/lib/net.js'); globalThis.__realWS = WebSocket;
+    globalThis.WebSocket = class { constructor() { this.readyState = 3; setTimeout(() => this.onclose?.({ code: 1006, reason: '', target: this }), 20); } send() {} close() {} };
+    net.ws.close();
+    let first = null; const w = setInterval(() => { first ??= net.downSince;
+      if (document.getElementById('stchip-offline')) { clearInterval(w); globalThis.__offline = { waited: performance.now() - first, sameClock: net.downSince === first }; } }, 20); });
+  await until('the page is redialling', () => pg.evaluate(() => import('/lib/net.js').then((m) => m.net.status === 'retrying')), { ms: 5000 });
+  const off = await tryUntil('the offline chip is up', () => chip(pg, 'offline'), { ms: 15000 });
+  await frames(pg);
+  const clock = await pg.evaluate(() => globalThis.__offline ?? null);   // counted from the first drop, not from the latest failed dial (no upper bound: a loaded host paints late)
+  check('refused at the socket: after 5 s, not sooner, a red "Can’t connect, still trying…", clear of the rail and glyphs',
+    clock?.waited >= 5000 && clock.sameClock && off?.level === 'err' && off.label === 'Can’t connect, still trying…' && (await clash(pg)).length === 0, JSON.stringify({ clock, off, clash: await clash(pg) }));
+  await shot(pg, 'offline.png');
+  await pg.evaluate(() => { globalThis.WebSocket = globalThis.__realWS; });
+  check('…and it goes by itself once the page is back in the world', !!(await tryUntil('live again, chip gone', () => pg.evaluate(() => import('/lib/net.js').then((m) => m.net.status === 'live' && !document.getElementById('stchip-offline'))), { ms: 60000 })));
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;   // the headless GPU noise, dropped only once the device is gone
   check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
   await ctx.close();

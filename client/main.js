@@ -510,7 +510,7 @@ registerSystem('pulse', (dt, t, now) => {
   if (now - _pulseAt < 1000) return;
   _pulseAt = now;
   governPerformance(perf.fps);
-  paintHud(net.status);
+  paintHud(net.status, net.downSince);
 });
 
 startFrame();

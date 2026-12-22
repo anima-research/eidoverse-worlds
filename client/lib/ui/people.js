@@ -26,7 +26,7 @@ function menuFor(display) {
   if (!them.id && !them.me) return [{ id: 'mention', label: 'Mention' }];
   const items = R.personActions(me, them, { muted: them.muted });
   if (them.me) return items;
-  return [...items, ...consentItems(them.id)];
+  return [...items, { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
 }
 export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(display));
   return b ? `<span class="who-badge" data-tone="${b.tone}">${esc(b.text)}</span>` : ''; };
@@ -62,9 +62,9 @@ export function act(item, display, surface = 'card') {
 export function menuAt(display, x, y) {
   const items = menuFor(display);
   contextMenu(x, y, items.map((it) => ({ k: it.id, label: it.label, ...(it.dim ? { title: it.label } : {}), ...(it.danger || ['kick', 'ban'].includes(it.id) ? { danger: true } : {}) })),
-    (k) => { if (k !== 'rank-line') act(k, display, 'card'); });
+    (k) => act(k, display, 'card'));
   const m = document.querySelector('.sp-ctx'); m?.setAttribute('data-person', display);
-  const bs = m?.querySelectorAll('.sp-ctx-item') ?? []; items.forEach((it, i) => { if (it.id === 'rank-line' && bs[i]) { bs[i].classList.add('dim'); bs[i].disabled = true; } });
+  const bs = m?.querySelectorAll('.sp-ctx-item') ?? []; items.forEach((it, i) => { if (it.dim && bs[i]) { bs[i].classList.add('dim'); bs[i].disabled = true; } });
   const head = document.createElement('div'); head.className = 'sp-ctx-head'; head.textContent = display; m?.prepend(head);
   return m;
 }

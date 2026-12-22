@@ -186,7 +186,19 @@ function placePop() {
   pop.dataset.side = below ? 'below' : 'above';
 }
 
-export function paintHud(status) {
+const OFFLINE_AFTER_MS = 5000;   // a short drop mends itself without a word
+
+/** Says in words that this page isn't in the world: a refused or lost socket otherwise looks like a working world. */
+function paintOffline(downSince) {
+  const show = downSince != null && performance.now() - downSince >= OFFLINE_AFTER_MS;
+  if (show === chips.has('offline')) return;
+  if (!show) { clearStatusChip('offline'); return; }
+  statusChip({ id: 'offline', level: 'err', label: 'Can’t connect, still trying…', title: 'Not connected to this world',
+    body: 'You can look around, but nobody can see you move and you can’t build. If you write in the chat, your message is sent when the connection is back. This page keeps trying by itself.' });
+}
+
+export function paintHud(status, downSince = null) {
+  paintOffline(downSince);
   const hud = document.getElementById('hud');
   if (!hud) return;
   hud.classList.toggle('net-live', status === 'live');
