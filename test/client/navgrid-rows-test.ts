@@ -179,14 +179,17 @@ for (const row of ROWS) {
     !!endEdge && Math.hypot(endEdge.x, endEdge.z - 0.66) < 0.05,
     JSON.stringify(endEdge));
 
-  // Long 130 m open-field walk with a bystander on the line: succeeds via fast O(1) local detour (not 200k-probe refusal)
-  const rLong: any = gOpen.route({ x: 0, y: 0, z: 0 }, { x: 130, z: 0, y: 0, avoid: [{ x: 65, y: 0, z: 0 }] });
-  const longClear = "points" in rLong ? segMinDist([{ x: 0, z: 0 }, ...rLong.points], { x: 65, z: 0 }) : -1;
-  check("navgrid avoid: 130 m walk with a bystander dead on the line succeeds via local detour instead of refusing on probe budget",
-    "points" in rLong && rLong.points.length === 2 && Math.hypot(rLong.points.at(-1).x - 130, rLong.points.at(-1).z) < 0.05 && longClear >= BODY_AVOID_R - 0.05,
-    JSON.stringify({ rLong, longClear }));
+  // Long 130 m open-field walk with TWO distant bystanders on the line: sidesteps both cleanly
+  const b1 = { x: 40, y: 0, z: 0 }, b2 = { x: 90, y: 0, z: 0 };
+  const rLong: any = gOpen.route({ x: 0, y: 0, z: 0 }, { x: 130, z: 0, y: 0, avoid: [b1, b2] });
+  const longPts = "points" in rLong ? [{ x: 0, z: 0 }, ...rLong.points] : [];
+  const longClear1 = longPts.length ? segMinDist(longPts, b1) : -1;
+  const longClear2 = longPts.length ? segMinDist(longPts, b2) : -1;
+  check("navgrid sidestep: 130 m walk with two distant bystanders sidesteps both cleanly",
+    "points" in rLong && Math.hypot(rLong.points.at(-1).x - 130, rLong.points.at(-1).z) < 0.05 && longClear1 >= BODY_AVOID_R - 0.05 && longClear2 >= BODY_AVOID_R - 0.05,
+    JSON.stringify({ pts: rLong.points?.length, longClear1, longClear2 }));
 
-  // Ring of 8 bodies at 1.0 m radius around (0,0): middle-tier CORE_RADIUS_M fallback reaches center without walking through anyone's core
+  // Ring of 8 bodies at 1.0 m radius around (0,0): sidestep tier 1 (CORE_RADIUS_M) reaches center without cutting through any core
   const ring = Array.from({ length: 8 }, (_, k) => {
     const a = (k * Math.PI * 2) / 8;
     return { x: Math.cos(a), y: 0, z: Math.sin(a) };
@@ -195,11 +198,11 @@ for (const row of ROWS) {
   const ringMinCore = "points" in rRing
     ? Math.min(...ring.map((b) => segMinDist([{ x: -3, z: 0 }, ...rRing.points], b)))
     : -1;
-  check("navgrid avoid: ring of 8 bodies at 1 m falls back to CORE_RADIUS_M before dropping avoidance, keeping clear of every core",
+  check("navgrid sidestep: ring of 8 bodies at 1 m falls back to CORE_RADIUS_M tier, keeping clear of every core",
     "points" in rRing && Math.hypot(rRing.points.at(-1).x, rRing.points.at(-1).z) < 0.25 && ringMinCore >= 0.25,
     JSON.stringify({ pts: rRing.points, ringMinCore }));
 
-  // 130 m walk across a line of 25 bystanders: bounded avoidance probe budget prevents event-loop stall and never refuses
+  // 130 m walk across a line of 25 bystanders: bounded probe cost (no stall) and never refuses
   let crowdProbes = 0;
   const gCrowd = makeNavGrid({
     surfaceUnder: () => 0,
@@ -207,19 +210,27 @@ for (const row of ROWS) {
   });
   const line25 = Array.from({ length: 25 }, (_, i) => ({ x: 65, y: 0, z: (i - 12) * 0.9 }));
   const rCrowd: any = gCrowd.route({ x: 0, y: 0, z: 0 }, { x: 130, y: 0, z: 0, avoid: line25 });
-  check("navgrid avoid: 130 m walk across a line of 25 bystanders succeeds with bounded probe cost (no 400k stall)",
-    "points" in rCrowd && Math.hypot(rCrowd.points.at(-1).x - 130, rCrowd.points.at(-1).z) < 0.3 && crowdProbes <= 85_000,
+  check("navgrid sidestep: 130 m walk across a line of 25 bystanders succeeds with bounded probe cost",
+    "points" in rCrowd && Math.hypot(rCrowd.points.at(-1).x - 130, rCrowd.points.at(-1).z) < 0.3 && crowdProbes <= 20_000,
     JSON.stringify({ crowdProbes, ok: "points" in rCrowd, pts: rCrowd.points?.length }));
 
-  // Body blocking a 1-person doorway: falls back gracefully instead of refusing the walk
-  const gDoor = boxWorld([[-0.2, 0, -5, 0.2, 3, -0.5], [-0.2, 0, 0.5, 0.2, 3, 5]], "exact");
-  const rDoor: any = gDoor.route({ x: -3, y: 0, z: 0 }, { x: 3, z: 0, y: 0, avoid: [{ x: 0, y: 0, z: 0 }] });
-  check("navgrid avoid: falls back when a body seals off the only doorway (never traps a walker)",
-    "points" in rDoor && Math.hypot(rDoor.points.at(-1).x - 3, rDoor.points.at(-1).z) < 0.3,
-    JSON.stringify(rDoor));
+  // Enclosed 10x10 m walled yard with ONE 1.0 m doorway (no way around outside): bystander in doorway does not trap or stall
+  const gYard = boxWorld([
+    [-5.2, 0, -5.2, -4.8, 3, 5.2], // west wall
+    [-5.2, 0, -5.2, 5.2, 3, -4.8], // north wall
+    [-5.2, 0, 4.8, 5.2, 3, 5.2],   // south wall
+    [4.8, 0, -5.2, 5.2, 3, -0.5],  // east wall north of 1.0 m door
+    [4.8, 0, 0.5, 5.2, 3, 5.2],    // east wall south of 1.0 m door
+  ], "exact");
+  const pBefore = navStats.probes;
+  const rDoor: any = gYard.route({ x: 0, y: 0, z: 0 }, { x: 7, z: 0, y: 0, avoid: [{ x: 5, y: 0, z: 0 }] });
+  const yardProbes = navStats.probes - pBefore;
+  check("navgrid sidestep: bystander sealing the only 1 m doorway of an enclosed 10 m yard falls straight through with low probe cost (< 2000)",
+    "points" in rDoor && Math.hypot(rDoor.points.at(-1).x - 7, rDoor.points.at(-1).z) < 0.3 && yardProbes < 2000,
+    JSON.stringify({ rDoor, yardProbes }));
 
-  // Browser click-to-walk (autoWalkStep) through an occupied doorway: falls back to straight line after 250 ms stalled
-  // against a doorframe so a bystander can never body-block a doorway, while a solid wall still reports "blocked".
+  // Browser click-to-walk (autoWalkStep + wall-aware sidestep) through an occupied doorway: never pushed into doorframe,
+  // arrives cleanly across 0.9–1.4 m doorway sweep, sidesteps in open space, while a solid wall still reports "blocked".
   {
     const simDoorWalk = (doorWidth: number, startZ: number, personX: number, personZ: number, solid = false) => {
       const half = doorWidth / 2, bodyR = 0.2, wallHalfT = 0.15, speed = 2.6, dt = 1 / 60;
@@ -235,51 +246,65 @@ for (const row of ROWS) {
         }
         return [x, Math.sign(z || -1) * (wallHalfT + bodyR)];
       };
-      let x = 0, z = startZ;
+      const ok = (p: any, q: any) => {
+        const dist = Math.hypot(q.x - p.x, q.z - p.z), steps = Math.max(1, Math.ceil(dist / 0.15));
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps, x = p.x + (q.x - p.x) * t, z = p.z + (q.z - p.z) * t;
+          const [cx, cz] = clampWall(x, z);
+          if (Math.hypot(cx - x, cz - z) >= 0.05) return null;
+        }
+        return { x: q.x, y: q.y, z: q.z };
+      };
+      let x = 0, z = startZ, minBodyDist = Infinity;
       const a: any = { x: 0, z: 2.5, t0: 0, ms: 10_000, best: Math.hypot(0 - x, 2.5 - z), bestAt: 0 };
       const occupied = [[personX, 0, personZ]];
       for (let step = 0; step < 600; step++) {
         const now = step * dt * 1000;
-        const r = autoWalkStep(a, [x, 0, z], occupied, now);
-        if (r.done) return r.done;
+        minBodyDist = Math.min(minBodyDist, Math.hypot(x - personX, z - personZ));
+        const r = autoWalkStep(a, [x, 0, z], occupied, now, ok);
+        if (r.done) return { done: r.done, minBodyDist };
         [x, z] = clampWall(x + r.dir[0] * speed * dt, z + r.dir[1] * speed * dt);
       }
-      return "timeout";
+      return { done: "timeout", minBodyDist };
     };
     const door1m = simDoorWalk(1.0, -2.5, 0, 0);
     const solidWall = simDoorWalk(1.0, -2.5, 0, 0, true);
+    const openSpace = simDoorWalk(20, -2.5, 0, 0);
     let sweepTotal = 0, sweepBlocked = 0;
     for (const w of [0.9, 1.0, 1.2, 1.4]) {
       for (const sz of [-2.5, -1.6, -1.0]) {
         for (const px of [-0.25, 0, 0.25]) {
           for (const pz of [-0.3, 0, 0.3]) {
             sweepTotal++;
-            if (simDoorWalk(w, sz, px, pz) !== "arrived") sweepBlocked++;
+            if (simDoorWalk(w, sz, px, pz).done !== "arrived") sweepBlocked++;
           }
         }
       }
     }
-    check("autoWalkStep: bystander in a 1 m doorway (and 0.9–1.4 m sweep) never blocks click-to-walk, while a solid wall still reports blocked",
-      door1m === "arrived" && solidWall === "blocked" && sweepBlocked === 0,
-      JSON.stringify({ door1m, solidWall, sweepTotal, sweepBlocked }));
+    check("autoWalkStep (sidestep): 1 m doorway & 0.9–1.4 m sweep never block, open space sidesteps (>= 0.6 m), solid wall still blocks",
+      door1m.done === "arrived" && solidWall.done === "blocked" && sweepBlocked === 0 && openSpace.done === "arrived" && openSpace.minBodyDist >= 0.6,
+      JSON.stringify({ door1m, solidWall, openSpace, sweepTotal, sweepBlocked }));
   }
 
-  // findSeat with occupied bodies: skips an occupied single chair and picks a free lateral slot on a bench
+  // findSeat with occupied bodies: someone standing next to a chair on the floor (y=0) does NOT block sitting,
+  // while someone seated on the chair (y=topY) skips it and picks a free lateral slot on a wide bench.
   C.clearColliders();
   const chair = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 0.6), undefined);
   chair.position.set(0, 0.25, 0); chair.updateMatrixWorld(true);
   C.fitCollider("chair1", chair, { collide: "box" });
   const freeChair = C.findSeat({ x: 0.4, y: 0, z: 0 }, 1.2, null, []);
-  const takenChair = C.findSeat({ x: 0.4, y: 0, z: 0 }, 1.2, null, [[0, 0.5, 0]]);
-  check("findSeat: skips an occupied single chair when someone already sits on it",
-    freeChair?.id === "chair1" && takenChair === null,
-    JSON.stringify({ freeChair, takenChair }));
+  const bystanderStanding = C.findSeat({ x: 0.4, y: 0, z: 0 }, 1.2, null, [[0.55, 0, 0]]);
+  const takenChair = C.findSeat({ x: 0.4, y: 0, z: 0 }, 1.2, null, [[0, freeChair?.y ?? 0.75, 0]]);
+  check("findSeat: someone standing beside a 0.6 m chair does not block sitting, while someone seated on it does",
+    freeChair?.id === "chair1" && bystanderStanding?.id === "chair1" && takenChair === null,
+    JSON.stringify({ freeChair, bystanderStanding, takenChair }));
 
   C.clearColliders();
   const bench = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.6), undefined);
   bench.position.set(0, 0.25, 0); bench.updateMatrixWorld(true);
   C.fitCollider("bench1", bench, { collide: "box" });
-  const benchSlot = C.findSeat({ x: 0.7, y: 0, z: 0.2 }, 1.2, null, [[0, 0.5, 0]]);
+  const benchFree = C.findSeat({ x: 0.7, y: 0, z: 0.2 }, 1.2, null, []);
+  const benchSlot = C.findSeat({ x: 0.7, y: 0, z: 0.2 }, 1.2, null, [[0, benchFree?.y ?? 0.75, 0]]);
   check("findSeat: picks a free lateral slot on a wide bench when the center is occupied",
     benchSlot?.id === "bench1" && Math.hypot(benchSlot.x - 0, benchSlot.z - 0) >= BODY_AVOID_R,
     JSON.stringify(benchSlot));

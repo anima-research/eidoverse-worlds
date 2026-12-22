@@ -122,7 +122,7 @@ export function pickSpawnPos(sp, { occupied = [], bounds = null, arrivingSlot = 
 /** Step cleanly beside nearby bodies if `origin` is closer than `triggerDist` (default `minSep`) to anyone on the same
  *  floor. First tries the smallest step directly away from the nearest overlapping body to distance `minSep`; falls back
  *  to pickSpawnPos's Vogel golden-angle spiral if blocked by a wall or third person. Returns `origin` unchanged when clear. */
-export function pickBesidePos(origin, { occupied = [], bounds = null, triggerDist = undefined, minSep = BODY_SEP_M, maxRadius = 2.0, samples = 24, isClear = null } = {}) {
+export function pickBesidePos(origin, { occupied = [], bounds = null, triggerDist = undefined, minSep = BODY_SEP_M, maxRadius = 2.0, isClear = null } = {}) {
   if (!v3(origin)) return [...DEFAULT_SPAWN.pos];
   const trig = Number.isFinite(triggerDist) ? triggerDist : minSep;
   const sameFloor = [];
@@ -147,54 +147,112 @@ export function pickBesidePos(origin, { occupied = [], bounds = null, triggerDis
     && sameFloor.every((o) => Math.hypot(direct[0] - o[0], direct[2] - o[2]) >= minSep - 1e-3)) {
     return direct;
   }
-  return pickSpawnPos({ pos: origin, radius: maxRadius }, { occupied: sameFloor, bounds, minSep, samples, isClear });
+  return pickSpawnPos({ pos: origin, radius: maxRadius }, { occupied: sameFloor, bounds, minSep, isClear });
 }
 
-/** Smooth tangential detour around nearby bodies on the same floor during straight-line auto-walking (browser click-to-walk).
- *  Returns normalized `[dx, dz]` (unchanged when path ahead is clear). */
-export function steerAroundBodies(pos, dirXZ, occupied = [], { radius = BODY_AVOID_R, lookAhead = 1.6, goalDist = Infinity } = {}) {
-  if (!v3(pos) || !Array.isArray(dirXZ) || dirXZ.length < 2) return dirXZ;
-  const len = Math.hypot(dirXZ[0], dirXZ[1]);
-  if (!(len > 1e-6)) return [0, 0];
-  const fx = dirXZ[0] / len, fz = dirXZ[1] / len;
-  let blocker = null, bestAlong = Infinity;
-  for (const o of occupied ?? []) {
-    if (!v3(o) || Math.abs(o[1] - pos[1]) >= BODY_SAME_FLOOR_M) continue;
-    const vx = o[0] - pos[0], vz = o[2] - pos[2];
-    const along = vx * fx + vz * fz;
-    if (along <= 0.05 || along > lookAhead || along >= goalDist - 0.15) continue;
-    const lateral = vx * -fz + vz * fx; // signed distance to the right/left of forward
-    if (Math.abs(lateral) < radius && along < bestAlong) {
-      bestAlong = along;
-      blocker = { along, lateral };
+const SIDESTEP_MARGIN = 0.15;
+const SIDESTEP_LEAD = 1.0;
+const SIDESTEP_MAX_CLUSTER = 4;
+
+/** One wall-aware local sidestep around dynamic bodies along segment `a -> b`, shared by agent planning
+ *  (`shared/navgrid.js`) and browser click-to-walk (`client/lib/player/controller.js`).
+ *  - `a, b`: `{ x, y, z }`
+ *  - `bodies`: `[{ x, y, z, r? }]` (preserves per-body `r`, defaulting to `BODY_AVOID_R`, for avatar-width scaling)
+ *  - `ok(from, to)`: caller's static-world walkability check returning grounded `{ x, y, z }` if `from -> to` is clear, else `null`.
+ *  Returns intermediate waypoints to insert between `a` and `b` (`[]` means walk straight, never trapping or blocking). */
+export function sidestep(a, b, bodies, ok, { ahead = Infinity, maxClusters = 32 } = {}) {
+  const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+  if (!(len > 0.2) || !bodies?.length) return [];
+  const fx = dx / len, fz = dz / len, nx = -fz, nz = fx;
+  const yLo = Math.min(a.y, b.y) - BODY_SAME_FLOOR_M, yHi = Math.max(a.y, b.y) + BODY_SAME_FLOOR_M;
+  const B = [];
+  for (const o of bodies) {
+    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.y) || !Number.isFinite(o.z)) continue;
+    if (o.y < yLo || o.y > yHi) continue;
+    const baseR = Number.isFinite(o.r) && o.r > 0 ? o.r : BODY_AVOID_R;
+    const s = (o.x - a.x) * fx + (o.z - a.z) * fz, l = (o.x - a.x) * nx + (o.z - a.z) * nz;
+    // Standing beside someone or approaching them intentionally: keep only the circle radius both ends lie outside.
+    const r = Math.min(baseR, Math.hypot(s, l) - 0.1, Math.hypot(s - len, l) - 0.1);
+    if (r >= 0.1) B.push({ s, l, r: [r, Math.min(r, CORE_RADIUS_M)] });
+  }
+  if (!B.length) return [];
+  const P = ([s, l]) => ({ x: a.x + fx * s + nx * l, y: a.y + (b.y - a.y) * (s / len), z: a.z + fz * s + nz * l });
+  const near = (o, t, p, q) => {
+    const ex = q[0] - p[0], ez = q[1] - p[1], l2 = ex * ex + ez * ez;
+    const u = l2 > 1e-12 ? Math.max(0, Math.min(1, ((o.s - p[0]) * ex + (o.l - p[1]) * ez) / l2)) : 0;
+    return Math.hypot(p[0] + ex * u - o.s, p[1] + ez * u - o.l) < o.r[t];
+  };
+  const out = [];
+  let cur = 0, at = a, n = 0;
+  const blockers = B.filter((o) => Math.abs(o.l) < o.r[0] && o.s > 0 && o.s < Math.min(len, ahead)).sort((p, q) => p.s - q.s);
+  for (const first of blockers) {
+    if (first.s <= cur) continue;
+    if (++n > maxClusters) break;
+    search: for (const t of [0, 1]) {
+      if (t === 1 && Math.abs(first.l) >= first.r[1]) break search;
+      for (const side of first.l >= 0 ? [-1, 1] : [1, -1]) {
+        const cl = [first];
+        let line = null;
+        while (cl.length <= SIDESTEP_MAX_CLUSTER) {
+          const off = Math.max(...cl.map((o) => side * o.l + o.r[t] + SIDESTEP_MARGIN));
+          const maxR = Math.max(...cl.map((o) => o.r[t]));
+          const s0 = Math.min(...cl.map((o) => o.s)), s1 = Math.max(...cl.map((o) => o.s));
+          const minLead = off > maxR ? (maxR * off) / Math.sqrt(off * off - maxR * maxR) + 0.05 : SIDESTEP_LEAD;
+          const lead = Math.max(SIDESTEP_LEAD, off * 1.5, minLead);
+          const pre = Math.max(cur, s0 - lead), post = Math.min(len, s1 + lead);
+          line = [[pre, 0], [s0, side * off], ...(s1 > s0 + 0.05 ? [[s1, side * off]] : []), [post, 0]];
+          const hit = B.find((o) => line.some((p, k) => k && near(o, t, line[k - 1], p)));
+          if (!hit) break;
+          line = null;
+          if (cl.includes(hit)) break;
+          cl.push(hit);
+        }
+        if (!line) continue;
+        const pts = [];
+        let from = at, good = true;
+        for (const p of line) {
+          if (p[0] <= cur + 0.05 && p[1] === 0) continue;
+          const isEnd = p[0] >= len - 1e-9 && p[1] === 0;
+          const q = ok(from, isEnd ? b : P(p));
+          if (!q) { good = false; break; }
+          if (!isEnd) pts.push(q);
+          from = q;
+        }
+        if (!good) continue;
+        out.push(...pts);
+        cur = line.at(-1)[0];
+        at = from;
+        break search;
+      }
     }
   }
-  if (!blocker) return [fx, fz];
-  // Steer smoothly away from the blocker's side (if dead-center, pass to the right)
-  const sign = blocker.lateral >= 0 ? -1 : 1;
-  const urgency = Math.min(1, (radius - Math.abs(blocker.lateral)) / radius + 0.35);
-  const rx = -fz * sign * urgency;
-  const rz = fx * sign * urgency;
-  const nx = fx + rx, nz = fz + rz;
-  const nlen = Math.hypot(nx, nz);
-  return nlen > 1e-6 ? [nx / nlen, nz / nlen] : [fx, fz];
+  return out;
 }
 
-/** One tick of browser click-to-walk steering with doorway fallback: routes around bodies via steerAroundBodies,
- *  but if the walk makes no >= 5 cm progress toward the goal for 250 ms, disables steering (`a.straight = true`)
- *  for the rest of the walk so a bystander in a doorway can never push the walker into a jamb and block it.
+/** One tick of browser click-to-walk steering using wall-aware `sidestep` (when `ok` is provided).
+ *  Caches active sidestep waypoints on `a.wps` until reached (or invalidated by `ok`) so the walker completes
+ *  the full detour instead of re-shrinking the circle every frame.
  *  Returns `{ done: "arrived" | "timeout" | "blocked" }` or `{ dir: [sx, sz] }`. */
-export function autoWalkStep(a, pos, occupied, now) {
+export function autoWalkStep(a, pos, occupied, now, ok = null) {
   const dx = a.x - pos[0], dz = a.z - pos[2], d = Math.hypot(dx, dz);
   if (a.until?.() || d < 0.12) return { done: "arrived" };
   if (now - a.t0 > a.ms) return { done: "timeout" };
   if (d < a.best - 0.05) { a.best = d; a.bestAt = now; }
-  if (now - a.bestAt > 250 && !a.straight) { a.straight = true; a.bestAt = now; }
   if (now - a.bestAt > 900) return { done: "blocked" };
-  const dir = a.straight
-    ? [dx / d, dz / d]
-    : steerAroundBodies(pos, [dx / d, dz / d], occupied, { goalDist: d });
-  return { dir };
+  const here = { x: pos[0], y: pos[1], z: pos[2] };
+  if (a.wps?.length) {
+    while (a.wps.length && Math.hypot(a.wps[0].x - pos[0], a.wps[0].z - pos[2]) < 0.12) a.wps.shift();
+    if (a.wps.length && ok && !ok(here, a.wps[0])) a.wps = null;
+  }
+  if (!a.wps?.length && ok && occupied?.length) {
+    const bodies = occupied.map((o) => (Array.isArray(o) ? { x: o[0], y: o[1], z: o[2], r: BODY_AVOID_R } : o));
+    const pts = sidestep(here, { x: a.x, y: pos[1], z: a.z }, bodies, ok, { ahead: 3.0, maxClusters: 4 });
+    if (pts.length) a.wps = pts;
+  }
+  const tx = a.wps?.length ? a.wps[0].x : a.x;
+  const tz = a.wps?.length ? a.wps[0].z : a.z;
+  const vx = tx - pos[0], vz = tz - pos[2], vl = Math.hypot(vx, vz);
+  return { dir: vl > 1e-6 ? [vx / vl, vz / vl] : [dx / d, dz / d] };
 }
 
 export const outsideWorld = (B, p) => p[0] < B.min[0] || p[0] > B.max[0] || p[2] < B.min[2] || p[2] > B.max[2] || p[1] > B.max[1];

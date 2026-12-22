@@ -604,7 +604,20 @@ export function updateMe(dt, me) {
     const a = autoWalk, now = performance.now();
     if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08 || buildingNow()) endAutoWalk('cancelled');
     else {
-      const step = autoWalkStep(a, [myState.pos.x, myState.pos.y, myState.pos.z], occupiedHook(), now);
+      const cap = colliderFor(me.userScale);
+      const ok = (p, q) => {
+        const dist = Math.hypot(q.x - p.x, q.z - p.z), steps = Math.max(1, Math.ceil(dist / 0.2));
+        let y = p.y;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps, x = p.x + (q.x - p.x) * t, z = p.z + (q.z - p.z) * t;
+          _besideProbe.set(x, y, z);
+          const g = resolveColliders(_besideProbe, heightAt, cap.r, cap.tall, false);
+          if (Math.hypot(_besideProbe.x - x, _besideProbe.z - z) >= 0.05) return null;
+          if (Number.isFinite(g)) { if (Math.abs(g - y) > 0.6) return null; y = g; }
+        }
+        return { x: q.x, y, z: q.z };
+      };
+      const step = autoWalkStep(a, [myState.pos.x, myState.pos.y, myState.pos.z], occupiedHook(), now, ok);
       if (step.done) endAutoWalk(step.done);
       else { _autoV.set(step.dir[0], 0, step.dir[1]).applyAxisAngle(UP, -camYaw); strafe = _autoV.x; fwd = -_autoV.z; }
     }
