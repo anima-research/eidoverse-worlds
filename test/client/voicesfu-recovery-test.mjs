@@ -70,7 +70,7 @@ for (const level of ['warn', 'error']) {
 
 const { bus } = await import('../../client/lib/base.js');
 const { initVoiceSfu } = await import('../../client/lib/audio/voicesfubridge.js');
-const { sfuMic } = await import('../../client/lib/audio/voicesfu.js');
+const { sfuMic, sfuDiagClient, sfuSpeakerEntries } = await import('../../client/lib/audio/voicesfu.js');
 const { receivingVoice, setReceiveVoice } = await import('../../client/lib/audio/voiceconsent.js');
 
 let ok = 0, bad = 0;
@@ -225,6 +225,31 @@ prevPc.conn('failed');
 const republishedSwap = await tryUntil('mic re-published on the post-swap connection', () => pc.added?.length > 0);
 t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old one silent, and re-publishes the mic.',
   pc !== prevPc && prevPc.closed && waiting().length === 0 && !!republishedSwap && pc.added[0].label === 'gated', show());
+
+// ── returning speaker on a reused SFU transceiver (drop -> rejoin without a second ontrack) ────────────────────────────
+{
+  const FakeMS = globalThis.MediaStream ?? class { constructor(tracks) { this.tracks = tracks; } getTracks() { return this.tracks; } };
+  globalThis.MediaStream = FakeMS;
+  pc.conn('connected');
+  const track = { kind: 'audio', label: 'remote-hesperus', enabled: true, readyState: 'live' };
+  pc.ontrack?.({ track, streams: [{ id: 'hesperus' }] });
+  const sawFirst = sfuDiagClient().speakers.some((s) => s.id === 'hesperus' && s.hasStream);
+  // Speaker's voice leg drops (e.g. --preflight ends, pipe restarts, or human reloads): playback + map entry are released.
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
+  const droppedClean = !sfuDiagClient().speakers.some((s) => s.id === 'hesperus');
+  // Speaker returns with a new voice leg: server reuses the existing transceiver, so WebRTC never fires pc.ontrack again.
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: 2 });
+  const restored = sfuDiagClient().speakers.some((s) => s.id === 'hesperus' && s.hasStream)
+    && sfuSpeakerEntries().some(([id, s]) => id === 'hesperus' && !!s.audio?.srcObject);
+  // Replacing pc (sfuConnect / sfuClose) clears old speakerTracks so a stale track from a closed pc is never re-attached.
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
+  pc = await credential('turn:after-drop');
+  pc.conn('connected');
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: 3 });
+  const noStaleRestore = !sfuDiagClient().speakers.some((s) => s.id === 'hesperus');
+  t('When a dropped speaker returns on a reused transceiver (no second ontrack), the page drops playback while gone, re-attaches the live track on return, and clears remembered tracks when pc is replaced.',
+    sawFirst && droppedClean && restored && noStaleRestore, JSON.stringify({ sawFirst, droppedClean, restored, noStaleRestore, diag: sfuDiagClient().speakers }));
+}
 
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);
