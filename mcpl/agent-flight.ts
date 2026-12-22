@@ -184,7 +184,9 @@ export class AgentFlight {
     if (this.a.closed) return this.withRelease(refused("cannot take off — disconnected from the world"));
     if (live && !this.a.joined) return this.withRelease(refused("cannot take off — reconnecting to the world; try again once connected"));
     if (live && this.a.ws !== ws) return this.withRelease(refused("cannot take off — reconnected while preparing flight; try again"));
-    return this.withRelease(this.takeOffNow());
+    const out = this.withRelease(this.takeOffNow());
+    if (this.a.pendingVacate) await this.a.pendingVacate;
+    return out;
   }
 
   /** An answer that also says a fold release a bone read made and no answer has said yet (fitFold), whatever it is. */

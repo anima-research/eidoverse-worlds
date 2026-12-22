@@ -122,6 +122,16 @@ const feet = () => { const p = hooks?.myPos(); return p ? [p.x, p.y, p.z] : null
 const worldHasPhysics = () => { const es = replica.st?.entities; if (!es) return false; if (es['@world']?.c['physics-engine']) return true;
   for (const id in es) if (es[id].c.physics?.kind === 'dynamic' || es[id].c.grabbable) return true; return false; };
 bus.on('cut-adopted', () => { arrived = false; trackedAt = null; forgetHolds(); stuck = null; arriveFails = 0; });
+bus.on('seat-vacated', (at) => { if (arrived && Array.isArray(at) && at.length === 3) { trackedAt = at.slice(); stuck = null; } });
+bus.on('seat-vacating', (p) => {
+  if (!arrived || !p) return;
+  const prev = moving;
+  const wait = Promise.resolve(prev).then(() => p).then((r) => {
+    if (arrived && Array.isArray(r?.at) && r.at.length === 3) { trackedAt = r.at.slice(); stuck = null; }
+    return true;
+  }, () => false).finally(() => { if (moving === wait) { moving = null; lastTrack = performance.now(); } });
+  moving = wait;
+});
 let lagMs = 0;
 function bodyArgs() {
   const me = hooks?.me?.(); if (!me) return {};

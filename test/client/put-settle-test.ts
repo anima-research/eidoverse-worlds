@@ -365,6 +365,24 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
       const r3 = await tp.moveTracked([3, 0, 0]);
       check(row, ok ? r3?.ok === true && r3.late === true : r3?.ok === false && r3.refused?.didntLand === true && r3.refused?.mayHaveLanded === false && r3.refused?.at?.[0] === 1, JSON.stringify(r3));
     }
+
+    // P14: while an explicit seat vacate is in flight, tickTrack holds off (no stale pre-seat move on Frame N+1),
+    // and once vacate resolves with `at`, the next tracked move steps from the seat rather than from pre-seat [0, 0, 0].
+    S.setReply(() => ({ ok: true })); bus.emit('cut-adopted');
+    me.root.position.set(0, 0, 0); tt = 70_000; await tp.physicsApi.track();
+    let resolveVacate!: (v: any) => void;
+    const vacateP = new Promise((res) => { resolveVacate = res; });
+    const n4 = S.sent.length;
+    bus.emit('seat-vacating', vacateP);
+    me.root.position.set(20, 0, 0); tt = 71_000; await frame();
+    const movesDuringVacate = S.sent.slice(n4).filter(([v]: any) => v === 'move');
+    resolveVacate({ ok: true, vacated: true, at: [20, 0.5, 0] });
+    await vacateP; for (let i = 0; i < 4; i++) await Promise.resolve();
+    me.root.position.set(21, 0, 0); tt = 72_000; await frame();
+    const movesAfterVacate = S.sent.slice(n4).filter(([v]: any) => v === 'move');
+    check('P14 seat-vacating holds tickTrack until vacate resolves, then steps from vacate.at instead of stale pre-seat [0, 0, 0]',
+      movesDuringVacate.length === 0 && movesAfterVacate.length === 1 && Math.abs(movesAfterVacate[0][1].to[0] - 21) < 1e-3,
+      JSON.stringify({ movesDuringVacate, movesAfterVacate }));
   } finally {
     (globalThis.performance as any).now = prevNow;
   }

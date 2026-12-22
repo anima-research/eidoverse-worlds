@@ -599,7 +599,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const mine = ag.myOccupancy;
       if (!mine) return text("you're not on anything");
       if (!ag.mayVacate(a?.escape === true ? "escape" : "menu")) return { content: [{ type: "text", text: `${ag.socketName(mine.to)} lets you go when the world does (a script, or the seat being taken away); vacate {escape: true} gets you up anyway` }], isError: true };
-      ag.setOccupant(null); return text(a?.escape === true ? "you get up (the escape: no seat can hold you)" : "you get off");
+      await ag.setOccupant(null); return text(a?.escape === true ? "you get up (the escape: no seat can hold you)" : "you get off");
   },
   library: async (ag, a, ctx, name) => {
       if (typeof a.query === "string" && a.query.trim()) {
@@ -849,6 +849,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         const clip = { sit: "sit", sitchair: "sitchair", lie: "lie", stand: "idle" }[kind];
         if (!clip) return { content: [{ type: "text", text: "pose: posture is sit (on the ground), sitchair (chair height), lie or stand" }], isError: true };
         ag.setPosture(clip);
+        if (ag.pendingVacate) await ag.pendingVacate;
         return text(kind === "stand" ? "you stand up" : `you ${kind === "lie" ? "lie down" : "sit down"} — walking stands you back up`);
       }
       if (a.name != null) {
@@ -938,7 +939,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         const n = String(a.name);
         if (!/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(n)) return { content: [{ type: "text", text: `animate: "${n}" isn't a clip name (letters, digits, - and _)` }], isError: true };
         if (a.target) return { content: [{ type: "text", text: "animate {name} plays on your own body; to animate someone else, send tracks (they decide)" }], isError: true };
-        if (looped) { ag.setPosture(n); return text(`playing "${n}", looped — until another action (a walk, a posture, another animation)`); }
+        if (looped) { ag.setPosture(n); if (ag.pendingVacate) await ag.pendingVacate; return text(`playing "${n}", looped — until another action (a walk, a posture, another animation)`); }
         ag.playOnce(n); return text(`playing "${n}" once — everyone sees it`);
       }
       const v = validateTracks(a.tracks);
@@ -1439,6 +1440,7 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
     let holdAt: number | null = null, holdWords = "";
     if (mode === "hold") { if (at != null) { holdAt = at; holdWords = `${at} s`; } else { const d = await clipLength(ag.httpBase, clip); holdAt = d ? Math.max(0, d - 1 / 60) : 0; holdWords = d ? "its last frame" : "its first frame (its length isn't known here)"; } }
     ag.setPosture(clip);
+    if (ag.pendingVacate) await ag.pendingVacate;
     ag.animBegan({ name: n, mode, kind: "clip", clip, ...(ANIM_BODY[n] ? { bodyMode: ANIM_BODY[n] } : {}) }, holdAt);
     return playing(n, mode, `${mode === "loop" ? "until something else happens (another anim, a move, anim {stop}, being knocked over)" : `frozen at ${holdWords}, until something else happens`}${ANIM_BODY[n] ? `; body-mode ${ANIM_BODY[n]}` : ""}`, from);
   }
