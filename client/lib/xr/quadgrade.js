@@ -33,7 +33,7 @@ export function acesFilmicInverseJS(lin, exposure = 1) {
 
 // The world's other tone curves (environment.tonemapMode; render/tonemap.js): the inverses of three r186's agxToneMapping (its
 // sigmoid solved by bisection), neutralToneMapping (Khronos PBR Neutral, closed form), reinhardToneMapping and linearToneMapping, as data the
-// quadcolour.js shader reads plus their JS twins; test/client/quadcolour-test.mjs reads three's own constants out of its
+// quadcolour.js shader reads plus their JS twins; test/client/xr-unit-test.mjs reads three's own constants out of its
 // source and round-trips these twins through three's forward. Orientation: TSL's mat3 of nine scalars is a Matrix3, read
 // as ROWS (ACES's above), but three writes AgX's four as three vec3 COLUMNS; each is listed here in three's own order and
 // turned into rows once (fromCols), so mul3, the shader's mat3(...9 scalars) and three all mean the same matrix.

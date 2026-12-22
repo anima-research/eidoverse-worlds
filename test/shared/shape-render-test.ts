@@ -362,7 +362,7 @@ await tryRow('EN', async () => {
     code(ws) === 'schema' && ws.refused?.didYouMean?.[0] === 'environment' && /tonemapExposure/.test(ws.refused?.fix ?? '') && code(wf) === 'schema' && /fogDensity/.test(wf.refused?.fix ?? '')
     && code(wv) === 'unknown-arg' && /environment\.tonemapExposure/.test(wv.refused?.fix ?? ''), [ws.refused, wf.refused, wv.refused]);
   // a sky stored before the move carries the old defaults (exposure 1, fog 1): a weather change or a merge onto it is not
-  // refused for them, and they do not ride forward (no hosted world runs the current protocol, so they are not read)
+  // refused for them, and they do not ride forward (at 1 and 1 they are absent's look)
   const Wo = scratchWorld('w2r-environment-old'); Wo.call('sky', { hours: 9, clouds: 'stratus' });
   const sk = () => Wo.state().entities['@world'].c.sky; Object.assign(sk(), { exposure: 1, fog: 1 });
   const ow = Wo.call('weather', { weather: 'rain' }), afterW = { ...sk() };

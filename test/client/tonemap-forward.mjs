@@ -1,6 +1,6 @@
 // tonemap-forward — three's OWN forward tone curves (r186 src/nodes/display/ToneMappingFunctions.js), transcribed to JS
 // with every constant READ OUT OF that source, never typed here, so a three bump that changes a curve changes these.
-// Test-side only: quadcolour-test round-trips the product's inverse twins (client/lib/xr/quadgrade.js) through these,
+// Test-side only: xr-unit-test round-trips the product's inverse twins (client/lib/xr/quadgrade.js) through these,
 // and xr-quad-colour-probe uses them to predict what the GPU's output pass must paint.
 // The transcription's SHAPE (the order of the steps) is copied by hand from that file; its numbers are not.
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ const nums = (s) => (s.replace(/-\s+/g, '-').match(/-?\d*\.\d+/g) ?? []).map(Num
 // mat3 from three vec3s as COLUMNS (as GLSL and WGSL do), but from nine scalars as ROWS (it is a Matrix3, whose
 // constructor takes n11, n12, n13, …: ACESInputMat is written that way). AgX's four matrices are vec3 columns, so they are
 // transposed here into rows, the orientation mul3 below (and quadgrade.js, and the shader's mat3(...9 scalars)) reads.
-// Read the other way, a grey comes out magenta (quadcolour-test holds a grey grey).
+// Read the other way, a grey comes out magenta (xr-unit-test holds a grey grey).
 const mat = (name) => nums(src.match(new RegExp(`const ${name} = [^m]*mat3\\(([^;]*)\\);`))?.[1] ?? '');
 const colsToRows = (l) => (l.length === 9 ? [0, 3, 6, 1, 4, 7, 2, 5, 8].map((i) => l[i]) : l);
 const vecCols = (name) => { if (!new RegExp(`const ${name} = [^m]*mat3\\( vec3\\(`).test(src)) return []; return colsToRows(mat(name)); };   // refuses a listing that is not vec3 columns
@@ -55,7 +55,7 @@ export function neutralForward(c0, e) {
 }
 /** three r186 reinhardToneMapping: exposure, then color / (1 + color), clamped (no constants to read; the shape by hand). */
 export const reinhardForward = (c, e) => c.map((x) => c01((x * e) / (1 + x * e)));
-// the shape above, checked against the source text so a three bump that changes it turns quadcolour-test red
+// the shape above, checked against the source text so a three bump that changes it turns xr-unit-test red
 export const THREE_REINHARD_SHAPE = /const reinhardToneMapping = [\s\S]*?color = color\.mul\( exposure \);\s*return color\.div\( color\.add\( 1\.0 \) \)\.clamp\(\);/.test(src);
 /** three r186 linearToneMapping: exposure, then a clamp. */
 export const linearForward = (c, e) => c.map((x) => c01(x * e));

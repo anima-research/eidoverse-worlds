@@ -53,7 +53,7 @@ const ROWS: Row[] = [
   { name: "the quad shader reads the ACES inverse arrays, no literals of its own", owner: [], scope: ["client/lib/xr/quadcolour.js"], forbidden: [/1\.76474097|0\.64303825/],
     requires: [["client/lib/xr/quadcolour.js", /mat3\(\.\.\.ACES_OUT_INV\)/], ["client/lib/xr/quadcolour.js", /mat3\(\.\.\.ACES_IN_INV\)/]] },
   // environment.tonemapMode's other inverses: AgX's matrices, sigmoid and EV range and Neutral's constants are quadgrade.js's, read by the
-  // shader and by its JS twin (quadcolour-test round-trips the twin through three's forward)
+  // shader and by its JS twin (xr-unit-test round-trips the twin through three's forward)
   { name: "the quad shader reads the AgX and Neutral inverse data, no literals of its own", owner: [], scope: ["client/lib/xr/quadcolour.js"],
     forbidden: [/15\.5|40\.14|0\.856627|1\.12710|1\.6605|0\.6274|12\.47393|4\.026069|\b0\.76\b|0\.15\b|6\.25/],
     requires: [["client/lib/xr/quadcolour.js", /mat3\(\.\.\.INV\.toSrgb\)/], ["client/lib/xr/quadcolour.js", /mat3\(\.\.\.INV\.outset\)/], ["client/lib/xr/quadcolour.js", /mat3\(\.\.\.INV\.inset\)/],
