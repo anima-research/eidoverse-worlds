@@ -25,22 +25,27 @@ setGeneratorRebuildHook(() => {
 });
 
 export function initVoiceSfu(name) {
-  let asked = false;
-  const askOnce = (n) => {
-    if (asked || !n?.joined) return;
-    asked = true;
-    sendRelayCredRequest();
+  let askedSeq = -1;
+  let recoveryAttempts = 0, recoveryTimer = null;
+  const clearRecovery = () => {
+    recoveryAttempts = 0;
+    if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
   };
-  bus.on('net', (n) => {
-    if (!n?.joined) { asked = false; return; }
-    if (!asked) {
-      askOnce(n);
-      sendVoiceConsent(receivingVoice());
-      const r = earmuffsRadius();
-      if (r != null) sendEarmuffs(r);
-    }
-  });
-  askOnce(net);
+  const askForJoin = (n) => {
+    if (!n?.joined) { askedSeq = -1; clearRecovery(); return; }
+    const seq = n.joinSeq ?? 0;
+    if (askedSeq === seq) return;
+    askedSeq = seq;
+    clearRecovery();
+    sfuClose();
+    sendRelayCredRequest();
+    sendVoiceConsent(receivingVoice());
+    const r = earmuffsRadius();
+    if (r != null) sendEarmuffs(r);
+  };
+  bus.on('rejoin-sent', () => { clearRecovery(); sfuClose(); });
+  bus.on('net', askForJoin);
+  askForJoin(net);
 
   bus.on('surface-transition', ({ actor, surface, gen }) => {
     if (surface !== 'voice' && surface !== 'voice-relay') return;
@@ -54,8 +59,7 @@ export function initVoiceSfu(name) {
     send({ type: 'sfu-want-negotiate' });
   });
 
-  let recoveryAttempts = 0, recoveryTimer = null;
-  bus.on('sfu-media-live', () => { recoveryAttempts = 0; if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; } });
+  bus.on('sfu-media-live', clearRecovery);
   bus.on('sfu-media-dead', ({ reason }) => {
     if (recoveryTimer) return;
     if (!net.joined) return;
@@ -74,14 +78,13 @@ export function initVoiceSfu(name) {
   });
 
   bus.on('relay-cred', async (cred) => {
+    if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
     await sfuConnect(cred, send);
     if (sfuMicWanted()) { await sfuMic(true); bus.emit('audio:mic', sfuMicOn()); }
     send({ type: 'sfu-want-negotiate' });
   });
 
-  sendVoiceConsent(receivingVoice());
   bus.on('audio:receive', (on) => sendVoiceConsent(on));
-  if (net.joined) { const r = earmuffsRadius(); if (r != null) sendEarmuffs(r); }
   bus.on('audio:earmuffs', (r) => sendEarmuffs(r));
 
   bus.on('sfu-offer', (m) => sfuOnOffer(m.sdp, send));
