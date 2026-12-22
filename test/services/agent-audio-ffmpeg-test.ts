@@ -100,19 +100,26 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 }
 
 // 6. Inbound --hear 16 kHz PCM decode path (Live API / STT format):
-// Encode a real 440 Hz tone into Opus RTP packets, feed them into AgentAudioPipe's inbound decoder path
-// (outFormat: "pcm", outRate: 16000), and verify loopback WS receives non-silent 16 kHz PCM16LE frames tagged by speaker.
+// Encode two distinct tones (440 Hz & 660 Hz) into Opus RTP packets, interleave them as two simultaneous speakers
+// into AgentAudioPipe's inbound decoder path (outFormat: "pcm", outRate: 16000), verify loopback WS receives
+// two separate non-silent 16 kHz PCM16LE streams tagged by speaker, and verify setHear(false) stops further frames
+// and reaps both ffmpeg decoders cleanly.
 {
-  const pkts: RtpPacket[] = [];
-  const enc = new FfmpegOpusEncoder((rtp) => pkts.push(rtp), { ffmpegBin: resolvedFfmpeg, inRate: 48000, inChannels: 1 });
-  const tone = new Uint8Array(48000 * 2 * 0.6); // 600 ms @ 48 kHz mono
-  const dv = new DataView(tone.buffer);
-  for (let i = 0; i < 48000 * 0.6; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 14000), true);
-  try {
-    await enc.encodeAndDrain(tone, 28, 4000);
-  } finally {
-    enc.close();
-  }
+  const makeTonePkts = async (hz: number) => {
+    const pkts: RtpPacket[] = [];
+    const enc = new FfmpegOpusEncoder((rtp) => pkts.push(rtp), { ffmpegBin: resolvedFfmpeg, inRate: 48000, inChannels: 1 });
+    const tone = new Uint8Array(48000 * 2 * 0.6); // 600 ms @ 48 kHz mono
+    const dv = new DataView(tone.buffer);
+    for (let i = 0; i < 48000 * 0.6; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * hz * i) / 48000) * 14000), true);
+    try {
+      await enc.encodeAndDrain(tone, 28, 4000);
+    } finally {
+      enc.close();
+    }
+    return pkts;
+  };
+  const pktsA = await makeTonePkts(440);
+  const pktsB = await makeTonePkts(660);
 
   const pipe = new AgentAudioPipe({
     worldUrl: "ws://127.0.0.1:0/ws", world: "commons", id: "hear-bot",
@@ -129,24 +136,42 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
       if (m.type === "heard") heard.push(m);
     };
     const feed = (pipe as unknown as { handleInboundRtp(s: string, r: RtpPacket): void }).handleInboundRtp.bind(pipe);
-    for (const rtp of pkts) {
-      feed("human", rtp);
-      await pause("pace synthetic 20 ms Opus RTP packets into decoder", 15);
+    const n = Math.min(pktsA.length, pktsB.length);
+    const half = Math.max(18, Math.floor(n * 0.75));
+    for (let i = 0; i < half; i++) {
+      feed("human", pktsA[i]!);
+      feed("pal", pktsB[i]!);
+      await pause("pace interleaved 20 ms Opus RTP packets into decoders", 15);
     }
-    const gotPcm = await tryUntil("16 kHz PCM heard frames arrive over loopback WS",
-      () => heard.reduce((n, m) => n + Buffer.from(m.pcm, "base64").byteLength, 0) >= 3200, { ms: 4000 });
-    const bytes = heard.reduce((n, m) => n + Buffer.from(m.pcm, "base64").byteLength, 0);
-    let peak = 0;
-    for (const m of heard) {
-      const b = Buffer.from(m.pcm, "base64");
-      for (let i = 0; i + 1 < b.byteLength; i += 2) peak = Math.max(peak, Math.abs(b.readInt16LE(i)));
-    }
-    const metaOk = heard.length > 0 && heard.every((m) => m.speaker === "human" && m.format === "pcm" && m.rate === 16000);
+    const bytesFor = (sp: string) => heard.filter((m) => m.speaker === sp).reduce((sum, m) => sum + Buffer.from(m.pcm, "base64").byteLength, 0);
+    const peakFor = (sp: string) => {
+      let peak = 0;
+      for (const m of heard) if (m.speaker === sp) {
+        const b = Buffer.from(m.pcm, "base64");
+        for (let i = 0; i + 1 < b.byteLength; i += 2) peak = Math.max(peak, Math.abs(b.readInt16LE(i)));
+      }
+      return peak;
+    };
+    const gotBoth = await tryUntil("16 kHz PCM heard frames arrive for both simultaneous speakers",
+      () => bytesFor("human") >= 2400 && bytesFor("pal") >= 2400, { ms: 4000 });
+    const bytesA = bytesFor("human"), bytesB = bytesFor("pal");
+    const peakA = peakFor("human"), peakB = peakFor("pal");
+    const activeDecoders = (pipe as unknown as { decoders: Map<string, unknown> }).decoders.size;
+    const metaOk = heard.length > 0 && heard.every((m) => (m.speaker === "human" || m.speaker === "pal") && m.format === "pcm" && m.rate === 16000);
+    // Turning hear off partway through stops further heard frames and closes both decoders cleanly.
     pipe.setHear(false);
     const clearedDecoders = (pipe as unknown as { decoders: Map<string, unknown> }).decoders.size === 0;
-    check("inbound --hear decodes Opus RTP to non-silent 16 kHz PCM16LE over loopback WS (tagged by speaker) and cleans up on setHear(false)",
-      gotPcm && bytes <= 24000 && metaOk && peak > 500 && clearedDecoders,
-      JSON.stringify({ pkts: pkts.length, msgs: heard.length, bytes, peak, metaOk, clearedDecoders }));
+    await pause("drain any in-flight WS frames right after setHear(false)", 60);
+    const countAfterOff = heard.length;
+    for (let i = half; i < n; i++) {
+      feed("human", pktsA[i]!);
+      feed("pal", pktsB[i]!);
+    }
+    await pause("confirm no heard frames arrive after setHear(false)", 120);
+    const stoppedAfterOff = heard.length === countAfterOff;
+    check("inbound --hear decodes two simultaneous speakers to separate 16 kHz PCM16LE streams and stops/reaps cleanly on setHear(false)",
+      gotBoth && bytesA <= 24000 && bytesB <= 24000 && metaOk && peakA > 500 && peakB > 500 && activeDecoders === 2 && clearedDecoders && stoppedAfterOff,
+      JSON.stringify({ bytesA, bytesB, peakA, peakB, activeDecoders, clearedDecoders, stoppedAfterOff, extraAfterOff: heard.length - countAfterOff }));
   } finally {
     try { ws.close(); } catch {}
     pipe.close();
