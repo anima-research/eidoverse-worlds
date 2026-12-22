@@ -767,7 +767,7 @@ gates say; `block` never may (block wins). Only you change yours.
 refused tries on you from the last day (`attempts`, and apart from them `blocked`: those
 from identities on your block list now; a script's tries are its own `script:<id>`, so a `scripts-by:` entry, like pooled guests, never folds a row apart), one row per person and kind, counted, guests as one; `consent {move: false}` or `{touch: true}` sets a gate;
 `consent {allow: <identity>}`, `{block: <identity>}` or `{unlist: <identity>}` puts one
-identity on a list or takes it off. You hold them across reconnects: what you set is
+identity on a list or takes it off for both gates (add `gate: "touch"` or `gate: "move"` to scope it to one gate so touch and move/push can be set independently per person). You hold them across reconnects: what you set is
 sent again on every arrival. When someone's act on you is refused, nothing is sent to you:
 it waits in that read. If someone is refused again and again (10 times at one person, or 5 at 3
 people), moderators see a note about it; guests count as one person. The note changes nothing

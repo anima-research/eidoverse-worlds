@@ -268,5 +268,33 @@ const run = async (reply: (n: number) => any, want = T({ move: false })) => {
     setOk && S0.space() === 0 && S0Reload.space() === 0 && sent.some((a) => a.space === 0) && tableOf(P, 'me').space === 0,
     JSON.stringify({ setOk, s0: S0.space(), reload: S0Reload.space(), sent, held: tableOf(P, 'me') })); }
 
+// Per-person Touch vs Move (Push) gate split: independent per-gate sync, persistence, and narrower-only world following
+{ store.clear();
+  const G1 = await import('../../client/lib/player/consent.js?pergate=1');
+  G1.useWorld('w1');
+  const mkAuth = () => {
+    const P: any = { consent: Object.create(null) };
+    const sent: any[] = [];
+    const send = async (_: string, a: any) => { sent.push(a); return Object.keys(a).length ? setConsent(P, 'me', a) : { ok: true, table: tableOf(P, 'me') }; };
+    return { P, sent, send };
+  };
+  const W1 = mkAuth();
+  const s1 = makeConsentSync({ table: G1.bodyTable, send: W1.send, toast: () => {}, on: () => {}, later: () => {}, held: G1.noteHeld, landed: G1.landed, gone: G1.forget });
+  G1.setListed('u-mix', 'allow', 'Mix', { gate: 'touch' });
+  G1.setListed('u-mix', 'block', 'Mix', { gate: 'move' });
+  await s1.sync();
+  const G1Reload = await import('../../client/lib/player/consent.js?pergate=2');
+  G1Reload.useWorld('w2');
+  const W2 = mkAuth();
+  const s2 = makeConsentSync({ table: G1Reload.bodyTable, send: W2.send, toast: () => {}, on: () => {}, later: () => {}, held: G1Reload.noteHeld, landed: G1Reload.landed, gone: G1Reload.forget });
+  await s2.sync();
+  const p1 = G1.listedPeople().find((p: any) => p.id === 'u-mix');
+  check('PG1 per-gate allow(touch) + block(move) syncs both gates to w1, persists across reload, and only the move block follows into w2',
+    p1?.touch === 'allow' && p1?.move === 'block'
+    && decide(W1.P, 'u-mix', 'me', 'touch').mode === 'allow' && decide(W1.P, 'u-mix', 'me', 'shove').mode === 'deny'
+    && decide(W2.P, 'u-mix', 'me', 'shove').mode === 'deny' && decide(W2.P, 'u-mix', 'me', 'touch').mode === 'deny'
+    && !W2.sent.some((a) => a.allow === 'u-mix'),
+    JSON.stringify({ p1, w1: tableOf(W1.P, 'me'), w2: tableOf(W2.P, 'me'), w2Sent: W2.sent })); }
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

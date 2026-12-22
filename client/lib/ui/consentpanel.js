@@ -11,7 +11,8 @@ import { CONFIG, bus } from '../base.js';
 import { sendRequest, personName, guests, identities } from '../net.js';
 import { remotes } from '../player/remotes.js';
 import { incomingReaches } from '../player/reachnet.js';
-import { GATES, DEFAULT_SPACE_M, GATE_WORDS, SPACE_WORDS, MAX_SPACE_M, BLOCK_FOLLOW_WORDS, gate, gateDefault, setGate, space, setSpace, listed, listOf, setListed, onConsentChange, onHeldChange } from '../player/consent.js';
+import { GATES, DEFAULT_SPACE_M, GATE_WORDS, SPACE_WORDS, MAX_SPACE_M, BLOCK_FOLLOW_WORDS, gate, gateDefault, setGate, space, setSpace, listedPeople, listOf, setListed, onConsentChange, onHeldChange } from '../player/consent.js';
+import { GATE_OF } from '../../../shared/protocol/consent.js';
 import { DISTANCE_GUARD_WORDS, distanceGuard, setDistanceGuard, onDistanceGuardChange } from '../player/distanceguard.js';
 
 /** what people type into the lantern (Ctrl/⌘K) looking for these */
@@ -20,7 +21,8 @@ const LIMB_WORDS = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: '
 const STATE_WORDS = { contact: 'in contact', out_of_range: 'out of range', tracking: 'reaching' };
 const flip = (g) => { const on = !gate(g); if (setGate(g, on)) flashHint(`${GATE_WORDS[g].label}: ${on ? 'on' : 'off'}`); };
 const flipDistanceGuard = () => { const on = !distanceGuard(); if (setDistanceGuard(on)) flashHint(`${DISTANCE_GUARD_WORDS.label}: ${on ? 'on' : 'off'}`); };
-const LISTS = [['allow', 'Always allowed', 'always yes, whatever the switches say'], ['block', 'Never allowed', `always no, whatever the switches say; ${BLOCK_FOLLOW_WORDS}`]];
+const GATE_SHORT = [['touch', 'Touch'], ['move', 'Push']];
+const CHOICE_OPTS = [['', 'Default'], ['allow', 'Always'], ['block', 'Never']];
 
 async function clearIncoming(from = true, limb = undefined, label = 'incoming reaches') {
   const r = await sendRequest('consent', limb ? { clear: from, limb } : { clear: from }).catch(() => null);
@@ -92,21 +94,42 @@ export function initConsentPanel() {
     );
     const paintLists = () => {
       lists.textContent = '';
-      for (const [list, title, says] of LISTS) {
-        const people = listed(list); if (!people.length) continue;
-        const head = sectionHead(title); head.title = says; lists.append(head);
-        if (list === 'block') lists.append(noteRow(`(${BLOCK_FOLLOW_WORDS})`, { dataNote: 'block-follow' }));
-        for (const p of people) {
-          const row = document.createElement('div'); row.className = 'row wide'; row.dataset.list = list; row.dataset.id = p.id;
-          const who = document.createElement('span'); who.className = 'nm'; who.textContent = p.visit ? `${p.name} (this visit)` : p.name; who.title = p.visit ? `${p.id}: a guest, kept until they leave` : p.id;
-          const rm = document.createElement('button'); rm.type = 'button'; rm.textContent = 'remove'; rm.title = `take ${p.name} off this list: the switches answer them again`;
-          rm.onclick = () => { if (setListed(p.id, null)) flashHint(`${p.name}: the switches answer them again`); };
-          const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(rm);
-          row.append(who, ctl); lists.append(row);
-        }
+      const people = listedPeople();
+      if (!people.length) {
+        lists.append(noteRow('Right-click someone in People Here to set Touch or Push permissions for them.'));
+        return;
       }
-      if (!lists.childElementCount) {
-        lists.append(noteRow('Right-click someone in People Here to always or never allow them.'));
+      const head = sectionHead('People'); head.title = 'Per-person Touch and Push overrides (always, never, or default)';
+      lists.append(head);
+      if (people.some((p) => p.touch === 'block' || p.move === 'block')) {
+        lists.append(noteRow(`Never allow: ${BLOCK_FOLLOW_WORDS}`, { dataNote: 'block-follow' }));
+      }
+      for (const p of people) {
+        const row = document.createElement('div'); row.className = 'row wide'; row.dataset.id = p.id;
+        if (p.touch === p.move && p.touch) row.dataset.list = p.touch;
+        const who = document.createElement('span'); who.className = 'nm'; who.textContent = p.visit ? `${p.name} (this visit)` : p.name; who.title = p.visit ? `${p.id}: a guest, kept until they leave` : p.id;
+        const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.style.gap = '6px';
+        for (const [g, label] of GATE_SHORT) {
+          const wrap = document.createElement('label'); wrap.style.display = 'inline-flex'; wrap.style.alignItems = 'center'; wrap.style.gap = '3px';
+          const tag = document.createElement('span'); tag.textContent = label; tag.style.fontSize = '11px'; tag.style.opacity = '0.75';
+          const sel = document.createElement('select'); sel.dataset.gate = g; sel.setAttribute('aria-label', `${p.name} ${label}`);
+          for (const [val, txt] of CHOICE_OPTS) {
+            const opt = document.createElement('option'); opt.value = val; opt.textContent = txt;
+            sel.appendChild(opt);
+          }
+          sel.value = p[g] ?? '';
+          sel.onchange = () => {
+            const next = sel.value || null;
+            if (setListed(p.id, next, p.name, { guest: !!p.visit, gate: g })) {
+              flashHint(`${p.name} (${label}): ${next === 'allow' ? 'always' : next === 'block' ? 'never' : 'default'}`);
+            }
+          };
+          wrap.append(tag, sel); ctl.appendChild(wrap);
+        }
+        const rm = document.createElement('button'); rm.type = 'button'; rm.textContent = 'remove'; rm.title = `reset ${p.name} to default for both Touch and Push`;
+        rm.onclick = () => { if (setListed(p.id, null, p.name, { guest: !!p.visit })) flashHint(`${p.name}: the switches answer them again`); };
+        ctl.appendChild(rm);
+        row.append(who, ctl); lists.append(row);
       }
     };
     paintIncoming(incoming);
@@ -160,7 +183,7 @@ async function readTries(box) {
 function paintTries(box) {
   if (!box?.rows) return;
   box.textContent = '';
-  const shut = (t) => listOf(t.from) === 'block', open = box.rows.filter((t) => !shut(t)), blocked = box.rows.filter(shut);
+  const shut = (t) => listOf(t.from, GATE_OF[t.cls] ?? null) === 'block', open = box.rows.filter((t) => !shut(t)), blocked = box.rows.filter(shut);
   const line = (t, withBlock) => {
     const row = document.createElement('div'); row.className = 'row wide'; row.dataset.try = t.from;
     const nm = document.createElement('span'); nm.className = 'nm';

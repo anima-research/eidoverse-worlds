@@ -302,6 +302,27 @@ console.log('BODY — distance guard (#559): local toggle persists without wire 
     { found: !!act, on: dgMod.distanceGuard(), checked: dgCb.checked, ls: localStorage.getItem('ew-distance-guard') });
 }
 
+console.log('BODY — per-person Touch and Push selectors update each gate independently and remove resets both');
+{ const body = await openSection('body'); await tick();
+  const cMod = await import('../../client/lib/player/consent.js');
+  cMod.setListed('u-pair', 'allow', 'Pair', { gate: 'touch' }); await tick();
+  const row = () => body.querySelector('[data-lists] [data-id="u-pair"]') as HTMLElement | null;
+  const selTouch = () => row()?.querySelector('select[data-gate="touch"]') as HTMLSelectElement | null;
+  const selMove = () => row()?.querySelector('select[data-gate="move"]') as HTMLSelectElement | null;
+  check('listed person renders Touch=allow and Push=default selectors',
+    !!row() && selTouch()?.value === 'allow' && selMove()?.value === '',
+    { touch: selTouch()?.value, move: selMove()?.value });
+  const sm = selMove()!; sm.value = 'block'; sm.dispatchEvent(new Event('change')); await tick();
+  check('changing Push selector to Never updates move gate without altering touch gate',
+    cMod.listOf('u-pair', 'touch') === 'allow' && cMod.listOf('u-pair', 'move') === 'block'
+    && selTouch()?.value === 'allow' && selMove()?.value === 'block',
+    { touch: cMod.listOf('u-pair', 'touch'), move: cMod.listOf('u-pair', 'move') });
+  (row()!.querySelector('button') as HTMLButtonElement).click(); await tick();
+  check('clicking remove resets both gates to default and clears the row',
+    cMod.listOf('u-pair', 'touch') === null && cMod.listOf('u-pair', 'move') === null && !row(),
+    { touch: cMod.listOf('u-pair', 'touch'), move: cMod.listOf('u-pair', 'move'), hasRow: !!row() });
+}
+
 // ============================================================ profile: presence
 console.log('PROFILE — presence dispatch reaches setPresence; the dock dot repaints on presence:me');
 { const frame = profile.initProfile();

@@ -101,4 +101,43 @@ ok(decide(P, "u-bbbbbbbbbbbbbbbbbbbb", "u-alice", "shove").mode === "deny", "C5 
   if (process.platform === "win32") na("C12 a block's consent file: its directory is synced after the rename", "Windows can't sync a directory");
   else ok(set?.ok && dirSynced >= 1, "C12 a block's consent file: its directory is synced after the rename", { set: set?.ok, dirSynced });
   ok(set?.ok && shorts === 1 && Object.keys(saved?.consent?.[A]?.block ?? {}).includes(B), "C12b …and a short write still lands the whole file (the injected short write is taken)", { shorts, saved }); }
+// C13: per-gate allow/block/unlist lets Touch and Push/Move be independent per person while keeping legacy whole-person entries & uniform refusals
+{ const { request } = await import("../../shared/protocol/authority.js");
+  const { openLive } = await import("../harness/labhost.ts");
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "consent-pergate-")), dir = path.join(root, "w"); fs.mkdirSync(dir);
+  const A = "u-aaaaaaaaaaaaaaaaaaaa", B = "u-bbbbbbbbbbbbbbbbbbbb"; let now = 1800000000000;
+  const open = () => openLive(dir, "w", { now: () => now, custodyFile: path.join(root, "custody.json"), nameOf: () => null, kindOf: () => "human" });
+  const call = (w: any, actor: string, verb: string, args: any = {}) => { now += 1000; return request(w, actor, verb, args); };
+  const w1 = open(); call(w1, A, "create-world", { title: "w" });
+  for (const [who, at] of [[A, [0, 0, 0]], [B, [1, 0, 0]]] as const) call(w1, who, "move", { to: at });
+  // Touch allowed + Move blocked independently for B
+  const rAllowTouch: any = call(w1, A, "consent", { allow: B, gate: "touch" });
+  const rBlockMove: any = call(w1, A, "consent", { block: B, gate: "move" });
+  const rPose: any = call(w1, B, "body", { to: A, kind: "pose", spec: { head: [0, 0, 0, 1] } });
+  const rShove: any = call(w1, B, "body", { to: A, kind: "shove" });
+  // Compare refusal wording against a closed move gate (must be identical, never revealing list vs gate)
+  const C0: any = {};
+  setConsent(C0, A, { move: false });
+  const rRead: any = call(w1, A, "consent", {});
+  const badGate: any = call(w1, A, "consent", { allow: B, gate: "jump" });
+  const bareGate: any = call(w1, A, "consent", { gate: "touch" });
+  ok(rAllowTouch.ok && rBlockMove.ok && rPose.ok && rShove.refused?.code === "consent"
+    && rShove.refused?.reason === `${A} isn't taking shove right now`
+    && rRead.table?.people?.[B]?.touch === "allow" && rRead.table?.people?.[B]?.move === "block"
+    && badGate.refused?.code === "shape" && bareGate.refused?.code === "shape",
+    "C13 per-gate allow(touch) + block(move) work independently with uniform refusal and invalid/bare gate refused",
+    { rAllowTouch, rBlockMove, rPose, rShove, people: rRead.table?.people, badGate, bareGate });
+  // Restart durability + splitting a whole-person block on one gate
+  const w2 = open();
+  for (const [who, at] of [[A, [0, 0, 0]], [B, [1, 0, 0]]] as const) call(w2, who, "move", { to: at });
+  const rPoseAfter: any = call(w2, B, "body", { to: A, kind: "pose", spec: { head: [0, 0, 0, 1] } });
+  const rShoveAfter: any = call(w2, B, "body", { to: A, kind: "shove" });
+  call(w2, A, "consent", { touch: true, block: B }); // whole-person block (legacy true)
+  call(w2, A, "consent", { unlist: B, gate: "touch" }); // split off touch -> touch falls back to open gate, move stays blocked
+  const rPoseSplit: any = call(w2, B, "body", { to: A, kind: "pose", spec: { head: [0, 0, 0, 1] } });
+  const rShoveSplit: any = call(w2, B, "body", { to: A, kind: "shove" });
+  ok(rPoseAfter.ok && rShoveAfter.refused?.code === "consent" && rPoseSplit.ok && rShoveSplit.refused?.code === "consent",
+    "C14 per-gate entries survive restart, and unlisting one gate splits a whole-person block cleanly",
+    { rPoseAfter, rShoveAfter, rPoseSplit, rShoveSplit }); }
 done();

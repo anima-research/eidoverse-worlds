@@ -131,10 +131,60 @@ export function spaceOf(P, who) {
   return typeof s === "number" && Number.isFinite(s) && s >= 0 && s <= MAX_SPACE_M ? s : DEFAULT_SPACE_M;
 }
 
-const listed = (t, list, who) => !!t?.[list] && Object.hasOwn(t[list], who);
-/** What the authority holds for one body: each gate and personal-space margin as chosen (undefined = never chosen) and the two lists. */
+const entryCovers = (entry, gate) => entry === true || (!!gate && !!entry && typeof entry === "object" && entry[gate] === true);
+const entryHasAny = (entry) => entry === true || (!!entry && typeof entry === "object" && GATES.some((g) => entry[g] === true));
+const clearEntry = (map, who, gate) => {
+  if (!map || !Object.hasOwn(map, who)) return;
+  if (!gate) { delete map[who]; return; }
+  const cur = map[who];
+  if (cur === true) {
+    const next = dict();
+    for (const g of GATES) if (g !== gate) next[g] = true;
+    map[who] = next;
+  } else if (cur && typeof cur === "object") {
+    delete cur[gate];
+    if (!GATES.some((g) => cur[g] === true)) delete map[who];
+  } else {
+    delete map[who];
+  }
+};
+const setEntry = (map, who, gate) => {
+  if (!gate) { map[who] = true; return; }
+  const cur = map[who];
+  if (cur === true) return;
+  const next = cur && typeof cur === "object" ? cur : dict();
+  next[gate] = true;
+  map[who] = GATES.every((g) => next[g] === true) ? true : next;
+};
+/** Per-person per-gate list state (`{ [who]: { move?: 'allow'|'block', touch?: 'allow'|'block' } }`). */
+export function peopleOf(P, actor) {
+  const t = P?.consent?.[actor], out = Object.create(null);
+  const ids = new Set([...Object.keys(t?.allow ?? {}), ...Object.keys(t?.block ?? {})]);
+  for (const id of ids) {
+    const row = {};
+    for (const g of GATES) {
+      if (entryCovers(t?.block?.[id], g)) row[g] = "block";
+      else if (entryCovers(t?.allow?.[id], g)) row[g] = "allow";
+    }
+    if (Object.keys(row).length) out[id] = row;
+  }
+  return out;
+}
+export function isBlockedFor(P, actor, who, gate = null) {
+  const entry = P?.consent?.[actor]?.block?.[who];
+  return gate ? entryCovers(entry, gate) : entryHasAny(entry);
+}
+export function isListedFor(P, actor, who, gate = null) {
+  const t = P?.consent?.[actor];
+  return gate
+    ? entryCovers(t?.allow?.[who], gate) || entryCovers(t?.block?.[who], gate)
+    : entryHasAny(t?.allow?.[who]) || entryHasAny(t?.block?.[who]);
+}
+/** What the authority holds for one body: each gate and personal-space margin as chosen (undefined = never chosen),
+ *  the whole-person lists (`allow`, `block` — backward compatible), and per-person per-gate map (`people`). */
 export function tableOf(P, who) { const t = P.consent?.[who];
-  return { move: t?.move, touch: t?.touch, space: typeof t?.space === "number" ? t.space : undefined, allow: Object.keys(t?.allow ?? {}), block: Object.keys(t?.block ?? {}) }; }
+  const whole = (m) => Object.entries(m ?? {}).filter(([, v]) => v === true).map(([k]) => k);
+  return { move: t?.move, touch: t?.touch, space: typeof t?.space === "number" ? t.space : undefined, allow: whole(t?.allow), block: whole(t?.block), people: peopleOf(P, who) }; }
 /** A world's @world.body-default as {move?, touch?}. The older switch's words are read too, in a stored value only,
  *  as a person's stored switch is (migratePresence): refuse and ask → both off, accept → move on. */
 export function worldGates(v) {
@@ -145,12 +195,12 @@ export function worldGates(v) {
 }
 /** What `to` says about `from` doing class `cls`: { mode: allow | deny, why }. One order, every body kind:
  *  block list > allow list > your gate for the class > the world's body-default for that gate > DEFAULT_GATES. `gate` is
- *  the gate that answered (null: the block list). */
+ *  the gate that answered (null: a whole-person block). */
 export function decide(P, from, to, cls, worldDefault) {
-  cls = classOf(cls); const t = P.consent?.[to];
-  if (listed(t, "block", from)) return { mode: "deny", gate: null, why: `${to} never allows ${from}` };
-  if (listed(t, "allow", from)) return { mode: "allow", listed: true, why: `${to} always allows ${from}` };
-  const gate = GATE_OF[cls], wd = worldDefault ?? P.bodyDefault;
+  cls = classOf(cls); const t = P.consent?.[to], gate = GATE_OF[cls];
+  if (entryCovers(t?.block?.[from], gate)) return { mode: "deny", gate: t?.block?.[from] === true ? null : (gate ?? null), why: `${to} never allows ${from}${gate ? ` (${gate})` : ""}` };
+  if (entryCovers(t?.allow?.[from], gate)) return { mode: "allow", listed: true, ...(gate ? { gate } : {}), why: `${to} always allows ${from}${gate ? ` (${gate})` : ""}` };
+  const wd = worldDefault ?? P.bodyDefault;
   if (!gate) return t?.closed?.[cls] ? { mode: "deny", why: `${to} said no to ${cls} before the gates (kept: migratePresence)` }
     : wd === "refuse" || wd === "ask" ? { mode: "deny", why: `this world's old default (${wd}) said no to ${cls}` } : { mode: "allow", why: `no gate covers ${cls}` };
   if (typeof t?.[gate] === "boolean") return { mode: t[gate] ? "allow" : "deny", gate, why: `${to}'s ${gate} gate is ${t[gate] ? "on" : "off"}` };
@@ -168,7 +218,7 @@ export const PERSON_OPS = ["allow", "block", "unlist"];
 export const RETIRED_CONSENT = ["switch", "deny", "class", "for", "answer", "yes", "preset", "set", "pause", "friend", "unfriend", "delegate", "undelegate", "of"];
 /** entries per list (allow, block); one naming a thing or sponsor not here yet is kept (it may arrive later) */
 export const LIST_MAX = 1024;
-export const CONSENT_FIX = `consent {move: true|false, touch: true|false, space: 0..${MAX_SPACE_M}}, or {allow|block|unlist: <who>} for one person`;
+export const CONSENT_FIX = `consent {move: true|false, touch: true|false, space: 0..${MAX_SPACE_M}}, or {allow|block|unlist: <who>, gate?: 'move'|'touch'} for one person`;
 export function setConsent(P, actor, a) {
   if (a == null || typeof a !== "object") return { ok: false, code: "shape", reason: "consent takes an object" };
   const gone = RETIRED_CONSENT.find((k) => a[k] !== undefined);
@@ -187,13 +237,23 @@ export function setConsent(P, actor, a) {
   if (ops.length > 1) return { ok: false, code: "shape", reason: `one of ${PERSON_OPS.join(", ")} at a time, got ${ops.join(" and ")}`, fix: CONSENT_FIX };
   const op = ops[0], who = op ? a[op] : undefined;
   if (op && !isWho(who)) return { ok: false, code: "shape", reason: `${op}: an identity`, fix: CONSENT_FIX };
+  if (a.gate !== undefined) {
+    if (!op) return { ok: false, code: "shape", reason: "gate is only used with allow, block, or unlist", fix: CONSENT_FIX };
+    if (typeof a.gate !== "string" || !GATES.includes(a.gate)) {
+      return { ok: false, code: "shape", reason: `gate: one of ${GATES.join(", ")}, got ${JSON.stringify(a.gate)}`, fix: CONSENT_FIX };
+    }
+  }
   const t0 = P.consent?.[actor], size = op && op !== "unlist" ? Object.keys(t0?.[op] ?? {}).filter((k) => k !== who).length : 0;
   if (size >= LIST_MAX) return { ok: false, code: "bounds", reason: `your ${op} list holds ${LIST_MAX} entries, its limit`, fix: `remove one first: consent {unlist: <who>} (Settings ▸ body: remove)` };
   const t = ((P.consent ??= dict())[actor] ??= dict());
   for (const g of GATES) if (a[g] !== undefined) t[g] = a[g];
   if (a.space !== undefined) t.space = Math.round(a.space * 100) / 100;
-  if (op) { if (t.allow) delete t.allow[who]; if (t.block) delete t.block[who];
-    if (op !== "unlist") (t[op] ??= dict())[who] = true; }
+  if (op) {
+    const g = a.gate ?? null;
+    clearEntry(t.allow, who, g);
+    clearEntry(t.block, who, g);
+    if (op !== "unlist") setEntry((t[op] ??= dict()), who, g);
+  }
   return { ok: true, target: actor };
 }
 export const CONSENT_SHAPE = 4;

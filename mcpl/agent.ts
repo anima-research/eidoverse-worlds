@@ -2441,20 +2441,39 @@ export class WorldAgent {
       this.ws!.send(JSON.stringify({ type: "request", id, verb, args }));
     });
   }
-  private consentWant: { move?: boolean; touch?: boolean; people: Map<string, "allow" | "block" | null> } = { people: new Map() };
+  private consentWant: { move?: boolean; touch?: boolean; people: Map<string, { move?: "allow" | "block" | null; touch?: "allow" | "block" | null }> } = { people: new Map() };
   async replayConsent(): Promise<void> {
     const w0 = this.consentWant; if (w0.move === undefined && w0.touch === undefined && !w0.people.size) return;
     const held = await this.request("consent", {}).catch(() => null); if (!held?.ok || !held.table) return;
     const want = this.consentWant, t = held.table, gates: Record<string, boolean> = {};
     for (const g of ["move", "touch"] as const) if (want[g] !== undefined && t[g] !== want[g]) gates[g] = want[g]!;
     if (Object.keys(gates).length) await this.request("consent", gates).catch(() => null);
-    for (const [who, list] of want.people) {
-      const now = Array.isArray(t.block) && t.block.includes(who) ? "block" : Array.isArray(t.allow) && t.allow.includes(who) ? "allow" : null;
-      if (now !== list) await this.request("consent", { [list ?? "unlist"]: who }).catch(() => null); }
+    const heldGate = (who: string, g: "move" | "touch") =>
+      t.people?.[who]?.[g] ?? (Array.isArray(t.block) && t.block.includes(who) ? "block" : Array.isArray(t.allow) && t.allow.includes(who) ? "allow" : null);
+    for (const [who, row] of want.people) {
+      if (row.move !== undefined && row.touch !== undefined && row.move === row.touch) {
+        if (heldGate(who, "move") !== row.move || heldGate(who, "touch") !== row.touch) {
+          await this.request("consent", { [row.move ?? "unlist"]: who }).catch(() => null);
+        }
+      } else {
+        for (const g of ["move", "touch"] as const) {
+          if (row[g] !== undefined && heldGate(who, g) !== row[g]) {
+            await this.request("consent", { [row[g] ?? "unlist"]: who, gate: g }).catch(() => null);
+          }
+        }
+      }
+    }
   }
   private noteConsent(args: Record<string, unknown>) {
     for (const g of ["move", "touch"] as const) if (typeof args[g] === "boolean") this.consentWant[g] = args[g] as boolean;
-    for (const op of ["allow", "block", "unlist"] as const) if (typeof args[op] === "string") this.consentWant.people.set(args[op] as string, op === "unlist" ? null : op);
+    const gArg = args.gate === "move" || args.gate === "touch" ? args.gate : null;
+    for (const op of ["allow", "block", "unlist"] as const) {
+      if (typeof args[op] !== "string") continue;
+      const who = args[op] as string, val = op === "unlist" ? null : op;
+      const row = this.consentWant.people.get(who) ?? {};
+      if (gArg) row[gArg] = val; else { row.move = val; row.touch = val; }
+      this.consentWant.people.set(who, row);
+    }
   }
   actorIds = new Map<string, string>();
   reachRefusals: { to: string; cls: string; why: string; fix?: string; limb?: string; point?: string; ts: number }[] = [];

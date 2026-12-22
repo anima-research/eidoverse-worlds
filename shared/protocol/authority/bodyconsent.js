@@ -19,7 +19,7 @@ function logTry(w, from, to, cls, now, why) { const P = w.presence, who = coolKe
   const i = L.findIndex((r) => r.from === who && r.cls === cls), old = i >= 0 ? L.splice(i, 1)[0] : null;
   const r = old && now - old.last < TRIED_AGE_MS ? old : { from: who, cls, n: 0, first: now };   // an aged-out row starts over
   r.why = why; r.n++; r.last = now; L.push(r);
-  if (L.length > TRIED_MAX) { const shut = C.tableOf(w.presence, to).block, i = L.findIndex((x) => shut.includes(x.from)); L.splice(Math.max(i, 0), 1); } }
+  if (L.length > TRIED_MAX) { const i = L.findIndex((x) => C.isBlockedFor(w.presence, to, x.from, C.GATE_OF[x.cls])); L.splice(Math.max(i, 0), 1); } }
 /** at most one note per key per REACH_NOTE_MS: what a refusal says and records is rate-limited, never the decision */
 function noteOnce(P, key, now) { const n = (P.reachNotes ??= {});
   for (const [k, t] of Object.entries(n)) if (now - t >= C.REACH_NOTE_MS) delete n[k];
@@ -78,7 +78,8 @@ export function reachLetGo(w, from, aimed) {
 }
 const forgetReaches = (P, who) => { for (const [k, r] of Object.entries(P.reaches ?? {})) if (k === who || r?.to === who) delete P.reaches[k]; };
 function decideAs(P, from, sponsor, to, cls) {
-  const t = C.tableOf(P, to), named = (who) => t.allow.includes(who) || t.block.includes(who);
+  const gate = C.GATE_OF[cls] ?? null;
+  const named = (who) => C.isListedFor(P, to, who, gate);
   return isScriptActor(from) && sponsor && !named(from) && named(`scripts-by:${sponsor}`) ? C.decide(P, `scripts-by:${sponsor}`, to, cls) : C.decide(P, from, to, cls);
 }
 function deliver(w, from, to, kind, cls, extra) {
@@ -99,7 +100,7 @@ function revokeAfter(w, to) { syncDefault(w); const P = w.presence, b = P.bodies
   w.presenceDirty = true; return ended; }
 /** what my own snapshot says I chose (look's `shield`): each gate and personal space as chosen, null = default stands */
 const shieldOf = (P, who) => { const t = C.tableOf(P, who); return { move: t.move ?? null, touch: t.touch ?? null, space: t.space ?? null }; };
-const readTable = (P, who) => { const t = C.tableOf(P, who); return { move: t.move ?? null, touch: t.touch ?? null, space: t.space ?? null, allow: t.allow, block: t.block }; };
+const readTable = (P, who) => { const t = C.tableOf(P, who); return { move: t.move ?? null, touch: t.touch ?? null, space: t.space ?? null, allow: t.allow, block: t.block, people: t.people }; };
 function farFrom(w, actor, at, to) { syncDefault(w); to = bodyRef(to); const r = bodyRangeOf(w.presence.bodyDefault), t = w.presence.bodies[to];
   if (r == null || !t || to === actor) return null;
   if (!Array.isArray(at)) return { code: "out-of-reach", reason: `this world's range is ${r} m, and this act has no place here to measure ${to}'s distance from`, fix: "act from a body or a placed thing" };
@@ -140,7 +141,7 @@ function clearTargetReaches(w, actor, rawClear, rawLimb) {
 const BODY_VERBS = {
   consent(w, actor, a) { const P = w.presence;
     if (a.limb !== undefined && a.clear === undefined) refuse("shape", "limb is only used with clear (e.g. consent {clear: '<who>', limb: 'rightHand'})", C.CONSENT_FIX);
-    const changing = [...C.GATES, ...C.PERSON_OPS, ...C.RETIRED_CONSENT].some((k) => a[k] !== undefined) || a.space !== undefined;
+    const changing = [...C.GATES, ...C.PERSON_OPS, ...C.RETIRED_CONSENT].some((k) => a[k] !== undefined) || a.space !== undefined || a.gate !== undefined;
     const clearing = a.clear !== undefined;
     if (changing || clearing) {
       let ended = [];
@@ -149,7 +150,7 @@ const BODY_VERBS = {
       const cleared = clearing ? clearTargetReaches(w, actor, a.clear, a.limb) : null;
       return { ok: true, recorded: false, of: actor, ...(ended.length ? { ended } : {}),
         ...(cleared !== null ? { state: "released", cleared } : {}), table: readTable(P, actor) }; }
-    syncDefault(w); const now = w.now(), t = readTable(P, actor), shut = (r) => t.block.includes(r.from);
+    syncDefault(w); const now = w.now(), t = readTable(P, actor), shut = (r) => C.isBlockedFor(P, actor, r.from, C.GATE_OF[r.cls]);
     const tries = (P.tried?.[actor] ?? []).filter((r) => now - r.last < TRIED_AGE_MS).map((r) => ({ ...r })).reverse();   // blocked: by the list as it is now
     return { ok: true, table: t, world: { ...C.DEFAULT_GATES, ...C.worldGates(P.bodyDefault), space: C.DEFAULT_SPACE_M },
       attempts: tries.filter((r) => !shut(r)).slice(0, 10), blocked: tries.filter(shut).slice(0, 10) }; },
