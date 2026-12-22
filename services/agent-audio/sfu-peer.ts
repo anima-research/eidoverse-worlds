@@ -94,6 +94,7 @@ export class SfuPeer {
 
   /** Start/replace the WebRTC peer connection from a fresh `relay-cred` frame. */
   connect(cred: SfuCredential): void {
+    this.closed = false;
     this.teardownPc();
     this.cred = cred;
     this.credSent = false;
@@ -275,6 +276,17 @@ export class SfuPeer {
       rxPackets: this.rxPackets,
       speakers: [...this.activeSpeakers],
     };
+  }
+
+  /** Tear down the current PC on transient world disconnect so a fresh relay-cred can cleanly renegotiate. */
+  disconnect(): void {
+    this.cred = null;
+    this.credSent = false;
+    this.routeQueue.length = 0;
+    this.pendingIce.length = 0;
+    this.iceState = "closed";
+    this.connState = "new";
+    this.teardownPc();
   }
 
   close(): void {

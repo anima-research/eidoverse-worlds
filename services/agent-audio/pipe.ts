@@ -43,6 +43,10 @@ export interface AgentAudioConfig {
   outFormat?: OutFormat;
   ffmpegBin?: string;
   bitrateKbps?: number;
+  /** How long (ms) to keep retrying transient primary-absent closes (4008 / transient 4007) after once connected. Default: 120_000 (2 min). */
+  primaryWaitMs?: number;
+  now?: () => number;
+  schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
   WebSocketImpl?: typeof WebSocket;
   createEncoder?: (onRtp: (rtp: RtpPacket) => void) => OpusEncoder;
   onWorldClose?: (code: number, reason: string) => void;
@@ -55,10 +59,13 @@ export const EXIT_PREFLIGHT = 3;
 export const EXIT_AUTH = 4;
 export const EXIT_PRIMARY = 5;
 export const EXIT_SFU = 6;
+export const DEFAULT_PRIMARY_WAIT_MS = 120_000;
 
 const SPEAKER_IDLE_MS = 15_000;
 const DECODER_RESTART_COOLDOWN_MS = 2_000;
 const STDIN_CHUNK_MS = 20;
+
+const PERMANENT_PRIMARY_REASONS = /primary left|primary traveled|moderation|aux cap/i;
 
 /** True when a loopback HTTP request or WS upgrade carries an Origin header (browser CSRF). */
 export function hasCrossOriginHeader(req: Request): boolean {
@@ -70,6 +77,9 @@ export class AgentAudioPipe {
   readonly cfg: Required<Pick<AgentAudioConfig, "inRate" | "inChannels" | "inFormat" | "outRate" | "outFormat" | "bitrateKbps">> & AgentAudioConfig;
   private readonly log: (msg: string) => void;
   private readonly WsImpl: typeof WebSocket;
+  private readonly now: () => number;
+  private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  private readonly primaryWaitMs: number;
 
   private worldWs: WebSocket | null = null;
   private sfu: SfuPeer;
@@ -87,6 +97,8 @@ export class AgentAudioPipe {
   private myGen: number | null = null;
   private names: Record<string, string> = {};
   private joined = false;
+  private everJoined = false;
+  private primaryWaitSince: number | null = null;
   private headSeq = -1;
   private muted = false;
   private hearEnabled: boolean;
@@ -120,6 +132,9 @@ export class AgentAudioPipe {
     this.hearEnabled = cfg.hear === true;
     this.log = cfg.log ?? ((m) => console.log(`[agent-audio] ${m}`));
     this.WsImpl = cfg.WebSocketImpl ?? WebSocket;
+    this.now = cfg.now ?? (() => Date.now());
+    this.schedule = cfg.schedule ?? ((fn, ms) => setTimeout(fn, ms));
+    this.primaryWaitMs = cfg.primaryWaitMs ?? DEFAULT_PRIMARY_WAIT_MS;
 
     this.sfu = new SfuPeer({
       send: (msg) => this.sendWorld(msg),
@@ -206,7 +221,6 @@ export class AgentAudioPipe {
 
     ws.onopen = () => {
       if (this.worldWs !== ws) return;
-      this.backoffMs = 1000;
       const join: Record<string, unknown> = {
         type: "join",
         hello: helloOf(),
@@ -232,17 +246,39 @@ export class AgentAudioPipe {
       this.joined = false;
       const code = ev.code;
       const reason = ev.reason || "";
-      if (!this.closed) this.cfg.onWorldClose?.(code, reason);
+      if (!this.closed) {
+        this.clear();
+        this.sfu.disconnect();
+        this.broadcastStatus();
+        this.cfg.onWorldClose?.(code, reason);
+      }
       if (code === 4002) return this.failFatal(EXIT_OK, `superseded by another voice leg (4002${reason ? `: ${reason}` : ""})`);
       if (code === 4004) return this.failFatal(EXIT_AUTH, `world auth refused (4004${reason ? `: ${reason}` : ""})`);
-      if (code === 4007 || code === 4008 || code === 4009) {
-        return this.failFatal(EXIT_PRIMARY, `voice leg closed (${code}${reason ? `: ${reason}` : ""})`);
+      if (code === 4009) return this.failFatal(EXIT_PRIMARY, `voice leg closed (4009${reason ? `: ${reason}` : ""})`);
+      if (code === 4007 || code === 4008) {
+        const permanent = PERMANENT_PRIMARY_REASONS.test(reason) || !this.everJoined || this.primaryWaitMs <= 0;
+        if (permanent) {
+          return this.failFatal(EXIT_PRIMARY, `voice leg closed (${code}${reason ? `: ${reason}` : ""})`);
+        }
+        const t = this.now();
+        this.primaryWaitSince ??= t;
+        const remaining = this.primaryWaitMs - (t - this.primaryWaitSince);
+        if (remaining <= 0) {
+          return this.failFatal(EXIT_PRIMARY, `primary did not return within ${this.primaryWaitMs} ms (${code}${reason ? `: ${reason}` : ""})`);
+        }
+        if (!this.closed) {
+          const wait = Math.min(this.backoffMs, remaining);
+          this.backoffMs = Math.min(this.backoffMs * 2, 15_000);
+          this.log(`primary not back yet (${code} ${reason}); retrying in ${wait} ms (${Math.ceil(remaining / 1000)}s left)`);
+          this.reconnectTimer = this.schedule(() => this.connectWorld(), wait);
+        }
+        return;
       }
       if (!this.closed) {
         const wait = this.backoffMs;
         this.backoffMs = Math.min(this.backoffMs * 2, 15_000);
         this.log(`world ws closed (${code} ${reason}); reconnecting in ${wait} ms`);
-        this.reconnectTimer = setTimeout(() => this.connectWorld(), wait);
+        this.reconnectTimer = this.schedule(() => this.connectWorld(), wait);
       }
     };
 
@@ -259,6 +295,9 @@ export class AgentAudioPipe {
     switch (msg.type) {
       case "snapshot": {
         this.joined = true;
+        this.everJoined = true;
+        this.primaryWaitSince = null;
+        this.backoffMs = 1000;
         this.myId = String(msg.you ?? this.cfg.id ?? "");
         this.myActor = typeof msg.actor === "string" ? msg.actor : null;
         this.myGen = typeof msg.gen === "number" ? msg.gen : null;
@@ -295,7 +334,7 @@ export class AgentAudioPipe {
             && (msg.retired == null || msg.retired === this.sfu.mediaGen())) {
           this.log("sfu leg retired by server; stopping local SFU peer");
           this.clear();
-          this.sfu.close();
+          this.sfu.disconnect();
         } else if (!ownLeg && this.hearEnabled && (msg.surface === "voice" || msg.surface === "voice-relay")
             && msg.gen != null && this.sfu.isConnected()) {
           this.sendWorld({ type: "sfu-want-negotiate" });

@@ -19,7 +19,7 @@ import { helloOf } from "../../shared/protocol/hello.js";
 import { OPUS_FRAME_SAMPLES, RtpPacer } from "../../services/agent-audio/pacer.ts";
 import { runCodecPreflight } from "../../services/agent-audio/preflight.ts";
 import { SfuPeer, type SfuCredential } from "../../services/agent-audio/sfu-peer.ts";
-import { AgentAudioPipe, hasCrossOriginHeader } from "../../services/agent-audio/pipe.ts";
+import { AgentAudioPipe, EXIT_PRIMARY, hasCrossOriginHeader } from "../../services/agent-audio/pipe.ts";
 import { parseCliArgs } from "../../services/agent-audio/index.ts";
 
 const S = suite("agent-audio");
@@ -184,6 +184,126 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     check("clear() during active write swallows retired-encoder EPIPE and keeps subsequent chunks encoding",
       !streamRejected && !drainRejected && !nextRejected && encCreated === 3 && queuedAfter >= 60,
       JSON.stringify({ streamRejected, drainRejected, nextRejected, encCreated, queuedAfter }));
+  }
+
+  // Post-restart 4008 / transient 4007 reconnect policy (deterministic fake clock, zero wall-clock sleeps):
+  //   - Initial 4008 (never joined) fails fast with EXIT_PRIMARY (5).
+  //   - Once joined, 4008 / transient 4007 retries with exponential backoff (1s -> 2s -> 4s, not reset by onopen),
+  //     recovers when snapshot arrives, and exits EXIT_PRIMARY once primaryWaitMs elapses.
+  //   - Explicit 4007 "primary left", 4008 "aux cap", and 4009 "unbindable aux" still fail fast after once joining.
+  {
+    let fakeNow = 10_000;
+    const delays: number[] = [];
+    const pendingTimers: Array<{ at: number; fn: () => void }> = [];
+    const schedule = (fn: () => void, ms: number) => {
+      delays.push(ms);
+      const entry = { at: fakeNow + ms, fn };
+      pendingTimers.push(entry);
+      return entry as unknown as ReturnType<typeof setTimeout>;
+    };
+    const runNextTimer = () => {
+      const next = pendingTimers.shift();
+      if (!next) return false;
+      fakeNow = next.at;
+      next.fn();
+      return true;
+    };
+
+    const sockets: FakeWs[] = [];
+    class FakeWs {
+      static OPEN = 1;
+      readyState = 1;
+      onopen: (() => void) | null = null;
+      onmessage: ((ev: { data: string }) => void) | null = null;
+      onclose: ((ev: { code: number; reason: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      sent: string[] = [];
+      constructor(public url: string) { sockets.push(this); }
+      send(data: string) { this.sent.push(data); }
+      close() { this.readyState = 3; }
+      emitOpen() { this.onopen?.(); }
+      emitMsg(obj: Record<string, unknown>) { this.onmessage?.({ data: JSON.stringify(obj) }); }
+      emitClose(code: number, reason = "") { this.readyState = 3; this.onclose?.({ code, reason }); }
+    }
+
+    // 1) Initial 4008 before ever joining fails immediately with EXIT_PRIMARY (zero retries)
+    const pInit = new AgentAudioPipe({
+      worldUrl: "ws://127.0.0.1:9999/ws", world: "commons", id: "sunny",
+      WebSocketImpl: FakeWs as unknown as typeof WebSocket,
+      now: () => fakeNow, schedule, primaryWaitMs: 60_000, log: () => {},
+    });
+    const initStart = pInit.start();
+    const s0 = sockets[sockets.length - 1]!;
+    s0.emitOpen();
+    s0.emitClose(4008, "aux without primary");
+    const initExit = await pInit.waitExit();
+    await initStart;
+    const initRetries = delays.length;
+
+    // 2) Once joined: server restart (1006 -> 4008 -> 4008 -> snapshot) backs off exponentially and recovers;
+    //    subsequent 4008 past primaryWaitMs exits EXIT_PRIMARY cleanly
+    delays.length = 0; pendingTimers.length = 0;
+    const pRec = new AgentAudioPipe({
+      worldUrl: "ws://127.0.0.1:9999/ws", world: "commons", id: "sunny",
+      WebSocketImpl: FakeWs as unknown as typeof WebSocket,
+      now: () => fakeNow, schedule, primaryWaitMs: 10_000, log: () => {},
+    });
+    await pRec.start();
+    const s1 = sockets[sockets.length - 1]!;
+    s1.emitOpen();
+    s1.emitMsg({ type: "snapshot", you: "sunny", actor: "u-sunny", gen: 1, seq: 1 });
+    // World restarts (1006), reconnects too fast twice (4008, 4008), then primary is back (snapshot)
+    s1.emitClose(1006, "");
+    runNextTimer();
+    const s2 = sockets[sockets.length - 1]!;
+    s2.emitOpen();
+    s2.emitClose(4008, "aux without primary");
+    runNextTimer();
+    const s3 = sockets[sockets.length - 1]!;
+    s3.emitOpen();
+    s3.emitClose(4008, "aux without primary");
+    runNextTimer();
+    const s4 = sockets[sockets.length - 1]!;
+    s4.emitOpen();
+    s4.emitMsg({ type: "snapshot", you: "sunny", actor: "u-sunny", gen: 2, seq: 1 });
+    const recoveredDelays = delays.slice();
+    const recoveredJoined = pRec.status().joined;
+
+    // Now primary stays gone past primaryWaitMs (10000 ms): backoff clamps to remaining (1000+2000+4000+3000), then exits EXIT_PRIMARY
+    delays.length = 0; pendingTimers.length = 0;
+    s4.emitClose(4008, "aux without primary"); // t+0 -> schedules 1000ms
+    while (runNextTimer()) {
+      const sNext = sockets[sockets.length - 1]!;
+      sNext.emitOpen();
+      sNext.emitClose(4008, "aux without primary");
+    }
+    const deadlineExit = await pRec.waitExit();
+    const deadlineDelays = delays.slice();
+
+    // 3) Explicit departure ("primary left") / "aux cap" / 4009 still fail fast even after once joined
+    const permCodes: number[] = [];
+    for (const [c, r] of [[4007, "primary left"], [4008, "aux cap"], [4009, "unbindable aux"]] as const) {
+      delays.length = 0; pendingTimers.length = 0;
+      const pp = new AgentAudioPipe({
+        worldUrl: "ws://127.0.0.1:9999/ws", world: "commons", id: "sunny",
+        WebSocketImpl: FakeWs as unknown as typeof WebSocket,
+        now: () => fakeNow, schedule, primaryWaitMs: 60_000, log: () => {},
+      });
+      await pp.start();
+      const ss = sockets[sockets.length - 1]!;
+      ss.emitOpen();
+      ss.emitMsg({ type: "snapshot", you: "sunny", actor: "u-sunny", gen: 1, seq: 1 });
+      ss.emitClose(c, r);
+      const ex = await pp.waitExit();
+      permCodes.push(delays.length === 0 ? ex.code : -1);
+    }
+
+    check("post-restart 4008 retry policy: initial 4008 fails fast; post-join retries with exponential backoff, recovers on snapshot, exits 5 after grace window, and keeps explicit departures fatal",
+      initExit.code === EXIT_PRIMARY && initRetries === 0
+      && recoveredJoined === true && recoveredDelays.join(",") === "1000,2000,4000"
+      && deadlineExit.code === EXIT_PRIMARY && deadlineDelays.join(",") === "1000,2000,4000,3000"
+      && permCodes.every((c) => c === EXIT_PRIMARY),
+      JSON.stringify({ initExit, initRetries, recoveredJoined, recoveredDelays, deadlineExit, deadlineDelays, permCodes }));
   }
 }
 
@@ -517,16 +637,34 @@ try {
   let reapCode: number | null = null;
   const pipe3 = new AgentAudioPipe({
     worldUrl: WS_URL, world: "commons", id: "tycho-bot", agentToken: AGENT_TOK,
-    inFormat: "opus", outFormat: "opus",
+    inFormat: "opus", outFormat: "opus", primaryWaitMs: 15_000,
     onWorldClose: (code) => { reapCode = code; },
     log: () => {},
   });
   pipes.push(pipe3);
   await pipe3.start();
   await pipe3.waitReady(8000);
-  agentPrimary.ws.close(1000, "bye");
+  // Transient primary drop ("primary session gone"): reaps with 4007, pipe retries across 4008, and auto-recovers live SFU audio when primary rejoins
+  agentPrimary.ws.close(1000, "blip");
   const reaped = await tryUntil("primary departure reaps bound voice aux leg with 4007", () => reapCode === 4007, { ms: 3000 });
-  check("primary leaving reaps bound voice aux leg (4007)", reaped, `code=${reapCode}`);
+  const primary2 = await joinWorld({ id: "tycho-bot", agentToken: AGENT_TOK });
+  sendPose(primary2.ws, 0, 0);
+  const reconnected = await tryUntil("voice pipe auto-reattaches and reconnects SFU after primary returns",
+    () => pipe3.status().joined && pipe3.status().connected, { ms: 8000 });
+  const beforeRejoinHeard = humanHeard.length;
+  const gotAudioAfterRejoin = await tryUntil("human hears agent audio again after voice pipe auto-reconnect", () => {
+    pipe3.feedOpus(fakeOpus);
+    return humanHeard.length >= beforeRejoinHeard + 3;
+  }, { ms: 5000 });
+  // Explicit primary leave ("primary left") still ends the voice pipe cleanly with EXIT_PRIMARY (5)
+  primary2.ws.send(JSON.stringify({ type: "leave" }));
+  const leaveExit = await Promise.race([
+    pipe3.waitExit(),
+    pause("wait for explicit leave exit", 4000).then(() => ({ code: -1, reason: "timeout" })),
+  ]);
+  check("transient primary drop reaps (4007) then auto-recovers live SFU audio on rejoin, while explicit leave exits 5",
+    reaped && reconnected && gotAudioAfterRejoin && leaveExit.code === EXIT_PRIMARY,
+    JSON.stringify({ reaped, reconnected, gotAudioAfterRejoin, leaveExit }));
 } finally {
   await cleanup();
 }

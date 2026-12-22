@@ -64,5 +64,5 @@ ws.onmessage = async (ev) => {
 | `2` | Invalid CLI arguments |
 | `3` | Codec preflight failed (ffmpeg/libopus) |
 | `4` | World authentication refused (`4004`) |
-| `5` | Primary body missing, mismatched, or departed (`4007`/`4008`/`4009`) |
+| `5` | Primary body missing, mismatched, or departed (`4007`/`4008`/`4009`). Once connected, transient primary-absent closes (`4008` / transient `4007` across a server restart or primary reconnect) retry with backoff for up to 2 minutes before exiting `5`. |
 | `6` | SFU preflight connection failed |
