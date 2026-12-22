@@ -1,5 +1,5 @@
 import { glbJson, humanBones, stature, GLB_MAX_JSON } from "./rig.ts";
-import { contactsFromGltf, gltfMeshBox, type ContactPoint } from "../shared/contact.js";
+import { contactsFromGltf, gltfMeshBox, bodyHalfWidthFromGltf, type ContactPoint } from "../shared/contact.js";
 import { bodyTagsFromGltf, taggedBodyMeshHeight } from "../shared/bodytags.js";
 import { nameFromAvatarPath } from "../shared/seatcore.js";
 import { setOwn } from "../shared/humanoid.js";
@@ -19,14 +19,16 @@ export type RigBones = {
 type Reading = {
   rig: RigBones | null;
   height: number | null;
+  halfWidth: number | null;
   gltf: any | null;
   contacts: Record<string, ContactPoint> | null;
   bodyTags: ReturnType<typeof bodyTagsFromGltf> | null;
 };
-const NOTHING: Reading = { rig: null, height: null, gltf: null, contacts: null, bodyTags: null };
+const NOTHING: Reading = { rig: null, height: null, halfWidth: null, gltf: null, contacts: null, bodyTags: null };
 /** Maximum cached header readings per process (LRU): bounds memory across re-exports and reconnects (#330). */
 export const READINGS_CAP = 64;
 const readings = new Map<string, Promise<Reading>>();
+const halfWidths = new Map<string, number | null>();
 
 /** Stable refusal for a malformed or truncated model: kept for this version instead of re-fetched on every call. */
 export class ModelRefusal extends Error {}
@@ -48,9 +50,13 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
     const bodyTags = or(() => bodyTagsFromGltf(g));
     const height = or(() => stature(g)) ?? taggedBodyMeshHeight(bodyTags, or(() => gltfMeshBox(g)));
-    return { rig: or(() => rigFromGltf(g)), height, gltf: g, contacts: or(() => contactsFromGltf(g)), bodyTags };
+    const halfWidth = or(() => bodyHalfWidthFromGltf(g));
+    return { rig: or(() => rigFromGltf(g)), height, halfWidth, gltf: g, contacts: or(() => contactsFromGltf(g)), bodyTags };
   });
-  const settled: Promise<Reading> = read.catch((e) => {
+  const settled: Promise<Reading> = read.then((r) => {
+    if (readings.get(key) === settled) halfWidths.set(key, r.halfWidth);
+    return r;
+  }, (e) => {
     if (!(e instanceof ModelRefusal) && readings.get(key) === settled) readings.delete(key);
     throw e;
   });
@@ -58,6 +64,7 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     const oldest = readings.keys().next().value;
     if (oldest === undefined) break;
     readings.delete(oldest);
+    halfWidths.delete(oldest);
   }
   readings.set(key, p = settled);
   return p;
@@ -70,8 +77,21 @@ export function forgetReadings(httpBase: string, name: string, avatarPath?: stri
   for (const key of readings.keys()) {
     if (!key.startsWith(prefix)) continue;
     const rel = key.slice(prefix.length).split("?")[0];
-    if ((bare && rel === bare) || (name && nameFromAvatarPath(key) === name)) readings.delete(key);
+    if ((bare && rel === bare) || (name && nameFromAvatarPath(key) === name)) {
+      readings.delete(key);
+      halfWidths.delete(key);
+    }
   }
+}
+
+/** Synchronous peek of a cached avatar's unscaled horizontal half-width (null if not yet fetched). */
+export function cachedBodyHalfWidth(httpBase: string, avatarPath: string): number | null {
+  if (!avatarPath || !httpBase) return null;
+  return halfWidths.get(`${httpBase}/library/${avatarPath}`) ?? null;
+}
+
+export function bodyHalfWidthFor(httpBase: string, avatarPath: string): Promise<number | null> {
+  return readingOf(httpBase, avatarPath).then((r) => r.halfWidth, () => null);
 }
 
 /** The parsed glTF JSON of this server's avatar file, from the same cached read as its rig and stature: null for a

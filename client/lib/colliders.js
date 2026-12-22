@@ -4,6 +4,7 @@ import { bus } from './base.js';
 import { MeshBVH, estimateMemoryInBytes } from 'three-mesh-bvh';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gridAccumulator, decideSupportClass, validTopGrid } from '../../shared/supportclass.js';
+import { BODY_AVOID_R, occupiedEntry } from '../../shared/spawn.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const colliders = new Map();
@@ -683,8 +684,20 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
 }
 
 /** Nearest sittable surface to a point: a horizontal top at chair-ish height within `range`. DESIGN.md's geometry affordances:
- *  no authoring, the geometry is the affordance. Returns {y, x, z, yaw, id} or null. */
-export function findSeat(pos, range = 1.2, skip = null) {
+ *  no authoring, the geometry is the affordance. Returns {y, x, z, yaw, id} or null.
+ *  When `occupied` positions are passed, skips occupied single seats and picks a free lateral slot on wide benches. */
+export function findSeat(pos, range = 1.2, skip = null, occupied = null) {
+  const spotTaken = (x, y, z) => {
+    if (!occupied?.length) return false;
+    for (const raw of occupied) {
+      const o = occupiedEntry(raw);
+      if (!o) continue;
+      // Only count bodies actually seated near the seat top (<= 0.2 m vertically) so someone standing on the floor
+      // next to a chair (rise 0.25–0.85 m) never prevents sitting in it.
+      if (Math.abs(o.y - y) <= 0.2 && Math.hypot(o.x - x, o.z - z) < o.r) return true;
+    }
+    return false;
+  };
   let best = null;
   for (const [id, e0] of nearColliders(pos.x, pos.z, range)) {
     const { obj, mask } = e0; const { yaw, box, exact, pillar, grid } = frameOf(e0);
@@ -695,12 +708,27 @@ export function findSeat(pos, range = 1.2, skip = null) {
     const topY = obj.position.y + box.max.y * sc;
     const rise = topY - pos.y;
     if (rise < 0.25 || rise > 0.85) continue;
-    _local.set((box.min.x + box.max.x) / 2 * sc, 0, (box.min.z + box.max.z) / 2 * sc)
-      .applyAxisAngle(UP, yaw);
+    const midX = (box.min.x + box.max.x) / 2 * sc, midZ = (box.min.z + box.max.z) / 2 * sc;
+    _local.set(midX, 0, midZ).applyAxisAngle(UP, yaw);
     const cx = obj.position.x + _local.x, cz = obj.position.z + _local.z;
-    const d = Math.hypot(cx - pos.x, cz - pos.z);
-    if (d > range) continue;
-    if (!best || d < best.d) best = { d, id, x: cx, z: cz, y: topY, yaw: yaw };
+    if (!spotTaken(cx, topY, cz)) {
+      const d = Math.hypot(cx - pos.x, cz - pos.z);
+      if (d <= range && (!best || d < best.d)) best = { d, id, x: cx, z: cz, y: topY, yaw };
+      continue;
+    }
+    const sizeX = (box.max.x - box.min.x) * sc, sizeZ = (box.max.z - box.min.z) * sc;
+    const alongX = sizeX >= sizeZ, longLen = Math.max(sizeX, sizeZ);
+    const usable = longLen - 0.44;
+    if (longLen < 1.1 || usable < BODY_AVOID_R) continue;
+    const count = Math.max(2, Math.round(usable / 0.7) + 1);
+    for (let i = 0; i < count; i++) {
+      const off = -usable / 2 + (usable * i) / (count - 1);
+      _local.set(alongX ? midX + off : midX, 0, alongX ? midZ : midZ + off).applyAxisAngle(UP, yaw);
+      const sx = obj.position.x + _local.x, sz = obj.position.z + _local.z;
+      if (spotTaken(sx, topY, sz)) continue;
+      const d = Math.hypot(sx - pos.x, sz - pos.z);
+      if (d <= range && (!best || d < best.d)) best = { d, id, x: sx, z: sz, y: topY, yaw };
+    }
   }
   return best;
 }

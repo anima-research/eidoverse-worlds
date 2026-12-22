@@ -23,7 +23,7 @@ import { registerFoliage } from './vegetation/foliage.js';
 import { setKeeper, discardNow } from './render/discard.js';
 import { markDrawBatchSource } from './render/draw_batches.js';
 import { libRelOf, modelWord } from '../../shared/eido.js';
-import { contactsFromGltf } from '../../shared/contact.js';
+import { contactsFromGltf, bodyHalfWidthFromGltf } from '../../shared/contact.js';
 import { bodyTagsFromGltf } from '../../shared/bodytags.js';
 import { rigPosesOf } from '../../shared/rigposes.js';
 
@@ -278,6 +278,7 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       vrm.userData.gltfNodes = gltfNodes;
       vrm.userData.rawAnimations = gltf.animations ?? [];
       vrm.userData.contactSpecs = contactsFromGltf(gltf.parser?.json);
+      vrm.userData.bodyHalfWidth = bodyHalfWidthFromGltf(gltf.parser?.json);
       vrm.userData.rigPoses = rigPosesOf(gltf.animations);
       vrm.userData.boneRest = Object.create(null);
       vrm.scene.traverse((o) => {

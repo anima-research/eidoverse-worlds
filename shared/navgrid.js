@@ -1,4 +1,6 @@
 import { MOVER } from "./mover.js";
+import { BODY_AVOID_R, BODY_SAME_FLOOR_M, sidestep, occupiedEntry } from "./spawn.js";
+import { CORE_RADIUS_M } from "./protocol/consent.js";
 
 export const NAV_CELL = 0.2;
 export const NAV_OFF = 0.0131;
@@ -21,7 +23,8 @@ export const NAV_MAX_EXPANSIONS = 40_000;
  * @property {(x: number, y: number, z: number) => { ground: number, push: number }} stand a standing body's answer at (x, y, z): the ground it finds, and how far it is pushed sideways
  */
 /** @typedef {{ x: number, y: number, z: number }} NavPoint */
-/** @typedef {{ x: number, z: number, y?: number, reach?: number, above?: number, below?: number, inside?: (x: number, z: number) => boolean }} NavTarget */
+/** @typedef {{ x: number, y: number, z: number, r?: number }} NavAvoid */
+/** @typedef {{ x: number, z: number, y?: number, reach?: number, above?: number, below?: number, inside?: (x: number, z: number) => boolean, avoid?: readonly NavAvoid[] }} NavTarget */
 /** @typedef {{ points: NavPoint[], snapped: boolean } | { refusal: string }} NavResult */
 
 /** Longest horizontal move between two collision checks, for the feet (agent.ts) and the planner. Browser scale
@@ -33,6 +36,8 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 
 /** Probes one plan may make (every probe, not just expansions) before it is refused, so no plan holds the event loop. */
 export const NAV_MAX_PROBES = 200_000;
+/** Probe budget for the optional local sidestep pass after static-world routing; exceeding it returns the plain route. */
+export const NAV_SIDESTEP_PROBES = 15_000;
 const NAV_MAX_COLUMNS = 300_000;
 const OVER_BUDGET = new Error("navgrid: over budget");
 /** Probes made by every grid in this process, so a test counts a plan's work rather than timing it (navgrid-test). */
@@ -176,30 +181,78 @@ export function makeNavGrid(raw) {
     return out;
   }
 
+  function normalizeAvoid(raw, from, to) {
+    if (!Array.isArray(raw) || !raw.length) return null;
+    if (Math.hypot(to.x - from.x, to.z - from.z) < 0.05) return null;
+    const out = [];
+    for (const b of raw) {
+      const o = occupiedEntry(b);
+      if (o) out.push(o);
+    }
+    return out.length ? out : null;
+  }
+
   /** Route from a standing body to (to.x, to.z), arriving on the floor the walk means:
    *   - `to.y`: the standing height nearest it, at most a step (or `to.above`) above and `to.below` beneath; a
    *     sealed-off upper room is a refusal, not the room below;
    *   - `to.inside`: only spots inside the region count;
+   *   - `to.avoid`: dynamic body circles to step around locally via `sidestep()` after static-world planning (if the
+   *     sidestep has no wall-free room or hits `NAV_SIDESTEP_PROBES`, returns the plain static-world route).
    *   - otherwise the body's own storey if the destination has one, else the lowest floor there, else any
    *     reachable spot at OTHER_FLOOR_COST.
    *  Every such spot is a goal; cost counts distance from the asked point twice, so a point inside a wall is
    *  reached on the body's side, not round by the door. */
   function route(from, to) {
+    const avoid = normalizeAvoid(to.avoid, from, to);
     budget = NAV_MAX_PROBES;
-    try { return routeIn(from, to); }
+    let res;
+    try { res = routeIn(from, to, avoid); }
     catch (err) {
       if (err !== OVER_BUDGET) throw err;
       return { refusal: `too far to plan through what is placed in one go (${Math.hypot(to.x - from.x, to.z - from.z).toFixed(0)}m) — walk part of the way first` };
     } finally { budget = Infinity; }
+    if ("refusal" in res) return res;
+    if (!avoid || !res.points.length) return { points: res.points, snapped: res.snapped };
+    budget = NAV_SIDESTEP_PROBES;
+    try {
+      const ok = (p, q) => {
+        const st = probe.stand(q.x, q.y, q.z);
+        if (st.push >= NAV_NUDGE || Math.abs(st.ground - q.y) > NAV_STEP) return null;
+        const g = { x: q.x, y: st.ground, z: q.z };
+        return clear(p, g) ? g : null;
+      };
+      const spliced = [];
+      let prev = res.startP;
+      for (const pt of res.points) {
+        for (const wp of sidestep(prev, pt, avoid, ok)) spliced.push(wp);
+        spliced.push(pt);
+        prev = pt;
+      }
+      return { points: spliced, snapped: res.snapped };
+    } catch (err) {
+      if (err !== OVER_BUDGET) throw err;
+      return { points: res.points, snapped: res.snapped };
+    } finally { budget = Infinity; }
   }
 
-  function routeIn(from, to) {
+  function routeIn(from, to, avoid) {
     const start = standingNear(from.x, from.z, (ls) => nearestOf(ls, from.y, NAV_STEP), from.y)[0];
     if (!start) return { refusal: `nowhere to stand within 0.6m of where the body is (${from.x.toFixed(2)}, ${from.y.toFixed(2)}, ${from.z.toFixed(2)})` };
     const want = to.y != null && Number.isFinite(to.y) ? to.y : null;
+    const goalBlocked = (x, y, z) => {
+      if (!avoid) return false;
+      for (const b of avoid) {
+        if (Math.abs(y - b.y) >= BODY_SAME_FLOOR_M) continue;
+        const gd = Math.hypot(to.x - b.x, to.z - b.z);
+        const r = gd >= CORE_RADIUS_M && gd < b.r ? Math.min(CORE_RADIUS_M, gd - 0.02) : b.r;
+        if (Math.hypot(x - b.x, z - b.z) < r) return true;
+      }
+      return false;
+    };
     const exactAt = new Map();
     const exactOf = (g) => {
       if (Math.abs(to.x - at(g.i)) > NAV_CELL / 2 || Math.abs(to.z - at(g.j)) > NAV_CELL / 2) return false;
+      if (goalBlocked(to.x, g.y, to.z)) return false;
       let ok = exactAt.get(g.y);
       if (ok === undefined) {
         const st = probe.stand(to.x, g.y, to.z);
@@ -209,7 +262,16 @@ export function makeNavGrid(raw) {
       }
       return ok;
     };
-    const spots = spotsNear(to.x, to.z, to.reach ?? 0.6, to.inside);
+    const reach = to.reach ?? 0.6;
+    const allSpots = spotsNear(to.x, to.z, reach, to.inside);
+    const spotFree = (g) => exactOf(g) || !goalBlocked(at(g.i), g.y, at(g.j));
+    let spots = avoid ? allSpots.filter(spotFree) : allSpots;
+    if (avoid && allSpots.length > 0 && spots.length === 0) {
+      let maxR = BODY_AVOID_R;
+      for (const b of avoid) if (b.r > maxR) maxR = b.r;
+      spots = spotsNear(to.x, to.z, Math.max(reach, maxR + NAV_CELL), to.inside).filter(spotFree);
+      if (!spots.length) spots = allSpots;
+    }
     const sameStorey = spots.some((g) => Math.abs(g.y - from.y) <= NAV_STEP);
     let floorY = -Infinity;
     if (want != null) for (const g of spots) {
@@ -232,7 +294,8 @@ export function makeNavGrid(raw) {
     }
     const startP = { x: from.x, y: start.y, z: from.z };
     const outOf = (g) => exactOf(g) ? { x: to.x, y: g.y, z: to.z } : { x: at(g.i), y: g.y, z: at(g.j) };
-    if (clear(startP, outOf(goal))) return { points: [outOf(goal)], snapped: !exactOf(goal) };
+    const goalP = outOf(goal);
+    if (clear(startP, goalP)) return { points: [goalP], snapped: !exactOf(goal), startP };
 
     const lo = { i: Math.floor((Math.min(from.x, to.x) - NAV_PAD) / NAV_CELL), j: Math.floor((Math.min(from.z, to.z) - NAV_PAD) / NAV_CELL) };
     const hi = { i: Math.ceil((Math.max(from.x, to.x) + NAV_PAD) / NAV_CELL), j: Math.ceil((Math.max(from.z, to.z) + NAV_PAD) / NAV_CELL) };
@@ -273,8 +336,8 @@ export function makeNavGrid(raw) {
       const k = key(n.i, n.j, n.y);
       if (closed.has(k)) continue;
       closed.add(k);
-      const at = goalAt.get(k);
-      if (at) push({ ...n, g: n.g + at.score, f: n.g + at.score, done: at });
+      const atG = goalAt.get(k);
+      if (atG) push({ ...n, g: n.g + atG.score, f: n.g + atG.score, done: atG });
       if (++expansions > NAV_MAX_EXPANSIONS) {
         return { refusal: `gave up looking for a way to (${to.x.toFixed(2)}, ${to.z.toFixed(2)}) after ${NAV_MAX_EXPANSIONS} steps of search — walk part of the way first` };
       }
@@ -306,7 +369,7 @@ export function makeNavGrid(raw) {
       out.push(path[k]);
       anchor = k;
     }
-    return { points: out, snapped: !exactOf(reached.done) };
+    return { points: out, snapped: !exactOf(reached.done), startP };
   }
 
   return { route, layers, clear, moves, match, stepOK, at, cell };

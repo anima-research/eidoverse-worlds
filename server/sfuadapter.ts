@@ -101,6 +101,7 @@ export function liveLegState(world: string, id: string, primaryGen?: number): Li
 /** A leg is admitted ONCE; later answers are renegotiation. Cleared by revokeSfuLeg, so a fresh leg proves itself again. */
 export const sfuLegAdmitted = (world: string, id: string) => !!worlds.get(world)?.admitted.has(id);
 export const markSfuLegAdmitted = (world: string, id: string) => { sfuState(world).admitted.add(id); };
+export const sfuLegGen = (world: string, id: string): number | null => worlds.get(world)?.legs.get(id)?.gen ?? null;
 
 export function admitSfuLeg(world: string, claims: RelayClaims, live: LiveLegState) {
   const s = sfuState(world);

@@ -41,6 +41,7 @@ import { initUsePrompt } from './lib/ui/useprompt.js';
 import { setClimbObjects } from './lib/player/climb.js';
 import { initClickUse, clickUseApi } from './lib/player/clickuse.js';
 import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remotes.js';
+import { bodyAvoidRadius } from '../shared/spawn.js';
 import { initOccupants } from './lib/player/occupants.js';
 import * as participants from './lib/player/remotes.js';
 import { capture, setScreenshotReadiness, setScreenshotPrepare } from './lib/render/net_capture.js';
@@ -337,13 +338,19 @@ setRightsHook(() => net.myRights);
 setMeHook(() => getMe());
 
 setBoundsHook(() => replica.st?.entities?.['@world']?.c?.bounds ?? null);
+const remoteScale = (r) => (r.buf?.length ? (r.buf[r.buf.length - 1]?.scale ?? 1) : (r.scale ?? r.avatar?.userScale ?? 1));
+const remoteOccupied = (r) => {
+  const p = r.buf?.[r.buf.length - 1]?.p ?? (r.buf?.length ? r.avatar?.root?.position?.toArray() : null);
+  if (!Array.isArray(p) || p.length !== 3) return null;
+  return { x: p[0], y: p[1], z: p[2], r: bodyAvoidRadius(r.avatar?.bodyHalfWidth?.(), remoteScale(r)) };
+};
 setRespawnHooks({
   fold: () => replica.st ?? null,
   send: (args) => thingPhysicsRequest('move', args),
   ask: moveTracked,
   tracked: trackedPlace,
-  occupied: () => [...remotes.values()].map((r) => r.buf?.[r.buf.length - 1]?.p ?? (r.buf?.length ? r.avatar?.root?.position?.toArray() : null)).filter(Boolean),
-  liveOccupied: () => [...remotes.values()].filter((r) => !r.stalled).map((r) => r.buf?.[r.buf.length - 1]?.p ?? (r.buf?.length ? r.avatar?.root?.position?.toArray() : null)).filter(Boolean),
+  occupied: () => [...remotes.values()].map(remoteOccupied).filter(Boolean),
+  liveOccupied: () => [...remotes.values()].filter((r) => !r.stalled).map(remoteOccupied).filter(Boolean),
 });
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
@@ -443,7 +450,9 @@ bus.on('hydrated', () => {
     const merged = new Map(snap.byId);
     for (const [id, r] of remotes.entries()) {
       const p = r.buf?.[r.buf.length - 1]?.p;
-      if (Array.isArray(p) && p.length === 3) merged.set(id, p);
+      if (Array.isArray(p) && p.length === 3) {
+        merged.set(id, { x: p[0], y: p[1], z: p[2], r: bodyAvoidRadius(r.avatar?.bodyHalfWidth?.(), remoteScale(r)) });
+      }
     }
     respawnMe(replica.st, undefined, { occupied: [...merged.values()], arrivingSlot: snap.arrivingSlot });
     net.arrivalSpread = null;

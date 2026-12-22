@@ -62,18 +62,25 @@ try {
   // ---- 3. sfu-verb-gate (server/server.ts spectator/surface gate) ----
   {
     const src = readFileSync(new URL("../../server/server.ts", import.meta.url), "utf8");
-    const GATE = /c\.spectator \|\| \(c\.surface \?\? "world"\) !== "world"/;
-    const VERBS = ["sfu-answer", "sfu-ice", "sfu-pos", "sfu-want-negotiate", "relay-cred"];
-    for (const verb of VERBS) {
+    const PRIMARY_ONLY = /c\.spectator \|\| \(c\.surface \?\? "world"\) !== "world"/;
+    const VOICE_ELIGIBLE = /sfuPrimaryFor\(c\.world,\s*c\)/;
+    check("sfuPrimaryFor admits only embodied primary or bound voice aux leg",
+      /function sfuPrimaryFor\(w: World, c: Client\): Client \| null \{[\s\S]*?!c\.spectator && \(c\.surface \?\? "world"\) === "world"[\s\S]*?c\.surface === "voice" && c\.auxBound === true/.test(src));
+    for (const verb of ["sfu-answer", "sfu-ice", "sfu-want-negotiate", "relay-cred", "voice-consent"]) {
       const i = src.indexOf(`case "${verb}":`);
-      if (i < 0) { check(`${verb} gates on spectator/surface`, false, "case not found"); continue; }
+      if (i < 0) { check(`${verb} gates on sfuPrimaryFor`, false, "case not found"); continue; }
       const end = src.indexOf("\n        }", i);
-      if (end < 0) { check(`${verb} gates on spectator/surface`, false, "its body's terminator not found (a re-indent would read to the end of the file)"); continue; }
+      if (end < 0) { check(`${verb} gates on sfuPrimaryFor`, false, "its body's terminator not found (a re-indent would read to the end of the file)"); continue; }
       const body = src.slice(i, end);
-      check(`${verb} gates on spectator/surface`, GATE.test(body));
+      check(`${verb} gates on sfuPrimaryFor`, VOICE_ELIGIBLE.test(body));
+    }
+    {
+      const i = src.indexOf('case "sfu-pos":');
+      const end = i >= 0 ? src.indexOf("\n        }", i) : -1;
+      check("sfu-pos stays primary-only (aux legs inherit primary pose via SpeechGate)", i >= 0 && end > i && PRIMARY_ONLY.test(src.slice(i, end)));
     }
     const control = 'case "sfu-pos": { if (!c.world) return; }';
-    check("negative control — an ungated verb is detected", !GATE.test(control));
+    check("negative control — an ungated verb is detected", !PRIMARY_ONLY.test(control) && !VOICE_ELIGIBLE.test(control));
   }
 } finally {
   rmSync(OWN_WORLDS, { recursive: true, force: true });

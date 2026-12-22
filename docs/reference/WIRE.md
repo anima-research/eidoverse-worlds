@@ -293,6 +293,11 @@ seven SFU-signaling messages arrive (`sfu-answer`, `sfu-ice`, `sfu-pos`,
 credentialed, gen-bound, inline in server.ts's switch beside join), plus
 server→client `voice-service` (incarnation-stamped state) and the attest
 `performed` receipt gaining `rung: "authorized-claim"` + `incarnation`.
+Cryptographically bound `surface: "voice"` auxiliary legs (`auxBound: true`,
+attached to a live embodied primary of the same account) may signal on the SFU
+(`relay-cred`, `sfu-answer`, `sfu-ice`, `sfu-want-negotiate`, `voice-consent`)
+and `attest` alongside embodied primaries (`sfu-pos` remains primary-only since
+`SpeechGate` reads the primary body's authoritative pose); see `services/agent-audio/README.md`.
 Reach travels inside presence pose bags (`pose.reach`; the server drops a limb
 whose target isn't here or hasn't consented, `server/reachgate.ts` gateReach, and
 relays the rest unchanged — see the amended spec/PROTOCOL.md §5).
