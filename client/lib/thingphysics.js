@@ -180,8 +180,9 @@ async function track(force = false, { noTeleport = false } = {}) {
     }
     return false;
   };
-  moving = go().catch(() => false).finally(() => { moving = null; lastTrack = performance.now(); });
-  return moving;
+  const req = go().catch(() => false).finally(() => { if (moving === req) { moving = null; lastTrack = performance.now(); } });
+  moving = req;
+  return req;
 }
 /** Ask the authority to move my body (move {to}, or a teleport), as /unstuck and /respawn do, and on ok make it the
  *  tracker's own position, so the tracker sends no second move for it. It holds the tracker for its whole duration (no
@@ -208,7 +209,8 @@ export async function moveTracked(to, { teleport = false } = {}) {
     if (r?.ok && arrived) { trackedAt = r.at ?? want; stuck = null; }
     return r;
   })();
-  moving = ask.then(() => true, () => false).finally(() => { moving = null; lastTrack = performance.now(); });
+  const req = ask.then(() => true, () => false).finally(() => { if (moving === req) { moving = null; lastTrack = performance.now(); } });
+  moving = req;
   return ask;
 }
 let stuck = null;

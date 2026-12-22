@@ -533,6 +533,7 @@ const BODY_VERBS: Record<string, ToolHandler> = {
   },
 };
 BODY_VERBS.ban = BODY_VERBS.kick; BODY_VERBS.unban = BODY_VERBS.kick;
+BODY_VERBS.vacate = (ag, a, ctx, name) => HANDLERS.vacate(ag, a, ctx, name);
 
 function groundPieces(ag: any): string {
   const st = ag.st ?? {}, names = Object.keys(st.terrainFeatures ?? {}).sort(), tiles = Object.keys(st.terrainTiles ?? {}).length;
