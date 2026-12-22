@@ -2,7 +2,7 @@ import { isEntityId, isComponent, utf8Len } from "../fold.js";
 import { mintId } from "../ids.js";
 import { originPlan, objectIn } from "../objects.js";
 import { objectsOn } from "../features.js";
-import { fillsFromImported, idOut } from "../view.js";
+import { environmentWithOldSky, fillsFromImported, idOut } from "../view.js";
 import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform, withoutDropped, LIGHT_READS, spotConeRefusal } from "../componentspec.js";
 import { offChain, carried, ENGINES, ends, endsUnder } from "../simlayer.js";
 import { atWrite } from "../assetref.js";
@@ -72,12 +72,28 @@ function dropImportedShadows(ctx, ops, verb) {
       out.push(followUp(delOp(o.id, k))); ctx.notes.push({ id: o.id, component: k, why: `the imported thing's leftover ${n} goes with its own ${n}` }); } });
   return [...out, ...add];
 }
+/** The retired sky.exposure and sky.fog move to `environment` in the same change as the write that drops them (view.js
+ *  environmentWithOldSky, which every reader used until now), so the world's look doesn't move: a write over a sky that holds
+ *  them, or an undo that puts such a sky back (the door refuses the old fields, so it comes back without them). A follow-up:
+ *  whoever may write the sky causes it, a script scoped to the sky too. */
+function carryOldSkyLook(ctx, ops, verb) {
+  const wc = ctx.st.entities["@world"]?.c, last = (comp) => ops.findLast((o) => o.id === "@world" && o.comp === comp);
+  const sky = last("sky"), sent = last("environment"), undo = verb === "undo"; if (!sky || !wc) return ops;
+  if (undo) { const clean = withoutDropped("sky", sky.value); if (sky.op !== "set" || clean === sky.value) return ops;
+    ops = ops.map((o) => (o === sky ? { ...o, value: clean } : o)); }
+  else if (sent?.op === "delete") return ops;
+  const was = (sent ? sent.value : wc.environment) ?? null, now = environmentWithOldSky(was, undo ? sky.value : wc.sky);
+  if (now === was) return ops;
+  ctx.notes.push({ id: "@world", component: "environment", why: "the sky's old exposure and fog are environment's now: moved there, so the world looks as it did" });
+  const set = followUp(setOp("@world", "environment", now));
+  return sent ? ops.map((o) => (o !== sent ? o : sent.op === "delete" ? set : { ...o, value: now })) : [...ops, set];
+}
 function commit(w, actor, verb, args, build) {
   CTX.mintW = w;
   const sent = clone(args);
   const st = w.state();
   const ctx = { st, actor, w, notes: [], refs: new Set() };
-  const ops = verb === "fork-copy" ? build(ctx) : stampModelHash(ctx, stampMedia(ctx, stampResetHomes(ctx, stampHomes(ctx, stampShapes(ctx, dropImportedShadows(ctx, build(ctx), verb))))));
+  const ops = verb === "fork-copy" ? build(ctx) : stampModelHash(ctx, stampMedia(ctx, stampResetHomes(ctx, stampHomes(ctx, stampShapes(ctx, carryOldSkyLook(ctx, dropImportedShadows(ctx, build(ctx), verb), verb))))));
   if (ops.some((o) => o.op === "delete" && o.comp === undefined)) { const after = scratch(st, ops); const gone = new Set(ops.filter((o) => o.op === "delete" && o.comp === undefined && !after.entities[o.id]).map((o) => o.id));
     if (gone.size) ops.push(...clearRefsTo({ ...ctx, st: after }, gone)); }
   const plan = admit(w, st, { actor, cap: ctx.cap, restores: ctx.restores }, ops); ctx.notes.push(...plan.notes);

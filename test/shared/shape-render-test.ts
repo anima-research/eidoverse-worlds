@@ -370,6 +370,21 @@ await tryRow('EN', async () => {
   const om = Wo.call('set', { id: '@world', component: 'sky', value: { ambient: 0.5 }, merge: true }), afterM = { ...sk() };
   check('EN5 a sky stored with the old exposure and fog: a weather change and a merge onto it are taken, and the old fields go (not carried into the new value)',
     ow.ok && afterW.weather === 'rain' && !('exposure' in afterW) && !('fog' in afterW) && om.ok && afterM.ambient === 0.5 && afterM.clouds === 'stratus' && !('exposure' in afterM) && !('fog' in afterM), [ow.refused, afterW, om.refused, afterM]);
+  // …and with a look of their own (production's liminal-thoughts: exposure 1, fog 0.444) that look moves to environment in the same
+  // change, whoever writes the sky; a value environment sets stays, one sent in the same batch too (undo, and a script's write: authority-check SK1)
+  { const fog = 0.007992, out: Record<string, unknown> = {}, note: unknown[] = [];
+    const run = (name: string, act: (W: any) => any, env?: object, old: object = { exposure: 1, fog: 0.444 }) => { const w = scratchWorld(`w2r-environment-carry-${name}`); w.call('sky', { hours: 9 });
+      w.call(env ? 'set' : 'delete', { id: '@world', component: 'environment', ...(env ? { value: env } : {}) }); Object.assign(w.state().entities['@world'].c.sky, old);
+      const r = act(w), c = w.state().entities['@world'].c; if (!r.ok) note.push([name, r.refused]); out[name] = r.ok && !('fog' in (c.sky ?? {})) ? c.environment ?? null : 'refused, or the sky kept it'; return w; };
+    const rain = (w: any) => w.call('weather', { weather: 'rain' });
+    run('weather', rain); run('merge', (w) => w.call('set', { id: '@world', component: 'sky', value: { ambient: 0.5 }, merge: true })); run('sky', (w) => w.call('sky', { hours: 15 })); run('delete', (w) => w.call('delete', { id: '@world', component: 'sky' }));
+    run('exposure', rain, undefined, { exposure: 1.4, fog: 1 }); run('defaults', rain, undefined, { exposure: 1, fog: 1 });
+    run('explicit', rain, { fogDensity: 0.03, tonemapMode: 'agx' }); run('partial', rain, { tonemapMode: 'agx' });
+    const batch = (value: object) => (w: any) => w.call('batch', { requests: [{ verb: 'sky', args: { hours: 15 } }, { verb: 'set', args: { id: '@world', component: 'environment', value, merge: true } }] });
+    run('batch', batch({ tonemapExposure: 1.2 })); run('batchFog', batch({ fogDensity: 0.05 }));
+    check('EN5b a write that drops a stored sky\'s old fog 0.444 or exposure 1.4 moves it to environment (a weather change, a merge, a whole sky, a delete, a batch); 1 and 1 write nothing; a fog environment sets, before or in the same batch, wins',
+      same(out, { weather: { fogDensity: fog }, merge: { fogDensity: fog }, sky: { fogDensity: fog }, delete: { fogDensity: fog }, exposure: { tonemapExposure: 1.4 }, defaults: null,
+        explicit: { fogDensity: 0.03, tonemapMode: 'agx' }, partial: { tonemapMode: 'agx', fogDensity: fog }, batch: { tonemapExposure: 1.2, fogDensity: fog }, batchFog: { fogDensity: 0.05 } }), [out, note]); }
   check('EN6 the client reads it: sky.js applies the environment (exposure, fog density, the ambient mix), not sky.exposure or sky.fog',
     /e\.tonemapExposure \?\? 1/.test(read('client/lib/sky/sky.js')) && /e\.fogDensity \?\? (0\.018|REST\.fog)/.test(read('client/lib/sky/sky.js')) && !/a\.exposure|a\.fog\b/.test(read('client/lib/sky/sky.js')), '');
   // tonemapMode (Godot's tonemap_mode; the lab's sky.tonemap re-homed, 12-08): one of five of three's curves, like any enum.

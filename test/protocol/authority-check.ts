@@ -666,6 +666,20 @@ if (runs("LK2")) { let now = clock.t + 7350; const dir = root + "cone/", K = LAB
     "LK2 a spot stored with its inner past its cone (before the rule) takes a colour merge and an undo after delete; a write that changes its cone is judged and refused with why",
     { tint: tint.refused ?? tint.ok, wider: wider.refused ?? wider.ok, del: del.refused ?? del.ok, undo: undo.refused ?? undo.ok }); }
 
+// ---- SK: a hosted world's old sky, as its log holds it (liminal-thoughts, 12-21): a write that drops exposure and fog moves them to
+// environment (writes.js carryOldSkyLook); undo puts the sky back without them, and the look never moves
+if (runs("SK1")) { let now = clock.t + 7400; const dir = root + "oldsky/", K = LABKIND; let w = openLive(dir, "oldsky", { kindOf: K, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
+  call("ann", "create-world", { title: "oldsky" }); call("ann", "delete", { id: "@world", component: "environment" });
+  now += 100; w.append({ kind: "change", actor: "system", cause: w.entries.length - 1, ts: now, op: "set", body: { id: "@world", comp: "sky", value: { hours: 9, rate: 0, clouds: "cumulus", azimuth: Math.PI, ambient: 1, exposure: 1, fog: 0.444, ts: now }, salt: "00".repeat(16) } }, CHANGE);
+  w = openLive(dir, "oldsky", { kindOf: K, now: () => now });
+  const C = () => w.state().entities["@world"].c, looks = () => viewState(w.state()).environment?.fogDensity;
+  const f0 = looks(), rain = call("ann", "weather", { weather: "rain" }), f1 = looks(), held = [C().environment, C().sky.fog];
+  const undo = call("ann", "undo", {}), f2 = looks(), back = [C().environment, C().sky.fog], redo = call("ann", "undo", { act: undo.act }), f3 = looks();
+  ok(rain.ok && undo.ok && redo.ok && [f0, f1, f2, f3].every((f) => f === 0.007992) && JSON.stringify(held) === '[{"fogDensity":0.007992},null]' && JSON.stringify(back) === JSON.stringify(held),
+    "SK1 a sky stored with exposure 1 and fog 0.444 looks 0.007992 before a weather change, after it (environment holds it, the sky doesn't), after its undo (taken, not refused for the old fields) and after the redo",
+    { fogs: [f0, f1, f2, f3], held, back, rain: rain.refused ?? rain.notes, undo: undo.refused ?? undo.notes, redo: redo.refused ?? redo.notes }); }
+
 // ---- E-169: a set reaction targeting component "reactions" never recurses infinitely (RangeError) ----
 if (runs("EV2")) { let now = clock.t + 7200; const w = openLive(root + "react-rec/", "react-rec", { kindOf: LABKIND, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
