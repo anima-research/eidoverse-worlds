@@ -321,10 +321,18 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   inA.at(60, 0); inB.at(61, 0); out.at(80, 0);
   const boothState = await tryUntil("InA receives debounced booth speech-state", () => inA.since(kaSt).find((m) => m.type === "speech-state" && m.zone?.id === boothId), { ms: 2000, step: 30 });
   const studyState = await tryUntil("Out receives debounced study speech-state", () => out.since(koSt).find((m) => m.type === "speech-state" && m.zone?.id === studyId), { ms: 2000, step: 30 });
-  ok(!!boothState && boothState.zone?.private === true && /read all chat here \(owners by default\)/i.test(boothState.zone?.notice ?? "")
+  const kaModOff = inA.msgs.length;
+  await ann.req("set", { id: "@world", component: "role-defs", value: { moderator: { can: { readChat: false } } } });
+  const boothOwnersOnly = await tryUntil("InA receives updated booth notice after role-defs removes moderator readChat", () => inA.since(kaModOff).find((m) => m.type === "speech-state" && m.zone?.id === boothId && /read all chat here \(owners, and anyone else the owners have given it to\)/i.test(m.zone?.notice ?? "")), { ms: 2000, step: 30 });
+  const kaModOn = inA.msgs.length;
+  await ann.req("set", { id: "@world", component: "role-defs", value: { moderator: { can: { readChat: true } } } });
+  const boothModBack = await tryUntil("InA receives updated booth notice after role-defs restores moderator readChat", () => inA.since(kaModOn).find((m) => m.type === "speech-state" && m.zone?.id === boothId && /read all chat here \(owners, moderators, and anyone else the owners have given it to\)/i.test(m.zone?.notice ?? "")), { ms: 2000, step: 30 });
+  ok(!!boothState && boothState.zone?.private === true && /read all chat here \(owners, moderators, and anyone else the owners have given it to\)/i.test(boothState.zone?.notice ?? "")
+    && !!boothOwnersOnly && /^Confessional changed:.*read all chat here \(owners, and anyone else the owners have given it to\)/i.test(boothOwnersOnly.zone?.notice ?? "")
+    && !!boothModBack && /^Confessional changed:.*read all chat here \(owners, moderators, and anyone else the owners have given it to\)/i.test(boothModBack.zone?.notice ?? "")
     && !!studyState && studyState.zone?.private === false && /Voice is quieter outside.*text still reaches/i.test(studyState.zone?.notice ?? ""),
-    "SP2 speech-state gives honest readChat-holder notice for inOut===0 (S5) and attenuated text-range notice for 0<inOut<1 (PE)",
-    { boothR, boothState, studyState });
+    "SP2 speech-state gives honest live readChat-role notice for inOut===0 (S5) including role-defs edits, and attenuated text-range notice for 0<inOut<1 (PE)",
+    { boothR, boothState, boothOwnersOnly, boothModBack, studyState });
 
   out.at(63, 0); await Promise.all([inA.req("help"), inB.req("help"), out.req("help")]);
   const kb2 = inB.msgs.length, ko2 = out.msgs.length, ks2 = spec.msgs.length;
@@ -355,7 +363,7 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await pause("confirm PB wrapper does not dissolve booth", 150);
   const outGotWrapped = out.since(koPb).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "still-isolated-under-wrapper"));
   const inALastSt = [...inA.msgs].reverse().find((m) => m.type === "speech-state");
-  ok(wrapR.ok && !outGotWrapped && inALastSt?.zone?.private === true && /read all chat here \(owners by default\)/i.test(inALastSt?.zone?.notice ?? ""),
+  ok(wrapR.ok && !outGotWrapped && inALastSt?.zone?.private === true && /read all chat here \(owners, moderators, and anyone else the owners have given it to\)/i.test(inALastSt?.zone?.notice ?? ""),
     "SP2d PB higher-priority enclosing volume authored by builder cannot dissolve an inOut===0 booth or spoof its privacy state",
     { wrapR: wrapR.ok, outGotWrapped, inALastSt });
   await out.req("delete", { id: wrapId });
