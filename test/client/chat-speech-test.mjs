@@ -3,7 +3,7 @@
 import { mentionRx, mentionPattern } from '../../client/lib/ui/mention-rx.js';
 import { mentionRegexFor } from '../../mcpl/mention.ts';
 import { spokenForm, ttsChunks } from '../../client/lib/audio/tts-chunk.js';
-import { speechGain, audioVolumeNotice, stepSpeechNotice, clampEarmuffs, speechConfigOf } from '../../shared/speech.js';
+import { speechGain, audioVolumeNotice, readChatRolesOf, stepSpeechNotice, clampEarmuffs, speechConfigOf } from '../../shared/speech.js';
 import { SpeechGate, PRIVACY_LOST_GRACE_MS } from '../../server/speech-gate.ts';
 import { makeReplica } from '../../shared/protocol/replica.js';
 import { DIALECT, VERSION } from '../../shared/protocol/fold.js';
@@ -136,24 +136,34 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
     inToIn.audible && !inToOut.audible && !outToIn.audible && !specAtCenter.audible,
     JSON.stringify({ inToIn, inToOut, outToIn, specAtCenter }));
 
-  // PS4: honest privacy disclosure strictly when inOut === 0
+  // PS4: honest privacy disclosure strictly when inOut === 0 (default + dynamic readChat roles + personal hedge + default-role.can)
   const quietRoom = makeBoxVol('quiet', [10, 0, 0], [4, 4, 4], { label: 'Study', inOut: 0.3, outIn: 0 });
   const nBooth = audioVolumeNotice(booth);
+  const nBoothOwners = audioVolumeNotice(booth, proxCfg, null, true, readChatRolesOf({ entities: { '@world': { c: {} } } }));
+  const nBoothMods = audioVolumeNotice(booth, proxCfg, null, true, readChatRolesOf({ entities: { '@world': { c: { 'role-defs': { moderator: { can: { readChat: true } } } } } } }));
+  const nBoothCustom = audioVolumeNotice(booth, proxCfg, null, false, readChatRolesOf({ entities: { '@world': { c: { 'role-defs': { moderator: { can: { readChat: true } }, steward: { name: 'Steward', rank: 150, can: { readChat: true } } } } } } }));
+  const nBoothDefaultCan = audioVolumeNotice(booth, proxCfg, null, true, readChatRolesOf({ entities: { '@world': { c: { 'default-role': { role: 'builder', can: { readChat: true } }, 'role-defs': { moderator: { can: { readChat: true } } } } } } }));
+  const nBoothBasic = audioVolumeNotice(booth, proxCfg, null, true, readChatRolesOf({ entities: { '@world': { c: { 'role-defs': { basic: { can: { readChat: true } } } } } } }));
   const nQuiet = audioVolumeNotice(quietRoom, proxCfg);
   const nQuietLegacy = audioVolumeNotice(quietRoom, legacyCfg);
   const nWide = audioVolumeNotice(makeBoxVol('w', [0, 0, 0], [4, 4, 4], { label: 'Stage', inOut: 1, outIn: 1, radius: 100 }), proxCfg);
   const nWideEdited = audioVolumeNotice(makeBoxVol('w', [0, 0, 0], [4, 4, 4], { label: 'Stage', inOut: 1, outIn: 1, radius: 100 }), proxCfg, null, false);
   const nNarrow = audioVolumeNotice(makeBoxVol('n', [0, 0, 0], [4, 4, 4], { label: 'Nook', inOut: 1, outIn: 1, radius: 6 }), proxCfg);
   const nOneWayBooth = audioVolumeNotice(makeBoxVol('ow', [0, 0, 0], [4, 4, 4], { label: 'Glass', inOut: 0, outIn: 1 }), proxCfg);
-  check('PS4 audioVolumeNotice discloses readChat holders (S5), non-outBlocked booth wording, attenuated text range (PE), and reach widening/narrowing + stationary edit wording (M1)',
-    typeof nBooth === 'string' && /read all chat here \(owners by default\)/i.test(nBooth) && /and you can't hear them/.test(nBooth) && /Booth/.test(nBooth)
-    && typeof nOneWayBooth === 'string' && /People outside can't hear or read you here\. People allowed to read all chat here \(owners by default\) can read it\./.test(nOneWayBooth) && !/and you can't hear them/.test(nOneWayBooth)
+  check('PS4 audioVolumeNotice discloses readChat holders (S5: default + live world roles + default-role.can + personal hedge), non-outBlocked booth wording, attenuated text range (PE), and reach widening/narrowing + stationary edit wording (M1)',
+    typeof nBooth === 'string' && /read all chat here \(owners by default, and anyone else the owners have given it to\)/i.test(nBooth) && /and you can't hear them/.test(nBooth) && /Booth/.test(nBooth)
+    && /read all chat here \(owners, and anyone else the owners have given it to\)/i.test(nBoothOwners)
+    && /read all chat here \(owners, moderators, and anyone else the owners have given it to\)/i.test(nBoothMods)
+    && /^Booth changed:.*read all chat here \(owners, moderators, Steward, and anyone else the owners have given it to\)/i.test(nBoothCustom)
+    && /read all chat here \(owners, moderators, everyone with an account, and anyone else the owners have given it to\)/i.test(nBoothDefaultCan)
+    && /read all chat here \(owners, basic members, and anyone else the owners have given it to\)/i.test(nBoothBasic)
+    && typeof nOneWayBooth === 'string' && /People outside can't hear or read you here\. People allowed to read all chat here \(owners by default, and anyone else the owners have given it to\) can read it\./.test(nOneWayBooth) && !/and you can't hear them/.test(nOneWayBooth)
     && typeof nQuiet === 'string' && /Voice is quieter outside/.test(nQuiet) && /20 m/.test(nQuiet)
     && typeof nQuietLegacy === 'string' && /whole world/.test(nQuietLegacy)
     && typeof nWide === 'string' && /^Entered Stage\..*carry 100 m here/i.test(nWide)
     && typeof nWideEdited === 'string' && /^Stage changed:.*carry 100 m here/i.test(nWideEdited)
     && typeof nNarrow === 'string' && /only heard within 6 m here/i.test(nNarrow),
-    JSON.stringify({ nBooth, nOneWayBooth, nQuiet, nQuietLegacy, nWide, nWideEdited, nNarrow }));
+    JSON.stringify({ nBooth, nBoothOwners, nBoothMods, nBoothCustom, nBoothDefaultCan, nBoothBasic, nOneWayBooth, nQuiet, nQuietLegacy, nWide, nWideEdited, nNarrow }));
 
   // PS4c (SHOULD #4): shared stepSpeechNotice replay (used by both client/lib/net.js and mcpl/agent.ts)
   // Verifies top-level notice WITHOUT privacyLost prints the reach line and clears lastZone (never "Left Quiet.").
@@ -180,7 +190,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   const legacyBooth = speechGain(legacyCfg, [booth], [0, 0, 0], [5, 0, 0]);
   const paSpecProx = speechGain(proxCfg, [], [0, 0, 0], [0, 0, 0], { bodilessListener: true });
   check('PS4b higher-priority enclosing volume never dissolves inner inOut===0 booth (PB); legacy world booth still blocks outside; prox spectator hears nothing (PA)',
-    !pbOut.audible && pbIn.audible && typeof pbNotice === 'string' && /read all chat here \(owners by default\)/i.test(pbNotice)
+    !pbOut.audible && pbIn.audible && typeof pbNotice === 'string' && /read all chat here \(owners by default, and anyone else the owners have given it to\)/i.test(pbNotice)
     && !legacyBooth.audible && !paSpecProx.audible,
     JSON.stringify({ pbOut, pbIn, pbNotice, legacyBooth, paSpecProx }));
 
@@ -952,6 +962,37 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
       && heldFloodedAtHoldRm && worldScriptFloodedAtOrigin,
       JSON.stringify({ heldSilentAtPickup, heldHearsHolder, childSilentAtPickup, childFollowsTurn,
         thrownSilentAtLog, thrownHearsFlight, spkPosHeld, heldFloodedAtHoldRm, worldScriptFloodedAtOrigin }));
+  }
+
+  // PS11d (#573 I.M. R1): stepping into an overlapping outIn===0 volume inside an inOut===0, outIn===1 booth refreshes zone.notice
+  {
+    const walker = mkCli('Walk', 'u-walk', [0, 0, 0]);
+    let seq = 1;
+    const ents = {
+      '@world': { c: { speech: { proximity: true, near: 3, radius: 20 }, 'role-defs': { moderator: { can: { readChat: true } } } } },
+      glass: volEnt([0, 0, 0], [10, 4, 10], { label: 'Glass', inOut: 0, outIn: 1 }),
+      quiet: volEnt([3, 0, 0], [4, 4, 4], { label: 'Quiet', inOut: 1, outIn: 0 }),
+    };
+    const w = {
+      name: 'ps11d', clients: new Set([walker]), isAdmin: () => false, broadcast: () => {},
+      log: { get seq() { return seq; }, may: () => false, live: { state: () => ({ entities: ents }) } },
+    };
+    const sg = new SpeechGate(w);
+    sg.syncStates(1000, false);
+    const n1 = walker.sent.at(-1)?.zone?.notice ?? '';
+    walker.lastPose = { p: [3, 0, 0], yaw: 0 };
+    sg.onPoseMoved(walker);
+    const n2 = walker.sent.at(-1)?.zone?.notice ?? '';
+    // Unrelated movement inside the same overlap must not revert "Glass changed:" back to "Entered Glass."
+    walker.lastPose = { p: [3.2, 0, 0], yaw: 0 };
+    sg.onPoseMoved(walker);
+    const n3 = walker.sent.at(-1)?.zone?.notice ?? '';
+    sg.dispose();
+    check('PS11d stepping into an overlapping outIn===0 volume inside a one-way booth updates zone.notice without reverting on the next move',
+      /^Entered Glass\./.test(n1) && !/and you can't hear them/.test(n1)
+      && /^Glass changed:.*and you can't hear them/.test(n2)
+      && n3 === n2,
+      JSON.stringify({ n1, n2, n3 }));
   }
 }
 

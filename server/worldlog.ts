@@ -599,6 +599,10 @@ export function resetWorld(log: WorldLog): string {
     const keep: [string, Any][] = Object.entries<Any>(wc).filter(([k, v]) => (k === "access" || k === "default-role" || k === "role-defs"
       || (k.startsWith("roles:") && !isOwner(v))) && !(Number.isSafeInteger(v?.until) && v.until <= now));
     keep.sort(([a], [b]) => (a === "role-defs" ? -1 : b === "role-defs" ? 1 : 0));
+    if (!Object.hasOwn(wc, "role-defs")) {
+      const rd = authorityRequest(w, owners[0], "delete", { id: "@world", component: "role-defs" });
+      if (!rd.ok) throw new Error(`clearing starter role-defs through the reset refused: ${rd.refused?.reason}`);
+    }
     for (const [k, v] of keep) { const r = authorityRequest(w, owners[0], "set", { id: "@world", component: k, value: v });
       if (!r.ok) throw new Error(`keeping ${k} through the reset refused: ${r.refused?.reason}`); }
   } catch (e) { fs.rmSync(fresh, { recursive: true, force: true }); throw e; }

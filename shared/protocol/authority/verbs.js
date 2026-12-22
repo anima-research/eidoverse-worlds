@@ -43,6 +43,7 @@ const FOUNDING_VERBS = {
     const ops = [setOp("@world", "about", { name: a.title ?? w.name, text: a.text ?? "" }), setOp("@world", "bounds", { min: [-1024, -50, -1024], max: [1024, 1024, 1024] }),
       setOp("@world", `roles:${actor}`, { role: "owner" }),
       setOp("@world", "default-role", { role: "builder" }),
+      setOp("@world", "role-defs", { moderator: { can: { readChat: true } } }),
       setOp("@world", "speech", { proximity: true, near: 3, radius: 20 })];
     for (const op of ops) valueCheck(emptyState(), op, { now: w.now() });
     w.append({ kind: "genesis", actor: "system", body: { dialect: DIALECT, v: VERSION, nonce: nonce16(w), owners: [a.ownerKey ? [a.ownerKey] : [], [cu.operator()]], sequencer: cu.sequencer(),
