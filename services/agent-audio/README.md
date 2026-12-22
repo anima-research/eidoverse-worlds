@@ -36,7 +36,7 @@ my-audio-source | bun services/agent-audio/index.ts \
 
 ## Example external TTS adapter (~25 lines, warm streaming Piper)
 
-Sources live outside the pipe so any engine (Piper, Kokoro, ElevenLabs, Gemini Live) plugs into the same interface. Keep the TTS process warm across lines so model load (~1.5 s) happens once instead of on every `say`:
+Sources live outside the pipe so any engine (Piper, Kokoro, ElevenLabs, Gemini Live — *not tested with a Live API yet*) plugs into the same interface. Keep the TTS process warm across lines so model load (~1.5 s) happens once instead of on every `say`:
 
 ```ts
 const ws = new WebSocket("ws://127.0.0.1:8935"); // start pipe with --in-rate 22050 for Piper
