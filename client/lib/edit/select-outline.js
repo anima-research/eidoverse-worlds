@@ -56,9 +56,7 @@ function hullMatFor() {
     const dist = cameraPosition.sub(positionWorld).length();
     const w = dist.mul(0.005).clamp(0.0025, 0.08);
     const invS = modelScale.abs().max(1e-4);
-    const nWorld = normalLocal.div(invS);
-    const nLen = nWorld.length().max(1e-6);
-    m.positionNode = positionLocal.add(nWorld.div(nLen).div(invS).mul(w));
+    m.positionNode = positionLocal.add(normalLocal.normalize().div(invS).mul(w));
   }
   m.name = 'select-outline-hull';
   hullMat = m;
