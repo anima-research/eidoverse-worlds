@@ -103,11 +103,12 @@ export class AgentReach {
     if (t?.space === name && Array.isArray(t.p)) return reachHitClass([0, 0, 0], t.p.map((v: number) => v / scale), targetBounds ?? null, spaceM / scale);
     return null;
   }
-  private async reachRefusalFor(limb: string, holders: { name: string; actor: string; cls: string; d?: number }[], since: number, point?: string, targetContacts?: Record<string, any> | null) {
-    // Fresh refusals (ts >= since) match on (target actor, limb) with no client-side class check.
-    // Cached cooldown replays (ts < since) compare canonical point names on named reaches (never falling back to
+  private async reachRefusalFor(limb: string, holders: { name: string; actor: string; cls: string; d?: number }[], sinceSeq: number, since: number, point?: string, targetContacts?: Record<string, any> | null) {
+    // Fresh refusals (seq > sinceSeq, or ts >= since for synthetic test entries without seq) match on (target actor, limb) with no client-side class check.
+    // Cached cooldown replays match canonical point names on named reaches (never falling back to
     // class, so a prior refusal on chest_front can't shadow an allowed reach to hip_l), match by class on direct
     // coordinate body hits, and for `near` only match reaches at or closer than the refused distance.
+    const isFresh = (x: { ts: number; seq?: number }) => (typeof x.seq === "number" ? x.seq > sinceSeq : x.ts >= since);
     const holderOf = (x: { to: string }) => holders.find((h) => h.actor === x.to);
     const canon = point ? (canonicalPoint(point, targetContacts ?? undefined) ?? point) : undefined;
     const cachedHolderOf = (x: { to: string; cls: string; point?: string; d?: number }) =>
@@ -118,7 +119,7 @@ export class AgentReach {
     if (this.a.joined && !this.a.closed) {
       if ((this.a as any).ws) {
         await this.a.syncPoseFence();
-        const r = this.a.reachRefusals.find((x) => x.ts >= since && (x.limb ?? limb) === limb && holderOf(x));
+        const r = this.a.reachRefusals.find((x) => isFresh(x) && (x.limb ?? limb) === limb && holderOf(x));
         if (r) {
           const h = holderOf(r)!;
           if (r.cls === "near" && typeof h.d === "number") (r as any).d = Math.min((r as any).d ?? Infinity, h.d);
@@ -126,7 +127,7 @@ export class AgentReach {
         }
       } else {
         for (let i = 0; i < 16 && this.a.joined && !this.a.closed; i++) {
-          const r = this.a.reachRefusals.find((x) => x.ts >= since && (x.limb ?? limb) === limb && holderOf(x));
+          const r = this.a.reachRefusals.find((x) => isFresh(x) && (x.limb ?? limb) === limb && holderOf(x));
           if (r) {
             const h = holderOf(r)!;
             if (r.cls === "near" && typeof h.d === "number") (r as any).d = Math.min((r as any).d ?? Infinity, h.d);
@@ -240,6 +241,7 @@ export class AgentReach {
     }
     const entry: { t: any; palm?: false; reached?: true } = { t, ...(opts.palm === false ? { palm: false as const } : {}) };
     const since = Date.now();
+    const sinceSeq = this.a.reachRefusalSeq;
     this.a.reaches.set(limb, entry);
     if (this.a.joined) await this.refreshReachReading();
     const res = this.solveReachEntry(limb, entry);
@@ -251,7 +253,7 @@ export class AgentReach {
       const targetSpecs = t.who !== undefined && t.who !== this.a.name
         ? this.reachBodySync(this.a.people.get(t.who)?.avatar || DEFAULT_BODY)?.contactSpecs ?? null
         : null;
-      const refused = await this.reachRefusalFor(limb, holders, since, t.point, targetSpecs);
+      const refused = await this.reachRefusalFor(limb, holders, sinceSeq, since, t.point, targetSpecs);
       if (refused) {
         if (this.a.reaches.get(limb) === entry) this.a.reaches.delete(limb);
         const { r } = refused, ago = Math.round((Date.now() - r.ts) / 1000);

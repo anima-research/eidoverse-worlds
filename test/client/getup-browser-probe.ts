@@ -71,12 +71,14 @@ const page = `${BASE}/?name=lier&world=${WORLD}`;
 // slowly, so a fixed wait isn't a receipt)
 let sentFloor: number | null = null;
 let sentRoot: number | null = null;   // the root height a pose carrying that floor said
+let sentPose: [number, number, number] | null = null;
 let sentBare = 0;   // lying poses sent without a floor
 cws0.addEventListener('message', (ev) => {
   const m = JSON.parse(String(ev.data));
-  if (m.method !== 'Network.webSocketFrameSent' || !m.params.response.payloadData.includes('"ragdoll"')) return;
+  if (m.method !== 'Network.webSocketFrameSent' || !m.params.response.payloadData.includes('"pose"')) return;
   try {
     const p = JSON.parse(m.params.response.payloadData).pose;
+    if (Array.isArray(p?.p) && p.p.length === 3 && p.p.every(Number.isFinite)) sentPose = [p.p[0], p.p[1], p.p[2]];
     if (p?.clip === 'ragdoll') { if (Number.isFinite(p.floor)) { sentFloor = p.floor; sentRoot = p.p?.[1] ?? null; } else sentBare++; }
   } catch { /* not a pose */ }
 });
@@ -159,8 +161,12 @@ async function reloadThroughHold(label: string, floor: number) {
   return woke;
 }
 async function standAt(x: number, y: number, z: number) {
+  sentPose = null;
   await evalJson(`(async () => { const { myState } = await import('/lib/player/controller.js'); myState.pos.set(${x}, ${y}, ${z}); })()`);
   await simWait(0.5);                                    // the controller steps it onto the floor beneath
+  // wait for the presence socket to carry the settled standing pose so an immediate reload never reads the previous spot
+  await need(() => sentPose != null && Math.hypot(sentPose[0] - x, sentPose[2] - z) < 0.2 && Math.abs(sentPose[1] - y) < 0.2,
+    `presence carrying standing pose near (${x}, ${y.toFixed(2)}, ${z})`, 30_000);
 }
 /** The controller's step-up at a body's size (colliders.js resolveColliders: the mover's step, grown with the body). */
 const stepUp = (u: number) => capsule(u).step;

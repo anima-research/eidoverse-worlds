@@ -274,7 +274,7 @@ export class WorldAgent {
         text = `cleared your incoming ${which}${m.point ? ` (${m.point})` : ""}: released`; }
       else if (m.type === "reach-refused") {
         const to = String(m.to ?? ""), who = this.nameOfActor(to) ?? to, why = String(m.why ?? "their consent refused it");
-        this.reachRefusals.push({ to, cls: String(m.class ?? "touch"), why, ...(m.fix ? { fix: String(m.fix) } : {}), ...(typeof m.limb === "string" ? { limb: m.limb } : {}), ...(typeof m.point === "string" ? { point: m.point } : {}), ts });
+        this.reachRefusals.push({ to, cls: String(m.class ?? "touch"), why, ...(m.fix ? { fix: String(m.fix) } : {}), ...(typeof m.limb === "string" ? { limb: m.limb } : {}), ...(typeof m.point === "string" ? { point: m.point } : {}), ts, seq: ++this.reachRefusalSeq });
         if (this.reachRefusals.length > 20) this.reachRefusals.shift();
         const dropped = this.reaching.dropReachesAt(to, typeof m.limb === "string" ? m.limb : undefined);
         text = `your hand toward ${who}${m.point ? `'s ${m.point}` : ""} was not shown to anyone (consent class ${m.class}): ${to ? why.split(to).join(who) : why}.${m.fix ? ` ${String(m.fix).replace(/\.?$/, ".")}` : ""}${dropped.length ? ` Withdrawn: ${dropped.join(", ")}` : ""}`; }
@@ -2466,7 +2466,8 @@ export class WorldAgent {
     for (const op of ["allow", "block", "unlist"] as const) if (typeof args[op] === "string") this.consentWant.people.set(args[op] as string, op === "unlist" ? null : op);
   }
   actorIds = new Map<string, string>();
-  reachRefusals: { to: string; cls: string; why: string; fix?: string; limb?: string; point?: string; ts: number }[] = [];
+  reachRefusalSeq = 0;
+  reachRefusals: { to: string; cls: string; why: string; fix?: string; limb?: string; point?: string; ts: number; seq?: number }[] = [];
   nameOfActor(actor: string): string | null { for (const [n, a] of this.actorIds) if (a === actor) return n; return null; }
   /** A gesture's ops (shared/requests.js) as ONE request, sent after the previous one was answered or timed out (8 s;
    *  it may still land). Ops planned
