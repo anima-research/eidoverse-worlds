@@ -163,6 +163,15 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
   check("PG13 the gate keeps the evidence line under each FAIL / \u2717 (and not the next ok row or the tally)",
     kept.length === 4 && kept[1].includes('"ms":1400') && kept[3].includes("reading the log") && !kept.some((l) => /^ok|passed,/.test(l.trim())), kept); }
 
+{ const { failureLines } = await import("../gate/mutants.ts");
+  const buried = ["ok   P1 fine", "FAIL P2 early control red", '       {"saw":"stale"}', ...Array.from({ length: 25 }, (_, i) => `ok   P${i + 3} fine`), "[p] 26 passed, 1 failed"].join("\n");
+  const kept = failureLines(buried);
+  const crash = Array.from({ length: 18 }, (_, i) => `line ${i}`).join("\n");
+  const tail = failureLines(crash);
+  check("PG13b runMutants failureLines surfaces early FAIL rows + detail buried above the 12-line tail, and falls back to the 12-line tail on a crash with no FAIL line",
+    kept.length === 2 && kept[0] === "FAIL P2 early control red" && kept[1].includes('"stale"') && tail.length === 12 && tail[0] === "line 6" && tail[11] === "line 17",
+    { kept, tail }); }
+
 { const { setAside } = (await import("../gate/suites.ts")) as any;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg15-")), root = path.join(tmp, "checkout"), base = path.join(tmp, "residue");
   fs.mkdirSync(path.join(root, "client"), { recursive: true });
