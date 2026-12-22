@@ -33,7 +33,7 @@ import { worldFlightProvider, resolveFlight } from '../../../shared/flightcap.js
 import { FOLD_RELEASED, inspectBody } from '../../../shared/flightbody.js';
 import { applyOwnedWingFold } from '../../../shared/wingpresence.js';
 import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
-import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, steerAroundBodies, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
+import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from './groundstep.js';
@@ -601,16 +601,13 @@ export function updateMe(dt, me) {
     if (hint && hint !== lastClimbHint) flashHint(`${keyLabel('body:use')} — ${near.dir < 0 ? 'climb down' : 'climb up'} ${near.name}`);
     lastClimbHint = hint; }
   if (autoWalk) {
-    const a = autoWalk, dx = a.x - myState.pos.x, dz = a.z - myState.pos.z, d = Math.hypot(dx, dz), now = performance.now();
+    const a = autoWalk, now = performance.now();
     if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08 || buildingNow()) endAutoWalk('cancelled');
-    else if (a.until?.() || d < 0.12) endAutoWalk('arrived');
-    else if (now - a.t0 > a.ms) endAutoWalk('timeout');
-    else { if (d < a.best - 0.05) { a.best = d; a.bestAt = now; }
-      if (now - a.bestAt > 900) endAutoWalk('blocked');
-      else {
-        const [sx, sz] = steerAroundBodies([myState.pos.x, myState.pos.y, myState.pos.z], [dx / d, dz / d], occupiedHook(), { goalDist: d });
-        _autoV.set(sx, 0, sz).applyAxisAngle(UP, -camYaw); strafe = _autoV.x; fwd = -_autoV.z;
-      } }
+    else {
+      const step = autoWalkStep(a, [myState.pos.x, myState.pos.y, myState.pos.z], occupiedHook(), now);
+      if (step.done) endAutoWalk(step.done);
+      else { _autoV.set(step.dir[0], 0, step.dir[1]).applyAxisAngle(UP, -camYaw); strafe = _autoV.x; fwd = -_autoV.z; }
+    }
   }
   if (isFreeCam()) {
     if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08) {

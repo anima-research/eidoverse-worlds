@@ -135,7 +135,7 @@ for (const row of ROWS) {
     r.onto === "scaled" && r.y > 6.27 && r.y <= 6.28 + 1e-6, JSON.stringify(r));
 }
 {
-  const { BODY_AVOID_R } = await import("../../shared/spawn.js");
+  const { BODY_AVOID_R, autoWalkStep } = await import("../../shared/spawn.js");
   // Dynamic body avoidance in open space: route curves around a standing person at (0, 0, 0)
   C.clearColliders();
   const gOpen = makeNavGrid(probe);
@@ -217,6 +217,52 @@ for (const row of ROWS) {
   check("navgrid avoid: falls back when a body seals off the only doorway (never traps a walker)",
     "points" in rDoor && Math.hypot(rDoor.points.at(-1).x - 3, rDoor.points.at(-1).z) < 0.3,
     JSON.stringify(rDoor));
+
+  // Browser click-to-walk (autoWalkStep) through an occupied doorway: falls back to straight line after 250 ms stalled
+  // against a doorframe so a bystander can never body-block a doorway, while a solid wall still reports "blocked".
+  {
+    const simDoorWalk = (doorWidth: number, startZ: number, personX: number, personZ: number, solid = false) => {
+      const half = doorWidth / 2, bodyR = 0.2, wallHalfT = 0.15, speed = 2.6, dt = 1 / 60;
+      const clampWall = (x: number, z: number): [number, number] => {
+        const inWallZ = Math.abs(z) < wallHalfT + bodyR;
+        if (!inWallZ) return [x, z];
+        const inOpening = !solid && Math.abs(x) <= half - bodyR;
+        if (inOpening) return [x, z];
+        const dzOut = (wallHalfT + bodyR) - Math.abs(z);
+        if (!solid && Math.abs(x) < half) {
+          const dxIn = Math.abs(x) - (half - bodyR);
+          if (dxIn < dzOut) return [Math.sign(x || 1) * (half - bodyR), z];
+        }
+        return [x, Math.sign(z || -1) * (wallHalfT + bodyR)];
+      };
+      let x = 0, z = startZ;
+      const a: any = { x: 0, z: 2.5, t0: 0, ms: 10_000, best: Math.hypot(0 - x, 2.5 - z), bestAt: 0 };
+      const occupied = [[personX, 0, personZ]];
+      for (let step = 0; step < 600; step++) {
+        const now = step * dt * 1000;
+        const r = autoWalkStep(a, [x, 0, z], occupied, now);
+        if (r.done) return r.done;
+        [x, z] = clampWall(x + r.dir[0] * speed * dt, z + r.dir[1] * speed * dt);
+      }
+      return "timeout";
+    };
+    const door1m = simDoorWalk(1.0, -2.5, 0, 0);
+    const solidWall = simDoorWalk(1.0, -2.5, 0, 0, true);
+    let sweepTotal = 0, sweepBlocked = 0;
+    for (const w of [0.9, 1.0, 1.2, 1.4]) {
+      for (const sz of [-2.5, -1.6, -1.0]) {
+        for (const px of [-0.25, 0, 0.25]) {
+          for (const pz of [-0.3, 0, 0.3]) {
+            sweepTotal++;
+            if (simDoorWalk(w, sz, px, pz) !== "arrived") sweepBlocked++;
+          }
+        }
+      }
+    }
+    check("autoWalkStep: bystander in a 1 m doorway (and 0.9–1.4 m sweep) never blocks click-to-walk, while a solid wall still reports blocked",
+      door1m === "arrived" && solidWall === "blocked" && sweepBlocked === 0,
+      JSON.stringify({ door1m, solidWall, sweepTotal, sweepBlocked }));
+  }
 
   // findSeat with occupied bodies: skips an occupied single chair and picks a free lateral slot on a bench
   C.clearColliders();

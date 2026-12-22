@@ -180,6 +180,23 @@ export function steerAroundBodies(pos, dirXZ, occupied = [], { radius = BODY_AVO
   return nlen > 1e-6 ? [nx / nlen, nz / nlen] : [fx, fz];
 }
 
+/** One tick of browser click-to-walk steering with doorway fallback: routes around bodies via steerAroundBodies,
+ *  but if the walk makes no >= 5 cm progress toward the goal for 250 ms, disables steering (`a.straight = true`)
+ *  for the rest of the walk so a bystander in a doorway can never push the walker into a jamb and block it.
+ *  Returns `{ done: "arrived" | "timeout" | "blocked" }` or `{ dir: [sx, sz] }`. */
+export function autoWalkStep(a, pos, occupied, now) {
+  const dx = a.x - pos[0], dz = a.z - pos[2], d = Math.hypot(dx, dz);
+  if (a.until?.() || d < 0.12) return { done: "arrived" };
+  if (now - a.t0 > a.ms) return { done: "timeout" };
+  if (d < a.best - 0.05) { a.best = d; a.bestAt = now; }
+  if (now - a.bestAt > 250 && !a.straight) { a.straight = true; a.bestAt = now; }
+  if (now - a.bestAt > 900) return { done: "blocked" };
+  const dir = a.straight
+    ? [dx / d, dz / d]
+    : steerAroundBodies(pos, [dx / d, dz / d], occupied, { goalDist: d });
+  return { dir };
+}
+
 export const outsideWorld = (B, p) => p[0] < B.min[0] || p[0] > B.max[0] || p[2] < B.min[2] || p[2] > B.max[2] || p[1] > B.max[1];
 
 /** Is `p` within an arrival place's radius (any of them)? True when the world declares none. */
