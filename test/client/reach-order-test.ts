@@ -1,6 +1,6 @@
 import {THREE,frameBody,rigNamed,frame} from '../fixtures/reach-frame-fixture.ts';
 import {tryUntil} from '../gate/wait.ts';
-const {initReachNet,setMyReach,clearMyReach,myReachBag,applyRemoteReach}=await import('../../client/lib/player/reachnet.js');
+const {initReachNet,setMyReach,clearMyReach,myReachBag,applyRemoteReach,reachToward,noteReachRefused,reachRefusedFor,clearReachRefused}=await import('../../client/lib/player/reachnet.js');
 let current:any=null;const messages:string[]=[];
 const dispatch=await(await import('../fixtures/reach-command-fixture.ts')).commandsFor(()=>current,messages);
 let fail=0;function check(n:string,v:boolean){console.log(v?'PASS':'FAIL',n);if(!v)fail++;}
@@ -149,5 +149,35 @@ for(const order of ['left-first','right-first'])for(const warmed of [false,true]
  dispatch('anim','wave');
  check('non-humanoid body with only locomotion clips says it has no gesture animations on /anim',
   messages.slice(m4).some(m=>/no gesture animations/i.test(m)));
+
+ // Deferred refusal clear (#555): refused at t=0, allowed & retried 5s later (inside 16s throttle window) keeps refusal until window ends, then clears + logs if still held; fresh refusal/drop keeps refusal intact.
+ const cloud2=makeNonHumanoid({mitten_r:{mode:'ik',nodes:['E','F']}});
+ cloud2.reachStatus=()=>({mitten_r:{gap:0.005,weight:1,bound:[]}});
+ const chatLog:string[]=[];
+ let fakeNow=1000;
+ const pending:{at:number;fn:()=>void}[]=[];
+ const fakeSched=(fn:()=>void,ms:number)=>{pending.push({at:fakeNow+ms,fn});};
+ const advanceTo=(t:number)=>{fakeNow=t;for(let i=0;i<pending.length;){if(pending[i].at<=fakeNow){const job=pending.splice(i,1)[0];job.fn();}else i++;}};
+ clearReachRefused();
+ noteReachRefused('sunny','touch',fakeNow);
+ fakeNow+=5000;
+ reachToward('mitten_r','sunny','cloud_top',(_s:string,m:string)=>chatLog.push(m),{now:()=>fakeNow,schedule:fakeSched});
+ advanceTo(fakeNow+600);
+ const heldDuringWindow=!!reachRefusedFor('sunny')&&!chatLog.some(m=>m.includes('reaches sunny'))&&pending.length===1;
+ advanceTo(1000+16050);
+ const clearedAfterWindow=!reachRefusedFor('sunny')&&chatLog.some(m=>m.includes("your mitten_r reaches sunny's cloud_top"));
+ // Control: if the reach is dropped by a fresh refusal before the window ends, refusal stays and no false success is logged.
+ const cBefore=chatLog.length;
+ noteReachRefused('sunny','touch',fakeNow);
+ fakeNow+=5000;
+ reachToward('mitten_r','sunny','cloud_top',(_s:string,m:string)=>chatLog.push(m),{now:()=>fakeNow,schedule:fakeSched});
+ advanceTo(fakeNow+600);
+ clearMyReach('mitten_r');
+ noteReachRefused('sunny','touch',fakeNow);
+ advanceTo(fakeNow+20000);
+ const stayedRefused=!!reachRefusedFor('sunny')&&!chatLog.slice(cBefore).some(m=>m.includes('reaches sunny'));
+ clearReachRefused();
+ check('reachToward retries refusal-clear after 16s throttle window when still held (refused -> allowed 5s later), and stays refused if dropped',
+  heldDuringWindow&&clearedAfterWindow&&stayedRefused);
 }
 console.log(fail?`${fail} failed`:'all passed');process.exit(fail?1:0);

@@ -88,8 +88,8 @@ let myBag = null;
 const refusedTouch = new Map();
 
 /** Record a server-pushed refusal/revocation for `who` (client-local observation only; never leaks gate vs block). */
-export function noteReachRefused(who, cls = 'touch') {
-  if (who) refusedTouch.set(who, { cls, at: Date.now() });
+export function noteReachRefused(who, cls = 'touch', at = Date.now()) {
+  if (who) refusedTouch.set(who, { cls, at });
 }
 export function clearReachRefused(who = null) {
   if (who) refusedTouch.delete(who);
@@ -136,7 +136,7 @@ export function myReachesAt(targetId) {
 const REFUSE_CLEAR_AFTER_MS = 16000;
 
 /** Shared execution path for `/touch` and the right-click person menu: starts reaching and reports gap feedback. */
-export function reachToward(limb, who, point, logChatFn = null) {
+export function reachToward(limb, who, point, logChatFn = null, opts = null) {
   const err = setMyReach(limb, { who, point });
   if (err) { logChatFn?.('*', err); return err; }
   const entry = myBag?.[limb];
@@ -144,11 +144,16 @@ export function reachToward(limb, who, point, logChatFn = null) {
   const whose = who === myId ? 'your own' : `${who}'s`;
   const lw = limbLabel(limb);
   logChatFn?.('*', `you reach for ${whose} ${point} (${lw})…`);
-  setTimeout(() => {
+  const nowFn = opts?.now ?? Date.now;
+  const sched = opts?.schedule ?? setTimeout;
+  const check = () => {
     if (!entry || myBag?.[limb] !== entry) return;
     const prevRef = refusedTouch.get(who);
-    if (prevRef && Date.now() - prevRef.at < REFUSE_CLEAR_AFTER_MS) return;
-    if (prevRef) clearReachRefused(who);
+    if (prevRef) {
+      const wait = REFUSE_CLEAR_AFTER_MS - (nowFn() - prevRef.at);
+      if (wait > 0) { sched(check, wait + 50); return; }
+      clearReachRefused(who);
+    }
     const s = hooks.me()?.reachStatus?.()?.[limb];
     if (!s || !Number.isFinite(s.gap)) return;
     if (s.gap <= TOUCH_GAP) {
@@ -156,7 +161,8 @@ export function reachToward(limb, who, point, logChatFn = null) {
     } else {
       logChatFn?.('*', `…${s.gap.toFixed(2)}m short${s.bound?.length ? ` (${s.bound.join(', ')})` : ''} — your ${lw} stays reaching; step closer and it will land`);
     }
-  }, 600);
+  };
+  sched(check, 600);
   return null;
 }
 
