@@ -853,6 +853,22 @@ console.log('\nwings:');
     check('...and repeated calls do not compound the factor',
       Math.abs(joint.settings.stiffness - 1.0 * LIMP_SPRINGS.stiffness) < 1e-9,
       `stiffness ${joint.settings.stiffness}`);
+
+    // A-31: disposing a limp, uncombed avatar restores springbone settings and hair rest before handing the VRM back
+    const restQ = joint._initialLocalRotation.clone();
+    self._releaseHair = (Avatar.prototype as any)._releaseHair;
+    self._combHair = (Avatar.prototype as any)._combHair;
+    self.__simHair = true;
+    joint.bone.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.7);
+    self._releaseHair({ adopt: true });   // leaves _initialLocalRotation tilted like a fallen body
+    const wasTilted = !joint._initialLocalRotation.equals(restQ);
+    self.root = new THREE.Object3D(); self.gaze = new THREE.Object3D();
+    self.plate = { dispose() {} }; self.mixer = { stopAllAction() {} }; self._composed = new Map();
+    (Avatar.prototype as any).dispose.call(self);
+    check('A-31 dispose() restores limp spring settings, hips center, and combed hair rest before releasing VRM',
+      wasTilted && joint.settings.stiffness === 1.0 && joint.settings.gravityPower === 0.02
+      && joint._center === hips && joint._initialLocalRotation.equals(restQ),
+      JSON.stringify({ wasTilted, s: joint.settings.stiffness, g: joint.settings.gravityPower, c: joint._center === hips, q: joint._initialLocalRotation.toArray() }));
   }
 
   // Letting go of a DRAGGED body disposes its doll mid-tumble. Adopting the
@@ -1081,6 +1097,199 @@ for (const { constant, pivot } of [{ constant: false, pivot: false }, { constant
   self.setLimp(false);
   check(`getting up hands the clip's hips back${label}`, Math.abs(nodes.hips.position.y - LOW) < 0.03,
     `hips y ${nodes.hips.position.y}`);
+}
+
+console.log('\nwings: rest is the rest recorded at load, so a rebuild while folded does not fold twice:');
+{
+  // Rests that are real rotations about varied axes, so a wrong rest source or composition order shows.
+  const SHARED_L_UPPER = [-0.61553, +0.10840, -0.23210, +0.74532];
+  // springs: give every wing bone a spring joint holding its rest, as three-vrm does for real wings (springbones).
+  const make = (springs = false) => {
+    const st = wingStand();
+    const names = Object.keys(st.nodes).filter((n) => /^[LR]_Wing_(Upper|Lower)(_\d+)?$/.test(n));
+    names.forEach((n, i) => st.nodes[n].quaternion.setFromAxisAngle(new THREE.Vector3(0.3, 1, 0.2 * i).normalize(), 0.4 + 0.1 * i));
+    st.self.vrm.userData = { boneRest: Object.fromEntries(names.map((n) => [n, { q: st.nodes[n].quaternion.toArray(),
+      p: st.nodes[n].position.toArray(), s: st.nodes[n].scale.toArray() }])) };
+    const joints = new Set(springs ? names.map((n) => ({ bone: st.nodes[n], _initialLocalRotation: st.nodes[n].quaternion.clone() })) : []);
+    if (springs) st.self.vrm.springBoneManager = { joints };
+    st.self.wings._wings = undefined; st.self.wings._findWings();
+    return { st, names, joints };
+  };
+  const { st, names } = make(), { st: twin } = make();
+  const loadedQ = (n: string) => new THREE.Quaternion().fromArray(st.self.vrm.userData.boneRest[n].q);
+  const want = loadedQ('L_Wing_Upper').multiply(new THREE.Quaternion(...SHARED_L_UPPER));
+  const off = () => st.nodes.L_Wing_Upper.quaternion.angleTo(want);
+  const tick = (n: number) => { for (let i = 0; i < n; i++) { st.self.tick(); twin.self.tick(); } };
+  st.self.wingsFolded = true; tick(360);
+  check('the shared fold lands on loaded rest * WING_FOLDED (L_Wing_Upper)', off() < 1e-3, `${off().toFixed(5)} rad`);
+  st.self.wings._wings = undefined; st.self.wings._findWings();
+  const restOff = Math.max(...st.self.wings._wings.map((w: any) => w.rest.angleTo(loadedQ(w.node.name))));
+  check('...rest after a rebuild while folded is still the loaded rest', restOff < 1e-6, `${restOff.toExponential(2)} rad`);
+  tick(360);
+  check('...and the fold still lands on loaded rest * WING_FOLDED, not folded twice', off() < 1e-3, `${off().toFixed(5)} rad`);
+  st.self.wingsFolded = false; tick(600);
+  const back = Math.max(...names.map((n) => st.nodes[n].quaternion.angleTo(twin.nodes[n].quaternion)));
+  check('...unfolding returns to the pose of a body that never folded', back < 1e-4, `${back.toExponential(2)} rad`);
+
+  // The lasting way a spring rest comes to hold the folded pose: _releaseHair({ adopt: true }) copies each live
+  // bone into its joint's _initialLocalRotation. A rebuild after that must still take the loaded rest, not the spring's.
+  const sp = make(true), loadedSp = (n: string) => new THREE.Quaternion().fromArray(sp.st.self.vrm.userData.boneRest[n].q);
+  const spTick = (n: number) => { for (let i = 0; i < n; i++) sp.st.self.tick(); };
+  sp.st.self.wingsFolded = true; spTick(360);
+  const folded = sp.st.nodes.L_Wing_Upper.quaternion.clone();
+  for (const j of sp.joints) j._initialLocalRotation.copy(j.bone.quaternion);   // as _releaseHair({ adopt: true })
+  sp.st.self.wings._wings = undefined; sp.st.self.wings._findWings();
+  const spRestOff = Math.max(...sp.st.self.wings._wings.map((w: any) => w.rest.angleTo(loadedSp(w.node.name))));
+  check('with spring rests holding the folded pose, rest after a rebuild is still the loaded rest', spRestOff < 1e-6, `${spRestOff.toExponential(2)} rad`);
+  spTick(360);
+  const spOff = sp.st.nodes.L_Wing_Upper.quaternion.angleTo(folded);
+  check('...and the fold does not land twice', spOff < 1e-3, `${spOff.toFixed(5)} rad`);
+}
+
+console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (via rigPosesOf):');
+{
+  const { GLTFLoader } = await import('../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
+  const { glbOf } = await import('../fixtures/body-fixture.ts');
+  const { WINGS_FOLDED } = await import('../../shared/wingpresence.js');
+  const { rigPosesOf, MAX_RIG_POSES, MAX_POSE_BONES } = await import('../../shared/rigposes.js');
+
+  const NAMES = ['L_Wing_Upper', 'L_Wing_Upper_1', 'L_Wing_Upper_2', 'L_Wing_Lower', 'L_Wing_Lower_1', 'L_Wing_Lower_2',
+    'R_Wing_Upper', 'R_Wing_Upper_1', 'R_Wing_Upper_2', 'R_Wing_Lower', 'R_Wing_Lower_1', 'R_Wing_Lower_2'];
+  const delta: Record<string, THREE.Quaternion> = {};
+  for (const n of NAMES) {
+    const depth = n.endsWith('_1') ? 1 : n.endsWith('_2') ? 2 : 0;
+    delta[n] = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), [70, 160, 150][depth] * (n.startsWith('L_') ? 1 : -1) * Math.PI / 180);
+  }
+  const clipOf = (keys: Record<string, THREE.Quaternion | number[]>, name = WINGS_FOLDED) => new THREE.AnimationClip(name, 0,
+    Object.entries(keys).map(([n, q]) => new THREE.QuaternionKeyframeTrack(`${n}.quaternion`, [0], Array.isArray(q) ? q : q.toArray())));
+  const restOf = (st: any, n: string) => (st.self.vrm.userData?.boneRest?.[n] ? new THREE.Quaternion().fromArray(st.self.vrm.userData.boneRest[n].q) : st.nodes[n].quaternion.clone());
+  const keysFor = (st: any, only = (_n: string) => true) => Object.fromEntries(NAMES.filter(only).map((n) => [n, restOf(st, n).multiply(delta[n])]));
+  const withClip = (st: any, clips: THREE.AnimationClip[]) => {
+    st.self.vrm.userData ??= {};
+    st.self.vrm.userData.rigPoses = rigPosesOf(clips);
+    st.self.wings._wings = undefined; st.self.wings._findWings();
+  };
+  const settle = (st: any, folded: boolean, secs = 6) => { st.self.wingsFolded = folded; for (let i = 0; i < secs * 60; i++) st.self.tick(); };
+  const off = (st: any, n: string, want: THREE.Quaternion) => st.nodes[n].quaternion.angleTo(want);
+  const reach = (st: any, chain: string) => { st.self.root.updateMatrixWorld(true);
+    return st.nodes[chain].getWorldPosition(new THREE.Vector3()).distanceTo(st.tipPos(`${chain}_tip`)); };
+  const SHARED_L_UPPER = new THREE.Quaternion(-0.61553, +0.10840, -0.23210, +0.74532);
+
+  // 1. Own clip found by name among sibling clips (both kept in rigPoses), compacts chain, lands on keys
+  const own = wingStand(); const ownKeys = keysFor(own);
+  withClip(own, [clipOf({ L_Wing_Upper: [0, 0, 0, 1] }, 'wave'), clipOf(ownKeys)]);
+  const open = reach(own, 'L_Wing_Upper'); settle(own, true);
+  const worst = Math.max(...NAMES.map((n) => off(own, n, ownKeys[n] as THREE.Quaternion)));
+  const shut = reach(own, 'L_Wing_Upper');
+  check('wings-folded clip found among sibling clips (both kept in rigPoses): every bone lands on its key and chain compacts',
+    own.self.wings.foldSource === 'clip' && !!own.self.vrm.userData.rigPoses.wave?.bones?.L_Wing_Upper
+    && worst < 1e-3 && shut < open * 0.8,
+    `${(worst * 180 / Math.PI).toFixed(3)} deg off, ${open.toFixed(3)} -> ${shut.toFixed(3)} m`);
+
+  // 3. Unnamed wing bone stays at rest; non-wing and non-rotation tracks are ignored alongside a real wing track
+  const part = wingStand(); const partKeys = keysFor(part, (n) => n.startsWith('L_'));
+  const rRest = restOf(part, 'R_Wing_Upper'), chestBefore = part.nodes.upperChest.quaternion.clone();
+  const mixed = clipOf({ ...partKeys, upperChest: [0, 0, 1, 0] });
+  mixed.tracks.push(new THREE.VectorKeyframeTrack('L_Wing_Upper.position', [0], [9, 9, 9]));
+  withClip(part, [mixed]); settle(part, true);
+  check('unnamed wing stays at rest; non-wing and non-rotation tracks are ignored alongside a valid wing track',
+    part.self.wings.foldSource === 'clip' && off(part, 'R_Wing_Upper', rRest) < 1e-3
+    && off(part, 'L_Wing_Upper', partKeys.L_Wing_Upper as THREE.Quaternion) < 1e-3
+    && part.nodes.upperChest.quaternion.angleTo(chestBefore) < 1e-9 && part.nodes.L_Wing_Upper.position.x < 9);
+
+  // 4. Ten fold/unfold cycles have no drift; side-by-side bodies keep independent folds
+  const twin = wingStand(); withClip(twin, [clipOf(keysFor(twin))]);
+  const cyc = wingStand(); withClip(cyc, [clipOf(keysFor(cyc))]);
+  for (let c = 0; c < 10; c++) { cyc.self.wingsFolded = c % 2 === 0; for (let i = 0; i < 90; i++) { cyc.self.tick(); twin.self.tick(); } }
+  cyc.self.wingsFolded = false; for (let i = 0; i < 600; i++) { cyc.self.tick(); twin.self.tick(); }
+  const drift = Math.max(...NAMES.map((n) => cyc.nodes[n].quaternion.angleTo(twin.nodes[n].quaternion)));
+  const bPlain = wingStand(); const bRest = restOf(bPlain, 'L_Wing_Upper');
+  const aOwn = wingStand(); const aKeys = keysFor(aOwn); withClip(aOwn, [clipOf(aKeys)]);
+  aOwn.self.wingsFolded = true; bPlain.self.wingsFolded = true; for (let i = 0; i < 360; i++) { aOwn.self.tick(); bPlain.self.tick(); }
+  check('ten fold/unfold cycles do not drift, and side-by-side bodies keep independent folds',
+    drift < 1e-4 && bPlain.self.wings.foldSource === 'default'
+    && off(bPlain, 'L_Wing_Upper', bRest.multiply(SHARED_L_UPPER)) < 1e-3
+    && off(aOwn, 'L_Wing_Upper', aKeys.L_Wing_Upper as THREE.Quaternion) < 1e-3, `${drift.toExponential(2)} rad`);
+
+  // 5. Refused clips fall back to default (NaN, zero-length, |q|=3, 0 wing rotation tracks, duplicate bone track, duplicate clip)
+  const nan = wingStand(); const nanKeys: any = keysFor(nan); nanKeys.L_Wing_Lower = [NaN, 0, 0, 1];
+  withClip(nan, [clipOf(nanKeys)]); settle(nan, true);
+  const zero = wingStand(); const zeroKeys: any = keysFor(zero); zeroKeys.L_Wing_Lower = [0, 0, 0, 0];
+  withClip(zero, [clipOf(zeroKeys)]);
+  const big = wingStand(); const bigKeys: any = keysFor(big); bigKeys.L_Wing_Lower = [3, 0, 0, 0];
+  withClip(big, [clipOf(bigKeys)]);
+  const emptyClip = wingStand();
+  withClip(emptyClip, [new THREE.AnimationClip(WINGS_FOLDED, 0, [new THREE.VectorKeyframeTrack('L_Wing_Upper.position', [0], [9, 9, 9])])]);
+  const dupTrack = wingStand(); const dtClip = clipOf(keysFor(dupTrack));
+  dtClip.tracks.push(new THREE.QuaternionKeyframeTrack('L_Wing_Upper.quaternion', [0], [0, 0, 0, 1]));
+  withClip(dupTrack, [dtClip]);
+  const dupClip = wingStand(); withClip(dupClip, [clipOf(keysFor(dupClip)), clipOf(keysFor(dupClip))]);
+  check('refused clips (NaN/zero/oversize key, 0 wing rotation tracks, duplicate bone track, duplicate clip) fall back cleanly to default',
+    nan.self.wings.foldSource === 'default' && NAMES.every((n) => Number.isFinite(nan.nodes[n].quaternion.w))
+    && zero.self.wings.foldSource === 'default'
+    && big.self.wings.foldSource === 'default'
+    && emptyClip.self.wings.foldSource === 'default'
+    && dupTrack.self.wings.foldSource === 'default'
+    && dupClip.self.wings.foldSource === 'default');
+
+  // 6. Rotated loaded boneRest (#457) lands on absolute key initially and after rebuild while folded
+  const rot = wingStand();
+  NAMES.forEach((n, i) => rot.nodes[n].quaternion.setFromAxisAngle(new THREE.Vector3(1, 0.5, 0.2 * i).normalize(), 0.5 + 0.07 * i));
+  rot.self.vrm.userData = { boneRest: Object.fromEntries(NAMES.map((n) => [n, { q: rot.nodes[n].quaternion.toArray(), p: rot.nodes[n].position.toArray(), s: rot.nodes[n].scale.toArray() }])) };
+  const rotKeys = keysFor(rot); withClip(rot, [clipOf(rotKeys)]); settle(rot, true);
+  const rotOff = () => Math.max(...NAMES.map((n) => off(rot, n, rotKeys[n] as THREE.Quaternion)));
+  const rotFirst = rotOff();
+  rot.self.wings._wings = undefined; rot.self.wings._findWings(); settle(rot, true);
+  check('rotated loaded boneRest lands on absolute key initially and after rebuild while folded',
+    rotFirst < 1e-3 && rotOff() < 1e-3, `${rotFirst.toFixed(5)} / ${rotOff().toFixed(5)} rad`);
+
+  // 7. 170 deg fold under idle sweep moves smoothly without branch-flip jump and lands on key
+  const half = wingStand(); const h = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 170 * Math.PI / 180);
+  const halfKeys = Object.fromEntries(NAMES.map((n) => [n, restOf(half, n).multiply(h)])); withClip(half, [clipOf(halfKeys)]);
+  for (let i = 0; i < 300; i++) half.self.tick();
+  half.self.wingsFolded = true; let jump = 0;
+  for (let i = 0; i < 360; i++) {
+    const was = NAMES.map((n) => half.nodes[n].quaternion.clone()); half.self.tick();
+    NAMES.forEach((n, k) => { jump = Math.max(jump, half.nodes[n].quaternion.angleTo(was[k])); });
+  }
+  const halfOff = Math.max(...NAMES.map((n) => off(half, n, halfKeys[n] as THREE.Quaternion)));
+  check('170 deg fold under idle sweep moves smoothly frame-to-frame and lands on its key',
+    jump < 0.15 && halfOff < 1e-3, `${jump.toFixed(3)} rad max step, ${halfOff.toFixed(5)} rad off`);
+
+  // 7. Real GLTFLoader CUBICSPLINE ([inTangent, value, outTangent]) through rigPosesOf + MAX_RIG_POSES & MAX_POSE_BONES caps
+  const q90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  const cubicBin = new Uint8Array(4 + 48), cdv = new DataView(cubicBin.buffer);
+  cdv.setFloat32(0, 0, true);
+  [0, 0, 0, 1, ...q90.toArray(), 0, 0, 0, 0].forEach((v, k) => cdv.setFloat32(4 + k * 4, v, true));
+  const cubicJson = {
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'Chest', children: [1] }, { name: 'L_Wing_Upper', rotation: [0, 0, 0, 1] }],
+    buffers: [{ byteLength: cubicBin.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 4 }, { buffer: 0, byteOffset: 4, byteLength: 48 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 1, type: 'SCALAR', min: [0], max: [0] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC4' },
+    ],
+    animations: [{ name: WINGS_FOLDED, samplers: [{ input: 0, output: 1, interpolation: 'CUBICSPLINE' }], channels: [{ sampler: 0, target: { node: 1, path: 'rotation' } }] }],
+  };
+  const cubicGlb = glbOf(cubicJson, cubicBin);
+  const cubicGltf: any = await new Promise((res, rej) => new GLTFLoader().parse(cubicGlb.slice().buffer, '', res, rej));
+  const cubicStand = wingStand(); withClip(cubicStand, cubicGltf.animations); settle(cubicStand, true);
+  const flood = rigPosesOf(Array.from({ length: MAX_RIG_POSES + 20 }, (_, i) => ({ name: `pose_${i}`, tracks: [] })));
+  const mkTracks = (n: number, pfx: string) => Array.from({ length: n }, (_, i) => ({ name: `${pfx}_${i}.quaternion`, times: [0], values: [0, 0, 0, 1] }));
+  const atMax = rigPosesOf([
+    { name: 'heavy', tracks: mkTracks(MAX_POSE_BONES, 'a') },
+    { name: WINGS_FOLDED, tracks: [{ name: 'L_Wing_Upper.quaternion', times: [0], values: q90.toArray() }] },
+  ]);
+  const overMax = rigPosesOf([{ name: WINGS_FOLDED, tracks: [{ name: 'L_Wing_Upper.quaternion', times: [0], values: q90.toArray() }, ...mkTracks(MAX_POSE_BONES, 'b')] }]);
+  const overStand = wingStand();
+  overStand.self.vrm.userData = { rigPoses: overMax }; overStand.self.wings._wings = undefined; overStand.self.wings._findWings();
+  check('GLTFLoader CUBICSPLINE reads value through rigPosesOf; clip-count and per-clip bone caps refuse cleanly without starving sibling clips',
+    cubicStand.self.wings.foldSource === 'clip' && off(cubicStand, 'L_Wing_Upper', q90) < 1e-3
+    && Object.keys(flood).length === MAX_RIG_POSES
+    && Object.keys(atMax.heavy?.bones ?? {}).length === MAX_POSE_BONES && !!atMax[WINGS_FOLDED]?.bones?.L_Wing_Upper
+    && typeof overMax[WINGS_FOLDED]?.error === 'string' && overStand.self.wings.foldSource === 'default',
+    `src=${cubicStand.self.wings.foldSource}, cap=${Object.keys(flood).length}, heavy=${Object.keys(atMax.heavy?.bones ?? {}).length}, over=${overMax[WINGS_FOLDED]?.error}`);
 }
 
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and

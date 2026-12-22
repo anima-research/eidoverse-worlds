@@ -18,6 +18,10 @@ authorize translating any world.
    the old log. Both are on this host, so a copy that you hold elsewhere is the real undo. No old-protocol server may
    still be serving the world, because the translation refuses a log that changed since its dry run. A server on this
    protocol may run meanwhile. It doesn't serve the world until the world is translated.
+
+   When rehearsing on a copy, take the copy from a cleanly stopped old server: a live copy's `snapshot.json` lags behind
+   `log.jsonl`, so the snapshot oracle skips the comparison (`WARNING: snapshot.json NOT compared`) and can hide
+   disagreements until the real cutover.
 2. **Dry run** the translation with the command below. The dry run writes no world.
 
        WORLDS_DIR=<dir> bun tools/world.ts translate <world> --dry-run --no-founder-key
@@ -112,7 +116,7 @@ operator: {key, sig}, noOwner}}`, `noOwner` saying in words that no owner was
 attested): provenance a reader checks against `log.original.jsonl`. The fold
 never reads it (§1).
 
-Main's #248/#254 components (`water`/`air`/`traversal`/`vehicle`/`collision`/
+In this guide and in the upgrade's messages, "main" is this repository's code before pull request #260 merged, which spoke the first protocol. It is not today's `main` branch. Main's #248/#254 components (`water`/`air`/`traversal`/`vehicle`/`collision`/
 `environment` on an entity) are carried, each to its home (spec/PROTOCOL.md
 §14); the translator's DEFERRED table is empty. A world that uses a
 **deferred feature** — a water volume or an air box on `@world`, which has
@@ -184,6 +188,13 @@ report lists each one):
   world, `none` becomes a ban in `world.mod.jsonl` with the grant's end, so
   they stay out; a live `spectator` (unless `*` is spectator) refuses the
   translation by name, since there is no watch-only grant for one person.
+- *Duplicate old role keys for one identity* (#469): when two old role keys
+  fold to the same account with different grants (role, flags, expiry, or
+  caption deed — for example `Linn` as `owner` and `linn` as `builder`), the
+  translator refuses by name rather than letting the later key overwrite the
+  earlier one; revoke or align the duplicate grant on the old server and
+  translate again. Two keys that fold to the same identity with the same
+  translated grant pass cleanly.
 
 A report reviewed under an earlier translator is never approvable: each
 version translates differently, so its hash differs, and the refusal says so.
@@ -329,7 +340,7 @@ only in the server's memory: a restart before it is used prints a new one.
 
 ## Upgrading a main-era server
 
-A server from the main era named its operators in `WORLD_ADMIN`, often by
+A server from the main era (the time of the first protocol, before pull request #260 merged) named its operators in `WORLD_ADMIN`, often by
 display name, and its worlds record their owners by display name. Three
 things change, and nobody is locked out.
 
@@ -403,8 +414,8 @@ also wear the imported one. Give them the world from the inside instead. Ask
 them to open the world (they arrive as a newcomer), and, while they're there,
 look them up and give them the world with operator-repair. Put your browser's
 `ew_sess` cookie for the server in place of `<cookie>` (or set
-`EIDO_AGENT_TOKEN` to an operator agent's token instead, plus `EIDO_KEY=<door
-key>` when the server sets `JOIN_TOKEN`), your server's
+`EIDO_AGENT_TOKEN` to an operator agent's token instead, plus
+`EIDO_KEY=<join-token>` when the server sets `JOIN_TOKEN`), your server's
 address for `https://your.server`, and the world's name for `<world>`:
 
     EIDO_SESSION=<cookie> bun tools/operator/operator-repair.ts https://your.server <world> whois '{"name":"Ann"}'

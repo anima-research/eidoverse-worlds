@@ -12,7 +12,7 @@
 // Run: bun run test/client/parts-test.ts   (no servers, no GPU)
 
 import { plugin } from 'bun';
-import { stubResolve } from '../harness/stub.ts';
+import { stubResolve, stubModule } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { suite } from "../gate/suite.ts";
 
@@ -38,8 +38,6 @@ if (process.env.__EIDO_TEST_CACHE_OFF !== '1') {
 const CORE = fileURLToPath(new URL('../stubs/core-stub.mjs', import.meta.url));
 const PARTS = fileURLToPath(new URL('../stubs/parts-stub.mjs', import.meta.url));
 const COLLIDERS = fileURLToPath(new URL('../stubs/colliders-stub.mjs', import.meta.url));
-const REMOTES = fileURLToPath(new URL('../stubs/remotes-stub.mjs', import.meta.url));
-const LOOKAT = fileURLToPath(new URL('../stubs/lookat-stub.mjs', import.meta.url));
 plugin({
   name: 'parts-stub',
   setup(build) {
@@ -50,11 +48,12 @@ plugin({
     stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: CORE }));
     stubResolve(build, /^(\.\.?\/)+world\.js$/, () => ({ path: PARTS }));
     stubResolve(build, /^(\.\.?\/)+colliders\.js$/, () => ({ path: COLLIDERS }));
-    // motion.js reads one clock from remotes.js, whose own cone is every remote body (avatar.js, the renderer)
-    stubResolve(build, /^(\.\.?\/)+(player\/)?remotes\.js$/, () => ({ path: REMOTES }));
-    // lookats.js (the look-at rows) reads bus/CONFIG from base.js and identityOf from net.js, nothing else
-    stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: LOOKAT }));
-    stubResolve(build, /^(\.\.?\/)+net\.js$/, () => ({ path: LOOKAT }));
+    // motion.js reads one clock from remotes.js; lookats.js walks remotes and reads bus/CONFIG/identityOf
+    stubModule(build, /^(\.\.?\/)+(?:client\/lib\/)?(player\/)?remotes\.js$/, "export const serverNow = () => Date.now(), remotes = new Map();");
+    stubModule(build, /^(\.\.?\/)+base\.js$/, "export const bus = { on() {}, emit() {} }, CONFIG = { name: 'me' };");
+    stubModule(build, /^(\.\.?\/)+net\.js$/, "export const identityOf = () => null;");
+    stubModule(build, /^(\.\.?\/)+xr\/xrbody\.js$/, "export const xrHandWorld = () => null;");
+    stubModule(build, /^\.\/socksignals\.js$/, "export const socketSignals = () => ({});");
   },
 });
 
@@ -197,7 +196,7 @@ console.log('\n━━ a parented thing keeps its own motion, in its parent\'s fr
 // a remote look-at target is that body's head, not its root + 1.5 m: a seated body is looked down at
 {
   const { tickLookAt } = await import('../../client/lib/realize/lookats.js');
-  const { remotes } = await import('../stubs/remotes-stub.mjs');
+  const { remotes } = await import('../../client/lib/player/remotes.js');
   const root = new THREE.Object3D(); root.position.set(0, 0, -7);
   remotes.set('sitter', { avatar: { root, headWorldPosition: (out: any) => out.set(0, 0.9, -7) } });
   const gazer = new THREE.Object3D(); gazer.position.set(0, 1.2, -5); gazer.updateMatrixWorld(true);
@@ -208,6 +207,146 @@ console.log('\n━━ a parented thing keeps its own motion, in its parent\'s fr
   check('a remote look-at aims at the head (a seated body is looked down at)', fwd.angleTo(want) < 0.01,
     `forward ${fwd.toArray().map((x: number) => x.toFixed(3))}`);
   comps.delete('gazer'); entities.delete('gazer'); remotes.delete('sitter');
+}
+
+console.log('\n━━ nested animated parts (carousel: spinning wheel -> bobbing horse -> unanimated bridle) ━━');
+{
+  const { restChainMatrix, liveWorldToHostRestPoint, liveDirToHostRestYaw, hostRestToLivePartWorld } = await import('../../client/lib/parts.js');
+  const { thingPoint } = await import('../../client/lib/avatar/occupybody.js');
+  const carousel = new THREE.Object3D(); carousel.position.set(10, 0, -4); carousel.rotation.y = 0.4;
+  // Non-identity rest pose on wheel so skipping wheel in restChainMatrix breaks both position and orientation
+  const wheel = new THREE.Object3D(); wheel.name = 'wheel'; wheel.position.set(0, 0.5, 0); wheel.rotation.y = 0.6;
+  const horse = new THREE.Object3D(); horse.name = 'horse'; horse.position.set(3, 1, 0);
+  const bridle = new THREE.Object3D(); bridle.name = 'bridle'; bridle.position.set(0, 0.3, 0.5);
+  carousel.add(wheel); wheel.add(horse); horse.add(bridle);
+  carousel.updateMatrixWorld(true);
+
+  // Rest-space coordinates & orientation measured directly from the static rest scene graph (independent of parts.js)
+  const saddleLocal = v(0, 0.2, -0.1);
+  const saddleRestInHost = carousel.worldToLocal(horse.localToWorld(saddleLocal.clone()));
+  const bridleRestInHost = carousel.worldToLocal(bridle.localToWorld(v(0, 0, 0)));
+  const bridleRestQInHost = carousel.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(bridle.getWorldQuaternion(new THREE.Quaternion())).toArray();
+
+  // Spin wheel by 90 deg and bob horse by +0.4 m via real tickMotion
+  entities.set('carousel', carousel);
+  comps.set('carousel', {
+    'motion:wheel': { type: 'spin', axis: [0, 1, 0], degPerSec: 0, phase: Math.PI / 2, t0: Date.now() },
+    'motion:horse': { type: 'oscillate', axis: [0, 1, 0], amp: 0.4, period: 4, phase: Math.PI / 2, t0: Date.now() },
+  });
+  tickMotion();
+  carousel.updateMatrixWorld(true);
+
+  // Live world hit on the moving horse and on its unanimated child bridle
+  const liveSaddleWorld = horse.localToWorld(saddleLocal.clone());
+  const liveBridleWorld = bridle.localToWorld(v(0, 0, 0));
+  const backSaddle = liveWorldToHostRestPoint(carousel, horse, liveSaddleWorld);
+  const backBridle = liveWorldToHostRestPoint(carousel, bridle, liveBridleWorld);
+  check('liveWorldToHostRestPoint un-rides BOTH spinning wheel (non-identity rest) and bobbing horse back to exact host rest',
+    backSaddle.distanceTo(saddleRestInHost) < 1e-6,
+    `got=${backSaddle.toArray().map((x: number) => +x.toFixed(4))} want=${saddleRestInHost.toArray().map((x: number) => +x.toFixed(4))}`);
+  check('liveWorldToHostRestPoint un-rides an unanimated child (bridle) under animated ancestors',
+    backBridle.distanceTo(bridleRestInHost) < 1e-6,
+    `got=${backBridle.toArray().map((x: number) => +x.toFixed(4))} want=${bridleRestInHost.toArray().map((x: number) => +x.toFixed(4))}`);
+
+  // Live world facing vector -> host-rest yaw un-rides both carousel yaw and wheel 90 deg spin (leaves wheel's rest 0.6 rad yaw)
+  const liveForward = v(0, 0, 1).applyQuaternion(horse.getWorldQuaternion(new THREE.Quaternion()));
+  const restYaw = liveDirToHostRestYaw(carousel, horse, liveForward, liveSaddleWorld);
+  check('liveDirToHostRestYaw un-rides host yaw + nested spinning ancestor back to rest yaw (0.6 rad)',
+    Math.abs(restYaw - 0.6) < 1e-5, `restYaw=${restYaw}`);
+
+  // Real occupybody.js:thingPoint maps host-rest target onto unanimated leaf bridle under spinning+bobbing ancestors
+  const outPos = new THREE.Vector3(), outQ = new THREE.Quaternion();
+  thingPoint('carousel', bridleRestInHost.toArray(), 'bridle', outPos, bridleRestQInHost, outQ);
+  const wantQ = bridle.getWorldQuaternion(new THREE.Quaternion());
+  check('occupybody.js thingPoint tracks an unanimated leaf under spinning+bobbing ancestors (position & rotation)',
+    outPos.distanceTo(liveBridleWorld) < 1e-6 && Math.abs(outQ.dot(wantQ)) > 1 - 1e-6,
+    `posDrift=${outPos.distanceTo(liveBridleWorld).toExponential(2)} qDot=${outQ.dot(wantQ).toFixed(6)}`);
+
+  // Sheared ancestor (non-uniform scale [2,1,1] + rotated horse) -> exact position AND orthonormal rotation matching live +Y
+  wheel.scale.set(2, 1, 1);
+  horse.rotation.z = 0.5;
+  carousel.updateMatrixWorld(true);
+  const scaledBridleRest = v(0, 0, 0).applyMatrix4(restChainMatrix(carousel, bridle)!);
+  const scaledBridleLive = bridle.localToWorld(v(0, 0, 0));
+  hostRestToLivePartWorld(carousel, bridle, scaledBridleRest.toArray(), [0, 0, 0, 1], outPos, outQ);
+  const upOut = v(0, 1, 0).applyQuaternion(outQ);
+  const upWant = v(0, 1, 0).transformDirection(bridle.matrixWorld);
+  check('hostRestToLivePartWorld preserves exact position and live +Y orientation under sheared non-uniform scale',
+    outPos.distanceTo(scaledBridleLive) < 1e-6 && Math.abs(outQ.length() - 1) < 1e-6 && upOut.distanceTo(upWant) < 1e-6,
+    `posDrift=${outPos.distanceTo(scaledBridleLive).toExponential(2)} upDrift=${upOut.distanceTo(upWant).toExponential(2)}`);
+
+  // Negative-scale reflection [-1, 1, 1] preserves +Y up and +Z forward (no 180 deg Y flip)
+  const mirror = new THREE.Object3D(); mirror.scale.set(-1, 1, 1); mirror.updateMatrixWorld(true);
+  hostRestToLivePartWorld(mirror, null, [1, 2, 3], [0, 0, 0, 1], outPos, outQ);
+  const mY = v(0, 1, 0).applyQuaternion(outQ), mZ = v(0, 0, 1).applyQuaternion(outQ);
+  check('hostRestToLivePartWorld preserves +Y and +Z under negative-scale reflection (det < 0)',
+    outPos.distanceTo(v(-1, 2, 3)) < 1e-6 && mY.distanceTo(v(0, 1, 0)) < 1e-6 && mZ.distanceTo(v(0, 0, 1)) < 1e-6,
+    JSON.stringify({ pos: outPos.toArray(), mY: mY.toArray(), mZ: mZ.toArray() }));
+
+  comps.delete('carousel'); entities.delete('carousel');
+  tickMotion();
+}
+
+console.log('\n━━ shared part rest ownership across motion, openable, and look-at ━━');
+{
+  const { tickOpenables } = await import('../../client/lib/realize/openable.js');
+  const { tickLookAt, _lookats } = await import('../../client/lib/realize/lookats.js');
+  const root = new THREE.Object3D();
+  const door = new THREE.Object3D(); door.name = 'door'; door.position.set(1, 0, 0);
+  const doorB = new THREE.Object3D(); doorB.name = 'doorB'; doorB.position.set(-1, 0, 0);
+  root.add(door); root.add(doorB); root.updateMatrixWorld(true);
+  root.userData.base = { pos: [0, 0, 0], yaw: 0, q: [0, 0, 0, 1] };
+  entities.set('shared-rest', root);
+
+  // Invalid motion (evalPart returns false) must not leak 'motion' ownership into restOwners
+  const badBag: Record<string, any> = { 'motion:door': { type: 'path', points: [] } };
+  comps.set('shared-rest', badBag);
+  tickMotion();
+  check('a failing evalPart (invalid path) does not leak mbase or rest ownership',
+    !(door.userData as any).mbase, JSON.stringify((door.userData as any).mbase));
+
+  // Shared ownership: motion:door + settled openable on same door; removing motion restores rest and openable re-applies cleanly
+  const bag: Record<string, any> = {
+    'motion:door': { type: 'oscillate', axis: [0, 1, 0], amp: 0.2, period: 4, phase: Math.PI / 2, t0: Date.now() },
+    openable: { part: 'door', open: true, angle: Math.PI / 2, axis: [0, 1, 0], time: 0 },
+  };
+  comps.set('shared-rest', bag);
+  tickMotion(); tickOpenables(10);
+  delete bag['motion:door'];
+  tickMotion();
+  tickOpenables(20);
+  const openAngle = 2 * Math.acos(Math.min(1, Math.abs(door.quaternion.w)));
+  check('removing motion:door keeps mbase for openable and openable re-applies its open pose on next tick',
+    !!(door.userData as any).mbase && Math.abs(door.position.y) < 1e-9 && Math.abs(openAngle - Math.PI / 2) < 1e-4,
+    JSON.stringify({ mbase: !!(door.userData as any).mbase, y: door.position.y, openAngle }));
+
+  // Switching openable.part from door -> doorB while open releases door cleanly
+  bag.openable = { part: 'doorB', open: true, angle: Math.PI / 2, axis: [0, 1, 0], time: 0 };
+  tickOpenables(30);
+  check('switching openable.part while open restores old part and clears its mbase',
+    !(door.userData as any).mbase && Math.abs(door.quaternion.w - 1) < 1e-9 && !!(doorB.userData as any).mbase,
+    JSON.stringify({ doorMbase: !!(door.userData as any).mbase, doorQ: door.quaternion.toArray(), doorBMbase: !!(doorB.userData as any).mbase }));
+
+  // Clearing openable.part while open releases doorB and switches cleanly to whole-entity openable + restore
+  bag.openable = { open: true, angle: Math.PI / 2, axis: [0, 1, 0], time: 0 };
+  tickOpenables(40);
+  const wholeTurned = 2 * Math.acos(Math.min(1, Math.abs(root.quaternion.w)));
+  delete bag.openable;
+  tickOpenables(50);
+  check('clearing openable.part while open releases old part, opens whole entity, and restores whole entity on delete',
+    !(doorB.userData as any).mbase && Math.abs(doorB.quaternion.w - 1) < 1e-9 && Math.abs(wholeTurned - Math.PI / 2) < 1e-4 && Math.abs(root.quaternion.w - 1) < 1e-9,
+    JSON.stringify({ doorBMbase: !!(doorB.userData as any).mbase, wholeTurned, rootQ: root.quaternion.toArray() }));
+
+  // look-at:<part> shares canonical mbase and cleans it up when removed
+  bag['look-at:door'] = { target: '@viewer', speed: 0 };
+  tickLookAt();
+  const hadMbase = !!(door.userData as any).mbase;
+  delete bag['look-at:door'];
+  tickLookAt();
+  check('look-at:<part> claims canonical mbase and releases + restores rest when removed',
+    hadMbase && !(door.userData as any).mbase && Math.abs(door.quaternion.w - 1) < 1e-9 && !_lookats.has('shared-rest\u0000look-at:door'),
+    JSON.stringify({ hadMbase, mbase: (door.userData as any).mbase, q: door.quaternion.toArray() }));
+  comps.delete('shared-rest'); entities.delete('shared-rest');
 }
 
 console.log(S.fail ? `\n\x1b[31m${S.fail} failure(s)\x1b[0m` : `\n\x1b[32mall ${S.pass} checks passed\x1b[0m`);

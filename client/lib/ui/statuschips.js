@@ -16,7 +16,7 @@ function ensure() {
   document.body.append(strip, pop);
   addEventListener('resize', place);
   bus.on('dock-moved', place);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && openId) { e.preventDefault(); collapse(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openId) { e.preventDefault(); collapse(); } });   // on document: before the window's cancel fallback
   document.addEventListener('pointerdown', (e) => {
     if (!openId || pop.contains(e.target) || chips.get(openId)?.el.contains(e.target)) return;
     collapse();
@@ -24,7 +24,7 @@ function ensure() {
   setInterval(place, 2000);
 }
 
-export function statusChip({ id, level = 'attn', label, title = label, body = '', actions, open = false } = {}) {
+export function statusChip({ id, level = 'attn', label, title = label, body = '', lines = null, actions, open = false } = {}) {
   if (!id || !label) throw new Error('statusChip: id and label required');
   if (typeof document === 'undefined') return;
   ensure();
@@ -40,7 +40,7 @@ export function statusChip({ id, level = 'attn', label, title = label, body = ''
     c = { el, spec: null };
     chips.set(id, c);
   }
-  c.spec = { id, level: level === 'err' ? 'err' : 'attn', label, title, body, actions: actions ?? [{ label: 'got it' }] };
+  c.spec = { id, level: level === 'err' ? 'err' : 'attn', label, title, body, lines: Array.isArray(lines) ? lines : null, actions: actions ?? [{ label: 'got it' }] };
   c.el.dataset.level = c.spec.level;
   c.el.innerHTML = `<span class="st-label"></span>${rsvg('info', 12)}`;
   c.el.querySelector('.st-label').textContent = label;
@@ -82,9 +82,23 @@ function collapse() {
 function paintPop() {
   const { spec } = chips.get(openId);
   pop.dataset.level = spec.level;
-  pop.innerHTML = '<b></b><p></p><div class="st-btns"></div>';
+  pop.innerHTML = '<b></b><div class="st-body"></div><div class="st-btns"></div>';
   pop.querySelector('b').textContent = spec.title;
-  pop.querySelector('p').textContent = spec.body;
+  const bodyEl = pop.querySelector('.st-body');
+  if (spec.lines?.length) {
+    const ul = document.createElement('ul');
+    ul.className = 'st-list';
+    for (const line of spec.lines) {
+      const li = document.createElement('li');
+      li.textContent = line;
+      ul.appendChild(li);
+    }
+    bodyEl.appendChild(ul);
+  } else {
+    const p = document.createElement('p');
+    p.textContent = spec.body;
+    bodyEl.appendChild(p);
+  }
   const btns = pop.querySelector('.st-btns');
   for (const a of spec.actions) {
     const b = document.createElement('button');
@@ -109,31 +123,45 @@ function visible(el) {
 function place() {
   if (!strip) return;
   strip.hidden = chips.size === 0;
-  const edge = document.getElementById('dock')?.dataset.edge || 'left';
+  const editTop = visible(document.querySelector('.edit-top:not([hidden])'));
+  const edge = editTop ? 'left' : (document.getElementById('dock')?.dataset.edge || 'left');
   strip.dataset.edge = edge;
+  strip.classList.toggle('in-bar', !!editTop);
   const hud = visible(document.getElementById('hud'));
-  if (!hud || !chips.size) { if (openId) placePop(); return; }
+  if ((!hud && !editTop) || !chips.size) { if (openId) placePop(); return; }
   const glyphs = ['#micbtn', '#earbtn', '#xrbtn'].map((s) => visible(document.querySelector(s))).filter(Boolean);
   const vert = edge === 'left' || edge === 'right';
-  if (vert) {
+  if (editTop) {
+    // Builder mode: stay strictly on one single line inside .edit-top between left controls and right-aligned controls
+    // (leave (B) / active-tool label) so chips never overlap a button or hang below the bar.
+    const cy = editTop.top + editTop.height / 2;
+    let hi = hud ? hud.right : editTop.left;
+    for (const g of glyphs) if (g.top <= cy && g.bottom >= cy) hi = Math.max(hi, g.right);
+    let end = editTop.right - 8;
+    for (const b of document.querySelectorAll('.edit-top:not([hidden]) > *')) {
+      const r = visible(b); if (!r) continue;
+      if (b.matches('.build-mode-label, .edit-ro-leave')) end = Math.min(end, r.left - GAP);
+      else hi = Math.max(hi, r.right);
+    }
+    const room = Math.max(0, end - hi - GAP);
+    strip.style.maxWidth = `${Math.round(room)}px`;
+    const h = strip.offsetHeight || 22;
+    strip.style.left = `${Math.round(hi + GAP)}px`;
+    strip.style.top = `${Math.round(cy - h / 2)}px`;
+  } else if (vert) {
     const cy = hud.top + hud.height / 2;
     let lo = hud.left, hi = hud.right;
     for (const g of glyphs) if (g.top <= cy && g.bottom >= cy) { lo = Math.min(lo, g.left); hi = Math.max(hi, g.right); }
-    for (const b of document.querySelectorAll('.edit-top:not([hidden]) > :not(.build-mode-label)')) {
-      const r = visible(b); if (r && r.top <= cy && r.bottom >= cy) hi = Math.max(hi, r.right);
-    }
     let end = edge === 'right' ? 0 : innerWidth;
     const pill = visible(document.getElementById('lantern-pill'));
     if (pill && pill.top <= cy && pill.bottom >= cy) end = edge === 'right' ? Math.max(end, pill.right + GAP) : Math.min(end, pill.left - GAP);
-    const modeLabel = visible(document.querySelector('.edit-top:not([hidden]) .build-mode-label'));
-    if (modeLabel && modeLabel.top <= cy && modeLabel.bottom >= cy && edge !== 'right') end = Math.min(end, modeLabel.left - GAP);
     const room = Math.max(80, edge === 'right' ? lo - GAP - end : end - hi - GAP - 4);
     strip.style.maxWidth = `${Math.round(room)}px`;
     const w = strip.offsetWidth;
-    const row = strip.firstElementChild?.offsetHeight || strip.offsetHeight;
+    const h = strip.firstElementChild?.offsetHeight || strip.offsetHeight || 22;
     const x = edge === 'right' ? lo - GAP - w : hi + GAP;
     strip.style.left = `${Math.round(Math.max(4, Math.min(x, innerWidth - w - 4)))}px`;
-    strip.style.top = `${Math.round(cy - row / 2)}px`;
+    strip.style.top = `${Math.round(cy - h / 2)}px`;
   } else {
     const cx = hud.left + hud.width / 2;
     let lo = hud.top, hi = hud.bottom;

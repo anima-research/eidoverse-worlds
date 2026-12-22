@@ -10,7 +10,7 @@ import { gridLine, axisLine, grazeFade } from './render/gridnode.js';
 import { separateXRPass } from './xr/xrpass.js';
 import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
-import { installSyncGate } from './render/syncgate.js';
+import { installSyncGate, syncGateParams } from './render/syncgate.js';
 import { settings } from './settings.js';
 import { installDeband } from './render/deband.js';
 
@@ -57,7 +57,7 @@ export const headsetSeenRecently = () => {
 // adapter was requested xrCompatible, read off renderer.xr.enabled at init(), so the flag sets it BEFORE init below.
 // The backend is a CONSTRUCTION choice: an XR boot rides WebGPU-XR when the browser exposes XRGPUBinding (and WebGL
 // is not asked for: ?webgl=1 or the preference), and takes WebGL otherwise (on WebGPU without it the xrCompatible request can hang, and three does not fall back on its own).
-// The decision is a pure function, decideBackend in backend_choice.js, tested headless (test/client/backend-choice-test.mjs).
+// The decision is a pure function, decideBackend in backend_choice.js, tested headless (test/client/render-boot-test.ts).
 // ?xr is value-parsed: `?xr=1` boots XR, `?xr=0` and absence do not.
 export const WEBGPU_XR = 'XRGPUBinding' in globalThis;
 export const WEBGPU_POSSIBLE = typeof navigator !== 'undefined' && !!navigator.gpu;
@@ -136,7 +136,7 @@ if (globalThis.__xrCtx) { const a = _xrGl?.getContextAttributes(); Object.assign
 globalThis.__xrPassSplit = separateXRPass(renderer);
 // An emulator's null eye framebuffer is the default framebuffer, not a WeakMap key (xr_nullfb.js). Installs only for a session whose layer has one — never on hardware.
 globalThis.__xrNullFb = tolerateNullXRFramebuffer(renderer);
-globalThis.__syncGate = installSyncGate(renderer, { tee: (l, now) => (now ? teeNow(l) : tee(l)), gate: CONFIG.params.get('syncgate') !== '0', budgetParam: CONFIG.params.get('shaderkb') });
+globalThis.__syncGate = installSyncGate(renderer, { tee: (l, now) => (now ? teeNow(l) : tee(l)), ...syncGateParams(CONFIG.params) });
 globalThis.__gpuLost = installGpuLostRecovery({ canvas, renderer, tee, onStop: (why, rule) => bus.emit('gpu-lost-stop', { why, rule }),
   onLost: () => { if (globalThis.__syncGate?.noteContextLost?.()) tee('[gpu] a shader over the default budget was compiling: the next boot uses the default shader budget'); } });
 globalThis.__ewEngineUp = true;

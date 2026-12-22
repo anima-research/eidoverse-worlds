@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { suite } from "../gate/suite.ts";
 const STUB = fileURLToPath(new URL('../stubs/full-detail-stub.mjs', import.meta.url));
 plugin({ name: 'full-detail-stub', setup(b) {
-  for (const f of ['^(\\.\\.?/)+(render/)?lightrig\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frameloop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$', '^(\\.\\.?/)+(ui/)?ui\\.js$',
-    '^(\\.\\.?/)+(ui/)?statuschips\\.js$', '^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?lightgizmo\\.js$', '^\\.\\./world\\.js$',
+  for (const f of ['^(\\.\\.?/)+(render/)?lightrig\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frameloop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$',
+    '^(\\.\\.?/)+(ui/)?graphics-notice\\.js$', '^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?lightgizmo\\.js$', '^\\.\\./world\\.js$',
     '^(\\.\\.?/)+(render/)?materials\\.js$'])
     stubResolve(b, new RegExp(f), () => ({ path: STUB }));
 } });
@@ -79,6 +79,12 @@ check('off: persisted', storedFull() === false, [...mem]);
 for (let i = 0; i < 30; i++) tick(40);
 check('control — off, sustained mid fps: the cruise DOES step pixels', dbg().pixelRatio < 1, visible());
 fullDetail(true); fullDetail(false); G.applyPendingPixelRatio();
+
+// a renderer session pins full detail for this page only (main.js: setFullDetail(true, { persist: false }))
+mem.set('ew-full-detail', '0');
+G.setFullDetail(true, { persist: false });
+check('persist:false — on, and nothing written', G.getFullDetail() === true && mem.get('ew-full-detail') === '0', [...mem]);
+G.setFullDetail(false, { persist: false }); G.applyPendingPixelRatio();
 
 // GRASS SHED, THEN CLEARED: restore() needs a live field, so the switch must reset the budget itself
 for (let i = 0; i < 150 && S.grass >= 1; i++) tick(12);

@@ -68,14 +68,15 @@ export function paintGround(body) {
     };
     const isBlade = () => !!pal.plantings[st.plant]?.blade;
 
+    const capWord = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
     body.appendChild(btnRow(...Object.keys(pal.shapes).map((k) =>
-      btn(k, () => { st.shape = k; growTerrain({ amplitude: pal.shapes[k] }); flashHint(`terrain: ${k}`); }))));
-    body.appendChild(btnRow(btn('↻ reshuffle', () => { st.seed = Math.floor(Math.random() * 9999); growTerrain({ seed: st.seed }); })));
+      btn(capWord(k), () => { st.shape = k; growTerrain({ amplitude: pal.shapes[k] }); flashHint(`terrain: ${k}`); }))));
+    body.appendChild(btnRow(btn('↻ Reshuffle', () => { st.seed = Math.floor(Math.random() * 9999); growTerrain({ seed: st.seed }); })));
     body.appendChild(heightmapRow());
 
     {
       const lvl = document.createElement('input');
-      lvl.type = 'number'; lvl.step = '0.25'; lvl.title = 'water level (m)';
+      lvl.type = 'number'; lvl.step = '0.25'; lvl.title = 'Water level (m)';
       lvl.style.cssText = 'width:4.5em;font-size:11px';
       const cur = (state.st?.water ?? currentTerrainArgs()?.water)?.level;
       if (Number.isFinite(cur)) lvl.value = String(cur);
@@ -83,16 +84,16 @@ export function paintGround(body) {
         .then((m) => { if (m && !lvl.value) lvl.value = (m.min + (m.max - m.min) * 0.25).toFixed(1); }).catch(() => {});
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;gap:4px;align-items:center;font-size:11px;color:var(--dim)';
-      row.append('💧 level', lvl, 'm');
+      row.append('💧 Level', lvl, 'm');
       body.appendChild(row);
       body.appendChild(btnRow(
-        btn('fill', () => {
+        btn('Fill', () => {
           const level = Number(lvl.value);
           if (!Number.isFinite(level)) { flashHint('set a water level first'); return; }
           ground('water', { ...(state.st?.water ?? {}), level });
           flashHint(`water at ${level} m`);
         }),
-        btn('drain', () => { ground('water', null); flashHint('water drained'); }),
+        btn('Drain', () => { ground('water', null); flashHint('water drained'); }),
       ));
     }
 
@@ -130,17 +131,17 @@ export function paintGround(body) {
     body.appendChild(lines.el);
     const cap = document.createElement('div');
     cap.style.cssText = 'font-size:10px;color:var(--dim);padding:0 2px 2px';
-    cap.textContent = 'below: what 🌱 grow plants';
+    cap.textContent = 'Below: what 🌱 Grow plants';
     body.appendChild(cap);
 
-    const plant = selectRow('plant', Object.keys(pal.plantings), st.plant, (v) => {
+    const plant = selectRow('Plant', Object.keys(pal.plantings), st.plant, (v) => {
       st.plant = v;
       syncPlantControls();
       if (st.grass) growGrass('plant');
     });
     body.appendChild(plant.row);
 
-    const h = selectRow('height', Object.keys(pal.grassHeight), st.height, (v) => {
+    const h = selectRow('Height', Object.keys(pal.grassHeight), st.height, (v) => {
       st.height = v;
       if (st.grass && isBlade()) growGrass('height');
     });
@@ -168,17 +169,17 @@ export function paintGround(body) {
       syncPlantControls();
     };
 
-    const dens = selectRow('grass', Object.keys(pal.grassDensity), st.density, (v) => {
+    const dens = selectRow('Grass', Object.keys(pal.grassDensity), st.density, (v) => {
       st.density = v;
       if (st.grass) growGrass('density');
     });
     body.appendChild(dens.row);
     body.appendChild(btnRow(
-      btn('🌱 grow', () => { if (growGrass()) flashHint(`${st.plant} growing`); }),
-      btn('mow', () => { st.grass = false; want = null; syncGrass(); flashHint('field cleared'); }),
+      btn('🌱 Grow', () => { if (growGrass()) flashHint(`${st.plant} growing`); }),
+      btn('Mow', () => { st.grass = false; want = null; syncGrass(); flashHint('field cleared'); }),
     ));
 
-    const tint = selectRow('tint', Object.keys(pal.tints), st.tint, (v) => {
+    const tint = selectRow('Tint', Object.keys(pal.tints), st.tint, (v) => {
       st.tint = v;
       growTerrain({ layers: terrainArgs(pal, { tint: v }, terrainEditBase() ?? fresh()).layers });
       if (st.grass) growGrass('tint');
@@ -199,8 +200,8 @@ export function paintGround(body) {
     };
     const lo = num('height (m) that black maps to'), hi = num('height (m) that white maps to');
     const range = document.createElement('div');
-    range.style.cssText = 'display:flex;gap:4px;align-items:center;font-size:11px;color:var(--dim)';
-    range.append('black', lo, 'm  white', hi, 'm');
+    range.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:11px;color:var(--dim)';   // wraps at a phone's width (panels-tour-probe)
+    range.append('Black', lo, 'm  White', hi, 'm');
     const fillRange = () => fetch(`/heightmap?world=${encodeURIComponent(CONFIG.world)}&format=json`)
       .then((r) => (r.ok ? r.json() : null))
       .then((m) => { if (m && !lo.value && !hi.value) { lo.value = (+m.min).toFixed(1); hi.value = (+m.max).toFixed(1); } })
@@ -237,13 +238,13 @@ export function paintGround(body) {
       } catch (e) { report('heightmap import', e); flashHint(`heightmap import failed: ${e.message ?? e}`); }
     };
     wrap.append(btnRow(
-      btn('⬇ export heightmap', () => {
+      btn('⬇ Export heightmap', () => {
         const a = document.createElement('a');
         a.href = `/heightmap?world=${encodeURIComponent(CONFIG.world)}&res=257`;
         a.download = `${CONFIG.world}-heightmap.png`;
         a.click();
       }),
-      btn('⬆ import heightmap', () => file.click()),
+      btn('⬆ Import heightmap', () => file.click()),
     ), range, file);
     fillRange();
     return wrap;

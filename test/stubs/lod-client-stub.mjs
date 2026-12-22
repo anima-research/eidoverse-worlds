@@ -164,10 +164,13 @@ export const getSystemEvery = (k) => every[k] ?? 1;
 // ui.js: toasts recorded
 export const toasts = [];
 export const toast = (msg, kind, ms) => { toasts.push({ msg, kind, ms }); };
-// statuschips.js: the chips on show, by id (the governor's model-detail shed posts one and lifts it)
+// statuschips.js / graphics-notice.js: the chips on show, by id (the governor's model-detail shed posts one and lifts it)
 export const chips = new Map();
 export const statusChip = (spec) => { chips.set(spec.id, spec); };
 export const clearStatusChip = (id) => { chips.delete(id); };
+export const reportSimplified = (id, detail) => { chips.set(id, { id, detail }); };
+export const clearSimplified = (id) => { chips.delete(id); };
+export const clearSimplifiedPrefix = (prefix) => { for (const k of [...chips.keys()]) if (k.startsWith(prefix)) chips.delete(k); };
 
 // ---- world.js (its maps) ----------------------------------------------------
 export const entities = new Map();
@@ -185,6 +188,8 @@ export const parentIdOf = (id) => state.st.entities?.[id]?.parent?.to ?? null;
 export const ancestorsOf = (id) => { const out = []; const seen = new Set([id]); for (let p = parentIdOf(id); p && state.st.entities[p] && !seen.has(p); p = parentIdOf(p)) { out.push(p); seen.add(p); } return out; };
 export const avatarMounts = new Map();
 export const editHolds = new Set();
+export const onEditHold = () => {};
+export const isEditHeld = (id) => editHolds.has(id);
 export function findPart(root, name) {
   let hit = null;
   root?.traverse?.((o) => { if (!hit && o.name === name) hit = o; });

@@ -3,7 +3,7 @@ import { isObj } from "../is.js";
 import { COMPONENTS, mapRefs } from "../componentspec.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
-import { refuse, said } from "./refuse.js";
+import { refuse, said, unseen } from "./refuse.js";
 import { clone, createOps, delOp, setOp } from "./storage.js";
 import { descendants, worldT } from "./math.js";
 import { creatorOf } from "./rights.js";
@@ -12,6 +12,7 @@ import { unstampShape } from "../objects.js";
 /** A copy's top is an object (objects.js) where the world has objects; where it doesn't, a copy carries no roots. */
 const rooted = (w, c, top) => { if (!objectsOn(w)) delete c["object-root"]; else if (top && c.socket === undefined) c["object-root"] = {}; return c; };   // a socket is never a root
 const guess = (...a) => UP.guess(...a);
+const guessThing = (...a) => UP.guessThing(...a);
 const mint = (...a) => UP.mint(...a);
 const resolve = (...a) => UP.resolve(...a);
 
@@ -33,7 +34,7 @@ function publishLinks(ctx, a, inside, keyOf, partsOf) {
 }
 function buildPublish(ctx, a, w) {
   const roots = Array.isArray(a.from) ? a.from : [a.from];
-  for (const r of roots) if (!ctx.st.entities[r]) refuse("not-found", `no '${r}'`, "look lists what's here", { didYouMean: guess(r, Object.keys(ctx.st.entities)) });
+  for (const r of roots) if (!ctx.st.entities[r]) refuse("not-found", `no '${r}'`, "look lists what's here", { didYouMean: guessThing(r, ctx.st) });
   if (roots.length > 1) return publishGroup(ctx, a, w, roots);
   const from = roots[0];
   const ids = [from, ...descendants(ctx.st, from)];
@@ -134,8 +135,24 @@ function buildUpdate(ctx, a, w) {
   for (const o of ops) ctx.refs.add(o.id);
   return ops;
 }
+// create's at as {pos, yaw | q, scale}: one checker for a plain create (writes.js createAt) and a create from here, so
+// each refusal names the wrong part the same way at both (writes.js imports this layer, not the other way)
+const AT_KEYS = ["pos", "yaw", "q", "scale"];
+const atNums = (v, n) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+/** Refuses an object at whose parts are wrong (an unknown key, pos not [x, y, z], a yaw that isn't a number, yaw with q). */
+export function checkAtObject(at, fix) {
+  const keys = Object.keys(at);
+  if (!keys.length) refuse("shape", `create's at {} names nothing: give pos, yaw, q or scale`, fix);
+  const odd = keys.find((k) => !AT_KEYS.includes(k));
+  if (odd !== undefined) refuse("shape", `create's at: ${JSON.stringify(odd).slice(0, 40)} isn't one of pos, yaw, q, scale`, fix, { didYouMean: guess(odd, AT_KEYS) });
+  if (at.pos !== undefined && !atNums(at.pos, 3)) refuse("shape", `create's at: pos is three numbers [x, y, z]: got ${JSON.stringify(at.pos)?.slice(0, 60)}`, fix);
+  if (at.yaw !== undefined && !Number.isFinite(at.yaw)) refuse("shape", `create's at: yaw is a number (radians): got ${JSON.stringify(at.yaw)?.slice(0, 40)}`, fix);
+  if (at.yaw !== undefined && at.q !== undefined) refuse("shape", "create's at: yaw or q, not both", fix);
+}
+
 function buildCreateFrom(ctx, a) {
   if (a.at !== undefined && (!a.at || typeof a.at !== "object" || Array.isArray(a.at))) refuse("shape", `with from, at is {pos, yaw|q}: got ${JSON.stringify(a.at).slice(0, 80)}`, "create {from, at: {pos: [x, y, z], yaw}}");
+  if (a.at !== undefined) checkAtObject(a.at, "create {from, at: {pos: [x, y, z], yaw}}");
   if (typeof a.from === "string" && !a.from.startsWith("sha256:")) return buildDuplicate(ctx, a);
   const w = ctx.w; let rec;
   try { rec = w.getBlob(a.from); } catch { refuse("not-found", `no blueprint ${a.from}`, "find {kind: 'blueprint'} lists this world's blueprints"); }
@@ -160,7 +177,7 @@ function buildCreateFrom(ctx, a) {
 
 function buildDuplicate(ctx, a) {
   const st = ctx.st, src = a.from;
-  if (src === "@world" || !st.entities[src]) refuse("not-found", `no thing called '${src}' to copy`, "from takes a blueprint hash (sha256:…) or the id of a thing here", { didYouMean: guess(String(src), Object.keys(st.entities)) });
+  if (src === "@world" || !st.entities[src]) refuse("not-found", `no thing called '${src}' to copy`, "from takes a blueprint hash (sha256:…) or the id of a thing here", { didYouMean: guessThing(String(src), st) });
   const all = [src, ...descendants(st, src)];
   const sc = st.entities[src].c;
   const id = a.id ?? mint(st);
@@ -181,5 +198,8 @@ function buildDuplicate(ctx, a) {
   return ops;
 }
 
-const thingSaid = (st, id) => { const l = st?.entities?.[id]?.c?.label; return typeof l === "string" && l.trim() ? `${l.trim()} (${id})` : id; };
+/** A thing as a refusal names it: its label and id; to a reader without inspect who can't perceive it (authority.js
+ *  askerSees), "something" (a hidden wall found by walking into it is there, but not who made it or what it is called). */
+const thingSaid = (st, id) => { if (unseen(id)) return "something";
+  const l = st?.entities?.[id]?.c?.label; return typeof l === "string" && l.trim() ? `${l.trim()} (${id})` : id; };
 export { BLUEPRINTS, buildCreateFrom, buildPublish, buildUpdate, thingSaid };

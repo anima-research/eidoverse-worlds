@@ -12,7 +12,7 @@ const closeOutside = (e) => { if (openPop && !openPop.pop.contains(e.target) && 
 addEventListener('pointerdown', closeOutside, true);
 // a VR panel's laser dispatches mouse events only (htmlmesh), never pointer events: an outside click must close there too
 addEventListener('mousedown', (e) => { if (e.target?.closest?.('#xr-stage')) closeOutside(e); }, true);
-addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openPop) { e.preventDefault(); closePop(); } });   // on document: before the window's cancel fallback (controller.js)
 bus.on('xr:state', () => closePop());
 
 function label(sel) { return sel.selectedOptions[0]?.textContent ?? sel.options[0]?.textContent ?? ''; }
@@ -71,8 +71,8 @@ export function skinSelect(sel) {
   };
   btn.onkeydown = (e) => {
     const i = sel.selectedIndex;
-    if (e.key === 'ArrowDown' && i < sel.options.length - 1) { sel.selectedIndex = i + 1; sel.dispatchEvent(new Event('change', { bubbles: true })); paint(); e.preventDefault(); }
-    if (e.key === 'ArrowUp' && i > 0) { sel.selectedIndex = i - 1; sel.dispatchEvent(new Event('change', { bubbles: true })); paint(); e.preventDefault(); }
+    if (e.key === 'ArrowDown' && i < sel.options.length - 1) { sel.selectedIndex = i + 1; sel.dispatchEvent(new Event('change', { bubbles: true })); paint(); e.preventDefault(); }   // keys: none — an open dropdown's own ↑↓
+    if (e.key === 'ArrowUp' && i > 0) { sel.selectedIndex = i - 1; sel.dispatchEvent(new Event('change', { bubbles: true })); paint(); e.preventDefault(); }   // keys: none — an open dropdown's own ↑↓
   };
 }
 

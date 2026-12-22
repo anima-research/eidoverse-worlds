@@ -1,3 +1,4 @@
+// gate: lane=core
 // test/protocol/authority-check.ts — slice 2's in-process checks (the server-level ones over a real WebSocket are
 // server-check.ts). usage: bun test/protocol/authority-check.ts
 //   N   names.js: one encoding for actors, ids and components; the lab's `0abc` / `n0abc` collision is gone
@@ -141,7 +142,8 @@ if (runs("P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11
   { // a capability never acts through a lock: a basic-role participant's use of a handler that would move it, flag or not
     call("bob", "set", { throughLock: true, id: "cup2", component: "reactions", value: { nudge: { kind: "set", component: "transform", value: { pos: [0.2, 0.75, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } });
     const v = call("vic", "use", { id: "cup2", action: "nudge", throughLock: true }), b = call("bob", "use", { id: "cup2", action: "nudge", throughLock: true });
-    ok(code(v) === "locked" && /not a handler/.test(v.refused.fix), "P22 a basic-role participant can't move it through a handler with throughLock (they may not remove the lock)", v.refused);
+    // an edit lock is inspection (look hides it): a basic participant's refused handler answers one line, whatever stopped it
+    ok(code(v) === "rights" && /can't run right now/.test(v.refused.reason) && !/lock/.test(JSON.stringify(v.refused)), "P22 a basic-role participant can't move it through a handler with throughLock (they may not remove the lock, and aren't told of it)", v.refused);
     ok(code(b) === "locked", "P23 …nor can a builder through a handler (throughLock covers your own edits, not a capability)", b.refused); }
   ok(code(call("vic", "delete", { id: "tbl", component: "lock" })) === "rights" && code(call("vic", "set", { id: "cup2", component: "lock", value: true })) === "rights", "P24 a basic-role participant may neither unlock nor lock");
   ok(code(call("olive", "set", { id: "@world", component: "lock", value: true })) === "world", "P25 @world can't be locked (even by its owner)");
@@ -165,7 +167,7 @@ if (runs("P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11
     ok(call("bob", "use", { id: "gate", action: "bolt" }).ok && (({ open, locked }) => JSON.stringify({ open, locked }))(W().state().entities.gate.c.openable) === '{"open":true,"locked":true}', "P34 bolting sets openable.locked, inside its own component");
     const r = call("vic", "use", { id: "gate", action: "open" });
     ok(code(r) === "barred" && !("locked" in W().state().entities.gate.c) && !("open" in W().state().entities.gate.c), "P35 …then opening is barred by door.locked; no top-level `locked` or `open` exists", r.refused);
-    const i = call("vic", "inspect", { id: "gate" }); ok(i.notForYou?.some((x) => x.action === "open") && i.openable?.locked === true, "P36 inspect shows why, and the door's state", i.notForYou);
+    const i = call("vic", "look", {}).things?.find((x) => x.id === "gate"); ok(i?.notForYou?.some((x) => x.action === "open") && i?.openable?.locked === true, "P36 look shows why, and the door's state (inspect is the inspect permission's)", i?.notForYou);
     call("olive", "set", { id: "gate", component: "lock", value: true });
     ok(code(call("bob", "use", { id: "gate", action: "bolt" })) === undefined, "P37 an edit lock doesn't stop using the door (v1: use stays open)");
     // an openable thing with nothing that opens it offers 'open' on its own (R 10-11 23:17: the gym door had only openable)
@@ -338,7 +340,7 @@ if (runs("UM0", "UM1", "UM2", "UM3", "UM4", "UM5", "UM6")) { const old = [{ seq:
     return { r, added, same: digest(w2.state()) === d, st: w2.state() }; };
   const whole = (u, act, ops) => !u.r.ok && u.r.refused?.code === "undo-unavailable" && u.r.refused.cause === "migration-transformed" && u.r.refused.act === act
     && JSON.stringify(u.r.refused.ops.map((o) => [o.index, o.id, o.component])) === JSON.stringify(ops)
-    && u.added.length === 1 && u.added[0].kind === "request" && u.added[0].body?.refused?.code === "undo-unavailable" && !u.added.some((e) => e.kind === "change") && u.same;
+    && u.added.length === 0 && u.same;   // a refusal appends nothing
   const a = tryUndo({ act: single });
   ok(whole(a, single, [[0, "tbl", "sockets"]]), "UM1 undo of an imported act whose one op the lift rewrote refuses whole: undo-unavailable, migration-transformed, the act and op 0; no change entry, the state unchanged", [a.r, a.added.map((e) => e.kind)]);
   const bx = tryUndo({ act: mixed });
@@ -466,7 +468,7 @@ if (runs("U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9")) { const dir = ro
   { const X = actIndexOf(w); ok(X.purged.has(b1.act) && X.purgedOps.size === 2, "U9 the index knows both purges (an act body and a set value)", [[...X.purged], [...X.purgedOps]]); } }
 
 // ---- E: expect (§3a: a gesture settles as one act with expect on its starting values), duplicate, redo ----
-if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5", "CA1", "CA2", "CA3", "CA4", "CA5", "CA6", "CA7", "R1", "R2", "R3")) { const dir = root + "expect/"; let now = clock.t + 6000;
+if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5", "CA1", "CA2", "CA3", "CA4", "CA4b", "CA4c", "CA5", "CA6", "CA6b", "CA7", "R1", "R2", "R3")) { const dir = root + "expect/"; let now = clock.t + 6000;
   const w = openLive(dir, "expect", { kindOf: LABKIND, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   const n = () => w.entries.length;
@@ -481,8 +483,8 @@ if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5"
   const before = n();
   const e2 = call("ann", "set", { id: "tbl", component: "transform", value: { ...moved, pos: [5, t0.pos[1], 5] }, expect: [{ id: "tbl", component: "transform", value: moved }] });
   const rec = w.entries.slice(before);
-  ok(code(e2) === "changed" && e2.refused.by === "bob" && rec.length === 1 && rec[0].kind === "request" && rec[0].body?.refused?.code === "changed" && w.state().entities.tbl.c.transform.pos[0] === 2,
-    "E2 someone changed it since: refused `changed`, naming them; no change is written, only the attempt (an act carrying its refusal, round-2 R7)", [e2.refused, rec.map((e) => [e.kind, e.body?.refused])]);
+  ok(code(e2) === "changed" && e2.refused.by === "bob" && rec.length === 0 && w.state().entities.tbl.c.transform.pos[0] === 2,
+    "E2 someone changed it since: refused `changed`, naming them; nothing is written (a refusal appends nothing)", [e2.refused, rec.map((e) => [e.kind, e.verb])]);
   ok(code(call("ann", "set", { id: "tbl", component: "label", value: "x", expect: [{ id: "tbl", component: "label", value: "y" }] })) === "changed", "E3 expecting a value that isn't there");
   ok(call("ann", "set", { id: "tbl", component: "label", value: "x", expect: [{ id: "tbl", component: "label" }] }).ok, "E4 value left out = expect it absent");
   ok(code(call("ann", "set", { id: "tbl", component: "label", value: "z", expect: [{ id: "tbl", component: "label" }] })) === "changed", "E4b …and refused once it's there");
@@ -508,10 +510,19 @@ if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5"
     const r2 = call("bob", "create", { id: "at-xz", model: "crate", at: [-6, -9] }); const t2 = w.state().entities["at-xz"]?.c.transform;
     ok(r2.ok && t2 && t2.pos[0] === -6 && t2.pos[2] === -9, "CA3 create {at: [x, z]} sets it on the ground there (place {at})", [r2.refused, t2]);
     const bad = [{ pos: [1, 2] }, { pos: [0, 0, 0], yaw: "north" }, { colour: 1 }, {}, "here", [1, 2, 3, 4], { pos: [0, 0, 0], yaw: 1, q: [0, 0, 0, 1] }];
-    const codes = bad.map((at, i) => code(call("bob", "create", { id: `at-bad-${i}`, model: "crate", at })));
+    const replies = bad.map((at, i) => call("bob", "create", { id: `at-bad-${i}`, model: "crate", at })), codes = replies.map(code);
     ok(codes.every((c) => c === "shape") && bad.every((_, i) => !w.state().entities[`at-bad-${i}`]), "CA4 a malformed at is a shape refusal, and nothing is made", codes);
+    // each refusal names what is wrong with this at, not the general shape (C12 sweep: yaw "north" read only "at is a point")
+    const why = [/pos is three numbers/, /yaw is a number/, /"colour" isn't/, /names nothing/, /a point or/, /a point or/, /yaw or q, not both/];
+    const reasons = replies.map((r) => r.refused?.reason ?? "ok");
+    ok(reasons.every((r, i) => why[i].test(r)), "CA4b …and each refusal says what is wrong with that at", reasons);
+    { const r = call("bob", "create", { id: "at-typo", model: "crate", at: { position: [0, 0, 0] } }).refused;
+      ok(r?.code === "shape" && JSON.stringify(r?.didYouMean ?? []).includes("pos"), "CA4c …and an unknown key in at suggests the one it may have meant (position → pos)", r); }
     ok(code(call("bob", "create", { id: "at-both", model: "crate", at: [1, 1], place: { at: [2, 2] } })) === "shape", "CA5 at and place together is a shape refusal (one way of saying where)");
     ok(code(call("bob", "create", { from: "tbl", at: [1, 2, 3] })) === "shape", "CA6 with from, at is {pos, yaw|q}: an array is a shape refusal (never spread into the transform)");
+    // with from, an object at gets the same part-by-part refusal as a plain create (one checker, blueprints.js checkAtObject)
+    { const r = [{ yaw: 1, q: [0, 0, 0, 1] }, { position: [0, 0, 0] }, { pos: [1, 2] }].map((at) => call("bob", "create", { from: "tbl", at }).refused);
+      ok(/yaw or q, not both/.test(r[0]?.reason ?? "") && /"position" isn't/.test(r[1]?.reason ?? "") && /pos is three numbers/.test(r[2]?.reason ?? ""), "CA6b …and an object at with from is refused part by part, as create's own (yaw with q is no longer overwritten)", r); }
     // #147: a bare yaw is radians, so one past ±2π (30, 90, 180: degrees typed as radians) is refused with the fix, at each door that takes one
     const wild = [call("bob", "create", { id: "at-deg", model: "crate", at: { pos: [-6, 0, -8], yaw: 30 } }), call("bob", "create", { from: "tbl", at: { pos: [1, 0, 1], yaw: -90 } }),
       call("bob", "set", { id: "at-yaw", component: "transform", value: { yaw: 180 } })];
@@ -654,6 +665,24 @@ if (runs("LK2")) { let now = clock.t + 7350; const dir = root + "cone/", K = LAB
   ok(tint.ok && !wider.ok && wider.refused?.code === "bounds" && /must be smaller than its cone half-angle/.test(wider.refused?.reason ?? "") && del.ok && undo.ok,
     "LK2 a spot stored with its inner past its cone (before the rule) takes a colour merge and an undo after delete; a write that changes its cone is judged and refused with why",
     { tint: tint.refused ?? tint.ok, wider: wider.refused ?? wider.ok, del: del.refused ?? del.ok, undo: undo.refused ?? undo.ok }); }
+
+// ---- E-169: a set reaction targeting component "reactions" never recurses infinitely (RangeError) ----
+if (runs("EV2")) { let now = clock.t + 7200; const w = openLive(root + "react-rec/", "react-rec", { kindOf: LABKIND, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
+  call("ann", "create-world", { title: "react-rec" });
+  call("ann", "create", { id: "box", model: "crate", place: { at: [3, 3] }, components: { reactions: { b: { kind: "set", component: "label", value: "v1" } } } });
+  const r1 = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", field: "b", value: { kind: "set", component: "label", value: "v2" } }, b: { kind: "set", component: "label", value: "v1" } } });
+  const r2 = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", field: "b", value: { kind: "set", component: "label", value: "v3" } }, b: { kind: "set", component: "label", value: "v1" } } });
+  const rBad = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "bogus" } } } } });
+  const rBadInner = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "set", component: "label", value: 123 } } } } });
+  const rBadDeep = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "set", component: "reactions", value: { c: { kind: "bogus" } } } } } } });
+  const rBadDeepVal = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "set", component: "reactions", value: "nope" } } } } });
+  const rBadDeepLbl = call("ann", "set", { id: "box", component: "reactions", value: { a: { kind: "set", component: "reactions", value: { b: { kind: "set", component: "reactions", value: { c: { kind: "set", component: "label", value: 123 } } } } } } });
+  ok(r1.ok && r2.ok && !rBad.ok && rBad.refused?.code === "shape" && !rBadInner.ok && rBadInner.refused?.code === "shape"
+    && !rBadDeep.ok && rBadDeep.refused?.code === "shape" && !rBadDeepVal.ok && rBadDeepVal.refused?.code === "shape"
+    && !rBadDeepLbl.ok && rBadDeepLbl.refused?.code === "shape",
+    "EV2 a set reaction targeting reactions.<field> stays editable without RangeError recursion, and invalid nested handlers (1- and 2-deep) are still refused (E-169)",
+    { r1: r1.ok, r2: r2.ok, rBad: rBad.refused, rBadInner: rBadInner.refused, rBadDeep: rBadDeep.refused, rBadDeepVal: rBadDeepVal.refused, rBadDeepLbl: rBadDeepLbl.refused }); }
 
 // ---- R: a per-op redaction reaches undo (review 11-05 B1: undo read the pre-rename `op` key and wrote the value back) ----
 if (runs("RD1")) { let now = clock.t + 7500; const w = openLive(root + "redact-undo/", "redact-undo", { kindOf: LABKIND, now: () => now, catalogue: LAB_CATALOGUE });
@@ -1025,7 +1054,7 @@ if (runs("WT1", "WT2", "WT3", "WT4")) { const { warningText } = await import("..
   ok(warningText({ id: "cup", kind: "overlap", with: "x--4d617269676f6c64", by: 0.1 }) === "cup overlaps Marigold by 0.1 m", "WT2 an overlap reads as a sentence, names decoded");
   const ww = callAt("warnwords");
   ww("ann", "create-world", { title: "warnwords" });
-  const far = ww("ann", "create", { id: "far", model: "crate", components: { transform: { pos: [500, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
+  const far = ww("ann", "create", { id: "far", model: "crate", components: { transform: { pos: [5000, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   ok((far.warnings ?? []).some((w) => w.kind === "out-of-bounds" && w.bounds?.max), "WT3 the authority's out-of-bounds warning carries the bounds", far.warnings);
   const { enc } = await import("../../shared/protocol/names.js");
   ww("ann", "set", { id: "@world", component: "roles:" + enc("Hazel"), value: { role: "builder" } });
@@ -1208,7 +1237,7 @@ if (runs("T1a", "T1b", "T1d", "T1e")) { clock.advance(100); const R = (verb, arg
   ok(S("chair", "particles", { effect: "dust", params: { area: [2, 0.5, 2] } }).ok && S("chair", "particles", { effect: "dust", params: { area: [2, 99, 2] } }).refused?.code === "bounds", "T1e particles' area param [x,y,z] is taken, and bounded per axis");
   ok(S("chair", "particles", { effect: "fire", params: { texture: "../../etc/x.png" } }).refused?.code === "shape", "T1e a texture outside the particle library is refused"); }
 // CP (Commons parity audit (old world → new), 10-06): use with no action, the whole log's history paged and filtered, the spoken trio
-if (runs("CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7", "CP8")) { const R = callAt("cp");
+if (runs("CP1", "CP2", "CP3", "CP4", "CP5", "CP7", "CP8")) { const R = callAt("cp");
   R("ann", "create-world", { title: "cp" }); R("ann", "set", { id: "@world", component: "roles:vic", value: { role: "basic" } });   // vic plays, can't build (R 10-21: newcomers build in a new world)
   R("ann", "create", { id: "rock", model: "crate" });
   const u0 = R("ann", "use", { id: "rock" });
@@ -1234,8 +1263,6 @@ if (runs("CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7", "CP8")) { const R = ca
   ok(a1.entries.length === 2 && a1.entries[0].seq > all[0].seq && a1.next === a1.entries[1].seq, "CP5 …and {after} forward", a1);
   ok(R("ann", "history", { verbs: [], limit: 5 }).entries?.length === 5, "CP5 verbs: [] is no filter (it matched nothing)");
   ok(R("ann", "history", { verbs: "say" }).refused?.code === "shape" && R("ann", "history", { id: "rock", verbs: ["set"] }).refused?.code === "shape", "CP5 a malformed verbs, or verbs on one thing's history, is refused, not ignored");
-  const ref = R("ann", "history", { verbs: ["create"], limit: 10 }).entries.find((e) => e.actor === "vic");
-  ok(ref?.body?.refused?.code === "rights", "CP6 a refused attempt reads as refused in history (its body says so)", ref);
   // a translated world: a v1 entry is a request `imported` naming its v1 verb (body.verb); verbs: ['comp'] finds it
   { const old = [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log", roles: { ann: { role: "owner" } } } },
       { seq: 1, ts: 2, actor: "ann", verb: "spawn", args: { id: "lamp_1", lib: "crate", pos: [1, 0, 1] } },
@@ -1655,8 +1682,8 @@ if (runs("BT1", "BT2", "BT3", "BT4", "BT4b", "BT6", "BT5")) { const name = "batc
   // an inherited name is no argument (review of #260, #522/#538): `toString` is `in` every object; the attempt act doesn't list it as known
   const n2 = openWorld(root, name).entries.length;
   const ih = call("olive", "delete", { id: "lamp", toString: 1 });
-  const att = openWorld(root, name).entries.slice(n2).map((e) => e.body).find((b) => b?.refused);
-  ok(!ih.ok && code(ih) === "unknown-arg" && !!ents().lamp && att && !att.argNames.includes("toString") && att.unknownArgs === 1, "BT6 delete {id, toString} is refused unknown-arg; its attempt act counts toString as unknown, never as a known name", [ih.refused ?? ih, att]);
+  const added = openWorld(root, name).entries.length - n2;
+  ok(!ih.ok && code(ih) === "unknown-arg" && /toString/.test(ih.refused?.reason ?? "") && !!ents().lamp && added === 0, "BT6 delete {id, toString} is refused unknown-arg, naming toString (an inherited name is no argument), and appends nothing", [ih.refused ?? ih, added]);
   // each verb the help names, with args it accepts alone, dry: a verb named here without args below fails the row too
   const ARGS = { create: { model: "crate" }, set: { id: "lamp", component: "description", value: "x" }, delete: { id: "shade" }, place: { id: "shade", on: "lamp" },
     turn: { id: "lamp", axis: "y", deg: 10 }, sky: { hours: 7 }, weather: { hours: 7 } };

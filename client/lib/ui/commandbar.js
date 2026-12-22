@@ -2,12 +2,16 @@ import { list, grouped } from './actions.js';
 import { svg, has, rsvg, hasLine, fsvg, hasFill } from './icons.js';
 import { escapeHtml as esc } from './markup.js';
 import { bus } from '../base.js';
+import { moveLabel, commandIs, keyLabel } from '../../../shared/input.js';
 
 const SEEN_LS = 'ew-lantern-seen';
+export const LANTERN_SETTLE_MS = 60_000;
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent || '');
-export const CHORD = isMac ? '⌘K' : 'Ctrl K';
+export const CHORD = keyLabel('key:lantern', { mac: isMac });
 
 let root = null, input = null, listEl = null, pill = null;
+let pillState = 'neutral';   // 'expanded' (first 60 s unseen) -> 'glow' (icon-only glowing until clicked) -> 'neutral'
+let settleTimer = null;
 let rows = [];
 let sel = 0;
 let best = -1;
@@ -30,7 +34,7 @@ export function openLantern(text = '') {
   render();
   input.focus();
   try { localStorage.setItem(SEEN_LS, '1'); } catch { /* private mode */ }
-  if (pill?.classList.contains('fresh')) { pill.classList.remove('fresh'); paintPill(); }
+  setPillState('neutral');
   bus.emit('lantern');
 }
 
@@ -175,9 +179,10 @@ function place() {
   }
   let x = innerWidth / 2, b = PILL_B;
   const pw = pill?.offsetWidth ?? 0;
+  const ph = pill?.offsetHeight || PILL_H;
   if (spot) {
     x = Math.min(Math.max(spot.x * innerWidth, pw / 2 + EDGE), innerWidth - pw / 2 - EDGE);
-    b = Math.min(Math.max(spot.b, EDGE), innerHeight - PILL_H - EDGE);
+    b = Math.min(Math.max(spot.b, EDGE), innerHeight - ph - EDGE);
   } else {
     const line = document.getElementById('chatline');
     const frame = line?.closest('.frame');
@@ -199,9 +204,9 @@ function place() {
   setVar('--ln-b', spot ? `${b}px` : null);
   const half = Math.min(580, innerWidth - 24) / 2;
   setVar('--ln-px', `${Math.round(Math.min(Math.max(x, half + 12), innerWidth - half - 12))}px`);
-  const down = !!spot && innerHeight - b - PILL_H / 2 < innerHeight / 2;
+  const down = !!spot && innerHeight - b - ph / 2 < innerHeight / 2;
   root.classList.toggle('down', down);
-  setVar('--ln-t', down ? `${innerHeight - b - PILL_H}px` : null);
+  setVar('--ln-t', down ? `${innerHeight - b - ph}px` : null);
 }
 /** Reset layout: the resting line goes back to its default spot. */
 export function resetPillPlace() {
@@ -262,37 +267,67 @@ function paintRest() {
 }
 
 const EMARK = () => fsvg('lantern', 20) || '∃';
+const SEARCH_MARK = () => rsvg('magnifying-glass', 18) || EMARK();
 
-function paintPill() {
-  const fresh = pill.classList.contains('fresh');
-  pill.innerHTML = `<span class="lp-glyph" aria-hidden="true">${EMARK()}</span>`
-    + `<span class="lp-text">${fresh ? '<kbd>WASD</kbd> move · type or say anything — try <q>wave</q>' : 'type or say anything'}</span>`
-    + `<kbd class="lp-chord">${CHORD}</kbd>`;
+/** Active controls read dynamically from shared/input.js BINDINGS at render time (never hard-coded strings). */
+export function lanternControls({ mac = isMac } = {}) {
+  return [
+    { keys: moveLabel().keys, label: 'move' },
+    { keys: keyLabel('jump', { mac }), label: 'jump' },
+    { keys: keyLabel('key:lantern', { mac }), label: 'search' },
+  ].filter((c) => c.keys);
 }
 
-export function initLantern({ submit } = {}) {
+function setPillState(next) {
+  if (next === 'neutral' && settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
+  pillState = next;
+  if (!pill) return;
+  pill.dataset.state = next;
+  pill.classList.toggle('fresh', next === 'expanded');
+  pill.classList.toggle('glow', next === 'glow');
+  pill.classList.toggle('settled', next !== 'expanded');
+  paintPill();
+  place();
+}
+
+function paintPill() {
+  const controls = lanternControls();
+  const chord = keyLabel('key:lantern', { mac: isMac }) || CHORD;
+  const controlsText = controls.map((c) => `${c.keys} ${c.label}`).join(' · ');
+  pill.title = pillState === 'expanded'
+    ? `Search & commands (${chord})`
+    : `Search & commands (${chord}) — ${controlsText}`;
+  pill.setAttribute('aria-label', pill.title);
+  const textHtml = pillState === 'expanded'
+    ? `<span class="lp-text">${controls.map((c) => `<kbd>${esc(c.keys)}</kbd> ${esc(c.label)}`).join(' · ')}</span>`
+    : '';
+  pill.innerHTML = `<span class="lp-glyph" aria-hidden="true">${EMARK()}</span>${textHtml}`;
+}
+
+export function initLantern({ submit, settleMs = LANTERN_SETTLE_MS } = {}) {
   if (root) return;
   deps = { submit: submit ?? deps.submit };
 
   root = document.createElement('div');
   root.id = 'lantern'; root.className = 'panel'; root.hidden = true;
-  root.innerHTML = `<div class="ln-head"><span class="ln-mark" aria-hidden="true">${EMARK()}</span>`
-    + '<input class="ln-input" type="text" autocomplete="off" spellcheck="false" aria-label="type or say anything">'
+  root.innerHTML = `<div class="ln-head"><span class="ln-mark" aria-hidden="true">${SEARCH_MARK()}</span>`
+    + '<input class="ln-input" type="text" autocomplete="off" spellcheck="false" aria-label="Search or say anything">'
     + '<kbd class="ln-esc">Esc</kbd></div>'
     + '<div class="ln-list" role="listbox"></div>'
     + '<div class="ln-foot"><span><kbd>↑↓</kbd>pick</span><span><kbd>Tab</kbd>do it</span><span><kbd>Enter</kbd>say it</span>'
     + '<span class="ln-grow"></span><span><kbd>/</kbd>commands</span></div>';
   input = root.querySelector('.ln-input');
   listEl = root.querySelector('.ln-list');
-  input.placeholder = 'type to talk · / for commands · or a word: sky, wave, mute…';
+  input.placeholder = 'search commands, actions, or type to talk…';
   document.body.appendChild(root);
 
   pill = document.createElement('button');
   pill.id = 'lantern-pill'; pill.className = 'panel'; pill.dataset.lanternToggle = '';
-  pill.title = `type or say anything (${CHORD})`;
-  let fresh = true; try { fresh = localStorage.getItem(SEEN_LS) !== '1'; } catch { /* private mode */ }
-  if (fresh) pill.classList.add('fresh');
-  paintPill();
+  let seen = false; try { seen = localStorage.getItem(SEEN_LS) === '1'; } catch { /* private mode */ }
+  setPillState(seen ? 'neutral' : 'expanded');
+  if (!seen && settleMs > 0) {
+    settleTimer = setTimeout(() => { settleTimer = null; if (pillState === 'expanded') setPillState('glow'); }, settleMs);
+  }
   paintRest();
   pill.onclick = () => { if (dragged) { dragged = false; return; } isLanternOpen() ? closeLantern() : openLantern(); };
   initPillDrag();
@@ -302,8 +337,8 @@ export function initLantern({ submit } = {}) {
   input.addEventListener('input', render);
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'ArrowDown') { e.preventDefault(); select(sel + 1, true); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1, true); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); select(sel + 1, true); }   // keys: none — the command bar's own ↑↓ through its rows
+    else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1, true); }   // keys: none — the command bar's own ↑↓ through its rows
     else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
     else if (e.key === 'Tab') { e.preventDefault(); if (!e.shiftKey && rows[sel]?.kind !== 'say') runRow(rows[sel]); }
     else if (e.key === 'Escape') { e.preventDefault(); closeLantern(); }
@@ -323,7 +358,7 @@ export function initLantern({ submit } = {}) {
   }, 120));
 
   addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.code !== 'KeyK' || e.altKey || e.shiftKey) return;
+    if (!commandIs(e, 'key:lantern') || e.altKey || e.shiftKey) return;   // the table binds it as Mod+K (Ctrl or ⌘)
     if (document.querySelector('.scrim.open')) return;
     e.preventDefault(); e.stopPropagation();
     if (isLanternOpen()) closeLantern(); else openLantern();

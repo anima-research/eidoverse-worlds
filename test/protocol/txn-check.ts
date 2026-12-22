@@ -1,3 +1,4 @@
+// gate: lane=core also=mutants:"--mutants"
 // test/protocol/txn-check.ts: the transaction service and the request capability (docs/decisions/TXN-CAPABILITY.md).
 // Real World, WorldLog, authority, files and REQUEST_MESSAGES; storage faults are injected at node:fs (the calls
 // server/durable.ts makes), and a slow warm() is a gate held in front of the real WorldLog.request.
@@ -29,7 +30,8 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { scratch, copyTree, readLF, linkInto } from "../gate/common.ts";
+import { scratch } from "../gate/common.ts";
+import { runMutants, mutantTree } from "../gate/mutants.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 // [name, file, find, replace, rows it must turn red]: the mutation each row exists to catch
@@ -62,26 +64,17 @@ const MUTANTS: [string, string, string, string, string[]][] = [
 // T8c, T8e and T8f check directory syncs, which the server doesn't make on win32 (durable.ts syncDir), and T8j mode bits, which
 // win32 doesn't have: there the rows that only they would turn red have nothing to catch, so their mutants are skipped
 const DIR_SYNC_ROWS = new Set(["T8c", "T8e", "T8f", "T8j"]);
-if (process.argv.includes("--mutants")) {
-  const ENGINE = path.resolve(import.meta.dir, "../.."); let bad = 0, ran = 0;
-  for (const [name, file, find, repl, rows] of MUTANTS) {
-    if (process.platform === "win32" && rows.length && rows.every((x) => DIR_SYNC_ROWS.has(x))) { console.log(`skip mutant '${name}': the server syncs no directory and sets no mode bits on win32`); continue; }
-    ran++;
-    const d = scratch("txnmut");
-    for (const dir of ["server", "shared", "client", "mcpl"]) copyTree(path.join(ENGINE, dir), path.join(d, dir));
-    for (const f of ["test/gate/common.ts", "test/gate/suite.ts", "test/gate/wait.ts", "test/protocol/txn-check.ts", "test/harness/labhost.ts", "test/harness/labmodels.js"]) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.copyFileSync(path.join(ENGINE, f), path.join(d, f)); }
-    fs.copyFileSync(path.join(ENGINE, "package.json"), path.join(d, "package.json")); linkInto(path.join(ENGINE, "node_modules"), path.join(d, "node_modules"));
-    const f = path.join(d, file); const src = readLF(f);
-    if (src.split(find).length !== 2) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the fix moved?)`); continue; }
-    fs.writeFileSync(f, src.replace(find, repl));
+if (process.argv.includes("--mutants")) await runMutants("txn-check", MUTANTS, {
+  skip: ([, , , , rows]) => process.platform === "win32" && rows.length && rows.every((x) => DIR_SYNC_ROWS.has(x))
+    ? "the server syncs no directory and sets no mode bits on win32" : null,
+  tree: () => mutantTree("txnmut", {
+    copy: ["server", "shared", "client", "mcpl", "test/gate/common.ts", "test/gate/mutants.ts", "test/gate/suite.ts", "test/gate/wait.ts", "test/protocol/txn-check.ts", "test/harness/labhost.ts", "test/harness/labmodels.js", "package.json"],
+  }),
+  run: (d) => {
     const r = Bun.spawnSync(["bun", path.join(d, "test/protocol/txn-check.ts")], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 300_000 });
-    const out = r.stdout.toString() + r.stderr.toString(); const red = [...out.matchAll(/^\s*FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = rows.length ? r.exitCode !== 0 && rows.every((x) => red.includes(x)) : r.exitCode === 0 && !red.length; if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → red: ${red.join(",") || "(none)"} (want ${rows.join(",")})`);
-    fs.rmSync(d, { recursive: true, force: true });
-  }
-  console.log(`[txn-check --mutants] ${ran} mutations run${ran < MUTANTS.length ? ` (${MUTANTS.length - ran} skipped on ${process.platform})` : ""}, ${bad} wrong (each must turn its rows red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+    return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
+  },
+});
 const root = scratch("txn");
 process.env.WORLDS_DIR = path.join(root, "w"); process.env.OPT_DIR = path.join(root, "opt"); process.env.SKIP_OPT_SWEEP = "1";
 process.env.SERVER_OPERATORS = "local:opie";
@@ -89,6 +82,10 @@ fs.mkdirSync(process.env.WORLDS_DIR, { recursive: true });
 const ENGINE = path.resolve(import.meta.dir, "../..");
 const { foundWorld, WorldLog, wireEntry } = await import("../../server/worldlog.ts");
 const { World } = await import("../../server/world.ts");
+const { entryFor } = await import("../../shared/protocol/perceive.js");
+/** A stored line as this connection is sent it: the log as it is to someone who inspects, else as perceived (these
+ *  worlds hold nothing hidden, so every thing is seen; someone else's request body goes as its commitment) */
+const asSent = (c, line) => wireEntry(c.sightAll ? line : entryFor(line, c.actorId ?? null, () => "seen", () => "seen"));
 const { REQUEST_MESSAGES } = await import("../../server/requestwire.ts");
 const { directoryFor } = await import("../../server/directory.ts");
 const { openLive } = await import("../harness/labhost.ts");
@@ -119,7 +116,7 @@ function tab(W_, actorId, { account = undefined, spectator = false } = {}) {
     ws: { send: (d) => { const m = JSON.parse(d);
       if (m.type === "reply") replies.push(m);
       if (m.type === "log") { logs.push(m); const L = lines(W_.name), n = L.length; if (n < m.from + m.entries.length) publishedNotOnDisk.push({ world: W_.name, from: m.from, n: m.entries.length, onDisk: n });
-        else { const differ = m.entries.findIndex((e, i) => JSON.stringify(wireEntry(JSON.parse(L[m.from + i]))) !== JSON.stringify(e));   // the same entries, not just enough lines
+        else { const differ = m.entries.findIndex((e, i) => JSON.stringify(asSent(c, JSON.parse(L[m.from + i]))) !== JSON.stringify(e));   // the same entries, not just enough lines
           if (differ >= 0) publishedNotOnDisk.push({ world: W_.name, from: m.from, differsAt: m.from + differ, sent: JSON.stringify(m.entries[differ]).slice(0, 200), onDisk: L[m.from + differ].slice(0, 200) }); } } } } };
   W_.w.clients.add(c); return { c, replies, logs };
 }
@@ -398,7 +395,7 @@ else { const { replaceDurable, putBlobFile } = await import("../../server/durabl
 // ---------------- T10 ----------------
 { const X = world("t10"); const guest = directoryFor(W).resolve({ sub: null, name: "guest" }); const t = tab(X, guest, { account: undefined }); t.c.anonymous = true;
   // reads and writes alike (a guest may say 20 in 10 s: 14 says, 86 reads), each through both recheck seams
-  for (let i = 0; i < 100; i++) if (i % 7 === 6 && i < 105) send(t, "say", { text: `n${i}` }); else send(t, "inspect", { id: "@world" });
+  for (let i = 0; i < 100; i++) if (i % 7 === 6 && i < 105) send(t, "say", { text: `n${i}` }); else send(t, "look", {});
   await tryUntil("all 100 replies", () => t.replies.length === 100, { ms: 3000, step: 10 });
   const bad = t.replies.filter((m) => !(m.ok === true && m.txn === "committed"));
   ok(t.replies.length === 100 && !bad.length && said(X, "n97") && t.replies.filter((m) => m.verb === "say").length === 14, "T10 100 serial requests from an unchanged guest connection: all committed, no false refusal", { n: t.replies.length, bad: bad.slice(0, 2) }); }

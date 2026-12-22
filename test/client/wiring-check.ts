@@ -68,13 +68,16 @@ const ROWS: Row[] = [
     must: [/^<img crossorigin="use-credentials" src="\$\{esc\(ORRERY\)\}\/api\/assets\//m],
     not: [[/^(?!.*crossorigin="use-credentials").*ORRERY\)?\}\/api\/assets\//m, '<img src="${ORRERY}/api/assets/${id}/file" alt="">'],
       [/^(?!.*crossorigin="use-credentials").*ORRERY\)?\}\/api\/assets\//m, '<img title="a > b" src="${esc(ORRERY)}/api/assets/${esc(id)}/file">']] },
-  // channel-cap-gate: typing is a notification, gated before the relay starts, handled in one place
+  // channel-cap-gate: typing and streaming are notifications, gated before their relays start, handled in one place
   { name: "channels/typing is gated on channelsTyping before the relay starts", file: "mcpl/net-server.ts", scope: after("private onTyping(", 1400), before: ["capAllowed(CAP.channelsTyping)", "this.typing.start("] },
-  { name: "the typing signal is handled once, in the notification listener; nothing acts on a stream chunk", file: "mcpl/net-server.ts", count: [/method\.CHANNELS_TYPING/g, 1],
-    must: [/this\.conn\.on\("notification"[\s\S]{0,200}method\.CHANNELS_TYPING[\s\S]{0,200}this\.onTyping\(/], not: [[/method\.CHANNELS_OUTGOING_CHUNK/, "case method.CHANNELS_OUTGOING_CHUNK:"]] },
+  { name: "tools/input/chunk is gated on toolInputStreaming before StreamRelay starts", file: "mcpl/net-server.ts", scope: after("private onToolInputChunk(", 1000), before: ["capAllowed(CAP.toolInputStreaming)", "this.stream.toolChunk("] },
+  { name: "tools/input/abort is gated on toolInputStreaming before StreamRelay aborts", file: "mcpl/net-server.ts", scope: after("private onToolInputAbort(", 1000), before: ["capAllowed(CAP.toolInputStreaming)", "this.stream.toolAbort("] },
+  { name: "the typing and tool-stream notifications are each handled once, in the notification listener", file: "mcpl/net-server.ts", count: [/method\.CHANNELS_TYPING/g, 1],
+    must: [/this\.conn\.on\("notification"[\s\S]{0,400}method\.CHANNELS_TYPING[\s\S]{0,200}this\.onTyping\(/, /this\.conn\.on\("notification"[\s\S]{0,600}"tools\/input\/chunk"[\s\S]{0,200}this\.onToolInputChunk\(/] },
   { name: "this.onTyping( is called from exactly one place", file: "mcpl/net-server.ts", count: [/this\.onTyping\(/g, 1] },
-  { name: "the session gives its first body a say hook that stops the relay", file: "mcpl/net-server.ts", scope: after("this.channelId = `world:${this.agent.world}`;", 400), must: [/this\.agent\.onSaid = \(\) => this\.typing\.stop\(\);/] },
-  { name: "travel hands the say hook to the next body before taking it from the old one", file: "mcpl/net-server.ts", scope: after("next.onEvent = old.onEvent;", 1600), before: ["next.onSaid = old.onSaid;", "old.onSaid = null;"] },
+  { name: "the session gives its first body a say hook that stops the typing relay", file: "mcpl/net-server.ts", scope: after("this.channelId = `world:${this.agent.world}`;", 300), must: [/this\.agent\.onSaid = \(\) => this\.typing\.stop\(\);/] },
+  { name: "wireAgentCallbacks gives a body the say hook that stops the typing relay", file: "mcpl/net-server.ts", scope: after("private wireAgentCallbacks(", 500), must: [/agent\.onSaid = \(\) => this\.typing\.stop\(\);/] },
+  { name: "travel wires the next body's callbacks before taking the say hook from the old one", file: "mcpl/net-server.ts", scope: after("const next = this.createAgent(w);", 1600), before: ["this.wireAgentCallbacks(next);", "old.onSaid = null;"] },
 ];
 // a client writer of an `until` uses serverUntil, never the raw fractional clock
 const CLIENT = walkJs("client/lib");

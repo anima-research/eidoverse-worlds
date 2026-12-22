@@ -1,0 +1,229 @@
+// test/client/assets-unit-test.mjs — assets.js & bodygate.js unit contracts consolidated from fetchbytes, vrm-license,
+// and bodygate (identical core-stub + loadwork-stub + Happy-DOM harness).
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/assets-unit-test.mjs
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
+GlobalRegistrator.register();
+HTMLCanvasElement.prototype.getContext = function () { const a = new Proxy(function () {}, { get: (_t, k) => (k === 'width' ? 100 : a), apply: () => a, set: () => true }); return new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 100 }) : a), set: () => true }); };
+import { plugin } from 'bun';
+import { stubResolve } from '../harness/stub.ts';
+import { tryUntil } from '../gate/wait.ts';
+import { suite } from '../gate/suite.ts';
+import { fixture, glbOf } from '../fixtures/body-fixture.ts';
+
+const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, '')}`;
+plugin({ name: 'core-stub', setup(build) {
+  stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+} });
+
+let fetchHandler = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+globalThis.fetch = (...a) => fetchHandler(...a);
+
+const { works } = await import('../stubs/loadwork-stub.mjs');
+const { armBodyGate, bodyGateArmed, releaseBodyGate, bodyGateOpen, awaitBodyGate } = await import('../../client/lib/render/bodygate.js');
+const { fetchBytes, makeLoader, loadGLB, loadVRM } = await import('../../client/lib/assets.js');
+const { resolveWingFold } = await import('../../client/lib/avatar/wings.js');
+const { WINGS_FOLDED } = await import('../../shared/wingpresence.js');
+const { parseGlb } = await import('../../server/glbparse.ts');
+
+const S = suite('assets-unit');
+const check = (name, ok, note) => S.check(name, ok, note);
+
+// ---- 1. fetchBytes (retry 5xx/net, evict failures, deduplicate concurrent) ----
+{
+  const script = new Map(), calls = [];
+  let held = [];
+  fetchHandler = async (path) => {
+    calls.push(path);
+    const q = script.get(path) ?? [];
+    const step = q.length ? q.shift() : { status: 200 };
+    if (step.hold) await new Promise((r) => held.push(r));
+    if (step.throw) throw new TypeError('network down');
+    return new Response(step.status === 200 ? new Uint8Array(step.len ?? 16) : null, { status: step.status, headers: step.status === 200 ? { 'content-length': String(step.len ?? 16) } : {} });
+  };
+  const _setTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => _setTimeout(fn, ms >= 700 ? 1 : ms, ...a);
+  try {
+    const count = (p) => calls.filter((c) => c === p).length;
+    const rejects = async (p) => { try { await p; return null; } catch (e) { return e; } };
+    const resolves = async (p) => { try { return { buf: await p, err: null }; } catch (err) { return { buf: null, err }; } };
+
+    console.log('FETCHBYTES — 503, 503, 200');
+    { const P = '/library/a.glb'; script.set(P, [{ status: 503 }, { status: 503 }, { status: 200, len: 24 }]);
+      const { buf, err } = await resolves(fetchBytes(P));
+      check('three attempts, then success', count(P) === 3 && buf?.byteLength === 24, `${count(P)} calls, ${buf?.byteLength} bytes${err ? `, rejected: ${err.message}` : ''}`);
+      await resolves(fetchBytes(P));
+      check('a success is cached (no fourth fetch)', count(P) === 3); }
+    console.log('FETCHBYTES — 404 is final, and evicted');
+    { const P = '/library/b.glb'; script.set(P, [{ status: 404 }, { status: 200, len: 8 }]);
+      const e = await rejects(fetchBytes(P));
+      check('one attempt, rejected', count(P) === 1 && /404/.test(e?.message ?? ''), `${count(P)} calls; ${e?.message}`);
+      const { buf, err } = await resolves(fetchBytes(P));
+      check('the same path fetches AGAIN and succeeds (rejected entry evicted)', count(P) === 2 && buf?.byteLength === 8, `${count(P)} calls${err ? `, rejected again: ${err.message}` : ''}`); }
+    console.log('FETCHBYTES — three network failures');
+    { const P = '/library/c.glb'; script.set(P, [{ throw: 1 }, { throw: 1 }, { throw: 1 }, { status: 200, len: 4 }]);
+      const e = await rejects(fetchBytes(P));
+      check('three attempts, then the network error, named as a load (`fetch <path>: net`, the TypeError its cause: G2-048)', count(P) === 3 && e?.message === `fetch ${P}: net` && e?.cause instanceof TypeError, `${count(P)} calls; ${e?.message}; cause ${e?.cause?.constructor?.name}`);
+      const { buf, err } = await resolves(fetchBytes(P));
+      check('the next ask starts clean and succeeds', count(P) === 4 && buf?.byteLength === 4, `${count(P)} calls${err ? `, rejected again: ${err.message}` : ''}`); }
+    console.log('FETCHBYTES — concurrent callers');
+    { const P = '/library/d.glb'; script.set(P, [{ status: 200, len: 32, hold: 1 }]);
+      const p1 = fetchBytes(P), p2 = fetchBytes(P);
+      await new Promise((r) => _setTimeout(r, 5));
+      check('one underlying fetch while both wait', count(P) === 1 && held.length === 1, `${count(P)} calls`);
+      held.forEach((r) => r()); held = [];
+      const [{ buf: a }, { buf: b }] = await Promise.all([resolves(p1), resolves(p2)]);
+      check('both callers get the same bytes', a && a === b && a.byteLength === 32); }
+  } finally {
+    globalThis.setTimeout = _setTimeout;
+  }
+}
+
+// ---- 2. VRM license acceptance (makeLoader) ----
+console.log('\nVRM LICENSE');
+{
+  fetchHandler = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  function vrmWith(url, vrm0 = false) {
+    const g = JSON.parse(fixture(1, vrm0).subarray(20).toString());
+    if (!vrm0) g.extensions.VRMC_vrm.meta.licenseUrl = url;
+    const b = glbOf(g);
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  }
+  async function load(bytes) {
+    try { const gltf = await makeLoader(true).parseAsync(bytes, ''); return { vrm: gltf.userData.vrm, err: null }; }
+    catch (err) { return { vrm: null, err }; }
+  }
+
+  for (const url of ['https://vrm.dev/licenses/1.0/', 'https://creativecommons.org/licenses/by/4.0/', 'https://creativecommons.org/publicdomain/zero/1.0/']) {
+    const { vrm, err } = await load(vrmWith(url));
+    check(`VRM 1.0 under ${url} loads`, !!vrm, err?.message);
+    check(`  and vrm.meta still says ${url}`, vrm?.meta?.metaVersion === '1' && vrm?.meta?.licenseUrl === url, JSON.stringify(vrm?.meta?.licenseUrl));
+  }
+  { const { vrm, err } = await load(vrmWith(undefined));
+    check('VRM 1.0 with no licenseUrl loads (meta present, license unset)', vrm?.meta?.metaVersion === '1' && vrm.meta.licenseUrl === undefined, err?.message); }
+  { const { vrm, err } = await load(vrmWith(null, true));
+    check('VRM 0.x still loads, its meta read as 0.x', vrm?.meta?.metaVersion === '0', err?.message); }
+}
+
+// ---- 3. Body-first gate (bodygate.js + loadGLB) ----
+{
+  const GLTF = new TextEncoder().encode(JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 }));
+  fetchHandler = async (path) => /\.glb/.test(path)
+    ? new Response(GLTF, { status: 200, headers: { 'content-length': String(GLTF.byteLength) } })
+    : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+
+  setTimeout(() => { console.log('  FAIL  a gate wait or a load hung past 8 s\n\nHUNG'); process.exit(1); }, 8000).unref?.();
+  const NOW = Symbol('pending');
+  const settledNow = (p) => Promise.race([p, Promise.resolve().then(() => NOW)]);
+  const settledByNextTimer = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r(NOW), 0))]);
+  const show = (v) => (v === NOW ? 'still pending' : String(v));
+  const phasesOf = (name) => works.find((w) => w.label === `glb ${name}`)?.phases ?? [];
+
+  console.log('\nBODYGATE — UNARMED');
+  check('starts unarmed and closed', !bodyGateArmed() && !bodyGateOpen());
+  { const v = await settledNow(awaitBodyGate(5000)); check('When the body gate is not armed, a wait on it ends at once', v === 'unarmed', show(v)); }
+  { const scene = await loadGLB('eidoverse/assets/models/unarmed.glb');
+    check('the model loads', !!scene?.isObject3D, String(scene));
+    const ph = phasesOf('unarmed');
+    check('no body-first phase when nothing is armed', ph.includes('parse') && !ph.includes('body-first'), ph.join('>')); }
+
+  console.log('BODYGATE — ARMED AND CLOSED');
+  armBodyGate();
+  check('armBodyGate arms', bodyGateArmed() && !bodyGateOpen());
+  { const real = globalThis.setTimeout, asked = [];
+    let p;
+    globalThis.setTimeout = (fn, ms) => { asked.push({ fn, ms }); return 0; };
+    try { p = awaitBodyGate(120); } finally { globalThis.setTimeout = real; }
+    const before = await settledByNextTimer(p);
+    asked.forEach((t) => t.fn());
+    const v = await settledByNextTimer(p);
+    check('If an armed body gate never opens, each wait on it runs to its time limit',
+      asked.length === 1 && asked[0].ms === 120 && before === NOW && v === 'timeout',
+      `timers asked ${asked.map((t) => t.ms).join(',') || 'none'}; before the cap: ${show(before)}; at the cap: ${show(v)}`); }
+  check('a timed-out wait does not open the gate', !bodyGateOpen());
+  const held = loadGLB('eidoverse/assets/models/armed.glb');
+  await tryUntil('the armed load reaches a phase past download', () => phasesOf('armed').some((p) => p !== 'download'), { ms: 4000 });
+  const before = phasesOf('armed').slice();
+  check('bytes arrived, parse is HELD in body-first', before.includes('body-first') && !before.includes('parse') && !before.includes('queued'), before.join('>'));
+  { const p = awaitBodyGate(5000); const before = await settledByNextTimer(p); releaseBodyGate('test'); const v = await settledByNextTimer(p);
+    check('Opening the body gate ends any wait that is still pending on it', before === NOW && v === 'open', `before release: ${show(before)}; after: ${show(v)}`); }
+  { const scene = await held; const after = phasesOf('armed');
+    check('release lets the held parse proceed and the model resolve', !!scene?.isObject3D && after.indexOf('body-first') < after.indexOf('parse'), after.join('>')); }
+
+  console.log('BODYGATE — OPEN');
+  check('released once → open', bodyGateOpen());
+  releaseBodyGate('again'); check('a second release is a no-op', bodyGateOpen());
+  { const v = await settledNow(awaitBodyGate(5000)); check('Once the body gate is open, every later wait on it ends at once', v === 'open', show(v)); }
+  { const scene = await loadGLB('eidoverse/assets/models/open.glb');
+    check('an open gate is not waited on', !!scene?.isObject3D && !phasesOf('open').includes('body-first'), phasesOf('open').join('>')); }
+}
+
+// ---- 4. loadVRM production wiring: extracts every named glTF clip once into vrm.userData.rigPoses ----
+console.log('\nVRM RIG POSES TABLE (loadVRM)');
+{
+  const base = parseGlb(fixture(1, false));
+  base.json.nodes.push({ name: 'L_Wing_Upper', rotation: [0, 0, 0, 1] });
+  const wingIdx = base.json.nodes.length - 1;
+  base.json.nodes[0].children = [...(base.json.nodes[0].children ?? []), wingIdx];
+  const wantQ = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+  // Build a BIN chunk with 2-key `wings-folded` + 200-key `wave` clips: loadVRM keeps BOTH names as 4-number first keys
+  const nWave = 200, foldBytes = 8 + 32, waveOff = foldBytes;
+  const bin = new Uint8Array(waveOff + nWave * 20), dv = new DataView(bin.buffer);
+  dv.setFloat32(0, 0, true); dv.setFloat32(4, 1, true);
+  for (let k = 0; k < 4; k++) { dv.setFloat32(8 + k * 4, wantQ[k], true); dv.setFloat32(24 + k * 4, wantQ[k], true); }
+  for (let i = 0; i < nWave; i++) {
+    dv.setFloat32(waveOff + i * 4, i * 0.01, true);
+    dv.setFloat32(waveOff + nWave * 4 + i * 16 + 12, 1, true);
+  }
+  base.json.buffers = [{ byteLength: bin.length }];
+  base.json.bufferViews = [
+    { buffer: 0, byteOffset: 0, byteLength: 8 },
+    { buffer: 0, byteOffset: 8, byteLength: 32 },
+    { buffer: 0, byteOffset: waveOff, byteLength: nWave * 4 },
+    { buffer: 0, byteOffset: waveOff + nWave * 4, byteLength: nWave * 16 },
+  ];
+  base.json.accessors = [
+    { bufferView: 0, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] },
+    { bufferView: 1, componentType: 5126, count: 2, type: 'VEC4' },
+    { bufferView: 2, componentType: 5126, count: nWave, type: 'SCALAR', min: [0], max: [(nWave - 1) * 0.01] },
+    { bufferView: 3, componentType: 5126, count: nWave, type: 'VEC4' },
+  ];
+  base.json.animations = [
+    { name: WINGS_FOLDED, samplers: [{ input: 0, output: 1, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: wingIdx, path: 'rotation' } }] },
+    { name: 'wave', samplers: [{ input: 2, output: 3, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }] },
+  ];
+  const vrmBytes = glbOf(base.json, bin);
+  fetchHandler = async (p) => /\.vrm/.test(p)
+    ? new Response(vrmBytes, { status: 200, headers: { 'content-length': String(vrmBytes.byteLength) } })
+    : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  const vrm = await loadVRM('wing-fold-wiring.vrm');
+  const poses = vrm?.userData?.rigPoses ?? {};
+  const foldKey = poses[WINGS_FOLDED]?.bones?.L_Wing_Upper;
+  const waveKey = poses.wave?.bones?.root;
+  const node = vrm?.scene?.getObjectByName('L_Wing_Upper');
+  const resolved = node ? resolveWingFold([{ node, rest: node.quaternion.clone() }], poses[WINGS_FOLDED]) : null;
+  check('loadVRM extracts all named glTF clips into vrm.userData.rigPoses as plain 4-number first keys and feeds resolveWingFold',
+    Array.isArray(foldKey) && foldKey.length === 4 && Array.isArray(waveKey) && waveKey.length === 4
+    && (vrm?.scene?.animations?.length ?? 0) === 0
+    && resolved?.source === 'clip',
+    `poses=${Object.keys(poses).join(',')}, anims=${vrm?.scene?.animations?.length}, src=${resolved?.source}`);
+
+  // A-43: a plain GLB (with or without a scenes array) served under a .vrm path rejects with 'not a VRM', never raw TypeError
+  for (const [tag, json] of [
+    ['with-scene', { asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 }],
+    ['no-scenes', { asset: { version: '2.0' } }],
+  ]) {
+    const plainGlb = glbOf(json);
+    fetchHandler = async (p) => /\.vrm/.test(p)
+      ? new Response(plainGlb, { status: 200, headers: { 'content-length': String(plainGlb.byteLength) } })
+      : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    let plainErr = null;
+    try { await loadVRM(`plain-not-vrm-${tag}.vrm`); } catch (e) { plainErr = e; }
+    check(`A-43 plain GLB (${tag}) loaded via loadVRM rejects with 'not a VRM', never raw TypeError`,
+      plainErr instanceof Error && !(plainErr instanceof TypeError) && plainErr.message === 'not a VRM',
+      plainErr ? `${plainErr.constructor.name}: ${plainErr.message}` : 'resolved');
+  }
+}
+
+S.done();

@@ -125,11 +125,11 @@ row("IM-I25", () => {
   ok(!threw(() => W1.translateV1World(w.src, w.dest, { approval: approvalFor(w, good) })), "IM-I25 …and the approval of this log's report translates (control)");
 });
 row("IM-I34", () => {
-  const L = [BASIC[0], { actor: "world", verb: "grant", args: { id: "ann", role: "owner" } }, { actor: "ann", verb: "spawn", args: { id: "cup", lib: "c.glb", pos: [0, 0, 0] } }, { actor: "bob", verb: "say", args: { text: "hi" } }];
+  const L = [BASIC[0], { actor: "world", verb: "grant", args: { id: "ann", role: "owner" } }, { actor: "ann", verb: "spawn", args: { id: "cup", lib: "c.glb", pos: [0, 0, 0] } }, { actor: "ann", verb: "say", args: { text: "hey" } }, { actor: "bob", verb: "say", args: { text: "hi" } }];
   const w = oldWorld(L); const rep = W1.reportV1World(w.src, { name: "new" });
   const r = W1.translateV1World(w.src, w.dest, { approval: approvalFor(w, rep.hash) });
   ok(rep.report.actorsRenamed === r.stats.renamed && r.stats.renamed === 2 && W1.reportV1World(w.src, { name: "new" }).hash === rep.hash,
-    "IM-I34 the dry-run report counts the renames the real run makes (every person becomes an identity), and its hash is stable", { report: rep.report.actorsRenamed, real: r.stats.renamed });
+    "IM-I34 the dry-run report counts unique renamed actors (not entries), and its hash is stable (D-190)", { report: rep.report.actorsRenamed, real: r.stats.renamed });
 });
 
 // ---- IM-I6b, IM-I9, IM-I5: one person, one identity (IM-I6's ban case is pretrans-check K22) ----

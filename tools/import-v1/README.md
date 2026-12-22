@@ -5,12 +5,12 @@ and write it out as a new v4 world. No runtime module imports it: the server, th
 only, and a directory that holds only an old log is refused at open. The one runtime path to it is a child process: an
 owner's in-world upgrade (`world-upgrade-review`, `world-upgrade`, server/upgrade.ts) runs `tools/world.ts translate`,
 which loads it. It lives under `tools/`, so the server never serves it; `test/protocol/nov1-check.ts` (in `bun run test:protocol`) fails if anything under
-`client/`, `mcpl/`, `server/`, `shared/` or the deployed `services/` bots imports anything under `tools/import-v1/`.
+`client/`, `mcpl/`, `server/`, `shared/` or the deployed `services/` bots imports anything under `tools/import-v1/`. In this README and in the upgrade's messages, "main" is this repository's code before pull request #260 merged, which spoke the first protocol. It is not today's `main` branch.
 
 | file | what it is |
 | --- | --- |
 | `fold.js` | the old fold (how a v1 entry changed the world), trimmed to what the translators read |
-| `translate-v1.js` | v1/v2 log → v4 log: each old entry becomes an `imported` act (`body {verb, args, from}`: its verb and args, kept as provenance) or a `say`, and, when it changed anything, one change entry that brings the v4 fold to the same place, checked after every entry. `DEFERRED` is empty: main's water volumes, air boxes, climb routes, vehicles and collision toggles are carried (listed under `mapped`); two refusals are left: `deferredFeatures(log)` finds a water or air volume on `@world` (it has no frame to hold one) and `watchGrants` a person main held to watching on their own grant; `translateV1World` refuses on either |
+| `translate-v1.js` | v1/v2 log → v4 log: each old entry becomes an `imported` act (`body {verb, args, from}`: its verb and args, kept as provenance) or a `say`, and, when it changed anything, one change entry that brings the v4 fold to the same place, checked after every entry. `DEFERRED` is empty: main's water volumes, air boxes, climb routes, vehicles and collision toggles are carried (listed under `mapped`); three refusals are left: `deferredFeatures(log)` finds a water or air volume on `@world` (it has no frame to hold one), `watchGrants` a person main held to watching on their own grant, and `roleCollisionRefusal` two old role keys that fold to one identity with different grants (#469); `translateV1World` refuses on any of them |
 | `translate-d3.js` | the name her four dialect-3 goldens are checked under (sweep §3): a thin wrapper over `translate-v1.js`, which runs her sim (the first eidosim, `eidosim-v1.js` here) beside the v1 fold whenever a log enters a physics `epoch`. Since @11 a punt stays its `imported` act and each rest is a plain change by `sim` caused by it: no launch, no digest, nothing that asks a reader to fly her engine. The epoch becomes `@world physics-engine` (today's eidosim from then on), and each collider's stamped box its `physics.shape`, `dynamic` for a thing v1 ever punted and `static` otherwise. A log with no epoch translates as one without her sim would |
 | `eidosim-v1.js` | the first eidosim (dialect 3), kept here so the translator, the sweep and the directory check can read what a physics-era v1 log's punts did; nothing at runtime loads it (the server runs `eidosim@1.0.0`) |
 | `test/protocol/import-v1/eidosim-v1-test.ts` | its covenant tests (self-agreement, schedule independence, quantization), run on the copy kept here (suite `eidosim-v1`) |
@@ -52,7 +52,7 @@ record says no owner was attested.
    `{report, approval: {over, owner: null, operator: {key, sig}, noOwner}}`, `noOwner` saying in words that no owner was
    attested. A refused report can't be approved.
 
-The world keeps its name, so links to it keep working (the Commons is cut over with `translate commons --no-founder-key --approved … --operator-only-no-owner`). It
+The world keeps its name, so links to it keep working (the Commons, the shared public world on the Anima Labs server, is cut over with `translate commons --no-founder-key --approved … --operator-only-no-owner`). It
 is translated into a temporary sibling directory (`.translating-<world>-…`, never served) and verified there first: the
 importer's own checks (0 divergences, projection equality, strict read-back), the result opened as the server opens it
 (same digest), and, when the directory holds the old server's `snapshot.json`, `snapshot-oracle.ts`'s agreement with it
@@ -90,7 +90,7 @@ original old log), with `WORLDS_DIR` filled in and a placeholder for the report 
 An operator, or the world's recognised old owner, who arrives is told in plain words that the world
 needs a one-time conversion by whoever runs the server and that nothing is lost (`visitorText`; the browser keeps that
 sentence on its splash, suite `refusedjoin`). The sweep
-(`test/protocol/sweep.ts`, in `test:protocol`) translates every old world log it can find and requires zero divergences.
+(`test/protocol/sweep-check.ts`, in `test:protocol`) translates every old world log it can find and requires zero divergences.
 
 **This directory is temporary.** It stays only until the live Commons has been cut over to v4 (decided 2026-10-06); a
 follow-up change, about a month after that cutover, deletes this directory, the sweep's v1 half and the v1 fixtures in
@@ -105,7 +105,7 @@ key is tier 1. Governance is reserved (§13); the reserved draft must allow ONE 
 tier 0 later, once something (a home-node attestation) can vouch that a key belongs to the world's v1 owner. The public
 Commons was founded by **antra**; its owners (antra, fable, janus, mica, from the v1 log's grants) and builder (Digi_Rat)
 come across as `roles:<id>` (a v1 `visitor` as `basic` in an owned world, since translate-v1@52; an ownerless world's as `builder`), because roles are rights inside the world and governance keys are a separate list (§7, "two
-owner lists, never confused"). Neither R's key nor Burrow's goes in tier 0.
+owner lists, never confused"). Neither an operator's personal key nor a dev host's goes in tier 0.
 
 Before the cut-over, **back up the host's custody** (`WORLDS_DIR/.custody.json`: the file `.custody.json` in the worlds
 directory itself; a worlds dir saved before the 2026-10-07 names pass may still hold it as `.v4-custody.json`, renamed

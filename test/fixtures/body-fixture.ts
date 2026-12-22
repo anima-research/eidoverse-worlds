@@ -39,13 +39,20 @@ export function fixture(scale = 1, vrm0 = false, turn: Record<string, number[]> 
   return glbOf({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes, skins: [{ joints: Object.values(bones).map((v: any) => v.node) }], extensionsUsed: [vrm0 ? "VRM" : "VRMC_vrm"], extensions });
 }
 
-/** A GLB holding just this glTF JSON; `JSON.parse(glb.subarray(20).toString())` reads it back. */
-export function glbOf(g: unknown) {
+/** A GLB holding this glTF JSON and optional BIN chunk. */
+export function glbOf(g: unknown, bin?: Uint8Array) {
   let json = JSON.stringify(g);
   json += " ".repeat((4 - Buffer.byteLength(json) % 4) % 4);
-  const b = Buffer.alloc(20 + Buffer.byteLength(json));
+  const jLen = Buffer.byteLength(json);
+  const bLen = bin?.byteLength ? (bin.byteLength + 3) & ~3 : 0;
+  const b = Buffer.alloc(20 + jLen + (bLen ? 8 + bLen : 0));
   b.writeUInt32LE(0x46546c67, 0); b.writeUInt32LE(2, 4); b.writeUInt32LE(b.length, 8);
-  b.writeUInt32LE(b.length - 20, 12); b.writeUInt32LE(0x4e4f534a, 16); b.write(json, 20);
+  b.writeUInt32LE(jLen, 12); b.writeUInt32LE(0x4e4f534a, 16); b.write(json, 20);
+  if (bLen && bin) {
+    const at = 20 + jLen;
+    b.writeUInt32LE(bLen, at); b.writeUInt32LE(0x004e4942, at + 4);
+    b.set(bin, at + 8);
+  }
   return b;
 }
 

@@ -31,6 +31,8 @@ export function sfuState(world: string): SfuWorldState {
       legs: new Map(), consent: new Map(), usedNonces: new Set(),
       standingConsent: new Map(), admitted: new Set(),
     };
+    const gate = speechGates.get(world);
+    if (gate) s.sfu.setSpeechGate(gate);
     worlds.set(world, s);
   }
   return s;
@@ -238,4 +240,11 @@ export function sfuAcceptIce(world: string, legId: string, candidate: unknown, c
 /** Feeds the proximity gate. Optional: see `sfu-pos` in server.ts. */
 export function sfuSetPosition(world: string, legId: string, x: number, y: number, z: number) {
   worlds.get(world)?.sfu.setPosition(legId, x, y, z);
+}
+
+/** Attach the world's authoritative SpeechGate (#67) to this world's SFU (lazily applied if SFU opens later). */
+const speechGates = new Map<string, (listenerId: string, speakerId: string) => boolean>();
+export function setSfuSpeechGate(world: string, gate: ((listenerId: string, speakerId: string) => boolean) | null) {
+  if (gate) speechGates.set(world, gate); else speechGates.delete(world);
+  worlds.get(world)?.sfu.setSpeechGate(gate);
 }

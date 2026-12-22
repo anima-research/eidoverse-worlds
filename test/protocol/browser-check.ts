@@ -1,3 +1,4 @@
+// gate: lane=browser
 // test/protocol/browser-check.ts — the shared protocol core in a real browser (headless Chromium), against the same work in bun.
 // A grep for node: imports isn't evidence that the client can import these files; loading them in a page is.
 // One static server (this process, /shared only), one page, no world server, no WebGL. (The old-world importer,
@@ -13,7 +14,7 @@ import { ENGINE } from "../gate/common.ts";
 import { cdpPage } from "../gate/chrome.ts";
 import { sha256 } from "../../shared/protocol/hash.js";
 
-// the cottage's pinned digest (replay-check.ts says why it moved from the lab's 22a27ab0… in the names pass, and how it
+// the cottage's pinned digest (authority-unit-check.ts says why it moved from the lab's 22a27ab0… in the names pass, and how it
 // was confirmed independently)
 const PINNED_DIGEST = "b17bf98f909347df1024b39ad4cc044b5f08a713f2d4765fb0d3c767253971b8";
 const CORE = ["fold", "hash", "componentspec", "verbspec", "simlayer", "authority", "names", "view", "replica", "../requests", "refusal"];   // requests.js is shared/, beside the editor's other planners
@@ -46,8 +47,10 @@ const work = async (base: string, texts: { cottage: string; mods: string[] }) =>
   // for byte), through the authority's fixture seam (R 10-17: a writer never chooses an id)
   M.authority.fixtureIds?.(true);
   const w = M.authority.worldOf(io);
+  // no models: this door has no catalogue (an earlier version's creates named one and were refused; a refusal
+  // appends nothing, so the scenario has to write)
   const reqs: [string, string, any][] = [["olive", "create-world", { title: "mem" }], ["olive", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } }],
-    ["bob", "create", { id: "table-1", model: "table", place: { at: [0, 0] } }], ["bob", "create", { id: "crate-1", model: "crate", place: { on: "table-1" } }],
+    ["bob", "create", { id: "table-1", components: { label: "table" } }], ["bob", "create", { id: "crate-1", components: { label: "crate", parent: { to: "table-1" } } }],
     ["olive", "set", { id: "table-1", component: "lock", value: true }], ["bob", "delete", { id: "table-1" }], ["bob", "undo", {}]];
   const results = reqs.map(([a, t, x]) => { T += 100; const r = M.authority.request(w, a, t, x); return r.ok ? "ok" : `refused ${r.refused?.code}`; });
   return { loaded, portable: H === M.hash.sha256Portable, abc: H("abc"), cottage: st.status === "ok" ? digest(st) : st.status,

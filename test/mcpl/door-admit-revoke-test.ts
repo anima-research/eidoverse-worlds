@@ -9,7 +9,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { freePort } from "../harness/harness.ts";
+import { freePort, startDoor } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, pause } from "../gate/wait.ts";
 import { generateKeyPairSync, createPublicKey, sign as cryptoSign } from "node:crypto";
@@ -33,26 +33,19 @@ function mintAid1(expIn: number): { tok: string; exp: number } {
   return { tok: `aid1.${seg}.${cryptoSign(null, Buffer.from(`aid1.${seg}`), issuer.privateKey).toString("base64url")}`, exp };
 }
 
-// ---- the stub world: /access only; a held request keeps its bearer and arrival time ----
-let hold = false;
-type Held = { token: string; at: number; req: Request; release: () => void };
+// ---- the stub world: /access only; a held request keeps its bearer, world and arrival time ----
+let hold: boolean | ((world: string) => boolean) = false;
+let accessReply: (world: string) => Record<string, unknown> = () => ({ exists: true, you: "enter" });
+let wsDials = 0;
+type Held = { token: string; world: string; at: number; req: Request; release: () => void };
 const waiting: Held[] = [];
-const stub = Bun.serve({ port: freePort(9700), hostname: "127.0.0.1", async fetch(req) {
-  if (new URL(req.url).pathname !== "/access") return new Response("not here", { status: 404 });
-  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, ""), at = Date.now();
-  if (hold) await new Promise<void>((release) => waiting.push({ token, at, req, release }));
-  return Response.json({ exists: true, you: "enter" });
-} });
 /** Answer every held /access; true when each was still open (the door's probe hadn't given up on it). */
 const releaseAll = () => { hold = false; const open = waiting.every((h) => !h.req.signal.aborted); waiting.splice(0).forEach((h) => h.release()); return open; };
 // the door's probe timeout, far past any hold here: the held answer is the one admit() acts on, never the timeout fallback
 const PROBE_MS = 60_000;
-const MPORT = freePort(9800), NONCE = `ar${process.pid}`;
-const door = Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  env: { ...process.env, MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${stub.port}/ws`, MCPL_TOKENS: tokensPath,
-    MCPL_STATE: join(root, "state.json"), MCPL_INSTANCE_NONCE: NONCE, MCPL_ACCESS_PROBE_MS: String(PROBE_MS), HN_ISSUER_KEY: ISSUER_ID, HN_ISS: "id.test", HN_AUD: "eidoverse" },
-  stdout: "ignore", stderr: "ignore",
-});
+let stub: ReturnType<typeof Bun.serve> | null = null;
+let startedDoor: Awaited<ReturnType<typeof startDoor>> | null = null;
+let MPORT = 0;
 
 type Dial = { ws: WebSocket; answer: Promise<{ ok: boolean; err: string }>; closed: boolean };
 /** Dial and send initialize (never `initialized`: an admitted session then waits in its handshake, with no body to join). */
@@ -76,10 +69,24 @@ const alive = (d: Dial) => new Promise<boolean>((resolve) => {
 
 const open: Dial[] = [];
 try {
-  await until("the door answers /healthz with our nonce", async () => {
-    const r = await fetch(`http://127.0.0.1:${MPORT}/healthz`).catch(() => null);
-    return r?.ok && (await r.text()).trim() === `ok ${NONCE}`;
-  }, { ms: 20_000 });
+  stub = Bun.serve({ port: freePort(9700), hostname: "127.0.0.1", async fetch(req) {
+    const u = new URL(req.url);
+    if (u.pathname === "/ws") { wsDials++; return new Response("no ws in stub", { status: 404 }); }
+    if (u.pathname !== "/access") return new Response("not here", { status: 404 });
+    const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, ""), at = Date.now();
+    const world = u.searchParams.get("world") ?? "";
+    const shouldHold = typeof hold === "function" ? hold(world) : hold;
+    if (shouldHold) await new Promise<void>((release) => waiting.push({ token, world, at, req, release }));
+    return Response.json(accessReply(world));
+  } });
+  startedDoor = await startDoor({
+    ...process.env, WORLD_URL: `ws://127.0.0.1:${stub.port}/ws`, MCPL_TOKENS: tokensPath,
+    MCPL_STATE: join(root, "state.json"), MCPL_INSTANCE_NONCE: `ar${process.pid}`, MCPL_ACCESS_PROBE_MS: String(PROBE_MS),
+    MCPL_WAIT_FLOOR_MS: "400",
+    HN_ISSUER_KEY: ISSUER_ID, HN_ISS: "id.test", HN_AUD: "eidoverse",
+  }, root, { from: 9800, ms: 20_000, tag: "door" });
+  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
+  MPORT = startedDoor.port;
 
   const a = dial(); open.push(a);
   const aAns = await a.answer;
@@ -152,10 +159,79 @@ try {
   const dAns = await d.answer;
   check("worlds narrowed to exclude \"elsewhere\" while D waited: D is refused (-32001)", !dAns.ok && /^-32001 .*outside the worlds/.test(dAns.err), JSON.stringify(dAns));
   check("...and D0's session is still open (not taken over)", await alive(d0), `D0 closed=${d0.closed}`);
+
+  // ---- #342 MCPL post-await gap 1: travelGate rechecks credential after await accessProbe ----
+  {
+    const TRAV = "admit-travel-token";
+    writeFileSync(tokensPath, JSON.stringify({ ...ENROLLED, [TRAV]: { id: "traveler", world: "commons" } }));
+    accessReply = (w) => (w === "commons" ? { exists: false } : { exists: true, you: "enter" });
+    const t = dial(TRAV); open.push(t);
+    const tAns = await t.answer;
+    check("#342 MCPL travel setup: admitted into waiting state", tAns.ok, JSON.stringify(tAns));
+    t.ws.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+    const callReply = new Promise<any>((resolve) => {
+      const timer = setTimeout(() => resolve({ timedOut: true }), 5_000);
+      t.ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.id === 2) { clearTimeout(timer); resolve(m); } });
+      t.ws.once("close", (code) => { clearTimeout(timer); resolve({ closed: code }); });
+    });
+    wsDials = 0; hold = (w) => w === "elsewhere";
+    t.ws.send(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "travel", arguments: { world: "elsewhere" } } }));
+    await until("travel /access probe held", () => waiting.some((h) => h.world === "elsewhere" && h.token === TRAV), { ms: 10_000, step: 10 });
+    writeFileSync(tokensPath, JSON.stringify(ENROLLED));   // revoke TRAV while travelGate awaits /access
+    releaseAll();
+    const tr = await callReply;
+    const trText = String(tr?.result?.content?.[0]?.text ?? "");
+    check("#342 MCPL travelGate: token revoked during /access probe → refused cleanly before joinWorld (no /ws dial)",
+      tr?.result?.isError === true && /no longer valid|stopped being valid/i.test(trText) && wsDials === 0,
+      `wsDials=${wsDials} reply=${JSON.stringify(tr).slice(0, 160)}`);
+  }
+
+  // ---- #342 MCPL post-await gap 2: tryAttachWaiting rechecks credential after await accessProbe ----
+  {
+    const WAIT = "admit-wait-token";
+    writeFileSync(tokensPath, JSON.stringify({ ...ENROLLED, [WAIT]: { id: "waiter", world: "commons" } }));
+    accessReply = () => ({ exists: false });
+    const w = dial(WAIT); open.push(w);
+    const wAns = await w.answer;
+    check("#342 MCPL waiting setup: admitted into waiting state", wAns.ok, JSON.stringify(wAns));
+    let closeCode = 0;
+    const closed = new Promise<number>((res) => w.ws.once("close", (code) => { closeCode = code; res(code); }));
+    wsDials = 0;
+    accessReply = () => ({ exists: true, you: "enter" });
+    hold = (world) => world === "commons";
+    w.ws.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+    await until("tryAttachWaiting /access probe held", () => waiting.some((h) => h.world === "commons" && h.token === WAIT), { ms: 10_000, step: 10 });
+    writeFileSync(tokensPath, JSON.stringify(ENROLLED));   // revoke WAIT while tryAttachWaiting awaits /access
+    releaseAll();
+    await Promise.race([closed, pause("wait for waiting session close", 1500)]);
+    check("#342 MCPL tryAttachWaiting: token revoked during /access probe → closes 4001 and never dials /ws",
+      closeCode === 4001 && wsDials === 0,
+      `closeCode=${closeCode} wsDials=${wsDials}`);
+  }
+
+  // ---- #342 MCPL post-await gap 3: serve() rechecks credential after await handshake() ----
+  {
+    const HS = "admit-hs-token";
+    writeFileSync(tokensPath, JSON.stringify({ ...ENROLLED, [HS]: { id: "handshaker", world: "commons" } }));
+    accessReply = () => ({ exists: true, you: "enter" });
+    hold = false;
+    const h = dial(HS); open.push(h);
+    const hAns = await h.answer;
+    check("#342 MCPL handshake setup: admitted before notifications/initialized", hAns.ok, JSON.stringify(hAns));
+    let closeCode = 0;
+    const closed = new Promise<number>((res) => h.ws.once("close", (code) => { closeCode = code; res(code); }));
+    wsDials = 0;
+    writeFileSync(tokensPath, JSON.stringify(ENROLLED));   // revoke HS while idling in handshake()
+    h.ws.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+    await Promise.race([closed, pause("wait for handshake-revoked close", 1500)]);
+    check("#342 MCPL serve(): token revoked during handshake → closes 4001 and never dials /ws",
+      closeCode === 4001 && wsDials === 0,
+      `closeCode=${closeCode} wsDials=${wsDials}`);
+  }
 } finally {
   for (const d of open) { try { d.ws.close(); } catch { /* gone */ } }
-  door.kill(); await door.exited;
-  stub.stop(true);
+  if (startedDoor) { startedDoor.proc.kill(); await startedDoor.proc.exited; }
+  stub?.stop(true);
   rmSync(root, { recursive: true, force: true });
 }
 S.done();

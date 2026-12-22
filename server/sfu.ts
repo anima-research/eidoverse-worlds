@@ -43,6 +43,12 @@ export class Sfu {
   /** Packets suppressed by the per-listener speaker cap. Diagnostic only. */
   capped = 0;
   private slots = new Map<string, Set<string>>();
+  private speechGate: ((listenerId: string, speakerId: string) => boolean) | null = null;
+
+  /** Attach the world's authoritative speech gate (#67). When set, replaces the standalone client-reported position gate. */
+  setSpeechGate(gate: ((listenerId: string, speakerId: string) => boolean) | null) {
+    this.speechGate = gate;
+  }
 
   private static readonly ENTER_M = 20;
   private static readonly HYSTERESIS = 1.10;
@@ -61,6 +67,7 @@ export class Sfu {
   }
 
   private inEarshot(listenerId: string, speakerId: string, now = Date.now()): boolean {
+    if (this.speechGate) return this.speechGate(listenerId, speakerId);
     const a = this.pos.get(listenerId), b = this.pos.get(speakerId);
     if (!a || !b) return true;
     if (now - a.at > Sfu.POS_STALE_MS || now - b.at > Sfu.POS_STALE_MS) return true;

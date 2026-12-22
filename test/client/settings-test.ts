@@ -183,7 +183,7 @@ console.log("RELOAD — a reload row says when what is stored differs from what 
 }
 
 
-// hold (an agent's screenshot quality, render/snaplook.js): held values win over the viewer's and the tier's, live; a reload row
+// hold (an agent's screenshot quality, render/shotlook.js): held values win over the viewer's and the tier's, live; a reload row
 // is never held; the release puts back exactly what was there, and fires the subscribers both ways
 { const s = makeSettings({ store: memStore() }); s.set("post.ssil", 25);
   const seen: unknown[] = []; s.subscribe("post.ssil", (v) => seen.push(v));

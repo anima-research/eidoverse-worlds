@@ -1,6 +1,7 @@
 {
  "transform": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "pos": "vec3",
    "q": "array",
@@ -47,29 +48,34 @@
  },
  "model": {
   "status": "trial",
+  "perceived": true,
   "type": "string",
   "on": "thing"
  },
  "model-hash": {
   "status": "trial",
+  "perceived": false,
   "type": "sha256",
   "writtenBy": "server",
   "on": "thing"
  },
  "label": {
   "status": "trial",
+  "perceived": true,
   "type": "string",
   "maxLen": 80,
   "on": "thing"
  },
  "description": {
   "status": "trial",
+  "perceived": true,
   "type": "string",
   "maxLen": 500,
   "on": "thing"
  },
  "collider": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "shape": "string",
    "enabled": "bool",
@@ -120,6 +126,7 @@
  },
  "stage": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "speaker": "string"
   },
@@ -138,26 +145,31 @@
  },
  "lock": {
   "status": "trial",
+  "perceived": false,
   "type": "bool",
   "on": "thing"
  },
  "hidden": {
   "status": "trial",
+  "perceived": false,
   "type": "bool",
   "on": "thing"
  },
  "clickthrough": {
   "status": "trial",
+  "perceived": true,
   "type": "bool",
   "on": "thing"
  },
  "disabled": {
   "status": "trial",
+  "perceived": false,
   "type": "bool",
   "on": "thing"
  },
  "pivot": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "pos": "vec3"
   },
@@ -183,6 +195,7 @@
  },
  "parent": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "to": "ref",
    "socket": "string"
@@ -198,11 +211,13 @@
  },
  "object-root": {
   "status": "trial",
+  "perceived": true,
   "fields": {},
   "on": "thing"
  },
  "light": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "kind": "string",
    "color": "int",
@@ -317,6 +332,7 @@
  },
  "mesh": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "shape": "string",
    "size": "vec3"
@@ -359,6 +375,7 @@
  },
  "motion": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "type": "string",
    "axis": "axis",
@@ -606,6 +623,7 @@
  },
  "socket": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "name": "string",
    "part": "string",
@@ -642,6 +660,7 @@
  },
  "station": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "action": "string",
    "anim": "any",
@@ -728,7 +747,7 @@
    ]
   },
   "absentMeans": {
-   "exit": "set down where they got on",
+   "exit": "0.7 m forward along the seat's yaw, or at the seat if blocked",
    "input": "the occupant drives nothing: movement keys leave the seat",
    "leaveBy": "moving, jumping or getting up all leave",
    "who": "anyone who may use the host",
@@ -760,6 +779,7 @@
  },
  "home": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "pos": "vec3",
    "q": "array",
@@ -787,6 +807,7 @@
  },
  "places": {
   "status": "trial",
+  "perceived": true,
   "keyPattern": "^[A-Za-z0-9_][A-Za-z0-9_ .:'-]{0,47}$",
   "docs": {
    "at": "a spot to stand, [x, y, z] in the thing's own frame (its y the floor there)",
@@ -802,12 +823,14 @@
  },
  "params": {
   "status": "trial",
+  "perceived": true,
   "keyPattern": "^[a-z][a-zA-Z0-9_-]{0,31}$",
   "maxKeys": 64,
   "on": "thing"
  },
  "reactions": {
   "status": "trial",
+  "perceived": true,
   "handlers": {
    "toggle": [
     "component",
@@ -835,6 +858,7 @@
  },
  "openable": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "open": "bool",
    "locked": "bool",
@@ -896,6 +920,7 @@
  },
  "physics": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "kind": "string",
    "who": "any",
@@ -975,6 +1000,7 @@
  },
  "grabbable": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "enabled": "bool",
    "who": "any",
@@ -1089,6 +1115,7 @@
  },
  "body-default": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "move": "bool",
    "touch": "bool",
@@ -1115,13 +1142,54 @@
   },
   "on": "world"
  },
+ "speech": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "proximity": "bool",
+   "near": "number",
+   "radius": "number"
+  },
+  "defaults": {
+   "proximity": false,
+   "near": 3,
+   "radius": 20
+  },
+  "ranges": {
+   "near": {
+    "gt": 0,
+    "max": 200
+   },
+   "radius": {
+    "min": 1,
+    "max": 200
+   }
+  },
+  "absentMeans": {
+   "proximity": "false: open-air text reaches the whole world (newly founded worlds set proximity: true); audio-volume zones still apply",
+   "near": "3 m: full voice volume within this distance",
+   "radius": "20 m: silence edge for voice (shared/sound.js gainAt) and proximity text cutoff (1.10× exit hysteresis)"
+  },
+  "docs": {
+   "proximity": "true: open-air text and captions use the same distance cutoff as voice (gain > 0); false: open-air text is world-global",
+   "near": "full voice volume within this many metres (clamped to 95% of radius; the outer 5% fades smoothly to silence)",
+   "radius": "silent at and beyond this many metres for voice, and cutoff for proximity text (1..200 m)"
+  },
+  "units": {
+   "near": "m",
+   "radius": "m"
+  },
+  "on": "world"
+ },
  "keep-owner": {
   "status": "trial",
+  "perceived": false,
   "type": "bool",
   "on": "world"
  },
  "physics-engine": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "engine": "string",
    "tickMs": "int"
@@ -1152,20 +1220,24 @@
  },
  "surface": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "physics-joint": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "thing"
  },
  "joint": {
   "status": "reserved",
+  "perceived": false,
   "on": "thing"
  },
  "copy-of": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "from": "string",
    "key": "string"
@@ -1186,6 +1258,7 @@
  },
  "sound": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "src": "string",
    "playing": "bool",
@@ -1236,7 +1309,7 @@
   ],
   "absentMeans": {
    "description": "no description: a reader gets the file name",
-   "law": "gain = min(1, near / distance) (inverse distance, full volume inside near), then a (1−t)² taper over the last 5% of radius to exactly 0 at radius: shared/sound.js gainAt"
+   "law": "gain = min(1, near / distance) (inverse distance, full volume inside near clamped to 95% of radius), then a (1−t)² taper over the last 5% of radius to exactly 0 at radius: shared/sound.js gainAt"
   },
   "docs": {
    "src": "the sound file: store/audio/…, eidoverse/assets/…, or an https link",
@@ -1244,7 +1317,7 @@
    "loop": "plays again when it ends",
    "volume": "linear amplitude gain (not dB): 0 silent to 1 full",
    "pitch": "playback rate: 2 = an octave up and twice as fast",
-   "near": "full volume within this many metres",
+   "near": "full volume within this many metres (clamped to 95% of radius; the outer 5% fades smoothly to silence)",
    "radius": "silent at and beyond this many metres: nobody further hears it at all",
    "spatial": "positional; off: heard evenly everywhere inside its radius (room tone, music in a hall)",
    "t0": "when it started, epoch ms (the authority stamps it)",
@@ -1259,6 +1332,7 @@
  },
  "picture": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "src": "string",
    "width": "number",
@@ -1306,6 +1380,7 @@
  },
  "material": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "node": "string",
    "texture": "string",
@@ -1347,8 +1422,85 @@
   },
   "on": "thing"
  },
+ "video": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "source": "string",
+   "volume": "number",
+   "near": "number",
+   "radius": "number",
+   "spatial": "bool",
+   "width": "number",
+   "lit": "string",
+   "description": "string"
+  },
+  "defaults": {
+   "volume": 0.8,
+   "near": 1.5,
+   "radius": 12,
+   "spatial": true,
+   "width": 4,
+   "lit": "self"
+  },
+  "enums": {
+   "lit": [
+    "self",
+    "scene"
+   ]
+  },
+  "ranges": {
+   "volume": {
+    "min": 0,
+    "max": 1
+   },
+   "near": {
+    "gt": 0,
+    "max": 100
+   },
+   "radius": {
+    "min": 1,
+    "max": 100
+   },
+   "width": {
+    "gt": 0,
+    "max": 20
+   },
+   "description": {
+    "maxLen": 200
+   }
+  },
+  "required": [
+   "source"
+  ],
+  "absentMeans": {
+   "law": "the sound component's distance law, unchanged: gain = min(1, near / distance) (full volume inside near clamped to 95% of radius), then a (1−t)² taper over the last 5% of radius to exactly 0 at radius (shared/sound.js gainAt)",
+   "playback": "a live source: every viewer plays its live edge, with no shared playhead (a recorded source's playing and t0, when they exist, are absent = this)",
+   "listener": "what a viewer hears is volume × their own media gain, which is theirs and never written"
+  },
+  "docs": {
+   "source": "the stream: an id this server's operator admitted (1–40 lowercase letters, digits and hyphens), never a URL",
+   "volume": "authored linear gain, 0 silent to 1 full; each viewer's own volume multiplies it and is never written",
+   "near": "full volume within this many metres (clamped to 95% of radius; the outer 5% fades smoothly to silence)",
+   "radius": "silent at and beyond this many metres",
+   "spatial": "positional; off: heard evenly everywhere inside its radius",
+   "width": "the screen's width, metres; its height follows the stream",
+   "lit": "self (a screen, unlit; the default) | scene (takes the scene's light)",
+   "description": "what the screen is for, in words (\"the solstice stage\"): for people who can't see it and for agents; never a claim about the current frame"
+  },
+  "units": {
+   "near": "m",
+   "radius": "m",
+   "width": "m"
+  },
+  "grammar": {
+   "source": "source-id"
+  },
+  "on": "thing"
+ },
  "story": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "title": "string",
    "text": "string",
@@ -1378,6 +1530,7 @@
  },
  "text": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "text": "string",
    "size": "number",
@@ -1467,6 +1620,7 @@
  },
  "look-at": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "target": "target",
    "mode": "string",
@@ -1540,6 +1694,7 @@
  },
  "captions": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "session": "string",
    "n": "int",
@@ -1574,6 +1729,7 @@
  },
  "captioners": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "ids": "people"
   },
@@ -1584,6 +1740,7 @@
  },
  "sky": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "hours": "number",
    "rate": "number",
@@ -1675,7 +1832,7 @@
    "forecast": "no forecast: the authored weather holds",
    "override": "no manual weather inside the current forecast segment",
    "gradient": "the renderer's own sky (its day, clouds and weather)",
-   "system": "eidoverse: the detailed sky",
+   "system": "skymesh (the engine's built-in SkyMesh default; upgrades to eidoverse when optional -extras sky modules are installed)",
    "colors": "the sky's own colours",
    "audio": "off: no weather sounds (main's default)",
    "sun": "1: the sun at its own strength (a multiplier, as main's sun slider)",
@@ -1698,7 +1855,7 @@
    "forecast": "a weather policy {seed, states: [name | {state, weight}], dwell: [min, max] s, k: [min, max], transition: s, epoch (stamped)}",
    "override": "a weather act inside a forecast segment {state, k?, ts} (stamped)",
    "gradient": "a painted sky in place of the day's: {top, horizon, bottom?}, each a linear [r, g, b] 0..1 (OMI_environment_sky gradient; absent bottom = horizon). rate: 0 already pins the clock",
-   "system": "eidoverse (the detailed sky) | skymesh (the basic sky, for weak GPUs)",
+   "system": "skymesh (the engine's built-in SkyMesh default) | eidoverse (detailed volumetric sky from optional -extras)",
    "colors": "tints {star? (or sun), cloud?, sky?, fog?, shield?}, each [r, g, b] 0..1 (SWEEP-3 S1, main's)",
    "audio": "plays the asset library's weather sounds (rain, thunder) when this server has them; silent otherwise (main's sky.audio; read when the sky is built)"
   },
@@ -1713,6 +1870,7 @@
  },
  "environment": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "tonemapMode": "string",
    "tonemapExposure": "number",
@@ -1930,6 +2088,7 @@
  },
  "grass": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "species": "string",
    "width": "number",
@@ -2019,6 +2178,7 @@
  },
  "structure": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "tile": "number",
    "wallH": "number",
@@ -2094,10 +2254,10 @@
  },
  "particles": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "effect": "string",
    "part": "string",
-   "at": "vec3",
    "seed": "number",
    "playing": "bool",
    "scale": "number",
@@ -2117,10 +2277,6 @@
    },
    "effect": {
     "maxLen": 80
-   },
-   "at": {
-    "min": -8,
-    "max": 8
    }
   },
   "required": [
@@ -2128,7 +2284,6 @@
   ],
   "absentMeans": {
    "part": "it emits from the thing itself, not one node of its model",
-   "at": "[0, 0, 0] in its own frame",
    "seed": "derived from its id and its effect's name (hashSeed(`${id}:${name}`))",
    "playing": "playing: it emits (the component's presence was its state)",
    "scale": "1: the effect at its own size",
@@ -2137,14 +2292,12 @@
   "docs": {
    "effect": "an Essentials name (fire, sparks, embers, smoke, dust, snow, magic, stars, muzzle), stored as written, or the content address sha256:<64 hex> of a document uploaded here (an Essential's eido:sha256/… address stored before 10-17 still reads as that Essential)",
    "part": "a node of its model it emits from",
-   "at": "where it emits, [x, y, z] metres in its own frame, each within ±8",
    "seed": "the random seed; absent: derived from its id",
    "playing": "off: no new particles; the living finish",
    "scale": "every length in the effect (positions, sizes, speeds, accelerations) × this, on top of the thing's own transform scale; 0.01..100",
    "params": "the effect's own knobs {<name>: value}"
   },
   "units": {
-   "at": "m",
    "scale": "×"
   },
   "on": "thing",
@@ -2154,6 +2307,7 @@
  },
  "imported-behavior": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "src": "string",
    "attach": "ref",
@@ -2177,6 +2331,7 @@
  },
  "assets": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "name": "string",
    "path": "string"
@@ -2190,20 +2345,24 @@
  },
  "imported": {
   "status": "trial",
+  "perceived": false,
   "keyed": true
  },
  "imported-roles": {
   "status": "trial",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "imported-bans": {
   "status": "trial",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "roles": {
   "status": "trial-kernel",
+  "perceived": true,
   "fields": {
    "role": "string",
    "can": "object",
@@ -2234,6 +2393,7 @@
    ],
    "permissions": [
     "build",
+    "inspect",
     "editOthers",
     "editWorld",
     "generate",
@@ -2259,6 +2419,7 @@
  },
  "default-role": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "role": "string",
    "can": "object",
@@ -2273,10 +2434,60 @@
  },
  "role-defs": {
   "status": "trial",
+  "perceived": true,
+  "vocab": {
+   "sets": {
+    "basic": [],
+    "builder": [
+     "build",
+     "editOthers",
+     "scripts"
+    ],
+    "moderator": [
+     "build",
+     "editOthers",
+     "scripts",
+     "pauseScripts",
+     "mute",
+     "kick",
+     "ban",
+     "grantRoles"
+    ]
+   },
+   "needs": {
+    "build": [],
+    "inspect": [],
+    "editOthers": [
+     "build"
+    ],
+    "editWorld": [
+     "build"
+    ],
+    "generate": [
+     "build"
+    ],
+    "fly": [],
+    "scripts": [
+     "build"
+    ],
+    "pauseScripts": [],
+    "mute": [],
+    "kick": [],
+    "ban": [
+     "kick"
+    ],
+    "grantRoles": [],
+    "readChat": []
+   },
+   "parents": {
+    "inspect": "build"
+   }
+  },
   "on": "world"
  },
  "access": {
   "status": "trial-kernel",
+  "perceived": true,
   "fields": {
    "join": "string",
    "watch": "string",
@@ -2322,6 +2533,7 @@
  },
  "about": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "name": "string",
    "text": "string"
@@ -2342,6 +2554,7 @@
  },
  "trusted-components": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "components": "array"
   },
@@ -2357,6 +2570,7 @@
  },
  "bounds": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "min": "vec3",
    "max": "vec3"
@@ -2377,6 +2591,7 @@
  },
  "spawn": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "pos": "vec3",
    "radius": "number",
@@ -2413,6 +2628,7 @@
  },
  "spawn-point": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "title": "string",
    "team": "string",
@@ -2443,6 +2659,7 @@
  },
  "climb": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "points": "array",
    "reach": "number",
@@ -2499,6 +2716,7 @@
  },
  "drive": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "maxSpeed": "number",
    "turnRate": "number",
@@ -2550,6 +2768,7 @@
  },
  "terrain": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "kind": "string",
    "seed": "int",
@@ -2671,6 +2890,7 @@
  },
  "water": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "level": "number",
    "color": "int",
@@ -2758,6 +2978,7 @@
  },
  "zone": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "shape": "string",
    "size": "vec3",
@@ -2835,6 +3056,7 @@
  },
  "water-exclusion": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "bodies": "refs"
   },
@@ -2853,6 +3075,7 @@
  },
  "physics-volume": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "kind": "string",
    "factor": "number",
@@ -2888,6 +3111,7 @@
  },
  "gi-volume": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "energy": "number",
    "spacing": "number",
@@ -2923,8 +3147,64 @@
   },
   "on": "thing"
  },
+ "audio-volume": {
+  "status": "trial",
+  "perceived": false,
+  "fields": {
+   "label": "string",
+   "inOut": "number",
+   "outIn": "number",
+   "near": "number",
+   "radius": "number"
+  },
+  "defaults": {
+   "inOut": 1,
+   "outIn": 1
+  },
+  "ranges": {
+   "label": {
+    "maxLen": 80
+   },
+   "inOut": {
+    "min": 0,
+    "max": 1
+   },
+   "outIn": {
+    "min": 0,
+    "max": 1
+   },
+   "near": {
+    "gt": 0,
+    "max": 200
+   },
+   "radius": {
+    "min": 1,
+    "max": 200
+   }
+  },
+  "absentMeans": {
+   "label": "the thing's name, or its id",
+   "inOut": "1: speech inside carries outside normally",
+   "outIn": "1: speech outside carries inside normally",
+   "near": "the world's @world.speech.near",
+   "radius": "the world's @world.speech.radius"
+  },
+  "docs": {
+   "label": "human-readable room or zone name shown on entry and in look()",
+   "inOut": "gain multiplier 0..1 for speech inside heard outside (0 = private booth: voice and text stay inside, honest entry notice tells occupants that owners can still read the log)",
+   "outIn": "gain multiplier 0..1 for speech outside heard inside (0 = soundproof inward; 1 = one-way room that hears outside)",
+   "near": "full voice volume distance (m) for speakers inside this volume (clamped to 95% of radius; the outer 5% fades smoothly to silence)",
+   "radius": "silence edge and text cutoff (m, 1..200) for speakers inside this volume (may widen a stage or narrow a nook)"
+  },
+  "units": {
+   "near": "m",
+   "radius": "m"
+  },
+  "on": "thing"
+ },
  "terrain-feature": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "type": "string",
    "x": "number",
@@ -3025,6 +3305,7 @@
  },
  "terrain-tile": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "mm": "array"
   },
@@ -3045,10 +3326,12 @@
  },
  "terrain-grid": {
   "status": "reserved",
+  "perceived": false,
   "on": "world"
  },
  "script": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "src": "string",
    "scope": "object",
@@ -3108,21 +3391,25 @@
  },
  "schemas": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "blueprints": {
   "status": "trial",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "terrain-paint": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "world"
  },
  "capacity": {
   "status": "trial",
+  "perceived": true,
   "fields": {
    "entities": "int",
    "guestEntities": "int",
@@ -3165,6 +3452,7 @@
  },
  "script-settings": {
   "status": "trial",
+  "perceived": false,
   "fields": {
    "run": "bool",
    "max": "int",
@@ -3201,40 +3489,47 @@
   "on": "world"
  },
  "anim-pose": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "anim-clip": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "anim-states": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "camera": {
-  "status": "reserved"
- },
- "video": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "spring-joint": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "link": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "tags": {
-  "status": "reserved"
+  "status": "reserved",
+  "perceived": false
  },
  "body-owner": {
   "status": "reserved",
+  "perceived": false,
   "on": "thing"
  },
  "edit-grant": {
   "status": "reserved",
+  "perceived": false,
   "keyed": true,
   "on": "thing"
  },
  "avatar-deny": {
   "status": "reserved",
+  "perceived": false,
   "on": "world"
  }
 }

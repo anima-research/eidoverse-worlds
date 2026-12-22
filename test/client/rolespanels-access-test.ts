@@ -1,7 +1,7 @@
 // rolespanels-access-test — World Settings › People & roles, painted under happy-dom with net/ui mocked (333-cm bugs a1, a2).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/rolespanels-access-test.ts
 // Mutations (must go red): in client/lib/ui/rolespanels.js paintAccess, send the door batch as `{ ops }`; read `dr.gen` in the warning; say "Everyone who arrives" (a2b);
-// in refreshCard, compare each field with its defaultValue even after a Save (not with what was sent).
+// in refreshCard, compare each field with its defaultValue even after a Save (not with what was sent); a toggle sends `name: r.name` (R11b).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
 import { pause } from "../gate/wait.ts";
@@ -20,9 +20,10 @@ const on: Record<string, Function[]> = {};   // bus listeners, so a row can fire
 mock.module(L + "base.js", () => ({ bus: { on(k: string, f: Function) { (on[k] ??= []).push(f); }, emit() {} }, report() {}, CONFIG: { params: new URLSearchParams("world=t") } }));
 // a World Settings section: open only for the Card (the one the repaint row watches)
 const made: Record<string, any> = {};
-mock.module(L + "ui/ui.js", () => ({ makeSection: (_t: string, _p: unknown, o: any = {}) => (made[o.id] = { key: o.id, isOpen: o.id === "ws-card", body: document.createElement("div"), remove() {} }),
+const dockState: Record<string, boolean> = {};
+mock.module(L + "ui/ui.js", () => ({ makeSection: (_t: string, _p: unknown, o: any = {}) => (made[o.id] = { key: o.id, host: o.host, isOpen: o.id === "ws-card", body: document.createElement("div"), remove() { delete made[o.id]; } }),
   moderationFrame: () => null, worldSettingsFrame: () => null, toast() {} }));
-mock.module(L + "ui/ui-dock.js", () => ({ setDockEntry() {} }));
+mock.module(L + "ui/ui-dock.js", () => ({ setDockEntry(entry: any, on: boolean) { dockState[entry.id] = !!on; } }));
 mock.module(L + "ui/accesspanel.js", () => ({ paintListed() {} }));
 const { _test } = await import(L + "ui/rolespanels.js");
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
@@ -108,5 +109,63 @@ for (const door of ["open", "public"]) {
   check("bot 6 …and the next log entry keeps it too, while the saved description follows the fold", field("name") === "Typed in flight" && field("text") === "a newer blurb", JSON.stringify({ name: field("name"), text: field("text") }));
   reply = { ok: true };
   card.body.remove();
+}
+// a role whose name reads as owner is shown "Owner (crew)" (roles.js shownName); a toggle resends the STORED name, never the shown one
+{
+  replica.st.entities["@world"].c = { "role-defs": { crew: { name: "Owner", rank: 150 } } }; sent.length = 0;
+  const b = document.createElement("div"); document.body.append(b); _test.paintRoles(b);
+  const cb = b.querySelector('input[type=checkbox][data-r="crew"][data-k="fly"]') as any; cb.checked = true; cb.onchange(); await settle();
+  check("R11b a toggle on a role shown as 'Owner (crew)' stores its name as written", sent[0]?.args?.value?.crew?.name === "Owner" && sent[0]?.args?.value?.crew?.can?.fly === true, JSON.stringify(sent[0]?.args));
+  b.remove();
+}
+// Permission-gated dock entries (Debug + Manage world) and Moderation tabs folded into Manage world (PR #552 R3)
+{
+  const prevRights = net.myRights;
+  net.myRights = { role: "basic", rank: 0, permissions: [] };
+  _test.syncRoleDock();
+  check("R3 dock gating: basic sees neither Debug nor Manage world", dockState.debug === false && dockState["world-settings"] === false && !("moderation" in dockState), JSON.stringify(dockState));
+
+  net.myRights = { role: "builder", rank: 100, permissions: ["build", "inspect"] };
+  _test.syncRoleDock();
+  check("R3 dock gating: builder (build|inspect) gets Debug only", dockState.debug === true && dockState["world-settings"] === false, JSON.stringify(dockState));
+
+  net.myRights = { role: "decorator", rank: 50, permissions: ["editWorld"] };
+  _test.syncRoleDock();
+  check("R3 dock gating: custom editWorld role gets Manage world without Debug or mod tabs", dockState.debug === false && dockState["world-settings"] === true && !made["mod-bans"], JSON.stringify({ dockState, bans: !!made["mod-bans"] }));
+
+  net.myRights = { role: "moderator", rank: 150, permissions: ["ban", "mute", "kick", "pauseScripts", "grantRoles"] };
+  _test.syncRoleDock();
+  check("R3 dock gating + folded moderation: moderator gets Manage world with Bans/Log/Scripts hosted on world-settings",
+    dockState.debug === false && dockState["world-settings"] === true
+    && made["mod-bans"]?.host === "world-settings" && made["mod-log"]?.host === "world-settings" && made["mod-scripts"]?.host === "world-settings",
+    JSON.stringify({ dockState, hosts: { bans: made["mod-bans"]?.host, log: made["mod-log"]?.host, scripts: made["mod-scripts"]?.host } }));
+
+  net.myRights = { role: "basic", rank: 0, permissions: [] };
+  _test.syncRoleDock();
+  check("R3 dock gating: losing powers removes Debug, Manage world, and folded mod tabs",
+    dockState.debug === false && dockState["world-settings"] === false && !made["mod-bans"] && !made["mod-log"] && !made["mod-scripts"],
+    JSON.stringify({ dockState, bans: !!made["mod-bans"] }));
+  net.myRights = prevRights;
+}
+// Manage world full pass: active door button carries .rp-on + aria-pressed="true", and all tabs share .sec-card
+{
+  replica.st.entities["@world"].c = { access: { join: "anyone" }, "default-role": { role: "builder" } };
+  const b = document.createElement("div"); document.body.append(b); _test.paintAccess(b);
+  const openBtn = b.querySelector('button[data-door="open"]');
+  const pubBtn = b.querySelector('button[data-door="public"]');
+  check("Manage world: active door preset gets .rp-on and aria-pressed=true (others do not)",
+    openBtn?.classList.contains("rp-on") && openBtn?.getAttribute("aria-pressed") === "true"
+    && !pubBtn?.classList.contains("rp-on") && pubBtn?.getAttribute("aria-pressed") === "false",
+    JSON.stringify({ open: openBtn?.outerHTML, pub: pubBtn?.outerHTML }));
+  b.remove();
+
+  const carded = (fn: (el: HTMLElement) => void) => {
+    const el = document.createElement("div"); document.body.append(el); fn(el);
+    const ok = !!el.querySelector(".sec-card"); el.remove(); return ok;
+  };
+  check("Manage world: Roles, Access, World, Card, and Places all render inside .sec-card",
+    carded(_test.paintRoles) && carded(_test.paintAccess) && carded(_test.paintWorld)
+    && carded(_test.paintCard) && carded(_test.paintPlaces),
+    "one or more tabs rendered without .sec-card");
 }
 S.done();

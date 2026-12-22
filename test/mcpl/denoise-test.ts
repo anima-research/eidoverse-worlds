@@ -23,6 +23,7 @@ delete process.env.EW_ACTIVITY_REFRESH_SEC;
 const { NoiseGate, APPROACH_DWELL_MS, APPROACH_MAX_WAIT_MS, APPROACH_SAFE_WAIT_MS, APPROACH_STILL_MPS, APPROACH_RADIUS, REARM_RADIUS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS } =
   await import("../../mcpl/denoise.ts");
 const { WorldAgent } = await import("../../mcpl/agent.ts");
+const { fakeClock } = await import("../harness/fake-clock.ts");
 const { noWorldUrl } = await import("../harness/no-world.ts");
 const { suite } = await import("../gate/suite.ts");
 const { tryUntil, pause } = await import("../gate/wait.ts");
@@ -396,7 +397,7 @@ console.log("\n━━ approach knobs: the max wait clamps to 2·APPROACH_RADIUS 
   }
 }
 
-const realNow = Date.now; let now = realNow(); Date.now = () => now;
+let now = Date.now(); const clk = fakeClock({ date: () => now });
 function activityOf(agent: any) {
   const pulses: string[] = [], senses = agent.senses;
   agent.onEvent = (ev) => { if (ev.kind === "activity") pulses.push(ev.text!); };
@@ -498,6 +499,14 @@ console.log("\n━━ agent: activity dial — the sense is the agent's own to t
   } finally { globalThis.setInterval = realSet; globalThis.clearInterval = realClear; }
   agent.close();
 }
-Date.now = realNow;
+{
+  const { LEAVE_REASONS, leaveReasonOf, leavePhrase } = await import("../../shared/presencewire.js");
+  const phrases = LEAVE_REASONS.map((r: string) => leavePhrase(r));
+  check("#58 leaveReasonOf normalizes unknown/absent values to 'left' and leavePhrase maps all four reasons distinctly",
+    leaveReasonOf("timed-out") === "timed-out" && leaveReasonOf("bogus") === "left" && leaveReasonOf(undefined) === "left"
+      && new Set(phrases).size === 4 && leavePhrase("timed-out") === "timed out" && leavePhrase("kicked") === "was removed",
+    JSON.stringify({ LEAVE_REASONS, phrases }));
+}
+clk.restore();
 
 done();

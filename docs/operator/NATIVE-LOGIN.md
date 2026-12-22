@@ -11,7 +11,7 @@ or Discord OAuth configuration changes, world verbs, or fold changes are needed.
 3. The approval page uses ordinary Discord login. It retains the display code
    in same-tab sessionStorage; `/auth` returns to `/native` after its existing
    token/cookie exchange instead of entering the browser world.
-4. The user verifies the matching code and explicitly approves. The approval needs a
+4. The person verifies the matching code and explicitly approves. The approval needs a
    same-origin JSON POST and the HttpOnly browser session. The server accepts the POST
    as same-origin when it carries `Sec-Fetch-Site: same-origin`. Some browsers send no
    `Sec-Fetch-Site`. For those browsers, the Origin of the POST must equal this server's
@@ -32,7 +32,7 @@ or Discord OAuth configuration changes, world verbs, or fold changes are needed.
 Pending grants are process-local (restart cancels them), capped at 256 and five
 minutes, with 30 starts/minute and 1200 route requests/minute globally. Deployment
 behind multiple workers would need sticky routing or a shared atomic grant store.
-The current single sequencer needs no additional storage. Native sessions use the
+The current single world server needs no additional storage. Native sessions use the
 existing private session persistence. Re-login is required after native expiry.
 
 The pairing page's origin is `ownOrigin` in server/auth.ts, and the socket guard below uses the same origin. `ownOrigin`
@@ -78,7 +78,7 @@ The signed-in WebSocket guard (server/auth.ts `crossSiteUpgrade`):
 - not sent, with an Origin: it must equal `ownOrigin`, which is `HN_NATIVE_ORIGIN`
   when set (scheme, host, port, exactly), else the request's own scheme and its
   `Host` header (the URL's host without one). Behind a proxy that is not the public origin, so
-  set `HN_NATIVE_ORIGIN` there (README, docs/operator/SHOW-RUNBOOK.md).
+  set `HN_NATIVE_ORIGIN` there (README, docs/operator/LIVE-EVENT-RUNBOOK.md).
 
 The existing `HN_ISSUER_KEY` enables the feature and
 `HN_LOGIN_URL` supplies the browser login destination. `HN_SESSIONS_FILE` optionally
@@ -86,7 +86,7 @@ isolates session persistence for tests; the production default is unchanged.
 
 No request bodies, cookie headers, or device secrets should be captured by proxy
 logging. Serve these paths over HTTPS, without caching or CORS. Pairing pages have
-no-referrer, anti-framing and nonce-based script policies. Users must never approve
+no-referrer, anti-framing and nonce-based script policies. People must never approve
 a code received from someone else (standard device-pairing phishing risk).
 
 ## Verification

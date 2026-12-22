@@ -14,9 +14,9 @@ let frame = null;
 
 function profileFields() {
   return [
-    { t: 'info', label: 'name', value: CONFIG.name ?? '—' },
-    { t: 'info', label: 'world', value: CONFIG.world ?? '—' },
-    { t: 'list', label: 'presence', rows: STATES.map((st) => ({ id: st, label: st, active: presence() === st, actions: presence() === st ? [] : [{ k: 'presence', label: 'set' }] })) },
+    { t: 'info', label: 'Name', value: CONFIG.name ?? '—' },
+    { t: 'info', label: 'World', value: CONFIG.world ?? '—' },
+    { t: 'list', label: 'Presence', rows: STATES.map((st) => ({ id: st, label: st.charAt(0).toUpperCase() + st.slice(1), active: presence() === st, actions: presence() === st ? [] : [{ k: 'presence', label: 'Set' }] })) },
     ...bodiesFields(),
   ];
 }
@@ -26,9 +26,9 @@ function profileDispatch(k, v) {
 }
 
 export function initProfile() {
-  registerXRPanel({ id: 'profile', title: 'profile', fields: profileFields, dispatch: profileDispatch });
+  registerXRPanel({ id: 'profile', title: 'Profile', fields: profileFields, dispatch: profileDispatch });
   frame = makeFrame('profile', {
-    title: 'profile', x: 64, y: 60, w: 420, h: 440, minW: 320, minH: 300, hidden: true,
+    title: 'Profile', x: 64, y: 60, w: 420, h: 440, minW: 320, minH: 300, hidden: true,
   });
   frame.body.classList.add('profile-body');
   paint();
@@ -39,19 +39,19 @@ export function initProfile() {
 }
 
 const TABS = [
-  ['avatars', 'person-arms-spread', 'bodies you have worn'],
-  ['satchel', 'backpack', 'personal inventory'],
-  ['worlds', 'planet', 'places you know'],
-  ['friends', 'users', 'people you keep'],
+  ['avatars', 'Avatars', 'person-arms-spread', 'Bodies you have worn'],
+  ['satchel', 'Satchel', 'backpack', 'Personal inventory'],
+  ['worlds', 'Worlds', 'planet', 'Places you know'],
+  ['friends', 'Friends', 'users', 'People you keep'],
 ];
 const TAB_KEY = 'ew-profile-tab';
 let tab = (() => { try { const t = localStorage.getItem(TAB_KEY); return TABS.some(([k]) => k === t) ? t : 'avatars'; } catch { return 'avatars'; } })();
-const PRESENCE_WORD = { present: 'present · here and active', away: 'away · idle or elsewhere', busy: 'busy · here, not to be disturbed' };
+const PRESENCE_WORD = { present: 'Present · here and active', away: 'Away · idle or elsewhere', busy: 'Busy · here, not to be disturbed' };
 
 function paint() {
   if (!frame?.visible && frame?.body.dataset.painted) return;
   frame.body.dataset.painted = '1';
-  const avatar = getMe() ? (getMyAvatarName() || 'default') : 'None';
+  const avatar = getMe() ? (getMyAvatarName() || 'Default') : 'None';
   const st = presence();
   frame.body.innerHTML = `
     <div class="pf-id">
@@ -63,7 +63,7 @@ function paint() {
       </div>
     </div>
     <div class="pf-tabs" role="tablist">
-      ${TABS.map(([id, icon, note]) => `<button class="pf-tab${id === tab ? ' on' : ''}" role="tab" aria-selected="${id === tab}" data-tab="${id}" title="${note}">${fsvg(icon, 14)}<span>${id}</span></button>`).join('')}
+      ${TABS.map(([id, label, icon, note]) => `<button class="pf-tab${id === tab ? ' on' : ''}" role="tab" aria-selected="${id === tab}" data-tab="${id}" title="${note}">${fsvg(icon, 14)}<span>${label}</span></button>`).join('')}
     </div>
     <div class="pf-pane" data-tab="${tab}"></div>`;
 
@@ -112,9 +112,9 @@ function paintPane(pane) {
   }
 
   const STUB = {
-    satchel: 'a stub — what you carry, once there is somewhere to carry it from.',
-    worlds: 'a stub — places you know, once the server keeps a list.',
-    friends: 'a stub — people you keep, once there is a way to keep them.',
+    satchel: 'A stub — what you carry, once there is somewhere to carry it from.',
+    worlds: 'A stub — places you know, once the server keeps a list.',
+    friends: 'A stub — people you keep, once there is a way to keep them.',
   };
   if (STUB[tab]) {
     const d = document.createElement('div');

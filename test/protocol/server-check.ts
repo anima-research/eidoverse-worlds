@@ -1,3 +1,4 @@
+// gate: timeout=200
 // test/protocol/server-check.ts — the server: real sequencer processes, real WebSockets, scratch ports and a
 // scratch WORLDS_DIR (never the repo's worlds, never ports 8968/8970). usage: bun test/protocol/server-check.ts
 //   S1  found a world (tools/world.ts), join it: the snapshot says {dialect, v}, the founder is its owner
@@ -26,6 +27,12 @@ import { ENGINE, scratch } from "../gate/common.ts";
 import { tryUntil, pause, WAIT_SCALE } from "../gate/wait.ts";
 import { readLog, fold, digest } from "../../shared/protocol/fold.js";
 import { makeReplica, stateFromWire } from "../../shared/protocol/replica.js";
+import { wireStateFor, inspects } from "../../shared/protocol/perceive.js";
+/** A log's fold as a connection is sent it, by the rights the server last told it: the fold itself to one who inspects,
+ *  the perceived fold to one who doesn't (PROTOCOL §7, Perception and inspection). Either way it holds no drift. */
+const asHeld = (c: any, st: any) => { const r = c.of("your-rights").at(-1)?.rights ?? c.snapshot?.yourRights;
+  const all = inspects({ can: Object.fromEntries((r?.permissions ?? []).map((k: string) => [k, true])) });
+  return all ? digest(st) : digest(stateFromWire(wireStateFor(st))); };
 import { viewState } from "../../shared/protocol/view.js";
 import { enc } from "../../shared/protocol/names.js";
 import { worldPose } from "../../shared/hierarchy.js";
@@ -74,10 +81,10 @@ async function startServer(tree: string, worlds: string, opt: string, tag: strin
     root, { from: 8990, probe: "/worlds", ms: 115_000, cwd: tree, tag });
   const p: any = s.proc;
   { const k = p.kill.bind(p); p.kill = (...a: any[]) => { p.signalled = true; return k(...a); }; }   // S*: a second SIGTERM cuts a shutdown short
-  procs.push(p); started.push({ tag, log: s.log });
-  if (!s.dead) return { port: s.port, proc: p, log: s.log };
+  procs.push(p); started.push({ tag, log: s.logPath });
+  if (!s.dead) return { port: s.port, proc: p, log: s.logPath };
   const tail = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").slice(-600) : "");
-  throw new Error(`${tag} server didn't come up (exit ${p.exitCode}): ${tail(s.log + ".err")}${tail(s.log)}`);
+  throw new Error(`${tag} server didn't come up (exit ${p.exitCode}): ${tail(s.errPath)}${tail(s.logPath)}`);
 }
 
 // G4-130: every server this suite starts; S* reads all their logs at the end (server.ts and requestwire.ts say "failed server-side")
@@ -109,7 +116,8 @@ function heldBy(c: any) {
   let k = null;
   for (const m of c.msgs) {
     if (m.type === "snapshot" && m.state) { k = makeReplica(); k.adopt(JSON.parse(JSON.stringify(m))); }
-    else if (m.type === "log" && k) k.ingest(JSON.parse(JSON.stringify(m.entries)), m.from);
+    else if (m.type === "view" && k) k.adopt(JSON.parse(JSON.stringify(m)));   // a fresh cut, as a client adopts it (client/lib/net.js onView)
+    else if (m.type === "log" && k) k.ingest(JSON.parse(JSON.stringify(m.entries)), m.from, undefined, m.after);
   }
   return k;
 }
@@ -161,8 +169,8 @@ const placed = c1.notes?.find((n) => n.placed)?.placed;
 ok(c1.ok && Math.abs(placed?.restsAt - 0.75) < 0.002 && placed?.on === IDS.of("tbl"), "S2 place ON it: the engine catalogue measured the GLB's top at 0.75 m", c1);
 await tryUntil("the cup, parented to the table, is in Vic's own fold", () => heldBy(vic)?.view()?.entities?.[IDS.of("cup")]?.parent?.to === IDS.of("tbl"), { ms: 2000 });
 ok(vic.of("log").length >= 2 && vic.of("log").every((m: any) => Array.isArray(m.entries) && m.entries.every((e: any) => typeof e.kind === "string" && typeof (e.verb ?? e.op) === "string" && !("args" in e))), "S2 another client is sent the raw entries (log), every one a typed entry (kind, verb, body; never a v1 {verb, args})", vic.of("log").map((m: any) => m.entries?.map((e: any) => e.kind)));
-{ const m = heldBy(vic)?.view()?.entities?.[IDS.of("cup")]?.parent; const loc = fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl")))).entities[IDS.of("cup")].c.transform.pos;
-  ok(m?.to === IDS.of("tbl") && Array.isArray(m?.offset) && Math.abs(m.offset[0] - loc[0]) < 1e-9 && Math.abs(m.offset[2] - loc[2]) < 1e-9 && Math.abs(m.offset[2]) < 0.5, "S2 in that client's own fold the cup hangs from the table at the authority's LOCAL transform (the table stands at z = 3; the cup's offset is near 0)", [m, loc]); }
+{ const cup = heldBy(vic)?.view()?.entities?.[IDS.of("cup")]; const loc = fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl")))).entities[IDS.of("cup")].c.transform.pos;
+  ok(cup?.parent?.to === IDS.of("tbl") && !("offset" in cup.parent) && Array.isArray(cup?.pos) && Math.abs(cup.pos[0] - loc[0]) < 1e-9 && Math.abs(cup.pos[2] - loc[2]) < 1e-9 && Math.abs(cup.pos[2]) < 0.5, "S2 in that client's own fold the cup hangs from the table at the authority's LOCAL transform (the table stands at z = 3; the cup's pos is near 0)", [cup?.parent, cup?.pos, loc]); }
 
 ok((await bob.req("set", { id: "tbl", component: "lock", value: true })).ok, "S3 Bob locks the table (a builder's lock: recut B2, an owner's would be owners-only)");
 const mv = await bob.req("set", { id: "cup", component: "transform", value: { pos: [0.2, 0.75, 0] } });
@@ -185,34 +193,34 @@ ok(u.ok && u.after?.[IDS.of("cup")] && u.after[IDS.of("cup")].label === null, "S
 // F2 (decided 10-05): revert goes along rank, never upward. A basic-role participant (Vic) can't undo Bob's act; an owner may (here the
 // table's lock still stops it, which is the lock doing its job, not rank)
 const u2v = await vic.req("undo", { act: c1.act });
-ok(u2v.ok === false && u2v.refused?.code === "rank", "S4 a basic-role participant can't undo someone else's act (rank)", u2v);
+ok(u2v.ok === false && u2v.refused?.code === "rights", "S4 a basic-role participant can't undo someone else's act (rights: without inspect, before whose act it is is read)", u2v);
 const u2 = await ann.req("undo", { act: c1.act });
 ok(u2.refused?.code === "locked", "S4 …an owner may revert it (here only the lock decides)", u2);
-const ins = await vic.req("inspect", { id: "cup" });
+const ins = await ann.req("inspect", { id: "cup" });
 ok(ins.ok && ins.derived?.madeBy === BOB, "S4 inspect says who made it (a view over the log)", ins);
-const diskDigest = () => digest(fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl")))));
-await tryUntil("every client's fold has caught up with the log on disk", () => [ann, bob, vic, spec].every((c) => digest(heldBy(c).st) === diskDigest()), { ms: 3000, step: 20 });
+const diskFold = () => fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))));
+await tryUntil("every client's fold has caught up with the log on disk", () => [ann, bob, vic, spec].every((c) => digest(heldBy(c).st) === asHeld(c, diskFold())), { ms: 3000, step: 20 });
 const L = readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl")));
 const st = fold(L);
 ok(st.status === "ok" && !st.diagnostics.some(([, k]) => String(k).startsWith("malformed")), "S4 the log on disk reads back strictly", st.diagnostics.slice(0, 3));
 ok(L.every((e, i) => i === 0 || e.ts >= L[i - 1].ts) && L.filter((e) => e.kind === "request").length >= 6, "S4 ts never decreases; at least six acts are logged");
-{ // G4-130: each act and its result pair up: a change's cause is an earlier accepted act by the same actor; a refused act
-  // causes nothing; an accepted one causes at least one change (a log entry's seq is its index)
+{ // G4-130: each act and its result pair up: a change's cause is an earlier act by the same actor, and every act causes at
+  // least one change (a refused one appends nothing; a log entry's seq is its index)
   const causes = new Set(L.filter((e) => e.kind === "change").map((e) => e.cause));
-  const orphan = L.map((e, i) => [e, i]).filter(([e, i]) => e.kind === "change" && !(L[e.cause]?.kind === "request" && L[e.cause].actor === e.actor && !L[e.cause].body?.refused && e.cause < i)).map(([e, i]) => ({ i, cause: e.cause }));
+  const orphan = L.map((e, i) => [e, i]).filter(([e, i]) => e.kind === "change" && !(L[e.cause]?.kind === "request" && L[e.cause].actor === e.actor && e.cause < i)).map(([e, i]) => ({ i, cause: e.cause }));
   const acts = L.map((e, i) => [e, i]).filter(([e]) => e.kind === "request");
-  const refusedWrote = acts.filter(([e, i]) => e.body?.refused && causes.has(i)).map(([e, i]) => `${i} ${e.verb}`), silent = acts.filter(([e, i]) => !e.body?.refused && !causes.has(i)).map(([e, i]) => `${i} ${e.verb}`);
-  ok(causes.size > 0 && !orphan.length && !refusedWrote.length && !silent.length && acts.some(([e]) => e.body?.refused),
-    "S4 each act pairs with its result: every change is caused by an earlier accepted act of its actor, a refused act (there are some) causes none, an accepted one causes at least one", { orphan, refusedWrote, silent }); }
-ok(L.filter((e) => e.kind === "request").every((e) => [ANN, BOB].includes(e.actor) || (e.actor === VIC && e.body?.refused) || (e.actor === "system" && e.verb === "repair-shapes")), "S4 acts are stamped with the connection's identity, never the payload's (Vic's are his refused attempts, recorded: round-2 R7; a system repair-shapes marker, where one is written, is the system's, review r8 M3)", [...new Set(L.map((e) => e.actor))]);
-for (const c of [ann, bob, vic, spec]) ok(digest(heldBy(c).st) === digest(st), `S4 what ${c.id} holds (its own fold of what it was sent) = the log on disk (digest)`);
+  const silent = acts.filter(([e, i]) => !causes.has(i)).map(([e, i]) => `${i} ${e.verb}`);
+  ok(causes.size > 0 && !orphan.length && !silent.length,
+    "S4 each act pairs with its result: every change is caused by an earlier act of its actor, and every act causes at least one (a refused one appends nothing)", { orphan, silent }); }
+ok(L.filter((e) => e.kind === "request").every((e) => [ANN, BOB].includes(e.actor) || (e.actor === "system" && e.verb === "repair-shapes")), "S4 acts are stamped with the connection's identity, never the payload's (Vic's attempts are all refused, and a refusal appends nothing; a system repair-shapes marker, where one is written, is the system's, review r8 M3)", [...new Set(L.map((e) => e.actor))]);
+for (const c of [ann, bob, vic, spec]) ok(digest(heldBy(c).st) === asHeld(c, st), `S4 what ${c.id} holds (its own fold of what it was sent) = the log on disk as it may perceive it (digest)`);
 ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync was needed (one snapshot each)", [ann, bob, vic].map((c) => c.of("snapshot").length));
 { // the sky (which the v1 projection could only resync for) is just another entry in the stream now
   ok((await ann.req("set", { id: "@world", component: "sky", value: { hours: 18 } })).ok, "S4b Ann sets the sky (owner)");
-  await tryUntil("every client's fold has the sky", () => [ann, bob, vic].every((c) => heldBy(c).view().sky?.hours === 18 && digest(heldBy(c).st) === diskDigest()), { ms: 3000, step: 20 });
+  await tryUntil("every client's fold has the sky", () => [ann, bob, vic].every((c) => heldBy(c).view().sky?.hours === 18 && digest(heldBy(c).st) === asHeld(c, diskFold())), { ms: 3000, step: 20 });
   const t2 = fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))));
   ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4b no resync: no second snapshot to anyone", [ann, bob, vic].map((c) => c.of("snapshot").length));
-  for (const c of [ann, bob, vic]) ok(digest(heldBy(c).st) === digest(t2) && heldBy(c).view().sky?.hours === 18, `S4b …and ${c.id} holds it (its fold = the log, sky included)`); }
+  for (const c of [ann, bob, vic]) ok(digest(heldBy(c).st) === asHeld(c, t2) && heldBy(c).view().sky?.hours === 18, `S4b …and ${c.id} holds it (its fold = the log, sky included)`); }
 
 // ---- SY: a bare yaw through the product door (#324, Mica): a number turns the thing; one that isn't (null) is a shape
 //      refusal that writes no change. CA7 (authority-check.ts) is the pure unit row; this is the wire/authority/log seam ----
@@ -232,13 +240,13 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
     const cn = await ya.req("create", { id: "yawnull", model: "test/cup.glb", at: { pos: [-5, 0, -5], yaw: null } }); await pause("a refused yaw has had its chance to land in the log (it must not)", 150);
     ok(yawRefusal(cn) && !IDS.map.has("yawnull"), "SY3 create {at: {yaw: null}} is refused as shape, the reason naming yaw (nothing minted)", cn);
     ok(onlyRefused(n0) && Object.keys(ents()).sort().join() === ids0, "SY3 …and the log gains no change entry: no thing exists that didn't before", WL().slice(n0)); }
-  // a copy's at reaches bareYaw itself (plain create's at has its own number check, authority/writes.js createAt): the door #324 changed
+  // a copy's at and a plain create's at share one shape check (authority/blueprints.js checkAtObject)
   const cp = await ya.req("create", { from: "yawbox", at: { pos: [-6, 0, -6], yaw: 0.3 } });
   const cpId = cp.notes?.find((n: any) => n.copied)?.as;
   ok(cp.ok && turned(ents()[cpId]?.c.transform?.q, 0.3), "SY4 create {from, at: {yaw: 0.3}} is accepted and the copy stands turned 0.3 rad", [cp.refused ?? cp.notes, ents()[cpId]?.c.transform]);
   { const n0 = WL().length, ids0 = Object.keys(ents()).sort().join();
     const cn = await ya.req("create", { from: "yawbox", at: { pos: [-7, 0, -7], yaw: null } }); await pause("a refused yaw has had its chance to land in the log (it must not)", 150);
-    ok(yawRefusal(cn) && /must be a number/.test(cn.refused?.reason ?? ""), "SY5 create {from, at: {yaw: null}} is refused as shape: yaw must be a number (never coerced to 0)", cn);
+    ok(yawRefusal(cn) && /yaw is a number/.test(cn.refused?.reason ?? ""), "SY5 create {from, at: {yaw: null}} is refused as shape: yaw is a number (never coerced to 0), as a plain create says it", cn);
     ok(onlyRefused(n0) && Object.keys(ents()).sort().join() === ids0, "SY5 …and the log gains no change entry: no copy exists", WL().slice(n0)); }
   { const n0 = WL().length, t0 = JSON.stringify(ents()[IDS.of("yawbox")]?.c.transform);
     const sn = await ya.req("set", { id: "yawbox", component: "transform", value: { yaw: null } }); await pause("a refused yaw has had its chance to land in the log (it must not)", 150);
@@ -300,7 +308,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   const wh = await H5.world_history(ag, { limit: 20 }, {} as any, "world_history");
   ok(!wh.isError && /Bob: set /.test(wh.content[0].text) && /say "hello, Ann"|hello, Ann/.test(wh.content[0].text), "S5d world_history in a world reads the log (acts and says), not v1's chat-only history", wh.content[0].text.slice(0, 400));
   // S5e: the agent at a thing's sockets (shared/sockbody.js; its seats are socket children): look says what each does;
-  // attach picks by action/socket, asks the authority (who), and keeps to how the seat lets you go (leaveBy) and whether
+  // occupy picks by action/socket, asks the authority (who), and keeps to how the seat lets you go (leaveBy) and whether
   // it takes you from another (fromSeat)
   const { addSocket } = await import("../../shared/requests.js");
   ok((await ann.req("batch", { requests: [{ verb: "create", args: { id: "carriage", model: "test/table.glb", place: { at: [9, 9] } } },
@@ -311,7 +319,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   await tryUntil("the agent has the carriage's three seats", () => ag.socketsOf(IDS.of("carriage")).length >= 3, { ms: 2000, step: 50 });
   const seatId = (n: string) => ag.socketsOf(IDS.of("carriage")).find((x: any) => x.name === n)?.id;
   const lk = (await H5.look(ag, {}, {} as any, "look")).content[0].text;
-  ok(/box: drive \(.*lets you go when the world does \(detach \{escape: true\} gets you up anyway\)/.test(lk) && /throne: sit \([^·]*owners only/.test(lk), "S5e look says what each seat does (box holds you; the throne is owners only)", lk.split("\n").filter((l) => /carriage|throne:|box:|rumble:/.test(l)));
+  ok(/box: drive \(.*lets you go when the world does \(vacate \{escape: true\} gets you up anyway\)/.test(lk) && /throne: sit \([^·]*owners only/.test(lk), "S5e look says what each seat does (box holds you; the throne is owners only)", lk.split("\n").filter((l) => /carriage|throne:|box:|rumble:/.test(l)));
   // grabbable (slice 5): look says what a hand may do with a thing, the authority's own reading (shared/grab.js describeGrab)
   ok((await ann.req("create", { id: "lantern", model: "test/cup.glb", place: { at: [9, 7] }, components: { grabbable: { who: "basic", use: { down: "light" }, release: "return", prompt: "Take the lantern" } } })).ok, "S5g (Ann makes a lantern anyone may carry)");
   await tryUntil("the agent sees the lantern is grabbable", () => ag.entities.get(IDS.of("lantern"))?.grabbable, { ms: 2000, step: 50 });
@@ -319,15 +327,15 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   const lh = ag.handle(IDS.of("lantern"));   // look reads a thing by its handle (R 10-17)
   ok(lk2.split("\n").some((l) => l.includes(`[${lh}]`) && /Take the lantern \(anyone may pick it up;[^\n]*use while held: light;[^\n]*goes home when let go\)/.test(l) && l.includes(`act {verb: "grab", args: {id: "${lh}"}}`)), "S5g look says a grabbable thing can be picked up, by whom, what using it does and where it goes", lk2.split("\n").filter((l) => /lantern/.test(l)));
   ok(["throne", "box", "rumble"].every((n) => !!seatId(n) && !lk.includes(seatId(n)!)) && /Things \(\d+\)/.test(lk), "S5e look lists the seats under the carriage by name, never as things of their own (nor as things it carries)", lk.split("\n").filter((l) => /carriage|empty|throne/.test(l)));
-  const thId = await H5.attach(ag, { to: seatId("throne") }, {} as any, "attach");
-  ok(thId.isError && /rights/.test(thId.content[0].text) && !ag.myOccupancy, "S5e attach takes a socket's own id too (the throne's: the authority still refuses a builder)", thId.content[0].text);
-  const th = await H5.attach(ag, { to: IDS.of("carriage"), socket: "throne" }, {} as any, "attach");
-  ok(th.isError && /rights/.test(th.content[0].text) && !ag.myOccupancy, "S5e attach to the owner's throne: the authority refuses a builder", th.content[0].text);
-  const dv = await H5.attach(ag, { to: IDS.of("carriage"), action: "drive" }, {} as any, "attach");
-  ok(!dv.isError && !!seatId("box") && ag.myOccupancy?.to === seatId("box"), "S5e attach {action: 'drive'} picks the driver's box (my seat is its socket child)", [dv.content[0].text, ag.myOccupancy]);
-  const up = await H5.detach(ag, {}, {} as any, "detach"), wk = await H5.move(ag, { to: [0, 0, 0] }, {} as any, "move");
-  ok(up.isError && wk.isError && ag.myOccupancy?.to === seatId("box"), "S5e …it holds you (leaveBy script): neither detaching nor walking gets you off", [up.content[0].text, wk.content[0].text]);
-  const hop = await H5.attach(ag, { to: IDS.of("carriage"), socket: "rumble" }, {} as any, "attach");
+  const thId = await H5.occupy(ag, { to: seatId("throne") }, {} as any, "occupy");
+  ok(thId.isError && /rights/.test(thId.content[0].text) && !ag.myOccupancy, "S5e occupy takes a socket's own id too (the throne's: the authority still refuses a builder)", thId.content[0].text);
+  const th = await H5.occupy(ag, { to: IDS.of("carriage"), socket: "throne" }, {} as any, "occupy");
+  ok(th.isError && /rights/.test(th.content[0].text) && !ag.myOccupancy, "S5e occupy to the owner's throne: the authority refuses a builder", th.content[0].text);
+  const dv = await H5.occupy(ag, { to: IDS.of("carriage"), action: "drive" }, {} as any, "occupy");
+  ok(!dv.isError && !!seatId("box") && ag.myOccupancy?.to === seatId("box"), "S5e occupy {action: 'drive'} picks the driver's box (my seat is its socket child)", [dv.content[0].text, ag.myOccupancy]);
+  const up = await H5.vacate(ag, {}, {} as any, "vacate"), wk = await H5.move(ag, { to: [0, 0, 0] }, {} as any, "move");
+  ok(up.isError && wk.isError && ag.myOccupancy?.to === seatId("box"), "S5e …it holds you (leaveBy script): neither vacating nor walking gets you off", [up.content[0].text, wk.content[0].text]);
+  const hop = await H5.occupy(ag, { to: IDS.of("carriage"), socket: "rumble" }, {} as any, "occupy");
   ok(hop.isError && /from another seat/.test(hop.content[0].text) && ag.myOccupancy?.to === seatId("box"), "S5e …and the rumble seat doesn't take you straight from another (no fromSeat)", hop.content[0].text);
   ok(sentReqs.includes("create") && sentReqs.includes("place") && !unwaited.length && !late.length && ag.ws === ws5,
     "S5 every request the agent's tools sent waited for the authority's answer before the tool returned (none fire-and-forget), all on the socket the guard watched", { sent: sentReqs.length, unwaited, late, sameSocket: ag.ws === ws5 });
@@ -455,11 +463,11 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(big && JSON.stringify(big).length < 600 && /…$/.test(big.line), "CM5 a refusal quoting 200 KB is recorded in under 600 bytes", big ? JSON.stringify(big).length : dbg2.events?.slice(-2));
   const wd = await HANDLERS.world_debug(oz, { kinds: ["refused"] }, {} as any, "world_debug");
   ok(/Vic's create \$?vics2 was refused \(rights\)/.test(T(wd)), "CM5 …and the agent's world_debug reads it", T(wd).slice(0, 300));
-  // CM6 the agent's history: verbs and before reach the authority; a refused attempt reads REFUSED; a v1 entry its own verb
+  // CM6 the agent's history: verbs and before reach the authority; a refused attempt isn't there; a v1 entry its own verb
   const wh = await HANDLERS.world_history(oz, { verbs: ["say"], limit: 3 }, {} as any, "world_history");
   ok(!wh.isError && /Zed: say "hi, I'm Zed"/.test(T(wh)) && T(wh).split("\n").filter((l) => /^#\d+/.test(l)).every((l) => / say /.test(l)), "CM6 world_history {verbs: ['say']} returns only says (verbs never reached the authority)", T(wh));
   const whc = await HANDLERS.world_history(oz, { verbs: ["create"], limit: 50 }, {} as any, "world_history");
-  ok(/Vic: tried create .*REFUSED \(rights\); nothing changed/.test(T(whc)) && !/Vic: create /.test(T(whc)), "CM6 a refused create reads as refused, not as a create", T(whc).slice(-500));
+  ok(!whc.isError && !/Vic: /.test(T(whc)), "CM6 a refused create isn't in the history (a refusal appends nothing)", T(whc).slice(-500));
   const first = Number(/#(\d+)/.exec(T(wh))?.[1]);
   const whb = await HANDLERS.world_history(oz, { limit: 2, before: first }, {} as any, "world_history");
   ok(T(whb).split("\n").filter((l) => /^#\d+/.test(l)).every((l) => Number(/#(\d+)/.exec(l)[1]) < first) && /more before #/.test(T(whb)), "CM6 before pages back (it was ignored)", T(whb));
@@ -471,6 +479,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(!whw.isError && seqs(T(whw)).length > 0 && seqs(T(whw)).every((n) => n > first - 6 && n < first), "CM6g before and after together read the window between them", T(whw).slice(0, 400));
   // G4-167: the page is 50 ENTRIES (an act's results print with it, so it shows fewer rows): read the request the tool sends and
   // what came back, not a row count ("> 30 rows" passed for any page over 30). garden's log is longer by now: there is more
+  for (let i = 0; i < 6; i++) await oz.request("say", { text: `more history ${i}` });   // refusals no longer fill the log: past 50 entries by hand
   let asked: any = null, whd: any = null; { const req = oz.request.bind(oz); oz.request = async (verb: string, args: any) => { const r = await req(verb, args); if (verb === "history") asked = { limit: args?.limit, got: r?.entries?.length }; return r; };
     whd = await HANDLERS.world_history(oz, {}, {} as any, "world_history"); oz.request = req; }
   ok(asked?.limit === 50 && asked?.got === 50 && /more before/.test(T(whd)), "CM6g a page is 50 by default (the tool asks the authority for 50 entries, gets 50, and says there are more before)", { asked, rows: seqs(T(whd)).length });
@@ -482,7 +491,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok((await ann.req("create", { id: "bell", model: "test/cup.glb", components: { reactions: { ring: { kind: "set", component: "label", value: "rung" } }, lock: true }, place: { at: [3, 3] } })).ok, "CM7 (Ann makes a bell that rings, locked)");
   await tryUntil("Oz holds the bell", () => oz.entities.has(IDS.of("bell")), { ms: 3000, step: 50 });
   const lk = oz.look();
-  ok(!/world_verb|comp \{|dismount|mount \{/.test(lk) && /act \{verb: "use"/.test(lk) && /attach \{to: id/.test(lk) && /throughLock/.test(lk), "CM7 look teaches act {verb: use}, the attach tool and how a lock is lifted (it taught world_verb, which is gone)", lk.split("\n").filter((l) => /bell|use a thing|locked/.test(l)));
+  ok(!/world_verb|comp \{|dismount|mount \{/.test(lk) && /act \{verb: "use"/.test(lk) && /occupy \{to: id/.test(lk) && /throughLock/.test(lk), "CM7 look teaches act {verb: use}, the occupy tool and how a lock is lifted (it taught world_verb, which is gone)", lk.split("\n").filter((l) => /bell|use a thing|locked/.test(l)));
   // CM8 the agent's say: a spoken say keeps its trio on disk; a refused say is an error, not "said"
   const sp = await HANDLERS.say(oz, { text: "spoken line", spoken: true, utt: 11 }, {} as any, "say");
   await tryUntil("the spoken line is on disk", () => readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))).some((e: any) => e.kind === "say" && e.body?.text === "spoken line"), { ms: 2000 });
@@ -493,12 +502,12 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   oz.close();
   // CM9 the join and a chat line, without dead weight
   const st0 = ann.snapshot?.chat ?? {};
-  ok(JSON.stringify(Object.keys(st0).sort()) === '["chatTotal","recentChat"]' && ann.snapshot?.state?.["@world"], "CM9 a log-folding joiner's snapshot carries the chat window (`chat`) beside the fold, not a second, v1-shaped copy of the world", Object.keys(st0));
+  ok(JSON.stringify(Object.keys(st0).sort()) === '["chatTotal","floored","recentChat"]' && ann.snapshot?.state?.["@world"], "CM9 a log-folding joiner's snapshot carries the chat window (`chat`) beside the fold, not a second, v1-shaped copy of the world", Object.keys(st0));
   const nl = vic.of("log").length; const raw: string[] = []; const on = (ev: any) => { if (String(ev.data).includes('"log"')) raw.push(String(ev.data)); }; vic.ws.addEventListener("message", on);
   ok((await ann.req("say", { text: "hi" })).ok, "CM9 (Ann says hi)"); await tryUntil("Vic is sent Ann's hi", () => vic.of("log").length > nl, { ms: 3000, step: 50 }); vic.ws.removeEventListener("message", on);
   const line = raw.find((d) => d.includes('"text":"hi"')) ?? ""; const e0 = JSON.parse(line || "{}").entries?.[0] ?? {};
   ok(line.length > 0 && line.length < 200 && !("sig" in e0) && !("head" in e0) && !("world" in e0) && !("salt" in (e0.body ?? {})), "CM9 a two-character say is under 200 bytes on the wire (488: the chain's world, head, sig and salt rode every line, unread)", [line.length, line]);
-  ok(heldBy(vic) && digest(heldBy(vic).st) === digest(fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))))), "CM9 …and what Vic folds from the slimmer stream is still the log on disk (digest)"); }
+  ok(heldBy(vic) && digest(heldBy(vic).st) === asHeld(vic, fold(readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))))), "CM9 …and what Vic folds from the slimmer stream is still the log on disk as he may perceive it (digest)"); }
 
 // ---- S6: translate a v1 world into a new world ----
 { // an old (v1) world's log, as one arrives for translation: the server has no v1 runtime, so it's written as a file
@@ -680,7 +689,7 @@ await bye(ann, bob, vic, spec);
     ws.onmessage = real;
     const L = readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))).filter((e: any) => e.kind === "request" && e.verb === "caption");
     const wrote = L.filter((e: any) => !e.body?.refused && e.body?.args?.text === "a lost receipt").length, dup = L.at(-1);
-    ok(lost === 1 && bot.acked === a0 + 1 && !bot.pendingCount && logs.slice(n0).some((l) => /no receipt .* resending/.test(l)) && wrote === 1 && !!dup?.body?.refused,
+    ok(lost === 1 && bot.acked === a0 + 1 && !bot.pendingCount && logs.slice(n0).some((l) => /no receipt .* resending/.test(l)) && wrote === 1 && L.filter((e: any) => e.body?.args?.text === "a lost receipt").length === 1,
       "CB-R a resent line that had already landed: the door refuses the duplicate, the bot reads that as its receipt (acked once), and the line is written once",
       { lost, acked: bot.acked - a0, pending: bot.pendingCount, wrote, last: dup?.body, said: logs.slice(n0) }); }
   bot.close(); await bye(own); }
@@ -730,9 +739,10 @@ srv.proc.kill();
     ok(got.length === 0 && unf.entries.length === 0, "SH4 a non-admin's history page (filtered by say, or not) holds no line said before it arrived", [got.length, unf.entries.length, got.slice(0, 2)]);
     ok(last.floored === true && !last.hasMore, "SH4b …and its last page is marked floored: the walk stopped at its arrival, not at the log's beginning (G3-028)", [last.floored, last.hasMore]); }
   { const hb = await bob.req("history", { verbs: ["say"], limit: 200 }); const ha = await r.req("history", { verbs: ["say"], limit: 200 });
-    const hbAll = await bob.req("history", { limit: 200 });
-    ok(hb.ok && (hb.entries ?? []).length === 0 && !(hbAll.entries ?? []).some((e: any) => e.kind === "say") && (ha.entries ?? []).filter((e: any) => e.kind === "say").length === Math.min(200, N0 + lines),
-      "SH5 the authority's history request: a non-admin reads no say body from before it arrived (by verbs or not); the owner reads them all", [(hb.entries ?? []).length, (hbAll.entries ?? []).filter((e: any) => e.kind === "say").length, (ha.entries ?? []).length]); }
+    const hbAll = await bob.req("history", { limit: 200 }); const hbSet = await bob.req("history", { verbs: ["set"], limit: 200 });
+    ok(hb.ok && (hb.entries ?? []).length === 0 && !(hbAll.entries ?? []).some((e: any) => e.kind === "say") && (ha.entries ?? []).filter((e: any) => e.kind === "say").length === Math.min(200, N0 + lines)
+      && hb.floored === true && hbAll.floored === true && hbSet.floored !== true && ha.floored !== true,
+      "SH5 the authority's history request: a non-admin reads no say body from before it arrived (by verbs or not) and gets floored: true when says are in scope; the owner reads them all without floored", [(hb.entries ?? []).length, (hbAll.entries ?? []).filter((e: any) => e.kind === "say").length, (ha.entries ?? []).length, hb.floored, hbAll.floored, hbSet.floored, ha.floored]); }
   ok((await r.req("say", { text: "after bob came" })).ok, "SH6 (Ann speaks once Bob is here)");
   const heardLive = await tryUntil("Bob is sent Ann's line", () => bob.of("log").some((m: any) => (m.entries ?? []).some((e: any) => e.kind === "say" && e.body?.text === "after bob came")), { ms: 3000, step: 50 });   // G6-123: asserted below
   { const { got } = await all(bob); const hb = await bob.req("history", { verbs: ["say"] });
@@ -746,6 +756,11 @@ srv.proc.kill();
     ok(first.entries.length === 2 && first.floored === true && one.entries.length === 1 && one.hasMore === true && one.floored === true && own.floored === false,
       "SH7 every history page says whether its reader has an arrival floor: Bob's full page and his page cut at one line both say floored, the owner's says not (G3-028)",
       [first.entries.length, first.floored, one.entries.length, one.hasMore, one.floored, own.floored]); }
+  { const bob2 = await client(srvB.port, "garden", "Bob", { ...REPLICA, surface: "chat" }); const c = bob2.snapshot?.chat;   // a second leg: a world-surface join would take over the first
+    ok(c?.chatTotal === 2 && c?.floored === true && JSON.stringify(c?.recentChat) === "[]" && r.snapshot?.chat?.floored === false,
+      "SH8 a floored join counts only the speech its reader can page back to: Bob's second leg (a chat surface) counts the 2 lines since his first arrived, not the log's, and says floored; the owner's join says not (a resident's welcome note promised lines the floor refused)",
+      [c?.chatTotal, c?.floored, N0 + lines, r.snapshot?.chat?.floored]);
+    bob2.close(); }
   bob.close(); r.close(); srvB.proc.kill(); }
 
 // ================= SK: the server is killed while someone holds a thing (no clean close: no leave, no drop) =================

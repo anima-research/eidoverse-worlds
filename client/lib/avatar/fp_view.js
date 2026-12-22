@@ -57,7 +57,8 @@ export function resolveFirstPersonAnchor({ head, bounds, name = "this body" } = 
  *  was": net_capture.js keeps an already-hidden body hidden) — an
  *  exclusion that survived a throw would leave the body invisible to every
  *  OTHER viewer of this renderer's scene. */
-export function composeFirstPerson({ camera, yaw, pitch, head, bounds, name, setOwnVisible, render }) {
+/** Pose `camera` to the first-person eye and gaze without drawing (so draw-on-demand preparation compiles the shot's own frustum). */
+export function poseFirstPersonCamera(camera, { yaw, pitch, head, bounds, name }) {
   const { eye } = resolveFirstPersonAnchor({ head, bounds, name });
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
   const ex = eye[0] + fx * FP_FORWARD, ey = eye[1], ez = eye[2] + fz * FP_FORWARD;
@@ -66,6 +67,11 @@ export function composeFirstPerson({ camera, yaw, pitch, head, bounds, name, set
     const r = pitch * Math.PI / 180, flat = Math.cos(r) * FP_GAZE_AHEAD;
     camera.lookAt(ex + fx * flat, ey + Math.sin(r) * FP_GAZE_AHEAD, ez + fz * flat);
   } else camera.lookAt(ex + fx * FP_GAZE_AHEAD, ey - FP_GAZE_DROP, ez + fz * FP_GAZE_AHEAD);
+  camera.updateMatrixWorld?.();
+}
+
+export function composeFirstPerson({ camera, yaw, pitch, head, bounds, name, setOwnVisible, render }) {
+  poseFirstPersonCamera(camera, { yaw, pitch, head, bounds, name });
   setOwnVisible(false);
   try {
     const frame = render();

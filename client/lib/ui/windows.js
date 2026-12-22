@@ -1,4 +1,5 @@
 import { bus } from '../base.js';
+import { commandIs } from '../../../shared/input.js';
 
 const LS = (id) => `ew-frame-${id}`;
 
@@ -177,7 +178,7 @@ export function setLocked(v) {
 document.body.classList.toggle('ui-locked', locked);
 
 const DEFAULT_LAYOUT = {
-  world:    { x: -8,  y: 8,   w: 407, h: 363, hidden: true },
+  world:    { x: -8,  y: 8,   w: 430, h: 363, hidden: true },
   chat:     { x: 10,  y: -10, w: 545, h: 307, hidden: false },
   settings: { x: -8,  y: 381, w: 407, h: 443, hidden: true },
   profile:  { x: 48,  y: 46,  w: 505, h: 452, hidden: true },
@@ -606,7 +607,7 @@ export function getFrame(id) { return frames.get(id); }
 /** How much label a tab strip (.pf-tabs) can afford, decided by measuring: full labels → the chosen tab
  *  alone keeps its label (data-fit=compact) → icons only (data-fit=icons) → the strip scrolls. */
 export function fitTabStrip(strip) {
-  if (!strip) return;
+  if (!strip || strip.clientWidth < 16) return;
   for (const level of ['', 'compact', 'icons']) {
     strip.dataset.fit = level;
     if (strip.scrollWidth <= strip.clientWidth + 1) return;
@@ -632,13 +633,19 @@ export function panelsToggle() {
 }
 /** How many panels the standing Tab-quiet put away (0 = only the resting line; also 0 when not quiet). */
 export const escapeHid = () => panelStash?.length ?? 0;
+/** A transient pop, an overlay or HUD layout mode is open ('pop' | 'overlay' | 'layout' | null): Tab leaves the panels
+ *  alone then. Escape doesn't ask this: whoever closes something on Escape declines default (controller.js). */
+function popOpen() {
+  if (document.querySelector('.pf-pop, .dd-pop, .sp-ctx, .chat-gearpop:not([hidden]), #emenu:not([hidden]), #stpop:not([hidden])')) return 'pop';
+  if (document.querySelector('.scrim.open')) return 'overlay';
+  if (document.body.classList.contains('arranging')) return 'layout';
+  return null;
+}
 export function escapeIsClaimed() {
   for (const fn of escClaims) { const c = fn(); if (c) return c; }
   const a = document.activeElement;
   if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return 'field';
-  if (document.querySelector('.pf-pop, .dd-pop, .chat-gearpop:not([hidden]), #emenu:not([hidden]), #stpop:not([hidden])')) return 'pop';
-  if (document.querySelector('.scrim.open')) return 'overlay';
-  if (document.body.classList.contains('arranging')) return 'layout';
+  const d = popOpen(); if (d) return d;
   if (document.pointerLockElement) return 'pointer-lock';
   return null;
 }
@@ -647,3 +654,64 @@ export function resetLayout() {
   for (const f of frames.values()) f.resetLayout();
   setLocked(false);
 }
+
+/** Whether F1 has hidden the entire HUD (`body.photo`). */
+export const hudHidden = () => !!document.body?.classList?.contains('photo');
+/** Show or hide the entire 2D HUD (`body.photo`), keeping the 3D canvas visible. */
+export function setHudHidden(on) {
+  if (on && document.documentElement?.classList?.contains('lite')) return false;
+  const next = !!on;
+  document.body?.classList?.toggle('photo', next);
+  if (next) {
+    // Blur any focused HUD control so a hidden input/button can't trap focus or swallow keys while HUD is hidden.
+    const a = document.activeElement;
+    if (a && a !== document.body && a.tagName !== 'CANVAS' && typeof a.blur === 'function') a.blur();
+  }
+  return next;
+}
+export const toggleHudHidden = () => setHudHidden(!hudHidden());
+
+let ownFsExit = false, wasFs = !!document.fullscreenElement;
+export function noteOwnFullscreenExit() { ownFsExit = true; }
+document.addEventListener('fullscreenchange', () => {
+  const nowFs = !!document.fullscreenElement;
+  if (wasFs && !nowFs) {
+    const own = ownFsExit; ownFsExit = false;
+    if (!own && hudHidden()) setHudHidden(false);
+  } else if (nowFs) {
+    ownFsExit = false;
+  }
+  wasFs = nowFs;
+});
+document.addEventListener('fullscreenerror', () => { ownFsExit = false; });
+
+let ownPlExit = false, wasPl = !!document.pointerLockElement;
+export function noteOwnPointerLockExit() { ownPlExit = true; }
+document.addEventListener('pointerlockchange', () => {
+  const nowPl = !!document.pointerLockElement;
+  if (wasPl && !nowPl) {
+    const own = ownPlExit; ownPlExit = false;
+    if (!own && hudHidden()) setHudHidden(false);
+  } else if (nowPl) {
+    ownPlExit = false;
+  }
+  wasPl = nowPl;
+});
+
+// Capture-phase key handler for F1 (hide/show entire HUD, including Build mode) and bare Escape
+// (always restores a hidden HUD ON TOP OF Escape's other functions — never prevents default or stops propagation).
+addEventListener('keydown', (e) => {
+  if (commandIs(e, 'cancel') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (hudHidden()) setHudHidden(false);
+    return;
+  }
+  if (commandIs(e, 'key:hidehud') && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (document.querySelector('#door.open, #splash:not(.gone)')) return;
+    const a = document.activeElement;
+    const inField = !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
+    if (!inField || hudHidden() || /^F\d+$/.test(e.key)) {
+      e.preventDefault();
+      if (!e.repeat) toggleHudHidden();
+    }
+  }
+}, true);

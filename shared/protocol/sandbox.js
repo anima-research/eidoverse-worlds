@@ -19,7 +19,6 @@ const PRELUDE = String.raw`"use strict";
   const RealDate = Date, P = RealDate.prototype;
   // every activation's time zone is UTC: the host's zone would leak into local-time methods and parsing, and a re-run on
   // another machine would disagree. Local-time methods ARE the UTC ones; a date-time string with no zone is read as UTC.
-  const hostOffset = P.getTimezoneOffset;
   for (const k of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) { P["get" + k] = P["getUTC" + k]; if (k !== "Day") P["set" + k] = P["setUTC" + k]; }
   // Annex B's two-digit-year pair are local-time methods too
   if (P.getYear) P.getYear = function getYear() { return this.getUTCFullYear() - 1900; };
@@ -30,13 +29,39 @@ const PRELUDE = String.raw`"use strict";
   P.toString = P.toLocaleString = function toString() { return iso(this); };
   P.toDateString = P.toLocaleDateString = function toDateString() { const s = iso(this); return s === "Invalid Date" ? s : s.slice(0, 10); };
   P.toTimeString = P.toLocaleTimeString = function toTimeString() { const s = iso(this); return s === "Invalid Date" ? s : s.slice(11, 19) + " GMT+0000"; };
-  const parse = (str) => { const s = String(str); const t = RealDate.parse(s); if (Number.isNaN(t)) return t;
-    // ES: a date-time without an offset is LOCAL time (host-dependent); here it is UTC, like a date-only string
-    return /[T ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(s.trim()) ? t - hostOffset.call(new RealDate(t)) * 60000 : t; };
+  const parse = (str) => {
+    const s = String(str);
+    // Preserve QuickJS's exact acceptance set: never make an invalid string valid (e.g. whitespace-padded ISO).
+    const raw = RealDate.parse(s);
+    if (Number.isNaN(raw)) return NaN;
+    // ES: a date-time without an offset is LOCAL time (host-dependent and DST-sensitive); append explicit UTC before
+    // RealDate.parse so the host timezone and DST transitions are never consulted.
+    const m = /^((?:[+-]\d{6}|\d{4})-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?)$/.exec(s);
+    if (m) return RealDate.parse(m[1] + "T" + m[2] + "Z");
+    if (/^(?:[+-]\d{6}|\d{4})(?:-\d{2}(?:-\d{2})?)?$/.test(s)) return raw;
+    // Strip nested parenthetical comments QuickJS ignores before checking for an explicit zone name or valid post-time offset.
+    let bare = s;
+    while (/\([^()]*\)/.test(bare)) bare = bare.replace(/\([^()]*\)/g, " ");
+    const hasZone = /\b(?:UTC|GMT|UT|Z|[ECMP][SD]T|WET|WEST|CET|CEST|EET|EEST)\b/i.test(bare)
+      || /\d:\d\d(?:[:.,]\d*)?(?:\s*(?:am|pm))?\s*[+-](?:[01]?\d|2[0-3])(?::?[0-5]\d)?(?=\s|[.,/]|$)/i.test(bare);
+    if (!hasZone) {
+      const gmt = RealDate.parse(s + " GMT");
+      if (!Number.isNaN(gmt)) return gmt;
+    }
+    return raw;
+  };
   function FrozenDate(...a) {
     if (!new.target) return iso(new RealDate(NOW));
     if (!a.length) return new RealDate(NOW);
-    if (a.length === 1) return new RealDate(typeof a[0] === "string" ? parse(a[0]) : a[0] instanceof RealDate ? a[0].getTime() : a[0]);
+    if (a.length === 1) {
+      const x = a[0];
+      if (x instanceof RealDate) return new RealDate(x.getTime());
+      const p = x !== null && (typeof x === "object" || typeof x === "function")
+        ? (typeof x[Symbol.toPrimitive] === "function" ? x[Symbol.toPrimitive]("default") : typeof x.valueOf === "function" ? x.valueOf() : x)
+        : x;
+      const v = p !== null && (typeof p === "object" || typeof p === "function") ? String(x) : p;
+      return new RealDate(typeof v === "string" ? parse(v) : v);
+    }
     return new RealDate(RealDate.UTC(...a)); }
   FrozenDate.now = () => NOW; FrozenDate.UTC = RealDate.UTC; FrozenDate.parse = parse; FrozenDate.prototype = P;
   Object.defineProperty(P, "constructor", { value: FrozenDate });
@@ -323,7 +348,7 @@ export function runIsolated(x) {
   if (!Q) return h.finish({ fuel: 0, fail: { code: "unavailable", why: `the script sandbox isn't available on this server (${unavailable})` } });
   const c = takeReady(performance.now() + WARM_MS);
   if (!c) return h.finish({ fuel: 0, fail: { code: "unavailable", why: "no sandbox process is ready" } });
-  const sentAt = performance.now(), deadline = sentAt + L.wallMs + GRACE, cpu0 = cpuMs(c.proc.pid); let hostMs = 0, started = false;
+  const sentAt = performance.now(), deadline = sentAt + L.wallMs + GRACE, cpu0 = cpuMs(c.proc.pid); let hostMs = 0, started = false, goCpu = null;
   const stop = (fail) => { pool.splice(pool.indexOf(c), 1); closeChild(c, true); refill(); return h.finish(fail); };
   if (!send(c, JSON.stringify({ text: x.text, input: h.input, event: x.event, limits: L, max: MAX }), deadline)) return stop({ fuel: null, fail: { code: "sandbox", why: "couldn't hand the job to the sandbox process" } });
   for (;;) {
@@ -331,20 +356,28 @@ export function runIsolated(x) {
     if (l === null) { const died = dead(c); if (died) return stop({ fuel: null, fail: { code: "sandbox", why: "the sandbox process died" } });
       return killAt(); }
     let m; try { m = JSON.parse(l); } catch { return stop({ fuel: null, fail: { code: "sandbox", why: "the sandbox process said something unreadable" } }); }
-    if (m.go === true) { started = true; continue; }
+    if (m.go === true) { started = true; goCpu = typeof m.cpu === "number" ? m.cpu : null; continue; }
     if (typeof m.h === "string") {
       if (performance.now() > deadline) return killAt();
       const t1 = performance.now(); const ans = h.call(m.h); const ok = send(c, ans, deadline); hostMs += performance.now() - t1;
       if (!ok) return killAt(); continue; }
-    if (m.done) return h.finish(m.done);
+    if (m.done) { const sv = m.done.fail?.code === "time" ? starvation(goCpu !== null && typeof m.cpu === "number" ? Math.max(0, m.cpu - goCpu) : undefined) : null;   // the inner clock is wall time too
+      return h.finish(sv?.starved ? { fuel: m.done.fuel, fail: starvedFail("ran past its", L.wallMs, sv) } : m.done); }
     return stop({ fuel: null, fail: { code: "sandbox", why: "the sandbox process said something unexpected" } });
   }
+  function starvation(told) {   // told: the CPU the process itself reported between `go` and `done` (process.cpuUsage, every OS)
+      const cpu1 = told === undefined ? cpuMs(c.proc.pid) : null, wall = performance.now() - sentAt, own = wall - hostMs;
+      const used = told !== undefined ? Math.round(told) : cpu0 !== null && cpu1 !== null ? cpu1 - cpu0 : null;
+      // a killed process reports nothing, so that reading is /proc's; where there's no /proc (macOS) it is null, and then a
+      // process that never even said it took the job (`go`) by the deadline was never run by the host: the same verdict,
+      // from the one signal every OS gives
+      return { starved: used !== null ? own > 0.5 * wall && used < STARVED * own : !started && own > 0.5 * wall, used, wall };
+  }
+  function starvedFail(how, ms, { used, wall }) {   // the numbers that decided it, not a second reading
+      return { code: "unavailable", why: `${how} ${ms} ms deadline, but the host was too busy to run it (${used !== null ? `its process had ${used} ms of CPU in ${Math.round(wall)} ms` : `its process never took the job in ${Math.round(wall)} ms`}): not the script's doing` }; }
   function killAt() {
-      kills++; const cpu1 = cpuMs(c.proc.pid), wall = performance.now() - sentAt, used = cpu0 !== null && cpu1 !== null ? cpu1 - cpu0 : null, own = wall - hostMs;
-      // where there's no /proc (macOS, Windows) the CPU reading is null; then a process that never even said it took the job
-      // (`go`) by the deadline was never run by the host: the same verdict, from the one signal every OS gives
-      const starved = used !== null ? own > 0.5 * wall && used < STARVED * own : !started && own > 0.5 * wall;
-      if (starved) return stop({ fuel: null, fail: { code: "unavailable", why: `stopped at the ${L.wallMs + GRACE} ms deadline, but the host was too busy to run it (${used !== null ? `its process had ${used} ms of CPU in ${Math.round(wall)} ms` : `its process never took the job in ${Math.round(wall)} ms`}): not the script's doing` } });
+      kills++; const sv = starvation(), { used } = sv;
+      if (sv.starved) return stop({ fuel: null, fail: starvedFail("stopped at the", L.wallMs + GRACE, sv) });
       return stop({ fuel: null, fail: { code: "time", why: `stopped at the ${L.wallMs + GRACE} ms deadline: its sandbox process was killed (a loop, a native call that wouldn't yield, or reads that kept the authority busy${used !== null ? `; ${used} ms of CPU, ${Math.round(hostMs)} ms answering it` : ""})` } });
   }
 }

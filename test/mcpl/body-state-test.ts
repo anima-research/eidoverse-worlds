@@ -1,13 +1,15 @@
 // Owned server -> real WorldAgent -> shared MCP tool, plus independent FK, read/replace races, and one field table
 // (bones, yaw, clip, scale, named pose) from both senders; then body size's own rule, and models a reader can't use.
-// Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/body-state-test.ts   mutations: bun test/mcpl/body-state-mutation-test.ts
+// Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/body-state-test.ts   mutations: bun test/labs/body-state-mutation.lab.ts
 process.env.AGENT_BODY_ENGINE = "verlet";
 process.env.WORLD_TOKEN = "";
 const { WorldAgent } = await import("../../mcpl/agent.ts");
 const { handleTool, TOOLS } = await import("../../mcpl/tools.ts");
 const { BodyStateReader } = await import("../../mcpl/body-state.ts");
+const { swimPose } = await import("../../shared/swimpose.js");
+const THREE = await import("three");
 const { bodyWire } = await import("../../shared/presencewire.js");
-const { until: waitUntil, tryUntil } = await import("../gate/wait.ts");
+const { until: waitUntil, tryUntil, pause } = await import("../gate/wait.ts");
 const { scratchSequencer, mkCheck } = await import("../harness/harness.ts");
 const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
 const { tmpdir } = await import("node:os");
@@ -147,6 +149,28 @@ try {
     JSON.stringify([posedSwimmer.joints?.leftUpperArm?.rotation, posedSwimmer.joints?.rightUpperArm?.rotation, stand.joints?.rightUpperArm?.rotation]));
   owner.clip = "idle"; owner.setPose(null); owner.tick();
   await waitUntil("the peer's sample", () => peer.people.get(owner.name)?.pose?.clip === "idle" && !peer.people.get(owner.name)?.pose?.pose);
+  // Water-volume locomotion (clip "idle" + locomotion.medium === "water") applies swimPose with the same gate as avatar.js.
+  { const locReader = new BodyStateReader(h.BASE);
+    const obs = (locomotion: any, pose?: any) => () => ({
+      who: "swimmer", avatar: "fixtures/test-body.vrm", generation: 1, self: false, connected: true, receivedAt: Date.now(), source: "unknown" as const,
+      pose: { p: [0, 0, 0], yaw: 0, speed: 1, clip: "idle", locomotion, ...(pose ? { pose } : {}) },
+    });
+    const qOf = (rot: number[]) => new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])).toArray();
+    const swim = await locReader.read("swimmer", "bones", null, obs({ mode: "swim", medium: "water", body: "diver" }));
+    const surf = await locReader.read("swimmer", "bones", null, obs({ mode: "surface", medium: "water", body: "diver" }));
+    check("water-volume locomotion overlays swimPose for both underwater and surface modes",
+      swim.ok && surf.ok && swim.poseEvaluation?.source === "procedural_swim" && surf.poseEvaluation?.source === "procedural_swim"
+      && near(swim.joints?.leftUpperArm?.rotation, qOf(swimPose(swim.poseEvaluation.time, false).leftUpperArm))
+      && near(surf.joints?.leftUpperArm?.rotation, qOf(swimPose(surf.poseEvaluation.time, true).leftUpperArm))
+      && !near(swim.joints?.leftUpperArm?.rotation, surf.joints?.leftUpperArm?.rotation),
+      JSON.stringify({ swim: swim.poseEvaluation, surf: surf.poseEvaluation, arm: [swim.joints?.leftUpperArm?.rotation, surf.joints?.leftUpperArm?.rotation] }));
+    const sub = await locReader.read("swimmer", "bones", null, obs({ mode: "swim", medium: "water", body: "submarine" }));
+    const over = await locReader.read("swimmer", "bones", null, obs({ mode: "swim", medium: "water", body: "diver" }, heldArm));
+    check("submarine locomotion and held bone overrides skip swimPose, matching avatar.js",
+      sub.ok && over.ok && sub.poseEvaluation?.source === "vrma" && over.poseEvaluation?.source === "vrma"
+      && near(sub.joints?.leftUpperArm?.rotation, stand.joints?.leftUpperArm?.rotation)
+      && near(over.joints?.leftUpperArm?.rotation, turned) && near(over.joints?.rightUpperArm?.rotation, stand.joints?.rightUpperArm?.rotation),
+      JSON.stringify({ sub: sub.poseEvaluation, over: over.poseEvaluation })); }
   peer.clip = "sit"; peer.tick();
   await waitUntil("the peer's sample", () => owner.people.get(peer.name)?.pose?.clip === "sit");
   // A hand on a body whose touch gate is shut (off by default) is stripped by the relay and withdrawn by
@@ -158,9 +182,9 @@ try {
   const targetSeated = await read(owner, { detail: "all", points: ["hand_r"] });
   check("a reach toward an unevaluated seated body does not claim arrival or return usable targets",
     !targetSeated.ok && targetSeated.reachEvaluation?.rightHand?.ok === false && !targetSeated.contacts?.hand_r?.reachTarget);
-  // Beside the peer, in no body's capsule: the three bodies share the origin, and a point inside them is body-late's to refuse.
-  owner.reaches.set("rightHand", { t: { p: [-.4, 1.2, .1], space: peer.name }, palm: false }); owner.tick();
-  await waitUntil("the relayed reach", () => relayed({ p: [-.4, 1.2, .1], space: peer.name }));
+  // Beside the peer, outside every body's default personal-space bubble (0.30 + 0.35 = 0.65 m): the three bodies share the origin, and a point inside body-late's bubble is body-late's to refuse.
+  owner.reaches.set("rightHand", { t: { p: [-.7, 1.2, .1], space: peer.name }, palm: false }); owner.tick();
+  await waitUntil("the relayed reach", () => relayed({ p: [-.7, 1.2, .1], space: peer.name }));
   check("a point in a seated body's known root frame remains usable without posture geometry",
     (await read(owner, { detail: "all" })).reachEvaluation?.rightHand?.ok === true);
   owner.releaseReach(); peer.clip = "idle"; peer.tick();
@@ -312,7 +336,8 @@ try {
     const heldBones = { leftUpperArm: [0, 0, 0.2, Math.sqrt(0.96)], head: { t: [0, 0.1, 0] } };
     const FIELDS: { field: string; agent: ((a: any) => void) | null; raw: Record<string, unknown> | null; arrived: (s: any) => boolean; atTool: (r: any) => boolean }[] = [
       { field: "bones", agent: (a) => a.setPose(heldBones), raw: { pose: heldBones }, arrived: (s) => eq(s.pose, heldBones), atTool: (r) => eq(r.publishedRotations, heldBones) },
-      { field: "yaw", agent: (a) => { a.yaw = 1.25; }, raw: { yaw: 1.25 }, arrived: (s) => s.yaw === 1.25, atTool: (r) => r.root?.yaw === 1.25 },
+      // the wire keeps radians (arrived); the tool says degrees in (-180, 180]: 4 rad is 229.18°, read as -130.82°
+      { field: "yaw", agent: (a) => { a.yaw = 4; }, raw: { yaw: 4 }, arrived: (s) => s.yaw === 4, atTool: (r) => Math.abs(r.root?.yaw - (4 * 180 / Math.PI - 360)) < 1e-9 },
       { field: "clip", agent: (a) => { a.clip = "tread"; }, raw: { clip: "tread" }, arrived: (s) => s.clip === "tread", atTool: (r) => r.clip === "tread" && r.poseEvaluation?.source === "procedural_swim" },
       { field: "scale", agent: null, raw: bodyWire({ scale: 2, plateY: 0 }), arrived: (s) => s.scale === 2, atTool: (r) => r.scale === 2 && r.summary.includes("2× size") },
       { field: "named pose", agent: (a) => { a.wingsFolded = true; }, raw: { poses: ["wings-folded"] }, arrived: (s) => eq(s.poses, ["wings-folded"]), atTool: (r) => eq(r.poses, ["wings-folded"]) && r.wingsFolded === true },
@@ -337,7 +362,14 @@ try {
       }
     }
     sender.close();
+    ws.send(JSON.stringify({ type: "pose", pose: { ...ownerPacket(1).pose, locomotion: { mode: "swim", medium: "water", body: "diver" } } }));
+    const locArrived = await tryUntil("locomotion from browser sender", () => peer.people.get(OWNER)?.pose?.locomotion?.medium === "water", { ms: 3000, step: 20 });
+    const locTool = await readAll(peer, { who: OWNER });
+    check("locomotion × browser: relayed through server and read by body_state as procedural_swim",
+      !!locArrived && locTool.ok && locTool.clip === "idle" && locTool.poseEvaluation?.source === "procedural_swim",
+      show({ sample: peer.people.get(OWNER)?.pose?.locomotion, eval: locTool.poseEvaluation }));
     await ownerAt(peer, 1, undefined);
+    await settle(() => !peer.people.get(OWNER)?.pose?.locomotion, "owner locomotion cleared");
 
     // ---- body size's own rule: the root carries position and yaw and is never scaled; the size lives below it ----
     const plain = JSON.stringify({ type: "pose", pose: { p: ROOT, yaw: YAW, speed: 0, clip: "idle", pitch: 0, clipTime: 0, clipTimeSlot: "idle", clipRate: 0 } });
@@ -358,7 +390,7 @@ try {
       await ownerAt(peer, u, u);
       const r = await readAll(peer, { who: OWNER });
       check(`${u}×: scale crosses owner → server → peer → body_state`, r.ok && r.scale === u && r.summary.includes(`${u}× size`), show(r.summary));
-      check(`${u}×: world root position and yaw stay exactly as sent`, r.root?.position?.every((v: number, i: number) => v === ROOT[i]) && r.root?.yaw === YAW, show(r.root));
+      check(`${u}×: world root position stays exactly as sent, and its yaw is the sent radians in degrees`, r.root?.position?.every((v: number, i: number) => v === ROOT[i]) && Math.abs(r.root?.yaw - YAW * 180 / Math.PI) < 1e-9, show(r.root));
       check(`${u}×: hand-computed FK — leftHand at root + yaw·${u}·(0.8, 1.5, 0)`, close(r.joints?.leftHand?.position, [3, 1.5 * u, 4 - .8 * u]), show(r.joints?.leftHand?.position));
       const joints = Object.keys(base.joints ?? {});
       const badJ = joints.filter(n => !close(r.joints[n]?.position, add(ROOT, mul(sub(base.joints[n].position, ROOT), u))));
@@ -464,6 +496,56 @@ try {
     solo.close();
   }
 
+  // #183: structured incoming reach readback (contact vs out_of_range vs cyclic vs released) + target-side clear (self-only incoming)
+  {
+    const invoke = (a: any, name: string, args: any = {}) => handleTool({ agent: a, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } }, name, args);
+    const reacher = await agent("r183-reacher");
+    const target = await agent("r183-target");
+    const witness = await agent("r183-witness");
+    await invoke(target, "act", { verb: "consent", args: { touch: true } });
+    await invoke(reacher, "act", { verb: "consent", args: { touch: true } });
+    await invoke(reacher, "move", { to: [0, 0, 0] });
+    await invoke(target, "move", { to: [0, 0, 0.35] });
+    await invoke(witness, "move", { to: [0, 0, 2] });
+    await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "chest_front" });
+    await waitUntil("reacher pose relayed to target & witness", () => !!target.people.get(reacher.name)?.pose?.reach?.rightHand && !!witness.people.get(reacher.name)?.pose?.reach?.rightHand);
+    const closeT = await read(target, { detail: "all" });
+    const closeW = await read(witness, { who: target.name, detail: "all" });
+    check("#183 close reach reports incoming contact on target's own body_state and omits incoming on third-party reads",
+      closeT.ok && closeT.incoming?.length === 1 && closeT.incoming[0].from === reacher.name && closeT.incoming[0].limb === "rightHand"
+      && closeT.incoming[0].point === "chest_front" && closeT.incoming[0].contact === true && closeT.incoming[0].state === "contact"
+      && closeW.ok && closeW.incoming === undefined && closeT.summary.includes("incoming reach"),
+      JSON.stringify({ closeT: closeT.incoming, closeW: closeW.incoming, summary: closeT.summary }));
+    // target walks away: ordinary reach does NOT immobilize, contact ends while intent stays out_of_range
+    await invoke(target, "move", { to: [3.2, 0, 0] });
+    await waitUntil("target walked out of arm reach", () => {
+      const tp = reacher.people.get(target.name)?.pose?.p, wp = witness.people.get(target.name)?.pose?.p;
+      return Array.isArray(tp) && tp[0] > 2.5 && Array.isArray(wp) && wp[0] > 2.5;
+    });
+    const farT = await read(target, { detail: "all" });
+    check("#183 after target walks away, contact ends while incoming truthfully reports out_of_range",
+      farT.ok && farT.incoming?.length === 1 && farT.incoming[0].contact === false && farT.incoming[0].state === "out_of_range",
+      JSON.stringify(farT.incoming));
+    // cyclic reach: reacher's rightHand aims at target's leftHand while target's leftHand aims back at reacher's rightHand
+    await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });
+    await invoke(target, "reach", { limb: "leftHand", who: reacher.name, point: "hand_r" });
+    await waitUntil("cyclic reach relayed", () => target.people.get(reacher.name)?.pose?.reach?.rightHand?.t?.point === "hand_l" && !!witness.people.get(target.name)?.pose?.reach?.leftHand);
+    const cycT = await read(target, { detail: "all" });
+    check("#183 cyclic incoming reach reports tracking with cyclic-reach reason rather than false contact",
+      cycT.incoming?.length === 1 && cycT.incoming[0].contact === false && cycT.incoming[0].state === "tracking" && cycT.incoming[0].why === "cyclic-reach",
+      JSON.stringify(cycT.incoming));
+    await invoke(target, "reach", { release: true });
+    // target clears incoming reach without closing touch gate
+    const clrRes = await invoke(target, "act", { verb: "consent", args: { clear: reacher.name, limb: "rightHand" } });
+    await waitUntil("cleared incoming reach absent everywhere", () => !reacher.reaches.has("rightHand") && !target.people.get(reacher.name)?.pose?.reach?.rightHand && !witness.people.get(reacher.name)?.pose?.reach?.rightHand);
+    const goneT = await read(target, { detail: "all" });
+    const goneW = await read(witness, { who: reacher.name, detail: "summary" });
+    check("#183 after target clears incoming reach, descriptor is absent for target, reacher, and witness",
+      !clrRes.isError && goneT.ok && goneT.incoming?.length === 0 && !goneW.reaches?.rightHand && !reacher.reaches.has("rightHand"),
+      JSON.stringify({ clr: clrRes.content?.[0]?.text, goneT: goneT.incoming, goneW: goneW.reaches, reacher: [...reacher.reaches.keys()] }));
+    reacher.close(); target.close(); witness.close();
+  }
+
   // Models a reader must handle on its own: `neck` named on the head's node (#272), no humanoid skeleton
   // and bytes that aren't a model (#273), each counted per download.
   const fixtureJson = () => JSON.parse(fixture().subarray(20).toString());
@@ -525,7 +607,120 @@ try {
       JSON.stringify({ up: upright.reachEvaluation?.leftHand?.target, tilted: tilted.reachEvaluation?.leftHand?.target }));
     check("…and the root's forward is +z turned by q",
       near(upright.root?.forward, [0, 0, 1]) && near(tilted.root?.forward, [0, -1, 0]), JSON.stringify({ up: upright.root?.forward, tilted: tilted.root?.forward }));
+
+    // #14: body-advertised contact points in BodyStateReader (raw node under chest, omitted tier fail-closed,
+    //      null-hidden default, tags filter, non-humanoid declared contacts, and live IK reach toward a custom point)
+    const customVrmJson = JSON.parse(new TextDecoder().decode(fixture().subarray(20, 20 + new DataView(fixture().buffer).getUint32(12, true))));
+    const chestIdx = customVrmJson.extensions.VRMC_vrm.humanoid.humanBones.chest.node;
+    const wingIdx = customVrmJson.nodes.length;
+    customVrmJson.nodes.push({ name: "Wing_L", translation: [0.35, 0.05, -0.1] });
+    customVrmJson.nodes[chestIdx].children = [...(customVrmJson.nodes[chestIdx].children ?? []), wingIdx];
+    customVrmJson.asset.extras = {
+      eidoverse: {
+        contacts: {
+          wing_l: { node: "Wing_L", offset: [0.1, 0, 0], normal: [0, 1, 0], tier: "social", tags: ["wing", "limb"] },
+          beak: { bone: "head", offset: [0, 0, 0.15], normal: [0, 0, 1], tags: ["face"] }, // omitted tier -> fails closed to intimate
+          hand_l: null,
+        },
+      },
+    };
+    const encGlb = (obj: unknown) => {
+      const jb = new TextEncoder().encode(JSON.stringify(obj));
+      const pad = (4 - (jb.length % 4)) % 4, jl = jb.length + pad;
+      const out = new Uint8Array(20 + jl), dv = new DataView(out.buffer);
+      dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+      dv.setUint32(12, jl, true); dv.setUint32(16, 0x4e4f534a, true);
+      out.set(jb, 20); out.fill(0x20, 20 + jb.length);
+      return out;
+    };
+    models.set("crow.vrm", encGlb(customVrmJson));
+    models.set("octopus.vrm", encGlb({
+      asset: { version: "2.0", extras: { eidoverse: { contacts: {
+        tentacle_1: { offset: [0.3, 1.1, 0.2], normal: [0, 0, 1], tier: "social", tags: ["tentacle", "limb"] },
+        mantle: { offset: [0, 1.5, 0], normal: [0, 1, 0], tags: ["head"] }, // omitted tier -> intimate
+      } } } },
+      nodes: [{ name: "OctoRoot" }],
+    }));
+    const crowRead: any = await reader.read("crow", "contacts", undefined, () => limp("crow", "crow.vrm"));
+    check("#14 body_state advertises custom node contact anchor, quality, and tags",
+      crowRead.ok && !!crowRead.contacts?.wing_l && crowRead.contacts.wing_l.quality === "declared"
+      && crowRead.contacts.wing_l.anchor?.node === "Wing_L" && crowRead.contacts.wing_l.tags?.includes("wing")
+      && Array.isArray(crowRead.availablePoints) && crowRead.availablePoints.includes("wing_l"),
+      JSON.stringify({ ok: crowRead.ok, wing: crowRead.contacts?.wing_l }));
+    const crowWingTag: any = await reader.read("crow", "contacts", undefined, () => limp("crow", "crow.vrm"), () => [], ["wing"]);
+    check("#14 body_state tags filter returns only matching points",
+      crowWingTag.ok && Object.keys(crowWingTag.contacts ?? {}).join(",") === "wing_l",
+      JSON.stringify(Object.keys(crowWingTag.contacts ?? {})));
+    const crowBadPt: any = await reader.read("crow", "contacts", ["hand_l"], () => limp("crow", "crow.vrm"));
+    check("#14 body_state refuses hidden default point with body's own availablePoints",
+      !crowBadPt.ok && Array.isArray(crowBadPt.availablePoints) && crowBadPt.availablePoints.includes("wing_l") && !crowBadPt.availablePoints.includes("hand_l"),
+      JSON.stringify({ ok: crowBadPt.ok, err: crowBadPt.error }));
+    const octoRead: any = await reader.read("octo", "contacts", undefined, () => limp("octo", "octopus.vrm"));
+    check("#14 body_state reads non-humanoid GLB with declared contacts without humanoid forgery",
+      octoRead.ok && Object.keys(octoRead.contacts ?? {}).sort().join(",") === "mantle,tentacle_1"
+      && octoRead.contacts.tentacle_1.quality === "declared",
+      JSON.stringify({ ok: octoRead.ok, keys: Object.keys(octoRead.contacts ?? {}), err: octoRead.error }));
+    const reachOctoScene = (id: string) => id === "alice"
+      ? { ...limp("alice", "body.vrm"), pose: { ...limp("alice", "body.vrm").pose, p: [0, 0, 0], reach: { rightHand: { t: { who: "octo", point: "tentacle_1" } } } } }
+      : id === "octo" ? { ...limp("octo", "octopus.vrm"), pose: { ...limp("octo", "octopus.vrm").pose, p: [0, 0, 0.5] } } : null;
+    const reachOcto: any = await reader.read("alice", "all", undefined, reachOctoScene);
+    check("#14 humanoid reacher solves IK cleanly toward non-humanoid body's declared tentacle_1",
+      reachOcto.ok && reachOcto.reachEvaluation?.rightHand?.ok === true && near(reachOcto.reachEvaluation.rightHand.target, [0.3, 1.1, 0.72]),
+      JSON.stringify(reachOcto.reachEvaluation?.rightHand));
   } finally { library.stop(true); }
+  // #330 Box 3: BodyStateReader reads only the GLB header + JSON chunk (ranged 206 or stream-cancelled 200), never whole multi-MB bodies
+  {
+    const baseGlb = fixture(), bin = new Uint8Array(4 * 1024 * 1024);
+    const big = new Uint8Array(baseGlb.length + 8 + bin.length), dv = new DataView(big.buffer);
+    big.set(baseGlb); dv.setUint32(8, big.length, true); dv.setUint32(baseGlb.length, bin.length, true); dv.setUint32(baseGlb.length + 4, 0x004e4942, true);
+    const lying = new Uint8Array(256 * 1024);
+    const ldv = new DataView(lying.buffer);
+    ldv.setUint32(0, 0x46546c67, true); ldv.setUint32(4, 2, true); ldv.setUint32(8, 20 + 20 * 1024 * 1024, true);
+    ldv.setUint32(12, 20 * 1024 * 1024, true); ldv.setUint32(16, 0x4e4f534a, true);
+    const streamOf = (src: Uint8Array, onSent: (n: number) => void, total = src.length) => {
+      let off = 0, closed = false;
+      return new ReadableStream<Uint8Array>({
+        async pull(ctrl) {
+          if (off >= total || closed) { ctrl.close(); return; }
+          if (off > 0) await pause(1);
+          if (closed) { ctrl.close(); return; }
+          const n = Math.min(16384, total - off);
+          const chunk = off < src.length ? src.subarray(off, Math.min(src.length, off + n)) : new Uint8Array(n);
+          off += chunk.length; onSent(chunk.length); ctrl.enqueue(chunk);
+        },
+        cancel() { closed = true; },
+      });
+    };
+    let sent = 0, supportRange = true;
+    const srv = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
+      const name = decodeURIComponent(new URL(req.url).pathname).replace(/^\/library\//, "");
+      const src = name === "lying.vrm" ? lying : big;
+      const total = name === "lying.vrm" ? 20 * 1024 * 1024 : src.length;
+      const m = supportRange && /bytes=0-(\d+)/.exec(req.headers.get("range") ?? "");
+      if (m) {
+        const slice = src.subarray(0, Math.min(src.length, +m[1] + 1));
+        sent += slice.length;
+        return new Response(slice, { status: 206 });
+      }
+      return new Response(streamOf(src, (n) => { sent += n; }, total), { status: 200 });
+    } });
+    try {
+      const r = new BodyStateReader(`http://127.0.0.1:${srv.port}`);
+      supportRange = true; sent = 0;
+      const r206: any = await r.read("b206", "bones", undefined, () => limp("b206", "big-206.vrm"));
+      const sent206 = sent;
+      supportRange = false; sent = 0;
+      const r200: any = await r.read("b200", "bones", undefined, () => limp("b200", "big-200.vrm"));
+      const sent200 = sent;
+      sent = 0;
+      const rLie: any = await r.read("blie", "bones", undefined, () => limp("blie", "lying.vrm"));
+      const sentLie = sent;
+      check("body_state reads only the GLB header + JSON chunk on ranged (206) and Range-ignoring (200) servers without downloading a 4 MB BIN chunk or 20 MB oversized JSON (#330)",
+        r206.ok && sent206 <= 20 + baseGlb.length && r200.ok && sent200 < 256_000
+        && !rLie.ok && /calling again won't change that/.test(rLie.error ?? "") && sentLie < 256_000,
+        JSON.stringify({ r206: r206.ok, sent206, max206: 20 + baseGlb.length, r200: r200.ok, sent200, rLie: rLie.error, sentLie }));
+    } finally { srv.stop(true); }
+  }
 } catch (e) {
   process.exitCode = 1;
   throw e;

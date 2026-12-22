@@ -6,6 +6,7 @@ import { AXES as AXIS_VECTORS } from "../../shared/axes.js";
 import { isSocketC } from "../../shared/protocol/authority/sockets.js";
 import { lifter, isLegacyParent } from "./sockets.js";
 import { emptyState, applyInPlace } from "../../shared/protocol/fold.js";
+import { environmentWithOldSky } from "../../shared/protocol/view.js";
 import { isObj } from "../../shared/protocol/is.js";
 export const OLD_LIGHT_DECAY = 1.7;
 export const OLD_LIGHT_INTENSITY = 16;
@@ -96,10 +97,8 @@ export function repairWorld(c0) {
   // main's sky.exposure and sky.fog (× its fog curve, 0.018 per metre at 1) are the world's environment now: moved once,
   // here, so a translated world keeps its look; the engine reads neither old name. A value at main's default (1) is left
   // out, since absent is the same look
-  if (isObj(c.sky) && ("exposure" in c.sky || "fog" in c.sky)) { const { exposure, fog, ...sky } = c.sky; const env = isObj(c.environment) ? { ...c.environment } : {};
-    if (Number.isFinite(exposure) && exposure !== 1 && env.tonemapExposure === undefined) env.tonemapExposure = Math.min(16, Math.max(0, exposure));
-    if (Number.isFinite(fog) && fog !== 1 && env.fogDensity === undefined) env.fogDensity = Math.min(1, Math.max(0, Math.round(fog * 0.018 * 1e9) / 1e9));
-    put("sky", sky); if (Object.keys(env).length) put("environment", env); }
+  if (isObj(c.sky) && ("exposure" in c.sky || "fog" in c.sky)) { const { exposure, fog, ...sky } = c.sky; const env = environmentWithOldSky(isObj(c.environment) ? c.environment : null, c.sky);
+    put("sky", sky); if (env) put("environment", env); }
   if (isObj(c.terrain)) { let t = c.terrain; const edit = () => (t === c.terrain ? (t = { ...c.terrain }) : t);
     if (Array.isArray(t.layers) && t.layers.some((l) => isObj(l) && typeof l.color === "string" && HEXC.test(l.color))) { edit(); t.layers = t.layers.map((l) => (isObj(l) ? { ...l, color: hexInt(l.color) } : l)); }
     if (t.kind === undefined || t.kind === "noise") for (const [k, v] of Object.entries(materialize("terrain", { kind: "noise" }).value)) if (t[k] === undefined) { edit(); t[k] = v; }

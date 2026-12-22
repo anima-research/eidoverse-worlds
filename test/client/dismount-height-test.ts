@@ -17,9 +17,9 @@ const STUBS: Record<string, string> = {
   core: `import * as THREE from ${JSON.stringify(THREE_PATH)}; export { THREE }; export const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 100); globalThis.__dm.THREE = THREE;`,
   base: `export const CONFIG = { name: 'me' }; export const bus = { on() {}, emit() {} };`,
   controller: `import * as THREE from ${JSON.stringify(THREE_PATH)};
-    export const myState = { pos: new THREE.Vector3(), yaw: 0, speed: 0, clip: 'idle' }; export const keys = new Set(); export const xrIntent = {};
+    export const myState = { pos: new THREE.Vector3(), yaw: 0, speed: 0, clip: 'idle' };
     export const camYaw = 0, camPitch = 0; export const setCamYaw = () => {}; export const updateFollowCamera = () => {};
-    export const postures = []; export const setPosture = (p) => postures.push(p); export const setOccupyHook = () => {}; export const setMountedHook = () => {};
+    export const postures = []; export const setPosture = (p) => postures.push(p); export const setOccupyHook = () => {}; export const setMountedHook = () => {}; export const setRespawnHooks = () => {};
     globalThis.__dm.ctl = { myState, postures };`,
   world: `export const avatarMounts = new Map(); export const entities = new Map(); export const bags = {}; export const bagOf = () => null;
     export const socket = { host: 'balcony-chair', station: { action: 'sit' } };
@@ -27,6 +27,8 @@ const STUBS: Record<string, string> = {
     export const mountTransform = (name, out) => { out.set(seatAt.p[0], seatAt.p[1], seatAt.p[2]); return { yaw: seatAt.yaw }; };
     export const socketWorldPos = () => null; export const setBodySeat = () => {}; export const seatSocket = () => socket; export const socketsOn = () => []; export const parentIdOf = () => null;
     globalThis.__dm.world = { avatarMounts, socket, entities };`,
+  input: `export const readActions = (o = {}) => Object.assign(o, { moveX: 0, moveZ: 0, axisX: 0, axisZ: 0, jump: false, run: false, leave: false }); export const cancelPrompt = () => 'X'; export const jumpPrompt = () => 'Space'; export const deviceLabel = () => 'WASD';`,
+  arrivalhold: `export const heightHeld = () => false; export const heldFloor = () => null; export function holdHeightUntilSolid() {} export function releaseHeightHold() {}`,
   'avatar/occupybody': `export const driveOccupied = () => {}; export const releaseOccupied = () => {};`,
   remotes: `export const serverNow = () => Date.now();`,
   net: `export const sendRequest = async () => ({ ok: true }); export const sendAnim = () => {}; export const identities = new Map();`,
@@ -40,9 +42,10 @@ const STUBS: Record<string, string> = {
   'ui/ui': `export const toast = () => {}; export const flashHint = () => {}; export const setAmbientHint = () => {}; export const html = (s, ...v) => s.reduce((a, x, i) => a + x + (v[i] ?? ''), '');`,
   consent: `export const posable = () => false; export const pushable = () => false; export const bodyTable = () => ({}); export const onConsentChange = () => {}; export const noteHeld = () => {}; export const forget = () => {}; export const landed = () => {}; export const useWorld = () => {}; export const takeNotice = () => null;`,
   consentsync: `export const makeConsentSync = () => ({});`,
-  reachnet: `export const clearMyReach = () => {};`,
+  reachnet: `export const clearMyReach = () => {}; export const clearMyReachesAt = () => false;`,
   mybody: `export let me = null; export const getMe = () => globalThis.__dm.me ?? null; export const myBodyPrefs = () => ({});`,
   getup: `export const floorUnderLyingBody = () => 0; export const standingYWithoutAvatar = () => 0;`,
+  colliders: `export const raySegment = (...a) => (globalThis.__dm.raySegment ? globalThis.__dm.raySegment(...a) : null);`,
 };
 plugin({
   name: 'dismount-stubs',
@@ -88,6 +91,45 @@ check('D1 stood up at vacated.at on the upper floor: x, y and z as the authority
 seatOn({ action: 'sit' });
 lb.dismountMe('script', [1, 0, 1]);
 check('D4 (control) let go on the ground floor, I stand at 0', Math.abs(ctl.myState.pos.y) < 1e-9, String(ctl.myState.pos.y));
+
+// D5: geometric ray-vs-AABB clearance (checks origin height, direction, 0.7 + radius reach, and host ignoreId):
+// a near-wall slab placed between 0.7 m and 0.7 + MOVER.body.radius blocks the step -> lands at the seat;
+// in an open room containing only the host chair box, ignoreId skips self-block -> steps 0.7 m forward.
+{
+  type Box = { id: string; min: [number, number, number]; max: [number, number, number] };
+  const rayBoxes = (boxes: Box[]) => (o: any, d: any, far: number, ignoreId: string | null) => {
+    let best = Infinity;
+    for (const b of boxes) {
+      if (b.id === ignoreId) continue;
+      let t0 = 0, t1 = far, hit = true;
+      for (const [i, ax] of [[0, 'x'], [1, 'y'], [2, 'z']] as const) {
+        const dv = d[ax];
+        if (Math.abs(dv) < 1e-9) { if (o[ax] < b.min[i] || o[ax] > b.max[i]) { hit = false; break; } continue; }
+        let lo = (b.min[i] - o[ax]) / dv, hi = (b.max[i] - o[ax]) / dv;
+        if (lo > hi) { const t = lo; lo = hi; hi = t; }
+        if (lo > t0) t0 = lo;
+        if (hi < t1) t1 = hi;
+        if (t0 > t1) { hit = false; break; }
+      }
+      if (hit && t0 < best) best = t0;
+    }
+    return best < Infinity ? best : null;
+  };
+  const chairBox: Box = { id: 'balcony-chair', min: [3.6, 3.0, -2.4], max: [4.4, 4.3, -1.6] };
+  // Wall slab 0.8 m ahead of seat z=-2 (strictly between 0.7 m and 0.7 + 0.2 m radius), spanning body height [fromY+0.1, fromY+1.5]
+  const wallBox: Box = { id: 'south-wall', min: [3.0, 3.45 + 0.1, -1.2], max: [5.0, 3.45 + 1.5, -1.0] };
+  G.__dm.raySegment = rayBoxes([chairBox, wallBox]);
+  seatOn({ action: 'sit' });
+  const blocked = lb.dismountMe('menu'); const pb = ctl.myState.pos.clone();
+  G.__dm.raySegment = rayBoxes([chairBox]);
+  seatOn({ action: 'sit' });
+  const clear = lb.dismountMe('menu'); const pc = ctl.myState.pos.clone();
+  G.__dm.raySegment = null;
+  check('D5 geometric clearance: near wall within 0.7+radius lands at seat; open room ignores chair box and steps 0.7 m',
+    blocked && Math.abs(pb.x - 4) < 1e-9 && Math.abs(pb.y - 3.45) < 1e-9 && Math.abs(pb.z + 2) < 1e-9
+      && clear && Math.abs(pc.x - 4) < 1e-9 && Math.abs(pc.y - 3.45) < 1e-9 && Math.abs(pc.z + 1.3) < 1e-9,
+    `blocked=[${pb.x},${pb.y},${pb.z}] clear=[${pc.x},${pc.y},${pc.z}]`);
+}
 
 console.log(`\n${fail ? `\x1b[31m${fail} failed\x1b[0m` : '\x1b[32mall passed\x1b[0m'} — ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);

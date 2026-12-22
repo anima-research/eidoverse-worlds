@@ -28,6 +28,10 @@ function buildExact(obj) {
       if(o.isInstancedMesh){o.getMatrixAt(i,instance);transform.multiply(instance);}
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       g.applyMatrix4(transform);
+      if (transform.determinant() < 0) {
+        const p = g.getAttribute('position');
+        for (let t = 0; t + 2 < p.count; t += 3) { const x = p.getX(t + 1), y = p.getY(t + 1), z = p.getZ(t + 1); p.setXYZ(t + 1, p.getX(t + 2), p.getY(t + 2), p.getZ(t + 2)); p.setXYZ(t + 2, x, y, z); }
+      }
       const clean = new THREE.BufferGeometry();
       clean.setAttribute('position',g.getAttribute('position'));
       geoms.push(clean);
@@ -77,6 +81,15 @@ function localBox(obj) {
 
 const CELL = 8;
 const buckets = new Map();
+// A landscape mesh can span kilometres. Index it once, not in millions of cells; the exact BVH still answers the
+// narrow-phase walking/camera query. A query yields them with its first cell, so each one
+// is tested once per query.
+const oversized = new Set();
+function* cellIds(x, z, includeOversized) {
+  if (includeOversized) yield* oversized;
+  const ids = buckets.get(`${x},${z}`);
+  if (ids) yield* ids;
+}
 const cellKey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 
 function bucketAdd(id, entry) {
@@ -89,11 +102,16 @@ function bucketAdd(id, entry) {
   entry.cells = [];
   const x0 = Math.floor((obj.position.x - r) / CELL), x1 = Math.floor((obj.position.x + r) / CELL);
   const z0 = Math.floor((obj.position.z - r) / CELL), z1 = Math.floor((obj.position.z + r) / CELL);
+  // A footprint that isn't finite (misread scale, corrupt bbox) is refused: keep the process. Same bucketRemove contract
+  // as a normal entry (no cells). A finite one over 4,096 cells (about 512 m a side) is a landscape: it never enters the
+  // loop below, so it can't fill memory with cells; it is filed once in `oversized` (one Set entry, no cells). Refusing
+  // it left a kilometre-wide island with no collider at all: walked through, fallen through.
   const spanX = x1 - x0 + 1, spanZ = z1 - z0 + 1;
-  if (spanX * spanZ > 4096) {
-    console.error(`[colliders] bucketAdd ${id} abstained — footprint ${spanX}x${spanZ} cells (r=${r.toFixed(1)}m s=${s})`);
+  if (!Number.isFinite(spanX) || !Number.isFinite(spanZ)) {
+    console.error(`[colliders] bucketAdd ${id} abstained — footprint not finite (r=${r}m s=${s})`);
     return false;
   }
+  if (spanX * spanZ > 4096) { oversized.add(id); return true; }
   for (let cx = x0; cx <= x1; cx++) {
     for (let cz = z0; cz <= z1; cz++) {
       const k = `${cx},${cz}`;
@@ -105,6 +123,7 @@ function bucketAdd(id, entry) {
   return true;
 }
 function bucketRemove(id, entry) {
+  oversized.delete(id);
   for (const k of entry?.cells ?? []) {
     const s = buckets.get(k);
     if (s) { s.delete(id); if (!s.size) buckets.delete(k); }
@@ -385,8 +404,7 @@ function* cellsNear(x, z) {
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   for (let i = -1; i <= 1; i++) {
     for (let j = -1; j <= 1; j++) {
-      const s = buckets.get(`${cx + i},${cz + j}`);
-      if (!s) continue;
+      const s = cellIds(cx + i, cz + j, i === -1 && j === -1);
       for (const id of s) {
         const e = colliders.get(id);
         if (e && inScope(e)) yield e;
@@ -404,8 +422,7 @@ export function* nearColliders(x, z, r = CELL) {
   _seen.clear();
   for (let cx = x0; cx <= x1; cx++) {
     for (let cz = z0; cz <= z1; cz++) {
-      const s = buckets.get(`${cx},${cz}`);
-      if (!s) continue;
+      const s = cellIds(cx, cz, cx === x0 && cz === z0);
       for (const id of s) {
         if (_seen.has(id)) continue;
         _seen.add(id);
@@ -452,8 +469,7 @@ export function raySegment(origin, dir, far, ignoreId = null) {
   _rsSeen.clear();
   for (let cx = x0; cx <= x1; cx++) {
     for (let cz = z0; cz <= z1; cz++) {
-      const set = buckets.get(`${cx},${cz}`);
-      if (!set) continue;
+      const set = cellIds(cx, cz, cx === x0 && cz === z0);
       for (const id of set) {
         if (id === ignoreId || _rsSeen.has(id)) continue;
         _rsSeen.add(id);
@@ -487,6 +503,48 @@ export function raySegment(origin, dir, far, ignoreId = null) {
     }
   }
   return bestT === Infinity ? null : bestT;
+}
+
+const _brO = new THREE.Vector3(), _brRay = new THREE.Ray(), _brPost = new THREE.Box3();
+/** A body standing at (x, y, z), `tall` high, as /unstuck reads it (shared/unstuck.js colliderProbes). → {inside, room}.
+ *  inside: its feet are within a box (a box is solid all through). A mesh is never solid around them: a closed shell is
+ *  a boulder or a one-shell room alike, and only the walker's own test says a body there is held. A support grid has no
+ *  inside. room: a body could land here. Nothing over the feet within `tall` (a grid by the cell they stand in, never
+ *  its box), and on an exact mesh the face under them is a front face (three-mesh-bvh's DoubleSide raycast answers
+ *  either side at the same distance, so the normal tells), so nothing lands on an underside from within. */
+export function bodyRoom(x, y, z, tall) {
+  let inside = false, room = true;
+  const feet = y + 0.05, head = tall - 0.05;
+  for (const [, e] of nearColliders(x, z, 0.5)) {
+    if (!e.box || e.mask || e.camGhost) continue;
+    const F = frameOf(e), o = e.obj, s = o.scale?.x || 1, h = head / s;
+    _brO.set(x - o.position.x, feet - o.position.y, z - o.position.z);
+    if (F.yaw) _brO.applyAxisAngle(UP, -F.yaw);
+    _brO.divideScalar(s);
+    if (F.grid) {
+      const g = F.grid, gx = Math.floor(((_brO.x - g.minX) / g.w) * g.n), gz = Math.floor(((_brO.z - g.minZ) / g.d) * g.n);
+      const top = gx >= 0 && gx < g.n && gz >= 0 && gz < g.n ? g.tops[gz * g.n + gx] : null;
+      if (top !== null && top > _brO.y && top - _brO.y < h) room = false;
+      continue;
+    }
+    if (F.exact?.bvh) {
+      _brRay.origin.copy(_brO); _brRay.direction.set(0, -1, 0);
+      const under = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
+      if (under?.face && under.face.normal.y < 0) room = false;
+      _brRay.direction.set(0, 1, 0);
+      const above = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
+      if (above && above.distance < h) room = false;
+      continue;
+    }
+    let box = F.box;
+    if (F.pillar) {
+      const mx = (box.min.x + box.max.x) / 2, mz = (box.min.z + box.max.z) / 2;
+      _brPost.min.set(mx - 0.25, box.min.y, mz - 0.25); _brPost.max.set(mx + 0.25, box.max.y, mz + 0.25); box = _brPost;
+    }
+    if (box.containsPoint(_brO)) { inside = true; continue; }
+    if (_brO.x >= box.min.x && _brO.x <= box.max.x && _brO.z >= box.min.z && _brO.z <= box.max.z && box.min.y > _brO.y && box.min.y - _brO.y < h) room = false;
+  }
+  return { inside, room };
 }
 
 let blockedTop = null;
@@ -659,10 +717,11 @@ export function surfaceUnder(x, z, terrainAt, maxY = Infinity, skipId = null) {
       _local.set(x - obj.position.x, 0, z - obj.position.z)
         .applyAxisAngle(UP, -yaw).divideScalar(s);
       const fromY = (Math.min(maxY, obj.position.y + box.max.y * s) - obj.position.y) / s;
-      _ray.origin.set(_local.x, fromY + 0.01, _local.z);
+      // Start 1 world cm above maxY so a face at maxY is hit at any scale.
+      _ray.origin.set(_local.x, fromY + 0.01 / Math.abs(s), _local.z);
       _ray.direction.set(0, -1, 0);
-      const hit = exact.bvh.raycastFirst(_ray, THREE.DoubleSide);
-      if (hit) {
+      // One raycast returns every face down the column; take the highest at or below maxY.
+      for (const hit of exact.bvh.raycast(_ray, THREE.DoubleSide)) {
         const topY = obj.position.y + hit.point.y * s;
         if (topY > y && topY <= maxY) { y = topY; onto = id; }
       }
@@ -681,5 +740,6 @@ export function clearColliders() {
   colliders.clear();
   suspended.clear();
   buckets.clear();
+  oversized.clear();
   libCache.clear();
 }

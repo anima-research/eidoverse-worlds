@@ -1,3 +1,4 @@
+// gate: lane=core
 // The gate finds and kills a suite's processes on Linux, macOS and Windows (review #260, rereview blocker 2;
 // server/procgroup.ts, under the gate's name test/gate/procgroup.ts).
 // PG1 runs for real on whatever OS this is. PG2 checks the macOS path (ps) agrees with what the OS reports, on any POSIX
@@ -6,14 +7,18 @@
 // table and kill, and the Windows sweep after a root exited. PG13, PG15 and PG18–PG22 are the gate's own habits: a FAIL's
 // evidence kept, leftover files set aside, sibling builds, the output cut, OPTIONAL rows, the preflight. PG23: deploy retries.
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
-// PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
+// PG25–PG26: the gate's environment filter and the record a receipt hashes (review #375).
 // PG30: the at-exit wait through ps: a failed or stalled read is unknown, never "gone" (review #395).
-// PG31: the manifest's shape (no row numbers or totals, run order) and the refusal of a duplicate name, run in a scratch engine.
+// PG31: glob discovery & in-file // gate: tags (--manifest format/order, duplicate names, unknown keys, invalid values, unlabelled browser launcher).
+// PG31c: `// gate: os=` — a suite for another OS is not this OS's gate (not in --manifest), is said by name when asked for, and
+//        is listed "not run on <os>" in the tally; one for this OS is an ordinary suite; an OS that isn't one is refused.
+// PG43: a deploy starts again an optional bot unit that stopped itself with 78 (a refused join).
+// PG44: run.ts collects FLAKY lines into tally+receipt, records GITHUB_RUN_ATTEMPT, and fails on --strict-flaky / GATE_STRICT_FLAKY=1.
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
 import * as PG from "../gate/procgroup.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { tryUntil, pause } from "../gate/wait.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,8 +31,9 @@ if (process.env.PG40_STANDIN) {
   if (process.env.PG40_STANDIN === "hang") { setInterval(() => {}, 1000); await new Promise(() => {}); }
   process.exit(3);
 }
-const { check, na, done } = suite("procgroup-check", { cap: Infinity });
+const { check, na, done, flaky } = suite("procgroup-check", { cap: Infinity });
 import { suite } from "../gate/suite.ts";
+import { linkInto } from "../gate/common.ts";
 const win = process.platform === "win32";
 
 // PG1: a suite's child that starts a grandchild, spawned as run-client and run.ts spawn one (detached on POSIX only: on Windows
@@ -176,10 +182,10 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
 
 { // a suite's early FAIL / SKIP survives the output cut; the gate reads them from the kept lines
   const { outputKeeper, failLines } = (await import("../gate/suites.ts")) as any; const k = typeof outputKeeper === "function" ? outputKeeper(4000, 2000) : null;
-  k?.add("ok   A1 fine\nFAIL B2 early red\n       {\"saw\":1}\nSKIP C3 not here\n"); for (let i = 0; i < 400; i++) k?.add("ok   filler row ".padEnd(40, "x") + "\n");
+  k?.add("ok   A1 fine\nFAIL B2 early red\n       {\"saw\":1}\nSKIP C3 not here\nFLAKY D4 starved, 2 attempts\n"); for (let i = 0; i < 400; i++) k?.add("ok   filler row ".padEnd(40, "x") + "\n");
   const lines: string[] = k?.lines() ?? [];
-  check("PG19 the gate's output keeper drops the middle, never a FAIL or SKIP line: an early red is still in the lines the gate greps and in its evidence",
-    !!k && k.out.length <= 4000 && !k.out.includes("B2 early red") && lines.some((l) => /^FAIL B2/.test(l)) && lines.some((l) => /^SKIP C3/.test(l)) && failLines(lines).some((l) => /^FAIL B2/.test(l)) && !lines.some((l) => /^xx/.test(l)),
+  check("PG19 the gate's output keeper drops the middle, never a FAIL, SKIP or FLAKY line: an early red or retry is still in the lines the gate greps and in its evidence",
+    !!k && k.out.length <= 4000 && !k.out.includes("B2 early red") && lines.some((l) => /^FAIL B2/.test(l)) && lines.some((l) => /^SKIP C3/.test(l)) && lines.some((l) => /^FLAKY D4/.test(l)) && failLines(lines).some((l) => /^FAIL B2/.test(l)) && !lines.some((l) => /^xx/.test(l)),
     { tail: k?.out.length, dropped: k?.dropped }); }
 { // an isolation row a host can't run is OPTIONAL on the receipt (run.ts `optional`), never a silent n/a
   const r = spawnSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), "scripts-check.ts"), "--only", "I1", "--no-server"], { encoding: "utf8", env: { ...process.env, EIDO_SANDBOX: "inprocess", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 120_000 });
@@ -322,24 +328,6 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
   check("PG26 the record a receipt hashes holds every verdict line the cut dropped, then the tail (two runs that differ only in a dropped FAIL hash apart), and run.ts hashes that record",
     red.out === other.out && rec(red) !== rec(other) && rec(red).startsWith("FAIL B2 early red\n") && rec(red).endsWith(red.out) && /out: kept\.record\(\)/.test(rs) && /createHash\("sha256"\)\.update\(r\.out\)/.test(rs),
     { dropped: red.dropped, recorded: typeof red.record === "function" }); }
-{ // PG27 (G4-224): --write-manifest rewrites only GATE-MANIFEST's generated block; a doc without one is refused
-  const { spliceGenerated } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
-  const B = "<!-- BEGIN -->", E = "<!-- END -->", doc = `# head\n\n${B}\n| old |\n${E}\ntail\n`;
-  const got = typeof spliceGenerated === "function" ? { fresh: spliceGenerated(doc, B, E, "| new |\n| row |\n"), none: spliceGenerated("# no block\n", B, E, "| new |") } : null;
-  check("PG27 --write-manifest puts --manifest's table between the GENERATED markers and leaves every other byte; a doc with no block is refused, not appended to",
-    !!got && got.fresh === `# head\n\n${B}\n| new |\n| row |\n${E}\ntail\n` && got.none === null && /argv\.includes\("--write-manifest"\)/.test(rs) && /spliceGenerated\(t, BEGIN, END, manifest\(\)\)/.test(rs)
-      && /fs\.writeFileSync\(DOC, next\)/.test(rs), got); }   // …and writes what it spliced (review #375 25)
-{ // PG28 (review #375 14): a CRLF doc (a Windows checkout) gets its generated block in CRLF too: one line ending throughout
-  const { spliceGenerated } = (await import("../gate/suites.ts")) as any;
-  const B = "<!-- BEGIN -->", E = "<!-- END -->", doc = `# head\r\n${B}\r\n| old |\r\n${E}\r\ntail\r\n`, got = spliceGenerated(doc, B, E, "| new |\n| row |\n");
-  check("PG28 --write-manifest on a CRLF doc writes the table in CRLF: no LF-only line in the result",
-    got === `# head\r\n${B}\r\n| new |\r\n| row |\r\n${E}\r\ntail\r\n` && !/(?<!\r)\n/.test(got), JSON.stringify(got)); }
-{ // PG29 (review #375 15): two blocks, or one nested in another, are refused by the writer and the checker alike, not half-handled
-  const { spliceGenerated, generatedBlock } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
-  const B = "<!-- BEGIN -->", E = "<!-- END -->", nested = `${B}\nprose\n${B}\n| a |\n${E}\n`, twice = `${B}\n| a |\n${E}\nprose\n${B}\n| b |\n${E}\n`;
-  const got = { nested: spliceGenerated(nested, B, E, "| x |"), twice: spliceGenerated(twice, B, E, "| x |"), one: typeof generatedBlock === "function" ? generatedBlock(`${B}\n| a |\n${E}\n`, B, E) : "none" };
-  check("PG29 a doc with a second or nested generated block is refused by --write-manifest, and --check-manifest reads the block from the same helper",
-    got.nested === null && got.twice === null && JSON.stringify(got.one) === JSON.stringify({ a: B.length, b: B.length + 7 }) && /at = generatedBlock\(t, BEGIN, END\)/.test(rs), got); }
 { // PG30 (review #395): the at-exit wait through `ps` (macOS, other POSIX; run here as "darwin") is judged by what it counted,
   // never by a clock. A fake `ps` first on PATH counts its own calls: in "counted" it fails twice, then says the member is
   // alive twice, then hands over to the real `ps`, so the wait must read the table at least 5 times and end with the group
@@ -375,7 +363,9 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     // "alive" says something only once the wait has read twice: its first read then answered (a read the bound cuts off ends
     // the wait). On a starved runner one fake `ps` can take seconds (5-7 s measured at nice 19 under 8x load), so a run with
     // one read is no verdict, and the bound doubles until a run has two (review #395 r3)
-    for (let ms = 1500; ms <= 24_000; ms *= 2) { got.alive = { ...run(`alive-${ms}`, `[ $n -le 1 ] && { ${alive}; exit 0; }; exit 1`, ms), ms }; if (!(got.alive.polls < 2)) break; }
+    let attempts = 0;
+    for (let ms = 1500; ms <= 24_000; ms *= 2) { attempts++; got.alive = { ...run(`alive-${ms}`, `[ $n -le 1 ] && { ${alive}; exit 0; }; exit 1`, ms), ms }; if (!(got.alive.polls < 2)) break; }
+    if (attempts > 1 && got.alive.polls >= 2) flaky("PG30", "starved ps got fewer than 2 polls", attempts);
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* left in tmp */ }
     const said = (c: any, re: RegExp) => typeof c.err === "string" && re.test(c.err);
     const counted = (c: any) => c.left === 0 && c.polls >= 5 && c.after === 0 && !said(c, /\[procgroup\]/);
@@ -386,42 +376,130 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   }
 }
 
-{ // PG31 (11-30): the manifest has no row numbers or totals, so a new suite changes only its own row (PRs that add suites in
-  // different gaps of the table merge there). Its rows stay in run order (ORDER). Without the numbers nothing else would
-  // catch two PRs that add the same name, so the manifest commands and the preflight refuse a name a list holds twice (#399
-  // review 1-3). The refusals are run, not read: run.ts runs from a scratch copy of the engine whose suites.ts is broken.
+{ // PG31: glob discovery & in-file // gate: tags. --manifest prints one row per discovered suite in run order (no row numbers
+  // or totals). Duplicate derived suite names, unknown // gate: keys, invalid lane/timeout values, and a browser launcher
+  // missing // gate: lane=browser are all refused loudly by run.ts in a scratch copy of the engine.
   const { SUITES, ORDER } = (await import("../gate/suites.ts")) as any, runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
   const E = { encoding: "utf8" as const, timeout: 60_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } };
   const m = spawnSync(process.execPath, [runTs, "--manifest"], E);
   const lines = (m.stdout ?? "").trim().split("\n"), names = lines.slice(2).map((l) => l.split(" | ")[0].replace(/^\| /, ""));
   const ENG = path.resolve(path.dirname(runTs), "../.."), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg31-"));
-  // the scratch engine: what run.ts reads at load. If run.ts comes to read more, the clean control run fails and says so
-  // a child's evidence, kept for the FAIL line: the scratch engine is gone by the time anyone reads it (Winifred, #399)
   const ev = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, signal: r.signal, err: String(r.stderr ?? "").trim().slice(-600), out: String(r.stdout ?? "").trim().slice(-400), ...(r.error ? { error: String(r.error) } : {}) });
-  let runs: Record<string, any> = {}, control: any = null;
-  try { for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "docs/contributing/GATE-MANIFEST.md", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
-  const suites = path.join(tmp, "test/gate/suites.ts"), doc = path.join(tmp, "docs/contributing/GATE-MANIFEST.md"), clean = fs.readFileSync(suites, "utf8"), docWas = fs.readFileSync(doc, "utf8");
-  const broken = (label: string, edit: (t: string) => string, args: string[][]) => { const t = edit(clean);
-    if (t === clean) return { [label]: { anchor: "the edit for this case matched nothing in suites.ts, so its anchor needs updating" } };
-    fs.writeFileSync(suites, t);
-    return Object.fromEntries(args.map((a) => { fs.writeFileSync(doc, docWas); const r = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
-      return [`${label} ${a.join(" ")}`, { ...ev(r), said: /more than once|more than one suite named/.test((r.stdout ?? "") + (r.stderr ?? "")), docSame: fs.readFileSync(doc, "utf8") === docWas }]; })); };
-  // a main-lane name twice with a DIFFERENT file (review 1): every manifest command and a partial run refuse, and nothing is written
-  runs = { ...broken("main", (t) => t.replace(/^(\s*\["rand", "shared\/rand-test\.ts", 1\],)/m, '$1\n  ["rand", "protocol/grab-check.ts", 1],'),
-      [["--manifest"], ["--write-manifest"], ["--check-manifest"], ["rand"]]),
-    // a name twice in CORE (review R1.3) or BROWSER, with SUITES itself unique
-    ...broken("core", (t) => t.replace('export const CORE = ["kernel", ', 'export const CORE = ["kernel", "kernel", '), [["--check-manifest"], ["kernel"]]),
-    ...broken("browser", (t) => t.replace('export const BROWSER = ["browser", ', 'export const BROWSER = ["browser", "browser", '), [["--check-manifest"]]) };
-  fs.writeFileSync(suites, clean); fs.writeFileSync(doc, docWas); control = ev(spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), "--check-manifest"], E));
+  const callTmp = (a: string[], extraEnv: Record<string, string | undefined> = {}) => {
+    const env: Record<string, string | undefined> = { ...E.env, ...extraEnv };
+    for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k];
+    return spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], { ...E, env });
+  };
+  const combined = (r: ReturnType<typeof spawnSync>) => (r.stdout ?? "") + (r.stderr ?? "");
+  let runs: Record<string, any> = {}, nearMiss: Record<string, any> = {}, osKey: Record<string, any> = {}, flakyRun: any = null, control: any = null;
+  try {
+    for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
+    control = ev(callTmp(["--manifest"]));
+    const plant = (files: [string, string][], cases: [string, string[], RegExp][]) => {
+      for (const [rel, body] of files) { const at = path.join(tmp, rel); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, body); }
+      const out = Object.fromEntries(cases.map(([label, a, re]) => { const r = callTmp(a); return [label, { ...ev(r), said: re.test(combined(r)) }]; }));
+      for (const [rel] of files) fs.rmSync(path.join(tmp, rel), { force: true });
+      return out;
+    };
+    const p = (...a: string[]) => a.join("/"), esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const dupA = p("test", "client", "dup-x-test.ts"), dupB = p("test", "shared", "dup-x-test.ts");
+    const badKey = p("test", "shared", "bad-key-test.ts"), badVal = p("test", "shared", "bad-val-test.ts"), sneaky = p("test", "client", "sneaky-browser-test.ts");
+    const nm = p("test", "shared", "near-miss-test.ts");
+    runs = {
+      ...plant([[dupA, "console.log('a');\n"], [dupB, "console.log('b');\n"]],
+        [["dup --manifest", ["--manifest"], new RegExp(`duplicate suite name "dup-x".*${esc(dupA)}.*${esc(dupB)}`)],
+         ["dup preflight", ["hygiene"], /duplicate suite name "dup-x"/]]),
+      ...plant([[badKey, "// gate: lnae=browser\nconsole.log('x');\n"]],
+        [["bad-key --manifest", ["--manifest"], /bad-key-test\.ts.*unknown \/\/ gate: key "lnae"/],
+         ["bad-key preflight", ["hygiene"], /bad-key-test\.ts.*unknown \/\/ gate: key "lnae"/]]),
+      ...plant([[badVal, "// gate: lane=bogus timeout=abc\nconsole.log('x');\n"]],
+        [["bad-lane --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: lane="bogus"/],
+         ["bad-timeout --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: timeout="abc"/]]),
+      // split the call name so procgroup-check itself does not match BROWSER_MARK
+      ...plant([[sneaky, `${"scratch" + "Bench"}("x");\n`]],
+        [["unlabelled-browser preflight", ["hygiene"], /sneaky-browser launches a Chromium.*not in the BROWSER lane/]]),
+    };
+    nearMiss = {
+      ...plant([[nm, "// Gate: lane=core\nconsole.log('x');\n"]],
+        [["case-mismatch", ["--manifest"], /near-miss-test\.ts:1: malformed \/\/ gate: header/]]),
+      ...plant([[nm, "// gate lane=core\nconsole.log('x');\n"]],
+        [["missing-colon", ["--manifest"], /near-miss-test\.ts:1: malformed \/\/ gate: header/]]),
+      ...plant([[nm, "/* gate: lane=core */\nconsole.log('x');\n"]],
+        [["block-comment", ["--manifest"], /near-miss-test\.ts:1: malformed \/\/ gate: header/]]),
+      ...plant([[nm, "\n".repeat(24) + '// gate: also=mutants:"--mutants"\nconsole.log("x");\n']],
+        [["below-line-20", ["--manifest"], /near-miss-test\.ts:25: \/\/ gate: header must be in the top 20 lines/]]),
+    };
+    const other = ["linux", "darwin", "win32"].find((o) => o !== process.platform)!, elsewhere = p("test", "shared", "elsewhere-test.ts"), here = p("test", "shared", "here-test.ts");
+    // the tally row runs a suite in the scratch copy, so its preflight wants the checkout's installs there (linked, and gone after)
+    const links = ["node_modules", "client/node_modules"].filter((d) => fs.existsSync(path.join(ENG, d)) && !fs.existsSync(path.join(tmp, d)));
+    for (const d of links) { fs.mkdirSync(path.dirname(path.join(tmp, d)), { recursive: true }); linkInto(fs.realpathSync(path.join(ENG, d)), path.join(tmp, d)); }
+    osKey = {
+      ...plant([[elsewhere, `// gate: os=${other}\nconsole.log('x');\n`]],
+        [["other-os --manifest", ["--manifest"], /^(?![\s\S]*\| elsewhere \|)/],
+         ["other-os asked for", ["elsewhere"], new RegExp(`elsewhere is not run on ${process.platform}: its // gate: os=${other}`)],
+         ["other-os tally", ["hygiene"], new RegExp(`^\\s+elsewhere: not run on ${process.platform}: its // gate: os=${other}$`, "m")]]),
+      ...plant([[here, `// gate: os=${process.platform},${other}\nconsole.log('x');\n`]],
+        [["this-os --manifest", ["--manifest"], /\| here \| main \|/]]),
+      ...plant([[badVal, "// gate: os=plan9\nconsole.log('x');\n"]],
+        [["bad-os --manifest", ["--manifest"], /bad-val-test\.ts.*invalid \/\/ gate: os="plan9"/]]),
+    };
+    const flakySuite = p("test", "shared", "flaky-demo-test.ts"), exhaustSuite = p("test", "shared", "flaky-exhaust-test.ts"), fRec1 = path.join(tmp, "r1.json"), fRec2 = path.join(tmp, "r2.json");
+    fs.mkdirSync(path.dirname(path.join(tmp, flakySuite)), { recursive: true });
+    fs.writeFileSync(path.join(tmp, flakySuite), `import { suite } from "../gate/suite.ts";
+const S = suite("flaky-demo");
+const r = await S.retry("F1", "starved", { max: 3, inconclusive: (n) => n < 2 }, (a) => a);
+S.flaky("F1", "starved again", 3);
+S.ok(r === 2, "F1 recovered on attempt 2");
+S.done();
+`);
+    fs.writeFileSync(path.join(tmp, exhaustSuite), `import { suite } from "../gate/suite.ts";
+const S = suite("flaky-exhaust");
+let seen9 = 0, seen0 = 0;
+const r9 = await S.retry("F2", "always starved", { max: 9, inconclusive: () => true }, (a) => (seen9 = a));
+const r0 = await S.retry("F3", "zero cap", { max: 0, inconclusive: () => false }, (a) => (seen0 = a));
+S.ok(seen9 === 3 && r9 === 3 && seen0 === 1 && r0 === 1, "F3 clamp check", { seen9, r9, seen0, r0 });
+S.done();
+`);
+    const rNormal = callTmp(["flaky-demo", "--receipt", fRec1], { GITHUB_RUN_ATTEMPT: "2", GATE_STRICT_FLAKY: undefined });
+    const rStrictFlag = callTmp(["flaky-demo", "--strict-flaky", "--receipt", fRec2], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: undefined });
+    const rStrictEnv = callTmp(["flaky-demo"], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: "1" });
+    const rExhaust = callTmp(["flaky-exhaust"], { GITHUB_RUN_ATTEMPT: undefined, GATE_STRICT_FLAKY: undefined });
+    flakyRun = {
+      normal: { status: rNormal.status, out: combined(rNormal), rec: fs.existsSync(fRec1) ? JSON.parse(fs.readFileSync(fRec1, "utf8")) : null },
+      strictFlag: { status: rStrictFlag.status, out: combined(rStrictFlag), rec: fs.existsSync(fRec2) ? JSON.parse(fs.readFileSync(fRec2, "utf8")) : null },
+      strictEnv: { status: rStrictEnv.status, out: combined(rStrictEnv) },
+      exhaust: { status: rExhaust.status, out: combined(rExhaust) },
+    };
+    fs.rmSync(path.join(tmp, flakySuite), { force: true });
+    fs.rmSync(path.join(tmp, exhaustSuite), { force: true });
+    for (const d of links) fs.rmSync(path.join(tmp, d), { force: true });
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ } }
-  const refused = (r: any) => r.status === 1 && r.said && r.docSame;
+  const refused = (r: any) => r.status === 1 && r.said;
   const got = { header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")),
-    // a passing child is "refused"; a failing one keeps its exit, signal and output tails
     runs: Object.fromEntries(Object.entries(runs).map(([k, r]) => [k, refused(r) ? "refused" : r])), control: control?.status === 0 ? "clean" : control,
     ...(m.status === 0 ? {} : { manifest: ev(m) }) };
-  check("PG31 --manifest prints one row per suite, in run order, with no # column and no totals line. A name listed twice in SUITES, CORE or BROWSER is refused, even with a different file in each row. All three manifest commands refuse it and write nothing, and so does a gate run",
-    m.status === 0 && got.header === "| suite | lane | file | needs | expected | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
-      && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got); }
+  check("PG31 --manifest prints one row per discovered suite, in run order, with no # column and no totals line; duplicate discovered suite names, unknown // gate: keys, invalid lane/timeout values, and a browser launcher without lane=browser are all refused loudly",
+    m.status === 0 && got.header === "| suite | lane | file | needs | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
+      && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got);
+  // the other OS's suite: --manifest clean and without it, asked for by name it is said (exit 2), and the tally lists it
+  // (whatever the planted run's own verdict); this OS's is listed as usual; plan9 is refused
+  const osOk: Record<string, (r: any) => boolean> = { "other-os --manifest": (r) => r.status === 0 && r.said, "other-os asked for": (r) => r.status === 2 && r.said,
+    "other-os tally": (r) => r.said, "this-os --manifest": (r) => r.status === 0 && r.said, "bad-os --manifest": refused };
+  check("PG31c // gate: os= — another OS's suite is not this OS's gate (not in --manifest), is named with its os when asked for, and the tally lists it as not run on this OS; one naming this OS is an ordinary suite; an OS that isn't one is refused",
+    Object.keys(osKey).length === 5 && Object.entries(osOk).every(([k, f]) => osKey[k] && f(osKey[k])), Object.fromEntries(Object.entries(osKey).map(([k, r]) => [k, osOk[k]?.(r) ? "ok" : r])));
+  const gotNM = Object.fromEntries(Object.entries(nearMiss).map(([k, r]) => [k, refused(r) ? "refused" : r]));
+  check("PG31b near-miss and misplaced gate comments across the whole file (case mismatch, missing colon, block comment, and // gate: below line 20) are all refused loudly",
+    Object.keys(nearMiss).length === 4 && Object.values(nearMiss).every(refused), gotNM);
+  check("PG44 run.ts collects FLAKY lines emitted via suite().flaky / suite().retry into tally+receipt (keeping duplicates under #2), records GITHUB_RUN_ATTEMPT (and prints rerun when > 1), fails on --strict-flaky or GATE_STRICT_FLAKY=1, and suite().retry clamps max to 1..3 and fails by name on exhaustion",
+    flakyRun?.normal?.status === 0 && /attempt\s+2 \(rerun/.test(flakyRun.normal.out) && /flaky, retried: 2/.test(flakyRun.normal.out)
+      && flakyRun.normal.rec?.runAttempt === 2 && flakyRun.normal.rec?.flaky?.["flaky-demo/F1"] === "starved, 2 attempts" && flakyRun.normal.rec?.flaky?.["flaky-demo/F1#2"] === "starved again, 3 attempts"
+      && flakyRun?.strictFlag?.status === 1 && flakyRun.strictFlag.rec?.verdict === "FAILED" && flakyRun.strictFlag.rec?.runAttempt === null
+      && flakyRun.strictFlag.rec?.suites?.[0]?.status === "fail" && flakyRun.strictFlag.rec?.flaky?.["flaky-demo/F1"] === "starved, 2 attempts"
+      && flakyRun?.strictEnv?.status === 1
+      && flakyRun?.exhaust?.status === 1 && /FAIL F2: inconclusive on all 3 attempts \(always starved\)/.test(flakyRun.exhaust.out) && /\[flaky-exhaust\] 1 passed, 1 failed/.test(flakyRun.exhaust.out) && !/flaky, retried: [1-9]/.test(flakyRun.exhaust.out),
+    { normal: flakyRun?.normal && { status: flakyRun.normal.status, rec: flakyRun.normal.rec && { verdict: flakyRun.normal.rec.verdict, runAttempt: flakyRun.normal.rec.runAttempt, flaky: flakyRun.normal.rec.flaky } },
+      strictFlag: flakyRun?.strictFlag && { status: flakyRun.strictFlag.status, rec: flakyRun.strictFlag.rec && { verdict: flakyRun.strictFlag.rec.verdict, runAttempt: flakyRun.strictFlag.rec.runAttempt, suiteStatus: flakyRun.strictFlag.rec.suites?.[0]?.status, flaky: flakyRun.strictFlag.rec.flaky } },
+      strictEnv: flakyRun?.strictEnv?.status, exhaust: flakyRun?.exhaust && { status: flakyRun.exhaust.status, out: flakyRun.exhaust.out.slice(-400) } }); }
 
 { // PG41: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold
   const dv = new DataView(new ArrayBuffer(568)); dv.setUint32(0, 568, true);
@@ -571,6 +649,224 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
   ];
   check("PG39 run.ts makes the job right after the spawn (Windows, killOnClose) and says so when it can't; the timeout's kill, the gate's own exit, the leftover count and the last kill are the job's, which is forgotten as it is closed; with no job each is main's, from the suite's id, and nothing kills a leftover by an id of its own; the server's one-shots use the same winJob",
     pins.every(([, ok]) => ok), { missing: pins.filter(([, ok]) => !ok).map(([what]) => what) });
+}
+
+{ // PG43: a deploy starts again an optional bot unit that stopped itself with 78 (EX_CONFIG: a refused join; its unit has
+  // RestartPreventExitStatus=78), and checks it is up; a unit the operator stopped, or one that failed another way, stays as it is.
+  // Runs the script's own restart block with systemctl and sudo shims on PATH that record each call and report the states set here.
+  const dv = fs.readFileSync(new URL("../../deploy/deploy-vps.sh", import.meta.url), "utf8").split("\n");
+  const i0 = dv.indexOf("sudo systemctl restart eidoverse eidoverse-mcpl"), i1 = dv.findIndex((l, i) => i > i0 && l.startsWith('for name in "${units[@]}"'));
+  if (win || i0 < 0 || i1 < 0) { if (win) na("PG43 deploy revives a bot that exited 78", "bash"); else check("PG43 deploy-vps.sh's restart block is found", false, { i0, i1 }); }
+  else {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pg43-")), bin = path.join(dir, "bin"), st = path.join(dir, "state"); fs.mkdirSync(bin); fs.mkdirSync(st);
+    // state/<unit> = "active" | "inactive" | "failed <status>"; calls.log = every systemctl call
+    fs.writeFileSync(path.join(bin, "sudo"), '#!/usr/bin/env bash\nexec "$@"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, "sleep"), "#!/usr/bin/env bash\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, "systemctl"), `#!/usr/bin/env bash
+S=${JSON.stringify(st)}; echo "$*" >> ${JSON.stringify(path.join(dir, "calls.log"))}
+get() { cat "$S/$1" 2>/dev/null || echo inactive; }
+case "$1" in
+  restart) shift; for u in "$@"; do echo active > "$S/$u"; done ;;
+  try-restart) shift; for u in "$@"; do [ "$(get "$u")" = active ] && echo active > "$S/$u"; done; exit 0 ;;
+  start) echo active > "$S/$2" ;;
+  reset-failed) echo inactive > "$S/$2" ;;
+  is-active) u="\${@: -1}"; [ "$(get "$u")" = active ] ;;
+  is-failed) u="\${@: -1}"; s=$(get "$u"); [ "\${s%% *}" = failed ] && { echo failed; exit 0; }; echo "\${s%% *}"; exit 1 ;;
+  show) u="\${@: -1}"; s=$(get "$u"); [ "\${s%% *}" = failed ] && echo "\${s#* }" || echo 0 ;;
+esac
+`, { mode: 0o755 });
+    for (const [u, v] of Object.entries({ "eido-chatbridge": "failed 78", "eido-stopped": "inactive", "eido-crashed": "failed 1" })) fs.writeFileSync(path.join(st, u), v + "\n");
+    const block = dv.slice(i0, i1 + 1).join("\n");
+    const r = spawnSync("bash", ["-c", `set -euo pipefail\nunits=(eidoverse eidoverse-mcpl); optional=(eido-chatbridge eido-stopped eido-crashed)\n${block}\necho "units: \${units[*]}"`],
+      { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const calls = fs.existsSync(path.join(dir, "calls.log")) ? fs.readFileSync(path.join(dir, "calls.log"), "utf8").trim().split("\n") : [];
+    const state = (u: string) => fs.readFileSync(path.join(st, u), "utf8").trim();
+    const got = { status: r.status, calls, bridge: state("eido-chatbridge"), stopped: state("eido-stopped"), crashed: state("eido-crashed"), out: (r.stdout + r.stderr).slice(-300) };
+    fs.rmSync(dir, { recursive: true, force: true });
+    check("PG43 a deploy reset-fails and starts an optional unit that exited 78, checks it is up, and leaves an operator-stopped or otherwise-failed unit alone",
+      r.status === 0 && calls.includes("reset-failed eido-chatbridge") && calls.includes("start eido-chatbridge") && got.bridge === "active"
+      && /units: .*eido-chatbridge/.test(r.stdout) && calls.some((c) => /^is-active .*eido-chatbridge$/.test(c))
+      && !calls.some((c) => /^(start|reset-failed) eido-(stopped|crashed)$/.test(c)) && got.stopped === "inactive" && got.crashed === "failed 1", got);
+  }
+}
+
+{ // PG45–PG50: pure (no-spawn) unit rows for harness serverHealthy and doorHealthy
+  const { serverHealthy, doorHealthy } = await import("../harness/harness.ts");
+  const mockFetch = (fn: (url: string) => Response | Promise<Response>) =>
+    ((input: string | URL | Request) => Promise.resolve(fn(typeof input === "string" ? input : input instanceof URL ? input.href : input.url))) as typeof fetch;
+
+  const r1Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => Response.json({ ok: true, nonce: "n-ours", pid: 42 })) });
+  const r1Probe = await serverHealthy(9999, "n-ours", { probe: "/version", fetchFn: mockFetch((u) => u.endsWith("/health") ? Response.json({ ok: true, nonce: "n-ours" }) : new Response("{}")) });
+  const r1Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("ok n-ours\n")) });
+  check("PG45 serverHealthy and doorHealthy return 'ours' when the nonce matches (and optional secondary probe is 200)",
+    r1Server === "ours" && r1Probe === "ours" && r1Door === "ours", { r1Server, r1Probe, r1Door });
+
+  const r2Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => Response.json({ ok: true, nonce: "n-other", pid: 99 })) });
+  const r2Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("ok n-other\n")) });
+  const r2Bare = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("ok\n")) });
+  const r2SamePid = await serverHealthy(9999, "n-ours", { pid: 42, fetchFn: mockFetch(() => Response.json({ ok: true, nonce: "n-other", pid: 42 })) });
+  check("PG46 serverHealthy and doorHealthy return 'other' for a foreign or missing nonce, and serverHealthy returns an Error when our own pid echoes another nonce",
+    r2Server === "other" && r2Door === "other" && r2Bare === "other" && r2SamePid instanceof Error && /another sequencer's nonce/.test(r2SamePid.message),
+    { r2Server, r2Door, r2Bare, r2SamePid: r2SamePid instanceof Error ? r2SamePid.message : r2SamePid });
+
+  const r3Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("<html>200 ok</html>", { headers: { "content-type": "text/html" } })) });
+  const r3Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("<html>200 ok</html>")) });
+  check("PG47 serverHealthy and doorHealthy return 'other' on a non-JSON / HTML 200 response body",
+    r3Server === "other" && r3Door === "other", { r3Server, r3Door });
+
+  let r4Err: string | null = null;
+  let r4Server: unknown = null;
+  try {
+    r4Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("null", { headers: { "content-type": "application/json" } })) });
+  } catch (e) { r4Err = String(e); }
+  check("PG48 serverHealthy returns 'other' on a JSON null response body (never throws TypeError on h?.nonce)",
+    r4Err === null && r4Server === "other", { r4Server, r4Err });
+
+  const r5Server = await serverHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("Internal Server Error", { status: 500 })) });
+  const r5Door = await doorHealthy(9999, "n-ours", { fetchFn: mockFetch(() => new Response("Internal Server Error", { status: 500 })) });
+  const r5Probe500 = await serverHealthy(9999, "n-ours", { probe: "/version", fetchFn: mockFetch((u) => u.endsWith("/health") ? Response.json({ ok: true, nonce: "n-ours" }) : new Response("booting", { status: 500 })) });
+  check("PG49 HTTP 500 on /health or /healthz returns 'other'; HTTP 500 on the secondary probe after our nonce matched returns 'starting'",
+    r5Server === "other" && r5Door === "other" && r5Probe500 === "starting", { r5Server, r5Door, r5Probe500 });
+
+  const failFetch = mockFetch(() => Promise.reject(new Error("ECONNREFUSED")));
+  const r6Server = await serverHealthy(9999, "n-ours", { fetchFn: failFetch });
+  const r6Door = await doorHealthy(9999, "n-ours", { fetchFn: failFetch });
+  check("PG50 connection refused / fetch throws returns 'starting' for both serverHealthy and doorHealthy",
+    r6Server === "starting" && r6Door === "starting", { r6Server, r6Door });
+}
+
+{ // PG51: ownChild signal reaping — SIGINT (130), SIGTERM (143), SIGHUP (129) exit with 128+sig, run beforeSignalExit hooks, and reap owned sleepers
+  if (win) na("PG51 ownChild signal reaping (SIGINT 130, SIGTERM 143, SIGHUP 129) and beforeSignalExit hook", "POSIX signals");
+  else {
+    const HURL = new URL("../harness/harness.ts", import.meta.url).href;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg51-"));
+    const childScript = path.join(tmp, "owner.ts");
+    fs.writeFileSync(childScript, `import fs from "node:fs";
+import { ownChild, beforeSignalExit } from ${JSON.stringify(HURL)};
+const hookOut = process.env.PG51_HOOK;
+if (hookOut) beforeSignalExit((sig, code) => { fs.writeFileSync(hookOut, sig + ":" + code); });
+const sleeper = ownChild(Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }));
+console.log("SLEEPER " + sleeper.pid);
+await new Promise(() => {});
+`);
+    // processTable() skips zombies: in a container/PID namespace where PID 1 does not reap orphans immediately,
+    // a SIGKILL'd grandchild stays <defunct> (Z) and still answers kill(pid, 0), even though it is already dead.
+    const live = (pid: number) => processTable().some((r) => r.pid === pid && !r.zombie);
+    const results: Record<string, any> = {};
+    try {
+      for (const [sig, wantCode, withHook] of [["SIGINT", 130, false], ["SIGTERM", 143, true], ["SIGHUP", 129, false]] as const) {
+        const hookFile = withHook ? path.join(tmp, `hook-${sig}.txt`) : "";
+        const p = Bun.spawn([process.execPath, childScript], {
+          stdout: "pipe", stderr: "pipe",
+          env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...(hookFile ? { PG51_HOOK: hookFile } : {}) },
+        });
+        let out = "", err = "";
+        void (async () => { for await (const c of p.stdout) out += new TextDecoder().decode(c); })();
+        void (async () => { for await (const c of p.stderr) err += new TextDecoder().decode(c); })();
+        const pidStr = await tryUntil(`owner prints sleeper pid (${sig})`, () => /SLEEPER (\d+)/.exec(out)?.[1] ?? (p.exitCode != null ? "EXITED" : null), { ms: 10_000 });
+        const sleeperPid = pidStr && pidStr !== "EXITED" ? Number(pidStr) : 0;
+        const aliveBefore = sleeperPid > 0 && live(sleeperPid);
+        p.kill(sig);
+        const code = await p.exited;
+        const gone = sleeperPid > 0 && !!(await tryUntil(`sleeper reaped on ${sig}`, () => !live(sleeperPid), { ms: 5000, step: 50 }));
+        if (sleeperPid > 0 && live(sleeperPid)) { try { process.kill(sleeperPid, "SIGKILL"); } catch { /* gone */ } }
+        const hookSaw = hookFile && fs.existsSync(hookFile) ? fs.readFileSync(hookFile, "utf8") : null;
+        results[sig] = { code, wantCode, sleeperPid, aliveBefore, gone, ...(withHook ? { hookSaw } : {}), ...(err ? { err: err.trim().slice(-200) } : {}) };
+      }
+    } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ } }
+    const okAll = (["SIGINT", "SIGTERM", "SIGHUP"] as const).every((s) => results[s]?.code === results[s]?.wantCode && results[s]?.aliveBefore && results[s]?.gone)
+      && results.SIGTERM?.hookSaw === "SIGTERM:143";
+    check("PG51 ownChild reaps owned children on SIGINT (130), SIGTERM (143) and SIGHUP (129), running beforeSignalExit hooks before exit",
+      okAll, results);
+  }
+}
+
+{ // PG52 (D-175): outputKeeper.addPipe buffers stdout and stderr per pipe so interleaved mid-line chunks never weld together and split verdicts
+  const { outputKeeper } = await import("../gate/suites.ts");
+  const k = outputKeeper(1000, 500);
+  k.addPipe("stdout", "FAIL row1 ");
+  k.addPipe("stderr", "unrelated stderr warn\n");
+  k.addPipe("stdout", "expected x\n");
+  k.addPipe("stderr", "trailing no newline");
+  k.flush();
+  const lines = k.lines();
+  check("PG52 outputKeeper.addPipe keeps interleaved stdout and stderr chunks on separate lines and flushes trailing partials",
+    lines.includes("FAIL row1 expected x") && lines.includes("unrelated stderr warn") && lines.includes("trailing no newline")
+      && !lines.some((l) => l.includes("FAIL row1 unrelated")), { lines });
+}
+
+{ // PG53 (E-28): removeScratch retries transient Windows EBUSY handles and unlocks read-only dirs on POSIX
+  const { removeScratch } = await import("../gate/suites.ts");
+  const roRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pg53-ro-"));
+  const roSub = path.join(roRoot, "sub");
+  fs.mkdirSync(roSub); fs.writeFileSync(path.join(roSub, "locked.txt"), "locked");
+  let removed = false;
+  if (process.platform === "win32") {
+    const holder = Bun.spawn([process.execPath, "-e", "console.log('ready'); setTimeout(() => {}, 250)"], { cwd: roRoot, stdout: "pipe", stderr: "ignore" });
+    await holder.stdout.getReader().read();
+    removed = removeScratch(roRoot, { label: "pg53", maxRetries: 25, retryDelay: 50 });
+    await holder.exited;
+  } else {
+    fs.chmodSync(roSub, 0o555);
+    removed = removeScratch(roRoot, { label: "pg53", maxRetries: 2, retryDelay: 10 });
+  }
+  const gone = !fs.existsSync(roRoot);
+  if (!gone) { try { fs.chmodSync(roSub, 0o700); fs.rmSync(roRoot, { recursive: true, force: true }); } catch { /* best effort */ } }
+  check("PG53 removeScratch removes a read-only subdir (POSIX) or transiently busy dir (Windows)",
+    removed && gone, { removed, gone });
+}
+
+{ // PG54 (reapAtExit Chromium helper race, #541 Ubuntu shard 4): on POSIX a browser's helper grandchild outlives a plain
+  // child.kill('SIGKILL') and can write back into the profile dir after rmSync finishes. reapAtExit must kill the child's
+  // entire descendant tree and wait for every killed process to exit before removing the profile.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg54-"));
+  const profile = path.join(tmp, "profile");
+  fs.mkdirSync(profile);
+  const chromeUrl = new URL("../gate/chrome.ts", import.meta.url).href;
+  const helperFile = path.join(tmp, "helper.js");
+  const parentFile = path.join(tmp, "parent.js");
+  const probeFile = path.join(tmp, "probe.ts");
+  const readyFile = path.join(tmp, "ready.json");
+  // Helper simulates a Chromium GPU/storage subprocess that writes into `profile` 180 ms after the probe exits if still alive.
+  fs.writeFileSync(helperFile, `const fs = require("node:fs"), path = require("node:path");
+const profile = process.argv[2], ready = process.argv[3];
+fs.writeFileSync(ready + ".tmp", JSON.stringify({ helperPid: process.pid }));
+fs.renameSync(ready + ".tmp", ready);
+setTimeout(() => { try { fs.mkdirSync(profile, { recursive: true }); fs.writeFileSync(path.join(profile, "late.txt"), "recreated"); } catch {} }, 180);
+setTimeout(() => process.exit(0), 30_000);
+`);
+  fs.writeFileSync(parentFile, `const { spawn } = require("node:child_process");
+spawn(process.execPath, [process.argv[2], process.argv[3], process.argv[4]], { stdio: "ignore", windowsHide: true });
+setTimeout(() => process.exit(0), 30_000);
+`);
+  const waitUrl = new URL("../gate/wait.ts", import.meta.url).href;
+  fs.writeFileSync(probeFile, `import { spawn } from "node:child_process"; import fs from "node:fs";
+import { reapAtExit } from ${JSON.stringify(chromeUrl)};
+import { tryUntil } from ${JSON.stringify(waitUrl)};
+const child = spawn(process.execPath, [${JSON.stringify(parentFile)}, ${JSON.stringify(helperFile)}, ${JSON.stringify(profile)}, ${JSON.stringify(readyFile)}], { stdio: "ignore", windowsHide: true });
+reapAtExit(child, ${JSON.stringify(profile)});
+await tryUntil("helper writes ready file", () => fs.existsSync(${JSON.stringify(readyFile)}), { ms: 10_000, step: 20 });
+process.exit(0);
+`);
+  let helperPid = 0, profileLeft = true, helperAlive = true, exitCode = -1;
+  try {
+    const r = spawnSync(process.execPath, [probeFile], { encoding: "utf8", timeout: 30_000, windowsHide: true, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+    exitCode = r.status ?? -1;
+    try { helperPid = JSON.parse(fs.readFileSync(readyFile, "utf8")).helperPid || 0; } catch {}
+    // Give any surviving helper past its 180 ms timer to recreate the profile
+    await pause("surviving helper would recreate profile within 180 ms", 320);
+    profileLeft = fs.existsSync(profile);
+    helperAlive = helperPid > 0 && processTable().some((r) => r.pid === helperPid && !r.zombie);
+    if (helperAlive) {
+      if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(helperPid), "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 });
+      else try { process.kill(helperPid, "SIGKILL"); } catch {}
+    }
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
+  check("PG54 reapAtExit kills descendant helper processes before removing the profile so no surviving helper recreates it",
+    exitCode === 0 && helperPid > 0 && !helperAlive && !profileLeft,
+    { exitCode, helperPid, helperAlive, profileLeft });
 }
 
 done();

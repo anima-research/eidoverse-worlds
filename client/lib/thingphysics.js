@@ -6,6 +6,7 @@ import { remotes, serverNow } from './player/remotes.js';
 import { colliders, suspendCollider } from './colliders.js';
 import { pushHostHook } from './render/autohooks.js';
 import { colliderFor } from '../../shared/bodyscale.js';
+import { commandIs, keyLabel } from '../../shared/input.js';
 import { TRACK } from '../../shared/mover.js';
 const CHUNK = TRACK.cap - 0.5;
 import { replica, net, sendRequest as rawSend, identities } from './net.js';
@@ -171,6 +172,34 @@ async function track(force = false, { noTeleport = false } = {}) {
   };
   moving = go().catch(() => false).finally(() => { moving = null; lastTrack = performance.now(); });
   return moving;
+}
+/** Ask the authority to move my body (move {to}, or a teleport), as /unstuck and /respawn do, and on ok make it the
+ *  tracker's own position, so the tracker sends no second move for it. It holds the tracker for its whole duration (no
+ *  tick sends a move meanwhile). A walk for a body the authority doesn't track (a world without physics, before an
+ *  arrival) has nothing to ask: {ok: true, untracked: true}. A reply that may still land (net.js: a timeout or a dropped
+ *  socket) is checked against where the authority has the body now (look's bodies): there, it is {ok: true, late: true};
+ *  elsewhere, it didn't land ({refused: {…, didntLand: true, at}}) and the tracker takes the authority's place; with no
+ *  answer to that either, it may still land. */
+/** Where the authority has my body ([x, y, z], as its last answer said), or null before an arrival: what /unstuck's
+ *  walk is judged from. */
+export const trackedPlace = () => (arrived && trackedAt ? [...trackedAt] : null);
+export async function moveTracked(to, { teleport = false } = {}) {
+  if (!arrived && !teleport) return { ok: true, untracked: true };
+  while (moving) await moving;
+  const want = to.map(r3);
+  const ask = (async () => {
+    let r = await sendRequest('move', { to: want, ...(teleport ? { teleport: true } : {}) });
+    if (r?.refused?.mayHaveLanded) {
+      const seen = await rawSend('look', { limit: 1 });
+      const at = seen?.ok ? seen.bodies?.find((b) => b.id === net.you)?.at : null;
+      if (at && Math.hypot(at[0] - want[0], at[1] - want[1], at[2] - want[2]) < 0.05) r = { ok: true, at, late: true };
+      else if (at) { if (arrived) trackedAt = at; r = { ok: false, refused: { ...r.refused, mayHaveLanded: false, didntLand: true, at } }; }
+    }
+    if (r?.ok && arrived) { trackedAt = r.at ?? want; stuck = null; }
+    return r;
+  })();
+  moving = ask.then(() => true, () => false).finally(() => { moving = null; lastTrack = performance.now(); });
+  return ask;
 }
 let stuck = null;
 function tickTrack(now) {
@@ -475,9 +504,10 @@ export async function grab(name) {
   return r;
 }
 /** Set down what you hold: at `spot` [x, z] when given, else just in front of your feet (the authority finds the height). */
-export async function put(name, spot = null) {
+export async function put(name, spot = null, into = null) {
   const id = name || myHolds()[0]; if (!id) return say('you aren\'t holding anything');
   await track(true);
+  if (into?.to) { const r = await sendRequest('put', { id, to: into.to, ...(into.socket ? { socket: into.socket } : {}) }); return r?.ok ? r : refused('put', r, id); }
   if (Array.isArray(spot)) { const r = await sendRequest('put', { id, at: [r3(spot[0]), r3(spot[1])] }); return r?.ok ? r : refused('put', r, id); }
   const f = feet(), yaw = hooks?.myState?.()?.yaw, obj = entities.get(id), sz = obj ? sizeOf(id, obj) : null;
   const out = Math.min(1.2, Math.sqrt(Math.max(0, (REACH - 0.1) ** 2 - HAND_Y ** 2)), colliderFor(hooks?.me?.()?.userScale).r + (Array.isArray(sz) ? Math.max(sz[0], sz[2]) / 2 : 0.15) + 0.12);
@@ -706,15 +736,15 @@ async function vrLetGo(side, id) {
 }
 
 const KEYS = [
-  { code: 'KeyT', key: 'T', id: 'body:take', title: 'pick up / put down', keywords: ['grab', 'carry', 'hold', 'take', 'put'], icon: 'hand',
+  { id: 'body:take', title: 'pick up / put down', keywords: ['grab', 'carry', 'hold', 'take', 'put'], icon: 'hand',
     run: () => (myHolds().length ? put() : grab()) },
-  { code: 'KeyQ', key: 'Q', id: 'body:throw', title: 'throw what you hold / punt what\'s beside you', keywords: ['throw', 'kick', 'punt', 'toss'],
+  { id: 'body:throw', title: 'throw what you hold / punt what\'s beside you', keywords: ['throw', 'kick', 'punt', 'toss'],
     run: () => (myHolds().length ? throwHeld(hooks?.aim?.() ?? undefined) : punt()) },
 ];
-for (const { code, ...a } of KEYS) registerAction({ ...a, group: 'body' });
+for (const a of KEYS) registerAction({ ...a, key: keyLabel(a.id), group: 'body' });
 bus.on('key', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || hooks?.editing?.() || hooks?.photo?.()) return;
-  KEYS.find((k) => k.code === e.code)?.run();
+  KEYS.find((k) => commandIs(e, k.id))?.run();
 });
 
 /** The hint bar's line about my hands (localbody.js updateSeatHint): what I hold and how to let go, else what's in reach
@@ -723,9 +753,9 @@ bus.on('key', (e) => {
 export function handsHint() {
   if (!replica.active || hooks?.editing?.() || xrActive()) return null;
   const held = myHolds()[0];
-  if (held) return html`holding <b>${nameOf(held) ?? held}</b> — click a spot to set it down there · <kbd>T</kbd> at your feet · <kbd>Q</kbd> throws at the cursor · right-click for more`;
+  if (held) return html`holding <b>${nameOf(held) ?? held}</b> — click a spot to set it down there · <kbd>${keyLabel('body:take')}</kbd> at your feet · <kbd>${keyLabel('body:throw')}</kbd> throws at the cursor · right-click for more`;
   const near = nearest(inHand, grabbableIds(), prioOf);
-  return near ? html`click or <kbd>T</kbd> to pick up <b>${nameOf(near) ?? near}</b>` : null;
+  return near ? html`click or <kbd>${keyLabel('body:take')}</kbd> to pick up <b>${nameOf(near) ?? near}</b>` : null;
 }
 
 const letGoAt = (pos) => { const f = feet(); if (!pos || !f) return pos; const h = new THREE.Vector3(f[0], f[1] + HAND_Y, f[2]);

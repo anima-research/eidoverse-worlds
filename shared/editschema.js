@@ -2,19 +2,21 @@ import { LAYERS, LAYER_KEY, defaultLayer } from './layers.js';
 import * as OP from './requests.js';
 import { normalizePicture, PICTURE_LIT, PICTURE_DESCRIPTION_MAX, DESCRIPTION_HINT } from './picture.js';
 import { normalizeSound, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_MAX_RADIUS } from './sound.js';
+import { normalizeVideo, admittedSources, VIDEO_DESCRIPTION_MAX, VIDEO_DESCRIPTION_HINT, VIDEO_MAX_RADIUS } from './video.js';
 import { mediaTier, tierWords } from './mediasrc.js';
 import { graphemes } from './text.js';
 import { AXES, POSITIVE_AXES } from './axes.js';
-import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam } from './particle_effects.js';
+import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam, unchangedStoredAt } from './particle_effects.js';
 import { readOut, readLine } from './a11y.js';
 import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf, materialize, LIGHT_READS, lightReaders, lightDefault } from './protocol/componentspec.js';
+import { schemaRefusal } from './protocol/schema-check.js';
 import { componentsOf, addable, RECORDS, compRefusal, LIGHT_DEFAULTS, MESH_SHAPES, lightOf } from './components.js';
 import { draftsRead, readsDraft, isTrusted, toggleTrusted, TRUSTED, UNPROVEN_HINT } from './drafts.js';
 import { compileShader } from './shaderlang.js';
 import { INSTANCES, countInstances, describeInstances } from './instances.js';
 import { socketsIn } from './sockbody.js';
 import { grabOf, checkGrabbable, DEFAULTS as GRAB_DEFAULTS, WHO as GRAB_WHO, HOLDS as GRAB_HOLDS, HOLD_POSES as GRAB_HOLD_POSES, RELEASES as GRAB_RELEASES } from './grab.js';
-import { eulerFromQ, qFromEuler, rotOrderOf, ROT_MODES, QUAT_MODE } from './euler.js';
+import { eulerFromQ, qFromEuler, rotOrderOf, ROT_MODES, QUAT_MODE, R2D } from './euler.js';
 import { qNorm, qHeading, qFromYaw, qWithHeading, qRotate } from './rot.js';
 import { scale3, scaleWire, entScale } from './scale3.js';
 import { localOf, parentOps, childrenOf, worldPose } from './hierarchy.js';
@@ -26,7 +28,6 @@ import { isBase } from './protocol/roles.js';
 import { DESCRIPTORS, fieldOf, claimOf, CLAIMED_KEYS, editorDefault, toWire } from './descriptors.js';
 
 import { recordComponents } from './protocol/view.js';
-const R2D = 180 / Math.PI;
 export { AXES };
 /** Which channels a whole-entity motion moves: { t: Set of translate axes, r: Set of rotate axes }. */
 export function motionChannels(m) {
@@ -58,23 +59,32 @@ export function limitsOf(comp, field) {
   return out;
 }
 
-/** Typed entry → number, with Maya's relative operators. null = not a number. */
-export function parseEntry(text, current) {
+const NUMBER_RE = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const DEG_SUFFIX = /\s*(°|deg|degrees?)$/i, RAD_SUFFIX = /\s*(rad|radians?)$/i;
+/** Typed entry → number, with Maya's relative operators ("+=1", "-=0.5", "*=-1", "/=2", "+=10%"). null = not a number.
+ *  The whole entry is read: trailing text is refused, never dropped ("90abc" and "0x10" are not numbers).
+ *  An angle field (deg: true, or unit '°') is typed in degrees: "90", "90°" and "90deg" are the same, and a value may say
+ *  it is radians by name, "1.5708rad" (Blender's unit suffix), only as a whole value, not with relative math. Nothing
+ *  ever reads a unit from how big the number is. Any other field may carry its own unit ("2m" where unit is 'm'). */
+export function parseEntry(text, current, { deg = false, unit } = {}) {
   if (typeof text === 'number') return Number.isFinite(text) ? text : null;
-  const t = String(text).trim();
-  const m = /^([+\-*/])=\s*(-?\d*\.?\d+)\s*(%?)$/.exec(t);
+  let t = String(text).trim();
+  const angle = deg || unit === '°';
+  let rad = false;
+  if (angle && RAD_SUFFIX.test(t)) { rad = true; t = t.replace(RAD_SUFFIX, ''); }
+  else if (angle && DEG_SUFFIX.test(t)) t = t.replace(DEG_SUFFIX, '');
+  else if (unit && unit !== '°' && t.endsWith(unit)) t = t.slice(0, -unit.length).trimEnd();
+  const m = /^([+\-*/])=\s*(\S+?)\s*(%?)$/.exec(t);
   if (m) {
+    if (rad || !NUMBER_RE.test(m[2])) return null;
     let n = +m[2];
     if (m[3]) n = current * n / 100;
-    switch (m[1]) {
-      case '+': return current + n;
-      case '-': return current - n;
-      case '*': return current * n;
-      case '/': return n ? current / n : null;
-    }
+    const r = m[1] === '+' ? current + n : m[1] === '-' ? current - n : m[1] === '*' ? current * n : n ? current / n : NaN;
+    return Number.isFinite(r) ? r : null;
   }
-  const v = parseFloat(t);
-  return Number.isFinite(v) ? v : null;
+  if (!NUMBER_RE.test(t)) return null;
+  const v = +t;
+  return Number.isFinite(v) ? (rad ? v * R2D : v) : null;
 }
 
 function axisName(m, def, letters = AXES) {
@@ -304,7 +314,7 @@ export function inspectSchema(ent, id, live = {}) {
   const rotation = [];
   let gimbal = false;
   {
-    transform.push({ t: 'num', k: 'yaw', label: 'heading', value: round(pv.yaw ?? 0, 4), step: 5, deg: true, alias: 'rot', ...tf,
+    transform.push({ t: 'num', k: 'yaw', label: 'heading', value: round(pv.yaw ?? 0, 12), step: 5, deg: true, alias: 'rot', ...tf,
       hint: tf.hint ?? `turn about ${L.mounted ? 'its parent\'s' : 'world'} up to this heading, keeping any tilt (the Rotate channels are the full orientation)` });
     const S = scale3(entScale(ent));
     transform.push({ t: 'num', k: 'scale', label: 'scale', value: round(S[1]), def: 1, step: 0.05, dp: 2, min: 0.01, softMax: 12, ...tf,
@@ -567,10 +577,10 @@ export function inspectSchema(ent, id, live = {}) {
 
   if (c.particles && typeof c.particles === 'object') {
     const inst0 = instanceOf(c.particles) ?? {}; const inst = essentialNameOf(inst0.effect) ? { ...inst0, effect: essentialNameOf(inst0.effect) } : inst0;
-    const doc = effectFor(inst.effect, live.effects ?? (() => null)); const at = Array.isArray(inst.at) ? inst.at : [0, 0, 0];
+    const doc = effectFor(inst.effect, live.effects ?? (() => null));
     const effects = ESSENTIAL_NAMES.includes(inst.effect) ? ESSENTIAL_NAMES : [...ESSENTIAL_NAMES, inst.effect ?? '?'];
     const params = Object.entries(doc?.params ?? {}).flatMap(([name, p]) => { const v = inst.params?.[name] ?? paramShown(doc, name); const k = `param|${name}`, hint = p.help;
-      if (p.type === 'number') return [{ t: 'num', k, label: name, value: v, step: angleParam(p) ? 5 : (p.max ?? 10) - (p.min ?? 0) > 20 ? 10 : 0.05, dp: Number.isInteger(v) && (p.max ?? 0) > 20 ? 0 : 2, min: p.min, max: p.max, hint, ...(angleParam(p) ? { deg: true } : {}) }];
+      if (p.type === 'number') return [{ t: 'num', k, label: name, value: v, step: angleParam(p) ? 5 : (p.max ?? 10) - (p.min ?? 0) > 20 ? 10 : 0.05, dp: Number.isInteger(v) && (p.max ?? 0) > 20 ? 0 : 2, min: p.min, max: p.max, hint, ...(angleParam(p) ? { deg: true, ...(p.to.every((b) => /\.rotation\.velocity$/.test(String(b.path))) ? { rate: true } : {}) } : {}) }];
       if (p.type === 'area') return [{ t: 'num', k, label: name, value: Array.isArray(v) ? v[0] : v, step: 0.05, dp: 2, min: p.min, max: p.max, unit: 'm', hint: `${hint ?? ''}${Array.isArray(v) ? ' (per-axis [x, y, z] in the JSON below)' : ''}` }];
       if (p.type === 'enum') return [{ t: 'enum', k, label: name, value: v ?? p.values[0], options: p.values.map((x) => ({ v: x, label: x })), hint }];
       if (p.type === 'bool') return [{ t: 'check', k, label: name, value: v === true, hint }];
@@ -581,7 +591,6 @@ export function inspectSchema(ent, id, live = {}) {
       PA('effect', { label: 'effect', options: effects.map((v) => ({ v, label: v.startsWith('sha256:') || v.startsWith('eido:') ? `${doc?.name ?? 'stored'} (${v.slice(0, 15)}…)` : v })), hint: 'an Essential, or a stored effect document (upload {effect})' }),
       PA('playing', { label: 'playing', hint: 'off: no new particles; the living finish' }),
       PA('scale', { label: 'scale' }),
-      ...[0, 1, 2].map((i) => ({ t: 'num', k: `at|${i}`, label: `at ${'xyz'[i]}`, value: at[i], step: 0.05, dp: 2, ...limitsOf('particles', 'at'), hint: SPEC.particles.docs.at })),
       PA('part', { label: 'part', value: inst.part ?? '', placeholder: 'a node of its model (optional)', hint: 'emit from one part of its model' }),
       ...params,
       { t: 'btn', k: 'out', label: 'put it out', danger: true },
@@ -619,7 +628,7 @@ export function inspectSchema(ent, id, live = {}) {
       SO('description', { label: 'description', value: d.description ?? '', placeholder: 'what is playing, in words', hint: `${SOUND_DESCRIPTION_HINT} (≤${SOUND_DESCRIPTION_MAX})` }),
       SO('volume', { label: 'volume' }),
       SO('pitch', { label: 'pitch', hint: 'playback rate: 2 = an octave up and twice as fast' }),
-      SO('near', { label: 'full volume within', max: SOUND_MAX_RADIUS }),
+      SO('near', { label: 'full volume within', max: SOUND_MAX_RADIUS, hint: 'clamped to 95% of radius; the outer 5% fades smoothly to silence' }),
       SO('radius', { label: 'silent beyond', max: SOUND_MAX_RADIUS, hint: 'nobody further than this hears it at all' }),
       SO('spatial', { label: 'positional', hint: 'off: heard evenly everywhere inside its radius (room tone, music in a hall)' }),
       SO('loop', { label: 'loop' }),
@@ -633,6 +642,27 @@ export function inspectSchema(ent, id, live = {}) {
     if (playing) fields.push({ t: 'btn', k: 'play', label: 'restart', hint: 'back to the top, for everyone at once' });
     fields.push({ t: 'btn', k: 'silence', label: 'silence', danger: true });
     groups.push({ group: 'sound', label: 'sound', types: ['sound'], fields });
+  }
+
+  if (isBag(c.video)) {
+    const d = c.video;
+    const VI = (k, over) => rowOf('Video', k, d, over);
+    const fields = [
+      ...(live.videoState ? [{ t: 'info', label: 'on your screen', value: live.videoState }] : []),
+      VI('source', { label: 'source', value: d.source ?? '', placeholder: 'an id this server admits, like solstice', hint: 'a stream this server\'s operator admitted: its id, never a URL' }),
+      VI('description', { label: 'description', value: d.description ?? '', placeholder: 'what the screen is for, in words', hint: `${VIDEO_DESCRIPTION_HINT} (≤${VIDEO_DESCRIPTION_MAX})` }),
+      VI('width', { label: 'width' }),
+      VI('lit', { label: 'light' }),
+      VI('volume', { label: 'volume' }),
+      VI('near', { label: 'full volume within', max: VIDEO_MAX_RADIUS, hint: 'clamped to 95% of radius; the outer 5% fades smoothly to silence' }),
+      VI('radius', { label: 'silent beyond', max: VIDEO_MAX_RADIUS, hint: 'nobody further than this hears it at all' }),
+      VI('spatial', { label: 'positional', hint: 'off: heard evenly everywhere inside its radius' }),
+      ...(live.mutedForMe !== undefined ? [{ t: 'check', k: 'mute', label: 'mute for me', value: !!live.mutedForMe, client: true, hint: 'only you stop hearing it; nobody else is affected, and nothing is recorded' }] : []),
+    ];
+    const n = normalizeVideo(d, { clip: true });
+    if (!n.ok) fields.unshift({ t: 'info', label: '', value: `⚠ not shown: ${n.why}` });
+    fields.push({ t: 'btn', k: 'off', label: 'take down', danger: true });
+    groups.push({ group: 'video', label: 'video', types: ['video'], fields });
   }
 
   if (isBag(c.story)) {
@@ -700,7 +730,7 @@ const NOT_OFFERED = new Set();
 export const ADD_WORDS = Object.freeze({
   Sockets: ['seat', 'chair', 'sit', 'bench', 'stool', 'saddle', 'swing'], Reactions: ['button', 'switch', 'lever', 'trigger', 'press'],
   Text: ['sign', 'label', 'words', 'caption', 'write'], Picture: ['image', 'poster', 'photo', 'painting', 'decal'],
-  Sound: ['music', 'audio', 'speaker', 'song'], Openable: ['door', 'gate', 'lid', 'hatch'], Grabbable: ['pick up', 'carry', 'hold', 'item', 'pickup'],
+  Sound: ['music', 'audio', 'speaker', 'song'], Video: ['screen', 'stream', 'projector', 'movie', 'tv', 'livestream'], Openable: ['door', 'gate', 'lid', 'hatch'], Grabbable: ['pick up', 'carry', 'hold', 'item', 'pickup'],
   Light: ['lamp', 'bulb', 'torch', 'glow'], LookAt: ['face', 'turn to', 'track', 'follow', 'watch'], Collider: ['solid', 'collide', 'walk on'],
   Particles: ['fire', 'smoke', 'sparks', 'fx', 'effect'], Spin: ['rotate', 'turn'], Oscillate: ['float', 'hover', 'bob', 'back and forth', 'piston', 'sine'], Story: ['description', 'info', 'plaque'],
   Lock: ['pin', 'nail down', 'freeze'], Pivot: ['hinge', 'origin'],
@@ -771,6 +801,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
       case 'Particles': sec.fields = claims('Particles', 'particles', (f) => f.k !== 'out'); sec.removable = true; break;
       case 'Picture': sec.fields = claims('Picture', 'picture', (f) => f.k !== 'down'); sec.removable = true; break;
       case 'Sound': sec.fields = claims('Sound', 'sound', (f) => f.k !== 'silence'); sec.removable = true; break;
+      case 'Video': sec.fields = claims('Video', 'video', (f) => f.k !== 'off'); sec.removable = true; break;
       case 'LookAt': { const pre = inst.key === 'look-at' ? '' : `${inst.key.slice(8)}|`;
         sec.fields = claims('LookAt', 'look-at', (f) => f.t !== 'json' ? (pre ? f.k.startsWith(pre) : !f.k.includes('|')) : f.k === `json|${inst.key}`); sec.removable = true;
         if (pre) sec.title = `LookAt · ${partLabel(inst.key.slice(8), live.parts)}`; break; }
@@ -832,8 +863,9 @@ function componentSections(ent, groups, live = {}, id = '?') {
     .map((a) => {
       const plan = a.unmet ? planNeeds(ent, id, a.name) : null;
       const needsWhy = plan?.choice && !plan.choice.options.length ? plan.choice.prompt : null;
-      const blocked = needsWhy ?? WIRE_BLOCKED[a.name]?.(have, ent) ?? null;
-      return { ...a, blocked, ...(plan?.brings ? { brings: plan.brings } : {}), ...(plan?.choice?.options.length ? { asks: plan.choice.need } : {}) };
+      const noSource = a.name === 'Video' && !admittedSources(live.videoStates).length ? 'this server admits no video sources yet: its operator lists them in VIDEO_SOURCES' : null;
+      const blocked = needsWhy ?? WIRE_BLOCKED[a.name]?.(have, ent) ?? noSource;
+      return { ...a, blocked, ...(plan?.brings ? { brings: plan.brings } : {}), ...(plan?.choice?.options.length ? { asks: plan.choice.need } : a.name === 'Video' && !noSource ? { asks: 'source' } : {}) };
     });
   for (const name of ['Model', 'Structure', 'Parent']) if (!have.has(name) && !add.some((a) => a.name === name) && WIRE_BLOCKED[name])
     add.push({ name, category: RECORDS[name].category, summary: RECORDS[name].summary, hash: RECORDS[name].hash, blocked: WIRE_BLOCKED[name](have, ent) });
@@ -916,18 +948,26 @@ export function planNeeds(ent, id, name, value) {
  *  call = one undo step on every surface). `value` is the part name for a
  *  part motion, the type name for an Annotation, or a need's choice. Returns
  *  { ops, errors, choice? } — a `choice` sends nothing and asks. */
-export function addOps(ent, id, name, value) {
+export function addOps(ent, id, name, value, live = {}) {
   ent = recordOf(ent, id);
   if (readsDraft(name)) { if (ent?.[name] != null) return { ops: [], errors: [`${id} already has ${name}`] }; return { ops: [OP.set(id, name, draftsRead().find((d) => d.name === name).blank)], errors: [] }; }
   const np = planNeeds(ent, id, name, value);
   if (np.choice) return { ops: [], errors: np.choice.options.length ? [] : [np.choice.prompt], choice: np.choice };
-  const own = addOwnOps(ent, id, name, np.ops.length ? undefined : value);
-  if (own.errors.length) return own;
+  const own = addOwnOps(ent, id, name, np.ops.length ? undefined : value, live);
+  if (own.errors.length || own.choice) return own;
   return { ops: [...np.ops, ...own.ops], errors: [], ...(np.brings ? { brings: np.brings } : {}) };
 }
-const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.parent?.offset) ? ent.parent.offset : Array.isArray(ent?.pos) ? ent.pos : [0, 0, 0]).map((v) => round(+v || 0, 4));
+const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.pos) ? ent.pos : [0, 0, 0]).map((v) => round(+v || 0, 4));
   return [p0, [p0[0], p0[1], round(p0[2] + 2, 4)]]; };
-function addOwnOps(ent, id, name, value) {
+export function mediaWrite(type, data) {
+  const why = schemaRefusal(type, data);
+  if (why) return { ok: false, why };
+  const n = type === 'picture' ? normalizePicture(data) : type === 'video' ? normalizeVideo(data) : normalizeSound(data);
+  if (!n.ok) return { ok: false, why: n.why };
+  return { ok: true, value: type === 'picture' ? n.picture : type === 'video' ? n.video : n.sound, notes: n.notes };
+}
+
+function addOwnOps(ent, id, name, value, live = {}) {
   const c = recordComponents(ent);
   const motion = { Pendulum: { type: 'pendulum', amp: 0.26 }, Spin: { type: 'spin', degPerSec: 36 }, Orbit: { type: 'orbit', radius: 1, degPerSec: 12 }, Oscillate: { type: 'oscillate', amp: 0.3, period: 4 }, Path: { type: 'path', points: pathPoints(ent), speed: 1 } };
   if (motion[name]) {
@@ -970,6 +1010,15 @@ function addOwnOps(ent, id, name, value) {
     const rx = isBag(c.reactions) ? c.reactions : {};
     return { ops: [OP.set(id, 'openable', { open: false, locked: false, angle: round(Math.PI / 2, 6), time: 1 }),
       ...(rx.open ? [] : [OP.set(id, 'reactions', { ...rx, open: { kind: 'toggle', unless: 'locked' } })])], errors: [] };
+  }
+  if (name === 'Video') {
+    if (c.video != null) return { ops: [], errors: [`${id} already has a video`] };
+    const bag = typeof value === 'string' ? { source: value.trim() } : isBag(value) ? value : null;
+    if (!bag) { const ids = admittedSources(live.videoStates);
+      if (!ids.length) return { ops: [], errors: ['this server admits no video sources yet: its operator lists them in VIDEO_SOURCES'] };
+      return { ops: [], errors: [], choice: { component: 'Video', need: 'source', prompt: 'Which stream should it show?', options: ids.map((v) => ({ v, label: v })) } }; }
+    const m = mediaWrite('video', bag); if (!m.ok) return { ops: [], errors: [m.why] };
+    return { ops: [OP.set(id, 'video', m.value)], errors: [] };
   }
   if (name === 'Annotation') { const type = String(value ?? '').trim(); if (!type) return { ops: [], errors: ['an annotation needs a type name'] }; if (c[type] != null) return { ops: [], errors: [`${id} already has ${type}`] };
     if (!type.split(':')[0].includes('/') && !registered(type.split(':')[0])) return { ops: [], errors: [type === 'physics-area' ? "'physics-area' is called physics-volume" : `'${type}' isn't a registered component: a component of your own carries a namespace, e.g. local/${type}`] };
@@ -1078,12 +1127,20 @@ export function editOps(ent, id, edits, live = {}) {
   const motions = new Map();
   const flagsComp = (type, data) => comps.set(type, data);
   const bags = new Map();
-  const bag = (type, fresh) => { if (!bags.has(type)) bags.set(type, c[type] && typeof c[type] === 'object' ? { ...c[type] } : fresh()); return bags.get(type); };
+  const bag = (type, fresh) => {
+    if (!bags.has(type)) {
+      const next = c[type] && typeof c[type] === 'object' ? { ...c[type] } : fresh();
+      for (const k of Object.keys(SPEC[type]?.dropped ?? {})) delete next[k];
+      bags.set(type, next);
+    }
+    return bags.get(type);
+  };
 
   const num = (f, v) => {
     const cur = +f.value;
-    let n = parseEntry(f.deg && typeof v === 'string' ? v : v, f.deg ? cur * R2D : cur);
-    if (n == null) { errors.push(`${f.label ?? f.k}: not a number (${JSON.stringify(v)})`); return null; }
+    let n = parseEntry(v, f.deg ? cur * R2D : cur, { deg: !!f.deg, unit: f.unit });
+    if (n == null) { errors.push(f.deg ? `${f.label ?? f.k}: ${JSON.stringify(v)} is not a number of degrees. Type 90, "90°" or "+=15". To give radians, name them: "1.5708rad".`
+      : `${f.label ?? f.k}: not a number (${JSON.stringify(v)})`); return null; }
     if (f.deg) n = n / R2D;
     return n;
   };
@@ -1127,14 +1184,14 @@ export function editOps(ent, id, edits, live = {}) {
     const dot = key.indexOf('.'); const group = key.slice(0, dot); const k = key.slice(dot + 1);
     if (group === 'remove' && k === 'sockets') { ops.push(...socks.map((x) => OP.remove(x.id))); return; }
     if (group === 'add' || group === 'remove') {
-      const r = group === 'add' ? addOps(ent, id, k, raw) : removeOps(ent, id, k, raw);
+      const r = group === 'add' ? addOps(ent, id, k, raw, live) : removeOps(ent, id, k, raw);
       errors.push(...r.errors); ops.push(...r.ops);
       if (r.choice) asks.push({ kind: 'choice', ...r.choice, key });
       if (r.confirm) asks.push({ kind: 'confirm', ...r.confirm, comp: r.confirm.key, key });
       return;
     }
     const known = f || group === 'parent' || (group === 'pivot' && ['x', 'y', 'z', 'centre', 'base', 'reset'].includes(k)) || (group === 'comp' && k) || (group === 'sockets' && (k === 'del' || k.includes('|')))
-      || ((group === 'picture' || group === 'sound') && !['upload'].includes(k)) || (group === 'light' && isBag(c.light) && !!fieldOf('Light', k));
+      || ((group === 'picture' || group === 'sound' || group === 'video') && !['upload'].includes(k)) || (group === 'light' && isBag(c.light) && !!fieldOf('Light', k));
     if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
     if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
@@ -1281,14 +1338,13 @@ export function editOps(ent, id, edits, live = {}) {
       case 'particles': {
         if (k === 'out') { comps.set('particles', null); break; }
         const next = modernize(comps.get('particles') ?? { ...c.particles });
-        if (k.startsWith('at|')) { const n = num(f, raw); if (n == null) break; next.at = [...(next.at ?? [0, 0, 0])]; next.at[+k.slice(3)] = round(n); }
-        else if (k.startsWith('param|')) { const name = k.slice(6); const v = f?.t === 'num' ? num(f, raw) : f?.t === 'check' ? bool(raw) : f?.t === 'color' ? (typeof raw === 'string' ? parseInt(raw.replace(/^#|^0x/i, ''), 16) : +raw) : String(raw ?? '').trim();
+        if (k.startsWith('param|')) { const name = k.slice(6); const v = f?.t === 'num' ? num(f, raw) : f?.t === 'check' ? bool(raw) : f?.t === 'color' ? (typeof raw === 'string' ? parseInt(raw.replace(/^#|^0x/i, ''), 16) : +raw) : String(raw ?? '').trim();
           if (v == null || v === '') { const { [name]: _, ...rest } = next.params ?? {}; if (Object.keys(rest).length) next.params = rest; else delete next.params; }
           else next.params = { ...(next.params ?? {}), [name]: f?.t === 'num' ? round(v) : v }; }
         else if (k === 'part') { const v = String(raw ?? '').trim(); if (v) next.part = v; else delete next.part; }
         else if (k === 'effect') { if (String(raw) !== next.effect && String(raw) !== essentialNameOf(next.effect)) { next.effect = String(raw); delete next.params; } }
         else if (!writeField('Particles', k, key, f, raw, next)) { errors.push(`${key}: no such field`); break; }
-        const doc = effectFor(next.effect, live.effects ?? (() => null)); const bad = doc || ESSENTIAL_NAMES.includes(next.effect) || !effectBlobName(next.effect) ? instanceProblem(next, doc) : null;
+        const doc = effectFor(next.effect, live.effects ?? (() => null)); const bad = doc || ESSENTIAL_NAMES.includes(next.effect) || !effectBlobName(next.effect) ? instanceProblem(next, doc, { allowAt: unchangedStoredAt(next, c.particles) }) : null;
         if (bad) { errors.push(`particles.${k}: ${bad}`); break; }
         comps.set('particles', next);
         break;
@@ -1316,6 +1372,16 @@ export function editOps(ent, id, edits, live = {}) {
         else if (['volume', 'radius', 'near', 'pitch'].includes(k)) { const was = { volume: 0.8, radius: 12, near: 1.5, pitch: 1 }[k];
           const n = num({ value: b[k] ?? was }, raw); if (n == null || outOfDoor('sound', k, round(n), key)) break; b[k] = round(n); }
         else if (k === 'src' || k === 'description') { const v = String(raw ?? '').trim(); if (v) b[k] = v; else if (k === 'description') delete b.description; else b[k] = v; }
+        else errors.push(`${key}: no such field`);
+        break;
+      }
+      case 'video': {
+        if (k === 'off') { bags.set('video', null); break; }
+        const b = bag('video', () => ({})); if (!b) { errors.push('video: taken down in this same edit'); break; }
+        if (writeField('Video', k, key, f, raw, b)) { /* written */ }
+        else if (['volume', 'radius', 'near', 'width'].includes(k)) { const was = { volume: 0.8, radius: 12, near: 1.5, width: 4 }[k];
+          const n = num({ value: b[k] ?? was }, raw); if (n == null || outOfDoor('video', k, round(n), key)) break; b[k] = round(n); }
+        else if (k === 'source' || k === 'description' || k === 'lit') { const v = String(raw ?? '').trim(); if (v) b[k] = v; else if (k === 'description') delete b.description; else b[k] = v; }
         else errors.push(`${key}: no such field`);
         break;
       }
@@ -1368,7 +1434,7 @@ export function editOps(ent, id, edits, live = {}) {
       case 'comp': {
         if (k === '+') { const type = String(raw ?? '').trim(); if (!type) break;
           const rec = Object.keys(RECORDS).find((n) => n.toLowerCase() === type.toLowerCase().replace(/[-_ ]/g, ''));
-          if (rec && !RECORDS[rec].world && !RECORDS[rec].readOnly) { const r = addOps(ent, id, rec); errors.push(...r.errors); ops.push(...r.ops); if (r.choice) asks.push({ kind: 'choice', ...r.choice, key: `add.${rec}` }); break; }
+          if (rec && !RECORDS[rec].world && !RECORDS[rec].readOnly) { const r = addOps(ent, id, rec, undefined, live); errors.push(...r.errors); ops.push(...r.ops); if (r.choice) asks.push({ kind: 'choice', ...r.choice, key: `add.${rec}` }); break; }
           if (!/^([a-z0-9.-]+\/)?[a-z][a-z0-9-]*$/.test(type)) { errors.push(`comp.+: '${type}' isn't a component name (lowercase a–z, 0–9 and '-'; one of your own carries a namespace, e.g. 'example.org/${type.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}'); Add Component's names are ${Object.keys(RECORDS).filter((n) => !RECORDS[n].world).join(', ')}`); break; }
           if (c[type] != null) { errors.push(`${id} already has ${type}`); break; } comps.set(type, {}); break; }
         if (raw == null || raw === '') { comps.set(k, null); break; }
@@ -1378,10 +1444,10 @@ export function editOps(ent, id, edits, live = {}) {
         if (k === 'grabbable' && data != null) { const bad = checkGrabbable(data); if (bad) { errors.push(`comp.grabbable: ${bad.reason}`); break; } }
         if (k === INSTANCES && data != null && !countInstances(data)) { errors.push(`comp.${k}: ${INSTANCES_NOTHING}`); break; }
         if ((k === SHADER_KEY || k.startsWith(`${SHADER_KEY}:`)) && data != null) { const r = compileShader(data?.code); if (!r.ok) { errors.push(`comp.${k}: its code: line ${r.error.line}, column ${r.error.col}: ${r.error.message}`); break; } }
-        if ((k === 'picture' || k === 'sound') && data != null) {
-          const n = k === 'picture' ? normalizePicture(data) : normalizeSound(data);
-          if (!n.ok) { errors.push(`${k}: ${n.why}`); break; }
-          data = k === 'picture' ? n.picture : n.sound;
+        if ((k === 'picture' || k === 'sound' || k === 'video') && data != null) {
+          const m = mediaWrite(k, data);
+          if (!m.ok) { errors.push(m.why); break; }
+          data = m.value;
         }
         comps.set(k, data);
         break;
@@ -1414,9 +1480,9 @@ export function editOps(ent, id, edits, live = {}) {
     if (type === 'light') { const why = compRefusal('light', b, ent); if (why) errors.push(`light: ${why}`); else comps.set('light', b); continue; }   // the door's resolve drops what the kind doesn't read
     if (type === 'mesh') { const why = compRefusal('mesh', b, ent); if (why) errors.push(`mesh: ${why}`); else comps.set('mesh', b); continue; }
     if (type === 'zone' || type === 'gi-volume') { comps.set(type, b); continue; }
-    const n = type === 'picture' ? normalizePicture(b) : normalizeSound(b);
-    if (!n.ok) { errors.push(`${type}: ${n.why}`); continue; }
-    comps.set(type, type === 'picture' ? n.picture : n.sound);
+    const m = mediaWrite(type, b);
+    if (!m.ok) { errors.push(m.why); continue; }
+    comps.set(type, m.value);
   }
   const pivp = Array.isArray(c.pivot?.pos) && c.pivot.pos.length === 3 ? c.pivot.pos : null;
   if (place && pivp && !posTyped) {
@@ -1435,6 +1501,19 @@ export function editOps(ent, id, edits, live = {}) {
   return { ops, errors, ...(euler ? { euler } : {}), ...(asks.length ? { asks } : {}), ...(viewOrder ? { rotOrder: viewOrder } : {}) };
 }
 
+/** The schema as it is read and typed: a degree row's (deg: true) numbers are radians inside the schema, as the wire keeps
+ *  them, and here they are degrees, with unit '°' ('°/s' for a rate; its step already is). What the inspect tool's json shows, so a value
+ *  read from it can be written back with edit unchanged. */
+export function faceSchema(schema) {
+  const face = (f) => {
+    if (!f?.deg) return f;
+    const o = { ...f, unit: f.rate ? '°/s' : '°' };
+    for (const k of ['value', 'def', 'min', 'max', 'softMin', 'softMax']) if (typeof f[k] === 'number') o[k] = +(f[k] * R2D).toFixed(9);
+    return o;
+  };
+  return { ...schema, groups: schema.groups.map((g) => ({ ...g, fields: g.fields.map(face) })) };
+}
+
 export function describeSchema(schema, { verbsHint = true } = {}) {
   const L = [];
   for (const g of schema.groups) {
@@ -1443,14 +1522,15 @@ export function describeSchema(schema, { verbsHint = true } = {}) {
     for (const f of g.fields) {
       if (f.t === 'btn' || f.t === 'list' || (f.t === 'json' && f.commit)) continue;
       if (f.t === 'info') { if (f.value) L.push(`  ${f.label ? `${f.label}: ` : ''}${f.value}`); continue; }
-      const val = f.t === 'num' || f.t === 'range' ? (f.deg ? `${Math.round(f.value * R2D)}°` : `${+(+f.value).toFixed(f.dp ?? 2)}${f.unit ? ' ' + f.unit : ''}`)
+      const deg = f.rate ? '°/s' : '°';   // a rad/s row reads in degrees per second
+      const val = f.t === 'num' || f.t === 'range' ? (f.deg ? `${+(f.value * R2D).toFixed(2)}${deg}` : `${+(+f.value).toFixed(f.dp ?? 2)}${f.unit ? ' ' + f.unit : ''}`)
         : f.t === 'color' ? '0x' + (f.value ?? 0).toString(16).padStart(6, '0')
         : f.t === 'enum' ? `${f.value}  [${f.options.map((o) => o.v).join('|')}]`
         : f.t === 'check' ? (f.value ? 'yes' : 'no')
         : f.t === 'text' ? (f.value === '' ? '—' : String(f.value).slice(0, 120))
         : f.t === 'json' ? String(f.value).replace(/\s+/g, ' ').slice(0, 120)
         : f.t === 'ref' ? (f.value == null ? '— (none)' : String(f.value)) : String(f.value);
-      const lv = (x) => (x == null ? '' : f.deg ? `${Math.round(x * R2D)}°` : x);
+      const lv = (x) => (x == null ? '' : f.deg ? `${+(x * R2D).toFixed(2)}${deg}` : x);
       const lim = f.t === 'num' && (f.min != null || f.max != null || f.softMax != null) ? `  (${lv(f.min)}…${lv(f.max ?? f.softMax)}${f.max == null && f.softMax != null ? ' soft' : ''})` : '';
       const ro = f.disabled ? '  [read-only: ' + (f.hint ?? '') + ']' : f.driven ? `  [rest pose — driven by ${f.driven}]` : '';
       L.push(`  ${g.group}.${f.k} = ${val}${lim}${ro}`);

@@ -75,7 +75,7 @@ check("(the point between them lands in both bodies)", !!annCls && !!calCls);
   const ag = reacher([0.1, 0, 0]);
   ag.reachRefusals.push(refusal("a-cal", calCls, 1000));
   const r = await ag.reach("rightHand", { p: between });
-  check("a refusal the second body said a moment ago stands for a reach again", r.ok === false && /Cal's consent refused it/.test(r.text) && /That refusal was logged/.test(r.text), r.text);
+  check("a refusal the second body said a moment ago stands for a reach again, with no invitation to try again (12-13: agents reached 11 times)", r.ok === false && /Cal's consent refused it/.test(r.text) && /That refusal was logged/.test(r.text) && !/try again/i.test(r.text), r.text);
   // ...and, since the hand may have shown while that was checked, it doesn't open with "not shown to anyone" (G2-055)
   check("...and says the reach may have appeared, not that it was shown to no one", /may have appeared briefly/.test(r.text) && !/not shown to anyone/.test(r.text), r.text);
 }
@@ -163,6 +163,57 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   const held = !!edge && ag.reaching.reachHolders({ p: edge }).some((h: any) => h.name === "Ann");
   check("a slightly non-unit q is normalised before a world point is held to its body, as the relay does (bot #392 25)",
     !!edge && held === !!pointClass([0, 0, 0], local(qNorm(q)!, edge)), JSON.stringify({ edge, held }));
+}
+
+{
+  // #14 S4: fresh refusal matches (target, limb) regardless of client-side class drift; body-revoked for touch
+  // drops intimate reaches too; named cooldown compares canonical point names without shadowing another point
+  const ag = reacher([2, 0, 0]);
+  setTimeout(() => ag.reachRefusals.push({ to: "a-ann", cls: "intimate", why: "their table says no", limb: "rightHand", point: "custom_wing", ts: Date.now() }), 40);
+  const rFresh = await ag.reach("rightHand", { who: "Ann", point: "custom_wing" });
+  check("#14 S4 fresh refusal with server class intimate is caught even when local body isn't loaded (S4b)",
+    fresh(rFresh, "Ann") && !ag.reaches.has("rightHand"), rFresh.text);
+
+  const agRev = reacher([2, 0, 0]);
+  agRev.reaches.set("rightHand", { t: { who: "Cal", point: "chest_front" } });
+  agRev.bodyInbox([{ type: "body-revoked", by: "a-cal", class: "touch" }]);
+  check("#14 S4 body-revoked for touch withdraws intimate reach too (shared touch gate, S4d)",
+    !agRev.reaches.has("rightHand"), JSON.stringify([...agRev.reaches.keys()]));
+
+  const agCool = reacher([2, 0, 0]);
+  agCool.reachRefusals.push({ to: "a-ann", cls: "intimate", why: "prior chest refusal", limb: "rightHand", point: "chest_front", ts: Date.now() - 1000 });
+  const rHip = await agCool.reach("rightHand", { who: "Ann", point: "hip_l" });
+  check("#14 S4 prior chest_front refusal does not shadow an allowed reach to hip_l (different point, same class)",
+    rHip.ok !== false && agCool.reaches.has("rightHand"), rHip.text);
+
+  const agAlias = reacher([2, 0, 0]);
+  agAlias.reachRefusals.push({ to: "a-ann", cls: "touch", why: "prior shoulder refusal", limb: "rightHand", point: "shoulder_l", ts: Date.now() - 1000 });
+  const rAlias = await agAlias.reach("rightHand", { who: "Ann", point: "left shoulder" });
+  check("#14 S4 cached refusal matches canonical point across wire alias (left shoulder == shoulder_l)",
+    rAlias.ok === false && /Ann's consent refused it/.test(rAlias.text) && !agAlias.reaches.has("rightHand"), rAlias.text);
+
+  // R5 S3: cached refusal on `neck_back` must NOT shadow a reach to declared custom `nape` (without targetSpecs both
+  // canonicalize to `neck_back` and falsely refuse — pins targetSpecs wiring at agent-reach.ts:237)
+  const agSpec = reacher([2, 0, 0]);
+  agSpec.reaching.reachBodySync = () => ({ contactSpecs: { nape: { offset: [0, 1.5, -0.1], tier: "social", declared: true }, neck_back: { bone: "neck", tier: "familiar" } } });
+  agSpec.reachRefusals.push({ to: "a-ann", cls: "touch", why: "prior neck_back refusal", limb: "rightHand", point: "neck_back", ts: Date.now() - 1000 });
+  const rNape = await agSpec.reach("rightHand", { who: "Ann", point: "nape" });
+  check("#14 R5 S3 targetSpecs keeps declared nape distinct from cached neck_back refusal (kills S4-noSpecs)",
+    rNape.ok !== false && agSpec.reaches.has("rightHand"), rNape.text);
+
+  // #14 Slice 2: fresh `near` refusal caught + withdrawn, cached `near` cooldown catches same/closer distance without blocking a cup further away
+  const agNear = reacher([5, 0, 0]);
+  setTimeout(() => agNear.reachRefusals.push({ to: "a-ann", cls: "near", why: "that's too close to a-ann", limb: "rightHand", ts: Date.now() }), 40);
+  const rNearFresh = await agNear.reach("rightHand", { p: [0.45, 1.0, 0] });
+  const withdrawnFresh = !agNear.reaches.has("rightHand");
+  const rNearCool = await agNear.reach("rightHand", { p: [0.40, 1.0, 0] });
+  const withdrawnCool = !agNear.reaches.has("rightHand");
+  const rNearFar = await agNear.reach("rightHand", { p: [1.20, 1.0, 0] });
+  check("#14 Slice 2 fresh near refusal caught & withdrawn, cached cooldown catches closer repeat, does not block cup at 1.2 m",
+    rNearFresh.ok === false && /that's too close to Ann/.test(rNearFresh.text) && withdrawnFresh
+    && rNearCool.ok === false && /logged/.test(rNearCool.text) && withdrawnCool
+    && rNearFar.ok !== false && agNear.reaches.has("rightHand"),
+    JSON.stringify({ fresh: rNearFresh.text, cool: rNearCool.text, far: rNearFar.text, withdrawnFresh, withdrawnCool }));
 }
 
 {

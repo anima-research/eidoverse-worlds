@@ -66,7 +66,7 @@ const put = (name: string, bytes: Uint8Array | string, at = 1_700_000_000_000) =
 
 // ---- 1. the file's stature ---------------------------------------------------
 console.log("the file's stature (server/vrmheight.ts)");
-const { vrmHeightFor } = await import("../../server/vrmheight.ts");
+const { vrmHeightFor, avatarProfileFor } = await import("../../server/vrmheight.ts");
 // stature for a target height: the head joint sits 1.37 m up, times the armature's scale
 const sized = (m: number) => body(V1, { scale: (m - 0.13) / 1.37 });
 const notGlb = body(V1);
@@ -76,13 +76,235 @@ const cases: [string, Uint8Array][] = [
   ["headless", body(null)], ["nothing", body(null)], ["giant", body(V1, { headY: 9 })], ["notglb", notGlb],
   ["small", sized(0.55)], ["tiny", sized(0.45)], ["tall", sized(3.95)], ["toolong", sized(4.05)],
   ["my body", body(null)],
+  ["holey1", body({ VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { ...V1.VRMC_vrm.humanoid.humanBones, leftEye: null } } } })],
+  ["holey0", body({ VRM: { humanoid: { humanBones: [V0.VRM.humanoid.humanBones[0], null, V0.VRM.humanoid.humanBones[1]] } } })],
 ];
 for (const [name, bytes] of cases) put(name, bytes);
 const files = Object.fromEntries(cases.map(([n]) => [n, join(vdir, `${n}.vrm`)]));
 check("a VRM 1.0 body reads its head joint plus 0.13 m, not its mesh's 2.2 m box", near(vrmHeightFor(files.plain, "1"), 1.5), vrmHeightFor(files.plain, "1"));
 check("a VRM 0.x body reads the same", near(vrmHeightFor(files.worn, "1"), 1.5), vrmHeightFor(files.worn, "1"));
+check("a humanoid map with a null entry (VRM 1.0 or 0.x) still reads its stature: the entry is skipped, not a throw",
+  near(vrmHeightFor(files.holey1, "1"), 1.5) && near(vrmHeightFor(files.holey0, "1"), 1.5), [vrmHeightFor(files.holey1, "1"), vrmHeightFor(files.holey0, "1")]);
 check("a scale on the armature scales the stature", near(vrmHeightFor(files.scaled, "1"), 1.37 * 1.651 + 0.13), vrmHeightFor(files.scaled, "1"));
 check("a file with no humanoid head has none", vrmHeightFor(files.headless, "1") === null);
+{
+  const cJson: any = {
+    asset: { version: "2.0", extras: { eidoverse: { contacts: {
+      wing_l: { offset: [0.3, 1.0, 0], tier: "social", tags: ["wing"] },
+      beak: { offset: [0, 1.4, 0.2], tags: ["face"] },
+    } } } },
+    nodes: [{ name: "Crow" }],
+  };
+  const cf = put("crow-contacts", glb(cJson));
+  const c1 = avatarProfileFor(cf, "1").contacts;
+  cJson.asset.extras.eidoverse.contacts.wing_l.tier = "intimate";
+  put("crow-contacts", glb(cJson));
+  const c2 = avatarProfileFor(cf, "2").contacts;
+  check("#14 avatarProfileFor reads declared contacts from disk GLB and refreshes on version bump",
+    c1?.wing_l?.tier === "social" && c2?.wing_l?.tier === "intimate" && !c1?.hand_l,
+    { c1: c1 && Object.keys(c1), c2Tier: c2?.wing_l?.tier });
+  // R7 MUST + NIT: corrupt GLB fails closed to literal full body clamp [-2.5,-0.5,-2.5]..[2.5,3.5,2.5] rather than null
+  const { MAX_GLTF_NODES } = await import("../../shared/rig.js");
+  const isFailClosed = (prof: any) =>
+    prof?.bounds?.humanoid === false
+    && Array.isArray(prof?.bounds?.receivers) && prof.bounds.receivers.length === 0
+    && JSON.stringify(prof?.bounds?.meshBox?.min) === JSON.stringify([-2.5, -0.5, -2.5])
+    && JSON.stringify(prof?.bounds?.meshBox?.max) === JSON.stringify([2.5, 3.5, 2.5])
+    && Object.keys(prof?.contacts ?? {}).length === 0;
+  const badProf = avatarProfileFor(files.notglb, "1");
+  check("#14 R7/R8 corrupt GLB fails closed to literal [-2.5,-0.5,-2.5]..[2.5,3.5,2.5] clamp (never failing open to null)",
+    isFailClosed(badProf), badProf);
+
+  // R8 MUST 1: 8000-node chain scales linearly vs 1000-node chain (<= 16x; quadratic is 20-64x) and > MAX_GLTF_NODES fails closed
+  const mkChainJson = (n: number) => {
+    const nodes: any[] = [];
+    for (let i = 0; i < n; i++) {
+      nodes.push({
+        name: i === n - 1 ? "TailTip" : `j${i}`,
+        translation: i === 0 ? [0, 1.0, 0] : [0, 0, -0.0002],
+        ...(i < n - 1 ? { children: [i + 1] } : {}),
+      });
+    }
+    return {
+      scene: 0, scenes: [{ nodes: [0] }], nodes,
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+      asset: { version: "2.0", extras: { eidoverse: { contacts: { tail_tip: { node: "TailTip", offset: [0, 0, 0], tier: "intimate" } } } } },
+    };
+  };
+  const fChainSmall = put("chain-1000", glb(mkChainJson(1000)));
+  const fChainOk = put("chain-8000", glb(mkChainJson(8000)));
+  const fChainOver = put("chain-over", glb(mkChainJson(MAX_GLTF_NODES + 1)));
+  avatarProfileFor(fChainSmall, "warm");
+  const tSmall0 = performance.now();
+  avatarProfileFor(fChainSmall, "timed");
+  const chainSmallMs = performance.now() - tSmall0;
+  const tChain0 = performance.now();
+  const pChainOk = avatarProfileFor(fChainOk, "timed");
+  const chainMs = performance.now() - tChain0;
+  const pChainOver = avatarProfileFor(fChainOver, "1");
+  check("#14 R8 MUST 1: 8000-node chain scales linearly vs 1000-node chain (<= 16x, < 1000 ms) and > 8192 nodes fails closed",
+    chainMs < 1000 && chainMs <= Math.max(chainSmallMs * 16, 80) && (pChainOk.bounds?.receivers?.length ?? 0) === 1 && isFailClosed(pChainOver),
+    { chainSmallMs: Number(chainSmallMs.toFixed(1)), chainMs: Number(chainMs.toFixed(1)), ratio: Number((chainMs / Math.max(chainSmallMs, 0.1)).toFixed(1)), okRecv: pChainOk.bounds?.receivers?.length });
+
+  // R9 MUST: mesh fan-out (8000 nodes referencing one 10,000-primitive mesh, with multi-primitive union) stays O(primitives + nodes)
+  const fanNodes: any[] = [];
+  for (let i = 0; i < 8000; i++) fanNodes.push({ name: `n${i}`, mesh: 0, translation: [0, i === 7999 ? 1.5 : 0.2, 0] });
+  const fanPrims = Array.from({ length: 10_000 }, (_, i) => ({ attributes: { POSITION: i === 9999 ? 1 : 0 } }));
+  const fanJson = {
+    asset: { version: "2.0" },
+    scene: 0, scenes: [{ nodes: fanNodes.map((_, i) => i) }],
+    nodes: fanNodes,
+    meshes: [{ primitives: fanPrims }],
+    accessors: [
+      { min: [-0.2, 0, -0.2], max: [0.2, 0.4, 0.2] },
+      { min: [-0.5, 0, -0.2], max: [0.2, 0.4, 0.2] },
+    ],
+  };
+  const fFan = put("mesh-fanout", glb(fanJson));
+  avatarProfileFor(fFan, "warm");
+  const tFan0 = performance.now();
+  const pFan = avatarProfileFor(fFan, "timed");
+  const fanMs = performance.now() - tFan0;
+  check("#14 R9 MUST: 8000-node x 10k-primitive mesh fan-out profiles in O(primitives + nodes) with multi-primitive transformed meshBox union",
+    fanMs < 1000 && pFan.bounds?.humanoid === false
+      && Math.abs((pFan.bounds?.meshBox?.max?.[1] ?? 0) - 1.9) < 1e-6
+      && Math.abs((pFan.bounds?.meshBox?.min?.[0] ?? 0) + 0.5) < 1e-6,
+    { fanMs: Number(fanMs.toFixed(1)), meshBox: pFan.bounds?.meshBox });
+
+  // R8 MUST 2: strict-or-closed validation fails closed on every off-spec graph / humanoid index case
+  const strictCases: [string, any][] = [
+    ["string child index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Hips", translation: [0, 1, 0], children: ["1"] }, { name: "Wing", translation: [0.9, 0.6, -0.15] }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+      asset: { version: "2.0", extras: { eidoverse: { contacts: { wing: { node: "Wing", tier: "intimate" } } } } },
+    }],
+    ["out-of-scene parent of scene root", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [
+        { name: "Hips", translation: [0, 1, 0], children: [1] },
+        { name: "Wing", translation: [0.9, 0.6, -0.15] },
+        { name: "Rogue", translation: [40, 0, 0], children: [0] },
+      ],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
+      asset: { version: "2.0", extras: { eidoverse: { contacts: { wing: { node: "Wing", tier: "intimate" } } } } },
+    }],
+    ["string VRMC_vrm humanBone index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Hips", translation: [0, 1, 0], children: [1] }, { name: "Head", translation: [0, 0.5, 0] }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 }, head: { node: "1" } } } } },
+      asset: { version: "2.0" },
+    }],
+    ["string VRM0 humanBone index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Hips", translation: [0, 1, 0], children: [1] }, { name: "Head", translation: [0, 0.5, 0] }],
+      extensions: { VRM: { humanoid: { humanBones: [{ bone: "hips", node: 0 }, { bone: "head", node: "1" }] } } },
+      asset: { version: "2.0" },
+    }],
+    ["multi-parent node", {
+      scene: 0, scenes: [{ nodes: [0, 1] }],
+      nodes: [{ name: "A", children: [2] }, { name: "B", children: [2] }, { name: "C" }],
+      asset: { version: "2.0" },
+    }],
+    ["cycle", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Root" }, { name: "A", children: [2] }, { name: "B", children: [1] }],
+      asset: { version: "2.0" },
+    }],
+    ["non-array children {}", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "A", children: {} }],
+      asset: { version: "2.0" },
+    }],
+    ["string mesh index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Body", mesh: "0" }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      accessors: [{ min: [-0.5, 0, -0.5], max: [0.5, 1.5, 0.5] }],
+      asset: { version: "2.0" },
+    }],
+    ["out-of-range mesh index", {
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ name: "Body", mesh: 99 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      asset: { version: "2.0" },
+    }],
+    ["string scene index", {
+      scene: "0", scenes: [{ nodes: [0] }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["out-of-range scene index", {
+      scene: 5, scenes: [{ nodes: [0] }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["non-array scene.nodes", {
+      scene: 0, scenes: [{ nodes: {} }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["string scene root index", {
+      scene: 0, scenes: [{ nodes: ["0"] }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["duplicate scene root", {
+      scene: 0, scenes: [{ nodes: [0, 0] }], nodes: [{ name: "A" }], asset: { version: "2.0" },
+    }],
+    ["non-object node entry", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [null], asset: { version: "2.0" },
+    }],
+    ["wrong VRMC_vrm humanBones shape", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips" }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: [] } } }, asset: { version: "2.0" },
+    }],
+    ["out-of-range VRMC_vrm humanBone index", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips" }],
+      extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 99 } } } } }, asset: { version: "2.0" },
+    }],
+    ["wrong VRM0 humanBones shape", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips" }],
+      extensions: { VRM: { humanoid: { humanBones: {} } } }, asset: { version: "2.0" },
+    }],
+    ["out-of-range VRM0 humanBone index", {
+      scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips" }],
+      extensions: { VRM: { humanoid: { humanBones: [{ bone: "hips", node: 99 }] } } }, asset: { version: "2.0" },
+    }],
+  ];
+  for (const [label, json] of strictCases) {
+    const f = put(`strict-${label.replace(/[^a-z0-9]+/gi, "-")}`, glb(json));
+    const p = avatarProfileFor(f, "1");
+    check(`#14 R8/R9 strict-or-closed: ${label} fails closed to full body clamp`, isFailClosed(p), p);
+  }
+  // R7 NIT: MCPL physics __vrm0 uses isVrm0(g) (dual VRMC_vrm + VRM asset is VRM1, not VRM0)
+  const { ReachBody } = await import("../../mcpl/physics.ts");
+  const dualJson = {
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { nose_fwd: { bone: "head", offset: [0, 0, 0.3], tier: "social" } } } } },
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "Hips", translation: [0, 1.0, 0], children: [1] },
+      { name: "Head", translation: [0, 0.5, 0] },
+    ],
+    extensions: {
+      VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 }, head: { node: 1 } } } },
+      VRM: { humanoid: { humanBones: [{ bone: "hips", node: 0 }, { bone: "head", node: 1 }] } },
+    },
+  };
+  const badRbJson = {
+    asset: { version: "2.0", extras: { eidoverse: { contacts: { wing: { node: "Wing", tier: "intimate" } } } } },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [{ name: "Hips", translation: [0, 1.0, 0], children: ["1"] }, { name: "Wing", translation: [0.9, 0.5, 0] }],
+    extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { hips: { node: 0 } } } } },
+  };
+  const dualSrv = Bun.serve({
+    port: 0,
+    fetch: (req) => new Response(glb(req.url.includes("bad.vrm") ? badRbJson : dualJson)),
+  });
+  try {
+    const rb = await ReachBody.create(`http://127.0.0.1:${dualSrv.port}`, "eidoverse/assets/vrms/dual.vrm?v=1");
+    const tgt = rb?.contact("nose_fwd", 0);
+    check("#14 R7 NIT MCPL ReachBody __vrm0 uses isVrm0(g) (dual VRMC_vrm+VRM stays +Z VRM1)",
+      !!rb && !!tgt && tgt.pos[2] > 0.25,
+      { pos: tgt?.pos });
+    const badRb = await ReachBody.create(`http://127.0.0.1:${dualSrv.port}`, "eidoverse/assets/vrms/bad.vrm?v=1");
+    check("#14 R9 SHOULD MCPL ReachBody strict mode fails closed on off-spec glTF",
+      !!badRb && isFailClosed({ bounds: badRb.bounds, contacts: badRb.contactSpecs }),
+      { bounds: badRb?.bounds, contacts: badRb?.contactSpecs });
+  } finally { dualSrv.stop(true); }
+}
 check("a head joint far out of range has none", vrmHeightFor(files.giant, "1") === null, vrmHeightFor(files.giant, "1"));
 check("the range is 0.5 to 4 m: 0.55 and 3.95 are kept, 0.45 and 4.05 have none",
   near(vrmHeightFor(files.small, "1"), 0.55) && near(vrmHeightFor(files.tall, "1"), 3.95)
@@ -302,8 +524,30 @@ console.log("the door's bodyHeightFor through /library (server/routes.ts route)"
       extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { head: { node: 99 } } } } } }));
     const noheadRig = await rigBonesFor(base, `${V}/nohead.vrm?v=1`), noheadH = await bodyHeightFor(base, `${V}/nohead.vrm?v=1`);
     check("a stature that can't be read doesn't lose the rig", noheadRig?.bones.includes("Wing") === true && noheadH === null, { noheadRig, noheadH });
-    // the file is replaced between the header read and the JSON read: that reading is tried again later
-    for (const [label, during] of [["a short second answer", body(V1).subarray(0, 30)],
+    // truncated file (same declared JSON length, short body): stable refusal kept for this version with a truthful reason
+    {
+      const short = body(V1).subarray(0, 30);
+      let hits = 0, truncated = true;
+      const srvT = Bun.serve({ port: 0, fetch: (req) => {
+        hits++;
+        const end = +(/bytes=0-(\d+)/.exec(req.headers.get("range") ?? "")?.[1] ?? -1);
+        const src = truncated ? short : body(V1);
+        return new Response(src.subarray(0, Math.min(src.length, end + 1)), { status: 206 });
+      } });
+      try {
+        const at = `http://localhost:${srvT.port}`, p = `${V}/trunc.vrm?v=1`;
+        const err1 = await bodyHeightFor(at, p).then(() => "", (e: Error) => e.message);
+        const hitsAfter1 = hits;
+        truncated = false;
+        const err2 = await bodyHeightFor(at, p).then(() => "", (e: Error) => e.message);
+        const rig2 = await rigBonesFor(at, p);
+        check("a stably truncated file under the same header length is kept as a refusal with a truthful reason",
+          err1 === "the file is shorter than its own header says" && err2 === err1 && rig2 === null && hitsAfter1 === 2 && hits === 2,
+          { err1, err2, rig2, hitsAfter1, hits });
+      } finally { srvT.stop(true); }
+    }
+    // the file is replaced between the header read and the JSON read (header length differs): dropped and retried
+    for (const [label, during] of [["a second answer whose header declares a different JSON length", glb({ asset: { version: "2.0" }, nodes: [{ name: "Replaced" }] })],
       ["a second answer whose header claims more than the cap", readFileSync(join(vdir, "padded.vrm")).subarray(0, body(V1).length)]] as const) {
       let swapping = true;
       const swap = Bun.serve({ port: 0, fetch: (req) => {
@@ -312,13 +556,103 @@ console.log("the door's bodyHeightFor through /library (server/routes.ts route)"
       } });
       try {
         const at = `http://localhost:${swap.port}`, p = `${V}/swap.vrm?v=1`;
-        const first = await bodyHeightFor(at, p).catch(() => null);
+        const err = await bodyHeightFor(at, p).then(() => "", (e: Error) => e.message);
         swapping = false;
         const later = await bodyHeightFor(at, p);
-        check(`${label} isn't kept as the file's reading`, first === null && near(later, 1.5), { first, later });
+        check(`${label} reports a mid-read change and is retried`, err === "the model changed while it was read" && near(later, 1.5), { err, later });
       } finally { swap.stop(true); }
     }
   } finally { globalThis.fetch = realFetch; srv.stop(true); }
+}
+
+// ---- 5. #330 Box 1: readings map LRU cap, path/glb invalidation, fresh ?v= on avatar-updated ----
+{
+  const RB: any = await import("../../mcpl/rigbones.ts");
+  const { WorldAgent } = await import("../../mcpl/agent.ts");
+  // 5a. LRU cap bounds process-global readings across re-exports
+  {
+    let hits = 0;
+    const srvL = Bun.serve({ port: 0, fetch: () => { hits++; return new Response(body(V1)); } });
+    try {
+      const at = `http://localhost:${srvL.port}`;
+      const cap = typeof RB.READINGS_CAP === "number" ? RB.READINGS_CAP : 64;
+      for (let i = 0; i <= cap; i++) await RB.bodyHeightFor(at, `eidoverse/assets/vrms/lru.vrm?v=${i}`);
+      const afterFill = hits;
+      await RB.bodyHeightFor(at, `eidoverse/assets/vrms/lru.vrm?v=${cap}`);   // newest: still cached
+      const hitsAfterHot = hits;
+      await RB.bodyHeightFor(at, `eidoverse/assets/vrms/lru.vrm?v=0`);        // oldest: evicted, must refetch
+      check("readings map is bounded (LRU evicts oldest version past READINGS_CAP while keeping newest cached) (#330)",
+        typeof RB.READINGS_CAP === "number" && afterFill === cap + 1 && hitsAfterHot === afterFill && hits === afterFill + 1,
+        { cap: RB.READINGS_CAP, afterFill, hitsAfterHot, hits });
+    } finally { srvL.stop(true); }
+  }
+  // 5b. forgetReadings matches def-repointed and .glb paths (not only basename .vrm)
+  {
+    let tall = false;
+    const srvP = Bun.serve({ port: 0, fetch: () => new Response(tall ? body(V1, { headY: 0.6 }) : body(V1)) });
+    try {
+      const at = `http://localhost:${srvP.port}`, rel = "defs/avatars/custom-rig.glb";
+      const h1 = await RB.bodyHeightFor(at, `${rel}?v=1`);
+      tall = true;
+      RB.forgetReadings(at, "repointed", rel);
+      const h2 = await RB.bodyHeightFor(at, `${rel}?v=1`);
+      check("forgetReadings invalidates def-repointed / .glb bodies by path, not only .vrm basename (#330)",
+        near(h1, 1.5) && near(h2, 1.63), { h1, h2 });
+    } finally { srvP.stop(true); }
+  }
+  // 5c. WorldAgent avatar-updated advances avatar to fresh ?v= and matches def-repointed .glb bodies
+  {
+    let tall = false, hits = 0;
+    const srvA = Bun.serve({ port: 0, fetch: () => { hits++; return new Response(tall ? body(V1, { headY: 0.6 }) : body(V1)); } });
+    try {
+      const at = `http://localhost:${srvA.port}`, rel = "defs/avatars/custom-rig.glb";
+      const ag: any = new WorldAgent({ url: `ws://localhost:${srvA.port}`, world: "test", name: "a", avatar: `${rel}?v=100` });
+      ag.water = { level: 0 };
+      await ag.measureStature();
+      const hBefore = ag.stature();
+      tall = true;
+      ag.invalidateBodyAsset("repointed", rel, 200);
+      await RB.bodyHeightFor(at, `${rel}?v=200`);
+      await pause(20);
+      const hAfter = ag.stature();
+      check("avatar-updated updates a def-repointed .glb body to the new ?v= and re-measures at the new version (#330)",
+        near(hBefore, 1.5) && ag.avatar === `${rel}?v=200` && ag.statureFor === `${rel}?v=200` && near(hAfter, 1.63) && hits === 2,
+        { hBefore, avatar: ag.avatar, statureFor: ag.statureFor, hAfter, hits });
+      ag.close();
+    } finally { srvA.stop(true); }
+  }
+  // 5d. #330 Box 3: headerAndJson caps streaming reads on BOTH Range-ignoring 200 and oversized 206 responses
+  {
+    const base = body(V1), bin = new Uint8Array(4 * 1024 * 1024);
+    const big = new Uint8Array(base.length + 8 + bin.length), dv = new DataView(big.buffer);
+    big.set(base); dv.setUint32(8, big.length, true); dv.setUint32(base.length, bin.length, true); dv.setUint32(base.length + 4, 0x004e4942, true);
+    let sent206 = 0, sent200 = 0;
+    const makeStream = (src: Uint8Array, add: (n: number) => void) => {
+      let off = 0, closed = false;
+      return new ReadableStream<Uint8Array>({
+        async pull(ctrl) {
+          if (off >= src.length || closed) { ctrl.close(); return; }
+          if (off > 0) await pause(1);
+          if (closed) { ctrl.close(); return; }
+          const chunk = src.subarray(off, Math.min(src.length, off + 16384));
+          off += chunk.length; add(chunk.length); ctrl.enqueue(chunk);
+        },
+        cancel() { closed = true; },
+      });
+    };
+    const srvBig = Bun.serve({ port: 0, fetch(req) {
+      if (new URL(req.url).pathname.includes("over206")) return new Response(makeStream(big, (n) => { sent206 += n; }), { status: 206 });
+      return new Response(makeStream(big, (n) => { sent200 += n; }), { status: 200 });
+    } });
+    try {
+      const at = `http://localhost:${srvBig.port}`;
+      const h206 = await RB.bodyHeightFor(at, "eidoverse/assets/vrms/over206.vrm?v=1");
+      const h200 = await RB.bodyHeightFor(at, "eidoverse/assets/vrms/over200.vrm?v=1");
+      check("header reader caps streamed bytes on both oversized 206 and Range-ignoring 200 responses without downloading the 4 MB BIN chunk (#330)",
+        near(h206, 1.5) && sent206 < 512_000 && near(h200, 1.5) && sent200 < 512_000,
+        { h206, sent206, h200, sent200 });
+    } finally { srvBig.stop(true); }
+  }
 }
 
 S.done();

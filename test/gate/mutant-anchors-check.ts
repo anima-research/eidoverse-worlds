@@ -15,16 +15,17 @@ const TABLES: [string, string, string][] = [
   ["test/protocol/climb-env-check.ts", "MUTANTS", "shared"], ["test/protocol/describe-particles-check.ts", "MUTANTS", ""],
   ["test/protocol/drive-check.ts", "MUTANTS", "shared"], ["test/protocol/force-check.ts", "MUTANTS", "shared"],
   ["test/protocol/grab-check.ts", "MUTANTS", "shared"], ["test/protocol/names-check.ts", "MUTANTS", ""],
-  ["test/protocol/parity-check.ts", "MUTANTS", ""], ["test/protocol/physics-volume-check.ts", "MUTANTS", "shared"],
+  ["test/protocol/parity-check.ts", "MUTANTS", ""], ["test/protocol/perceive-check.ts", "MUTANTS", ""], ["test/protocol/physics-volume-check.ts", "MUTANTS", "shared"],
   ["test/protocol/r8-check.ts", "MUTANTS", "shared"], ["test/protocol/r9-check.ts", "MUTANTS", ""],
   ["test/protocol/r10-check.ts", "MUTANTS", ""], ["test/protocol/r11-check.ts", "MUTANTS", ""],
   ["test/protocol/roles-check.ts", "MUTANTS", "shared"], ["test/protocol/scale-check.ts", "MUTANTS", ""],
   ["test/protocol/scars-check.ts", "MUTANTS", "shared"], ["test/protocol/scripts-check.ts", "MUTANTS", "shared/protocol"],
   ["test/protocol/shiplist-check.ts", "MUTANTS", ""], ["test/protocol/shove-check.ts", "MUTANTS", "shared"],
   ["test/protocol/txn-check.ts", "MUTANTS", ""], ["test/protocol/zone-water-check.ts", "MUTANTS", "shared"],
+  ["test/protocol/video-check.ts", "MUTANTS", ""], ["test/client/videos-test.mjs", "MUTANTS", ""],
   // object rows ({file, find} or {file, from}), all from the root
-  ["test/protocol/modserver-mutants.ts", "M", ""], ["test/protocol/blockers-mutants.ts", "M", ""],
-  ["test/mcpl/body-state-mutation-test.ts", "cases", ""], ["test/server/voice-wire-mutation-test.ts", "cases", ""],
+  ["test/labs/modserver-mutants.lab.ts", "M", ""], ["test/protocol/blockers-mutants-check.ts", "M", ""],
+  ["test/labs/body-state-mutation.lab.ts", "cases", ""], ["test/server/voice-wire-mutation-test.ts", "cases", ""],
 ];
 
 /** The array literal `const <name>… = [ … ];` in src, as text: brackets matched outside strings, templates and comments. */

@@ -1,3 +1,4 @@
+// gate: lane=browser
 // late-caster — a shadow map drawn late, or resized while it is not drawing, in a real headless browser on the client's
 // own renderer (forced to WebGL 2) and rig (client/lib/render/lightrig.js). three r186 destroys and recreates a shadow
 // map's depth texture at the map's first render, and a classic material's bind state (every GLB model's) kept the

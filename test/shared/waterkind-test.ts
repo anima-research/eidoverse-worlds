@@ -73,7 +73,7 @@ console.log("\nthe biggest grid, forced to the costliest kind");
   // case for the river passes: every cell is river, and no shore is near. The budget (shared/waterkind.js
   // header): the 513² maximum grid analyses in about a third of a second on a laptop; this test allows 1.2 s.
   // A per-cell neighbourhood scan of the old kind (≈1100 cells looked at per cell) is several times that (1.7 s on
-  // Cyllene with the old width scan alone). A perf row: it is judged on this thread's CPU time, which a busy host's
+  // a dev machine with the old width scan alone). A perf row: it is judged on this thread's CPU time, which a busy host's
   // other processes don't add to (its wall time went to 1 380 ms at load 50 with nothing wrong); the wall time is printed.
   const cpuMs = (u = process.threadCpuUsage?.() ?? process.cpuUsage()) => (u.user + u.system) / 1000;
   analyzeWater(() => -1, 64, { level: 0, kind: "river" }, 64);   // warm the JIT

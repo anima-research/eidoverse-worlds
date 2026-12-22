@@ -42,7 +42,8 @@ client); a page from another build isn't a supported pair.
   `request` is answered refused `rate` (never run) and anything else is
   dropped; past `MSG_RATE` over-limit messages in a second, requests are
   dropped too. The authority's
-  own rate per identity over everything it makes the log hold (requests and says: entries and bytes per window: server policy,
+  own rate per identity over everything it makes the log hold (requests and says: entries and bytes per window; a
+  refused write counts as one, though nothing is appended for it: server policy,
   `server/config.ts` ACT_RATE, SAY_RATE, RATE_WINDOW_SEC, RATE_KIB, ANON_RATE_KIB; defaults 600, 20, 10 s, 2048, 32), refused with code `rate`.
 - No message may kill the process: handler errors answer
   `{type:"error", error:"that request failed server-side — it has been logged"}`.
@@ -54,12 +55,13 @@ client); a page from another build isn't a supported pair.
 | 4002 | session takeover — same (id, surface) rejoined elsewhere |
 | 4003 | bad/missing join token, or login lacks scope |
 | 4004 | reserved name (world/system/sim/script:*, or a reserved agent name without its bearer) |
-| 4005 | a refused join, its words in the `error` sent just before the close: a malformed world name, an unusable surface name, no such world, an old-format world, a client that doesn't fold the log — final, do not retry. An old-format world and an interrupted conversion are said only to the server's operator and (an old world) its recognised owner; to anyone else they are `world-unavailable`, as a missing world (server/access.ts toldOf; §F F-3). An old-format world's `error` also carries `refused {code: "old-format", reason, doc: "docs/operator/TRANSLATING-OLD-WORLDS.md", upgrade: "operator-or-owner" (or "operator-cli": re-translated on the command line), operator: <this caller is a server operator>, may: <this caller may upgrade>, owner?: "bound" \| "name" (how the caller was recognised as its owner)}` (server/upgrade.ts). The one temporary 4005 is reason `full` (the world holds as many as `@world`'s `access {max}` admits): someone leaving makes room, so the browser shows the words and redials with backoff (`shared/redial.js`: a random wait between a floor and a doubling window — at least 5 s for a full world, at most 60 s, reset only by a join the server accepts). A `WorldAgent` (mcpl/agent.ts) kept open does the same: its `connect()` rejects with the words and it dials again on that schedule. The agent doors do not keep it open: the plain MCP door (mcpl/server.ts) exits, and the WS door (mcpl/net-server.ts) ends the session, on a first join or a `travel`, so their host connects again later |
+| 4005 | a refused join, its words in the `error` sent just before the close: a malformed world name, an unusable surface name, no such world, an old-format world, a client that doesn't fold the log — final, do not retry. An old-format world and an interrupted conversion are said only to the server's operator and (an old world) its recognised owner; to anyone else they are `world-unavailable`, as a missing world (server/access.ts toldOf; §F F-3). An old-format world's `error` also carries `refused {code: "old-format", reason, doc: "docs/operator/TRANSLATING-OLD-WORLDS.md", upgrade: "operator-or-owner" (or "operator-cli": re-translated on the command line), operator: <this caller is a server operator>, may: <this caller may upgrade>, owner?: "bound" \| "name" (how the caller was recognised as its owner)}` (server/upgrade.ts). The one temporary 4005 is reason `full` (the world holds as many as `@world`'s `access {max}` admits): someone leaving makes room, so the browser shows the words and redials with backoff (`shared/redial.js`: a random wait between a floor and a doubling window — at least 5 s for a full world, at most 60 s, reset only by a join the server accepts). A `WorldAgent` (mcpl/agent.ts) kept open does the same: its `connect()` rejects with the words and it dials again on that schedule. Its two ways in do not keep it open: the stdio MCP server (mcpl/server.ts) exits, and the MCPL server (mcpl/net-server.ts) ends the session, on a first join or a `travel`, so their host connects again later |
 | 4006 | banned (per-world or global) |
 | 4008 | aux leg without a living primary, or aux cap (4 distinct surfaces) |
 | 4009 | aux leg presented no binding to the primary's identity authority |
 | 4010 | this world isn't open to you (`@world.access`, `server/access.ts` ACCESS_CLOSE): refused at the door (close reason `no access`; the `error` sent just before says why: not admitted, or an account younger than the world admits), or removed later because your access ended or changed (close reason `access ended`; a timed grant warns five minutes before). Final: not redialled |
 | 1012 | the world's state was replaced under you (its fold cache's re-derive disagreed, server/livehost.ts): redial; the rejoin's snapshot is the corrected state |
+| 1013 | try again later (IANA WebSocket close code): sent by the MCPL door (`mcpl/net-server.ts`) on a transient refusal — dialing `?world=` while that world is upgrading or the world server is unreachable (with JSON-RPC `-32024` and `retryAfter`), or when a held home-world session reaches its hold cap (`MCPL_WAIT_MAX_MS`, default 30 min) without the world opening. While a home world is upgrading or unreachable, the door holds the MCPL session open, polls on jittered `shared/redial.js` backoff, and attaches automatically once it opens. When a non-home world closes on an attached agent, the door closes the host socket with the world's close code |
 | 4011 | world-unavailable to a spectator or renderer (no such world, or not one it may discover: the same bytes). Redialled on the usual schedule, so an observer started early joins once the world exists |
 
 Any other drop (an outage, a server restart) is redialled on the same `shared/redial.js` schedule by the browser and by a `WorldAgent`: the first wait is at most 1.2 s, and each failed dial doubles the window up to 60 s, until a join is accepted. So after a long outage an agent may wait up to a minute to reconnect once the server is back. It is the browser's schedule, and it spares a recovering server every client dialling at once.
@@ -71,8 +73,13 @@ Every message belongs to exactly one plane:
 - **Authored** — becomes a log entry, folds, replays, is public forever:
   only the `request` message (one request to the world's authority) writes here, counting the two server-side wrappers that become one (`voice-moderate` → mute/unmute, `operator-repair`); the authority also appends on its own (its settle/drive tick, scripts answering an enter or leave), broadcast the same way. The requester gets
   `reply`; every client gets the raw entries the authority appended as
-  `{type:"log", from, entries}` and folds them itself with
-  `shared/protocol/fold.js`. The stream is authoritative; clients must not
+  `{type:"log", from, entries, names?, after?, speech?}` and folds them itself with
+  `shared/protocol/fold.js`. When a world with proximity speech or `audio-volume`
+  zones withholds a `say` from a connection, zero bytes are sent live; the next
+  deliverable batch carries `after` (the last seq previously delivered to this
+  connection) so `replica.js` advances intentionally withheld gaps without losing
+  dropped-packet detection, and audible says carry `speech: {[seq]: {loudness, distance}}`.
+  The stream is authoritative; clients must not
   self-apply optimistically without reconciling against it. A request is
   the connection's, as it is when it arrives: one that left the world, closed
   or was taken over (4002) while its request waited (a model warm-up) is
@@ -92,14 +99,17 @@ Every message belongs to exactly one plane:
 
 | type | plane | who may send | shape (essentials) | notes |
 |---|---|---|---|---|
-| `join` | — | anyone admitted | `{world, id?, token?, avatar?, surface?, spectate?, declares?, renderer?, roam?, agentToken?, replica, session?, clock?, hello?}` | travel = leave A, join B on the same socket. Verified sessions: `id` ignored, login name wins. An embodied (`world` surface) join must say `replica: true` — it folds the log itself — or it is refused. `session`: the page's own id (8–64 of `A-Za-z0-9_-`), relayed as its presence `session` (§4). `clock: true`: the server's time comes just before the snapshot (`clock {t}`, §4). `roam` (with `renderer`): a roaming renderer the screenshot broker may send to any world (`renderer-travel`); `token` = `RENDERER_TOKEN` with `renderer` lets it watch any world, closed ones included. `hello {dialect, v, features}` (exactly those keys) (shared/protocol/hello.js) is checked before any world lookup (`{type: "refused", code: "update-required", need}`), and the world's `requires` against `features` only after access (`unsupported-feature`); it is required: a join without one is refused `update-required`, and every in-repo client sends `helloOf()`. A world that doesn't exist and one the joiner may not discover answer alike: `{type: "error", code: "world-unavailable", error: "No accessible world named X."}`, close 4005 (4011 to a watcher). The door's refusals: 4005 (a bad link, world-unavailable, a conversion interrupted mid-swap, a client that doesn't fold the log; 4005 "full" is transient), 4006 (moderation), 4010 (this world isn't open to you, `@world.access`), 4011 (nothing to watch yet: redial). Answers `snapshot` (§4). |
+| `join` | — | anyone admitted | `{world, id?, token?, avatar?, surface?, spectate?, declares?, renderer?, roam?, agentToken?, replica, session?, clock?, hello?}` | travel = leave A, join B on the same socket. Verified sessions: `id` ignored, login name wins. An embodied (`world` surface) join must say `replica: true` — it folds the log itself — or it is refused. `session`: the page's own id (8–64 of `A-Za-z0-9_-`), relayed as its presence `session` (§4). `clock: true`: the server's time comes just before the snapshot (`clock {t}`, §4). `roam` (with `renderer`): a roaming renderer the screenshot broker may send to any world (`renderer-travel`); `token` = `RENDERER_TOKEN` with `renderer` is required to serve screenshots, claim `capture`, roam, or watch closed worlds (fail closed when `RENDERER_TOKEN` is unset — uncredentialed `renderer` / `capture` claims are never served). `hello {dialect, v, features}` (exactly those keys) (shared/protocol/hello.js) is checked before any world lookup (`{type: "refused", code: "update-required", need}`), and the world's `requires` against `features` only after access (`unsupported-feature`); it is required: a join without one is refused `update-required`, and every in-repo client sends `helloOf()`. A world that doesn't exist and one the joiner may not discover answer alike: `{type: "error", code: "world-unavailable", error: "No accessible world named X."}`, close 4005 (4011 to a watcher). The door's refusals: 4005 (a bad link, world-unavailable, a conversion interrupted mid-swap, a client that doesn't fold the log; 4005 "full" is transient), 4006 (moderation), 4010 (this world isn't open to you, `@world.access`), 4011 (nothing to watch yet: redial). Answers `snapshot` (§4). |
+| `leave` | — | any joined leg | `{}` | deliberate departure without closing the socket (#58): runs the exact same world cleanup as disconnect, broadcasts `{type: "leave", id, reason: "left"}` if embodied, and answers `{type: "left", world}`. Idempotent when not in a world (`world: null`). |
 | `history` | read | anyone incl. spectators | `{before?, after?, limit?≤300, verbs?, reqId?}` | pages the chat newest-first; answers `history` with `{entries, oldestSeq, hasMore, floored}`. `floored` is true when a floor is in effect for the asker (`floor !== null`), so speech from before their arrival isn't readable. It is the same on every page of a walk, including pages with `hasMore: true`, so it doesn't mean the walk has ended. Arrival-only: only lines said since the earliest arrival among this identity's connections here now (server/world.ts sayFloor), unless the asker holds read-back by effective permission (the owner, or anyone currently holding `readChat` — a server operator only by a role here — granted to a whole role by the owner's Roles toggle, or to one person by a `grantRoles` holder in People, below their own role and only with permissions they hold): they page the master log. |
 | `debug` | read | anyone incl. spectators | `{limit?, kinds?}` or `{script}` or `{scripts:true}` | the flight recorder (every refusal) + script status; answers `debug`. |
 | `pose` | presence | embodied | `{pose}` | latest-wins into the world's dirty map; fanned out in stage `frame`s at ~15Hz. Bag fields incl. the C18 `xr` tracked-body contract: **docs/reference/POSE-WIRE.md**. At the source (`server/posecheck.ts`, 09-06) a non-finite / malformed core field drops the sample; a bad optional field is deleted and the rest kept (POSE-WIRE.md). |
 | `clock` | presence | any | `{t0}` | answered `{type: "clock", t0, t}`: `t` on the world's authority clock (spec/PHYSICS.md §5.1). Never logged. |
+| `pong` | presence | any | `{}` | answer to a server liveness `{type: "ping"}` probe (#530); refreshes connection liveness without passing through `gagged()`. Never logged. |
 | `state` | presence | embodied | `{s: [sample, …]}` | **reserved** (spec/PHYSICS.md §4.3): each sample `{id, by, aseq, oseq, t, p, q, v, w, sleep}`, absolute and latest-wins. Checked (`shared/presencewire.js stateSampleError`) and refused until live simulation authority exists. |
 | `typing` | presence | embodied, or bound voice leg | `{to?, state?}` | state ∈ ear/think/tool/mic/off (whitelist); `off` takes the sender's cue down at once. |
-| `caption` | presence | embodied, or bound voice leg | `{text≤500, utt?}` | live speech pacing; the finished utterance lands as one `say`. |
+| `caption` | presence | embodied, or bound voice leg | `{text≤500, utt?, state?}` | live speech pacing & in-flight agent bubbles (`state` ∈ `streaming`/`aborted`, allowlisted; default omitted for plain voice captions; `state: "streaming"` is unsettled — the next frame replaces it wholesale, keeping the door open for paced voice captions and speech-to-text revisions; the server forces `aborted` `text` empty so each listener marks only what it already saw with a trailing `"—"` and latecomers receive nothing). Gated by the same proximity and `audio-volume` law as `say`, muted-checked (`gagged()`), and rate-capped per speaker (`actorId ?? id` on the world, shared across voice legs and signed-in reconnects: `CAPTION_RATE` 10/s, burst `CAPTION_BURST` 4, with one terminal-seam grace token so immediate `aborted` after a burst lands); never logged and never sent to ordinary agent inboxes. The MCPL door owns stream lifecycle and mid-stream silence timeout (`15 s`), and client bubbles expire on their own TTL (`18 s` streaming, `5 s` aborted). The finished utterance lands as an ordinary durable `say` (no stream `utt` in the world log), replacing the live bubble. |
+| `earmuffs` | presence | embodied | `{radius: number \| null}` | listener-side narrow-only hearing cap (metres, clamped 0.5..200; `null` off). Never widens past world or `audio-volume` rules; never logged. |
 | `drag` | presence | builder+ | `{id, pos, yaw, q?, end?}` | live build feedback, relayed with `by` (the sender's name); the release is one `set transform` request, sent after a last sample with `end: true`. **A live drag is a claim** (locking design 10-11): while samples flow, `by` is editing `id`; clients show it (a tint, `editing: <name>` in the Hierarchy) and may warn before editing it; it lapses on `end` or 1.5 s of silence. Presence: never logged, never a lease. |
 | `anim` | presence | embodied | `{dur, tracks≤64KB, loop?}` | one-shot custom clip, relayed once. |
 | `puppet` | presence | embodied | `{target, pose?, anim?, ragdoll?}` | ROUTED to target, who decides; ragdoll = `true` or `{lean:[x,y,z]}`. |
@@ -108,32 +118,34 @@ Every message belongs to exactly one plane:
 | `rtc` | removed | — | — | removed 2026-10 with voice.js (§4 "retired"): the SFU signaling verbs replaced it. |
 | `attest` | presence | bound voice leg only | `{seq, digest, gen}` | per-utterance performance receipt; verified against `recentSays` (≤300s, sha256 of text, current gen) then broadcast as `performed`. |
 | `bc` | dev | anyone | `{tag}` | crash breadcrumbs, printed on disconnect. |
-| `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/snap`). |
+| `video-offer` / `video-close` | presence | embodied | `{id, sdp, req?}` / `{session}` | a WHEP offer for the screen on thing `id` (server/videosources.ts), at most one per 2 s; answered `video-answer {id, session, sdp}` or `video-error {id, why, code}`. |
+| `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/screenshot`). |
 | `shader-refused` | service | any joined leg | `{id?, what, vs, fs, budget}` | this WebGL client refused a shader over the world's budget (`@world.capacity.shaderKB`, client/lib/render/syncgate.js): one `shader` line in the flight recorder, read by `debug` and `world_debug`. The client's claim: numbers and a sanitized name, at most 32 per connection and 10 per 10 s (server/messages.ts). Never logged. |
 | `capture-capabilities` | service | embodied legs | `{capture: {version: 1, engine: "unreal", scene}}` | an opt-in native donor says it can capture (server/screenshots.ts captureCapability); anything else clears it. |
 | `world-fork` | admin | owner | `{to}` | a new world (its own genesis) whose founding request names this one, holding a copy of its current state; answers `world-forked`. The copy isn't charged to the owner's rate; a world over `FORK_MAX_MB` (default 32) is refused, and an owner makes one copy at a time. |
 | `operator-repair` | admin | server operator (`SERVER_OPERATORS`) | `{id, verb, args}` | a server operator's recorded repair of the world it is in (PROTOCOL §7a): `set`/`delete` of @world `roles:<id>`, `access`, `default-role`, `role-defs`, `unban`; answers `reply` with `operator: true`; the request's body carries `operator: true`. |
 | `world-reset` | admin | the most senior owner (its founder, unless they left ownership; `seniorOwner`) | `{name}` (must equal the world's) | archives the log beside it and re-founds the world for the same owners. |
 | `world-bans` | read | the owner, or anyone holding a moderation power here (`mute`, `kick`, `ban`, `pauseScripts`) | `{}` | answers a `mod` text summary. |
-| `world-upgrade-review` / `world-upgrade` | — | a server operator (`SERVER_OPERATORS`) or the world's owner (main's records bind the owner to this account, or name them with no account: server/ownerrecognise.ts `recogniseOwner`), by a session or an agent credential (no join needed) | `{id, world}` / `{id, world, approved: <report hash>}` | an old-format world's upgrade (docs/operator/TRANSLATING-OLD-WORLDS.md): the CLI's dry-run report `{ok, world, report, hash, owner?, warning?}`, then the backup and the CLI's translation bound to that hash `{ok, world, backup, report, rollback, people, owner?, claimed?, owned?, warning?}`. `owner {recognised: "bound" \| "name", name}`: how an owner was recognised; `claimed: true` + `owned`: an ownerless world's upgrader is now its owner; `warning`: no owner is bound to an account; `people`: everyone who holds a role, with the account bound to them (if any). Refused `{ok: false, refused: {code, reason, fix?}}`: not-old, rights (ask the server's operator or the world's owner), cli, shape (approved isn't a hash), busy, rate, stale (another hash), refused, failed (server/upgrade.ts). |
+| `world-upgrade-review` / `world-upgrade` | — | a server operator (`SERVER_OPERATORS`) or the world's owner (the first-protocol server's records bind the owner to this account, or name them with no account: server/ownerrecognise.ts `recogniseOwner`), by a session or an agent credential (no join needed) | `{id, world}` / `{id, world, approved: <report hash>}` | an old-format world's upgrade (docs/operator/TRANSLATING-OLD-WORLDS.md): the CLI's dry-run report `{ok, world, report, hash, owner?, warning?}`, then the backup and the CLI's translation bound to that hash `{ok, world, backup, report, rollback, people, owner?, claimed?, owned?, warning?}`. `owner {recognised: "bound" \| "name", name}`: how an owner was recognised; `claimed: true` + `owned`: an ownerless world's upgrader is now its owner; `warning`: no owner is bound to an account; `people`: everyone who holds a role, with the account bound to them (if any). Refused `{ok: false, refused: {code, reason, fix?}}`: not-old, rights (ask the server's operator or the world's owner), cli, shape (approved isn't a hash), busy, rate, stale (another hash), refused, failed (server/upgrade.ts). |
 | `server-ban` / `server-unban` / `server-bans` | admin | server operator (`SERVER_OPERATORS`) | `{id, days?, reason?}` | server-wide, persisted in `.bans.json`, not requests (there is no server-wide log). |
 
 ## 4. Server → client messages
 
 - `snapshot` — the join answer, flat: `{type: "snapshot", dialect, v, requires,
   world: <world id>, name: <directory name>, you, actor, gen, seq, state,
-  physics, names, holds, mine, verbs, chat: {recentChat, chatTotal}, yourSurfaces,
+  physics, names, holds, mine, verbs, chat: {recentChat, chatTotal, floored}, yourSurfaces,
   recording, avatars (roster), yourRights, restore, present[{id, avatar, pose,
   declares?, surfaces, session}], briefing}`. `world` is the world id, as in the log; the
   directory name is `name`; `you` is this connection's id and `actor` the id
   the log knows you by. `state` is the fold at `seq` (each component
   wrapped `{v}` or `{redacted: true}`, as in the digest); `physics` is the
   sim layer's snapshot (what flies, from which launch); `chat` is always
-  `recentChat: []`, since speech is arrival-only, and `chatTotal` the master
-  log's line count for an admin, else 0. `briefing` is `{motd, docs: [{title,
-  url, version}]}`: each `url` is absolute at the server's public origin when
+  `recentChat: []`, since speech is arrival-only, `chatTotal` the master
+  log's line count for an admin, else the says this reader can page back to (those since
+  their arrival), and `floored` whether an arrival floor is in effect (as on `history`). `briefing` is `{motd, consent, docs: [{title,
+  url, version}]}` (`consent`: the one-sentence join line on body consent): each `url` is absolute at the server's public origin when
   `HN_NATIVE_ORIGIN` is set to an http(s) one, and otherwise relative to the
-  sequencer's HTTP base (resolve it against that base with a trailing `/`), and
+  world server's HTTP base (resolve it against that base with a trailing `/`), and
   `version` is `sha256:` and the hex digest of the bytes `GET /agents.md`
   serves at the join, the route's ETag quoted; when the guide can't be read,
   `docs` is empty and the motd says so.
@@ -142,11 +154,23 @@ Every message belongs to exactly one plane:
   it whole with `unknown-version` (shared/protocol/replica.js `adopt`), never
   a half-view. Cost scales with the world, not its history. (`cut` was the
   old nested payload: docs/decisions/LOG-VOCABULARY.md §1.8.)
+  For a connection whose identity doesn't inspect (PROTOCOL §7, Perception and inspection), `state` and `physics` hold
+  only what it may perceive, and the proxies its body's simulation meets (each carries `hidden` or hangs under a thing
+  that does: never drawn, listed or named); `holds` names only those things, and what the connection holds itself. The
+  `holds`, `drag` and `drive` frames, and the join's `geom` follow-up, follow the same rule. `body-inbox` is the
+  `inbox` reply's projection, and `debug` tells such a connection no scripts and only its own lines.
+- `view` — `{type: "view", dialect, v, world, seq, state, physics, names, holds, mine, actor}`: a fresh cut of
+  the world for this connection alone (server/sight.ts), when something became hidden or shown or its rights changed
+  what it may inspect: at most one per connection per presence frame (66 ms), however many flips land. The client
+  adopts it as it adopts a snapshot's fold (replica.js `adopt`) and folds on from `seq + 1`; nothing else about the join
+  changes.
 - `geom` — async join follow-up: `{geom: {lib: {bbox}}}` placeholders. Sent once per join after the snapshot, even
   empty (`{}`: a world without models, or none the server could size): every size this join will get has come, and
   the arrival hold stops waiting on unsized models (client/lib/realize/models.js geomLanded).
 - `log` — `{world, from, entries, names?}`: the raw entries the authority just
-  appended, starting at seq `from`, fanned to everyone; `names` maps new
+  appended, starting at seq `from`, fanned to everyone (to a connection that doesn't inspect, filtered: ops on what it
+  isn't sent dropped, a perceived value projected, someone else's request body as `{commitment}`; `after` marks a
+  skip); `names` maps new
   identities to display names. The authored plane's only carrier. A gap, a
   redaction, a governance entry or a genesis means the client can't continue
   its snapshot and asks for a fresh one (`resync`).
@@ -170,7 +194,8 @@ Every message belongs to exactly one plane:
   normalized `[x,y,z,w]`: the full body's orientation, e.g. a swimmer's tilt) and
   `locomotion` (`{mode?, medium?, body?}`, strings ≤ 32: descriptive, never
   authority; docs/reference/UNDERWATER-PRESENCE.md); both ride `frame`, `present[].pose`
-  and `restore`.
+  and `restore`. To a connection without inspect, a pose's `seat`, `use` and `climb`, in `frame` and
+  `present[].pose`, go only when the thing they name is one it gets on the log (server/sight.ts posesSeen).
 - `clock` — `{t0, t}`: the answer to a client's `clock {t0}` (`t0` echoed, `t`
   the authority clock): a round-trip clock sample (`client/lib/serverclock.js`).
   `{t}` alone (no `t0`): the authority clock sent just before each `snapshot`
@@ -184,20 +209,52 @@ Every message belongs to exactly one plane:
   each `present` record) is opaque presence metadata: the joining page's own
   id, else a token for the leg. A reconnect of the same page keeps it, so
   clients can scope a sender's utterance counter by it. It grants nothing.
+  `leave` carries `{id, reason}` where `reason` is `"left"` (deliberate `leave`,
+  travel, or clean close 1000/1001/1005), `"timed-out"` (abnormal drop / idle
+  timeout 1006, or MCPL host loss 4001), `"replaced"` (session takeover), or
+  `"kicked"` (moderation or access removal) — identical for humans and agents
+  (`shared/presencewire.js`).
+- `ping` — `{}`: server-initiated connection liveness probe sent after half of
+  `PRESENCE_STALL_MS` (default 30 s) of silence from an embodied participant
+  (#530); clients answer `{type: "pong"}` so healthy background tabs wake on
+  `ws.onmessage` even under browser timer throttling.
+- `presence` — `{id, stalled}`: server-derived liveness transition (#530),
+  broadcast when an embodied participant stays silent past `PRESENCE_STALL_MS`
+  (`stalled: true`) and cleared (`stalled: false`) on the next valid JSON
+  inbound frame (excluding `leave`); also carried on `snapshot.present[]` as
+  `stalled: true` while stalled. Never accepted from client-authored `pose`
+  frames (`server/posecheck.ts` strips `stalled`). Clients render stalled
+  participants with the `away` mark and `"connection stalled"` label without
+  overwriting their voluntary `presence` choice. On the MCPL door↔host leg,
+  `mcpl/net-server.ts` separately reuses its transport-level WS pinger
+  (`MCPL_PING_SEC`, `MCPL_STALL_MISSES`, default 1 missed ping) to send
+  self-only `{type: "host-stalled", stalled: boolean}` to the world server
+  while the attached host stops answering WS pongs (and clears it on the next
+  pong or message); the server ORs `hostStalled` with wire `stalled` to emit
+  the same `{type: "presence", id, stalled}` and `snapshot.present[].stalled`
+  without touching voluntary `pose.presence`, so healthy mid-turn thinks stay
+  `"present"`.
+  `left` — `{world}`: confirms a client's explicit `{type: "leave"}` request.
   `surface-transition` — `{id, surface, gen, retired}`: aux-leg
   join/takeover visibility (sfu-* re-keying, TTS hold capability).
-- `error` — `{error}`: every refusal, human-readable. `mod` — `{text}`:
+- `error` — `{error, refused?}`: every refusal, human-readable; `refused`
+  (`{code, reason, fix?, class?}`), where present, is the same cause for a program. `mod` — `{text}`:
   moderation query/act summaries.
 - `history`, `debug` — request answers (echo `reqId`).
 - `anim`, `puppet`,
   `bodydrag`, `caption`, `typing`, `drag`, `performed` — presence
   relays, shapes as sent (see §3) plus attribution stamps.
-- `capture` — `{id, follow?, view?, at?, width?, height?, frame?}`: server asks a renderer leg (or an opt-in native donor, `capture-capabilities`) for a PNG; answered by `capture-result {id, dataUrl? | error?}` (server/screenshots.ts, the broker: roaming renderers, PNG validation, generations). `at` frames a placed thing instead of a body. `width` and `height` are the image size (960 × 540). `frame` is the optional framing, `{dist?, height?, pitch?}`, normalised by `shared/snapframe.js` on both ends and sent only when a field is given; absent = the fixed default framing. It is nested so that no field of the message itself, such as the image's `height`, is read as framing. Its fields:
+- `capture` — `{id, follow?, view?, at?, width?, height?, frame?}`: server asks a renderer leg (or an opt-in native donor, `capture-capabilities`) for a PNG; answered by `capture-result {id, dataUrl? | error?}` (server/screenshots.ts, the broker: roaming renderers, PNG validation, generations). `at` frames a placed thing instead of a body. `width` and `height` are the image size (960 × 540). `frame` is the optional framing, `{dist?, height?, pitch?}`, normalised by `shared/shotframe.js` on both ends and sent only when a field is given; absent = the fixed default framing. It is nested so that no field of the message itself, such as the image's `height`, is read as framing. Its fields:
   - `dist`: `third`/`selfie` only. Flat distance from the body in metres, clamped to [0.5, 30]. The camera sits behind the body for `third` and in front for `selfie`. Defaults: 3.4 for `third`, 2.6 for `selfie`.
   - `height`: `third`/`selfie` only. Camera height above the body's feet in metres, clamped to [0, 30]. Defaults: 2.1 for `third`, 1.6 for `selfie`.
   - `pitch`: `first` only. Gaze tilt in degrees, clamped to [-85, 85]; positive looks up, negative looks down. Omitted keeps the existing gaze of about −4.3° (dropped 0.6 m over 8 m).
 - `renderer-travel` — `{world}`: the broker sends an idle roaming renderer to a world no renderer serves; it re-joins there on the same socket.
 - `notice` — `{text}`: something the person should know now that isn't chat (a timed grant ending in five minutes). Shown as a toast and a chat line.
+- `speech-state` — `{proximity, near, radius, effectiveRadius, earmuffs, inRange, zone}`: debounced per-listener speech status (who can hear you now, effective radius, and active `audio-volume` zone; `zone.notice` is server-authored and present strictly when `inOut === 0`, disclosing which roles hold `readChat` access here). To a listener without inspect, a zone on a thing they don't perceive is labelled "this space" (`zone.label` and the notice). Never logged.
+- `video-answer`, `video-error`, `video-closed` — about one screen, to the connection that offered. To a connection
+  without inspect, a screen it doesn't perceive answers `video-error` with code `no-video`, exactly as an id with no
+  video does, and an open session closes (`changed`) once its screen is hidden, as one whose video came down.
+  `video-state` — `{states, admitted}`: each admitted source's last state, to everyone; it names sources, not things.
 - `world-forked`, `world-reset` — admin outcomes.
 - `avatar-updated` / `avatar-profile-updated` — library changes (VRM upload,
   profile edit), broadcast to every world.
@@ -223,8 +280,8 @@ feature is a new component.
 (archipelago-home) · `/version` + `/client-version` (build identity) ·
 `/library/*` + `/library-list` + `/library-models` (asset library:
 upstream-patched > store > eidoverse-video precedence) · `/upload` POST ·
-`/avatars` + `/animations` (rosters) · `/geom` (bbox summaries) · `/snap`
-(render-for-me via a renderer leg) · `/thumb`, `/thumb/*` (thumbnails) ·
+`/avatars` + `/animations` (rosters) · `/geom` (bbox summaries) · `/screenshot`
+(render-for-me via a renderer leg; its old name `/snap` answers too until 2027-03-01, shared/shims.js) · `/thumb`, `/thumb/*` (thumbnails) ·
 `/perflog` POST (client perf beacons) · `/agents.md` (the agent guide, its ETag
 the guide's current version, quoted, 304 to an `If-None-Match` naming it, 503
 when it can't be read) · `/shared/*`, `/node_modules/*`, `/` (client serving).

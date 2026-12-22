@@ -9,7 +9,7 @@ import { suite } from "../gate/suite.ts";
 import { SUITES } from "../gate/suites.ts";
 import { tryUntil } from "../gate/wait.ts";
 
-const { ok, na, done } = suite("run-client-settle");
+const { ok, na, done, flaky } = suite("run-client-settle");
 const root = scratch("rcsettle"), dir = path.join(root, "tests"); fs.mkdirSync(dir);
 const pids = path.join(root, "grandchildren.txt"); fs.writeFileSync(pids, "");
 // a grandchild in its own process group (beyond the runner's group kill) that inherits the test's stdout and stderr
@@ -84,7 +84,7 @@ const rc6 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run
 const out6 = rc6.stdout.toString() + rc6.stderr.toString();
 ok(/^DEAD\s+\S*g-top-typeerror-test\.ts\s+—\s+TypeError/m.test(out6) && rc6.exitCode === 1, "--import-only: a top-level uncaught TypeError is dead at import and fails the run", { code: rc6.exitCode, out: out6.slice(-400) });
 ok(/^ok\s+\S*h-red-checks-test\.ts/m.test(out6), "--import-only: …while a file that ran a check and then threw a TypeError still loaded", out6.slice(-400));
-// the full run: a bun:test file (test() blocks) runs under `bun test`, as the gate's harness/bun-test.ts runs it; `bun <file>`
+// the full run: a bun:test file (test() blocks) runs under `bun test`, as the gate's harness/bun-runner.ts runs it; `bun <file>`
 // refuses test() outside the runner, so a passing file read red (#333 backlog G4-112)
 const dir7 = path.join(root, "buntest"); fs.mkdirSync(dir7);
 fs.writeFileSync(path.join(dir7, "i-buntest-passes-test.ts"), `import { test, expect } from "bun:test";\ntest("one", () => { expect(1).toBe(1); });\n`);
@@ -148,7 +148,7 @@ ok(/^ok\s+\S*t-check-mid-line-test\.ts/m.test(out10), "--import-only: …and a c
   const got = typeof bunTestCall === "function" ? { other: bunTestCall("D:\\a\\repo", "C:\\Users\\t\\x-test.ts", path.win32), same: bunTestCall("D:\\a\\repo", "D:\\a\\repo\\test\\y-test.ts", path.win32), posix: bunTestCall("/r", "/r/test/z-test.ts", path.posix) } : null;
   ok(!!got && JSON.stringify(got) === JSON.stringify({ other: { cwd: "C:\\Users\\t", arg: "./x-test.ts" }, same: { cwd: "D:\\a\\repo", arg: "./test/y-test.ts" }, posix: { cwd: "/r", arg: "./test/z-test.ts" } }),
     "a bun:test file runs as a ./ path bun reads as a file: from the checkout, or from its own folder when it is on another drive (win32 paths)", got); }
-// --skip-suites: a row's runner file argument (bun-test.ts test/server/screenshots-test.ts) is the gate's too, so
+// --skip-suites: a row's runner file argument (bun-runner.ts test/server/screenshots-test.ts) is the gate's too, so
 // client-tools skips it rather than running its tests a second time (cold review of hep/pkg-test-infra F1)
 const argRows = SUITES.flatMap(([n, f]) => f.split(" ").slice(1).filter((a) => /\.(?:ts|mjs|js)$/.test(a)).map((a) => [n, a] as const));
 ok(argRows.length > 0, "some gate row passes its runner a test file (else this check has no subject)", argRows);
@@ -186,6 +186,28 @@ process.exit(0);
     res = { member: pp?.member ?? null, alive, inWindow };
     if (inWindow) break;
   }
+  if (res.inWindow && tries > 1) flaky("at-exit", "run-client settled before SIGINT", tries);
   ok(res.inWindow && !!res.member && !res.alive, "run-client's Ctrl+C in a file's output grace kills its group's member: the leader had exited, the member still held the pipes (POSIX)", { ...res, tries });
+}
+{ // B-109 Ruling 7: a file that fails beside others and passes on run-client's lone diagnostic re-run is reported RED-BESIDE-OTHERS and STILL exits 1
+  const fd = path.join(root, "flaky-exit"), marker = path.join(root, "flaky-once.flag"); fs.mkdirSync(fd);
+  fs.writeFileSync(path.join(fd, "flaky-once-test.ts"), `import fs from "node:fs"; const f = ${JSON.stringify(marker)}; if (!fs.existsSync(f)) { fs.writeFileSync(f, "1"); process.exit(1); } console.log("ok alone"); process.exit(0);\n`);
+  const rf = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", fd, "--jobs", "2", "--timeout", "15"],
+    { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 30_000 });
+  const outf = rf.stdout.toString() + rf.stderr.toString();
+  ok(rf.exitCode === 1 && /^RED-BESIDE-OTHERS \S*flaky-once-test\.ts: red beside others .*, 2 attempts$/m.test(outf) && /red only beside others \(pass alone\): 1/.test(outf),
+    "run-client's diagnostic lone re-run prints RED-BESIDE-OTHERS and still exits 1 (never hides a parallel failure behind exit 0)", { exitCode: rf.exitCode, out: outf.slice(-500) });
+}
+{ // A-98: exit-2 env reason picks the last matching whole line on its pipe, and stderr wins a tie over stdout
+  const ed = path.join(root, "env-last"); fs.mkdirSync(ed);
+  fs.writeFileSync(path.join(ed, "env-last-line-test.ts"), `console.log("probing chromium setup...");\nconsole.log("skip: no webgpu adapter on this host");\nprocess.exit(2);\n`);
+  fs.writeFileSync(path.join(ed, "env-stderr-tie-test.ts"), `console.error("stderr: no browser installed");\nconsole.log("stdout: chromium banner");\nprocess.exit(2);\n`);
+  const re = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", ed, "--jobs", "2", "--timeout", "15"],
+    { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
+  const oute = re.stdout.toString() + re.stderr.toString();
+  ok(re.exitCode === 0
+    && /^ENV\s+\S*env-last-line-test\.ts\s+—\s+skip: no webgpu adapter on this host$/m.test(oute)
+    && /^ENV\s+\S*env-stderr-tie-test\.ts\s+—\s+stderr: no browser installed$/m.test(oute),
+    "exit-2 env reason picks the last matching whole line on its pipe, and stderr wins a tie over stdout (A-98)", oute.slice(-500));
 }
 done();

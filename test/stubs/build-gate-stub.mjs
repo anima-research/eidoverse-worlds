@@ -3,12 +3,28 @@
 // THREE.Vector3(...))`, claimEscape(), three addEventListeners and two bus.on
 // registrations — so every one of those has to be constructible here or the
 // module throws before a single assertion runs.
-class V3 { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } set() { return this; } setFromMatrixPosition() { return this; } copy() { return this; } add() { return this; } sub() { return this; } addScaledVector() { return this; } applyQuaternion() { return this; } normalize() { return this; } length() { return 0; } distanceTo() { return 0; } clone() { return new V3(this.x, this.y, this.z); } }
-class Obj3 {
-  constructor() { this.position = new V3(); this.rotation = { y: 0, x: 0, z: 0 }; this.scale = new V3(1, 1, 1); this.quaternion = {}; this.userData = {}; this.children = []; this.visible = true; this.matrixWorld = { decompose() {}, elements: [] }; }
-  add(c) { this.children.push(c); } remove() {} traverse(f) { if (f) f(this); }
-  updateMatrixWorld() {} getWorldPosition() { return new V3(); } lookAt() {} removeFromParent() {}
+class V3 {
+  constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+  set(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; return this; }
+  setFromMatrixPosition() { return this; }
+  copy(v) { if (v) { this.x = v.x; this.y = v.y; this.z = v.z; } return this; }
+  add(v) { if (v) { this.x += v.x; this.y += v.y; this.z += v.z; } return this; }
+  sub(v) { if (v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; } return this; }
+  addScaledVector(v, s) { if (v) { this.x += v.x * s; this.y += v.y * s; this.z += v.z * s; } return this; }
+  applyQuaternion() { return this; } applyMatrix4() { return this; } transformDirection() { return this; } project() { return this; }
+  normalize() { return this; } length() { return Math.hypot(this.x, this.y, this.z); }
+  distanceTo(v) { return v ? Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z) : 0; }
+  equals(v) { return !!v && this.x === v.x && this.y === v.y && this.z === v.z; }
+  toArray() { return [this.x, this.y, this.z]; }
+  clone() { return new V3(this.x, this.y, this.z); }
 }
+class Obj3 {
+  constructor() { this.position = new V3(); this.rotation = { y: 0, x: 0, z: 0 }; this.scale = new V3(1, 1, 1); this.quaternion = { x: 0, y: 0, z: 0, w: 1, clone() { return { ...this }; }, copy(q) { Object.assign(this, q); return this; }, toArray() { return [this.x, this.y, this.z, this.w]; } }; this.userData = {}; this.children = []; this.parent = null; this.visible = true; this.matrixWorld = { decompose() {}, elements: [] }; }
+  add(c) { c.parent = this; this.children.push(c); } remove() {} traverse(f) { if (f) f(this); }
+  updateMatrixWorld() {} updateWorldMatrix() {} getWorldPosition(out = new V3()) { return out.copy(this.position); } lookAt() {} removeFromParent() {}
+}
+export let rayHits = [];
+export const setRayHits = (h) => { rayHits = h; };
 // EVERY class build.js and socketedit.js construct at import (socketedit adds its
 // own Vector3 and two Matrix4s): each has to be constructible or nothing loads.
 export const THREE = {
@@ -16,21 +32,29 @@ export const THREE = {
   Group: Obj3,
   Mesh: class extends Obj3 { constructor() { super(); this.geometry = { dispose() {} }; this.material = { dispose() {} }; } },
   Object3D: Obj3,
-  Box3: class { constructor() { this.min = new V3(); this.max = new V3(); } setFromObject() { return this; } getSize() { return new V3(); } getCenter() { return new V3(); } isEmpty() { return false; } },
+  Box3: class { constructor() { this.min = new V3(); this.max = new V3(); this._o = null; } setFromObject(o) { this._o = o; return this; } getSize() { return new V3(); } getCenter(out = new V3()) { return out.copy(this._o?.position ?? new V3()); } isEmpty() { return false; } },
   // build.js's selection outline: outline.box.setFromObject(obj) + .visible + .userData
   Box3Helper: class extends Obj3 { constructor(box) { super(); this.box = box ?? { setFromObject() {} }; this.geometry = { dispose() {} }; this.material = { dispose() {} }; } },
   Plane: class { constructor() {} setFromNormalAndCoplanarPoint() { return this; } },
-  Raycaster: class { constructor() { this.ray = { intersectPlane: () => null }; } setFromCamera() {} intersectObjects() { return []; } intersectObject() { return []; } },
-  Quaternion: class { constructor() {} setFromRotationMatrix() { return this; } setFromAxisAngle() { return this; } copy() { return this; } },
-  Matrix4: class { constructor() {} copy() { return this; } invert() { return this; } multiply() { return this; } multiplyMatrices() { return this; } makeRotationY() { return this; } decompose() {} extractRotation() { return this; } },
+  Raycaster: class { constructor() { this.ray = { intersectPlane: () => null }; } setFromCamera() {} intersectObjects() { return rayHits; } intersectObject() { return []; } },
+  Quaternion: class { constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; this.w = w; } setFromRotationMatrix() { return this; } setFromAxisAngle() { return this; } copy(q) { Object.assign(this, q); return this; } clone() { return new THREE.Quaternion(this.x, this.y, this.z, this.w); } premultiply() { return this; } multiply() { return this; } invert() { return this; } toArray() { return [this.x, this.y, this.z, this.w]; } },
+  Euler: class { setFromQuaternion() { return { x: 0, y: 0, z: 0 }; } },
+  Matrix4: class { constructor() {} identity() { return this; } copy() { return this; } invert() { return this; } multiply() { return this; } multiplyMatrices() { return this; } makeRotationY() { return this; } decompose() {} extractRotation() { return this; } },
   ConeGeometry: class { constructor() {} dispose() {} },
   OctahedronGeometry: class { constructor() {} dispose() {} },
   MeshBasicMaterial: class { constructor() {} dispose() {} },
   MathUtils: { degToRad: (d) => d * Math.PI / 180, radToDeg: (r) => r * 180 / Math.PI, clamp: (v, a, b) => Math.min(b, Math.max(a, v)) },
 };
-export const scene = { add() {}, remove() {} };
+export const scene = new Obj3();
 export const camera = { position: new V3(), quaternion: {} };
-export const canvas = { addEventListener() {}, removeEventListener() {}, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
+const canvasHandlers = new Map();
+export const canvas = {
+  addEventListener(t, f) { (canvasHandlers.get(t) ?? canvasHandlers.set(t, []).get(t)).push(f); },
+  removeEventListener() {},
+  dispatch(t, e) { for (const f of canvasHandlers.get(t) ?? []) f(e); },
+  style: {},
+  getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+};
 
 const handlers = new Map();
 export const CONFIG = {};   // base.js's CONFIG: chat/catalog/audiopanel read it (sockets merge 10-14)
@@ -53,12 +77,15 @@ export const entities = new Map();
 export const entityMeta = new Map();
 export const comps = new Map();   // the suite's driver: what bagOf answers
 export const bagOf = (id) => comps.get(id) ?? null;
-export const objectOfId = (id) => id;   // world.js: no object roots in this cone
+export const objectRoots = new Map();
+export const objectOfId = (id) => objectRoots.get(id) ?? id;   // world.js: maps parts to their object-root when set
 export const objectNameOf = (id) => String(id);
 export const drawnModelOf = () => null;
 export function* bags() { yield* comps; }
 export const metaOf = (id) => entityMeta.get(id) ?? null;
 export const editHolds = new Map();
+export const onEditHold = () => {};
+export const isEditHeld = (id) => editHolds.has(id);
 export const reindexCollider = () => {};
 export const heightAt = () => 0;
 
@@ -70,7 +97,7 @@ export const dragsOf = () => 0;   // net.js: drag poses sent per thing (edit/wri
 export const dragsSnapshot = () => new Map();   // net.js: every thing's count at once (edit/writes.js)
 
 export const myState = { pos: [0, 0, 0], yaw: 0 };
-export const mouse = { x: 0, y: 0 };
+export const mouse = new V3();
 export const setPointerClaim = () => {};
 export const setBuildingProbe = () => {};
 
@@ -110,3 +137,4 @@ export const toast = (t) => { hints.push(String(t)); };
 export const claimStatus = (id, { content = null } = {}) => { if (content != null) hints.push(String(content)); };
 export const releaseStatus = () => {};
 export { html } from '../../client/lib/ui/markup.js';
+export const foldRecord = (id) => comps.get(id) ?? null;

@@ -19,16 +19,14 @@
 // silent no-op live: request 0.35 while an incompatible stroke draws 800/800.
 
 import { plugin } from "bun";
-import { stubResolve } from "../harness/stub.ts";
 import { fileURLToPath } from "node:url";
+import { stubModule } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
-// URL.pathname yields "/D:/…" on Windows, which nothing can open —
-// fileURLToPath is the portable spelling
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
   name: "grass-stubs",
   setup(b) {
-    stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here("../stubs/grass-terrain-stub.mjs") }));
+    stubModule(b, /^(\.\.?\/)+core\.js$/, "export const scene={add(){},remove(){}}, ground={visible:true}, grid={visible:true}, axisLines={visible:true}, bus={on(){},emit(){}};");
   },
 });
 

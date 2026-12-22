@@ -3,6 +3,7 @@ import { RECORDS } from './components.js';
 import { WEATHERS, CLOUDS, hoursAt, ratedHoursAt, effectiveSky } from './forecast.js';
 import { terrainArgs, grassArgs, groundChoice, paletteDefaults } from './grounddefs.js';
 import { fieldAt, parseEntry, limitsOf } from './editschema.js';
+import { R2D } from './euler.js';
 import { TRUSTED } from './drafts.js';
 import { COMPONENTS as SPEC, materialize } from './protocol/componentspec.js';
 
@@ -64,7 +65,6 @@ export function worldOf({ components = [], stamps = {} } = {}) {
 }
 
 const realClock = (sky) => isBag(sky) && typeof sky.tz === 'string';
-const DEG = 180 / Math.PI;
 /** sky-verb args that re-author `sky` with `patch` applied (undefined in the patch deletes a key). The sky verb folds
  *  WHOLESALE, so everything standing rides along (the Weather component included), minus what the fold stamps itself
  *  (ts/seq/by, the override, a forecast's epoch/seq/by). A rated clock is re-anchored at `now` (unless the patch sets
@@ -173,7 +173,7 @@ export function worldSchema(st, live = {}) {
   ];
   for (const [k, label, min, softMax, step, def, unit] of SKY_NUMS) {
     const clocked = real && (k === 'hours' || k === 'rate');
-    const value = k === 'hours' ? round(isBag(sky) ? hoursAt(sky, now) : def, 2) : k === 'azimuth' ? (typeof s.azimuth === 'number' ? round(s.azimuth * DEG, 2) : def) : (typeof s[k] === 'number' ? s[k] : def);
+    const value = k === 'hours' ? round(isBag(sky) ? hoursAt(sky, now) : def, 2) : k === 'azimuth' ? (typeof s.azimuth === 'number' ? round(s.azimuth * R2D, 2) : def) : (typeof s[k] === 'number' ? s[k] : def);
     skyFields.push({ t: 'num', k, label, value, def, min, ...(k === 'hours' ? { max: 24 } : { softMax }), step, dp: step < 0.1 ? 2 : 1, ...(unit ? { unit } : {}),
       ...(clocked ? { disabled: true, hint: `the clock is real: the hour is ${s.tz ?? DEFAULT_TZ}'s` } : ro),
       ...(k === 'hours' && !clocked && (s.rate ?? 0) !== 0 ? { hint: ro.hint ?? 'the hour now — the day turns at the rate below; setting it re-anchors the day here' } : {}) });
@@ -288,7 +288,7 @@ export function worldEditOps(st, edits, live = {}) {
     const group = key.slice(0, key.indexOf('.')); const k = key.slice(key.indexOf('.') + 1);
     let v = raw;
     if (f.t === 'num') {
-      v = parseEntry(raw, +f.value);
+      v = parseEntry(raw, +f.value, { unit: f.unit });
       if (v == null) { errors.push(`${f.label}: not a number (${JSON.stringify(raw)})`); continue; }
       v = Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, v));
     } else if (f.t === 'enum') {
@@ -310,7 +310,7 @@ export function worldEditOps(st, edits, live = {}) {
             Object.assign(skyPatch, { tz: undefined });
           }
         }
-        else if (k === 'azimuth') skyPatch.azimuth = round(v / DEG, 6);
+        else if (k === 'azimuth') skyPatch.azimuth = round(v / R2D, 6);
         else skyPatch[k] = v;
         break;
       case 'weather': if (k === 'remove') noWeather = true; else weather = v; break;

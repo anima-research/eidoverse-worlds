@@ -1,8 +1,9 @@
 import { bus } from '../base.js';
+import { canonicalPoint } from '../../../shared/contact.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import {
   REACH_LIMBS, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, sameReach,
-  reachTargetsWho, diffReach,
+  reachTargetsWho, diffReach, classifyIncomingReach,
 } from '../../../shared/reachwire.js';
 
 let hooks = {
@@ -15,7 +16,8 @@ export function initReachNet(h) { hooks = { ...hooks, ...h }; }
 function contactFrameOf(avatar, point, standoff = 0.02) {
   if (!avatar) return null;
   avatar.__marks ??= deriveLandmarks(avatar);
-  const e = avatar.__marks.get(point);
+  const name = canonicalPoint(point, avatar.__marks);
+  const e = name ? avatar.__marks.get(name) : null;
   const hit = e && landmarkWorld(e, standoff);
   return hit ? { pos: hit.pos.toArray(), normal: hit.normal.toArray() } : null;
 }
@@ -110,6 +112,39 @@ export function clearMyReach(limb = null) {
     const { [limb]: _, ...rest } = myBag;
     myBag = Object.keys(rest).length ? rest : null;
   }
+}
+
+/** Drop my own outgoing reach(es) aimed at `targetId` (optionally only `limb`), leaving other reaches intact.
+ *  Returns the list of dropped limb keys. */
+export function clearMyReachesAt(targetId, limb = null) {
+  if (!myBag) return [];
+  const dropped = [];
+  for (const [l, entry] of Object.entries(myBag)) {
+    if (limb && l !== limb) continue;
+    const hit = targetId ? reachTargetsWho(entry, targetId) : true;
+    const bare = !entry?.t?.who && !entry?.t?.space;
+    if (hit || (limb && bare)) { clearMyReach(l); dropped.push(l); }
+  }
+  return dropped;
+}
+
+/** Active incoming reaches currently aimed at `myId` across `remotes`, distinguishing contact vs out-of-range vs tracking. */
+export function incomingReaches(myId, remoteMap) {
+  if (!myId || !remoteMap) return [];
+  const out = [];
+  for (const [id, r] of remoteMap) {
+    if (id === myId) continue;
+    const bag = r?.lastReach ?? normalizeReachBag(r?.lastPose?.reach);
+    if (!bag) continue;
+    const solved = r?.avatar?.reachStatus?.() ?? {};
+    for (const limb of REACH_LIMBS) {
+      const entry = bag[limb];
+      if (!entry || !reachTargetsWho(entry, myId)) continue;
+      const { contact, state } = classifyIncomingReach(solved[limb], entry);
+      out.push({ from: id, limb, point: entry.t?.point ?? null, contact, state });
+    }
+  }
+  return out;
 }
 
 /** What sendPose carries this packet: the bag, with `reached` set from my solver's last frame; undefined when I

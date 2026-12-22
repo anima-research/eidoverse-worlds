@@ -10,7 +10,7 @@ import "../harness/fixture-ids.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch, copyTree } from "../gate/common.ts";
-import { runMutants } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -43,12 +43,11 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the gradient's bottom isn't the horizon", "zone.js", "bottom: rgb(g.bottom) ? [...g.bottom] : [...g.horizon]", "bottom: rgb(g.bottom) ? [...g.bottom] : [0, 0, 0]", ["K10"]],
   ["CONTROL (no-op: must stay green)", "climb.js", "export const CLIMB = Object.freeze({ reach: 1.4, speed: 1.3 });", "export const  CLIMB = Object.freeze({ reach: 1.4, speed: 1.3 });", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/climb-env-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-if (argv.includes("--mutants")) await runMutants("climb-env-check", MUTANTS, { base: "shared", run: runSelf,
-  tree: () => { const d = scratch("kmut"); for (const sub of ["shared", "server"]) copyTree(path.join(ENGINE, sub), path.join(d, sub)); return d; } });
+if (argv.includes("--mutants")) await runMutants("climb-env-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("kmut", { copy: ["shared", "server"] }),
+  run: selfRunner("test/protocol/climb-env-check.ts"),
+});
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const imp = async (p: string) => { try { return await import(TREE + p); } catch (e) { return { __missing: String(e?.message ?? e).slice(0, 160) }; } };
@@ -275,6 +274,34 @@ await C("K9e", "KillZ, a declared spawn the box can't take (outside it): fallBac
   const home = SP.fallBackOf(s.st());
   const back = s.call("move", { to: home.pos, teleport: true, reason: "below-bounds" }, "vic");
   return [home?.id === null && JSON.stringify(home.pos) === "[0,-10,0]" && back.ok === true, { home, back: show(back) }]; });
+
+await C("K9f", "spawn spread (pickSpawnPos): solo arrival lands at exact spawn; occupied center spreads ≥ 1 m away inside radius (atASpawn true); burst slots spread without stacking; bounds clamp; crowded max-min still picks farthest clear spot", () => {
+  if (SP.__missing || typeof SP.pickSpawnPos !== "function") return [false, "shared/spawn.js has no pickSpawnPos"];
+  const s = session();
+  s.call("set", { id: "@world", component: "spawn", value: { pos: [0, 0, 0], radius: 2 } });
+  const sp = SP.spawnOf(s.st());
+  const solo = SP.pickSpawnPos(sp, { occupied: [] });
+  const second = SP.pickSpawnPos(sp, { occupied: [[0, 0, 0]] });
+  const d2 = Math.hypot(second[0], second[2]);
+  const burst0 = SP.pickSpawnPos(sp, { occupied: [], arrivingSlot: 0 });
+  const burst1 = SP.pickSpawnPos(sp, { occupied: [], arrivingSlot: 1 });
+  const burst2 = SP.pickSpawnPos(sp, { occupied: [], arrivingSlot: 2 });
+  // Simultaneous burst joiners arriving into an ALREADY-occupied world still spread onto distinct spots:
+  const occBurst1 = SP.pickSpawnPos(sp, { occupied: [[0, 0, 0]], arrivingSlot: 1 });
+  const occBurst2 = SP.pickSpawnPos(sp, { occupied: [[0, 0, 0]], arrivingSlot: 2 });
+  const crowd: number[][] = [];
+  for (let i = 0; i < 6; i++) crowd.push(SP.pickSpawnPos(sp, { occupied: crowd }));
+  const bounded = SP.pickSpawnPos({ pos: [0, 0, 0], radius: 2 }, { occupied: [[0, 0, 0]], bounds: { min: [-0.5, -10, -0.5], max: [2, 10, 2] } });
+  const allValid = [solo, second, burst0, burst1, burst2, occBurst1, occBurst2, ...crowd].every((p) => SP.atASpawn(s.st(), p));
+  const distinctBurst = Math.hypot(burst1[0] - burst0[0], burst1[2] - burst0[2]) >= 0.99
+    && Math.hypot(burst2[0] - burst1[0], burst2[2] - burst1[2]) >= 0.99
+    && Math.hypot(occBurst2[0] - occBurst1[0], occBurst2[2] - occBurst1[2]) >= 0.99;
+  return [
+    JSON.stringify(solo) === "[0,0,0]" && d2 >= 1.0 && d2 <= 2.0 && distinctBurst && allValid
+      && bounded[0] >= -0.5 && bounded[2] >= -0.5 && crowd.every((p, i) => i === 0 || Math.hypot(p[0], p[2]) <= 2.0),
+    { solo, second, d2, burst0, burst1, burst2, occBurst1, occBurst2, bounded, crowdCount: crowd.length },
+  ];
+});
 
 await C("K10", "@world.sky.gradient {top, horizon, bottom?} (linear 0..1) taken, a bad one refused; lookOf reads it (an absent bottom is the horizon) and the first directional light thing by id as the sun, standing along its +Z", () => {
   const s = session();

@@ -9,19 +9,9 @@ import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
 import { setLodBias } from '../player/remotes.js';
 import { setSystemEvery, getSystemEvery } from './frameloop.js';
 import { refreshEstimate } from './refresh.js';
-import { toast } from '../ui/ui.js';
-import { statusChip, clearStatusChip } from '../ui/statuschips.js';
 import { settings } from '../settings.js';
-
-export const REDUCED_CHIP = {
-  id: 'quality-reduced', level: 'attn', label: 'reduced detail', title: 'Distant objects reduced',
-  body: 'The frame rate dipped, so objects at middle distance load a lighter version to keep it. ' +
-        'Full detail comes back on its own once the frame rate recovers — this chip goes with it.',
-  actions: [{ label: 'got it' }, { label: 'hide for this visit', clear: true, run: () => { reducedChipHidden = true; } }],
-};
-
-let reducedChipHidden = false;
-const building = () => typeof document !== 'undefined' && document.body?.classList.contains('build-mode');
+import { why } from '../debuglog.js';
+import { reportSimplified, clearSimplified, clearSimplifiedPrefix } from '../ui/graphics-notice.js';
 
 const residentBase = () => BASE_PIXEL_RATIO * settings.get('render.scale');
 const scalePinned = () => settings.source('render.scale') === 'viewer';
@@ -42,21 +32,30 @@ export function applyPendingPixelRatio() {
   renderer.setPixelRatio(v);
 }
 
-settings.subscribe('render.scale', () => setPR(residentBase()));
+settings.subscribe('render.scale', () => { clearSimplified('gov:pixels'); setPR(residentBase()); });
 if (residentBase() !== pixelRatio) setPR(residentBase());
 
-const lodShed = () => settings.effective('models.detail') !== settings.get('models.detail');
+// a row the governor has lowered: what the "shaders simplified" chip lists (ui/graphics-notice.js) follows the row, so a
+// restore, the viewer's own choice and a new tier all take it off
+const lowered = (id) => settings.effective(id) !== settings.get(id);
 settings.subscribe('models.detail', () => {
-  if (!lodShed()) clearStatusChip(REDUCED_CHIP.id);
-  else if (!reducedChipHidden) statusChip(REDUCED_CHIP);
+  if (lowered('models.detail')) reportSimplified('gov:lod', { what: 'distant objects', why: 'frame budget' }); else clearSimplified('gov:lod');
+});
+
+settings.subscribe('shadows.spotResolution', () => {
+  if (lowered('shadows.spotResolution')) reportSimplified('gov:shadowmaps', { what: 'spotlight shadow detail', why: 'frame budget' }); else clearSimplified('gov:shadowmaps');
 });
 
 const EMITTER_QUALITY = { full: 'auto', med: 'med', low: 'low' };
-settings.subscribe('particles.density', (v) => setEmitterQuality(EMITTER_QUALITY[v]));
+settings.subscribe('particles.density', (v) => { setEmitterQuality(EMITTER_QUALITY[v]);
+  if (lowered('particles.density')) reportSimplified('gov:emitters', { what: 'particle effects', why: 'frame budget' }); else clearSimplified('gov:emitters');
+});
 if (settings.effective('particles.density') !== 'full') setEmitterQuality(EMITTER_QUALITY[settings.effective('particles.density')]);
 
 const LOD_BIAS = { full: 1, half: 2, low: 4 };
-settings.subscribe('avatars.updateRate', (v) => setLodBias(LOD_BIAS[v]));
+settings.subscribe('avatars.updateRate', (v) => { setLodBias(LOD_BIAS[v]);
+  if (lowered('avatars.updateRate')) reportSimplified('gov:detail', { what: 'avatar detail', why: 'frame budget' }); else clearSimplified('gov:detail');
+});
 if (settings.effective('avatars.updateRate') !== 'full') setLodBias(LOD_BIAS[settings.effective('avatars.updateRate')]);
 
 settings.subscribe('quality.fullDetail', (on) => {
@@ -66,6 +65,7 @@ settings.subscribe('quality.fullDetail', (on) => {
     }
     if (pixelRatio < residentBase()) setPR(residentBase());
     if (grassDial < 1) { grassDial = 1; setGrassDensity(1); }
+    clearSimplifiedPrefix('gov:');
     slowFor = 0; goodFor = 0; midFor = 0;
     if (history.length < 60) history.push(`✋ full detail @${Math.round(performance.now() / 1000)}s`);
   }
@@ -80,11 +80,14 @@ const LEVERS = [
       if (casterCount() === 0) return false;
       const cur = getCasterBudget(); if (cur <= 2) return false;
       setCasterBudget(Math.max(2, Math.floor(cur / 2)));
+      reportSimplified('gov:casters', { what: 'extra shadows', why: 'frame budget' });
       return true;
     },
     restore() {
       const cur = getCasterBudget(), top = getCasterCeiling(); if (cur >= top) return false;
-      setCasterBudget(Math.min(top, cur * 2));
+      const next = Math.min(top, cur * 2);
+      setCasterBudget(next);
+      if (next >= top) clearSimplified('gov:casters');
       return true;
     },
   },
@@ -93,7 +96,7 @@ const LEVERS = [
     shed() {
       if (!emitterCount()) return false;
       if (!settings.shed('particles.density')) return false;
-      if (!building()) toast('particle effects thinned to keep the frame rate', 'warn', 8000);
+      why('governor', 'thinned particle effects for frame budget');
       return true;
     },
     restore() {
@@ -120,13 +123,15 @@ const LEVERS = [
       if (!hasGrass() || eff <= GRASS_STEPS[GRASS_STEPS.length - 1]) return false;
       grassDial = eff > 0.65 ? 0.6 : 0.35;
       setGrassDensity(grassDial);
-      if (!building()) toast('grass thinned to keep the frame rate', 'warn', 8000);
+      reportSimplified('gov:grass', { what: 'grass density', why: 'frame budget' });
+      why('governor', 'thinned grass for frame budget');
       return true;
     },
     restore() {
       if (!hasGrass() || grassDial >= 1) return false;
       grassDial = grassDial < 0.5 ? 0.6 : 1;
       setGrassDensity(grassDial);
+      if (grassDial >= 1) clearSimplified('gov:grass');
       return true;
     },
   },
@@ -142,12 +147,15 @@ const LEVERS = [
       if (renderer.xr?.isPresenting) return false;
       if (pixelRatio <= 0.7) return false;
       setPR(Math.max(0.7, pixelRatio - 0.25));
+      reportSimplified('gov:pixels', { what: 'render resolution', why: 'frame budget' });
       return true;
     },
     restore() {
       if (renderer.xr?.isPresenting) return false;
       if (pixelRatio >= residentBase()) return false;
-      setPR(Math.min(residentBase(), pixelRatio + 0.125));
+      const next = Math.min(residentBase(), pixelRatio + 0.125);
+      setPR(next);
+      if (next >= residentBase()) clearSimplified('gov:pixels');
       return true;
     },
   },
@@ -185,12 +193,14 @@ const LEVERS = [
       if (pulse - lampRungAt < LAMP_RUNG_MIN_S) return false;
       shedLampShadows(true);
       lampRungAt = pulse;
-      if (!building()) toast('lamp shadows switched off to keep the frame rate', 'warn', 8000);
+      reportSimplified('gov:lampshadows', { what: 'lamp shadows', why: 'frame budget' });
+      why('governor', 'switched lamp shadows off for frame budget');
       return true;
     },
     restore(now = false) {
       if (!lampShadowsShed() || (!now && pulse - lampRungAt < LAMP_RUNG_MIN_S)) return false;
       shedLampShadows(false);
+      clearSimplified('gov:lampshadows');
       lampRungAt = pulse;
       return true;
     },
@@ -335,6 +345,7 @@ export function governPerformance(fps) {
     midFor++;
     if (cruiseActive() && midFor > 7 && pixelRatio > cruiseFloor() && !renderer.xr?.isPresenting) {
       setPR(Math.max(cruiseFloor(), pixelRatio - 0.25));
+      reportSimplified('gov:pixels', { what: 'render resolution', why: 'frame budget' });
       midFor = 0;
       noteShed('pixels');
       if (history.length < 60) history.push(`− pixels (cruise) @${Math.round(performance.now() / 1000)}s`);

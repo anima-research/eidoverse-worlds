@@ -36,7 +36,10 @@ import {
   denyAllConsent, fakeConsent, BREATH, airspeedAfter, leafLateralSwing, bestGlide,
   takeOff, LEAF_PRESETS, foldDown, unfold,
 } from '../../shared/flight.js';
-import { pilotInput, pilotHelp, DEFAULT_BINDS, DEFAULT_AUTHORITY } from '../../shared/flightpilot.js';
+import { pilotInput, pilotHelp, DEFAULT_AUTHORITY } from '../../shared/flightpilot.js';
+import { actions } from '../../shared/input.js';
+/** Held keys through the real translator (shared/input.js), as the client's frame loop reads them. */
+const keyed = (codes: string[] = []) => actions(new Set(codes));
 import { inspectBody, WING_RE, WING_NAMES } from '../../shared/flightbody.js';
 import { denyAllFlight, devFlightProvider, worldFlightProvider, resolveFlight } from '../../shared/flightcap.js';
 import { readFileSync } from 'node:fs';
@@ -411,14 +414,14 @@ console.log('\nPILOT -- a human flies the same integrator an agent does');
   // step. Any test that does not actually STEP the phase would have missed it.
   let s = initialState({ phase: 'PILOT', pos: { x: 0, y: 30, z: 0 }, airspeed: 11 });
   let threw = '';
-  try { s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(new Set(), s, DT) }); }
+  try { s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(keyed(), s, DT) }); }
   catch (e: any) { threw = e.message; }
   check('a PILOT step runs at all', threw === '', threw);
 
   // Hands off, she glides: altitude falls on the polar, heading holds.
   s = initialState({ phase: 'PILOT', pos: { x: 0, y: 30, z: 0 }, airspeed: cfg.polar.minSinkSpeed });
   const y0 = s.pos.y, yaw0 = s.yaw;
-  for (let i = 0; i < 240; i++) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(new Set(), s, DT) });
+  for (let i = 0; i < 240; i++) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(keyed(), s, DT) });
   check('hands off: she descends', s.pos.y < y0);
   check('hands off: heading holds', near(s.yaw, yaw0, 1e-9));
   const sinkObs = (y0 - s.pos.y) / 2;
@@ -427,11 +430,11 @@ console.log('\nPILOT -- a human flies the same integrator an agent does');
 
   // A banked wing turns, and the wings return to level hands-off.
   s = initialState({ phase: 'PILOT', pos: { x: 0, y: 40, z: 0 }, airspeed: cfg.polar.minSinkSpeed });
-  const right = new Set(['KeyD']);
+  const right = keyed(['KeyD']);
   for (let i = 0; i < 120; i++) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(right, s, DT) });
   check('banking right turns right', s.yaw > 0.5);
   const banked = s.bank;
-  for (let i = 0; i < 240; i++) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(new Set(), s, DT) });
+  for (let i = 0; i < 240; i++) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(keyed(), s, DT) });
   check(`wings return toward level (${banked.toFixed(2)} -> ${s.bank.toFixed(2)})`,
         Math.abs(s.bank) < Math.abs(banked) * 0.2);
 
@@ -439,7 +442,7 @@ console.log('\nPILOT -- a human flies the same integrator an agent does');
   check('nose down accelerates', airspeedAfter(cfg, 11, -0.5, 1) > 11);
   check('nose up decelerates', airspeedAfter(cfg, 11, 0.5, 1) < 11);
   s = initialState({ phase: 'PILOT', pos: { x: 0, y: 50, z: 0 }, airspeed: cfg.polar.minSpeed + 0.2 });
-  const up = new Set(['KeyS']);
+  const up = keyed(['KeyS']);
   let sawR1 = false;
   for (let i = 0; i < 600; i++) {
     s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(up, s, DT) });
@@ -450,7 +453,7 @@ console.log('\nPILOT -- a human flies the same integrator an agent does');
 
   // Flapping is expensive; spoiling costs altitude without speed.
   s = initialState({ phase: 'PILOT', pos: { x: 0, y: 40, z: 0 }, airspeed: cfg.polar.minSinkSpeed, stamina: 100 });
-  const flap = new Set(['Space']);
+  const flap = keyed(['Space']);
   for (let i = 0; i < 120; i++) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(flap, s, DT) });
   check(`flapping costs ~2/s stamina (100 -> ${s.stamina.toFixed(1)})`, near(s.stamina, 98, 0.2));
 
@@ -459,12 +462,12 @@ console.log('\nPILOT -- a human flies the same integrator an agent does');
   s = bodyDown(s, { eventId: 'ev-pilot-cut' });
   check('a cut while piloting still enters LEAF', s.phase === 'LEAF' && s.wings === 'LIMP');
   let g2 = 0;
-  while (s.phase === 'LEAF' && g2++ < 200000) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(new Set(['KeyW','KeyD']), s, DT) });
+  while (s.phase === 'LEAF' && g2++ < 200000) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(keyed(['KeyW','KeyD']), s, DT) });
   check('and the stick cannot fly it out (only RECOVER can)', s.phase === 'RAGDOLL');
 
   check('rehearsal keys are edges, not verbs',
-        pilotInput(new Set(['KeyX']), initialState({}), DT).edges.includes('down') &&
-        pilotInput(new Set(['KeyR']), initialState({}), DT).edges.includes('recover'));
+        pilotInput(keyed(['KeyX']), initialState({}), DT).edges.includes('down') &&
+        pilotInput(keyed(['KeyR']), initialState({}), DT).edges.includes('recover'));
   check('pilotHelp names every bound key',
         ['W', 'A', 'Shift', 'Space', 'X', 'R'].every(k => pilotHelp().includes(k)));
 }
@@ -905,10 +908,10 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
   const toggles = /bus\.on\('key',[\s\S]*?\n\}\);/.exec(ctl)?.[0] ?? '';
   check('the key toggles ignore autorepeat (a held F is one take-off)',
         // the listener dispatches from the BODY_KEYS table (declared after it), so: the guard comes before the dispatch,
-        // and the table is where F lives
+        // and the table holds fly (its key is the translator's command table's, #481)
         /if \(e\.repeat\) return;/.test(toggles) &&
         toggles.indexOf('e.repeat') < toggles.indexOf('BODY_KEYS.find') &&
-        /const BODY_KEYS = \[[\s\S]*?code: 'KeyF'/.test(ctl));
+        /const BODY_KEYS = \[[\s\S]*?id: 'body:fly'/.test(ctl));
   // ...and the guard is on the listener, not the emit: build.js's nudge and raise keys need the repeats
   check('but the key bus still carries repeats (build.js nudges need them)',
         /bus\.emit\('key'/.test(ctl) && !/if \(e\.repeat\) return;\s*\n\s*bus\.emit\('key'/.test(ctl));
@@ -1113,7 +1116,7 @@ console.log('\nFLOWN -- four faults a human found that no assertion had');
   const cfg = makeConfig();
   const flatG = () => 0;
   const fly = (s: any, keys: string[], n: number) => {
-    for (let i = 0; i < n; i++) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(new Set(keys), s, DT) });
+    for (let i = 0; i < n; i++) s = step(cfg, s, DT, { groundY: flatG, input: pilotInput(keyed(keys), s, DT) });
     return s;
   };
 
@@ -1145,7 +1148,7 @@ console.log('\nFLOWN -- four faults a human found that no assertion had');
   g = takeOff(cfg, g);
   check('take_off is the door back to the sky', g.phase === 'PILOT');
   const peakAfter = (() => { let t = g, pk = 0, k = 0;
-    while (t.phase === 'PILOT' && k++ < 6000) { t = step(cfg, t, DT, { groundY: flatG, input: pilotInput(new Set(), t, DT) }); pk = Math.max(pk, t.pos.y); }
+    while (t.phase === 'PILOT' && k++ < 6000) { t = step(cfg, t, DT, { groundY: flatG, input: pilotInput(keyed(), t, DT) }); pk = Math.max(pk, t.pos.y); }
     return pk; })();
   check(`the launch actually launches (${peakAfter.toFixed(1)}m, not a stumble)`, peakAfter > 3,
         `peaked at ${peakAfter.toFixed(2)}m`);

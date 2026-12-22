@@ -254,7 +254,7 @@ async function wirePart() {
 }
 
 /** client/main.js's onRestore body (client/lib/player/restore.js restoreMyBody), run against stubs; calls setFolded. */
-// main.js's own call into restoreMyBody is the source row after the restore rows (getup-browser-probe also drives it, but is ungated).
+// main.js's own call into restoreMyBody is the source row after the restore rows (getup-browser-probe also drives it, in a real browser).
 function mainOnRestore() {
   const { restoreMyBody } = require("../../client/lib/player/restore.js");
   return (sample: any, setFolded: (v: boolean) => void) => {
@@ -301,9 +301,9 @@ async function browserOwnerPart() {
   }));
   mock.module(base + "base.js", () => ({ ...realBase, CONFIG: BENCH_CONFIG, bus, report() {}, tee() {} }));
   mock.module(base + "terrain.js", () => ({ heightAt: () => 0, setWaterField() {}, rainSurfaceAt: () => 0 }));
-  mock.module(base + "colliders.js", () => ({ resolveColliders: () => 0, lastBlockedTop: () => 0, findSeat: () => null, raySegment: () => null,
+  mock.module(base + "colliders.js", () => ({ resolveColliders: () => 0, lastBlockedTop: () => 0, findSeat: () => null, raySegment: () => null, bodyRoom: () => ({ inside: false, room: true }),
     frameOf: () => null, lastContacts: () => [], colliders: new Map() }));
-  mock.module(base + "arrivalhold.js", () => ({ heightHeld: () => false, holdHeightUntilSolid() {} }));   // the arrival hold reads the models realizer, which is not under test
+  mock.module(base + "arrivalhold.js", () => ({ heightHeld: () => false, heldFloor: () => null, holdHeightUntilSolid() {}, releaseHeightHold() {} }));   // the arrival hold reads the models realizer, which is not under test
   mock.module(base + "assets.js", () => ({ forgetBytes() {}, primeFiles: async () => {} }));
   mock.module(base + "world.js", () => ({ avatarMounts: new Map() }));
   mock.module(base + "state.js", () => ({ state: { st: { entities: {}, roles: {}, recentChat: [] }, lastSeq: -1, hydrated: false }, hydrate() {}, applyView() {}, reset() {}, onWorldChange: () => () => {} }));
@@ -311,7 +311,7 @@ async function browserOwnerPart() {
   mock.module(base + "player/remotes.js", () => ({ remotes: new Map(), ensureRemote: async () => null, dropRemote: () => null, pushPose() {}, noteServerTime() {}, noteSpeaking() {} }));
   mock.module(base + "player/reachnet.js", () => ({ myReachBag: () => undefined }));
   mock.module(base + "ui/chat.js", () => ({ chat: {}, logChat() {}, noteTyping() {}, noteHistoryContext() {}, async resyncChatAfter() {}, moderatorHeader: (w) => `From a moderator of world ‹${w}›, not from Eidoverse` }));
-  mock.module(base + "avatar/fp_view.js", () => ({ resolveFirstPersonAnchor: () => null, FP_FORWARD: 0, FP_EYE_LIFT: 0, FP_GAZE_AHEAD: 0, FP_GAZE_DROP: 0, composeFirstPerson() {} }));
+  mock.module(base + "avatar/fp_view.js", () => ({ resolveFirstPersonAnchor: () => null, FP_FORWARD: 0, FP_EYE_LIFT: 0, FP_GAZE_AHEAD: 0, FP_GAZE_DROP: 0, composeFirstPerson() {}, poseFirstPersonCamera() {} }));
   mock.module(base + "boot.js", () => ({ markPhase() {}, refuseBoot() {}, waitBoot() {} }));
   const { html } = await import(base + "ui/markup.js");
   mock.module(base + "ui/ui.js", () => ({ isOverlayOpen: () => false, flashHint: (s: any) => hints.push(String(s)), toast() {}, html }));
@@ -319,7 +319,8 @@ async function browserOwnerPart() {
   const body = (bones: string[]) => { const scene = new THREE.Group(); for (const n of bones) { const b: any = new THREE.Bone(); b.name = n; scene.add(b); }
     const av: any = { wingsFolded: false, vrm: { scene }, dispose() {}, setUserScale() {}, setPlateY() {} }; bodies.push(av); return av; };
   mock.module(base + "avatar/avatar.js", () => ({ makeAvatar: async () => body(WING_BONES) }));
-  mock.module(base + "avatar/avatar-thumbnail.js", () => ({ contributeThumbnail() {} }));
+  const stamped: any[] = [];   // contributeThumbnail's calls: the avatar rank's stamp at a switch (the call site; avatar-stamp-test holds the stamp)
+  mock.module(base + "avatar/avatar-thumbnail.js", () => ({ contributeThumbnail: (...a: any[]) => { stamped.push(a); } }));
   let onSwitch: any = null;   // catalog.js's switch seam, as it is: one handler, mybody.js's
   const catalog = { setMyAvatarPath() {}, wireAvatarSwitch(fn: any) { onSwitch = fn; }, switchAvatar: (p: string, n: string) => onSwitch?.(p, n) };
   mock.module(base + "edit/catalog.js", () => catalog);
@@ -359,6 +360,9 @@ async function browserOwnerPart() {
     await catalog.switchAvatar("fixtures/other.vrm", "other");
     const swapped = mybody.getMe(); owner = swapped;
     check(`${r.name}: a body swapped in through the switch holds it`, swapped !== first && r.rendered(swapped));
+    if (r === REGISTERED[0]) { const [name, vrm, token, o] = stamped.at(-1) ?? [];
+      check("a body switched to is stamped for the avatar rank (mybody.js contributeThumbnail): its name, its vrm, the page's key, the path it came from",
+        name === "other" && vrm === swapped.vrm && token === BENCH_CONFIG.token && o?.path === "fixtures/other.vrm", { name, vrm: vrm === swapped.vrm, token, o }); }
     bus.emit("avatar-updated", { path: "fixtures/other.vrm", name: "other", fresh: "fixtures/other.vrm?v=2" });
     for (let i = 0; i < 100 && mybody.getMe() === swapped; i++) await Promise.resolve();   // the reload's makeAvatar settles
     const refreshed = mybody.getMe(); owner = refreshed;

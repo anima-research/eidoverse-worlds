@@ -9,23 +9,22 @@ import { fileURLToPath } from 'node:url';
 import { suite } from '../gate/suite.ts';
 const { check, done } = suite('scenegraph-scripts');
 const noop = () => {};
+let canEdit = true;   // edit/writes.js hasBuildRights, as each case sets
 const removed: string[] = [];   // what each remove sent
 let debugAnswer: (opts: any) => Promise<any> = async () => ({ events: [] });
 const sections = new Map<string, (body: HTMLElement) => Promise<void>>();
-class V3 { x = 0; y = 0; z = 0; set() { return this; } copy() { return this; } }
+const worldEntities = new Map<string, any>();
 const modules: any = {
-  'core.js': { THREE: { Vector3: V3 } },
-  'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop } },
-  'edit/selection.js': { selection: () => ({ kind: 'none', ids: [] }), select: noop, clear: noop },
-  'world.js': { entities: new Map(), metaOf: () => null, bagOf: () => null, avatarMounts: new Map() },
-  'edit/inspect.js': { editorsFor: () => [], commitEdit: () => ({}) },
+  'base.js': { bus: { on: noop, emit: noop } },
+  'edit/selection.js': { selection: () => ({ kind: 'none', ids: [] }), set: noop, clear: noop },
+  'world.js': { entities: worldEntities },
+  'edit/inspect.js': { commitEdit: () => ({}) },
   'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false } },
-  'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), del: noop, revertPose: noop },
+  'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), hasBuildRights: () => canEdit, hasInspectRights: () => canEdit, unbindOps: (id: string) => [{ id }] },
   'state.js': { state: {} },
   'realize/models_field.js': { offIn: () => null },
-  'ui/ui.js': { makeSection: (title: string, onOpen: any) => { sections.set(title, onOpen); return { isOpen: true, remove: noop }; }, flashHint: noop, html: String },
+  'ui/ui.js': { makeSection: (title: string, onOpen: any) => { sections.set(title, onOpen); return { isOpen: true, remove: noop }; } },
   'ui/chat.js': { logChat: noop },
-  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } } },
   'ui/plainwords.js': { called: String },
 };
 const at = (name: string) => fileURLToPath(new URL('../../client/lib/' + name, import.meta.url));
@@ -43,7 +42,7 @@ globalThis.setInterval = ((fn: () => Promise<void>) => { poll = fn; return 0; })
 const text = () => body.textContent ?? '';
 const script = { kind: 'script', id: 'lamp/blink', attach: 'lamp', status: 'active' };
 debugAnswer = async () => ({ events: [script] });
-try { await sections.get('📜 scripts')!(body); } finally { globalThis.setInterval = realSetInterval; }
+try { await sections.get('📜 Scripts')!(body); } finally { globalThis.setInterval = realSetInterval; }
 check('(control) an answered roster lists its script', /lamp\/blink/.test(text()) && !!poll, text());
 debugAnswer = async () => { throw new Error('debug: no answer within 8 s'); };
 await poll!();
@@ -135,5 +134,11 @@ const shown = header();
 removed.length = 0;
 (body.querySelector('[data-act="unbind"]') as HTMLElement).click();
 check("remove, clicked under a header, removes that header's script", shown === 'lamp/blink' && removed.length === 1 && removed[0] === `remove ${shown}`, JSON.stringify({ shown, removed }));
+
+// without build rights the watched script's log shows, and no remove is offered (#543: the World panel writes only for builders)
+canEdit = false; debugAnswer = async (o) => (o.scripts ? { events: roster } : logLine('active', 'read only'));
+(body.querySelector('.sg-script[data-id="lamp/blink"]') as HTMLElement).click();
+await tick(); await tick();
+check("without build rights the watched script shows, with no remove", header() === 'lamp/blink' && /read only/.test(text()) && !body.querySelector('[data-act="unbind"]'), JSON.stringify({ header: header(), text: text() }));
 
 done();

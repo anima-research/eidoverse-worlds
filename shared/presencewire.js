@@ -1,4 +1,5 @@
 export const PRESENCE_STATES = ['present', 'away', 'busy'];
+export const STALL_WORD = 'connection stalled';
 
 export function presenceWire(state) {
   return PRESENCE_STATES.includes(state) ? { presence: state } : {};
@@ -6,8 +7,31 @@ export function presenceWire(state) {
 
 export function applyPresenceWire(target, sample) {
   if (!target || !sample || !PRESENCE_STATES.includes(sample.presence)) return false;
+  const prev = target.presence;
   target.presence = sample.presence;
-  return true;
+  return prev !== sample.presence;
+}
+
+/** Server-derived connection liveness (#530): never read from client pose frames, only from server `presence` frames or
+ *  `snapshot.present[]`. Returns true when the stalled flag changed. */
+export function applyStalledWire(target, stalled) {
+  if (!target || typeof stalled !== 'boolean') return false;
+  const prev = !!target.stalled;
+  target.stalled = stalled;
+  return prev !== stalled;
+}
+
+/** Visual mark/dot state (#530): a stalled connection reuses the amber `away` mark without overwriting the user's own
+ *  presence choice once they recover. */
+export function presenceMark(p) {
+  if (p?.stalled) return 'away';
+  return PRESENCE_STATES.includes(p?.presence) ? p.presence : 'present';
+}
+
+/** Human-readable presence label for tooltips, plate card pills, and agent `look`. */
+export function presenceLabel(p) {
+  if (p?.stalled) return STALL_WORD;
+  return PRESENCE_STATES.includes(p?.presence) ? p.presence : 'present';
 }
 
 export function voiceWire(v) {
@@ -107,4 +131,20 @@ export function floorStillUnder(floor, root) {
  *  it measured while it is still where it measured it, else at its root raised by the reach for its size. */
 export function standingYWithoutAvatar(floor, root, scale) {
   return floorStillUnder(floor, root) ?? standingYFromLyingRoot(root.y, { scale });
+}
+
+/** Reasons broadcast on `{ type: 'leave', id, reason }` (#58) — identical across humans and agents. */
+export const LEAVE_REASONS = Object.freeze(['left', 'timed-out', 'replaced', 'kicked']);
+
+export function leaveReasonOf(reason) {
+  return LEAVE_REASONS.includes(reason) ? reason : 'left';
+}
+
+export function leavePhrase(reason) {
+  switch (reason) {
+    case 'timed-out': return 'timed out';
+    case 'replaced': return 'reconnected elsewhere';
+    case 'kicked': return 'was removed';
+    default: return 'left';
+  }
 }

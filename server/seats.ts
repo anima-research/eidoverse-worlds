@@ -337,14 +337,23 @@ export class SeatStore {
 
   /** HTTP proposal (named actor already authenticated by the caller). May
    *  only create/replace the PROPOSED slot; the accepted slot is inert to
-   *  this path by construction. */
-  propose(record: ProfileRec, actor: string, { allowUnrostered = false } = {}):
+   *  this path by construction. `confirm`, when given, runs INSIDE the write
+   *  lock after reload() so a credential revoked or expired while waiting for
+   *  the lock writes nothing. */
+  propose(record: ProfileRec, actor: string, { allowUnrostered = false, confirm }: {
+    allowUnrostered?: boolean;
+    confirm?: () => { ok: true } | { ok: false; status: number; why: string };
+  } = {}):
     { ok: true; rev: number; name: string; pose: string } | { ok: false; status: number; why: string } {
     const val = validateProfile(record);
     if (!val.ok) return { ok: false, status: 422, why: val.why };
     if (record.review && record.review.status !== "proposed")
       return { ok: false, status: 403, why: "this door writes proposals only — countersign is an operator act" };
     return this.withLock(() => {
+      if (confirm) {
+        const c = confirm();
+        if (!c.ok) return c;
+      }
       if (this.quarantined) return { ok: false as const, status: 503, why: "profile store quarantined — operator must reconcile snapshot/log" };
       const name = record.avatar, pose = record.pose;
       if (!allowUnrostered && !this.rosterHas(name))

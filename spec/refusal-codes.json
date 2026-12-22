@@ -50,7 +50,8 @@
   },
   "cool-down": {
    "meaning": "wait before trying this again",
-   "when": "repeated refusals of one class of body act (world-wide, moderator log)"
+   "when": "reserved: repeated refusals of one class of body act answered this until 12-13; now they get the consent words, and the repeat is a moderator row (auto-cooldown) only",
+   "reserved": true
   },
   "pending": {
    "meaning": "one ask at a time",
@@ -100,7 +101,7 @@
   },
   "occupied": {
    "meaning": "someone is on it",
-   "when": "a hand verb (grab, put, punt, throw, drop) on a thing someone sits or stands on, or a seat that's taken"
+   "when": "a hand verb (grab, put, punt, throw, drop) on a thing someone sits or stands on, a seat that's taken, or a put aimed at a socket that already holds something or someone"
   },
   "shape": {
    "meaning": "the request or value isn't the right shape",
@@ -116,7 +117,11 @@
   },
   "doesnt-apply": {
    "meaning": "that argument doesn't go with the mode you chose",
-   "when": "a place argument whose modes exclude the chosen one; a below-bounds respawn for a body the authority last knew above @world.bounds.min.y (or nowhere), or one seated"
+   "when": "a place argument whose modes exclude the chosen one; a below-bounds respawn for a body the authority last knew above @world.bounds.min.y (or nowhere), or one seated; a put aimed at a socket (to) for a thing that goes home when let go (grabbable release: return)"
+  },
+  "doesnt-fit": {
+   "meaning": "that thing doesn't go in that socket",
+   "when": "a put aimed at a socket (to, socket?) whose accepts shares no keyword with the thing's grabbable.fits"
   },
   "schema": {
    "meaning": "a component value the registry doesn't take",
@@ -307,12 +312,12 @@
    "when": "more scripts than script-settings.max"
   },
   "too-costly": {
-   "meaning": "more of the authority's time than one request may have",
-   "when": "a request past the work budget"
+   "meaning": "more counted work than one request may have",
+   "when": "a request past the work budget (counted: the same on every host)"
   },
   "busy": {
    "meaning": "not now",
-   "when": "an engine cut with things in flight (without force), or the scripts' share of the second is spent"
+   "when": "an engine cut with things in flight (without force), the scripts' share of the second is spent, or a request ran past its time on the authority's thread (the host's clock, not the counted work budget)"
   },
   "budget": {
    "meaning": "the script budget is spent",

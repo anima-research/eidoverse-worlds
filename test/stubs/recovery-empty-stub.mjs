@@ -15,6 +15,8 @@ export function* bags() { yield* comps; }
 export const metaOf = () => null;
 export const behaviors = new Map();
 export const editHolds = new Map();
+export const onEditHold = () => {};
+export const isEditHeld = (id) => editHolds.has(id);
 export function mountTransform() { return null; }
 export function setBodySeat() {}
 export function entityMeta() { return null; }
@@ -31,6 +33,8 @@ export function occupyCorrectionFor() { return null; }
 export function applyRemoteReach() {}
 export function noteReachEvents() {}
 export function clearMyReach() {}
+export function clearMyReachesAt() { return false; }
+export function incomingReaches() { return []; }
 export const myReachBag = null;
 // poseclips.js — reached through assets.js in the composed tree (#197 normalises pose clips through
 // it); the recovery path never parses one, so these only need to exist.
@@ -48,11 +52,18 @@ export function xrHandWorld() { return null; }   // occupybody.js: a socket's vr
 export function resetFingers() {}
 export const xrBodyDebug = () => null;
 // shared/presencewire.js — same: #197 wires presence through it; recovery never sends one.
-export function applyPresenceWire() {}
+export function applyPresenceWire() { return false; }
+export function applyStalledWire() { return false; }
+export function presenceMark(p) { return p?.stalled ? 'away' : (p?.presence ?? 'present'); }
+export function presenceLabel(p) { return p?.stalled ? 'connection stalled' : (p?.presence ?? 'present'); }
+export const STALL_WORD = 'connection stalled';
 export function applyVoiceWire() {}   // mic / hear ride the same packet (platecard.js); recovery never reads them
 export function presenceWire() { return null; }
 export function applyBodyWire() { return false; }   // this body's size / plate lift — recovery applies nothing
+export const clampBodyScale = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(4, Math.max(0.25, v)) : 1);
 export function bodyWire() { return {}; }
+export function leavePhrase() { return 'left'; }
+export function leaveReasonOf() { return 'left'; }
 // remotes.js stamps each sample with sampleTime (the one time base, PHYSICS §5.1). It is pure, so it is the real body,
 // not an inert one: a sample's own capture time when it is sane against its frame's, else the frame's.
 export const SAMPLE_STALE_MS = 1000;

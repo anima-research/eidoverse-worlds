@@ -1,15 +1,18 @@
 import { makeSection } from './ui.js';
 import { bus } from '../base.js';
-import { checkRow } from '../edit/rows.js';
+import { toggleRow, colorRow, sliderRow, sectionCard } from '../edit/rows.js';
+import { createResetGroup } from './settingsreset.js';
 import { alwaysNames, setAlwaysNames } from '../avatar/namereveal.js';
 
 const LS = 'ew-style-tokens';
 const FIELDS = [
-  { key: '--panel-rgb', label: 'panel',     kind: 'rgbTriplet' },
-  { key: '--brand',     label: 'accent',    kind: 'hex' },
-  { key: '--attn',      label: 'attention', kind: 'hex' },
-  { key: '--fg',        label: 'text',      kind: 'hex' },
+  { key: '--panel-rgb', label: 'Panel',     kind: 'rgbTriplet', fallback: '#051414' },
+  { key: '--brand',     label: 'Accent',    kind: 'hex',        fallback: '#8fe8c8' },
+  { key: '--attn',      label: 'Attention', kind: 'hex',        fallback: '#ffc46b' },
+  { key: '--fg',        label: 'Text',      kind: 'hex',        fallback: '#ebebe9' },
 ];
+const FALLBACK_PANEL_A = 0.7;
+const FALLBACK_XR_PANEL_A = 1;
 
 const rootStyle = () => document.documentElement.style;
 const hexToTriplet = (h) => {
@@ -18,13 +21,42 @@ const hexToTriplet = (h) => {
 };
 const tripletToHex = (t) => {
   const p = t.trim().split(/\s+/).map(Number);
+  if (p.length !== 3 || p.some((v) => !Number.isFinite(v))) return '';
   return '#' + p.map((v) => v.toString(16).padStart(2, '0')).join('');
 };
+const normHex = (h) => String(h || '').trim().toLowerCase();
 
 function load() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch { return {}; } }
 function save(o) { try { localStorage.setItem(LS, JSON.stringify(o)); } catch {} }
 
+const defaultTokens = {};
+const ALL_STYLE_KEYS = [...FIELDS.map((f) => f.key), '--panel-a', '--xr-panel-a'];
+function captureDefaults() {
+  if (defaultTokens._done) return;
+  defaultTokens._done = true;
+  // index.html's pre-paint script writes stored overrides onto documentElement.style before ES modules load;
+  // strip and restore synchronously so getComputedStyle reads the stylesheet's true defaults (zero FOUC).
+  const rs = rootStyle();
+  const saved = ALL_STYLE_KEYS.map((k) => [k, rs.getPropertyValue(k)]);
+  for (const [k, v] of saved) if (v) rs.removeProperty(k);
+  try {
+    const cs = getComputedStyle(document.documentElement);
+    for (const f of FIELDS) {
+      const raw = cs.getPropertyValue(f.key).trim();
+      const hex = f.kind === 'rgbTriplet' ? tripletToHex(raw) : raw;
+      defaultTokens[f.key] = /^#[0-9a-f]{6}$/i.test(hex) ? normHex(hex) : f.fallback;
+    }
+    const pa = parseFloat(cs.getPropertyValue('--panel-a'));
+    defaultTokens['--panel-a'] = Number.isFinite(pa) ? pa : FALLBACK_PANEL_A;
+    const xra = parseFloat(cs.getPropertyValue('--xr-panel-a'));
+    defaultTokens['--xr-panel-a'] = Number.isFinite(xra) ? xra : FALLBACK_XR_PANEL_A;
+  } finally {
+    for (const [k, v] of saved) if (v) rs.setProperty(k, v);
+  }
+}
+
 export function applyStyleTokens() {
+  captureDefaults();
   const o = load();
   try {
     const old = parseFloat(localStorage.getItem('ew-panel-a'));
@@ -35,95 +67,154 @@ export function applyStyleTokens() {
   bus.emit('style', { key: '*', value: null });
 }
 
-export const panelAlpha = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-a'));
+export const panelAlpha = () => {
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--panel-a'));
+  return Number.isFinite(v) ? v : (defaultTokens['--panel-a'] ?? FALLBACK_PANEL_A);
+};
 export function setPanelAlpha(v) {
+  captureDefaults();
+  const def = defaultTokens['--panel-a'] ?? FALLBACK_PANEL_A;
+  const o = load();
+  if (v == null || Math.abs(Number(v) - def) < 0.005) {
+    rootStyle().removeProperty('--panel-a');
+    delete o['--panel-a'];
+    save(o);
+    bus.emit('style', { key: '--panel-a', value: null });
+    return;
+  }
   rootStyle().setProperty('--panel-a', String(v));
-  const o = load(); o['--panel-a'] = String(v); save(o);
+  o['--panel-a'] = String(v); save(o);
   bus.emit('style', { key: '--panel-a', value: String(v) });
 }
 
 const XR_PANEL_A_RANGE = [0.6, 1];
 const xrPanelAlphaToken = () => {
   const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xr-panel-a'));
-  return Number.isFinite(v) ? v : 1;
+  return Number.isFinite(v) ? v : (defaultTokens['--xr-panel-a'] ?? FALLBACK_XR_PANEL_A);
 };
 export function setXrPanelAlpha(v) {
+  captureDefaults();
+  const def = defaultTokens['--xr-panel-a'] ?? FALLBACK_XR_PANEL_A;
+  const o = load();
+  if (v == null) {
+    rootStyle().removeProperty('--xr-panel-a');
+    delete o['--xr-panel-a'];
+    save(o);
+    bus.emit('style', { key: '--xr-panel-a', value: null });
+    return;
+  }
   const n = Math.min(XR_PANEL_A_RANGE[1], Math.max(XR_PANEL_A_RANGE[0], Number(v)));
   if (!Number.isFinite(n)) return;
+  if (Math.abs(n - def) < 0.005) {
+    rootStyle().removeProperty('--xr-panel-a');
+    delete o['--xr-panel-a'];
+    save(o);
+    bus.emit('style', { key: '--xr-panel-a', value: null });
+    return;
+  }
   rootStyle().setProperty('--xr-panel-a', String(n));
-  const o = load(); o['--xr-panel-a'] = String(n); save(o);
+  o['--xr-panel-a'] = String(n); save(o);
   bus.emit('style', { key: '--xr-panel-a', value: String(n) });
 }
 
-let repaintDials = null;
-bus.on('style', (e) => { if (e?.key === '--xr-panel-a' || e?.key === '--panel-a' || e?.key === '*') repaintDials?.(); });
+let repaintAll = null;
+bus.on('style', () => { repaintAll?.(); });
 
 function currentHex(f) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(f.key).trim();
-  return f.kind === 'rgbTriplet' ? tripletToHex(v) : v;
+  const hex = f.kind === 'rgbTriplet' ? tripletToHex(v) : v;
+  return /^#[0-9a-f]{6}$/i.test(hex) ? normHex(hex) : (defaultTokens[f.key] ?? f.fallback);
+}
+
+function setColorToken(f, hex) {
+  captureDefaults();
+  const def = defaultTokens[f.key] ?? f.fallback;
+  const o = load();
+  if (!hex || normHex(hex) === def) {
+    rootStyle().removeProperty(f.key);
+    delete o[f.key];
+    save(o);
+    bus.emit('style', { key: f.key, value: null });
+    return;
+  }
+  const v = f.kind === 'rgbTriplet' ? hexToTriplet(hex) : hex;
+  rootStyle().setProperty(f.key, v);
+  o[f.key] = v; save(o);
+  bus.emit('style', { key: f.key, value: v });
 }
 
 export function initStylePanel() {
   applyStyleTokens();
-  makeSection('🎨 style', (body) => {
+  makeSection('Style', (body) => {
+    if (body.dataset.init) { repaintAll?.(); return; }
+    body.dataset.init = '1';
     body.innerHTML = '';
+    const reset = createResetGroup('Style');
+    const swatches = [];
+    const colorRows = [];
     for (const f of FIELDS) {
-      const row = document.createElement('label');
-      row.className = 'row';
-      row.style.cssText = 'display:flex;align-items:center;gap:10px;';
-      const sw = document.createElement('input');
-      sw.type = 'color';
-      sw.value = currentHex(f);
-      sw.oninput = () => {
-        const v = f.kind === 'rgbTriplet' ? hexToTriplet(sw.value) : sw.value;
-        rootStyle().setProperty(f.key, v);
-        bus.emit('style', { key: f.key, value: v });
-        const o = load(); o[f.key] = v; save(o);
-      };
-      const name = document.createElement('span');
-      name.textContent = f.label;
-      row.append(sw, name);
-      body.appendChild(row);
+      const { row, input } = colorRow(f.label, currentHex(f), (hex) => setColorToken(f, hex));
+      swatches.push([f, input]);
+      reset.bind(row, {
+        get: () => currentHex(f),
+        def: () => defaultTokens[f.key] ?? f.fallback,
+        eq: (a, b) => normHex(a) === normHex(b),
+        set: (hex) => setColorToken(f, hex),
+        repaint: () => { input.value = currentHex(f); },
+      });
+      colorRows.push(row);
     }
-    const dial = (label, title, min, max, get, set) => {
-      const row = document.createElement('label');
-      row.className = 'row'; row.title = title;
-      const nm = document.createElement('span');
-      nm.className = 'nm'; nm.textContent = label;
-      const input = document.createElement('input');
-      input.type = 'range'; input.min = min; input.max = max; input.step = 0.02;
-      input.value = get();
-      const val = document.createElement('span');
-      val.className = 'v'; val.textContent = Number(input.value).toFixed(2);
-      input.oninput = () => { set(input.value); val.textContent = Number(input.value).toFixed(2); };
-      row.append(nm, input, val);
-      body.appendChild(row);
-      return { repaint: () => { input.value = get(); val.textContent = Number(input.value).toFixed(2); } };
-    };
-    const vis = dial('desktop panel opacity', 'the desktop panels\' glass: lower lets the world show through. VR panels have their own dial below.',
-      0.3, 1, panelAlpha, setPanelAlpha);
-    const xrVis = dial('VR panel opacity', 'the panels in a headset: 1 is solid (the default); lower lets the world show through behind the text.',
-      ...XR_PANEL_A_RANGE, xrPanelAlphaToken, setXrPanelAlpha);
-    repaintDials = () => { vis.repaint(); xrVis.repaint(); };
+    const vis = sliderRow('Desktop opacity', {
+      min: 0.3, max: 1, step: 0.02, value: panelAlpha(), vW: '34px',
+      hint: 'Desktop panel transparency. Lower lets the world show through.',
+      fmt: (v) => Number(v).toFixed(2),
+      onInput: (v) => { setPanelAlpha(v); return v; },
+    });
+    const xrVis = sliderRow('VR opacity', {
+      min: XR_PANEL_A_RANGE[0], max: XR_PANEL_A_RANGE[1], step: 0.02, value: xrPanelAlphaToken(), vW: '34px',
+      hint: 'Headset panel opacity (1 is solid).',
+      fmt: (v) => Number(v).toFixed(2),
+      onInput: (v) => { setXrPanelAlpha(v); return v; },
+    });
+    const repaintDial = (d, v) => { d.input.value = String(v); d.out.textContent = Number(v).toFixed(2); };
+    reset.bind(vis.row, {
+      get: () => panelAlpha(),
+      def: () => defaultTokens['--panel-a'] ?? FALLBACK_PANEL_A,
+      eq: (a, b) => Math.abs(a - b) < 0.005,
+      set: (v) => setPanelAlpha(v),
+      repaint: () => repaintDial(vis, panelAlpha()),
+    });
+    reset.bind(xrVis.row, {
+      get: () => xrPanelAlphaToken(),
+      def: () => defaultTokens['--xr-panel-a'] ?? FALLBACK_XR_PANEL_A,
+      eq: (a, b) => Math.abs(a - b) < 0.005,
+      set: (v) => setXrPanelAlpha(v),
+      repaint: () => repaintDial(xrVis, xrPanelAlphaToken()),
+    });
 
-    const names = checkRow('always show names', () => alwaysNames(), (on) => setAlwaysNames(!!on));
+    const names = toggleRow('Always show names', () => alwaysNames(), (on) => setAlwaysNames(!!on));
     names.id = 'style-always-names';
-    names.title = 'every name within range shows, through walls, all the time — what holding N does for a moment';
-    body.appendChild(names);
+    names.title = 'Keep nearby nameplates visible at all times (same as holding N).';
+    const namesCb = names.querySelector('input');
+    reset.bind(names, {
+      get: () => !!alwaysNames(),
+      def: false,
+      set: (v) => setAlwaysNames(!!v),
+      repaint: () => { namesCb.checked = !!alwaysNames(); },
+    });
+    body.append(
+      sectionCard('Colors', ...colorRows).group,
+      sectionCard('Opacity', vis.row, xrVis.row).group,
+      sectionCard('Nameplates', names).group,
+      reset.footer(),
+    );
 
-    const reset = document.createElement('button');
-    reset.textContent = 'reset to defaults';
-    reset.style.cssText = 'margin-top:6px;';
-    reset.onclick = () => {
-      for (const f of FIELDS) rootStyle().removeProperty(f.key);
-      rootStyle().removeProperty('--panel-a');
-      rootStyle().removeProperty('--xr-panel-a');
-      save({});
-      const inputs = reset.parentElement.querySelectorAll('input[type=color]');
-      FIELDS.forEach((f, i) => { inputs[i].value = currentHex(f); });
-      vis.repaint(); xrVis.repaint();
-      bus.emit('style', { key: '*', value: null });
+    repaintAll = () => {
+      for (const [f, inp] of swatches) inp.value = currentHex(f);
+      repaintDial(vis, panelAlpha());
+      repaintDial(xrVis, xrPanelAlphaToken());
+      namesCb.checked = !!alwaysNames();
+      reset.sync();
     };
-    body.appendChild(reset);
   }, { id: 'style', host: 'settings' });
 }

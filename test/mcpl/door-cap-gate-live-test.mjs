@@ -21,8 +21,8 @@
 //      declared "agent", so the frame also carries chat:from-agent and
 //      metadata.declares.
 //
-// The harness owns its ports, its state and its children, the pattern of test/mcpl/join-rfc005-test.ts: free ports
-// (harness kernelPort here; racy, so readiness checks ownership), a per-run nonce both children echo, OS port
+// The harness owns its ports, its state and its children via harness startServer / startDoor (free ports with
+// per-run nonce ownership + squatter retry; kernelPort is only used for the impostor negative control), OS port
 // ownership as a Linux second opinion, scratch-bound tokens/worlds/state, verified termination, and a before/after
 // receipt that the repository's mcpl/state.json was untouched.
 //
@@ -32,15 +32,13 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, existsSync, statSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, kernelPort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, kernelPort, scratchState, startDoor, startServer } from "../harness/harness.ts";
 import { createServer as createHttpServer } from "node:http";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 import { capabilityMatches, CAP, MCPL_ADVERTISEMENT, FEATURE_SETS } from "../../mcpl/declaration.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
-// racy in principle, which is why readiness below verifies ownership rather than trusting whatever answers
-const SEQ_PORT = kernelPort(), DOOR_PORT = kernelPort();
 const JOIN = "cap-gate-test-door";
 const NONCE = `t${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
 const scratch = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "capgate-"));
@@ -58,35 +56,11 @@ const snapState = () => existsSync(REPO_STATE)
       hash: new Bun.CryptoHasher("sha256").update(readFileSync(REPO_STATE)).digest("hex") }
   : { exists: false, mtimeMs: 0, hash: "" };
 const repoStateBefore = snapState();
-const BUN = process.execPath.includes("bun") ? process.execPath : "bun";
 
 const S = suite("door-cap-gate-live");
 const check = (name, ok, extra) => S.check(name, ok, extra);
 
-// Every child is registered before it can be lost; the exit hook is the
-// last-resort net (process.exit does not run finally blocks).
-const kids = [];
-function child(args, env) {
-  const p = spawn(BUN, args, { env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "pipe"] });
-  let err = "";
-  p.stderr.on("data", (d) => { err += String(d); });
-  p.errText = () => err.slice(-400);
-  kids.push(p);
-  return p;
-}
-process.on("exit", () => { for (const p of kids) { try { p.kill("SIGKILL"); } catch {} } });
 process.on("uncaughtException", (e) => { console.error(e); process.exit(1); });
-
-/** SIGTERM, AWAIT exit, escalate to SIGKILL only on timeout — a kill that does
- *  not wait races the child's own orderly shutdown (the #125 tmp-file class). */
-function awaitExit(p, ms = 5000) {
-  return new Promise((resolve) => {
-    if (p.exitCode !== null) return resolve(true);
-    const t = setTimeout(() => { try { p.kill("SIGKILL"); } catch {} }, ms);
-    p.once("exit", () => { clearTimeout(t); resolve(true); });
-    try { p.kill("SIGTERM"); } catch { clearTimeout(t); resolve(true); }
-  });
-}
 
 /** PIDs listening on a TCP port, from the OS: a Linux second opinion (elsewhere null, without spawning: the per-run
  *  nonce is the portable proof). A missing `ss` arrives as an async `error` event on the child, not a throw from
@@ -127,7 +101,7 @@ function descendantsOf(root) {
 // readiness on wait.ts's until: a child that died or a stale listener ends the wait at once, by name
 async function ready(what, probe, deps, ms = 20000) {
   const r = await until(what, async () => {
-    for (const d of deps) if (d.exitCode !== null) return { dead: `child exited early (${d.exitCode}) ${d.errText()}` };
+    for (const d of deps) if (d.exitCode !== null) return { dead: `child exited early (${d.exitCode}) ${d.errText?.() ?? ""}` };
     try { return (await probe()) && { ok: true }; } catch (e) { if (/stale listener/.test(e.message)) return { dead: e.message }; throw e; }
   }, { ms });
   if (r.dead) throw new Error(`${what}: ${r.dead}`);
@@ -168,6 +142,8 @@ const doorNonceProbe = (port) => async () => {
   check("eidoverse.typing uses channels.typing", FEATURE_SETS["eidoverse.typing"].uses.includes(CAP.channelsTyping));
   check("the door does not advertise channels.streaming", MCPL_ADVERTISEMENT.channels.streaming === false);
   check("no feature set uses channels.streaming", Object.values(FEATURE_SETS).every((fs) => !fs.uses.includes("channels.streaming")));
+  check("the door advertises toolInput.streaming", MCPL_ADVERTISEMENT.toolInput.streaming === true);
+  check("eidoverse.tool-streaming uses toolInput.streaming", FEATURE_SETS["eidoverse.tool-streaming"].uses.includes(CAP.toolInputStreaming));
 }
 
 // ── NEGATIVE CONTROL 1: an impostor listener must be REFUSED, not adopted. ──
@@ -194,31 +170,34 @@ const doorNonceProbe = (port) => async () => {
 }
 
 // ── the rig ──────────────────────────────────────────────────────────────────
-console.log(`sequencer :${SEQ_PORT}, door :${DOOR_PORT}, scratch ${scratch}`);
 // Seed a stale state tmp as if a previous incarnation died mid-write: the
 // door must sweep it at boot (receipt for the carried #125 machinery — and it
 // cannot pass vacuously, because the tmp is ALWAYS there at boot).
 writeFileSync(`${statePath}.tmp`, "");
-const seq = child(["server/server.ts"],
-  { ...scratchState(), PORT: String(SEQ_PORT), JOIN_TOKEN: JOIN, WORLDS_DIR: scratch, WORLD_INSTANCE_NONCE: NONCE, SKIP_OPT_SWEEP: "1",
-    AGENT_TOKENS_PATH: tokensPath });   // the world honours the same enrolments the MCPL door does
-const door = child(["mcpl/net-server.ts"], {
-  MCPL_PORT: String(DOOR_PORT), WORLD_URL: `ws://127.0.0.1:${SEQ_PORT}/ws`, WORLD_TOKEN: JOIN,
-  MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
-});
-
-let obs = null, gatedRef = null, fullRef = null;
+let seq = null, door = null, obs = null, gatedRef = null, fullRef = null;
 try {
-  await ready("world /version echoes our nonce", async () => {
-    const r = await fetch(`http://127.0.0.1:${SEQ_PORT}/version`);
-    if (!r.ok) return false;
-    const body = await r.json().catch(() => null);
-    if (body && !("instance" in body)) throw new Error("a world answered but WITHOUT our nonce — stale listener");
-    return body?.instance === NONCE;
-  }, [seq]);
-  await ready("world port owned by OUR child", ownsPort("world", SEQ_PORT, seq), [seq]);
-  await ready("door /healthz echoes our nonce", doorNonceProbe(DOOR_PORT), [seq, door]);
-  await ready("door port owned by OUR child", ownsPort("door", DOOR_PORT, door), [seq, door]);
+  const tailErr = (p) => { try { return readFileSync(p, "utf8").trim().slice(-600); } catch { return ""; } };
+  seq = await startServer({
+    ...process.env, ...scratchState(), JOIN_TOKEN: JOIN, WORLDS_DIR: scratch, SKIP_OPT_SWEEP: "1",
+    AGENT_TOKENS_PATH: tokensPath,   // the world honours the same enrolments the MCPL door does
+  }, scratch, { ms: 20_000, tag: "world" });
+  if (seq.dead) {
+    const tail = tailErr(seq.errPath);
+    throw new Error(`world server failed to start (exit ${seq.proc.exitCode}); logs at ${seq.logPath}${tail ? `\n${tail}` : ""}`);
+  }
+  const SEQ_PORT = seq.port;
+  door = await startDoor({
+    ...process.env, WORLD_URL: `ws://127.0.0.1:${SEQ_PORT}/ws`, WORLD_TOKEN: JOIN,
+    MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
+  }, scratch, { ms: 20_000, tag: "door" });
+  if (door.dead) {
+    const tail = tailErr(door.errPath);
+    throw new Error(`MCPL door failed to start (exit ${door.proc.exitCode}); logs at ${door.logPath}${tail ? `\n${tail}` : ""}`);
+  }
+  const DOOR_PORT = door.port;
+  console.log(`sequencer :${SEQ_PORT}, door :${DOOR_PORT}, scratch ${scratch}`);
+  await ready("world port owned by OUR child", ownsPort("world", SEQ_PORT, seq.proc), [seq.proc]);
+  await ready("door port owned by OUR child", ownsPort("door", DOOR_PORT, door.proc), [seq.proc, door.proc]);
   const osOwnership = (await listenerPids(SEQ_PORT)) !== null && existsSync("/proc");
   console.log(osOwnership
     ? "  identity: per-run nonce + OS port ownership (linux)"
@@ -228,7 +207,7 @@ try {
   // Ground truth: a raw world-ws observer, embodied, remembering every say,
   // and when each of the door body's typing signals arrived.
   const seen = [], names = {};
-  const typings = [];
+  const typings = [], captions = [];
   // the door body's arrivals, and whether it has posed since the latest one (a body that is in the world and ticking)
   let arrivals = 0, posedSinceArrival = false, obsJoined = false, animStops = 0;
   obs = new WebSocket(`ws://127.0.0.1:${SEQ_PORT}/ws`);
@@ -244,6 +223,7 @@ try {
       if (m.type === "log") { Object.assign(names, m.names ?? {});
         for (const e of m.entries ?? []) if (e?.kind === "say") seen.push({ who: names[e.actor] ?? e.actor, text: e.body?.text }); }
       if (m.type === "typing" && m.id === "claude") typings.push(Date.now());
+      if (m.type === "caption" && m.id === "claude") captions.push(m);
       if (m.type === "anim" && m.id === "claude" && m.stop === true) animStops++;
     };
   }
@@ -375,8 +355,8 @@ try {
   // unavailable for want of channels.typing, so the receipt is degraded and
   // names it, and channels/typing from that host raises no dots.
   r = await full.request("featureSets/update", {
-    effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
-      "channels.publish", "channels.incoming", "channels.streaming"] });
+    effectiveCapabilities: ["tools", "toolInput.streaming", "channels.register", "channels.lifecycle",
+      "channels.publish", "channels.incoming"] });
   const typingSet = r.result?.unavailableFeatures?.find((u) => u.featureSet === "eidoverse.typing");
   check("a grant without channels.typing: mode degraded, eidoverse.typing alone unavailable, for want of channels.typing",
     r.result?.accepted === true && r.result?.mode === "degraded" && r.result?.unavailableFeatures?.length === 1 &&
@@ -392,14 +372,14 @@ try {
     heardFirst && typings.length === before, `typing signals: ${typings.length - before}`);
   // Then the grant a host gives this door now: everything it advertises.
   r = await full.request("featureSets/update", {
-    effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
+    effectiveCapabilities: ["tools", "toolInput.streaming", "channels.register", "channels.lifecycle",
       "channels.publish", "channels.incoming", "channels.typing"] });
   check("full grant accepted, mode full", r.result?.accepted === true && r.result?.mode === "full",
     JSON.stringify(r).slice(0, 160));
   await pause("the body's one-a-second typing throttle", 1200);
   check("granted: channels/typing raises the dots, from the same host and body",
     await typingRaised(full, 3000));
-  // A grant that withdraws channels.typing while the dots are up ends them:
+  // A grant that withdraws channels.typing and toolInput.streaming ends both:
   // after a moment for a signal already in flight, no new one arrives.
   await pause("the body's one-a-second typing throttle", 1200);
   before = typings.length;
@@ -408,20 +388,37 @@ try {
   r = await full.request("featureSets/update", {
     effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
       "channels.publish", "channels.incoming"] });
-  check("a grant that withdraws channels.typing is accepted, eidoverse.typing unavailable",
-    r.result?.accepted === true && r.result?.unavailableFeatures?.some((u) => u.featureSet === "eidoverse.typing"),
-    JSON.stringify(r).slice(0, 200));
+  check("a grant that withdraws channels.typing & toolInput.streaming is accepted, both feature sets unavailable",
+    r.result?.accepted === true
+      && r.result?.unavailableFeatures?.some((u) => u.featureSet === "eidoverse.typing")
+      && r.result?.unavailableFeatures?.some((u) => u.featureSet === "eidoverse.tool-streaming"),
+    JSON.stringify(r).slice(0, 240));
   const sentBefore = await stoppedAfter(full);
   before = typings.length;
+  const capBefore = captions.length;
+  full.notify("channels/outgoing/chunk", { inferenceId: "gate-deny-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "LEAK-stream" });
+  full.notify("tools/input/chunk", { toolCallId: "gate-deny-tc1", name: "say", argument: "text", index: 0, delta: "LEAK-tool-stream" });
   await pause("5.5 s spans the body's typing refresh: no new signal in it IS the row", 5500);
-  check("…and the dots it was keeping up get no new signal", sentBefore && typings.length === before,
-    `typing signals after the grant changed: ${typings.length - before}`);
+  check("…and the dots it was keeping up get no new signal, and ungranted stream chunks emit no caption",
+    sentBefore && typings.length === before && captions.length === capBefore,
+    `typing signals: ${typings.length - before}, captions: ${captions.length - capBefore}`);
   // Granted again for the rest of the run.
   r = await full.request("featureSets/update", {
-    effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
+    effectiveCapabilities: ["tools", "toolInput.streaming", "channels.register", "channels.lifecycle",
       "channels.publish", "channels.incoming", "channels.typing"] });
   check("granted again, mode full", r.result?.accepted === true && r.result?.mode === "full",
     JSON.stringify(r).slice(0, 160));
+  const capBeforeOk = captions.length;
+  full.notify("tools/input/chunk", { toolCallId: "gate-allow-tc1", name: "say", argument: "text", index: 0, delta: "Tool streamed ok", last: true });
+  const gotToolStreamCap = !!(await tryUntil("granted tools/input/chunk emits a streaming caption",
+    () => captions.slice(capBeforeOk).some((c) => c.state === "streaming" && c.text === "Tool streamed ok"), { ms: 3000, step: 50 }));
+  full.notify("tools/input/abort", { toolCallId: "gate-allow-tc1", name: "say" });
+  const capBeforeChan = captions.length;
+  full.notify("channels/outgoing/chunk", { inferenceId: "gate-allow-1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Ignored channel stream" });
+  await pause("channels/outgoing/chunk is ignored because channels.streaming is false", 120);
+  const chanEmitted = captions.slice(capBeforeChan).some((c) => c.text === "Ignored channel stream");
+  check("…and granted tools/input/chunk streams captions while channels/outgoing/chunk stays ignored",
+    gotToolStreamCap && !chanEmitted, JSON.stringify(captions.slice(capBeforeOk)));
   await pause("the body's one-a-second typing throttle", 1200);
   check("…and a start under the restored grant raises the dots again", await typingRaised(full, 3000));
   r = await full.request("channels/publish", {
@@ -467,7 +464,7 @@ try {
   if (obs) { try { obs.close(); } catch {} }
   // Verified termination: SIGTERM, await exit, SIGKILL only on timeout —
   // the door's signal handler needs the grace to sweep its own tmp.
-  await Promise.all(kids.map((p) => awaitExit(p)));
+  await Promise.all([seq?.close(), door?.close()]);
   // Scratch receipts BEFORE removal: an orderly door leaves state, never tmp.
   check("teardown: no state tmp left in the owned state dir", !existsSync(`${statePath}.tmp`));
   const after = snapState();

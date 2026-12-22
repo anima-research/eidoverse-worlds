@@ -1,6 +1,6 @@
 // test/gate/chrome.ts — the one place a Chromium is found and its launch flags are chosen: the gate's preflight
 // (run.ts), the bench harness (test/harness/harness.ts), browser-check's CDP launch (cdpPage), and most standalone
-// benches (bench/drawbench.ts and test/client/roaming-renderer-check.ts pick their own).
+// benches (bench/drawbench.ts and test/labs/roaming-renderer.lab.ts pick their own).
 //   findChrome()            CHROME, else playwright's own build, else this OS's installed Chrome/Edge, else (Linux) the
 //                           newest full Chromium in playwright's cache, else its newest headless shell
 //   chromeArgs({…})         a CDP-driven launch: headless, debugging port, fresh profile, quiet profile flags, this OS's flags
@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { until } from "./wait.ts";
-import { killChild, killSuiteAtExit } from "./procgroup.ts";
+import { killChild, killTreeAtExit } from "./procgroup.ts";
 
 const SYSTEM: Record<string, string[]> = {
   win32: [
@@ -102,14 +102,14 @@ export function playwrightArgs({ port = 0, extra = [] }: { port?: number; extra?
   return [`--remote-debugging-port=${port}`, ...extra, ...platformArgs(platform)];
 }
 
-export type Cdp = { send<T = any>(m: string, p?: unknown): Promise<T> };
+export type Cdp = { send<T = any>(m: string, p?: unknown, timeoutMs?: number): Promise<T> };
 /** One CDP call's budget. SwiftShader can pin a page's main thread past 60 s on a full world (Commons, 10-15), so a
  *  probe that needs to wait sets CDP_CALL_MS; the default is the old 60 s. */
-const CDP_CALL_MS = Math.max(1000, Number(process.env.CDP_CALL_MS) || 60_000);
+export const CDP_CALL_MS = Math.max(1000, Number(process.env.CDP_CALL_MS) || 60_000);
 export function cdpOn(ws: WebSocket): Cdp {
   let id = 0;
   return {
-    send<T = any>(method: string, params: unknown = {}): Promise<T> {
+    send<T = any>(method: string, params: unknown = {}, timeoutMs = CDP_CALL_MS): Promise<T> {
       const myId = ++id;
       return new Promise((resolveP, reject) => {
         const finish = (err?: Error, result?: T) => {
@@ -123,7 +123,7 @@ export function cdpOn(ws: WebSocket): Cdp {
           if (m.id === myId) finish(m.error ? new Error(`${method}: ${m.error.message}`) : undefined, m.result);
         };
         const onClose = () => finish(new Error(`${method}: browser connection closed`));
-        const timer = setTimeout(() => finish(new Error(`${method}: timed out`)), CDP_CALL_MS);
+        const timer = setTimeout(() => finish(new Error(`${method}: timed out`)), timeoutMs);
         ws.addEventListener("message", onMsg);
         ws.addEventListener("close", onClose);
         // closing or closed: a send now is discarded, so no reply can come (and once closed, no close event either): the call
@@ -138,10 +138,10 @@ export function cdpOn(ws: WebSocket): Cdp {
 
 /** Runtime.evaluate awaited by value, in one command, with the page holding the expression's promise until a task after it
  *  settles (the inspector's own hold is weak: git log -S evaluateHeld). The expression runs by indirect eval, as a script. */
-export function evaluateHeld(send: (method: string, params: Record<string, unknown>) => Promise<any>, params: Record<string, unknown>): Promise<any> {
+export function evaluateHeld(send: (method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<any>, params: Record<string, unknown>, timeoutMs?: number): Promise<any> {
   const expression = `(() => { const v = (0, eval)(${JSON.stringify(String(params.expression))}); if (v instanceof Promise) { const held = (globalThis.__evaluateHeld ??= new Set()); held.add(v);
     const drop = () => setTimeout(() => held.delete(v)); v.then(drop, drop); } return v; })()`;
-  return send("Runtime.evaluate", { ...params, expression, awaitPromise: true, returnByValue: true });
+  return send("Runtime.evaluate", { ...params, expression, awaitPromise: true, returnByValue: true }, timeoutMs);
 }
 
 // Every launched browser not yet closed, reaped as the process exits: a probe or suite that ends early (a process.exit, a throw
@@ -149,11 +149,12 @@ export function evaluateHeld(send: (method: string, params: Record<string, unkno
 const UNCLOSED = new Set<() => void>();
 let reapArmed = false;
 export function reapAtExit(child: { pid?: number; exitCode: number | null; signalCode: string | null; kill(sig?: NodeJS.Signals): boolean }, profile: string): () => void {
-  // on Windows the browser's own children outlive a plain kill: its tree, synchronously
+  // kill the browser and all of its helper children synchronously (taskkill /T on Windows; ppid tree + exit wait on POSIX
+  // so helpers stay in the suite's process group yet cannot outlive child.kill and recreate profile files after rmSync)
   const reap = () => {
-    if (child.exitCode == null && child.signalCode == null && child.pid) { if (process.platform === "win32") killSuiteAtExit(child.pid); else try { child.kill("SIGKILL"); } catch { /* gone */ } }
+    if (child.exitCode == null && child.signalCode == null && child.pid) killTreeAtExit(child.pid);
     // until it stays gone, for up to 3 s, sleeping synchronously ('exit' has no event loop): Windows frees a killed tree's
-    // handles a moment later (EBUSY; Bun's rmSync ignores maxRetries), and on Linux a dying browser's helpers can still write
+    // handles a moment later (EBUSY; Bun's rmSync ignores maxRetries)
     const nap = new Int32Array(new SharedArrayBuffer(4)), end = performance.now() + 3000;
     for (;;) {
       try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: next pass */ }
@@ -169,7 +170,7 @@ export function reapAtExit(child: { pid?: number; exitCode: number | null; signa
 
 /** One headless page, driven over raw CDP on the runtime's own WebSocket: the way every browser suite drives Chrome.
  *  Not playwright: under Bun on Windows its launch (extra pipe descriptors Bun's spawn doesn't pass) and its connectOverCDP
- *  (its websocket transport) both hang to their timeouts (10-22, Burrow: the same launch took 112 ms under Node). The page
+ *  (its websocket transport) both hang to their timeouts (10-22, local Windows host: the same launch took 112 ms under Node). The page
  *  starts blank with Runtime enabled, so an error in the first script is caught; `errors` collects uncaught exceptions
  *  and console.error. close() ends the browser and removes its profile. */
 export async function cdpPage({ args = [] }: { args?: string[] } = {}) {

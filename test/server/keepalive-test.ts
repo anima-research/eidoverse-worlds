@@ -7,11 +7,12 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, startServer, startDoor } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
+import { helloOf } from "../../shared/protocol/hello.js";
+import { WorldAgent } from "../../mcpl/agent.ts";
 
-const WPORT = freePort(8957), MPORT = freePort(WPORT + 1);
 // MISSES is overridable so the suite can prove this test has teeth: run it
 // with KEEPALIVE_MISSES=1 (the old single-miss behaviour) and the
 // survive-a-miss assertion must FAIL.
@@ -24,21 +25,9 @@ await Bun.write(tokensPath, JSON.stringify({ "keepalive-labtok": { id: "claude",
 const S = suite("keepalive");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
 
-// process.execPath, not "bun": the PATH "bun" is an npm .cmd shim on Windows
-// whose pid dies immediately, orphaning both of these on their ports where
-// they poison the next run.
-const world = Bun.spawn([process.execPath, "server/server.ts"], {
-  env: { ...process.env, ...scratchState(), PORT: String(WPORT), WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath },   // the world honours the same enrolments the MCPL door does
-  stdout: "ignore", stderr: "ignore",
-});
-const mcpl = Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  env: {
-    ...process.env, MCPL_PORT: String(MPORT),
-    WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
-    MCPL_PING_SEC: String(PING_SEC), MCPL_PING_MISSES: String(MISSES), MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
-  },
-  stdout: "ignore", stderr: "ignore",
-});
+let world: Awaited<ReturnType<typeof startServer>> | null = null;
+let startedDoor: Awaited<ReturnType<typeof startDoor>> | null = null;
+let MPORT = 0;
 
 /** Minimal masked client text frame (payloads here are well under 64KiB). */
 function textFrame(s: string): Buffer {
@@ -94,24 +83,68 @@ async function handshake(p: Peer) {
   await until("the door answered initialize", () => p.heard.includes('"result"'));
   p.send(INITED);
 }
-const listening = (port: number) => new Promise<boolean>((res) => {
-  const s = connect(port, "127.0.0.1"); s.on("connect", () => { s.destroy(); res(true); }); s.on("error", () => res(false));
-});
-
 try {
-  await until("the world serves", () => fetch(`http://127.0.0.1:${WPORT}/`).then(() => true, () => false), { ms: 20_000 });
-  await until("the MCPL door listens", () => listening(MPORT), { ms: 20_000 });
+  world = await startServer({
+    ...process.env, WORLDS_DIR: worldsDir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
+    PRESENCE_STALL_MS: "600",
+  }, worldsDir, { from: 8957, ms: 20_000, tag: "world" });
+  if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.logPath}`);
+  startedDoor = await startDoor({
+    ...process.env, WORLD_URL: `ws://127.0.0.1:${world.port}/ws`,
+    MCPL_PING_SEC: String(PING_SEC), MCPL_PING_MISSES: String(MISSES), MCPL_STALL_MISSES: "1",
+    MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
+  }, worldsDir, { from: world.port + 1, ms: 20_000, tag: "door" });
+  if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
+  MPORT = startedDoor.port;
+
+  // Watch the world as a spectator so we can observe the MCPL agent's relayed presence and #530 stall frames.
+  const openWorldSock = (id: string, opts: { spectate?: boolean; autoPong?: boolean } = {}) =>
+    new Promise<{ ws: WebSocket; msgs: any[]; close(): void }>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${world!.port}/ws`);
+      const msgs: any[] = [];
+      let done = false;
+      const timer = setTimeout(() => { if (!done) { done = true; reject(new Error(`${id} join timeout`)); } }, 8000);
+      ws.onopen = () => ws.send(JSON.stringify({
+        type: "join", world: "commons", id, replica: true, hello: helloOf(),
+        ...(opts.spectate ? { spectate: true } : {}),
+      }));
+      ws.onmessage = (ev) => {
+        const m = JSON.parse(String(ev.data));
+        msgs.push(m);
+        if (m.type === "ping" && opts.autoPong !== false) ws.send(JSON.stringify({ type: "pong" }));
+        if (m.type === "snapshot" && !done) { done = true; clearTimeout(timer); resolve({ ws, msgs, close: () => { try { ws.close(); } catch {} } }); }
+      };
+      ws.onerror = (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } };
+    });
+  const watcher = await openWorldSock("watcher", { spectate: true, autoPong: true });
+  const lastClaudeStalled = (from = 0) => {
+    for (let i = watcher.msgs.length - 1; i >= from; i--) {
+      const m = watcher.msgs[i];
+      if (m?.type === "presence" && m.id === "claude" && typeof m.stalled === "boolean") return m.stalled;
+    }
+    return null;
+  };
+  const sawClaudePoseAway = (from = 0) =>
+    watcher.msgs.slice(from).some((m) => m?.type === "frame" && m.poses?.claude?.presence === "away");
+  const waitClaudeArrived = (from: number) =>
+    tryUntil("claude arrived on the world", () => watcher.msgs.slice(from).some((m) => m.type === "arrive" && m.id === "claude"), { ms: 4000 });
 
   // ── a thinking agent: connected, handshaken, then silent ──
+  const quietFrom = watcher.msgs.length;
   const quiet = await deafPeer();
   await handshake(quiet);
   check("a silent agent connects", quiet.closedAt === 0);
+  await waitClaudeArrived(quietFrom);
+  check("connected agent arrives without stalled flag (#530)", lastClaudeStalled(quietFrom) === null, lastClaudeStalled(quietFrom));
 
-  // OLD behaviour reaped it here (one missed pong). It must survive.
+  // OLD behaviour reaped it here (one missed pong). It must survive, and (#530) broadcast presence {stalled: true} without overwriting pose.presence.
   await pause("two missed pings: the single-miss check reaped here, the grace window must not", PING_SEC * 1000 * 2 + 400);
   check("survives missed pongs that the old single-miss check would have killed",
     quiet.closedAt === 0,
     `died after ${((quiet.closedAt - quiet.openedAt) / 1000).toFixed(1)}s`);
+  check("MCPL door marks silent host connection stalled (not voluntary away) before reaping (#530)",
+    quiet.closedAt === 0 && lastClaudeStalled(quietFrom) === true && !sawClaudePoseAway(quietFrom),
+    { stalled: lastClaudeStalled(quietFrom), poseAway: sawClaudePoseAway(quietFrom) });
 
   // ...but a peer that never answers at all IS still reaped, just later.
   await tryUntil("the deaf peer is reaped", () => quiet.closedAt !== 0, { ms: PING_SEC * 1000 * (MISSES + 3) });
@@ -123,18 +156,172 @@ try {
   quiet.sock.destroy();
 
   // ── an agent that TALKS is alive, pongs or not: inbound traffic is proof ──
+  const chattyFrom = watcher.msgs.length;
   const chatty = await deafPeer();
   await handshake(chatty);
+  await waitClaudeArrived(chattyFrom);
   const talk = setInterval(() => chatty.send(JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/list" })),
     PING_SEC * 700);
   await pause("longer than the whole grace window: talking must keep it alive that long", PING_SEC * 1000 * (MISSES + 3));
   clearInterval(talk);
   check("an agent that keeps talking is never reaped, pongs or not",
     chatty.closedAt === 0, `died after ${((chatty.closedAt - chatty.openedAt) / 1000).toFixed(1)}s`);
+  check("talking MCPL host never stalls (#530)",
+    !watcher.msgs.slice(chattyFrom).some((m) => m.type === "presence" && m.id === "claude" && m.stalled === true),
+    watcher.msgs.slice(chattyFrom).filter((m) => m.type === "presence" && m.id === "claude"));
   chatty.sock.destroy();
+
+  // ── a connected host mid-think (zero JSON-RPC traffic, answering transport WS pongs): never stalled or reaped (#530) ──
+  const thinkFrom = watcher.msgs.length;
+  const thinking = await new Promise<{ ws: WebSocket; close(): void; closed(): boolean }>((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=keepalive-labtok`);
+    let isClosed = false, done = false;
+    const timer = setTimeout(() => { if (!done) { done = true; reject(new Error("thinking host timeout")); } }, 8000);
+    ws.onopen = () => ws.send(INIT);
+    ws.onmessage = (ev) => {
+      if (!done && String(ev.data).includes('"result"')) {
+        done = true; clearTimeout(timer); ws.send(INITED);
+        resolve({ ws, close: () => { try { ws.close(); } catch {} }, closed: () => isClosed });
+      }
+    };
+    ws.onclose = () => { isClosed = true; };
+    ws.onerror = (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } };
+  });
+  await waitClaudeArrived(thinkFrom);
+  const beforeThink = watcher.msgs.length;
+  await pause("past stall threshold with zero RPC traffic while WS pongs flow (mid-turn think)", PING_SEC * 1000 * 2 + 400);
+  const sawStalledDuringThink = watcher.msgs.slice(beforeThink).some((m) => m.type === "presence" && m.id === "claude" && m.stalled === true);
+  check("connected host mid-think (answering WS pongs, zero RPCs) stays unstalled and emits no presence {stalled:true} (#530)",
+    !thinking.closed() && !sawStalledDuringThink && !sawClaudePoseAway(beforeThink),
+    { closed: thinking.closed(), sawStalledDuringThink, poseAway: sawClaudePoseAway(beforeThink) });
+  thinking.close();
+
+  // ── a stalled MCPL host that speaks again before reap recovers from stalled back to unstalled (#530) ──
+  const recFrom = watcher.msgs.length;
+  const recovering = await deafPeer();
+  await handshake(recovering);
+  await waitClaudeArrived(recFrom);
+  await tryUntil("recovering host flips to stalled after missed ping", () => lastClaudeStalled(recFrom) === true, { ms: PING_SEC * 1000 * 3 + 500 });
+  check("silent host broadcasts presence {stalled: true} without voluntary away before recovery (#530)",
+    lastClaudeStalled(recFrom) === true && !sawClaudePoseAway(recFrom),
+    { stalled: lastClaudeStalled(recFrom), poseAway: sawClaudePoseAway(recFrom) });
+  recovering.send(JSON.stringify({ jsonrpc: "2.0", id: 77, method: "tools/list" }));
+  await tryUntil("recovering host broadcasts presence {stalled: false} on inbound traffic", () => lastClaudeStalled(recFrom) === false, { ms: 3000 });
+  check("silent host recovers to unstalled on inbound traffic without touching voluntary presence (#530)",
+    lastClaudeStalled(recFrom) === false && !sawClaudePoseAway(recFrom),
+    { stalled: lastClaudeStalled(recFrom), poseAway: sawClaudePoseAway(recFrom) });
+  recovering.sock.destroy();
+
+  // ── #530: world-server connection stall detection, ping/pong probe, snapshot parity, recovery, and agent look ──
+  const responder = await openWorldSock("responder", { autoPong: true });
+  const staller = await openWorldSock("staller", { autoPong: false });
+  // Send an initial pose with voluntary presence "busy" so look() exercises the position-known branch and preserves "busy" on recovery.
+  staller.ws.send(JSON.stringify({ type: "pose", pose: { p: [2, 0, 0], yaw: 0, clip: "idle", presence: "busy" } }));
+  const ghost = await openWorldSock("ghost-spec", { spectate: true, autoPong: false });
+
+  await tryUntil("staller receives liveness ping and is marked stalled", () =>
+    staller.msgs.some((m) => m.type === "ping")
+    && watcher.msgs.some((m) => m.type === "presence" && m.id === "staller" && m.stalled === true),
+    { ms: 4000 });
+  check("world server probes silent participant with ping (#530)",
+    staller.msgs.some((m) => m.type === "ping"));
+  check("world server broadcasts presence {id, stalled: true} after PRESENCE_STALL_MS (#530)",
+    watcher.msgs.some((m) => m.type === "presence" && m.id === "staller" && m.stalled === true));
+  check("participant answering ping with pong is never marked stalled (#530)",
+    !watcher.msgs.some((m) => m.type === "presence" && m.id === "responder" && m.stalled === true));
+  check("silent spectator never broadcasts stalled presence (#530)",
+    !watcher.msgs.some((m) => m.type === "presence" && m.id === "ghost-spec"));
+
+  // Late joiner snapshot includes stalled: true, and WorldAgent look() surfaces it.
+  const late = await openWorldSock("late-viewer", { spectate: true, autoPong: true });
+  const lateSnap = late.msgs.find((m) => m.type === "snapshot");
+  const stalledEntry = (lateSnap?.present ?? []).find((p: any) => p.id === "staller");
+  const healthyEntry = (lateSnap?.present ?? []).find((p: any) => p.id === "responder");
+  check("late-join snapshot carries stalled: true for stalled participant only (#530)",
+    stalledEntry?.stalled === true && !healthyEntry?.stalled, { stalledEntry, healthyEntry });
+
+  const agentViewer = new WorldAgent({ name: "looker", world: "commons", url: `ws://127.0.0.1:${world.port}/ws`, resolveRelative: false });
+  await agentViewer.connect();
+  const lookWhileStalled = agentViewer.look();
+  check("agent look() reports stalled participant as connection stalled (#530)",
+    /staller[^\n]*connection stalled/.test(lookWhileStalled), lookWhileStalled);
+
+  // Stop agentViewer's pose ticker past PRESENCE_STALL_MS: only its world-side `ping` -> `pong` handler keeps it unstalled.
+  clearInterval((agentViewer as any).ticker);
+  (agentViewer as any).ticker = null;
+  const beforeAgentPing = watcher.msgs.length;
+  await pause("past PRESENCE_STALL_MS with agent pose ticker paused so world ping->pong is exercised", 900);
+  const lookerStalled = watcher.msgs.slice(beforeAgentPing).some((m) => m.type === "presence" && m.id === "looker" && m.stalled === true);
+  check("WorldAgent answers world-side ping with pong even with pose ticker paused (#530)", !lookerStalled, { lookerStalled });
+
+  // Recovery: sending pong clears stalled immediately and broadcasts stalled: false.
+  staller.ws.send(JSON.stringify({ type: "pong" }));
+  await tryUntil("staller clears stalled on inbound pong", () =>
+    watcher.msgs.some((m) => m.type === "presence" && m.id === "staller" && m.stalled === false),
+    { ms: 2000 });
+  check("inbound pong clears stalled and broadcasts stalled: false (#530)",
+    watcher.msgs.some((m) => m.type === "presence" && m.id === "staller" && m.stalled === false));
+  await tryUntil("agentViewer clears stalled on staller", () => agentViewer.people.get("staller")?.stalled === false, { ms: 2000 });
+  const lookRecovered = agentViewer.look();
+  check("agent look() clears connection stalled and restores busy once participant recovers (#530)",
+    !/staller[^\n]*connection stalled/.test(lookRecovered) && /staller[^\n]*busy/.test(lookRecovered), lookRecovered);
+
+  // Stalled participant sending explicit leave does not emit a spurious stalled: false before leave.
+  const leaver = await openWorldSock("stalled-leaver", { autoPong: false });
+  await tryUntil("stalled-leaver marked stalled", () =>
+    watcher.msgs.some((m) => m.type === "presence" && m.id === "stalled-leaver" && m.stalled === true), { ms: 3000 });
+  const beforeLeave = watcher.msgs.length;
+  leaver.ws.send(JSON.stringify({ type: "leave" }));
+  await tryUntil("stalled-leaver leaves", () =>
+    watcher.msgs.slice(beforeLeave).some((m) => m.type === "leave" && m.id === "stalled-leaver"), { ms: 2000 });
+  const postLeave = watcher.msgs.slice(beforeLeave);
+  check("explicit leave from a stalled participant emits leave without spurious stalled: false (#530)",
+    !postLeave.some((m) => m.type === "presence" && m.id === "stalled-leaver" && m.stalled === false), postLeave);
+  leaver.close();
+
+  // host-stalled rate-limit exemption: one real transition per second bypasses an exhausted MSG_RATE bucket,
+  // while rapid true/false toggling within 1 s falls back under MSG_RATE (no unthrottled fanout spam).
+  const flapper = await openWorldSock("host-flapper", { autoPong: true });
+  await tryUntil("watcher sees host-flapper arrive", () =>
+    watcher.msgs.some((m) => m.type === "arrive" && m.id === "host-flapper"), { ms: 2000 });
+  const beforeFlap = watcher.msgs.length;
+  // Drain MSG_RATE (2 * 60 = 120 burst) and send 1st real transition + 20 rapid toggles in one synchronous batch
+  // (no await in between, so slow CI scheduling can't refill tokens mid-test).
+  for (let i = 0; i < 150; i++) flapper.ws.send(JSON.stringify({ type: "noop-burst" }));
+  flapper.ws.send(JSON.stringify({ type: "host-stalled", stalled: true }));
+  for (let i = 0; i < 20; i++) flapper.ws.send(JSON.stringify({ type: "host-stalled", stalled: i % 2 === 1 }));
+  flapper.close();
+  await tryUntil("watcher sees host-flapper leave (FIFO fence)", () =>
+    watcher.msgs.slice(beforeFlap).some((m) => m.type === "leave" && m.id === "host-flapper"), { ms: 2000 });
+  const flaps = watcher.msgs.slice(beforeFlap).filter((m) => m.type === "presence" && m.id === "host-flapper");
+  check("first real host-stalled transition bypasses exhausted MSG_RATE (#530)",
+    flaps.length >= 1 && flaps[0].stalled === true, { flaps: flaps.length, first: flaps[0] });
+  check("rapid host-stalled toggling within 1 s is rate-limited (no unthrottled presence fanout) (#530)",
+    flaps.length <= 2, { flaps: flaps.length });
+
+  // Astra's recovery reproduction (#530): true -> exhaust MSG_RATE -> false within 1 s must ALWAYS clear stalled
+  const quickRec = await openWorldSock("host-quick-rec", { autoPong: true });
+  await tryUntil("watcher sees host-quick-rec arrive", () =>
+    watcher.msgs.some((m) => m.type === "arrive" && m.id === "host-quick-rec"), { ms: 2000 });
+  const beforeQuick = watcher.msgs.length;
+  quickRec.ws.send(JSON.stringify({ type: "host-stalled", stalled: true }));
+  for (let i = 0; i < 150; i++) quickRec.ws.send(JSON.stringify({ type: "noop-burst" }));
+  quickRec.ws.send(JSON.stringify({ type: "host-stalled", stalled: false }));
+  quickRec.close();
+  await tryUntil("watcher sees host-quick-rec leave (FIFO fence)", () =>
+    watcher.msgs.slice(beforeQuick).some((m) => m.type === "leave" && m.id === "host-quick-rec"), { ms: 2000 });
+  const quickEvents = watcher.msgs.slice(beforeQuick).filter((m) => m.type === "presence" && m.id === "host-quick-rec");
+  check("host-stalled:false within 1 s of true under exhausted MSG_RATE always clears stalled (#530)",
+    quickEvents.length === 2 && quickEvents[0].stalled === true && quickEvents[1].stalled === false,
+    { quickEvents });
+
+  agentViewer.close();
+  late.close(); ghost.close(); staller.close(); responder.close(); watcher.close();
 } catch (e) {
   check("the suite ran to the end", false, (e as Error).stack);
 } finally {
-  world.kill(); mcpl.kill();
+  const procs = [world?.proc, startedDoor?.proc].filter((p): p is Bun.Subprocess => !!p);
+  for (const p of procs) p.kill();
+  await Promise.all(procs.map((p) => p.exited));
 }
 S.done();

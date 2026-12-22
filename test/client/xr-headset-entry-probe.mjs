@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/xr-headset-entry-probe.mjs — the Windows Chrome headset entry's wiring, in one emulated session through the
 // real visor and the real enterVR (IWER, headless). The timing is xr-headset-entry-test.mjs's, on a fake clock; the whole
 // matrix (a slow start, a re-entry, no frames, a hidden start, the Quest control) is test/labs/xr-headset-entry.lab.mjs.
@@ -8,27 +9,21 @@
 // A blank page with no WebGL 2 context: on Windows (windows-latest's known gap) the W rows are n/a, with the reason; on
 // Linux and macOS, which have one, it is a FAIL, so losing WebGL there can't pass the gate silently.
 // Usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-headset-entry-probe.mjs [origin]
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, noWebGL2 } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { entry, leaveOf, WIN, UNMETERED_LOG } from '../harness/xr-entry-rig.mjs';
 import { until } from '../gate/wait.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const { check, na, done } = checker();
+const C = checker(), { check, done } = C;
 // the WebGL rows, read off this file's own check() calls (H0, H1: the harness's)
 const ROWS = [...readFileSync(fileURLToPath(import.meta.url), 'utf8').matchAll(/\bcheck\((['"])(W\d+)\b/g)].map((m) => m[2]);
 const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
-const why = await noWebGL2(page);
-await browser.close();
+const why = await xrGLOrNa('xr-headset-entry-probe', page, C, () => browser.close(), { stop: false, rows: ROWS });
+if (!why) await browser.close();
 const world = await ownedWorld({ live: process.argv[2] ?? null, env: UNMETERED_LOG });
 try {
-  if (why && process.platform === 'win32') {   // windows-latest's gap: the WebGL rows can't run; H1, the harness's own row, still does
-    for (const r of ROWS) na(`${r} (the WebGL XR entry)`, `${why}: an ?xr=1 boot forces WebGL, so nothing here can run`);
-    console.log(`OPTIONAL xr-headset-entry-probe: ${ROWS.length} WebGL rows n/a: ${why}`);   // run.ts lists it under "optional, not run"
-  } else {
-    check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !why, why);
-    if (!why) await windowsOff();
-  }
+  if (!why) await windowsOff();
   await h1();
 } finally { try { await world.close(); } catch {} }
 done(why ? ` (${why})` : '');

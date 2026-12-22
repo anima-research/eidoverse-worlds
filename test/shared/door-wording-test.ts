@@ -4,11 +4,12 @@
 // TOOL_FOLDS) is checked through the tool that
 // does it now; a refusal that moved to the world's authority is gone
 // here, with a note saying where its code is pinned (its words are the authority's, not pinned here). body_state/reach use this protocol's facts: o.pose.clip is a clip,
-// a seat is left with detach, a reach is released with reach {release: true}.
+// a seat is left with vacate, a reach is released with reach {release: true}.
 import { noWorldUrl } from "../harness/no-world.ts";
 import { mkCheck } from "../harness/harness.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 import { tryUntil } from "../gate/wait.ts";
-import { handleTool, screenshotTool, snapCallBudgetMs, snapClock, TOOLS } from "../../mcpl/tools.ts";
+import { handleTool, screenshotTool, screenshotCallBudgetMs, screenshotClock, TOOLS } from "../../mcpl/tools.ts";
 import { shown } from "../../shared/shown.js";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { BodyStateReader } from "../../mcpl/body-state.ts";
@@ -21,10 +22,10 @@ import { wireState } from "../../shared/protocol/replica.js";
 import { emptyState } from "../../shared/protocol/fold.js";
 
 const { check, tally } = mkCheck();
-// The wording checks read ONE answer from the world server; the snapshot tool's retries have their own checks below.
+// The wording checks read ONE answer from the world server; the screenshot tool's retries have their own checks below.
 const ONCE = { budgetMs: 0 };
-const snapTries = new Map<string, number>();
-let lastSnapBudget: string | null = null;   // the ?budget= the tool sent on its latest /snap
+const shotTries = new Map<string, number>();
+let lastShotBudget: string | null = null, oldAsks = 0;   // the ?budget= the tool sent on its latest /screenshot
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=", "base64");
 const said = (r: any) => String(r?.content?.[0]?.text ?? "");
 
@@ -55,22 +56,25 @@ const world = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
   const u = new URL(req.url);
   if (u.pathname === "/avatars") return Response.json(roster);
   if (u.pathname === "/library-models") return Response.json([]);
-  if (u.pathname === "/snap") {
+  // a world server from before the rename (shared/shims.js, by "door"): its /screenshot is a missing client file, "not found"
+  if (u.pathname === "/snap") { oldAsks++; return u.searchParams.get("follow") === "older" ? new Response(PNG_1PX, { headers: { "content-type": "image/png" } }) : new Response("not found", { status: 404 }); }
+  if (u.pathname === "/screenshot" && u.searchParams.get("follow") === "older") return new Response("not found", { status: 404 });
+  if (u.pathname === "/screenshot") {
     // The broker's answers (server/screenshots.ts), in its order: the renderer asked for, then the
     // body followed. The body's name also picks how the world's renderers answer; any other name
     // finds none of the kind asked for serving.
     const renderer = u.searchParams.get("renderer"), follow = u.searchParams.get("follow");
-    lastSnapBudget = u.searchParams.get("budget");
+    lastShotBudget = u.searchParams.get("budget");
     if (follow === "hang") {
-      snapTries.set("hang", (snapTries.get("hang") ?? 0) + 1);
-      req.signal.addEventListener("abort", () => snapTries.set("hang-aborted", (snapTries.get("hang-aborted") ?? 0) + 1));
+      shotTries.set("hang", (shotTries.get("hang") ?? 0) + 1);
+      req.signal.addEventListener("abort", () => shotTries.set("hang-aborted", (shotTries.get("hang-aborted") ?? 0) + 1));
       return new Promise<Response>(() => {});
     }
     // "<answer>-<n>": refuse n times with that answer, then serve a picture (the retry checks below). Like the real
     // server, the passing refusals carry Retry-After; a proxy's 502 does not.
     const later = /^(loading|busy|busy60|slow|proxied)-(\d+)$/.exec(follow ?? "");
     if (later) {
-      const seen = (snapTries.get(follow!) ?? 0) + 1; snapTries.set(follow!, seen);
+      const seen = (shotTries.get(follow!) ?? 0) + 1; shotTries.set(follow!, seen);
       if (seen > Number(later[2])) return new Response(PNG_1PX, { headers: { "content-type": "image/png" } });
       const [msg, st] = later[1] === "loading" ? ["the renderer is still loading this world — 1 model still loading (0 in); try again in a few seconds", 503]
         : later[1] === "busy" || later[1] === "busy60" ? ["renderers busy; retry in a few seconds", 429]
@@ -81,7 +85,7 @@ const world = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
         ...(retryAfter ? { "retry-after": retryAfter } : {}), ...(later[1] === "proxied" ? { "content-type": "text/html" } : {}) } });
     }
     if (follow === "badimage") {
-      snapTries.set("badimage", (snapTries.get("badimage") ?? 0) + 1);
+      shotTries.set("badimage", (shotTries.get("badimage") ?? 0) + 1);
       return new Response("renderer could not supply a valid image", { status: 502 });   // the world server's own 502
     }
     const [said, status] = renderer !== "auto" && renderer !== "browser" && renderer !== "unreal" ? ["renderer must be auto, unreal, or browser", 400]
@@ -111,7 +115,7 @@ const goneBase = `http://127.0.0.1:${gone.port}`;
 gone.stop(true);
 
 const agent: any = {
-  httpBase: `http://127.0.0.1:${world.port}`, world: "w", name: "me",
+  httpBase: `http://127.0.0.1:${world.port}`, world: "w", name: "me", inspects: () => true, seesThing: () => true,   // a builder's tools (perceive.js)
   entities: new Map(), people: new Map(), pos: { x: 0, y: 0, z: 0 }, yaw: 0,
   heightAt: () => 0, verbs: [] as unknown[], verb(v: string, a: unknown) { this.verbs.push([v, a]); }, face() {},
   // Names resolve as a body resolves them; requests go to a stand-in authority that takes them.
@@ -150,7 +154,7 @@ try {
   // spawn is an old name: an unknown tool now (Mica 11-05), refused with the unknown-tool words, and nothing ran
   const noLib = said(await call("spawn", { query: "zzz" }));
   check("spawn is refused as an unknown tool, and nothing ran",
-    noLib === `there's no tool named "spawn" on this server, so nothing ran (did you mean say?); your tool list has the ones it serves`, noLib);
+    noLib === `there's no tool named "spawn" on this server, so nothing ran (did you mean create?); your tool list has the ones it serves`, noLib);
   // place's id is the world's authority's to resolve here (namedThings passes an unknown name on, for the
   // authority's own not-found words, spec/refusal-codes.json), so main's two door-side place refusals have no door here.
   const noBody = said(await call("set_avatar", { avatar: "zed" }));
@@ -167,9 +171,9 @@ try {
   const single = await call("travel", { world: "annex" });
   check("travel on a single-world door says the door fronts one world, which its operator chooses",
     single.isError === true && said(single) === "travel isn't available on this server: it fronts a single world, so you stayed where you are; its operator chooses that world (WORLD_NAME)", said(single));
-  const snap = said(await screenshotTool(agent, "first", undefined, "auto", {}, ONCE));
-  check("a snapshot the server refused gives its status and its answer, with no quotes nested in ours",
-    snap === `screenshot: no picture was taken; the world server answered 503 (no renderer is currently serving world "w"), so try again in a while`, snap);
+  const shot = said(await screenshotTool(agent, "first", undefined, "auto", {}, ONCE));
+  check("a screenshot the server refused gives its status and its answer, with no quotes nested in ours",
+    shot === `screenshot: no picture was taken; the world server answered 503 (no renderer is currently serving world "w"), so try again in a while`, shot);
   const unrealOnly = said(await screenshotTool(agent, "first", undefined, "unreal", {}, ONCE));
   check("...an Unreal-only one with none there says to try again, or that browser can get one",
     unrealOnly === `screenshot: no picture was taken; the world server answered 503 (no unreal renderer is currently serving world "w"), so try again in a while, or ask for renderer "browser"`, unrealOnly);
@@ -182,6 +186,15 @@ try {
   const away = said(await screenshotTool({ ...agent, name: "gone" }, "first", undefined, "auto", {}, ONCE));
   check("...a body that isn't in the world says calling again works once what the server said has changed",
     away === `screenshot: no picture was taken; the world server answered 404 ("gone" is not present in "w"), so calling again works only once what it says has changed`, away);
+  check("...and a world server's own 404 is not asked again by the old route name", oldAsks === 0, `${oldAsks} asks of /snap`);
+  // a world server not yet updated has no /screenshot: the door asks its old /snap once, says so once, and the picture comes back
+  { const warns: string[] = [], warn = console.warn; console.warn = (m: string) => { warns.push(String(m)); };
+    try {
+      const older = await screenshotTool({ ...agent, name: "older" }, "first", undefined, "auto", {}, ONCE);
+      const again = await screenshotTool({ ...agent, name: "older" }, "first", undefined, "auto", {}, ONCE);
+      check("a world server from before the rename still gives a picture, by its old /snap, and the door says so once",
+        [older, again].every((o: any) => o?.content?.[0]?.type === "image") && oldAsks === 2 && warns.filter((w) => w.startsWith("[shim] this world server has no /screenshot yet")).length === 1, { oldAsks, warns, older: said(older) });
+    } finally { console.warn = warn; } }
   const busy = said(await screenshotTool({ ...agent, name: "busy" }, "first", undefined, "auto", {}, ONCE));
   check("...busy renderers say a few seconds",
     busy === "screenshot: no picture was taken; the world server answered 429 (renderers busy; retry in a few seconds), so try again in a few seconds", busy);
@@ -195,19 +208,19 @@ try {
   check("...and an answer of nothing but whitespace gives the status alone",
     blank === "screenshot: no picture was taken; the world server answered 502, so try again in a while", blank);
   // A first call should come back with a picture: "not yet" answers are asked again within the call's budget.
-  // The retry loop's pauses run on a virtual clock (tools.ts snapClock): each is recorded and moves it at once.
-  const pauses: number[] = []; let vt = 0; const realNow = snapClock.now;
-  snapClock.now = () => realNow() + vt; snapClock.pause = async (ms) => { pauses.push(ms); vt += ms; };
+  // The retry loop's pauses run on a virtual clock (tools.ts screenshotClock): each is recorded and moves it at once.
+  const pauses: number[] = []; let vt = 0; const realNow = screenshotClock.now;
+  screenshotClock.now = () => realNow() + vt; screenshotClock.pause = async (ms) => { pauses.push(ms); vt += ms; };
   const paused = () => pauses.splice(0).join(",");
   const img = (r: any) => r?.content?.some((c: any) => c.type === "image") && r.isError !== true;
   for (const [who, what, wait] of [["loading-1", "a renderer still loading the world (503)", "2000"], ["busy-1", "busy renderers (429, after its retry-after)", "1000"],
     ["slow-1", "a frame that came too late (504)", "1000"], ["proxied-1", "a proxy cutting the wait (502)", "2000"]] as const) {
     const r = await screenshotTool({ ...agent, name: who }, "first", undefined, "auto", {}, { budgetMs: 20_000 }), p = paused();
-    check(`a first call that met ${what} once still comes back with the picture, after its ${wait} ms pause`, img(r) && snapTries.get(who) === 2 && p === wait, `${said(r)} tries=${snapTries.get(who)} pauses=${p}`);
+    check(`a first call that met ${what} once still comes back with the picture, after its ${wait} ms pause`, img(r) && shotTries.get(who) === 2 && p === wait, `${said(r)} tries=${shotTries.get(who)} pauses=${p}`);
   }
   {
     const r = await screenshotTool({ ...agent, name: "loading-2" }, "first", undefined, "auto", {}, { budgetMs: 20_000 }), p = paused();
-    check("…and one refused twice, after two pauses of 2 s", img(r) && snapTries.get("loading-2") === 3 && p === "2000,2000", `${said(r)} pauses=${p}`);
+    check("…and one refused twice, after two pauses of 2 s", img(r) && shotTries.get("loading-2") === 3 && p === "2000,2000", `${said(r)} pauses=${p}`);
   }
   {
     // a budget that runs out: the last answer, saying how many tries and how long
@@ -229,50 +242,62 @@ try {
     // a proxy's bare 502, again and again (a server restarting behind it): tried once more, then answered
     const r = await screenshotTool({ ...agent, name: "proxied-9" }, "first", undefined, "auto", {}, { budgetMs: 20_000 }), p = paused();
     check("a proxy's 502 without Retry-After is tried once more, then answered: not held for the whole budget",
-      r.isError === true && snapTries.get("proxied-9") === 2 && /after 2 tries over 2 s/.test(said(r)) && p === "2000", `${said(r)} pauses=${p}`);
+      r.isError === true && shotTries.get("proxied-9") === 2 && /after 2 tries over 2 s/.test(said(r)) && p === "2000", `${said(r)} pauses=${p}`);
     const own = await screenshotTool({ ...agent, name: "badimage" }, "first", undefined, "auto", {}, { budgetMs: 20_000 });
     check("…but the world server's own 502 (no valid image) is answered at once, not asked again",
-      own.isError === true && snapTries.get("badimage") === 1 && !/tries/.test(said(own)), `${said(own)} tries=${snapTries.get("badimage")}`);
+      own.isError === true && shotTries.get("badimage") === 1 && !/tries/.test(said(own)), `${said(own)} tries=${shotTries.get("badimage")}`);
   }
   {
     // the tool tells the server what is left of the call, and nothing when it asks once
     await screenshotTool({ ...agent, name: "loading-0" }, "first", undefined, "auto", {}, { budgetMs: 20_000 });
-    const sent = Number(lastSnapBudget);
-    check("the tool sends the server what is left of its budget (?budget=)", sent > 15_000 && sent <= 20_000, String(lastSnapBudget));
+    const sent = Number(lastShotBudget);
+    check("the tool sends the server what is left of its budget (?budget=)", sent > 15_000 && sent <= 20_000, String(lastShotBudget));
     await screenshotTool({ ...agent, name: "loading-0" }, "first", undefined, "auto", {}, ONCE);
-    check("…and no budget when it asks once", lastSnapBudget === null, String(lastSnapBudget));
+    check("…and no budget when it asks once", lastShotBudget === null, String(lastShotBudget));
   }
   {
-    // SNAP_CALL_BUDGET_MS: 57 s unset or empty, 0 asks once, up to 600000; anything else is said once and ignored
-    const saved = process.env.SNAP_CALL_BUDGET_MS, warns: string[] = [], warn = console.warn;
+    // SCREENSHOT_CALL_BUDGET_MS: 57 s unset or empty, 0 asks once, up to 600000; anything else is said once and ignored
+    const saved = process.env.SCREENSHOT_CALL_BUDGET_MS, warns: string[] = [], warn = console.warn;
     console.warn = (...a: unknown[]) => { warns.push(a.join(" ")); };
-    const at = (v: string | undefined) => { if (v === undefined) delete process.env.SNAP_CALL_BUDGET_MS; else process.env.SNAP_CALL_BUDGET_MS = v; return snapCallBudgetMs(); };
+    const at = (v: string | undefined) => { if (v === undefined) delete process.env.SCREENSHOT_CALL_BUDGET_MS; else process.env.SCREENSHOT_CALL_BUDGET_MS = v; return screenshotCallBudgetMs(); };
     const got = [at(undefined), at(""), at("0"), at("20000"), at("600000"), at("600001"), at("-1"), at("soon")];
-    console.warn = warn; if (saved === undefined) delete process.env.SNAP_CALL_BUDGET_MS; else process.env.SNAP_CALL_BUDGET_MS = saved;
-    check("SNAP_CALL_BUDGET_MS: unset/empty 57 s, 0 once, 20000, the 600000 cap; past it, negative or junk → 57 s",
+    console.warn = warn; if (saved === undefined) delete process.env.SCREENSHOT_CALL_BUDGET_MS; else process.env.SCREENSHOT_CALL_BUDGET_MS = saved;
+    check("SCREENSHOT_CALL_BUDGET_MS: unset/empty 57 s, 0 once, 20000, the 600000 cap; past it, negative or junk → 57 s",
       JSON.stringify(got) === JSON.stringify([57_000, 57_000, 0, 20_000, 600_000, 57_000, 57_000, 57_000]), JSON.stringify(got));
-    check("…and a bad value is said once, not on every call", warns.length === 1 && /SNAP_CALL_BUDGET_MS="600001" is not a number of ms from 0 to 600000; using 57000/.test(warns[0]), JSON.stringify(warns));
+    check("…and a bad value is said once, not on every call", warns.length === 1 && /SCREENSHOT_CALL_BUDGET_MS="600001" is not a number of ms from 0 to 600000; using 57000/.test(warns[0]), JSON.stringify(warns));
+  }
+  {
+    // its old name SNAP_CALL_BUDGET_MS (shared/shims.js) is still read, said once with the new name; the new name wins when both are set
+    const keep = { n: process.env.SCREENSHOT_CALL_BUDGET_MS, o: process.env.SNAP_CALL_BUDGET_MS }, warns: string[] = [], warn = console.warn;
+    console.warn = (...a: unknown[]) => { warns.push(a.join(" ")); };
+    delete process.env.SCREENSHOT_CALL_BUDGET_MS; process.env.SNAP_CALL_BUDGET_MS = "20000";
+    const old = [screenshotCallBudgetMs(), screenshotCallBudgetMs()];
+    process.env.SCREENSHOT_CALL_BUDGET_MS = "30000"; const both = screenshotCallBudgetMs();
+    console.warn = warn;
+    for (const [k, v] of [["SCREENSHOT_CALL_BUDGET_MS", keep.n], ["SNAP_CALL_BUDGET_MS", keep.o]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    check("the old SNAP_CALL_BUDGET_MS is still read, and said once with its new name; the new one wins over it",
+      JSON.stringify(old) === "[20000,20000]" && both === 30_000 && warns.length === 1 && /\[shim\] SNAP_CALL_BUDGET_MS is the old name of SCREENSHOT_CALL_BUDGET_MS/.test(warns[0]), JSON.stringify({ old, both, warns }));
   }
   {
     // a server asking for a long pause (Retry-After: 60) is waited at most 10 s; with 17 s of budget that still leaves a
     // try (without the cap, 60 s would not fit and the call would be answered at once, with no picture)
     const r = await screenshotTool({ ...agent, name: "busy60-1" }, "first", undefined, "auto", {}, { budgetMs: 17_000 }), p = paused();
     check("a Retry-After past 10 s is waited 10 s, and a try that fits the budget still comes back with the picture",
-      img(r) && snapTries.get("busy60-1") === 2 && p === "10000", `${said(r)} pauses=${p}`);
+      img(r) && shotTries.get("busy60-1") === 2 && p === "10000", `${said(r)} pauses=${p}`);
   }
   {
     // a server that takes the request and never answers: the backstop ends the call, and says what happened
-    const backstops: number[] = [], realTimeout = AbortSignal.timeout, realNow = Date.now, frozen = realNow(); let fired = 0;
-    Date.now = () => frozen + fired;
+    const backstops: number[] = [], realTimeout = AbortSignal.timeout, frozen = Date.now(); let fired = 0;
     AbortSignal.timeout = (ms: number) => { backstops.push(ms); const s = realTimeout.call(AbortSignal, ms); s.addEventListener("abort", () => { fired = ms; }); return s; };
-    const r = await screenshotTool({ ...agent, name: "hang" }, "first", undefined, "auto", {}, { budgetMs: 1_000, noAnswerGraceMs: 500 }).finally(() => { AbortSignal.timeout = realTimeout; Date.now = realNow; });
+    const r = await withFakeClock({ date: () => frozen + fired }, () =>
+      screenshotTool({ ...agent, name: "hang" }, "first", undefined, "auto", {}, { budgetMs: 1_000, noAnswerGraceMs: 500 }).finally(() => { AbortSignal.timeout = realTimeout; }));
     const waited = Number(/gave no answer in (\d+) s;/.exec(said(r))?.[1]);
     check("a server that never answers is reported as giving no answer (it may still be taking the picture), not as unreachable",
       r.isError === true && /^screenshot: the world server gave no answer in \d+ s; it may still be taking the picture, so try again in a few seconds$/.test(said(r)) && waited === 2, said(r));
-    await tryUntil("the server sees the call give up", () => snapTries.get("hang-aborted") === 1, { ms: 3000 });
+    await tryUntil("the server sees the call give up", () => shotTries.get("hang-aborted") === 1, { ms: 3000 });
     check("…the call asked once and gave up after its budget plus the grace (1.5 s), closing the request it sent",
-      snapTries.get("hang") === 1 && JSON.stringify(backstops) === "[1500]" && snapTries.get("hang-aborted") === 1,
-      `asked ${snapTries.get("hang")}, backstops ${JSON.stringify(backstops)}, aborted ${snapTries.get("hang-aborted")}`);
+      shotTries.get("hang") === 1 && JSON.stringify(backstops) === "[1500]" && shotTries.get("hang-aborted") === 1,
+      `asked ${shotTries.get("hang")}, backstops ${JSON.stringify(backstops)}, aborted ${shotTries.get("hang-aborted")}`);
   }
   const worldsDown = said(await call("worlds"));
   check("worlds names the server's status", /^worlds: the world server answered 500, so the list isn't known/.test(worldsDown), worldsDown);
@@ -283,7 +308,7 @@ try {
   check("measure gives the server's status and its error, with no quotes nested in ours",
     geomError === `measure: the world server answered 404 (no entity "err" in w), so nothing was measured`, geomError);
   agent.httpBase = goneBase;
-  check("a snapshot from a server that's gone says no picture arrived",
+  check("a screenshot from a server that's gone says no picture arrived",
     /^screenshot failed: no picture arrived from the world server \(.+\); try again/.test(said(await screenshotTool(agent, "first", undefined, "auto", {}, ONCE))));
   {
     paused(); const r = await screenshotTool(agent, "first", undefined, "auto", {}, { budgetMs: 20_000 }), p = paused();
@@ -621,13 +646,13 @@ try {
   rider.selfObservedAt = Date.now();
   rider.mounts.set("rider", { to: "nowhere", slot: "seat" });
   const unseated = await rider.bodyState("rider");
-  check("your seat that can't be placed says detach gets you off it, once this body has rejoined",
-    unseated.error === `nothing of your body was read, since your seat can't be placed: unknown id (not a thing, and not mounted); detach gets you off it (detach {escape: true} if the seat holds you) once this body has rejoined the world`, unseated.error);
+  check("your seat that can't be placed says vacate gets you off it, once this body has rejoined",
+    unseated.error === `nothing of your body was read, since your seat can't be placed: unknown id (not a thing, and not mounted); vacate gets you off it (vacate {escape: true} if the seat holds you) once this body has rejoined the world`, unseated.error);
   rider.joined = true;
   const seatedJoined = await rider.bodyState("rider");
   rider.joined = false;
-  check("...and while it's joined, that detach gets you off it",
-    seatedJoined.error === `nothing of your body was read, since your seat can't be placed: unknown id (not a thing, and not mounted); detach gets you off it (detach {escape: true} if the seat holds you)`, seatedJoined.error);
+  check("...and while it's joined, that vacate gets you off it",
+    seatedJoined.error === `nothing of your body was read, since your seat can't be placed: unknown id (not a thing, and not mounted); vacate gets you off it (vacate {escape: true} if the seat holds you)`, seatedJoined.error);
   rider.people.set("perch", { id: "perch", avatar: "body.vrm", pose: standing(), agent: false, observedAt: Date.now(), bodyGeneration: 1 });
   rider.mounts.set("perch", { to: "nowhere", slot: "seat" });
   const perched = await rider.bodyState("perch");

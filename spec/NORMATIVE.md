@@ -50,7 +50,7 @@ The bone (normative): **every act on someone else's body goes through one reques
 
 | What | Rule | Status |
 |---|---|---|
-| The gates | Two per body, each on or off: `move` (shove — a `/boom`'s force too — and displace: dragged, carried, seated, occupied) and `touch` (touch, intimate, pose) | trial |
+| The gates | Two per body, each on or off: `move` (shove — a `/boom`'s force too — and displace: dragged, carried, seated, occupied) and `touch` (near, touch, intimate, pose) | trial |
 | The lists | `allow` (always yes, every class, whatever the gates say) and `block` (always no, whatever the gates say), per person, standing until changed | trial |
 | Order | `block` > `allow` > my gate for the class > the world's `body-default` for that gate > the default | trial |
 | Default | `move` on, `touch` off; a world sets its own with `@world.body-default {move?, touch?}` | default |
@@ -74,18 +74,18 @@ does, and no role overrides it).
 | The basic role's id | `basic`, renamed from `member` so `member` can mean an account. A stored `member` in a role position folds as `basic` (PROTOCOL §3, §7); a write naming it there stores `basic` | decided · R (the fork's maintainer), 2026-12-06 10:25: "I'd just rebuild the 448 PR to touch protocol, explain that we were missing an 'account' word and 'member' was the most intuitive, we're changing the bottom rung role to 'basic'" |
 | No rung below the floor | `none` is gone: a grant of it is refused; a stored one (old logs) reads as no grant; a ban or a mute does what it did | trial · ratified tel0s 11-06 (delegated) |
 | Doors | client presets that write `access` and the newcomer role: `open` (newcomers build) · `public` (newcomers play) · `invite-only` · `watch` | trial · ratified tel0s 11-06 (delegated) |
-| Permissions | `build`, `editOthers`, `editWorld`, `generate`, `fly`, `scripts`, `pauseScripts`, `mute`, `kick`, `ban`, `grantRoles`, `readChat` | trial · ratified tel0s 11-06 (delegated) |
-| Built-in roles | basic: none · builder: build, editOthers, scripts · moderator: those + pauseScripts, mute, kick, ban, grantRoles · owner: all | trial · ratified tel0s 11-06 (delegated) |
+| Permissions | `build`, `inspect`, `editOthers`, `editWorld`, `generate`, `fly`, `scripts`, `pauseScripts`, `mute`, `kick`, `ban`, `grantRoles`, `readChat` | trial · ratified tel0s 11-06 (delegated); `inspect` trial since 2026-12-15 (Rab), not yet ratified |
+| Built-in roles | basic: none · builder: build, editOthers, scripts · moderator: those + pauseScripts, mute, kick, ban, grantRoles · owner: all. `inspect` is in no set: split out of `build`, it reads as build wherever a `can` stores none, so builder and moderator hold it and basic doesn't. PROTOCOL §7 "Permissions" freezes this table. It is pinned in `spec/registry-pin.json` (`role-defs.vocab`), with each permission's `needs` and `parents` | trial · ratified tel0s 11-06 (delegated) |
 | Granting | only roles ranked below yours, with only permissions you hold | trial · ratified tel0s 11-06 (delegated) |
 | What a thing admits (`who`) | on grabbable, physics, station and each reaction handler: a role id (that rank or above), `{permission}` (anyone holding it, whatever the role is called) or `{roles: [...]}` (exactly those; an owner always). Absent: anyone who may use the thing | trial · ratified tel0s 11-06 (delegated) |
 | Last owner | `@world.keep-owner` absent or true: a change leaving no owner is refused (`last-owner`); false: a world may be ownerless on purpose (the host operator can mend it); a world with no owner gives nobody more than the basic role (a translation always ends with an owner) | default · ratified tel0s 11-06 (delegated) |
 | Timed roles | `until` up to a year; never on owner; ended by the authority's logged request | trial · ratified tel0s 11-06 (delegated) |
 | Locks | `lock: true`; its strength is its setter's rank now (read from the log), basic in a world with no owner; that rank or above may act through it (`throughLock`) or lift it; lower is refused; no levels | default · ratified tel0s 11-06 (delegated) |
 | Caps | mute ≤ 7 days · a kick has no length (out now, back at once: R 10-28; a timed exclusion is a ban) · reason ≤ 500 characters | trial · ratified tel0s 11-06 (delegated) |
-| Q1: caption | a property of the screen it captions, not a role permission | decided · ratified tel0s 11-06 (delegated) |
-| Q2: owners fly | yes by default (v1 had flight off even for owners) | decided · ratified tel0s 11-06 (delegated) |
-| Q3: guests | can't be set above the world's default role | decided · ratified tel0s 11-06 (delegated) |
-| Q4: `editWorld` | a permission (sky, weather, grass, water, the card, spawn, bounds; the ground left it 11-20: the row below); false = owner-only | decided · ratified tel0s 11-06 (delegated) |
+| Q1: caption | a property of the screen it captions (its `captioners`), not a role permission | decided · ratified tel0s 11-06 (delegated); its switch removed, ruled 2026-12-16 by the project lead |
+| Q2: owners fly | yes: `fly` is a permission like any other, and the owner holds every permission (v1 had flight off even for owners) | decided · ratified tel0s 11-06 (delegated); its switch removed, ruled 2026-12-16 by the project lead |
+| Q3: guests | can't be set above the world's default role | decided · ratified tel0s 11-06 (delegated); its switch removed, ruled 2026-12-16 by the project lead |
+| Q4: `editWorld` | a permission, off in every built-in set but owner's (sky, weather, grass, water, the card, spawn, bounds; the ground left it 11-20: the row below) | decided · ratified tel0s 11-06 (delegated); its switch removed, ruled 2026-12-16 by the project lead |
 | The ground | the terrain, its named features (`terrain-feature:<name>`) and its sculpted tiles (`terrain-tile:<i>-<j>`, written by `sculpt`) take `build`, not `editWorld`: shaping the ground is building. The pieces are partition keys (one shared ground), so whoever may shape it may change any of them | decided · antra 2026-11-20: "builders should be able to change the terrain in general" |
 | Q5: bans below owner | any length, or until lifted, the same as an owner's (the ban power is the trust) | decided · R (the fork's maintainer), 2026-11-03 22:24: "I would give moderators permanent ban powers too" |
 

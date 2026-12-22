@@ -9,7 +9,8 @@ import { CTX, UP } from "./ctx.js";
 import { BATCH_OPS, validate } from "../verbspec.js";
 import { Refusal, refuse } from "./refuse.js";
 import { VOLATILE, createOps, delOp, nonce16, setOp } from "./storage.js";
-import { SPATIAL, clockMs, spend } from "./spatial.js";
+import { stored } from "./storage.js"; // separate from line 11 so scale-check's mutant anchor on line 11 stays verbatim
+import { SPATIAL, clockCheck, spend } from "./spatial.js";
 import { muteOf } from "./rights.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
@@ -39,9 +40,11 @@ const FOUNDING_VERBS = {
       const u = requires.filter((id) => !KNOWN_FEATURES.has(id)); if (u.length) refuse("unsupported-feature", `${NEWER_ENGINE}\n(this server doesn't implement ${u.join(", ")}, so it couldn't read a world requiring it)`, "leave it out, or found the world on a server that implements it"); }
     const cu = w.custody(); if (!cu) throw new Error("authority bug: founding needs io.custody (the sequencer and founder keys, §13)");
     if (a.ownerKey !== undefined && (a.ownerKey === cu.operator() || a.ownerKey === cu.sequencer())) refuse("shape", "ownerKey must be your own key, not this server's", "");
-    const ops = [setOp("@world", "about", { name: a.title ?? w.name, text: a.text ?? "" }), setOp("@world", "bounds", { min: [-20, -50, -20], max: [20, 12, 20] }),
+    const ops = [setOp("@world", "about", { name: a.title ?? w.name, text: a.text ?? "" }), setOp("@world", "bounds", { min: [-1024, -50, -1024], max: [1024, 1024, 1024] }),
       setOp("@world", `roles:${actor}`, { role: "owner" }),
       setOp("@world", "default-role", { role: "builder" }),
+      setOp("@world", "role-defs", { moderator: { can: { readChat: true } } }),
+      setOp("@world", "speech", { proximity: true, near: 3, radius: 20 }),
       // a new world's tone curve is Neutral (R 12-09; absent stays ACES for every world before it); a fork copies its parent's
       ...(a.from?.seq === undefined ? [setOp("@world", "environment", { tonemapMode: "neutral" })] : [])];
     for (const op of ops) valueCheck(emptyState(), op, { now: w.now() });
@@ -67,7 +70,7 @@ const WRITE_VERBS = {
   place: (w, actor, a) => commit(w, actor, "place", a, (ctx) => buildPlace(ctx, a)),
   turn: (w, actor, a) => commit(w, actor, "turn", a, (ctx) => buildTurn(ctx, a)),
   publish: (w, actor, a) => commit(w, actor, "publish", a, (ctx) => buildPublish(ctx, a, w)),
-  update: (w, actor, a) => commit(w, actor, "update", a, (ctx) => buildUpdate(ctx, a, w)),
+  update: (w, actor, a) => commit(w, actor, "update", a, (ctx) => stored(buildUpdate(ctx, a, w))),
 };
 const SAY_VERBS = {
   say(w, actor, a) { if (!a.text) refuse("shape", "say needs text", "");
@@ -77,7 +80,7 @@ const SAY_VERBS = {
     if (a.to !== undefined && (typeof a.to !== "string" || a.to.length > 64)) refuse("shape", "say.to names one person: a string of at most 64 characters", "say {text, to: '<identity>'}");
     const body = { text: a.text, ...(a.to ? { to: a.to } : {}), ...spokenOf(a, w.now()) };
     rateCheck(w, actor, "say", utf8Len(JSON.stringify(body))); const seq = w.append({ kind: "say", actor, body }); (w.sayQ ??= []).push(seq); return { ok: true, seq }; },
-  undo: (w, actor, a) => commit(w, actor, "undo", a, (ctx) => buildUndo(ctx, a, w)),
+  undo: (w, actor, a) => commit(w, actor, "undo", a, (ctx) => stored(buildUndo(ctx, a, w))),
   caption: (w, actor, a) => commit(w, actor, "caption", a, (ctx) => {
     const n = normalizeCaptionArgs(a); if (!n.ok) refuse("shape", n.why, "caption {id, session, n, t0, t1, text, speaker?, title?} | {id, session, end: true}");
     const id = n.args.id; const e = ctx.st.entities[id]; if (!e) refuse("not-found", `nothing here called ${id}`, "look lists what's here");
@@ -123,7 +126,7 @@ function buildBatch(ctx, a, w) { {
         if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, `batch request ${i}${o.verb === "create" && o.args?.place && !validate(o.verb, o.args ?? {}) ? " place" : ""}: ${reason}`, fix, { ...rest, index: i }); }
       });
       (a.requests ?? []).forEach((o, i) => {
-        if (clockMs() > CTX.work.until) spend(Infinity, `a batch of ${a.requests.length} requests`, "split it into smaller batches");
+        clockCheck(`a batch of ${a.requests.length} requests`);
         const B = { create: buildCreate, set: buildSet, delete: buildDelete, place: buildPlace, turn: buildTurn,
           sky: (c, x) => buildSky(c, x, w), weather: (c, x) => buildWeather(c, x, w) }[o.verb];
         if (!B) refuse("shape", `batch request ${i}: '${o.verb}' can't go in a batch`, `batch takes ${BATCH_OPS.join(", ")}`);

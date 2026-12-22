@@ -29,7 +29,7 @@ const heard = (events: any[], n: number) => tryUntil(`${n} world-change events`,
 // The world is a scratch authority (test/harness/agent-scratch.ts), every write a door request at door time T0 (the coalescing
 // window is the agent's, not the door's); the agent takes the next view of its own fold after each, live or not.
 async function rig(name = "emitters", at: [number, number] = [0, 0]) {
-  const ag = new WorldAgent({ url: noWorldUrl(), name });
+  const ag = new WorldAgent({ url: noWorldUrl(), name }); ag.myRights = { permissions: ["build", "inspect"] };   // written for a builder's full view (perceive.js)
   ag.pos.x = at[0]; ag.pos.z = at[1];
   const events: any[] = [];
   ag.onEvent = (ev) => { if (ev.kind === "world-change") events.push(ev); };
@@ -47,9 +47,9 @@ async function rig(name = "emitters", at: [number, number] = [0, 0]) {
   return { ag, A, events, spawn, comp, other, door };
 }
 
-// the protocol's spelling (effects are documents, PROTOCOL §4): {effect, at, params}; preset/origin/texture are the first protocol's
-const FIRE = { effect: "fire", at: [0, 0.25, 0], params: { texture: "eidoverse/assets/particle_textures/flame_05.png" } };
-const SMOKE = { effect: "smoke", at: [0, 0.25, 0] };
+// the protocol's spelling (effects are documents, PROTOCOL §4 / §9.2): {effect, params}; offset emitters sit on child entities
+const FIRE = { effect: "fire", params: { texture: "eidoverse/assets/particle_textures/flame_05.png" } };
+const SMOKE = { effect: "smoke" };
 
 // ---------------------------------------------------------------- A: pull perception (look)
 {
@@ -58,7 +58,7 @@ const SMOKE = { effect: "smoke", at: [0, 0.25, 0] };
   await comp("hearth", FIRE, false);
   const out = ag.look();
   check("look() names the emitter on the owning entity", /\[hearth\][^\n]*emitting fire/.test(out), out.split("\n").find((l) => l.includes("hearth")));
-  check("...with the local origin it was authored at", out.includes("local origin [0, 0.25, 0]"));
+  check("...reading cleanly without a retired local-origin offset", out.includes("emitting fire (particles; active)"));
   check("...and does not fall back to `components: particles`", !/components:[^\n]*particles/.test(out));
   check("...and enumerates no sprites", !/\b150\b/.test(out));
   check("...and claims no heat, light, sound or contact",
@@ -181,11 +181,11 @@ const SMOKE = { effect: "smoke", at: [0, 0.25, 0] };
   const { ag, A, events, spawn, comp, door } = await rig();
   await spawn("hearth", [2, 0, 0]);
   await comp("hearth", FIRE, false);
-  const child = async (id: string, value: unknown, live = true) => {
-    const r = await door.act("create", { id, components: { transform: { pos: [0, 0, 0] }, parent: { to: "hearth" }, label: id.split("-")[1], particles: value } }, { who: "antra", at: T0, live });
+  const child = async (id: string, value: unknown, live = true, pos = [0, 0, 0]) => {
+    const r = await door.act("create", { id, components: { transform: { pos }, parent: { to: "hearth" }, label: id.split("-")[1], particles: value } }, { who: "antra", at: T0, live });
     if (!r.ok) throw new Error(`create ${id} refused: ${JSON.stringify(r.refused)}`);
   };
-  await child("hearth-candle", { effect: "fire", at: [0.4, 0.9, 0], scale: 0.025 }, false);
+  await child("hearth-candle", { effect: "fire", scale: 0.025 }, false, [0.4, 0.9, 0]);
   const out = ag.look();
   // a thing's handle may be short ([hearth-]); the child is found by the label it was given
   const line = (name: string) => out.split("\n").find((l) => name === "hearth" ? l.includes("[hearth] ") : l.includes(`"${name}"`)) ?? "";

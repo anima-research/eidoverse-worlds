@@ -19,9 +19,10 @@
 //   AT9  an old name runs nothing and is refused as an unknown tool (walk_to, spawn, snapshot); world_verb and main's old verbs
 //        are refused as removed, naming the call that does it now (R 10-27)
 //   AT10 catch_up says speech is arrival-only (decision table row 11)
-//   AT12 /worlds lists agents apart again; the worlds tool counts humans and agents (decision table row 21)
+//   AT12 /worlds lists agents apart again (decision table row 21); the tool's count is door-unit's row
 //   AT11 a timed grant takes main's for: "2h" again through act set (decision table row 14)
-//   AT13 yaw says its unit wherever an agent writes or reads it (#147): create's at in radians, measure in degrees (radians beside), edit's pos.yaw in degrees,
+//   AT13 an agent's tools take and give angles in degrees, and the log keeps q (R 11-13): one quarter turn made by create's
+//        at.rot reads 90 through every reader, a bare yaw is refused, never read for its unit; edit's pos.yaw in degrees,
 //        every angle in a tool schema, verb arg or component doc labelled, and PROTOCOL §9's rule covering verbs, notes and presence
 //   AT14 look points at a real tool where one exists (lock and hidden are edit fields), not at the act hatch
 //   AT15 a dropped agent dials again on shared/redial.js's schedule (reset by the join), not a fixed 1.5 s (review r5 F4)
@@ -30,6 +31,7 @@
 //        comes back in its words; upload {text} and {effect} are the authority's upload verb, as act sends it
 //   AT17 the ground is a builder's from the tool surface: act set terrain, a named feature, act sculpt under the agent's
 //        own body (its feet read the new ground), and undo
+//   AT19 edit's "parent.to" takes a label as id does (thingRef); a shared label is refused with the candidates
 //   AT18 the agent is told when someone else reshapes the ground near it (one ambient line a quiet window; its own
 //        strokes say nothing)
 // @ts-nocheck
@@ -69,12 +71,12 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   const by = Object.fromEntries(TOOLS.map((t) => [t.name, t.annotations ?? {}]));
   const reads = ["look", "inspect", "measure", "world_history", "world_debug", "hierarchy", "blueprints", "whois", "body_state", "screenshot", "library", "worlds", "catch_up"];
   ok(reads.every((n) => by[n]?.readOnlyHint === true && by[n]?.destructiveHint === false), "AT4 the reads are read-only and not destructive", reads.filter((n) => !(by[n]?.readOnlyHint === true && by[n]?.destructiveHint === false)));
-  const writes = ["move", "create", "place", "edit", "act", "say", "attach", "travel", "set_avatar", "anim", "reach", "upload"];
+  const writes = ["move", "create", "place", "edit", "act", "say", "occupy", "travel", "leave", "set_avatar", "anim", "reach", "upload"];
   ok(writes.every((n) => by[n]?.readOnlyHint === false), "AT4 everything that changes the world or a body is not read-only", writes.filter((n) => by[n]?.readOnlyHint !== false));
   ok(["act", "edit"].every((n) => by[n]?.destructiveHint === true) && ["create", "say", "move"].every((n) => by[n]?.destructiveHint === false), "AT4 act (delete, kick, ban…) and editing in place are destructive; making, saying and walking are not",
     Object.fromEntries(["act", "edit", "create", "say", "move"].map((n) => [n, by[n]?.destructiveHint])));
-  ok(["create", "say", "act", "edit"].every((n) => by[n]?.idempotentHint === false) && ["place", "set_avatar", "travel", "move"].every((n) => by[n]?.idempotentHint === true),
-    "AT4 making, saying, act and an edit (relative math) are not idempotent; placing, a body change, travel and a walk are", Object.fromEntries(["create", "say", "act", "edit", "place", "set_avatar", "travel", "move"].map((n) => [n, by[n]?.idempotentHint])));
+  ok(["create", "say", "act", "edit"].every((n) => by[n]?.idempotentHint === false) && ["place", "set_avatar", "travel", "leave", "move"].every((n) => by[n]?.idempotentHint === true),
+    "AT4 making, saying, act and an edit (relative math) are not idempotent; placing, a body change, travel, leave and a walk are", Object.fromEntries(["create", "say", "act", "edit", "place", "set_avatar", "travel", "leave", "move"].map((n) => [n, by[n]?.idempotentHint])));
   ok(["act", "say"].every((n) => by[n]?.openWorldHint === true) && ["edit", "look", "create"].every((n) => by[n]?.openWorldHint === false), "AT4 act and say reach beyond the world record (open world); an edit, a look and a create don't",
     Object.fromEntries(["act", "say", "edit", "look", "create"].map((n) => [n, by[n]?.openWorldHint])));
   ok(["say", "act", "anim"].every((n) => by[n]?.openWorldHint === true) && !by.whisper && ["look", "inspect", "move"].every((n) => by[n]?.openWorldHint === false), "AT4 what reaches other people is open-world; reading the world and walking in it are not");
@@ -87,16 +89,14 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   ok(!/default for agent performers/.test(desc.act) && /owner's call \(their move gate/.test(desc.act) && desc.act.includes((await import("../../shared/protocol/physconst.js")).bodyRangeWords()) && !/within 3 m/.test(desc.act) && /shove \{target/.test(desc.act), "AT3 act's shove says the body's owner decides, the same for every body (no agent default)", desc.act.slice(0, 200));
   // AT10 (decision table row 11): speech is arrival-only (server/world.ts sayFloor), so catch_up promises no backlog
   ok(/arrival-only/.test(desc.catch_up) && /since you arrived/.test(desc.catch_up) && !/since a point in the world's history/.test(desc.catch_up), "AT10 catch_up's description says speech is arrival-only: chat since you arrived, no backlog", desc.catch_up);
-  // AT13 (#147): a bare yaw is radians (PROTOCOL §9); the inspector's pos.yaw is a heading in degrees, like Rotate
-  { const create = TOOLS.find((t) => t.name === "create"), { VERBSPEC } = await import("../../shared/protocol/verbspec.js");
+  // AT13 (#147, R 11-13): the wire's bare yaw is radians (PROTOCOL §9); a tool's angles are degrees, as the inspector's pos.yaw
+  { const { VERBSPEC } = await import("../../shared/protocol/verbspec.js");
     const agents = fs.readFileSync(path.join(ENGINE, "AGENTS.md"), "utf8");
-    ok(/yaw[^.;]*radians/.test(create.description) && /radians/.test(create.inputSchema.properties.at.description) && /yaw[^.;]*radians/.test(VERBSPEC.create.args.at.doc),
-      "AT13 create's at says its yaw is radians: the tool's description, its at schema, and the authority's create.at", [create.inputSchema.properties.at.description, VERBSPEC.create.args.at.doc]);
     ok(/pos\.yaw \(heading, degrees\)/.test(desc.inspect) && /`pos\.yaw`\s+\(heading, in degrees\b/.test(agents),
       "AT13 …and inspect and AGENTS.md say pos.yaw is a heading in degrees (editOps reads it so)", desc.inspect.slice(0, 300));
     // every angle an agent writes or reads names its unit: a tool's or verb's angle-named argument, and a component field that carries a yaw
     const { COMPONENTS } = await import("../../shared/protocol/componentspec.js");
-    const ANGLE = /^(yaw|pitch|roll|heading|azimuth|angle)$/i, UNIT = /radian|\brad\b|degree|°/i, bare: string[] = [];
+    const ANGLE = /^(yaw|pitch|roll|heading|azimuth|angle|rot|rot_rad)$/i, UNIT = /radian|\brad\b|degree|°/i, bare: string[] = [];
     const walk = (where, props) => { for (const [k, v] of Object.entries(props ?? {})) {
       if ((ANGLE.test(k) || /\byaw\b/.test(v?.description ?? "")) && !UNIT.test(v?.description ?? "")) bare.push(`${where}.${k}`);
       for (const b of [v, ...(v?.anyOf ?? [])]) { walk(`${where}.${k}`, b?.properties); walk(`${where}.${k}[]`, b?.items?.properties); } } };
@@ -114,7 +114,7 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   const names = TOOLS.map((t) => t.name);
   const folded = ["take_off", "climb_to", "glide_to", "land_at", "rehearse_down", "rehearse_recover", "fold_wings", "unfold_wings", "flight_status",
     "clear_pose", "clear_reach", "posture", "ragdoll", "library_sheet", "library_preview", "list_library", "light", "remove", "blueprint_place", "kick", "ban", "unban", "list_bans"];
-  ok(names.length <= 32 && names.length >= 28, `AT6 the table is ~30 tools (${names.length})`, names);
+  ok(names.length <= 33 && names.length >= 28, `AT6 the table is ~30 tools (${names.length})`, names);
   ok(!folded.some((n) => names.includes(n)), "AT6 none of the folded names is a tool of its own", folded.filter((n) => names.includes(n)));
   ok(["move", "act", "anim", "reach", "library", "set_avatar", "create", "edit", "body_state"].every((n) => names.includes(n)) && !["walk_to", "snapshot", "spawn", "check_model", "pose", "animate", "em" + "ote", "posture"].some((n) => names.includes(n)), "AT6 the general tools they folded into exist (anim: R 10-17 15:31); no old name is advertised (Mica 11-05)");
   ok(/mode/.test(desc.move) && /fly/.test(desc.move) && /altitude/.test(desc.move) && /name/.test(desc.move), "AT6 move documents mode: \"fly\" (altitude) and to: <a name>", desc.move.slice(0, 300));
@@ -270,20 +270,38 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const p2 = made2 ? ag.foldRecord(made2)?.pos : null, p0 = ag.foldRecord(ID.mug)?.pos, gap = p2 && p0 ? Math.hypot(p2[0] - p0[0], p2[2] - p0[2]) : NaN;
   ok(!d2.isError && made2 && made2 !== made && gap > 0 && gap < 2, "AT2b create {from: <handle>} with no at puts the copy beside its source (within 2 m, not on it)", [T(d2), p0, p2, gap]);
   const d3 = await call("create", { from: ID.mug.slice(0, 9), at: { pos: [9, 0, 2] } });   // by a longer prefix of its id
-  ok(!d3.isError, "AT2c …and the authority's own {pos, yaw|q} still passes through (a unique id prefix names the source)", T(d3));
-  // a copy turned a quarter (yaw π/2): an identity fixture would read 0° (0.00 rad) whichever slot the radians went in
-  const turned = await call("create", { from: ID.mug.slice(0, 9), at: { pos: [9, 0, 4], yaw: Math.PI / 2 } }), tid = (T(turned).match(/ id ([a-z2-7]{26})/) ?? [])[1];
-  await tryUntil("the turned copy is in the agent's fold", () => tid && ag.foldRecord(tid), { ms: 2000 });
-  const m = tid ? await call("measure", { id: ag.handle(tid) }) : turned;
-  ok(!m.isError && / yaw 90\.0° \(1\.57 rad\)/.test(T(m)), "AT13 measure says where a thing is with its yaw in degrees, and the radians create takes beside it (a quarter turn: 90.0° (1.57 rad))", T(m).slice(0, 300));
+  ok(!d3.isError, "AT2c …and an at {pos} passes through (a unique id prefix names the source)", T(d3));
+  // AT13 (R 11-13): one quarter turn made through create's at.rot, in degrees, read back through every angle reader a tool has,
+  // while the log keeps the quarter turn's q. Each reader goes red if its door stops converting (as the wire it would read
+  // 1.5708, or 0 had the degrees gone in as radians); an identity fixture would read 0 everywhere.
+  { const turned = await call("create", { from: ID.mug.slice(0, 9), at: { pos: [9, 0, 4], rot: [0, 90, 0] } }), tid = (T(turned).match(/ id ([a-z2-7]{26})/) ?? [])[1];
+    await tryUntil("the turned copy is in the agent's fold", () => tid && ag.foldRecord(tid), { ms: 2000 });
+    const rec: any = tid ? ag.foldRecord(tid) : null, h = tid ? ag.handle(tid) : "?", QT = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+    const m = T(await call("measure", { id: h })), ins = T(await call("inspect", { id: h }));
+    let js: any = null; try { js = JSON.parse(T(await call("inspect", { id: h, json: true }))); } catch {}
+    const jsYaw = js?.groups?.find((g: any) => g.group === "pos")?.fields?.find((f: any) => f.k === "yaw")?.value;
+    const { atToWire } = await import("../../mcpl/tools.ts"), { editOps } = await import("../../shared/editschema.js");
+    const viaCreate = (atToWire({ rot: [30, 45, 60] }) as any).at?.q, viaEdit = editOps({ pos: [0, 0, 0] }, "e", { "rot.x": 30, "rot.y": 45, "rot.z": 60 }).ops.find((o: any) => o.args?.component === "transform")?.args?.value?.q;
+    const rows: [string, boolean, unknown][] = [
+      ["the log keeps q, a quarter turn about +Y", Array.isArray(rec?.q) && rec.q.every((n: number, i: number) => Math.abs(n - QT[i]) < 1e-3), rec?.q],
+      ["create's reply says what rot became", /turned rot \[0, 90, 0\]° = q \[0, 0\.7071, 0, 0\.7071\]/.test(T(turned)), T(turned).slice(0, 300)],
+      ["measure reads rot [0, 90, 0]°", / rot \[0, 90, 0\]°/.test(m), m.slice(0, 300)],
+      ["inspect reads pos.yaw = 90° and rot.y = 90°", /pos\.yaw = 90°/.test(ins) && /rot\.y = 90°/.test(ins), ins.split("\n").filter((l) => /yaw|rot\.y/.test(l))],
+      ["inspect json's pos.yaw is 90", Math.abs(jsYaw - 90) < 1e-6, jsYaw],
+      ["create's rot_rad [0, π/2, 0] is the q its rot [0, 90, 0] makes (radians by name are radians)", (() => { const r = (atToWire({ rot_rad: [0, Math.PI / 2, 0] }) as any).at?.q, d = (atToWire({ rot: [0, 90, 0] }) as any).at?.q; return Array.isArray(r) && Array.isArray(d) && r.every((n: number, i: number) => Math.abs(n - d[i]) < 1e-12); })(), [(atToWire({ rot_rad: [0, Math.PI / 2, 0] }) as any).at?.q]],
+      ["create's rot [30, 45, 60] is the q edit's rot.x/y/z 30/45/60 make (one order)", Array.isArray(viaCreate) && Array.isArray(viaEdit) && viaCreate.every((n: number, i: number) => Math.abs(n - viaEdit[i]) < 1e-9), [viaCreate, viaEdit]],
+    ];
+    for (const [what, pass, show] of rows) ok(!!tid && pass, `AT13 a quarter turn in degrees: ${what}`, show);
+    const n0 = ag.entities.size, bare = await call("create", { from: ID.mug.slice(0, 9), at: { pos: [9, 0, 6], yaw: 1.5708 } });
+    ok(bare.isError && /rot: \[0, 1\.5708, 0\]/.test(T(bare)) && /rot_rad: \[0, 1\.5708, 0\]/.test(T(bare)) && ag.entities.size === n0,
+      "AT13 a bare at.yaw is refused, naming both readings (degrees and radians), and nothing is made: no unit is guessed", T(bare)); }
   const chosen = await call("create", { id: "my-mug", model: "test/cup.glb" });
   ok(chosen.isError && /mint/.test(T(chosen)) && /\$my-mug/.test(T(chosen)), "AT2e an id the agent chooses is refused, and the words name the placeholder", T(chosen)); }
 
 // ---- AT3: a refused shove is an error ----
-// AT12 (decision table row 21): /worlds lists main's agents again (declared, §6a), and the worlds tool counts humans and agents apart
+// AT12 (decision table row 21): /worlds lists main's agents again (declared, §6a); the tool's count is door-unit's row
 { const yard = (await (await fetch(`http://127.0.0.1:${port}/worlds`, { headers: ag.readHeaders })).json()).worlds?.find((w) => w.name === "yard");
-  const line = T(await call("worlds")).split("\n").find((l) => l.startsWith("- yard")) ?? "";
-  ok(JSON.stringify(yard?.agents) === JSON.stringify([ag.name]) && yard.people?.length === 2 && /1 human, 1 agent: /.test(line), "AT12 /worlds' agents lists the declared agent; people is everyone; the worlds tool says 1 human, 1 agent", [yard, line]); }
+  ok(JSON.stringify(yard?.agents) === JSON.stringify([ag.name]) && yard.people?.length === 2, "AT12 /worlds' agents lists the declared agent; people is everyone", yard); }
 { const vic = await sock("Vic"); const vx = ag.pos.x + 1, vz = ag.pos.z;
   vic.at(vx, vz); const seesVic = await tryUntil("the agent sees Vic beside it", () => [...ag.people.values()].some((p) => p.pose?.p && Math.hypot(p.pose.p[0] - vx, p.pose.p[2] - vz) < 0.01), { ms: 3000, step: 20 });
   ok(!!seesVic, "(AT3 setup) the agent folds Vic's pose beside it");   // beside the agent (act shove is forwarded at any distance unless the world sets one: physconst.js BODY_RANGE)
@@ -380,7 +398,16 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ok(/locked/.test(line) && line.includes(`edit {id: "${h}", set: {"flags.lock": false}}`) && line.includes(`edit {id: "${h}", set: {"flags.hidden": false}}`) && !/act \{verb: "delete"/.test(line), "AT14 look teaches edit flags.lock / flags.hidden, not act delete", line);
   const un = await call("edit", { id: "post", set: { "flags.lock": false, "flags.hidden": false } });   // by its label
   await tryUntil("the post is unlocked and shown in the agent's fold", () => !ag.foldRecord(ID.post)?.lock && !ag.foldRecord(ID.post)?.hidden, { ms: 2000 });
-  ok(!un.isError && !ag.foldRecord(ID.post)?.lock && !ag.foldRecord(ID.post)?.hidden, "AT14 …and what it teaches works (by its label too)", T(un)); }
+  ok(!un.isError && !ag.foldRecord(ID.post)?.lock && !ag.foldRecord(ID.post)?.hidden, "AT14 …and what it teaches works (by its label too)", T(un));
+  // AT19 edit's "parent.to" reads its thing as every tool does (thingRef): a label parents it; a shared label is refused with candidates
+  for (const n of ["shelf", "twin", "twin2"]) ok((await make(n, { model: "test/cup.glb", components: { transform: { pos: [14, 0, n === "shelf" ? 0 : n === "twin" ? 2 : 4], q: [0, 0, 0, 1], scale: [1, 1, 1] } } })).ok, `(AT19 setup) ${n}`);
+  ok((await ann.req("set", { id: ID.twin2, component: "label", value: "twin" }))?.ok, "(AT19 setup) two things share the label twin");
+  await tryUntil("the agent holds shelf and both twins", () => [ID.shelf, ID.twin, ID.twin2].every((k) => ag.entities.has(k) && (ag.entities.get(k) as any)?.label), { ms: 3000, step: 50 });
+  const par = await call("edit", { id: "post", set: { "parent.to": "shelf" } });
+  await tryUntil("the post is parented under the shelf in the agent's fold", () => ag.foldRecord(ID.post)?.parent?.to === ID.shelf, { ms: 2000 });
+  ok(!par.isError && ag.foldRecord(ID.post)?.parent?.to === ID.shelf, "AT19 edit {\"parent.to\": <a label>} parents it under that thing", [T(par).slice(0, 300), ag.foldRecord(ID.post)?.parent]);
+  const amb = await call("edit", { id: "post", set: { "parent.to": "twin" } });
+  ok(amb.isError && /is the label of 2 things/.test(T(amb)) && T(amb).includes(`[${ag.handle(ID.twin)}]`) && ag.foldRecord(ID.post)?.parent?.to === ID.shelf, "AT19 …and a label two things share is refused with the candidates, nothing sent", T(amb).slice(0, 300)); }
 
 // ---- AT9: the old names are unknown tools and run nothing (Mica 11-05); create's at / place shapes the old spawn used still land ----
 { const { handleTool } = await import("../../mcpl/tools.ts");
@@ -394,7 +421,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   // what the old spawn {lib, x, y?, z, yaw?, id} became (its alias's translation, kept here as the shapes create takes)
   const oldSpawn = (a: any) => { const id = a.id !== undefined ? { components: { label: String(a.id) } } : {};
     if (Number.isFinite(a.yaw) && !Number.isFinite(a.y)) return { model: a.lib, ...id, place: { at: [a.x, a.z], facing: [a.x + Math.sin(a.yaw), a.z + Math.cos(a.yaw)] } };
-    return { model: a.lib, ...id, at: a.yaw !== undefined ? { pos: [a.x, a.y, a.z], yaw: a.yaw } : Number.isFinite(a.y) ? [a.x, a.y, a.z] : [a.x, a.z] }; };
+    return { model: a.lib, ...id, at: a.yaw !== undefined ? { pos: [a.x, a.y, a.z], rot_rad: [0, a.yaw, 0] } : Number.isFinite(a.y) ? [a.x, a.y, a.z] : [a.x, a.z] }; };
   const sp = await handleTool(ctx as any, "create", oldSpawn({ lib: "test/cup.glb", x: x0 + 3, z: z0 + 3, id: "alias-cup" }));
   const named = (n) => { const t = ag.thingRef(n); return "id" in t ? t.id : null; };   // the old spawn's id is the thing's label now (R 10-17)
   await tryUntil("the agent knows alias-cup", () => named("alias-cup"), { ms: 3000, step: 50 });
@@ -416,7 +443,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
     && Array.isArray(ywOn.rec?.q) && ywOn.rec.q.every((n, i) => Math.abs(n - qy[i]) < 1e-3),
     "AT9 create from the old spawn shape {lib, x, z, yaw} over the wall sits on its top, like spawn without a yaw, facing yaw (review r2 F8)", [T(ywOn.r).slice(0, 200), ywOn.rec?.pos, ywOn.rec?.q, noYaw.rec?.pos]);
   const sq = await handleTool(ctx as any, "spawn", { query: "cup" });
-  ok(sq.isError && T(sq) === `there's no tool named "spawn" on this server, so nothing ran (did you mean say?); your tool list has the ones it serves` && ag.entities.size === n0 + 5, "AT9 spawn is refused as an unknown tool and creates nothing (Mica 11-05)", [T(sq).slice(0, 200), ag.entities.size, n0]);
+  ok(sq.isError && T(sq) === `there's no tool named "spawn" on this server, so nothing ran (did you mean create?); your tool list has the ones it serves` && ag.entities.size === n0 + 5, "AT9 spawn is refused as an unknown tool and creates nothing (Mica 11-05)", [T(sq).slice(0, 200), ag.entities.size, n0]);
   const wv = await handleTool(ctx as any, "world_verb", { verb: "say", args: { text: "alias says" } });
   ok(wv.isError && /world_verb was removed/.test(T(wv)) && /act \{verb, args\}/.test(T(wv)), "AT9 world_verb is refused as removed, naming act (R 10-27)", T(wv).slice(0, 160));
   // main's verbs the authority doesn't have are refused as removed with the call that does it now, never a did-you-mean (R 10-27)

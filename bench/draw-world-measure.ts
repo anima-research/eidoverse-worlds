@@ -48,10 +48,14 @@ try {
     EW.camera.position.set(26,17,28);
     EW.camera.lookAt(12,0.5,6);
   });
-  await page.waitForFunction(() => EW.draws().batching.instanced>0 && !EW.warm().pending && !EW.warm().running,
-    null,{timeout:120_000});
-  await page.waitForFunction(() => EW.lightrig().casting >= Math.min(12,EW.lightrig().casterBudget)
-    && !EW.warm().pending && !EW.warm().running, null, {timeout:120_000});
+  await page.waitForFunction(async () => {
+    (await import('/lib/render/render.js')).renderWorld();
+    return EW.draws().batching.instanced>0 && !EW.warm().pending && !EW.warm().running;
+  }, null, {timeout:120_000, polling:250});
+  await page.waitForFunction(async () => {
+    (await import('/lib/render/render.js')).renderWorld();
+    return EW.lightrig().casting >= Math.min(12,EW.lightrig().casterBudget) && !EW.warm().pending && !EW.warm().running;
+  }, null, {timeout:120_000, polling:250});
   console.log('real library clones loaded and instance color/depth pipelines warmed');
   const capture = async (on) => page.evaluate(async (enabled) => {
     const {renderWorld} = await import('/lib/render/render.js');

@@ -9,13 +9,13 @@ let fails = 0; const ok = (c: boolean, what: string, d?: unknown) => { if (c) co
 const textOf = (r: any) => String(r?.content?.[0]?.text ?? "");
 const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity: [], cursor: { caughtUpTo: null } });
 
-// #38: an unresolved seat's notice names the exit that exists (detach), never a sit tool
+// #38: an unresolved seat's notice names the exit that exists (vacate), never a sit tool
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.mounts.set("me", { to: "gone" });
   const head = ag.look(0).split("\n")[0];
-  ok(/position unknown/.test(head) && /detach/.test(head) && /escape: true/.test(head) && !/\bsit\b/.test(head), "38 an unresolved seat's notice says detach (escape if held), not sit", head); }
+  ok(/position unknown/.test(head) && /vacate/.test(head) && /escape: true/.test(head) && !/\bsit\b/.test(head), "38 an unresolved seat's notice says vacate (escape if held), not sit", head); }
 
 // #62: look reads a disabled collider as walk-through; an enabled one still collides
-{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.myRights = { permissions: ["build", "inspect"] };   // a builder's view (perceive.js)
   ag.entities.set("off", { id: "off", model: "zz/crate.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1, collider: { shape: "box", enabled: false } });
   ag.entities.set("on", { id: "on", model: "zz/crate.glb", kind: "thing", pos: [2, 0, 2], yaw: 0, actor: "x", scale: 1, collider: { shape: "box" } });
   const L = ag.look(0).split("\n"), off = L.find((l: string) => l.includes("[off]")) ?? "", on = L.find((l: string) => l.includes("[on]")) ?? "";
@@ -286,7 +286,7 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     "27 an unanswered history read is an error that leaves the cursor where it was", { offline, r: textOf(r), cursor: ctx.cursor }); }
 
 // #291: a flight-recorder read that got no answer (not joined, or nothing within 8 s) is `failed`, and world_debug says so
-{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.myRights = { permissions: ["build", "inspect"] };   // a builder's view (perceive.js)
   const offline = await ag.worldDebug({ limit: 5 }), r = await handleTool(ctxOf(ag), "world_debug", {});
   const sent: any[] = [];
   ag.joined = true; ag.ws = { readyState: 1, send(x: string) { sent.push(JSON.parse(x)); } };
@@ -317,12 +317,142 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const ctx = ctxOf(ag); await handleTool(ctx, "catch_up", {});
   ok(ctx.cursor.caughtUpTo === 10000, "105b a say arriving mid-read stays unread: the cursor is the lastSeq from before the read", ctx.cursor); }
 
-// #65 (bot2): past the 100-page cap, catch_up says which older says were not read, instead of calling the newest 20,000 the oldest
-{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.lastSeq = 30_000_000; let pages = 0;
-  ag.history = async ({ before = 30_000_000 }: any) => { pages++; const page = Array.from({ length: 200 }, (_, i) => ({ seq: before - 200 * 1000 + i * 1000, ts: 0, actor: "Bea", verb: "say", args: { text: "x" } }));
+// #65 (bot2) + #546: past the 100-page cap, catch_up names unread older speech using the same unscaled #log seqs as world_history
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.lastSeq = 30_000; let pages = 0;
+  ag.history = async ({ before = 30_000 }: any) => { pages++; const page = Array.from({ length: 200 }, (_, i) => ({ seq: before - 200 + i, ts: 0, actor: "Bea", verb: "say", args: { text: "x" } }));
     return { entries: page, oldestSeq: page[0].seq, hasMore: true }; };
   const ctx = ctxOf(ag); const out = textOf(await handleTool(ctx, "catch_up", { limit: 1 }));
-  ok(pages === 100 && /not read/.test(out) && /world_history/.test(out) && /more remain/.test(out), "65 a run longer than 100 pages is named as unread older speech, with the way to read it", out.slice(-240)); }
+  const outSince = textOf(await handleTool(ctxOf(ag), "catch_up", { since: 365, limit: 1 }));
+  ok(pages === 200 && /not read/.test(out) && /world_history \{before: 10000\}/.test(out) && /world_history \{after: 365, before: 10000\}/.test(outSince) && /more remain/.test(out),
+    "65 a run longer than 100 pages is named as unread older speech, with matching world_history seqs", { out: out.slice(-240), outSince: outSince.slice(-240) }); }
+
+// #546: floored catch_up and world_history name readChat (quiet on unfloored, non-say, or incremental poll)
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.lastSeq = 5; ag.replica = { seq: 400 };
+  ag.joined = true;
+  ag.ws = { readyState: 1, send(x: string) { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [], oldestSeq: null, hasMore: false, floored: true })); } };
+  const ctxF = ctxOf(ag);
+  const cuFlooredInit = textOf(await handleTool(ctxF, "catch_up", {}));
+  const cuFlooredPoll = textOf(await handleTool(ctxF, "catch_up", {}));   // quiet incremental poll: caughtUpTo >= 0, no explicit since
+  ag.ws.send = (x: string) => { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [{ seq: 6, ts: 0, actor: "Bea", verb: "say", args: { text: "hi" } }], oldestSeq: 6, hasMore: false, floored: true })); };
+  const cuFlooredSince = textOf(await handleTool(ctxF, "catch_up", { since: 0 }));
+  const cuFlooredNext = textOf(await handleTool(ctxF, "catch_up", {}));
+  ag.ws.send = (x: string) => { const q = JSON.parse(x); queueMicrotask(() => ag.pendingHistory.get(q.reqId)?.({ type: "history", reqId: q.reqId, entries: [], oldestSeq: null, hasMore: false, floored: false })); };
+  const cuClear = textOf(await handleTool(ctxOf(ag), "catch_up", {}));
+  ag.request = async () => ({ ok: true, entries: [], floored: true });
+  const whFloored = textOf(await handleTool(ctxOf(ag), "world_history", { verbs: ["say"] }));
+  const whNoSay = textOf(await handleTool(ctxOf(ag), "world_history", { kinds: ["request"] }));
+  ok(/readChat/.test(cuFlooredInit) && !/readChat/.test(cuFlooredPoll) && /readChat/.test(cuFlooredSince) && !/readChat/.test(cuFlooredNext)
+    && !/readChat/.test(cuClear) && /readChat/.test(whFloored) && !/readChat/.test(whNoSay),
+    "546 floored catch_up/world_history explain readChat (quiet on unfloored, non-say, or incremental poll)",
+    { cuFlooredInit, cuFlooredPoll, cuFlooredSince, cuFlooredNext, cuClear, whFloored, whNoSay }); }
+
+// #546 Phase 2: MCPL ChatCache persists per-(worldId, actorId) with 0600 mode across restarts/visits,
+// merges with floored catch_up & sayHistory (multi-page), never caches readChat pulls, and isolates resets/actors
+{ const { ChatCache } = await import("../../mcpl/chat-cache.ts");
+  const { mkdtempSync, rmSync, statSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "eido-chatcache-"));
+  const cacheDir = join(dir, "chat-cache");
+  const W1 = "sha256:w-one", W2 = "sha256:w-fork", A1 = "u-aaaaaaaaaaaaaaaaaaaa", A2 = "u-bbbbbbbbbbbbbbbbbbbb";
+  try {
+    const c1 = new ChatCache(cacheDir, { maxPerBucket: 50 });
+    const ag1: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl(), chatCache: c1 });
+    ag1.snapshot = { dialect: "eidoverse", v: 2, world: W1, name: "w", seq: 10 };
+    ag1.actorId = A1;
+    ag1.senses.hearSay({ seq: 1000, ts: 100, actor: "Bea", verb: "say", args: { text: "visit1-bea" } }, true);
+    ag1.senses.hearSay({ seq: 2000, ts: 200, actor: "me", verb: "say", args: { text: "visit1-mine" } }, true);
+    const flushed = c1.flush();
+    const a1File = join(cacheDir, `${A1}.jsonl`);
+    const modeOk = process.platform === "win32" || (statSync(a1File).mode & 0o777) === 0o600;
+
+    // Reopen cache from disk in a fresh WorldAgent (Visit 2 after restart/travel; seq 3000 happened while away)
+    const c2 = new ChatCache(cacheDir, { maxPerBucket: 50 });
+    const ag2: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl(), chatCache: c2 });
+    ag2.snapshot = { dialect: "eidoverse", v: 2, world: W1, name: "w", seq: 40 };
+    ag2.actorId = A1;
+    ag2.lastSeq = 4000;
+    ag2.history = async () => ({ entries: [{ seq: 4000, ts: 400, actor: "Bea", verb: "say", args: { text: "visit2-live" } }], oldestSeq: 4000, hasMore: false, floored: true });
+
+    // I.M. catch (#546 R2): first omitted-since catch_up({}) of a new visit must open on THIS visit's speech (not oldest cached lines)
+    // and point at {since: 0} for prior-visit scrollback; explicit {since: 0} paginates mixed local + server says.
+    const ctxFirst = ctxOf(ag2);
+    const firstDefault = textOf(await handleTool(ctxFirst, "catch_up", {}));
+    const ctxPag = ctxOf(ag2);
+    const p1 = textOf(await handleTool(ctxPag, "catch_up", { since: 0, limit: 2 }));
+    const p2 = textOf(await handleTool(ctxPag, "catch_up", { limit: 2 }));
+    const sh2 = ag2.sayHistory(10);
+    const shZero = ag2.sayHistory(0);
+    // Server history pull (seq 4000) was NOT persisted into chatCache (preserves readChat revocation boundary)
+    const cachedAfterPull = c2.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
+    // NaN since falls back to cursor cleanly
+    const nanRes = c2.readSince(W1, A1, Number.NaN, 10);
+
+    // Operator redaction scrub (#546 R2/R3): purgeSeqs removes redacted says across all actor files for worldId and rewrites atomically
+    c2.record(W1, A2, { seq: 1000, ts: 100, who: "Bea", text: "visit1-bea" });
+    c2.flush();
+    const purged = c2.purgeSeqs(W1, [1000]);
+    const cAfterPurge = new ChatCache(cacheDir, { maxPerBucket: 50 });
+    const a1AfterPurge = cAfterPurge.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
+    const a2AfterPurge = cAfterPurge.readSince(W1, A2, 0, 10).said.map((s) => s.seq);
+
+    // Isolation: world fork (W2) and other actor (A2) see zero cached lines from (W1, A1)
+    const agFork: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl(), chatCache: c2 });
+    agFork.snapshot = { dialect: "eidoverse", v: 2, world: W2, name: "w", seq: 1 };
+    agFork.actorId = A1;
+    agFork.history = async () => ({ entries: [], oldestSeq: null, hasMore: false, floored: true });
+    const cuFork = textOf(await handleTool(ctxOf(agFork), "catch_up", { since: 0 }));
+
+    const agOther: any = new WorldAgent({ name: "other", world: "w", url: noWorldUrl(), chatCache: c2 });
+    agOther.snapshot = { dialect: "eidoverse", v: 2, world: W1, name: "w", seq: 40 };
+    agOther.actorId = A2;
+    agOther.history = async () => ({ entries: [], oldestSeq: null, hasMore: false, floored: true });
+    const cuOther = textOf(await handleTool(ctxOf(agOther), "catch_up", { since: 0 }));
+
+    // Corrupt JSONL recovery + failed flush keeps pending lines so next flush retries
+    const corruptDir = join(dir, "corrupt-dir");
+    const cSeed = new ChatCache(corruptDir);
+    cSeed.record(W1, A1, { seq: 1000, ts: 1, who: "Bea", text: "ok" });
+    cSeed.flush();
+    writeFileSync(join(corruptDir, `${A1}.jsonl`), "{broken\n");
+    const cCorrupt = new ChatCache(corruptDir);
+    const corruptEmpty = cCorrupt.recent(W1, A1, 5).says.length === 0;
+    const blockingFile = join(dir, "not-a-dir");
+    writeFileSync(blockingFile, "x");
+    const cFail = new ChatCache(join(blockingFile, "sub"));
+    cFail.record(W1, A1, { seq: 1000, ts: 1, who: "Bea", text: "hi" });
+    const fail1 = cFail.flush();
+    const fail2 = cFail.flush(); // must STILL attempt write (pending retained) and return false
+
+    // Legacy v1 JSONL (no `v: 2`, old ×1000 seqs) migrates once to unscaled log seqs and rewrites as v: 2 (no double-divide)
+    const migDir = join(dir, "mig-dir");
+    const cSeedMig = new ChatCache(migDir);
+    cSeedMig.record(W1, A1, { seq: 1, ts: 1, who: "Bea", text: "seed" });
+    cSeedMig.flush();
+    writeFileSync(join(migDir, `${A1}.jsonl`),
+      JSON.stringify({ w: W1, seq: 12000, ts: 10, who: "Bea", text: "legacy-12" }) + "\n"
+      + JSON.stringify({ w: W1, seq: 25000, ts: 20, who: "Bea", text: "legacy-25" }) + "\n");
+    const cMig1 = new ChatCache(migDir);
+    const migSeqs1 = cMig1.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
+    const cMig2 = new ChatCache(migDir);
+    const migSeqs2 = cMig2.readSince(W1, A1, 0, 10).said.map((s) => s.seq);
+
+    ok(flushed && modeOk
+      && firstDefault.includes("visit2-live") && !firstDefault.includes("visit1-bea") && /catch_up \{since: 0\}/.test(firstDefault) && ctxFirst.cursor.caughtUpTo === 4000
+      && p1.includes("visit1-bea") && p1.includes("visit1-mine") && !p1.includes("visit2-live") && /more remain/.test(p1) && /local transcript from earlier visits/.test(p1)
+      && p2.includes("visit2-live") && !/more remain/.test(p2) && ctxPag.cursor.caughtUpTo === 4000
+      && sh2.says.some((s: any) => s.text === "visit1-mine") && shZero.says.length === 0 && shZero.truncated === true
+      && JSON.stringify(cachedAfterPull) === "[1000,2000]" && nanRes.said.length === 0
+      && purged === 2 && JSON.stringify(a1AfterPurge) === "[2000]" && a2AfterPurge.length === 0
+      && !cuFork.includes("visit1-mine") && !cuOther.includes("visit1-mine")
+      && corruptEmpty && fail1 === false && fail2 === false
+      && JSON.stringify(migSeqs1) === "[12,25]" && JSON.stringify(migSeqs2) === "[12,25]",
+      "546 Phase 2 ChatCache persists (0600), opens first catch_up({}) on this visit, paginates explicit since, scrubs redactions on disk, migrates legacy ×1000 JSONL once, handles limit=0/NaN/corrupt/failed-flush, and isolates (worldId, actorId)",
+      { flushed, modeOk, firstDefault, p1, p2, cursor: ctxPag.cursor.caughtUpTo, shZero, cachedAfterPull, purged, a1AfterPurge, a2AfterPurge, corruptEmpty, fail1, fail2, migSeqs1, migSeqs2 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 // #28 (bot2): move {to: "?"} measures from where the body IS — its seat's composed position, as look() does
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.pos = { x: 0, y: 0, z: 0 };
@@ -402,5 +532,14 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const { bodyRangeWords } = await import("../../shared/protocol/physconst.js");
   ok(force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),
     "act's force text names the body range, the physics gate, punt's gates and that the cap is counted before them (bot #392 4)", force); }
+
+// every tool that takes a thing says how it reads the name (thingRef; R 10-17). A tool takes a thing when its schema has a
+// string argument namedThings reads (THING_KEYS) or `at`, unless that argument's description says it is a participant;
+// act's things are inside its `args` object, which the schema can't show
+{ const { TOOLS, THING_NAMES, THING_KEYS } = await import("../../mcpl/tools.ts");
+  const str = (p: any) => p?.type === "string" || (p?.anyOf ?? []).some((x: any) => x?.type === "string");
+  const takes = (t: any) => t.name === "act" || Object.entries<any>(t.inputSchema?.properties ?? {}).some(([k, p]) => [...THING_KEYS, "at"].includes(k) && str(p) && !/^a participant/.test(p.description ?? ""));
+  const takers = TOOLS.filter(takes).map((t) => t.name), mute = TOOLS.filter((t) => takes(t) && !t.description.includes(THING_NAMES)).map((t) => t.name);
+  ok(takers.length >= 11 && !mute.length, "every tool that takes a thing says how a thing is named (THING_NAMES)", { takers, mute }); }
 
 console.log(`tool-replies-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);

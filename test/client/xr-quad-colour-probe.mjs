@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/xr-quad-colour-probe.mjs [--shots <dir>] — WHAT THE VR PANELS ACTUALLY PAINT (R's headset pass, 09-30:
 // "little black squares like checkboxes" in World › Sky, "all colours washed out", "Style colour hexes don't render").
 // The real client, ?xr=1, IWER session, the real domquad staging (its #xr-stage CSS) and the real vendored HTMLMesh.
@@ -12,23 +13,40 @@
 //   grade   — the VR panel grade (Settings › VR saturation/contrast) against quadgrade.js's pure-math twin
 // On Chromium the engine runs WebGPURenderer's WebGL 2 backend in the headset too (owner, 09-30), so this headless
 // path IS the user path for the output transform. What it can't show: the headset's own compositor/display.
+// THE GATE RUNS THE SMOKE PASS: raster, swatch, squares, panel, dimmed, vr-a (default, 0.6, back to 1), caption, and
+// the output pass at the default grade. The rest (the output pass ungraded and at exposure 0.7, the ?canvasquads fallback, the
+// head-locked plate, the bright-scene shots and the dial's thumb, reset to defaults, the low and high grades, the Settings
+// › VR sliders) runs only in the full matrix: test/labs/xr-quad-colour.lab.mjs, which runs this file with LAB_FULL=1.
+// Every wait is on the page's own state (__poll: a condition polled every 16 ms, with a cap that fails the run): a quad
+// rasterised after a change (HTMLTexture.lastUpdate), the icons loaded (svg.__eidoReady), the output pass's programs
+// linked (renderer.compileAsync).
+// Mutations, each seen red (12-06): in htmlmesh.js EIDO (10), no swatch for a colour input (style); EIDO (9), only
+// display:none skipped (sky); EIDO (12), no opacity layer (dimmed, dimmed real); no uppercase (caption capitals); in
+// index.html, a first caption with its rule (caption rule); in audiopanel.js, PTT never dims (dimmed real, desktop); in
+// domquad.js applyPanelAlpha, the material never transparent (vr-a blends); in quadcolour.js, no ACES undo (colour,
+// grade), saturation fixed at 1 (grade).
 // Run one headless browser at a time; clouds are forced off before boot here.
-import { launchBrowser, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { agxForward, neutralForward, reinhardForward, linearForward, eotf, oetf } from './tonemap-forward.mjs';
 import * as QG from '../../client/lib/xr/quadgrade.js';
 
-const { check, done } = checker();
+const C = checker(), { check, done } = C;
+const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-quad-colour.lab.mjs: every row; the gate: the smoke pass
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 const shotBase = Number(process.env.SHOT_BASE ?? 100);
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 
-const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
+const tStart = Date.now(), step = (s) => console.log(`  · [${((Date.now() - tStart) / 1000).toFixed(1)}s] ${s}`);
+step('launchBrowser');
 const { browser, page } = await launchBrowser();
+step('xrGLOrNa');
+await xrGLOrNa('xr-quad-colour', page, C, () => browser.close());
+step('ownedWorld');
+const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' } });
+step('page+iwerInit');
 const pg = await page();
-const ev = (fn, arg) => Promise.race([pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error('page main thread pinned for 30 s')), 30000))]);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ev = (fn, arg) => evalTimeout(pg, fn, arg);
 let shotN = shotBase;
 const save = (name, dataUrl) => { if (!shotDir || !dataUrl) return; const f = `${shotDir}/${shotN++}-${name}.png`; writeFileSync(f, Buffer.from(dataUrl.split(',')[1], 'base64')); console.log(`  · shot ${f}`); };
 
@@ -39,6 +57,13 @@ await pg.addInitScript(() => {
   window.__probe = { grants: 0 };
   const real = navigator.xr.requestSession.bind(navigator.xr);
   navigator.xr.requestSession = async (...a) => { const s = await real(...a); window.__probe.grants++; return s; };
+  // a condition polled every 16 ms (not per frame: a headless session's frames can be a second apart, and nothing waited
+  // on here needs one: the rasters ride the observer's own timer), with a cap: every in-page wait below
+  // whose cap THROWS: a wait that ran out is the run's red, naming what it waited for, never a stale read judged after it (bot #453 13)
+  globalThis.__poll = async (f, ms = 10000) => { const t0 = performance.now(); let v; while (!(v = f()) && performance.now() - t0 < ms) await new Promise((tick) => setTimeout(tick, 16));
+    if (!v) throw new Error(`waited ${ms} ms, never true: ${String(f).replace(/\s+/g, ' ').slice(0, 160)}`); return v; };
+  // a quad's texture rasterised after `t0` (the observer's re-raster of a change made then), with none still pending
+  globalThis.__rastered = (t, t0, ms = 10000) => globalThis.__poll(() => t.lastUpdate > t0 && !t.scheduleUpdate, ms);
 });
 const errs = [];
 pg.on('pageerror', (e) => errs.push(String(e)));
@@ -46,8 +71,11 @@ pg.on('console', (m) => { if (m.text().startsWith('[colourprobe]')) console.log(
 pg.on('dialog', (d) => d.dismiss().catch(() => {}));
 
 try {
+  step('goto');
   await pg.goto(`${world.origin}/?world=staging&name=colourprobe&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  step('wait #xrbtn');
   await pg.waitForFunction(() => { const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none'; }, null, { timeout: 90000 }).catch(() => {});
+  step('wait settings tabs');
   await pg.waitForFunction(() => !!document.getElementById('sec-style-tab') && !!document.getElementById('sec-sky-tab'), null, { timeout: 60000 }).catch(() => {});   // settings' tabs load lazily (ui.js)
   const gate = await ev(() => ({ xrbtn: !!document.querySelector('#xrbtn'), domQuads: typeof globalThis.__domQuads, sky: !!document.getElementById('sec-sky-tab'), style: !!document.getElementById('sec-style-tab') }));
   check('booted: visor, domquad hook, the sky and style tabs', gate.xrbtn && gate.domQuads === 'function' && gate.sky && gate.style, JSON.stringify(gate));
@@ -56,57 +84,51 @@ try {
   console.log(`  · backend: ${backend}`);
 
   // ── dimmed, a REAL control: Settings › Audio's mic-sensitivity row, which push-to-talk dims to .45 (audiopanel.js
-  // dimFloor) — the state made through the UI's own path (the PTT checkbox). Dimming is measured as the row's mean
-  // contrast against its own background, dimmed ÷ live: blending is linear in sRGB on both paths, so that ratio IS the
-  // effective alpha whatever each renderer draws for a slider. Desktop: Chrome's compositor (panel made opaque for the
-  // shot, so both sit on the same ground). VR: the quad's raster. ──
+  // dimFloor), the state made through the UI's own path (the PTT checkbox). On the desktop the dimming IS the row's CSS
+  // opacity, which Chrome composites (the fixture rows below compare Chrome's compositing with the quad's pixel for
+  // pixel). In VR it is measured as the row's mean contrast against its own background, dimmed ÷ live: blending is
+  // linear in sRGB, so that ratio IS the effective alpha.
   const CONTRAST = `(d) => { const h = new Map(); for (let i = 0; i < d.length; i += 4) { const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; h.set(k, (h.get(k) ?? 0) + 1); }
     let mk = 0, mn = -1; for (const [k, n] of h) if (n > mn) { mk = k; mn = n; } const bg = [mk >> 16, (mk >> 8) & 255, mk & 255];
     let sum = 0; for (let i = 0; i < d.length; i += 4) sum += Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
     return { bg, c: sum / (d.length / 4) }; }`;
   const ptt = (on) => ev(async (on) => {
-    const row = [...document.querySelectorAll('#sec-audio .sp-row')].find((l) => l.querySelector('.nm')?.textContent.trim() === 'push-to-talk');
+    const row = [...document.querySelectorAll('#sec-audio .row')].find((l) => l.querySelector('.nm')?.textContent.trim().toLowerCase() === 'push-to-talk');
     const cb = row?.querySelector('input[type=checkbox]'); if (!cb) return null;
-    if (cb.checked !== on) cb.click();
-    await new Promise((r) => setTimeout(r, 150));
-    const floor = document.querySelector('#sec-audio [data-meter]')?.closest('.sp-row');
+    if (cb.checked !== on) cb.click();   // setPttMode → bus 'audio:ptt' → dimFloor, synchronously
+    const floor = document.querySelector('#sec-audio [data-meter]')?.closest('.row');
     return { checked: cb.checked, opacity: floor ? getComputedStyle(floor).opacity : null };
   }, on);
-  await ev(async () => { const F = await import('./lib/ui/windows.js'); F.getFrame('settings')?.show(); document.getElementById('sec-audio-tab').click();
-    document.documentElement.style.setProperty('--panel-a', '1'); });
-  await sleep(400);
-  const deskDim = {};
-  for (const on of [false, true]) {
-    const st = await ptt(on);
-    await sleep(250);
-    // the meter's row, shot by its box (cdp-pw has no element handles)
-    const clip = await pg.evaluate(() => { const r = document.querySelector('#sec-audio [data-meter]')?.closest('.sp-row')?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; });
-    const png = clip ? await pg.screenshot({ clip }) : null;
-    if (png && shotDir) { const f = `${shotDir}/${shotN++}-dimmed-real-desktop-${on ? 'ptt-dimmed' : 'live'}.png`; writeFileSync(f, png); console.log(`  · shot ${f}`); }
-    deskDim[on ? 'dim' : 'live'] = png ? await ev(async ([b64, fn]) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
-      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
-      return eval(fn)(x.getImageData(0, 0, c.width, c.height).data); }, [png.toString('base64'), CONTRAST]) : null;
-    deskDim[on ? 'dimState' : 'liveState'] = st;
-  }
+  await ev(async () => { const F = await import('./lib/ui/windows.js'); F.getFrame('settings')?.show(); document.getElementById('sec-audio-tab').click(); });
+  const deskDim = { liveState: await ptt(false), dimState: await ptt(true) };
   await ptt(false);
-  await ev(() => document.documentElement.style.removeProperty('--panel-a'));
 
   // open both frames on the tabs under test (desktop), and shoot the DOM
   for (const [frame, tab] of [['world', 'sky'], ['settings', 'style']]) {
     await ev(async ([frame, tab]) => { const F = await import('./lib/ui/windows.js'); F.getFrame(frame)?.show(); document.getElementById(`sec-${tab}-tab`).click(); }, [frame, tab]);
   }
-  await sleep(800);
-  for (const frame of ['world', 'settings']) {
+  if (shotDir) for (const frame of ['world', 'settings']) {   // for the eye only
     const el = await pg.$(`.frame[data-frame="${frame}"]`);
-    if (shotDir && el) { const f = `${shotDir}/${shotN++}-desktop-${frame}.png`; await el.screenshot({ path: f }); console.log(`  · shot ${f}`); }
+    if (el) { const f = `${shotDir}/${shotN++}-desktop-${frame}.png`; await el.screenshot({ path: f }); console.log(`  · shot ${f}`); }
   }
 
   // ── into VR: the real entry stages the frames; show the two quads ──
+  step('into VR');
+  const entryT0 = Date.now();
   await ev(() => document.querySelector('#xrbtn').click());
   await pg.waitForFunction(() => window.__probe.grants >= 1 && globalThis.__domQuads().staged > 0, null, { timeout: 30000 }).catch(() => {});
+  const entryWhy = `${Date.now() - entryT0} ms, grants=${await ev(() => window.__probe.grants)}, staged=${await ev(() => globalThis.__domQuads().staged)}, session=${await ev(() => !!window.__iwerDevice?.activeSession)}, vrmic=${JSON.stringify(await ev(() => globalThis.__vrmic?.lastPre ?? null))}`;
   const shown = await ev(async () => { const D = await import('./lib/xr/domquad.js'); return [D.domQuadShow('world', true), D.domQuadShow('settings', true)]; });
-  check('in a session, the world and settings quads show', shown.every(Boolean), JSON.stringify(shown));
-  await sleep(1500);   // SVG icons load async and re-raster through the observer
+  check('in a session, the world and settings quads show', shown.every(Boolean), `${JSON.stringify(shown)}; entry: ${entryWhy}`);
+  step('wait icons+raster');
+  // SVG icons load async (htmlmesh.js EIDO (2) marks each one __eidoReady), and the quads re-raster through the observer:
+  // wait for both, then for a raster after the last icon landed
+  await ev(async () => {
+    const D = await import('./lib/xr/domquad.js'); const ts = ['world', 'settings'].map((id) => D.domQuadTexture(id));
+    await globalThis.__poll(() => ts.every((t) => [...t.dom.querySelectorAll('svg')].every((g) => g.__eidoReady || !g.checkVisibility?.())), 10000);
+    const t0 = performance.now(); for (const t of ts) { t.paused = false; t.update(); }
+    await Promise.all(ts.map((t) => globalThis.__rastered(t, t0 - 1)));
+  });
 
   const raster = await ev(async () => {
     const D = await import('./lib/xr/domquad.js');
@@ -155,13 +177,12 @@ try {
   // ── vr-a: Settings › Style › VR panel opacity. Default 1: the quad is opaque, in the opaque pass ──
   const vrA = async (v) => ev(async (v) => {
     const D = await import('./lib/xr/domquad.js');
-    const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR panel opacity');
+    const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR opacity');
     const input = row?.querySelector('input[type=range]');
     if (!input) return { found: false, desktopLabel: [...document.querySelectorAll('#sec-style .row .nm')].map((n) => n.textContent) };
     const before = input.value;
-    if (v != null) { input.value = String(v); input.dispatchEvent(new Event('input')); }
-    await new Promise((r) => setTimeout(r, 400));   // the re-raster rides the observer/throttle
-    const t = D.domQuadTexture('settings');
+    const t = D.domQuadTexture('settings'), t0 = performance.now();
+    if (v != null) { input.value = String(v); input.dispatchEvent(new Event('input')); await globalThis.__rastered(t, t0); }   // the re-raster rides the observer/throttle
     const cv = t.image, ctx = cv.getContext('2d');
     const all = ctx.getImageData(0, 0, cv.width, cv.height).data; const hist = new Map();
     for (let i = 0; i < all.length; i += 4) { const k = (all[i] << 24 | all[i + 1] << 16 | all[i + 2] << 8 | all[i + 3]) >>> 0; hist.set(k, (hist.get(k) ?? 0) + 1); }
@@ -185,29 +206,28 @@ try {
 
   // ── dimmed, the real control in VR: the same row on the settings quad's raster, live and PTT-dimmed ──
   const vrDim = {};
-  await ev(() => document.getElementById('sec-audio-tab').click());
   for (const on of [false, true]) {
+    const t0 = await ev(() => performance.now());
+    if (!on) await ev(() => document.getElementById('sec-audio-tab').click());   // live: the raster of the tab opening (PTT is already off: no change of its own)
     await ptt(on);
-    await sleep(600);   // the observer re-rasters
-    vrDim[on ? 'dim' : 'live'] = await ev(async ([fn, tag]) => {
+    vrDim[on ? 'dim' : 'live'] = await ev(async ([fn, t0]) => {
       const D = await import('./lib/xr/domquad.js');
-      const t = D.domQuadTexture('settings'); t.paused = false; t.update();
+      const t = D.domQuadTexture('settings'); await globalThis.__rastered(t, t0);   // the observer's re-raster of the change
       const cv = t.image, er = t.dom.getBoundingClientRect(), s = cv.width / er.width;
-      const r = document.querySelector('#sec-audio [data-meter]').closest('.sp-row').getBoundingClientRect();
+      const r = document.querySelector('#sec-audio [data-meter]').closest('.row').getBoundingClientRect();
       const x = Math.round((r.left - er.left) * s), y = Math.round((r.top - er.top) * s), w = Math.round(r.width * s), h = Math.round(r.height * s);
       const crop = document.createElement('canvas'); crop.width = w; crop.height = h; crop.getContext('2d').drawImage(cv, x, y, w, h, 0, 0, w, h);
       return { ...eval(fn)(cv.getContext('2d').getImageData(x, y, w, h).data), url: crop.toDataURL('image/png') };
-    }, [CONTRAST, on]);
+    }, [CONTRAST, t0]);
     save(`dimmed-real-quad-${on ? 'ptt-dimmed' : 'live'}`, vrDim[on ? 'dim' : 'live'].url);
   }
   await ptt(false);
   await ev(() => document.getElementById('sec-style-tab').click());
-  await sleep(300);
-  const aDesk = deskDim.dim && deskDim.live ? deskDim.dim.c / deskDim.live.c : NaN, aVR = vrDim.dim.c / vrDim.live.c;
-  console.log(`  · mic-sensitivity row under PTT (opacity ${deskDim.dimState?.opacity}): desktop contrast ${deskDim.live?.c.toFixed(2)} → ${deskDim.dim?.c.toFixed(2)} = alpha ${aDesk.toFixed(3)} (${(aDesk * 255).toFixed(1)}/255); `
-    + `VR quad ${vrDim.live.c.toFixed(2)} → ${vrDim.dim.c.toFixed(2)} = alpha ${aVR.toFixed(3)} (${(aVR * 255).toFixed(1)}/255); grounds desktop rgb(${deskDim.live?.bg}) VR rgb(${vrDim.live.bg})`);
-  check('dimmed (real): PTT dims the mic-sensitivity row on the desktop (the state exists)', deskDim.dimState?.opacity === '0.45' && aDesk < 0.6, `opacity ${deskDim.dimState?.opacity}, alpha ${aDesk.toFixed(3)}`);
-  check('dimmed (real): …and on the VR quad by the same alpha (within 5/255)', Math.abs(aVR - aDesk) * 255 <= 5, `desktop ${(aDesk * 255).toFixed(1)}/255, VR ${(aVR * 255).toFixed(1)}/255`);
+  const aDesk = Number(deskDim.dimState?.opacity), aVR = vrDim.dim.c / vrDim.live.c;
+  console.log(`  · mic-sensitivity row under PTT: desktop opacity ${deskDim.liveState?.opacity} → ${deskDim.dimState?.opacity}; `
+    + `VR quad contrast ${vrDim.live.c.toFixed(2)} → ${vrDim.dim.c.toFixed(2)} = alpha ${aVR.toFixed(3)} (${(aVR * 255).toFixed(1)}/255) on rgb(${vrDim.live.bg})`);
+  check('dimmed (real): PTT dims the mic-sensitivity row on the desktop (the state exists: opacity 1 → .45)', deskDim.liveState?.opacity === '1' && deskDim.dimState?.opacity === '0.45', JSON.stringify(deskDim));
+  check('dimmed (real): …and on the VR quad by the same alpha (within 5/255)', vrDim.live.c > 5 && Math.abs(aVR - aDesk) * 255 <= 5, `desktop ${(aDesk * 255).toFixed(1)}/255, VR ${(aVR * 255).toFixed(1)}/255`);
   check('vr-a: back at 1 the quad returns to the opaque pass', aBack.mode?.[3] === 255 && aBack.mat?.transparent === false, JSON.stringify({ mode: aBack.mode, mat: aBack.mat }));
 
   // ── #1: nothing the DOM hides is painted as a box on the quad ──
@@ -237,9 +257,9 @@ try {
   // above (a one-sided border), the capitals and the brand tint all reach the raster (owner, 10-01) ──
   const caps = await ev(async () => {
     document.getElementById('sec-mods-tab').click();
-    await new Promise((r) => setTimeout(r, 400));
     const D = await import('./lib/xr/domquad.js');
     const t = D.domQuadTexture('world'); const root = t.dom;
+    await globalThis.__poll(() => root.querySelectorAll('.sec-cap').length >= 2, 10000);   // the Mods tab builds its captions async (a fast host read 0/0)
     const norm = document.createElement('canvas').getContext('2d');
     const P = CanvasRenderingContext2D.prototype; const os = P.stroke, ot = P.fillText; const seen = new Map();
     const gcs = window.getComputedStyle; let cur = null;
@@ -254,7 +274,8 @@ try {
     return { caps: out, total: root.querySelectorAll('.sec-cap').length };
   });
   console.log(`  · mods captions: ${JSON.stringify(caps.caps.map((c) => ({ t: c.text, rule: c.strokes.length, texts: c.texts.map((x) => x.txt), fill: c.texts[0]?.fill })))}`);
-  check('caption: every World › Mods caption is painted on the quad', caps.total >= 3 && caps.caps.length === caps.total, `${caps.caps.length}/${caps.total}`);
+  // two captions since World › Mods became "built in" and "your mods" (the rule row needs a second one)
+  check('caption: every World › Mods caption is painted on the quad', caps.total >= 2 && caps.caps.length === caps.total, `${caps.caps.length}/${caps.total}`);
   check('caption: each is painted in capitals, bold, in its own tint (not the body text colour)',
     caps.caps.length > 0 && caps.caps.every((c) => c.texts.length > 0 && c.texts.every((x) => x.txt === x.txt.toUpperCase() && /^(600|bold)/.test(x.font)) && c.texts[0].fill === c.want && c.want !== c.body),
     JSON.stringify(caps.caps.map((c) => [c.text, c.texts[0], c.want, c.body])));
@@ -276,7 +297,7 @@ try {
     document.body.appendChild(d);
     return [...d.children].map((c) => { const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
   });
-  await sleep(200);
+  await ev(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(() => f(true)))));   // the fixture composited (two frames)
   const deskPng = await pg.screenshot({ clip: { x: 0, y: 0, width: 310, height: 60 } });
   const dim = await ev(async ([png, pts]) => {
     const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode();
@@ -285,7 +306,7 @@ try {
     const { HTMLMesh } = await import('./vendor/three-addons/htmlmesh.js');
     const d = document.getElementById('dimfx'); const mesh = new HTMLMesh(d, { scale: 1 }); mesh.material.map.pause();
     const svg = d.querySelector('svg'), t0 = performance.now();   // EIDO (2): the icon draws once its image has loaded
-    while (!svg.__eidoReady && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 50));
+    while (!svg.__eidoReady && performance.now() - t0 < 5000) await new Promise((f) => requestAnimationFrame(f));
     mesh.material.map.resume(); mesh.material.map.pause();   // one raster with the icon in it
     const q = mesh.material.map.image.getContext('2d');
     const quad = pts.map(([px, py]) => Array.from(q.getImageData(Math.floor(px), Math.floor(py), 1, 1).data).slice(0, 3));
@@ -300,6 +321,7 @@ try {
   console.log(`  · dimmed fixture, desktop vs quad: ${dimRows.map((r) => `${r.k} rgb(${r.desk}) vs rgb(${r.quad}) Δ${r.d}`).join('; ')}`);
   check('dimmed: every partial-opacity case lands on the quad as on the desktop (Δ ≤ 3 of 255)', dimRows.every((r) => r.d <= 3), dimRows.map((r) => `${r.k} Δ${r.d}`).join(', '));
 
+  step('exit VR + colour');
   // ── exit, then #2: the quad material through the real renderer's output pass ──
   // EXIT IS SLOW HERE, NOT HUNG (09-30, chased): session.end() resolves at once, then the desktop's first frames
   // rebuild its pipelines (the TSL warning burst) on a headless main thread already at ~0.7 s/frame, and the page can
@@ -310,18 +332,17 @@ try {
   { const t0 = Date.now();
     await pg.evaluate(() => { window.__iwerDevice.activeSession?.end(); });
     let ok = false;
-    while (!ok && Date.now() - t0 < 180000) ok = await Promise.race([pg.evaluate(() => !window.__iwerDevice.activeSession), sleep(5000).then(() => false)]);
+    while (!ok && Date.now() - t0 < 180000) ok = await Promise.race([pg.evaluate(() => !window.__iwerDevice.activeSession), new Promise((res) => setTimeout(() => res(false), 5000))]);
     console.log(`  · session ended; page answering again after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     if (!ok) {
       const cdp = await pg.context().newCDPSession(pg); await cdp.send('Debugger.enable');
       const paused = new Promise((r) => cdp.once('Debugger.paused', r)); await cdp.send('Debugger.pause');
-      const e = await Promise.race([paused, sleep(10000).then(() => null)]);
+      const e = await Promise.race([paused, new Promise((res) => setTimeout(() => res(null), 10000))]);
       console.log(`  · EXIT HANG — stack: ${e ? e.callFrames.slice(0, 12).map((f) => `${f.functionName || '(anon)'}@${f.url.split('/').pop()}:${f.location.lineNumber + 1}`).join(' < ') : 'no JS pause within 10 s (native/GPU)'}`);
       throw new Error('the page never answered after the session ended (3 min)');
     }
   }
-  await pg.waitForFunction(() => !window.__iwerDevice.activeSession, null, { timeout: 10000 }).catch(() => {});
-  await sleep(500);
+  await pg.waitForFunction(() => !window.__iwerDevice.activeSession && !globalThis.EW?.renderer?.xr?.isPresenting, null, { timeout: 10000 }).catch(() => {});
   const tokens = await ev(() => {
     const cs = getComputedStyle(document.documentElement); const n = document.createElement('canvas').getContext('2d');
     const norm = (v) => { n.fillStyle = '#000'; n.fillStyle = v; return n.fillStyle; };
@@ -364,7 +385,11 @@ try {
     const read = () => { renderer.render(sc, cam); const g = renderer.domElement; const tmp = document.createElement('canvas'); tmp.width = g.width; tmp.height = g.height; const t2 = tmp.getContext('2d'); t2.drawImage(g, 0, 0);
       return names.map((_, i) => Array.from(t2.getImageData(Math.round(((i + 0.5) / cols.length) * g.width), Math.round(g.height / 2), 1, 1).data).slice(0, 3)); };
     const exp0 = renderer.toneMappingExposure; if (exposureSet != null) renderer.toneMappingExposure = exposureSet;
-    for (let k = 0; k < 6; k++) { read(); await new Promise((r) => setTimeout(r, 120)); }   // pipelines compile
+    // the quad's program linked before the read: on a host with KHR_parallel_shader_compile (macOS, ANGLE on Metal)
+    // syncgate.js links a new program off the render path and three skips the draw until it has, so a read taken
+    // straight away is the empty canvas (CI 47816299028: three such reads agreed, the old "steady" rule, and every
+    // swatch read black). compileAsync resolves once the link has.
+    await renderer.compileAsync(sc, cam);
     const got = read();
     const fbt = [...(renderer._frameBufferTargets?.values?.() ?? [])].map((t) => ({ type: t.texture.type, samples: t.samples }));
     const served = await fetch('/lib/xr/quadcolour.js').then((r) => r.text()).then((t) => /div\(toneMappingExposure\);/.test(t) && !/max\(mat3/.test(t)).catch(() => null);
@@ -379,6 +404,7 @@ try {
   }, [tokens, exposure, path]);
   const setGrade = (g) => ev(async (g) => { (await import('./lib/xr/quadcolour.js')).setGrade(g, false); return true; }, g);
   await setGrade({ saturation: 1, contrast: 1 });
+  if (FULL) {   // the ungraded output pass: full matrix only (the default grade below reads the same pass; its ACES-undo mutant is red there too)
   const m = await measure();
   save('quad-output-swatches', m.url);
   const rows = m.names.map((k, i) => ({ k, want: m.want[i], got: `#${m.got[i].map((v) => v.toString(16).padStart(2, '0')).join('')}`, d: Math.max(...m.got[i].map((v, j) => Math.abs(v - hexRgb(m.want[i])[j]))) }));
@@ -425,8 +451,8 @@ try {
     const url = await ev(async (id) => {
       const { THREE, renderer } = await import('./lib/core.js');
       const D = await import('./lib/xr/domquad.js');
-      const rig = new THREE.Scene(); D.domQuadsEnter(rig); D.domQuadShow(id, true);   // staged again (the session is over) to draw it
-      await new Promise((r) => setTimeout(r, 800));
+      const rig = new THREE.Scene(); const t0 = performance.now(); D.domQuadsEnter(rig); D.domQuadShow(id, true);   // staged again (the session is over) to draw it
+      await globalThis.__rastered(D.domQuadTexture(id), t0 - 1);
       const mesh = rig.children.find((o) => o.material?.map === D.domQuadTexture(id));
       rig.children.forEach((o) => { o.visible = o === mesh; });
       mesh.position.set(0, 0, 0); mesh.rotation.set(0, 0, 0); mesh.updateMatrixWorld(true);
@@ -435,7 +461,7 @@ try {
       const cam = new THREE.OrthographicCamera(-hw, hw, hh, -hh, 0.01, 10); cam.position.z = 1;
       rig.background = new THREE.Color(0x000000);
       let out = null;
-      for (let k = 0; k < 6; k++) { renderer.render(rig, cam); await new Promise((r) => setTimeout(r, 120)); }
+      await renderer.compileAsync(rig, cam);   // a shot for the eye, after its programs link (as measure)
       renderer.render(rig, cam); const tmp = document.createElement('canvas'); tmp.width = g.width; tmp.height = g.height; tmp.getContext('2d').drawImage(g, 0, 0); out = tmp.toDataURL('image/png');
       D.domQuadsExit(rig);
       return out;
@@ -450,8 +476,8 @@ try {
       const { THREE, renderer } = await import('./lib/core.js');
       const D = await import('./lib/xr/domquad.js'); const S = await import('./lib/ui/stylepanel.js');
       S.setXrPanelAlpha(a);
-      const rig = new THREE.Scene(); D.domQuadsEnter(rig); D.domQuadShow('settings', true);
-      await new Promise((r) => setTimeout(r, 900));
+      const rig = new THREE.Scene(); const t0 = performance.now(); D.domQuadsEnter(rig); D.domQuadShow('settings', true);
+      await globalThis.__rastered(D.domQuadTexture('settings'), t0 - 1);
       const mesh = rig.children.find((o) => o.material?.map === D.domQuadTexture('settings'));
       rig.children.forEach((o) => { o.visible = o === mesh; });
       mesh.position.set(0, 0, 0); mesh.rotation.set(0, 0, 0); mesh.updateMatrixWorld(true);
@@ -464,7 +490,7 @@ try {
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
       const back = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, hh * 2), new THREE.MeshBasicMaterial({ map: tex }));
       back.position.z = -0.3; rig.add(back);
-      for (let k = 0; k < 6; k++) { renderer.render(rig, cam); await new Promise((r) => setTimeout(r, 120)); }
+      await renderer.compileAsync(rig, cam);   // the programs linked before the read (as measure: a steady read can be the empty canvas)
       renderer.render(rig, cam);
       const tmp = document.createElement('canvas'); tmp.width = g.width; tmp.height = g.height; const t2 = tmp.getContext('2d'); t2.drawImage(g, 0, 0);
       // the panel's on-screen colour: the most common pixel inside the quad's projected box, in the upper (sky) band
@@ -476,7 +502,7 @@ try {
       let mk = 0, mn = -1; for (const [k, n] of hist) if (n > mn) { mk = k; mn = n; }
       const backPx = Array.from(t2.getImageData(2, 2, 1, 1).data).slice(0, 3);
       // the dial on the quad shows the value the quad is at: readout text, and the thumb where HTMLMesh draws it
-      const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR panel opacity');
+      const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR opacity');
       const inp = row?.querySelector('input[type=range]'), readout = inp?.nextElementSibling?.textContent ?? null, value = inp?.value;
       const tq = D.domQuadTexture('settings'); tq.paused = false; tq.update();
       const qc = tq.image.getContext('2d'), er = tq.dom.getBoundingClientRect(), sc = tq.image.width / er.width;
@@ -507,27 +533,32 @@ try {
   const rs = await ev(async () => {
     const S = await import('./lib/ui/stylepanel.js'); S.setXrPanelAlpha(0.7);
     document.getElementById('sec-style-tab')?.click();
-    const b = [...document.querySelectorAll('#sec-style button')].find((x) => /reset to defaults/.test(x.textContent));
+    const b = [...document.querySelectorAll('#sec-style button')].find((x) => /reset this tab/i.test(x.textContent));
     b?.click();
     return { css: getComputedStyle(document.documentElement).getPropertyValue('--xr-panel-a').trim(), stored: localStorage.getItem('ew-style-tokens'), clicked: !!b };
   });
-  check('vr-a: "reset to defaults" returns VR panels to 1', rs.clicked && rs.css === '1' && !/xr-panel-a/.test(rs.stored ?? ''), JSON.stringify(rs));
+  check('vr-a: "Reset this tab" returns VR panels to 1', rs.clicked && rs.css === '1' && !/xr-panel-a/.test(rs.stored ?? ''), JSON.stringify(rs));
 
-  {   // the VR grade: default and both extremes, against the pure-math twin (test/client/quadcolour-test.mjs tests the twin)
+  }
+  // the grade last, as it ran before 12-06: every row above reads the ungraded quad (setGrade({1, 1}) at the top)
+  {   // the VR grade: default (both extremes: the full matrix), against the pure-math twin (test/client/xr-unit-test.mjs tests the twin)
     const { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE } = await import('../../client/lib/xr/quadgrade.js');
-    for (const [tag, g] of [['default', GRADE_DEFAULT], ['low', { saturation: GRADE_RANGE.saturation[0], contrast: GRADE_RANGE.contrast[0] }], ['high', { saturation: GRADE_RANGE.saturation[1], contrast: GRADE_RANGE.contrast[1] }]]) {
+    const grades = [['default', GRADE_DEFAULT], ['low', { saturation: GRADE_RANGE.saturation[0], contrast: GRADE_RANGE.contrast[0] }], ['high', { saturation: GRADE_RANGE.saturation[1], contrast: GRADE_RANGE.contrast[1] }]];
+    for (const [tag, g] of FULL ? grades : grades.slice(0, 1)) {   // the smoke pass: the default grade, the one a headset gets
       await setGrade(g);
       const mg = await measure(); save(`quad-output-grade-${tag}`, mg.url);
       const errsG = mg.names.map((k, i) => { const want = gradeSRGB(hexRgb(mg.want[i]).map((v) => v / 255), g).map((v) => Math.round(v * 255)); return { k, want, got: mg.got[i], d: Math.max(...want.map((v, j) => Math.abs(v - mg.got[i][j]))) }; });
       console.log(`  · grade ${tag} ${JSON.stringify(g)}: ${errsG.map((r) => `${r.k} want(${r.want}) got(${r.got}) Δ${r.d}`).join('; ')}`);
-      check(`grade ${tag}: the quad shows the graded token colours (max Δ ≤ 4)`, errsG.every((r) => r.d <= 4), errsG.map((r) => `${r.k} Δ${r.d}`).join(', '));
+      check(`grade ${tag}: the quad shows the graded token colours (max Δ ≤ 4)`, errsG.every((r) => r.d <= 4), errsG.map((r) => `${r.k} Δ${r.d}${r.d > 4 ? ` got(${r.got})` : ''}`).join(', '));
     }
     await setGrade(GRADE_DEFAULT);
   }
+  if (FULL) {
   {   // Settings › VR carries the two sliders, and moving one moves the quads' grade (and persists)
     const vr = await ev(async () => {
-      document.getElementById('sec-vr-tab')?.click(); await new Promise((r) => setTimeout(r, 300));
-      const rows = [...document.querySelectorAll('#sec-vr .row')].filter((r) => /panel (sat|contr)/.test(r.querySelector('.nm')?.textContent ?? ''));
+      document.getElementById('sec-vr-tab')?.click();
+      await globalThis.__poll(() => document.querySelectorAll('#sec-vr .row').length > 0, 10000);   // the tab builds its rows on open
+      const rows = [...document.querySelectorAll('#sec-vr .row')].filter((r) => /panel (sat|contr)/i.test(r.querySelector('.nm')?.textContent ?? ''));
       const sat = rows.find((r) => /sat/.test(r.textContent))?.querySelector('input[type=range]');
       if (!sat) return { rows: rows.length };
       sat.value = '1.6'; sat.dispatchEvent(new Event('input'));
@@ -537,6 +568,7 @@ try {
       return out;
     });
     check('Settings › VR: the panel saturation/contrast sliders drive the quads\' grade and persist', vr.rows === 2 && Math.abs(vr.grade?.saturation - 1.6) < 1e-6 && /1\.6/.test(vr.stored ?? ''), JSON.stringify(vr));
+  }
   }
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 } catch (e) { check('probe ran', false, `${e.stack || e.message}${errs.length ? ` — page errors: ${errs.slice(0, 3).join(' | ')}` : ''}`); }

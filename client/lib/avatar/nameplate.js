@@ -89,23 +89,35 @@ function wrap(text, n) {
   return lines;
 }
 const BUBBLE_LINES = 8;
-function makeBubble(text) {
-  const all = wrap(text, 38);
+function makeBubble(text, state = null) {
+  const display = state === 'streaming'
+    ? `${text} ▍`
+    : state === 'aborted'
+      ? (text ? `${text}—` : '—')
+      : text;
+  const all = wrap(display, 38);
   const clipped = all.length > BUBBLE_LINES;
-  const lines = clipped ? all.slice(0, BUBBLE_LINES) : all;
-  if (clipped) lines.push('▾ more in chat');
+  const tailWindow = clipped && (state === 'streaming' || state === 'aborted');
+  const lines = clipped
+    ? (tailWindow ? ['▴ …', ...all.slice(-BUBBLE_LINES)] : [...all.slice(0, BUBBLE_LINES), '▾ more in chat'])
+    : all;
+  const dimIdx = clipped ? (tailWindow ? 0 : lines.length - 1) : -1;
   const h = 30 + lines.length * 34;
   return textSprite((ctx) => {
     ctx.font = '27px system-ui, "Segoe UI", sans-serif';
     const wMax = Math.max(...lines.map((l) => ctx.measureText(l).width));
     const w = Math.min(700, Math.ceil(wMax) + 44);
     ctx.fillStyle = tokv('--pill-bg', 'rgba(8,20,28,0.86)');
-    ctx.strokeStyle = tokv('--pill-edge', 'rgba(143,232,200,0.25)');
+    ctx.strokeStyle = state === 'streaming'
+      ? tokv('--pill-stream-edge', 'rgba(143,232,200,0.55)')
+      : state === 'aborted'
+        ? tokv('--pill-cancel-edge', 'rgba(139,163,156,0.45)')
+        : tokv('--pill-edge', 'rgba(143,232,200,0.25)');
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.roundRect((704 - w) / 2, 2, w, h - 4, 16); ctx.fill(); ctx.stroke();
     ctx.textAlign = 'center';
     lines.forEach((l, i) => {
-      ctx.fillStyle = clipped && i === lines.length - 1 ? tokv('--pill-dim', '#8ba39c') : tokv('--pill-fg', '#e8f4ef');
+      ctx.fillStyle = i === dimIdx ? tokv('--pill-dim', '#8ba39c') : tokv('--pill-fg', '#e8f4ef');
       ctx.fillText(l, 352, 38 + i * 34);
     });
   }, 704, Math.max(64, h), 2.4);
@@ -166,6 +178,9 @@ export class Nameplate {
     this.a = a;
     this.bubble = null;
     this.bubbleUntil = 0;
+    this._bubbleUtt = null;
+    this._bubbleState = null;
+    this._bubbleText = '';
     this.typing = null;
     this._typingUntil = 0;
     this._typingDrawAt = 0;
@@ -194,6 +209,7 @@ export class Nameplate {
     if (this.bubble) {
       if (now > this.bubbleUntil) {
         this.a.root.remove(this.bubble); disposeSprite(this.bubble); this.bubble = null;
+        this._bubbleUtt = null; this._bubbleState = null; this._bubbleText = '';
       } else {
         this.bubble.position.copy(this.label.position).y += BUBBLE_LIFT;
         this.bubble.material.opacity = THREE.MathUtils.clamp(1 - (d - 26) / 12, 0, 1);
@@ -383,14 +399,31 @@ export class Nameplate {
     this._typingState = state || null;
   }
 
-  say(text) {
+  say(text, opts = null) {
+    const state = opts?.state ?? null;
+    const utt = typeof opts?.utt === 'number' && Number.isSafeInteger(opts.utt) ? opts.utt : null;
+    const now = performance.now();
+    const raw = String(text ?? '');
+    const shown = raw || (state === 'aborted' && this.bubble && this._bubbleState === 'streaming' && (utt == null || utt === this._bubbleUtt) ? (this._bubbleText ?? '') : '');
+    if (!shown) return;
     if (this._typingState !== 'mic') this._typingUntil = 0;
     if (this.bubble) { this.a.root.remove(this.bubble); disposeSprite(this.bubble); }
-    this.bubble = makeBubble(text);
+    this.bubble = makeBubble(shown, state);
     this.bubble.position.copy(this.label.position).y += BUBBLE_LIFT;
     this.a.root.add(this.bubble);
-    const ms = THREE.MathUtils.clamp(2500 + text.length * 45, 5000, 22000);
-    this.bubbleUntil = performance.now() + ms;
-    this.a.speakUntil = performance.now() + Math.min(ms, 1000 + text.length * 38);
+    this._bubbleText = shown;
+    this._bubbleState = state;
+    this._bubbleUtt = state === null ? null : utt;
+    if (state === 'streaming') {
+      this.bubbleUntil = now + 18000;
+      this.a.speakUntil = now + 900;
+    } else if (state === 'aborted') {
+      this.bubbleUntil = now + 5000;
+      this.a.speakUntil = 0;
+    } else {
+      const ms = THREE.MathUtils.clamp(2500 + shown.length * 45, 5000, 22000);
+      this.bubbleUntil = now + ms;
+      this.a.speakUntil = now + Math.min(ms, 1000 + shown.length * 38);
+    }
   }
 }

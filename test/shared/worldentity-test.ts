@@ -303,6 +303,7 @@ console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy spe
   // edit goes sendOps → request, which answers not-joined for an agent that never joined: answer it from the same door (#260 house I457)
   A.request = async (verb: string, args: any) => W.call(verb, args);
   const out = (r: any) => (r?.content ?? []).map((c: any) => c.text).join('\n');
+  A.myRights = { permissions: ["build", "inspect", "editWorld"] };   // inspect @world is inspection (mcpl/tools.ts inspect)
   const insp = out(await HANDLERS.inspect(ag as any, { id: WORLD_ID }));
   check('inspect @world: its components and its fields by address (four sampled)', /\[@world\] the world entity/.test(insp) && /components: Sky, Weather \(default\), Environment \(default\), Terrain, Grass \(default\)/.test(insp) && /sky\.clouds = cumulus/.test(insp) && /terrain\.amplitude = 2\.6/.test(insp), insp.slice(0, 300));
   const one = out(await HANDLERS.edit(ag as any, { id: WORLD_ID, set: { 'sky.hours': 6 }, dry: true }));

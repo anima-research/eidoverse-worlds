@@ -2,20 +2,24 @@ import { WORLDS_DIR, FRAME_SKIP_BUFFERED } from "./config.ts";
 import { LIMITS } from "./limits.ts";
 import { sanePose } from "./posecheck.ts";
 import { gateReach, rangeRefusal } from "./reachgate.ts";
+import { stepRangeTrack } from "./rangetrack.ts";
 import { DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { currentIncarnation } from "./transport.ts";
 import { isOperator } from "./operators.ts";
 import { directoryFor, foldName, isMinted } from "./directory.ts";
-import { actorOf as actorIdOf } from "./requestwire.ts";
+import { actorOf as actorIdOf, chargeBusy } from "./requestwire.ts";
 import { qNorm } from "../shared/rot.js";
-import { decide as consentDecide, refusalWords } from "../shared/protocol/consent.js";
-import { worlds, type World, type Client, authorityNow } from "./world.ts";
-import { stateSampleError } from "../shared/presencewire.js";
+import { standingPose } from "../shared/protocol/authority/drive.js";
+import { decide as consentDecide, refusalWords, refusalFix } from "../shared/protocol/consent.js";
+import { debugFor, worlds, type World, type Client, authorityNow } from "./world.ts";
+import { stateSampleError, clampBodyScale } from "../shared/presencewire.js";
 import { screenshots } from "./screenshots.ts";
+import * as video from "./videosources.ts";
 import { REMOVED_VERBS } from "../shared/protocol/verbspec.js";
 import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, bansLiftedBy, serverBansText, takePending, notPersisted } from "./moderation.ts";
 import { isOwner } from "../shared/protocol/roles.js";
 import { sha256 } from "../shared/protocol/hash.js";
+import { inspects } from "../shared/protocol/perceive.js";
 import { SHADER_KB } from "../shared/shaderbudget.js";
 
 const ACTOR_ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
@@ -24,16 +28,19 @@ const dragOf = (a: Client, b: Client, now: number) => { const d = b.gen != null 
   return d && d.by === a.gen && now - d.at <= DRAG_SILENCE_MS ? d : null; };
 const dragEnd = (a: Client, b: Client) => { if (b.gen != null) a.drags?.delete(b.gen); if (a.gen != null) b.drags?.delete(a.gen); };
 
+/** A consent refusal as the relay says it (an `error`): the uniform sentence and the general rule; `refused` lets a browser
+ *  say the rule with its own key (client/lib/net.js). */
+const consentError = (to: string, cls: string) => JSON.stringify({ type: "error", error: `${refusalWords(to, cls)}. ${refusalFix(cls)}`, refused: { code: "consent", class: cls, reason: refusalWords(to, cls) } });
 /** Body consent at the server (PROTOCOL §5): a presence act on someone else's body is checked against THEIR consent
  *  table (shared/protocol/consent.js) and the world's range BEFORE it's forwarded; the target's client still has the
- *  last word. Returns the refusal, or null to forward. */
+ *  last word. Returns the refusal (an `error` message, to send), or null to forward. */
 function bodyRefusal(c: Client, tc: Client, cls: "shove" | "pose" | "displace"): string | null {
   if (c.actorId && c.actorId === tc.actorId) return null;
   const live = c.world?.log?.live;
-  if (!live || !c.actorId || !tc.actorId) return `${tc.id}'s body isn't taking ${cls} right now`;
-  const far = rangeRefusal(c, c.lastPose?.p, tc); if (far) return far;
+  if (!live || !c.actorId || !tc.actorId) return JSON.stringify({ type: "error", error: `${tc.id}'s body isn't taking ${cls} right now` });
+  const far = rangeRefusal(c, tc); if (far) return JSON.stringify({ type: "error", error: far });
   const d = consentDecide(live.presence, c.actorId, tc.actorId, cls, liveBodyDefault(live));
-  if (d.mode === "deny") { c.world.log?.noteRefused(c.actorId, tc.actorId, cls); return refusalWords(tc.id, cls); }
+  if (d.mode === "deny") { c.world.log?.noteRefused(c.actorId, tc.actorId, cls); return consentError(tc.id, cls); }
   return null;
 }
 function presenceTarget(w: World, actor: unknown, name: string, embodied = true): { tc: Client | null; byActor: boolean; actor: string | null } {
@@ -80,20 +87,39 @@ export const shaderSeenSize = (w: World): number => shaderSeen.get(w)?.size ?? 0
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
+    const head = Math.max(0, c.world.log.live.entries.length - 1);
+    const badAfter = typeof msg.after === "number" && Number.isFinite(msg.after) && msg.after > head;
+    const badBefore = typeof msg.before === "number" && Number.isFinite(msg.before) && msg.before > head + 1;
+    if (badAfter || badBefore) {
+      const bad = badAfter ? `after (${msg.after})` : `before (${msg.before})`;
+      ws.send(JSON.stringify({
+        type: "history", reqId: msg.reqId ?? null,
+        error: `${bad} is past this world's log head (#${head}) — stale cursor or pre-#571 ×1000 seq (say seqs are raw log seqs since #571); omit since or pass since: ${head} (browsers: reload)`,
+        entries: [], oldestSeq: null, hasMore: false, floored: c.world.sayFloorFor(c) !== null,
+      }));
+      return;
+    }
     const r = c.world.readHistory({
       before: typeof msg.before === "number" ? msg.before : Infinity,
       after: typeof msg.after === "number" ? msg.after : -Infinity,
       limit: pageLimit(msg.limit),
       verbs: Array.isArray(msg.verbs) && msg.verbs.length ? new Set(msg.verbs.map(String)) : null,
       floor: c.world.sayFloorFor(c),
+      actor: c.actorId ?? null,
     });
-    ws.send(JSON.stringify({ type: "history", reqId: msg.reqId ?? null, ...r }));
+    ws.send(JSON.stringify({ type: "history", reqId: msg.reqId ?? null, ...r, entries: c.world.sight.chatFor(c, r.entries) }));
+  },
+  "earmuffs": ({ c }, msg) => {
+    if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;
+    c.world.speechGate.setEarmuffs(c, msg.radius ?? null);
   },
   "debug": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
     const limit = pageLimit(msg.limit);
+    // the scripts roster, a script's log and others' lines are inspection: to a viewer without it, as without them (perceive-check WB12)
+    const all = c.world.sight.inspects(c);
     if (msg.script != null) {
-      const b = c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c));
+      const b = all ? c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c), c.actorId ?? null) : null;
       ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null,
         script: String(msg.script),
         status: b?.status ?? "no such script",
@@ -102,12 +128,12 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     }
     if (msg.scripts) {
       ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null,
-        events: c.world.scripts.list().map((b) => ({ ts: 0, kind: "script", ...b })) }));
+        events: (all ? c.world.scripts.list() : []).map((b) => ({ ts: 0, kind: "script", ...b })) }));
       return;
     }
     const kinds = Array.isArray(msg.kinds) && msg.kinds.length ? new Set(msg.kinds.map(String)) : null;
     const events = c.world.debugLog
-      .filter((e) => !kinds || kinds.has(String(e.kind)))
+      .filter((e) => (!kinds || kinds.has(String(e.kind))) && (all || (!!c.actorId && e.actor === c.actorId && e.inspects === false)))
       .slice(-limit);
     ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null, events }));
   },
@@ -137,7 +163,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       if (lean.length === 3 && lean.every(Number.isFinite)) rag = { lean };
     }
     const why = (rag ? bodyRefusal(c, tc, "shove") : null) ?? (msg.pose || msg.anim ? bodyRefusal(c, tc, "pose") : null);
-    if (why) { ws.send(JSON.stringify({ type: "error", error: why })); return; }
+    if (why) { ws.send(why); return; }
     tc.ws.send(JSON.stringify({ type: "puppet", by: c.id, ...(c.actorId ? { byActor: c.actorId } : {}), pose: msg.pose ?? null, merge: msg.merge === true,
       anim: msg.anim ? { ...msg.anim, replace: msg.anim.replace !== false } : null, ragdoll: rag }));
   },
@@ -166,7 +192,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (process.env.BD_DEBUG) console.log(`[bd] ${c.id} -> ${to} (${msg.grab ? "grab" : msg.end ? "end" : "sample"}) ${tc ? "relayed" : `NO TARGET among [${[...c.world.clients].map((o) => o.id).join(",")}]`}`);
     if (!tc) return;
     const addressed = { type: "bodydrag", by: c.id, ...(c.actorId ? { byActor: c.actorId } : {}) };
-    if (msg.grab != null) { const why = bodyRefusal(c, tc, "displace"); if (why) { ws.send(JSON.stringify({ type: "error", error: why })); return; }
+    if (msg.grab != null) { const why = bodyRefusal(c, tc, "displace"); if (why) { ws.send(why); return; }
       if (tc.actorId && tc.actorId !== c.actorId && tc.gen != null && c.gen != null) {
         const m = (c.drags ??= new Map()); for (const [g, d] of m) if (now - d.at > DRAG_SILENCE_MS) m.delete(g);
         m.set(tc.gen, { by: c.gen, at: now }); } }
@@ -181,13 +207,14 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       const mine = dragOf(c, tc, now), theirs = mine ? null : dragOf(tc, c, now), held = !!(mine ?? theirs);
       const reply = !!theirs && Object.keys(msg).every((k) => ["type", "target", "targetActor", "pins", "end"].includes(k));
       if (msg.end != null) dragEnd(c, tc);
-      const far = rangeRefusal(c, c.lastPose?.p, tc, held);
+      const far = rangeRefusal(c, tc, held);
       if (far && held) { dragEnd(c, tc); const why = { end: true, reason: "out-of-reach" };
         tc.ws.send(JSON.stringify({ ...addressed, ...why }));
         ws.send(JSON.stringify({ type: "bodydrag", by: tc.id, byActor: tc.actorId, ...why })); return; }
       const d = far || reply ? null : consentDecide(live.presence, c.actorId, tc.actorId, "displace", liveBodyDefault(live));
       if (far || d?.mode === "deny") {
-        if (nail) ws.send(JSON.stringify({ type: "error", error: far ?? refusalWords(tc.id, "displace") }));
+        if (d?.mode === "deny") c.world.log?.noteRefused(c.actorId, tc.actorId, "displace");
+        if (nail) ws.send(far ? JSON.stringify({ type: "error", error: far }) : consentError(tc.id, "displace"));
         endAlone(); return;
       }
       if (mine && msg.end == null && msg.pose != null) mine.at = now;
@@ -208,11 +235,19 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "caption": ({ c, ws, now, expel }, msg) => {
     const voiceLeg = c.surface === "voice" && c.auxBound === true;
     if (!c.world || (c.spectator && !voiceLeg)) return;
-    const capText = String(msg.text ?? "").slice(0, LIMITS.CAPTION_LEN);
-    if (!capText) return;
+    const capState = msg.state === "streaming" || msg.state === "aborted" ? msg.state : null;
+    const rawText = String(msg.text ?? "");
+    const cutEnd = rawText.length > LIMITS.CAPTION_LEN && /[\uD800-\uDBFF]/.test(rawText[LIMITS.CAPTION_LEN - 1]!)
+      ? LIMITS.CAPTION_LEN - 1 : LIMITS.CAPTION_LEN;
+    // Server guarantee: aborted carries empty text so latecomers never receive unheard text.
+    const capText = capState === "aborted" ? "" : rawText.slice(0, cutEnd);
+    if (!capText && capState !== "aborted") return;
+    if (!c.world.admitCaption(c.actorId ?? c.id, capState === "aborted")) return;
     const capUtt = Number(msg.utt);
-    c.world.broadcast({ type: "caption", id: c.id, text: capText,
-      utt: Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0 }, c);
+    const safeUtt = Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0;
+    c.world.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: capText,
+      utt: safeUtt,
+      ...(capState ? { state: capState } : {}) });
   },
   "attest": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
@@ -249,7 +284,12 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       rung: "authorized-claim",
       incarnation: currentIncarnation(),
       id: c.id, seq, gen: c.gen, surface: c.surface });
-    for (const t of c.world.clients) t.ws.send(performed);
+    const logSeq = seq;
+    for (const t of c.world.clients) {
+      if (t === c || (c.actorId && t.actorId === c.actorId) || c.world.speechGate.sayAudible(t.actorId ?? null, logSeq)) {
+        try { t.ws.send(performed); } catch {}
+      }
+    }
     return;
   },
   "typing": ({ c, ws, now, expel }, msg) => {
@@ -257,19 +297,24 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (!c.world || (c.spectator && !voiceLeg)) return;
     const st = typeof msg.state === "string" && ["ear", "think", "tool", "mic", "off"].includes(msg.state) ? msg.state : null;
     const tt = presenceTarget(c.world, msg.toActor, typeof msg.to === "string" ? msg.to : "", false).tc;
-    c.world.broadcast({ type: "typing", id: c.id, to: tt?.id ?? null, ...(tt?.actorId ? { toActor: tt.actorId } : {}), ...(st ? { state: st } : {}) }, c);
+    const typMsg = { type: "typing", id: c.id, to: tt?.id ?? null, ...(tt?.actorId ? { toActor: tt.actorId } : {}), ...(st ? { state: st } : {}) };
+    if (c.world.speechGate) c.world.speechGate.broadcastTyping(c, typMsg);
+    else c.world.broadcast(typMsg, c);
   },
   "drag": ({ c, ws, now, expel }, msg) => {
     if (!c.world || c.spectator) return;
-    if (!c.world.log!.rightsOf(actorIdOf(c)).can.build) return;
+    // a live drag changes the world: build, and inspect (you can't change what you can't read: perceive.js inspects)
+    { const r = c.world.log!.rightsOf(actorIdOf(c)); if (!r.can.build || !inspects(r)) return; }
     const q = qNorm(msg.q);
     // `end: true` is the last sample of a drag: receivers drop the claim it carried (docs/reference/WIRE.md: a live drag is a claim)
-    const scale = Array.isArray(msg.scale) && msg.scale.length === 3 && msg.scale.every((n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0 && n < 1000) ? msg.scale : null;
+    const scale = Array.isArray(msg.scale) && msg.scale.length === 3 && msg.scale.every((n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) >= 1e-4 && Math.abs(n) <= 1000) ? msg.scale : null;
     c.world.broadcast({ type: "drag", id: msg.id, pos: msg.pos, yaw: msg.yaw, ...(q ? { q } : {}), ...(scale ? { scale } : {}), ...(msg.end === true ? { end: true } : {}), by: c.id }, c);
   },
   "drive": ({ c, ws }, msg) => {
     if (!c.world || c.spectator || typeof msg.id !== "string") return;
-    const r: any = c.world.log!.requestSync(actorIdOf(c), "drive", { id: msg.id, pos: msg.pos, q: msg.q });
+    const w = c.world, actor = actorIdOf(c); const { r: got, no } = chargeBusy(c, () => w.log!.requestSync(actor, "drive", { id: msg.id, pos: msg.pos, q: msg.q }));
+    // a sample the busy meter refused never reached the authority: snap the lease holder back to their standing pose
+    const r: any = no ? { ok: false, refused: { ...no, pose: w.log!.live ? standingPose(w.log!.live, msg.id, actor) : null } } : got;
     if (r?.ok) c.world.broadcast({ type: "drive", id: msg.id, pos: r.pose.pos, q: r.pose.q, by: c.id }, c);
     else ws.send(JSON.stringify({ type: "drive", id: msg.id, snap: true, ...(r?.refused?.pose ? { pos: r.refused.pose.pos, q: r.refused.pose.q } : {}), why: r?.refused?.reason ?? "refused" }));
   },
@@ -297,11 +342,30 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
         console.log(`[world:${c.world.name}] dropped non-finite pose from ${c.id} (×${cc.badPose})`);
       return;
     }
+    stepRangeTrack(c, pose, now);
     gateReach(c, pose);
+    const prevP = c.lastPose?.p;
+    const prevScale = clampBodyScale(c.lastPose?.scale);
     c.lastPose = pose;
     c.world.dirty.set(c.id, pose);
+    if (clampBodyScale(pose.scale) !== prevScale) c.world.regateReaches();
+    if (c.world.speechGate && (!prevP || prevP[0] !== pose.p[0] || prevP[1] !== pose.p[1] || prevP[2] !== pose.p[2])) {
+      c.world.speechGate.onPoseMoved(c);
+    }
   },
-  "capture-capabilities": ({ c }, msg) => { if (c.world) screenshots.configure(c, msg.capture); },
+  "video-offer": ({ c, ws }, msg) => {
+    const req = typeof msg?.req === "string" ? msg.req.slice(0, 64) : null, id = typeof msg?.id === "string" ? msg.id.slice(0, 128) : null;
+    void video.offer(c, msg).then((r) => { try { ws.send(JSON.stringify(r)); } catch { /* gone */ } }, () => { try { ws.send(JSON.stringify({ type: "video-error", req, id, why: "the offer failed", code: "unreachable" })); } catch { /* gone */ } });
+  },
+  "video-close": ({ c }, msg) => { void video.close(c, msg).catch(() => {}); },
+  "capture-capabilities": ({ c, ws }, msg) => {
+    if (!c.world) return;
+    if (!c.trustedRenderer && msg.capture != null) {
+      ws.send(JSON.stringify({ type: "error", error: "capture requires the renderers' credential (RENDERER_TOKEN)" }));
+      return;
+    }
+    screenshots.configure(c, msg.capture);
+  },
   "capture-result": ({ c }, msg) => { screenshots.receive(c, msg); },
   "shader-refused": ({ c }, msg) => {
     if (!c.world) return;
@@ -315,7 +379,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (shaderSeenRecently(c.world, key) || !admitShaderReport(c.world, c)) return;
     markShaderSeen(c.world, key);
     const size = kb(Math.max(fs, vs));
-    c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),
+    debugFor(c.world, c, "shader", { ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),
       line: sky
         ? (budget < SHADER_KB
           ? `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over this world's WebGL budget of ${budget} KB per shader. That budget is below the engine's default of ${SHADER_KB} KB.`

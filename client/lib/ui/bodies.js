@@ -22,14 +22,14 @@ function fields() {
   const roster = net.avatars ?? [];
   const mine = worn.filter((n) => roster.some((a) => a.name === n) || n === cur);
   return [
-    { t: 'info', label: 'wearing', value: getMe()?.isCapsule ? 'the capsule (no body would load)' : getMe() ? (cur ?? 'None') : 'None' },
+    { t: 'info', label: 'Wearing', value: getMe()?.isCapsule ? 'The capsule (no body would load)' : getMe() ? (cur ?? 'None') : 'None' },
     ...thisBodyFields(),
-    { t: 'list', label: 'my avatars', empty: 'nothing worn yet — try one from World › avatar',
+    { t: 'list', label: 'My avatars', empty: 'Nothing worn yet — try one from World › Avatar',
       rows: mine.map((n) => {
         const a = roster.find((x) => x.name === n);
         const onMe = n === cur && !!getMe() && !getMe()?.isCapsule;
         return { id: n, label: n, sub: a?.height ? `${a.height.toFixed(2)} m` : undefined, active: onMe,
-          actions: onMe ? [] : [{ k: 'wear', label: 'wear' }] };
+          actions: onMe ? [] : [{ k: 'wear', label: 'Wear' }] };
       }) },
   ];
 }
@@ -42,12 +42,12 @@ function thisBodyFields() {
   const base = (net.avatars ?? []).find((a) => a.name === name)?.height ?? me._plateRest?.height ?? null;
   const cm = Math.round(p.plateY * 100);
   return [
-    { t: 'range', k: 'body-scale', label: 'size', value: pct(p.scale), min: pct(BODY_SCALE_MIN), max: pct(BODY_SCALE_MAX), step: 1, dp: 0, unit: '%' },
-    { t: 'info', label: 'height', value: base ? `${(base * p.scale).toFixed(2)} m${p.scale !== 1 ? ` (${base.toFixed(2)} m at 100%)` : ''}` : `${pct(p.scale)}% of authored` },
-    { t: 'range', k: 'plate-y', label: 'nameplate', value: cm, min: pct(PLATE_Y_MIN), max: pct(PLATE_Y_MAX), step: 1, dp: 0, unit: ' cm' },
-    { t: 'info', label: 'plate', value: cm === 0 ? 'auto — over the measured crown' : `auto ${cm > 0 ? '+' : '−'}${Math.abs(cm)} cm${p.scale !== 1 ? ` (× ${pct(p.scale)}% size)` : ''}` },
-    ...(p.scale !== 1 ? [{ t: 'btn', k: 'body-scale-reset', label: 'size: back to 100%' }] : []),
-    ...(cm !== 0 ? [{ t: 'btn', k: 'plate-y-reset', label: 'nameplate: back to auto' }] : []),
+    { t: 'range', k: 'body-scale', label: 'Size', value: pct(p.scale), min: pct(BODY_SCALE_MIN), max: pct(BODY_SCALE_MAX), step: 1, dp: 0, unit: '%' },
+    { t: 'info', label: 'Height', value: base ? `${(base * p.scale).toFixed(2)} m${p.scale !== 1 ? ` (${base.toFixed(2)} m at 100%)` : ''}` : `${pct(p.scale)}% of authored` },
+    { t: 'range', k: 'plate-y', label: 'Nameplate', value: cm, min: pct(PLATE_Y_MIN), max: pct(PLATE_Y_MAX), step: 1, dp: 0, unit: ' cm' },
+    { t: 'info', label: 'Plate', value: cm === 0 ? 'Auto — over the measured crown' : `Auto ${cm > 0 ? '+' : '−'}${Math.abs(cm)} cm${p.scale !== 1 ? ` (× ${pct(p.scale)}% size)` : ''}` },
+    ...(p.scale !== 1 ? [{ t: 'btn', k: 'body-scale-reset', label: 'Size: back to 100%' }] : []),
+    ...(cm !== 0 ? [{ t: 'btn', k: 'plate-y-reset', label: 'Nameplate: back to auto' }] : []),
   ];
 }
 const SAVE_MS = 250;

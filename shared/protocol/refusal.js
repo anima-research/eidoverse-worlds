@@ -1,5 +1,10 @@
 import { dec, actorName, ACTOR_ID } from "./names.js";
 
+export class Refusal extends Error { constructor(code, reason, fix, extra = {}) { super(reason); Object.assign(this, { code, reason, fix, ...extra }); } }
+export const refuse = (code, reason, fix, extra) => { throw new Refusal(code, reason, fix, extra); };
+// 2026-12-16: refused requests are no longer appended; logs before then hold them and history never lists them. Exit: the next world-making translator drops them (PROTOCOL §1 request)
+export const isRetiredRefusal = (e) => e?.kind === "request" && typeof e.body?.refused === "object" && e.body.refused !== null;
+
 const readable0 = (s) => String(s).replace(ACTOR_ID, (m) => actorName(m)).replace(/\bx--(?:[0-9a-f]{2})+\b/g, (m) => dec(m) ?? m);
 const readable = readable0;
 

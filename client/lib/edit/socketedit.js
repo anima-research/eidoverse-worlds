@@ -4,6 +4,7 @@ import { THREE, camera } from '../core.js';
 import { bus } from '../base.js';
 import { modelName } from '../assets.js';
 import { entities, metaOf, bags, bagOf, parentIdOf, childrenOf, findPart, objectNameOf } from '../world.js';
+import { liveWorldToHostRestPoint, liveDirToHostRestYaw } from '../parts.js';
 import { socketsUnder } from '../../../shared/sockbody.js';
 import { motionNode } from '../../../shared/protocol/names.js';
 import { mouse } from '../player/controller.js';
@@ -72,10 +73,11 @@ function refreshSeatHighlight() {
 
 const _spV = new THREE.Vector3();
 function pickSeat(ray) {
+  camera.getWorldPosition(_saEye);
   let best = null, bestD = Infinity;
   for (const [k, { g }] of seatGizmos) {
     g.getWorldPosition(_spV);
-    const tol = Math.min(0.3, 0.06 + camera.position.distanceTo(_spV) * 0.015);
+    const tol = Math.min(0.3, 0.06 + _saEye.distanceTo(_spV) * 0.015);
     const d = ray.distanceToPoint(_spV);
     if (d < tol && d < bestD) { bestD = d; best = k; }
   }
@@ -109,45 +111,32 @@ export function resetSockets() {
 const socketsOf = (id) => socketsUnder(String(id), childrenOf, bagOf, { all: true });
 const poseOps = (sid, pos, q) => [OP.set(sid, 'transform', { pos, q, scale: [1, 1, 1] })];
 
-const _saM = new THREE.Matrix4();
-const _saM2 = new THREE.Matrix4();
-const _saQ = new THREE.Quaternion();
 const _saV = new THREE.Vector3();
-function worldYawOf(root) {
-  root.getWorldQuaternion(_saQ);
-  _saV.set(0, 0, 1).applyQuaternion(_saQ);
-  return Math.atan2(_saV.x, _saV.z);
-}
+const _saEye = new THREE.Vector3();
 
-function partUnderHit(id, hitObj) {
+function partUnderHit(id, root, hitObj) {
   const bag = bagOf(id) ?? {};
   const names = new Set();
   for (const key in bag) {
-    const n = (key === 'motion' || key.startsWith('motion:')) ? motionNode(key, bag[key]) : null;
+    const n = (key === 'motion' || key.startsWith('motion:')) ? motionNode(key, bag[key])
+      : key === 'openable' && typeof bag[key]?.part === 'string' ? bag[key].part
+      : key.startsWith('look-at:') ? key.slice(8)
+      : null;
     if (n) names.add(n);
   }
   if (!names.size) return null;
-  for (let o = hitObj; o && !o.userData.entityId; o = o.parent) if (names.has(o.name)) return o.name;
+  // Walk up from hitObj to root; if we cross a mounted child entity before root, don't attribute its mesh to root's parts
+  for (let o = hitObj; o && o !== root; o = o.parent) if (o.userData?.entityId) return null;
+  for (let o = hitObj; o && o !== root; o = o.parent) if (names.has(o.name)) return o.name;
   return null;
-}
-
-function unrideHitPoint(root, partName, wp) {
-  const part = partName ? findPart(root, partName) : null;
-  const b = part?.userData?.mbase;
-  if (!part || !part.parent || !b) return wp;
-  part.updateWorldMatrix(true, false);
-  _saM.compose(_saV.set(...b.pos), _saQ.fromArray(b.quat), part.scale)
-    .premultiply(part.parent.matrixWorld);
-  return wp.applyMatrix4(_saM2.copy(part.matrixWorld).invert()).applyMatrix4(_saM);
 }
 
 const round3 = (n) => +n.toFixed(3);
 function seatFromHit(id, root, hit) {
-  const part = partUnderHit(id, hit.object);
-  const wp = unrideHitPoint(root, part, hit.point.clone());
-  root.updateWorldMatrix(true, false);
-  const mp = wp.applyMatrix4(_saM2.copy(root.matrixWorld).invert());
-  return { pos: [round3(mp.x), round3(mp.y), round3(mp.z)], part };
+  const part = partUnderHit(id, root, hit.object);
+  const partNode = part ? findPart(root, part) : null;
+  const mp = liveWorldToHostRestPoint(root, partNode, hit.point, _saV);
+  return { pos: [round3(mp.x), round3(mp.y), round3(mp.z)], part, partNode };
 }
 
 export function armSocketPlacement(id) {
@@ -173,8 +162,9 @@ function placeSeatAt(e) {
   const hit = raycaster.intersectObject(root, true)[0];
   if (!hit) { flashHint(html`that missed the thing — click ON it, or <kbd>Esc</kbd>`); return; }
   seatArm = null;
-  const { pos, part } = seatFromHit(id, root, hit);
-  const yaw = +(Math.atan2(camera.position.x - hit.point.x, camera.position.z - hit.point.z) - worldYawOf(root)).toFixed(3);
+  const { pos, part, partNode } = seatFromHit(id, root, hit);
+  camera.getWorldPosition(_saEye);
+  const yaw = +liveDirToHostRestYaw(root, partNode, _saV.copy(_saEye).sub(hit.point), hit.point).toFixed(3);
   const names = new Set(socketsOf(id).map((x) => x.name));
   let slot = 'seat', n = 2;
   while (names.has(slot)) slot = `seat${n++}`;
@@ -201,7 +191,7 @@ export function socketKeyDown(e) {
   if (!seatSel) return false;
   if (e.code === 'KeyQ') turnSeat(e.shiftKey ? 0.02 : Math.PI / 12);   // keys: seatTurn
   if (e.code === 'KeyE') turnSeat(e.shiftKey ? -0.02 : -Math.PI / 12);   // keys: seatTurn
-  if (e.code === 'Delete' || e.code === 'Backspace') removeSeat();
+  if (e.code === 'Delete' || e.code === 'Backspace') removeSeat();   // keys: none — the selected seat anchor's Delete (editor tool key)
   return true;
 }
 
@@ -213,10 +203,10 @@ export function updateSocketDrag() {
   if (!root) return;
   const hit = raycaster.intersectObject(root, true)[0];
   if (!hit) return;
-  const next = seatFromHit(seatSel.id, root, hit);
-  seatDrag.pending = next;
+  const { pos, part } = seatFromHit(seatSel.id, root, hit);
+  seatDrag.pending = { pos, part };
   const g = seatGizmos.get(seatSel.sock)?.g;
-  if (g) g.position.set(...next.pos);
+  if (g) g.position.set(...pos);
 }
 
 function commitSeatDrag() {

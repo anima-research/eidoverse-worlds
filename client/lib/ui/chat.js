@@ -9,6 +9,8 @@ import { COMMANDS, resolveCommand } from './commands/registry.js';
 import { register as registerAction } from './actions.js';
 import { escapeHtml as esc } from './markup.js';
 import { versionReady } from '../version.js';
+import { presenceMark, presenceLabel } from '../../../shared/presencewire.js';
+import { chatLogStore } from './chatlog-store.js';
 
 const MAX_LINES = 400;
 const HISTORY = 'ew-chat-history';
@@ -84,13 +86,108 @@ function renderBody(text, names, { links = true } = {}) {
 let pageCursor = null;
 let loadingOlder = false;
 let noMoreHistory = false;
+let serverExhausted = false;
+let serverFloored = false;
 let endMarker = null;
 let trimmedThrough = -1;
 const MAX_SKIP_PAGES = 25;
 
+// Client-held personal transcript (#546, Model A): keyed by (worldId, actorId).
+let localStore = chatLogStore;
+let localScope = null;
+let localCursor = Infinity;
+let localExhausted = true;
+let localShownAny = false;
+let localSavedCount = 0;
+let localGen = 0;
+let localHydratePromise = Promise.resolve();
+let localWritePromise = Promise.resolve();
+
+/** Test seam for injecting an in-memory chat log store (chatlog-store.js createMemoryChatLogStore). */
+export function setLocalChatStore(store) {
+  localStore = store ?? chatLogStore;
+  localScope = null;
+  localCursor = Infinity;
+  localExhausted = true;
+  localShownAny = false;
+  localSavedCount = 0;
+  localGen++;
+  localHydratePromise = Promise.resolve();
+  localWritePromise = Promise.resolve();
+}
+
+/** Resolves once any in-flight local transcript hydration and queued appends/purges finish (deterministic test seam). */
+export function waitForLocalChat() { return Promise.all([localHydratePromise, localWritePromise]); }
+
+/** Scrub redacted says from the active DOM and local IndexedDB/memory store (#546). */
+export function purgeLocalSays(worldId, seqs) {
+  if (!worldId || !Array.isArray(seqs) || !seqs.length) return;
+  const drop = new Set(seqs.filter((s) => typeof s === 'number' && Number.isSafeInteger(s) && s >= 0));
+  if (!drop.size) return;
+  if (localScope?.worldId === worldId && logEl) {
+    for (const s of drop) renderedSeqs.delete(s);
+    for (const row of [...logEl.children]) {
+      const rSeqs = seqsOf(row);
+      if (rSeqs.some((s) => drop.has(s))) row.remove();
+    }
+  }
+  localWritePromise = localWritePromise
+    .then(() => localStore.purgeSeqs?.(worldId, [...drop]))
+    .catch(() => {});
+}
+bus.on('redacted-says', ({ worldId, seqs } = {}) => purgeLocalSays(worldId, seqs));
+
+function persistLocalSay(who, text, meta) {
+  if (!localScope || !who || who === '*') return;
+  const seq = meta?.seq;
+  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) return;
+  const { worldId, actorId } = localScope;
+  const entry = {
+    seq,
+    ts: typeof meta.ts === 'number' && Number.isFinite(meta.ts) ? meta.ts : Date.now(),
+    actor: who,
+    text: String(text ?? ''),
+    ...(meta.spoken === true && Number.isSafeInteger(meta.utt) && meta.utt >= 0
+      ? { spoken: true, utt: meta.utt, ...(typeof meta.t0 === 'number' && Number.isFinite(meta.t0) ? { t0: meta.t0 } : {}) } : {}),
+  };
+  localWritePromise = localWritePromise
+    .then(() => localStore.append(worldId, actorId, entry))
+    .catch(() => {});
+}
+
+function resetChatScope(nextScope) {
+  if (localScope !== null && logEl) {
+    logEl.innerHTML = '';
+    renderedSeqs.clear();
+    trimmedThrough = -1;
+    pageCursor = null;
+    noMoreHistory = false;
+    serverExhausted = false;
+    serverFloored = false;
+    endMarker?.remove();
+    endMarker = null;
+    lastAuthor = null;
+    lastAt = 0;
+    lastLineEl = null;
+    recent.length = 0;
+  }
+  localScope = nextScope;
+  localCursor = Infinity;
+  localExhausted = !nextScope;
+  localShownAny = false;
+  localSavedCount = 0;
+  localGen++;
+  localHydratePromise = Promise.resolve();
+}
+
 function restartWalk(cursor) {
   if (pageCursor !== null && (cursor === null || cursor > pageCursor)) pageCursor = cursor;
   noMoreHistory = false;
+  serverExhausted = false;
+  if (localScope && (cursor === null || localExhausted || (typeof cursor === 'number' && cursor >= localCursor))) {
+    localExhausted = false;
+    localCursor = Infinity;
+  }
   endMarker?.remove();
   endMarker = null;
 }
@@ -102,8 +199,9 @@ function trimLog() {
     for (const seq of seqsOf(row)) {
       renderedSeqs.delete(seq);
       if (seq > trimmedThrough) trimmedThrough = seq;
-      const passed = pageCursor === null ? noMoreHistory : seq >= pageCursor;   // null + ended: only after /clear took the end marker (G4-049)
-      if (passed) restartWalk(null);
+      const passedServer = pageCursor === null ? noMoreHistory : seq >= pageCursor;   // null + ended: only after /clear took the end marker (G4-049)
+      const passedLocal = !!localScope && (localCursor === Infinity ? localExhausted : seq >= localCursor);
+      if (passedServer || passedLocal) restartWalk(null);
     }
     row.remove();
   }
@@ -114,12 +212,15 @@ function seqsOf(row) {
   return row.dataset.seq !== undefined ? [+row.dataset.seq] : [];
 }
 
-function insertHistorical(who, text, ts, seq) {
+function insertHistorical(who, text, ts, seq, meta = null) {
   renderedSeqs.add(seq);
   const line = buildLine(who, text, { ts, historical: true });
   line.dataset.seq = String(seq);
   line.dataset.author = who;
   line.dataset.tsn = String(ts ?? 0);
+  if (meta?.spoken === true && Number.isSafeInteger(meta.utt) && meta.utt >= 0) {
+    line.dataset.utt = String(meta.utt);
+  }
   let prev = null;
   for (const c of logEl.children) {
     if (c.dataset.seq !== undefined && +c.dataset.seq < seq) prev = c;
@@ -144,12 +245,21 @@ function pinView() {
   };
 }
 
-function insertPage(entries) {
-  const fresh = (entries ?? []).filter((e) => typeof e.seq === 'number' && !renderedSeqs.has(e.seq));
+function insertPage(entries, { persist = false } = {}) {
+  const list = entries ?? [];
+  // Only persist resync-gap says (not bulk readChat history pulls, so revoking readChat never leaves cached pre-visit lines).
+  if (persist) {
+    for (const e of list) {
+      if (typeof e?.seq === 'number' && Number.isSafeInteger(e.seq) && e.seq >= 0) {
+        persistLocalSay(e.actor, e.args?.text ?? '', { ...(e.args ?? {}), seq: e.seq, ts: e.ts });
+      }
+    }
+  }
+  const fresh = list.filter((e) => typeof e.seq === 'number' && !renderedSeqs.has(e.seq));
   if (!fresh.length) return 0;
   const following = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 48;
   const restore = pinView();
-  for (const e of fresh) insertHistorical(e.actor, e.args?.text ?? '', e.ts, e.seq);
+  for (const e of fresh) insertHistorical(e.actor, e.args?.text ?? '', e.ts, e.seq, e.args);
   restore();
   if (following) logEl.scrollTop = logEl.scrollHeight;
   return fresh.length;
@@ -162,6 +272,7 @@ function insertPage(entries) {
  *  up reaches the rest. A first join has no hole to fill. */
 export async function resyncChatAfter(seq) {
   if (!logEl || !renderedSeqs.size || typeof seq !== 'number' || seq < 0) return;
+  const gen = localGen;
   let before = null;
   for (let page = 0; page < MAX_SKIP_PAGES; page++) {
     let r;
@@ -170,30 +281,97 @@ export async function resyncChatAfter(seq) {
         after: seq, ...(before !== null ? { before } : {}), limit: 40, verbs: ['say'],
       });
     } catch {
-      restartWalk(before);
+      if (gen === localGen) restartWalk(before);
       return;
     }
+    if (gen !== localGen || !logEl) return;
     if (!r.entries?.length) return;
     insertPage(r.entries);
     if (r.entries.length < 40) return;
     before = typeof r.oldestSeq === 'number' ? r.oldestSeq : r.entries[0].seq;
   }
-  restartWalk(before);
+  if (gen === localGen) restartWalk(before);
 }
 
-/** Tell an arrival that what they are looking at is a window, not the room's whole memory, and roughly how small. */
-export function noteHistoryContext({ total = null, shown = 0, spanMs = null } = {}) {
+/** Tell an arrival that what they are looking at is a window, not the room's whole memory, and roughly how small.
+ *  `total` is what this reader can page back to; `floored`: speech from before they arrived isn't readable (arrival-only),
+ *  so with nothing readable the note says so, and never promises scrollback the history read would refuse. */
+const FLOORED_NOTE = 'Earlier speech, from before you arrived, isn\'t shown.';
+const FLOORED_LOCAL_NOTE = 'Earlier speech from before your visits or while away isn\'t shown.';
+
+async function hydrateLocalChat(worldId, actorId, gen, { floored = false, serverTotal = null } = {}) {
   if (!logEl) return;
+  await localWritePromise;
+  if (gen !== localGen || !logEl) return;
+  let page;
+  try {
+    page = await localStore.readPage(worldId, actorId, { before: Infinity, limit: 40 });
+  } catch {
+    return;
+  }
+  if (gen !== localGen || !logEl) return;
+  if (page?.error) return;
+  const entries = page?.entries ?? [];
+  if (!entries.length) {
+    localExhausted = true;
+    return;
+  }
+  const added = insertPage(entries);
+  localCursor = Math.min(localCursor, entries[0].seq);
+  localExhausted = !page.hasMore;
+  if (added > 0) {
+    localShownAny = true;
+    localSavedCount += added;
+  }
+  if (added > 0 && floored && (serverTotal === 0 || serverTotal == null)) {
+    logEl.querySelectorAll('.hist-note').forEach((n) => n.remove());
+    const line = document.createElement('div');
+    line.className = 'line sys hist-note';
+    line.dataset.localNote = '1';
+    line.textContent = page.hasMore
+      ? `showing ${localSavedCount} saved messages from your earlier visits. Scroll up for earlier (speech from while away isn't shown).`
+      : FLOORED_LOCAL_NOTE;
+    if (endMarker && endMarker.isConnected) endMarker.after(line); else logEl.prepend(line);
+  }
+}
+
+export function noteHistoryContext({ total = null, shown = 0, spanMs = null, floored = false, rejoin = false, worldId = undefined, actorId = undefined } = {}) {
+  if (!logEl) return;
+  let scopeChanged = false;
+  if (worldId !== undefined || actorId !== undefined) {
+    const next = (typeof worldId === 'string' && worldId && typeof actorId === 'string' && actorId)
+      ? { worldId, actorId } : null;
+    scopeChanged = (localScope?.worldId ?? null) !== (next?.worldId ?? null)
+      || (localScope?.actorId ?? null) !== (next?.actorId ?? null);
+    if (scopeChanged) resetChatScope(next);
+    if (localScope && (!rejoin || scopeChanged || renderedSeqs.size === 0)) {
+      const gen = ++localGen;
+      localHydratePromise = hydrateLocalChat(localScope.worldId, localScope.actorId, gen, { floored, serverTotal: total });
+    }
+  }
+  const sameVisitRejoin = rejoin && !scopeChanged;
+  // On a WS reconnect the server resets arrivedSeq, so a floored client's new snapshot arrives with total=0, shown=0
+  // while lines from this visit are already sitting in logEl; don't prepend "before you arrived" above them,
+  // and clear any stale "Scroll up for earlier." note if readChat was revoked while disconnected.
+  if (sameVisitRejoin && renderedSeqs.size > 0 && floored && total === 0 && shown === 0) {
+    for (const n of logEl.querySelectorAll('.hist-note')) {
+      if (n.textContent !== FLOORED_NOTE && n.textContent !== FLOORED_LOCAL_NOTE && n.dataset.localNote !== '1') n.remove();
+    }
+    return;
+  }
+  const visibleShown = sameVisitRejoin && renderedSeqs.size > 0 ? Math.max(shown, renderedSeqs.size) : shown;
   logEl.querySelectorAll('.hist-note').forEach((n) => n.remove());
   const known = typeof total === 'number' && total > 0;
-  if (known && total <= shown) return;
+  if (known && total <= visibleShown) return;
+  if (total === 0 && !floored) return;
   const line = document.createElement('div');
   line.className = 'line sys hist-note';
-  const span = spanMs != null && spanMs < 120000 && shown > 1
+  const span = spanMs != null && spanMs < 120000 && visibleShown > 1
     ? ` — the last ${Math.max(1, Math.round(spanMs / 1000))}s of talking`
     : '';
   line.textContent = known
-    ? `showing ${shown} of ${total.toLocaleString()} messages${span}. Scroll up for earlier.`
+    ? `showing ${visibleShown} of ${total.toLocaleString()} messages${span}. Scroll up for earlier.`
+    : floored ? FLOORED_NOTE
     : 'scroll up for earlier messages';
   logEl.prepend(line);
 }
@@ -201,33 +379,57 @@ export function noteHistoryContext({ total = null, shown = 0, spanMs = null } = 
 async function loadOlder() {
   if (loadingOlder || noMoreHistory || !logEl) return;
   loadingOlder = true;
-  let floored = false;
+  await localHydratePromise;
+  if (noMoreHistory || !logEl) { loadingOlder = false; return; }
+  const gen = localGen;
   const marker = document.createElement('div');
   marker.className = 'line sys';
   marker.textContent = '… loading earlier messages';
   logEl.prepend(marker);
   try {
     let added = 0;
-    for (let page = 0; !added && !noMoreHistory && page < MAX_SKIP_PAGES; page++) {
+    for (let page = 0; !added && !serverExhausted && page < MAX_SKIP_PAGES; page++) {
       const from = pageCursor;
       const r = await requestHistory({
         ...(from !== null ? { before: from } : {}),
         limit: 40, verbs: ['say'],
       });
+      if (gen !== localGen || !logEl) { marker.remove(); return; }
       const entries = r.entries ?? [];
       if (pageCursor === from) {
         if (entries.length) pageCursor = typeof r.oldestSeq === 'number' ? r.oldestSeq : entries[0].seq;
-        if (!entries.length || !r.hasMore) { noMoreHistory = true; floored = r.floored === true; }
+        if (!entries.length || !r.hasMore) { serverExhausted = true; serverFloored = r.floored === true; }
       }
       marker.remove();
       added = insertPage(entries);
-      if (!added && !noMoreHistory) logEl.prepend(marker);
+      if (!added && !serverExhausted) logEl.prepend(marker);
+    }
+    if (!added && serverExhausted && localScope && !localExhausted) {
+      const { worldId, actorId } = localScope;
+      for (let page = 0; !added && !localExhausted && page < MAX_SKIP_PAGES; page++) {
+        const fromLocal = localCursor;
+        const lp = await localStore.readPage(worldId, actorId, { before: fromLocal, limit: 40 });
+        if (gen !== localGen || !logEl) { marker.remove(); return; }
+        if (lp?.error) { marker.remove(); return; }
+        const entries = lp?.entries ?? [];
+        if (localCursor === fromLocal) {
+          if (entries.length) localCursor = Math.min(localCursor, entries[0].seq);
+          if (!entries.length || !lp.hasMore) localExhausted = true;
+        }
+        marker.remove();
+        added = insertPage(entries);
+        if (added > 0) localShownAny = true;
+        if (!added && !localExhausted) logEl.prepend(marker);
+      }
     }
     marker.remove();
-    if (noMoreHistory) {
+    if (gen === localGen && serverExhausted && (!localScope || localExhausted)) {
+      noMoreHistory = true;
       endMarker = document.createElement('div');
       endMarker.className = 'line sys';
-      endMarker.textContent = floored ? '— this is where you arrived. Earlier speech isn\'t shown. —' : '— the beginning of this world —';
+      endMarker.textContent = serverFloored
+        ? (localShownAny ? '— earlier local transcript ends here. Speech from before your visits or while away isn\'t shown. —' : '— this is where you arrived. Earlier speech isn\'t shown. —')
+        : '— the beginning of this world —';
       logEl.prepend(endMarker);
     }
   } catch {
@@ -243,6 +445,7 @@ export function logChat(who, text, kind = '', meta = {}) {
   if (typeof meta.seq === 'number' && meta.seq >= 0) {
     if (renderedSeqs.has(meta.seq) || meta.seq <= trimmedThrough) return;
     renderedSeqs.add(meta.seq);
+    persistLocalSay(who, text, meta);
   }
   recent.push({ who, text: String(text).slice(0, 140), kind });
   if (recent.length > 12) recent.shift();
@@ -634,7 +837,7 @@ function initSidePane() {
     head.setAttribute('role', 'button'); head.tabIndex = 0;
     head.addEventListener('click', () => { if (sideSt.open) toggleSide(); });
     head.addEventListener('keydown', (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && sideSt.open) { e.preventDefault(); e.stopPropagation(); toggleSide(); }
+      if ((e.key === 'Enter' || e.key === ' ') && sideSt.open) { e.preventDefault(); e.stopPropagation(); toggleSide(); }   // keys: none — the People Here toggle's Enter / Space (a button's own keys)
     });
   }
 
@@ -707,7 +910,7 @@ function paintWho() {
   if (!chip) return;
   const people = getPeople(), others = people.filter((p) => !p.me).length;
   const dots = [...people.filter((p) => !p.me), ...people.filter((p) => p.me)].slice(0, 3).map((p) =>
-    `<span class="who-dot" data-presence="${esc(p.presence ?? 'present')}" style="background:${colorFor(p.id)}"></span>`).join('');
+    `<span class="who-dot" data-presence="${esc(presenceMark(p))}" style="background:${colorFor(p.id)}"></span>`).join('');
   chip.innerHTML = `<span class="who-dots">${dots}</span><span class="who-n">${others === 0 ? 'just you' : `${people.length} here`}</span>`;
   const bar = chip.parentElement, left = sideSt.pos === 'left';
   if (left && bar.firstElementChild !== chip) bar.prepend(chip);
@@ -743,7 +946,7 @@ function paintSide(force = false) {
     others === 0 ? 'just you' : `${others} other${others === 1 ? '' : 's'} here`;
   const html = people.length
       ? people.map((p) => `<button type="button" class="who-row ${p.me ? 'self' : ''}" data-name="${esc(p.id)}"${p.me || !personUi ? '' : ' aria-haspopup="menu"'}>
-          <span class="who-mark" data-presence="${esc(p.presence ?? 'present')}" title="${esc(p.presence ?? 'present')}"></span>
+          <span class="who-mark" data-presence="${esc(presenceMark(p))}" title="${esc(presenceLabel(p))}"></span>
           <span class="n" style="color:${colorFor(p.id)}">${esc(p.id)}${p.me ? ' (you)' : ''}</span>${personUi ? personUi.badgeHtml(p.id, esc) : ''}${personUi?.muted?.(p.id) ? '<span class="who-muted" title="muted by a moderator" aria-label="muted">⊘</span>' : ''}
           <span class="d">${p.dist == null ? '' : p.dist.toFixed(0) + 'm'}</span></button>${stripName === p.id && personUi ? '<div class="pm-strip" data-for="' + esc(p.id) + '"></div>' : ''}`).join('')
     : '<div class="who-empty">nobody yet</div>';
@@ -828,7 +1031,7 @@ function initChatGear() {
   document.addEventListener('pointerdown', (e) => {
     if (!pop.hidden && !pop.contains(e.target) && !gearAnchor?.contains(e.target)) closePop();
   }, true);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden && gearAnchor) { e.preventDefault(); closePop(); } });   // on document: before the window's cancel fallback
   applyChatPrefs();
 }
 
@@ -928,15 +1131,15 @@ export function initChat({ send, typing, people, person }) {
     e.stopPropagation();
 
     if (acItems.length) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); return moveAC(1); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); return moveAC(-1); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); return moveAC(1); }   // keys: none — the chat box's ↑↓ through its autocomplete
+      if (e.key === 'ArrowUp') { e.preventDefault(); return moveAC(-1); }   // keys: none — the chat box's ↑↓ through its autocomplete
       if (e.key === 'Tab' || (e.key === 'Enter' && acKind)) { e.preventDefault(); return acceptAC(); }
       if (e.key === 'Escape') { e.preventDefault(); return closeAC(); }
     }
 
     if (e.key === 'Escape') { chat.close(); return; }
 
-    if (e.key === 'ArrowUp' && !inputEl.value.trim() || (e.key === 'ArrowUp' && historyIdx >= 0 && !inputEl.value.slice(0, inputEl.selectionStart ?? 0).includes('\n'))) {
+    if (e.key === 'ArrowUp' && !inputEl.value.trim() || (e.key === 'ArrowUp' && historyIdx >= 0 && !inputEl.value.slice(0, inputEl.selectionStart ?? 0).includes('\n'))) {   // keys: none — the chat box's ↑ recalls what you sent
       if (sentHistory.length) {
         e.preventDefault();
         historyIdx = Math.min(historyIdx + 1, sentHistory.length - 1);
@@ -945,7 +1148,7 @@ export function initChat({ send, typing, people, person }) {
       }
       return;
     }
-    if (e.key === 'ArrowDown' && historyIdx >= 0 && !inputEl.value.slice(inputEl.selectionEnd ?? inputEl.value.length).includes('\n')) {
+    if (e.key === 'ArrowDown' && historyIdx >= 0 && !inputEl.value.slice(inputEl.selectionEnd ?? inputEl.value.length).includes('\n')) {   // keys: none — the chat box's ↓ steps back through what you sent
       e.preventDefault();
       historyIdx--;
       setInput(historyIdx < 0 ? '' : sentHistory[sentHistory.length - 1 - historyIdx]);

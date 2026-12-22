@@ -26,7 +26,7 @@ const RATE_UI = { t: 'num', step: 5, dp: 1 };
 const DECIDED = {
   'Pivot.pos': COMPONENTS.pivot.absentMeans.pos,
   'Collider.shape': COMPONENTS.collider.absentMeans.shape,
-  'Pendulum.pivot': 'a whole thing swings about its Pivot component, else its origin [0, 0, 0] (before 10-16: [0, 2, 0], written as its pivot by a stored world\'s maintenance command); a part about its own origin',
+  'Pendulum.pivot': 'a whole thing swings about its Pivot component, else its origin [0, 0, 0] (before 10-16: [0, 2, 0], written as its pivot when an old world is imported); a part about its own origin',
   'Spin.pivot': 'it turns about its own Pivot component, else its origin [0, 0, 0]',
   'Path.points': 'no points: it stands still (the authority refuses a path with fewer than 2 points; the record\'s [] is the empty reading)',
   'Particles.at': '[0, 0, 0] in its own frame; in an older value, its origin (the registry says the same)',
@@ -72,7 +72,7 @@ const CARDS = {
       time: { ui: { t: 'num', step: 0.1, dp: 2 } } } },
   Parent: { key: 'parent', show: ['to', 'socket'], editor: { socket: { param: 'slot' } } },
   Reactions: { key: 'reactions', whole: 'actions', floor: true },
-  Particles: { key: 'particles', show: ['effect', 'part', 'at', 'seed', 'playing', 'scale', 'params'], writeDp: 3, extra: ['param'],
+  Particles: { key: 'particles', show: ['effect', 'part', 'seed', 'playing', 'scale', 'params'], writeDp: 3, extra: ['param'],
     editor: { effect: { ui: { t: 'enum', def: false } }, playing: { ui: { t: 'check' } }, scale: { ui: { t: 'num', step: 0.1, dp: 2 } }, part: { ui: { t: 'text' } } } },
   Picture: { key: 'picture', show: ['src', 'width', 'description', 'lit'], writeDp: 3,
     editor: { src: { ui: { t: 'text' } }, width: { ui: { t: 'num', step: 0.1, dp: 2, softMin: 0.05 } }, description: { ui: { t: 'text' } }, lit: { ui: { t: 'enum', def: false } } } },
@@ -80,6 +80,10 @@ const CARDS = {
     editor: { src: { ui: { t: 'text' } }, description: { ui: { t: 'text' } }, loop: { ui: { t: 'check' } }, spatial: { ui: { t: 'check' } },
       volume: { ui: { t: 'num', step: 0.05, dp: 2 } }, pitch: { ui: { t: 'num', step: 0.05, dp: 2 } },
       near: { ui: { t: 'num', step: 0.5, dp: 1, softMin: 0.1 } }, radius: { ui: { t: 'num', step: 1, dp: 0 } } } },
+  Video: { key: 'video', show: ['source', 'volume', 'near', 'radius', 'spatial', 'width', 'lit', 'description'], writeDp: 3,
+    editor: { source: { ui: { t: 'text' } }, description: { ui: { t: 'text' } }, spatial: { ui: { t: 'check' } }, lit: { ui: { t: 'enum' } },
+      volume: { ui: { t: 'num', step: 0.05, dp: 2 } }, near: { ui: { t: 'num', step: 0.5, dp: 1, softMin: 0.1 } }, radius: { ui: { t: 'num', step: 1, dp: 0 } },
+      width: { ui: { t: 'num', step: 0.1, dp: 2 } } } },
   Story: { key: 'story', editor: { title: { ui: { t: 'text' } }, text: { ui: { t: 'text' } }, marks: { ui: { t: 'text' } } } },
   Text: { key: 'text', show: ['text', 'size', 'width', 'align', 'color', 'outline', 'outlineColor', 'background', 'billboard', 'lit'], writeDp: 3, extra: ['plate'],
     editor: { text: { ui: { t: 'text' } }, size: { ui: { t: 'num', step: 0.01, dp: 2 } }, width: { ui: { t: 'num', step: 0.1, dp: 2 } },
@@ -111,7 +115,7 @@ function build(card, c) {
     const lim = r && r.maxLen === undefined && r.maxItems === undefined ? { ...(r.min !== undefined ? { min: r.min } : r.gt !== undefined ? { min: r.gt } : {}), ...(r.max !== undefined ? { max: r.max } : {}) } : {};
     const unit = u == null ? undefined : typeof u === 'string' ? (u.includes('|') ? null : u) : (u[c.type] ?? null);
     const doc = def.docs?.[path];
-    const ui = e.ui ? { ...e.ui, ...lim, ...(unit && !e.ui.deg ? { unit } : {}), ...(e.ui.t === 'enum' && def.enums?.[path] ? { closed: true } : {}) } : null;
+    const ui = e.ui ? { ...e.ui, ...lim, ...(unit && !e.ui.deg ? { unit } : {}), ...(e.ui.deg && unit === 'rad/s' ? { rate: true } : {}), ...(e.ui.t === 'enum' && def.enums?.[path] ? { closed: true } : {}) } : null;
     fields.push({ k: e.k ?? path, param: e.param ?? e.k ?? path, t: typed[path] ?? TYPEOF[typeof def.defaults[path]] ?? 'any', path, ...(e.wire ? { wire: e.wire } : {}), ...(ui ? { ui: Object.freeze(ui) } : {}), ...(decided ? { absent: decided } : {}), ...(doc ? { doc } : {}), ...(lim.min !== undefined || lim.max !== undefined ? { range: Object.freeze(lim) } : {}), ...(unit ? { unit } : {}) });
   }
   return Object.freeze({ key: c.key, card, ...(c.type ? { type: c.type } : {}), fields: Object.freeze(fields.map(Object.freeze)), extra: Object.freeze([...(c.extra ?? [])]), ...(c.floor ? { floor: true } : {}), ...(c.hand ? { hand: true } : {}), ...(c.writeDp !== undefined ? { writeDp: c.writeDp } : {}) });

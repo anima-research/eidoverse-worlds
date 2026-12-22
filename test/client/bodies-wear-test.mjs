@@ -8,7 +8,7 @@
 //   mybody.js: restore the unconditional same-path early return in wireAvatarSwitch (red in test/client/wiring-check.ts)
 //   bodies.js: flushBodyPrefs drops the captured name (`setMyBodyPref(p.patch)`)
 import { plugin } from 'bun';
-import { stubResolve } from '../harness/stub.ts';
+import { stubResolve, stubModule } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
@@ -28,11 +28,14 @@ globalThis.localStorage = {
 plugin({
   name: 'bodies-stubs',
   setup(b) {
-    stubResolve(b, /^\.\.?\/(edit\/|player\/)?mybody\.js$/, () => ({ path: here('../stubs/bodies-mybody-stub.mjs') }));
-    stubResolve(b, /^\.\.?\/(edit\/)?catalog\.js$/, () => ({ path: here('../stubs/bodies-inert-stub.mjs') }));
-    stubResolve(b, /^\.\.?\/(edit\/)?net\.js$/, () => ({ path: here('../stubs/bodies-net-stub.mjs') }));
+    stubModule(b, /^\.\.?\/(edit\/|player\/)?mybody\.js$/, `
+      const s = (globalThis.__bodyState ||= { me: null, name: null });
+      export const getMe = () => s.me, getMyAvatarName = () => s.name, myBodyPrefs = () => s.prefs ?? { scale: 1, plateY: 0 };
+      export const setMyBodyPref = (patch, name = s.name) => { s.prefs = { ...myBodyPrefs(), ...patch }; s.writes = (s.writes ?? 0) + 1; (s.writeNames ||= []).push(name); return s.prefs; };`);
+    stubModule(b, /^\.\.?\/(edit\/)?catalog\.js$/, 'export function switchAvatar() {} export function wireAvatarSwitch() {}');
+    stubModule(b, /^\.\.?\/(edit\/)?net\.js$/, "export const net = { avatars: [{ name: 'claude', path: 'a/claude.vrm', height: 1.6 }], joined: false };");
     stubResolve(b, /^\.\.?\/(edit\/)?base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-    stubResolve(b, /^\.\.?\/(edit\/)?fieldpanels\.js$/, () => ({ path: here('../stubs/bodies-inert-stub.mjs') }));
+    stubModule(b, /^\.\.?\/(edit\/)?fieldpanels\.js$/, 'export function mountSchemaPanel() {} export function schemaPanel() {} export function toast() {} export const bus = { on() {}, emit() {} }; export function renderDOM() {}');
   },
 });
 
@@ -41,7 +44,7 @@ const { bodiesFields } = await import('../../client/lib/ui/bodies.js');
 const S = suite("bodies-wear");
 const check = (name, ok, detail) => S.check(name, ok, detail);
 const rowsOf = (f) => f.find((x) => x.t === 'list')?.rows ?? [];
-const wearing = (f) => f.find((x) => x.label === 'wearing')?.value;
+const wearing = (f) => f.find((x) => (x.label ?? '').toLowerCase() === 'wearing')?.value;
 const hasWear = (row) => (row?.actions ?? []).some((a) => a.k === 'wear');
 
 // ---------------------------------------------------------------- a body that loaded
@@ -87,7 +90,7 @@ f = bodiesFields();
 const size = byK(f, 'body-scale'), plate = byK(f, 'plate-y');
 check('this body: a size slider, 50–200 %', size?.t === 'range' && size.min === 50 && size.max === 200 && size.value === 100, JSON.stringify(size));
 check('this body: a nameplate slider, −30…+80 cm', plate?.t === 'range' && plate.min === -30 && plate.max === 80 && plate.value === 0, JSON.stringify(plate));
-check('this body: the resulting height in m (roster 1.60 m at 100%)', f.some((x) => x.label === 'height' && /^1\.60 m/.test(x.value)), JSON.stringify(f.find((x) => x.label === 'height')));
+check('this body: the resulting height in m (roster 1.60 m at 100%)', f.some((x) => (x.label ?? '').toLowerCase() === 'height' && /^1\.60 m/.test(x.value)), JSON.stringify(f.find((x) => (x.label ?? '').toLowerCase() === 'height')));
 check('this body: at default, no reset buttons', !byK(f, 'body-scale-reset') && !byK(f, 'plate-y-reset'));
 // a drag: one `input` per step; the body follows each, the store is written once after the value rests (not every pixel)
 for (let v = 101; v <= 150; v++) bodiesDispatch('body-scale', v);
@@ -98,7 +101,7 @@ check('...and the section reads the body, not the store, mid-drag', byK(bodiesFi
 await pause('the slider saves after it rests (SAVE_MS)', 300);
 check('once the value rests, the sliders write through to the worn body\'s prefs, once', state.prefs.scale === 1.5 && state.prefs.plateY === 0.3 && state.writes === 1, `${JSON.stringify(state.prefs)} in ${state.writes} writes`);
 f = bodiesFields();
-check('...the height reads 2.40 m (1.60 m at 100%)', f.some((x) => x.label === 'height' && /^2\.40 m \(1\.60 m at 100%\)/.test(x.value)), JSON.stringify(f.find((x) => x.label === 'height')));
+check('...the height reads 2.40 m (1.60 m at 100%)', f.some((x) => (x.label ?? '').toLowerCase() === 'height' && /^2\.40 m \(1\.60 m at 100%\)/.test(x.value)), JSON.stringify(f.find((x) => (x.label ?? '').toLowerCase() === 'height')));
 check('...and both resets appear', !!byK(f, 'body-scale-reset') && !!byK(f, 'plate-y-reset'));
 bodiesDispatch('plate-y-reset');
 check('nameplate reset → auto (0), size kept', state.prefs.plateY === 0 && state.prefs.scale === 1.5, JSON.stringify(state.prefs));

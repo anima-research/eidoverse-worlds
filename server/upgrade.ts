@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { WORLDS_DIR, BACKUPS_DIR, OPT_DIR, ROOT } from "./config.ts";
-import { accountOf } from "./auth.ts";
+import { worldCaller } from "./auth.ts";
 import { isOperator } from "./operators.ts";
 import { type OldWorldKind, forOperator } from "./oldworlds.ts";
 import { toldOf, unavailable } from "./access.ts";
+import { caseCollidedOperatorText } from "./collided.ts";
 import { OLD_FORMAT_DOC } from "../shared/oldformat.js";
 import { escapedText } from "../shared/protocol/names.js";
 import type { Client } from "./world.ts";
@@ -14,11 +15,16 @@ import { detach } from "./detach.ts";
 type Any = any;
 type Ctx = { c: Client; ws: { send(d: string): void } };
 
-/** The account a connection proves without a join, and its credential's name: its verified session, else an agent credential in the message. Never a typed name. */
+/** The account a connection proves without a join, and its credential's name: its live session (by sid), else an agent credential in the message. Never a typed name. */
 export function provenWho(c: Client, msg: Any): { account: string; name: string } | null {
-  if (c.auth && c.auth.exp > Date.now() && c.auth.sub) return { account: c.auth.sub, name: c.auth.name ?? "" };
-  const a = accountOf(String(msg?.agentToken ?? ""));
-  return a && "account" in a ? a : null;
+  if (c.sid) {
+    const s = worldCaller({ sid: c.sid }, { allowSession: true }).session;
+    return s?.sub ? { account: s.sub, name: s.name ?? "" } : null;
+  }
+  const tok = String(msg?.agentToken ?? "");
+  if (!tok) return null;
+  const a = worldCaller({ token: tok }, { allowAgentToken: true, allowAid1: true, aid1Kind: "agent" });
+  return a.kind === "agent" && a.account ? { account: a.account, name: a.name ?? "" } : null;
 }
 export const provenAccount = (c: Client, msg: Any): string | null => provenWho(c, msg)?.account ?? null;
 
@@ -54,13 +60,17 @@ async function takeUpgrade({ c, ws }: Ctx, msg: Any, type: string, shape?: () =>
   if (mine.length >= RATE_N) return refuse("rate", `at most ${RATE_N} upgrade requests in ${RATE_MS / 60_000} minutes`, "try again later");
   recent.set(account, [...mine, now]);
   const told = await toldOf(world, { account }, who);
-  if (told.kind !== "old") return operator ? refuse("not-old", `there is no world saved in an older format called "${world.slice(0, 64)}" here`) : unavailableHere();
+  const whoAfter = provenWho(c, msg);
+  if (!whoAfter || whoAfter.account !== account) return unavailableHere();
+  const operatorNow = isOperator(whoAfter.account);
+  if (told.kind === "case-collided") return operatorNow ? refuse("case-collided", caseCollidedOperatorText(world, told.siblings)) : unavailableHere();
+  if (told.kind !== "old") return operatorNow ? refuse("not-old", `there is no world saved in an older format called "${world.slice(0, 64)}" here`) : unavailableHere();
   const old = told.old; const owner = told.owner ? { recognised: told.owner, owner: told.ownerName, ownerless: false } as Owner : null;
   if (old.kind !== "translatable") return refuse("cli", `"${world}" was saved before this protocol's names changed; it is re-translated from its original old log on the command line (the boot notice gives the commands): ${OLD_FORMAT_DOC}`);
   if (running.has(world)) return refuse("busy", `"${world}" is already being reviewed or upgraded`, "wait for that to finish");
   running.add(world);
-  const as = operator ? "operator" : `owner (${owner!.recognised})`;
-  return { id, world, account: account!, name: who?.name ?? "", refuse, as, owner: owner?.recognised ? { recognised: owner.recognised, name: owner.owner } : null };
+  const as = operatorNow ? "operator" : `owner (${owner!.recognised})`;
+  return { id, world, account: whoAfter.account, name: whoAfter.name ?? "", refuse, as, owner: owner?.recognised ? { recognised: owner.recognised, name: owner.owner } : null };
 }
 const claimEnv = (a: { account: string; name: string }) => ({ EIDO_UPGRADER_ACCOUNT: a.account, EIDO_UPGRADER_NAME: a.name });
 
@@ -89,6 +99,7 @@ export const UPGRADE_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
         a.refuse(stale ? "stale" : "refused", said.slice(-1500), stale ? "reload the page and review the upgrade again" : undefined); console.log(`[upgrade] ${a.world}: upgrade by ${a.account} refused${r.receipt ? `; ${FORCED}` : ""}`); return; }
       console.log(`[upgrade] ${a.world}: upgraded by ${a.account} as ${a.as} (report ${got.report}); backup ${got.backup}${got.claimed ? `; it had no owner: ${a.account} claimed it` : ""}${r.receipt ? `; ${FORCED}` : ""}`);
       if (got.ownerWarning) console.log(`[upgrade] WARNING ${a.world}: ${forOperator(escapedText(got.ownerWarning), WORLDS_DIR)}`);
+      if (got.oracleWarning) console.log(`[upgrade] WARNING ${a.world}: ${escapedText(String(got.oracleWarning))}`);
       ctx.ws.send(JSON.stringify({ type, id: a.id, ok: true, world: a.world, backup: got.backup, report: got.report, rollback: got.rollback, people: got.people ?? [],
         ...(a.owner ? { owner: a.owner } : {}), ...(got.claimed ? { claimed: true, owned: "You're now this world's owner." } : {}), ...(got.ownerWarning ? { warning: got.ownerWarning } : {}) }));
     }).catch((x) => a.refuse("failed", String(x?.message ?? x))).finally(() => running.delete(a.world)); }), type);

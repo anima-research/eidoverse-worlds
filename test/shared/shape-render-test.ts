@@ -134,7 +134,7 @@ await tryRow('AD', async () => {
   check('AD6 the engine\'s catalogue never labels an address by its hex (a cold entry: "thing")', cold && !/[0-9a-f]{16}/.test(cold.label), cold);
   // the client and agent readers can't run headless here: each is held to the shared word (and not to the value's file name)
   const OLD = /model\??\.split\(['"]\/['"]\)|\(meta\?\.model \?\? meta\?\.kind[^)]*\)\.split|libLabels\.get\(one\.model\) \?\? libLabel|String\(lib \?\? ''\)\.split\('\/'\)|String\(ghost\.lib \?\? ''\)\.split|String\(e?\.?model\)\.split\(["']\/["']\)|String\(rec\.model\)\.split|String\(meta\.model\)\.split|String\(a\.model\)\.split|libLabels\.get\(libPath\) \?\? libPath\.split/;
-  const FILES = ['client/lib/edit/build.js', 'client/lib/edit/socketedit.js', 'client/lib/edit/panels.js', 'client/lib/scenegraph.js', 'client/lib/ui/plainwords.js', 'client/lib/debug/perfscope.js', 'client/lib/assets.js', 'mcpl/agent.ts', 'mcpl/agent-senses.ts', 'mcpl/tools.ts', 'shared/hierarchy.js', 'shared/editschema.js'];   // worldquad and the authority minted from a word: R 10-17, they mint nothing readable now
+  const FILES = ['client/lib/edit/build.js', 'client/lib/edit/socketedit.js', 'client/lib/edit/panels.js', 'client/lib/ui/plainwords.js', 'client/lib/debug/perfscope.js', 'client/lib/assets.js', 'mcpl/agent.ts', 'mcpl/agent-senses.ts', 'mcpl/tools.ts', 'shared/hierarchy.js', 'shared/editschema.js'];   // worldquad and the authority minted from a word: R 10-17, they mint nothing readable now
   const stale = FILES.filter((f) => OLD.test(read(f)) || !/modelWord|modelName/.test(read(f)));
   check('AD7 every client and agent reader that names a thing by its model goes through the shared word', stale.length === 0, stale);
   // the sim (shiplist FL1, 10-16): an addressed dynamic thing is stamped, punted, and flies in the authority and in a client's fold
@@ -166,7 +166,7 @@ await tryRow('AD', async () => {
 // ===================================================================== particles: an Essential by its name (an address stored before 10-17 still reads), legacy list dropped, on thing
 await tryRow('PT', async () => {
   const P = COMPONENTS.particles;
-  check('PT1 particles: on thing; its fields are the instance only (the ten first-protocol fields are gone from the registry)', P.on === 'thing' && keys(P.fields) === keys({ effect: 1, part: 1, at: 1, seed: 1, playing: 1, scale: 1, params: 1 }) && !P.legacy, [P.on, Object.keys(P.fields), P.legacy]);
+  check('PT1 particles: on thing; its fields are the instance only (the ten first-protocol fields and retired at are gone from the registry)', P.on === 'thing' && keys(P.fields) === keys({ effect: 1, part: 1, seed: 1, playing: 1, scale: 1, params: 1 }) && !P.legacy && typeof P.dropped?.at === 'string', [P.on, Object.keys(P.fields), P.legacy, P.dropped]);
   const fire = PE.essentialAddress?.('fire');
   check('PT2 each Essential has a content address (eido:sha256/<hash of its canonical document>), pinned in code', /^eido:sha256\/[0-9a-f]{64}$/.test(fire ?? '') && PE.ESSENTIAL_NAMES.every((k) => PE.essentialAddress(k) === `eido:sha256/${PE.effectAddress(PE.ESSENTIALS[k]).slice(7)}` && PE.ESSENTIAL_ADDRESSES?.[k] === PE.essentialAddress(k)), [fire, PE.ESSENTIAL_ADDRESSES]);
   check('PT3 an Essential\'s address reads as that Essential (its document, its name)', PE.effectFor(fire) === PE.ESSENTIALS.fire && PE.essentialNameOf?.(fire) === 'fire', '');
@@ -270,7 +270,7 @@ await tryRow('MA', async () => {
 // ===================================================================== Create ▸ Picture: a non-technical way in (R 10-27)
 await tryRow('CP', () => {
   const menu = read('client/lib/edit/layout.js'), build = read('client/lib/edit/build.js');
-  check('CP1 the Create menu offers Picture, which picks an image and holds it to place', /label: 'Picture…', run: \(\) => holdPicture\(\)/.test(menu) && /export async function holdPicture\(/.test(build), '');
+  check('CP1 the Create menu offers Picture, which picks an image and places it', /label: 'Picture…', run: \(\) => createPictureAtLook\(\)/.test(menu) && /export async function createPictureAtLook\(/.test(build), '');
   check('CP2 …and placing it creates a thing with a picture {src, width} (its height follows the image)', /pictureOf\(ghost\.lib\)[^\n]*components: \{ picture: \{ src: pictureOf\(ghost\.lib\), width:/.test(build), '');
 });
 

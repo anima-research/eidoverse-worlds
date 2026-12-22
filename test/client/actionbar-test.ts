@@ -6,11 +6,13 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/actionbar-test.ts
 //
 // Each block names the product line that would silence it:
-//   posture('sit') no longer calling sitHere          → "sit tile runs the controller seat search" goes red
+//   posture('sit') no longer calling sitHere          → "sit tile runs the controller ground sit" goes red
 //   lit tile following only myState.anim (old code)  → "fired tile stays lit after net.js clears" goes red
+//   posture('stand') also emitting xr:stand (old code) → "stand tile takes one path" goes red (double dismount = escape)
 import { fileURLToPath } from "node:url";
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
+import { fakeClock } from '../harness/fake-clock.ts';
 const RESTORE = process.argv.includes('--restore');
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
@@ -69,9 +71,8 @@ const intervals: Function[] = [];
 const _setInterval = globalThis.setInterval;
 (globalThis as any).setInterval = (fn: Function, ms: number, ...a: any[]) => { intervals.push(fn); return _setInterval(() => {}, 1e9, ...a); };
 // a controllable clock for the 1.5 s lit window (null: the real one, which tryUntil needs for its deadline)
-const realNow = performance.now.bind(performance);
 let nowMs: number | null = null;
-performance.now = () => nowMs ?? realNow();
+fakeClock({ perf: (real) => nowMs ?? real() });
 
 const stub = await import('../stubs/actionbar-stub.mjs');
 const { initActionBar, ringActionEntries } = await import('../../client/lib/ui/actionbar.js');
@@ -257,15 +258,15 @@ check('show() refits the saved size (still 9×1)', f.visible && f._state.w === 3
   ANIM_ORDER.push(...saved); bus.emit('animnames-updated');
   check('the hydrated list rebuilds nine tiles', tiles().length === 9); }
 
-console.log('ACTIONBAR — posture tiles act on the body AND announce to VR');
+console.log('ACTIONBAR — posture tiles act on the body, by one path');
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=sit]').onclick!(new Event('click'));
-check('sit tile runs the controller seat search: sitHere()', postureCalls.length === 1 && postureCalls[0] === 'sitHere', JSON.stringify(postureCalls));
-check('sit tile emits xr:sit', busLog.includes('xr:sit'), JSON.stringify(busLog));
+check('sit tile runs the controller ground sit: sitHere()', postureCalls.length === 1 && postureCalls[0] === 'sitHere', JSON.stringify(postureCalls));
+check('sit tile takes one path: no xr:sit on top of sitHere()', !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify(busLog));
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=stand]').onclick!(new Event('click'));
 check('stand tile leaves seat and posture: standUp()', postureCalls.length === 1 && postureCalls[0] === 'standUp', JSON.stringify(postureCalls));
-check('stand tile emits xr:stand', busLog.includes('xr:stand'), JSON.stringify(busLog));
+check('stand tile takes one path: no xr:stand on top of standUp() (a second dismount reads as the escape repeat)', !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify(busLog));
 postureCalls.length = 0; busLog.length = 0;
 tile('[data-posture=lie]').onclick!(new Event('click'));
 check('lie tile: setPosture("lie"), no xr event', postureCalls[0] === 'lie' && !busLog.some((t: string) => t.startsWith('xr:')), JSON.stringify({ postureCalls, busLog }));
@@ -277,6 +278,11 @@ ringActionEntries().find((e: any) => e.label === 'stand')!.act();
 check('the ring\'s stand entry takes the same path', postureCalls[0] === 'standUp');
 { ANIM_ORDER.push('rock & roll'); const svg = ringActionEntries().find((e: any) => e.label === 'rock & roll')?.svg ?? ''; ANIM_ORDER.pop();
   check('a ring entry\'s name is escaped in its SVG (a bare & would leave the image blank)', svg.includes('rock &amp; roll') && !/&(?!amp;|lt;|gt;|quot;|#39;)/.test(svg), svg); }
+{ const cmds: any[] = []; bus.on('command', (p: any) => cmds.push(p));
+  const ring = ringActionEntries(), u = ring.find((e: any) => e.label === 'unstuck'), r = ring.find((e: any) => e.label === 'respawn');
+  u?.act(); r?.act();
+  check('XR1 the ring\'s actions carry unstuck and respawn (a headset has no ∃ menu), each running its command and closing the ring',
+    !!u && !!r && u.close === true && r.close === true && JSON.stringify(cmds) === JSON.stringify([{ cmd: 'unstuck' }, { cmd: 'respawn' }]), JSON.stringify(cmds)); }
 myState.clip = 'sit'; paint();
 check('the sit tile is lit while the body\'s clip is sit', tile('[data-posture=sit]').classList.contains('on') && !tile('[data-posture=stand]').classList.contains('on'));
 myState.clip = null; paint();

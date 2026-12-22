@@ -3,6 +3,7 @@ import { bus, CONFIG } from '../base.js';
 import { identityOf } from '../net.js';
 import { dec } from '../../../shared/protocol/names.js';
 import { entities, bags, findPart } from '../world.js';
+import { claimPartRest, releasePartRest } from '../parts.js';
 import { remotes } from '../player/remotes.js';
 import { evalLookAt } from '../../../shared/lookat.js';
 
@@ -44,14 +45,17 @@ export function tickLookAt() {
       const node = part ? findPart(obj, part) : obj; if (!node || !node.parent) continue;
       const k = `${id}\u0000${key}`; seen.add(k);
       let h = live.get(k);
-      if (!h || h.node !== node) { h = { node, rest: node.quaternion.toArray(), q: null }; live.set(k, h); }
-      else if (!node.quaternion.equals(_fq.fromArray(h.q ?? h.rest))) h.rest = node.quaternion.toArray();
+      if (!h || h.node !== node) {
+        if (h?.part) releasePartRest(h.node, 'lookat');
+        const rest = part ? claimPartRest(node, 'lookat').quat.slice() : node.quaternion.toArray();
+        h = { node, part: !!part, rest, q: null }; live.set(k, h);
+      } else if (!part && !node.quaternion.equals(_fq.fromArray(h.q ?? h.rest))) h.rest = node.quaternion.toArray();
       node.parent.getWorldQuaternion(_fq); node.getWorldPosition(_p);
       const at = _p.toArray(); const target = targetOf(la, at);
       const r = evalLookAt({ rest: h.rest, frame: _fq.toArray(), at, target, la, prev: h.q ?? h.rest, dt });
       h.q = r.q; node.quaternion.fromArray(r.q);
     }
   }
-  for (const [k, h] of live) if (!seen.has(k)) { live.delete(k); if (h.node.parent) h.node.quaternion.fromArray(h.rest); }
+  for (const [k, h] of live) if (!seen.has(k)) { live.delete(k); if (h.part) releasePartRest(h.node, 'lookat'); else if (h.node.parent) h.node.quaternion.fromArray(h.rest); }
 }
-bus.on('world-reset', () => live.clear());
+bus.on('world-reset', () => { for (const h of live.values()) if (h.part) releasePartRest(h.node, 'lookat'); live.clear(); });

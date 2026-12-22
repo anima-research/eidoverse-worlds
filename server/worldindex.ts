@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { WORLDS_DIR, ROOT, OPT_DIR, BACKUPS_DIR } from "./config.ts";
-import { isWorldDir, isSwapUnfinished } from "./livehost.ts";
+import { isWorldDir, isSwapUnfinished, isWorldBearing } from "./livehost.ts";
 import { oldWorldAt, type OldWorld } from "./oldworlds.ts";
 import { modLogAt } from "./custody.ts";
 import { readLogBytes } from "./durable.ts";
@@ -10,6 +10,7 @@ import { recogniseOwner, type OldOwner, type Recognised } from "./ownerrecognise
 import { opsOf, redactedOpsIn, REDACTED } from "../shared/protocol/fold.js";
 import { canonRoles } from "../shared/protocol/old-roles.js";
 import { WORLD_NAME_RE } from "./limits.ts";
+import { foldWorldName, caseCollisionGroups } from "../shared/worldname.js";
 import { runOneShot } from "./oneshot.ts";
 import { collidedBy } from "./collided.ts";
 
@@ -21,11 +22,12 @@ export function accessTrace(ev: "lookup" | "read" | "refresh" | "owners" | "load
 export type DoorRead = { wc: Record<string, any>; mod: any[] };
 export type Owners = OldOwner[];
 export type IndexEntry = { kind: "none" } | { kind: "interrupted" } | { kind: "saved"; door: DoorRead | null } | { kind: "collided"; door: DoorRead | null; ids: string[] }
+  | { kind: "case-collided"; siblings: string[] }
   | { kind: "old"; old: OldWorld; owners: Owners | null; ready: Promise<void> | null };
 const NONE: IndexEntry = { kind: "none" };
 const PROBES = ["", "world.jsonl", "world.mod.jsonl", "log.jsonl", "translation.lock"];
 const held = new Map<string, { key: string; e: IndexEntry }>();
-let listing = new Set<string>(), listKey = "", listedAt = 0;
+let listing = new Set<string>(), caseCollided = new Map<string, string[]>(), listKey = "", listedAt = 0;
 const pending = new Set<Promise<unknown>>();
 
 const statKey = (p: string): string => { try { const s = fs.lstatSync(p); return `${s.ino}:${s.size}:${s.mtimeMs}`; } catch { return "-"; } };
@@ -33,6 +35,12 @@ function relist(now: number) {
   const k = statKey(WORLDS_DIR);
   if (k === listKey && now - listedAt < 2000) return;
   try { listing = new Set(fs.readdirSync(WORLDS_DIR)); } catch { listing = new Set(); }
+  const groups = new Map<string, string[]>();
+  for (const [folded, names] of caseCollisionGroups([...listing].filter((n) => WORLD_NAME_RE.test(n)))) {
+    const worlds = names.filter((n) => isWorldBearing(path.join(WORLDS_DIR, n)));
+    if (worlds.length > 1) groups.set(folded, worlds);
+  }
+  caseCollided = groups;
   listKey = k; listedAt = now;
 }
 
@@ -46,6 +54,11 @@ function entry(name: string, loaded: boolean, sweeping = false): IndexEntry {
   relist(Date.now());
   const d = path.join(WORLDS_DIR, name), key = PROBES.map((p) => statKey(path.join(d, p))).join("|");
   if (!listing.has(name)) { if (!fs.existsSync(d)) return NONE; listKey = ""; relist(Date.now()); if (!listing.has(name)) return NONE; }   // a world copied in within relist's 2 s
+  const siblings = caseCollided.get(foldWorldName(name)) ?? null;
+  if (siblings && siblings.includes(name)) {
+    held.delete(name);   // never cache case-collided in `held` so removing the colliding sibling cleanly recovers even when `loaded` is true
+    return { kind: "case-collided", siblings };
+  }
   const h = held.get(name);
   if (h && (h.key === key || loaded)) return h.e;
   if (loaded) return { kind: "saved", door: null };
@@ -72,6 +85,11 @@ export async function warmIndex(isLoaded: (name: string) => boolean = () => fals
 export function collidedWorlds(): { name: string; ids: string[] }[] {
   relist(Date.now());
   return [...listing].sort().flatMap((name) => { const e = entry(name, false); return e.kind === "collided" ? [{ name, ids: e.ids }] : []; });
+}
+/** Every case-colliding group of world-bearing directories in WORLDS_DIR, sorted: the boot notice's list. */
+export function caseCollidedWorlds(): string[][] {
+  relist(Date.now());
+  return [...caseCollided.keys()].sort().map((k) => caseCollided.get(k)!);
 }
 
 function read(name: string, sweeping: boolean): IndexEntry {

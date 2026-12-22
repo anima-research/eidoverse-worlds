@@ -4,9 +4,10 @@
 // Own all listeners/state via the scratch harness; never contact a live world.
 // Run: bun test/server/mention-delivery-test.ts
 import { generateKeyPairSync, sign } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratchSequencer, freePort, ROOT } from "../harness/harness.ts";
+import { scratchSequencer, scratchState, startDoor, startServer } from "../harness/harness.ts";
+import { openLive } from "../../server/livehost.ts";
 import { until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 
@@ -39,19 +40,19 @@ const h = await scratchSequencer("mention-delivery", {
     serverEnv.AGENT_TOKENS_PATH = tokenPath;
   },
 });
-const port = freePort(h.PORT + 100);
 const statePath = join(h.SCRATCH, "state.json");
-// First visitor admission exercises the older timestamp-only replay path.
-writeFileSync(statePath, JSON.stringify({ "visitor-guest": 1 }));
+// First visitor admission exercises the older timestamp-only replay path, and legacy ×1000 __seq entries exercise the one-time #571 migration.
+writeFileSync(statePath, JSON.stringify({ "visitor-guest": 1, __seq: { "commons:legacy-bot": 42000, "annex:legacy-bot": 7000 } }));
 const examplePath = join(h.SCRATCH, "tokens.example.json");
 writeFileSync(examplePath, "{}");
-const door = h.track(Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
-  cwd: ROOT,
-  env: { ...process.env, ...authEnv, MCPL_PORT: String(port), MCPL_INSTANCE_NONCE: h.NONCE,
-    WORLD_URL: h.BASE.replace("http", "ws") + "/ws", WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
-    MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath },
-  stdout: Bun.file(join(h.SCRATCH, "door.log")), stderr: Bun.file(join(h.SCRATCH, "door.stderr.log")),
-}));
+const startedDoor = await startDoor({
+  ...process.env, ...authEnv, MCPL_INSTANCE_NONCE: h.NONCE,
+  WORLD_URL: h.BASE.replace("http", "ws") + "/ws", WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
+  MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,
+}, h.SCRATCH, { from: h.PORT + 100, tag: "door" });
+if (startedDoor.dead) throw new Error(`MCPL door failed to start (exit ${startedDoor.proc.exitCode}); logs at ${startedDoor.logPath}`);
+const port = startedDoor.port;
+h.track(startedDoor.proc);
 const S = suite("mention-delivery"), { ok, done } = S;
 const check = (name: string, cond: unknown, detail?: unknown) => ok(cond, name, detail);
 const hosts: Host[] = [];
@@ -108,12 +109,22 @@ class Host {
 }
 
 try {
-  await until("owned door ready", async () => {
-    try { return (await (await fetch(`http://127.0.0.1:${port}/healthz`)).text()).trim() === `ok ${h.NONCE}`; }
-    catch { return false; }
-  }, { ms: 8000 });
+  // #571 Row 1 (I.M.): state.json __seq migrates ÷1000 once on first boot and stamps __seqScale: 1
+  const stateAfterBoot1 = JSON.parse(readFileSync(statePath, "utf8"));
+  check("#571 state.json migrates legacy ×1000 __seq cursors once on boot and stamps __seqScale: 1",
+    stateAfterBoot1.__seqScale === 1
+    && stateAfterBoot1.__seq?.["commons:legacy-bot"] === 42
+    && stateAfterBoot1.__seq?.["annex:legacy-bot"] === 7,
+    stateAfterBoot1);
   let listener = await new Host("listener-token").init();
   const artie = await new Host("artie-token").init();
+  // #571 server-side guard: an old ×1000 cursor past the log head returns an explicit error naming raw log seqs since #571
+  const oldWh = await listener.request("tools/call", { name: "world_history", arguments: { after: 38378000 } });
+  const oldCu = await listener.request("tools/call", { name: "catch_up", arguments: { since: 38378000 } });
+  check("#571 server guard refuses history cursors past the log head with an explicit raw-log-seq error",
+    oldWh?.isError === true && /raw log seqs since #571/.test(oldWh.content?.[0]?.text ?? "")
+    && oldCu?.isError === true && /raw log seqs since #571/.test(oldCu.content?.[0]?.text ?? ""),
+    { oldWh: oldWh?.content?.[0]?.text, oldCu: oldCu?.content?.[0]?.text });
   let twinSaid = "";
   try { await new Host("dup-token").init(); twinSaid = "admitted"; } catch (error) { twinSaid = String(error); }
   check("a case-duplicate enrolment id proves nobody at the door: its session is refused or closed", /-32001|"closed":true/.test(twinSaid), twinSaid);
@@ -159,8 +170,17 @@ try {
   await listener.say("@Visitor sequence-short-marker");
   await listener.say("@Visitor (guest) sequence-full-marker");
   visitor = await new Host(visitorToken, "annex").init();
-  await visitor.tool("catch_up", {});
-  check("sequence replay delivers nothing said while a non-admin was away (arrival-only)", !visitor.find("sequence-full-marker") && !visitor.find("sequence-short-marker"));
+  const visitorDefault = JSON.stringify((await visitor.tool("catch_up", {}))?.content ?? []);
+  const visitorRevisit = JSON.stringify((await visitor.tool("catch_up", { since: 0 }))?.content ?? []);
+  check("sequence replay delivers nothing said while a non-admin was away (arrival-only)",
+    !visitor.find("sequence-full-marker") && !visitor.find("sequence-short-marker")
+    && !visitorDefault.includes("sequence-full-marker") && !visitorDefault.includes("sequence-short-marker")
+    && !visitorRevisit.includes("sequence-full-marker") && !visitorRevisit.includes("sequence-short-marker"),
+    visitorRevisit.slice(0, 300));
+  check("#546 first omitted-since catch_up({}) does not dump prior-visit cache, while explicit {since: 0} restores both own and heard Visit 1 says without away speech",
+    !visitorDefault.includes("history-name-marker") && visitorDefault.includes("catch_up {since: 0}")
+    && visitorRevisit.includes("history-name-marker") && visitorRevisit.includes("enrolled-name-annex"),
+    { visitorDefault: visitorDefault.slice(0, 260), visitorRevisit: visitorRevisit.slice(0, 260) });
 
   await listener.close();
   await visitor.say("@Listener absent-author-marker");
@@ -178,10 +198,80 @@ try {
   check("malformed registry still refuses legacy authentication", refusal.includes('"code":-32001'));
   await artie.say("after-failed-reload-marker");
   check("refused reload cannot erase an active author's name", (await listener.message("after-failed-reload-marker")).author.name === "Artie (kube)");
+
+  // #546 real-server redaction check (I.M.): close world + door, append offline redaction for "history-name-marker",
+  // restart server + door against the same worlds & chat-cache/, rejoin visitor, and assert redacted say is purged
+  // from both catch_up({since: 0}) and disk while sibling non-redacted Visit 1 say survives.
+  writeFileSync(tokenPath, JSON.stringify(registry));
+  const cacheDir = join(h.SCRATCH, "chat-cache");
+  for (const host of hosts.splice(0)) { try { host.ws.close(); } catch { } }
+  // Wait for the door to flush per-actor .jsonl before terminating (on Windows, SIGTERM is a hard TerminateProcess).
+  await until("door chat-cache flushed before restart", () => {
+    try {
+      return readdirSync(cacheDir).some((f) => f.endsWith(".jsonl") && readFileSync(join(cacheDir, f), "utf8").includes("history-name-marker"));
+    } catch { return false; }
+  }, { ms: 4000 });
+  startedDoor.proc.kill("SIGTERM");
+  h.seq.kill("SIGTERM");
+  await Promise.all([startedDoor.proc.exited, h.seq.exited]);
+
+  const annexDir = join(h.SCRATCH, "worlds", "annex");
+  const annexLog = openLive(annexDir, "annex");
+  const redactTarget = annexLog.entries.findIndex((e: any) => e?.kind === "say" && e?.body?.text === "history-name-marker");
+  check("#546 setup: found raw log seq for history-name-marker in closed annex world", redactTarget > 0, { redactTarget });
+  if (redactTarget > 0) {
+    annexLog.append({ kind: "redaction", actor: "system", body: { values: [{ seq: redactTarget }] } });
+  }
+
+  const srv2 = await startServer({
+    ...process.env, JOIN_TOKEN: "", EIDOVERSE_DIR: h.EIDOVERSE_DIR, ...scratchState(), ...serverEnv,
+    WORLDS_DIR: join(h.SCRATCH, "worlds"), RELAY_STATE_DIR: h.SCRATCH,
+  }, h.SCRATCH, { from: h.PORT + 20, tag: "sequencer2" });
+  h.track(srv2.proc);
+  const door2 = await startDoor({
+    ...process.env, ...authEnv, MCPL_INSTANCE_NONCE: srv2.nonce,
+    WORLD_URL: `ws://127.0.0.1:${srv2.port}/ws`, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
+    MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,
+  }, h.SCRATCH, { from: srv2.port + 100, tag: "door2" });
+  h.track(door2.proc);
+  if (door2.dead) throw new Error(`MCPL door2 failed to start (exit ${door2.proc.exitCode})`);
+  const stateAfterBoot2 = JSON.parse(readFileSync(statePath, "utf8"));
+  check("#571 state.json __seq stays unchanged on reboot (not divided by 1000 a second time)",
+    stateAfterBoot2.__seqScale === 1
+    && stateAfterBoot2.__seq?.["commons:legacy-bot"] === 42
+    && stateAfterBoot2.__seq?.["annex:legacy-bot"] === 7,
+    stateAfterBoot2);
+
+  const visitor2 = await new Promise<Host>((resolve, reject) => {
+    const host = new Host(visitorToken, "annex");
+    // Redirect socket to door2.port
+    try { host.ws.close(); } catch { }
+    host.ws = new WebSocket(`ws://127.0.0.1:${door2.port}/?token=${encodeURIComponent(visitorToken)}&world=annex`);
+    host.ws.onmessage = (event) => {
+      const msg = JSON.parse(String(event.data));
+      if (typeof msg.id === "number" && host.pending.has(msg.id)) {
+        host.pending.get(msg.id)!(msg);
+        host.pending.delete(msg.id);
+      } else if (msg.method === "channels/incoming") {
+        host.incoming.push(...(msg.params?.messages ?? []));
+      }
+    };
+    host.init().then(resolve, reject);
+  });
+  const afterRedact = JSON.stringify((await visitor2.tool("catch_up", { since: 0 }))?.content ?? []);
+  const diskText = readdirSync(cacheDir).filter((f) => f.endsWith(".jsonl")).map((f) => readFileSync(join(cacheDir, f), "utf8")).join("\n");
+  check("#546 offline redaction scrubs redacted say from door cache on rejoin (snapshot.redactedSays) while keeping unredacted Visit 1 says",
+    !afterRedact.includes("history-name-marker") && !diskText.includes("history-name-marker")
+    && afterRedact.includes("enrolled-name-annex") && diskText.includes("enrolled-name-annex"),
+    { afterRedact: afterRedact.slice(0, 260), diskHasRedacted: diskText.includes("history-name-marker"), diskHasKept: diskText.includes("enrolled-name-annex") });
+  await visitor2.close();
+  door2.proc.kill("SIGTERM");
+  srv2.proc.kill("SIGTERM");
+  await Promise.all([door2.proc.exited, srv2.proc.exited]);
 } catch (error) {
   check("the sequence ran to its end", false, String(error));
-  console.error(readFileSync(join(h.SCRATCH, "door.stderr.log"), "utf8"));
-  console.error(readFileSync(join(h.SCRATCH, "door.log"), "utf8"));
+  console.error(readFileSync(startedDoor.errPath, "utf8"));
+  console.error(readFileSync(startedDoor.logPath, "utf8"));
   h.record("failure.jsonl", { error: String(error) });
 } finally {
   for (const host of hosts) host.ws.close();

@@ -30,7 +30,7 @@ function settledPose(pose: unknown): Record<string, unknown> | null {
   if (still.clip === "ragdoll") {
     still.clip = "idle"; delete still.pose;
     const p = still.p as number[] | undefined;
-    if (Array.isArray(p) && p.length === 3)
+    if (Array.isArray(p) && p.length === 3 && still.bodyMode !== "fall")
       still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]];
   }
   delete still.floor;
@@ -115,6 +115,10 @@ const ck = (n: string, got: unknown, want: unknown) => ok(JSON.stringify(got) ==
 {
   const live = { clip: "ragdoll", pose: { hips: [0, 0, 0, 1] }, p: [2, 0.8, 2] };
   ck("a ragdolled body's settled answer (what owner and joiner both get) is upright", settledPose(live)!.clip, "idle");
+  // #339 #16: a limp flier's clip is 'ragdoll' with bodyMode 'fall'; never raise it 1.06 m in mid-air
+  const limpFlier = settledPose({ clip: "ragdoll", bodyMode: "fall", pose: { hips: [0, 0, 0, 1] }, p: [1, 20, 3], scale: 1 });
+  ck("a limp flier (clip 'ragdoll', bodyMode 'fall') settles upright at its air y, not raised by ROOT_BELOW_FLOOR",
+    { clip: limpFlier?.clip, pose: limpFlier?.pose, p: limpFlier?.p }, { clip: "idle", pose: undefined, p: [1, 20, 3] });
 }
 
 // ── degenerate inputs must not throw on the join path ──────────────────────
@@ -132,19 +136,19 @@ const ck = (n: string, got: unknown, want: unknown) => ok(JSON.stringify(got) ==
   const src = await Bun.file(new URL("../../server/server.ts", import.meta.url)).text();
   ck("server still defines settledPose", /function settledPose\(/.test(src), true);
   { const body = (src.match(/function settledPose\([^]*?\n\}\n/)?.[0] ?? "").split("\n").filter((l) => !/^\s*\/\//.test(l)).join(" ").replace(/\s+/g, " ").trim();
-    ck("the real function is this mirror, statement for statement", body, "function settledPose(pose: unknown): Record<string, unknown> | null { if (!pose) return null; const { mic: _mic, hear: _hear, t: _t, seq: _seq, ...still } = withoutOnceAnim(pose as Record<string, unknown>); if (still.clip === \"ragdoll\") { still.clip = \"idle\"; delete still.pose; const p = still.p as number[] | undefined; if (Array.isArray(p) && p.length === 3) still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]]; } delete still.floor; return still; }"); }
+    ck("the real function is this mirror, statement for statement", body, "function settledPose(pose: unknown): Record<string, unknown> | null { if (!pose) return null; const { mic: _mic, hear: _hear, t: _t, seq: _seq, ...still } = withoutOnceAnim(pose as Record<string, unknown>); if (still.clip === \"ragdoll\") { still.clip = \"idle\"; delete still.pose; const p = still.p as number[] | undefined; if (Array.isArray(p) && p.length === 3 && still.bodyMode !== \"fall\") still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]]; } delete still.floor; return still; }"); }
   ck("the ragdoll rule is still in the real function",
      /still\.clip === "ragdoll".*still\.clip = "idle".*delete still\.pose/s.test(src), true);
   // its statements themselves, comments between them allowed: a condition
   // added around the call, or another guard on the position, fails this
   ck("the real function stands a lying body by the shared rule, with its floor and scale",
-     /if \(still\.clip === "ragdoll"\) \{\s*still\.clip = "idle"; delete still\.pose;\s*(?:\/\/[^\n]*\s*)*const p = still\.p as number\[\] \| undefined;\s*if \(Array\.isArray\(p\) && p\.length === 3\)\s*still\.p = \[p\[0\], standingYFromLyingRoot\(p\[1\], \{ floor: still\.floor, scale: still\.scale \}\), p\[2\]\];\s*\}\s*delete still\.floor;\s*return still;/.test(src), true);
+     /if \(still\.clip === "ragdoll"\) \{\s*still\.clip = "idle"; delete still\.pose;\s*(?:\/\/[^\n]*\s*)*const p = still\.p as number\[\] \| undefined;\s*if \(Array\.isArray\(p\) && p\.length === 3 && still\.bodyMode !== "fall"\)\s*still\.p = \[p\[0\], standingYFromLyingRoot\(p\[1\], \{ floor: still\.floor, scale: still\.scale \}\), p\[2\]\];\s*\}\s*delete still\.floor;\s*return still;/.test(src), true);
   ck("the real function drops mic and hear",
      /function settledPose\([^]*?const \{[^}]*\bmic: _\w+[^}]*\bhear: _\w+[^}]*\.\.\.still \}/.test(src), true);
   ck("the real function drops the once anim (pose.anim, either key)",
      /function settledPose\([^]*?= withoutOnceAnim\(pose/.test(src), true);
   ck("the JOIN SNAPSHOT uses it (this is the fix; reverting it fails here)",
-     /pose: settledPose\(o\.lastPose\)/.test(src), true);
+     /pose: w\.sight\.poseFor\(c, settledPose\(o\.lastPose\)\)/.test(src), true);   // and then the viewer's projection (server/sight.ts poseFor)
   ck("no raw lastPose ships to other clients",
      /pose: o\.lastPose\b/.test(src), false);
   ck("the restore path settles through it too (rememberPose: wireSettledPose) (#492)",

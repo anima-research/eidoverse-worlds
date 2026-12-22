@@ -105,8 +105,8 @@ const DEFS = [
   { name: 'Path', category: 'Motion', summary: 'follows a list of points',
     params: paramsOf('Path', { part, points: { t: 'list', of: 'vec3', default: [] }, duration: { default: null } }),
     fallback: { visual: 'stands still', text: 'in motion (path)' } },
-  { name: 'Sockets', category: 'Interaction', needs: ['Model'], summary: 'attachment points: a person attaches by using one (a chair, a swing, a saddle); things attach by parent',
-    params: paramsOf('Sockets', { slots: { t: 'list', of: 'seat', default: {}, hint: 'slot → {pos, yaw?, part?, body?: {action, pose, exit, who}}' } }),
+  { name: 'Sockets', category: 'Interaction', needs: ['Model'], summary: 'attachment points: child socket entities a person attaches to (a chair, a swing, a saddle)',
+    params: paramsOf('Sockets', { slots: { t: 'list', of: 'seat', default: {}, hint: 'child socket entities under this host (socket + optional station)' } }),
     seat: { bodyDefault: [0, 0.5, 0], cargoDefault: [0, 0, 0], pose: 'sitchair' }, fallback: { text: 'attach points: <slots>' } },
   { name: 'Grabbable', category: 'Interaction', needs: ['Model'], summary: 'it can be picked up and carried: who may, how it is held (grips), where it goes when let go, what using it while held does',
     params: paramsOf('Grabbable', { spec: { t: 'json', default: {}, hint: '{who, enabled, steal, range, priority, hold, pose, grips, twoHanded, throw, release, returnAfter, home, fits, use, prompt, fx}' } }),
@@ -114,13 +114,13 @@ const DEFS = [
   { name: 'Openable', category: 'Interaction', summary: 'opens and closes when someone uses it: a door, a gate, a lid, a hatch',
     params: paramsOf('Openable', { spec: { t: 'json', default: {}, hint: '{open, locked, angle, axis, slide, time, part}' } }),
     fallback: { visual: 'drawn closed until a client animates it', text: 'opens (open or shut)' } },
-  { name: 'Parent', category: 'Interaction', summary: 'what it rides: its parent (wire: parent, written by mount)',
-    params: paramsOf('Parent', { to: { default: null }, slot: { default: null }, offset: { t: 'vec3', default: null }, yaw: { ...deg, default: null } }),
+  { name: 'Parent', category: 'Interaction', summary: 'what it rides: its parent (wire: parent {to}; local pose lives on transform)',
+    params: paramsOf('Parent', { to: { default: null }, slot: { default: null } }),
     fallback: { text: 'on <to>' } },
   { name: 'Reactions', category: 'Interaction', summary: 'what a `use` does: its actions (toggle, set, play, reset, script); an Openable brings its own',
     params: paramsOf('Reactions', { actions: { t: 'json', default: {} } }), fallback: { text: 'reacts to: <actions>' } },
   { name: 'Particles', category: 'Effects', summary: 'an effect: fire, smoke, sparks… or a stored effect document',
-    params: paramsOf('Particles', { effect: { options: [...ESSENTIAL_NAMES], default: null }, part: { default: null }, at: { default: [0, 0, 0] }, seed: { default: null }, params: { default: null } }),
+    params: paramsOf('Particles', { effect: { options: [...ESSENTIAL_NAMES], default: null }, part: { default: null }, seed: { default: null }, params: { default: null } }),
     fallback: { visual: 'an effect this client doesn\'t know draws nothing', text: 'described by its effect' } },
   { name: 'Picture', category: 'Rendering', summary: 'an image: a framed picture of its own, its height from the image',
     params: paramsOf('Picture', { src: { t: 'asset', default: null } }),
@@ -128,6 +128,9 @@ const DEFS = [
   { name: 'Sound', category: 'Audio', summary: 'positional audio, silent past its radius',
     params: paramsOf('Sound', { src: { t: 'asset', default: null }, t0: { default: null } }),
     fallback: { visual: 'silent', text: 'not heard: <why>' } },
+  { name: 'Video', category: 'Media', summary: 'a live stream on a screen of its own, from a source this server admits',
+    params: paramsOf('Video', { source: { default: null }, description: { default: null } }),
+    fallback: { visual: 'a dark screen', text: 'not shown: <why>' } },
   { name: 'Story', category: 'Info', summary: 'why it is here: a title and a few paragraphs (shown on Inspect, read by agents)',
     params: paramsOf('Story', { title: { default: null }, text: { default: null }, marks: { default: null } }),
     fallback: { text: 'story «<title>»' } },
@@ -289,8 +292,8 @@ export function componentsOf(ent) {
     if (key === 'story' && isBag(data)) { out.push({ type: 'Story', key, params: { ...data } }); continue; }
     if (key === 'text' && isBag(data)) { out.push({ type: 'Text', key, params: { ...data } }); continue; }
     if (key === 'stage' && data && typeof data === 'object' && !Array.isArray(data)) { out.push({ type: 'Stage', key, params: { ...data } }); continue; }
-    if ((key === 'particles' || key === 'picture' || key === 'sound') && data && typeof data === 'object' && !Array.isArray(data)) {
-      const type = { particles: 'Particles', picture: 'Picture', sound: 'Sound' }[key];
+    if ((key === 'particles' || key === 'picture' || key === 'sound' || key === 'video') && data && typeof data === 'object' && !Array.isArray(data)) {
+      const type = { particles: 'Particles', picture: 'Picture', sound: 'Sound', video: 'Video' }[key];
       const rec = RECORDS[type];
       const params = {}; const extra = {};
       for (const [k, v] of Object.entries(data)) {
@@ -354,7 +357,7 @@ export function entityOf({ components, stamps = {} }) {
       case 'Mesh': comp[inst.key ?? 'mesh'] = { ...p }; break;
       case 'Zone': comp[inst.key ?? 'zone'] = { ...p }; break;
       case 'GiVolume': comp[inst.key ?? 'gi-volume'] = { ...p }; break;
-      case 'Particles': case 'Picture': case 'Sound': {
+      case 'Particles': case 'Picture': case 'Sound': case 'Video': {
         const rec = RECORDS[inst.type]; const bag = {};
         for (const [k, v] of Object.entries(p)) bag[rec.params[k]?.wire ?? k] = v;
         Object.assign(bag, inst.extra?.unknown ?? {});

@@ -1,4 +1,5 @@
-import { THREE, TSL, scene, camera, sun } from '../core.js';
+import { THREE, TSL, scene, camera, sun, renderer } from '../core.js';
+import { warm, P_AMBIENT } from '../render/warmqueue.js';
 import { report } from '../base.js';
 import { state, onWorldChange } from '../state.js';
 import { MAX_WATER, MAX_AIR, mediumAt } from '../../../shared/water.js';
@@ -13,7 +14,7 @@ export function setSkyHider(fn) { hideSkyForWater = typeof fn === 'function' ? f
 let groundUnderFog = (_wrap) => {};
 export function setGroundFogWearer(fn) { groundUnderFog = typeof fn === 'function' ? fn : () => {}; }
 const { uniform, uniformArray, positionWorld, cameraPosition, output, Fn, Loop, If, Break, Continue, float, int, bool, vec2, vec3, vec4,
-  array, select, min, max, exp, exp2, distance, all } = TSL;
+  array, select, min, max, exp, distance, all } = TSL;
 let objects = () => new Map();
 export function setWaterObjects(fn) { objects = fn; }
 const waters = [], airs = [], airMasks = [], surfaces = [];
@@ -26,7 +27,8 @@ const absorption = uniformArray(Array.from({length:SLOTS},()=>new THREE.Vector4(
 const scatter = uniformArray(Array.from({length:SLOTS},()=>new THREE.Vector4()));
 const dryInverse = uniformArray(Array.from({length:MAX_AIR},()=>new THREE.Matrix4()));
 const dryExtent = uniformArray(Array.from({length:MAX_AIR},()=>new THREE.Vector4()));
-const clears = (mask, s) => mask.div(exp2(float(s))).floor().mod(2).greaterThan(0.5);
+// bit s of a fogSlots mask, in integers: a float exp2 is approximate on a GPU (macOS CI's WP7 named 32; water-cross WP8)
+export const clears = (mask, s) => int(mask).shiftRight(int(s)).bitAnd(int(1)).equal(int(1));
 // Portable TSL (not raw WGSL): the same shader must compile on the WebGL backend too (a headset without WebGPU-XR
 // forces WebGL, backend_choice.js).
 // Segment a→b clipped to the box lo..hi, as [t0, t1] along the segment; t1 <= t0 means a miss.
@@ -174,6 +176,26 @@ function placeUnderBackground(lvl) {
     hideSkyForWater(true);
   } else if (backgroundOn) { scene.backgroundNode = backgroundSaved; backgroundSaved = null; backgroundOn = false; hideSkyForWater(false); }
 }
+// the under-water background's pipeline, compiled once a level water exists so the first dive builds nothing (#306)
+let backgroundWarmed = false;
+const NOTHING = new THREE.Group();
+function warmUnderBackground() {
+  if (backgroundWarmed || typeof renderer?.compileAsync !== 'function') return;
+  backgroundWarmed = true;
+  const compile = async () => {
+    const saved = scene.backgroundNode; let compiled;
+    try { scene.backgroundNode = underBackground; compiled = renderer.compileAsync(NOTHING, camera, scene); }
+    finally { scene.backgroundNode = saved; }
+    await compiled?.catch(() => {});
+  };
+  warm('water background', async () => {
+    if (backgroundOn) return;
+    const key = underBackground.getCacheKey();
+    await compile();
+    // the node's cache key moves on its first build, and three's Background rebuilds on a key change: once more (#306)
+    if (!backgroundOn && underBackground.getCacheKey() !== key) await compile();
+  }, { p: P_AMBIENT });
+}
 const NO_WATER = [1e7, 1e7, 1e7];
 function cameraDryBox() {
   camera.getWorldPosition(_cam);
@@ -189,6 +211,7 @@ export function updateWaterView() {
   else { mins.array[0].set(...NO_WATER, 0); maxs.array[0].set(...NO_WATER, 0); }
   dryIdx.value = lvl ? cameraDryBox() : -1;
   if (lvl) lvlTop.value = lvl.max[1];
+  if (!backgroundWarmed && levelWaterInfo()) warmUnderBackground();
   placeUnderBackground(lvl);
   camera.getWorldPosition(_cam); showUnderside(_cam.y);
   waterCount.value = waters.length > 0 || lvl ? 1 + waters.length : 0;
@@ -238,7 +261,7 @@ export const dryAt = Fn(([p]) => {
   const dry = float(0).toVar();
   Loop({ start: int(0), end: airCount, type: 'int', name: 'j' }, ({ j }) => {
     const q = dryInverse.element(j).mul(vec4(p, 1)).xyz;
-    If(clears(dryExtent.element(j).w, 0).and(all(q.abs().lessThanEqual(dryExtent.element(j).xyz))), () => { dry.assign(1); Break(); });
+    If(clears(dryExtent.element(j).w, int(0)).and(all(q.abs().lessThanEqual(dryExtent.element(j).xyz))), () => { dry.assign(1); Break(); });
   });
   return dry;
 });

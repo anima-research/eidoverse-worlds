@@ -11,99 +11,99 @@ const on = { 1: true, 0: false };
 export const SETTINGS = {
   tier: { type: 'enum', values: ['auto', ...TIERS], default: 'auto', hidden: true, label: 'quality tier' },
   'render.backend': { type: 'enum', values: ['auto', 'webgl', 'webgpu'], default: 'auto', reload: true, was: 'ew-backend',
-    label: 'renderer' },
+    label: 'Renderer' },
   'quality.fullDetail': { type: 'bool', default: false, was: 'ew-full-detail', wasMap: on,
-    label: 'keep full detail',
-    hint: 'Never lower quality to keep the frame rate up — no thinned grass, dimmed lights, lost shadows or lower resolution. Ticking it gives back anything already lowered. Your own dials below still apply.' },
+    label: 'Keep full detail',
+    hint: 'Disables automatic quality scaling when frame rate drops.' },
   'render.scale': { type: 'enum', values: [0.7, 0.85, 1], tiers: { low: 0.7, medium: 1, high: 1, ultra: 1 },
-    was: 'ew-render-scale', label: 'render scale',
-    hint: 'Resolution the world is drawn at, as a share of your screen. The single biggest lever on a pixel-bound machine. auto lets the engine step it down when the frame rate sags and back up when it recovers. A value you choose is where it stays, except that the engine can still lower it while the frame rate is struggling.' },
+    was: 'ew-render-scale', label: 'Render scale',
+    hint: 'Internal rendering resolution relative to your screen. Auto adjusts under load.' },
   'shadows.enabled': { type: 'bool', default: true, was: 'ew-shadows', wasMap: { on: true, off: false },
-    label: 'shadows',
-    hint: 'All cast shadows — the sun’s and the lamps’. Off is the cheapest single change on a weak GPU; flipping it recompiles nothing.' },
+    label: 'Shadows',
+    hint: 'Turn off cast shadows for the biggest frame-rate gain on slower GPUs.' },
   'shadows.sunResolution': { type: 'enum', values: [1024, 2048, 4096], tiers: { low: 1024, medium: 2048, high: 2048, ultra: 4096 },
-    was: 'ew-shadow-res', label: 'shadow resolution', showIf: 'shadows.enabled',
-    hint: 'Detail of every cast shadow — the sun’s map (the size shown) and the lamps’, which scale with it. 2048 is the default; 4096 sharpens edges at four times the memory and fill; 1024 is the cheap tier for a slower machine; the engine never changes this one by itself. Changes live.' },
+    was: 'ew-shadow-res', label: 'Shadow resolution', showIf: 'shadows.enabled',
+    hint: 'Sharpness of cast shadows. Changes live.' },
   'shadows.casters': { type: 'enum', values: [6, 12, 24, 48, 96], tiers: { low: 6, medium: 24, high: 48, ultra: 96 },
-    was: 'ew-shadow-casters', label: 'shadow casters', showIf: 'shadows.enabled',
-    hint: 'About how many things cast shadows at once (the ones that look largest from where you stand win, if a shadow can reach them; a few on the edge linger while they fade; people’s bodies count among them, and anyone wearing a lamp casts from it as well; the rest still receive them). More looks richer and costs a shadow draw each. Under load the engine sheds some and brings them back after.' },
+    was: 'ew-shadow-casters', label: 'Shadow casters', showIf: 'shadows.enabled',
+    hint: 'About how many nearby objects and bodies cast shadows at once.' },
   'shadows.spotResolution': { type: 'enum', values: [512, 1024, 2048], tiers: { low: 512, medium: 1024, high: 2048, ultra: 2048 },
     shed: { floor: 512 },
-    label: 'spot shadow resolution', showIf: 'shadows.enabled',
+    label: 'Spotlight shadow resolution', showIf: 'shadows.enabled',
     hint: 'Detail of the shadows that spotlights cast, as the size of each spot’s shadow map. 1024 is the default, and 2048 sharpens the edges at four times the memory. auto lets the engine lower it while the frame rate is struggling. Changes live.' },
   'shadows.lampCount': { type: 'enum', values: [1, 2, 4, 8], tiers: { low: 1, medium: 1, high: 2, ultra: 4 }, reload: true,
-    was: 'ew-lamp-shadows', label: 'shadowed lamps', showIf: 'shadows.enabled',
+    was: 'ew-lamp-shadows', label: 'Shadowed lamps', showIf: 'shadows.enabled',
     hint: 'How many lamps cast shadows at once, of the ones the world asks to (those whose light reaches the view first, then important ones; the rest still light). Each costs a shadow pass of everything its light reaches: six views for a point light, one for a spot. Set when the renderer is built, so it applies on reload.' },
   'shadows.groundCue': { type: 'enum', values: ['blob', 'real'], tiers: { low: 'blob', medium: 'real', high: 'real', ultra: 'real' },
-    label: 'body shadows', showIf: 'shadows.enabled',
+    label: 'Body shadows', showIf: 'shadows.enabled',
     hint: 'How people’s bodies meet the ground. real: each body casts a real shadow from the sun and from spotlights, chosen like any other shadow caster (see shadow casters). blob: a soft dark patch that lies on the ground under each body instead, the cheapest. A body that casts no real shadow always gets the patch. Changes live.' },
   // comfort, not cost alone: a world's post effects are the owner's look, and each viewer may turn them down or off (the
   // world cannot turn them back on). Applied on top of the world's values (render/post.js). The standing rule: every
   // world post effect gets a viewer control here that can only reduce it, and post.enabled off covers all of them
-  'post.enabled': { type: 'bool', default: true, label: 'post effects',
+  'post.enabled': { type: 'bool', default: true, label: 'Post effects',
     hint: 'Screen effects a world asks for, such as glow round bright lamps and fire. Off draws every world plain: cheaper, and kinder to eyes that find them too much. A world never turns them back on for you. Not drawn in a headset yet.' },
-  'post.glow': { type: 'enum', values: [0, 25, 50, 75, 100], default: 100, label: 'glow', showIf: 'post.enabled',
+  'post.glow': { type: 'enum', values: [0, 25, 50, 75, 100], default: 100, label: 'Glow', showIf: 'post.enabled',
     hint: 'How strongly you see the glow a world asks for, as a share of what it asks: 100% is the owner\'s look, 0% none (and costs nothing). A world that asks for no glow looks the same at every setting.' },
   // ambient occlusion: a share of the world's ssaoIntensity, like glow's; 0% builds nothing. Off on the low tier: the pre-pass
   // draws the opaque scene a second time (one override material, but every draw call again), and WebGL 2's frame tracks
   // draw calls (render lab, 11-27). Worlds must look right without it, as with every post effect
-  'post.ao': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 100, high: 100, ultra: 100 }, label: 'ambient occlusion', showIf: 'post.enabled',
+  'post.ao': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 100, high: 100, ultra: 100 }, label: 'Ambient occlusion', showIf: 'post.enabled',
     hint: 'How strongly you see the soft shadows a world asks for where things meet: corners, under tables, the creases of a body. A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. It draws the scene a second time, so it costs more than glow. A world that asks for none looks the same at every setting.' },
   // screen-space bounce light: a share of the world's ssilIntensity. Off below high: 48 samples a pixel at full resolution
   // and a denoise, on top of the pre-pass AO also draws (render/ssil.js)
-  'post.ssil': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 0, high: 100, ultra: 100 }, label: 'bounce light', showIf: 'post.enabled',
+  'post.ssil': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 0, high: 100, ultra: 100 }, label: 'Bounce light', showIf: 'post.enabled',
     hint: 'How strongly you see the light a world bounces from what is on screen onto what is near it (a sunlit floor tinting a wall). A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. The most costly screen effect. A world that asks for none looks the same at every setting.' },
   // probe-volume GI: what a world's gi-volume costs this viewer (render/gi.js). Not a post effect: a grid is a light. Off
   // on every tier until the bake has been measured on real devices, headsets among them (cold read of 11-27)
-  'gi.quality': { type: 'enum', values: ['off', 'low', 'high'], default: 'off', label: 'global illumination',
+  'gi.quality': { type: 'enum', values: ['off', 'low', 'high'], default: 'off', label: 'Global illumination',
     hint: 'Light from a world\'s lamps bouncing off its walls, floors and furniture into the rest of a room, where the world places a GI volume. Off by default for now: the bake has not been measured on headsets and laptops yet, so you opt in. Your browser bakes it a probe a frame once the room settles (never while in VR), then it is cheap to draw. low: fewer, coarser probes, quicker to bake. high: more probes and sharper captures, never finer than the world asks. A world with no GI volume looks the same at every setting. Changes live.' },
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
   // without it, which is exposure fixed at tonemapExposure × the sky's (render/autoexposure.js)
-  'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'auto exposure', showIf: 'post.enabled',
+  'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Auto exposure', showIf: 'post.enabled',
     hint: 'Some worlds adapt their brightness to what you look at, as an eye does: darker towards a bright sky, brighter in a dark room, easing over a few seconds. Off keeps the world at its owner\'s fixed brightness, and costs less. A world that does not adapt looks the same either way. Not drawn in a headset yet.' },
   // the viewer's own brightness, in stops, on top of whatever the world and auto exposure give; not a post effect, so
   // post.enabled off leaves it in place. A world never sees or sets it. ±2 stops (R 12-09; Firestorm's exposure runs 0.5..4)
-  'view.brightness': { type: 'enum', values: [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], default: 0, label: 'brightness',
+  'view.brightness': { type: 'enum', values: [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], default: 0, label: 'Brightness',
     hint: 'Your own brightness in every world, in stops. One stop up is twice as bright, and two stops up is four times as bright. Only your view changes, and the change is live.' },
   // anisotropic filtering (render/anisotropy.js, #449): a ceiling on every texture's level, as Godot's
   // rendering/textures/default_filters/anisotropic_filtering_level and Unity's QualitySettings.anisotropicFiltering are. 4 on
   // every tier, #449's default; read once at boot so the caches only ever hold one level
   'textures.anisotropy': { type: 'enum', values: [1, 2, 4, 8, 16], default: 4, reload: true,
-    was: 'ew-anisotropy', label: 'texture filtering',
-    hint: 'Keeps textures sharp when you see a surface at a slant, such as a long wall or a floor. This setting covers the textures of models, pictures, grass, shrubs, signs and VR panels, though grass, shrubs, signs and VR panels stop at 4×. A higher level costs a little more GPU work, and the default is 4×. A change applies when you reload the page. The terrain ground, the sky and particles keep their own level.' },
+    was: 'ew-anisotropy', label: 'Texture filtering',
+    hint: 'Keeps angled textures sharp. Default is 4×; applies on reload.' },
   'particles.density': { type: 'enum', values: ['low', 'med', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
-    shed: { floor: 'low' }, was: 'ew-particles', label: 'particles',
-    hint: 'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.' },
+    shed: { floor: 'low' }, was: 'ew-particles', label: 'Particles',
+    hint: 'Particle density. Auto thins effects under load.' },
   'foliage.blend': { type: 'enum', values: ['fast', 'soft'], tiers: { low: 'fast', medium: 'soft', high: 'soft', ultra: 'soft' },
-    overrides: { xr: 'fast' }, was: 'ew-foliage', label: 'textured transparency',
-    hint: 'How surfaces that are see-through because of their TEXTURE are drawn — leaves, fronds, fences, lace, decals; anything blended whose texture carries the holes. (Glass and tinted panels, see-through by a single opacity, are not affected.) soft: one blended pass, the smoothest edges. fast: the solid part of each surface is drawn opaque first, so layers hidden behind it are skipped — about half the cost on a dense palm, with a few crisper pixels where many layers stack. auto: fast in a headset, soft on the desktop.' },
+    overrides: { xr: 'fast' }, was: 'ew-foliage', label: 'Foliage blending',
+    hint: 'Soft blends edges smoothly; Fast skips hidden layers; Auto uses Fast in VR and Soft on desktop.' },
   'avatars.updateRate': { type: 'enum', values: ['low', 'half', 'full'], tiers: { low: 'half', medium: 'full', high: 'full', ultra: 'full' },
-    shed: { floor: 'half' }, was: 'ew-avatar-detail', label: 'avatar detail',
-    hint: 'How often other people’s bodies update as they get farther away. Lower spends less on a crowded world.' },
+    shed: { floor: 'half' }, was: 'ew-avatar-detail', label: 'Avatar detail',
+    hint: 'How often distant avatars update.' },
   'render.msaa': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, reload: true,
-    was: 'ew-msaa', wasMap: on, label: 'antialiasing (MSAA)',
-    hint: '4× MSAA smooths edges; off measured about +10 fps on a 2× screen. Set when the renderer is built, so it applies on reload.' },
+    was: 'ew-msaa', wasMap: on, label: 'Antialiasing',
+    hint: '4× MSAA edge smoothing. Applies on reload.' },
   // Godot keeps MSAA and screen-space AA as two settings (rendering/anti_aliasing/quality/msaa_3d, screen_space_aa) and draws
   // the second after the tone curve, on top of the first: render/post.js draws three's SMAANode there
   // on for high and ultra: its three passes measured 0.13-0.18 ms a frame at 1920 × 1080 on an RTX 4080 (Edge WebGPU, 12-09)
   // taa (render/taa.js): off on every tier: on the 4080 it beat MSAA+SMAA at ultra on shadow crawl and edge sparkle for ~+0.5 ms, mixed at high, softer textures in motion (12-10)
   'render.screenSpaceAA': { type: 'enum', values: ['off', 'smaa', 'taa'], tiers: { low: 'off', medium: 'off', high: 'smaa', ultra: 'smaa' },
-    label: 'screen-space antialiasing',
+    label: 'Screen-space antialiasing',
     hint: 'smaa, on top of MSAA: finds edges in the finished picture and smooths them, so it also reaches what MSAA cannot: thin outlines, bright speckles, the grain at a soft shadow\'s edge. Costs a little each frame. taa: blends each frame with the last ones, each drawn a fraction of a pixel apart (in place of MSAA). Steadier shadow edges and less sparkle on bright edges, for about half a millisecond more; textures soften while things move, and a fast movement can leave a faint trail. Not drawn in a headset.' },
   // Godot's use_debanding, Bevy's DebandDither: on everywhere, a few ALU per pixel in the last pass (render/deband.js)
-  'render.debanding': { type: 'bool', default: true, label: 'debanding',
+  'render.debanding': { type: 'bool', default: true, label: 'Debanding',
     hint: 'Adds a fine, still grain to the finished picture so smooth dark gradients (a floor fading into shadow, a dusk sky) show no steps. It costs almost nothing. Off shows the raw 8-bit colour steps.' },
   'sky.detail': { type: 'enum', values: ['balanced', 'high'], tiers: { low: 'balanced', medium: 'balanced', high: 'high', ultra: 'high' },
-    reload: true, was: 'ew-sky-quality', label: 'sky detail',
+    reload: true, was: 'ew-sky-quality', label: 'Sky detail',
     hint: 'This sets how finely the sky is drawn, and high costs more than balanced. Reload the page to see the change.' },
   'sky.clouds': { type: 'enum', values: ['off', 'low', 'medium', 'high'], tiers: { low: 'low', medium: 'medium', high: 'medium', ultra: 'high' },
-    was: 'ew-cloud-quality', wasMap: { off: 'off', low: 'low', medium: 'medium', high: 'high', live: 'high' }, label: 'clouds',
+    was: 'ew-cloud-quality', wasMap: { off: 'off', low: 'low', medium: 'medium', high: 'high', live: 'high' }, label: 'Clouds',
     hint: 'This sets how the clouds are drawn. High draws them live in every frame and costs the most, medium and low redraw them about every ten seconds, and off draws no clouds at all. The picture may freeze for a few seconds the first time you use a setting.' },
   'grass.density': { type: 'enum', values: ['off', 'low', 'medium', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
-    was: 'ew-grass-quality', label: 'grass',
+    was: 'ew-grass-quality', label: 'Grass',
     hint: 'This sets how much of the world’s grass is drawn. When the frame rate drops, the engine may also thin the grass, and the field then draws whichever amount is lower.' },
   'models.detail': { type: 'enum', values: ['eco', 'balanced', 'full'], tiers: { low: 'eco', medium: 'balanced', high: 'balanced', ultra: 'full' },
-    shed: { floor: 'eco' }, was: 'ew-model-quality', label: 'model detail',
+    shed: { floor: 'eco' }, was: 'ew-model-quality', label: 'Model detail',
     hint: 'This sets how soon models at middle distance switch to a lighter version of themselves. Eco switches sooner, and full detail never switches. Auto lets the engine switch sooner while the frame rate is low.' },
 };
 
@@ -174,7 +174,7 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
     for (const [c, v] of Object.entries(r.overrides ?? {})) if (cond[c]) return v;
     return r.tiers ? r.tiers[tier] : r.default;
   };
-  // hold(): a stack of scoped overrides (a screenshot's quality, render/snaplook.js), over the viewer's and the tier's; the newest wins
+  // hold(): a stack of scoped overrides (a screenshot's quality, render/shotlook.js), over the viewer's and the tier's; the newest wins
   const holds = [];
   const heldOf = (id) => { for (let i = holds.length - 1; i >= 0; i--) if (id in holds[i].values) return holds[i]; return null; };
   const get = (id) => { const h = heldOf(id); return h ? h.values[id] : id in set ? set[id] : defaultOf(id); };
@@ -246,7 +246,7 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
       notify();
       return true;
     },
-    /** Hold these values over everything until the returned release (a screenshot at a tier: render/snaplook.js). Holds stack:
+    /** Hold these values over everything until the returned release (a screenshot at a tier: render/shotlook.js). Holds stack:
      *  the newest wins, and a release takes only its own away. `label` names it (held()); `ms` releases it by itself after that
      *  long. A reload row and an invalid value are never held. The release exists before any subscriber runs. */
     hold(values, { label = null, ms = 0 } = {}) {

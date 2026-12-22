@@ -2,7 +2,9 @@
 // every other text is kept, a page that can't answer counts as live, and no list at all is red (#380 review). Pure.
 //
 //   bun test/harness/gpu-noise-test.ts
-import { realErrors, beyondGpuNoise, GPU_GONE_EXPR, NO_LIST } from "./gpu-noise.ts";
+import { realErrors, beyondGpuNoise, askGpuGone, lostVerdict, lostOptional, GPU_GONE_EXPR, NO_LIST } from "./gpu-noise.ts";
+import { wp5Verdict } from "../water/wp5-verdict.ts";
+import { pixelVerdict, liveVerdict, unseen } from "../client/render-real-verdict.ts";
 import { suite } from "../gate/suite.ts";
 
 const { check, done } = suite("gpu-noise-test");
@@ -59,5 +61,49 @@ for (const [what, errs] of notLists) for (const gone of [true, false]) {
 }
 const none = await beyondGpuNoise(undefined, async () => true);
 check("G9 …and through beyondGpuNoise: one real error, nothing dropped, no note", none.real.length === 1 && none.dropped === 0 && none.note === "", none);
+
+check("G11 askGpuGone: only a plain true is gone", (await askGpuGone(async () => true)) && !(await askGpuGone(async () => "true")) && !(await askGpuGone(() => Promise.reject(new Error("gone")))));
+
+// lostVerdict: a row's three outcomes; a passing row never asks; a gone() that throws or answers non-true is red
+let askedGone = 0; const goneSays = (v: unknown) => async () => { askedGone++; return v as boolean; };
+const pass = await lostVerdict(true, goneSays(true)), passAsked = askedGone;
+check("G12 lost(): ok is a pass, and gone() is not asked", pass === "pass" && passAsked === 0, { pass, passAsked });
+check("G13 lost(): failed and the precondition+device say gone: n/a", (await lostVerdict(false, goneSays(true))) === "n/a");
+check("G14 lost(): failed on a live device (or a precondition that holds), or gone() can't answer: red",
+  (await lostVerdict(false, goneSays(false))) === "fail" && (await lostVerdict(null, goneSays("true"))) === "fail"
+  && (await lostVerdict(false, () => Promise.reject(new Error("no page")))) === "fail");
+const opt = lostOptional("/x/test/client/capnotice-probe.mjs", "…past the mic/ear glyphs", "the page lost its graphics device: {}");
+check("G15 lostOptional: one OPTIONAL line run.ts reads, id = probe + row, one token", /^OPTIONAL capnotice-probe-past-the-mic-ear-glyphs: not checked, because the page lost/.test(opt), opt);
+
+// ---- wp5-verdict (folded from wp5-verdict) ----
+{
+  const R = [251, 16, 20], K = [12, 12, 13], SKY = [56, 128, 158];
+  check("WP5a control: a NON-fallback adapter with a black reference still fails", wp5Verdict({ fb: false, settled: true, centre: K, ref: { pts: [K, K, K], mean: K } }) === "fail");
+  check("WP5b control: a fallback adapter with a readable reference still runs the red assertion (black fails, red passes)",
+    wp5Verdict({ fb: true, settled: true, centre: K, ref: { pts: [SKY, SKY, SKY], mean: SKY } }) === "fail" && wp5Verdict({ fb: true, settled: true, centre: R, ref: { pts: [SKY, SKY, SKY], mean: SKY } }) === "pass");
+  check("WP5c a fallback adapter with a black reference is not observable (n/a), never a pass", wp5Verdict({ fb: true, settled: true, centre: R, ref: { pts: [K, K, K], mean: K } }) === "n/a");
+  check("WP5d an unsettled shot or reference is never n/a (a black frame may only be one not yet drawn) (#392)",
+    wp5Verdict({ fb: true, settled: false, centre: R, ref: { pts: [K, K, K], mean: K, settled: true } }) === "fail" && wp5Verdict({ fb: true, settled: true, centre: R, ref: { pts: [K, K, K], mean: K, settled: false } }) === "fail");
+}
+
+// ---- render-real-verdict (folded from render-real-verdict) ----
+{
+  const FLOOR = [205, 210, 214], K = [8, 8, 9], W = true;
+  check("RV1 With a working graphics device and a readable floor, a failing check fails and a holding check passes.",
+    pixelVerdict(false, { windows: W, gpuGone: false, fallback: false, ref: FLOOR }) === "fail" && pixelVerdict(true, { windows: W, gpuGone: false, fallback: false, ref: FLOOR }) === "pass");
+  check("RV2 A real graphics adapter that draws a black floor still fails the check.",
+    pixelVerdict(false, { windows: W, gpuGone: false, fallback: false, ref: K }) === "fail" && pixelVerdict(false, { windows: W, gpuGone: false, fallback: null, ref: K }) === "fail");
+  check("RV3 If a software adapter draws the floor normally, the check runs as usual.", pixelVerdict(false, { windows: W, gpuGone: false, fallback: true, ref: FLOOR }) === "fail");
+  check("RV4 A software adapter that draws an almost black floor counts as not observable, and never as a pass.",
+    pixelVerdict(true, { windows: W, gpuGone: false, fallback: true, ref: K }) === "n/a" && pixelVerdict(false, { windows: W, gpuGone: false, fallback: true, ref: K }) === "n/a");
+  check("RV5 A lost graphics device gives \"not observable\" for picture checks, and says why.", pixelVerdict(true, { windows: W, gpuGone: true, fallback: false, ref: FLOOR }) === "n/a"
+    && unseen({ windows: W, gpuGone: true, fallback: false, ref: null }) === "the page lost its graphics device");
+  check("RV6 A working graphics device without a picture still fails the check.", pixelVerdict(false, { windows: W, gpuGone: false, fallback: false, ref: null }) === "fail");
+  check("RV7 The shader counters give \"not observable\" after the device is lost, and are checked while it works.",
+    liveVerdict(true, true, W) === "n/a" && liveVerdict(false, false, W) === "fail" && liveVerdict(true, false, W) === "pass");
+  check("RV8 On Linux and macOS, losing the graphics device is a failure, never a skipped check.",
+    pixelVerdict(true, { windows: false, gpuGone: true, fallback: false, ref: FLOOR }) === "fail" && pixelVerdict(true, { windows: false, gpuGone: false, fallback: true, ref: K }) === "pass"
+    && liveVerdict(true, true, false) === "fail" && unseen({ windows: false, gpuGone: true, fallback: true, ref: K }) === null);
+}
 
 done();

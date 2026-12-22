@@ -13,12 +13,12 @@ export const EMOJI_ICON = {
   '👋': 'hand-waving',
   '🐞': 'bug',
   '🧱': 'hammer', '🧍': 'person-arms-spread', '🌿': 'plant', '☀': 'sun', '🔒': 'lock',
-  '✨': 'sparkle', '🌳': 'tree', '📜': 'scroll', '🧩': 'puzzle-piece', '🔊': 'speaker-high', '🎨': 'palette', '🖥': 'monitor', '🥽': 'virtual-reality', '🛡': 'shield',
+  '✨': 'sparkle', '📜': 'scroll', '🧩': 'puzzle-piece', '🔊': 'speaker-high', '🎨': 'palette', '🖥': 'monitor', '🥽': 'virtual-reality', '🛡': 'shield',
 };
 const PINS_LS = 'ew-dock-pins';
 const gateWas = new Map();
 export let pins = new Set();
-const DEFAULT_PINS = ['search', 'profile', 'world', 'chat', 'actions', 'debug', 'settings', 'edit'];
+const DEFAULT_PINS = ['profile', 'chat', 'world', 'actions', 'search', 'settings', 'edit'];
 export const ACTIONBAR_OLD_ID = 'emotes';
 export function carryRenamedPanel(from, to, ls = localStorage) {
   try {
@@ -63,7 +63,7 @@ export const iconOf = (e) => e.icon ?? ID_ICON[e.id] ?? EMOJI_ICON[(e.label ?? '
  *  order; action entries (the wrench) are not frames and stay out. */
 export function dockPins() {
   return dockEntries
-    .filter((e) => !e.action && (pins.has(e.id) || !!getFrame(e.id)?.visible))
+    .filter((e) => !e.action && (pins.has(e.id) || e.always || !!getFrame(e.id)?.visible))
     .map((e) => ({ id: e.id, icon: iconOf(e), open: !!getFrame(e.id)?.visible }));
 }
 
@@ -87,13 +87,23 @@ function addDockButton(entry) {
   b.dataset.toggles = id;
   if (id === SEARCH_ENTRY.id) b.dataset.lanternToggle = '';
   if (!entry.noAction) registerAction({
-    id: `panel:${id}`, title: PANEL_TITLE[id] ?? id, group: 'panels', icon, detail: 'open / close the panel',
+    id: `panel:${id}`, title: PANEL_TITLE[id] ?? DOCK_NAME[id]?.toLowerCase() ?? id, group: 'panels', icon, detail: 'open / close the panel',
     keywords: [id, 'panel', ...(PANEL_WORDS[id] ?? [])],
-    when: action && entry.gate ? entry.gate : undefined,
+    when: entry.when ?? (action && entry.gate ? entry.gate : undefined),
     run: () => b.onclick(),
   });
   if (entry.last) b.dataset.last = '1';
-  el.dock.insertBefore(b, (!entry.last && el.dock.querySelector('button[data-last]')) || el.dock.querySelector('.dock-grip'));
+  if (entry.order != null) b.dataset.order = String(entry.order);
+  const before = (() => {
+    if (entry.last) return el.dock.querySelector('.dock-grip');
+    if (entry.order != null) {
+      for (const existing of el.dock.querySelectorAll('button[data-order]')) {
+        if (Number(existing.dataset.order) > entry.order) return existing;
+      }
+    }
+    return el.dock.querySelector('button[data-last]') || el.dock.querySelector('.dock-grip');
+  })();
+  el.dock.insertBefore(b, before);
   return b;
 }
 
@@ -106,7 +116,7 @@ function initPanels() {
 export const SEARCH_ENTRY = { id: 'search', icon: 'magnifying-glass', label: 'Search & commands', noAction: true,
   action: () => (isLanternOpen() ? closeLantern() : openLantern()), active: () => isLanternOpen() };
 bus.on('lantern', () => paintDock());
-const DOCK_NAME = { search: 'Search & commands', edit: 'Builder mode', moderation: 'Moderation', 'world-settings': 'World settings' };
+export const DOCK_NAME = { search: 'Search & commands', edit: 'Builder mode', 'world-settings': 'Manage world' };
 function dockTitle(entry, suffix = '') {
   const name = DOCK_NAME[entry.id] ?? (entry.id.charAt(0).toUpperCase() + entry.id.slice(1));
   const key = entry.id === 'search' ? CHORD : getAction(`panel:${entry.id}`)?.key;
@@ -117,10 +127,10 @@ export function initDock(entries) {
   const seen = new Set();
   dockEntries = [...lead, ...entries, ...dockEntries].filter((e) => !seen.has(e.id) && seen.add(e.id));
   if (!seen.has(SEARCH_ENTRY.id)) {
-    const at = dockEntries.findIndex((e) => e.id === 'debug'), after = dockEntries.findIndex((e) => e.id === 'actions');
+    const at = dockEntries.findIndex((e) => e.id === 'settings'), after = dockEntries.findIndex((e) => e.id === 'actions');
     dockEntries.splice(at >= 0 ? at : after >= 0 ? after + 1 : dockEntries.length, 0, SEARCH_ENTRY);
   }
-  dockEntries.sort((a, b) => (a.last ? 1 : 0) - (b.last ? 1 : 0));
+  dockEntries.sort((a, b) => ((a.last ? 100 : a.order ?? 0) - (b.last ? 100 : b.order ?? 0)));
   el.dock.innerHTML = '';
   el.dock.appendChild(el.hud);
   for (const entry of dockEntries) addDockButton(entry);
@@ -169,11 +179,16 @@ export function ensureDockEntry(entry) {
 }
 let menuHooks = { init() {}, paint() {} };
 export function bindMenu(hooks) { menuHooks = hooks; }
-/** Add (on) or remove (off) a dock entry after boot: the Moderation entry follows your switches (your-rights). */
+/** Add (on) or remove (off) a dock entry after boot: Debug and Manage world follow your switches (your-rights). */
 export function setDockEntry(entry, on) {
   const has = dockEntries.some((e) => e.id === entry.id);
   if (on && entry.pinOnce) { try { const k = `ew-dock-${entry.id}-seen`; if (!localStorage.getItem(k)) { localStorage.setItem(k, '1'); pins.add(entry.id); savePins(); } } catch {} }
-  if (on && !has) { const at = dockEntries.findIndex((e) => e.last); dockEntries.splice(at < 0 ? dockEntries.length : at, 0, entry); if (el?.dock) { addDockButton(entry); paintDock(); } }
+  if (on && !has) {
+    const ord = entry.order ?? 0;
+    const at = dockEntries.findIndex((e) => e.last || (entry.order != null && e.order != null && e.order > ord));
+    dockEntries.splice(at < 0 ? dockEntries.length : at, 0, entry);
+    if (el?.dock) { addDockButton(entry); paintDock(); }
+  }
   else if (!on && has) { dockEntries = dockEntries.filter((e) => e.id !== entry.id); el?.dock?.querySelector(`button[data-toggles="${entry.id}"]`)?.remove(); getFrame(entry.id)?.hide?.(); paintDock(); }
 }
 
@@ -189,7 +204,7 @@ export function dockEdgeFitsLeft() {
 }
 function loadDockEdge() {
   try { const p = JSON.parse(localStorage.getItem(DOCKPOS_LS) || 'null'); if (p?.edge) return p; } catch {}
-  return dockEdgeFitsLeft() ? { edge: 'left', along: 10 } : { edge: 'top', along: 10 };
+  return dockEdgeFitsLeft() ? { edge: 'left', along: 0 } : { edge: 'top', along: 0 };
 }
 function applyDockEdge({ edge, along }) {
   el.dock.dataset.edge = edge;
@@ -198,9 +213,10 @@ function applyDockEdge({ edge, along }) {
   d.classList.toggle('horizontal', horiz);
   d.style.left = d.style.right = d.style.top = d.style.bottom = 'auto';
   const r = d.getBoundingClientRect();
-  const max = horiz ? innerWidth - r.width - 4 : innerHeight - r.height - 4;
+  const max = Math.max(0, horiz ? innerWidth - r.width : innerHeight - r.height);
   // whole pixels: a fractional offset on a blur layer rasterizes every glyph soft
-  const a = Math.round(Math.max(4, Math.min(max, along)));
+  const a = Math.round(Math.max(0, Math.min(max, along)));
+  d.dataset.corner = a === 0 ? '1' : '0';
   if (edge === 'left') { d.style.left = '0'; d.style.top = `${a}px`; }
   if (edge === 'right') { d.style.right = '0'; d.style.top = `${a}px`; }
   if (edge === 'top') { d.style.top = '0'; d.style.left = `${a}px`; }

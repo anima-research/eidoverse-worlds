@@ -4,20 +4,24 @@ import path from "node:path";
 import { WORLDS_DIR, STATE_CACHE_EVERY, SIM_CHECKPOINT_EVERY, RATE_POLICY, FORK_MAX_BYTES } from "./config.ts";
 import { directoryFor } from "./directory.ts";
 import { mkdirDurable, replaceDurable, syncDir, syncFile, syncTree } from "./durable.ts";
-import { WORK_BUDGET, forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, actIndexOf, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives } from "../shared/protocol/authority.js";
+import { DEFAULT_SPACE_M, spaceOf } from "../shared/protocol/consent.js";
+import { WORK_BUDGET, forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, actIndexOf, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives, inboxSeen } from "../shared/protocol/authority.js";
 import { authorityTime, METER_SCALE } from "./readmeter.ts";
 import { txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
+import { LIMITS as SCRIPT_LIMITS } from "../shared/protocol/scriptrules.js";
+import { DISK } from "../shared/protocol/authority/ctx.js";
 import { clientSnapshotOf, spokenOf } from "../shared/protocol/replica.js";
+import { redactedBodies } from "../shared/protocol/fold.js";
 import { viewState, idOut } from "../shared/protocol/view.js";
 import { holdWire } from "../shared/grab.js";
 import { hear } from "../shared/chatwindow.js";
-import { openLive, isWorldDir, isSwapUnfinished } from "./livehost.ts";
+import { openLive, isWorldDir, isSwapUnfinished, worldDirConflict } from "./livehost.ts";
 import { dropCache } from "./statecache.ts";
 import { ENGINE_CATALOGUE, warm, modelsIn } from "./modelcatalogue.ts";
 
 type Any = any;
 /** One chat line as this server's readers hold it (the chat window, history pages, the attest lookup): a say entry
- *  numbered seq × 1000, its actor a display name. */
+ *  numbered by its log seq, its actor a display name. */
 export type ChatLine = { seq: number; ts: number; actor: string; verb: "say"; args: { text: string; to?: string; spoken?: boolean; utt?: number; t0?: number } };
 export type WorldView = { entities: Record<string, Any>; terrain: Any; terrainFeatures: Record<string, Any>; terrainTiles: Record<string, number[]>; grass: Any; sky: Any; assets: Any[]; recentChat: Any[]; chatTotal: number; roles: Record<string, Any>; bans: Record<string, Any> };
 
@@ -33,7 +37,10 @@ export function isWorldSaved(name: string): boolean { const d = path.join(WORLDS
 
 export type LogHost = {
   broadcast(msg: unknown): void;
+  /** Per-client gated log broadcast (#67): filters says through SpeechGate and carries `after` + `speech` per listener. */
+  broadcastEntries?(from: number, entries: Any[], names: Record<string, string> | null): void;
   rightsChanged(): void;
+  speechChanged?(): void;
   debug(kind: string, detail: Record<string, unknown>): void;
   /** who is here (embodied, not spectating): their identity and last known position. Scripts' timers sleep when this
    *  is empty (an `always` timer excepted), and world.near(r) reads it */
@@ -43,6 +50,16 @@ export type LogHost = {
   /** speech is arrival-only: the seq at or below which this identity may not read a say back (null = an admin:
    *  no floor). The World answers from its connections (world.ts sayFloor); the authority's history reads it. */
   sayFloor?(actor: string): number | null;
+  /** proximity & audio-volume speech gate (#67): whether `actor` could hear `seq` live */
+  sayAudible?(actor: string | null, seq: number): boolean;
+  /** proximity & audio-volume script gate (#67): whether a script on `scriptEntityId` may hear a say by `speakerActor` */
+  scriptHearsSay?(st: Any, scriptEntityId: string, sponsorActor: string | null, speakerActor: string): boolean;
+  /** proximity & audio-volume privacy check (#67): whether `speakerActor` is inside an inOut===0 booth */
+  sayIsPrivate?(speakerActor: string): boolean;
+  /** body-advertised contact points for `actor` (#14), read from their body asset */
+  bodyProfileOf?(actor: string): { contacts: Record<string, Any> | null; bounds: Any; pose: Any } | null;
+  /** target-authored clear of active incoming reaches (#183): installs per-leg relay barriers and returns cleared receipts */
+  clearIncomingReaches?(target: string, from: string | null, limb: string | null): { from: string; name: string; target: string; limb: string; point: string | null; state: "released" }[];
   /** after a request: every standing pose that carries a reach is held to the tables as they are now, so a hand a consent
    *  no longer allows leaves at once */
   regateReaches?(): void;
@@ -86,8 +103,13 @@ export class WorldLog {
     this.name = name;
     this.dir = path.join(WORLDS_DIR, name);
     this.posesPath = path.join(this.dir, "poses.json");
-    this.live = openLive(this.dir, name, { catalogue: ENGINE_CATALOGUE, rate: RATE_POLICY, workClockMs: WORK_BUDGET.ms * METER_SCALE, present: () => this.host?.present?.() ?? [],
+    this.live = openLive(this.dir, name, { catalogue: ENGINE_CATALOGUE, rate: RATE_POLICY, workClockMs: WORK_BUDGET.ms * METER_SCALE, scriptWallMs: SCRIPT_LIMITS.wallMs * METER_SCALE, present: () => this.host?.present?.() ?? [],
       sayFloor: (a: string) => (this.host?.sayFloor ? this.host.sayFloor(a) : Infinity),
+      sayAudible: (a: string, seq: number) => (this.host?.sayAudible ? this.host.sayAudible(a, seq) : true),
+      scriptHearsSay: (st: Any, sid: string, sp: string | null, actor: string) => (this.host?.scriptHearsSay ? this.host.scriptHearsSay(st, sid, sp, actor) : true),
+      sayIsPrivate: (actor: string) => (this.host?.sayIsPrivate ? this.host.sayIsPrivate(actor) : false),
+      bodyProfileOf: (actor: string) => (this.host?.bodyProfileOf ? this.host.bodyProfileOf(actor) : null),
+      clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.host?.clearIncomingReaches?.(target, from, limb) ?? null,
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });
     for (const a of this.live.actors()) this.actors.add(a);
@@ -116,7 +138,7 @@ export class WorldLog {
   }
   private sayLine(e: Any): ChatLine {
     const who = (x: string) => directoryFor(WORLDS_DIR).nameOf(x) ?? idOut(x);
-    return { seq: e.seq * 1000, ts: e.ts, actor: who(String(e.actor)), verb: "say", args: { text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: who(String(e.body.to)) } : {}), ...spokenOf(e.body) } } as ChatLine;
+    return { seq: e.seq, ts: e.ts, actor: who(String(e.actor)), verb: "say", args: { text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: who(String(e.body.to)) } : {}), ...spokenOf(e.body) } } as ChatLine;
   }
   private hearSay(e: Any) {
     const line = this.sayLine(e);
@@ -132,8 +154,8 @@ export class WorldLog {
   }
   /** the position of the last entry (a `seq`; the chain hash is `headAt`) */
   get seq(): number { return this.live.entries.length - 1; }
-  /** The last chat number this world could have issued (seq × 1000 + 999): legs opened after it number above it. */
-  get snapSeq(): number { return this.seq * 1000 + 999; }
+  /** The last log seq this world has issued: entries appended after it number above it. */
+  get snapSeq(): number { return this.seq; }
 
   /** One request, as `actor` (an identity the caller has already encoded). Warms any model it names first, so
    *  the authority can measure it; the authority call itself is synchronous.
@@ -158,7 +180,7 @@ export class WorldLog {
     this.stats.requests++;
     const live = this.live;
     const from = live.entries.length; const held = this.holdsKey(); const wedgedBefore = wedgedOf(live);
-    const t0 = performance.now(); let r: Any = null; let threw: unknown = null;
+    const t0 = performance.now(), disk0 = DISK.ms; let r: Any = null; let threw: unknown = null;
     try { r = authorityRequest(live, actor, verb, args); }
     catch (err) { threw = err ?? new Error("the authority threw"); }
     finally { this.publish(from, held); }
@@ -168,7 +190,8 @@ export class WorldLog {
       if (o.outcome === "ambiguous") this.host?.debug("ambiguous", { verb: verb.slice(0, 32), from: o.from, wedged: !!o.wedged, line: `a ${verb.slice(0, 32)} ended ambiguous at seq ${o.from}${o.wedged ? ": storage failed mid-write; writes are refused until the world is reopened" : ""}` });
       r = txnRefusal(o);
     } else if (r && typeof r === "object") { r.txn = o.outcome; }
-    if (r && typeof r === "object") authorityTime.set(r, performance.now() - t0);
+    // the authority's own time, less what its durable writes waited on the disk (offClock): the busy meter bills work, not fsync
+    if (r && typeof r === "object") authorityTime.set(r, Math.max(0, performance.now() - t0 - (DISK.ms - disk0)));
     return r;
   }
   private publish(from: number, held: string) {
@@ -193,19 +216,24 @@ export class WorldLog {
     if (r && typeof r === "object") r.txn = o.outcome;
     return r;
   }
+  /** Wearer-owned personal-space margin in world metres (0 = off, default DEFAULT_SPACE_M). Private to `to`. */
+  consentSpaceOf(to: string): number {
+    if (this.retired) return DEFAULT_SPACE_M;
+    return spaceOf(this.live.presence, to);
+  }
   /** The relay's per-packet question for a reach descriptor aimed at another body (authority.js reachAdmits): presence only,
    *  never a request (nothing appended). A refusal it noted goes straight to the reacher's socket. */
   reachAdmits(from: string, to: string, cls: string, extra: { point?: string | null; limb?: string; quiet?: boolean } = {}) {
     if (this.retired) return { ok: false, code: "reset", reason: "this world was reset", noted: false };
     const r = reachAdmits(this.live, from, to, cls, extra);
-    if (r.noted || r.told) this.forwardInbox();
+    if (r.noted) this.forwardInbox();
     return r;
   }
-  /** The relay refused a presence act on `to`'s body (server/messages.ts bodyRefusal): `to` is told, once per asker per
-   *  TRIED_NOTE_MS (authority.js noteRefused). Presence only. */
+  /** The relay refused a presence act on `to`'s body (server/messages.ts bodyRefusal): recorded for `to` to read and counted
+   *  toward the cool-down, never said to them (authority.js noteRefused). Presence only. */
   noteRefused(from: string, to: string, cls: string) {
     if (this.retired) return false;
-    const said = noteRefused(this.live, from, to, cls); if (said) this.forwardInbox(); return said;
+    return noteRefused(this.live, from, to, cls);
   }
   /** …and after the packet: which bodies a relayed limb of `from`'s rests on. A yes whose hand is no longer on its body ends
    *  (authority.js reachLetGo). Presence only. */
@@ -218,7 +246,7 @@ export class WorldLog {
     const box = this.live.presence?.inbox as Record<string, { n?: number }[]> | undefined; if (!box || !this.host?.toActor) return;
     for (const [who, msgs] of Object.entries(box)) {
       const sent = this.inboxSent.get(who) ?? 0; const fresh = msgs.filter((m) => (m?.n ?? 0) > sent); if (!fresh.length) continue;
-      if (this.host.toActor(who, { type: "body-inbox", world: this.name, messages: fresh })) this.inboxSent.set(who, fresh[fresh.length - 1].n ?? sent);
+      if (this.host.toActor(who, { type: "body-inbox", world: this.name, messages: inboxSeen(this.live, who, fresh) })) this.inboxSent.set(who, fresh[fresh.length - 1].n ?? sent);
     }
     for (const who of this.inboxSent.keys()) if (!box[who]) this.inboxSent.delete(who);
   }
@@ -267,7 +295,7 @@ export class WorldLog {
     const from = this.live.entries.length;
     try { presenceEvent(this.live, kind, who); } finally { if (this.live.entries.length > from) this.afterWrite(from); }
   }
-  scriptsView(id?: string, floor: number | null = null) { return scriptsView(this.live, id, floor); }
+  scriptsView(id?: string, floor: number | null = null, actor: string | null = null) { return scriptsView(this.live, id, floor, actor); }
 
   private stale = false;
   private afterWrite(from: number) {
@@ -278,12 +306,19 @@ export class WorldLog {
     const named = new Set<string>(newActors);
     for (const e of fresh) { if (e?.kind !== "change") continue; let ops: Any[] = []; try { ops = opsOf(e); } catch { }
       for (const o of ops) if (o?.id === "@world" && String(o.comp ?? "").startsWith("roles:")) named.add(String(o.comp).slice(6)); }
-    const msg = { type: "log", world: this.name, from, entries: fresh.map(wireEntry), ...(named.size ? { names: this.names(named) } : {}) };
-    this.host?.broadcast(msg);
+    const namesMap = named.size ? this.names(named) : null;
+    if (this.host?.broadcastEntries) {
+      this.host.broadcastEntries(from, fresh, namesMap);
+    } else {
+      const msg = { type: "log", world: this.name, from, entries: fresh.map(wireEntry), ...(namesMap ? { names: namesMap } : {}) };
+      this.host?.broadcast(msg);
+    }
     for (const e of fresh) if (e?.kind === "say") this.hearSay(e);
     this.stale = true;
     const roles = (e: Any) => { try { return e?.kind === "change" && opsOf(e).some((o: Any) => o.id === "@world" && (String(o.comp ?? "").startsWith("roles:") || ["role-defs", "default-role", "access"].includes(o.comp))); } catch { return false; } };
     if (fresh.some(roles)) this.host?.rightsChanged();
+    const speech = (e: Any) => { try { return e?.kind === "change" && opsOf(e).some((o: Any) => (o.id === "@world" && o.comp === "speech") || o.comp === "audio-volume" || o.comp === "zone" || o.comp === "disabled" || o.comp === "transform" || o.comp === "parent" || (o.op === "delete" && o.comp === undefined)); } catch { return false; } };
+    if (fresh.some(speech)) this.host?.speechChanged?.();
   }
   private record(e: ChatLine) {
     this.hist.push(e); if (this.hist.length > 512) this.hist.splice(0, this.hist.length - 512);
@@ -294,15 +329,25 @@ export class WorldLog {
    *  speech is arrival-only, so a say at or below this log seq isn't read back (null = an admin: every say). `floored` is true
    *  when this reader can't read speech from before they arrived. It is the same on every page, so it says nothing about what
    *  was said before then. */
-  readHistory({ before = Infinity, after = -Infinity, limit = 50, verbs = null as Set<string> | null, floor = Infinity as number | null }) {
+  readHistory({ before = Infinity, after = -Infinity, limit = 50, verbs = null as Set<string> | null, floor = Infinity as number | null, actor = null as string | null }) {
     if (verbs && !verbs.has("say")) return { entries: [], oldestSeq: null, hasMore: false, floored: floor !== null };
     const out: ChatLine[] = []; let more = false; const E = this.live.entries, S: number[] = this.live.saySeqs();
     for (let k = S.length - 1; k >= 0; k--) { const e = E[S[k]]; if (!e || e.kind !== "say" || e.body?.commitment !== undefined) continue;
       if (floor !== null && !(e.seq > floor)) break;
-      const seq = e.seq * 1000; if (seq >= before) continue; if (seq <= after) break;
+      if (floor !== null && this.host?.sayAudible && !this.host.sayAudible(actor, e.seq)) continue;
+      const seq = e.seq; if (seq >= before) continue; if (seq <= after) break;
       if (out.length === limit) { more = true; break; } out.push(this.sayLine(e)); }
     out.reverse();
     return { entries: out, oldestSeq: out.length ? out[0].seq : null, hasMore: more, floored: floor !== null };
+  }
+  /** How many says a reader with this arrival floor can read back: `readHistory`'s rule, counted. */
+  readableSays(floor: number, actor: string | null = null): number {
+    let n = 0; const E = this.live.entries, S: number[] = this.live.saySeqs();
+    for (let k = S.length - 1; k >= 0; k--) { const e = E[S[k]]; if (!e || e.kind !== "say" || e.body?.commitment !== undefined) continue;
+      if (!(e.seq > floor)) break;
+      if (this.host?.sayAudible && !this.host.sayAudible(actor, e.seq)) continue;
+      n++; }
+    return n;
   }
   private freshen() {
     this.stale = false;
@@ -352,16 +397,34 @@ export class WorldLog {
     this.poses[id] = settle(pose);
     try { replaceDurable(this.posesPath, JSON.stringify(this.poses)); } catch (err) { console.error(`[world:${this.name}] poses`, err); }
   }
+  /** Log seqs of every say whose body has been redacted in this world log (#546).
+   *  Carries only integer sequence numbers (never redacted content) so operator-side caches scrub redacted lines. */
+  redactedSaySeqs(): number[] {
+    const entries = this.live?.entries;
+    if (!Array.isArray(entries) || !entries.length) return [];
+    const bodies = redactedBodies(entries);
+    if (!bodies.size) return [];
+    const out: number[] = [];
+    for (const s of bodies) {
+      if (entries[s]?.kind === "say") out.push(s);
+    }
+    return out;
+  }
+
   info() { return { name: this.name, verbs: "send {type: 'request', id, verb, args}; reply {type: 'reply', id, …}" }; }
 }
 
 import { opsOf } from "../shared/protocol/fold.js";
 import { isOwner } from "../shared/protocol/roles.js";
-import { envNumber, WORLD_NAME_RE } from "./limits.ts";
+import { envNumber } from "./limits.ts";
+import { WORLD_CREATE_RE, FOUND_NAME_RE, foldWorldName } from "../shared/worldname.js";
 import { KNOWN_FEATURES, featureDecision } from "../shared/protocol/features.js";
 
 /** Found a new world in `dir` (which must not hold a world): genesis + the founding act, through the authority. */
 export function foundWorld(dir: string, name: string, owner: string, title?: string, now?: () => number, args: Record<string, unknown> = {}) {
+  if (!WORLD_CREATE_RE.test(name)) throw new Error(`"${name}" can't be a new world name: 1 to 64 lowercase letters, digits, - or _, starting with a letter or digit`);
+  const conflict = worldDirConflict(path.dirname(dir), name);
+  if (conflict && conflict !== name) throw new Error(`"${name}" exists under another spelling of its case ("${conflict}"): a world is one name`);
   if (fs.existsSync(path.join(dir, "world.jsonl")) || fs.existsSync(path.join(dir, "log.jsonl"))) throw new Error(`${dir} already holds a world`);
   mkdirDurable(dir);   // the world's directory is named in its parent, which a crash can lose like the log's first line
   const w = openLive(dir, name, { now });
@@ -372,7 +435,6 @@ export function foundWorld(dir: string, name: string, owner: string, title?: str
   return { worldId: w.worldId, owner: id, account: acct, entries: w.entries.length };
 }
 
-const FOUND_NAME = /^[a-z0-9][a-z0-9-]{2,31}$/;
 const foundersPath = () => path.join(WORLDS_DIR, ".founders.json");
 /** The ledger; {} only when there is none yet. An unreadable one throws, so a founding never replaces it. */
 export function foundersLedger(): Record<string, { account: string; actor: string; ts: number }> {
@@ -381,14 +443,14 @@ export function foundersLedger(): Record<string, { account: string; actor: strin
 }
 /** Why `name` can't be founded (a sentence for the person), or null when it can. */
 export function foundRefusal(name: string, exists: (n: string) => boolean): string | null {
-  if (!FOUND_NAME.test(name)) return `"${name.slice(0, 40)}" can't be a world's name: 3 to 32 lowercase letters, digits and '-', starting with a letter or digit`;
+  if (!FOUND_NAME_RE.test(name)) return `"${name.slice(0, 40)}" can't be a world's name: 3 to 32 lowercase letters, digits and '-', starting with a letter or digit`;
   if (exists(name)) return `"${name}" isn't available — pick another name`;
   return null;
 }
 /** Found `name` for `actor` (its owner), recording it in the ledger. Built aside, renamed into place: nothing half-made. */
-export function foundOwnedWorld(name: string, actor: string, account: string, title?: string, exists: (n: string) => boolean = (n) => fs.existsSync(path.join(WORLDS_DIR, n)), now = Date.now()):
+export function foundOwnedWorld(name: string, actor: string, account: string, title?: string, exists: (n: string) => boolean = (n) => worldDirConflict(WORLDS_DIR, n) !== null, now = Date.now()):
   { ok: true; worldId: string } | { ok: false; err: string } {
-  const why = foundRefusal(name, exists); if (why) return { ok: false, err: why };
+  const why = foundRefusal(name, (n) => exists(n) || worldDirConflict(WORLDS_DIR, n) !== null); if (why) return { ok: false, err: why };
   let L: ReturnType<typeof foundersLedger>;
   try { L = foundersLedger(); } catch (e: Any) {
     console.error(`[found] ${foundersPath()} can't be read (${e?.message ?? e}): no world is founded until it's repaired`);
@@ -402,7 +464,7 @@ export function foundOwnedWorld(name: string, actor: string, account: string, ti
     const w = openLive(tmp, name, { catalogue: ENGINE_CATALOGUE });
     const r = authorityRequest(w, actor, "create-world", { title: String(title || name).slice(0, 80) });
     if (!r.ok) throw new Error(`the authority refused the founding: ${r.refused?.reason}`);
-    if (fs.existsSync(dest)) throw new Error(`"${name}" isn't available — pick another name`);
+    if (fs.existsSync(dest) || worldDirConflict(WORLDS_DIR, name) !== null) throw new Error(`"${name}" isn't available — pick another name`);
     replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;
     fs.renameSync(tmp, dest); renamed = true;
     try { syncDir(WORLDS_DIR); } catch (e) { console.warn(`[world] "${name}" founded, but ${WORLDS_DIR} wasn't synced (its name may not survive a crash just now): ${e}`); }
@@ -470,10 +532,10 @@ const forkersCopying = new Set<string>();
  *  `stillMay`: the caller's own re-check, asked just before the rename (the world-fork handler's: the world wasn't reset, and
  *  the forker still owns it and isn't banned from it or from the server); "reset" or "denied" refuses the fork. */
 export async function forkWorld(src: WorldLog, to: string, forker: string, opts: { stillMay?: () => "reset" | "denied" | null } = {}): Promise<{ ok: true; worldId: string; things: number; acts: number; importedRoles: number } | { ok: false; err: string }> {
-  if (!WORLD_NAME_RE.test(to)) return { ok: false, err: `bad world name "${to}" — letters, digits, - and _ only` };
-  if (to === src.name) return { ok: false, err: "a world can't be copied onto itself" };
+  if (!WORLD_CREATE_RE.test(to)) return { ok: false, err: `bad world name "${to}" — 1 to 64 lowercase letters, digits, - and _ only, starting with a letter or digit` };
+  if (foldWorldName(to) === foldWorldName(src.name)) return { ok: false, err: "a world can't be copied onto itself" };
   const dest = path.join(WORLDS_DIR, to);
-  if (fs.existsSync(dest)) return { ok: false, err: `"${to}" isn't available — pick another name` };
+  if (fs.existsSync(dest) || worldDirConflict(WORLDS_DIR, to) !== null) return { ok: false, err: `"${to}" isn't available — pick another name` };
   if (forkersCopying.has(forker)) return { ok: false, err: "you already have a world fork in progress. Wait for it to finish, then try again" };
   const tmp = path.join(WORLDS_DIR, `.forking-${to}-${crypto.randomBytes(4).toString("hex")}`);
   forkersCopying.add(forker);
@@ -500,7 +562,7 @@ export async function forkWorld(src: WorldLog, to: string, forker: string, opts:
     if (gone === "reset") throw new Error("fork cancelled: this world was reset while it was being copied, so no fork was created");
     if (gone === "denied" || !isOwner(roleIn(src.live.state(), forker, { anon: directoryFor(WORLDS_DIR).entry(forker)?.kind === "anon" })) || isBanned(src.live, forker))
       throw new Error("fork cancelled: you are no longer allowed to fork this world, so no fork was created");
-    if (fs.existsSync(dest)) throw new Error(`fork cancelled: the name "${to}" was taken while this world was being copied, so no fork was created. Pick another name`);
+    if (fs.existsSync(dest) || worldDirConflict(WORLDS_DIR, to) !== null) throw new Error(`fork cancelled: the name "${to}" was taken while this world was being copied, so no fork was created. Pick another name`);
     fs.renameSync(tmp, dest); syncDir(WORLDS_DIR);
     const dir = directoryFor(WORLDS_DIR);
     const importedRoles = Object.keys(st.entities["@world"]?.c ?? {}).filter((k) => k.startsWith("roles:") && !skip(k) && dir.entry(k.slice(6))?.kind === "imported").length;
@@ -537,6 +599,10 @@ export function resetWorld(log: WorldLog): string {
     const keep: [string, Any][] = Object.entries<Any>(wc).filter(([k, v]) => (k === "access" || k === "default-role" || k === "role-defs"
       || (k.startsWith("roles:") && !isOwner(v))) && !(Number.isSafeInteger(v?.until) && v.until <= now));
     keep.sort(([a], [b]) => (a === "role-defs" ? -1 : b === "role-defs" ? 1 : 0));
+    if (!Object.hasOwn(wc, "role-defs")) {
+      const rd = authorityRequest(w, owners[0], "delete", { id: "@world", component: "role-defs" });
+      if (!rd.ok) throw new Error(`clearing starter role-defs through the reset refused: ${rd.refused?.reason}`);
+    }
     for (const [k, v] of keep) { const r = authorityRequest(w, owners[0], "set", { id: "@world", component: k, value: v });
       if (!r.ok) throw new Error(`keeping ${k} through the reset refused: ${r.refused?.reason}`); }
   } catch (e) { fs.rmSync(fresh, { recursive: true, force: true }); throw e; }

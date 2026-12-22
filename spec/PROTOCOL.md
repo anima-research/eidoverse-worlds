@@ -109,12 +109,13 @@ diagnostics, never in the world. Why each word: `docs/decisions/LOG-VOCABULARY.m
 
 - **`genesis`** — entry 0, and only entry 0 (§13).
 - **`change`** — the fold's only input (§3).
-- **`request`** — a request as the authority admitted or refused it. An
-  admitted one carries `body {args, salt}`; a refused one keeps only its verb
-  (the entry's own `verb`), the names of the arguments it sent (`argNames`),
-  and its refusal code (§7): never a value. Requests are history: the fold
+- **`request`** — a request as the authority admitted it, carrying `body {args, salt}` (a refused one is never
+  appended, §7). Requests are history: the fold
   never reads them. A change entry's `cause` is usually the request that
-  asked for it.
+  asked for it. Logs written before 2026-12-16 may hold a request whose body is `{argNames, refused: {code}}`: a
+  refusal the authority recorded then. It changed nothing and nothing names it as a cause; a writer never produces one,
+  a reader folds past it, and history doesn't list it. Its body holds no values, so there is nothing to redact; a
+  purged one is a bare `{commitment}` and reads as a request, as it did before. The names `argNames` and `refused` are reserved in a request body.
 - **`physics`** — a physics event (a launch, a lift, a catch, the engine's
   digest or checkpoint); read only by readers that carry the world's engine
   (`PHYSICS.md`).
@@ -277,7 +278,12 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   exit?, leaveBy?, who?}` (what a person's body does at that socket, on the same entity; `anim`, like
   `grabbable.anim`, is an open name of a pose (one frame, only the bones it names) or a clip (more than one key):
   a name the body doesn't know plays its default, never a refusal; the old `sockets` map is no name here: only the
-  v1 translator knows it, and lifts it into socket children with their stations and a socket's old `body` block into its station),
+  v1 translator knows it, and lifts it into socket children with their stations and a socket's old `body` block into its station); a socket takes a thing when its `accepts` and the thing's `grabbable.fits` share a keyword, it holds nothing and no one, and it isn't
+  locked: a let-go snaps into the nearest such socket within its `radius`, and `put {id, to, socket?}` aims at one socket of `to`
+  (by name; absent, the free one nearest the hand) within the hand's reach instead, refused `not-found`, `disabled`,
+  `doesnt-fit`, `occupied`, `locked` or `out-of-reach` by the first check it fails, never set down elsewhere; a thing that goes home
+  when let go (`grabbable.release: "return"`) is refused `doesnt-apply`, as a let-go never snaps it; one with `returnAfter` snaps in either
+  way and goes home when left alone that long, which the reply says),
   `params`, `reactions`, `lock`, `hidden`, `disabled`, `clickthrough`,
   `collider {shape, enabled?, blocks?, layer?, mask?}` (mesh, box or sphere; absent, its size decides), `places` (named places to walk to, in the
   thing's own frame; on `@world`, world coordinates),
@@ -470,18 +476,18 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   during the alpha, by design: the kernel is the part that is hardest to
   change, not a part that cannot. Like trial they may still change during the
   alpha, but never by an acknowledgement alone. Their shapes are pinned in `spec/kernel-pin.json`
-  (shared/protocol/kernelspec.js), and the gate's core lane
+  (shared/protocol/kernelspec.js), and the test gate's core lane
   (test/protocol/kernel-check.ts) is red the moment the code's kernel differs
   from the pin. A re-pin is refused unless the **same change** carries (a) a
   translator change (translate-v1's name moved, or a new translate step), (b) a
   `REGISTRY-CHANGELOG.md` line prefixed `kernel:`, and (c) vectors under
   `spec/kernel-vectors/` that the old reader (snapshotted from git at re-pin
   time) refuses and the new reader folds clean; the pin records the three and
-  the gate verifies them at every run, so none can be dropped afterwards. The
+  the test gate verifies them at every run, so none can be dropped afterwards. The
   kernel the first deploy ships was pinned once, by the first-deploy ceremony
   (`--pin --first-deploy`): no older reader was deployed, so its vectors are
   synthetic fixtures (`spec/kernel-vectors/first-deploy/`, each a hand-written
-  log and the verdict this reader gives it), and the gate is red if the pin or
+  log and the verdict this reader gives it), and the test gate is red if the pin or
   its fixtures are missing or altered. One exception, named: a **scope extension** — a registered name entering the
   kernel with exactly the shape `spec/registry-pin.json` already pinned for it
   — changes what no stored
@@ -491,12 +497,12 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
 - **A load never writes to a stored value.** A world founded today is written in today's spelling from its first
   entry, so nothing repairs it. One write does happen when a server OPENS a world, and it is not a shape rewrite:
   holds left from before a restart are set down (`return-held`, the system's request; `settleOrphans`), the same
-  request a leave writes. A v1 world comes forward through the translator (`translate-v1@54`, §14), which writes today's spelling
+  request a leave writes. A v1 world comes forward through the translator (`translate-v1@55`, §14), which writes today's spelling
   (the shape audit's rules, `tools/import-v1/shapes.js`) and lifts v1's `sockets` maps into socket
-  children with its own `lift-sockets {id, made, moved}` requests. The door takes a write in a spelling renamed
+  children with its own `lift-sockets {id, made, moved}` requests. The door refuses a write in a spelling renamed
   before release (`grabbable.pose`/`station.pose` → `anim`, a grip's `fingers` → `grasp`, a motion's old type
-  word → `oscillate`, a picture's or sound's `alt`/`look` → `description`: shared/protocol/names.js `renameFields`) and stores
-  it in the new.
+  word → `oscillate`, a picture's or sound's `alt`/`look` → `description`): it takes one spelling, and the
+  translator's `renameFields` (tools/import-v1/shapes.js) writes the new one.
 - **Every defaulted parameter is written down.** The authority writes a
   component's defaults into the stored value when it is created or set, so a
   reader never supplies a default the log doesn't hold, and a later change to
@@ -601,22 +607,64 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   address (`sha256:<64 hex>`; an `eido:sha256/<64 hex>` spelling stored
   before 10-17 is read as the same bytes), whose
   emitters are modules (spawn, shape, velocity, forces, rotation, size,
-  colour, render) and whose `params` are the knobs an instance may set. A
+  colour, collision, sub, render) and whose `params` are the knobs an
+  instance may set. An emitter's `space` is `local` (it rides its thing)
+  or `world` (a particle stays where it was born, and `velocity.inherit`
+  takes the emitter's own motion). It is born on Godot's cycle (`amount`
+  every `lifetime`), or at `spawn.rate` a second and in `spawn.bursts`,
+  where `amount` is only the pool's cap (`oneShot`, `explosiveness` and
+  `randomness` shape a cycle, so they are refused beside either).
+  `velocity.radial` is a launch impulse at birth, out from the emitter's
+  origin; for an emitted or sub-emitted burst it is out from the burst's
+  point. `collision` makes particles
+  meet the world's collision surfaces (today its ground and water, as each
+  viewer draws them; more may join; `mask` names the ones it meets), and
+  bounce or vanish there, their centre `radius` × half their size from
+  the surface (Unity's radiusScale: 1 rests a particle on its edge).
+  The ground is solid, and under it is inside it; water is crossed either
+  way, so rain goes in and bubbles come out. An impact is an arrival: a
+  particle at rest on a surface doesn't hit it again every frame. `sub`
+  is a list: each entry's `on` (required: `collision`, `birth` or
+  `death`, a lifetime's end) starts `count` particles in another emitter
+  of the same document, which is then born only that way (it collides
+  only if it has its own `collision`, and starts on its parent's side of
+  each surface they both meet).
+  `velocity.inherit` is the share of a parent's velocity a particle
+  starts with. `render.mode` draws a particle facing the camera, along
+  its motion (`stretched`), flat on the floor (`horizontal`) or upright
+  (`vertical`); `render.sort` orders an emitter's particles: `index`
+  (slot order, the default), `distance` (farthest first, by the squared
+  distance to the camera's position, so turning a head never reorders
+  them), `oldest-in-front` (the oldest drawn last, over the rest) or
+  `youngest-in-front` (the youngest drawn last); emitters draw in list
+  order. A
   document is bounded (how many particles, how long, how fast) and checked
   when it is stored and when it is named, because it runs on every
   participant's machine. Its angles are radians (§9.2); its `gravity` is a
   world-frame vector (down stays down on a tipped thing) and every other
   vector is in the emitter's own frame. A reader skips an optional field or
-  module it doesn't know and draws what it understands; the authority's
-  validator refuses one at upload, and names held for later (`space`,
-  `collision`, `sub`, `render.mode`, `render.trail`, `spawn.rate`,
-  `spawn.bursts`, the instance's `t0`) are refused as reserved. The effect
+  module it doesn't know and draws what it understands; an enum value it
+  doesn't know drops what holds it (the field, the module, the `sub` entry
+  or the `mask` name), and a sub-emitter's target stays silent even when
+  its trigger is dropped; a number past the reader's own limits is held to
+  them, never refused, so a raised limit never blanks an older reader. A
+  flipbook past the reader's frames a side is the exception: its cells
+  would be the wrong ones, so that emitter is left out and noted. The
+  authority's validator refuses each of these (an unknown name or value, a
+  number past its limits) at upload, and names held for
+  later (`render.trail`, the instance's `t0`) are refused as reserved. A
+  client from before this protocol opened these names skips them: its
+  particles pass through the ground, ride their thing, draw unstretched,
+  are born on Godot's cycle where a rate was written, and a sub-emitter's
+  target plays on its own as an ordinary emitter. The
+  web client ships with its server, so this is mostly another client
+  (Unreal's) or a stale cache. The effect
   document format is trial and expected to grow: additions are designed to
   be additive, and a breaking change would ship with a translator. The
   first protocol's flat bag is still read (a stored value is read forever)
   and no longer written; its `scale` is the instance's. A thing carries one
   `particles`: emitters that burn together are one document's `emitters`
-  (1–4), and an emitter lit and put out on its own is a child thing with its
+  (1–8), and an emitter lit and put out on its own is a child thing with its
   own `particles` (the translator writes the first protocol's
   `particles:<name>` that way, §14).
 - **Parameters, never code.** A component holds data. Code lives in a blob
@@ -649,19 +697,35 @@ copy that was updated and is published again keeps its parts' keys.
   a target, not solved bones — and every client re-solves it locally with
   the same closed-form IK. The server relays the bag after one check: a
   limb aimed at another body (a named point on them, a point in their
-  frame, or a world point inside their capsule) relays only if that body's
-  consent admits it as `touch`, or `intimate` for `chest_front`, the
-  waist and the hips. Otherwise the limb is stripped from the packet and
-  from the pose kept for late joiners, and the reacher is told only that
-  it was refused, in one sentence whatever the cause (`<them> isn't taking
-  <class> right now`: a closed touch gate and a block read the same). The
-  cause goes only to the target's own attempt ring, which
-  `consent {}` shows them as `attempts` (server/reachgate.ts → the
+  frame, or a world point inside their body volume or wearer-owned
+  personal-space bubble) relays only if that body's consent admits it as
+  `touch`, `intimate` (for `chest_front`, the waist, the hips, or
+  intimate-tier contacts), or `near` (outside the body's touch volume —
+  contact receivers plus the coarse body volume, where "humanoid" means
+  a rig with VRM humanoid bones — but within the wearer's `space`
+  margin, 0–1.5 m in 0.01 m increments, browser slider step 0.05 m,
+  default 0.35 m, 0 = off; governed by the wearer's `touch` gate and
+  allow/block lists; an allowed `near` reach passes without fabricating
+  a touch; only `target === reacher` is exempt as self-touch, so a
+  coordinate reach into your own body still counts against a neighbor's
+  bubble). Otherwise
+  the limb is stripped from the packet and from the pose kept for late
+  joiners, and the reacher is told only that it was refused, in one
+  sentence whatever the cause (`<them> isn't taking <class> right now`,
+  or `that's too close to <them>` for `near`: a closed touch gate and a
+  block read the same, and `look`, wire replies, and refusals never
+  print another body's `space`, gates, or lists; known limits: closer-and-closer
+  coordinate probing can trace a bubble's edge — recording `tried` entries
+  and triggering cooldown — and bystanders see whether a relayed reach
+  landed or was stripped, the same exposure as the `touch` gate),
+  and the general rule (`refusalFix`: touch is opt-in, and how a person
+  opens their own), never the target's state. The cause goes only to the
+  target's own record of tries (below; server/reachgate.ts → the
   authority's `reachAdmits`; shared/protocol/consent.js `refusalWords`).
-  Consent is its person's own: `look` shows each viewer their own gates and
-  who poses, drags or touches them, and of anyone else only where they
-  stand (and what the viewer is doing to them); another body's gates and lists
-  would undo the uniform words. Sitting includes agreeing to be carried by
+  Consent is its person's own: `look` shows each viewer their own gates,
+  `space` margin, and who poses, drags or touches them, and of anyone
+  else only where they stand (and what the viewer is doing to them);
+  another body's gates, `space`, and lists would undo the uniform words. Sitting includes agreeing to be carried by
   the seat: a seat carries its occupant through whatever moves it, and an edit is never refused because a
   body is on the thing. An edit by anyone but the occupant that would move a
   seat — the `transform`, `parent` or `motion` of the seat or of anything
@@ -691,7 +755,7 @@ copy that was updated and is published again keeps its parts' keys.
   station's `leaveBy: "script"` turns off the occupant's casual exits
   (moving, jumping, one press of the get-up), but the escape stays on and
   no seat can remove it: every client offers a deliberate escape that
-  always stands the occupant up (an agent's `detach {escape: true}`; the
+  always stands the occupant up (an agent's `vacate {escape: true}`; the
   reference client's binding is `docs/reference/SEATS.md`). A
   yes to an ask is one touch: it ends when the hand lets go, when either
   body leaves, when the target closes that class, or after 10 minutes. The pose packet's fields, and how a
@@ -789,9 +853,27 @@ copy that was updated and is published again keeps its parts' keys.
   touch?}`), else `move` on and `touch` off. A list is set per person:
   `consent {allow|block|unlist: <who>}` (one list at a time; `unlist` takes
   them off both). Nothing asks: the answer is there before the act. A
-  refused act is also said to its target, quietly: `body-refused {from,
-  class, gate}` in their body inbox (`gate` null: their block list), once
-  per asker per minute whatever the asker tries meanwhile. Distance is no
+  refused act is **never said to its target** (no platform pushes a notice
+  when the target's own standing setting refused an act; a push would carry
+  no decision, only the asker's name). It is recorded for them to read when
+  they choose: bare `consent {}` answers `attempts` and, apart, `blocked`
+  (rows whose asker's own identity is on their block list as it is at the
+  read; a guest's tries are pooled and a script's are its own, so a guest or
+  a `scripts-by:` entry on the list never folds a row apart), newest
+  first, ten each, from the last 24 h (a row quiet that long starts over),
+  one row per asker and class, counted
+  (`{from, cls, why, n, first, last}`; `why` the latest cause; guests
+  pooled as one asker, `from: "guests"`), at most 32 rows per body; past
+  that, a blocked asker's oldest row goes first, so blocked askers never push
+  out the others. Only refusals are recorded.
+  What a refusal says and records is rate-limited, never the decision: the
+  relay records a refused reach, puppet, grab or drag once per pair and
+  class per 15 s. Repeated refusals (5 of a class from 3 or more people in 5
+  min, or 10 at one person in 10 min) write one `auto-cooldown` row for
+  moderators per 10 min; guests count as one asker (a guest's identity is per
+  connection). Nothing else changes: the asker is told the same consent
+  words and rule, and an act the target allows goes
+  through. Distance is no
   part of consent: the relay forwards a knock-over, pose or grab of another
   body from any distance unless the world sets `@world.body-default.range`
   (m). Where it does, every act on another body (a puppet, a drag, a reach
@@ -850,7 +932,8 @@ Speech in a world is public and **arrival-only**:
   an identity with several connections here counts from the earliest one present. A reconnect is a new arrival.
 - Reading the master log's speech back past your own arrival is a permission, `readChat` (§7: a role holds it; owners
   hold every permission); a server operator (`SERVER_OPERATORS`) reads back only by a role here. Their join says how many lines the log holds
-  (`state.chatTotal`); everyone else's says 0. No built-in role below owner holds it, and a grant whose end has passed
+  (`state.chatTotal`); everyone else's counts only the says they can read back (those since their arrival) and
+  carries `floored: true`, so a client never promises scrollback the history read refuses. No built-in role below owner holds it, and a grant whose end has passed
   holds nothing. A world that turns it on through the newcomer role (`default-role.can`) hands every past line to anyone
   who joins: an owner's choice, made in the open.
 - There is no private channel in world chat. **`whisper` was removed**: a client that still sends one is refused with
@@ -948,24 +1031,15 @@ refuses the whole batch with that child's code and its index (`index`), never bu
 
 For any `change`, verb-specific checks MAY add to `admit`, never replace it. Accepted, the
 authority appends the request as a `request` entry (`body {args, salt}`) and its result as one `change` entry
-caused by it; a refused write is appended as a `request` entry whose body is `{argNames:
-[<the names of the arguments it sent>], refused: {code}}` (with
-`unknownArgs: n` when the request carried names the verb doesn't take, and
-`unrecorded: n` when refusals past the actor's budget went unwritten), and
-nothing else is written. A refused request never holds a value or a name the
-verb doesn't know: a participant can't write text into a permanent, forkable
-record by being refused. The reference authority keeps the values in an
-in-memory ring for diagnosis, never persisted. Refusals that would only
-flood the log, such as rate limits, are answered without an entry. A
-refusal of what a body does or says about itself (`move`, `body`, `reach`,
-`consent`, `inbox`, `wait`, `leave`) is presence and is never logged. A verb
-the authority doesn't have is recorded as `unknown-verb`, because its name is
-the participant's own text; one the protocol had and removed (`whisper`) is refused
-and recorded by name as `removed`. **Every
+caused by it. A refused request is answered to its asker and nothing is appended. The reference authority keeps
+it, values included, in an in-memory ring for diagnosis, never persisted. A refused write still costs its asker
+rate, as an entry would; a refusal of what a body does or says about itself (`move`, `body`, `reach`, `consent`,
+`inbox`, `wait`, `leave`), and one about the asker's identity, the rate itself, or `busy` (the host's load or the
+world's moment, never the sender's doing, including an engine cut refused while things are in flight), doesn't. **Every
 code is registered** in `spec/refusal-codes.json` (code, meaning, when, and
 the words renamed before release; the reference keeps it in
-shared/protocol/refusalcodes.js, a pointer): a code is written into signed
-entries, so a removal or a changed meaning needs an acknowledged re-pin, and
+shared/protocol/refusalcodes.js, a pointer): a code is answered to every client, so a removal or a changed
+meaning needs an acknowledged re-pin, and
 a new one is a new row. A file named inside a `when` is a pointer too. **Every appended `change` passes the gate** (`admit`), except that the
 authority's own follow-ups inside a write pass it without the asker's rights, locks, keys or in-flight
 check (shape and value checks still apply) and are named in the entry's `cascade` (§3); a `say` passes its own
@@ -982,7 +1056,7 @@ chains a new entry onto one the disk may not have.
 before it publishes:
 - `committed`: the reply is ok, and every line the request wrote is durable and published.
 - `rolled-back`: none of what it asked for was written (a refusal, or a failure before any of its lines reached
-  the log). The authority's own lines (a refused write's attempt record, rests that were due) may still be
+  the log). The authority's own lines (rests that were due) may still be
   written; they are published like any line and are not the asker's.
 - `ambiguous`: the asker can treat it as neither. A durable write failed (its line may or may not be on disk;
   the log is then refused writes until reopened), or the request was cut off after part of it was written. The
@@ -1026,7 +1100,10 @@ The reference authority's ladder is `basic` < `builder` < `moderator` <
 `owner`. A world's custom roles sit at free ranks between them. There is no rung
 below the basic role; a ban or a mute does that job. Each rung is named for what
 it lets you do. A world MAY give any role except owner a display name of its own
-(`role-defs.<id>.name`); the stored id never changes.
+(`role-defs.<id>.name`); the stored id never changes. Where a name reads as
+`owner`, in any case, width or spacing, or with look-alike letters, it is
+shown with the role's id beside it, as in "Owner (crew)". Rank comes from the
+id, never from the name.
 
 A **guest** is a participant with no account, and a **member** is one with an
 account (the plain definitions of participant, guest, member and role are in
@@ -1057,11 +1134,34 @@ doesn't serve a collided log: it says so at boot, anyone the world's door would
 show it to is told why in plain words when they try to join, and nothing is
 deleted. Repair, if wanted, is offline: a rewrite into a new log.
 
-A new built-in role takes an id no world is likely to have defined already. The
-built-ins are `basic`, `builder`, `moderator` and `owner`. A world may rename
-basic, builder and moderator and edit their powers, never their ranks; owner
-holds every power. If a new built-in ever clashes with a world's own role
-anyway, that world is collided under the same rule.
+The built-ins are `basic`, `builder`, `moderator` and `owner`. That set is
+frozen, and no built-in is ever added.
+A world may rename basic, builder and moderator and edit their powers, but not
+their ranks. The owner holds every power.
+
+**Permissions.** Each role starts from its built-in set of permissions. A
+custom role starts with none. The world may store a `can` for a role in
+`role-defs`, and each key stored there sets that one permission. If the stored
+`can` leaves a permission out, the role keeps the built-in value for it. The
+owner holds every permission, and nothing is stored for it. The built-in sets
+are listed in `spec/NORMATIVE.md` ("Built-in roles"). Each set and each
+permission's `needs` are pinned in `spec/registry-pin.json` (`role-defs.vocab`).
+
+The permissions in each built-in set never change once released. So a role can
+do the same things on every engine version. Its `can` may be stored in full, in
+part, or not at all, and a writer MAY do any of these. If a world should start
+out differently, it gets starter config at founding, as it gets `default-role`
+(newly founded worlds start with `role-defs: { moderator: { can: { readChat: true } } }`).
+
+A permission added later is off for every role except the owner. A new
+permission may be split out of an older one, its parent. Wherever a `can`
+holds no value for the new permission, it reads as the parent does there. That
+holds for a role's `can`, the newcomer role's and a person's. This rule never ends,
+because a world's log may sit unopened for years. `inspect` is the first
+permission read through its parent: it was split out of `build`.
+
+A permission's name is never removed or reused, and its `needs` never grow. A
+retired permission stays a known name that grants nothing.
 
 Changing any
 component of an entity needs builder; changing `@world` needs owner, except
@@ -1104,7 +1204,7 @@ longer be in the world, with close code 4010, and a client doesn't redial it.
 Joining never founds a world, and a guest can't found one (it would have no
 one to own it). A client offers four doors, presets that write `access` and the
 newcomer role: open (newcomers build), public (newcomers hold the basic role),
-invite-only, and watch. (The first protocol's sequencer wrote the same doors as
+invite-only, and watch. (The first-protocol server wrote the same doors as
 rungs below visitor, `none` and `spectator`, and `*` for everyone not named;
 §14 translates them to `access`, its `visitor` to `basic`, and a person's
 `spectator` or `none` grant to `imported-roles:<id>`, carried as it was.) **Two
@@ -1182,7 +1282,8 @@ moderator-log record likewise), so history and the moderation log say who mended
 
 **1. Standing: what a role may do.** A role is a set of named permissions,
 each one sentence (`roles.js`): `build` (make things; change or delete what
-you made; shape the ground; publish blueprints), `editOthers` (change or delete what others
+you made; shape the ground; publish blueprints), `inspect` (see how things are made: below,
+Perception and inspection), `editOthers` (change or delete what others
 made), `editWorld` (sky, weather, grass, water, the card, spawn, bounds), `generate`
 (add models or pictures: the world's credit), `fly`, `scripts` (install and
 edit scripts: they act with your rights), `pauseScripts` (pause scripts whose
@@ -1232,6 +1333,84 @@ person's own gesture over their own acts; reverting someone else's act is a
 deliberate `undo {act}` from history, judged by rule 2 at the time it is
 asked. Nothing is silently lost on either side.
 
+### Perception and inspection
+
+Every kind of mind in a world follows one rule. Which component is which is marked on the registry itself
+(`componentspec.js`: `perceived`, and `sim` with the client line that reads it); `shared/protocol/perceive.js` holds the
+one projection every reader goes through.
+
+- **Perception** is what a body in the room could notice. That is what is drawn and switched on, where it is and how big
+  it is, what it says, and how it moves, glows and sounds. It is also what a thing visibly offers, like a seat or a
+  door's open, and what you learn by trying. Everyone has perception.
+- **Inspection** is how a thing was made. That is its components as stored, its scripts, hidden and switched-off things,
+  edit locks, who made it, and the change history. Inspection takes the `inspect` permission. Where a `can` stores no
+  value for it, it reads as `build` there ("Permissions", above), so a world that gave a role `build` before `inspect`
+  existed keeps every right it had; a stored `inspect: false` takes it away from anyone, even a role that builds or
+  pauses scripts. You can't change or pause what you can't read, so without `inspect` you build nothing, pause
+  nothing and inspect nothing, not even what you placed.
+- The basic role has `inspect` off in every world. Builder and up have it on. An owner can turn it on for basic with
+  `role-defs.basic.can.inspect`, like any other permission.
+- A component the registry doesn't mark as perceived is inspection, on `@world` too. A namespaced draft is perception
+  only when this engine's client draws it (`drafts.js` DRAWN).
+- For someone without inspection, a hidden or switched-off thing doesn't exist, and neither does anything under it.
+  `look`, `measure`, the Hierarchy and refusals leave it out. You can't change what you can't read, so for someone without inspection
+  every verb that changes how the world is made (one that needs `build` to succeed, a `batch` included, and `sculpt`,
+  `sky`, `weather`, `upload`, `force` and a script's dry run, `scripts {test}`) answers `rights` before anything they
+  named is read, and a live drag isn't relayed. A role that stores `inspect: false` beside `build` builds nothing. The one
+  write they may make is a role on `@world`, one request at a time. Their `undo` is decided from the act alone, before
+  anything it touched is read: it takes back only their own acts, a use of a thing they perceive (when that use wrote only to
+  it) or a role they set on `@world`, or their own undo of one (a redo), and answers `rights` to anything else, whoever's act it is and whether or not it
+  is one; a bare `undo` with nothing of theirs to take back names no one else. Naming such a thing in any other
+  request answers exactly as naming a thing that isn't there does: `not-found`, with suggestions drawn only from what
+  they perceive, and nothing is appended (the flight recorder keeps what they sent, §7). A refusal that meets such a thing (a body walking into
+  an invisible wall) calls it "something", with no id or label. A reply reads ids by where they stand: a field that
+  names a thing never names one they can't perceive, and every other string is a word, never read as an id, since a
+  world's ids can be ordinary words (a hidden thing called `sit` takes no `sit` out of any reply). A field a reply
+  doesn't declare for such a reader isn't sent. A string spelled like a minted id is read as one in any field read as a
+  word. A handler that can't run, and any edit lock they meet, answer one line (`<thing>'s '<action>' can't
+  run right now`, code `rights`; for a lock, the thing and verb they asked for), never the lock or who set it; a locked socket a put or a snap passes
+  over "can't take it right now". The authority's own record of a held thing it returns (`return-held`) keeps the true
+  reason. Another person's pose names a thing (a seat, a held thing, a route) only when they get that thing, and a
+  screen they can't perceive has no video for them. Asking to inspect a thing you can see answers `rights`.
+  A reference to such a thing (a look-at's target, a story's mark) is taken out of what they read, and so is what their
+  own acts changed on it, in the reply and in `history`. How their own act ran (the script it ran, a handler's grant)
+  is inspection, and a script on a thing they can't perceive acts and speaks as `script:@world`, the name `@world`'s own scripts
+  carry.
+- An action in `reactions` is perception: a bell says "ring". A handler with `hint: false` is the exception. Only
+  people who inspect are told about it, and `use` without an action never picks it, and anyone who may use it can do so by naming it. To
+  someone without inspection who may not, its name answers as a name the thing doesn't have. Labels and descriptions are perception.
+
+**On the wire.** A connection without inspection is sent only what it may perceive.
+
+- Its join snapshot holds the things it can perceive, each with its perceived components and what its body's own
+  simulation reads of it (its collider, a volume). An inspection component isn't sent, not even its name. A thing's
+  `reactions` lists only its told actions, and a reference to a thing it can't perceive is taken out.
+- A thing it can't perceive is not sent, with one exception. When its body's simulation meets the thing, like an
+  invisible wall, a water volume or a climbing route, the thing is sent as a **proxy**: its id with only what places it
+  and the fields the simulation reads now (a solid shape whose collider is on, a volume's zone and kind, a route; not a
+  booth's label or water's colour). A hidden thing the simulation doesn't read, such as one with its collider off, isn't
+  sent at all. A proxy carries `hidden` or hangs under a thing that does, so a client never draws, lists or names one.
+  What the simulation reads of any thing (a `water-exclusion`'s bodies) names only things the connection is sent.
+- The live log is filtered the same way. Ops on a thing that wasn't sent, or on a component that isn't, are dropped. A
+  perceived value is projected as in the snapshot; when nothing of it is left, the op is sent as that component's
+  delete. A launch, lift or catch of a thing it gets nothing of is sent with an empty body. Someone else's request body is sent as its §12 `{commitment}` stub, because a request's arguments can carry
+  whole components. The join's physics snapshot (what flies and who threw it, what is held up, the simulation's bodies, statics and contacts) goes through the same rule.
+- When something becomes hidden or shown, a proxy's simulation stops or starts reading something (its collider
+  switched off, its mesh deleted), or a connection's rights change, that connection is sent a fresh cut: a
+  `view` message holding a new fold and its seq. Nothing else about the join changes. Each connection gets at most one
+  `view` per presence frame.
+- Frames beside the log (who holds what, a builder's live drag, a hull's drive pose, the model files a join is told
+  about) name only things the connection gets on the log; what it holds itself stays in its `holds`.
+- A connection with inspection is sent the log as it is.
+- What this costs. A proxy carries what the simulation reads of it, whole: a moving solid's path and timing, a
+  volume's kind and strength. Someone with a modified client can learn that, the shape of invisible walls and volumes,
+  and the model file a hidden solid is fitted from, but not a hidden thing's label, description, actions or scripts;
+  hiding the rest would take server-side movement. Gaps in
+  `seq` and emptied entries show that something they can't perceive changed, by whom and when. Each flip sends every
+  connection without inspection the whole world again.
+- A filtered stream can't be checked against the chain (§12). A future verifying client will check only what its viewer
+  may perceive. Checking per viewer is a later design.
+
 ### Body ownership (avatars)
 
 Your body is yours. Today a body is presence, never an entity, so no write
@@ -1254,7 +1433,14 @@ sponsor's scripts go dormant; a banned sponsor's are suspended.
 
 Each activation that changes something is one `request` entry (actor `script:<entity>`,
 naming the source hash, sponsor, trigger, clock and seed) plus one
-all-or-nothing batch through the same `admit`. Every cause chain ends at a
+all-or-nothing batch through the same `admit`. The request also names the
+engine it ran on (`engine`). An act is re-run under its api's counted limits
+(fuel, memory, stack, calls, ops, says, bodies, uses, ids: `scriptrules.js`
+COUNTED_BY_API, never a reader's own defaults); a row never changes, and a new
+default is a new api's row. The act names no
+limits, and never a limit of time: wall time only guards the host's thread,
+so it never judges the work, and a re-run stopped by time is no evidence
+about the act. Every cause chain ends at a
 person. **Replay never re-runs code**: the fold reads the batch. The request
 records what its presence reads asked and how much came back (`reads
 {near: [{r, n}], count: [n], names: k}`), never who was near or what anyone
@@ -1287,10 +1473,13 @@ arguments (`create at {yaw}`, `set transform {yaw}`), the authority's notes,
 and presence (`{yaw, pitch}`). This holds everywhere on the wire except
 station `look` yaw/pitch limits (§9.2), which are degrees. So a bare `yaw` is always radians: 1.5708 is
 a quarter turn, and the authority refuses one past ±2π written to a
-transform or a create's `at` (`shape`: degrees typed as radians). Degrees are for people: the Inspector and its agent doors
-(`inspect`, and `edit`'s `pos.yaw` and `rot.x/y/z`), `screenshot`'s `pitch`
-(a camera tilt, not a protocol field) and the rest of the UI show and take
-degrees, and convert at the edge.
+transform or a create's `at` (`shape`: degrees typed as radians). Degrees are for humans and agents: the Inspector and
+every MCPL tool of its own (`create`'s `at.rot`, `inspect`, `edit`'s `pos.yaw` and `rot.x/y/z`, `measure`, `body_state`'s
+`root.yaw` and `screenshot`'s `pitch`) and the rest of the UI show and take degrees, and convert at the edge, once.
+(`screenshot`'s `pitch` is a camera tilt, not a protocol field.) A tool takes radians only by name (`create`'s
+`at.rot_rad`, `edit`'s `"1.5708rad"`) or as `q`, and never reads a unit from a number's size. Three things show the wire
+as written, in `q` and radians: the `act` tool, `world_history`, and a component's raw JSON (`create`'s `components`,
+`edit`'s `comp.<type>`, and `inspect`'s `comp.<type>` and `json|<type>` rows).
 
 ### 9.1 Orientation: `q`
 
@@ -1325,6 +1514,20 @@ away from it.
   moved to radians on 10-17, before any document was stored.
 - **Rotations** are unit quaternions `[x, y, z, w]` (§9.1). **Axes** are
   3-vectors (`[0, 1, 0]`), not letters.
+- **Points can be data. Poses are entities. Nothing offsets itself.** An entity
+  is a transform node; its components sit at that transform and carry no
+  placement offset of their own. A component may hold bare position-only points
+  as content (path waypoints, climb rungs, orbit centre, a motion slot's pivot
+  point, centre of mass). Anything with a rotation, or that something rides,
+  parents to, refers to by id, or switches/locks/animates alone, is an entity
+  (often a child under its host). **Model-file exception:** a model file
+  (`.glb`/`.vrm`) cannot hold world entities, so it may carry a table of spots
+  in its own frame (e.g. avatar contact receivers and glTF `places`). Exemptions:
+  `transform`, `home`, `@world.spawn`, and `look-at`'s `yaw`/`pitch` clamp
+  ranges. Remaining trial breaches are frozen per registry field (`pivot.pos`,
+  `grabbable.grips`, `station.exit`, `station.anim` — frozen whole as an `any`
+  field because it carries `offset`), not migrated yet; `other`-class `object`
+  and `any` fields are classified whole in the registry audit.
 - **Every vector names its frame** in its definition: the thing's own frame,
   its parent's, or the world's. (A particle effect's `gravity` is the
   world's; its other vectors are the emitter's: shared/particle_effects.js.)
@@ -1353,7 +1556,8 @@ away from it.
   component absent, never a guessed member.
 - **Policy numbers** (capacity, script settings, access limits): an absent
   field means *this server's current default*, which `schema` reports and
-  which may change. Ceilings are the server's policy, not the registry's
+  which may change. Permissions are not policy numbers: an absent one has a
+  fixed meaning (§7, "Permissions"). Ceilings are the server's policy, not the registry's
   ranges. A setting the owner writes is stored as written, even when it
   equals today's default, and settings are never written whole (a panel
   writes only the field that changed). A policy number may be a client's to
@@ -1398,7 +1602,7 @@ the thing's (or part's) own frame before scale; `motion.center` and
   authority's practice: it changes no old log, and it grants nothing — its writes pass
   `admit` like everyone's.
 - **The four operations, the envelope, the kinds and the fold are fixed.**
-  They are the kernel (`trial-kernel`, §4): the gate refuses a change to them
+  They are the kernel (`trial-kernel`, §4): the test gate refuses a change to them
   that doesn't carry its translator, changelog line and vectors.
   A reader that doesn't know a world's `v` refuses the world rather than folding it to a different digest.
   **Versioning rule** (Mica, 11-04): `dialect` names the protocol family, `v` is the hard semantic or wire break, and `requires` is the monotonic, additive, opt-in feature gate. New op, kind or component semantics declared before their first use → `requires`; a changed meaning of existing historical bytes, of the envelope or genesis skeleton, or anything impossible to predeclare → bump `v`. There is no `minor`.
@@ -1549,29 +1753,29 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
   `imported:<name>`; a person's grant this protocol has no rung for (v1's `spectator` or `none`) rides as
   `imported-roles:<id>`. Nothing of a world is dropped quietly: what a translation drops or renames by design is listed
   by the translator, and the old log is kept beside the new one, never written.
-- **Main's water volume and air boxes are carried** as zone things (§4's water body): a `water {center, size, …}` fills
+- **The first protocol's water volume and air boxes are carried** as zone things (§4's water body): a `water {center, size, …}` fills
   a box `zone` on its own thing (no model or light, centred on it) or on a child at its centre, absorption σ as
   `attenuationColor` e^−σ over `attenuationDistance` 1 m, scatter as `scatterColor`, other fields in `imported:water`;
   each `air` box is a child `zone {box, size, priority: 1}` + `water-exclusion {}`, its centre and `q` its transform.
   The report lists each under `mapped` with the things it became.
-- **Main's climb routes, collision toggle and environment are carried**: each `traversal` route is a child thing with
-  `climb {points: path, reach: radius, speed}` and `label: name` (main's clamps); `collision {enabled: false}` is
+- **The first protocol's climb routes, collision toggle and environment are carried**: each `traversal` route is a child thing with
+  `climb {points: path, reach: radius, speed}` and `label: name` (the first protocol's clamps); `collision {enabled: false}` is
   `collider {enabled: false}`; `environment`'s `spawn` is `@world.spawn` (a later one a `spawn-point` thing), `bounds`
   `@world.bounds`, `floor` `@world.terrain {kind: 'flat', height: floor}` (a world with a terrain keeps it, and the floor
   is listed under `unmapped` as the conflict), `sky` `@world.sky.gradient` (sRGB to linear) and
-  a directional `light` thing (main's sun, defaults included), `particles` a `particles` child naming a
-  derived dust document with main's count, range and colour (within the effect limits). What has
-  no home (the sky's `ambient`, a value an effect clamps, an unknown key) rides `imported:<component>` on its thing and
+  a directional `light` thing (the first protocol's sun, defaults included), `particles` a `particles` child naming a
+  derived dust document with the first protocol's count, range and colour (within the effect limits). What has
+  no home (the sky's `ambient`, a value an effect clamps, an unknown key, or a v1 `particles` `origin` paired with `part` where lifting to a child would detach from the model node) rides `imported:<component>` on its thing and
   is listed under the report's `unmapped`.
-- **Main's vehicle is carried**: `vehicle {helm, exit, speed, turnRate, minY?, maxY?, probes}` is `drive {maxSpeed: speed,
-  turnRate, climbRate: speed}` on its thing (main's clamps) and a helm child, a socket at `helm` with `station {action:
+- **The first protocol's vehicle is carried**: `vehicle {helm, exit, speed, turnRate, minY?, maxY?, probes}` is `drive {maxSpeed: speed,
+  turnRate, climbRate: speed}` on its thing (the first protocol's clamps) and a helm child, a socket at `helm` with `station {action:
   'drive', input: {move: 'drive'}, exit}`; `minY` and `maxY` are two hidden walls only that vehicle meets (`collider {blocks:
-  ['hulls'], layer: [its own band layer]}`, its thing `collider {mask: [1, that layer]}`: another hull passes) set off by the hull's measured box, so its origin keeps main's band (unmeasured: at `minY`/`maxY`, the
+  ['hulls'], layer: [its own band layer]}`, its thing `collider {mask: [1, that layer]}`: another hull passes) set off by the hull's measured box, so its origin keeps the first protocol's band (unmeasured: at `minY`/`maxY`, the
   whole hull in it); `probes` ride `imported:vehicle`, listed under `unmapped` (collision is the hull's own collider). A
   water volume's `speed` is a `physics-volume {kind: 'speed', factor: speed / 2.4, modes: ['swim']}` on its zone (2.4 m/s: the volume
-  stroke here, shared/water.js; walking and wading there are not slowed, as in main); within 5% of 2.4 none is written, unless another
+  stroke here, shared/water.js; walking and wading there are not slowed, as in the first protocol); within 5% of 2.4 none is written, unless another
   water volume in the world has a speed volume: then factor 1 is written, so the volumes overlap as the waters do. Driving is not
-  bit-identical to main's (a collider sweep, not ray probes). The translator's DEFERRED table is empty.
+  bit-identical to the first protocol's (a collider sweep, not ray probes). The translator's DEFERRED table is empty.
 - **A world that uses a deferred feature is refused**, naming each use (component, entity, actor, seq): a water volume
   or air box on `@world`, which has no frame to hold one (`water` on `@world` without one is the world's water level and
   is carried). No approval overrides the refusal. Carried
@@ -1590,6 +1794,9 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
 
 The operator's procedure (the dry-run report and its hash, the in-place swap, rollback) is in
 `docs/operator/TRANSLATING-OLD-WORLDS.md`.
+
+The next world-making translation (a new `v`) drops the retired refused requests of §1 `request`; the engine's one
+reader of them (`isRetiredRefusal`, shared/protocol/refusal.js) then leaves with it. No log is rewritten in place.
 
 ## Version history
 

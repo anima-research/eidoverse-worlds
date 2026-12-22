@@ -1,6 +1,11 @@
+// Engine sky controller — deliberate built-in default (three.js SkyMesh + OMI_environment_sky gradient dome in
+// sky-gradient.js) with optional lazy-loaded cinematic -extras (/library/eidoverse/sky_worlds.js, sky_system.js,
+// weather_system.js, ringworld.js, ...). When -extras are not installed (404), the engine stays on SkyMesh cleanly
+// without treating their absence as a GPU fault.
 import { THREE, TSL, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
 const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
+import { reportSimplified, clearSimplified } from '../ui/graphics-notice.js';
 import { serverNow } from '../serverclock.js';
 import { loadEidoModule, primeFiles, listLibrary, fetchBytes } from '../assets.js';
 import { markPhase } from '../boot.js';
@@ -14,6 +19,7 @@ import { setGlow, setAutoExposure, setSsao, setSsil, settleExposure } from '../r
 import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
 import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
 import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, interimSkyShown } from './sky_interim.js';
+import { validGradient, showGradientSky, updateGradientSky, hideGradientSky, gradientSkyObject } from './sky-gradient.js';
 import { busy as loadingBusy } from '../render/framebudget.js';
 import { showConstructSky, hideConstructForWater } from './construct.js';
 import { bootDone } from '../boot.js';
@@ -111,7 +117,7 @@ export const skyOwnedObjects = () => skyOwned ?? [];
 const hiddenForWater = new Map();
 export function hideSkyForWater(hide) {
   hideConstructForWater(hide);   // the construct's own dome keeps what it was asked; it is told apart, not saved and restored
-  if (hide) { for (const o of [skyMesh, ...(skyOwned ?? []), bakedDomeObject(), interimSkyObject()]) if (o && !hiddenForWater.has(o)) { hiddenForWater.set(o, o.visible); o.visible = false; } }
+  if (hide) { for (const o of [skyMesh, gradientSkyObject(), ...(skyOwned ?? []), bakedDomeObject(), interimSkyObject()]) if (o && !hiddenForWater.has(o)) { hiddenForWater.set(o, o.visible); o.visible = false; } }
   else { for (const [o, v] of hiddenForWater) o.visible = v; hiddenForWater.clear(); }
 }
 /** 0 at night → 1 at noon. Lamps and other night-aware things read this. */
@@ -332,7 +338,7 @@ export function clearSky() {
     if (clock) return;
     if (skyApi || skyOwned.length) teardownSky();
     skyApi = null; currentWorld = null; impl = null; interimFor = null; hideInterimSky(); markSkyUp();
-    if (skyMesh) { skyMesh.removeFromParent(); skyMesh.geometry?.dispose?.(); skyMesh.material?.dispose?.(); skyMesh = null; }
+    disposeSkyMesh(); clearGradientSky();
     fillLight.intensity = 0; setDayness(null); dayness = 1;
     restScene(); skyOwn.hemi = REST.hemi[2]; skyOwn.exposure = 1; skyOwn.engine = null; applyWorldEnvironment(); constructEnv = true; paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); showConstructSky(true); resolveSkyWarm();
     bus.emit('sky-state');
@@ -357,7 +363,10 @@ bus.on('ground-changed', () => { skyApi?.invalidateGround?.(); });
 const LOAD_SHOW_MS = 400;
 let renderSince = 0;
 export const skyRendering = () => arriving || (rendering > 0 && performance.now() - renderSince >= LOAD_SHOW_MS);
+/** True only when the detailed sky fell back due to a GPU/shader limit (never when optional -extras are simply absent). */
 export const skyDegraded = () => degrade >= 2;
+/** False once optional -extras sky modules (eidoverse/sky_worlds.js) were found absent (404) on this server. */
+export const skyExtrasAvailable = () => !extrasUnavailable;
 
 function nowHours() {
   return clock ? hoursAt({ ...clock.args, ts: clock.t0 }, serverNow()) : 12;
@@ -367,6 +376,7 @@ function nowHours() {
 // textureStore, which some WebGPU layouts refuse; below 'high' it is off already, so this changes only 'high'; the
 // density cache stays on either way); 2 = three's SkyMesh.
 let degrade = 0;
+let extrasUnavailable = false;
 let skyBuilds = 0;
 const MAX_SKY_BUILDS = 2;
 
@@ -384,6 +394,20 @@ function render() {
   return renderChain;
 }
 
+function disposeSkyMesh() {
+  if (!skyMesh) return;
+  hiddenForWater.delete(skyMesh);
+  skyMesh.removeFromParent();
+  skyMesh.geometry?.dispose?.();
+  skyMesh.material?.dispose?.();
+  skyMesh = null;
+}
+function clearGradientSky() {
+  const g = gradientSkyObject();
+  if (g) hiddenForWater.delete(g);
+  hideGradientSky();
+}
+
 async function renderOnce() {
   const a = clock?.args;
   if (!a) return;
@@ -392,9 +416,16 @@ async function renderOnce() {
   // fallback, a bake that fails): under those the construct's gradient would stay, and the light would depend on what
   // the world looked like before. Black is what such a sky starts from on a fresh join.
   if (constructEnv) { constructEnv = false; paintEnvironment(BLACK, BLACK, BLACK); }
-  if (a.system === 'skymesh' || degrade >= 2) {
+  const grad = validGradient(a.gradient);
+  if (grad) {
     if (skyApi || skyOwned.length) { teardownSky(); skyApi = null; currentWorld = null; }
-    impl = 'skymesh';
+    disposeSkyMesh();
+    renderGradientSky(a, grad);
+    return markPhase('sky', 1);
+  }
+  if (a.system === 'skymesh' || extrasUnavailable || degrade >= 2) {
+    if (skyApi || skyOwned.length) { teardownSky(); skyApi = null; currentWorld = null; }
+    clearGradientSky();
     await renderSkyMesh(a);
     return markPhase('sky', 1);
   }
@@ -406,16 +437,27 @@ async function renderOnce() {
       return;
     } catch (e) {
       const why = e?.message ?? String(e);
+      if (e?.status === 404 || /module sky_worlds\.js:\s*404/.test(why)) {
+        extrasUnavailable = true;
+        tee('[sky] optional detailed sky extras not installed — using built-in SkyMesh default');
+        skyApi = null;
+        currentWorld = null;
+        break;
+      }
       if (e?.skyUnsupported) {
         degrade = 2;
         console.warn('[sky]', why);
-        bus.emit('sky-degraded', { msg: why });
+        clearSimplified('budget-sky');
+        reportSimplified('sky-unsupported', { what: 'sky', why: 'simpler path on this GPU' });
+        bus.emit('sky-degraded', { msg: why, cut: { id: 'sky-unsupported', what: 'sky', why: 'simpler path on this GPU' } });
         break;
       }
       const storage = /storageTexture|textureStore|storage texture/i.test(why);
       if (degrade === 0 && storage) {
         console.warn('[sky] GPU cache unsupported here — retrying without it:', why);
-        bus.emit('sky-degraded', { msg: 'this GPU cannot do the sky\'s cached lighting — running the simpler path' });
+        clearSimplified('budget-sky');
+        reportSimplified('sky-lighting', { what: 'sky lighting', why: 'simpler path on this GPU' });
+        bus.emit('sky-degraded', { msg: 'this GPU cannot do the sky\'s cached lighting — running the simpler path', cut: { id: 'sky-lighting', what: 'sky lighting', why: 'simpler path on this GPU' } });
       } else {
         report('eidoverse sky (falling back)', e);
       }
@@ -426,7 +468,7 @@ async function renderOnce() {
     }
     }
     releaseForeignLights();
-    impl = 'skymesh';
+    clearGradientSky();
     interimFor = null; hideInterimSky(); markSkyUp();
     await renderSkyMesh(a);
     markPhase('sky', 1);
@@ -495,6 +537,7 @@ function teardownSky({ rebuilding = false } = {}) {
   try { skyInner?.__disposeKeptBakes?.(); } catch (e) { console.warn('[sky] kept bake graphs', e?.message ?? e); }
   skyInner = null;
   for (const o of skyOwned) {
+    hiddenForWater.delete(o);
     scene.remove(o);
     o.traverse?.((n) => {
       n.geometry?.dispose?.();
@@ -756,12 +799,15 @@ async function buildSky(a, world, wantAudio) {
     envKnobs.LCACHE = skyQuality() === 'high' && degrade === 0 ? undefined : '0';
 
     phase('teardown');
-    const audio = await primeFor(world, wantAudio);
-    phase('prime');
+    // Load the -extras entry module first: if this server doesn't install -extras (404), we switch straight to the
+    // built-in SkyMesh default without spraying 7 primeFor 404s or reporting a GPU fault.
     await loadEidoModule('sky_worlds.js');
     phase('module');
     if (typeof globalThis.makeSky !== 'function') throw new Error('sky_worlds.js exposed no makeSky');
-    if (skyMesh) { scene.remove(skyMesh); skyMesh = null; }
+    const audio = await primeFor(world, wantAudio);
+    phase('prime');
+    disposeSkyMesh();
+    clearGradientSky();
     forecastCursor = null; appliedWeather = null; appliedClouds = null; appliedColors = null;
     lastLiveHours = null;
     const eff0 = effectiveSky(a, serverNow());
@@ -844,16 +890,22 @@ function onShaderRefused(rec) {
     clearCapWait(); heldQuality = null; if (xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
     teeNow(`[sky] the ${cloudQuality} cloud shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): cloudless for this visit`);
     cloudsOffByLimit = true;
+    clearSimplified('budget-sky');
+    reportSimplified('sky-clouds', { what: 'clouds', why: 'shader over this device’s limit' });
     bus.emit('sky-degraded', { msg: lowered || pageOwn
       ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over ${whose}`
-      : `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`, shader: true });
+      : `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`,
+      shader: true, cut: { id: 'sky-clouds', what: 'clouds', why: 'shader over this device’s limit' } });
     setTimeout(() => { if (skyApi === api) setCloudQuality('off', { chosen: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
   } else {
     refusedRung = 'gradient';
     teeNow(`[sky] the cloudless sky's shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): the plain gradient stands in`);
+    clearSimplified('budget-sky');
+    reportSimplified('sky-gradient', { what: 'sky', why: 'shader over this device’s limit' });
     bus.emit('sky-degraded', { msg: lowered || pageOwn
       ? `The sky is a plain gradient on this visit. Its shader is ${kb} KB, over ${whose}`
-      : `The sky is a plain gradient on this visit. The engine's own sky shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader.`, shader: true });
+      : `The sky is a plain gradient on this visit. The engine's own sky shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader.`,
+      shader: true, cut: { id: 'sky-gradient', what: 'sky', why: 'shader over this device’s limit' } });
     showInterimSky(skyInner?.uniforms);
   }
   return true;
@@ -1053,13 +1105,42 @@ function applyLive(a) {
   applyTuning(a, Math.max(0, Math.sin(((nowHours() - 6) / 12) * Math.PI)), undefined, null, true);
 }
 
+function renderGradientSky(a, grad) {
+  const hours = nowHours();
+  const prevImpl = impl;
+  showGradientSky(grad);
+  impl = 'gradient';
+
+  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI));
+  const elev = -8 + 68 * day;
+  const phi = THREE.MathUtils.degToRad(90 - elev);
+  const theta = a.azimuth ?? Math.PI;
+  const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+  const warmth = Math.pow(1 - day, 1.5);
+
+  sun.position.copy(sunPos).multiplyScalar(60);
+  sun.color.lerpColors(new THREE.Color(0xfff2e0), new THREE.Color(0xffab5e), warmth);
+  hemi.color.setRGB(grad.top[0], grad.top[1], grad.top[2], THREE.LinearSRGBColorSpace);
+  hemi.groundColor.setRGB(grad.bottom[0], grad.bottom[1], grad.bottom[2], THREE.LinearSRGBColorSpace);
+  scene.background = null;
+
+  applyTuning(a, day, warmth, sunPos, false, { keepExposure: true, fogRgb: grad.horizon });
+  resolveSkyWarm();
+  if (prevImpl !== impl) bus.emit('sky-ready', { impl, world: null });
+}
+
 async function renderSkyMesh(a) {
   const hours = nowHours();
+  const prevImpl = impl;
   const { SkyMesh } = await import('three/addons/objects/SkyMesh.js');
   if (!skyMesh) {
     skyMesh = new SkyMesh();
-    skyMesh.scale.setScalar(280);
-    skyMesh.material.fog = false;
+    skyMesh.name = 'SkyMesh';
+    // SkyMesh already draws on the far plane (its vertexNode sets z = w); the size is slack for the frame the eye moves
+    // after updateSky (main.js system order)
+    skyMesh.scale.setScalar(10000);
+    skyMesh.position.copy(camera.getWorldPosition(_skyEye));
+    skyMesh.material.fog = false;   // the sky is not in the weather: fogged, the dome would render as pure fog colour
     skyMesh.userData.noCamCollide = true;
     scene.add(skyMesh);
   }
@@ -1085,9 +1166,10 @@ async function renderSkyMesh(a) {
 
   applyTuning(a, day, warmth, sunPos);
   resolveSkyWarm();
+  if (prevImpl !== impl) bus.emit('sky-ready', { impl, world: null });
 }
 
-function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, skyOwnsLights = false) {
+function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, skyOwnsLights = false, { keepExposure = false, fogRgb = null } = {}) {
   if (!skyOwnsLights) {
     sun.intensity = (0.4 + 2.2 * day) * (a.sun ?? 1);
     skyOwn.hemi = (0.6 + 0.4 * day) * (a.ambient ?? 1) * SHADOW_DEBUG_FILL;
@@ -1103,15 +1185,19 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
     fillLight.intensity = 0.95 * warmth * (a.fill ?? 1);
 
     if (scene.fog) {
-      const cool = new THREE.Color().setHSL(0.6, 0.2, 0.05 + 0.5 * day);
-      const warm = new THREE.Color().setHSL(0.07, 0.32, 0.04 + 0.45 * day);
-      scene.fog.color.lerpColors(cool, warm, warmth);
+      if (fogRgb) {
+        scene.fog.color.setRGB(fogRgb[0], fogRgb[1], fogRgb[2], THREE.LinearSRGBColorSpace);
+      } else {
+        const cool = new THREE.Color().setHSL(0.6, 0.2, 0.05 + 0.5 * day);
+        const warm = new THREE.Color().setHSL(0.07, 0.32, 0.04 + 0.45 * day);
+        scene.fog.color.lerpColors(cool, warm, warmth);
+      }
     }
   } else {
     fillLight.intensity = 0;
   }
 
-  skyOwn.exposure = skyOwnsLights ? 1 : 1.0 - 0.22 * warmth;
+  skyOwn.exposure = skyOwnsLights || keepExposure ? 1 : 1.0 - 0.22 * warmth;
   if (skyOwnsLights) takeEngineHemi(a.ambient ?? 1);   // the detailed sky's own × its ambient slider (updateSky every frame)
   applyWorldEnvironment();
 
@@ -1121,7 +1207,12 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
 
 let lastClockTick = 0;
 let updateFailures = 0;
+// the eye's world position: in XR the camera is a child of the rig, so camera.position is only the head's offset in it
+// (the baked dome reads it the same way, sky_baked.js updateBakedDome)
+const _skyEye = new THREE.Vector3();
 export function updateSky(nowMs, t) {
+  if (skyMesh) skyMesh.position.copy(camera.getWorldPosition(_skyEye));   // the sky rides the eye, so walking never reaches its edge
+  if (impl === 'gradient') updateGradientSky();
   if (impl === 'eidoverse' && skyApi?.update) {
     try {
       const r = skyApi.update(t);
@@ -1151,7 +1242,9 @@ function noteSkyFailure(e) {
   console.error('[sky] per-frame failure:', why);
   if (!skyFaultReported) {
     skyFaultReported = true;
-    bus.emit('sky-degraded', { msg: `the sky hit a GPU fault (${why.slice(0, 70)}) — reload to retry it` });
+    clearSimplified('budget-sky');
+    reportSimplified('sky-fault', { what: 'sky', why: 'fallback after a graphics fault' });
+    bus.emit('sky-degraded', { msg: `the sky hit a GPU fault (${why.slice(0, 70)}) — reload to retry it`, cut: { id: 'sky-fault', what: 'sky', why: 'fallback after a graphics fault' } });
   }
 }
 let skyFaultReported = false;

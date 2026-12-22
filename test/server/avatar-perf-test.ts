@@ -1,7 +1,8 @@
 // bun test/server/avatar-perf-test.ts — the avatar loupe rank's server half: POST /thumb?perf=&v= (metadata only, no
 // picture) validates the client-written numbers, RECOMPUTES the rank (a client-sent rank is ignored), MERGES into
 // thumbs/meta.json (a height stamp and a perf stamp never erase each other), and the roster (/avatars) shows the rank
-// only while `v` is the body's current version (a re-export withholds it). Real route(), temp dirs.
+// only while `v` is the body's current version (a re-export withholds it). Real route(), temp dirs. The client half:
+// test/client/avatar-stamp-test.ts.
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -81,4 +82,6 @@ check("…and a fresh stamp for the new version shows", entry()?.perf?.tris === 
   const both = [(await ra).status, (await rb).status].sort();
   check("T2 two new names posted at once with one name left under THUMBS_MAX: one is kept, the other refused 507 at the write", both[0] === 200 && both[1] === 507 && names().size === thumbLimits.max, { both, names: names().size, max: thumbLimits.max });
   thumbLimits.max = was; }
+
+// the client half (the stamp, the cards) is test/client/avatar-stamp-test.ts
 S.done();

@@ -21,7 +21,9 @@ class NodeMaterial extends THREE_RAW.Material { constructor(p) { super(); this.i
 class SpriteNodeMaterial extends THREE_RAW.SpriteMaterial { constructor(p) { super(p); this.isNodeMaterial = true; } }
 // groundecal.js's decal is a MeshBasicNodeMaterial (WebGPU only); its colorNode/opacityNode are plain properties here
 class MeshBasicNodeMaterial extends THREE_RAW.MeshBasicMaterial { constructor(p) { super(p); this.isNodeMaterial = true; } }
-export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial, MeshBasicNodeMaterial });
+// lightrig's casting slot takes pointshadow.js's PointShadowNode subclass headless (lamp-slot-policy-test.mjs)
+class PointShadowNode { constructor(light) { this.light = light; } }
+export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial, MeshBasicNodeMaterial, PointShadowNode });
 export const scene = { add() {}, remove() {} };
 export const ground = null;
 export const bus = { on() {}, emit() {} };

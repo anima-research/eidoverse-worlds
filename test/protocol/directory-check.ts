@@ -191,23 +191,11 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   ok(aSaid > 0 && aSaid <= 5, "B3 an identity with no account gets a smaller budget (32 KiB)", aSaid);
   T += 20000;
   const m0 = w.entries.length;
-  const ref: any = request(w, anon, "delete", { id: "@world" });
-  const rec = w.entries.slice(m0);
-  ok(!ref.ok && rec.length === 1 && rec[0].kind === "request" && rec[0].actor === anon && rec[0].body?.refused?.code === ref.refused?.code && JSON.stringify(rec[0].body?.argNames) === '["id"]' && !("args" in rec[0].body),
-    "B4 a refused write is recorded: an act with its argument names and {refused: {code}}, never the values (engine-scars 6a), no state", rec.map((e: any) => [e.kind, e.body]));
-  const m1 = w.entries.length;
-  request(w, anon, "delete", { id: "@world", dry: true }); request(w, anon, "inspect", { id: "nope" }); request(w, anon, "frobnicate", {});
-  ok(w.entries.length === m1 + 1 && w.entries.at(-1).body?.refused?.code === "unknown-verb", "B5 dry runs and reads aren't recorded; an unknown verb is (it's what was tried)", w.entries.slice(m1).map((e: any) => e.body?.refused));
-  const huge: any = request(w, anon, "set", { id: "nope", component: "label", value: "q".repeat(5000) });
-  ok(!huge.ok && JSON.stringify(w.entries.at(-1).body?.argNames) === '["component","id","value"]' && JSON.stringify(w.entries.at(-1)).length < 600, "B6 a refused request's values never reach the log, however long: its names and code do (the values go to the in-memory ring)", w.entries.at(-1).body);
-  T += 20000; const before = w.entries.length; const TRIES = 300;
-  for (let i = 0; i < TRIES; i++) request(w, anon, "delete", { id: "@world" });   // refusals cost bytes too
-  const written = w.entries.length - before; const grewB = w.entries.slice(before).reduce((a: number, e: any) => a + JSON.stringify(e).length, 0);
-  ok(written > 0 && written < TRIES && grewB <= 32 * 1024, "B7 refusals are written only while the byte budget lasts (no flood)", { written, grewB });
-  T += 20000; request(w, anon, "delete", { id: "@world" });
-  ok(w.entries.at(-1).body?.unrecorded === TRIES - written, "B8 …and the next one that is written says exactly how many weren't", [w.entries.at(-1).body?.unrecorded, TRIES - written]);
+  const ref: any = request(w, anon, "delete", { id: "@world" }); request(w, anon, "delete", { id: "@world", dry: true }); request(w, anon, "inspect", { id: "nope" });
+  const vb: any = request(w, anon, "frobnicate", {}); const huge: any = request(w, anon, "set", { id: "nope", component: "label", value: "q".repeat(5000) });
+  ok(!ref.ok && vb.refused?.code === "unknown-verb" && !huge.ok && w.entries.length === m0, "B4 a refused write, a dry run, a read and an unknown verb append nothing: a refused request's values reach no log, however long", w.entries.slice(m0).map((e: any) => [e.kind, e.verb]));
   T += 20000; ok(request(w, own, "create", { id: "cube", model: "crate", place: { at: [2, 2] } }).ok, "B9 setup: a real change");
-  request(w, own, "delete", { id: "nope-at-all" });  // a refusal, recorded, after it
+  request(w, own, "delete", { id: "nope-at-all" });  // a refusal after it (appends nothing)
   const u: any = request(w, own, "undo", {});
   ok(u.ok && !w.state().entities.cube, "B10 a bare undo steps over a recorded refusal to my last real change", u); }
 
@@ -239,7 +227,7 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   for (const [id, role] of [[dee, "owner"], [bob, "builder"], [cy, "builder"], [vic, "basic"]]) q(ann, "set", { id: "@world", component: `roles:${id}`, value: { role } });
   const actOf = (r: any) => r.act ?? r.seq - 1;
   const b1 = q(bob, "create", { id: "bench", model: "crate", place: { at: [1, 1] } });
-  ok(q(vic, "undo", { act: actOf(b1) }).refused?.code === "rank", "U1 a basic-role participant can't undo someone else's act");
+  ok(q(vic, "undo", { act: actOf(b1) }).refused?.code === "rights", "U1 a basic-role participant can't undo someone else's act (rights: without inspect)");
   const r1 = q(cy, "undo", { act: actOf(b1) });
   ok(r1.ok && !w.state().entities.bench, "U2 a builder undoes another builder's act (peer review)", r1.refused);
   const a1 = q(ann, "create", { id: "arch", model: "crate", place: { at: [3, 3] } });

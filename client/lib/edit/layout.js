@@ -2,12 +2,20 @@ import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
 import { editGridWanted, setEditGridShown } from './editgrid.js';
 import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
-import { getFrame, allFrames } from '../ui/windows.js';
-import { setTool, getTool, undo, deselectAll, setBuildMode, removeKeyTargets, SPACES, getSpace, setSpace, holdGhost, holdPicture } from './build.js';
+import * as Win from '../ui/windows.js';
+const { getFrame, allFrames } = Win;
+import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
+import { armSocketPlacement } from './socketedit.js';
+import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
+import { LIGHT_DEFAULTS } from '../../../shared/components.js';
+import { MESH_DEFAULT } from '../meshdefaults.js';
+import { GI_PLACE } from '../render/gioutline.js';
+import { ESSENTIAL_NAMES, ESSENTIALS } from '../../../shared/particle_effects.js';
 import { THREE, scene } from '../core.js';
 import { svg as iconSvg } from '../ui/icons.js';
 import { withKeys, KEYHINTS } from './keyhints.js';
 import * as Edits from './writes.js';
+import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { structureTools, currentTool as structureTool } from './structure_ui.js';
 import { TABS, openingTab, useTab } from './tabs.js';
 import { placeStatusChips } from '../ui/statuschips.js';
@@ -78,7 +86,7 @@ function build() {
     b.dataset.tool = t.id; b.disabled = !!t.disabled;
     b.title = withKeys(withKeys(t.title, { select: 'selectExtend', move: 'gizmo', rotate: 'gizmo', scale: 'gizmo', pivot: 'gizmo' }[t.id]), 'toolKeys');
     b.title = withKeys(b.title, { select: 'editCamera', move: 'resetTransform', rotate: 'resetTransform', scale: 'resetTransform', pivot: 'resetTransform' }[t.id]);
-    b.onclick = () => setTool(t.id);
+    b.onclick = () => { setTool(t.id); if (workspaceMode() === 'see' && t.id !== 'select' && selection().length && !canEditSel()) Edits.warnNoBuildRights(); };
     if (SPACES[t.id]?.length > 1) b.oncontextmenu = (e) => {
       e.preventDefault(); closeMenus();
       const pop = el('div', 'edit-menu-pop edit-space-pop');
@@ -86,6 +94,18 @@ function build() {
         const row = el('button', 'edit-menu-item');
         row.append(el('span', '', `${getSpace(t.id) === sp ? '● ' : '○ '}${sp} axes`));
         row.onclick = () => { pop.remove(); setSpace(t.id, sp); setTool(t.id); };
+        pop.append(row);
+      }
+      if (t.id === 'rotate') {
+        const row = el('button', 'edit-menu-item');
+        row.style.borderTop = '1px solid rgba(255,255,255,0.15)';
+        const label = el('span', ''); label.innerHTML = `${iconSvg(getOwnOrigins() ? 'check' : 'square', 12)} individual origins`; row.append(label);
+        const objectAxes = getSpace('rotate') === 'object';
+        row.disabled = objectAxes; if (objectAxes) row.style.opacity = '0.5';
+        row.title = objectAxes
+          ? 'This option only works in world axes. In object axes, each thing already turns around its own pivot.'
+          : 'With several things selected, a turn in world axes turns each about its own pivot instead of turning them together about their shared centre.';
+        row.onclick = () => { pop.remove(); setOwnOrigins(!getOwnOrigins()); setTool(t.id); };
         pop.append(row);
       }
       const r = b.getBoundingClientRect();
@@ -97,42 +117,114 @@ function build() {
   bus.on('tool', paintTools);
 
   const menus = el('div', 'edit-menus');
+  const canEditSel = () => { const sel = selection(); return sel.length > 0 && sel.every((id) => hasLevel(Edits.clientLevelFor(id), 'edit')); };
   menus.append(
-    menu('Edit', () => [
-      { label: 'undo\tCtrl+Z', run: undo, title: KEYHINTS.undo.before },
-      { label: 'redo\tCtrl+Shift+Z', run: () => Edits.redo(), title: KEYHINTS.undo.before },
-      { label: 'deselect\tEsc', run: deselectAll },
-      { label: 'delete\tDel', run: removeKeyTargets },
-      { label: 'make reset button (first selected resets the rest)', run: () => { const sel = selection(); if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn'); void Edits.makeResetButton(sel[0], sel.slice(1)); },
-        title: 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands right now.' },
-      { label: 'set home here', run: () => { const sel = selection(); if (!sel.length) return flashHint('select something first', 3000, 'attn'); void Edits.setHomeHere(sel); },
-        title: 'Where a reset button sends the selected things back to: where they stand now.' },
-      { label: 'leave builder mode\tB', run: () => setBuildMode(false) },
-    ]),
-    menu('Create', () => [
-      { label: 'Empty', run: () => holdGhost('@empty', 'empty'), title: 'a bare entity: a place to parent things under (Unity\'s Create Empty)' },
-      { label: 'Light', run: () => holdGhost('@light', 'light'), title: 'a point light, placed where you click' },
-      { label: 'GI volume', run: () => holdGhost('@gi-volume', 'GI volume'), title: 'a box of baked bounce light for a room (Godot\'s VoxelGI, Unity\'s Adaptive Probe Volume): its lamps\' light off the walls, floor and furniture. Placed where you click, its floor there; resize it with the scale tool. What moves is left out of the bake' },
-      ...[['box', 'Box'], ['sphere', 'Sphere'], ['cylinder', 'Cylinder'], ['plane', 'Plane'], ['capsule', 'Capsule']].map(([k, lab]) => ({ label: lab, run: () => holdGhost(`@mesh:${k}`, k),
-        title: `a ${k}: a parametric body with no model (its mesh card sets shape and size), placed where you click` })),
-      { label: 'Picture…', run: () => holdPicture(), title: 'an image of its own: pick a PNG, JPEG or WebP, then click where it stands (its height follows the image)' },
-      { label: 'Model from the library…', run: () => { L = useTab(L, 'build'); save(); apply(); setTimeout(() => document.querySelector('[data-frame="build"] input[type="text"], [data-frame="build"] input')?.focus(), 50); },
-        title: 'the Build tab: search the library, click a model, click the world' },
-      { label: 'Blueprint…', run: () => { L = useTab(L, 'build'); save(); apply(); }, title: 'the Build tab\'s Blueprints: saved groups of things, placed as copies' },
-      { label: '— Environment —', run: () => {}, title: 'the world\'s sky, weather, ground and grass' },
-      ...[['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass']].map(([k, lab]) => ({ label: `   ${lab}`, run: () => { L = useTab(L, 'build'); save(); apply(); openWorldCard(k); },
-        title: `the world's ${lab.toLowerCase()}: its card in the Inspector, its presets in Build ▸ World` })),
-    ]),
-    menu('Layout', () => [
-      { label: 'reset workspace layout', run: () => { L = { ...DEF }; save(); apply(); } },
-      { label: `${getFrame('chat')?.visible ? 'hide' : 'show'} chat`, run: () => { getFrame('chat')?.toggle(); apply(); } },
-      { label: `${getFrame('console')?.visible ? 'hide' : 'show'} console (scripts)`, run: () => getFrame('console')?.toggle() },
-    ]),
+    menu('Edit', () => {
+      const mayBuild = Edits.hasBuildRights(), sel = selection();
+      const hasSel = sel.length > 0;
+      const editSel = canEditSel();
+      const refuseBuild = () => Edits.warnNoBuildRights();
+      const noEdit = !editSel && (hasSel || !mayBuild);
+      const needSelHint = () => flashHint('select something first', 3000, 'attn');
+      const tryOrRefuse = (p) => { void p.then((r) => { if (r?.noop) refuseBuild(); }); };
+      return [
+        { label: 'undo\tCtrl+Z', run: mayBuild ? undo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : Edits.NO_BUILD_RIGHTS, limited: !mayBuild },
+        { label: 'redo\tCtrl+Shift+Z', run: mayBuild ? redo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : Edits.NO_BUILD_RIGHTS, limited: !mayBuild },
+        { label: 'deselect\tEsc', run: deselectAll },
+        { label: 'delete\tDel',
+          run: editSel ? removeKeyTargets : noEdit ? () => (hasSel ? tryOrRefuse(Edits.del(sel)) : refuseBuild()) : needSelHint,
+          title: editSel ? undefined : noEdit ? Edits.NO_BUILD_RIGHTS : 'select something first', limited: !editSel },
+        { label: 'make reset button (first selected resets the rest)', run: () => {
+            if (noEdit) { if (sel.length >= 2) tryOrRefuse(Edits.makeResetButton(sel[0], sel.slice(1))); else refuseBuild(); return; }
+            if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn');
+            void Edits.makeResetButton(sel[0], sel.slice(1));
+          },
+          title: noEdit ? Edits.NO_BUILD_RIGHTS : 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands right now.', limited: noEdit },
+        { label: 'set home here', run: () => {
+            if (noEdit) { if (hasSel) tryOrRefuse(Edits.setHomeHere(sel)); else refuseBuild(); return; }
+            if (!hasSel) return needSelHint();
+            void Edits.setHomeHere(sel);
+          },
+          title: noEdit ? Edits.NO_BUILD_RIGHTS : 'Where a reset button sends the selected things back to: where they stand now.', limited: noEdit },
+        { label: 'leave builder mode\tB', run: () => (workspaceMode() === 'see' ? setReadOnlyMode(false) : setBuildMode(false)) },
+      ];
+    }),
+    menu('Create', () => {
+      const dis = !Edits.hasBuildRights();
+      const gate = (it) => (dis ? { ...it, limited: true, title: Edits.NO_BUILD_RIGHTS, run: () => Edits.warnNoBuildRights() } : it);
+      const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+      const shapes = (COMPONENTS.mesh?.enums?.shape ?? ['box', 'sphere', 'cylinder', 'plane', 'capsule']).map((k) => {
+        const size = MESH_DEFAULT[k] ?? [1, 1, 1];
+        return gate({
+          label: cap(k),
+          run: () => createAtLook({ mesh: { shape: k, size }, label: k }, { what: `create ${k}` }),
+          title: `Create a ${k} primitive where the camera is looking`,
+        });
+      });
+      const lightDefaultsFor = (kind) => (
+        kind === 'spot' ? { ...LIGHT_DEFAULTS, kind: 'spot', angle: Math.PI / 4, inner: 0.2 }
+          : kind === 'directional' ? { kind: 'directional', color: 0xfff5e4 }
+            : { ...LIGHT_DEFAULTS, kind: 'point' }
+      );
+      const lights = (COMPONENTS.light?.enums?.kind ?? ['point', 'spot', 'directional']).map((kind) => gate({
+        label: kind === 'directional' ? 'Directional (sun)' : cap(kind),
+        run: () => createAtLook({ light: lightDefaultsFor(kind), label: `${kind} light` }, { what: `create ${kind} light`, yOffset: 1.5 }),
+        title: COMPONENTS.light?.docs?.kind ?? `Create a ${kind} light`,
+      }));
+      lights.push(gate({
+        label: 'GI volume',
+        run: () => createAtLook({ zone: { shape: 'box', size: [...GI_PLACE.size] }, 'gi-volume': {}, label: GI_PLACE.label }, { what: 'create GI volume', yOffset: GI_PLACE.size[1] / 2 }),
+        title: 'A box of baked bounce light for a room (Godot\'s VoxelGI, Unity\'s Adaptive Probe Volume): its lamps\' light off the walls, floor and furniture. It stands where the camera is looking; resize it with the scale tool. What moves is left out of the bake',
+      }));
+      const effects = ESSENTIAL_NAMES.map((name) => gate({
+        label: cap(name),
+        run: () => createAtLook({ particles: { effect: name, playing: true }, label: name }, { what: `create ${name} effect`, yOffset: 0.5 }),
+        title: `Create a ${ESSENTIALS[name]?.reads ?? name} particle emitter`,
+      }));
+      const sel = selection();
+      const hasSel = sel.length > 0;
+      const bps = Edits.blueprints();
+      const bpItems = bps.length
+        ? bps.map((b) => gate({
+            label: b.name || b.hash.slice(0, 14),
+            run: () => placeBlueprintAtLook(b.hash, b.name || 'blueprint'),
+            title: `${b.parts ?? '?'} part${b.parts === 1 ? '' : 's'} — place a copy where the camera is looking`,
+          }))
+        : [{ label: 'None yet', disabled: true, title: 'Select something and click Save as blueprint to publish one here' }];
+      const envs = [['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass']].map(([k, lab]) => gate({
+        label: lab,
+        run: () => { L = useTab(L, 'build'); save(); apply(); openWorldCard(k); },
+        title: `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
+      }));
+      return [
+        gate({ label: 'Empty', run: () => createAtLook({ label: 'empty' }, { what: 'create empty' }), title: 'Create a bare entity for grouping or parenting' }),
+        { label: 'Shape', children: shapes, title: 'Parametric mesh primitives' },
+        { label: 'Light', children: lights, title: 'Scene lights' },
+        gate({ label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' }),
+        gate({ label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' }),
+        { label: 'Effect', children: effects, title: 'Built-in particle presets' },
+        hasSel
+          ? gate({ label: 'Seat / socket', run: () => armSocketPlacement(sel[0]), title: `Click a spot on ${sel[0]} to place a station socket` })
+          : { label: 'Seat / socket', disabled: true, title: 'Select a thing first to place a station socket on it' },
+        gate({ label: 'Model…', run: () => { L = useTab(L, 'build'); save(); apply(); setTimeout(() => document.querySelector('[data-frame="build"] input[type="text"], [data-frame="build"] input')?.focus(), 50); },
+          title: 'Open the Build library search to pick a 3D model' }),
+        { label: 'Blueprint', children: bpItems, title: 'Published blueprints in this world' },
+        { label: 'Environment', children: envs, title: 'World sky, weather, terrain, and grass' },
+      ];
+    }),
+    menu('Layout', () => {
+      const mayBuild = Edits.hasBuildRights();
+      return [
+        { label: 'reset workspace layout', run: () => { L = { ...DEF }; save(); apply(); } },
+        { label: `${getFrame('chat')?.visible ? 'hide' : 'show'} chat`, run: () => { getFrame('chat')?.toggle(); apply(); } },
+        { label: `${getFrame('console')?.visible ? 'hide' : 'show'} console (scripts)`, run: mayBuild ? () => getFrame('console')?.toggle() : () => Edits.warnNoBuildRights(), limited: !mayBuild, title: mayBuild ? undefined : Edits.NO_BUILD_RIGHTS },
+      ];
+    }),
     menu('HUD Panels', () => allFrames().filter((f) => !f.docked && !f.el.classList.contains('edit')).map((f) => ({
       label: `${f.visible ? '● ' : '○ '}${panelName(f.id)}`, run: () => { f.toggle(); if (f.visible) f.el.style.zIndex = '30'; },
     }))),
   );
-  const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = 'Ctrl+Z'; undoBtn.onclick = undo;
+  const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = 'Ctrl+Z'; undoBtn.onclick = () => (Edits.hasBuildRights() ? undo() : Edits.warnNoBuildRights());
   const view = el('div', 'edit-viewbtns');
   const tick = (on) => (on ? '✓ ' : '   ');   // a plain check mark: ☑ draws as a colour emoji on some systems
   const vmenu = menu('Viewport', () => [
@@ -164,8 +256,12 @@ function build() {
   vbar.append(vmenu, camSw, wire, smenu);
   view.append(full);
   const mode = el('span', 'build-mode-label');
+  const roLeave = el('button', 'edit-btn edit-ro-leave', 'leave (B)');
+  roLeave.title = 'leave builder mode (B or Esc)';
+  roLeave.onclick = () => setReadOnlyMode(false);
+  roLeave.hidden = true;
   const seat = el('span', 'edit-seat');
-  top.append(seat, menus, undoBtn, view, mode);
+  top.append(seat, menus, undoBtn, roLeave, view, mode);
   bus.on('tool', () => { mode.textContent = getTool(); });
   mode.textContent = getTool();
 
@@ -174,7 +270,7 @@ function build() {
   dragSplit(split, (_dx, dy) => { L.leftSplit = clamp(L.leftSplit + dy / left.clientHeight, 0.15, 0.85); });
   addEventListener('resize', () => { if (on) apply(); });
 
-  els = { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, vbar };
+  els = { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, vbar, menus, undoBtn, view, mode, roLeave };
   paintTools();
   return els;
 }
@@ -230,7 +326,10 @@ function toggleIsolate() {
   flashHint(`isolated: ${n} thing${n === 1 ? '' : 's'} shown, in your view only — Viewport ▸ isolate selected again shows the rest`, 4000);
 }
 
-function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.(); }
+function toggleFullscreen() {
+  if (document.fullscreenElement) { Win.noteOwnFullscreenExit?.(); Promise.resolve(document.exitFullscreen?.()).catch(() => {}); }
+  else document.documentElement.requestFullscreen?.();
+}
 register({ id: 'view:fullscreen', title: 'full screen', key: 'F11', group: 'view',
   keywords: ['fullscreen', 'full screen', 'video', 'record', 'hide browser', 'kiosk'],
   detail: 'the whole screen, no browser chrome: F11 or the button toggles it; Esc leaves it', run: toggleFullscreen });
@@ -249,26 +348,60 @@ function menu(label, items) {
   const wrap = el('span', 'edit-menu');
   const b = el('button', 'edit-btn', `${label} ▾`);
   const pop = el('div', 'edit-menu-pop'); pop.hidden = true;
+  const makeLeaf = (it) => {
+    const row = el('button', 'edit-menu-item');
+    const [txt, key] = it.label.split('\t');
+    row.append(el('span', '', txt)); if (key) row.append(el('kbd', '', key));
+    if (it.title) row.title = it.title;
+    if (it.disabled) { row.disabled = true; row.style.opacity = '0.45'; }
+    else {
+      if (it.limited) { row.setAttribute('aria-disabled', 'true'); row.style.opacity = '0.45'; }
+      row.onclick = () => { closeMenus(); it.run(); };
+    }
+    return row;
+  };
   b.onclick = (e) => {
     e.stopPropagation();
     const open = pop.hidden;
     closeMenus();
     if (!open) return;
     pop.innerHTML = '';
+    const closeSubs = (except = null) => {
+      for (const s of pop.querySelectorAll('.edit-submenu-pop')) if (s !== except) s.hidden = true;
+      for (const t of pop.querySelectorAll('.edit-menu-item.sub-open')) if (t.nextElementSibling !== except) t.classList.remove('sub-open');
+    };
     for (const it of items()) {
-      const row = el('button', 'edit-menu-item');
-      const [txt, key] = it.label.split('\t');
-      row.append(el('span', '', txt)); if (key) row.append(el('kbd', '', key));
-      if (it.title) row.title = it.title;
-      row.onclick = () => { closeMenus(); it.run(); };
-      pop.append(row);
+      if (Array.isArray(it.children)) {
+        const subWrap = el('div', 'edit-menu-sub');
+        const row = el('button', 'edit-menu-item');
+        row.dataset.submenu = it.label.toLowerCase();
+        row.append(el('span', '', it.label), el('span', 'edit-sub-arrow', '▸'));
+        if (it.title) row.title = it.title;
+        const subPop = el('div', 'edit-submenu-pop'); subPop.hidden = true;
+        for (const ch of it.children) subPop.append(makeLeaf(ch));
+        const openSub = () => {
+          closeSubs(subPop);
+          subPop.hidden = false;
+          row.classList.add('sub-open');
+          const r = subPop.getBoundingClientRect();
+          subPop.classList.toggle('flip-left', r.right > innerWidth - 8);
+        };
+        subWrap.onmouseenter = openSub;
+        row.onclick = (ev) => { ev.stopPropagation(); if (subPop.hidden) openSub(); else closeSubs(); };
+        subWrap.append(row, subPop);
+        pop.append(subWrap);
+      } else {
+        const row = makeLeaf(it);
+        row.onmouseenter = () => closeSubs();
+        pop.append(row);
+      }
     }
     pop.hidden = false;
   };
   wrap.append(b, pop);
   return wrap;
 }
-function closeMenus() { for (const p of document.querySelectorAll('.edit-menu-pop')) p.hidden = true; for (const p of document.querySelectorAll('.edit-space-pop')) p.remove(); }
+function closeMenus() { for (const p of document.querySelectorAll('.edit-menu-pop, .edit-submenu-pop')) p.hidden = true; for (const t of document.querySelectorAll('.edit-menu-item.sub-open')) t.classList.remove('sub-open'); for (const p of document.querySelectorAll('.edit-space-pop')) p.remove(); }
 addEventListener('pointerdown', (e) => { if (!(e.target instanceof Element && e.target.closest('.edit-menu, .edit-space-pop'))) closeMenus(); }, true);
 const menuOpen = () => [...document.querySelectorAll('.edit-menu-pop')].some((p) => !p.hidden) || !!document.querySelector('.edit-space-pop');
 addEventListener('keydown', (e) => { if (e.key !== 'Escape' || !menuOpen()) return; closeMenus(); e.preventDefault(); e.stopImmediatePropagation(); }, true);
@@ -291,7 +424,6 @@ function paintTools() {
 
 const TOOLS_H = () => TOOLS.length * 36 + 16;
 let dockOpen = false;
-try { dockOpen = localStorage.getItem('ew.edit.dock') === 'open'; } catch { }
 function fitDock(TOP) {
   const dock = document.getElementById('dock'); if (!dock) return TOP;
   const wrench = dock.querySelector('button[data-toggles="edit"]');
@@ -299,7 +431,7 @@ function fitDock(TOP) {
   if (!more) {
     more = document.createElement('button'); more.className = 'dock-more'; more.title = 'more panels';
     more.innerHTML = '<svg width="20" height="6" viewBox="0 0 20 6" aria-hidden="true"><circle cx="3" cy="3" r="2.4" fill="currentColor"/><circle cx="10" cy="3" r="2.4" fill="currentColor"/><circle cx="17" cy="3" r="2.4" fill="currentColor"/></svg>';
-    more.onclick = (e) => { e.stopPropagation(); dockOpen = !dockOpen; try { localStorage.setItem('ew.edit.dock', dockOpen ? 'open' : 'folded'); } catch { } apply(); };
+    more.onclick = (e) => { e.stopPropagation(); dockOpen = !dockOpen; apply(); };
     dock.insertBefore(more, wrench ?? dock.querySelector('.dock-grip'));
   }
   for (const b of dock.querySelectorAll('.edit-overflow')) b.classList.remove('edit-overflow');
@@ -323,12 +455,13 @@ function unfitDock() {
 
 function apply() {
   if (!els || !on) return;
+  const readOnly = workspaceMode() === 'see';
   const { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip } = els;
-  const rtab = RTABS.some(([id]) => id === L.rightTab) && getFrame(L.rightTab) ? L.rightTab : 'inspector';
+  const rtab = readOnly ? 'inspector' : (RTABS.some(([id]) => id === L.rightTab) && getFrame(L.rightTab) ? L.rightTab : 'inspector');
   right.dataset.tab = rtab;
   for (const b of rtabs.children) b.classList.toggle('on', b.dataset.tab === rtab);
   for (const [id] of RTABS) { const f = getFrame(id); if (f) f.el.style.flex = id === rtab ? '1 1 0' : ''; }
-  const TOP = 40, RAIL = 48;
+  const TOP = 40, RAIL = 42;
   top.style.cssText = `left:0; right:0; top:0; height:${TOP}px`;
   const dockBottom = fitDock(TOP);
   tools.style.cssText = `left:0; top:${TOP}px; bottom:0; width:${RAIL}px; padding-top:${Math.max(46, Math.round(dockBottom - TOP + 8))}px`;
@@ -343,15 +476,16 @@ function apply() {
   document.body.style.setProperty('--edit-right-w', `${rightW}px`);
   const chat = getFrame('chat');
   const chatOn = !!chat?.visible;
-  const tab = TABS.some(([id]) => id === L.leftTab) && getFrame(L.leftTab) ? L.leftTab : 'build';
+  const tab = readOnly ? 'hierarchy' : (TABS.some(([id]) => id === L.leftTab) && getFrame(L.leftTab) ? L.leftTab : 'build');
   left.dataset.tab = tab;
   for (const b of tabs.children) b.classList.toggle('on', b.dataset.tab === tab);
-  const hh = (chatOn ? Math.round(left.clientHeight * L.leftSplit) : left.clientHeight) - tabs.offsetHeight;
+  const hh = (chatOn ? Math.round(left.clientHeight * L.leftSplit) : left.clientHeight) - (tabs.hidden ? 0 : tabs.offsetHeight);
   for (const [id] of TABS) { const f = getFrame(id); if (f) f.el.style.flex = id === tab ? `0 0 ${Math.max(0, hh)}px` : ''; }
   split.hidden = !chatOn;
   if (chat) chat.el.style.flex = '1 1 0';
   fitSeat();
-  paintStrip();
+  placeStatusChips();
+  if (!readOnly) paintStrip();
 }
 
 let seatTimer = 0;
@@ -361,23 +495,49 @@ let playPanels = null;
 const PANELS_KEY = 'ew.edit.panels';
 function readPanels() { try { const v = JSON.parse(localStorage.getItem(PANELS_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } }
 function savePanels(ids) { try { localStorage.setItem(PANELS_KEY, JSON.stringify(ids)); } catch { } }
-function enter() {
-  const { top, tools, left, right, lsplit, rsplit, tabs, rtabs } = build();
+let enteredMode = null;
+function enter(mode = 'edit') {
+  if (on) exit();
+  const readOnly = mode === 'see';
+  const { top, tools, left, right, lsplit, rsplit, tabs, rtabs, menus, undoBtn, view, mode: modeEl, roLeave, strip } = build();
   on = true;
+  dockOpen = false;
+  enteredMode = mode;
   for (const e of [top, tools, left, right, lsplit, rsplit]) e.hidden = false;
-  els.vbar.hidden = false;
+  // Tool buttons and undo stay visible for basic users (same per-thing rule as menus, ready for own-avatar editing).
+  for (const b of tools.children) b.hidden = false;
+  // Keep viewport/free-cam/wireframe chrome hidden in basic mode (no wireframe/free-cam advantage);
+  // modeEl is the right-aligned active-tool-name readout (getTool()), hidden here so it doesn't crowd leave (B).
+  els.vbar.hidden = readOnly;
+  strip.hidden = true;
+  menus.hidden = false;
+  undoBtn.hidden = false;
+  view.hidden = readOnly;
+  modeEl.hidden = readOnly;
+  tabs.hidden = false;
+  rtabs.hidden = false;
+  for (const b of tabs.children) b.hidden = readOnly && b.dataset.tab !== 'hierarchy';
+  for (const b of rtabs.children) b.hidden = readOnly && b.dataset.tab !== 'inspector';
+  roLeave.hidden = !readOnly;
   document.body.classList.add('edit-workspace');
   bus.emit('dock-moved');
   const bd = getFrame('build'), h = getFrame('hierarchy'), i = getFrame('inspector'), c = getFrame('chat');
-  bd?.dock(left); h?.dock(left);
-  left.prepend(tabs, ...[bd?.el, h?.el].filter(Boolean));
   const hs = getFrame('history'), at = getFrame('attributes');
-  i?.dock(right); at?.dock(right); hs?.dock(right);
-  right.prepend(rtabs, ...[i?.el, at?.el, hs?.el].filter(Boolean));
+  if (readOnly) {
+    h?.dock(left);
+    left.prepend(tabs, ...[h?.el].filter(Boolean));
+    i?.dock(right);
+    right.prepend(rtabs, ...[i?.el].filter(Boolean));
+  } else {
+    bd?.dock(left); h?.dock(left);
+    left.prepend(tabs, ...[bd?.el, h?.el].filter(Boolean));
+    i?.dock(right); at?.dock(right); hs?.dock(right);
+    right.prepend(rtabs, ...[i?.el, at?.el, hs?.el].filter(Boolean));
+  }
   if (c) { prevChat = c.visible; c.dock(left); if (!c.visible) c.show(); }
   playPanels = loosePanels().filter((f) => f.visible).map((f) => f.id);
   for (const f of loosePanels()) if (f.visible) f.hide();
-  for (const id of readPanels()) getFrame(id)?.show();
+  if (!readOnly) for (const id of readPanels()) getFrame(id)?.show();
   const w = getFrame('world');
   prevWorld = !!w?.visible;
   if (w?.visible) w.hide();
@@ -387,7 +547,9 @@ function enter() {
 }
 function exit() {
   if (!els || !on) return;
+  const wasReadOnly = enteredMode === 'see';
   on = false;
+  enteredMode = null;
   clearInterval(seatTimer); seatTimer = 0;
   const { top, tools, left, right, lsplit, rsplit, strip } = els;
   for (const e of [top, tools, left, right, lsplit, rsplit, strip]) e.hidden = true;
@@ -400,7 +562,7 @@ function exit() {
   const c = getFrame('chat');
   for (const f of [getFrame('build'), getFrame('hierarchy'), getFrame('inspector'), getFrame('attributes'), getFrame('history'), c]) { if (f) { f.el.style.flex = ''; f.undock(); } }
   if (c && prevChat != null) c[prevChat ? 'show' : 'hide']();
-  savePanels(loosePanels().filter((f) => f.visible).map((f) => f.id));
+  if (!wasReadOnly) savePanels(loosePanels().filter((f) => f.visible).map((f) => f.id));
   for (const f of loosePanels()) if (f.visible) f.hide();
   for (const id of playPanels ?? []) getFrame(id)?.show();
   playPanels = null;
@@ -411,9 +573,9 @@ function exit() {
 }
 
 export function initEditLayout() {
-  bus.on('build-mode', (v) => (v ? enter() : exit()));
-  return { apply, isOn: () => on };
+  bus.on('build-mode', (_on, m) => { const mode = m !== undefined ? m : workspaceMode(); if (mode) enter(mode); else exit(); });
+  return { apply, isOn: () => on, mode: () => workspaceMode() };
 }
 
-export const editLayoutDebug = () => ({ on, layout: { ...L }, tool: getTool(), tab: els?.left.dataset.tab ?? null,
+export const editLayoutDebug = () => ({ on, mode: workspaceMode(), layout: { ...L }, tool: getTool(), tab: els?.left.dataset.tab ?? null,
   docked: allFrames().filter((f) => f.docked).map((f) => f.id) });

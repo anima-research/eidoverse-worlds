@@ -6,23 +6,23 @@ import { serverNow } from '../serverclock.js';
 import { defsRegistry } from '../defs.js';
 import { selectRow } from './rows.js';
 import { previewSky, skyArgs, skyImpl, WEATHERS, CLOUDS } from '../sky/sky.js';
-import { loggedSky, skyPreviewing, skyRendering, skyDegraded, getCloudQuality, cloudsOffByBudget } from '../sky/sky.js';
+import { loggedSky, skyPreviewing, skyRendering, skyDegraded, skyExtrasAvailable, getCloudQuality, cloudsOffByBudget } from '../sky/sky.js';
 import { loggedEnvironment, previewEnvironment } from '../sky/sky.js';
 import { effectiveClock } from '../../../shared/forecast.js';
 import { stateLines } from '../ui/statelines.js';
 
 const SLIDERS = [
-  ['hours', 'time', 0, 24, 0.1, 12],
-  ['rate', 'rate', 0, 48, 0.5, 0],
-  ['azimuth', 'azim', 0, 360, 5, 180],
-  ['sun', 'sun', 0, 2.5, 0.05, 1],
-  ['ambient', 'ambnt', 0, 2.5, 0.05, 1],
-  ['fill', 'fill', 0, 2.5, 0.05, 1],
+  ['hours', 'Time', 0, 24, 0.1, 12],
+  ['rate', 'Rate', 0, 48, 0.5, 0],
+  ['azimuth', 'Azimuth', 0, 360, 5, 180],
+  ['sun', 'Sun', 0, 2.5, 0.05, 1],
+  ['ambient', 'Ambient', 0, 2.5, 0.05, 1],
+  ['fill', 'Fill', 0, 2.5, 0.05, 1],
 ];
 // the world's environment (its own component, not the sky's): written with a merge, only the fields you moved
 const ENV_SLIDERS = [
-  ['tonemapExposure', 'expos', 0.3, 1.8, 0.05, 1],
-  ['fogDensity', 'fog', 0, 0.054, 0.001, 0.018],
+  ['tonemapExposure', 'Exposure', 0.3, 1.8, 0.05, 1],
+  ['fogDensity', 'Fog', 0, 0.054, 0.001, 0.018],
 ];
 
 export function paintSky(body) {
@@ -47,7 +47,8 @@ export function paintSky(body) {
     if (!L) { lines.set('no sky logged yet', skyRendering() ? 'loading…' : null); return; }
     const a = L.args;
     const parts = [];
-    if (a.system === 'skymesh') parts.push('basic sky');
+    if (a.gradient) parts.push('gradient sky');
+    else if (a.system === 'skymesh') parts.push('basic sky');
     const ec = effectiveClock({ ...a, ts: L.t0 }, serverNow());
     if (ec.mode === 'real') parts.push(`real clock (${ec.tz})`);
     else {
@@ -56,7 +57,7 @@ export function paintSky(body) {
         + `${ec.mode === 'rated' ? ' (running)' : ''}${ec.requestedTz ? ` (tz ${ec.requestedTz} not recognised)` : ''}`);
     }
     if (a.weather) parts.push(a.weather);
-    const basic = a.system === 'skymesh';
+    const basic = a.system === 'skymesh' || !!a.gradient || !skyExtrasAvailable();
     const clouds = basic ? a.clouds : (CLOUDS.includes(a.clouds) ? a.clouds : 'cumulus');
     if (clouds) parts.push(`clouds ${clouds}`);
     if (a.world && a.world !== 'earth') parts.push(a.world);
@@ -64,8 +65,9 @@ export function paintSky(body) {
     if (skyRendering()) you.push('loading…');
     if (skyPreviewing()) you.push('previewing (not logged)');
     else if (commit.classList.contains('dirty')) you.push("your unsaved edits aren't shown — a new sky was logged");
-    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your clouds setting in Video settings is off)');
-    if (skyDegraded() && a.system !== 'skymesh') you.push("the basic sky (this GPU can't run the full one)");
+    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your Clouds setting in Settings › Video is off)');
+    if (skyDegraded() && a.system !== 'skymesh' && !a.gradient) you.push("the basic sky (this GPU can't run the full one)");
+    else if (!skyExtrasAvailable() && a.system === 'eidoverse' && !a.gradient) you.push('built-in sky (detailed sky extras not installed)');
     lines.set(parts.join(' · '), you.join(' · '));
   };
   bus.on('sky-state', readState);
@@ -90,12 +92,14 @@ export function paintSky(body) {
     return a;
   };
 
-  const mkRow = (label, node) => {
+  const mkRow = (label, ...nodes) => {
     const row = document.createElement('div');
-    row.className = 'row';
+    row.className = 'row wide';
     const nm = document.createElement('span');
     nm.className = 'nm'; nm.textContent = label;
-    row.append(nm, node);
+    const ctl = document.createElement('span');
+    ctl.className = 'ctl'; ctl.append(...nodes);
+    row.append(nm, ctl);
     return row;
   };
 
@@ -120,21 +124,25 @@ export function paintSky(body) {
   bus.on('defs-updated', fillPresets);
   body.appendChild(presetWrap);
 
-  const { row: wxRow, select: wx } = selectRow('wx', WEATHERS, null,
+  const { row: wxRow, select: wx } = selectRow('Weather', WEATHERS, null,
     (v) => preview({ weather: v, transition: 12 }));
   body.appendChild(wxRow);
 
-  const { row: clRow, select: cl } = selectRow('cloud', CLOUDS, 'cumulus',
+  const { row: clRow, select: cl } = selectRow('Clouds', CLOUDS, 'cumulus',
     (v) => preview({ clouds: v }));
   body.appendChild(clRow);
 
-  const { row: syRow, select: sy } = selectRow('sky', [['eidoverse', 'detailed'], ['skymesh', 'basic']], 'eidoverse',
-    (v) => preview({ system: v }));
+  const { row: syRow, select: sy } = selectRow('Sky', [['skymesh', 'SkyMesh (built-in)'], ['eidoverse', 'Detailed (extras)']], 'skymesh',
+    (v) => preview({ system: v, gradient: undefined }));
   body.appendChild(syRow);
   const BASIC_ONLY = new Set(['azimuth', 'fill']);
   const basicRows = [];
   const syncBasicOnly = () => {
     const dead = skyImpl() === 'eidoverse';
+    const hasExtras = skyExtrasAvailable();
+    const detailedOpt = [...sy.options].find((o) => o.value === 'eidoverse');
+    if (detailedOpt && detailedOpt.disabled !== !hasExtras) detailedOpt.disabled = !hasExtras;
+    if (!hasExtras && !skyArgs().system && sy.value === 'eidoverse') sy.value = 'skymesh';
     for (const { row, input } of basicRows) {
       if (input.disabled !== dead) input.disabled = dead;
       const d = dead ? 'none' : '';
@@ -155,8 +163,7 @@ export function paintSky(body) {
       commit.classList.add('dirty');
     };
     inputs[key] = input;
-    const row = mkRow(label, input);
-    row.appendChild(val);
+    const row = mkRow(label, input, val);
     if (BASIC_ONLY.has(key)) basicRows.push({ row, input });
     body.appendChild(row);
   }
@@ -177,9 +184,8 @@ export function paintSky(body) {
       commit.classList.add('dirty');
     };
     envInputs[key] = input;
-    const row = mkRow(label, input);
+    const row = mkRow(label, input, val);
     row.title = 'the world\'s environment, not the sky: it holds whatever lights the world';
-    row.appendChild(val);
     body.appendChild(row);
   }
   const syncEnv = () => {
@@ -195,12 +201,12 @@ export function paintSky(body) {
   bus.on('sky-ready', syncBasicOnly);
   bus.on('sky-state', syncBasicOnly);
 
-  const { row: ckRow, select: ck } = selectRow('clock',
-    [['', 'authored (slider)']], '', null);
+  const { row: ckRow, select: ck } = selectRow('Clock',
+    [['', 'Authored (slider)']], '', null);
   const fillClocks = () => defsRegistry().then((reg) => {
     const sa = skyArgs(); const want = typeof sa.tz === 'string' ? sa.tz : ck.value;
     ck.textContent = '';
-    ck.appendChild(new Option('authored (slider)', ''));
+    ck.appendChild(new Option('Authored (slider)', ''));
     for (const c of Object.values(reg.skyClocks ?? {})) {
       if (c?.tz) ck.appendChild(new Option(c.label ?? c.tz, c.tz));
     }
@@ -214,7 +220,7 @@ export function paintSky(body) {
   const syncClockUi = () => {
     const g = gather(); const real = typeof g.tz === 'string' && g.tz !== '';
     for (const k of ['hours', 'rate']) {
-      const input = inputs[k], row = input?.parentNode; if (!input || !row) continue;
+      const input = inputs[k], row = input?.closest?.('.row') ?? input?.parentNode; if (!input || !row) continue;
       input.disabled = real;
       const d = real ? 'none' : '';
       if (row.style.display !== d) row.style.display = d;
@@ -234,13 +240,13 @@ export function paintSky(body) {
   ckRow.title = 'real time: the sun tracks the named city’s actual clock — noon is noon';
   body.appendChild(ckRow);
 
-  commit.textContent = '✓ log to world';
-  commit.title = 'share this sky with everyone, permanently';
+  commit.textContent = '✓ Log to world';
+  commit.title = 'Share this sky with everyone, permanently';
   let loggedTimer = 0, commitSeq = 0;
   commit.onclick = async () => {
     // clean at once, so the write's own echo (which can beat its reply) forgets `local`; a refusal makes it unsaved again.
     // A ✓ logged still showing is the last write's, not this one's
-    clearTimeout(loggedTimer); commit.textContent = '✓ log to world';
+    clearTimeout(loggedTimer); commit.textContent = '✓ Log to world';
     commit.classList.remove('dirty');
     const seq = ++commitSeq;
     const before = loggedSky();
@@ -256,8 +262,8 @@ export function paintSky(body) {
       if (envPatch && !envDirty) { for (const k of Object.keys(envPatch)) envTouched.add(k); envDirty = true; commit.classList.add('dirty'); }
       return;
     }
-    commit.textContent = '✓ logged';
-    loggedTimer = setTimeout(() => { commit.textContent = '✓ log to world'; }, 1200);
+    commit.textContent = '✓ Logged';
+    loggedTimer = setTimeout(() => { commit.textContent = '✓ Log to world'; }, 1200);
   };
   body.appendChild(commit);
 
@@ -270,7 +276,7 @@ export function paintSky(body) {
     }
     if (a.weather) wx.value = a.weather;
     if (a.clouds) cl.value = a.clouds;
-    sy.value = a.system === 'skymesh' ? 'skymesh' : 'eidoverse';
+    sy.value = a.system === 'skymesh' || (!a.system && !skyExtrasAvailable()) ? 'skymesh' : 'eidoverse';
     const realTz = typeof a.tz === 'string' ? a.tz : '';
     ck.value = realTz;
     if (realTz && ck.value !== realTz) fillClocks();

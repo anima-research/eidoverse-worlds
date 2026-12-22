@@ -6,6 +6,7 @@ import { prepareQuadMaterial } from '../xr/domquad.js';
 import { PLATE_GETON_RAD } from '../xr/xrpointer.js';
 import { makeDwell, DWELL_MS } from '../ui/dwell.js';
 import { escapeHtml as esc } from '../ui/markup.js';
+import { presenceMark, presenceLabel } from '../../../shared/presencewire.js';
 
 export const HOVER_MS = DWELL_MS;
 const LEAVE_MS = 250;
@@ -58,7 +59,7 @@ export function initPlates(deps) {
     const id = hitAt(e.clientX, e.clientY);
     if (id) open(id, 'tap');
   }, { passive: true });
-  addEventListener('keydown', (e) => {
+  document.addEventListener('keydown', (e) => {   // on document: before the window's cancel fallback (controller.js), so closing the card isn't also a cancel
     if (e.key === 'Escape' && !card.hidden) { e.preventDefault(); close(); }
   });
   claimEscape(() => (card.hidden ? null : 'platecard'));
@@ -255,9 +256,10 @@ function paint() {
   if (!r) return;
   const me = d.myPos();
   const dist = me && r.avatar?.root ? r.avatar.root.position.distanceTo(me) : null;
-  const pres = r.presence ?? 'present';
+  const mark = presenceMark(r);
+  const label = presenceLabel(r);
   const known = typeof r.mic === 'boolean' || typeof r.hear === 'boolean';
-  const s = [pres, r.mic, r.hear, dist == null ? '' : Math.round(dist), !!r.xrOn, r.declares ?? ''].join('|');
+  const s = [mark, label, r.mic, r.hear, dist == null ? '' : Math.round(dist), !!r.xrOn, r.declares ?? ''].join('|');
   if (s === sig || sig === 'strip') return;
   sig = s;
   const rows = [];
@@ -274,7 +276,7 @@ function paint() {
     dist == null ? null : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)} m`].filter(Boolean).join(' · ');
   card.innerHTML = `<div class="pc-head"><span class="pc-dot" style="background:${esc(d.colorFor?.(r.id) ?? 'var(--brand)')}"></span>`
     + `<b class="pc-name">${esc(r.id)}</b>`
-    + (pres !== 'present' ? `<span class="pc-pres" data-presence="${esc(pres)}">${esc(pres)}</span>` : '')
+    + (label !== 'present' ? `<span class="pc-pres" data-presence="${esc(mark)}">${esc(label)}</span>` : '')
     + (where ? `<span class="pc-where">${esc(where)}</span>` : '') + `</div>`
     + rows.join('')
     + `<div class="pc-btns"><button type="button" data-act="mention">mention</button>${d.personMenu ? '<button type="button" class="pc-more" data-act="more" aria-haspopup="menu" title="more">⋯</button>' : ''}</div>`;

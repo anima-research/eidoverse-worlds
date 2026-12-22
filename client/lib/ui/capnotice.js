@@ -2,10 +2,8 @@ import { backendName } from '../core.js';
 import { bus } from '../base.js';
 import { takeGpuRecovered, recentGpuLosses } from '../render/gpulost.js';
 import { statusChip, clearStatusChip } from './statuschips.js';
-import { net } from '../net.js';
-import { isOwner } from '../../../shared/protocol/roles.js';
 import { shaderBudgetState } from '../realize/shaderbudget.js';
-import { graphicsNotice } from './graphics-notice.js';
+import { graphicsNotice, reportSimplified, clearSimplified, simplifiedCuts, onSimplifiedChange } from './graphics-notice.js';
 
 const LS = 'ew-capnotice-dismissed';
 export const WEBGL = {
@@ -19,7 +17,7 @@ function dismissed() { try { return new Set(JSON.parse(localStorage.getItem(LS) 
 
 const ESSENTIAL = new Set(['gpu-stop']);
 
-function show(key, { level = 'attn', label, title, body, dismissAs = [key] }) {
+function show(key, { level = 'attn', label, title, body = '', lines, dismissAs = [key] }) {
   if (dismissAs.every((k) => dismissed().has(k)) && !ESSENTIAL.has(key)) return;
   const actions = [{ label: 'got it' }];
   if (!ESSENTIAL.has(key)) {
@@ -28,10 +26,22 @@ function show(key, { level = 'attn', label, title, body, dismissAs = [key] }) {
       try { localStorage.setItem(LS, JSON.stringify([...seen])); } catch {}
     } });
   }
-  statusChip({ id: key, level, label, title, body, actions, open: ESSENTIAL.has(key) });
+  statusChip({ id: key, level, label, title, body, lines, actions, open: ESSENTIAL.has(key) });
 }
 
 const times = (n) => (n > 1 ? ` ×${n}` : '');
+
+function syncBudgetCuts(b) {
+  if (!b) { clearSimplified('budget-materials'); clearSimplified('budget-sky'); return; }
+  const plain = b.refused - b.sky;
+  if (plain > 0) reportSimplified('budget-materials', { what: plain === 1 ? 'a material' : 'some materials', why: 'shader over this device’s limit' });
+  else clearSimplified('budget-materials');
+  if (b.sky > 0 && !simplifiedCuts().some((c) => c.id.startsWith('sky-'))) {
+    reportSimplified('budget-sky', { what: 'sky', why: 'shader over this device’s limit' });
+  } else if (!b.sky) {
+    clearSimplified('budget-sky');
+  }
+}
 
 export function initCapNotice() {
   if (backendName() === 'webgl') show('webgl', WEBGL);
@@ -48,13 +58,21 @@ export function initCapNotice() {
     show('gpu-stop', { level: 'err', label: `graphics lost${times(n)}`, title: 'Graphics lost again',
       body: `The GPU reset again (${rule ?? 'twice in two minutes'}), so the page stopped reloading on its own. Reload when you are ready, ideally with lower sky or render quality.` });
   });
-  let skyMsg = null, budget = shaderBudgetState();
-  const paintGraphics = () => {
-    const n = graphicsNotice({ budget, skyMsg, dismissed: dismissed(), owner: !!net.myRights && isOwner(net.myRights) });
-    if (n) show('sky', n); else clearStatusChip('sky');
+  const paintSimplified = () => {
+    const n = graphicsNotice({ dismissed: dismissed() });
+    if (n) show('simplified', n); else clearStatusChip('simplified');
   };
-  bus.on('your-rights', () => paintGraphics());
-  bus.on('sky-degraded', ({ msg } = {}) => { if (msg) { skyMsg = msg; paintGraphics(); } });
-  bus.on('shader-budget', (b) => { budget = b; paintGraphics(); });
-  paintGraphics();
+  onSimplifiedChange(paintSimplified);
+  bus.on('sky-degraded', ({ msg, cut } = {}) => {
+    if (cut?.id) {
+      clearSimplified('budget-sky');
+      reportSimplified(cut.id, { what: cut.what, why: cut.why });
+    } else if (msg) {
+      clearSimplified('budget-sky');
+      reportSimplified('sky-fallback', { what: 'sky', why: 'simpler path on this device' });
+    }
+  });
+  bus.on('shader-budget', (b) => syncBudgetCuts(b));
+  syncBudgetCuts(shaderBudgetState());
+  paintSimplified();
 }

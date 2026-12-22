@@ -1,17 +1,18 @@
 import * as OP from '../../../shared/requests.js';
 import { worldHistoryRows, historyView, HISTORY_MODES, mergeHistory } from './historyrows.js';
 import { creditLine } from '../../../shared/libcredits.js';
-import { THREE, scene } from '../core.js';
+import { THREE } from '../core.js';
 import { bus, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { entities, bagOf, avatarMounts, drawnModelOf, objectNameOf } from '../world.js';
 import { compEntries, compKeys } from '../../../shared/protocol/view.js';
+import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { requestDebug, sendRequest, replica, net } from '../net.js';
 import { flashHint, html } from '../ui/ui.js';
 import { openGripEditor } from './gripedit.js';
 import { makeSchemaFrame, resolveDelta, resolveDeltaEach, getScrubFeel, setScrubFeel, SCRUB_SPEEDS } from './fieldpanels.js';
-import { registerXRPanel } from '../xr/xrpanels.js';
-import { treeData, sceneSelected, sceneSelect } from '../scenegraph.js';
+import { registerXRPanel, xrPanelsShown } from '../xr/xrpanels.js';
+import { sceneSelected, sceneSelect } from '../scenegraph.js';
 const OCC_ROW = 'occupant:';
 import * as Sel from './selection.js';
 import { latestRead } from './latestread.js';
@@ -19,7 +20,7 @@ import { backoff } from './backoff.js';
 import { state, onWorldChange } from '../state.js';
 import { treeRows, kindHint, ancestors } from '../../../shared/hierarchy.js';
 import { handleOf } from '../../../shared/thingref.js';
-import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool } from './build.js';
+import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter, workspaceMode } from './build.js';
 import { armSocketPlacement, socketArmed, cancelSocketArm } from './socketedit.js';
 import { defsRegistry } from '../defs.js';
 import { WORLD_ID, describeWorld, worldPick, worldChoice } from '../../../shared/worldentity.js';
@@ -30,6 +31,7 @@ import { starterModels } from './catalog.js';
 import { spawnAhead } from '../xr/worldquad.js';
 import { libLabels, modelName } from '../assets.js';
 import { offIn } from '../realize/models_field.js';
+import { materializationStatus, retryMaterialization } from '../realize/models.js';
 import { schemaFor, commitEdit, commitMany, planEdit, keepView, setEditHooks, endGesture, foldRecord, mayShape, mayGround } from './inspect.js';
 import { channels, fieldAt, ADD_WORDS, libLabel } from '../../../shared/editschema.js';
 import { askCenter, confirmCenter } from './confirmcenter.js';
@@ -136,7 +138,6 @@ const ONLY = {
 try { Object.assign(hopts, JSON.parse(localStorage.getItem('ew.hierarchy.view') ?? '{}')); } catch { }
 const saveHopts = () => { try { localStorage.setItem('ew.hierarchy.view', JSON.stringify(hopts)); } catch { } };
 
-const outlines = new Map();
 function fieldByKey(fields, action) { return (fields ?? []).find((f) => f.k === action); }
 function completeRefPick(targetId) {
   if (!armingRef || !targetId || String(targetId).startsWith(OCC_ROW)) return false;
@@ -169,26 +170,13 @@ function extendSelection(id) {
   if (!entities.get(id)) return;
   Sel.toggle(id);
 }
-function syncOutlines() {
-  const extra = new Set(selection().slice(1));
-  for (const [id, h] of outlines) if (!extra.has(id)) { scene.remove(h); h.dispose?.(); outlines.delete(id); }
-  for (const id of extra) {
-    const obj = entities.get(id); if (!obj) continue;
-    let h = outlines.get(id);
-    if (!h) { h = new THREE.BoxHelper(obj, 0x8fe8c8); h.material.transparent = true; h.material.opacity = 0.55; scene.add(h); outlines.set(id, h); }
-    else h.setFromObject(obj);
-  }
-}
-
 let behaviors = [];
-const unbindOps = (id) => { const s = String(id); const i = s.indexOf('/');
-  return s.startsWith('imported-behavior:') ? [OP.unset('@world', s)] : i > 0 ? [OP.unset(s.slice(0, i), `script:${s.slice(i + 1)}`)] : []; };
 const running = (b) => b.status === 'active' || b.status === 'asleep';
-let shown = false;
 let rosterTimer = 0;
 let behaviorsMiss = null;
 let rosterAsked = 0, rosterShown = 0;
 async function refreshBehaviors() {
+  if (!Edits.hasBuildRights()) { behaviors = []; return; }
   const n = ++rosterAsked;
   let r = null, miss = null;
   try { r = await requestDebug({ scripts: true }); } catch (e) { miss = e.message; }
@@ -196,6 +184,91 @@ async function refreshBehaviors() {
   rosterShown = n; behaviorsMiss = miss;
   if (r) behaviors = (r.events ?? []).filter((e) => e.kind === 'script');
   repaintAll();
+}
+
+// ── Server-projected read-only view via existing `look` verb (#161) ─────────────────────────────────────────────────
+const NEEDS_BUILD_ROW = Object.freeze([{ t: 'info', label: '', value: 'needs build rights in this world' }]);
+const seeState = { list: [], ids: new Set(), byId: new Map(), loaded: false, loading: false, error: null, listSeq: 0 };
+const seePace = latestRead(250);
+const wantSee = () => !Edits.hasBuildRights() && (workspaceMode() === 'see' || !!xrPanelsShown?.());
+const thingLevel = (id) => seeState.byId.get(id)?.level ?? Edits.clientLevelFor(id);
+const seeHandle = (id) => handleOf(id, seeState.list.map((t) => t.id));
+function resetSeeState() {
+  seeState.list = []; seeState.ids = new Set(); seeState.byId.clear();
+  seeState.loaded = false; seeState.loading = false; seeState.error = null;
+}
+function refreshSeeList() {
+  if (!wantSee()) return;
+  const n = ++seeState.listSeq;
+  seeState.loading = true;
+  seePace('see:list', () => sendRequest('look', { limit: 500 }).then((r) => {
+    if (n !== seeState.listSeq || !wantSee()) return;
+    seeState.loading = false;
+    if (!r?.ok || !Array.isArray(r.things)) { seeState.error = 'could not load visible objects'; repaintAll(); return; }
+    seeState.error = null;
+    // Flat alphabetical order by display name (tie-break by id) so list order never shows parent/child nesting.
+    const sorted = [...r.things].sort((a, b) =>
+      String(a.name ?? a.id).localeCompare(String(b.name ?? b.id), undefined, { sensitivity: 'base' })
+      || String(a.id).localeCompare(String(b.id)));
+    seeState.list = sorted;
+    seeState.ids = new Set(sorted.map((t) => t.id));
+    seeState.byId = new Map(sorted.map((t) => [t.id, t]));
+    seeState.loaded = true;
+    const sel = sceneSelected();
+    if (sel && !seeState.ids.has(sel)) Sel.clear();
+    repaintAll();
+  }).catch((e) => {
+    if (n !== seeState.listSeq) return;
+    seeState.loading = false; seeState.error = String(e?.message ?? e); repaintAll();
+  }));
+}
+/** Read-only flat object list: reads EXCLUSIVELY from server `look` reply (zero client fold access,
+ *  zero parent/child nesting, zero hidden/proxy ids, zero edit actions). */
+function readOnlyHierarchyFields() {
+  if (wantSee() && !seeState.loaded && !seeState.loading && !seeState.error) refreshSeeList();
+  const q = filter.trim().toLowerCase();
+  const sel = sceneSelected();
+  const hits = q
+    ? seeState.list.filter((t) => `${t.name ?? ''} ${t.id ?? ''} ${t.description ?? ''}`.toLowerCase().includes(q))
+    : seeState.list;
+  const rows = hits.map((t) => ({
+    id: t.id,
+    label: String(t.name ?? t.id),
+    sub: `#${seeHandle(t.id)}`,
+    title: t.description ? `${t.name ?? t.id} (#${seeHandle(t.id)} · ${t.id}) — ${t.description}` : `${t.name ?? t.id} (#${seeHandle(t.id)} · ${t.id})`,
+    depth: 0,
+    noDrag: true,
+    active: t.id === sel,
+    badges: [],
+  }));
+  visibleRows = rows.map((r) => r.id);
+  return [
+    { t: 'text', k: 'filter', label: '', value: filter, placeholder: 'filter visible things ⏎', hint: 'filters the flat list of things you can see here' },
+    { t: 'tree', k: 'sel', rows, empty: seeState.error ? `couldn't read visible things (${seeState.error})` : seeState.loading && !seeState.loaded ? 'loading visible things…' : q ? `nothing matches "${filter}"` : 'nothing visible here' },
+  ];
+}
+/** Read-only details panel: reads EXCLUSIVELY from server `look` reply (name, short handle, description, and
+ *  visible interaction words only — no transforms, no components, no history, no edit controls). */
+function readOnlyInspectorFields(id = sceneSelected()) {
+  if (!id) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a visible thing or pick one from the list', cls: 'sp-wrap' }];
+  if (wantSee() && !seeState.loaded && !seeState.loading && !seeState.error) refreshSeeList();
+  const item = seeState.byId.get(id) ?? null;
+  if (!item) return [{ t: 'info', label: 'selection', value: 'not visible', cls: 'sp-wrap' }];
+  const handle = seeHandle(item.id);
+  const f = [
+    { t: 'info', label: '', vrLabel: 'name', value: String(item.name ?? item.id), bar: true, cls: 'sp-title sp-title-ro' },
+    { t: 'btn', k: 'copyid', label: `#${handle}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
+      hint: `#${handle} is a short form of its id (${item.id}). Click to copy the full id.` },
+  ];
+  if (item.description) f.push({ t: 'info', label: 'description', value: String(item.description), cls: 'sp-wrap' });
+  if (Array.isArray(item.can) && item.can.length) f.push({ t: 'info', label: 'can', value: item.can.join(', '), cls: 'sp-wrap' });
+  if (Array.isArray(item.state) && item.state.length) f.push({ t: 'info', label: 'state', value: item.state.join(', '), cls: 'sp-wrap' });
+  if (Array.isArray(item.actions) && item.actions.length) f.push({ t: 'info', label: 'actions', value: item.actions.join(', '), cls: 'sp-wrap' });
+  if (Array.isArray(item.sockets) && item.sockets.length) f.push({ t: 'info', label: 'spots', value: item.sockets.map((s) => `${s.name} (${s.as})`).join(', '), cls: 'sp-wrap' });
+  if (item.grab) f.push({ t: 'info', label: 'grab', value: typeof item.grab === 'string' ? item.grab : 'grabbable', cls: 'sp-wrap' });
+  if (Array.isArray(item.says) && item.says.length) f.push({ t: 'info', label: 'says', value: item.says.join(' · '), cls: 'sp-wrap' });
+  if (Array.isArray(item.notForYou) && item.notForYou.length) f.push({ t: 'info', label: 'restricted', value: item.notForYou.map((x) => `${x.action}: ${x.why}`).join('; '), cls: 'sp-wrap' });
+  return f;
 }
 
 function badgesFor(id) {
@@ -214,7 +287,12 @@ function badgesFor(id) {
 let claimsByOthers = {};
 bus.on('claims', (c) => { claimsByOthers = c ?? {}; repaintAll(); });
 function hierarchyFields() {
-  const { occupants } = treeData();
+  if (!Edits.hasBuildRights()) return readOnlyHierarchyFields();
+  const occupants = new Map();
+  for (const [oid, m] of avatarMounts) {
+    if (!occupants.has(m.to)) occupants.set(m.to, []);
+    occupants.get(m.to).push(oid);
+  }
   const world = state.st.entities ?? {};
   const sel = sceneSelected();
   const q = filter.trim().toLowerCase();
@@ -237,7 +315,9 @@ function hierarchyFields() {
     const id = t.id; const bag = bagOf(id) ?? {};
     const badges = hopts.kinds ? badgesFor(id) : [];
     const off = offIn(world, id);
-    if (!entities.get(id) && !off) badges.unshift('loading…');
+    const status = !off ? materializationStatus(id) : null;
+    if (status && (status.state !== 'ready' || hopts.kinds)) badges.unshift(status.label);
+    else if (!status && !entities.get(id) && !off) badges.unshift('loading…');
     if (bag.hidden === true) badges.push('hidden');
     if (claimsByOthers[id]) badges.push(`editing: ${claimsByOthers[id]}`);
     { const tw = twinOf(id); if (tw) badges.unshift(tw); }
@@ -289,6 +369,18 @@ function myHide(id) {
   repaintAll();
 }
 function hierarchyDispatch(action, payload, _field, opts = {}) {
+  if (!Edits.hasBuildRights()) {
+    if (action === 'filter') { filter = String(payload ?? ''); repaintAll(); return; }
+    if (action === 'sel' && typeof payload === 'string' && seeState.ids.has(payload)) { Sel.set([payload]); repaintAll(); return; }
+    if (action === 'step') {
+      const cur = sceneSelected();
+      const i = visibleRows.indexOf(cur);
+      const next = visibleRows[Math.max(0, Math.min(visibleRows.length - 1, (i < 0 ? 0 : i) + payload))];
+      if (next && next !== cur && seeState.ids.has(next)) Sel.set([next]);
+      repaintAll();
+    }
+    return;
+  }
   let sel = sceneSelected();
   switch (action) {
     case 'hopt:ids': case 'hopt:kinds': case 'hopt:comps': { const k = action.slice(5); hopts[k] = !hopts[k]; saveHopts(); repaintAll(); return; }
@@ -418,6 +510,7 @@ function resetTransform(what) {
 
 let painted = [];
 let gesture = null;
+function endPoseScrub() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
 
 function drivenBy(id, obj) {
   if (obj?.userData?.mountedTo) return null;
@@ -497,7 +590,8 @@ function pushCards(f, schema, id, opts = {}) {
     const prov = sec.present !== false ? touchLine(touched[wireOf(sec)]) : null;
     const acts = sec.removable && sec.key ? [{ k: `ed:remove.${sec.key}`, icon: 'x', title: `remove ${sec.title}`, danger: true }] : [];
     const dot = sec.trusted ? 'trusted' : sec.draft ? 'draft' : (sec.key && String(sec.key).includes('/') ? 'foreign' : null);
-    f.push({ t: 'group', k: key, actions: acts, ...(dot ? { dot } : {}), label: `${sec.title}${locked && sec.type === 'Transform' ? ' 🔒' : ''}${sec.present === false ? (sec.type === 'Parent' ? ' · none' : ' · default') : ''}`, ...(away && sec.type === 'Transform' ? away : {}), hint: `${prov ? `${prov}\n` : ''}${sec.summary} — ${sec.category} · engine record ${(sec.hash ?? 'draft').slice(0, 12)}${sec.status ? ` · ${sec.status}${sec.status === 'trial' ? ' (its shape may change during the alpha)' : ''}` : ''}${sec.part ? ` · part: ${sec.part}` : ''}`, open: isOpen(id, key), ...(prov ? { prov } : {}) });
+    const isCard = sec.type !== 'Transform';
+    f.push({ t: 'group', k: key, ...(isCard ? { card: true } : {}), actions: acts, ...(dot ? { dot } : {}), label: `${sec.title}${locked && sec.type === 'Transform' ? ' 🔒' : ''}${sec.present === false ? (sec.type === 'Parent' ? ' · none' : ' · default') : ''}`, ...(away && sec.type === 'Transform' ? away : {}), hint: `${prov ? `${prov}\n` : ''}${sec.summary} — ${sec.category} · engine record ${(sec.hash ?? 'draft').slice(0, 12)}${sec.status ? ` · ${sec.status}${sec.status === 'trial' ? ' (its shape may change during the alpha)' : ''}` : ''}${sec.part ? ` · part: ${sec.part}` : ''}`, open: isOpen(id, key), ...(prov ? { prov } : {}) });
     for (const [label, value] of sec.info ?? []) f.push({ t: 'info', label, value });
     const quat = [];
     for (const addr of sec.fields) {
@@ -567,10 +661,27 @@ let lastAway = null;
 const idHandle = (id) => handleOf(id, Object.keys(state.st.entities ?? {}).filter((k) => k !== WORLD_ID));
 const idHandleRow = (id) => ({ t: 'btn', k: 'copyid', label: `#${idHandle(id)}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
   hint: `#${idHandle(id)} is a short form of its id (${id}), the one agents and the log use; the short form can grow as things are added. The id is permanent, minted by the world, and can't be renamed: the name is its label. Click to copy the full id.` });
+function loadStatusFields(id) {
+  const status = materializationStatus(id);
+  if (!status) return [];
+  const f = [{
+    t: 'info', k: 'load-status', label: 'loading', role: 'status', cls: 'sp-wrap',
+    value: status.error ? `${status.label} — ${status.error}` : status.label,
+    hint: status.error ?? status.label,
+  }];
+  if (status.retryAvailable) f.push({ t: 'btn', k: 'retry', label: 'Retry loading', hint: 'queue another download attempt for this object (only in your view)' });
+  return f;
+}
 function inspectorFields() {
-  if (worldSel()) return worldFields();
   const id = sceneSelected();
-  if (!id || (!entities.has(id) && !offIn(state.st.entities, id))) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }];
+  // Pick field set per thing via levelFor (via server look's `level` or clientLevelFor), so future own-avatar
+  // inspection is a single change in levelFor rather than a global role flag here.
+  if (worldSel()) return Edits.hasBuildRights() ? worldFields() : readOnlyInspectorFields(null);
+  if (!id) return Edits.hasBuildRights()
+    ? [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }]
+    : readOnlyInspectorFields(null);
+  if (!hasLevel(thingLevel(id), 'inspect')) return readOnlyInspectorFields(id);
+  if (!entities.has(id) && !offIn(state.st.entities, id)) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }];
   const ids = selection();
   if (ids.length > 1) return multiFields(ids);
   const obj = entities.get(id); const bag = bagOf(id) ?? {};
@@ -581,12 +692,17 @@ function inspectorFields() {
     return [enabledBox(id), { t: 'info', label: '', vrLabel: 'name', value: thingName(id), bar: true, cls: 'sp-title' }, handleRow,
       { t: 'info', label: 'state', value: self ? 'switched off: nobody downloads, sees or touches it' : `switched off with ${thingName(up)}, which it hangs under` },
       ...(self ? [] : [{ t: 'btn', k: `selup:${up}`, label: `select ${thingName(up)}` }])]; }
-  if (!obj) return [{ t: 'info', label: 'state', value: 'loading…', hint: 'its model is still downloading' }];
+  const loadFields = loadStatusFields(id);
+  if (!obj) {
+    if (!loadFields.length) return [{ t: 'info', label: 'state', value: 'loading…', hint: 'its model is still downloading' }];
+    return [enabledBox(id), { t: 'info', label: '', vrLabel: 'name', value: thingName(id), bar: true, cls: 'sp-title' }, handleRow, ...loadFields];
+  }
   const locked = !!bag.lock;
   const wp = obj.getWorldPosition(_wp); const awayM = Math.round(wp.distanceTo(myState.pos)); lastAway = { id, m: awayM };
   const away = { sub: `${awayM} m away`, subHint: `${awayM} m from you; in the world at (${wp.x.toFixed(1)}, ${wp.y.toFixed(1)}, ${wp.z.toFixed(1)})` };
 
   const f = [
+    ...loadFields,
     { t: 'info', label: 'placed by', value: placedBy(id), hint: 'who first made it' },
   ];
 
@@ -631,7 +747,7 @@ function inspectorFields() {
       hint: mayScript() ? 'write a script that runs when someone uses this, or on a timer' : 'making scripts needs the scripts switch (the owner gives it)' }); }
     pushCards(f, schema, id, { locked, afterTransform: adds, away });
     const lc = lastChange(id);   // unfold: on a thing whose only card is Transform, the folded Add Component group comes right before it
-    if (lc) f.push({ t: 'btn', k: 'history', unfold: true, label: `last change: ${lc} — History ›`, hint: 'the most recent change to this thing, from the world log. History lists them all, newest first; each card\'s tooltip says who last set it' });
+    if (lc) f.push({ t: 'btn', k: 'history', unfold: true, cls: 'sp-history', label: `Last change: ${lc} — History ›`, hint: 'the most recent change to this thing, from the world log. History lists them all, newest first; each card\'s tooltip says who last set it' });
   } else {
   f.push({ t: 'group', k: 'channels', label: `Channels${locked ? ' 🔒' : ''}${obj.userData.mountedTo ? ' (mounted)' : ''}`, open: isOpen(id, 'channels') });
   for (const c of channels(schema)) {
@@ -658,7 +774,7 @@ function inspectorFields() {
 
   const mine = behaviors.filter((b) => b.attach === id);
   const scriptsUp = !!schema.sections && id !== WORLD_ID;
-  if (mine.length || (id !== WORLD_ID && !scriptsUp)) f.push({ t: 'group', k: 'behaviors', label: mine.length ? `Scripts (${mine.length})` : 'Scripts', open: isOpen(id, 'behaviors') });
+  if (mine.length || (id !== WORLD_ID && !scriptsUp)) f.push({ t: 'group', k: 'behaviors', card: true, label: mine.length ? `Scripts (${mine.length})` : 'Scripts', open: isOpen(id, 'behaviors') });
   if (mine.length) f.push({ t: 'list', k: 'scripts', rows: mine.map((b) => ({ id: b.id, label: `${running(b) ? '▶' : '⏸'} ${b.id}`, sub: `${b.timers ? `${b.timers}⏲ ` : ''}${b.status ?? ''}`, actions: [{ k: 'unbind', label: 'remove', danger: true }] })) });
   if (id !== WORLD_ID && !scriptsUp) f.push({ t: 'btn', k: 'newscript', label: 'new script…', icon: 'scrollText', deskOnly: true, disabled: !mayScript(),
     hint: mayScript() ? 'write a script that runs when someone uses this, or on a timer' : 'making scripts needs the scripts switch (the owner gives it)' });
@@ -679,11 +795,17 @@ function setEnabled(id, on) {
 }
 function inspectorDispatch(action, payload, field, opts = {}) {
   const id = worldSel() ? WORLD_ID : sceneSelected(); const obj = entities.get(id);
+  const lvl = id && id !== WORLD_ID ? thingLevel(id) : (Edits.hasBuildRights() ? 'edit' : 'none');
+  if (action === 'copyid' && id && id !== WORLD_ID) {
+    if (hasLevel(lvl, 'see') && (hasLevel(lvl, 'inspect') || seeState.ids.has(id))) {
+      const cid = selection().includes(Sel.active()) ? Sel.active() : id;
+      try { void navigator.clipboard?.writeText(String(cid))?.catch(() => { }); flashHint(`copied its id: ${cid}`); } catch { }
+    }
+    return;
+  }
+  const canInspectHere = id === WORLD_ID ? Edits.hasBuildRights() : hasLevel(lvl, 'inspect');
+  if (!canInspectHere) return;
   if (action === 'fold') { toggleFold(id, payload); repaintAll(); return; }
-  if (action === '__run' && id && payload && typeof payload === 'object') {
-    const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
-    const ids = id === WORLD_ID ? null : selection();
-    const r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); endGesture(); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'history') { bus.emit('edit-righttab', 'history'); return; }
   if (action === 'goto') {
     const g = `c:${payload}`; if (!isOpen(id, g)) toggleFold(id, g);
@@ -695,12 +817,18 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     return;
   }
   if (action === 'ifilter') { ifilter = String(payload ?? ''); repaintAll(); return; }
-  if (action === 'hlock' && id && id !== WORLD_ID) { commitEdit(id, 'flags.lock', !bagOf(id)?.lock); return; }
   if (action.startsWith('selup:')) { sceneSelect(action.slice(6)); return; }
-  if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
   if (action === 'myhide' && id && id !== WORLD_ID) { myHide(id); return; }
-  if (action === 'copyid' && id) { const cid = selection().includes(Sel.active()) ? Sel.active() : id;
-    try { void navigator.clipboard?.writeText(String(cid)); flashHint(`copied its id: ${cid}`); } catch { } return; }
+  if (action === 'retry' && id && id !== WORLD_ID) { retryMaterialization(id); repaintAll(); return; }
+  const canEditHere = id === WORLD_ID ? Edits.hasBuildRights() : hasLevel(lvl, 'edit');
+  if (!canEditHere) { if (!opts.live) Edits.warnNoBuildRights(); return; }
+  if (action === '__run' && id && payload && typeof payload === 'object') {
+    const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
+    const ids = id === WORLD_ID ? null : selection();
+    let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
+    if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
+  if (action === 'hlock' && id && id !== WORLD_ID) { commitEdit(id, 'flags.lock', !bagOf(id)?.lock); return; }
+  if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
   if (action === 'ed:grabbable.gripedit') { openGripEditor(id); return; }
   if (action === 'ed:home.sethere') { void Edits.setHomeHere([id]); return; }
   if (id === WORLD_ID && WORLD_PICKS[action]) { pickWorld(action, payload); repaintAll(); return; }
@@ -743,7 +871,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
       const vs = resolveDeltaEach(ids, action, payload, (each) => fieldAt(schemaFor(each), key), painted);
       const ops = [], errors = [];
       for (const each of ids) { const v = vs.get(each); if (isDelta && v == null) continue; const plan = planEdit(each, key, v); keepView(each, plan); errors.push(...plan.errors); ops.push(...plan.ops); }
-      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things`, revert: () => ids.forEach((x) => Edits.revertPose(x)) });
+      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things` });
       if (errors.length) flashHint(errors.join(' · '), 5000);
       repaintAll();
     }
@@ -753,6 +881,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (/^ch:pos\.(x|y|z|yaw|scale)$/.test(action)) {
     const k = action.slice(7);
     const driven = drivenBy(id, obj);
+    if (gesture?.id === id && !Edits.holds(gesture.gen, id)) gesture = null;
     const before = gesture?.before ?? restPose(id, obj);
     const shown = gesture?.cur ?? before;
     const next = { ...shown, pos: [...shown.pos] };
@@ -762,17 +891,18 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     else next.pos['xyz'.indexOf(k)] = round(val(before.pos['xyz'.indexOf(k)]));
     if (next.pos.some(Number.isNaN)) return;
     if (live) {
-      if (JSON.stringify(next) === JSON.stringify(before)) gesture = null; else { gesture ??= { before }; gesture.cur = next; }
+      if (!opts.end) { gesture ??= { id, before, gen: Edits.hold([id]) }; gesture.cur = next; }
       if (!driven) {
         obj.position.set(...next.pos); obj.rotation.y = next.yaw; obj.scale.setScalar(next.scale);
         reindexCollider(id); refreshOutline();
       }
+      if (opts.end) { endPoseScrub(); endGesture(); }
       return;
     }
-    gesture = null;
-    if (JSON.stringify(next) === JSON.stringify(before)) return;
+    if (JSON.stringify(next) === JSON.stringify(before)) { endPoseScrub(); return; }
     const patch = { pos: next.pos, ...(k === 'yaw' ? { yaw: next.yaw } : {}), ...(k === 'scale' ? { scale: next.scale } : {}) };
-    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}`, revert: () => Edits.revertPose(id) });
+    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}` });
+    endPoseScrub();
     repaintAll();
     return;
   }
@@ -783,6 +913,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     const v = isDelta ? resolveDelta(painted, action, payload) : payload;
     if (isDelta && v == null) return;
     const r = commitEdit(id, key, v, opts);
+    if (live && opts.end) endPoseScrub();
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000);
     const ask = r.asks?.find((q) => q.kind === 'confirm' || q.options?.length);
     if (ask) pendingAsk = { id, ask };
@@ -791,7 +922,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   }
   switch (action) {
     case 'remove': removeMany([id]); break;
-    case 'unbind': Edits.sendOps(unbindOps(payload), { what: `remove ${payload}`, expect: false }); setTimeout(refreshBehaviors, 400); break;
+    case 'unbind': Edits.sendOps(Edits.unbindOps(payload), { what: `remove ${payload}`, expect: false }); setTimeout(refreshBehaviors, 400); break;
     case 'scripts': watchScript(payload); break;
     case 'newscript': openNewScript(id).then(async (r) => { if (!r.ok) return; await refreshBehaviors(); watchScript(`${r.id}/${r.name}`);
       flashHint(html`script <b>${r.name}</b> is on ${called(r.id)}${r.action ? ` — use it (${r.action}) to run it` : ''}; its log is in the Console`, 5000); }); break;
@@ -840,7 +971,7 @@ function consoleDispatch(action, payload) {
   switch (action) {
     case 'cwatch': setWatching(payload === watching ? null : payload); refreshWatch().then(repaintAll); break;
     case 'cgoto': { const b = behaviors.find((x) => x.id === payload); if (b?.attach && entities.has(b.attach)) sceneSelect(b.attach); break; }
-    case 'unbind': Edits.sendOps(unbindOps(payload), { what: `remove ${payload}`, expect: false }); if (watching === payload) setWatching(null); setTimeout(refreshBehaviors, 400); break;
+    case 'unbind': Edits.sendOps(Edits.unbindOps(payload), { what: `remove ${payload}`, expect: false }); if (watching === payload) setWatching(null); setTimeout(refreshBehaviors, 400); break;
     case 'fold': break;
   }
   repaintAll();
@@ -1033,7 +1164,7 @@ function historyFields() {
     const what = `${e.verb}${e.target ? ` ${e.target}` : ''}${diff ? ` · ${diff}` : e.changed?.length ? ` · ${e.changed.join(', ')}` : ''}${e.undoes !== undefined ? ` (undoes #${e.undoes})` : ''}`;
     f.push({ t: 'info', k: `h:${e.seq}`, label: e.ts ? agoWords(e.ts, serverNow()) : `#${e.seq}`, value: e.text ?? `${e.who ?? Edits.nameOf(e.by)} · ${what}`, hint: `${diff ? diff + '\n' : ''}act #${e.act ?? e.seq} in the log${e.ts ? ` · ${new Date(e.ts).toLocaleString()}` : ''}` });
   };
-  if (view.mode === 'top') for (const p of view.people) f.push({ t: 'btn', k: `who:${p.by}`, label: `${p.who} — ${p.did.join(' · ') || 'tried'}${p.deeds > 1 ? ` (${p.deeds})` : ''}`, hint: `${p.deeds} change${p.deeds === 1 ? '' : 's'}${p.tried ? `, ${p.tried} refused` : ''} in what's loaded — click for their history` });
+  if (view.mode === 'top') for (const p of view.people) f.push({ t: 'btn', k: `who:${p.by}`, label: `${p.who} — ${p.did.join(' · ')}${p.deeds > 1 ? ` (${p.deeds})` : ''}`, hint: `${p.deeds} change${p.deeds === 1 ? '' : 's'} in what's loaded — click for their history` });
   else if (view.mode === 'kind') for (const g of view.groups) { f.push({ t: 'info', label: '', value: `${g.kind} (${g.rows.length})` }); g.rows.forEach(row); }
   else view.rows.forEach(row);
   if (hist.next != null && id) f.push({ t: 'btn', k: 'older', label: 'Older…', hint: 'read further back in the log (a deeper search, 20 at a time); the other views count only what is loaded' });
@@ -1075,13 +1206,19 @@ function attributesDispatch(action, payload, field, opts = {}) {
   try { return inspectorDispatch(action, payload, field, opts); } finally { painted = keep; }
 }
 
+const gateBuild = (p) => ({
+  ...p,
+  fields: () => (Edits.hasBuildRights() ? p.fields() : NEEDS_BUILD_ROW),
+  dispatch: (a, v, f, o) => (Edits.hasBuildRights() ? p.dispatch(a, v, f, o) : undefined),
+  ...(p.vr ? { vr: { fields: () => (Edits.hasBuildRights() ? p.vr.fields() : NEEDS_BUILD_ROW), dispatch: (a, v, f, o) => (Edits.hasBuildRights() ? p.vr.dispatch(a, v, f, o) : undefined) } } : {}),
+});
 const PANELS = [
   { id: 'hierarchy', title: 'Hierarchy', theme: 'edit', fields: hierarchyFields, dispatch: hierarchyDispatch, frame: { x: 64, y: 60, w: 300, h: 380, minW: 220, minH: 160 } },
-  { id: 'build', title: 'Build', theme: 'edit', fields: buildFields, dispatch: buildDispatch, vr: { fields: buildVRFields, dispatch: buildVRDispatch }, frame: { x: 64, y: 60, w: 300, h: 380, minW: 220, minH: 160 } },
+  gateBuild({ id: 'build', title: 'Build', theme: 'edit', fields: buildFields, dispatch: buildDispatch, vr: { fields: buildVRFields, dispatch: buildVRDispatch }, frame: { x: 64, y: 60, w: 300, h: 380, minW: 220, minH: 160 } }),
   { id: 'inspector', title: 'Inspector', theme: 'edit', fields: inspectorFields, dispatch: inspectorDispatch, frame: { x: -330, y: 60, w: 320, h: 520, minW: 250, minH: 160 } },
-  { id: 'history', title: 'History', theme: 'edit', fields: historyFields, dispatch: historyDispatch, frame: { x: -330, y: 60, w: 320, h: 520, minW: 250, minH: 160 } },
-  { id: 'attributes', title: 'Attributes', theme: 'edit', fields: attributesFields, dispatch: attributesDispatch, frame: { x: -330, y: 60, w: 320, h: 520, minW: 250, minH: 160 } },
-  { id: 'console', title: 'Console', theme: 'edit', fields: consoleFields, dispatch: consoleDispatch, optional: true, frame: { x: 'center', y: -24, w: 560, h: 240, minW: 320, minH: 120 } },
+  gateBuild({ id: 'history', title: 'History', theme: 'edit', fields: historyFields, dispatch: historyDispatch, frame: { x: -330, y: 60, w: 320, h: 520, minW: 250, minH: 160 } }),
+  gateBuild({ id: 'attributes', title: 'Attributes', theme: 'edit', fields: attributesFields, dispatch: attributesDispatch, frame: { x: -330, y: 60, w: 320, h: 520, minW: 250, minH: 160 } }),
+  gateBuild({ id: 'console', title: 'Console', theme: 'edit', fields: consoleFields, dispatch: consoleDispatch, optional: true, frame: { x: 'center', y: -24, w: 560, h: 240, minW: 320, minH: 120 } }),
 ];
 const frames = new Map();
 let queued = false;
@@ -1121,14 +1258,21 @@ export function initEditPanels() {
   }
   setInterval(() => { if (!lastAway || document.hidden || !frames.get('inspector')?.frame?.el?.getClientRects().length) return; const id = sceneSelected(); const o = id === lastAway.id ? entities.get(id) : null;
     if (!o) { lastAway = null; return; } if (Math.round(o.getWorldPosition(_wp).distanceTo(myState.pos)) !== lastAway.m) repaintAll(); }, 500);
-  bus.on('selection', () => { const id = sceneSelected(); if (id) revealPath(id); });
-  for (const ev of ['entity', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs']) bus.on(ev, repaintAll);
+  bus.on('selection', () => {
+    const id = sceneSelected();
+    if (wantSee()) return;
+    if (id) revealPath(id);
+  });
+  for (const ev of ['entity', 'materialization', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state']) bus.on(ev, repaintAll);
+  for (const ev of ['entity', 'comp', 'view-adopted', 'your-rights']) bus.on(ev, () => { if (wantSee()) refreshSeeList(); });
+  bus.on('snapshot-adopted', () => { resetSeeState(); if (wantSee()) refreshSeeList(); });
+  setSeePickFilter((id) => (seeState.loaded ? seeState.ids.has(id) : Edits.clientLevelFor(id) !== 'none'));
   const WORLD_KEYS = new Set(['sky', 'terrain', 'grass', 'blueprints'])
   onWorldChange((ev) => { if (ev.type !== 'change' && (ev.type !== 'world' || WORLD_KEYS.has(ev.key))) repaintAll(); });
   onWorldChange(({ type, id, what, comp }) => { if (type === 'reset' || type === 'hydrated') lockStrength.clear(); else if (type === 'change' && (what === 'gone' || comp === 'lock')) lockStrength.delete(id); });
   loadWorldDefs(); bus.on('defs-updated', loadWorldDefs);
   let lastPrimary = null;
-  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; gesture = null; pendingAsk = null; endGesture(); } syncOutlines(); });
+  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; endPoseScrub(); pendingAsk = null; endGesture(); } });
   bus.on('edit-extend', (id) => extendSelection(id));
   bus.on('edit-select-add', (ids) => { const list = (ids ?? []).filter((id) => entities.get(id)); if (list.length) Sel.extend(list); });
   bus.on('selection', ({ ids, kind }) => {
@@ -1142,22 +1286,31 @@ export function initEditPanels() {
     reparent(child, id);
     sceneSelect(child);
   });
-  bus.on('entity', () => { if (outlines.size) syncOutlines(); });
   bus.on('disabled-changed', () => repaintAll());
-  bus.on('build-mode', (on) => { if (!on) { armingRef = null; const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
+  bus.on('build-mode', () => {
+    if (!workspaceMode()) {
+      arming = null; armingRef = null; endPoseScrub(); endGesture();
+      // Preserve primary selection when leaving builder mode (main's behavior); read-only already cleared Sel in build.js.
+      const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear();
+    }
+  });
   setEditHooks({ casting: lightCasting });
   setRemoveHook(() => removeMany(removable()));
   bus.on('edit-find', () => findSelected());
   bus.on('edit-reset', (what) => resetTransform(what));
   bus.on('key', (e) => {   // Ctrl+D duplicates (Maya, Unity, Godot), Alt+D as well; preventDefault stops the bookmark
-    if (!shown || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
-    if (sceneSelected()) { e.preventDefault(); hierarchyDispatch('duplicate', sceneSelected()); }
+    if (!workspaceMode() || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
+    if (!sceneSelected()) return;
+    e.preventDefault();
+    if (workspaceMode() === 'edit' && Edits.hasBuildRights()) hierarchyDispatch('duplicate', sceneSelected());
+    else Edits.warnNoBuildRights();
   });
   bus.on('key', (e) => {
-    if (!shown || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
+    if (!workspaceMode() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
     const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();
+    if (!ids.every((id) => hasLevel(thingLevel(id), 'edit'))) { Edits.warnNoBuildRights(); return; }
     const on = state.st.entities[ids[0]]?.disabled === true;
     for (const id of ids) setEnabled(id, on);
   });
@@ -1168,41 +1321,57 @@ export function initEditPanels() {
     scroll.addEventListener('pointerdown', () => { if (!/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) scroll.focus({ preventScroll: true }); });
     hf.frame.el.addEventListener('keydown', (e) => {
       if (/INPUT|TEXTAREA/.test(e.target?.tagName ?? '')) return;
-      if (e.code === 'F2') {
+      if (e.code === 'F2') {   // keys: none — F2 renames in the hierarchy (editor key)
         const sel = sceneSelected(); if (!sel) return;
+        e.preventDefault(); e.stopPropagation();
+        if (!hasLevel(thingLevel(sel), 'edit')) { Edits.warnNoBuildRights(); return; }
         const line = [...scroll.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === sel);
-        if (line?._rename) { e.preventDefault(); e.stopPropagation(); line._rename(); }
+        if (line?._rename) line._rename();
         return;
       }
-      if (e.code !== 'ArrowUp' && e.code !== 'ArrowDown') return;
+      if (e.code !== 'ArrowUp' && e.code !== 'ArrowDown') return;   // keys: none — ↑↓ step the hierarchy (editor key)
       e.preventDefault(); e.stopPropagation();
-      hierarchyDispatch('step', e.code === 'ArrowUp' ? -1 : 1);
+      hierarchyDispatch('step', e.code === 'ArrowUp' ? -1 : 1);   // keys: none — ↑↓ step the hierarchy (editor key)
     });
   }
-  bus.on('selection', () => { if (shown) refreshBehaviors(); });
+  bus.on('selection', () => { if (workspaceMode() === 'edit') refreshBehaviors(); });
   repaintAll();
   globalThis.__editPanels = editPanelsDebug;
   globalThis.__editStep = (d) => { const sel = sceneSelected(); const i = visibleRows.indexOf(sel); hierarchyDispatch('step', d); return { sel, i, rows: [...visibleRows], after: sceneSelected(), has: entities.has(visibleRows[i + d]) }; };
   import('./layout.js').then((m) => { globalThis.__editLayout = m.editLayoutDebug; });
-  const show = (on) => {
-    shown = !!on;
-    for (const p of PANELS) { const sf = frames.get(p.id); if (!sf) continue; if (!on) sf.frame.hide(); else if (!p.optional) sf.frame.show(); }
+  const show = (mode) => {
+    const m = mode === true ? 'edit' : (mode === 'edit' || mode === 'see') ? mode : null;
+    for (const p of PANELS) {
+      const sf = frames.get(p.id); if (!sf) continue;
+      if (!m) sf.frame.hide();
+      else if (m === 'see') { if (p.id === 'hierarchy' || p.id === 'inspector') sf.frame.show(); else sf.frame.hide(); }
+      else if (!p.optional) sf.frame.show();
+    }
     clearInterval(rosterTimer); rosterTimer = 0;
-    if (on) { refreshBehaviors(); let n = 0; rosterTimer = setInterval(async () => {
-      const open = frames.get('console')?.frame.visible;
-      if (!open && (n++ % 2)) return;
-      await refreshBehaviors(); if (open && watching) { await refreshWatch(); repaintAll(); }
-    }, 2500); }
+    if (m === 'edit') {
+      resetSeeState();
+      refreshBehaviors(); let n = 0; rosterTimer = setInterval(async () => {
+        const open = frames.get('console')?.frame.visible;
+        if (!open && (n++ % 2)) return;
+        await refreshBehaviors(); if (open && watching) { await refreshWatch(); repaintAll(); }
+      }, 2500);
+    } else if (m === 'see') {
+      behaviors = [];
+      refreshSeeList();
+    } else {
+      resetSeeState();
+    }
+    repaintAll();
   };
   return { show };
 }
 
 export const editPanelsDebug = () => ({
   hierarchy: hierarchyFields().length, hierFields: () => hierarchyFields(), consoleFields: () => consoleFields(), consoleEmpty: () => frames.get('console')?.frame.body.querySelector('.sp-empty')?.textContent ?? null, watch: (id) => watchScript(id), inspector: inspectorFields().length, inspFields: () => inspectorFields(),
-  inspDo: (a, v) => inspectorDispatch(a, v), hierDo: (a, v) => hierarchyDispatch(a, v),
+  inspDo: (a, v, o) => inspectorDispatch(a, v, undefined, o), hierDo: (a, v) => hierarchyDispatch(a, v),
   build: buildFields().length, buildFields: () => buildFields(), buildVR: buildVRFields().length, buildVRFields: () => buildVRFields(), buildVRDo: (a, v) => buildVRDispatch(a, v), worldSel: worldSel(), selected: sceneSelected(), arming,
   groups: sceneSelected() ? schemaFor(sceneSelected()).groups.map((g) => g.group) : [], behaviors: behaviors.length, rows: visibleRows, selection: selection(),
   watching, consoleLines: watchLog?.lines?.length ?? 0,
 });
 
-export const _test = { historyFields };
+export const _test = { historyFields, panel: (id) => PANELS.find((p) => p.id === id), resetSeeState };

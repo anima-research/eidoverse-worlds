@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/xr-lifecycle-probe.mjs: THE SHIPPING DELEGATION, IN A BROWSER. The LINE IN xr.js THAT CALLS the seam modules
 // can only be bound in the real client (no bun suite can import xr.js): IWER installs a synthetic XRDevice before boot,
 // the probe CLICKS THE REAL VISOR, and the real enterVR runs. These mutations must turn it red:
@@ -10,7 +11,7 @@
 // THE GATE RUNS THE SMOKE PASS: boot, entry by the visor (installEntryClock), exit restores the clock, one busy failure
 // retried once (handleEntryFailure) and its verdict obeyed, and a second one given up (xr.js's retryOf). Re-entry (3)
 // runs only with --full (test/labs/xr-lifecycle.lab.mjs).
-import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg } from '../harness/probe-harness.mjs';
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg, evalTimeout } from '../harness/probe-harness.mjs';
 
 const C = checker(), { check, done } = C;
 const FULL = process.argv.includes('--full');   // on argv, never env: a shell export can't turn the gate's smoke pass into the lab
@@ -23,11 +24,7 @@ const world = await ownedWorld({ live: liveArg() });
 const pg = await page();
 // a pinned main thread makes page.evaluate wait forever and a hung probe prints NOTHING: every evaluate races a clock.
 // 60 s, as xr-quad-softswap: an evaluate around a session's end (step 4/5) outlasted 20 s in the 16-shard gate (load 65, 12-04)
-const PINNED_S = 60;
-const ev = (fn, arg) => Promise.race([
-  pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error(`page main thread pinned for ${PINNED_S} s — evaluate never returned`)), PINNED_S * 1000)),
-]);
+const ev = (fn, arg) => evalTimeout(pg, fn, arg);
 
 // IWER before ANY client code: navigator.xr must exist when core.js decides the backend. iwerInit hides it (no
 // `globalThis.IWER`) so the product takes a real headset's branch (installEntryClock abstains under an emulator).
@@ -149,6 +146,7 @@ const afterEnter = await ev(() => ({
   presenting: !!window.__iwerDevice?.activeSession,
   rafIsNative: window.requestAnimationFrame === window.__probe.nativeRAF,
   rafSrc: String(window.requestAnimationFrame).slice(0, 60),
+  vrmic: globalThis.__vrmic?.lastPre ?? null,
 }));
 // WHAT "RESTORED" MEANS: captureNative saves a BOUND copy (xr_frame_clock.js), never `===` the original, so restored
 // = no longer the shim we watched, and native code (a bound native prints `function () { [native code] }`)
@@ -185,14 +183,18 @@ check('session end restores the desktop clock', isRestored(afterExit), JSON.stri
 
 if (FULL) {
   // ── 3. re-entry: the second session owns the clock, and its exit restores it ──
+  await ev(() => { window.__probe.preReenterRaf = window.requestAnimationFrame; });
   await clickVisor();
   await pg.waitForFunction(() => window.__probe.grants > 1, null, { timeout: 30000 }).catch(() => {});
   const afterReenter = await ev(() => ({
     grants: window.__probe.grants,
     rafIsNative: window.requestAnimationFrame === window.__probe.nativeRAF,
+    rafChanged: window.requestAnimationFrame !== window.__probe.preReenterRaf,
   }));
   check('re-entry grants a second session', afterReenter.grants === 2, JSON.stringify(afterReenter));
-  check('…and the second session owns the clock', afterReenter.rafIsNative === false);
+  check('…and the second session owns the clock',
+    afterReenter.rafChanged && afterReenter.rafIsNative === false,
+    JSON.stringify(afterReenter));
   await ev(() => { window.__probe.shim = window.requestAnimationFrame; });   // the SECOND session's shim
   await ev(async () => { await window.__iwerDevice.activeSession?.end(); });
   const afterExit2 = await restoredState();

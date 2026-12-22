@@ -16,7 +16,7 @@ import { openLive } from "../../server/livehost.ts";
 import { ENGINE_CATALOGUE, warm } from "../../server/modelcatalogue.ts";
 import { readLog, fold, digest, keyOk } from "../../shared/protocol/fold.js";
 import { simFold } from "../../shared/protocol/simlayer.js";
-import { translate, TRANSLATOR, translatorVersion, DROPPED, deferredFeatures, deferredRefusal, watchGrants, watchRefusal, accountIn, isAccount, isAccountName } from "./translate-v1.js";
+import { translate, TRANSLATOR, translatorVersion, DROPPED, deferredFeatures, deferredRefusal, watchGrants, watchRefusal, roleCollisionRefusal, redactRoleCollision, accountIn, isAccount, isAccountName } from "./translate-v1.js";
 import { sha256 } from "../../shared/protocol/hash.js";
 import { jcs } from "../../shared/protocol/fold.js";
 import { idWithName } from "../../shared/protocol/names.js";
@@ -69,6 +69,7 @@ function readOld(srcBytes: Buffer) {
 
 function identityMapper(old: Any[], dir: ReturnType<typeof directoryFor> | null, { salt, accountSalt, known = null, owner = null }: { salt: Buffer; accountSalt: Buffer; known?: ((name: string) => Known | null) | null; owner?: OwnerClaim | null }) {
   const planned: Record<string, Entry> = {}; const memo = new Map<string, string>();
+  const byName = new Map<string, string>(), bySub = new Map<string, string>();
   const fromOf = new Map<string, string>();
   const unbound = new Map<string, string>();
   const unboundCode = new Map<string, "none" | "several" | "foreign">();
@@ -97,7 +98,11 @@ function identityMapper(old: Any[], dir: ReturnType<typeof directoryFor> | null,
     let id = (sub === undefined && display !== null ? memo.get(nameKey(display)) : undefined) ?? memo.get(key) ?? (acct && dir ? dir.idOfSub(acct) : null) ?? null;
     if (!id) { id = stable(key); if (!dir?.entry(id)) planned[id] = { name: display || "someone", subs: acct ? [acct] : [], kind: acct ? "account" : "imported", since: Date.now() }; }
     if (display && planned[id]?.name === "someone") planned[id].name = display;
-    memo.set(key, id); if (display !== null) memo.set(nameKey(display), id); return id; };
+    memo.set(key, id); if (display !== null) { memo.set(nameKey(display), id); byName.set(display, id); }
+    if (sub !== undefined) bySub.set(sub, id);
+    if (isAccountName(name)) bySub.set(name, id);
+    if (acct) bySub.set(acct, id);
+    return id; };
   for (const e of old) { const a = e?.args ?? {};
     if ((e?.verb === "grant" || e?.verb === "ban") && typeof a.id === "string" && typeof a.sub === "string") who(a.id, { sub: a.sub });
     if (e?.verb === "genesis") for (const [k, v] of Object.entries<Any>(a.roles ?? {})) if (k !== "*" && typeof v?.sub === "string") who(k, { sub: v.sub });
@@ -115,7 +120,7 @@ function identityMapper(old: Any[], dir: ReturnType<typeof directoryFor> | null,
     const acct = e.subs[0]; return { name: e.name, account: acct ? acct.split(":").slice(0, 2).join(":") : null, from: acct ? (fromOf.get(acct) ?? "this server's directory") : null, why: acct ? null : (unbound.get(e.name) ?? "main recorded no account for this name") }; };
   const accountOf = (id: string) => { const e = planned[id] ?? dir?.entry(id) ?? null; const acct = e?.subs[0] ?? null;
     return { name: e?.name ?? id, account: acct, from: acct ? (fromOf.get(acct) ?? "this server's directory") : null, unbound: acct ? null : (unboundCode.get(e?.name ?? "") ?? "none") }; };
-  return { who, planned, stable, idOfName: (n: string) => memo.get(nameKey(n)), describe, accountOf };
+  return { who, planned, stable, idOfName: (n: string) => byName.get(n), nameIds: byName, subIds: bySub, describe, accountOf };
 }
 function identitySalt(worldsDir: string, sourceSha256: string): { salt: Buffer; accountSalt: Buffer } {
   const c = custodyAt(custodyFileIn(worldsDir));
@@ -195,7 +200,7 @@ export function ownerlessRefusal(world: string, people: Any[], claim: unknown): 
 }
 const outputOf = (r: Any) => `sha256:${sha256(jcs(r.final.translated))}`;
 const posesPin = (srcDir: string) => { const f = path.join(srcDir, "poses.json"); if (!fs.existsSync(f)) return null; const b = fs.readFileSync(f); return { size: b.length, sha256: sha256Hex(b) }; };
-function reportOf(srcBytes: Buffer, world: string, unparsed: number, deferred: Any[], r: Any, outLength = r.out.length, people: Any[] = [], claim = false, owner: OwnerClaim | null = null, bans: Any[] = [], output = outputOf(r), watch: string[] = [], poses: Any = null) {
+function reportOf(srcBytes: Buffer, world: string, unparsed: number, deferred: Any[], r: Any, outLength = r.out.length, people: Any[] = [], claim = false, owner: OwnerClaim | null = null, bans: Any[] = [], output = outputOf(r), watch: string[] = [], poses: Any = null, roleCollisions: Any[] = []) {
   const report = {
     v: 1, world,
     trial: "This protocol is in a trial period (about a year): later versions may translate this world again, and stored data may change shape between them (PROTOCOL.md, start). Approving this report accepts that.",
@@ -219,7 +224,8 @@ function reportOf(srcBytes: Buffer, world: string, unparsed: number, deferred: A
     ownerWarning: claim ? null : ownerWarning(world, people),
     ...(claim ? { claim: CLAIM } : owner ? { claim: { by: owner.by, how: owner.how } } : {}),
     ...(watch.length ? { watching: watch } : {}),
-    refused: deferred.length ? deferredRefusal(deferred, `"${world}"`) : watchRefusal(watch, `"${world}"`),
+    ...(roleCollisions.length ? { roleCollisions: roleCollisions.map(redactRoleCollision) } : {}),
+    refused: [deferredRefusal(deferred, `"${world}"`), watchRefusal(watch, `"${world}"`), roleCollisionRefusal(roleCollisions, `"${world}"`)].filter(Boolean).join("\n\n") || null,
   };
   return { report, hash: sha256(JSON.stringify(report)) };
 }
@@ -232,10 +238,10 @@ export async function warmHulls(srcDir: string) {
   await warm(old.filter((e: Any) => e?.verb === "spawn" && veh.has(String(e.args?.id))).map((e: Any) => e.args.lib));
   await warmLamps(old.filter((e: Any) => e?.verb === "spawn").map((e: Any) => e.args?.lib));
 }
-function dryTranslation(old: Any[], srcDir: string, world: string, owner: OwnerClaim | null, sourceSha256: string, content: (p: string) => string | null = hostContent) {
+function dryTranslation(old: Any[], srcDir: string, world: string, owner: OwnerClaim | null, sourceSha256: string, content: (p: string) => string | null = hostContent, { allowRoleCollisions = false } = {}) {
   const worlds = path.dirname(path.resolve(srcDir));
   const m = identityMapper(old, directoryFor(worlds), { ...identitySalt(worlds, sourceSha256), known: mainKnowledge(worlds, { self: path.basename(path.resolve(srcDir)) }), owner });
-  return { m, r: translateOld(old, world, { who: m.who, content }) };
+  return { m, r: translateOld(old, world, { who: m.who, content, allowRoleCollisions }) };
 }
 let PROVENANCE: Any;
 export function presetTranslatorProvenance(p: Any) { PROVENANCE = p; }
@@ -245,7 +251,7 @@ export function translatorProvenance() {
   return PROVENANCE;
 }
 const translateOld = (old: Any[], world: string, opts: Any) => { const provenance = translatorProvenance();
-  return translate(old, { foldBuild: v1FoldBuild(), namespace: world, boxOf: hullBox, lampsOf, ...(provenance ? { provenance } : {}), ...opts }); };
+  return translate(old, { foldBuild: v1FoldBuild(), namespace: world, worldName: `"${world}"`, boxOf: hullBox, lampsOf, ...(provenance ? { provenance } : {}), ...opts }); };
 export function reportV1World(srcDir: string, { name, content, claim }: { name?: string; content?: (p: string) => string | null; claim?: boolean | { account: string; name: string } } = {}) {
   const src = path.join(srcDir, "log.jsonl");
   if (!fs.existsSync(src)) throw new Error(`${src}: no v1 log`);
@@ -253,9 +259,10 @@ export function reportV1World(srcDir: string, { name, content, claim }: { name?:
   const { old, unparsed } = readOld(srcBytes);
   const world = name ?? path.basename(srcDir);
   const owner = typeof claim === "object" ? ownerClaimOf(srcDir, claim) : null;
-  const { m, r } = dryTranslation(old, srcDir, world, owner, sha256Hex(srcBytes), content);
+  const { m, r } = dryTranslation(old, srcDir, world, owner, sha256Hex(srcBytes), content, { allowRoleCollisions: true });
   const people = peopleOf(world, r, m.describe);
-  return reportOf(srcBytes, world, unparsed, deferredFeatures(old), r, r.out.length, people, claims(claim, people), owner, bansOf(world, r, m.describe), outputOf(r), watchOf(old), posesPin(srcDir));
+  const collisions = r.stats.roleCollisions ?? [];
+  return reportOf(srcBytes, world, unparsed, deferredFeatures(old), r, r.out.length, people, !collisions.length && claims(claim, people), owner, bansOf(world, r, m.describe), outputOf(r), watchOf(old), posesPin(srcDir), collisions);
 }
 
 /** Translate a v1 world's log (srcDir/log.jsonl, never written: R9) into a NEW v4 world in destDir, with tier 0 of its
@@ -283,7 +290,7 @@ export function translateV1World(srcDir: string, destDir: string, { founderKey, 
   const owner = ownerClaimOf(srcDir, claim);
   const cust = custodyAt(custodyFileIn(path.dirname(destDir)));
   if (approval && path.resolve(path.dirname(destDir)) !== path.resolve(srcWorlds)) throw new Error(`the approval is refused: "${destDir}" is not under the old world's worlds dir ${srcWorlds}, whose custody the dry run derived its identities from. Nothing written`);
-  const { who, planned, stable, idOfName, describe } = identityMapper(old, dir, { ...identitySalt(path.dirname(destDir), source.sha256), known: mainKnowledge(srcWorlds, { self: path.basename(path.resolve(srcDir)) }), owner });
+  const { who, planned, stable, idOfName, nameIds, subIds, describe } = identityMapper(old, dir, { ...identitySalt(path.dirname(destDir), source.sha256), known: mainKnowledge(srcWorlds, { self: path.basename(path.resolve(srcDir)) }), owner });
   if (approval && approval.operator.key !== cust.operator()) throw new Error(`the approval is refused: countersigned by ${approval.operator.key}, not this host's operator key ${cust.operator()}. Nothing written`);
   const addressed = new Map<string, string>();
   const content = (p: string) => { const h = contentAddressOf(p); if (!h) return null; addressed.set(h, p); if (!storeNameMatches(p)) renamedBlobs.push(p); return `sha256:${h}`; };
@@ -337,7 +344,7 @@ export function translateV1World(srcDir: string, destDir: string, { founderKey, 
       people.unshift({ name: claimed.name, role: "owner", id, account: claimed.account, from: "claimed: they upgraded it (it had no owner)", claimed: true }); }
     for (const [h, p] of addressed) recordEido(h, p);
     if (!deferIdentities) dir.put(planned);
-    return { source, unparsed, planned, people, claimed, effects: [...(r.effects?.keys() ?? [])], identities: Object.keys(planned).length, renamedBlobs, addressed: [...addressed.keys()], stats: r.stats, entries: live.entries.length, worldId: back.worldId, digest: digest(live.state()), ...places, ...(sim ? { sim } : {}) };
+    return { source, unparsed, planned, people, claimed, idOfName: nameIds, idOfSub: subIds, effects: [...(r.effects?.keys() ?? [])], identities: Object.keys(planned).length, renamedBlobs, addressed: [...addressed.keys()], stats: r.stats, entries: live.entries.length, worldId: back.worldId, digest: digest(live.state()), ...places, ...(sim ? { sim } : {}) };
   } catch (x) {
     const undone: string[] = [];
     for (const { file, before } of [...touched].reverse()) try { if (before === null) fs.rmSync(file, { force: true }); else fs.writeFileSync(file, before); undone.push(path.basename(file)); } catch { }

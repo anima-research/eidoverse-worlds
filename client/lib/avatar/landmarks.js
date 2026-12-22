@@ -1,5 +1,5 @@
 import { THREE } from '../core.js';
-import { CONTACT_POINTS, contactSeed } from '../../../shared/contact.js';
+import { CONTACT_POINTS, contactSeed, resolveContactAnchor } from '../../../shared/contact.js';
 import { bodyFrame, fromBody } from '../../../shared/joints.js';
 
 const _v = new THREE.Vector3();
@@ -64,51 +64,79 @@ export function derivePalmAnchor(avatar, side) {
 }
 
 /**
- * Derive every contact point for one avatar. Call once per body.
- * @returns {Map<string, {bone: string, node: object, offset: THREE.Vector3,
- *          normal: THREE.Vector3, tier: string, how: 'surface'|'fallback'}>}
+ * Derive every contact point for one avatar from its advertised specs (`vrm.userData.contactSpecs`,
+ * falling back to the 27 default humanoid `CONTACT_POINTS`). Works for humanoid bones, raw glTF nodes,
+ * and root-anchored boneless bodies.
+ * @returns {Map<string, {bone: string|null, nodeName: string|null, node: object, offset: THREE.Vector3,
+ *          normal: THREE.Vector3, tier: string, declared: boolean, tags: string[], how: 'declared'|'bounds'|'surface'|'fallback'}>}
  */
-export function deriveLandmarks(avatar, specs = CONTACT_POINTS) {
-  const h = avatar?.vrm?.humanoid;
-  const scene = avatar?.vrm?.scene;
-  if (!h || !scene) return new Map();
+export function deriveLandmarks(avatar, specs = avatar?.vrm?.userData?.contactSpecs ?? CONTACT_POINTS) {
+  const h = avatar?.vrm?.humanoid ?? null;
+  const scene = avatar?.vrm?.scene ?? avatar?.root;
+  if (!scene || !specs) return new Map();
 
-  // ---- rest pose, and put it back afterwards whatever happens.
+  // ---- rest pose (humanoid rigs only), and put it back afterwards whatever happens.
   // humanoid.update() is NOT optional: the mesh is skinned to the RAW rig, which three-vrm writes from the normalized
   // one inside update(); without it rays are cast at a T-pose skeleton the mesh is not wearing.
   const saved = [];
-  for (const name of Object.keys(h.humanBones ?? {})) {
-    const n = h.getNormalizedBoneNode(name);
-    if (n) { saved.push([n, n.quaternion.clone()]); n.quaternion.identity(); }
+  if (h) {
+    for (const name of Object.keys(h.humanBones ?? {})) {
+      const n = h.getNormalizedBoneNode(name);
+      if (n) { saved.push([n, n.quaternion.clone()]); n.quaternion.identity(); }
+    }
   }
   const bounds = [];
   const out = new Map();
   try {
-    h.update();
-    avatar.root.updateMatrixWorld(true);
-    refreshBounds(scene, bounds);
-    // ⚠ AND recompute the skinning: three refreshes Skeleton.boneMatrices only at DRAW time, so without this a cast
-    // aimed at a rest-pose bone meets a mesh still skinned to the last rendered pose (deriving inside a frame, as the
-    // first contactAt() in a reach does, would disagree with a console derivation).
-    for (const o of meshesOf(scene)) o.skeleton?.update?.();
-    const P = {};
-    for (const name of Object.keys(h.humanBones ?? {})) {
-      const n = h.getNormalizedBoneNode(name);
-      if (n) P[name] = n.getWorldPosition(new THREE.Vector3()).toArray();
+    h?.update?.();
+    avatar.root?.updateMatrixWorld?.(true);
+    const entries = Object.entries(specs);
+    const needsRaycast = entries.some(([, s]) => s && !s.offset && s.from);
+    let P = null, F = null, meshes = null, scale = 0.6;
+    if (needsRaycast && h) {
+      refreshBounds(scene, bounds);
+      // ⚠ AND recompute the skinning: three refreshes Skeleton.boneMatrices only at DRAW time, so without this a cast
+      // aimed at a rest-pose bone meets a mesh still skinned to the last rendered pose (deriving inside a frame, as the
+      // first contactAt() in a reach does, would disagree with a console derivation).
+      meshes = meshesOf(scene);
+      for (const o of meshes) o.skeleton?.update?.();
+      P = {};
+      for (const name of Object.keys(h.humanBones ?? {})) {
+        const n = h.getNormalizedBoneNode(name);
+        if (n) P[name] = n.getWorldPosition(new THREE.Vector3()).toArray();
+      }
+      F = bodyFrame(P);
+      const hips = P.hips ? new THREE.Vector3(...P.hips) : null;
+      const head = P.head ? new THREE.Vector3(...P.head) : null;
+      scale = (hips && head) ? Math.max(0.2, head.distanceTo(hips)) : 0.6;
     }
-    const F = bodyFrame(P);
-    if (!F) return out;
 
-    const meshes = meshesOf(scene);
-    if (!meshes.length) return out;
+    const anchorCtx = {
+      boneNode: (b) => h?.getNormalizedBoneNode?.(b) ?? null,
+      // Both browser `getObjectByName` and server `walkGltfGraph` resolve names in DFS tree order;
+      // missing browser landmarks err closed, and authors should still use unique raw node names for contacts.
+      rawNode: (n) => (n ? scene.getObjectByName?.(n) ?? null : null),
+      rootNode: () => avatar.root ?? scene,
+    };
 
-    const hips = P.hips ? new THREE.Vector3(...P.hips) : null;
-    const head = P.head ? new THREE.Vector3(...P.head) : null;
-    const scale = (hips && head) ? Math.max(0.2, head.distanceTo(hips)) : 0.6;
-
-    for (const [name, spec] of Object.entries(specs)) {
-      const node = h.getNormalizedBoneNode(spec.bone);
+    for (const [name, spec] of entries) {
+      if (!spec || typeof spec !== 'object') continue;
+      const node = resolveContactAnchor(spec, anchorCtx);
       if (!node) continue;
+      const baseEntry = { bone: spec.bone ?? null, node, tier: spec.tier };
+
+      if (Array.isArray(spec.offset) && spec.offset.length === 3) {
+        const nrm = Array.isArray(spec.normal) && spec.normal.length === 3 ? spec.normal : [0, 1, 0];
+        out.set(name, {
+          ...baseEntry,
+          how: spec.how ?? 'declared',
+          offset: new THREE.Vector3(spec.offset[0], spec.offset[1], spec.offset[2]),
+          normal: new THREE.Vector3(nrm[0], nrm[1], nrm[2]),
+        });
+        continue;
+      }
+
+      if (!P || !F || !meshes?.length || !spec.from) continue;
       const seed = contactSeed(P, spec, F, scale);
       if (!seed) continue;
       const at = new THREE.Vector3(...seed.at);
@@ -135,17 +163,18 @@ export function deriveLandmarks(avatar, specs = CONTACT_POINTS) {
       }
 
       out.set(name, {
-        bone: spec.bone, node, tier: spec.tier, how,
+        ...baseEntry,
+        how,
         offset: node.worldToLocal(point.clone()),
         normal: normal.clone().applyQuaternion(_q.copy(node.getWorldQuaternion(_q)).invert()),
       });
     }
   } finally {
-    restoreBounds(bounds);
+    if (bounds.length) restoreBounds(bounds);
     for (const [n, q] of saved) n.quaternion.copy(q);
-    h.update();
-    avatar.root.updateMatrixWorld(true);
-    for (const o of meshesOf(scene)) o.skeleton?.update?.();
+    h?.update?.();
+    avatar.root?.updateMatrixWorld?.(true);
+    if (bounds.length) for (const o of meshesOf(scene)) o.skeleton?.update?.();
   }
   return out;
 }

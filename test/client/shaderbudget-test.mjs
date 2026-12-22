@@ -1,4 +1,5 @@
 import { suite } from '../gate/suite.ts';
+import { readFileSync } from 'node:fs';
 import { SHADER_KB, effectiveShaderKB } from '../../shared/shaderbudget.js';
 import * as SG from '../../client/lib/render/syncgate.js';
 const { installSyncGate, markInflight, clearInflight, noteContextLost, readSafeBoot, clearSafeBoot, pruneMarks, INFLIGHT_KEY, SAFE_KEY, STALE_MS } = SG;
@@ -204,18 +205,90 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   const GN = await import('../../client/lib/ui/graphics-notice.js').catch(() => null);
   ok('N0 the graphics notice is decided by a pure function (graphicsNotice)', typeof GN?.graphicsNotice === 'function');
   if (GN) {
-    const budget = { kb: 500, source: 'world', defaultKB: 256, worldKB: 500, refused: 1, sky: 1, plainKB: 500, skyKB: 500 };
-    const skyMsg = 'Clouds are off on this visit.';
-    const notice = (off) => GN.graphicsNotice({ budget, skyMsg, dismissed: new Set(off), owner: false });
-    const both = notice([]), noLimit = notice(['shader-limit']), noSky = notice(['sky']), none = notice(['sky', 'shader-limit']);
-    ok('N1 a raised world with a refused sky: one chip with both, and its "don\'t show again" covers both topics',
-      both && both.body.includes(skyMsg) && /raised its shader limit to 500 KB/.test(both.body) && JSON.stringify(both.dismissAs) === '["sky","shader-limit"]', both);
-    ok('N2 the shader-limit news dismissed: the sky\'s line still shows', noLimit && noLimit.body.includes(skyMsg) && !/raised/.test(noLimit.body) && noLimit.label === 'sky simplified', noLimit);
-    ok('N3 the sky\'s news dismissed: the shader-limit line still shows', noSky && !noSky.body.includes(skyMsg) && /raised/.test(noSky.body) && noSky.label === 'shader limit raised', noSky);
-    ok('N4 both dismissed: no chip', none === null, none);
-    const page = GN.graphicsNotice({ budget: { ...budget, source: 'param', kb: 50, plainKB: 50, worldKB: null, sky: 0 }, skyMsg: null, dismissed: new Set(), owner: true });
-    ok('N5 under ?shaderkb the refused-shader line names this page\'s limit, and the owner is not told to raise the world\'s',
-      /too big for this page's WebGL limit of 50 KB per shader/.test(page?.body ?? '') && /This page sets its own shader limit with \?shaderkb/.test(page.body) && !/World Settings/.test(page.body), page);
+    ok('N0b empty cuts produce no chip', GN.graphicsNotice({ cuts: [], dismissed: new Set() }) === null);
+    const cuts = [
+      { id: 'sky-clouds', what: 'clouds', why: 'shader over this device’s limit' },
+      { id: 'gov:detail', what: 'shadows and avatar detail', why: 'frame budget' },
+    ];
+    const both = GN.graphicsNotice({ cuts, dismissed: new Set() });
+    ok('N1 multiple cuts produce ONE general "shaders simplified" chip with one plain-language line per cut and no KB internals',
+      both && both.id === 'simplified' && both.label === 'shaders simplified' && both.lines?.length === 2
+        && both.lines[0] === 'clouds — shader over this device’s limit'
+        && both.lines[1] === 'shadows and avatar detail — frame budget'
+        && !/\bKB\b|\?shaderkb/i.test(both.body)
+        && JSON.stringify(both.dismissAs) === '["simplified"]', both);
+    ok('N2 dismissing "simplified" hides the general chip', GN.graphicsNotice({ cuts, dismissed: new Set(['simplified']) }) === null);
+    GN.reportSimplified('test:a', { what: 'clouds', why: 'shader over this device’s limit' });
+    GN.reportSimplified('test:b', { what: 'distant objects', why: 'frame budget' });
+    ok('N3 central registry collects cuts from any producer and clears cleanly',
+      GN.simplifiedCuts().length === 2 && GN.graphicsNotice()?.lines?.length === 2);
+    GN.clearSimplifiedPrefix('test:');
+    ok('N4 clearing all cuts removes the chip', GN.simplifiedCuts().length === 0 && GN.graphicsNotice() === null);
   }
+}
+// The render-path decision table (ported from syncgate-probe's real-client runs, 12-06; the probe keeps the rows only a
+// real three can show: the deferred object is skipped, then drawn once linked, and a cold one-shot target reads back
+// drawn). A render-path build is one createRenderPipeline(ro, null): it is DEFERRED (handed three's polling branch, a
+// promises list) only with the gate on, KHR_parallel_shader_compile present, and the world's own pass bound; a render into
+// someone's target (a bake, an env) links in place, unless its program is giant.
+// Mutations (each must go red): drop `gate &&` from `deferring` (D4); drop `!!be.parallel &&` (D2); drop the
+// isWorldPass(getRenderTarget()) term (D3); drop isPostProcessingRenderTarget from isWorldPass (D3).
+{
+  const table = ({ gate = true, parallel = true, target = null, fsChars = 1000, budgetParam = null } = {}) => {
+    const seen = [];
+    const be = { parallel: parallel ? { COMPLETION_STATUS_KHR: 0x91B1 } : null, createProgram() {},
+      createRenderPipeline(ro, promises) { seen.push(promises === null ? 'in place' : 'polled'); if (promises && this.parallel) promises.push(Promise.resolve()); } };
+    const renderer = { backend: be, getRenderTarget: () => target, _pipelines: { caches: new Map() } };
+    const g = installSyncGate(renderer, { gate, budgetParam, store: new Store() });
+    const ro = { object: { type: 'Mesh', name: 'cold', userData: {} }, material: { name: 'cold', type: 'MeshStandardNodeMaterial' },
+      pipeline: { cacheKey: 'cold', vertexProgram: { code: 'v'.repeat(1000) }, fragmentProgram: { code: 'f'.repeat(fsChars) } } };
+    be.createRenderPipeline(ro, null);
+    return { how: seen.join(), renderPath: g.renderPath, deferred: g.deferred, intoTarget: g.intoTarget };
+  };
+  const world = table(), inert = table({ parallel: false }), bake = table({ target: { width: 8, height: 8 } }), off = table({ gate: false });
+  const xrEye = table({ target: { isXRRenderTarget: true } }), post = table({ target: { width: 8, height: 8, isPostProcessingRenderTarget: true } }), giant = table({ target: { width: 8, height: 8 }, fsChars: 400001, budgetParam: '9000' });   // under a raised budget, or it is refused
+  ok('D2 without the extension nothing is deferred: the build links in place', inert.how === 'in place' && inert.deferred === 0 && inert.renderPath === 1, inert);
+  ok('D3 with it, the world pass is deferred to the poll (the XR eye target and the post-processing target too), and a one-shot render into a target links in place',
+    world.how === 'polled' && world.deferred === 1 && world.renderPath === 1 && xrEye.how === 'polled' && post.how === 'polled' && post.intoTarget === 0 && bake.how === 'in place' && bake.deferred === 0 && bake.intoTarget === 1 && bake.renderPath === 1, { world, xrEye, post, bake });
+  ok('D4 ?syncgate=0 (gate off) defers nothing, even with the extension', off.how === 'in place' && off.deferred === 0 && off.renderPath === 1, off);
+  ok('D5 a giant program into a target is the exception: deferred (its owner redraws once it links)', giant.how === 'polled' && giant.deferred === 1, giant);
+  // D6: the page's own URL binds the gate (core.js passes syncGateParams(CONFIG.params)). Mutation: syncGateParams ignoring ?syncgate -> red.
+  const P = (q) => SG.syncGateParams(new URLSearchParams(q)), fromUrl = table({ gate: P('?world=w&syncgate=0').gate });
+  ok('D6 ?syncgate=0 in the address turns the gate off (nothing deferred); no flag, or ?syncgate=1, leaves it on; ?shaderkb is the budget asked',
+    fromUrl.how === 'in place' && fromUrl.deferred === 0 && P('?world=w').gate === true && P('?syncgate=1').gate === true && P('?shaderkb=900').budgetParam === '900' && P('').budgetParam === null,
+    { fromUrl, none: P('?world=w'), kb: P('?shaderkb=900') });
+  // D6b reads core.js's call (importing core.js needs a GPU): the URL flags are spread LAST, so no key after them (a
+  // `gate: true`) can override the page's ?syncgate. Mutations: the spread dropped, or `, gate: true` after it -> red.
+  { const call = readFileSync(new URL('../../client/lib/core.js', import.meta.url), 'utf8').match(/installSyncGate\(renderer, \{[^}]*\}\)/g) ?? [];
+    ok('D6b core.js hands the page\'s URL flags to installSyncGate, last, so nothing overrides them', call.length === 1 && /\.\.\.syncGateParams\(CONFIG\.params\)\s*\}\)$/.test(call[0]), call); }
+}
+// oneShot: a draw whose frame is used once (capture.js) links canvas builds now (except > 400 KB giant programs),
+// returns the draw's value, unwinds on throw, and counts nested scopes (deltas keep each row local).
+{
+  const r = rig({ budgetParam: '1000' });
+  const mat = (name) => ({ name, type: 'MeshStandardNodeMaterial' });
+  const step = (fn) => {
+    const d0 = r.g.deferred, p0 = r.pending.length, l0 = r.g.oneShotLinked ?? 0;
+    const ret = fn();
+    return { d: r.g.deferred - d0, p: r.pending.length - p0, l: (r.g.oneShotLinked ?? 0) - l0, ret };
+  };
+  const o2 = step(() => r.g.oneShot(() => { r.build(r.object(mat('shot'), 5, 70)); return 'drawn'; }));
+  ok('O2 inside oneShot a canvas build links now: nothing deferred, the link counted, the draw\'s value returned',
+    o2.d === 0 && o2.p === 0 && o2.l === 1 && o2.ret === 'drawn', o2);
+  const o3 = step(() => r.g.oneShot(() => r.build(r.object(mat('giant'), 5, 450))));
+  ok('O3 a giant program (> 400 KB) still defers inside oneShot: its blocking build can reset the driver',
+    o3.d === 1 && o3.p === 1 && o3.l === 0, o3);
+  try { r.g.oneShot(() => { throw new Error('draw failed'); }); } catch {}
+  const o4 = step(() => r.build(r.object(mat('after'), 5, 70)));
+  ok('O4 a draw that throws inside oneShot leaves the scope: the next frame-loop build defers again',
+    o4.d === 1 && o4.p === 1 && o4.l === 0, o4);
+  let innerAfter;
+  r.g.oneShot(() => {
+    r.g.oneShot(() => {});
+    innerAfter = step(() => r.build(r.object(mat('outer-still'), 5, 70)));
+  });
+  const o5out = step(() => r.build(r.object(mat('nested-after'), 5, 70)));
+  ok('O5 nested oneShot scopes count depth: still linking after inner returns, deferring once outer returns',
+    innerAfter.d === 0 && innerAfter.l === 1 && o5out.d === 1 && o5out.l === 0, { innerAfter, o5out });
 }
 S.done();

@@ -4,7 +4,7 @@
 //                                                                                 "Export named … not found", no missing module
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/harness/run-client.ts                  every file run to the end, sorted pass / red /
 //                                                                                 dead at import / timed out / env / skipped
-//                                                                                 (a bun:test file, test()/describe, runs under `bun test`, as the gate's harness/bun-test.ts)
+//                                                                                 (a bun:test file, test()/describe, runs under `bun test`, as the gate's harness/bun-runner.ts)
 //   … --jobs 4  --timeout 90  --slow (run the SLOW table too)  --unreached (list only)  <name-fragment> … (only those)
 //
 // A test whose stub or import graph broke dies before its first check and says nothing a person reads (six "stub missing
@@ -19,7 +19,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join, relative, basename } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { SUITES, browserLauncher, bunTestCall, suitePath } from "../gate/suites.ts";
+import { ALL_SUITES as SUITES, browserLauncher, bunTestCall, suitePath } from "../gate/suites.ts";   // every OS's gate rows
 import { killSuiteAsync, killSuiteAtExit } from "../gate/procgroup.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -58,7 +58,7 @@ const launchesBrowser = (f: string) => browserLauncher(f) !== null;
 
 // what the other runners reach
 const reached = new Set<string>();
-// a row's runner and each file argument it takes (bun-test.ts plus a test file), as hygiene-check's ungatedTests reads them
+// a row's runner and each file argument it takes (bun-runner.ts plus a test file), as hygiene-check's ungatedTests reads them
 const rowFiles = (file: string) => [rel(suitePath(file)), ...file.split(" ").slice(1).filter((a) => /\.(?:ts|mjs|js)$/.test(a)).map((a) => rel(join(ROOT, a)))];
 for (const [, file] of SUITES) for (const f of rowFiles(file)) reached.add(f);
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -151,9 +151,9 @@ const run = (file: string): Promise<Res> => new Promise((done) => {
     if (importOnly && crash && find(mark, plain) && !find(ran, plain)) return done({ file, kind: "dead", why: `${crash[0]} (uncaught, at ${(ms / 1000).toFixed(1)} s)`, ms, tail });
     if (importOnly) return done({ file, kind: "loaded", ms });
     if (code === 0) return done({ file, kind: "pass", ms });
-    // its reason is the line that names it, from its own pipe: the last line of `out` may be a fragment of either
-    const env = code === 2 ? find(/^.*(?:no browser|no chrome|chromium|no gpu|webgpu).*$/im) : null;
-    if (env) return done({ file, kind: "env", why: env[0].trim(), ms, tail });
+    // its reason is the last matching whole line on its own pipe (stderr before stdout on a tie): an early banner may name chromium/webgpu before the real exit-2 reason
+    const env = code === 2 ? pipes.map((t) => t.match(/^.*(?:no browser|no chrome|chromium|no gpu|webgpu).*$/gim)?.at(-1)?.trim()).find(Boolean) ?? null : null;
+    if (env) return done({ file, kind: "env", why: env, ms, tail });
     // the avatar corpus is gitignored (assets/opt/eidoverse/assets/vrms): a worktree has none until it is linked, and no
     // host here has every rig a suite names (princess0)
     const corpus = find(/ENOENT[^\n]*assets\/opt\/eidoverse|(\w+) fixture required/);
@@ -172,15 +172,15 @@ const browserQ = todo.filter(launchesBrowser), otherQ = todo.filter((f) => !brow
 const browserSet = new Set(browserQ);   // the lane drains browserQ; the report reads this (bot #412)
 const lane = async (q: string[]) => { while (q.length) {
     const f = q.shift()!; const r = await run(f); results.push(r);
-    const mark = { pass: "ok   ", loaded: "ok   ", red: "RED  ", dead: "DEAD ", timeout: "SLOW ", env: "ENV  ", skip: "skip ", flaky: "FLAKY" }[r.kind];
+    const mark = { pass: "ok   ", loaded: "ok   ", red: "RED  ", dead: "DEAD ", timeout: "SLOW ", env: "ENV  ", skip: "skip ", flaky: "RED-BESIDE-OTHERS" }[r.kind];
     console.log(`${mark} ${rel(f)}${browserSet.has(f) ? " [browser, alone]" : ""}${r.why ? `  — ${r.why}` : ""}${r.kind === "red" && r.tail ? `\n        ${r.tail.replace(/\n/g, "\n        ")}` : ""}`);
   } };
 await Promise.all([lane(browserQ), ...Array.from({ length: Math.max(1, JOBS - (browserQ.length ? 1 : 0)) }, () => lane(otherQ))]);
 
-// several at a time share ports and scratch files: a red or a timeout is run again alone before it counts
+// diagnostic re-run alone when running in parallel: a file that failed beside others and passed alone is reported RED-BESIDE-OTHERS and still fails the run
 if (!importOnly && JOBS > 1) for (const r of results.filter((x) => x.kind === "red" || x.kind === "timeout")) {
   const again = await run(r.file);
-  if (again.kind === "pass") { r.kind = "flaky"; r.why = `red beside others (${r.why}), passes alone`; console.log(`ok    ${rel(r.file)}  — alone`); }
+  if (again.kind === "pass") { r.kind = "flaky"; r.why = `red beside others (${r.why}), passes alone`; console.log(`RED-BESIDE-OTHERS ${rel(r.file)}: ${r.why}, 2 attempts`); }
 }
 
 const by = (k: Res["kind"]) => results.filter((r) => r.kind === k).map((r) => rel(r.file)).sort();
@@ -194,5 +194,5 @@ if (left.length) console.log(`\n  left in the tree by this run (a killed test's 
 const unRun = unreached.filter((p) => todo.some((f) => rel(f) === p));
 console.log(`\n${unreached.length} of ${files.length} files are reached by no runner but this one${only.length ? ` (${unRun.length} in this run)` : ""}; --unreached lists them`);
 // import-only RUNS each file, so a long top-level test and a hung await both read "still running": reported SLOW, not a
-// failure (17 real suites take > 15 s); the full run fails on timeouts, and --strict-env's missing package is red in both
-process.exit(by("dead").length || by("red").length || (!importOnly && by("timeout").length) ? 1 : 0);
+// failure (17 real suites take > 15 s); the full run fails on timeouts and RED-BESIDE-OTHERS diagnostic reruns, and --strict-env's missing package is red in both
+process.exit(by("dead").length || by("red").length || by("flaky").length || (!importOnly && by("timeout").length) ? 1 : 0);

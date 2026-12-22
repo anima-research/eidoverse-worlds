@@ -10,18 +10,19 @@ import { contentAddressOf } from "../server/eidoindex.ts";
 import { nameShown, escapedText } from "../shared/protocol/names.js";
 import { custodyAt } from "../server/custody.ts";
 import { custodyFileIn } from "../server/keyfiles.ts";
-import { openLive, isWorldDir, SWAP_MARKER, isSwapUnfinished } from "../server/livehost.ts";
+import { openLive, isWorldDir, SWAP_MARKER, isSwapUnfinished, worldDirConflict, isWorldBearing } from "../server/livehost.ts";
 import { digest, keyOk } from "../shared/protocol/fold.js";
 import { ENGINE_CATALOGUE } from "../server/modelcatalogue.ts";
 import { backupWorld, type Backup } from "../server/backups.ts";
 import { isCacheFile } from "../server/statecache.ts";
 import { shellWord, forOperator, CLAIMER } from "../server/oldworlds.ts";
 import { frameAtExit } from "../server/oneshot.ts";
+import { WORLD_CLI_RE, WORLD_CREATE_RE, caseVariantsIn } from "../shared/worldname.js";
+import { caseCollidedOperatorText } from "../server/collided.ts";
 
 const [cmd, ...argv0] = process.argv.slice(2);
 const DD = argv0.indexOf("--"), rest = DD < 0 ? argv0 : argv0.slice(0, DD), AFTER_DD = DD < 0 ? [] : argv0.slice(DD + 1);
 const flag = (k: string) => { const i = rest.indexOf(`--${k}`); return i >= 0 ? rest[i + 1] : undefined; };
-const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const die = (m: string) => { console.error(m); process.exit(1); };
 const dieStuck = (m: string) => { console.error(m); process.exit(2); };
 frameAtExit();
@@ -53,7 +54,7 @@ const reportNow = (D: string, name: string) => { try { return reportV1World(D, {
  *  recomputed from the old log as it stands and must hash to what was approved. No owner can sign (NO_FOUNDER: nothing
  *  can yet bind a key to the v1 owner), so the approval is the operator's countersignature alone (this host's custody
  *  operator key), and only with --operator-only-no-owner; the act and translation.json record that no owner was
- *  attested. A report that refuses (deferred features) can't be approved. */
+ *  attested. A report that refuses (deferred features, watch-only grants, role collisions) can't be approved. */
 function approvalFor(D: string, name: string, words = name): { approval: Approval; source: { size: number; sha256: string } } {
   const approved = flag("approved"), noOwner = rest.includes("--operator-only-no-owner");
   if (!approved) die(`translating "${name}" needs the operator's approval of its dry-run report first:
@@ -118,6 +119,20 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
       + `A guard used to let only the placer or an owner change an entity. That rule is gone (§7 Locks).`); }
 }
 
+type OracleSkipKind = "absent" | "duplicate" | "incomplete" | "physics-era";
+type OracleResult =
+  | { status: "absent"; kind: "absent" }
+  | { status: "skipped"; kind: OracleSkipKind; why: string }
+  | { status: "agreed"; entities: number; seats: number };
+/** Words (with no "WARNING: " prefix, matching ownerWarning) when snapshot-oracle skipped comparison unexpectedly, else null. */
+function oracleWarning(oracle: OracleResult | null | undefined): string | null {
+  if (!oracle || oracle.status !== "skipped" || oracle.kind === "absent" || oracle.kind === "duplicate" || oracle.kind === "physics-era") return null;
+  const hint = /snapshot\.(seq|bytes)/.test(oracle.why)
+    ? " (a live server's snapshot lags behind log.jsonl; stop the old server cleanly so snapshot.json reaches the log tail before rehearsing)"
+    : "";
+  return `snapshot.json NOT compared: ${oracle.why} — the snapshot oracle did NOT verify this translation${hint}`;
+}
+
 function translateInPlace(name: string, approval: Approval, approvedSource: { size: number; sha256: string }) {
   const D = path.join(WORLDS_DIR, name), log = path.join(D, "log.jsonl");
   if (!fs.existsSync(log)) die(`"${name}" holds no old log (${log}): there's nothing to translate here. Nothing was changed.`);
@@ -129,6 +144,7 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   const taken = [...Object.values(ORIGINAL), "world.jsonl", "world.mod.jsonl", MANIFEST].filter((f) => fs.existsSync(path.join(D, f)));
   if (taken.length) fail(`can't translate "${name}" in place: ${taken.join(", ")} already exist(s) in ${D}, where the translation would put its own.`);
   const before = fs.statSync(log);
+  let oracle: OracleResult = { status: "absent", kind: "absent" };
   let oracleSaid = "no snapshot.json here, so nothing to compare with the old engine";
   if (fs.existsSync(path.join(D, "snapshot.json"))) {
     const o = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "import-v1", "snapshot-oracle.ts"), D], { env: { ...process.env, ORACLE_SUMMARY: "1", ORACLE_PROVENANCE: JSON.stringify(translatorProvenance()) } });
@@ -137,7 +153,19 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
     let w: any = null; try { w = JSON.parse(line!.slice("oracle-summary ".length))[0]; } catch { }
     if (!w) fail(`the snapshot check (import-v1/snapshot-oracle.ts) didn't run to the end:\n${out.slice(-2000)}`);
     if (w.error || (!w.skipped && !w.agree)) fail(`the translation doesn't agree with the old engine's own snapshot.json (snapshot-oracle: ${w.error ?? `${w.unexplained} unexplained difference(s)`}):\n${out.split("\n").filter((l) => /DIFF|FAIL|missing|extra/.test(l)).slice(0, 30).join("\n")}`);
-    oracleSaid = w.skipped ? `snapshot.json NOT compared: ${w.skipped}` : `snapshot.json agrees: the translation folds to the old engine's own state (${w.entities[1]} entities, ${w.seats} seat(s); snapshot-oracle)`;
+    if (w.skipped) {
+      const why = escapedText(String(w.skipped));
+      const kind: OracleSkipKind = w.kind === "absent" || w.kind === "duplicate" || w.kind === "physics-era" ? w.kind : "incomplete";
+      oracle = { status: "skipped", kind, why };
+      oracleSaid = kind === "physics-era"
+        ? `snapshot.json NOT compared (physics-era, by design): ${why}`
+        : kind === "duplicate"
+          ? `snapshot.json NOT compared (duplicate): ${why}`
+          : `snapshot.json NOT compared: ${why}`;
+    } else {
+      oracle = { status: "agreed", entities: w.entities[1], seats: w.seats };
+      oracleSaid = `snapshot.json agrees: the translation folds to the old engine's own state (${w.entities[1]} entities, ${w.seats} seat(s); snapshot-oracle)`;
+    }
   }
   let backup: Backup;
   try { backup = backupWorld(WORLDS_DIR, name, process.env.WORLD_TS_CORRUPT_BACKUP ? { afterCopy: (b) => fs.appendFileSync(path.join(b, "log.jsonl"), "x") } : {}); }
@@ -160,7 +188,7 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   const present = fs.readdirSync(D);
   const provenance = JSON.parse(fs.readFileSync(path.join(T, "world.jsonl"), "utf8").split("\n")[0]).body?.provenance ?? null;
   fs.writeFileSync(path.join(T, MANIFEST), JSON.stringify({ v: 2, world: name, at: Date.now(), provenance, report: approval.report, approval, present, backup: backup!.dir,
-    source: r!.source, renamed: steps.slice(1).map(([a, b]) => [path.basename(a), path.basename(b)]), made: Object.fromEntries([...made, MANIFEST].map((f) => [f, f === MANIFEST ? null : sha(path.join(T, f))])),
+    source: r!.source, oracle, renamed: steps.slice(1).map(([a, b]) => [path.basename(a), path.basename(b)]), made: Object.fromEntries([...made, MANIFEST].map((f) => [f, f === MANIFEST ? null : sha(path.join(T, f))])),
     identities: r!.planned, eido: r!.addressed, guards: r!.stats.guardIds,
     note: "written by tools/world.ts translate (in place); read by `rollback <world>`, which puts the renamed files back, removes the made ones and forgets the identities. The content-address index (OPT_DIR/eido-index.json) is a cache of library bytes, not world state: a rollback leaves it." }, null, 1));
   for (const f of fs.readdirSync(T)) if (f !== "world.jsonl" && !TEMP_ONLY.has(f)) steps.push([path.join(T, f), path.join(D, f)]);
@@ -191,14 +219,16 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   fs.rmSync(T, { recursive: true, force: true });
   const after = fs.statSync(path.join(D, ORIGINAL.log));
   report(name, name, r!, `${MANIFEST}'s guards lists them all`);
-  console.log(oracleSaid);
+  const ow = oracleWarning(oracle);
+  if (ow) console.log(`WARNING: ${ow}`);
+  else console.log(oracleSaid);
   console.log(`in place: "${name}" keeps its name, so links to it keep working. The old log is kept beside it as ${ORIGINAL.log} — the same file, renamed, never written `
     + `(${after.size} bytes, mtime unchanged: ${before.mtimeMs === after.mtimeMs && before.size === after.size && before.ino === after.ino})`
     + `${fs.existsSync(path.join(D, ORIGINAL.snapshot)) ? `, and the old snapshot as ${ORIGINAL.snapshot}` : ""}; ${r!.poses} remembered place(s) carried over by identity`);
   console.log(`approval: report ${approval.report} ${approvalWords(approval)}, recorded in world.jsonl as the system's translation-approved act. `
     + `${MANIFEST} records what the swap did; \`${cli(`rollback ${name}`)}\` undoes it.`);
   console.log(`backup: ${backup!.dir} (${backup!.files} file(s), ${backup!.bytes} bytes, each verified against its SHA256SUMS before anything moved; nothing writes to it again, and rollback leaves it)`);
-  if (rest.includes("--json")) console.log(`result-json ${JSON.stringify({ world: name, backup: backup!.dir, report: approval.report, people: r!.people, ownerWarning: ownerWarning(name, r!.people), ...(r!.claimed ? { claimed: { name: r!.claimed.name, account: r!.claimed.account } } : {}), rollback: cli(`rollback ${name}`) })}`);
+  if (rest.includes("--json")) console.log(`result-json ${JSON.stringify({ world: name, backup: backup!.dir, report: approval.report, people: r!.people, ownerWarning: ownerWarning(name, r!.people), oracle, oracleWarning: ow, ...(r!.claimed ? { claimed: { name: r!.claimed.name, account: r!.claimed.account } } : {}), rollback: cli(`rollback ${name}`) })}`);
 }
 
 function rollback(name: string) {
@@ -266,7 +296,8 @@ function finishSwap(name: string, at: { D: string; temps: string[]; oldLog: bool
   const mv = (a: string, b: string) => { if (!fs.existsSync(a)) return; if (fs.existsSync(b)) { stuck.push(`${a} (${b} is already there)`); return; } fs.renameSync(a, b); did.push(`${path.relative(WORLDS_DIR, a).split(path.sep).join("/")} → ${path.relative(WORLDS_DIR, b).split(path.sep).join("/")}`); };
   mv(path.join(D, "log.jsonl"), path.join(D, ORIGINAL.log));
   const mfAt = [...(temps[0] ? [temps[0]] : []), D].map((d) => path.join(d, MANIFEST)).find((f) => fs.existsSync(f));
-  const renamed: [string, string][] = mfAt ? (() => { try { return JSON.parse(fs.readFileSync(mfAt, "utf8")).renamed ?? []; } catch { return []; } })() : [];
+  const manifest = mfAt ? (() => { try { return JSON.parse(fs.readFileSync(mfAt, "utf8")); } catch { return null; } })() : null;
+  const renamed: [string, string][] = manifest?.renamed ?? [];
   if (renamed.length) { for (const [a, b] of renamed) if (a !== "log.jsonl" && !fs.existsSync(path.join(D, b))) mv(path.join(D, a), path.join(D, b)); }
   else if (temps.length || at.oldLog) { mv(path.join(D, "snapshot.json"), path.join(D, ORIGINAL.snapshot));
     if (fs.existsSync(path.join(D, "poses.json")) && !fs.existsSync(path.join(D, ORIGINAL.poses)) && (!temps.length || fs.existsSync(path.join(temps[0], "poses.json")))) mv(path.join(D, "poses.json"), path.join(D, ORIGINAL.poses)); }
@@ -281,14 +312,16 @@ function finishSwap(name: string, at: { D: string; temps: string[]; oldLog: bool
     + `${ORIGINAL.log} (or log.jsonl) is the untouched original either way.`);
   console.log(`the in-place translation of "${name}" was interrupted after world.jsonl landed (the process stopped mid-swap); finished it now: ${did.join(", ") || "nothing left to move"}. `
     + `${ORIGINAL.log} is the untouched original log, renamed, never written. "${name}" is a translated world.`);
+  { const ow = oracleWarning(manifest?.oracle); if (ow) console.log(`WARNING: ${ow}`); }
 }
 
 if (cmd === "found") {
   const name = rest[0], owner = flag("owner");
-  if (!name || !NAME.test(name) || !owner) die("usage: found <name> --owner <your id> [--title …] [--requires <feature id>,… | none]");
+  if (!name || !owner) die("usage: found <name> --owner <your id> [--title …] [--requires <feature id>,… | none]");
+  if (!WORLD_CREATE_RE.test(name)) die(`"${name}" can't be a new world name: 1 to 64 lowercase letters, digits, - or _, starting with a letter or digit. Nothing was changed.`);
   const dest = path.join(WORLDS_DIR, name);
-  // the case check first: on a case-folding file system the other spelling also "holds a world", and the case is the real reason
-  if (fs.existsSync(dest) && !fs.readdirSync(WORLDS_DIR).includes(name)) die(`${dest} exists under another spelling of its case: a world is one name. Nothing was changed.`);
+  const conflict = worldDirConflict(WORLDS_DIR, name);
+  if (conflict && conflict !== name) die(`${dest} exists under another spelling of its case ("${conflict}"): a world is one name. Nothing was changed.`);
   if (fs.existsSync(path.join(dest, "world.jsonl")) || fs.existsSync(path.join(dest, "log.jsonl"))) die(`${dest} already holds a world`);
   const tmp = path.join(WORLDS_DIR, `.founding-${name}-${crypto.randomBytes(4).toString("hex")}`);
   if (process.env.WORLD_TS_DIE_WHILE_FOUNDING) { const open = fs.openSync;
@@ -320,8 +353,23 @@ if (cmd === "found") {
   const USAGE = "usage: translate <world> [<new name>] --dry-run --no-founder-key   (the report and its hash; nothing written)\n"
     + "       translate <world> --no-founder-key --approved <hash> --operator-only-no-owner   (in place: it keeps its name; the old log stays beside it as log.original.jsonl; the host's operator key countersigns; no owner attested, tier 0 empty)\n"
     + "       translate <old world> <new name> (the same flags)   (into a new name; the old directory is left as it was)";
-  if (!words.length || words.length > 2 || !words.every((w) => NAME.test(w))) die(USAGE);
+  if (!words.length || words.length > 2 || !WORLD_CLI_RE.test(words[0])) die(USAGE);
   const [src, dest] = words;
+  if (dest !== undefined && !WORLD_CREATE_RE.test(dest))
+    die(`"${dest}" can't be a new world name: 1 to 64 lowercase letters, digits, - or _, starting with a letter or digit. Nothing was changed.`);
+  if (dest === undefined) {
+    let entries: string[] = []; try { entries = fs.readdirSync(WORLDS_DIR); } catch { }
+    const variants = caseVariantsIn(entries, src);
+    if (!entries.includes(src)) {
+      if (variants.length) die(`"${src}" isn't on disk in ${WORLDS_DIR} (did you mean ${variants.map((v) => `"${v}"`).join(" or ")}?) — world names are exact-case. Nothing was changed.`);
+    } else {
+      const worldVariants = variants.filter((v) => isWorldBearing(path.join(WORLDS_DIR, v)));
+      if (worldVariants.length) die(`${caseCollidedOperatorText(src, [src, ...worldVariants].sort())} Nothing was changed.`);
+    }
+  } else {
+    const conflict = worldDirConflict(WORLDS_DIR, dest);
+    if (conflict && conflict !== dest) die(`"${dest}" exists under another spelling of its case ("${conflict}"): a world is one name. Nothing was changed.`);
+  }
   for (const w of words) { try { if (fs.lstatSync(path.join(WORLDS_DIR, w)).isSymbolicLink()) die(`"${w}" in ${WORLDS_DIR} is a symlink: translate and its backup never follow one. Nothing was changed.`); } catch { } }
   const DRY = rest.includes("--dry-run"), stopped = (what: string) => die(`${what}. A dry run changes nothing, so it was left as it is: run the same translate without --dry-run to finish it.`);
   { const half = isWorldDir(path.join(WORLDS_DIR, src)) ? interruptedSwap(src) : null; if (half) { if (DRY) stopped(`the in-place translation of "${src}" was interrupted mid-swap`); finishSwap(src, half); process.exit(0); } }
@@ -341,7 +389,7 @@ if (cmd === "found") {
   const srcDir = path.join(WORLDS_DIR, src);
   if (!fs.existsSync(path.join(srcDir, "log.jsonl"))) die(`"${src}" holds no old log (${path.join(srcDir, "log.jsonl")}): there's nothing to translate here. Nothing was changed.`);
   await warmHulls(srcDir);
-  { const no = ownerlessRefusal(dest ?? src, reportNow(srcDir, dest ?? src).report.people, CLAIM); if (no) die(no); }
+  { const rep = reportNow(srcDir, dest ?? src).report; if (!rep.refused) { const no = ownerlessRefusal(dest ?? src, rep.people, CLAIM); if (no) die(no); } }
   if (rest.includes("--dry-run")) { dryRun(srcDir, dest ?? src, words.join(" ")); process.exit(0); }
   const { approval, source: approvedSource } = approvalFor(srcDir, dest ?? src, words.join(" "));
   if (process.env.WORLD_TS_TOUCH_SOURCE_AFTER_APPROVAL)
@@ -350,6 +398,8 @@ if (cmd === "found") {
   else {
     const before = fs.statSync(path.join(WORLDS_DIR, src, "log.jsonl"));
     const destDir = path.join(WORLDS_DIR, dest);
+    { const conflict = worldDirConflict(WORLDS_DIR, dest);
+      if (conflict && conflict !== dest) die(`"${dest}" exists under another spelling of its case ("${conflict}"): a world is one name. Nothing was changed.`); }
     if (fs.existsSync(path.join(destDir, "world.jsonl")) || fs.existsSync(path.join(destDir, "log.jsonl"))) die(`${destDir} already holds a world. Nothing was changed.`);
     const T = path.join(WORLDS_DIR, `.translating-${dest}-${crypto.randomBytes(4).toString("hex")}`);
     let r: ReturnType<typeof translateV1World>;
@@ -375,20 +425,20 @@ if (cmd === "found") {
     console.log(`the old log was read, not written: ${before.size} bytes, mtime unchanged: ${before.mtimeMs === after.mtimeMs}; ${r.poses} remembered place(s) carried over by identity`);
   }
 } else if (cmd === "owner-of") {
-  const name = AFTER_DD[0] ?? rest[0]; if (!name || !NAME.test(name)) die("usage: owner-of [--] <old world>   (EIDO_UPGRADER_ACCOUNT, EIDO_UPGRADER_NAME)");
+  const name = AFTER_DD[0] ?? rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: owner-of [--] <old world>   (EIDO_UPGRADER_ACCOUNT, EIDO_UPGRADER_NAME)");
   const D = path.join(WORLDS_DIR, name);
   if (fs.lstatSync(D, { throwIfNoEntry: false })?.isSymbolicLink() || !fs.existsSync(path.join(D, "log.jsonl"))) die(`"${name}" holds no old log here`);
   console.log(`owner-json ${JSON.stringify(ownerRecognised(D, process.env.EIDO_UPGRADER_ACCOUNT || null, process.env.EIDO_UPGRADER_NAME || null))}`);
 } else if (cmd === "owners-of") {
-  const name = AFTER_DD[0] ?? rest[0]; if (!name || !NAME.test(name)) die("usage: owners-of [--] <old world>");
+  const name = AFTER_DD[0] ?? rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: owners-of [--] <old world>");
   const D = path.join(WORLDS_DIR, name);
   if (fs.lstatSync(D, { throwIfNoEntry: false })?.isSymbolicLink() || !fs.existsSync(path.join(D, "log.jsonl"))) die(`"${name}" holds no old log here`);
   console.log(`owners-json ${JSON.stringify(oldOwners(D))}`);
 } else if (cmd === "rollback") {
-  const name = rest[0]; if (!name || !NAME.test(name)) die("usage: rollback <world> [--discard-changes]");
+  const name = rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: rollback <world> [--discard-changes]");
   rollback(name); process.exit(0);   // synchronous and done: exit now (windows-latest once sat 45 s after the last line, CI 10-29)
 } else if (cmd === "info") {
-  const name = rest[0]; if (!name || !NAME.test(name)) die("usage: info <name>");
+  const name = rest[0]; if (!name || !WORLD_CLI_RE.test(name)) die("usage: info <name>");
   if (!isWorldSaved(name)) die(`${name} is not a world (no world.jsonl with a genesis)`);
   const w = openLive(path.join(WORLDS_DIR, name), name, { readOnly: true, catalogue: ENGINE_CATALOGUE });
   const st = w.state();

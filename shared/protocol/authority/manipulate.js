@@ -7,8 +7,8 @@ import { REACH, SHOVE } from "../physconst.js";
 import { reachTo, massOf, shoveCap, sweptCovers } from "../../shove.js";
 import { r3, noNeg0 } from "../round.js";
 import { shapeError, isBoxShape } from "../shapes.js";
-import { UP } from "./ctx.js";
-import { Refusal, refuse, said } from "./refuse.js";
+import { CTX, UP } from "./ctx.js";
+import { Refusal, idSaid, refuse, said, unseen } from "./refuse.js";
 import { VOLATILE, readback, delOp, holdsCustody, isE, lockedC, opsQuiet, scratch, setOp } from "./storage.js";
 import { ancestors, descendants, qYaw, worldT } from "./math.js";
 import { groundOf, groundReady, objectAabb, objectObbs } from "./spatial.js";
@@ -24,13 +24,13 @@ const changeEntry = (...a) => UP.changeEntry(...a);
 const guess = (...a) => UP.guess(...a);
 const lastTouch = (...a) => UP.lastTouch(...a);
 
-function recentRests(w, now) {
+function recentRests(w, now, keep = () => true) {
   const X = actIndexOf(w); const E = w.entries; const out = [];
   for (let k = X.rests.length - 1; k >= 0 && out.length < 8; k--) { const seq = X.rests[k]; const e = E[seq]; const when = e.ts ?? 0;
     if (!(now - when < 60000)) break;
     // PHYSICS §1: a launch's rest covers every body its flight set moving; each transform in it is one body's rest
     const c = E[e.cause]; const ops = opsQuiet(e).filter((o) => o.comp === "transform" && typeof o.id === "string" && o.value?.pos);
-    for (const op of ops.reverse()) { const ai = X.restAfter.get(`${seq}:${op.id}`); const after = ai === undefined ? null : E[ai];
+    for (const op of ops.reverse()) { if (!keep(op.id)) continue; const ai = X.restAfter.get(`${seq}:${op.id}`); const after = ai === undefined ? null : E[ai];
       out.push({ seq, id: op.id, cause: e.cause, at: op.value.pos, handled: readback(w, e.cause)?.handled ?? [c.actor], when,
         ...(after?.verb === "return-lost" ? { lost: readback(w, ai)?.home === true ? "home" : "picked-up" } : {}), ...(after?.verb === "settle" ? { onto: readback(w, ai)?.onto } : {}) }); } }
   return out.reverse();
@@ -52,7 +52,7 @@ function shoveGate(w, st, me, a, flying, actor) {
   if (R.d > 0.05 && R.n) { const fam = new Set([a.id, ...descendants(st, a.id)]); const s = lawOf(me.size).scale;
     const L = Math.max(0, R.d - MOVER.body.radius * s), n = Math.ceil(L / 0.05);
     for (let k = 1; k <= n; k++) { const p = [f[0] + R.n[0] * L * k / n, f[1], f[2] + R.n[1] * L * k / n]; const hit = solidAt(w, st, p, fam, null, bodyBox(p, s));
-      if (hit) refuse("out-of-reach", `${hit} is between you and ${a.id}`, "walk round to it"); } }
+      if (hit) refuse("out-of-reach", `${idSaid(hit)} is between you and ${a.id}`, "walk round to it"); } }
   for (const [who, bd] of Object.entries(w.presence.bodies)) if (who !== actor && Array.isArray(bd?.at) && sweptCovers(b, a.v, bd.at))
     refuse("in-the-way", `${said(who)} is where ${a.id} would slide`, "push it another way, or wait till they move", { by: who });
 }
@@ -81,19 +81,24 @@ function secondGrip(w, actor, a, h, e) {
   return { ok: true, recorded: false, holding: a.id, ...how, note: `moved to your ${hand} hand` };
 }
 const fliesIn = (st, id) => !!st.entities["@world"]?.c["physics-engine"] && st.entities[id]?.c.physics?.kind === "dynamic";
+/** Why socket x can't take thing id right now (null: it can) — full, sat in or locked: the check a snap and an aimed put share. */
+function socketTaken(st, id, x, w) {
+  if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return { code: "occupied", why: "something already sits in that socket" };   // a held thing keeps its parent until let go: not in it
+  const sat = w ? occupantOn(w, st, x.id, null) : null; if (sat?.who) return { code: "occupied", why: `${said(sat.who)} sits in that socket` };
+  const lk = [x.id, ...ancestors(st, x.id)].find((k) => lockedC(st.entities[k]?.c)); if (lk) return { code: "locked", why: CTX.seen ? "that socket can't take it right now" : `${lk} is locked`, lock: lk };   // a lock is inspection (authority.js request)
+  return null;
+}
 function snapTarget(st, id, g, p, w = null) {
   const out = { to: null, notes: [] }; if (!g?.fits?.length || !Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)) return out;
   const fam = new Set([id, ...descendants(st, id)]);
   for (const x of allSockets(st)) {
     const at = x.id;
-    if (x.host === "@world" || fam.has(x.host) || fam.has(at) || offChain(st, at)) continue;
+    if (x.host === "@world" || fam.has(x.host) || fam.has(at) || offChain(st, at) || unseen(at)) continue;
     const sk = x.sock;
     if (!fitsSocket(g, sk)) continue;
     const d = dist(socketPoint(st, x), p); if (d > socketRadius(sk)) continue;
     const where = { to: x.id };
-    if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id)) { out.notes.push({ passedOver: where, why: "something already sits in that socket" }); continue; }
-    const sat = w ? occupantOn(w, st, x.id, null) : null; if (sat?.who) { out.notes.push({ passedOver: where, why: `${said(sat.who)} sits in that socket` }); continue; }
-    const lk = [at, ...ancestors(st, at)].find((k) => lockedC(st.entities[k]?.c)); if (lk) { out.notes.push({ passedOver: where, why: `${lk} is locked` }); continue; }
+    const no = socketTaken(st, id, x, w); if (no) { out.notes.push({ passedOver: where, why: no.why }); continue; }
     if (!out.to || d < out.to.d) out.to = { ...x, d, where };
   }
   return out;
@@ -232,4 +237,4 @@ function launch(w, actor, a, verb, g = null) {
   delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: verb, seq: act });
   return { ok: true, seq, act, flying: a.id, from: h.pose.pos.map(r3), ...(notes.length ? { notes } : {}), next: "wait (or any request) logs where it comes to rest" };
 }
-export { fliesIn, flyingWorld, gripHow, homeScale, launch, recentRests, releasePos, returnDue, returnHome, returnPlan, sameHome, secondGrip, shaped, shoveGate, snapTarget, stampHomes, stampResetHomes, vec3s };
+export { fliesIn, flyingWorld, gripHow, homeScale, launch, recentRests, releasePos, returnDue, returnHome, returnPlan, sameHome, secondGrip, shaped, shoveGate, snapTarget, socketTaken, stampHomes, stampResetHomes, vec3s };

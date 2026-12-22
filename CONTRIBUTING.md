@@ -7,28 +7,103 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 
 - Run a scratch server, never one someone lives on: AGENTS.md "Dev loop".
 - The test gate is `bun run test` (`bun test/gate/run.ts`); name suites after `run.ts` to run only those. What it needs
-  and how it reports: [docs/contributing/GATE-MANIFEST.md](docs/contributing/GATE-MANIFEST.md). Each change ships with a suite that fails if
-  the change breaks. A new suite goes in `test/gate/suites.ts`. Then run `bun test/gate/run.ts --write-manifest` to regenerate GATE-MANIFEST's table, because `--check-manifest` refuses drift.
+  and how it reports: [docs/contributing/GATE-MANIFEST.md](docs/contributing/GATE-MANIFEST.md). A change that adds
+  or fixes a promise ships with a row that fails without it, so it also fails if a later edit breaks the promise; a fault found and fixed in review is shown red then
+  green, and keeps its row only if it guards a promise ([Tests](#tests-what-to-add-and-what-to-cut)). A new suite matching `-(test|check|probe).(ts|mjs|js)` under `test/` is discovered automatically (`bun test/gate/run.ts --manifest` lists all suites).
 - Run suites with `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0` (`bun run test` sets it): a cached transpile once hid a
   stale module.
 - `hygiene` refuses patterns that broke the test gate before; its baseline (`test/gate/hygiene-baseline.json`) only
   goes down (`--write` lowers it and refuses to raise it).
-- Suites run in lanes (`test/gate/suites.ts`): `CORE` runs first and stops the test gate on a failure, `BROWSER` lists every
-  suite that launches a Chromium, and everything else is main. A browser suite missing from `BROWSER` fails preflight.
+- Suites run in lanes (`test/gate/suites.ts`): `core` runs first and stops the test gate on a failure, `browser` holds every
+  suite that launches a Chromium, and everything else is `main` (default). Non-main suites tag themselves in their top 20 lines with `// gate: lane=core` or `// gate: lane=browser`. A browser suite without `lane=browser` fails preflight.
 - Every test-named file in `test/` (outside `harness/`, `stubs/`, `fixtures/`, `labs/`) or directly in `tools/`,
-  `tools/water/`, `bench/` or `mcpl/` is in the test gate or in `test/gate/ungated.json` with one line why it isn't yet
-  (hygiene's `ungated` rows). Reviewers hold that list to only shrinking (hygiene checks each row, not the count): gate or delete a
-  file to take it off; don't add one to dodge a red.
+  `tools/water/`, `bench/` or `mcpl/` runs in the test gate (hygiene's `ungated` row). There is no list of exceptions: a
+  test that can't be gated is deleted, or, if it is genuinely useful by hand (a GPU check, an operator tool), moved to
+  `test/labs/` and listed in `docs/contributing/LABS.md`.
 - Names: `-test` is a deterministic unit contract; `-check` is a conformance or invariant check (it may boot a server);
   `-probe` drives a real browser or environment and reports evidence; `-mutants` breaks code in a scratch tree and
   expects named rows to go red; `-bench` is an older name for a browser run (`scratchBench`). Older files don't all follow
-  it. A suite's lane comes from the hand-kept `CORE` and `BROWSER` lists, not its name; preflight only refuses a
-  non-`BROWSER` suite that launches a Chromium.
+  it. A suite's lane comes from its `// gate: lane=…` header tag (default `main`), not its name; preflight refuses any
+  non-`browser` suite that launches a Chromium.
 - A test lives under the subject it exercises: `test/protocol/` for a claim in `spec/` checked through a real
   world server, `test/client/` for the browser client's own code, and likewise `server/`, `shared/`, `mcpl/`. The six
   `test/protocol/*-probe.ts` are client probes that predate this rule.
 - New vocabulary (a component, an MCPL tool) climbs a ladder: [COMPONENT-LADDER](docs/contributing/COMPONENT-LADDER.md),
   [TOOL-LADDER](docs/contributing/TOOL-LADDER.md).
+
+## Tests: what to add and what to cut
+
+A row is one `check(...)` in a suite, and it is nearly free. A scenario costs seconds. A suite (one file, one entry in
+GATE-MANIFEST) costs a process and a shard slot. Price a test in gate seconds and suites, not lines.
+
+Adding:
+1. **A row guards a promise.** A promise is what spec/ or AGENTS.md tells others; what a stored world means; an
+   authority, consent or security gate; a bug that reached main or a person; a decision that looks wrong but is right.
+   Name the promise and a plausible wrong edit that turns the row red.
+2. **An escaped bug keeps its row. An in-flight one doesn't have to.** A fault found in review of unmerged code is shown
+   red then green; it keeps a row only under rule 1. Say in the description what was proved and not kept.
+3. **Add nothing for** a fault any boot or existing row already shows; glue with no branch; wording; a fake's own
+   behaviour; one more ordering of events in a class already covered.
+4. **The lowest level that can go red.** A pure `-test` first; a `-check` for what crosses the wire; a `-probe` only for
+   what only a browser can show (real input, focus, layout, GPU). Logic lives in the pure suite; the probe holds a few
+   wiring rows.
+5. **The third row of one shape becomes a table:** one check over a list of cases. Rows multiplying across two or more
+   axes are generated, or they are a design signal: stop and re-ask the shape ([What we look for](#what-we-look-for-when-deciding-to-merge)).
+6. **A new suite file earns it twice.** Grow the area's suite first. A new file is fine when the area has none or needs
+   different machinery. It takes 30–60 s at most, and splitting a slow suite doesn't meet that.
+7. **Generate, don't check.** No new rows comparing lists of suites, labs or manifests. The one exception is a guard
+   against a test that cannot fail (a stub that never applied, zero cases matched, a skip).
+8. **Wording PRs add no rows,** unless a program or agent parses the text. A row that breaks on rewording should match
+   the code or kind, not the prose.
+
+Cutting:
+9. **A row lives as long as its promise.** Cut it when its subject is gone, a stronger row or table covers it, it cannot
+   go red, or it flakes and has never caught a bug. Age alone is no reason. A cut says what still catches the fault, or
+   why the fault no longer matters. A costly row that is rarely red can move out of the gate into a standalone
+   script in `test/labs/` ([LABS](docs/contributing/LABS.md)).
+
+Retries:
+- **No runner-level or CI-only retries, ever.** `test/gate/run.ts` and `.github/workflows/protocol-gate.yml` run every
+  suite once; a red suite stays red, and a manual CI rerun is recorded (`GITHUB_RUN_ATTEMPT` in the receipt) rather than
+  silent.
+- **In-row retries** are allowed only inside the row itself, and must meet all four rules: (1) name the cause in the
+  row, (2) use a mechanical "inconclusive" predicate based only on evidence the product cannot produce (proving the
+  attempt said nothing about the product; a wrong product answer is never retried), (3) stay bounded (at most 3 attempts
+  by default), and (4) print
+  `FLAKY <row>: <cause>, <n> attempts` whenever a retry ran and reached a conclusive attempt (prefer `suite().retry(...)`
+  for new sites, or `suite().flaky(...)` / `flakyLine(...)` in `test/gate/suite.ts`). `test/gate/run.ts` collects `FLAKY`
+  lines into the tally and receipt, `merge-receipts.ts` carries them across shards (and annotates reruns/retries on CI),
+  and `--strict-flaky` (`GATE_STRICT_FLAKY=1`) fails the gate on any `FLAKY` line.
+
+The description:
+10. **State the test budget:** suites added and removed, gate seconds added (time the new or changed suites
+    with `bun test/gate/run.ts <suite>`; `test/gate/suite-times.json` holds the current per-suite times), and test
+    lines against product lines, generated files left out. Add one sentence of why if seconds grew by more than ~30, or
+    test lines by more than ~1.5× product lines on a change over ~100 product lines.
+
+Reviewers:
+11. **List rows to cut before rows to add,** in the suites the PR touches. "Nothing to cut" is an answer, after looking.
+12. **Asking for a row is a requested change, not a nit, only with the promise, the wrong edit and the level named.** A surviving mutant
+    alone is a nit. For an in-flight fault, ask for the fix and its red-then-green proof. When a second round finds the
+    same class, stop adding rows and re-ask the shape instead.
+
+Why these and not a hard cap: line-count targets for PR size were ruled out, and a cap invites gaming (a probe meets a
+time limit by splitting in two). These rules act where the decision is made: a row names its promise, and a review
+prices cutting alongside adding.
+
+## What we look for when deciding to merge
+
+These are heuristics, not rules. Each one has a reason, and the reason wins when they disagree.
+
+- **The simplest shape for the problem, not for the current code.** Design for the engine we want to maintain for 5–10 years. If the right shape needs a new component, format or file, build it. Never pick a shape because the code already happens to have one. We're in alpha: a change that's bigger now and simpler forever is the better trade.
+- **Prefer a standard over a bespoke format when the standard fits that shape.** glTF animations, existing protocol words (a named pose is already defined in POSE-WIRE), a switch already in the tree. The test is "does this fit the right shape?", not "does this already exist?"
+- **Compare with mature platforms first.** Any 3D editor, VR or co-building social platform: Godot, Unity, Unreal, Blender, Figma, Roblox (Studio and Team Create), Resonite, VRChat. Name the precedent you followed or the scar you're avoiding. Doing something different is fine; doing it without knowing why they didn't is not.
+- **Fix it where it's caused, and wait on state you can name.** A retry, a sleep or a check of how the output looks treats a symptom. If you must add one, say which known state you couldn't wait on. One-shot work (a capture, a bake, a thumbnail) is complete by construction.
+- **Fix the class, not the instance.** If the bug exists in three places, fix all three through one helper, and add a check that would catch a fourth.
+- **When review rounds keep adding code, stop and re-ask the shape.** This applies to reviewers too: a second flag, retry or special case is usually a sign the shape is wrong.
+- **Would we want to maintain this?** Every file, flag and schema is something we read forever.
+- **Comments: the five kinds only** (see [Style](#style)). The story goes in the commit message.
+- **Tests: every row goes red without the fix.** Watch it fail first. No rows nobody would miss.
 
 ## Where a file goes
 
@@ -40,9 +115,9 @@ A file's directory says who runs it.
 | `defs/` | the server, as content an operator edits (data, not code) |
 | `test/` | the test gate: `gate/` (the runner), `protocol/`, `client/`, `server/`, `shared/`, `mcpl/`, `services/`, `water/` (tests by subject), `harness/`, `stubs/`, `fixtures/` (what suites use), `labs/` (run by hand) |
 | `tools/` | someone or the server, by hand: CLIs (`world.ts`, the translator), `assets/` (converters), `operator/` (a server's operator), `import-v1/` (the v1 importer), `vectors/` (conformance vector generators), `water/` (water data and previews), `mv-module.ts` (moves a file and fixes its importers) |
-| `services/` | a server, always on: the show bots (`captionbot/`, `voicebot/`, `chatbridge/`), each with its own `package.json` |
+| `services/` | a server, always on: the service bots (`captionbot/`, `voicebot/`, `chatbridge/`), each with its own `package.json` |
 | `bench/` | someone measuring: benches and one-off measurements, never the test gate |
-| `deploy/` | the VPS: install and ops scripts |
+| `deploy/` | the Anima Labs server (eidoverse.animalabs.ai): install and ops scripts |
 | `spec/` | an implementer somewhere else: the CC0 contract, and only what they need |
 | `docs/` | a reader |
 
@@ -90,6 +165,7 @@ Questions to ask in review, never thresholds:
 
 ## Style
 
+- A doc uses the names of [docs/TERMS.md](docs/TERMS.md).
 - A new source file (.ts, .js, .mjs) is named in lowercase words joined by hyphens (`relay-decision.ts`), not run together or with underscores.
   The underscore names already in the tree are listed in `test/gate/underscore-names.json` (hygiene refuses a new
   one); reviewers hold that list to only shrinking.

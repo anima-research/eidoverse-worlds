@@ -1,4 +1,6 @@
 import { makeSection, flashHint } from './ui.js';
+import { selectRow as kitSelectRow, toggleRow as kitToggleRow, noteRow, syncReload, sectionCard, infoBadge } from '../edit/rows.js';
+import { createResetGroup } from './settingsreset.js';
 import { settings, SETTINGS } from '../settings.js';
 import { backendName, WEBGPU_XR, WEBGPU_POSSIBLE, headsetSeenRecently } from '../core.js';
 import { CONFIG, bus } from '../base.js';
@@ -8,69 +10,57 @@ import { registerXRPanel } from '../xr/xrpanels.js';
 import { allowUntrusted, setAllowUntrusted, UNTRUSTED_WORDS } from '../mediaprefs.js';
 import { initConsentPanel } from './consentpanel.js';
 
-function selectRow(label, hint, options, value, onChange) {
-  const row = document.createElement('div');
-  row.className = 'row wide';
-  const sel = document.createElement('select');
-  sel.setAttribute('aria-label', `${label} — local only, never shared with the world`);
-  for (const [v, text] of options) sel.appendChild(new Option(text, v));
-  sel.value = String(value);
-  sel.onchange = () => onChange(sel.value, row);
-  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = hint;
-  const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(sel);
-  row.append(nm, ctl);
-  return row;
-}
-function checkRow(label, hint, checked, onChange) {
-  const row = document.createElement('div');
-  row.className = 'row wide';
-  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = hint;
-  const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = checked; cb.title = hint;
-  cb.onchange = () => onChange(cb.checked, row);
-  const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(cb);
-  row.append(nm, ctl);
-  return row;
-}
-function needsReload(row, override) {
-  if (row.querySelector('.reload')) return;
-  const b = document.createElement('button');
-  b.className = 'reload'; b.textContent = 'reload';
-  b.title = override ? `this setting applies when the renderer is built — reload now to apply it (a ${override} in the address overrides it)`
-    : 'This setting takes effect when the page loads, so reload now to apply it.';
-  b.style.padding = '2px 7px';
-  b.onclick = () => location.reload();
-  const ctl = row.querySelector('.ctl');
-  ctl.style.flexWrap = 'wrap';
-  ctl.appendChild(b);
-}
+const selectRow = (label, hint, options, value, onChange) =>
+  kitSelectRow(label, options, value, onChange, { hint, ariaLabel: `${label} — local only, never shared with the world` });
+const checkRow = (label, hint, checked, onChange) =>
+  kitToggleRow(label, () => checked, (on, _cb, row) => onChange(on, row), { hint });
+const capFirst = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+
+// The cards and their rows. A registry row no card names goes at the end of Quality, so every row has its place.
+const CARDS = [
+  ['Display', ['render.backend', 'render.scale', 'quality.fullDetail', 'view.brightness', 'render.msaa', 'render.screenSpaceAA', 'render.debanding']],
+  ['Shadows', ['shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.lampCount', 'shadows.groundCue']],
+  ['Effects', ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'gi.quality']],
+  ['Quality', ['textures.anisotropy', 'particles.density', 'foliage.blend', 'avatars.updateRate', 'models.detail', 'grass.density', 'sky.detail', 'sky.clouds']],
+];
+const SHADOW_LABELS = { 1024: 'Low (1024)', 2048: 'Medium (2048)', 4096: 'High (4096)' };
+const SPOT_LABELS = { 512: 'Low (512)', 1024: 'Medium (1024)', 2048: 'High (2048)' };
 const SHOW = {
-  'render.backend': (v) => ({ auto: 'auto', webgl: 'force WebGL', webgpu: 'force WebGPU' })[v],
+  'render.backend': (v) => ({ auto: 'Auto', webgl: 'Force WebGL 2', webgpu: 'Force WebGPU' })[v],
   'render.scale': (v) => `${Math.round(v * 100)}%`,
   'post.glow': (v) => `${v}%`,
   'post.ao': (v) => `${v}%`,
   'post.ssil': (v) => `${v}%`,
-  'view.brightness': (v) => { const a = Math.abs(v), w = Math.trunc(a); return v === 0 ? 'normal' : `${v > 0 ? '+' : '−'}${w || ''}${a % 1 ? '½' : ''} stop${a > 1 ? 's' : ''}`; },
-  'shadows.sunResolution': (v) => `${v}²`,
-  'shadows.spotResolution': (v) => `${v}²`,
+  'view.brightness': (v) => { const a = Math.abs(v), w = Math.trunc(a); return v === 0 ? 'Normal' : `${v > 0 ? '+' : '−'}${w || ''}${a % 1 ? '½' : ''} stop${a > 1 ? 's' : ''}`; },
+  'shadows.sunResolution': (v) => SHADOW_LABELS[v] ?? String(v),
+  'shadows.casters': (v) => `${v} nearest`,
+  'shadows.spotResolution': (v) => SPOT_LABELS[v] ?? String(v),
   'textures.anisotropy': (v) => `${v}×`,
   'shadows.lampCount': (v) => (v > lampShadowFit() ? `${v} (this GPU fits ${lampShadowFit()})` : `${v}`),
-  'models.detail': (v) => ({ eco: 'eco (reduce sooner)', balanced: 'balanced', full: 'full detail' })[v],
+  'models.detail': (v) => ({ eco: 'Eco (reduce sooner)', balanced: 'Balanced', full: 'Full detail' })[v],
+  'render.screenSpaceAA': (v) => ({ off: 'Off', smaa: 'SMAA', taa: 'TAA' })[v],
 };
 const RELOAD_PARAM = { 'render.backend': '?webgl=1 or ?webgpu=1', 'render.msaa': '?msaa=' };
+const reloadTitle = (id) => (RELOAD_PARAM[id] ? `Applies on page reload (${RELOAD_PARAM[id]} in the URL overrides it).` : 'Reload the page to apply this setting.');
 const NOTE = {
   'models.detail': () => (lodNegotiable('eidoverse/assets/models/any.glb') ? '' : 'reduced tiers can’t be asked here yet, so everything stays full detail'),
 };
-const show = (id, v) => (SHOW[id] ?? String)(v);
-const shownRows = () => Object.entries(SETTINGS).filter(([, r]) => !r.hidden);
+const show = (id, v) => (SHOW[id] ?? capFirst)(v);
+const shownRows = () => {
+  const placed = new Set(CARDS.flatMap(([, ids]) => ids));
+  const rest = Object.keys(SETTINGS).filter((id) => !placed.has(id));
+  return CARDS.flatMap(([title, ids]) => [...ids, ...(title === 'Quality' ? rest : [])].map((id) => [id, SETTINGS[id], title])).filter(([, r]) => !r.hidden);
+};
 const visible = (r) => !r.showIf || settings.effective(r.showIf);
 const urlMsaa = () => (CONFIG.params.has('msaa') ? CONFIG.params.get('msaa') !== '0' : null);
 const checked = (id) => (id === 'render.msaa' ? urlMsaa() ?? settings.get(id) : settings.get(id));
 const current = (id) => (settings.source(id) === 'viewer' || SETTINGS[id].values.includes('auto') ? String(settings.get(id)) : 'auto');
+const AUTO = { 'render.scale': 'Auto (adaptive)' };
 function choices(id) {
   const r = SETTINGS[id];
   const own = r.values.map((v) => [String(v), show(id, v)]);
   if (r.values.includes('auto')) return own;
-  return [['auto', r.shed ? `auto (now: ${show(id, settings.effective(id))})` : 'auto'], ...own];
+  return [['auto', r.shed ? `Auto (now: ${show(id, settings.effective(id))})` : AUTO[id] ?? 'Auto'], ...own];
 }
 function choose(id, v) {
   const r = SETTINGS[id];
@@ -99,7 +89,7 @@ function decorateClouds(row) {
   bus.on('cloud-cap', sync);
   sync();
 }
-const said = (id, v) => (SETTINGS[id].type === 'bool' ? (v ? 'on' : 'off') : v === 'auto' ? 'auto' : show(id, SETTINGS[id].values.find((x) => String(x) === String(v))));
+const said = (id, v) => (SETTINGS[id].type === 'bool' ? (v ? 'on' : 'off') : v === 'auto' ? AUTO[id] ?? 'Auto' : show(id, SETTINGS[id].values.find((x) => String(x) === String(v))));
 
 function videoFields() {
   const fields = shownRows().filter(([, r]) => visible(r)).map(([id, r]) => {
@@ -122,75 +112,91 @@ function backendHint() {
   const forced = CONFIG.params.has('webgl') || CONFIG.params.has('webgpu');
   // HISTORY, not presence: nothing clears this when a headset is unplugged, and isSessionSupported stays
   // optimistic after one is switched off (mictoggle.js). So the copy says what is known: a headset was USED here.
-  const headsetSeen = headsetSeenRecently();
-  const autoTail = headsetSeen
-    ? (WEBGPU_XR ? 'A headset has been used here before, and this browser can present VR from WebGPU, so auto is WebGPU and VR enters without a reload.'
-                 : 'A headset has been used here before, but this browser can’t present VR from WebGPU (the WebGPU-XR flag is off), so auto uses WebGL 2 so VR can enter without a reload.')
-    : (WEBGPU_POSSIBLE ? 'No headset has been used here recently, so auto is WebGPU.' : 'This machine has no WebGPU, so auto is WebGL 2.');
-  const running = `Running on ${backend === 'webgl' ? 'WebGL 2' : 'WebGPU'}${forced ? ' (forced by the URL)' : ''}. `;
-  return `${running}auto: WebGPU, the standard full renderer — with one exception: on a browser that can’t present VR from WebGPU, auto uses WebGL 2 whenever a headset has been used here, so VR enters with no reload. ${autoTail} `
-    + `force WebGPU: always WebGPU${WEBGPU_POSSIBLE ? '' : ' (unavailable on this machine)'} — if a headset is in use but the browser can’t present VR from it, entering VR reloads onto WebGL 2 first (a few seconds). `
-    + `force WebGL: always WebGL 2 — for A/B tests or a machine where WebGPU misbehaves. Applies on reload.`;
+  const autoTail = headsetSeenRecently()
+    ? (WEBGPU_XR ? 'A headset has been used here before, and this browser supports WebGPU VR, so Auto uses WebGPU.'
+                 : 'A headset has been used here before, so Auto uses WebGL 2 so VR enters without reloading.')
+    : (WEBGPU_POSSIBLE ? 'No headset has been used here recently, so Auto uses WebGPU.' : 'WebGPU is unavailable here, so Auto uses WebGL 2.');
+  return `Using ${backend === 'webgl' ? 'WebGL 2' : 'WebGPU'}${forced ? ' (set by URL)' : ''}. ${autoTail} Applies on reload.`;
 }
 function backendWarning(row, val) {
   const w = row.querySelector('.rwarn'); if (w) w.remove();
   if (val !== 'webgpu' || !headsetSeenRecently() || WEBGPU_XR) return;
   const warn = document.createElement('div'); warn.className = 'note rwarn';
   warn.style.cssText = 'margin-top:4px;opacity:.85';
-  warn.textContent = '⚠ A headset has been used here but WebGPU-XR flags aren’t enabled — entering VR will reload the page onto WebGL, adding a few seconds. Use auto or force WebGL to avoid it.';
+  warn.textContent = '⚠ A headset has been used here, so entering VR will reload onto WebGL 2.';
   row.appendChild(warn);
 }
 
-function settingRow(id, r) {
+/** One registry row in the kit's skin, bound to `reset`. The control follows the setting whoever moves it (the VR quad, a reset,
+ *  the governor), so its subscription paints the control, the reload chip and the ↺ alike. */
+function settingRow(id, r, reset) {
   const hint = id === 'render.backend' ? backendHint()
-    : id === 'render.msaa' && CONFIG.params.has('msaa') ? `${r.hint.replace(/\.$/, '')} (this page’s ?msaa= overrides it until you drop it from the address).` : r.hint ?? '';
-  const after = (v, row) => {
-    if (r.reload) {
-      if (settings.pendingReload(id)) needsReload(row, RELOAD_PARAM[id]);
-      else row.querySelector('.reload')?.remove();
-    }
-    if (id === 'render.backend') backendWarning(row, v);
+    : id === 'render.msaa' && CONFIG.params.has('msaa') ? `${r.hint} This page’s ?msaa= overrides it until you drop it from the address.` : r.hint ?? '';
+  // an address override wins on every reload, so ?msaa= leaves nothing for a reload to apply
+  const pending = () => r.reload && settings.pendingReload(id) && !(id === 'render.msaa' && CONFIG.params.has('msaa'));
+  const after = (v) => {
     const note = NOTE[id]?.();
-    flashHint(`${r.label}: ${said(id, v)}${r.reload && settings.pendingReload(id) ? ' (on reload)' : ''}${note ? ` — ${note}` : ''}`);   // #449's hint: a reload row says when it applies
+    flashHint(`${r.label}: ${said(id, v)}${pending() ? ' (on reload)' : ''}${note ? ` — ${note}` : ''}`);   // #449's hint: a reload row says when it applies
   };
+  let row, paint;
   if (r.type === 'bool') {
-    const row = checkRow(r.label, hint, checked(id), (on, el) => { choose(id, on); after(on, el); });
-    settings.subscribe(id, () => { row.querySelector('input').checked = checked(id); });
-    return row;
+    row = checkRow(r.label, hint, checked(id), (on) => { choose(id, on); after(on); });
+    paint = () => { row.querySelector('input').checked = checked(id); };
+  } else {
+    const kit = selectRow(r.label, hint, choices(id), current(id), (v) => { choose(id, v); after(v); });
+    const sel = kit.select; row = kit.row;
+    if (id === 'render.backend' && !WEBGPU_POSSIBLE) { const o = sel.querySelector('option[value=webgpu]'); if (o) { o.disabled = true; o.text = 'Force WebGPU (unavailable)'; } }
+    paint = () => {
+      if (sel.options[0]?.value === 'auto' && !r.values.includes('auto')) sel.options[0].text = choices(id)[0][1];
+      sel.value = current(id);
+      if (id === 'render.backend') backendWarning(row, current(id));
+    };
   }
-  const row = selectRow(r.label, hint, choices(id), current(id), (v, el) => { choose(id, v); after(v, el); });
-  const sel = row.querySelector('select');
-  if (id === 'render.backend' && !WEBGPU_POSSIBLE) { const o = sel.querySelector('option[value=webgpu]'); if (o) { o.disabled = true; o.text = 'force WebGPU (unavailable)'; } }
-  settings.subscribe(id, () => {
-    if (sel.options[0]?.value === 'auto' && !r.values.includes('auto')) sel.options[0].text = choices(id)[0][1];
-    sel.value = current(id);
-  });
+  // default = the viewer has not chosen (the tier's value, which the governor may still move); a toggle back at its tier's value is
+  // at its default too
+  reset.bind(row, { get: () => (settings.source(id) === 'viewer' ? settings.get(id) : null), def: null,
+    eq: (v) => v === null || (r.type === 'bool' && v === settings.onTier(id, settings.tier())), set: (v) => settings.set(id, v), repaint: paint });
+  settings.subscribe(id, () => { paint(); if (r.reload) syncReload(row, pending(), reloadTitle(id)); reset.sync(); });
+  if (r.reload) syncReload(row, pending(), reloadTitle(id));
   return row;
 }
 
 export function initVideoPanel() {
   registerXRPanel({ id: 'settings', title: 'settings · video', fields: videoFields, dispatch: videoDispatch });
-  makeSection('🖥 video', (body) => {
+  makeSection('Video', (body) => {
     if (body.dataset.init) return;
     body.dataset.init = '1';
-    for (const [id, r] of shownRows()) {
-      const row = settingRow(id, r);
+    const reset = createResetGroup('Video');
+    const cards = new Map(CARDS.map(([title]) => [title, []]));
+    let cloudsRow = null;
+    for (const [id, r, title] of shownRows()) {
+      const row = settingRow(id, r, reset);
       if (r.showIf) {
         row.hidden = !visible(r);
         settings.subscribe(r.showIf, () => { row.hidden = !visible(r); });
       }
-      body.appendChild(row);
-      if (id === 'sky.clouds') decorateClouds(row);
+      cards.get(title).push(row);
+      if (id === 'sky.clouds') cloudsRow = row;
     }
+    body.append(...[...cards].map(([title, rows]) => sectionCard(title, ...rows).group), reset.footer());
+    if (cloudsRow) decorateClouds(cloudsRow);
   }, { id: 'video', host: 'settings' });
-  makeSection('🛡 safety', (body) => {
+  makeSection('Safety', (body) => {
     if (body.dataset.init) return;
     body.dataset.init = '1';
-    body.appendChild(checkRow(UNTRUSTED_WORDS.label, UNTRUSTED_WORDS.hint, allowUntrusted(), (on) => {
-      setAllowUntrusted(on); flashHint(on ? 'links from any site play for you now' : 'only this server\'s files and trusted hosts play for you');
-    }));
-    const p = document.createElement('div'); p.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:2px 8px 6px;font-size:11px;color:var(--dim);line-height:1.4';
-    p.textContent = UNTRUSTED_WORDS.hint; body.appendChild(p);
+    const reset = createResetGroup('Safety');
+    const utRow = checkRow(UNTRUSTED_WORDS.label, UNTRUSTED_WORDS.hint, allowUntrusted(), (on) => {
+      setAllowUntrusted(on); flashHint(on ? 'External media from any site allowed' : 'Only server and trusted-host media allowed');
+    });
+    const utCb = utRow.querySelector('input');
+    reset.bind(utRow, { get: () => allowUntrusted(), def: false, set: (v) => setAllowUntrusted(!!v), repaint: () => { utCb.checked = allowUntrusted(); } });
+    const note = noteRow('Off by default: only this server and trusted media hosts load automatically.');
+    note.appendChild(infoBadge(UNTRUSTED_WORDS.hint, 'External media hosts'));
+    body.append(
+      sectionCard('External media', utRow, note).group,
+      reset.footer(),
+    );
+    bus.on('media:trust', () => { utCb.checked = allowUntrusted(); reset.sync(); });
   }, { id: 'safety', host: 'settings' });
   initConsentPanel();
 }

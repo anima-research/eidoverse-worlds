@@ -1,13 +1,20 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { WORLDS_DIR } from "./config.ts";
+import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
-import type { HnSession } from "./auth.ts";
-import { gateReach } from "./reachgate.ts";
-import { WORLD_NAME_RE } from "./limits.ts";
+import { gateReach, reachHitsOf } from "./reachgate.ts";
+import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
+import { admitMessage, newBucket, type MsgBucket } from "./msgrate.ts";
 import { accessTrace, lookup } from "./worldindex.ts";
-import { collidedVisitorText } from "./collided.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
+import { SpeechGate } from "./speech-gate.ts";
+import { Sight } from "./sight.ts";
+import { setSfuSpeechGate } from "./sfuadapter.ts";
+import type { BodyBounds } from "../shared/contact.js";
+import { commitRelayedPose, type RangeTrack } from "./rangetrack.ts";
+export { worldDirConflict } from "./livehost.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
   throw new Error("settledPose not wired — server.ts wires it at boot");
@@ -27,7 +34,7 @@ export type Client = {
   avatar: string;
   spectator: boolean;
   declares?: string;   // a status the participant declared at join (PROTOCOL §6a: its own word, e.g. "agent" or "ai"); absent = undeclared. Never inferred
-  auth?: HnSession;
+  sid?: string | null;
   sub?: string;
   superseded?: boolean;
   sfuMuted?: boolean; sanctionKey?: string;
@@ -54,8 +61,30 @@ export type Client = {
   verbQueue?: Promise<void>;
   queued?: number;
   arrivedSeq?: number;
+  /** Last log seq delivered to this connection (#67): used to emit `after` when withheld says were skipped. */
+  sentSeq?: number;
+  /** Listener-side narrow-only hearing cap in metres (#67), presence-only, never logged. */
+  earmuffsRadius?: number | null;
+  speechStateKey?: string;
+  /** Does this connection inspect (server/sight.ts)? Set at each snapshot; a change sends it a fresh cut. */
+  sightAll?: boolean;
+  contacts?: Record<string, any>;
+  bounds?: BodyBounds | null;
+  /** Server-derived connection liveness (#530): wall-clock ms of last inbound WS frame, probe timestamp, and stalled state. */
+  lastHeardAt?: number;
+  stallProbedAt?: number;
+  stalled?: boolean;
+  /** Upstream MCPL door↔host liveness (#530): reported by a door via `host-stalled`, OR'd with `stalled` for broadcast/snapshot. */
+  hostStalled?: boolean;
+  hostStalledAt?: number;
+  /** Server-held kinematic position for relay body-range checks (#344). */
+  rangeTrack?: RangeTrack;
 };
 
+/** A debug line about one connection's act, stamped with who and whether they inspected then (server/messages.ts debug). */
+export function debugFor(w: Pick<World, "debug"> & { sight?: Sight }, c: Client, kind: string, detail: Record<string, unknown>): void {
+  w.debug(kind, { who: c.id, actor: c.actorId ?? null, inspects: w.sight ? w.sight.inspects(c) : true, ...detail });
+}
 export class World {
   name: string;
   debugLog: Record<string, unknown>[] = [];
@@ -63,13 +92,13 @@ export class World {
     this.debugLog.push({ ts: Date.now(), kind, ...detail });
     if (this.debugLog.length > 300) this.debugLog.splice(0, this.debugLog.length - 300);
   }
+
   scripts!: ScriptHost;
   log: WorldLog;
   clients = new Set<Client>();
   dirty = new Map<string, unknown>();
   frameSeq = 0;
-  recPath: string | null = null;
-  lastRoster = "";
+  rec: FrameRecorder | null = null;
 
   readonly openSeq: number;
   private legCount = 0;
@@ -80,7 +109,84 @@ export class World {
 
   modStateKey?: string;
   sfuMutedIds?: Set<string>;
+  speechGate!: SpeechGate;
+  /** What each connection may perceive of this world, on the wire (server/sight.ts). */
+  sight = new Sight(this);
+  /** Per-speaker monotonic caption rate buckets (#33), keyed by actorId ?? id so reconnects and voice legs share one budget. */
+  private captionBuckets = new Map<string, MsgBucket>();
+  admitCaption(speakerKey: string, terminal: boolean, monoNow = performance.now()): boolean {
+    if (this.captionBuckets.size > 64) {
+      for (const [k, b] of this.captionBuckets) {
+        if (b.at >= 0 && monoNow - b.at > 10_000) this.captionBuckets.delete(k);
+      }
+    }
+    let b = this.captionBuckets.get(speakerKey);
+    if (!b) { b = newBucket(LIMITS.CAPTION_BURST); this.captionBuckets.set(speakerKey, b); }
+    if (admitMessage(b, monoNow, LIMITS.CAPTION_RATE, LIMITS.CAPTION_BURST) === "run") return true;
+    // One terminal-seam grace token so an immediate `aborted` after a burst lands.
+    if (terminal && b.tokens >= 0) { b.tokens -= 1; return true; }
+    return false;
+  }
+  /** Target-side reach barriers (#183): keyed by `reacherActor\0targetActor\0limb`. Holds until the reacher's same leg
+   *  sends a pose without that limb aimed at the target, or disconnects/reconnects on a new leg generation. */
+  private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number }>();
+  private static barrierKey(reacher: string, target: string, limb: string) { return `${reacher}\0${target}\0${limb}`; }
+  private static legOf(c: Client) { return c.legGen ?? c.gen ?? 0; }
+  private gcBarriers(): void {
+    if (!this.reachBarriers.size) return;
+    const live = new Set<string>();
+    for (const c of this.clients) if (c.actorId) live.add(`${c.actorId}\0${World.legOf(c)}`);
+    for (const [k, b] of this.reachBarriers) if (!live.has(`${b.reacherActor}\0${b.legGen}`)) this.reachBarriers.delete(k);
+  }
+  reachBlockedByBarrier(c: Client, targetActor: string, limb: string): boolean {
+    if (!c.actorId) return false;
+    const key = World.barrierKey(c.actorId, targetActor, limb);
+    const b = this.reachBarriers.get(key);
+    if (!b) return false;
+    if (b.legGen !== World.legOf(c)) { this.reachBarriers.delete(key); return false; }
+    return true;
+  }
+  pruneReachBarriers(c: Client, rawLimbs: Set<string>): void {
+    if (!c.actorId || !this.reachBarriers.size) return;
+    const leg = World.legOf(c);
+    for (const [k, b] of this.reachBarriers) {
+      if (b.reacherActor !== c.actorId) continue;
+      if (b.legGen !== leg) { this.reachBarriers.delete(k); continue; }
+      if (!rawLimbs.has(b.limb)) this.reachBarriers.delete(k);
+    }
+  }
+  /** Target-authored immediate clear of active incoming reaches (#183). Never mutates standing consent. */
+  clearIncomingReaches(targetActor: string, fromRaw: string | null, limbFilter: string | null) {
+    this.gcBarriers();
+    const cleared: { from: string; name: string; target: string; limb: string; point: string | null; state: "released" }[] = [];
+    const now = Date.now();
+    const fromLow = fromRaw !== null ? fromRaw.toLowerCase() : null;
+    for (const c of this.clients) {
+      if (c.spectator || (c.surface ?? "world") !== "world" || !c.actorId || c.actorId === targetActor) continue;
+      if (fromRaw !== null && c.actorId !== fromRaw && c.id.toLowerCase() !== fromLow) continue;
+      const hits = reachHitsOf(c, c.lastPose);
+      let clearedAnyForClient = false;
+      let keptTargetForClient = false;
+      for (const [limb, list] of hits) {
+        for (const h of list) {
+          if (h.tc.actorId !== targetActor) continue;
+          if (limbFilter !== null && limb !== limbFilter) { keptTargetForClient = true; continue; }
+          this.reachBarriers.set(World.barrierKey(c.actorId, targetActor, limb), {
+            reacherActor: c.actorId, targetActor, limb, legGen: World.legOf(c), at: now,
+          });
+          cleared.push({ from: c.actorId, name: c.id, target: targetActor, limb, point: h.point ?? null, state: "released" });
+          clearedAnyForClient = true;
+        }
+      }
+      if (clearedAnyForClient && !keptTargetForClient) {
+        const rec = this.log.live?.presence?.reaches?.[c.actorId];
+        if (rec?.to === targetActor) delete this.log.live.presence.reaches[c.actorId];
+      }
+    }
+    return cleared;
+  }
   regateReaches(): void {
+    this.gcBarriers();
     for (const c of this.clients) {
       if (!c.lastPose?.reach) continue;
       const p = structuredClone(c.lastPose) as Record<string, unknown>; gateReach(c, p, { quiet: true });
@@ -88,6 +194,28 @@ export class World {
       c.lastPose = p as Client["lastPose"]; this.dirty.set(c.id, p);
     }
   }
+  /** Commit speed-bounded range positions for every client whose pose just went out on stage-frames (#344). */
+  commitRelayedPoses(ids: Iterable<string>): void {
+    const sent = ids instanceof Set ? ids : new Set(ids);
+    for (const c of this.clients) {
+      if (!c.spectator && (c.surface ?? "world") === "world" && sent.has(c.id)) commitRelayedPose(c);
+    }
+  }
+  /** Recently departed range tracks keyed by actorId so leave/rejoin cannot reset kinematic range tracking (#344). */
+  private departedRanges = new Map<string, RangeTrack>();
+  saveDepartedRange(actorId: string, rt: RangeTrack): void {
+    this.departedRanges.delete(actorId);
+    this.departedRanges.set(actorId, { ...rt, at: [rt.at[0], rt.at[1], rt.at[2]], relayed: null, shown: null });
+    if (this.departedRanges.size > 512) this.departedRanges.delete(this.departedRanges.keys().next().value!);
+  }
+  takeDepartedRange(actorId: string, now: number): RangeTrack | null {
+    const rt = this.departedRanges.get(actorId);
+    if (!rt) return null;
+    this.departedRanges.delete(actorId);
+    if (now - rt.ts > 120_000) return null;
+    return rt;
+  }
+
   /** Speech is arrival-only (PROTOCOL §5): the log keeps every say, people receive speech only for the time they were
    *  present, and only whoever holds the readChat permission (owners hold every one) reads it back past their arrival. */
   isAdmin(c: Client): boolean { return !!c.actorId && this.log.may(c.actorId, "readChat"); }
@@ -106,13 +234,28 @@ export class World {
   private logHost(log: WorldLog) {
     return {
       broadcast: (msg: unknown) => this.broadcast(msg),
-      rightsChanged: () => onRightsChanged(this),
+      broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) =>
+        this.speechGate.broadcastEntries(from, entries, names, this.sight.prepare(entries)),
+      rightsChanged: () => { onRightsChanged(this); this.speechGate.onWorldRightsChanged(); },
+      speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
       present: () => [...this.clients].filter((c) => !c.spectator && c.actorId && (c.surface ?? "world") === "world").map((c) => ({ id: c.actorId!, at: Array.isArray(c.lastPose?.p) ? c.lastPose!.p! : null, ...(Number.isFinite(c.lastPose?.yaw) ? { yaw: c.lastPose!.yaw as number } : {}) })),
       toActor: (actor: string, msg: unknown) => { const d = JSON.stringify(msg); let n = 0;
         for (const c of this.clients) if (c.actorId === actor && !c.spectator && (c.surface ?? "world") === "world") { try { c.ws.send(d); n++; } catch { } }
         return n > 0; },
       sayFloor: (actor: string) => this.sayFloor(actor),
+      sayAudible: (actor: string | null, seq: number) => this.speechGate.sayAudible(actor, seq),
+      scriptHearsSay: (st: any, sid: string, sponsor: string | null, actor: string) => this.speechGate.scriptHearsSay(st, sid, sponsor, actor),
+      sayIsPrivate: (actor: string) => this.speechGate.sayIsPrivate(actor),
+      bodyProfileOf: (actor: string) => {
+        for (const c of this.clients) {
+          if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) {
+            return { contacts: c.contacts ?? null, bounds: c.bounds ?? null, pose: c.lastPose ?? null };
+          }
+        }
+        return null;
+      },
+      clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },
     };
@@ -120,10 +263,14 @@ export class World {
 
   constructor(name: string) {
     this.name = name;
+    this.speechGate = new SpeechGate(this);
     if (!isWorldSaved(name)) throw new Error(`world "${name}" holds no log here (a world saved by the old protocol is translated once, in place: bun tools/world.ts translate <its name>)`);
-    { const e = lookup(name); if (e.kind === "collided") throw new Error(collidedVisitorText(name, e.ids)); }   // §7: not served, nothing deleted
+    { const e = lookup(name);
+      if (e.kind === "collided") throw new Error(collidedVisitorText(name, e.ids));
+      if (e.kind === "case-collided") throw new Error(caseCollidedOperatorText(name, e.siblings)); }   // §7 / case-collision: not served, nothing deleted
     this.log = this.openLog();
     this.openSeq = this.log.snapSeq + 1;
+    setSfuSpeechGate(this.name, (l, s) => this.speechGate.canHearVoice(l, s));
     this.scripts = new WorldScripts(this.log);
     this.scripts.sync();
     console.log(`[world:${name}] loaded — ${Object.keys(this.state.entities).length} things, seq ${this.log.seq}, `
@@ -141,9 +288,11 @@ export class World {
 
   broadcast(msg: unknown, except?: Client) {
     const data = JSON.stringify(msg);
-    for (const c of this.clients) if (c !== except) c.ws.send(data);
+    // a frame that names things (holds, drag, drive) goes to each connection as its sight allows (server/sight.ts)
+    for (const c of this.clients) { if (c === except) continue; const m = this.sight.frameFor(c, msg);
+      if (m === msg) c.ws.send(data); else if (m) c.ws.send(JSON.stringify(m)); }
   }
-  readHistory(opts: { before?: number; after?: number; limit?: number; verbs?: Set<string> | null; floor?: number | null }) {
+  readHistory(opts: { before?: number; after?: number; limit?: number; verbs?: Set<string> | null; floor?: number | null; actor?: string | null }) {
     return this.log.readHistory(opts);
   }
   rememberPose(id: string, pose: unknown) { this.log.rememberPose(id, pose, settle); }
@@ -158,6 +307,8 @@ export class World {
     try {
       this.log.retire();
       this.scripts.disposeAll();
+      this.speechGate.dispose();
+      this.speechGate = new SpeechGate(this);
       this.log = this.openLog(); opened = true;
       this.scripts = new WorldScripts(this.log);
       this.scripts.sync();
@@ -169,8 +320,8 @@ export class World {
 export const worlds = new Map<string, World>();
 
 /** Does this world exist (in memory, or on disk in exact case: worldDirNamed)? getWorld() opens, and throws on a miss.
- *  forkWorld refuses an occupied name by fs.existsSync, which folds case only where the filesystem does (macOS,
- *  Windows): on Linux, Commons and commons are two names. */
+ *  Exact-case only so a case-insensitive filesystem never opens a second authority over one log; creation/fork/translate
+ *  use worldDirConflict to forbid case-only duplicates on every OS. */
 export function worldExists(name: string): boolean {
   if (!WORLD_NAME_RE.test(name)) return false;
   return worlds.has(name) || worldDirNamed(name);

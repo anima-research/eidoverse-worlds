@@ -51,7 +51,7 @@ const FULL = ['n1', 'n2', 'n4'];
 // ---- the child: one boot, measured ----
 if (CASE) {
   plugin({ name: 'core-stub', setup(build) {
-    stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub-pointshadow.mjs') }));   // + a stand-in PointShadowNode
+    stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));   // + a stand-in PointShadowNode
     stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(build, /^(\.\.?\/)+(render\/)?warmqueue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
   } });
@@ -59,7 +59,7 @@ if (CASE) {
   if (C.url) globalThis.happyDOM?.setURL?.(`http://localhost/${C.url}`);   // before the stub reads CONFIG.params
   localStorage.removeItem('ew-shadows');   // the viewer's switch: absent = on
   if (C.stored == null) localStorage.removeItem('ew-lamp-shadows'); else localStorage.setItem('ew-lamp-shadows', C.stored);
-  const { THREE, camera, renderer } = await import('../stubs/core-stub-pointshadow.mjs');
+  const { THREE, camera, renderer } = await import('../stubs/core-stub.mjs');
   // the context's fragment texture units, as WebGL 2 reports them (MAX_TEXTURE_IMAGE_UNITS = 0x8872); absent: unreadable
   if (C.units) renderer.backend = { isWebGLBackend: true, gl: { MAX_TEXTURE_IMAGE_UNITS: 0x8872, getParameter: (k) => (k === 0x8872 ? C.units : 0) } };
   const rig = await import('../../client/lib/render/lightrig.js');
@@ -334,7 +334,7 @@ if (CASE) {
   check(`setShadows(true): the ${N} askers draw again`, drawingHolders().length === N && ask.slice(0, N).every(casts), drawingHolders());
   check('...and only askers', drawingHolders().every((k) => ask.includes(k)));
   // the governor's last rung (governor.js 'lampshadows'): every lamp shadow at once, the sun's left to the viewer's switch
-  const { sun: rigSun } = await import('../stubs/core-stub-pointshadow.mjs');
+  const { sun: rigSun } = await import('../stubs/core-stub.mjs');
   rig.shedLampShadows(true); tick();
   const drawingAtShed = drawingHolders().length;
   // every asker leaves and comes back while shed: each casting slot is re-seated through the per-frame gate

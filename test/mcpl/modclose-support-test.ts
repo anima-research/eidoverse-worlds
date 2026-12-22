@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 /**
  * Moderation-close support-holder test — #83: a 4006 (kick/ban) must release
  * every support holder the closed instance owns, exactly like a deliberate

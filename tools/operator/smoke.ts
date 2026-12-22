@@ -1,6 +1,6 @@
 import "../../test/harness/fixture-ids.ts";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { foundWorlds, freePort } from "../../test/harness/harness.ts";
@@ -105,21 +105,6 @@ const logText = (world = WORLD) => { const p = join(worldsDir, world, "world.jso
 try {
   console.log(`\nsmoke: ${URL_}  world=${WORLD}\n`);
 
-  {
-    const dir = join(import.meta.dir, "..", "..", "client");
-    const files = readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => join(dir, f));
-    for (const f of readdirSync(join(dir, "lib"), { recursive: true }) as string[]) {
-      if (f.endsWith(".js")) files.push(join(dir, "lib", f));
-    }
-    const t = new Bun.Transpiler({ loader: "js" });
-    let bad = 0;
-    for (const f of files) {
-      try { t.scan(readFileSync(f, "utf8")); }
-      catch (e) { bad++; check(`parses: ${f.split("/").slice(-2).join("/")}`, false, (e as Error).message); }
-    }
-    check(`all ${files.length} client modules parse`, bad === 0);
-  }
-
   await startServer();
 
   const alice = await joined("alice");
@@ -209,8 +194,8 @@ try {
   check("a create by someone with the basic role is refused (the door's roles: strangers read, builders build)", bobSees.ok === false && bobSees.reply?.refused?.code === "rights", JSON.stringify(bobSees.reply));
   await sleep(200);
   const refusedActs = logLines().slice(nR);
-  local("a refused write changes no state: the log gained only the door's records of refused acts (and at least one)",
-    () => refusedActs.length > 0 && refusedActs.every((e: any) => e.kind === "request" && e.body?.refused), JSON.stringify(refusedActs).slice(0, 300));
+  local("a refused write appends nothing to the log",
+    () => refusedActs.length === 0, JSON.stringify(refusedActs).slice(0, 300));
   const n1 = quiet();
 
   const alice2 = await joined("alice");

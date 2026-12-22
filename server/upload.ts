@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, statSync, statfsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, statSync, statfsSync, rmSync, unlinkSync } from "node:fs";
 import { addressOf } from "./peer.ts";
-import { bearerOf } from "./access.ts";
+import { bearerOf, principalStillHolds } from "./caller.ts";
 import { join, basename, dirname, relative } from "node:path";
 import { JOIN_TOKEN, UPLOAD_CAP, IMAGE_CAP, ROOT, OPT_DIR, PATCH_DIR, STORE_MIN, LIBRARY_DIR, SKIP_OPT_SWEEP, OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, optChildTimeoutMs, optStopGraceMs } from "./config.ts";
 import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, verdictStands, freshOver, diskIdentity, sourceSidecar, recordedSource, sameIdentity, verdictMarker, readVerdict, KTX2_RECIPE, LOD_RECIPE } from "./store-variants.ts";
-import { agentTokens, aid1JoinIdentity, sessionOfRequest } from "./auth.ts";
+import { worldCaller } from "./auth.ts";
 import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
 import { storeNew, mkdirDurable, replaceDurable, syncFile, syncDir } from "./durable.ts";
@@ -15,7 +15,9 @@ import { envNumber } from "./limits.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
+import { bodyProfileForAvatarPath } from "./vrmheight.ts";
 import { ipBucketKey } from "./clientlog.ts";
+import { disposable } from "./disposable.ts";
 
 type UploadSrv = { requestIP(req: Request): { address: string } | null };
 
@@ -88,7 +90,8 @@ export function queueOptimize(absPath: string) {
     optQueue.push({ src: absPath, dest: join(STORE_MIN, basename(absPath)) });
     pushed = true;
   }
-  if (!ktx2Skip && !optQueue.some((q) => q.src === absPath && q.mode === "--ktx2")) {
+  if (ktx2Skip) undefer(ktx2VariantPath(absPath));
+  else if (!optQueue.some((q) => q.src === absPath && q.mode === "--ktx2")) {
     optQueue.push({ src: absPath, dest: ktx2VariantPath(absPath), mode: "--ktx2" });
     pushed = true;
   }
@@ -122,7 +125,7 @@ export function rebuildAsset(rel: string): { queued: string[]; cooldownS?: numbe
   if (cap > 0 && waitingForced > 0 && waitingForced + adds > cap) return { queued: [], busy: true };
   const queued: string[] = [];
   for (const [mode, dest] of Object.entries(dests) as [NonNullable<OptItem["mode"]>, string][]) {
-    if (mode === "--ktx2" && ktx2Skip) continue;
+    if (mode === "--ktx2" && ktx2Skip) { undefer(dest); continue; }
     for (const m of [`${dest}.failed`, `${dest}.deferred`]) if (existsSync(m)) try { rmSync(m); } catch { }
     optDeferred.delete(dest);
     const waiting = optQueue.find((q) => q.src === src && q.mode === mode);
@@ -166,21 +169,18 @@ async function pumpOptimize() {
       const estMB = Math.ceil(Bun.file(src).size * OPT_COST_FACTOR / 1_000_000);
       if (OPT_MEM_BUDGET_MB && estMB > OPT_MEM_BUDGET_MB) { defer(dest, `estimated ${estMB}MB > budget ${OPT_MEM_BUDGET_MB}MB`); continue; }
       mkdirSync(dirname(dest), { recursive: true });
-      // process.execPath = the running bun binary (PATH under systemd has no bun). Under a budget the child runs beneath sh's
-      // `ulimit -d` (KB; RLIMIT_DATA, not RLIMIT_AS: bun reserves far more address space than it touches), so an encode that
-      // outgrows it dies as the child. The wrapper's own failures (126, 127) never read as a content verdict.
-      const capped = OPT_MEM_BUDGET_MB > 0 && process.platform === "linux";
+      // process.execPath = the running bun binary (PATH under systemd has no bun). The memory cap is the unit's cgroup, with
+      // the child as the kernel's first pick (docs/research/service-hardening.md); the wrapper's 126 and 127 are no verdict.
+      const linux = process.platform === "linux";
       // OPT_CMD: a harness may own the child (test/server/optimize-pump-test.ts) — the real optimizer otherwise (logged at boot)
       // a .js/.ts OPT_CMD runs under this bun: a shebang script is no executable on Windows (EFTYPE)
       const opt = process.env.OPT_CMD, viaBun = !!opt && /\.(m?js|ts)$/.test(opt);
       const cmd = [...(opt && !viaBun ? [opt] : [process.execPath, "run", opt || join(ROOT, "server", "optimize.ts")]), ...(mode ? [mode] : []), src, dest];
       let proc: ReturnType<typeof Bun.spawn>;
       try {
-        proc = Bun.spawn(capped
-          ? ["/bin/sh", "-c", 'ulimit -d "$0" || exit 126; exec "$@"', String(OPT_MEM_BUDGET_MB * 1024), ...cmd]
-          : cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, OPT_PARENT_PIPE: "1" } });
+        proc = Bun.spawn(disposable(cmd), { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, OPT_PARENT_PIPE: "1" } });
       } catch (e) {
-        console.error(`[optimize] cannot spawn the optimizer (${String(e).split("\n")[0]}) — nothing marked; set OPT_MEM_BUDGET_MB=0 if /bin/sh is the problem`);
+        console.error(`[optimize] cannot spawn the optimizer (${String(e).split("\n")[0]}) — nothing marked`);
         optQueue.length = 0; break;
       }
       const stderr = drain(proc.stderr as ReadableStream<Uint8Array>), limitMs = optChildTimeoutMs();
@@ -202,12 +202,13 @@ async function pumpOptimize() {
         else if (existsSync(sourceSidecar(dest))) try { rmSync(sourceSidecar(dest)); } catch { }
       }
       const err = (await stderr(STDERR_GRACE_MS)).trim();
-      if (capped && (code === 126 || code === 127)) {
-        console.error(`[optimize] cap wrapper failed (exit ${code}: ${err.split("\n").pop() || "sh"}) — set OPT_MEM_BUDGET_MB within this process's hard RLIMIT_DATA, or 0`);
+      if (linux && (code === 126 || code === 127)) {
+        console.error(`[optimize] the optimizer could not start (exit ${code}: ${err.split("\n").pop() || "sh"}) — nothing marked`);
         optQueue.length = 0; break;
       }
-      if (capped && (proc.signalCode || code >= 128)) {
-        defer(dest, `child died (${proc.signalCode ?? `exit ${code}`}) under the ${OPT_MEM_BUDGET_MB}MB cap`);
+      // killed, or 137: its encoder was (optimize.ts EncoderKilledError); either is the box's memory, not the item's verdict
+      if (linux && (proc.signalCode || code >= 128)) {
+        defer(dest, `child died (${proc.signalCode ?? `exit ${code}`})`);
         continue;
       }
       if (code === 0) {
@@ -234,11 +235,13 @@ async function pumpOptimize() {
         console.error(`[${mode ? "ktx2" : "store"}] ${base} REFUSED — optimized output failed its image check, `
           + `serving the original: ${err.split("\n").filter((l) => l.includes("declares")).join(" | ") || err.split("\n").pop()}`);
       } else if (code === 3 && mode === "--lod") {
+        undefer(dest);
         if (!lodEncoderWarned) { console.log("[lod] no KTX2 encoder — textured objects keep their originals until one lands (docs/operator/KTX2-ENCODER.md)"); lodEncoderWarned = true; }
       } else if (code === 3 && mode) {
+        undefer(dest);
         console.log("[ktx2] no encoder — set KTX2_TOKTX or put toktx/ktx on PATH (docs/operator/KTX2-ENCODER.md); variants skipped this boot");
         ktx2Skip = true;
-        for (let i = optQueue.length - 1; i >= 0; i--) if (optQueue[i].mode && optQueue[i].mode !== "--lod") optQueue.splice(i, 1);
+        for (let i = optQueue.length - 1; i >= 0; i--) if (optQueue[i].mode && optQueue[i].mode !== "--lod") { undefer(optQueue[i].dest); optQueue.splice(i, 1); }
       } else if (code === 6) {   // optimize.ts OPT_PARENT_PIPE: its pipe closed, so it stopped; a stop is no verdict
         console.error(`[${mode ? "ktx2" : "store"}] ${base}: the pass stopped (its pipe closed) — nothing marked`);
       } else if (code === 5 && mode) {
@@ -371,13 +374,13 @@ export const SCRIPT_MOVED = "not stored: /upload?as=script went with the old pro
 
 const warnedQuery = new Set<string>();
 let inFlight = 0;
-export async function handleUpload(req: Request, url: URL, srv: UploadSrv): Promise<Response> {
+export async function handleUpload(req: Request, url: URL, srv: UploadSrv, opts?: { importScript?: string }): Promise<Response> {
   const stated = Number(req.headers.get("content-length")), holds = stated > 0 ? Math.min(stated, UPLOAD_CAP) : UPLOAD_CAP;
   if (inFlight > 0 && inFlight + holds > 2 * UPLOAD_CAP)
     return new Response("busy: other uploads are being read; try again in a few seconds", { status: 503, headers: { "retry-after": "5" } });
   inFlight += holds;
   let r: Response;
-  try { r = await uploadBy(req, url, srv); } finally { inFlight -= holds; }
+  try { r = await uploadBy(req, url, srv, opts); } finally { inFlight -= holds; }
   if (url.searchParams.has("token") && !bearerOf(req)) {
     const ip = addressOf(req, srv);
     if (!warnedQuery.has(ip) && warnedQuery.size < 1024) { warnedQuery.add(ip); console.warn(`[upload] ?token= is deprecated; send Authorization: Bearer (from ${ip})`); }
@@ -385,20 +388,30 @@ export async function handleUpload(req: Request, url: URL, srv: UploadSrv): Prom
   }
   return r;
 }
-async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Response> {
-  const upTok = bearerOf(req) || (url.searchParams.get("token") ?? "");
-  const who = () => {
-    const key = !!JOIN_TOKEN && upTok === JOIN_TOKEN;
-    const agent = agentTokens().byToken.get(upTok) ?? aid1JoinIdentity(upTok)?.slug;
-    const s = sessionOfRequest(req), person = s && s.scopes.includes("worlds:join") ? s : null;
-    const ids = [person && `person:${person.sub}`, agent && `agent:${agent}`, key && "key"].filter((x): x is string => !!x);
-    return { ids, agent, person: person?.name ?? null };
-  };
-  const first = who(), upAgent = first.agent, upPerson = first.person, stoodOn = first.ids[0];
+const UPLOAD_CALLER_POLICY = {
+  allowSession: true,
+  sessionScopes: ["worlds:join"],
+  allowAgentToken: true,
+  allowAid1: true,
+  aid1Kind: "any" as const,
+  allowJoinToken: true,
+  allowQueryToken: true,
+};
+async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importScript?: string }): Promise<Response> {
+  const resolveUploadCaller = () => worldCaller({ req, url }, UPLOAD_CALLER_POLICY);
+  const first = resolveUploadCaller(), stoodOn = first.principal;
   if (JOIN_TOKEN && !stoodOn)
     return new Response("sign in, or bring the door key (token required)", { status: 401 });
+  const upAgent = first.enrolledAgent ?? first.aid1?.slug ?? null;
+  const upPerson = first.session?.name ?? null;
   const upBy = (upPerson ?? url.searchParams.get("by") ?? upAgent ?? "?").slice(0, 64);
-  const uploader = stoodOn && stoodOn !== "key" && !(JOIN_TOKEN && upTok === JOIN_TOKEN) ? stoodOn : `address:${ipBucketKey(addressOf(req, srv))}`;
+  const uploader = stoodOn && stoodOn !== "key" && !first.key ? stoodOn : `address:${ipBucketKey(addressOf(req, srv))}`;
+  const confirmRefusal = (after: string) => new Response(
+    stoodOn!.startsWith("person:")
+      ? `not stored: your sign-in ended ${after} (sign in again and resend)`
+      : `not stored: the bearer this upload came with could not be confirmed ${after} (revoked, expired, or the registry unreadable); renew it and resend`,
+    { status: 401 },
+  );
   pruneWindows(Date.now());
   const u = uploadWin.get(uploader) ?? { t: 0, n: 0 };
   if (Date.now() - u.t >= 60_000) { u.t = Date.now(); u.n = 0; }
@@ -420,10 +433,8 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
   if (uploadBudget.perDayBytes > 0 && day.bytes + body.length > uploadBudget.perDayBytes) return dayRefused();
   if (diskNearlyFull(body.length)) return diskFull();
   const charge = () => { day.bytes += body.length; uploadDay.set(uploader, day); };
-  if (JOIN_TOKEN && !who().ids.includes(stoodOn!))
-    return new Response(stoodOn!.startsWith("person:")
-      ? "not stored: your sign-in ended while the upload was read (sign in again and resend)"
-      : "not stored: the bearer this upload came with could not be confirmed after the read (revoked, expired, or the registry unreadable); renew it and resend", { status: 401 });
+  if (stoodOn && !principalStillHolds(first, resolveUploadCaller()))
+    return confirmRefusal("after the read");
   if (url.searchParams.get("as") === "script") return new Response(SCRIPT_MOVED, { status: 415 });
   if (url.searchParams.get("as") === "image") {
     if (body.length > IMAGE_CAP) return new Response(`image too large (${IMAGE_CAP / 1e6}MB cap)`, { status: 413 });
@@ -503,39 +514,73 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
       if (tripoImportBusy) {
         return new Response("an avatar import is already running — try again in a minute", { status: 429 });
       }
+      // Re-verify caller right before spawning the up-to-5-minute import subprocess.
+      if (stoodOn && !principalStillHolds(first, resolveUploadCaller())) {
+        return confirmRefusal("while the body arrived");
+      }
       tripoImportBusy = true;
+      const tmpIn = join(OPT_DIR, `.import-${name}.glb`);
+      const stagedVrm = join(OPT_DIR, `${name}.vrm`);
+      let killer: ReturnType<typeof setTimeout> | null = null;
+      let installed = false;
       try {
-        const tmpIn = join(OPT_DIR, `.import-${name}.glb`);
         writeFileSync(tmpIn, body);
         // process.execPath, never "bun" (docs/history/INCIDENTS.md, the Windows shim)
-        const spawnArgs = [process.execPath, "run", join(ROOT, "tools/assets/import-tripo-avatar.ts"),
+        const spawnArgs = [process.execPath, "run", opts?.importScript ?? join(ROOT, "tools/assets/import-tripo-avatar.ts"),
           tmpIn, "--name", name, "--out", OPT_DIR];
         if (process.env.EW_AVATAR_DONOR) spawnArgs.push("--donor", process.env.EW_AVATAR_DONOR);
-        const proc = Bun.spawn(spawnArgs, { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-        const killer = setTimeout(() => proc.kill(), 300_000);
+        const proc = Bun.spawn(disposable(spawnArgs), { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+        killer = setTimeout(() => proc.kill(), 300_000);
         const code = await proc.exited;
-        clearTimeout(killer);
+        clearTimeout(killer); killer = null;
         const log = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
-        try { Bun.spawnSync(["rm", "-f", tmpIn]); } catch { }
         if (code !== 0) {
           console.log(`[upload] tripo import "${name}" FAILED verification\n${log.slice(-800)}`);
           return new Response(`tripo import failed verification — not installed:\n${log.slice(-800)}`,
             { status: 422 });
         }
-        syncFile(join(OPT_DIR, `${name}.vrm`));
-        renameSync(join(OPT_DIR, `${name}.vrm`), join(dir, `${name}.vrm`));
+        if (stoodOn) {
+          const afterImport = resolveUploadCaller();
+          // Caller P3 (#553): an aid1 that was valid before spawn and merely reached `exp` during the long import
+          // is not revoked; refuse only when the credential was revoked/removed or replaced.
+          const expiredOnly = first.kind === "agent" && !!first.aid1 && afterImport.aid1Reason === "expired";
+          if (!principalStillHolds(first, afterImport) && !expiredOnly) {
+            return confirmRefusal("while the avatar import ran");
+          }
+        }
+        syncFile(stagedVrm);
+        renameSync(stagedVrm, join(dir, `${name}.vrm`));
+        installed = true;
         syncDir(dir);
         charge();
         console.log(`[upload] tripo→vrm "${name}" imported by ${upBy}\n${log.split("\n").slice(-8).join("\n")}`);
-      } finally { tripoImportBusy = false; }
+      } finally {
+        if (killer) clearTimeout(killer);
+        try { unlinkSync(tmpIn); } catch { }
+        if (!installed) { try { unlinkSync(stagedVrm); } catch { } }
+        tripoImportBusy = false;
+      }
     } else {
       replaceDurable(join(dir, `${name}.vrm`), body); charge();
       console.log(`[upload] avatar "${name}" (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     }
     const rel = `eidoverse/assets/vrms/${name}.vrm`;
-    const update = JSON.stringify({ type: "avatar-updated", name, path: rel, v: Date.now() });
+    const v = Date.now();
+    const update = JSON.stringify({ type: "avatar-updated", name, path: rel, v });
     let notified = 0;
-    for (const w of worlds.values()) for (const c of w.clients) { c.ws.send(update); notified++; }
+    for (const w of worlds.values()) {
+      let updatedHere = false;
+      for (const c of w.clients) {
+        if (c.avatar && c.avatar.split(/[?#]/, 1)[0] === rel) {
+          const prof = bodyProfileForAvatarPath(c.avatar, String(v));
+          c.contacts = prof.contacts;
+          c.bounds = prof.bounds;
+          updatedHere = true;
+        }
+        c.ws.send(update); notified++;
+      }
+      if (updatedHere) w.regateReaches?.();
+    }
     if (notified) console.log(`[upload] avatar-updated "${name}" → ${notified} client(s)`);
     return new Response(JSON.stringify({ name, path: rel }),
       { headers: { "content-type": "application/json" } });

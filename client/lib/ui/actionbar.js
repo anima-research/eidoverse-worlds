@@ -7,9 +7,10 @@ import { registerXRPanel } from '../xr/xrpanels.js';
 import { register as registerAction } from './actions.js';
 import { myState, setPosture, sitHere, standUp, getPosture } from '../player/controller.js';
 const POSTURES = ['sit', 'stand', 'lie'];
+// one path each: a second dismount in the same tick reads as the escape's repeat press (localbody.js dismountMe)
 function posture(k) {
-  if (k === 'sit') { sitHere(); bus.emit('xr:sit'); }
-  else if (k === 'stand') { standUp(); bus.emit('xr:stand'); }
+  if (k === 'sit') sitHere();
+  else if (k === 'stand') standUp();
   else setPosture('lie');
 }
 let litAnim = null, litUntil = 0;
@@ -131,5 +132,6 @@ export function ringActionEntries() {
   return [
     ...POSTURES.map((k) => ({ svg: nameSvg(k), label: k, on: () => (k === 'lie' ? getPosture() === 'lie' : k === 'sit' ? getPosture() === 'sit' : false), close: true, act: () => posture(k) })),
     ...ANIM_ORDER.map((name) => ({ svg: nameSvg(name), label: name, close: true, act: () => { getMe()?.playOnce(name); myState.anim = name; } })),
+    ...['unstuck', 'respawn'].map((cmd) => ({ svg: nameSvg(cmd), label: cmd, close: true, act: () => bus.emit('command', { cmd }) })),
   ];
 }

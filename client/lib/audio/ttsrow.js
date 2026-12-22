@@ -380,12 +380,12 @@ function headDimmed() {
     }
     host.textContent = '';
     const head = document.createElement('div');
-    head.className = 'row wide';
+    head.className = 'row wide is-toggle';
     head.innerHTML =
-      `<label class="nm" style="opacity:${headDimmed() ? '.45' : '1'}">text-to-speech model</label>` +
+      `<label class="nm" style="opacity:${headDimmed() ? '.45' : '1'}">Text-to-speech model</label>` +
       `<span class="ctl">` +
       // never `disabled`: a disabled checkbox fires no change event, and the handler must run to say what is missing
-      `<input type="checkbox" title="speak with the voice marked below">` +
+      `<input type="checkbox" title="Speak with the voice marked below">` +
       `<span class="note">${headNote()}</span>` +
       `</span>`;
     const box = head.querySelector('input');

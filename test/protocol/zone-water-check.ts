@@ -11,6 +11,7 @@ import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-1
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch, copyTree } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -38,27 +39,11 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a body world-axis-aligned (waterPath)", "zone.js", "return { ...p, toLocal, id: b.id,", "return { ...p, id: b.id,", ["Z12", "Z13"]],
   ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", "export function  zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/zone-water-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0;
-  for (const [name, file, find, repl, cases] of MUTANTS) {
-    ran++; const d = scratch("zmut"); for (const sub of ["shared", "server"]) copyTree(path.join(ENGINE, sub), path.join(d, sub));
-    const f = path.join(d, "shared", file); const src = fs.readFileSync(f, "utf8");
-    if (src.split(find).length !== 2) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the rule moved?)`); continue; }
-    fs.writeFileSync(f, src.replace(find, repl));
-    const r = await runSelf(d, cases.length ? cases : null);
-    const redIds = [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? r.code !== 0 && cases.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
-  }
-  console.log(`[zone-water-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its cases red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+if (argv.includes("--mutants")) await runMutants("zone-water-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("zmut", { copy: ["shared", "server"] }),
+  run: selfRunner("test/protocol/zone-water-check.ts"),
+});
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const D = await import(TREE + "shared/protocol/authority.js");
@@ -325,5 +310,33 @@ await C("Z13", "a turning carrier turns its body: a 10 × 2 × 2 body on a raft 
 await C("Z14", "the doc says what the code does: water-exclusion.docs.bodies never says @world's level is kept out 'always' (a named list without @world leaves the level wet: Z4w, Z11)", async () => {
   const CS = await import(TREE + "shared/protocol/componentspec.js"); const doc = CS.COMPONENTS["water-exclusion"].docs.bodies;
   return [!/always/.test(doc) && /only those named/.test(doc) && /@world/.test(doc), doc]; });
+
+await C("Z15", "audio-volume and @world.speech (#67): create-world seeds proximity defaults; audio-volume needs bounded zone, respects disabled, and validates shapes/bounds", () => {
+  const s = session();
+  const seeded = s.st().entities?.["@world"]?.c?.speech;
+  const noZone = s.call("create", { id: "av-nozone", components: { transform: tf([0, 0, 0]), "audio-volume": { inOut: 0 } } });
+  const globalAv = s.call("create", { id: "av-global", components: { transform: tf([0, 0, 0]), zone: { shape: "box", global: true }, "audio-volume": { inOut: 0 } } });
+  const badInOut = s.call("create", { id: "av-bad", components: { transform: tf([0, 0, 0]), zone: box([4, 4, 4]), "audio-volume": { inOut: 2 } } });
+  const badRange = s.call("create", { id: "av-range", components: { transform: tf([0, 0, 0]), zone: box([4, 4, 4]), "audio-volume": { near: 30, radius: 10 } } });
+  const booth = s.call("create", { id: "booth", components: { transform: tf([10, 0, 0]), zone: box([4, 4, 4]), "audio-volume": { label: "Booth", inOut: 0, outIn: 0 } } });
+  const sphere = s.call("create", { id: "dome", components: { transform: tf([30, 0, 0]), zone: { shape: "sphere", radius: 3 }, "audio-volume": { label: "Dome", inOut: 0.5, radius: 40 } } });
+  const dropZone = s.call("delete", { id: "booth", component: "zone" });
+  const vols1 = Z.audioVolumesOf(s.st());
+  const inBooth = Z.audioVolumeAt(vols1, [10, 0, 0])?.id;
+  const inDome = Z.audioVolumeAt(vols1, [32, 0, 0])?.id;
+  const outDome = Z.audioVolumeAt(vols1, [34, 0, 0])?.id ?? null;
+  s.call("set", { id: "booth", component: "disabled", value: true });
+  const inDisabled = Z.audioVolumeAt(Z.audioVolumesOf(s.st()), [10, 0, 0])?.id ?? null;
+  const badWorldSpeech = s.call("set", { id: "@world", component: "speech", value: { proximity: true, near: 30, radius: 10 } });
+  const okWorldSpeech = s.call("set", { id: "@world", component: "speech", value: { proximity: false, near: 3, radius: 20 } });
+  const o = { seeded, noZone: show(noZone), globalAv: show(globalAv), badInOut: show(badInOut), badRange: show(badRange), booth: show(booth), sphere: show(sphere), dropZone: show(dropZone), inBooth, inDome, outDome, inDisabled, badWorldSpeech: show(badWorldSpeech), okWorldSpeech: show(okWorldSpeech) };
+  return [
+    seeded?.proximity === true && seeded?.near === 3 && seeded?.radius === 20
+    && noZone.refused?.code === "needs" && globalAv.refused?.code === "shape" && !badInOut.ok && !badRange.ok
+    && booth.ok && sphere.ok && dropZone.refused?.code === "needs"
+    && inBooth === "booth" && inDome === "dome" && outDome === null && inDisabled === null
+    && !badWorldSpeech.ok && okWorldSpeech.ok,
+    o,
+  ]; });
 
 console.log(`[zone-water-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

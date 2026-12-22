@@ -3,39 +3,31 @@
 // isolate()); without COEP on the document (or a worker's script) crossOriginIsolated goes false and wasm silently loses its threads. The
 // hashed piper chunk name (piper-o91UDS6e.js) is pinned on purpose: this is what notices a dep bump renaming it.
 
-import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { randomUUID } from "node:crypto";
-import { tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
-import { freePort, scratchState, ownChild } from "../harness/harness.ts";
+import { serverHealthy, startServer } from "../harness/harness.ts";
 
 const S = suite("served-routes");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 
-// the child's per-run nonce on /version (EIDO_BOOT_NONCE) is checked before any vector and again after them
-const PORT = freePort(20000);
-const BASE = `http://127.0.0.1:${PORT}`;
-const NONCE = randomUUID();
+// the child's per-run nonce on /health (BENCH_NONCE) is checked before any vector and again after them
 const scratch = mkdtempSync(join(tmpdir(), "served-routes-"));
-// process.execPath, not "bun": on Windows the PATH "bun" is a .cmd shim whose pid dies at once, so the server outlives the test
-const server = ownChild(spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {
-  env: { ...process.env, ...scratchState(), PORT: String(PORT), JOIN_TOKEN: "served-routes-test", WORLDS_DIR: scratch, EIDO_BOOT_NONCE: NONCE, GZIP_MAX_MB: "1" },
-  stdio: "ignore",
-}));
-const childAlive = () => server.exitCode === null && !server.killed;
-const ours = async () => { try { return (await (await fetch(`${BASE}/version`)).json()).nonce === NONCE; } catch { return false; } };
-process.on("exit", () => {
-  try { server.kill("SIGKILL"); } catch { /* already gone */ }
-  try { rmSync(scratch, { recursive: true, force: true }); } catch { /* best effort */ }
-});
-
-let up = false;
-up = !!(await tryUntil("the child answers as ours", async () => !childAlive() || await ours(), { ms: 15_000, step: 250 })) && childAlive() && await ours();
-check("listener on a verified-free port is OUR child (nonce round-trip)", up, `:${PORT} child ${childAlive() ? "alive" : `exited ${server.exitCode}`}`);
-if (!up) { console.log("\n  refusing to test an unowned server\n"); process.exit(1); }
+process.on("exit", () => { try { rmSync(scratch, { recursive: true, force: true }); } catch { /* best effort */ } });
+const srv = await startServer(
+  { ...process.env, JOIN_TOKEN: "served-routes-test", WORLDS_DIR: scratch, GZIP_MAX_MB: "1" },
+  scratch,
+  { from: 20000, ms: 15_000, tag: "served-routes" },
+);
+if (srv.dead) {
+  const errTail = (() => { try { return readFileSync(srv.errPath, "utf8").trim().slice(-600); } catch { return ""; } })();
+  throw new Error(`served-routes server failed to start (exit ${srv.proc.exitCode})${errTail ? `\n${errTail}` : ""}`);
+}
+const PORT = srv.port, BASE = `http://127.0.0.1:${PORT}`, NONCE = srv.nonce, server = srv.proc;
+const childAlive = () => server.exitCode === null && server.signalCode === null;
+const ours = async () => (await serverHealthy(PORT, NONCE)) === "ours";
+check("listener on a verified-free port is OUR child (nonce round-trip)", childAlive() && await ours(), `:${PORT} child ${childAlive() ? "alive" : `exited ${server.exitCode}`}`);
 
 // containment (#381 bot review 1): the store a test child gets, read in a fresh process under each environment. An OPT_DIR
 // inherited from the shell may be a live server's, so it is kept only inside the gate's scratch; a store the test names is its own
@@ -159,5 +151,6 @@ check("websocket upgrade still succeeds under isolate()", wsOk);
 
 // bind the whole run to the child once more: a mid-run crash + stale listener would pass every row above
 check("child is still alive and still OURS after the vectors", childAlive() && await ours(), `exitCode=${server.exitCode}`);
+await srv.close();
 
 S.done();

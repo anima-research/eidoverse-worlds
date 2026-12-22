@@ -42,8 +42,8 @@ come to at most this share of the full tier's GPU texture memory: a wall gate th
 1024² maps to 128² is worth fetching.
 
 **The vertex floor (LOD_MIN_VERTS = 12,000).** A 1,000 floor was considered for worlds of thousands of objects; with
-texture-only LODs both floors save the same texture memory, and the geometry 1k–12k adds was ~5% of placed Commons
-vertices at LOD distance. The real geometry lever is a LOD CHAIN (several levels by screen coverage, no 25% floor past
+texture-only LODs both floors save the same texture memory, and the geometry 1k–12k adds was ~5% of the vertices placed in the Commons (the shared public world on the Anima Labs server)
+at LOD distance. The real geometry lever is a LOD CHAIN (several levels by screen coverage, no 25% floor past
 the first): a follow-up, not this floor.
 
 **The recipe derives from every parameter** (generation, ratio, budget, texel cap, floor, and the client's residency

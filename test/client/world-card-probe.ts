@@ -1,3 +1,4 @@
+// gate: lane=browser
 // world-card-probe — Create ▸ Environment and the Hierarchy's environment rows open the world's card for that component
 // (333-cm bug a5), and both scroll its header into view (a5 and G2-067 below).
 // A real browser against an owned world.
@@ -9,20 +10,18 @@
 import { scratchBench, mkCheck } from '../harness/harness.ts';
 import { tryUntil } from '../gate/wait.ts';
 
-const { cdp, evalJson, cleanup, die, BASE } = await scratchBench('world-card', { worlds: ['wcard'], owner: 'editbot', serverEnv: { TRUST_NAMES: '1' } });
+const { evalJson, boot, pageErrors, cleanup, die, BASE } = await scratchBench('world-card', { worlds: ['wcard'], owner: 'editbot', serverEnv: { TRUST_NAMES: '1' } });
 const { check, tally } = mkCheck();
 const becomes = async (expr: string, ms = 8000) => !!(await tryUntil(expr.slice(0, 80), () => evalJson(expr), { ms, step: 100 }));
 const E = `import('/lib/edit/panels.js')`;
 const skyOpen = () => evalJson(`${E}.then((m) => m.editPanelsDebug().inspFields().find((f) => f.t === 'group' && f.k === 'c:sky')?.open ?? null)`);
 const shut = async () => { if (await skyOpen()) await evalJson(`${E}.then((m) => { m.editPanelsDebug().inspDo('fold', 'c:sky'); return true; })`); return (await skyOpen()) === false; };
 
+let gpuNote = '';
 try {
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));` });
-  await cdp.send('Page.navigate', { url: `${BASE}/?name=editbot&world=wcard` });
-  const count = async () => (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0;
-  const secs = (await tryUntil('the client boots', async () => ((await count()) >= 4 ? count() : null), { ms: 60_000, step: 500 })) ?? (await count());
-  check('client boots', secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, 'the client did not boot');
+  const booted = await boot(`${BASE}/?name=editbot&world=wcard`, { splashBypass: false, ms: 60_000 });
+  check('client boots', booted);
+  if (!booted) await die(1, 'the client did not boot');
   // B until build mode shows (a press before the editor is wired does nothing; a second press after it would leave it)
   const inBuild = `[...document.querySelectorAll('.frame.edit')].some((f) => getComputedStyle(f).display !== 'none')`;
   check('build mode', !!(await tryUntil('build mode', async () => (await evalJson(inBuild)) || (await evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' })), false`)), { ms: 20_000, step: 1500 })));
@@ -44,9 +43,9 @@ try {
   await evalJson(`window.__scrolled = []; true`);
   await evalJson(`${E}.then((m) => { m.openWorldCard('sky'); return true; })`);
   check('G2-067 Create ▸ Environment ▸ Sky scrolls the Sky card header into view too', await becomes(`window.__scrolled.some((t) => /^[▸▾]\\s*Sky/.test(t))`, 3000), JSON.stringify(await evalJson(`window.__scrolled`)));
-  check('no page errors', (await evalJson(`window.__errs`))?.length === 0, JSON.stringify(await evalJson(`window.__errs`)));
+  gpuNote = await pageErrors(check, 'no page errors');
 } finally {
-  console.log(`\n${tally.passed} passed, ${tally.failed} failed`);
+  console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
   await cleanup(tally.failed ? 1 : 0);
 }
 process.exit(tally.failed ? 1 : 0);

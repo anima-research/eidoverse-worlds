@@ -1,3 +1,4 @@
+// gate: lane=browser
 // bun test/client/xr-quad-softswap-probe.mjs — THE VR PANELS' SOFT SWAP, IN THE REAL CLIENT.
 //
 // domquad.js (the default VR panels) used to build an HTMLMesh per frame at EVERY entry — each one
@@ -28,7 +29,7 @@
 // nothing), kept and returned, re-staged. The ring never SHOWS every quad there, so nine panels are never rasterised on
 // the CPU: the show-all rows (ring shows, ring lit, each built once, hides again, the session-2 build of new frames) run
 // only with --full (test/labs/xr-quad-softswap.lab.mjs).
-import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg } from '../harness/probe-harness.mjs';
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg, evalTimeout } from '../harness/probe-harness.mjs';
 
 const C = checker(), { check, done } = C;
 const FULL = process.argv.includes('--full');   // on argv, never env: a shell export can't turn the gate's smoke pass into the lab
@@ -38,22 +39,22 @@ await xrGLOrNa('xr-quad-softswap', page, C, async () => { try { await browser.cl
 const world = await ownedWorld({ live: liveArg() });
 const pg = await page();
 // a first show rasterises its panels on the main thread (the Debug pane here, all nine with --full): 20 s was outlasted under load
-const PINNED_S = 60;
-const ev = (fn, arg) => Promise.race([
-  pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error(`page main thread pinned, or the page's awaited frames stopped, for ${PINNED_S} s`)), PINNED_S * 1000)),
-]);
+const ev = (fn, arg) => evalTimeout(pg, fn, arg);
 await iwerInit(pg, { cloud: 'off' });   // the sky guard: no unrelated sky bake (bot #333 118)
 await pg.addInitScript(() => {
   if (!window.__iwerDevice) { window.__probe = { fatal: 'IWER did not load' }; return; }
-  window.__probe = { grants: 0 };
+  window.__probe = { asks: 0, grants: 0 };
   const real = navigator.xr.requestSession.bind(navigator.xr);
-  navigator.xr.requestSession = async (...a) => { const s = await real(...a); window.__probe.grants++; return s; };
+  navigator.xr.requestSession = async (...a) => { window.__probe.asks++; const s = await real(...a); window.__probe.grants++; return s; };
 });
-const errs = [], tees = [];
+const errs = [], tees = [], xrTrail = [];   // xrTrail: the client's own '[xr] visor/enter' tees, so a stalled entry says which step it reached
 pg.on('pageerror', (e) => errs.push(String(e)));
 pg.on('console', (m) => { const t = m.text(); if (/\[xr\] panels (enter|exit)|domquad/.test(t)) tees.push(t); });
-pg.on('request', (r) => { const b = r.postData(); if (b && /\[xr\] panels (enter|exit)/.test(b)) tees.push(...(b.match(/\[xr\] panels (enter|exit) [\d.]+ ms/g) ?? [])); });
+pg.on('request', (r) => {
+  const b = r.postData(); if (!b) return;
+  if (/\[xr\] panels (enter|exit)/.test(b)) tees.push(...(b.match(/\[xr\] panels (enter|exit) [\d.]+ ms/g) ?? []));
+  xrTrail.push(...(b.match(/\[xr\] (visor|enter)[^"\\\n]{0,80}/g) ?? []));
+});
 
 try {
   await pg.goto(`${world.origin}/?world=staging&name=quadprobe&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
@@ -72,9 +73,12 @@ try {
   check('…and three renders into THAT context (not one of its own)', ctx?.used === true, JSON.stringify(ctx));
   check("…with the antialias three derives itself (ACES → internal target → canvas MSAA off)", ctx && ctx.antialias === ctx.threeWanted, JSON.stringify(ctx));
   const q = () => ev(() => globalThis.__domQuads());
+  let entryWhy = '';
   const enter = async (n) => {
-    await ev(() => document.querySelector('#xrbtn').click());
+    const t0 = Date.now(), trail0 = xrTrail.length;
+    const btn = await ev(() => { const b = document.querySelector('#xrbtn'); const shown = getComputedStyle(b).display !== 'none'; b.click(); return shown ? 'shown' : 'HIDDEN (no glyph hook yet)'; });
     await pg.waitForFunction((n) => window.__probe.grants >= n && globalThis.__domQuads().staged > 0, n, { timeout: 30000 }).catch(() => {});
+    entryWhy = `${Date.now() - t0} ms, button ${btn}, asks=${await ev(() => window.__probe.asks)} grants=${await ev(() => window.__probe.grants)}/${n}, trail=${JSON.stringify(xrTrail.slice(trail0).slice(-4))}, session=${await ev(() => !!window.__iwerDevice?.activeSession)}, vrmic=${JSON.stringify(await ev(() => globalThis.__vrmic?.lastPre ?? null))}`;
   };
   const exit = async () => {
     await ev(async () => { await window.__iwerDevice.activeSession?.end(); });
@@ -86,7 +90,7 @@ try {
   const e1 = await q();
   console.log(`  · after entry 1: ${JSON.stringify(e1)}`);
   const unstaged1 = e1.ids.filter((id, i) => e1.onDesktop[i] !== false);
-  check('entry stages every XR frame (its element off the desktop)', e1.staged >= 3 && unstaged1.length === 0, `staged=${e1.staged}, left on the desktop ${JSON.stringify(unstaged1)}`);
+  check('entry stages every XR frame (its element off the desktop)', e1.staged >= 3 && unstaged1.length === 0, `staged=${e1.staged}, left on the desktop ${JSON.stringify(unstaged1)}; entry: ${entryWhy}`);
   check('LAZY: no quad is built at entry (they start hidden)', e1.built === 0 && e1.builds === 0, `built=${e1.built} builds=${e1.builds}`);
   // ── one quad by id (the Debug pane), in ONE evaluate: each round trip in a session waits out a software frame (caps 10+20+15 s, under PINNED_S) ──
   const dbg = await ev(async () => {

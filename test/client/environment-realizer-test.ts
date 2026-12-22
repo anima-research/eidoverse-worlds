@@ -13,7 +13,7 @@ mock.module(fileURLToPath(new URL('../../client/lib/world.js', import.meta.url))
   applySkyFolded: (a: any) => calls.push(['sky', a]), applyEnvironmentState: (a: any) => calls.push(['env', a]), applyAssetState: (a: any) => calls.push(['asset', a]),
 }));
 const S: any = await import('../../client/lib/state.js');
-const { emptyView } = await import('../../shared/protocol/view.js');
+const { emptyView, viewState } = await import('../../shared/protocol/view.js');
 const { initEnvironmentRealizer } = await import('../../client/lib/realize/environment.js');
 initEnvironmentRealizer();
 
@@ -38,6 +38,15 @@ calls.length = 0; S.applyView({ ...emptyView(), environment: { ...env, fogDensit
 check('…a change hands the new one, and nothing else is rebuilt (no sky, no ground)', JSON.stringify(last('env')?.[1]) === JSON.stringify({ ...env, fogDensity: 0.03 }) && !last('sky') && !last('terrain'), JSON.stringify(calls));
 calls.length = 0; S.hydrate(emptyView());
 check('…and a rejoin with no environment hands null, so the last world\'s look does not linger', last('env') !== undefined && last('env')![1] === null, JSON.stringify(calls));
+
+// OS1: a world stored before `environment` existed keeps its look: the view (view.js environmentWithOldSky) reads the sky's old
+// exposure and fog where the environment sets no field for them. Mutation: drop that line from viewState.
+const view = (c: any) => viewState({ entities: { '@world': { born: 0, c } } });
+const old = { hours: 12, exposure: 1.4, fog: 0.5 }, seen: any[] = [];
+for (const c of [{ sky: old }, { sky: old, environment: { tonemapExposure: 0.7, tonemapMode: 'agx' } }, { sky: { hours: 12, exposure: 1, fog: 1 } }]) { S.hydrate(view(c)); seen.push(last('env')?.[1]); }
+S.hydrate(view({ sky: old })); calls.length = 0; S.applyView(view({ sky: { hours: 12 } }));
+check('OS1 a stored sky\'s exposure and fog reach the renderer as the environment (fog × 0.018); a field the environment sets wins; the old defaults add nothing; a sky that drops them takes the look back at once',
+  JSON.stringify(seen) === JSON.stringify([{ tonemapExposure: 1.4, fogDensity: 0.009 }, { tonemapExposure: 0.7, tonemapMode: 'agx', fogDensity: 0.009 }, null]) && last('env')?.[1] === null, JSON.stringify({ seen, after: last('env') }));
 
 // I55: a (re)join whose fold has no terrain or grass any more clears them, instead of keeping the last session's
 S.hydrate({ ...emptyView(), terrain: { size: 160 }, grass: { density: 1 } });

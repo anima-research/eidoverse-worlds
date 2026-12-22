@@ -1,6 +1,7 @@
+// gate: lane=browser
 // test/protocol/batch2-probe.ts — batch 2 in a real browser: one headless Chromium against a scratch sequencer (test/harness/harness.ts
 // scratchBench), one stage per visible component, plus the privacy proof for media links. Run it under the house guards
-// (test:protocol's `client-b2` suite does: flock on the headless lock, perf-guard).
+// (test:protocol's `batch2-probe` suite does: flock on the headless lock, perf-guard).
 //
 //   PRIV  an untrusted link (a picture's and a sound's) is NEVER requested by a viewer who hasn't opted in: every https
 //         request the page makes is caught at the network layer (CDP Fetch: paused, recorded, failed: nothing leaves the
@@ -8,7 +9,8 @@
 //         for a trusted host's link (so it would have seen one), and for the untrusted link once the viewer opts in
 //         (Settings › 🛡 safety): that's the gate's own mutant, run live.
 //   MAT   a material's link worn while the viewer allowed untrusted links comes off when they turn it off (material.js)
-//   PIC   a picture with no part is a quad of its own: its aspect is the image's (a 2:1 moon), width as written
+//   PIC   a picture with no part is a quad of its own: its aspect is the image's (a 2:1 moon), width as written; one in a
+//         model's create hangs on it through the spawn's bag replay
 //   SND   a store sound: the limiter is in the graph; silent past its radius (gain exactly 0), heard inside; of 35 sounds in
 //         reach, 32 are heard (the voice cap)
 //   TXT   a sign: drawn (flat = two planes, readable from behind; yaw = one plane that turns to face you)
@@ -28,8 +30,8 @@ let worldsDir = "";
 import { pagedEval } from "../harness/idalias.ts";
 import { pageWaiter, tryUntil } from "../gate/wait.ts";
 // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); quoted names in page code are ids
-const NAMES = ["linkpic", "linkradio", "hostradio", "moon", "radio", "sign", "post", "statue", "kiosk", "telly", ...Array.from({ length: 10 }, (_, i) => `loop${i}`)];
-const { cdp, cws, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench("batch2", {
+const NAMES = ["linkpic", "linkradio", "hostradio", "moon", "easel", "radio", "sign", "post", "statue", "kiosk", "telly", ...Array.from({ length: 10 }, (_, i) => `loop${i}`)];
+const { cdp, cws, evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE } = await scratchBench("batch2", {
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
     const r = Bun.spawnSync(["bun", "tools/world.ts", "found", WORLD, "--owner", ME, "--title", "batch 2 probe"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -57,14 +59,13 @@ await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
 const UNTRUSTED = "untrusted-b2probe.example.net", TRUSTED = "b2probe.vrcdn.live";
 const sawHost = (h: string) => outside.some((u) => { try { return new URL(u).hostname === h; } catch { return false; } });
 
-let paced = 0; const unwritten: any[] = [];   // write()'s record, read by W1 after the try
+let paced = 0, gpuNote = ""; const unwritten: any[] = [];   // write()'s record, read by W1 after the try
 try {
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); try { localStorage.removeItem('eido.allowUntrustedLinks'); } catch {}` });
-  await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
-  let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
-  check("boot: the client comes up", secs >= 4, `${secs} sections`);
-  if (secs < 4) await die(1, "the page never booted");
-  await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
+  const booted = await boot(`${BASE}/?name=${ME}&world=${WORLD}`, {
+    init: `try { localStorage.removeItem('eido.allowUntrustedLinks'); } catch {}`,
+  });
+  check("boot: the client comes up", booted);
+  if (!booted) await die(1, "the page never booted");
   check("B1 world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // the media modules are loaded by the page (main.js imports them): wait for them to answer
   await waitFor(`Promise.all([import('/lib/realize/sounds.js'), import('/lib/realize/pictures.js'), import('/lib/realize/texts.js'), import('/lib/realize/lookats.js')]).then(() => true)`);
@@ -134,6 +135,15 @@ try {
   check("PIC1 a picture with no part is a quad 2 m wide, as tall as the image's aspect (a 2:1 moon: 1 m)", await waitFor(`import('/lib/realize/pictures.js').then((p) => { const h = p._hung.get('moon'); if (!h?.quad || !h.aspect) return false;
       const g = h.quad.children[0].geometry.parameters; return Math.abs(g.width - 2) < 1e-6 && Math.abs(g.height - 1) < 0.01 && h.quad.children.length === 2; })`, 12000),
     await page(`const p = await import('/lib/realize/pictures.js'); const h = p._hung.get('moon'); return h ? { aspect: h.aspect, kids: h.quad?.children.length, g: h.quad?.children[0]?.geometry.parameters } : null;`));
+  // a picture in a model's create (ported from picture-probe, 12-06): a create's comps reach the realizers only through
+  // the spawn's bag replay (models.js emitCompBag), as a late joiner's do; the held-load and pending paths are picture-realize's
+  await empty("easel", [1.5, 0, -3], { model: "eidoverse/assets/models/corner_mug.glb", picture: { src: "eidoverse/assets/sky/moon_color_1k.jpg", width: 1, description: "the moon, on a mug" } });
+  const picOf = (id: string) => `const { entities } = await import('/lib/world.js'), p = await import('/lib/realize/pictures.js'); const root = entities.get('${id}'), h = p._hung.get('${id}');
+    let mat = null, quads = 0; h?.quad?.traverse((o) => { if (o.isMesh && !mat) mat = o.material; }); root?.traverse((o) => { if (o.userData?.pictureQuad) quads++; });
+    return { model: !!root?.userData?.lib, quads, mapW: mat?.map?.image?.width ?? 0 };`;
+  const easel = await tryUntil("the easel's picture hangs on its model, its image decoded", async () => { const s = await page(picOf("easel")); return s?.model && s.mapW > 0 ? s : null; }, { ms: 20000 }) ?? await page(picOf("easel"));
+  check("PIC2 a picture in a model's create hangs once the model spawns, one quad carrying the image, through the spawn's bag replay (emitCompBag)",
+    easel?.model && easel.quads === 1 && easel.mapW > 0, easel);
 
   // ---- SND: the limiter, silent at radius, 32 voices (R 10-28, 55435d86d) ----
   await empty("radio", [0, 0, 40], { sound: { src: "eidoverse/assets/audio/crow_caw_single.wav", radius: 12 } });
@@ -184,11 +194,11 @@ try {
   check("HIS1 History › biggest contributors: who made it, in the Credits words", await waitFor(`/made it/.test(document.querySelector('[data-frame="history"]')?.textContent ?? '')`, 6000),
     await evalJson(`(document.querySelector('[data-frame="history"]')?.textContent ?? '').slice(0, 300)`));
 
-  check("no page errors", !(await evalJson(`__errs.length`)), await evalJson(`__errs`));
+  gpuNote = await pageErrors(check, "no page errors");
 } catch (e: any) { check("probe ran to the end", false, String(e?.stack ?? e).slice(0, 500)); }
 // after the try: a write refused early can make a later step throw, and W1 still names it, every one (no 600-char cap)
 check0("W1 every write the probe made was taken (a `rate` refusal waited out and sent again; anything else named here)", unwritten.length === 0,
   unwritten.length ? `${unwritten.length} not taken (paced ${paced}×): ${unwritten.map((u) => `${u.verb} ${u.id}: ${typeof u.refused === "string" ? u.refused : `${u.refused.code} (${u.refused.reason})${u.refused.mayHaveLanded ? ", may have landed" : ""}`}`).join("; ")}` : "");
-console.log(`[batch2-probe] ${tally.passed} passed, ${tally.failed} failed`);
+console.log(`[batch2-probe] ${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

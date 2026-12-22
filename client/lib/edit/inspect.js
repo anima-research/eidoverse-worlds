@@ -10,7 +10,6 @@ import { serverNow } from '../serverclock.js';
 import { trustedOf } from '../../../shared/drafts.js';
 import { enc } from '../../../shared/protocol/names.js';
 import { THREE } from '../core.js';
-import { renderDOM } from './fieldpanels.js';
 import { inspectSchema, editOps, fieldAt } from '../../../shared/editschema.js';
 import { namedParts } from '../parts.js';
 import { sameRotation } from '../../../shared/euler.js';
@@ -20,11 +19,11 @@ import { WORLD_ID, worldSchema, worldEditOps } from '../../../shared/worldentity
 import * as Edits from './writes.js';
 import { effectLookup } from '../realize/emitters.js';
 import { giStatus } from '../render/gioutline.js';
+import { readableEffect } from '../../../shared/particle_effects.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
 const R2D = 180 / Math.PI;
 
 const handlers = new Map();
-const htmlEditors = [];
 let hooks = { casting: null };
 
 export function registerHandler(group, fn) { if (!handlers.has(group)) handlers.set(group, []); handlers.get(group).push(fn); }
@@ -38,7 +37,9 @@ registerHandler('light', (id, _obj, k, value, opts) => {
   if (!opts?.live || (k !== 'intensity' && k !== 'range')) return false; const n = Number(value);
   return Number.isFinite(n) && previewLight(id, { [k]: n });
 });
-export function registerEditor(fn) { htmlEditors.push(fn); }
+const liveExtras = [];
+/** Adds a host's own live view of a thing to the inspector (realize/videos.js: this viewer's playback state). */
+export function registerLive(fn) { liveExtras.push(fn); }
 export function setEditHooks(h) { hooks = { ...hooks, ...h }; }
 
 /** The view record of a placed thing (shared/protocol/view.js viewOf): what the gizmo and the euler hint read. */
@@ -63,15 +64,16 @@ export function liveFor(id) {
     objects: (net.requires ?? []).includes(OBJECT_ROOTS),
     box: boxOf(id),
     mutedForMe: isMineMuted(id), untrusted: allowUntrusted(),
-    effects: effectLookup,
+    effects: (name) => { const d = effectLookup(name); return d ? readableEffect(d) : null; },   // its knobs and checks: what this build reads
     trusted: trustedHere(), mayTrust: mayTrust(),
+    ...Object.assign({}, ...liveExtras.map((f) => { try { return f(id) ?? {}; } catch { return {}; } })),
   };
 }
 const trustedHere = () => trustedOf(replica.st?.entities?.['@world']?.c);
 export const mayTrust = () => (net.myRights?.role === undefined ? undefined : isOwner(net.myRights));
 export const mayShape = () => { const r = net.myRights; if (Array.isArray(r?.permissions)) return r.permissions.includes('editWorld'); return r?.role === undefined ? undefined : isOwner(r); };
 /** The ground (the terrain, its named features, its sculpting) takes build, not editWorld: false = known not allowed. */
-export const mayGround = () => { const r = net.myRights; if (Array.isArray(r?.permissions)) return r.permissions.includes('build'); return r?.role === undefined ? undefined : isOwner(r); };
+export const mayGround = () => { const r = net.myRights; return !Edits.rightsKnown(r) ? undefined : Edits.hasBuildRights(r); };
 export const worldLive = () => ({ now: serverNow(), mayShape: mayShape(), mayGround: mayGround(), trusted: trustedHere(), mayTrust: mayTrust() });
 export function schemaFor(id) {
   if (id === WORLD_ID) return worldSchema(state.st, worldLive());
@@ -79,8 +81,10 @@ export function schemaFor(id) {
   return inspectSchema(rec, id, liveFor(id));
 }
 
+const POSE_GROUPS = new Set(['pos', 'rot', 'mesh', 'parent']);
 let gesture = null;
-export function endGesture() { gesture = null; }
+function finish() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
+export function endGesture() { finish(); }
 
 /** The authority ops ONE edit would send (shared/editschema.js editOps), computed but not sent — a multi-selection batches
  *  these across ids into one request (one act, one Ctrl+Z: the authority's undo). */
@@ -118,18 +122,23 @@ export function commitEdit(id, key, value, opts = {}) {
   if (!rec) return { ok: false, errors: [`${id} is not in the fold`] };
   const dot = key.indexOf('.');
   const group = key.slice(0, dot), k = key.slice(dot + 1);
-  const live = !!opts.live;
-  if (live && (!gesture || gesture.id !== id)) gesture = { id, comps: Edits.compsOf(id) };
+  const live = !!opts.live, end = live && !!opts.end;
+  if (gesture?.id === id && gesture.gen && !Edits.holds(gesture.gen, id)) finish();
+  if (live && !end && (!gesture || gesture.id !== id)) { finish(); gesture = { id, keys: new Set(), comps: Edits.compsOf(id), gen: 0 }; }
+  if (live && !end) gesture.keys.add(key);
+  if (live && !end && !gesture.gen && POSE_GROUPS.has(group)) gesture.gen = Edits.hold([id], [group === 'mesh' ? 'mesh' : 'transform']);
+  const own = gesture?.id === id && (end || gesture.keys.has(key));
   for (const h of handlers.get(group) ?? []) {
-    try { if (h(id, obj, k, value, opts)) { if (!live) gesture = null; return { ok: true, handled: true }; } } catch (e) { console.warn(`[inspect] ${group} handler`, e); }
+    try { if (h(id, obj, k, value, opts)) { if ((!live || end) && own) finish(); return { ok: true, handled: true }; } } catch (e) { console.warn(`[inspect] ${group} handler`, e); }
   }
-  if (group === 'pos' && obj) dragOut(id, obj, !live);
+  if (group === 'pos' && obj) dragOut(id, obj, !live || end);
+  if (end) { if (own) finish(); return { ok: true, live: true }; }
   if (live) return { ok: true, live: true };
-  const baseComps = gesture?.id === id ? gesture.comps : null;
-  gesture = null;
+  const baseComps = own ? gesture.comps : null;
   const { ops, errors, euler, asks, rotOrder } = planEdit(id, key, value);
   keepView(id, { rotOrder });
-  const reply = ops.length ? Edits.sendOps(ops, { what: `${key} of ${id}`, base: baseComps ? { [id]: baseComps } : null, revert: () => Edits.revertPose(id) }) : null;
+  const reply = ops.length ? Edits.sendOps(ops, { what: `${key} of ${id}`, base: baseComps ? { [id]: baseComps } : null }) : null;
+  if (own) finish();
   if (euler) eulerHints.set(id, euler); else if (movesPose(ops)) eulerHints.delete(id);
   return { ok: !errors.length, errors, ops, reply, ...(euler ? { euler } : {}), ...(asks?.length ? { asks } : {}) };
 }
@@ -152,24 +161,6 @@ export function commitMany(id, edits, what) {
     ops.push(...r.ops); errors.push(...r.errors);
     if (r.euler) eulerHints.set(one, r.euler); else if (movesPose(r.ops)) eulerHints.delete(one);
   }
-  if (ops.length) Edits.sendOps(ops, { what: `${what} of ${ids.length > 1 ? `${ids.length} things` : ids[0]}`, revert: () => ids.forEach((x) => Edits.revertPose(x)) });
+  if (ops.length) Edits.sendOps(ops, { what: `${what} of ${ids.length > 1 ? `${ids.length} things` : ids[0]}` });
   return { ok: !errors.length, errors, ops };
-}
-
-/** Every editor as html+wire for the look-mode scene panel: the registered html editors, then the schema's groups. */
-export function editorsFor(ctx) {
-  const out = [];
-  for (const fn of htmlEditors) { try { const e = fn(ctx); if (e) out.push(e); } catch { } }
-  const schema = schemaFor(ctx.id);
-  schema.groups.filter((g) => !['pos', 'flags', 'comp', 'picture', 'sound'].includes(g.group)).forEach((g, i) => {
-    const host = `data-fe="${i}"`;
-    out.push({
-      html: `<div style="margin:4px 0"><b>${ctx.esc?.(g.label ?? g.group) ?? g.group}</b><div ${host}></div></div>`,
-      wire(root) {
-        const div = root.querySelector(`[${host}]`);
-        if (div) renderDOM(div, g.fields, (k, v, _f, o) => { if (k === 'fold') return; commitEdit(ctx.id, `${g.group}.${k}`, v, o); });
-      },
-    });
-  });
-  return out;
 }

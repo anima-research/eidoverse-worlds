@@ -20,6 +20,7 @@ export const posAt = (e, i) => { if (e && typeof e === "object") Object.definePr
  *   now: the authority's clock in ms (§2.1 ts); pace (optional): a monotonic ms clock the speed track measures elapsed
  *   time by (a stepped-back wall clock holds `now` still); presence: the unlogged presence plane (P1, P2).
  *   workClockMs (optional): one request's work clock (default WORK_BUDGET.ms); log, presence and blob writes run off it.
+ *   scriptWallMs (optional): an activation's wall-clock backstop (default scriptrules LIMITS.wallMs): the operator's, never recorded.
  */
 export function worldOf(io) {
   const { name, entries, getBlob, putBlob } = io;
@@ -35,7 +36,13 @@ export function worldOf(io) {
   w.scripts = io.scripts ?? null;
   w.present = io.present ?? null;
   w.sayFloor = io.sayFloor ?? null;
+  w.sayAudible = io.sayAudible ?? null;
+  w.scriptHearsSay = io.scriptHearsSay ?? null;
+  w.sayIsPrivate = io.sayIsPrivate ?? null;
+  w.bodyProfileOf = io.bodyProfileOf ?? null;
+  w.clearIncomingReaches = io.clearIncomingReaches ?? null;
   w.workClockMs = io.workClockMs ?? null;
+  w.scriptWallMs = io.scriptWallMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };
   if (w.presence.seats && !w.presence.occupants) w.presence.occupants = w.presence.seats;
   delete w.presence.seats;
@@ -105,7 +112,7 @@ export function worldOf(io) {
   w.append = (e, token) => {
     if (e.kind === "change" && token !== CHANGE) throw new Error("authority bug: a change entry must come from changeEntry (§7: one gate)");
     // §2.4: an authority that doesn't hold the key genesis names would sign lines its own verifier calls forged. Every path
-    // that writes comes here (requests, refusals the authority logs, timers, settles), so this is where it stops
+    // that writes comes here (requests, timers, settles), so this is where it stops
     if (e.kind !== "genesis" && io.custody?.sign && entries.length && io.custody.sequencer() !== entries[0]?.body?.sequencer)
       refuse("custody", "this server doesn't hold the key that signs this world's log, so it can't write to it", "only this server's operator can fix this, by restoring the world's signing key or handing the world over to this server; asking again won't change it, and reads still work");
     w.fits(e); const { line, parsed, bad } = render(e, entries.length, true); const seq = entries.length;
@@ -122,8 +129,8 @@ export function worldOf(io) {
 //   {outcome: "committed", from, to}       it was answered ok and every line it asked for is durable and in entries
 //                                          (to = the last seq + 1; a read writes nothing, from = to)
 //   {outcome: "rolled-back"}               none of what it asked for reached disk or entries: a refusal, or a throw before
-//                                          any line of it was written. The authority's own lines (a refused write's
-//                                          attempt record, rests that were due) may still be written; they are published
+//                                          any line of it was written. The authority's own lines (rests that were
+//                                          due) may still be written; they are published
 //                                          like any line and are not the asker's.
 //   {outcome: "ambiguous", from, wedged}   the asker can't treat it as either: a durable write threw (its bytes may be on
 //                                          disk; the file is wedged), or
@@ -245,5 +252,10 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace
 
 const FOLLOW_UP = Symbol("follow-up");
 const followUp = (o) => { o[FOLLOW_UP] = true; return o; };
+const COPIED_PREV = new WeakMap();
+const markCopiedPrev = (o, prev) => { if (prev !== undefined) COPIED_PREV.set(o, prev); return o; };
+const copiedPrevOf = (o) => COPIED_PREV.get(o);
+// ops built whole from what is already stored (a copy, a blueprint, an undo): each set keeps what its own value holds
+const stored = (ops) => { for (const o of ops) if (o.op === "set") COPIED_PREV.set(o, o.value); return ops; };
 export { cascadeOf };
-export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, ROOTS, VOLATILE, carryRoots, isRoot, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, versionOf, versionSeq };
+export { CHANGE, FOLLOW_UP, IMPORTED_ONLY, ROOTS, VOLATILE, carryRoots, copiedPrevOf, isRoot, bodyCommit, chainStep, clone, createOps, delOp, followUp, isE, lockedC, markCopiedPrev, nonce16, opCommit, opsQuiet, qr3, scratch, setOp, skelOp, skeleton, slug, stored, versionOf, versionSeq };

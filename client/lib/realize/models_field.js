@@ -25,6 +25,8 @@ export const meshKeyOf = (ent) => { const m = readMesh(ent?.mesh); return m ? `$
 /** Switched off (componentspec `disabled`), itself or anything it hangs under: not loaded, not drawn, no collider — present
  *  in the world as links, not downloaded, until re-enabled. Same rule as the engine's offChain. */
 export function offIn(stEntities, id) { for (let k = id, n = 0; k && n < 33; k = stEntities[k]?.parent?.to, n++) if (stEntities[k]?.disabled === true) return true; return false; }
+/** Hidden here or anywhere up its chain (componentspec hidden): drawn by no one, though it still collides. */
+export function hiddenIn(stEntities, id) { for (let k = id, n = 0; k && n < 33; k = stEntities[k]?.parent?.to, n++) if (stEntities[k]?.hidden === true) return true; return false; }
 
 /** Diff folded entities against the realized view.
  *  - in state but not realized → create; realized but gone from state → retire
@@ -88,4 +90,14 @@ export function mountsTouching(stEntities, touchedId, childrenOf = null) {
  *  @param {boolean} mounted  whether the scene object rides a carrier */
 export function collisionOwnedElsewhere(ent, mounted = false) {
   return !!mounted || !!ent?.structure || solidOff(ent, 'bodies');
+}
+
+/** Derived materialization UI state; error content is a fixed safe summary. */
+export function loadStatus(tracked, realized, inRange) {
+  const state = realized ? 'ready' : tracked.loading ? (tracked.phase ?? 'queued')
+    : !inRange ? 'deferred' : tracked.failedAt ? 'failed' : 'queued';
+  return { state, error: tracked.error ?? null,
+    retryAvailable: state === 'failed',
+    label: ({ready: 'Ready', queued: 'Queued', loading: 'Loading',
+      deferred: 'Loads when nearby', failed: 'Loading failed'})[state] };
 }

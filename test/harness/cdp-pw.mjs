@@ -72,52 +72,102 @@ const AIM = function (mode) {
   const h = document.elementFromPoint(x, y); return !!h && this.contains(h) ? { x, y } : false;
 };
 
-/** A browser-level CDP connection with flat sessions: send(method, params, sessionId), on(event, fn). */
-function cdpClient(ws) {
+/** A browser-level CDP connection with flat sessions: send(method, params, sessionId, timeoutMs?), listen(fn).
+ *  When `callMs > 0` (or per-call `timeoutMs > 0`), each call is bounded so a wedged page fails naming the method;
+ *  default `callMs = 0` applies no per-call timeout (probes manage their own deadlines). */
+function cdpClient(ws, callMs = 0) {
   let id = 0; const waiting = new Map(), listeners = new Set();
   ws.addEventListener('message', (ev) => {
     const m = JSON.parse(String(ev.data));
-    if (m.id !== undefined && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.error ? w.rej(new Error(`${w.method}: ${m.error.message}`)) : w.res(m.result); return; }
+    if (m.id !== undefined && waiting.has(m.id)) {
+      const w = waiting.get(m.id); waiting.delete(m.id); if (w.timer) clearTimeout(w.timer);
+      m.error ? w.rej(new Error(`${w.method}: ${m.error.message}`)) : w.res(m.result);
+      return;
+    }
     for (const f of listeners) f(m);
   });
-  ws.addEventListener('close', () => { for (const w of waiting.values()) w.rej(new Error(`${w.method}: browser connection closed`)); waiting.clear(); });
+  ws.addEventListener('close', () => { for (const w of waiting.values()) { if (w.timer) clearTimeout(w.timer); w.rej(new Error(`${w.method}: browser connection closed`)); } waiting.clear(); });
   return {
-    send(method, params = {}, sessionId) {
+    send(method, params = {}, sessionId, timeoutMs = callMs) {
+      if (ws.readyState >= 2) return Promise.reject(new Error(`${method}: browser connection closed`));
       const myId = ++id;
-      return new Promise((res, rej) => { waiting.set(myId, { res, rej, method }); ws.send(JSON.stringify({ id: myId, method, params, ...(sessionId ? { sessionId } : {}) })); });
+      return new Promise((res, rej) => {
+        const timer = timeoutMs > 0 && Number.isFinite(timeoutMs)
+          ? setTimeout(() => { if (waiting.delete(myId)) rej(new Error(`${method}: timed out`)); }, timeoutMs)
+          : null;
+        waiting.set(myId, { res, rej, method, timer });
+        try { ws.send(JSON.stringify({ id: myId, method, params, ...(sessionId ? { sessionId } : {}) })); }
+        catch (e) { waiting.delete(myId); if (timer) clearTimeout(timer); rej(e); }
+      });
     },
     listen(f) { listeners.add(f); return () => listeners.delete(f); },
   };
 }
 
-/** Launch one Chromium (`exe`, else findChrome). `page({ initScripts, permissions, viewport })` opens a page in a fresh browser context. */
-export async function launchCdp({ args = [], exe = findChrome() } = {}) {
-  if (!exe) throw new Error("no Chromium to launch: set CHROME, or install playwright's (bun node_modules/playwright/cli.js install chromium)");
+/** Launch a fresh Chromium (`exe`, else findChrome) driven over raw CDP. Every `page()` runs in its own BrowserContext
+ *  (`disposeOnDetach: true`), explicitly disposed on `pg.close()`, and `close()` tears down the browser and profile. */
+export async function connectBrowser({ args = [], exe = null, headed = false, logFiles = null, callMs = 0 } = {}) {
+  const bin = exe || findChrome();
+  if (!bin) throw new Error("no Chromium to launch: set CHROME, or install playwright's (bun node_modules/playwright/cli.js install chromium)");
   const port = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cdp-pw-'));
-  const child = spawn(exe, [...chromeArgs({ port, profile, extra: args }), 'about:blank'], { stdio: 'ignore', windowsHide: true });
+  const stdio = logFiles ? ['ignore', fs.openSync(logFiles.out, 'w'), fs.openSync(logFiles.err, 'w')] : 'ignore';
+  const child = spawn(bin, [...chromeArgs({ headed, port, profile, extra: args }), 'about:blank'], { stdio, windowsHide: true });
+  if (Array.isArray(stdio)) { fs.closeSync(stdio[1]); fs.closeSync(stdio[2]); }
   const unreap = reapAtExit(child, profile);
+  const killFresh = async () => {
+    await until('Chrome exits', () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 }).catch(() => {});
+    killChild(child);
+    try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: goes with the scratch dir */ }
+    unreap();   // last: a process that exits during the wait above is still reaped
+  };
+  let exitWhy = null;
   const info = await until('Chromium answers /json/version', async () => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      exitWhy = `browser exited ${child.exitCode ?? child.signalCode} before readiness`;
+      return true;
+    }
     try { return await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { return null; }
-  }, { ms: 60_000 });
-  const ws = new WebSocket(info.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { ws.addEventListener('open', () => res()); ws.addEventListener('error', () => rej(new Error("the browser's debugging socket didn't open"))); });
-  const C = cdpClient(ws);
+  }, { ms: 60_000 }).catch((e) => { exitWhy = e.message; return null; });
+  if (exitWhy || !info?.webSocketDebuggerUrl) {
+    let err = '';
+    if (logFiles?.err) try { err = fs.readFileSync(logFiles.err, 'utf8').trim().split('\n').filter((l) => !/^\s*(#\d+ 0x|r\d+:|[a-z]{2,3}: )/.test(l)).slice(0, 8).join(' | '); } catch {}
+    await killFresh();
+    throw new Error(`${exitWhy || `no browser debugging endpoint on :${port}`}${err ? ` (browser said: ${err.slice(0, 900)})` : ''}`);
+  }
+  let ws = null;
+  try {
+    ws = new WebSocket(info.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.addEventListener('open', () => res()); ws.addEventListener('error', () => rej(new Error("the browser's debugging socket didn't open"))); });
+  } catch (e) {
+    try { ws?.close(); } catch {}
+    await killFresh();
+    throw e;
+  }
+  const C = cdpClient(ws, callMs);
+  const cspViolations = [];
+  const disposeContext = async (browserContextId) => {
+    if (!browserContextId) return;
+    try { await C.send('Target.disposeBrowserContext', { browserContextId }); } catch { /* already disposed */ }
+  };
   let closed = false;
   const close = async () => {
     if (closed) return; closed = true;
     C.send('Browser.close').catch(() => { /* it closes the socket as it goes */ });
-    await until('Chrome exits', () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 }).catch(() => {});
-    killChild(child); try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: goes with the scratch dir */ }
-    unreap();   // last: a process that exits during the wait above is still reaped
+    await killFresh();
   };
   const page = async ({ initScripts = [], permissions = [], viewport = null, touch = false, mobile = false, deviceScaleFactor = 1, userAgent = null, ctxRoutes = [] } = {}) => {
     const { browserContextId } = await C.send('Target.createBrowserContext', { disposeOnDetach: true });
-    const { targetId } = await C.send('Target.createTarget', { url: 'about:blank', browserContextId });
-    const { sessionId } = await C.send('Target.attachToTarget', { targetId, flatten: true });
-    const pg = makePage(C, sessionId, { targetId, browserContextId, metrics: { mobile, deviceScaleFactor }, ctxRoutes });
-    await pg._init({ initScripts, permissions, viewport, touch, userAgent });
-    return pg;
+    try {
+      const { targetId } = await C.send('Target.createTarget', { url: 'about:blank', browserContextId });
+      const { sessionId } = await C.send('Target.attachToTarget', { targetId, flatten: true });
+      const pg = makePage(C, sessionId, { targetId, browserContextId, metrics: { mobile, deviceScaleFactor }, ctxRoutes, disposeContext, cspViolations });
+      await pg._init({ initScripts, permissions, viewport, touch, userAgent });
+      return pg;
+    } catch (e) {
+      await disposeContext(browserContextId);
+      throw e;
+    }
   };
   // playwright's context: init scripts collected, then applied to each page it opens
   const newContext = async ({ viewport = null, permissions = [], hasTouch = false, isMobile = false, deviceScaleFactor = 1, userAgent = null } = {}) => {
@@ -131,19 +181,20 @@ export async function launchCdp({ args = [], exe = findChrome() } = {}) {
       route: async (pattern, handler) => { routes.unshift({ pattern, test: urlMatcher(pattern), handler }); await sync(); },
       unroute: async (pattern, handler) => { for (let i = routes.length - 1; i >= 0; i--) if (routes[i].pattern === pattern && (!handler || routes[i].handler === handler)) routes.splice(i, 1); await sync(); },
       newPage: async () => { const p = await page({ viewport, permissions, touch: hasTouch, mobile: isMobile, deviceScaleFactor, userAgent, initScripts: inits, ctxRoutes: routes });
-        pages.add(p); const close = p.close; p.close = async () => { pages.delete(p); await close(); }; return p; },
+        pages.add(p); const pClose = p.close; p.close = async () => { pages.delete(p); await pClose(); }; return p; },
       close: async () => { for (const p of [...pages]) await p.close(); },
     };
   };
-  return { page, newContext, newPage: () => page(), close, port, pid: child.pid, profile };
+  return { page, newContext, newPage: () => page(), close, cspViolations, port, pid: child.pid ?? null, profile };
 }
+export const launchCdp = connectBrowser;
 
-function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [] }) {
+function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [], disposeContext = async () => {}, cspViolations = null }) {
   // `_sent` (tests only): the last 64 key events this page sent, as sent, whichever path built them (keyboard or cdp)
   const sentKeys = [];
-  const send = (m, p) => { if (m === 'Input.dispatchKeyEvent') { sentKeys.push(p); if (sentKeys.length > 64) sentKeys.shift(); } return C.send(m, p, S); };
+  const send = (m, p, timeoutMs) => { if (m === 'Input.dispatchKeyEvent') { sentKeys.push(p); if (sentKeys.length > 64) sentKeys.shift(); } return C.send(m, p, S, timeoutMs); };
   const handlers = { console: new Set(), pageerror: new Set(), dialog: new Set(), request: new Set(), requestfinished: new Set(), requestfailed: new Set(), framenavigated: new Set() };
-  const routes = [], reqs = new Map();
+  const routes = [], reqs = new Map(), pageCsp = [];
   let size = { width: 1280, height: 720 };
   C.listen((m) => {
     if (m.sessionId !== S) return;
@@ -155,6 +206,11 @@ function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [] })
       for (const f of handlers.console) f({ type: () => type, text: () => text, location: () => location });
     }
     else if (m.method === 'Runtime.exceptionThrown') { const d = p.exceptionDetails; const e = new Error(d?.exception?.description ?? d?.text ?? 'page error'); for (const f of handlers.pageerror) f(e); }
+    else if (m.method === 'Log.entryAdded' && /Content Security Policy/i.test(String(p?.entry?.text ?? ''))) {
+      const text = String(p.entry.text).slice(0, 300);
+      pageCsp.push(text);
+      if (cspViolations) cspViolations.push(text);
+    }
     else if (m.method === 'Page.javascriptDialogOpening') {
       const dialog = { message: () => p.message, type: () => p.type, accept: (t) => send('Page.handleJavaScriptDialog', { accept: true, ...(t !== undefined ? { promptText: t } : {}) }), dismiss: () => send('Page.handleJavaScriptDialog', { accept: false }) };
       if (handlers.dialog.size) for (const f of handlers.dialog) f(dialog); else void dialog.dismiss();
@@ -164,10 +220,11 @@ function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [] })
     else if (m.method === 'Network.loadingFinished') { const r = reqs.get(p.requestId) ?? { url: () => '', resourceType: () => 'other', failure: () => null }; reqs.delete(p.requestId); for (const f of handlers.requestfinished) f(r); }
     else if (m.method === 'Network.loadingFailed') { const r = reqs.get(p.requestId) ?? { url: () => '', resourceType: () => 'other', failure: () => null }; reqs.delete(p.requestId); r.failure = () => ({ errorText: p.errorText }); for (const f of handlers.requestfailed) f(r); }
     else if (m.method === 'Page.frameNavigated' && !p.frame.parentId) { for (const f of handlers.framenavigated) f({ url: () => p.frame.url }); }
-    else if (m.method === 'Fetch.requestPaused') {
+    else if (m.method === 'Fetch.requestPaused' && (routes.length || ctxRoutes.length)) {
       const url = p.request.url, done = { v: false };
       const route = {
-        request: () => ({ url: () => url, method: () => p.request.method }),
+        // headers() as playwright's: lower-cased names (library-badge-probe reads the rebuild's Authorization off it)
+        request: () => ({ url: () => url, method: () => p.request.method, headers: () => Object.fromEntries(Object.entries(p.request.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])) }),
         fulfill: ({ status = 200, body = '', contentType = 'text/plain', headers = {} } = {}) => { done.v = true; const b = Buffer.isBuffer(body) ? body : Buffer.from(body); return send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: [{ name: 'content-type', value: contentType }, ...Object.entries(headers).map(([name, value]) => ({ name, value: String(value) }))], body: b.toString('base64') }); },
         continue: () => { done.v = true; return send('Fetch.continueRequest', { requestId: p.requestId }); },
         abort: () => { done.v = true; return send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' }); },
@@ -179,17 +236,17 @@ function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [] })
   });
   // as playwright does: an evaluation cut off by a navigation (the client reloading itself) runs again in the new document
   const LOST = /Inspected target navigated or closed|Execution context was destroyed|Cannot find context/;
-  const evaluateOnce = async (fn, arg, byValue = true) => {
+  const evaluateOnce = async (fn, arg, byValue = true, timeoutMs) => {
     const params = { expression: fnSource(fn, arg), userGesture: true };
     // by value, the promise is held while it settles (chrome.ts evaluateHeld); a handle keeps the plain call
-    const r = byValue ? await evaluateHeld(send, params) : await send('Runtime.evaluate', { ...params, awaitPromise: true, returnByValue: false });
+    const r = byValue ? await evaluateHeld(send, params, timeoutMs) : await send('Runtime.evaluate', { ...params, awaitPromise: true, returnByValue: false }, timeoutMs);
     if (r.exceptionDetails) throw new Error(`evaluate: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
     return byValue ? valueOf(r.result) : r.result;
   };
-  const evaluate = async (fn, arg, byValue = true) => {
+  const evaluate = async (fn, arg, byValue = true, timeoutMs) => {
     let out, err = null, lost = null;
     const done = await tryUntil('an evaluation outlives a navigation', async () => {
-      try { out = await evaluateOnce(fn, arg, byValue); return true; } catch (e) { if (LOST.test(String(e?.message))) { lost = e; return false; } err = e; return true; }
+      try { out = await evaluateOnce(fn, arg, byValue, timeoutMs); return true; } catch (e) { if (LOST.test(String(e?.message))) { lost = e; return false; } err = e; return true; }
     }, { ms: 30_000, step: 100 });
     if (err) throw err;
     if (!done) throw lost;
@@ -249,7 +306,7 @@ function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [] })
   const touchscreen = { tap: async (x, y) => { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); } };
   const pg = {
     _init: async ({ initScripts, permissions, viewport, touch, userAgent }) => {
-      await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable');
+      await Promise.all([send('Runtime.enable'), send('Page.enable'), send('Log.enable'), send('Network.enable')]);
       if (userAgent) await send('Emulation.setUserAgentOverride', { userAgent });   // navigator.userAgent and the request header
       if (permissions.length) await C.send('Browser.grantPermissions', { permissions: permissions.map((p) => p === 'microphone' ? 'audioCapture' : p), browserContextId });
       await pg.setViewportSize(viewport ?? size);
@@ -322,13 +379,15 @@ function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [] })
     viewportSize: () => size,
     screenshot: async ({ path: out, fullPage = false, clip } = {}) => { const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: fullPage, ...(clip ? { clip: { scale: 1, ...clip } } : {}) }); const b = Buffer.from(data, 'base64'); if (out) fs.writeFileSync(out, b); return b; },
     mouse, keyboard, touchscreen,
-    cdp: send, _sent: sentKeys,
+    cdp: send, _sent: sentKeys, cspViolations: pageCsp,
+    _listen: (fn) => C.listen((m) => { if (m.sessionId === S) fn(m); }),
+    _browserSend: (m, p, timeoutMs) => C.send(m, p, undefined, timeoutMs),
     // the page's own session: send, and playwright's on/once for its events (a probe written for a CDPSession listens)
     context: () => ({ newCDPSession: async () => {
       const listen = (ev, fn, one) => { const off = C.listen((m) => { if (m.sessionId === S && m.method === ev) { if (one) off(); fn(m.params); } }); return off; };
       return { send, on: (ev, fn) => { listen(ev, fn, false); }, once: (ev, fn) => { listen(ev, fn, true); } }; } }),
     bringToFront: () => send('Page.bringToFront'),
-    close: async () => { try { await C.send('Target.closeTarget', { targetId }); } catch { /* gone */ } },
+    close: async () => { try { await C.send('Target.closeTarget', { targetId }); } catch { /* gone */ } await disposeContext(browserContextId); },
   };
   C.listen((m) => { if (m.sessionId === S && m.method === 'Page.frameNavigated' && !m.params.frame.parentId) pg._url = m.params.frame.url; });
   pg._url = 'about:blank';

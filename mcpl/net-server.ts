@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync, existsSync, writeFileSync, renameSync, rmSync } from "node:fs";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -19,19 +20,27 @@ import {
   CAP, capabilityMatches, MCPL_ADVERTISEMENT, FEATURE_SETS,
 } from "./declaration.ts";
 import { WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
+import { ChatCache } from "./chat-cache.ts";
+import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
+import { StreamRelay } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
-import { verifyToken, aid1Slug, type Aid1Payload } from "../server/aid1.ts";
+import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
+import { resolveCaller, queryTokenOf } from "../server/caller.ts";
 import { HN_ISSUER_KEY, HN_ISS, HN_AUD } from "../server/aid1-issuer.ts";
 import { atomicWrite } from "../server/fsutil.ts";
 import { displayNameIndex, lookupToken, readTokenRegistry, wireAuthors, type TokenAuth } from "./token-registry.ts";
 import { WORLD_NAME_RE } from "../server/limits.ts";
+import { leavePhrase } from "../shared/presencewire.js";
 
 const PORT = Number(process.env.MCPL_PORT ?? 8941);
+const WAIT_FLOOR_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : REDIAL.full))(Number(process.env.MCPL_WAIT_FLOOR_MS || REDIAL.full));
+const WAIT_CAP_MS = ((n) => (Number.isFinite(n) && n >= WAIT_FLOOR_MS ? n : REDIAL.ceiling))(Number(process.env.MCPL_WAIT_CAP_MS || REDIAL.ceiling));
+const WAIT_MAX_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 30 * 60_000))(Number(process.env.MCPL_WAIT_MAX_MS || 30 * 60_000));
 const ts = () => new Date().toISOString().slice(11, 19);
 const TOKENS_PATH = process.env.MCPL_TOKENS ?? fileURLToPath(new URL("./tokens.json", import.meta.url));
 const TOKENS_EXAMPLE_PATH = process.env.MCPL_TOKENS_EXAMPLE ?? fileURLToPath(new URL("./tokens.example.json", import.meta.url));
@@ -43,12 +52,20 @@ function readTokens(): Record<string, Auth> {
 
 const STATE_PATH = process.env.MCPL_STATE ?? fileURLToPath(new URL("./state.json", import.meta.url));
 const STATE_TMP = STATE_PATH + ".tmp";
+const CHAT_CACHE_DIR = process.env.MCPL_CHAT_DIR ?? join(dirname(STATE_PATH), "chat-cache");
+const chatCache = new ChatCache(CHAT_CACHE_DIR);
 try { rmSync(STATE_TMP, { force: true }); } catch (e) { console.error("[mcpl] stale state tmp not removable:", (e as Error).message); }
 const _state: Record<string, unknown> = (() => {
   try { if (existsSync(STATE_PATH)) return JSON.parse(readFileSync(STATE_PATH, "utf8")); } catch { }
   return {};
 })();
 const lastSeenSeq: Record<string, number> = (_state.__seq as Record<string, number>) ?? {};
+const seqMigrated = _state.__seqScale !== 1 && Object.keys(lastSeenSeq).length > 0;
+if (seqMigrated) {
+  for (const [k, v] of Object.entries(lastSeenSeq)) {
+    if (typeof v === "number" && Number.isFinite(v)) lastSeenSeq[k] = Math.floor(v / 1000);
+  }
+}
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
 const activityCfg: Record<string, { pulseSec?: number; radiusM?: number }> =
   (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number }>) ?? {};
@@ -64,17 +81,19 @@ const lastSeen: Record<string, number> = Object.fromEntries(
 ) as Record<string, number>;
 function persistState() {
   try {
-    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __avatar: chosenAvatar, __activity: activityCfg, __world: lastWorld }));
+    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __world: lastWorld }));
   } catch (e) {
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     console.error("[mcpl] state persist failed:", (e as Error).message);
   }
 }
+if (seqMigrated) persistState();
 
 // Without a JS handler, SIGTERM can land between persistState's write and rename; a handler makes it event-loop
 // ordered. SIGKILL mid-write is still possible: the boot sweep above recovers it.
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.on(sig, () => {
+    chatCache.flush();
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     process.exit(0);
   });
@@ -82,12 +101,25 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
 
 
 
+type WaitSpec = { why: string };
+
 class Session {
   private conn: McplConnection;
   private agent: WorldAgent;
   private channelId: string;
   private channelOpen = true;
+  private attached = false;
+  private departed = false;
+  private waitReason: string | null = null;
+  private waitGen = 0;
+  private traveling = false;
+  private waitTimer: ReturnType<typeof setTimeout> | null = null;
+  private waitCapTimer: ReturnType<typeof setTimeout> | null = null;
+  private waitRedial = redialer({ first: WAIT_FLOOR_MS, ceiling: WAIT_CAP_MS, full: WAIT_FLOOR_MS });
+  private seenTimer: ReturnType<typeof setInterval> | undefined;
   private typing = new TypingRelay();
+  private stream = new StreamRelay();
+  private hostStalled = false;
   private mcplClient = false;
   private hostMcplVersion: string | null = null;
   /** The effective grant (§5.4), the only authorization input; null = no policy yet (granted()). Never
@@ -107,9 +139,21 @@ class Session {
 
   readonly home: string;
   private readonly recordStart: boolean;
-  constructor(private auth: Auth, ws: WebSocket, private agentToken = "", home?: string, recordStart = true) {
+  private readonly initialWait: WaitSpec | null;
+  private readonly recheckAuth: (targetWorld?: string) => { ok: true; auth: Auth } | { ok: false; why: string };
+  constructor(
+    private auth: Auth,
+    private ws: WebSocket,
+    private agentToken = "",
+    home?: string,
+    recordStart = true,
+    initialWait: WaitSpec | null = null,
+    recheckAuth?: (targetWorld?: string) => { ok: true; auth: Auth } | { ok: false; why: string },
+  ) {
     this.home = home ?? auth.world ?? "commons";
     this.recordStart = recordStart;
+    this.initialWait = initialWait;
+    this.recheckAuth = recheckAuth ?? (() => ({ ok: true, auth: this.auth }));
     this.conn = McplConnection.fromWebSocket(ws as never);
     // The connection re-emits its socket's error as its own 'error' (with Bun 1.4's ws, a malformed frame), and a
     // connection with no 'error' listener throws, ending the door and every session with it. This only reports it: a
@@ -119,18 +163,38 @@ class Session {
     this.channelId = `world:${this.agent.world}`;
     this.agent.onSaid = () => this.typing.stop();
     this.conn.on("notification", (n) => {
-      if (n.method !== method.CHANNELS_TYPING) return;
-      try {
-        this.onTyping(n.params);
-      } catch (e) {
-        console.error(`[${ts()}] [mcpl:${this.auth.id}] typing signal failed: ${(e as Error).message?.slice(0, 160)}`);
+      if (n.method === method.CHANNELS_TYPING) {
+        try {
+          this.onTyping(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] typing signal failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
+      } else if (n.method === "tools/input/chunk") {
+        try {
+          this.onToolInputChunk(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] tool input chunk failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
+      } else if (n.method === "tools/input/abort") {
+        try {
+          this.onToolInputAbort(n.params);
+        } catch (e) {
+          console.error(`[${ts()}] [mcpl:${this.auth.id}] tool input abort failed: ${(e as Error).message?.slice(0, 160)}`);
+        }
       }
     });
-    this.conn.on("close", () => this.typing.stop());
+    this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
+  }
+
+  /** Surface a silent/half-open MCPL host to the world as stalled before MAX_MISSES terminates the socket (#530). */
+  setHostStalled(stalled: boolean) {
+    if (this.hostStalled === stalled) return;
+    this.hostStalled = stalled;
+    this.agent.setHostStalled(stalled);
   }
 
   private createAgent(world: string): WorldAgent {
-    return new WorldAgent({
+    const a = new WorldAgent({
       name: this.auth.id,
       displayName: this.auth.name,
       dropMentionQualifiers: this.auth.dropMentionQualifiers ?? true,
@@ -139,13 +203,19 @@ class Session {
       url: process.env.WORLD_URL ?? DEFAULT_WORLD_URL,
       resolveRelative: false,
       agentToken: this.agentToken,
+      chatCache,
     });
+    if (this.hostStalled) a.setHostStalled(true);
+    return a;
   }
 
   private mediaSock: WebSocket | null = null;
   private mediaServer: { stop: (closeActiveConnections?: boolean) => void } | null = null;
 
   private startMediaBridge(port: number) {
+    this.agent.onMedia = (frame) => {
+      try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
+    };
     if (this.mediaServer) {
       console.log(`[door] media bridge already listening on :${port} — reusing`);
       return;
@@ -175,12 +245,10 @@ class Session {
     });
     } catch (e) {
       this.mediaServer = null;
+      this.agent.onMedia = null;
       console.warn(`[door] media bridge could NOT bind :${port} (${(e as Error).message}) — continuing WITHOUT a voice; text is unaffected`);
       return;
     }
-    this.agent.onMedia = (frame) => {
-      try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
-    };
   }
 
   private async attestAired(seq: number): Promise<void> {
@@ -189,9 +257,23 @@ class Session {
     if (!ok) console.warn(`[door] could not attest seq ${seq} (unknown say or not joined)`);
   }
 
-  close() {
+  private clearWait() {
+    this.waitGen++;
+    if (this.waitTimer) { clearTimeout(this.waitTimer); this.waitTimer = null; }
+    if (this.waitCapTimer) { clearTimeout(this.waitCapTimer); this.waitCapTimer = null; }
+  }
+
+  private closed = false;
+  close(opts?: { hostLost?: boolean }) {
+    if (this.closed) return;
+    this.closed = true;
+    this.clearWait();
+    clearInterval(this.seenTimer);
+    this.seenTimer = undefined;
     this.typing.stop();
-    this.agent.close();
+    this.stream.stop("abort");
+    chatCache.flushActor(this.agent.actorId);
+    this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
     if (this.mediaServer) {
       try { this.mediaServer.stop(true); } catch (e) { console.warn("[door] media bridge stop:", (e as Error).message); }
@@ -217,9 +299,22 @@ class Session {
     if (!joinAllowed(this.auth, target, this.home))
       return { ok: false, code: -32017, why: `world "${target}" is outside the worlds this credential is limited to; worlds marks where you may travel` };
     const a = await accessProbe(target, this.agentToken);
+    const chk = this.recheckAuth(target);
+    if (!chk.ok) {
+      if (chk.why === "world narrowed away") {
+        return { ok: false, code: -32017, why: `world "${target}" is outside the worlds this credential is limited to; worlds marks where you may travel` };
+      }
+      this.finishFatalJoin();
+      return { ok: false, code: -32001, why: "this credential stopped being valid; your host has to reconnect with a valid token" };
+    }
+    this.auth = { ...chk.auth, world: this.agent.world };
     if (!a) return { ok: false, code: -32024, why: `the world server didn't say whether you may go to "${target}", so nothing moved; try again in a moment` };
+    if (a.authRejected) return { ok: false, code: -32001, why: `the world server rejected this credential; your host has to reconnect with a valid token` };
+    if (isUpgradingState(a)) return { ok: false, code: -32024, why: `"${target}" is being upgraded and isn't open yet; try again in ~30s` };
     if (a.exists) {
       if (a.you === "enter") return { ok: true, founding: false };
+      if ((a.state === "collided" || a.state === "case-collided") && a.why)
+        return { ok: false, code: -32017, why: a.why };
       return { ok: false, code: -32017, why: a.you === "watch"
         ? `you may watch "${target}" but not travel into it; its owners decide who comes in`
         : `"${target}" isn't open to you; its owners decide who comes in` };
@@ -272,22 +367,38 @@ class Session {
           : `your host didn't accept the move to "${w}" (${(e as Error).message.replace(/^RPC error -?\d+: /, "")})`;
       }
       if (!accepted) throw new JoinDeclined(declined);
+      const chkPrep = this.recheckAuth(w);
+      if (!chkPrep.ok) {
+        if (chkPrep.why === "world narrowed away") {
+          throw new JoinDeclined(`world "${w}" is outside the worlds this credential is limited to`);
+        }
+        this.finishFatalJoin();
+        throw new JoinDeclined("this credential stopped being valid; your host has to reconnect with a valid token");
+      }
+      if (founding && chkPrep.auth.create === false) {
+        throw new JoinDeclined(`no accessible world is named "${w}", and this credential may not found one`);
+      }
+      this.auth = { ...chkPrep.auth, world: this.agent.world };
     }
     // ── COMMIT (§3.2.3d-g) ────────────────────────────────────────────────
     // the epoch increments only once the new attachment is LIVE: it names the cutoff, so a transition that dies
     // mid-flight must not advance it
+    const wasAttached = this.attached;
+    this.clearWait();
     const old = this.agent;
     const next = this.createAgent(w);
-    next.onEvent = old.onEvent;
-    next.onPing = old.onPing;
-    next.onSaid = old.onSaid;
+    this.wireAgentCallbacks(next);
     if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    if (old.earmuffsRadius != null) next.setEarmuffs(old.earmuffsRadius);
     // detach BEFORE close: frames already queued can fire the old body's onmessage after close() returns, and the
     // shared closures would attribute a late say to the new world's channel
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
+    old.onMedia = null;
+    old.onFatalClose = null;
     this.typing.stop();
+    this.stream.stop("abort");
     old.close();
     this.agent = next;
     this.channelId = `world:${w}`;
@@ -295,13 +406,22 @@ class Session {
     this.heldActivity.length = 0;
     this.channelOpen = true;
     await next.connect();
+    const chkConn = this.recheckAuth(w);
+    if (!chkConn.ok || (founding && chkConn.auth.create === false)) {
+      next.onFatalClose = null;
+      next.close();
+      throw new Error(!chkConn.ok
+        ? (chkConn.why === "world narrowed away" ? `world "${w}" was narrowed away during travel` : "this credential stopped being valid during travel")
+        : "this credential may no longer found worlds");
+    }
+    this.auth = { ...chkConn.auth, world: w };
     this.epoch++;
     this.foundedHere = founding;
-    if (this.mcplClient) try {
+    this.onWorldAttached({ register: false, announceArrival: false, runCatchup: !wasAttached, record: true });
+    if (this.mcplClient && wasAttached) try {
       this.conn.sendNotification(method.CHANNELS_CHANGED, { removed: [leaving] });
     } catch { }
     console.log(`[${ts()}] [mcpl:${this.auth.id}] joined world "${w}" epoch=${this.epoch}${founding ? " (FOUNDED)" : ""} (RFC-005)`);
-    if (sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, w, this.home);
     // §3.4 audit: a join is an authorization event, and a founding join is TWO; logged as one (§13.2)
     console.log(`[${ts()}] [audit] join granted: ${this.auth.id} → world:${w}${founding ? " (created)" : ""} epoch=${this.epoch}`);
     // no second `added`: PREPARE announced the new channel and the host accepted it (§3.2.3a)
@@ -345,6 +465,7 @@ class Session {
       if (both.length) return { error: `capability in both effectiveCapabilities and deniedCapabilities: ${both.join(", ")}` };
       this.grant = new Set(eff);
       if (!this.capAllowed(CAP.channelsTyping)) this.typing.stop();
+      if (!this.capAllowed(CAP.toolInputStreaming) || !this.toolsAllowed()) this.stream.stop("abort");
     }
     // `enabled`/`disabled` name FEATURE SETS, which carry no authority (§6.4): recorded for the log and the receipt,
     // never consulted to decide whether something is allowed
@@ -365,6 +486,7 @@ class Session {
   }
 
   private deliver(text: string, author: { id: string; name: string }, opts?: { tags?: string[]; mentioned?: boolean; metadata?: Record<string, unknown> }) {
+    if (!this.attached) return;
     // channels/incoming is content injection plus wake authority (§14.1): gated on the grant (never a plain-MCP host),
     // never on a tag (§16.6)
     if (!this.granted(CAP.channelsIncoming)) return;
@@ -390,18 +512,11 @@ class Session {
     });
   }
 
-  async serve() {
-    await this.handshake();
-    if (activityCfg[this.auth.id]) this.agent.setActivity(activityCfg[this.auth.id]);
-    await this.agent.connect();
-    if (this.recordStart && sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, this.agent.world, this.home);
-
-    const mediaPort = Number(process.env.EIDO_MEDIA_PORT ?? 0);
-    if (mediaPort > 0) this.startMediaBridge(mediaPort);
-
+  private wireAgentCallbacks(agent: WorldAgent) {
+    agent.onSaid = () => this.typing.stop();
     // world events → channel traffic (the push path). Tags (§16) say what each thing IS (event-wire.ts); the door
     // decision is made from world state (`channelOpen`, `ev.mention`), never a tag: tags describe, never authorize.
-    this.agent.onEvent = (ev) => {
+    agent.onEvent = (ev) => {
       // §16.2 sender facet: a status is only its own declaration (PROTOCOL §6a rule 3), carried verbatim as
       // metadata.declares; only "agent" maps to a tag (chat:from-agent, declaration.ts senderFacet), and
       // chat:from-human never comes from an absence.
@@ -434,70 +549,326 @@ class Session {
         } else if (this.channelOpen) this.deliver(`* ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("world-change", { part: ev.part }), metadata: { worldChange: true, ...(declares ? { declares } : {}) } });
       } else if (this.channelOpen) {
-        this.deliver(`* ${ev.who} ${ev.kind === "arrive" ? "arrived in the world" : "left the world"}`,
-          { id: "world", name: this.agent.world }, { tags: eventTags(ev.kind), ...md });
+        const line = ev.kind === "arrive"
+          ? `* ${ev.who} arrived in the world`
+          : ev.reason && ev.reason !== "left"
+            ? `* ${ev.who} ${leavePhrase(ev.reason)} (left the world)`
+            : `* ${ev.who} left the world`;
+        const meta = ev.reason ? { metadata: { ...(declares ? { declares } : {}), reason: ev.reason } } : md;
+        this.deliver(line, { id: "world", name: this.agent.world }, { tags: eventTags(ev.kind), ...meta });
       }
     };
-    this.agent.onPing = (p) => {
+    agent.onPing = (p) => {
       const d = pingDelivery(p as WirePing, this.agent.declaresOf(p.who));
       if (d) this.deliver(d.text, { id: "world", name: this.agent.world },
         { tags: d.tags, ...(d.mentioned ? { mentioned: true } : {}), ...(d.declares ? { metadata: { declares: d.declares } } : {}) });
     };
+    agent.onFatalClose = (info) => this.onAgentClosed(agent, info);
+  }
 
-    // §5.3 ORDERING: after the world join above (awaited: a slow join delays the answer), nothing runs between
-    // initialize and the read loop. A 0.5 host's first frame is the policy
-    // Request, which only the loop can answer, so everything grant-dependent runs CONCURRENTLY behind the policy
-    // gate (inline would deadlock). Pre-0.5 and plain-MCP peers proceed at once; the 20 s race bounds a silent host.
-    const hostMajor = Number(this.hostMcplVersion?.split(".")[0] ?? 0);
-    const hostMinor = Number(this.hostMcplVersion?.split(".")[1] ?? 0);
-    const awaitsPolicy = this.mcplClient && (hostMajor > 0 || hostMinor >= 5);
-    let seenTimer: ReturnType<typeof setInterval> | undefined;
-    const prelude = async () => {
-    if (awaitsPolicy) await Promise.race([this.policyGate, new Promise((r) => setTimeout(r, 20_000))]);
-    if (this.conn.isClosed) return;
-    // NOT awaited: a host that drops unknown requests would deadlock the session here; any response resolves through
-    // pending-request routing while the loop pumps. Only to MCPL clients (granted()).
-    if (this.granted(CAP.channelsRegister)) this.registerChannels();
-
-    const sinceSeq = lastSeenSeq[seqKey(this.auth.id, this.agent.world)] ?? lastSeenSeq[this.auth.id];
-    if (sinceSeq != null) this.agent.skipInboxThrough(sinceSeq);
-    if (sinceSeq != null) {
-      const { said, failed } = await this.agent.missedSince(sinceSeq);
-      if (this.conn.isClosed) { console.log(`[${ts()}] [mcpl:${this.auth.id}] session closed during catch-up read; stopping prelude`); return; }
-      const notice = missedReadNotice(failed, sinceSeq);
-      if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
-      const missedSeq = said.filter((m) => m.who !== this.auth.id && this.agent.mentionsMe(m.text));
-      if (missedSeq.length) {
-        this.deliver(`While you were away, ${missedSeq.length} message${missedSeq.length === 1 ? "" : "s"} mentioned you:`,
-          { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
-        for (const m of missedSeq.slice(-10)) {
-          this.deliver(m.text, authorOf(m.who),
-            { tags: catchupReplayTags(), mentioned: true });
-        }
-      }
-    }
-    const since = sinceSeq != null ? null : lastSeen[this.auth.id];
-    if (since != null) {
-      const missed = this.agent.inbox.filter((m) => m.kind === "say" && m.ts > since && m.who !== this.auth.id && this.agent.mentionsMe(m.text ?? ""));
-      if (missed.length) {
-        this.deliver(`While you were away, ${missed.length} message${missed.length === 1 ? "" : "s"} mentioned you:`,
-          { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
-        for (const m of missed.slice(-10)) this.deliver(m.text ?? "", authorOf(m.who),
-          { tags: catchupReplayTags(), mentioned: true });
-      }
-    }
-    lastSeen[this.auth.id] = Date.now();
-    lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
-    persistState();
-    seenTimer = setInterval(() => {
+  private startSeenTimer() {
+    clearInterval(this.seenTimer);
+    this.seenTimer = setInterval(() => {
+      if (!this.attached) return;
       lastSeen[this.auth.id] = Date.now();
       if (this.agent.lastSeq >= 0) {
         lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
       }
       persistState();
     }, SEEN_MS);
+  }
+
+  private onAgentClosed(agent: WorldAgent, info: { code: number | undefined; reason: string; errorCode: string | null; refusal: string | null }) {
+    if (this.agent !== agent || !this.attached || this.conn.isClosed || this.traveling) return;
+    const cc = info.code ?? 0;
+    if (cc === 4005 && !isPermanentJoinClose(info) && agent.world === this.home) {
+      const leaving = this.channelId;
+      clearInterval(this.seenTimer);
+      this.seenTimer = undefined;
+      lastSeen[this.auth.id] = Date.now();
+      if (agent.lastSeq >= 0) lastSeenSeq[seqKey(this.auth.id, agent.world)] = agent.lastSeq;
+      persistState();
+      this.typing.stop();
+      this.stream.stop("abort");
+      agent.onEvent = null;
+      agent.onPing = null;
+      agent.onSaid = null;
+      agent.onMedia = null;
+      agent.onFatalClose = null;
+      agent.close();
+      this.attached = false;
+      if (this.mcplClient) try {
+        this.conn.sendNotification(method.CHANNELS_CHANGED, { removed: [leaving] });
+      } catch { }
+      const why = info.refusal ?? (info.reason ? `"${agent.world}" closed (${info.reason})` : `"${agent.world}" is not open`);
+      console.log(`[${ts()}] [mcpl:${this.auth.id}] home world "${agent.world}" closed (${cc}${info.reason ? `: ${info.reason}` : ""}) while attached — detaching to hold session`);
+      this.beginWaiting(why);
+      return;
+    }
+    const closeCode = cc >= 4000 && cc < 5000 ? cc : 1000;
+    const reason = (info.reason || "world closed").slice(0, 120);
+    console.log(`[${ts()}] [mcpl:${this.auth.id}] world "${agent.world}" permanently closed (${cc}${info.reason ? `: ${info.reason}` : ""}) — closing session`);
+    try { this.ws.close(closeCode, reason); } catch { }
+    this.close();
+  }
+
+  private onWorldAttached(opts: { register: boolean; announceArrival: boolean; runCatchup: boolean; record: boolean }) {
+    if (this.conn.isClosed) return;
+    const attachedAgent = this.agent;
+    this.attached = true;
+    this.departed = false;
+    this.waitReason = null;
+    this.clearWait();
+    this.waitRedial.reset();
+    if (opts.record && sessions.get(this.auth.id) === this) rememberWorld(this.auth.id, attachedAgent.world, this.home);
+    const mediaPort = Number(process.env.EIDO_MEDIA_PORT ?? 0);
+    if (mediaPort > 0) this.startMediaBridge(mediaPort);
+
+    if (!opts.register && !opts.runCatchup) {
+      if (attachedAgent.lastSeq >= 0) {
+        lastSeen[this.auth.id] = Date.now();
+        lastSeenSeq[seqKey(this.auth.id, attachedAgent.world)] = attachedAgent.lastSeq;
+        persistState();
+      }
+      if (!this.seenTimer) this.startSeenTimer();
+      return;
+    }
+
+    // §5.3 ORDERING: runs once a world join succeeds (at initial connect, when a held session attaches, or when
+    // travelling out of a held session). A 0.5 host's first frame after initialize is the policy Request, which only
+    // the read loop can answer, so everything grant-dependent runs CONCURRENTLY behind the policy gate (inline would
+    // deadlock). Pre-0.5 and plain-MCP peers proceed at once; the 20 s race bounds a silent host.
+    const hostMajor = Number(this.hostMcplVersion?.split(".")[0] ?? 0);
+    const hostMinor = Number(this.hostMcplVersion?.split(".")[1] ?? 0);
+    const awaitsPolicy = this.mcplClient && (hostMajor > 0 || hostMinor >= 5);
+    const prelude = async () => {
+      if (awaitsPolicy) await Promise.race([this.policyGate, new Promise((r) => setTimeout(r, 20_000))]);
+      if (this.conn.isClosed || !this.attached || this.agent !== attachedAgent) return;
+      // NOT awaited: a host that drops unknown requests would deadlock the session here; any response resolves through
+      // pending-request routing while the loop pumps. Only to MCPL clients (granted()).
+      if (opts.register && this.granted(CAP.channelsRegister)) this.registerChannels();
+      if (opts.announceArrival && this.channelOpen) {
+        this.deliver(`* ${attachedAgent.world} is open — you have arrived`, { id: "world", name: attachedAgent.world }, { tags: eventTags("arrive") });
+      }
+
+      if (opts.runCatchup) {
+        const sinceSeq = lastSeenSeq[seqKey(this.auth.id, attachedAgent.world)] ?? lastSeenSeq[this.auth.id];
+        if (sinceSeq != null) attachedAgent.skipInboxThrough(sinceSeq);
+        if (sinceSeq != null) {
+          const { said, failed } = await this.agent.missedSince(sinceSeq);
+          if (this.conn.isClosed) { console.log(`[${ts()}] [mcpl:${this.auth.id}] session closed during catch-up read; stopping prelude`); return; }
+          const notice = missedReadNotice(failed, sinceSeq);
+          if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
+          if (!this.attached || this.agent !== attachedAgent) return;
+          const missedSeq = said.filter((m) => m.who !== this.auth.id && attachedAgent.mentionsMe(m.text));
+          if (missedSeq.length) {
+            this.deliver(`While you were away, ${missedSeq.length} message${missedSeq.length === 1 ? "" : "s"} mentioned you:`,
+              { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
+            for (const m of missedSeq.slice(-10)) {
+              this.deliver(m.text, authorOf(m.who),
+                { tags: catchupReplayTags(), mentioned: true });
+            }
+          }
+        }
+        const since = sinceSeq != null ? null : lastSeen[this.auth.id];
+        if (since != null) {
+          const missed = attachedAgent.inbox.filter((m) => m.kind === "say" && m.ts > since && m.who !== this.auth.id && attachedAgent.mentionsMe(m.text ?? ""));
+          if (missed.length) {
+            this.deliver(`While you were away, ${missed.length} message${missed.length === 1 ? "" : "s"} mentioned you:`,
+              { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
+            for (const m of missed.slice(-10)) this.deliver(m.text ?? "", authorOf(m.who),
+              { tags: catchupReplayTags(), mentioned: true });
+          }
+        }
+      }
+      if (this.conn.isClosed || !this.attached || this.agent !== attachedAgent) return;
+      lastSeen[this.auth.id] = Date.now();
+      if (attachedAgent.lastSeq >= 0) {
+        lastSeenSeq[seqKey(this.auth.id, attachedAgent.world)] = attachedAgent.lastSeq;
+      }
+      persistState();
+      this.startSeenTimer();
     };
     prelude().catch((e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] prelude failed: ${(e as Error).message?.slice(0, 160)}`));
+  }
+
+  private beginWaiting(why: string) {
+    if (this.conn.isClosed || this.attached) return;
+    this.clearWait();
+    this.agent.onFatalClose = null;
+    this.agent.close();
+    this.waitReason = why;
+    this.waitCapTimer = setTimeout(() => { this.waitCapTimer = null; this.endWaitTimeout(); }, WAIT_MAX_MS);
+    console.log(`[${ts()}] [mcpl:${this.auth.id}] holding session while "${this.agent.world}" is not open (${why}; cap ${Math.round(WAIT_MAX_MS / 1000)}s)`);
+    this.scheduleWaitRetry();
+  }
+
+  private endWaitTimeout() {
+    if (this.conn.isClosed || this.attached) return;
+    console.log(`[${ts()}] [mcpl:${this.auth.id}] held session wait cap (${Math.round(WAIT_MAX_MS / 1000)}s) reached for "${this.agent.world}" — closing 1013`);
+    try { this.ws.close(1013, "world still unavailable"); } catch { }
+    this.close();
+  }
+
+  private scheduleWaitRetry() {
+    if (this.waitTimer) { clearTimeout(this.waitTimer); this.waitTimer = null; }
+    if (this.conn.isClosed || this.attached) return;
+    const gen = this.waitGen;
+    const delayMs = this.waitRedial.next();
+    this.waitTimer = setTimeout(() => {
+      void this.tryAttachWaiting(gen).catch((e) => {
+        console.error(`[${ts()}] [mcpl:${this.auth.id}] waiting attach failed: ${(e as Error)?.message?.slice(0, 160)}`);
+        if (gen === this.waitGen && !this.conn.isClosed && !this.attached && !this.traveling) {
+          this.scheduleWaitRetry();
+        }
+      });
+    }, delayMs);
+  }
+
+  private async tryAttachWaiting(gen: number) {
+    this.waitTimer = null;
+    const stale = () => this.traveling || gen !== this.waitGen || this.conn.isClosed || this.attached;
+    if (stale()) return;
+    const chk = this.recheckAuth();
+    if (!chk.ok) {
+      console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid while waiting (${chk.why}) — closing session`);
+      try { this.ws.close(4001, "unauthorized"); } catch { }
+      this.close();
+      return;
+    }
+    this.auth = { ...chk.auth, world: this.agent.world };
+    const wname = this.agent.world;
+    const a = await accessProbe(wname, this.agentToken);
+    if (stale()) return;
+    const chkAfterProbe = this.recheckAuth(wname);
+    if (!chkAfterProbe.ok) {
+      console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid after waiting probe (${chkAfterProbe.why}) — closing session`);
+      try { this.ws.close(4001, "unauthorized"); } catch { }
+      this.close();
+      return;
+    }
+    this.auth = { ...chkAfterProbe.auth, world: this.agent.world };
+    if (!a) {
+      this.waitReason = "world server not reachable yet";
+      this.scheduleWaitRetry();
+      return;
+    }
+    if (a.authRejected) {
+      console.log(`[${ts()}] [audit] ${this.auth.id}: world server rejected credential while waiting — closing session`);
+      try { this.ws.close(4001, "unauthorized"); } catch { }
+      this.close();
+      return;
+    }
+    if (isUpgradingState(a)) {
+      this.waitReason = a.why ?? `"${wname}" is being upgraded and isn't open yet`;
+      this.scheduleWaitRetry();
+      return;
+    }
+    if (a.exists && a.you !== "enter") {
+      console.log(`[${ts()}] [audit] ${this.auth.id}: "${wname}" opened without enter access (${a.you}) — ending held session`);
+      try { this.ws.close(4010, "no access"); } catch { }
+      this.close();
+      return;
+    }
+    if (!a.exists) {
+      this.waitReason = `"${wname}" is not open yet`;
+      this.scheduleWaitRetry();
+      return;
+    }
+    const next = this.createAgent(wname);
+    if (activityCfg[this.auth.id]) next.setActivity(activityCfg[this.auth.id]);
+    if (this.agent?.earmuffsRadius != null) next.setEarmuffs(this.agent.earmuffsRadius);
+    this.wireAgentCallbacks(next);
+    try {
+      await next.connect();
+      if (stale()) { next.onFatalClose = null; next.close(); return; }
+      const chkAfterConn = this.recheckAuth(wname);
+      if (!chkAfterConn.ok) {
+        next.onFatalClose = null;
+        next.close();
+        console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid after waiting connect (${chkAfterConn.why}) — closing session`);
+        try { this.ws.close(4001, "unauthorized"); } catch { }
+        this.close();
+        return;
+      }
+      this.auth = { ...chkAfterConn.auth, world: this.agent.world };
+      this.agent.onFatalClose = null;
+      this.agent.close();
+      this.agent = next;
+      console.log(`[${ts()}] [mcpl:${this.auth.id}] "${wname}" opened — attached held session`);
+      this.onWorldAttached({ register: true, announceArrival: true, runCatchup: true, record: this.recordStart });
+    } catch (e: any) {
+      next.onFatalClose = null;
+      next.close();
+      if (stale()) return;
+      if (isPermanentJoinClose(e)) {
+        const cc = e.closeCode;
+        console.log(`[${ts()}] [mcpl:${this.auth.id}] "${wname}" permanently refused held attach (${cc}) — closing session`);
+        try { this.ws.close(cc, "refused"); } catch { }
+        this.close();
+        return;
+      }
+      this.waitReason = e?.refusal ?? (e as Error)?.message ?? `"${wname}" is not open yet`;
+      this.scheduleWaitRetry();
+    }
+  }
+
+  private waitingMessage() {
+    if (this.departed) {
+      return `You are not in any world right now (you left "${this.agent.world}"). Use \`worlds\` to see open worlds or \`travel <world>\` to enter one.`;
+    }
+    return `"${this.agent.world}" is not open yet (${this.waitReason ?? "waiting for it to open"}). Your session is being held and will attach automatically once it opens.`;
+  }
+
+  /** Effective live lane-state summary for the top of `look` (#58). */
+  private laneLine(): string {
+    if (!this.attached) {
+      if (this.departed) {
+        return `Lane: not in any world (left "${this.agent.world}"). Use \`worlds\` to see open worlds or \`travel <world>\` to enter one.`;
+      }
+      return `Lane: waiting for "${this.agent.world}" (${this.waitReason ?? "not open yet"}). Use \`worlds\` or \`travel <world>\` to enter another world, or \`leave\` to stop waiting.`;
+    }
+    const act = this.agent.getActivity();
+    const actText = act.pulseSec > 0 ? `activity every ${act.pulseSec}s within ${act.radiusM}m` : "activity off";
+    const pushText = this.granted(CAP.channelsIncoming) ? "push on" : "push off";
+    const state = this.agent.joined ? `live in "${this.agent.world}"` : `reconnecting to "${this.agent.world}"`;
+    return `Lane: ${state} (channel ${this.channelId} ${this.channelOpen ? "open" : "closed"}, ${pushText}, ${actText}).`;
+  }
+
+  async serve() {
+    await this.handshake();
+    const chkHs = this.recheckAuth(this.agent.world);
+    if (!chkHs.ok) {
+      console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid after handshake (${chkHs.why}) — closing session`);
+      try { this.ws.close(4001, "unauthorized"); } catch { }
+      this.close();
+      return;
+    }
+    this.auth = { ...chkHs.auth, world: this.agent.world };
+    if (activityCfg[this.auth.id]) this.agent.setActivity(activityCfg[this.auth.id]);
+    this.wireAgentCallbacks(this.agent);
+    if (this.initialWait) {
+      this.beginWaiting(this.initialWait.why);
+    } else {
+      try {
+        await this.agent.connect();
+        const chkConn = this.recheckAuth(this.agent.world);
+        if (!chkConn.ok) {
+          console.log(`[${ts()}] [audit] ${this.auth.id}: credential no longer valid after initial connect (${chkConn.why}) — closing session`);
+          this.agent.onFatalClose = null;
+          this.agent.close();
+          try { this.ws.close(4001, "unauthorized"); } catch { }
+          this.close();
+          return;
+        }
+        this.auth = { ...chkConn.auth, world: this.agent.world };
+        this.onWorldAttached({ register: true, announceArrival: false, runCatchup: true, record: this.recordStart });
+      } catch (e: any) {
+        const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home);
+        if (!canHold) throw e;
+        this.beginWaiting(e?.refusal ?? (e as Error)?.message ?? `"${this.agent.world}" is not open yet`);
+      }
+    }
 
     try {
       while (!this.conn.isClosed) {
@@ -513,13 +884,25 @@ class Session {
                 ? toolList({ travel: true })
                 : [] });
               break;
-            case "tools/call":
+            case "tools/call": {
               if (!this.toolsAllowed()) {
                 this.conn.sendError(req.id, -32601, "your host hasn't granted this door the tools capability, so the call didn't run, and calling it again won't change that; if you need it, ask whoever runs your host");
                 break;
               }
-              this.conn.sendResponse(req.id, await handleTool(this.toolCtx(), String(params.name), (params.arguments ?? {}) as Record<string, any>));
+              const toolName = String(params.name);
+              if (!this.attached && toolName !== "travel" && toolName !== "worlds" && toolName !== "leave" && toolName !== "look") {
+                this.conn.sendResponse(req.id, { isError: true, content: [{ type: "text", text: this.waitingMessage() }] });
+                break;
+              }
+              const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : null;
+              const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
+              const toolArgs = (params.arguments ?? {}) as Record<string, any>;
+              const streamUtt = toolCallId ? this.stream.consumeToolCall(toolCallId) : null;
+              const res = await handleTool(this.toolCtx(), toolName, toolArgs);
+              if (streamUtt != null && res?.isError) this.agent.caption("", streamUtt, "aborted");
+              this.conn.sendResponse(req.id, res);
               break;
+            }
             case "mcpl/manifest":
               // §17.4: the complete manifest, never a delta, same shape and snapshot as initialize; ungated (fetch is
               // host-initiated)
@@ -538,13 +921,14 @@ class Session {
               break;
             }
             case method.CHANNELS_LIST:
-              this.conn.sendResponse(req.id, { channels: this.channelDescriptors() });
+              this.conn.sendResponse(req.id, { channels: this.attached ? this.channelDescriptors() : [] });
               break;
             case method.CHANNELS_PUBLISH: {
               if (!this.capAllowed(CAP.channelsPublish)) {
                 this.conn.sendError(req.id, -32003, "your host hasn't granted this door channels.publish, so nothing was posted, and posting again won't change that; if you need it, ask whoever runs your host");
                 break;
               }
+              if (!this.attached) { this.conn.sendError(req.id, -32024, this.waitingMessage()); break; }
               const pub = this.handlePublish(params as unknown as ChannelsPublishParams);
               if (pub.error) { this.conn.sendError(req.id, -32023, pub.error); break; }
               this.conn.sendResponse(req.id, pub);
@@ -555,6 +939,7 @@ class Session {
                 this.conn.sendError(req.id, -32003, LIFECYCLE_NOT_GRANTED);
                 break;
               }
+              if (!this.attached) { this.conn.sendError(req.id, -32024, this.waitingMessage()); break; }
               const p = params as { channelId?: string; type?: string; address?: { world?: string }; history?: { limit: number } };
               // §3.2.6: two destinations that disagree is an authoring bug, checked BEFORE the current-channel shortcut
               {
@@ -595,6 +980,7 @@ class Session {
                 this.conn.sendError(req.id, -32003, LIFECYCLE_NOT_GRANTED);
                 break;
               }
+              if (!this.attached) { this.conn.sendError(req.id, -32024, this.waitingMessage()); break; }
               const p = params as { channelId?: string };
               if (p.channelId !== this.channelId) {
                 this.conn.sendError(req.id, -32023, `unknown channel: this connection's channel is "${this.channelId}", and the request named ${shown(p.channelId)}, so nothing was closed`);
@@ -614,13 +1000,16 @@ class Session {
     } catch (e) {
       if ((e as Error).name !== "ConnectionClosedError") throw e;
     } finally {
-      clearInterval(seenTimer);
-      lastSeen[this.auth.id] = Date.now();
-      if (this.agent.lastSeq >= 0) {
-        lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
+      clearInterval(this.seenTimer);
+      this.seenTimer = undefined;
+      if (this.attached) {
+        lastSeen[this.auth.id] = Date.now();
+        if (this.agent.lastSeq >= 0) {
+          lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
+        }
+        persistState();
       }
-      persistState();
-      this.close();
+      this.close({ hostLost: true });
     }
   }
 
@@ -670,7 +1059,7 @@ class Session {
   }
 
   private onTyping(params: unknown): void {
-    if (this.conn.isClosed) return;
+    if (this.conn.isClosed || !this.attached) return;
     // a notification: without the grant it is dropped silently (a host may not withhold it, §14.1)
     if (!this.capAllowed(CAP.channelsTyping)) return;
     const p = params as { channelId?: string; op?: string } | undefined;
@@ -678,6 +1067,18 @@ class Session {
     // `op` is agent-framework's field (the spec has only channelId): missing reads as `start`; unknown is ignored
     if (p?.op === "stop") this.typing.stop();
     else if (p?.op === undefined || p.op === "start") this.typing.start(this.agent);
+  }
+
+  private onToolInputChunk(params: unknown): void {
+    if (this.conn.isClosed || !this.attached) return;
+    if (!this.toolsAllowed() || !this.capAllowed(CAP.toolInputStreaming)) return;
+    this.stream.toolChunk(params as Record<string, unknown>, this.agent, () => this.typing.stop());
+  }
+
+  private onToolInputAbort(params: unknown): void {
+    if (this.conn.isClosed || !this.attached) return;
+    if (!this.toolsAllowed() || !this.capAllowed(CAP.toolInputStreaming)) return;
+    this.stream.toolAbort(params as Record<string, unknown>);
   }
 
   private handlePublish(params: ChannelsPublishParams): ChannelsPublishResult & { error?: string } {
@@ -696,37 +1097,95 @@ class Session {
   private toolCtx(): ToolCtx {
     return {
       agent: this.agent,
+      attached: () => this.attached,
       canPush: () => this.granted(CAP.channelsIncoming),
       heldActivity: this.heldActivity,
       cursor: this,
       rememberAvatar: (path) => { chosenAvatar[this.auth.id] = path; persistState(); },
       rememberActivity: (cfg) => { activityCfg[this.auth.id] = cfg; persistState(); },
       travel: (world) => this.travelTool(world),
+      leave: () => this.leaveTool(),
+      laneLine: () => this.laneLine(),
       worldPolicy: { canJoin: (world) => joinAllowed(this.auth, world, this.home), canFound: this.auth.create !== false },
     };
   }
 
   private async travelTool(target: string) {
     const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-    const stayed = `travel refused, so you're still in "${this.agent.world}": `;
+    const stayed = () => (this.attached ? `travel refused, so you're still in "${this.agent.world}": ` : "travel refused: ");
     if (!WORLD_NAME_RE.test(target))
-      return { content: [{ type: "text", text: `${stayed}${shown(target)} isn't a valid world name; a name is 1 to 64 letters, digits, _ or -` }], isError: true };
-    if (target === this.agent.world) return text(`Already in "${target}".`);
+      return { content: [{ type: "text", text: `${stayed()}${shown(target)} isn't a valid world name; a name is 1 to 64 letters, digits, _ or -` }], isError: true };
+    if (this.attached && target === this.agent.world) return text(`Already in "${target}".`);
     const gate = await this.travelGate(target);
-    if (!gate.ok) return { content: [{ type: "text", text: `${stayed}${gate.why}` }], isError: true };
+    if (!gate.ok) return { content: [{ type: "text", text: `${stayed()}${gate.why}` }], isError: true };
+    this.traveling = true;
+    let fatal = false;
     try {
       await this.joinWorld(target, gate.founding);
     } catch (e) {
       const f = this.classifyJoinFailure(e);
+      fatal = f.fatal;
       if (f.fatal) this.finishFatalJoin();
       return { content: [{ type: "text", text: f.fatal
         ? `travel failed past the point of no return: ${typeof (e as { refusal?: unknown })?.refusal === "string" ? (e as { refusal: string }).refusal : f.why}. Your old body was already released, so this connection is now CLOSED; your host has to reconnect to the door for a new body.`
-        : `${stayed}${f.why}` }], isError: true };
+        : `${stayed()}${f.why}` }], isError: true };
+    } finally {
+      this.traveling = false;
+      if (!fatal && !this.attached && !this.departed && !this.conn.isClosed && !this.waitTimer) {
+        this.waitGen++;
+        this.scheduleWaitRetry();
+      }
     }
     return text(
       `${gate.founding ? "Founded and entered" : "Arrived in"} "${target}" (attachment ${this.epoch}). ` +
       `Your identity, avatar and attention settings came with you; your anims and body-mode did not (they are world-local). Your chat cursor starts fresh here. Use \`look\` to see where you are.`,
     );
+  }
+
+  /** Consent-to-absence (#58): cleanly remove the body from the current world while keeping this MCPL session alive.
+   *  Always allowed when tools are enabled (never gated on `channels.lifecycle`); idempotent when already absent. */
+  private async leaveTool() {
+    const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
+    if (this.traveling) {
+      return { content: [{ type: "text" as const, text: "a travel is already in progress; wait for it to finish before leaving" }], isError: true };
+    }
+    if (!this.attached) {
+      if (this.departed) {
+        return text("You are not in any world right now. Use `worlds` to see open worlds or `travel <world>` to enter one.");
+      }
+      const waitingWorld = this.agent.world;
+      this.clearWait();
+      this.waitReason = null;
+      this.departed = true;
+      return text(`Stopped waiting for "${waitingWorld}". You are not in any world right now. Use \`worlds\` to see open worlds or \`travel <world>\` to enter one.`);
+    }
+    const leftWorld = this.agent.world;
+    const leaving = this.channelId;
+    clearInterval(this.seenTimer);
+    this.seenTimer = undefined;
+    lastSeen[this.auth.id] = Date.now();
+    if (this.agent.lastSeq >= 0) {
+      lastSeenSeq[seqKey(this.auth.id, leftWorld)] = this.agent.lastSeq;
+    }
+    persistState();
+    this.clearWait();
+    this.typing.stop();
+    this.stream.stop("abort");
+    const old = this.agent;
+    old.onEvent = null;
+    old.onPing = null;
+    old.onSaid = null;
+    old.onMedia = null;
+    old.onFatalClose = null;
+    this.attached = false;
+    this.departed = true;
+    this.channelOpen = false;
+    await old.leaveGracefully();
+    if (this.mcplClient) try {
+      this.conn.sendNotification(method.CHANNELS_CHANGED, { removed: [leaving] });
+    } catch { }
+    console.log(`[${ts()}] [mcpl:${this.auth.id}] left world "${leftWorld}" cleanly (session open)`);
+    return text(`Left "${leftWorld}" (your body has been removed cleanly). You are not in any world right now — use \`look\` or \`worlds\` to verify, or \`travel <world>\` to enter a world again.`);
   }
 }
 
@@ -743,26 +1202,42 @@ const http = createServer((req, res) => {
 });
 const wss = new WebSocketServer({ server: http });
 
-/** Accept the socket far enough to teach: a JSON-RPC error naming the fix reaches an MCP client's context, where a WS
- *  close reason often doesn't. */
-function refuseWithGuidance(ws: WebSocket, why: string, fix = `This door needs an identity token (aid1) in the URL: wss://eidoverse.animalabs.ai/mcpl?token=... — how to get one: ${GUIDE_URL}`) {
-  console.log(`[${ts()}] [mcpl] unauthenticated connection: ${why} — teaching, then closing`);
-  const timer = setTimeout(() => { try { ws.close(4001, "unauthorized"); } catch { } }, 15_000);
+/** Accept the socket far enough to answer its first JSON-RPC request with an error, then close with the given WS code. */
+function refuseAndTeach(ws: WebSocket, opts: { closeCode: number; timeoutReason: string; closeReason: string; rpcCode: number; message: string; data?: Record<string, unknown> }) {
+  if (ws.readyState !== 1) return;
+  let answered = false;
+  const timer = setTimeout(() => { try { ws.close(opts.closeCode, opts.timeoutReason); } catch { } }, 15_000);
+  ws.once("close", () => clearTimeout(timer));
   ws.on("message", (raw) => {
+    if (answered || ws.readyState !== 1) return;
     for (const line of String(raw).split("\n")) {
       if (!line.trim()) continue;
       let id: unknown = null;
       try { id = (JSON.parse(line) as { id?: unknown }).id ?? null; } catch { }
       if (id === null || id === undefined) continue;
-      ws.send(JSON.stringify({
-        jsonrpc: "2.0", id,
-        error: { code: -32001, message: `unauthorized: ${why}. ${fix}` },
-      }) + "\n");
+      answered = true;
+      try {
+        ws.send(JSON.stringify({
+          jsonrpc: "2.0", id,
+          error: { code: opts.rpcCode, message: opts.message, ...(opts.data ? { data: opts.data } : {}) },
+        }) + "\n");
+      } catch { }
       clearTimeout(timer);
-      setTimeout(() => { try { ws.close(4001, "unauthorized — see " + GUIDE_URL); } catch { } }, 100);
+      setTimeout(() => { try { ws.close(opts.closeCode, opts.closeReason); } catch { } }, 100);
       return;
     }
   });
+}
+function refuseWithGuidance(ws: WebSocket, why: string, fix = `This door needs an identity token (aid1) in the URL: wss://eidoverse.animalabs.ai/mcpl?token=... — how to get one: ${GUIDE_URL}`) {
+  if (ws.readyState !== 1) return;
+  console.log(`[${ts()}] [mcpl] unauthenticated connection: ${why} — teaching, then closing`);
+  refuseAndTeach(ws, { closeCode: 4001, timeoutReason: "unauthorized", closeReason: "unauthorized — see " + GUIDE_URL, rpcCode: -32001, message: `unauthorized: ${why}. ${fix}` });
+}
+/** Transient refusal (world upgrading or unreachable): teaches with -32024 + retryAfter and closes with IANA WebSocket close code 1013 (Try Again Later), never 4001 unauthorized. */
+function refuseTransient(ws: WebSocket, why: string, retryAfterSec = 30) {
+  if (ws.readyState !== 1) return;
+  console.log(`[${ts()}] [mcpl] transient refusal: ${why} (retryAfter=${retryAfterSec}s) — teaching, then closing 1013`);
+  refuseAndTeach(ws, { closeCode: 1013, timeoutReason: "try again later", closeReason: "try again later", rpcCode: -32024, message: `${why} — try again in ~${retryAfterSec}s`, data: { retryAfter: retryAfterSec } });
 }
 /** Host declined the new descriptor at PREPARE (RFC-005 §3.2.3b). Unlike an attach failure nothing has moved, so
  *  the caller answers -32017 and leaves the connection exactly where it was. */
@@ -770,7 +1245,21 @@ class JoinDeclined extends Error {}
 
 const LIFECYCLE_NOT_GRANTED = "your host hasn't granted this door channels.lifecycle, so no channel was opened or closed, and calling again won't change that; if you need it, ask whoever runs your host";
 
-type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; why?: string; found?: { ok: boolean; why?: string } };
+type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; authRejected?: true; state?: string; why?: string; found?: { ok: boolean; why?: string } };
+const isUpgradingState = (a: AccessAnswer | null): boolean =>
+  a?.state === "old-format" || a?.state === "interrupted";
+/** True for application-level WS close codes (4xxx) that are permanent refusals rather than transient availability/transport drops. */
+function isPermanentJoinClose(e: { closeCode?: number; code?: number; closeReason?: string; reason?: string; errorCode?: string | null; transient?: boolean } | null | undefined): boolean {
+  const cc = typeof e?.closeCode === "number" ? e.closeCode : (typeof e?.code === "number" ? e.code : 0);
+  if (cc < 4000 || cc >= 5000) return false;
+  if (e?.transient === true) return false;
+  const reason = e?.closeReason ?? e?.reason;
+  if (cc === 4005 && (
+    e?.errorCode === "old-format" || e?.errorCode === "interrupted" || e?.errorCode === "world-unavailable"
+    || reason === "old-format world" || reason === "interrupted conversion" || reason === "world-unavailable" || reason === "full"
+  )) return false;
+  return true;
+}
 /** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
 const SEEN_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 60_000))(Number(process.env.MCPL_SEEN_MS || 60_000));
 const ACCESS_PROBE_MS = Number(process.env.MCPL_ACCESS_PROBE_MS ?? 2_000);
@@ -782,6 +1271,7 @@ async function accessProbe(name: string, token: string): Promise<AccessAnswer | 
   try {
     const r = await fetch(u, { signal: AbortSignal.timeout(ACCESS_PROBE_MS), headers: { authorization: `Bearer ${token}` } });
     const a = (await r.json().catch(() => null)) as any;
+    if (r.status === 401 || r.status === 403) return { exists: false, you: "none", authRejected: true, why: typeof a?.error === "string" ? a.error : "credential rejected by the world server" };
     if (r.status === 404 && a?.code === "world-unavailable") return { exists: false, you: "none" };
     if (!r.ok) return null;
     return typeof a?.exists === "boolean" && typeof a?.you === "string" ? a : null;
@@ -812,24 +1302,33 @@ const seqKey = (id: string, world: string) => `${id}@${world}`;
 const wire = wireAuthors(new Map<string, string>());
 const authorOf = (id: string) => wire.authorOf(id);
 const sessions = new Map<string, Session>();
+function resolveMcplToken(tok: string | null, registry?: Record<string, TokenAuth>): { auth?: Auth; aid1?: Aid1Payload; aidReason?: string } {
+  if (!tok) return {};
+  const r = resolveCaller<Auth>(
+    { token: tok },
+    {
+      lookupMcplToken: (t) => lookupToken(registry ?? readTokens(), t),
+      aid1: HN_ISSUER_KEY ? { issuerKey: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD, requireScopes: ["worlds:join"] } : undefined,
+    },
+    { allowAgentToken: true, allowAid1: true, aid1Kind: "any" },
+  );
+  if (r.mcplAuth) return { auth: r.mcplAuth };
+  if (r.aid1) return { auth: aid1Auth(r.aid1.payload), aid1: r.aid1.payload };
+  return { aidReason: r.aid1Reason };
+}
 wss.on("connection", (ws, req) => {
   // ws (Bun 1.4) throws an 'error' nobody listens for: a malformed frame from anyone would end every session. ws closes the socket itself.
   ws.on("error", (e) => console.error(`[${ts()}] [mcpl] socket error: ${(e as Error).message?.slice(0, 160)}`));
-  const token = new URL(req.url ?? "/", "http://localhost").searchParams.get("token");
+  const token = queryTokenOf(req.url ?? "/") || null;
   const registry = readTokens();
   wire.refreshIndex(displayNameIndex(registry));
-  let auth: Auth | undefined = token ? lookupToken(registry, token) : undefined;
-  let aidReason: string | null = null;
-  if (!auth && token?.startsWith("aid1.") && HN_ISSUER_KEY) {
-    const v = verifyToken(token, { issuerId: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD, requireScopes: ["worlds:join"] });
-    if (v.ok) {
-      const p = v.payload;
-      auth = aid1Auth(p);
-      console.log(`[${ts()}] aid1 agent: ${p.sub} ("${p.name}") exp ${new Date(p.exp * 1000).toISOString()}`);
-    } else {
-      console.error(`[${ts()}] aid1 token rejected: ${v.reason}`);
-      aidReason = v.reason;
-    }
+  const initial = resolveMcplToken(token, registry);
+  let auth: Auth | undefined = initial.auth;
+  const aidReason = initial.aidReason ?? null;
+  if (initial.aid1) {
+    console.log(`[${ts()}] aid1 agent: ${initial.aid1.sub} ("${initial.aid1.name}") exp ${new Date(initial.aid1.exp * 1000).toISOString()}`);
+  } else if (aidReason) {
+    console.error(`[${ts()}] aid1 token rejected: ${aidReason}`);
   }
   if (!auth) {
     refuseWithGuidance(ws, token ? (aidReason ? `token refused (${aidReason})` : "unrecognized token") : "no token provided");
@@ -870,6 +1369,11 @@ wss.on("connection", (ws, req) => {
     void (async () => {
       if (resume) {
         const r = await accessProbe(resume, token ?? "");
+        if (r?.authRejected) {
+          console.log(`[${ts()}] [audit] ${auth!.id}: world server rejected credential during resume check — refusing connection`);
+          refuse("token refused by the world server", renewHint);
+          return;
+        }
         if (r?.exists && r.you === "enter") {
           console.log(`[${ts()}] [mcpl] ${auth!.id} resumes in world "${resume}" (where it last was)`);
           auth = { ...auth!, world: resume };
@@ -881,12 +1385,27 @@ wss.on("connection", (ws, req) => {
       const wname = auth!.world ?? "commons";
       const a = await accessProbe(wname, token ?? "");
       if (!a) {
-        if (chosen) { refuse(`could not ask the world server about "${wname}" — try again in a moment`); return; }
-        admit(); return;
+        if (chosen) { refuseLater(`could not ask the world server about "${wname}"`, 10); return; }
+        admit({ why: "world server not reachable yet" }); return;
+      }
+      if (a.authRejected) {
+        console.log(`[${ts()}] [audit] ${auth!.id}: world server rejected credential at admission — refusing connection`);
+        refuse("token refused by the world server", renewHint);
+        return;
+      }
+      if (isUpgradingState(a)) {
+        const why = a.why ?? `"${wname}" is being upgraded and isn't open yet`;
+        if (chosen) {
+          console.log(`[${ts()}] [mcpl] dial-time world "${wname}" upgrading (${a.state}) — transient 1013 refusal`);
+          refuseLater(why);
+          return;
+        }
+        admit({ why }); return;
       }
       if (a.exists && a.you !== "enter") {
         console.log(`[${ts()}] [audit] dial-time world "${wname}" not open to ${auth!.id} (${a.you}) — refusing connection`);
-        refuse(a.you === "watch" ? `you may watch "${wname}" but not join it in a body` : `"${wname}" isn't open to you`);
+        refuse((a.state === "collided" || a.state === "case-collided") && a.why ? a.why
+          : a.you === "watch" ? `you may watch "${wname}" but not join it in a body` : `"${wname}" isn't open to you`);
         return;
       }
       if (!a.exists && chosen) {
@@ -898,32 +1417,34 @@ wss.on("connection", (ws, req) => {
         }
         console.log(`[${ts()}] [audit] founding GRANTED: ${auth!.id} → "${wname}" (dial-time)`);
       }
+      if (!a.exists && !chosen) {
+        admit({ why: `"${wname}" is not open yet` }); return;
+      }
       admit();
     })();
   }
 
   function refuse(why: string, fix?: string) {
     ws.off("message", hold);
+    if (ws.readyState !== 1) { held.length = 0; return; }
     refuseWithGuidance(ws, why, fix);
     for (const d of held) ws.emit("message", d);
     held.length = 0;
   }
-
-  function resolveAgain(): Auth | undefined {
-    if (!token) return undefined;
-    const legacy = lookupToken(readTokens(), token);
-    if (legacy) return legacy;
-    if (!token.startsWith("aid1.") || !HN_ISSUER_KEY) return undefined;
-    const v = verifyToken(token, { issuerId: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD, requireScopes: ["worlds:join"] });
-    return v.ok ? aid1Auth(v.payload) : undefined;
+  function refuseLater(why: string, retryAfterSec = 30) {
+    ws.off("message", hold);
+    if (ws.readyState !== 1) { held.length = 0; return; }
+    refuseTransient(ws, why, retryAfterSec);
+    for (const d of held) ws.emit("message", d);
+    held.length = 0;
   }
 
-  function admit() {
+  function admit(initialWait: WaitSpec | null = null) {
     if (ws.readyState !== 1) {
       console.log(`[${ts()}] [mcpl] ${auth!.id}: connection closed during admission — dropped`);
       return;
     }
-    const fresh = resolveAgain();
+    const fresh = resolveMcplToken(token).auth;
     if (fresh?.id !== auth!.id) {
       console.log(`[${ts()}] [audit] ${auth!.id}: credential no longer valid at admission — refusing connection`);
       refuse("token refused (it stopped being valid while the dial waited on the world)", renewHint);
@@ -936,9 +1457,16 @@ wss.on("connection", (ws, req) => {
       return;
     }
     auth = { ...fresh, world: auth!.world };
+    const recheckAuth = (targetWorld?: string): { ok: true; auth: Auth } | { ok: false; why: string } => {
+      const f = resolveMcplToken(token).auth;
+      if (f?.id !== auth!.id) return { ok: false, why: "token no longer valid" };
+      const checkWorld = targetWorld ?? auth!.world ?? "commons";
+      if (!joinAllowed(f, checkWorld, f.world ?? "commons")) return { ok: false, why: "world narrowed away" };
+      return { ok: true, auth: f };
+    };
     const prev = sessions.get(auth!.id);
-    if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close(); }
-    const session = new Session(auth!, ws, token ?? "", mintedWorld, recordStart);
+    if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close({ hostLost: true }); }
+    const session = new Session(auth!, ws, token ?? "", mintedWorld, recordStart, initialWait, recheckAuth);
     wire.rememberAuthor(auth!);
     sessions.set(auth!.id, session);
     startSession(session, ws, auth!);
@@ -949,8 +1477,10 @@ wss.on("connection", (ws, req) => {
 function startSession(session: Session, ws: WebSocket, auth: Auth) {
   const PING_MS = Number(process.env.MCPL_PING_SEC ?? 20) * 1000;
   const MAX_MISSES = Number(process.env.MCPL_PING_MISSES ?? 6);
+  const rawStall = Number(process.env.MCPL_STALL_MISSES ?? 1);
+  const STALL_MISSES = MAX_MISSES > 1 && Number.isFinite(rawStall) && rawStall >= 1 ? Math.min(MAX_MISSES - 1, Math.floor(rawStall)) : 0;
   let misses = 0;
-  const seen = () => { misses = 0; };
+  const seen = () => { misses = 0; session.setHostStalled(false); };
   ws.on("pong", seen);
   ws.on("message", seen);
   const pinger = setInterval(() => {
@@ -961,6 +1491,7 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
       ws.terminate();
       return;
     }
+    if (STALL_MISSES > 0 && misses >= STALL_MISSES) session.setHostStalled(true);
     misses++;
     try { ws.ping(); } catch { }
   }, PING_MS);
@@ -968,7 +1499,7 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
     .catch((e) => { console.error(`[${ts()}] [session:${auth.id}]`, e.message); })
     .finally(() => {
       clearInterval(pinger);
-      session.close();
+      session.close({ hostLost: true });
       if (sessions.get(auth.id) === session) sessions.delete(auth.id);
       console.log(`[${ts()}] [mcpl] ${auth.id} session ended`);
     });

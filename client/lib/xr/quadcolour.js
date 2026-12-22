@@ -6,7 +6,7 @@
 // live exposure, so the output pass lands on the authored value. The curve is the world's (environment.tonemapMode,
 // render/tonemap.js: linear | reinhard | aces | agx | neutral), chosen per frame by uTonemap, so a quad built under one curve follows a change.
 // On top, a VR-only saturation/contrast grade in sRGB space, quads only (never the design tokens or the desktop);
-// quadgrade.js holds its JS twin: test/client/quadcolour-test.mjs tests the twin, test/client/xr-quad-colour-probe.mjs
+// quadgrade.js holds its JS twin: test/client/xr-unit-test.mjs tests the twin, test/client/xr-quad-colour-probe.mjs
 // holds the GPU's output to it.
 import * as THREE from 'three';
 import { GRADE_DEFAULT, GRADE_RANGE, LUMA, loadGrade, clampTo, storeGrade, ACES_IN_INV, ACES_OUT_INV, ACES_FIT, INV, AGX_EV, AGX_POLY, AGX_BISECT, NEUTRAL, REINHARD_TOP } from './quadgrade.js';

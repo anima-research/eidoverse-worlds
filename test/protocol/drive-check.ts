@@ -9,7 +9,7 @@ import "../harness/fixture-ids.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch, copyTree } from "../gate/common.ts";
-import { runMutants } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -39,6 +39,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a failed commit drops the lease", "protocol/authority/drive.js", "  commitLease(w, st, host, why, free);", "  try { commitLease(w, st, host, why, free); } catch { /* dropped */ }", ["D14"]],
   ["a drive step's failed commit unseats its driver", "protocol/authority/drive.js", 'commitLease(w, st, a.id, "periodic", false)', 'commitLease(w, st, a.id, "periodic")', ["D19"]],
   ["a failing commit retries forever", "protocol/authority/drive.js", "if (!(x instanceof Refusal) && L.fails < COMMIT_TRIES) throw x;", "throw x;", ["D18"]],
+  ["a hidden wall named as the hull's blocker", "protocol/authority/drive.js", "...(hit !== \"ground\" && unseen(hit) ? {} : { blocker: hit })", "blocker: hit", ["D15"]],
   ["a hull meets no hull-only wall", "protocol/authority/drive.js", "for (const k of hullOnly(st)) if (", "for (const k of []) if (", ["D15"]],
   ["a hull meets every wall", "protocol/authority/drive.js", "!fam.has(k) && !solidOff(st.entities[k].c, \"hulls\", mask) && hitsIx(", "!fam.has(k) && hitsIx(", ["D16"]],
   ["a hull scans [1] whatever its mask", "protocol/authority/drive.js", "mask = maskOf(e.c);", "mask = [1];", ["D25", "D26"]],
@@ -55,14 +56,14 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a raw q is kept", "protocol/authority/drive.js", "const next = { pos: a.pos, q: qNorm(a.q) ?? a.q }", "const next = { pos: a.pos, q: a.q }", ["D22"]],
   ["an edit's move is committed over", "protocol/authority/drive.js", "if (L.logged === undefined || loggedKey(st, host) === L.logged) return false;", "return false;", ["D23", "D24"]],
   ["a hull's own blocks makes it a ghost", "protocol/authority/drive.js", "if (!e || solidOff(e.c)) return null;", "if (!e || solidOff(e.c, \"hulls\")) return null;", ["D28"]],
+  ["a lock told to a driver without inspect", "protocol/authority.js", "      if (CTX.seen && e.code === \"locked\") e = notRun(", "      if (false) e = notRun(", ["D9"]],
   ["CONTROL (no-op: must stay green)", "drive.js", "export const LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", "export const  LEASE = Object.freeze({ heartbeatMs: 3000, commitMs: 5000 });", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/drive-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-if (argv.includes("--mutants")) await runMutants("drive-check", MUTANTS, { base: "shared", run: runSelf,   // a tools/ file is named ../tools/…
-  tree: () => { const d = scratch("dmut"); for (const sub of ["shared", "server", "tools/import-v1"]) copyTree(path.join(ENGINE, sub), path.join(d, sub)); return d; } });
+if (argv.includes("--mutants")) await runMutants("drive-check", MUTANTS, {
+  base: "shared",   // a tools/ file is named ../tools/…
+  tree: () => mutantTree("dmut", { copy: ["shared", "server", "tools/import-v1"] }),
+  run: selfRunner("test/protocol/drive-check.ts"),
+});
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const imp = async (p: string) => { try { return await import(TREE + p); } catch (e) { return { __missing: String(e?.message ?? e).slice(0, 160) }; } };
@@ -103,6 +104,9 @@ function session({ hull = HULL, seats = true }: any = {}) {
   return { call, board, sweep, w: Wd, st: () => Wd().state(), log: () => Wd().entries };
 }
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 160)}`);
+/** The basic role inspects here, for rows that name which hidden wall stopped a hull (to a driver without inspect a
+ *  hidden wall is "something", with no blocker: PROTOCOL §7a, Perception and inspection). */
+const inspecting = (s: any) => s.call("set", { id: "@world", component: "role-defs", value: { basic: { can: { inspect: true } } } });
 const commits = (s: any) => s.log().filter((e: any) => e.kind === "request" && e.verb === "drive-commit");
 const posOf = (s: any, id = "hull") => s.st().entities[id]?.c.transform?.pos;
 
@@ -191,12 +195,14 @@ await C("D8", "a held lease commits every few seconds (why periodic): a long dri
   return [c.length >= 1 && c.every((e: any) => e.body?.why === "periodic") && posOf(s)[2] > 0 && c2.length === 1 && c2[0].body?.why === "periodic" && JSON.stringify(posOf(t)) === "[0,1,1.5]",
     { commits: c.map((e: any) => e.body), pos: posOf(s), c2: c2.map((e: any) => e.body), pos2: posOf(t) }]; });
 
-await C("D9", "the lock and station.who gate who may drive: a locked hull's steps are refused locked; a helm for builders refuses a basic-role participant's use", () => {
+await C("D9", "the lock and station.who gate who may drive: a locked hull's steps are refused locked (to a driver without inspect, a lock's one line: roles-check IN18); a helm for builders refuses a basic-role participant's use", () => {
   const s = session(); s.board("vic"); s.call("set", { id: "hull", component: "lock", value: true });
-  const locked = s.call("drive", { id: "hull", pos: [0, 1, 1], q: [0, 0, 0, 1] }, "vic");
+  const basic = s.call("drive", { id: "hull", pos: [0, 1, 1], q: [0, 0, 0, 1] }, "vic");
+  inspecting(s); const locked = s.call("drive", { id: "hull", pos: [0, 1, 1], q: [0, 0, 0, 1] }, "vic");
   const t = session({ seats: false }); t.call("create", { id: "helm", components: helm("hull", { who: "builder" }) });
   const who = t.board("vic");
-  return [locked.refused?.code === "locked" && who.refused?.code === "rights", { locked: show(locked), who: show(who) }]; });
+  return [basic.refused?.code === "rights" && basic.refused?.reason === "hull's 'drive' can't run right now" && !/lock/.test(JSON.stringify(basic)) && locked.refused?.code === "locked" && who.refused?.code === "rights",
+    { basic: show(basic), locked: show(locked), who: show(who) }]; });
 
 await C("D10", "the step is swept, not only its end: a 50 m/s hull's 18 m step clean through a 0.2 m wall is refused solid naming the wall (the end pose is clear of it); the same step with no wall is taken", () => {
   const fast = { ...HULL, drive: { maxSpeed: 50, turnRate: 0.5 } };
@@ -272,14 +278,15 @@ await C("D14", "a commit that throws (the log's disk fails as the driver gets up
 
 // collision layers (componentspec collider.blocks, R 10-28 item 50): a wall only hulls meet, a wall only bodies meet
 const slab = (blocks: any, z = 6) => ({ transform: tf([0, 0, z]), mesh: { shape: "box", size: [6, 3, 0.2] }, hidden: true, collider: { blocks } });
-await C("D15", "a hull-only wall (collider {blocks: ['hulls']}) stops the hull, refused solid naming it; a body walks clean through it; it is not in the physics engine's view", () => {
+await C("D15", "a hull-only wall (collider {blocks: ['hulls']}) stops the hull, refused solid naming it to a driver who inspects (and as \"something\", with no blocker, to one who doesn't: it is hidden); a body walks clean through it; it is not in the physics engine's view", () => {
   const s = session(); const made = s.call("create", { id: "wall", components: slab(["hulls"]) }); s.board("vic");
-  const ok = s.call("drive", { id: "hull", pos: [0, 1, 3.5], q: [0, 0, 0, 1] }, "vic"), into = s.call("drive", { id: "hull", pos: [0, 1, 4.5], q: [0, 0, 0, 1] }, "vic");
+  const ok = s.call("drive", { id: "hull", pos: [0, 1, 3.5], q: [0, 0, 0, 1] }, "vic"), unseen = s.call("drive", { id: "hull", pos: [0, 1, 4.5], q: [0, 0, 0, 1] }, "vic");
+  inspecting(s); const into = s.call("drive", { id: "hull", pos: [0, 1, 4.5], q: [0, 0, 0, 1] }, "vic");
   const t = session({ hull: null, seats: false }); t.call("create", { id: "wall", components: slab(["hulls"], 3) });
   const walks = [1, 2, 3, 4, 5].map((z) => t.call("move", { to: [0, 0, z] }, "vic"));
   const S = SL.engineViewM({ entities: { crateH: { c: { transform: tf([8, 0, 8]), model: "crate", collider: { blocks: ["hulls"] } } }, crateA: { c: { transform: tf([-8, 0, 8]), model: "crate" } } } }, { crate: { size: [1, 1, 1] } });
-  return [made.ok && ok.ok && into.refused?.code === "solid" && into.refused.blocker === "wall" && walks.every((w) => w.ok) && !S.entities.crateH && !!S.entities.crateA,
-    { made: show(made), ok: show(ok), into: show(into), walks: walks.map(show), engine: Object.keys(S.entities) }]; });
+  return [made.ok && ok.ok && unseen.refused?.code === "solid" && !("blocker" in unseen.refused) && /would run into something/.test(unseen.refused.reason) && into.refused?.code === "solid" && into.refused.blocker === "wall" && walks.every((w) => w.ok) && !S.entities.crateH && !!S.entities.crateA,
+    { made: show(made), ok: show(ok), unseen: JSON.stringify(unseen.refused ?? unseen), into: show(into), walks: walks.map(show), engine: Object.keys(S.entities) }]; });
 await C("D16", "a bodies-only wall (blocks: ['bodies']) lets the hull through and stops a walking body", () => {
   const s = session(); s.call("create", { id: "wall", components: slab(["bodies"]) }); s.board("vic");
   const steps = [3, 6, 9].map((z) => s.call("drive", { id: "hull", pos: [0, 1, z], q: [0, 0, 0, 1] }, "vic"));
@@ -296,7 +303,7 @@ await C("D17", "the door: blocks is a list of layers (bodies, hulls, things), ea
 
 const LEASE_BEAT = 3100;   // just past LEASE.heartbeatMs
 await C("D28", "a hull's own blocks says what it stops, not what stops it (review 1.8): a boat with blocks ['bodies'] is stopped by a wall; collider.enabled false drives through (a mask missing the wall's layer also does: D26)", () => {
-  const run = (collider: any) => { const s = session({ hull: { ...HULL, collider } }); s.call("create", { id: "wall", components: { transform: tf([0, 0, 6]), mesh: { shape: "box", size: [6, 3, 0.2] }, hidden: true } }); s.board("vic");
+  const run = (collider: any) => { const s = session({ hull: { ...HULL, collider } }); s.call("create", { id: "wall", components: { transform: tf([0, 0, 6]), mesh: { shape: "box", size: [6, 3, 0.2] }, hidden: true } }); inspecting(s); s.board("vic");
     return [3, 6, 9].map((z) => s.call("drive", { id: "hull", pos: [0, 1, z], q: [0, 0, 0, 1] }, "vic")); };
   const boat = run({ blocks: ["bodies"] }), ghost = run({ enabled: false });
   return [boat.some((r) => r.refused?.code === "solid" && r.refused.blocker === "wall") && ghost.every((r) => r.ok), { boat: boat.map(show), ghost: ghost.map(show) }]; });
@@ -321,7 +328,7 @@ await C("D25", "Basil 1.1, the translator's band (vehiclePartsOf {minY: 0, maxY:
   const v = TV.vehiclePartsOf?.("hull", { helm: [0, 0.5, 0], speed: 4, minY: 0, maxY: 3 }); if (!v) return [false, { missing: TV.__missing }];
   const s = session({ hull: { ...HULL, ...(v.mask ? { collider: { mask: v.mask } } : {}) } }); const made = v.walls.map(([id, c]: any) => show(s.call("create", { id, components: c })));
   s.call("create", { id: "hull2", components: { ...HULL, transform: tf([10, 1, 0]) } }); s.call("create", { id: "helm2", components: helm("hull2") });
-  s.board("vic"); s.call("move", { to: [11.5, 0, 0] }, "pat"); const boarded = show(s.call("use", { id: "hull2", action: "drive" }, "pat"));
+  inspecting(s); s.board("vic"); s.call("move", { to: [11.5, 0, 0] }, "pat"); const boarded = show(s.call("use", { id: "hull2", action: "drive" }, "pat"));
   const banded = climb(s, "hull", 0), other = climb(s, "hull2", 10), ceiling = TV.wallChildId("hull", "ceiling");
   return [made.every((x: string) => x === "ok") && boarded === "ok" && banded.steps.at(-1) === `solid:${ceiling}` && banded.lease < 3 && other.steps.every((x: string) => x === "ok") && other.lease === 6,
     { made, boarded, banded, other, mask: v.mask, wallLayer: v.walls[0]?.[1]?.collider?.layer }]; });

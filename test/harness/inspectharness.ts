@@ -28,7 +28,7 @@ export function inspectHarness(tag = "inspect", { actor = "olive" } = {}) {
   const W = scratchWorld(tag, { owner: "olive" });
   W.call("set", { id: "@world", component: "roles:bob", value: { role: "builder" } });   // the "someone else" of H.other
   const H = globalThis.__ih = {
-    W, actor, sent: [], toasts: [], hints: [], status: [], asked: [], drags: [], choose: "cancel",
+    W, actor, myRights: { role: "owner" }, sent: [], toasts: [], hints: [], status: [], asked: [], drags: [], choose: "cancel",
     entities: new Map(), state: { st: viewState(W.state()) }, replica: { st: W.state() },
     sync() { H.state.st = viewState(W.state()); H.replica.st = W.state(); },
     /** settle the async sends (sendRequest answers at once; the lock dialog is a promise) */
@@ -52,11 +52,11 @@ export function inspectHarness(tag = "inspect", { actor = "olive" } = {}) {
         // the names the edit path's modules import from these exist (no-ops where it never calls them); not all of client/lib's (vehicles.js's sendDrive isn't here)
         const noop = (names) => names.map((n) => `export const ${n} = () => {};`).join(" ");
         const src = {
-          world: `const H = globalThis.__ih; export const entities = H.entities; export const bagOf = (id) => H.replica.st?.entities?.[id]?.c ?? null; export function* bags() { for (const [k, e] of Object.entries(H.replica.st?.entities ?? {})) if (k !== '@world') yield [k, e.c]; } export const metaOf = () => null; export const avatarMounts = new Map(); export const editHolds = new Map(); export const behaviors = new Map();
+          world: `const H = globalThis.__ih; export const entities = H.entities; export const bagOf = (id) => H.replica.st?.entities?.[id]?.c ?? null; export function* bags() { for (const [k, e] of Object.entries(H.replica.st?.entities ?? {})) if (k !== '@world') yield [k, e.c]; } export const metaOf = () => null; export const avatarMounts = new Map(); export const editHolds = new Map(); export const onEditHold = () => {}; export const isEditHeld = () => false; export const behaviors = new Map();
             export const findPart = () => null; ${noop(["mountTransform", "setBodySeat", "socketWorldPos"])}`,
           state: `export const state = globalThis.__ih.state; export const onWorldChange = () => () => {}; ${noop(["applyView", "foldLive", "hydrate", "reset"])}`,
           net: `const H = globalThis.__ih;
-            export const net = { myId: H.actor, myRights: { role: 'owner' } };
+            export const net = { get myId() { return H.actor; }, get myRights() { return H.myRights; } };
             export const replica = H.replica; export const replicaActive = () => true;
             export const sendDrag = (...a) => { H.drags.push(a); };
             export const dragsOf = (id) => H.drags.filter((a) => a[0] === id).length;

@@ -4,12 +4,13 @@ import { sfuDiag } from "./sfuadapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
 import { hexOfLibRel } from "../shared/eido.js";
 import { isReservedAnimName } from "../shared/animdefs.js";
-import { eidoFile, eidoRel } from "./eidoindex.ts";
+import { eidoFile, eidoRel, originalRung } from "./eidoindex.ts";
 import { randomBytes } from "node:crypto";
 import { agentGuideResponse } from "./briefing.ts";
 import { creditsFor } from "../shared/libcredits.js";
 import { libraryCredits } from "./modelcatalogue.ts";
-import { ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, PATCH_DIR, LADDER, JOIN_TOKEN, STORE_MIN, WS_PER_ADDRESS } from "./config.ts";
+import { ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, PATCH_DIR, LADDER, JOIN_TOKEN, STORE_MIN, WS_PER_ADDRESS, RECORD } from "./config.ts";
+import { framesStatus } from "./frames.ts";
 import { socketKeyOf, takeSocket, releaseSocket } from "./sockcount.ts";
 import { isStoreOriginal, isServingArtifact, variantStatus, variantSource, freshOver } from "./store-variants.ts";
 import { glbPerfOfFile } from "./glbperf.ts";
@@ -17,10 +18,13 @@ import { gzipOf, gzipsAt } from "./gzcache.ts";
 import { envNumber } from "./limits.ts";
 import { rankOf, TIER_NAMES } from "../shared/perfrank.js";
 import { wantsKtx2, KTX2_KEY } from "../shared/ktx2.js";
-import { normalizeSnapFrame, normalizeSnapQuality } from "../shared/snapframe.js";
+import { normalizeShotFrame, normalizeShotQuality } from "../shared/shotframe.js";
+import { isRoute, markOldRoute } from "../shared/shims.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
-import { hnSessions, hnJti, sessionFromCookie, sessionIdOf, sessionOfRequest, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, HN_ISSUER_KEY, HN_ISS, HN_AUD, HN_LOGIN_URL, HN_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
+import { hnSessions, hnJti, sessionFromCookie, sessionIdOf, worldCaller, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, HN_ISSUER_KEY, HN_ISS, HN_AUD, HN_LOGIN_URL, HN_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
+import { samePrincipal } from "./caller.ts";
 import { verifyToken } from "./aid1.ts";
+import { gitAt } from "./provenance.ts";
 import { createNativeLogin } from "./native-login.ts";
 const nativeLogin = createNativeLogin({
   origin: ownOrigin,
@@ -33,6 +37,8 @@ import { windowLimiter } from "./ratewindow.ts";
 import { vrmHeightFor } from "./vrmheight.ts";
 import { checkFile, checkScale, CheckRefused } from "./buildcheck-queue.ts";
 import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
+import { inspects, perceivedState } from "../shared/protocol/perceive.js";
+import { viewState } from "../shared/protocol/view.js";
 import { screenshots } from "./screenshots.ts";
 import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.ts";
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
@@ -44,7 +50,8 @@ const rebuildWin = new Map<string, { t: number; n: number }>();
 const CLIENTLOG_DIR = process.env.CLIENTLOG_DIR ?? join(WORLDS_DIR, ".clientlogs");
 function mayRead(req: Request): boolean {
   if (!JOIN_TOKEN) return true;
-  return bearerOf(req) === JOIN_TOKEN || httpCaller(req) !== null;
+  const r = worldCaller({ req }, { allowSession: true, sessionScopes: ["worlds:join", "worlds:spectate"], allowAgentToken: true, allowAid1: true, aid1Kind: "agent", allowJoinToken: true });
+  return r.kind !== "anonymous";
 }
 const unauthorized = () => new Response("this world's state is behind its door: send a key it takes as a Bearer header", { status: 401 });
 
@@ -56,10 +63,9 @@ let clientLogStore: ClientLogStore | null = null;
 try { clientLogStore = new ClientLogStore(CLIENTLOG_DIR); } catch (e) { console.warn(`[clientlog] cannot open ${CLIENTLOG_DIR}: ${(e as Error)?.message ?? e}`); }
 registerSystem({ name: "clientlog-retire", everyMs: 3_600_000, fn: (now) => clientLogStore?.retire(now) });
 import { seatStore, announceProfileUpdate, MAX_PROPOSAL_BYTES } from "./seats.ts";
-import { agentTokens, aid1JoinIdentity } from "./auth.ts";
-import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor, youAt, bearerOf, toldOf, httpProven } from "./access.ts";
+import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor, youAt, toldOf, httpProven } from "./access.ts";
 import { interruptedVisitorText } from "./oldworlds.ts";
-import { collidedVisitorText } from "./collided.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { setupPage, setupClaim } from "./setup.ts";
 import { setupOpen } from "./operators.ts";
 import { ClientLogRate, ClientLogStore, LIMITS as CLIENTLOG_LIMITS, scrub, holdsPrivateKey, boundLines } from "./clientlog.ts";
@@ -189,7 +195,7 @@ const BUILD = (() => {
   const gitLine = (...args: string[]) => {
     try {
       return new TextDecoder().decode(
-        Bun.spawnSync(["git", ...args], { cwd: import.meta.dir }).stdout).trim();
+        Bun.spawnSync(["git", ...gitAt(ROOT), ...args]).stdout).trim();
     } catch { return ""; }
   };
   const envIdentity = process.env.BUILD_SHA != null || process.env.BUILD_TIME != null
@@ -269,7 +275,7 @@ function servedGlbPath(rel: string): { path: string; as: "patched copy" | "KTX2 
   }
   const o = join(OPT_DIR, rel);
   if (existsSync(o)) return { path: o, as: "optimized copy" };
-  return { path: rel.startsWith("store/") ? join(OPT_DIR, rel) : join(LIBRARY_DIR, rel), as: "original" };
+  return { path: join(originalRung(rel) ?? LIBRARY_DIR, rel), as: "original" };
 }
 const perfPair = (rel: string, original: string) => {
   const s = servedGlbPath(rel);
@@ -304,14 +310,14 @@ const ROUTES: Route[] = [
   {
     match: (u) => u.pathname === "/ws",
     handler: ({ req, srv }) => {
-      // Session rides the upgrade: browsers attach cookies to WS upgrades, so the join carries a verified identity
-      // without the client ever seeing a token.
-      const session = sessionFromCookie(req.headers.get("cookie"));
-      if (session && crossSiteUpgrade(req)) return new Response("a signed-in socket opens only from this server's own page", { status: 403 });
+      // Only the session id (never the HnSession object) rides the upgrade: every join resolves live against hnSessions.
+      const sid = sessionIdOf(req.headers.get("cookie"));
+      const live = sid ? worldCaller({ sid }, { allowSession: true }).session : null;
+      if (live && crossSiteUpgrade(req)) return new Response("a signed-in socket opens only from this server's own page", { status: 403 });
       const addr = hashedAddress(req, srv);
       const sockKey = socketKeyOf(addressOf(req, srv));
       if (!takeSocket(sockKey, WS_PER_ADDRESS)) return new Response(`your address holds too many connections: the limit is ${WS_PER_ADDRESS}`, { status: 429, headers: { "retry-after": "10" } });
-      if (srv.upgrade(req, { data: { session, addr, sockKey } })) return undefined as unknown as Response;
+      if (srv.upgrade(req, { data: { sid: live ? sid : null, addr, sockKey } })) return undefined as unknown as Response;
       releaseSocket(sockKey);
       return new Response("expected websocket", { status: 400 });
     },
@@ -326,12 +332,13 @@ const ROUTES: Route[] = [
   {
     match: (u, req) => u.pathname === "/clientlog" && req.method === "POST",
     handler: async ({ req, url, srv }) => {
-      const label = (url.searchParams.get("world") ?? "").replace(/[^a-z0-9_-]/gi, "").slice(0, 64);
+      const rawWorld = url.searchParams.get("world") ?? "";
+      const label = WORLD_NAME_RE.test(rawWorld) ? rawWorld : "";
       if (url.searchParams.has("key")) return new Response("key belongs in the Authorization header", { status: 400 });
-      const key = bearerOf(req);
-      const session = sessionOfRequest(req);
-      if (JOIN_TOKEN && key !== JOIN_TOKEN && !session) return new Response("no", { status: 401 });
-      const sender = session ? session.sub.replace(/[^a-z0-9_-]/gi, "-").slice(0, 80) : `addr-${hashedAddress(req, srv)}`;
+      const resolveLogCaller = () => worldCaller({ req }, { allowSession: true, allowJoinToken: true });
+      const first = resolveLogCaller();
+      if (JOIN_TOKEN && !first.session && !first.key) return new Response("no", { status: 401 });
+      const sender = first.session ? first.session.sub.replace(/[^a-z0-9_-]/gi, "-").slice(0, 80) : `addr-${hashedAddress(req, srv)}`;
       const wait = clientLogRate.admit(addressOf(req, srv), sender);
       if (wait !== null) return new Response("slow down", { status: 429, headers: { "retry-after": String(wait), "cache-control": "no-store" } });
       const cl = req.headers.get("content-length");
@@ -341,6 +348,9 @@ const ROUTES: Route[] = [
       let body: string | null = null;
       try { body = await readCapped(req, CLIENTLOG_LIMITS.bodyBytes); } catch { return new Response("bad", { status: 400 }); }
       if (body === null) return new Response("too big", { status: 413 });
+      const after = resolveLogCaller();
+      if (first.session && after.session?.sub !== first.session.sub) return new Response("no", { status: 401 });
+      if (JOIN_TOKEN && !after.session && !after.key) return new Response("no", { status: 401 });
       if (holdsPrivateKey(body)) return new Response("this body holds a private key: not stored", { status: 400 });
       const { text, scrubbed } = scrub(body);
       const { lines, cut } = boundLines(text);
@@ -461,10 +471,13 @@ const ROUTES: Route[] = [
       if (!mayRead(req)) return unauthorized();
       if (!WORLD_NAME_RE.test(wname) || !visibleTo(doorFor(wname), httpVisitor(req, srv))) return j({ error: "no such world" }, 404);
       const w = getWorld(wname);
+      // the same projection as the wire (shared/protocol/perceive.js): without inspect, the world as they perceive it
+      const who = httpVisitor(req, srv), all = !!who.actorId && inspects(w.log.rightsOf(who.actorId));
+      const view = all ? w.state : viewState(perceivedState(w.log.live.state()));
       const record = (eid: string, e: Record<string, unknown>) => ({ id: eid, ...e, model: e.model ?? null, parent: e.parent ?? null });
       const id = url.searchParams.get("id");
       if (id) {
-        const e = w.state.entities[id];
+        const e = view.entities[id];
         if (!e) return j({ error: `no entity "${id}" in ${wname}` }, 404);
         const file = e.model ? resolveLibFile(e.model) : null;
         const sum = file ? await summarizeGlb(file) : null;
@@ -474,7 +487,7 @@ const ROUTES: Route[] = [
       }
       const withBoxes = url.searchParams.get("boxes") !== "0";
       const out = [];
-      for (const [eid, e] of Object.entries(w.state.entities)) {
+      for (const [eid, e] of Object.entries(view.entities)) {
         const file = withBoxes && e.model ? resolveLibFile(e.model) : null;
         const sum = file ? await summarizeGlb(file) : null;
         out.push({ ...record(eid, e), ...(sum ? { bbox: sum.bbox, tris: sum.tris } : {}) });
@@ -491,9 +504,9 @@ const ROUTES: Route[] = [
     handler: async ({ req, url }) => {
       const j = (o: unknown, status = 200) => new Response(JSON.stringify(o),
         { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-      const tok = bearerOf(req) || (url.searchParams.get("token") ?? "");
-      const who = () => agentTokens().byToken.get(tok) ?? aid1JoinIdentity(tok)?.slug;
-      const actor = who();
+      const resolveSeatCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowQueryToken: true });
+      const first = resolveSeatCaller();
+      const actor = first.enrolledAgent ?? first.aid1?.slug ?? null;
       if (!actor) {
         return j({ error: "a named actor is required — a tokens.json bearer or an aid1 credential; the authority token may not write seat profiles" }, 401);
       }
@@ -501,10 +514,14 @@ const ROUTES: Route[] = [
       if (text === null) {
         return j({ error: `proposal exceeds ${MAX_PROPOSAL_BYTES} bytes` }, 413);
       }
-      if (who() !== actor) return j({ error: "not stored: the bearer this proposal came with could not be confirmed after the read (revoked, expired, or the registry unreadable); renew it and resend" }, 401);
+      if (!samePrincipal(first, resolveSeatCaller())) return j({ error: "not stored: the bearer this proposal came with could not be confirmed after the read (revoked, expired, or the registry unreadable); renew it and resend" }, 401);
       let record: unknown;
       try { record = JSON.parse(text); } catch { return j({ error: "body must be JSON" }, 400); }
-      const r = seatStore.propose(record as Record<string, unknown>, actor);
+      const r = seatStore.propose(record as Record<string, unknown>, actor, {
+        confirm: () => samePrincipal(first, resolveSeatCaller())
+          ? { ok: true }
+          : { ok: false, status: 401, why: "not stored: the bearer this proposal came with could not be confirmed before writing (revoked, expired, or the registry unreadable); renew it and resend" },
+      });
       if (!r.ok) return j({ error: r.why }, r.status);
       const notified = announceProfileUpdate(r.name, r.pose, r.rev);
       console.log(`[seats] proposal ${r.name}/${r.pose} by ${actor} → rev ${r.rev}, ${notified} client(s) notified`);
@@ -512,20 +529,21 @@ const ROUTES: Route[] = [
     },
   },
   {
-    match: (u) => u.pathname === "/snap",
+    match: (u) => isRoute(u.pathname, "/screenshot"),
     handler: async ({ req, url, srv }) => {
       if (!mayRead(req)) return unauthorized();
-      // /snap is idle while it waits for the frame: its own timeout, a little past the broker's longest wait, capped at
-      // Bun's 255s idleTimeout ceiling (config.ts keeps SNAP_TIMEOUT_SEC under it).
+      // /screenshot is idle while it waits for the frame: its own timeout, a little past the broker's longest wait, capped at
+      // Bun's 255s idleTimeout ceiling (config.ts keeps SCREENSHOT_TIMEOUT_SEC under it).
       srv.timeout?.(req, Math.min(255, Math.ceil(screenshots.maxWaitMs / 1000) + 5));
-      const w = worlds.get(url.searchParams.get("world") ?? "commons");
+      const wname = url.searchParams.get("world") ?? "commons";
+      const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       const follow = url.searchParams.get("follow") ?? "";
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
       const q = url.searchParams;
       const at = (q.get("at") ?? "").slice(0, 200) || undefined;
-      const quality = normalizeSnapQuality(q.get("quality"));   // a tier's look for this one picture (net_capture.js), sent with the framing
+      const quality = normalizeShotQuality(q.get("quality"));   // a tier's look for this one picture (net_capture.js), sent with the framing
       if (q.has("quality") && !quality) return new Response("quality must be low, medium, high or ultra; leave it out to use the renderer's own settings", { status: 400, headers: { "cache-control": "no-store" } });
-      const frame = { ...normalizeSnapFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") }), ...(quality ? { quality } : {}) };
+      const frame = { ...normalizeShotFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") }), ...(quality ? { quality } : {}) };
       const budget = Number(q.get("budget"));
       const callerBudget = Number.isFinite(budget) && budget >= 1_000 && budget <= 600_000 ? budget : undefined;
       const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal);
@@ -600,12 +618,16 @@ const ROUTES: Route[] = [
       const name = url.searchParams.get("world") ?? "";
       if (!WORLD_NAME_RE.test(name)) return j({ error: `"${name}" is not a world name` }, 400);
       const told = await toldOf(name, caller, httpProven(req));
+      const callerAfter = httpCaller(req);
+      if (!callerAfter || callerAfter.account !== caller.account)
+        return j({ error: "sign in (cookie) or send Authorization: Bearer <your credential>" }, 401);
       if (told.kind === "unavailable") return j(unavailable(name), 404);
       if (told.kind === "interrupted") return j({ world: name, exists: true, you: "none", state: "interrupted", why: interruptedVisitorText(name) });
       if (told.kind === "collided") return j({ world: name, exists: true, you: "none", state: "collided", why: collidedVisitorText(name, told.ids) });
+      if (told.kind === "case-collided") return j({ world: name, exists: true, you: "none", state: "case-collided", siblings: told.siblings, why: caseCollidedOperatorText(name, told.siblings) });
       if (told.kind === "old") return j({ world: name, exists: true, you: "none", state: "old-format", why: told.old.visitor });
       const door = told.door;
-      const y = youAt(door, caller);
+      const y = youAt(door, callerAfter);
       return j({ world: name, exists: true, you: y.you, ...(y.why && y.you !== "enter" ? { why: y.why } : {}) });
     },
   },
@@ -635,6 +657,7 @@ const ROUTES: Route[] = [
     handler: ({ req, url, srv }) => !mayRead(req) ? unauthorized() : new Response(
       JSON.stringify((() => {
         const name = url.searchParams.get("world") ?? "commons";
+        if (!WORLD_NAME_RE.test(name)) return { transport: "sfu", active: false };
         const w = worlds.get(name);
         return w && !visibleTo(doorFor(name), httpVisitor(req, srv)) ? { transport: "sfu", active: false } : sfuDiag(name);
       })()),
@@ -687,12 +710,8 @@ const ROUTES: Route[] = [
     match: (u, req) => u.pathname === "/rebuild" && req.method === "POST",
     handler: ({ req, url, srv }) => {
       if (JOIN_TOKEN) {
-        const key = bearerOf(req);
-        const ok = (key && (key === JOIN_TOKEN || agentTokens().byToken.has(key) || !!aid1JoinIdentity(key)))
-          // a cookie rides requests from sibling subdomains (SameSite=Lax is per-SITE): never from another site's page.
-          // Embodied sign-ins only (worlds:join), as /upload asks: a spectate-only session can't rebuild
-          || !!sessionOfRequest(req)?.scopes.includes("worlds:join");
-        if (!ok) return new Response("sign in or send the authority key as a Bearer header", { status: 401 });
+        const caller = worldCaller({ req }, { allowSession: true, sessionScopes: ["worlds:join"], allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowJoinToken: true });
+        if (caller.kind === "anonymous") return new Response("sign in or send the authority key as a Bearer header", { status: 401 });
       }
       const ip = addressOf(req, srv);
       const w = rebuildWin.get(ip) ?? { t: 0, n: 0 };
@@ -710,7 +729,7 @@ const ROUTES: Route[] = [
     match: (u, req) => u.pathname === "/thumb" && req.method === "POST",
     handler: async ({ req, url }) => {
       if (url.searchParams.has("token")) return new Response("key belongs in the Authorization header", { status: 400 });
-      if (JOIN_TOKEN && bearerOf(req) !== JOIN_TOKEN)
+      if (JOIN_TOKEN && !worldCaller({ req }, { allowJoinToken: true }).key)
         return new Response("token required", { status: 401 });
       const safe = (url.searchParams.get("name") ?? "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48);
       if (!safe) return new Response("name required", { status: 400 });
@@ -855,8 +874,7 @@ const ROUTES: Route[] = [
       if (url.searchParams.get("native") === "1" && /\.(glb|vrm)$/i.test(rel)) {
         const patched = normalize(join(PATCH_DIR, rel));
         if (patched.startsWith(PATCH_DIR + sep) && existsSync(patched)) return serveFrom(PATCH_DIR, rel, true, req, versioned);
-        if (rel.startsWith("store/")) return serveFrom(OPT_DIR, rel, true, req, true);
-        return serveFrom(LIBRARY_DIR, rel, true, req, versioned);
+        return serveFrom(originalRung(rel) ?? LIBRARY_DIR, rel, true, req, versioned);   // after a deliberate patch, the original
       }
       {
         const p = normalize(join(PATCH_DIR, rel));
@@ -922,7 +940,8 @@ const ROUTES: Route[] = [
   },
   {
     match: (u) => u.pathname === "/health",
-    handler: () => new Response(JSON.stringify({ ok: true, nonce: process.env.BENCH_NONCE ?? null, pid: process.pid }),
+    handler: () => new Response(JSON.stringify({ ok: true, nonce: process.env.BENCH_NONCE ?? null, pid: process.pid,
+      recording: RECORD ? (framesStatus.stopped ? "stopped" : "on") : "off", ...(RECORD && framesStatus.stopped ? { recordingStopped: framesStatus.stopped } : {}) }),
       { headers: { "content-type": "application/json" } }),
   },
   {
@@ -997,7 +1016,8 @@ export function route(req: Request, srv: Srv): Response | Promise<Response> {
   for (const r of ROUTES) {
     if (!r.match(url, req)) continue;
     const out = r.handler({ req, url, srv });
-    return out instanceof Promise ? out.then(isolate) : isolate(out);
+    const done = (res: Response) => markOldRoute(url.pathname, isolate(res));
+    return out instanceof Promise ? out.then(done) : done(out);
   }
   return isolate(new Response("not found", { status: 404 }));
 }

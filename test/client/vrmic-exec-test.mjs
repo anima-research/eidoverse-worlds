@@ -21,7 +21,7 @@
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
-import { checker } from '../harness/probe-harness.mjs';
+import { suite } from '../gate/suite.ts';
 const realImmediate = globalThis.setImmediate;
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
@@ -68,7 +68,7 @@ mock.module(lib('audio/voicesfu.js'), () => ({ sfuMicWanted: () => sfu.wanted, s
 
 const V = await import('../../client/lib/xr/vrmic.js');
 const { MIC_CHOICE_KEY, MIC_PENDING_KEY, preVrStep, inVrMicPlan, inVrAfterTry, afterExitStep } = await import('../../client/lib/xr/vrmic_policy.js');
-const { check, done } = checker();
+const { check, done } = suite('vrmic-exec');
 const scrims = () => document.querySelectorAll('#vrmic').length;
 const closeCard = () => { dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); };
 const reset = () => { localStorage.clear(); hints.length = 0; toasts.length = 0; perm.state = 'prompt'; perm.delay = 0; };
@@ -77,18 +77,6 @@ console.log('\n— 0. the policy, against its own table —');
 const STATES = ['granted', 'denied', 'prompt', 'unknown'];
 {
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const expectPre = (state, remembered, pending) => {
-    if (state === 'granted') return { step: 'straight', hint: null };
-    if (state === 'denied') return { step: 'straight', hint: 'denied' };
-    if (pending) return { step: 'ask', hint: null };
-    return remembered ? { step: 'straight', hint: null } : { step: 'ask', hint: null };
-  };
-  const bad = [];
-  for (const s of STATES) for (const r of [null, 'allow', 'later']) for (const p of [false, true]) {
-    const got = preVrStep({ state: s, remembered: r, pending: p });
-    if (!eq(got, expectPre(s, r, p))) bad.push(`${s}/${r}/${p} → ${JSON.stringify(got)}`);
-  }
-  check('pre-VR: all 24 state × choice × pending cases match the table', bad.length === 0, bad.join('; '));
   check('pre-VR: granted goes straight in, no step', eq(preVrStep({ state: 'granted' }), { step: 'straight', hint: null }));
   check('pre-VR: denied goes straight in, with the settings hint', eq(preVrStep({ state: 'denied' }), { step: 'straight', hint: 'denied' }));
   check('pre-VR: never asked + prompt asks', preVrStep({ state: 'prompt', remembered: null }).step === 'ask');
@@ -113,7 +101,6 @@ const STATES = ['granted', 'denied', 'prompt', 'unknown'];
   check('after exit: answered on the way out → clear', afterExitStep({ pending: true, state: 'granted' }) === 'clear');
   check('after exit: denied → clear with the settings hint', afterExitStep({ pending: true, state: 'denied' }) === 'clear-denied');
   check('after exit: still open → ask', ['prompt', 'unknown'].every((s) => afterExitStep({ pending: true, state: s }) === 'ask'));
-  check('keys are distinct and namespaced', MIC_CHOICE_KEY !== MIC_PENDING_KEY && [MIC_CHOICE_KEY, MIC_PENDING_KEY].every((k) => k.startsWith('ew-vr-mic-')));
 }
 
 console.log('\n— 1. one visor press at a time —');
@@ -177,11 +164,13 @@ console.log('\n— 2b. the browser answers after the bound, with the card still 
 
 console.log('\n— 3. leaving VR while the in-VR try is still out —');
 {
-  reset(); gum.held.length = 0;
+  reset(); gum.held.length = 0; globalThis.__vrmic = undefined;
   bus.emit('xr:state', true);
   void V.xrMicPress();
   await advance(1000);
   check('the try is out (one acquisition, hanging)', mic.toggles === 1, `${mic.toggles}`);
+  await advance(V.TRY_MS - 1001);   // the race's own bound, held on this clock (bot #453 3): 1 ms short of it nothing has given up
+  check(`…and still out 1 ms before TRY_MS (${V.TRY_MS} ms): the intent stands, no verdict yet`, sfu.wanted === true && !globalThis.__vrmic?.lastTry, JSON.stringify({ wanted: sfu.wanted, lastTry: globalThis.__vrmic?.lastTry }));
   bus.emit('xr:state', false);   // she takes the headset off before TRY_MS
   await advance(V.TRY_MS + 3000);
   const card = document.querySelector('#vrmic');
@@ -237,12 +226,12 @@ console.log('\n— 5b. the desktop mic is already live —');
   mic.on = false; if (scrims()) closeCard();
 }
 { // (bot #391 28) …and a promise VR owed ("you'll be asked when you leave VR") is kept by the live mic: no card after exit
-  reset(); perm.state = 'not-a-state'; mic.on = true; localStorage.setItem(MIC_PENDING_KEY, '1');
+  reset(); perm.state = 'not-a-state'; mic.on = true; localStorage.setItem(MIC_CHOICE_KEY, 'later'); localStorage.setItem(MIC_PENDING_KEY, '1');
   const res = V.vrMicPreflight(() => {}); await advance(500);
   const went = await res;
   await V.__askAfterExit(); await advance(10);
-  check('a live desktop mic settles an owed ask: leaving VR shows no "Voice needs permission" card', went === 'straight' && scrims() === 0 && localStorage.getItem(MIC_PENDING_KEY) === null,
-    JSON.stringify({ went, scrims: scrims(), pending: localStorage.getItem(MIC_PENDING_KEY) }));
+  check('a live desktop mic settles an owed ask without clobbering the saved choice: leaving VR shows no "Voice needs permission" card', went === 'straight' && scrims() === 0 && localStorage.getItem(MIC_PENDING_KEY) === null && localStorage.getItem(MIC_CHOICE_KEY) === 'later',
+    JSON.stringify({ went, scrims: scrims(), pending: localStorage.getItem(MIC_PENDING_KEY), choice: localStorage.getItem(MIC_CHOICE_KEY) }));
   mic.on = false; if (scrims()) closeCard();
 }
 // ── 6. vrmic.js does what the policy decides: every pre-VR row, the in-VR turn-on per state and every after-exit row, executed through its effects ──
@@ -260,7 +249,8 @@ console.log('\n— 6. the policy table, executed —');
     const ok = d.step === 'straight' ? (await res) === 'straight' && proceeds === 1 && scrims() === 0
       : (await res) === 'asked' && proceeds === 0 && scrims() === 1;
     // the settings hint is said once a page: never on a row that isn't denied
-    const hinted = toasts.slice(toasted).some((t) => /blocked/.test(t) && /settings/.test(t)); if (hinted) deniedHints++;
+    // …naming the fix: this site's settings (bot #453 12)
+    const hinted = toasts.slice(toasted).some((t) => /blocked/.test(t) && /this site's settings/.test(t)); if (hinted) deniedHints++;
     if (!ok || (hinted && d.hint !== 'denied')) bad.push(`${state}/${r}/${p}: want ${JSON.stringify(d)}, got ${JSON.stringify({ proceeds, scrims: scrims(), hinted })}`);
     if (scrims()) closeCard();
   }

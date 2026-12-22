@@ -14,6 +14,7 @@ import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-1
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
+import { suite } from '../gate/suite.ts';
 
 const STUB = fileURLToPath(new URL('../stubs/lod-client-stub.mjs', import.meta.url));
 plugin({
@@ -35,15 +36,15 @@ const store = new Map<string, string>();
 const stub: any = await import('../stubs/lod-client-stub.mjs');
 const M: any = await import('../../client/lib/realize/models.js');
 const S: any = await import('../../client/lib/state.js');
+const H: any = await import('../../client/lib/arrivalhold.js');
+const { groundStep } = await import('../../client/lib/player/groundstep.js');
 const { scratchWorld } = await import('../harness/scratchworld.ts');
 const { emptyView } = await import('../../shared/protocol/view.js');
+const { qFromYaw } = await import('../../shared/rot.js');
 const { bus } = await import('../../client/lib/base.js');
 
-let failures = 0;
-const check = (label: string, ok: boolean, detail?: string) => {
-  console.log(`  ${ok ? '\x1b[32m✓\x1b[0m' : '\x1b[31m✗\x1b[0m'} ${label}${!ok && detail ? `\n      ${detail}` : ''}`);
-  if (!ok) failures++;
-};
+const SU = suite('realized-lifecycle');
+const check = (label: string, cond: unknown, detail?: unknown) => SU.check(label, cond, detail);
 // the realizer's work is microtasks (the scheduler pumps on queueMicrotask): a few loop turns, no timer
 const settle = async () => { for (let i = 0; i < 24; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -71,6 +72,162 @@ const noErrors = (label: string) => { check(`${label}: no realizer error reporte
 M.initModelsRealizer();
 S.hydrate(emptyView());
 stub.camera.position.set(0, 0, 0);
+
+// ---- 0. arrival hold (folded from arrivalhold-test.ts; runs FIRST before any lib-geom sets geomLanded)
+{
+  const Wah = scratchWorld('arrivalhold');
+  const ahDoor = (tool: string, args: any) => { const r = Wah.call(tool, args); if (!r.ok) throw new Error(`${tool} ${JSON.stringify(args)} refused: ${JSON.stringify(r.refused)}`); S.applyView(structuredClone(Wah.view())); return r; };
+  const BLDG = { bbox: { size: [4, 4, 4], center: [0, 2, 0] } };
+  const at = (id: string) => S.state.st.entities[id];
+  const said = (id: string) => JSON.stringify({ rec: { pos: at(id)?.pos, parent: at(id)?.parent }, arriving: M.modelArriving(id), foot: M.modelFootprint(id, at(id)) });
+
+  stub.setHold(true);
+  console.log('\narrival hold — a restored body at the origin, a building still loading near it or not\n');
+
+  {
+    ahDoor('create', { id: 'far', model: lib('far'), components: { transform: { pos: [500, 0, 0] } } });
+    await settle();
+    check('AH0 setup: tracked, nothing loading', M.realizedAs('far') && !stub.held.some((x: any) => x.model === lib('far')), said('far'));
+    check('AH0a before the geom follow-up, an unsized model far off holds the body', M.modelArriving('far') && H.solidArriving(0, 0), said('far'));
+    bus.emit('lib-geom', {});
+    check('AH0b after an empty follow-up, it no longer does', !M.modelArriving('far') && !H.solidArriving(0, 0), said('far'));
+    ahDoor('delete', { id: 'far' });
+  }
+  {
+    bus.emit('lib-geom', { [lib('home')]: BLDG });
+    ahDoor('create', { id: 'cart', components: { transform: { pos: [200, 0, 0], q: qFromYaw(Math.PI / 2), scale: [2, 2, 2] } } });
+    ahDoor('create', { id: 'home', model: lib('home'), components: { parent: { to: 'cart' }, transform: { pos: [0, 0, -100] } } });
+    await settle();
+    check('AH1 setup: the building is still loading, parented, its own pos 100 m from the body',
+      M.modelArriving('home') && at('home')?.parent?.to === 'cart' && Math.hypot(at('home').pos[0], at('home').pos[2]) === 100, said('home'));
+    check('AH1 a building whose carrier puts it under the body holds the body, however far its local pos is', H.solidArriving(0, 0), said('home'));
+    ahDoor('delete', { id: 'home' }); ahDoor('delete', { id: 'cart' });
+  }
+  {
+    bus.emit('lib-geom', { [lib('shed')]: BLDG });
+    stub.camera.position.set(200, 0, 0);
+    ahDoor('create', { id: 'dray', components: { transform: { pos: [200, 0, 0] } } });
+    ahDoor('create', { id: 'shed', model: lib('shed'), components: { parent: { to: 'dray' }, transform: { pos: [0, 0, 0] } } });
+    await settle();
+    stub.camera.position.set(0, 0, 0);
+    check('AH2 setup: the building is still loading, its own pos at the body', M.modelArriving('shed') && at('shed')?.pos?.join() === '0,0,0', said('shed'));
+    check('AH2 a building whose carrier puts it 200 m off does not hold the body, though its local pos is at it', !H.solidArriving(0, 0), said('shed'));
+    ahDoor('delete', { id: 'shed' }); ahDoor('delete', { id: 'dray' });
+  }
+  {
+    bus.emit('lib-geom', { [lib('deck')]: { bbox: { size: [1, 0.2, 1], center: [0, 0.1, 0] } } });
+    ahDoor('create', { id: 'deck', model: lib('deck'), components: { transform: { pos: [-45, 0, 0], scale: [100, 1, 1] } } });
+    await settle();
+    check('AH3 setup: the floor is still loading, scaled per axis', M.modelArriving('deck') && Array.isArray(at('deck')?.scale3), said('deck'));
+    check('AH3 a floor stretched 100× along x, its far end 5 m from the body, holds it', H.solidArriving(0, 0), said('deck'));
+    ahDoor('delete', { id: 'deck' });
+  }
+  {
+    bus.emit('lib-geom', { [lib('mast')]: { bbox: { size: [0.5, 60, 0.5], center: [0, 30, 0] } } });
+    const s = Math.SQRT1_2;
+    ahDoor('create', { id: 'mast', model: lib('mast'), components: { transform: { pos: [40, 0, 0], q: [0, 0, s, s] } } });
+    await settle();
+    check('AH4 setup: the mast is still loading', M.modelArriving('mast'), said('mast'));
+    check('AH4 a mast lying across the body\'s spot holds it, though it stands 40 m off', H.solidArriving(0, 0), said('mast'));
+    ahDoor('delete', { id: 'mast' });
+  }
+  {
+    bus.emit('lib-geom', { [lib('hut')]: BLDG });
+    stub.camera.position.set(200, 0, 0);
+    ahDoor('create', { id: 'raft', components: { transform: { pos: [200, 0, 0] }, motion: { type: 'spin', degPerSec: 30 } } });
+    ahDoor('create', { id: 'hut', model: lib('hut'), components: { parent: { to: 'raft' }, transform: { pos: [0, 0, 0] } } });
+    await settle();
+    stub.camera.position.set(0, 0, 0);
+    check('AH5 setup: the building is still loading, its carrier moving, itself not', M.modelArriving('hut') && at('raft')?.motion?.type === 'spin' && !at('hut')?.motion, said('hut'));
+    check('AH5 a building on a moving carrier holds the body wherever the carrier is folded', H.solidArriving(0, 0), said('hut'));
+    ahDoor('delete', { id: 'hut' }); ahDoor('delete', { id: 'raft' });
+  }
+  {
+    const realNow = performance.now.bind(performance);
+    let now = realNow();
+    (performance as any).now = () => now;
+    const warned: string[] = [];
+    const realWarn = console.warn;
+    console.warn = (...a: unknown[]) => { warned.push(a.join(' ')); };
+    try {
+      bus.emit('lib-geom', { [lib('pad')]: BLDG });
+      ahDoor('create', { id: 'pad', model: lib('pad'), components: { transform: { pos: [0, 0, 0] } } });
+      await settle();
+      const body = { x: 0, y: 3, z: 0 };
+      check('AH6 setup: a building loads under the body; the world is hydrated', M.modelArriving('pad') && S.state.hydrated, said('pad'));
+      check('AH6 with no restore, nothing is held', !H.heightHeld(body));
+      H.holdHeightUntilSolid(1000);
+      now += 5000;
+      const first = H.heightHeld(body);
+      now += 900;
+      const late = H.heightHeld(body);
+      check('AH7 a restore holds the body while the building loads; its bound runs from the first step, not the restore', first && late, JSON.stringify({ first, late }));
+      now += 200;
+      check('AH8 at its bound the hold gives up, and says once what was still on its way',
+        !H.heightHeld(body) && warned.length === 1 && /gave up .* 1s .*still on its way near it: pad/.test(warned[0]), JSON.stringify(warned));
+      check('AH8 ...and holds nothing after', !H.heightHeld(body) && warned.length === 1, JSON.stringify(warned));
+      ahDoor('delete', { id: 'pad' });
+      H.holdHeightUntilSolid(1000);
+      check('AH9 with nothing near on its way, a restore lets go at the first step', !H.heightHeld(body));
+      ahDoor('create', { id: 'pad2', model: lib('pad'), components: { transform: { pos: [0, 0, 0] } } });
+      await settle();
+      check('AH9 ...and a model that starts loading under it later does not hold it again', M.modelArriving('pad2') && !H.heightHeld(body), said('pad2'));
+      ahDoor('delete', { id: 'pad2' });
+      S.reset();
+      H.holdHeightUntilSolid(1000);
+      check('AH10 before the world is hydrated, a restore holds: nothing is known to have arrived', !S.state.hydrated && H.heightHeld(body));
+      now += 1100;
+      check('AH10 ...up to its bound', !H.heightHeld(body) && /the world never hydrated/.test(warned.at(-1) ?? ''), JSON.stringify(warned.at(-1)));
+      // AH11 (#339 #6): virtual safety floor — jump rises & returns to heldY, higher collider steps up, and once the
+      // arriving collider finishes loading (before timeout) heldFloor turns null so a lower real floor drops immediately.
+      S.hydrate(emptyView());
+      bus.emit('lib-geom', { [lib('pad')]: BLDG });
+      ahDoor('create', { id: 'pad3', model: lib('pad'), components: { transform: { pos: [0, 0, 0] } } });
+      await settle();
+      const restored = { x: 0, y: 3.3, z: 0 };
+      H.holdHeightUntilSolid(120_000);
+      const hy = H.heldFloor(restored);
+      let st = { y: restored.y, vy: 5.6, grounded: false }, apex = restored.y;
+      for (let i = 0; i < 60; i++) {
+        const fl = Math.max(0, H.heldFloor({ x: 0, y: st.y, z: 0 }) ?? 0);
+        st = groundStep(st, fl, 1 / 60, 0, { floor: fl });
+        if (st.y > apex) apex = st.y;
+      }
+      const jumpedAndLanded = apex > 4.0 && Math.abs(st.y - 3.3) < 1e-6 && st.grounded;
+      const steppedUp = groundStep({ y: 3.3, vy: 0, grounded: true }, Math.max(3.6, H.heldFloor(restored) ?? 0), 1 / 60, 0.2, { floor: 3.6 }).y === 3.6;
+      // Finish loading pad3 AND fit its collider (drain) well before the 120 s timeout; real floor is lower (1.8 < 3.3).
+      stub.setHold(false);
+      await releaseAll();
+      const beforeCollider = H.heldFloor(restored);
+      drain();
+      const afterLoad = H.heldFloor(restored);
+      let fall = { y: 3.3, vy: 0, grounded: true };
+      for (let i = 0; i < 60; i++) fall = groundStep(fall, 1.8, 1 / 60, 0, { floor: 1.8 });
+      check('AH11 virtual floor lets jump/step-up run while held, then ends as soon as the collider fits so a lower floor drops immediately',
+        hy === 3.3 && jumpedAndLanded && steppedUp && beforeCollider === 3.3 && afterLoad === null && Math.abs(fall.y - 1.8) < 1e-6 && fall.grounded,
+        JSON.stringify({ hy, apex: +apex.toFixed(2), stY: +st.y.toFixed(2), steppedUp, beforeCollider, afterLoad, fallY: +fall.y.toFixed(2) }));
+      ahDoor('delete', { id: 'pad3' });
+      // AH12 (#339 #13): releaseHeightHold disarms a pending or active hold while a collider is still loading.
+      stub.setHold(true);
+      ahDoor('create', { id: 'pad4', model: lib('pad'), components: { transform: { pos: [0, 0, 0] } } });
+      await settle();
+      H.holdHeightUntilSolid(120_000);
+      H.releaseHeightHold();
+      check('AH12 releaseHeightHold disarms a pending hold even while a solid model is still loading',
+        M.modelArriving('pad4') && H.heldFloor(restored) === null && !H.heightHeld(restored), said('pad4'));
+      ahDoor('delete', { id: 'pad4' });
+    } finally {
+      (performance as any).now = realNow;
+      console.warn = realWarn;
+    }
+  }
+  stub.setHold(false);
+  await releaseAll();
+  stub.reports.length = 0;
+  stub.camera.position.set(0, 0, 0);
+  S.hydrate(emptyView());
+  Wah.close?.();
+}
 
 console.log('\nrealized lifecycle — four registries, one id, every seam\n');
 
@@ -182,6 +339,9 @@ console.log('\nrealized lifecycle — four registries, one id, every seam\n');
   door('create', { id: 'cup', model: lib('cup'), components: { parent: { to: seat }, transform: { pos: [0, 0.1, 0] } } }); await settle(); drain();
   const cup = stub.entities.get('cup');
   check('cargo on the part socket rides inside it', cup?.parent === so, JSON.stringify({ parent: cup?.parent?.userData }));
+  door('set', { id: 'cup', component: 'transform', value: { pos: [0, 0.1, 0], scale: [3, 3, 3] } }); await settle(); drain();
+  check('a scale-only edit on a parented thing applies (sc in relKey)', Math.abs(cup.scale.x - 3) < 1e-6, JSON.stringify({ scale: cup.scale.toArray() }));
+  door('set', { id: 'cup', component: 'transform', value: { pos: [0, 0.1, 0], scale: [1, 1, 1] } }); await settle(); drain();
   // the swing swings (motion.js keeps the rest pose as mbase and turns the pivot): the seat and its cargo go with it
   pivot.userData.mbase = { pos: pivot.position.toArray(), quat: pivot.quaternion.toArray() };
   const before = wp(cup).clone();
@@ -192,6 +352,15 @@ console.log('\nrealized lifecycle — four registries, one id, every seam\n');
   delete so.userData.mountRel; M.reconcileModels();
   pivot.quaternion.set(0, 0, 0, 1); host.updateMatrixWorld(true);
   check('re-attached mid-swing, the socket still sits where the part at rest puts it', wp(so).distanceTo(want) < 1e-9, JSON.stringify({ at: wp(so).toArray(), want: want.toArray() }));
+  // pose update on a part-attached socket under a scaled GLB node keeps attachAtRest's compensated scale (refreshModel must not clobber it)
+  pivot.scale.setScalar(0.5);
+  delete so.userData.mountRel; M.reconcileModels();
+  door('set', { id: seat, component: 'transform', value: { pos: [0, 0.5, 0.15], q: [0, 0, 0, 1], scale: [1, 1, 1] } }); await settle(); drain();
+  check('pose update on a part-attached socket under a 0.5x GLB node keeps its compensated 2x local scale',
+    Math.abs(so.scale.x - 2) < 1e-6 && Math.abs(so.scale.y - 2) < 1e-6 && Math.abs(so.scale.z - 2) < 1e-6,
+    JSON.stringify({ scale: so.scale.toArray() }));
+  pivot.scale.setScalar(1);
+  delete so.userData.mountRel; M.reconcileModels();
   // residency: a host whose sockets are bare frames still demotes (they move onto its stand-in); a part socket keeps it real
   spawnAt('bench', 6); await settle(); drain();
   door('create', { id: 'bench-rest', components: { parent: { to: 'bench' }, transform: { pos: [0, 0.5, 0], scale: [1, 1, 1] }, socket: { name: 'rest' }, station: {} } });
@@ -316,6 +485,19 @@ console.log('\nrealized lifecycle — four registries, one id, every seam\n');
   noErrors('dismount');
 }
 
-console.log(`\n${failures ? `\x1b[31m${failures} failed\x1b[0m` : '\x1b[32mall passed\x1b[0m'}\n`);
+// ---- 13. residency reads the camera's WORLD position (ported from camera-world-probe, 12-06). In XR the camera is a child of
+// the rig (xr.js rig.add(camera)), so camera.position is the head's offset inside the rig: read that way, everything near
+// spawn was ~1.6 m away in VR, loaded at full detail and never went to its LOD.
+// Mutation (must go red): make models.js camWorld return camera.position.
+{
+  const cam = stub.camera, home = cam.parent;
+  const rig = new stub.THREE.Group(); rig.position.set(200, 0, -300); stub.scene.add(rig);
+  rig.add(cam); cam.position.set(0, 1.6, 0); rig.updateMatrixWorld(true);
+  const origin = M.residencyDistance({ pos: [0, 0, 0] }), nearRig = M.residencyDistance({ pos: [203, 0, -300] });
+  check('a camera in a rig 360 m out: a thing at the origin is ~360 m away (not the head\'s rig-local 1.6 m)', origin > 300, `d = ${origin}`);
+  check('…and a thing beside the rig is close', nearRig < 5, `d = ${nearRig}`);
+  rig.remove(cam); if (home) home.add(cam); stub.scene.remove(rig); cam.position.set(0, 0, 0); cam.updateMatrixWorld(true);
+}
+
 W.close?.();
-process.exit(failures ? 1 : 0);
+SU.done();

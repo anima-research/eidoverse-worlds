@@ -159,7 +159,7 @@ const ROW = {
     }
     if (tree && r.enabled != null) {
       const s = 24, bx = pad + ind + 24, by = y + rowH / 2 - s / 2;
-      if (r.enabled) { box(g, bx, by, s, s, T.accent, null, 4); icon(g, 'check', bx + s / 2, by + s / 2, 18, '#ffffff', 3); }
+      if (r.enabled) { box(g, bx, by, s, s, T.well, T.accent, 4); icon(g, 'check', bx + s / 2, by + s / 2, 18, T.accent, 3); }
       else box(g, bx, by, s, s, T.well, T.dim, 4);
       if (r.offable !== false) regions.unshift({ x: bx - 4, y: y + IN, w: s + 8, h: V.minHit, action: 'enable', payload: { id: r.id, on: !r.enabled } });
     }
@@ -182,9 +182,11 @@ export const WIDGETS = {
   info: {
     dom(f, D) { const { row, setLabel, ro, el, put } = D;
       const s = put(el('span', 'sp-info'), f.value, ro.icons);
+      if (f.role) s.setAttribute('role', f.role);
       // a long value is cut at the panel's edge: hover shows it whole, a click unfolds it in place
       // a short value carries no title of its own: an empty one would hide the row's hint (an element's title="" is 'no advice')
-      const full = () => { const t = s.textContent ?? ''; if (t.length > 40) s.title = t; else s.removeAttribute('title'); s.classList.toggle('sp-info-long', t.length > 40); };
+      const wraps = /\bsp-wrap\b|\bsp-title-ro\b/.test(f.cls ?? '');
+      const full = () => { const t = s.textContent ?? ''; const long = !wraps && t.length > 40; if (long) s.title = t; else s.removeAttribute('title'); s.classList.toggle('sp-info-long', long); };
       full(); s.onclick = () => { if (s.classList.contains('sp-info-long')) s.classList.toggle('sp-info-open'); };
       row.append(s);
       row.update = (nf) => { setLabel(nf); put(s, nf.value, ro.icons); full(); };
@@ -226,24 +228,26 @@ export const WIDGETS = {
       if (label && ro.icons && !f.disabled) {
         label.classList.add('sp-chan');
         st.key = f.k; st.commitRun = (pairs) => edit('__run', pairs);
-        st.peers = () => (row.classList.contains('chan-sel') ? [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])].map((r) => r._st).filter((x) => x && x !== st) : []);
-        const chans = () => [...(row.parentElement?.children ?? [])].filter((r) => r.classList?.contains('sp-row') && r.querySelector('.sp-chan'));
+        const scope = () => row.closest?.('.schema-scroll') ?? row.parentElement;
+        st.peers = () => (row.classList.contains('chan-sel') ? [...(scope()?.querySelectorAll('.sp-row.chan-sel') ?? [])].map((r) => r._st).filter((x) => x && x !== st) : []);
+        const chans = () => [...(scope()?.querySelectorAll('.sp-row') ?? [])].filter((r) => r.querySelector('.sp-chan'));
         const selectRun = (a, b, keep) => { const L = chans(); const i = L.indexOf(a), j = L.indexOf(b); if (i < 0 || j < 0) return;
           if (!keep) for (const r of L) r.classList.remove('chan-sel'); for (let k = Math.min(i, j); k <= Math.max(i, j); k++) L[k].classList.add('chan-sel'); };
         const selectKey = (e) => {
-          const sel = [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])];
-          if (e.ctrlKey || e.metaKey) { row.classList.toggle('chan-sel'); row.parentElement._chanAnchor = row; return; }   // keys: selectExtend
-          if (e.shiftKey && row.parentElement?._chanAnchor?.isConnected) { selectRun(row.parentElement._chanAnchor, row, false); return; }   // keys: selectExtend
+          const sc = scope();
+          const sel = [...(sc?.querySelectorAll('.sp-row.chan-sel') ?? [])];
+          if (e.ctrlKey || e.metaKey) { row.classList.toggle('chan-sel'); if (sc) sc._chanAnchor = row; return; }   // keys: selectExtend
+          if (e.shiftKey && sc?._chanAnchor?.isConnected) { selectRun(sc._chanAnchor, row, false); return; }   // keys: selectExtend
           const only = sel.length === 1 && sel[0] === row;
           for (const r of sel) r.classList.remove('chan-sel');
           if (!only) row.classList.add('chan-sel');
-          if (row.parentElement) row.parentElement._chanAnchor = row;
+          if (sc) sc._chanAnchor = row;
         };
         st.bindScrub(label, (e) => { if (label._ranged) { label._ranged = false; return; } selectKey(e); });
         st.onSelectKey = selectKey;
         const rangeDrag = (src) => src.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const y0 = e.clientY, x0 = e.clientX, keep = e.ctrlKey || e.metaKey;   // keys: selectExtend
-          const move = (ev) => { if (!src._ranging) { if (Math.abs(ev.clientY - y0) < 6 || Math.abs(ev.clientY - y0) < Math.abs(ev.clientX - x0)) return; src._ranging = true; src._ranged = true; src.blur?.(); }
-            const over = document.elementFromPoint(x0, ev.clientY)?.closest?.('.sp-row'); if (over && chans().includes(over)) { selectRun(row, over, keep); row.parentElement._chanAnchor = row; } };
+          const move = (ev) => { if (!src._ranging) { if (st.scrubbing?.()) return; if (Math.abs(ev.clientY - y0) < 6 || Math.abs(ev.clientY - y0) < Math.abs(ev.clientX - x0)) return; src._ranging = true; src._ranged = true; src.blur?.(); }
+            const over = document.elementFromPoint(x0, ev.clientY)?.closest?.('.sp-row'); const sc = scope(); if (over && chans().includes(over)) { selectRun(row, over, keep); if (sc) sc._chanAnchor = row; } };
           const up = () => { removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); setTimeout(() => { src._ranging = false; src._ranged = false; }, 0); };
           addEventListener('pointermove', move, true); addEventListener('pointerup', up, true); });
         rangeDrag(label); rangeDrag(st.num);
@@ -259,14 +263,14 @@ export const WIDGETS = {
   range: {
     dom(f, D) { const { row, setLabel, edit, el } = D;
       const { lo, hi, st, dp } = FACTS.range(f);
-      const sl = el('input', 'sp-range'); sl.type = 'range'; sl.min = lo; sl.max = hi; sl.step = st; sl.value = f.value ?? lo;
+      const sl = el('input', 'sp-range'); sl.type = 'range'; sl.min = lo; sl.max = hi; sl.step = st; sl.value = f.value ?? lo; sl.disabled = !!f.disabled;
       const out = el('span', 'sp-range-val', `${trimNum(+sl.value, dp)}${f.unit ?? ''}`);
       const paint = () => sl.style.setProperty('--p', `${((sl.value - lo) / (hi - lo || 1)) * 100}%`);
       paint();
       const face = () => { paint(); out.textContent = `${trimNum(+sl.value, dp)}${f.unit ?? ''}`; };
       sl.oninput = () => { face(); edit(f.k, +sl.value, null, { live: true }); };
       sl.onchange = () => { face(); edit(f.k, +sl.value); };
-      row.update = (nf) => { setLabel(nf); if (document.activeElement !== sl) { sl.value = nf.value ?? lo; face(); } };
+      row.update = (nf) => { setLabel(nf); sl.disabled = !!nf.disabled; if (document.activeElement !== sl) { sl.value = nf.value ?? lo; face(); } };
       row.append(sl, out);
     },
     legacy(f, P) { const { g, regions, C, font, pad, vx, width, rowH, y, roundRect } = P;
@@ -377,7 +381,7 @@ export const WIDGETS = {
       const setOpen = (on) => { if (on && dis) return; openPickers[on ? 'add' : 'delete'](f.k); pick.hidden = !on; sw.classList.toggle('open', on); if (on) paintRecent(); };
       function commit(c) { if (dis || !Number.isInteger(c)) return; cur = c; noteRecent(c); paintRecent(); show(); edit(f.k, c); }
       sw.onclick = () => setOpen(pick.hidden);
-      sw.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(pick.hidden); } };
+      sw.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(pick.hidden); } };   // keys: none — a focused swatch's Enter / Space (a button's own keys)
       hexIn.onchange = () => { const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hexIn.value.trim()); if (!m) { hexIn.value = hex(cur); return; } const h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]; commit(parseInt(h, 16)); };
       pick.append(grid, recentRow, hexIn);
       row.append(sw, pick);
@@ -442,7 +446,7 @@ export const WIDGETS = {
     },
     edit(f, P) { const { g, regions, X, mid, y, box, icon } = P;
       const s = 24, bx = X, by = mid - s / 2;
-      if (f.value) { box(g, bx, by, s, s, T.accent, null, 4); icon(g, 'check', bx + s / 2, by + s / 2, 18, '#ffffff', 3); }
+      if (f.value) { box(g, bx, by, s, s, T.well, T.accent, 4); icon(g, 'check', bx + s / 2, by + s / 2, 18, T.accent, 3); }
       else box(g, bx, by, s, s, T.well, T.dim, 4);
       regions.push({ x: bx - 4, y: y + IN, w: Math.max(V.minHit, s + 8), h: V.minHit, action: f.k, payload: !f.value });
     },
@@ -561,10 +565,12 @@ export const WIDGETS = {
   btn: {
     dom(f, D) { const { row, edit, el } = D;
       const b = el('button', `sp-btn${f.danger ? ' danger' : ''}${f.icon ? ' sp-btn-ico' : ''}`);
+      if (f.k) b.dataset.act = f.k;
       const txt = el('span', '', f.label); txt.hidden = !f.label;
       let ico = f.icon ?? null; if (ico) b.innerHTML = iconSvg(ico, 14);
       b.append(txt);
       b.disabled = !!f.disabled; b.classList.toggle('on', !!f.on); if (!f.label && f.hint) b.title = f.hint;
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });   // keys: none — a focused button's Enter / Space
       b.onclick = () => edit(f.k);
       row.append(b);
       row.update = (nf) => { txt.textContent = nf.label; txt.hidden = !nf.label; b.classList.toggle('on', !!nf.on); if (!nf.label && nf.hint) b.title = nf.hint;

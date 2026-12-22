@@ -10,12 +10,13 @@ import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider 
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight, declareSpotCaster } from '../render/lightrig.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { lightOf, colliderOf } from '../../../shared/components.js';
-import { entities, bagOf, childrenOf, avatarMounts, findPart, editHolds } from '../world.js';
+import { entities, bagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
+import { restChainMatrix } from '../parts.js';
 import { compKeys } from '../../../shared/protocol/view.js';
 import { encName } from '../../../shared/protocol/names.js';
 import { state, onWorldChange } from '../state.js';
 import { schedule, cancelOwner } from '../render/scheduler.js';
-import { planReconcile, bandForDistance, mountsTouching, collisionOwnedElsewhere, modelOf, offIn, readMesh, meshKeyOf } from './models_field.js';
+import { planReconcile, bandForDistance, mountsTouching, collisionOwnedElsewhere, modelOf, offIn, readMesh, meshKeyOf, loadStatus } from './models_field.js';
 import { prepareMaterial } from '../render/materials.js';
 import { discardObject } from '../render/discard.js';
 import { tracked, reserve, regen, untrack, release } from './lifecycle.js';
@@ -157,18 +158,24 @@ function createModel(id, ent) {
   entities.set(id, null);
   maybePlaceholder(id);
   syncCompLight(id);
+  if (entities.get(id) === null) bus.emit('materialization', { id });
   if (entDist(ent) > residencyRadius(ent)) return;
   scheduleLoad(id, ent, gen);
 }
 
 function scheduleLoad(id, ent, gen, tier = null) {
   const t0 = tracked.get(id);
-  if (t0) t0.loading = true;
+  if (!t0 || t0.gen !== gen || t0.loading) return;
+  t0.phase = 'queued';
+  t0.loading = true;
   schedule({
     key: `entity:${id}`, owner: `entity:${id}`, lane: 'net',
     priority: () => bandForDistance(camWorld().distanceTo(
       _v.set(...(state.st.entities[id]?.pos ?? [0, 0, 0])))),
     run: async (signal) => {
+      if (signal.aborted || tracked.get(id)?.gen !== gen) return;
+      t0.phase = 'loading';
+      bus.emit('materialization', { id });
       await negotiationReady;
       if (signal.aborted) return;
       const want = tier ?? tierFor(ent, null);
@@ -183,6 +190,9 @@ function scheduleLoad(id, ent, gen, tier = null) {
         if (tracked.get(id)?.gen === gen) untrack(id);
         return;
       }
+      delete t.failedAt;
+      delete t.error;
+      delete t.phase;
       const standing = entities.get(id);
       if (standing && !isPlaceholder(standing) && standing.userData?.lib && !canRetier(id, cur)) {
         resStats.retiersRefused++;
@@ -201,9 +211,13 @@ function scheduleLoad(id, ent, gen, tier = null) {
     },
   }).done.catch((e) => {
     const t = tracked.get(id);
-    if (t?.gen === gen) t.loading = false;
+    if (t?.gen !== gen) return;
+    t.loading = false;
+    delete t.phase;
     if (e?.name === 'AbortError') return;
-    if (t) t.failedAt = Date.now();
+    t.failedAt = Date.now();
+    t.error = 'Could not load this object. Check your connection or try again.';
+    bus.emit('materialization', { id });
     report(`realize spawn ${id}`, e);
   });
 }
@@ -500,9 +514,9 @@ function refreshModel(id, ent) {
   if (!obj.userData.mountedTo) {
     if (ent.pos) obj.position.set(...ent.pos);
     if (ent.q || ent.yaw != null) orientObj(obj, ent);
+    if (ent.scale != null) applyScale(obj, entScale(ent));
     obj.userData.base = restOf(obj, ent);
   }
-  if (ent.scale != null) applyScale(obj, entScale(ent));
   if (!isPlaceholder(obj) && obj.userData.tier !== 'lod') refitCollider(id);
   if (obj.userData.part) refitThingOf(id);   // a part moved or rescaled inside its object
   bus.emit('entity', { id, kind: 'place' });
@@ -599,17 +613,21 @@ function execMount(id) {
   if (!parent) return;
   const part = typeof ent?.socket?.part === 'string' ? ent.socket.part : null;
   const partNode = part && !parent.userData.standIn ? findPart(parent, part) : null;
-  const relKey = JSON.stringify([rel, part, !!partNode, !!parent.userData.standIn]);
+  const pos = rel.offset ?? ent.pos ?? [0, 0, 0];
+  const q = Array.isArray(rel.q) && rel.q.length === 4 ? rel.q : Array.isArray(ent.q) && ent.q.length === 4 ? ent.q : null;
+  const yaw = rel.yaw ?? ent.yaw ?? 0;
+  const sc = entScale(ent) ?? 1;
+  const relKey = JSON.stringify([rel, pos, q, yaw, sc, part, !!partNode, !!parent.userData.standIn]);
   if (child.userData.mountRel === relKey) return;
   const left = child.userData.part === true ? child.userData.mountedTo : null;   // a part moving on: its old object refits
   // a loop (a log written before the authority refused them): parenting a thing under its own descendant would make
   // three.js recurse forever; leave it where it stands (shared/hierarchy.js treeOf shows both as roots)
   for (let p = parent; p; p = p.parent) if (p === child) return;
   parent.add(child);
-  child.position.set(...(rel.offset ?? [0, 0, 0]));
-  applyScale(child, entScale(ent) ?? 1);
-  if (Array.isArray(rel.q) && rel.q.length === 4) child.quaternion.set(rel.q[0], rel.q[1], rel.q[2], rel.q[3]);
-  else child.rotation.set(0, rel.yaw ?? 0, 0);
+  child.position.set(...pos);
+  applyScale(child, sc);
+  if (q) child.quaternion.set(q[0], q[1], q[2], q[3]);
+  else child.rotation.set(0, yaw, 0);
   if (partNode) attachAtRest(parent, partNode, child);
   child.userData.base = { pos: child.position.toArray(), yaw: child.rotation.y, q: child.quaternion.toArray() };
   child.userData.mountedTo = rel.to;
@@ -623,16 +641,9 @@ function execMount(id) {
   if (!parent.userData.standIn) pruneStandIn(rel.to);
 }
 
-const _arM = new THREE.Matrix4(), _arL = new THREE.Matrix4(), _arV = new THREE.Vector3(), _arQ = new THREE.Quaternion();
+const _arM = new THREE.Matrix4(), _arL = new THREE.Matrix4();
 function attachAtRest(host, node, child) {
-  const chain = [];
-  for (let n = node; n && n !== host; n = n.parent) chain.push(n);
-  if (!chain.length || chain[chain.length - 1].parent !== host) return;
-  _arM.identity();
-  for (let i = chain.length - 1; i >= 0; i--) {
-    const n = chain[i], b = n.userData.mbase;
-    _arM.multiply(_arL.compose(b ? _arV.fromArray(b.pos) : n.position, b ? _arQ.fromArray(b.quat) : n.quaternion, n.scale));
-  }
+  if (!restChainMatrix(host, node, _arM)) return;
   child.updateMatrix();
   _arL.copy(_arM).invert().multiply(child.matrix);
   node.add(child);
@@ -740,7 +751,7 @@ function entDist(ent) {
 function canDemote(id, ent) {
   if (!ent || !modelOf(ent) || ent.parent) return false;
   const obj = entities.get(id);
-  if (!obj || isPlaceholder(obj) || editHolds.has(id)) return false;
+  if (!obj || isPlaceholder(obj) || isEditHeld(id)) return false;
   if (!libGeom.get(ent.model)?.bbox) return false;
   const kids = childrenOf(id);
   for (const k of kids) { const sk = state.st.entities[k]?.socket; if (!sk || typeof sk.part === 'string' || childrenOf(k).length) return false; }
@@ -785,6 +796,11 @@ export function residencySweep() {
     const obj = entities.get(id);
     const R = residencyRadius(ent);
     const d = entDist(ent);
+    const inRange = d <= R;
+    if (t.inRange !== undefined && t.inRange !== inRange && !(obj && !isPlaceholder(obj))) {
+      bus.emit('materialization', { id });
+    }
+    t.inRange = inRange;
     if (obj && !isPlaceholder(obj) && d > R + R_HYST) {
       if (canDemote(id, ent)) demote(id);
     } else if (obj && !isPlaceholder(obj) && !t.loading && obj.userData.lib) {
@@ -795,12 +811,29 @@ export function residencySweep() {
         resStats.retiers++;
         scheduleLoad(id, ent, regen(id), want);
       }
-    } else if ((obj === null || isPlaceholder(obj)) && d < R && !t.loading
+    } else if ((obj === null || isPlaceholder(obj)) && d <= R && !t.loading
       && (!t.failedAt || now - t.failedAt > RETRY_AFTER_MS)) {
       resStats.promotes++;
       scheduleLoad(id, ent, regen(id));
     }
   }
+}
+
+/** One bounded client-local snapshot for a model entity; null for non-model hosts. */
+export function materializationStatus(id) {
+  const ent = state.st.entities[id];
+  const t = tracked.get(id);
+  if (!ent || !t || t.kind !== 'model') return null;
+  const obj = entities.get(id);
+  return loadStatus(t, Boolean(obj && !isPlaceholder(obj)), entDist(ent) <= residencyRadius(ent));
+}
+
+/** Explicit recovery uses the same owned queue, residency gate and backoff. */
+export function retryMaterialization(id) {
+  if (!materializationStatus(id)?.retryAvailable) return false;
+  scheduleLoad(id, state.st.entities[id], regen(id));
+  bus.emit('materialization', { id });
+  return true;
 }
 
 export const residencyDebug = () => {
@@ -870,6 +903,7 @@ function onChange({ id, what, comp }) {
         if (what === 'born') syncCompLight(id);
         break;
       case 'pose':
+        if (ent?.parent) execMount(id);
         if (ent) refreshModel(id, ent);
         syncCompLight(id);
         resyncParkedUnder(id);
@@ -903,14 +937,15 @@ export function initModelsRealizer() {
     editing = !!on;
     for (const id of tracked.keys()) syncMarker(id);
   });
-  bus.on('pose-revert', ({ id }) => {
+  bus.on('pose-revert', ({ id, only = null }) => {
     const ent = state.st.entities[id]; const obj = entities.get(id);
     if (!ent || !obj) return;
-    if (meshParts.has(id)) { meshParts.get(id).userData.key = null; syncParts(id); }
+    if (meshParts.has(id) && (!only || only.includes('mesh'))) { meshParts.get(id).userData.key = null; syncParts(id); }
+    if (only && only.every((k) => k === 'mesh')) return;
     if (obj.userData.mountedTo && ent.parent) {
       if (typeof ent?.socket?.part === 'string') { delete obj.userData.mountRel; execMount(id); bus.emit('entity', { id, kind: 'place' }); return; }
-      obj.position.set(...(ent.parent.offset ?? [0, 0, 0]));
-      if (Array.isArray(ent.parent.q) && ent.parent.q.length === 4) obj.quaternion.set(...ent.parent.q);
+      obj.position.set(...(ent.pos ?? [0, 0, 0]));
+      if (Array.isArray(ent.q) && ent.q.length === 4) obj.quaternion.set(...ent.q);
       if (ent.scale != null) applyScale(obj, entScale(ent));
       bus.emit('entity', { id, kind: 'place' });
       return;

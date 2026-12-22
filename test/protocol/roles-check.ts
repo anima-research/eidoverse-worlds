@@ -17,6 +17,15 @@
 //   T   S5 translation: v1 gen/fly → can
 //   P   S6 the person menu (personActions, pure)
 //   F, V  the two reviews' findings, each red before its fix
+//   IN  perception and inspection (PROTOCOL §7, shared/protocol/perceive.js): a hidden thing doesn't exist for a reader
+//       without inspect; inspect, lint, scripts, blueprints and others' history are inspection; a hint: false action isn't
+//       told; a world switches inspect on for basic; a role that held build before inspect existed keeps it; a refusal,
+//       a request's own entry and a reply say no more than perception (a blocker, expect, a handler's grant); undo
+//       without inspect is decided from the act alone; a role on @world is the one write such a reader makes; a reply
+//       reads ids by where they stand, never as words; IN16 is noninterference: twin worlds, hidden things named with words
+//       (every string its replies carry), with non-words, or gone, must answer a reader without inspect byte for byte
+//       alike; IN17 the rests and resets IN16 doesn't reach; IN18 a lock is inspection (one line, as a handler's, and in a socket's words); IN19 the record keeps
+//       the true reason (return-held); IN22 inspect reads as build where unset (roles.js PARENT), a stored false wins; IN23 no pause without inspect
 //   PL  the basic role (visitor → member → basic, none gone; member and guest reserved; a stored member reads as basic
 //       wherever a stored value is read: the fold, elide, a blueprint update, history; a stored guest is no role, and a
 //       who naming it admits owners only, admits included); W, LW `who` as a role id, {permission} or {roles}, and a lock's words
@@ -24,7 +33,8 @@
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE, scratch } from "../gate/common.ts";
+import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -39,6 +49,87 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 // [name, file (under shared/), find, replace, cases that must turn red], an exact text replacement; a mutation whose text
 // isn't found exactly once is itself a failure (the gate moved: update the list)
 const MUTANTS: [string, string, string | [string, string][], string, string[]][] = [
+  // IN (perception and inspection)
+  ["a hidden thing is perceivable", "protocol/perceive.js", "if (c && (c.hidden === true || c.disabled === true)) return k;", "if (c && (c.disabled === true)) return k;", ["IN1", "IN2"]],
+  ["inspect open to anyone who can see the thing", "protocol/authority/reads.js", "    if (!hasLevel(lvl, \"inspect\")) return inspection(a.id, \"inspect\");\n", "", ["IN1"]],
+  ["look reads the record, not the projection", "protocol/authority/reads.js", "st = seenAround(real, told.map(([id]) => id));", "st = real;", ["IN1", "IN3"]],
+  ["a reference to a thing you can't perceive kept", "protocol/perceive.js", "  return mapRefs(k, pv, (x) => (sees(x) ? x : null)).value;", "  return pv;", ["IN1"]],
+  ["the dispatch lets a thing you can't perceive through", "protocol/authority.js", "|| !st.entities[id] || CTX.seen(id)) return;", "|| true) return;", ["IN1", "IN2"]],
+  ["build verbs read what they name before refusing", "protocol/authority.js", "if (w.exists && CTX.seen && changesTheWorld(verb, args))", "if (false)", ["IN22"]],
+  ["sculpt, sky, weather, upload and force without inspect", "protocol/authority.js", ", \"adopt\", \"sculpt\", \"sky\", \"weather\", \"upload\", \"force\"]);", ", \"adopt\"]);", ["IN22"]],
+  ["a script's dry run without inspect", "protocol/authority.js", " || (verb === \"scripts\" && a?.test !== undefined)", "", ["IN22"]],
+  ["a hint: false key offered to open a locked door", "protocol/authority/use.js", " && !(CTX.seen && h.hint === false)", "", ["IN3"]],
+  ["undo says whose act it is before the reader's gate", "protocol/authority/undo.js", "  if (a.act !== undefined) seenGate(", "  if (false) seenGate(", ["IN12"]],
+  ["undo: someone else's act is a reader's own", "protocol/authority/undo.js", "const r = t?.actor === ctx.actor ? result(t.seq) : null", "const r = t ? result(t.seq) : null", ["IN12"]],
+  ["a reader's own redo isn't theirs (needs build)", "protocol/authority/undo.js", "E[q]?.actor === ctx.actor && E[q].verb === \"undo\"; i++)", "false; i++)", ["IN12"]],
+  ["a bare undo names whose change was latest to a reader without inspect", "protocol/authority/undo.js", " && last.actor !== ctx.actor && !CTX.seen ? ", " && last.actor !== ctx.actor ? ", ["IN12"]],
+  ["expect names a hidden thing as it is", "protocol/authority.js", "  if (Array.isArray(args.expect)) for (const x of args.expect) if (x && typeof x === \"object\") swap(x, \"id\");\n", "", ["IN9"]],
+  ["the request entry records the stand-in id", "protocol/authority/writes.js", "body: UP.unalias ? UP.unalias(body) : body });", "body });", ["IN9"]],
+  // perceive.js's table (REPLY, REFUSED): ids by where they stand
+  ["a field's name read as a thing's id", "protocol/perceive.js", "if (s[\"*keys\"] && at(k, s[\"*keys\"], `${p}:key`) === undefined) continue;", "if (at(k, s[\"*keys\"] ?? \"thing\", `${p}:key`) === undefined) continue;", ["IN15", "IN16"]],
+  ["a word read as an id (find's model ball, a door's sit)", "protocol/perceive.js", ": (kind === T || MINTED.test(s)) && hides(s) ? undefined : s), sees);", ": hides(s) ? undefined : s), sees);", ["IN15", "IN16"]],
+  ["a minted id at a word's place told", "protocol/perceive.js", ": (kind === T || MINTED.test(s)) && hides(s) ? undefined : s), sees);", ": kind === T && hides(s) ? undefined : s), sees);", ["IN15"]],
+  // attach (a record) and dropped (a list) stand for the table's key-level typing, which IN16 reads for every key
+  ["a reply field that names a thing read as words (attach)", "protocol/perceive.js", "attach: { to: T, host: T, socket: W,", "attach: { to: W, host: W, socket: W,", ["IN16"]],
+  ["a lock told to a reader without inspect", "protocol/authority.js", "      if (CTX.seen && e.code === \"locked\") e = notRun(", "      if (false) e = notRun(", ["IN18"]],
+  ["a socket's lock told in words to a reader without inspect", "protocol/authority/manipulate.js", "why: CTX.seen ? \"that socket can't take it right now\" : `${lk} is locked`", "why: `${lk} is locked`", ["IN18"]],
+  ["the return-held record keeps what a basic holder was told", "protocol/authority/bodyverbs.js", "returnHeld(w, actor, id, r.refused?.real ?? r.refused?.code, \"left\");", "returnHeld(w, actor, id, r.refused?.code, \"left\");", ["IN19"]],
+  ["a note on a hidden thing told without its id", "protocol/perceive.js", "      if (isObj(x) && isObj(s) && s.id === T && typeof x.id === \"string\" && at(x.id, T, `${p}.id`) === undefined) return;\n", "", ["IN15"]],
+  ["a key naming a hidden thing kept", "protocol/perceive.js", "inFlight: { \"*keys\": T, \"*\": W },", "inFlight: W,", ["IN15"]],
+  ["a use's @world script array told", "protocol/perceive.js", "world: new Via((v) => (Array.isArray(v) ? undefined : v), W),", "world: W,", ["IN15"]],
+  // through the authority no row meets a refusal whose extras name a hidden thing (the verbs say "something" and leave out
+  // a hidden blocker themselves): IN15 calls the projection directly
+  ["a refusal as it is", "protocol/perceive.js", "out.refused = byShape(v, REFUSED, at, \".refused\");", "out.refused = v;", ["IN15"]],
+  ["a reply's unlisted field told", "protocol/perceive.js", "if (!Object.hasOwn(REPLY, k)) { at(v, U, `.${k}`); continue; } let s = REPLY[k], x = v;", "let s = Object.hasOwn(REPLY, k) ? REPLY[k] : W, x = v;", ["IN15"]],
+  ["an untyped field told as a word", "protocol/perceive.js", "s[\"*\"] ?? (rec ? U : W)", "s[\"*\"] ?? W", ["IN15"]],
+  ["an untyped field told quietly in a test", "protocol/perceive.js", "const untold = (path) => { if (LOUD) throw", "const untold = (path) => { if (false) throw", ["IN15"]],
+  ["a leave's dropped read as words", "protocol/perceive.js", "dropped: [{ id: T, ok: W, refused: W }],", "dropped: [{ id: W, ok: W, refused: W }],", ["IN16"]],
+  ["the scrub rewrites words in text", "protocol/perceive.js", ": (kind === T || MINTED.test(s)) && hides(s) ? undefined : s), sees);", ": s.replace(/[a-z0-9][a-z0-9-]*/g, (m) => (hides(m) ? \"something\" : m))), sees);", ["IN15", "IN16"]],
+  ["a script acting from a hidden thing named by its id", "protocol/perceive.js", "kind === A ? actorSeen(s, sees)", "kind === A ? s", ["IN15"]],
+  ["the asker's reply as it is", "protocol/authority.js", "    if (seen) r = perceivedReply(r, w.state(), seen);", "    if (false) r = perceivedReply(r, w.state(), seen);", ["IN7"]],
+  ["a guess among things offers one they can't perceive", "protocol/authority.js", "&& (!CTX.seen || CTX.seen(k))));", "));", ["IN2", "IN16"]],
+  ["a hidden solid named as the blocker", "protocol/authority/bodyverbs.js", "...(unseen(block) ? {} : { blocker: block })", "blocker: block", ["IN8"]],
+  ["wait counts rests before it filters them", "protocol/authority/bodyverbs.js", "const rests = recentRests(w, now, sees).map(", "const rests = recentRests(w, now).map(", ["IN17"]],
+  ["a reset that resets nothing says why to a reader without inspect", "protocol/authority/use.js", "    if (!ops.length && CTX.seen) cantRun(a.id, action);\n", "", ["IN17"]],
+  ["a reset's skips told to a reader without inspect", "protocol/authority/use.js", "if (skipped.length && !CTX.seen) ctx.notes.push(", "if (skipped.length) ctx.notes.push(", ["IN17"]],
+  ["text names a hidden thing's script by its id", "protocol/authority/refuse.js", "a = CTX.seen ? actorSeen(s, CTX.seen) : s;", "a = s;", ["IN15"]],
+  ["a role write's pass admits any @world component", "protocol/authority.js", "&& a?.id === \"@world\" && String(a.component ?? \"\").startsWith(\"roles:\");", "&& a?.id === \"@world\";", ["IN13"]],
+  ["a listed builders-only action answers as absent", "protocol/authority/use.js", "return !!CTX.seen && h?.hint === false && !!h.who", "return !!CTX.seen && !!h?.who", ["IN3"]],
+  ["a hidden seat, helm or socket acts", "protocol/authority/use.js", [[".filter((x) => (host === id || x.id === id) && !unseen(x.id))", ".filter((x) => (host === id || x.id === id))"],
+    ["helm = helm0 && !unseen(helm0) ? helm0 : null;", "helm = helm0;", "protocol/authority/drive.js"], [" || offChain(st, at) || unseen(at)) continue;", " || offChain(st, at)) continue;", "protocol/authority/manipulate.js"]], "", ["IN16"]],
+  ["undo: a use that moved the thing is taken back", "protocol/authority/undo.js", " && !places(o.op, o.comp));", ");", ["IN16"]],
+  ["undo: a use that wrote an inspection component is judged by its writes", "protocol/authority/undo.js", " && perceivedComp(id, o.comp) && !places(", " && !places(", ["IN12", "IN16"]],
+  ["a handler's refused write is told why", "protocol/authority/gate.js", "  if (who.cap?.kind !== \"reaction\" || !CTX.seen) return admitAll(w, st, who, ops);\n", "  return admitAll(w, st, who, ops);\n", ["IN16"]],
+  ["a fallen body's arrival list names a hidden one", "protocol/authority/bodyverbs.js", "(${idSaid(s.id)})`).join(\"; \")", "(${s.id})`).join(\"; \")", ["IN16"]],
+  ["a contact push names the hidden wall", "protocol/authority/manipulate.js", "refuse(\"out-of-reach\", `${idSaid(hit)} is between you", "refuse(\"out-of-reach\", `${hit} is between you", ["IN16"]],
+  // gate.js's `at` ("something's transform") isn't here: admit's one line answers every refused handler write first
+  ["picking up names the hidden things resting on it", "protocol/authority/bodyverbs.js", "set ${dependents.map(idSaid).join(\", \")} falling", "set ${dependents.join(\", \")} falling", ["IN16"]],
+  ["a refusal names a hidden thing by its label", "protocol/authority/blueprints.js", "if (unseen(id)) return \"something\";", "", ["IN8"]],
+  ["text names a hidden thing by its id", "protocol/authority/refuse.js", "const idSaid = (id) => (unseen(String(id)) ? \"something\" : String(id));", "const idSaid = (id) => String(id);", ["IN8", "IN16"]],
+  ["pauseScripts inspects", "protocol/perceive.js", "export const inspects = (eff) => eff?.can?.inspect === true;", "export const inspects = (eff) => eff?.can?.inspect === true || eff?.can?.pauseScripts === true;", ["IN23"]],
+  ["undo judges an act's writes before the reader's gate", "protocol/authority/undo.js", "const seenGate = (t0, seq = t0?.seq) => { if (!CTX.seen) return;", "const seenGate = (t0, seq = t0?.seq) => { if (true) return;", ["IN12"]],
+  ["undo: a use of a thing the reader can't perceive", "protocol/authority/undo.js", " && CTX.seen(id) && ops.every(", " && ops.every(", ["IN12"]],
+  ["undo: a use whose writes reached other things", "protocol/authority/undo.js", "ops.every((o) => o.id === id && o.comp !== undefined && perceivedComp(id, o.comp) && !places(o.op, o.comp));", "true;", ["IN12"]],
+  ["undo: a role on @world isn't taken back", "protocol/authority/undo.js", "const roles = ops.every(", "const roles = false && ops.every(", ["IN12"]],
+  ["a role on any thing passes the dispatch", "protocol/authority.js", " && a?.id === \"@world\" && String(a.component", " && String(a.component", ["IN13"]],
+  ["a batch with a role write passes the dispatch", "protocol/authority.js", "const withoutBuild = (verb, a) => (verb === \"set\" || verb === \"delete\") && a?.id === \"@world\" && String(a.component ?? \"\").startsWith(\"roles:\");",
+    "const withoutBuild = (verb, a) => (verb === \"batch\" ? Array.isArray(a?.requests) && a.requests.some((r) => withoutBuild(r?.verb, r?.args)) : (verb === \"set\" || verb === \"delete\") && a?.id === \"@world\" && String(a.component ?? \"\").startsWith(\"roles:\"));", ["IN13"]],
+  ["deleting a missing role lists every @world component", "protocol/authority/writes.js", "const has = Object.keys(e.c).filter((k) => !CTX.seen || perceivedComp(a.id, k));", "const has = Object.keys(e.c);", ["IN13"]],
+  ["a hidden id guessed from by its stand-in", "protocol/authority.js", "  if (CTX.alias?.has(s)) s = CTX.alias.get(s);\n", "", ["IN2"]],
+  ["a secret action the reader may not use is confirmed by name", "protocol/authority/use.js", ".filter((x) => !barred(x))", "", ["IN3"]],
+  ["your own request entry as stored", "protocol/perceive.js", "e.actor === actor ? { ...e, body: ownBody(e.body) }", "e.actor === actor ? e", ["IN10"]],
+  ["a thing hidden in your hand is out of reach", "protocol/authority.js", " || w.presence?.holds?.[id]?.by === actor;", ";", ["IN11"]],
+  ["hint: false ignored", "protocol/perceive.js", "if (!isObj(h) || h.hint === false) continue;", "if (!isObj(h)) continue;", ["IN3"]],
+  ["use without an action may pick a secret one", "protocol/authority/use.js", ".canDo.filter((x) => told().includes(x)) : offers;", ".canDo : offers;", ["IN3"]],
+  ["the inspect permission itself ignored (only build reads)", "protocol/perceive.js", "export const inspects = (eff) => eff?.can?.inspect === true;", "export const inspects = (eff) => eff?.can?.build === true;", ["IN22"]],
+  ["a stored inspect: false loses to build", "protocol/perceive.js", "export const inspects = (eff) => eff?.can?.inspect === true;", "export const inspects = (eff) => eff?.can?.inspect === true || eff?.can?.build === true;", ["IN22"]],
+  ["a split permission ignores its parent", "protocol/roles.js", "if (!Object.hasOwn(out, k) && Object.hasOwn(out, p)) out[k] = out[p];", "if (false) out[k] = out[p];", ["IN22"]],
+  ["build needs inspect (a stored role's build dropped)", "protocol/roles.js", "[\"build\", \"make things, and change or delete what you made; shape the ground; publish the world's blueprints\", []],", "[\"build\", \"make things, and change or delete what you made; shape the ground; publish the world's blueprints\", [\"inspect\"]],", ["IN22"]],
+  ["lint and a thing's history open to all", "protocol/authority/reads.js", [["    if (CTX.seen) return inspection(a.id, \"lint\");\n", ""], ["      if (CTX.seen) return inspection(id, \"a thing's history\");\n", ""]], "", ["IN6"]],
+  ["the scripts roster open to all", "protocol/authority/scriptrun.js", "    if (!all) refuse(\"rights\", \"what runs where", "    if (false) refuse(\"rights\", \"what runs where", ["IN6"]],
+  ["the world's blueprints listed to all", "protocol/authority/reads.js", ".filter((b) => all && String", ".filter((b) => String", ["IN6"]],
+  ["the whole log read back by anyone", "protocol/authority/reads.js", "const yours = (e) => all ||", "const yours = (e) => true ||", ["IN6"]],
+  ["history entries as stored", "protocol/authority/reads.js", "const shown = (e) => (all || !isE(e) ? e :", "const shown = (e) => (true ? e :", ["IN7"]],
   // S1
   ["role-defs: unknown permission", "protocol/roles.js", "if (!Object.hasOwn(PERMISSIONS, k)) { const dym = guessSwitch(k); return bad(\"schema\"", "if (false) { const dym = guessSwitch(k); return bad(\"schema\"", ["R1"]],
   ["role-defs: dependencies", "protocol/roles.js", "const br = brokenNeed(full); if (br) return bad(", "const br = null; if (br) return bad(", ["R2"]],
@@ -49,24 +140,26 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["role-defs: built-in ranks are fixed", "protocol/roles.js", "if (d.rank !== undefined && d.rank !== BUILTIN[id].rank) return bad(\"rank\"", "if (false) return bad(\"rank\"", ["R4"]],
   ["custom roles resolve to their rank", "protocol/roles.js", "if (!d || !CUSTOM_ID.test(id) || !Number.isInteger(d.rank) || d.rank < 1 || d.rank > 254) return null;", "return null;", ["R5", "R6", "S2", "S4"]],
   ["default-role: never owner", "protocol/authority/checks.js", "comp === \"default-role\" && (R.isOwner(v) ||", "comp === \"default-role\" && (false ||", ["R6", "K2"]],
-  ["guests: at most the default role (write)", "protocol/authority/checks.js", "(R.GUESTS_AT_MOST_DEFAULT && R.rankOfRole(wcS, v.guests) > R.rankOfRole(wcS, v.role))", "false", ["R6"]],
-  ["per-person can applies", "protocol/roles.js", "if (isObj(entry?.can)) Object.assign(can, pickPermissions(entry.can));", "", ["R7", "S1", "S3"]],
+  ["guests: at most the default role (write)", "protocol/authority/checks.js", "R.rankOfRole(wcS, v.guests) > R.rankOfRole(wcS, v.role)", "false", ["R6"]],
+  ["per-person can applies", "protocol/roles.js", "if (isObj(entry?.can)) Object.assign(can, withParents(pickPermissions(entry.can)));", "", ["R7", "S1", "S3"]],
   ["per-person can: names checked", "protocol/authority/checks.js", "if (v.can !== undefined) { const bad = R.checkCan(v.can, at); if (bad) refuse(", "if (v.can !== undefined) { const bad = null; if (bad) refuse(", ["R7"]],
   ["per-person can: dependencies at write", "protocol/authority/checks.js", "if (!R.isOwner(v)) { const br = R.brokenNeed(", "if (!R.isOwner(v)) { const br = null && R.brokenNeed(", ["R7"]],
   ["a held custom role can't vanish", "protocol/authority/gate.js", "  rolesCheck(st, s, norm);", "", ["R1", "R2", "R3", "R4", "R8"]],
   ["held roles: counted", "protocol/roles.js", "const n = held(id);\n    if (n > 0) return bad(\"held\"", "const n = 0;\n    if (n > 0) return bad(\"held\"", ["R8"]],
-  ["role-defs edits built-ins", "protocol/roles.js", "const b = BUILTIN[id]; const can = { ...b.can, ...(isObj(d?.can) ? pickPermissions(d.can) : {}) };", "const b = BUILTIN[id]; const can = { ...b.can };", ["R9"]],
+  ["role-defs edits built-ins", "protocol/roles.js", "const b = BUILTIN[id]; const can = withParents({ ...setOf(b.can), ...(isObj(d?.can) ? pickPermissions(d.can) : {}) });", "const b = BUILTIN[id]; const can = withParents(setOf(b.can));", ["R9"]],
+  ["a stored can overlays a built-in key by key", "protocol/roles.js", "const can = withParents({ ...setOf(b.can), ...(isObj(d?.can) ? pickPermissions(d.can) : {}) });", "const can = isObj(d?.can) ? { ...on(), ...withParents(pickPermissions(d.can)) } : withParents(setOf(b.can));", ["R9"]],
+  ["a name reading as owner is shown with its id", "protocol/roles.js", "const shownName = (id, name) => (looksOwner(name) ? `${name} (${id})` : name);", "const shownName = (id, name) => name;", ["R11"]],
   ["role-defs is owner-only", "protocol/authority/gate.js", "  if (base === \"roles\") return \"grant\";\n  return \"owner\";", "  if (base === \"roles\") return \"grant\";\n  return \"build\";", ["K3", "S2"]],
   // S2
   ["editOthers on things others made", "protocol/authority/gate.js", "const c = creatorOf(w, op.id); return c && c.rights === holder ? null : \"editOthers\";", "return null;", ["S1"]],
-  ["editWorld covers the world's look", "protocol/authority/gate.js", "if (R.EDIT_WORLD_PERMISSION && (WORLD_LOOK.has(base) ||", "if (false && (WORLD_LOOK.has(base) ||", ["S2"]],
+  ["editWorld covers the world's look", "protocol/authority/gate.js", "if (WORLD_LOOK.has(base) || base === \"terrain-paint\") return \"editWorld\";", "", ["S2"]],
   ["scripts permission gates install", "protocol/authority/scripts.js", "if (!may(st, installer, \"scripts\")) refuse(\"rights\"", "if (false) refuse(\"rights\"", ["S3"]],
   ["scripts permission gates upload", "protocol/authority/scriptrun.js", "if (!may(w.state(), actor, \"scripts\")) refuse(\"rights\", `uploading", "if (false) refuse(\"rights\", `uploading", ["S3"]],
   ["who reads custom ranks", "protocol/authority/rights.js", "const whoRank = (st, name) => R.roleDef(wcOf(st), name)?.rank ?? RANK.owner;", "const whoRank = (st, name) => ({ visitor: 0, builder: 100, moderator: 200, owner: 255 })[name] ?? 0;", ["S4"]],
   ["a who names a role here", "protocol/authority/checks.js", "if (comp === \"grabbable\" && obj) whoOk(v.who, at);", "", ["S4"]],
   ["undo along rank", "protocol/authority/undo.js", "if (!eo || me < them) refuse(\"rank\"", "if (!eo) refuse(\"rank\"", ["S5"]],
   ["generate gates the world's assets", "protocol/authority/gate.js", "  if (base === \"assets\") return \"generate\";", "  if (base === \"assets\") return \"build\";", ["S6"]],
-  ["default-role can opens generate to strangers", "protocol/roles.js", "if (!entry && !opts.anon && isObj(dr?.can)) Object.assign(can, pickPermissions(dr.can));", "", ["S6"]],
+  ["default-role can opens generate to strangers", "protocol/roles.js", "if (!entry && !opts.anon && isObj(dr?.can)) Object.assign(can, withParents(pickPermissions(dr.can)));", "", ["S6"]],
   ["a lock is lifted only by who may edit it", "protocol/authority/gate.js", "const mayUnlock = !who.cap && !miss && !below;", "const mayUnlock = !who.cap && !below;", ["S7"]],
   // S3
   ["person acts need their permission", "protocol/authority/moderation.js", "if (!powers.some((k) => me.can[k])) refuse(\"rights\"", "if (false) refuse(\"rights\"", ["M1", "M4", "M5", "M9"]],
@@ -78,10 +171,9 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a mute's channels are the union", "protocol/authority/rights.js", "const channels = [...new Set(all.flatMap((m) => m.channels ?? [\"voice\", \"chat\"]))];", "const channels = strongest(all).channels ?? [\"voice\", \"chat\"];", ["V1b"]],
   ["a lift needs rights over every record", "protocol/authority/moderation.js", "for (const rec of inForce) {", "for (const rec of inForce.slice(-1)) {", ["V2"]],
   ["nobody lifts their own", "protocol/authority/moderation.js", "if (a.who === actor) refuse(\"rank\", `you can't lift a ${verb} on yourself`", "if (false) refuse(\"rank\", `you can't lift a ${verb} on yourself`", ["V5"]],
-  // a refused act's record never carries its values either (scars L1), so V7 sees the text only with both removed
-  ["a muted refusal isn't logged", "protocol/authority.js", [["\"banned\", \"muted\"]);", "\"banned\"]);"], ["const body = { argNames: names.known, refused: { code } };", "const body = { argNames: names.known, request: args, refused: { code } };"]], "", ["V7"]],
+  // a refusal appends nothing (scars L1), so V7 sees the text only with the mute gone and an append put back
+  ["a muted refusal isn't logged", "protocol/authority.js", [["\"banned\", \"muted\"]);", "\"banned\"]);"], ["    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(actEntry(w, actor, verb, { refused: { code, args } }));\n"]], "", ["V7"]],
   // …and the count alone: a muted refusal logged without its values must still turn V7 red (logged > 0)
-  ["a muted refusal isn't logged, even without its text", "protocol/authority.js", "\"banned\", \"muted\"]);", "\"banned\"]);", ["V7"]],
   ["custom ranks are range-checked on read", "protocol/roles.js", "|| d.rank < 1 || d.rank > 254) return null;", ") return null;", ["V9"]],
   ["seniority binds a capability's holder", "protocol/authority/gate.js", "const cap = who.cap; if (cap && cap.kind !== \"reaction\" && cap.kind !== \"script\") return;", "const cap = who.cap; if (cap) return;", ["V10"]],
   ["a banned person is refused", "protocol/authority.js", "if (w.exists && verb !== \"help\" && verb !== \"leave\" && CTX.operator !== actor && isBanned(w, actor)) refuse(\"banned\"", "if (false) refuse(\"banned\"", ["M2"]],
@@ -155,40 +247,14 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   // the review's findings
   ["seniority: the start of the unbroken run", "protocol/authority/gate.js", "if (o.op === \"set\" && o.comp === comp && R.isOwner(o.value)) since = i; else return since; } }", "if (o.op === \"set\" && o.comp === comp && R.isOwner(o.value)) return i; else return since; } }", ["F5"]],
   ["seniority: no re-affirm of a senior owner", "protocol/authority/gate.js", "  if (ownerSince(w, st, target) <= ownerSince(w, st, holder))", "  if (op.value?.role === \"owner\") return;\n  if (ownerSince(w, st, target) <= ownerSince(w, st, holder))", ["F1"]],
-  ["CONTROL (no-op: must stay green)", "protocol/roles.js", "export const CAPTION_ON_SCREENS = true;", "export const  CAPTION_ON_SCREENS = true;", []],
+  ["CONTROL (no-op: must stay green)", "protocol/roles.js", "export const MUTE_MAX_MIN = 7 * 24 * 60;", "export const  MUTE_MAX_MIN = 7 * 24 * 60;", []],
 ];
 
-async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/roles-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "test", "defs", "mcpl", "client/lib"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));   // B1 walks client and mcpl too (#260 393)
-  for (const f of ["package.json", "tsconfig.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
-
-if (argv.includes("--mutants")) {
-  let bad = 0, ran = 0; const only = opt("only")?.split(",") ?? null;
-  for (const [name, file, find, repl, cs] of MUTANTS) {
-    if (only && !cs.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cs.length)) continue;
-    ran++; const d = mutantTree("rmut"); const f = path.join(d, "shared", file); let src = readLF(f);
-    const pairs: [string, string][] = Array.isArray(find) ? find : [[find, repl]];   // a gate in two places is reverted in both
-    if (pairs.some(([a]) => src.split(a).length !== 2)) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${file} (the gate moved?)`); continue; }
-    for (const [a, b] of pairs) src = src.replace(a, () => b);
-    fs.writeFileSync(f, src);
-    const r = await runSelf(d, cs.length ? cs : null);
-    const redIds = [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cs.length ? r.code !== 0 && cs.every((c) => redIds.includes(c)) : r.code === 0;
-    if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cs.length ? `red: ${redIds.join(",") || "(none)"} (want ${cs.join(",")})` : `exit ${r.code} (want 0)`}`);
-    if (!good) console.log(r.out.split("\n").slice(-8).join("\n"));
-  }
-  console.log(`[roles-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its cases red; the control must stay green)`); process.exit(bad ? 1 : 0);
-}
+if (argv.includes("--mutants")) await runMutants("roles-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("rmut", { copy: ["shared", "server", "tools", "test", "defs", "mcpl", "client/lib", "package.json", "tsconfig.json", "bunfig.toml"] }),
+  run: selfRunner("test/protocol/roles-check.ts"),
+});
 
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
@@ -256,10 +322,567 @@ const rewritten = (src: any, edit: (t: string) => string) => { const s = session
 /** A record put in the store as it was published 10-28 → 12-06 (basic spelled member), its hash returned. */
 const oldRecord = (s: any, h: string) => s.w().putBlob(JSON.parse(JSON.stringify(s.w().getBlob(h)).replaceAll('"basic"', '"member"')));
 
+const P = await import(TREE + "shared/protocol/perceive.js"), R = await import(TREE + "shared/protocol/roles.js");
+P.untypedLoud?.(true);   // as fixture-ids.ts does for ENGINE's (a --tree run imports another instance)
+const VS_SPEC = await import(TREE + "shared/protocol/verbspec.js");
+const RF = await import(TREE + "shared/protocol/authority/refuse.js"), CX = await import(TREE + "shared/protocol/authority/ctx.js");
+/** IN's room: a visible, locked door that offers knock (listed), whisper and chant (hint: false; chant for builders), with a
+ *  hidden latch on it; a hidden trap with a pin under it; a switched-off lamp; a statue that turns to face the trap; a
+ *  lever that sends home a hidden ball nothing collides with (so it is no proxy: nothing of it is sent). */
+function room(s: any) { cast(s);
+  s.call("olive", "create", { id: "door", model: "crate", components: { label: "oak door", reactions: { knock: { kind: "set", component: "description", value: "knocked" }, whisper: { kind: "set", component: "description", value: "it creaks open", hint: false }, chant: { kind: "set", component: "description", value: "it hums", hint: false, who: "builder" } } }, place: { at: [0, 2] } });
+  s.call("olive", "create", { id: "latch", model: "ball", components: { hidden: true, label: "secret latch", parent: { to: "door" }, transform: { pos: [0, 1, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
+  set(s, "olive", "lock", true, "door");
+  s.call("olive", "create", { id: "trap", model: "crate", components: { hidden: true, label: "spike trap", reactions: { spring: { kind: "play" } } }, place: { at: [4, 0] } });
+  s.call("olive", "create", { id: "pin", model: "ball", place: { on: "trap" } });
+  s.call("olive", "create", { id: "lamp", model: "crate", components: { disabled: true, label: "dark lamp", reactions: { light: { kind: "play" } } }, place: { at: [-4, 0] } });
+  s.call("olive", "create", { id: "statue", model: "crate", components: { label: "statue", "look-at": { target: "trap" }, story: { title: "the statue", text: "it watches", marks: ["trap", "door"] } }, place: { at: [0, -4] } });
+  s.call("olive", "create", { id: "ball", model: "ball", components: { hidden: true, label: "hidden ball", collider: { enabled: false } }, place: { at: [6, 6] } });
+  s.call("olive", "create", { id: "lever", model: "crate", components: { label: "lever", reactions: { pull: { kind: "reset", targets: ["ball"] } } }, place: { at: [2, -2] } });
+  s.call("olive", "set", { id: "ball", component: "transform", value: { pos: [7, 0, 7], q: [0, 0, 0, 1], scale: [1, 1, 1] } }); }
+const ids = (r: any) => (r?.things ?? []).map((x: any) => x.id);
+/** vic's refusal to open a locked door `id` with these reactions, its id said "?" (IN3). */
+const locked = (s: any, id: string, reactions: any) => { s.call("olive", "create", { id, model: "crate", components: { openable: { open: false, locked: true }, ...(reactions ? { reactions } : {}) }, place: { at: [id.length * 3, -8] } });
+  return JSON.stringify(s.call("vic", "use", { id, action: "open" })?.refused ?? null).replaceAll(id, "?"); };
+
+// ---------------- IN16: twin worlds (noninterference) ----------------
+// A scenario is built three ways, and then the same requests by vic (basic, no inspect) run in all three, one at a time,
+// at the same clock:
+//   words   the hidden things carry ordinary words (wall, left, door…), and more hidden things, far off and found only by
+//           naming, are called by every string vic's replies carry in that scenario (a first run of odd collects them)
+//   odd     the same things, every name of theirs a non-word: id, socket name, label, text, inspection component
+//   absent  what is found only by naming it is gone; what is found by trying (a hidden solid in the way, an arrival place,
+//           a reset's target: the body's "found by trying" list) stays, named as in odd
+// vic's requests name every name of both namings, so each request is the same in all three. What vic gets must be equal,
+// byte for byte: the reply, and what the wire sends vic of every entry the request wrote (perceive.js entryFor, with a
+// fresh cut when it flips what vic sees). Only the chain's own fields (world, head, sig: hashes over the whole log) and
+// the world's file name are left out. Where a thing is absent, `H` writes as many refused entries (olive's, at the same
+// clock) as its making took, so every seq and act number lines up. The things vic can see have ids no reply says as a
+// word ("doorvq"), so in odd every one of their ids, and every hidden thing's, must sit where perceive.js's table reads a
+// thing (readReply): an id anywhere else is a reply field the table is missing.
+const TWINS = ["words", "odd", "absent"] as const;
+// [key, words, odd]; a key ending in "Sock" is a socket name, "comp" a component name, the rest are ids
+const TWIN_NAMES: [string, string, string][] = [["latch", "latch", "latchqz"], ["trap", "trap", "trapqz"], ["pin", "pin", "pinqz"], ["lamp", "lamp", "lampqz"],
+  ["seat", "seat", "seatqz"], ["seatSock", "left", "cotqz"], ["helm", "helm", "helmqz"], ["helmSock", "wheel", "tillerqz"], ["slot", "slot", "slotqz"], ["slotSock", "chest", "keyholeqz"],
+  ["prop", "prop", "propqz"], ["land", "plank", "landqz"], ["note", "note", "noteqz"], ["spawn", "gate", "spqz"], ["ball", "ball", "ballqz"], ["wall", "wall", "wallqz"], ["cup", "cup", "cupqz"],
+  ["helm2", "right", "helm2qz"], ["helm2Sock", "sign", "tiller2qz"], ["comp", "door/state", "zq/tallyqz"]];
+const twinNames = (v: string) => Object.fromEntries(TWIN_NAMES.map(([k, a, b]) => [k, v === "words" ? a : b]));
+// what a hidden thing says of itself: words that are words in one, non-words in the other
+const twinText = (v: string, what: string) => (v === "words" ? `the ${what} by the door` : `Qzz ${what} combination four two nine`);
+const TWIN_IDS = TWIN_NAMES.filter(([k]) => !/Sock$|^comp$/.test(k)).flatMap(([, a, b]) => [a, b]);
+const TWIN_SOCKS = TWIN_NAMES.filter(([k]) => /Sock$/.test(k)).flatMap(([, a, b]) => [a, b]);
+// the verbs that answer a reader without inspect ok, each at least once in IN16; every other verb (but create-world and
+// fork-copy, which aren't theirs to send) answers them rights past its arguments: build, editWorld, scripts, moderation or
+// inspect, which basic lacks. sculpt meets the room's level floor first (nothing shapes it), past its arguments too
+const IN16_OK = ["body", "caption", "consent", "drive", "drop", "effect", "find", "grab", "help", "history", "inbox", "leave", "look", "measure", "move", "punt", "put", "reach", "say", "schema", "throw", "undo", "use", "wait"];
+type TwinRec = { verb: string; args: string; code: string; past: boolean; n: number; seen: string };
+/** Every string in a value, its keys too. */
+const stringsIn = (x: any, out = new Set<string>()): Set<string> => { if (typeof x === "string") out.add(x); else if (Array.isArray(x)) for (const y of x) stringsIn(y, out);
+  else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) { out.add(k); stringsIn(y, out); } return out; };
+const IN16_STATS = { named: 0, audited: 0, at: new Set<string>() };
+function twins(scenario: (t: any, v: string, n: Record<string, string>, H: (fn: () => void) => void, ask: (verb: string, args?: any) => any, cover: (t: any) => void) => void) {
+  const T0 = clock.t + 60_000, pads: number[][] = [], out: Record<string, TwinRec[]> = {}, ends: Record<string, number> = {}, audit: string[] = [];
+  const heard = new Set<string>(); let named: string[] = [];
+  const play = (v: string, probe: boolean) => { clock.t = T0; const s0 = session(); let made = 0, k = 0; const rec: TwinRec[] = probe ? [] : (out[v] = []);
+    const file = new RegExp(`(?<![A-Za-z0-9_-])${s0.name}(?![A-Za-z0-9_-])`, "g");
+    const t = { ...s0, name: "twin", call: (...a: any[]) => { made++; return (s0.call as any)(...a); } };
+    // what happens only where the thing is: in absent, the same count of entries and calls. Making a hidden thing takes
+    // seqs, and every reply that names a seq must line up, so absent still pads; a refused write appends nothing,
+    // so the pad is someone else's act written as it stands (a request whose change never came: nothing changes,
+    // and to vic it is another person's act, a commitment, as any would be)
+    const H = (fn: () => void) => { const i = k++;
+      if (v !== "absent") { const e0 = s0.w().entries.length, c0 = made, t0 = clock.t; fn(); if (v === "words") pads[i] = [s0.w().entries.length - e0, made - c0, clock.t - t0]; return; }
+      const [ne, nc, dt] = pads[i] as any, t0 = clock.t; for (let j = 0; j < Math.max(ne, nc); j++) { if (j < ne) { s0.advance(j < nc ? 100 : 0); s0.w().append({ kind: "request", actor: "olive", verb: "set", body: { args: { id: "zzpad", component: "label", value: "x" } } }); } else s0.advance(100); }
+      s0.advance(t0 + dt - clock.t); };
+    // the hidden things called by what vic's replies say (words), or by non-words (odd): far off, with nothing to meet or
+    // draw (a hidden mesh still enters the physics digest)
+    const cover = (tt: any) => { if (probe) return; H(() => { const ids = v === "words" ? named : named.map((_, i) => `cov${i}qz`);
+      for (let i = 0; i < ids.length; i += 200) { const r = tt.call("olive", "batch", { requests: ids.slice(i, i + 200).map((id) => ({ verb: "create", args: { id, components: { hidden: true, label: "zz", transform: { pos: [30, 0, -30], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } })) });
+        if (!r?.ok) throw new Error(`IN16 cover: ${JSON.stringify(r).slice(0, 300)}`); } }); };
+    const ask = (verb: string, args: any = {}) => { const w = s0.w(), e0 = w.entries.length, b0 = P.baseKinds(w.state()), st0 = w.state();
+      const r = t.call("vic", verb, args); const st = w.state(), b1 = P.baseKinds(st);
+      // a salt is a fresh random nonce per entry (§12's commitments), so no two worlds share one
+      const unsalted = (x: any): any => (Array.isArray(x) ? x.map(unsalted) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== "salt").map(([k, y]) => [k, unsalted(y)])) : x);
+      const wire = w.entries.slice(e0).map((e: any) => { const { world: _w, head: _h, sig: _s, ...x } = P.entryFor(e, "vic", (id: string) => P.kindFor(b0, id), (id: string) => P.kindFor(b1, id), st); return unsalted(x); });
+      if (probe) { stringsIn(r, heard); stringsIn(wire, heard); return r; }
+      // every thing's id in the reply sits where the table reads a thing (or a guess made from what vic perceives)
+      if (v === "odd" && P.readReply) { const ids = new Set([...Object.keys(st0.entities), ...Object.keys(st.entities)]); ids.delete("@world");
+        P.readReply(r, (x: string, kind: string, at: string) => { IN16_STATS.audited++; if (ids.has(x) && (kind === "thing" || kind === "seen")) IN16_STATS.at.add(at.replace(/\[\d+\]/g, "[]")); if (kind === "seen" && ids.has(x) && !P.perceivable(st0, x) && !P.perceivable(st, x) && w.presence.holds?.[x]?.by !== "vic") audit.push(`${verb} ${JSON.stringify(args).slice(0, 80)}: ${x} at ${at}, filled from what vic doesn't perceive`); if (ids.has(x) && kind !== "thing" && kind !== "seen") audit.push(`${verb} ${JSON.stringify(args).slice(0, 80)}: ${x} at ${at}, read as a ${kind}`); return x; }); }
+      const flips = P.flipsBetween(b0, b1);
+      const { throughLock: _l, expect: _e, ...plain } = args ?? {};
+      rec.push({ verb, args: JSON.stringify(args), code: r?.ok ? "ok" : String(code(r) ?? (r?.crashed ? "CRASH" : "?")), past: !VS_SPEC.validate(verb, plain),
+        // and the nonces inside what is told as text (history's change bodies) or hashed (another's request, §12)
+        n: e0, seen: JSON.stringify({ r: r?.head ? { ...r, head: "#" } : r, wire, cut: flips.length ? P.wireStateFor(st, b1) : null }).replace(file, "twin")
+          .replace(/(\\?"salt\\?":\\?")[A-Za-z0-9_-]+/g, "$1#").replace(/("commitment":")[0-9a-f]{64}/g, "$1#") });
+      return r; };
+    scenario(t, v, twinNames(v), H, ask, cover); if (probe) return s0.w().everIds?.() ?? new Set(Object.keys(s0.w().state().entities));
+    ends[v] = s0.w().entries.length; };
+  // every string vic's replies and wire carry that could be a thing's id and isn't one here already: a hidden thing's name
+  const had: Set<string> = play("odd", true) as any;
+  named = [...heard].filter((x) => F.isEntityId(x) && x !== "@world" && !/^u-/.test(x) && !had.has(x) && !TWIN_IDS.includes(x)).sort();
+  IN16_STATS.named += named.length;
+  for (const v of TWINS) play(v, false);
+  const mism: string[] = [];
+  if (new Set(Object.values(ends)).size !== 1) mism.push(`logs of ${JSON.stringify(ends)} entries`);
+  const n = out.words.length; if (TWINS.some((v) => out[v].length !== n)) mism.push(`request counts ${TWINS.map((v) => out[v].length)}`);
+  for (let i = 0; i < n && mism.length < 6; i++) { const [a, b, c] = TWINS.map((v) => out[v][i]);
+    if (!b || !c || a.args !== b.args || a.args !== c.args) { mism.push(`#${i} the requests differ`); break; }
+    if (a.n !== b.n || a.n !== c.n) { mism.push(`#${i} ${a.verb}: the logs had ${a.n}, ${b.n}, ${c.n} entries before it`); break; }
+    if (a.seen !== b.seen || a.seen !== c.seen) { const other = a.seen !== b.seen ? b.seen : c.seen; let d = 0; while (a.seen[d] === other[d]) d++;
+      const at = (x: string) => x.slice(Math.max(0, d - 150), d + 250);
+      mism.push(`#${i} ${a.verb} ${a.args.slice(0, 120)} (from character ${d})\n      words  …${at(a.seen)}\n      odd    …${at(b.seen)}\n      absent …${at(c.seen)}`); } }
+  return { recs: out.words, mism, audit: [...new Set(audit)], named };
+}
+
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
 const cases: Case[] = [
+  { id: "IN1", what: "a hidden or switched-off thing and what hangs under it don't exist for a reader without inspect (look leaves them out, inspect and measure answer not-found); what look tells of what they can see is the projection: no edit lock, no secret action, no reference to a hidden thing; inspecting a thing they can see answers rights; a builder reads it all", run(s) { room(s);
+      const vl = s.call("vic", "look", {}), bl = s.call("bob", "look", {});
+      const told = JSON.stringify(vl.things ?? []);
+      return { vic: ids(vl), lock: vl.things?.find((x: any) => x.id === "door")?.lock, iDoor: code(s.call("vic", "inspect", { id: "door" })), iTrap: code(s.call("vic", "inspect", { id: "trap" })),
+        leaks: ["fixed in place", "whisper", "chant", "spike trap", "secret latch", "dark lamp", "\"trap\"", "turns to face"].filter((x) => told.includes(x)),
+        mPin: show(s.call("vic", "measure", { id: "pin" })).replace("pin", "?"), mNone: show(s.call("vic", "measure", { id: "zzq" })).replace("zzq", "?"), mDoor: show(s.call("vic", "measure", { id: "door" })), bob: ids(bl), bLock: !!bl.things?.find((x: any) => x.id === "door")?.lock, bTrap: show(s.call("bob", "inspect", { id: "trap" })),
+        bTold: JSON.stringify(bl.things ?? []), parent: s.w().state().entities.pin?.c.parent?.to }; },
+    good: (o) => o.parent === "trap" && o.vic.includes("door") && o.vic.includes("statue") && !["trap", "pin", "latch", "lamp", "ball"].some((x) => o.vic.includes(x)) && o.lock === undefined && o.leaks.length === 0
+      && o.iDoor === "rights" && o.iTrap === "not-found" && o.mPin === o.mNone && o.mDoor === "ok" && o.bob.includes("trap") && o.bob.includes("pin") && o.bLock && o.bTrap === "ok" && /whisper/.test(o.bTold) && /spike trap/.test(o.bTold) },
+  { id: "IN2", what: "to a reader without inspect, no refusal suggests a thing they can't perceive (IN16 checks every request answers as for a thing that isn't there): a hidden id never takes a suggestion's place, and a hidden thing named is guessed from by its name, as a missing one; a builder is told of it", run(s) { room(s);
+      // three visible near-names: a hidden id never takes a suggestion's place (the list a reader gets is as long as it would be)
+      for (const x of ["trip", "tram", "tarp"]) s.call("olive", "create", { id: x, model: "crate", place: { at: [8, x.length * 3 + x.charCodeAt(2) % 5] } });
+      return { vic: s.call("vic", "use", { id: "trapp" })?.refused?.didYouMean ?? [], bob: s.call("bob", "use", { id: "trapp" })?.refused?.didYouMean ?? [],
+        // the hidden trap itself is guessed from by the name vic gave, as a missing "trap" would be: its visible near-names
+        hid: (s.call("vic", "use", { id: "trap" })?.refused?.didYouMean ?? []).slice().sort().join(",") }; },
+    good: (o) => o.bob.includes("trap") && !o.vic.includes("trap") && o.vic.length === 3 && o.hid === "tarp,tram,trip" },
+  { id: "IN3", what: "a handler with hint: false isn't told to a reader without inspect (look's actions and what they can't do, a refusal's offers and suggestions), use without an action never picks it, a locked door's hint: false key answers as a door with none, and it still works for anyone who names it; a builder is told it", run(s) { room(s);
+      const v = s.call("vic", "look", {}).things?.find((x: any) => x.id === "door"), b = s.call("bob", "look", {}).things?.find((x: any) => x.id === "door");
+      const typo = s.call("vic", "use", { id: "door", action: "whispr" })?.refused;
+      const bare = s.call("vic", "use", { id: "door" });
+      // chant is secret and for builders: to vic, its name answers as a name the door doesn't have
+      const asks = (x: string) => JSON.stringify(s.call("vic", "use", { id: "door", action: x })?.refused ?? null).replaceAll(x, "?");
+      return { vic: JSON.stringify(v ?? {}), acts: v?.actions ?? [], bob: b?.actions ?? [], fix: typo?.fix ?? "", dym: typo?.didYouMean ?? [], bare: s.w().state().entities.door?.c.description ?? null, bareOk: show(bare), used: show(s.call("vic", "use", { id: "door", action: "whisper" })),
+        chant: asks("chant"), zz: asks("zzchant"), bChant: show(s.call("bob", "use", { id: "door", action: "chant" })),
+        // a listed action for builders isn't secret: it is offered, and vic is told he may not
+        polish: (set(s, "olive", "reactions", { polish: { kind: "set", component: "description", value: "shiny", who: "builder" } }, "statue"), code(s.call("vic", "use", { id: "statue", action: "polish" }))),
+        // a locked door's way to unlock it, when that is hint: false, answers as a door with none
+        latch: locked(s, "gate", { "secret-latch": { kind: "set", component: "openable", field: "locked", value: false, hint: false } }), plain: locked(s, "wicket", null) }; },
+    good: (o) => o.acts.includes("knock") && !/whisper|chant/.test(o.vic) && o.bob.includes("whisper") && o.bob.includes("chant") && !/whisper/.test(o.fix) && !o.dym.includes("whisper") && o.bareOk === "ok" && o.bare === "knocked" && o.used === "ok"
+      && o.chant === o.zz && /no-action/.test(o.chant) && o.bChant === "ok" && o.polish === "rights" && o.latch === o.plain && /barred/.test(o.latch) },
+  { id: "IN6", what: "how a world was made is inspection: a reader without inspect is refused lint, the scripts roster and a thing's history, finds none of the world's blueprints, and reads back only their own acts; a builder reads them", run(s) { room(s);
+      const pub = show(s.call("bob", "publish", { from: "door", name: "door kit" }));
+      s.call("vic", "say", { text: "hello" });
+      const vh = s.call("vic", "history", { limit: 200 })?.entries ?? [];
+      return { pub, lint: code(s.call("vic", "lint", {})), lintId: code(s.call("vic", "lint", { id: "door" })), bLint: show(s.call("bob", "lint", {})), scripts: code(s.call("vic", "scripts", {})), bScripts: show(s.call("bob", "scripts", {})),
+        bp: (s.call("vic", "find", { kind: "blueprint" })?.blueprints ?? []).length, bBp: (s.call("bob", "find", { kind: "blueprint" })?.blueprints ?? []).length,
+        hId: code(s.call("vic", "history", { id: "door" })), bhId: show(s.call("bob", "history", { id: "door" })),
+        others: vh.filter((e: any) => e.kind !== "say" && e.actor !== "vic").length, says: vh.filter((e: any) => e.kind === "say").length, bAll: (s.call("bob", "history", { limit: 200 })?.entries ?? []).filter((e: any) => e.actor === "olive").length }; },
+    good: (o) => o.pub === "ok" && o.lint === "rights" && o.lintId === "rights" && o.bLint === "ok" && o.scripts === "rights" && o.bScripts === "ok" && o.bp === 0 && o.bBp === 1 && o.hId === "rights" && o.bhId === "ok" && o.others === 0 && o.says >= 1 && o.bAll > 0 },
+  { id: "IN7", what: "a reader without inspect hears back from their own act only what they perceive: a lever that sends a hidden ball home answers them, and their history, without the ball; a builder's history has it", run(s) { room(s);
+      const r = s.call("vic", "use", { id: "lever", action: "pull" });
+      const vh = s.call("vic", "history", { limit: 200 })?.entries ?? [], bh = s.call("bob", "history", { limit: 200 })?.entries ?? [];
+      return { used: show(r), home: JSON.stringify(s.w().state().entities.ball?.c.home?.pos), moved: JSON.stringify(s.w().state().entities.ball?.c.transform?.pos), reply: JSON.stringify(r), vh: JSON.stringify(vh), bh: JSON.stringify(bh.filter((e: any) => e.seq > (vh.at(-1)?.seq ?? 0) - 3)),
+        // the change the pull caused holds nothing for vic, so it isn't listed at all (not listed emptied, or scrubbed)
+        changes: vh.filter((e: any) => e.kind === "change" && e.cause === r?.act).length }; },
+    good: (o) => o.used === "ok" && o.moved === o.home && !/ball/.test(o.reply) && !/ball/.test(o.vh) && /ball/.test(o.bh) && o.changes === 0 },
+  { id: "IN8", what: "a reader without inspect who runs into a hidden solid (walking, or arriving inside it) is told something is in the way, never its id, label or a blocker field; a builder is told its name", run(s) { cast(s);
+      s.call("olive", "create", { id: "wall", components: { hidden: true, label: "SECRET-WALL", mesh: { shape: "box", size: [8, 3, 0.3] }, transform: { pos: [0, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
+      const go = (who: string) => { s.call(who, "move", { to: [0, 0, 0] }); s.advance(2000); return s.call(who, "move", { to: [0, 0, 3.5] }); };
+      const vw = go("vic"), vt = s.call("vic", "move", { to: [0, 0, 3], teleport: true }), bw = go("bob");
+      return { vic: JSON.stringify([vw, vt]), vw: vw?.refused?.reason, vt: vt?.refused?.code, bob: bw?.refused?.reason ?? show(bw) }; },
+    good: (o) => /^something is in the way/.test(o.vw ?? "") && o.vt === "solid" && !/wall|SECRET|blocker/.test(o.vic) && /SECRET-WALL \(wall\) is in the way/.test(o.bob) },
+  { id: "IN9", what: "a request that names a thing the asker can't perceive in expect, and succeeds, is logged with exactly what they sent, as for a thing that isn't there: no stand-in id is ever written or echoed", run(s) { room(s);
+      const one = (x: string) => { const n = s.entries().length; const r = s.call("vic", "use", { id: "door", action: "knock", expect: [{ id: x, component: "label" }] });
+        const req = s.entries().slice(n).find((e: any) => e?.kind === "request" && e.actor === "vic"); return { ok: r?.ok, logged: JSON.stringify(req?.body?.args?.expect ?? null).replaceAll(x, "?"), reply: JSON.stringify(r).replaceAll(x, "?").replace(/"(seq|act|head)":("[^"]*"|\d+)/g, "") }; };
+      return { hid: one("trap"), none: one("zzq") }; },
+    good: (o) => o.hid.ok === true && o.hid.logged === '[{"id":"?","component":"label"}]' && o.hid.logged === o.none.logged && o.hid.reply === o.none.reply },
+  { id: "IN10", what: "a reader without inspect is told of their own act what it did, not how it ran: their reply carries only the fields a reply may carry to them, and their history's own request has no handler grant (capability), script or sponsor", run(s) { room(s);
+      const r = s.call("vic", "use", { id: "door", action: "knock" });
+      const mine = (s.call("vic", "history", { limit: 20 })?.entries ?? []).filter((e: any) => e.actor === "vic" && e.kind === "request");
+      const theirs = (s.call("bob", "history", { limit: 50 })?.entries ?? []).filter((e: any) => e.actor === "vic" && e.kind === "request");
+      return { used: show(r), keys: Object.keys(r ?? {}).sort().join(","), mine: JSON.stringify(mine), theirs: JSON.stringify(theirs) }; },
+    good: (o) => o.used === "ok" && o.mine.includes("knock") && !/capability|grantedAt|runs|sponsor/.test(o.mine) && /capability/.test(o.theirs) && !/capability|runs|script/.test(o.keys) },
+  { id: "IN11", what: "a thing hidden while a reader without inspect holds it stays theirs to put down: drop {id} lets go of it", run(s) { cast(s);
+      s.call("olive", "create", { id: "crate", components: { label: "crate", mesh: { shape: "box", size: [0.3, 0.3, 0.3] }, grabbable: { who: "basic" }, transform: { pos: [0.6, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
+      s.call("vic", "move", { to: [0, 0, 0] }); const g = show(s.call("vic", "grab", { id: "crate" }));
+      set(s, "olive", "hidden", true, "crate"); const d = s.call("vic", "drop", { id: "crate" });
+      return { g, d: show(d), held: !!s.w().presence.holds.crate }; },
+    good: (o) => o.g === "ok" && o.d === "ok" && o.held === false },
+  { id: "IN12", what: "undo, to a reader without inspect, is decided from the act alone, before anything it touched is read: undoing their own put answers alike whether or not a hidden prop now sits where the thing was; a pull whose writes reached a hidden ball is refused without naming it; a use of a thing hidden since answers as one deleted since; a use that wrote an inspection component answers alike whether or not a builder changed it since; an act number not theirs answers alike whoever's it is or whether it is an act at all, and someone else's act, a role write included, is never theirs to take back (a keeper with editOthers), nor does their bare undo name anyone; their own knock (and their undo of it, a redo), and a role a steward (grantRoles, no inspect) set, are taken back", run(s) {
+      const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
+      const rel = (r: any) => JSON.stringify(r?.refused ?? r).replace(/"(seq|act|head|txn)":("[^"]*"|\d+)/g, "").replace(/act \d+/g, "act N");
+      const putThen = (at: number[]) => { const t = session(); cast(t);
+        t.call("olive", "create", { id: "crate", components: { label: "crate", mesh: { shape: "box", size: [0.4, 0.4, 0.4] }, grabbable: { who: "basic" }, transform: T([0.6, 0, 0]) } });
+        t.call("vic", "move", { to: [0, 0, 0] }); t.advance(2000); t.call("vic", "grab", { id: "crate" }); const p = show(t.call("vic", "put", { id: "crate", pos: [-0.6, 0, 0] }));
+        t.call("olive", "create", { id: "prop", components: { label: "prop", hidden: true, collider: { enabled: false }, mesh: { shape: "box", size: [0.4, 0.4, 0.4] }, transform: T(at) } });
+        return [p, rel(t.call("vic", "undo", {}))]; };
+      const [p1, there] = putThen([0.6, 0, 0]), [p2, far] = putThen([9, 0, 9]);
+      room(s); const pull = show(s.call("vic", "use", { id: "lever", action: "pull" })), lever = JSON.stringify(s.call("vic", "undo", {}));
+      // an act number not his answers alike whoever's it is, or whether it is an act at all; a keeper (editOthers, a stored
+      // inspect: false) takes back no one else's use
+      const E = s.w().entries, acts = [E.findLastIndex((e: any) => e?.kind === "request" && e.actor === "olive"), E.findLastIndex((e: any) => e?.kind === "change"), E.length + 40]
+        .map((q) => rel(s.call("vic", "undo", { act: q })));
+      const kDef = show(set(s, "olive", "role-defs", { keeper: { name: "Keeper", rank: 150, can: { build: true, editOthers: true, inspect: false } } })), kRole = show(role(s, "kay", { role: "keeper" }));
+      const kay = [kDef, kRole, P.inspects(eff(s, "kay")), (s.call("olive", "create", { id: "bell", model: "crate", components: { reactions: { ring: { kind: "set", component: "description", value: "rung" } } }, place: { at: [-2, 2] } }),
+        code(s.call("kay", "undo", { act: s.call("ann", "use", { id: "bell", action: "ring" }).act })))].join();
+      const knockThen = (after: (t: any) => any) => { const t = session(); room(t); const k = show(t.call("vic", "use", { id: "door", action: "knock" })); after(t); return [k, rel(t.call("vic", "undo", {}))]; };
+      // the door is locked (room): its owner hides or deletes it through the lock
+      const [, hid] = knockThen((t) => t.call("olive", "set", { id: "door", component: "hidden", value: true, throughLock: true })), [, gone] = knockThen((t) => t.call("olive", "delete", { id: "door", throughLock: true })), [k, kept] = knockThen(() => {});
+      // …and their own undo of it is theirs to take back too (a redo): the knock is back
+      const redo = (() => { const t = session(); room(t); t.call("vic", "use", { id: "door", action: "knock" }); const u = t.call("vic", "undo", {});
+        return [show(u), show(t.call("vic", "undo", { act: u.act })), t.w().state().entities.door?.c.description ?? null].join(); })();
+      // newcomers hold basic here, so taking nick's grant back gives him nothing the steward doesn't hold
+      const st = session(); cast(st); set(st, "olive", "default-role", { role: "basic" }); set(st, "olive", "role-defs", { steward: { name: "Steward", rank: 150, can: { grantRoles: true } } }); role(st, "sue", { role: "steward" });
+      const g = show(set(st, "sue", "roles:nick", { role: "basic" })), su = show(st.call("sue", "undo", {}));
+      // without inspect you undo only your own acts: a keeper (editOthers, a stored inspect: false) is refused sue's role write
+      // in the words any other act gets, and his bare undo names no one
+      const g2 = set(st, "sue", "roles:nell", { role: "basic" }), olive1 = st.w().entries.findLastIndex((e: any) => e?.kind === "request" && e.actor === "olive");
+      set(st, "olive", "role-defs", { steward: { name: "Steward", rank: 150, can: { grantRoles: true } }, keeper: { name: "Keeper", rank: 160, can: { build: true, editOthers: true, grantRoles: true, inspect: false } } }); role(st, "kip", { role: "keeper" });
+      const kip = { role: rel(st.call("kip", "undo", { act: g2.act })), other: rel(st.call("kip", "undo", { act: olive1 })), bare: JSON.stringify(st.call("kip", "undo", {})?.refused ?? null) };
+      // a knock that writes an inspection component (an undrawn draft), changed by a builder since or not: one answer
+      const draft = (touched: boolean) => { const t = session(); cast(t);
+        t.call("olive", "create", { id: "door", components: { label: "oak door", mesh: { shape: "box", size: [1, 2, 0.2] }, transform: T([0, 0, 1]), reactions: { knock: { kind: "set", component: "zz/count", value: { n: 1 } } } } });
+        t.call("vic", "move", { to: [0, 0, 0] }); t.advance(2000); t.call("vic", "use", { id: "door", action: "knock" });
+        if (touched) t.call("olive", "set", { id: "door", component: "zz/count", value: { n: 7 } });
+        return rel(t.call("vic", "undo", {})); };
+      const dUntouched = draft(false), dTouched = draft(true);
+      return { p1, p2, there, far, pull, lever, acts, kay, kip, redo, hid, gone, k, kept, g, su, dUntouched, dTouched, sueI: P.inspects(eff(st, "sue")), nick: "roles:nick" in st.w().state().entities["@world"].c }; },
+    good: (o) => o.p1 === "ok" && o.p2 === "ok" && o.there === o.far && /"code":"rights"/.test(o.there) && o.pull === "ok" && /"code":"rights","reason":"undoing act \d+ changes how the world is made/.test(o.lever) && !/ball/.test(o.lever)
+      && new Set(o.acts).size === 1 && /"code":"rights"/.test(o.acts[0]) && o.kay === "ok,ok,false,rights"
+      && o.kip.role === o.kip.other && /"code":"rights"/.test(o.kip.role) && /"code":"nothing","reason":"nothing of yours to undo"/.test(o.kip.bare) && !/olive|sue|latest/.test(o.kip.bare)
+      && o.hid === o.gone && /"code":"rights"/.test(o.hid) && o.dTouched === o.dUntouched && /"code":"rights"/.test(o.dTouched) && o.k === "ok" && /"ok":true/.test(o.kept) && o.redo === "ok,ok,knocked" && o.g === "ok" && o.su === "ok" && o.sueI === false && o.nick === false },
+  { id: "IN13", what: "the one write a reader without inspect may make is a role on @world, one at a time: a steward (grantRoles alone) grants a role, and deleting a role that isn't there names only @world's perceived components; a role on any other thing, and any batch, is refused before anything it names is read, so a batch naming a hidden thing answers as one naming nothing", run(s) { room(s);
+      set(s, "olive", "role-defs", { steward: { name: "Steward", rank: 150, can: { grantRoles: true } } }); role(s, "sue", { role: "steward" });
+      set(s, "olive", "hesperus/notes", { plan: "the trap" });   // a namespaced draft no client draws: inspection
+      const g = show(set(s, "sue", "roles:ann", { role: "basic" }));
+      const nf = s.call("sue", "delete", { id: "@world", component: "roles:nobody" })?.refused;
+      const told = String(nf?.fix ?? "").replace(/^it has: /, "").split(", ").filter(Boolean);
+      const secret = Object.keys(s.w().state().entities["@world"].c).filter((k) => !P.perceivedComp("@world", k));
+      const other = s.call("sue", "delete", { id: "door", component: "roles:x" })?.refused;
+      const b = (x: string) => JSON.stringify(s.call("sue", "batch", { requests: [{ verb: "set", args: { id: x, component: "label", value: "x" } }] })?.refused ?? null).replaceAll(x, "?");
+      const br = s.call("sue", "batch", { requests: [{ verb: "set", args: { id: "@world", component: "roles:ann", value: { role: "basic" } } }] })?.refused;
+      // any other @world component is a build write: refused before it is read, there or not
+      const wc = (c: string) => JSON.stringify(s.call("sue", "delete", { id: "@world", component: c })?.refused ?? null).replaceAll(c, "?");
+      return { g, nf: nf?.code, told, secret, other: [other?.code, other?.needs], bh: b("trap"), bm: b("zzq"), br: [br?.code, br?.needs], wThere: wc("hesperus/notes"), wNot: wc("hesperus/zzq") }; },
+    good: (o) => o.g === "ok" && o.nf === "not-found" && o.told.length > 0 && o.secret.length > 0 && !o.secret.some((k: string) => o.told.includes(k))
+      && o.other[0] === "rights" && o.other[1] === "build" && o.bh === o.bm && o.br[0] === "rights" && o.br[1] === "build" && o.wThere === o.wNot && /"code":"rights"/.test(o.wThere) },
+  { id: "IN15", what: "a reply to a reader without inspect (perceivedReply) reads ids by where they stand (perceive.js REPLY, REFUSED): where a reply names a thing (a field, a list of things, an inFlight key, a note's or a rest's own id: the whole note or rest) one they can't perceive isn't told; where it names who acted, a script acting from a thing they don't perceive (there, deleted or never) is @world's (and in a refusal's words); every other string is a word and goes as it is, even when a hidden thing is called that (a verb, an action, a list of words, a nested value, a field's name, a suggestion, text that starts script:); a string spelled like a minted id is an id wherever it stands; a use's @world script array isn't told (help's world card is)", run(s) { room(s);
+      const before = new Set(Object.keys(s.w().state().entities));
+      const mk = s.call("olive", "create", { components: { hidden: true, label: "minted", transform: { pos: [9, 0, 9], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
+      const M = Object.keys(s.w().state().entities).find((k) => !before.has(k)) ?? JSON.stringify(mk).slice(0, 300);
+      const st = s.w().state(), R = (r: any) => JSON.stringify(P.perceivedReply(r, st)).replaceAll(M, "<M>");
+      return { M: /^[a-z2-7]{26}$/.test(M) || M, keys: R({ ok: true, inFlight: { trap: [1, 2, 3], door: [0, 0, 0] } }), notes: R({ ok: true, notes: [{ id: "trap", why: "x" }, { id: "door", why: "y" }] }),
+        things: R({ ok: true, carrying: ["trap", "door"], holding: "trap", cameToRest: [{ id: "trap", on: "ground" }, { id: "door", on: "ground" }] }),
+        world: [R({ ok: true, world: [{ script: "a" }] }), R({ ok: true, world: { title: "t" } })],
+        refused: R({ ok: false, refused: { code: "c", reason: "the trap by the door", by: "script:trap", verb: "script:trap", thing: "trap", needs: ["trap", "door"], example: { verb: "trap", trap: "kept" }, offers: "trap", didYouMean: ["trap", "sit"] } }),
+        // a field the table doesn't list isn't told, at the top or in a refusal: it throws in a test (untypedLoud), and a
+        // server says nothing of it; one told only to those who inspect (a use's script) goes silently
+        loud: [{ ok: false, refused: { code: "c", reason: "r", zz: "trap" } }, { ok: true, zz: 1 }].map((r) => { try { return `told ${R(r)}`; } catch (e: any) { return String(e?.message ?? e).match(/\.[a-z.]+ reaches/)?.[0] ?? String(e); } }),
+        quiet: (() => { P.untypedLoud(false); try { return [R({ ok: false, refused: { code: "c", reason: "r", zz: "trap" } }), R({ ok: true, zz: 1, script: { runs: 1 } })]; } finally { P.untypedLoud(true); } })(), script: R({ ok: true, script: { runs: 1 } }),
+        // text that starts "script:" is text, not a script's name
+        text: R({ ok: false, refused: { code: "c", reason: "r", fix: "script: its name (script:<name>)" } }),
+        // a deleted thing ("gone") is as unseen as a hidden one, and so is an id no thing ever had
+        gone: [JSON.stringify(P.perceivedReply({ ok: false, refused: { code: "c", reason: "r", by: "script:gone", problems: [{ by: "script:never" }] } }, st)),
+          (() => { const prev = { seen: CX.CTX.seen, mintW: CX.CTX.mintW }; CX.CTX.seen = (x: string) => x === "door"; CX.CTX.mintW = { state: () => st };
+            try { return ["script:gone", "script:trap", "script:door", "script:never"].map((x) => RF.said(x)); } finally { Object.assign(CX.CTX, prev); } })()],
+        minted: R({ ok: false, refused: { code: "c", reason: "r", verb: M, needs: [M, "door"], example: "abcdefghijklmnopqrstuvwxyz" } }) }; },
+    good: (o) => o.M === true && o.keys === '{"ok":true,"inFlight":{"door":[0,0,0]}}' && o.notes === '{"ok":true,"notes":[{"id":"door","why":"y"}]}'
+      && o.things === '{"ok":true,"carrying":["door"],"cameToRest":[{"id":"door","on":"ground"}]}'
+      && o.world[0] === '{"ok":true}' && o.world[1] === '{"ok":true,"world":{"title":"t"}}'
+      && o.refused === '{"ok":false,"refused":{"code":"c","reason":"the trap by the door","by":"script:@world","verb":"script:trap","needs":["trap","door"],"example":{"verb":"trap","trap":"kept"},"offers":"trap","didYouMean":["trap","sit"]}}'
+      && o.loud.join() === ".refused.zz reaches,.zz reaches" && o.quiet.join() === '{"ok":false,"refused":{"code":"c","reason":"r"}},{"ok":true}' && o.script === '{"ok":true}'
+      && o.text === '{"ok":false,"refused":{"code":"c","reason":"r","fix":"script: its name (script:<name>)"}}'
+      && o.gone[0] === '{"ok":false,"refused":{"code":"c","reason":"r","by":"script:@world","problems":[{"by":"script:@world"}]}}' && o.gone[1].join() === "script:@world,script:@world,script:door,script:@world"
+      && o.minted === '{"ok":false,"refused":{"code":"c","reason":"r","needs":["door"],"example":"abcdefghijklmnopqrstuvwxyz"}}' },
+  { id: "IN16", what: "noninterference: each IN16 scenario is built three ways (its hidden things named with ordinary words, and more hidden things called by every string the reader's replies carry there; with non-words; and gone where only naming finds them, what is found by trying staying, renamed), and a reader without inspect sends the same requests to all three: the cold reads' sequences (a seat, a helm and a socket under visible hosts, a wall between them and a ball, a prop where a thing a handler moved used to be, a reset whose author lost build, a reset that would make two helms, a thing resting on a crate in a world whose engine isn't carried, a hidden arrival place and a fall back to one, an undo of a use that wrote an inspection component a builder changed since), chat, a seat, a throw and its rest, then every verb with arguments built from its spec, each thing's id in every id argument; every reply, and what the wire sends them of every entry, is the same in all three; in the non-word world every thing's id stands where perceive.js's table reads a thing; every verb that can answer such a reader ok does", run() {
+      const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = (size: number[]) => ({ shape: "box", size });
+      const HID = { hidden: true, collider: { enabled: false } };
+      const VS = Object.entries(VS_SPEC.VERBSPEC as Record<string, any>);
+      const mism: string[] = [], recs: TwinRec[] = []; let rested = -1, landing: any = null, here = 0, keySeen: any = null, foreign: any = null, fallen: any = null;
+      const audit: string[] = [], named: Record<string, number> = {};
+      const run = (label: string, sc: Parameters<typeof twins>[0]) => { const r = twins(sc); recs.push(...r.recs); for (const m of r.mism) mism.push(`${label} ${m}`); audit.push(...r.audit.map((x) => `${label} ${x}`)); named[label] = r.named.length; };
+      const arrive = (t: any) => { t.call("vic", "move", { to: [0, 0, 0] }); t.advance(2000); };
+      // 1. the room: what the cold reads found, then every verb
+      const VISIBLE = ["doorvq", "benchvq", "hullvq", "skiffvq", "skiffhelmvq", "rackvq", "keyvq", "cratevq", "stoolvq", "lockboxvq", "platvq", "levervq", "screenvq", "zzq"];
+      const THINGS = [...VISIBLE, ...TWIN_IDS];
+      run("room", (t, v, n, H, ask, cover) => { cast(t); cover(t);
+        t.call("olive", "create", { id: "doorvq", components: { label: "oak door", mesh: box([1, 2, 0.2]), transform: T([0, 0, 2.5]), reactions: { knock: { kind: "set", component: "description", value: "knocked" }, sit: { kind: "play" }, whisper: { kind: "set", component: "description", value: "it creaks open", hint: false }, chant: { kind: "set", component: "description", value: "it hums", hint: false, who: "builder" } } } });
+        H(() => t.call("olive", "create", { id: n.latch, components: { ...HID, label: twinText(v, "latch"), mesh: box([0.1, 0.1, 0.1]), parent: { to: "doorvq" }, transform: T([0, 1, 0]) } }));
+        set(t, "olive", "lock", true, "doorvq");
+        H(() => t.call("olive", "create", { id: n.trap, components: { ...HID, label: twinText(v, "trap"), mesh: box([1, 0.1, 1]), transform: T([4, 0, 0]), reactions: { spring: { kind: "play" } } } }));
+        H(() => t.call("olive", "create", { id: n.pin, components: { label: "pin", mesh: box([0.1, 0.1, 0.1]), parent: { to: n.trap }, transform: T([0, 0.2, 0]) } }));
+        H(() => t.call("olive", "create", { id: n.lamp, components: { disabled: true, label: twinText(v, "lamp"), mesh: box([0.3, 0.3, 0.3]), transform: T([-4, 0, 0]), reactions: { light: { kind: "play" } } } }));
+        t.call("olive", "create", { id: "benchvq", components: { label: "bench", mesh: box([1.2, 0.5, 0.5]), transform: T([0, 0, 1]) } });
+        H(() => t.call("olive", "create", { id: n.seat, components: { parent: { to: "benchvq" }, transform: { pos: [-0.3, 0.5, 0] }, socket: { name: n.seatSock }, station: { action: "sit" }, hidden: true } }));
+        t.call("olive", "create", { id: "hullvq", components: { label: "boat", mesh: box([1, 0.4, 2]), transform: T([3, 0, 3]), drive: { maxSpeed: 2, turnRate: 1 } } });
+        H(() => t.call("olive", "create", { id: n.helm, components: { parent: { to: "hullvq" }, transform: { pos: [0, 0.5, 0] }, socket: { name: n.helmSock }, station: { action: "drive", input: { move: "drive" } }, hidden: true } }));
+        // a boat vic may drive: its helm is drawn
+        t.call("olive", "create", { id: "skiffvq", components: { label: "skiff", mesh: box([1, 0.4, 2]), transform: T([-1.5, 0, -1.5]), drive: { maxSpeed: 2, turnRate: 1 } } });
+        t.call("olive", "create", { id: "skiffhelmvq", components: { parent: { to: "skiffvq" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "stern" }, station: { action: "drive", input: { move: "drive" } } } });
+        // a stool vic may sit on: its seat is drawn (attach names its socket and action)
+        t.call("olive", "create", { id: "stoolvq", components: { label: "stool", mesh: box([0.5, 0.5, 0.5]), transform: T([1.5, 0, -1]) } });
+        t.call("olive", "create", { id: "stoolseatvq", components: { parent: { to: "stoolvq" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "perch" }, station: { action: "sit" } } });
+        t.call("olive", "create", { id: "rackvq", components: { label: "rack", mesh: box([0.4, 0.8, 0.2]), transform: T([-0.6, 0, -0.5]) } });
+        H(() => t.call("olive", "create", { id: n.slot, components: { parent: { to: "rackvq" }, transform: { pos: [0, 0.9, 0] }, socket: { name: n.slotSock, accepts: ["key"], radius: 0.3 }, hidden: true } }));
+        t.call("olive", "create", { id: "keyvq", components: { label: "key", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic", fits: ["key"] }, transform: T([-0.5, 0, 0.3]) } });
+        t.call("olive", "create", { id: "cratevq", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, -0.6]) } });
+        t.call("olive", "create", { id: "lockboxvq", components: { label: "box", mesh: box([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: T([-0.6, 0, 0.6]) } }); set(t, "olive", "lock", true, "lockboxvq");
+        t.call("olive", "create", { id: "flagvq", components: { label: "flag", mesh: box([0.1, 0.3, 0.1]), parent: { to: "doorvq" }, transform: T([0.4, 2, 0]) } });
+        // found by trying: picking up the crate would move what rests on it
+        t.call("olive", "create", { id: n.prop, components: { label: twinText(v, "prop"), mesh: box([0.2, 0.2, 0.2]), transform: T([0.6, 0.4, -0.6]), hidden: true } });
+        t.call("olive", "create", { id: "platvq", components: { label: "platform", mesh: box([0.6, 0.2, 0.6]), transform: T([-2, 0, -1]), reactions: { go: { kind: "set", component: "transform", value: T([-2, 0, -4]) } } } });
+        // found by trying: a reset's target (it goes home, or the reset says why not), an arrival place (arrivals there work)
+        t.call("olive", "create", { id: n.ball, components: { ...HID, label: twinText(v, "ball"), mesh: box([0.3, 0.3, 0.3]), transform: T([7, 0, 7]), home: { pos: [6, 0, 6] } } });
+        t.call("olive", "create", { id: "levervq", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([2, 0, -2]), reactions: { pull: { kind: "reset", targets: [n.ball] } } } });
+        set(t, "olive", "spawn", { pos: [0, 0, 0] });   // vic arrives here; the hidden spawn point is a second arrival place
+        t.call("olive", "create", { id: n.spawn, components: { ...HID, label: twinText(v, "arrival"), "spawn-point": {}, transform: T([10, 0, 10]) } });
+        H(() => t.call("olive", "create", { id: n.note, components: { ...HID, label: twinText(v, "note"), description: twinText(v, "secret"), mesh: box([0.1, 0.1, 0.1]), transform: T([5, 0, -5]) } }));
+        t.call("olive", "create", { id: "screenvq", components: { label: "screen", mesh: box([1, 0.6, 0.05]), transform: T([2, 0, 1]), captioners: { ids: ["vic"] } } });
+        t.call("ann", "move", { to: [0.8, 0, 0] }); t.call("ann", "consent", { touch: true });   // a pose and a reach are behind the touch gate
+        arrive(t); if (v === "words" && t.w().presence.bodies.vic) here++;
+        // the cold reads' sequences (r4: s, k, d, u1, p, c, n, o, g), first while vic stands within reach of the rack
+        ask("grab", { id: "keyvq" }); ask("put", { id: "keyvq", pos: [-0.6, 0.9, -0.5] }); if (v === "words") keySeen = P.perceivable(t.w().state(), "keyvq"); ask("grab", { id: "keyvq" });
+        ask("put", { id: "keyvq", to: "rackvq" }); ask("grab", { id: "keyvq" });
+        for (const x of TWIN_SOCKS) ask("put", { id: "keyvq", to: "rackvq", socket: x });
+        ask("put", { id: "keyvq", pos: [-0.5, 0, 0.3] });
+        ask("use", { id: "benchvq", action: "sit" }); ask("use", { id: "benchvq", action: "sit", args: { socket: "zz" } });
+        for (const x of TWIN_SOCKS) ask("use", { id: "benchvq", action: "sit", args: { socket: x } });
+        ask("drive", { id: "hullvq", pos: [3, 0, 3.1], q: [0, 0, 0, 1] }); ask("use", { id: "hullvq", action: "drive" });
+        ask("grab", { id: "cratevq" }); ask("put", { id: "cratevq", pos: [0.6, 0.2, -0.6] }); ask("grab", { id: "lockboxvq" });
+        ask("use", { id: "levervq", action: "pull" });
+        ask("use", { id: "platvq", action: "go" });
+        H(() => t.call("olive", "create", { id: n.land, components: { label: twinText(v, "landing"), mesh: box([0.5, 0.5, 0.5]), transform: T([-2, 0, -1]), hidden: true } }));
+        const u = ask("undo", {}); if (v === "words") landing = code(u);
+        ask("move", { to: [12, 0, 12], teleport: true }); ask("move", { to: [10.5, 0, 10.5], teleport: true }); ask("move", { to: [0, 0, 0], teleport: true });
+        for (const x of ["candle", "note", "noteqz", "hello there"]) ask("say", { text: x });
+        ask("use", { id: "stoolvq", action: "sit" }); ask("look", {}); ask("move", { to: [0, 0, 0], teleport: true });
+        ask("history", {}); ask("look", {});
+        // what a hand, a person beside you and a screen you caption allow, while vic stands where he arrived
+        ask("grab", { id: "keyvq" }); ask("move", { to: [0.1, 0, 0] }); ask("drop", { id: "keyvq" }); ask("wait", {}); ask("grab", { id: "keyvq" }); ask("throw", { id: "keyvq", v: [0, 1, 1] }); ask("wait", {});
+        ask("body", { to: "ann", kind: "pose", spec: { clip: "wave" } }); ask("reach", { who: "ann", point: "shoulder_l" });
+        ask("caption", { id: "screenvq", session: "2026-10-07T00:00:00.000Z-abc123", n: 1, t0: 0, t1: 1, text: "line one" });
+        // moderation needs a permission basic lacks: each answers rights, past its arguments
+        for (const vb of ["warn", "mute", "kick", "ban", "unmute", "unban"]) ask(vb, Object.fromEntries(Object.entries({ who: "ann", reason: "x", minutes: 5, days: 1 }).filter(([k]) => k in (VS_SPEC.VERBSPEC[vb].args ?? {}))));
+        // 2. every verb, with arguments its spec says it takes (dry only where it has dry), each thing's id in each id argument
+        const fill = (k: string, a: any, ex: any) => (ex && k in ex ? ex[k] : a?.type === "id" || a?.type === "id|xz" ? "cratevq" : a?.type === "xz" ? [1, 1] : a?.type === "bool" ? true
+          : a?.type === "int" || a?.type === "number" ? 1 : a?.type === "enum" ? a.values[0] : a?.type === "object" ? {} : k === "action" ? "knock" : k === "component" ? "label" : "x");
+        for (const [verb, spec] of VS) { if (["create-world", "fork-copy", "leave"].includes(verb)) continue;
+          const A = spec.args ?? {}, ex = spec.example ?? {}, modes: string[] = spec.oneOf ?? [];
+          const base: any = { ...ex }; for (const k of spec.required ?? []) if (!(k in base)) base[k] = fill(k, A[k], ex);
+          if (modes.length && !modes.some((m) => m in base)) base[modes.find((m) => A[m]?.type === "xz") ?? modes[0]] = fill(modes[0], A[modes[0]], ex);
+          const dry = "dry" in A ? { dry: true } : {};
+          ask(verb, {}); ask(verb, base); ask("help", { verb });
+          for (const k of Object.keys(A).filter((k) => A[k]?.type === "id" || A[k]?.type === "id|xz"))
+            for (const x of THINGS) { const a: any = { ...base, ...dry, [k]: x }; if (modes.includes(k)) for (const m of modes) if (m !== k) delete a[m]; ask(verb, a); } }
+        // and the requests that need the world to be just so (a thing in hand, a seat taken) to answer ok
+        for (const x of THINGS) { ask("use", { id: x }); ask("grab", { id: x }); ask("put", { id: "keyvq", to: x }); }
+        ask("use", { id: "doorvq", action: "knock" }); ask("undo", {}); ask("use", { id: "doorvq", action: "knock" }); ask("undo", { dry: true });
+        ask("grab", { id: "keyvq" }); ask("throw", { id: "keyvq", v: [0, 1, 1] }); ask("wait", {});
+        ask("grab", { id: "keyvq" }); ask("drop", { id: "keyvq" }); ask("wait", {});
+        ask("grab", { id: "cratevq" }); ask("punt", { id: "keyvq", power: 1 });
+        ask("use", { id: "skiffvq", action: "drive" }); ask("drive", { id: "skiffvq", pos: [-1.5, 0, -1.4], q: [0, 0, 0, 1] }); ask("move", { to: [0, 0, 0], teleport: true });
+        ask("say", { text: "hello there" }); ask("consent", { touch: true }); ask("inbox", {}); ask("body", { to: "ann", kind: "pose", spec: { clip: "wave" } });
+        ask("look", {}); ask("history", {}); ask("leave", {}); });
+      // 3. a wall between vic and a ball (found by trying: it stops the push, and is called something)
+      run("wall", (t, v, n, H, ask, cover) => { cast(t); cover(t); set(t, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+        t.call("olive", "create", { id: "ballvq", components: { label: "ball", mesh: box([0.3, 0.3, 0.3]), physics: { kind: "dynamic" }, transform: T([0, 0, 0.75]) } });
+        arrive(t);
+        t.call("olive", "create", { id: n.wall, components: { label: twinText(v, "wall"), mesh: box([2, 2, 0.05]), transform: T([0, 0, 0.4]), hidden: true } });
+        ask("punt", { id: "ballvq", v: [0, 0.1, 1], contact: true }); ask("punt", { id: "ballvq", power: 1 }); ask("grab", { id: "ballvq" }); ask("move", { to: [0, 0, 1] }); });
+      // 3b. a ball vic throws comes to rest (wait's cameToRest; no hidden solid here: a proxy's id is in the physics digest)
+      run("rest", (t, v, n, H, ask, cover) => { cast(t); cover(t); set(t, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+        t.call("olive", "create", { id: "ballvq", components: { label: "ball", mesh: box([0.3, 0.3, 0.3]), physics: { kind: "dynamic" }, grabbable: { who: "basic" }, transform: T([0, 0, 0.75]) } });
+        arrive(t); ask("grab", { id: "ballvq" }); ask("throw", { id: "ballvq", v: [0, 1, 1] }); t.advance(4000); const wr = ask("wait", {}); if (v === "words") rested = wr?.cameToRest?.length ?? 0; ask("history", {});
+        // what a pick-up and a throw tell of what rests on the thing: the notes' fell, carried and flying
+        t.call("olive", "create", { id: "platevq", components: { label: "plate", mesh: box([0.4, 0.1, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, -0.6]) } });
+        t.call("olive", "create", { id: "pearvq", components: { label: "pear", mesh: box([0.1, 0.1, 0.1]), physics: { kind: "dynamic" }, transform: T([0.6, 0.1, -0.6]) } });
+        t.call("olive", "create", { id: "trayvq", components: { label: "tray", mesh: box([0.4, 0.1, 0.4]), grabbable: { who: "basic", carries: true }, physics: { kind: "dynamic" }, transform: T([-0.6, 0, -0.6]) } });
+        t.call("olive", "create", { id: "figvq", components: { label: "fig", mesh: box([0.1, 0.1, 0.1]), physics: { kind: "dynamic" }, transform: T([-0.6, 0.1, -0.6]) } });
+        t.advance(4000); ask("move", { to: [0, 0, 0], teleport: true });
+        ask("grab", { id: "platevq" }); ask("put", { id: "platevq", pos: [0.6, 0, -0.3] }); t.advance(4000); ask("wait", {});
+        ask("grab", { id: "trayvq" }); ask("throw", { id: "trayvq", v: [0, 1, 1] }); t.advance(4000); ask("wait", {}); });
+      // 4. a world whose engine this server doesn't carry: picking up a crate a hidden cup rests on is refused
+      run("foreign", (t, v, n, H, ask, cover) => { cast(t); cover(t); set(t, "olive", "physics-engine", { engine: "eidosim@99.0.0" });
+        t.call("olive", "create", { id: "cratevq", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, 0]) } });
+        t.call("olive", "create", { id: n.cup, components: { label: twinText(v, "cup"), mesh: box([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: T([0.6, 0.4, 0]), hidden: true } });
+        arrive(t); const r = ask("grab", { id: "cratevq" }); if (v === "words") foreign = code(r); });
+      // 5. a reset whose author lost build, and one that would send a hidden helm home beside a helm (admit's own rules)
+      run("handler", (t, v, n, H, ask, cover) => { cast(t); cover(t);
+        t.call("bob", "create", { id: n.ball, components: { ...HID, label: twinText(v, "ball"), mesh: box([0.3, 0.3, 0.3]), transform: T([6, 0, 6]) } });
+        t.call("bob", "create", { id: "levervq", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([1, 0, 0]), reactions: { pull: { kind: "reset", targets: [n.ball] } } } });
+        t.call("bob", "set", { id: n.ball, component: "transform", value: T([7, 0, 7]) }); role(t, "bob", { role: "basic" });
+        t.call("olive", "create", { id: "hullvq", components: { label: "boat", mesh: box([1, 0.4, 2]), transform: T([3, 0, 3]), drive: { maxSpeed: 2, turnRate: 1 } } });
+        t.call("olive", "create", { id: "helm1vq", components: { parent: { to: "hullvq" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "stern" }, station: { action: "drive", input: { move: "drive" } } } });
+        t.call("olive", "create", { id: "shelfvq", components: { label: "shelf", mesh: box([1, 1, 1]), transform: T([-3, 0, -3]), drive: { maxSpeed: 1, turnRate: 1 } } });
+        t.call("olive", "create", { id: n.helm2, components: { parent: { to: "shelfvq" }, transform: { pos: [0, 1, 0] }, socket: { name: n.helm2Sock }, station: { action: "drive", input: { move: "drive" } }, home: { parent: { to: "hullvq" }, pos: [0, 0.5, 0.5] }, hidden: true } });
+        t.call("olive", "create", { id: "crankvq", components: { label: "crank", mesh: box([0.3, 0.3, 0.3]), transform: T([-1, 0, 0]), reactions: { turn: { kind: "reset", targets: [n.helm2] } } } });
+        arrive(t); ask("use", { id: "levervq", action: "pull" }); ask("use", { id: "crankvq", action: "turn" }); ask("history", {}); });
+      // 6. undoing their own use, when it wrote an inspection component a builder changed since (only where the change is)
+      run("undo", (t, v, n, H, ask, cover) => { cast(t); cover(t);
+        t.call("olive", "create", { id: "doorvq", components: { label: "oak door", mesh: box([1, 2, 0.2]), transform: T([0, 0, 1]), reactions: { knock: { kind: "set", component: n.comp, value: { n: 1 } } } } });
+        arrive(t); ask("use", { id: "doorvq", action: "knock" });
+        H(() => t.call("olive", "set", { id: "doorvq", component: n.comp, value: { n: 7 } }));
+        ask("undo", {}); ask("history", {}); });
+      // 7. a body that fell below the world asks to go back somewhere that isn't an arrival place: where arrivals are
+      run("fall", (t, v, n, H, ask, cover) => { cast(t); cover(t);
+        set(t, "olive", "spawn", { pos: [0, 0, 8] });
+        t.call("olive", "create", { id: n.spawn, components: { ...HID, label: twinText(v, "arrival"), "spawn-point": {}, transform: T([15, 0, 15]) } });
+        set(t, "olive", "bounds", { min: [-50, -10, -50], max: [50, 50, 50] }); set(t, "olive", "terrain", { kind: "flat", height: -70 });
+        t.call("vic", "move", { to: [0, 0, 8] }); t.advance(2000);
+        for (let y = -3.5; y > -64; y -= 3.5) { ask("move", { to: [0, y, 8] }); t.advance(2000); }
+        const r = ask("move", { to: [5, 0, 5], teleport: true, reason: "below-bounds" }); if (v === "words") fallen = code(r);
+        ask("move", { to: [0, 0, 8], teleport: true, reason: "below-bounds" }); });
+      // 8. the table's places no other scenario meets with an id (vic's own things, all visible): the odd world's audit
+      // then reads each id where it stands (a dry use's vacates and resettles, a socket's settled.in and snap, a return's
+      // home, an inbox message's socket and host, an undo's skipped, a leave's dropped, a note's setDown)
+      run("places", (t, v, n, H, ask, cover) => { cast(t); cover(t);
+        t.call("olive", "create", { id: "hookvq", components: { label: "hook", mesh: box([0.2, 1, 0.2]), transform: T([0.5, 0, 0.5]) } });
+        t.call("olive", "create", { id: "pegvq", components: { parent: { to: "hookvq" }, transform: { pos: [0, 0.9, 0] }, socket: { name: "peg", accepts: ["key"], radius: 0.3 } } });
+        t.call("olive", "create", { id: "keyvq", components: { label: "key", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic", fits: ["key"] }, transform: T([-0.5, 0, 0.3]) } });
+        t.call("olive", "create", { id: "bellvq", components: { label: "bell", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic", release: "return" }, transform: T([0.3, 0, -0.3]) } });
+        set(t, "olive", "home", { parent: { to: "hookvq" }, pos: [0, 0.5, 0] }, "bellvq");
+        t.call("olive", "create", { id: "platvq", components: { label: "platform", mesh: box([1.2, 0.2, 1.2]), transform: T([-2, 0, -1]) } });
+        t.call("olive", "create", { id: "platseatvq", components: { parent: { to: "platvq" }, transform: { pos: [-0.3, 0.2, 0] }, socket: { name: "port" }, station: { action: "sit" } } });
+        t.call("olive", "create", { id: "platseat2vq", components: { parent: { to: "platvq" }, transform: { pos: [0.3, 0.2, 0] }, socket: { name: "starboard" }, station: { action: "sit" } } });
+        t.call("olive", "create", { id: "mugvq", components: { label: "mug", mesh: box([0.1, 0.1, 0.1]), physics: { kind: "dynamic" }, parent: { to: "platvq" }, transform: T([0, 0.2, -0.4]) } });
+        t.call("olive", "create", { id: "trayvq", components: { label: "tray", mesh: box([0.4, 0.1, 0.4]), grabbable: { who: "basic" }, transform: T([0.6, 0, -0.6]) } });
+        t.call("olive", "create", { id: "cupvq", components: { label: "cup", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic" }, transform: T([0.6, 0.1, -0.6]) } });
+        t.call("olive", "create", { id: "doorvq", components: { label: "door", mesh: box([1, 2, 0.2]), transform: T([0, 0, 1.2]), reactions: { knock: { kind: "set", component: "description", value: "knocked" } } } });
+        t.call("ann", "move", { to: [-2.3, 0, -0.4] }); t.advance(2000); t.call("ann", "use", { id: "platvq", action: "sit", args: { socket: "port" } });
+        set(t, "olive", "reactions", { go: { kind: "set", component: "transform", value: T([-2, 0, -4]) }, grow: { kind: "set", component: "mesh", value: box([1.2, 0.4, 1.2]) } }, "platvq");
+        arrive(t);
+        ask("grab", { id: "keyvq" }); ask("put", { id: "keyvq", to: "hookvq" }); ask("grab", { id: "keyvq" }); ask("put", { id: "keyvq", pos: [0.5, 0.9, 0.5] });
+        ask("grab", { id: "bellvq" }); ask("put", { id: "bellvq", pos: [0.3, 0, -0.2] });
+        ask("grab", { id: "trayvq" }); ask("put", { id: "trayvq", pos: [0.6, 0, -0.4] });
+        ask("use", { id: "doorvq", action: "knock" }); t.call("olive", "set", { id: "doorvq", component: "description", value: "painted" }); ask("undo", {});
+        ask("use", { id: "platvq", action: "go", dry: true }); ask("use", { id: "platvq", action: "grow", dry: true });
+        ask("move", { to: [-1.7, 0, -0.4] }); t.advance(2000); ask("use", { id: "platvq", action: "sit", args: { socket: "starboard" } });
+        t.call("olive", "set", { id: "platvq", component: "transform", value: T([-2, 0, -2]) }); ask("inbox", {});
+        ask("move", { to: [0, 0, 0], teleport: true }); ask("grab", { id: "keyvq" }); ask("leave", {}); });
+      for (const m of mism) console.log(`IN16 twins differ: ${m}`);
+      for (const m of audit.slice(0, 20)) console.log(`IN16 the table's audit: ${m}`);
+      console.log(`IN16 hidden things named by what the replies say: ${JSON.stringify(named)}; strings read by the table in odd: ${IN16_STATS.audited}; ids where the table reads a thing: ${[...IN16_STATS.at].sort().join(" ")}; rested ${rested}, landing ${landing}, here ${here}, key seen ${keySeen}, foreign ${foreign}, fallen ${fallen}`);
+      const okVerbs = [...new Set(recs.filter((r) => r.code === "ok").map((r) => r.verb))].sort();
+      const codes: Record<string, string[]> = {}; for (const r of recs) (codes[r.verb] ??= []).includes(r.code) || codes[r.verb].push(r.code);
+      console.log(`IN16 ${recs.length} requests ×3 worlds, ${recs.filter((r) => r.past).length} past argument checks; ok from: ${okVerbs.join(" ")}`);
+      for (const [vb, cs] of Object.entries(codes)) if (!okVerbs.includes(vb)) console.log(`IN16   never ok: ${vb} (${cs.join(", ")})`);
+      return { calls: recs.length, past: recs.filter((r) => r.past).length, okVerbs, verbs: Object.keys(codes).length, all: VS.length, codes, landing, here, keySeen, foreign, fallen, rested, named, audit, mism }; },
+    // undoing a use that moved the thing is decided from the act alone (undo.js): rights, whatever now sits where it was;
+    // a put where only a hidden socket is doesn't snap into it: vic still perceives his key (a snap's note can't say so)
+    good: (o) => o.here === 1 && o.keySeen === true && o.foreign === "foreign-engine" && o.fallen === "spawn" && o.landing === "rights" && o.calls > 1000
+      && o.verbs === o.all - 2 && o.past > 1000 && IN16_OK.every((x) => o.okVerbs.includes(x))
+      && Object.entries(o.codes).every(([vb, cs]: any) => IN16_OK.includes(vb) || cs.includes("rights")) && o.mism.length === 0 && o.audit.length === 0 && o.rested === 1 && Object.values(o.named).every((x: any) => x >= 5) },   // ≥ 5: a reader's own refused acts don't come back in history, so the smallest scenarios (handler, foreign) carry fewer words
+  { id: "IN17", what: "the collisions IN16's generated twins don't reach: wait's rests when a builder throws hidden things (none told, and the cap of 8 counts only what they perceive); and a reset that skips a visible locked thing answers one line, naming nothing it skipped and saying nothing of a lock, whether its other target is hidden and locked, hidden with no home, or deleted; one that sends a visible cup home tells nothing of the locked thing it skipped", run() {
+      const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = (size: number[]) => ({ shape: "box", size });
+      const HID = { hidden: true, collider: { enabled: false } };
+      const norm = (s: any, r: any) => JSON.stringify(r).replaceAll(s.name, "W").replace(/"(ts|head|secondsAgo|seq|act|cause|salt)":("[^"]*"|-?[\d.e+-]+)/g, '"$1":#');
+      // rests: vic's key comes to rest, then a builder throws eight hidden balls; vic waits
+      const rests = (hidden: boolean) => { const s = session(); cast(s); set(s, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+        s.call("olive", "create", { id: "key", components: { label: "key", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic" }, physics: { kind: "dynamic" }, transform: T([0.5, 0, 0]) } });
+        for (let i = 0; i < 8; i++) if (hidden) s.call("olive", "create", { id: `ball${i}`, components: { label: "zz", mesh: box([0.2, 0.2, 0.2]), grabbable: { who: "builder" }, physics: { kind: "dynamic" }, hidden: true, transform: T([5 + 0.4 * Math.cos(i), 0, 5 + 0.4 * Math.sin(i)]) } });
+        else s.call("olive", "set", { id: "@world", component: "label", value: "pad" });
+        s.call("bob", "move", { to: [5, 0, 5] }); s.call("vic", "move", { to: [0, 0, 0] }); s.advance(2000);
+        s.call("vic", "grab", { id: "key" }); s.call("vic", "throw", { id: "key", v: [0, 1, 1] }); s.advance(4000); s.call("olive", "look", {});
+        const thrown = [];
+        for (let i = 0; i < 8; i++) { if (hidden) { thrown.push(ok(s.call("bob", "grab", { id: `ball${i}` })) && ok(s.call("bob", "throw", { id: `ball${i}`, v: [0, 2, 2] }))); s.advance(4000); s.call("olive", "look", {}); }
+          else { s.call("olive", "set", { id: "@world", component: "label", value: "pad" }); s.call("olive", "set", { id: "@world", component: "label", value: "pad" }); s.advance(4000); s.call("olive", "look", {}); } }
+        const r = s.call("vic", "wait", {});
+        return { thrown, wait: JSON.stringify({ inFlight: r.inFlight, cameToRest: (r.cameToRest ?? []).map(({ secondsAgo: _s, ...x }: any) => x), unsettled: r.unsettled }) }; };
+      // a reset: its targets a visible thing locked, and a hidden ball that is locked, has no home, or was deleted since
+      const reset = (how: string) => { const s = session(); cast(s);
+        s.call("olive", "create", { id: "crate", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), transform: T([1, 0, 1]), home: { pos: [1, 0, 0] } } }); set(s, "olive", "lock", true, "crate");
+        s.call("olive", "create", { id: "ball", components: { ...HID, label: "zz", mesh: box([0.3, 0.3, 0.3]), transform: T([7, 0, 7]), ...(how === "homeless" ? {} : { home: { pos: [6, 0, 6] } }) } });
+        s.call("olive", "create", { id: "lever", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([2, 0, -2]), reactions: { pull: { kind: "reset", targets: ["crate", "ball"] } } } });
+        if (how === "locked") set(s, "olive", "lock", true, "ball"); else if (how === "deleted") s.call("olive", "delete", { id: "ball" }); else set(s, "olive", "label", "zz", "ball");
+        s.call("vic", "move", { to: [0, 0, 0] }); s.advance(2000); return norm(s, s.call("vic", "use", { id: "lever", action: "pull" })); };
+      // and one that does send a visible cup home: what it skipped, and why (a lock), isn't told
+      const partial = () => { const s = session(); cast(s);
+        s.call("olive", "create", { id: "crate", components: { label: "crate", mesh: box([0.4, 0.4, 0.4]), transform: T([1, 0, 1]), home: { pos: [1, 0, 0] } } }); set(s, "olive", "lock", true, "crate");
+        s.call("olive", "create", { id: "cup", components: { label: "cup", mesh: box([0.2, 0.2, 0.2]), transform: T([-1, 0, 1]), home: { pos: [-1, 0, 0] } } });
+        s.call("olive", "create", { id: "lever", components: { label: "lever", mesh: box([0.3, 0.3, 0.3]), transform: T([2, 0, -2]), reactions: { pull: { kind: "reset", targets: ["crate", "cup"] } } } });
+        s.call("vic", "move", { to: [0, 0, 0] }); s.advance(2000); const r = s.call("vic", "use", { id: "lever", action: "pull" }); return { ok: r.ok === true, notes: JSON.stringify(r.notes ?? []) }; };
+      const out = { rests: [rests(true), rests(false)], reset: ["locked", "homeless", "deleted"].map(reset), partial: partial() };
+      if (out.rests[0].wait !== out.rests[1].wait) console.log(`IN17 rests differ (thrown ${out.rests[0].thrown})\n      hidden ${out.rests[0].wait.slice(0, 300)}\n      absent ${out.rests[1].wait.slice(0, 300)}`);
+      for (const r of out.reset) console.log(`IN17 reset: ${r.slice(0, 260)}`);
+      console.log(`IN17 partial reset: ${JSON.stringify(out.partial).slice(0, 300)}`);
+      return out; },
+    good: (o) => o.rests[0].thrown.length === 8 && o.rests[0].thrown.every(Boolean) && o.rests[0].wait === o.rests[1].wait && /"id":"key"/.test(o.rests[0].wait)
+      && o.reset.every((x: string) => x === o.reset[0]) && /can't run right now/.test(o.reset[0]) && !/crate|ball|lock/.test(JSON.parse(o.reset[0]).refused?.reason ?? "x") && o.partial.ok && !/crate|lock|skipped/.test(o.partial.notes) },
   // B1 (recut B, house: "new code would check permissions rather than role names, with owner-only powers going through one
   // function"): no source outside roles.js compares a `role` variable to a built-in name. roleOf(...) === "owner" isn't matched.
+  { id: "IN18", what: "an edit lock and who set it are inspection: to a reader without inspect, grab and punt on a locked thing, put into a locked host's socket, and put of a thing locked while held answer the one line a handler that can't run answers (refuse.js notRun, naming the thing asked for), with no lock field and no one named; a builder is told it is locked and by whom", run(s) { cast(s);
+      const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = (size: number[]) => ({ shape: "box", size });
+      s.call("bob", "create", { id: "box", components: { label: "box", mesh: box([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, physics: { kind: "dynamic", who: "basic" }, transform: T([0.5, 0, 0]) } });
+      s.call("bob", "create", { id: "rack", components: { label: "rack", mesh: box([0.4, 0.8, 0.2]), transform: T([-0.5, 0, 0]) } });
+      s.call("bob", "create", { id: "slot", components: { parent: { to: "rack" }, transform: { pos: [0, 0.9, 0] }, socket: { name: "chest", accepts: ["key"], radius: 0.3 } } });
+      s.call("bob", "create", { id: "key", components: { label: "key", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic", fits: ["key"] }, transform: T([0, 0, 0.4]) } });
+      set(s, "olive", "physics-engine", { engine: "eidosim@1.0.0" }); for (const id of ["box", "rack"]) set(s, "bob", "lock", true, id);
+      const asks = (who: string) => { s.call(who, "move", { to: [0, 0, 0] }); s.advance(2000);
+        const g = s.call(who, "grab", { id: "box" })?.refused, p = s.call(who, "punt", { id: "box", power: 1 })?.refused;
+        s.call(who, "grab", { id: "key" }); const q = s.call(who, "put", { id: "key", to: "rack" })?.refused;
+        // locked while held: the put's own write meets the lock (gate.js lockCheck)
+        set(s, "bob", "lock", true, "key"); const h = s.call(who, "put", { id: "key", pos: [0, 0, 0.4] })?.refused; s.call("bob", "delete", { id: "key", component: "lock" }); s.call(who, "put", { id: "key", pos: [0, 0, 0.4] });
+        return [g, p, q, h]; };
+      const vic = asks("vic"), bea = asks("bea");
+      const said = (r: any) => [r?.code ?? "ok", r?.reason ?? "", "lock" in (r ?? {}), /bob/.test(JSON.stringify(r ?? null))];
+      // in words too: a host with one socket taken and one locked, and a drop past the locked one (manipulate.js socketTaken)
+      s.call("bob", "create", { id: "rack2", components: { label: "rack2", mesh: box([0.4, 0.8, 0.2]), transform: T([-0.5, 0, 1.5]) } });
+      for (const [id, name, x] of [["s1", "left", 0], ["s2", "right", 0.1]]) s.call("bob", "create", { id, components: { parent: { to: "rack2" }, transform: { pos: [x, 0.9, 0] }, socket: { name, accepts: ["key"], radius: 0.3 } } });
+      s.call("bob", "create", { id: "plug", components: { parent: { to: "s1" }, label: "plug", mesh: box([0.05, 0.05, 0.05]), transform: { pos: [0, 0, 0] } } });
+      s.call("bob", "create", { id: "key2", components: { label: "key2", mesh: box([0.1, 0.1, 0.1]), grabbable: { who: "basic", fits: ["key"] }, transform: T([0, 0, 1.9]) } });
+      set(s, "bob", "lock", true, "s2");
+      const words = (who: string) => { s.call(who, "move", { to: [0, 0, 1.5] }); s.advance(2000); s.call(who, "grab", { id: "key2" });
+        const q = s.call(who, "put", { id: "key2", to: "rack2" }), d = s.call(who, "drop", { id: "key2", pos: [-0.4, 0.9, 1.5] });
+        s.call(who, "grab", { id: "key2" }); s.call(who, "put", { id: "key2", pos: [0, 0, 1.9] });
+        return [q?.refused?.code ?? "ok", q?.refused?.reason ?? "", d?.ok ?? d, (d?.notes ?? []).filter((n: any) => n.passedOver?.to === "s2").map((n: any) => n.why)]; };
+      return { vic: vic.map(said), bea: bea.map(said), vicWords: words("vic"), beaWords: words("bea") }; },
+    good: (o) => o.vic.every((x: any, i: number) => x[0] === "rights" && x[1] === `${["box's 'grab'", "box's 'punt'", "key's 'put'", "key's 'put'"][i]} can't run right now` && !x[2] && !x[3])
+      && o.bea.every((x: any) => x[0] === "locked" && x[2] && x[3])
+      && o.vicWords[0] === "occupied" && /right: that socket can't take it right now/.test(o.vicWords[1]) && !/lock/.test(o.vicWords[1]) && o.vicWords[2] === true && JSON.stringify(o.vicWords[3]) === JSON.stringify(["that socket can't take it right now"])
+      && o.beaWords[0] === "occupied" && /right: s2 is locked/.test(o.beaWords[1]) && JSON.stringify(o.beaWords[3]) === JSON.stringify(["s2 is locked"]) },
+  { id: "IN19", what: "the authority's own record holds what is true, not what a reader was told: a basic holder's leave whose drop meets a lock answers the one line, and the return-held act it writes says locked; the live log sends the holder that act only as a commitment, and their history doesn't list it", run(s) { cast(s);
+      set(s, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+      s.call("bob", "create", { id: "key", components: { label: "key", mesh: { shape: "box", size: [0.1, 0.1, 0.1] }, grabbable: { who: "basic" }, transform: { pos: [0, 0, 0.4], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
+      s.call("vic", "move", { to: [0, 0, 0] }); s.advance(2000); const g = s.call("vic", "grab", { id: "key" }); set(s, "bob", "lock", true, "key");
+      const l = s.call("vic", "leave", {}), rh = [...s.w().entries].reverse().find((e: any) => e?.verb === "return-held");
+      // what the live log sends the holder (server/sight.ts prepare: perceive.js entryFor), and their history (others' acts are inspection)
+      const st = s.w().state(), base = P.baseKinds(st), kind = (id: string) => P.kindFor(base, id);
+      const told = rh ? P.entryFor(rh, "vic", kind, kind, st) : null;
+      const hist = JSON.stringify(s.call("vic", "history", { limit: 200 }));
+      return { g: g?.ok ?? g, dropped: l?.dropped?.[0]?.refused ?? null, rec: rh?.body ?? null, told, hist: [/return-held/.test(hist), /locked/.test(hist)] }; },
+    good: (o) => o.g === true && o.dropped === "key's 'drop' can't run right now" && o.rec?.why === "locked" && o.rec?.holder === "vic"
+      && !!o.told && Object.keys(o.told.body ?? {}).join() === "commitment" && !/locked/.test(JSON.stringify(o.told)) && o.hist.join() === "false,false" },
+  { id: "IN22", what: "inspect reads as build wherever a can stores none (PROTOCOL §7, roles.js PARENT): the built-in sets don't list it, yet a builder's and a moderator's role reads it on and basic's off (what the role panels show); a moderator may give it to a basic holder, who then sees and inspects hidden things; a world that gave build before inspect existed (a custom role's can, default-role's) keeps it; a world that stores builder.can.inspect: false takes it from its builders (they inspect nothing and change nothing, not the ground, the sky, a script, a blast or a dry run, though they still hold build), and the moderator keeps it", run(s) { room(s);
+      const wc = () => Object.fromEntries(Object.entries(s.w().state().entities["@world"]?.c ?? {}));
+      const sets = { builder: R.BUILTIN.builder.can.inspect, moderator: R.BUILTIN.moderator.can.inspect };
+      const panel = Object.fromEntries(R.rolesOf(wc()).map((r: any) => [r.id, r.can.inspect]));
+      const give = show(set(s, "mo", "roles:ann", { role: "basic", can: { inspect: true } }));
+      const ann = { i: P.inspects(eff(s, "ann")), build: eff(s, "ann")?.can?.build, trap: show(s.call("ann", "inspect", { id: "trap" })), look: ids(s.call("ann", "look", {})).includes("trap") };
+      const before = show(s.call("bob", "inspect", { id: "trap" }));
+      const off = show(set(s, "olive", "role-defs", { builder: { can: { inspect: false, editWorld: true } } }));
+      const bob = eff(s, "bob");
+      // you can't change what you can't read: every other verb that changes the world refuses him too, before it reads anything
+      const blind = ([["sculpt", { brush: "raise", path: [[0, 0]], radius: 1, strength: 0.5 }], ["sky", { hours: 10 }], ["weather", { weather: "rain" }], ["upload", { text: "export default () => {}" }],
+        ["force", { at: [0, 0, 0] }], ["scripts", { id: "door", script: "nope", test: { on: "use" } }]] as [string, any][]).map(([v, a]) => `${v} ${code(s.call("bob", v, a))}`);
+      // a world that gave build before inspect existed keeps it: a custom role's can {build: true}, and default-role's
+      const deck = show(set(s, "olive", "role-defs", { builder: { can: { inspect: false, editWorld: true } }, deck: { name: "Deck", rank: 150, can: { build: true } } })); role(s, "cy", { role: "deck" });
+      const dr = show(set(s, "olive", "default-role", { role: "basic", can: { build: true } }));
+      const kept = { deck, dr, cy: P.inspects(eff(s, "cy")), nick: P.inspects(eff(s, "nick")), made: show(s.call("nick", "create", { id: "box1", model: "crate", place: { at: [6, 0] } })) };
+      return { sets, panel, give, ann, kept, before, off, blind, bobI: P.inspects(bob), bobBuild: bob?.can?.build, bobPerm: bob?.permissions?.includes("inspect"),
+        after: code(s.call("bob", "inspect", { id: "trap" })), bobLook: ids(s.call("bob", "look", {})).includes("trap"), moI: P.inspects(eff(s, "mo")),
+        panelAfter: Object.fromEntries(R.rolesOf(wc()).map((r: any) => [r.id, r.can.inspect])) }; },
+    good: (o) => o.sets.builder === false && o.sets.moderator === false && o.panel.builder === true && o.panel.moderator === true && o.panel.basic === false && o.panel.owner === true
+      && o.give === "ok" && o.ann.i === true && o.ann.build === false && o.ann.trap === "ok" && o.ann.look && o.before === "ok"
+      && o.kept.deck === "ok" && o.kept.dr === "ok" && o.kept.cy === true && o.kept.nick === true && o.kept.made === "ok"
+      && o.off === "ok" && o.bobI === false && o.bobBuild === true && o.bobPerm === false && o.after === "not-found" && o.bobLook === false && o.moI === true && o.blind.every((x: string) => x.endsWith(" rights"))
+      && o.panelAfter.builder === false && o.panelAfter.moderator === true },
+  { id: "IN23", what: "inspect is the one rule for pausing too (perceive.js inspects reads only the resolved inspect): a moderator whose world stores moderator.can.inspect: false is refused a pause of a builder's script, and a warden holding pauseScripts with no inspect inspects nothing and is refused the same pause; the script runs on", run(s) { cast(s);
+      s.call("bob", "create", { id: "b", model: "crate", place: { at: [0, 0] } });
+      const up = s.call("bob", "upload", { text: "export default (world, e) => { world.set('self', 'label', 'x'); }" });
+      set(s, "bob", "script:a", { src: up.src, scope: { ids: "self", comps: ["label"] }, on: ["use"] }, "b");
+      set(s, "olive", "role-defs", { moderator: { can: { inspect: false } }, warden: { name: "Warden", rank: 150, can: { pauseScripts: true } } }); role(s, "wa", { role: "warden" });
+      const pause = (who: string) => code(s.call(who, "set", { id: "b", component: "script:a", value: { ...s.w().state().entities.b.c["script:a"], paused: true } }));
+      const mo = eff(s, "mo"), wa = eff(s, "wa");
+      return { moPause: mo?.can?.pauseScripts, moI: P.inspects(mo), mo: pause("mo"), waPause: wa?.can?.pauseScripts, waI: P.inspects(wa), wa: pause("wa"),
+        paused: s.w().state().entities.b.c["script:a"]?.paused === true }; },
+    good: (o) => o.moPause === true && o.moI === false && o.mo === "rights" && o.waPause === true && o.waI === false && o.wa === "rights" && o.paused === false },
   { id: "B1", what: "(recut B1) no `role` variable compared to a built-in role name outside shared/protocol/roles.js, in shared/ server/ client/ mcpl/ (a roleOf(...) === \"owner\" call isn't checked)", run() {
       const hits: string[] = []; const RX = /\brole\s*[!=]==?\s*["'](owner|builder|moderator|basic|member|visitor|none)["']|["'](owner|builder|moderator|basic|member|visitor)["']\s*[!=]==?\s*[\w.?]*role\b|\[[^\]]*["'](builder|owner)["'][^\]]*\]\.includes\([\w.?]*role\)/;
       const walk = (d: string) => { for (const e of fs.readdirSync(TREE + d, { withFileTypes: true })) { const rel = d + "/" + e.name;
@@ -312,6 +935,12 @@ const cases: Case[] = [
       return { one: why(role(s, "vic", { role: "visitor" })), def: why(set(s, "olive", "default-role", { role: "visitor" })),
         guests: why(set(s, "olive", "default-role", { role: "builder", guests: "visitor" })) }; },
     good: (o) => [o.one, o.def, o.guests].every((t) => /^shape: /.test(t) && /'visitor' is called basic now/.test(t)) },
+  { id: "R11", what: "a non-owner role whose name reads as owner is shown with its id (any case, Cyrillic О, an emoji, small caps); Co-owner isn't; the write and a fork's copy of it both land", run(s) { cast(s);
+      const put = set(s, "olive", "role-defs", { builder: { name: "owner" }, crew: { name: "Оwner", rank: 150 }, deck: { name: "Owner 👑", rank: 160 }, mate: { name: "ᴏᴡɴᴇʀ", rank: 170 }, co: { name: "Co-owner", rank: 180 } });
+      const f = session(); f.call("olive", "create-world", { title: f.name });
+      const fork = D.forkCopy(f.w(), "olive", { requests: [{ verb: "set", args: { id: "@world", component: "role-defs", value: { crew: { name: "Owner", rank: 150 } } } }] });
+      return { put: show(put), fork: show(fork), names: ["owner", "builder", "crew", "deck", "mate", "co"].map((id) => RL.roleDef(s.w().state().entities["@world"].c, id)?.name) }; },
+    good: (o) => o.put === "ok" && o.fork === "ok" && o.names.join("|") === "Owner|owner (builder)|Оwner (crew)|Owner 👑 (deck)|ᴏᴡɴᴇʀ (mate)|Co-owner" },
   { id: "R7", what: "per-person can: exceptions both ways, refused with did-you-mean, and checked for dependencies at write", run(s) { cast(s);
       const up = role(s, "vic", { role: "basic", can: { fly: true } }), down = role(s, "mo", { role: "moderator", can: { ban: false } });
       const typo = role(s, "ann", { role: "basic", can: { flie: true } }), dep = role(s, "ann", { role: "basic", can: { editOthers: true } });
@@ -325,8 +954,8 @@ const cases: Case[] = [
   { id: "R9", what: "role-defs edits a built-in's permissions: builders lose editOthers world-wide; renaming keeps the rank", run(s) { cast(s);
       s.call("olive", "create", { id: "crate", model: "crate", place: { at: [0, 0] } });
       const r = set(s, "olive", "role-defs", { builder: { name: "Maker", can: { editOthers: false } } });
-      return { r: show(r), bob: code(set(s, "bob", "label", "x", "crate")), rank: eff(s, "bob")?.rank, name: eff(s, "bob")?.name }; },
-    good: (o) => o.r === "ok" && o.bob === "rights" && o.rank === 100 && o.name === "Maker" },
+      return { r: show(r), bob: code(set(s, "bob", "label", "x", "crate")), rank: eff(s, "bob")?.rank, name: eff(s, "bob")?.name, sw: eff(s, "bob")?.permissions }; },
+    good: (o) => o.r === "ok" && o.bob === "rights" && o.rank === 100 && o.name === "Maker" && o.sw?.join() === "build,inspect,scripts" },   // the keys it left out keep builder's values, and inspect reads as build (§7 "Permissions")
   { id: "K3", what: "kept: role-defs is owner-only (a moderator can't define roles)", run(s) { cast(s);
       return { mo: code(set(s, "mo", "role-defs", { crew: { name: "Crew", rank: 150 } })) }; },
     good: (o) => o.mo === "rights" },
@@ -514,15 +1143,18 @@ const cases: Case[] = [
       return { mute: show(s.call("mo", "mute", { who: "guest-9", minutes: 5 })), rank: eff(s, "guest-9")?.rank, bob: code(s.call("bob", "kick", { who: "guest-9" })) }; },
     good: (o) => o.mute === "ok" && o.rank === 100 && o.bob === "rights" },
 
-  { id: "M11", what: "pauseScripts alone (a warden at 150 with nothing else) pauses a builder's script, not an owner's", run(s) { cast(s);
-      set(s, "olive", "role-defs", { warden: { name: "Warden", rank: 150, can: { pauseScripts: true } } }); role(s, "wa", { role: "warden" });
+  { id: "M11", what: "pauseScripts with inspect (a warden at 150 with nothing else) pauses a builder's script, not an owner's; pausing needs the script, so the warden needs inspect (IN23: without it, no pause), and keeps the rights they had: a batch of pauses, undoing their pause", run(s) { cast(s);
+      set(s, "olive", "role-defs", { warden: { name: "Warden", rank: 150, can: { pauseScripts: true, inspect: true } } }); role(s, "wa", { role: "warden" });
       const inst = (who: string, id: string) => { s.call(who, "create", { id, model: "crate", place: { at: [id === "b" ? 0 : 3, 0] } });
         const up = s.call(who, "upload", { text: "export default (world, e) => { world.set('self', 'label', 'x'); }" });
         set(s, who, "script:a", { src: up.src, scope: { ids: "self", comps: ["label"] }, on: ["use"] }, id); };
       inst("bob", "b"); inst("olive", "o");
       const pause = (id: string) => s.call("wa", "set", { id, component: "script:a", value: { ...s.w().state().entities[id].c["script:a"], paused: true } });
-      return { b: show(pause("b")), o: code(pause("o")), label: code(s.call("wa", "set", { id: "b", component: "label", value: "x" })) }; },
-    good: (o) => o.b === "ok" && o.o === "rank" && o.label === "rights" },
+      const b = show(pause("b")), o = code(pause("o")), label = code(s.call("wa", "set", { id: "b", component: "label", value: "x" }));
+      const undo = show(s.call("wa", "undo", {})), paused = s.w().state().entities.b.c["script:a"]?.paused === true;
+      const batch = show(s.call("wa", "batch", { requests: [{ verb: "set", args: { id: "b", component: "script:a", value: { ...s.w().state().entities.b.c["script:a"], paused: true } } }] }));
+      return { b, o, label, inspects: P.inspects(eff(s, "wa")), undo, paused, batch }; },
+    good: (o) => o.b === "ok" && o.o === "rank" && o.label === "rights" && o.inspects === true && o.undo === "ok" && o.paused === false && o.batch === "ok" },
   // ---------------- T: S5 translation ----------------
   { id: "T1", what: "translation: a v1 {builder, fly, gen} grant becomes roles:<id> {role, can: {fly, generate}}, and the effective set holds fly and generate", run() {
       const w = TV1.project({ roles: { olive: { role: "owner" }, alice: { role: "builder", fly: true, gen: true }, bo: { role: "visitor", fly: false } } });
@@ -622,7 +1254,8 @@ const cases: Case[] = [
       const up = s.call("jun", "upload", { text: "export default (world, e) => { world.set('@world', 'roles:olive', { role: 'basic' }); }" });
       const ins = s.call("jun", "set", { id: "@world", component: "script:coup", value: { src: up.src, scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] } });
       const rx = s.call("jun", "set", { id: "@world", component: "reactions", value: { coup: { kind: "set", component: "roles:olive", value: { role: "basic" } } } });
-      const use = s.call("vic", "use", { id: "@world", action: "coup" });
+      // bea (a builder) inspects, so she is told what stopped it; a reader without inspect is told one line (IN16)
+      const use = s.call("bea", "use", { id: "@world", action: "coup" });
       return { ins: show(ins), rx: show(rx), use: code(use) ?? show(use), why: use.refused?.reason, olive: eff(s, "olive")?.role }; },
     good: (o) => o.ins === "ok" && o.rx === "ok" && o.use === "rights" && /longer than you/.test(o.why) && o.olive === "owner" },   // the reaction ran into seniority
   { id: "V11", what: "an exception is cleared by sending it as null in a merge (what the Exceptions form sends); the others stay", run(s) { cast(s);
@@ -800,10 +1433,10 @@ const cases: Case[] = [
       a.call("olive", "create", { id: "desk", model: "crate", components: { grabbable: { who: "admin" } }, place: { at: [0, 0] } }); const st = a.w().state();
       return { def, rank: eff(a, "ada")?.rank, build: eff(a, "ada")?.permissions?.includes("build"), desk: RT.admits(st, "ada", st.entities.desk?.c?.grabbable?.who, false), stranger: RT.admits(st, "zed", st.entities.desk?.c?.grabbable?.who, false) }; },
     good: (o) => o.def === "ok" && o.rank === 150 && o.build === true && o.desk === true && o.stranger === false },
-  { id: "PL19", what: "a {roles} seat's refusal and the inspector's offer name its roles in words (never [object Object])", run(s) { cast(s, { crew: true });
+  { id: "PL19", what: "a {roles} seat's refusal and look's offer name its roles in words (never [object Object])", run(s) { cast(s, { crew: true });
       s.call("olive", "create", { id: "chair", model: "crate", place: { at: [0, 0] } });
       s.call("olive", "create", { id: "seat", components: { parent: { to: "chair" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "seat" }, station: { action: "sit", who: { roles: ["crew"] } } } });
-      const r = s.call("vic", "use", { id: "chair", action: "sit" }), seen = s.call("vic", "inspect", { id: "chair" });
+      const r = s.call("vic", "use", { id: "chair", action: "sit" }), seen = s.call("vic", "look", {}).things?.find((x: any) => x.id === "chair");
       return { why: r?.refused?.reason, offer: seen?.notForYou?.find((x: any) => x.action === "sit")?.why }; },
     good: (o) => /^only crew may sit chair/.test(o.why ?? "") && o.offer === "only crew" },
   { id: "T3", what: "translation: a v1 member (a grant, the '*' newcomers) is written basic, never carried as member", run() {

@@ -12,7 +12,7 @@
 
 import { fileURLToPath } from "node:url";
 import { plugin } from "bun";
-import { stubResolve } from "../harness/stub.ts";
+import { stubResolve, stubModule } from "../harness/stub.ts";
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
   name: "dock-stubs",
@@ -20,6 +20,7 @@ plugin({
     const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
     for (const m of ["base", "(audio/)?mictoggle", "defs", "(ui/)?profile", "(ui/)?stylepanel", "(ui/)?videopanel", "(ui/)?capnotice"])
       stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, "/")) ? { path: here("../stubs/dock-stub.mjs") } : undefined));
+    stubModule(b, /^(\.\.?\/)+net\.js$/, "export async function requestHistory() { return { entries: [], hasMore: false }; }");   // chat.js, for the Escape closers row
   },
 });
 
@@ -480,8 +481,8 @@ check("...pin it back", btn("chat")!.hidden === false && savedPins().includes("c
 console.log("DOCK — the waterfall: its top level (owner, 10-01)");
 { toggleEMenu(false); toggleEMenu(true);
   const items = [...menu().children].map((c) => (c as HTMLElement).dataset.item ?? (c.className === "msep" ? "|" : "?")).join(" ");
-  check("top level: Save world · Load world | Panels ▸ · Lite client | Log in · Help · Keys · About ▸ (Settings and Profile stay on the rail)",
-    items === "save load | panels lite | login help keys about", items);
+  check("top level: Save world · Load world | Panels ▸ · Lite client | Unstuck · Respawn | Log in · Help · Keys · About ▸ (Settings and Profile stay on the rail)",
+    items === "save load | panels lite | unstuck respawn | login help keys about", items);
   check("…Panels and About carry a caret and open a flyout; the rest are plain items", top("panels")!.getAttribute("aria-haspopup") === "menu" && top("about")!.getAttribute("aria-haspopup") === "menu" && !top("help")!.hasAttribute("aria-haspopup"));
   check("…the menu is a menu to assistive tech", menu().getAttribute("role") === "menu" && top("help")!.getAttribute("role") === "menuitem");
   // SAVE / LOAD: honest stubs — listed, greyed, and a press says why (no server save points exist; grep, 10-01)
@@ -527,10 +528,10 @@ console.log("DOCK — the waterfall: what dismisses it, and what does not");
   row("chat")!.click(); row("chat")!.click();
   pin("world")!.click(); pin("world")!.click();
   check("toggling windows and pins never dismisses it", !menu().hidden && !sub().hidden);
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   check("Esc closes the deepest level first: the flyout, the menu stays", sub().hidden && !menu().hidden);
   getFrame("chat")!.show();
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   check("…then the menu", menu().hidden === true);
   check("…and the open frames stay (the menu owned Esc)", getFrame("chat")!.visible);
   openPanels();
@@ -549,6 +550,9 @@ console.log("DOCK — the waterfall: what dismisses it, and what does not");
   check("the mouse wandering off and back within the grace keeps it", !menu().hidden);
   pm(document.body); await wait(520);
   check("the mouse leaving it dismisses it (after a ~450 ms grace)", menu().hidden);
+  openPanels(); pm(document.body); pd(document.body);       // the mouse wanders off (the grace starts), then a press outside closes it
+  toggleEMenu(true); await wait(520);                         // reopened inside the old grace
+  check("a reopened menu is not closed by the last opening's mouse-away grace", !menu().hidden);
 }
 
 console.log("DOCK — HUD layout mode: the old click-∃ arranging, a switch of its own");
@@ -572,7 +576,7 @@ console.log("DOCK — HUD layout mode: the old click-∃ arranging, a switch of 
   const { escapeIsClaimed } = await import("../../client/lib/ui/windows.js");
   check("Esc belongs to the mode (windows.js yields: escapeIsClaimed says 'layout')", escapeIsClaimed() === "layout", String(escapeIsClaimed()));
   getFrame("chat")!.show();
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   check("Esc ends it, and the panels stay", !arranging() && bar().hidden && getFrame("chat")!.visible);
   openPanels(); (sub().querySelector(".mrow[data-layout]") as HTMLButtonElement).click(); toggleEMenu(false);
   pd(document.body, { clientX: 500, clientY: 500 });
@@ -690,13 +694,55 @@ console.log("DOCK — Tab OPENS the people pane, never closes it (ui.js togglePe
   ui.togglePeopleHere();
   check("chat hidden + pane closed: Tab shows chat AND opens the pane", f.visible && !cols().classList.contains("side-closed"), `${cols().className} clicks=${clicks}`);
 
-  // the decoy must never have been touched: Tab addresses the CHAT frame's pane
-  check("Tab never reaches a mod panel carrying the same public classes — outside the body OR nested inside it", decoyClicks === 0
+  // the decoy must never have been touched: Tab addresses the CHAT frame's pane (not outer, prepended, sibling, or nested-in-cols mod decoys)
+  check("Tab never reaches a mod panel carrying the same public classes — outside, prepended, sibling, or nested inside real cols", decoyClicks === 0
     && outer.querySelector(".chat-cols")!.classList.contains("side-closed")
     && inner.querySelector(".chat-cols")!.classList.contains("side-closed"), `decoyClicks=${decoyClicks}`);
-  check("...including a mod toggler nested INSIDE the real cols (chat.js nests it there)", decoyClicks === 0, `decoyClicks=${decoyClicks}`);
 
   outer.remove(); }
+
+// ============================================================ #481: every Escape closer declines default
+// There is no central "a menu was open" guard any more: a closer that consumes Escape calls preventDefault() on document,
+// and the game's window-level fallback (controller.js) cancels only a press nobody consumed. A closer that forgets brings
+// back "close help while seated, and you stand up too". One row per closer, all six, real modules; the window listener
+// is the fallback's condition through the same table (escape-priority-test pins the real controller.js to it).
+console.log("DOCK — #481 Escape closers: closing one is never also a cancel");
+{
+  const { commandIs } = await import("../../shared/input.js");
+  const A = await import("../../client/lib/ui/actions.js");
+  const { statusChip } = await import("../../client/lib/ui/statuschips.js");
+  const { initChat } = await import("../../client/lib/ui/chat.js");
+  const { contextMenu } = await import("../../client/lib/edit/fieldpanels.js");
+  const { skinSelect } = await import("../../client/lib/edit/dropdown.js");
+  initChat({ send() {}, people: () => [] });
+  let cancels = 0;
+  addEventListener("keydown", (e) => { if (commandIs(e, "cancel") && !e.defaultPrevented) cancels++; });
+  const sel = document.createElement("select"); sel.innerHTML = "<option>a</option><option>b</option>"; document.body.append(sel); skinSelect(sel);
+  const gearPop = () => getFrame("chat")!.body.querySelector(".chat-gearpop") as HTMLElement;   // initChat filled the chat frame this suite already has
+  const CLOSERS: [string, () => void, () => boolean][] = [
+    ["an overlay (ui.js)", () => ui.openOverlay(document.getElementById("help")), () => document.getElementById("help")!.classList.contains("open")],
+    ["the ∃ menu (ui-menu.js)", () => toggleEMenu(true), () => !menu().hidden],
+    ["HUD layout mode (ui-menu.js)", () => A.run("menu:layout"), () => document.body.classList.contains("arranging")],
+    ["a status chip's pop (statuschips.js)", () => statusChip({ id: "esc", label: "esc", open: true }), () => document.getElementById("stchip-esc")?.getAttribute("aria-expanded") === "true"],
+    ["the chat gear pop (chat.js)", () => (getFrame("chat")!.body.querySelector(".chat-compose > .chat-gear") as HTMLButtonElement).click(), () => !gearPop().hidden],
+    ["a panel's context menu (fieldpanels.js)", () => contextMenu(10, 10, [{ label: "x" }], () => {}), () => !!document.querySelector(".sp-ctx")],
+    ["a dropdown list (dropdown.js)", () => (sel.nextElementSibling as HTMLElement).click(), () => !!document.querySelector(".dd-pop")],
+  ];
+  const opened: string[] = [], closed: string[] = [], cancelled: string[] = [];
+  for (const [what, open, isOpen] of CLOSERS) {
+    open(); if (isOpen()) opened.push(what);
+    cancels = 0;
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "Escape", key: "Escape" }));   // where a real key lands
+    if (!isOpen()) closed.push(what);
+    if (cancels) cancelled.push(what);
+  }
+  check("fixture: each closer opened, and Escape closed it", opened.length === CLOSERS.length && closed.length === CLOSERS.length, { opened, closed });
+  check("closing a menu, pop or overlay with Escape is not also a cancel (each closer declines default)", cancelled.length === 0, cancelled);
+  cancels = 0;
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "Escape", key: "Escape" }));
+  check("fixture: with nothing open, Escape is the cancel", cancels === 1, cancels);
+  sel.nextElementSibling?.remove(); sel.remove();
+}
 
 // ============================================================ the wrench's auto-pin across a RELOAD (from dock-boot-test)
 // the session above cannot see a boot: the edit gate's first rights report is where you START, not a grant/revoke edge
@@ -750,6 +796,52 @@ console.log("DOCK BOOT — a first grant with nothing saved is written");
   bus.emit("your-rights");                   // the arrival: a level, no save
   gate.open = true; bus.emit("your-rights"); // the first grant
   check("a first grant saves the pins though the set already held the wrench", saved()?.includes("edit") === true, JSON.stringify(saved()));
+}
+
+console.log("HUD POLISH — dock flush corner, dynamic lantern bindings, 3-state settling, magnifying-glass search");
+{
+  localStorage.removeItem("ew-dock-pos");
+  document.body.innerHTML = CHROME;
+  const freshDock = await import(`../../client/lib/ui/ui-dock.js?boot=${++boots}`);
+  freshDock.initDock([]);
+  const dk = document.getElementById("dock") as HTMLElement;
+  check("default dock sits flush in the top corner (along=0, top=0px, data-corner=1)",
+    dk.style.top === "0px" && dk.style.left === "0px" && dk.dataset.corner === "1",
+    `top=${dk.style.top} left=${dk.style.left} corner=${dk.dataset.corner}`);
+
+  localStorage.removeItem("ew-lantern-seen");
+  const { BINDINGS } = await import("../../shared/input.js");
+  const cb = await import(`../../client/lib/ui/commandbar.js?hud=${++boots}`);
+  const origJump = [...BINDINGS.jump];
+  try {
+    cb.initLantern({ submit: () => {}, settleMs: 25 });
+    const pill = document.getElementById("lantern-pill") as HTMLElement;
+    const lnMark = document.querySelector("#lantern .ln-mark") as HTMLElement;
+    check("lantern starts expanded with hinted B2 carriage lantern and dynamic WASD/Space/Ctrl K bindings",
+      pill.dataset.state === "expanded"
+        && /M102\.4,38\.4/.test(pill.innerHTML)
+        && /WASD/.test(pill.textContent ?? "") && /Space/.test(pill.textContent ?? "") && /search/i.test(pill.textContent ?? ""),
+      pill.innerHTML.slice(0, 200));
+    check("Search menu header input wears magnifying-glass icon, not the lantern",
+      /M229\.66|magnifying|M224|circle/i.test(lnMark.innerHTML) && !/M102\.4,38\.4/.test(lnMark.innerHTML),
+      lnMark.innerHTML.slice(0, 160));
+    BINDINGS.jump = ["KeyJ"];
+    const dynamic = cb.lanternControls({ mac: false });
+    check("lanternControls() reads BINDINGS dynamically at render time (rebinding jump -> J updates immediately)",
+      dynamic.some((c: any) => c.label === "jump" && c.keys === "J"), JSON.stringify(dynamic));
+    const { tryUntil } = await import("../gate/wait.ts");
+    await tryUntil("lantern settles to glow", () => pill.dataset.state === "glow", { ms: 500, step: 10 });
+    check("after settleMs unseen lantern shrinks to icon-only glowing state (data-state=glow, no .lp-text)",
+      pill.dataset.state === "glow" && pill.classList.contains("glow") && !pill.querySelector(".lp-text"),
+      `state=${pill.dataset.state} cls=${pill.className}`);
+    cb.openLantern();
+    check("first click / openLantern settles lantern permanently to neutral icon state (data-state=neutral)",
+      pill.dataset.state === "neutral" && !pill.classList.contains("glow") && !pill.classList.contains("fresh") && localStorage.getItem("ew-lantern-seen") === "1",
+      `state=${pill.dataset.state} cls=${pill.className}`);
+    cb.closeLantern();
+  } finally {
+    BINDINGS.jump = origJump;
+  }
 }
 
 }

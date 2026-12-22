@@ -1,3 +1,4 @@
+// gate: lane=browser
 // render-construct-check — the construct (a world with no sky on the default ground), drawn by the real client in headless
 // Chromium (WebGL 2 off Windows, as render-real; split from it 12-08 to keep each under its budget):
 //   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth); far off it fades as the ground does

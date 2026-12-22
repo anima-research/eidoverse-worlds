@@ -20,7 +20,7 @@ import { serializeBakes } from '../../client/lib/sky/sky_bakelock.js';
 
 const S = suite('sky-domes');
 const check = (n, ok, d) => S.check(n, ok, d);
-const THREE = await import('three/webgpu');   // the node materials sky_baked.js makes (ensureEnvRig) live there
+const THREE = await import('three/webgpu');   // core.js's THREE: the node materials the baked dome is built from
 const TSL = await import('three/tsl');
 const lib = (f) => fileURLToPath(new URL(`../../client/lib/${f}`, import.meta.url));
 
@@ -31,7 +31,8 @@ const scene = new THREE.Scene();
 let bound = null, readAtDraw = () => null; const draws = [];
 const renderer = { autoClear: true, getRenderTarget: () => bound, setRenderTarget(t) { bound = t; }, render(sc) { draws.push({ target: bound, sc, at: readAtDraw() }); },
   renderAsync: async (sc) => { draws.push({ target: bound, sc, at: readAtDraw(), whole: true }); }, compileAsync: async () => {} };
-mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera: new THREE.PerspectiveCamera() }));
+const camera = new THREE.PerspectiveCamera();
+mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera }));
 mock.module(lib('base.js'), () => ({ bus, tee() {}, CONFIG: { params: new URLSearchParams('') } }));
 mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
 mock.module(lib('render/framebudget.js'), () => ({ ask: () => true, spent() {}, turn() {} }));
@@ -169,6 +170,50 @@ console.log('The stand-in gradient sky in sky_interim.js announces when it shows
   check('Hiding the gradient removes it from the scene and sends the event false', !si.interimSkyShown() && !mesh.parent && JSON.stringify(told()) === '[true,false]', told());
   si.hideInterimSky();
   check('Hiding the gradient again sends no second event', JSON.stringify(told()) === '[true,false]', told());
+}
+
+// The baked dome centres on the camera's WORLD position (moved from boot-check 12-06, from camera-world-probe before it): in XR
+// the camera is a child of the rig (xr.js rig.add(camera)), so camera.position is the head's offset inside the rig.
+// Mutation: updateBakedDome reading camera.position -> red.
+console.log('The baked sky dome follows the camera in a rig.');
+{
+  const A = new THREE.RenderTarget(64, 32), bakeScene = new THREE.Scene(); bakeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicNodeMaterial()));
+  const live = new THREE.Mesh(new THREE.SphereGeometry(15000, 8, 4)); scene.add(live);
+  const api = { _internals: { sky: { domes: [live], _envTarget: A, _envBake: { scene: bakeScene, camera: new THREE.OrthographicCamera(), key: 'k|c0' }, uniforms: {} } } };
+  let attached = false, err = null;
+  try { attached = sb.attachBakedDome(api, { noClouds: true }); } catch (e) { err = String(e); }
+  check('Setup: a baked dome attaches over the fake sky', attached === true && sb.bakedActive(), err ?? { attached });
+  if (attached) {
+    const rig = new THREE.Group(); rig.position.set(200, 0, -300); scene.add(rig);
+    rig.add(camera); camera.position.set(0, 1.6, 0); rig.updateMatrixWorld(true);
+    sb.updateBakedDome();
+    const at = sb.bakedDomeObject().position;
+    check('A camera parented 360 m out in a rig: the dome centres on its world XZ (200, -300), not the rig-local head', Math.abs(at.x - 200) < 1e-6 && Math.abs(at.z + 300) < 1e-6, [at.x, at.z]);
+    rig.remove(camera); scene.remove(rig); camera.position.set(0, 0, 0); sb.detachBakedDome();
+  }
+}
+
+// Both domes draw on the far plane (sky-far.js), so ground nearer than the far plane covers them whatever their radius: the
+// vertex shader three builds for each writes a clip position whose z is its w (0 under a reversed depth buffer).
+// Mutation: drop either dome's `vertexNode = atFarPlane` -> red.
+console.log('Both sky domes draw on the far plane.');
+{
+  const A = new THREE.RenderTarget(64, 32), bakeScene = new THREE.Scene(); bakeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicNodeMaterial()));
+  const live = new THREE.Mesh(new THREE.SphereGeometry(3200, 8, 4)); scene.add(live);
+  sb.attachBakedDome({ _internals: { sky: { domes: [live], _envTarget: A, _envBake: { scene: bakeScene, camera: new THREE.OrthographicCamera(), key: 'k|c0' }, uniforms: {} } } }, { noClouds: true });
+  si.showInterimSky({ zenith: { value: new THREE.Vector3() }, horizon: { value: new THREE.Vector3() } });
+  const clipZ = (mesh, reversedDepthBuffer) => {   // the z of the clip position the built vertex shader writes, in terms of its w
+    const r = Object.assign(new THREE.WebGPURenderer({ canvas: {}, reversedDepthBuffer }), { hasFeature: () => false });   // never initialised: no GPU here
+    const b = new THREE.WGSLNodeBuilder(mesh, r);
+    b.camera = camera; b.scene = scene; b.build();
+    const v = /builtinClipSpace = (\w+);/.exec(b.vertexShader)?.[1];
+    const m = v && new RegExp(`${v} = vec4<f32>\\( (\\w+)\\.xy, ([\\w.]+), (\\w+)\\.w \\);`).exec(b.vertexShader);
+    return !m ? 'not z=f(w)' : m[2] === `${m[1]}.w` ? 'w' : m[2];
+  };
+  const got = { baked: [clipZ(sb.bakedDomeObject(), false), clipZ(sb.bakedDomeObject(), true)], interim: [clipZ(si.interimSkyObject(), false), clipZ(si.interimSkyObject(), true)] };
+  check('The baked dome and the interim gradient both write z = w (z = 0 with a reversed depth buffer): the far plane',
+    JSON.stringify(got) === JSON.stringify({ baked: ['w', '0.0'], interim: ['w', '0.0'] }), got);
+  si.hideInterimSky(); sb.detachBakedDome(); live.removeFromParent();
 }
 
 S.done();

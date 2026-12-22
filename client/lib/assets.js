@@ -23,6 +23,8 @@ import { registerFoliage } from './vegetation/foliage.js';
 import { setKeeper, discardNow } from './render/discard.js';
 import { markDrawBatchSource } from './render/draw_batches.js';
 import { libRelOf, modelWord } from '../../shared/eido.js';
+import { contactsFromGltf } from '../../shared/contact.js';
+import { rigPosesOf } from '../../shared/rigposes.js';
 
 const loads = new Map();
 const bytes = { done: 0, total: 0 };
@@ -239,8 +241,11 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       work.phase('parse');
       const gltf = await new Promise((res, rej) => makeLoader(true).parse(buf, '', res, rej));
       const vrm = gltf.userData.vrm;
+      if (!vrm) { if (gltf.scene) VRMUtils.deepDispose?.(gltf.scene); throw new Error('not a VRM'); }
       // every bone's rest before anything writes it (avatar.js _rawRest): the skeleton pass drops unweighted joints
       vrm.userData ??= {};
+      vrm.userData.contactSpecs = contactsFromGltf(gltf.parser?.json);
+      vrm.userData.rigPoses = rigPosesOf(gltf.animations);
       vrm.userData.boneRest = Object.create(null);
       vrm.scene.traverse((o) => {
         if (o.isBone && o.name && !(o.name in vrm.userData.boneRest)) {
@@ -368,7 +373,8 @@ export async function loadGLB(libPath, { tier = 'full' } = {}) {
   loadsInFlight.set(glbKey, (loadsInFlight.get(glbKey) ?? 0) + 1);
   try {
   if (!glbCache.has(glbKey)) {
-    const key = `glb:${short}`;
+    // Key the tray by cache key, not truncated label, so distinct libs or tiers track separately.
+    const key = `glb:${glbKey}`;
     loadTrack(key, short);
     const p = (async () => {
       const work = beginWork(`glb ${short}`);
@@ -607,7 +613,7 @@ export function noiseTexture(hex, scale = 0.22) {
 const denoFiles = new Map();
 const textDecoder = new TextDecoder();
 
-/** Paths are library-relative ("eidoverse/sky_system.js"); a missing file is reported, not fatal: a world degrades. */
+/** Paths are library-relative ("eidoverse/sky_system.js"); optional -extras files may be absent. */
 export async function primeFiles(paths, { concurrency = 6 } = {}) {
   const missing = [];
   const q = paths.filter((p) => !denoFiles.has(p));
@@ -730,13 +736,20 @@ const eidoModules = new Map();
 /** Eval-load a toolkit module by name ("terrain.js"); concurrent callers share one fetch. */
 export function loadEidoModule(name) {
   if (!eidoModules.has(name)) {
-    eidoModules.set(name, (async () => {
+    const p = (async () => {
       const r = await fetch(`/library/eidoverse/${name}`);
-      if (!r.ok) throw new Error(`module ${name}: ${r.status}`);
+      if (!r.ok) {
+        const e = new Error(`module ${name}: ${r.status}`);
+        e.status = r.status;
+        throw e;
+      }
       const src = await r.text();
       denoFiles.set(`eidoverse/${name}`, new TextEncoder().encode(src));
       (0, eval)(src);
-    })());
+    })();
+    eidoModules.set(name, p);
+    // Keep 404 cached (optional -extras absent on this server); evict transient network/5xx errors so retries can re-fetch.
+    p.catch((e) => { if (e?.status !== 404 && eidoModules.get(name) === p) eidoModules.delete(name); });
   }
   return eidoModules.get(name);
 }

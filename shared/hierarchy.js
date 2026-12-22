@@ -10,7 +10,7 @@ import { modelWord } from './eido.js';
 const upright = (q) => Math.abs(q[0]) < 1e-9 && Math.abs(q[2]) < 1e-9;
 
 /** The socket a mount names, resolved on its carrier, or null. Only old-spelling records have one (imported folds via
- *  tools/import-v1/fold.js, which test/protocol/sweep.ts reads through localOf); a live record's socket is a child entity. */
+ *  tools/import-v1/fold.js, which test/protocol/sweep-check.ts reads through localOf); a live record's socket is a child entity. */
 export function socketOf(world, rel) {
   if (!rel?.socket) return null;
   const s = world?.[rel.to]?.sockets?.[rel.socket];
@@ -31,11 +31,14 @@ export function localOf(ent, world = null) {
   }
   const rel = ent.parent;
   const sock = socketOf(world, rel);
-  const q = qNorm(rel.q) ?? (rel.yaw == null && sock ? socketQ(sock) : null);
+  const legacyMount = Array.isArray(rel.offset) || rel.q != null || rel.yaw != null || !!rel.socket;
+  const q = legacyMount
+    ? (qNorm(rel.q) ?? (rel.yaw == null && sock ? socketQ(sock) : null))
+    : (qNorm(ent.q) ?? null);
   return {
     mounted: true, to: rel.to, ...(rel.socket ? { socket: rel.socket } : {}),
-    pos: [...(Array.isArray(rel.offset) ? rel.offset : sock?.pos ?? [0, 0, 0])].map((v) => Number(v) || 0),
-    q, yaw: q ? qHeading(q) : (rel.yaw ?? 0), scale,
+    pos: [...(legacyMount ? (Array.isArray(rel.offset) ? rel.offset : sock?.pos ?? [0, 0, 0]) : (Array.isArray(ent.pos) ? ent.pos : [0, 0, 0]))].map((v) => Number(v) || 0),
+    q, yaw: q ? qHeading(q) : (legacyMount ? (rel.yaw ?? 0) : (ent.yaw ?? 0)), scale,
     part: sock?.part ? String(sock.part) : null,
   };
 }

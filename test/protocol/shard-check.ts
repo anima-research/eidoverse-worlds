@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE } from "../gate/common.ts";
-import { ORDER } from "../gate/suites.ts";
+import { ORDER, suiteNamesOn } from "../gate/suites.ts";
 import { suite } from "../gate/suite.ts";
 import { NAMES, loadTimes, merge, parseShard, partition, partitionHash, timesFrom, DEFAULT_SECONDS, PLATFORMS, TIMES_FILE, type Receipt } from "../gate/shard.ts";
 import * as S from "../gate/shard.ts";
@@ -58,6 +58,8 @@ const says = (r: ReturnType<typeof merge>, re: RegExp) => r.problems.length > 0 
 { const g = good(); g[2].receipt.head = "b".repeat(40); ok(says(m(g), /different heads/), "M6 shards at different heads FAIL", m(g).problems); }
 { const r = m(good(), { head: "c".repeat(40) }); ok(says(r, /not this checkout's/), "M7 shards at a head other than the merging checkout's FAIL", r.problems); }
 { const g = good(); g.push({ ...g[0], file: "again.json" }); ok(says(m(g), /^shard 1\/4 reported twice/), "M8 the same shard twice FAILS", m(g).problems.slice(0, 2)); }
+{ const other = process.platform === "linux" ? "darwin" : "linux", on = suiteNamesOn(other), b = partition(on, loadTimes(other), 4), r = m(good(4, b, other));
+  ok(on.length !== names.length && r.problems.length === 0, `M8b shards from another OS (${other}) merge on this runner against THEIR suite list, not the merging runner's`, [on.length, names.length, r.problems.slice(0, 3)]); }
 { const g = [...good(), { file: "junk.json", receipt: null as unknown as Receipt }]; ok(says(m(g), /junk\.json: not a receipt/), "M9 a file that is not a receipt FAILS", m(g).problems); }
 { const r = merge(good(4), { of: 3, head: HEAD }); ok(says(r, /but this gate is 3 shards/), "M10 receipts of a 4-way split merged as 3 FAIL", r.problems.slice(0, 2)); }
 { const lossy = partition(names, times, 4).map((b, i) => (i === 3 ? [] : b));   // a partition that dropped a bin, on both sides
@@ -72,7 +74,7 @@ const says = (r: ReturnType<typeof merge>, re: RegExp) => r.problems.length > 0 
     "M14 a pull_request run's merged receipt names the PR's head and the merge's parents (the workflow header's promise), as each shard does", { prHead: r.merged.prHead, mergeOf: r.merged.mergeOf }); }
 // two OSes whose times certainly split the gate differently (the checked-in tables may one day agree: they are regenerated)
 const TWO: Record<string, Record<string, number>> = { win32: { [names[0]]: 5000 }, linux: { [names[1]]: 5000 } }, timesOf = (p: string) => TWO[p] ?? {};
-const w6 = partition(names, TWO.win32, 6), l6 = partition(names, TWO.linux, 6), split = /^shard \d\/6: (?:partition|assigned)/;
+const w6 = partition(suiteNamesOn("win32"), TWO.win32, 6), l6 = partition(suiteNamesOn("linux"), TWO.linux, 6), split = /^shard \d\/6: (?:partition|assigned)/;
 { // M15: the merge recomputes the split with the times of the OS the shards ran on, not the merging runner's
   const asWin = merge(good(6, w6, "win32"), { of: 6, head: HEAD, times: timesOf }), relabelled = merge(good(6, w6, "linux"), { of: 6, head: HEAD, times: timesOf });
   ok(partitionHash(w6) !== partitionHash(l6) && asWin.problems.length === 0 && says(relabelled, split),
@@ -94,14 +96,40 @@ const w6 = partition(names, TWO.win32, 6), l6 = partition(names, TWO.linux, 6), 
   ok(r.problems.length === 0 && r.merged.optional?.["control-arm"] === arm && r.merged.optional?.["clone-discard-counts"] === "CD1-CD4 not observable on win32"
     && r.merged.shards[1].optional?.["clone-discard-counts"] === "CD1-CD4 not observable on win32" && r.merged.shards[0].optional?.["clone-discard-counts"] === undefined,
     "M18 every shard's OPTIONAL lines reach the merged receipt (one per name, as run.ts keeps them) and each shard's own stay under shards[]: an N/A row's evidence is not dropped at the merge", { optional: r.merged.optional, perShard: r.merged.shards?.map((s: any) => s.optional) }); }
+{ const g = good();
+  g[0].receipt.flaky = { "scale/I4": "over 100% bound\r\n(2100 ms), 2 attempts" };
+  g[0].receipt.runAttempt = 1; g[2].receipt.runAttempt = 2;
+  const r = m(g), rStrict = m(g, { strictFlaky: true });
+  // CLI merge-receipts.ts: carries flaky + prints rerun shard + GitHub Actions ::warning:: & step summary, and exits 1 under --strict-flaky
+  const md = fs.mkdtempSync(path.join(os.tmpdir(), "shard-m19-")), inp = path.join(md, "in"), sumFile = path.join(md, "summary.md"); fs.mkdirSync(inp);
+  const realHead = spawnSync("git", ["-C", ENGINE, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  for (const x of g) fs.writeFileSync(path.join(inp, x.file), JSON.stringify({ ...x.receipt, head: realHead }));
+  const envClean: Record<string, string | undefined> = { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: sumFile }; delete envClean.GATE_STRICT_FLAKY;
+  const envLocal: Record<string, string | undefined> = { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }; delete envLocal.GATE_STRICT_FLAKY; delete envLocal.GITHUB_ACTIONS; delete envLocal.GITHUB_STEP_SUMMARY;
+  const c1 = spawnSync(process.execPath, ["test/gate/merge-receipts.ts", "--of", "4", "--out", path.join(md, "out1.json"), inp], { cwd: ENGINE, encoding: "utf8", env: envClean });
+  const sum = fs.existsSync(sumFile) ? fs.readFileSync(sumFile, "utf8") : "";
+  const c2 = spawnSync(process.execPath, ["test/gate/merge-receipts.ts", "--of", "4", "--out", path.join(md, "out2.json"), "--strict-flaky", inp], { cwd: ENGINE, encoding: "utf8", env: envClean });
+  const cLocal = spawnSync(process.execPath, ["test/gate/merge-receipts.ts", "--of", "4", "--out", path.join(md, "out3.json"), inp], { cwd: ENGINE, encoding: "utf8", env: envLocal });
+  fs.rmSync(md, { recursive: true, force: true });
+  ok(r.problems.length === 0 && r.merged.flaky?.["scale/I4"] === "over 100% bound\r\n(2100 ms), 2 attempts"
+    && r.merged.shards[0].flaky?.["scale/I4"] === "over 100% bound\r\n(2100 ms), 2 attempts" && r.merged.runAttempt === 2
+    && r.merged.shards[0].runAttempt === 1 && r.merged.shards[1].runAttempt === null && r.merged.shards[2].runAttempt === 2
+    && says(rStrict, /^flaky scale\/I4:/) && c1.status === 0 && /flaky, retried: 1/.test(c1.stdout) && /rerun: shard 3\/4 \(attempt 2\)/.test(c1.stdout)
+    && /^::warning title=gate rerun::shard 3\/4 \(attempt 2\)$/m.test(c1.stdout) && /^::warning title=flaky retries::1 retried row\(s\): scale\/I4 \(over 100%25 bound%0D%0A\(2100 ms\)/m.test(c1.stdout)
+    && /\*\*Gate rerun:\*\* shard 3\/4 \(attempt 2\)/.test(sum) && /\*\*Flaky retries \(1\):\*\* `scale\/I4`/.test(sum) && c2.status === 1
+    && cLocal.status === 0 && !/::warning/.test(cLocal.stdout),
+    "M19 merge carries FLAKY lines and GITHUB_RUN_ATTEMPT across shards, merge-receipts prints flaky tally/rerun shards plus escaped GitHub ::warning:: (only under GITHUB_ACTIONS) and step summary, and --strict-flaky fails the merge",
+    { merged: { flaky: r.merged.flaky, runAttempt: r.merged.runAttempt }, strict: rStrict.problems, c1: [c1.status, c1.stdout.trim()], sum, c2: c2.status, cLocal: [cLocal.status, cLocal.stdout.trim()] }); }
 
 // ---- T: each OS's own times ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "shard-check-"));
 { const f = path.join(tmp, "times.json"); fs.writeFileSync(f, JSON.stringify({ linux: { [names[0]]: 1 }, win32: { [names[0]]: 9 } }));
   const got = { linux: loadTimes("linux", f)[names[0]], win32: loadTimes("win32", f)[names[0]], darwin: loadTimes("darwin", f) };
   ok(got.linux === 1 && got.win32 === 9 && JSON.stringify(got.darwin) === "{}", "T1 suite-times.json holds one table per OS: each OS reads its own, an OS with none reads {} (every suite then weighs the default)", got); }
-{ const j = JSON.parse(fs.readFileSync(TIMES_FILE, "utf8")), cover = Object.fromEntries(PLATFORMS.map((p) => [p, names.filter((n) => Number.isFinite(j?.[p]?.[n])).length]));
-  ok(PLATFORMS.every((p) => cover[p] >= 0.9 * names.length), `T2 the checked-in suite-times.json times at least 90% of the ${names.length} suites on each of ${PLATFORMS.join(", ")} (bun test/gate/shard.ts --fetch-times regenerates it)`, cover); }
+// each OS against its own gate: a suite whose `// gate: os=` leaves an OS out isn't that OS's to time
+{ const j = JSON.parse(fs.readFileSync(TIMES_FILE, "utf8")), on = Object.fromEntries(PLATFORMS.map((p) => [p, suiteNamesOn(p)]));
+  const cover = Object.fromEntries(PLATFORMS.map((p) => [p, `${on[p].filter((n) => Number.isFinite(j?.[p]?.[n])).length}/${on[p].length}`]));
+  ok(PLATFORMS.every((p) => on[p].filter((n) => Number.isFinite(j?.[p]?.[n])).length >= 0.9 * on[p].length), `T2 the checked-in suite-times.json times at least 90% of each OS's suites on each of ${PLATFORMS.join(", ")} (bun test/gate/shard.ts --fetch-times regenerates it)`, cover); }
 { const rec = (platform: string, suites: [string, string, number][], extra = {}) => ({ v: 1, verdict: "SHARD", head: HEAD, os: { platform }, suites: suites.map(([name, status, ms]) => ({ name, lane: "main", status, ms, leftovers: 0 })), ...extra });
   const [a, b, c] = names, d = path.join(tmp, "receipts"); fs.mkdirSync(path.join(d, "run2"), { recursive: true });
   const put = (rel: string, v: unknown) => fs.writeFileSync(path.join(d, rel), typeof v === "string" ? v : JSON.stringify(v));
@@ -167,7 +195,6 @@ fs.rmSync(tmp, { recursive: true, force: true });
 { const d = fs.mkdtempSync(path.join(os.tmpdir(), "shard-plan-")), f = path.join(d, "receipt.json"); fs.writeFileSync(f, "{\"kept\":1}\n");
   const r = run("--shard", "1/6", "--plan", "--receipt", f), kept = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null; fs.rmSync(d, { recursive: true, force: true });
   ok(r.status === 0 && kept === "{\"kept\":1}\n", "P8 run.ts --shard 1/6 --plan --receipt <file> leaves a receipt already at <file> as it was: a plan runs nothing, so it writes and deletes nothing", { status: r.status, kept }); }
-
 // ---- W: the workflow runs each OS's whole split and merges it with the same N ----
 // GitHub's expansion: the lists' product, less `exclude`; then each `include` row adds its keys to every combination it doesn't
 // contradict on a key the lists gave (os, shard), and a row that fits none is a combination of its own

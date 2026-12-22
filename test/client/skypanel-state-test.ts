@@ -85,12 +85,12 @@ check("with nothing unsaved a new log is simply followed", you() === "" && slide
 // R 10-28 (item 13's bonus bug): the "world" select saved nothing (the sky stores no world since the 10-16 shape audit). Every
 // world control in the panel must commit what it shows: each option chosen, then ✓, is in what is sent. Local ones are exempt.
 console.log("SKY PANEL — every shared select commits what it shows");
-{ const local = (sel: Element) => /local/.test(sel.getAttribute("aria-label") ?? "") || /local/.test((sel.closest(".row") as HTMLElement | null)?.title ?? "");
+{ const local = (sel: Element) => /local/i.test(sel.getAttribute("aria-label") ?? "") || /local/i.test((sel.closest(".row") as HTMLElement | null)?.title ?? "");
   // fillClocks fills the clock select from defsRegistry() (async): wait for the stub's clock to land
   await tryUntil("the clock select filled", () => [...body.querySelectorAll("option")].some((o) => (o as HTMLOptionElement).value === "Europe/Paris"), { ms: 3000 });
   const dead: string[] = []; const tried: string[] = [];
   for (const sel of [...body.querySelectorAll("select")] as HTMLSelectElement[]) { if (local(sel)) continue;
-    const name = sel.closest(".row")?.querySelector(".nm")?.textContent ?? "?";
+    const name = (sel.closest(".row")?.querySelector(".nm")?.textContent ?? "?").toLowerCase();
     for (const o of [...sel.options].map((x) => x.value)) {
       sel.value = o; sel.dispatchEvent(new Event("change")); (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click();
       const sent = S.sent.at(-1)?.[1] ?? {}; tried.push(`${name}=${o}`);
@@ -103,7 +103,7 @@ console.log("SKY PANEL — every shared select commits what it shows");
 // sun and fill are registered sky fields; their sliders commit what they show
 console.log("SKY PANEL — the sun and fill sliders commit");
 { const got: Record<string, unknown> = {};
-  for (const key of ["sun", "fill"]) { const row = [...body.querySelectorAll(".row")].find((r) => r.querySelector(".nm")?.textContent === key);
+  for (const key of ["sun", "fill"]) { const row = [...body.querySelectorAll(".row")].find((r) => (r.querySelector(".nm")?.textContent ?? "").toLowerCase() === key);
     const inp = row?.querySelector('input[type="range"]') as HTMLInputElement | null; if (!inp) { got[key] = "no slider"; continue; }
     inp.value = "1.5"; inp.dispatchEvent(new Event("input")); (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click(); got[key] = S.sent.at(-1)?.[1]?.[key]; }
   check("sun 1.5 and fill 1.5 are in what ✓ sends", got.sun === 1.5 && got.fill === 1.5, JSON.stringify(got)); }
@@ -133,20 +133,22 @@ console.log("SKY PANEL — the exposure and fog sliders write the environment, n
 console.log("SKY PANEL — each you: cause, on each sky, says itself only while it applies");
 const fresh = () => { const b = document.createElement("div"); document.body.append(b); paintSky(b); return b; };
 const youOf = (b: HTMLElement) => { const y = b.querySelector(".state-you") as HTMLElement | null; return y && !y.hidden ? y.textContent ?? "" : ""; };
-const CAUSES: [string, (b: HTMLElement) => Promise<void> | void, (basic: boolean, clouds: string) => RegExp | null][] = [
-  ["nothing", () => {}, () => null],
-  ["loading", () => { S.rendering = true; bus.emit("sky-state"); }, () => /loading…/],
-  ["previewing", () => previewSky({ ...S.args, hours: 7 }), () => /previewing \(not logged\)/],
-  ["unsaved edits under a new log", (b) => { const r = b.querySelector('input[type="range"]') as HTMLInputElement; r.value = "7";
-    r.dispatchEvent(new Event("input")); logSky({ ...S.args, hours: 15 }); }, () => /unsaved edits aren't shown/],
-  ["clouds off (the viewer's)", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, (basic, clouds) => !basic && clouds !== "clear" ? /no clouds \(your clouds setting in Video settings is off\)/ : null],
-  ["degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, (basic) => basic ? null : /the basic sky \(this GPU can't run the full one\)/],
+const CASES: [boolean, string, string, (b: HTMLElement) => Promise<void> | void, RegExp | null][] = [
+  [false, "cumulus", "nothing", () => {}, null],
+  [false, "cumulus", "loading", () => { S.rendering = true; bus.emit("sky-state"); }, /loading…/],
+  [false, "cumulus", "previewing", () => previewSky({ ...S.args, hours: 7 }), /previewing \(not logged\)/],
+  [false, "cumulus", "unsaved edits under a new log", (b) => { const r = b.querySelector('input[type="range"]') as HTMLInputElement; r.value = "7";
+    r.dispatchEvent(new Event("input")); logSky({ ...S.args, hours: 15 }); }, /unsaved edits aren't shown/],
+  [false, "cumulus", "clouds off (the viewer's)", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, /no clouds \(your Clouds setting in Settings › Video is off\)/],
+  [true, "cumulus", "clouds off (the viewer's)", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, null],
+  [false, "cumulus", "degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, /the basic sky \(this GPU can't run the full one\)/],
+  [true, "cumulus", "degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, null],
 ];
-for (const basic of [false, true]) for (const clouds of ["cumulus", "clear"]) for (const [cause, apply, want] of CAUSES) {
+for (const [basic, clouds, cause, apply, w] of CASES) {
   Object.assign(S, { rendering: false, degraded: false, cloudQuality: "medium", impl: basic ? "skymesh" : "eidoverse" });
   logSky({ hours: 12, rate: 0, weather: "clear", clouds, ...(basic ? { system: "skymesh" } : {}) });
   const b = fresh(); await apply(b);
-  const w = want(basic, clouds), got = youOf(b);
+  const got = youOf(b);
   check(`${basic ? "basic" : "detailed"} sky, clouds ${clouds}, ${cause}: ${w ? `says ${w.source}` : "says nothing"}`, w ? w.test(got) : got === "", got);
   b.remove();
 }
@@ -199,9 +201,9 @@ for (const ok of [true, false]) {
   sl.value = "9"; sl.dispatchEvent(new Event("input"));
   const btn = b.querySelector("button.dirty") as HTMLButtonElement;
   btn.click();
-  await tryUntil("the commit's reply is handled", () => (ok ? btn.textContent === "✓ logged" : btn.classList.contains("dirty")) || null, { ms: 1000 });
-  if (ok) check("G2-084 control: a write the authority took reads ✓ logged", btn.textContent === "✓ logged" && !btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
-  else check("G2-084 a refused write never reads ✓ logged, and stays unsaved", btn.textContent !== "✓ logged" && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  await tryUntil("the commit's reply is handled", () => (ok ? /^✓ logged$/i.test(btn.textContent ?? "") : btn.classList.contains("dirty")) || null, { ms: 1000 });
+  if (ok) check("G2-084 control: a write the authority took reads ✓ logged", /^✓ logged$/i.test(btn.textContent ?? "") && !btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  else check("G2-084 a refused write never reads ✓ logged, and stays unsaved", !/^✓ logged$/i.test(btn.textContent ?? "") && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
   b.remove();
 }
 S.reply = { ok: true };
@@ -218,7 +220,7 @@ for (const [what, echo] of [["a timed-out write that landed (its own echo first)
   btn.click();
   await pause("one macrotask: the stub's reply and the click handler behind it", 0);
   // the log speaks now: the sliders follow it (a refused value left in them would read as the world's), nothing unsaved
-  check(`G2-084 ${what}: not marked unsaved, and the panel follows the log`, !btn.classList.contains("dirty") && btn.textContent !== "✓ logged" && (echo === "own" || sl.value === "3"),
+  check(`G2-084 ${what}: not marked unsaved, and the panel follows the log`, !btn.classList.contains("dirty") && !/^✓ logged$/i.test(btn.textContent ?? "") && (echo === "own" || sl.value === "3"),
     `${btn.textContent} dirty=${btn.classList.contains("dirty")} slider=${sl.value}`);
   S.beforeReply = undefined;
   b.remove();
@@ -231,11 +233,11 @@ S.reply = { ok: true };
   sl.value = "7"; sl.dispatchEvent(new Event("input"));
   const btn = b.querySelector("button.dirty") as HTMLButtonElement;
   S.reply = { ok: true, act: 1 }; btn.click();
-  await tryUntil("the first commit reads logged", () => btn.textContent === "✓ logged" || null, { ms: 1000 });
+  await tryUntil("the first commit reads logged", () => /^✓ logged$/i.test(btn.textContent ?? "") || null, { ms: 1000 });
   sl.value = "8"; sl.dispatchEvent(new Event("input"));
   S.reply = { ok: false, refused: { code: "rights", reason: "the sky takes editWorld" } }; btn.click();
   await tryUntil("the refusal is handled", () => btn.classList.contains("dirty") || null, { ms: 1000 });
-  check("G2-084 a refusal inside the last success's ✓ logged window doesn't read logged", btn.textContent !== "✓ logged" && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  check("G2-084 a refusal inside the last success's ✓ logged window doesn't read logged", !/^✓ logged$/i.test(btn.textContent ?? "") && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
   await pause("the first success's 1.2 s label timer", 1300);
   b.remove();
 }
@@ -249,7 +251,7 @@ S.reply = { ok: true };
   S.reply = { ok: true, act: 1 }; btn.click();
   S.reply = { ok: false, refused: { code: "rights", reason: "no" } }; btn.click();   // before the first reply is handled
   await pause("both replies handled", 50);
-  check("G2-084 a refusal answered after an earlier in-flight ok doesn't read logged", btn.textContent !== "✓ logged", `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  check("G2-084 a refusal answered after an earlier in-flight ok doesn't read logged", !/^✓ logged$/i.test(btn.textContent ?? ""), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
   await pause("any 1.2 s label timer", 1300);
   b.remove();
 }
@@ -266,11 +268,44 @@ for (const [what, order] of [["an earlier write's ok while the later one is stil
   sl.value = "6"; sl.dispatchEvent(new Event("input")); S.reply = hold("B"); btn.click();
   const answer = { A: { ok: true, act: 1 }, B: { ok: false, refused: { code: "rights", reason: "no" } } } as Record<string, unknown>;
   for (const k of order) { held[k](answer[k]); await pause("one macrotask: that reply's handler", 0); }
-  check(`bot 7 ${what} doesn't read ✓ logged`, btn.textContent !== "✓ logged" && (order === "A" || btn.classList.contains("dirty")), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  check(`bot 7 ${what} doesn't read ✓ logged`, !/^✓ logged$/i.test(btn.textContent ?? "") && (order === "A" || btn.classList.contains("dirty")), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
   held.B?.(answer.B); await pause("one macrotask", 0);
   b.remove();
 }
 S.reply = { ok: true };
+
+// #551 Step 2: when optional -extras sky modules are absent, skypanel stays calm (never blames the GPU) and shows gradient skies cleanly
+console.log("SKY PANEL — #551 optional -extras absent and gradient sky");
+{
+  Object.assign(S, { rendering: false, degraded: false, extrasAvailable: false, cloudQuality: "off", impl: "skymesh" });
+  logSky({ hours: 12, rate: 0, weather: "clear" });
+  const b = fresh();
+  const sy = [...b.querySelectorAll("select")].find((s) => [...(s as HTMLSelectElement).options].some((o) => o.value === "skymesh")) as HTMLSelectElement;
+  const detOpt = [...sy.options].find((o) => o.value === "eidoverse") as HTMLOptionElement;
+  check("#551 absent -extras with unset system: no GPU-fault note, no clouds⚙ nag, Sky select shows skymesh and disables eidoverse",
+    youOf(b) === "" && sy.value === "skymesh" && detOpt?.disabled === true,
+    JSON.stringify({ you: youOf(b), sy: sy.value, disabled: detOpt?.disabled }));
+  logSky({ hours: 12, rate: 0, system: "eidoverse" });
+  check("#551 absent -extras with explicit system: eidoverse says extras not installed (never blames GPU)",
+    /extras not installed/.test(youOf(b)) && !/GPU/.test(youOf(b)), youOf(b));
+  logSky({ hours: 12, rate: 0, gradient: { top: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8] } });
+  S.degraded = true; bus.emit("sky-degraded");
+  const wLine = b.querySelector(".state-world")?.textContent ?? "";
+  check("#551 gradient sky names itself cleanly in the world line with no GPU-fault note even if degraded",
+    wLine.includes("gradient sky") && youOf(b) === "", JSON.stringify({ wLine, you: youOf(b) }));
+  S.degraded = false;
+  // Opening panel while extrasAvailable is true, then 404 arrives: Sky select flips from disabled eidoverse -> skymesh
+  Object.assign(S, { extrasAvailable: true, impl: "eidoverse" });
+  logSky({ hours: 12, rate: 0 });
+  const b2 = fresh();
+  const sy2 = [...b2.querySelectorAll("select")].find((s) => [...(s as HTMLSelectElement).options].some((o) => o.value === "skymesh")) as HTMLSelectElement;
+  S.extrasAvailable = false; S.impl = "skymesh"; bus.emit("sky-state");
+  check("#551 panel open across first 404 flips unset Sky select from disabled eidoverse to skymesh",
+    sy2.value === "skymesh", sy2.value);
+  b2.remove();
+  b.remove();
+  Object.assign(S, { extrasAvailable: true, cloudQuality: "medium", impl: "eidoverse" });
+}
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

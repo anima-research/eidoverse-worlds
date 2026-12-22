@@ -2,7 +2,7 @@ import { THREE, scene, camera, renderer } from '../core.js';
 import { makeCapsuleVrm } from './capsulebody.js';
 import { FADE_PRESS } from './locomotion_clip.js';
 import { report, angleDelta } from '../base.js';
-import { swimPose } from '../../../shared/swimpose.js';
+import { swimPose, usesSwimPose } from '../../../shared/swimpose.js';
 import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
@@ -99,6 +99,23 @@ function clipTakeoff(clip) {
   return out;
 }
 const _wearerAt = new THREE.Vector3();
+let _ghostGeo = null, _ghostMat = null;
+const _ghostTmp = new THREE.Vector3();
+function makeGhostMarker() {
+  if (!_ghostGeo) {
+    _ghostGeo = new THREE.OctahedronGeometry(0.14, 0);
+    _ghostMat = new THREE.MeshBasicMaterial({ color: 0x9ec5fe, transparent: true, opacity: 0.45, depthWrite: false });
+  }
+  const m = new THREE.Mesh(_ghostGeo, _ghostMat);
+  m.name = 'distance-guard-ghost';
+  m.scale.set(0.75, 1.35, 0.75);
+  m.position.y = 1.05;
+  m.visible = false;
+  m.userData.isBody = true;
+  m.raycast = () => {};
+  return m;
+}
+
 export class Avatar {
   static _seq = 0;
 
@@ -109,7 +126,7 @@ export class Avatar {
     this.root.userData.isBody = true;
     this.root.userData.who = id;
     this.root.add(vrm.scene);
-    this.userScale = 1; this.plateY = 0; this._puppet = 1;
+    this.userScale = 1; this.plateY = 0; this._puppet = 1; this._bodyHidden = false; this._shadowWant = true; this._ghost = null;
     vrm.scene.scale.setScalar(1);
     this._lampOwner = `body:${id}:${++Avatar._seq}`;
     this._lamps = [];
@@ -1063,6 +1080,40 @@ export class Avatar {
     this.setClip('idle');
   }
 
+  _placeGhost() {
+    if (!this._ghost) return;
+    const s = Math.max(0.5, Math.min(2.0, this.userScale ?? 1));
+    this._ghost.scale.set(0.75 * s, 1.35 * s, 0.75 * s);
+    let y = 1.05 * (this.userScale ?? 1);
+    const hp = this.headWorldPosition(_ghostTmp);
+    if (hp) {
+      const hy = hp.y - this.root.position.y;
+      if (Number.isFinite(hy)) y = Math.max(0.25 * s, Math.min(1.05 * (this.userScale ?? 1), hy * 0.65));
+    }
+    this._ghost.position.y = y;
+  }
+
+  /** Hide/show this avatar's body mesh, lamps, and ground shadow while keeping its nameplate and a small ghost-diamond
+   *  marker visible so nobody is ever completely invisible (distanceguard.js, #559). */
+  setBodyHidden(hidden) {
+    const next = !!hidden;
+    if (next === this._bodyHidden) return;
+    this._bodyHidden = next;
+    if (this.vrm?.scene) this.vrm.scene.visible = !next;
+    if (this.shadow) this.shadow.visible = !next && this._shadowWant;
+    if (next) {
+      for (const { key } of this._lamps ?? []) updateRequest(key, { intensity: 0 });
+      if (!this._ghost) {
+        this._ghost = makeGhostMarker();
+        this.root.add(this._ghost);
+      }
+      this._placeGhost();
+      this._ghost.visible = true;
+    } else if (this._ghost) {
+      this._ghost.visible = false;
+    }
+  }
+
   /** Your own plate is hidden while presenting (xr.js hideLabel) and in desktop first person (controller.js). */
   get ownPlateHidden() { return !!(this.hideLabel || this.firstPersonView); }
 
@@ -1074,7 +1125,7 @@ export class Avatar {
   /** The typing pill's state, or null to stop (nameplate.js). */
   setTyping(state) { this.plate.setTyping(state); }
   /** A speech bubble over the plate, and the mouth's envelope for it (nameplate.js). */
-  say(text) { this.plate.say(text); }
+  say(text, opts) { this.plate.say(text, opts); }
   get label() { return this.plate.label; }
   get bubble() { return this.plate.bubble; }
   get typing() { return this.plate.typing; }
@@ -1113,7 +1164,7 @@ export class Avatar {
       if(r?.live && node.quaternion.equals(r.out))node.quaternion.copy(r.base);
     }
     this._swimNodes=[];
-    if(this.locomotion?.medium==='water' && this.locomotion?.body!=='submarine' && !SWIM_CLIPS.includes(this.postureSlot) && !this._limp && !this._override && !this.onceAnim){
+    if (usesSwimPose(this.locomotion, this.postureSlot, { limp: this._limp, override: !!this._override, onceAnim: !!this.onceAnim })) {
       for(const [name,rotation] of Object.entries(swimPose(now/1000,this.locomotion.mode==='surface'))){
         const node=this.vrm.humanoid?.getNormalizedBoneNode(name);if(!node)continue;
         const r=this._composeBegin(node);
@@ -1182,7 +1233,7 @@ export class Avatar {
       const k = (LAMP_FLOOR + (LAMP_PEAK - LAMP_FLOOR) * breath) * day;
       for (const { m, base } of this._lampMats) m.emissiveIntensity = base * k;
       for (const { key, intensity } of this._lamps) {
-        updateRequest(key, { intensity: intensity * (LAMP_FLOOR
+        updateRequest(key, { intensity: this._bodyHidden ? 0 : intensity * (LAMP_FLOOR
           + (LAMP_PEAK - LAMP_FLOOR) * breath) });
       }
     }
@@ -1198,10 +1249,13 @@ export class Avatar {
       this.groundDecal.material.userData.decal.opacity.value = k * k;
       const cue = k > 0.02 && !this.castsRealShadow();
       if (cue) this._placeDecal(rp.x, gy, rp.z, 0.5 * BLOB_SIZE * (0.55 + 0.45 * k) * (this.userScale ?? 1), now);
-      this.groundDecal.visible = cue && this._decal.ok;
-      this.shadow.visible = cue && !this._decal.ok;
+      this._decalWant = cue && this._decal.ok;
+      this._shadowWant = cue && !this._decal.ok;
+      this.groundDecal.visible = !this._bodyHidden && this._decalWant;
+      this.shadow.visible = !this._bodyHidden && this._shadowWant;
     }
 
+    if (this._ghost && this._bodyHidden) this._placeGhost();
     BC('av:plates');
 
     this.plate.update(dt, now);
@@ -1244,6 +1298,7 @@ export class Avatar {
     releaseOwner(this._lampOwner);
     if (this._casterId) releaseCaster(this._casterId);
     for (const { m, base } of this._lampMats ?? []) m.emissiveIntensity = base;
+    if (this._ghost) { this.root.remove(this._ghost); this._ghost = null; }
     scene.remove(this.root);
     scene.remove(this.gaze);
     if (this.groundDecal) { scene.remove(this.groundDecal); this.groundDecal.geometry.dispose(); this.groundDecal.material.dispose(); }
@@ -1251,6 +1306,9 @@ export class Avatar {
     for (const node of this._rawComposed?.keys() ?? []) this._rawRelease(node);
     this._rawComposed?.clear();
     this.bodyRuntime?.dispose?.(this.vrm);
+    if (this.__simHair) this._releaseHair();
+    this._combHair();
+    if (this.__springsLimp) this._springsLimp(false);
     this.mixer.stopAllAction();
     this._composed.clear();
     releaseVRM(this.vrm);

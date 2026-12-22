@@ -45,14 +45,11 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
+import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
-
-const PORT = Number(process.env.PORT ?? freePort(20000));   // a free port unless PORT names one
-const HTTP = `http://localhost:${PORT}`;
-const WS_URL = `ws://localhost:${PORT}/ws`;
 
 const S = suite("server-clock");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -92,15 +89,15 @@ const WORLD = `clock-${Math.random().toString(36).slice(2, 8)}`;
 const worldsDir = mkdtempSync(join(tmpdir(), "ew-serverclock-"));
 const optDir = mkdtempSync(join(tmpdir(), "ew-serverclock-opt-"));
 foundWorlds(worldsDir, [WORLD, `${WORLD}-b`]);   // a join never founds a world
-const proc = Bun.spawn([process.execPath, "run", join(import.meta.dir, "..", "..", "server", "server.ts")], {
-  env: { ...process.env, PORT: String(PORT), WORLDS_DIR: worldsDir, ...scratchState(optDir), JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" },
-  stdout: "ignore", stderr: "inherit",
-});
-const up = !!(await tryUntil("the server answers", () => fetch(`${HTTP}/`).then(() => true, () => false), { ms: 12_000, step: 150 }));
+const srv = await startServer(
+  { ...process.env, WORLDS_DIR: worldsDir, ...scratchState(optDir), JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" },
+  worldsDir, { from: 20000, port: process.env.PORT ? Number(process.env.PORT) : undefined, probe: "/", ms: 15_000 },
+);
+const WS_URL = `ws://127.0.0.1:${srv.port}/ws`;
 
 console.log(`\nserver clock — world "${WORLD}"\n`);
 try {
-  check("the server came up", up && proc.exitCode === null, `exit code ${proc.exitCode}`);
+  check("the server came up", !srv.dead && srv.proc.exitCode === null, `exit code ${srv.proc.exitCode}`);
   console.log("\n— the server sends its clock just before each snapshot, to a join that asks —\n");
   const ra = await connect();
   checkJoin("an embodied join", await joinWorld(ra, { world: WORLD, id: "ra", clock: true }));
@@ -268,7 +265,7 @@ try {
 } catch (e) {
   check("the server half ran", false, String(e));
 } finally {
-  proc.kill();
+  await srv.close();
 }
 
 console.log("\n— the browser takes the clock as its server clock —\n");
@@ -423,11 +420,7 @@ console.log("\n— the browser takes the clock as its server clock —\n");
   // From here on an estimate is read that way, as serverNow() or rawNow()
   // less that instant: exact to the 2^-12 ms a double keeps near 1.8e12 ms.
   // NaN for a reader that has no such function.
-  const heldStill = <T>(fn: (p: number) => T): T => {
-    const real = performance.now, p = real.call(performance);
-    performance.now = () => p;
-    try { return fn(p); } finally { performance.now = real; }
-  };
+  const heldStill = <T>(fn: (p: number) => T): T => withFakeClock({ perf: true }, (c) => fn(c.perf()));
   const estimateAt = (read: (() => number) | undefined) =>
     typeof read === "function" ? heldStill((p) => read() - (performance.timeOrigin + p)) : NaN;
   const held = estimateAt(() => { const a = performance.now(), b = performance.now(); return a === b ? performance.timeOrigin + a : NaN; });
@@ -481,16 +474,18 @@ console.log("\n— the browser takes the clock as its server clock —\n");
     // updateRemotes draws a remote body at serverNow() less its interpolation delay: 110 ms while its samples arrive on
     // time. Two samples, each stamped as it arrives (no lateness), half a second apart on a held clock: the body is drawn
     // 110 ms behind the newer one, at x = 10 * 390/500 = 7.8 (10 with no buffer).
-    const heldAt = <T>(p: number, fn: () => T): T => { const real = performance.now; performance.now = () => p; try { return fn(); } finally { performance.now = real; } };
+    const heldAt = <T>(p: number, fn: () => T): T => withFakeClock(p, () => fn());
     const drawn = await remotesMod.ensureRemote("drawn", null);
     drawn.avatar = { root: new stubs.THREE.Object3D(), pitch: 0,
       update() {}, setLimp() {}, setClip() {}, setPose() {}, clearPose() {}, playOnce() {} };
     const p0 = performance.now();
-    heldAt(p0, () => remotesMod.pushPose("drawn", { p: [0, 0, 0], yaw: 0 }, remotesMod.serverNow()));
-    const x = heldAt(p0 + 500, () => { remotesMod.pushPose("drawn", { p: [10, 0, 0], yaw: 0 }, remotesMod.serverNow()); remotesMod.updateRemotes(0.016); return drawn.avatar.root.position.x; });
+    heldAt(p0, () => remotesMod.pushPose("drawn", { p: [0, 0, 0], yaw: 0, presence: "present" }, remotesMod.serverNow()));
+    drawn.presence = "busy";
+    const x = heldAt(p0 + 500, () => { remotesMod.pushPose("drawn", { p: [10, 0, 0], yaw: 0, presence: "present" }, remotesMod.serverNow()); remotesMod.updateRemotes(0.016); return drawn.avatar.root.position.x; });
     // (serverNow() may still be slewing from the checks above: the expected point is read off the two stamps it gave)
     const [ta, tb] = drawn.buf.slice(-2).map((s: any) => s.t), want = 10 * (1 - 110 / (tb - ta));
     check("a remote body whose samples arrive on time is drawn 110 ms behind serverNow()", Math.abs(x - want) < 1e-6 && Math.abs(want - 7.8) < 0.3, `x = ${x}, want ${want} (10 with no buffer)`);
+    check("updateRemotes does not overwrite r.presence from lagged buffered poses (#530)", drawn.presence === "busy", drawn.presence);
     // house review of #260, client/lib I46: a fixed 110 ms starved the buffer on a slow link (samples arriving 300 ms
     // after their capture were all newer than the render point: the body froze at its newest pose, then jumped). The
     // delay follows the observed lateness: up fast, down slowly, never under 110 ms nor over the cap.

@@ -1,16 +1,21 @@
 // posture tiles (client/lib/player/controller.js sitHere / standUp / setMountedHook / getPosture) — the action bar's
-// sit tile shares X's seat search (stand is standUp, lie is setPosture('lie'): neither searches), and a declared-seat MOUNT (sockets, localbody.js) is neither a
-// posture nor myState.seat: on a mount the sit tile is a no-op and the stand tile is the dismount. Drives the
+// sit tile is bare /sit: it sits where you stand and searches no seat, a chair pan or a declared one (that's X, #152), and a
+// declared-seat MOUNT (sockets, localbody.js) is neither a posture nor myState.seat: on a mount the sit tile gets off it to sit
+// (a seat that won't let you go keeps you) and the stand tile is the dismount; on X's chair snap the sit tile says you're already sitting. Drives the
 // REAL controller.js against test/stubs/posture-tiles-stub.mjs (flat world, one optional chair pan) with the same
 // hook pair localbody.js registers (mounted → dismount; seat in reach → mount; else fall through).
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/posture-tiles-test.ts
 //
 // Each block names the product line that would silence it:
-//   sitHere() without its mountedHook() guard        → "mounted: sit tile is a no-op" goes red
+//   sitHere() without its mountedHook() guard        → "mounted: sit tile gets off" goes red
+//   sitHere() running X's seat search again (#152)   → "sit tile beside a chair pan" / "...beside a declared seat" go red
 //   standUp() not calling occupyHook() while mounted → "mounted: stand tile dismounts through the seat hook" goes red
 //   standUp() clearing posture without myState.seat  → "stand from a chair clears the seat" goes red
 //   locomotion_clip.js's seatedClip losing its chair → "a chair sit renders the sitchair clip" goes red
+//   unstickMe / respawnAsked getting a limp body up before the world's yes → P10's refused rows go red; unstickMe
+//     judging from the lying root, not limpAt → P14; nor within a walk of the authority's place (tracked) → P15
+//   updateSwimming's stroke not setting swimNow → P16; placeMe not clearing it → P17
 import { fileURLToPath } from "node:url";
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
@@ -37,8 +42,11 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 
 // the hook pair exactly as localbody.js registers them (initLocalBody): mounted → dismount and consume;
 // a declared seat in reach → mount and consume; otherwise fall through to the controller's own layers
-const socket = { mounted: false, inReach: false, dismounts: 0, mounts: 0 };
-setMountedHook(() => socket.mounted);
+const socket = { mounted: false, inReach: false, dismounts: 0, mounts: 0, keeps: false };
+setMountedHook(() => socket.mounted, () => {   // dismountMe('menu', null, 'sit'): a seat that won't let you go keeps you
+  if (socket.keeps) return false;
+  socket.mounted = false; socket.dismounts++; setPosture('sit'); return true;
+});
 setOccupyHook(() => {
   if (socket.mounted) { socket.mounted = false; socket.dismounts++; setPosture('stand'); return true; }   // dismountMe
   if (socket.inReach) { socket.mounted = true; socket.mounts++; return true; }                            // trySitOn
@@ -48,7 +56,7 @@ setOccupyHook(() => {
 const me = { root: new THREE.Object3D(), clips: [] as string[], setClip(c: string) { this.clips.push(c); }, wingEffort: 0, pitch: 0,
   headWorldPosition: (v: any) => v.set(0, 1.5, 0), vrm: { scene: { visible: true } }, update() {} };
 const tick = () => { updateMe(1 / 60, me); return myState.clip; };
-const reset = () => { setPosture(null); myState.seat = null; myState.speed = 0; myState.pos.set(0, 0, 0); socket.mounted = false; socket.inReach = false; world.seat = null; };
+const reset = () => { setPosture(null); myState.seat = null; myState.speed = 0; myState.pos.set(0, 0, 0); socket.mounted = false; socket.inReach = false; socket.keeps = false; socket.dismounts = 0; socket.mounts = 0; world.seat = null; };
 
 console.log('\nno seat in reach (ground sit)');
 reset();
@@ -69,7 +77,7 @@ reset();
 setPosture('lie');
 check('lie via setPosture → posture lie, clip lie', getPosture() === 'lie' && tick() === 'lie');
 sitHere();
-check('sit tile from lie runs the seat search → sit', getPosture() === 'sit');
+check('sit tile from lie → sit', getPosture() === 'sit');
 setPosture('lie');
 standUp();
 check('stand from lie clears the posture', getPosture() === null && tick() === 'idle');
@@ -78,13 +86,11 @@ console.log('\na chair pan in reach (geometry seat, findSeat)');
 reset();
 world.seat = { id: 'stool-1', x: 2, y: 0.45, z: -1, yaw: 1.2 };
 sitHere();
-check('sit tile sits ON the chair: myState.seat {id, chair:true}', myState.seat?.id === 'stool-1' && myState.seat?.chair === true, JSON.stringify(myState.seat));
-check('...moved to the pan and faced its yaw', myState.pos.x === 2 && myState.pos.z === -1 && myState.yaw === 1.2);
-check('...posture sit', getPosture() === 'sit');
+check('sit tile beside a chair pan sits where you stand: no seat, not moved onto the pan', getPosture() === 'sit' && myState.seat === null && myState.pos.x === 0 && myState.pos.z === 0, JSON.stringify({ seat: myState.seat, pos: myState.pos }));
+setPosture('sit'); myState.seat = { id: 'stool-1', chair: true }; myState.pos.set(2, 0.45, -1);   // as X's chair sit leaves it (controller.js toggleSit)
 check('a chair sit renders the sitchair clip', tick() === 'sitchair', myState.clip);
-check('...the hint says seated — X to stand', stub.hints.at(-1)?.startsWith('seated'), stub.hints.at(-1));
 sitHere();
-check('sit again on the chair is a no-op', getPosture() === 'sit' && myState.seat?.id === 'stool-1');
+check("sit tile on the chair stays on it and says you're already sitting (no ground sit at chair height)", getPosture() === 'sit' && myState.seat?.id === 'stool-1' && /already sitting/.test(stub.hints.at(-1) ?? ''), stub.hints.at(-1));
 standUp();
 check('stand from a chair clears the seat', getPosture() === null && myState.seat === null);
 check('...and the clip is idle again', tick() === 'idle');
@@ -93,12 +99,15 @@ console.log('\na declared seat in reach (socket mount through the seat hook)');
 reset();
 socket.inReach = true;
 sitHere();
-check('sit tile: the socket gets first claim — mounted, not a posture', socket.mounted && socket.mounts === 1 && getPosture() === null, `mounted=${socket.mounted} posture=${getPosture()}`);
+check('sit tile beside a declared seat sits where you stand: nothing mounted', !socket.mounted && socket.mounts === 0 && getPosture() === 'sit', `mounted=${socket.mounted} posture=${getPosture()}`);
+setPosture(null); socket.mounted = true; socket.mounts = 1;   // as X's mount leaves it (localbody.js trySitOn)
 sitHere();
-check('mounted: sit tile is a no-op (no second mount, no ground sit)', socket.mounts === 1 && getPosture() === null && socket.dismounts === 0);
-world.seat = { id: 'stool-2', x: 5, y: 0.4, z: 5, yaw: 0 };
+check('mounted: sit tile gets off through the seat hook and sits, mounting nothing new', !socket.mounted && socket.dismounts === 1 && socket.mounts === 1 && getPosture() === 'sit', `mounted=${socket.mounted} dismounts=${socket.dismounts} posture=${getPosture()}`);
+setPosture(null); socket.mounted = true; socket.keeps = true;
 sitHere();
-check('mounted: a chair pan in reach does not pull the body off the swing', socket.mounted && myState.seat === null && myState.pos.x === 0);
+check("mounted on a seat that won't let you go: the sit tile leaves you on it, no ground posture", socket.mounted && getPosture() === null);
+socket.keeps = false; socket.dismounts = 0;
+world.seat = { id: 'stool-2', x: 5, y: 0.4, z: 5, yaw: 0 };   // a chair pan in reach: the stand tile mustn't sit on it
 standUp();
 check('mounted: stand tile dismounts through the seat hook', !socket.mounted && socket.dismounts === 1, `mounted=${socket.mounted} dismounts=${socket.dismounts}`);
 check('...and does not re-mount the seat still in reach (the hook\'s mounted branch consumed it)', socket.mounts === 1);
@@ -107,13 +116,111 @@ check('after the dismount getPosture() is what dismountMe set (stand), not sit/l
 standUp();
 check('stand again after a dismount: no second dismount, posture untouched', socket.dismounts === 1 && getPosture() === 'stand');
 
-console.log('\nthe hook is re-settable');
+console.log('\n/unstuck and /respawn ask the world first (P10)');
 reset();
-setMountedHook(() => true);
-sitHere();
-check('a hook answering mounted makes the sit tile a no-op even with nothing mounted', getPosture() === null);
-setMountedHook(() => false);
-sitHere();
-check('...and answering not-mounted restores the ground sit', getPosture() === 'sit');
+const { unstickMe, respawnAsked, setRespawnHooks } = ctl;
+const asked: any[] = [];
+const fold = { entities: { '@world': { c: {} } } };
+world.inside = (x: number, _y: number, z: number) => Math.hypot(x - 3, z - 3) < 0.3;   // the feet are in something at (3, 0, 3) only
+const REFUSED = { ok: false, refused: { code: 'holding', reason: 'you are holding cup' } };
+// limp: a limp body (localbody.js's limp/rise hooks) gets up only once the world agrees, just before it goes (as an agent's)
+let limp: { x: number; y: number; z: number } | null = { x: 3, y: 0, z: 3 }; const rose: number[] = [];
+setRespawnHooks({ limp: () => limp, rise: () => { rose.push(myState.pos.x); limp = null; } });
+for (const [what, go, answer, moved] of [
+  ['a refused /respawn', () => respawnAsked(fold), REFUSED, false],
+  ['an unanswered /respawn', () => respawnAsked(fold), null, false],
+  ['a refused /unstuck', () => unstickMe(), REFUSED, false],
+  ['(control) an agreed /respawn', () => respawnAsked(fold), { ok: true }, true],
+  ['(control) an agreed /unstuck', () => unstickMe(), { ok: true }, true],
+] as [string, () => Promise<any>, any, boolean][]) {
+  myState.pos.set(3, 0, 3); asked.length = 0; rose.length = 0; limp = { x: 3, y: 0, z: 3 };
+  setRespawnHooks({ ask: async (to: number[], o: any) => { asked.push([to, o]); return answer; } });
+  const r = await go();
+  const stayed = myState.pos.x === 3 && myState.pos.z === 3;
+  check(`${what}: asked once, and the body ${moved ? 'moves only after the yes, getting up just before it goes' : 'stays where it was, still limp'}`,
+    asked.length === 1 && stayed === !moved && !!r.ok === moved && JSON.stringify(rose) === (moved ? '[3]' : '[]'), JSON.stringify({ asked, r, pos: myState.pos, rose }));
+}
+world.inside = null;
+{ myState.pos.set(6, -0.3, 6); limp = { x: 6, y: 0, z: 6 }; asked.length = 0; rose.length = 0;   // a lying root sits under the floor it stands up onto
+  const r = await unstickMe();
+  check('P14 limp, the lying root 0.3 m under the floor it would stand on: judged from where it would stand (free), nothing asked, still lying', r.spot?.how === 'free' && asked.length === 0 && rose.length === 0, JSON.stringify({ r, asked, rose })); }
+limp = null;
+world.inside = (x: number, _y: number, z: number) => Math.hypot(x - 3, z - 3) < 0.3;
+{ myState.pos.set(3, 0, 3); asked.length = 0;
+  setRespawnHooks({ tracked: () => [-0.5, 0, 3], ask: async (to: number[]) => { asked.push([to]); return REFUSED; } });   // the authority has me 3.5 m behind my feet
+  await unstickMe(); const to = asked[0]?.[0] ?? [];
+  check('P15 the authority has the body 3.5 m behind its feet (thingphysics trackedPlace): the walk asked is within one walk of there, not of the feet', asked.length === 1 && Math.hypot(to[0] + 0.5, to[1], to[2] - 3) <= 3.99, JSON.stringify(asked));
+  setRespawnHooks({ tracked: () => null }); }
+world.inside = null;
+
+console.log('\nswimming in a water volume is swimming, to /unstuck too (offGround)');
+{ const st = await import('../../client/lib/state.js'); const wv = await import('../../client/lib/realize/watervolumes.js'); wv.setWaterObjects(() => new Map());
+  const pool = (on: boolean) => { st.applyView({ ...(st.state.st ?? {}), entities: on ? { pool: { pos: [0, 5, 0], q: [0, 0, 0, 1], scale: 1, zone: { shape: 'box', size: [40, 10, 40] }, water: {} } } : {} });
+    try { wv.updateWater(); } catch {} };   // its surface mesh needs a renderer and throws here; the volumes the swim query reads are set before it
+  reset(); pool(true); myState.pos.set(0, 5, 0);
+  check('(setup) a 10 m deep water volume where the body is', wv.waterAt([0, 5, 0])?.id === 'pool');
+  for (let i = 0; i < 3; i++) tick();
+  check('P16 a body swimming in a water volume is swimming (not "in the air")', myState.locomotion?.medium === 'water' && ctl.offGround() === 'swimming', JSON.stringify({ loco: myState.locomotion, off: ctl.offGround() }));
+  setRespawnHooks({ ask: async () => ({ ok: true }) }); await respawnAsked(fold);
+  check('P17 …and an agreed /respawn out of it stands it at once: not swimming before the next tick', ctl.offGround() === null, ctl.offGround());
+  pool(false); reset(); }
+
+// Facing on ground sit and arrival (shared/facing.js yawTowardNearest)
+{
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; ctl.setCamYaw(0.25);
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] }); // someone 3 m East (+X, yaw = +pi/2)
+  sitHere();
+  const sitYaw = myState.yaw;
+  const thirdPersonCamUnchanged = Math.abs(ctl.camYaw - 0.25) < 1e-6;
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0;
+  setRespawnHooks({ occupied: () => [] });
+  sitHere();
+  const aloneYaw = myState.yaw;
+  // Crowd cone: facing a friend 3 m South (+Z) with a bystander 1.5 m East keeps yaw South
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0;
+  setRespawnHooks({ occupied: () => [[0, 0, 3], [1.5, 0, 0]] });
+  sitHere();
+  const keptConeYaw = Math.abs(myState.yaw) < 1e-6;
+  // VR: bare sit performs a single-frame snap toward the nearest live person (respecting gaze cone)
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; ctl.setCamYaw(0.25);
+  const snapped: number[] = [];
+  ctl.setXrProbe(() => true, { yaw: () => 0, snapYaw: (y: number) => snapped.push(y) });
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] });
+  sitHere();
+  const vrSnapped = Math.abs(myState.yaw - Math.PI / 2) < 1e-3 && snapped.length === 1 && Math.abs(snapped[0] - Math.PI / 2) < 1e-3;
+  // VR cone: headset already facing someone in ±45° does not snap
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; snapped.length = 0;
+  setRespawnHooks({ occupied: () => [[0, 0, 3], [1.5, 0, 0]] });
+  sitHere();
+  const vrKeptCone = Math.abs(myState.yaw) < 1e-6 && snapped.length === 0;
+  ctl.setXrProbe(() => false);
+  // First-person desktop: bare sit turns both body and camera (M6)
+  reset();
+  myState.pos.set(0, 0, 0); myState.yaw = 0; ctl.setCamYaw(0.25);
+  stub.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -2000 }));
+  const inFP = ctl.firstPerson;
+  setRespawnHooks({ occupied: () => [[3, 0, 0]] });
+  sitHere();
+  const fpTurnedBoth = inFP && Math.abs(myState.yaw - Math.PI / 2) < 1e-3 && Math.abs(ctl.camYaw - (-Math.PI / 2)) < 1e-3;
+  stub.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 2000 }));
+  check('sitHere() turns body in 3P without jumping camera, snaps view in 1P and VR, and respects ±45° cone',
+    Math.abs(sitYaw - Math.PI / 2) < 1e-3 && thirdPersonCamUnchanged && Math.abs(aloneYaw) < 1e-3 && keptConeYaw && vrSnapped && vrKeptCone && fpTurnedBoth,
+    JSON.stringify({ sitYaw, thirdPersonCamUnchanged, aloneYaw, keptConeYaw, vrSnapped, vrKeptCone, inFP, fpTurnedBoth, yaw: myState.yaw, camYaw: ctl.camYaw }));
+
+  reset();
+  myState.yaw = 0;
+  const sp = ctl.respawnMe(fold, undefined, { occupied: [[0, 0, -2]] }); // person at (0, 0, -2)
+  const expectedYaw = Math.atan2(0 - sp!.pos[0], -2 - sp!.pos[2]);
+  check('respawnMe() turns toward the nearest person near spawn by default',
+    Math.abs(myState.yaw - expectedYaw) < 1e-3,
+    JSON.stringify({ yaw: myState.yaw, expectedYaw, pos: sp?.pos }));
+  setRespawnHooks({ occupied: () => [] });
+  reset();
+}
 
 S.done();

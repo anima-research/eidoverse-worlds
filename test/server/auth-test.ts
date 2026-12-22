@@ -15,17 +15,14 @@ import { generateKeyPairSync, createPublicKey, sign as cryptoSign } from "node:c
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { verifyToken } from "../../server/aid1.ts";
 import { accountTag, nameTagKey } from "../../server/directory.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
-const PORT = process.env.PORT ? Number(process.env.PORT) : freePort(9420);   // a free port, never a fixed default
-const HTTP = `http://localhost:${PORT}`;
-const WS_URL = `ws://localhost:${PORT}/ws`;
 const DOOR = "test-door";
+let HTTP = "", WS_URL = "";
 
 // ---- scratch issuer ----
 const pair = generateKeyPairSync("ed25519");
@@ -83,20 +80,22 @@ foundWorlds(worldsDir, ["authtest"]);   // joining never founds a world
 // the agent enrolments (reserved names) are this run's own, not whatever the checkout's mcpl/tokens.json holds
 const tokensPath = join(worldsDir, "tokens.json");
 await Bun.write(tokensPath, JSON.stringify({ "authtest-claude-bearer": { id: "claude" } }));
-// process.execPath, not "bun": the PATH "bun" is an npm .cmd shim on Windows
-// whose pid dies immediately, orphaning the real sequencer on this port where
-// it poisons the next run.
 const optDir = mkdtempSync(join(tmpdir(), "authtest-opt-"));
-const proc = Bun.spawn([process.execPath, "run", join(import.meta.dir, "..", "..", "server", "server.ts")], {
-  env: {
-    // a scratch store too: the upload legs write files, and they belong in the scratch dir, not assets/opt
-    ...process.env, PORT: String(PORT), WORLDS_DIR: worldsDir, JOIN_TOKEN: DOOR,
-    HN_NATIVE_ORIGIN: HTTP, HN_ISSUER_KEY: ISSUER_ID, HN_ISS: ISS, HN_REQUIRE_LOGIN: "0", AGENT_TOKENS_PATH: tokensPath, SKIP_OPT_SWEEP: "1", ...scratchState(optDir),
+const srv = await startServer(
+  (port) => ({
+    ...process.env, WORLDS_DIR: worldsDir, JOIN_TOKEN: DOOR,
+    HN_NATIVE_ORIGIN: `http://127.0.0.1:${port}`, HN_ISSUER_KEY: ISSUER_ID, HN_ISS: ISS, HN_REQUIRE_LOGIN: "0", AGENT_TOKENS_PATH: tokensPath, SKIP_OPT_SWEEP: "1", ...scratchState(optDir),
     HN_SESSIONS_FILE: join(worldsDir, "sessions.json"),   // never the checkout's .sessions.json (server/auth.ts default)
-  },
-  stdout: "ignore", stderr: "inherit",
-});
-await tryUntil("the scratch sequencer answers /authcfg", () => fetch(`${HTTP}/authcfg`).then(() => true, () => false), { ms: 5000, step: 100 });
+  }),
+  worldsDir,
+  { from: 9420, port: process.env.PORT ? Number(process.env.PORT) : undefined, probe: "/authcfg", ms: 15_000, tag: "auth-server" },
+);
+if (srv.dead) {
+  const errTail = (() => { try { return readFileSync(srv.errPath, "utf8").trim().slice(-600); } catch { return ""; } })();
+  throw new Error(`auth-test server failed to start (exit ${srv.proc.exitCode})${errTail ? `\n${errTail}` : ""}`);
+}
+HTTP = `http://127.0.0.1:${srv.port}`;
+WS_URL = `ws://127.0.0.1:${srv.port}/ws`;
 
 try {
   // ---- HTTP door ----
@@ -227,9 +226,48 @@ try {
     const st = [(await upFrom("token=wrong", "203.0.113.21")).status, (await upFrom("token=authtest-claude-bearer&by=claude", "203.0.113.22")).status, (await upFrom(`token=${DOOR}`, "203.0.113.23")).status];
     check("/upload: a wrong token is refused (401), the enrolled bearer and the door key are accepted", st.join() === "401,200,200", st.join()); }
 
-  for (const s of [s1, s2, s3, s4, s5, t1, t2, t1b, s6, sN, fake, real, other]) { try { s.ws.close(); } catch { /* closed */ } }
+  // ---- Gate 4 (#342): /ws upgrade → /logout → join must refuse and leave the existing body open ----
+  const loAuth = await auth(mint({ sub: "human:discord:9990001", name: "LogoutRace" }));
+  const loExisting = await open({}, loAuth.cookie);
+  check("#342 Gate 4 setup: existing body joined", snap(loExisting)?.you === "LogoutRace");
+  const openRaw = (cookie: string): Promise<{ ws: WebSocket; sendJoin: () => Promise<Sock> }> => new Promise((resolve) => {
+    const ws = new WebSocket(WS_URL, { headers: { cookie } } as any);
+    const s: Sock = { ws, msgs: [], errors: [], closedWith: null };
+    let finish: ((v: Sock) => void) | null = null;
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(String(ev.data));
+      s.msgs.push(m);
+      if (m.type === "error") s.errors.push(m.error);
+      if (m.type === "snapshot" && finish) { const f = finish; finish = null; setTimeout(() => f(s), 50); }
+    };
+    ws.onclose = (ev) => { s.closedWith = ev.code; if (finish) { const f = finish; finish = null; f(s); } };
+    ws.onopen = () => resolve({
+      ws,
+      sendJoin: () => new Promise((res) => {
+        if (s.closedWith !== null) return res(s);
+        finish = res;
+        ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "authtest", replica: true }));
+        setTimeout(() => { if (finish) { const f = finish; finish = null; f(s); } }, 10_000);
+      }),
+    });
+  });
+  const staleSock = await openRaw(loAuth.cookie);
+  const loRes = await fetch(`${HTTP}/logout`, { method: "POST", headers: { cookie: loAuth.cookie } });
+  check("#342 Gate 4 setup: /logout succeeded", loRes.status === 200);
+  const staleJoin = await staleSock.sendJoin();
+  check("#342 Gate 4 (/ws → /logout → join): stale session refused and existing body stays open",
+    !snap(staleJoin) && staleJoin.closedWith === 4003 && loExisting.closedWith === null,
+    `closed=${staleJoin.closedWith} snap=${Boolean(snap(staleJoin))} existingClosed=${loExisting.closedWith}`);
+  const freshAuth = await auth(mint({ sub: "human:discord:9990001", name: "LogoutRace" }));
+  const ctrlSock = await openRaw(freshAuth.cookie);
+  const ctrlJoin = await ctrlSock.sendJoin();
+  check("#342 Gate 4 control: without logout, join succeeds and takes over existing body",
+    snap(ctrlJoin)?.you === "LogoutRace" && loExisting.closedWith === 4002,
+    `you=${snap(ctrlJoin)?.you} existingClosed=${loExisting.closedWith}`);
+
+  for (const s of [s1, s2, s3, s4, s5, t1, t2, t1b, s6, sN, fake, real, other, loExisting, staleJoin, ctrlJoin]) { try { s.ws.close(); } catch { /* closed */ } }
 } finally {
-  proc.kill();
+  await srv.close();
 }
 
 S.done();

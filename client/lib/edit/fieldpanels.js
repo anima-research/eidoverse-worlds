@@ -85,12 +85,30 @@ export function renderDOM(body, fields, edit, ro = {}) {
   const via = (...a) => box.edit(...a);
   const rows = [];
   let folded = false;
+  let cardBody = null;
   for (const f of fields) {
     let row = null;
-    if (f.t === 'group') { folded = f.open === false || !!f.vrOnly; row = f.vrOnly ? null : fieldDOM(f, via, ro); }
-    else if ((!folded || f.unfold) && !f.vrOnly) row = fieldDOM(f, via, ro);
+    if (f.t === 'group') {
+      folded = f.open === false || !!f.vrOnly;
+      cardBody = null;
+      row = f.vrOnly ? null : fieldDOM(f, via, ro);
+      rows.push(row);
+      if (row) {
+        if (f.card) {
+          const card = el('div', `sp-card${f.open !== false ? ' open' : ''}`);
+          card.append(row);
+          if (f.open !== false) { cardBody = el('div', 'sp-card-body'); card.append(cardBody); }
+          body.append(card);
+        } else {
+          body.append(row);
+        }
+      }
+      continue;
+    }
+    if (f.unfold) cardBody = null;
+    if ((!folded || f.unfold) && !f.vrOnly) row = fieldDOM(f, via, ro);
     rows.push(row);
-    if (row) body.append(row);
+    if (row) (cardBody ?? body).append(row);
   }
   return { rows, box };
 }
@@ -108,9 +126,9 @@ export function contextMenu(x, y, items, pick) {
   }
   document.body.append(m);
   const r = m.getBoundingClientRect();
-  m.style.left = `${Math.min(x, innerWidth - r.width - 6)}px`;
-  m.style.top = `${Math.min(y, innerHeight - r.height - 6)}px`;
-  const off = (e) => { if (e.type === 'keydown' && e.key !== 'Escape') return; if (e.type === 'pointerdown' && m.contains(e.target)) return; closeContextMenu(); };
+  m.style.left = `${Math.max(6, Math.min(x, innerWidth - r.width - 6))}px`;
+  m.style.top = `${Math.max(6, Math.min(y, innerHeight - r.height - 6))}px`;
+  const off = (e) => { if (e.type === 'keydown' && e.key !== 'Escape') return; if (e.type === 'pointerdown' && m.contains(e.target)) return; if (e.type === 'keydown') e.preventDefault(); closeContextMenu(); };
   m._off = off;
   for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, off, true);
   return m;
@@ -154,7 +172,7 @@ function stepper(value, f, commit) {
 
   num.onchange = () => {
     if (num.value === shownFace) return;
-    const face = parseEntry(num.value, +toFace(wire));
+    const face = parseEntry(num.value, +toFace(wire), { deg: !!deg, unit });
     if (face == null) { show(wire); return; }
     if (face === +toFace(wire) && !cur.mixed) { show(wire); num.blur(); return; }
     sendTyped(toWire(face));
@@ -163,7 +181,7 @@ function stepper(value, f, commit) {
   num.onkeydown = (e) => {
     if (e.key === 'Escape') { show(wire); num.blur(); e.stopPropagation(); }
     else if (e.key === 'Enter') { e.preventDefault(); num.onchange(); }
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {   // keys: scrub
       e.preventDefault();
       const d = (e.key === 'ArrowUp' ? 1 : -1) * cur.step * (e.shiftKey ? 10 : 1);   // keys: scrub
       send(toWire(+toFace(wire) + d));
@@ -180,21 +198,40 @@ function stepper(value, f, commit) {
     num.classList.remove('scrub');
     try { (d.src ?? num).releasePointerCapture(d.id); } catch { }
     scrubHint(false);
-    if (d.armed) { cur.mixed = d.mixed; show(d.w0); commit(d.w0, { live: true }); wire = d.w0; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); }
+    if (d.armed) { cur.mixed = d.mixed; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); show(d.w0); commit(d.w0, { live: true, end: true }); wire = d.w0; }
   };
   let peerW0 = wire;
   wrap.peer = { begin: () => { peerW0 = wire; return { w0: wire, face0: +toFace(wire) }; },
     to: (face, live) => { cur.mixed = false; const w = soft(toWire(face), peerW0); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
     restore: (w0) => { show(w0); commit(w0, { live: true }); wire = w0; } };
   const peersOf = () => (wrap.peers?.() ?? []).filter((p) => p && p !== wrap && p.peer).map((p) => ({ p, ...p.peer.begin() }));
+  const liftDrag = (d) => {
+    document.removeEventListener('keydown', onDragKey, true);
+    num.classList.remove('scrub');
+    scrubHint(false);
+    try { d.src.releasePointerCapture(d.id); } catch { /* fine */ }
+    if (d.cur != null && d.cur !== d.w0 && d.peers?.length && wrap.commitRun && wrap.key) {
+      const pairs = { [wrap.key]: +toFace(d.cur) };
+      for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
+      wrap.commitRun(pairs);
+    } else {
+      if (d.cur != null && d.cur !== d.w0) { commit(d.cur); for (const q of d.peers ?? []) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); }
+      else if (d.cur != null) { for (const q of d.peers ?? []) q.p.peer.restore(q.w0); commit(d.w0, { live: true, end: true }); }
+    }
+  };
   const bindScrub = (src, onClick) => {
+  const other = (e) => drag && e.pointerId !== undefined && e.pointerId !== drag.id;
   src.addEventListener('pointerdown', (e) => {
     if (disabled || e.button !== 0) return;
+    if (drag?.armed) {
+      if (other(e)) return;
+      const d = drag; drag = null; liftDrag(d);
+    }
     if ((e.shiftKey || e.ctrlKey || e.metaKey) && wrap.onSelectKey) { e.preventDefault(); wrap.onSelectKey(e); return; }   // keys: selectExtend
     drag = { id: e.pointerId, x0: e.clientX, lastX: e.clientX, w0: wire, face0: +toFace(wire), dist: 0, armed: false, src, onClick, peers: [] };
   });
   src.addEventListener('pointermove', (e) => {
-    if (!drag || drag.src !== src) return;
+    if (!drag || drag.src !== src || other(e)) return;
     if (src._ranging) { drag = null; return; }
     const dx = e.clientX - drag.lastX; drag.lastX = e.clientX;
     drag.dist += dx * (e.shiftKey ? 0.1 : 1);   // keys: scrub
@@ -217,29 +254,19 @@ function stepper(value, f, commit) {
     for (const q of drag.peers) q.p.peer.to(e.ctrlKey || e.metaKey ? Math.round(q.face0 + drag.dFace) : q.face0 + drag.dFace, true);   // keys: scrub
   });
   const endDrag = (e) => {
-    if (!drag || drag.src !== src) return;
+    if (!drag || drag.src !== src || other(e)) return;
     const d = drag; drag = null;
-    if (d.armed) {
-      document.removeEventListener('keydown', onDragKey, true);
-      num.classList.remove('scrub');
-      scrubHint(false);
-      try { src.releasePointerCapture(d.id); } catch { }
-      if (d.cur != null && d.cur !== d.w0 && d.peers?.length && wrap.commitRun && wrap.key) {
-        const pairs = { [wrap.key]: +toFace(d.cur) };
-        for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
-        wrap.commitRun(pairs);
-      } else {
-        if (d.cur != null && d.cur !== d.w0) commit(d.cur); else if (d.cur != null) commit(d.w0, { live: true });
-        for (const q of d.peers ?? []) { if (d.cur != null && d.cur !== d.w0) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); else q.p.peer.restore(q.w0); }
-      }
-    } else if (e.type === 'pointerup') { if (d.onClick) d.onClick(e); else { num.focus(); num.select(); } }
+    if (d.armed) liftDrag(d);
+    else if (e.type === 'pointerup') { if (d.onClick) d.onClick(e); else { num.focus(); num.select(); } }
   };
   src.addEventListener('pointerup', endDrag);
-  src.addEventListener('pointercancel', endDrag);
+  // the browser says pointercancel when it takes the touch for a pan or zoom: not a lift
+  src.addEventListener('pointercancel', (e) => { if (!drag || drag.src !== src || other(e)) return; cancelDrag(); });
   src.addEventListener('lostpointercapture', () => { if (drag?.armed && drag.src === src) endDrag({ type: 'lost' }); });
   };
   bindScrub(num, null);
   wrap.bindScrub = bindScrub; wrap.num = num;
+  wrap.scrubbing = () => !!drag?.armed;
 
   if (!compact) {
     const minus = el('button', 'sp-bump', '−');
@@ -249,7 +276,7 @@ function stepper(value, f, commit) {
     plus.onclick = () => send(toWire(+toFace(wire) + cur.step));
     wrap.append(minus, num, plus);
   } else wrap.append(num);
-  if (unit || deg) wrap.append(el('span', 'sp-unit', deg ? '°' : unit));
+  if (unit || deg) wrap.append(el('span', 'sp-unit', deg ? (cur.rate ? '°/s' : '°') : unit));
 
   wrap.update = (nf) => {
     Object.assign(cur, nf); cur.mixed = !!nf.mixed;
@@ -315,7 +342,7 @@ function openPop(anchor, f, pick) {
   inp.onkeydown = (e) => {
     e.stopPropagation();
     if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) { active = (active + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; light(); } }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) { active = (active + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; light(); } }   // keys: none — the context menu list's own ↑↓
     else if (e.key === 'Enter') { const row = rows[active]; if (row && !row.disabled) row.click(); else { const first = shown.find((x) => !x.disabled); if (first) take(first); } }
   };
   document.addEventListener('pointerdown', onDoc, true);
@@ -361,16 +388,17 @@ function fieldDOM(f, edit, ro = {}) {
         { k: 'copy', label: 'copy value' },
         ...(canPaste ? [{ k: 'paste', label: `paste value  (${String(fieldClip.value).slice(0, 18)})` }] : []),
         ...(live.path ? [{ k: 'path', label: `copy path  (${live.path})` }] : []),
-        ...((() => { const many = row.classList.contains('chan-sel') ? [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])].filter((r) => r._reset?.(true)) : [];
+        ...((() => { const sc = row.closest?.('.schema-scroll') ?? row.parentElement; const many = row.classList.contains('chan-sel') ? [...(sc?.querySelectorAll('.sp-row.chan-sel') ?? [])].filter((r) => r._reset?.(true)) : [];
           return many.length > 1 ? [{ k: 'resetsel', label: `reset the ${many.length} selected channels` }] : live.def !== undefined && live.value !== live.def && !live.disabled ? [{ k: 'reset', label: 'reset to default' }] : []; })()),
       ];
       contextMenu(e.clientX, e.clientY, items, (k) => {
-        if (k === 'copy') { fieldClip = { value: live.value }; try { navigator.clipboard?.writeText?.(typeof live.value === 'string' ? live.value : JSON.stringify(live.value)); } catch { } }
+        if (k === 'copy') { fieldClip = { value: live.value }; try { void navigator.clipboard?.writeText?.(typeof live.value === 'string' ? live.value : JSON.stringify(live.value))?.catch(() => { }); } catch { } }
         else if (k === 'paste') edit(live.k, fieldClip.value);
-        else if (k === 'path') { fieldClip = { value: live.path }; try { navigator.clipboard?.writeText?.(live.path); } catch { } }
+        else if (k === 'path') { fieldClip = { value: live.path }; try { void navigator.clipboard?.writeText?.(live.path)?.catch(() => { }); } catch { } }
         else if (k === 'reset') edit(live.k, live.def);
         else if (k === 'resetsel') void (async () => {
-          for (const r of [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])]) {
+          const sc = row.closest?.('.schema-scroll') ?? row.parentElement;
+          for (const r of [...(sc?.querySelectorAll('.sp-row.chan-sel') ?? [])]) {
             if (!r._reset?.()) continue;
             for (let t = 0; t < 30 && r._reset?.(true); t++) await new Promise((z) => setTimeout(z, 50));
           }

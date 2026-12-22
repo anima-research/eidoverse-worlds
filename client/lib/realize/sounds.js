@@ -35,17 +35,16 @@
 //  10. Mute for me (mediaprefs.js): a muted thing's sound is gain 0, never logged.
 import { THREE, camera } from '../core.js';
 import { bus, CONFIG } from '../base.js';
-import { entities, bags, bagOf } from '../world.js';
-import { audioContext } from '../audio/audioctx.js';
+import { entities, bags } from '../world.js';
+import { audioContext, existingAudioContext } from '../audio/audioctx.js';
 import { serverNow } from '../serverclock.js';
 import { playWhenAllowed } from '../audio/audiounlock.js';
 import { volumeFor } from '../audio/voiceconsent.js';
-import { registerEditor, registerHandler, commitEdit } from '../edit/inspect.js';
+import { registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
-import { normalizeSound, gainAt, TAPER_START, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_STORE, SOUND_MAX_RADIUS } from '../../../shared/sound.js';
+import { normalizeSound, gainAt, evenGainAt, SOUND_STORE } from '../../../shared/sound.js';
 import { mediaTier, clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
 import { allowUntrusted, isMineMuted, toggleMineMuted, RIGHTS_WARNING } from '../mediaprefs.js';
-import { escapeHtml as esc } from '../ui/markup.js';
 
 export const VOICES = 32;
 const playing = new Map();
@@ -66,6 +65,8 @@ function worldGain() {
   return worldBus;
 }
 bus.on('audio:volume', ({ cat, value }) => { if (cat === 'world' && worldBus) worldBus.gain.value = value; });
+/** The world bus every placed sound ends in; video screens join it (realize/videos.js). */
+export const worldBusNode = () => worldGain();
 export const _worldBus = () => worldBus;
 export const _limiter = () => limiter;
 export const effectiveGain = (id) => { const h = playing.get(id); if (!h) return null; return (h.plain ? h.el.volume : h.gain.gain.value * (worldBus?.gain.value ?? volumeFor('world'))); };
@@ -161,8 +162,8 @@ function applyFrom(id, data) {
 /** Every other frame (main.js): the distance gain (silent at radius), the VOICES loudest heard, panners follow their
  *  entities, the listener follows the camera. */
 export function tickSounds() {
-  if (!playing.size) return;
-  const ctx = audioContext();
+  const ctx = playing.size ? audioContext() : existingAudioContext();
+  if (!ctx) return;
   const L = ctx.listener;
   camera.getWorldPosition(_me); camera.getWorldDirection(_fwd); _up.set(0, 1, 0).applyQuaternion(camera.quaternion);
   if (L.positionX) {
@@ -170,13 +171,14 @@ export function tickSounds() {
     L.forwardX.value = _fwd.x; L.forwardY.value = _fwd.y; L.forwardZ.value = _fwd.z;
     L.upX.value = _up.x; L.upY.value = _up.y; L.upZ.value = _up.z;
   } else { L.setPosition(_me.x, _me.y, _me.z); L.setOrientation(_fwd.x, _fwd.y, _fwd.z, _up.x, _up.y, _up.z); }
+  if (!playing.size) return;
   const want = [];
   for (const h of playing.values()) {
     const root = entities.get(h.id);
     if (!root || isMineMuted(h.id) || !h.sound.playing || h.done) { h.want = 0; continue; }
     root.getWorldPosition(_pos);
     const d = _pos.distanceTo(_me), R = h.sound.radius;
-    const dist = h.sound.spatial === false ? (d >= R ? 0 : d <= TAPER_START * R ? 1 : (1 - (d - TAPER_START * R) / ((1 - TAPER_START) * R)) ** 2) : gainAt(d, h.sound.near, R);
+    const dist = h.sound.spatial === false ? evenGainAt(d, R) : gainAt(d, h.sound.near, R);
     h.want = h.sound.volume * dist;
     if (h.panner) { const p = h.panner; if (p.positionX) { p.positionX.value = _pos.x; p.positionY.value = _pos.y; p.positionZ.value = _pos.z; } else p.setPosition(_pos.x, _pos.y, _pos.z); }
     if (h.want > 0) want.push(h);
@@ -209,65 +211,6 @@ async function uploadSound(file) {
   return path;
 }
 
-registerEditor(({ id, obj, bag, commit }) => {
-  if (!obj) return null;
-  const cur = bag?.sound && typeof bag.sound === 'object' ? bag.sound : null;
-  const vol = Number(cur?.volume ?? 0.8), rad = Number(cur?.radius ?? 12);
-  return {
-    html: `<div data-se-root style="display:flex;flex-direction:column;gap:4px;margin:4px 0">
-      <div><b>🔊 sound</b> <span style="color:var(--dim);font-size:11px">${cur ? (cur.playing === false ? 'paused' : 'playing') : 'none'}</span></div>
-      <label style="display:flex;gap:6px;align-items:center">file
-        <input data-se="src" type="text" placeholder="store/audio/… or an https link" value="${esc(cur?.src ?? '')}" style="flex:1;font-size:11px">
-        <input data-se="file" type="file" accept="${SOUND_ACCEPT}" style="display:none">
-        <button data-se="pick" title="upload an MP3, Ogg, WAV, WebM or M4A into the store and use it">upload…</button></label>
-      <label style="display:flex;flex-direction:column;gap:2px" title="${esc(SOUND_DESCRIPTION_HINT)}">description <span style="color:var(--dim);font-size:11px">(what is playing, in words; ≤${SOUND_DESCRIPTION_MAX})</span>
-        <textarea data-se="description" rows="2" style="font-size:11px;font-family:inherit">${esc(cur?.description ?? '')}</textarea></label>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <label style="display:flex;gap:4px;align-items:center">volume <input data-se="volume" type="range" min="0" max="1" step="0.05" value="${vol}"></label>
-        <label style="display:flex;gap:4px;align-items:center">radius <input data-se="radius" type="number" min="1" max="${SOUND_MAX_RADIUS}" step="1" value="${rad}" style="width:4em"> m (silent beyond)</label>
-        <label style="display:flex;gap:4px;align-items:center;cursor:pointer"><input data-se="loop" type="checkbox"${cur?.loop === false ? '' : ' checked'}> loop</label>
-      </div>
-      <div style="display:flex;gap:6px">
-        <button data-se="play">${cur ? 'apply + play' : 'play'}</button>
-        ${cur && cur.playing !== false ? '<button data-se="pause">pause</button>' : ''}
-        ${cur ? '<button data-se="silence" title="delete {id, component: \\"sound\\"}">silence</button>' : ''}
-        <span data-se="msg" style="color:var(--dim);font-size:11px"></span>
-      </div>
-    </div>`,
-    wire(root) {
-      const q = (k) => root.querySelector(`[data-se="${k}"]`);
-      const msg = (t, warn = false) => { const m = q('msg'); if (m) { m.textContent = t; m.style.color = warn ? 'var(--warn, #e8a33d)' : 'var(--dim)'; } };
-      const bagFrom = (playingNow) => {
-        const data = { src: q('src').value.trim(), volume: Number(q('volume').value), radius: Number(q('radius').value), loop: !!q('loop').checked, playing: playingNow };
-        const said = q('description').value.trim(); if (said) data.description = said;
-        return data;
-      };
-      q('pick')?.addEventListener('click', () => { flashHint(`🔊 ${RIGHTS_WARNING}`, 4000); q('file')?.click(); });
-      q('file')?.addEventListener('change', async (ev) => {
-        const file = ev.target.files?.[0]; if (!file) return;
-        msg(`uploading ${file.name}…`);
-        try { const path = await uploadSound(file); q('src').value = path; msg(`in the store as ${path.split('/').pop()} — now play it`); }
-        catch (err) { msg(`upload failed: ${err.message}`, true); toast(`sound upload failed — ${err.message}`, 'warn', 8000); }
-        ev.target.value = '';
-      });
-      q('play')?.addEventListener('click', (ev) => {
-        const norm = normalizeSound(bagFrom(true));
-        if (!norm.ok) { msg(norm.why, true); return; }
-        commit('sound', norm.sound);
-        msg(norm.notes.length ? norm.notes.join(' · ') : 'playing');
-        if (norm.notes.length) flashHint(`🔊 ${norm.notes[0]}`);
-        ev.target.blur();
-      });
-      q('pause')?.addEventListener('click', (ev) => {
-        const norm = normalizeSound({ ...bagFrom(false), ...(bagOf(id)?.sound?.t0 ? { t0: bagOf(id).sound.t0 } : {}) });
-        if (!norm.ok) { msg(norm.why, true); return; }
-        commit('sound', norm.sound); msg('paused'); ev.target.blur();
-      });
-      q('silence')?.addEventListener('click', (ev) => { commit('sound', null); msg('silenced'); ev.target.blur(); });
-    },
-  };
-});
-
 function pickFile(accept) {
   return new Promise((resolve) => {
     const inp = Object.assign(document.createElement('input'), { type: 'file', accept });
@@ -275,16 +218,18 @@ function pickFile(accept) {
     inp.click();
   });
 }
-async function uploadThenSet(id) {
+export async function pickSound() {
   flashHint(`🔊 ${RIGHTS_WARNING}`, 4000);
-  const file = await pickFile(SOUND_ACCEPT); if (!file) return;
+  const file = await pickFile(SOUND_ACCEPT); if (!file) return null;
   flashHint(`uploading ${file.name}…`);
-  try {
-    const path = await uploadSound(file);
-    const r = commitEdit(id, 'sound.src', path);
-    if (r.errors?.length) flashHint(`🔊 ${r.errors.join(' · ')}`, 6000);
-    else flashHint(`🔊 ${path.split('/').pop()} — playing`, 3000);
-  } catch (err) { toast(`sound upload failed — ${err.message}`, 'warn', 8000); }
+  try { return await uploadSound(file); }
+  catch (err) { toast(`sound upload failed — ${err.message}`, 'warn', 8000); return null; }
+}
+async function uploadThenSet(id) {
+  const path = await pickSound(); if (!path) return;
+  const r = commitEdit(id, 'sound.src', path);
+  if (r.errors?.length) flashHint(`🔊 ${r.errors.join(' · ')}`, 6000);
+  else flashHint(`🔊 ${path.split('/').pop()} — playing`, 3000);
 }
 registerHandler('sound', (id, _obj, k, _v, opts) => { if (k !== 'upload' || opts?.live) return false; uploadThenSet(id); return true; });
 registerHandler('sound', (id, _obj, k, _v, opts) => { if (k !== 'mute' || opts?.live) return false; const m = toggleMineMuted(id); flashHint(m ? '🔇 muted for you (nobody else)' : '🔊 you hear it again', 2500); return true; });

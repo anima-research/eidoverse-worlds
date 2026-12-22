@@ -3,7 +3,7 @@ import { health as healthAt, tally, type Health } from "./render-health.ts";
 const SHOW_URL = process.env.SHOW_URL;
 if (!SHOW_URL) { console.error("set SHOW_URL (e.g. https://eidoverse.animalabs.ai)"); process.exit(1); }
 const WORLD = process.env.WORLD ?? "commons";
-const KEY = process.env.KEY ?? "";
+const KEY = process.env.RENDERER_TOKEN ?? process.env.KEY ?? process.env.JOIN_TOKEN ?? "";
 const PORT = Number(process.env.PORT ?? 9223);
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PROFILE = process.env.PROFILE ?? `/tmp/eido-renderer-${WORLD}`;

@@ -31,7 +31,7 @@ import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.t
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { runMutants, type Mutant } from "../gate/mutants.ts";
+import { runMutants, mutantTree, selfRunner, type Mutant } from "../gate/mutants.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
@@ -55,7 +55,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["range", "protocol/authority/bodyverbs.js", "if (d > g.range) refuse(\"out-of-reach\"", "if (d > REACH) refuse(\"out-of-reach\"", ["G8"]],
   ["a throw with no sim is a drop", "protocol/authority/bodyverbs.js", "const why = !fliesIn(w.state(), a.id) ?", "const why = false ?", ["G4"]],
   ["only a dynamic thing in a sim world flies", "protocol/authority/manipulate.js", "const fliesIn = (st, id) => !!st.entities[\"@world\"]?.c[\"physics-engine\"] && st.entities[id]?.c.physics?.kind === \"dynamic\";", "const fliesIn = (st, id) => !!st.entities[\"@world\"]?.c[\"physics-engine\"];", ["G3"]],
-  ["the shape check", "protocol/authority/checks.js", "if (name === \"grabbable\") { const bad = checkGrabbable(v, at);", "if (false) { const bad = checkGrabbable(v, at);", ["G9"]],
+  ["the shape check", "protocol/schema-check.js", "if (name === \"grabbable\") { const bad = checkGrabbable(v, at);", "if (false) { const bad = checkGrabbable(v, at);", ["G9"]],
   ["the throw multiplier", "protocol/launchplan.js", "if (g && typeof g.throw === \"number\" && g.throw !== 1 && verb === \"throw\") {", "if (false) {", ["R1"]],
   ["throw: 0 only drops", "protocol/authority/bodyverbs.js", ": g?.throw === 0 ? `${a.id} can't be thrown", ": false ? `${a.id} can't be thrown", ["R1"]],
   ["stay: a put with no pos stays at the hand", "protocol/authority/bodyverbs.js", "if (pos === undefined && stay) pos = h.pose.pos.map(r3);", "", ["R2"]],
@@ -69,11 +69,16 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["returnAfter: not while held", "protocol/authority/manipulate.js", "if (!g?.home || w.presence.holds[id] || lostPlace(st, id)) continue;", "if (!g?.home || lostPlace(st, id)) continue;", ["R4"]],
   ["returnAfter: only a hand or physics moving it counts", "protocol/authority/manipulate.js", "const byManipulation = (c.kind === \"request\" && (MANIPULATE_VERBS.has(c.verb)", "const byManipulation = true || (c.kind === \"request\" && (MANIPULATE_VERBS.has(c.verb)", ["R4"]],
   ["returnAfter: the time", "protocol/authority/manipulate.js", "now - r.ts < g.returnAfter * 1000 ||", "", ["R4"]],
-  ["snapping", "protocol/authority/bodyverbs.js", "const snap = snapTarget(st, a.id, g, a.pos ?? h.pose.pos, w);", "const snap = { to: null, notes: [] };", ["R5", "R5s", "R6", "R7", "R9"]],
+  ["snapping", "protocol/authority/bodyverbs.js", "const snap = aimed ? { to: aimed, notes: [] } : snapTarget(st, a.id, g, a.pos ?? h.pose.pos, w);", "const snap = aimed ? { to: aimed, notes: [] } : { to: null, notes: [] };", ["R5", "R5s", "R6", "R7", "R9"]],
   ["snapping: within the radius", "protocol/authority/manipulate.js", "if (d > socketRadius(sk)) continue;", "", ["R5", "R5s"]],
   ["snapping: fits meets accepts", "protocol/authority/manipulate.js", "if (!fitsSocket(g, sk)) continue;", "", ["R6"]],
-  ["snapping: an occupied socket is passed over", "protocol/authority/manipulate.js", "if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id)) {", "if (false) {", ["R6"]],
-  ["snapping: a locked host is passed over", "protocol/authority/manipulate.js", "if (lk) { out.notes.push({ passedOver: where, why: `${lk} is locked` }); continue; }", "", ["R6"]],
+  ["snapping: an occupied socket is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return", "if (false) return", ["R6", "R6a"]],
+  ["snapping: a locked host is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (lk) return { code: \"locked\", why: CTX.seen ? \"that socket can't take it right now\" : `${lk} is locked`, lock: lk };", "", ["R6", "R6a"]],
+  ["an aimed put lists a socket the asker can't perceive", "protocol/authority/bodyverbs.js", " && E[k].c.parent?.to === host && !unseen(k)).map(sock);", " && E[k].c.parent?.to === host).map(sock);", ["R6a"]],
+  ["an aimed put: fits meets accepts", "protocol/authority/bodyverbs.js", "const fit = live.filter((x) => fitsSocket(g, x.sock));", "const fit = live;", ["R6a"]],
+  ["an aimed put: the free socket nearest the hand", "protocol/authority/bodyverbs.js", "const free = looked.filter((y) => !y.no).sort((p, q) => p.d - q.d);", "const free = looked.filter((y) => !y.no);", ["R6a"]],
+  ["an aimed put: a release-return thing isn't docked", "protocol/authority/bodyverbs.js", "if (aimed && g?.release === \"return\" && g.home) refuse(", "if (false) refuse(", ["R6a"]],
+  ["a snap of a returnAfter thing says when it goes home", "protocol/authority/bodyverbs.js", "...(g?.returnAfter > 0 && g.home ? [{", "...(false ? [{", ["R6a"]],
   ["snapping: a drop in a physics world snaps instead of flying", "protocol/authority/bodyverbs.js", "|| (g && w.presence.holds[a.id]?.by === actor && snapTarget(st, a.id, g, a.pos ?? w.presence.holds[a.id].pose.pos).to);", ";", ["R9"]],
   // the socket child's own component (sockbody.js checkSocket: the one call site)
   ["socket.accepts/radius are checked", "sockbody.js", "if ((r = checkAccepts(v, at))) return r;", "", ["R8"]],
@@ -121,19 +126,6 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["putyaw: a launch re-bases the hold's facing (a refused one isn't turned twice)", "protocol/authority/manipulate.js", "{ const f = facingOf(w, actor); if (f !== null) h.facing = f; else delete h.facing; }", "", ["Y4"]],
   ["CONTROL (no-op: must stay green)", "grab.js", "export const WHO = BUILTIN_IDS;", "export const  WHO = BUILTIN_IDS;", []],
 ];
-async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/grab-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];
-  const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
-}
-// the mutant tree: shared/, server/, tools/, test/ and defs/ (so the other suites run in it too), node_modules linked
-function mutantTree(tag: string) {
-  const d = scratch(tag);
-  for (const sub of ["shared", "server", "tools", "test", "defs"]) if (fs.existsSync(path.join(ENGINE, sub))) copyTree(path.join(ENGINE, sub), path.join(d, sub));
-  for (const f of ["package.json", "tsconfig.json", "bunfig.toml"]) if (fs.existsSync(path.join(ENGINE, f))) fs.copyFileSync(path.join(ENGINE, f), path.join(d, f));
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  return d;
-}
 // the migration mutant (no physics fallback) must also turn phys-check and physlive-check red in its tree: they test what it keeps
 const migrationProof = ([, , , , cases]: Mutant, d: string) => {
   if (!cases.includes("M1")) return null;
@@ -142,7 +134,12 @@ const migrationProof = ([, , , , cases]: Mutant, d: string) => {
     const out = x.stdout.toString() + x.stderr.toString(); return { s, code: x.exitCode, fails: (out.match(/^\s*FAIL\b/gm) ?? []).length }; });
   return { good: !reds.some((x) => x.code === 0 || x.fails === 0), note: reds.map((x) => `${x.s}: exit ${x.code}, ${x.fails} FAIL`).join(", ") };
 };
-if (argv.includes("--mutants")) await runMutants("grab-check", MUTANTS, { base: "shared", tree: () => mutantTree("gmut"), run: runSelf, also: migrationProof });
+if (argv.includes("--mutants")) await runMutants("grab-check", MUTANTS, {
+  base: "shared",
+  tree: () => mutantTree("gmut", { copy: ["shared", "server", "tools", "test", "defs", "package.json", "tsconfig.json", "bunfig.toml"] }),
+  run: selfRunner("test/protocol/grab-check.ts"),
+  also: migrationProof,
+});
 
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
@@ -433,7 +430,27 @@ const cases: Case[] = [
       const c = go("coin", [-0.2, 0.8, -0.15]); const a = go("k1", [0, 0.8, 0.1]); const b = go("k2", [0, 0.8, 0.1]);   // the coin first: the hook is free when it doesn't fit
       s.call("vic", "move", { to: [2.4, 0, 0.6] }, 1000); const d = go("k3", [3, 0.8, 0.1]);
       return { a: slotOf(s, "k1"), b: [show(b), comp(s, "k2", "parent") ?? null, b.notes?.find((n: any) => n.passedOver)?.why], c: [show(c), comp(s, "coin", "parent") ?? null], d: [show(d), comp(s, "k3", "parent") ?? null, d.notes?.find((n: any) => n.passedOver)?.why] }; },
-    good: (o) => o.a === "hook" && o.b[0] === "ok" && o.b[1] === null && /already sits/.test(o.b[2] ?? "") && o.c[0] === "ok" && o.c[1] === null && o.d[0] === "ok" && o.d[1] === null && /locked/.test(o.d[2] ?? "") },
+    good: (o) => o.a === "hook" && o.b[0] === "ok" && o.b[1] === null && /already sits/.test(o.b[2] ?? "") && o.c[0] === "ok" && o.c[1] === null && o.d[0] === "ok" && o.d[1] === null && o.d[2] === "that socket can't take it right now" },   // a lock: a basic holder's one line (roles-check IN18)
+  { id: "R6a", what: "put {id, to, socket?} aims at one socket, by the snap's own check and your reach (not its radius): the free fitting one nearest your hand goes in, or it's refused with the reason and stays in your hand", run(s) { cast(s);
+      withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"], radius: 0.1 } }, { place: { at: [0, 0] } });
+      s.call("olive", "create", { id: "rack-off", components: { parent: { to: "rack" }, transform: { pos: [0, 0.4, 0], scale: [1, 1, 1] }, socket: { name: "off", accepts: ["key"] }, disabled: true } });
+      withSockets(s, "olive", "bench", { west: { pos: [-3, 0.8, 0], accepts: ["key"] }, east: { pos: [0.8, 0.8, -1], accepts: ["key"] } }, { place: { at: [0, 2] } });
+      withSockets(s, "olive", "safe", { slot: { pos: [0, 0.8, 0], accepts: ["key"] } }, { components: { lock: true }, place: { at: [2, 0] } });
+      withSockets(s, "olive", "far", { slot: { pos: [0, 0.8, 0], accepts: ["key"] } }, { place: { at: [8, 0] } });
+      for (const [id, at, gr] of [["k1", [1, 0], {}], ["k2", [1.2, 0], {}], ["coin", [1.4, 0], { fits: ["coin"] }], ["k3", [0.4, 1], {}], ["boom", [1.2, 1], { release: "return" }], ["lazy", [0.8, 1.3], { returnAfter: 30 }]] as const)
+        s.call("olive", "create", { id, model: "book", components: { grabbable: { who: "basic", fits: ["key"], ...gr } }, place: { at } });
+      s.call("vic", "move", { to: [0.8, 0, 0.6] });
+      const go = (id: string, a: any) => { if (held(s, id)?.by !== "vic") { const gr = s.call("vic", "grab", { id }); if (!gr.ok) return ["grab " + gr.refused?.code + ": " + gr.refused?.reason]; } const r = s.call("vic", "put", { id, ...a }); return [r.ok ? slotOf(s, id) : r.refused?.code, held(s, id)?.by ?? null]; };
+      const o: any = { in: go("k1", { to: "rack", socket: "hook" }), near: go("k3", { to: "bench" }), full: go("k2", { to: "rack" }), fit: go("coin", { to: "rack", socket: "hook" }), none: go("k2", { to: "rack", socket: "nope" }), noneFix: s.call("vic", "put", { id: "k2", to: "rack", socket: "nope" })?.refused?.fix ?? null,
+        off: go("k2", { to: "rack", socket: "off" }), locked: go("k2", { to: "safe" }), reach: go("k2", { to: "far" }), both: go("k2", { to: "missing", pos: [99, 0, 0] }), alone: go("k2", { socket: "hook" }),
+      };
+      for (const [id, at] of [["coin", [0.2, 0.1]], ["k2", [1.4, 0.3]]] as const) { const r = s.call("vic", "put", { id, at }); if (!r.ok) o[`put ${id}`] = r.refused?.code; }   // two hands: set those down, and take k3 out of east
+      s.call("vic", "grab", { id: "k3" }); { const r = s.call("vic", "put", { id: "k3", at: [0.4, 1] }); if (!r.ok) o["put k3"] = r.refused?.code; }
+      const home = go("boom", { to: "bench", socket: "east" }), later = (() => { s.call("vic", "grab", { id: "lazy" }); const r = s.call("vic", "put", { id: "lazy", to: "bench", socket: "east" }); return [r.ok ? slotOf(s, "lazy") : r.refused?.code, r.notes?.find((n: any) => n.goesHome)?.goesHome ?? null]; })();   // returnAfter docks, saying when it goes home
+      // a switched-off socket isn't there for vic, who doesn't inspect (it answers as "nope" did, and isn't listed); made a builder, he is told it is switched off
+      s.call("olive", "set", { id: "@world", component: "roles:vic", value: { role: "builder" } });
+      return { ...o, home, later, offBuilder: go("k2", { to: "rack", socket: "off" }) }; },
+    good: (o) => JSON.stringify(o) === JSON.stringify({ in: ["hook", null], near: ["east", null], full: ["occupied", "vic"], fit: ["doesnt-fit", "vic"], none: ["not-found", "vic"], noneFix: "its sockets: hook", off: ["not-found", "vic"], locked: ["rights", "vic"], reach: ["out-of-reach", "vic"], both: ["shape", "vic"], alone: ["shape", "vic"], home: ["doesnt-apply", "vic"], later: ["east", 30], offBuilder: ["disabled", "vic"] }) },
   { id: "R7", what: "taken back out of its socket, it's an ordinary grab, and the put that follows deletes the parent", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"] } }, { place: { at: [0, 0] } });
       s.call("olive", "create", { id: "key", model: "book", components: { grabbable: { who: "basic", fits: ["key"] } }, place: { at: [1, 0] } });
@@ -636,8 +653,9 @@ const cases: Case[] = [
       const d = s.call("vic", "use", { id: "hose", args: { phase: "down" } }); const f1 = comp(s, "hose", "t/flow");
       const u = s.call("vic", "use", { id: "hose", args: { phase: "up" } }); const f2 = comp(s, "hose", "t/flow");
       const sact = s.entries().filter((e: any) => e.kind === "request" && e.verb === "script").at(-1);
-      return { r: show(r), d: d.script?.status, f1, u: u.script?.status, f2, ev: sact?.body?.event }; },
-    good: (o) => o.r === "ok" && o.d === "ran" && JSON.stringify(o.f1) === '{"on":true,"hand":"left","held":true}' && o.u === "ran" && o.f2?.on === false && o.ev?.phase === "up" && o.ev?.hand === "left" },
+      // (that the script ran is read from what it wrote: how it ran isn't in a basic visitor's reply, perceive.js REPLY)
+      return { r: show(r), d: show(d), f1, u: show(u), f2, ev: sact?.body?.event }; },
+    good: (o) => o.r === "ok" && o.d === "ok" && JSON.stringify(o.f1) === '{"on":true,"hand":"left","held":true}' && o.u === "ok" && o.f2?.on === false && o.ev?.phase === "up" && o.ev?.hand === "left" },
   { id: "U3", what: "grab and release are script events: a script whose scope covers the thing hears who took it (hand) and how it was let go (drop, snap with its socket); a script that doesn't cover it hears nothing", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["flag"], radius: 0.3 } }, { place: { at: [0, 0] } });
       s.call("olive", "create", { id: "flag", model: "book", components: { grabbable: { who: "basic", fits: ["flag"] } }, place: { at: [1, 0] } });
@@ -701,7 +719,7 @@ const cases: Case[] = [
       return { grab: show(grab), lock: show(lock), leave: show(left), holds: Object.keys(s.w().presence.holds), how: comp(s, "board", "t/how") ?? null,
         cause: lact ? s.entries()[lact.cause]?.verb ?? null : null, trigger: lact?.body?.trigger?.actor ?? null, by: lact?.body?.event?.by ?? null, ret }; },
     good: (o) => o.grab === "ok" && o.lock === "ok" && o.leave === "ok" && !o.holds.length && o.how === "left" && o.cause === "return-held" && o.trigger === "vic" && o.by === "vic"
-      && o.ret.length === 1 && o.ret[0].holder === "vic" && o.ret[0].why === "locked" },
+      && o.ret.length === 1 && o.ret[0].holder === "vic" && o.ret[0].why === "locked" },   // the true reason, though a basic holder is told a lock's one line (roles-check IN18)
   { id: "U3d", what: "bot a leave whose return-held append fails (disk) keeps the hold, so a retried leave still finds the thing and puts it back; the hold ends only once the return is logged", run(s) { cast(s, true);
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); const grab = s.call("vic", "grab", { id: "ball" });
@@ -720,7 +738,7 @@ const cases: Case[] = [
       const before = JSON.stringify(s.w().presence.holds?.ball?.pose?.pos ?? null);
       const t = s.call("vic", "throw", { id: "ball", v: [0, 2, 2], pos: [0.3, 1.2, 0.9] });
       return { g: show(g), lock: show(lock), t: code(t) ?? show(t), before, after: JSON.stringify(s.w().presence.holds?.ball?.pose?.pos ?? null) }; },
-    good: (o) => o.g === "ok" && o.lock === "ok" && o.t === "locked" && o.before !== "null" && o.after === o.before },
+    good: (o) => o.g === "ok" && o.lock === "ok" && o.t === "rights" && o.before !== "null" && o.after === o.before },   // a lock: a basic holder's one line (roles-check IN18)
   { id: "U7", what: "a return its plan refuses (here, its home parent now rides inside it: a loop) is told to the operator once per thing and release, not at every request", run(s) { cast(s);
       s.call("olive", "create", { id: "tbl", model: "crate", place: { at: [0, 0] } });
       s.call("olive", "create", { id: "ball", model: "ball", components: { grabbable: { who: "basic", returnAfter: 30 } }, place: { at: [1, 0] } });
@@ -768,14 +786,15 @@ const cases: Case[] = [
       s.call("vic", "grab", { id: "book2", hand: "left" }); s.call("olive", "set", { id: "book2", component: "lock", value: true });
       const plain = s.call("vic", "put", { id: "book2" });
       return { g: show(g), lock: show(lock), p: code(p) ?? show(p), home, held: s.w().presence.holds?.torch?.by ?? null, plain: code(plain) ?? show(plain) }; },
-    good: (o) => o.g === "ok" && o.lock === "ok" && o.p === "locked" && !o.home && o.held === "vic" && o.plain === "locked" },
+    good: (o) => o.g === "ok" && o.lock === "ok" && o.p === "rights" && !o.home && o.held === "vic" && o.plain === "rights" },   // a lock: a basic holder's one line (roles-check IN18)
   { id: "U10", what: "a grab or punt a lock stops says who may lift that lock (review of #260, protocol core I73): an owner's lock says owners only and names its locker, and a builder's names the Builder role and up (recut B2: strength = the setter's rank)", run(s) { cast(s, true);
       s.call("olive", "create", { id: "tome", model: "book", components: { grabbable: { who: "basic" }, physics: { kind: "dynamic" } }, place: { at: [0.3, 0] } });
       s.call("olive", "set", { id: "tome", component: "lock", value: true });
       s.call("bob", "move", { to: [0.3, 0, 0.6] }); const g = s.call("bob", "grab", { id: "tome" }), p = s.call("bob", "punt", { id: "tome", power: 2 });
       s.call("bob", "create", { id: "slate", model: "book", components: { grabbable: { who: "basic" } }, place: { at: [-0.3, 0] } });
       s.call("bob", "set", { id: "slate", component: "lock", value: true });
-      s.call("vic", "move", { to: [-0.3, 0, 0.6] }); const v = s.call("vic", "grab", { id: "slate" });
+      // a lock is inspection: bob (a builder) reads it; a basic reader is told one line (roles-check IN18)
+      s.call("bob", "move", { to: [-0.3, 0, 0.6] }); const v = s.call("bob", "grab", { id: "slate" });
       return { g: [code(g), g.refused?.fix], p: [code(p), p.refused?.fix], v: [code(v), v.refused?.fix] }; },
     good: (o) => o.g[0] === "locked" && /^owners only \(it was locked by .*olive.*\) can unlock it first/.test(o.g[1] ?? "") && !/builder/.test(o.g[1] ?? "")
       && o.p[0] === "locked" && /^owners only \(it was locked by .*olive.*\) can unlock it first/.test(o.p[1] ?? "")
@@ -858,9 +877,11 @@ const cases: Case[] = [
       s.call("olive", "create", { id: "lantern", model: "table-lamp", components: { grabbable: { who: "basic", use: { down: "light" }, release: "return", prompt: "Take the lantern" } }, place: { at: [0, 0] } });
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [2, 2] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); s.call("vic", "grab", { id: "lantern", hand: "left" });
-      const lk = s.call("vic", "look", {}).things ?? []; const ins = s.call("vic", "inspect", { id: "lantern" }); const help = s.call("vic", "help", { verb: "grab" });
-      return { lantern: lk.find((t: any) => t.id === "lantern")?.grab ?? null, ball: lk.find((t: any) => t.id === "ball")?.grab ?? null, heldIn: ins.heldIn, args: Object.keys(help.args ?? {}) }; },
-    good: (o) => /^Take the lantern \(anyone may pick it up;.*use while held: light;.*goes home when let go\)$/.test(o.lantern ?? "") && /^pick up .*anyone may pick it up/.test(o.ball ?? "") && o.heldIn === "left" && ["hand", "grip", "offset"].every((k) => o.args.includes(k)) },
+      const lk = s.call("vic", "look", {}).things ?? []; const seen = lk.find((t: any) => t.id === "lantern") ?? {}; const help = s.call("vic", "help", { verb: "grab" });
+      const ins = s.call("olive", "inspect", { id: "lantern" });   // inspect is a builder's read (perceive.js): the owner reads it
+      return { lantern: seen.grab ?? null, ball: lk.find((t: any) => t.id === "ball")?.grab ?? null, heldIn: seen.heldIn, iHeld: ins.heldIn, args: Object.keys(help.args ?? {}) }; },
+    good: (o) => /^Take the lantern \(anyone may pick it up;.*use while held: light;.*goes home when let go\)$/.test(o.lantern ?? "") && /^pick up .*anyone may pick it up/.test(o.ball ?? "") && o.heldIn === "left"
+      && o.iHeld === "left" && ["hand", "grip", "offset"].every((k) => o.args.includes(k)) },
   // ---------------- F: the independent review's findings (each red before its fix) ----------------
   { id: "F1", what: "a put's pos is checked (shape, reach) before snapping: a far or malformed pos never snaps into a socket across the world", run(s) { cast(s);
       withSockets(s, "olive", "rack", { hook: { pos: [0, 0.8, 0], accepts: ["key"], radius: 0.3 } }, { place: { at: [20, 20] } });

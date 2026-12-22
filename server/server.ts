@@ -1,25 +1,27 @@
 import { nameAtDoor } from "./display-names.ts";
-import { existsSync, appendFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { fileIncludes } from "./durable.ts";
 import { join } from "node:path";
 import { TRUST_NAMES } from "./config.ts";
 import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hello.js";
 import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
-import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, SNAP_TIMEOUT_MS, SNAP_SWEEP_GRACE_MS, SNAP_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
-import { type HnSession, agentTokens, accountOf } from "./auth.ts";
+import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
+import { type HnSession, agentTokens, accountOf, worldCaller } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
 import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, type Told, type Expel } from "./access.ts";
 import { isOperator, mintSetupToken } from "./operators.ts";
 import { setupLine } from "./setup.ts";
 import { resolveLibFile } from "./libfile.ts";
+import { bodyProfileForAvatarPath } from "./vrmheight.ts";
 import { standingYFromLyingRoot } from "../shared/presencewire.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
 import { isWorldSaved } from "./worldlog.ts";
+import { modelsOf } from "./sight.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
-import { collidedVisitorText } from "./collided.ts";
-import { warmIndex, collidedWorlds, lookup } from "./worldindex.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
+import { warmIndex, collidedWorlds, caseCollidedWorlds, lookup } from "./worldindex.ts";
 import { oldFormatRefused, provenWho } from "./upgrade.ts";
 import { detach } from "./detach.ts";
 import { releaseSocket } from "./sockcount.ts";
@@ -28,17 +30,19 @@ import { isNativeSession } from "./native-login.ts";
 import { custodyFileIn, directoryFileIn } from "./keyfiles.ts";
 import { requestHandler, actorOf as actorIdOf, gagged, guestSanctionByAddress, requestAs } from "./requestwire.ts";
 import { withoutOnceAnim } from "../shared/onceanim.js";
+import { FrameRecorder } from "./frames.ts";
 import { directoryFor, foldName, accountTag, nameTagKey } from "./directory.ts";
 import { route, avatarRoster } from "./routes.ts";
 import { joinBriefing } from "./briefing.ts";
 import { screenshots } from "./screenshots.ts";
 import { registerSystem, startTick } from "./tick.ts";
+import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./videosources.ts";
 import { MESSAGES } from "./messages.ts";
 import { LIMITS, envNumber, WORLD_NAME_RE } from "./limits.ts";
 import { defsFingerprint } from "./defs.ts";
 import { seatStore } from "./seats.ts";
 import { announceProfileUpdate } from "./seats.ts";
-import { PATCH_DIR } from "./config.ts";
+import { PATCH_DIR, ensureServerDirs } from "./config.ts";
 import { relayEnabled, bootIncarnation, currentIncarnation, voiceTransport } from "./transport.ts";
 import { installSfuTransportGuard } from "./sfuguard.ts";
 import { onVoiceServiceChange, markVoiceDegraded, voiceServiceState } from "./sfusupervisor.ts";
@@ -48,6 +52,7 @@ import { newBucket, admitMessage } from "./msgrate.ts";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
 import { mintSfuCredential, setSfuConsent, setSfuModeratorMute, revokeSfuLeg, sfuDiag,
   sfuAcceptAnswer, sfuAcceptIce, sfuNegotiate, sfuSetPosition, registerSfuSender, admitSfuLeg, liveLegState, sfuLegAdmitted, markSfuLegAdmitted } from "./sfuadapter.ts";
+ensureServerDirs();
 bootIncarnation(process.env.RELAY_STATE_DIR ?? OPT_DIR);
 
 installSfuTransportGuard((err, kind) => markVoiceDegraded(`${kind}: ${String(err).slice(0, 120)}`));
@@ -78,7 +83,7 @@ function settledPose(pose: unknown): Record<string, unknown> | null {
   if (still.clip === "ragdoll") {
     still.clip = "idle"; delete still.pose;
     const p = still.p as number[] | undefined;
-    if (Array.isArray(p) && p.length === 3)
+    if (Array.isArray(p) && p.length === 3 && still.bodyMode !== "fall")
       still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]];
   }
   delete still.floor;
@@ -111,20 +116,52 @@ function reapAuxLegs(w: World, primary: Client, closeReason: string) {
   }
 }
 
+type LeaveReason = "left" | "timed-out" | "replaced" | "kicked";
+
+/** ONE shared departure cleanup used by explicit `leave`, `join` travel, `installJoin` takeover, `close(ws)`, and `expel` (#58):
+ *  a goodbye and a crash run the exact same cleanup — only the `reason` label on the `leave` broadcast differs. */
+function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: string, {
+  keepMapped = false,
+  sameIdTakeover = false,
+}: { keepMapped?: boolean; sameIdTakeover?: boolean } = {}) {
+  const wasIn = w.clients.delete(c); w.sight.forget(c);
+  screenshots.retire(c);
+  void retireVideo(c).catch(() => {});
+  if (!keepMapped) unmap(c.ws);
+  if (!c.superseded) retireAuxLeg(w, c);
+  if (wasIn && !c.spectator) {
+    if (!sameIdTakeover) {
+      try {
+        if (c.lastPose && c.actorId && !c.anonymous) {
+          const tracked = c.rangeTrack?.at;
+          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
+        }
+      }
+      catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+      if (c.actorId && c.rangeTrack) w.saveDepartedRange(c.actorId, c.rangeTrack);
+      w.dirty.delete(c.id);
+      w.broadcast({ type: "leave", id: c.id, reason });
+      w.scripts.onPresence("leave", c.id, c.actorId);
+      w.speechGate.syncStates(Date.now());
+      if (!c.superseded && c.actorId) w.log?.departed(c.actorId);
+      reapAuxLegs(w, c, auxCloseReason);
+    } else {
+      retireRelayLeg(w, c.id);
+    }
+  }
+  c.stalled = false;
+  c.hostStalled = false;
+  c.hostStalledAt = undefined;
+  c.stallProbedAt = undefined;
+  c.rangeTrack = undefined;
+  c.world = null;
+}
+
 function expel(w: World, target: Client, why: string, until?: number | null, code = 4006) {
   try { target.ws.send(JSON.stringify({ type: "error", error: why, ...(until ? { until } : {}) })); } catch { }
-  const wasEmbodied = !target.spectator;
-  screenshots.retire(target);
-  retireAuxLeg(w, target);
-  if (wasEmbodied) reapAuxLegs(w, target, "primary removed by moderation");
-  if (wasEmbodied && target.lastPose && target.actorId && !target.anonymous) w.rememberPose(target.actorId, target.lastPose);
+  departClient(w, target, "kicked", "primary removed by moderation");
   target.superseded = true;
-  w.clients.delete(target);
-  unmap(target.ws);
-  target.world = null;
   target.ws.close?.(code, code === 4010 ? "access ended" : "removed by moderation");
-  if (wasEmbodied) { w.broadcast({ type: "leave", id: target.id }); w.scripts.onPresence("leave", target.id, target.actorId); }
-  if (wasEmbodied && target.actorId) w.log?.departed(target.actorId);
 }
 
 function describe(w: World): string {
@@ -174,12 +211,12 @@ try {
   for (const name of readdirSync(WORLDS_DIR)) {
     try {
       if (!WORLD_NAME_RE.test(name) || !isWorldSaved(name)) continue;
-      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:') && lookup(name).kind !== "collided") { getWorld(name); woken++; }   // the boot notice names it (§7)
+      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:') && lookup(name).kind === "saved") { getWorld(name); woken++; }   // the boot notice names it (§7 / case-collision)
     } catch (err) { console.error(`[boot] world ${name} peek failed`, err); }
   }
   if (woken) console.log(`[boot] ${woken} scripted world(s) woken — their scripts run with no one in the world`);
 } catch (err) { console.error("[boot] world sweep failed", err); }
-try { const notice = bootNotice(WORLDS_DIR, collidedWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
+try { const notice = bootNotice(WORLDS_DIR, collidedWorlds(), caseCollidedWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
 try { await warmIndex((n) => worlds.has(n)); } catch (err) { console.error("[boot] access index failed", err); }
 { const bad = backupsDirProblem(WORLDS_DIR); if (bad) console.log(`[boot] ${bad}. Upgrades of old-format worlds refuse until it is moved.`); }
 
@@ -188,16 +225,15 @@ const clients = new Map<unknown, Client>();
 function unmap(ws: unknown) { const c = clients.get(ws); if (c?.actorId && c.anonymous) directoryFor(WORLDS_DIR).release(c.actorId); clients.delete(ws); }
 screenshots.setClients(() => clients.values());
 screenshots.setAdmission((w, c) => entryFor(doorOfWorld(w), whoOf(c), "watch") === null);
-screenshots.setFrameTimeout(SNAP_TIMEOUT_MS);
-screenshots.setSweepGrace(SNAP_SWEEP_GRACE_MS);
-setInterval(() => { try { screenshots.sweep(); } catch (e) { console.error("[snap] sweep failed:", e); } }, SNAP_SWEEP_EVERY_MS);
+screenshots.setFrameTimeout(SCREENSHOT_TIMEOUT_MS);
+screenshots.setSweepGrace(SCREENSHOT_SWEEP_GRACE_MS);
+setInterval(() => { try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); } }, SCREENSHOT_SWEEP_EVERY_MS);
 let GEN = 0;
 const PAGE_SESSION_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const presenceSession = (c: Client) => (c.presenceSession ??= crypto.randomUUID());
 
-function sendGeomFollowup(w: World, c: Client) {
-  const libs = new Set<string>();
-  for (const e of Object.values(w.state.entities)) if (e.model) libs.add(e.model);
+function sendGeomFollowup(w: World, c: Client, state: Record<string, unknown>) {
+  const libs = modelsOf(state);   // only the models this connection's fold names (server/sight.ts)
   (async () => {
     const geom: Record<string, { bbox: unknown }> = {};
     for (const lib of libs) {
@@ -247,6 +283,9 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     c.avatar = !a ? DEFAULT_BODY
       : a.includes("/") ? a
       : (avatarRoster().find((r) => r.name === a)?.path ?? DEFAULT_BODY);
+    const prof = bodyProfileForAvatarPath(c.avatar);
+    c.contacts = prof.contacts;
+    c.bounds = prof.bounds;
   }
     {
       const rawSurface = msg.surface == null ? "world" : String(msg.surface);
@@ -258,20 +297,23 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
         return null;
       }
     }
-    c.spectator = Boolean(msg.spectate) || c.surface !== "world";
+    c.spectator = Boolean(msg.spectate) || Boolean(msg.renderer) || c.surface !== "world";
     // a status the participant DECLARES (PROTOCOL §6a): optional, presence only, relayed with arrive and the snapshot's
     // present list, never inferred from the credential, the client or anything else, never logged, never read by a gate.
     // Absent is undeclared: no word is assumed. One short lowercase word; anything else is no declaration.
     c.declares = declarationOf(msg.declares) ?? undefined;
     if (typeof msg.session === "string" && PAGE_SESSION_RE.test(msg.session)) c.presenceSession = msg.session;
-    c.renderer = Boolean(msg.renderer);
-    c.roam = c.renderer && Boolean(msg.roam);
-    c.trustedRenderer = c.renderer && Boolean(RENDERER_TOKEN) && String(msg.token ?? "") === RENDERER_TOKEN;
+    // #294: only a connection presenting RENDERER_TOKEN with renderer:true may serve screenshots or claim capture
+    // (fail closed when RENDERER_TOKEN is unset — never fall back to loopback or untrusted client donors).
+    const hasRendererCred = worldCaller({ token: String(msg.token ?? "") }, { allowRendererToken: true }).renderer;
+    c.trustedRenderer = Boolean(msg.renderer) && hasRendererCred;
+    c.renderer = c.trustedRenderer;
+    c.roam = c.trustedRenderer && Boolean(msg.roam);
     screenshots.configure(c, msg.capture);
-    if (c.renderer) c.spectator = true;
     {
       const at = agentTokens();
-      let account: string | null = auth && c.sub ? c.sub : null;
+      c.sub = auth ? auth.sub : undefined;
+      let account: string | null = auth ? auth.sub : null;
       let agentName: string | null = null;
       const proven = accountOf(String(msg.agentToken ?? ""));
       if (proven && "refused" in proven) {
@@ -304,6 +346,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
       const answer = (t: Told) => {
         if (t.kind === "interrupted") { ws.send(JSON.stringify({ type: "error", error: interruptedVisitorText(wname) })); c.ws.close?.(4005, "interrupted conversion"); }
         else if (t.kind === "collided") { ws.send(JSON.stringify({ type: "error", error: collidedVisitorText(wname, t.ids) })); c.ws.close?.(4005, "collided world"); }
+        else if (t.kind === "case-collided") { ws.send(JSON.stringify({ type: "error", error: caseCollidedOperatorText(wname, t.siblings) })); c.ws.close?.(4005, "case-collided world"); }
         else if (t.kind === "old") { ws.send(JSON.stringify({ type: "error", error: t.old.visitor, refused: oldFormatRefused(t.old.kind, t.old.visitor, t.operator, t.owner) })); c.ws.close?.(4005, "old-format world"); }
         else if (t.kind === "unavailable") unavailableHere();
         return null; };
@@ -397,26 +440,33 @@ function installJoin(c: Client, w: World) {
             && (other.surface ?? "world") === c.surface
             && !(other.spectator && (other.surface ?? "world") === "world")) {
           other.superseded = true;
-          screenshots.retire(other);
           retiredGen = other.gen;
-          w.clients.delete(other);
-          unmap(other.ws);
+          const sameId = (c.surface ?? "world") === "world" && !other.spectator && other.id === c.id;
+          if (sameId && other.rangeTrack) {
+            c.rangeTrack = {
+              ...other.rangeTrack,
+              at: [...other.rangeTrack.at],
+              relayed: other.rangeTrack.relayed ? [...other.rangeTrack.relayed] : null,
+              shown: other.rangeTrack.shown ? [...other.rangeTrack.shown] : null,
+            };
+          }
+          departClient(w, other, "replaced", "session takeover", { sameIdTakeover: sameId });
           other.ws.close?.(4002, "session takeover");
           console.log(`[world:${w.name}] ${c.id}/${c.surface} takeover — gen ${other.gen} retired`);
-          if ((c.surface ?? "world") === "world" && !other.spectator) retireRelayLeg(w, other.id);
-          if ((c.surface ?? "world") === "world" && !other.spectator && other.id !== c.id) {
-            w.dirty.delete(other.id);
-            { w.broadcast({ type: "leave", id: other.id }); w.scripts.onPresence("leave", other.id, other.actorId); }
-          }
         }
       }
     }
     c.gen = ++GEN;
     c.legGen = w.legGen();
+    c.lastHeardAt = Date.now();
+    c.stallProbedAt = undefined;
+    c.stalled = false;
+    c.hostStalled = false;
+  c.hostStalledAt = undefined;
     w.clients.add(c);
     screenshots.noteJoin(c);
     if (c.tokenVerified && !c.spectator) screenshots.prewarm(w);
-    if (c.roam) setTimeout(() => { try { screenshots.sweep(); } catch (e) { console.error("[snap] sweep failed:", e); } }, 1_000);
+    if (c.roam) setTimeout(() => { try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); } }, 1_000);
     if (c.surface && c.surface !== "world") {
       const transition = JSON.stringify({ type: "surface-transition",
         id: c.id, surface: c.surface, gen: c.gen, retired: retiredGen ?? null });
@@ -465,11 +515,21 @@ export function sanctionSweep(w: World) {
 registerSystem({ name: "sanctions", everyMs: 2000, fn: () => { for (const w of worlds.values()) { try { sanctionSweep(w); } catch (err) { console.error(`[world:${w.name}] sanction sweep`, err); }
   try { w.regateReaches(); } catch (err) { console.error(`[world:${w.name}] re-gating reaches`, err); } } } });
 
+/** The join's chat window. Speech is arrival-only, so `chatTotal` counts the says this reader can page back to: the master
+ *  log's for a reader with no floor (readChat), else only those since their arrival. `floored` says which, so the client
+ *  never promises scrollback the history read will refuse. */
+function chatWindowFor(w: World, c: Client) {
+  const floor = w.sayFloorFor(c);
+  return { recentChat: [], chatTotal: floor === null ? (w.state.chatTotal ?? 0) : w.log.readableSays(floor, c.actorId ?? null), floored: floor !== null };
+}
 function buildSnapshot(w: World, c: Client) {
+    const redactedSays = w.log?.redactedSaySeqs?.() ?? [];
     return {
       type: "snapshot",
       briefing: joinBriefing(),
       you: c.id,
+      ...(c.anonymous ? { guest: true } : {}),
+      ...(redactedSays.length ? { redactedSays } : {}),
       ...(c.account && !c.tokenVerified ? { renameAfter: (directoryFor(WORLDS_DIR).entry(c.actorId ?? "")?.renamedAt ?? 0) + RENAME_COOLDOWN_MS, renameCooldownDays: RENAME_COOLDOWN_MS / 86400000 } : {}),
       ...(c.renameRefused ? { renameRefused: c.renameRefused } : {}),
       ...(c.sub ? { yourSub: c.sub } : {}),
@@ -478,15 +538,16 @@ function buildSnapshot(w: World, c: Client) {
         .filter(x => x !== c && x.id === c.id && (x.surface ?? "world") !== "world")
         .map(x => ({ surface: x.surface, gen: x.gen })),
       recording: RECORD,
-      ...w.log.info(), ...w.log.clientSnapshot(actorIdOf(c)),
+      ...w.log.info(), ...w.sight.snapshotFor(c, w.log.clientSnapshot(actorIdOf(c))),
       ...versionLine(featureDecision(w.log.live?.entries ?? [], KNOWN_FEATURES).requires),
-      chat: { recentChat: [], chatTotal: w.isAdmin(c) ? (w.state.chatTotal ?? 0) : 0 },
+      chat: chatWindowFor(w, c),
       throughSeq: w.log.snapSeq,
       avatars: avatarRoster(),
       yourRights: rightsFor(w, c),
       restore: c.spectator || !c.actorId ? null : (w.poses[c.actorId] ?? null),
       present: [...w.clients].filter(o => o !== c && !o.spectator).map(o => ({
-        id: o.id, avatar: o.avatar, pose: settledPose(o.lastPose), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
+        id: o.id, avatar: o.avatar, pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}), session: presenceSession(o),
+        ...(isStalled(o) ? { stalled: true } : {}),
         ...(o.actorId ? { actorId: o.actorId } : {}),
         ...(w.log && o.anonymous ? { guest: true } : {}),
         surfaces: [...w.clients]
@@ -506,6 +567,20 @@ function holdRejoin(c: Client, ws: unknown, raw: string, deliver: (ws: any, raw:
     if (!r || clients.get(ws as never) !== c || c.superseded) return;
     try { deliver(ws, r, true); } catch (err) { console.error(`[ws] held re-join for ${c.id}`, err); }
   }, wait);
+}
+
+const isStalled = (c: Client) => !!(c.stalled || c.hostStalled);
+
+function noteClientHeard(c: Client, now: number) {
+  const wasStalled = isStalled(c);
+  c.lastHeardAt = now;
+  c.stallProbedAt = undefined;
+  if (c.stalled) {
+    c.stalled = false;
+    if (wasStalled && !isStalled(c) && c.world && !c.spectator && (c.surface ?? "world") === "world") {
+      c.world.broadcast({ type: "presence", id: c.id, stalled: false }, c);
+    }
+  }
 }
 
 const server = Bun.serve({
@@ -528,40 +603,35 @@ const server = Bun.serve({
     open(ws) {
       try {
         const c: Client = { id: `anon-${nextClientNum++}`, ws, world: null, avatar: "", lastPose: null, spectator: false,
-          msgs: newBucket(2 * MSG_RATE) };
-        const data = (ws as unknown as { data?: { session?: HnSession | null; addr?: string } }).data;
-        const sess = data?.session;
-        if (sess && sess.exp > Date.now()) { c.auth = sess; c.sub = sess.sub; }
+          msgs: newBucket(2 * MSG_RATE), lastHeardAt: Date.now() };
+        const data = (ws as unknown as { data?: { sid?: string | null; addr?: string } }).data;
+        c.sid = data?.sid ?? null;
         c.addr = data?.addr ?? null;
         clients.set(ws, c);
       } catch (err) {
         console.error(`[ws] open failed server-side:`, err);
       }
     },
-    close(ws) {
+    close(ws, code, message) {
       try { releaseSocket((ws as unknown as { data?: { sockKey?: string | null } }).data?.sockKey); } catch { }
       try {
         const c = clients.get(ws);
         if (!c) return;
-        screenshots.retire(c);
-        unmap(ws);
         if (c.heldRejoinTimer) { clearTimeout(c.heldRejoinTimer); c.heldRejoinTimer = undefined; }
         if (c.bcRing?.length) {
           console.log(`[bc] ${c.id} last breadcrumbs: ${c.bcRing.join(" | ")}`);
         }
         if (c.world) {
-          const wasIn = c.world.clients.delete(c);
-          if (!c.superseded) retireAuxLeg(c.world, c);
-          if (wasIn && !c.spectator) {
-            if (!c.superseded) {
-              try { if (c.actorId && !c.anonymous) c.world.rememberPose(c.actorId, c.lastPose); }
-              catch (err) { console.error(`[world:${c.world.name}] rememberPose for ${c.id} on close`, err); }
-            }
-            c.world.broadcast({ type: "leave", id: c.id }); c.world.scripts.onPresence("leave", c.id, c.actorId);
-            if (!c.superseded && c.actorId) c.world.log?.departed(c.actorId);
-            if (!c.superseded) reapAuxLegs(c.world, c, "primary session gone");
-          }
-          console.log(`[world:${c.world.name}] ${describe(c.world)} — ${c.id} ${c.spectator ? "stopped watching" : "left"}`);
+          const w = c.world;
+          // On Bun 1.4.4, both idle timeouts (frozen client) and TCP drops arrive as 1006 (RFC 6455 §7.4.1, never sent on
+          // the wire). The MCPL door closes with 4001 ("host lost") when an agent's host session drops without calling leave.
+          // Every clean WebSocket close (1000, 1001, 1005) is a deliberate departure ("left").
+          const reason: LeaveReason = (code === 1006 || code === 4001) ? "timed-out" : "left";
+          departClient(w, c, reason, "primary session gone");
+          console.log(`[world:${w.name}] ${describe(w)} — ${c.id} ${c.spectator ? "stopped watching" : reason}`);
+        } else {
+          screenshots.retire(c);
+          unmap(ws);
         }
       } catch (err) {
         console.error(`[ws] close failed server-side:`, err);
@@ -573,9 +643,22 @@ const server = Bun.serve({
       if (c.superseded) return;
       let msg: any;
       try { msg = JSON.parse(String(raw)); } catch { return; }
+      if (!msg || typeof msg !== "object" || Array.isArray(msg)) return;
 
       const now = Date.now();
-      const verdict = held ? "run" : admitMessage(c.msgs, now, MSG_RATE);
+      if (!held && msg.type !== "leave") noteClientHeard(c, now);
+      if (msg.type === "pong") return;
+      // host-stalled is sent only on state transitions by an MCPL door:
+      // - Clearing a stall (`stalled === false` while currently stalled) is ALWAYS exempt from MSG_RATE so a
+      //   recovering host bursting actions within 1 s of stalling can never stay stuck stalled.
+      // - Setting `stalled === true` is exempt at most once per second (`c.hostStalledAt`), which still bounds
+      //   abusive true/false toggling to at most one pair per second under an exhausted bucket.
+      const hostStallExempt = msg.type === "host-stalled"
+        && !!c.world && !c.spectator && (c.surface ?? "world") === "world"
+        && typeof msg.stalled === "boolean"
+        && msg.stalled !== !!c.hostStalled
+        && (msg.stalled === false || c.hostStalledAt == null || now - c.hostStalledAt >= 1000);
+      const verdict = held || hostStallExempt ? "run" : admitMessage(c.msgs, now, MSG_RATE);
       if (verdict !== "run") {
         if (msg?.type === "request" && verdict === "refuse") { try { ws.send(JSON.stringify({ type: "reply", id: msg.id ?? null, verb: String(msg.verb ?? "").slice(0, 32), ok: false,
           reply: { ok: false, refused: { code: "rate", reason: `more than ${MSG_RATE} messages a second from this connection: this request wasn't run`, fix: "slow down and send it again" } } })); } catch { } }
@@ -586,6 +669,34 @@ const server = Bun.serve({
       // loop turns one bad request into a crash loop for everyone. Refusals are messages, failures are logs.
       try {
       switch (msg.type) {
+        case "host-stalled": {
+          // Self-only upstream host liveness (#530): an MCPL door reports when its attached host stops answering
+          // transport WS pings, turning into the server's `presence { id, stalled }` without touching voluntary pose.presence.
+          if (!c.world || c.spectator || (c.surface ?? "world") !== "world") break;
+          if (typeof msg.stalled !== "boolean") break;
+          const prevHost = !!c.hostStalled;
+          const wasStalled = isStalled(c);
+          c.hostStalled = msg.stalled;
+          if (prevHost !== msg.stalled) c.hostStalledAt = now;
+          const nowStalled = isStalled(c);
+          if (wasStalled !== nowStalled) {
+            c.world.broadcast({ type: "presence", id: c.id, stalled: nowStalled }, c);
+          }
+          break;
+        }
+        case "leave": {
+          c.heldRejoin = undefined;
+          if (c.heldRejoinTimer) { clearTimeout(c.heldRejoinTimer); c.heldRejoinTimer = undefined; }
+          if (c.world) {
+            const w = c.world;
+            departClient(w, c, "left", "primary left", { keepMapped: true });
+            console.log(`[world:${w.name}] ${describe(w)} — ${c.id} ${c.spectator ? "stopped watching" : "left"}`);
+            try { ws.send(JSON.stringify({ type: "left", world: w.name })); } catch { }
+          } else {
+            try { ws.send(JSON.stringify({ type: "left", world: null })); } catch { }
+          }
+          break;
+        }
         case "join": {
           if (JOIN_RATE > 0 && admitMessage(c.joins ??= newBucket(JOIN_BURST), Date.now(), JOIN_RATE, JOIN_BURST) !== "run") {
             if (c.world && String(msg.world ?? "commons") === c.world.name) { holdRejoin(c, ws, String(raw), wsMessage); return; }
@@ -593,9 +704,15 @@ const server = Bun.serve({
             return;
           }
           c.heldRejoin = undefined;
-          const auth = c.auth && c.auth.exp > Date.now() ? c.auth : null;
-          const rendererKey = Boolean(RENDERER_TOKEN) && Boolean(msg.renderer) && String(msg.token ?? "") === RENDERER_TOKEN;
-          if (!auth && JOIN_TOKEN && String(msg.token ?? "") !== JOIN_TOKEN && !rendererKey) {
+          const auth = c.sid ? worldCaller({ sid: c.sid }, { allowSession: true }).session : null;
+          if (c.sid && !auth) {
+            ws.send(JSON.stringify({ type: "error", error: "your session ended — sign in again" }));
+            c.ws.close?.(4003, "session ended");
+            return;
+          }
+          const rendererKey = Boolean(msg.renderer) && worldCaller({ token: String(msg.token ?? "") }, { allowRendererToken: true }).renderer;
+          const joinKey = worldCaller({ token: String(msg.token ?? "") }, { allowJoinToken: true }).key;
+          if (!auth && JOIN_TOKEN && !joinKey && !rendererKey) {
             ws.send(JSON.stringify({ type: "error", error: "bad or missing join token" }));
             c.ws.close?.(4003, "bad token");
             return;
@@ -611,15 +728,7 @@ const server = Bun.serve({
           { const r = checkHello(msg.hello);
             if (r) { ws.send(JSON.stringify(r)); c.ws.close?.(4005, "update-required"); return; } }
           if (c.world) {
-            screenshots.retire(c);
-            c.world.clients.delete(c);
-            retireAuxLeg(c.world, c);
-            if (!c.spectator) {
-              c.world.broadcast({ type: "leave", id: c.id }); c.world.scripts.onPresence("leave", c.id, c.actorId);
-              if (c.actorId) c.world.log?.departed(c.actorId);
-              reapAuxLegs(c.world, c, "primary traveled");
-            }
-            c.world = null;
+            departClient(c.world, c, "left", "primary traveled", { keepMapped: true });
           }
           const w = admitJoin(c, ws, msg, auth);
           if (!w) return;
@@ -646,11 +755,16 @@ const server = Bun.serve({
           // that doesn't ask gets the messages it always did, so a client that
           // takes the first message after a join as the snapshot still works.
           if (msg.clock === true) ws.send(JSON.stringify({ type: "clock", t: authorityNow(w) }));
-          ws.send(JSON.stringify(buildSnapshot(w, c)));
+          const snap = buildSnapshot(w, c);
+          c.sentSeq = snap.seq;
+          c.speechStateKey = undefined;
+          ws.send(JSON.stringify(snap));
           if (w.log) ws.send(JSON.stringify({ type: "mod-state", muted: mutedIn(w.log.sanctions()) }));
-          sendGeomFollowup(w, c);
+          ws.send(JSON.stringify(videoStateFrame()));   // the screens' sources now, not at the next 5 s poll
+          sendGeomFollowup(w, c, snap.state);
           if (!c.spectator) w.broadcast({ type: "arrive", id: c.id, avatar: c.avatar, ...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c), ...(c.actorId ? { actorId: c.actorId } : {}), ...(w.log && c.anonymous ? { guest: true } : {}) }, c);
           if (w.log) sanctionSweep(w);
+          if (!c.spectator) w.speechGate.syncStates(Date.now());
           if (!c.spectator) w.scripts.onPresence("enter", c.id, c.actorId);
           console.log(`[world:${w.name}] ${describe(w)}${c.spectator ? ` — ${c.id} watching` : ` — ${c.id} joined`}`);
           break;
@@ -775,28 +889,60 @@ registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
   for (const w of worlds.values()) {
     try {
     if (w.dirty.size === 0) continue;
+    // Commit relayed tracked+shown positions and re-gate standing reaches BEFORE serializing this frame,
+    // so drawn hands and range/consent gating agree on the exact frame peers receive (zero 1-frame leak).
+    w.commitRelayedPoses(w.dirty.keys());
+    for (const c of w.clients) { if ((c.lastPose as any)?.reach) { w.regateReaches(); break; } }
     // t is the AUTHORITY's clock (spec/PHYSICS.md §5.1: max(last entry ts, wall)), never raw wall time: a log can run
     // ahead of the wall clock (physseeds SV1)
-    const data = JSON.stringify({ type: "frame", seq: w.frameSeq++, t: authorityNow(w), poses: Object.fromEntries(w.dirty) });
+    const head = { type: "frame", seq: w.frameSeq++, t: authorityNow(w) }, poses = Object.fromEntries(w.dirty);
+    const data = JSON.stringify({ ...head, poses });
     w.dirty.clear();
-    if (RECORD) {
-      if (!w.recPath) {
-        w.recPath = join(WORLDS_DIR, w.name, `frames-${Date.now()}.jsonl`);
-        console.log(`[world:${w.name}] ⏺ recording stage frames → ${w.recPath}`);
-      }
-      const roster = JSON.stringify([...w.clients].filter((c) => !c.spectator).map((c) => ({ id: c.id, avatar: c.avatar })));
-      if (roster !== w.lastRoster) { w.lastRoster = roster; appendFileSync(w.recPath, `{"type":"roster","t":${Date.now()},"roster":${roster}}\n`); }
-      appendFileSync(w.recPath, data + "\n");
-    }
+    // a pose that names a thing a connection without inspect can't perceive (a seat, a held thing pressed use on, a
+    // route) goes to it as server/sight.ts posesSeen: one copy for all of them. posesSeen returns the poses themselves
+    // when it strips nothing; only a frame it stripped reads each connection's inspect (live: a demotion counts at once)
+    const seenPoses = w.sight.posesSeen(poses);
+    const seen = seenPoses === poses ? data : JSON.stringify({ ...head, poses: seenPoses });
     for (const c of w.clients) {
       if ((c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED) continue;
-      c.ws.send(data);
+      c.ws.send(seen !== data && !w.sight.inspects(c) ? seen : data);
+    }
+    // the broadcast first: recording is a side effect and its append never throws (server/frames.ts)
+    if (RECORD) {
+      w.rec ??= new FrameRecorder(join(WORLDS_DIR, w.name), w.name);
+      w.rec.append(JSON.stringify([...w.clients].filter((c) => !c.spectator).map((c) => ({ id: c.id, avatar: c.avatar }))), data);
     }
     } catch (err) { console.error(`[world:${w.name}] frame tick`, err); }
   }
 } });
 
+if (PRESENCE_STALL_MS > 0) {
+  const probeAt = Math.max(1, Math.floor(PRESENCE_STALL_MS / 2));
+  const waitAfterProbe = Math.max(1, PRESENCE_STALL_MS - probeAt);
+  const everyMs = Math.max(50, Math.min(1000, Math.floor(PRESENCE_STALL_MS / 4)));
+  registerSystem({ name: "presence-liveness", everyMs, fn: () => {
+    const now = Date.now();
+    for (const w of worlds.values()) {
+      try {
+        for (const c of w.clients) {
+          if (c.spectator || c.superseded || (c.surface ?? "world") !== "world") continue;
+          const silent = now - (c.lastHeardAt ?? now);
+          if (!c.stalled && c.stallProbedAt == null && silent >= probeAt) {
+            c.stallProbedAt = now;
+            try { c.ws.send(JSON.stringify({ type: "ping" })); } catch { }
+          } else if (!c.stalled && c.stallProbedAt != null && silent >= PRESENCE_STALL_MS && now - c.stallProbedAt >= waitAfterProbe) {
+            const wasStalled = isStalled(c);
+            c.stalled = true;
+            if (!wasStalled) w.broadcast({ type: "presence", id: c.id, stalled: true }, c);
+          }
+        }
+      } catch (err) { console.error(`[world:${w.name}] presence-liveness`, err); }
+    }
+  } });
+}
+
 startTick(FRAME_MS);
+startVideo(() => worlds.values());
 
 let shuttingDown = false;
 // Windows has no SIGTERM: Ctrl+C, Ctrl+Break (SIGBREAK) and closing the console (SIGHUP) run this; taskkill /F can't be caught
@@ -808,7 +954,10 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
     for (const w of worlds.values()) {
       // ws close handlers never run on exit: everyone connected sleeps where they stand, as on a normal leave
       for (const c of w.clients) {
-        if (!c.spectator && !c.superseded && c.lastPose && c.actorId && !c.anonymous) w.rememberPose(c.actorId, c.lastPose);
+        if (!c.spectator && !c.superseded && c.lastPose && c.actorId && !c.anonymous) {
+          const tracked = c.rangeTrack?.at;
+          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
+        }
       }
       w.log.checkpointSim();
       w.log.saveStateCache();

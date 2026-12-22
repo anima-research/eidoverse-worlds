@@ -21,7 +21,7 @@ let credAsks = 0;
 const consents = [], relayed = [];
 mock.module(M('net.js'), () => ({
   net, sendRelayCredRequest: () => { credAsks++; }, sendVoiceConsent: (on) => { consents.push(on); }, sendJoined: (m) => { relayed.push(m.type); },
-  sendTyping: () => {}, requestHistory: () => {},
+  sendTyping: () => {}, sendEarmuffs: () => {}, requestHistory: () => {},
 }));
 mock.module(M('ui/chat.js'), () => ({ logChat: () => {} }));
 mock.module(M('audio/audiounlock.js'), () => ({ playWhenAllowed: () => {} }));

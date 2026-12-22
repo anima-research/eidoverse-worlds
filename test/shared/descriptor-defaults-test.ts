@@ -9,6 +9,9 @@ import { RECORDS, LIGHT_DEFAULTS } from "../../shared/components.js";
 import { inspectSchema, fieldAt, addOps, editOps } from "../../shared/editschema.js";
 import { DEFAULTS as GRAB_DEFAULTS } from "../../shared/grab.js";
 import { scratchWorld } from "../harness/scratchworld.ts";
+import { admitVideoSources } from "../../shared/video.js";
+// a video names a source the operator admitted (the door refuses any other): this process admits the one the seeds name
+admitVideoSources(["solstice"]);
 
 let pass = 0, fail = 0, unwritten = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -23,7 +26,7 @@ const GROUP: Record<string, string> = { "look-at": "look-at" };
 const entOf = (d: any): any => {
   const bag = materializedOf(Object.keys(DESCRIPTORS).find((c) => DESCRIPTORS[c] === d)!);
   if (!bag || typeof bag !== "object" || !d.fields.some((f: any) => f.path != null)) return null;
-  const value = d.key === "sound" || d.key === "picture" ? { src: "store/x", ...bag } : d.key === "story" ? { title: "t", text: "x", ...bag } : d.key === "text" ? { text: "hi", ...bag } : d.key === "look-at" ? { target: "@viewer", ...bag } : d.key === "particles" ? { effect: "fire", ...bag } : bag;
+  const value = d.key === "sound" || d.key === "picture" ? { src: "store/x", ...bag } : d.key === "story" ? { title: "t", text: "x", ...bag } : d.key === "text" ? { text: "hi", ...bag } : d.key === "look-at" ? { target: "@viewer", ...bag } : d.key === "particles" ? { effect: "fire", ...bag } : d.key === "video" ? { source: "solstice", ...bag } : bag;
   const zoned = d.key === "zone" ? { shape: "box", size: [6, 3, 6], ...value } : value;   // a zone names its shape; a GI volume needs its box zone beside it
   return { model: "store/x.glb", pos: [0, 0, 0], yaw: 0, ...(d.key === "gi-volume" ? { zone: { shape: "box", size: [6, 3, 6] } } : {}), [d.key]: zoned };
 };
@@ -103,12 +106,15 @@ console.log("\nthe Inspector offers only what the door takes; every axis takes t
       row(`the Inspector offers ${g.group}.${f.k} ${j(o.v)}, and the door takes it`, `${g.group}.${f.k} ${j(o.v)}`, sent, j(r.refused ?? r));
     }
   }
-  for (const k of ["pendulum", "spin", "oscillate"].flatMap((t) => ["x", "y", "z"].map((l) => `${t} motion.axis ${j(l)}`))) check(`the Inspector's ${k} was offered and sent`, byType.has(k));
-  // a stored axis no letter the door takes names shows as its vector (and is sent above, so the door takes it back)
-  for (const k of ['motion.axis "[0.6,0,0.8]"', 'openable.axis "[0.6,0,0.8]"', 'openable.axis "[-1,0,0]"', 'look-at.forward "[-1,0,0]"', 'look-at.up "[0,-1,0]"']) check(`a stored axis shows as itself: ${k} offered`, offered.has(k));
-  // every axis row offers x, y and z, never a signed letter (R 10-11; each sent above is taken)
-  for (const k of ['motion.type "path"', 'look-at.forward "[0.6,0,0.8]"', ...["motion.axis", "look-at.forward", "look-at.up", "openable.axis"].flatMap((a) => ["x", "y", "z"].map((l) => `${a} ${j(l)}`))]) check(`the Inspector's ${k} was offered and sent`, offered.has(k));
-  for (const k of ["motion.axis", "look-at.forward", "look-at.up", "openable.axis"].flatMap((a) => ["-x", "-y", "-z"].map((l) => `${a} ${j(l)}`))) check(`the Inspector doesn't offer ${k} (a negative turn is a negative angle)`, !offered.has(k));
+  // Rule 7 guard: every expected axis (per motion type, stored custom/negative vector, and x/y/z) and spin→path was offered above
+  const wantByType = ["pendulum", "spin", "oscillate"].flatMap((t) => ["x", "y", "z"].map((l) => `${t} motion.axis ${j(l)}`));
+  const wantOffered = ['motion.type "path"', 'motion.axis "[0.6,0,0.8]"', 'openable.axis "[0.6,0,0.8]"', 'openable.axis "[-1,0,0]"',
+    'look-at.forward "[0.6,0,0.8]"', 'look-at.forward "[-1,0,0]"', 'look-at.up "[0,-1,0]"',
+    ...["motion.axis", "look-at.forward", "look-at.up", "openable.axis"].flatMap((a) => ["x", "y", "z"].map((l) => `${a} ${j(l)}`))];
+  const missing = [...wantByType.filter((k) => !byType.has(k)), ...wantOffered.filter((k) => !offered.has(k))];
+  check("every expected axis / stored-vector / motion.type option was offered and sent above", offeredRows > 0 && missing.length === 0, missing.join(", "));
+  const signed = ["motion.axis", "look-at.forward", "look-at.up", "openable.axis"].flatMap((a) => ["-x", "-y", "-z"].map((l) => `${a} ${j(l)}`)).filter((k) => offered.has(k));
+  check("the Inspector doesn't offer signed axis letters (-x/-y/-z; a negative turn is a negative angle)", signed.length === 0, signed.join(", "));
   { const la = seed({ model: "store/x.glb", pos: [0, 0, 0], yaw: 0, "look-at": { target: "@viewer", forward: [0.6, 0, 0.8] } });
     const plan: any = editOps(D.rec(la), la, { "look-at.forward": "[0.6,0,0.8]" }); const v = plan.ops.flat(9).find((o: any) => o?.args?.component === "look-at")?.args?.value;
     check("a custom forward's current-value option is sent as its vector", same(v?.forward, [0.6, 0, 0.8]), j(v)); }
