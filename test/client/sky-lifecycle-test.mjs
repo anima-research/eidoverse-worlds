@@ -109,7 +109,7 @@ const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l
 const CON = { shown: false, shows: 0 };
 mock.module(lib('sky/construct.js'), () => ({ showConstructSky(on) { CON.shown = !!on; if (on) CON.shows++; }, hideConstructForWater() {}, constructSkyShown: () => CON.shown }));   // the sky of a world with none (sky.js clearSky)
 mock.module(lib('sky/sky_baked.js'), () => ({
-  paintEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
+  paintEnvironment() {}, paintSkyEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
   BAKE_INTERCEPT,   // the product's symbol (Symbol.for), so the bake lock really installs sky.js's interceptor
   bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
   bandCuts: () => BANDS.cuts, bandedBakeRender: async (...a) => { BANDS.calls.push(a[4]); return BANDS.cuts.length - 1; }, bakeGeneration: () => SB.gen,

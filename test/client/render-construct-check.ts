@@ -3,7 +3,7 @@
 // Chromium (WebGL 2 off Windows, as render-real; split from it 12-08 to keep each under its budget):
 //   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth); far off it fades as the ground does
 //   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
-//   EN  the construct's environment: its gradient with no sky, black under a sky that writes none; the sky's share at 0 takes its diffuse, not its reflections
+//   EN  the construct's environment: its gradient with no sky, the sky's own under a basic one; the sky's share at 0 takes its diffuse, not its reflections
 //   PG  a world made before the tiled ground (no stored tone curve) stands on the plain one under its sky
 //   WA  the construct under water: its stars hidden, its ground wearing the water's fog
 //   SU  a directional light is the sun: a turning thing turns it, and deleting it hands back the sun it found (no sky)
@@ -139,16 +139,34 @@ try {
 
   // ---- EN: the construct's environment. With no sky, ambient light and reflections come from a dim gradient painted into
   // the one environment texture (core.js REST.env); read back the way a material reads it: looking up, level, and down.
-  // And it leaves with the construct: a sky that never writes the environment (the basic sky here) starts from black, as
-  // it does on a fresh join, not from what the world looked like before ----
+  // And it leaves with the construct: the basic sky paints itself in its place ----
   const near3 = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 0.012 + 0.2 * b[i]);
   check("EN1 With no sky the environment is the construct's gradient: overhead, horizon and underfoot each read as core.js REST.env says.",
     Array.isArray(after.envNow) && near3(after.envNow[0], after.want.top) && near3(after.envNow[1], after.want.horizon) && near3(after.envNow[2], after.want.bottom), JSON.stringify({ read: after.envNow, want: after.want }));
   const basic = await js(`return await (await import('/lib/net.js')).sendRequest('sky', { hours: 12, rate: 0, clouds: 'clear', system: 'skymesh' });`);
   await until("The basic sky is drawn.", async () => (await rest()).impl === "skymesh", { ms: 60000 }).catch(() => null);
   const underBasic = await rest();
-  check("EN2 A sky that does not write the environment, drawn after the construct, has a black environment: the construct's gradient is not left behind.",
-    basic?.ok && underBasic.impl === "skymesh" && Array.isArray(underBasic.envNow) && underBasic.envNow.every((c: number[]) => Math.max(...c) <= 0.004), JSON.stringify({ impl: underBasic.impl, read: underBasic.envNow }));
+  // the sky is what metal reflects under it: its zenith bluer than its horizon, neither over 1, and the ground's return below
+  { const [up, level, down] = underBasic.envNow ?? [];
+    check("EN2 The basic sky is painted into the environment in the construct's place: blue overhead, brighter at the horizon, no channel over 1, dim underfoot.",
+      basic?.ok && underBasic.impl === "skymesh" && !!up && up[2] > up[0] * 1.2 && lum(level) > lum(up) && Math.max(...level) <= 1.01 && Math.max(...level) > 0.5 && lum(down) > 0.02 && lum(down) < 0.5 * lum(level), JSON.stringify({ impl: underBasic.impl, read: underBasic.envNow })); }
+  // ---- EN4: that image is only reflected. A mirror ball shows the sky; a rough box, on its shaded side and on top, is what it
+  // is with a black environment, to a level: the hemisphere is this sky's light on it, and a world lit so keeps its look ----
+  const en4 = (name: string, black: boolean) => js(`const { THREE, scene, renderer, camera } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), B = await import('/lib/sky/sky_baked.js'), g = globalThis;
+    const S = c.myState.pos.clone().add(new THREE.Vector3(-8, 0, -8)); S.y = 0;
+    if (!g.__en4) { const M = (p) => new THREE.MeshStandardNodeMaterial(p), box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), M({ color: 0x808080, roughness: 0.8 })), ball = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 24), M({ color: 0xffffff, roughness: 0.05, metalness: 1 }));
+      box.position.set(S.x, 0.5, S.z); ball.position.set(S.x + 1.6, 0.5, S.z); scene.add(box, ball); g.__en4 = [box, ball]; }
+    if (${black}) B.paintEnvironment([0, 0, 0], [0, 0, 0], [0, 0, 0]);
+    for (let i = 0; i < 30; i++) await new Promise((r) => requestAnimationFrame(r));
+    let url = null, error = null; try { url = captureFrom(new THREE.Vector3(S.x, 1.6, S.z + 4), new THREE.Vector3(S.x + 0.8, 0.5, S.z)); } catch (e) { error = e.message; }
+    const W = renderer.domElement.width, H = renderer.domElement.height, pr = (x, y, z) => { const p = new THREE.Vector3(x, y, z).project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
+    const at = { side: pr(S.x, 0.5, S.z + 0.5), top: pr(S.x, 1, S.z + 0.1), ball: pr(S.x + 1.6, 0.8, S.z + 0.4) };
+    if (${black}) { scene.remove(...g.__en4); delete g.__en4; } return { url, error, at, gone: !!globalThis.__gpuLost?.fired };`)
+    .then((r: any) => { const img = r.url ? shot(r.url, name) : null, c = (k: string) => (img ? patch(img, r.at[k][0], r.at[k][1]) : [NaN, NaN, NaN]); return { error: r.error, gone: r.gone, side: c("side"), top: c("top"), ball: c("ball") }; });
+  const lit4 = await en4("en4-sky", false), black4 = await en4("en4-black", true);
+  { const off = (k: "side" | "top") => Math.max(...lit4[k].map((v, i) => Math.abs(v - black4[k][i]))), s4: Seen = { windows: WINDOWS, gpuGone: lit4.gone || black4.gone, fallback: fb, ref: lit4.top };
+    row("EN4", "Under the basic sky a mirror ball shows the sky (black without its image), and a rough box is lit the same with it as without it, within a level.",
+      pixelVerdict(lum(lit4.ball) > lum(black4.ball) + 60 && lum(lit4.top) > 40 && off("side") <= 1 && off("top") <= 1, s4), unseen(s4), JSON.stringify({ lit4, black4 })); }
   // ---- PG: under that sky, the same world with its founding's tone curve gone is a world made before the tiled ground, and
   // stands on the plain one: a 2 m grid instead of metre tiles. Seen from straight above, between the lines of both ----
   const floorNow = (name: string) => js(`const { THREE, plainGroundShown } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');

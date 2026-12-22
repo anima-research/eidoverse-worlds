@@ -63,7 +63,7 @@ const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.ad
 const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
 mock.module(lib('sky/construct.js'), () => ({ showConstructSky() {}, hideConstructForWater() {}, constructSkyShown: () => false }));   // the sky of a world with none (sky.js clearSky)
 mock.module(lib('sky/sky_baked.js'), () => ({
-  paintEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
+  paintEnvironment() {}, paintSkyEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
   BAKE_INTERCEPT,   // the product's symbol (Symbol.for), as sky-lifecycle-test
   bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
   bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,

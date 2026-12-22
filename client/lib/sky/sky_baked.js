@@ -117,6 +117,39 @@ export function paintEnvironment(top, horizon, bottom) {
   scene.environment = envRT.texture;
 }
 
+// The basic skies' reflections (sky.js reflectSky): the sky as it is drawn, painted into the same texture. `color` is the
+// sky's own colour node, read by world direction: the mesh is a sphere of directions, laid flat on the target by its vertex
+// stage, so a sky's shader is used as it stands and nothing is written twice. `first` runs the sky's own vertex node, where
+// three's SkyMesh works out its sun. Under the horizon is `below`, a linear [r, g, b]. The brightest channel is held to 1, its
+// hue kept: SkyMesh's dome is 9 to 20 at noon, many times the light it casts, and a rough metal under that is a lamp.
+const skyPaints = new Map();
+export function paintSkyEnvironment(name, color, { first = null, below }) {
+  ensureEnvRig();
+  let p = skyPaints.get(name);
+  if (p && p.color !== color) { p.m.geometry.dispose(); p.m.material.dispose(); p = null; }   // a sky mesh made anew has nodes of its own
+  if (!p) {
+    const geo = new THREE.PlaneGeometry(2, 2, 32, 32), at = geo.attributes.position, uv = geo.attributes.uv, map = new Float32Array(at.count * 2);
+    // the inverse of three's equirectUV (u = atan2(z, x) / 2π + 0.5, v = asin(y) / π + 0.5), drawn at clip y = 1 − 2v (ensureEnvRig)
+    for (let i = 0; i < at.count; i++) { const u = uv.getX(i), v = uv.getY(i), a = (u - 0.5) * 2 * Math.PI, e = (v - 0.5) * Math.PI;
+      map[2 * i] = 2 * u - 1; map[2 * i + 1] = 1 - 2 * v; at.setXYZ(i, Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)); }
+    geo.setAttribute('mapAt', new THREE.BufferAttribute(map, 2));
+    const uBelow = TSL.uniform(new THREE.Vector3());
+    const mat = new THREE.NodeMaterial(); mat.name = `${name} env`; mat.toneMapped = mat.fog = mat.depthTest = mat.depthWrite = false; mat.side = THREE.DoubleSide;
+    mat.vertexNode = TSL.Fn(() => { if (first) first.toVar(); return TSL.vec4(TSL.attribute('mapAt', 'vec2'), 0, 1); })();
+    const c = color.rgb.toVar(), top = TSL.max(c.r, TSL.max(c.g, c.b));
+    mat.colorNode = TSL.vec4(TSL.mix(uBelow, c.div(TSL.max(top, 1)), TSL.smoothstep(-0.02, 0.02, TSL.positionWorld.normalize().y)), 1);
+    const m = new THREE.Mesh(geo, mat); m.frustumCulled = false;
+    p = { m, color, sc: new THREE.Scene().add(m), uBelow, cam: new THREE.PerspectiveCamera() }; skyPaints.set(name, p);
+  }
+  p.uBelow.value.set(...below);
+  const xr = renderer.xr, was = xr?.enabled, prev = renderer.getRenderTarget();
+  if (xr?.isPresenting) xr.enabled = false;   // while presenting, three would draw this from the eyes (render.js renderAside)
+  try { renderer.setRenderTarget(envRT); renderer.render(p.sc, p.cam); }
+  finally { renderer.setRenderTarget(prev ?? null); if (xr?.isPresenting) xr.enabled = was; }
+  envRT.texture.needsPMREMUpdate = true;
+  scene.environment = envRT.texture;
+}
+
 /** What the environment holds, read the way a material reads it: [overhead, horizon, underfoot], each a linear [r, g, b],
  *  sampled from the texture at the equirectangular v of looking up, level and down (not rows read off the target, whose
  *  order differs by backend). For tests: a paint that is missing, or upside down, shows here. */

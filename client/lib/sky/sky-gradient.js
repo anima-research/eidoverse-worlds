@@ -1,7 +1,7 @@
 // Engine's built-in OMI_environment_sky gradient sky dome (no -extras modules required).
 // Renders { top, horizon, bottom? } (linear [r, g, b] in 0..1; absent bottom defaults to horizon)
 // on the far plane via sky-far.js so world geometry always draws cleanly in front of it.
-import { THREE, scene, camera } from '../core.js';
+import { THREE, TSL, scene, camera } from '../core.js';
 import { normalizeGradient } from '../../../shared/zone.js';
 import { atFarPlane } from './sky-far.js';
 
@@ -32,6 +32,16 @@ function paint(g) {
     }
   }
   col.needsUpdate = true;
+}
+
+let uTop = null, uHorizon = null, node = null;
+/** The gradient over the horizon as one colour node by world direction (paint's curve), for the reflections (sky.js). */
+export function gradientColor(g) {
+  if (!TSL?.uniform) return null;   // a test's core
+  if (!node) { uTop = TSL.uniform(new THREE.Vector3()); uHorizon = TSL.uniform(new THREE.Vector3());
+    node = TSL.vec4(TSL.mix(uHorizon, uTop, TSL.sqrt(TSL.max(TSL.positionWorld.normalize().y, 0))), 1); }
+  uTop.value.set(...g.top); uHorizon.value.set(...g.horizon);
+  return node;
 }
 
 /** The active built-in gradient dome, when shown (for hideSkyForWater). */

@@ -12,14 +12,14 @@ import { markPhase } from '../boot.js';
 import { bandCuts, bandedBakeRender, bakeGeneration } from './sky_baked.js';
 import { bakedDomeObject } from './sky_baked.js';
 import { BAKE_INTERCEPT, attachBakedDome, detachBakedDome, updateBakedDome, bakedActive, requestBake, holdLiveDomes, releaseLiveDomes, liveDomesHeld, takeHeldDomes,
-  envTexture, adoptEnvironment, paintEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
+  envTexture, adoptEnvironment, paintEnvironment, paintSkyEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
 import { beginWork } from '../render/loadwork.js';
 import { setTonemap } from '../render/tonemap.js';
 import { setGlow, setAutoExposure, setSsao, setSsil, settleExposure } from '../render/post.js';
 import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
 import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
 import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, interimSkyShown } from './sky_interim.js';
-import { validGradient, showGradientSky, updateGradientSky, hideGradientSky, gradientSkyObject } from './sky-gradient.js';
+import { validGradient, showGradientSky, updateGradientSky, hideGradientSky, gradientSkyObject, gradientColor } from './sky-gradient.js';
 import { busy as loadingBusy } from '../render/framebudget.js';
 import { showConstructSky, hideConstructForWater } from './construct.js';
 import { bootDone } from '../boot.js';
@@ -50,14 +50,24 @@ scene.add(worldAmbient);
 // EnvironmentNode a lit material builds from the scene's environment scales its irradiance by the share; a material's
 // own envMap, and every reflection, are left alone. Absent from a node-less three (the tests' 'three').
 const SKY_SHARE = THREE.EnvironmentNode && TSL?.uniform ? TSL.uniform(1).setGroup(TSL.renderGroup) : { value: 1 };   // renderGroup: read every frame
+// 1 under a basic sky (SkyMesh, the gradient): its image is what metal and glossy things reflect, and nothing else. Its light
+// on everything is the hemisphere's already, so the image's diffuse would count it twice; and the faint sheen three gives a
+// matte surface is left out too, so a world lit by these skies keeps the brightness it had when they reflected nothing.
+// Godot (ambient_light_source, reflected_light_source) and Unity (Environment Lighting, Environment Reflections) keep
+// the two apart in the same way.
+const SKY_MIRROR = THREE.EnvironmentNode && TSL?.uniform ? TSL.uniform(0).setGroup(TSL.renderGroup) : { value: 0 };
+const GLOSS = [0.25, 0.6];   // the roughness a surface that is no metal stops reflecting a basic sky over
 if (THREE.EnvironmentNode && THREE.MeshStandardNodeMaterial) {
   class SkyShareEnvironmentNode extends THREE.EnvironmentNode {
     setup(builder) {
       // iblIrradiance stays whole (three's multiscatter reflections read it too); the diffuse loses (1 - share) of it through
       // `irradiance`, which three's indirectDiffuse weighs with the same Lambert × (1 - dielectric scattering)
       const ctx = builder.context, all = ctx.iblIrradiance;
+      const seen = ctx.radiance; ctx.radiance = TSL.vec3().toVar('skyRad');
       ctx.iblIrradiance = TSL.vec3().toVar('skyIbl'); super.setup(builder);
-      all.addAssign(ctx.iblIrradiance); ctx.irradiance.addAssign(ctx.iblIrradiance.mul(SKY_SHARE.sub(1))); ctx.iblIrradiance = all;
+      const keep = TSL.mix(1, TSL.max(TSL.metalness, TSL.float(1).sub(TSL.smoothstep(GLOSS[0], GLOSS[1], TSL.roughness))), SKY_MIRROR).toVar();
+      seen.addAssign(ctx.radiance.mul(keep)); ctx.radiance = seen;
+      all.addAssign(ctx.iblIrradiance.mul(keep)); ctx.irradiance.addAssign(ctx.iblIrradiance.mul(SKY_SHARE.sub(keep))); ctx.iblIrradiance = all;
     }
   }
   const standardEnv = THREE.MeshStandardNodeMaterial.prototype.setupEnvironment;
@@ -75,7 +85,7 @@ let clock = null;
 let envLogged = {}, envPreview = null;
 const env = () => envPreview ?? envLogged;
 const skyShare = () => env().ambientLightSkyContribution ?? 1;
-const skyOwn = { hemi: REST.hemi[2], exposure: 1, engine: null, hemiSet: null };   // engine: the detailed sky's raw hemi; hemiSet: what this file last wrote
+const skyOwn = { hemi: REST.hemi[2], exposure: 1, engine: null, hemiSet: null, mirror: false };   // mirror: a basic sky, whose image is only reflected; engine: the detailed sky's raw hemi; hemiSet: what this file last wrote
 /** The detailed sky's own hemisphere: the engine's raw value (taken when there is none yet, or when hemi differs from what we
  *  last wrote: a frame the engine skips keeps the last, so nothing compounds) × the sky's ambient slider. */
 function takeEngineHemi(ambient = 1) {
@@ -96,7 +106,7 @@ function applyWorldEnvironment() {
   // Godot's ambient: mix(colour × energy, the sky's ambient, share): the share scales the sky's hemisphere here and its
   // image light's diffuse (SKY_SHARE); the rest is this light, the same at every hour. × π: three's indirect diffuse is
   // irradiance × albedo/π, Godot's ambient × albedo
-  hemi.intensity = skyOwn.hemiSet = skyOwn.hemi * share; SKY_SHARE.value = share;
+  hemi.intensity = skyOwn.hemiSet = skyOwn.hemi * share; SKY_SHARE.value = skyOwn.mirror ? 0 : share; SKY_MIRROR.value = skyOwn.mirror ? 1 : 0;
   worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
   worldAmbient.intensity = Math.PI * (e.ambientLightEnergy ?? 1) * (1 - share);
 }
@@ -327,7 +337,7 @@ export async function applySky(args = {}, ts) {
   await render();
 }
 
-let constructEnv = false;
+let painted = null;   // what is painted in the environment now, when it is not the detailed sky's bake
 const BLACK = Object.freeze([0, 0, 0]);
 /** No sky at all (the construct: a world with no sky of its own, on the default ground). Whatever sky was drawn is
  *  taken down and the scene stands at rest, as it does before a first sky: core.js REST. Queued behind any sky being
@@ -340,7 +350,7 @@ export function clearSky() {
     skyApi = null; currentWorld = null; impl = null; interimFor = null; hideInterimSky(); markSkyUp();
     disposeSkyMesh(); clearGradientSky();
     fillLight.intensity = 0; setDayness(null); dayness = 1;
-    restScene(); skyOwn.hemi = REST.hemi[2]; skyOwn.exposure = 1; skyOwn.engine = null; applyWorldEnvironment(); constructEnv = true; paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); showConstructSky(true); resolveSkyWarm();
+    restScene(); skyOwn.hemi = REST.hemi[2]; skyOwn.exposure = 1; skyOwn.engine = null; skyOwn.mirror = false; applyWorldEnvironment(); painted = 'construct'; paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); showConstructSky(true); resolveSkyWarm();
     bus.emit('sky-state');
   };
   renderChain = renderChain.then(clear, clear);
@@ -412,10 +422,6 @@ async function renderOnce() {
   const a = clock?.args;
   if (!a) return;
   showConstructSky(false);   // a sky is about to be drawn: the construct's own is not seen under it
-  // …and its environment goes with it. Not every sky writes the environment (the live tier, the basic sky, the gradient
-  // fallback, a bake that fails): under those the construct's gradient would stay, and the light would depend on what
-  // the world looked like before. Black is what such a sky starts from on a fresh join.
-  if (constructEnv) { constructEnv = false; paintEnvironment(BLACK, BLACK, BLACK); }
   const grad = validGradient(a.gradient);
   if (grad) {
     if (skyApi || skyOwned.length) { teardownSky(); skyApi = null; currentWorld = null; }
@@ -632,6 +638,9 @@ async function finishSky(api) {
 function keepRefusedRung(api) {
   if (refusedRung !== 'gradient' || skyApi !== api) return;
   interimFor = null;
+  // no bake is coming, so the gradient that stands in for this sky is what its metal reflects, dimmed underfoot as it is drawn (sky_interim.js)
+  const top = skyInner?.uniforms?.zenith?.value?.toArray?.(), horizon = skyInner?.uniforms?.horizon?.value?.toArray?.();
+  if (top && horizon) reflectSky('gradient', 'refused', gradientColor({ top, horizon }), { below: horizon.map((v) => v * 0.55) });
   markSkyUp();
   announceBusy();
   tee('[sky] the real sky is up (the plain gradient: the cloudless shader was over the shader budget)');
@@ -788,6 +797,10 @@ async function buildSky(a, world, wantAudio) {
     try { skyApi?.dispose?.(); } catch { /* the engine has none; teardownSky is the real teardown */ }
     teardownSky({ rebuilding: true });
     skyApi = null;
+    // This sky writes the environment when its first bake lands, and not at all if none does. What the last sky or the
+    // construct painted would stand until then, and light this one as well: black is what it starts from on a fresh join.
+    if (painted) { painted = null; paintEnvironment(BLACK, BLACK, BLACK); }
+    skyOwn.mirror = false;
     const ownership = snapshotSceneOwnership();
     const envKnobs = (globalThis.__ewEnv ??= {});
     envKnobs.TIER = skyQuality() === 'high' ? undefined : 'balanced';
@@ -1125,9 +1138,21 @@ function renderGradientSky(a, grad) {
   scene.background = null;
 
   applyTuning(a, day, warmth, sunPos, false, { keepExposure: true, fogRgb: grad.horizon });
+  reflectSky('gradient', JSON.stringify(grad), gradientColor(grad), { below: grad.bottom });
   resolveSkyWarm();
   if (prevImpl !== impl) bus.emit('sky-ready', { impl, world: null });
 }
+
+/** Paint a basic sky into the environment, once per look (`key`: a day clock draws the sky every second, and each paint is a
+ *  new blur chain for the reflections). */
+function reflectSky(name, key, color, opts) {
+  if (!skyOwn.mirror) { skyOwn.mirror = true; applyWorldEnvironment(); }
+  const look = `${name} ${key} ${opts.below.map((v) => v.toFixed(2))}`;
+  if (painted === look) return;
+  paintSkyEnvironment(name, color, opts); painted = look;
+}
+/** What level ground sends back up under the lights now, for the lower half of a reflection: their light on it × a middle grey. */
+const groundBack = () => { const up = sun.position.y / sun.position.length(), s = sun.intensity * Math.max(0, up); return ['r', 'g', 'b'].map((k) => (sun.color[k] * s + hemi.color[k] * hemi.intensity) * 0.18 / Math.PI); };
 
 async function renderSkyMesh(a) {
   const hours = nowHours();
@@ -1165,6 +1190,9 @@ async function renderSkyMesh(a) {
   scene.background = null;
 
   applyTuning(a, day, warmth, sunPos);
+  const disc = skyMesh.showSunDisc; disc.value = 0;   // three's own advice for an environment map: the sun light has its highlight already
+  try { reflectSky('SkyMesh', `${elev.toFixed(0)},${theta}`, skyMesh.material.colorNode, { first: skyMesh.material.vertexNode, below: groundBack() }); }
+  finally { disc.value = 1; }
   resolveSkyWarm();
   if (prevImpl !== impl) bus.emit('sky-ready', { impl, world: null });
 }

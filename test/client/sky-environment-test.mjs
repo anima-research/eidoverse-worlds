@@ -104,7 +104,7 @@ mock.module(lib('sky/sky_baked.js'), () => ({
   },
   detachBakedDome() { SB.baked = null; putBack(SB.parked); SB.parked = null; putBack(SB.held); SB.held = null; },
   updateBakedDome() {}, bakedActive: () => !!SB.baked, requestBake() {}, envTexture: () => null, adoptEnvironment() {},
-  whenBakeReady: async () => {}, bakedRefreshing: () => false, paintEnvironment() {},
+  whenBakeReady: async () => {}, bakedRefreshing: () => false, paintEnvironment() {}, paintSkyEnvironment() {},
 }));
 
 // ---- the Skye module: makeSky + makeSkySystem, two domes, a controllable bake -----------------------------------
