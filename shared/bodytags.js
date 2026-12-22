@@ -349,6 +349,11 @@ export function bodyTagsFromGltf(gltf) {
   if (!tags.gaze && tags.head) { tags.gaze = tags.head; if (tagIndices.head != null) tagIndices.gaze = tagIndices.head; }
   if (!tags.seat && tags.pelvis) { tags.seat = tags.pelvis; if (tagIndices.pelvis != null) tagIndices.seat = tagIndices.pelvis; }
 
+  const hasExplicitTags = Object.keys(embeddedSingular).length > 0
+    || Object.keys(embeddedFeet).length > 0
+    || Object.keys(embeddedChains).length > 0
+    || Object.keys(embeddedClips).length > 0;
+
   return {
     ok: true,
     tags,
@@ -360,6 +365,7 @@ export function bodyTagsFromGltf(gltf) {
     availableClips,
     warnings,
     fromVrm,
+    hasExplicitTags,
     nodeNames,
     nodeIndexByName,
   };
@@ -369,4 +375,11 @@ export function bodyTagsFromGltf(gltf) {
 export function advertisedReachNames(bodyTags) {
   if (!bodyTags?.chains || typeof bodyTags.chains !== 'object') return [];
   return Object.keys(bodyTags.chains);
+}
+
+/** Estimated standing height in metres from mesh bounds for explicitly tagged non-humanoid bodies (`!fromVrm && hasExplicitTags`), or null. */
+export function taggedBodyMeshHeight(bodyTags, meshBox) {
+  if (!bodyTags?.ok || !bodyTags.hasExplicitTags || bodyTags.fromVrm || !meshBox) return null;
+  const span = meshBox.max[1] - Math.min(0, meshBox.min[1]);
+  return Number.isFinite(span) && span > 0.05 && span <= 10 ? Math.round(span * 100) / 100 : null;
 }

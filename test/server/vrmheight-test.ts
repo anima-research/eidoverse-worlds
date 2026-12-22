@@ -66,7 +66,7 @@ const put = (name: string, bytes: Uint8Array | string, at = 1_700_000_000_000) =
 
 // ---- 1. the file's stature ---------------------------------------------------
 console.log("the file's stature (server/vrmheight.ts)");
-const { vrmHeightFor, avatarProfileFor } = await import("../../server/vrmheight.ts");
+const { vrmHeightFor, taggedMeshHeightFor, avatarProfileFor } = await import("../../server/vrmheight.ts");
 // stature for a target height: the head joint sits 1.37 m up, times the armature's scale
 const sized = (m: number) => body(V1, { scale: (m - 0.13) / 1.37 });
 const notGlb = body(V1);
@@ -78,6 +78,20 @@ const cases: [string, Uint8Array][] = [
   ["my body", body(null)],
   ["holey1", body({ VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: { ...V1.VRMC_vrm.humanoid.humanBones, leftEye: null } } } })],
   ["holey0", body({ VRM: { humanoid: { humanBones: [V0.VRM.humanoid.humanBones[0], null, V0.VRM.humanoid.humanBones[1]] } } })],
+  ["tagged_cloud", glb({
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: "Cloud", mesh: 0, extras: { eidoverse: { tags: ["root", "head"] } } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ componentType: 5126, count: 3, type: "VEC3", min: [-0.4, 0, -0.4], max: [0.4, 2.2, 0.4] }],
+  })],
+  ["tagged_cloud_posted", glb({
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: "Cloud", mesh: 0, extras: { eidoverse: { tags: ["root", "head"] } } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ componentType: 5126, count: 3, type: "VEC3", min: [-0.4, 0, -0.4], max: [0.4, 2.2, 0.4] }],
+  })],
 ];
 for (const [name, bytes] of cases) put(name, bytes);
 const files = Object.fromEntries(cases.map(([n]) => [n, join(vdir, `${n}.vrm`)]));
@@ -370,7 +384,7 @@ mkdirSync(join(root, "defs", "avatars"), { recursive: true });
 writeFileSync(join(root, "defs", "avatars", "declared.json"), JSON.stringify({ height: 1.8 }));
 mkdirSync(join(root, "opt", "thumbs"), { recursive: true });
 // what wearers' browsers posted (POST /thumb): the portrait's framing height
-writeFileSync(join(root, "opt", "thumbs", "meta.json"), JSON.stringify({ worn: { h: 2.21 }, headless: { h: 1.62 }, giant: { h: 4 }, my_body: { h: 1.7 } }));
+writeFileSync(join(root, "opt", "thumbs", "meta.json"), JSON.stringify({ worn: { h: 2.21 }, headless: { h: 1.62 }, giant: { h: 4 }, my_body: { h: 1.7 }, tagged_cloud_posted: { h: 1.45 } }));
 const { avatarRoster } = await import("../../server/routes.ts");
 const height = (name: string) => avatarRoster().find((a) => a.name === name)?.height;
 check("a body nobody has worn has its file's stature", near(height("plain"), 1.5), height("plain"));
@@ -380,6 +394,12 @@ check("a posted height stands in for a file with no humanoid head", height("head
 check("…and for a head out of range", height("giant") === 4, height("giant"));
 check("a posted height is found under the name's safe form (my body → my_body)", height("my body") === 1.7, height("my body"));
 check("with none of them, no height", height("nothing") === null, height("nothing"));
+check("a tagged non-humanoid body falls back to its mesh estimate when no height was posted, and a posted height beats the mesh estimate",
+  vrmHeightFor(files.tagged_cloud, "1") === null
+    && near(taggedMeshHeightFor(files.tagged_cloud, "1"), 2.2)
+    && near(height("tagged_cloud"), 2.2)
+    && near(height("tagged_cloud_posted"), 1.45),
+  { vrm: vrmHeightFor(files.tagged_cloud, "1"), mesh: taggedMeshHeightFor(files.tagged_cloud, "1"), cloud: height("tagged_cloud"), posted: height("tagged_cloud_posted") });
 put("plain", body(V1, { headY: 0.6 }), 1_700_000_500_000);   // a re-export
 check("a re-export's stature shows at once", near(height("plain"), 1.63), height("plain"));
 {

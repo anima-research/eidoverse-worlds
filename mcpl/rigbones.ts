@@ -1,6 +1,6 @@
 import { glbJson, humanBones, stature, GLB_MAX_JSON } from "./rig.ts";
 import { contactsFromGltf, gltfMeshBox, type ContactPoint } from "../shared/contact.js";
-import { bodyTagsFromGltf } from "../shared/bodytags.js";
+import { bodyTagsFromGltf, taggedBodyMeshHeight } from "../shared/bodytags.js";
 import { nameFromAvatarPath } from "../shared/seatcore.js";
 import { setOwn } from "../shared/humanoid.js";
 import { WORLD_READ_MS } from "./agent-result.ts";
@@ -47,14 +47,7 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     if (!g || typeof g !== "object") return NOTHING;
     const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
     const bodyTags = or(() => bodyTagsFromGltf(g));
-    let height = or(() => stature(g));
-    if (height == null) {
-      const box = or(() => gltfMeshBox(g));
-      if (box) {
-        const span = box.max[1] - Math.min(0, box.min[1]);
-        if (Number.isFinite(span) && span > 0.05 && span <= 10) height = Math.round(span * 100) / 100;
-      }
-    }
+    const height = or(() => stature(g)) ?? taggedBodyMeshHeight(bodyTags, or(() => gltfMeshBox(g)));
     return { rig: or(() => rigFromGltf(g)), height, gltf: g, contacts: or(() => contactsFromGltf(g)), bodyTags };
   });
   const settled: Promise<Reading> = read.catch((e) => {

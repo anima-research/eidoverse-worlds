@@ -2,11 +2,11 @@ import * as THREE from "three";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { glbJson, rigMath, GLB_MAX_JSON } from "../shared/rig.js";
 import { CONTACT_POINTS, FAIL_CLOSED_BODY_BOUNDS, bodyProfileFromGltf, type BodyBounds, type ContactPoint } from "../shared/contact.js";
-import { bodyTagsFromGltf, advertisedReachNames } from "../shared/bodytags.js";
+import { bodyTagsFromGltf, advertisedReachNames, taggedBodyMeshHeight } from "../shared/bodytags.js";
 import { resolveLibFile } from "./libfile.ts";
 
 const { stature, contactAnchorCtxForGltf } = rigMath(THREE);
-type VrmInfo = { v: string; h: number | null; contacts: Record<string, ContactPoint>; bounds: BodyBounds | null; reachLimbs: Set<string> };
+type VrmInfo = { v: string; h: number | null; meshHeight: number | null; contacts: Record<string, ContactPoint>; bounds: BodyBounds | null; reachLimbs: Set<string> };
 const memo = new Map<string, VrmInfo>();
 
 function headerAndJson(file: string): Uint8Array {
@@ -27,6 +27,7 @@ function infoFor(file: string, v: string): VrmInfo {
   const hit = memo.get(file);
   if (hit?.v === v) return hit;
   let h: number | null = null;
+  let meshHeight: number | null = null;
   let contacts: Record<string, ContactPoint> = Object.create(null);
   let bounds: BodyBounds | null = FAIL_CLOSED_BODY_BOUNDS;
   let reachLimbs: Set<string> = new Set();
@@ -36,18 +37,16 @@ function infoFor(file: string, v: string): VrmInfo {
     try { h = stature(g); } catch { h = null; }
     try { const prof = bodyProfileFromGltf(g, contactAnchorCtxForGltf(g)); contacts = prof.contacts; bounds = prof.bounds; }
     catch { /* fail closed with empty contacts + FAIL_CLOSED_BODY_BOUNDS */ }
+    let bt: ReturnType<typeof bodyTagsFromGltf> | null = null;
     try {
-      const bt = bodyTagsFromGltf(g);
+      bt = bodyTagsFromGltf(g);
       if (bt.ok) reachLimbs = new Set(advertisedReachNames(bt));
     } catch { reachLimbs = new Set(); }
-    if (h == null && bounds?.meshBox) {
-      const span = bounds.meshBox.max[1] - Math.min(0, bounds.meshBox.min[1]);
-      if (Number.isFinite(span) && span > 0.05 && span <= 10) h = Math.round(span * 100) / 100;
-    }
+    meshHeight = taggedBodyMeshHeight(bt, bounds?.meshBox);
   } catch (e) {
     transient = typeof (e as { code?: unknown }).code === "string";
   }
-  const entry: VrmInfo = { v, h, contacts, bounds, reachLimbs };
+  const entry: VrmInfo = { v, h, meshHeight, contacts, bounds, reachLimbs };
   if (!transient) memo.set(file, entry);
   return entry;
 }
@@ -55,6 +54,11 @@ function infoFor(file: string, v: string): VrmInfo {
 /** The file's stature in metres, or null (no humanoid head, not a GLB, or unreadable just now). `v`: the roster's version stamp, so a re-export is read again. */
 export function vrmHeightFor(file: string, v: string): number | null {
   return infoFor(file, v).h;
+}
+
+/** Mesh-bounds standing height estimate for an explicitly tagged non-humanoid body (last fallback after defs, humanoid stature, and posted height), or null. */
+export function taggedMeshHeightFor(file: string, v: string): number | null {
+  return infoFor(file, v).meshHeight;
 }
 
 /** Authoritative body profile (contacts + local coordinate extent) read from a body asset file, cached by `(file, v)`. */

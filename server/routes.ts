@@ -34,7 +34,7 @@ const nativeLogin = createNativeLogin({
 import { resolveLibFile, libraryFile, libraryRel } from "./libfile.ts";
 import { summarizeGlb, geomCached } from "./geometry.ts";
 import { windowLimiter } from "./ratewindow.ts";
-import { vrmHeightFor } from "./vrmheight.ts";
+import { vrmHeightFor, taggedMeshHeightFor } from "./vrmheight.ts";
 import { checkFile, checkScale, CheckRefused } from "./buildcheck-queue.ts";
 import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
 import { inspects, perceivedState } from "../shared/protocol/perceive.js";
@@ -137,7 +137,7 @@ export function avatarRoster(): { name: string; path: string; height: number | n
   return [...seen].map(([name, { url, file, v }]) => {
     const safe = name.replace(/[^a-zA-Z0-9_-]/g, "_");
     return { name, path: url,
-      height: defs[name]?.height ?? vrmHeightFor(file, v) ?? hmeta[safe]?.h ?? null,
+      height: defs[name]?.height ?? vrmHeightFor(file, v) ?? hmeta[safe]?.h ?? taggedMeshHeightFor(file, v) ?? null,
       perf: ((p) => p && p.v === v ? p : null)(hmeta[safe]?.perf),
       seat: seatStore.judge(name, file) };
   });
