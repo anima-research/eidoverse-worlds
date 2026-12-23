@@ -29,7 +29,7 @@ const CASES = { main: { dial: '4', url: '' }, starve: { dial: '4', url: '' }, de
 
 if (CASE) {
   const C = CASES[CASE];
-  if (C.url) globalThis.happyDOM?.setURL?.(`http://localhost/${C.url}`);
+  globalThis.happyDOM?.setURL?.(`http://localhost/${C.url || '?'}&texunits=32`);   // 32: a card that holds dial 4's four lamps
   plugin({ name: 'core-stub', setup(build) {
     stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
