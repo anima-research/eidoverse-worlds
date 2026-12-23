@@ -14,11 +14,16 @@ const dir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf
 const world = await ownedWorld({ worlds: ['outline'], env: { SKIP_OPT_SWEEP: '1' } });
 const { browser, close } = await launchBrowser();
 try {
-  const ctx = await browser.newContext({ viewport: { width: 640, height: 480 } }), pg = await ctx.newPage(), errors = [];
+  // A macOS runner sometimes gives a page that draws nothing at all (every picture blank, no error: PR #586, twice). The first two
+  // pictures are taken before the outline is loaded into the frame: blank there is the machine, and a fresh page may try again; blank
+  // only later is the outline's doing, and stays red.
+  let r, ctx, errors;
+  for (let attempt = 1; ; attempt++) {
+  ctx = await browser.newContext({ viewport: { width: 640, height: 480 } }); errors = []; const pg = await ctx.newPage();
   pg.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); }); pg.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
   await pg.goto(`${world.origin}/?world=outline&name=eyes&key=${world.key}&lite=0&webgl=1`);
   await until('the page is live', () => pg.evaluate(() => import('/lib/net.js').then((m) => m.net.status === 'live')), { ms: 90000 });
-  const r = await pg.evaluate(async () => {
+  r = await pg.evaluate(async () => {
     const { THREE, scene, camera, renderer } = await import('/lib/core.js'), { captureFrame } = await import('/lib/render/capture.js');
     const { syncSelectOutline, clearSelectOutline, selectOutlineDebug } = await import('/lib/edit/select-outline.js');
     const Y = 400, things = new Map(), put = (id, w, h, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.2), new THREE.MeshBasicMaterial({ color: 0x804020 })); m.position.set(0, Y, z); m.frustumCulled = false; scene.add(m); things.set(id, m); return m; };
@@ -27,6 +32,8 @@ try {
     // one synchronous step per picture: nothing else in the page gets to move the camera or the selection before the readback
     const take = (name, ids) => { camera.position.set(0, Y, 0); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld(true);
       syncSelectOutline(ids, things); captureFrame(); shots[name] = captureFrame(); };
+    const plain = (name) => { camera.position.set(0, Y, 0); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld(true); captureFrame(); shots[name] = captureFrame(); };
+    plain('bare'); wall.visible = true; plain('bareWall'); wall.visible = false;
     take('none', []); take('chip', ['chip']); const shown = selectOutlineDebug().shown; take('plate', ['plate']); take('both', ['plate', 'chip']);
     wall.visible = true; take('wall', []); take('behind', ['plate']); wall.visible = false;
     scene.overrideMaterial = new THREE.MeshBasicMaterial({ color: 0x888888 }); take('flat', []); take('flatChip', ['chip']); scene.overrideMaterial = null;
@@ -37,12 +44,17 @@ try {
       for (let y = 0; y < p.height; y++) for (let x = 0; x < p.width; x++) { const k = (y * p.width + x) * 4;
         if (Math.abs(p.data[k] - q.data[k]) + Math.abs(p.data[k + 1] - q.data[k + 1]) + Math.abs(p.data[k + 2] - q.data[k + 2]) > 40) { n++; if (Math.abs(x - p.width / 2) < 10 && Math.abs(y - p.height / 2) < 10) mid++; } }
       return { n, mid }; };
-    return { shots, backend: renderer.backend?.isWebGLBackend === true, shown, boxes: await diff('none', 'wall'), chip: await diff('none', 'chip'), front: await diff('plate', 'both'), behind: await diff('wall', 'behind'), flat: await diff('flat', 'flatChip') };
+    return { shots, backend: renderer.backend?.isWebGLBackend === true, shown, bare: await diff('bare', 'bareWall'), page: { lost: renderer.getContext?.()?.isContextLost?.() ?? null, gpuLost: !!globalThis.__gpuLost?.fired, size: [renderer.domElement.width, renderer.domElement.height], calls: renderer.info.render.calls }, boxes: await diff('none', 'wall'), chip: await diff('none', 'chip'), front: await diff('plate', 'both'), behind: await diff('wall', 'behind'), flat: await diff('flat', 'flatChip') };
   });
+  if (r.bare.n > 10000 || attempt === 3) break;
+  const { shots: _, ...why } = r; console.log(`select-outline-probe: page ${attempt} drew nothing before the outline was used, trying a fresh one — ${JSON.stringify({ ...why, errors: errors.slice(0, 5) })}`);
+  await ctx.close();
+  }
   const { shots, ...px } = r;
   if (dir) { mkdirSync(dir, { recursive: true }); for (const [k, v] of Object.entries(shots)) writeFileSync(`${dir}/${k}.png`, Buffer.from(v.split(',')[1], 'base64')); }
   const say = JSON.stringify({ ...px, errors: errors.slice(0, 5) });
   check('(precondition) the page draws on WebGL 2', px.backend, say);
+  check('(precondition) the page draws at all, before the outline is used', px.bare.n > 10000, say);
   check('(precondition) the boxes are in the picture', px.boxes.n > 10000, say);   // a blank page would read as "no line"
   check('a selected thing has a line around it, and nothing drawn over its middle', px.chip.n > 100 && px.chip.mid === 0, say);
   check('a second selected thing in front of the first has its own line, not one shape with it', px.front.n > 100, say);
