@@ -230,6 +230,27 @@ export function sendDrive(id, pos, q) {
 const PAGE_SESSION = (globalThis.__ewPageSession ??= globalThis.crypto?.randomUUID?.()
   ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 
+/** Detect whether this browser renderer is backed by a hardware GPU (false for SwiftShader / llvmpipe software renderers). */
+let cachedHardwareGpu = null;
+function detectHardwareGpu() {
+  if (cachedHardwareGpu !== null) return cachedHardwareGpu;
+  let gl = null;
+  try {
+    const c = document.createElement?.('canvas');
+    gl = c?.getContext?.('webgl2') || c?.getContext?.('webgl') || null;
+    if (!gl) { cachedHardwareGpu = false; return false; }
+    const dbg = gl.getExtension?.('WEBGL_debug_renderer_info');
+    const name = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) ?? '').trim();
+    cachedHardwareGpu = Boolean(name) && !/swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name);
+    return cachedHardwareGpu;
+  } catch {
+    cachedHardwareGpu = false;
+    return false;
+  } finally {
+    try { gl?.getExtension?.('WEBGL_lose_context')?.loseContext(); } catch {}
+  }
+}
+
 export function sendJoin() {
   const id = CONFIG.renderer ? `renderer-${CONFIG.name}`
     : CONFIG.spectate ? `retina-${CONFIG.name}` : CONFIG.name;
@@ -244,6 +265,9 @@ export function sendJoin() {
     avatar: hooks.myAvatarPath(),
     spectate: CONFIG.spectate || CONFIG.renderer,
     renderer: rendering,
+    ...(rendering ? {
+      capture: { version: 1, engine: 'browser', scene: 'world-fold', gpu: detectHardwareGpu() },
+    } : {}),
     ...(rendering && CONFIG.roam ? { roam: true } : {}),
     token: CONFIG.token,
     ...(CONFIG.account ? { account: CONFIG.account } : {}),

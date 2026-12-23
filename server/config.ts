@@ -39,6 +39,9 @@ export const optStopGraceMs = () => envNumber("OPT_STOP_GRACE_MS", 3000);
 export const SCREENSHOT_TIMEOUT_MS = envNumber(envName("SCREENSHOT_TIMEOUT_SEC"), 12, (n) => n > 0 && n <= 225) * 1000;
 export const SCREENSHOT_SWEEP_GRACE_MS = envNumber(envName("SCREENSHOT_SWEEP_GRACE_SEC"), 30, (n) => n >= 0 && n <= 600) * 1000;
 export const SCREENSHOT_SWEEP_EVERY_MS = envNumber(envName("SCREENSHOT_SWEEP_EVERY_SEC"), 15, (n) => n >= 1 && n <= 3600) * 1000;
+/** Operator opt-in allowing capped software-only vision streaming (`server/inference-budget.ts`). */
+export const INFERENCE_ALLOW_SOFTWARE_STREAM =
+  process.env.INFERENCE_ALLOW_SOFTWARE_STREAM === "1" || process.env.INFERENCE_ALLOW_SOFTWARE_STREAM === "true";
 export const ROOT = resolve(import.meta.dir, "..");
 export const WORLDS_DIR = resolve(process.env.WORLDS_DIR ?? join(ROOT, "worlds"));
 export const BACKUPS_DIR = resolve(process.env.BACKUPS_DIR || join(WORLDS_DIR, "..", "backups"));
