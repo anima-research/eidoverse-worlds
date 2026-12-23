@@ -1,5 +1,5 @@
 import { cowState, applyCow, DIALECT, VERSION, emptyState, keyOk, utf8Len } from "../fold.js";
-import { checkRequires, KNOWN_FEATURES, NEW_WORLD_FEATURES } from "../features.js";
+import { checkRequires, KNOWN_FEATURES, NEW_WORLD_FEATURES, OBJECT_ROOTS } from "../features.js";
 import { NEWER_ENGINE } from "../hello.js";
 import { valueCheck } from "./checks.js";
 import { COMPONENTS, STATUSES, defOf } from "../componentspec.js";
@@ -50,16 +50,15 @@ const FOUNDING_VERBS = {
       // a new world's tone curve is Neutral (R 12-09; absent stays ACES for every world before it); a fork copies its parent's.
       // And it is founded with a light of its own (shared/defaultrig.js): a directional light thing anyone may move or
       // delete, and an ambient colour, in place of the scene's plain lights (environment.defaultLight false)
-      ...(a.from?.seq === undefined ? [setOp("@world", "environment", { tonemapMode: "neutral", ...rig.environment })] : [])];
-    for (const op of ops) valueCheck(emptyState(), op, { now: w.now() });
+      // Part of the founding, so nobody's undo takes away a light they never made
+      ...(a.from?.seq === undefined ? [setOp("@world", "environment", { tonemapMode: "neutral", ...rig.environment }),
+        ...createOps(rig.id, { ...rig.components, ...(requires.includes(OBJECT_ROOTS) ? { "object-root": {} } : {}) })] : [])];
+    for (const op of ops) if (op.op === "set") valueCheck(emptyState(), op, { now: w.now() });
     w.append({ kind: "genesis", actor: "system", body: { dialect: DIALECT, v: VERSION, nonce: nonce16(w), owners: [a.ownerKey ? [a.ownerKey] : [], [cu.operator()]], sequencer: cu.sequencer(),
       ...(a.from?.seq !== undefined ? { parent: { world: a.from.world, seq: a.from.seq, head: a.from.head } } : {}),
       ...(requires.length ? { requires: [...requires] } : {}), ...(w.provenance?.() ? { provenance: w.provenance() } : {}) } });
-    const plan = admit(w, w.state(), { actor, cap: { kind: "founding", ids: ["@world"], comps: ops.map((o) => o.comp) } }, ops);
+    const plan = admit(w, w.state(), { actor, cap: { kind: "founding", ids: ops.map((o) => o.id), comps: ops.map((o) => o.comp) } }, ops);
     changeEntry(w, plan, w.append(actOf(w, actor, "create-world", a)));
-    // the light itself is the founder's first ordinary create (theirs to move, delete or undo, as anything they make);
-    // a founding that could not make it still stands
-    if (a.from?.seq === undefined) { try { WRITE_VERBS.create(w, actor, { id: rig.id, components: rig.components }); } catch (e) { if (!(e instanceof Refusal)) throw e; } }
     return { ok: true, world: w.name, you: "owner", ...(a.ownerKey ? {} : { governance: "tier 0 is empty: this server's operator key is the world's top governance key (PROTOCOL §13). Founding with ownerKey (your own ed25519 key) puts you there instead; tier 0 can't be filled later" }) };
   },
 };

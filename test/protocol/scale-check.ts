@@ -201,6 +201,7 @@ const r1 = (x: number) => Math.round(x * 10) / 10;
 // owner olive, builder bob, vic (basic role); bounds wide enough for 2 000 things 2 m apart
 function cast(s: any) {
   s.call("olive", "create-world", { title: s.name, ...PLAIN });
+  if (s.w().state()?.entities?.["key-light"]) s.call("olive", "delete", { id: "key-light" });   // the founding's light (defaultrig.js): these rows count their own things, and the base founds none
   s.call("olive", "set", { id: "@world", component: "bounds", value: { min: [-500, 0, -500], max: [500, 50, 500] } });
   for (const [who, role] of [["bob", "builder"], ["vic", "basic"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
