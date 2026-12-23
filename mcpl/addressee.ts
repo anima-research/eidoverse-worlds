@@ -43,6 +43,7 @@ export interface AddresseeInput {
   text: string;
   explicitMention?: boolean;
   talkAtEnabled?: boolean;
+  wakeOnSay?: boolean;
   spoken?: boolean;
   recentOwnSays?: readonly RecentOwnSay[];
   now?: number;
@@ -50,7 +51,7 @@ export interface AddresseeInput {
 
 export interface AddresseeDecision {
   addressed: boolean;
-  by: "mention" | "talk-at" | "none";
+  by: "mention" | "talk-at" | "wake-on-say" | "none";
 }
 
 const fin3 = (p: unknown): p is readonly [number, number, number] =>
@@ -102,17 +103,20 @@ function speakerForwardXZ(body: BodyPose): [number, number] | null {
 export function judgeAddressee(input: AddresseeInput): AddresseeDecision {
   const selfId = input.self?.id ?? "";
   if (input.explicitMention) return { addressed: true, by: "mention" };
-  if (input.talkAtEnabled === false) return { addressed: false, by: "none" };
   if (!isAddressableSpeech(input.text)) return { addressed: false, by: "none" };
   if (input.spoken !== false && matchesRecentOwnSpeech(input.text, input.recentOwnSays, input.now ?? Date.now())) {
     return { addressed: false, by: "none" };
   }
+  const fallback: AddresseeDecision = input.wakeOnSay
+    ? { addressed: true, by: "wake-on-say" }
+    : { addressed: false, by: "none" };
+  if (input.talkAtEnabled === false) return fallback;
 
   const sp = input.speaker;
   const me = input.self;
-  if (!sp || !me || sp.isAgent || !fin3(sp.pos) || !fin3(me.pos)) return { addressed: false, by: "none" };
+  if (!sp || !me || sp.isAgent || !fin3(sp.pos) || !fin3(me.pos)) return fallback;
   const fwd = speakerForwardXZ(sp);
-  if (!fwd) return { addressed: false, by: "none" };
+  if (!fwd) return fallback;
 
   let bestId = "";
   let bestCos = -Infinity;
@@ -142,5 +146,5 @@ export function judgeAddressee(input: AddresseeInput): AddresseeDecision {
   }
   return bestId && bestId.toLowerCase() === selfId.toLowerCase()
     ? { addressed: true, by: "talk-at" }
-    : { addressed: false, by: "none" };
+    : fallback;
 }

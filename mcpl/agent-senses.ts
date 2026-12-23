@@ -318,6 +318,7 @@ export class AgentSenses {
         text: String(args.text ?? ""),
         explicitMention,
         talkAtEnabled: this.a.talkAt,
+        wakeOnSay: this.a.wakeOnSay,
         spoken,
         recentOwnSays: this.recentOwnSays,
         now: typeof ts === "number" && Number.isFinite(ts) ? ts : Date.now(),
