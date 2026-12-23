@@ -7,6 +7,7 @@ import { settings, SETTINGS } from '../settings.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
 import { shadowCuts } from './layers.js';
+import { makeClusterLights } from './clusterlights.js';
 // Godot's Light3D.shadow_caster_mask for every point slot: a body that wears no lamp casts from the sun and spots only
 // (an animated body re-dirties all six cube faces every frame; lead 12-07). The mask is read by POINT lamps only: the
 // lean point node honours it (pointshadow.js) and the shadow cache reads it for point lights alone, so the two agree; the
@@ -20,6 +21,10 @@ export { registerCaster, releaseCaster, casterCasting, casterCount, getCasterCei
 const _slotsParam = Number(CONFIG.params.get('slots') ?? settings.get('lights.lampCount'));   // ?slots= is the lab's: any count to 16
 const N_SLOTS = Number.isFinite(_slotsParam) ? Math.max(0, Math.min(16, Math.round(_slotsParam))) : 8;
 
+// Lamps past the pool light through the cluster grid (clusterlights.js): the pool below is no longer all that is lit, only
+// what is lit at full cost everywhere and what can cast. ?clusters=0 is the pool alone, as it was (the lab's A/B).
+const clusters = CONFIG.params.get('clusters') === '0' ? null : makeClusterLights(THREE, TSL, scene);
+if (clusters?.lighting) renderer.lighting = clusters.lighting;
 const rigGroup = new THREE.Group();
 rigGroup.name = 'lightrig';
 const slots = [];
@@ -58,7 +63,7 @@ const MATERIAL_SAMPLERS = 5;
 // ?csm=1 the single follow map.
 const _csmParam = CONFIG.params.get('csm');
 export const SUN_CASCADES = _csmParam == null || _csmParam === '' ? 4 : [1, 2, 4].includes(Math.round(+_csmParam)) ? Math.round(+_csmParam) : 4;
-const FIXED_SAMPLERS = 2 + 1;
+const FIXED_SAMPLERS = 2 + 1 + (clusters ? 2 : 0);   // + the cluster grid and its lamp data
 // Godot's soft shadow filter at its default quality, Soft Low (rendering/lights_and_shadows/{directional,positional}_shadow/
 // soft_shadow_filter_quality = 2): a disk of radius quality_radius 2.0 × Light3D.shadow_blur 1.0 texels of the light's own
 // map, for every light type alike (renderer_scene_render_rd.cpp:1194-1197, :1241-1244; scene_forward_lights_inc.glsl:312-408).
@@ -562,6 +567,7 @@ function assign(now) {
   const spotWin = assignSpots();
   const ranked = [...requests.values()].filter((r) => !r.spot && (!r.mirror || mirrorLit(r, now)))
     .map((r) => rankOf(r, r.slot >= 0)).sort(byRank);
+  _ranked = clusters ? [...ranked, ..._spotRanked].sort(byRank).map((x) => x.r) : [];
   const mirrors = ranked.filter((x) => x.r.mirror).slice(0, N_SLOTS).map((x) => x.r);
   const nonMirror = ranked.filter((x) => !x.r.mirror);
   const keeps = nonMirror.filter((x) => x.r.keep)
@@ -711,8 +717,9 @@ function trackShadowFar(pl) {
 initShadowCache({ lights: _cl, castsNow: (l) => castsNow(l), skip: rigGroup,
   holderOf: (k) => (k < N_CAST ? shown[k] : _spotShown[k - N_CAST])?.key ?? null });
 
+let _ranked = [], _spotRanked = [];   // every lamp by rank at the last assign: what the cluster grid is filled from, best first
 function assignSpots() {
-  const ranked = [...requests.values()].filter((r) => r.spot).map((r) => rankOf(r, r.sslot >= 0)).sort(byRank);
+  const ranked = _spotRanked = [...requests.values()].filter((r) => r.spot).map((r) => rankOf(r, r.sslot >= 0)).sort(byRank);
   const winners = ranked.slice(0, N_SPOT).map((x) => x.r);
   const win = new Set(winners);
   for (const r of requests.values()) if (r.sslot >= 0 && (!win.has(r) || !r.spot)) r.sslot = -1;
@@ -764,6 +771,8 @@ function handOver(i, want, dt) {
       r = shown[i] = want; gain[i] = 0;
     }
     else if (seatFadingOut(slots[i])) return r;   // its shadow fades out on the lamp that threw it
+    // with the cluster grid a lamp leaving the pool goes on lighting from the grid, and one arriving from it was lit already: no fade either way
+    else if (clusters) { r = shown[i] = want; gain[i] = want && want._litAtFrame === _rigFrames - 1 ? 1 : 0; }
     else if ((gain[i] -= dt / HANDOVER_MS) <= 0) { r = shown[i] = want; gain[i] = 0; }
     else return r;
   }
@@ -819,12 +828,42 @@ export function updateRig(now) {
     trackShadowFar(pl);
     if (i < N_CAST) tuneSlot(i, r);
   }
+  writeClusters();
 }
+// Every lamp no pool light is showing this frame, best first, into the cluster grid (the first clusters.max of them).
+const _cluster = [], _cq = new THREE.Quaternion();
+function writeClusters() {
+  for (const r of shown) if (r) r._litAtFrame = _rigFrames;
+  for (const r of _spotShown) if (r) r._litAtFrame = _rigFrames;
+  if (!clusters) return;
+  let n = 0;
+  for (const r of _ranked) {
+    if (n >= clusters.max) break;
+    if (r._litAtFrame === _rigFrames || requests.get(r.key) !== r) continue;
+    const m = r.mirror, intensity = m ? m.intensity : r.intensity * (r.dayAware ? dayGlow() : 1);
+    if (!(intensity > 0)) continue;
+    const e = _cluster[n] ??= { key: null, pos: new THREE.Vector3(), color: new THREE.Color(), intensity: 0, range: 0, decay: 0, spot: null, _spot: { dir: new THREE.Vector3(), angle: 0, penumbra: 0 } };
+    if (m) { e.pos.copy(m.position); e.color.copy(m.color); e.range = m.distance; e.decay = m.decay; e.spot = null; }
+    else {
+      worldPosOf(r, e.pos); e.color.set(r.color); e.range = r.range; e.decay = r.decay; e.spot = null;
+      if (r.spot) {   // as writeSpots: it shines down its -Z, the penumbra as three's GLTFLoader maps the inner cone
+        if (r.obj) r.obj.getWorldQuaternion(_cq); else if (r.q) _cq.set(r.q[0], r.q[1], r.q[2], r.q[3]); else _cq.identity();
+        e.spot = e._spot; e.spot.dir.set(0, 0, -1).applyQuaternion(_cq); e.spot.angle = r.spot.angle;
+        e.spot.penumbra = r.spot.angle > 0 ? Math.min(1, Math.max(0, (r.spot.angle - (r.spot.inner ?? 0)) / r.spot.angle)) : 0;
+      }
+    }
+    e.intensity = intensity; e.key = r.key; r._litAtFrame = _rigFrames; n++;
+  }
+  clusters.write(n === _cluster.length ? _cluster : _cluster.slice(0, n));
+}
+/** How a request is lit this frame: 'pool' (a slot shows it), 'grid' (the cluster grid), or null (dark). */
+export const litBy = (key) => { const r = requests.get(key); return !r || r._litAtFrame !== _rigFrames ? null : (shown.includes(r) || _spotShown.includes(r)) ? 'pool' : 'grid'; };
 
 export const rigDebug = () => ({
   spots: spotSlots.map((sl) => ({ intensity: +sl.intensity.toFixed(3), angle: +sl.angle.toFixed(4), penumbra: +sl.penumbra.toFixed(4),
     pos: sl.position.toArray().map((x) => +x.toFixed(3)), dir: sl.target.position.clone().sub(sl.position).toArray().map((x) => +x.toFixed(3)) })),
   slots: N_SLOTS, dayness: dayness == null ? null : +dayness.toFixed(3),
+  clusters: clusters ? { ...clusters.state(), keys: _cluster.slice(0, clusters.state().lamps).map((e) => e.key) } : null,
   assignDirty,
   shadows: (() => {
     const want = [...requests.values()].filter((r) => r.shadows);
@@ -869,7 +908,7 @@ export const rigDebug = () => ({
   _slots: slots,
   ...casterDebug(),
   requests: [...requests.values()].map((r) => ({
-    key: r.key, slot: r.slot, keep: r.keep, authored: r.authored,
+    key: r.key, slot: r.slot, keep: r.keep, authored: r.authored, lit: litBy(r.key),
     mirror: Boolean(r.mirror), dayAware: r.dayAware,
   })),
 });

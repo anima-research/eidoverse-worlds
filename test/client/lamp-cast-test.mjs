@@ -38,7 +38,8 @@ const CASES = {
   n8unread: { stored: '8', n: 4 },                        // the context's limit unreadable: 16, both APIs' minimum
   n8override: { stored: '8', n: 8, url: '?texunits=64' },   // the lab's override lets it overflow on purpose
   // no spot can cast: 8 + 0 + 3 + 5 = 16 fits, now the sun's cascades share one atlas sampler (sunatlas.js), so dial 8 holds
-  n8nospot: { stored: '8', n: 8, units: 16, url: '?spotshadows=0' },
+  n8nospot: { stored: '8', n: 8, units: 16, url: '?spotshadows=0&clusters=0' },   // the pool alone: with the cluster grid's two samplers 8 no longer fit in 16 (n8grid)
+  n8grid: { stored: '8', n: 4, units: 16, url: '?spotshadows=0' },
   spot1: { stored: null, n: 1, spots: true },   // spots: one dial over both kinds, at today's default
   spot2: { stored: '2', n: 2, spots: true },
   spot1on: { stored: null, n: 1, spots: 'on', url: '?spotshadows=1' },    // the A/B override: born casting-shaped at the default
