@@ -47,10 +47,11 @@ function build() {
 
 /** Just before the world is drawn: the selected meshes, from the same camera, at the picture's size. */
 function drawMask() {
-  quad.visible = !warm && !renderer.xr?.isPresenting;   // drawn once with nothing picked: the shader compiles on entering, not on the first pick
+  const first = !warm;
+  quad.visible = false;   // until this frame's mask is drawn: a draw that throws leaves no line behind
   if (renderer.xr?.isPresenting) return;
   warm = true;
-  if (!meshes.length || failed) return;
+  if (!meshes.length || failed) { quad.visible = first; return; }   // drawn once with nothing picked: the shader compiles on entering, not on the first pick
   renderer.getDrawingBufferSize(size);
   if (mask.width !== size.x || mask.height !== size.y) mask.setSize(size.x, size.y);
   texel.value.set(1 / size.x, 1 / size.y).multiplyScalar(renderer.getPixelRatio());
@@ -93,7 +94,7 @@ export function syncSelectOutline(want, entities) {
   for (const id of want ?? []) {
     const own = []; collectMeshes(entities?.get(id), id, own);
     if (!own.length) continue;
-    const place = id === want[0] ? 1 : 2 + (drawn.size % 1000);
+    const place = id === want[0] ? 1 : 2 + drawn.size;
     drawn.set(id, own); for (const m of own) { meshes.push(m); order.set(m, place); }
   }
   return drawn;

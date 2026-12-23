@@ -31,6 +31,8 @@ const entities = new Map<string, any>([["other", scene.children[1]], ["crate", c
 const all = [...crate.children.flatMap((c: any) => c.isMesh ? [c] : c.children)], skyNode = (scene.backgroundNode = {} as any);
 const state = () => JSON.stringify([scene.background === sky, scene.backgroundNode === skyNode, scene.overrideMaterial, camera.layers.mask, all.map((m) => m.layers.mask), renderer.clear]), before = state();
 
+syncSelectOutline([], entities); g.hook(); const warmed = selectOutlineDebug().shown; g.hook();
+S.check("the line's shader is drawn once with nothing picked (it compiles on entering, not on the first pick), and only once", warmed && !selectOutlineDebug().shown && g.drawn === null);
 syncSelectOutline(["crate", "gone"], entities); g.hook();
 S.check("the mask holds the selected thing and its parts: not what is hidden, a gizmo, an emitter, mounted on it, or another thing",
   JSON.stringify(g.drawn) === JSON.stringify({ on: ["body", "part"], over: true, bg: null, clear: [0, 0], size: [200, 100] }), JSON.stringify(g.drawn));
@@ -49,4 +51,7 @@ syncSelectOutline(["crate"], entities); g.fail = true; let threw = false; try { 
 S.check("after a mask that fails to draw, the scene is as it was and the selection is handed back for boxes", threw && state() === before && syncSelectOutline(["crate"], entities).size === 0 && !selectOutlineDebug().shown, state());
 clearSelectOutline();
 S.check("clearing takes the line out of the scene and stops the extra pass, and the next selection is outlined again", g.hook === null && !quad.parent && syncSelectOutline(["crate"], entities).size === 1);
+clearSelectOutline();
+const fresh = await import("../../client/lib/edit/select-outline.js?first"); fresh.syncSelectOutline(["crate"], entities); g.fail = true; try { g.hook(); } catch {} g.fail = false;
+S.check("a mask that fails on the very first frame leaves no line drawn from it", !fresh.selectOutlineDebug().shown);
 S.done();
