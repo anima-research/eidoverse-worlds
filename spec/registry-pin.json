@@ -1791,7 +1791,7 @@
    "fill": "number",
    "forecast": "object",
    "override": "object",
-   "gradient": "object",
+   "color": "any",
    "system": "string",
    "colors": "object",
    "audio": "bool"
@@ -1866,7 +1866,7 @@
    "transition": "the renderer's own ease (30 s in a forecast)",
    "forecast": "no forecast: the authored weather holds",
    "override": "no manual weather inside the current forecast segment",
-   "gradient": "the renderer's own sky (its day, clouds and weather)",
+   "color": "the sky's own colours, which follow the hour",
    "system": "skymesh (the engine's built-in SkyMesh default; upgrades to eidoverse when optional -extras sky modules are installed)",
    "colors": "the sky's own colours",
    "audio": "off: no weather sounds (main's default)",
@@ -1889,7 +1889,7 @@
    "ambient": "× this renderer's ambient curve: the sky's own hemisphere light (environment.ambientLightSkyContribution then takes its share)",
    "forecast": "a weather policy {seed, states: [name | {state, weight}], dwell: [min, max] s, k: [min, max], transition: s, epoch (stamped)}",
    "override": "a weather act inside a forecast segment {state, k?, ts} (stamped)",
-   "gradient": "a painted sky in place of the day's: {top, horizon, bottom?}, each a linear [r, g, b] 0..1 (OMI_environment_sky gradient; absent bottom = horizon). rate: 0 already pins the clock",
+   "color": "the colour behind the clouds, sun and stars: 0xRRGGBB, or a gradient {stops: [{at, color}, …] (1 to 32), blend: linear | smooth | step, space: oklab | srgb | linear}. at 0 is the horizon, 1 straight up, 0.5 halfway (45°); under the horizon the horizon's colour holds, and outside the ends the end colours do; two stops at one place make a hard edge. blend and space are always stored (linear, oklab when left out). Fog takes the horizon's colour unless environment.fogLightColor is set, and the sky's soft light and reflections follow. Drawn as picked while the sun is 10° up or more, fading through sunset to a twentieth at night; the detailed sky's storms grey and darken it too. clouds: clear leaves it bare",
    "system": "skymesh (the engine's built-in SkyMesh default) | eidoverse (detailed volumetric sky from optional -extras)",
    "colors": "tints {star? (or sun), cloud?, sky?, fog?, shield?}, each [r, g, b] 0..1 (SWEEP-3 S1, main's)",
    "audio": "plays the asset library's weather sounds (rain, thunder) when this server has them; silent otherwise (main's sky.audio; read when the sky is built)"

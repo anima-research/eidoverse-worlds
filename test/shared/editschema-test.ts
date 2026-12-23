@@ -148,6 +148,9 @@ console.log("\nedits → the fewest door ops:");
   const lv = sets(rL, "light");
   check("light edits = ONE set light: intensity 18, daytime full (was day:false), color parsed, range and important kept", lv.length === 1 && flat(rL.ops).length === 1 && lv[0].args.value.intensity === 18 && lv[0].args.value.daytime === "full" && lv[0].args.value.color === 0x00ff00 && lv[0].args.value.range === 6 && lv[0].args.value.important === true, JSON.stringify(lv));
   // the Light card's kind, cone and shadows (review 12-10: "light.kind: no such field"); rows follow the kind, as Unity's Light
+  { const store = (over: any, L: any = { intensity: 20 }) => { const g = inspectSchema({ ...lamp, light: L }, "k", { giOver: () => over }); return [fieldAt(g, "light.status")?.value, fieldAt(g, "light.store")?.label]; };
+    check("a lamp in a GI volume says where its bake stands and can bake it again; one in none, and a sun, say nothing",
+      store({ is: "stale", why: "x" }).join() === "out of date,Bake" && store({ is: "none" })[1] === "Bake" && !store(null)[1] && !store({ is: "baked" }, { kind: "directional", intensity: 2 })[1]); }
   const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "shadows", "daytime", "bakeMode", "skyMode"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
   const rK = editOps(lamp, "lamp", { "light.kind": "spot", "light.angle": 30, "light.inner": 10, "light.shadows": true }), kv = sets(rK, "light")[0]?.args.value;
   const rKx = editOps(lamp, "lamp", { "light.kind": "area" });
@@ -194,7 +197,7 @@ console.log("\nedits → the fewest door ops:");
     check("one default and one table per kind: a sun's brightness resets to 2.6; through the door a spot made a point keeps its range and drops its cone, a lamp made a sun keeps only a sun's fields at 2.6; a point sent a cone and a sun sent a range and shadows are written without them, saying so; a sun with no intensity reads 2.6 in lightOf and lookOf",
       sunRow?.def === 2.6 && toPoint.ok && !("angle" in P) && !("inner" in P) && P.range === 6 && toSun.ok && JSON.stringify(Object.keys(S).sort()) === '["color","intensity","kind"]' && S.intensity === 2.6
         && pt.ok && ptL && !("angle" in ptL) && JSON.stringify(pt).includes('"dropped":["angle"]') && dl.ok && dlL && !("range" in dlL) && !("shadows" in dlL)
-        && C.lightOf({ light: { kind: "directional" } })?.intensity === 2.6 && Z.lookOf(st, null)?.sun?.intensity === 2.6,
+        && C.lightOf({ light: { kind: "directional" } })?.intensity === 2.6 && Z.lookOf(st)?.sun?.intensity === 2.6,
       JSON.stringify({ def: sunRow?.def, toPoint: toPoint.refused ?? toPoint.errors ?? P, toSun: toSun.refused ?? toSun.errors ?? S, pt: pt.refused ?? ptL, dl: dl.refused ?? dlL, notes: (pt as any).notes })); }
   const rM = editOps(swing, "s", { "motion.amp": "+=10", "motion.plank|degPerSec": 90 });
   const mv = sets(rM, "motion"), cv = sets(rM, "motion:plank");

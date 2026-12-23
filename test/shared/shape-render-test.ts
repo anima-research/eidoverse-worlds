@@ -300,9 +300,20 @@ await tryRow('CA', () => {
 // ===================================================================== sky: its 18 fields, radians, stamped fields refused, defaults in the registry
 await tryRow('SK', async () => {
   const K = COMPONENTS.sky;
-  const want = ['hours', 'rate', 'ts', 'tz', 'clouds', 'weather', 'weatherK', 'transition', 'azimuth', 'ambient', 'sun', 'fill', 'forecast', 'override', 'gradient', 'system', 'colors', 'audio'];   // gradient: OMI_environment_sky (step 3a); system, colors, audio: main's (10-28); exposure, fog → environment (12-07)
-  check('SK1 sky has 18 fields (gradient, system, colors, audio joined; sun and fill kept, as main stored them (R 10-30); clock, dormantRated, world cut; weatherSeconds → transition; exposure and fog moved to environment)', keys(K.fields) === keys(Object.fromEntries(want.map((k) => [k, 1]))), Object.keys(K.fields));
+  const want = ['hours', 'rate', 'ts', 'tz', 'clouds', 'weather', 'weatherK', 'transition', 'azimuth', 'ambient', 'sun', 'fill', 'forecast', 'override', 'color', 'system', 'colors', 'audio'];   // color: a flat colour or a gradient (12-23; the old gradient is read as one); system, colors, audio: main's (10-28); exposure, fog → environment (12-07)
+  check('SK1 sky has 18 fields (color, system, colors, audio joined; sun and fill kept, as main stored them (R 10-30); clock, dormantRated, world cut; weatherSeconds → transition; exposure and fog moved to environment)', keys(K.fields) === keys(Object.fromEntries(want.map((k) => [k, 1]))), Object.keys(K.fields));
   check('SK1 …azimuth in radians (default π), defaults and enums in the registry, units written', K.units?.azimuth === 'rad' && K.defaults?.azimuth === Math.PI && K.defaults?.hours === 12 && K.defaults?.clouds === 'cumulus' && K.enums?.weather?.includes('storm') && K.enums?.clouds?.includes('cirrus') && K.units?.ts === 'ms' && K.units?.transition === 's', [K.units, K.defaults]);
+  {
+    const { gradientReader, skyBrightness, hexOf } = await import('../../shared/gradient.js'), A = 0xff7ab8, B = 0x4a2a8a, C = 0x12c2a0;
+    const at = (g: any, x: number) => hexOf(gradientReader(g)(x)).toString(16), two = (o: any) => ({ stops: [{ at: 0, color: A }, { at: 1, color: B }], ...o });
+    const cases: [string, any, number, string][] = [['a flat colour is one colour', A, 0.7, 'ff7ab8'], ['the ends hold', { stops: [{ at: 0.4, color: A }, { at: 0.6, color: B }] }, 0.1, 'ff7ab8'], ['…both', { stops: [{ at: 0.4, color: A }, { at: 0.6, color: B }] }, 0.9, '4a2a8a'],
+      ['two stops at one place are a hard edge: from it on, the later written', { stops: [{ at: 0, color: A }, { at: 0.5, color: B }, { at: 0.5, color: C }] }, 0.5, '12c2a0'], ['…just under it, the earlier', { stops: [{ at: 0, color: B }, { at: 0.5, color: B }, { at: 0.5, color: C }] }, 0.499, '4a2a8a'],
+      ['step holds a colour to the next', two({ blend: 'step' }), 0.99, 'ff7ab8'], ['srgb mixes the numbers as written', two({ space: 'srgb' }), 0.5, 'a452a1'], ['smooth eases', two({ space: 'srgb', blend: 'smooth' }), 0.25, 'e36eb1'], ['stops written out of order are read in order', { stops: [{ at: 1, color: B }, { at: 0, color: A }], space: 'srgb' }, 0.5, 'a452a1'],
+      ['grey between black and white is even to the eye in oklab', { stops: [{ at: 0, color: 0 }, { at: 1, color: 0xffffff }] }, 0.5, '636363']];
+    const off = cases.filter(([, g, x, want]) => at(g, x) !== want).map(([n, g, x, want]) => `${n}: ${at(g, x)}, not ${want}`);
+    check('SK3 a sky colour is read as its docs say: ends hold, hard edges, step, smooth, and each mixing space', !off.length, off);
+    check('SK3 …and it is as picked with the sun 10° up or more, a twentieth from 8° under the horizon, and never brighter on the way down', skyBrightness(10) === 1 && skyBrightness(62) === 1 && skyBrightness(-8) === 0.05 && skyBrightness(-60) === 0.05 && Array.from({ length: 40 }, (_, i) => skyBrightness(15 - i)).every((v, i, a) => !i || v <= a[i - 1]), skyBrightness(0));
+  }
   const W = scratchWorld('w2r-sky');
   let r = W.call('set', { id: '@world', component: 'sky', value: { hours: 9, ts: 5 } });
   check('SK2 a stamped field (ts) is refused from a writer', code(r) === 'stamped' || code(r) === 'derived', r.refused);

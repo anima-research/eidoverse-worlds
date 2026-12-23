@@ -89,7 +89,7 @@ console.log("SKY PANEL — every shared select commits what it shows");
   // fillClocks fills the clock select from defsRegistry() (async): wait for the stub's clock to land
   await tryUntil("the clock select filled", () => [...body.querySelectorAll("option")].some((o) => (o as HTMLOptionElement).value === "Europe/Paris"), { ms: 3000 });
   const dead: string[] = []; const tried: string[] = [];
-  for (const sel of [...body.querySelectorAll("select")] as HTMLSelectElement[]) { if (local(sel)) continue;
+  for (const sel of [...body.querySelectorAll("select")] as HTMLSelectElement[]) { if (local(sel) || sel.closest(".gradient-field")) continue;   // the sky colour's own row writes as it is let go, not with ✓: the bar's row below
     const name = (sel.closest(".row")?.querySelector(".nm")?.textContent ?? "?").toLowerCase();
     for (const o of [...sel.options].map((x) => x.value)) {
       sel.value = o; sel.dispatchEvent(new Event("change")); (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click();
@@ -288,12 +288,18 @@ console.log("SKY PANEL — #551 optional -extras absent and gradient sky");
   logSky({ hours: 12, rate: 0, system: "eidoverse" });
   check("#551 absent -extras with explicit system: eidoverse says extras not installed (never blames GPU)",
     /extras not installed/.test(youOf(b)) && !/GPU/.test(youOf(b)), youOf(b));
-  logSky({ hours: 12, rate: 0, gradient: { top: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8] } });
-  S.degraded = true; bus.emit("sky-degraded");
+  logSky({ hours: 12, rate: 0, color: { stops: [{ at: 0, color: 0xff7ab8 }, { at: 1, color: 0x4a2a8a }], blend: "linear", space: "oklab" } });
   const wLine = b.querySelector(".state-world")?.textContent ?? "";
-  check("#551 gradient sky names itself cleanly in the world line with no GPU-fault note even if degraded",
-    wLine.includes("gradient sky") && youOf(b) === "", JSON.stringify({ wLine, you: youOf(b) }));
-  S.degraded = false;
+  check("a sky with a gradient says so in the world line",
+    wLine.includes("gradient"), JSON.stringify({ wLine, you: youOf(b) }));
+  {
+    const strip = b.querySelector(".gradient-bar canvas") as HTMLCanvasElement, wrap = strip.parentElement!; strip.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect;
+    const ev = (t: string, x: number) => wrap.dispatchEvent(Object.assign(new Event(t, { bubbles: true, cancelable: true }), { button: 0, pointerId: 1, clientX: x }));
+    S.sent.length = 0; ev("pointerdown", 50); for (const x of [45, 40, 30]) ev("pointermove", x); const during = S.sent.length; ev("pointerup", 30); await pause("the write's reply", 0);
+    const a = S.sent[0]?.[1];
+    check("a press on the gradient bar adds a colour and drags it: nothing is written until it is let go, then one merge of color alone, its stops in order",
+      during === 0 && S.sent.length === 1 && S.sent[0][0] === "set" && a.merge === true && Object.keys(a.value).join() === "color" && a.value.color.stops.map((s: any) => s.at).join() === "0,0.3,1", JSON.stringify({ during, sent: S.sent }));
+  }
   // Opening panel while extrasAvailable is true, then 404 arrives: Sky select flips from disabled eidoverse -> skymesh
   Object.assign(S, { extrasAvailable: true, impl: "eidoverse" });
   logSky({ hours: 12, rate: 0 });

@@ -8,7 +8,7 @@ import { chooseTier } from '../render/lod_policy.js';
 import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight, declareSpotCaster } from '../render/lightrig.js';
-import { makeLightGizmo } from '../render/lightgizmo.js';
+import { makeLightGizmo, shapeLightGizmo, dropLightGizmo } from '../render/lightgizmo.js';
 import { lightOf, colliderOf } from '../../../shared/components.js';
 import { entities, bagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
 import { restChainMatrix } from '../parts.js';
@@ -426,7 +426,7 @@ export function previewMesh(id, m) {
 let editing = false;
 let _emGeo = null;
 let _emMat = null;
-function syncMarker(id) { const g = entities.get(id); if (g && tracked.get(id)?.kind === 'host') setEmptyMarker(g, editing && g.userData.empty === true && !g.userData.socket); }
+function syncMarker(id) { const g = entities.get(id); if (g && tracked.get(id)?.kind === 'host') setEmptyMarker(g, editing && g.userData.empty === true && !g.userData.socket && !compLights.has(id)); }
 function setEmptyMarker(g, on) {
   const cur = g.children.find((c) => c.userData?.emptyMarker);
   if (on && !cur) {
@@ -446,8 +446,8 @@ function dropCompLight(id) {
   const cl = compLights.get(id);
   if (!cl) return;
   releaseLight(cl.key);
-  if (cl.gizmo) { cl.gizmo.parent?.remove(cl.gizmo); cl.gizmo.geometry?.dispose?.(); cl.gizmo.material?.dispose?.(); }
-  compLights.delete(id);
+  if (cl.gizmo) dropLightGizmo(cl.gizmo);
+  compLights.delete(id); syncMarker(id);
 }
 
 
@@ -464,6 +464,7 @@ const resyncParkedUnder = (id) => { for (const lid of compLights.keys()) if (!en
 export function previewLight(id, patch) {
   const cl = compLights.get(id), ent = state.st.entities[id], L = ent ? lightOf(ent) : null;
   if (!cl || !L) return false;
+  cl.preview = patch; syncGizmo(id); cl.preview = null;
   if (L.kind === 'directional') { bus.emit('sun-preview', { id, ...patch }); return true; }   // the sun's (render/worldlook.js)
   updateRequest(cl.key, { ...lightSpec(id, ent, L, entities.get(id) ?? null), ...patch }); return true;
 }
@@ -486,22 +487,20 @@ function syncCompLight(id) {
     else updateRequest(cl.key, spec);
   }
   cl.dir = L.kind === 'directional';
-  syncGizmo(id);
+  syncGizmo(id); syncMarker(id);
 }
-/** A bare light's glowing ball: there while `editing`, gone otherwise (removed, not hidden: a raycast ignores `visible`). */
+/** A light's shape, seen only while `editing`, as Godot's and Unity's (removed, not hidden: a raycast ignores `visible`): on a
+ *  bare light always, on a thing with a model while it is selected. A selected one shows how far it reaches. */
+let selectedLights = new Set();
 function syncGizmo(id) {
-  const cl = compLights.get(id), host = entities.get(id), ent = state.st.entities[id], color = ent && lightOf(ent)?.color;
+  const cl = compLights.get(id), host = entities.get(id), ent = state.st.entities[id], L = ent && lightOf(ent), selected = selectedLights.has(id);
   if (!cl) return;
-  const wantGizmo = editing && !!host?.userData?.empty;   // a builder's handle, not a lamp: seen only while building, as Godot's and Unity's
-  if (wantGizmo && cl.gizmo?.parent !== host) {
-    if (!cl.gizmo) cl.gizmo = makeLightGizmo(color);
-    host.add(cl.gizmo);
-  } else if (!wantGizmo && cl.gizmo) {
-    cl.gizmo.parent?.remove(cl.gizmo); cl.gizmo.geometry?.dispose?.(); cl.gizmo.material?.dispose?.();
-    delete cl.gizmo;
-  }
-  cl.gizmo?.material?.color?.set?.(color);
+  if (!(editing && L && host && (host.userData?.empty || selected))) { if (cl.gizmo) { dropLightGizmo(cl.gizmo); delete cl.gizmo; } return; }
+  cl.gizmo ??= makeLightGizmo(L.color);
+  if (cl.gizmo.parent !== host) host.add(cl.gizmo);
+  shapeLightGizmo(cl.gizmo, cl.preview ? { ...L, ...cl.preview } : L, selected);
 }
+bus.on('selection', (s) => { const was = selectedLights; selectedLights = new Set(s?.ids ?? []); for (const id of new Set([...was, ...selectedLights])) if (compLights.has(id)) syncGizmo(id); });
 
 function applyColliderPref(id) {
   const ent = state.st.entities[id], obj = entities.get(id);

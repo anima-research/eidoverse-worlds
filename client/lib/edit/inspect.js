@@ -33,7 +33,7 @@ registerHandler('mesh', (id, _obj, k, value, opts) => {
   return previewMesh(id, cur);
 });
 registerHandler('light', (id, _obj, k, value, opts) => {
-  if (!opts?.live || (k !== 'intensity' && k !== 'range')) return false; const n = Number(value);
+  if (!opts?.live || !['intensity', 'range', 'color'].includes(k)) return false; const n = Number(value);
   return Number.isFinite(n) && previewLight(id, { [k]: n });
 });
 const liveExtras = [];

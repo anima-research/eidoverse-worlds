@@ -172,26 +172,38 @@ export function geometryWith(g, uv) {
 }
 /** What a shown lightmap has on the scene's meshes, and takes off again: make(map) → {tex, sync(wanted), intensity(x), count(), free()}.
  *  `wanted`: [{mesh, uv}] as the room stands now; a mesh no longer wanted, or whose geometry or material somebody else has
- *  since changed, gets its own back. A lightmapped material is a copy of the mesh's own, one for each material. */
-export function makeShown(map) {
-  const tex = textureOf(map), on = new Map(), mats = new Map();   // mesh → {geo, mat, was: {geo, mat}}; the mesh's own material → its copy
+ *  since changed, gets its own back. A lightmapped material is a copy of the mesh's own, one for each material.
+ *  `warmer(standIns) → Promise`: a lightmapped copy is another program (and another for each shadow it casts into); built at its
+ *  first draw they froze the room for 3 to 5 s (12-23, RTX 4080, 8 meshes). So a copy is first compiled as a stand-in that is in
+ *  no scene, and goes on its mesh when that is done; with no warmer it goes on at once. */
+export function makeShown(map, warmer = null) {
+  const tex = textureOf(map), on = new Map(), mats = new Map(), waiting = new Map(); let want = new Set(), freed = false;   // mesh → {geo, mat, was: {geo, mat}}; the mesh's own material → its copy; mesh → what is being compiled for it
   const copyOf = (m) => { let c = mats.get(m); if (!c) { c = m.clone(); c.name = `${m.name || ''}+lightmap`; c.lightMap = tex; c.userData = { ...c.userData, giLightmap: true }; c.needsUpdate = true; mats.set(m, c); } return c; };
   const off = (mesh) => { const a = on.get(mesh); if (!a) return; if (mesh.geometry === a.geo) mesh.geometry = a.was.geo; if (mesh.material === a.mat) mesh.material = a.was.mat; a.geo.dispose(); on.delete(mesh); };
   return {
     tex,
     sync(wanted) {
-      const keep = new Set();
+      const keep = new Set(), fresh = [];
       for (const { mesh, uv } of wanted) {
         const a = on.get(mesh); if (a && mesh.geometry === a.geo && mesh.material === a.mat) { keep.add(mesh); continue; }
         if (a) off(mesh);
+        const w = waiting.get(mesh); if (w && w.was.geo === mesh.geometry && w.was.mat === mesh.material) { keep.add(mesh); continue; }
         if (!mappable(mesh)) continue; const geo = geometryWith(mesh.geometry, uv); if (!geo) continue;
-        const was = { geo: mesh.geometry, mat: mesh.material }, mat = copyOf(mesh.material); mesh.geometry = geo; mesh.material = mat; on.set(mesh, { geo, mat, was }); keep.add(mesh);
+        const was = { geo: mesh.geometry, mat: mesh.material }, mat = copyOf(mesh.material), put = { geo, mat, was }; keep.add(mesh);
+        if (!warmer) { mesh.geometry = geo; mesh.material = mat; on.set(mesh, put); continue; }
+        const stand = new THREE.Mesh(geo, mat); stand.matrixAutoUpdate = false; stand.matrixWorld.copy(mesh.matrixWorld); stand.frustumCulled = false; stand.receiveShadow = mesh.receiveShadow; stand.castShadow = mesh.castShadow; stand.layers.mask = mesh.layers.mask;
+        waiting.set(mesh, put); fresh.push([mesh, put, stand]);
       }
+      want = keep;
       for (const mesh of [...on.keys()]) if (!keep.has(mesh)) off(mesh);
+      if (fresh.length) void Promise.resolve().then(() => warmer(fresh.map((f) => f[2]))).catch(() => {}).then(() => { for (const [mesh, put] of fresh) {
+        if (waiting.get(mesh) !== put) { put.geo.dispose(); continue; } waiting.delete(mesh);
+        if (freed || !want.has(mesh) || mesh.geometry !== put.was.geo || mesh.material !== put.was.mat) { put.geo.dispose(); continue; }   // the room moved on while it compiled: asked again at the next sync
+        mesh.geometry = put.geo; mesh.material = put.mat; on.set(mesh, put); } });
       return on.size;
     },
     intensity(x) { for (const c of mats.values()) if (c.lightMapIntensity !== x) c.lightMapIntensity = x; },
     count: () => on.size,
-    free() { for (const mesh of [...on.keys()]) off(mesh); for (const c of mats.values()) c.dispose(); mats.clear(); tex.dispose(); },
+    free() { freed = true; waiting.clear(); for (const mesh of [...on.keys()]) off(mesh); for (const c of mats.values()) c.dispose(); mats.clear(); tex.dispose(); },
   };
 }

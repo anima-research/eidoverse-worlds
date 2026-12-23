@@ -16,10 +16,12 @@ import { state, onWorldChange } from '../state.js';
 import { laneBusy } from './loadwork.js';
 import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
-import { glowScale, roomForGi, setBakedLamps } from './lightrig.js';
+import { glowScale, setBakedLamps } from './lightrig.js';
+import { roomForGi } from './textureroom.js';
 import { roomTriangles, lampsIn, addLampsToProbe, probeAt, fromHalf, toHalf } from './gidirect.js';
 import { localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
-import { warmTwin } from './twin-warm.js';
+import { warmTwin, warmMeshes } from './twin-warm.js';
+import { warmDepth } from './warmqueue.js';
 import { discardNow } from './discard.js';
 import { roomObjects, moves, staticSet } from './static-room.js';
 import { settings } from '../settings.js';
@@ -92,7 +94,7 @@ export function gridNodeProblem(Base) {
 // One a viewer, the volume nearest the view (Bevy, where textures can't be bound in arrays, takes "only the closest irradiance
 // volume to the view"): a grid is a Light, one 3D texture sampled seven times in every lit fragment shader, where 16 a stage is
 // the ceiling, and an id in every lit pipeline's key.
-let lit = null, coming = null;   // { id, bake, grid, energy }: in the scene; and its successor, while the programs it needs are made
+let lit = null, coming = null;   // { id, bake, grid, energy, dark? }: in the scene (dark: it lights nothing); and its successor, while the programs it needs are made
 let dirty = false, plannedAt = -Infinity, retryAt = Infinity, starting = false, LPG = null, failed = null, replans = 0;
 let candidates = [], wanted = null, viewCheckAt = 0;   // the volumes with a bake to draw; the one chosen; when the view was last asked
 let chain = new Set();   // every volume and what it hangs under: a change to any may move or change one
@@ -138,17 +140,18 @@ function mapOf(address) {
 }
 // mapChanges counts what may change which meshes wear the lightmap: a change to a thing that has worn it (or to what one hangs
 // under), never a person walking by: working the room's hashes out again is tens of milliseconds in a big room.
+const stamps = { grid: 0, map: 0 };   // when the grid joined the scene and when the lightmap last went on or off a mesh (ms, performance.now): for whoever times a freeze
 let mapChanges = 0, mapAt = -1, mapAsked = 0, mapFull = 0, mapHeld = false, mapThings = null, mapChain = new Set(), mapMs = 0;   // held: a bake is looking at the room
 async function mapNow() {
   const l = lit; if (!l?.file.lightmap || l.shown) return;
   const f = await mapOf(l.file.lightmap); if (lit !== l || l.shown) return;
   if (f.error) { l.mapError = f.error; return; }
-  const t0 = performance.now(); l.map = f.map; l.shown = makeShown(f.map); l.mapped = 0; mapAt = -1; mapThings = null; mapChain = new Set(); mapMs += performance.now() - t0;
+  const t0 = performance.now(); l.map = f.map; l.shown = makeShown(f.map, mapHeld ? null : (stands) => Promise.all([warmMeshes(stands, () => lit === l), warmDepth('lightmap', () => (lit === l ? stands.filter((x) => x.castShadow) : []))])); l.mapped = 0; mapAt = -1; mapThings = null; mapChain = new Set(); mapMs += performance.now() - t0;
 }
 /** Put the shown lightmap on the meshes it was made for, as the room stands: a thing changed since has another hash, so its
  *  meshes get their own geometry and material back and are lit by the probes. Models arrive late, so it is asked again. */
 function mapSync(t) {
-  const l = lit; mapAsked = t; if (mapHeld) { l.mapped = l.shown.sync([]); return; }
+  const l = lit; mapAsked = t; if (mapHeld) { l.shown.sync([]); l.mapped = l.shown.count(); return; }
   // again when such a thing changed; and every 10 s while a mesh the file names has no thing here (one changed before this page came, and may be put back)
   if (mapAt !== mapChanges || !mapThings || (l.unmatched && t - mapFull > 10000)) {
     const fold = foldOfView(state.st), vol = giVolumesOf(fold).find((v) => v.id === l.id), es = state.st.entities ?? {}; mapThings = new Map(vol ? roomThings(fold, vol).map((x) => [x.hash, x.id]) : []); mapAt = mapChanges; mapFull = t;
@@ -159,7 +162,7 @@ function mapSync(t) {
     const id = mapThings.get(e.thing), obj = id != null ? objs.get(id) : null; if (!obj?.parent) continue;
     if (!under.has(obj)) under.set(obj, meshesUnder(obj, roots)); const mesh = under.get(obj)[e.nth]; if (mesh) wanted.push({ mesh, uv: e.uv });
   }
-  l.mapped = l.shown.sync(wanted);
+  l.shown.sync(wanted); const n = l.shown.count(); if (n !== l.mapped) stamps.map = Math.round(performance.now()); l.mapped = n;
 }
 // ---- the static lamps the grid in the scene holds ----
 const lampKey = (id) => `complight:${id}`;   // realize/models.js's request for a thing's light
@@ -170,19 +173,26 @@ function lampsNow() {
   const t0 = performance.now(), es = state.st.entities ?? {}; lampsAt = lampChanges; lampsAsked = t0; lampChain = new Set();
   let any = false;
   if (lit?.file.direct?.length) for (const id in es) if (es[id]?.light?.bakeMode === 'static') { any = true; for (let k = es[id].parent?.to; k && !lampChain.has(k); k = es[k]?.parent?.to) lampChain.add(k); }
-  if (!any) { if (lit) lit.lamps = 0; setBakedLamps(null); return; }
+  if (!any || lit.dark) { if (lit) lit.lamps = 0; setBakedLamps(null); return; }   // dark: its lamps are drawn live again
   const fold = foldOfView(state.st), vol = giVolumesOf(fold).find((v) => v.id === lit.id), ids = vol ? bakedLamps(roomThings(fold, vol), lit.file) : [];
   lit.lamps = ids.length; setBakedLamps(ids.length ? new Set(ids.map(lampKey)) : null); lampsMs = performance.now() - t0;
 }
+/** Nothing to show: the grid lights nothing at once and stays in the scene until the page is left. A light fewer is another
+ *  program for every lit material, built in one frame: switching GI off froze a room for 1.5 to 5 s, and making the programs
+ *  ahead still left 3.7 s of it with a person there (12-23, RTX 4080). Dark, it costs its texture reads. */
+// So do its static lamps and its lightmap: the lamps are drawn live again at once (the rig brings its parked slots back with their
+// programs made ahead, and the cluster grid lights the lamps meanwhile), and the lightmap stays on its meshes at no light:
+// taking it off is another program for each of their materials.
+function darken() { free(coming); coming = null; if (lit && !lit.dark) { lit.dark = true; lampsNow(); } }
 function show(vol, bake) {
   const is = (l) => l?.id === vol.id && l.bake === vol.bake;
   if (coming && !is(coming)) { free(coming); coming = null; }
   const at = is(lit) ? lit : coming;
-  if (at) { place(at.grid, vol, bake.counts); at.energy = vol.energy; if (at === lit) lampsNow(); return; }
+  if (at) { place(at.grid, vol, bake.counts); at.energy = vol.energy; const was = at.dark; at.dark = false; if (at === lit) { lampsNow(); if (was) void mapNow(); } return; }
   const grid = new LPG(...vol.size, ...bake.counts); grid.texture = atlasOf(bake); place(grid, vol, bake.counts);
   // one light more or less is another program for every lit material: they are made ahead (twin-warm.js), while what lit the room goes on
   const next = coming = { id: vol.id, bake: vol.bake, file: bake, grid, energy: vol.energy, lamps: 0 };
-  void warmTwin({ light: grid, without: lit?.grid ?? null }, () => coming === next).catch(() => {}).then(() => { if (coming === next) { free(lit); lit = next; coming = null; scene.add(grid); lampsNow(); void mapNow(); } });
+  void warmTwin({ light: grid, without: lit?.grid ?? null }, () => coming === next).catch(() => {}).then(() => { if (coming === next) { free(lit); lit = next; coming = null; scene.add(grid); stamps.grid = Math.round(performance.now()); lampsNow(); void mapNow(); } });
 }
 // off for this page, and said where the capture rig looks (giDebug().off): what throws once throws every time
 function giOff(why) {
@@ -228,11 +238,11 @@ async function replan() {
   if (on) for (const id in es) if (es[id]?.['gi-volume'] !== undefined) for (let k = id; k && !chain.has(k); k = es[k]?.parent?.to) chain.add(k);
   candidates = chain.size ? giVolumesOf(foldOfView(state.st)).filter((v) => v.bake && v.energy > 0 && probeCounts(v)) : [];
   const vol = nearestView(candidates); wanted = vol?.id ?? null;
-  if (!vol) { clear(); return; }
+  if (!vol) { darken(); return; }
   if (!await ready()) return;
   const f = await fileOf(vol.bake); if (dirty) return;   // the world moved on meanwhile: this runs again
   if (f.later) retryAt = performance.now() + RETRY_MS;
-  if (f.error || !fitsBox(f.bake, vol)) clear(); else show(vol, f.bake);
+  if (f.error || !fitsBox(f.bake, vol)) darken(); else show(vol, f.bake);
 }
 
 // ---- the bake: a builder's button (edit/gi-card.js) ----
@@ -272,7 +282,7 @@ export async function bakeVolume(id, { write, upload }) {
   if (laneBusy() || pending(P.FAR) > 0) return no('the room is still loading: try again when it has');
   const { fold, vol } = here(), counts = vol && probeCounts(vol); if (!counts) return no('this volume has no size to bake, or is switched off');
   mapHeld = true; if (lit?.shown) mapSync(performance.now());   // a bake sees the room's own geometry and materials, never a lightmap that is on them
-  const bakeIt = making = { id, vol, counts, i: 0, steps: bakeSteps(counts[0] * counts[1] * counts[2], vol.bounces) };
+  const bakeIt = making = { id, vol, counts, i: 0, steps: bakeSteps(counts[0] * counts[1] * counts[2], vol.bounces) }; bus.emit?.('gi-status', id);
   try {
     const may = await write(`sha256:${'0'.repeat(64)}`, { dry: true }); if (!may.ok) return no(may.refused?.reason ?? 'the world refused it');   // asked before anything is baked or uploaded
     if (!await ready()) return no(failed);
@@ -290,6 +300,7 @@ export async function bakeVolume(id, { write, upload }) {
     const bytes = encodeBake({ counts, settings: settingsOf(vol), listed, sh, direct: [...new Set(fixed.map((t) => t.hash))].sort(), lightmap: map?.address ?? null });
     if (!here().vol) return no('the volume is gone');   // a room that changed meanwhile is stored as it was, and reads as out of date
     const r = await write(await upload(bytes)); if (!r.ok) return no(r.refused?.reason ?? 'the world refused it');
+    settling = unseen() ? 0 : performance.now();
     return { ok: true, say: `baked: ${counts.join(' × ')} light probes, ${(bytes.length / 1024).toFixed(1)} KB${fixed.length ? `, ${fixed.length} static lamp${fixed.length > 1 ? 's' : ''} whole${map ? `, a ${map.width} × ${map.height} lightmap on ${map.meshes} still thing${map.meshes > 1 ? 's' : ''} (${(map.bytes.length / 1024).toFixed(0)} KB${map.density < DENSITY ? `, ${map.density.toFixed(1)} texels a metre to fit` : ''})` : ', no lightmap (nothing flat-faced stands in the box)'}` : ''}${set.lights.length > GI_BOUNDS.lights ? `. Of its ${set.lights.length} lamps each light probe has the bounce of the ${GI_BOUNDS.lights} strongest there` : ''}${unseen() ? `. You don't see it: ${unseen()}` : ''}` };
   } catch (e) { return no(`the bake failed: ${e?.message ?? e}`); } finally {
     bakeIt.room?.traverse((o) => { if (o.isMesh) discardNow(o); }); bakeIt.grid?.dispose(); making = null; mapHeld = false; mapAsked = 0; bus.emit?.('gi-status', id);
@@ -329,6 +340,9 @@ function stepBake() {
 }
 
 // ---- where a volume's bake stands, for the builder ----
+let settling = 0;   // when this page stored a bake, until it draws it: fetched, and every lit material made again
+/** What this page is doing about baked light, for the builder's status line: {baking: 0..1}, {showing: true}, or null. */
+export const giWork = () => (making ? { baking: making.steps ? making.i / making.steps.length : 0 } : settling ? { showing: true } : null);
 /** Why this viewer is shown no baked light at all, or null. */
 const unseen = () => (giOn() ? failed ?? giSupport(renderer) : 'Global illumination is off');
 const known = new Map();   // volume id -> { key, at, standing }
@@ -342,6 +356,12 @@ export function bakeStatus(id) {
   const k = { key, bake, at: now, standing: was?.bake === bake ? was.standing : null }; known.set(id, k);
   void fileOf(bake).then((f) => { if (known.get(id) !== k) return; const s = bakeStanding(foldOfView(state.st), id, f); if (f.later) k.key = null; if (s.is !== k.standing?.is || s.why !== k.standing?.why) { k.standing = s; bus.emit?.('gi-status', id); } });
   return say(k.standing);
+}
+/** The GI volume the light on `id` is baked by: the smallest whose box holds it, or null. */
+export function volumeOver(id) {
+  const at = roomObjects()?.get(id)?.getWorldPosition(new THREE.Vector3()); if (!at) return null;
+  const size = (v) => v.size[0] * v.size[1] * v.size[2];
+  return giVolumesOf(foldOfView(state.st)).filter((v) => worldBox(v).containsPoint(at)).sort((a, b) => size(a) - size(b))[0]?.id ?? null;
 }
 // builder mode: every gi-volume's box, coloured by where its bake stands
 let building = false, outlineAt = 0;
@@ -370,13 +390,14 @@ export function updateGi() {
   if (!xr && (dirty || t > retryAt) && !starting && t - plannedAt > PLAN_MS && state.hydrated && renderer.initialized !== false) {
     starting = true; plannedAt = t; void replan().catch((e) => giOff(`bounce light failed: ${e?.message ?? e}`)).finally(() => { starting = false; });
   }
-  if (lit) lit.grid.intensity = lit.energy * glowScale();   // its lamps dim by day as the rig's do
+  if (settling && !dirty && !starting && !coming && t - settling > 500) { settling = 0; bus.emit?.('gi-status'); }
+  if (lit) lit.grid.intensity = lit.dark ? 0 : lit.energy * glowScale();   // its lamps dim by day as the rig's do
   if (lit && lampsAt !== lampChanges && t - lampsAsked > 500) lampsNow();
-  if (lit?.shown) { lit.shown.intensity(lit.energy * glowScale()); if (t - mapAsked > (mapAt !== mapChanges ? 250 : 1000)) mapSync(t); }
+  if (lit?.shown) { lit.shown.intensity(lit.dark ? 0 : lit.energy * glowScale()); if (t - mapAsked > (mapAt !== mapChanges ? 250 : 1000)) mapSync(t); }
   if ((building || outlines.size) && t - outlineAt > 250) { outlineAt = t; syncOutlines(); }
 }
 /** EW.gi: the setting, why GI is off here (null: it isn't), how many replans this page has run, each builder-mode outline's state,
  *  the grid in the scene, the one on its way, and the bake in progress (null when none). */
 export const giDebug = () => ({ on: giOn(), off: failed ?? giSupport(renderer), replans, outlines: Object.fromEntries([...outlines].map(([id, o]) => [id, o.obj.userData.giOutline])),
-  grid: lit && { id: lit.id, counts: lit.grid.resolution.toArray(), lamps: lit.lamps },
-  lightmap: lit?.map ? { size: [lit.map.width, lit.map.height], density: lit.map.density, meshes: lit.map.meshes.length, on: lit.mapped ?? 0, ms: +mapMs.toFixed(0) } : lit?.mapError ?? null, lampsMs: +lampsMs.toFixed(1), coming: coming?.id ?? null, making: making && `${making.i}/${making.steps.length}` });
+  grid: lit && !lit.dark && { id: lit.id, counts: lit.grid.resolution.toArray(), lamps: lit.lamps },
+  lightmap: lit?.map ? { size: [lit.map.width, lit.map.height], density: lit.map.density, meshes: lit.map.meshes.length, on: lit.mapped ?? 0, ms: +mapMs.toFixed(0) } : lit?.mapError ?? null, lampsMs: +lampsMs.toFixed(1), stamps: { ...stamps }, dark: lit?.dark === true, coming: coming?.id ?? null, making: making && `${making.i}/${making.steps.length}` });

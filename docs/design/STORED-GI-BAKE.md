@@ -131,8 +131,14 @@ lamp changed since comes back live beside its old baked light until somebody bak
 
 **The pool shrinks with it** (`lightrig.js`). A light slot costs every lit pixel whether a lamp burns in it or not (11-28).
 While a bake holds lamps, the pool is as many slots as there are live lamps; the rest are taken out of the scene after 20 s of
-needing fewer, and put back at once when a lamp arrives (it is lit by the cluster grid until its slot is made). Programs for
-either are made ahead (`twin-warm.js`). With no bake shown nothing is parked.
+needing fewer, their programs made ahead (`twin-warm.js`): no frame over 150 ms. They are not put back while the page lives:
+putting a light back froze the room 0.9 to 1.6 s each time, made ahead or not. A lamp with no slot is lit by the cluster grid,
+without a shadow of its own. With no bake ever shown nothing is parked, and a reload brings every slot back.
+
+**Switched off, or the volume gone** (the dark grid, above): the static lamps are drawn live again at once, and the lightmap
+stays on its meshes at no light, since taking it off is another program for each. Switching back is free. Until the page is
+reloaded the live lamps past the pool that is left are the cluster grid's, so they throw no shadows. A lightmapped copy of a
+material is itself compiled before it goes on its mesh (at its first draw the copies froze the room 3 to 5 s).
 
 **A thing changed after the bake** gets its own geometry and material back and is lit by the probes; the shadow it left in
 its neighbours' texels stays until the next bake (the stale rule above). A mesh whose triangle count is not the one stored

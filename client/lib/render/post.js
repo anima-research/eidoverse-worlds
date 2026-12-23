@@ -48,11 +48,13 @@
 import { THREE } from '../core.js';
 import { tee } from '../base.js';
 import { settings } from '../settings.js';
+import { roomForAo } from './textureroom.js';
 import { screenWhite } from './tonemap.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { pass, mrt, output, diffuseColor, texture, vec4, float, renderOutput } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa as smaaNode } from 'three/addons/tsl/display/SMAANode.js';
+import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
 import { makePrePass } from './prepass.js';
 import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
@@ -113,7 +115,8 @@ export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); }
 const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
 const viewerAo = () => (settings.effective('post.enabled') ? (settings.effective('post.ao') ?? 100) / 100 : 0);
 const viewerSsil = () => (settings.effective('post.enabled') ? (settings.effective('post.ssil') ?? 100) / 100 : 0);
-let built = null;          // { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, u, scene, camera, key, frames, smaaCurve, aa, encode }
+const TAA_SHARPEN = 0.2;   // RCAS's stops down from its most: FSR's own default
+let built = null;          // { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, u, scene, camera, key, frames, aaCurve, aa, encode }
 let failed = null;
 let builds = 0, active = false, why = 'no pass asked: the world\'s environment sets no glowEnabled';
 
@@ -136,6 +139,7 @@ function aoWhyNot() {
   if (!settings.effective('post.enabled')) return 'off: this viewer\'s post effects';
   if (!(viewerAo() > 0)) return 'off: this viewer\'s ambient occlusion at 0%';
   if (!(SSAO.intensity > 0)) return 'no ambient occlusion asked: ssaoIntensity 0';
+  if (!roomForAo()) return 'no texture unit to spare: reload the page, and the lamp shadows make room';
   return null;
 }
 function ssilWhyNot() {
@@ -243,16 +247,21 @@ function build(renderer, scene, camera, key) {
   // screen-space AA (Godot's screen_space_aa, SMAA 1x medium): on the tone-mapped picture before its sRGB encode, as three's
   // SMAANode asks. The pipeline's own output transform is replaced by the two halves around it, with the curve named at build
   // (a curve change rebuilds: postPass); exposure stays live (ToneMappingNode reads renderer.toneMappingExposure)
-  const smaaCurve = passes.includes('smaa') ? renderer.toneMapping : null;
+  const aaCurve = passes.includes('smaa') || taa ? renderer.toneMapping : null;
   let aa = null;
-  if (smaaCurve !== null) {
-    aa = smaaNode(renderOutput(vec4(out, color.a), smaaCurve, THREE.LinearSRGBColorSpace));
-    for (const n of [aa, aa.textureNode]) n.updateBeforeType = THREE.NodeUpdateType.RENDER;   // SMAA and the picture it reads: once per draw, as the scene pass (a still: PXA10)
+  if (taa) {   // a history read between pixels softens what moves, so the finished picture is sharpened, as FSR does after its own: RCAS, on the encoded colour, held back where it would ring
+    aa = sharpen(renderOutput(vec4(out, color.a), aaCurve, renderer.outputColorSpace), TAA_SHARPEN);
+    encode = aa;
+  } else if (aaCurve !== null) {
+    aa = smaaNode(renderOutput(vec4(out, color.a), aaCurve, THREE.LinearSRGBColorSpace));
     encode = renderOutput(aa, THREE.NoToneMapping, renderer.outputColorSpace);
+  }
+  if (aa) {
+    for (const n of [aa, aa.textureNode]) n.updateBeforeType = THREE.NodeUpdateType.RENDER;   // it and the picture it reads: once per draw, as the scene pass (a still: PXA10)
     pipe.outputNode = deband(encode);   // Godot dithers in SMAA's blend, last
   }
   builds++;
-  built = { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, u, scene, camera, key, frames: 0, smaaCurve, aa, encode };
+  built = { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, u, scene, camera, key, frames: 0, aaCurve, aa, encode };
   tune(built);
 }
 
@@ -336,7 +345,7 @@ export function postPass(renderer, scene, camera) {
   }
   dropEyeGlow();
   if (!key) return null;
-  if (built && (built.key !== key || built.scene !== scene || built.camera !== camera || (built.smaaCurve !== null && built.smaaCurve !== renderer.toneMapping))) teardown();
+  if (built && (built.key !== key || built.scene !== scene || built.camera !== camera || (built.aaCurve !== null && built.aaCurve !== renderer.toneMapping))) teardown();
   return () => draw(renderer, scene, camera, key);
 }
 

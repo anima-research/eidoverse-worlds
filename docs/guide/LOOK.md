@@ -37,6 +37,21 @@ act {verb: "batch", args: {requests: [
 
 Then `screenshot {}` and adjust one number at a time. `undo` takes the last change back.
 
+## The sky's own colour
+
+`sky.color` is the colour behind the clouds, the sun and the stars: one colour, or a gradient from the horizon (`at: 0`) to
+straight up (`at: 1`; 0.5 is halfway, 45°).
+
+```
+act {verb: "set", args: {id: "@world", component: "sky", merge: true, value: {color: {
+  stops: [{at: 0, color: 0xff7ab8}, {at: 0.2, color: 0xb06be0}, {at: 1, color: 0x4a2a8a}], blend: "linear", space: "oklab"}}}}
+```
+
+Looking straight ahead you see mostly the first third, so put your second colour low if you want to see it. Fog takes the
+horizon's colour unless you set `fogLightColor`, and the soft light and reflections follow. The colours are as you picked them
+while the sun is well up, fade through sunset, and are very dark at night. `clouds: "clear"` leaves the colour bare, and
+`color: null` gives the sky its own colours back. In a browser it is the bar in the Sky panel.
+
 ## The settings
 
 ### Brightness and colour
@@ -154,7 +169,7 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   `light-and-sky`, or with none the first that is `light-only`. `skyMode` on a directional light
   says what the sky does: `light-only` (the default: the sky keeps its own clock sun), `light-and-sky` (the sky draws its
   sun where the light points) or `sky-only` (the sky's sun is there and the light lights nothing). Switch the light off
-  and the sky goes back to its clock. The gradient sky and the basic sky follow a light; the detailed sky does not yet.
+  and the sky goes back to its clock. The basic sky follows a light; the detailed sky does not yet.
 - **A new world's light.** A new world has no sky, and is founded with a directional light called Key light and an
   ambient colour (`environment.ambientLightColor`). Move it, recolour it or delete it like anything else. With it deleted
   and the ambient colour black, the world is dark. A world made before this stores neither and is lit as it was.

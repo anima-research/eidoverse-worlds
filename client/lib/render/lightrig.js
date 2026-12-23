@@ -4,6 +4,7 @@ import { CONFIG, tee, bus } from '../base.js';
 import { leanPointShadow } from './pointshadow.js';
 import { pcf5, pointPcf5, spotBiasNode, REACH_TEXELS } from './shadowfilter.js';
 import { settings, SETTINGS, lightBudget } from '../settings.js';
+import { countRoom, aoWanted, giWanted } from './textureroom.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
 import { shadowCuts } from './layers.js';
@@ -67,8 +68,8 @@ const _csmParam = CONFIG.params.get('csm');
 export const SUN_CASCADES = _csmParam == null || _csmParam === '' ? 4 : [1, 2, 4].includes(Math.round(+_csmParam)) ? Math.round(+_csmParam) : 4;
 // the sun's atlas, the sky's reflection, three's reflectance table and the clouds' shadow noise (materials.js); then one each for
 // the cluster grid, the world's ambient occlusion where this viewer lets it draw (ao.js) and bounce light where they have it on (gi.js)
-const GI_AT_BOOT = settings.effective('gi.enabled');
-const FIXED_SAMPLERS = 4 + (clusters ? 1 : 0) + (settings.effective('post.enabled') && settings.effective('post.ao') > 0 ? 1 : 0) + (GI_AT_BOOT ? 1 : 0);
+const GI_AT_BOOT = giWanted(), AO_AT_BOOT = aoWanted();
+const FIXED_SAMPLERS = 4 + (clusters ? 1 : 0) + (AO_AT_BOOT ? 1 : 0) + (GI_AT_BOOT ? 1 : 0);
 // Godot's soft shadow filter at its default quality, Soft Low (rendering/lights_and_shadows/{directional,positional}_shadow/
 // soft_shadow_filter_quality = 2): a disk of radius quality_radius 2.0 × Light3D.shadow_blur 1.0 texels of the light's own
 // map, for every light type alike (renderer_scene_render_rd.cpp:1194-1197, :1241-1244; scene_forward_lights_inc.glsl:312-408).
@@ -95,8 +96,7 @@ const samplersAt = (c) => Math.min(N_SLOTS, c) + (_spotShadowsParam === '0' ? 0 
 export const lampShadowFit = () => { let c = LAMP_SHADOW_CHOICES.at(-1); while (c > 1 && samplersAt(c) > TEXTURE_UNITS) c--; return c; };
 const N_SHADOWED = Math.min(lampShadowCount(), lampShadowFit());
 if (N_SHADOWED < lampShadowCount()) tee(`[lightrig] shadowed lamps ${lampShadowCount()} capped at ${N_SHADOWED}: ${TEXTURE_UNITS} texture units here`);
-/** Is there a texture unit for bounce light? Counted in at boot when it was on; switched on later, only if one is spare. */
-export const roomForGi = () => GI_AT_BOOT || samplersAt(N_SHADOWED) < TEXTURE_UNITS;
+countRoom({ ao: AO_AT_BOOT, gi: GI_AT_BOOT, units: TEXTURE_UNITS - samplersAt(N_SHADOWED) });
 const N_CAST = Math.min(N_SLOTS, N_SHADOWED);
 let _prefShadows = settings.get('shadows.enabled');
 for (let i = 0; i < N_SLOTS; i++) {
@@ -389,9 +389,11 @@ export const lampBaked = (key) => { const r = requests.get(key); return !!r && !
 // A slot costs every lit pixel whether or not a lamp burns in it (11-28, Intel UHD: all lamps baked and 4 slots drew as 4 live
 // lamps did), so baking a lamp saves a viewer nothing unless the pool shrinks with it. While a bake holds lamps the pool is as
 // many slots as there are live lamps to fill them: the rest are PARKED, out of the scene, and three compiles for those left.
-// It grows at once when a lamp arrives (a person carrying a lantern walks in) and shrinks after PARK_AFTER_MS of needing less;
-// either way the programs are made ahead (twin-warm.js), and a lamp waiting for its slot is lit by the cluster grid meanwhile,
-// which is why nothing is parked without one. No bake shown, nothing parked: the rig as it always was.
+// It shrinks after PARK_AFTER_MS of needing fewer, with the programs made ahead (twin-warm.js): no frame over 150 ms (12-23,
+// RTX 4080). It does NOT grow back while the page lives, as the dark grid of gi.js stays: a light put back into the scene
+// froze the room 0.9 to 1.6 s each time, programs made ahead or not (Global illumination switched off, a person carrying a
+// lantern walking in). A lamp with no slot is lit by the cluster grid, without a shadow of its own, which is why nothing is
+// parked without one. No bake ever shown, nothing parked: the rig as it always was. A reload brings every slot back.
 export const PARK_AFTER_MS = 20000;
 const _park = { points: 0, spots: 0, less: [0, 0], busy: false, moves: 0, held: CONFIG.params.get('park') === '0' };   // held: nothing is parked (?park=0, the lab's A/B)   // how many of each pool are out of the scene (from the top); since when each has needed fewer
 const poolN = () => N_SLOTS - _park.points, spotN = () => N_SPOT - _park.spots;
@@ -400,7 +402,8 @@ function unseatParked() { for (const r of requests.values()) { if (r.slot >= poo
 function fitPools(now) {
   if (_park.busy || !clusters || (_baked === null && !_park.points && !_park.spots)) return;
   let points = 0, spotsWanted = 0; for (const r of requests.values()) if (live(r)) { if (r.spot) spotsWanted++; else points++; }
-  const want = _baked === null || _park.held ? [N_SLOTS, N_SPOT] : [Math.min(N_SLOTS, points), Math.min(N_SPOT, spotsWanted)], have = [poolN(), spotN()], pools = [slots, spotSlots], to = [...have];
+  const have = [poolN(), spotN()], pools = [slots, spotSlots], to = [...have];
+  const want = _park.held ? [N_SLOTS, N_SPOT] : _baked === null ? have : [Math.min(have[0], points), Math.min(have[1], spotsWanted)];
   for (let k = 0; k < 2; k++) {
     if (want[k] >= have[k]) _park.less[k] = 0; else _park.less[k] ||= now;
     if (want[k] > have[k] || (want[k] < have[k] && now - _park.less[k] >= PARK_AFTER_MS)) to[k] = want[k];

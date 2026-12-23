@@ -90,6 +90,11 @@ export function openWorldCard(key) {
   if (key) scrollToEnvCard(key);   // as the Hierarchy's environment row does (G2-067)
 }
 const openEnvCard = (key) => { const g = `c:${key}`; if (!isOpen(WORLD_ID, g)) toggleFold(WORLD_ID, g); };
+/** Create ▸ Environment ▸ Sky: a world with no sky gets the ordinary one, and its card opens either way. */
+export function createSky() {
+  if (state.st.sky == null) { const r = commitEdit(WORLD_ID, 'sky.clouds', 'cumulus'); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); }
+  openWorldCard('sky');
+}
 /** After the repaint, the world card's header for `key` scrolled into view. */
 const scrollToEnvCard = (key) => { const title = schemaFor(WORLD_ID)?.sections?.list?.find((x) => x.key === key)?.title ?? key; requestAnimationFrame(() => cardHeader(title)?.scrollIntoView?.({ block: 'nearest' })); };
 const cardHeader = (title) => [...document.querySelectorAll('[data-frame="inspector"] .sp-group')].find((b) => b.textContent.replace(/^[▸▾]\s*/, '').trim().startsWith(title));
@@ -110,6 +115,7 @@ const ENV = [
   { key: 'weather', label: 'Weather', icon: 'sparkle', gone: 'clear weather (a forecast stops too)' },
   { key: 'terrain', label: 'Terrain', icon: 'mountains', gone: 'the default flat ground' },
   { key: 'grass', label: 'Grass', icon: 'plant', gone: 'no grass' },
+  { key: 'environment', label: 'Environment', icon: 'lightbulb', gone: 'the plain look: no fog, glow or ambient light of the world\'s own' },
 ];
 const wxOf = () => state.st.sky?.weather ?? state.st.sky?.override?.weather ?? null;
 function removeEnv(key) {

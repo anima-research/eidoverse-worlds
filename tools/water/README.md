@@ -28,7 +28,7 @@ volume, when factor 1 is written so the volumes overlap as the waters do; each l
 anything else in `air` rides `imported:air`, listed under `unmapped`.
 Each `traversal` route is a child with `climb {points, reach, speed}` and its name as
 `label`; `collision {enabled: false}` is `collider {enabled: false}`; `environment` goes
-to `@world.spawn`, `@world.bounds`, `@world.sky.gradient`, `@world.terrain {kind: 'flat', height}` (the floor), a
+to `@world.spawn`, `@world.bounds`, `@world.sky.color`, `@world.terrain {kind: 'flat', height}` (the floor), a
 directional sun thing and a dust `particles` child, and what has no home (the sky's
 `ambient`, and a particles count or range only where the effect had to clamp it) rides `imported:environment`, listed
 under `unmapped`. The `vehicle` is `drive` on the submarine and a helm child

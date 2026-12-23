@@ -139,7 +139,7 @@ export const CARRIED = {
   collision: { feature: "collision on/off toggle", to: "collider {enabled}" },
   vehicle: { feature: "vehicle", to: "drive {maxSpeed: speed, turnRate, climbRate: speed} on the host + a helm child (socket at helm, station {action: 'drive', input: {move: 'drive'}, exit}); minY/maxY → two hidden walls only this vehicle meets (collider {blocks: ['hulls'], layer: [its own band layer]}, its host's collider {mask: [1, that layer]}: Godot's collision layers), set off by the hull's measured box so its origin keeps main's band (the floor's top at minY less the hull's reach below its origin, the ceiling's bottom at maxY plus its reach above; a hull this host can't measure: at minY/maxY themselves, the whole hull in the band); walls stand at [0, y, 0] and span 200 km (every legal x/z), so the vehicle meets its band wherever it moves, and another vehicle passes through it; each is locked (builder strength, as every translated lock: no edit moves or deletes it by accident, a builder may lift it knowingly); probes → imported:vehicle, listed with what becomes of it (FATES)" },
   picture: { feature: "picture on a model's part", to: "material {node: part, texture: src, description: look, lit} (flip: true has no field there: imported:material, listed); with no part: imported:picture, listed" },
-  environment: { feature: "environment", to: "spawn → @world.spawn (else a spawn-point thing), bounds → @world.bounds (its min.y lowered to 2 m below a flat floor under it), floor → @world.terrain {kind: 'flat', height} (unless the world has a terrain: then listed, unmapped), sky → @world.sky.gradient + a directional light thing (the sun), particles → a particles child naming a derived dust document (main's count, range and colour, within the effect limits); the rest imported:environment, listed" },
+  environment: { feature: "environment", to: "spawn → @world.spawn (else a spawn-point thing), bounds → @world.bounds (its min.y lowered to 2 m below a flat floor under it), floor → @world.terrain {kind: 'flat', height} (unless the world has a terrain: then listed, unmapped), sky → @world.sky.color + a directional light thing (the sun), particles → a particles child naming a derived dust document (main's count, range and colour, within the effect limits); the rest imported:environment, listed" },
 };
 /** main's picture (an image on a named part of its model) → {material, left (imported:material), whole (imported:picture,
  *  when there is no part to put it on: main drew nothing then)}. A flip of false is main's default, the material's own. */
@@ -190,8 +190,6 @@ export function climbPartsOf(host, d) {
       climb: { points: path.map((p) => [...p]), reach: clampN(radius, 0.3, 3, 1.4), speed: clampN(speed, 0.3, 4, 1.3) }, ...(Object.keys(rest).length ? { [keyed("imported", "climb")]: rest } : {}) }]); });
   return { children, left };
 }
-const srgbLin = (c, d) => { const n = typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? parseInt(c.slice(1), 16) : Number.isInteger(c) ? c : d;
-  return [16, 8, 0].map((k) => { const x = ((n >> k) & 255) / 255; return +(x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).toFixed(6); }); };
 const hexInt = (c, d) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? parseInt(c.slice(1), 16) : Number.isInteger(c) ? c : d);
 function qZTo(d) { const n = Math.hypot(...d); if (!(n > 0)) return [0, 0, 0, 1]; const [x, y, z] = d.map((v) => v / n);
   if (z < -1 + 1e-9) return [0, 1, 0, 0]; const w = 1 + z, q = [-y, x, 0, w], m = Math.hypot(...q); return q.map((v) => +(v / m).toFixed(9)); }
@@ -211,7 +209,7 @@ export function environmentPartsOf(host, env, has = {}) {
     if (h !== floor) clamped.push({ field: "floor", was: floor, now: h, why: "a terrain height is within ±1e4 m" }); }
   else if (floor !== undefined) { left.floor = floor; fields.push([Number.isFinite(floor) ? "floor (the world already has a terrain)" : "floor", null]); }
   if (sky && typeof sky === "object" && !Array.isArray(sky)) { const { horizon, zenith, sunColor, sunIntensity, sunDirection, ...skyRest } = sky;
-    world.sky = { gradient: { top: srgbLin(zenith, 0x3686b8), horizon: srgbLin(horizon, 0xb8d4e0) } }; fields.push(["sky.horizon, sky.zenith", "@world.sky.gradient"]);
+    world.sky = { color: { stops: [{ at: 0, color: hexInt(horizon, 0xb8d4e0) }, { at: 1, color: hexInt(zenith, 0x3686b8) }], blend: "linear", space: "linear" } }; fields.push(["sky.horizon, sky.zenith", "@world.sky.color"]);
     const id = envChildId(host, "sun"), dir = v3(sunDirection) && Math.hypot(...sunDirection) > 0 ? sunDirection : [0.4, 0.8, 0.2];
     things.push([id, { transform: ID_POSE([0, 0, 0], qZTo(dir)), label: "sun", light: { kind: "directional", color: hexInt(sunColor, 0xfff4df), intensity: Number.isFinite(sunIntensity) ? Math.max(0, sunIntensity) : 3, decay: 2, daytime: "full" } }]);
     fields.push(["sky.sunColor, sky.sunIntensity, sky.sunDirection", id]);

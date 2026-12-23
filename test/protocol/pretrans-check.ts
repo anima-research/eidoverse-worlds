@@ -794,7 +794,7 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "socket.accepts": "other", "station.who": "other", "station.input": "other",
     "physics.who": "other", "physics.shape": "other", "grabbable.who": "other", "grabbable.fits": "other", "grabbable.use": "other",
     "captions.line": "other",
-    "sky.forecast": "other", "sky.override": "other", "sky.gradient": "other", "sky.colors": "other",
+    "sky.forecast": "other", "sky.override": "other", "sky.color": "color", "sky.colors": "other",
     "grass.color": "other", "grass.rows": "other", "grass.corn": "other", "grass.strokes": "other",
     "structure.labels": "other", "structure.levels": "other", "particles.params": "other",
     "imported-behavior.caps": "other", "imported-behavior.knobs": "other", "imported-behavior.state": "other",

@@ -42,6 +42,7 @@ const CASES = {
   n8noao: { stored: '8', n: 6, units: 16, url: '?spotshadows=0&clusters=0', set: { 'shadows.lampCount': 8, 'post.ao': 0 } },
   n4gi: { stored: '4', n: 1, units: 16, set: { 'shadows.lampCount': 4, 'gi.enabled': true }, gi: [true, true] },
   n4gilater: { stored: '4', n: 2, units: 16, gi: [false, true] },
+  n4aolater: { stored: '4', n: 3, units: 16, set: { 'shadows.lampCount': 4, 'post.ao': 0 }, aoLater: true },   // off at boot: the lamps took its unit
   n8grid: { stored: '8', n: 4, units: 16, url: '?spotshadows=0' },
   spot1: { stored: null, n: 1, spots: true },   // spots: one dial over both kinds, at today's default
   spot2: { stored: '2', n: 2, spots: true },
@@ -71,6 +72,7 @@ if (CASE) {
   // the context's fragment texture units, as WebGL 2 reports them (MAX_TEXTURE_IMAGE_UNITS = 0x8872); absent: unreadable
   if (C.units) renderer.backend = { isWebGLBackend: true, gl: { MAX_TEXTURE_IMAGE_UNITS: 0x8872, getParameter: (k) => (k === 0x8872 ? C.units : 0) } };
   const rig = await import('../../client/lib/render/lightrig.js');
+  const room = await import("../../client/lib/render/textureroom.js");
   const rows = [];
   const check = (name, ok, note = '') => rows.push([name, Boolean(ok), typeof note === 'string' ? note : JSON.stringify(note)]);
   const out = () => console.log(`__RESULT__${JSON.stringify(rows)}`);
@@ -118,7 +120,14 @@ if (CASE) {
     check('P3 …none of the three is a setting, so none is stored', !Object.keys((await import('../../client/lib/settings.js')).SETTINGS).some((k) => k.startsWith('lights.') || k === 'shadows.lampUpdates'));
   }
   if (C.gi) {   // room for bounce light: counted in when it was on at boot, else only where a unit is spare
-    check(`F2 bounce light ${C.set ? 'on at boot' : 'switched on later'}, ${N} casting slot(s) on ${C.units} units: ${C.gi[0] ? 'there is room for it' : 'no room until a reload, rather than a model that is not drawn'}`, rig.roomForGi() === C.gi[0], rig.roomForGi());
+    check(`F2 bounce light ${C.set ? 'on at boot' : 'switched on later'}, ${N} casting slot(s) on ${C.units} units: ${C.gi[0] ? 'there is room for it' : 'no room until a reload, rather than a model that is not drawn'}`, room.roomForGi() === C.gi[0], room.roomForGi());
+  }
+  if (C.aoLater) {   // an effect switched on after boot with no unit spare waits, and says so, rather than one sampler too many in every lit material
+    const { settings } = await import('../../client/lib/settings.js');
+    check('F3 no unit spare: ambient occlusion off waits for nothing', room.awaitsReload('post.ao') === false && room.roomForAo() === false, room.roomForAo());
+    settings.set('post.ao', 100); check('F3 …switched on, it waits for a reload', room.awaitsReload('post.ao') === true);
+    settings.set('gi.enabled', true); check('F3 …and so does bounce light', room.awaitsReload('gi.enabled') === true);
+    settings.set('post.enabled', false); check('F3 …post effects off: occlusion waits for nothing again', room.awaitsReload('post.ao') === false);
   }
   if (C.stored === '8') {
     const units = C.url?.includes('texunits=64') ? 64 : C.units ?? 16;

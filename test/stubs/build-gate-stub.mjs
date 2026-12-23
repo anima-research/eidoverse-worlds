@@ -67,6 +67,8 @@ export const report = () => {};
 export const loadGLB = async () => new THREE.Object3D();
 export const libLabels = new Map();
 export const modelName = (m) => String(m ?? "").split("/").pop().replace(/\.[a-z0-9]+$/i, "") || "thing";   // assets.js modelName (address fix 10-16)
+export const shapeLightGizmo = (m, L) => { m.material?.color?.set?.(L.color); };
+export const dropLightGizmo = (m) => { m.parent?.remove(m); };
 export const makeLightGizmo = () => new THREE.Object3D();
 
 // world.js also exports findPart, which socketedit.js imports: build.js pulls in
@@ -139,3 +141,4 @@ export const claimStatus = (id, { content = null } = {}) => { if (content != nul
 export const releaseStatus = () => {};
 export { html } from '../../client/lib/ui/markup.js';
 export const foldRecord = (id) => comps.get(id) ?? null;
+export const syncSelectOutline = () => new Map(), clearSelectOutline = () => {}, selectOutlineDebug = () => ({ drawn: new Map() });

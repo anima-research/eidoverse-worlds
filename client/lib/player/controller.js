@@ -928,6 +928,9 @@ export function updateSpectator(dt, remote) {
 
 export function setCamYaw(v) { camYaw = Math.atan2(Math.sin(v), Math.cos(v)); }
 export function setCamPitch(v) { camPitch = THREE.MathUtils.clamp(v, -0.9, 1.2); }
+/** How the camera looks at me, and putting it back (camview.js: a refresh keeps it). Never the editor's far camera. */
+export const camView = () => ({ yaw: camYaw, pitch: camPitch, dist: Math.min(camDist, PLAY_DIST) });
+export function setCamView({ yaw, pitch, dist }) { setCamYaw(yaw); setCamPitch(pitch); camDist = THREE.MathUtils.clamp(dist, 0, PLAY_DIST); firstPerson = camDist < 0.4; }
 export function setPosture(p) { posture = p; }
 let mountedHook = () => false, offToSitHook = () => false;
 /** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (localbody.js dismountMe) */
