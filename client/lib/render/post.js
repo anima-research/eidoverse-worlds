@@ -107,7 +107,7 @@ export function drawStill(draw) {
     for (let k = 0; k < TAA_SAMPLES && built?.taa === t; k++) { t.still(k); const n = drawn; draw(); if (drawn === n) break; }
   } finally { t.still(null); }
 }
-/** The next frame takes the converged exposure at once (a still or an agent's snapshot: capture.js; a new world). */
+/** The next frame takes the converged exposure at once (a still or an agent's screenshot: capture.js; a new world). */
 export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); }
 
 const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);

@@ -84,7 +84,7 @@ export class AutoExposureNode extends TempNode {
     this.uLo.value = Math.min(minLuma, maxLuma); this.uHi.value = Math.max(minLuma, maxLuma);
   }
 
-  /** The next frame takes the converged value at once: a still, an agent's snapshot, a new world. */
+  /** The next frame takes the converged value at once: a still, an agent's screenshot, a new world. */
   settle() { this.force = true; }
 
   _materials() {

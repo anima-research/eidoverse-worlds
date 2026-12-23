@@ -485,7 +485,7 @@ if (CASE) {
     rig.releaseCaster('by-far'); world.remove(g); rig.releaseLight('far:lamp'); settle(); }
 
   console.log('OUT OF VIEW');
-  { // a snapshot or the XR mirror draws from another pose with no frame between (render-real LS5 is the pixel row)
+  { // a screenshot or the XR mirror draws from another pose with no frame between (render-real LS5 is the pixel row)
     rig.requestLight('room:behind', { authored: true, intensity: 20, range: 3, shadows: true, pos: [0, 1, 8] });   // 8 m behind the eye
     settle();
     const k = 'room:behind', near = box([0.3, 0.25, 8]); frames(2);
