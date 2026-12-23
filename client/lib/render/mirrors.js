@@ -39,14 +39,15 @@ const glasses = new Map();   // entity id -> glass
 let dirty = true, failed = null, passes = 0, still = false, liveNow = [], ms = 0;
 
 // ---- the glass ----
-const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
+let _blank = null;
+const blank = () => (_blank ??= Object.assign(new THREE.DataTexture(new Uint8Array(4), 1, 1), { needsUpdate: true }));
 /** Polished metal under the mirror's picture, once there is one: the picture's own light, over the metal by how much of it there is.
  *  Its fog is in the picture already (the camera behind the glass is as far from a thing as the light travelled), so it goes over the metal's. */
-class GlassMaterial extends THREE.MeshStandardNodeMaterial {
+class GlassMaterial extends (THREE.MeshStandardNodeMaterial ?? class {}) {   // a headless test's three has none
   static get type() { return 'EwMirrorGlass'; }
   constructor() {
     super({ color: 0xffffff, metalness: 1, roughness: 0.03 }); this.name = 'mirror';
-    this.picture = [0, 1].map(() => TSL.texture(blank));   // one an eye. Nodes on the material: three then refreshes its uniforms at every draw
+    this.picture = [0, 1].map(() => TSL.texture(blank()));   // one an eye. Nodes on the material: three then refreshes its uniforms at every draw
     this.shown = TSL.uniform(0); this.whole = TSL.uniform(1);
     this.lookup = [0, 1].map(() => TSL.uniform(new THREE.Matrix4())); this.share = [0, 1].map(() => TSL.uniform(new THREE.Vector2(1, 1)));
     this.shownNode = this.shown;
@@ -67,7 +68,7 @@ function makeGlass(id) {
   mesh.userData = { mirrorGlass: true, collision: false, noDrawBatch: true, noMaterialOverride: true, noWet: true, noCloudShadow: true, noCamCollide: true, noSupportCheck: true, perfscopeIgnore: true };
   return { id, mesh, size: '', half: [0, 0], corners: [0, 1, 2, 3].map(() => new THREE.Vector3()), eyes: [], since: 0, ready: '', warming: '', idleAt: 0 };
 }
-function freeEyes(g) { for (const e of g.eyes) e.target?.dispose(); g.eyes = []; g.since = 0; g.mesh.material.shown.value = 0; for (const p of g.mesh.material.picture) p.value = blank; }
+function freeEyes(g) { for (const e of g.eyes) e.target?.dispose(); g.eyes = []; g.since = 0; g.mesh.material.shown.value = 0; for (const p of g.mesh.material.picture) p.value = blank(); }
 function dropGlass(id) { const g = glasses.get(id); if (!g) return; glasses.delete(id); g.mesh.removeFromParent(); freeEyes(g); g.mesh.geometry.dispose(); g.mesh.material.dispose(); }
 /** The plane mesh the glass is on (models.js syncParts), or null while there is none. */
 const planeOf = (id) => host.objects().get(id)?.children.find((c) => c.userData?.meshPart && c.userData.meshShape === 'plane') ?? null;
@@ -190,9 +191,10 @@ export function drawMirrors(drawWorld) {
         const waiting = globalThis.__syncGate?.deferred ?? 0;
         asMirror(people, t0, () => drawOne(g, eyes, how !== 'full', people ? (cam) => renderer.render(scene, cam) : drawWorld));
         if (!now && (globalThis.__syncGate?.deferred ?? 0) - waiting > MANY) g.since = t0 + HOLD_MS;   // a new sky, a room's reflections: every lit thing at once
-        g.since ||= now ? t0 - EASE_MS : t0; g.idleAt = 0;
+        g.since ||= t0; g.idleAt = 0;
         const m = g.mesh.material; m.whole.value = people ? 0 : 1;
-        m.shown.value = Math.min(1, Math.max(0, t0 - g.since) / EASE_MS) * Math.min(1, (MIRROR_BOUNDS.reach - d) / MIRROR_BOUNDS.fade); liveNow.push(g.id);
+        m.shown.value = (now ? 1 : Math.min(1, Math.max(0, t0 - g.since) / EASE_MS)) *   // a still: whole at once
+          Math.min(1, (MIRROR_BOUNDS.reach - d) / MIRROR_BOUNDS.fade); liveNow.push(g.id);
       }
     } else for (const g of glasses.values()) seat(g);
   } catch (e) { failed = String(e?.message ?? e).slice(0, 300); tee(`[mirror] mirrors failed, polished metal for this page: ${failed}`); liveNow = []; }
