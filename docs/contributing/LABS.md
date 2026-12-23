@@ -124,11 +124,6 @@ Four checks need things that a gate host lacks, so they live in `test/labs/` and
   it once the world is realized, in a real browser. It needs a GPU, so a GPU-less host fails it at the first
   screenshot (docs/operator/REMOTE-SCREENSHOTS.md). The broker and the watchdog's verdict are gated (screenshots,
   render-health).
-- `test/labs/gemini-live-lab.ts` exercises the Slice 1c multimodal harness (1 fps streamed vision with GPU-budget admission,
-  lease lifecycle, Gemini Live BidiGenerateContent with automatic VAD disabled for manual Talk-at floor control,
-  and `IkEasingAnimWorker` emitting 15 Hz `pose.xr` from director functions `look_at`/`reach`/`gesture`;
-  `docs/design/LOCAL-INFERENCE-STACK.md §5`). Requires a keeper-supplied `GEMINI_API_KEY` and a private, consenting
-  world (`LAB_WORLD=...`), or runs offline wiring verification via `bun test/labs/gemini-live-lab.ts --dry-run`.
 
 ## Tools and repros
 
