@@ -401,6 +401,10 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   box, then the later id, and each takes what those before it left; the zone's `blend` fades it outside the box and its
   `weight` scales it. A renderer takes the picture itself and draws a bounded number of probes, the nearest the eye
   (`PROBE_BOUNDS`). shared/zone.js `reflectionProbesOf` is the one reading, client/lib/render/reflection-probe.js draws it
+- **A mirror is `mirror {}`** on a thing with a `mesh` of shape `plane` (VRChat's VRC_MirrorReflection, Resonite's CameraPortal;
+  Godot has none): the plane's upper face (+Y in the thing's frame) reflects the world; its underside is the mesh's own. Look only,
+  and bounded: how it is drawn is each viewer's choice, a renderer may draw a few of the nearest (`MIRROR_BOUNDS`) or none, and
+  a mirror in a mirror need not be one. client/lib/render/mirrors.js draws it
 - **A physics volume is `physics-volume {kind, factor?, modes?}`** on a thing with a box or global `zone` (Godot Area3D's
   overrides, Unreal's Physics Volume): with `kind: speed`, a body inside moves at `factor` × its own speed (walking,
   running, wading, the stroke, the 3D swim; 0.05..10, absent 1), in the movement modes it names (`modes`, a non-empty list of

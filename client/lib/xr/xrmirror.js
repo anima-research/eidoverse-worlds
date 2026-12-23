@@ -4,6 +4,7 @@
 //
 // three's XRManager sizes the CanvasTarget to the XR layer for the whole session, so a canvas pass would draw through
 // a target the size of both eyes; for this pass only the CanvasTarget gets the canvas's real size back.
+// A mirror hanging in the world is another thing (render/mirrors.js); it shows here as the wearer's eyes last saw it.
 // Never read the XR layer's framebuffer (blitFramebuffer): on Windows it belongs to the SteamVR compositor and froze the GPU.
 import { THREE, renderer, scene, camera } from '../core.js';
 import { isPresenting, withHeadShown } from './xr.js';
@@ -82,8 +83,8 @@ function showMirrorBanner(why, kind = 'killed') {
   banner.style.background = `color-mix(in srgb, ${tone} 14%, var(--bg, #101818))`;
   banner.style.border = `1px solid color-mix(in srgb, ${tone} 70%, transparent)`;
   banner.innerHTML = kind === 'killed'
-    ? '<b>Desktop mirror paused while you\'re in VR</b><br>' + why + '<br><span style="opacity:.75;font-size:13px">It comes back on your next entry (Settings › VR › Desktop mirror).</span>'
-    : '<b>In VR</b><br><span style="opacity:.75;font-size:13px">Desktop mirror is off (Settings › VR › Desktop mirror).</span>';
+    ? '<b>Desktop view paused while you\'re in VR</b><br>' + why + '<br><span style="opacity:.75;font-size:13px">It comes back on your next entry (Settings › VR › Desktop view).</span>'
+    : '<b>In VR</b><br><span style="opacity:.75;font-size:13px">Desktop view is off (Settings › VR › Desktop view).</span>';
 }
 const hideMirrorBanner = () => { banner?.remove(); banner = null; bannerKind = null; };
 const syncInVRLabel = () => {
@@ -98,7 +99,7 @@ export function tickXRMirror() {
   if (!isPresenting() || xrPrefs.mirror === 'off' || mirrorKilled || failed) return;
   if (xrCurtainOn()) return;
   // stats.holdKill (a probe's): the count stays at 0 while held, so a release starts it from zero
-  { const now = performance.now(); if (lastTick && now - lastTick > 30 && !stats.holdKill) { if (++slowFrames >= 30) { mirrorKilled = true; stats.killed = true; tee(`[xr] mirror: OFF for this session — 30 frames over 30 ms (mode ${xrPrefs.mirror})`); showMirrorBanner('VR was dropping frames while mirroring to this screen (30 in a row over 30 ms), so the mirror switched itself off to keep VR smooth.'); return; } } else slowFrames = 0; lastTick = now; }
+  { const now = performance.now(); if (lastTick && now - lastTick > 30 && !stats.holdKill) { if (++slowFrames >= 30) { mirrorKilled = true; stats.killed = true; tee(`[xr] mirror: OFF for this session — 30 frames over 30 ms (mode ${xrPrefs.mirror})`); showMirrorBanner('VR was dropping frames while mirroring to this screen (30 in a row over 30 ms), so it switched itself off to keep VR smooth.'); return; } } else slowFrames = 0; lastTick = now; }
   // every frame: a skipped one presents a cleared buffer (a flicker)
   const cw = renderer.domElement.width || 1, ch = renderer.domElement.height || 1;
   if (cw / ch !== lastAspect) { lastAspect = cw / ch; deskCam.aspect = lastAspect; deskCam.updateProjectionMatrix(); }
@@ -120,6 +121,6 @@ export function tickXRMirror() {
   } catch (e) {
     failed = true; stats.error = `${e?.name ?? ''} ${e?.message ?? e}`.slice(0, 300); stats.stack = String(e?.stack ?? '').slice(0, 900);
     tee(`[xr] mirror: failed, off for this session — ${`${e?.name ?? ''} ${e?.message ?? e}`.slice(0, 160)}`);
-    showMirrorBanner('The desktop mirror hit an error and switched itself off so it can\'t disturb the headset.');
+    showMirrorBanner('The desktop view hit an error and switched itself off so it can\'t disturb the headset.');
   }
 }

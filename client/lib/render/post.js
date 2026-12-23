@@ -340,6 +340,10 @@ export function postPass(renderer, scene, camera) {
   return () => draw(renderer, scene, camera, key);
 }
 
+/** The colour space written on the target the world is drawn into now. A second view drawn into another target (mirrors.js) puts
+ *  the same one on it: three keeps one pipeline for each thing and kind of target, and builds it again whenever this differs. */
+export const worldColorSpace = () => (built ? built.scenePass.renderTarget.texture.colorSpace : THREE.ColorManagement.workingColorSpace);
+
 /** Debug readout (EW.post): is the pipeline drawing, why not, the world's glow, the viewer's share, the world's auto exposure
  *  and this view's adaptation (k: the last frame's share of the way; frames, forced: frames adapted and set at once).
  *  `_pipe`: live objects, for tests. The adapted value itself: postExposure(). */

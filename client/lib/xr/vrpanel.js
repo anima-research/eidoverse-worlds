@@ -73,8 +73,8 @@ export function initVRPanel() {
     res.title = 'Lower resolution is faster and softer. Applies when entering VR.';
     reset.bind(res, { get: () => String(xrPrefs.res ?? 'auto'), def: XR_PREF_DEFAULTS.res, set: (v) => setXrPref('res', v), repaint: () => { resSel.value = String(xrPrefs.res ?? 'auto'); } });
 
-    const { row: mir, select: mirSel } = selectRow('Desktop mirror', [['off', 'Off'], ['first', 'First person'], ['third', 'Third person']], xrPrefs.mirror,
-      (v) => { setXrPref('mirror', v); flashHint(`Desktop mirror: ${v}`); });
+    const { row: mir, select: mirSel } = selectRow('Desktop view', [['off', 'Off'], ['first', 'First person'], ['third', 'Third person']], xrPrefs.mirror,
+      (v) => { setXrPref('mirror', v); flashHint(`Desktop view: ${v}`); });
     mir.title = 'What the desktop window shows while in VR. Off saves an extra render pass.';
     reset.bind(mir, { get: () => xrPrefs.mirror, def: XR_PREF_DEFAULTS.mirror, set: (v) => setXrPref('mirror', v), repaint: () => { mirSel.value = xrPrefs.mirror; } });
 

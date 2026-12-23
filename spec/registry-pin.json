@@ -3220,6 +3220,12 @@
    "updateMode"
   ]
  },
+ "mirror": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {},
+  "on": "thing"
+ },
  "audio-volume": {
   "status": "trial",
   "perceived": false,

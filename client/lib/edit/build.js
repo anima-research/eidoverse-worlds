@@ -200,7 +200,7 @@ setBuildingProbe(() => mode === 'edit', () => mode !== null);
 const outlines = new Map();
 function outlineFor(id) {
   let h = outlines.get(id);
-  if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = true; h.visible = false; scene.add(h); outlines.set(id, h); }
+  if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = h.userData.overlay = true; h.visible = false; scene.add(h); outlines.set(id, h); }
   return h;
 }
 let outlineTurn = 0;
@@ -384,13 +384,16 @@ function lookSpawnPoint() {
 }
 
 /** Place one entity with `components` where the camera is looking via the same `create` verb agents use, then select it. */
-export async function createAtLook(components, { what = 'create', yOffset = 0 } = {}) {
+/** `facing`: a flat thing (a mirror) stood up, its upper face to the camera. */
+export async function createAtLook(components, { what = 'create', yOffset = 0, facing = false } = {}) {
   setBuildMode(true, { quiet: true });
   cancelGhost();
   const p = lookSpawnPoint();
   const pos = [+p.x.toFixed(3), +(p.y + yOffset).toFixed(3), +p.z.toFixed(3)];
+  const yaw = Math.atan2(camera.position.x - p.x, camera.position.z - p.z), up = Math.SQRT1_2, r6 = (v) => +v.toFixed(6);
+  const q = facing ? { q: [Math.cos(yaw / 2) * up, Math.sin(yaw / 2) * up, -Math.sin(yaw / 2) * up, Math.cos(yaw / 2) * up].map(r6) } : {};   // turned to face, then a quarter turn about x
   const id = '$new';
-  const r = await Edits.sendOps([OP.create(id, { transform: { pos }, components })], { what, expect: false });
+  const r = await Edits.sendOps([OP.create(id, { transform: { pos, ...q }, components })], { what, expect: false });
   if (r?.ok) {
     const pick = r.ids?.[id] ?? r.id;
     if (pick) selectWhenHere(pick);
@@ -453,7 +456,7 @@ export async function holdGhost(lib, label) {
       pendingAsk = 0;
       ghostify(obj);
     }
-    ghost = { obj, lib, yaw: 0, scale: 1 };
+    ghost = { obj, lib, yaw: 0, scale: 1 }; obj.userData.overlay = true;
     scene.add(obj);
     collapseAll();
     flashHint(lib === '@light' || lib === '@empty'
@@ -557,7 +560,7 @@ globalThis.__buildDrag = () => (dragging ? { id: dragging.id, armed: dragging.ar
 
 const CLAIM_MS = MM.CLAIM_MS;
 const claims = new Map();
-const claimBox = () => { const b = new THREE.Box3Helper(new THREE.Box3(), 0xe0a33a); b.userData.noCamCollide = true; scene.add(b); return b; };
+const claimBox = () => { const b = new THREE.Box3Helper(new THREE.Box3(), 0xe0a33a); b.userData.noCamCollide = b.userData.overlay = true; scene.add(b); return b; };
 function endClaim(id) { const c = claims.get(id); if (!c) return; claims.delete(id); c.box.removeFromParent(); bus.emit('claims', claimsNow()); }
 /** Probe/Hierarchy surface: who is editing what right now, by id. */
 export const claimsNow = () => Object.fromEntries([...claims].map(([id, c]) => [id, c.by]));

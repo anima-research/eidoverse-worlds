@@ -42,6 +42,11 @@ export const SETTINGS = {
   'shadows.groundCue': { type: 'enum', values: ['blob', 'real'], tiers: { low: 'blob', medium: 'real', high: 'real', ultra: 'real' },
     label: 'Body shadows', showIf: 'shadows.enabled',
     hint: 'How people’s bodies meet the ground. real: each body casts a real shadow from the sun and from spotlights, chosen like any other shadow caster (see shadow casters). blob: a soft dark patch that lies on the ground under each body instead, the cheapest. A body that casts no real shadow always gets the patch. Changes live.' },
+  // VRChat gives its viewers the sharpness of mirrors (Mirror Resolution) and leaves people-only to each world's maker; here both
+  // are the viewer's, in one row. In a headset every mirror is drawn twice more, so it starts at people there
+  'render.mirrors': { type: 'enum', values: ['off', 'people', 'half', 'full'], tiers: { low: 'people', medium: 'half', high: 'full', ultra: 'full' }, overrides: { xr: 'people' },
+    label: 'Mirrors',
+    hint: 'What you see in a mirror. full draws the whole room again, sharp. half does that at half the sharpness. people shows only you and the others, with plain polished metal behind. off leaves the metal alone, and costs nothing. A mirror costs something only while you are near and looking at it, and at most two work at once. In a headset, Auto shows people.' },
   // comfort, not cost alone: a world's post effects are the owner's look, and each viewer may turn them down or off (the
   // world cannot turn them back on). Applied on top of the world's values (render/post.js). The standing rule: every
   // world post effect gets a viewer control here that can only reduce it, and post.enabled off covers all of them

@@ -119,7 +119,7 @@ function showGhost(b, next) {
     for (const g2 of geoms) ghost.add(new THREE.Mesh(g2, mat));
     ghost.position.set(...(b.ent.pos ?? [0, 0, 0]));
     ghost.rotation.y = b.ent.yaw ?? 0;
-    scene.add(ghost);
+    ghost.userData.overlay = true; scene.add(ghost);
   } catch (e) { report('structure ghost', e); }
 }
 
@@ -227,7 +227,7 @@ function refreshGrid() {
   }));
   gridHelp.position.set(...(b.ent.pos ?? [0, 0, 0]));
   gridHelp.rotation.y = b.ent.yaw ?? 0;
-  scene.add(gridHelp);
+  gridHelp.userData.overlay = true; scene.add(gridHelp);
 }
 
 let active = false;

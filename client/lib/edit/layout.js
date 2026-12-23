@@ -4,6 +4,7 @@ import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
 import * as Win from '../ui/windows.js';
 const { getFrame, allFrames } = Win;
+import { MIRROR_SIZE } from '../../../shared/editschema.js';
 import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, editSurface, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
 import { armSocketPlacement } from './socketedit.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
@@ -211,6 +212,8 @@ function build() {
         { label: 'Empty', run: () => createAtLook({ label: 'empty' }, { what: 'create empty' }), title: 'Create a bare entity for grouping or parenting' },
         { label: 'Shape', children: shapes, title: 'Parametric mesh primitives' },
         { label: 'Light', children: lights, title: 'Scene lights' },
+        { label: 'Mirror', run: () => createAtLook({ mesh: { shape: 'plane', size: [...MIRROR_SIZE] }, mirror: {}, label: 'mirror' }, { what: 'create mirror', yOffset: MIRROR_SIZE[2] / 2 + 0.05, facing: true }),
+          title: 'A standing mirror where the camera is looking, facing you. Everyone sees themselves in it' },
         { label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' },
         { label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' },
         { label: 'Effect', children: effects, title: 'Built-in particle presets' },

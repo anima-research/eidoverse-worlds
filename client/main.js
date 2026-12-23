@@ -2,6 +2,7 @@ import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFo
 import { applyWorldLook, setLookObjects } from './lib/render/worldlook.js';
 import { updateGi, giDebug } from './lib/render/gi.js';
 import { updateReflectionProbes, reflectionProbeDebug } from './lib/render/reflection-probe.js';
+import { setMirrorHost, mirrorDebug } from './lib/render/mirrors.js';
 import { setRoomObjects } from './lib/render/static-room.js';
 
 import { say } from './lib/net.js';
@@ -76,7 +77,7 @@ import { initMaterialOverrides } from './lib/realize/material_draft.js';
 import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
 import { initEditGrid } from './lib/edit/editgrid.js';
-import { initXR, updateXR, bindXRSelf, isPresenting } from './lib/xr/xr.js';
+import { initXR, updateXR, bindXRSelf, isPresenting, withHeadShown } from './lib/xr/xr.js';
 import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, badgeHtml as personBadge } from './lib/ui/people.js';
 import { initRolesPanels, openModeration, mayDebug } from './lib/ui/rolespanels.js';
 import { tickXRMirror } from './lib/xr/xrmirror.js';
@@ -513,6 +514,9 @@ setSkyHider(hideSkyForWater);
 setGroundFogWearer(groundUnderFog);
 registerSystem('water', updateWater);
 setRoomObjects(() => entities);
+// in a mirror I am as others see me: whole where first person hides my body, and with the head a headset takes off
+setMirrorHost({ objects: () => entities, shown: (fn) => { const me = getMe(), body = me?._bodyHidden ? null : me?.vrm?.scene, was = body?.visible; if (body) body.visible = true;
+  try { return withHeadShown(fn); } finally { if (body) body.visible = was; } } });
 registerSystem('gi', updateGi);
 registerSystem('reflection-probe', updateReflectionProbes);
 registerSystem('me-drive', (dt) => {
@@ -852,7 +856,7 @@ const EW = globalThis.EW = {
   grassDiag,
   setCloudQuality,
   water: waterDebug,
-  gi: giDebug, reflections: reflectionProbeDebug,
+  gi: giDebug, reflections: reflectionProbeDebug, mirrors: mirrorDebug,
   warm: warmStats,
   budget: budgetStats,
   lanes: () => ({ sched: schedLaneStats(), load: loadLaneStats() }),

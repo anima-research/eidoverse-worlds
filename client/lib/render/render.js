@@ -5,6 +5,7 @@ import { warm, warmDepth, P_AMBIENT } from './warmqueue.js';
 import { gpuBegin, gpuEnd } from '../debug/gputime.js';
 import { quadMaterial } from '../xr/quadcolour.js';
 import { postPass } from './post.js';
+import { drawMirrors } from './mirrors.js';
 
 const batches = new DrawBatches({ warm: async (mesh, live) => {
   let error;
@@ -112,7 +113,7 @@ export function renderWorld() {
   const before = { ...renderer.info.render };
   if (renderer.xr?.isPresenting) renderer.xr.updateCamera(camera);
   gpuBegin();
-  try { batches.render(renderer, scene, camera, postPass(renderer, scene, camera)); } finally { gpuEnd(); }   // postPass: null = the plain pass (post.js)
+  try { drawMirrors(renderWorldFrom); batches.render(renderer, scene, camera, postPass(renderer, scene, camera)); } finally { gpuEnd(); }   // postPass: null = the plain pass (post.js)
   const after = renderer.info.render;
   lastRender = {
     drawCalls: after.drawCalls - before.drawCalls,

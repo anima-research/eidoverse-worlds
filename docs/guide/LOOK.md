@@ -180,3 +180,17 @@ act {verb: "create", args: {components: {label: "hall reflections", transform: {
 - One box a room. Where two overlap the higher zone `priority` wins, then the smaller box.
 - It changes reflections only. A plain wall is lit as before.
 - What moves, and people, are not in the picture. It is taken again when the room, its lamps or the hour change.
+
+To see **yourself**, hang a mirror (in the browser: Create ▸ Mirror). It is a plane mesh with `mirror: {}` on it, stood up by
+a quarter turn about x. This one is on a wall, 1.2 m wide and 2 m tall, and looks towards +Z:
+
+```
+act {verb: "create", args: {components: {label: "mirror", transform: {pos: [0, 1.3, -2.9], q: [0.7071, 0, 0, 0.7071]}, mesh: {shape: "plane", size: [1.2, 0.05, 2]}, mirror: {}}}}
+```
+
+- Its upper face, before the turn, is the mirror. The other side is the plane's own material.
+- Everybody sees themselves and each other, in first person and in a headset too. Name labels and builder's lines are not in it.
+- A mirror draws the room a second time, so each viewer draws only the two nearest within 15 m, and only while they look at them.
+  Any other is polished metal, and so is a mirror seen in a mirror. Put a `reflection-probe` in the room and the metal looks right too.
+- Each viewer picks how mirrors look for them (Settings ▸ Video ▸ Mirrors): full, half as sharp, only people, or off. Never
+  hang anything on what a mirror shows.

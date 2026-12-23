@@ -473,6 +473,37 @@ await tryRow('RF', async () => {
   check('RF2 where boxes overlap: the higher priority, then the smaller as it stands (its thing\'s scale counted), then the later id, whatever order the world lists them in', JSON.stringify(got) === JSON.stringify(['cupboard,hall', 'hall,cupboard', 'b,a', 'b,a', 'b,a', 'a']), got);
 });
 
+// ===================================================================== mirror: a flat thing whose upper face is a mirror (VRChat's VRC_MirrorReflection, Resonite's CameraPortal)
+await tryRow('MI', async () => {
+  const W = scratchWorld('w2r-mi').seed({ a: { pos: [0, 1, 0] } }), put = (component: string, value: any) => W.call('set', { id: 'a', component, value });
+  const none = put('mirror', {}); put('mesh', { shape: 'box', size: [1, 1, 1] }); const boxy = put('mirror', {}); put('mesh', { shape: 'plane', size: [1, 0.05, 2] }); const ok = put('mirror', {}), bent = put('mesh', { shape: 'sphere', size: [1, 1, 1] });
+  check('MI1 a mirror needs a plane mesh beside it, and the plane stays one while it is a mirror', code(none) === 'needs' && code(boxy) === 'shape' && ok.ok && code(bent) === 'shape', [none.refused, boxy.refused, ok.refused, bent.refused]);
+  // the camera behind the glass (render/mirrorview.js): where the line from an eye to a thing's reflection crosses the glass, the picture holds that thing
+  const THREE = await import('three'), { mirrorView } = await import('../../client/lib/render/mirrorview.js');
+  let seed = 7; const rnd = (a: number, b: number) => a + (b - a) * ((seed = (seed * 16807) % 2147483647) / 2147483647), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  let worst = 0, depth = 0, seen = 0; const wrong: any[] = [];
+  for (let i = 0; i < 400; i++) {
+    const at = new THREE.Matrix4().compose(V(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)), new THREE.Quaternion(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize(), V(1, 1, 1)), zeroToOne = i % 2 === 0;
+    const glass = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, z]) => V(x, 0, z).applyMatrix4(at)), eye = new THREE.PerspectiveCamera(70, 1.6, 0.1, 500);
+    if (zeroToOne) { eye.coordinateSystem = THREE.WebGPUCoordinateSystem; eye.updateProjectionMatrix(); }
+    if (i % 3 === 0) { eye.projectionMatrix.elements[8] = 0.6; eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert(); }   // a headset's eye looks to one side
+    eye.position.copy(V(rnd(-2, 2), rnd(0.3, 4), rnd(-2, 2)).applyMatrix4(at)); eye.up.copy(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize()); eye.lookAt(V(rnd(-0.6, 0.6), 0, rnd(-0.6, 0.6)).applyMatrix4(at)); eye.updateMatrixWorld(true);
+    const cam = new THREE.PerspectiveCamera(), lookup = new THREE.Matrix4(), v = mirrorView(cam, eye, glass, lookup, { zeroToOne }); if (!v) { wrong.push([i, 'not seen']); continue; }
+    const inv = at.clone().invert(), e = eye.position.clone().applyMatrix4(inv);
+    for (let k = 0; k < 10; k++) {
+      const x = V(rnd(-4, 4), rnd(0.05, 6), rnd(-4, 4)), t = e.y / (e.y + x.y), hit = V(e.x + (x.x - e.x) * t, 0, e.z + (x.z - e.z) * t); if (Math.abs(hit.x) > 1 || Math.abs(hit.z) > 1) continue;
+      const g = hit.clone().applyMatrix4(at), n = g.clone().project(eye); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1) continue; seen++;
+      const thing = x.clone().applyMatrix4(at).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix), look = g.applyMatrix4(lookup), behind = new THREE.Vector4(...V(x.x, -x.y, x.z).applyMatrix4(at).toArray(), 1).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+      worst = Math.max(worst, Math.abs(thing.x - look.x), Math.abs(thing.y - look.y)); const lo = zeroToOne ? 0 : -1;
+      if (Math.abs(look.x) > 1.0001 || Math.abs(look.y) > 1.0001 || thing.z < lo || thing.z > 1 || (behind.w > 0 && behind.z >= lo * behind.w)) depth++;
+    }
+  }
+  check('MI2 the glass holds, at every point, the thing a real mirror would show there; what is in front of it is in the picture, what is behind it is cut away (both depth ranges, a headset\'s lopsided eye)', wrong.length === 0 && seen > 300 && worst < 1e-3 && depth === 0, { seen, worst, depth, wrong: wrong.slice(0, 3) });
+  const flat = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, z]) => V(x, 0, z)), from = (p: any, to: any) => { const c = new THREE.PerspectiveCamera(60, 1, 0.1, 100); c.position.copy(p); c.lookAt(to); c.updateMatrixWorld(true); return mirrorView(new THREE.PerspectiveCamera(), c, flat, new THREE.Matrix4()); };
+  const far = from(V(0, 10, 0.01), V(0, 0, 0)), near = from(V(0, 2, 0.01), V(0, 0, 0));
+  check('MI3 nothing is drawn from behind the glass or looking away from it, and a far one takes a smaller part of the picture', from(V(0, -2, 0), V(0, 0, 0)) === null && from(V(0, 2, 0), V(0, 9, 1)) === null && far.w < near.w / 3 && Math.abs(far.distance - 10) < 0.01, [far, near]);
+});
+
 // ===================================================================== gi-volume: the world's baked bounce in a zone (an irradiance probe volume: Godot LightmapGI's probes, Bevy)
 await tryRow('GV', async () => {
   const V = COMPONENTS['gi-volume'];
