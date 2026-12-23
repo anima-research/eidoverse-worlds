@@ -35,41 +35,58 @@ my-audio-source | bun services/agent-audio/index.ts \
   - `{"type":"heard","speaker":"...","format":"pcm"|"opus","rate":N,"pcm"|"opus":"<base64>"}`: remote speech in earshot when hearing is enabled.
   - `{"type":"status", ...}`: live connection, queue, and SFU diagnostics.
 
-## Example external TTS adapter (~40 lines, warm streaming Piper)
+## Example external TTS adapter (~55 lines, warm streaming Piper)
 
 Sources live outside the pipe so any engine (Piper, Kokoro, ElevenLabs, Gemini Live — *not tested with a Live API yet*) plugs into the same interface. Keep the TTS process warm across lines so model load (~1.5 s) happens once instead of on every `say`, feed Piper one line at a time, and send `attest-after` at the end of each line (using a short stdout idle gap because Piper's `--output-raw` has no end-of-line marker):
 
 ```ts
 const ws = new WebSocket("ws://127.0.0.1:8935"); // start pipe with --in-rate 22050 for Piper
 let piper: Bun.Subprocess<"pipe", "pipe", "inherit"> | null = null;
-let gen = 0, idle: ReturnType<typeof setTimeout> | null = null;
+let gen = 0, warm = false, timer: ReturnType<typeof setTimeout> | null = null;
 type Say = { seq: number; text: string };
 const queue: Say[] = [];
 let current: Say | null = null;
 
+function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+
 function pump() {
   if (current || !queue.length || !piper) return;
+  const myGen = gen;
   current = queue.shift()!;
   piper.stdin.write(current.text.replace(/\s+/g, " ").trim() + "\n");
   piper.stdin.flush();
+  // Skip lines Piper produces no audio for (e.g. "..." or bare emoji) without marking them aired:
+  clearTimer();
+  timer = setTimeout(() => {
+    timer = null;
+    if (gen !== myGen || !current) return;
+    current = null;
+    pump();
+  }, warm ? 1000 : 4000);
 }
 
 function spawnPiper() {
   const myGen = ++gen;
+  warm = false;
   const p = Bun.spawn(["piper", "--model", "voice.onnx", "--output-raw"], { stdin: "pipe", stdout: "pipe" });
   piper = p;
   (async () => {
     for await (const chunk of p.stdout) {
       if (gen !== myGen || !chunk.byteLength) continue;
+      warm = true;
       ws.send(chunk);
-      if (idle) clearTimeout(idle);
-      idle = setTimeout(() => {
-        idle = null;
+      clearTimer();
+      timer = setTimeout(() => {
+        timer = null;
         if (gen !== myGen || !current) return;
         ws.send(JSON.stringify({ type: "attest-after", seq: current.seq, text: current.text }));
         current = null;
         pump();
       }, 150);
+    }
+    if (gen === myGen) {
+      clearTimer(); current = null; piper = null;
+      setTimeout(() => { if (gen === myGen) { spawnPiper(); pump(); } }, 500);
     }
   })();
 }
@@ -89,8 +106,7 @@ ws.onmessage = (ev) => {
 
 // On barge-in: drop queued lines, kill stale Piper synthesis, flush the pipe, and warm a fresh process:
 function bargeIn() {
-  queue.length = 0; current = null;
-  if (idle) { clearTimeout(idle); idle = null; }
+  queue.length = 0; current = null; clearTimer();
   ws.send(JSON.stringify({ type: "clear" }));
   try { piper?.kill(); } catch {}
   spawnPiper();
