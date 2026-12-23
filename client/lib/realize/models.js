@@ -498,10 +498,8 @@ function syncGizmo(id) {
   if (!(editing && L && host && (host.userData?.empty || selected))) { if (cl.gizmo) { dropLightGizmo(cl.gizmo); delete cl.gizmo; } return; }
   cl.gizmo ??= makeLightGizmo(L.color);
   if (cl.gizmo.parent !== host) host.add(cl.gizmo);
-  const s = host.getWorldScale(_giz); cl.gizmo.scale.set(1 / (s.x || 1), 1 / (s.y || 1), 1 / (s.z || 1));   // a light's reach takes no scale
   shapeLightGizmo(cl.gizmo, cl.preview ? { ...L, ...cl.preview } : L, selected);
 }
-const _giz = new THREE.Vector3();
 bus.on('selection', (s) => { const was = selectedLights; selectedLights = new Set(s?.ids ?? []); for (const id of new Set([...was, ...selectedLights])) if (compLights.has(id)) syncGizmo(id); });
 
 function applyColliderPref(id) {

@@ -416,16 +416,16 @@ export function inspectSchema(ent, id, live = {}) {
       important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
       daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
       bakeMode: () => (movesWhole(c) || moves(live.world, c.parent?.to) ? { t: 'info', label: 'bake mode', value: 'left out of a bake: it moves', hint: 'A bake holds still lights only' }
-        : L('bakeMode', { label: 'bake mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'dynamic', label: 'dynamic: its bounce is baked' }, { v: 'disabled', label: 'disabled: left out of a bake' }],
-          hint: 'What baking a GI volume does with this light. Choose disabled for a light that flickers or changes. Either way its direct light and shadows stay live. Godot\'s third mode, static, bakes the direct light too. We don\'t have it yet, because people and things would go dark in it.' })),
+        : L('bakeMode', { label: 'bake mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'dynamic', label: 'Dynamic' }, { v: 'disabled', label: 'Disabled' }],
+          hint: 'Dynamic: its bounce light is baked, its direct light and shadows stay live. Disabled: left out of a bake, for a light that flickers or changes.' })),
       skyMode: () => L('skyMode', { label: 'sky', value: lit?.skyMode ?? 'light-only', options: [{ v: 'light-only', label: 'lights the world' }, { v: 'light-and-sky', label: 'lights, and the sky follows it' }, { v: 'sky-only', label: 'the sky follows it, no light' }],
         hint: 'Whether the sky draws its sun where this light points. Otherwise the sky keeps its own clock sun.' }),
     };
     const fields = LIGHT_READS[kind].map((k) => ROWS[k]());
     if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'One directional light lights the world: the first by id that the sky follows too, or with none the first that only lights. It takes the place of the sky\'s light and always casts shadows. The sky\'s own is about 2.6 at noon.' });
     const over = !sunKind && typeof live.giOver === 'function' ? live.giOver() : null;
-    if (over) { const said = bakeSaid(over); fields.push({ t: 'info', k: 'status', label: 'baked light', value: said[0], hint: said[1] },
-      { t: 'btn', k: 'store', label: over.is === 'none' ? 'Bake GI volume' : 'Bake GI volume again', client: true, disabled: over.is === 'baking', hint: 'Bakes the GI volume this light is in, as the room is now, and stores it for everyone' }); }
+    if (over) { const said = bakeSaid(over), [short, why] = said[0].split(': '); fields.push({ t: 'info', k: 'status', label: 'baked light', value: short, hint: `${why ? `Because ${why}. ` : ''}${said[1] ?? ''}` },
+      { t: 'btn', k: 'store', label: 'Bake', client: true, disabled: over.is === 'baking', hint: 'Bakes the GI volume this light is in, as the room is now, and stores it for everyone. A volume takes in every lamp whose light reaches into its box' }); }
     if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
   }

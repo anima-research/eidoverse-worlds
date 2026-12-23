@@ -1,4 +1,4 @@
-import { THREE } from '../core.js';
+import { THREE, camera, renderer } from '../core.js';
 import { isCasting } from './lightrig.js';
 
 // The shapes say what a light is and where it points, as Blender's and Unity's do: a cone at its own angle for a spotlight, an
@@ -24,22 +24,42 @@ export function shapeLightGizmo(m, L, selected = false) {
     for (const reach of selected ? [false, true] : [false]) {
       const pts = lightLines(L, reach); if (!pts.length) continue;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      const l = new THREE.LineSegments(g, lineMat(col, reach ? 0.45 : 1)); l.userData = { ...FLAGS, noPick: true }; l.raycast = () => {}; l.castShadow = l.receiveShadow = false; m.add(l);
+      const l = new THREE.LineSegments(g, lineMat(col, reach ? 0.45 : 1)); l.userData = { ...FLAGS, noPick: true }; l.raycast = () => {}; l.castShadow = l.receiveShadow = false; l.userData.reach = reach; m.add(l);
     }
   }
-  m.material.color.set(col); for (const l of m.children) l.material.color.set(col);
+  for (const l of m.children) l.material.color.set(col);
 }
-const dropLines = (m) => { for (const l of [...m.children]) { m.remove(l); l.geometry.dispose(); l.material.dispose(); } };
-export function dropLightGizmo(m) { m.parent?.remove(m); dropLines(m); m.geometry.dispose(); m.material.dispose(); }
+const dropLines = (m) => { for (const l of m.children.filter((c) => c !== m.userData.dot)) { m.remove(l); l.geometry.dispose(); l.material.dispose(); } };
+export function dropLightGizmo(m) { m.parent?.remove(m); dropLines(m); m.userData.dot.geometry.dispose(); m.userData.dot.material.dispose(); }
 
-/** A light's handle while building: a small ball to click, wearing its light's shape. Also the placement ghost (a lamp). */
+const DOT_PX = 14, DOT_XR = 0.008, _at = new THREE.Vector3(), _s = new THREE.Vector3();
+/** Scaling a light sizes its shape and nothing else (Maya's light icons): evenly, since a squashed cone would show an angle the
+ *  light hasn't got. The reach stays real. */
+export function sizeShape(m) {
+  if (!m.parent) return;
+  const s = m.parent.getWorldScale(_s); m.scale.set(1 / (s.x || 1), 1 / (s.y || 1), 1 / (s.z || 1));
+  const k = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z)) || 1; for (const l of m.children) if (l.userData.reach === false) l.scale.setScalar(k);
+}
+/** The world radius that draws `px` pixels wide at `depth` metres from a camera whose projection's [5] is `p5`, on a page `h` high. Pure. */
+export const radiusFor = (px, depth, p5, h) => px * 2 * Math.max(0.2, depth) / (p5 * h);
+/** The dot at one size on the screen however far it is, as Unity's and Godot's light icons; in a headset, one angle. Its matrix
+ *  is the real one, so a click lands on what is seen. Another camera (a mirror's, a probe's) finds it as the viewer's left it. */
+function sizeDot(_r, _s, cam) {
+  const xr = renderer.xr?.isPresenting === true; if (!xr && cam !== camera) return;
+  sizeShape(this.parent);
+  _at.setFromMatrixPosition(this.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
+  const r = xr ? Math.max(0.2, _at.length()) * DOT_XR : radiusFor(DOT_PX, -_at.z, cam.projectionMatrix.elements[5], innerHeight);
+  if (Math.abs(this.scale.x - r) > r * 0.002) { this.scale.setScalar(r); this.updateMatrix(); }
+  this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
+}
+/** A light's handle while building: a dot to click, wearing its light's shape. Also the placement ghost (a lamp). */
 export function makeLightGizmo(color = 0xffd9a0) {
-  const m = new THREE.Mesh(
-    new THREE.SphereGeometry(0.1, 16, 12),
+  const m = new THREE.Object3D(), dot = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 16, 12),
     new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(color), toneMapped: false, fog: false }),   // an editor aid: unfogged, as Godot's gizmos (taa-pixels TZ1)
   );
-  Object.assign(m.userData, FLAGS);
-  m.castShadow = m.receiveShadow = false;
+  dot.scale.setScalar(0.05); dot.onBeforeRender = sizeDot; dot.castShadow = dot.receiveShadow = false;
+  Object.assign(dot.userData, FLAGS); Object.assign(m.userData, FLAGS, { dot }); m.add(dot);
   shapeLightGizmo(m, { kind: 'point', color });
   return m;
 }

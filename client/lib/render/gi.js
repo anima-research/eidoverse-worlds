@@ -82,7 +82,7 @@ export function gridNodeProblem(Base) {
 // One a viewer, the volume nearest the view (Bevy, where textures can't be bound in arrays, takes "only the closest irradiance
 // volume to the view"): a grid is a Light, one 3D texture sampled seven times in every lit fragment shader, where 16 a stage is
 // the ceiling, and an id in every lit pipeline's key.
-let lit = null, coming = null;   // { id, bake, grid, energy }: in the scene; and its successor, while the programs it needs are made
+let lit = null, coming = null;   // { id, bake, grid, energy, dark? }: in the scene (dark: since when it lights nothing); and its successor, while the programs it needs are made
 let dirty = false, plannedAt = -Infinity, retryAt = Infinity, starting = false, LPG = null, failed = null, replans = 0;
 let candidates = [], wanted = null, viewCheckAt = 0;   // the volumes with a bake to draw; the one chosen; when the view was last asked
 let chain = new Set();   // every volume and what it hangs under: a change to any may move or change one
@@ -108,11 +108,19 @@ function place(grid, vol, counts) {
 }
 function free(l) { if (!l) return; scene.remove(l.grid); l.grid.texture?.dispose?.(); l.grid.texture = null; l.grid.dispose(); }
 function clear() { free(lit); free(coming); lit = coming = null; }
+const DARK_MS = 15000;
+/** Nothing to show: the grid goes dark at once and stays in the scene, since a light fewer is another program for every lit
+ *  material, all built in one frame (switching GI off froze a bare room for 1.5 to 5 s). Left dark, it goes when those are ready. */
+function darken() { free(coming); coming = null; if (lit) lit.dark ??= performance.now(); }
+function dropDark() {
+  const l = lit; l.going = true;
+  void warmTwin({ without: l.grid }, () => lit === l && l.dark != null).catch(() => {}).then(() => { l.going = false; if (lit === l && l.dark != null) { free(l); lit = null; } });
+}
 function show(vol, bake) {
   const is = (l) => l?.id === vol.id && l.bake === vol.bake;
   if (coming && !is(coming)) { free(coming); coming = null; }
   const at = is(lit) ? lit : coming;
-  if (at) { place(at.grid, vol, bake.counts); at.energy = vol.energy; return; }
+  if (at) { place(at.grid, vol, bake.counts); at.energy = vol.energy; at.dark = null; return; }
   const grid = new LPG(...vol.size, ...bake.counts); grid.texture = atlasOf(bake); place(grid, vol, bake.counts);
   // one light more or less is another program for every lit material: they are made ahead (twin-warm.js), while what lit the room goes on
   const next = coming = { id: vol.id, bake: vol.bake, grid, energy: vol.energy };
@@ -162,11 +170,11 @@ async function replan() {
   if (on) for (const id in es) if (es[id]?.['gi-volume'] !== undefined) for (let k = id; k && !chain.has(k); k = es[k]?.parent?.to) chain.add(k);
   candidates = chain.size ? giVolumesOf(foldOfView(state.st)).filter((v) => v.bake && v.energy > 0 && probeCounts(v)) : [];
   const vol = nearestView(candidates); wanted = vol?.id ?? null;
-  if (!vol) { clear(); return; }
+  if (!vol) { darken(); return; }
   if (!await ready()) return;
   const f = await fileOf(vol.bake); if (dirty) return;   // the world moved on meanwhile: this runs again
   if (f.later) retryAt = performance.now() + RETRY_MS;
-  if (f.error || !fitsBox(f.bake, vol)) clear(); else show(vol, f.bake);
+  if (f.error || !fitsBox(f.bake, vol)) darken(); else show(vol, f.bake);
 }
 
 // ---- the bake: a builder's button (edit/gi-card.js) ----
@@ -275,10 +283,11 @@ export function updateGi() {
     starting = true; plannedAt = t; void replan().catch((e) => giOff(`bounce light failed: ${e?.message ?? e}`)).finally(() => { starting = false; });
   }
   if (settling && !dirty && !starting && !coming && t - settling > 500) { settling = 0; bus.emit?.('gi-status'); }
-  if (lit) lit.grid.intensity = lit.energy * glowScale();   // its lamps dim by day as the rig's do
+  if (lit) lit.grid.intensity = lit.dark != null ? 0 : lit.energy * glowScale();   // its lamps dim by day as the rig's do
+  if (!xr && lit?.dark != null && !lit.going && !coming && t - lit.dark > DARK_MS) dropDark();
   if ((building || outlines.size) && t - outlineAt > 250) { outlineAt = t; syncOutlines(); }
 }
 /** EW.gi: the setting, why GI is off here (null: it isn't), how many replans this page has run, each builder-mode outline's state,
  *  the grid in the scene, the one on its way, and the bake in progress (null when none). */
 export const giDebug = () => ({ on: giOn(), off: failed ?? giSupport(renderer), replans, outlines: Object.fromEntries([...outlines].map(([id, o]) => [id, o.obj.userData.giOutline])),
-  grid: lit && { id: lit.id, counts: lit.grid.resolution.toArray() }, coming: coming?.id ?? null, making: making && `${making.i}/${making.steps.length}` });
+  grid: lit && lit.dark == null && { id: lit.id, counts: lit.grid.resolution.toArray() }, dark: lit?.dark != null, coming: coming?.id ?? null, making: making && `${making.i}/${making.steps.length}` });
