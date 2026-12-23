@@ -17,6 +17,10 @@ let wanted = false;
 let uttSeq = 0;
 // under PTT the key is the gate for captions too; `draining` = stop() flushing what was heard while held
 let draining = false, listening = false;
+// a session that ended in an error (no service, no permission, no microphone): the next try waits until you speak again
+// (retryOnSpeech), so each thing you say gets its own try and its own answer, and a quiet mic does not redial without end.
+// `toldInChat` is the error the chat already has, until captions work again.
+let waitForSpeech = false, toldInChat = null;
 const keyAllows = () => !pttMode() || pttHeld() || draining;
 // the recognizer hears speech below the voice gate, which the room never does: a final result posts only if the room
 // heard you within HEARD_MS before it, since this session began (a final does not use that up: two quick phrases can
@@ -61,7 +65,7 @@ export function setSTT(on) {
     try { prev?.stop(); } catch { }
     return;
   }
-  heardFrom = performance.now();
+  heardFrom = performance.now(); waitForSpeech = false;
   const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   if (!SR) { const m = 'no speech recognition in this browser — voice works, captions don’t'; flashHint(m); logChat('*', m); wanted = false; return; }
   const me = rec = new SR();
@@ -77,6 +81,7 @@ export function setSTT(on) {
     for (let i = e.resultIndex; i < e.results.length; i++) {
       (e.results[i].isFinal ? fin++ : interim++);
     }
+    toldInChat = null;
     try {
       mark(`results: ${fin} final, ${interim} interim`
         + (fin === 0 && interim > 0 ? '  ← hearing you, never finalizing' : ''),
@@ -97,6 +102,7 @@ export function setSTT(on) {
     const secs = ((performance.now() - firstStart) / 1000).toFixed(0);
     draining = false;
     if (wanted && micIsLive() && !keyAllows()) mark('idle: push-to-talk key up');
+    else if (wanted && micIsLive() && waitForSpeech) mark('idle: captions failed, trying again when you next speak');
     else if (wanted && micIsLive()) {
       try {
         rec.start(); listening = true; restarts++;
@@ -105,13 +111,14 @@ export function setSTT(on) {
     }
     else if (wanted) { wanted = false; rec = null; mark('stopped: mic is off'); report('stt', 'stopped: mic is off'); }
   });
-  let sawAudio = false;
+  let sawAudio = false, session = 0;
   rec.onaudiostart = own(() => { sawAudio = true; mark('audio reached the recognizer', 'audiostart'); });
   rec.onstart = own(() => {
     mark('started', 'start');
+    const mine = ++session; sawAudio = false;
     // started but no audio is the mic-contention signature, otherwise invisible
     setTimeout(own(() => {
-      if (wanted && !sawAudio) {
+      if (wanted && listening && mine === session && !sawAudio) {
         mark('started but NO audio after 4s (mic contention?)');
         const m = 'captions: recognition started but no audio reached it — '
           + 'another app or tab may hold the microphone';
@@ -140,11 +147,14 @@ export function setSTT(on) {
       'audio-capture': 'captions: something else is holding the microphone',
       'not-allowed': 'captions: speech recognition was denied — it needs its own permission, separate from the mic',
       'service-not-allowed': 'captions: speech recognition was denied by the browser or OS',
-      'network': 'captions: the speech recognizer is unreachable (it runs on Google servers, not locally)',
+      'network': 'your words aren’t becoming text: this browser can’t reach its speech service. Your voice still goes out. If it keeps happening, try another browser',
       'language-not-supported': `captions: no recognizer for ${me.lang}`,   // this recognizer's: `rec` may be gone or replaced
     }[e.error];
     const m = said ?? `captions stopped: ${e.error}`;
-    flashHint(m); logChat('*', m);
+    flashHint(m);
+    if (rec === me) waitForSpeech = true;
+    if (toldInChat === e.error) return;   // the hint every time, the chat once until captions work again
+    toldInChat = e.error; logChat('*', m);
   };
   if (!keyAllows()) return;
   try { rec.start(); listening = true; } catch (e) {
@@ -157,11 +167,16 @@ export function setSTT(on) {
 // PTT key or mode changed: listen only while the key allows; a release stop()s so held speech still finalizes
 function pttSync() {
   if (!rec || !wanted) return;
-  if (keyAllows()) { try { rec.start(); listening = true; } catch { } return; }
+  if (keyAllows()) { waitForSpeech = false; try { rec.start(); listening = true; } catch { } return; }
   if (!listening) return;   // an idle recognizer fires no onend, so `draining` would never clear
   draining = true;
   try { rec.stop(); } catch { draining = false; }
 }
+function retryOnSpeech(heard) {
+  if (!heard || !waitForSpeech || listening || !rec || !wanted || !keyAllows()) return;
+  try { rec.start(); listening = true; waitForSpeech = false; } catch (err) { mark(`restart failed: ${err?.message ?? err}`); }
+}
+bus.on('audio:room-hears', retryOnSpeech);
 bus.on('audio:ptt', pttSync);
 bus.on('audio:ptt-held', pttSync);
 

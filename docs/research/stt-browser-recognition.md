@@ -18,6 +18,15 @@ into the world log. Hence: restart only while the mic is live, gate the emit too
 went off), fail closed when the mic state can't be read, and read the mic from whichever transport is running (the
 mesh's `micOn()` is null forever on an SFU client).
 
+## When a session ends in an error
+
+`network` means the browser couldn't reach its speech service. That isn't always our side, and not only Google: Edge has its
+own service. One report from March 2025 (https://github.com/MicrosoftEdge/MSEdgeExplainers/issues/980) was fixed in a later Edge.
+We saw it on 2026-12-22 in Edge, where it redialled the moment each session died; in Chrome on the same machine captions worked.
+So after any error the recognizer waits, and tries again each time the room hears you start speaking: everything you say gets
+its own try and, if that fails, its own hint, and the chat has it once until captions work again. The first words of a try
+that succeeds may be lost.
+
 ## Phones: works about half the time
 
 Measured once, on one device (Samsung Galaxy / Chrome, saying "Hello" repeatedly):
