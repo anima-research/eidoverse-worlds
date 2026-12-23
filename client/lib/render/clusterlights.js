@@ -6,8 +6,8 @@
 //
 // One lights node for the world's scene, three's LightsNode with a loop added after the scene's own lights: a pixel finds
 // its cell from its world position and the drawing camera's matrices (never from screen pixels, so a capture, a mirror or
-// a target of another size reads its own grid), and loops that cell's lamps. The grid is rebuilt for each camera that
-// draws the lit scene (updateBefore); a world with nothing past the pool skips the loop on one uniform.
+// a target of another size reads its own grid), and loops that cell's lamps. The grid is rebuilt when
+// the camera that draws (updateBefore) or a lamp has changed; a world with nothing past the pool skips the loop on one uniform.
 //
 // Why not three r186's ClusteredLighting (measured on the RTX 4080, 12-22, scratch/render-lights/bench): on WebGL 2 it lit
 // nothing and said nothing; a view drawn into a render target (another camera, another size) came out in wrong blocks;
@@ -22,7 +22,8 @@ const TEX_W = 256, LIGHT_ROWS = 4, GRID_AT = TEX_W * LIGHT_ROWS * 4;
 
 export function makeClusterLights(THREE, TSL, mainScene, g = GRID) {
   const rows = LIGHT_ROWS + Math.ceil(gridLength(g) / 4 / TEX_W);
-  const data = new Float32Array(TEX_W * rows * 4), count = new Uint8Array(g.nx * g.ny * g.nz), lamps = new Float32Array(256 * 4);
+  const data = new Float32Array(TEX_W * rows * 4), count = new Uint8Array(g.nx * g.ny * g.nz);
+  const lamps = data.subarray(0, TEX_W * 4);   // row 0: what binLights reads
   const tex = new THREE.DataTexture(data, TEX_W, rows, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
   // The render group: three r186 refreshes a plain material's own uniforms and textures only when its observer sees the
@@ -34,7 +35,11 @@ export function makeClusterLights(THREE, TSL, mainScene, g = GRID) {
   let warned = false;
   const upload = (renderer, t) => { t.needsUpdate = true; if (renderer._textures?.updateTexture) renderer._textures.updateTexture(t);
     else if (!warned) { warned = true; console.warn('[clusterlights] this three has no renderer._textures.updateTexture: lamps past the pool may not follow the view'); } };
-  const S = { n: 0, cleared: true, builds: 0, dropped: 0, ms: 0 };
+  const S = { n: 0, stale: false, builds: 0, dropped: 0, ms: 0 };   // stale: the lamps changed since the grid was built
+  // the camera the grid was built for: the next one that draws with the same matrices and lamps uses it as it is
+  const seen = new Float64Array(33).fill(NaN);
+  const sameView = ({ matrixWorldInverse: { elements: v }, projectionMatrix: { elements: p }, near }) => { let same = seen[32] === near; seen[32] = near;
+    for (let i = 0; i < 16; i++) { if (seen[i] !== v[i] || seen[16 + i] !== p[i]) same = false; seen[i] = v[i]; seen[16 + i] = p[i]; } return same; };
 
   // no node library (a headless test's three): the data side alone, so the rig's choice of lamps still runs
   const Lights = THREE.LightsNode ?? class {}, Base = THREE.Lighting ?? class {};
@@ -43,10 +48,10 @@ export function makeClusterLights(THREE, TSL, mainScene, g = GRID) {
     constructor() { super(); this.updateBeforeType = THREE.NodeUpdateType?.RENDER; }
     updateBefore({ camera, renderer }) {
       uCount.value = S.n;
-      if (S.n === 0 && S.cleared) return;
+      if (S.n === 0 || (sameView(camera) && !S.stale)) return;   // no lamp: the shader reads no grid
       const t = performance.now(), view = camera.matrixWorldInverse.elements, { near, k } = slicing(camera.near, g);
       S.dropped = binLights(data, count, view, camera.projectionMatrix.elements, camera.near, lamps, S.n, g, GRID_AT);
-      upload(renderer, tex); S.cleared = S.n === 0; S.builds++;
+      upload(renderer, tex); S.stale = false; S.builds++;
       uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       uDepth.value.set(-view[2], -view[6], -view[10], -view[14]); uSlice.value.set(near, k);
       S.ms = performance.now() - t;
@@ -90,14 +95,14 @@ export function makeClusterLights(THREE, TSL, mainScene, g = GRID) {
     lighting: THREE.LightsNode && THREE.Lighting ? new ClusterLighting() : null, max: g.max, node,
     /** This frame's lamps past the pool, best first. Each: {pos: Vector3, color: Color, intensity, range, decay, spot?: {dir: Vector3 (the way it shines), angle, penumbra}}. */
     write(list) {
-      const n = S.n = Math.min(list.length, g.max);
-      for (let i = 0; i < n; i++) { const L = list[i], o = i * 4;
-        lamps[o] = data[o] = L.pos.x; lamps[o + 1] = data[o + 1] = L.pos.y; lamps[o + 2] = data[o + 2] = L.pos.z; lamps[o + 3] = data[o + 3] = L.range || 0;
-        const b = TEX_W * 4 + o, c = TEX_W * 8 + o, d = TEX_W * 12 + o, s = L.intensity;
-        data[b] = L.color.r * s; data[b + 1] = L.color.g * s; data[b + 2] = L.color.b * s; data[b + 3] = L.decay;
-        if (L.spot) { _fwd.copy(L.spot.dir).normalize(); data[c] = -_fwd.x; data[c + 1] = -_fwd.y; data[c + 2] = -_fwd.z;
-          data[c + 3] = Math.cos(L.spot.angle); data[d] = Math.cos(L.spot.angle * (1 - L.spot.penumbra)); }
-        else { data[c] = 0; data[c + 1] = 1; data[c + 2] = 0; data[c + 3] = -2; data[d] = -1.5; }   // every direction is inside this cone
+      const n = Math.min(list.length, g.max), put = (i, v) => { v = Math.fround(v); if (data[i] !== v) { data[i] = v; S.stale = true; } };
+      if (n !== S.n) { S.n = n; S.stale = true; }
+      for (let i = 0; i < n; i++) { const L = list[i], o = i * 4, b = TEX_W * 4 + o, c = TEX_W * 8 + o, d = TEX_W * 12 + o, s = L.intensity;
+        put(o, L.pos.x); put(o + 1, L.pos.y); put(o + 2, L.pos.z); put(o + 3, L.range || 0);
+        put(b, L.color.r * s); put(b + 1, L.color.g * s); put(b + 2, L.color.b * s); put(b + 3, L.decay);
+        if (L.spot) { _fwd.copy(L.spot.dir).normalize(); put(c, -_fwd.x); put(c + 1, -_fwd.y); put(c + 2, -_fwd.z);
+          put(c + 3, Math.cos(L.spot.angle)); put(d, Math.cos(L.spot.angle * (1 - L.spot.penumbra))); }
+        else { put(c, 0); put(c + 1, 1); put(c + 2, 0); put(c + 3, -2); put(d, -1.5); }   // every direction is inside this cone
       }
     },
     /** What the last draw built: lamps written, grid builds so far, (lamp, cell) entries a full cell turned away, the build's ms. */

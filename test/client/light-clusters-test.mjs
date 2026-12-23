@@ -64,6 +64,18 @@ console.log('THE GRID — a point finds every lamp that reaches it, and few that
   const list = lampsAt(out, cam.matrixWorldInverse.elements, cam.projectionMatrix.elements, cam.near, [0, 1, 0]);
   check('CB4 a full cell keeps the first of the list (the rig writes best first) and counts what it turned away', list.length === GRID.per && list.every((v, i) => v === i) && dropped > 0, `${list.length} listed, first ${list.slice(0, 3)}, dropped ${dropped}`);
 }
+{
+  // the grid is 311 KB: sent to the card when a lamp or the drawing camera changed, and not otherwise
+  const { makeClusterLights } = await import('../../client/lib/render/clusterlights.js'), { TSL } = await import('../stubs/core-stub.mjs');
+  const u = (value) => ({ value, setGroup() { return this; } }), C = makeClusterLights(THREE, { ...TSL, uniform: u, renderGroup: {} }, {});
+  let sent = 0; const renderer = { _textures: { updateTexture() { sent++; } } }, draw = (camera) => { sent = 0; C.node.updateBefore({ camera, renderer }); return sent; };
+  const cam = persp(55, 16 / 9), other = persp(80, 1), lamp = { pos: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 0.3, 0.1), intensity: 12, range: 6, decay: 2, spot: null };
+  C.write([lamp]); const got = { first: draw(cam) };
+  C.write([lamp]); got.still = draw(cam); got.otherCamera = draw(other); got.back = draw(cam);
+  cam.position.x += 0.01; cam.updateMatrixWorld(true); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); got.walked = draw(cam);
+  lamp.intensity = 11; C.write([lamp]); got.dimmed = draw(cam); C.write([lamp, lamp]); got.oneMore = draw(cam); C.write([]); got.none = draw(cam); C.write([lamp, lamp]); got.again = draw(cam);
+  check('CB5 the grid goes to the card when a lamp or the drawing camera changed, and never otherwise', JSON.stringify(got) === JSON.stringify({ first: 1, still: 0, otherCamera: 1, back: 1, walked: 1, dimmed: 1, oneMore: 1, none: 0, again: 1 }), JSON.stringify(got));
+}
 
 // ---- the rig ----
 camera.fov = 52; camera.aspect = 16 / 9; camera.near = 0.1; camera.far = 500; camera.updateProjectionMatrix();
@@ -108,6 +120,7 @@ if (process.argv.includes('--mutants')) console.log(`MUTANTS (each seen red, 12-
   CB1 (all four) binLights: the slice range from half the lamp's reach → lamps missing in every camera, the headset's union among them
   CB3           binLights: tile range forced to the whole picture → mean 24 per cell
   CB4           binLights: a full cell overwrites its last slot instead of dropping → the list no longer starts 0,1,2
+  CB5           clusterlights.js: the test for a changed camera or lamp left out (as it was) → still: 1; left without the lamps → dimmed: 0
   CR1           lightrig.js: writeClusters not called from updateRig → grid empty, 3 lamps dark
   CR2           writeClusters: the _litAtFrame test removed → pool lamps in the grid too
   CR3 CR4       _ranked left in request order → the list starts with row:0
