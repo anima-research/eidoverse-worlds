@@ -63,7 +63,7 @@ const MATERIAL_SAMPLERS = 5;
 // ?csm=1 the single follow map.
 const _csmParam = CONFIG.params.get('csm');
 export const SUN_CASCADES = _csmParam == null || _csmParam === '' ? 4 : [1, 2, 4].includes(Math.round(+_csmParam)) ? Math.round(+_csmParam) : 4;
-const FIXED_SAMPLERS = 2 + 1 + (clusters ? 2 : 0);   // + the cluster grid and its lamp data
+const FIXED_SAMPLERS = 2 + 1 + (clusters ? 1 : 0);   // + the cluster grid's one texture
 // Godot's soft shadow filter at its default quality, Soft Low (rendering/lights_and_shadows/{directional,positional}_shadow/
 // soft_shadow_filter_quality = 2): a disk of radius quality_radius 2.0 × Light3D.shadow_blur 1.0 texels of the light's own
 // map, for every light type alike (renderer_scene_render_rd.cpp:1194-1197, :1241-1244; scene_forward_lights_inc.glsl:312-408).

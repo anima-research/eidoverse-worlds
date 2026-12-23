@@ -6,22 +6,23 @@
 // tiles (jobs, no compute pass), because WebGL 2 has no compute and three r186's own ClusteredLighting lights nothing
 // there (measured 12-22; notes in docs/guide/LOOK.md).
 //
-// The grid texture: RGBA8, (nx·ny) wide and nz·per/4 high. Texel (cell, slice·per/4 + k>>2), channel k&3, holds the
-// k-th lamp of that cell as its index + 1; 0 ends the list. So at most 255 lamps.
+// The grid's numbers: 4 to a texel (RGBA), per/4 texels to a cell, the cells in order (slice · nx·ny + row · nx + column).
+// The k-th lamp of a cell is channel k&3 of its texel k>>2, as the lamp's index + 1; 0 ends the list. So at most 255 lamps.
 export const GRID = Object.freeze({ nx: 16, ny: 9, nz: 16, per: 32, far: 250, max: 255 });
-export const gridTexSize = (g = GRID) => [g.nx * g.ny, g.nz * (g.per >> 2)];
+/** How many numbers the grid holds (4 per texel). */
+export const gridLength = (g = GRID) => g.nx * g.ny * g.nz * g.per;
 const clampI = (v, hi) => (v < 0 ? 0 : v > hi ? hi : v);
 
 /** The depth slicing for a camera's near plane: {near, k} with slice = floor(log(depth / near) · k), clamped to the grid. */
 export function slicing(camNear, g = GRID) { const near = Math.max(0.05, camNear || 0.05); return { near, k: g.nz / Math.log(g.far / near) }; }
 
-/** Fill `out` (the grid texture's bytes) for `n` lamps. `view`: world → view, column-major (camera.matrixWorldInverse.elements);
+/** Fill `out` from `at` on (gridLength numbers: the grid's part of the texture) for `n` lamps. `view`: world → view, column-major (camera.matrixWorldInverse.elements);
  *  `proj`: the projection (camera.projectionMatrix.elements), perspective or orthographic, off-axis or not;
  *  `lamps`: 4 floats each, world x y z and range (0: no cutoff), best first. `count`: a Uint8Array of one byte per cell,
  *  scratch. Returns how many (lamp, cell) entries a full cell turned away. */
-export function binLights(out, count, view, proj, camNear, lamps, n, g = GRID) {
+export function binLights(out, count, view, proj, camNear, lamps, n, g = GRID, at = 0) {
   const { nx, ny, nz, per } = g, W = nx * ny, per4 = per >> 2, { near, k } = slicing(camNear, g);
-  out.fill(0); count.fill(0);
+  out.fill(0, at, at + gridLength(g)); count.fill(0);
   const persp = proj[15] === 0, ratio = Math.exp(1 / k);
   const sliceOf = (d) => (d <= near ? 0 : clampI(Math.floor(Math.log(d / near) * k), nz - 1));
   let dropped = 0;
@@ -59,7 +60,7 @@ export function binLights(out, count, view, proj, camNear, lamps, n, g = GRID) {
         const cell = ty * nx + tx, c = s * W + cell, kth = count[c];
         if (kth >= per) { dropped++; continue; }
         count[c] = kth + 1;
-        out[((s * per4 + (kth >> 2)) * W + cell) * 4 + (kth & 3)] = i + 1;
+        out[at + (c * per4 + (kth >> 2)) * 4 + (kth & 3)] = i + 1;
       }
     }
   }
@@ -67,7 +68,7 @@ export function binLights(out, count, view, proj, camNear, lamps, n, g = GRID) {
 }
 
 /** The lamps listed for the cell that holds a world point: what the shader reads there (tests; the same arithmetic). */
-export function lampsAt(out, view, proj, camNear, p, g = GRID) {
+export function lampsAt(out, view, proj, camNear, p, g = GRID, at = 0) {
   const { nx, ny, nz, per } = g, W = nx * ny, per4 = per >> 2, { near, k } = slicing(camNear, g);
   const vx = view[0] * p[0] + view[4] * p[1] + view[8] * p[2] + view[12], vy = view[1] * p[0] + view[5] * p[1] + view[9] * p[2] + view[13];
   const d = -(view[2] * p[0] + view[6] * p[1] + view[10] * p[2] + view[14]);
@@ -75,6 +76,6 @@ export function lampsAt(out, view, proj, camNear, p, g = GRID) {
   const nxc = (proj[0] * vx - (persp ? proj[8] * d : 0) + (persp ? 0 : proj[12])) / w, nyc = (proj[5] * vy - (persp ? proj[9] * d : 0) + (persp ? 0 : proj[13])) / w;
   const tx = clampI(Math.floor((nxc * 0.5 + 0.5) * nx), nx - 1), ty = clampI(Math.floor((nyc * 0.5 + 0.5) * ny), ny - 1);
   const s = d <= near ? 0 : clampI(Math.floor(Math.log(d / near) * k), nz - 1), cell = ty * nx + tx, list = [];
-  for (let kth = 0; kth < per; kth++) { const v = out[((s * per4 + (kth >> 2)) * W + cell) * 4 + (kth & 3)]; if (!v) break; list.push(v - 1); }
+  for (let kth = 0; kth < per; kth++) { const v = out[at + ((s * W + cell) * per4 + (kth >> 2)) * 4 + (kth & 3)]; if (!v) break; list.push(v - 1); }
   return list;
 }

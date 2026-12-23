@@ -17,13 +17,13 @@ plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
 } });
 const { THREE, camera } = await import('../stubs/core-stub.mjs');
-const { GRID, gridTexSize, binLights, lampsAt } = await import('../../client/lib/render/clusterbin.js');
+const { GRID, gridLength, binLights, lampsAt } = await import('../../client/lib/render/clusterbin.js');
 const rig = await import('../../client/lib/render/lightrig.js');
 const S = suite('light-clusters');
 const check = (name, ok, note) => S.check(name, ok, note);
 
 // ---- the grid ----
-const [W, H] = gridTexSize(), out = new Uint8Array(W * H * 4), count = new Uint8Array(GRID.nx * GRID.ny * GRID.nz);
+const out = new Float32Array(gridLength()), count = new Uint8Array(GRID.nx * GRID.ny * GRID.nz);
 let seed = 7; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 const persp = (fov, aspect) => { const c = new THREE.PerspectiveCamera(fov, aspect, 0.15, 20000); c.position.set(1, 2.5, 9); c.lookAt(0, 1, 0); c.updateMatrixWorld(true); c.matrixWorldInverse.copy(c.matrixWorld).invert(); return c; };
 const flipY = (c) => { c.projectionMatrix.elements[5] *= -1; c.projectionMatrix.elements[9] *= -1; return c; };   // as three flips it to draw into a render target
