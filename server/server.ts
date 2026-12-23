@@ -6,7 +6,8 @@ import { TRUST_NAMES } from "./config.ts";
 import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hello.js";
 import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
-import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, UPLOAD_CAP } from "./config.ts";
+import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, INFERENCE_ALLOW_SOFTWARE_STREAM, UPLOAD_CAP } from "./config.ts";
+import { inferenceBudget } from "./inference-budget.ts";
 import { type HnSession, agentTokens, accountOf, worldCaller } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
 import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, type Told, type Expel } from "./access.ts";
@@ -240,6 +241,7 @@ const clients = new Map<unknown, Client>();
 function unmap(ws: unknown) { const c = clients.get(ws); if (c?.actorId && c.anonymous) directoryFor(WORLDS_DIR).release(c.actorId); clients.delete(ws); }
 screenshots.setClients(() => clients.values());
 screenshots.setAdmission((w, c) => entryFor(doorOfWorld(w), whoOf(c), "watch") === null);
+inferenceBudget.configure({ allowSoftwareStream: INFERENCE_ALLOW_SOFTWARE_STREAM });
 screenshots.setFrameTimeout(SCREENSHOT_TIMEOUT_MS);
 screenshots.setSweepGrace(SCREENSHOT_SWEEP_GRACE_MS);
 setInterval(() => { try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); } }, SCREENSHOT_SWEEP_EVERY_MS);

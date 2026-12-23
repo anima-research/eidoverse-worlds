@@ -768,19 +768,20 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     // RR21 (#344 honest controls): downward freefall, actively dragged victim, and driven hull rider advance without false clamping
     {
       const faller = person("Faller", "e", [40, 30, 40]);
-      const tH = Date.now();
-      pose(faller, { p: [40, 22, 40], yaw: 0 }, tH + 200); // 8 m straight down in 200 ms (freefall)
+      const tFall = Date.now();
+      pose(faller, { p: [40, 22, 40], yaw: 0 }, tFall + 200); // 8 m straight down in 200 ms (freefall)
       commitFrames(faller);
       const fallY = faller.rangeTrack?.relayed?.[1];
 
       const dragger = person("DrgHon", "h", [40, 0, 40]);
       const victim = person("VicHon", "i", [41, 0, 40]);
       req(victim, "consent", { move: true, touch: true });
-      MESSAGES["bodydrag"]({ c: dragger, ws: dragger.ws, now: tH, expel: () => {} }, { type: "bodydrag", target: "VicHon", grab: { joint: "hips" } });
-      pose(victim, { p: [47, 0, 40], yaw: 0 }, tH + 100); // pulled 6 m within breakR (7.5 m)
+      const tDrag = Date.now();
+      MESSAGES["bodydrag"]({ c: dragger, ws: dragger.ws, now: tDrag, expel: () => {} }, { type: "bodydrag", target: "VicHon", grab: { joint: "hips" } });
+      pose(victim, { p: [47, 0, 40], yaw: 0 }, tDrag + 100); // pulled 6 m within breakR (7.5 m)
       commitFrames(victim);
       const dragX = victim.rangeTrack?.relayed?.[0];
-      MESSAGES["bodydrag"]({ c: dragger, ws: dragger.ws, now: tH + 150, expel: () => {} }, { type: "bodydrag", target: "VicHon", end: true });
+      MESSAGES["bodydrag"]({ c: dragger, ws: dragger.ws, now: tDrag + 150, expel: () => {} }, { type: "bodydrag", target: "VicHon", end: true });
 
       const boat = w.log.requestSync(OWNER, "create", {
         components: {
@@ -800,11 +801,12 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
       }) : null;
       const seatId = seat?.refs?.[0]?.id;
       const driver = person("Driver", "j", [0, 0, 0]);
+      const tDrive = Date.now();
       if (boatId && seatId) {
-        (w.log.live.presence.occupants ??= {})[driver.actorId] = { to: seatId, since: 1, t: tH };
+        (w.log.live.presence.occupants ??= {})[driver.actorId] = { to: seatId, since: 1, t: tDrive };
         (w.log.live.presence.drives ??= {})[boatId] = { by: driver.actorId, pose: { pos: [12, 0, 0], q: [0, 0, 0, 1] } };
       }
-      pose(driver, { p: [12, 0, 0], yaw: 0 }, tH + 400); // 30 m/s hull drive -> 12 m in 400 ms
+      pose(driver, { p: [12, 0, 0], yaw: 0 }, tDrive + 400); // 30 m/s hull drive -> 12 m in 400 ms
       commitFrames(driver);
       const driveX = driver.rangeTrack?.relayed?.[0];
       if (boatId) delete w.log.live.presence.drives?.[boatId];
