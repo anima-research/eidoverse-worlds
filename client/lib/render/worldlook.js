@@ -48,7 +48,7 @@ export function applyWorldLook(L = sun) {
   _d.set(0, 0, 1).applyQuaternion(_q.fromArray(pose.q ?? [0, 0, 0, 1]));
   L.position.copy(_d.normalize()).multiplyScalar(60);   // toward the light, 60 m out: the sky's convention (sky.js renderSkyMesh)
   const pv = preview?.id === light.id ? preview : null;
-  L.color.setHex(light.color); L.intensity = Math.max(0, Number.isFinite(pv?.intensity) ? pv.intensity : light.intensity);
+  L.color.setHex(pv?.color ?? light.color); L.intensity = Math.max(0, Number.isFinite(pv?.intensity) ? pv.intensity : light.intensity);
   wrote = snap(L);
   return light.id;
 }

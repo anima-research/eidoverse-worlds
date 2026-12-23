@@ -1,18 +1,11 @@
 import { svg as strokeSvg, rsvg, has as hasIcon, fsvg, hasFill, hasLine, stroke as strokeIcon } from '../ui/icons.js';
 import { EDIT as T, EDIT_VR as V, pictoRuns, hasPicto } from './theme.js';
 import { KEYHINTS, withKeys } from './keyhints.js';
+import { makeColorWheel } from './colorwheel.js';
 
 export const R2D = 180 / Math.PI;
 export const iconSvg = (name, size = 18) => (hasIcon(name) ? strokeSvg(name, size) : hasFill(name) ? fsvg(name, size) : '');
 const IN = (V.rowH - V.minHit) / 2;
-const hslInt = (h, s, l) => {
-  const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
-  return (f(0) << 16) | (f(8) << 8) | f(4);
-};
-const PICK_GRID = [
-  ...Array.from({ length: 12 }, (_, i) => { const v = Math.round(255 * (1 - i / 11)); return (v << 16) | (v << 8) | v; }),
-  ...[[0.9, 0.88], [0.85, 0.74], [0.8, 0.58], [0.75, 0.44], [0.7, 0.28]].flatMap(([s, l]) => Array.from({ length: 12 }, (_, i) => hslInt(i * 30, s, l))),
-];
 const openPickers = new Set();
 const RECENT_KEY = 'eido-recent-colours', RECENT_MAX = 12;
 let recent = null;
@@ -363,31 +356,36 @@ export const WIDGETS = {
     },
   },
   color: {
-    // A colour field is a picker of solid cells (a native <input type=color> opens nothing in a headset). One swatch
-    // opens it in place; a cell, a recent or a typed hex commits once.
-    dom(f, D) { const { row, setLabel, edit, el } = D;
+    // One swatch opens the picker in place: a wheel (colorwheel.js), red, green and blue and the hex to type, and the last
+    // colours used. A drag on the wheel is seen as it goes and written once. A click anywhere else closes it.
+    dom(f, D) { const { row, setLabel, edit, el, stepper } = D;
       const hex = FACTS.hex;
       let cur = f.value ?? 0xffffff, dis = !!f.disabled;
       const sw = el('div', 'sp-color sp-color-sw');
       sw.setAttribute('role', 'button'); sw.tabIndex = 0;
-      const pick = el('div', 'sp-picker');
-      const recentRow = el('div', 'sp-pick-row sp-pick-recent');
-      const grid = el('div', 'sp-pick-grid');
-      const hexIn = el('input', 'sp-pick-hex'); hexIn.type = 'text'; hexIn.spellcheck = false; hexIn.maxLength = 7;
+      const pick = el('div', 'sp-picker'), recentRow = el('div', 'sp-pick-row sp-pick-recent'), nums = el('div', 'sp-pick-nums');
+      const wheel = makeColorWheel(el, (c, done) => { if (dis) return; if (done) commit(c); else { cur = c; show(); edit(f.k, c, null, { live: true }); } });
+      const hexIn = el('input', 'sp-pick-hex'); hexIn.type = 'text'; hexIn.spellcheck = false; hexIn.maxLength = 7; hexIn.setAttribute('aria-label', 'hex');
+      const SHIFT = [16, 8, 0], byte = (i) => cur >> SHIFT[i] & 255, one = (i, v) => ({ value: v, min: 0, max: 255, step: 1, dp: 0, compact: true });
+      const rgb = ['R', 'G', 'B'].map((name, i) => { const st = stepper(byte(i), one(i, byte(i)), (v, o) => {
+        const c = (cur & ~(255 << SHIFT[i])) | Math.min(255, Math.max(0, Math.round(v))) << SHIFT[i];
+        if (o?.live) { cur = c; show(); edit(f.k, c, null, o); } else commit(c); });
+        st.num.setAttribute('aria-label', name); const l = el('span', 'sp-pick-ch', name); nums.append(l, st); return st; });
       const cell = (c) => { const d = el('div', 'sp-pick-cell'); d.setAttribute('role', 'button'); d.style.background = hex(c); d.title = hex(c); d.dataset.c = c; d.onclick = () => commit(c); return d; };
-      grid.append(...PICK_GRID.map(cell));
       const paintRecent = () => { const rc = recentColours(); recentRow.replaceChildren(...rc.map(cell)); recentRow.hidden = !rc.length; mark(); };
-      const mark = () => { for (const d of pick.querySelectorAll('.sp-pick-cell')) d.classList.toggle('on', +d.dataset.c === cur); };
-      const show = () => { sw.style.background = hex(cur); if (document.activeElement !== hexIn) hexIn.value = hex(cur); mark(); };
-      const setOpen = (on) => { if (on && dis) return; openPickers[on ? 'add' : 'delete'](f.k); pick.hidden = !on; sw.classList.toggle('open', on); if (on) paintRecent(); };
+      const mark = () => { for (const d of recentRow.children) d.classList.toggle('on', +d.dataset.c === cur); };
+      const show = () => { sw.style.background = hex(cur); if (pick.hidden) return; if (document.activeElement !== hexIn) hexIn.value = hex(cur); wheel.show(cur, dis); rgb.forEach((st, i) => { if (!st.scrubbing()) st.update(one(i, byte(i))); }); mark(); };
+      const away = (e) => { if (!row.isConnected) { document.removeEventListener('pointerdown', away, true); return; } if (!pick.contains(e.target) && e.target !== sw) setOpen(false); };
+      const setOpen = (on) => { if (on && dis) return; openPickers[on ? 'add' : 'delete'](f.k); pick.hidden = !on; sw.classList.toggle('open', on); document[on ? 'addEventListener' : 'removeEventListener']('pointerdown', away, true); if (on) { paintRecent(); show(); } };
       function commit(c) { if (dis || !Number.isInteger(c)) return; cur = c; noteRecent(c); paintRecent(); show(); edit(f.k, c); }
       sw.onclick = () => setOpen(pick.hidden);
       sw.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(pick.hidden); } };   // keys: none — a focused swatch's Enter / Space (a button's own keys)
       hexIn.onchange = () => { const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hexIn.value.trim()); if (!m) { hexIn.value = hex(cur); return; } const h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]; commit(parseInt(h, 16)); };
-      pick.append(grid, recentRow, hexIn);
+      nums.append(el('span', 'sp-pick-ch', '#'), hexIn);
+      pick.append(wheel.root, nums, recentRow);
       row.append(sw, pick);
       setOpen(openPickers.has(f.k)); show();
-      row.update = (nf) => { setLabel(nf); dis = !!nf.disabled; if (dis && !pick.hidden) setOpen(false); cur = nf.value ?? cur; show(); };
+      row.update = (nf) => { setLabel(nf); dis = !!nf.disabled; if (dis && !pick.hidden) setOpen(false); if (wheel.busy() || rgb.some((st) => st.scrubbing())) return; cur = nf.value ?? cur; show(); };
     },
     legacy(f, P) { const { g, regions, C, vx, rowH, y } = P;
       const s = rowH - 14;
