@@ -17,7 +17,7 @@ export function validateAvatarDef(name, def) {
   const d = /** @type {Record<string, unknown>} */ (def);
   if (d.vrm != null) {
     if (!isStr(d.vrm)) errs.push('vrm must be a /library-relative path string');
-    else if (!d.vrm.endsWith('.vrm') || d.vrm.includes('..')) errs.push('vrm must be a .vrm path with no ".."');
+    else if (!/\.(?:vrm|glb)$/i.test(d.vrm) || d.vrm.includes('..')) errs.push('vrm must be a .vrm or .glb path with no ".."');
   }
   if (d.height != null && !(isNum(d.height) && d.height > 0)) errs.push('height must be a positive number (metres)');
   if (d.tags != null && !(Array.isArray(d.tags) && d.tags.every(isStr))) errs.push('tags must be an array of strings');

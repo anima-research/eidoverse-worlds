@@ -145,7 +145,7 @@ export function seatGate({ sock, verdict, pose = "sitchair", currentSlot, loaded
  *  Pure string surgery, shared by every consumer that must map a wearer to
  *  a profile. */
 export function nameFromAvatarPath(path) {
-  const m = /([^/\\]+)\.vrm/i.exec(String(path ?? ""));
+  const m = /([^/\\]+)\.(?:vrm|glb)/i.exec(String(path ?? ""));
   return m ? m[1] : null;
 }
 

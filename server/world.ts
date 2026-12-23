@@ -71,6 +71,7 @@ export type Client = {
   sightAll?: boolean;
   contacts?: Record<string, any>;
   bounds?: BodyBounds | null;
+  reachLimbs?: Set<string> | null;
   /** Server-derived connection liveness (#530): wall-clock ms of last inbound WS frame, probe timestamp, and stalled state. */
   lastHeardAt?: number;
   stallProbedAt?: number;

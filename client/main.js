@@ -50,7 +50,7 @@ import { capture, setScreenshotReadiness, setScreenshotPrepare } from './lib/ren
 import { setWaveClock, surfaceHeightAt } from './lib/water.js';
 import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.js';
 import { addRipple } from './lib/realize/ripples.js';
-import { myReachBag } from './lib/player/reachnet.js';
+import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachRefusedFor, reachToward, releaseReachAt } from './lib/player/reachnet.js';
 import {
   replica, net, connect, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
   setPoseOverride, sendPuppet, sendAnim, builtIn,
@@ -123,7 +123,7 @@ import {
 } from './lib/player/localbody.js';
 import { posable, pushable, setPosable, setPushable } from './lib/player/consent.js';
 import { updateVoiceMouths } from './lib/audio/voicemouths.js';
-import { initActionBar } from './lib/ui/actionbar.js';
+import { initActionBar, canPlayAnim } from './lib/ui/actionbar.js';
 import { initXRKeyboard } from './lib/xr/xrkeyboard.js';
 import { initXRAsk } from './lib/xr/xrask.js';
 import { initCommands, saveScreenshot } from './lib/ui/commands/handlers.js';
@@ -167,7 +167,22 @@ const chatApi = initChat({
   person: { menuAt: personMenuAt, sheetFor: personSheet, stripFor: personStrip, badgeHtml: personBadge, muted: (n) => personOf(n).muted, presenting: () => isPresenting() },
 });
 initBookReader();
-initPeople({ mentionPerson, presenting: () => isPresenting(), toast, openModLog: (who) => openModeration({ tab: 'log', who }) });
+initPeople({
+  mentionPerson,
+  presenting: () => isPresenting(),
+  toast,
+  openModLog: (who) => openModeration({ tab: 'log', who }),
+  reach: {
+    limbs: myReachLimbs,
+    defaultLimb: myDefaultReachLimb,
+    limbLabel,
+    specsOf: contactSpecsOf,
+    activeAt: myReachesAt,
+    refusedFor: reachRefusedFor,
+    start: (limb, who, point) => reachToward(limb, who, point, logChat),
+    release: (who) => releaseReachAt(who, logChat),
+  },
+});
 initRolesPanels();
 initLantern({ submit: chatApi.submit });
 initActionBar();
@@ -291,7 +306,7 @@ function start() {
         return wear(DEFAULT_BODY).then((av) => ({ av, path: DEFAULT_BODY })).catch((e2) => { report('avatar default', e2); return capsule(); });      }))
       .then(({ av, path }) => {
         setMe(av);
-        if (!av.isCapsule) announceWorn(path.split('/').pop().replace(/\.vrm.*$/, ''), path);
+        if (!av.isCapsule) announceWorn(path.split('/').pop().replace(/\.(?:vrm|glb).*$/i, ''), path);
         bodySettled = true;
         markPhase('body', 1);
         if (!av.isCapsule) whenCalm().then(() => contributeThumbnail(getMyAvatarName(), av.vrm, CONFIG.token, { path: getMyAvatarPath() }));
@@ -343,10 +358,36 @@ setRespawnHooks({
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
 setInputAvailable(() => net.joined && !CONFIG.renderer);
+const _personRay = new THREE.Raycaster(), _personNdc = new THREE.Vector2();
+const visibleUpTo = (o, stop) => {
+  for (let cur = o; cur; cur = cur.parent) {
+    if (!cur.visible) return false;
+    if (cur === stop) return true;
+  }
+  return true;
+};
+function personAt(clientX, clientY) {
+  const lock = document.pointerLockElement === canvas, r = canvas.getBoundingClientRect();
+  if (!lock && (!r.width || !r.height)) return null;
+  if (lock) _personNdc.set(0, 0);
+  else _personNdc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  _personRay.setFromCamera(_personNdc, camera);
+  let best = null;
+  for (const [id, rem] of remotes) {
+    const av = rem?.avatar;
+    const target = av?.vrm?.scene;
+    if (!av || !target || av._bodyHidden || !av.root?.visible || !target.visible) continue;
+    const h = _personRay.intersectObject(target, true).find((x) => x.distance > 0.15 && visibleUpTo(x.object, av.root));
+    if (h && (!best || h.distance < best.distance)) best = { id, distance: h.distance };
+  }
+  return best;
+}
 initClickUse({
   editing: () => isWorkspaceOpen(),
   busy: () => photoMode || isDowned(),
   myPos: () => myState.pos,
+  personAt,
+  openPersonMenu: (who, x, y) => personMenuAt(who, x, y),
   canInspect: () => maySee(),
   canInspectThing: (id) => canInspectThing(id),
   pickInspect: (x, y) => pickVisibleAt(x, y),
@@ -380,6 +421,7 @@ for (const { guard, prevent, plain, ...a } of MAIN_KEYS) registerAction(a.title 
 registerAction({ id: 'key:hidehud', title: 'hide the HUD', keywords: ['interface', 'clean', 'photo'], group: 'view', icon: 'eye-slash', key: keyLabel('key:hidehud'), run: () => Win.toggleHudHidden?.() });
 registerAction({ id: 'panel:chat', key: keyLabel('panel:chat') });
 
+bus.on('anim-unsupported', ({ name }) => { toast(`this body doesn't have a "${name}" animation`, 'info', 3000); });
 bus.on('key', (e) => {
   if (commandIs(e, 'key:help-anywhere')) { toggleHelp(); return; }
   const k = MAIN_KEYS.find((m) => commandIs(e, m.id) && (!m.plain || !(e.ctrlKey || e.altKey || e.metaKey)) && (!m.guard || m.guard()));
@@ -389,6 +431,7 @@ bus.on('key', (e) => {
   if (n && me) {
     const name = ANIM_ORDER[n - 1];
     if (!name) return;
+    if (!canPlayAnim(me, name)) { toast(`this body doesn't have a "${name}" animation`, 'info', 3000); return; }
     me.playOnce(name);
     myState.anim = name;
     flashHint(name);

@@ -12,7 +12,7 @@ import { applyOwnBodyShadow } from '../render/materials.js';
 import { warmDepth, warmLit } from '../render/warmqueue.js';
 
 const want = CONFIG.params.get('avatar') || localStorage.getItem('ew-avatar-name') || 'claude';
-let myAvatarName = want.includes('/') ? want.split('/').pop().replace(/\.vrm.*$/, '') : want;
+let myAvatarName = want.includes('/') ? want.split('/').pop().replace(/\.(?:vrm|glb).*$/, '') : want;
 let myAvatarPath = want.includes('/') ? want : null;
 if (!myAvatarPath) {
   try {

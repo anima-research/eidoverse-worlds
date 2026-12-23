@@ -37,10 +37,18 @@ function pickBody(ndc) {
   _ray.setFromCamera(ndc, camera);
   let best = null;
   for (const r of grabbables()) {
-    const h = r.avatar.vrm.humanoid;
-    for (const j of JOINTS) {
-      const node = h?.getNormalizedBoneNode?.(j);
-      if (!node) continue;
+    const h = r.avatar.vrm?.humanoid;
+    const candidates = [];
+    if (h) {
+      for (const j of JOINTS) {
+        const node = h.getNormalizedBoneNode?.(j);
+        if (node) candidates.push([j, node]);
+      }
+    } else {
+      const core = r.avatar.tagNode?.('root') ?? r.avatar.root;
+      if (core) candidates.push(['hips', core]);
+    }
+    for (const [j, node] of candidates) {
       node.getWorldPosition(_tmp);
       const offRay = _ray.ray.distanceToPoint(_tmp);
       if (offRay > PICK_R) continue;
@@ -134,7 +142,15 @@ function beginGrab(e) {
 
   hitR.avatar.root.updateMatrixWorld(true);
   const rd = makeRagdoll(hitR.avatar, null, hitR.avatar.restBonePositions());
-  const jn = hitR.avatar.vrm.humanoid?.getNormalizedBoneNode?.(joint);
+  const jn = hitR.avatar.vrm?.humanoid?.getNormalizedBoneNode?.(joint)
+    ?? hitR.avatar.tagNode?.(joint)
+    ?? hitR.avatar._nodeByName?.(joint)
+    ?? ((joint === 'hips' || joint === 'root') ? hitR.avatar.root : null);
+  if (!jn) {
+    rd.dispose?.();
+    flashHint(`can't grab ${hitR.id}: no "${joint}" target on that body`);
+    return;
+  }
   const off = new THREE.Vector3();
   if (jn) {
     off.copy(_ray.ray.origin).addScaledVector(_ray.ray.direction, hit.along);
@@ -205,6 +221,13 @@ bus.on('bodydrag', (msg) => {
       { pushable: hooks.pushable(), downed: hooks.isDowned(), draggedBy });
     if (!hooks.isDowned()) { sendBodyDrag(by, { end: true }); return; }
     if (draggedBy && draggedBy !== by) { sendBodyDrag(by, { end: true }); return; }
+    if (msg.grab.joint && msg.grab.joint !== 'hips' && msg.grab.joint !== 'root') {
+      const av = hooks.myAvatar?.();
+      if (!av?.vrm?.humanoid || !JOINTS.includes(String(msg.grab.joint))) {
+        sendBodyDrag(by, { end: true, reason: 'unknown-target' });
+        return;
+      }
+    }
     draggedBy = by;
     lastSampleAt = performance.now();
     hooks.beginDragged(by);

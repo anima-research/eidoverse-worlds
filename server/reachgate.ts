@@ -1,7 +1,7 @@
 import { CONTACT_POINTS } from "../shared/contact.js";
 import { DEFAULT_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
 import { clampBodyScale } from "../shared/presencewire.js";
-import { normalizeReachTarget, REACH_LIMBS } from "../shared/reachwire.js";
+import { isReachLimbName, MAX_REACH_LIMBS, normalizeReachTarget, REACH_LIMBS } from "../shared/reachwire.js";
 import { bodyBreakOf, bodyRangeOf, BODY_REACH, HAND_Y } from "../shared/protocol/physconst.js";
 import { worldToBodyLocal } from "../shared/rot.js";
 import type { Client } from "./world.ts";
@@ -10,6 +10,7 @@ import { rangeDistBetween, rangeDistToPoint, rangePairOf } from "./rangetrack.ts
 type Cls = "near" | "touch" | "intimate";
 type Hit = { tc: Client; cls: Cls; point: string | null; at?: number[] };
 
+const DEFAULT_REACH_LIMBS: ReadonlySet<string> = new Set(REACH_LIMBS);
 const fin3 = (p: unknown): p is number[] => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number" && Number.isFinite(n));
 const bodyLeg = (o: Client) => !o.spectator && (o.surface ?? "world") === "world";
 const sameBody = (c: Client, o: Client) => o === c || (!!c.actorId && o.actorId === c.actorId);
@@ -84,8 +85,11 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
   const out = new Map<string, Hit[]>();
   const bag = pose?.reach as Record<string, any> | null | undefined;
   if (!bag || typeof bag !== "object" || Array.isArray(bag)) return out;
+  const allowed = c.reachLimbs ?? DEFAULT_REACH_LIMBS;
+  let seen = 0;
   for (const limb of Object.keys(bag)) {
-    if (!REACH_LIMBS.includes(limb)) continue;
+    if (!isReachLimbName(limb) || !allowed.has(limb) || seen >= MAX_REACH_LIMBS) continue;
+    seen++;
     const t = normalizeReachTarget(bag[limb]?.t);
     const hits = t ? touched(c, pose, t)?.filter((h) => h.cls !== "near") : null;
     if (hits?.length) out.set(limb, hits);
@@ -109,8 +113,11 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
   const bag = pose.reach as Record<string, any> | null | undefined;
   if (bag == null) return finish();
   if (typeof bag !== "object" || Array.isArray(bag)) { delete pose.reach; return finish(); }
+  const allowed = c.reachLimbs ?? DEFAULT_REACH_LIMBS;
+  let seen = 0;
   for (const limb of Object.keys(bag)) {
-    if (!REACH_LIMBS.includes(limb)) { delete bag[limb]; continue; }
+    if (!isReachLimbName(limb) || !allowed.has(limb) || seen >= MAX_REACH_LIMBS) { delete bag[limb]; continue; }
+    seen++;
     rawLimbs.add(limb);
     const t = normalizeReachTarget(bag[limb]?.t);
     const hits = t ? touched(c, pose, t) : null;

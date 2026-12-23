@@ -18,6 +18,7 @@ import { sha256Bytes } from "../shared/protocol/hash.js";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
 import { bodyProfileForAvatarPath } from "./vrmheight.ts";
+import { bodyTagsFromGltf } from "../shared/bodytags.js";
 import { ipBucketKey } from "./clientlog.ts";
 import { disposable } from "./disposable.ts";
 
@@ -529,12 +530,13 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts: { importSc
     later(readLater(rel, hash, { file: url.searchParams.get("name"), by: upBy, mb, fresh, refund: refundTo(uploader, body.length) }));
     return new Response(null, { status: 202 });
   }
-  if (body.length < 12 || new DataView(body.buffer).getUint32(0, true) !== 0x46546c67)
+  if (body.length < 12 || new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true) !== 0x46546c67)
     return new Response("not a GLB container (glb/vrm)", { status: 415 });
   if (url.searchParams.get("as") === "avatar") {
+    if (body.length < 20) return new Response("invalid GLB JSON chunk", { status: 400 });
     const raw = url.searchParams.get("name") ?? "unnamed";
-    const name = raw.replace(/\.vrm$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "unnamed";
-    if (existsSync(join(PATCH_DIR, "eidoverse/assets/vrms", `${name}.vrm`)))
+    const name = raw.replace(/\.(?:vrm|glb)$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "unnamed";
+    if (existsSync(join(PATCH_DIR, "eidoverse/assets/vrms", `${name}.vrm`)) || existsSync(join(PATCH_DIR, "eidoverse/assets/vrms", `${name}.glb`)))
       return new Response(`"${name}" is a patched body: patched/ wins over uploads, so this one would never be served. Upload it under another name.`, { status: 409 });
     const def = avatarDefs()[name]?.vrm;
     if (def && resolveLibFile(def))
@@ -543,12 +545,29 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts: { importSc
     mkdirDurable(dir);
     let gjson: any = null;
     try {
-      const dv = new DataView(body.buffer, body.byteOffset);
-      gjson = JSON.parse(new TextDecoder().decode(body.subarray(20, 20 + dv.getUint32(12, true))));
-    } catch { }
+      const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
+      const jsonLen = dv.getUint32(12, true);
+      const chunkType = dv.getUint32(16, true);
+      if (chunkType !== 0x4e4f534a || 20 + jsonLen > body.byteLength) {
+        return new Response("invalid GLB JSON chunk", { status: 400 });
+      }
+      gjson = JSON.parse(new TextDecoder().decode(body.subarray(20, 20 + jsonLen)));
+    } catch {
+      return new Response("invalid GLB JSON chunk", { status: 400 });
+    }
+    const tagRes = bodyTagsFromGltf(gjson);
+    if (!tagRes.ok) {
+      return new Response(`invalid body tags: ${tagRes.error}`, { status: 400 });
+    }
+    const tagWarnings = tagRes.warnings ?? [];
     const isVRM = !!(gjson?.extensions?.VRMC_vrm || gjson?.extensions?.VRM);
+    const hasExplicitBodyTags = Boolean(
+      gjson?.asset?.extras?.eidoverse?.body
+      || (gjson?.nodes ?? []).some((n: any) => Array.isArray(n?.extras?.eidoverse?.tags) && n.extras.eidoverse.tags.length > 0),
+    );
     const nodeNames = new Set((gjson?.nodes ?? []).map((n: any) => n.name));
-    if (!isVRM && ["Hip", "L_Thigh", "L_Upperarm"].every((b) => nodeNames.has(b))) {
+    let outExt = isVRM ? ".vrm" : ".glb";
+    if (!isVRM && !hasExplicitBodyTags && ["Hip", "L_Thigh", "L_Upperarm"].every((b) => nodeNames.has(b))) {
       if (tripoImportBusy) {
         return new Response("an avatar import is already running — try again in a minute", { status: 429 });
       }
@@ -588,8 +607,10 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts: { importSc
         }
         syncFile(stagedVrm);
         renameSync(stagedVrm, join(dir, `${name}.vrm`));
+        try { rmSync(join(dir, `${name}.glb`), { force: true }); } catch { }
         installed = true;
         syncDir(dir);
+        outExt = ".vrm";
         charge();
         console.log(`[upload] tripo→vrm "${name}" imported by ${upBy}\n${log.split("\n").slice(-8).join("\n")}`);
       } finally {
@@ -599,20 +620,25 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts: { importSc
         tripoImportBusy = false;
       }
     } else {
-      replaceDurable(join(dir, `${name}.vrm`), body); charge();
-      console.log(`[upload] avatar "${name}" (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
+      replaceDurable(join(dir, `${name}${outExt}`), body); charge();
+      const staleExt = outExt === ".vrm" ? ".glb" : ".vrm";
+      try { rmSync(join(dir, `${name}${staleExt}`), { force: true }); } catch { }
+      console.log(`[upload] avatar "${name}${outExt}" (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     }
-    const rel = `eidoverse/assets/vrms/${name}.vrm`;
+    const rel = `eidoverse/assets/vrms/${name}${outExt}`;
     const v = Date.now();
     const update = JSON.stringify({ type: "avatar-updated", name, path: rel, v });
     let notified = 0;
     for (const w of worlds.values()) {
       let updatedHere = false;
       for (const c of w.clients) {
-        if (c.avatar && c.avatar.split(/[?#]/, 1)[0] === rel) {
-          const prof = bodyProfileForAvatarPath(c.avatar, String(v));
+        const curBase = c.avatar ? c.avatar.split(/[?#]/, 1)[0] : "";
+        if (curBase === `eidoverse/assets/vrms/${name}.vrm` || curBase === `eidoverse/assets/vrms/${name}.glb`) {
+          c.avatar = rel;
+          const prof = bodyProfileForAvatarPath(rel, String(v));
           c.contacts = prof.contacts;
           c.bounds = prof.bounds;
+          c.reachLimbs = prof.reachLimbs;
           updatedHere = true;
         }
         c.ws.send(update); notified++;
@@ -620,7 +646,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts: { importSc
       if (updatedHere) w.regateReaches?.();
     }
     if (notified) console.log(`[upload] avatar-updated "${name}" → ${notified} client(s)`);
-    return new Response(JSON.stringify({ name, path: rel }),
+    return new Response(JSON.stringify({ name, path: rel, ...(tagWarnings.length ? { warnings: tagWarnings } : {}) }),
       { headers: { "content-type": "application/json" } });
   }
   const hash = sha256Bytes(body).slice(0, 16);

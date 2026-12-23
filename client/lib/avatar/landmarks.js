@@ -113,9 +113,12 @@ export function deriveLandmarks(avatar, specs = avatar?.vrm?.userData?.contactSp
 
     const anchorCtx = {
       boneNode: (b) => h?.getNormalizedBoneNode?.(b) ?? null,
-      // Both browser `getObjectByName` and server `walkGltfGraph` resolve names in DFS tree order;
-      // missing browser landmarks err closed, and authors should still use unique raw node names for contacts.
-      rawNode: (n) => (n ? scene.getObjectByName?.(n) ?? null : null),
+      // Resolve by glTF node index first (surviving Three.js name sanitization of `Mitten.L`, spaces,
+      // and unnamed nodes), falling back to exact Three.js `.name` lookup.
+      rawNode: (n, idx) => (
+        avatar._nodeByName?.(n, idx)
+        ?? (n ? scene.getObjectByName?.(n) ?? null : null)
+      ),
       rootNode: () => avatar.root ?? scene,
     };
 

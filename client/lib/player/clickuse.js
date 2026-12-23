@@ -41,7 +41,7 @@ export function offersOf(id, { spot = null } = {}) {
 }
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-/** The nearest thing under the pointer that offers something, and where on it: {id (a part's object), hit}, or null. */
+/** The nearest thing under the pointer that offers something, and where on it: {id (a part's object), distance, hit}, or null. */
 function hitAt(clientX, clientY) {
   const lock = document.pointerLockElement === canvas, r = canvas.getBoundingClientRect();
   if (lock) ndc.set(0, 0); else ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
@@ -54,7 +54,7 @@ function hitAt(clientX, clientY) {
   const hit = ray.intersectObjects(targets, true).find((h) => h.distance > NEAR && !outOfMyView(h.object));
   let root = hit?.object;
   while (root && !root.userData.entityId) root = root.parent;
-  return root ? { id: objectOfId(root.userData.entityId), hit: { object: hit.object, point: hit.point, from: ray.ray.origin.clone() } } : null;
+  return root ? { id: objectOfId(root.userData.entityId), distance: hit.distance, hit: { object: hit.object, point: hit.point, from: ray.ray.origin.clone() } } : null;
 }
 export const thingAt = (clientX, clientY) => hitAt(clientX, clientY)?.id ?? null;
 /** Its offers, with the one first that the spot asks for: the left click's, and the top of the menu. */
@@ -110,6 +110,13 @@ addEventListener('mouseup', (e) => {
   const p = press; press = null;
   if (!p || e.button !== p.b || off() || Math.hypot(e.clientX - p.x, e.clientY - p.y) > CLICK_TRAVEL || performance.now() - p.t > CLICK_MS) return;
   const at = hitAt(e.clientX, e.clientY), over = at?.id ?? null, heldNow = physicsApi.mine()[0];
+  if (p.b === 2) {
+    const person = hooks?.personAt?.(e.clientX, e.clientY) ?? null;
+    if (person?.id && (!at || person.distance < at.distance)) {
+      hooks.openPersonMenu?.(person.id, e.clientX, e.clientY);
+      return;
+    }
+  }
   if (!over && heldNow && p.b === 0) { const spot = aimPoint(e.clientX, e.clientY); void (spot ? putAtSpot(heldNow, spot) : physicsApi.put(heldNow)); return; }
   const canInspect = typeof hooks.inspect === 'function' && hooks.canInspect?.() !== false;
   const pickedInspect = p.b === 2 && !over && !heldNow && canInspect && document.pointerLockElement !== canvas ? (hooks.pickInspect?.(e.clientX, e.clientY) ?? null) : null;

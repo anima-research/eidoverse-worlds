@@ -63,7 +63,7 @@ export function setBodyEngine(name) {
 export function makeRagdoll(avatar, lean = null, rest = null, seedVel = null) {
   if (avatar.bakeHipsIntoRoot?.() && rest) rest = avatar.restBonePositions();
   const e = ENGINES.get(engine);
-  if (e?.cls && e.cls !== Ragdoll) {
+  if (avatar.vrm?.humanoid && e?.cls && e.cls !== Ragdoll) {
     try { const rd = new e.cls(avatar, lean, rest, seedVel); e.fellBack = false; return rd; }
     catch (err) { e.fellBack = true; report(`${engine} construct — verlet fallback`, err); }
   }

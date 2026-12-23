@@ -41,7 +41,7 @@ const glb = (g: any) => {
 };
 const rigJson = () => JSON.parse(fixture().subarray(20).toString());
 const oneArmed = rigJson(); delete oneArmed.extensions.VRMC_vrm.humanoid.humanBones.leftLowerArm;
-const flat = rigJson(); delete flat.extensions; delete flat.extensionsUsed;
+const flat = { asset: { version: "2.0" }, nodes: [] };
 // the root hangs under the head, so the hips' ancestors come round to them again
 const looped = rigJson(); looped.nodes[looped.extensions.VRMC_vrm.humanoid.humanBones.head.node].children.push(0);
 // the neck named on the head's own node, as some models have it
@@ -415,8 +415,8 @@ try {
   check("...and a limp body's says it too, as an error",
     limpMissing.error === `probe's joints and contacts weren't read: ${downloadFailed}` && limpMissing.geometry?.error === downloadFailed, JSON.stringify(limpMissing.error ?? null));
   const noHumanoid = await ask("probe", "contacts", scene(seen("probe", "flat.vrm", standing(), { self: true })));
-  check("a model with no humanoid skeleton says calling again won't change that, of your own body",
-    noHumanoid.error === "your joints and contacts weren't read: the avatar's model has no humanoid skeleton, so calling again won't change that", noHumanoid.error);
+  check("a model with no nodes or skeleton says calling again won't change that, of your own body",
+    noHumanoid.error === "your joints and contacts weren't read: the avatar's model has no nodes or skeleton, so calling again won't change that", noHumanoid.error);
   check("a body whose avatar the world hasn't named says so",
     (await ask("probe", "contacts", scene(seen("probe", "", standing())))).error === "probe's joints and contacts weren't read: the world hasn't said which avatar this body wears");
   const loops = await ask("probe", "contacts", scene(seen("probe", "looped.vrm", standing())));
@@ -520,7 +520,7 @@ try {
     towardForearm.reachEvaluation?.rightHand?.why === `b's rig has no usable forearm_l, so this reach can't be solved; body_state {who: "b", detail: "contacts"} shows the points it has`, JSON.stringify(towardForearm.reachEvaluation));
   const towardFlat = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }), facing("b", "flat.vrm")));
   check("a reach toward a body whose model can't be read gives the model's reason, and no wait",
-    towardFlat.reachEvaluation?.rightHand?.why === "b's body can't be read here, so this reach can't be checked: the avatar's model has no humanoid skeleton, so calling again won't change that", JSON.stringify(towardFlat.reachEvaluation));
+    towardFlat.reachEvaluation?.rightHand?.why === "b's body can't be read here, so this reach can't be checked: the avatar's model has no nodes or skeleton, so calling again won't change that", JSON.stringify(towardFlat.reachEvaluation));
   const towardKneeling = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }), facing("b", "body.vrm", { clip: "kneel" })));
   check("...and toward one in a posture body_state doesn't evaluate names the posture",
     towardKneeling.reachEvaluation?.rightHand?.why === `b's body can't be read here now (its clip "kneel" isn't one body_state evaluates), so this reach can't be checked`, JSON.stringify(towardKneeling.reachEvaluation));
@@ -613,7 +613,7 @@ try {
   unsampled.set("q", facing("q", "flat.vrm")); unsampled.set("r", { ...facing("r", "flat.vrm", { clip: "walk" }), pose: null });
   const sampled = await whileUnsampled;
   check("...but one with no sample whose first one comes idle keeps its load's cause",
-    sampled.reachEvaluation?.rightHand?.why === "q's body can't be read here, so this reach can't be checked: the avatar's model has no humanoid skeleton, so calling again won't change that",
+    sampled.reachEvaluation?.rightHand?.why === "q's body can't be read here, so this reach can't be checked: the avatar's model has no nodes or skeleton, so calling again won't change that",
     JSON.stringify(sampled.reachEvaluation?.rightHand));
   check("...and one whose sample went away says it changed, not that its posture isn't one body_state evaluates",
     sampled.reachEvaluation?.leftHand?.why === changedWhy("r"), JSON.stringify(sampled.reachEvaluation?.leftHand));

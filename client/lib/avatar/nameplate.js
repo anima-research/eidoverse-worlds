@@ -284,17 +284,22 @@ export class Nameplate {
 
   _placePlate(dt) {
     const r = this._plateRest, sc = this.a.vrm?.scene, h = this.a.vrm?.humanoid;
-    if (!sc || !r || (r.hipsToCrown == null && r.boundsTop == null)) { this.label.position.set(0, 1.95, 0); this._plateDrop = null; return; }
+    const tagPlate = this.a.tagNode?.('nameplate') ?? null;
+    if (!sc || (!tagPlate && (!r || (r.hipsToCrown == null && r.boundsTop == null)))) { this.label.position.set(0, 1.95, 0); this._plateDrop = null; return; }
     this.a.root.updateWorldMatrix(true, false);
     const s = sc.getWorldScale(_pScale).y || 1;
-    const gap = plateGap((r.height ?? 1.7) * s);
+    const gap = plateGap((r?.height ?? 1.7) * s);
     const lift = plateLift(this.a.plateY, s);
-    this._plateDrop = gap + lift;
-    this._plateHeadR = r.headSpan != null ? r.headSpan * s / 2 : 0.1;
+    this._plateDrop = tagPlate ? lift : (gap + lift);
+    this._plateHeadR = r?.headSpan != null ? r.headSpan * s / 2 : 0.1;
     const rootY = this.a.root.getWorldPosition(_pRoot).y;
-    const hipsN = r.hipsToCrown != null ? plateBone(h, 'hips') : null, headN = hipsN ? plateBone(h, 'head') : null;
+    const hipsN = r?.hipsToCrown != null ? plateBone(h, 'hips') : null, headN = hipsN ? plateBone(h, 'head') : null;
     let x, y, z;
-    if (hipsN && headN) {
+    if (tagPlate) {
+      tagPlate.getWorldPosition(_pHips);
+      x = _pHips.x; y = _pHips.y + lift; z = _pHips.z;
+      this._plateLie = 0;
+    } else if (hipsN && headN) {
       const a = _pArgs;
       hipsN.getWorldPosition(_pHips).toArray(a.hips); headN.getWorldPosition(_pHead).toArray(a.head);
       let feetY = Infinity;

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { glbJson, humanBones, worldPositions, worldRotations, isVrm0 } from "./rig.ts";
 import { headerAndJson, ModelRefusal } from "./rigbones.ts";
 import { CONTACT_POINTS, canonicalPoint, contactsFromGltf, contactsMatchingTags, normalizeContactTags } from "../shared/contact.js";
+import { bodyTagsFromGltf } from "../shared/bodytags.js";
 import { normalizeReachBag, reachTargetsWho, classifyIncomingReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
 import { ReachBody } from "./physics.ts";
 import { PoseClips } from "./pose-clips.ts";
@@ -45,9 +46,11 @@ class DownloadFailed extends Error {}
 
 function parseRig(bytes: Uint8Array): Rig {
   const g = glbJson(bytes), bones = humanBones(g);
+  const bt = bodyTagsFromGltf(g);
+  if (!bt.ok) throw new RigRefusal(`invalid body tags (${bt.error}), so calling again won't change that`);
   if (!bones || !Number.isInteger(bones.hips)) {
-    if (Object.values(contactsFromGltf(g)).some((s) => s.how === "declared")) return { P: {}, parent: {}, gltf: g };
-    throw new RigRefusal("the avatar's model has no humanoid skeleton, so calling again won't change that");
+    if (Array.isArray(g?.nodes) && g.nodes.length > 0) return { P: {}, parent: {}, gltf: g };
+    throw new RigRefusal("the avatar's model has no nodes or skeleton, so calling again won't change that");
   }
   const nodeParent = new Map<number, number>();
   g.nodes.forEach((n: any, i: number) => (n.children ?? []).forEach((j: number) => nodeParent.set(j, i)));
@@ -303,8 +306,9 @@ export class BodyStateReader {
       const rig = await this.rig(o);
       const body = await ReachBody.fromSkeleton(rig.P, rig.parent, rig.gltf);
       if (!body) throw new Error("this door couldn't load its skeleton solver, so it can evaluate no body, and calling again won't change that; if you need joints and contacts, ask whoever runs this door");
+      const isHumanoid = Object.keys(rig.P).length > 0;
       let animation = null;
-      if (o.pose?.clip !== "ragdoll") {
+      if (isHumanoid && o.pose?.clip !== "ragdoll") {
         const swimming = SWIM_CLIPS.includes(o.pose?.clip), slot = swimming ? "idle" : o.pose?.clip ?? "idle";
         const which = swimming ? "the idle animation a swimmer is drawn over" : `the ${slot} animation`;
         animation = await this.clips.load(slot)

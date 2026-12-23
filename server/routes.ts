@@ -34,7 +34,7 @@ const nativeLogin = createNativeLogin({
 import { resolveLibFile, libraryFile, libraryRel } from "./libfile.ts";
 import { summarizeGlb, geomCached } from "./geometry.ts";
 import { windowLimiter } from "./ratewindow.ts";
-import { vrmHeightFor } from "./vrmheight.ts";
+import { vrmHeightFor, taggedMeshHeightFor } from "./vrmheight.ts";
 import { checkFile, checkScale, CheckRefused } from "./buildcheck-queue.ts";
 import { findWords, pdfText, PdfTextBusy, PdfUnreadable } from "./pdf-text.ts";
 import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
@@ -121,9 +121,9 @@ export function avatarRoster(): { name: string; path: string; height: number | n
     const dir = join(base, "eidoverse/assets/vrms");
     if (!existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
-      if (f.endsWith(".vrm") && !f.endsWith(".ktx2.vrm")) {
+      if ((f.endsWith(".vrm") && !f.endsWith(".ktx2.vrm")) || (f.endsWith(".glb") && !f.endsWith(".ktx2.glb"))) {
         const v = String(Math.round(Bun.file(join(dir, f)).lastModified));
-        seen.set(f.replace(".vrm", ""), { url: `eidoverse/assets/vrms/${f}?v=${v}`, file: join(dir, f), v });
+        seen.set(f.replace(/\.(?:vrm|glb)$/, ""), { url: `eidoverse/assets/vrms/${f}?v=${v}`, file: join(dir, f), v });
       }
     }
   }
@@ -143,7 +143,7 @@ export function avatarRoster(): { name: string; path: string; height: number | n
   return [...seen].map(([name, { url, file, v }]) => {
     const safe = name.replace(/[^a-zA-Z0-9_-]/g, "_");
     return { name, path: url,
-      height: defs[name]?.height ?? vrmHeightFor(file, v) ?? hmeta[safe]?.h ?? null,
+      height: defs[name]?.height ?? vrmHeightFor(file, v) ?? hmeta[safe]?.h ?? taggedMeshHeightFor(file, v) ?? null,
       perf: ((p) => p && p.v === v ? p : null)(hmeta[safe]?.perf),
       seat: seatStore.judge(name, file) };
   });
