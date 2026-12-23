@@ -27,7 +27,8 @@ const clickBook = async (id: string, x: number) => {
   const [px, py] = await page(`const { THREE, camera, renderer } = await import('/lib/core.js'), { entities } = await import('/lib/world.js'), { bookBox } = await import('/shared/book.js'), { bagOf } = await import('/lib/world.js');
     const o = entities.get('${id}'), [lo, hi] = bookBox(bagOf('${id}').book); o.updateWorldMatrix(true, true); camera.updateWorldMatrix(true, false);
     const p = new THREE.Vector3((lo[0] + hi[0]) / 2 + ${x} * (hi[0] - lo[0]) / 2, hi[1], 0).applyMatrix4(o.matrixWorld).project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height];`);
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: px, y: py, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
+  // all three on their way at once: a release that waits for the press to be answered comes after clickuse's half second on a slow machine, and is no click
+  await Promise.all(['mouseMoved', 'mousePressed', 'mouseReleased'].map((type) => cdp.send('Input.dispatchMouseEvent', { type, x: px, y: py, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 })));
   return [Math.round(px), Math.round(py)];
 };
 
