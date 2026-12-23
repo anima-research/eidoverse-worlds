@@ -178,7 +178,7 @@ if (G) {
   St.hydrate(giRoom({ bounces: 1, energy: 2 }));
   await run(250);
   const day = LR.glowScale(), shown = LP.bakes[0]?.grid?.intensity;
-  check('G13 a bake step runs with the grid at its volume\'s energy, whatever the hour (the bounce pass reads it)', day < 0.01 && LP.bakes.length === 54 && LP.bakes.every((x) => x.intensity === 2), [day, LP.bakes.length, [...new Set(LP.bakes.map((x) => x.intensity))]]);
+  check('G13 a bake step runs with the grid at 1, whatever the hour and the volume\'s energy (the bounce pass reads it, and energy is × the finished bake)', day < 0.01 && LP.bakes.length === 54 && LP.bakes.every((x) => x.intensity === 1), [day, LP.bakes.length, [...new Set(LP.bakes.map((x) => x.intensity))]]);
   check('G13 …and the frame still shows the grid dimmed by day', Math.abs(shown - 2 * day) < 1e-12, [shown, 2 * day]);
   LR.setDayness(null);
   // G16 pins TODAY'S behaviour (the plan critique of 11-25, a second suspect for the loose per-patch fit, r = 0.43): the
@@ -575,7 +575,7 @@ if (G) {
   // never by a viewer whose dial is off; and nothing but a person's press ever writes one
   const GB = await import('../../shared/gibake.js'), Z = await import('../../shared/zone.js'), { sha256Bytes } = await import('../../shared/protocol/hash.js');
   const lampAt = (intensity) => ({ lamp: { pos: [0, 2, 0], light: { kind: 'point', color: 0xffffff, intensity, range: 6, decay: 2 } }, walls: { pos: [0, 0, 0], mesh: { shape: 'box', size: [3, 3, 3] } } });
-  const fold = Z.foldOfView(giRoom({}, lampAt(20))), bytes = GB.encodeBake({ counts: [3, 3, 3], settings: GB.settingsOf({ size: [3, 3, 3], spacing: 1.5, bounces: 1, energy: 1 }), listed: GB.listFor(GB.roomThings(fold, { pos: [0, 1.5, 0], q: [0, 0, 0, 1] }, [3, 3, 3]), new Set()), sh: new Uint16Array(27 * 27).fill(0x3800) });
+  const fold = Z.foldOfView(giRoom({}, lampAt(20))), bytes = GB.encodeBake({ counts: [3, 3, 3], settings: GB.settingsOf({ size: [3, 3, 3], spacing: 1.5, bounces: 1 }), listed: GB.listFor(GB.roomThings(fold, { pos: [0, 1.5, 0], q: [0, 0, 0, 1] }, [3, 3, 3]), new Set()), sh: new Uint16Array(27 * 27).fill(0x3800) });
   const bake = `sha256:${sha256Bytes(bytes)}`, asked = [], real = globalThis.fetch; let body = bytes;
   globalThis.fetch = async (u, o) => { asked.push([o?.method ?? 'GET', String(u)]); return new Response(body); };
   const shown = () => G.giDebug().grids.map((g) => [g.shown, g.stored]), start = async (gi, things, dial) => { await fresh(); asked.length = 0; LP.bakes.length = 0; G.setGiPref(dial); St.hydrate(giRoom(gi, things)); await run(300); };
@@ -588,6 +588,12 @@ if (G) {
   check('K3 a lamp turned down in front of them: the stored light goes, for one their own page bakes; nothing is written', LP.bakes.length > 0 && same(shown(), [[true, false]]) && asked.every(([m]) => m === 'GET'), [LP.bakes.length, shown(), asked]);
   LP.bakes.length = 0; edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 20 }; }); await run(300);
   check('K3 …and turned back up, the stored one is good again', LP.bakes.length === 0 && same(shown(), [[true, true]]), [LP.bakes.length, shown()]);
+  const lit = () => [...inScene].find((o) => o.isLightProbeGrid)?.intensity / LR.glowScale(), was = lit(); LP.bakes.length = 0;
+  edit((es) => { es.room['gi-volume'] = { bake, energy: 3 }; }); await run(300); const stored3 = [lit(), LP.bakes.length, shown()];
+  edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 9 }; }); await run(400); LP.bakes.length = 0;
+  edit((es) => { es.room['gi-volume'] = { bake, energy: 2 }; }); await run(400); const own2 = [lit(), LP.bakes.length, shown()];
+  check('K7 a change of energy is drawn at once over the light that is there, stored or this page\'s own, and nothing is baked again', Math.abs(was - 1) < 1e-6 && Math.abs(stored3[0] - 3) < 1e-6 && stored3[1] === 0 && same(stored3[2], [[true, true]]) && Math.abs(own2[0] - 2) < 1e-6 && own2[1] === 0 && same(own2[2], [[true, false]]), [was, stored3, own2]);
+  edit((es) => { es.room['gi-volume'] = { bake }; es.lamp.light = { ...es.lamp.light, intensity: 20 }; }); await run(300);
   // out of date again while it is still arriving, over a grid of this page's own: whatever comes, one grid is left in the scene
   edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 5 }; }); await run(400); edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 20 }; });
   // twin-warm.js waits here for frames that draw the scene, and none comes: the stored grid stays arriving

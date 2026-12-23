@@ -44,13 +44,15 @@ export const movesWhole = (c) => !!c && ((c.grabbable !== undefined && c.grabbab
 export const movingParts = (c) => [...(typeof c?.openable?.part === "string" ? [c.openable.part] : []), ...Object.keys(c ?? {}).filter((k) => isMotion(k) && typeof c[k]?.node === "string").map((k) => c[k].node)];
 
 // ---- what a bake saw, and whether it is still so ----
-const LOOKS = new Set(["model", "mesh", "structure", "material", "picture"]), DRAFTS = /^(hesperus\/material|antra\/shader)(:|$)/;
-const LIGHT = ["kind", "color", "intensity", "range", "decay", "angle", "inner", "daytime"];   // what of a lamp the bake reads
+/** The drafts that change how a surface looks, `shader` under its name now and the one it is promoted to. */
+export const LOOK_DRAFT = /^(hesperus\/material|(antra\/)?shader)(:|$)/;
+const LOOKS = new Set(["model", "mesh", "structure", "material", "picture"]);
+const LIGHT = ["kind", "color", "intensity", "range", "decay", "angle", "inner"];   // what of a lamp the bake reads (daytime dims it when it is drawn)
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 const MARGIN = 1;   // m round the box, as the bake's own reach for meshes (static-room.js)
 
-/** The volume's settings, hashed: a change to any asks for a new bake. `size`: its box in metres, as it stands. */
-export const settingsOf = ({ size, spacing, bounces, energy }) => hash8(JSON.stringify([size.map(r3), spacing, bounces, energy]));
+/** The volume's settings a bake is made with, hashed: a change to any asks for a new one. `size`: its box in metres, as it stands. Not energy: that is × the finished bake. */
+export const settingsOf = ({ size, spacing, bounces }) => hash8(JSON.stringify([size.map(r3), spacing, bounces]));
 /** Every still thing that could be in a volume's bake, as the world's data has it: [{id, hash, sure}]. `at`: the volume's {pos, q}, `size`
  *  its box. `hash`: where the thing stands in the volume's frame and what it is, never its id (a copy of a room is the same
  *  room). `sure`: from the data alone it is in the bake: it stands in the box or near it, or its light reaches it. */
@@ -59,7 +61,7 @@ export function roomThings(st, at, size) {
   const stands = (id) => { if (!still.has(id)) { still.set(id, true); const c = es[id]?.c, up = c?.parent?.to; still.set(id, !movesWhole(c) && c?.hidden !== true && (!up || !es[up] || stands(up))); } return still.get(id); };
   for (const id of Object.keys(es)) {
     const c = es[id].c; if (id === "@world") continue;
-    const looks = Object.keys(c).filter((k) => LOOKS.has(k) || DRAFTS.test(k)).sort(), lamp = c.light && c.light.kind !== "directional" ? c.light : null;
+    const looks = Object.keys(c).filter((k) => LOOKS.has(k) || LOOK_DRAFT.test(k)).sort(), lamp = c.light && c.light.kind !== "directional" ? c.light : null;
     if (!lamp && !looks.some((k) => k === "model" || k === "mesh" || k === "structure" || k === "picture")) continue;
     if (!stands(id) || offChain(st, id)) continue;
     const p = worldPose(st, id); if (!p) continue;

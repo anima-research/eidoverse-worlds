@@ -25,7 +25,7 @@ The file (`shared/gibake.js`, one reader and writer for server, client and tests
 | 2, 2 | version (1); how many things are listed |
 | 3 × 2 | light probes along x, y, z |
 | 2 | 0 |
-| 8 | the volume's own settings, hashed: size, spacing, bounces, energy |
+| 8 | the volume's own settings, hashed: size, spacing, bounces |
 | 8 each | one thing the bake saw, hashed |
 | 54 each | one light probe: nine coefficients (L2 spherical harmonics) of red, green, blue as half floats |
 
@@ -51,7 +51,8 @@ The file lists what the bake saw: each still thing and each still lamp, as a has
 what it is (its model, shape, material, light). Every viewer works the same list out from the world itself, without loading a
 model, so all of them agree. A bake is used only if
 
-1. the volume's own settings are the ones it was made with,
+1. the volume's box, spacing and bounces are the ones it was made with (its `energy` isn't asked: a bake is made at 1 and
+   multiplied when it is drawn, so brightness can be tuned over a finished bake),
 2. everything it lists is still there, unchanged, and
 3. nothing is there that it doesn't list: no still thing standing in the box (or a metre round it), no lamp reaching it.
 

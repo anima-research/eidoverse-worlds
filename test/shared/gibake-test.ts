@@ -20,7 +20,7 @@ const S = suite("gibake"), check = (n: string, ok: any, d?: any) => S.check(n, !
     && edit(0, 0) && edit(4, 2) && edit(6, 3) && edit(8, 1) && (decodeBake(bytes.slice(0, -1)) as any).error && (decodeBake(new Uint8Array(3)) as any).error && (decodeBake(big) as any).error && edit(bytes.length - 1, 0x7c), [back, MAX_PROBES]);
 }
 
-const size = [6, 3, 6], params = { size, spacing: 1.5, bounces: 1, energy: 1 };
+const size = [6, 3, 6], params = { size, spacing: 1.5, bounces: 1 };
 const seed = { room: { pos: [0, 1.5, 0], zone: { shape: "box", size }, "gi-volume": {} }, wall: { pos: [0, 0, -3], mesh: { shape: "box", size: [6, 3, 0.2] } }, table: { pos: [1, 0, 0], model: "eidoverse/assets/models/table.glb" },
   lamp: { pos: [0, 2.6, 0], light: { kind: "point", intensity: 20, range: 8 } }, far: { pos: [40, 0, 0], model: "eidoverse/assets/models/table.glb" }, hall: { pos: [30, 0, 0], model: "eidoverse/assets/models/hall.glb" } };
 const at = (st: any, id = "room") => { const p = worldPose(st, id); return { pos: p.pos, q: p.q ?? [0, 0, 0, 1] }; };
@@ -34,16 +34,17 @@ const made = (st: any) => ({ settings: settingsOf(params), listed: listFor(thing
   set("far", "transform", { pos: [41, 0, 0] }, true); say["a thing far away moved"] = judge();
   for (const [name, off, on] of [["the lamp dimmed", { intensity: 5 }, { intensity: 20 }], ["the lamp recoloured", { color: 0x2040ff }, { color: 0xffd9a0 }]] as const) { set("lamp", "light", off, true); say[name] = judge(); set("lamp", "light", on, true); say[`${name}, and back`] = judge(); }
   set("lamp", "disabled", true); say["the lamp switched off"] = judge(); W.call("delete", { id: "lamp", component: "disabled" }); say["the lamp switched off, and back"] = judge();
-  set("lamp", "light", { important: true }, true); say["the lamp made important (nothing the bake reads)"] = judge();
+  set("lamp", "light", { important: true, daytime: "full" }, true); say["the lamp made important, and to burn at noon (nothing the bake reads)"] = judge();
   set("wall", "hesperus/material", { color: 0x00ff00 }); say["a wall painted"] = judge(); W.call("delete", { id: "wall", component: "hesperus/material" });
+  for (const name of ["antra/shader", "shader:oak"]) { const c = W.state().entities.wall.c as any; c[name] = { code: "color = baseColor;" }; say[`a wall wearing ${name}`] = judge(); delete c[name]; }   // set past the door, which has no bare shader yet
   set("table", "transform", { pos: [1.5, 0, 0] }, true); say["the table moved"] = judge(); set("table", "transform", { pos: [1, 0, 0] }, true);
   const chair = W.call("create", { id: "$c", components: { transform: { pos: [-1, 0, 1] }, model: "eidoverse/assets/models/table.glb" } }).ids.$c; say["a new chair"] = judge(); W.call("delete", { id: chair });
   const sun = W.call("create", { id: "$l", components: { transform: { pos: [0, 3, 12] }, light: { kind: "point", intensity: 5, range: 15 } } }).ids.$l; say["a new lamp outside that reaches in"] = judge(); W.call("delete", { id: sun }); say["both gone again"] = judge();
   set("hall", "transform", { pos: [30, 0, 1] }, true); say["the big model it saw moved"] = judge(); set("hall", "transform", { pos: [30, 0, 0] }, true);
   W.call("delete", { id: "lamp" }); say["the lamp deleted"] = judge();
-  const good = ["untouched", "a thing far away moved", "the lamp dimmed, and back", "the lamp recoloured, and back", "the lamp switched off, and back", "the lamp made important (nothing the bake reads)", "both gone again"], wrong = Object.keys(say).filter((k) => (say[k] === null) !== good.includes(k));
+  const good = ["untouched", "a thing far away moved", "the lamp dimmed, and back", "the lamp recoloured, and back", "the lamp switched off, and back", "the lamp made important, and to burn at noon (nothing the bake reads)", "both gone again"], wrong = Object.keys(say).filter((k) => (say[k] === null) !== good.includes(k));
   check("SB2 the bake stands while the room does: any lamp or thing in it changed, moved, new or gone puts it out of date, and putting that back makes it good again", wrong.length === 0, { wrong, say });
-  check("SB2 …and so does each of the volume's own settings", [{ size: [6, 3, 7] }, { spacing: 1 }, { bounces: 2 }, { energy: 2 }].every((x) => settingsOf({ ...params, ...x }) !== settingsOf(params)));
+  check("SB2 …and so does the volume's box, spacing and bounces; its energy, × the finished bake, does not", [{ size: [6, 3, 7] }, { spacing: 1 }, { bounces: 2 }].every((x) => settingsOf({ ...params, ...x }) !== settingsOf(params)) && settingsOf({ ...params, energy: 2 } as any) === settingsOf(params));
 }
 { // the same room, turned, moved and copied under other ids
   const h = Math.sin(0.7), w = Math.cos(0.7), a = scratchWorld("gibake").seed(seed as any), under = (o: any, name: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== "far" && k !== "hall").map(([k, v]: any) => [`${k}${name}`, { ...v, parent: { to: `site${name}` } }]));
