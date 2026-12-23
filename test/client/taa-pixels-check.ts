@@ -503,6 +503,18 @@ try {
   check("TS1 a still under TAA (16 draws averaged: one unjittered, 15 jittered) is antialiased at least as well as SMAA's: its mean error on a turned plane's edge pixels, against the frame at 4× the pixels, is no larger, and under 45 grey (green 12-10: 31; one unjittered draw: 63; SMAA's: 68)",
     /smaa/.test(ts1.smaaKey) && ts1.edgePx > 100 && ts1.taa <= ts1.smaa && ts1.taa < 45, JSON.stringify(ts1));
 
+  // TW1: a light change's shaders made ahead (render/twin-warm.js) while TAA draws write the picture's every output. WebGPU
+  // refuses one that leaves an output out, and its surface is not drawn at all (12-23)
+  const tw1 = await js(`const p = globalThis.__tp, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js');
+    const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; scene.add(m);
+    let on = true; const draw = () => { if (!on) return; p.post.postPass(p.renderer, scene, camera)?.(); requestAnimationFrame(draw); }; draw();
+    for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(r));
+    const cache = p.renderer._nodes.nodeBuilderCache, had = new Set(cache.values());
+    const kinds = await warmTwin({ light: new p.THREE.PointLight(0xffffff, 1) }, () => true); on = false; scene.remove(m);
+    return { kinds, made: [...cache.values()].filter((b) => !had.has(b)).map((b) => b.fragmentShader.split(' out ').length - 1), want: p.post.postDebug()._pipe.scenePass.renderTarget.textures.length };`);
+  check("TW1 shaders made ahead for a light change write every output of TAA's picture (without the target and outputs set as they are written: 1 of 3)",
+    tw1.want === 3 && tw1.made.length > 0 && tw1.made.every((n: number) => n === tw1.want), JSON.stringify(tw1));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
