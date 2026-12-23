@@ -169,7 +169,8 @@ const touch = () => { dirtyAt = performance.now(); };
 onWorldChange((ev) => {
   if (ev?.type === 'reset') { plans = []; uninstall(); everDrawn = false; }
   if (ev?.type === 'change' && (ev.what === 'pose' || ev.what === 'born') && moves(ev.id)) return;
-  if (ev?.comp === 'reflection-probe' || (giTouches(ev) && (plans.length || ev.type !== 'change' || ev.what === 'born' || ev.what === 'gone' || ev.what === 'parent' || SHAPES.has(ev.comp)))) touch();
+  const { what, comp: name } = ev ?? {};   // the event names a component (state.js), not a bag
+  if (name === 'reflection-probe' || (giTouches(ev) && (plans.length || ev.type !== 'change' || what === 'born' || what === 'gone' || what === 'parent' || SHAPES.has(name)))) touch();
 });
 bus.on?.('lanes-idle', () => { if (plans.length) touch(); });
 const anyProbe = (st) => { const es = st?.entities; if (es) for (const id in es) if (es[id]?.['reflection-probe'] !== undefined) return true; return false; };
