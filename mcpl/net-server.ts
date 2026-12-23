@@ -323,6 +323,8 @@ class Session {
     }
   }
 
+  private refusalKey() { return refusalKey(this.agentToken, this.dialWorld ?? this.home); }
+
   private classifyJoinFailure(e: unknown): { fatal: boolean; code: number; why: string } {
     if (e instanceof JoinDeclined)
       return { fatal: false, code: -32017, why: (e as Error).message };
@@ -680,6 +682,7 @@ class Session {
     this.waitReason = null;
     this.clearWait();
     this.waitRedial.reset();
+    refusedBy.delete(this.refusalKey());
     if (sessions.get(this.auth.id) === this) {
       if (opts.record) rememberWorld(this.auth.id, attachedAgent.world, this.home);
       else clearDeparted(this.auth.id);
@@ -866,6 +869,7 @@ class Session {
       if (stale()) return;
       if (isPermanentJoinClose(e)) {
         const cc = e.closeCode;
+        rememberRefusal(this.auth.id, this.refusalKey(), e);
         console.log(`[${ts()}] [mcpl:${this.auth.id}] "${wname}" permanently refused held attach (${cc}) — closing session`);
         try { this.ws.close(cc, "refused"); } catch { }
         this.close();
@@ -934,7 +938,7 @@ class Session {
         this.onWorldAttached({ register: true, announceArrival: false, runCatchup: true, record: this.recordStart });
       } catch (e: any) {
         const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home);
-        if (!canHold) throw e;
+        if (!canHold) { rememberRefusal(this.auth.id, this.refusalKey(), e); throw e; }
         this.beginWaiting(e?.refusal ?? (e as Error)?.message ?? `"${this.agent.world}" is not open yet`);
       }
     }
@@ -1338,6 +1342,18 @@ function isPermanentJoinClose(e: { closeCode?: number; code?: number; closeReaso
   )) return false;
   return true;
 }
+/** Permanent refusals the world gave, by who was refused (an identity whatever token it holds, else the token) and the
+ *  world dialled: a host that dials again is told why without asking the world again, until the wait is over. The wait
+ *  doubles each time the world says no again. */
+const refusedBy = new Map<string, { why: string; waitMs: number; until: number }>();
+const REFUSED_WAIT_MS = Number(process.env.MCPL_REFUSED_WAIT_MS ?? 15_000), REFUSED_WAIT_MAX_MS = 300_000;
+const refusalKey = (token: string, world: string) => JSON.stringify([resolveMcplToken(token).aid1?.sub ?? token, world]);
+function rememberRefusal(id: string, key: string, e: any) {
+  if (!isPermanentJoinClose(e) || e.closeCode === 4002) return;   // 4002: another session of this identity took over
+  const waitMs = Math.min(REFUSED_WAIT_MAX_MS, (refusedBy.get(key)?.waitMs ?? REFUSED_WAIT_MS / 2) * 2), why = String(e.refusal ?? e.message ?? "the world refused the join");
+  refusedBy.set(key, { why, waitMs, until: Date.now() + waitMs });
+  console.log(`[${ts()}] [mcpl] ${id}: ${why}; answering its next dials here, asking the world again in ${Math.round(waitMs / 1000)}s`);
+}
 /** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
 const SEEN_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 60_000))(Number(process.env.MCPL_SEEN_MS || 60_000));
 const ACCESS_PROBE_MS = Number(process.env.MCPL_ACCESS_PROBE_MS ?? 2_000);
@@ -1432,6 +1448,14 @@ wss.on("connection", (ws, req) => {
   }
   const dep = departedOf(auth.id);
   const stayDeparted = dep !== undefined && shouldStayDeparted(dep, dialWorld);
+  const no = refusedBy.get(refusalKey(token!, dialWorld ?? mintedWorld));
+  if (no && !stayDeparted && Date.now() < no.until) {
+    const retryAfter = Math.max(1, Math.ceil((no.until - Date.now()) / 1000));
+    ws.off("message", hold);
+    refuseAndTeach(ws, { closeCode: 1013, timeoutReason: "try again later", closeReason: "try again later", rpcCode: -32024,
+      message: `${no.why}. Dialling again won't change that until someone changes it; this door asks the world again in ~${retryAfter}s`, data: { retryAfter } });
+    return;
+  }
   const chosen = dialWorld !== null && dialWorld !== mintedWorld;
   const memo = !dialWorld ? lastWorld[auth.id] : undefined;
   const resume = memo && memo.home === mintedWorld && memo.world !== mintedWorld
