@@ -3,6 +3,7 @@ import { plugin } from "bun";
 import * as THREE from "three";
 import { stubResolve } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
+import { CLAIM_MS } from "../../shared/live-edit.js";
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: "multi-move-test-stubs", setup(b) {
   stubResolve(b, /^\.\.\/(world|net|colliders|core)\.js$/, () => ({ path: here("../stubs/multi-move-test-stub.mjs") }));
@@ -264,8 +265,8 @@ for (const id of many) gone(id);
     worst[hz] = Math.round(gap);
   }
   (performance as any).now = realNow;
-  check(`the cap: ${MM.MAX_GROUP - 1} others on a jittered 10–144 Hz frame clock are each relayed within CLAIM_MS (${MM.CLAIM_MS} ms)`,
-    Object.values(worst).every((g) => g <= MM.CLAIM_MS), JSON.stringify({ cap: MM.MAX_GROUP, worstGapMs: worst }));
+  check(`the cap: ${MM.MAX_GROUP - 1} others on a jittered 10–144 Hz frame clock are each relayed within CLAIM_MS (${CLAIM_MS} ms)`,
+    Object.values(worst).every((g) => g <= CLAIM_MS), JSON.stringify({ cap: MM.MAX_GROUP, worstGapMs: worst }));
   for (const id of fol) gone(id);
 }
 

@@ -1,6 +1,6 @@
 import { THREE } from '../core.js';
 import { bus } from '../base.js';
-import { entities, bagOf } from '../world.js';
+import { entities, drawnBagOf } from '../world.js';
 import { prepareMaterial } from '../render/materials.js';
 import { registerDraft } from '../../../shared/drafts.js';
 import { shaderFor, dressShader, writeShaderUniforms, isShaderKey, refuseShaderCode } from './shader-draft.js';
@@ -69,7 +69,7 @@ function write(clone, orig, o) {
 
 function applyMaterials(id) {
   const obj = entities.get(id); if (!obj) return 0;
-  const bag = bagOf(id); let n = 0; const slots = slotsOf(obj);
+  const bag = drawnBagOf(id); let n = 0; const slots = slotsOf(obj);
   for (const mesh of meshes(obj)) {
     const orig = origOf(mesh); const clones = (mesh.userData.__matClones ??= []);
     const next = orig.map((mat, i) => {
@@ -97,7 +97,7 @@ function applyMaterials(id) {
 export function initMaterialOverrides() {
   const mine = (k) => k === MAT || String(k).startsWith(`${MAT}:`) || isShaderKey(k);
   bus.on('comp', ({ id, type }) => { if (mine(type)) applyMaterials(id); });
-  bus.on('entity', ({ id, kind }) => { if (kind === 'spawn' || kind === 'place') { const bag = bagOf(id); if (bag && Object.keys(bag).some(mine)) requestAnimationFrame(() => applyMaterials(id)); } });
+  bus.on('entity', ({ id, kind }) => { if (kind === 'spawn' || kind === 'place') { const bag = drawnBagOf(id); if (bag && Object.keys(bag).some(mine)) requestAnimationFrame(() => applyMaterials(id)); } });
   bus.on('comp', ({ id }) => { const obj = entities.get(id); if (obj && meshes(obj).some((m) => m.userData.__matClones?.some(Boolean))) applyMaterials(id); });
   globalThis.__syncGate?.responders.push((rec) => {
     const code = rec.material?.__code; if (typeof code !== 'string') return false;

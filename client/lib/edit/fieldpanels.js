@@ -3,7 +3,7 @@ import { parseEntry } from '../../../shared/editschema.js';
 import { paintEdit } from './paint.js';
 import { WIDGETS, FACTS, paintFields, el, put, trimNum, R2D } from './widgets.js';
 export { trimNum, WIDGETS } from './widgets.js';
-import { KEYHINTS, engage, release } from './keyhints.js';
+import { KEYHINTS, engage, onEscape, release } from './keyhints.js';
 export { parseEntry };
 
 export function makeSchemaFrame(key, opts) {
@@ -13,12 +13,14 @@ export function makeSchemaFrame(key, opts) {
   const scroll = document.createElement('div');
   scroll.className = 'schema-scroll';
   frame.body.append(scroll);
-  guardActions(scroll);
-  let live = null;
+  // a rebuild would take the field out from under the pointer: it waits for the lift
+  const pressed = guardActions(scroll, () => { if (owed) set(...owed); });
+  let live = null, owed = null;
   let lastFields = null, pendingWhileFocused = false;
 
-  function set(fields, edit) {
-    lastFields = { fields, edit };
+  /** `subject`: what the fields are of. Another subject's fields never wait. */
+  function set(fields, edit, subject = null) {
+    lastFields = { fields, edit }; owed = null;
     const key = shapeKey(fields);
     if (live && live.key === key) {
       live.box.edit = edit;
@@ -26,15 +28,16 @@ export function makeSchemaFrame(key, opts) {
       holdUntilBlur();
       return;
     }
+    if (pressed() && live?.subject === subject) { owed = [fields, edit, subject]; return; }
     if (holdUntilBlur()) return;
     const top = scroll.getBoundingClientRect().top; let anchor = null;
     if (scroll.scrollTop > 0) for (const e of scroll.querySelectorAll('[data-id]')) { const t = e.getBoundingClientRect().top; if (t >= top) { anchor = { id: e.dataset.id, at: t }; break; } }
-    live = { key, ...renderDOM(scroll, fields, edit, ro) };
+    live = { key, subject, ...renderDOM(scroll, fields, edit, ro) };
     if (anchor) { const e = [...scroll.querySelectorAll('[data-id]')].find((x) => x.dataset.id === anchor.id); if (e) scroll.scrollTop += e.getBoundingClientRect().top - anchor.at; }
   }
   function holdUntilBlur() {
     const a = document.activeElement;
-    if (!scroll.contains(a) || !/INPUT|TEXTAREA/.test(a.tagName)) return false;
+    if (!scroll.contains(a) || !/INPUT|TEXTAREA/.test(a.tagName) || a.type === 'range') return false;   // a bar holds nothing half typed
     if (!pendingWhileFocused) {
       pendingWhileFocused = true;
       // repaint directly, not via set() (during 'blur' the input may still read as active and the hold would re-arm);
@@ -42,7 +45,8 @@ export function makeSchemaFrame(key, opts) {
       a.addEventListener('blur', () => setTimeout(() => {
         pendingWhileFocused = false;
         if (holdUntilBlur()) return;
-        if (lastFields) live = { key: shapeKey(lastFields.fields), ...renderDOM(scroll, lastFields.fields, lastFields.edit, ro) };
+        if (pressed()) { owed = lastFields && [lastFields.fields, lastFields.edit, live?.subject]; return; }
+        if (lastFields) live = { key: shapeKey(lastFields.fields), subject: live?.subject, ...renderDOM(scroll, lastFields.fields, lastFields.edit, ro) };
       }, 0), { once: true });
     }
     return true;
@@ -64,17 +68,19 @@ export function shapeKey(fields) {
   ].join('|')).join('\n');
 }
 
-function guardActions(root) {
+/** Is a pointer down in `root`? `lifted` runs once it no longer is. */
+function guardActions(root, lifted) {
   let down = null;
   root.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; }, true);
   // forget the origin on release, or the next keyboard activation (clientX/Y 0) reads as travel and is swallowed
-  for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => { setTimeout(() => { down = null; }, 0); }, true);
+  for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => { setTimeout(() => { down = null; lifted(); }, 0); }, true);
   root.addEventListener('click', (e) => {
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
     if (moved > 6 && !e.target.closest('.sp-num')) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
+  return () => down !== null;
 }
 
 let fieldClip = null;
@@ -192,12 +198,11 @@ function stepper(value, f, commit) {
   };
 
   const perPx = () => cur.drag ?? cur.step * 0.2;
-  let drag = null;
-  const onDragKey = (e) => { if (e.key === 'Escape' && drag?.armed) { e.stopImmediatePropagation(); e.preventDefault(); cancelDrag(); } };
+  let drag = null, unlisten = null;
   const cancelDrag = () => {
     if (!drag) return;
     const d = drag; drag = null;
-    document.removeEventListener('keydown', onDragKey, true);
+    unlisten?.();
     num.classList.remove('scrub');
     try { (d.src ?? num).releasePointerCapture(d.id); } catch { }
     scrubHint(false);
@@ -209,7 +214,7 @@ function stepper(value, f, commit) {
     restore: (w0) => { show(w0); commit(w0, { live: true }); wire = w0; } };
   const peersOf = () => (wrap.peers?.() ?? []).filter((p) => p && p !== wrap && p.peer).map((p) => ({ p, ...p.peer.begin() }));
   const liftDrag = (d) => {
-    document.removeEventListener('keydown', onDragKey, true);
+    unlisten?.();
     num.classList.remove('scrub');
     scrubHint(false);
     try { d.src.releasePointerCapture(d.id); } catch { /* fine */ }
@@ -245,7 +250,7 @@ function stepper(value, f, commit) {
       num.classList.add('scrub');
       num.blur();
       scrubHint(true);
-      document.addEventListener('keydown', onDragKey, true);
+      unlisten = onEscape(cancelDrag);
       drag.peers = peersOf();
     }
     let face = drag.face0 + scrubTravel(drag.dist) * perPx();
@@ -282,7 +287,7 @@ function stepper(value, f, commit) {
   if (unit || deg) wrap.append(el('span', 'sp-unit', deg ? (cur.rate ? '°/s' : '°') : unit));
 
   wrap.update = (nf) => {
-    Object.assign(cur, nf); cur.mixed = !!nf.mixed;
+    Object.assign(cur, nf); cur.mixed = !!nf.mixed && !drag?.armed;
     if (drag || document.activeElement === num) return;
     wire = +nf.value; show(wire);
   };

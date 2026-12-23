@@ -257,7 +257,7 @@ try {
   // TZ1: a light gizmo is an editor aid, drawn unfogged as Godot's are. Under TAA's scene pass (whose MRT builds every material
   // afresh, so it meets the scene's fog node) it keeps its own colour inside a thick fog that turns a plain sphere beside it black
   const tz1 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL, { makeLightGizmo } = await import('/lib/render/lightgizmo.js'); p.clear();
-    const g = makeLightGizmo(0x50e8ff); g.scale.setScalar(4); g.position.set(-0.9, 0, 0);
+    const g = makeLightGizmo(0x50e8ff), dot = g.userData.dot; dot.onBeforeRender = () => {}; dot.scale.setScalar(0.52); g.position.set(-0.9, 0, 0);   // as big as the sphere beside it: at its own 14 px this small picture blurs it
     const plain = new THREE.Mesh(new THREE.SphereGeometry(0.52, 16, 12), new THREE.MeshBasicNodeMaterial({ color: 0x50e8ff })); plain.position.set(0.9, 0, 0); p.S.add(g, plain);
     const prev = p.S.fogNode; p.S.fogNode = T.fog(T.color(0x000000), T.densityFogFactor(T.float(2)));
     const L = (a, i) => [a[i], a[i + 1], a[i + 2]];
@@ -514,6 +514,15 @@ try {
     return { kinds, made: [...cache.values()].filter((b) => !had.has(b)).map((b) => b.fragmentShader.split(' out ').length - 1), want: p.post.postDebug()._pipe.scenePass.renderTarget.textures.length };`);
   check("TW1 shaders made ahead for a light change write every output of TAA's picture (without the target and outputs set as they are written: 1 of 3)",
     tw1.want === 3 && tw1.made.length > 0 && tw1.made.every((n: number) => n === tw1.want), JSON.stringify(tw1));
+
+  // TW2: somebody whose body finishes loading while the shaders are being made is covered too (missed, both bodies in a room
+  // were built in the frame its baked light came on: 2 s to 7 s frozen, 12-23)
+  const tw2 = await js(`const p = globalThis.__tp, { scene } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js');
+    const box = () => { const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; return m; }, early = box(), late = box(); scene.add(early);
+    const base = await warmTwin({ light: new p.THREE.PointLight(0xffffff, 1) }, () => true);
+    const r = p.renderer, make = r.compileAsync; r.compileAsync = function (...a) { if (!late.parent) scene.add(late); return make.apply(r, a); };
+    let kinds; try { kinds = await warmTwin({ light: new p.THREE.PointLight(0xffffff, 1) }, () => true); } finally { r.compileAsync = make; } scene.remove(early); scene.remove(late); return { base, kinds };`);
+  check("TW2 …and cover what came into the scene while they were being made", tw2.base > 0 && tw2.kinds === tw2.base + 1, JSON.stringify(tw2));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));

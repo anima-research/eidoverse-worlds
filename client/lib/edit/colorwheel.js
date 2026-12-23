@@ -13,12 +13,13 @@ export function fromHsv([h, s, v]) {
   return f(5) << 16 | f(3) << 8 | f(1);
 }
 const RING = 0.82;   // the ring's inner edge, of its radius
-/** The wheel for one colour. `pick(c, done)` hears every step of a drag (done false) and its end (done true). */
-export function makeColorWheel(el, pick) {
+/** The wheel for one colour. `pick(c, done)` hears every step of a drag (done false), its end (done true), and an Esc in it (done
+ *  null, `c` the colour it began on). `onEscape`: keyhints.js. */
+export function makeColorWheel(el, pick, onEscape) {
   const root = el('div', 'sp-wheel'), ring = el('div', 'sp-wheel-ring'), sq = el('div', 'sp-wheel-sq'), hueDot = el('div', 'sp-wheel-dot'), svDot = el('div', 'sp-wheel-dot');
   root.append(ring, sq, hueDot, svDot); root.tabIndex = 0;
   root.setAttribute('aria-label', 'colour wheel: the ring is the hue; arrow keys change saturation and brightness, with Shift the hue');
-  let hsv = [0, 0, 1], off = false, held = null;
+  let hsv = [0, 0, 1], off = false, held = null, from = null, unlisten = null;
   const half = 50 * RING * Math.SQRT1_2 * 0.96;   // half the square's side, % of the wheel
   const put = (d, x, y, c) => { d.style.left = `${x}%`; d.style.top = `${y}%`; d.style.background = `#${c.toString(16).padStart(6, '0')}`; };
   function paint() {
@@ -34,9 +35,11 @@ export function makeColorWheel(el, pick) {
     else hsv = [hsv[0], clamp01((x + half) / (half * 2)), clamp01((half - y) / (half * 2))];
     paint();
   }
-  root.onpointerdown = (e) => { if (off || e.button) return; e.preventDefault(); root.focus(); held = null; try { root.setPointerCapture(e.pointerId); } catch { /* a synthetic pointer */ } at(e); pick(fromHsv(hsv), false); };
+  function cancel() { if (!held) return; held = null; unlisten(); hsv = from; paint(); pick(fromHsv(hsv), null); }
+  root.onpointerdown = (e) => { if (off || e.button) return; e.preventDefault(); root.focus(); held = null; from = hsv; unlisten = onEscape(cancel); try { root.setPointerCapture(e.pointerId); } catch { /* a synthetic pointer */ } at(e); pick(fromHsv(hsv), false); };
   root.onpointermove = (e) => { if (!held) return; at(e); pick(fromHsv(hsv), false); };
-  root.onpointerup = root.onpointercancel = () => { if (!held) return; held = null; pick(fromHsv(hsv), true); };
+  root.onpointerup = () => { if (!held) return; held = null; unlisten(); pick(fromHsv(hsv), true); };
+  root.onpointercancel = cancel;
   root.onkeydown = (e) => {   // keys: none — a focused wheel's own arrows (a slider's keys)
     const x = { ArrowLeft: -1, ArrowRight: 1 }[e.key] ?? 0, y = { ArrowDown: -1, ArrowUp: 1 }[e.key] ?? 0; if (off || !(x || y)) return;
     e.preventDefault(); e.stopPropagation();

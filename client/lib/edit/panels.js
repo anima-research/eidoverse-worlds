@@ -1,4 +1,3 @@
-import * as OP from '../../../shared/requests.js';
 import { worldHistoryRows, historyView, HISTORY_MODES, mergeHistory } from './historyrows.js';
 import { creditLine } from '../../../shared/libcredits.js';
 import { THREE } from '../core.js';
@@ -17,10 +16,10 @@ const OCC_ROW = 'occupant:';
 import * as Sel from './selection.js';
 import { latestRead } from './latestread.js';
 import { backoff } from './backoff.js';
-import { state, onWorldChange } from '../state.js';
+import { state, loggedView, onWorldChange } from '../state.js';
 import { treeRows, kindHint, ancestors } from '../../../shared/hierarchy.js';
 import { handleOf } from '../../../shared/thingref.js';
-import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter, workspaceMode, refuseWrite } from './build.js';
+import { setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter, workspaceMode, refuseWrite } from './build.js';
 import { armSocketPlacement, socketArmed, cancelSocketArm } from './socketedit.js';
 import { defsRegistry } from '../defs.js';
 import { WORLD_ID, describeWorld, worldPick, worldChoice } from '../../../shared/worldentity.js';
@@ -32,13 +31,12 @@ import { spawnAhead } from '../xr/worldquad.js';
 import { libLabels, modelName } from '../assets.js';
 import { offIn } from '../realize/models_field.js';
 import { materializationStatus, retryMaterialization } from '../realize/models.js';
-import { schemaFor, commitEdit, commitMany, planEdit, keepView, setEditHooks, endGesture, foldRecord, mayShape, mayGround } from './inspect.js';
+import { schemaFor, commitEdit, commitEach, commitMany, setEditHooks, endGesture, foldRecord, mayShape, mayGround } from './inspect.js';
 import { channels, fieldAt, ADD_WORDS, libLabel, absentWord } from '../../../shared/editschema.js';
 import { askCenter, confirmCenter } from './confirmcenter.js';
 import { frontOf, addOnFace } from '../facemedia.js';
 import { lightCasting } from '../render/lightgizmo.js';
 import { myState, frameOn } from '../player/controller.js';
-import { reindexCollider } from '../colliders.js';
 import * as Edits from './writes.js';
 import { isMineHidden, toggleMineHidden, showAllMine, myHiddenCount } from './myview.js';
 import { agoWords, touchWords } from '../../../shared/protocol/refusal.js';
@@ -48,7 +46,6 @@ import { KEYHINTS, withKeys } from './keyhints.js';
 import { called } from '../ui/plainwords.js';
 
 const _wp = new THREE.Vector3();
-const round = (v, dp = 3) => +(+v).toFixed(dp);
 
 const FOLD_LS = 'ew-insp-fold';
 let folds = {};
@@ -90,9 +87,10 @@ export function openWorldCard(key) {
   if (key) scrollToEnvCard(key);   // as the Hierarchy's environment row does (G2-067)
 }
 const openEnvCard = (key) => { const g = `c:${key}`; if (!isOpen(WORLD_ID, g)) toggleFold(WORLD_ID, g); };
-/** Create ▸ Environment ▸ Sky: a world with no sky gets the ordinary one, and its card opens either way. */
-export function createSky() {
-  if (state.st.sky == null) { const r = commitEdit(WORLD_ID, 'sky.clouds', 'cumulus'); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); }
+/** Create ▸ Environment ▸ Sky or Eanpa sky: a world with no sky gets that one, and the sky's card opens either way. */
+export function createSky(system) {
+  if (state.st.sky == null) { const r = commitEdit(WORLD_ID, 'sky.system', system); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); }
+  else flashHint('This world already has a sky. Its kind is on this card.', 5000);
   openWorldCard('sky');
 }
 /** After the repaint, the world card's header for `key` scrolled into view. */
@@ -117,7 +115,8 @@ const ENV = [
   { key: 'grass', label: 'Grass', icon: 'plant', gone: 'no grass' },
   { key: 'environment', label: 'Environment', icon: 'lightbulb', gone: 'the plain look: no fog, glow or ambient light of the world\'s own' },
 ];
-const wxOf = () => state.st.sky?.weather ?? state.st.sky?.override?.weather ?? null;
+const hasWeather = () => state.st.sky?.system !== 'skymesh';   // the plain sky has none
+const wxOf = () => !hasWeather() ? null : state.st.sky?.weather ?? state.st.sky?.override?.weather ?? null;
 function removeEnv(key) {
   const e = ENV.find((x) => x.key === key); if (!e) return;
   const path = key === 'grass' ? 'grass.mow' : `${key}.remove`;
@@ -519,20 +518,6 @@ function resetTransform(what) {
 }
 
 let painted = [];
-let gesture = null;
-function endPoseScrub() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
-
-function drivenBy(id, obj) {
-  if (obj?.userData?.mountedTo) return null;
-  const m = bagOf(id)?.motion;
-  return m?.type && !m.part ? 'motion' : null;
-}
-function restPose(id, obj) {
-  const rec = foldRecord(id);
-  return rec
-    ? { pos: (rec.pos ?? [0, 0, 0]).map((v) => round(v)), yaw: round(rec.yaw ?? 0, 4), scale: round(rec.scale ?? 1) }
-    : { pos: [round(obj.position.x), round(obj.position.y), round(obj.position.z)], yaw: round(obj.rotation.y, 4), scale: round(obj.scale?.x ?? 1) };
-}
 
 function multiFields(ids) {
   const act = ids.includes(Sel.active()) ? Sel.active() : ids[0];
@@ -837,7 +822,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action === '__run' && id && payload && typeof payload === 'object') {
     const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
     const ids = id === WORLD_ID ? null : selection();
-    let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
+    const r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels');
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'hlock' && id && id !== WORLD_ID) { commitEdit(id, 'flags.lock', !bagOf(id)?.lock); return; }
   if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
@@ -875,49 +860,19 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   const live = !!opts.live;
   const ids = selection();
   if (ids.length > 1) {
-    if (live) return;
+    if (live) { if (/^(ch|ed):/.test(action)) commitEdit(ids, action.slice(3), payload, opts); return; }
     if (action === 'remove') { removeMany(ids); return; }
     if (action.startsWith('ch:') || action.startsWith('ed:')) {
       const key = action.slice(3);
       const isDelta = typeof payload === 'object' && payload && 'delta' in payload;
       const vs = resolveDeltaEach(ids, action, payload, (each) => fieldAt(schemaFor(each), key), painted);
-      const ops = [], errors = [];
-      for (const each of ids) { const v = vs.get(each); if (isDelta && v == null) continue; const plan = planEdit(each, key, v); keepView(each, plan); errors.push(...plan.errors); ops.push(...plan.ops); }
-      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things` });
+      const { errors } = commitEach(new Map([...vs].filter(([, v]) => !isDelta || v != null)), key);
       if (errors.length) flashHint(errors.join(' · '), 5000);
       repaintAll();
     }
     return;
   }
 
-  if (/^ch:pos\.(x|y|z|yaw|scale)$/.test(action)) {
-    const k = action.slice(7);
-    const driven = drivenBy(id, obj);
-    if (gesture?.id === id && !Edits.holds(gesture.gen, id)) gesture = null;
-    const before = gesture?.before ?? restPose(id, obj);
-    const shown = gesture?.cur ?? before;
-    const next = { ...shown, pos: [...shown.pos] };
-    const val = (cur) => (typeof payload === 'object' && payload && 'delta' in payload ? cur + payload.delta : payload);
-    if (k === 'yaw') next.yaw = round(val(before.yaw), 4);
-    else if (k === 'scale') next.scale = Math.max(0.01, round(val(before.scale)));
-    else next.pos['xyz'.indexOf(k)] = round(val(before.pos['xyz'.indexOf(k)]));
-    if (next.pos.some(Number.isNaN)) return;
-    if (live) {
-      if (!opts.end) { gesture ??= { id, before, gen: Edits.hold([id]) }; gesture.cur = next; }
-      if (!driven) {
-        obj.position.set(...next.pos); obj.rotation.y = next.yaw; obj.scale.setScalar(next.scale);
-        reindexCollider(id); refreshOutline();
-      }
-      if (opts.end) { endPoseScrub(); endGesture(); }
-      return;
-    }
-    if (JSON.stringify(next) === JSON.stringify(before)) { endPoseScrub(); return; }
-    const patch = { pos: next.pos, ...(k === 'yaw' ? { yaw: next.yaw } : {}), ...(k === 'scale' ? { scale: next.scale } : {}) };
-    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}` });
-    endPoseScrub();
-    repaintAll();
-    return;
-  }
   if (action === 'ed:add.Text' && !live && frontOf(id)) { addOnFace(id, 'text', { text: 'Hello' }); repaintAll(); return; }
   if (action.startsWith('ch:') || action.startsWith('ed:')) {
     const key = action.slice(3);
@@ -925,7 +880,6 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     const v = isDelta ? resolveDelta(painted, action, payload) : payload;
     if (isDelta && v == null) return;
     const r = commitEdit(id, key, v, opts);
-    if (live && opts.end) endPoseScrub();
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000);
     const ask = r.asks?.find((q) => q.kind === 'confirm' || q.options?.length);
     if (ask) pendingAsk = { id, ask };
@@ -1060,15 +1014,15 @@ function worldBuildFields() {
     { t: 'tiles', k: 'wtint', value: ch.tint, options: names(groundPal?.tints).map((n) => ({ v: n, label: n, hint: `${groundPal.tints[n].layer} ground; blade grass planted after this matches (${owner ? 'replant to recolour what grows' : 'replanting, which needs editWorld, recolours what grows'})` })), ...rg },
     { t: 'info', label: 'grass', value: ch.plant ? `${ch.plant} growing` : state.st.grass ? 'something the palette does not name is growing' : 'nothing growing' },
     { t: 'tiles', k: 'wplant', value: ch.plant, options: [...names(groundPal?.plantings).map((n) => ({ v: n, label: n, hint: 'plant it (replaces what grows now)' })), ...(groundPal ? [{ v: '@mow', label: 'mow', hint: 'clear the field' }] : [])], ...ro },
-    { t: 'info', label: 'weather', value: state.st.sky?.forecast ? 'a forecast governs — a pick holds until its next change' : 'a pick sets it' },
-    { t: 'tiles', k: 'wwx', value: ch.weather, options: WEATHERS.map((w) => ({ v: w, label: w })), ...ro },
+    ...(hasWeather() ? [{ t: 'info', label: 'weather', value: state.st.sky?.forecast ? 'a forecast governs — a pick holds until its next change' : 'a pick sets it' },
+      { t: 'tiles', k: 'wwx', value: ch.weather, options: WEATHERS.map((w) => ({ v: w, label: w })), ...ro }] : []),
   ];
   return f;
 }
 const WORLD_PICKS = { wsky: 'sky', wshape: 'shape', wtint: 'tint', wplant: 'plant', wwx: 'weather' };
 function pickWorld(action, v) {
   const kind = action === 'wplant' && v === '@mow' ? 'mow' : WORLD_PICKS[action];
-  const r = worldPick(state.st, kind, v, { pal: groundPal, presets: skyPresets, now: serverNow(), mayShape: mayShape(), mayGround: mayGround() });
+  const r = worldPick(loggedView(), kind, v, { pal: groundPal, presets: skyPresets, now: serverNow(), mayShape: mayShape(), mayGround: mayGround() });
   if (r.errors.length) { flashHint(r.errors.join(' · '), 5000); return r; }
   Edits.sendOps(r.ops, { what: kind === 'mow' ? 'mowing' : `the ${kind === 'shape' || kind === 'tint' ? 'ground' : kind === 'plant' ? 'grass' : kind}`, expect: false });
   flashHint(kind === 'mow' ? 'field cleared' : html`${kind === 'plant' ? 'grass' : kind}: <b>${v}</b>`, 2500);
@@ -1242,7 +1196,7 @@ function repaintAll() {
     queued = false;
     globalThis.__panelTrace?.push(['paint', performance.now() | 0]);
     lastAway = null;
-    for (const p of PANELS) frames.get(p.id)?.set(p.fields(), (a, v, fld, o) => p.dispatch(a, v, fld, o));
+    for (const p of PANELS) frames.get(p.id)?.set(p.fields(), (a, v, fld, o) => p.dispatch(a, v, fld, o), Sel.mark());
     bus.emit('xr:repaint');
   });
 }
@@ -1284,7 +1238,7 @@ export function initEditPanels() {
   onWorldChange(({ type, id, what, comp }) => { if (type === 'reset' || type === 'hydrated') lockStrength.clear(); else if (type === 'change' && (what === 'gone' || comp === 'lock')) lockStrength.delete(id); });
   loadWorldDefs(); bus.on('defs-updated', loadWorldDefs);
   let lastPrimary = null;
-  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; endPoseScrub(); pendingAsk = null; endGesture(); } });
+  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; pendingAsk = null; endGesture(); } });
   bus.on('edit-extend', (id) => extendSelection(id));
   bus.on('edit-select-add', (ids) => { const list = (ids ?? []).filter((id) => entities.get(id)); if (list.length) Sel.extend(list); });
   bus.on('selection', ({ ids, kind }) => {
@@ -1301,7 +1255,7 @@ export function initEditPanels() {
   bus.on('disabled-changed', () => repaintAll());
   bus.on('build-mode', () => {
     if (workspaceMode() !== 'edit') {
-      arming = null; armingRef = null; endPoseScrub(); endGesture();
+      arming = null; armingRef = null; endGesture();
     }
     if (!workspaceMode()) {
       // Preserve primary selection when leaving builder mode (main's behavior); read-only already cleared Sel in build.js.

@@ -67,6 +67,15 @@ export function worldOf({ components = [], stamps = {} } = {}) {
   return out;
 }
 
+/** The skies a world can have, by the name people know them by. */
+export const SKY_KINDS = [{ v: 'skymesh', label: 'Plain' }, { v: 'eidoverse', label: 'Eanpa (clouds and weather)' }];
+/** The timezone meant by `text`: its full name, or its city alone ("los angeles"); null when there is no such place. */
+export function zoneNamed(text) {
+  const t = String(text).trim().replace(/\s+/g, '_'); if (t.toUpperCase() === 'UTC') return 'UTC';
+  // a short name (PST, EST) is a zone to one program and unknown to another, so the page and the server would tell different times
+  if (!t.includes('/')) return Intl.supportedValuesOf('timeZone').find((z) => z.toLowerCase().endsWith(`/${t.toLowerCase()}`)) ?? null;
+  try { return new Intl.DateTimeFormat('en-US', { timeZone: t }).resolvedOptions().timeZone; } catch { return null; }
+}
 const realClock = (sky) => isBag(sky) && typeof sky.tz === 'string';
 /** sky-verb args that re-author `sky` with `patch` applied (undefined in the patch deletes a key). The sky verb folds
  *  WHOLESALE, so everything standing rides along (the Weather component included), minus what the fold stamps itself
@@ -170,9 +179,11 @@ export function worldSchema(st, live = {}) {
 
   const real = realClock(sky);
   const s = isBag(sky) ? sky : {};
+  const plain = s.system === 'skymesh', noClouds = plain ? { disabled: true, hint: 'the plain sky draws no clouds: pick Eanpa above for them' } : ro;
   const skyFields = [
-    { t: 'text', k: 'tz', label: 'timezone', value: real ? (s.tz ?? DEFAULT_TZ) : '', ...ro,
-      hint: ro.hint ?? `a timezone (e.g. ${DEFAULT_TZ}): the hour IS its wall hour; empty: the hour and rate below` },
+    { t: 'enum', k: 'system', label: 'kind', value: plain ? 'skymesh' : 'eidoverse', def: 'eidoverse', options: SKY_KINDS, ...ro, hint: ro.hint ?? 'Eanpa: clouds, weather and stars, and a heavier sky to draw (a server without it shows the plain one). Plain: a clear sky with a sun' },
+    { t: 'text', k: 'tz', label: 'timezone', value: real ? (s.tz ?? DEFAULT_TZ) : '', suggest: 'timezone', placeholder: 'none: the hour below', ...ro,
+      hint: ro.hint ?? `the time of day follows the real clock in this place (e.g. ${DEFAULT_TZ}, or just the city). Empty: the hour and rate below` },
   ];
   for (const [k, label, min, softMax, step, def, unit] of SKY_NUMS) {
     const clocked = real && (k === 'hours' || k === 'rate');
@@ -180,7 +191,7 @@ export function worldSchema(st, live = {}) {
     skyFields.push({ t: 'num', k, label, value, def, min, ...(k === 'hours' ? { max: 24 } : { softMax }), step, dp: step < 0.1 ? 2 : 1, ...(unit ? { unit } : {}),
       ...(clocked ? { disabled: true, hint: `the clock is real: the hour is ${s.tz ?? DEFAULT_TZ}'s` } : ro),
       ...(k === 'hours' && !clocked && (s.rate ?? 0) !== 0 ? { hint: ro.hint ?? 'the hour now — the day turns at the rate below; setting it re-anchors the day here' } : {}) });
-    if (k === 'rate') skyFields.push({ t: 'enum', k: 'clouds', label: 'clouds', value: s.clouds ?? 'cumulus', def: 'cumulus', options: CLOUDS.map((v) => ({ v, label: v })), ...ro });
+    if (k === 'rate') skyFields.push({ t: 'enum', k: 'clouds', label: 'clouds', value: s.clouds ?? 'cumulus', def: 'cumulus', options: CLOUDS.map((v) => ({ v, label: v })), ...noClouds });
   }
   if (s.color != null) skyFields.push({ t: 'info', label: 'colour', value: isGradient(s.color) ? `horizon to straight up: ${s.color.stops.map((x) => `${hex(x.color)} at ${x.at}`).join(', ')} (${s.color.blend}, ${s.color.space})` : hex(s.color),
     hint: 'the sky panel edits it; as a request, set {id: \'@world\', component: \'sky\', value: {color}, merge: true}' });
@@ -196,7 +207,7 @@ export function worldSchema(st, live = {}) {
     ...(f ? [{ t: 'info', label: 'forecast', value: `seed ${f.seed ?? '?'} · ${(f.states ?? []).map((x) => (typeof x === 'string' ? x : x?.state)).join(', ')} · by ${f.by ?? '?'} — set or cleared by the authority's sky tool (its forecast)` }] : []),
     ...(f || (eff?.weather && eff.weather !== 'clear') ? [{ t: 'btn', k: 'remove', label: 'remove the weather', danger: true, hint: f ? 'clear weather, and the forecast stops' : 'back to clear weather', ...ro }] : []),
   ];
-  groups.push({ group: 'weather', label: 'Weather', fields: wxFields });
+  if (!plain) groups.push({ group: 'weather', label: 'Weather', fields: wxFields });   // the Eanpa sky's: the plain one has none
 
   const en = isBag(environment) ? environment : {};
   const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
@@ -318,6 +329,7 @@ export function worldEditOps(st, edits, live = {}) {
       v = raw === true || raw === 'true' || raw === 1 || raw === 'on' ? true : raw === false || raw === 'false' || raw === 0 || raw === 'off' ? false : null;
       if (v == null) { errors.push(`${f.label}: on or off (got ${JSON.stringify(raw)})`); continue; }
     } else if (f.t === 'text') v = String(raw ?? '').trim();
+    if (f.suggest === 'timezone' && v) { const zone = zoneNamed(v); if (!zone) { errors.push(`timezone: no place called "${v}". Try a city, like ${DEFAULT_TZ}`); continue; } v = zone; }
     switch (group) {
       case 'sky':
         if (k === 'remove') { noSky = true; break; }

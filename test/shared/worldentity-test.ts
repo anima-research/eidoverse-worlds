@@ -265,6 +265,11 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   check('grass.mow on a world with nothing growing sends nothing', (() => { const M = scratchWorld('worldentity'); return worldEditOps(M.view(), { 'grass.mow': true }, { now: now() }).ops.length === 0; })());
   const e4 = edit({ 'sky.tz': 'America/Los_Angeles' });
   check('a timezone (sky.tz; R 10-17: was sky.clock real) → the hour becomes read-only and says whose clock it is (the rate row isn\'t checked here)', fieldAt(worldSchema(st(), { now: now() }), 'sky.hours')?.disabled === true && /Los_Angeles/.test(fieldAt(worldSchema(st(), { now: now() }), 'sky.hours')?.hint ?? '') && e4.ops[0].args.tz === 'America/Los_Angeles' && e4.one.ok);
+  edit({ 'sky.tz': 'new york' }); const city = st().sky?.tz, none = worldEditOps(st(), { 'sky.tz': 'PST' }, { now: now() });
+  check('a city alone is enough, and a name nobody knows is said so instead of being stored', city === 'America/New_York' && !none.ops?.length && /no place called/.test(none.errors?.join() ?? ''), JSON.stringify([city, none]));
+  edit({ 'sky.system': 'skymesh' }); const plain = worldSchema(st(), { now: now() });
+  check('a sky says its kind and can be switched; the plain one has no clouds to pick and no weather', fieldAt(plain, 'sky.system')?.value === 'skymesh' && st().sky?.system === 'skymesh' && /plain sky/.test(fieldAt(plain, 'sky.clouds')?.hint) && !fieldAt(plain, 'weather.state'), JSON.stringify(st().sky));
+  edit({ 'sky.system': 'eidoverse' });
   const e5 = edit({ 'sky.tz': '' });
   check('…and an empty timezone (was sky.clock authored) hands the parked rated clock back (rate 24)', st().sky.clock === undefined && st().sky.rate === 24 && e5.errors.length === 0 && e5.one.ok, canon(st().sky));
   check('a refused edit says why and sends nothing for it (unknown field, bad enum, bad colour); the good edit beside them still goes', (() => {

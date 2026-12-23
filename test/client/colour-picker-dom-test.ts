@@ -58,6 +58,20 @@ $(row, ".sp-color-sw").click();
 SU.ok($(row, ".sp-picker").hidden, "CP10 the swatch closes it again");
 $(row, ".sp-color-sw").click(); $(row, ".sp-wheel").dispatchEvent(new Event("pointerdown", { bubbles: true })); const inside = !$(row, ".sp-picker").hidden; document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 SU.ok(inside && $(row, ".sp-picker").hidden, "CP10b a press on the wheel keeps it open, and one anywhere else closes it", inside);
+// Esc in the middle of a drag: the value it began on, said as an end with nothing to write; what the pointer still does says no more
+{ const esc = () => { const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; };
+  $(row, ".sp-wheel").dispatchEvent(new Event("pointerup"));   // the press above is let go
+  const lamp = build(0x336699), wheel = $(lamp, ".sp-wheel"), at = (type: string, x: number, y: number) => wheel.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { clientX: x, clientY: y, button: 0, pointerId: 1 }));
+  $(lamp, ".sp-color-sw").click(); wheel.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+  const bar = document.createElement("div"); document.body.append(bar);
+  W.WIDGETS.range.dom({ t: "range", k: "light.intensity", label: "brightness", value: 16, min: 0, max: 64, step: 1 }, { row: bar, setLabel: () => {}, edit: (k: string, v: number, _i: any, o: any) => edits.push(o ? [k, v, o] : [k, v]), el: W.el, stepper });
+  const sl = $(bar, ".sp-range"), slide = (v: number) => { sl.value = String(v); sl.dispatchEvent(new Event("input")); };
+  for (const [what, was, drag, after] of [
+    ["the wheel", 0x336699, () => { at("pointerdown", 50, 50); at("pointermove", 60, 40); }, () => { at("pointermove", 40, 60); at("pointerup", 40, 60); }],
+    ["the bar", 16, () => { sl.dispatchEvent(new Event("pointerdown")); slide(30); slide(40); }, () => { slide(50); sl.dispatchEvent(new Event("change")); }],
+  ] as const) { const n = edits.length; drag(); const moved = edits.slice(n), took = esc(), end = edits.at(-1), m = edits.length; after();
+    SU.ok(moved.length === 2 && moved.every((e) => e[2]?.live && !e[2].end) && took && end[1] === was && end[2]?.live === true && end[2].end === true && edits.length === m && !esc(), `CP12 Esc while ${what} is dragged puts it back and writes nothing`, edits.slice(n)); }
+  bar.remove(); lamp.remove(); }
 row.update({ ...field(pick), disabled: true }); $(row, ".sp-color-sw").click(); const m = edits.length; key("ArrowDown");
 SU.ok($(row, ".sp-picker").hidden && edits.length === m, "CP11 a disabled field doesn't open, and commits nothing", [$(row, ".sp-picker").hidden, edits.length - m]);
 SU.done();

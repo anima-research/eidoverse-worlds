@@ -40,17 +40,23 @@ export async function warmTwin({ environmentNode = scene.environmentNode, light 
   const twin = new THREE.Scene(); twin.userData.worldTwin = true;   // lit as the world is (clusterlights.js)
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
   twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
-  const into = await drawnInto(), kinds = new Map();
-  scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + Object.keys(o.geometry.attributes) + !!o.receiveShadow + !!o.isInstancedMesh + (o.skeleton?.uuid ?? ''); if (m.some((x) => x.lights !== false) && !kinds.has(k)) kinds.set(k, o); });
-  for (const o of kinds.values()) await warm('light change', async () => {
-    if (!live() || !o.parent) return;
-    const start = () => {
-      const culled = o.frustumCulled, kids = o.children; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
-      try { return renderer.compileAsync(o, camera, twin); } finally { o.frustumCulled = culled; o.children = kids; }
-    };
-    await (into ? compileInto(into, start) : start());
-  }, { p: P_AMBIENT });
-  return kinds.size;
+  // looked over again until nothing new is there: a person or a model that finished loading meanwhile has shaders to make too
+  // (listed once, the bodies on a page that was still loading were all built in the frame the light came on: 7 s, 12-23)
+  const seen = new Set();
+  for (let pass = 0, kinds; pass < 6 && live(); pass++) {
+    const into = await drawnInto(); kinds = [];
+    scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + Object.keys(o.geometry.attributes) + !!o.receiveShadow + !!o.isInstancedMesh + (o.skeleton?.uuid ?? ''); if (m.some((x) => x.lights !== false) && !seen.has(k)) { seen.add(k); kinds.push(o); } });
+    if (!kinds.length) break;
+    for (const o of kinds) await warm('light change', async () => {
+      if (!live() || !o.parent) return;
+      const start = () => {
+        const culled = o.frustumCulled, kids = o.children; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
+        try { return renderer.compileAsync(o, camera, twin); } finally { o.frustumCulled = culled; o.children = kids; }
+      };
+      await (into ? compileInto(into, start) : start());
+    }, { p: P_AMBIENT });
+  }
+  return seen.size;
 }
 /** Compile meshes that are not in the scene yet as they will draw in it (a mesh's lightmapped copy, render/gilightmap.js), one a
  *  turn of the warm queue, so putting them on costs no frame. `live()`: still wanted? */

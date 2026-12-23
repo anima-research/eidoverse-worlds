@@ -168,12 +168,12 @@ async function uploadThenSet(id, key) {
     else flashHint(`🖼 hung ${path.split('/').pop()}`, 3000);
   } catch (err) { toast(`picture upload failed — ${err.message}`, 'warn', 8000); }
 }
-registerHandler('picture', (id, _obj, k, _v, opts) => {
-  if (k !== 'upload' || opts?.live) return false;
+registerHandler('picture', (id, _obj, k) => {
+  if (k !== 'upload') return false;
   uploadThenSet(id, 'picture.src'); return true;
 });
-registerHandler('comp', (id, _obj, k, _v, opts) => {
-  if (k !== 'add:picture' || opts?.live) return false;
+registerHandler('comp', (id, _obj, k) => {
+  if (k !== 'add:picture') return false;
   uploadThenFace(id); return true;
 });
 async function uploadThenFace(id) {

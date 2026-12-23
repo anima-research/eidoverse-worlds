@@ -1,5 +1,5 @@
 import { THREE, camera } from './core.js';
-import { entities, bags, bagOf, findPart } from './world.js';
+import { entities, bags, findPart } from './world.js';
 import { claimPartRest, releasePartRest } from './parts.js';
 import { reindexCollider } from './colliders.js';
 import { serverNow } from './player/remotes.js';
@@ -100,7 +100,7 @@ export function tickMotion() {
       } else {
         const base = obj.userData.base
           ?? (obj.userData.base = { pos: obj.position.toArray(), yaw: obj.rotation.y });
-        const pv = bagOf(id)?.pivot?.pos;
+        const pv = bag.pivot?.pos;
         const r = evalWholeMotion(Array.isArray(pv) && pv.length === 3 ? { ...base, pivot: [pv[0] * obj.scale.x, pv[1] * obj.scale.y, pv[2] * obj.scale.z] } : base, m, nowMs);
         if (!r.ok) {
           continue;

@@ -54,7 +54,7 @@ function prop(id: string, { w = 1, h = 1, d = 1, y0 = 0, at = [0, 0, 0], collide
 
 /** A forced-exact (BVH) entity: a floor slab with a 0.4m ledge on one side.
  *  Exact colliders, declared structure floors and heightfield cells take the
- *  step-up allowance (fitted boxes don't); this exercises the step-up on the exact one. */
+ *  step-up allowance (a fitted box takes a smaller one); this exercises the step-up on the exact one. */
 function twoLevel(id: string) {
   const floor = new THREE.BoxGeometry(8, 0.1, 8); floor.translate(0, -0.05, 0);
   const ledge = new THREE.BoxGeometry(3, 0.4, 8); ledge.translate(2.5, 0.2, 0);
@@ -121,7 +121,7 @@ console.log('\nbeing UNDERNEATH things:');
 console.log('\nthe vertical numbers follow the body:');
 {
   // The step-up applies to exact colliders, structure floors and heightfield cells
-  // (fitted boxes have no step-up; the mantle system handles those). An avatar walking at the foot of a 0.4m interior
+  // (a fitted box's is 0.3 m; the mantle system handles taller ones). An avatar walking at the foot of a 0.4m interior
   // ledge is lifted onto it; a ragdoll joint lying at the same spot must not
   // be — an avatar's step-up applied to a wrist teleports it onto the furniture.
   C.clearColliders(); twoLevel('room');
@@ -135,6 +135,16 @@ console.log('\nthe vertical numbers follow the body:');
   check('a ragdoll joint never claims a mantle target',
     at(0.4, 0.03, 0, BEAD, BEAD).blocked === null);
   check('...but an avatar still does', at(0.4, 0, 0).blocked !== null);
+}
+
+console.log('\na low box is a step, not a wall (a 10 cm floor could not be walked onto from outside, 12-23):');
+{
+  C.clearColliders(); prop('floor', { w: 6, h: 0.1, d: 6 });
+  const edge = at(3.1, 0, 0), on = at(2.9, 0, 0);
+  check('its rim does not push you back, and past it you stand on its top', edge.push === 0 && on.push === 0 && Math.abs(on.ground - 0.1) < 1e-6, `rim ${edge.push.toFixed(2)}, in ${on.push.toFixed(2)}, ground ${on.ground}`);
+  check('a ragdoll joint lying against it is still pushed out', at(3.02, 0, 0, 0.05, 0.05).push > 0);
+  C.clearColliders(); prop('chair', { w: 0.6, h: 0.45, d: 0.6 });
+  check('a chair-high box is still a wall you climb', at(0.4, 0, 0).push > 0.1 && at(0.4, 0, 0).blocked !== null);
 }
 
 console.log('\nthings too tall to be boxes (the pillar rule):');

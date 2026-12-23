@@ -1,5 +1,5 @@
 import { state, onWorldChange } from '../state.js';
-import { applyTerrainState, applyGrassState, applySkyFolded, applyEnvironmentState, applyAssetState, applyGroundLook } from '../world.js';
+import { applyTerrainState, applyGrassState, applySkyFolded, applyEnvironmentState, applyAssetState, applyGroundLook, previewLook } from '../world.js';
 import { withShaping } from '../../../shared/terrainshape.js';
 import { flatHeightOf } from '../../../shared/terrainmath.js';
 
@@ -24,8 +24,9 @@ function reconcileEnvironment() {
   for (const a of st.assets ?? []) applyAssetState(a);
 }
 
-function onWorld({ key, ts }) {
+function onWorld({ key, ts, preview }) {
   const st = state.st;
+  if (preview) { previewLook(key, st[key]); return; }
   if (key === 'terrain' || key === 'sky' || key === 'ground') applyGroundLook(plainGroundOf(st));
   switch (key) {
     case 'terrain': case 'water': case 'terrainFeatures': case 'terrainTiles': applyTerrainState(groundArgs(st));

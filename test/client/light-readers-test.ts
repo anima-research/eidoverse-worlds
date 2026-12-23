@@ -58,6 +58,10 @@ function shapeRows() {
   shapeLightGizmo(g, { kind: "spot", angle: 0.5, range: 4, color: 0xff0000 }, true); check("selected, it wears its shape and its reach", lines().length === 2 && lines()[0] !== was);
   { const host = new Group(); host.scale.set(3, 1, 2); host.add(g); sizeShape(g); }
   check("a scaled light wears a bigger shape, its reach still the real one", lines()[0].scale.x === 3 && lines()[0].scale.y === 3 && lines()[1].scale.x === 1 && Math.abs(g.scale.x - 1 / 3) < 1e-9);
+  { const host = new Group(), fresh = makeLightGizmo(0xffffff), L = { kind: "spot", angle: 0.5, range: 4 }; host.scale.setScalar(3); host.add(fresh);
+    const drawn = () => { host.updateMatrixWorld(); return fresh.children.filter((c: any) => c !== fresh.userData.dot).map((l: any) => +l.matrixWorld.elements[0].toFixed(6)).join(); };
+    shapeLightGizmo(fresh, L, true); const first = drawn(); shapeLightGizmo(fresh, { ...L, angle: 0.6 }, true); const again = drawn(); host.scale.setScalar(5);
+    check(`a shape is at its size in the first frame it is drawn: new, built again, and mid-drag (${first} / ${again} / ${drawn()})`, first === "3,1" && again === "3,1" && drawn() === "5,1"); }
   check("its dot is one size on the screen: twice as far, twice as big in the world", Math.abs(radiusFor(14, 20, 1.7, 720) / radiusFor(14, 10, 1.7, 720) - 2) < 1e-9);
 }
 shapeRows();

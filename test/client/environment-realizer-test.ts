@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const calls: [string, any][] = [];
 mock.module(fileURLToPath(new URL('../../client/lib/world.js', import.meta.url)), () => ({
   applyTerrainState: (a: any) => calls.push(['terrain', a]), applyGrassState: (a: any) => calls.push(['grass', a]),
-  applySkyFolded: (a: any) => calls.push(['sky', a]), applyEnvironmentState: (a: any) => calls.push(['env', a]), applyAssetState: (a: any) => calls.push(['asset', a]), applyGroundLook: (a: any) => calls.push(['look', a]),
+  applySkyFolded: (a: any) => calls.push(['sky', a]), applyEnvironmentState: (a: any) => calls.push(['env', a]), applyAssetState: (a: any) => calls.push(['asset', a]), applyGroundLook: (a: any) => calls.push(['look', a]), previewLook: (k: string, a: any) => calls.push(['preview', [k, a]]),
 }));
 const S: any = await import('../../client/lib/state.js');
 const { emptyView, viewState } = await import('../../shared/protocol/view.js');
@@ -36,6 +36,9 @@ calls.length = 0; S.hydrate({ ...emptyView(), environment: env });
 check('a join with an environment hands it to the renderer', JSON.stringify(last('env')?.[1]) === JSON.stringify(env), JSON.stringify(calls));
 calls.length = 0; S.applyView({ ...emptyView(), environment: { ...env, fogDensity: 0.03 } });
 check('…a change hands the new one, and nothing else is rebuilt (no sky, no ground)', JSON.stringify(last('env')?.[1]) === JSON.stringify({ ...env, fogDensity: 0.03 }) && !last('sky') && !last('terrain'), JSON.stringify(calls));
+calls.length = 0; S.preview('bob', '@world', { environment: { fogDensity: 0.05 } }); const seenDrag = [last('preview')?.[1], last('env')];
+S.endPreview('bob', '@world');
+check('an environment being dragged is a preview, never handed over as the log\'s; let go, the log\'s is', JSON.stringify(seenDrag) === JSON.stringify([['environment', { fogDensity: 0.05 }], undefined]) && JSON.stringify(last('env')?.[1]) === JSON.stringify({ ...env, fogDensity: 0.03 }), JSON.stringify(calls));
 calls.length = 0; S.hydrate(emptyView());
 check('…and a rejoin with no environment hands null, so the last world\'s look does not linger', last('env') !== undefined && last('env')![1] === null, JSON.stringify(calls));
 

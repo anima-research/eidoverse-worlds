@@ -46,7 +46,6 @@ export const radiusFor = (px, depth, p5, h) => px * 2 * Math.max(0.2, depth) / (
  *  is the real one, so a click lands on what is seen. Another camera (a mirror's, a probe's) finds it as the viewer's left it. */
 function sizeDot(_r, _s, cam) {
   const xr = renderer.xr?.isPresenting === true; if (!xr && cam !== camera) return;
-  sizeShape(this.parent);
   _at.setFromMatrixPosition(this.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
   const r = xr ? Math.max(0.2, _at.length()) * DOT_XR : radiusFor(DOT_PX, -_at.z, cam.projectionMatrix.elements[5], innerHeight);
   if (Math.abs(this.scale.x - r) > r * 0.002) { this.scale.setScalar(r); this.updateMatrix(); }
@@ -58,6 +57,8 @@ export function makeLightGizmo(color = 0xffd9a0) {
     new THREE.SphereGeometry(1, 16, 12),
     new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(color), toneMapped: false, fog: false }),   // an editor aid: unfogged, as Godot's gizmos (taa-pixels TZ1)
   );
+  // sized as the scene's matrices are, before anything is drawn: sized while drawing, a new or scaling shape showed one frame at the wrong size
+  m.updateMatrixWorld = function (force) { sizeShape(this); THREE.Object3D.prototype.updateMatrixWorld.call(this, force); };
   dot.scale.setScalar(0.05); dot.onBeforeRender = sizeDot; dot.castShadow = dot.receiveShadow = false;
   Object.assign(dot.userData, FLAGS); Object.assign(m.userData, FLAGS, { dot }); m.add(dot);
   shapeLightGizmo(m, { kind: 'point', color });
