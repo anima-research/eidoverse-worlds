@@ -87,6 +87,12 @@ fullDetail(true); fullDetail(false); G.applyPendingPixelRatio();
   check('held — what was shed is back, nothing sheds, and nothing is written', before < 1 && dbg().pixelRatio === 1 && sheds() === s1 && settings.get('quality.fullDetail') === true && mem.get('ew-settings') === wrote, { before, now: visible(), store: [...mem] });
   release(); G.applyPendingPixelRatio(); }
 
+// a new quality starts from what it says: settings.js forgets its sheds then, and so must the levers kept here
+{ for (let i = 0; i < 150; i++) tick(12);
+  const was = visible(); settings.set('tier', 'high'); G.applyPendingPixelRatio(); const now = visible(), mine = ['casterBudget', 'autos', 'grass', 'pixelRatio', 'lampShed'] as const;
+  check('a new quality tier gives back everything that was shed, not only the rows', mine.every((k) => was[k] !== FULL[k] && now[k] === FULL[k]) && !dbg().detailShed, { was, now, detail: dbg().detailShed });
+  settings.set('tier', null); G.applyPendingPixelRatio(); }
+
 // GRASS SHED, THEN CLEARED: restore() needs a live field, so the switch must reset the budget itself
 for (let i = 0; i < 150 && S.grass >= 1; i++) tick(12);
 check('(setup) the meadow was thinned', S.grass < 1, visible());

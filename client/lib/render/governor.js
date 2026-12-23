@@ -59,18 +59,19 @@ settings.subscribe('avatars.updateRate', (v) => { setLodBias(LOD_BIAS[v]);
 });
 if (settings.effective('avatars.updateRate') !== 'full') setLodBias(LOD_BIAS[settings.effective('avatars.updateRate')]);
 
-settings.subscribe('quality.fullDetail', (on) => {
-  if (on) {
-    for (let i = LEVERS.length - 1; i >= 0; i--) {
-      for (let n = 0; n < 16 && LEVERS[i].restore(true); n++) { }
-    }
-    if (pixelRatio < residentBase()) setPR(residentBase());
-    if (grassDial < 1) { grassDial = 1; setGrassDensity(1); }
-    clearSimplifiedPrefix('gov:');
-    slowFor = 0; goodFor = 0; midFor = 0;
-    if (history.length < 60) history.push(`✋ full detail @${Math.round(performance.now() / 1000)}s`);
+/** Everything the governor has lowered, given back at once. */
+function giveBack(why) {
+  for (let i = LEVERS.length - 1; i >= 0; i--) {
+    for (let n = 0; n < 16 && LEVERS[i].restore(true); n++) { }
   }
-});
+  if (pixelRatio < residentBase()) setPR(residentBase());
+  if (grassDial < 1) { grassDial = 1; setGrassDensity(1); }
+  clearSimplifiedPrefix('gov:');
+  slowFor = 0; goodFor = 0; midFor = 0;
+  if (history.length < 60) history.push(`✋ ${why} @${Math.round(performance.now() / 1000)}s`);
+}
+settings.subscribe('quality.fullDetail', (on) => { if (on) giveBack('full detail'); });
+settings.subscribe('tier', () => giveBack('a new quality'));   // as settings.js forgets its own sheds then
 
 const GRASS_STEPS = [1, 0.6, 0.35];
 
