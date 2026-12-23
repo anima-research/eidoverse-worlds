@@ -54,8 +54,9 @@ const _spotParam = _spotRaw == null || _spotRaw === '' ? NaN : Number(_spotRaw);
 const N_SPOT = Number.isFinite(_spotParam) && _spotParam >= 0 ? Math.min(8, Math.round(_spotParam)) : lightBudget().spots;
 const _spotShadowsParam = CONFIG.params.get('spotshadows');
 // Every casting light's map is a sampler in every lit material: past the context's fragment texture units a program
-// fails to link (WebGL 2) or to get its bind group (WebGPU). MATERIAL_SAMPLERS is a fully mapped glTF material.
-const MATERIAL_SAMPLERS = 5;
+// fails to link (WebGL 2) or to get its bind group (WebGPU). MATERIAL_SAMPLERS is a fully mapped material: colour, normal, roughness, metalness (glTF
+// packs those two in one, other makers don't), occlusion, emissive.
+const MATERIAL_SAMPLERS = 6;
 // The sun's shadow is Godot's PSSM at its default, 4 splits (DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS), the cascades
 // tiles of ONE atlas as Godot's (sunatlas.js): one sampler however many cascades. With three's CSMShadowNode (a sampler
 // per cascade) 2 splits was what the 16-unit budget allowed, and its far split, 10 to 100 m, was one 212 m map of 10 cm
@@ -63,10 +64,10 @@ const MATERIAL_SAMPLERS = 5;
 // ?csm=1 the single follow map.
 const _csmParam = CONFIG.params.get('csm');
 export const SUN_CASCADES = _csmParam == null || _csmParam === '' ? 4 : [1, 2, 4].includes(Math.round(+_csmParam)) ? Math.round(+_csmParam) : 4;
-// + the cluster grid's one texture, the world's ambient occlusion where this viewer lets it draw (ao.js), and bounce light where
-// they have it on (gi.js): one each
+// the sun's atlas, the sky's reflection, three's reflectance table and the clouds' shadow noise (materials.js); then one each for
+// the cluster grid, the world's ambient occlusion where this viewer lets it draw (ao.js) and bounce light where they have it on (gi.js)
 const GI_AT_BOOT = settings.effective('gi.quality') !== 'off';
-const FIXED_SAMPLERS = 2 + 1 + (clusters ? 1 : 0) + (settings.effective('post.enabled') && settings.effective('post.ao') > 0 ? 1 : 0) + (GI_AT_BOOT ? 1 : 0);
+const FIXED_SAMPLERS = 4 + (clusters ? 1 : 0) + (settings.effective('post.enabled') && settings.effective('post.ao') > 0 ? 1 : 0) + (GI_AT_BOOT ? 1 : 0);
 // Godot's soft shadow filter at its default quality, Soft Low (rendering/lights_and_shadows/{directional,positional}_shadow/
 // soft_shadow_filter_quality = 2): a disk of radius quality_radius 2.0 × Light3D.shadow_blur 1.0 texels of the light's own
 // map, for every light type alike (renderer_scene_render_rd.cpp:1194-1197, :1241-1244; scene_forward_lights_inc.glsl:312-408).
@@ -89,7 +90,8 @@ function readTextureUnits() {
 }
 const TEXTURE_UNITS = readTextureUnits();
 const samplersAt = (c) => Math.min(N_SLOTS, c) + (_spotShadowsParam === '0' ? 0 : Math.min(N_SPOT, c)) + FIXED_SAMPLERS + MATERIAL_SAMPLERS;
-export const lampShadowFit = () => LAMP_SHADOW_CHOICES.filter((c, i) => i === 0 || samplersAt(c) <= TEXTURE_UNITS).at(-1);
+/** How many shadowed lamps the texture units hold: any count from 1 up, not only the dial's. */
+export const lampShadowFit = () => { let c = LAMP_SHADOW_CHOICES.at(-1); while (c > 1 && samplersAt(c) > TEXTURE_UNITS) c--; return c; };
 const N_SHADOWED = Math.min(lampShadowCount(), lampShadowFit());
 if (N_SHADOWED < lampShadowCount()) tee(`[lightrig] shadowed lamps ${lampShadowCount()} capped at ${N_SHADOWED}: ${TEXTURE_UNITS} texture units here`);
 /** Is there a texture unit for bounce light? Counted in at boot when it was on; switched on later, only if one is spare. */

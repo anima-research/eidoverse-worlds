@@ -2,9 +2,9 @@
 // render-clusters-check — the lamps past the light pool, drawn by the real client in headless Chromium (WebGL 2):
 //   CL  a lamp lights a wall the same from the cluster grid as from a pool slot (a point lamp, a spot)
 //   SA  no program samples more textures than a 16-unit device has: a fully mapped PBR mesh, terrain, water and grass,
-//       each lit by the sun's shadow, ultra's 4 shadowed lamps, both spot shadows and the grid (the most any tier draws).
+//       each lit by the sun's shadow, every lamp and spot shadow ultra is let draw, the grid and the world's ambient occlusion.
 //       The table it prints is the count per kind; whoever adds the 17th sampler sees SA1 fail here and not a black
-//       material on a Quest. Measured 12-22: PBR 16, water 16, terrain 11, grass 6. If the count must give, the rig's
+//       material on a Quest. If the count must give, the rig's
 //       FIXED_SAMPLERS is where to say so: shadowed lamps then go down first (lightrig.js lampShadowFit).
 //   bun test/client/render-clusters-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
@@ -102,11 +102,11 @@ try {
     table[kind] = ns.length ? Math.max(...ns) : -2;
     return { r, ns };
   };
+  await js(`(await import('/lib/sky/sky.js')).applyEnvironment({ ssaoEnabled: true }); return true;`);
   const lamps = await added("lamps (the world's own programs relinked with every shadow)", `${LAMPS} return rig.rigDebug().shadows.castingSlots + '+' + rig.rigDebug().shadows.spotCapacity;`);
   const pbr = await added("a fully mapped PBR mesh", `const { THREE, scene } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), M = await import('/lib/render/materials.js'), at = c.myState.pos;
     const tex = (v) => { const t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1); t.needsUpdate = true; return t; };
     const m = new THREE.MeshStandardNodeMaterial({ map: tex(200), normalMap: tex(128), roughnessMap: tex(150), metalnessMap: tex(150), aoMap: tex(255), emissiveMap: tex(10), emissive: 0xffffff });
-    m.metalnessMap = m.roughnessMap;   // glTF: one texture for both; occlusion its own
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), m); mesh.position.set(at.x, at.y + 1, at.z - 5); mesh.castShadow = mesh.receiveShadow = true;
     const g = new THREE.Group(); g.add(mesh); M.prepareObject(g); mesh.receiveShadow = true; scene.add(g); return true;`);
   const put = (component: string, value: unknown) => `const r = await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: '${component}', value: ${JSON.stringify(value)} }); return r.ok ? true : JSON.stringify(r.refused);`;
@@ -115,10 +115,9 @@ try {
   const water = await added("water", put("water", { level: 0.4 }));
   const grass = await added("grass", put("grass", { species: "grass", density: 1 }));
   for (const [k, v] of Object.entries({ lamps, pbr, sky, terrain, water, grass })) check(`(setup) ${k} was added and linked programs`, v.r !== false && typeof v.r !== "string" || v.r === lamps.r, `${JSON.stringify(v.r)}; ${v.ns.length} programs, samplers ${JSON.stringify(v.ns)}`);
-  check("(setup) ultra with 16 units: 4 shadowed lamps and 2 shadowed spots", lamps.r === "4+2", String(lamps.r));
+  check("(setup) ultra with 16 units: 2 shadowed lamps and 2 shadowed spots, and ambient occlusion drawn", lamps.r === "2+2" && await js("return /ao/.test(EW.post().passes);"), String(lamps.r));
   const all: number[] = await js("return globalThis.__samplers(0);"), failed = all.filter((n) => n < 0).length, top = Math.max(...all);
-  // the other tiers draw fewer lamp shadows and nothing else differs: high (2 lamps, 2 spots) is this less 2, medium and low (1, 1) less 4
-  console.log(`SAMPLERS at ultra (sun shadow + 4 lamp shadows + 2 spot shadows + grid), ${UNITS} units: ${Object.entries(table).map(([k, v]) => `${k}: ${v}`).join("; ")}; most in any program ${top} of ${all.length} programs`);
+  console.log(`SAMPLERS at ultra (sun shadow + 2 lamp shadows + 2 spot shadows + grid + occlusion), ${UNITS} units: ${Object.entries(table).map(([k, v]) => `${k}: ${v}`).join("; ")}; most in any program ${top} of ${all.length} programs`);
   check(`SA1 no program samples more than ${UNITS} textures (ultra: every shadow the tier draws, and the grid)`, top <= UNITS && failed === 0 && pbr.ns.length > 0, `most ${top}; ${failed} failed to link; per kind ${JSON.stringify(table)}`);
   const errs: string[] = await js("return globalThis.__errs;");
   check("SA2 no page error while the shadowed room was built", errs.length === 0, errs.slice(0, 3).join(" | "));

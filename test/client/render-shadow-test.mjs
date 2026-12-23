@@ -165,7 +165,7 @@ else {
 }
 
 // B
-check('B1 at 16 sampler units the cascades leave room for ultra\'s 4 shadowed lamps', rig.lampShadowFit() === 4 && rig.rigDebug().shadows.castingSlots === 4,
+check('B1 at 16 sampler units the cascades leave room for 2 shadowed lamps beside 2 spots', rig.lampShadowFit() === 2 && rig.rigDebug().shadows.castingSlots === 2,
   { fit: rig.lampShadowFit(), units: rig.rigDebug().shadows.textureUnits });
 
 S.done();

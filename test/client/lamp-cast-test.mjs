@@ -29,21 +29,19 @@ const CASES = {
   bad: { stored: '3', n: 1 },        // not a choice: the default
   n1: { stored: '1', n: 1 },
   n2: { stored: '2', n: 2 },
-  n4: { stored: '4', n: 4 },
+  n4: { stored: '4', n: 4, units: 32 },
   n8: { stored: '8', n: 8, units: 32 },   // every one of the 8 default slots, on a context that binds them all
   // the dial's fit: each casting map is a sampler in every lit material, beside the sun's cascade atlas (one sampler, sunatlas.js),
-  // the environment, the cloud noise and a fully mapped glTF material (5): at 16 units 8 cubes + 2 spots + 3 + 5 = 18 overflow,
-  // 4 + 2 + 3 + 5 = 14 fit
-  n8at16: { stored: '8', n: 4, units: 16 },
-  n8unread: { stored: '8', n: 4 },                        // the context's limit unreadable: 16, both APIs' minimum
+  // the environment, three's reflectance table, the cloud noise, the cluster grid, ambient occlusion (6) and a fully mapped
+  // material (6): 16 units leave 4, which is 2 cubes and 2 spots
+  n8at16: { stored: '8', n: 2, units: 16 },
+  n8unread: { stored: '8', n: 2 },                        // the context's limit unreadable: 16, both APIs' minimum
   n8override: { stored: '8', n: 8, url: '?texunits=64' },   // the lab's override lets it overflow on purpose
-  // no spot can cast: 8 + 0 + 3 + 5 = 16 fits, now the sun's cascades share one atlas sampler (sunatlas.js), so dial 8 holds
-  n8nospot: { stored: '8', n: 4, units: 16, url: '?spotshadows=0&clusters=0' },   // the pool alone: with the cluster grid's sampler 8 no longer fit in 16 (n8grid)
-  // ambient occlusion (this viewer's dial for it) and bounce light are a texture each too: 8 fits only without the first, and
-  // 4 beside the 2 spots only without the second
-  n8noao: { stored: '8', n: 8, units: 16, url: '?spotshadows=0&clusters=0', set: { 'shadows.lampCount': 8, 'post.ao': 0 } },
-  n4gi: { stored: '4', n: 2, units: 16, set: { 'shadows.lampCount': 4, 'gi.quality': 'low' }, gi: [true, true] },
-  n4gilater: { stored: '4', n: 4, units: 16, gi: [false, true] },
+  // no spot can cast and no grid: 5 cubes; without this viewer's ambient occlusion 6; with the grid 4
+  n8nospot: { stored: '8', n: 5, units: 16, url: '?spotshadows=0&clusters=0' },
+  n8noao: { stored: '8', n: 6, units: 16, url: '?spotshadows=0&clusters=0', set: { 'shadows.lampCount': 8, 'post.ao': 0 } },
+  n4gi: { stored: '4', n: 1, units: 16, set: { 'shadows.lampCount': 4, 'gi.quality': 'low' }, gi: [true, true] },
+  n4gilater: { stored: '4', n: 2, units: 16, gi: [false, true] },
   n8grid: { stored: '8', n: 4, units: 16, url: '?spotshadows=0' },
   spot1: { stored: null, n: 1, spots: true },   // spots: one dial over both kinds, at today's default
   spot2: { stored: '2', n: 2, spots: true },

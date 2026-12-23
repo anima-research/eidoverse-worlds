@@ -19,13 +19,13 @@
 //       against the noise floor of one page drawn twice (three r186's RenderTarget.setSize writes the new size onto the
 //       cube texture's image array but the faces are recreated at their birth size: cold read 2026-11-28, 10,306 of
 //       57,600 pixels differed)
-//   LC5 at dial 4, four unheld casting slots resized, then four late askers: no GL error, all four draw
+//   LC5 at dial 2, both unheld casting slots resized, then two late askers: no GL error, both draw
 //   LC6 a casting-shaped spot slot (?spotshadows=1) resized while unheld, then a late casting spot: no GL error, it casts
 //   LC7 dial 8 asked, both spot slots casting-shaped, a fully mapped glTF model (baseColor, normal, metallicRoughness,
 //       occlusion, emissive: five maps): the dial is capped to what the context binds (lightrig.js lampShadowFit), the
-//       model's lit program holds exactly the rig's count of samplers (slots + 2 + the sun's maps + 5) and no more than
+//       model's lit program holds exactly the rig's count of samplers (all it counts but clouds, occlusion and a separate metalness map, which this model has none of) and no more than
 //       MAX_TEXTURE_IMAGE_UNITS, it draws, no GL error
-//   LC8 the same at ?texunits=16 (a 16-unit context as the rig sees one): dial 8 capped at 4, 15 samplers with the sun's 2 cascades
+//   LC8 the same at ?texunits=16 (a 16-unit context as the rig sees one): dial 8 capped at 2, 13 samplers
 //   bun test/client/late-caster-check.ts   (its own scratch server, library, world and Chromium)
 // Where there is no WebGL 2 to force (Windows: headless Chromium there gives a null forced context; any host whose
 // browser falls back to nothing) it prints an OPTIONAL line and checks nothing: these rows need a GL context to read.
@@ -194,21 +194,21 @@ try {
         a.seen.n > 50 && a.noise.n < a.seen.n / 10 && b4.bootVsLive.n >= 0 && b4.bootVsLive.n <= Math.max(5, 2 * a.noise.n) && a.errs.k === 0, JSON.stringify({ seen: a.seen, liveVsBase: a.liveVsBase, bootVsLive: b4.bootVsLive, noise: a.noise, errs: a.errs }));
       consoleLink.length = 0;
       s7 = await js(MAPPED_RUN);
-      const want7 = s7.castingSlots + s7.castingSpots + s7.sunMaps + 2 + 1 + 5;   // lightrig.js samplersAt: the slots, the sun's maps (one per cascade) + environment + cloud noise, the lamp grid, five maps
+      const want7 = s7.castingSlots + s7.castingSpots + s7.sunMaps + 2 + 1 + 5;   // lightrig.js samplersAt: the slots, the sun's maps + environment + reflectance table, the lamp grid, five maps
       check("LC7 dial 8 asked, both spot slots casting-shaped, a fully mapped glTF model: the dial fits the context, the lit program's samplers are the rig's count, it draws, no GL error",
         s7.maps >= 5 && s7.castingSpots === 2 && s7.castingSlots === s7.fit && s7.maxFragSamplers === want7 && s7.maxFragSamplers <= s7.units && s7.linkFails === 0 && s7.errs.k === 0 && s7.drawn.n > 50 && consoleLink.length === 0,
         JSON.stringify({ ...s7, want7, console: consoleLink.slice(0, 2) }));
     });
     // a 16-unit context (WebGL 2's minimum, ANGLE on D3D11, WebGPU's default) as the rig sees one: ?texunits=16. It caps the
-    // dial at 4, so this page is LC5's and LC6's too: the late askers first, released between
+    // dial at 2, so this page is LC5's and LC6's too: the late askers first, released between
     await on("lc8", { "ew-lamp-shadows": "8" }, "&spotshadows=1&texunits=16", 15, async () => {
       const s5 = await js(`const g = globalThis, rig = g.rig; rig.setShadowRes(1024); await g.raf(${AFTER}); const resized = g.errs();
-        for (let i = 0; i < 4; i++) rig.requestLight('lab:late' + i, { authored: true, intensity: 30, range: 6, shadows: true, pos: [0.8 - i * 0.5, 2.2, 1.2], color: 0xffffff });
+        for (let i = 0; i < 2; i++) rig.requestLight('lab:late' + i, { authored: true, intensity: 30, range: 6, shadows: true, pos: [0.8 - i * 0.5, 2.2, 1.2], color: 0xffffff });
         await g.when(() => rig.rigDebug().shadows.slots.every((x) => x.drawing)); const errs = g.errs(); await g.raf(${AFTER}); const s = rig.rigDebug().shadows;
         return { n: s.castingSlots, drawing: (s.slots ?? []).map((x) => x.drawing), resized, errs, errs2: g.errs() };`);
-      check("LC5 dial 4 (asked 8, held to 4 by 16 units): four unheld casting slots resized, then four late askers: all four draw, and no GL error follows",
-        s5.n === 4 && s5.drawing.length === 4 && s5.drawing.every(Boolean) && s5.resized.k === 0 && s5.errs.k === 0 && s5.errs2.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s5, console: consoleGl.slice(0, 2) }));
-      const s6 = await js(`const g = globalThis, rig = g.rig; for (let i = 0; i < 4; i++) rig.releaseLight('lab:late' + i); await g.when(() => rig.rigDebug().shadows.slots.every((x) => !x.holder)); g.errs();
+      check("LC5 dial 2 (asked 8, held to 2 by 16 units): both unheld casting slots resized, then two late askers: both draw, and no GL error follows",
+        s5.n === 2 && s5.drawing.length === 2 && s5.drawing.every(Boolean) && s5.resized.k === 0 && s5.errs.k === 0 && s5.errs2.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s5, console: consoleGl.slice(0, 2) }));
+      const s6 = await js(`const g = globalThis, rig = g.rig; for (let i = 0; i < 2; i++) rig.releaseLight('lab:late' + i); await g.when(() => rig.rigDebug().shadows.slots.every((x) => !x.holder)); g.errs();
         rig.setShadowRes(2048); await g.raf(${AFTER}); const resized = g.errs();
         rig.requestLight('lab:spot', { authored: true, intensity: 60, range: 8, shadows: true, pos: [0.8, 2.6, 1.2], q: [-0.5, 0, 0, 0.866], spot: { angle: 0.7, inner: 0.4 }, color: 0xffffff });
         await g.when(() => rig.rigDebug().shadows.spotSlots.some((x) => x.holder === 'lab:spot' && x.drawing)); const errs = g.errs(); await g.raf(${AFTER}); const s = rig.rigDebug().shadows;
@@ -218,8 +218,8 @@ try {
       await js("const g = globalThis; g.rig.releaseLight('lab:spot'); await g.raf(10); g.errs(); return true;");
       consoleLink.length = 0;
       s8 = await js(MAPPED_RUN);
-      check("LC8 at 16 units (?texunits=16) dial 8 is capped at 4, and the same model's lit program holds 4 + 2 + (2 + the sun's maps + the lamp grid) + 5 samplers, within 16",
-        s8.fit === 4 && s8.castingSlots === 4 && s8.castingSpots === 2 && s8.maxFragSamplers === 4 + 2 + 2 + s8.sunMaps + 1 + 5 && s8.maxFragSamplers <= 16 && s8.linkFails === 0 && s8.errs.k === 0 && s8.drawn.n > 50,
+      check("LC8 at 16 units (?texunits=16) dial 8 is capped at 2, and the same model's lit program holds 2 + 2 + (2 + the sun's maps + the lamp grid) + 5 samplers, within 16",
+        s8.fit === 2 && s8.castingSlots === 2 && s8.castingSpots === 2 && s8.maxFragSamplers === 2 + 2 + 2 + s8.sunMaps + 1 + 5 && s8.maxFragSamplers <= 16 && s8.linkFails === 0 && s8.errs.k === 0 && s8.drawn.n > 50,
         JSON.stringify({ ...s8, console: consoleLink.slice(0, 2) }));
     });
     if (s7 && s8) console.log(`  LC7/LC8 measured: the context reports ${s7.units} texture units (fit ${s7.fit}); the mapped model's lit program: ${s7.maxFragSamplers} samplers at dial ${s7.castingSlots}, ${s8.maxFragSamplers} at dial ${s8.castingSlots}`);
