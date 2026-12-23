@@ -3,7 +3,7 @@ import { CascadedSunShadowNode, splitEnds } from './sunatlas.js';
 import { CONFIG, tee, bus } from '../base.js';
 import { leanPointShadow } from './pointshadow.js';
 import { pcf5, pointPcf5, spotBiasNode, REACH_TEXELS } from './shadowfilter.js';
-import { settings, SETTINGS } from '../settings.js';
+import { settings, SETTINGS, lightBudget } from '../settings.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
 import { shadowCuts } from './layers.js';
@@ -17,7 +17,7 @@ export { shadowCacheOn, SHADOW_UPDATE_BUDGET, setShadowUpdateBudget, shadowUpdat
 export { registerCaster, releaseCaster, casterCasting, casterCount, getCasterCeiling, setCasterBudget,
   getCasterBudget, FADE_MS, fadingCount } from './casters.js';
 
-const _slotsParam = Number(CONFIG.params.get('slots') ?? settings.get('lights.lampCount'));   // ?slots= is the lab's: any count to 16
+const _slotsParam = Number(CONFIG.params.get('slots') ?? lightBudget().lamps);   // ?slots= is the lab's: any count to 16
 const N_SLOTS = Number.isFinite(_slotsParam) ? Math.max(0, Math.min(16, Math.round(_slotsParam))) : 8;
 
 const rigGroup = new THREE.Group();
@@ -46,7 +46,7 @@ export const LAMP_SHADOW_CHOICES = SETTINGS['shadows.lampCount'].values;
 export const lampShadowCount = () => settings.get('shadows.lampCount');
 const _spotRaw = CONFIG.params.get('spots');
 const _spotParam = _spotRaw == null || _spotRaw === '' ? NaN : Number(_spotRaw);
-const N_SPOT = Number.isFinite(_spotParam) && _spotParam >= 0 ? Math.min(8, Math.round(_spotParam)) : settings.get('lights.spotCount');
+const N_SPOT = Number.isFinite(_spotParam) && _spotParam >= 0 ? Math.min(8, Math.round(_spotParam)) : lightBudget().spots;
 const _spotShadowsParam = CONFIG.params.get('spotshadows');
 // Every casting light's map is a sampler in every lit material: past the context's fragment texture units a program
 // fails to link (WebGL 2) or to get its bind group (WebGPU). MATERIAL_SAMPLERS is a fully mapped glTF material.

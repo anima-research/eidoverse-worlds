@@ -19,8 +19,7 @@ const capFirst = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 // The cards and their rows. A registry row no card names goes at the end of Quality, so every row has its place.
 const CARDS = [
   ['Display', ['tier', 'render.backend', 'render.scale', 'quality.fullDetail', 'view.brightness', 'render.msaa', 'render.screenSpaceAA', 'render.debanding']],
-  ['Shadows', ['shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.lampCount', 'shadows.lampUpdates', 'shadows.sunDistance', 'shadows.groundCue']],
-  ['Lights', ['lights.lampCount', 'lights.spotCount']],
+  ['Shadows', ['shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.lampCount', 'shadows.sunDistance', 'shadows.groundCue']],
   ['Effects', ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'gi.quality']],
   ['Quality', ['textures.anisotropy', 'particles.density', 'foliage.blend', 'avatars.updateRate', 'models.detail', 'grass.density', 'sky.detail', 'sky.clouds']],
 ];
