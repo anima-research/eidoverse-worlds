@@ -79,6 +79,8 @@ export const entities = new Map();
 export const entityMeta = new Map();
 export const comps = new Map();   // the suite's driver: what bagOf answers
 export const bagOf = (id) => comps.get(id) ?? null;
+export const drawnBagOf = bagOf;
+export const sendDragged = () => {};
 export const objectRoots = new Map();
 export const objectOfId = (id) => objectRoots.get(id) ?? id;   // world.js: maps parts to their object-root when set
 export const objectNameOf = (id) => String(id);

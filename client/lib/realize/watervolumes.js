@@ -106,7 +106,9 @@ function poseFor(fold,id) {
   obj.updateWorldMatrix(true,false);obj.matrixWorld.decompose(_p,_q,_s);
   return {pos:_p.toArray(),q:_q.toArray(),scale:_s.toArray()};
 }
-function clearSurfaces() { for(const o of surfaces){scene.remove(o);o.geometry.dispose();o.material.dispose();} surfaces.length=0; }
+const dropSurface = (o) => { scene.remove(o);o.geometry.dispose();o.material.dispose(); };
+/** What a surface is made from; where it lies is set every frame. */
+const madeOf = (w) => JSON.stringify([w.size,headingOf(w.q),w.color,w.opacity,w.waves]);
 function makeSurface(w) {
   const material=new THREE.MeshStandardNodeMaterial({color:Number.isInteger(w.color)?w.color:0x235363,metalness:.12,roughness:.19,side:THREE.DoubleSide,transparent:true,opacity:Number.isFinite(w.opacity)?w.opacity:.72,depthWrite:false});
   const geo=new THREE.PlaneGeometry(w.size[0],w.size[2],256,256).rotateX(-Math.PI/2);
@@ -131,7 +133,7 @@ function makeSurface(w) {
   const ripple=p.x.mul(2.1).add(p.z.mul(1.7)).add(clock).sin().mul(.035);
   material.normalNode=TSL.transformNormalToView(TSL.vec3(dx.negate().add(ripple),1,dz.negate().sub(ripple)).normalize());
   const o=new THREE.Mesh(geo,material);o.position.set(w.center[0],w.top,w.center[2]);
-  o.userData.skyExempt=true;o.userData.noWet=true;o.userData.noCloudShadow=true;o.userData.centre=centre;
+  o.userData.skyExempt=true;o.userData.noWet=true;o.userData.noCloudShadow=true;o.userData.centre=centre;o.userData.madeOf=madeOf(w);
   o.frustumCulled=false;scene.add(o);surfaces.push(o);return o;
 }
 const LEVEL_OPTICS = { still: { vis: 8, tint: [0.42, 0.6, 0.52] }, river: { vis: 3.5, tint: [0.4, 0.42, 0.28] }, ocean: { vis: 15, tint: [0.1, 0.36, 0.55] } };
@@ -217,7 +219,8 @@ export function updateWaterView() {
 export function updateWater() {
   clock.value=(serverNow()%3600000)/1000;
   const rebuild=dirty;dirty=false;
-  if(rebuild){rebuilds++;clearSurfaces();volumeIds.clear();}
+  const old=rebuild?surfaces.splice(0):[];   // a surface made from the same is kept: a new one is a new shader
+  if(rebuild){rebuilds++;volumeIds.clear();}
   waters.length=0;airs.length=0;airMasks.length=0;
   if(rebuild)fold=foldOfView(state.st);
   const zones=zonesOf(fold,{poseOf:id=>poseFor(fold,id)});
@@ -233,9 +236,10 @@ export function updateWater() {
     mins.array[slot].set(bx.min[0],w.bottom,bx.min[2],0);
     maxs.array[slot].set(bx.max[0],w.top,bx.max[2],0);
     absorption.array[slot].set(...w.absorption,0);scatter.array[slot].set(...w.scatter,0);
-    if(rebuild)makeSurface(w);
-    else if(surfaces[i]){surfaces[i].position.set(w.center[0],w.top,w.center[2]);surfaces[i].userData.centre?.value.set(w.center[0],w.center[2]);}
+    if(rebuild){const k=madeOf(w),at=old.findIndex((o)=>o.userData.madeOf===k);if(at<0)makeSurface(w);else surfaces.push(...old.splice(at,1));}
+    if(surfaces[i]){surfaces[i].position.set(w.center[0],w.top,w.center[2]);surfaces[i].userData.centre?.value.set(w.center[0],w.center[2]);}
   }
+  old.forEach(dropSurface);
   if(vol.airs.length>MAX_AIR)warn(`Water renderer clears fog for ${MAX_AIR} dry volumes; the extras, lowest priority first, still keep water out but are fogged as if wet`);
   fog.airs.forEach((a,i)=>{
     const inv=new THREE.Matrix4().compose(new THREE.Vector3(...a.center),new THREE.Quaternion().fromArray(a.q).normalize(),new THREE.Vector3(1,1,1)).invert();

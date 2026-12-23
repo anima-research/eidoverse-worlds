@@ -14,11 +14,9 @@ let objects = () => new Map();
 /** The realized things by id (main.js: world.js entities), for the sun thing's live pose. */
 export function setLookObjects(fn) { objects = fn; }
 
-let dirty = true, fold = { entities: {} }, light = null, follow = null, sent = null, skySun = null, wrote = null, preview = null;
+let dirty = true, fold = { entities: {} }, light = null, follow = null, sent = null, skySun = null, wrote = null;
 const ids = new Set();
 onWorldChange((ev) => { if (lookChangeTouches(ev, ids)) dirty = true; });
-// a Light card's drag on the sun thing (models.js previewLight), until the commit's change or the card's restore
-bus.on?.('sun-preview', (p) => { preview = p; });
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _d = new THREE.Vector3();
 function poseFor(f, id) {
@@ -33,7 +31,7 @@ const same = (a, b) => !!a && !!b && a.color === b.color && a.intensity === b.in
 /** The frame's step (`L`: the scene's sun; a test may pass its own). Returns the sun thing's id, or null. */
 export function applyWorldLook(L = sun) {
   if (dirty) {
-    dirty = false; preview = null; fold = foldOfView(state.st);
+    dirty = false; fold = foldOfView(state.st);
     const look = lookOf(fold, state.st?.sky, { poseOf: (id) => poseFor(fold, id) });
     ids.clear(); if (look.sun) ids.add(look.sun.id); if (look.skySun) ids.add(look.skySun.id);
     light = look.sun; follow = look.skySun;
@@ -47,8 +45,7 @@ export function applyWorldLook(L = sun) {
   if (!same(snap(L), wrote)) skySun = snap(L);   // written since by someone else (the sky): that is what to hand back
   _d.set(0, 0, 1).applyQuaternion(_q.fromArray(pose.q ?? [0, 0, 0, 1]));
   L.position.copy(_d.normalize()).multiplyScalar(60);   // toward the light, 60 m out: the sky's convention (sky.js renderSkyMesh)
-  const pv = preview?.id === light.id ? preview : null;
-  L.color.setHex(pv?.color ?? light.color); L.intensity = Math.max(0, Number.isFinite(pv?.intensity) ? pv.intensity : light.intensity);
+  L.color.setHex(light.color); L.intensity = Math.max(0, light.intensity);
   wrote = snap(L);
   return light.id;
 }

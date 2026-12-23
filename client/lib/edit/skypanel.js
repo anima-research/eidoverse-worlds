@@ -83,7 +83,7 @@ export function paintSky(body) {
   };
 
   const gather = () => {
-    const a = { ...withoutDropped('sky', skyArgs()), ...local };
+    const a = { ...withoutDropped('sky', loggedSky()?.args ?? {}), ...local };
     for (const [key, , , , , dflt] of SLIDERS) {
       const v = Number(inputs[key].value);
       if (key === 'hours' || key === 'azimuth' || v !== dflt) a[key] = key === 'azimuth' ? v * Math.PI / 180 : v;

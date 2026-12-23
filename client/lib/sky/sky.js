@@ -129,7 +129,7 @@ function applyWorldEnvironment() {
 }
 /** The world's environment as folded (state.st.environment; null = none: every field absent). */
 export function applyEnvironment(e) { envLogged = e && typeof e === 'object' ? { ...e } : {}; envPreview = null; applyWorldEnvironment(); bus.emit('environment-state'); }
-/** A local look at an environment the panel has not logged (null ends it). */
+/** An environment nobody has logged (the sky panel's, or one somebody is dragging); null ends it. */
 export function previewEnvironment(e) { envPreview = e && typeof e === 'object' ? { ...e } : null; applyWorldEnvironment(); }
 export const loggedEnvironment = () => envLogged;
 settings.subscribe('view.brightness', () => applyWorldEnvironment());
@@ -375,9 +375,9 @@ export function clearSky() {
   return renderChain;
 }
 
-/** Local preview (the sky panel): same path, no new epoch. */
+/** A sky nobody has logged (the sky panel's, or one somebody is dragging): same path, no new epoch. */
 export async function previewSky(args) {
-  clock = { args: { ...args }, t0: clock?.t0 ?? serverNow() };
+  clock = { args: { ...args }, t0: args.ts ?? clock?.t0 ?? serverNow() };
   previewing = true;
   await render();
 }

@@ -3,19 +3,20 @@ import { OBJECT_ROOTS } from '../../../shared/protocol/features.js';
 import { isMineMuted, allowUntrusted } from '../mediaprefs.js';
 import { rotOrderFor, setRotOrder } from './viewprefs.js';
 import { entities } from '../world.js';
-import { boxOf, previewMesh, previewLight } from '../realize/models.js';
-import { state } from '../state.js';
-import { net, sendDrag, replica } from '../net.js';
+import { boxOf } from '../realize/models.js';
+import { state, loggedView } from '../state.js';
+import { net, replica } from '../net.js';
 import { serverNow } from '../serverclock.js';
 import { trustedOf } from '../../../shared/drafts.js';
 import { enc } from '../../../shared/protocol/names.js';
-import { THREE } from '../core.js';
 import { inspectSchema, editOps, fieldAt } from '../../../shared/editschema.js';
 import { namedParts } from '../parts.js';
 import { sameRotation } from '../../../shared/euler.js';
 import { localOf } from '../../../shared/hierarchy.js';
 import { lightOf } from '../../../shared/components.js';
 import { WORLD_ID, worldSchema, worldEditOps } from '../../../shared/worldentity.js';
+import { showable } from '../../../shared/live-edit.js';
+import { liveEdit } from './live-edit.js';
 import * as Edits from './writes.js';
 import { effectLookup } from '../realize/emitters.js';
 import { readableEffect } from '../../../shared/particle_effects.js';
@@ -26,23 +27,13 @@ const handlers = new Map();
 let hooks = { casting: null };
 
 export function registerHandler(group, fn) { if (!handlers.has(group)) handlers.set(group, []); handlers.get(group).push(fn); }
-registerHandler('mesh', (id, _obj, k, value, opts) => {
-  if (!opts?.live) return false;
-  const cur = { ...(recordFor(id)?.mesh ?? {}) }; const n = Number(value);
-  if (k === 'shape') cur.shape = String(value); else if (/^size\.[xyz]$/.test(k) && Number.isFinite(n)) { cur.size = [...(Array.isArray(cur.size) ? cur.size : [1, 1, 1])]; cur.size['xyz'.indexOf(k.slice(5))] = n; } else return false;
-  return previewMesh(id, cur);
-});
-registerHandler('light', (id, _obj, k, value, opts) => {
-  if (!opts?.live || !['intensity', 'range', 'color'].includes(k)) return false; const n = Number(value);
-  return Number.isFinite(n) && previewLight(id, { [k]: n });
-});
 const liveExtras = [];
 /** Adds a host's own live view of a thing to the inspector (realize/videos.js: this viewer's playback state). */
 export function registerLive(fn) { liveExtras.push(fn); }
 export function setEditHooks(h) { hooks = { ...hooks, ...h }; }
 
-/** The view record of a placed thing (shared/protocol/view.js viewOf): what the gizmo and the euler hint read. */
-export const foldRecord = (id) => state.st.entities?.[id] ?? null;
+/** The view record of a placed thing as the log has it (shared/protocol/view.js viewOf): what the gizmo and the euler hint read. */
+export const foldRecord = (id) => loggedView().entities?.[id] ?? null;
 /** The fold record's components — exactly what shared/editschema.js reads. Never written here. */
 export const recordFor = (id) => replica.st?.entities?.[enc(String(id))]?.c ?? null;
 const eulerHints = new Map();
@@ -50,7 +41,7 @@ function eulerHint(id, rec) {
   const h = eulerHints.get(id);
   if (!h) return undefined;
   const order = rotOrderFor(id);
-  const q = rec ? localOf(rec, state.st.entities).q : null;
+  const q = rec ? localOf(rec, loggedView().entities).q : null;
   return q && h.order === order && sameRotation(h.q, q, 1e-12) ? h.e : undefined;
 }
 export function liveFor(id) {
@@ -59,7 +50,7 @@ export function liveFor(id) {
   return { casting: lightOf(rec) ? hooks.casting?.(id) : undefined, parts: drawn ? namedParts(obj) : undefined, materials: drawn ? materialsOf(obj) : undefined,
     euler: eulerHint(id, foldRecord(id)),
     rotOrder: rotOrderFor(id),
-    world: state.st.entities ?? {},
+    world: loggedView().entities ?? {},
     objects: (net.requires ?? []).includes(OBJECT_ROOTS),
     box: boxOf(id),
     mutedForMe: isMineMuted(id), untrusted: allowUntrusted(),
@@ -75,91 +66,103 @@ export const mayShape = () => { const r = net.myRights; if (Array.isArray(r?.per
 export const mayGround = () => { const r = net.myRights; return !Edits.rightsKnown(r) ? undefined : Edits.hasBuildRights(r); };
 export const worldLive = () => ({ now: serverNow(), mayShape: mayShape(), mayGround: mayGround(), trusted: trustedHere(), mayTrust: mayTrust() });
 export function schemaFor(id) {
-  if (id === WORLD_ID) return worldSchema(state.st, worldLive());
+  if (id === WORLD_ID) return worldSchema(loggedView(), worldLive());
   const rec = recordFor(id); if (!rec) return { id, groups: [] };
   return inspectSchema(rec, id, liveFor(id));
 }
 
-const POSE_GROUPS = new Set(['pos', 'rot', 'mesh', 'parent']);
-let gesture = null;
-function finish() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
-export function endGesture() { finish(); }
-
+/** A field's value as a person types it: degrees where the panel holds radians. */
+const faceOf = (id, key, value) => (typeof value === 'number' && id !== WORLD_ID && fieldAt(schemaFor(id), key)?.deg ? value * R2D : value);
 /** The authority ops ONE edit would send (shared/editschema.js editOps), computed but not sent — a multi-selection batches
  *  these across ids into one request (one act, one Ctrl+Z: the authority's undo). */
 export function planEdit(id, key, value) {
-  if (id === WORLD_ID) { const r = worldEditOps(state.st, { [key]: value }, worldLive()); return { ops: r.ops, errors: r.errors }; }
+  if (id === WORLD_ID) return worldEditOps(loggedView(), { [key]: value }, worldLive());
   const rec = recordFor(id);
   if (!rec) return { ops: [], errors: [`${id} is not in the fold`] };
   const dot = key.indexOf('.');
   const group = key.slice(0, dot), k = key.slice(dot + 1);
-  const live = liveFor(id);
-  const f = fieldAt(inspectSchema(rec, id, live), key);
-  if (f?.deg && typeof value === 'number') value = value * R2D;
   if (group === 'comp' && k !== '+' && value === '') return { ops: [], errors: [`${k}: empty — use "remove ${k}" to remove it`] };
-  const { ops, errors, euler, asks, rotOrder } = editOps(rec, id, { [key]: value }, live);
+  const { ops, errors, euler, asks, rotOrder } = editOps(rec, id, { [key]: faceOf(id, key, value) }, liveFor(id));
   return { ops, errors, euler, asks, rotOrder };
 }
 /** Keep a rotate-order pick (a planEdit's rotOrder) as this viewer's: nothing is sent. */
 export const keepView = (id, plan) => { if (plan?.rotOrder) setRotOrder(id, plan.rotOrder); };
 const movesPose = (ops) => ops.some((o) => (o.verb === 'batch' ? o.args.requests : [o]).some((x) => x.args?.component === 'transform'));
 
-function dragOut(id, obj, end) {
-  obj.updateWorldMatrix(true, false);
-  const p = obj.getWorldPosition(new THREE.Vector3()), q = obj.getWorldQuaternion(new THREE.Quaternion());
-  sendDrag(id, p.toArray(), new THREE.Euler().setFromQuaternion(q, 'YXZ').y, q.toArray(), { end, scale: obj.scale.toArray() });
+// ---- a value being dragged ----
+let drag = null;   // { ids, edits, base, live }: the channels dragged now, over every thing selected, and their records when it began
+const recordsOf = (ids) => Object.fromEntries(ids.filter((id) => id !== WORLD_ID).map((id) => [id, Edits.compsOf(id)]));
+const plansOf = (id, edits) => { if (id === WORLD_ID) return worldEditOps(loggedView(), edits, worldLive()); const rec = recordFor(id); return rec ? editOps(rec, id, edits, liveFor(id)) : { ops: [] }; };
+/** What requests would leave in the log, as [{id, comp, value}]: the values a drag may show (shared/live-edit.js). */
+function valuesOf(ops) {
+  const out = [];
+  for (const { verb, args } of ops.flatMap((o) => (o.verb === 'batch' ? o.args.requests : [o]))) {
+    const sky = verb === 'sky'; if (!sky && verb !== 'set') continue;
+    const id = sky ? WORLD_ID : args.id, comp = sky ? 'sky' : args.component, c = replica.st?.entities?.[id]?.c;
+    const op = { id, comp, value: sky ? args : args.merge ? Object.fromEntries(Object.entries({ ...c?.[comp], ...args.value }).filter(([, v]) => v !== null)) : args.value };
+    if (showable(c, op)) out.push(op);
+  }
+  return out;
 }
+/** One step of a drag. The channels of a run each say theirs in the same turn, and are shown together after it. */
+function dragTo(ids, key, value) {
+  if (drag && drag.ids.join() !== ids.join()) endGesture();
+  if (!drag) drag = { ids, edits: {}, base: recordsOf(ids), live: liveEdit() };
+  else if (drag.live.overtaken()) drag.base = recordsOf(ids);
+  drag.edits[key] = faceOf(ids[0], key, value);
+  if (drag.due) return;
+  const d = drag; d.due = true;
+  queueMicrotask(() => { d.due = false; if (drag === d) d.live.show(valuesOf(d.ids.flatMap((id) => plansOf(id, d.edits).ops))); });
+}
+/** A drag ends with nothing written: Esc, back where it began, another selection. */
+export function endGesture() { const d = drag; drag = null; d?.live.end(); }
+/** Send what an edit of `keys` planned; the drag it ends, if it ends one, stays shown until the answer. */
+function commit(ids, keys, ops, what) {
+  const own = drag && drag.ids.join() === ids.join() && keys.some((k) => k in drag.edits) ? drag : null;
+  if (own) { drag = null; if (ops.length) own.live.show(valuesOf(ops)); }
+  const reply = ops.length ? Edits.sendOps(ops, { what, ...(ids[0] === WORLD_ID ? { expect: false } : { base: own?.base }) }) : null;
+  own?.live.end(reply);
+  return reply;
+}
+
+/** One field of a thing, of several (`id` an array: the same value on each) or of the world. opts.live: it is being dragged, so it is
+ *  shown and not written; with opts.end the drag is over and nothing is. */
 export function commitEdit(id, key, value, opts = {}) {
-  if (id === WORLD_ID) {
-    if (opts.live) return { ok: true, live: true };
-    const { ops, errors } = planEdit(id, key, value);
-    if (ops.length) Edits.sendOps(ops, { what: `${key} of the world`, expect: false });
-    return { ok: !errors.length, errors, ops };
+  if (opts.live) { if (opts.end) endGesture(); else dragTo([id].flat(), key, value); return { ok: true, live: true }; }
+  if (Array.isArray(id)) return commitEach(new Map(id.map((x) => [x, value])), key);
+  if (id !== WORLD_ID) {
+    if (!recordFor(id)) return { ok: false, errors: [`${id} is not in the fold`] };
+    const dot = key.indexOf('.'), group = key.slice(0, dot), k = key.slice(dot + 1);
+    for (const h of handlers.get(group) ?? []) {
+      try { if (h(id, entities.get(id), k, value)) return { ok: true, handled: true }; } catch (e) { console.warn(`[inspect] ${group} handler`, e); }
+    }
   }
-  const rec = recordFor(id);
-  const obj = entities.get(id);
-  if (!rec) return { ok: false, errors: [`${id} is not in the fold`] };
-  const dot = key.indexOf('.');
-  const group = key.slice(0, dot), k = key.slice(dot + 1);
-  const live = !!opts.live, end = live && !!opts.end;
-  if (gesture?.id === id && gesture.gen && !Edits.holds(gesture.gen, id)) finish();
-  if (live && !end && (!gesture || gesture.id !== id)) { finish(); gesture = { id, keys: new Set(), comps: Edits.compsOf(id), gen: 0 }; }
-  if (live && !end) gesture.keys.add(key);
-  if (live && !end && !gesture.gen && POSE_GROUPS.has(group)) gesture.gen = Edits.hold([id], [group === 'mesh' ? 'mesh' : 'transform']);
-  const own = gesture?.id === id && (end || gesture.keys.has(key));
-  for (const h of handlers.get(group) ?? []) {
-    try { if (h(id, obj, k, value, opts)) { if ((!live || end) && own) finish(); return { ok: true, handled: true }; } } catch (e) { console.warn(`[inspect] ${group} handler`, e); }
-  }
-  if (group === 'pos' && obj) dragOut(id, obj, !live || end);
-  if (end) { if (own) finish(); return { ok: true, live: true }; }
-  if (live) return { ok: true, live: true };
-  const baseComps = own ? gesture.comps : null;
   const { ops, errors, euler, asks, rotOrder } = planEdit(id, key, value);
   keepView(id, { rotOrder });
-  const reply = ops.length ? Edits.sendOps(ops, { what: `${key} of ${id}`, base: baseComps ? { [id]: baseComps } : null }) : null;
-  if (own) finish();
+  const reply = commit([id], [key], ops, `${key} of ${id === WORLD_ID ? 'the world' : id}`);
   if (euler) eulerHints.set(id, euler); else if (movesPose(ops)) eulerHints.delete(id);
   return { ok: !errors.length, errors, ops, reply, ...(euler ? { euler } : {}), ...(asks?.length ? { asks } : {}) };
+}
+/** One field of several things, each its own value (id → value), as one request. */
+export function commitEach(values, key) {
+  const ops = [], errors = [];
+  for (const [id, v] of values) { const plan = planEdit(id, key, v); keepView(id, plan); errors.push(...plan.errors); ops.push(...plan.ops); }
+  commit([...values.keys()], [key], ops, `${key} on ${values.size} things`);
+  return { ok: !errors.length, errors, ops };
 }
 
 /** Several channels in ONE request (one undo step): {'pos.x': 0, 'pos.y': 0, …}, FACE values (degrees for rotate).
  *  `id` may be an array (a multi-select: each thing from its own record) or WORLD_ID (worldEditOps over every field at
  *  once). The transform's reset keys and a scrubbed run of channels use it. */
 export function commitMany(id, edits, what) {
-  if (id === WORLD_ID) {
-    const { ops, errors } = worldEditOps(state.st, edits, worldLive());
-    if (ops.length) Edits.sendOps(ops, { what: `${what} of the world`, expect: false });
-    return { ok: !errors.length, errors, ops };
-  }
-  const ids = Array.isArray(id) ? id : [id];
-  const ops = [], errors = [];
+  const ids = [id].flat(), ops = [], errors = [];
   for (const one of ids) {
-    const rec = recordFor(one); if (!rec) { errors.push(`${one} is not in the fold`); continue; }
-    const r = editOps(rec, one, edits, liveFor(one));
-    keepView(one, { rotOrder: r.rotOrder });
+    if (one !== WORLD_ID && !recordFor(one)) { errors.push(`${one} is not in the fold`); continue; }
+    const r = plansOf(one, edits);
+    keepView(one, r);
     ops.push(...r.ops); errors.push(...r.errors);
     if (r.euler) eulerHints.set(one, r.euler); else if (movesPose(r.ops)) eulerHints.delete(one);
   }
-  if (ops.length) Edits.sendOps(ops, { what: `${what} of ${ids.length > 1 ? `${ids.length} things` : ids[0]}` });
+  commit(ids, Object.keys(edits), ops, `${what} of ${id === WORLD_ID ? 'the world' : ids.length > 1 ? `${ids.length} things` : ids[0]}`);
   return { ok: !errors.length, errors, ops };
 }

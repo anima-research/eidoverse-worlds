@@ -23,5 +23,12 @@ export const KEYHINTS = {
 export function engage(id, note = null) { const h = KEYHINTS[id]?.during; if (h) bus.emit('keyhint', note ? html`${note} · ${markup(h)}` : markup(h)); }
 /** Give the status line back. */
 export function release() { bus.emit('keyhint', null); }
+/** Esc while a value is being dragged: `undo` runs, once, and the key does nothing else. Returns the way to stop listening. */
+export function onEscape(undo) {
+  const heard = (e) => { if (e.key !== 'Escape') return; e.stopImmediatePropagation(); e.preventDefault(); stop(); undo(); };
+  const stop = () => document.removeEventListener('keydown', heard, true);
+  document.addEventListener('keydown', heard, true);
+  return stop;
+}
 /** A tooltip with the gesture's keys appended. */
 export const withKeys = (title, id) => { const b = KEYHINTS[id]?.before; return !b ? title ?? '' : title ? `${title}\n${b}` : b; };
