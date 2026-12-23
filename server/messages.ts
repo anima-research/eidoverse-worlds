@@ -21,6 +21,9 @@ import { isOwner } from "../shared/protocol/roles.js";
 import { sha256 } from "../shared/protocol/hash.js";
 import { inspects } from "../shared/protocol/perceive.js";
 import { SHADER_KB } from "../shared/shaderbudget.js";
+import { SAMPLE_BYTES, showable } from "../shared/live-edit.js";
+import { isObj } from "../shared/protocol/is.js";
+import { lacks } from "../shared/protocol/authority/gate.js";
 
 const ACTOR_ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
 const liveBodyDefault = (live: any) => live.state?.()?.entities?.["@world"]?.c?.["body-default"] ?? {};
@@ -304,7 +307,16 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "drag": ({ c, ws, now, expel }, msg) => {
     if (!c.world || c.spectator) return;
     // a live drag changes the world: build, and inspect (you can't change what you can't read: perceive.js inspects)
-    { const r = c.world.log!.rightsOf(actorIdOf(c)); if (!r.can.build || !inspects(r)) return; }
+    const actor = actorIdOf(c); { const r = c.world.log!.rightsOf(actor); if (!r.can.build || !inspects(r)) return; }
+    // values dragged in the inspector: each one the asker may write, and only what a drag can change (shared/live-edit.js).
+    // One that isn't takes the whole sample with it, as the release's request will be refused whole
+    if (Array.isArray(msg.ops)) {
+      const live = c.world.log!.live, st = live.state();
+      const ok = msg.ops.length > 0 && JSON.stringify(msg.ops).length <= SAMPLE_BYTES
+        && msg.ops.every((o: any) => isObj(o) && showable(st.entities[o.id]?.c, o) && !lacks(live, st, actor, { ...o, op: "set" }));
+      if (ok || msg.end === true) c.world.broadcast({ type: "drag", ops: ok ? msg.ops.map(({ id, comp, value }: any) => ({ id, comp, value })) : [], ...(msg.end === true ? { end: true } : {}), by: c.id }, c);
+      return;
+    }
     const q = qNorm(msg.q);
     // `end: true` is the last sample of a drag: receivers drop the claim it carried (docs/reference/WIRE.md: a live drag is a claim)
     const scale = Array.isArray(msg.scale) && msg.scale.length === 3 && msg.scale.every((n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) >= 1e-4 && Math.abs(n) <= 1000) ? msg.scale : null;

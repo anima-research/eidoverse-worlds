@@ -182,6 +182,7 @@ export const entityMeta = new Map();
 export const comps = new Map();
 const recordOfView = (e) => (e ? { transform: {}, ...recordComponents(e) } : null);   // the view's record is flat (view.js): its model, parent and components as the fold spells them
 export const bagOf = (id) => comps.get(id) ?? recordOfView(state.st.entities?.[id]);
+export const drawnBagOf = bagOf;
 export function* bags() { const seen = new Set(); for (const [id, c] of comps) { seen.add(id); yield [id, c]; } for (const id of Object.keys(state.st.entities ?? {})) if (!seen.has(id) && id !== '@world') yield [id, bagOf(id)]; }
 export const metaOf = (id) => entityMeta.get(id) ?? (state.st.entities?.[id] ? { ...(state.st.entities[id].model ? { model: state.st.entities[id].model } : {}) } : null);
 /** the fold's edge index (world.js childrenOf/parentIdOf/ancestorsOf): this cone has no replica, so the view's records answer */

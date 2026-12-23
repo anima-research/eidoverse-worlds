@@ -84,6 +84,8 @@ const take = (pairs) => { const g = ++gens; for (const [id, k] of pairs) newest.
 export const hold = (ids, comps = ['transform']) => take(ids.flatMap((id) => comps.map((k) => [id, k])));
 /** Put back where the log has it the properties of each of `ids` that generation `g` is still the newest edit of (0 holds nothing). */
 export function putBack(g, ids) { for (const id of ids) { const ks = g ? POSE.filter((k) => newest.get(slot(id, k)) === g) : []; if (ks.length) revertPose(id, ks); } }
+/** The generation that holds where `id` stands: the newest edit or drag of it (0: none yet). */
+export const poseHeldBy = (id) => newest.get(slot(id, 'transform')) ?? 0;
 /** Is generation `g` still the newest edit of some property of `id`'s pose? */
 export const holds = (g, id) => !!g && POSE.some((k) => newest.get(slot(id, k)) === g);
 const posedBy = (req) => writesOf(req).filter(([, k]) => POSE.includes(k));

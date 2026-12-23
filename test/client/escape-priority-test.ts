@@ -52,7 +52,7 @@ const overrides: Record<string, Record<string, unknown>> = {
   'player/climb.js': { climbing: () => false, startClimb: () => ladder, cancelClimb() {} },
   'colliders.js': { resolveColliders: (p: any) => p, lastBlockedTop: () => null, findSeat: () => null, raySegment: () => null },
   'world.js': {
-    entities, avatarMounts, bags: () => things, bagOf: (id: string) => things.get(id) ?? null,
+    entities, avatarMounts, bags: () => things, bagOf: (id: string) => things.get(id) ?? null, drawnBagOf: (id: string) => things.get(id) ?? null,
     comps: new Map(), entityMeta: new Map(), editHolds: new Set(), objectOfId: (id: string) => id,
     mountTransform: (_id: string, out: any) => (seated ? (out.set(0, 0.5, 0), { yaw: 0, pose: 'sit' }) : null),
     seatSocket: () => ({ host: null, station: { action: 'sit', leaveBy: seatLeaveBy, input: { move: seatMove } } }),

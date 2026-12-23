@@ -3,6 +3,7 @@ import { socketsUnder, resolveSeat } from '../../shared/sockbody.js';
 import { THREE, scene, camera, renderer, showPlainGround } from './core.js';
 import { report, bus, CONFIG } from './base.js';
 import { net, replica } from './net.js';
+import { drawnRecord } from './state.js';
 import { enc, dec } from '../../shared/protocol/names.js';
 import { loadEidoModule, noiseTexture, loadTrack, loadDone, libLabels, modelName } from './assets.js';
 import { prepareObject } from './render/materials.js';
@@ -15,7 +16,8 @@ import { materialLayerSpecs } from '../../shared/terrainlayers.js';
 setGridFetcher(async (ref) => { const r = await fetch(`/library/${ref}`); if (!r.ok) throw new Error(`${r.status}`); return r.json(); });
 import { applyWater } from './water.js';
 import { buildFloraField, warmField, loadFloraModule } from './vegetation/flora.js';
-import { applySky, clearSky, whenSkyWarm, applyEnvironment } from './sky/sky.js';
+import { applySky, clearSky, previewSky, whenSkyWarm, applyEnvironment, previewEnvironment } from './sky/sky.js';
+import { serverNow } from './serverclock.js';
 import { whenBooted, bootDone } from './boot.js';
 import { warm, P_GATE } from './render/warmqueue.js';
 import { occupyCorrectionFor } from './player/occupants.js';
@@ -29,10 +31,12 @@ export const entities = new Map();
  *  spells them (shared/protocol/names.js). The one record for every reader, so nothing is held beside the fold to
  *  drift. Frozen in dev. Never keep it across an ingest: a write replaces the record. */
 export const bagOf = (id) => replica.st?.entities?.[enc(String(id))]?.c ?? null;
-/** Every placed thing's [id, record], ids as the page spells them (the world entity excluded). */
+/** The record as it is drawn: with what somebody is dragging now (state.js preview). Never what an edit is planned from. */
+export const drawnBagOf = (id) => drawnRecord(String(id), bagOf(id));
+/** Every placed thing's [id, record as it is drawn], ids as the page spells them (the world entity excluded). */
 export function* bags() {
   const es = replica.st?.entities; if (!es) return;
-  for (const k in es) if (k !== '@world') yield [dec(k) ?? k, es[k].c];
+  for (const k in es) if (k !== '@world') { const id = dec(k) ?? k; yield [id, drawnRecord(id, es[k].c)]; }
 }
 /** A thing's model, for the panels: {model?}, read from the fold. */
 export const metaOf = (id) => { const c = bagOf(id); return c ? { ...(typeof c.model === 'string' ? { model: c.model } : {}) } : null; };
@@ -301,6 +305,12 @@ export function applyGrassState(args) {
  *  numbers on the renderer, the fog and the lights, and builds nothing. */
 export function applyEnvironmentState(e) {
   try { applyEnvironment(e); } catch (err) { report('environment', err); }
+}
+
+/** The world's sky or environment while somebody drags a value of it (state.js preview); the log's own is applied when they let go. */
+export function previewLook(key, value) {
+  if (key === 'environment') previewEnvironment(value);
+  else previewSky({ ...value, ts: serverNow() }).catch((e) => report('sky preview', e));
 }
 
 /** Which default ground a world with no terrain stands on: the plain one it was made on, or the tiled one (core.js). */

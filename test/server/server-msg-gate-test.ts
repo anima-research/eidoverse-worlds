@@ -59,6 +59,35 @@ try {
     check("a basic-role participant's drag is not relayed (the door's role, by identity), nor a builder's who may not inspect", out.length === n, JSON.stringify(out.slice(n)));
   }
 
+  // ---- 2b. values being dragged ----
+  {
+    const out: any[] = [];
+    const script = { src: `sha256:${"a".repeat(64)}`, scope: { ids: "self", comps: ["light"] }, on: ["timer"], every: 9000 };
+    const lamp = { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, light: { kind: "point", color: 0xffffff, intensity: 5, range: 6, daytime: "dim" }, text: { text: "Hello", size: 1 }, particles: { effect: "fire", scale: 1 }, "script:tick": script };
+    const st: any = { entities: { "@world": { born: 0, c: { "roles:u-owner": { role: "owner" }, "roles:u-builder": { role: "builder" }, environment: { fogDensity: 0.01, tonemapMode: "agx" } } }, lamp: { born: 1, c: lamp } } };
+    const world: any = { name: "w", log: { live: { state: () => st, entries: [] }, rightsOf: () => ({ can: { build: true, inspect: true } }) }, broadcast: (m: any) => out.push(m) };
+    const send = (who: string, ops: any[], end = false) => { const n = out.length; MESSAGES["drag"]({ c: { id: "b", actorId: who, world, spectator: false }, ws: { send() {} }, now: Date.now(), expel() {} } as any, { type: "drag", ops, ...(end ? { end: true } : {}) }); return out.slice(n); };
+    const env = { id: "@world", comp: "environment", value: { fogDensity: 0.03, tonemapMode: "agx" } };
+    for (const [what, who, op, relayed] of [
+      ["a light's brightness and colour", "u-builder", { id: "lamp", comp: "light", value: { ...lamp.light, intensity: 9, color: 0xff0000 } }, true],
+      ["where it stands", "u-builder", { id: "lamp", comp: "transform", value: { ...lamp.transform, pos: [1, 0, 0] } }, true],
+      ["the world's environment, by its owner", "u-owner", env, true],
+      ["the world's environment, by a builder without editWorld", "u-builder", env, false],
+      ["other words on a sign: shown to all, and in no log", "u-builder", { id: "lamp", comp: "text", value: { text: "Rude", size: 1 } }, false],
+      ["a component of words it hasn't got", "u-builder", { id: "lamp", comp: "label", value: "Rude" }, false],
+      ["another kind of light", "u-builder", { id: "lamp", comp: "light", value: { ...lamp.light, kind: "spot" } }, false],
+      ["a brightness the registry has no room for", "u-builder", { id: "lamp", comp: "light", value: { ...lamp.light, intensity: -4 } }, false],
+      ["a size of nothing", "u-builder", { id: "lamp", comp: "transform", value: { ...lamp.transform, scale: [0, 1, 1] } }, false],
+      ["a fire's size, whose shader every step would make again", "u-builder", { id: "lamp", comp: "particles", value: { effect: "fire", scale: 2 } }, false],
+      ["how often its script runs", "u-builder", { id: "lamp", comp: "script:tick", value: { ...script, every: 5000 } }, false],
+      ["a role", "u-owner", { id: "@world", comp: "roles:u-builder", value: { role: "builder", until: 1 } }, false],
+      ["a thing that isn't here", "u-builder", { id: "ghost", comp: "light", value: { intensity: 1 } }, false],
+    ] as const) { const got = send(who, [op]); check(`a dragged value, ${what}: ${relayed ? "" : "not "}relayed`, relayed ? got.length === 1 && got[0].by === "b" && JSON.stringify(got[0].ops) === JSON.stringify([op]) : got.length === 0, JSON.stringify(got)); }
+    const bad = send("u-builder", [env], true);
+    check("the last sample of a drag that may not be shown still says it is over, and shows nothing", bad.length === 1 && bad[0].end === true && bad[0].ops.length === 0, JSON.stringify(bad));
+    check("a sample too large to say often is not relayed", send("u-builder", Array.from({ length: 200 }, () => ({ id: "lamp", comp: "transform", value: lamp.transform }))).length === 0);
+  }
+
   // ---- 3. sfu-verb-gate (server/server.ts spectator/surface gate) ----
   {
     const src = readFileSync(new URL("../../server/server.ts", import.meta.url), "utf8");

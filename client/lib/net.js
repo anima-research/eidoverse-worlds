@@ -19,6 +19,7 @@ import { actorName } from '../../shared/protocol/names.js';
 import { refusalFix } from '../../shared/protocol/consent.js';
 import { bodyAvoidRadius } from '../../shared/spawn.js';
 import { stepSpeechNotice } from '../../shared/speech.js';
+import { SAMPLE_BYTES } from '../../shared/live-edit.js';
 import { CHORD } from './ui/commandbar.js';
 export const replica = makeReplica({ freeze: CONFIG.dev });
 /** Is this client in a world (it has adopted the authority's cut)? */
@@ -220,6 +221,13 @@ export function sendDrag(id, pos, yaw, q = null, { end = false, scale = null } =
   if (net.joined && net.ws?.readyState === 1) {
     net.ws.send(JSON.stringify({ type: 'drag', id, pos, yaw, ...(q ? { q } : {}), ...(scale ? { scale } : {}), ...(end ? { end: true } : {}) }));
   }
+}
+
+/** The values this page is dragging, [{id, comp, value}] ([]: none any more), for everyone to see before they are written. */
+export function sendDragged(ops, end = false) {
+  if (!net.joined || net.ws?.readyState !== 1) return;
+  if (JSON.stringify(ops).length > SAMPLE_BYTES) ops = [];
+  if (ops.length || end) net.ws.send(JSON.stringify({ type: 'drag', ops, ...(end ? { end: true } : {}) }));
 }
 
 /** A hull's pose from its helm (presence; the authority checks it and relays it: server/messages.ts drive). */

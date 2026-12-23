@@ -8,7 +8,6 @@ import { makeLightGizmo } from '../render/lightgizmo.js';
 import { discardObject, discardNow } from '../render/discard.js';
 import { entities, metaOf, bagOf, onEditHold, objectOfId, objectNameOf } from '../world.js';
 import { clickPick } from '../../../shared/protocol/objects.js';
-import { reindexCollider } from '../colliders.js';
 import { heightAt } from '../terrain.js';
 import { net } from '../net.js';
 import { scaleOf } from '../../../shared/scale3.js';
@@ -24,7 +23,7 @@ import * as Sel from './selection.js';
 import * as MM from './multi-move.js';
 import { claimEscape } from '../ui/windows.js';
 import { currentTool as structureTool, setTool as setStructureTool } from './structure_ui.js';
-import { state } from '../state.js';
+import { state, loggedView } from '../state.js';
 import * as Edits from './writes.js';
 import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { refreshSocketGizmos, resetSockets, armSocketPlacement, socketArmed, socketSelected,
@@ -556,28 +555,6 @@ const _one = new THREE.Vector3(1, 1, 1);
 
 globalThis.__buildDrag = () => (dragging ? { id: dragging.id, armed: dragging.armed, tool, mode: dragging.mode, multi: (dragging.g?.items.length ?? 0) > 1, gen: dragging.gen ?? 0, follow: dragging.follow, skipped: dragging.skipped } : null);
 
-const CLAIM_MS = MM.CLAIM_MS;
-const claims = new Map();
-const claimBox = () => { const b = new THREE.Box3Helper(new THREE.Box3(), 0xe0a33a); b.userData.noCamCollide = true; scene.add(b); return b; };
-function endClaim(id) { const c = claims.get(id); if (!c) return; claims.delete(id); c.box.removeFromParent(); bus.emit('claims', claimsNow()); }
-/** Probe/Hierarchy surface: who is editing what right now, by id. */
-export const claimsNow = () => Object.fromEntries([...claims].map(([id, c]) => [id, c.by]));
-setInterval(() => { const now = performance.now(); for (const [id, c] of claims) if (now - c.at > CLAIM_MS) endClaim(id); }, 250);
-bus.on('drag', ({ id, pos, yaw, q, scale, by, end }) => {
-  const obj = entities.get(id);
-  if (!obj) return;
-  if (Array.isArray(pos) && pos.length === 3) obj.position.set(...pos);
-  if (Array.isArray(scale) && scale.length === 3) obj.scale.set(...scale);
-  if (Array.isArray(q) && q.length === 4) obj.quaternion.set(q[0], q[1], q[2], q[3]);
-  else if (yaw != null) obj.rotation.y = yaw;
-  reindexCollider(id);
-  obj.updateWorldMatrix(true, true);
-  if (end) { endClaim(id); return; }
-  if (typeof by === 'string' && by) { let c = claims.get(id); if (!c) { c = { by, at: 0, box: claimBox() }; claims.set(id, c); c.at = performance.now(); bus.emit('claims', claimsNow()); } c.at = performance.now(); c.by = by; c.box.box.setFromObject(obj); }
-});
-bus.on('snapshot-adopted', () => { for (const id of [...claims.keys()]) endClaim(id); });
-
-
 function commitSpawn() {
   const p = ghost.obj.position;
   const id = '$new';
@@ -604,8 +581,8 @@ function selectWhenHere(id, ms = 3000) {
 function isLocked(id) { return !!bagOf(id)?.lock; }
 function commitPlace(d) {
   MM.pose(d.g, d.last);
-  const tf = (x, ob) => OP.setTransform(state.st.entities?.[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
-  const out = MM.ops(d.g, (x, ob) => (state.st.entities?.[x] ? { ops: [tf(x, ob)] } : null));
+  const recs = loggedView().entities ?? {}, tf = (x, ob) => OP.setTransform(recs[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
+  const out = MM.ops(d.g, (x, ob) => (recs[x] ? { ops: [tf(x, ob)] } : null));
   if (out.errors.length) { flashHint(out.errors.join(' · '), 5000); return false; }
   const n = d.g.items.length;
   Edits.sendOps(out.ops, { what: n > 1 ? `move ${n} things` : `move ${d.id}`, base: out.base });

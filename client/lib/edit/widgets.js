@@ -1,6 +1,6 @@
 import { svg as strokeSvg, rsvg, has as hasIcon, fsvg, hasFill, hasLine, stroke as strokeIcon } from '../ui/icons.js';
 import { EDIT as T, EDIT_VR as V, pictoRuns, hasPicto } from './theme.js';
-import { KEYHINTS, withKeys } from './keyhints.js';
+import { KEYHINTS, onEscape, withKeys } from './keyhints.js';
 import { makeColorWheel } from './colorwheel.js';
 
 export const R2D = 180 / Math.PI;
@@ -262,9 +262,15 @@ export const WIDGETS = {
       const num = stepper(+(f.value ?? lo), numOf(f, f.value ?? lo), (v, o) => { sl.value = v; paint(); edit(f.k, v, null, o); });
       paint();
       const face = () => { paint(); num.update(numOf(f, +sl.value)); };
-      sl.oninput = () => { face(); edit(f.k, +sl.value, null, { live: true }); };
-      sl.onchange = () => { face(); edit(f.k, +sl.value); };
-      row.update = (nf) => { setLabel(nf); sl.disabled = num.num.disabled = !!nf.disabled; if (document.activeElement === sl) return; if (!num.scrubbing()) { sl.value = nf.value ?? lo; paint(); } num.update(numOf(nf, nf.value ?? lo)); };
+      // a bar let go after Esc still says input and change, by the pointer: until it lifts, they put it back where it was
+      let from = +sl.value, gone = false, unlisten = null;
+      const over = () => { unlisten?.(); unlisten = null; };
+      const cancel = () => { over(); gone = true; sl.value = from; face(); edit(f.k, from, null, { live: true, end: true }); };
+      sl.onpointerdown = () => { gone = false; from = +sl.value; };
+      sl.onpointerup = () => setTimeout(() => { if (unlisten) cancel(); }, 0);   // back where it began: the browser says no change
+      sl.oninput = () => { if (gone) { sl.value = from; return; } unlisten ??= onEscape(cancel); face(); edit(f.k, +sl.value, null, { live: true }); };
+      sl.onchange = () => { over(); if (gone) return; face(); edit(f.k, +sl.value); };
+      row.update = (nf) => { setLabel(nf); sl.disabled = num.num.disabled = !!nf.disabled; if (unlisten) return; if (!num.scrubbing()) { sl.value = nf.value ?? lo; paint(); } num.update(numOf(nf, nf.value ?? lo)); };
       row.append(sl, num);
     },
     legacy(f, P) { const { g, regions, C, font, pad, vx, width, rowH, y, roundRect } = P;
@@ -364,7 +370,7 @@ export const WIDGETS = {
       const sw = el('div', 'sp-color sp-color-sw');
       sw.setAttribute('role', 'button'); sw.tabIndex = 0;
       const pick = el('div', 'sp-picker'), recentRow = el('div', 'sp-pick-row sp-pick-recent'), nums = el('div', 'sp-pick-nums');
-      const wheel = makeColorWheel(el, (c, done) => { if (dis) return; if (done) commit(c); else { cur = c; show(); edit(f.k, c, null, { live: true }); } });
+      const wheel = makeColorWheel(el, (c, done) => { if (dis) return; if (done) commit(c); else { cur = c; show(); edit(f.k, c, null, { live: true, end: done === null }); } }, onEscape);
       const hexIn = el('input', 'sp-pick-hex'); hexIn.type = 'text'; hexIn.spellcheck = false; hexIn.maxLength = 7; hexIn.setAttribute('aria-label', 'hex');
       const SHIFT = [16, 8, 0], byte = (i) => cur >> SHIFT[i] & 255, one = (i, v) => ({ value: v, min: 0, max: 255, step: 1, dp: 0, compact: true });
       const rgb = ['R', 'G', 'B'].map((name, i) => { const st = stepper(byte(i), one(i, byte(i)), (v, o) => {
