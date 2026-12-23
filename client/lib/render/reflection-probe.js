@@ -59,7 +59,7 @@ class RoomEnvironmentNode extends THREE.TempNode {
     const dir = builder.context.getUV(this, builder), level = builder.context.getTextureLevel(this);
     // three asks twice: for the reflection, and at full blur along the normal for the diffuse light. The second also feeds a
     // metal's inner bounces, so a metal (which has no diffuse) takes the room there too; everything else keeps the sky's
-    const diffuse = level.isConstNode === true;
+    const diffuse = level !== TSL.roughness && level !== TSL.clearcoatRoughness;   // the diffuse one asks at a constant, which arrives wrapped
     return Fn(() => {
       const d = dir.toVar(), room = vec3(0).toVar(), left = float(1).toVar();
       Loop({ start: int(0), end: count, type: 'int', name: 'probe' }, ({ probe: i }) => {
