@@ -79,3 +79,11 @@ export function layoutLines(text, width, measure) {
   }
   return out;
 }
+
+const UNSEEN = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u200b\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu, PILED = /(\p{M}{6})\p{M}+/gu;
+/** A file's own text made fit to tell: its line breaks kept, every other control, direction override, zero-width and tag character taken out,
+ *  ligatures spelled, and of a pile of marks on one letter the first PILED (a word of Hindi or Burmese stacks up to four). */
+export function plainText(s) {
+  const t = String(s ?? '').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\t\v\f\u00a0]/g, ' ').replace(UNSEEN, '').replace(/[\ufb00-\ufb06]/g, (c) => c.normalize('NFKC'));
+  return t.replace(PILED, '$1');
+}

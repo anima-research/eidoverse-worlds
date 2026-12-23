@@ -383,14 +383,15 @@ function lookSpawnPoint() {
   return new THREE.Vector3(x, heightAt(x, z), z);
 }
 
-/** Place one entity with `components` where the camera is looking via the same `create` verb agents use, then select it. */
-export async function createAtLook(components, { what = 'create', yOffset = 0 } = {}) {
+/** Place one entity with `components` where the camera is looking via the same `create` verb agents use, then select it. `at`: a point taken
+ *  earlier. `faceMe`: it turns its front (+z) to the camera. */
+export async function createAtLook(components, { what = 'create', yOffset = 0, at = null, faceMe = false } = {}) {
   setBuildMode(true, { quiet: true });
   cancelGhost();
-  const p = lookSpawnPoint();
+  const p = at ?? lookSpawnPoint(), yaw = faceMe ? Math.atan2(camera.position.x - p.x, camera.position.z - p.z) : 0;
   const pos = [+p.x.toFixed(3), +(p.y + yOffset).toFixed(3), +p.z.toFixed(3)];
   const id = '$new';
-  const r = await Edits.sendOps([OP.create(id, { transform: { pos }, components })], { what, expect: false });
+  const r = await Edits.sendOps([OP.create(id, { transform: { pos, ...(yaw ? { q: [0, +Math.sin(yaw / 2).toFixed(5), 0, +Math.cos(yaw / 2).toFixed(5)] } : {}) }, components })], { what, expect: false });
   if (r?.ok) {
     const pick = r.ids?.[id] ?? r.id;
     if (pick) selectWhenHere(pick);
@@ -408,6 +409,14 @@ export async function createSoundAtLook() {
   const src = await pickSound();
   if (!src) return null;
   return createAtLook({ sound: { src }, label: 'sound' }, { what: 'create sound', yOffset: 1 });
+}
+/** A PDF (`file`, else one picked now) as a book where the camera looks, to be read from there. */
+export async function createBookAtLook(file = null) {
+  if (!Edits.hasBuildRights()) { Edits.warnNoBuildRights(); return null; }
+  const at = lookSpawnPoint();   // a long upload: the camera has moved on by then
+  const { pickBook, takeBook } = await import('../realize/book-upload.js');
+  const got = file ? await takeBook(file) : await pickBook();
+  return got && createAtLook(got, { what: 'create book', at, faceMe: true });
 }
 export async function placeBlueprintAtLook(hash, label = 'blueprint') {
   setBuildMode(true, { quiet: true });

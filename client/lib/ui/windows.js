@@ -207,9 +207,9 @@ function fitsDefaults() {
 
 /**
  * @param id       stable key for the saved layout
- * @param opts     { title, x, y, w, h, minW, minH, resizable, closable, hidden, onResize, className }
+ * @param opts     { title, x, y, w, h, minW, minH, resizable, closable, hidden, onResize, className, stays }
  *                 x/y accept negatives to anchor from the right/bottom edge, and 'center'. DEFAULT_LAYOUT[id]
- *                 overrides what it names.
+ *                 overrides what it names. `stays`: a person's own act opened it, so a small viewport doesn't put it away.
  */
 export function makeFrame(id, opts = {}) {
   let docked = null;
@@ -218,7 +218,7 @@ export function makeFrame(id, opts = {}) {
   const {
     title = id, w = 300, h = 220, minW = 170, minH = 90,
     resizable = true, closable = true,
-    hidden = false, onResize = null, className = '',
+    hidden = false, onResize = null, className = '', stays = false,
   } = opts;
 
   const root = document.createElement('div');
@@ -273,7 +273,7 @@ export function makeFrame(id, opts = {}) {
   const showHooks = [];
   const api = {
     id, el: root, body, head,
-    _state: state, _paint: () => paint(), _markMoved: markMoved, _project: () => project(),
+    _state: state, _stays: stays, _paint: () => paint(), _markMoved: markMoved, _project: () => project(),
     _setVrSize: (s) => { vrSize = s && Number.isFinite(s.w) && Number.isFinite(s.h) ? { w: s.w, h: s.h } : null; root.style.width = `${vrSize?.w ?? state.w}px`; body.style.height = `${vrSize?.h ?? state.h}px`; },
     get _vrSize() { return vrSize && { ...vrSize }; },
     _fit: () => { rest.w = state.w; rest.h = state.h; fit(); },
@@ -590,7 +590,7 @@ addEventListener('resize', () => {
   const fits = fitsDefaults();
   if (fits !== _lastFits) {
     for (const [id, f] of frames) {
-      if (id === 'chat' || !f._state || f._placed) continue;
+      if (id === 'chat' || !f._state || f._placed || f._stays) continue;
       if (!fits && !f._state.hidden) {
         f._state.hidden = true; f._state.autoHidden = true;
         f.el.style.display = 'none'; f._paint?.(); f._save?.();

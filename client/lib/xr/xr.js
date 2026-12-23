@@ -18,6 +18,7 @@ import { myState, camYaw, setCamYaw, setXrProbe } from '../player/controller.js'
 import { xrIntent, setXrSession } from '../player/input.js';
 import { ringActionEntries } from '../ui/actionbar.js';
 import { entities, bagOf, socketsOn, objectOfId } from '../world.js';
+import { askedAt } from '../player/spots.js';
 import { xrHand as grabHand, bindPresenting as bindGrabPresenting } from '../thingphysics.js';
 import { flashHint, toast } from '../ui/ui.js';
 import { vrMicPreflight } from './vrmic.js';
@@ -237,7 +238,7 @@ function rayHitEntity(handRay, far = 24) {
   while (n && !n.userData.entityId) n = n.parent;
   const normal = hit?.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null;
   const id = n ? objectOfId(n.userData.entityId) : null;   // a part's object (shared/protocol/objects.js)
-  return n ? { id, dist: hit.distance, point: hit.point, normal, interactable: interactable(bagOf(id), socketsOn(id).length) } : null;
+  return n ? { id, dist: hit.distance, point: hit.point, object: hit.object, from: _rc.ray.origin.clone(), normal, interactable: interactable(bagOf(id), socketsOn(id).length) } : null;
 }
 
 
@@ -910,7 +911,8 @@ export function updateXR(dtSec = 1 / 72) {
         if (cardDist != null) haptic(side, 0.3, 18);
         if (panelDist == null && cardDist == null && !panelAt?.handle) {
           const hit = rayHitEntity(ray);
-          if (hit) { bus.emit('xr:select', hit.id); flashHint(`→ ${hit.id}`); }
+          const spot = hit ? askedAt(bagOf(hit.id), hit.id, hit) : null;
+          if (spot) bus.emit('xr:use', { id: hit.id, action: spot }); else if (hit) { bus.emit('xr:select', hit.id); flashHint(`→ ${hit.id}`); }
         }
       }
       if (panelPress[side]) {

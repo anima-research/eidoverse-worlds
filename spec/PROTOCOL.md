@@ -287,7 +287,8 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `params`, `reactions`, `lock`, `hidden`, `disabled`, `clickthrough`,
   `collider {shape, enabled?, blocks?, layer?, mask?}` (mesh, box or sphere; absent, its size decides), `places` (named places to walk to, in the
   thing's own frame; on `@world`, world coordinates),
-  `openable`, `physics`, `grabbable`, `particles`, `script:<name>`, `zone`, `water` (a body),
+  `openable`, `book {src, pages, …, open?, page?}` (a hardcover whose pages are a PDF's: `use` opens, shuts and turns it with no reaction),
+  `physics`, `grabbable`, `particles`, `script:<name>`, `zone`, `water` (a body),
   `water-exclusion`, `physics-volume`,
   `physics-joint:<name>` (the constraint between two bodies) and `joint` (a skeleton node), both
   reserved, and on
@@ -564,7 +565,8 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   a thing is its **name** (`label`), its **description** (`description`: how
   it is described to a text-based reader, one plain string), then
   what it **can do** and its **state**, generated from its components
-  (`openable` → it can be opened, open or shut, locked; `grabbable` → it can
+  (`openable` → it can be opened, open or shut, locked; `book` → it can be read,
+  shut or open at its pages; `grabbable` → it can
   be picked up; a seat (a socket child with a `station`) → it can be sat on; `sound` → playing; `lock`; …),
   so a description never restates an affordance and can't contradict one.
   `story` is the long-form details beside it (a titled placard, and the
@@ -1185,7 +1187,7 @@ included: no write may change it or anything attached to it — no component
 set, added or removed, no move, no new parent, no new model, no removal —
 except the lock itself (by someone who may lift it). Use stays open: a
 handler's own writes may change a locked thing's state (an `openable`, a
-`label`, and `disabled`: a handler may switch a locked thing off, by
+`book`'s page, a `label`, and `disabled`: a handler may switch a locked thing off, by
 design, since that is a state and not a relocation) but never its
 `transform`, `parent` or `model`; sitting, scripts' reads and a new thing
 placed on top are open too. A lock binds authoring, not motion. A lock's

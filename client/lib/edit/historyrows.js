@@ -10,6 +10,8 @@ export function worldHistoryRows(entries, nameOf) {
 }
 
 export const HISTORY_MODES = [['time', 'by time'], ['person', 'by person'], ['top', 'biggest contributors'], ['kind', 'by what changed']];
+// what these change says nothing of what they are: a reader who turns a page hasn't bound the book
+const OWN_WORDS = { use: 'used it', undo: 'took a change back' };
 const asRows = (list, nameOf) => (list.length && list[0]?.kind !== undefined ? worldHistoryRows(list, nameOf) : list);
 export function historyView(list, nameOf, { mode = 'time', who = null } = {}) {
   const rows = asRows(list ?? [], nameOf);
@@ -18,7 +20,7 @@ export function historyView(list, nameOf, { mode = 'time', who = null } = {}) {
     const people = new Map();
     for (const r of rows) { const p = people.get(r.by) ?? { by: r.by, who: r.who ?? nameOf(r.by), deeds: 0, last: r.ts ?? null, did: [] };
       p.deeds++;
-      for (const c of r.changed?.length ? r.changed : [null]) { const what = c === '(created)' ? 'made it' : c === '(deleted)' ? 'took it away' : c ? phraseOf({ op: 'set', comp: c }) : r.verb;
+      for (const c of r.changed?.length ? r.changed : [null]) { const what = OWN_WORDS[r.verb] ?? (c === '(created)' ? 'made it' : c === '(deleted)' ? 'took it away' : c ? phraseOf({ op: 'set', comp: c }) : r.verb);
         if (!p.did.includes(what)) p.did.push(what); }
       people.set(r.by, p); }
     return { mode, rows, people: [...people.values()].sort((a, b) => b.deeds - a.deeds || String(a.who).localeCompare(String(b.who))) };

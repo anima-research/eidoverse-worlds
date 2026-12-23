@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { OPT_DIR, ROOT } from "./config.ts";
 import { atomicWrite } from "./fsutil.ts";
 import { windowLimiter } from "./ratewindow.ts";
-import { disposable } from "./disposable.ts";
+import { workerReport } from "./worker-report.ts";
 import { sha256Bytes as sha256 } from "../shared/protocol/hash.js";
 
 export const CHECK_VERSION = 5;
@@ -141,61 +141,8 @@ function cached(key: string): unknown {
   return undefined;
 }
 
-/** Read a stream to its end, keeping the first `cap` bytes (or with `tail` the last `cap`, in whole chunks); always draining, so the writer never blocks. */
-async function drain(stream: ReadableStream<Uint8Array>, cap: number, tail = false): Promise<{ text: string; over: boolean }> {
-  const parts: Uint8Array[] = [];
-  let kept = 0, over = false;
-  const reader = stream.getReader();
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      if (tail) {
-        parts.push(value); kept += value.length;
-        while (parts.length > 1 && kept - parts[0].length >= cap) kept -= parts.shift()!.length;
-      } else if (kept < cap) {
-        const take = value.subarray(0, cap - kept);
-        parts.push(take); kept += take.length;
-        if (take.length < value.length) over = true;
-      } else over = true;
-    }
-  } catch { }
-  return { text: Buffer.concat(parts).toString("utf8"), over };
-}
-
-function raceTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  let t: ReturnType<typeof setTimeout>;
-  const timer = new Promise<T>((r) => { t = setTimeout(() => r(fallback), ms); });
-  return Promise.race([p, timer]).finally(() => clearTimeout(t));
-}
-
 async function runWorker(file: string, scale: number): Promise<unknown> {
-  const { runner, timeoutMs, graceMs, maxOut } = checkConfig;
-  const proc = Bun.spawn(disposable([process.execPath, runner, file, String(scale)]), { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-  const out = drain(proc.stdout as ReadableStream<Uint8Array>, maxOut);
-  const err = drain(proc.stderr as ReadableStream<Uint8Array>, 8 << 10, true);
-  let stopped = false;
-  const term = setTimeout(() => { stopped = true; try { proc.kill("SIGTERM"); } catch { } }, timeoutMs);
-  const kill = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { } }, timeoutMs + graceMs);
-  const exited = await raceTimeout(proc.exited.then(() => true), timeoutMs + 2 * graceMs, false);
-  clearTimeout(term); clearTimeout(kill);
-  if (!exited) {
-    console.warn(`[check] worker ${proc.pid} for ${file} did not exit after SIGKILL — abandoned`);
-    throw new Error("the check timed out");
-  }
-  if (stopped) throw new Error("the check timed out");
-  // its pipes close with it; a grandchild holding them open doesn't hold the queue
-  const [o, e] = await Promise.all([
-    raceTimeout(out, graceMs, { text: "", over: true }),
-    raceTimeout(err, graceMs, { text: "", over: false })]);
-  if (o.over) throw new Error("the check's output was not a report");
-  let report: any;
-  try { report = JSON.parse(o.text.trim().split("\n").pop() ?? ""); }
-  catch {
-    if (e.text.trim()) console.warn(`[check] ${file}: ${e.text.trim().split("\n").slice(-3).join(" | ")}`);
-    throw new Error("the check failed");
-  }
+  const report = await workerReport([checkConfig.runner, file, String(scale)], checkConfig, { what: "the check", tag: "check", subject: file });
   if (report?.error) throw new Error(report.error);
   return report;
 }

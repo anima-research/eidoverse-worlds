@@ -11,7 +11,9 @@ import { flashHint } from './ui.js';
 import { usePrompt } from '../player/input.js';
 import { html } from './markup.js';
 import * as OP from '../../../shared/requests.js';
+import { BOOK_VERBS, bookNow, bookOffers } from '../../../shared/book.js';
 import { commandIs, keyLabel } from '../../../shared/input.js';
+import { isBase } from '../../../shared/protocol/roles.js';
 
 import { USE_REACH } from '../../../shared/protocol/physconst.js';
 export { USE_REACH };
@@ -43,7 +45,7 @@ export function usable() {
   if (hooks.camera?.getWorldDirection) { hooks.camera.getWorldDirection(_d); fx = _d.x; fz = _d.z; }
   let best = null, bestS = Infinity;
   for (const [id, bag] of bags()) {
-    const rx = bag.reactions; if ((!isBag(rx) || !Object.keys(rx).length) && !isBag(bag.openable)) continue;
+    const rx = bag.reactions; if ((!isBag(rx) || !Object.keys(rx).length) && !isBag(bag.openable) && !bookNow(bag.book)) continue;
     const obj = entities.get(id); if (!obj?.getWorldPosition || outOfMyView(obj)) continue;
     obj.getWorldPosition(_v); reachPoint(obj, me, _v, id);
     const dx = _v.x - me.x, dz = _v.z - me.z, d = Math.hypot(dx, dz);
@@ -61,22 +63,25 @@ export function usable() {
 export function actionsOf(id) {
   const bag = bagOf(id); let rx = bag?.reactions; if (!isBag(rx)) rx = {};
   if (isBag(bag?.openable) && !Object.values(rx).some((h) => h?.kind === 'toggle' && (h.component ?? 'openable') === 'openable')) rx = { open: { kind: 'toggle', component: 'openable', field: 'open' }, ...rx };
+  // a book turns itself (shared/book.js); a reaction of the same name wins
+  for (const act of bookOffers(bag?.book)) if (!Object.hasOwn(rx, act)) rx = { ...rx, [act]: { kind: 'read', ...(bag.book.who && !isBase(bag.book.who) ? { who: bag.book.who } : {}) } };
   if (!Object.keys(rx).length) return [];
   return Object.keys(rx).map((action) => {
     const h = rx[action] ?? {};
     const comp = h.kind === 'toggle' ? (h.component ?? 'openable') : null;
     const field = h.kind === 'toggle' ? (h.field ?? ((h.component ?? 'openable') === 'openable' ? 'open' : undefined)) : undefined;
     const cur = comp && field && isBag(bag[comp]) ? bag[comp][field] === true : null;
-    const verb = comp === 'openable' && field === 'open' ? (cur ? 'close' : 'open') : action;
+    const verb = comp === 'openable' && field === 'open' ? (cur ? 'close' : 'open') : h.kind === 'read' ? BOOK_VERBS[action] : action;
     const barred = h.kind === 'toggle' && h.unless && isBag(bag[comp]) && bag[comp][h.unless] === true ? h.unless : null;
     return { action, verb, ...(h.who ? { who: h.who } : {}), ...(barred ? { barred } : {}) };
   });
 }
-/** Use one action of one thing (the mouse: clickuse.js). The door's reply. */
-export async function useThing(id, action, verb = action) {
-  const req = OP.use(id, action), what = `${verb} ${id}`; const r = await requestWithBody(req.verb, req.args);
-  if (r && !r.ok && r.refused) { const text = plain(what, r); flashHint(text, 4200, 'attn'); bus.emit('edit-refused', { what, refused: r.refused, text, agentText: text }); }
-  bus.emit('use-prompt', { id, action, ok: !!r?.ok });
+/** Use one action of one thing (the mouse: clickuse.js). `args`: the action's own (a book's page). The door's reply. */
+export async function useThing(id, action, verb = action, args = null) {
+  const req = OP.use(id, action, args), what = `${verb} ${id}`; const r = await requestWithBody(req.verb, req.args);
+  const text = r && !r.ok && r.refused ? plain(what, r) : null;
+  if (text) { flashHint(text, 4200, 'attn'); bus.emit('edit-refused', { what, refused: r.refused, text, agentText: text }); }
+  bus.emit('use-prompt', { id, action, ok: !!r?.ok, ...(text ? { text } : {}) });
   return r;
 }
 

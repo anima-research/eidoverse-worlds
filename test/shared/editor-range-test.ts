@@ -33,6 +33,8 @@ const FIXTURE: Record<string, [string, any][]> = {
   Picture: [["picture", { picture: { src: "https://example.org/a.png", width: 1 } }]],
   Sound: [["sound", { sound: { src: "https://example.org/a.ogg", playing: true, loop: true, volume: 0.8, radius: 12 } }]],
   Video: [["video", { video: { source: "solstice", volume: 0.8, near: 1.5, radius: 12, spatial: true, width: 4, lit: "self" } }]],
+  Book: [["book", { book: { src: "store/pdfs/a.pdf", pages: 40, front: "store/images/f.png", back: "store/images/b.png", spine: "store/images/s.png", endpaper: "store/images/e.png", cloth: 0x1e4d2b, foil: 0xc9a84c, finish: "leather", paper: 0xffffff, edges: 0xc9a84c, width: 0.14, height: 0.2, thickness: 0.02, open: false, page: 1 } }],
+    ["book", { book: { src: "store/pdfs/a.pdf", pages: 40, wrap: "store/images/w.png" } }]],
   Text: [["text", { text: { text: "hi" } }]],
   LookAt: [["look-at", { "look-at": { target: "other", speed: 240 * Math.PI / 180, range: 12 } }]],   // speed is rad/s on the wire (componentspec max 20π): 240 made the door refuse every LookAt bag
 };
@@ -132,7 +134,7 @@ console.log(`  ${rows} num rows; ${typedRed.size} write something other than a v
     const { ent, key } = drawn;
     const cur = fd.path == null ? ent[d.key] : ent[d.key]?.[fd.path];
     // a link keeps its scheme and extension, so only its length is in question
-    const sample = (n: number) => { if (!/^https:\/\//.test(cur)) return "x".repeat(n); const base = cur.slice(0, cur.lastIndexOf("/") + 1), ext = cur.slice(cur.lastIndexOf(".")); return base + "a".repeat(n - base.length - ext.length) + ext; };
+    const sample = (n: number) => { if (!/^(https:\/\/|store\/)/.test(cur)) return "x".repeat(n); const base = cur.slice(0, cur.lastIndexOf("/") + 1), ext = cur.slice(cur.lastIndexOf(".")); return base + "a".repeat(n - base.length - ext.length) + ext; };
     const sent = (r: any) => { const o = flat(r.ops).find((o: any) => o.verb === "set" && o.args.component === d.key); return fd.path == null ? o?.args.value : o?.args.value?.[fd.path]; };
     const at = editOps(ent, "t1", { [key]: sample(cap) });
     check(`${key}: ${cap} characters (its cap) is written as typed`, !at.errors.length && sent(at) === sample(cap), JSON.stringify(at.errors).slice(0, 160));

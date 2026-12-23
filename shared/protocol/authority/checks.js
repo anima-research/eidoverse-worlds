@@ -63,8 +63,10 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     if (typeof x === "string") { if (!R.roleDef(wcS, x)) refuse("shape", `${where}.who must be a role here (${roleIds().join(", ")}; got ${JSON.stringify(x)})${R.renamedRole(wcS, x)}`, fix, { didYouMean: guess(String(x), roleIds()) }); return; }
     if (!R.isWhoValue(x)) refuse("shape", `${where}.who must be a role name, {permission: one of ${R.PERMISSION_NAMES.join(", ")}}, or {roles: 1–16 role ids} (got ${JSON.stringify(x)})`, fix);
     for (const r of x.roles ?? []) if (!R.roleDef(wcS, r)) refuse("shape", `${where}.who names ${JSON.stringify(r)}, which isn't a role here (${roleIds().join(", ")})${R.renamedRole(wcS, r)}`, fix, { didYouMean: guess(String(r), roleIds()) }); };
-  if (comp === "physics" && obj) whoOk(v.who, at);
+  const newWho = () => JSON.stringify(v.who ?? null) !== JSON.stringify(prevVal?.who ?? null);   // a use writes the whole value again: a who that stood is not asked again
+  if (comp === "physics" && obj && newWho()) whoOk(v.who, at);
   if (comp === "grabbable" && obj) whoOk(v.who, at);
+  if (comp === "book" && obj && newWho()) whoOk(v.who, at);
   if (comp === "reactions" && obj) for (const [act, h] of Object.entries(v)) if (h && typeof h === "object") whoOk(h.who, `${at}.${act}`);
   if (comp === "station" && obj) whoOk(v.who, at);
   if (comp === "transform") { if (!obj || !nums(v.pos, 3) || !nums(v.q, 4, 1.0001) || !nums(v.scale, 3, 1e3) || Object.keys(v).some((k) => !["pos", "q", "scale"].includes(k)))

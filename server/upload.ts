@@ -11,6 +11,8 @@ import { storeNew, mkdirDurable, replaceDurable, syncFile, syncDir } from "./dur
 import { ingestHeightmap } from "./heightmap.ts";
 import { readCappedBytes } from "./request-body.ts";
 import { checkFile } from "./buildcheck-queue.ts";
+import { pdfText, PdfUnreadable } from "./pdf-text.ts";
+import { bookOfDocument, nameOfDocument } from "../shared/book.js";
 import { envNumber } from "./limits.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { avatarDefs } from "./defs.ts";
@@ -368,9 +370,35 @@ export function sniffAudio(b: Uint8Array): "mp3" | "ogg" | "wav" | "webm" | "m4a
   if (tag(4, "ftyp")) return "m4a";
   return null;
 }
+/** Whether these bytes are a PDF, by magic: "%PDF-" within the first 1024 bytes, where pdf.js looks for it. */
+export function sniffPdf(b: Uint8Array): boolean {
+  return new TextDecoder("latin1").decode(b.subarray(0, 1024)).includes("%PDF-");
+}
 
 
 export const SCRIPT_MOVED = "not stored: /upload?as=script went with the old protocol. Send the source as the world's upload {text} request (an agent: act {verb: \"upload\", args: {text}}); its reply's src goes in set {id, component: \"script:<name>\", value: {src, …}} (docs/guide/SCRIPTS.md)";
+
+/** A stored PDF read, and the answer to whoever sent it: the book it makes. One that can't be read is taken off the disk again and costs nothing;
+ *  not `fresh`, it was here before, and somebody's book may show it. */
+async function bookFrom(rel: string, hash: string, { file, by, mb, fresh, refund }: { file: string | null; by: string; mb: string; fresh: boolean; refund: () => void }): Promise<Response> {
+  const at = join(OPT_DIR, rel); let read;
+  try { read = await pdfText(at); }
+  catch (err) {
+    if (fresh) { try { unlinkSync(at); } catch { } refund(); }
+    return new Response(`${fresh ? "not stored: " : ""}${(err as Error)?.message ?? err}`, { status: err instanceof PdfUnreadable ? 422 : 503 });
+  }
+  const { pages, size, title } = read, name = (file ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim(), mp = join(OPT_DIR, "store", "pdfs", "manifest.json");
+  let man: Record<string, { name?: string; by: string; ts: number }> = {};
+  try { if (existsSync(mp)) man = JSON.parse(readFileSync(mp, "utf8")); } catch { }
+  if (!man[hash]) man[hash] = { ...(name ? { name } : {}), by, ts: Date.now() }; else if (!man[hash].name && name) man[hash].name = name;
+  atomicWrite(mp, JSON.stringify(man));
+  console.log(`[upload] pdf ${rel}${name ? ` ("${name}")` : ""} (${mb}MB) by ${by}`);
+  return new Response(JSON.stringify({ path: rel, pages, size, label: nameOfDocument(title, file), book: bookOfDocument({ path: rel, pages, size }), text: `/pdf?lib=${encodeURIComponent(rel)}` }), { headers: { "content-type": "application/json" } });
+}
+
+// made out here: what is made in uploadBy keeps its whole body in memory for as long as it waits
+const refundTo = (who: string, n: number) => () => { const d = uploadDay.get(who); if (d) d.bytes = Math.max(0, d.bytes - n); };
+const readLater = (...a: Parameters<typeof bookFrom>) => () => bookFrom(...a);
 
 const warnedQuery = new Set<string>();
 let inFlight = 0;
@@ -379,8 +407,9 @@ export async function handleUpload(req: Request, url: URL, srv: UploadSrv, opts?
   if (inFlight > 0 && inFlight + holds > 2 * UPLOAD_CAP)
     return new Response("busy: other uploads are being read; try again in a few seconds", { status: 503, headers: { "retry-after": "5" } });
   inFlight += holds;
-  let r: Response;
-  try { r = await uploadBy(req, url, srv, opts); } finally { inFlight -= holds; }
+  let r: Response, rest: (() => Promise<Response>) | null = null;
+  try { r = await uploadBy(req, url, srv, opts, (f) => { rest = f; }); } finally { inFlight -= holds; }
+  if (rest) r = await (rest as () => Promise<Response>)();
   if (url.searchParams.has("token") && !bearerOf(req)) {
     const ip = addressOf(req, srv);
     if (!warnedQuery.has(ip) && warnedQuery.size < 1024) { warnedQuery.add(ip); console.warn(`[upload] ?token= is deprecated; send Authorization: Bearer (from ${ip})`); }
@@ -397,7 +426,8 @@ const UPLOAD_CALLER_POLICY = {
   allowJoinToken: true,
   allowQueryToken: true,
 };
-async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importScript?: string }): Promise<Response> {
+/** `later`: what is left to do when the bytes are stored and no longer held, if that takes a while; its answer is the upload's. */
+async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts: { importScript?: string } | undefined, later: (f: () => Promise<Response>) => void): Promise<Response> {
   const resolveUploadCaller = () => worldCaller({ req, url }, UPLOAD_CALLER_POLICY);
   const first = resolveUploadCaller(), stoodOn = first.principal;
   if (JOIN_TOKEN && !stoodOn)
@@ -490,6 +520,14 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
     }
     console.log(`[upload] audio ${arel}${aname ? ` ("${aname}")` : ""} (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     return new Response(JSON.stringify({ path: arel }), { headers: { "content-type": "application/json" } });
+  }
+  if (url.searchParams.get("as") === "pdf") {
+    if (!sniffPdf(body)) return new Response("not a PDF (judged by content, not by name)", { status: 415 });
+    const hash = sha256Bytes(body).slice(0, 16), rel = `store/pdfs/${hash}.pdf`, mb = (body.length / 1e6).toFixed(1);
+    mkdirDurable(join(OPT_DIR, "store", "pdfs"));
+    const fresh = storeNew(join(OPT_DIR, rel), body); if (fresh) charge();
+    later(readLater(rel, hash, { file: url.searchParams.get("name"), by: upBy, mb, fresh, refund: refundTo(uploader, body.length) }));
+    return new Response(null, { status: 202 });
   }
   if (body.length < 12 || new DataView(body.buffer).getUint32(0, true) !== 0x46546c67)
     return new Response("not a GLB container (glb/vrm)", { status: 415 });

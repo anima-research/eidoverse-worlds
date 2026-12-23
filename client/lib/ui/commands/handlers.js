@@ -460,6 +460,14 @@ register('use', (arg) => {
   const id = t.id;
   send(OP.use(id, action || null), { what: action ? `${action} ${id}` : `use ${id}` });
 });
+register('read', async (arg) => {
+  const word = (arg || '').trim(); if (!word) return logChat('*', 'usage: /read <thing>');
+  const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
+  if (!t) return logChat('*', `nothing here called "${word}"`);
+  const { openReader, readBars } = await import('../book-reader.js'), why = readBars(t.id);
+  if (why) return logChat('*', `${word} ${why}`);
+  openReader(t.id, { focus: true });
+});
 
 const UNSTUCK_SAID = {
   'on-top': 'You\'re now standing on top of what you were stuck in.',

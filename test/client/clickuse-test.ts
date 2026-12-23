@@ -36,7 +36,7 @@ const STUBS: Record<string, string> = {
   'up/tp': `export const requestWithBody = async () => ({ ok: true });`,
   'up/input': `export const usePrompt = () => 'E';`,
   'up/markup': `export const html = (s, ...v) => s.reduce((a, x, i) => a + x + (i < v.length ? v[i] : ''), '');`,
-  'ui/useprompt': `export const actionsOf = (id) => (globalThis.__cu.world.bags[id]?.openable ? [{ action: 'open', verb: 'open' }] : []); export const useThing = (id, action) => globalThis.__cu.tp.calls.push(['use', id, action]);`,
+  'ui/useprompt': `export const actionsOf = (id) => { const b = globalThis.__cu.world.bags[id]; return b?.openable ? [{ action: 'open', verb: 'open' }] : (b?.offers ?? []).map((action) => ({ action, verb: action })); }; export const useThing = (id, action) => globalThis.__cu.tp.calls.push(['use', id, action]);`,
   localbody: `export const trySitOn = () => {};`,
   controller: `export const walkTo = async () => 'arrived'; export const clampToBounds = (x, z) => [x, z];`,
 };
@@ -148,6 +148,16 @@ world.bags['door-leaf'] = { parent: { to: 'door' } };
 // ---- the E prompt (the real ui/useprompt.js) measures reach to the object's shape, its parts included: a swing whose
 // root is the beam 3 m up, with its seat a part hanging 2.5 m below, is in reach of someone standing beside the seat
 const UPm: any = await import('../../client/lib/ui/useprompt.js');
+// ---- a thing whose host says what a click on this spot of it asks for (player/spots.js; a book: its right page turns on)
+{ const { onSpot } = await import('../../client/lib/player/spots.js');
+  for (const id of ['door', 'door-leaf']) world.entities.get(id)?.parent?.remove(world.entities.get(id));
+  const ball = new THREE.Group(); ball.position.set(0, 0.4, -3); ball.userData.entityId = 'ball'; scene.add(ball); world.entities.set('ball', ball); world.bags.ball = { label: 'tome', offers: ['next', 'close', 'prev'], book: {}, 'object-root': {} };
+  for (const side of ['left', 'right']) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.1)); m.position.x = side === 'left' ? -0.3 : 0.3; m.userData.side = side; ball.add(m); } scene.updateMatrixWorld(true);
+  onSpot('book', (_id: string, hit: any) => ({ left: 'prev', right: 'next' } as any)[hit.object.userData.side] ?? null);
+  const at = async (x: number, button = 0) => { const n = tp.calls.length; click(button, x); for (let i = 0; i < 8; i++) await Promise.resolve(); return tp.calls.slice(n).map((c: any) => c.join(' ')).join(); };
+  const right = await at(55), left = await at(45); await at(55, 2);
+  check('a click asks for what its spot does, ahead of picking the thing up; the menu puts that first and keeps the rest', right === 'use ball next' && left === 'use ball prev' && panels.menus.at(-1)?.items?.map((o: any) => o.k).join() === 'use:next,grab,use:close,use:prev', JSON.stringify({ right, left, menu: panels.menus.at(-1)?.items?.map((o: any) => o.k) }));
+  ball.removeFromParent(); world.entities.delete('ball'); delete world.bags.ball; }
 UPm.initUsePrompt({ myPos: () => new THREE.Vector3(0, 0, 0), camera: core.camera, editing: () => false, busy: () => false });
 for (const id of ['door', 'door-leaf']) { world.entities.get(id)?.parent?.remove(world.entities.get(id)); world.entities.delete(id); delete world.bags[id]; }
 const swing = new THREE.Group(); swing.position.set(0, 3, -1.5); swing.userData.entityId = 'swing'; scene.add(swing);
@@ -161,5 +171,9 @@ check('control: the same seat as an object of its own doesn\'t bring the swing i
 world.bags['swing-seat'] = { parent: { to: 'swing' } };
 swing.remove(seat); scene.updateMatrixWorld(true);
 check('control: the same swing with no seat below is out of reach', UPm.usable() === null, JSON.stringify(UPm.usable()));
+{ const src = 'store/pdfs/0123456789abcdef.pdf', offers = (book: any, more: any = {}) => { world.bags.tome = { label: 'tome', book: { src, pages: 9, ...book }, ...more }; return UPm.actionsOf('tome').map((a: any) => a.action).join(); };
+  const shut = offers({}), first = offers({ open: true, page: 1 }), mid = offers({ open: true, page: 4 }), last = offers({ open: true, page: 8 }), own = offers({ open: true, page: 4 }, { reactions: { next: { kind: 'script', script: 'x' } } }), none = offers({ pages: 0 });
+  check('E reads a book through and shuts it: open, then on, at its last page close; what it can\'t do now isn\'t offered, and a reaction of the same name stands once',
+    shut === 'open' && first === 'next,close,last' && mid === 'next,close,prev,first,last' && last === 'close,prev,first' && own.split(',').filter((a) => a === 'next').length === 1 && none === '', JSON.stringify({ shut, first, mid, last, own, none })); delete world.bags.tome; }
 
 S.done();

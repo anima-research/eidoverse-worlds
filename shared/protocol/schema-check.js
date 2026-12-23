@@ -6,6 +6,7 @@ import { COMPONENTS, registered, baseOf, isNamespaced, materialize, outOfRange, 
 import { graphemes, cleanText } from "../text.js";
 import { mediaTier } from "../mediasrc.js";
 import { sourceIdProblem } from "../video.js";
+import { checkBook } from "../book.js";
 import { shapeError } from "./shapes.js";
 import { isNum } from "./is.js";
 import { Refusal, refuse } from "./refusal.js";
@@ -87,6 +88,7 @@ export function mediaValueCheck(comp, v, at, obj) {
   if (comp === "material" && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
   if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
     if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}"); }
+  if (comp === "book" && obj) { const bad = checkBook(v, at); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if ((comp === "sound" || comp === "video") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");
 }
 

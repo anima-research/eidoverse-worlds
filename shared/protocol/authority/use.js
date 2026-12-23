@@ -1,6 +1,7 @@
 import { bodyOf } from "../../components.js";
 import { inOccupyReach, OCCUPY_REACH } from "../../sockbody.js";
 import { grabOf } from "../../grab.js";
+import { BOOK_ACTIONS, bookAct, bookBars, bookNow } from "../../book.js";
 import { REDACTED } from "../fold.js";
 import { COMPONENTS, PENDULUM, unitTransform } from "../componentspec.js";
 import { r3 } from "../round.js";
@@ -45,8 +46,11 @@ function bobOf(st, id) {
   return [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2];
 }
 function reactionCap(ctx, id, comp, action) {
-  const implicit = !ctx.st.entities[id]?.c.reactions?.[action] && action === "open" && implicitOpens(ctx.st.entities[id]);
-  const lt = lastTouch(ctx.w, id, implicit ? "openable" : "reactions", { editsOnly: implicit, authored: true }); if (!lt) refuse("no-handler", `nobody set up '${action}' on ${id}`, `inspect {id: '${id}'} shows what it offers; a builder can set up '${action}' in its reactions, and asking again won't change it until then`);
+  const e = ctx.st.entities[id], implicit = e?.c.reactions?.[action] ? null : action === "open" && implicitOpens(e) ? "openable" : readOf(e, action) ? "book" : null;
+  const lt = lastTouch(ctx.w, id, implicit ?? "reactions", { editsOnly: implicit !== null, authored: true });
+  // reading is the book's own: it writes only where it lies open, so it doesn't end with the rights of whoever made it
+  if (implicit === "book") { const author = lt?.actor ?? ctx.actor; ctx.actExtra = { capability: { reaction: action, author, ...(lt ? { grantedAt: lt.seq } : {}) } }; ctx.cap = { kind: "reaction", ids: [id], comps: [comp], author, action, own: true }; return; }
+  if (!lt) refuse("no-handler", `nobody set up '${action}' on ${id}`, `inspect {id: '${id}'} shows what it offers; a builder can set up '${action}' in its reactions, and asking again won't change it until then`);
   if (lt.actor == null) refuse("rights", `a purge erased who set up '${action}' on ${id}, so it acts for nobody`, `someone who may change ${id}'s reactions can set it up again`);
   ctx.actExtra = { capability: { reaction: action, author: lt.actor, grantedAt: lt.seq } };
   ctx.cap = { kind: "reaction", ids: [id], comps: [comp], author: lt.actor, action };
@@ -158,6 +162,8 @@ function buildUse(ctx, a) {
     reactionCap(ctx, a.id, comp, action);
     return [setOp(a.id, comp, field === undefined ? !e.c[comp] : { ...objOf(e.c[comp]), [field]: !objOf(e.c[comp])[field] })];
   }
+  if (h?.kind === "read") { const r = bookAct(e.c.book, h.act, a.args); if (r.code) refuse(r.code, `${a.id} ${r.why}`, r.fix);
+    reactionCap(ctx, a.id, "book", action); ctx.refs.add(a.id); return [setOp(a.id, "book", r.value)]; }
   refuse("no-handler", `${a.id} declares '${action}' but its handler kind isn't one this engine runs`, `handler kinds: ${Object.keys(COMPONENTS.reactions.handlers).join(", ")} (schema {component: 'reactions'})`);
 }
 const objOf = (v) => (v && typeof v === "object" && !Array.isArray(v) && v !== REDACTED ? v : {});
@@ -177,10 +183,14 @@ function unlockFix(e, id) {
     : `someone who may edit it can unlock it: set {id: ${q(id)}, component: "openable", value: {locked: false}, merge: true}`;
   return `${first}; then "open" ${setsOpen ? "opens or shuts" : objOf(e.c.openable).open === true ? "shuts" : "opens"} it. "open" won't change it while it's locked`;
 }
-function handlerOf(e, action) { return e?.c.reactions?.[action] ?? (action === "open" && implicitOpens(e) ? IMPLICIT_OPEN : undefined); }
-function actionsOf(st, id) {
+// what a book offers by itself (shared/book.js): no handler anyone wrote, so its kind is no kind a reaction may name
+const READS = Object.freeze(Object.fromEntries(BOOK_ACTIONS.map((act) => [act, Object.freeze({ kind: "read", act })])));
+const readOf = (e, action) => { if (!bookNow(objOf(e?.c.book)) || !Object.hasOwn(READS, String(action))) return undefined; const { who } = e.c.book; return who === undefined ? READS[action] : { ...READS[action], who }; };
+function handlerOf(e, action) { return e?.c.reactions?.[action] ?? (action === "open" && implicitOpens(e) ? IMPLICIT_OPEN : readOf(e, action)); }
+/** Every action a thing offers; `now` leaves out what its book doesn't do as it stands (a shut one only opens). */
+function actionsOf(st, id, now = false) {
   const e = st.entities[id];
-  return [...new Set([...Object.keys(e?.c.reactions ?? {}), ...(implicitOpens(e) ? ["open"] : []), ...bodySockets(st, id).map((x) => x.body.action)])];
+  return [...new Set([...Object.keys(e?.c.reactions ?? {}), ...(implicitOpens(e) ? ["open"] : []), ...BOOK_ACTIONS.filter((x) => readOf(e, x) && !(now && bookBars(e.c.book, x))), ...bodySockets(st, id).map((x) => x.body.action)])];
 }
 function offersFor(st, id, actor) {
   const e = st.entities[id]; const can = [], notForYou = [];
@@ -190,6 +200,7 @@ function offersFor(st, id, actor) {
     const who = h ? h.who : socks.length && !socks.some((x) => may(x.body.who)) ? socks[0].body.who : undefined;
     if (who && !may(who)) notForYou.push({ action: act, why: `only ${whoWords(who)}` });
     else if (h?.kind === "toggle" && barredBy(e, h)) notForYou.push({ action: act, why: `it is ${h.unless}` });
+    else if (h?.kind === "read" && bookBars(e.c.book, h.act)) notForYou.push({ action: act, why: `it ${bookBars(e.c.book, h.act)}` });
     else can.push(act); }
   return { canDo: can, ...(notForYou.length ? { notForYou } : {}) };
 }
@@ -228,7 +239,7 @@ const USE_VERBS = {
       return { ok: true, act, recorded: true, ...(held ? { held } : {}), script, ...(world.length ? { world } : {}) };
     }
     let action = a.action;
-    const r = commit(w, actor, "use", sent, (ctx) => { const ops = buildUse(ctx, a); action = ctx.action; if (held) ctx.actExtra = { ...(ctx.actExtra ?? {}), held, action: a.action }; return ops; });
+    const r = commit(w, actor, "use", sent, (ctx) => { const ops = buildUse(ctx, a); action = ctx.action; if (held) ctx.actExtra = { ...(ctx.actExtra ?? {}), held, action }; return ops; });
     if (!r.ok || r.dry || r.act === undefined) return r;
     const world = worldHears(w, a.id, action, actor, r.act, a.args, held, null);
     return world.length ? { ...r, world } : r;
@@ -269,4 +280,4 @@ function scriptUse(w, sid, sponsor, cause, u, cap) {
     worldHears(w, u.id, action, actor, r.act, u.args, null, null); return { ...out, status: "ran", act: r.act };
   } catch (e) { if (!(e instanceof Refusal)) throw e; return { ...out, status: "refused", code: e.code, why: e.reason }; }
 }
-export { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, scriptUse, toggleOf, useScopeWhy };
+export { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, readOf, scriptUse, toggleOf, useScopeWhy };

@@ -1,3 +1,4 @@
+import { bookNow } from './book.js';
 import * as OP from './requests.js';
 import { enc } from './protocol/names.js';
 import { scale3, scaleWire, entScale } from './scale3.js';
@@ -93,13 +94,13 @@ export function childrenOf(world, id) {
   return Object.keys(world ?? {}).filter((k) => world[k]?.parent?.to === id).sort();
 }
 
-/** What a row says a thing carries, in a word or two: its model's word, its mesh's shape, light, its socket's role, joined
+/** What a row says a thing carries, in a word or two: its model's word, its mesh's shape, book, light, its socket's role, joined
  *  by ' + '; a thing with none of them is an empty. Read from its components (a thing may carry any of them at once). */
 export function kindHint(ent) {
   if (!ent) return '?';
   const c = ent.c ?? ent;
   const words = [typeof c.model === 'string' ? modelWord(c.model).split('_').slice(0, 3).join(' ') : null,
-    isMeshBag(c.mesh) ? c.mesh.shape : null, lightOf(c) ? 'light' : null,
+    isMeshBag(c.mesh) ? c.mesh.shape : null, bookNow(c.book) ? 'book' : null, lightOf(c) ? 'light' : null,
     c.socket && typeof c.socket === 'object' && !Array.isArray(c.socket) ? socketRole(c) : null].filter(Boolean);
   return words.length ? words.join(' + ') : 'empty';
 }

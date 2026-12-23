@@ -16,6 +16,8 @@ import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "..
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
 import { readOut, openAction } from "../shared/a11y.js";
+import { BOOK_ACTIONS, bookBars, bookNow, bookState } from "../shared/book.js";
+import { isBase, whoWords } from "../shared/protocol/roles.js";
 import { quoted } from "../shared/text.js";
 import { lightOf } from "../shared/components.js";
 import { describeCaptions } from "../shared/captions.js";
@@ -608,6 +610,74 @@ export class AgentSenses {
     if (!this.a.mounts.get(this.a.name)) return this.a.pos;
     const e = this.a.eff(this.a.name, nowMs); return e.ok ? { x: e.pos[0], y: e.pos[1], z: e.pos[2] } : null;
   }
+  /** One thing as look tells it: its handle, its name, where it is, and what its components say to me. */
+  private thingRow(e: Entity, f: Effective, me: { x: number; z: number }, meKnown: boolean, nowMs: number): string {
+    const ins = this.a.inspects();
+    // an Empty (PROTOCOL §3.2) has no lib and is not a light: say so, not ""
+    const drawn = this.a.drawnModelOf(e.id); const short = (drawn ? modelWord(drawn) : (e as any).book ? "book" : "(empty)").split("_").slice(0, 5).join(" ")
+      + (typeof e?.label === "string" && e.label ? ` "${e.label}"` : "");
+    // without inspect, the thing as I perceive it (perceive.js): my fold is already what the wire sent me, and what the
+    // wire carries only for my body's simulation (its collider, a volume) is found by walking into it, not by looking
+    const c = ins ? recordComponents(e) : Object.fromEntries(Object.entries(recordComponents(e)).filter(([k]) => perceivedComp(e.id, k)));
+    const aff: string[] = [];
+    if (typeof c.description === "string" && c.description.trim()) aff.push(quoted(c.description, 200));
+    if (c.openable && typeof c.openable === "object") { const ax = readOut({ openable: c.openable, reactions: c.reactions });
+      const open = openAction(c); aff.push(`${ax.can[0]}: ${ax.state[0]}${open ? ` — act {verb: "use", args: {id: "${this.a.handle(e.id)}", action: "${open}"}}` : ""}`); }
+    if (bookNow(c.book)) aff.push(`can be read: ${bookState(c.book)} (use: ${BOOK_ACTIONS.filter((x) => !bookBars(c.book, x)).join(", ")}${c.book.who === undefined || isBase(c.book.who) ? "" : `; only ${whoWords(c.book.who)} may`})`);
+    const lit = lightOf((this.a.st.entities as Record<string, any>)[e.id]);
+    if (lit) aff.push(`light: #${lit.color.toString(16).padStart(6, "0")}, brightness ${+lit.intensity.toFixed(2)}, reaches ${+lit.range.toFixed(2)}m${lit.important ? ", important (always casts)" : ""}${lit.daytime === "full" ? ", burns at noon" : ""}`);
+    const col = c.collider && typeof c.collider === "object" && !Array.isArray(c.collider) ? c.collider.shape : undefined;
+    const dark = offSwitches(this.a.entities, e.id), by = dark.filter((k) => k !== e.id);
+    if (dark.length) aff.push(`switched off${by.length ? ` with [${by.map((k) => this.a.handle(k)).join("], [")}]` : ""}${by.length && dark.includes(e.id) ? " and by its own switch" : ""}`
+      + ` (not drawn, no collider: ${dark.map((k) => `edit {id: "${this.a.handle(k)}", set: {"flags.disabled": false}}`).join(" and ")} switch${dark.length === 1 ? "es" : ""} it on)`);
+    if ((col === "mesh" || col === "exact" || col === "box") && solidOffRecord(c)) aff.push("collider off: walk-through");
+    else if ((col === "mesh" || col === "exact" || col === "box") && !noOwnCollider(e, this.a)) aff.push(col === "box" ? "collides as a box" : "collides as its mesh (its triangles)");
+    const socks = this.a.socketsOf(e.id);
+    if (socks.length) {
+      const on = (sid: string) => [...this.a.mounts.entries()].filter(([, m]) => m.to === sid).map(([rid]) => rid);
+      const lines = socks.map((x) => { const b = bodyOf(x.station); const who = on(x.id); return b ? `${describeBody(x.name, b, { door: true })}${who.length ? ` — ${who.join(", ")} is on it` : ""}` : null; }).filter(Boolean);
+      const things = socks.filter((x) => !bodyOf(x.station)).map((x) => { const held = on(x.id); return `${x.name}${held.length ? ` (holding ${held.join(", ")})` : ""}`; });
+      if (lines.length) aff.push(`use it (occupy {to: "${this.a.handle(e.id)}", socket}): ${lines.join(" · ")}`);
+      if (things.length) aff.push(`attach points: ${things.join(", ")}`); }
+    if (c.reactions) { const acts = Object.keys(c.reactions).filter((a) => a !== openAction(c)); if (acts.length) aff.push(`reacts to: ${acts.join(", ")}`); }
+    { const gr = grabOf(c); if (gr) aff.push(`${describeGrab(gr, "it")} — act {verb: "grab", args: {id: "${this.a.handle(e.id)}"}}`); }
+    if (c.motion?.type) aff.push(`in motion (${c.motion.type})`);
+    if (c.particles) aff.push(describeParticles(c.particles));
+    { const ents = this.a.st.entities as Record<string, any>;
+      for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
+    if (c.captions) aff.push(describeCaptions(c.captions));
+    if (c.lock) aff.push(`🔒 locked (to lift the lock: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; to change the thing anyway: edit with throughLock: true; both need the right to edit the thing and, in a world with an owner, a rank of at least builder and at least the lock setter's)`);
+    if (c.hidden === true) aff.push(`hidden (not drawn; edit {id: "${this.a.handle(e.id)}", set: {"flags.hidden": false}} shows it)`);
+    const copy = c["copy-of"] ? this.a.copyLine(e.id) : null;
+    if (copy) aff.push(copy);
+    if (c.structure) { try { aff.push(describeStructure(c.structure)); } catch { } }
+    const many = describeInstances(c[INSTANCES]);
+    if (many) aff.push(`${many} (the copies are drawn only: not solid)`);
+    const spoken = ["model", "parent", "object-root", "sockets", "socket", "reactions", "motion", "particles", "picture", "material", "captions", "sound", "video", "book", "lock", "structure", "label", "hidden", "disabled", "description", "openable", "story", "text", "look-at"];
+    if (copy) spoken.push("copy-of");
+    if (many) spoken.push(INSTANCES);
+    if (lit) spoken.push("light");
+    if (col === "mesh" || col === "exact" || col === "box") spoken.push("collider");
+    const extra = Object.keys(c).filter((k) => !spoken.includes(k));
+    if (extra.length && ins) aff.push(`components: ${extra.join(", ")}`);
+    const mnt = this.a.mounts.get(e.id);
+    if (mnt) { const by = this.a.eff(mnt.to, nowMs); aff.push(`mounted on ${this.a.socketName(mnt.to)}${by.ok && by.moving ? ` (carried by its ${by.moving})` : ""}`); }
+    const sockIds = new Set(socks.map((x) => x.id));
+    const occupants = [...this.a.mounts.entries()].filter(([oid, m]) => !sockIds.has(oid) && (m.to === e.id || sockIds.has(m.to))).map(([oid, m]) => `${oid}${sockIds.has(m.to) ? ` (${this.a.socketRec(m.to)?.name})` : ""}`);
+    if (occupants.length) aff.push(`carrying: ${occupants.join(", ")}`);
+    if (f.ok) {
+      const dx = f.pos[0] - me.x, dz = f.pos[2] - me.z;
+      return `  - [${this.a.handle(e.id)}] ${short}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${f.pos[0].toFixed(1)}, ${f.pos[1].toFixed(1)}, ${f.pos[2].toFixed(1)})${f.pos[1] > 0.05 ? " (elevated)" : ""}${aff.length ? ` — ${aff.join(" · ")}` : ""}`;
+    }
+    const where = mnt ? `position rides ${this.a.socketName(mnt.to)}` : `position unavailable`;
+    return `  - [${this.a.handle(e.id)}] ${short}: ${where} — ${f.why}${aff.length ? ` — ${aff.join(" · ")}` : ""}`;
+  }
+  /** look's row for one thing, or null when nothing by that id is here for me. Marks no chat as seen. */
+  lookRow(id: string, nowMs = this.a.serverNow()): string | null {
+    const e = this.a.entities.get(id); if (!e || !this.a.seesThing(id)) return null;
+    const me = this.a.myPlace(nowMs);
+    return this.thingRow(e, this.a.eff(id, nowMs), me ?? this.a.pos, me !== null, nowMs);
+  }
 
   look(nowMs = this.a.serverNow(), laneLine?: string): string {
     const L: string[] = [];
@@ -713,69 +783,13 @@ export class AgentSenses {
     for (const e of ents) fx.set(e.id, this.a.eff(e.id, nowMs));
     const sortKey = (e: Entity) => { const f = fx.get(e.id)!; return f.ok ? Math.hypot(f.pos[0] - me.x, f.pos[2] - me.z) : Infinity; };
     const ordered = meKnown ? [...ents].sort((a, b) => sortKey(a) - sortKey(b)) : ents;
-    for (const e of ordered) {
-      const f = fx.get(e.id)!;
-      // an Empty (PROTOCOL §3.2) has no lib and is not a light: say so, not ""
-      const drawn = this.a.drawnModelOf(e.id); const short = (drawn ? modelWord(drawn) : "(empty)").split("_").slice(0, 5).join(" ")
-        + (typeof e?.label === "string" && e.label ? ` "${e.label}"` : "");
-      // without inspect, the thing as I perceive it (perceive.js): my fold is already what the wire sent me, and what the
-      // wire carries only for my body's simulation (its collider, a volume) is found by walking into it, not by looking
-      const c = ins ? recordComponents(e) : Object.fromEntries(Object.entries(recordComponents(e)).filter(([k]) => perceivedComp(e.id, k)));
-      const aff: string[] = [];
-      if (typeof c.description === "string" && c.description.trim()) aff.push(quoted(c.description, 200));
-      if (c.openable && typeof c.openable === "object") { const ax = readOut({ openable: c.openable, reactions: c.reactions });
-        const open = openAction(c); aff.push(`${ax.can[0]}: ${ax.state[0]}${open ? ` — act {verb: "use", args: {id: "${this.a.handle(e.id)}", action: "${open}"}}` : ""}`); }
-      const lit = lightOf((this.a.st.entities as Record<string, any>)[e.id]);
-      if (lit) aff.push(`light: #${lit.color.toString(16).padStart(6, "0")}, brightness ${+lit.intensity.toFixed(2)}, reaches ${+lit.range.toFixed(2)}m${lit.important ? ", important (always casts)" : ""}${lit.daytime === "full" ? ", burns at noon" : ""}`);
-      const col = c.collider && typeof c.collider === "object" && !Array.isArray(c.collider) ? c.collider.shape : undefined;
-      const dark = offSwitches(this.a.entities, e.id), by = dark.filter((k) => k !== e.id);
-      if (dark.length) aff.push(`switched off${by.length ? ` with [${by.map((k) => this.a.handle(k)).join("], [")}]` : ""}${by.length && dark.includes(e.id) ? " and by its own switch" : ""}`
-        + ` (not drawn, no collider: ${dark.map((k) => `edit {id: "${this.a.handle(k)}", set: {"flags.disabled": false}}`).join(" and ")} switch${dark.length === 1 ? "es" : ""} it on)`);
-      if ((col === "mesh" || col === "exact" || col === "box") && solidOffRecord(c)) aff.push("collider off: walk-through");
-      else if ((col === "mesh" || col === "exact" || col === "box") && !noOwnCollider(e, this.a)) aff.push(col === "box" ? "collides as a box" : "collides as its mesh (its triangles)");
-      const socks = this.a.socketsOf(e.id);
-      if (socks.length) {
-        const on = (sid: string) => [...this.a.mounts.entries()].filter(([, m]) => m.to === sid).map(([rid]) => rid);
-        const lines = socks.map((x) => { const b = bodyOf(x.station); const who = on(x.id); return b ? `${describeBody(x.name, b, { door: true })}${who.length ? ` — ${who.join(", ")} is on it` : ""}` : null; }).filter(Boolean);
-        const things = socks.filter((x) => !bodyOf(x.station)).map((x) => { const held = on(x.id); return `${x.name}${held.length ? ` (holding ${held.join(", ")})` : ""}`; });
-        if (lines.length) aff.push(`use it (occupy {to: "${this.a.handle(e.id)}", socket}): ${lines.join(" · ")}`);
-        if (things.length) aff.push(`attach points: ${things.join(", ")}`); }
-      if (c.reactions) { const acts = Object.keys(c.reactions).filter((a) => a !== openAction(c)); if (acts.length) aff.push(`reacts to: ${acts.join(", ")}`); }
-      { const gr = grabOf(c); if (gr) aff.push(`${describeGrab(gr, "it")} — act {verb: "grab", args: {id: "${this.a.handle(e.id)}"}}`); }
-      if (c.motion?.type) aff.push(`in motion (${c.motion.type})`);
-      if (c.particles) aff.push(describeParticles(c.particles));
-      { const ents = this.a.st.entities as Record<string, any>;
-        for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
-      if (c.captions) aff.push(describeCaptions(c.captions));
-      if (c.lock) aff.push(`🔒 locked (to lift the lock: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; to change the thing anyway: edit with throughLock: true; both need the right to edit the thing and, in a world with an owner, a rank of at least builder and at least the lock setter's)`);
-      if (c.hidden === true) aff.push(`hidden (not drawn; edit {id: "${this.a.handle(e.id)}", set: {"flags.hidden": false}} shows it)`);
-      const copy = c["copy-of"] ? this.a.copyLine(e.id) : null;
-      if (copy) aff.push(copy);
-      if (c.structure) { try { aff.push(describeStructure(c.structure)); } catch { } }
-      const many = describeInstances(c[INSTANCES]);
-      if (many) aff.push(`${many} (the copies are drawn only: not solid)`);
-      const spoken = ["model", "parent", "object-root", "sockets", "socket", "reactions", "motion", "particles", "picture", "material", "captions", "sound", "video", "lock", "structure", "label", "hidden", "disabled", "description", "openable", "story", "text", "look-at"];
-      if (copy) spoken.push("copy-of");
-      if (many) spoken.push(INSTANCES);
-      if (lit) spoken.push("light");
-      if (col === "mesh" || col === "exact" || col === "box") spoken.push("collider");
-      const extra = Object.keys(c).filter((k) => !spoken.includes(k));
-      if (extra.length && ins) aff.push(`components: ${extra.join(", ")}`);
-      const mnt = this.a.mounts.get(e.id);
-      if (mnt) { const by = this.a.eff(mnt.to, nowMs); aff.push(`mounted on ${this.a.socketName(mnt.to)}${by.ok && by.moving ? ` (carried by its ${by.moving})` : ""}`); }
-      const sockIds = new Set(socks.map((x) => x.id));
-      const occupants = [...this.a.mounts.entries()].filter(([oid, m]) => !sockIds.has(oid) && (m.to === e.id || sockIds.has(m.to))).map(([oid, m]) => `${oid}${sockIds.has(m.to) ? ` (${this.a.socketRec(m.to)?.name})` : ""}`);
-      if (occupants.length) aff.push(`carrying: ${occupants.join(", ")}`);
-      if (f.ok) {
-        const dx = f.pos[0] - me.x, dz = f.pos[2] - me.z;
-        L.push(`  - [${this.a.handle(e.id)}] ${short}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)} ` : ""}at (${f.pos[0].toFixed(1)}, ${f.pos[1].toFixed(1)}, ${f.pos[2].toFixed(1)})${f.pos[1] > 0.05 ? " (elevated)" : ""}${aff.length ? ` — ${aff.join(" · ")}` : ""}`);
-      } else {
-        const where = mnt ? `position rides ${this.a.socketName(mnt.to)}` : `position unavailable`;
-        L.push(`  - [${this.a.handle(e.id)}] ${short}: ${where} — ${f.why}${aff.length ? ` — ${aff.join(" · ")}` : ""}`);
-      }
-    }
-    if (ents.some((e) => e?.reactions) || [...this.a.entities.values()].some(isSocketRec)) {
+    for (const e of ordered) L.push(this.thingRow(e, fx.get(e.id)!, me, meKnown, nowMs));
+    if (ents.some((e) => e?.reactions || e?.book) || [...this.a.entities.values()].some(isSocketRec)) {
       L.push(`  (use a thing: act {verb: "use", args: {id, action?}} · sit or ride: occupy {to: id, socket?} — a thing's \`who\` may limit either, and the reply says; vacate gets you off, escape: true if it holds you)`);
+    }
+
+    if (ents.some((e) => bookNow((e as any)?.book))) {
+      L.push(`  (read a book: look {at: id} brings the words on the pages it lies open at, {at, page} any others, {at, find} the pages that hold some words; none of that turns it · turn it for everyone: act {verb: "use", args: {id, action: "next"}}, or action: "turn" with args: {page: 12})`);
     }
 
     const unread = this.a.inbox.slice(this.inboxCursor);

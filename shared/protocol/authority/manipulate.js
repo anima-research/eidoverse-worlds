@@ -190,7 +190,7 @@ function flyingWorld(st) {
   return spec;
 }
 function shaped(e, id, spec = null) {
-  const bodied = typeof e.c.model === "string" || e.c.mesh !== undefined;
+  const bodied = typeof e.c.model === "string" || e.c.mesh !== undefined || e.c.book !== undefined;
   if (spec && ENGINES[spec.engine]?.rotates && !bodied) refuse("no-shape", `${id} has no model or mesh, so ${spec.engine} has no collider to fly`, "put it down instead (put {id}); give it a model first");
   if (spec && ENGINES[spec.engine]?.rotates && e.c.physics?.shape?.type === "sphere" && !shapeError(e.c.physics.shape)) return;
   if (!isBoxShape(e.c.physics?.shape)) refuse("no-shape", `${id} has no measured shape${bodied ? "" : " (it has no model or mesh)"}, so physics can't fly it`, bodied ? `put it down instead; a builder can re-set its physics (set {id: '${id}', component: 'physics', value: {kind: 'dynamic'}}) and the authority measures it` : "put it down instead; give it a model first");

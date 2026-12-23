@@ -69,7 +69,7 @@ export function dockPins() {
 
 const PANEL_TITLE = { actions: 'action bar', edit: 'builder mode', debug: 'debug panel' };
 const PANEL_WORDS = { world: ['catalog', 'build'], profile: ['avatar', 'presence', 'friends', 'satchel'],
-  chat: ['messages', 'log', 'people'], edit: ['build', 'builder', 'edit', 'place'], settings: ['preferences', 'options'] };
+  chat: ['messages', 'log', 'people'], edit: ['build', 'builder', 'edit', 'place'], settings: ['preferences', 'options'], reader: ['book', 'pages', 'pdf', 'text'] };
 function addDockButton(entry) {
   const { id, label, action } = entry;
   const icon = iconOf(entry);
@@ -116,7 +116,7 @@ function initPanels() {
 export const SEARCH_ENTRY = { id: 'search', icon: 'magnifying-glass', label: 'Search & commands', noAction: true,
   action: () => (isLanternOpen() ? closeLantern() : openLantern()), active: () => isLanternOpen() };
 bus.on('lantern', () => paintDock());
-export const DOCK_NAME = { search: 'Search & commands', edit: 'Builder mode', 'world-settings': 'Manage world' };
+export const DOCK_NAME = { search: 'Search & commands', edit: 'Builder mode', reader: 'Book reader', 'world-settings': 'Manage world' };
 function dockTitle(entry, suffix = '') {
   const name = DOCK_NAME[entry.id] ?? (entry.id.charAt(0).toUpperCase() + entry.id.slice(1));
   const key = entry.id === 'search' ? CHORD : getAction(`panel:${entry.id}`)?.key;

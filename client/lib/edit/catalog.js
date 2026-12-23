@@ -4,9 +4,10 @@ import { sendOps } from './writes.js';
 import { TIER_COLORS } from '../../../shared/perfrank.js';
 import { CONFIG, report, bus } from '../base.js';
 import { libLabels } from '../assets.js';
-import { makeSection, toast } from '../ui/ui.js';
+import { makeSection, toast, flashHint } from '../ui/ui.js';
+import { RIGHTS_WARNING } from '../mediaprefs.js';
 import { escapeHtml } from '../ui/markup.js';
-import { holdGhost } from './build.js';
+import { holdGhost, createBookAtLook } from './build.js';
 import { paintGround } from './groundpanel.js';
 import { paintSky } from './skypanel.js';
 
@@ -231,9 +232,10 @@ addEventListener('drop', async (e) => {
   e.preventDefault();
   const file = e.dataTransfer?.files?.[0];
   if (!file) return;
+  if (/\.pdf$/i.test(file.name)) { flashHint(RIGHTS_WARNING, 4000); await createBookAtLook(file); return; }
   const isVrm = /\.vrm$/i.test(file.name);
   if (!/\.(glb|vrm)$/i.test(file.name)) {
-    toast(`can't ingest ${file.name} — .glb and .vrm only`, 'warn');
+    toast(`can't ingest ${file.name} — .glb, .vrm and .pdf only`, 'warn');
     return;
   }
   toast(`uploading ${file.name} (${(file.size / 1e6).toFixed(1)}MB)…`, 'info');

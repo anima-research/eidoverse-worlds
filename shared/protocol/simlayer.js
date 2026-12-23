@@ -69,7 +69,7 @@ export function liveWorldPose(st, id, liveOf = null) {
 }
 export const engineBox = (ph) => (isBoxShape(ph?.shape) ? ph.shape : null);
 const meshKey = (ph) => { const b = engineBox(ph); return b ? `mesh:${b[0].join(",")}|${b[1].join(",")}` : undefined; };
-export const libOf = (e) => (typeof e?.c.model === "string" ? e.c.model : e?.c.mesh !== undefined ? meshKey(e.c.physics) : undefined);
+export const libOf = (e) => (typeof e?.c.model === "string" ? e.c.model : e?.c.mesh !== undefined || e?.c.book !== undefined ? meshKey(e.c.physics) : undefined);
 const lockedC = (c) => { const v = c?.lock; return v !== undefined && v !== REDACTED && !!v; };
 const sphereShape = (ph) => ph?.shape?.type === "sphere" && !shapeError(ph.shape);
 function fixedSet(st) {

@@ -3,6 +3,7 @@ import { COMPONENTS } from "../componentspec.js";
 import { collisionBoxes } from "../../structure.js";
 import { CTX } from "./ctx.js";
 import { isNum } from "../is.js";
+import { bookBox, bookNow, bookTops } from "../../book.js";
 export const NO_CATALOGUE = Object.freeze({ get: () => undefined, list: () => [] });
 CTX.cat = NO_CATALOGUE;
 const modelOf = (name) => (typeof name === "string" ? CTX.cat.get(name) : undefined);
@@ -52,8 +53,21 @@ export function meshShape(v) {
   if (v.shape === "sphere") return { type: "sphere", radius: r, pos: [0, r, 0] };
   return boxOfM(g).map((c) => c.map(r4));
 }
-/** A thing's geometry: its building's (structure) if it has one, else its mesh's, else its model's. */
-const geomE = (e) => (e?.c.structure !== undefined ? structGeom(e.c.structure) : e?.c.mesh !== undefined ? meshGeom(e.c.mesh) : geomOf(e?.c.model));
+/** What a book measures as it lies, shut or open (shared/book.js bookBox). An open one has two tops, a half each. */
+const BOOKGEO = new WeakMap();
+export function bookGeom(v) {
+  if (!bookNow(v)) return undefined; let g = BOOKGEO.get(v); if (g) return g;
+  const [lo, hi] = bookBox(v), halves = () => { const fold = (lo[0] + hi[0]) / 2, [left, right] = bookTops(v); return [[[lo[0], fold], left], [[fold, hi[0]], right]]; };
+  const tops = bookNow(v).open ? halves() : null, box = [lo, tops ? [hi[0], Math.max(tops[0][1], tops[1][1]), hi[2]] : hi];
+  g = { label: "a book", box, size: box[1].map((x, i) => x - lo[i]), surfaces: tops ? tops.map(([x, y]) => ({ y, x, z: [lo[2], hi[2]] })) : [{ y: hi[1] }],
+    ...(tops ? { solids: tops.map(([x, y]) => [[x[0], lo[1], lo[2]], [x[1], y, hi[2]]]) } : {}) };
+  BOOKGEO.set(v, g); return g;
+}
+/** The engine's shape of a book: its box as it lies, its height by 2 mm and, open, its sides by 5, so that not every page turned is a new shape. */
+export const bookShape = (v) => { const g = bookGeom(v); if (!g) return null; const [lo, hi] = boxOfM(g), up = (x, by) => Math.ceil(x / by - 1e-6) * by, side = (x) => (v.open ? up(x, 0.005) : x);
+  return [[-side(-lo[0]), lo[1], lo[2]], [side(hi[0]), Math.max(0.002, up(hi[1], 0.002)), hi[2]]].map((c) => c.map(r4)); };
+/** A thing's geometry: its building's (structure) if it has one, else its mesh's, else its model's, else its book's. */
+const geomE = (e) => (e?.c.structure !== undefined ? structGeom(e.c.structure) : e?.c.mesh !== undefined ? meshGeom(e.c.mesh) : e?.c.model === undefined && e?.c.book !== undefined ? bookGeom(e.c.book) : geomOf(e?.c.model));
 /** Run fn with world w's catalogue in force (also for callers outside request(), e.g. a server's settle tick). */
 export function withCatalogue(w, fn) { const prev = CTX.cat; CTX.cat = w.catalogue ?? NO_CATALOGUE; try { return fn(); } finally { CTX.cat = prev; } }
 export { modelOf, geomOf, boxOfM, geomE };

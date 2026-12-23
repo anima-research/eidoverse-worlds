@@ -237,7 +237,7 @@ function rights(w, st, s, who, role, op, at, made, pause) {
     return scriptRights(w, st, cap, op, at, made);
   }
   if (!cap.ids.includes(op.id) || !cap.comps.includes(op.comp)) refuse("rights", `${cap.kind === "reaction" ? `the '${cap.action}' handler` : cap.kind} may change only ${cap.comps.join("/")} of ${cap.ids.map(idSaid).join(", ")}, not ${op.op} ${at}`, "a capability is scoped to what it names");
-  if (cap.kind === "reaction" && lacks(w, st, cap.author, op, made, { viaCap: true })) refuse("rights", `'${cap.action}' was set up by ${said(cap.author)}, who can't change ${at} any more`, "ask someone with the rights to set the reactions again");
+  if (cap.kind === "reaction" && !cap.own && lacks(w, st, cap.author, op, made, { viaCap: true })) refuse("rights", `'${cap.action}' was set up by ${said(cap.author)}, who can't change ${at} any more`, "ask someone with the rights to set the reactions again");
   if (cap.kind === "handle" && cap.via === "punt") { const ph = st.entities[op.id]?.c.physics; const n = ph?.who ?? DEFAULT_WHO;
     if (ph?.kind !== "dynamic") refuse("not-dynamic", `${op.id} isn't something you can punt`, "");
     if (!admits(st, actor, n)) refuse("rights", `only ${whoWords(n)} may punt ${op.id}; you hold ${R.roleWords(wcOf(st), role)}`, "ask the owner to set physics.who"); }

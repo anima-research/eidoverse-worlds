@@ -21,3 +21,7 @@ Current contents:
 - `eidoverse/assets/animations/sitting_normal_chair.vrma` — the corrected
   sit clip (see docs/history/INCIDENTS.md, the stale-cache incident of 2026-08-19,
   and seats.ts's precedence notes).
+- `eidoverse/assets/book_materials/cloth_tone.jpg` — the photograph that
+  cloth-bound books are dyed by (ambientCG Fabric039, CC0). The library has
+  it since `baf3d76` (2026-12-22), later than `LIBRARY_PIN`
+  (`test/gate/run.ts`). Delete it here when the pin moves past that.

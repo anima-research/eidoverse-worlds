@@ -11,7 +11,7 @@ import { txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/s
 import { LIMITS as SCRIPT_LIMITS } from "../shared/protocol/scriptrules.js";
 import { DISK } from "../shared/protocol/authority/ctx.js";
 import { clientSnapshotOf, spokenOf } from "../shared/protocol/replica.js";
-import { redactedBodies } from "../shared/protocol/fold.js";
+import { opsQuiet, redactedBodies } from "../shared/protocol/fold.js";
 import { viewState, idOut } from "../shared/protocol/view.js";
 import { holdWire } from "../shared/grab.js";
 import { hear } from "../shared/chatwindow.js";
@@ -388,7 +388,9 @@ export class WorldLog {
   clientSnapshot(actor: string) {
     const X = actIndexOf(this.live); const E = this.live.entries;
     const acts: number[] = X.actsOf.get(actor) ?? [], mine: number[] = [];
-    for (let k = acts.length - 1; k >= 0 && mine.length < 40; k--) { const q = acts[k]; if (!["undo", "create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && !X.undone.has(q) && X.resultOf.has(q)) mine.push(q); }
+    // a page turned is no edit: left in, a few minutes' reading would push every edit out of the forty Ctrl+Z is given
+    const turned = (q: number) => E[q].verb === "use" && opsQuiet(E[X.resultOf.get(q)!]).every((o: Any) => o.comp === "book");
+    for (let k = acts.length - 1; k >= 0 && mine.length < 40; k--) { const q = acts[k]; if (!["undo", "create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && !X.undone.has(q) && X.resultOf.has(q) && !turned(q)) mine.push(q); }
     mine.reverse();
     return { ...clientSnapshotOf(this.live), mine, actor, names: this.names([...this.actors, actor]), holds: this.holds() };
   }

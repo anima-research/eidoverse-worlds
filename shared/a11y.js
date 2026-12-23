@@ -3,6 +3,7 @@ import { isBase, whoWords } from './protocol/roles.js';
 import { grabOf } from './grab.js';
 import { bodyOf } from './sockbody.js';
 import { describeParticles } from './particles.js';
+import { BOOK_ACTIONS, bookBars, bookNow, bookState } from './book.js';
 
 export const DESCRIPTION_LOOK_MAX = 200;
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v) && v.purged !== true;
@@ -34,6 +35,7 @@ export function readOut(c, { name = null, heldBy = null, lookup = () => null, so
   }
   if (isObj(c.reactions)) { const acts = Object.keys(c.reactions).filter((a) => a !== open); if (acts.length) out.can.push(`can be used: ${acts.join(', ')}`); }
   if (isObj(c.openable)) out.state.push(c.openable.open === true ? 'open' : c.openable.locked === true ? 'shut and locked' : 'shut');
+  if (bookNow(c.book)) { out.can.push(`can be read (use ${BOOK_ACTIONS.filter((a) => !bookBars(c.book, a)).map((a) => `'${a}'`).join(', ')}${c.book.who === undefined || isBase(c.book.who) ? '' : `: only ${whoWords(c.book.who)} may`})`); out.state.push(bookState(c.book)); }
   if (heldBy) out.state.push(`held by ${heldBy}`);
   if (c.lock === true || isObj(c.lock)) out.state.push(`fixed in place${isObj(c.lock) && c.lock.rank && c.lock.rank !== 'builder' ? ` (${c.lock.rank} lock)` : ''}`);
   if (c.hidden === true) out.state.push('hidden (not drawn)');
