@@ -1113,6 +1113,26 @@
    "fx"
   ]
  },
+ "ground": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "style": "string"
+  },
+  "enums": {
+   "style": [
+    "plain",
+    "tiles"
+   ]
+  },
+  "required": [
+   "style"
+  ],
+  "docs": {
+   "style": "plain (blue-grey with a 2 m grid, the ground every world had before the tiles) | tiles (dark, in faint metre tiles)"
+  },
+  "on": "world"
+ },
  "body-default": {
   "status": "trial",
   "perceived": true,

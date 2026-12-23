@@ -46,8 +46,11 @@ Then `screenshot {}` and adjust one number at a time. `undo` takes the last chan
 | `tonemapExposure` | how bright the whole picture is. 2 is twice as bright, 0.5 is half | 1 |
 | `tonemapMode` | how very bright colours are fitted onto a screen. `neutral` keeps the colours you chose. `aces` looks like film: more contrast, and bright colours turn pale. `agx` is softer and keeps the hue of bright light. `reinhard` is the flattest. `linear` does nothing, so bright areas go flat white | `aces` when nothing is stored. A new world stores `neutral` when it is founded |
 
-In a world with a sky and no terrain, storing or removing `tonemapMode` also changes the plain ground: worlds from before
-the tiled floor keep their old one for as long as they store no curve.
+### The default floor
+
+Where a world has a sky and no terrain, `@world`'s `ground` says how its floor looks: `{style: "tiles"}` is dark with faint
+metre tiles, and `{style: "plain"}` is the older blue-grey one with a 2 m grid. A new world stores `tiles` when it is
+founded; a world with nothing stored is on the plain one. Nothing in `environment` changes it.
 
 ### Light that comes from everywhere
 

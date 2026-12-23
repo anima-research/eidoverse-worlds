@@ -167,22 +167,23 @@ try {
   { const off = (k: "side" | "top") => Math.max(...lit4[k].map((v, i) => Math.abs(v - black4[k][i]))), s4: Seen = { windows: WINDOWS, gpuGone: lit4.gone || black4.gone, fallback: fb, ref: lit4.top };
     row("EN4", "Under the basic sky a mirror ball shows the sky (black without its image), and a rough box is lit the same with it as without it, within a level.",
       pixelVerdict(lum(lit4.ball) > lum(black4.ball) + 60 && lum(lit4.top) > 40 && off("side") <= 1 && off("top") <= 1, s4), unseen(s4), JSON.stringify({ lit4, black4 })); }
-  // ---- PG: under that sky, the same world with its founding's tone curve gone is a world made before the tiled ground, and
-  // stands on the plain one: a 2 m grid instead of metre tiles. Seen from straight above, between the lines of both ----
+  // ---- PG: under that sky, the same world with its founding's ground gone is a world made before the tiled ground, and
+  // stands on the plain one, whatever its tone curve: a 2 m grid instead of metre tiles. Seen from straight above, between the lines of both ----
   const floorNow = (name: string) => js(`const { THREE, plainGroundShown } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
     for (let i = 0; i < 20; i++) await new Promise((r) => requestAnimationFrame(r));
     const S = c.myState.pos, X = Math.round((S.x - 9) / 2) * 2 + 0.5, Z = Math.round((S.z - 9) / 2) * 2 + 0.5;
     let url = null, error = null; try { url = captureFrom(new THREE.Vector3(X, 1, Z + 0.001), new THREE.Vector3(X, 0, Z)); } catch (e) { error = e.message; }
     return { url, error, plain: plainGroundShown(), gone: !!globalThis.__gpuLost?.fired };`)
     .then((r: any) => { const img = r.url ? shot(r.url, name) : null; return { ...r, url: undefined, c: img ? patch(img, img.width / 2, img.height / 2) : null }; });
-  const envWas = await js(`return (await import('/lib/state.js')).state.st.environment ?? null;`);
+  const envWas = await js(`return (await import('/lib/state.js')).state.st.environment ?? null;`), groundWas = await js(`return (await import('/lib/state.js')).state.st.ground ?? null;`);
+  const groundTo = (value: unknown) => js(`return await (await import('/lib/net.js')).sendRequest(${JSON.stringify(value === null ? "delete" : "set")}, ${JSON.stringify(value === null ? { id: "@world", component: "ground" } : { id: "@world", component: "ground", value })});`);
   const env = (value: unknown) => js(`return await (await import('/lib/net.js')).sendRequest(${JSON.stringify(value === null ? "delete" : "set")}, ${JSON.stringify(value === null ? { id: "@world", component: "environment" } : { id: "@world", component: "environment", value })});`);
-  await env({ tonemapMode: "aces" }); const tiled = await floorNow("pg-tiled");   // the same curve on both, so only the floor differs
-  await env(null); const plain = await floorNow("pg-plain");
+  await env({ tonemapMode: "aces" }); await env(null); const tiled = await floorNow("pg-tiled");   // the curve picked, then cleared: the tiles stay. The same curve on both, so only the floor differs
+  await groundTo(null); const plain = await floorNow("pg-plain"); if (groundWas) await groundTo(groundWas);
   if (envWas) await env(envWas);
   { const sPg: Seen = { windows: WINDOWS, gpuGone: tiled.gone || plain.gone, fallback: fb, ref: plain.c };
-    row("PG2", "Under a sky on level ground, a world with no stored tone curve is drawn on the plain blue-grey ground, brighter and bluer than the tiled one a new world has.",
-      pixelVerdict(plain.plain === true && tiled.plain === false && !!plain.c && !!tiled.c && plain.c[2] >= tiled.c[2] + 3 && lum(plain.c) > lum(tiled.c) + 1, sPg), unseen(sPg), JSON.stringify({ tiled, plain, envWas })); }
+    row("PG2", "Under a sky on level ground, a world with no stored ground is drawn on the plain blue-grey one, brighter and bluer than the tiles a new world has and keeps when its tone curve is cleared.",
+      pixelVerdict(plain.plain === true && tiled.plain === false && !!plain.c && !!tiled.c && plain.c[2] >= tiled.c[2] + 3 && lum(plain.c) > lum(tiled.c) + 1, sPg), unseen(sPg), JSON.stringify({ tiled, plain, envWas, groundWas })); }
   await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
   await until("The basic sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
   const base0 = await rest();

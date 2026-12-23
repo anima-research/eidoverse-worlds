@@ -292,7 +292,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `physics-joint:<name>` (the constraint between two bodies) and `joint` (a skeleton node), both
   reserved, and on
   `@world`: `about`, `bounds`, `spawn`, `roles:<identity>`, `default-role`,
-  `sky`, `environment`, `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
+  `sky`, `environment`, `ground` (how the default floor looks: `plain | tiles`; a new world stores `tiles` at its founding, absent is `plain` under a sky), `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
   `script-settings`, `blueprints:<hash>`, `assets:<key>`, `capacity`, `schemas:<name>` (reserved).
 - **Objects.** An object is a root and its parts. The root is the entity with the `object-root {}` component. The
   entities under the root are its parts. If a part has its own `object-root`, it is the root of another object. An entity

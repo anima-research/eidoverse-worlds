@@ -621,11 +621,13 @@ if (runs("EV1")) { let now = clock.t + 7000; const w = openLive(root + "erased/"
     "EV1 the purge erased whose rights installed tag: it acts for nobody (not as a newcomer, which here builds), and says why", r); }
 
 // ---- TN: a new world's tone curve is Neutral (R 12-09); a fork copies its parent's, so it writes none ----
-if (runs("TN1")) { let now = clock.t + 7200; const w = openLive(root + "neutral/", "neutral", { kindOf: LABKIND, now: () => now });
+if (runs("TN1", "TN2")) { let now = clock.t + 7200; const w = openLive(root + "neutral/", "neutral", { kindOf: LABKIND, now: () => now });
   const f = request(w, "ann", "create-world", { title: "neutral" }), w2 = openLive(root + "neutral-fork/", "neutral-fork", { kindOf: LABKIND, now: () => now });
   const k = request(w2, "ann", "create-world", { title: "fork", from: { world: w.worldId, seq: 1, head: "0".repeat(64) } });
   const w3 = openLive(root + "neutral-reset/", "neutral-reset", { kindOf: LABKIND, now: () => now });
   const z = request(w3, "ann", "create-world", { title: "reset", from: { world: w.worldId, head: "0".repeat(64) } });   // a reset names its predecessor without a seq
+  const gr = [w, w2, w3].map((x) => x.state().entities["@world"]?.c.ground?.style ?? null);
+  ok(JSON.stringify(gr) === '["tiles",null,"tiles"]', "TN2 …and ground {style: tiles} the same way: founded and reset worlds store it, a fork's founding writes none", gr);
   ok(f.ok && w.state().entities["@world"]?.c.environment?.tonemapMode === "neutral" && k.ok && w2.state().entities["@world"]?.c.environment === undefined && z.ok && w3.state().entities["@world"]?.c.environment?.tonemapMode === "neutral",
     "TN1 founding writes environment {tonemapMode: neutral}, and so does a reset (a fresh empty world); a fork's founding writes none (its copy brings the parent's)", [w.state().entities["@world"]?.c.environment, w2.state().entities["@world"]?.c.environment, w3.state().entities["@world"]?.c.environment, f.refused ?? k.refused ?? z.refused]); }
 

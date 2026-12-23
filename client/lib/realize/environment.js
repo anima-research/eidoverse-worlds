@@ -13,11 +13,10 @@ const level = (st) => !st.terrain || flatHeightOf(st.terrain) !== null;
 const DAY = CONFIG.params.get('nosky') === 'day';
 /** The sky a world is drawn under: its own; else none on level ground (null); else the plain clear day. */
 export const skyOf = (st) => st.sky ?? (level(st) && !DAY ? null : NO_SKY);
-/** Whether a world stands on the plain ground it was made on (core.js showPlainGround) instead of the tiled one: level
- *  ground, a sky drawn over it, and no tone curve stored. A new world stores its curve at its founding (authority/verbs.js),
- *  so that is what tells the two apart. The rest of `environment` doesn't: a weather change moves an old sky's exposure and
- *  fog there (authority/writes.js), and an owner may set a fog, and neither is a reason for the floor to change. */
-export const plainGroundOf = (st) => level(st) && !!skyOf(st) && st.environment?.tonemapMode === undefined;
+/** Whether a world stands on the plain ground it was made on (core.js showPlainGround) instead of the tiled one: level ground, a
+ *  sky drawn over it, and no tiles stored. A new world stores them at its founding (@world.ground, authority/verbs.js), and
+ *  nothing else decides: not the tone curve, and not whatever else its `environment` holds. */
+export const plainGroundOf = (st) => level(st) && !!skyOf(st) && st.ground?.style !== 'tiles';
 
 const groundArgs = (st) => { const t = withShaping(st.terrain, st.terrainFeatures, st.terrainTiles);
   return t ? (st.water ? { ...t, water: st.water } : t) : st.water ? { stageFloor: true, water: st.water } : null; };
@@ -34,7 +33,7 @@ function reconcileEnvironment() {
 
 function onWorld({ key, ts }) {
   const st = state.st;
-  if (key === 'terrain' || key === 'sky' || key === 'environment') applyGroundLook(plainGroundOf(st));
+  if (key === 'terrain' || key === 'sky' || key === 'ground') applyGroundLook(plainGroundOf(st));
   switch (key) {
     case 'terrain': case 'water': case 'terrainFeatures': case 'terrainTiles': applyTerrainState(groundArgs(st));
       if (key === 'terrain' && !st.sky) applySkyFolded(skyOf(st));   // a terrain laid or lifted changes which default sky this is

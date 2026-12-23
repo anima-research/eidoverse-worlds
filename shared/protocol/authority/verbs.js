@@ -45,8 +45,9 @@ const FOUNDING_VERBS = {
       setOp("@world", "default-role", { role: "builder" }),
       setOp("@world", "role-defs", { moderator: { can: { readChat: true } } }),
       setOp("@world", "speech", { proximity: true, near: 3, radius: 20 }),
-      // a new world's tone curve is Neutral (R 12-09; absent stays ACES for every world before it); a fork copies its parent's
-      ...(a.from?.seq === undefined ? [setOp("@world", "environment", { tonemapMode: "neutral" })] : [])];
+      // a new world's tone curve is Neutral (R 12-09; absent stays ACES for every world before it) and its floor the tiles (absent
+      // stays the plain one); a fork copies its parent's
+      ...(a.from?.seq === undefined ? [setOp("@world", "environment", { tonemapMode: "neutral" }), setOp("@world", "ground", { style: "tiles" })] : [])];
     for (const op of ops) valueCheck(emptyState(), op, { now: w.now() });
     w.append({ kind: "genesis", actor: "system", body: { dialect: DIALECT, v: VERSION, nonce: nonce16(w), owners: [a.ownerKey ? [a.ownerKey] : [], [cu.operator()]], sequencer: cu.sequencer(),
       ...(a.from?.seq !== undefined ? { parent: { world: a.from.world, seq: a.from.seq, head: a.from.head } } : {}),
