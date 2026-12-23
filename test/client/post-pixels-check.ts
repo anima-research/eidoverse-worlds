@@ -103,13 +103,16 @@ try {
     globalThis.__setB(0); const a = await p.settle(p.plainFrame);
     globalThis.__setB(1.5); const b = await p.settle(p.postFrame);
     globalThis.__setB(3); const c = await p.settle(p.postFrame);
+    let worlds = 0; const draw = p.renderer.render; p.renderer.render = function (s, ...a) { if (s === p.S) worlds++; return draw.call(this, s, ...a); }; await p.postFrame(); p.renderer.render = draw;
     const [cx, cy] = p.proj(p.hot), r = 0.45 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;   // the emitter's radius on screen
     const ring = (px) => px ? p.lum(px, cx, cy, r * 1.4, r * 2.4) : null;
     p.S.remove(p.hot);
-    return { settled: !!a && !!b && !!c, ring: [ring(a), ring(b), ring(c)], r };`);
+    return { worlds, settled: !!a && !!b && !!c, ring: [ring(a), ring(b), ring(c)], r };`);
   console.log(`  · ${JSON.stringify(glow)}`);
   const [r0, r1, r3] = glow.ring ?? [];
   check("PX2 an emitter at 12× white glows: the ring round it is brighter with glowIntensity 1.5 than plain, and brighter still at 3", glow.settled && r1 > r0 + 4 && r3 > r1 + 2, JSON.stringify(glow));
+
+  check("PX2b a glowing frame draws the world once, whatever reads its picture", glow.worlds === 1, glow.worlds);
 
   // PX3: back to none disposes the targets (every render-target texture the pipeline made is destroyed; a bare texture
   // count is not the measure: the page creates its own textures between frames); PX4: the scene pass follows the buffer

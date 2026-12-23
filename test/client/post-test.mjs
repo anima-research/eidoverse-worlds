@@ -70,7 +70,8 @@ check('P0 post.js, render.js and settings.js import headless', !imported, import
 
 const frame = () => { draws.length = 0; try { R.renderWorld?.(); } catch (e) { draws.push({ threw: e?.message ?? String(e) }); } return draws.slice(); };
 const plain = (d) => d.length === 1 && d[0].sc === scene && d[0].cam === camera;
-const viaPipe = (d) => d.length >= 1 && d.every((x) => x.sc?.isQuadMesh && x.sc.name === 'Render Pipeline') && !d.some((x) => x.sc === scene);
+// the scene once, into the pipeline's own target, then its output quad
+const viaPipe = (d) => d.length === 2 && d[0].sc === scene && !!d[0].target && d[1].sc?.isQuadMesh && d[1].sc.name === 'Render Pipeline';
 const dbg = () => { try { const { _pipe, ...r } = post.postDebug(); return r; } catch (e) { return { error: e?.message ?? String(e) }; } };
 const live = () => { try { return post.postDebug()._pipe ?? null; } catch { return null; } };
 const show = (d) => d.map((x) => x.threw ? `threw ${x.threw}` : x.sc === scene ? 'scene' : x.sc?.name ?? x.sc?.type ?? '?');
@@ -141,7 +142,7 @@ console.log('WORLD — glowEnabled: one pipeline, Godot\'s numbers');
     && p.encode?.isRenderOutputNode && p.encode.getToneMapping() === null && p.encode.outputColorSpace === null && p.pipe.outputNode !== p.encode
     && p.pipe._contextData?.toneMapping === THREE.ACESFilmicToneMapping && p.pipe._contextData?.outputColorSpace === THREE.SRGBColorSpace,
     p?.pipe && [p.pipe.outputColorTransform, p.encode?.constructor?.name, p.encode?.getToneMapping?.(), p.pipe._contextData?.toneMapping, p.pipe._contextData?.outputColorSpace]);
-  check('P2t …and the renderer\'s own output transform is off while the quad draws (not applied twice)', d.length > 0 && d.every((x) => x.toneMapping === THREE.NoToneMapping && x.colorSpace === THREE.ColorManagement.workingColorSpace), d.map((x) => [x.toneMapping, x.colorSpace]));
+  check('P2t …and the renderer\'s own output transform is off while the quad draws (not applied twice)', d.length > 0 && d.slice(-1).every((x) => x.toneMapping === THREE.NoToneMapping && x.colorSpace === THREE.ColorManagement.workingColorSpace), d.map((x) => [x.toneMapping, x.colorSpace]));
   check('P2t …and put back after', renderer.toneMapping === THREE.ACESFilmicToneMapping && renderer.outputColorSpace === THREE.SRGBColorSpace);
 
   glow({ ...ON, glowIntensity: 1.5, glowStrength: 1.5, glowBloom: 0.2, glowHdrThreshold: 0.8, glowHdrScale: 1, glowHdrLuminanceCap: 20, glowBlendMode: 'additive' }); d = frame();

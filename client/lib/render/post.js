@@ -113,7 +113,7 @@ export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); }
 const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
 const viewerAo = () => (settings.effective('post.enabled') ? (settings.effective('post.ao') ?? 100) / 100 : 0);
 const viewerSsil = () => (settings.effective('post.enabled') ? (settings.effective('post.ssil') ?? 100) / 100 : 0);
-let built = null;          // { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, explicit, u, scene, camera, key, frames, smaaCurve, aa, encode }
+let built = null;          // { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, u, scene, camera, key, frames, smaaCurve, aa, encode }
 let failed = null;
 let builds = 0, active = false, why = 'no pass asked: the world\'s environment sets no glowEnabled';
 
@@ -185,14 +185,10 @@ function build(renderer, scene, camera, key) {
   // single-sampled under TAA, as Godot's: the jitter antialiases, and the resolve loads the pass's texels
   const scenePass = pass(scene, camera, { samples: passes.includes('taa') ? 0 : renderer.samples });   // set now: draw() may draw it before the pipeline sets it up
   scenePass.renderTarget.isWorldPass = true;   // the world's own pass for syncgate: a WebGL link met here defers a frame
-  // every draw renews the passes: three runs FRAME nodes once per ANIMATION frame, and a still is a second draw inside one
-  // (capture.js renders from a socket message, outside the loop), which composited the loop's last scene pass from the last
-  // pose (glow since 41b8b9d77). RENDER: once per render of the output quad, i.e. once per draw (post-pixels PXA9)
-  scenePass.updateBeforeType = THREE.NodeUpdateType.RENDER;
-  // …except under SSIL or TAA, where draw() draws it itself, then the lit colour, then the resolve (Godot's and Bevy's order),
-  // and nothing that reads it draws it again
-  const explicit = passes.includes('taa') || passes.includes('ssil');
-  if (explicit) scenePass.updateBeforeType = THREE.NodeUpdateType.NONE;
+  // draw() draws it itself, once, before anything that reads it (then the lit colour, then the resolve: Godot's and Bevy's
+  // order). Left to three it is drawn by each pass that meets it: with glow, the output pass and the glow's high pass both, so
+  // the whole world twice a frame (12-22). Drawn once at the depth of a plain frame, it also finds the plain frame's programs
+  scenePass.updateBeforeType = THREE.NodeUpdateType.NONE;
   const color = scenePass.getTextureNode('output');
   const u = glowUniforms();
   // ambient occlusion (render/ao.js): drawn before this pipeline each frame (draw below), read inside the scene pass's
@@ -233,7 +229,9 @@ function build(renderer, scene, camera, key) {
   let out = ac, glow = null;
   if (passes.includes('glow')) {
     glow = bloomNode(seen, 1, 0, 1);
-    glow.updateBeforeType = THREE.NodeUpdateType.RENDER;   // once per draw, as the scene pass
+    // every draw renews it: three runs FRAME nodes once per ANIMATION frame, and a still is a second draw inside one (capture.js
+    // renders from a socket message, outside the loop), which composited the last frame's glow over a new pose (post-pixels PXA9)
+    glow.updateBeforeType = THREE.NodeUpdateType.RENDER;
     const F = ae ? ae.factor : float(1);   // the factor alone in the high pass's own material (no second updateBefore)
     glow.highPassFn = glowHighPass(u, (input) => input.rgb.mul(u.exp).mul(F));
     out = glowOver(ac, glow.rgb, u);   // ac: here already × the auto exposure factor
@@ -254,7 +252,7 @@ function build(renderer, scene, camera, key) {
     pipe.outputNode = deband(encode);   // Godot dithers in SMAA's blend, last
   }
   builds++;
-  built = { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, explicit, u, scene, camera, key, frames: 0, smaaCurve, aa, encode };
+  built = { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, u, scene, camera, key, frames: 0, smaaCurve, aa, encode };
   tune(built);
 }
 
@@ -312,7 +310,7 @@ function draw(renderer, scene, camera, key) {
     if (watch) device.pushErrorScope('validation');
     try {
       if (b.pre) { b.pre.render(renderer); b.ao?.bind(); }   // the pre-pass (and AO) before the scene pass reads them
-      if (b.explicit) { b.scenePass.updateBefore({ renderer }); b.litPass?.render(renderer); b.taa?.resolve(renderer); }   // scene pass, lit colour, resolve, then the rest
+      b.scenePass.updateBefore({ renderer }); b.litPass?.render(renderer); b.taa?.resolve(renderer);   // scene pass, lit colour, resolve, then the rest
       b.pipe.render();
     } finally {
       b.taa?.unjitter(camera);
