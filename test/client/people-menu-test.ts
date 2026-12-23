@@ -18,7 +18,7 @@ const { menuAt } = await import(L + "ui/people.js");
 {
   const m = menuAt("Mo2", 10, 10); const bs = [...(m?.querySelectorAll(".sp-ctx-item") ?? [])] as any[];
   const line = bs.find((b) => /you can't act on equal or higher ranks/.test(b.textContent));
-  S.check("PM1 the rank line for an equal-ranked moderator is dimmed and disabled, matched by its id, not its words",
-    !!line && line.disabled === true && line.classList.contains("dim") && bs.filter((b) => b.disabled).length === 1, JSON.stringify(bs.map((b) => [b.textContent, b.disabled])));
+  S.check("PM1 the rank line for an equal-ranked moderator is dimmed and disabled, matched by its id, not its words (the consent rows' heading is the only other disabled row)",
+    !!line && line.disabled === true && line.classList.contains("dim") && bs.filter((b) => b.disabled && b !== line).map((b) => b.textContent).join() === "Let Mo2 touch and move you:", JSON.stringify(bs.map((b) => [b.textContent, b.disabled])));
 }
 S.done();

@@ -23,7 +23,7 @@ import { mergePose } from "../shared/humanoid.js";
 import { resolveBriefing } from "../shared/briefing.js";
 import { requestGrid, shapeReady, withShaping } from "../shared/terrainshape.js";
 import { foldOffset } from "../shared/clockoffset.js";
-import { bodyHeightFor, forgetReadings, headerAndJson } from "./rigbones.ts";
+import { bodyHeightFor, bodyHalfWidthFor, cachedBodyHalfWidth, forgetReadings, headerAndJson } from "./rigbones.ts";
 import { glbJson } from "./rig.ts";
 import { surfaceOffset, waveClock } from "../shared/waves.js";
 import { floatStep, footprintSurface } from "../shared/buoyancy.js";
@@ -60,7 +60,7 @@ import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
 import { worldPose } from "../shared/protocol/simlayer.js";
 import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
-import { spawnOf, fallBackOf, pickSpawnPos, belowWorld, FELL } from "../shared/spawn.js";
+import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, bodyAvoidRadius, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/bodyscale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
@@ -298,6 +298,7 @@ export class WorldAgent {
       host: hostEff?.ok ? hostEff : null,
       fallbackPos: [this.pos.x, this.pos.y, this.pos.z],
       fallbackYaw: this.yaw,
+      occupied: this.occupiedPositions(),
       isClear: (from: number[], reach: number[]) => this.walkStructures(this.walkSupport(from[1], from[0], from[2]))
         .every((s) => s.clear({ x: from[0], z: from[2] }, { x: reach[0], z: reach[2] })),
     });
@@ -350,7 +351,7 @@ export class WorldAgent {
   pings: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }[] = [];
   onPing: ((p: { ts: number; kind: string; who: string; text?: string }) => void) | null = null;
   /** live world events (say, act, arrive, leave, activity, weather, world-change) — the channel fan-out hook */
-  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; addressed?: boolean; addressedBy?: "mention" | "talk-at" | "none"; part?: "ground" }) => void) | null = null;
+  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; addressed?: boolean; addressedBy?: "mention" | "talk-at" | "wake-on-say" | "none"; part?: "ground" }) => void) | null = null;
   /** MEDIA seam. The SFU's publish path is gated to the embodied primary, which
    *  for an agent is this server, so the door relays the media-signalling frames
    *  between the world and a local voice sidecar. The door never synthesizes,
@@ -412,6 +413,8 @@ export class WorldAgent {
   activityRadiusM = ACTIVITY_RADIUS_M;
   /** Whether facing/talk-at wakes this agent without an explicit mention (published as `talkAt: false` on pose when off). */
   talkAt = true;
+  /** Opt-in: wake on every heard `say` (humans or agents) within hearing/earmuffs range. Off by default. */
+  wakeOnSay = false;
   worldInfo: Record<string, unknown> = {};
   speechState: any = null;
   earmuffsRadius: number | null = null;
@@ -442,7 +445,7 @@ export class WorldAgent {
   actorId: string | null = null;
   readonly chatCache: ChatCache | null;
 
-  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
+  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
     this.tickEveryMs = opts.tickEveryMs ?? TICK_MS;
     this.resolveRelative = opts.resolveRelative ?? true;
     this.chatCache = opts.chatCache ?? null;
@@ -451,6 +454,7 @@ export class WorldAgent {
     this.displayName = opts.displayName ?? process.env.AGENT_DISPLAY_NAME ?? "";
     this.dropMentionQualifiers = opts.dropMentionQualifiers ?? true;
     this.talkAt = opts.talkAt ?? true;
+    this.wakeOnSay = opts.wakeOnSay ?? false;
     this.world = opts.world ?? process.env.WORLD_NAME ?? "commons";
     this.avatar = opts.avatar ?? process.env.AGENT_AVATAR ?? DEFAULT_BODY;
     this.agentToken = opts.agentToken ?? process.env.AGENT_TOKEN ?? "";
@@ -937,6 +941,9 @@ export class WorldAgent {
     this.bodyReader?.forget(id);
     this.people.set(id, { id, avatar, pose, declares: typeof declares === "string" && declares ? declares : null, stalled: false, observedAt: pose ? Date.now() : null,
       bodyGeneration: ++this.bodyGenerationCounter });
+    if (id !== this.name && this.ws?.readyState === 1 && avatar && this.httpBase) {
+      void bodyHalfWidthFor(this.httpBase, avatar).catch(() => {});
+    }
   }
 
   private invalidateBodyAsset(name: string, path?: string, v?: unknown) {
@@ -960,6 +967,9 @@ export class WorldAgent {
       if (fresh) p.avatar = fresh;
       p.bodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(p.id);
+      if (p.id !== this.name && this.ws?.readyState === 1 && p.avatar && this.httpBase) {
+        void bodyHalfWidthFor(this.httpBase, p.avatar).catch(() => {});
+      }
     }
   }
 
@@ -1210,17 +1220,18 @@ export class WorldAgent {
     this.pos.x = pos[0]; this.pos.y = pos[1]; this.pos.z = pos[2]; if (yaw !== undefined) this.yaw = yaw;
     this.returnBody();
   }
-  private occupiedPositions(opts?: { liveOnly?: boolean }): number[][] {
-    const out: number[][] = [];
+  private occupiedPositions(opts?: { liveOnly?: boolean }): { x: number; y: number; z: number; r: number }[] {
+    const out: { x: number; y: number; z: number; r: number }[] = [];
     const now = this.serverNow();
     for (const p of this.people.values()) {
       if (p.id === this.name) continue;
       if (opts?.liveOnly && p.stalled) continue;
+      const r = bodyAvoidRadius(cachedBodyHalfWidth(this.httpBase, p.avatar) ?? undefined, p.pose?.scale);
       if (this.mounts.has(p.id)) {
         const e = this.eff(p.id, now);
-        if (e.ok) { out.push([e.pos[0], e.pos[1], e.pos[2]]); continue; }
+        if (e.ok) { out.push({ x: e.pos[0], y: e.pos[1], z: e.pos[2], r }); continue; }
       }
-      if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) out.push(p.pose.p);
+      if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) out.push({ x: p.pose.p[0], y: p.pose.p[1], z: p.pose.p[2], r });
     }
     return out;
   }
@@ -1999,13 +2010,14 @@ export class WorldAgent {
         if (this.navGrid?.gen !== navKey) this.navGrid = { gen: navKey, grid: makeNavGrid(probe) };
         grid = this.navGrid.grid;
       }
+      const avoid = this.occupiedPositions();
       const nav = inWorld(this.world, () => {
         const fy = standOn(feet, surface) ?? feetY;
         const from = { x: fromX, y: fy, z: fromZ };
         return withoutColliders(passable, () => {
-          const first = grid.route(from, { x, z, y, ...near });
+          const first = grid.route(from, { x, z, y, ...near, avoid });
           if (!("refusal" in first) || !near.bodyAt) return first;
-          const beside = grid.route(from, { x, z, y, ...near, above: 0 });
+          const beside = grid.route(from, { x, z, y, ...near, above: 0, avoid });
           return "refusal" in beside ? first : beside;
         });
       });
@@ -2601,8 +2613,33 @@ export class WorldAgent {
     }
     if (clip === "idle" && this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
     const enteringSit = (clip === "sit" || clip === "sitchair") && this.clip !== "sit" && this.clip !== "sitchair";
-    if (enteringSit && !this.myOccupancy && !this.explicitFacing) {
-      this.yaw = yawTowardNearest([this.pos.x, this.pos.y, this.pos.z], this.occupiedPositions({ liveOnly: true }), this.yaw, { keepIfFacing: true });
+    if ((clip === "sit" || clip === "sitchair") && !this.myOccupancy) {
+      const occupied = this.occupiedPositions();
+      if (occupied.length) {
+        const from = [this.pos.x, this.pos.y, this.pos.z];
+        const terrain = (x: number, z: number) => this.groundAt(x, z, this.pos.y);
+        const bounds = this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null;
+        const next = pickBesidePos(from, {
+          occupied,
+          bounds,
+          triggerDist: BODY_SIT_OVERLAP_M,
+          minSep: BODY_SIT_STEP_M,
+          isClear: (p: number[]) => {
+            if (!collidersReady()) return true;
+            const probe = { x: p[0], y: p[1], z: p[2] };
+            const g = inWorld(this.world, () => standOn(probe, terrain));
+            return g != null && Math.hypot(probe.x - p[0], probe.z - p[2]) < 0.05 && Math.abs(g - p[1]) < 0.6;
+          },
+        });
+        if (next[0] !== from[0] || next[2] !== from[2]) {
+          this.pos.x = next[0]; this.pos.z = next[2];
+          this.pos.y = this.feetGround(false, { x: next[0], y: next[1], z: next[2] });
+          this.returnBody();
+        }
+      }
+      if (enteringSit && !this.explicitFacing) {
+        this.yaw = yawTowardNearest([this.pos.x, this.pos.y, this.pos.z], this.occupiedPositions({ liveOnly: true }), this.yaw, { keepIfFacing: true });
+      }
     }
     this.clip = clip;
   }
@@ -2711,6 +2748,10 @@ export class WorldAgent {
     this.talkAt = !!on;
     if (this.joined && this.ws?.readyState === 1) this.sendPoseNow();
     return this.talkAt;
+  }
+  setWakeOnSay(on: boolean) {
+    this.wakeOnSay = !!on;
+    return this.wakeOnSay;
   }
   private notePose(...a: Parameters<AgentSenses["notePose"]>) { return this.senses.notePose(...a); }
   setEarmuffs(radius: number | null) {

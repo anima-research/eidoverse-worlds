@@ -44,6 +44,7 @@ const pcs = [];
 globalThis.RTCPeerConnection = class {
   constructor(config) { this.config = config; this.connectionState = 'new'; this.iceConnectionState = 'new'; this.closed = false; pcs.push(this); }
   ice(state) { this.iceConnectionState = state; this.oniceconnectionstatechange?.(); }
+  conn(state) { this.connectionState = state; this.onconnectionstatechange?.(); }
   getTransceivers() { return []; }
   addTrack(track) { (this.added ??= []).push(track); }
   close() { this.closed = true; }
@@ -69,7 +70,7 @@ for (const level of ['warn', 'error']) {
 
 const { bus } = await import('../../client/lib/base.js');
 const { initVoiceSfu } = await import('../../client/lib/audio/voicesfubridge.js');
-const { sfuMic } = await import('../../client/lib/audio/voicesfu.js');
+const { sfuMic, sfuDiagClient, sfuSpeakerEntries } = await import('../../client/lib/audio/voicesfu.js');
 const { receivingVoice, setReceiveVoice } = await import('../../client/lib/audio/voiceconsent.js');
 
 let ok = 0, bad = 0;
@@ -186,6 +187,69 @@ const beforeFail = waiting().find((h) => h.ms === 8000);
 pc.ice('failed');
 t('A failure during checking cancels the stall timer, so there is one dead report and one recovery.', !!beforeFail && beforeFail.cleared && waiting().map((h) => h.ms).join() === '2000', show());
 pc.ice('connected');
+
+// ── RTCPeerConnection.connectionState === 'failed' while ICE sits at 'disconnected' ────────────────────────────────────
+await sfuMic(true);
+pc.ice('disconnected');
+t('ICE disconnected alone does not start a recovery.', waiting().length === 0, show());
+pc.conn('failed');
+t('When connectionState fails while ICE is disconnected, recovery waits 2 s (conn-failed).',
+  waiting().map((h) => h.ms).join() === '2000' && /conn-failed/.test(said.at(-1)), show());
+const asksBeforeConn = credAsks;
+fire(waiting()[0]);
+// A second dead transition on the SAME dying pc while relay-cred is in flight must not burn another attempt.
+pc.ice('failed');
+t('A second dead transition on the same dying pc does not burn another recovery attempt.', waiting().length === 0, show());
+pc = await credential('turn:after-conn-fail');
+const republishedConn = await tryUntil('mic re-published after conn-failed recovery', () => pc.added?.length > 0);
+t('Recovery after conn-failed asks for a fresh credential and re-publishes the mic.',
+  credAsks === asksBeforeConn + 1 && !!republishedConn && pc.added[0].label === 'gated', show());
+pc.conn('connected');
+
+// ── live-socket rejoin (e.g. avatar swap): net.joined stays true, net.joinSeq advances ─────────────────────────────────
+const asksSame = credAsks;
+bus.emit('net', net);
+t('Re-emitting net with the same joinSeq does not ask for a duplicate credential.', credAsks === asksSame, show());
+pc.conn('failed');
+const pendingRejoin = waiting()[0];
+const consentsRejoin0 = consents.length;
+const prevPc = pc;
+bus.emit('rejoin-sent');
+prevPc.conn('failed');
+net.joinSeq = (net.joinSeq ?? 0) + 1;
+bus.emit('net', net);
+t('A live-socket rejoin (rejoin-sent + new joinSeq, net.joined still true) closes the old pc, cancels pending 2 s recovery, and immediately asks for a fresh credential + voice consent.',
+  pendingRejoin?.ms === 2000 && !!pendingRejoin?.cleared && prevPc.closed && waiting().length === 0 && credAsks === asksSame + 1 && consents.length === consentsRejoin0 + 1, show());
+pc = await credential('turn:after-avatar-swap');
+prevPc.conn('failed');
+const republishedSwap = await tryUntil('mic re-published on the post-swap connection', () => pc.added?.length > 0);
+t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old one silent, and re-publishes the mic.',
+  pc !== prevPc && prevPc.closed && waiting().length === 0 && !!republishedSwap && pc.added[0].label === 'gated', show());
+
+// ── returning speaker on a reused SFU transceiver (drop -> rejoin without a second ontrack) ────────────────────────────
+{
+  const FakeMS = globalThis.MediaStream ?? class { constructor(tracks) { this.tracks = tracks; } getTracks() { return this.tracks; } };
+  globalThis.MediaStream = FakeMS;
+  pc.conn('connected');
+  const track = { kind: 'audio', label: 'remote-hesperus', enabled: true, readyState: 'live' };
+  pc.ontrack?.({ track, streams: [{ id: 'hesperus' }] });
+  const sawFirst = sfuDiagClient().speakers.some((s) => s.id === 'hesperus' && s.hasStream);
+  // Speaker's voice leg drops (e.g. --preflight ends, pipe restarts, or human reloads): playback + map entry are released.
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
+  const droppedClean = !sfuDiagClient().speakers.some((s) => s.id === 'hesperus');
+  // Speaker returns with a new voice leg: server reuses the existing transceiver, so WebRTC never fires pc.ontrack again.
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: 2 });
+  const restored = sfuDiagClient().speakers.some((s) => s.id === 'hesperus' && s.hasStream)
+    && sfuSpeakerEntries().some(([id, s]) => id === 'hesperus' && !!s.audio?.srcObject);
+  // Replacing pc (sfuConnect / sfuClose) clears old speakerTracks so a stale track from a closed pc is never re-attached.
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
+  pc = await credential('turn:after-drop');
+  pc.conn('connected');
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: 3 });
+  const noStaleRestore = !sfuDiagClient().speakers.some((s) => s.id === 'hesperus');
+  t('When a dropped speaker returns on a reused transceiver (no second ontrack), the page drops playback while gone, re-attaches the live track on return, and clears remembered tracks when pc is replaced.',
+    sawFirst && droppedClean && restored && noStaleRestore, JSON.stringify({ sawFirst, droppedClean, restored, noStaleRestore, diag: sfuDiagClient().speakers }));
+}
 
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);

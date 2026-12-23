@@ -225,8 +225,8 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   const hEnter = stub.hints.length;
   build.setReadOnlyMode(true);
   const enterMsg = stub.hints.slice(hEnter).join(' ');
-  check('#547 R3 entering basic builder mode says builder mode (never "read-only view")',
-    /builder mode/.test(enterMsg) && !/read-only/i.test(enterMsg), enterMsg);
+  check('#562 entering inspector says inspector (never "builder mode" or "read-only view")',
+    /inspector/.test(enterMsg) && !/builder mode|read-only/i.test(enterMsg), enterMsg);
   // writes.showRefusal uses NO_BUILD_RIGHTS for non-builder build-rights refusals, keeps plain() for non-build rights (/use, /ban) and builders
   const basicRef = Edits.showRefusal('delete chair', { ok: false, refused: { code: 'rights', needs: 'build', reason: 'needs build' } });
   const basicUseRef = Edits.showRefusal('use door', { ok: false, refused: { code: 'rights', reason: 'only owners may use door' } });
@@ -235,7 +235,7 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   asRole('basic');
   check('#547 R3 showRefusal maps non-builder build-rights refusal to NO_BUILD_RIGHTS while keeping non-build and builder plain()',
     basicRef === Edits.NO_BUILD_RIGHTS && /only owners/.test(basicUseRef) && /editOthers/.test(builderRef), JSON.stringify({ basicRef, basicUseRef, builderRef }));
-  // Disallowed actions in basic builder mode (Ctrl+Z, KeyG, drag on selected thing, Delete) toast instead of silent no-op
+  // Disallowed shortcuts in inspector mode (Ctrl+Z, KeyG, Delete/X) toast instead of silent no-op (zero doomed writes)
   stub.entities.clear(); stub.comps.clear(); stub.objectRoots.clear();
   const chair = new stub.THREE.Group(); chair.userData.entityId = 'chair';
   stub.entities.set('chair', chair);
@@ -245,22 +245,98 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   stub.bus.emit('key', { code: 'KeyZ', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   const hG = stub.hints.length;
   stub.bus.emit('key', { code: 'KeyG', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
-  const hDrag = stub.hints.length;
-  build.setTool('move');
-  stub.setRayHits([{ object: chair }]);
-  stub.canvas.dispatch('mousedown', { button: 0, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, clientX: 100, clientY: 100, preventDefault() {} });
-  window.dispatchEvent(new MouseEvent('mousemove', { clientX: 120, clientY: 100 }));
-  window.dispatchEvent(new MouseEvent('mouseup', { clientX: 120, clientY: 100 }));
-  for (let i = 0; i < 6; i++) await Promise.resolve();
+  stub.requestsSent.length = 0;
   const hDel = stub.hints.length;
   stub.bus.emit('key', { code: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  stub.bus.emit('key', { code: 'KeyX', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   for (let i = 0; i < 6; i++) await Promise.resolve();
   const saw = (from: number, to: number) => stub.hints.slice(from, to).some((t: string) => t === Edits.NO_BUILD_RIGHTS);
-  check('#547 R3/R4 Ctrl+Z, G, dragging a selected thing (move -> server), and Delete each surface a refusal instead of a silent no-op',
-    saw(hZ, hG) && saw(hG, hDrag) && stub.hints.slice(hDrag, hDel).some((t: string) => /not in a world|builder permissions/.test(t))
-      && stub.hints.slice(hDel).some((t: string) => /not in a world|builder permissions/.test(t)),
-    JSON.stringify({ z: stub.hints.slice(hZ, hG), g: stub.hints.slice(hG, hDrag), drag: stub.hints.slice(hDrag, hDel), del: stub.hints.slice(hDel) }));
+  check('#547 R3/R4 Ctrl+Z, G, and Delete/X in see mode surface NO_BUILD_RIGHTS locally without sending doomed write requests',
+    saw(hZ, hG) && saw(hG, hDel) && saw(hDel, stub.hints.length) && stub.requestsSent.length === 0,
+    JSON.stringify({ z: stub.hints.slice(hZ, hG), g: stub.hints.slice(hG, hDel), del: stub.hints.slice(hDel), reqs: stub.requestsSent }));
+  // Effective permission (not rank name): a moderator lacking `build` also sends zero write requests on Delete/X
+  (stub.net as any).myRights = { role: 'moderator', permissions: ['inspect', 'kick'] };
+  stub.requestsSent.length = 0;
+  const hModDel = stub.hints.length;
+  stub.bus.emit('key', { code: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  check('#562 effective-permission gate: moderator lacking build sends zero delete requests in see mode and sees NO_BUILD_RIGHTS',
+    stub.requestsSent.length === 0 && saw(hModDel, stub.hints.length),
+    JSON.stringify({ reqs: stub.requestsSent, hints: stub.hints.slice(hModDel) }));
   build.setReadOnlyMode(false, { quiet: true });
+}
+
+// #161 Option A: touch/narrow viewports allow read-only 'see' inspection (keeping 'edit' desktop/tablet-gated),
+// touch tap picks visible objects while touch drag does not, and looking-mode inspectThing() opens 'see' read-only
+// with zero writes even for builders/owners.
+{
+  const Sel = await import('../../client/lib/edit/selection.js');
+  const prevMatchMedia = globalThis.matchMedia;
+  const prevScreen = globalThis.screen;
+  Object.defineProperty(globalThis, 'matchMedia', { configurable: true, writable: true, value: (q: string) => ({ matches: /pointer:\s*coarse/.test(q) }) });
+  Object.defineProperty(globalThis, 'screen', { configurable: true, writable: true, value: { width: 390, height: 844 } });
+  try {
+    asRole('owner');
+    check('#161 phone viewport keeps editSurface() and mayEdit() false even for owner', build.editSurface() === false && build.mayEdit() === false);
+    check('#161 phone viewport allows read-only maySee() for owner and basic (still refuses spectator)',
+      build.maySee() === true && (asRole('basic'), build.maySee() === true) && (asRole('spectator'), build.maySee() === false));
+    asRole('owner');
+    build.toggleBuildMode();
+    check('#161 toggleBuildMode on phone opens read-only "see" mode (never "edit")', build.workspaceMode() === 'see' && build.isBuilding() === false);
+
+    stub.entities.clear(); stub.comps.clear(); stub.objectRoots.clear();
+    const lamp = new stub.THREE.Group(); lamp.userData.entityId = 'lamp';
+    stub.entities.set('lamp', lamp);
+    stub.replica.st = { entities: { lamp: { born: 1, c: { label: 'Lamp', mesh: { shape: 'box', size: [1, 1, 1] } } } } };
+    stub.setRayHits([{ object: lamp }]);
+    Sel.clear();
+    // Touch drag (> 10px) must NOT select
+    stub.canvas.dispatch('touchstart', { touches: [{ identifier: 1, clientX: 100, clientY: 100 }] });
+    window.dispatchEvent(Object.assign(new Event('touchmove'), { touches: [{ identifier: 1, clientX: 125, clientY: 100 }] }));
+    window.dispatchEvent(Object.assign(new Event('touchend'), { changedTouches: [{ identifier: 1, clientX: 125, clientY: 100 }] }));
+    const afterDrag = Sel.selection();
+    // Clean touch tap (<= 10px) selects the visible object
+    stub.canvas.dispatch('touchstart', { touches: [{ identifier: 2, clientX: 100, clientY: 100 }] });
+    window.dispatchEvent(Object.assign(new Event('touchend'), { changedTouches: [{ identifier: 2, clientX: 103, clientY: 102 }] }));
+    const afterTap = Sel.selection();
+    check('#161 touch tap picks visible object in read-only mode while touch drag ignores it',
+      afterDrag.ids.length === 0 && afterTap.ids.length === 1 && afterTap.ids[0] === 'lamp',
+      JSON.stringify({ afterDrag, afterTap }));
+    build.setReadOnlyMode(false, { quiet: true });
+  } finally {
+    Object.defineProperty(globalThis, 'matchMedia', { configurable: true, writable: true, value: prevMatchMedia });
+    Object.defineProperty(globalThis, 'screen', { configurable: true, writable: true, value: prevScreen });
+  }
+
+  // Looking-mode inspectThing(): opens 'see' focused on resolved object-root for basic and builder, refuses hidden/spectator, zero writes on Delete
+  stub.entities.clear(); stub.comps.clear(); stub.objectRoots.clear();
+  const vase = new stub.THREE.Group(); vase.userData.entityId = 'vase';
+  const hidden = new stub.THREE.Group(); hidden.userData.entityId = 'secret'; hidden.visible = false;
+  stub.entities.set('vase', vase); stub.entities.set('secret', hidden);
+  stub.objectRoots.set('vase-part', 'vase');
+  stub.replica.st = { entities: {
+    vase: { born: 1, c: { label: 'Vase', mesh: { shape: 'box', size: [1, 1, 1] } } },
+    secret: { born: 2, c: { label: 'Secret', hidden: true } },
+  } };
+  asRole('basic');
+  const okBasic = build.inspectThing('vase-part');
+  const basicSel = Sel.selection();
+  const okHidden = build.inspectThing('secret');
+  build.setReadOnlyMode(false, { quiet: true });
+  asRole('spectator');
+  const okSpec = build.inspectThing('vase');
+  asRole('builder');
+  let removed = 0;
+  build.setRemoveHook(() => { removed++; return true; });
+  const okBuilder = build.inspectThing('vase');
+  const builderMode = build.workspaceMode();
+  stub.bus.emit('key', { code: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  build.setRemoveHook(null);
+  build.setReadOnlyMode(false, { quiet: true });
+  check('#161 inspectThing opens read-only "see" focused on object-root, refuses hidden/spectator, and never deletes for builders in "see" mode',
+    okBasic === true && basicSel.ids[0] === 'vase' && okHidden === false && okSpec === false
+      && okBuilder === true && builderMode === 'see' && removed === 0,
+    JSON.stringify({ okBasic, basicSel, okHidden, okSpec, okBuilder, builderMode, removed }));
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

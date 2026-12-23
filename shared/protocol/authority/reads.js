@@ -13,7 +13,8 @@ import { readback, isE, lockedC, versionOf } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { qrot, worldT } from "./math.js";
 import { kidsMap, objectAabb, objectSurfaces, seenAround } from "./spatial.js";
-import { objectIn, objectName } from "../objects.js";
+import { modelWord } from "../../eido.js";
+import { objectIn, objectName, drawnModel } from "../objects.js";
 import { isSocketC, socketsOf, socketRole } from "./sockets.js";
 import { backward, creatorOf, effective, lockStrength, madeBy, roleOf } from "./rights.js";
 import { shieldOf } from "./bodyconsent.js";
@@ -33,16 +34,18 @@ const warnings = (...a) => UP.warnings(...a);
 const inspection = (id, what) => ({ ok: false, refused: { code: "rights", reason: `${what} is how a thing was made, which takes the inspect permission`, fix: `${id ? `look shows what anyone can see of ${id}; ` : ""}an owner can give inspect to a role` } });
 const LOOK_MAX = 500;   // things one look describes: each describe is unmetered work on the shared thread
 const nameIn = (st, id) => objectName(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k), (m) => modelOf(m)?.label ?? null);
+const assetIn = (st, id) => { const m = drawnModel(id, (k) => st.entities[k]?.c, (k) => kidsMap(st).get(k)), lbl = m ? (modelOf(m)?.label ?? null) : null;
+  if (!m) return null; const w = modelWord(m, () => lbl); return w && w !== "thing" ? w : null; };
 const surfaceSize = (s) => (s.rect ? { size: [r3(2 * s.rect.hx), r3(2 * s.rect.hz)], xAxis: s.rect.u.map(r3) } : { size: [r3(s.max[0] - s.min[0]), r3(s.max[1] - s.min[1])] });
 /** One thing as look and inspect tell it. `st` is the fold as the reader may know it (spatial.js seenAround: for a
  *  reader without inspect, no hidden thing, no inspection component, no reference to what they can't perceive); `real` is
  *  the fold itself, read only for whether the reader may do something (who may use what). */
-function describe(st, id, live = {}, holds = {}, { full = false, w = null, actor = null, real = st } = {}) {
-  const e = st.entities[id]; const t = worldT(st, id); const g = grabOf(e.c); const name = nameIn(st, id);
+function describe(st, id, live = {}, holds = {}, { full = false, w = null, actor = null, real = st, canInspect = false } = {}) {
+  const e = st.entities[id]; const t = worldT(st, id); const g = grabOf(e.c); const name = nameIn(st, id); const asset = canInspect ? assetIn(st, id) : null;
   const ax = readOut(e.c, { name, heldBy: holds[id] ? said(holds[id].by) : null, sockets: socketsOf(st, id) });
   const desc = ax.description == null ? null : full || graphemes(ax.description) <= 200 ? ax.description : `${[...ax.description].slice(0, 200).join("")}…${st === real ? " (inspect for all)" : ""}`;
   const acts = actionsOf(st, id);
-  return { id, name, ...(desc ? { description: desc } : {}), ...(ax.can.length ? { can: ax.can } : {}), ...(ax.state.length ? { state: ax.state } : {}), at: t.pos.map((n) => Math.round(n * 100) / 100),
+  return { id, name, ...(asset ? { asset } : {}), ...(desc ? { description: desc } : {}), ...(ax.can.length ? { can: ax.can } : {}), ...(ax.state.length ? { state: ax.state } : {}), at: t.pos.map((n) => Math.round(n * 100) / 100),
     ...(live[id] && !live[id].resting ? { moving: live[id] } : {}),
     ...(live[id]?.resting ? { at: live[id].pos.map((n) => Math.round(n * 100) / 100), atRest: "where it came to rest; not yet on the record" } : {}), ...(holds[id] ? { heldBy: holds[id].by, heldAt: holds[id].pose.pos.map((n) => Math.round(n * 100) / 100), ...(holds[id].hand ? { heldIn: holds[id].hand } : {}) } : {}),
     ...(g ? { grab: describeGrab(g, typeof name === "string" ? name : id) } : {}),
@@ -86,7 +89,8 @@ const READ_VERBS = {
     const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64 || levelFor(real, eff, id, actor) === "none") return; const fold = isSocketC(st.entities[id]?.c) || objectIn(st, id) !== id; if (!fold) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };
     ids.forEach((id) => tree(id, 0));
     const told = order.slice(0, lim); st = seenAround(real, told.map(([id]) => id));
-    const all2 = told.map(([id, d]) => ({ ...describe(st, id, live, w.presence.holds, { w, actor, real }), depth: d, level: levelFor(real, eff, id, actor) })); const total = order.length;
+    const all2 = told.map(([id, d]) => { const level = levelFor(real, eff, id, actor);
+      return { ...describe(st, id, live, w.presence.holds, { w, actor, real, canInspect: hasLevel(level, "inspect") }), depth: d, level }; }); const total = order.length;
     const P = w.presence; const bodies = Object.entries(P.bodies).map(([id, b]) => ({ id, at: b.at,
       ...(id === actor ? { shield: shieldOf(P, id) } : {}),
       ...(b.poseBy && (id === actor || b.poseBy === actor) ? { posedBy: b.poseBy } : {}), ...(b.draggedBy && (id === actor || b.draggedBy === actor) ? { draggedBy: b.draggedBy } : {}),
@@ -100,7 +104,7 @@ const READ_VERBS = {
     if (!hasLevel(lvl, "inspect")) return inspection(a.id, "inspect");
     const piv = e.c.motion?.type === "pendulum" ? pivotOf(st, a.id) : undefined;
     const keys = Object.keys(e.c).filter((k) => !k.startsWith("terrain-tile:")), said = Object.fromEntries(Object.entries(e.c).map(([k, v]) => [k, tileSaid(k, v)]));
-    return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w }), born: e.born, components: said, versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
+    return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w, canInspect: true }), born: e.born, components: said, versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
       derived: { madeBy: madeBy(w, a.id), ...(piv !== undefined ? { pivot: piv } : {}), ...(modelOf(e.c.model)?.credits ? { asset: modelOf(e.c.model).credits } : {}) },
       children: Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id), ...offersFor(st, a.id, actor), yourRole: roleOf(st, actor) };
   },

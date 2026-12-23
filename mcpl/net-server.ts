@@ -47,7 +47,7 @@ const ts = () => new Date().toISOString().slice(11, 19);
 const TOKENS_PATH = process.env.MCPL_TOKENS ?? fileURLToPath(new URL("./tokens.json", import.meta.url));
 const TOKENS_EXAMPLE_PATH = process.env.MCPL_TOKENS_EXAMPLE ?? fileURLToPath(new URL("./tokens.example.json", import.meta.url));
 
-type Auth = TokenAuth & { dropMentionQualifiers?: boolean; talkAt?: boolean };
+type Auth = TokenAuth & { dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean };
 function readTokens(): Record<string, Auth> {
   return readTokenRegistry(TOKENS_PATH, TOKENS_EXAMPLE_PATH);
 }
@@ -69,8 +69,8 @@ if (seqMigrated) {
   }
 }
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
-const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean }> =
-  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean }>) ?? {};
+const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; earmuffs?: number | null }> =
+  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; earmuffs?: number | null }>) ?? {};
 const visionCfg: Record<string, AgentVisionSettings> =
   (_state.__vision as Record<string, AgentVisionSettings>) ?? {};
 type DepartedMemo = { world: string; dial?: string };
@@ -341,6 +341,8 @@ class Session {
     const saved = activityCfg[this.auth.id];
     if (saved) ag.setActivity(saved);
     ag.setTalkAt(saved?.talkAt ?? this.auth.talkAt ?? true);
+    ag.setWakeOnSay(saved?.wakeOnSay ?? this.auth.wakeOnSay ?? false);
+    if (saved && Object.hasOwn(saved, "earmuffs")) ag.setEarmuffs(saved.earmuffs ?? null);
   }
 
   private createAgent(world: string): WorldAgent {
@@ -350,6 +352,7 @@ class Session {
       displayName: this.auth.name,
       dropMentionQualifiers: this.auth.dropMentionQualifiers ?? true,
       talkAt: saved?.talkAt ?? this.auth.talkAt ?? true,
+      wakeOnSay: saved?.wakeOnSay ?? this.auth.wakeOnSay ?? false,
       world,
       avatar: chosenAvatar[this.auth.id] ?? this.auth.avatar,
       url: process.env.WORLD_URL ?? DEFAULT_WORLD_URL,
@@ -357,6 +360,7 @@ class Session {
       agentToken: this.agentToken,
       chatCache,
     });
+    if (saved && Object.hasOwn(saved, "earmuffs")) a.setEarmuffs(saved.earmuffs ?? null);
     if (this.hostStalled) a.setHostStalled(true);
     return a;
   }
@@ -692,7 +696,8 @@ class Session {
       const md = declares ? { metadata: { declares } } : {};
       if (ev.kind === "say") {
         const isAddressed = !!(ev.mention || ev.addressed);
-        if (isAddressed) {
+        const isDirected = !!(ev.mention || ev.addressedBy === "talk-at");
+        if (isDirected) {
           if (this.mediaSock) {
             try { this.mediaSock.send(JSON.stringify({ type: "hush" })); } catch { }
           }
@@ -705,11 +710,12 @@ class Session {
           }
         }
         if (!this.channelOpen && !isAddressed) return;
-        const sayMeta = ev.addressedBy === "talk-at"
-          ? { metadata: { ...(declares ? { declares } : {}), addressedBy: "talk-at" } }
+        const sayMeta = ev.addressedBy === "talk-at" || ev.addressedBy === "wake-on-say"
+          ? { metadata: { ...(declares ? { declares } : {}), addressedBy: ev.addressedBy } }
           : md;
-        // Talk-at uses the same `mentioned: true` transition shim as ping-wire.ts so pre-tag hosts wake without
-        // needing `@`, while tag-aware hosts read `chat:addressed` (without `chat:mention`) + `metadata.addressedBy`.
+        // Talk-at and wake-on-say use the same `mentioned: true` transition shim as ping-wire.ts so pre-tag hosts
+        // wake without needing `@`, while tag-aware hosts read `chat:addressed` (without `chat:mention`) +
+        // `metadata.addressedBy`. Only directed speech (mention or talk-at) interrupts active streaming/voice.
         this.deliver(ev.text!, authorOf(ev.who), isAddressed
           ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
           : { tags: eventTags("say", { declares }), ...md });

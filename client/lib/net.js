@@ -17,6 +17,7 @@ import { makeReplica } from '../../shared/protocol/replica.js';
 import { redialer, REDIAL } from '../../shared/redial.js';
 import { actorName } from '../../shared/protocol/names.js';
 import { refusalFix } from '../../shared/protocol/consent.js';
+import { bodyAvoidRadius } from '../../shared/spawn.js';
 import { stepSpeechNotice } from '../../shared/speech.js';
 import { CHORD } from './ui/commandbar.js';
 export const replica = makeReplica({ freeze: CONFIG.dev });
@@ -27,9 +28,11 @@ let toast = (m, kind) => console.log(`[net:${kind ?? 'info'}] ${m}`);
 export const net = {
   ws: null,
   joined: false,
+  joinSeq: 0,
   myId: null,
   mySub: null,
   status: 'connecting',
+  downSince: null,   // performance.now() of the first failed dial since the last live moment; null while live, refused or waiting on a full world
   latency: null,
 };
 
@@ -256,6 +259,7 @@ export function sendJoin() {
     warnedNoRenderer = true;
     console.warn("[net] ?renderer, but this client has no renderer: it does not join as one. A door key admits it as a spectator; the renderers' credential admits renderers only, so with that it is refused.");
   }
+  if (net.joined) bus.emit('rejoin-sent');
   net.ws.send(JSON.stringify({
     type: 'join', world: CONFIG.world, id,
     avatar: hooks.myAvatarPath(),
@@ -618,6 +622,8 @@ function onSocketClosed(ev) {
   if (sock && net.ws && sock !== net.ws) { if (sock === intentionalClose) intentionalClose = false; return; }
   clearInterval(clockTimer); clockTimer = null;
   net.joined = false;
+  const downSince = net.downSince;
+  net.downSince = null;
   if (intentionalClose && (intentionalClose === true || intentionalClose === sock || !sock)) { intentionalClose = false; return; }
   if (ev.code === 4002) {
     net.status = 'rejected';
@@ -682,6 +688,7 @@ function onSocketClosed(ev) {
     return;
   }
   net.status = 'retrying';
+  net.downSince = downSince ?? performance.now();
   bus.emit('net', net);
   setTimeout(connect, redial.next());
 }
@@ -952,10 +959,12 @@ async function onSnapshot(msg) {
   bus.emit('your-rights', net.myRights);
   markPhase('connect', 1);
   net.joined = true;
+  net.joinSeq++;
   redial.reset();
   everJoined = true;
   worldSaved = false;
   net.status = 'live';
+  net.downSince = null;
   net.myId = msg.you;
   net.mySub = msg.yourSub ?? null;
   net.renameAfter = msg.renameAfter ?? null; net.renameCooldownDays = msg.renameCooldownDays ?? null;
@@ -1006,7 +1015,9 @@ async function onSnapshot(msg) {
   for (const p of msg.present) {
     if (p.actorId) identities.set(p.id, p.actorId);
     if (p.guest) guests.add(p.id);
-    if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) snapById.set(p.id, p.pose.p);
+    if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) {
+      snapById.set(p.id, { x: p.pose.p[0], y: p.pose.p[1], z: p.pose.p[2], r: bodyAvoidRadius(null, p.pose.scale) });
+    }
     else snapArrivingSlot++;
     ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, presence: p.pose?.presence, authority: true })
       .then(() => { if (p.pose) pushPose(p.id, p.pose); })

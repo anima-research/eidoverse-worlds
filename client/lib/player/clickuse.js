@@ -101,10 +101,18 @@ addEventListener('mouseup', (e) => {
   if (!p || e.button !== p.b || off() || Math.hypot(e.clientX - p.x, e.clientY - p.y) > CLICK_TRAVEL || performance.now() - p.t > CLICK_MS) return;
   const over = thingAt(e.clientX, e.clientY), heldNow = physicsApi.mine()[0];
   if (!over && heldNow && p.b === 0) { const spot = aimPoint(e.clientX, e.clientY); void (spot ? putAtSpot(heldNow, spot) : physicsApi.put(heldNow)); return; }
-  const id = over ?? heldNow; if (!id) return;
+  const canInspect = typeof hooks.inspect === 'function' && hooks.canInspect?.() !== false;
+  const pickedInspect = p.b === 2 && !over && !heldNow && canInspect && document.pointerLockElement !== canvas ? (hooks.pickInspect?.(e.clientX, e.clientY) ?? null) : null;
+  const id = over ?? pickedInspect ?? heldNow; if (!id) return;
   const own = offersOf(id), spotted = over && heldNow && (p.b === 2 || !own.length) ? offersOf(id, { spot: aimPoint(e.clientX, e.clientY) }) : null;
-  const offers = spotted ?? own; if (!offers.length) return;
-  if (p.b === 0) { void (offers[0].reach ? fetchIt(id, offers[0]) : offers[0].run()); return; }
+  const base = spotted ?? own;
+  if (p.b === 0) { if (!base.length) return; void (base[0].reach ? fetchIt(id, base[0]) : base[0].run()); return; }
+  const offers = [...base];
+  if (canInspect && (over || pickedInspect || id === heldNow) && hooks.canInspectThing?.(id) !== false) {
+    const L = bagOf(id)?.label, name = typeof L === 'string' && L.trim() ? L.trim().slice(0, 40) : (nameOf(id) ?? id);
+    offers.push({ k: 'inspect', label: `inspect ${name}`, parts: ['inspect ', name, ''], run: () => hooks.inspect(id) });
+  }
+  if (!offers.length) return;
   contextMenu(e.clientX, e.clientY, offers.map((o) => ({ k: o.k, label: o.label, parts: o.parts })), (k) => { const o = offers.find((x) => x.k === k); if (o) void (o.reach ? fetchIt(id, o) : o.run()); });
 });
 let hoverAt = 0, hand = '';

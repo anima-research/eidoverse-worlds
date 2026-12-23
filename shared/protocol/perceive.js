@@ -117,7 +117,7 @@ const REPLY = {
     fromSeat: W, exit: W, enter: W, approach: W, anchor: W },
   cameToRest: [{ id: T, on: S, at: W, secondsAgo: W, lost: W }], unsettled: [{ id: T, at: W, launch: W, why: W }], dropped: [{ id: T, ok: W, refused: W }],
   vacates: [{ who: A, socket: T }],
-  things: [{ id: T, in: T, heldBy: A, sockets: [{ id: T, name: W, as: W }], name: W, description: W, can: W, state: W, at: W, moving: W, atRest: W,
+  things: [{ id: T, in: T, heldBy: A, sockets: [{ id: T, name: W, as: W }], name: W, asset: NO, description: W, can: W, state: W, at: W, moving: W, atRest: W,
     heldAt: W, heldIn: W, grab: W, actions: W, openable: W, says: W, notForYou: W, depth: W, level: W }],
   bodies: [{ id: A, posedBy: A, draggedBy: A, touchedBy: A, at: W, shield: W }],
   handled: A, of: A, touching: A, warned: A, muted: A, kicked: A, banned: A, unmuted: A, unbanned: A, you: { id: A, role: W, rank: W, permissions: W },

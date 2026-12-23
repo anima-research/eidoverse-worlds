@@ -78,9 +78,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: MSYS_NO_PATHCONV=1 icacls "$(cygpath -w "$LOCALAPPDATA/ms-playwright")" /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /Q
-      - name: video-probe's tools, on the Linux shard that runs it (mediamtx and ffmpeg; #367)
-        # video-probe is `// gate: os=linux` (#499): macOS and Windows list it as not run there, so they install nothing.
-        # ffmpeg from apt; mediamtx is a pinned release, checked against its sha256
+      - name: Linux media tools on shards that need them (ffmpeg, and mediamtx for video-probe; #367)
+        # video-probe and agent-audio-ffmpeg are `// gate: os=linux` (#499): macOS and Windows list them as not run there,
+        # so they install nothing. ffmpeg from apt on whichever Linux shard runs either suite; mediamtx (pinned sha256)
+        # only on video-probe's shard.
         if: runner.os == 'Linux'
         shell: bash
         env:
@@ -89,15 +90,22 @@ jobs:
         run: |
           set -euo pipefail
           plan="$(bun test/gate/run.ts --shard "${{ matrix.shard }}/${{ matrix.of }}" --plan | tr -d '\r')"
-          case " $(printf '%s\n' "$plan" | sed -n 's/^  suites //p') " in *" video-probe "*) ;; *) echo "video-probe is not in this shard"; exit 0 ;; esac
+          suites=" $(printf '%s\n' "$plan" | sed -n 's/^  suites //p') "
+          need_video=0; need_ffmpeg=0
+          case "$suites" in *" video-probe "*) need_video=1; need_ffmpeg=1 ;; esac
+          case "$suites" in *" agent-audio-ffmpeg "*) need_ffmpeg=1 ;; esac
+          if [ "$need_ffmpeg" = 0 ]; then echo "no ffmpeg-using suite in this shard"; exit 0; fi
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
-          d="$RUNNER_TEMP/mediamtx"; mkdir -p "$d"; cd "$d"
-          asset="mediamtx_${MEDIAMTX}_linux_amd64.tar.gz"
-          curl -fsSL -o "$asset" "https://github.com/bluenviron/mediamtx/releases/download/$MEDIAMTX/$asset"
-          echo "$MEDIAMTX_SHA256_LINUX  $asset" | sha256sum -c -
-          tar -xzf "$asset" mediamtx
-          echo "$d" >> "$GITHUB_PATH"; export PATH="$d:$PATH"
-          mediamtx --version; ffmpeg -hide_banner -version | sed -n 1p
+          if [ "$need_video" = 1 ]; then
+            d="$RUNNER_TEMP/mediamtx"; mkdir -p "$d"; cd "$d"
+            asset="mediamtx_${MEDIAMTX}_linux_amd64.tar.gz"
+            curl -fsSL -o "$asset" "https://github.com/bluenviron/mediamtx/releases/download/$MEDIAMTX/$asset"
+            echo "$MEDIAMTX_SHA256_LINUX  $asset" | sha256sum -c -
+            tar -xzf "$asset" mediamtx
+            echo "$d" >> "$GITHUB_PATH"; export PATH="$d:$PATH"
+            mediamtx --version
+          fi
+          ffmpeg -hide_banner -version | sed -n 1p
       - name: asset library (pinned in run.ts)
         shell: bash
         run: bun test/gate/run.ts --library "$RUNNER_TEMP/eidoverse-video"

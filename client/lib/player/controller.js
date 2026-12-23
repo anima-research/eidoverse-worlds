@@ -33,7 +33,7 @@ import { worldFlightProvider, resolveFlight } from '../../../shared/flightcap.js
 import { FOLD_RELEASED, inspectBody } from '../../../shared/flightbody.js';
 import { applyOwnedWingFold } from '../../../shared/wingpresence.js';
 import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
-import { spawnOf, fallBackOf, pickSpawnPos, belowWorld, FELL } from '../../../shared/spawn.js';
+import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from './groundstep.js';
@@ -320,7 +320,7 @@ function faceNearbyOnSit() {
 function toggleSit() {
   if (occupyHook()) return;
   if (posture === 'sit') { posture = null; myState.seat = null; return; }
-  const seat = findSeat(myState.pos, undefined, (e) => !!outOfMyView(e.obj));
+  const seat = findSeat(myState.pos, undefined, (e) => !!outOfMyView(e.obj), occupiedHook());
   if (seat) {
     myState.pos.set(seat.x, seat.y, seat.z);
     myState.yaw = seat.yaw;
@@ -329,6 +329,7 @@ function toggleSit() {
     flashHint(html`seated — <kbd>${keyLabel('body:sit')}</kbd> to stand`);
   } else {
     myState.seat = null;
+    stepBesideIfCrowded();
     faceNearbyOnSit();
   }
   posture = 'sit';
@@ -600,13 +601,26 @@ export function updateMe(dt, me) {
     if (hint && hint !== lastClimbHint) flashHint(`${keyLabel('body:use')} — ${near.dir < 0 ? 'climb down' : 'climb up'} ${near.name}`);
     lastClimbHint = hint; }
   if (autoWalk) {
-    const a = autoWalk, dx = a.x - myState.pos.x, dz = a.z - myState.pos.z, d = Math.hypot(dx, dz), now = performance.now();
+    const a = autoWalk, now = performance.now();
     if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08 || buildingNow()) endAutoWalk('cancelled');
-    else if (a.until?.() || d < 0.12) endAutoWalk('arrived');
-    else if (now - a.t0 > a.ms) endAutoWalk('timeout');
-    else { if (d < a.best - 0.05) { a.best = d; a.bestAt = now; }
-      if (now - a.bestAt > 900) endAutoWalk('blocked');
-      else { _autoV.set(dx / d, 0, dz / d).applyAxisAngle(UP, -camYaw); strafe = _autoV.x; fwd = -_autoV.z; } }
+    else {
+      const cap = colliderFor(me.userScale);
+      const ok = (p, q) => {
+        const dist = Math.hypot(q.x - p.x, q.z - p.z), steps = Math.max(1, Math.ceil(dist / 0.2));
+        let y = p.y;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps, x = p.x + (q.x - p.x) * t, z = p.z + (q.z - p.z) * t;
+          _besideProbe.set(x, y, z);
+          const g = resolveColliders(_besideProbe, heightAt, cap.r, cap.tall, false);
+          if (Math.hypot(_besideProbe.x - x, _besideProbe.z - z) >= 0.05) return null;
+          if (Number.isFinite(g)) { if (Math.abs(g - y) > 0.6) return null; y = g; }
+        }
+        return { x: q.x, y, z: q.z };
+      };
+      const step = autoWalkStep(a, [myState.pos.x, myState.pos.y, myState.pos.z], occupiedHook(), now, ok);
+      if (step.done) endAutoWalk(step.done);
+      else { _autoV.set(step.dir[0], 0, step.dir[1]).applyAxisAngle(UP, -camYaw); strafe = _autoV.x; fwd = -_autoV.z; }
+    }
   }
   if (isFreeCam()) {
     if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08) {
@@ -919,6 +933,7 @@ let mountedHook = () => false, offToSitHook = () => false;
 /** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (localbody.js dismountMe) */
 export function setMountedHook(fn, offToSit) { if (typeof fn === 'function') mountedHook = fn; if (typeof offToSit === 'function') offToSitHook = offToSit; }
 let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [], liveOccupiedHook = () => occupiedHook();
+export const occupiedPositions = () => occupiedHook();
 /** fold: the world's state; send: a fall's move (sent after the body lands); ask: a move asked before the body goes
  *  (client/lib/thingphysics.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered;
  *  tracked: where the authority has my body ([x, y, z], thingphysics.js trackedPlace), null when it tracks none.
@@ -978,12 +993,36 @@ export async function unstickMe() {
   rise(); placeMe([spot.x, spot.y, spot.z]);
   return { spot, ok: true };
 }
+const _besideProbe = new THREE.Vector3();
+function stepBesideIfCrowded() {
+  const occupied = occupiedHook();
+  if (!occupied?.length) return;
+  const cap = colliderFor(meRef()?.userScale);
+  const from = [myState.pos.x, myState.pos.y, myState.pos.z];
+  const next = pickBesidePos(from, {
+    occupied,
+    bounds: worldBounds(),
+    triggerDist: BODY_SIT_OVERLAP_M,
+    minSep: BODY_SIT_STEP_M,
+    isClear: (p) => {
+      _besideProbe.set(p[0], p[1], p[2]);
+      const g = resolveColliders(_besideProbe, heightAt, cap.r, cap.tall, false);
+      return Math.hypot(_besideProbe.x - p[0], _besideProbe.z - p[2]) < 0.05 && (!Number.isFinite(g) || Math.abs(g - p[1]) < 0.6);
+    },
+  });
+  if (next[0] !== from[0] || next[2] !== from[2]) {
+    _besideProbe.set(next[0], next[1], next[2]);
+    const g = resolveColliders(_besideProbe, heightAt, cap.r, cap.tall, false);
+    myState.pos.set(next[0], Number.isFinite(g) ? g : next[1], next[2]);
+  }
+}
 /** bare /sit and the sit tile: sit right where you stand, never on a seat (that's X: toggleSit, #152). On a seat, get off it
  *  first; one that won't let you go keeps you. On a chair (X's snap) there is nowhere lower to sit, so it says so. */
 export function sitHere() {
   if (myState.seat?.chair) { flashHint("You're already sitting"); return false; }
   if (mountedHook()) return offToSitHook();
   const wasSitting = posture === 'sit';
+  stepBesideIfCrowded();
   posture = 'sit'; myState.seat = null;
   if (!wasSitting) faceNearbyOnSit();
   return true;

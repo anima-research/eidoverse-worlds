@@ -592,4 +592,25 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     "act {verb: \"vacate\"} stands the agent up, sends vacate {socket}, and enforces mayVacate until escape: true",
     { seatedClip, seatedMode, r1: textOf(r1), occ1: a1.ag.myOccupancy, clip1: a1.ag.bodyClip(), mode1: a1.ag.bodyModeNow(), sent1: a1.sent, r2: textOf(r2), heldOcc, heldClip, heldSent, r3: textOf(r3), occ2: a2.ag.myOccupancy, sent2: a2.sent }); }
 
+// wake_on_say + earmuffs on activity tool: defaults off, sets & persists both, rejects invalid earmuffs without mutating, and 0/null clears earmuffs
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  const wsSent: any[] = [];
+  ag.joined = true; ag.ws = { readyState: 1, send(s: string) { wsSent.push(JSON.parse(s)); } };
+  const saved: any[] = [];
+  const ctx = { ...ctxOf(ag), rememberActivity: (cfg: any) => saved.push(cfg) };
+  const r0 = textOf(await handleTool(ctx, "activity", {}));
+  const r1 = textOf(await handleTool(ctx, "activity", { wake_on_say: true, earmuffs: 4 }));
+  const rBad = await handleTool(ctx, "activity", { wake_on_say: false, earmuffs: -1 });
+  const rOff = textOf(await handleTool(ctx, "activity", { earmuffs: 0 }));
+  ok(ag.wakeOnSay === true && ag.earmuffsRadius === null
+    && r0.includes("Wake-on-say: off") && r0.includes("Earmuffs: off")
+    && r1.includes("Wake-on-say: on") && r1.includes("Earmuffs: 4m")
+    && rBad?.isError === true
+    && rOff.includes("Earmuffs: off")
+    && saved.length === 2 && saved[0]?.wakeOnSay === true && saved[0]?.earmuffs === 4 && saved[1]?.earmuffs === null
+    && wsSent.some((m) => m.type === "earmuffs" && m.radius === 4)
+    && wsSent.some((m) => m.type === "earmuffs" && m.radius === null),
+    "activity {wake_on_say, earmuffs} defaults off, sets/persists/clears both, and refuses invalid earmuffs without mutating",
+    { r0, r1, rBad: textOf(rBad), rOff, saved, wsSent, wakeOnSay: ag.wakeOnSay, earmuffs: ag.earmuffsRadius }); }
+
 console.log(`tool-replies-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);

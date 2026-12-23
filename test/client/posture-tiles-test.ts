@@ -165,6 +165,39 @@ console.log('\nswimming in a water volume is swimming, to /unstuck too (offGroun
   check('P17 …and an agreed /respawn out of it stands it at once: not swimming before the next tick', ctl.offGround() === null, ctl.offGround());
   pool(false); reset(); }
 
+console.log('\nbodies don\'t stack: bare sit beside someone + spawn/sidestep helpers');
+{
+  const { pickBesidePos, sidestep, BODY_SEP_M } = await import('../../shared/spawn.js');
+  const clearP = pickBesidePos([0, 0, 0], { occupied: [[3, 0, 0]] });
+  check('pickBesidePos: returns exact origin when nobody is within BODY_SEP_M',
+    clearP[0] === 0 && clearP[2] === 0, JSON.stringify(clearP));
+  const besideP = pickBesidePos([0, 0, 0], { occupied: [[0, 0, 0]], isClear: (p: number[]) => p[0] <= 0.2 });
+  check('pickBesidePos: steps >= BODY_SEP_M beside an overlapping body while respecting isClear wall guard',
+    Math.hypot(besideP[0], besideP[2]) >= BODY_SEP_M - 1e-6 && besideP[0] <= 0.2, JSON.stringify(besideP));
+  const okAll = (_p: any, q: any) => q;
+  const straight = sidestep({ x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }, [{ x: 2, y: 0, z: 2 }], okAll);
+  const around = sidestep({ x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }, [{ x: 2, y: 0, z: 0, r: 0.9 }], okAll);
+  const nearStart = sidestep({ x: 0, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }, [{ x: 0.5, y: 0, z: 0 }], okAll);
+  check('sidestep: leaves clear paths empty, respects per-body r, and steps around someone 0.5 m ahead at start',
+    straight.length === 0 && around.some((p: any) => Math.abs(p.z) >= 1.0) && nearStart.some((p: any) => Math.abs(p.z) >= 0.35),
+    JSON.stringify({ straight, around, nearStart }));
+
+  reset();
+  myState.pos.set(0, 0, 0);
+  setRespawnHooks({ occupied: () => [[0, 0, 0]] });
+  sitHere();
+  const sep = Math.hypot(myState.pos.x, myState.pos.z);
+  check('sitHere: steps directly away (>= 0.60 m, <= 0.70 m) from a stacked body instead of sitting on top or jumping 1.5 m',
+    getPosture() === 'sit' && sep >= 0.59 && sep <= 0.75, `sep=${sep.toFixed(2)} pos=${JSON.stringify(myState.pos.toArray())}`);
+  reset();
+  myState.pos.set(0, 0, 0);
+  setRespawnHooks({ occupied: () => [[0.5, 0, 0]] });
+  sitHere();
+  check('sitHere: sitting beside a friend at 0.5 m stays put (never pushes friends apart)',
+    getPosture() === 'sit' && myState.pos.x === 0 && myState.pos.z === 0, JSON.stringify(myState.pos.toArray()));
+  setRespawnHooks({ occupied: () => [] });
+}
+
 // Facing on ground sit and arrival (shared/facing.js yawTowardNearest)
 {
   reset();
