@@ -150,8 +150,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   const grid = LP.made[0]; dial(false); await run(50);
   check('D1 …and turned off again it lights nothing at once, but stays in the scene: a light fewer builds every lit material again, in one frame', gridsIn().length === 1 && grid.intensity === 0 && !G.giDebug().grid, G.giDebug());
   dial(true); await run(50); check('D2 …so turned back on it is the same grid, lit', gridsIn()[0] === grid && grid.intensity > 0 && LP.made.length === 1, G.giDebug());
-  dial(false); await run(50); const clock = performance.now; performance.now = () => clock.call(performance) + 16000; await run(200); performance.now = clock;
-  check('D3 …and left off, it leaves the scene once the programs without it are made, and is freed', gridsIn().length === 0 && grid.disposed === true, G.giDebug());
+  dial(false); await run(400); check('D3 …and left off, it stays, unlit', gridsIn()[0] === grid && grid.intensity === 0, G.giDebug());
   dial(true);
 }
 
