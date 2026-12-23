@@ -146,7 +146,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   await fresh(); dial(false); const bake = bakeFor(giRoom({}, lamp)); St.hydrate(giRoom({ bake }, lamp)); await run(200);
   check('G14 …nor a viewer with the setting off, where one is stored', none(), d());
   dial(true); await run(50);
-  check('K2 the setting turned on: the stored light is fetched once and drawn, and nothing is baked', asked.length === 1 && asked[0].endsWith(bake.slice(7)) && LP.bakes.length === 0 && gridsIn().length === 1 && same(G.giDebug().grid, { id: 'room', counts: [3, 3, 3] }), d());
+  check('K2 the setting turned on: the stored light is fetched once and drawn, and nothing is baked', asked.length === 1 && asked[0].endsWith(bake.slice(7)) && LP.bakes.length === 0 && gridsIn().length === 1 && same(G.giDebug().grid, { id: 'room', counts: [3, 3, 3], lamps: 0 }), d());
   const grid = LP.made[0]; dial(false); await run(50);
   check('G14 …and turned off again, the grid leaves the scene and is freed', gridsIn().length === 0 && grid.disposed === true && G.giDebug().grid === null, G.giDebug());
   dial(true);
@@ -285,7 +285,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   LR.requestLight('complight:away', { authored: true, pos: [0, 2.5, 30], intensity: 9000, range: 3, decay: 2 });   // 28 m past the wall, its reach 3 m
   St.hydrate(giRoom({ bounces: 0 })); await run(20); const many = await press();
   const lit = proxyOf().filter((o) => o.isLight).map((l) => l.intensity).sort((a, b) => a - b);
-  check('B2 two hundred lamps in a room: the 16 strongest at the volume are baked, not a bright one far past the wall nor one that doesn\'t reach, and the presser is told', lit.length === 16 && lit[0] === 185 && lit[15] === 200 && /16 strongest/.test(many.said.say), [lit, many.said]);
+  check('B2 two hundred lamps in a room: every one is in the bake, each probe\'s picture lit by the 16 strongest where it stands (never more lights than a picture can hold, never one that doesn\'t reach), and the presser is told', lit.length === 16 && lit[15] === 200 && lit[0] > 100 && !lit.includes(9000) && /201 lamps/.test(many.said.say) && /16 strongest there/.test(many.said.say), [lit, many.said]);
   for (let i = 0; i < 200; i++) LR.releaseLight(`complight:h${String(i).padStart(3, '0')}`);
   LR.releaseLight('complight:far'); LR.releaseLight('complight:away');
 
@@ -379,6 +379,86 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
   St.hydrate(giRoom({ bake: bakeFor(giRoom({})) })); await run(50); const no = await press();
   check('G15 on a backend that can\'t draw it (WebGL 2 without float targets) no grid is built, giDebug says why, and the button does too',
     LP.made.length === 0 && /EXT_color_buffer_float/.test(G.giDebug().off ?? '') && /EXT_color_buffer_float/.test(no.said.say), [G.giDebug(), no.said]);
+}
+
+{ // ---- a static lamp (light.bakeMode): its own light is traced into the probes (gidirect.js), and it is undrawn only where that bake is shown
+  const D = await import('../../client/lib/render/gidirect.js'), V = (x, y, z) => new T3.Vector3(x, y, z), I = new T3.Matrix4();
+  const wall = new T3.Mesh(new T3.BoxGeometry(0.1, 4, 4)); wall.position.set(0.5, 0, 0); wall.updateMatrixWorld(true);
+  const room = D.roomTriangles([wall], I), L = (over = {}, own) => D.lampsIn([{ pos: V(2, 0, 0), color: 0xffffff, intensity: 8, range: 10, decay: 2, spot: null, dir: null, ...over }], I, () => own ?? null)[0];
+  const win = (d) => (1 - (d / 10) ** 4) ** 2, near = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b));
+  const spot = L({ spot: { angle: 0.3, inner: 0.1 }, dir: V(-1, 0, 0) });
+  check('D1 a lamp lights a point by its colour × intensity × three\'s own falloff and range window × how the surface faces it; nothing through a wall, unless the wall is the lamp\'s own thing; nothing outside a spot\'s cone or on a surface facing away',
+    L().rgb[0] === 8 && near(D.lit(room, L(), V(1, 0, 0), null), win(1)) && near(D.lit(room, L(), V(1, 0, 0), V(0.6, 0.8, 0)), win(1) * 0.6) && D.lit(room, L(), V(-1, 0, 0), null) === 0 && near(D.lit(room, L({}, new Set([0])), V(-1, 0, 0), null), win(3) / 9)
+    && D.lit(room, L(), V(1, 0, 0), V(-1, 0, 0)) === 0 && D.lit(room, L({ range: 0.9 }), V(1, 0, 0), null) === 0 && near(D.lit(room, spot, V(1, 0, 0), null), win(1)) && D.lit(room, spot, V(1.5, 1.5, 0), null) === 0,
+    [D.lit(room, L(), V(1, 0, 0), null), D.lit(room, L(), V(-1, 0, 0), null), D.lit(room, L({}, new Set([0])), V(-1, 0, 0), null), D.lit(room, spot, V(1, 0, 0), null)]);
+  // a 2 × 2 × 2 grid over a 2 m box; the lamp far off along +x, so every tap sees it from one direction
+  const sh = new Float32Array(8 * 27), far = D.lampsIn([{ pos: V(40, 0, 0), color: 0xff0000, intensity: 1600, range: 0, decay: 2, spot: null, dir: null }], I)[0];
+  for (let i = 0; i < 8; i++) D.addLampsToProbe(sh, i, { size: [2, 2, 2], counts: [2, 2, 2] }, [far], null);
+  const E = (i, n) => new T3.SphericalHarmonics3().fromArray(Array.from(sh.subarray(i * 27, i * 27 + 27))).getIrradianceAt(n, V(0, 0, 0));
+  const toward = E(0, V(1, 0, 0)), away = E(0, V(-1, 0, 0)), side = E(0, V(0, 1, 0));
+  check('D2 in a probe the lamp\'s light arrives from the lamp: a surface facing it reads what the lamp gives there (within the 7% nine coefficients allow), one facing away or side-on a sixteenth to a tenth, in the lamp\'s colour',
+    Math.abs(toward.x - 1) < 0.09 && away.x < 0.08 && away.x >= 0 && side.x < 0.12 && toward.y === 0 && toward.z === 0, [toward.toArray(), away.toArray(), side.toArray()]);
+  // a narrow spot straight down between the probes of a coarse grid: a point read alone would miss it
+  const beam = D.lampsIn([{ pos: V(0, 0.9, 0), color: 0xffffff, intensity: 10, range: 0, decay: 2, spot: { angle: 0.2, inner: 0.1 }, dir: V(0, -1, 0) }], I)[0], sh2 = new Float32Array(8 * 27);
+  for (let i = 0; i < 8; i++) D.addLampsToProbe(sh2, i, { size: [1, 2, 1], counts: [2, 2, 2] }, [beam], null);
+  check('D3 a probe stands for the cell round it: a narrow beam that falls between probes still lights them', sh2.subarray(0, 27).some((v) => v > 0), Array.from(sh2.subarray(0, 3)));
+
+  await fresh(); dial(false); core.renderer.backend = { isWebGPUBackend: true };
+  roomMeshes.get('walls').userData.entityId = 'walls';   // as realize/models.js marks a thing's object
+  const lampE = (x, bakeMode) => ({ pos: [x, 2, 0], light: { kind: 'point', color: 0xffffff, intensity: 10, range: 5, decay: 2, ...(bakeMode ? { bakeMode } : {}) } });
+  const ask = (k, x, bakeMode) => LR.requestLight(`complight:${k}`, { authored: true, pos: [x, 2, 0], intensity: 10, range: 5, decay: 2, bakeMode });
+  ask('fixed', 1, 'static'); ask('live', -1, 'dynamic'); ask('porch', 4, 'static');   // porch: static, standing outside the 3 m box, its light reaching in
+  const world = (gi, fixedAt = 1) => giRoom(gi, { walls: { pos: [0, 0, 0], mesh: { shape: 'box', size: [3, 3, 3] } }, fixed: lampE(fixedAt, 'static'), live: lampE(-1), porch: lampE(4, 'static') });
+  St.hydrate(world({})); await run(50); const first = await press(); if (!first.said?.ok) console.log('S1 press', first.said); const file = GB.readBake(store.get(first.wrote[1][0].slice(7)), first.wrote[1][0]).bake;
+  const hashOf = (id) => GB.roomThings(Z.foldOfView(St.state.st), GB.giVolumesOf(Z.foldOfView(St.state.st))[0]).find((t) => t.id === id)?.hash;
+  check('S1 the button bakes a static lamp whole and says so: the file names it, and only it (not a dynamic lamp, nor a static one standing outside the box); every lamp is still in the proxy for its bounce',
+    first.said?.ok && /1 static lamp whole/.test(first.said.say) && same(file?.direct, [hashOf('fixed')]) && proxyOf().filter((o) => o.isLight).length === 3, [first.said, file?.direct]);
+  const shown = async (gi, fixedAt) => { St.applyView(world(gi, fixedAt)); await run(60); return ['fixed', 'live', 'porch'].map((k) => LR.lampBaked(`complight:${k}`)).join(); };
+  const baked = { bake: first.wrote[1][0] }, say = { off: await shown(baked) }; dial(true);
+  say.on = await shown(baked); say.lamps = G.giDebug().grid?.lamps; say.moved = await shown(baked, 0.5); say.back = await shown(baked, 1);
+  say.unbaked = await shown({}); say.again = await shown(baked); dial(false); await run(60); say.offAgain = ['fixed'].map((k) => LR.lampBaked(`complight:${k}`)).join();
+  check('S2 a viewer shown that bake does not draw the lamp it holds; with the setting off, the bake gone, or the lamp moved since, the lamp is drawn live (nobody stands unlit), and put back it is undrawn again',
+    same(say, { off: 'false,false,false', on: 'true,false,false', lamps: 1, moved: 'false,false,false', back: 'true,false,false', unbaked: 'false,false,false', again: 'true,false,false', offAgain: 'false' }), say);
+  // ---- the lightmap the same bake lays over still, flat-faced meshes (gilightmap.js)
+  const M = await import('../../client/lib/render/gilightmap.js'), LMF = await import('../../shared/gilightmap.js');
+  const slab = (w, hgt, d, x, y, z) => { const m = new T3.Mesh(new T3.BoxGeometry(w, hgt, d), new T3.MeshStandardMaterial()); m.position.set(x, y, z); m.updateMatrixWorld(true); return m; };
+  // a 4 × 3 × 4 m box about the origin: a floor whose top is the box's bottom face, a lamp 2 m above its middle, a small slab between them, and a ball
+  const floor = slab(4, 0.1, 4, 0, -1.55, 0), shade = slab(1, 0.1, 1, 0, -0.5, 0), ball = new T3.Mesh(new T3.SphereGeometry(0.4, 24, 16), new T3.MeshStandardMaterial()); ball.updateMatrixWorld(true);
+  const glass = slab(1, 1, 1, 1, 0, 1); glass.material.transparent = true;
+  const found = [floor, shade, ball, glass].filter(M.mappable).map((mesh, nth) => ({ mesh, thing: `${nth}`.repeat(16), nth })), plan = M.layout(found, I, [4, 3, 4]);
+  const rm = D.roomTriangles([floor, shade], I), bulb = D.lampsIn([{ pos: V(0, 0.5, 0), color: 0xffffff, intensity: 8, range: 0, decay: 2, spot: null, dir: null }], I)[0];
+  const work = M.light(plan, rm, [bulb], null); let step; while (!(step = work.next()).done);
+  const top = plan.meshes[0].charts.find((c) => c.n[1] > 0.9), under = plan.meshes[0].charts.find((c) => c.n[1] < -0.9), rgbAt = (c, x, z) => { const cu = x * c.u[0] + z * c.u[2], cv = x * c.v[0] + z * c.v[2], tx = Math.round(((cu - c.min[0]) / (c.max[0] - c.min[0])) * (c.size[0] - 1)), ty = Math.round(((cv - c.min[1]) / (c.max[1] - c.min[1])) * (c.size[1] - 1)); return LMF.unpackRGB9E5(step.value[(c.at[1] + ty) * plan.width + c.at[0] + tx], [0, 0, 0])[0]; };
+  const want = (x, z) => { const d = Math.hypot(x, 2, z); return (8 / (d * d)) * (2 / d); };
+  check('L1 a still mesh of flat faces is laid out a face a chart at 20 texels a metre; a ball and a sheet of glass are not (the probes light them); a face wholly outside the box takes no texels',
+    plan.meshes.length === 2 && plan.density === 20 && same(top.size, [81, 81]) && under.dark === true && !under.at && plan.meshes[1].charts.every((c) => !c.dark) && plan.width === 128 && plan.height < 128, [plan.width, plan.height, plan.meshes.length, top.size]);
+  check('L2 a texel holds what the lamp gives its place, by distance and by how the face leans; in the slab\'s shadow it holds nothing, and the shadow\'s edge is graded, not a step',
+    Math.abs(rgbAt(top, 1.5, 0) / want(1.5, 0) - 1) < 0.01 && Math.abs(rgbAt(top, -1, 1.5) / want(-1, 1.5) - 1) < 0.01 && rgbAt(top, 0, 0) === 0 && rgbAt(top, 0.5, 0.5) === 0
+    && [0.9, 0.95, 1.0, 1.05, 1.1].map((x) => rgbAt(top, x, 0) / want(x, 0)).some((f) => f > 0.1 && f < 0.9), [rgbAt(top, 1.5, 0), want(1.5, 0), [0.9, 0.95, 1.0, 1.05, 1.1].map((x) => +(rgbAt(top, x, 0) / want(x, 0)).toFixed(2))]);
+  const uv = M.cornersOf(plan.meshes[0], plan), geo = M.geometryWith(floor.geometry, uv), inTop = (t) => [0, 1, 2].every((k) => { const u = (uv[t * 6 + k * 2] / 65535) * plan.width, v = (uv[t * 6 + k * 2 + 1] / 65535) * plan.height; return u >= top.at[0] + 0.45 && u <= top.at[0] + top.size[0] - 0.45 && v >= top.at[1] + 0.45 && v <= top.at[1] + top.size[1] - 0.45; });
+  check('L3 each corner of a face is stored half a texel inside its chart (the filter never reads the next face\'s light), a dark face\'s on the one dark texel; the mesh is then drawn corner by corner with those as its second UVs, and a mesh of another triangle count is left alone',
+    top.tris.every(inTop) && under.tris.every((t) => [0, 1, 2].every((k) => Math.abs((uv[t * 6 + k * 2] / 65535) * plan.width - plan.dark[0] - 1) < 0.01)) && geo?.attributes.uv1?.count === 36 && geo.index === null && geo.attributes.position.count === 36 && M.geometryWith(ball.geometry, uv) === null, [geo?.attributes.uv1?.count]);
+  const shownMap = M.makeShown({ width: plan.width, height: plan.height, texels: step.value }), own = { geo: floor.geometry, mat: floor.material };
+  const n1 = shownMap.sync([{ mesh: floor, uv }]), worn = floor.material !== own.mat && floor.material.lightMap === shownMap.tex && floor.material.userData.giLightmap === true && !!floor.geometry.attributes.uv1 && own.mat.lightMap == null;
+  shownMap.intensity(0.25); const dim = floor.material.lightMapIntensity; const paint = new T3.MeshStandardMaterial({ color: 0xff0000 }); floor.material = paint; shownMap.sync([{ mesh: floor, uv }]);
+  const repainted = floor.material !== paint && floor.material.color.getHex() === 0xff0000 && floor.material.lightMap === shownMap.tex; shownMap.sync([]);
+  check('L4 a shown lightmap puts a copy of the mesh\'s own material and geometry on it, dimmed with the volume\'s energy and the day; a material someone has since put on the mesh is copied anew; no longer wanted, the mesh has its own back',
+    n1 === 1 && worn && dim === 0.25 && repainted && floor.material === paint && floor.geometry === own.geo && shownMap.count() === 0, [n1, worn, dim, repainted]);
+  shownMap.free();
+
+  // through the button and a viewer: the room's box of walls (a 3 m cube on the volume's faces)
+  const wallsMesh = roomMeshes.get('walls').children[0], wallsOwn = wallsMesh.material, mapFile = file?.lightmap && LMF.decodeLightmap(store.get(file.lightmap.slice(7)));
+  check('S3 the same press lays a lightmap over the room\'s still, flat-faced meshes and stores it as a second file the bake names; the presser is told its size',
+    /^sha256:[0-9a-f]{64}$/.test(file?.lightmap ?? '') && mapFile?.meshes?.length === 1 && mapFile.meshes[0].thing === hashOf('walls') && mapFile.meshes[0].uv.length === 72 && /lightmap on 1 still thing/.test(first.said.say), [file?.lightmap, first.said?.say, mapFile?.error]);
+  dial(true); St.applyView(world(baked)); await run(120); const on = [G.giDebug().lightmap?.on, wallsMesh.material !== wallsOwn && wallsMesh.material.userData.giLightmap === true];
+  edit((es) => { es.walls.pos = [0, 0, 0.5]; }); await run(120); const movedOff = [G.giDebug().lightmap?.on, wallsMesh.material === wallsOwn];
+  edit((es) => { es.walls.pos = [0, 0, 0]; }); await run(120); const backOn = G.giDebug().lightmap?.on;
+  LP.bakes.length = 0; const again = await press(); const proxyMats = proxyOf().filter((o) => o.isMesh).map((m) => m.material === wallsOwn); await run(120);
+  const afterBake = G.giDebug().lightmap?.on; dial(false); await run(60);
+  check('S4 a viewer shown the bake has the lightmap on the meshes it was made for; a thing moved since gets its own material back (the probes light it) and the lightmap again when it is put back; with the setting off nothing wears one',
+    same([on, movedOff, backOn, afterBake, wallsMesh.material === wallsOwn], [[1, true], [0, true], 1, 1, true]), [on, movedOff, backOn, afterBake]);
+  check('S4 …and a bake pressed while a lightmap is shown sees the room\'s own materials, never the lightmapped copies', again.said?.ok && proxyMats.length > 0 && proxyMats.every(Boolean), [again.said, proxyMats]);
+  for (const k of ['fixed', 'live', 'porch']) LR.releaseLight(`complight:${k}`);
 }
 
 S.done();

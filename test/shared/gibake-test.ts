@@ -4,9 +4,11 @@
 // volume's turn left out of the frame (SB3), hidden or carried things let in (SB4), the finite check off (SB1), "sure" things
 // not asked for (SB2 a new chair), model-hash read (SB5). 12-23: a disabled lamp hashed all the same (SB6 editing it), bakeMode
 // left out of the hash (SB6 both ways), the box left off the list (SB2 spacing), a resized box let through (SB2).
+// 12-23 static lamps, each seen red: bakedLamps reading `listed` for `direct` (SB7 a bounce-only bake frees no lamp), "static"
+// left out of the hash (SB7 stale), `inside` dropped from lampsToBake (SB7 the porch lamp), version 2 written always (SB7 bytes).
 import { suite } from "../gate/suite.ts";
 import { scratchWorld } from "../harness/scratchworld.ts";
-import { encodeBake, decodeBake, settingsOf, roomThings, listFor, giVolumesOf, bakeStanding, MAX_PROBES } from "../../shared/gibake.js";
+import { encodeBake, decodeBake, settingsOf, roomThings, listFor, giVolumesOf, bakeStanding, bakedLamps, lampsToBake, MAX_PROBES } from "../../shared/gibake.js";
 import { wireStateFor } from "../../shared/protocol/perceive.js";
 const S = suite("gibake"), check = (n: string, ok: any, d?: any) => S.check(n, !!ok, d);
 
@@ -69,6 +71,42 @@ const judged = (st: any, bake: any, id = "room") => { const s = structuredClone(
   light({ intensity: 20, color: 0xffd9a0 }); W.call("set", { id: "lamp", component: "transform", value: { pos: [0, 2.6, 0] }, merge: true }); say.push(judged(W.state(), on));
   check("SB6 a lamp set to disabled puts a bake that has it out of date, and set back to dynamic one that has not; while disabled its colour, brightness and place change nothing; dynamic written out is the same as absent",
     /^stale/.test(say[0] ?? "") && say[1] === null && say[2] === null && /^stale/.test(say[3] ?? "") && say[4] === null, say);
+}
+{ // light.bakeMode static: the lamps a bake holds whole, which alone may go undrawn
+  const W = scratchWorld("gibake").seed({ ...seed, porch: { pos: [0, 2, 5], light: { kind: "point", intensity: 5, range: 9, bakeMode: "static" } } } as any), st = () => W.state();
+  const set = (id: string, component: string, value: any) => { const r = W.call("set", { id, component, value, merge: true }); if (!r.ok) throw new Error(JSON.stringify(r.refused)); };
+  const before = made(st()); set("lamp", "light", { bakeMode: "static" }); const stale = judged(st(), before);
+  const take = lampsToBake(things(st())), sh = new Uint16Array(27 * 8), file = (direct: string[]) => decodeBake(encodeBake({ counts: [2, 2, 2], ...made(st()), sh, direct })) as any;
+  const whole = file(take.map((t: any) => t.hash)), bounce = file([]), held = () => bakedLamps(things(st()), whole).join();
+  const say = [take.map((t: any) => t.id).join(), held(), bakedLamps(things(st()), bounce).join(), judged(st(), whole)];
+  set("lamp", "transform", { pos: [1, 2.6, 0] }); say.push(held()); set("lamp", "transform", { pos: [0, 2.6, 0] }); say.push(held());
+  set("lamp", "light", { bakeMode: "dynamic" }); say.push(held());
+  const v1 = encodeBake({ counts: [2, 2, 2], ...before, sh }), v2 = encodeBake({ counts: [2, 2, 2], ...before, sh, direct: [before.listed[0]] });
+  check("SB7 a static lamp standing in the box is baked whole, one outside it as a dynamic lamp is; a bake made while it was dynamic is out of date and frees no lamp; the bake that holds it frees it until it is moved or made dynamic, and again when it is put back",
+    /^stale/.test(stale ?? "") && JSON.stringify(say) === JSON.stringify(["lamp", "lamp", "", null, "", "lamp", ""]), [stale, say]);
+  check("SB7 …a bake with no static lamp is the file it always was (version 1); one with a lamp says which, and may name only what it lists",
+    v1[4] === 1 && v1.length === 24 + 8 * before.listed.length + 2 * sh.length && v2[4] === 2 && v2.length === v1.length + 32 + 8 && (decodeBake(v2) as any).direct?.[0] === before.listed[0] && (decodeBake(v2) as any).lightmap === null
+    && /does not list/.test((decodeBake(encodeBake({ counts: [2, 2, 2], ...before, sh, direct: ["00".repeat(8)] })) as any).error ?? ""), [v1.length, v2.length]);
+}
+{ // the lightmap a bake names (shared/gilightmap.js): its file, its texels' numbers, and how flat faces are laid out
+  const LM: any = await import("../../shared/gilightmap.js");
+  const given = { width: 5, height: 3, density: 20, meshes: [{ thing: "0123456789abcdef", nth: 2, uv: Uint16Array.from({ length: 12 }, (_, i) => i * 5000) }, { thing: "fedcba9876543210", nth: 0, uv: new Uint16Array(6).fill(65535) }], texels: Uint32Array.from({ length: 15 }, (_, i) => (i * 2654435761) >>> 0) };
+  const bytes = LM.encodeLightmap(given), back = LM.decodeLightmap(bytes), bad = (f: (b: Uint8Array) => void) => { const c = bytes.slice(); f(c); return !!LM.decodeLightmap(c).error; };
+  check("LM1 a lightmap file reads back as it was written; a wrong mark or version, a side past 2048, a triangle count that does not match its length, or a cut file is refused",
+    JSON.stringify([back.width, back.height, back.density, back.meshes.map((m: any) => [m.thing, m.nth, [...m.uv]]), [...back.texels]]) === JSON.stringify([5, 3, 20, given.meshes.map((m) => [m.thing, m.nth, [...m.uv]]), [...given.texels]])
+    && bad((c) => { c[0] = 0; }) && bad((c) => { c[4] = 9; }) && bad((c) => { c[7] = 9; }) && bad((c) => { c[16 + 12] = 3; }) && !!LM.decodeLightmap(bytes.slice(0, -1)).error && !!LM.decodeLightmap(new Uint8Array(4)).error, back.error);
+  const out = [0, 0, 0], err = [[1, 0.5, 0.25], [0.001, 0.0005, 0], [70, 3, 900], [0.2, 0.2, 0.2], [0, 0, 0], [1e9, 1, 1], [0.9999, 0.5, 0.1]].map((c) => { LM.unpackRGB9E5(LM.packRGB9E5(c[0], c[1], c[2]), out); return Math.max(...c.map((v, i) => Math.abs(out[i] - Math.min(v, 65408)) / Math.max(...c.map((x) => Math.min(x, 65408)), 1e-9))); });
+  check("LM2 a texel's light keeps its colour to within a five-hundredth of its brightest channel, from a thousandth to tens of thousands; black is black; past the most it can say it is held there", err.every((e) => e <= 1 / 511) && LM.packRGB9E5(0, 0, 0) === 0 && LM.packRGB9E5(-1, NaN, 0) === 0, err);
+  // a 2 × 1 × 0.5 m box as 12 triangles; an eight-sided ball (octahedron) subdivided is many planes
+  const boxTris = (sx: number, sy: number, sz: number) => { const P: number[] = [], q = (a: number[], b: number[], c: number[], d: number[]) => P.push(...a, ...b, ...c, ...a, ...c, ...d), x = sx / 2, y = sy / 2, z = sz / 2;
+    q([x, -y, -z], [x, y, -z], [x, y, z], [x, -y, z]); q([-x, -y, z], [-x, y, z], [-x, y, -z], [-x, -y, -z]); q([-x, y, -z], [-x, y, z], [x, y, z], [x, y, -z]); q([-x, -y, z], [-x, -y, -z], [x, -y, -z], [x, -y, z]); q([-x, -y, z], [x, -y, z], [x, y, z], [-x, y, z]); q([x, -y, -z], [-x, -y, -z], [-x, y, -z], [x, y, -z]); return new Float32Array(P); };
+  const charts = LM.chartsOf(boxTris(2, 1, 0.5)), sizes = charts.map((c: any) => LM.chartTexels(c, 20).sort((a: number, b: number) => b - a)).sort((a: number[], b: number[]) => b[0] * b[1] - a[0] * a[1]);
+  const fan = new Float32Array(Array.from({ length: 80 }, (_, i) => { const a = (i / 80) * Math.PI * 2, b = ((i + 1) / 80) * Math.PI * 2; return [0, 1, 0, Math.cos(a), 0, Math.sin(a), Math.cos(b), 0, Math.sin(b)]; }).flat());   // an 80-sided cone
+  check("LM3 a box is six flat faces of two triangles each, each as many texels as its size at 20 a metre and one more (a centre on each edge); a thing of more than 64 planes is no thing of flat faces",
+    charts.length === 6 && charts.every((c: any) => c.tris.length === 2) && JSON.stringify(sizes) === JSON.stringify([[41, 21], [41, 21], [41, 11], [41, 11], [21, 11], [21, 11]]) && LM.chartsOf(fan) === null, [sizes, charts.length]);
+  const rects = [[41, 21], [41, 21], [41, 11], [11, 21], [2, 2], [300, 7], [9, 90]], p = LM.pack(rects), hits = rects.flatMap(([w, h]: number[], i: number) => rects.map(([w2, h2]: number[], j: number) => j > i && p.at[i][0] < p.at[j][0] + w2 + 1 && p.at[j][0] < p.at[i][0] + w + 1 && p.at[i][1] < p.at[j][1] + h2 + 1 && p.at[j][1] < p.at[i][1] + h + 1)).filter(Boolean).length;
+  check("LM4 faces are laid out with a texel between any two and round the edge, inside the atlas; what cannot fit 2048 a side is said (the bake then uses fewer texels a metre)",
+    hits === 0 && rects.every(([w, h]: number[], i: number) => p.at[i][0] >= 1 && p.at[i][1] >= 1 && p.at[i][0] + w + 1 <= p.width && p.at[i][1] + h + 1 <= p.height) && p.width <= 512 && LM.pack([[3000, 4]]) === null && LM.pack(Array(40).fill([1000, 1000])) === null, [p, hits]);
 }
 { // a visitor without inspect is sent less of the world than its owner holds
   const W = scratchWorld("gibake").seed({ ...seed, lantern: { pos: [1, 1, 1], light: { kind: "point", intensity: 9, range: 5 }, grabbable: {} }, box: { pos: [2, 0, 2], mesh: { shape: "box", size: [1, 1, 1] }, physics: { kind: "dynamic" } }, ghost: { pos: [1, 0, 1], mesh: { shape: "box", size: [1, 1, 1] }, hidden: true } } as any);

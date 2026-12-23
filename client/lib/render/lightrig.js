@@ -8,6 +8,7 @@ import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from 
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
 import { shadowCuts } from './layers.js';
 import { makeClusterLights } from './clusterlights.js';
+import { warmTwin } from './twin-warm.js';
 // Godot's Light3D.shadow_caster_mask for every point slot: a body that wears no lamp casts from the sun and spots only
 // (an animated body re-dirties all six cube faces every frame; lead 12-07). The mask is read by POINT lamps only: the
 // lean point node honours it (pointshadow.js) and the shadow cache reads it for point lights alone, so the two agree; the
@@ -378,6 +379,44 @@ if (CONFIG.params.has('shadowdebug')) setTimeout(() => { try { const d = sun.pos
 
 const requests = new Map();
 let assignDirty = true;
+// ---- lamps a shown bake holds (render/gi.js): static lamps whose light this viewer already has from the bake's light probes ----
+// Such a lamp takes no pool slot, casts no live shadow and is in no cluster: it costs this viewer nothing. gi.js names them only
+// while the bake that holds them is in the scene, so with no bake shown every lamp is live.
+let _baked = null;   // the requests' keys, or null
+export function setBakedLamps(keys) { const next = keys?.size ? keys : null; if (next === _baked) return; _baked = next; assignDirty = true; }
+const live = (r) => _baked === null || !(r.authored && !r.mirror && _baked.has(r.key));
+export const lampBaked = (key) => { const r = requests.get(key); return !!r && !live(r); };
+// A slot costs every lit pixel whether or not a lamp burns in it (11-28, Intel UHD: all lamps baked and 4 slots drew as 4 live
+// lamps did), so baking a lamp saves a viewer nothing unless the pool shrinks with it. While a bake holds lamps the pool is as
+// many slots as there are live lamps to fill them: the rest are PARKED, out of the scene, and three compiles for those left.
+// It grows at once when a lamp arrives (a person carrying a lantern walks in) and shrinks after PARK_AFTER_MS of needing less;
+// either way the programs are made ahead (twin-warm.js), and a lamp waiting for its slot is lit by the cluster grid meanwhile,
+// which is why nothing is parked without one. No bake shown, nothing parked: the rig as it always was.
+export const PARK_AFTER_MS = 20000;
+const _park = { points: 0, spots: 0, less: [0, 0], busy: false, moves: 0, held: CONFIG.params.get('park') === '0' };   // held: nothing is parked (?park=0, the lab's A/B)   // how many of each pool are out of the scene (from the top); since when each has needed fewer
+const poolN = () => N_SLOTS - _park.points, spotN = () => N_SPOT - _park.spots;
+function unseatParked() { for (const r of requests.values()) { if (r.slot >= poolN()) r.slot = -1; if (r.sslot >= spotN()) r.sslot = -1; } }
+/** The frame loop's step (updateRig): start the one change the pools need, if any. */
+function fitPools(now) {
+  if (_park.busy || !clusters || (_baked === null && !_park.points && !_park.spots)) return;
+  let points = 0, spotsWanted = 0; for (const r of requests.values()) if (live(r)) { if (r.spot) spotsWanted++; else points++; }
+  const want = _baked === null || _park.held ? [N_SLOTS, N_SPOT] : [Math.min(N_SLOTS, points), Math.min(N_SPOT, spotsWanted)], have = [poolN(), spotN()], pools = [slots, spotSlots], to = [...have];
+  for (let k = 0; k < 2; k++) {
+    if (want[k] >= have[k]) _park.less[k] = 0; else _park.less[k] ||= now;
+    if (want[k] > have[k] || (want[k] < have[k] && now - _park.less[k] >= PARK_AFTER_MS)) to[k] = want[k];
+  }
+  if (to[0] === have[0] && to[1] === have[1]) return;
+  const come = [], gone = []; for (let k = 0; k < 2; k++) for (let i = Math.min(to[k], have[k]); i < Math.max(to[k], have[k]); i++) (to[k] > have[k] ? come : gone).push(pools[k][i]);
+  _park.busy = true;
+  const done = () => {
+    for (const l of come) { l.intensity = 0; rigGroup.add(l); if (l.castShadow) bornDrawn(l); }
+    for (const l of gone) { l.intensity = 0; if (l.shadow) gateShadow(l, false); rigGroup.remove(l); }
+    _park.points = N_SLOTS - to[0]; _park.spots = N_SPOT - to[1]; _park.less = [0, 0]; _park.busy = false; _park.moves++;
+    for (let k = to[0]; k < N_CAST; k++) _holderWants[k] = false; for (let s = to[1]; s < N_SCAST; s++) _spotWants[s] = false;
+    unseatParked(); assignDirty = true;
+  };
+  void warmTwin({ light: come, without: gone }, () => true).catch(() => {}).then(done);
+}
 
 export function requestLight(key, spec) {
   requests.set(key, {
@@ -571,17 +610,18 @@ function assign(now) {
   _lastCam.copy(_eye);
   viewFrustum();
   assignDirty = false;
+  unseatParked();
   const spotWin = assignSpots();
-  const ranked = [...requests.values()].filter((r) => !r.spot && (!r.mirror || mirrorLit(r, now)))
+  const ranked = [...requests.values()].filter((r) => !r.spot && live(r) && (!r.mirror || mirrorLit(r, now)))
     .map((r) => rankOf(r, r.slot >= 0)).sort(byRank);
   _ranked = clusters ? [...ranked, ..._spotRanked].sort(byRank).map((x) => x.r) : [];
-  const mirrors = ranked.filter((x) => x.r.mirror).slice(0, N_SLOTS).map((x) => x.r);
+  const mirrors = ranked.filter((x) => x.r.mirror).slice(0, poolN()).map((x) => x.r);
   const nonMirror = ranked.filter((x) => !x.r.mirror);
   const keeps = nonMirror.filter((x) => x.r.keep)
-    .slice(0, Math.max(0, N_SLOTS - mirrors.length))
+    .slice(0, Math.max(0, poolN() - mirrors.length))
     .map((x) => x.r);
   const rest = nonMirror.filter((x) => !x.r.keep)
-    .slice(0, Math.max(0, N_SLOTS - mirrors.length - keeps.length))
+    .slice(0, Math.max(0, poolN() - mirrors.length - keeps.length))
     .map((x) => x.r);
   const winners = [...mirrors, ...keeps, ...rest];
   const winnerSet = new Set(winners);
@@ -634,7 +674,7 @@ function castingChoice(pointWinners, spotWinners) {
   const points = [], spots = [];
   for (const r of askers) {
     if (points.length + spots.length >= N_SHADOWED) break;
-    if (r.spot) { if (spots.length < N_SCAST) spots.push(r); } else if (points.length < N_CAST) points.push(r);
+    if (r.spot) { if (spots.length < Math.min(N_SCAST, spotN())) spots.push(r); } else if (points.length < Math.min(N_CAST, poolN())) points.push(r);
   }
   return { points, spots };
 }
@@ -726,8 +766,8 @@ initShadowCache({ lights: _cl, castsNow: (l) => castsNow(l), skip: rigGroup,
 
 let _ranked = [], _spotRanked = [];   // every lamp by rank at the last assign: what the cluster grid is filled from, best first
 function assignSpots() {
-  const ranked = _spotRanked = [...requests.values()].filter((r) => r.spot).map((r) => rankOf(r, r.sslot >= 0)).sort(byRank);
-  const winners = ranked.slice(0, N_SPOT).map((x) => x.r);
+  const ranked = _spotRanked = [...requests.values()].filter((r) => r.spot && live(r)).map((r) => rankOf(r, r.sslot >= 0)).sort(byRank);
+  const winners = ranked.slice(0, spotN()).map((x) => x.r);
   const win = new Set(winners);
   for (const r of requests.values()) if (r.sslot >= 0 && (!win.has(r) || !r.spot)) r.sslot = -1;
   const used = new Set([...win].map((r) => r.sslot).filter((i) => i >= 0));
@@ -805,6 +845,7 @@ export function updateRig(now) {
     r._litAt = now;
     if (r.slot < 0 && N_SLOTS > 0) assignDirty = true;
   }
+  fitPools(now);
   if (assignDirty || now - lastAssign > 600 || _lastCam.distanceToSquared(camera.getWorldPosition(_eye)) > 2.25) {
     assign(now);
   }
@@ -869,7 +910,8 @@ export const litBy = (key) => { const r = requests.get(key); return !r || r._lit
 export const rigDebug = () => ({
   spots: spotSlots.map((sl) => ({ intensity: +sl.intensity.toFixed(3), angle: +sl.angle.toFixed(4), penumbra: +sl.penumbra.toFixed(4),
     pos: sl.position.toArray().map((x) => +x.toFixed(3)), dir: sl.target.position.clone().sub(sl.position).toArray().map((x) => +x.toFixed(3)) })),
-  slots: N_SLOTS, dayness: dayness == null ? null : +dayness.toFixed(3),
+  slots: N_SLOTS, slotsLive: [poolN(), spotN()], poolMoves: _park.moves, holdPools: (on) => { _park.held = !!on; if (!on) _park.less = [1, 1]; },   // the lab's: every slot back, or parked again at once
+  dayness: dayness == null ? null : +dayness.toFixed(3),
   clusters: clusters ? { ...clusters.state(), keys: _cluster.slice(0, clusters.state().lamps).map((e) => e.key) } : null,
   assignDirty,
   shadows: (() => {
@@ -915,7 +957,7 @@ export const rigDebug = () => ({
   _slots: slots,
   ...casterDebug(),
   requests: [...requests.values()].map((r) => ({
-    key: r.key, slot: r.slot, keep: r.keep, authored: r.authored, lit: litBy(r.key),
+    key: r.key, slot: r.slot, keep: r.keep, authored: r.authored, lit: litBy(r.key), baked: !live(r),
     mirror: Boolean(r.mirror), dayAware: r.dayAware,
   })),
 });

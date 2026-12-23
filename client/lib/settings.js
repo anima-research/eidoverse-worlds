@@ -61,7 +61,7 @@ export const SETTINGS = {
   // the baked light of a world's gi-volume (render/gi.js). Not a post effect: a grid is a light. Off on every tier until
   // drawing it has been measured on real devices, headsets among them (cold read of 11-27)
   'gi.enabled': { type: 'bool', default: false, label: 'Global illumination',
-    hint: 'Shows light from lamps bouncing off walls, floors and furniture, in rooms where a builder has baked it. Your browser downloads the baked light, which is small. It never bakes by itself. Off by default for now, because we have not measured it on headsets and laptops yet. Some graphics cards need a reload to make room for it, and then fewer lamps cast shadows. A world with no baked light looks the same either way.' },
+    hint: 'Shows light from lamps bouncing off walls, floors and furniture, in rooms where a builder has baked it. Where a builder has set lamps to static, those lamps are then drawn from the bake and cost you almost nothing; with this off they are drawn live. Your browser downloads the baked light: a few kilobytes, or up to some megabytes for a room with a lightmap. It never bakes by itself. Off by default for now, because we have not measured it on headsets and laptops yet. Some graphics cards need a reload to make room for it, and then fewer lamps cast shadows. A world with no baked light looks the same either way.' },
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
   // without it, which is exposure fixed at tonemapExposure × the sky's (render/autoexposure.js)
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Auto exposure', showIf: 'post.enabled',

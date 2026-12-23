@@ -7,8 +7,8 @@ import { bakeVolume, bakeStatus } from '../render/gi.js';
 import { registerHandler, registerLive } from './inspect.js';
 
 const write = (id) => (bake, more) => sendRequest('set', { id, component: 'gi-volume', value: { bake }, merge: true, ...more });
-async function upload(bytes) {
-  const r = await fetch('/upload?as=gi-bake', { method: 'POST', body: bytes, headers: CONFIG.token ? { authorization: `Bearer ${CONFIG.token}` } : {} });
+async function upload(bytes, as = 'gi-bake') {   // or 'gi-lightmap', the file a bake names
+  const r = await fetch(`/upload?as=${as}`, { method: 'POST', body: bytes, headers: CONFIG.token ? { authorization: `Bearer ${CONFIG.token}` } : {} });
   if (!r.ok) throw new Error(await r.text()); return (await r.json()).bake;
 }
 registerLive((id) => ({ gi: () => bakeStatus(id) }));
