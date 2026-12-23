@@ -78,6 +78,9 @@ if (THREE.EnvironmentNode && THREE.MeshStandardNodeMaterial) {
     return n && !this.envNode && !this.envMap && n.constructor === THREE.EnvironmentNode ? new SkyShareEnvironmentNode(n.envNode) : n;
   };
 }
+// The plain sky darkens the whole picture towards night, by up to 22%, on top of the exposure the world's owner sets.
+// ?skydim=0 leaves that out, so the two can be stood in side by side (undecided, 12-22: Rab's)
+const DIMS = CONFIG.params.get('skydim') !== '0';
 let clock = null;
 
 // The world's `environment` component (shared/protocol/componentspec.js), Godot's single Environment: applied in one place,
@@ -1255,7 +1258,7 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
     fillLight.intensity = 0;
   }
 
-  skyOwn.exposure = skyOwnsLights || keepExposure ? 1 : 1.0 - 0.22 * warmth;
+  skyOwn.exposure = skyOwnsLights || keepExposure || !DIMS ? 1 : 1.0 - 0.22 * warmth;
   if (skyOwnsLights) takeEngineHemi(a.ambient ?? 1);   // the detailed sky's own × its ambient slider (updateSky every frame)
   applyWorldEnvironment();
 
