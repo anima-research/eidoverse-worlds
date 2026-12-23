@@ -63,7 +63,10 @@ const MATERIAL_SAMPLERS = 5;
 // ?csm=1 the single follow map.
 const _csmParam = CONFIG.params.get('csm');
 export const SUN_CASCADES = _csmParam == null || _csmParam === '' ? 4 : [1, 2, 4].includes(Math.round(+_csmParam)) ? Math.round(+_csmParam) : 4;
-const FIXED_SAMPLERS = 2 + 1 + (clusters ? 1 : 0);   // + the cluster grid's one texture
+// + the cluster grid's one texture, the world's ambient occlusion where this viewer lets it draw (ao.js), and bounce light where
+// they have it on (gi.js): one each
+const GI_AT_BOOT = settings.effective('gi.quality') !== 'off';
+const FIXED_SAMPLERS = 2 + 1 + (clusters ? 1 : 0) + (settings.effective('post.enabled') && settings.effective('post.ao') > 0 ? 1 : 0) + (GI_AT_BOOT ? 1 : 0);
 // Godot's soft shadow filter at its default quality, Soft Low (rendering/lights_and_shadows/{directional,positional}_shadow/
 // soft_shadow_filter_quality = 2): a disk of radius quality_radius 2.0 × Light3D.shadow_blur 1.0 texels of the light's own
 // map, for every light type alike (renderer_scene_render_rd.cpp:1194-1197, :1241-1244; scene_forward_lights_inc.glsl:312-408).
@@ -89,6 +92,8 @@ const samplersAt = (c) => Math.min(N_SLOTS, c) + (_spotShadowsParam === '0' ? 0 
 export const lampShadowFit = () => LAMP_SHADOW_CHOICES.filter((c, i) => i === 0 || samplersAt(c) <= TEXTURE_UNITS).at(-1);
 const N_SHADOWED = Math.min(lampShadowCount(), lampShadowFit());
 if (N_SHADOWED < lampShadowCount()) tee(`[lightrig] shadowed lamps ${lampShadowCount()} capped at ${N_SHADOWED}: ${TEXTURE_UNITS} texture units here`);
+/** Is there a texture unit for bounce light? Counted in at boot when it was on; switched on later, only if one is spare. */
+export const roomForGi = () => GI_AT_BOOT || samplersAt(N_SHADOWED) < TEXTURE_UNITS;
 const N_CAST = Math.min(N_SLOTS, N_SHADOWED);
 let _prefShadows = settings.get('shadows.enabled');
 for (let i = 0; i < N_SLOTS; i++) {

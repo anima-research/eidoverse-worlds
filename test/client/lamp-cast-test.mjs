@@ -38,7 +38,12 @@ const CASES = {
   n8unread: { stored: '8', n: 4 },                        // the context's limit unreadable: 16, both APIs' minimum
   n8override: { stored: '8', n: 8, url: '?texunits=64' },   // the lab's override lets it overflow on purpose
   // no spot can cast: 8 + 0 + 3 + 5 = 16 fits, now the sun's cascades share one atlas sampler (sunatlas.js), so dial 8 holds
-  n8nospot: { stored: '8', n: 8, units: 16, url: '?spotshadows=0&clusters=0' },   // the pool alone: with the cluster grid's sampler 8 no longer fit in 16 (n8grid)
+  n8nospot: { stored: '8', n: 4, units: 16, url: '?spotshadows=0&clusters=0' },   // the pool alone: with the cluster grid's sampler 8 no longer fit in 16 (n8grid)
+  // ambient occlusion (this viewer's dial for it) and bounce light are a texture each too: 8 fits only without the first, and
+  // 4 beside the 2 spots only without the second
+  n8noao: { stored: '8', n: 8, units: 16, url: '?spotshadows=0&clusters=0', set: { 'shadows.lampCount': 8, 'post.ao': 0 } },
+  n4gi: { stored: '4', n: 2, units: 16, set: { 'shadows.lampCount': 4, 'gi.quality': 'low' }, gi: [true, true] },
+  n4gilater: { stored: '4', n: 4, units: 16, gi: [false, true] },
   n8grid: { stored: '8', n: 4, units: 16, url: '?spotshadows=0' },
   spot1: { stored: null, n: 1, spots: true },   // spots: one dial over both kinds, at today's default
   spot2: { stored: '2', n: 2, spots: true },
@@ -113,6 +118,9 @@ if (CASE) {
     check(`P1 lamps lit at once, spotlights and lamp shadow updates are the tier's (or the address's), the sun's shadow distance its row's (${want})`, JSON.stringify(got()) === JSON.stringify(want), got());
     settings.set('tier', 'ultra'); check(`P2 …and lamp shadow updates follow a change of tier at once${C.held ? ', but for the address\'s' : ''}`, got()[3] === (C.held ? 8 : 4), got()); settings.set('tier', null);
     check('P3 …none of the three is a setting, so none is stored', !Object.keys((await import('../../client/lib/settings.js')).SETTINGS).some((k) => k.startsWith('lights.') || k === 'shadows.lampUpdates'));
+  }
+  if (C.gi) {   // room for bounce light: counted in when it was on at boot, else only where a unit is spare
+    check(`F2 bounce light ${C.set ? 'on at boot' : 'switched on later'}, ${N} casting slot(s) on ${C.units} units: ${C.gi[0] ? 'there is room for it' : 'no room until a reload, rather than a model that is not drawn'}`, rig.roomForGi() === C.gi[0], rig.roomForGi());
   }
   if (C.stored === '8') {
     const units = C.url?.includes('texunits=64') ? 64 : C.units ?? 16;
