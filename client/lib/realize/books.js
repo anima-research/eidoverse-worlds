@@ -292,11 +292,12 @@ export function tickBooks(dt, now = performance.now()) {
 }
 
 const _along = new THREE.Vector3();
-/** A click opens a shut book and turns the page it lands on; on the case round the pages, and where there is no page left, it shuts it. */
+/** A click opens a shut book and turns the page it lands on; on the case round the pages, and where there is no page left, it shuts it. While it
+ *  still swings open its pages aren't there to be hit: then the half counts, or a second click would shut it again. */
 onSpot('book', (id, { object, point, from }) => {
   const h = shelf.get(id), half = object?.userData.bookSide; if (!h || !half) return null;
   if (!h.target.open) return 'open';
-  const side = h.ready && from ? h.rig.pageAt(from, _along.subVectors(point, from)) : half === 'left' ? -1 : 1, want = side < 0 ? 'prev' : side > 0 ? 'next' : 'close';
+  const side = h.ready && h.vis.open === 1 && from ? h.rig.pageAt(from, _along.subVectors(point, from)) : half === 'left' ? -1 : 1, want = side < 0 ? 'prev' : side > 0 ? 'next' : 'close';
   return bookBars(h.book, want) ? 'close' : want;
 });
 bus.on('comp', ({ id, type, data }) => { if (type === 'book') applyFrom(id, data); else if (type === 'label' && shelf.has(id)) applyFrom(id, bagOf(id)?.book); });
