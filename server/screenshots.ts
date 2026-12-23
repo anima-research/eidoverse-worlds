@@ -360,7 +360,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   const rawCandidatesIn = (world: World, engine: string) => [...world.clients]
     .filter(c => active(c, world) && c.trustedRenderer && (c.renderer || c.capture) && eligible(c, engine))
     .sort((a, b) => Number(b.capture?.engine === "unreal") - Number(a.capture?.engine === "unreal")
-      || Number(b.capture?.gpu === true) - Number(a.capture?.gpu === true));
+      || Number(b.capture?.gpu !== false) - Number(a.capture?.gpu !== false));
   const candidatesIn = (world: World, engine: string, target?: Client) => {
     const list = rawCandidatesIn(world, engine);
     return target ? list.filter((c) => pixelAxisOutprivileges(world, c, target) === null) : list;
@@ -628,13 +628,14 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   function noteJoin(c: Client) { joinedAt.set(c, now()); }
   /** The sweep's grace after a start (config.ts SCREENSHOT_SWEEP_GRACE_SEC), injected the same way. */
   function setSweepGrace(ms: number) { sweepAfterMs = ms; }
-  /** Live host vision budget snapshot with `gpu` derived from connected trusted renderers (false when none or software-only). */
+  /** Live host vision budget snapshot with `gpu` derived from connected trusted renderers (matches `visionBudgetFor`: omitted `gpu` counts as hardware; 0 renderers reports `rendererCount: 0`). */
   function budgetSnapshot() {
     const renderers = [...allClients()].filter((c) =>
       c.world && active(c, c.world) && c.trustedRenderer && (c.renderer || c.capture),
     );
-    const gpu = renderers.length > 0 ? renderers.some((c) => c.capture?.gpu === true) : false;
-    return budget.snapshot({ gpu });
+    const rendererCount = renderers.length;
+    const gpu = rendererCount > 0 ? renderers.some((c) => c.capture?.gpu !== false) : false;
+    return { ...budget.snapshot({ gpu }), rendererCount };
   }
   return {
     request, receive, retire, configure, noteJoin, setClients, setAdmission, setFrameTimeout, setSweepGrace, prewarm, sweep,

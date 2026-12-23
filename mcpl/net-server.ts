@@ -263,7 +263,7 @@ class Session {
     },
   );
 
-  /** Sync live vision mode (called when `vision` tool or keeper settings UI updates this agent's settings, or on attach). */
+  /** Sync live vision mode (called when `vision` tool updates this agent's settings, or on attach). */
   syncVisionMode() {
     if (!this.attached || !this.channelOpen || this.traveling) {
       void this.visionStream.stop();

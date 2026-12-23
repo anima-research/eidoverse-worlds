@@ -1300,7 +1300,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   server's host GPU budget always clamps last (`x-eidoverse-clamped` /
   `clamped` notice) and refuses un-admittable streams cleanly before saving.
   Examples:
-  `screenshot {view: "first-person", width: 960, height_px: 540, format: "png"}`;
+  `screenshot {view: "first", width: 960, height_px: 540, format: "png"}`;
   `vision {mode: "per-wake", presets: {"per-wake": {width: 640, height: 360, format: "jpeg", coalesceMs: 5000}}}`;
   `vision {mode: "stream", presets: {stream: {width: 640, height: 360, format: "jpeg", fps: 1}}}`.
 - Server-side (operators): the server's stdout; each world's

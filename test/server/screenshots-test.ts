@@ -1104,13 +1104,17 @@ test("Slice 1: server HTTP routes (/inference/budget live renderer gpu, /inferen
   const { broker, worldOf, join } = roamSetup({ budget: expBudget, now: () => t, sweepAfterMs: 0 });
   const w = worldOf("commons");
   join(w, "agent", { tokenVerified: true });
-  expect(broker.budgetSnapshot().gpu).toBe(false); // no renderer connected yet
+  expect(broker.budgetSnapshot()).toMatchObject({ gpu: false, rendererCount: 0 }); // no renderer connected yet
+  expect(resolveVisionConfig({ agentSettings: { mode: "stream" }, hostBudget: broker.budgetSnapshot() }).clamp).toMatchObject({
+    ok: false,
+    reason: expect.stringContaining("no renderer is connected"),
+  });
   const swRend = join(w, "rend-sw", { spectator: true, renderer: true, trustedRenderer: true });
   broker.configure(swRend.c, { version: 1, engine: "browser", scene: "world-fold", gpu: false });
-  expect(broker.budgetSnapshot()).toMatchObject({ gpu: false, maxActiveStreams: 0 });
-  const hwRend = join(w, "rend-hw", { spectator: true, renderer: true, trustedRenderer: true });
-  broker.configure(hwRend.c, { version: 1, engine: "browser", scene: "world-fold", gpu: true });
-  expect(broker.budgetSnapshot().gpu).toBe(true);
+  expect(broker.budgetSnapshot()).toMatchObject({ gpu: false, rendererCount: 1, maxActiveStreams: 0 });
+  const unrealRend = join(w, "rend-unreal", { spectator: true, renderer: true, trustedRenderer: true });
+  broker.configure(unrealRend.c, { version: 1, engine: "unreal", scene: "world-projection" });
+  expect(broker.budgetSnapshot()).toMatchObject({ gpu: true, rendererCount: 2 }); // omitted gpu (Unreal) agrees with visionBudgetFor
   expect(broker.startStream(w, "agent", { width: 640, height: 360, fps: 1 })).toMatchObject({ ok: true });
   expect(expBudget.activeStreams()).toHaveLength(1);
   t = 500;

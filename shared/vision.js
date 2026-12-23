@@ -2,7 +2,7 @@
  * Shared agent vision configuration, resolution/format normalization, 3-layer override merge,
  * GPU budget clamping, and vision token-cost estimation (docs/design/LOCAL-INFERENCE-STACK.md).
  *
- * Pure ES module (zero DOM, zero server imports) shared across server, client, MCPL door, and keeper UI.
+ * Pure ES module (zero DOM, zero server imports) shared across server, client, and MCPL door.
  */
 
 export const VISION_MODES = Object.freeze(["on-demand", "per-wake", "stream"]);
@@ -150,6 +150,16 @@ export function clampVisionToBudget(req, budget = DEFAULT_HOST_VISION_BUDGET, { 
     }
   }
   const isStream = mode === "stream";
+  if (isStream && b.rendererCount === 0) {
+    return {
+      ok: false,
+      reason: "stream mode is unavailable: no renderer is connected to this server",
+      requested: { width: req.width, height: req.height, ...(req.fps !== undefined ? { fps: req.fps } : {}) },
+      delivered: null,
+      clamped: false,
+      reasons: [],
+    };
+  }
   if (isStream && !b.gpu && !b.allowSoftwareStream) {
     return {
       ok: false,
