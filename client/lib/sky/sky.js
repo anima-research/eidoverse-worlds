@@ -5,7 +5,6 @@
 import { THREE, TSL, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
 const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
-import { RIGS } from '../../../shared/defaultrig.js';
 import { reportSimplified, clearSimplified } from '../ui/graphics-notice.js';
 import { serverNow } from '../serverclock.js';
 import { loadEidoModule, primeFiles, listLibrary, fetchBytes } from '../assets.js';
@@ -89,9 +88,7 @@ let clock = null;
 // its exposure. It runs when the environment changes and after the detailed sky's per-frame rewrite. Absent fields are the
 // look before them. A preview (the sky panel's sliders) stands in until the world's own arrives.
 let envLogged = {}, envPreview = null;
-// ?rig=: another founding look's ambient over a founded world's, in this viewer alone, while Rab chooses (shared/defaultrig.js)
-const RIG_TRY = RIGS[CONFIG.params.get('rig')] ?? null;
-const env = () => { const e = envPreview ?? envLogged; return RIG_TRY && e.defaultLight === false ? { ...e, ambientLightColor: RIG_TRY.ambient, ambientLightEnergy: RIG_TRY.energy } : e; };
+const env = () => envPreview ?? envLogged;
 // environment.defaultLight false (a world founded with its own light rig): with no sky drawn the scene's plain sun and
 // hemisphere are dark, and the ambient colour gives all the ambient (the sky's share has no sky to come from)
 const restDark = () => impl === null && env().defaultLight === false;

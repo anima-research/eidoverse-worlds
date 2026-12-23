@@ -68,6 +68,8 @@ const FOUNDED = rigOf().environment;   // what a founding adds to @world.environ
   const refusals: string[] = [];
   const step = (verb: string, args: any) => { const r = W.call(verb, args); n++; if (!r.ok) { refusals.push(`${verb} ${JSON.stringify(args).slice(0, 50)}: ${r.refused?.reason}`); return; } const b = aliasBad(W.view()); if (b) bad.push(`${verb} ${JSON.stringify(args).slice(0, 60)}: ${b}`); };
   check('a new world is an entity whose one component is its starter environment, the Neutral tone curve (R 12-09) and the founding light\'s ambient (shared/defaultrig.js), and round-trips', canon(worldComponents(W.view()).components.map((c: any) => [c.type, c.params])) === canon([['Environment', { tonemapMode: 'neutral', ...FOUNDED }]]) && aliasBad(W.view()) === null, canon(worldComponents(W.view()).components));
+  const greyOf = (hex: number) => ((hex >> 16) & 255) === ((hex >> 8) & 255) && ((hex >> 8) & 255) === (hex & 255);
+  check('a founding lights a new world neutrally: its light and its ambient have no tint, so a grey thing is grey in the light and in the shade (R 12-22)', greyOf(rigOf().components.light.color) && greyOf(FOUNDED.ambientLightColor), JSON.stringify([rigOf().components.light.color, FOUNDED.ambientLightColor]));
   step('weather', { weather: 'rain' });                                          // weather before any sky: the door makes a sky of it
   step('sky', { hours: 8, rate: 24, clouds: 'cumulus', ambient: 0.8 });
   step('weather', { weather: 'storm', transition: 12 });                     // a storm, easing in over 12 s
