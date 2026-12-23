@@ -6,7 +6,6 @@ import { state } from '../state.js';
 import { shadowMaskBase } from './layers.js';
 import { effectiveSky } from '../../../shared/forecast.js';
 import { mulberry32 } from '../../../shared/rand.js';
-import { settings } from '../settings.js';
 
 const {
   Fn, If, uniform, texture, float, vec2, vec3, vec4, mix, clamp, smoothstep,
