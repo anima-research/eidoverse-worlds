@@ -57,22 +57,28 @@ smoother edges, a phone or a Quest loses some. Nobody has measured either yet, a
 
 - **Drawing at half resolution.** Godot offers it to any sky shader. Nothing here would use it today: Eanpa bakes instead.
 - **Several versions of one shader, tagged by tier.** Cut on 12-22.
-- **A world's own sky shader.** Deferred on 12-22: with `system`, `gradient`, `colors` and the coming `sky.color` it would be
-  a fifth way to colour the sky just before the sky is redesigned.
+- **A world's own sky shader.** Deferred on 12-22: with `system`, `color` and `colors` it would be
+  a fourth way to colour the sky just before the sky is redesigned.
 
   Worth keeping for that day: name the two directions by where they point, `skyDir` (from the eye out to the sky) and `sunDir`
   (from the world towards the sun). Godot's manual describes `LIGHTX_DIRECTION` as the way the light faces, while its own
   sky shaders use it as the way *to* the light.
 
-## Room for the gradient in `sky.color`
+## The world's own colour: `sky.color`
 
-Not built; Rab has not said yes. A gradient has to reach four places, and each already has one door:
+A flat colour or a gradient, written in the field (`shared/gradient.js`). `client/lib/sky/skycolor.js` bakes it into one
+256-wide strip that every reader samples by height, 0 at the horizon and 1 straight up, by the angle.
 
-| place | door |
+| place | how it gets there |
 |---|---|
-| the plain sky and the simple one | the sky's colour as one node read by direction (`gradientColor` in `sky-gradient.js` has this shape) |
-| the detailed sky | Eanpa's `setColors`; it takes one tint, not stops, so this one needs a talk with Skye |
-| reflections | `paintSkyEnvironment` takes that same colour node |
+| the detailed sky | Eanpa stays unedited: its own `celestial` hook takes its two-colour blend out and puts the strip in, under the sun and clouds, in the picture and its bake alike; its `paletteTint` carries the horizon and the soft light to its fog, clouds and rain |
+| the built-in sky | a dome of ours in SkyMesh's place, with a sun and SkyMesh's clouds (SkyMesh blends its clouds into its own air, so they can't be had without it) |
+| a weak card's stand-in | the strip painted on its dome, no clouds or sun, with the same small shader as before |
+| reflections | the detailed sky's bake; for the others `paintSkyEnvironment` with the same node |
 | fog | `environment.fogLightColor` when the world sets it, else the horizon's colour |
 
-So a colour the owner sets for the fog wins over the gradient's horizon, and nothing stored today stands in the way.
+The hook is part of the detailed sky's shader, so a world without a colour never pays for it, and giving a world its first
+colour builds that sky once more. In a headset that waits until the session ends.
+
+**Night.** One rule for all three, by the height of the sun that sky draws: as picked from 10° up, 45% at the horizon, 5% from
+8° under it. The detailed sky's weather then greys and darkens it as it does its own blue. The built-in sky draws no weather.

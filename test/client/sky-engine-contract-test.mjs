@@ -8,6 +8,8 @@
 // named options (Symbol keys lost). EIDOVERSE_DIR unset: n/a; set without eidoverse/sky_worlds.js: a failure.
 //   EIDOVERSE_DIR=<library> bun test/client/sky-engine-contract-test.mjs
 import { readFileSync, existsSync } from 'node:fs';
+import { mock } from 'bun:test';
+import { fileURLToPath } from 'node:url';
 import { suite } from '../gate/suite.ts';
 import { fakeSkyEngine, fakeSkyApi } from '../stubs/sky-engine-fake.mjs';
 
@@ -104,6 +106,20 @@ else {
     (f) => f.prebuild, (p) => p.fresh && p.w === 32 && p.h === 16 && p.old.join('x') === '128x64');
   row("makeSky's bakeEnv calls the engine's bakeEnv as it is at call time, with the renderer and every option, Symbol keys included",
     (f) => f.api, (a) => !!a && a.r && a.w === 128 && a.sym);
+  // the world's own colour on the real engine (skycolor.js): its hooks are the library's, and our copy of its weather greying
+  // has to say what it says, or the old blue shows through the new colour
+  mock.module(fileURLToPath(new URL('../../client/lib/core.js', import.meta.url)), () => ({ THREE, TSL, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() }));
+  const C = await import('../../client/lib/sky/skycolor.js');
+  C.setSkyColor({ stops: [{ at: 0, color: 0xff7ab8 }, { at: 1, color: 0x4a2a8a }], blend: 'linear', space: 'oklab' });
+  { const o = C.detailedSkyOptions(); let make, frame, w = null;
+    Object.defineProperty(globalThis, 'makeSkySystem', { configurable: true, set: (f) => { make = f; }, get: () => async (a) => { const s = await make({ ...a, opts: { ...a.opts, ...o } }); frame = C.dressDetailedSky(s, () => w, o.paletteTint); return s; } });
+    const api = await realSky(recorder(), DIR), sys = api._internals.sky, u = sys.uniforms, rgb = (x) => x.value.toArray().map((v) => +v.toFixed(4)); w = api._internals.wx;
+    const at = (hours, weather) => { api.setWeather(weather); sys.setTime(hours); w.update(1000 + hours, new THREE.PerspectiveCamera()); frame(); return { horizon: rgb(u.horizon), high: rgb(u.zenith), low: rgb(u.ourLow), top: rgb(u.ourHigh) }; };
+    const noon = at(12, 'clear'), night = at(0, 'clear'), rain = at(12, 'rain');
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 2e-3), pink = [1, 0.1946, 0.4793];
+    check("a sky colour on the library's own sky: its horizon is ours at noon and a twentieth of it at midnight; in rain it is darker, and what our hook takes out is what the library drew, clear or raining",
+      near(noon.horizon, pink) && near(night.horizon, pink.map((v) => v * 0.05)) && Math.max(...rain.horizon) < 0.6 && [noon, night, rain].every((x) => near(x.low, x.horizon) && near(x.top, x.high)), { noon, night, rain });
+  }
   row('dispose frees the target and the graph and nulls both', (f) => f.dispose, (d) => d.targetFreed && d.graphFreed && d.nulled);
 }
 S.done();
