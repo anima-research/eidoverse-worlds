@@ -224,6 +224,23 @@ check("an arrival is the world's notice, with no sender facet",
     && sup1 === "First line" && sup2 === "Half-spoken thought" && sr.consumeInterrupted("tc-await-2") === null
     && staleCut === null,
     JSON.stringify({ qLong, sCut, sup1, sup2, staleCut }));
+
+  // wake_on_say: off by default; when true, wakes on any heard say (facing away, far, talk_at=false, or agent-to-agent)
+  // while preserving mention/talk-at precedence and filtering spoken self-echoes.
+  const farAway = { id: "rab", pos: [0, 0, 12] as const, yaw: 0, isAgent: false };
+  const otherAgent = { id: "hesperus", pos: [0, 0, 3] as const, yaw: Math.PI, isAgent: true };
+  const wOff = judgeAddressee({ speakerId: "rab", speaker: farAway, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hello room", explicitMention: false });
+  const wHuman = judgeAddressee({ speakerId: "rab", speaker: farAway, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hello room", explicitMention: false, wakeOnSay: true, talkAtEnabled: false });
+  const wAgent = judgeAddressee({ speakerId: "hesperus", speaker: otherAgent, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hey everyone", explicitMention: false, wakeOnSay: true });
+  const wFacing = judgeAddressee({ speakerId: "rab", speaker: { id: "rab", pos: [0, 0, 2], yaw: Math.PI, isAgent: false }, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hey you", explicitMention: false, wakeOnSay: true });
+  const wEcho = judgeAddressee({ speakerId: "rab", speaker: farAway, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hello world from my speaker", explicitMention: false, wakeOnSay: true, spoken: true, recentOwnSays: [{ text: "hello world from my speaker", ts: 10_000 }], now: 12_000 });
+  check("wake_on_say wakes on overheard human and agent speech when enabled, keeps talk-at precedence, and filters spoken self-echo",
+    !wOff.addressed && wOff.by === "none"
+    && wHuman.addressed && wHuman.by === "wake-on-say"
+    && wAgent.addressed && wAgent.by === "wake-on-say"
+    && wFacing.addressed && wFacing.by === "talk-at"
+    && !wEcho.addressed && wEcho.by === "none",
+    JSON.stringify({ wOff, wHuman, wAgent, wFacing, wEcho }));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

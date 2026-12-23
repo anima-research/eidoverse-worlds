@@ -570,13 +570,33 @@ try {
     const lookTexts = (lookRes?.result?.content ?? []).map((c: any) => c.text).join("\n");
     const hostAbortRpcs = hostMethods.slice(methodsBefore).filter((m) => /abort|cancel|interrupt/i.test(m));
 
-    mediaWs.close();
-    host2.close();
     check("room-mic self-echo stays ambient with zero hush; addressed talk-at sends bare {type:'hush'} with zero host abort RPCs and no duplicate notice on unrelated tools",
       !!spkFrame && !!echoHit && !echoHit.tags?.includes("chat:addressed") && hushAfterEcho === hushBefore
       && !!hushFrame && Object.keys(hushFrame).length === 1 && hostAbortRpcs.length === 0
       && !lookTexts.includes("you were interrupted"),
       JSON.stringify({ spkFrame, echoHit, hushBefore, hushAfterEcho, hushFrame, hostAbortRpcs }));
+
+    // 4) wake_on_say overheard speech wakes as chat:addressed (wake-on-say) WITHOUT sending barge-in {type:"hush"}
+    const wosOnId = nextId++;
+    rpc({ jsonrpc: "2.0", id: wosOnId, method: "tools/call", params: { name: "activity", arguments: { wake_on_say: true } } });
+    await until("claude wake_on_say enabled", () => responses.has(wosOnId), { ms: 4000 });
+    watcher.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: Math.PI, speed: 0, clip: "idle" } }));
+    const frameBase = all.length;
+    await until("watcher facing away for wake_on_say check", () => all.slice(frameBase).some((m) => m.type === "frame" && m.poses?.watcher?.yaw && Math.abs(m.poses.watcher.yaw - Math.PI) < 0.05), { ms: 3000 });
+    const hushBeforeWos = mediaFrames.filter((f) => f.type === "hush").length;
+    const incWos = incoming.length;
+    wSay("Just chatting across the room.");
+    const wosHit = await until("claude wakes on overheard wake_on_say line", () => incoming.slice(incWos).find((m) => m.content?.[0]?.text?.includes("Just chatting across the room")), { ms: 4000 });
+    const hushAfterWos = mediaFrames.filter((f) => f.type === "hush").length;
+    const wosOffId = nextId++;
+    rpc({ jsonrpc: "2.0", id: wosOffId, method: "tools/call", params: { name: "activity", arguments: { wake_on_say: false } } });
+    await until("claude wake_on_say disabled", () => responses.has(wosOffId), { ms: 4000 });
+    mediaWs.close();
+    host2.close();
+    check("wake_on_say wakes on overheard facing-away speech without firing barge-in hush",
+      !!wosHit && wosHit.tags?.includes("chat:addressed") && !wosHit.tags?.includes("chat:mention")
+      && wosHit.metadata?.addressedBy === "wake-on-say" && hushAfterWos === hushBeforeWos,
+      JSON.stringify({ wosHit, hushBeforeWos, hushAfterWos }));
   }
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up
