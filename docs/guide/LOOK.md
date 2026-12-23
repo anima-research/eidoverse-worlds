@@ -134,6 +134,30 @@ The card says where the bake stands: not baked, baking, baked, or out of date an
 seeing the old bounce light until somebody bakes again, as in Godot and Unity. If you resize the box, the old bake is not shown.
 An agent reads the same line with `inspect`, but only a person's browser can bake.
 
+### Reflections of what is on screen
+
+`ssrEnabled: true` makes polished surfaces (roughness under about 0.5) reflect the people and things on screen: feet on a waxed
+floor, a face in a chrome ball. A `reflection-probe` cannot, since nobody is in its picture. Use both: where the screen has no
+answer (off its edge, behind something) the probe's reflection stays, or the sky's. It is clean on floors and rougher on small round
+chrome. For a real mirror, hang a mirror (below).
+
+### Colour adjustments
+
+`adjustmentEnabled: true` turns on three changes to the finished picture, in Godot's words and maths. Each is 1 for no change.
+
+| setting | what it does |
+|---|---|
+| `adjustmentBrightness` | × its light. To brighten a scene use `tonemapExposure`, which keeps the shape of bright colours |
+| `adjustmentContrast` | above 1, darks darker and brights brighter. Small steps: 1.1 already shows |
+| `adjustmentSaturation` | 0 is black and white, 1.2 a little richer |
+
+An old photograph:
+
+```
+act {verb: "set", args: {id: "@world", component: "environment", merge: true, value: {
+  adjustmentEnabled: true, adjustmentSaturation: 0.25, adjustmentContrast: 1.1}}}
+```
+
 ### Auto exposure
 
 `autoExposureEnabled` makes the brightness follow what each person looks at, as an eye does: walk from daylight into a
@@ -207,7 +231,7 @@ room on the graphics card from other materials, and works on every renderer.
 
 ## What other people see
 
-- Anyone can turn glow, corner shading, bounced light and auto exposure down or off for themselves, never up, and set
+- Anyone can turn glow, corner shading, bounced light, screen reflections and auto exposure down or off for themselves, never up, and set
   their own brightness.
 - Lower quality settings skip some of these. A headset plugged into a PC draws the glow and none of the others: it comes in
   after a few smooth seconds, and goes for that visit if the headset starts dropping frames. A standalone headset draws none.
@@ -229,3 +253,17 @@ act {verb: "create", args: {components: {label: "hall reflections", transform: {
 - One box a room. Where two overlap the higher zone `priority` wins, then the smaller box.
 - It changes reflections only. A plain wall is lit as before.
 - What moves, and people, are not in the picture. It is taken again when the room, its lamps or the hour change.
+
+To see **yourself**, hang a mirror (in the browser: Create ▸ Mirror). It is a plane mesh with `mirror: {}` on it, stood up by
+a quarter turn about x. This one is on a wall, 1.2 m wide and 2 m tall, and looks towards +Z:
+
+```
+act {verb: "create", args: {components: {label: "mirror", transform: {pos: [0, 1.3, -2.9], q: [0.7071, 0, 0, 0.7071]}, mesh: {shape: "plane", size: [1.2, 0.05, 2]}, mirror: {}}}}
+```
+
+- Its upper face, before the turn, is the mirror. The other side is the plane's own material.
+- Everybody sees themselves and each other, in first person and in a headset too. Name labels and builder's lines are not in it.
+- A mirror draws the room a second time, so each viewer draws only the two nearest within 15 m, and only while they look at them.
+  Any other is polished metal, and so is a mirror seen in a mirror. Put a `reflection-probe` in the room and the metal looks right too.
+- Each viewer picks how mirrors look for them (Settings ▸ Video ▸ Mirrors): full, half as sharp, only people, or off. Never
+  hang anything on what a mirror shows.

@@ -2,6 +2,7 @@ import { THREE, renderer, scene, camera } from '../core.js';
 import { renderWorld } from './render.js';
 import { armShadowCache } from './shadowcache.js';
 import { settleExposure, drawStill } from './post.js';
+import { settleMirrors } from './mirrors.js';
 
 const FORMAT_MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
 const _prevSize = new THREE.Vector2();
@@ -57,7 +58,7 @@ export function captureFrame(opts = null) {
     // A deferred shader link skips its object's draw (syncgate.js), and the frame sent is the only one: so the draw
     // runs in the sync gate's one-shot scope, where every link (except a giant > 400 KB program) completes before draw.
     // Under TAA the still is its draws averaged (post.js drawStill), every one of them in that scope.
-    const gate = globalThis.__syncGate, still = () => drawStill(renderWorld);
+    const gate = globalThis.__syncGate, still = () => drawStill(() => { settleMirrors(); renderWorld(); });
     if (gate?.oneShot) gate.oneShot(still); else still();
     let targetEl = domEl;
     if (canBlit && domEl) {

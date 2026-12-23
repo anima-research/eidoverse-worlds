@@ -481,6 +481,12 @@ export function inspectSchema(ent, id, live = {}) {
       hint: 'The picture is taken from the middle of the box, and again when the room, its lamps or the hour change. Fit the box to the room and keep its middle clear. What moves is not in the picture' }] });
   }
 
+  if (isBag(c.mirror)) {
+    const flat = isBag(c.mesh) && c.mesh.shape === 'plane';
+    groups.push({ group: 'mirror', label: 'mirror', types: ['mirror'], fields: [{ t: 'info', k: 'mirrors', label: '', value: flat ? 'its upper face is a mirror' : '⚠ a mirror is flat: give this thing a plane mesh',
+      hint: 'The arrow that points up out of the plane is the way the mirror looks. Everyone sees themselves in it. Each viewer chooses under Video how mirrors are drawn for them, and sees at most the two nearest working at once' }] });
+  }
+
   // the collider component (PROTOCOL §4), or the spawn verb's
   // legacy `collide` it overrides. Editing writes the component either way:
   // `collide` has no verb but spawn, and re-spawning would re-author the thing.
@@ -855,6 +861,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
       case 'Mesh': sec.fields = claims('Mesh', 'mesh'); sec.removable = true; break;
       case 'Zone': sec.fields = claims('Zone', 'zone'); sec.removable = true; break;
       case 'GiVolume': sec.title = 'GI Volume'; sec.fields = claims('GiVolume', 'gi'); sec.removable = true; break;
+      case 'Mirror': sec.title = 'Mirror'; sec.fields = claims('Mirror', 'mirror'); sec.removable = true; break;
       case 'ReflectionProbe': sec.title = 'Reflection Probe'; sec.fields = claims('ReflectionProbe', 'reflection'); sec.removable = true; break;
       default:
         if (MOTION_GROUP[inst.type]) {
@@ -942,6 +949,8 @@ function bakeSaid(b) {
 }
 /** The shapes a thing's zone may take: a box only while an effect on it reads a box (gi-volume, reflection-probe, physics-volume: authority zoneRules). */
 const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['reflection-probe'] !== undefined || c?.['physics-volume'] !== undefined ? ['box'] : ZONE_SHAPES);
+/** A mirror a person sees all of themselves in, lying as a plane lies: x wide, z tall once it is stood up. */
+export const MIRROR_SIZE = Object.freeze([1.2, 0.05, 2]);
 const NEEDS = {
   Zone: {
     met: (ent) => isBag(ent?.zone) && ent.zone.shape === 'box' && ent.zone.global !== true,
@@ -950,6 +959,14 @@ const NEEDS = {
       if (!isBag(ent?.zone)) return { ops: [OP.set(id, 'zone', box)], brings: `a ${ROOM_BOX.join(' × ')} m box zone (its extent)` };
       return { choice: { need: 'Zone', prompt: `${name === 'GiVolume' ? 'a GI volume' : name === 'ReflectionProbe' ? 'a reflection probe' : `${article(name)} ${name}`} reads a box zone, and ${id}'s zone is ${ent.zone.global === true ? 'global' : `a ${ent.zone.shape}`} — make it a ${ROOM_BOX.join(' × ')} m box?`,
         options: [{ v: 'box', label: `make its zone a ${ROOM_BOX.join(' × ')} m box`, ops: [OP.set(id, 'zone', box)] }] } };
+    },
+  },
+  Mesh: {   // a mirror's: the one component that needs a mesh, and it reads a plane
+    met: (ent) => isBag(ent?.mesh) && ent.mesh.shape === 'plane',
+    plan: (ent, id) => {
+      const s = ent?.mesh?.size, ops = [OP.set(id, 'mesh', { shape: 'plane', size: Array.isArray(s) ? [s[0], 0.05, s[2]] : [...MIRROR_SIZE] })];
+      if (!isBag(ent?.mesh)) return { ops, brings: `a ${MIRROR_SIZE[0]} × ${MIRROR_SIZE[2]} m plane (its glass)` };
+      return { choice: { need: 'Mesh', prompt: `a mirror is flat, and ${id}'s mesh is a ${ent.mesh.shape}`, options: [{ v: 'plane', label: 'make its mesh a plane', ops }] } };
     },
   },
   Model: {
@@ -1029,7 +1046,7 @@ function addOwnOps(ent, id, name, value, live = {}) {
     if (c.motion) return { ops: [], errors: [`${id} already moves as a whole (${c.motion.type}) — remove it first, or add this one to a part`] };
     return { ops: [OP.set(id, 'motion', motion[name])], errors: [] };
   }
-  const simple = { Zone: ['zone', { shape: 'box', size: [...ROOM_BOX] }], GiVolume: ['gi-volume', {}], ReflectionProbe: ['reflection-probe', {}], Pivot: ['pivot', { pos: Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? value : [0, 0, 0] }], Lock: ['lock', true], Hidden: ['hidden', true], Label: ['label', typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : 'unnamed'],
+  const simple = { Zone: ['zone', { shape: 'box', size: [...ROOM_BOX] }], GiVolume: ['gi-volume', {}], ReflectionProbe: ['reflection-probe', {}], Mirror: ['mirror', {}], Pivot: ['pivot', { pos: Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? value : [0, 0, 0] }], Lock: ['lock', true], Hidden: ['hidden', true], Label: ['label', typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : 'unnamed'],
     Particles: ['particles', { effect: typeof value === 'string' && value ? value : 'fire' }], LookAt: ['look-at', { target: '@viewer' }], Story: ['story', { title: 'Untitled', text: 'Why is this here?' }], Text: ['text', { text: 'Hello' }], Reactions: ['reactions', {}], Stage: ['stage', {}] };
   if (simple[name]) { const [type, data] = simple[name]; if (c[type] != null) return { ops: [], errors: [`${id} already has ${name}`] }; return { ops: [OP.set(id, type, data)], errors: [] }; }
   if (name === 'Light') {

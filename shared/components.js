@@ -166,6 +166,9 @@ const DEFS = [
   { name: 'ReflectionProbe', category: 'Volumes', needs: ['Zone'], summary: 'metal and glass inside its box zone reflect the room instead of the sky (Godot\'s, Unity\'s and Resonite\'s ReflectionProbe)',
     params: paramsOf('ReflectionProbe'),
     fallback: { visual: 'reflections as outdoors', text: 'a reflection probe' }, note: 'wire: comp[\'reflection-probe\'] {}; its zone is the thing\'s own zone (a box)' },
+  { name: 'Mirror', category: 'Rendering', needs: ['Mesh'], summary: 'the upper face of a flat plane mesh is a mirror (VRChat\'s mirror, Resonite\'s CameraPortal)',
+    params: paramsOf('Mirror'),
+    fallback: { visual: 'polished metal', text: 'a mirror' }, note: 'wire: comp.mirror {}; it reads the thing\'s own mesh, a plane' },
   { name: 'Annotation', category: 'Data', summary: 'any other data a world invents (recipe, notice, story…)',
     params: { type: { t: 'text', default: null, required: true }, data: { t: 'json', default: null } }, fallback: { text: 'components: <type>' } },
   { name: 'Sky', category: 'World', world: true, summary: 'the time of day, the clock, clouds and light',
@@ -177,14 +180,15 @@ const DEFS = [
     params: worldParams('sky', { weather: { options: [...WEATHERS], default: null },
       weatherK: { default: 1 }, transition: { default: null }, forecast: { default: null }, override: { default: null } }),
     fallback: { text: 'weather <state>' }, note: 'wire: the weather verb (merges onto state.sky), and the sky verb\'s forecast policy' },
-  { name: 'Environment', category: 'World', world: true, summary: 'the world\'s look, whatever lights it: the tone curve and exposure, auto exposure, fog, light that is not the sky\'s, glow, ambient occlusion and bounce light',
+  { name: 'Environment', category: 'World', world: true, summary: 'the world\'s look, whatever lights it: the tone curve and exposure, auto exposure, fog, light that is not the sky\'s, glow, ambient occlusion, bounce light, screen-space reflections and colour adjustments',
     params: worldParams('environment', { tonemapMode: { options: [...COMPONENTS.environment.enums.tonemapMode], default: null }, tonemapExposure: { default: null }, fogDensity: { default: null }, fogLightColor: { default: null }, fogHeight: { default: null }, fogHeightDensity: { default: null }, ambientLightColor: { default: null },
       ambientLightEnergy: { default: null }, ambientLightSkyContribution: { default: null },
       glowEnabled: { default: null }, glowIntensity: { default: null }, glowStrength: { default: null }, glowBloom: { default: null },
       glowBlendMode: { options: [...COMPONENTS.environment.enums.glowBlendMode], default: null }, glowHdrThreshold: { default: null }, glowHdrScale: { default: null }, glowHdrLuminanceCap: { default: null },
       autoExposureEnabled: { default: null }, autoExposureScale: { default: null }, autoExposureSpeed: { default: null }, autoExposureMinLuma: { default: null }, autoExposureMaxLuma: { default: null },
       ssaoEnabled: { default: null }, ssaoRadius: { default: null }, ssaoIntensity: { default: null }, ssaoPower: { default: null },
-      ssilEnabled: { default: null }, ssilRadius: { default: null }, ssilIntensity: { default: null }, ssilNormalRejection: { default: null } }),
+      ssilEnabled: { default: null }, ssilRadius: { default: null }, ssilIntensity: { default: null }, ssilNormalRejection: { default: null },
+      ssrEnabled: { default: null }, adjustmentEnabled: { default: null }, adjustmentBrightness: { default: null }, adjustmentContrast: { default: null }, adjustmentSaturation: { default: null } }),
     fallback: { text: 'the world\'s environment' }, note: 'wire: set @world environment (merge: true changes only the fields sent); absent fields are the look every world had. Godot\'s Environment, not three\'s scene.environment' },
   { name: 'Ground', category: 'World', world: true, summary: 'how the default floor looks, where a world has a sky and no terrain',
     params: worldParams('ground', { style: { options: [...COMPONENTS.ground.enums.style], default: null } }),
@@ -296,6 +300,7 @@ export function componentsOf(ent) {
     if (key === 'zone' && isBag(data)) { out.push({ type: 'Zone', key, params: { ...data } }); continue; }
     if (key === 'gi-volume' && isBag(data)) { out.push({ type: 'GiVolume', key, params: { ...data } }); continue; }
     if (key === 'reflection-probe' && isBag(data)) { out.push({ type: 'ReflectionProbe', key, params: { ...data } }); continue; }
+    if (key === 'mirror' && isBag(data)) { out.push({ type: 'Mirror', key, params: { ...data } }); continue; }
     if (key === 'pivot' && isBag(data) && Array.isArray(data.pos) && data.pos.length === 3 && Object.keys(data).every((k) => k === 'pos')) { out.push({ type: 'Pivot', key, params: { pos: data.pos } }); continue; }
     const simple = { sockets: ['Sockets', 'slots'], reactions: ['Reactions', 'actions'], structure: ['Structure', 'plan'], captions: ['Captions', 'feed'], grabbable: ['Grabbable', 'spec'], openable: ['Openable', 'spec'] };
     if (simple[key]) { out.push({ type: simple[key][0], key, params: { [simple[key][1]]: data } }); continue; }
@@ -369,6 +374,7 @@ export function entityOf({ components, stamps = {} }) {
       case 'Zone': comp[inst.key ?? 'zone'] = { ...p }; break;
       case 'GiVolume': comp[inst.key ?? 'gi-volume'] = { ...p }; break;
       case 'ReflectionProbe': comp[inst.key ?? 'reflection-probe'] = { ...p }; break;
+      case 'Mirror': comp[inst.key ?? 'mirror'] = { ...p }; break;
       case 'Particles': case 'Picture': case 'Sound': case 'Video': {
         const rec = RECORDS[inst.type]; const bag = {};
         for (const [k, v] of Object.entries(p)) bag[rec.params[k]?.wire ?? k] = v;

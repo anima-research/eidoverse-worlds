@@ -198,7 +198,7 @@ setBuildingProbe(() => mode === 'edit', () => mode !== null);
 const outlines = new Map();
 function outlineFor(id) {
   let h = outlines.get(id);
-  if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = true; h.visible = false; scene.add(h); outlines.set(id, h); }
+  if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = h.userData.overlay = true; h.visible = false; scene.add(h); outlines.set(id, h); }
   return h;
 }
 let outlineTurn = 0;
@@ -384,13 +384,30 @@ function lookSpawnPoint() {
 }
 
 /** Place one entity with `components` where the camera is looking via the same `create` verb agents use, then select it. */
-export async function createAtLook(components, { what = 'create', yOffset = 0, at = null } = {}) {
+/** The wall the middle of the view meets, within reach: {point, n (level, out of the wall), floor (its height at the wall's foot)}, or null. */
+function wallInView() {
+  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const h = raycaster.intersectObjects([...entities.values()].filter(Boolean), true).find((x) => x.distance > 0.15 && x.face); if (!h || h.distance > 20) return null;
+  const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (n.dot(raycaster.ray.direction) > 0) n.negate();
+  if (Math.abs(n.y) > 0.3) return null;
+  n.setY(0).normalize();
+  // the floor at its foot: what is laid there, or the ground
+  raycaster.set(h.point.clone().addScaledVector(n, 0.1), new THREE.Vector3(0, -1, 0));
+  const under = raycaster.intersectObjects([...entities.values()].filter(Boolean), true).find((x) => x.face), ground = heightAt(h.point.x, h.point.z);
+  return { point: h.point.clone(), n, floor: Math.max(ground, under?.point.y ?? ground) };
+}
+/** `facing`: a flat thing (a mirror) stood up: hung on the wall in the middle of the view, where that is looked at but never into the
+ *  floor (`yOffset` is half its height), or with no wall there, on the ground with its upper face to the camera.
+ *  `at` ({pos, q}): exactly there instead. */
+export async function createAtLook(components, { what = 'create', yOffset = 0, facing = false, at = null } = {}) {
   setBuildMode(true, { quiet: true });
   cancelGhost();
-  const p = at ? null : lookSpawnPoint();
-  const pos = at?.pos ?? [+p.x.toFixed(3), +(p.y + yOffset).toFixed(3), +p.z.toFixed(3)];
+  const wall = facing ? wallInView() : null, p = at ? new THREE.Vector3(...at.pos) : wall ? wall.point.addScaledVector(wall.n, 0.02) : lookSpawnPoint();
+  const y = wall ? Math.max(p.y, wall.floor + yOffset) : p.y + yOffset, pos = at?.pos ?? [+p.x.toFixed(3), +y.toFixed(3), +p.z.toFixed(3)];
+  const yaw = wall ? Math.atan2(wall.n.x, wall.n.z) : Math.atan2(camera.position.x - p.x, camera.position.z - p.z), up = Math.SQRT1_2, r6 = (v) => +v.toFixed(6);
+  const q = facing ? { q: [Math.cos(yaw / 2) * up, Math.sin(yaw / 2) * up, -Math.sin(yaw / 2) * up, Math.cos(yaw / 2) * up].map(r6) } : at?.q ? { q: at.q } : {};   // turned to face, then a quarter turn about x
   const id = '$new';
-  const r = await Edits.sendOps([OP.create(id, { transform: { pos, ...(at?.q ? { q: at.q } : {}) }, components })], { what, expect: false });
+  const r = await Edits.sendOps([OP.create(id, { transform: { pos, ...q }, components })], { what, expect: false });
   if (r?.ok) {
     const pick = r.ids?.[id] ?? r.id;
     if (pick) selectWhenHere(pick);
@@ -470,7 +487,7 @@ export async function holdGhost(lib, label) {
       pendingAsk = 0;
       ghostify(obj);
     }
-    ghost = { obj, lib, yaw: 0, scale: 1 };
+    ghost = { obj, lib, yaw: 0, scale: 1 }; obj.userData.overlay = true;
     scene.add(obj);
     collapseAll();
     flashHint(lib === '@light' || lib === '@empty'

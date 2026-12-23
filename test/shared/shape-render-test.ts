@@ -359,8 +359,9 @@ await tryRow('EN', async () => {
   const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'fogLightColor', 'fogHeight', 'fogHeightDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
     'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap',
     'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma',
-    'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower', 'ssilEnabled', 'ssilRadius', 'ssilIntensity', 'ssilNormalRejection'];
-  check('EN1 environment is on @world, its thirty live fields (Godot\'s names camelCased), no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+    'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower', 'ssilEnabled', 'ssilRadius', 'ssilIntensity', 'ssilNormalRejection',
+    'ssrEnabled', 'adjustmentEnabled', 'adjustmentBrightness', 'adjustmentContrast', 'adjustmentSaturation'];
+  check('EN1 environment is on @world, its thirty-five live fields (Godot\'s names camelCased), no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
   check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands); tonemapMode and ssaoIntensity are no longer reserved',
     ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode') && !K.reservedFields?.includes('ssaoIntensity'), K.reservedFields);
@@ -470,6 +471,13 @@ await tryRow('EN', async () => {
     { i1: i1.refused, stored: ei(), bad: ibad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(IABS).map((k) => [k, K.absentMeans?.[k]])) });
   check('EN11 …its docs pin the behaviour: only what the view holds bounces, never onto unlit surfaces, three\'s SSGI, a client may skip it; the client reads it (sky.js setSsil)',
     ['what the view holds', 'never to unlit', 'SSGI', 'skip'].every((w) => (K.docs?.ssilEnabled ?? '').includes(w)) && /setSsil\(e\)/.test(read('client/lib/sky/sky.js')), K.docs?.ssilEnabled);
+  // screen-space reflections (Godot 4's ssr_enabled alone) and colour adjustments (Godot's adjustment_*, but its lookup table)
+  const Wr = scratchWorld('w2r-environment-ssr'); const er = () => Wr.state().entities['@world'].c.environment, setR = (v: any, merge = false) => Wr.call('set', { id: '@world', component: 'environment', value: v, ...(merge ? { merge } : {}) });
+  const RV = { ssrEnabled: true, adjustmentEnabled: true, adjustmentBrightness: 1.1, adjustmentContrast: 0.9, adjustmentSaturation: 0 }, sent = setR(RV);
+  const rbad = ([['ssr a number', { ssrEnabled: 1 }, 'shape'], ['Godot\'s steps: the viewer\'s quality', { ssrMaxSteps: 64 }, 'reserved'], ['its depth tolerance', { ssrDepthTolerance: 0.5 }, 'reserved'], ['a lookup table', { adjustmentColorCorrection: 'x' }, 'reserved'],
+    ['saturation below 0', { adjustmentSaturation: -1 }, 'bounds'], ['brightness above 4', { adjustmentBrightness: 5 }, 'bounds']] as const).map(([what, v, want]) => ({ what, want, got: code(setR(v, true)) }));
+  check('EN12 reflections and colour adjustments: five fields stored as sent; what we do not draw, and Godot\'s quality dials, refused; absent changes nothing',
+    sent.ok && same(er(), RV) && rbad.every((b) => b.got === b.want) && /^false/.test(K.absentMeans?.ssrEnabled ?? '') && ['Brightness', 'Contrast', 'Saturation'].every((k) => /^1: no change/.test(K.absentMeans?.[`adjustment${k}`] ?? '')), { sent: sent.refused, stored: er(), bad: rbad.filter((b) => b.got !== b.want) });
   check('EN9 …the client reads it beside the exposure (sky.js applyWorldEnvironment hands the environment to render/post.js setAutoExposure)', /setAutoExposure\(e\)/.test(read('client/lib/sky/sky.js')), '');
   check('EN7 …the client reads it beside the exposure (sky.js applyWorldEnvironment sets the curve through render/tonemap.js)', /setTonemap\(renderer, e\.tonemapMode\)/.test(read('client/lib/sky/sky.js')), '');
 });
@@ -487,6 +495,37 @@ await tryRow('RF', async () => {
   const order = (entities: any) => reflectionProbesOf({ entities }).map((p: any) => p.id).join();
   const got = [order({ hall: E([9, 9, 9]), cupboard: E([1, 1, 1]) }), order({ cupboard: E([1, 1, 1]), hall: E([9, 9, 9], { priority: 1 }) }), order({ a: E([2, 2, 2]), b: E([2, 2, 2]) }), order({ b: E([2, 2, 2]), a: E([2, 2, 2]) }), order({ a: E([1, 1, 1], {}, [9, 9, 9]), b: E([3, 3, 3]) }), order({ a: E([1, 1, 1]), off: { c: { ...E([1, 1, 1]).c, disabled: true } } })];
   check('RF2 where boxes overlap: the higher priority, then the smaller as it stands (its thing\'s scale counted), then the later id, whatever order the world lists them in', JSON.stringify(got) === JSON.stringify(['cupboard,hall', 'hall,cupboard', 'b,a', 'b,a', 'b,a', 'a']), got);
+});
+
+// ===================================================================== mirror: a flat thing whose upper face is a mirror (VRChat's VRC_MirrorReflection, Resonite's CameraPortal)
+await tryRow('MI', async () => {
+  const W = scratchWorld('w2r-mi').seed({ a: { pos: [0, 1, 0] } }), put = (component: string, value: any) => W.call('set', { id: 'a', component, value });
+  const none = put('mirror', {}); put('mesh', { shape: 'box', size: [1, 1, 1] }); const boxy = put('mirror', {}); put('mesh', { shape: 'plane', size: [1, 0.05, 2] }); const ok = put('mirror', {}), bent = put('mesh', { shape: 'sphere', size: [1, 1, 1] });
+  check('MI1 a mirror needs a plane mesh beside it, and the plane stays one while it is a mirror', code(none) === 'needs' && code(boxy) === 'shape' && ok.ok && code(bent) === 'shape', [none.refused, boxy.refused, ok.refused, bent.refused]);
+  // the camera behind the glass (render/mirrorview.js): where the line from an eye to a thing's reflection crosses the glass, the picture holds that thing
+  const THREE = await import('three'), { mirrorView } = await import('../../client/lib/render/mirrorview.js');
+  let seed = 7; const rnd = (a: number, b: number) => a + (b - a) * ((seed = (seed * 16807) % 2147483647) / 2147483647), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  let worst = 0, depth = 0, seen = 0; const wrong: any[] = [];
+  for (let i = 0; i < 400; i++) {
+    const at = new THREE.Matrix4().compose(V(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)), new THREE.Quaternion(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize(), V(1, 1, 1)), zeroToOne = i % 2 === 0;
+    const glass = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, z]) => V(x, 0, z).applyMatrix4(at)), eye = new THREE.PerspectiveCamera(70, 1.6, 0.1, 500);
+    if (zeroToOne) { eye.coordinateSystem = THREE.WebGPUCoordinateSystem; eye.updateProjectionMatrix(); }
+    if (i % 3 === 0) { eye.projectionMatrix.elements[8] = 0.6; eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert(); }   // a headset's eye looks to one side
+    eye.position.copy(V(rnd(-2, 2), rnd(0.3, 4), rnd(-2, 2)).applyMatrix4(at)); eye.up.copy(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize()); eye.lookAt(V(rnd(-0.6, 0.6), 0, rnd(-0.6, 0.6)).applyMatrix4(at)); eye.updateMatrixWorld(true);
+    const cam = new THREE.PerspectiveCamera(), lookup = new THREE.Matrix4(), v = mirrorView(cam, eye, glass, lookup, { zeroToOne }); if (!v) { wrong.push([i, 'not seen']); continue; }
+    const inv = at.clone().invert(), e = eye.position.clone().applyMatrix4(inv);
+    for (let k = 0; k < 10; k++) {
+      const x = V(rnd(-4, 4), rnd(0.05, 6), rnd(-4, 4)), t = e.y / (e.y + x.y), hit = V(e.x + (x.x - e.x) * t, 0, e.z + (x.z - e.z) * t); if (Math.abs(hit.x) > 1 || Math.abs(hit.z) > 1) continue;
+      const g = hit.clone().applyMatrix4(at), n = g.clone().project(eye); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1) continue; seen++;
+      const thing = x.clone().applyMatrix4(at).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix), look = g.applyMatrix4(lookup), behind = new THREE.Vector4(...V(x.x, -x.y, x.z).applyMatrix4(at).toArray(), 1).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+      worst = Math.max(worst, Math.abs(thing.x - look.x), Math.abs(thing.y - look.y)); const lo = zeroToOne ? 0 : -1;
+      if (Math.abs(look.x) > 1.0001 || Math.abs(look.y) > 1.0001 || thing.z < lo || thing.z > 1 || (behind.w > 0 && behind.z >= lo * behind.w)) depth++;
+    }
+  }
+  check('MI2 the glass holds, at every point, the thing a real mirror would show there; what is in front of it is in the picture, what is behind it is cut away (both depth ranges, a headset\'s lopsided eye)', wrong.length === 0 && seen > 300 && worst < 1e-3 && depth === 0, { seen, worst, depth, wrong: wrong.slice(0, 3) });
+  const flat = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, z]) => V(x, 0, z)), from = (p: any, to: any) => { const c = new THREE.PerspectiveCamera(60, 1, 0.1, 100); c.position.copy(p); c.lookAt(to); c.updateMatrixWorld(true); return mirrorView(new THREE.PerspectiveCamera(), c, flat, new THREE.Matrix4()); };
+  const far = from(V(0, 10, 0.01), V(0, 0, 0)), near = from(V(0, 2, 0.01), V(0, 0, 0));
+  check('MI3 nothing is drawn from behind the glass or looking away from it, and a far one takes a smaller part of the picture', from(V(0, -2, 0), V(0, 0, 0)) === null && from(V(0, 2, 0), V(0, 9, 1)) === null && far.w < near.w / 3 && Math.abs(far.distance - 10) < 0.01, [far, near]);
 });
 
 // ===================================================================== gi-volume: the world's baked bounce in a zone (an irradiance probe volume: Godot LightmapGI's probes, Bevy)

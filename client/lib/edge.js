@@ -11,7 +11,7 @@ const boundsNow = () => { const B = replica.st?.entities?.['@world']?.c?.bounds;
   return B && ok(B.min) && ok(B.max) ? B : null; };
 
 function build(B) {
-  const g = new THREE.Group(); g.name = 'world-edge'; g.userData.noPick = true;
+  const g = new THREE.Group(); g.name = 'world-edge'; g.userData.noPick = g.userData.overlay = true;
   const [x0, , z0] = B.min, [x1, , z1] = B.max; const y0 = Math.max(B.min[1], -0.01), y1 = y0 + FENCE_H;
   const ring = (y) => [[x0, y, z0], [x1, y, z0], [x1, y, z0], [x1, y, z1], [x1, y, z1], [x0, y, z1], [x0, y, z1], [x0, y, z0]];
   const posts = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].flatMap(([x, z]) => [[x, y0, z], [x, y1, z]]);

@@ -10,8 +10,8 @@ import { giDebug } from './gi.js';
 /** What a quality holds: the look a tier sets that changes live (post effects, anti-aliasing, debanding, shadows). The sky, grass
  *  and model detail stay the renderer's; a setting that needs a reload (MSAA, the lamp count) is never held (settings.hold); GI
  *  has no tiers yet (off on every one), so holding it would only take a baked grid away. */
-export const SHOT_LOOK = ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'render.screenSpaceAA', 'render.debanding',
-  'shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.groundCue'];
+export const SHOT_LOOK = ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.ssr', 'post.autoExposure', 'render.screenSpaceAA', 'render.debanding',
+  'render.mirrors', 'shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.groundCue'];
 
 /** Hold `quality`'s values of SHOT_LOOK over the renderer's own for at most `ms`; returns the release. */
 export const holdLook = (quality, ms) => settings.hold(Object.fromEntries(SHOT_LOOK.map((id) => [id, settings.onTier(id, quality)])), { label: quality, ms });
@@ -26,5 +26,5 @@ export function lookInfo(asked, mine = null) {
   return { quality: settings.held() ?? settings.tier(), own: settings.tier(), asked: !!asked && !!mine?.isTop?.(),
     backend: renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl', passes: drawn, postFailed: !!d.failed, msaa: (renderer.samples ?? 0) > 1 && !drawn.includes('taa'),
     shadows: !!renderer.shadowMap?.enabled, gi: !giVolumes ? 'none' : g.off ? 'unsupported' : !g.on ? 'off' : g.grid ? 'drawn' : 'unbaked',
-    world: { glow: !!d.glow?.enabled, ao: !!d.ssao?.enabled, ssil: !!d.ssil?.enabled, autoExposure: !!d.autoExposure?.enabled, giVolumes } };
+    world: { glow: !!d.glow?.enabled, ao: !!d.ssao?.enabled, ssil: !!d.ssil?.enabled, ssr: !!d.ssr?.enabled, autoExposure: !!d.autoExposure?.enabled, giVolumes } };
 }

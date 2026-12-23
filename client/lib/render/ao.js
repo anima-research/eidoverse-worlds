@@ -47,16 +47,18 @@ let CTX = null, TEX = null;
 const aoTexture = () => (TEX ??= texture(new THREE.Texture()));   // the scene's read of whichever view's AO drew last
 /** The AO's visibility at this pixel (for SSIL: Godot occludes its bounce by the SSAO too). */
 export const aoVisibility = () => aoTexture().sample(screenUV).r;
-/** The scene pass's context while AO is drawn: one per renderer contextNode for the page (see the header). */
-export function aoContext(renderer) {
-  if (CTX?.base === renderer.contextNode) return CTX.node;
-  const ao = aoTexture().sample(screenUV).r;
-  CTX = { base: renderer.contextNode, node: context(renderer.contextNode, {
-    getAO: (input, { material }) => ((material?.transparent === true && !material.userData?.onSurface) || unlit(material) ? input : input !== null ? min(input, ao) : ao),
-    godotSpecularOcclusion: true,
-  }) };
-  return CTX.node;
+/** The scene pass's context while AO or reflections (render/ssr.js) are drawn: one for each set, per renderer contextNode, for the page (see the header). */
+export function sceneContext(renderer, { ao: withAo, reflection = null }) {
+  if (CTX?.base !== renderer.contextNode) CTX = { base: renderer.contextNode, nodes: new Map() };
+  const key = `${!!withAo}${!!reflection}`; if (CTX.nodes.has(key)) return CTX.nodes.get(key);
+  const ao = withAo ? aoTexture().sample(screenUV).r : null;
+  const node = context(renderer.contextNode, {
+    ...(withAo && { getAO: (input, { material }) => ((material?.transparent === true && !material.userData?.onSurface) || unlit(material) ? input : input !== null ? min(input, ao) : ao), godotSpecularOcclusion: true }),
+    ...(reflection && { getScreenReflection: reflection }),
+  });
+  CTX.nodes.set(key, node); return node;
 }
+export const aoContext = (renderer) => sceneContext(renderer, { ao: true });
 
 // While AO draws, Godot's specular occlusion, not three's: smooth metal keeps its reflections (scene_forward_clustered.glsl reflective_f)
 if (THREE.PhysicalLightingModel) {
