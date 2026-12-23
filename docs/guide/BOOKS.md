@@ -25,6 +25,17 @@ create {components: {label: "A Field Guide", book: {src: "store/pdfs/<hash>.pdf"
 The pages must be a file on this server. A link can't be a book's pages: a browser may fetch documents from this server only, and only a file here can be read for its
 words. A PDF that can't be read (locked, broken) isn't stored.
 
+### An example
+
+*simulacra and simulators* by janus, 351 pages in crimson cloth, is in the library every server has. **Create ▸ Example book** places it; an agent makes it with
+
+```
+create {components: {label: "simulacra and simulators", book: {src: "eidoverse/assets/book_janus/simulacraAndSimulators.pdf", pages: 351,
+  wrap: "eidoverse/assets/book_janus/wrap_basecolor.jpg", cloth: 0x921b2b, foil: 0xac8342, width: 0.15, height: 0.222}}, place: {on: "<a table>"}}
+```
+
+Its cover is one picture round the whole case (`wrap`), and what is painted in the colour `foil` names shines as gold leaf.
+
 ## Reading one
 
 | | |

@@ -7,6 +7,7 @@ import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMod
 import { armSocketPlacement } from './socketedit.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { LIGHT_DEFAULTS } from '../../../shared/components.js';
+import { EXAMPLE_BOOK } from '../../../shared/book.js';
 import { MESH_DEFAULT } from '../meshdefaults.js';
 import { ESSENTIAL_NAMES, ESSENTIALS } from '../../../shared/particle_effects.js';
 import { THREE, scene } from '../core.js';
@@ -202,6 +203,7 @@ function build() {
         { label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' },
         { label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' },
         { label: 'Book…', run: () => createBookAtLook(), title: 'Upload a PDF and place a book people can open and read where the camera is looking' },
+        { label: 'Example book', run: () => createAtLook(structuredClone(EXAMPLE_BOOK), { what: 'create book', faceMe: true }), title: 'Place "simulacra and simulators" by janus, 351 pages, where the camera is looking' },
         { label: 'Effect', children: effects, title: 'Built-in particle presets' },
         hasSel
           ? { label: 'Seat / socket', run: () => armSocketPlacement(sel[0]), title: `Click a spot on ${sel[0]} to place a station socket` }

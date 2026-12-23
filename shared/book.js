@@ -12,6 +12,9 @@ const SQUARE = { width: 0.0047, height: 0.012 };
 export const BOOK_IMAGES = Object.freeze(['wrap', 'front', 'back', 'spine', 'endpaper']);
 /** The metal leaf its name is stamped in when it names no other. */
 export const BOOK_FOIL = 0xc9a84c;
+/** A book every library has, to see what one is: janus's, printed and bound (Create ▸ Example book). */
+export const EXAMPLE_BOOK = Object.freeze({ label: 'simulacra and simulators', book: Object.freeze({ src: 'eidoverse/assets/book_janus/simulacraAndSimulators.pdf', pages: 351, wrap: 'eidoverse/assets/book_janus/wrap_basecolor.jpg',
+  cloth: 0x921b2b, foil: 0xac8342, width: 0.15, height: 0.222 }) });
 /** What a book offers by itself. */
 export const BOOK_ACTIONS = Object.freeze(['open', 'next', 'close', 'prev', 'first', 'last', 'turn']);
 /** Each as a prompt says it before the book's name ("turn a page of the anthology"). */

@@ -13,7 +13,7 @@ import { suite } from "../gate/suite.ts";
 import { creditsOf } from "../../shared/credits.js";
 import { baseKinds, wireStateFor } from "../../shared/protocol/perceive.js";
 import { historyView } from "../../client/lib/edit/historyrows.js";
-import { bookBars, nameOfDocument, bookOfDocument } from "../../shared/book.js";
+import { bookBars, nameOfDocument, bookOfDocument, EXAMPLE_BOOK } from "../../shared/book.js";
 import { plainText } from "../../shared/text.js";
 
 const S = suite("book-check", { cap: 600 });
@@ -178,4 +178,7 @@ await C("R9", "a use that did something else than turn it can't be undone and do
 await C("R10", "turning it back and forth is play: who undoes a turn and does it again is no maker of it", () => {
   const { W, use } = shelf({ open: true }); use({ action: "next" }); const back = W.call("undo", {}, "vic"), its = W.entries().findLastIndex((e: any) => e.verb === "undo" && e.actor === "vic"), again = W.call("undo", { act: its }, "vic"), by = creditsOf(W.entries(), "tome").map((p: any) => p.by);
   return [back.ok && again.ok && by.join() === "bob", { back: why(back), again: why(again), by }]; });
+await C("R11", "the example book of the Create menu can be made as it is, and opens", () => {
+  const { W } = shelf(), made = W.call("create", { id: "ex", components: structuredClone(EXAMPLE_BOOK), place: { at: [4, 0] } }, "bob"), open = W.call("use", { id: "ex", action: "open" }, "vic");
+  return [made.ok && open.ok && W.state().entities.ex.c.book.open === true, [why(made), why(open)]]; });
 S.done();
