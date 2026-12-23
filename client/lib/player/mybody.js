@@ -117,6 +117,7 @@ wireAvatarSwitch(async (path, name) => {
     setMyAvatarPath(path);
     setMe(next);
     localStorage.setItem('ew-avatar-name', name);
+    { const u = new URL(location.href); if (u.searchParams.has('avatar')) { u.searchParams.delete('avatar'); history.replaceState(null, '', u); } }   // the link's body is the one I arrived in: a refresh wears this one
     contributeThumbnail(name, next.vrm, CONFIG.token, { path });
     if (net.joined) {
       const { sendJoin } = await import('../net.js');

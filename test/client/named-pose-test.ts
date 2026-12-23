@@ -105,6 +105,7 @@ async function wirePart() {
   { const st: any = { pos: { y: 0, set() {} } }, pose = { head: [0, 0, 0, 1] };
     require("../../client/lib/player/restore.js").restoreMyBody({ p: [0, 0, 0], yaw: 0, clip: "idle", pose }, { myState: st, setCamYaw() {}, setPosture() {}, holdHeightUntilSolid() {}, setFolded() {} });
     check("a restore's enacted pose is put back on my body", st.pose === pose, JSON.stringify(st.pose)); }
+  camViewRows();
   // restore.js is pure, so its one wire is main.js handing net.js's onRestore to it, with every dep it destructures
   // (whole-line comments dropped first: a commented-out call must not stand in for the live one, bot #391 33)
   { const src: string = require("node:fs").readFileSync(join(import.meta.dir, "..", "..", "client", "main.js"), "utf8").replace(/^\s*\/\/.*$/gm, "");
@@ -251,6 +252,19 @@ async function wirePart() {
   }
 
   for (const p of ["browser-owner", "remote"]) await child(p);
+}
+
+/** A refresh keeps the camera (client/lib/player/camview.js): once, for the same world, on a reload only. */
+function camViewRows() {
+  const { keepCamView, takeCamView } = require("../../client/lib/player/camview.js");
+  const box = new Map<string, string>(); let gone = () => {};
+  const win: any = { sessionStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) }, addEventListener: (_: string, fn: () => void) => { gone = fn; } };
+  const view = { yaw: 1, pitch: 0.7, dist: 9 }, take = (world: string, isReload = true) => takeCamView({ world, win, isReload: () => isReload });
+  keepCamView({ world: () => "a", camView: () => view, win });
+  gone(); const kept = take("a"); check("a refresh gives the camera back as it was", kept?.yaw === 1 && kept?.pitch === 0.7 && kept?.dist === 9, JSON.stringify(kept));
+  check("…once", take("a") === null);
+  gone(); check("…not in another world", take("b") === null);
+  gone(); check("…not on an arrival that is no reload", take("a", false) === null);
 }
 
 /** client/main.js's onRestore body (client/lib/player/restore.js restoreMyBody), run against stubs; calls setFolded. */
