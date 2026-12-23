@@ -176,7 +176,7 @@ initPeople({
     activeAt: myReachesAt,
     refusedFor: reachRefusedFor,
     start: (limb, who, point) => reachToward(limb, who, point, logChat),
-    release: (who, limb = null) => releaseReachAt(who, limb, logChat),
+    release: (who) => releaseReachAt(who, logChat),
   },
 });
 initRolesPanels();

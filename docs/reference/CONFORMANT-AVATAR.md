@@ -79,4 +79,4 @@ Map canonical or author clip slots in `asset.extras.eidoverse.body.clips` (`{ "i
 
 ## 4. Reference Fixture
 
-See `tools/build-dumb-cloud.ts` and `test/fixtures/dumb-cloud.glb` for a minimal zero-VRM reference body combining floating mittens (`mode: "ik"`, `stretch: "free"`), an FK antenna (`mode: "aim"`), a creator gesture clip (`puff` → `PuffBounce`), clamped gaze, authored contacts, and missing-clip honesty.
+See `tools/build-dumb-cloud.ts` and `test/fixtures/dumb-cloud.glb` for a minimal zero-VRM reference body combining floating mittens (`mode: "ik"`, `stretch: "free"`), an FK antenna (`mode: "aim"`), creator gesture clips (`puff` and `cheer` → `PuffBounce`, `dance` → `CloudDance`), clamped gaze, authored contacts, and missing-clip honesty.

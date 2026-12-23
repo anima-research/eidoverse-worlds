@@ -1,5 +1,6 @@
 import { bus } from '../base.js';
 import { CONTACT_POINTS, canonicalPoint } from '../../../shared/contact.js';
+import { REACH_NOTE_MS } from '../../../shared/protocol/consent.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import {
   REACH_LIMBS, defaultReachLimb,
@@ -7,7 +8,7 @@ import {
   reachTargetsWho, diffReach, classifyIncomingReach,
 } from '../../../shared/reachwire.js';
 
-export const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
+const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
 export const limbLabel = (limb) => (Object.hasOwn(LIMB_WORD, limb) ? LIMB_WORD[limb] : String(limb));
 
 let hooks = {
@@ -133,7 +134,7 @@ export function myReachesAt(targetId) {
   return out;
 }
 
-const REFUSE_CLEAR_AFTER_MS = 16000;
+const REFUSE_CLEAR_AFTER_MS = REACH_NOTE_MS + 1000;
 
 /** Shared execution path for `/touch` and the right-click person menu: starts reaching and reports gap feedback. */
 export function reachToward(limb, who, point, logChatFn = null, opts = null) {
@@ -166,9 +167,9 @@ export function reachToward(limb, who, point, logChatFn = null, opts = null) {
   return null;
 }
 
-/** Shared release path for `/letgo` and the right-click person menu. */
-export function releaseReachAt(who, limb = null, logChatFn = null) {
-  const dropped = clearMyReachesAt(who, limb);
+/** Release path for the right-click person menu. */
+export function releaseReachAt(who, logChatFn = null) {
+  const dropped = clearMyReachesAt(who);
   if (!dropped.length) return [];
   if (dropped.length === 1) logChatFn?.('*', `you lower your ${limbLabel(dropped[0])}`);
   else logChatFn?.('*', `you let go of ${who}`);

@@ -29,18 +29,17 @@ import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
-import { CLIP_SLOTS } from '../../../../shared/clipdefs.js';
-const LOCOMOTION_SLOTS = new Set([...CLIP_SLOTS, 'sitchair', 'swim', 'tread']);
+import { LOCOMOTION_SLOTS } from '../../../../shared/clipdefs.js';
 import { setPushable, pushable } from '../../player/consent.js';
 import { trySitOn, vacateSeat } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
-import { setMyReach, clearMyReach, limbLabel, reachToward } from '../../player/reachnet.js';
+import { clearMyReach, limbLabel, myReachLimbs, myDefaultReachLimb, contactSpecsOf, reachToward } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
 import { keyLabel } from '../../../../shared/input.js';
 import { send, clientLevelFor } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
-import { TOUCH_GAP, REACH_LIMBS, canonicalLimb, defaultReachLimb } from '../../../../shared/reachwire.js';
+import { canonicalLimb } from '../../../../shared/reachwire.js';
 import { panelAlpha, setPanelAlpha } from '../stylepanel.js';
 
 register('help', () => toggleHelp());
@@ -305,26 +304,17 @@ function shovePerson(target, pow, word) {
   logChat('*', `you ${word} ${target}`);
 }
 
-const limbWord = limbLabel;
-const myReachChains = () => {
-  const bt = getMe()?.bodyTags;
-  return bt?.ok ? (bt.chains ?? {}) : null;
-};
 const pointOf = (words, available = CONTACT_POINTS) => {
   const joined = words.join(' ');
   if (!joined) return null;
   if (/^head$/i.test(joined)) return canonicalPoint('head_top', available) ?? canonicalPoint(joined, available);
   return canonicalPoint(joined, available);
 };
-const specsOf = (who) => {
-  const av = who === CONFIG.name ? getMe() : remotes.get(who)?.avatar;
-  return av?.vrm?.userData?.contactSpecs ?? CONTACT_POINTS;
-};
 
 register('touch', (arg) => {
-  const chains = myReachChains();
-  const advertised = chains ? Object.keys(chains) : REACH_LIMBS;
-  const defLimb = defaultReachLimb(chains);
+  if (!getMe()) return logChat('*', 'no body yet');
+  const advertised = myReachLimbs();
+  const defLimb = myDefaultReachLimb();
   if (!defLimb) return logChat('*', 'this body has nothing to reach with');
   const parts = (arg || '').trim().split(/\s+/).filter(Boolean);
   let who = null, rest = parts;
@@ -346,7 +336,7 @@ register('touch', (arg) => {
       if (d < bestD) { bestD = d; targetWho = id; }
     }
   }
-  const available = targetWho ? specsOf(targetWho) : CONTACT_POINTS;
+  const available = (targetWho ? contactSpecsOf(targetWho) : null) ?? CONTACT_POINTS;
   const availNames = Object.keys(available);
   let limb = defLimb;
   let words = rest;
@@ -385,13 +375,13 @@ register('letgo', (arg) => {
     clearMyReach(null);
     return logChat('*', 'you let go');
   }
-  const chains = myReachChains();
-  const advertised = chains ? Object.keys(chains) : REACH_LIMBS;
+  if (!getMe()) return logChat('*', 'no body yet');
+  const advertised = myReachLimbs();
   if (!advertised.length) return logChat('*', 'this body has nothing to reach with');
   const limb = canonicalLimb(v, advertised);
   if (!limb) return logChat('*', `no reach chain called "${v}" — available: ${advertised.join(', ')}`);
   clearMyReach(limb);
-  logChat('*', `you lower your ${limbWord(limb)}`);
+  logChat('*', `you lower your ${limbLabel(limb)}`);
 });
 register('pushable', (arg) => {
   const v = (arg || '').trim().toLowerCase();
@@ -589,11 +579,11 @@ export function initCommands() {
 
   const recentReach = new Map();
   const narrate = (type, { who, limb, point }) => {
-    const lw = LIMB_WORD[limb] ?? limb;
+    const lw = limbLabel(limb);
     if (type !== 'release') {
       const key = `${type}:${who}:${limb}`;
       const now = performance.now();
-      if (now - (recentReach.get(key) ?? 0) < 10_000) return;
+      if (now - (recentReach.get(key) ?? -Infinity) < 10_000) return;
       recentReach.set(key, now);
     }
     if (type === 'reach') logChat('*', `${who} reaches toward your ${point ?? 'position'} (${lw})`);

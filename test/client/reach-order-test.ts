@@ -179,5 +179,16 @@ for(const order of ['left-first','right-first'])for(const warmed of [false,true]
  clearReachRefused();
  check('reachToward retries refusal-clear after 16s throttle window when still held (refused -> allowed 5s later), and stays refused if dropped',
   heldDuringWindow&&clearedAfterWindow&&stayedRefused);
+
+ // Incoming reach/touch/release bus narration (#555): real initCommands() subscriptions format both humanoid and non-humanoid limb labels to chat.
+ const m5=messages.length;
+ dispatch.emit('reach',{who:'sunny',limb:'leftHand',point:'shoulder_l'});
+ dispatch.emit('touch',{who:'sunny',limb:'mitten_r',point:'cloud_top'});
+ dispatch.emit('release',{who:'sunny',limb:'mitten_r',point:'cloud_top'});
+ const narrMsgs=messages.slice(m5);
+ check('incoming reach/touch/release bus events narrate humanoid and non-humanoid limb labels to chat',
+  narrMsgs.some(m=>m==="sunny reaches toward your shoulder_l (left hand)")
+   &&narrMsgs.some(m=>m==="sunny's mitten_r touches your cloud_top")
+   &&narrMsgs.some(m=>m==="sunny withdraws their mitten_r"));
 }
 console.log(fail?`${fail} failed`:'all passed');process.exit(fail?1:0);
