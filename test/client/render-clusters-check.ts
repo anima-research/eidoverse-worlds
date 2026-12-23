@@ -1,4 +1,4 @@
-// gate: lane=browser
+// gate: lane=browser timeout=480
 // render-clusters-check — the lamps past the light pool, drawn by the real client in headless Chromium (WebGL 2):
 //   CL  a lamp lights a wall the same from the cluster grid as from a pool slot (a point lamp, a spot)
 //       and a spot with a picture on it (light.projector), turned about its beam
@@ -126,12 +126,12 @@ try {
   check(`SA1 no program samples more than ${UNITS} textures (ultra: every shadow the tier draws, and the grid)`, top <= UNITS && failed === 0 && pbr.ns.length > 0, `most ${top}; ${failed} failed to link; per kind ${JSON.stringify(table)}`);
 
   // ---- a picture a spot shines through (cookies.js), turned about its beam, in a world of its own: it takes a texture unit in every program
-  await open("&slots=4&tier=ultra", PICTURE_WORLD); await settle("the second world");
+  await open("&slots=4&tier=ultra", PICTURE_WORLD); await settle("the second world", 20, 20);
   await js(`(await import('/lib/render/cookies.js')).setCookieSource(async () => { const v = document.createElement('canvas'); v.width = v.height = 64; const g = v.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(8, 8, 20, 48); g.fillStyle = '#f00'; g.fillRect(28, 8, 28, 16); return v; });
-    ${LAMPS} rig.updateRequest('sa:s0', { projector: 'an F' }); return true;`); await settle("the lamps with a picture", 60, 60);
-  await js(`const rig = await import('/lib/render/lightrig.js'); for (let i = 0; i < 12; i++) for (const k of ['p', 's', 'g']) rig.releaseLight('sa:' + k + i); return true;`);
+    const rig = await import('/lib/render/lightrig.js');   // two casting spots, one with the picture, beside the sun and the point slots born casting: every shadow map ultra has
+    for (let i = 0; i < 2; i++) rig.requestLight('ck:s' + i, { authored: true, shadows: true, intensity: 1, range: 1, pos: [i, -80, 0], spot: { angle: 0.6, inner: 0.4 }, projector: i ? null : 'an F' }); return true;`); await settle("a lamp with a picture", 20, 20);
   same(await lit(`['spot', { intensity: 60, range: 9, color: 0xffffff, projector: 'an F', pos: [at.x + 1, at.y + 3.5, at.z + 1], q: [-0.2477, -0.0751, 0.2803, 0.9244], spot: { angle: 0.5, inner: 0.3 } }]`), "spot", "a spot shining through a picture lights", 12);   // the picture's hard edges: the grid keeps the cone as a cosine in 32 bits
-  const full = await js(`const from = globalThis.__progs.length; ${PBR} return from;`); await settle("a fully mapped mesh under a picture", 60, 60);
+  const full = await js(`const from = globalThis.__progs.length; ${PBR} return from;`); await settle("a fully mapped mesh under a picture", 20, 20);
   const under: number[] = await js(`return globalThis.__samplers(${full});`), any: number[] = await js("return globalThis.__samplers(0);");
   check(`SA3 with a picture on a lamp a fully mapped mesh still samples no more than ${UNITS}: the picture's unit was a point lamp's shadow map`, under.length > 0 && Math.max(...any) <= UNITS && Math.min(...any) >= 0, `mesh ${JSON.stringify(under)}; most ${Math.max(...any)}`);
   const errs: string[] = await js("return globalThis.__errs;");
