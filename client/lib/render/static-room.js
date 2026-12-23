@@ -65,4 +65,4 @@ const r4 = (v) => Math.round(v * 1e4) / 1e4;
 export const signatureOf = ({ meshes, lights }) => JSON.stringify([
   meshes.map((x) => [x.geometry.uuid, matsOf(x).map((m) => [m.uuid, m.color?.getHex?.() ?? 0, m.emissive?.getHex?.() ?? 0, m.emissiveIntensity ?? 0]), x.matrixWorld.elements.map(r4),
     x.isInstancedMesh ? [x.count, x.instanceMatrix.version] : 0]),
-  lights.map((L) => [L.key, L.pos.toArray().map(r4), L.color, L.intensity, L.range, L.decay, L.spot?.angle ?? null, L.spot?.inner ?? null, L.dir ? L.dir.toArray().map(r4) : null])]);
+  lights.map((L) => [L.key, L.pos.toArray().map(r4), L.color, L.intensity, L.range, L.decay, L.spot?.angle ?? null, L.spot?.inner ?? null, L.dir ? L.dir.toArray().map(r4) : null, L.oval ? [...L.oval, ...L.turn.toArray()].map(r4) : null])]);

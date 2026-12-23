@@ -24,6 +24,7 @@ import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
 import { warm, P_AMBIENT } from './warmqueue.js';
 import { warmTwin } from './twin-warm.js';
+import { aimOval } from './ovalspot.js';
 import { discardNow } from './discard.js';
 import { glowScale } from './lightrig.js';
 import { staticSet, signatureOf, moves, touchesRoom } from './static-room.js';
@@ -121,7 +122,7 @@ function makeProxy() {
   const sc = proxy.scene = new THREE.Scene(), add = (l) => { sc.add(l); if (l.target) sc.add(l.target); return l; };
   sc.backgroundNode = TSL.texture(envTexture(), TSL.equirectUV(TSL.positionWorldDirection)).level(0);   // the sky through the windows, as bright as a mirror outdoors shows it
   for (let i = 0; i < PROBE_BOUNDS.points; i++) proxy.points.push(add(new THREE.PointLight(0, 0)));
-  for (let i = 0; i < PROBE_BOUNDS.spots; i++) proxy.spots.push(add(new THREE.SpotLight(0, 0)));
+  for (let i = 0; i < PROBE_BOUNDS.spots; i++) { const l = add(new THREE.SpotLight(0, 0)); aimOval(l, null); proxy.spots.push(l); }   // told round now, so its program has room for an oval later
   proxy.hemi = add(new THREE.HemisphereLight(0, 0, 0)); proxy.ambient = add(new THREE.AmbientLight(0, 0)); proxy.fill = add(new THREE.DirectionalLight(0, 0));
   const s = proxy.sun = add(new THREE.DirectionalLight(0, 0)); s.castShadow = true; s.shadow.mapSize.set(1024, 1024); s.shadow.autoUpdate = false; s.shadow.normalBias = 0.03;
   proxy.target = new THREE.CubeRenderTarget(FACE, { type: THREE.HalfFloatType, generateMipmaps: false }); proxy.cube = new THREE.CubeCamera(0.05, 500, proxy.target);
@@ -143,7 +144,7 @@ function fillProxy(p, { meshes, lights }) {
   for (const kind of ['points', 'spots']) proxy[kind].forEach((l, i) => {
     const L = byKind[kind][i]; l.intensity = L ? L.intensity * (L.dayAware ? day : 1) : 0; if (!L) return;
     l.color.set(L.color); l.distance = L.range; l.decay = L.decay; l.position.copy(L.pos);
-    if (L.spot) { l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? clamp01((L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle) : 0; l.target.position.copy(L.pos).add(L.dir); }
+    if (L.spot) { l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? clamp01((L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle) : 0; l.target.position.copy(L.pos).add(L.dir); aimOval(l, L.oval, L.turn); }
   });
   // the lights that are everywhere, as the live scene has them now
   const own = (test) => scene.children.find((l) => l[test] && l !== sun), h = own('isHemisphereLight'), a = own('isAmbientLight'), f = own('isDirectionalLight');

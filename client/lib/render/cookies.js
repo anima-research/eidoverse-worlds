@@ -58,17 +58,17 @@ export const cookieDebug = () => ({ px: COOKIE_PX, max: COOKIES, layers: Object.
 
 // ---- a lamp's frame: where the picture's right and up are ----
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _a = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
-/** A pool spot's cookie this frame: its layer, and world → the picture (x right, y down, both × the cone's width, z along the beam). */
-export function aimCookie(light, src, q) {
+/** A pool spot's cookie this frame (squeezed with an oval beam): its layer, and world → the picture (x right, y down, both × the cone's width, z along the beam). */
+export function aimCookie(light, src, q, oval = null) {
   const c = light.userData.cookie ??= { layer: -1, toUv: new THREE.Matrix4() };
   c.layer = cookieLayer(src); if (c.layer < 0) return;
   const k = 0.5 / Math.tan(Math.min(light.angle, 1.55)), p = light.position;
-  _x.set(1, 0, 0).applyQuaternion(q).multiplyScalar(k); _y.set(0, -1, 0).applyQuaternion(q).multiplyScalar(k); _z.set(0, 0, -1).applyQuaternion(q);
+  _x.set(1, 0, 0).applyQuaternion(q).multiplyScalar(k / (oval?.[0] ?? 1)); _y.set(0, -1, 0).applyQuaternion(q).multiplyScalar(k / (oval?.[1] ?? 1)); _z.set(0, 0, -1).applyQuaternion(q);
   c.toUv.set(_x.x, _x.y, _x.z, -_x.dot(p), _y.x, _y.y, _y.z, -_y.dot(p), _z.x, _z.y, _z.z, -_z.dot(p), 0, 0, 0, 1);
 }
-/** A grid lamp's: its layer + 1, and its turn about the beam from the frame `gridFrame` builds from the axis alone. */
-export function gridCookie(src, q, out) {
-  const layer = cookieLayer(src); out[0] = layer + 1; out[1] = 1; out[2] = 0; if (layer < 0) return out;
+/** A grid lamp's: its layer + 1, and its turn about the beam from the frame the axis alone gives (for a picture or an oval). */
+export function gridTurn(src, q, oval, out) {
+  const layer = cookieLayer(src); out[0] = layer + 1; out[1] = 1; out[2] = 0; if (layer < 0 && !oval) return out;
   _a.set(0, 0, 1).applyQuaternion(q); frame(_a, _r, _u); _x.set(1, 0, 0).applyQuaternion(q);
   out[1] = _x.dot(_r); out[2] = _x.dot(_u); return out;
 }
@@ -87,14 +87,18 @@ export const poolCookie = (light, foot) => Fn(() => {
   If(layer.greaterThanEqual(0), () => { const p = M.mul(vec4(positionWorld, 1)).xyz.toVar(), z = p.z.max(1e-3); out.assign(vec4(sample(layer, p.xy.div(z).add(0.5), foot, z.mul(k)), 1)); });
   return out.rgb;
 })();
-/** The same for a lamp of the grid: `axis` toward the lamp, `cone` cos of its half-angle, `d` = [_, layer + 1, turn cos, turn sin], `off` lamp → here. */
-export const loopCookie = (axis, cone, d, off, foot) => Fn(() => {
+/** A grid lamp's right and up: `axis` toward the lamp, `d` = [_, _, turn cos, turn sin]. */
+export function loopFrame(axis, d) {
+  const steep = axis.y.abs().greaterThanEqual(UP_MAX), r = steep.select(vec4(0, axis.z.negate(), axis.y, 0), vec4(axis.z, 0, axis.x.negate(), 0)).xyz.normalize().toVar(), u = axis.cross(r).toVar();
+  return [r.mul(d.z).add(u.mul(d.w)), u.mul(d.z).sub(r.mul(d.w))];
+}
+/** The same for a lamp of the grid: `cone` cos of its half-angle, `d` = [_, layer + 1, turn], `off` lamp → here, `share` its oval's (null: no program has ovals). */
+export const loopCookie = (axis, cone, d, off, foot, share) => Fn(() => {
   const out = vec4(1).toVar();
   If(d.y.greaterThan(0.5), () => {
-    const steep = axis.y.abs().greaterThanEqual(UP_MAX), r = steep.select(vec4(0, axis.z.negate(), axis.y, 0), vec4(axis.z, 0, axis.x.negate(), 0)).xyz.normalize().toVar(), u = axis.cross(r).toVar();
-    const X = r.mul(d.z).add(u.mul(d.w)), Y = u.mul(d.z).sub(r.mul(d.w)), z = off.dot(axis).negate().max(1e-3).toVar();
+    const [X, Y] = loopFrame(axis, d), z = off.dot(axis).negate().max(1e-3).toVar();
     const w = z.mul(2).mul(float(1).sub(cone.mul(cone)).max(0).sqrt()).div(cone.max(0.02)).toVar();
-    out.assign(vec4(sample(int(d.y.sub(0.5)), vec2(off.dot(X), off.dot(Y).negate()).div(w).add(0.5), foot, w), 1));
+    out.assign(vec4(sample(int(d.y.sub(0.5)), (share ? vec2(off.dot(X), off.dot(Y).negate()).div(share) : vec2(off.dot(X), off.dot(Y).negate())).div(w).add(0.5), foot, w), 1));
   });
   return out.rgb;
 })();

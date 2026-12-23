@@ -187,6 +187,10 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   or transparent stops it, and a colour tints it. It is upright with the light's +Y and stretched to a square round the cone, so
   draw it square. It works with or without shadows and on every renderer. A viewer keeps 16 different pictures, and lamps that
   share one count once. On High quality a world with one draws one shadowed point lamp fewer, to make room.
+- **An oval beam.** Scale a spotlight more along X than Y, or the other way, and its beam is an oval, as Blender's is. The cone
+  angle is the wider side's, and the other narrows in proportion. An even scale changes only the drawn shape, and so does Z. It works for a
+  light that is a thing of its own. On a thing with a model or a shape the beam stays round, since the scale is that thing's, so
+  put the light on a thing of its own under it. Stretching what a light hangs under never changes its beam.
 - **Soft shadows.** `size` on a point or spot light is the lamp's radius in metres, and `angularDistance` on a directional one
   is how wide the sun looks (the real sun: 0.0093 radians, half a degree). Both are Godot's (`light_size`,
   `light_angular_distance`). A light with one throws a shadow that is sharp where it touches and softer further away. A bulb is

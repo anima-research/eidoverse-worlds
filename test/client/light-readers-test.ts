@@ -33,6 +33,7 @@ plugin({
 });
 
 const { makeLightGizmo, lightCasting, lightLines, shapeLightGizmo, radiusFor, sizeShape } = await import("../../client/lib/render/lightgizmo.js");
+const { ovalOfHost } = await import("../../client/lib/render/ovalspot.js");
 const { materialsOf } = await import("../../client/lib/realize/material_draft.js");
 const { liveFor, setEditHooks } = await import("../../client/lib/edit/inspect.js");
 const lod: any = await import("../stubs/lod-client-stub.mjs");
@@ -62,6 +63,13 @@ function shapeRows() {
     const drawn = () => { host.updateMatrixWorld(); return fresh.children.filter((c: any) => c !== fresh.userData.dot).map((l: any) => +l.matrixWorld.elements[0].toFixed(6)).join(); };
     shapeLightGizmo(fresh, L, true); const first = drawn(); shapeLightGizmo(fresh, { ...L, angle: 0.6 }, true); const again = drawn(); host.scale.setScalar(5);
     check(`a shape is at its size in the first frame it is drawn: new, built again, and mid-drag (${first} / ${again} / ${drawn()})`, first === "3,1" && again === "3,1" && drawn() === "5,1"); }
+  { // a spot stretched unevenly is an oval (render/ovalspot.js), and its shape says so
+    const shares = (x: number, y: number, z: number, empty = true) => { const h = new Group(); h.userData.empty = empty; h.scale.set(x, y, z); return ovalOfHost(h)?.map((v: number) => +v.toFixed(3)).join() ?? "round"; };
+    const got = [shares(3, 3, 3), shares(2, 2, 9), shares(2, 0.5, 1), shares(-1, 4, 1), shares(2, 0.5, 1, false)];
+    check("only an uneven X and Y make an oval, its angle the wider one's; a light on a thing with a body keeps a round beam", got.join(" ") === "round round 1,0.25 0.25,1 round", got.join(" "));
+    const host = new Group(), m = makeLightGizmo(0xffffff), L = { kind: "spot", angle: 0.5, range: 9 }; host.userData.empty = true; host.add(m); shapeLightGizmo(m, L, true); host.scale.set(2, 0.5, 1); host.updateMatrixWorld();
+    const reach = at([...m.children.find((c: any) => c.userData.reach).geometry.attributes.position.array]).filter((p) => Math.hypot(...p) > 0.01), most = (k: number) => Math.max(...reach.map((p) => Math.abs(p[k] / p[2])));
+    check("…and stretched while it is dragged, its lines are that oval, each side as long as its range", Math.abs(most(0) - Math.tan(0.5)) < 1e-4 && Math.abs(most(1) - Math.tan(0.5) / 4) < 1e-4 && reach.every((p) => Math.abs(Math.hypot(...p) - 9) < 1e-4), `${most(0)} ${most(1)}`); }
   check("its dot is one size on the screen: twice as far, twice as big in the world", Math.abs(radiusFor(14, 20, 1.7, 720) / radiusFor(14, 10, 1.7, 720) - 2) < 1e-9);
 }
 shapeRows();

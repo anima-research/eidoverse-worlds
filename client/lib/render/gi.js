@@ -22,6 +22,7 @@ import { roomTriangles, lampsIn, addLampsToProbe, probeAt, fromHalf, toHalf } fr
 import { localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
 import { warmTwin, warmMeshes } from './twin-warm.js';
 import { warmDepth } from './warmqueue.js';
+import { aimOval } from './ovalspot.js';
 import { discardNow } from './discard.js';
 import { roomObjects, moves, staticSet } from './static-room.js';
 import { settings } from '../settings.js';
@@ -255,12 +256,13 @@ function roomCopy({ meshes, lights }, toLocal) {
     if (x.isInstancedMesh) m.instanceMatrix.copy(x.instanceMatrix);
     m.matrixAutoUpdate = false; m.frustumCulled = false; m.matrix.multiplyMatrices(toLocal, x.matrixWorld); sc.add(m);
   }
+  const ovals = lights.some((L) => L.oval);
   const aim = (l, L) => {
     l.color.set(L.color); l.intensity = L.intensity; l.distance = L.range; l.decay = L.decay; l.position.copy(L.pos).applyMatrix4(toLocal);
-    if (L.spot) { l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? Math.min(1, Math.max(0, (L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle)) : 0; l.target.position.copy(L.pos).add(L.dir).applyMatrix4(toLocal); }
+    if (L.spot) { l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? Math.min(1, Math.max(0, (L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle)) : 0; l.target.position.copy(L.pos).add(L.dir).applyMatrix4(toLocal); if (ovals) aimOval(l, L.oval ?? null, new THREE.Quaternion().setFromRotationMatrix(toLocal).multiply(L.turn)); }
     l.updateMatrixWorld(true); l.target?.updateMatrixWorld(true);
   };
-  const born = (spot) => { const l = spot ? new THREE.SpotLight() : new THREE.PointLight(); sc.add(l); if (spot) sc.add(l.target); l.intensity = 0; return l; };
+  const born = (spot) => { const l = spot ? new THREE.SpotLight() : new THREE.PointLight(); sc.add(l); if (spot) { sc.add(l.target); if (ovals) aimOval(l, null); } l.intensity = 0; return l; };
   if (lights.length <= GI_BOUNDS.lights) for (const L of lights) aim(born(!!L.spot), L);
   else {
     // more lamps than one picture can be lit by: each probe's picture is lit by the lamps strongest where it stands. The pool's

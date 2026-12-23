@@ -1,5 +1,5 @@
 import { THREE, scene, camera } from '../core.js';
-import { applyScale, entScale } from '../../../shared/scale3.js';
+import { applyScale, entScale, scale3 } from '../../../shared/scale3.js';
 import { isMineHidden, isolatedOut } from '../edit/myview.js';
 import { report, bus } from '../base.js';
 import { loadGLB, retainGLB, releaseGLB, evictIdleProtos, lodRecipeReady, gpuPressure,
@@ -9,7 +9,7 @@ import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight, declareSpotCaster } from '../render/lightrig.js';
 import { makeLightGizmo, shapeLightGizmo, dropLightGizmo } from '../render/lightgizmo.js';
-import { lightOf, colliderOf } from '../../../shared/components.js';
+import { lightOf, colliderOf, isMeshBag } from '../../../shared/components.js';
 import { entities, bagOf, drawnBagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
 import { restChainMatrix } from '../parts.js';
 import { compKeys } from '../../../shared/protocol/view.js';
@@ -448,7 +448,7 @@ function dropCompLight(id) {
 export const lightSpec = (id, ent, L, host) => { const w = host ? null : worldPose(state.st.entities, id); return {
   color: L.color, intensity: L.intensity, range: L.range, decay: L.decay, keep: L.important, shadows: L.shadows === true, dayAware: L.daytime !== 'full', bakeMode: L.bakeMode, size: L.size ?? 0, projector: L.projector ?? null,
   spot: L.kind === 'spot' ? { angle: L.angle, inner: L.inner } : null,
-  obj: host, pos: host ? null : [...(w?.pos ?? ent.pos ?? [0, 0, 0])], q: host ? null : (w?.q ?? null),
+  obj: host, scale: !host && ent.model == null && !isMeshBag(ent.mesh) ? scale3(entScale(ent)) : null, pos: host ? null : [...(w?.pos ?? ent.pos ?? [0, 0, 0])], q: host ? null : (w?.q ?? null),
 }; };
 const resyncParkedUnder = (id) => { for (const lid of compLights.keys()) if (!entities.has(lid) && (lid === id || ancestors(state.st.entities, lid).includes(id))) syncCompLight(lid); };
 function syncCompLight(id) {
