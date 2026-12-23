@@ -748,7 +748,7 @@ try {
         await onRecord("mm-box"); await onRecord("mm-tbl"); await onRecord("mm-chair"); await frames(3); }
       {
         const made95 = await page(`const m = await import('/lib/net.js'), M = await import('/lib/edit/multi-move.js');
-          const requests = Array.from({ length: 2 * M.MAX_GROUP + 2 }, (_, i) => ({ verb: 'create', args: { id: '$m95' + i, components: { transform: { pos: [${sx} + (i % 6) * 0.6, 0, ${sz} - 9 - Math.floor(i / 6) * 0.6], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [0.3, 0.3, 0.3] } } } }));
+          const requests = Array.from({ length: 2 * M.MAX_GROUP + 2 }, (_, i) => ({ verb: 'create', args: { id: '$m95' + i, components: { transform: { pos: [${sx} + (i % 6) * 0.6, 0, ${sz} - 9 - Math.floor(i / 6) * 0.6], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } }));
           const r = await m.sendRequest('batch', { requests }); return r.ok ? (r.refs ?? []).map((x) => x.id) : [JSON.stringify(r.refused ?? r)];`);
         await waitFor(`import('/lib/world.js').then((w) => ${JSON.stringify(made95)}.every((id) => w.entities.get(id)))`, 12000);
         const o95 = await page(`const w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE, Sel = await import('/lib/edit/selection.js'), M = await import('/lib/edit/multi-move.js');
@@ -756,9 +756,9 @@ try {
           const ids = ${JSON.stringify(made95)}; Sel.set(ids);
           const marks = (await import('/lib/edit/build.js')).selectionMarks();
           const emptyThings = ids.filter((id) => new T.Box3().setFromObject(w.entities.get(id)).isEmpty()).length;
-          const out = { n: ids.length, cap: M.MAX_GROUP, shown: marks.length, emptyShown: marks.filter((m) => m.box.isEmpty()).length, emptyThings };
+          const out = { n: ids.length, cap: M.MAX_GROUP, shown: marks.filter((m) => m.how === 'box').length, emptyShown: marks.filter((m) => m.box.isEmpty()).length, emptyThings };
           Sel.clear(); return out;`);
-        check("MM95 a selection of more than twice MAX_GROUP things marks every one, and with no empty box",
+        check("MM95 a selection of more than twice MAX_GROUP things with no mesh marks every one with a box, none of them empty",
           o95.n > 2 * o95.cap && o95.shown === o95.n && o95.emptyShown <= o95.emptyThings, o95);
         await page(`await (await import('/lib/edit/writes.js')).del(${JSON.stringify(made95)}); return true;`);
         await frames(3); }
