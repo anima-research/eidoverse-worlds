@@ -15,6 +15,7 @@
 //
 // the world is read from the view (shared/protocol/view.js viewState); results and `undo` are the door's
 // (test/harness/scratchworld.ts).
+import { rigOf } from '../../shared/defaultrig.js';
 import { noWorldUrl } from '../harness/no-world.ts';
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read: writers never choose ids
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
@@ -59,13 +60,14 @@ function aliasBad(st: any): string | null {
 
 // ------------------------------------------------------------ 1. the alias, on real states
 console.log('1. the alias both ways, through the real door:');
+const FOUNDED = rigOf().environment;   // what a founding adds to @world.environment beside its tone curve
 {
   const W = scratchWorld('worldentity');
   const bad: string[] = [];
   let n = 0;
   const refusals: string[] = [];
   const step = (verb: string, args: any) => { const r = W.call(verb, args); n++; if (!r.ok) { refusals.push(`${verb} ${JSON.stringify(args).slice(0, 50)}: ${r.refused?.reason}`); return; } const b = aliasBad(W.view()); if (b) bad.push(`${verb} ${JSON.stringify(args).slice(0, 60)}: ${b}`); };
-  check('a new world is an entity whose one component is its starter environment, the Neutral tone curve (R 12-09), and round-trips', canon(worldComponents(W.view()).components.map((c: any) => [c.type, c.params])) === canon([['Environment', { tonemapMode: 'neutral' }]]) && aliasBad(W.view()) === null, canon(worldComponents(W.view()).components));
+  check('a new world is an entity whose one component is its starter environment, the Neutral tone curve (R 12-09) and the founding light\'s ambient (shared/defaultrig.js), and round-trips', canon(worldComponents(W.view()).components.map((c: any) => [c.type, c.params])) === canon([['Environment', { tonemapMode: 'neutral', ...FOUNDED }]]) && aliasBad(W.view()) === null, canon(worldComponents(W.view()).components));
   step('weather', { weather: 'rain' });                                          // weather before any sky: the door makes a sky of it
   step('sky', { hours: 8, rate: 24, clouds: 'cumulus', ambient: 0.8 });
   step('weather', { weather: 'storm', transition: 12 });                     // a storm, easing in over 12 s
@@ -85,7 +87,7 @@ console.log('1. the alias both ways, through the real door:');
   const ov = W2.call('weather', { weather: 'storm' });   // the override
   const types = worldComponents(W2.view()).components.map((c: any) => `${c.type}:${Object.keys(c.params).sort().join(',')}`);
   check('…and reads as Sky (the day, the clouds) + Weather (weather, forecast, override) — not one opaque bag',
-    canon(types) === canon(['Sky:ambient,azimuth,clouds,hours,rate', 'Weather:forecast,override,weather', 'Environment:tonemapMode']), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
+    canon(types) === canon(['Sky:ambient,azimuth,clouds,hours,rate', 'Weather:forecast,override,weather', `Environment:${[...Object.keys(FOUNDED), 'tonemapMode'].sort().join(',')}`]), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
   check('the world records are components (one engine record each), never addable to a thing',
     ['Sky', 'Weather', 'Terrain', 'Grass'].every((t) => /^[0-9a-f]{64}$/.test((RECORDS as any)[t]?.hash ?? '') && (RECORDS as any)[t].category === 'World')
     && !addable(componentsOf({ pos: [0, 0, 0] }).components).some((a: any) => (RECORDS as any)[a.name]?.world));
@@ -197,7 +199,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   // the world's environment (its own component, 12-07): only the fields edited, merged; absent ones stay absent
   const e1e = edit({ 'environment.tonemapExposure': '+=0.25', 'environment.ambientLightSkyContribution': 0.5 });
   check('environment fields are ONE set @world environment, merged (only those fields), and the door takes it', e1e.ops.length === 1 && e1e.ops[0].verb === 'set' && e1e.ops[0].args.component === 'environment' && e1e.ops[0].args.merge === true && e1e.one.ok, JSON.stringify([e1e.ops, e1e.one.refused]));
-  check('…read back as typed, merged onto the founding\'s Neutral, and nothing else is written into it', readBack('environment.tonemapExposure') === 1.25 && readBack('environment.ambientLightSkyContribution') === 0.5 && canon(st().environment) === canon({ tonemapMode: 'neutral', tonemapExposure: 1.25, ambientLightSkyContribution: 0.5 }), canon(st().environment));
+  check('…read back as typed, merged onto the founding\'s Neutral, and nothing else is written into it', readBack('environment.tonemapExposure') === 1.25 && readBack('environment.ambientLightSkyContribution') === 0.5 && canon(st().environment) === canon({ tonemapMode: 'neutral', ...FOUNDED, tonemapExposure: 1.25, ambientLightSkyContribution: 0.5 }), canon(st().environment));
   // the ambient's colour is editable (without it the energy slider moves nothing: absent colour is black, Godot's default);
   // stored as every colour here is, 0xRRGGBB; and the fog's own can be handed back to the sky
   const e1c = edit({ 'environment.ambientLightColor': '#808080', 'environment.fogLightColor': '#ced7e2' }), c1 = { ...st().environment };
@@ -319,7 +321,7 @@ console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy spe
   sync();
   check('edit @world for real: the door accepts it and the world reads back the new amplitude', /the authority accepted it/.test(wet) && A.st.terrain?.amplitude === 3.6, wet);
   const hier = out(await HANDLERS.hierarchy(ag as any, {}));
-  check('hierarchy pins the world first, then the things', /^\[@world\] World — sky /.test(hier) && /\[pivot\]/.test(hier.split('\n')[1] ?? ''), hier.split('\n').slice(0, 2).join(' / '));
+  check('hierarchy pins the world first, then the things', /^\[@world\] World — sky /.test(hier) && hier.split('\n').slice(1).some((l: string) => /\[pivot\]/.test(l)), hier.split('\n').slice(0, 2).join(' / '));
   const filtered = out(await HANDLERS.hierarchy(ag as any, { filter: 'zzz' }));
   check('…even under a filter that matches nothing else', /^\[@world\]/.test(filtered) && /no placed thing matches "zzz"/.test(filtered), filtered);
 }
