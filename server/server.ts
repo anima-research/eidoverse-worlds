@@ -6,7 +6,7 @@ import { TRUST_NAMES } from "./config.ts";
 import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hello.js";
 import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
-import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, INFERENCE_BUDGET_CONFIG, UPLOAD_CAP } from "./config.ts";
+import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, INFERENCE_ALLOW_SOFTWARE_STREAM, UPLOAD_CAP } from "./config.ts";
 import { inferenceBudget } from "./inference-budget.ts";
 import { type HnSession, agentTokens, accountOf, worldCaller } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
@@ -36,7 +36,6 @@ import { directoryFor, foldName, accountTag, nameTagKey } from "./directory.ts";
 import { route, avatarRoster } from "./routes.ts";
 import { joinBriefing } from "./briefing.ts";
 import { screenshots } from "./screenshots.ts";
-import { rendererWatchdog } from "./renderer-watchdog.ts";
 import { registerSystem, startTick } from "./tick.ts";
 import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./videosources.ts";
 import { MESSAGES } from "./messages.ts";
@@ -227,21 +226,10 @@ const clients = new Map<unknown, Client>();
 function unmap(ws: unknown) { const c = clients.get(ws); if (c?.actorId && c.anonymous) directoryFor(WORLDS_DIR).release(c.actorId); clients.delete(ws); }
 screenshots.setClients(() => clients.values());
 screenshots.setAdmission((w, c) => entryFor(doorOfWorld(w), whoOf(c), "watch") === null);
-inferenceBudget.configure(INFERENCE_BUDGET_CONFIG);
+inferenceBudget.configure({ allowSoftwareStream: INFERENCE_ALLOW_SOFTWARE_STREAM });
 screenshots.setFrameTimeout(SCREENSHOT_TIMEOUT_MS);
 screenshots.setSweepGrace(SCREENSHOT_SWEEP_GRACE_MS);
-setInterval(() => {
-  try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); }
-  try {
-    const counts = new Map<string, number>();
-    for (const c of clients.values()) {
-      if (c.world && c.trustedRenderer && (c.renderer || c.capture) && !c.superseded && (c.ws.readyState == null || c.ws.readyState === 1)) {
-        counts.set(c.world.name, (counts.get(c.world.name) ?? 0) + 1);
-      }
-    }
-    rendererWatchdog.tick(counts);
-  } catch (e) { console.error("[renderer-watchdog] tick failed:", e); }
-}, SCREENSHOT_SWEEP_EVERY_MS);
+setInterval(() => { try { screenshots.sweep(); } catch (e) { console.error("[screenshot] sweep failed:", e); } }, SCREENSHOT_SWEEP_EVERY_MS);
 let GEN = 0;
 const PAGE_SESSION_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const presenceSession = (c: Client) => (c.presenceSession ??= crypto.randomUUID());

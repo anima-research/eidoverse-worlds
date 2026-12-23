@@ -40,8 +40,6 @@ import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
 import { inspects, perceivedState } from "../shared/protocol/perceive.js";
 import { viewState } from "../shared/protocol/view.js";
 import { screenshots, type ShotFormat } from "./screenshots.ts";
-import { inferenceBudget } from "./inference-budget.ts";
-import { rendererWatchdog } from "./renderer-watchdog.ts";
 import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.ts";
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
 import { defsPayload, avatarDefs, animationDefs } from "./defs.ts";
@@ -605,7 +603,7 @@ const ROUTES: Route[] = [
     match: (u) => u.pathname === "/inference/budget",
     handler: ({ req }) => {
       if (!mayRead(req)) return unauthorized();
-      return Response.json(inferenceBudget.snapshot(), { status: 200, headers: { "cache-control": "no-store" } });
+      return Response.json(screenshots.budgetSnapshot(), { status: 200, headers: { "cache-control": "no-store" } });
     },
   },
   {
@@ -1038,8 +1036,7 @@ const ROUTES: Route[] = [
   {
     match: (u) => u.pathname === "/health",
     handler: () => new Response(JSON.stringify({ ok: true, nonce: process.env.BENCH_NONCE ?? null, pid: process.pid,
-      recording: RECORD ? (framesStatus.stopped ? "stopped" : "on") : "off", ...(RECORD && framesStatus.stopped ? { recordingStopped: framesStatus.stopped } : {}),
-      rendererWatchdog: rendererWatchdog.status() }),
+      recording: RECORD ? (framesStatus.stopped ? "stopped" : "on") : "off", ...(RECORD && framesStatus.stopped ? { recordingStopped: framesStatus.stopped } : {}) }),
       { headers: { "content-type": "application/json" } }),
   },
   {

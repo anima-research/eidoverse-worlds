@@ -37,6 +37,8 @@ export interface StreamLeaseInfo {
   height: number;
   format: string;
   fps: number;
+  clamped?: boolean;
+  clampReason?: string | null;
 }
 
 export class VisionStreamController {
@@ -55,10 +57,6 @@ export class VisionStreamController {
 
   get isStreaming(): boolean {
     return this.active;
-  }
-
-  get currentLease(): StreamLeaseInfo | null {
-    return this.lease ? { ...this.lease } : null;
   }
 
   async start(cfg: StreamStartConfig): Promise<{ ok: true; lease: StreamLeaseInfo } | { ok: false; reason: string }> {
@@ -97,12 +95,15 @@ export class VisionStreamController {
         return { ok: false, reason: txt };
       }
       const j = await r.json() as any;
+      const leaseReasons = Array.isArray(j.clamp?.reasons) ? j.clamp.reasons.filter((s: unknown) => typeof s === "string" && s.trim()) : [];
       const lease: StreamLeaseInfo = {
         world: cfg.world,
         width: Number(j.lease?.width ?? cfg.width),
         height: Number(j.lease?.height ?? cfg.height),
         format: String(j.lease?.format ?? cfg.format),
         fps: Number(j.lease?.fps ?? cfg.fps),
+        clamped: Boolean(j.clamp?.clamped),
+        clampReason: leaseReasons.length ? leaseReasons.join(", ") : null,
       };
       this.lease = lease;
       this.active = true;
@@ -168,8 +169,10 @@ export class VisionStreamController {
         const mimeType = ct === "image/png" || ct === "image/webp" ? ct : "image/jpeg";
         const w = Number(r.headers.get("x-eidoverse-width") ?? width);
         const h = Number(r.headers.get("x-eidoverse-height") ?? height);
-        const clamped = r.headers.get("x-eidoverse-clamped") === "1";
-        const clampReason = r.headers.get("x-eidoverse-clamp-reason");
+        const frameClamped = r.headers.get("x-eidoverse-clamped") === "1";
+        const frameReason = r.headers.get("x-eidoverse-clamp-reason");
+        const clamped = frameClamped || Boolean(this.lease.clamped);
+        const clampReason = [this.lease.clampReason, frameReason].filter(Boolean).join("; ") || null;
         this.onFrame({
           seq: ++this.seq,
           data,

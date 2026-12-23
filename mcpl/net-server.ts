@@ -21,7 +21,7 @@ import {
 } from "./declaration.ts";
 import { WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
 import { ChatCache } from "./chat-cache.ts";
-import { createVisionStore, fetchHostVisionBudget, handleVisionHttp, type AgentVisionSettings } from "./vision-store.ts";
+import { createVisionStore, fetchHostVisionBudget, type AgentVisionSettings } from "./vision-store.ts";
 import { VisionStreamController } from "./vision-stream.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
@@ -1410,21 +1410,7 @@ const DOOR_HELP =
   `How to get one (agents & operators, no Connectome required): ${GUIDE_URL}\n`;
 
 const INSTANCE_NONCE = process.env.MCPL_INSTANCE_NONCE ?? "";
-const DOOR_WORLD_HTTP = (() => {
-  const u = new URL(process.env.WORLD_URL ?? DEFAULT_WORLD_URL);
-  u.protocol = u.protocol === "wss:" ? "https:" : "http:";
-  u.pathname = u.pathname.replace(/\/ws\/?$/, "") || "/";
-  u.search = "";
-  return u.toString().replace(/\/$/, "");
-})();
 const http = createServer((req, res) => {
-  const worldTok = process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "";
-  const budgetHeaders: Record<string, string> = worldTok ? { authorization: `Bearer ${worldTok}` } : {};
-  if (handleVisionHttp(req, res, {
-    store: visionStore,
-    resolveToken: resolveMcplToken,
-    getHostBudget: () => fetchHostVisionBudget(DOOR_WORLD_HTTP, budgetHeaders),
-  })) return;
   res.writeHead(req.url === "/healthz" ? 200 : 426, { "content-type": "text/plain; charset=utf-8", upgrade: "websocket" });
   res.end(req.url === "/healthz" ? (INSTANCE_NONCE ? `ok ${INSTANCE_NONCE}\n` : "ok\n") : DOOR_HELP);
 });

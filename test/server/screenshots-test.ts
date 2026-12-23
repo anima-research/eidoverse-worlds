@@ -687,8 +687,8 @@ test("a client without trustedRenderer cannot serve screenshots, roam, claim cap
 
 // ---- Slice 1a: shared budget, priority scheduler, per-call resolution, pixel-axis parity, no bubbles ----
 test("Slice 1a: generalized browser vision capability, JPEG/WebP decoding, and per-call 16:9 + budget clamp", async () => {
-  const bCap = captureCapability({ version: 1, engine: "browser", scene: "world-fold", kind: "vision", gpu: true, vramMb: 512, maxWidth: 1280, maxHeight: 720, maxFps: 5, drawOnDemand: true });
-  expect(bCap).toMatchObject({ version: 1, engine: "browser", scene: "world-fold", kind: "vision", gpu: true, maxWidth: 1280, maxHeight: 720, drawOnDemand: true });
+  const bCap = captureCapability({ version: 1, engine: "browser", scene: "world-fold", gpu: true });
+  expect(bCap).toEqual({ version: 1, engine: "browser", scene: "world-fold", gpu: true });
   expect(captureCapability({ version: 1, engine: "browser", scene: "underwater-prototype" })).toBeUndefined();
 
   // Minimal valid 2x3 JPEG (SOI + SOF0[2x3] + SOS + EOI) and 4x2 VP8L WebP
@@ -720,8 +720,8 @@ test("Slice 1a: generalized browser vision capability, JPEG/WebP decoding, and p
   const webpUrl = "data:image/webp;base64," + vp8l.toString("base64");
   expect(imageFromDataURL(webpUrl)).toMatchObject({ mime: "image/webp", width: 4, height: 2 });
 
-  // Broker clamps requested 3840 width (auto-derived 16:9 -> 2160) down to renderer maxWidth=1280 (720) and reports honestly
-  const localBudget = createInferenceBudget({ maxWidth: 1920, maxHeight: 1080, gpu: true });
+  // Broker clamps requested 3840 width (auto-derived 16:9 -> 2160) down to host budget maxWidth=1280 (720) and reports honestly
+  const localBudget = createInferenceBudget({ maxWidth: 1280, maxHeight: 720, gpu: true });
   const { broker, world, donor } = setup({ budget: localBudget });
   broker.configure(donor.c, bCap);
   const req = broker.request(world, "agent", "first", "browser", {}, undefined, undefined, undefined, { width: 3840, format: "jpeg" });
@@ -929,34 +929,17 @@ test("Slice 1a: private-booth speech never reaches an unprivileged renderer and 
   }
 });
 
-// ---- Slice 1b: vision MCPL tool, 3-layer store, keeper-authenticated door UI, and per-call screenshot reporting ----
-test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /api/vision, and honest per-call screenshot sizes", async () => {
-  const { createServer } = await import("node:http");
-  const { createVisionStore, handleVisionHttp } = await import("../../mcpl/vision-store.ts");
+// ---- Slice 1b: vision MCPL tool, persisted store, and per-call screenshot reporting ----
+test("Slice 1b: vision MCPL tool, persisted store, and honest per-call screenshot sizes", async () => {
+  const { createVisionStore } = await import("../../mcpl/vision-store.ts");
   const { handleTool } = await import("../../mcpl/tools.ts");
 
   const backing: Record<string, any> = {};
   let persists = 0;
   const store = createVisionStore(backing, () => { persists++; });
-  const tokens: Record<string, { id: string }> = {
-    "tok-alpha": { id: "alpha" },
-    "tok-beta": { id: "beta" },
-  };
   const fakeBudget = { gpu: true, maxWidth: 1280, maxHeight: 720, maxStreamFps: 2, activeStreams: 0, maxActiveStreams: 4, frameMsUsedPerSec: 12, frameBudgetMsPerSec: 600 };
 
-  // 1) Spin up real HTTP server for keeper-authenticated door UI/API
-  const doorSrv = createServer((req, res) => {
-    if (!handleVisionHttp(req, res, {
-      store,
-      resolveToken: (tok) => (tok && tokens[tok] ? { auth: tokens[tok] } : {}),
-      getHostBudget: async () => fakeBudget,
-    })) { res.writeHead(404); res.end(); }
-  });
-  await new Promise<void>((r) => doorSrv.listen(0, "127.0.0.1", r));
-  const doorPort = (doorSrv.address() as any).port;
-  const doorBase = `http://127.0.0.1:${doorPort}`;
-
-  // 2) Spin up mock world HTTP server for /inference/budget and /screenshot
+  // Spin up mock world HTTP server for /inference/budget and /screenshot
   const seenShotUrls: string[] = [];
   const jpgBytes = Buffer.from([
     0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x03, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00,
@@ -989,42 +972,6 @@ test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /
   });
 
   try {
-    // Keeper HTML page served cleanly
-    const htmlRes = await fetch(`${doorBase}/settings/vision`);
-    expect(htmlRes.status).toBe(200);
-    expect(await htmlRes.text()).toContain("Agent Vision Settings");
-
-    // Unauthenticated or wrong token refused (401)
-    expect((await fetch(`${doorBase}/api/vision`)).status).toBe(401);
-    expect((await fetch(`${doorBase}/api/vision`, { headers: { authorization: "Bearer bogus" } })).status).toBe(401);
-
-    // Keeper of alpha updates alpha's settings via /api/vision; beta remains untouched
-    const postRes = await fetch(`${doorBase}/api/vision`, {
-      method: "POST",
-      headers: { authorization: "Bearer tok-alpha", "content-type": "application/json" },
-      body: JSON.stringify({ mode: "per-wake", presets: { "on-demand": { width: 1600 } } }),
-    });
-    expect(postRes.status).toBe(200);
-    const postJson = await postRes.json() as any;
-    expect(postJson.agentId).toBe("alpha");
-    expect(postJson.resolved.mode).toBe("per-wake");
-    expect(postJson.resolved.presets["on-demand"]).toMatchObject({ width: 1280, height: 720 }); // budget-clamped!
-    expect(postJson.resolved.sources.presets["on-demand"].width).toBe("budget-clamp");
-    expect(persists).toBe(1);
-
-    // Invalid payload refused 400
-    expect((await fetch(`${doorBase}/api/vision`, {
-      method: "POST",
-      headers: { authorization: "Bearer tok-alpha", "content-type": "application/json" },
-      body: JSON.stringify({ mode: "bogus" }),
-    })).status).toBe(400);
-
-    // Beta's keeper sees beta's independent defaults
-    const betaJson = await (await fetch(`${doorBase}/api/vision`, { headers: { authorization: "Bearer tok-beta" } })).json() as any;
-    expect(betaJson.agentId).toBe("beta");
-    expect(betaJson.resolved.mode).toBe("on-demand");
-
-    // MCPL `vision` tool reads the exact same store written by the keeper UI
     const fakeAgent = { httpBase: `http://127.0.0.1:${worldSrv.port}`, world: "commons", name: "alpha", readHeaders: {} } as any;
     const ctx = {
       agent: fakeAgent,
@@ -1034,6 +981,17 @@ test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /
       getVision: () => store.get("alpha"),
       setVision: (p: unknown) => store.update("alpha", p),
     };
+
+    // Update alpha's settings via `vision` tool; beta remains independent; budget clamps reported honestly
+    const vSet = await handleTool(ctx, "vision", { mode: "per-wake", presets: { "on-demand": { width: 1600 } } });
+    expect(vSet.isError).toBeUndefined();
+    const vSetData = JSON.parse(vSet.content[0].text);
+    expect(vSetData).toMatchObject({ ok: true, mode: "per-wake" });
+    expect(vSetData.presets["on-demand"]).toMatchObject({ width: 1280, height: 720 });
+    expect(vSetData.sources.presets["on-demand"].width).toBe("budget-clamp");
+    expect(persists).toBe(1);
+    expect(store.get("beta").mode).toBeUndefined();
+
     const vRead = await handleTool(ctx, "vision", {});
     const vData = JSON.parse(vRead.content[0].text);
     expect(vData).toMatchObject({ ok: true, mode: "per-wake" });
@@ -1053,28 +1011,18 @@ test("Slice 1b: vision MCPL tool, shared persisted store, keeper-authenticated /
     expect(txtBlocks).toContain("delivered: 1280x720 image/jpeg (requested 3840x2160, clamped by host GPU budget: maxWidth=1280, maxHeight=720)");
     expect(store.get("alpha").presets?.["on-demand"]?.width).toBe(1600);
 
-    // Software-only host refuses persisting mode:"stream" on BOTH /api/vision and `vision` tool
+    // Software-only host refuses persisting mode:"stream" on `vision` tool
     fakeBudget.gpu = false;
-    const swPost = await fetch(`${doorBase}/api/vision`, {
-      method: "POST",
-      headers: { authorization: "Bearer tok-beta", "content-type": "application/json" },
-      body: JSON.stringify({ mode: "stream" }),
-    });
-    expect(swPost.status).toBe(400);
-    expect(store.get("beta").mode).toBeUndefined();
     const swTool = await handleTool({ ...ctx, getVision: () => store.get("beta"), setVision: (p: unknown) => store.update("beta", p) }, "vision", { mode: "stream" });
     expect(swTool.isError).toBe(true);
     expect(store.get("beta").mode).toBeUndefined();
   } finally {
     worldSrv.stop(true);
-    (doorSrv as any).closeAllConnections?.();
-    doorSrv.close();
   }
 });
 
-// ---- Slice 1c Part 1: stream mode, world-owner stream consent, and supervised watchdog ----
-test("Slice 1c Part 1: stream admission, world-owner refusal, VisionStreamController, and renderer watchdog", async () => {
-  const { createRendererWatchdog } = await import("../../server/renderer-watchdog.ts");
+// ---- Slice 1c: stream mode, world-owner stream consent, and VisionStreamController ----
+test("Slice 1c: stream admission, world-owner refusal, and VisionStreamController lease clamp reporting", async () => {
   const { VisionStreamController } = await import("../../mcpl/vision-stream.ts");
 
   const localBudget = createInferenceBudget({ gpu: true, maxWidth: 1280, maxHeight: 720, maxStreamFps: 4, maxActiveStreams: 2 });
@@ -1124,7 +1072,7 @@ test("Slice 1c Part 1: stream admission, world-owner refusal, VisionStreamContro
   ]);
   const mockFetch = (async (url: string) => {
     if (url.endsWith("/inference/stream/start")) {
-      return new Response(JSON.stringify({ ok: true, lease: { width: 640, height: 360, format: "jpeg", fps: 10 } }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, lease: { width: 640, height: 360, format: "jpeg", fps: 10 }, clamp: { clamped: true, reasons: ["softwareMaxFps=0.5"] } }), { status: 200 });
     }
     if (url.endsWith("/inference/stream/stop")) {
       stopCalls++;
@@ -1145,38 +1093,24 @@ test("Slice 1c Part 1: stream admission, world-owner refusal, VisionStreamContro
   expect(ctrl.isStreaming).toBe(false);
   expect(refusals.some((r) => r.includes("disabled"))).toBe(true);
   expect(frames.length).toBeGreaterThanOrEqual(1);
+  expect(frames[0]).toMatchObject({ clamped: true, clampReason: "softwareMaxFps=0.5" });
   expect(stopCalls).toBeGreaterThanOrEqual(1);
-
-  // 5) Renderer watchdog: defaults to empty watch list (Bug 5: ok:true with no renderers); alerts after 60 s when configured, recovers cleanly
-  const defaultWd = createRendererWatchdog();
-  defaultWd.tick({});
-  expect(defaultWd.status()).toMatchObject({ ok: true, watchedWorlds: [], alerts: [] });
-  let wt = 0;
-  const logs: string[] = [];
-  const wd = createRendererWatchdog({
-    watchedWorlds: ["commons"],
-    alertAfterMs: 60_000,
-    now: () => wt,
-    log: (l) => { logs.push(l); },
-  });
-  wd.tick({ commons: 1 });
-  expect(wd.status()).toMatchObject({ ok: true, alerts: [] });
-  wt = 10_000; wd.tick({ commons: 0 });
-  expect(wd.status().alerts).toEqual([]);
-  wt = 75_000; wd.tick({ commons: 0 });
-  expect(wd.status()).toMatchObject({ ok: false, alerts: ["commons"] });
-  expect(logs.some((l) => l.includes("ALERT"))).toBe(true);
-  wt = 80_000; wd.tick({ commons: 1 });
-  expect(wd.status()).toMatchObject({ ok: true, alerts: [] });
 });
 
-test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & stop auth, /health watchdog) and expired-lease sweep cleanup", async () => {
-  // 1) Expired stream lease is pruned cleanly on sweep()
+test("Slice 1: server HTTP routes (/inference/budget live renderer gpu, /inference/stream/start & stop auth) and expired-lease sweep cleanup", async () => {
+  // 1) Expired stream lease is pruned cleanly on sweep() + budgetSnapshot derives gpu from connected renderers
   let t = 0;
   const expBudget = createInferenceBudget({ gpu: true, streamLeaseTtlMs: 100 }, { now: () => t });
   const { broker, worldOf, join } = roamSetup({ budget: expBudget, now: () => t, sweepAfterMs: 0 });
   const w = worldOf("commons");
   join(w, "agent", { tokenVerified: true });
+  expect(broker.budgetSnapshot().gpu).toBe(false); // no renderer connected yet
+  const swRend = join(w, "rend-sw", { spectator: true, renderer: true, trustedRenderer: true });
+  broker.configure(swRend.c, { version: 1, engine: "browser", scene: "world-fold", gpu: false });
+  expect(broker.budgetSnapshot()).toMatchObject({ gpu: false, maxActiveStreams: 0 });
+  const hwRend = join(w, "rend-hw", { spectator: true, renderer: true, trustedRenderer: true });
+  broker.configure(hwRend.c, { version: 1, engine: "browser", scene: "world-fold", gpu: true });
+  expect(broker.budgetSnapshot().gpu).toBe(true);
   expect(broker.startStream(w, "agent", { width: 640, height: 360, fps: 1 })).toMatchObject({ ok: true });
   expect(expBudget.activeStreams()).toHaveLength(1);
   t = 500;
@@ -1188,8 +1122,6 @@ test("Slice 1: server HTTP routes (/inference/budget, /inference/stream/start & 
   const srvStub = { requestIP: () => ({ address: "127.0.0.1" }) } as any;
   const healthRes = await route(new Request("http://127.0.0.1/health"), srvStub);
   expect(healthRes.status).toBe(200);
-  const healthJson = await healthRes.json() as any;
-  expect(healthJson.rendererWatchdog).toBeDefined();
 
   const budgetRes = await route(new Request("http://127.0.0.1/inference/budget"), srvStub);
   expect([200, 401]).toContain(budgetRes.status);

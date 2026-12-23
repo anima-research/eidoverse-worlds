@@ -3,19 +3,13 @@ import type { Client, World } from "./world.ts";
 import { doorOf } from "./access.ts";
 import { LIMITS } from "./limits.ts";
 import { inferenceBudget, type InferenceBudget } from "./inference-budget.ts";
-import { normalizeVisionPreset, DEFAULT_VISION_SETTINGS, MIN_VISION_DIM, MAX_VISION_DIM, MIN_STREAM_FPS, MAX_STREAM_FPS_CEILING } from "../shared/vision.js";
+import { normalizeVisionPreset, DEFAULT_VISION_SETTINGS } from "../shared/vision.js";
 
 export type CaptureCapability = {
   version: 1;
   engine: "unreal" | "browser";
   scene: "underwater-prototype" | "world-projection" | "world-fold";
-  kind?: "vision";
   gpu?: boolean;
-  vramMb?: number;
-  maxWidth?: number;
-  maxHeight?: number;
-  maxFps?: number;
-  drawOnDemand?: boolean;
 };
 
 export function captureCapability(value: unknown): CaptureCapability | undefined {
@@ -32,13 +26,7 @@ export function captureCapability(value: unknown): CaptureCapability | undefined
     scene = "world-fold";
   }
   const out: CaptureCapability = { version: 1, engine, scene };
-  if (v.kind === "vision") out.kind = "vision";
   if (typeof v.gpu === "boolean") out.gpu = v.gpu;
-  if (typeof v.vramMb === "number" && Number.isFinite(v.vramMb) && v.vramMb >= 0 && v.vramMb <= 262_144) out.vramMb = Math.round(v.vramMb);
-  if (typeof v.maxWidth === "number" && Number.isFinite(v.maxWidth) && v.maxWidth >= MIN_VISION_DIM && v.maxWidth <= MAX_VISION_DIM) out.maxWidth = Math.round(v.maxWidth);
-  if (typeof v.maxHeight === "number" && Number.isFinite(v.maxHeight) && v.maxHeight >= MIN_VISION_DIM && v.maxHeight <= MAX_VISION_DIM) out.maxHeight = Math.round(v.maxHeight);
-  if (typeof v.maxFps === "number" && Number.isFinite(v.maxFps) && v.maxFps >= MIN_STREAM_FPS && v.maxFps <= MAX_STREAM_FPS_CEILING) out.maxFps = Math.round(v.maxFps * 100) / 100;
-  if (typeof v.drawOnDemand === "boolean") out.drawOnDemand = v.drawOnDemand;
   return out;
 }
 
@@ -371,7 +359,8 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   }
   const rawCandidatesIn = (world: World, engine: string) => [...world.clients]
     .filter(c => active(c, world) && c.trustedRenderer && (c.renderer || c.capture) && eligible(c, engine))
-    .sort((a, b) => Number(b.capture?.engine === "unreal") - Number(a.capture?.engine === "unreal"));
+    .sort((a, b) => Number(b.capture?.engine === "unreal") - Number(a.capture?.engine === "unreal")
+      || Number(b.capture?.gpu === true) - Number(a.capture?.gpu === true));
   const candidatesIn = (world: World, engine: string, target?: Client) => {
     const list = rawCandidatesIn(world, engine);
     return target ? list.filter((c) => pixelAxisOutprivileges(world, c, target) === null) : list;
@@ -540,10 +529,10 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
             const workMs = typeof reportedRenderMs === "number" && Number.isFinite(reportedRenderMs) && reportedRenderMs >= 0
               ? Math.max(1, Math.min(reportedRenderMs, elapsed))
               : Math.min(elapsed, 1000);
-            budget.recordWorkMs(workMs, "vision");
+            budget.recordWorkMs(workMs);
           } else if (r.status === 502 || r.status === 504) {
             // Record bounded fallback cost for timeouts/invalid-frame failures so failing loops still trip budget protection.
-            budget.recordWorkMs(Math.min(elapsed, 250), "vision");
+            budget.recordWorkMs(Math.min(elapsed, 250));
           }
           resolve(r);
         },
@@ -639,9 +628,17 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   function noteJoin(c: Client) { joinedAt.set(c, now()); }
   /** The sweep's grace after a start (config.ts SCREENSHOT_SWEEP_GRACE_SEC), injected the same way. */
   function setSweepGrace(ms: number) { sweepAfterMs = ms; }
+  /** Live host vision budget snapshot with `gpu` derived from connected trusted renderers (false when none or software-only). */
+  function budgetSnapshot() {
+    const renderers = [...allClients()].filter((c) =>
+      c.world && active(c, c.world) && c.trustedRenderer && (c.renderer || c.capture),
+    );
+    const gpu = renderers.length > 0 ? renderers.some((c) => c.capture?.gpu === true) : false;
+    return budget.snapshot({ gpu });
+  }
   return {
     request, receive, retire, configure, noteJoin, setClients, setAdmission, setFrameTimeout, setSweepGrace, prewarm, sweep,
-    startStream, stopStream,
+    startStream, stopStream, budgetSnapshot,
     budget,
     get pendingCount() { return pending.size; },
     /** The longest a request can wait: a roamer's journey, then its first frame. GET /screenshot sizes its own HTTP

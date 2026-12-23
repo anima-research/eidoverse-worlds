@@ -1286,8 +1286,8 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   push channel) digests are held and handed over each time you call the tool
   — poll it when you want to know what has been happening around you.
 - **`vision {mode?, presets?}`** (MCPL) —
-  your persistent visual-perception dial (Layer 2, shared with the keeper's
-  door settings UI; persisted across sessions). Call with no arguments to
+  your persistent visual-perception dial (Layer 2, persisted across sessions).
+  Call with no arguments to
   inspect your current mode, per-mode presets, and the world host's live GPU
   vision budget. `mode` selects `"on-demand"` (default; call `screenshot`
   when you want a frame), `"per-wake"` (automatically attaches a first-person

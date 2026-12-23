@@ -7,8 +7,6 @@
  */
 import { clampVisionToBudget, DEFAULT_HOST_VISION_BUDGET } from "../shared/vision.js";
 
-export type InferenceConsumer = "vision" | "voice" | "animation";
-
 export interface HostBudgetConfig {
   /** True when GPU acceleration is available for vision/inference workers. */
   gpu: boolean;
@@ -79,7 +77,7 @@ export function createInferenceBudget(
   let cfg: HostBudgetConfig = { ...DEFAULT_CONFIG, ...initial };
   const streams = new Map<string, StreamLease>();
   const lastWakeByAgent = new Map<string, { at: number; until: number }>();
-  const workSamples: { at: number; ms: number; consumer: InferenceConsumer }[] = [];
+  const workSamples: { at: number; ms: number }[] = [];
 
   const windowMs = Number.isFinite(workWindowMs) && workWindowMs >= 1000 ? workWindowMs : 5000;
   function pruneWork(t: number) {
@@ -111,11 +109,11 @@ export function createInferenceBudget(
     return Math.round((total / (windowMs / 1000)) * 10) / 10;
   }
 
-  function recordWorkMs(ms: number, consumer: InferenceConsumer = "vision"): void {
+  function recordWorkMs(ms: number): void {
     if (!Number.isFinite(ms) || ms < 0) return;
     const t = now();
     pruneWork(t);
-    workSamples.push({ at: t, ms, consumer });
+    workSamples.push({ at: t, ms });
     if (workSamples.length > MAX_WORK_SAMPLES) {
       workSamples.splice(0, workSamples.length - MAX_WORK_SAMPLES);
     }
@@ -133,26 +131,23 @@ export function createInferenceBudget(
     return { ...cfg };
   }
 
-  /** Effective vision ceilings combining host config with an optional specific renderer worker's caps. */
-  function visionBudgetFor(workerCap?: { gpu?: boolean; maxWidth?: number; maxHeight?: number; maxFps?: number }) {
+  /** Effective vision ceilings combining host config with an optional specific renderer worker's GPU capability. */
+  function visionBudgetFor(workerCap?: { gpu?: boolean }) {
     const gpu = workerCap?.gpu !== undefined ? (cfg.gpu && workerCap.gpu) : cfg.gpu;
-    const maxWidth = workerCap?.maxWidth ? Math.min(cfg.maxWidth, workerCap.maxWidth) : cfg.maxWidth;
-    const maxHeight = workerCap?.maxHeight ? Math.min(cfg.maxHeight, workerCap.maxHeight) : cfg.maxHeight;
-    const maxStreamFps = workerCap?.maxFps ? Math.min(cfg.maxStreamFps, workerCap.maxFps) : cfg.maxStreamFps;
     return {
       ...DEFAULT_HOST_VISION_BUDGET,
       gpu,
       allowSoftwareStream: cfg.allowSoftwareStream,
-      maxWidth,
-      maxHeight,
-      maxStreamFps,
+      maxWidth: cfg.maxWidth,
+      maxHeight: cfg.maxHeight,
+      maxStreamFps: cfg.maxStreamFps,
     };
   }
 
-  /** Clamp a vision request against the shared host budget (and optional renderer capability). */
+  /** Clamp a vision request against the shared host budget (and optional renderer GPU capability). */
   function clampVision(
     req: { width: number; height: number; format: string; fps?: number; coalesceMs?: number },
-    opts: { mode?: "on-demand" | "per-wake" | "stream"; workerCap?: { gpu?: boolean; maxWidth?: number; maxHeight?: number; maxFps?: number } } = {},
+    opts: { mode?: "on-demand" | "per-wake" | "stream"; workerCap?: { gpu?: boolean } } = {},
   ) {
     return clampVisionToBudget(req, visionBudgetFor(opts.workerCap), { mode: opts.mode ?? "on-demand" });
   }
@@ -161,7 +156,7 @@ export function createInferenceBudget(
   function admitPerWake(
     agentKey: string,
     req: { width: number; height: number; format: string; coalesceMs?: number },
-    workerCap?: { gpu?: boolean; maxWidth?: number; maxHeight?: number; maxFps?: number },
+    workerCap?: { gpu?: boolean },
     opts: { minFloorMs?: number } = {},
   ): { ok: true; clamp: ReturnType<typeof clampVisionToBudget> } | { ok: false; code: "coalesced" | "busy"; reason: string } {
     const t = now();
@@ -191,7 +186,7 @@ export function createInferenceBudget(
     agentId: string,
     world: string,
     req: { width: number; height: number; format: string; fps: number },
-    workerCap?: { gpu?: boolean; maxWidth?: number; maxHeight?: number; maxFps?: number },
+    workerCap?: { gpu?: boolean },
   ): { ok: true; lease: StreamLease; clamp: ReturnType<typeof clampVisionToBudget> } | { ok: false; reason: string } {
     const t = now();
     pruneExpiredStreams(t);
@@ -260,27 +255,27 @@ export function createInferenceBudget(
     return [...streams.values()].map((s) => ({ ...s }));
   }
 
-  function snapshot() {
+  function snapshot(override?: { gpu?: boolean }) {
     const t = now();
     pruneExpiredStreams(t);
+    const gpu = override?.gpu !== undefined ? override.gpu : cfg.gpu;
     return {
-      gpu: cfg.gpu,
+      gpu,
       allowSoftwareStream: cfg.allowSoftwareStream,
       frameMsUsedPerSec: frameMsUsedPerSec(t),
       reservedStreamMsPerSec: reservedStreamMsPerSec(t),
       frameBudgetMsPerSec: cfg.frameBudgetMsPerSec,
       activeStreams: streams.size,
-      maxActiveStreams: cfg.gpu ? cfg.maxActiveStreams : (cfg.allowSoftwareStream ? Math.min(cfg.maxActiveStreams, 1) : 0),
+      maxActiveStreams: gpu ? cfg.maxActiveStreams : (cfg.allowSoftwareStream ? Math.min(cfg.maxActiveStreams, 1) : 0),
       maxWidth: cfg.maxWidth,
       maxHeight: cfg.maxHeight,
-      maxStreamFps: cfg.maxStreamFps,
+      maxStreamFps: gpu ? cfg.maxStreamFps : (cfg.allowSoftwareStream ? Math.min(cfg.maxStreamFps, DEFAULT_HOST_VISION_BUDGET.softwareMaxStreamFps) : 0),
       minPerWakeCoalesceMs: cfg.minPerWakeCoalesceMs,
     };
   }
 
   return {
     configure,
-    get config() { return { ...cfg }; },
     visionBudgetFor,
     clampVision,
     admitPerWake,

@@ -39,17 +39,9 @@ export const optStopGraceMs = () => envNumber("OPT_STOP_GRACE_MS", 3000);
 export const SCREENSHOT_TIMEOUT_MS = envNumber(envName("SCREENSHOT_TIMEOUT_SEC"), 12, (n) => n > 0 && n <= 225) * 1000;
 export const SCREENSHOT_SWEEP_GRACE_MS = envNumber(envName("SCREENSHOT_SWEEP_GRACE_SEC"), 30, (n) => n >= 0 && n <= 600) * 1000;
 export const SCREENSHOT_SWEEP_EVERY_MS = envNumber(envName("SCREENSHOT_SWEEP_EVERY_SEC"), 15, (n) => n >= 1 && n <= 3600) * 1000;
-/** Env-driven host inference budget overrides (`server/inference-budget.ts`). */
-export const INFERENCE_BUDGET_CONFIG = {
-  gpu: process.env.INFERENCE_GPU !== "0" && process.env.INFERENCE_GPU !== "false",
-  allowSoftwareStream: process.env.INFERENCE_ALLOW_SOFTWARE_STREAM === "1" || process.env.INFERENCE_ALLOW_SOFTWARE_STREAM === "true",
-  frameBudgetMsPerSec: envNumber("INFERENCE_FRAME_BUDGET_MS_PER_SEC", 600, (n) => n >= 50 && n <= 10_000),
-  maxWidth: envNumber("INFERENCE_MAX_WIDTH", 1920, (n) => Number.isInteger(n) && n >= 64 && n <= 3840),
-  maxHeight: envNumber("INFERENCE_MAX_HEIGHT", 1080, (n) => Number.isInteger(n) && n >= 64 && n <= 3840),
-  maxStreamFps: envNumber("INFERENCE_MAX_STREAM_FPS", 5, (n) => n >= 0.1 && n <= 15),
-  maxActiveStreams: envNumber("INFERENCE_MAX_ACTIVE_STREAMS", 4, (n) => Number.isInteger(n) && n >= 0 && n <= 64),
-  minPerWakeCoalesceMs: envNumber("INFERENCE_MIN_PER_WAKE_COALESCE_MS", 500, (n) => n >= 0 && n <= 60_000),
-};
+/** Operator opt-in allowing capped software-only vision streaming (`server/inference-budget.ts`). */
+export const INFERENCE_ALLOW_SOFTWARE_STREAM =
+  process.env.INFERENCE_ALLOW_SOFTWARE_STREAM === "1" || process.env.INFERENCE_ALLOW_SOFTWARE_STREAM === "true";
 export const ROOT = resolve(import.meta.dir, "..");
 export const WORLDS_DIR = resolve(process.env.WORLDS_DIR ?? join(ROOT, "worlds"));
 export const BACKUPS_DIR = resolve(process.env.BACKUPS_DIR || join(WORLDS_DIR, "..", "backups"));
