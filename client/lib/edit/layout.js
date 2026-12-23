@@ -4,7 +4,7 @@ import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
 import * as Win from '../ui/windows.js';
 const { getFrame, allFrames } = Win;
-import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
+import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, editSurface, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
 import { armSocketPlacement } from './socketedit.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { LIGHT_DEFAULTS } from '../../../shared/components.js';
@@ -86,7 +86,7 @@ function build() {
     b.dataset.tool = t.id; b.disabled = !!t.disabled;
     b.title = withKeys(withKeys(t.title, { select: 'selectExtend', move: 'gizmo', rotate: 'gizmo', scale: 'gizmo', pivot: 'gizmo' }[t.id]), 'toolKeys');
     b.title = withKeys(b.title, { select: 'editCamera', move: 'resetTransform', rotate: 'resetTransform', scale: 'resetTransform', pivot: 'resetTransform' }[t.id]);
-    b.onclick = () => { setTool(t.id); if (workspaceMode() === 'see' && t.id !== 'select' && selection().length && !canEditSel()) Edits.warnNoBuildRights(); };
+    b.onclick = () => setTool(t.id);
     if (SPACES[t.id]?.length > 1) b.oncontextmenu = (e) => {
       e.preventDefault(); closeMenus();
       const pop = el('div', 'edit-menu-pop edit-space-pop');
@@ -117,66 +117,72 @@ function build() {
   bus.on('tool', paintTools);
 
   const menus = el('div', 'edit-menus');
-  const canEditSel = () => { const sel = selection(); return sel.length > 0 && sel.every((id) => hasLevel(Edits.clientLevelFor(id), 'edit')); };
-  menus.append(
-    menu('Edit', () => {
-      const mayBuild = Edits.hasBuildRights(), sel = selection();
-      const hasSel = sel.length > 0;
-      const editSel = canEditSel();
-      const refuseBuild = () => Edits.warnNoBuildRights();
-      const noEdit = !editSel && (hasSel || !mayBuild);
-      const needSelHint = () => flashHint('select something first', 3000, 'attn');
-      const tryOrRefuse = (p) => { void p.then((r) => { if (r?.noop) refuseBuild(); }); };
+  const mayWrite = () => workspaceMode() === 'edit' && Edits.hasBuildRights();
+  const canEditSel = () => { if (!mayWrite()) return false; const sel = selection(); return sel.length > 0 && sel.every((id) => hasLevel(Edits.clientLevelFor(id), 'edit')); };
+  const editMenu = menu('Edit', () => {
+    const inSee = workspaceMode() === 'see';
+    const leaveItem = { label: inSee ? 'leave inspector\tB' : 'leave builder mode\tB', run: () => (inSee ? setReadOnlyMode(false) : setBuildMode(false)) };
+    // Hide write controls in the inspector (for everyone) and whenever the viewer lacks effective build rights.
+    if (!mayWrite()) {
       return [
-        { label: 'undo\tCtrl+Z', run: mayBuild ? undo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : Edits.NO_BUILD_RIGHTS, limited: !mayBuild },
-        { label: 'redo\tCtrl+Shift+Z', run: mayBuild ? redo : refuseBuild, title: mayBuild ? KEYHINTS.undo.before : Edits.NO_BUILD_RIGHTS, limited: !mayBuild },
         { label: 'deselect\tEsc', run: deselectAll },
-        { label: 'delete\tDel',
-          run: editSel ? removeKeyTargets : noEdit ? () => (hasSel ? tryOrRefuse(Edits.del(sel)) : refuseBuild()) : needSelHint,
-          title: editSel ? undefined : noEdit ? Edits.NO_BUILD_RIGHTS : 'select something first', limited: !editSel },
-        { label: 'make reset button (first selected resets the rest)', run: () => {
-            if (noEdit) { if (sel.length >= 2) tryOrRefuse(Edits.makeResetButton(sel[0], sel.slice(1))); else refuseBuild(); return; }
-            if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn');
-            void Edits.makeResetButton(sel[0], sel.slice(1));
-          },
-          title: noEdit ? Edits.NO_BUILD_RIGHTS : 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands right now.', limited: noEdit },
-        { label: 'set home here', run: () => {
-            if (noEdit) { if (hasSel) tryOrRefuse(Edits.setHomeHere(sel)); else refuseBuild(); return; }
-            if (!hasSel) return needSelHint();
-            void Edits.setHomeHere(sel);
-          },
-          title: noEdit ? Edits.NO_BUILD_RIGHTS : 'Where a reset button sends the selected things back to: where they stand now.', limited: noEdit },
-        { label: 'leave builder mode\tB', run: () => (workspaceMode() === 'see' ? setReadOnlyMode(false) : setBuildMode(false)) },
+        leaveItem,
       ];
-    }),
-    menu('Create', () => {
-      const dis = !Edits.hasBuildRights();
-      const gate = (it) => (dis ? { ...it, limited: true, title: Edits.NO_BUILD_RIGHTS, run: () => Edits.warnNoBuildRights() } : it);
+    }
+    const sel = selection();
+    const hasSel = sel.length > 0;
+    const editSel = canEditSel();
+    const noEdit = hasSel && !editSel;
+    const needSelHint = () => flashHint('select something first', 3000, 'attn');
+    return [
+      { label: 'undo\tCtrl+Z', run: undo, title: KEYHINTS.undo.before },
+      { label: 'redo\tCtrl+Shift+Z', run: redo, title: KEYHINTS.undo.before },
+      { label: 'deselect\tEsc', run: deselectAll },
+      { label: 'delete\tDel',
+        run: editSel ? removeKeyTargets : noEdit ? Edits.warnNoBuildRights : needSelHint,
+        title: editSel ? undefined : noEdit ? Edits.NO_BUILD_RIGHTS : 'select something first', limited: !editSel },
+      { label: 'make reset button (first selected resets the rest)', run: () => {
+          if (noEdit) { Edits.warnNoBuildRights(); return; }
+          if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn');
+          void Edits.makeResetButton(sel[0], sel.slice(1));
+        },
+        title: noEdit ? Edits.NO_BUILD_RIGHTS : 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands now.', limited: noEdit },
+      { label: 'set home here', run: () => {
+          if (noEdit) { Edits.warnNoBuildRights(); return; }
+          if (!hasSel) return needSelHint();
+          void Edits.setHomeHere(sel);
+        },
+        title: noEdit ? Edits.NO_BUILD_RIGHTS : 'Where a reset button sends the selected things back to: where they stand now.', limited: noEdit },
+      leaveItem,
+    ];
+  });
+  editMenu.dataset.menu = 'edit';
+  const createMenu = menu('Create', () => {
       const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
       const shapes = (COMPONENTS.mesh?.enums?.shape ?? ['box', 'sphere', 'cylinder', 'plane', 'capsule']).map((k) => {
         const size = MESH_DEFAULT[k] ?? [1, 1, 1];
-        return gate({
+        return {
           label: cap(k),
           run: () => createAtLook({ mesh: { shape: k, size }, label: k }, { what: `create ${k}` }),
           title: `Create a ${k} primitive where the camera is looking`,
-        });
+        };
       });
       const lightDefaultsFor = (kind) => (
         kind === 'spot' ? { ...LIGHT_DEFAULTS, kind: 'spot', angle: Math.PI / 4, inner: 0.2 }
           : kind === 'directional' ? { kind: 'directional', color: 0xfff5e4 }
             : { ...LIGHT_DEFAULTS, kind: 'point' }
       );
-      const lights = (COMPONENTS.light?.enums?.kind ?? ['point', 'spot', 'directional']).map((kind) => gate({
+      const lights = (COMPONENTS.light?.enums?.kind ?? ['point', 'spot', 'directional']).map((kind) => ({
         label: kind === 'directional' ? 'Directional (sun)' : cap(kind),
         run: () => createAtLook({ light: lightDefaultsFor(kind), label: `${kind} light` }, { what: `create ${kind} light`, yOffset: 1.5 }),
         title: COMPONENTS.light?.docs?.kind ?? `Create a ${kind} light`,
       }));
-      lights.push(gate({
+      lights.push({
         label: 'GI volume',
         run: () => createAtLook({ zone: { shape: 'box', size: [...GI_PLACE.size] }, 'gi-volume': {}, label: GI_PLACE.label }, { what: 'create GI volume', yOffset: GI_PLACE.size[1] / 2 }),
         title: 'A box of baked bounce light for a room (Godot\'s VoxelGI, Unity\'s Adaptive Probe Volume): its lamps\' light off the walls, floor and furniture. It stands where the camera is looking; resize it with the scale tool. What moves is left out of the bake',
-      }));
-      const effects = ESSENTIAL_NAMES.map((name) => gate({
+      });
+      const effects = ESSENTIAL_NAMES.map((name) => ({
         label: cap(name),
         run: () => createAtLook({ particles: { effect: name, playing: true }, label: name }, { what: `create ${name} effect`, yOffset: 0.5 }),
         title: `Create a ${ESSENTIALS[name]?.reads ?? name} particle emitter`,
@@ -185,46 +191,44 @@ function build() {
       const hasSel = sel.length > 0;
       const bps = Edits.blueprints();
       const bpItems = bps.length
-        ? bps.map((b) => gate({
+        ? bps.map((b) => ({
             label: b.name || b.hash.slice(0, 14),
             run: () => placeBlueprintAtLook(b.hash, b.name || 'blueprint'),
             title: `${b.parts ?? '?'} part${b.parts === 1 ? '' : 's'} — place a copy where the camera is looking`,
           }))
         : [{ label: 'None yet', disabled: true, title: 'Select something and click Save as blueprint to publish one here' }];
-      const envs = [['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass']].map(([k, lab]) => gate({
+      const envs = [['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass']].map(([k, lab]) => ({
         label: lab,
         run: () => { L = useTab(L, 'build'); save(); apply(); openWorldCard(k); },
         title: `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
       }));
       return [
-        gate({ label: 'Empty', run: () => createAtLook({ label: 'empty' }, { what: 'create empty' }), title: 'Create a bare entity for grouping or parenting' }),
+        { label: 'Empty', run: () => createAtLook({ label: 'empty' }, { what: 'create empty' }), title: 'Create a bare entity for grouping or parenting' },
         { label: 'Shape', children: shapes, title: 'Parametric mesh primitives' },
         { label: 'Light', children: lights, title: 'Scene lights' },
-        gate({ label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' }),
-        gate({ label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' }),
+        { label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' },
+        { label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' },
         { label: 'Effect', children: effects, title: 'Built-in particle presets' },
         hasSel
-          ? gate({ label: 'Seat / socket', run: () => armSocketPlacement(sel[0]), title: `Click a spot on ${sel[0]} to place a station socket` })
+          ? { label: 'Seat / socket', run: () => armSocketPlacement(sel[0]), title: `Click a spot on ${sel[0]} to place a station socket` }
           : { label: 'Seat / socket', disabled: true, title: 'Select a thing first to place a station socket on it' },
-        gate({ label: 'Model…', run: () => { L = useTab(L, 'build'); save(); apply(); setTimeout(() => document.querySelector('[data-frame="build"] input[type="text"], [data-frame="build"] input')?.focus(), 50); },
-          title: 'Open the Build library search to pick a 3D model' }),
+        { label: 'Model…', run: () => { L = useTab(L, 'build'); save(); apply(); setTimeout(() => document.querySelector('[data-frame="build"] input[type="text"], [data-frame="build"] input')?.focus(), 50); },
+          title: 'Open the Build library search to pick a 3D model' },
         { label: 'Blueprint', children: bpItems, title: 'Published blueprints in this world' },
         { label: 'Environment', children: envs, title: 'World sky, weather, terrain, and grass' },
       ];
-    }),
-    menu('Layout', () => {
-      const mayBuild = Edits.hasBuildRights();
-      return [
-        { label: 'reset workspace layout', run: () => { L = { ...DEF }; save(); apply(); } },
-        { label: `${getFrame('chat')?.visible ? 'hide' : 'show'} chat`, run: () => { getFrame('chat')?.toggle(); apply(); } },
-        { label: `${getFrame('console')?.visible ? 'hide' : 'show'} console (scripts)`, run: mayBuild ? () => getFrame('console')?.toggle() : () => Edits.warnNoBuildRights(), limited: !mayBuild, title: mayBuild ? undefined : Edits.NO_BUILD_RIGHTS },
-      ];
-    }),
-    menu('HUD Panels', () => allFrames().filter((f) => !f.docked && !f.el.classList.contains('edit')).map((f) => ({
+    });
+  createMenu.dataset.menu = 'create';
+  const layoutMenu = menu('Layout', () => [
+      { label: 'reset workspace layout', run: () => { L = { ...DEF }; save(); apply(); } },
+      { label: `${getFrame('chat')?.visible ? 'hide' : 'show'} chat`, run: () => { getFrame('chat')?.toggle(); apply(); } },
+      ...(mayWrite() ? [{ label: `${getFrame('console')?.visible ? 'hide' : 'show'} console (scripts)`, run: () => getFrame('console')?.toggle() }] : []),
+    ]);
+  const hudPanelsMenu = menu('HUD Panels', () => allFrames().filter((f) => !f.docked && !f.el.classList.contains('edit')).map((f) => ({
       label: `${f.visible ? '● ' : '○ '}${panelName(f.id)}`, run: () => { f.toggle(); if (f.visible) f.el.style.zIndex = '30'; },
-    }))),
-  );
-  const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = 'Ctrl+Z'; undoBtn.onclick = () => (Edits.hasBuildRights() ? undo() : Edits.warnNoBuildRights());
+    })));
+  menus.append(editMenu, createMenu, layoutMenu, hudPanelsMenu);
+  const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = 'Ctrl+Z'; undoBtn.onclick = () => undo();
   const view = el('div', 'edit-viewbtns');
   const tick = (on) => (on ? '✓ ' : '   ');   // a plain check mark: ☑ draws as a colour emoji on some systems
   const vmenu = menu('Viewport', () => [
@@ -257,11 +261,19 @@ function build() {
   view.append(full);
   const mode = el('span', 'build-mode-label');
   const roLeave = el('button', 'edit-btn edit-ro-leave', 'leave (B)');
-  roLeave.title = 'leave builder mode (B or Esc)';
+  roLeave.title = 'leave inspector (B or Esc)';
   roLeave.onclick = () => setReadOnlyMode(false);
   roLeave.hidden = true;
+  const roTabs = el('span', 'edit-ro-tabs');
+  for (const [k, label] of [['hierarchy', 'Objects'], ['inspector', 'Details']]) {
+    const b = el('button', 'edit-btn edit-ro-tab', label);
+    b.dataset.roTab = k;
+    b.onclick = () => { narrowTab = k; apply(); };
+    roTabs.append(b);
+  }
+  roTabs.hidden = true;
   const seat = el('span', 'edit-seat');
-  top.append(seat, menus, undoBtn, roLeave, view, mode);
+  top.append(seat, menus, undoBtn, roTabs, roLeave, view, mode);
   bus.on('tool', () => { mode.textContent = getTool(); });
   mode.textContent = getTool();
 
@@ -270,7 +282,7 @@ function build() {
   dragSplit(split, (_dx, dy) => { L.leftSplit = clamp(L.leftSplit + dy / left.clientHeight, 0.15, 0.85); });
   addEventListener('resize', () => { if (on) apply(); });
 
-  els = { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, vbar, menus, undoBtn, view, mode, roLeave };
+  els = { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, vbar, menus, undoBtn, view, mode, roLeave, roTabs };
   paintTools();
   return els;
 }
@@ -453,10 +465,15 @@ function unfitDock() {
   for (const b of document.querySelectorAll('#dock .edit-overflow')) b.classList.remove('edit-overflow');
 }
 
+let narrowTab = 'hierarchy';
+let hidChatForNarrow = false;
+let wasNarrow = false;
+const isNarrowSee = () => workspaceMode() === 'see' && (innerWidth < 720 || !editSurface());
 function apply() {
   if (!els || !on) return;
   const readOnly = workspaceMode() === 'see';
-  const { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip } = els;
+  const narrow = isNarrowSee();
+  const { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, menus, undoBtn, roTabs, roLeave } = els;
   const rtab = readOnly ? 'inspector' : (RTABS.some(([id]) => id === L.rightTab) && getFrame(L.rightTab) ? L.rightTab : 'inspector');
   right.dataset.tab = rtab;
   for (const b of rtabs.children) b.classList.toggle('on', b.dataset.tab === rtab);
@@ -464,6 +481,48 @@ function apply() {
   const TOP = 40, RAIL = 42;
   top.style.cssText = `left:0; right:0; top:0; height:${TOP}px`;
   const dockBottom = fitDock(TOP);
+  roLeave.textContent = narrow && !editSurface() ? 'leave' : 'leave (B)';
+  const chat = getFrame('chat');
+  if (narrow) {
+    tools.hidden = true; lsplit.hidden = true; rsplit.hidden = true;
+    menus.hidden = true; undoBtn.hidden = true; roTabs.hidden = false;
+    tabs.hidden = true; rtabs.hidden = true;
+    for (const b of roTabs.children) b.classList.toggle('on', b.dataset.roTab === narrowTab);
+    const sheetH = Math.min(Math.round(innerHeight * 0.44), 340);
+    const showList = narrowTab === 'hierarchy';
+    left.hidden = !showList;
+    right.hidden = showList;
+    const sheetCss = `left:0; right:0; top:auto; bottom:0; width:auto; height:${sheetH}px; border-left:none; border-right:none; border-top:1px solid var(--e-line)`;
+    left.style.cssText = sheetCss;
+    right.style.cssText = sheetCss;
+    document.body.style.setProperty('--edit-left-edge', '0px');
+    document.body.style.setProperty('--edit-right-w', '0px');
+    // Keep chat floating in narrow mode (hierarchy fills the sheet and Details hides `left`), so reopening it via
+    // ••• → Chat puts it on screen above the sheet on both tabs.
+    if (chat?.docked === left) { chat.el.style.flex = ''; chat.undock(); }
+    // Auto-hide chat only on entering narrow mode so a phone user who explicitly reopens chat can keep it open.
+    if (!wasNarrow) {
+      wasNarrow = true;
+      if (chat?.visible) { hidChatForNarrow = true; chat.hide(); }
+    }
+    left.dataset.tab = 'hierarchy';
+    for (const b of tabs.children) b.classList.toggle('on', b.dataset.tab === 'hierarchy');
+    const hh = left.clientHeight;
+    for (const [id] of TABS) { const f = getFrame(id); if (f) f.el.style.flex = id === 'hierarchy' ? `0 0 ${Math.max(0, hh)}px` : ''; }
+    split.hidden = true;
+    fitSeat();
+    placeStatusChips();
+    return;
+  }
+  wasNarrow = false;
+  tools.hidden = false; lsplit.hidden = false; rsplit.hidden = false;
+  left.hidden = false; right.hidden = false;
+  const hideWrites = readOnly || !Edits.hasBuildRights();
+  menus.hidden = false; undoBtn.hidden = hideWrites; roTabs.hidden = true;
+  const createBtn = menus.querySelector('[data-menu="create"]');
+  if (createBtn) createBtn.hidden = hideWrites;
+  for (const b of tools.children) b.hidden = hideWrites && b.dataset.tool !== 'select';
+  tabs.hidden = false; rtabs.hidden = false;
   tools.style.cssText = `left:0; top:${TOP}px; bottom:0; width:${RAIL}px; padding-top:${Math.max(46, Math.round(dockBottom - TOP + 8))}px`;
   strip.style.cssText = `left:${RAIL + Math.round(L.leftW)}px; right:${Math.round(L.rightW)}px; top:${TOP}px`;
   els.vbar.style.cssText = `left:${RAIL + Math.round(L.leftW) + 8}px; top:${TOP + 8 + (els.strip.hidden ? 0 : 30)}px`;
@@ -474,7 +533,8 @@ function apply() {
   rsplit.style.cssText = `right:${rightW - 3}px; top:${TOP}px; bottom:0`;
   document.body.style.setProperty('--edit-left-edge', `${RAIL + leftW}px`);
   document.body.style.setProperty('--edit-right-w', `${rightW}px`);
-  const chat = getFrame('chat');
+  if (chat && chat.docked !== left) chat.dock(left);
+  if (hidChatForNarrow) { hidChatForNarrow = false; if (chat && !chat.visible) chat.show(); }
   const chatOn = !!chat?.visible;
   const tab = readOnly ? 'hierarchy' : (TABS.some(([id]) => id === L.leftTab) && getFrame(L.leftTab) ? L.leftTab : 'build');
   left.dataset.tab = tab;
@@ -499,23 +559,17 @@ let enteredMode = null;
 function enter(mode = 'edit') {
   if (on) exit();
   const readOnly = mode === 'see';
-  const { top, tools, left, right, lsplit, rsplit, tabs, rtabs, menus, undoBtn, view, mode: modeEl, roLeave, strip } = build();
+  const { top, left, right, tabs, rtabs, view, mode: modeEl, roLeave, strip } = build();
   on = true;
   dockOpen = false;
   enteredMode = mode;
-  for (const e of [top, tools, left, right, lsplit, rsplit]) e.hidden = false;
-  // Tool buttons and undo stay visible for basic users (same per-thing rule as menus, ready for own-avatar editing).
-  for (const b of tools.children) b.hidden = false;
-  // Keep viewport/free-cam/wireframe chrome hidden in basic mode (no wireframe/free-cam advantage);
+  top.hidden = false;
+  // Keep viewport/free-cam/wireframe chrome hidden in inspector mode (no wireframe/free-cam advantage);
   // modeEl is the right-aligned active-tool-name readout (getTool()), hidden here so it doesn't crowd leave (B).
   els.vbar.hidden = readOnly;
   strip.hidden = true;
-  menus.hidden = false;
-  undoBtn.hidden = false;
   view.hidden = readOnly;
   modeEl.hidden = readOnly;
-  tabs.hidden = false;
-  rtabs.hidden = false;
   for (const b of tabs.children) b.hidden = readOnly && b.dataset.tab !== 'hierarchy';
   for (const b of rtabs.children) b.hidden = readOnly && b.dataset.tab !== 'inspector';
   roLeave.hidden = !readOnly;
@@ -524,6 +578,7 @@ function enter(mode = 'edit') {
   const bd = getFrame('build'), h = getFrame('hierarchy'), i = getFrame('inspector'), c = getFrame('chat');
   const hs = getFrame('history'), at = getFrame('attributes');
   if (readOnly) {
+    narrowTab = selection().length ? 'inspector' : 'hierarchy';
     h?.dock(left);
     left.prepend(tabs, ...[h?.el].filter(Boolean));
     i?.dock(right);
@@ -534,7 +589,7 @@ function enter(mode = 'edit') {
     i?.dock(right); at?.dock(right); hs?.dock(right);
     right.prepend(rtabs, ...[i?.el, at?.el, hs?.el].filter(Boolean));
   }
-  if (c) { prevChat = c.visible; c.dock(left); if (!c.visible) c.show(); }
+  if (c) { prevChat = c.visible; if (!isNarrowSee()) { c.dock(left); if (!c.visible) c.show(); } }
   playPanels = loosePanels().filter((f) => f.visible).map((f) => f.id);
   for (const f of loosePanels()) if (f.visible) f.hide();
   if (!readOnly) for (const id of readPanels()) getFrame(id)?.show();
@@ -550,6 +605,8 @@ function exit() {
   const wasReadOnly = enteredMode === 'see';
   on = false;
   enteredMode = null;
+  hidChatForNarrow = false;
+  wasNarrow = false;
   clearInterval(seatTimer); seatTimer = 0;
   const { top, tools, left, right, lsplit, rsplit, strip } = els;
   for (const e of [top, tools, left, right, lsplit, rsplit, strip]) e.hidden = true;
@@ -574,6 +631,7 @@ function exit() {
 
 export function initEditLayout() {
   bus.on('build-mode', (_on, m) => { const mode = m !== undefined ? m : workspaceMode(); if (mode) enter(mode); else exit(); });
+  bus.on('selection', () => { if (on && isNarrowSee() && selection().length) { narrowTab = 'inspector'; apply(); } });
   return { apply, isOn: () => on, mode: () => workspaceMode() };
 }
 

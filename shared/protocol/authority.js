@@ -228,7 +228,7 @@ function placeholders(w, verb, args) {
 
 /** Refusals that don't cost the asker rate (authority.js noteRefusal): about who they are, or the rate itself. */
 const UNCOUNTED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "busy", "banned", "muted"]);   // busy: the host's load or the world's moment, never the sender's doing (ruling 1)
-const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "inbox", "wait", "leave"]);
+const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "inbox", "wait", "leave", "vacate"]);
 const REFUSAL_RING = 200, RING_VALUE_BYTES = 2048;
 /** The authority's in-memory ring of refused requests WITH their values (what someone typed): diagnosis, never history.
  *  Not persisted (a reopened world starts empty) and never written to the log. Newest last. */

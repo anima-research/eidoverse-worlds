@@ -349,6 +349,19 @@ const EMBODIED_VERBS = {
     delete w.presence.bodies[actor]; forgetReaches(w.presence, actor); clearOccupant(w, actor); w.savePresence();
     return { ok: true, left: true, dropped: out.map(({ id, r }) => ({ id, ok: r.ok, ...(r.refused ? { refused: r.refused.reason } : {}) })) };
   },
+  vacate(w, actor, a = {}) {
+    if (a.socket !== undefined && (typeof a.socket !== "string" || !a.socket)) refuse("shape", "vacate's socket is the socket id you are leaving", "vacate {socket: '<socket id>'}");
+    let st = w.state();
+    const cur = w.presence.occupants?.[actor] ?? null;
+    if (!cur) return { ok: true, vacated: false };
+    if (a.socket !== undefined && cur.to !== a.socket) return { ok: true, vacated: false };
+    endDrivesBy(w, st, actor);
+    st = w.state();
+    const sat = occupantOf(w, st, actor);
+    const at = sat ? vacateAt(w, st, actor, sat.to) : null;
+    clearOccupant(w, actor);
+    return { ok: true, vacated: true, socket: cur.to, ...(at ? { at } : {}) };
+  },
   wait(w) {
     const sf = w.sim(); const now = w.now();
     // a reader without inspect hears of what they perceive only, before the cap: another's rests can't push theirs out

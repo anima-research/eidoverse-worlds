@@ -542,4 +542,54 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const takers = TOOLS.filter(takes).map((t) => t.name), mute = TOOLS.filter((t) => takes(t) && !t.description.includes(THING_NAMES)).map((t) => t.name);
   ok(takers.length >= 11 && !mute.length, "every tool that takes a thing says how a thing is named (THING_NAMES)", { takers, mute }); }
 
+// AGENTS.md allowlisting section: every tool named in the safe/gated lists, Claude Code examples, and smoke check exists in TOOLS
+{ const { TOOLS } = await import("../../mcpl/tools.ts");
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const agentsMd = readFileSync(join(import.meta.dir, "../../AGENTS.md"), "utf8");
+  const sec = agentsMd.match(/### Allowlisting Eidoverse tools in your harness[\s\S]*?(?=\nEnrollment binds|\n## )/)?.[0] ?? "";
+  const valid = new Set(TOOLS.map((t: any) => t.name));
+  const safeBullet = sec.match(/- \*\*Safe to auto-allow[\s\S]*?\n- \*\*Prompt/)?.[0] ?? "";
+  const gatedBullet = sec.match(/- \*\*Prompt or allow per trust level[\s\S]*?(?=\n\nWhere to allowlist)/)?.[0]?.replace(/\(can mutate[\s\S]*?\)/, "") ?? "";
+  const smoke = sec.match(/\*\*First-night smoke check:\*\*[^\n]*(?:\n[^\n]*)*/)?.[0] ?? "";
+  const listed = [
+    ...[...safeBullet.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]),
+    ...[...gatedBullet.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]),
+    ...[...sec.matchAll(/"mcp__eidoverse__([a-z_]+)"/g)].map((m) => m[1]),
+    ...[...smoke.matchAll(/`([a-z_]+)(?:\s*\{[^}]*\})?`/g)].map((m) => m[1]),
+  ];
+  const unknown = [...new Set(listed.filter((n) => !valid.has(n)))];
+  ok(sec.length > 0 && listed.length >= 30 && unknown.length === 0,
+    "AGENTS.md allowlist section names only real mcpl/tools.ts tools", { listedCount: listed.length, unknown }); }
+
+// PR #578: act {verb: "vacate"} routes through HANDLERS.vacate so the agent's body stands up, server occupancy clears,
+// and held seats still enforce mayVacate until escape: true (never bypassing the tool to leave the body seated).
+{ const seatAgent = (leaveBy?: string) => {
+    const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+    ag.joined = true; ag.ws = { readyState: 1, send() {} };
+    const sent: [string, any][] = [];
+    ag.request = async (verb: string, args: any) => { sent.push([verb, args]); return { ok: true, vacated: true, socket: args?.socket }; };
+    ag.entities.set("chair", { id: "chair", model: "", pos: [0, 0, 0], yaw: 0, actor: "test" });
+    ag.entities.set("seat", { id: "seat", model: "", pos: [0, 0.5, 0], yaw: 0, actor: "test",
+      socket: { name: "seat" }, station: { action: "sit", anim: "sitchair", ...(leaveBy ? { leaveBy } : {}) } });
+    ag.mounts.set("seat", { to: "chair", offset: [0, 0.5, 0], yaw: 0 });
+    ag.setOccupant({ to: "seat" });
+    return { ag, sent };
+  };
+  const a1 = seatAgent();
+  const seatedClip = a1.ag.bodyClip(), seatedMode = a1.ag.bodyModeNow();
+  const r1 = await handleTool(ctxOf(a1.ag), "act", { verb: "vacate" });
+  const a2 = seatAgent("script");
+  const r2 = await handleTool(ctxOf(a2.ag), "act", { verb: "vacate" });
+  const heldOcc = a2.ag.myOccupancy?.to, heldClip = a2.ag.bodyClip(), heldSent = a2.sent.length;
+  const r3 = await handleTool(ctxOf(a2.ag), "act", { verb: "vacate", args: { escape: true } });
+  ok(seatedClip === "sitchair" && seatedMode === "sit"
+    && !r1?.isError && a1.ag.myOccupancy === null && !a1.ag.mounts.has("me") && a1.ag.bodyClip() === "idle" && a1.ag.bodyModeNow() === "stand"
+    && a1.sent.length === 1 && a1.sent[0][0] === "vacate" && a1.sent[0][1]?.socket === "seat"
+    && r2?.isError === true && heldOcc === "seat" && heldClip === "sitchair" && heldSent === 0
+    && !r3?.isError && a2.ag.myOccupancy === null && a2.ag.bodyClip() === "idle" && a2.ag.bodyModeNow() === "stand"
+    && a2.sent.length === 1 && a2.sent[0][0] === "vacate" && a2.sent[0][1]?.socket === "seat",
+    "act {verb: \"vacate\"} stands the agent up, sends vacate {socket}, and enforces mayVacate until escape: true",
+    { seatedClip, seatedMode, r1: textOf(r1), occ1: a1.ag.myOccupancy, clip1: a1.ag.bodyClip(), mode1: a1.ag.bodyModeNow(), sent1: a1.sent, r2: textOf(r2), heldOcc, heldClip, heldSent, r3: textOf(r3), occ2: a2.ag.myOccupancy, sent2: a2.sent }); }
+
 console.log(`tool-replies-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);

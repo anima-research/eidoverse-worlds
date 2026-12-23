@@ -130,7 +130,8 @@ export const setCutaway = () => {};
 // ---- net.js / ui.js (edit/writes.js): no replica, no request answered, hints as text
 export const replica = { st: null };
 export const replicaActive = () => false;
-export const sendRequest = async () => ({ ok: false, refused: { code: 'not-joined', reason: 'not in a world' } });
+export const requestsSent = [];
+export const sendRequest = async (verb, args) => { requestsSent.push({ verb, args }); return { ok: false, refused: { code: 'not-joined', reason: 'not in a world' } }; };
 export const toast = (t) => { hints.push(String(t)); };
 // ui.js's one status bar (claimStatus/releaseStatus): build.js claims the selection line, edit/writes.js
 // claims 'warn' for a refusal. A text claim is a hint the suite reads, as flashHint's are; a node claim (the selection) is not.

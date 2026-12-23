@@ -80,6 +80,22 @@ export function selfRunner(suiteFile: string, extraArgs: string[] = []): (tree: 
   };
 }
 
+/** Lines to print when a mutant or CONTROL row disagrees: every FAIL/✗ line (plus up to 3 indented detail lines under each)
+ *  so an early red in a long suite is never lost above the last-12 tail; falls back to the last 12 lines when no FAIL line
+ *  was printed (e.g. a crash/throw before any check). */
+export function failureLines(out: string, per = 3): string[] {
+  const lines = out.trimEnd().split("\n");
+  const picked: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*FAIL\b|✗/.test(lines[i])) continue;
+    picked.push(lines[i]);
+    for (let k = 1; k <= per && i + k < lines.length && /^\s{2,}\S/.test(lines[i + k]) && !/^\s*(FAIL\b|ok\b)|✗|✓/.test(lines[i + k]); k++) {
+      picked.push(lines[i + k].slice(0, 1200));
+    }
+  }
+  return picked.length ? picked : lines.slice(-12);
+}
+
 /** Runs every row (or those --only names: a row naming one of them, or CONTROL for the no-op), prints one line per row and
  *  the `[tag --mutants] N mutations run, M wrong` summary, and exits 1 when any row is wrong. */
 export async function runMutants(tag: string, table: Mutant[], o: {
@@ -106,8 +122,8 @@ export async function runMutants(tag: string, table: Mutant[], o: {
       let good = cases.length ? r.code !== 0 && cases.every((c) => red.includes(c)) : r.code === 0 && !red.length;
       const more = o.also?.(m, d) ?? null; if (more && !more.good) good = false;
       if (!good) bad++;
-      console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${[...new Set(red)].join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}${more ? ` · ${more.note}` : ""}`);
-      if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
+      console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${[...new Set(red)].join(",") || "(none)"} (want ${cases.join(",")})` : `exit ${r.code} (want 0)${red.length ? `, red: ${[...new Set(red)].join(",")}` : ""}`}${more ? ` · ${more.note}` : ""}`);
+      if (!good) console.log(failureLines(r.out).join("\n"));
     } finally {
       fs.rmSync(d, { recursive: true, force: true });
     }

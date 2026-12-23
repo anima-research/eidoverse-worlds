@@ -7,7 +7,23 @@ import { rawMicStream, setMicLive, dropDevice, gateFor, gateIsUnavailable, ungat
   setLaneEnabled, setLaneCarrier } from './micstate.js';
 
 let pc = null, cred = null, micStream = null, wantMic = false;
+let iceStallTimer = null;
 let _myAn = null, _myBuf = null, _myStream = null;
+const clearStall = () => { if (iceStallTimer) { clearTimeout(iceStallTimer); iceStallTimer = null; } };
+function releaseMic() {
+  if (!micStream) return;
+  for (const t of micStream.getTracks()) { try { t.stop(); } catch { } }
+  micStream = null;
+  dropDevice();
+}
+function closePc() {
+  clearStall();
+  if (pc) {
+    try { pc.onicecandidate = pc.ontrack = pc.oniceconnectionstatechange = pc.onconnectionstatechange = null; pc.close(); }
+    catch { }
+  }
+  pc = null;
+}
 const routeQueue = [];
 bus.on('sfu-route', (m) => routeQueue.push(m.speaker));
 const speakers = new Map();
@@ -42,15 +58,8 @@ function attach(id, track) {
 
 export async function sfuConnect(credential, send) {
   cred = credential;
-  if (micStream) {
-    for (const t of micStream.getTracks()) { try { t.stop(); } catch { } }
-    micStream = null;
-    dropDevice();
-  }
-  if (pc) {
-    try { pc.onicecandidate = pc.ontrack = pc.oniceconnectionstatechange = null; pc.close(); }
-    catch { }
-  }
+  releaseMic();
+  closePc();
   pendingIce.length = 0;
   _myAn = null; _myStream = null;
   // the server chooses the ICE config (the credential's iceServers), so an operator can point at
@@ -77,10 +86,24 @@ export async function sfuConnect(credential, send) {
 
   // A connection that never connects must say so to the person (the mic meter reads capture, not
   // transmission). Without a viable pair ICE just sits in 'checking', so a stall is reported like
-  // 'failed'; 'disconnected' is often transient and is not.
-  let iceStallTimer = null;
-  const clearStall = () => { if (iceStallTimer) { clearTimeout(iceStallTimer); iceStallTimer = null; } };
+  // 'failed'; 'disconnected' is often transient and is not, unless RTCPeerConnection.connectionState
+  // itself transitions to 'failed' (DTLS / transport dead while ICE still sits at 'disconnected').
+  let deadNoted = false;
   const myPc = pc;
+  const markDead = (reason, chatMsg) => {
+    if (myPc !== pc) return;
+    clearStall();
+    if (deadNoted) return;
+    deadNoted = true;
+    if (chatMsg) logChat('*', chatMsg);
+    bus.emit('sfu-media-dead', { reason });
+  };
+  const markLive = () => {
+    if (myPc !== pc) return;
+    clearStall();
+    deadNoted = false;
+    bus.emit('sfu-media-live', {});
+  };
   pc.oniceconnectionstatechange = () => {
     if (myPc !== pc) return;
     const st = pc.iceConnectionState;
@@ -97,20 +120,28 @@ export async function sfuConnect(credential, send) {
                 + `STUN/TURN server it can reach (this connection had ${credential?.iceServers?.length ?? 0} ICE servers configured).`
                 : '')
             + '  Your mic is capturing (the meter is local) but NOTHING is being transmitted.');
-          logChat('*', 'voice: no media path to the server — mic is on but nobody can hear you');
-          bus.emit('sfu-media-dead', { reason: 'ice-stalled' });
+          markDead('ice-stalled', 'voice: no media path to the server — mic is on but nobody can hear you');
         }
       }, 8000);
     } else if (st === 'connected' || st === 'completed') {
-      clearStall();
       console.info(`[voice] ICE ${st} — media path is live`);
-      bus.emit('sfu-media-live', {});
+      markLive();
     } else if (st === 'failed') {
-      clearStall();
       console.error('[voice] 🔴 ICE FAILED — no media path to the server. '
         + 'Mic capture is unaffected and still looks healthy; nothing is reaching anyone.');
-      logChat('*', 'voice: connection failed — reconnecting voice…');
-      bus.emit('sfu-media-dead', { reason: 'ice-failed' });
+      markDead('ice-failed', 'voice: connection failed — reconnecting voice…');
+    } else if (st === 'closed') {
+      clearStall();
+    }
+  };
+  pc.onconnectionstatechange = () => {
+    if (myPc !== pc) return;
+    const st = pc.connectionState;
+    if (st === 'connected') {
+      markLive();
+    } else if (st === 'failed') {
+      console.error(`[voice] 🔴 RTCPeerConnection FAILED (ice=${pc.iceConnectionState}) — no media path to the server.`);
+      markDead('conn-failed', 'voice: connection failed — reconnecting voice…');
     } else if (st === 'closed') {
       clearStall();
     }
@@ -367,8 +398,9 @@ export function sfuDropSpeaker(id) {
 }
 
 export function sfuClose() {
-  try { pc?.close(); } catch {}
-  pc = null;
+  releaseMic();
+  closePc();
+  _myAn = null; _myStream = null;
   for (const s of speakers.values()) { s.audio.srcObject = null; try { s.an?.disconnect(); } catch {} }
   speakers.clear();
 }

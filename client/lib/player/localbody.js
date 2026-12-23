@@ -13,7 +13,7 @@ import { THREE } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { mergePose } from '../../../shared/humanoid.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, camYaw, camPitch, setCamYaw,
+  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, bagOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -89,7 +89,7 @@ export function occupiedBody() {
   const m = avatarMounts.get(CONFIG.name);
   return m ? bodyOf(seatSocket(m.to)?.station) : null;
 }
-let escapeArmedAt = -Infinity, escapeHeld = 0, escapeTile = false;
+let escapeArmedAt = -Infinity, escapeHeld = 0, escapeTile = false, authorityVacate = false;
 bus.on('escape-hold', (on) => { escapeTile = !!on; });
 bus.on('cancel-stand', () => { if (avatarMounts.has(CONFIG.name)) dismountMe('menu'); });
 /** Get off my seat, if the socket lets this kind of leaving through ('move' | 'jump' | 'menu' | 'script'). True when
@@ -125,6 +125,7 @@ export function dismountMe(kind = 'menu', at = null, end = 'stand') {
     host: hostFrame,
     fallbackPos: [myState.pos.x, myState.pos.y, myState.pos.z],
     fallbackYaw: myState.yaw,
+    occupied: occupiedPositions(),
     isClear: (from, reach) => {
       const dx = reach[0] - from[0], dz = reach[2] - from[2], d = Math.hypot(dx, dz);
       return d < 1e-6 || raySegment(_exO.set(from[0], from[1] + 0.5, from[2]), _exD.set(dx / d, 0, dz / d), d, host) === null;
@@ -134,6 +135,13 @@ export function dismountMe(kind = 'menu', at = null, end = 'stand') {
   const exitYaw = land.yaw;
   sitTicket++;
   setBodySeat(CONFIG.name, null);
+  if (Array.isArray(at)) bus.emit('seat-vacated', at);
+  if (m.to && !authorityVacate) {
+    const p = Promise.resolve(sendRequest('vacate', { socket: m.to }))
+      .then((r) => { if (Array.isArray(r?.at)) bus.emit('seat-vacated', r.at); return r; })
+      .catch(() => null);
+    bus.emit('seat-vacating', p);
+  }
   const from = me ? me.root.position.clone() : off.clone();
   const leaveClip = me ? body?.leave ?? null : null;
   releaseOccupied(me);
@@ -458,7 +466,12 @@ export function initLocalBody({ logChat: logChatFn }) {
   setRespawnHooks({ limp: standingPlace, rise: getUp });   // /unstuck and /respawn: a limp body gets up only once the world agrees
   bus.on('body-inbox', (msg) => {
     const u = Array.isArray(msg?.messages) ? msg.messages.find((m) => m?.type === 'vacated') : null;
-    if (u && vacatedFromMine(u, avatarMounts.get(CONFIG.name)) && dismountMe('script', vacatedAt(u))) toast(`${typeof u.by === 'string' ? u.by : 'someone'} moved what you were occupying, so you stood up`, 'info', 5000);
+    if (u && vacatedFromMine(u, avatarMounts.get(CONFIG.name))) {
+      authorityVacate = true;
+      let stood = false;
+      try { stood = dismountMe('script', vacatedAt(u)); } finally { authorityVacate = false; }
+      if (stood) toast(`${typeof u.by === 'string' ? u.by : 'someone'} moved what you were occupying, so you stood up`, 'info', 5000);
+    }
     const nameOf = (a) => (typeof a === 'string' ? ([...identities].find(([, id]) => id === a)?.[0] ?? a) : null);
     for (const m of Array.isArray(msg?.messages) ? msg.messages : []) {
       if (m?.type === 'reach-refused') {

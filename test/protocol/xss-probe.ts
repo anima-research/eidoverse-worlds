@@ -228,7 +228,7 @@ try {
     const items = () => evalJson(`import('/lib/ui/people.js').then((m) => { m.menuAt('Wren', 180, 120); const r = [...document.querySelectorAll('.sp-ctx .sp-ctx-item')].map((b) => b.textContent); return r; })`);
     const press = (label: string) => evalJson(`import('/lib/ui/people.js').then((m) => { m.menuAt('Wren', 180, 120); const b = [...document.querySelectorAll('.sp-ctx .sp-ctx-item')].find((x) => x.textContent.replace(/^✓ /, '') === ${JSON.stringify(label)}); b?.click(); return !!b; })`);
     const rows0 = await items();
-    check("L1 right-click Wren: Always allow / Never allow / Default, ✓ on Default, and nothing that asks", ["Always allow", "Never allow", "✓ Default"].every((x) => rows0?.includes(x)) && !rows0?.some((x: string) => /ask|this once|Not now|Consent ▸/.test(x)), rows0);
+    check("L1 right-click Wren: a heading saying what the choice is about, then Always allow / Never allow / Default, ✓ on Default, and nothing that asks", rows0?.join("|").endsWith("Let Wren touch and move you:|Always allow|Never allow|✓ Default") && !rows0?.some((x: string) => /ask|this once|Not now|Consent ▸/.test(x)), rows0);
     const pose = { to: victim, kind: "pose", spec: { head: [0, 0, 0, 1] } };
     check("(L2 setup) with my touch gate off, Wren's pose is refused", (await wreq("body", pose))?.refused?.code === "consent");
     check("L2 Always allow: pressed, it lands at the authority as my allow list", await press("Always allow") && await waitFor(`${tbl}.then((t) => t && t.allow.includes(${JSON.stringify(wrenActor)}))`, 5000), await evalJson(tbl));
