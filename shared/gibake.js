@@ -5,6 +5,7 @@
 // settings hashed; 8 bytes each listed thing; then each probe (x fastest, then y, then z), nine L2 spherical harmonic
 // coefficients of r, g, b as half floats, in the frame of the thing that holds the volume.
 import { sha256Bytes } from "./protocol/hash.js";
+import { r3 } from "./protocol/round.js";   // a millimetre; JSON writes -0 as 0
 import { worldPose, offChain } from "./protocol/simlayer.js";
 import { qRotate, qConj, qMul } from "./rot.js";
 
@@ -43,7 +44,6 @@ export const movesWhole = (c) => !!c && ((c.grabbable !== undefined && c.grabbab
 export const movingParts = (c) => [...(typeof c?.openable?.part === "string" ? [c.openable.part] : []), ...Object.keys(c ?? {}).filter((k) => isMotion(k) && typeof c[k]?.node === "string").map((k) => c[k].node)];
 
 // ---- what a bake saw, and whether it is still so ----
-const r3 = (x) => { const v = Math.round(x * 1000) / 1000; return v === 0 ? 0 : v; };   // a millimetre; no -0
 const LOOKS = new Set(["model", "mesh", "structure", "material", "picture"]), DRAFTS = /^(hesperus\/material|antra\/shader)(:|$)/;
 const LIGHT = ["kind", "color", "intensity", "range", "decay", "angle", "inner", "daytime"];   // what of a lamp the bake reads
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);

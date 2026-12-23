@@ -42,6 +42,13 @@ console.log("MEDIUM — a viewer who set nothing draws with main's defaults");
     check("a ?tier= on the page sets the tier for that load (low over a stored high), leaves the store as it was, and an unknown one is ignored",
       u.tier() === "low" && u.get("shadows.sunResolution") === 1024 && bad.tier() === "high" && st.getItem("ew-settings") === before, { u: u.tier(), bad: bad.tier() });
     u.set("tier", "medium"); check("…and the viewer choosing a tier in the panel then wins over it", u.tier() === "medium", u.tier()); }
+  // Auto from the device (render/device-class.js, ?autotier=1): known after the renderer is built, so what the renderer itself was
+  // built with (MSAA) waits for a reload, and what is read later has the new tier already; a viewer's own tier is not moved
+  { const u = makeSettings({ store: memStore() }), mine = makeSettings({ store: memStore({ "ew-settings": JSON.stringify({ v: 1, set: { tier: "high" } }) }) }), strong = makeSettings({ store: memStore() }), heard: any[] = [];
+    strong.foundDevice("high"); u.subscribe("shadows.casters", (v: any) => heard.push(v)); u.foundDevice("low"); mine.foundDevice("low");
+    check("the device's class moves Auto, live; only what the renderer was built with waits for a reload; a tier the viewer chose stays",
+      u.tier() === "low" && heard.join() === "6" && u.pendingReload("render.msaa") && strong.get("shadows.lampCount") === 2 && !strong.pendingReload("shadows.lampCount") && mine.tier() === "high" && mine.autoTier() === "low",
+      { tier: u.tier(), heard, msaa: u.pendingReload("render.msaa"), lamps: [strong.get("shadows.lampCount"), strong.pendingReload("shadows.lampCount")], mine: mine.tier() }); }
   const viewer = Object.keys(MAIN).filter((id) => s.source(id) !== "tier");
   check("…and comes from the tier, not the viewer", viewer.length === 0, viewer);
   const owned = Object.entries(SETTINGS).filter(([, r]: any) => r.was).map(([id]) => id);

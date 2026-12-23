@@ -1,6 +1,6 @@
 // construct — what stands above the default ground when a world has no sky of its own: the scene's dark, a still field of
-// faint stars, and a low glow along the horizon in the haze's colour (core.js REST.haze: the ground fades into that same
-// colour, so the two meet without a line). One shader on one dome that travels with the eye. sky.js shows it when it
+// faint stars, and a low glow along the horizon in the fog's colour (core.js REST.haze, unless the world sets
+// environment.fogLightColor: the ground fades into that same colour, so the two meet without a line). One shader on one dome that travels with the eye. sky.js shows it when it
 // takes a sky down (clearSky) and hides it before it draws one, and hides it with the rest of the sky while the eye is
 // under water: it is not seen under an authored sky or under water.
 import * as TSL from 'three/tsl';
@@ -21,8 +21,8 @@ const hash3 = TSL.Fn(([p]) => { const c = TSL.uvec3(TSL.ivec3(p));
 
 function build() {
   const dir = TSL.positionGeometry.normalize(), up = dir.y;
-  // the glow: the haze's colour at and under the horizon, thinning into the dark with height
-  const sky = TSL.mix(TSL.color(REST.dark), TSL.color(REST.haze), TSL.exp(TSL.max(up, 0).mul(-CONSTRUCT.glowFall)));
+  // the glow: the fog's colour (the haze, unless the world sets its own) at and under the horizon, thinning into the dark with height
+  const sky = TSL.mix(TSL.color(REST.dark), TSL.reference('color', 'color', scene.fog), TSL.exp(TSL.max(up, 0).mul(-CONSTRUCT.glowFall)));
   // the stars: the sphere of directions cut into cells, a star in a few of them, at a place and a strength its cell's
   // number decides. Nothing moves and nothing depends on time, so a star stays where it is and does not twinkle.
   const at = dir.mul(CONSTRUCT.cells), cell = TSL.floor(at);

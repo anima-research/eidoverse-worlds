@@ -38,13 +38,16 @@ const CASES = {
   n8unread: { stored: '8', n: 4 },                        // the context's limit unreadable: 16, both APIs' minimum
   n8override: { stored: '8', n: 8, url: '?texunits=64' },   // the lab's override lets it overflow on purpose
   // no spot can cast: 8 + 0 + 3 + 5 = 16 fits, now the sun's cascades share one atlas sampler (sunatlas.js), so dial 8 holds
-  n8nospot: { stored: '8', n: 8, units: 16, url: '?spotshadows=0' },
+  n8nospot: { stored: '8', n: 8, units: 16, url: '?spotshadows=0&clusters=0' },   // the pool alone: with the cluster grid's sampler 8 no longer fit in 16 (n8grid)
+  n8grid: { stored: '8', n: 4, units: 16, url: '?spotshadows=0' },
   spot1: { stored: null, n: 1, spots: true },   // spots: one dial over both kinds, at today's default
   spot2: { stored: '2', n: 2, spots: true },
   spot1on: { stored: null, n: 1, spots: 'on', url: '?spotshadows=1' },    // the A/B override: born casting-shaped at the default
   spotload: { stored: null, n: 1, spots: 'load' },   // a world that arrives with a casting spot, switched off
   spot1off: { stored: null, n: 1, spots: 'off', url: '?spotshadows=0' },  // the A/B override: no spot ever casts
-  pools: { stored: null, n: 1, set: { 'lights.lampCount': 16, 'lights.spotCount': 4, 'shadows.sunDistance': 200, 'shadows.lampUpdates': 8 } },   // the viewer's rows for the pools
+  // the pools go by the quality tier; a count a page stored while they were rows (12-21) is read by nothing; the lab's switches win
+  pools: { stored: null, n: 1, set: { tier: 'low', 'lights.lampCount': 16, 'lights.spotCount': 4, 'shadows.lampUpdates': 8, 'shadows.sunDistance': 200 }, pools: [4, 2, 200, 1] },
+  poolsurl: { stored: null, n: 1, set: { tier: 'low' }, url: '?slots=12&spots=4&shadowbudget=8', pools: [12, 4, 100, 8], held: true },
 };
 // the full scenario runs at these; the others only check the boot shape
 const FULL = ['n1', 'n2', 'n4'];
@@ -105,10 +108,11 @@ if (CASE) {
   check(`each of the ${N} casting slot(s) takes the lean point shadow (pointshadow.js)`, leanOn.length === N && leanOn.every(Boolean), leanOn.join(','));
   check(`one row per casting slot in rigDebug().shadows.slots`, castRows().length === N, castRows().length);
   check('lampShadowCount() reads the stored choice back', rig.lampShadowCount?.() === (+C.stored || 1) || (C.stored === '3' && rig.lampShadowCount?.() === 1), rig.lampShadowCount?.());
-  if (C.set || CASE === 'default') {   // read once at boot, but for the last, which a change reaches live
-    const got = () => [d()._slots.length, d()._spotSlots.length, sun.shadow.shadowNode?.maxFar, rig.shadowUpdateBudget()], want = C.set ? Object.values(C.set) : [8, 2, 100, 2], { settings } = await import('../../client/lib/settings.js');
-    check(`P1 lamps lit at once, spotlights, the sun's shadow distance and lamp shadow updates are the settings' rows (${want})`, JSON.stringify(got()) === JSON.stringify(want), got());
-    settings.set('shadows.lampUpdates', 4); check('P2 …and lamp shadow updates follow a change at once', got()[3] === 4, got()); settings.set('shadows.lampUpdates', null);
+  if (C.pools || CASE === 'default') {   // read once at boot, but for the last, which a change of tier reaches live
+    const got = () => [d()._slots.length, d()._spotSlots.length, sun.shadow.shadowNode?.maxFar, rig.shadowUpdateBudget()], want = C.pools ?? [8, 2, 100, 2], { settings } = await import('../../client/lib/settings.js');
+    check(`P1 lamps lit at once, spotlights and lamp shadow updates are the tier's (or the address's), the sun's shadow distance its row's (${want})`, JSON.stringify(got()) === JSON.stringify(want), got());
+    settings.set('tier', 'ultra'); check(`P2 …and lamp shadow updates follow a change of tier at once${C.held ? ', but for the address\'s' : ''}`, got()[3] === (C.held ? 8 : 4), got()); settings.set('tier', null);
+    check('P3 …none of the three is a setting, so none is stored', !Object.keys((await import('../../client/lib/settings.js')).SETTINGS).some((k) => k.startsWith('lights.') || k === 'shadows.lampUpdates'));
   }
   if (C.stored === '8') {
     const units = C.url?.includes('texunits=64') ? 64 : C.units ?? 16;

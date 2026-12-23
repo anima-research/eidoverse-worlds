@@ -18,7 +18,8 @@ function drawnInto() {
 }
 /** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone. `live()`: still wanted? */
 export async function warmTwin({ environmentNode = scene.environmentNode, light = null, without = null }, live) {
-  const twin = new THREE.Scene(); for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
+  const twin = new THREE.Scene(); twin.userData.worldTwin = true;   // lit as the world is (clusterlights.js)
+  for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
   twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (o !== without) f(o); }); if (light) f(light); };
   const into = await drawnInto(), kinds = new Map();
   scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + Object.keys(o.geometry.attributes) + !!o.receiveShadow + !!o.isInstancedMesh + (o.skeleton?.uuid ?? ''); if (m.some((x) => x.lights !== false) && !kinds.has(k)) kinds.set(k, o); });

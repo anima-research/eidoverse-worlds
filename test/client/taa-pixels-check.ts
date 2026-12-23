@@ -308,7 +308,7 @@ try {
     const cam0 = p.cam.position.clone(), q0 = p.cam.quaternion.clone(); p.cam.position.set(0, 1.6, 3.5); p.cam.lookAt(0, 0.6, -0.5);
     const v = new THREE.Vector3(0, 0, -0.75).project(p.cam), k = (Math.round((1 - v.y) / 2 * p.H) * p.W + Math.round((v.x + 1) / 2 * p.W)) * 4;
     settings.set('post.ssil', 100);
-    const run = async (aa, ssil) => { settings.set('render.screenSpaceAA', aa); globalThis.__tpEnv = { autoExposureEnabled: true, ...(ssil ? { ssilEnabled: true, ssilRadius: 16 } : {}) };
+    const run = async (aa, ssil) => { settings.set('render.screenSpaceAA', aa); globalThis.__tpEnv = { autoExposureEnabled: true, autoExposureMinLuma: 0.002, ...(ssil ? { ssilEnabled: true, ssilRadius: 16 } : {}) };   // the least so low that the bounce counts: a pixel under it is held to it
       for (let i = 0; i < 4; i++) await p.frame(); if (ssil) await p.gate((px) => px[k + 1] > 10); p.post.settleExposure(); for (let i = 0; i < 24; i++) await p.frame();
       const px = p.grab(), e = await p.post.postExposure(p.renderer); return { floor: px[k + 1], lum: e ? +e.lum.toFixed(4) : null, passes: p.post.postDebug().passes }; };
     try { return { taaOn: await run('taa', true), taaOff: await run('taa', false), smaaOn: await run('smaa', true) }; }
@@ -316,7 +316,7 @@ try {
   console.log(`  · TB1 ${JSON.stringify(tb1)}`);
   check("TB1 under TAA, SSIL's bounce is in the picture (the floor at a lit wall's foot is lit by it, near SMAA's) and in what auto exposure measures (more than without SSIL)",
     /ssil/.test(tb1.taaOn.passes) && /taa/.test(tb1.taaOn.passes) && tb1.taaOn.floor > tb1.taaOff.floor + 20 && Math.abs(tb1.taaOn.floor - tb1.smaaOn.floor) < 12
-      && tb1.taaOn.lum > tb1.taaOff.lum * 1.05, JSON.stringify(tb1));   // green 12-10: floor 49 (SMAA 49, no SSIL 0), lum 0.656 vs 0.609; TAA fed the scene colour: floor 0; auto exposure handed it: lum 0.608
+      && tb1.taaOn.lum > tb1.taaOff.lum * 1.05, JSON.stringify(tb1));   // green 12-10: floor 49 (SMAA 49, no SSIL 0), lum (by the plain mean it had then) 0.656 vs 0.609; TAA fed the scene colour: floor 0; auto exposure handed it: lum 0.608
 
   // TG3: vertical motion (TAA turns NDC's y into UV's), on TG2's setup: the clip off (× 1000) and the history held (blend 1/500),
   // so the picture is all reprojected history. A plane of 4.8 px checker squares moves exactly 2 px a frame upward: reprojected

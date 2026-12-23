@@ -5,6 +5,7 @@
 import { THREE, TSL, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
 const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
+import { RIGS } from '../../../shared/defaultrig.js';
 import { reportSimplified, clearSimplified } from '../ui/graphics-notice.js';
 import { serverNow } from '../serverclock.js';
 import { loadEidoModule, primeFiles, listLibrary, fetchBytes } from '../assets.js';
@@ -22,6 +23,8 @@ import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, int
 import { validGradient, showGradientSky, updateGradientSky, hideGradientSky, gradientSkyObject, gradientColor } from './sky-gradient.js';
 import { busy as loadingBusy } from '../render/framebudget.js';
 import { showConstructSky, hideConstructForWater } from './construct.js';
+import { setFogLayer } from '../render/airfog.js';
+import { updateSkyFog, hideSkyFogForWater } from './skyfog.js';
 import { bootDone } from '../boot.js';
 import { setDayness, releaseForeignLights } from '../render/lightrig.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
@@ -76,6 +79,9 @@ if (THREE.EnvironmentNode && THREE.MeshStandardNodeMaterial) {
     return n && !this.envNode && !this.envMap && n.constructor === THREE.EnvironmentNode ? new SkyShareEnvironmentNode(n.envNode) : n;
   };
 }
+// The plain sky darkens the whole picture towards night, by up to 22%, on top of the exposure the world's owner sets.
+// ?skydim=0 leaves that out, so the two can be stood in side by side (undecided, 12-22: Rab's)
+const DIMS = CONFIG.params.get('skydim') !== '0';
 let clock = null;
 
 // The world's `environment` component (shared/protocol/componentspec.js), Godot's single Environment: applied in one place,
@@ -83,8 +89,14 @@ let clock = null;
 // its exposure. It runs when the environment changes and after the detailed sky's per-frame rewrite. Absent fields are the
 // look before them. A preview (the sky panel's sliders) stands in until the world's own arrives.
 let envLogged = {}, envPreview = null;
-const env = () => envPreview ?? envLogged;
-const skyShare = () => env().ambientLightSkyContribution ?? 1;
+// ?rig=: another founding look's ambient over a founded world's, in this viewer alone, while Rab chooses (shared/defaultrig.js)
+const RIG_TRY = RIGS[CONFIG.params.get('rig')] ?? null;
+const env = () => { const e = envPreview ?? envLogged; return RIG_TRY && e.defaultLight === false ? { ...e, ambientLightColor: RIG_TRY.ambient, ambientLightEnergy: RIG_TRY.energy } : e; };
+// environment.defaultLight false (a world founded with its own light rig): with no sky drawn the scene's plain sun and
+// hemisphere are dark, and the ambient colour gives all the ambient (the sky's share has no sky to come from)
+const restDark = () => impl === null && env().defaultLight === false;
+let restDarkened = false;
+const skyShare = () => (restDark() ? 0 : env().ambientLightSkyContribution ?? 1);
 const skyOwn = { hemi: REST.hemi[2], exposure: 1, engine: null, hemiSet: null, mirror: false };   // mirror: a basic sky, whose image is only reflected; engine: the detailed sky's raw hemi; hemiSet: what this file last wrote
 /** The detailed sky's own hemisphere: the engine's raw value (taken when there is none yet, or when hemi differs from what we
  *  last wrote: a frame the engine skips keeps the last, so nothing compounds) × the sky's ambient slider. */
@@ -92,9 +104,17 @@ function takeEngineHemi(ambient = 1) {
   if (hemi.intensity !== skyOwn.hemiSet) skyOwn.engine = hemi.intensity;
   skyOwn.hemi = (skyOwn.engine ?? REST.hemi[2]) * ambient;   // no engine value yet and nothing new written: the rest hemisphere, never our own write
 }
+const fogOwn = new THREE.Color(REST.haze), fogSet = new THREE.Color();   // the sky's own fog colour (what a sky or the rest last wrote), and what this file last wrote over it
 function applyWorldEnvironment() {
   const e = env(), share = skyShare();
-  if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
+  if (restDark()) { sun.intensity = 0; restDarkened = true; } else if (restDarkened) { restDarkened = false; if (impl === null) sun.intensity = REST.sun[1]; }
+  if (scene.fog) {
+    scene.fog.density = e.fogDensity ?? REST.fog;
+    if (!scene.fog.color.equals(fogSet)) fogOwn.copy(scene.fog.color);   // written since by a sky: its own, kept for when the world's colour is taken away
+    if (typeof e.fogLightColor === 'number') scene.fog.color.setHex(e.fogLightColor); else scene.fog.color.copy(fogOwn);
+    fogSet.copy(scene.fog.color);
+    setFogLayer(e.fogHeight ?? 0, e.fogHeightDensity ?? 0);
+  }
   // × the viewer's brightness trim (settings view.brightness, stops: theirs, never the world's). Auto exposure, when drawn,
   // multiplies this on the GPU (render/autoexposure.js); with it off or skipped, this is the exposure
   renderer.toneMappingExposure = skyOwn.exposure * (e.tonemapExposure ?? 1) * 2 ** (settings.effective('view.brightness') ?? 0);
@@ -107,7 +127,7 @@ function applyWorldEnvironment() {
   // image light's diffuse (SKY_SHARE); the rest is this light, the same at every hour. × π: three's indirect diffuse is
   // irradiance × albedo/π, Godot's ambient × albedo
   hemi.intensity = skyOwn.hemiSet = skyOwn.hemi * share; SKY_SHARE.value = skyOwn.mirror ? 0 : share; SKY_MIRROR.value = skyOwn.mirror ? 1 : 0;
-  worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
+  worldAmbient.color.setHex(e.ambientLightColor ?? 0x000000);
   worldAmbient.intensity = Math.PI * (e.ambientLightEnergy ?? 1) * (1 - share);
 }
 /** The world's environment as folded (state.st.environment; null = none: every field absent). */
@@ -127,6 +147,7 @@ export const skyOwnedObjects = () => skyOwned ?? [];
 const hiddenForWater = new Map();
 export function hideSkyForWater(hide) {
   hideConstructForWater(hide);   // the construct's own dome keeps what it was asked; it is told apart, not saved and restored
+  hideSkyFogForWater(hide);
   if (hide) { for (const o of [skyMesh, gradientSkyObject(), ...(skyOwned ?? []), bakedDomeObject(), interimSkyObject()]) if (o && !hiddenForWater.has(o)) { hiddenForWater.set(o, o.visible); o.visible = false; } }
   else { for (const [o, v] of hiddenForWater) o.visible = v; hiddenForWater.clear(); }
 }
@@ -513,21 +534,41 @@ const _skyWarmDone = new Promise((r) => { _skyWarmResolve = r; });
 function resolveSkyWarm() { _skyWarmResolve?.(); _skyWarmResolve = null; }
 export const whenSkyWarm = () => _skyWarmDone;
 
-// what the last sky build put into the scene: makeSky's api has no dispose, so we diff the scene around the build and
-// own the difference
+// what the last sky build put into the scene: makeSky's api has no dispose, so the sky owns what its builder ADDED.
+// The builder is handed skyScene, the scene behind a recorder: an add through it while a build is in flight is the
+// build's. Not a diff of the scene's roots: the build is async, and whatever the world added meanwhile (a building, the
+// water, a draw batch) would become the sky's, hidden under water and disposed with it.
 let skyOwned = [];
 let autoSystemsOwned = [];
+let buildAdds = null;   // the roots the build in flight has added through skyScene; null when none is recording
+// One proxy for the life of the page: the library keys its one-weather-per-scene registry on the scene it is handed,
+// and the light rig's weather seam (lightrig.js proxyFor) wraps this one in turn, so its adds arrive here too.
+const skyScene = new Proxy(scene, {
+  get(t, prop) {
+    if (prop === 'add') return (...objs) => { if (buildAdds) for (const o of objs) buildAdds.add(o); t.add(...objs); return skyScene; };
+    const v = t[prop];
+    return typeof v === 'function' ? v.bind(t) : v;
+  },
+  set(t, prop, val) { t[prop] = val; return true; },   // writes land on the real scene (scene.environment)
+});
 
 function snapshotSceneOwnership() {
+  buildAdds = new Set();
   return {
     before: new Set(scene.children),
+    adds: buildAdds,
     autos: new Set(globalThis._autoParticleSystems ?? []),
   };
 }
+// the world's marks, kept as a second fence: nothing wearing one is the sky's, however it arrived
+const worldMarked = (c) => c.userData?.entityId || c.userData?.isBody || c.userData?.skyExempt || c.userData?.isDebug;
 function claimSkyAdditions(snap) {
-  skyOwned = scene.children.filter((c) => !snap.before.has(c)
-    && !c.userData?.entityId && !c.userData?.isBody
-    && !c.userData?.skyExempt && !c.userData?.isDebug);
+  if (buildAdds === snap.adds) buildAdds = null;   // the build is over: what the library adds later (a strike's scorch) is its own to remove
+  const fresh = scene.children.filter((c) => !snap.before.has(c) && !worldMarked(c));
+  skyOwned = fresh.filter((c) => snap.adds.has(c));
+  // the rest is the world's. Named in the log, because something the library added by another way in would be here too, unowned
+  const others = fresh.filter((c) => !snap.adds.has(c));
+  if (others.length) tee(`[sky] ${others.length} root(s) the world added during the build, not the sky's: ${others.slice(0, 6).map((c) => c.name || c.type).join(' ')}`);
   autoSystemsOwned = claimUnowned(snap.autos);
 }
 function teardownSky({ rebuilding = false } = {}) {
@@ -827,7 +868,7 @@ async function buildSky(a, world, wantAudio) {
     const w0 = (eff0.source === 'forecast' && eff0.inTransition && eff0.seg.prevState)
       ? eff0.seg.prevState : eff0.weather;
     skyApi = await globalThis.makeSky({
-      scene, camera, renderer, world,
+      scene: skyScene, camera, renderer, world,   // skyScene: what the builder adds through it is the sky's (claimSkyAdditions)
       hours: nowHours(),
       clouds: cloudQuality === 'off' ? 'clear' : (CLOUDS.includes(a.clouds) ? a.clouds : 'cumulus'),
       weather: WEATHERS.includes(w0) ? w0 : 'clear',
@@ -1118,17 +1159,26 @@ function applyLive(a) {
   applyTuning(a, Math.max(0, Math.sin(((nowHours() - 6) / 12) * Math.PI)), undefined, null, true);
 }
 
+// Where the plain skies (the gradient, SkyMesh) put their sun: at the light the sky follows (light.skyMode light-and-sky or
+// sky-only: render/worldlook.js says where it points), else where the clock has it. A followed sun's height sets the
+// sky's own day as the clock's would (low is warm), by the clock curve read backwards; hours still run the weather.
+let followDir = null, followDirty = false, lastFollowTick = 0;
+bus.on?.('sky-follow', ({ toward }) => { followDir = toward ? new THREE.Vector3(toward[0], toward[1], toward[2]).normalize() : null; followDirty = true; });
+function sunPlace(hours, azimuth) {
+  if (followDir) { const elev = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, followDir.y))));
+    return { day: Math.max(0, Math.min(1, (elev + 8) / 68)), elev, theta: +Math.atan2(followDir.x, followDir.z).toFixed(3), sunPos: followDir.clone() }; }
+  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI)), elev = -8 + 68 * day, theta = azimuth ?? Math.PI;
+  return { day, elev, theta, sunPos: new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), theta) };
+}
+/** Tests: where the sky's sun is being drawn from a followed light (unit, world), or null on the clock. */
+export const skyFollowing = () => (followDir ? followDir.toArray() : null);
 function renderGradientSky(a, grad) {
   const hours = nowHours();
   const prevImpl = impl;
   showGradientSky(grad);
   impl = 'gradient';
 
-  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI));
-  const elev = -8 + 68 * day;
-  const phi = THREE.MathUtils.degToRad(90 - elev);
-  const theta = a.azimuth ?? Math.PI;
-  const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+  const { day, elev, theta, sunPos } = sunPlace(hours, a.azimuth);
   const warmth = Math.pow(1 - day, 1.5);
 
   sun.position.copy(sunPos).multiplyScalar(60);
@@ -1171,11 +1221,7 @@ async function renderSkyMesh(a) {
   }
   impl = 'skymesh';
 
-  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI));
-  const elev = -8 + 68 * day;
-  const phi = THREE.MathUtils.degToRad(90 - elev);
-  const theta = a.azimuth ?? Math.PI;
-  const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+  const { day, elev, theta, sunPos } = sunPlace(hours, a.azimuth);
   skyMesh.sunPosition.value.copy(sunPos);
   const warmth = Math.pow(1 - day, 1.5);
   skyMesh.turbidity.value = 6 + 7 * warmth;
@@ -1225,7 +1271,7 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
     fillLight.intensity = 0;
   }
 
-  skyOwn.exposure = skyOwnsLights || keepExposure ? 1 : 1.0 - 0.22 * warmth;
+  skyOwn.exposure = skyOwnsLights || keepExposure || !DIMS ? 1 : 1.0 - 0.22 * warmth;
   if (skyOwnsLights) takeEngineHemi(a.ambient ?? 1);   // the detailed sky's own × its ambient slider (updateSky every frame)
   applyWorldEnvironment();
 
@@ -1256,6 +1302,9 @@ export function updateSky(nowMs, t) {
     updateBakedDome(nowMs);
     updateInterimSky();
   }
+  updateSkyFog(env().fogHeightDensity ?? 0);
+  // a followed light turned (or came, or went): the plain skies are drawn again, a few times a second at most
+  if (followDirty && (impl === 'gradient' || impl === 'skymesh') && nowMs - lastFollowTick > 250) { followDirty = false; lastFollowTick = nowMs; render().catch((e) => report('sky follow', e)); }
   if (skyTicks(clock?.args) && nowMs - lastClockTick > 1000) {
     lastClockTick = nowMs;
     render().catch((e) => report('sky clock', e));

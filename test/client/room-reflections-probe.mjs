@@ -6,7 +6,8 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/room-reflections-probe.mjs
 // Mutations, each seen red (12-22): the box never found (RP1); the sky's slab read a row's height off (RP2); the room's blurred
 // picture given to matte surfaces too (RP3: so it was, till the row on a surface with no sheen); the rooms in a texture of their own beside the sky's (RP4); a material's colour
-// left out of static-room.js signatureOf (RP5).
+// left out of static-room.js signatureOf (RP5); the twin scene's programs made without the cluster grid, so the lamp went out as
+// the probe came in (RP3's wall).
 import { launchBrowser, ownedWorld, checker, evalTimeout } from '../harness/probe-harness.mjs';
 import { SKY_GUARD } from '../harness/sky-guard.mjs';
 import { until } from '../gate/wait.ts';
@@ -16,7 +17,8 @@ const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 
 try {
   const pg = await page(), errs = []; pg.on('pageerror', (e) => errs.push(String(e).slice(0, 200))); pg.on('console', (m) => { if (m.type() === 'error' && /TSL|THREE|shader|INVALID/i.test(m.text())) errs.push(m.text().slice(0, 200)); });
   await pg.addInitScript(SKY_GUARD);
-  await pg.goto(`${world.origin}/?world=lab&name=labby&key=${world.key}&lite=0&webgl=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  // slots=0: the room's lamp is lit by the cluster grid (render/clusterlights.js), as every lamp past the pool is
+  await pg.goto(`${world.origin}/?world=lab&name=labby&key=${world.key}&lite=0&webgl=1&slots=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 200000 });
   const ev = (f, a) => evalTimeout(pg, f, a, 200000), wait = (what, f, ms = 90000) => until(what, () => pg.evaluate(f), { ms, step: 100 });
   const ids = await ev(async () => {
@@ -59,7 +61,7 @@ try {
   check('RP1 inside the box a chrome ball reflects the red room, where it had the sky', !r.off && r.sky[2] > r.sky[0] && r.room[0] > 40 && r.room[0] > 2 * r.room[2], JSON.stringify([r.off, r.sky, r.room]));
   check('RP2 outside it a chrome ball looks as it did with no probe in the world', Math.max(...r.outLit) > 40 && r.out.mean <= r.noise.mean + 0.2, JSON.stringify([r.out, r.noise]));
   check('RP3 a surface with no sheen inside is lit as it was', r.matte.every(([a, b]) => Math.max(...b) > 40 && a.every((v, k) => Math.abs(v - b[k]) <= 3)), JSON.stringify(r.matte));
-  check('RP3 …and so is a matte wall under a basic sky', r.wall.mean <= 0.1 && r.wall.most <= 5, JSON.stringify(r.wall));
+  check('RP3 …and so is a matte wall under a basic sky, by a lamp past the light pool', r.wall.mean <= 0.1 && r.wall.most <= 5, JSON.stringify(r.wall));
   check('RP4 a lit material reads no more textures than before (WebGL 2 allows 16)', r.units[0] > 0 && r.units[1] <= r.units[0], JSON.stringify(r.units));
   check('RP5 a wall painted green is green in the ball', r.left[0][0] > r.left[0][1] && r.left[1][1] > r.left[1][0], JSON.stringify(r.left));
   check('no shader or page errors', errs.length === 0, errs.slice(0, 3).join(' | '));

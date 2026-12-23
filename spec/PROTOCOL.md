@@ -292,7 +292,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `physics-joint:<name>` (the constraint between two bodies) and `joint` (a skeleton node), both
   reserved, and on
   `@world`: `about`, `bounds`, `spawn`, `roles:<identity>`, `default-role`,
-  `sky`, `environment`, `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
+  `sky`, `environment`, `ground` (how the default floor looks: `plain | tiles`; a new world stores `tiles` at its founding, absent is `plain` under a sky), `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
   `script-settings`, `blueprints:<hash>`, `assets:<key>`, `capacity`, `schemas:<name>` (reserved).
 - **Objects.** An object is a root and its parts. The root is the entity with the `object-root {}` component. The
   entities under the root are its parts. If a part has its own `object-root`, it is the root of another object. An entity
@@ -320,8 +320,8 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   level. A write of `terrain.water` is refused with where it went (the v1
   translator moves a v1 one).
 - **The world's look is its own component.** `@world`'s `environment
-  {tonemapMode?, tonemapExposure?, fogDensity?, ambientLightColor?, ambientLightEnergy?,
-  ambientLightSkyContribution?}` (trial; Godot's `Environment` property names,
+  {tonemapMode?, tonemapExposure?, fogDensity?, fogLightColor?, fogHeight?, fogHeightDensity?,
+  ambientLightColor?, ambientLightEnergy?, ambientLightSkyContribution?}` (trial; Godot's `Environment` property names,
   camelCased) is what is done to light whatever lit it: the tone curve
   (`linear | reinhard | aces | agx | neutral`, three's curves, absent `aces`;
   a new world starts with `neutral`, written at founding as starter config, so no
@@ -329,8 +329,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   and the exposure before it, glow (Godot's `glow*` fields at Godot's latest
   defaults, off unless `glowEnabled`; each viewer may turn it down or off for
   themselves, never up), auto exposure (Godot 3's `autoExposure*` fields, off
-  unless `autoExposureEnabled`, but `autoExposureMinLuma` absent is 0.16, a lift of at most ×2.5, not Godot 3's ×8: × scale / the view's average brightness, a pixel counting as at most 1 in it (Godot counts it whole), clamped
-  and eased; one adapted value per viewer's head, runtime only, never logged or
+  unless `autoExposureEnabled`, but `autoExposureMinLuma` absent is 0.16, a lift of at most ×2.5, not Godot 3's ×8: × scale / the view's log-average brightness, each pixel held to the two luma bounds first (Godot: a plain mean, bounded after), eased; one adapted value per viewer's head, runtime only, never logged or
   synced; a viewer may turn it off and a client may skip it, so a world must look
   right at `tonemapExposure` × the sky's), ambient occlusion (Godot's `ssao*`
   fields, off unless `ssaoEnabled`: only the ambient light is occluded, never
@@ -338,12 +337,14 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   inferred from Godot's ASSAO, unchecked against a Godot render; a viewer may turn it down or off and a client may skip it),
   screen-space bounce light (Godot's `ssil*` fields, off unless `ssilEnabled`:
   one bounce of what is on screen; a viewer may turn it down or off and a
-  client may skip it), the fog's density (per metre, three's squared-exponential curve),
+  client may skip it), the fog's density (per metre, three's squared-exponential curve), its colour (absent, the
+  sky's own) and a layer of it below a height (Godot's `fog_height*`, measured along the view:
+  1 − exp(−density × the metres of the view inside the layer)),
   and the ambient, `mix(colour × energy, the sky's, ambientLightSkyContribution)`
   as Godot mixes it. `sky` keeps the clock, the weather, the dome and the
   strengths of its own lights. Every field absent is the look every world had
-  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, fog 0.018, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
-  Godot's other SSAO and SSIL dials, height fog and adjustments are reserved names in it. A write of
+  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, fog 0.018 in the sky's colour and no layer, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
+  Godot's other SSAO and SSIL dials, `fogMode` and adjustments are reserved names in it. A write of
   `sky.exposure` or `sky.fog` is refused with where it went; a stored one is
   read where `environment` sets no field for it (exposure as it is, fog × 0.018
   per metre), and the next write or undo over that sky moves it there in the same

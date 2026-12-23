@@ -19,15 +19,14 @@ const capFirst = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 // The cards and their rows. A registry row no card names goes at the end of Quality, so every row has its place.
 const CARDS = [
   ['Display', ['tier', 'render.backend', 'render.scale', 'quality.fullDetail', 'view.brightness', 'render.msaa', 'render.screenSpaceAA', 'render.debanding']],
-  ['Shadows', ['shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.lampCount', 'shadows.lampUpdates', 'shadows.sunDistance', 'shadows.groundCue']],
-  ['Lights', ['lights.lampCount', 'lights.spotCount']],
+  ['Shadows', ['shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.lampCount', 'shadows.sunDistance', 'shadows.groundCue']],
   ['Effects', ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'gi.quality']],
   ['Quality', ['textures.anisotropy', 'particles.density', 'foliage.blend', 'avatars.updateRate', 'models.detail', 'grass.density', 'sky.detail', 'sky.clouds']],
 ];
 const SHADOW_LABELS = { 1024: 'Low (1024)', 2048: 'Medium (2048)', 4096: 'High (4096)' };
 const SPOT_LABELS = { 512: 'Low (512)', 1024: 'Medium (1024)', 2048: 'High (2048)' };
 const SHOW = {
-  tier: (v) => (v === 'auto' ? 'Auto (Medium)' : capFirst(v)),
+  tier: (v) => (v === 'auto' ? `Auto (${capFirst(settings.autoTier())})` : capFirst(v)),
   'shadows.sunDistance': (v) => `${v} m`,
   'render.backend': (v) => ({ auto: 'Auto', webgl: 'Force WebGL 2', webgpu: 'Force WebGPU' })[v],
   'render.scale': (v) => `${Math.round(v * 100)}%`,

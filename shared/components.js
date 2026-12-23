@@ -174,7 +174,7 @@ const DEFS = [
       weatherK: { default: 1 }, transition: { default: null }, forecast: { default: null }, override: { default: null } }),
     fallback: { text: 'weather <state>' }, note: 'wire: the weather verb (merges onto state.sky), and the sky verb\'s forecast policy' },
   { name: 'Environment', category: 'World', world: true, summary: 'the world\'s look, whatever lights it: the tone curve and exposure, auto exposure, fog, light that is not the sky\'s, glow, ambient occlusion and bounce light',
-    params: worldParams('environment', { tonemapMode: { options: [...COMPONENTS.environment.enums.tonemapMode], default: null }, tonemapExposure: { default: null }, fogDensity: { default: null }, ambientLightColor: { default: null },
+    params: worldParams('environment', { tonemapMode: { options: [...COMPONENTS.environment.enums.tonemapMode], default: null }, tonemapExposure: { default: null }, fogDensity: { default: null }, fogLightColor: { default: null }, fogHeight: { default: null }, fogHeightDensity: { default: null }, ambientLightColor: { default: null },
       ambientLightEnergy: { default: null }, ambientLightSkyContribution: { default: null },
       glowEnabled: { default: null }, glowIntensity: { default: null }, glowStrength: { default: null }, glowBloom: { default: null },
       glowBlendMode: { options: [...COMPONENTS.environment.enums.glowBlendMode], default: null }, glowHdrThreshold: { default: null }, glowHdrScale: { default: null }, glowHdrLuminanceCap: { default: null },
@@ -422,6 +422,8 @@ export function lightOf(ent) {
     shadows: src.shadows === true,
     decay: decay ?? 1.7,
     daytime: daytime ?? 'dim',
+    // a directional light's alone; absent or unknown reads light-only (componentspec absentMeans: what a sun did before the field)
+    skyMode: src.kind === 'directional' && COMPONENTS.light.enums.skyMode.includes(src.skyMode) ? src.skyMode : 'light-only',
     ...(src.kind === 'spot' ? (() => { const angle = finite(src.angle) && src.angle > 0 && src.angle <= Math.PI / 2 ? src.angle : Math.PI / 4;
       return { kind: 'spot', angle, inner: finite(src.inner) && src.inner >= 0 && src.inner < angle ? src.inner : 0 }; })()
       : src.kind === 'directional' ? { kind: 'directional' } : {}),
@@ -459,6 +461,7 @@ export function compRefusal(type, data, ent = null) {
     if (data.range !== undefined && !(finite(data.range) && data.range > 0)) return 'light range is a number of metres > 0';
     if (data.important !== undefined && typeof data.important !== 'boolean') return 'light important is true or false';
     if (data.daytime !== undefined && !COMPONENTS.light.enums.daytime.includes(data.daytime)) return 'light daytime is dim (follows the day) or full (burns at noon too)';
+    if (data.skyMode !== undefined && !COMPONENTS.light.enums.skyMode.includes(data.skyMode)) return 'light skyMode is light-only (it lights; the sky keeps its clock sun), light-and-sky (the sky’s sun follows it too) or sky-only (the sky’s sun, lighting nothing)';
     if (data.decay !== undefined && !(finite(data.decay) && data.decay >= 0 && data.decay <= 4)) return 'light decay is a falloff exponent 0..4 (2 = inverse square)';
     // a spot's cone is judged when the edit changes it, as the door's resolve does (a stored one is carried as it is)
     const v = materialize('light', data).value, was = isBag(ent?.light) ? ent.light : null;

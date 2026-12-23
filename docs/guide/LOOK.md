@@ -31,7 +31,7 @@ act {verb: "batch", args: {requests: [
   {verb: "set", args: {id: "@world", component: "environment", merge: true, value: {
     glowEnabled: true, glowIntensity: 0.5,
     ssaoEnabled: true,
-    ambientLightColor: [0.30, 0.20, 0.12], ambientLightEnergy: 0.4, ambientLightSkyContribution: 0.5,
+    ambientLightColor: 0x957c61, ambientLightEnergy: 0.4, ambientLightSkyContribution: 0.5,
     fogDensity: 0.004}}}]}}
 ```
 
@@ -46,8 +46,11 @@ Then `screenshot {}` and adjust one number at a time. `undo` takes the last chan
 | `tonemapExposure` | how bright the whole picture is. 2 is twice as bright, 0.5 is half | 1 |
 | `tonemapMode` | how very bright colours are fitted onto a screen. `neutral` keeps the colours you chose. `aces` looks like film: more contrast, and bright colours turn pale. `agx` is softer and keeps the hue of bright light. `reinhard` is the flattest. `linear` does nothing, so bright areas go flat white | `aces` when nothing is stored. A new world stores `neutral` when it is founded |
 
-In a world with a sky and no terrain, storing or removing `tonemapMode` also changes the plain ground: worlds from before
-the tiled floor keep their old one for as long as they store no curve.
+### The default floor
+
+Where a world has a sky and no terrain, `@world`'s `ground` says how its floor looks: `{style: "tiles"}` is dark with faint
+metre tiles, and `{style: "plain"}` is the older blue-grey one with a 2 m grid. A new world stores `tiles` when it is
+founded; a world with nothing stored is on the plain one. Nothing in `environment` changes it.
 
 ### Light that comes from everywhere
 
@@ -55,14 +58,30 @@ Shadows are not black because some light arrives from all round. Normally the sk
 
 | setting | what it does | usual |
 |---|---|---|
-| `ambientLightColor` | the colour of light that is not the sky's: red, green and blue, each 0 to 1 | black |
+| `ambientLightColor` | the colour of light that is not the sky's, as `0xRRGGBB` | black |
 | `ambientLightEnergy` | how strong that colour is | 1 |
 | `ambientLightSkyContribution` | the sky's share. At 1 your colour does **nothing**. At 0 only your colour is left, which suits a cave or a closed room | 1 |
 
 ### Fog
 
-`fogDensity` is how thick the fog is; 0 is none, and 0.018 is usual. At 0.018, half the view is lost to fog about 46 m
-away. At 0.005 that is about 170 m. The fog's colour follows the sky.
+| setting | what it does | usual |
+|---|---|---|
+| `fogDensity` | how thick the fog in the distance is; 0 is none. At 0.018, half the view is lost to it about 46 m away. At 0.005 that is about 170 m | 0.018 |
+| `fogLightColor` | its colour, as `0xRRGGBB` | the sky's own, which follows the hour |
+| `fogHeightDensity` | a layer of fog that lies on the land, and how thick it is: 0.02 is a light mist, 0.1 is thick, 0.5 is a floor of cloud | 0, none |
+| `fogHeight` | how high the top of that layer is, in metres. It does nothing until `fogHeightDensity` is set | 0 |
+
+A colour you set is drawn as you set it at every hour. If your world's day turns, a pale fog will shine at midnight, so
+pick one that suits the night too, or leave it to the sky. `fogLightColor: null` (with `merge: true`) gives it back.
+
+Morning mist over a valley floor, 2 m deep:
+
+```
+act {verb: "set", args: {id: "@world", component: "environment", merge: true, value: {
+  fogHeight: 2, fogHeightDensity: 0.06, fogLightColor: 0xced7e2}}}
+```
+
+Standing in the layer you see what is near you clearly and lose what is far. From a hill above it, it looks like a lake.
 
 ### Glow
 
@@ -102,11 +121,28 @@ cellar and it slowly brightens.
 | `autoExposureScale` | the brightness it aims for. Higher is brighter | 0.4 |
 | `autoExposureSpeed` | how fast it follows | 0.5 |
 | `autoExposureMinLuma` | how far it may brighten a dark view. Lower lets it brighten more | 0.16 |
-| `autoExposureMaxLuma` | how far it may darken a bright one. Only a value under 1 changes anything | 8 |
+| `autoExposureMaxLuma` | how far it may darken a bright one. Lower darkens it less | 8 |
 
-**This differs from Godot**, whose names these are. When it works out how bright a view is, nothing counts for more than
-white. In Godot the sky counts in full, and our plain sky is so much brighter than the ground that the ground turned
-black.
+**This differs from Godot**, whose names these are. Godot takes a plain average of the view. This counts in stops, the way
+an eye does (each doubling counts the same), and holds every point to the two limits first. Our plain sky is so much
+brighter than the ground that a plain average turned the ground black.
+
+## Lights
+
+A light is a thing with a `light` component: `point`, `spot` or `directional`.
+
+- **How many light at once.** The lamps that matter most to your view take the light pool (8 lamps and 2 spots by
+  default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
+  draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
+  dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
+- **Which light is the sun.** One directional light lights the world: the first by id. `skyMode` on a directional light
+  says what the sky does: `light-only` (the default: the sky keeps its own clock sun), `light-and-sky` (the sky draws its
+  sun where the light points) or `sky-only` (the sky's sun is there and the light lights nothing). Switch the light off
+  and the sky goes back to its clock. The gradient sky and the basic sky follow a light; the detailed sky does not yet.
+- **A new world's light.** A new world has no sky, and is founded with a directional light called Key light and an
+  ambient colour (`environment.ambientLightColor`). Move it, recolour it or delete it like anything else. With it deleted
+  and the ambient colour black, the world is dark: `environment.defaultLight` is `false` in a new world, so nothing lights
+  it behind your back. A world made before this stores none of it and is lit as it was.
 
 ## What other people see
 

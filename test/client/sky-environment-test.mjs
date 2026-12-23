@@ -27,6 +27,7 @@ import { suite } from "../gate/suite.ts";
 import { viewState } from '../../shared/protocol/view.js';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
+let FOG_REWRITE = null;   // the detailed sky's per-frame fog colour, a hex (null: the fake update() leaves it alone)
 let HEMI_REWRITE = 0;   // the detailed sky's per-frame hemisphere value (0: the fake update() leaves it alone)
 const TS = 50;
 const realST = globalThis.setTimeout.bind(globalThis), realCT = globalThis.clearTimeout.bind(globalThis);
@@ -134,7 +135,7 @@ mock.module(lib('assets.js'), () => ({
     globalThis.makeSky = async (o = {}) => {
       BAKE.builds++; BAKE.audio = o.audio;
       const sys = await globalThis.makeSkySystem({ opts: {} });
-      return { _internals: { sky: sys }, bakeEnv: (o) => sys.bakeEnv(o), enableReflections() {}, update() { HEMI_REWRITE && (globalThis.__hemi.intensity = HEMI_REWRITE); },
+      return { _internals: { sky: sys }, bakeEnv: (o) => sys.bakeEnv(o), enableReflections() {}, update() { FOG_REWRITE != null && scene.fog.color.setHex(FOG_REWRITE); HEMI_REWRITE && (globalThis.__hemi.intensity = HEMI_REWRITE); },
         transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {} };
     };
   },
@@ -158,7 +159,7 @@ const look = () => ({ exp: renderer.toneMappingExposure, fog: scene.fog.density,
 let T = 0;
 const frames = (n = 3) => { for (let f = 0; f < n; f++) sky.updateSky(performance.now(), f / 60); };
 const at = async (args, env) => { sky.applyEnvironment(env ?? null); await sky.applySky({ rate: 0, ...args, ts: ++T }); await settle(); frames(); return look(); };
-const COL = [0.2, 0.3, 0.5], E = 0.8;
+const COLOR = 0x7c95bc, COL = rgb(new THREE.Color(COLOR)), E = 0.8;   // the stored colour, and what it is in the renderer's linear light
 
 try {
   check('EV1 the scene holds one AmbientLight from the moment sky.js loads, born at 0 (a light appearing later recompiles every lit material)',
@@ -176,17 +177,17 @@ try {
     const e4 = await at(base, { fogDensity: 0.03 }), e4z = await at(base, { fogDensity: 0 });
     check(`EV4 ${system}: fogDensity is the fog's density per metre as written (0.03 → 0.03, 0 → none)`, near(e4.fog, 0.03) && e4z.fog === 0, [e4.fog, e4z.fog]);
     const P = 'EV5';
-    const mixNoon = await at(base, { ambientLightColor: COL, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 });
-    check(`${P} ${system}: Godot's mix: the world's ambient is colour × energy × (1 − share) (${E} × 0.75), × π so energy means Godot's (three's indirect diffuse is irradiance × albedo/π, Godot's ambient × albedo), the colour linear [${COL}]`,
+    const mixNoon = await at(base, { ambientLightColor: COLOR, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 });
+    check(`${P} ${system}: Godot's mix: the world's ambient is colour × energy × (1 − share) (${E} × 0.75), × π so energy means Godot's (three's indirect diffuse is irradiance × albedo/π, Godot's ambient × albedo), the colour #7c95bc as linear light`,
       near(mixNoon.amb, Math.PI * E * 0.75) && same(mixNoon.ambC, COL), mixNoon);
     check(`${P} ${system}: …and the sky's hemisphere is scaled by the share (0.25 of its own)${system === 'eidoverse' ? ", after the sky's per-frame rewrite" : ''}`,
       near(mixNoon.hemi, 0.25 * none.hemi, 1e-6) && none.hemi > 0, [mixNoon.hemi, none.hemi]);
     check(`${P} ${system}: …the sun, the fill and the rest are not ambient and do not move`, same(mixNoon.others, none.others), [mixNoon.others, none.others]);
     frames(5);
     check(`EV5b ${system}: more frames do not compound the share`, near(core.hemi.intensity, mixNoon.hemi, 1e-6), [core.hemi.intensity, mixNoon.hemi]);
-    const mixNight = await at({ ...base, hours: 0 }, { ambientLightColor: COL, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 });
+    const mixNight = await at({ ...base, hours: 0 }, { ambientLightColor: COLOR, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 });
     check(`${P} ${system}: …the constant part is the same at midnight (#450's point: a floor of light the hour does not change)`, near(mixNight.amb, Math.PI * E * 0.75) && same(mixNight.ambC, COL), mixNight);
-    const share1 = await at(base, { ambientLightColor: COL, ambientLightEnergy: E });
+    const share1 = await at(base, { ambientLightColor: COLOR, ambientLightEnergy: E });
     check(`EV6 ${system}: with the share absent (1: all the sky's), the colour adds nothing and the hemisphere is the sky's own`, share1.amb === 0 && near(share1.hemi, none.hemi, 1e-6), share1);
     // through the view, as a client gets it: six hosted worlds store exposure 1 and fog 1 (main's defaults, 12-21)
     const stored = (look) => { const v = viewState({ entities: { '@world': { born: 0, c: { sky: { ...base, ...look } } } } }); return at(v.sky, v.environment); };
@@ -228,11 +229,22 @@ try {
   frames(1); const h0 = core.hemi.intensity; frames(6); const h6 = core.hemi.intensity;
   sky.applyEnvironment(null);
   check('EV12b a detailed sky whose engine has not written its hemisphere yet: it holds still over frames, at the rest hemisphere × slider × share (never our own last write taken as the engine\'s)', near(h0, h6, 1e-9) && near(h0, REST.hemi[2] * 3 * 0.5, 1e-9), [h0, h6, REST.hemi[2] * 1.5]);
+  // the fog's colour: the world's own at every hour and over the detailed sky's per-frame rewrite; taken away, the sky's own
+  // of that hour is back, not the one it had when the world's was set
+  for (const system of ['skymesh', 'eidoverse']) {
+    const hour = (h) => { FOG_REWRITE = system === 'eidoverse' ? (h === 12 ? 0x8899aa : 0x221133) : null; return { system, world: 'earth', hours: h }; }, fog = () => rgb(scene.fog.color);
+    await at(hour(12), null); const noon = fog(); await at(hour(19), null); const dusk = fog();
+    await at(hour(12), { fogLightColor: COLOR }); const set = fog(); await at(hour(19), { fogLightColor: COLOR }); const setDusk = fog();
+    sky.applyEnvironment(null); const back = fog(); frames(); const after = fog();
+    check(`EV23 ${system}: fogLightColor is the fog's colour at every hour, and taken away the fog is the sky's own at this hour, at once and after more frames`,
+      same(set, COL) && same(setDusk, COL) && !same(noon, dusk) && same(back, dusk) && same(after, dusk), { noon, dusk, set, setDusk, back, after });
+  }
+  FOG_REWRITE = null;
   // the construct (no sky): Godot applies an Environment whatever the background (render_scene_data_rd.cpp: fog, exposure
   // and the ambient colour are read with or without a Sky), so here it tunes the scene at rest, never the last sky's lights
   await at({ system: 'skymesh', world: 'earth', hours: 18 }, { tonemapExposure: 0.5 });
   await sky.clearSky(); await settle();
-  const restEnv = { tonemapExposure: 2, fogDensity: 0.05, ambientLightColor: COL, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 };
+  const restEnv = { tonemapExposure: 2, fogDensity: 0.05, ambientLightColor: COLOR, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 };
   sky.applyEnvironment(restEnv);
   const c1 = look();
   check('EV11 with no sky (the construct), an environment tunes the scene at rest: exposure 2, fog 0.05, the rest hemisphere × the share, the sun the rest sun, nothing of the last sky',

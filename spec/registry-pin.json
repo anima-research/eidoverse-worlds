@@ -228,7 +228,8 @@
    "decay": "number",
    "important": "bool",
    "daytime": "string",
-   "shadows": "bool"
+   "shadows": "bool",
+   "skyMode": "string"
   },
   "defaults": {
    "kind": "point",
@@ -279,6 +280,11 @@
    "daytime": [
     "dim",
     "full"
+   ],
+   "skyMode": [
+    "light-and-sky",
+    "light-only",
+    "sky-only"
    ]
   },
   "ranges": {
@@ -309,16 +315,18 @@
    "decay": "1.7: the falloff exponent the light rig used before it was written (three.js decay); an older light is written 1.7 when its world is translated",
    "intensity": "the default; on a light with no decay (stored before 10-16) 16, the old rig's, written by the same repair",
    "daytime": "dim: it follows the day cycle (an older value's day: false meant full)",
+   "skyMode": "light-only: it lights the world and the sky keeps its own clock sun (what every directional light did before this field)",
    "shadows": "no shadows: it lights through things (a directional light is the world's sun, which always casts: this field is not read on one)"
   },
   "docs": {
-   "kind": "point (shines every way), spot (a cone along its -Z) or directional (a sun: parallel light along its -Z everywhere, KHR_lights_punctual's; range, decay and daytime unread; the first by id is the renderer's sun, in place of the sky's, and casts; its intensity is on the sky's scale, noon about 2.6)",
+   "kind": "point (shines every way), spot (a cone along its -Z) or directional (a sun: parallel light along its -Z everywhere, KHR_lights_punctual's; range, decay and daytime unread; the first by id that lights (skyMode) is the renderer's sun, in place of the sky's, and casts; its intensity is on the sky's scale, noon about 2.6)",
    "color": "its colour, 0xRRGGBB, sRGB",
    "intensity": "how bright it is: candela at decay 2 (KHR_lights_punctual); three.js units under this light's decay otherwise; a directional light's is on the sky's scale. Default by kind: 25.93 for a point or a spot (main's default light's brightness at 5 m), 2.6 for a directional light (the sky's noon sun)",
    "range": "a hard cutoff, metres: nothing beyond it is lit",
    "angle": "a spot's cone half-angle, radians",
    "inner": "where a spot's edge starts to soften, radians",
    "decay": "how it falls off with distance, an exponent: 2 = inverse square (physical, glTF), 0 = not at all",
+   "skyMode": "a directional light's part in the sky (Godot's DirectionalLight3D.sky_mode): light-only (it lights; the sky keeps its clock sun) | light-and-sky (it lights, and the sky draws its sun where this light is) | sky-only (the sky's sun is here; it lights nothing). The first by id that lights is the one lit sun; the first by id that the sky may follow is the sky's; a light switched off is passed over, and with none the sky follows its clock",
    "important": "first claim on a light slot (more important lights than slots: the nearest cast)",
    "daytime": "dim (it dims by day, follows the day cycle) | full (it burns at noon too)",
    "shadows": "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many lights (point or spot) cast at once, those whose light reaches the view first"
@@ -1113,6 +1121,26 @@
    "fx"
   ]
  },
+ "ground": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "style": "string"
+  },
+  "enums": {
+   "style": [
+    "plain",
+    "tiles"
+   ]
+  },
+  "required": [
+   "style"
+  ],
+  "docs": {
+   "style": "plain (blue-grey with a 2 m grid, the ground every world had before the tiles) | tiles (dark, in faint metre tiles)"
+  },
+  "on": "world"
+ },
  "body-default": {
   "status": "trial",
   "perceived": true,
@@ -1875,9 +1903,13 @@
    "tonemapMode": "string",
    "tonemapExposure": "number",
    "fogDensity": "number",
-   "ambientLightColor": "vec3",
+   "fogLightColor": "int",
+   "fogHeight": "number",
+   "fogHeightDensity": "number",
+   "ambientLightColor": "int",
    "ambientLightEnergy": "number",
    "ambientLightSkyContribution": "number",
+   "defaultLight": "bool",
    "glowEnabled": "bool",
    "glowIntensity": "number",
    "glowStrength": "number",
@@ -1922,9 +1954,21 @@
     "min": 0,
     "max": 1
    },
+   "fogLightColor": {
+    "min": 0,
+    "max": 16777215
+   },
+   "fogHeight": {
+    "min": -10000,
+    "max": 10000
+   },
+   "fogHeightDensity": {
+    "min": -16,
+    "max": 16
+   },
    "ambientLightColor": {
     "min": 0,
-    "max": 1
+    "max": 16777215
    },
    "ambientLightEnergy": {
     "min": 0,
@@ -2003,9 +2047,13 @@
    "tonemapMode": "aces: three's ACES Filmic, the curve every world had before the field (Godot's own default is linear). A new world stores neutral when it is founded; a fork keeps what its parent stores",
    "tonemapExposure": "1: the picture as the sky lights it",
    "fogDensity": "0.018: the fog every world had before the field",
+   "fogLightColor": "the sky's own fog colour, which follows its hour and weather, as every world had (Godot's default is a fixed grey-blue)",
+   "fogHeight": "0 (Godot's default)",
+   "fogHeightDensity": "0: no layer (Godot's default)",
    "ambientLightColor": "black (Godot's default): it adds nothing while the sky gives all the ambient",
    "ambientLightEnergy": "1 (Godot's default)",
    "ambientLightSkyContribution": "1: all the ambient light is the sky's, the look every world had",
+   "defaultLight": "true: a world with no sky is lit by the scene's own plain sun and sky light when it has no directional light, the look every world had. A new world stores false and is founded with a light of its own instead",
    "glowEnabled": "false: no glow, the look every world had (Godot's default)",
    "glowIntensity": "0.3 (Godot's latest default; 4.4 had 0.8)",
    "glowStrength": "1 (Godot's default)",
@@ -2018,7 +2066,7 @@
    "autoExposureScale": "0.4 (Godot 3's default)",
    "autoExposureSpeed": "0.5 (Godot 3's default)",
    "autoExposureMinLuma": "0.16, so a dark view is brightened at most 2.5 times. Godot 3 uses 0.05, which brightens up to 8 times. A world may lower the value to allow more",
-   "autoExposureMaxLuma": "8 (Godot 3's default), which no view reaches: a pixel counts as at most 1 in the average",
+   "autoExposureMaxLuma": "8 (Godot 3's default)",
    "ssaoEnabled": "false: no ambient occlusion, the look every world had (Godot's default)",
    "ssaoRadius": "1 m (Godot's default)",
    "ssaoIntensity": "2 (Godot's default)",
@@ -2031,8 +2079,12 @@
   "docs": {
    "tonemapMode": "the tone curve, how the lit picture is brought into what a screen shows (Godot tonemap_mode, three's renderer.toneMapping): linear (exposure, then a clamp: bright colours clip) | reinhard (three's, color / (1 + color): Godot's Reinhard with an infinite white) | aces (three's ACES Filmic fit; Godot's ACES scales its input by 1.8 and divides by the curve at white, three's by 1 / 0.6, so the same scene is darker here) | agx (three's AgX, which keeps hue as colours brighten) | neutral (Khronos PBR Neutral: authored colours kept until highlights; not one of Godot's, Filament's PBRNeutral). Each is three's curve, not Godot's number for number. Godot's filmic (Hable) is not offered: three has none",
    "tonemapExposure": "× the picture's brightness before the tone curve (tonemapMode: three's curves, which are not Godot's, so the same number need not give Godot's picture): 2 is one stop brighter, 0.5 one darker (Godot tonemap_exposure)",
-   "fogDensity": "how thick the fog is, per metre: at depth d from the camera the share of the view lost to fog is 1 − exp(−(fogDensity × d)²) (three's FogExp2; Godot's exponential fog has no square). 0: no fog. Its colour follows the sky's hour (Godot fog_density)",
-   "ambientLightColor": "the colour of the light that is not the sky's, a linear [r, g, b], each 0..1 (Godot ambient_light_color, which is an sRGB colour: convert a Godot value to linear first)",
+   "fogDensity": "how thick the fog is, per metre: at depth d from the camera the share of the view lost to fog is 1 − exp(−(fogDensity × d)²) (three's FogExp2; Godot's exponential fog has no square). 0: no fog (Godot fog_density)",
+   "fogLightColor": "the fog's colour, 0xRRGGBB (sRGB, as every colour here; Godot fog_light_color): of the distance fog and of the layer. It is drawn as set at every hour, as Godot's is, so with a turning day choose one that suits the night too. Set null (with merge: true) to follow the sky again",
+   "fogHeight": "the height of the top of the fog layer, metres (Godot fog_height). It does nothing until fogHeightDensity is set",
+   "fogHeightDensity": "how thick the layer is, per metre, −16..16 (Godot fog_height_density): even fog below fogHeight, or above it when negative. The share of the view lost is 1 − exp(−density × the metres of the view that lie in the layer), so looking straight down on it is Godot's number, and standing in it what is near stays clear (Godot reads only the height of the thing seen, which fogs your own hands as much as the far bank). The layer also covers the sky towards the horizon; fogDensity never touches the sky. 0.02 a light mist, 0.1 thick, 0.5 a solid floor of cloud",
+   "defaultLight": "whether the scene's own plain lights light a world that has no sky (Maya's Enable Default Light; Godot has none: its editor's preview sun is not in the running scene). false: with no sky drawn nothing lights the world but its own lights and its ambient colour, which then gives all the ambient whatever the sky's share; delete those and it is dark. Under a sky this is not read",
+   "ambientLightColor": "the colour of the light that is not the sky's, 0xRRGGBB (sRGB, as every colour here; Godot ambient_light_color)",
    "ambientLightEnergy": "how bright that colour is, 0..16; not a physical unit; the same brightness as Godot's for the same number (Godot ambient_light_energy)",
    "ambientLightSkyContribution": "the sky's share of the ambient light, 0..1: the ambient is mix(ambientLightColor × ambientLightEnergy, the sky's ambient, this), Godot's maths. The sky's ambient is its hemisphere light and the diffuse part of its image light (three's scene.environment), as Godot's mix takes the sky's radiance map at full roughness; its reflections are not ambient and are not scaled, nor are its sun and bounce. 1: all the sky's (the colour adds nothing); 0: the colour alone (an interior). With no sky (the construct) the same mix runs on the construct's own dim hemisphere light and painted environment, so this chooses between those and the colour (Godot picks with ambient_light_source; there is no such field here) (Godot ambient_light_sky_contribution)",
    "glowEnabled": "whether what is brighter than white glows round its edges (Godot glow_enabled). Each viewer may turn glow down or off for themselves; a headset draws none yet",
@@ -2043,10 +2095,10 @@
    "glowHdrThreshold": "the brightness, after exposure, where glow starts, 0..4 (Godot glow_hdr_threshold): the brightest channel is compared, not luminance",
    "glowHdrScale": "how far above the threshold glow reaches full strength, 0..4 (Godot glow_hdr_scale): feedback = smoothstep(threshold, threshold + scale, brightest channel)",
    "glowHdrLuminanceCap": "the most any channel can feed the glow, after exposure, 0..256 (Godot glow_hdr_luminance_cap): one tiny very bright highlight cannot light a halo many times its size. Godot's glow on three's BloomNode: the levels, threshold, scale, cap, bloom and blend are Godot's maths; the blur kernels are three's (wider gaussians per level than Godot's 9 taps), and Godot's firefly weighting is not done",
-   "autoExposureEnabled": "whether the exposure adapts to what the viewer looks at, as an eye does (Godot 3 auto_exposure_enabled): exposure × autoExposureScale / the average brightness of the view, eased at autoExposureSpeed. In that average a pixel counts as at most 1, where Godot counts it whole: a bright sky would otherwise turn the ground under it black. It multiplies with tonemapExposure × the sky's, and glow's threshold is on the result, so it moves what glows. Each viewer's own: one value per viewer's head, both eyes alike; a mirror or a screen keeps its own; never stored or sent. A still or a view's first frame takes the settled value at once. A viewer may turn it off, and a client may skip it (a headset and the low quality tier do), so a world must look right without it, at tonemapExposure × the sky's",
+   "autoExposureEnabled": "whether the exposure adapts to what the viewer looks at, as an eye does (Godot 3 auto_exposure_enabled): exposure × autoExposureScale / the average brightness of the view, eased at autoExposureSpeed. The average is a log average (exp2 of the mean of log2), each pixel held to autoExposureMinLuma..autoExposureMaxLuma first, where Godot takes a plain mean: a bright sky would otherwise turn the ground under it black. It multiplies with tonemapExposure × the sky's, and glow's threshold is on the result, so it moves what glows. Each viewer's own: one value per viewer's head, both eyes alike; a mirror or a screen keeps its own; never stored or sent. A still or a view's first frame takes the settled value at once. A viewer may turn it off, and a client may skip it (a headset and the low quality tier do), so a world must look right without it, at tonemapExposure × the sky's",
    "autoExposureScale": "the brightness the view is brought to, 0.01..64 (Godot 3 auto_exposure_scale): the exposure is this / the view's average brightness, so 0.4 brings an average view to 0.4 before the tone curve; higher is brighter overall",
    "autoExposureSpeed": "how fast the exposure follows a change, 0.01..64 (Godot 3 auto_exposure_speed): each second the measured brightness closes 1 − exp(−speed) of the way, in brightness, not stops (0.5: about 40% a second). Godot steps speed × seconds; the same for small steps, but this never overshoots",
-   "autoExposureMinLuma": "the darkest average the exposure adapts to, 0..16 (Godot 3 auto_exposure_min_luma): a view darker than this is not brightened further, so the most it is brightened is autoExposureScale / this. Brightness is the brightest channel of the scene's colour before exposure, averaged over the whole view, each pixel held to 1 (Godot's measure but for that hold; Unreal and Unity take a log average instead)",
+   "autoExposureMinLuma": "the darkest average the exposure adapts to, 0..16 (Godot 3 auto_exposure_min_luma): a view darker than this is not brightened further, so the most it is brightened is autoExposureScale / this. Brightness is the brightest channel of the scene's colour before exposure, log-averaged over the whole view, each pixel held to this and autoExposureMaxLuma first (Godot takes a plain mean; Unreal and Unity a log average)",
    "ssaoEnabled": "screen-space ambient occlusion: the soft darkening where surfaces meet, in corners and creases and under things (Godot ssao_enabled). Only the ambient light is occluded (the sky's light from all round, its image light, the environment's ambientLight*), never the sun's or a lamp's direct light or their shadows: Godot's ssao_light_affect 0, its default. Surfaces that draw unlit and see-through ones are left alone; an alpha-tested cutout (leaves, lace) occludes nothing. Drawn as three's GTAO, its obscurance halved, then Godot's mapping (below): the halving is a calibration inferred from Godot's ASSAO (which counts about half of a true visibility loss) so Godot's numbers give about Godot's look; it has not been checked against a Godot render. A viewer may turn it down or off and a client may skip it (a headset and the low quality tier do), so a world must look right without it",
    "ssaoRadius": "how far apart surfaces can be and still occlude each other, in metres, 0.01..16 (Godot ssao_radius): larger reaches further and costs no more here, but softens contact",
    "ssaoIntensity": "how dark the occlusion is, 0..16 (Godot ssao_intensity): Godot's visibility = pow(clamp(1 − min(intensity × obscurance, 0.98), 0, 1), power), obscurance half the share of the sky a point cannot see (the calibration above). 0 draws none",
@@ -2055,11 +2107,13 @@
    "ssilRadius": "how far light bounces, in metres, 0.01..16 (Godot ssil_radius): further reaches more and costs no more here, but grows noisier",
    "ssilIntensity": "how bright the bounce is, 0..16 (Godot ssil_intensity): 1 is a white surface's one bounce, physically; more is a stylised boost. 0 draws none",
    "ssilNormalRejection": "how much a surface facing away from a point lights it, 0..1 (Godot ssil_normal_rejection): 1 none (no light leaking from a lit face's back), 0 as much as a facing one (an emissive panel turned away still lights the room)",
-   "autoExposureMaxLuma": "the brightest average the exposure adapts to, 0..16 (Godot 3 auto_exposure_max_luma): a view brighter than this is not darkened further, so the most it is darkened is autoExposureScale / this. No average is over 1, since a pixel counts as at most 1 (not in Godot), so only a value under 1 changes anything. If it is below autoExposureMinLuma the two are taken in order"
+   "autoExposureMaxLuma": "the brightest average the exposure adapts to, 0..16 (Godot 3 auto_exposure_max_luma): a view brighter than this is not darkened further, so the most it is darkened is autoExposureScale / this. A pixel brighter than this counts as this in the average. If it is below autoExposureMinLuma the two are taken in order"
   },
   "units": {
    "tonemapExposure": "×",
    "fogDensity": "1/m",
+   "fogHeight": "m",
+   "fogHeightDensity": "1/m",
    "ssaoRadius": "m",
    "ssilRadius": "m"
   },
@@ -2078,9 +2132,6 @@
    "ssaoAoChannelAffect",
    "ssilSharpness",
    "fogMode",
-   "fogLightColor",
-   "fogHeight",
-   "fogHeightDensity",
    "adjustmentBrightness",
    "adjustmentContrast",
    "adjustmentSaturation"

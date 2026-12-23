@@ -7,7 +7,7 @@
 // shape headless and pins: ranking follows the view (world transforms, so XR's parented camera too), settles after a
 // turn, a dark mirror holds no slot, and a strike still gets one on the frame it fires, as uniform writes only.
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-GlobalRegistrator.register({ url: 'http://localhost/?slots=4' });   // the measured tier: lightrig reads ?slots at import
+GlobalRegistrator.register({ url: 'http://localhost/?slots=4&clusters=0' });   // the measured tier: lightrig reads ?slots at import. The pool alone (clusters=0): what the pool holds and how it hands over; the lamps past it are light-clusters-test's
 HTMLCanvasElement.prototype.getContext = function () { const a = new Proxy(function () {}, { get: (_t, k) => (k === 'width' ? 100 : a), apply: () => a, set: () => true }); return new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 100 }) : a), set: () => true }); };
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';

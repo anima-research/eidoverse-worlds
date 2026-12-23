@@ -18,7 +18,7 @@
 import { THREE, TSL, scene, camera, renderer, sun } from '../core.js';
 import { bus, tee } from '../base.js';
 import { state, onWorldChange } from '../state.js';
-import { envTexture } from '../sky/sky_baked.js';
+import { envTexture } from './envmap.js';
 import { laneBusy } from './loadwork.js';
 import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
@@ -97,7 +97,7 @@ function uninstall() {
   held.clear(); job = null; clearProxy();
 }
 /** The sky's reflection, made as three makes it when nothing stands between (PMREMNode), whenever the sky is painted anew. */
-function drawSky() { const env = envTexture(); if (rig.skyVersion === env.pmremVersion) return; rig.skyVersion = env.pmremVersion; rig.sky = rig.pmrem.fromEquirectangular(env, rig.sky); put(rig.sky, SKY, SKY.x); }
+function drawSky() { const env = envTexture(); if (rig.skyVersion === env.pmremVersion) return; rig.skyVersion = env.pmremVersion; const xr = renderer.xr.enabled; renderer.xr.enabled = false; try { rig.sky = rig.pmrem.fromEquirectangular(env, rig.sky); put(rig.sky, SKY, SKY.x); } finally { renderer.xr.enabled = xr; } }
 
 // ---- the room as it is photographed ----
 // Every light it can have is born with it: three keys every lit program by the lights there are, so one more would build them again

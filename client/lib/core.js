@@ -11,8 +11,10 @@ import { separateXRPass } from './xr/xrpass.js';
 import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
 import { installSyncGate, syncGateParams } from './render/syncgate.js';
-import { settings } from './settings.js';
+import { settings, AUTO_TIER } from './settings.js';
+import { classifyDevice, gatherDeviceInputs } from './render/device-class.js';
 import { installOutput } from './render/deband.js';
+import { airFogNode, withFogLayer, onFogLayer } from './render/airfog.js';
 
 export { THREE, TSL };
 
@@ -132,6 +134,7 @@ if (_forceWebGL && (XR_BOOT || headsetSeenRecently()) && CONFIG.params.get('xrct
   globalThis.__xrCtx = { ms: +(performance.now() - t).toFixed(1), xrCompatible: gl?.getContextAttributes()?.xrCompatible ?? null };
 }
 await renderer.init();
+if (AUTO_TIER) settings.foundDevice(classifyDevice(gatherDeviceInputs(renderer)));
 if (globalThis.__xrCtx) { const a = _xrGl?.getContextAttributes(); Object.assign(globalThis.__xrCtx, { used: !!_xrGl && renderer.backend?.gl === _xrGl, antialias: a?.antialias ?? null, threeWanted: renderer.currentSamples > 0 }); }
 globalThis.__xrPassSplit = separateXRPass(renderer);
 // An emulator's null eye framebuffer is the default framebuffer, not a WeakMap key (xr_nullfb.js). Installs only for a session whose layer has one — never on hardware.
@@ -194,7 +197,7 @@ const groundColor = () => {
 // a floor laid on the ground fades exactly as the ground does (cold read F6, 12-08).
 const groundHaze = () => {
   const d = TSL.positionView.z.negate().mul(TSL.reference('density', 'float', scene.fog));   // view depth, as three's FogExp2 (nodes/fog/Fog.js getViewZNode)
-  const gone = TSL.float(1).sub(TSL.exp(d.mul(d).negate()));
+  const gone = withFogLayer(TSL.float(1).sub(TSL.exp(d.mul(d).negate())));   // and the world's fog layer, when it has one (render/airfog.js)
   return TSL.vec4(TSL.mix(TSL.output.rgb, TSL.reference('color', 'color', scene.fog), gone), TSL.output.a);
 };
 // It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
@@ -231,6 +234,8 @@ for (const o of [plainGround, plainGrid, plainAxes]) { o.frustumCulled = false; 
 export function showPlainGround(on) { ground.material.visible = groundRim.visible = !on; plainGround.visible = plainGrid.visible = plainAxes.visible = !!on; }
 export const plainGroundShown = () => plainGround.visible;
 scene.add(ground);
+// the first fog layer a world asks for: while the water holds the scene's fog it takes the layer in itself (watervolumes.js)
+onFogLayer(() => { if (!scene.fogNode) { scene.fogNode = airFogNode(scene.fog); groundUnderFog(null); } });
 
 globalThis.THREE = Object.assign({}, THREE, TSL);
 // We render FORWARD (single color target), not the engine's MRT pipeline: an mrtNode in a forward pipeline emits an
