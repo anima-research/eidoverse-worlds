@@ -183,7 +183,7 @@ export function restScene() {
 // It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
 // the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is
 // whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. Its own haze (groundHaze) has taken nearly all of it before it thins.
-export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, base: 0x20262f, tile: 0x282f39, axis: 0x3a434f, tileM: 1, fade: [8, 30] });
+export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, base: 0x23262b, tile: 0x2b2f35, axis: 0x3f444c, tileM: 1, fade: [8, 30] });
 const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
 const groundColor = () => {
   const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length(), xz = TSL.positionWorld.xz;

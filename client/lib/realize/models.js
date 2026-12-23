@@ -486,15 +486,21 @@ function syncCompLight(id) {
     else updateRequest(cl.key, spec);
   }
   cl.dir = L.kind === 'directional';
-  const wantGizmo = !!host?.userData?.empty;
+  syncGizmo(id);
+}
+/** A bare light's glowing ball: there while `editing`, gone otherwise (removed, not hidden: a raycast ignores `visible`). */
+function syncGizmo(id) {
+  const cl = compLights.get(id), host = entities.get(id), ent = state.st.entities[id], color = ent && lightOf(ent)?.color;
+  if (!cl) return;
+  const wantGizmo = editing && !!host?.userData?.empty;   // a builder's handle, not a lamp: seen only while building, as Godot's and Unity's
   if (wantGizmo && cl.gizmo?.parent !== host) {
-    if (!cl.gizmo) cl.gizmo = makeLightGizmo(L.color);
+    if (!cl.gizmo) cl.gizmo = makeLightGizmo(color);
     host.add(cl.gizmo);
   } else if (!wantGizmo && cl.gizmo) {
     cl.gizmo.parent?.remove(cl.gizmo); cl.gizmo.geometry?.dispose?.(); cl.gizmo.material?.dispose?.();
     delete cl.gizmo;
   }
-  cl.gizmo?.material?.color?.set?.(L.color);
+  cl.gizmo?.material?.color?.set?.(color);
 }
 
 function applyColliderPref(id) {
@@ -936,6 +942,7 @@ export function initModelsRealizer() {
   bus.on('build-mode', (on) => {
     editing = !!on;
     for (const id of tracked.keys()) syncMarker(id);
+    for (const id of [...compLights.keys()]) syncGizmo(id);
   });
   bus.on('pose-revert', ({ id, only = null }) => {
     const ent = state.st.entities[id]; const obj = entities.get(id);

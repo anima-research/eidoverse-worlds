@@ -14,6 +14,8 @@ export const RIG_FOUNDED = "studio";
 export const RIGS = Object.freeze({
   // a soft warm key from the upper front left and a cool fill from everywhere: faces read, shadows stay open
   studio: Object.freeze({ name: "Key light", color: 0xffeeda, intensity: 2.4, toward: [-0.5, 0.7, 0.51], ambient: 0x737e95, energy: 1 }),
+  // between studio and matte, nearer studio (R 12-22): the key comes round towards the front, and a brighter fill with no green in it opens the shadows
+  mixed: Object.freeze({ name: "Key light", color: 0xfff0de, intensity: 2.35, toward: [-0.32, 0.75, 0.55], ambient: 0x7f8496, energy: 1 }),
   // one hard near-white light and almost no fill: outer space, the dark side nearly black
   space: Object.freeze({ name: "Key light", color: 0xfff6ec, intensity: 3.0, toward: [-0.62, 0.55, 0.56], ambient: 0x272d38, energy: 1 }),
   // what a world with no sky looked like before this: the scene's plain sun where it stood, and its sky light flattened to one colour

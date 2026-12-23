@@ -91,13 +91,19 @@ const settle = async () => { for (let i = 0; i < 6; i++) { M.residencySweep?.();
   const rq = (id: string) => stub.lightRequests.get(`complight:${id}`);
   check('the light component on the Empty becomes a rig request that follows the Empty\'s object, with its fields and the defaults',
     rq('pivot')?.obj === piv && rq('pivot').keep === true && rq('pivot').intensity === 30 && rq('pivot').range === 10 && rq('pivot').color === 0xffd9a0 && rq('pivot').dayAware === true && rq('pivot').authored === true, JSON.stringify({ ...rq('pivot'), obj: !!rq('pivot')?.obj }));
-  check('…and its gizmo is a child of the Empty (a bare bulb is seen, and selectable)', piv?.children.some((c: any) => c.userData.gizmo), JSON.stringify(piv?.children.map((c: any) => c.type)));
+  const ball = (id: string) => stub.entities.get(id)?.children.filter((c: any) => c.userData.gizmo).length;
+  check('…and it wears no ball while nobody here is building: a visitor sees the light, not its handle', ball('pivot') === 0 && ball('lamp-light') === 0, JSON.stringify([ball('pivot'), ball('lamp-light')]));
+  const { bus: realBus } = await import('../../client/lib/base.js');
+  realBus.emit('build-mode', true);
+  check('…entering build mode gives every bare light one ball, a child of its own Empty, to find and pick it by', ball('pivot') === 1 && ball('lamp-light') === 1, JSON.stringify([ball('pivot'), ball('lamp-light')]));
   // a lamp here is a model with a light on its own child (a light may also sit on the model itself: components compose)
   const lamp = stub.entities.get('lamp'); const lampLight = stub.entities.get('lamp-light');
   check('a lamp (Model + child light): the child Empty rides the REALIZED model and its request follows the child, daytime: "full" → not day-aware',
     !!lamp && !!lamp.userData.lib && lampLight?.parent === lamp && rq('lamp-light')?.obj === lampLight && rq('lamp-light').color === 0xff8800 && rq('lamp-light').range === 7 && rq('lamp-light').dayAware === false, JSON.stringify({ ...rq('lamp-light'), obj: rq('lamp-light')?.obj?.userData, parent: lampLight?.parent?.userData }));
   let lampGizmo = false; lamp?.traverse((o: any) => { if (o.userData?.gizmo && o.parent !== lampLight) lampGizmo = true; });
   check('…with NO gizmo mesh inside the model itself (it would join the collider, the lamp scan, the caster scan); the bulb\'s gizmo hangs on the child', !lampGizmo && !!lampLight?.children.some((c: any) => c.userData.gizmo));
+  realBus.emit('build-mode', false);
+  check('…and leaving build mode takes them off again, with the lights still lit', ball('pivot') === 0 && ball('lamp-light') === 0 && !!rq('pivot') && !!rq('lamp-light'), JSON.stringify([ball('pivot'), ball('lamp-light')]));
   // where the rig puts a request's light (lightrig.js worldPosOf): its object's world position, else its parked pos
   const lit = (id: string) => { const r = rq(id); if (!r) return null; const p = r.obj ? r.obj.getWorldPosition(new stub.THREE.Vector3()).toArray() : r.pos; return p?.map((x: number) => +x.toFixed(6) + 0); };
   // F1 (10-12): a child's record pos is carrier-LOCAL. With no realized carrier to mount into, it waits mounted in the
