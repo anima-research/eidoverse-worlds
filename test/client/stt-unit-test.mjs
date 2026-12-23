@@ -269,9 +269,7 @@ const posted = (s) => said.some((x) => x.includes(s));
     const n0 = rec.starts;
     fail();
     t('service unreachable: it says your words are not becoming text, and does not redial while you are quiet', told() === 1 && rec.starts === n0 && !rec.running, JSON.stringify({ hints, starts: rec.starts - n0 }));
-    await speak();
-    t('...speaking tries again', rec.starts === n0 + 1 && rec.running);
-    fail(); await hush(); await speak(); fail();
+    await speak(); fail(); await hush(); await speak(); fail();
     t('...each thing you say gets its own try and its own hint', rec.starts === n0 + 2 && told() === 3, JSON.stringify({ starts: rec.starts - n0, told: told() }));
     await until('the chat line', () => chat.length > 0);
     t('...and the chat has it once, not once per try', chat.filter((m) => /speech service/.test(m)).length === 1, JSON.stringify(chat));
@@ -291,6 +289,23 @@ const posted = (s) => said.some((x) => x.includes(s));
     for (const fn of checks) fn();
     t('service unreachable before any audio: the 4 s check does not blame another app for holding the mic', checks.length === 1 && hints.length === 0, JSON.stringify(hints));
     setSTT(false); setSTT(true); }
+
+  { await hush(); setSTT(false); setSTT(true); hints.length = 0; chat.length = 0;
+    const n0 = rec.starts, deny = () => { rec.running = false; rec.onerror?.({ error: 'not-allowed' }); rec.onend?.(); };
+    deny();
+    t('permission denied: it does not ask again while you are quiet', rec.starts === n0 && !rec.running, String(rec.starts - n0));
+    FakeSR.failStart = true; await speak(); await hush(); FakeSR.failStart = false;
+    await speak();
+    t('...and a try that could not even start leaves the next one armed', rec.starts === n0 + 1 && rec.running, String(rec.starts - n0));
+    await hush(); setSTT(false); setSTT(true); }
+
+  { const realST = globalThis.setTimeout, checks = [];
+    globalThis.setTimeout = (fn, ms, ...a) => (ms === 4000 ? (checks.push(fn), 0) : realST(fn, ms, ...a));
+    try { setSTT(false); setSTT(true); rec.stop(); } finally { globalThis.setTimeout = realST; }   // ended and restarted: a second session
+    hints.length = 0; checks[0]?.();
+    t('the 4 s check of a session that has ended says nothing about the one now running', checks.length === 2 && rec.running && hints.length === 0, JSON.stringify({ n: checks.length, hints }));
+    checks[1]?.();
+    t('...whose own check still speaks up', hints.length === 1, JSON.stringify(hints)); }
 
   { ms.toggleMute(true);
     const was = rec;
