@@ -87,9 +87,10 @@ export function openWorldCard(key) {
   if (key) scrollToEnvCard(key);   // as the Hierarchy's environment row does (G2-067)
 }
 const openEnvCard = (key) => { const g = `c:${key}`; if (!isOpen(WORLD_ID, g)) toggleFold(WORLD_ID, g); };
-/** Create ▸ Environment ▸ Sky: a world with no sky gets the ordinary one, and its card opens either way. */
-export function createSky() {
-  if (state.st.sky == null) { const r = commitEdit(WORLD_ID, 'sky.clouds', 'cumulus'); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); }
+/** Create ▸ Environment ▸ Sky or Eanpa sky: a world with no sky gets that one, and the sky's card opens either way. */
+export function createSky(system) {
+  if (state.st.sky == null) { const r = commitEdit(WORLD_ID, 'sky.system', system); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); }
+  else flashHint('This world already has a sky. Its kind is on this card.', 5000);
   openWorldCard('sky');
 }
 /** After the repaint, the world card's header for `key` scrolled into view. */
@@ -114,7 +115,8 @@ const ENV = [
   { key: 'grass', label: 'Grass', icon: 'plant', gone: 'no grass' },
   { key: 'environment', label: 'Environment', icon: 'lightbulb', gone: 'the plain look: no fog, glow or ambient light of the world\'s own' },
 ];
-const wxOf = () => state.st.sky?.weather ?? state.st.sky?.override?.weather ?? null;
+const hasWeather = () => state.st.sky?.system !== 'skymesh';   // the plain sky has none
+const wxOf = () => !hasWeather() ? null : state.st.sky?.weather ?? state.st.sky?.override?.weather ?? null;
 function removeEnv(key) {
   const e = ENV.find((x) => x.key === key); if (!e) return;
   const path = key === 'grass' ? 'grass.mow' : `${key}.remove`;
@@ -1012,8 +1014,8 @@ function worldBuildFields() {
     { t: 'tiles', k: 'wtint', value: ch.tint, options: names(groundPal?.tints).map((n) => ({ v: n, label: n, hint: `${groundPal.tints[n].layer} ground; blade grass planted after this matches (${owner ? 'replant to recolour what grows' : 'replanting, which needs editWorld, recolours what grows'})` })), ...rg },
     { t: 'info', label: 'grass', value: ch.plant ? `${ch.plant} growing` : state.st.grass ? 'something the palette does not name is growing' : 'nothing growing' },
     { t: 'tiles', k: 'wplant', value: ch.plant, options: [...names(groundPal?.plantings).map((n) => ({ v: n, label: n, hint: 'plant it (replaces what grows now)' })), ...(groundPal ? [{ v: '@mow', label: 'mow', hint: 'clear the field' }] : [])], ...ro },
-    { t: 'info', label: 'weather', value: state.st.sky?.forecast ? 'a forecast governs — a pick holds until its next change' : 'a pick sets it' },
-    { t: 'tiles', k: 'wwx', value: ch.weather, options: WEATHERS.map((w) => ({ v: w, label: w })), ...ro },
+    ...(hasWeather() ? [{ t: 'info', label: 'weather', value: state.st.sky?.forecast ? 'a forecast governs — a pick holds until its next change' : 'a pick sets it' },
+      { t: 'tiles', k: 'wwx', value: ch.weather, options: WEATHERS.map((w) => ({ v: w, label: w })), ...ro }] : []),
   ];
   return f;
 }

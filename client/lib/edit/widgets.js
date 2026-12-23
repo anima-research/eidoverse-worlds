@@ -171,6 +171,13 @@ const ROW = {
   },
 };
 
+/** The browser's own search-as-you-type list of timezones, this computer's first. One for the page. */
+function zoneList() {
+  const id = 'sp-timezones'; if (document.getElementById(id)) return id;
+  const list = document.createElement('datalist'), mine = Intl.DateTimeFormat().resolvedOptions().timeZone; list.id = id;
+  for (const z of [mine, ...Intl.supportedValuesOf('timeZone').filter((z) => z !== mine)]) list.append(new Option(z === mine ? 'where you are' : '', z));
+  document.body.append(list); return id;
+}
 export const WIDGETS = {
   info: {
     dom(f, D) { const { row, setLabel, ro, el, put } = D;
@@ -467,6 +474,7 @@ export const WIDGETS = {
       inp.value = base;
       inp.disabled = !!f.disabled;
       if (f.placeholder) inp.placeholder = f.placeholder;
+      if (f.suggest === 'timezone') inp.setAttribute('list', zoneList());
       inp.onchange = () => { edit(f.k, inp.value); inp.blur(); };
       inp.onkeydown = (e) => { if (e.key === 'Escape') { inp.value = base; inp.blur(); e.stopPropagation(); } };
       row.append(inp);
