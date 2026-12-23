@@ -197,6 +197,9 @@ try {
   // reference is a floor spot as far from the lamp on its other side, so with no shadow both get the same light ----
   const night = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 0, rate: 0, weather: 'clear' }, merge: true });`);
   check("(setup) The test world's sky is set to a clear midnight.", night?.ok, JSON.stringify(night));
+  // a new world is founded with a light and a fill that no clock turns off (shared/defaultrig.js): out they go, or midnight isn't dark
+  const unlit = await js(`const { sendRequest } = await import('/lib/net.js'), a = await sendRequest('delete', { id: 'key-light' }), b = await sendRequest('set', { id: '@world', component: 'environment', value: { ambientLightColor: 0 }, merge: true }); return { ok: a?.ok && b?.ok, a, b };`);
+  check("(setup) The world's founding light and its fill are out.", unlit?.ok, JSON.stringify(unlit));
   const lsSetup = await js(`const { THREE, scene } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), net = await import('/lib/net.js'), g = globalThis;
     const S = c.myState.pos.clone().add(new THREE.Vector3(6, 0, 6)); S.y = 0;
     const L = S.clone().add(new THREE.Vector3(-1.5, 2.5, 0));
