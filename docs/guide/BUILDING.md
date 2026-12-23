@@ -32,7 +32,7 @@ more than 10 cm above its typical surface): then its real top surface is walked 
 
 | | rule | why |
 |---|---|---|
-| a step up (threshold, raised floor, stair riser) | **≤ 0.8 m** at body scale 1 | the body steps up at most that (the mover's step, `shared/mover.js`), scaled with the body: a 0.5× body steps 0.4 m, a 2× body 1.6 m; anything higher is a wall |
+| a step up (threshold, raised floor, stair riser) | **≤ 0.8 m** at body scale 1 | a plain box (a `mesh` box, or a model that collides as its box) is a step only up to **0.3 m**, taller is climbed; otherwise the body steps up at most that (the mover's step, `shared/mover.js`), scaled with the body: a 0.5× body steps 0.4 m, a 2× body 1.6 m; anything higher is a wall |
 | a doorway or passage | clear width **> 0.4 m** (1 m is comfortable) | a body needs its radius (0.2 m) on each side, at body scale 1; a 2× body needs 0.8 m width and 3.4 m head room (scale 0.5–2 is allowed, `scaleOf`/`bodyBox` in `shared/mover.js`) |
 | what stops a body | anything **about 0.41–1.29 m above its feet** within 0.2 m | walls, railings, chair backs |
 | what a body steps onto | anything **≤ 0.8 m** above its feet (at scale 1; scales with the body) | chair seats, footstools, benches, low tables |
