@@ -205,10 +205,11 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   // the ambient's colour is editable (without it the energy slider moves nothing: absent colour is black, Godot's default);
   // stored as every colour here is, 0xRRGGBB; and the fog's own can be handed back to the sky
   const e1c = edit({ 'environment.ambientLightColor': '#808080', 'environment.fogLightColor': '#ced7e2' }), c1 = { ...st().environment };
-  const e1f = edit({ 'environment.fogFollowsSky': true });
-  check('the environment\'s colours are colour fields: #808080 is stored as 0x808080 and reads back so; "follow the sky" takes the fog\'s colour out again and leaves the rest',
-    e1c.one.ok && c1.ambientLightColor === 0x808080 && c1.fogLightColor === 0xced7e2 && readBack('environment.ambientLightColor') === 0x808080 && e1f.one.ok && !('fogLightColor' in st().environment) && st().environment.ambientLightColor === 0x808080,
-    JSON.stringify({ errors: [e1c.errors, e1f.errors], c1, now: st().environment }));
+  const e1f = edit({ 'environment.fogFollowsSky': true }), f1 = { ...st().environment }, row = fieldAt(worldSchema(st(), { now: now() }), 'environment.ambientLightColor');
+  const e1u = edit({ 'environment.ambientUnset': true }), u1 = { ...st().environment }; edit({ 'environment.ambientLightColor': '#808080' });
+  check('the environment\'s colours are colour fields: #808080 is stored as 0x808080 and reads back so; "follow the sky" takes the fog\'s colour out again and leaves the rest; "take it away" unsets the ambient\'s, and no reset arrow offers black in its place',
+    e1c.one.ok && c1.ambientLightColor === 0x808080 && c1.fogLightColor === 0xced7e2 && readBack('environment.ambientLightColor') === 0x808080 && e1f.one.ok && !('fogLightColor' in f1) && f1.ambientLightColor === 0x808080 && e1u.one.ok && !('ambientLightColor' in u1) && u1.ambientLightEnergy === 1 && row.def === undefined,
+    JSON.stringify({ errors: [e1c.errors, e1f.errors, e1u.errors], c1, f1, u1, row, now: st().environment }));
   // the tone curve (environment.tonemapMode): an enum row of the registry's five, absent shown as aces; a pick is one merge
   const tmF = fieldAt(worldSchema(st(), { now: now() }), 'environment.tonemapMode');
   const e1t = edit({ 'environment.tonemapMode': 'agx' }), e1x = edit({ 'environment.tonemapMode': 'filmic' });

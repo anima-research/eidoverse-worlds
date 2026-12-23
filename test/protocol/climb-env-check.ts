@@ -331,12 +331,12 @@ await C("K10b", "light.skyMode on a directional light: absent lights and leaves 
   return [old === "a-sun/-" && own.ok && ownIds === "z-sun/z-sun" && moon.ok && skyOnly === "z-sun/a-sun" && near(toward, [1, 0, 0], 1e-9) && off.ok && offIds === "z-sun/z-sun" && offZ.ok && none === "-/-" && !bad.ok && lamp.ok && kept && !("skyMode" in kept),
     { old, ownIds, skyOnly, offIds, none, moon: show(moon), off: show(off), bad: show(bad), lamp: show(lamp), kept }]; });
 
-await C("K10c", "a new world is founded with its own light: one directional light thing, labelled, lighting only (the sky is not its to move), and environment.defaultLight false with an ambient colour; it is part of the founding, so a founder who has changed nothing has nothing to undo; it is hers to move and delete, and that undoes as any act of hers; nothing else is made", () => {
+await C("K10c", "a new world is founded with its own light: one directional light thing, labelled, lighting only (the sky is not its to move), and an ambient colour; it is part of the founding, so a founder who has changed nothing has nothing to undo; it is hers to move and delete, and that undoes as any act of hers; nothing else is made", () => {
   const s = session(), st = s.st(), key = st.entities["key-light"]?.c, env = st.entities["@world"].c.environment, things = Object.keys(st.entities).filter((k) => k !== "@world");
   const look = Z.lookOf(st, null), up = look.sun?.toward?.[1];
   const w2 = session({ cast: false }), bare = w2.call("undo", {}), kept = !!w2.st().entities["key-light"];
   const gone = s.call("delete", { id: "key-light" }), after = Z.lookOf(s.st(), null), back = s.call("undo", {}), again = s.st().entities["key-light"]?.c;
-  return [things.join() === "key-light" && key?.light?.kind === "directional" && key.light.skyMode === "light-only" && typeof key.label === "string" && env?.defaultLight === false && env.tonemapMode === "neutral"
+  return [things.join() === "key-light" && key?.light?.kind === "directional" && key.light.skyMode === "light-only" && typeof key.label === "string" && env?.tonemapMode === "neutral"
     && Number.isInteger(env.ambientLightColor) && look.sun?.id === "key-light" && look.skySun === null && up > 0.3 && !bare.ok && kept && gone.ok && after.sun === null
     && back.ok && JSON.stringify(again) === JSON.stringify(key),
     { things, key, env, up, bare: show(bare), kept, gone: show(gone), back: show(back) }]; });

@@ -54,13 +54,17 @@ founded; a world with nothing stored is on the plain one. Nothing in `environmen
 
 ### Light that comes from everywhere
 
-Shadows are not black because some light arrives from all round. Normally the sky gives all of it.
+Shadows are not black because some light arrives from all round. Under a sky, the sky normally gives all of it.
 
 | setting | what it does | usual |
 |---|---|---|
-| `ambientLightColor` | the colour of light that is not the sky's, as `0xRRGGBB` | black |
+| `ambientLightColor` | the colour of light that is not the sky's, as `0xRRGGBB`. With no sky it gives all of this light | black; with no sky, see below |
 | `ambientLightEnergy` | how strong that colour is | 1 |
-| `ambientLightSkyContribution` | the sky's share. At 1 your colour does **nothing**. At 0 only your colour is left, which suits a cave or a closed room | 1 |
+| `ambientLightSkyContribution` | the sky's share. Under a sky, at 1 your colour does **nothing**. At 0 only your colour is left, which suits a cave or a closed room | 1 |
+
+A world with no sky and no `ambientLightColor` is lit by two plain lights of the scene's own, as worlds made before this
+are. Storing a colour turns both off. For dark, store `0x000000` or an energy of 0. Unsetting the colour
+(`ambientLightColor: null` with `merge: true`) brings the plain lights back.
 
 ### Fog
 
@@ -142,8 +146,7 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   and the sky goes back to its clock. The gradient sky and the basic sky follow a light; the detailed sky does not yet.
 - **A new world's light.** A new world has no sky, and is founded with a directional light called Key light and an
   ambient colour (`environment.ambientLightColor`). Move it, recolour it or delete it like anything else. With it deleted
-  and the ambient colour black, the world is dark: `environment.defaultLight` is `false` in a new world, so nothing lights
-  it behind your back. A world made before this stores none of it and is lit as it was.
+  and the ambient colour black, the world is dark. A world made before this stores neither and is lit as it was.
 
 ## What other people see
 

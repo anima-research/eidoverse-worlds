@@ -195,7 +195,10 @@ export function worldSchema(st, live = {}) {
   const en = isBag(environment) ? environment : {};
   const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     min, max: limitsOf('environment', k).max ?? softMax, softMax, step, dp: step < 0.01 ? 3 : 2, ...(unit ? { unit } : {}), ...ro }));
-  envFields.splice(2, 0, { t: 'color', k: 'ambientLightColor', label: 'ambient colour', value: Number.isInteger(en.ambientLightColor) ? en.ambientLightColor : 0, ...ro });
+  const ownAmbient = Number.isInteger(en.ambientLightColor);
+  envFields.splice(2, 0, { t: 'color', k: 'ambientLightColor', label: 'ambient colour', value: ownAmbient ? en.ambientLightColor : 0, ...ro,
+    hint: ro.hint ?? 'light from all round that is not the sky\'s. With no sky, setting it turns off the plain lights an older world is lit by' },
+    ...(ownAmbient ? [{ t: 'btn', k: 'ambientUnset', label: 'ambient colour: take it away', hint: 'not black: unset. With no sky, the scene\'s own plain lights light the world again', ...ro }] : []));
   const ownFog = Number.isInteger(en.fogLightColor);
   envFields.splice(envFields.findIndex((x) => x.k === 'fogDensity') + 1, 0,
     { t: 'color', k: 'fogLightColor', label: 'fog colour', value: ownFog ? en.fogLightColor : FOG_COLOR_SHOWN, ...ro,
@@ -228,7 +231,7 @@ export function worldSchema(st, live = {}) {
     hint: ro.hint ?? 'one bounce of the light on screen onto what is near it. Each viewer may turn it down or off, and headsets and lower quality skip it, so the world should look right without it' },
   ...SSIL_NUMS.map(([k, label, softMax, step, def]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     ...limitsOf('environment', k), softMax, step, dp: 2, ...ro })));
-  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018 in the sky\'s colour and no layer, all ambient the sky\'s, no glow, no auto exposure, no ambient occlusion, no bounce light)', ...ro });
+  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018 in the sky\'s colour and no layer, all ambient the sky\'s, or with no sky the scene\'s own plain lights, no glow, no auto exposure, no ambient occlusion, no bounce light)', ...ro });
   groups.push({ group: 'environment', label: 'Environment', fields: envFields });
 
   const t = isBag(terrain) ? terrain : null;
@@ -319,7 +322,7 @@ export function worldEditOps(st, edits, live = {}) {
         else skyPatch[k] = v;
         break;
       case 'weather': if (k === 'remove') noWeather = true; else weather = v; break;
-      case 'environment': if (k === 'remove') noEnv = true; else if (k === 'fogFollowsSky') (envPatch ??= {}).fogLightColor = null;
+      case 'environment': if (k === 'remove') noEnv = true; else if (k === 'fogFollowsSky') (envPatch ??= {}).fogLightColor = null; else if (k === 'ambientUnset') (envPatch ??= {}).ambientLightColor = null;
         else (envPatch ??= {})[k] = v; break;
       case 'terrain':
         if (k === 'remove') { noGround = true; break; }

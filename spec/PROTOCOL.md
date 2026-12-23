@@ -341,7 +341,9 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   sky's own) and a layer of it below a height (Godot's `fog_height*`, measured along the view:
   1 − exp(−density × the metres of the view inside the layer)),
   and the ambient, `mix(colour × energy, the sky's, ambientLightSkyContribution)`
-  as Godot mixes it. `sky` keeps the clock, the weather, the dome and the
+  as Godot mixes it; with no sky, a stored `ambientLightColor` is all the ambient
+  and the scene's own plain lights are off, and with none stored they light the
+  world. `sky` keeps the clock, the weather, the dome and the
   strengths of its own lights. Every field absent is the look every world had
   (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, fog 0.018 in the sky's colour and no layer, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
   Godot's other SSAO and SSIL dials, `fogMode` and adjustments are reserved names in it. A write of
