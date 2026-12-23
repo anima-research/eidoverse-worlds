@@ -19,6 +19,8 @@ mock.module(lib('net.js'), () => ({
 }));
 const hints = [];
 mock.module(lib('ui/ui.js'), () => ({ flashHint: (m) => { hints.push(m); } }));
+const chat = [];
+mock.module(lib('ui/chat.js'), () => ({ logChat: (_who, m) => { chat.push(m); } }));
 const { state: audio, audioContext } = stubAudioContext();
 mock.module(lib('audio/audioctx.js'), () => ({ audioContext }));
 
@@ -259,6 +261,36 @@ const posted = (s) => said.some((x) => x.includes(s));
     t('captions off: a final stop() delivers is the old session\'s (not posted, not counted)',
       !posted('flushed by the stop') && window.__sttTally() === before);
     setSTT(true); }
+
+  // the browser's speech service is unreachable (Edge, 2026-12-22: it redialled without a pause and said so each time)
+  { await hush(); setSTT(false); setSTT(true); hints.length = 0; chat.length = 0;
+    const fail = () => { rec.running = false; rec.onerror?.({ error: 'network' }); rec.onend?.(); };
+    const told = () => hints.filter((m) => /speech service/.test(m)).length;
+    const n0 = rec.starts;
+    fail();
+    t('service unreachable: it says your words are not becoming text, and does not redial while you are quiet', told() === 1 && rec.starts === n0 && !rec.running, JSON.stringify({ hints, starts: rec.starts - n0 }));
+    await speak();
+    t('...speaking tries again', rec.starts === n0 + 1 && rec.running);
+    fail(); await hush(); await speak(); fail();
+    t('...each thing you say gets its own try and its own hint', rec.starts === n0 + 2 && told() === 3, JSON.stringify({ starts: rec.starts - n0, told: told() }));
+    await until('the chat line', () => chat.length > 0);
+    t('...and the chat has it once, not once per try', chat.filter((m) => /speech service/.test(m)).length === 1, JSON.stringify(chat));
+    await hush(); await speak();
+    rec.final('back again');
+    t('...it posts what you say once the service answers', posted('back again'));
+    rec.running = false; rec.onend?.();
+    t('...and then restarts by itself after a silence, as before', rec.running);
+    chat.length = 0; fail(); await until('the chat line again', () => chat.length > 0);
+    t('...a new failure after it worked is said in the chat again', chat.length === 1);
+    await hush(); setSTT(false); setSTT(true); }
+
+  { const realST = globalThis.setTimeout, checks = [];
+    globalThis.setTimeout = (fn, ms, ...a) => (ms === 4000 ? (checks.push(fn), 0) : realST(fn, ms, ...a));
+    try { setSTT(false); setSTT(true); } finally { globalThis.setTimeout = realST; }
+    rec.running = false; rec.onerror?.({ error: 'network' }); rec.onend?.(); hints.length = 0;
+    for (const fn of checks) fn();
+    t('service unreachable before any audio: the 4 s check does not blame another app for holding the mic', checks.length === 1 && hints.length === 0, JSON.stringify(hints));
+    setSTT(false); setSTT(true); }
 
   { ms.toggleMute(true);
     const was = rec;
