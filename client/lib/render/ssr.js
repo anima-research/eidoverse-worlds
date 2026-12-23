@@ -18,18 +18,27 @@
 // Not in a headset: post.js draws no pipeline there. What it cannot show is what no camera sees: the underside of a table, what
 // is off screen (it fades out towards the edges), what is hidden behind something.
 import { THREE } from '../core.js';
+import { CONFIG } from '../base.js';
 import { isPolished } from './prepass.js';
 import { Fn, If, Loop, Break, float, int, vec2, vec3, vec4, uv, screenUV, ivec2, uniform, texture, min, max, clamp, mix, abs, dot, length, normalize, reflect, smoothstep, getViewPosition, roughness } from 'three/tsl';
 
 export const SSR_ROUGH = Object.freeze([0.3, 0.6]);   // full below the first, none past the second
-const STEPS = 56, REFINE = 6, REACH = 30;   // REACH: m a ray goes
+const STEPS = 56, REFINE = 6, RAY_M = 30;   // RAY_M: how far a ray goes
 const LINES = 1080;   // the blur is the same share of the screen at any size
 
 let TEX = null; const uLod = uniform(0);
 const picture = () => (TEX ??= texture(new THREE.Texture()));   // the scene's read of whichever view drew last (as ao.js's)
-/** For the scene pass's context (ao.js sceneContext): the reflection at this pixel, premultiplied by how sure it is, or null for a see-through surface. */
-export const screenReflection = ({ material }) => {
-  if (material?.transparent === true) return null;
+// Its texture is one more in a lit material. Where a program may read only 16 (WebGL 2), lightrig.js spends them all, but only a
+// material with every one of its MATERIAL_SAMPLERS maps uses them all: that one keeps the probe's reflection, any other has one to spare.
+// (Counted into that budget instead, every world would lose a shadowed lamp at ultra, asked for reflections or not.)
+const FULLY_MAPPED = 6; let units = 0;
+const spare = (material, renderer) => {
+  const b = renderer.backend; units ||= Number(CONFIG.params.get('texunits')) || (b?.isWebGLBackend ? b.gl.getParameter(b.gl.MAX_TEXTURE_IMAGE_UNITS) : b?.device?.limits?.maxSampledTexturesPerShaderStage ?? 16);
+  return units > 16 || new Set(Object.values(material).filter((v) => v?.isTexture)).size < FULLY_MAPPED;
+};
+/** For the scene pass's context (ao.js sceneContext): the reflection at this pixel, premultiplied by how sure it is, or null (a see-through surface, no texture to spare). */
+export const screenReflection = ({ material, renderer }) => {
+  if (!material || material.transparent === true || !spare(material, renderer)) return null;
   return picture().sample(screenUV).level(max(roughness.mul(8).add(uLod), 0)).mul(smoothstep(SSR_ROUGH[0], SSR_ROUGH[1], roughness).oneMinus());
 };
 if (THREE.PhysicalLightingModel) {
@@ -53,7 +62,7 @@ export function makeSsr(pre, last, camera) {
     If(d0.lessThan(1).and(isPolished(n0)).and(u.known.greaterThan(0.5)), () => {
       const P = at(p0, d0).toConst(), N = normalize(n0.xyz).toConst(), R = normalize(reflect(normalize(P), N)).toConst();
       // the ray's end, before the eye's near plane; its line on screen, cut at the screen's edge
-      const len = R.z.greaterThan(0).select(min(float(REACH), P.z.negate().sub(u.near).div(max(R.z, 1e-4)).mul(0.98)), float(REACH)).toConst();
+      const len = R.z.greaterThan(0).select(min(float(RAY_M), P.z.negate().sub(u.near).div(max(R.z, 1e-4)).mul(0.98)), float(RAY_M)).toConst();
       const h0 = u.proj.mul(vec4(P, 1)).toConst(), h1 = u.proj.mul(vec4(P.add(R.mul(len)), 1)).toConst();
       const toUv = (h) => h.xy.div(h.w).mul(vec2(0.5, -0.5)).add(0.5), a = toUv(h0).toConst(), ab = toUv(h1).sub(a).toConst();
       const room = (p, d) => d.greaterThan(0).select(p.oneMinus(), p).div(max(abs(d), 1e-6)), end = clamp(min(room(a.x, ab.x), room(a.y, ab.y)), 0, 1).toConst();
@@ -73,7 +82,7 @@ export function makeSsr(pre, last, camera) {
         const w = u.lastVP.mul(u.world.mul(vec4(Q, 1))).toConst(), lq = toUv(w).toConst();
         const inside = w.w.greaterThan(0).and(lq.x.greaterThan(0)).and(lq.x.lessThan(1)).and(lq.y.greaterThan(0)).and(lq.y.lessThan(1));
         If(dq.lessThan(1).and(close).and(front).and(inside), () => {
-          const edge = min(min(q.x, q.x.oneMinus()), min(q.y, q.y.oneMinus())), far = length(Q.sub(P)).div(REACH);
+          const edge = min(min(q.x, q.x.oneMinus()), min(q.y, q.y.oneMinus())), far = length(Q.sub(P)).div(RAY_M);
           const sure = smoothstep(0, 0.08, edge).mul(smoothstep(0.6, 1, far).oneMinus()).toConst();
           out.assign(vec4(clamp(last.sample(lq).level(0).rgb, vec3(0), vec3(64)).mul(sure), sure));
         });

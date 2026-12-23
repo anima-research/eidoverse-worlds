@@ -102,20 +102,21 @@ try {
     table[kind] = ns.length ? Math.max(...ns) : -2;
     return { r, ns };
   };
-  await js(`(await import('/lib/sky/sky.js')).applyEnvironment({ ssaoEnabled: true }); return true;`);
+  await js(`(await import('/lib/sky/sky.js')).applyEnvironment({ ssaoEnabled: true, ssrEnabled: true }); return true;`);
   const lamps = await added("lamps (the world's own programs relinked with every shadow)", `${LAMPS} return rig.rigDebug().shadows.castingSlots + '+' + rig.rigDebug().shadows.spotCapacity;`);
   const pbr = await added("a fully mapped PBR mesh", `const { THREE, scene } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), M = await import('/lib/render/materials.js'), at = c.myState.pos;
     const tex = (v) => { const t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1); t.needsUpdate = true; return t; };
     const m = new THREE.MeshStandardNodeMaterial({ map: tex(200), normalMap: tex(128), roughnessMap: tex(150), metalnessMap: tex(150), aoMap: tex(255), emissiveMap: tex(10), emissive: 0xffffff });
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), m); mesh.position.set(at.x, at.y + 1, at.z - 5); mesh.castShadow = mesh.receiveShadow = true;
-    const g = new THREE.Group(); g.add(mesh); M.prepareObject(g); mesh.receiveShadow = true; scene.add(g); return true;`);
+    // the second has a map to spare, so it reads the screen's reflections too (render/ssr.js); the first has none, and keeps the probe's
+    const five = m.clone(); five.aoMap = null; const g = new THREE.Group(), meshes = [m, five].map((x, i) => { const k = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), x); k.position.set(at.x + i * 2.2, at.y + 1, at.z - 5); k.castShadow = true; g.add(k); return k; });
+    M.prepareObject(g); for (const k of meshes) k.receiveShadow = true; scene.add(g); return true;`);
   const put = (component: string, value: unknown) => `const r = await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: '${component}', value: ${JSON.stringify(value)} }); return r.ok ? true : JSON.stringify(r.refused);`;
   const sky = await added("a clear noon sky", put("sky", { hours: 12, rate: 0, weather: "clear" }));
   const terrain = await added("terrain", put("terrain", { size: 160 }));
   const water = await added("water", put("water", { level: 0.4 }));
   const grass = await added("grass", put("grass", { species: "grass", density: 1 }));
   for (const [k, v] of Object.entries({ lamps, pbr, sky, terrain, water, grass })) check(`(setup) ${k} was added and linked programs`, v.r !== false && typeof v.r !== "string" || v.r === lamps.r, `${JSON.stringify(v.r)}; ${v.ns.length} programs, samplers ${JSON.stringify(v.ns)}`);
-  check("(setup) ultra with 16 units: 2 shadowed lamps and 2 shadowed spots, and ambient occlusion drawn", lamps.r === "2+2" && await js("return /ao/.test(EW.post().passes);"), String(lamps.r));
+  check("(setup) ultra with 16 units: 2 shadowed lamps and 2 shadowed spots, ambient occlusion and screen reflections drawn", lamps.r === "2+2" && await js("return /ao.*ssr/.test(EW.post().passes);"), String(lamps.r));
   const all: number[] = await js("return globalThis.__samplers(0);"), failed = all.filter((n) => n < 0).length, top = Math.max(...all);
   console.log(`SAMPLERS at ultra (sun shadow + 2 lamp shadows + 2 spot shadows + grid + occlusion), ${UNITS} units: ${Object.entries(table).map(([k, v]) => `${k}: ${v}`).join("; ")}; most in any program ${top} of ${all.length} programs`);
   check(`SA1 no program samples more than ${UNITS} textures (ultra: every shadow the tier draws, and the grid)`, top <= UNITS && failed === 0 && pbr.ns.length > 0, `most ${top}; ${failed} failed to link; per kind ${JSON.stringify(table)}`);
