@@ -152,7 +152,8 @@ function viewWorldPos(id) {
   }
   return chain.entities[id] ? worldPose(chain, id)?.pos ?? null : null;
 }
-const nearAny = (id) => { const pos = viewWorldPos(id); if (!v3(pos)) return true; const v = new THREE.Vector3(...pos); for (const { plan } of live.values()) if (boxOf(plan, 2).containsPoint(v)) return true; return false; };
+/** Is a thing near a grid that is live, or a volume itself (one added to a standing world has no grid to be near yet)? */
+const nearAny = (id) => { if (state.st.entities?.[id]?.['gi-volume'] !== undefined) return true; const pos = viewWorldPos(id); if (!v3(pos)) return true; const v = new THREE.Vector3(...pos); for (const { plan } of live.values()) if (boxOf(plan, 2).containsPoint(v)) return true; return false; };
 // what can make or unmake a volume; anything else matters only while one is live
 const SHAPES = new Set(['gi-volume', 'zone', 'disabled']);
 onWorldChange((ev) => {

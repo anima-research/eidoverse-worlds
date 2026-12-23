@@ -608,6 +608,16 @@ if (G) {
 }
 
 if (G) {
+  // a volume placed in a world that already stands, no grid live: it bakes without anything else having to change (12-22: it never did)
+  const level2 = G.giPref(); await fresh(); G.setGiPref('low');
+  St.hydrate({ entities: { walls: { pos: [0, 0, 0] } } }); await run(300);
+  const before = LP.made.length, room = { pos: [0, 1.5, 0], zone: { shape: 'box', size: [3, 3, 3] }, 'gi-volume': {} };
+  edit((es) => { es.room = room; }); await run(300);
+  check('N2 a GI volume added to a standing world bakes and is shown', before === 0 && LP.made.length === 1 && G.giDebug().grids[0]?.shown === true, [before, LP.made.length, G.giDebug().grids]);
+  G.setGiPref(level2); await fresh();
+}
+
+if (G) {
   // (2) where GI can't run it is off, and says why where the lead's capture rig looks (giDebug)
   St.reset(); const before = quiet();
   core.renderer.backend = { isWebGLBackend: true, extensions: { has: () => false } };
