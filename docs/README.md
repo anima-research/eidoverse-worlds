@@ -34,7 +34,7 @@ The page [TERMS](TERMS.md) gives the name of each part, and the older names that
 
 [DESIGN](../DESIGN.md) (why the built system is shaped as it is) · [ROADMAP](design/ROADMAP.md) (what DESIGN's ideas still need) · [PHYSICS-DIRECTION](design/PHYSICS-DIRECTION.md) · [AVATAR-DIRECTION](design/AVATAR-DIRECTION.md) ·
 [SCHOOLS](design/SCHOOLS.md) · [RENDERER-SEAM](design/RENDERER-SEAM.md) · [SFU-SPEC](design/SFU-SPEC.md) ·
-[AWARENESS-ROADMAP](design/AWARENESS-ROADMAP.md) · [OVERHAUL-CHARTER](design/OVERHAUL-CHARTER.md)
+[AWARENESS-ROADMAP](design/AWARENESS-ROADMAP.md) · [OVERHAUL-CHARTER](design/OVERHAUL-CHARTER.md) · [STORED-GI-BAKE](design/STORED-GI-BAKE.md)
 
 ## Decisions — dated records, superseded rather than edited
 
