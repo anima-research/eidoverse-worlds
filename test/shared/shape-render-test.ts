@@ -344,8 +344,8 @@ await tryRow('EN', async () => {
     'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap',
     'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma',
     'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower', 'ssilEnabled', 'ssilRadius', 'ssilIntensity', 'ssilNormalRejection',
-    'ssrEnabled'];
-  check('EN1 environment is on @world, its thirty-one live fields (Godot\'s names camelCased), no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+    'ssrEnabled', 'adjustmentEnabled', 'adjustmentBrightness', 'adjustmentContrast', 'adjustmentSaturation'];
+  check('EN1 environment is on @world, its thirty-five live fields (Godot\'s names camelCased), no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
   check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands); tonemapMode and ssaoIntensity are no longer reserved',
     ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode') && !K.reservedFields?.includes('ssaoIntensity'), K.reservedFields);
@@ -455,12 +455,13 @@ await tryRow('EN', async () => {
     { i1: i1.refused, stored: ei(), bad: ibad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(IABS).map((k) => [k, K.absentMeans?.[k]])) });
   check('EN11 …its docs pin the behaviour: only what the view holds bounces, never onto unlit surfaces, three\'s SSGI, a client may skip it; the client reads it (sky.js setSsil)',
     ['what the view holds', 'never to unlit', 'SSGI', 'skip'].every((w) => (K.docs?.ssilEnabled ?? '').includes(w)) && /setSsil\(e\)/.test(read('client/lib/sky/sky.js')), K.docs?.ssilEnabled);
-  // screen-space reflections (Godot 4's ssr_enabled alone)
+  // screen-space reflections (Godot 4's ssr_enabled alone) and colour adjustments (Godot's adjustment_*, but its lookup table)
   const Wr = scratchWorld('w2r-environment-ssr'); const er = () => Wr.state().entities['@world'].c.environment, setR = (v: any, merge = false) => Wr.call('set', { id: '@world', component: 'environment', value: v, ...(merge ? { merge } : {}) });
-  const RV = { ssrEnabled: true }, sent = setR(RV);
-  const rbad = ([['ssr a number', { ssrEnabled: 1 }, 'shape'], ['Godot\'s steps: the viewer\'s quality', { ssrMaxSteps: 64 }, 'reserved'], ['its depth tolerance', { ssrDepthTolerance: 0.5 }, 'reserved']] as const).map(([what, v, want]) => ({ what, want, got: code(setR(v, true)) }));
-  check('EN12 reflections: one field stored as sent; what we do not draw, and Godot\'s quality dials, refused; absent changes nothing',
-    sent.ok && same(er(), RV) && rbad.every((b) => b.got === b.want) && /^false/.test(K.absentMeans?.ssrEnabled ?? ''), { sent: sent.refused, stored: er(), bad: rbad.filter((b) => b.got !== b.want) });
+  const RV = { ssrEnabled: true, adjustmentEnabled: true, adjustmentBrightness: 1.1, adjustmentContrast: 0.9, adjustmentSaturation: 0 }, sent = setR(RV);
+  const rbad = ([['ssr a number', { ssrEnabled: 1 }, 'shape'], ['Godot\'s steps: the viewer\'s quality', { ssrMaxSteps: 64 }, 'reserved'], ['its depth tolerance', { ssrDepthTolerance: 0.5 }, 'reserved'], ['a lookup table', { adjustmentColorCorrection: 'x' }, 'reserved'],
+    ['saturation below 0', { adjustmentSaturation: -1 }, 'bounds'], ['brightness above 4', { adjustmentBrightness: 5 }, 'bounds']] as const).map(([what, v, want]) => ({ what, want, got: code(setR(v, true)) }));
+  check('EN12 reflections and colour adjustments: five fields stored as sent; what we do not draw, and Godot\'s quality dials, refused; absent changes nothing',
+    sent.ok && same(er(), RV) && rbad.every((b) => b.got === b.want) && /^false/.test(K.absentMeans?.ssrEnabled ?? '') && ['Brightness', 'Contrast', 'Saturation'].every((k) => /^1: no change/.test(K.absentMeans?.[`adjustment${k}`] ?? '')), { sent: sent.refused, stored: er(), bad: rbad.filter((b) => b.got !== b.want) });
   check('EN9 …the client reads it beside the exposure (sky.js applyWorldEnvironment hands the environment to render/post.js setAutoExposure)', /setAutoExposure\(e\)/.test(read('client/lib/sky/sky.js')), '');
   check('EN7 …the client reads it beside the exposure (sky.js applyWorldEnvironment sets the curve through render/tonemap.js)', /setTonemap\(renderer, e\.tonemapMode\)/.test(read('client/lib/sky/sky.js')), '');
 });

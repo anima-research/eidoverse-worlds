@@ -62,6 +62,7 @@ import { makeSsr, screenReflection } from './ssr.js';
 import { makeSsil, SSIL_ABSENT } from './ssil.js';
 import { makeTaa, taaVelocityOutput, taaReactiveOutput, TAA_SAMPLES } from './taa.js';
 import { deband } from './deband.js';
+import { adjust, adjustDebug } from './adjust.js';
 import { glowOf, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
 import { eyeGlowPass, dropEyeGlow, eyeGlowDebug } from './eyeglow.js';
 
@@ -253,8 +254,9 @@ function build(renderer, scene, camera, key) {
   }
   // the pipeline's own output transform, then the dither after its encode (render/deband.js); the curve stays the context's
   pipe.outputColorTransform = false;
+  const finish = (n) => deband(vec4(adjust(n.rgb, renderer.outputColorSpace), n.a));   // the world's colour adjustments, then the dither: Godot's order
   let encode = renderOutput(vec4(out, color.a));
-  pipe.outputNode = deband(encode);
+  pipe.outputNode = finish(encode);
   // screen-space AA (Godot's screen_space_aa, SMAA 1x medium): on the tone-mapped picture before its sRGB encode, as three's
   // SMAANode asks. The pipeline's own output transform is replaced by the two halves around it, with the curve named at build
   // (a curve change rebuilds: postPass); exposure stays live (ToneMappingNode reads renderer.toneMappingExposure)
@@ -264,7 +266,7 @@ function build(renderer, scene, camera, key) {
     aa = smaaNode(renderOutput(vec4(out, color.a), smaaCurve, THREE.LinearSRGBColorSpace));
     for (const n of [aa, aa.textureNode]) n.updateBeforeType = THREE.NodeUpdateType.RENDER;   // SMAA and the picture it reads: once per draw, as the scene pass (a still: PXA10)
     encode = renderOutput(aa, THREE.NoToneMapping, renderer.outputColorSpace);
-    pipe.outputNode = deband(encode);   // Godot dithers in SMAA's blend, last
+    pipe.outputNode = finish(encode);   // Godot dithers in SMAA's blend, last
   }
   builds++;
   built = { pipe, scenePass, glow, ae, pre, ao, ssil, ssr, litPass, taa, u, scene, camera, key, frames: 0, smaaCurve, aa, encode };
@@ -359,7 +361,7 @@ export function postPass(renderer, scene, camera) {
  *  and this view's adaptation (k: the last frame's share of the way; frames, forced: frames adapted and set at once).
  *  `_pipe`: live objects, for tests. The adapted value itself: postExposure(). */
 export const postDebug = () => ({
-  active, why, glow: { ...G }, viewer: viewerGlow(), ssao: { ...SSAO, viewer: viewerAo() }, ssil: { ...SSIL, viewer: viewerSsil() }, ssr: { enabled: SSR, viewer: viewerSsr() }, built: !!built, passes: built?.key ?? '', builds, failed,
+  active, why, glow: { ...G }, viewer: viewerGlow(), ssao: { ...SSAO, viewer: viewerAo() }, ssil: { ...SSIL, viewer: viewerSsil() }, ssr: { enabled: SSR, viewer: viewerSsr() }, adjust: adjustDebug(), built: !!built, passes: built?.key ?? '', builds, failed,
   autoExposure: { ...AE, viewer: !!settings.effective('post.enabled') && !!settings.effective('post.autoExposure'),
     view: built?.ae ? { k: built.ae.k, frames: built.ae.frames, forced: built.ae.forced } : null },
   eyes: eyeGlowDebug(),

@@ -126,6 +126,23 @@ floor, a face in a chrome ball. A `reflection-probe` cannot, since nobody is in 
 answer (off its edge, behind something) the probe's reflection stays, or the sky's. It is clean on floors and rougher on small round
 chrome. For a real mirror, hang a mirror (below).
 
+### Colour adjustments
+
+`adjustmentEnabled: true` turns on three changes to the finished picture, in Godot's words and maths. Each is 1 for no change.
+
+| setting | what it does |
+|---|---|
+| `adjustmentBrightness` | × its light. To brighten a scene use `tonemapExposure`, which keeps the shape of bright colours |
+| `adjustmentContrast` | above 1, darks darker and brights brighter. Small steps: 1.1 already shows |
+| `adjustmentSaturation` | 0 is black and white, 1.2 a little richer |
+
+An old photograph:
+
+```
+act {verb: "set", args: {id: "@world", component: "environment", merge: true, value: {
+  adjustmentEnabled: true, adjustmentSaturation: 0.25, adjustmentContrast: 1.1}}}
+```
+
 ### Auto exposure
 
 `autoExposureEnabled` makes the brightness follow what each person looks at, as an eye does: walk from daylight into a

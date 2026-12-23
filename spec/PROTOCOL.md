@@ -345,8 +345,8 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   and the scene's own plain lights are off, and with none stored they light the
   world. `sky` keeps the clock, the weather, the dome and the
   strengths of its own lights. Every field absent is the look every world had
-  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, no screen-space reflections, fog 0.018 in the sky's colour and no layer, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
-  Godot's other SSAO, SSIL and SSR dials, `fogMode` and adjustments are reserved names in it. A write of
+  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, no screen-space reflections, no colour adjustments, fog 0.018 in the sky's colour and no layer, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
+  Godot's other SSAO, SSIL and SSR dials, `fogMode` and `adjustment_color_correction` are reserved names in it. A write of
   `sky.exposure` or `sky.fog` is refused with where it went; a stored one is
   read where `environment` sets no field for it (exposure as it is, fog × 0.018
   per metre), and the next write or undo over that sky moves it there in the same

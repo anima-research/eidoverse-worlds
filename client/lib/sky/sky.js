@@ -15,6 +15,7 @@ import { BAKE_INTERCEPT, attachBakedDome, detachBakedDome, updateBakedDome, bake
   envTexture, adoptEnvironment, paintEnvironment, paintSkyEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
 import { beginWork } from '../render/loadwork.js';
 import { setTonemap } from '../render/tonemap.js';
+import { setAdjustments } from '../render/adjust.js';
 import { setGlow, setAutoExposure, setSsao, setSsil, setSsr, settleExposure } from '../render/post.js';
 import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
 import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
@@ -116,6 +117,7 @@ function applyWorldEnvironment() {
   // multiplies this on the GPU (render/autoexposure.js); with it off or skipped, this is the exposure
   renderer.toneMappingExposure = skyOwn.exposure * (e.tonemapExposure ?? 1) * 2 ** (settings.effective('view.brightness') ?? 0);
   setTonemap(renderer, e.tonemapMode);   // and its curve (render/tonemap.js): set together, so they change together
+  setAdjustments(e);   // and its colour adjustments, after that curve (render/adjust.js)
   setGlow(e);   // and its glow (render/post.js): what is brighter than white, after this exposure
   setSsao(e);   // and its ambient occlusion (render/ao.js): only the ambient light is occluded
   setSsr(e);   // and its screen-space reflections (render/ssr.js)

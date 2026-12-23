@@ -61,11 +61,11 @@ try {
     // the test's strengths, held: a ticking sky re-applies its tuning ~1 Hz (sky.js updateSky → render → applyTuning), and
     // that hands post.js the WORLD's bloom (none here) between our frames; every frame of ours re-asserts the test's value
     // __setB(intensity): 0 = no glow; else the environment's glowEnabled at that intensity, in __want.mode (additive unless a row says screen)
-    const post = await import('/lib/render/post.js'); g.__want = { bloom: 0, mode: 'additive', exposure: 1, pr: renderer.getPixelRatio() };
+    const post = await import('/lib/render/post.js'), AJ = await import('/lib/render/adjust.js'); g.__want = { bloom: 0, mode: 'additive', exposure: 1, pr: renderer.getPixelRatio() };
     // __want.ae: the environment's autoExposure* fields (null: none), held beside the glow
-    const env = () => ({ ...(g.__want.bloom > 0 ? { glowEnabled: true, glowIntensity: g.__want.bloom, glowBlendMode: g.__want.mode } : {}), ...(g.__want.ae ?? {}), ...(g.__want.ssao ?? {}), ...(g.__want.ssil ?? {}), ...(g.__want.ssr ?? {}) });
+    const env = () => ({ ...(g.__want.bloom > 0 ? { glowEnabled: true, glowIntensity: g.__want.bloom, glowBlendMode: g.__want.mode } : {}), ...(g.__want.ae ?? {}), ...(g.__want.ssao ?? {}), ...(g.__want.ssil ?? {}), ...(g.__want.ssr ?? {}), ...(g.__want.adjust ?? {}) });
     g.__setB = (v) => { g.__want.bloom = v; post.setGlow(env()); };
-    const hold = () => { post.setGlow(env()); post.setAutoExposure?.(env()); post.setSsao?.(env()); post.setSsil?.(env()); post.setSsr?.(env()); holdE(); };
+    const hold = () => { post.setGlow(env()); post.setAutoExposure?.(env()); post.setSsao?.(env()); post.setSsil?.(env()); post.setSsr?.(env()); AJ.setAdjustments(env()); holdE(); };
     const postFrame = async () => { hold(); const d = post.postPass(renderer, S, cam); if (d) d(); else renderer.render(S, cam); return grab(); };
     // frames until two in a row read the same (a WebGL program links in parallel and pops in a frame late, syncgate.js)
     const settle = async (f) => { let prev = null; for (let i = 0; i < 90; i++) { await new Promise((r) => requestAnimationFrame(r)); const px = await f(); if (prev && px.every((v, j) => v === prev[j])) return px; prev = px; } return null; };
@@ -604,6 +604,18 @@ try {
     sr.chrome.passes === "ssr" && !sr.chrome.failed && sr.chrome.under[0][1] > 100 && sr.chrome.under[1][1] < 25 && Math.abs(sr.chrome.under[1][0] - sr.chrome.board[0]) < 25 && sr.chrome.board[0] > 100 && sr.chrome.aside.every((c: number[]) => c[1] > 100 && c[0] < 10), JSON.stringify(sr.chrome));
   check("PXR2 a glossy floor that is no metal reflects it too, faintly, as it does the sky (three's own pass gives it nothing)", sr.wood.under[1][0] > sr.wood.under[0][0] + 15 && sr.wood.under[1][1] < sr.wood.under[0][1] - 10 && sr.wood.under[1][0] < sr.chrome.under[1][0] - 40, JSON.stringify(sr.wood));
   check("PXR3 a rough floor is as it was", sr.matte.under[0][1] > 50 && sr.matte.under.every((c: number[], i: number, a: number[][]) => c.every((v, k) => Math.abs(v - a[0][k]) <= 2)), JSON.stringify(sr.matte));
+
+  // PXJ: the world's colour adjustments (render/adjust.js) are Godot's maths on the finished picture, the same through the plain output pass and the pipeline's
+  const aj = await js(`const p = globalThis.__pp, g = globalThis, lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), enc = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055), out = {};
+    const { settings } = await import('/lib/settings.js'); settings.set('render.debanding', false);
+    const godot = (rgb, b, c, s) => { const x = rgb.map((v) => 0.5 + (enc(lin(v / 255) * b) - 0.5) * c), m = (x[0] + x[1] + x[2]) / 3; return x.map((v) => Math.min(1, Math.max(0, m + (v - m) * s)) * 255); };
+    const plainF = async () => { p.hold(); p.renderer.setRenderTarget(null); p.renderer.render(p.S, p.cam); return p.grab(); }, A = [1.2, 1.15, 0.4], on = { adjustmentEnabled: true, adjustmentBrightness: A[0], adjustmentContrast: A[1], adjustmentSaturation: A[2] };
+    for (const [k, f, bloom] of [['plain', plainF, 0], ['pipeline', p.postFrame, 0.0001]]) { g.__setB(bloom); g.__want.adjust = null; const was = await p.settle(f); g.__want.adjust = { ...on, adjustmentEnabled: false }; const off = await p.settle(f); g.__want.adjust = on; const now = await p.settle(f); let worst = 0, moved = 0;
+      for (let i = 0; i < was.length; i += 4) { const w = godot([...was.slice(i, i + 3)], ...A); for (let c = 0; c < 3; c++) { worst = Math.max(worst, Math.abs(w[c] - now[i + c])); moved = Math.max(moved, Math.abs(was[i + c] - now[i + c])); } } out[k] = { worst: +worst.toFixed(2), moved, off: p.diff(was, off).max }; }
+    settings.set('post.enabled', false); g.__setB(0); const was = (g.__want.adjust = null, await p.settle(plainF)); g.__want.adjust = on; out.viewerOff = p.diff(was, await p.settle(plainF)).max; settings.set('post.enabled', null); settings.set('render.debanding', null); g.__want.adjust = null; await plainF(); return out;`);
+  console.log(`  · ${JSON.stringify(aj)}`);
+  check("PXJ1 brightness, contrast and saturation are Godot's, to an 8-bit step or two, through the plain output pass and the pipeline's alike", ["plain", "pipeline"].every((k) => aj[k].moved > 20 && aj[k].worst <= 3), JSON.stringify(aj));
+  check("PXJ2 with adjustmentEnabled false the picture is the same to the bit, and a viewer whose post effects are off sees it without them", aj.plain.off === 0 && aj.pipeline.off === 0 && aj.viewerOff === 0, JSON.stringify(aj));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("PX5 no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
