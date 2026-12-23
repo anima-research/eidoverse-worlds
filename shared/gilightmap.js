@@ -11,7 +11,7 @@
 //
 // The corners are stored, never worked out again by a viewer: what unwraps a mesh may change, and a file must not.
 export const MAGIC = "EILM", VERSION = 1, MAX_SIDE = 2048, MAX_MESHES = 1024, MAX_TRIANGLES = 200_000;
-const HEAD = 16, ENTRY = 16;
+const HEAD = 16, ENTRY = 16, LITTLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;   // the processor's own byte order: a file of megabytes is read in one piece where it is the file's
 /** The longest file there can be, in bytes: what the server reads of one before it says no. */
 export const MAX_BYTES = HEAD + ENTRY * MAX_MESHES + 12 * MAX_TRIANGLES + 4 * MAX_SIDE * MAX_SIDE;
 
@@ -54,7 +54,7 @@ export function decodeLightmap(bytes) {
   }
   if (bytes.length !== at + 12 * tris + 4 * width * height) return { error: "its length is not what its header says" };
   for (const m of meshes) { m.uv = new Uint16Array(m.triangles * 6); for (let i = 0; i < m.uv.length; i++, at += 2) m.uv[i] = v.getUint16(at, true); delete m.triangles; }
-  const texels = new Uint32Array(width * height); for (let i = 0; i < texels.length; i++, at += 4) texels[i] = v.getUint32(at, true);
+  const texels = LITTLE ? new Uint32Array(bytes.slice(at, at + 4 * width * height).buffer) : new Uint32Array(width * height); if (!LITTLE) for (let i = 0; i < texels.length; i++, at += 4) texels[i] = v.getUint32(at, true);
   return { width, height, density, meshes, texels };
 }
 

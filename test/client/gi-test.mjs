@@ -382,6 +382,10 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
 }
 
 { // ---- a static lamp (light.bakeMode): its own light is traced into the probes (gidirect.js), and it is undrawn only where that bake is shown
+  // Each row seen red (12-23). D1: sees() answering true; the lamp's own thing shadowing it; the cone left out of reach(). D2: one basis
+  // term's sign. D3: TAPS 1. S1: every lamp baked whole, not only static ones in the box. S2: lampsNow not asked again after a change;
+  // clear() not telling the rig. L1: glass let in; dark faces given texels. L2: the second look at edges off. L3: the half texel
+  // left out. L4: the mesh's own material not put back. S4: a changed thing not looked at again; a bake not holding the lightmap off.
   const D = await import('../../client/lib/render/gidirect.js'), V = (x, y, z) => new T3.Vector3(x, y, z), I = new T3.Matrix4();
   const wall = new T3.Mesh(new T3.BoxGeometry(0.1, 4, 4)); wall.position.set(0.5, 0, 0); wall.updateMatrixWorld(true);
   const room = D.roomTriangles([wall], I), L = (over = {}, own) => D.lampsIn([{ pos: V(2, 0, 0), color: 0xffffff, intensity: 8, range: 10, decay: 2, spot: null, dir: null, ...over }], I, () => own ?? null)[0];
@@ -458,6 +462,10 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
   check('S4 a viewer shown the bake has the lightmap on the meshes it was made for; a thing moved since gets its own material back (the probes light it) and the lightmap again when it is put back; with the setting off nothing wears one',
     same([on, movedOff, backOn, afterBake, wallsMesh.material === wallsOwn], [[1, true], [0, true], 1, 1, true]), [on, movedOff, backOn, afterBake]);
   check('S4 …and a bake pressed while a lightmap is shown sees the room\'s own materials, never the lightmapped copies', again.said?.ok && proxyMats.length > 0 && proxyMats.every(Boolean), [again.said, proxyMats]);
+  // the probes' light node, asked to build for a material (three's builder): a lightmapped copy must not take the probes' light as well
+  const GG = await import('../../client/lib/render/gigrid.js'), U = core.TSL.uniform, Node = GG.localGridNode(class { constructor(l) { this.light = l; for (const k of G.GRID_UNIFORMS) this[k] = U(0); } }, core.TSL.renderGroup);
+  const builds = (material) => { let n = 0; new Node({ texture: {}, falloff: 0, userData: {} }).setup({ material, context: { irradiance: { addAssign: () => { n++; } } } }); return n; };
+  check('S5 a mesh that wears the lightmap is not lit by the probes as well (its texels hold what they would give); every other material is', builds({ userData: { giLightmap: true } }) === 0 && builds({ userData: {} }) === 1 && builds({}) === 1, [builds({ userData: { giLightmap: true } }), builds({})]);
   for (const k of ['fixed', 'live', 'porch']) LR.releaseLight(`complight:${k}`);
 }
 

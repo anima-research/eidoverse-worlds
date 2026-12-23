@@ -109,6 +109,7 @@ onWorldChange((ev) => {
   if (ev.type !== 'change' || !(ev.what === 'pose' || ev.what === 'born') || !moves(ev.id)) changes++;
   if (ev.type !== 'change' || chain.has(ev.id) || state.st.entities?.[ev.id]?.['gi-volume'] !== undefined) touch();
   if (ev.type !== 'change' || lampChain.has(ev.id) || state.st.entities?.[ev.id]?.light !== undefined) lampChanges++;   // a lamp, or what one hangs under
+  if (ev.type !== 'change' || mapChain.has(ev.id)) mapChanges++;   // a thing that wears the lightmap, or what one hangs under
 });
 settings.subscribe('gi.enabled', () => { touch(); bus.emit?.('gi-status'); });
 
@@ -125,25 +126,34 @@ function mapOf(address) {
   if (!maps.has(address)) {
     const got = (async () => { try {
       const r = await fetch(`/eido/sha256/${address.slice(7)}`); if (!r.ok) { maps.delete(address); return { error: 'its lightmap is not on this server' }; }
-      const bytes = new Uint8Array(await r.arrayBuffer()); if (`sha256:${sha256Bytes(bytes)}` !== address) return { error: 'its lightmap is not the file it names' };
+      const bytes = new Uint8Array(await r.arrayBuffer()), t0 = performance.now(), sub = globalThis.crypto?.subtle;   // megabytes: hashed off the page's thread where the browser can
+      const hex = sub ? Array.from(new Uint8Array(await sub.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('') : sha256Bytes(bytes);
+      if (`sha256:${hex}` !== address) return { error: 'its lightmap is not the file it names' };
+      mapMs = performance.now() - t0;
       const map = decodeLightmap(bytes); return map.error ? { error: map.error } : { map };
     } catch { maps.delete(address); return { error: 'its lightmap could not be fetched' }; } })();
     maps.set(address, got); if (maps.size > 4) maps.delete(maps.keys().next().value);
   }
   return maps.get(address);
 }
-let mapAt = -1, mapAsked = 0, mapHeld = false, mapThings = null;   // the world's count of changes when the meshes were last matched; held: a bake is looking at the room
+// mapChanges counts what may change which meshes wear the lightmap: a change to a thing that has worn it (or to what one hangs
+// under), never a person walking by: working the room's hashes out again is tens of milliseconds in a big room.
+let mapChanges = 0, mapAt = -1, mapAsked = 0, mapFull = 0, mapHeld = false, mapThings = null, mapChain = new Set(), mapMs = 0;   // held: a bake is looking at the room
 async function mapNow() {
   const l = lit; if (!l?.file.lightmap || l.shown) return;
   const f = await mapOf(l.file.lightmap); if (lit !== l || l.shown) return;
   if (f.error) { l.mapError = f.error; return; }
-  l.map = f.map; l.shown = makeShown(f.map); l.mapped = 0; mapAt = -1; mapThings = null;
+  const t0 = performance.now(); l.map = f.map; l.shown = makeShown(f.map); l.mapped = 0; mapAt = -1; mapThings = null; mapChain = new Set(); mapMs += performance.now() - t0;
 }
 /** Put the shown lightmap on the meshes it was made for, as the room stands: a thing changed since has another hash, so its
  *  meshes get their own geometry and material back and are lit by the probes. Models arrive late, so it is asked again. */
 function mapSync(t) {
   const l = lit; mapAsked = t; if (mapHeld) { l.mapped = l.shown.sync([]); return; }
-  if (mapAt !== changes || !mapThings) { const fold = foldOfView(state.st), vol = giVolumesOf(fold).find((v) => v.id === l.id); mapThings = new Map(vol ? roomThings(fold, vol).map((x) => [x.hash, x.id]) : []); mapAt = changes; }
+  // again when such a thing changed; and every 10 s while a mesh the file names has no thing here (one changed before this page came, and may be put back)
+  if (mapAt !== mapChanges || !mapThings || (l.unmatched && t - mapFull > 10000)) {
+    const fold = foldOfView(state.st), vol = giVolumesOf(fold).find((v) => v.id === l.id), es = state.st.entities ?? {}; mapThings = new Map(vol ? roomThings(fold, vol).map((x) => [x.hash, x.id]) : []); mapAt = mapChanges; mapFull = t;
+    l.unmatched = false; for (const e of l.map.meshes) { const id = mapThings.get(e.thing); if (id == null) { l.unmatched = true; continue; } for (let k = id; k && !mapChain.has(k); k = es[k]?.parent?.to) mapChain.add(k); }
+  }
   const objs = roomObjects(), roots = new Set([...objs.values()].filter(Boolean)), wanted = [], under = new Map();
   for (const e of l.map.meshes) {
     const id = mapThings.get(e.thing), obj = id != null ? objs.get(id) : null; if (!obj?.parent) continue;
@@ -362,11 +372,11 @@ export function updateGi() {
   }
   if (lit) lit.grid.intensity = lit.energy * glowScale();   // its lamps dim by day as the rig's do
   if (lit && lampsAt !== lampChanges && t - lampsAsked > 500) lampsNow();
-  if (lit?.shown) { lit.shown.intensity(lit.energy * glowScale()); if (t - mapAsked > (mapAt !== changes ? 250 : 1000)) mapSync(t); }
+  if (lit?.shown) { lit.shown.intensity(lit.energy * glowScale()); if (t - mapAsked > (mapAt !== mapChanges ? 250 : 1000)) mapSync(t); }
   if ((building || outlines.size) && t - outlineAt > 250) { outlineAt = t; syncOutlines(); }
 }
 /** EW.gi: the setting, why GI is off here (null: it isn't), how many replans this page has run, each builder-mode outline's state,
  *  the grid in the scene, the one on its way, and the bake in progress (null when none). */
 export const giDebug = () => ({ on: giOn(), off: failed ?? giSupport(renderer), replans, outlines: Object.fromEntries([...outlines].map(([id, o]) => [id, o.obj.userData.giOutline])),
   grid: lit && { id: lit.id, counts: lit.grid.resolution.toArray(), lamps: lit.lamps },
-  lightmap: lit?.map ? { size: [lit.map.width, lit.map.height], density: lit.map.density, meshes: lit.map.meshes.length, on: lit.mapped ?? 0 } : lit?.mapError ?? null, lampsMs: +lampsMs.toFixed(1), coming: coming?.id ?? null, making: making && `${making.i}/${making.steps.length}` });
+  lightmap: lit?.map ? { size: [lit.map.width, lit.map.height], density: lit.map.density, meshes: lit.map.meshes.length, on: lit.mapped ?? 0, ms: +mapMs.toFixed(0) } : lit?.mapError ?? null, lampsMs: +lampsMs.toFixed(1), coming: coming?.id ?? null, making: making && `${making.i}/${making.steps.length}` });
