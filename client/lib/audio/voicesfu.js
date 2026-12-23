@@ -23,10 +23,14 @@ function closePc() {
     catch { }
   }
   pc = null;
+  speakerTracks.clear();
 }
 const routeQueue = [];
 bus.on('sfu-route', (m) => routeQueue.push(m.speaker));
 const speakers = new Map();
+/** Live receiver tracks per speaker on the current `pc` (the server reuses a transceiver by speaker id across drops, so
+ *  WebRTC `ontrack` does not fire a second time when a dropped speaker returns). Cleared in `closePc()`. */
+const speakerTracks = new Map();
 
 export const sfuActive = () => !!pc && pc.connectionState === 'connected';
 export const sfuMicOn = () => !!micStream && wantMic;
@@ -74,7 +78,7 @@ export async function sfuConnect(credential, send) {
     if (viaMsid && viaQueue && viaMsid !== 'default' && viaMsid !== viaQueue) {
       console.warn('[sfu] route identity mismatch — msid', viaMsid, 'vs queue', viaQueue, '(trusting msid)');
     }
-    if (id) attach(id, e.track);
+    if (id) { speakerTracks.set(id, e.track); attach(id, e.track); }
   };
 
   let _sawNonHostCandidate = false;
@@ -395,6 +399,15 @@ export function sfuDropSpeaker(id) {
   s.audio.srcObject = null;
   try { s.an?.disconnect(); } catch { }
   speakers.delete(id);
+}
+
+/** Re-attach a returning speaker's existing live receiver track on the current `pc` when `ontrack` won't fire again. */
+export function sfuRestoreSpeaker(id) {
+  if (!pc || speakers.has(id)) return false;
+  const track = speakerTracks.get(id);
+  if (!track || track.readyState === 'ended') return false;
+  attach(id, track);
+  return true;
 }
 
 export function sfuClose() {

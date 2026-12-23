@@ -2,7 +2,7 @@ import { bus, CONFIG } from '../base.js';
 import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined, sendEarmuffs } from '../net.js';
 import { sfuConnect, sfuOnOffer, sfuOnIce, sfuMic, sfuPeerLevels, sfuMyLevel,
   sfuDiagClient, sfuClose, sfuActive, sfuSpeakerEntries, sfuInboundStats, sfuMicOn,
-  sfuMicWanted, sfuDropSpeaker, sfuRepublishSynth } from './voicesfu.js';
+  sfuMicWanted, sfuDropSpeaker, sfuRestoreSpeaker, sfuRepublishSynth } from './voicesfu.js';
 import { remotes } from '../player/remotes.js';
 import { myState } from '../player/controller.js';
 import { state, onWorldChange } from '../state.js';
@@ -52,6 +52,10 @@ export function initVoiceSfu(name) {
     if (actor === CONFIG.name) return;
     if (gen == null) {
       sfuDropSpeaker(actor);
+      return;
+    }
+    if (sfuRestoreSpeaker(actor)) {
+      console.info(`[sfu] ${actor} returned on reused voice route (gen ${gen}) — re-attached`);
       return;
     }
     if (!sfuActive()) return;
