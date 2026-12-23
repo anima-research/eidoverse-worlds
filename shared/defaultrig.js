@@ -12,12 +12,12 @@ export const RIG_FOUNDED = "studio";
 // toward: where the light stands, seen from the world's middle (unit; +x right, +y up, +z toward a visitor who spawns
 // looking down -z). intensity is on the sky's scale (its noon sun is 2.6). ambient: linear [r, g, b] × energy.
 export const RIGS = Object.freeze({
-  // a soft warm key from the upper front left and a cool fill about a fifth as strong: faces read, shadows stay open
-  studio: Object.freeze({ name: "Key light", color: 0xffe3c2, intensity: 2.4, toward: [-0.5, 0.7, 0.51], ambient: [0.10, 0.13, 0.19], energy: 1 }),
+  // a soft warm key from the upper front left and a cool fill from everywhere: faces read, shadows stay open
+  studio: Object.freeze({ name: "Key light", color: 0xffe3c2, intensity: 2.4, toward: [-0.5, 0.7, 0.51], ambient: [0.17, 0.21, 0.30], energy: 1 }),
   // one hard near-white light and almost no fill: outer space, the dark side nearly black
-  space: Object.freeze({ name: "Key light", color: 0xfff6ec, intensity: 3.0, toward: [-0.62, 0.55, 0.56], ambient: [0.014, 0.018, 0.028], energy: 1 }),
+  space: Object.freeze({ name: "Key light", color: 0xfff6ec, intensity: 3.0, toward: [-0.62, 0.55, 0.56], ambient: [0.02, 0.026, 0.04], energy: 1 }),
   // what a world with no sky looked like before this: the scene's plain sun where it stood, and its sky light flattened to one colour
-  matte: Object.freeze({ name: "Key light", color: 0xfff2e0, intensity: 2.2, toward: [0.501, 0.787, 0.358], ambient: [0.12, 0.16, 0.24], energy: 1 }),
+  matte: Object.freeze({ name: "Key light", color: 0xfff2e0, intensity: 2.2, toward: [0.501, 0.787, 0.358], ambient: [0.22, 0.27, 0.38], energy: 1 }),
 });
 /** The rotation that stands a light's +Z along `toward` (a light shines down its -Z), as [x, y, z, w]. */
 export function towardQ(toward) {
