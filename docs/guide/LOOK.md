@@ -135,7 +135,8 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
   draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
   dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
-- **Which light is the sun.** One directional light lights the world: the first by id. `skyMode` on a directional light
+- **Which light is the sun.** One directional light lights the world: the first by id that is
+  `light-and-sky`, or with none the first that is `light-only`. `skyMode` on a directional light
   says what the sky does: `light-only` (the default: the sky keeps its own clock sun), `light-and-sky` (the sky draws its
   sun where the light points) or `sky-only` (the sky's sun is there and the light lights nothing). Switch the light off
   and the sky goes back to its clock. The gradient sky and the basic sky follow a light; the detailed sky does not yet.

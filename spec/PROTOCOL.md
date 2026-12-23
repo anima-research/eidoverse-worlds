@@ -447,8 +447,9 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
 - **The look**: `@world.sky.gradient {top, horizon, bottom?}` (linear colours;
   OMI_environment_sky, absent bottom = horizon) paints the sky; `rate: 0`
   already pins its clock. A `light {kind: 'directional'}` thing is a sun
-  (KHR_lights_punctual), shining along its −Z; the first by id lights the
-  world. A floor is the ground: `@world.terrain {kind: 'flat', height}` (m),
+  (KHR_lights_punctual), shining along its −Z. One lights the world: the
+  first by id whose `skyMode` is `light-and-sky`, else the first that is
+  `light-only` (absent). A floor is the ground: `@world.terrain {kind: 'flat', height}` (m),
   level everywhere and nothing else; absent terrain is flat at y 0.
 - **Anyone else's components carry a namespace**, `<namespace>/<name>`: a
   domain they control or a handle (`example.org/heart`, `mica/heart`), so two
