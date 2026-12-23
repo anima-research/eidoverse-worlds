@@ -1,5 +1,6 @@
 import { dec } from "./names.js";
 import { qNorm, qHeading } from "../rot.js";
+import { skyWithColor } from "../gradient.js";
 
 export const idOut = (id) => dec(id) ?? id;
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -99,7 +100,7 @@ export function viewState(folded, { recentChat = [], chatTotal = 0 } = {}) {
         else if (k.startsWith("assets:")) st.assets.push(v && typeof v === "object" && Object.keys(v).length ? clone(v) : idOut(k.slice("assets:".length)));
       }
       for (const [k, v] of Object.entries(c)) if (k.startsWith(IMP)) { const n = idOut(k.slice(IMP.length)); if (st[n] == null) st[n] = clone(v); }
-      st.environment = environmentWithOldSky(st.environment, st.sky);
+      st.environment = environmentWithOldSky(st.environment, st.sky); st.sky = skyWithColor(st.sky);
       continue;
     }
     st.entities[idOut(id)] = { ...viewOf(id, c), born: folded.entities[id].born };

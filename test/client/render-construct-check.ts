@@ -154,6 +154,14 @@ try {
   { const [up, level, down] = underBasic.envNow ?? [];
     check("EN2 The basic sky is painted into the environment in the construct's place: blue overhead, bright at the horizon, no channel over 1, dim underfoot.",
       basic?.ok && underBasic.impl === "skymesh" && !!up && up[2] > up[0] * 1.2 && Math.max(...up, ...level) <= 1.01 && Math.max(...level) > 0.5 && lum(down) > 0.02 && lum(down) < 0.5 * lum(level), JSON.stringify({ impl: underBasic.impl, read: underBasic.envNow })); }
+  // EN5: a world's own sky colour is what its metal reflects, and night darkens it there too; then the sky's own colours again
+  { const send = (a: string) => js(`return await (await import('/lib/net.js')).sendRequest('sky', { rate: 0, clouds: 'clear', system: 'skymesh', ${a} });`), pink = "color: { stops: [{ at: 0, color: 0xff7ab8 }, { at: 1, color: 0x4a2a8a }] }";
+    const env = async (what: string, ok: (e: number[][]) => boolean) => { let e: any = null; await until(what, async () => { e = (await rest()).envNow; return Array.isArray(e) && ok(e); }, { ms: 30000 }).catch(() => null); return e; };
+    await send(`hours: 12, ${pink}`); const noon = await env("The pink sky is reflected.", ([, l]) => l[0] > l[2] * 1.5 && l[2] > l[1] * 1.3), [up, level] = noon ?? [[], []];
+    await send(`hours: 0, ${pink}`); const night = await env("The pink sky is dark at midnight.", ([, l]) => l[0] < 0.1);
+    await send("hours: 12"); await env("The blue sky is back.", ([u]) => u[2] > 0.5);
+    check("EN5 A pink and violet sky.color is painted into the environment: pink level, violet overhead, a twentieth of it at midnight.",
+      level[0] > level[2] * 1.5 && level[2] > level[1] * 1.3 && up[2] > up[0] * 2 && !!night && night[1][0] < 0.1 && night[1][0] > 0, JSON.stringify({ noon, night })); }
   // ---- EN4: that image is only reflected. A mirror ball shows the sky; a rough box, on its shaded side and on top, is what it
   // is with a black environment, to a level: the hemisphere is this sky's light on it, and a world lit so keeps its look ----
   const en4 = (name: string, black: boolean) => js(`const { THREE, scene, renderer, camera } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), B = await import('/lib/sky/sky_baked.js'), g = globalThis;

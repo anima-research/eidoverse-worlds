@@ -197,7 +197,7 @@ console.log("\nedits → the fewest door ops:");
     check("one default and one table per kind: a sun's brightness resets to 2.6; through the door a spot made a point keeps its range and drops its cone, a lamp made a sun keeps only a sun's fields at 2.6; a point sent a cone and a sun sent a range and shadows are written without them, saying so; a sun with no intensity reads 2.6 in lightOf and lookOf",
       sunRow?.def === 2.6 && toPoint.ok && !("angle" in P) && !("inner" in P) && P.range === 6 && toSun.ok && JSON.stringify(Object.keys(S).sort()) === '["color","intensity","kind"]' && S.intensity === 2.6
         && pt.ok && ptL && !("angle" in ptL) && JSON.stringify(pt).includes('"dropped":["angle"]') && dl.ok && dlL && !("range" in dlL) && !("shadows" in dlL)
-        && C.lightOf({ light: { kind: "directional" } })?.intensity === 2.6 && Z.lookOf(st, null)?.sun?.intensity === 2.6,
+        && C.lightOf({ light: { kind: "directional" } })?.intensity === 2.6 && Z.lookOf(st)?.sun?.intensity === 2.6,
       JSON.stringify({ def: sunRow?.def, toPoint: toPoint.refused ?? toPoint.errors ?? P, toSun: toSun.refused ?? toSun.errors ?? S, pt: pt.refused ?? ptL, dl: dl.refused ?? dlL, notes: (pt as any).notes })); }
   const rM = editOps(swing, "s", { "motion.amp": "+=10", "motion.plank|degPerSec": 90 });
   const mv = sets(rM, "motion"), cv = sets(rM, "motion:plank");

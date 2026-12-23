@@ -447,9 +447,12 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   its sim lays down by its hips, not by its root, which the sim keeps the rig's hip
   height below them, and any other body by its root. A body sent back from a fall
   arrives standing; only a pose it authored stays.
-- **The look**: `@world.sky.gradient {top, horizon, bottom?}` (linear colours;
-  OMI_environment_sky, absent bottom = horizon) paints the sky; `rate: 0`
-  already pins its clock. A `light {kind: 'directional'}` thing is a sun
+- **The look**: `@world.sky.color` is the colour behind the sky's clouds, sun
+  and stars: `0xRRGGBB`, or a gradient `{stops: [{at, color}, …], blend, space}`
+  from the horizon (`at` 0) to straight up (1), by the angle. It darkens with the
+  sun; `rate: 0` pins the clock. The older `sky.gradient {top, horizon,
+  bottom?}` is read as two stops mixed in linear light (`bottom` dropped, and a
+  `color` beside it wins); a new write of it is refused. A `light {kind: 'directional'}` thing is a sun
   (KHR_lights_punctual), shining along its −Z. One lights the world: the
   first by id whose `skyMode` is `light-and-sky`, else the first that is
   `light-only` (absent). A floor is the ground: `@world.terrain {kind: 'flat', height}` (m),
@@ -1778,7 +1781,7 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
   `climb {points: path, reach: radius, speed}` and `label: name` (the first protocol's clamps); `collision {enabled: false}` is
   `collider {enabled: false}`; `environment`'s `spawn` is `@world.spawn` (a later one a `spawn-point` thing), `bounds`
   `@world.bounds`, `floor` `@world.terrain {kind: 'flat', height: floor}` (a world with a terrain keeps it, and the floor
-  is listed under `unmapped` as the conflict), `sky` `@world.sky.gradient` (sRGB to linear) and
+  is listed under `unmapped` as the conflict), `sky` `@world.sky.color` (two stops, mixed in linear light) and
   a directional `light` thing (the first protocol's sun, defaults included), `particles` a `particles` child naming a
   derived dust document with the first protocol's count, range and colour (within the effect limits). What has
   no home (the sky's `ambient`, a value an effect clamps, an unknown key, or a v1 `particles` `origin` paired with `part` where lifting to a child would detach from the model node) rides `imported:<component>` on its thing and

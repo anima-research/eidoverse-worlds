@@ -228,28 +228,19 @@ export function foldOfView(view) {
   return { entities };
 }
 
-/** Normalize an OMI_environment_sky gradient ({ top, horizon, bottom? } linear [r, g, b] 0..1; absent bottom = horizon), or null. */
-export function normalizeGradient(g) {
-  const rgb = (c) => v3(c) && c.every((x) => x >= 0 && x <= 1);
-  return g && typeof g === "object" && !Array.isArray(g) && rgb(g.top) && rgb(g.horizon)
-    ? { top: [...g.top], horizon: [...g.horizon], bottom: rgb(g.bottom) ? [...g.bottom] : [...g.horizon] }
-    : null;
-}
-
-/** The authored look: {gradient (@world.sky.gradient, OMI_environment_sky; bottom absent = horizon) | null, sun | null, skySun | null}.
+/** The authored look: {sun | null, skySun | null}.
  *  sun: the one lit sun, {id, color, intensity, toward (unit, world: its +Z)}: of the directional light things (componentspec
  *  light.skyMode; absent: light-only), the first by id that is light-and-sky, else the first that is light-only. skySun: the light
  *  the sky draws its sun at, {id, toward}: the first by id that is light-and-sky or sky-only. A light switched off (or under
  *  something switched off) is neither, so the next takes its place, and with none the sky keeps its clock. */
-export function lookOf(st, sky, { poseOf = (id) => worldPose(st, id) } = {}) {
+export function lookOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
   const suns = [];
   for (const id of Object.keys(st?.entities ?? {}).sort()) { const L = st.entities[id].c.light;
     if (id === "@world" || L?.kind !== "directional" || offChain(st, id)) continue;
     const pose = poseOf(id); if (!pose) continue;
     suns.push({ id, L, mode: L.skyMode === "light-and-sky" || L.skyMode === "sky-only" ? L.skyMode : "light-only", toward: qRotate(pose.q ?? [0, 0, 0, 1], [0, 0, 1]) }); }
   const lit = suns.find((s) => s.mode === "light-and-sky") ?? suns.find((s) => s.mode === "light-only"), follow = suns.find((s) => s.mode !== "light-only");
-  return { gradient: normalizeGradient(sky?.gradient),
-    sun: lit ? { id: lit.id, color: Number.isInteger(lit.L.color) ? lit.L.color : 0xffffff, intensity: fin(lit.L.intensity) ? lit.L.intensity : lightDefault("directional").intensity, toward: lit.toward } : null,
+  return { sun: lit ? { id: lit.id, color: Number.isInteger(lit.L.color) ? lit.L.color : 0xffffff, intensity: fin(lit.L.intensity) ? lit.L.intensity : lightDefault("directional").intensity, toward: lit.toward } : null,
     skySun: follow ? { id: follow.id, toward: follow.toward } : null };
 }
 /** Does a world change touch lookOf? @world's sky, any light, the sun thing itself (`sunIds`: the last look's), or a reset. */
