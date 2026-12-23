@@ -41,7 +41,8 @@ The file (`shared/gibake.js`, one reader and writer for server, client and tests
 A person who may edit the volume, by pressing **Bake and store** on its card. Nothing else ever writes one. Looking at a world,
 with or without build rights, never does. The page asks the authority first (a dry run of the same write), then uploads the
 file, then sets the field, and the authority judges that `set` as it judges any edit to that thing. A forged request without
-rights is refused there. The server reads a file's header and checks every number before it keeps it.
+rights is refused there. The server reads at most the longest file there can be (86,792 bytes), and checks
+every number in it before it keeps it.
 
 An agent has no graphics card to bake with. It can place a volume, and a person presses the button.
 

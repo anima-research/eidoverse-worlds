@@ -11,6 +11,8 @@ import { qRotate, qConj, qMul } from "./rot.js";
 
 export const MAGIC = "EIGI", VERSION = 1, COEFFICIENTS = 27, MAX_PROBES = 1000, MAX_LISTED = 4096;
 const HEAD = 24;
+/** The longest file there can be, in bytes: what the server reads of one before it says no. */
+export const MAX_BYTES = HEAD + 8 * MAX_LISTED + 2 * COEFFICIENTS * MAX_PROBES;
 const enc = new TextEncoder(), hash8 = (s) => sha256Bytes(enc.encode(s)).slice(0, 16);   // 8 bytes, as hex
 
 /** {counts: [x, y, z], settings, listed: [hash], sh: Uint16Array (probes × 27)} → the file's bytes. */
