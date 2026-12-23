@@ -1,5 +1,5 @@
 import { THREE, camera } from '../core.js';
-import { bus } from '../base.js';
+import { bus, CONFIG } from '../base.js';
 import { stroke as strokeIcon } from '../ui/icons.js';
 import { plateSize, plateClear, ownClearance, reachAbove, plateBox, CLEAR_MIN, PLATE_W } from './platesize.js';
 import { revealLevel } from './namereveal.js';
@@ -43,7 +43,7 @@ const LABEL_FONT = '600 40px system-ui, "Segoe UI", sans-serif', LABEL_REF = 'Hd
 const labelFont = (ctx) => { ctx.font = LABEL_FONT; try { ctx.letterSpacing = '1.5px'; } catch {} };
 let _labelCtx = null;
 const makeLabel = (name) => {
-  const text = name.slice(0, 24);
+  const text = String(name ?? '').slice(0, 24);
   const m = (_labelCtx ??= document.createElement('canvas').getContext('2d'));
   labelFont(m);
   const ink = m.measureText(text), ref = m.measureText(LABEL_REF);
@@ -213,7 +213,8 @@ export class Nameplate {
       } else {
         this.bubble.position.copy(this.label.position).y += BUBBLE_LIFT;
         this.bubble.material.opacity = THREE.MathUtils.clamp(1 - (d - 26) / 12, 0, 1);
-        this.bubble.visible = !ownHidden;
+        // LOCAL-INFERENCE-STACK §3.4: agent renderer frames draw no speech bubbles.
+        this.bubble.visible = !ownHidden && !CONFIG.renderer;
       }
     }
 
@@ -283,17 +284,22 @@ export class Nameplate {
 
   _placePlate(dt) {
     const r = this._plateRest, sc = this.a.vrm?.scene, h = this.a.vrm?.humanoid;
-    if (!sc || !r || (r.hipsToCrown == null && r.boundsTop == null)) { this.label.position.set(0, 1.95, 0); this._plateDrop = null; return; }
+    const tagPlate = this.a.tagNode?.('nameplate') ?? null;
+    if (!sc || (!tagPlate && (!r || (r.hipsToCrown == null && r.boundsTop == null)))) { this.label.position.set(0, 1.95, 0); this._plateDrop = null; return; }
     this.a.root.updateWorldMatrix(true, false);
     const s = sc.getWorldScale(_pScale).y || 1;
-    const gap = plateGap((r.height ?? 1.7) * s);
+    const gap = plateGap((r?.height ?? 1.7) * s);
     const lift = plateLift(this.a.plateY, s);
-    this._plateDrop = gap + lift;
-    this._plateHeadR = r.headSpan != null ? r.headSpan * s / 2 : 0.1;
+    this._plateDrop = tagPlate ? lift : (gap + lift);
+    this._plateHeadR = r?.headSpan != null ? r.headSpan * s / 2 : 0.1;
     const rootY = this.a.root.getWorldPosition(_pRoot).y;
-    const hipsN = r.hipsToCrown != null ? plateBone(h, 'hips') : null, headN = hipsN ? plateBone(h, 'head') : null;
+    const hipsN = r?.hipsToCrown != null ? plateBone(h, 'hips') : null, headN = hipsN ? plateBone(h, 'head') : null;
     let x, y, z;
-    if (hipsN && headN) {
+    if (tagPlate) {
+      tagPlate.getWorldPosition(_pHips);
+      x = _pHips.x; y = _pHips.y + lift; z = _pHips.z;
+      this._plateLie = 0;
+    } else if (hipsN && headN) {
       const a = _pArgs;
       hipsN.getWorldPosition(_pHips).toArray(a.hips); headN.getWorldPosition(_pHead).toArray(a.head);
       let feetY = Infinity;
@@ -400,6 +406,8 @@ export class Nameplate {
   }
 
   say(text, opts = null) {
+    // LOCAL-INFERENCE-STACK §3.4: agent renderer frames draw no speech bubbles (agents read speech via their own speech gate).
+    if (CONFIG.renderer) return;
     const state = opts?.state ?? null;
     const utt = typeof opts?.utt === 'number' && Number.isSafeInteger(opts.utt) ? opts.utt : null;
     const now = performance.now();

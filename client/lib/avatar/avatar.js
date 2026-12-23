@@ -6,6 +6,7 @@ import { swimPose, usesSwimPose } from '../../../shared/swimpose.js';
 import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
+import { solveTaggedChain, solveAimChain } from '../../../shared/bodyreach.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
 import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts, sunOrSpotReaches } from '../render/lightrig.js';
 import { RENDER_LAYER_BODY } from '../render/casters.js';
@@ -100,6 +101,19 @@ function clipTakeoff(clip) {
   return out;
 }
 const _wearerAt = new THREE.Vector3();
+function restoreReachNodes(av) {
+  if (!av?._reach?.size) return;
+  for (const r of av._reach.values()) {
+    for (const node of [r._nu, r._nl, r._nh, ...(r._tagNodes ?? [])]) {
+      const c = node && av._composed?.get(node);
+      if (c?.live && node.quaternion.equals(c.out)) { node.quaternion.copy(c.base); c.live = false; }
+    }
+    if (r._tagRestPos) {
+      for (const [node, rp] of r._tagRestPos) node.position.copy(rp);
+    }
+  }
+}
+
 let _ghostGeo = null, _ghostMat = null;
 const _ghostTmp = new THREE.Vector3();
 function makeGhostMarker() {
@@ -150,6 +164,7 @@ export class Avatar {
     }
 
     this.mixer = new THREE.AnimationMixer(vrm.scene);
+    this._gestureMixer = new THREE.AnimationMixer(vrm.scene);
     this.actions = {};
     this.extraClips = new Map();
     for (const [slot, clip] of Object.entries(clips)) {
@@ -174,7 +189,8 @@ export class Avatar {
     if (vrm.lookAt) vrm.lookAt.target = this.gaze;
 
     this.face = new Face(this);
-    this.head = vrm.humanoid?.getNormalizedBoneNode?.('head') ?? null;
+    this.bodyTags = vrm.userData?.bodyTags ?? null;
+    this.head = vrm.humanoid?.getNormalizedBoneNode?.('head') ?? this.tagNode('head') ?? null;
     this.pitch = 0;
     this._limp = false;
     this.wings = new Wings(this);
@@ -302,16 +318,49 @@ export class Avatar {
     a.timeScale = slot === 'swim' || slot === 'tread' ? 1 : clipRate(speed, CLIP_SPEED[slot], this.userScale);
   }
 
+  /** Look up a scene node by glTF node index first (surviving Three.js name sanitization of `Mitten.L`, spaces,
+   *  and unnamed nodes), falling back to exact Three.js `.name` when `gltfNodes` is absent. */
+  _nodeByName(name, idx = null) {
+    const byIdx = this.vrm?.userData?.gltfNodes;
+    if (byIdx) {
+      if (Number.isInteger(idx) && byIdx.has(idx)) return byIdx.get(idx);
+      if (name && this.bodyTags?.nodeIndexByName?.has(name)) {
+        const mapped = byIdx.get(this.bodyTags.nodeIndexByName.get(name));
+        if (mapped) return mapped;
+      }
+    }
+    if (!name || !this.vrm?.scene) return null;
+    if (!this._namedNodes) {
+      this._namedNodes = new Map();
+      this.vrm.scene.traverse((o) => { if (o.name && !this._namedNodes.has(o.name)) this._namedNodes.set(o.name, o); });
+    }
+    return this._namedNodes.get(name) ?? null;
+  }
+
+  /** Resolve a singular body tag (`root`, `head`, `gaze`, `seat`, `pelvis`, `nameplate`) to its live Three.js node. */
+  tagNode(tag) {
+    const nm = this.bodyTags?.tags?.[tag];
+    const idx = this.bodyTags?.tagIndices?.[tag];
+    return (nm || Number.isInteger(idx)) ? this._nodeByName(nm, idx) : null;
+  }
+
   /** Standing height in metres, from the skeleton with its rotations zeroed (the head joint plus a forehead — the stature
-   *  rule the portrait framing uses), at this body's current size, cached per size. What water depth is measured against.
-   *  A hips translation is left as posed (restBonePositions), so a first reading under a crouching pose is low, and kept. */
+   *  rule the portrait framing uses), falling back to mesh bounds for non-humanoid bodies. */
   bodyHeight() {
     const key = this.userScale ?? 1;
     if (this._bodyH && this._bodyHKey === key) return this._bodyH;
     let h = 1.7 * key;
     try {
       const r = this.restBonePositions(['head']);
-      if (r?.head) h = Math.min(4, Math.max(0.5, r.head.y - this.root.position.y + 0.13));
+      if (r?.head) {
+        h = Math.min(4, Math.max(0.5, r.head.y - this.root.position.y + 0.13));
+      } else {
+        const box = this.visualBounds(new THREE.Box3());
+        if (box) {
+          const span = box.max.y - Math.min(this.root.position.y, box.min.y);
+          if (Number.isFinite(span) && span > 0.1) h = Math.min(4, Math.max(0.3, span));
+        }
+      }
     } catch { }
     this._bodyH = h; this._bodyHKey = key;
     return h;
@@ -364,9 +413,11 @@ export class Avatar {
 
   /** Fill in the clips that weren't needed to stand up, one at a time in idle moments. Safe to call twice. */
   async hydrateClips() {
+    if (!this.vrm.humanoid) return;
     if (this._hydrating) return this._hydrating;
     this._hydrating = (async () => {
       for (const [slot, name] of [...LATER_CLIPS.map((s) => [s, s]), ['sitchair', SEAT_CLIPS.chair]]) {
+        if (this.actions[slot]) continue;
         await idleYield();
         try {
           const clip = await clipFor(this.vrm, name);
@@ -381,10 +432,39 @@ export class Avatar {
     return this._hydrating;
   }
 
-  /** Play a gesture over locomotion. Returns when it's queued, not done. */
+  /** Play a gesture over locomotion. Creator-authored clips play as layered overlays (un-animated joints keep the
+   *  underlying locomotion/state clip); bodies without `vrm.humanoid` never retarget VRMA clips and return structured
+   *  `{ ok: false, applied: false, code: 'unsupported', available }` when the requested clip is missing. */
   async playOnce(name) {
+    // 1) Creator-authored clip slot wins for both non-humanoid and humanoid bodies (§4).
+    // Play on a dedicated gesture mixer after the base mixer so animated joints take 100% weight
+    // instead of normalizing 50/50 with the base clip, while un-animated joints pass through intact.
+    const creatorSlots = this.vrm.userData?.bodyTags?.clips ?? null;
+    const creatorBase = (creatorSlots && Object.hasOwn(creatorSlots, name)) ? this.actions[name] : null;
+    if (creatorBase) {
+      if (this.onceAnim) this.cancelOnce();
+      const clip = creatorBase.getClip();
+      this._gestureMixer ??= new THREE.AnimationMixer(this.vrm.scene);
+      const gestureAction = this._gestureMixer.clipAction(clip);
+      gestureAction.setLoop(THREE.LoopOnce, 1);
+      gestureAction.clampWhenFinished = true;
+      gestureAction.enabled = true;
+      gestureAction.setEffectiveWeight(1);
+      gestureAction.reset().play();
+      const dur = clip.duration || 0.5;
+      this.onceAnim = { action: gestureAction, overlay: true, until: performance.now() + dur * 1000 };
+      return { ok: true, applied: true, clip: name };
+    }
+    if (!this.vrm.humanoid) {
+      return {
+        ok: false,
+        applied: false,
+        code: 'unsupported',
+        available: Object.keys(this.actions),
+      };
+    }
     const file = ANIM_CLIPS[name];
-    if (!file) return;
+    if (!file) return { ok: false, applied: false, code: 'unsupported', available: Object.keys(ANIM_CLIPS) };
     try {
       let action = this.extraClips.get(file);
       if (!action) {
@@ -399,12 +479,22 @@ export class Avatar {
       this.onceAnim = null;
       this._setAction(action, `once:${name}`);
       this.onceAnim = { action, until: performance.now() + dur * 1000 };
-    } catch (e) { report(`gesture ${name}`, e); }
+      return { ok: true, applied: true, clip: name };
+    } catch (e) { report(`gesture ${name}`, e); return { ok: false, applied: false, code: 'error', error: String(e?.message ?? e) }; }
   }
   cancelOnce() {
     if (!this.onceAnim) return;
-    const action = this.onceAnim.action;
+    const { action, overlay } = this.onceAnim;
     this.onceAnim = null;
+    if (overlay) {
+      action.stop();
+      this._gestureMixer?.stopAllAction();
+      // Three.js skips re-writing constant base tracks after a second mixer stops; flush live base bindings back now.
+      for (const b of this.mixer._bindings ?? []) {
+        if (b.useCount > 0) b.binding.setValue(b.buffer, (this.mixer._accuIndex + 1) * b.valueSize);
+      }
+      return;
+    }
     action.fadeOut(0.25);   // a clamped LoopOnce holds its final frame at full weight forever otherwise
     if (this.current === action) this.current = null;
   }
@@ -412,7 +502,7 @@ export class Avatar {
   _resolveBones(names) {
     const out = [];
     for (const n of names) {
-      const node = this.vrm.humanoid?.getNormalizedBoneNode?.(n);
+      const node = this.vrm.humanoid?.getNormalizedBoneNode?.(n) ?? this._rawBone(n);
       if (node) out.push([n, node]);
     }
     return out;
@@ -423,7 +513,7 @@ export class Avatar {
       this._rawBones = new Map();
       this.vrm.scene.traverse((o) => { if (o.isBone && o.name && !this._rawBones.has(o.name)) this._rawBones.set(o.name, o); });
     }
-    return this._rawBones.get(name) ?? null;
+    return this._rawBones.get(name) ?? (!this.vrm?.humanoid ? this._nodeByName(name) : null);
   }
 
   _rawRest(node) {
@@ -543,8 +633,12 @@ export class Avatar {
    *  `target` is either [x,y,z] in WORLD space or a function returning one —
    *  pass the function when the thing being reached for can move. */
   setReach(key, target, opts = {}) {
-    if (!REACH_CHAINS[key]) return false;
-    if (!this._measureChain(key)) return false;
+    const tagChain = this.bodyTags?.ok ? this.bodyTags.chains?.[key] : null;
+    const usesTwoBone = !tagChain || (this.bodyTags.fromVrm && tagChain.mode !== 'aim' && tagChain.stretch === 1.0 && Boolean(REACH_CHAINS[key]));
+    if (usesTwoBone) {
+      if (!REACH_CHAINS[key]) return false;
+      if (!this._measureChain(key)) return false;
+    }
     this._reach ??= new Map();
     const prev = this._reach.get(key);
     this._reach.set(key, {
@@ -577,10 +671,7 @@ export class Avatar {
 
   _applyReach(dt, now) {
     if (!this._reach?.size) return;
-    for (const r of this._reach.values()) for (const node of [r._nu, r._nl, r._nh]) {
-      const c = node && this._composed.get(node);
-      if (c?.live && node.quaternion.equals(c.out)) { node.quaternion.copy(c.base); c.live = false; }
-    }
+    restoreReachNodes(this);
     for (const [key, r] of this._reach) {
       if (r.wantWeight !== 0) continue;
       r.weight += (r.wantWeight - r.weight) * Math.min(1, 12 * dt);
@@ -593,8 +684,70 @@ export class Avatar {
     for (const e of plan.blocked) { e.reach.bound = ['cyclic-reach']; e.reach.gap = null; }
     for (const { limb: key, reach: r } of plan.order) {
       if (r.wantWeight !== 0) r.weight += (r.wantWeight - r.weight) * Math.min(1, 12 * dt);
-      const ch = this._measureChain(key);
-      if (!ch) { this._reach.delete(key); continue; }
+      const tagChain = this.bodyTags?.ok ? this.bodyTags.chains?.[key] : null;
+      const ch = (tagChain && !this.bodyTags.fromVrm) ? null : this._measureChain(key);
+      if (!ch || (tagChain && tagChain.mode === 'aim') || (tagChain && tagChain.stretch !== 1.0)) {
+        // Non-humanoid / tagged reach chain (`bodyTags.chains[key]`: Aim Chain FK or Stretchy/Floating Position IK)
+        if (!tagChain) { this._reach.delete(key); continue; }
+        const raw = typeof r.target === 'function' ? r.target() : r.target;
+        const tw = Array.isArray(raw) ? raw : raw?.pos;
+        const normal = Array.isArray(raw) ? null : raw?.normal;
+        if (!tw || tw.length !== 3 || !tw.every(Number.isFinite)) { r.bound = ['no-target']; continue; }
+
+        this.root.updateMatrixWorld(true);
+        const invRoot = this.root.matrixWorld.clone().invert();
+        const localTarget = new THREE.Vector3(tw[0], tw[1], tw[2]).applyMatrix4(invRoot).toArray();
+        const localNormal = (r.palm !== false && Array.isArray(normal) && normal.length === 3 && normal.every(Number.isFinite))
+          ? new THREE.Vector3(normal[0], normal[1], normal[2]).transformDirection(invRoot).toArray()
+          : null;
+        const nodeObjs = tagChain.nodes.map((nm, i) => this._nodeByName(nm, tagChain.nodeIndices?.[i])).filter(Boolean);
+        if (nodeObjs.length !== tagChain.nodes.length) { r.bound = ['missing-nodes']; continue; }
+        const chainNodeMap = new Map(tagChain.nodes.map((nm, i) => [nm, nodeObjs[i]]));
+        r._tagRestPos ??= new Map(nodeObjs.map((n) => [n, n.position.clone()]));
+        r._tagNodes = nodeObjs;
+        const rootWorldQ = this.root.getWorldQuaternion(new THREE.Quaternion());
+        const invRootWorldQ = rootWorldQ.clone().invert();
+        // Snapshot each node's pre-reach orientation in avatar-root frame BEFORE mutating any parent in the chain
+        const baseRootQs = new Map(nodeObjs.map((n) => [
+          n, invRootWorldQ.clone().multiply(n.getWorldQuaternion(new THREE.Quaternion())),
+        ]));
+        const joints = nodeObjs.map((n, i) => ({
+          name: tagChain.nodes[i],
+          pos: n.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRoot).toArray(),
+        }));
+        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal });
+        if (!out.ok) { r.bound = [out.why]; continue; }
+        r.bound = out.bound; r.gap = out.gap; r.penetration = 0; r.palmResidual = null;
+        r.solved = { hand: this.root.localToWorld(_rv4.set(...out.tip)).toArray(), mode: out.mode, stretched: out.stretched };
+        const applyPos = out.floating || (typeof out.stretched === 'number' && out.stretched > 1.0001);
+        for (const sj of out.joints) {
+          const n = chainNodeMap.get(sj.name) ?? this._nodeByName(sj.name);
+          if (!n) continue;
+          const solvedWQ = sj.worldQ ?? sj.q;
+          if (solvedWQ) {
+            const baseRootQ = baseRootQs.get(n) ?? new THREE.Quaternion();
+            const wantRootQ = new THREE.Quaternion(solvedWQ[0], solvedWQ[1], solvedWQ[2], solvedWQ[3]).multiply(baseRootQ);
+            n.parent?.updateWorldMatrix(true, false);
+            const pRootQ = n.parent
+              ? invRootWorldQ.clone().multiply(n.parent.getWorldQuaternion(new THREE.Quaternion()))
+              : new THREE.Quaternion();
+            const targetLocalQ = pRootQ.invert().multiply(wantRootQ).normalize();
+            this._writeBone(n, targetLocalQ.toArray(), r.weight);
+            n.updateMatrixWorld(true);
+          }
+          if (applyPos && sj.worldPos) {
+            const rp = r._tagRestPos.get(n);
+            if (rp) {
+              const worldPt = this.root.localToWorld(new THREE.Vector3(sj.worldPos[0], sj.worldPos[1], sj.worldPos[2]));
+              n.parent?.updateWorldMatrix(true, false);
+              const parentLocal = n.parent ? n.parent.worldToLocal(worldPt) : worldPt;
+              n.position.copy(rp).lerp(parentLocal, r.weight);
+              n.updateMatrixWorld(true);
+            }
+          }
+        }
+        continue;
+      }
 
       const raw = typeof r.target === 'function' ? r.target() : r.target;
       const tw = Array.isArray(raw) ? raw : raw?.pos;
@@ -784,8 +937,27 @@ export class Avatar {
     const h = this.vrm.humanoid; const k = this._anchorWant;
     const bone = (n) => h?.getRawBoneNode?.(n) ?? h?.getNormalizedBoneNode?.(n) ?? null;
     let p = null;
-    if (k === 'hips' || k === 'head') { const n = bone(k); if (n) p = n.getWorldPosition(_sa1); }
-    else if (k === 'feet') { const l = bone('leftFoot'), r = bone('rightFoot'); if (l && r) p = l.getWorldPosition(_sa1).add(r.getWorldPosition(_sa2)).multiplyScalar(0.5); }
+    if (k === 'hips') {
+      const n = bone('hips') ?? this.tagNode('seat') ?? this.tagNode('pelvis');
+      if (n) p = n.getWorldPosition(_sa1);
+    } else if (k === 'head') {
+      const n = bone('head') ?? this.tagNode('head');
+      if (n) p = n.getWorldPosition(_sa1);
+    } else if (k === 'feet') {
+      const l = bone('leftFoot'), r = bone('rightFoot');
+      if (l && r) {
+        p = l.getWorldPosition(_sa1).add(r.getWorldPosition(_sa2)).multiplyScalar(0.5);
+      } else if (this.bodyTags?.ok && this.bodyTags.feet) {
+        const footNodes = Object.entries(this.bodyTags.feet)
+          .map(([fk, nm]) => this._nodeByName(nm, this.bodyTags.footIndices?.[fk]))
+          .filter(Boolean);
+        if (footNodes.length) {
+          p = _sa1.set(0, 0, 0);
+          for (const fn of footNodes) p.add(fn.getWorldPosition(_sa2));
+          p.multiplyScalar(1 / footNodes.length);
+        }
+      }
+    }
     if (!p) { this._anchorOff = null; return; }
     this.root.worldToLocal(p);
     if (k === 'feet') p.y -= (this._footRestY ?? 0) * this.vrm.scene.scale.y;
@@ -1161,11 +1333,18 @@ export class Avatar {
   update(dt, now = performance.now()) {
     this._stepXfade(dt);
     const BC = globalThis.__ewBC ?? (() => {});
-    if (this.onceAnim && now > this.onceAnim.until) this.cancelOnce();
+    if (this.onceAnim && (now > this.onceAnim.until || (this.onceAnim.overlay && this.onceAnim.action.paused))) this.cancelOnce();
 
     if (this._sb) this._applySeatBlend(dt);
     BC('av:mixer');
     this.mixer.update(dt);
+    if (this.onceAnim?.overlay && this._gestureMixer) {
+      this._gestureMixer.update(dt);
+      // Three.js PropertyMixer.apply skips writing unchanged keyframes, letting a moving base/idle mixer win during a held gesture pose; flush active gesture bindings each frame.
+      for (const b of this._gestureMixer._bindings ?? []) {
+        if (b.useCount > 0) b.binding.setValue(b.buffer, (this._gestureMixer._accuIndex + 1) * b.valueSize);
+      }
+    }
     if (this.bodyRuntime && !this._limp) this.bodyRuntime.afterMixer(this.vrm, this.mixer);
     for (const node of this._swimNodes ?? []) {
       const r=this._composed.get(node);
@@ -1183,9 +1362,35 @@ export class Avatar {
 
     BC('av:park');
     if (this._limp) this._park();
+    // Clamped non-humanoid gaze aim (1-joint `solveAimChain` on `gaze` -> `head` tag) when VRM lookAt is absent
+    let gazeWroteHead = false;
+    if (!this.vrm.lookAt && !this._limp && this.face?._hasGaze && this.face.gazeGoal) {
+      const gazeNode = this.tagNode('gaze') ?? this.tagNode('head');
+      if (gazeNode) {
+        this.root.updateMatrixWorld(true);
+        const inv = this.root.matrixWorld.clone().invert();
+        const origin = gazeNode.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv).toArray();
+        const target = this.face.gazeGoal.clone().applyMatrix4(inv).toArray();
+        const g = solveAimChain({ joints: [{ name: gazeNode.name || 'gaze', pos: origin }], target, maxBendDeg: 60, tipOffset: [0, 0, 1] });
+        const gq = g.ok ? g.joints?.[0]?.q : null;
+        if (gq) {
+          const rootWorldQ = this.root.getWorldQuaternion(new THREE.Quaternion());
+          const invRootWorldQ = rootWorldQ.clone().invert();
+          const baseRootQ = invRootWorldQ.clone().multiply(gazeNode.getWorldQuaternion(new THREE.Quaternion()));
+          const wantRootQ = new THREE.Quaternion(gq[0], gq[1], gq[2], gq[3]).multiply(baseRootQ);
+          gazeNode.parent?.updateWorldMatrix(true, false);
+          const pRootQ = gazeNode.parent
+            ? invRootWorldQ.clone().multiply(gazeNode.parent.getWorldQuaternion(new THREE.Quaternion()))
+            : new THREE.Quaternion();
+          const localQ = pRootQ.invert().multiply(wantRootQ).normalize();
+          this._writeBone(gazeNode, localQ.toArray(), 1);
+          if (gazeNode === this.head) gazeWroteHead = true;
+        }
+      }
+    }
 
     BC('av:head');
-    if (this.head && !this._limp) {
+    if (this.head && !this._limp && !gazeWroteHead) {
       const r = this._composeBegin(this.head);
       if (this.pitch) {
         this.head.quaternion.premultiply(
@@ -1203,7 +1408,7 @@ export class Avatar {
 
     BC('av:reach');
     if (this._reach?.size && !this._limp) this._applyReach(dt, now);
-    else if (this._limp && this._reach?.size) this._reach.clear();
+    else if (this._limp && this._reach?.size) { restoreReachNodes(this); this._reach.clear(); }
 
     this.face.update(dt, now);
 
@@ -1317,7 +1522,10 @@ export class Avatar {
     if (this.__simHair) this._releaseHair();
     this._combHair();
     if (this.__springsLimp) this._springsLimp(false);
+    restoreReachNodes(this);
+    this._reach?.clear();
     this.mixer.stopAllAction();
+    this._gestureMixer?.stopAllAction();
     this._composed.clear();
     releaseVRM(this.vrm);
   }
@@ -1378,8 +1586,20 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false } =
     capEmissive(vrm, bodyDef?.def?.emissiveMax);
     work.phase('clips');
     const clips = {};
-    for (const slot of slots) {
-      try { clips[slot] = await clipFor(vrm, slot, { priority }); } catch (e) { report(`clip ${slot}`, e); }
+    // Register creator-authored glTF clips mapped in `asset.extras.eidoverse.body.clips` first (creator clips win;
+    // bodies without `vrm.humanoid` NEVER run humanoid VRMA retargeting — missing locomotion slots stay `clip: "none"`).
+    const rawAnims = Array.isArray(vrm.userData?.rawAnimations) ? vrm.userData.rawAnimations : [];
+    const byAnimName = new Map(rawAnims.map((a) => [a.name, a]));
+    const slotMap = vrm.userData?.bodyTags?.clips ?? {};
+    for (const [slot, clipName] of Object.entries(slotMap)) {
+      const anim = byAnimName.get(clipName);
+      if (anim) clips[slot] = anim;
+    }
+    if (vrm.humanoid) {
+      for (const slot of slots) {
+        if (clips[slot]) continue;
+        try { clips[slot] = await clipFor(vrm, slot, { priority }); } catch (e) { report(`clip ${slot}`, e); }
+      }
     }
     work.phase('compile');
     if (vrmWarmed(vrm)) {
@@ -1402,7 +1622,7 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false } =
     }
     const av = new Avatar(id, vrm, clips, { lamps: bodyDef?.def?.lamps !== false });
     av.bodyRuntime = bodyRuntime;
-    if (!full) av.hydrateClips();
+    if (!full && vrm.humanoid) av.hydrateClips();
     return av;
   } finally { loadDone(`avatar:${id}`); work.end(); }
 }

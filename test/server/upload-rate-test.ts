@@ -154,7 +154,7 @@ else { const fs = require("node:fs"), real = fs.fsyncSync, synced: string[] = []
   check("G3-088 a new image, sound and heightmap (picture and grid) are each written to a synced temp, then renamed to their name",
     img.status === 200 && aud.status === 200 && hm.status === 200
     && viaTemp(img.body.path) && viaTemp(aud.body.path) && viaTemp(hm.body.png) && viaTemp(hm.body.grid), { img, aud, hm, synced });
-  const avatar = join(OPT, "eidoverse/assets/vrms/g3088.vrm");
+  const avatar = join(OPT, "eidoverse/assets/vrms/g3088.glb");
   check("G3-088 an avatar uploaded over one of the same name is written to a synced temp and renamed, never written in place",
     av1.status === 200 && av2.status === 200 && synced.filter((p) => p.startsWith(`${avatar}.`) && p.endsWith(".tmp")).length === 2
     && !synced.includes(avatar) && require("node:fs").readFileSync(avatar, "utf8").includes('"two"'), { av1, av2, synced });

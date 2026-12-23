@@ -124,11 +124,14 @@ export function contextMenu(x, y, items, pick) {
     b.onclick = () => { closeContextMenu(); pick(it.k); };
     m.append(b);
   }
+  m.style.maxHeight = 'min(70vh, 420px)';
+  m.style.overflowY = 'auto';
+  m.style.overscrollBehavior = 'contain';
   document.body.append(m);
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.max(6, Math.min(x, innerWidth - r.width - 6))}px`;
   m.style.top = `${Math.max(6, Math.min(y, innerHeight - r.height - 6))}px`;
-  const off = (e) => { if (e.type === 'keydown' && e.key !== 'Escape') return; if (e.type === 'pointerdown' && m.contains(e.target)) return; if (e.type === 'keydown') e.preventDefault(); closeContextMenu(); };
+  const off = (e) => { if (e.type === 'keydown' && e.key !== 'Escape') return; if ((e.type === 'pointerdown' || e.type === 'wheel') && m.contains(e.target)) return; if (e.type === 'keydown') e.preventDefault(); closeContextMenu(); };
   m._off = off;
   for (const ev of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(ev, off, true);
   return m;

@@ -5,6 +5,8 @@ import { poseChannels } from "../shared/humanoid.js";
 import { clampBodyScale } from "../shared/presencewire.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import { CONTACT_POINTS, FAIL_CLOSED_BODY_BOUNDS, contactSeed, bodyProfileFromGltf, resolveContactAnchor, type BodyBounds, type ContactPoint } from "../shared/contact.js";
+import { bodyTagsFromGltf, advertisedReachNames } from "../shared/bodytags.js";
+import { solveTaggedChain } from "../shared/bodyreach.js";
 import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leafforce.js";
 import { bodyFrame, fromBody } from "../shared/joints.js";
 import { colliderFor } from "../shared/bodyscale.js";
@@ -552,6 +554,8 @@ export class ReachBody {
   av: any;
   readonly contactSpecs: Record<string, ContactPoint>;
   readonly bounds: BodyBounds | null;
+  readonly bodyTags: ReturnType<typeof bodyTagsFromGltf> | null;
+  private anchorCtx: any;
   private chains = new Map<string, any>();
   private restPositions = new Map<string, any>();
   private restAxes: Record<string, number[]>;
@@ -563,6 +567,8 @@ export class ReachBody {
     this.av = m.rig.makeAvatar(P, { vrm0: !!(P as any).__vrm0, realParent });
     this.restAxes = (P as any).__restAxes ?? {};
     const anchorCtx = m.rig.makeContactAnchorCtx(this.av, gltf, P, { strict: true });
+    this.anchorCtx = anchorCtx;
+    this.bodyTags = gltf ? (() => { try { return bodyTagsFromGltf(gltf); } catch { return null; } })() : null;
     let prof: { contacts: Record<string, ContactPoint>; bounds: BodyBounds | null };
     try { prof = gltf ? bodyProfileFromGltf(gltf, anchorCtx, { strict: true }) : { contacts: CONTACT_POINTS, bounds: null }; }
     catch { prof = { contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS }; }
@@ -672,10 +678,42 @@ export class ReachBody {
     return this.chains.get(limb);
   }
 
-  /** Arm span of one chain, for "get closer" advice. */
+  /** Arm span of one chain (humanoid or tagged `reach:*`), for "get closer" advice. */
   armLength(limb: string): number | null {
     const ch = this.chain(limb);
-    return ch ? ch.L1 + ch.L2 : null;
+    if (ch) return ch.L1 + ch.L2;
+    const tagChain = this.bodyTags?.ok ? this.bodyTags.chains?.[limb] : null;
+    if (!tagChain) return null;
+    if (tagChain.mode !== "aim" && tagChain.maxExtendM != null) return tagChain.maxExtendM;
+    const joints = this.taggedJoints(tagChain);
+    if (!joints || joints.length < 2) return null;
+    let total = 0;
+    for (let i = 0; i < joints.length - 1; i++) {
+      const a = joints[i]!.pos, b = joints[i + 1]!.pos;
+      total += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    }
+    return total;
+  }
+
+  private taggedJoints(tagChain: any): { name: string; pos: number[] }[] | null {
+    if (!tagChain || !this.anchorCtx) return null;
+    const T = this.m.THREE;
+    this.av.root.updateMatrixWorld(true);
+    const invRoot = this.av.root.matrixWorld.clone().invert();
+    const out: { name: string; pos: number[] }[] = [];
+    const nodes = tagChain.nodes ?? [];
+    const indices = tagChain.nodeIndices ?? [];
+    for (let i = 0; i < nodes.length; i++) {
+      const nm = nodes[i];
+      const idx = indices[i];
+      const node = this.anchorCtx.rawNode?.(nm, idx) ?? this.anchorCtx.boneNode?.(nm);
+      if (!node) return null;
+      const wp = this.anchorCtx.localToWorld(node, [0, 0, 0]);
+      if (!Array.isArray(wp) || wp.length !== 3) return null;
+      const lp = new T.Vector3(wp[0], wp[1], wp[2]).applyMatrix4(invRoot).toArray();
+      out.push({ name: nm, pos: lp });
+    }
+    return out;
   }
 
   /** Solve one limb toward a world target at the CURRENT pose. Returns plain
@@ -686,7 +724,51 @@ export class ReachBody {
 
   private solveNormalized(limb: string, target: number[] | { pos: number[]; normal?: number[] }, opts: { palm?: boolean; apply?: boolean; history?: any; dt?: number }) {
     const ch = this.chain(limb);
-    if (!ch) return { ok: false as const, why: `this body's rig has no measurable ${limb} chain (an upper bone, a lower bone hanging from it, and its end), so the solver can't move this limb; another limb may have one` };
+    if (!ch) {
+      // Non-humanoid / tagged `reach:<name>` chain via shared `solveTaggedChain` (Aim Chain FK or Stretchy/Floating Position IK)
+      const tagChain = this.bodyTags?.ok ? this.bodyTags.chains?.[limb] : null;
+      if (!tagChain) {
+        if (this.bodyTags?.fromVrm && ["leftHand", "rightHand", "leftFoot", "rightFoot"].includes(limb)) {
+          return {
+            ok: false as const,
+            why: `this body's rig has no measurable ${limb} chain (missing upper/lower/end bones), so the solver can't move this limb; another limb may have one`,
+          };
+        }
+        const adv = advertisedReachNames(this.bodyTags);
+        return {
+          ok: false as const,
+          why: adv.length
+            ? `this body has no "${limb}" reach chain; advertised reach tags: ${adv.join(", ")}`
+            : `this body has no reach tags`,
+        };
+      }
+      const joints = this.taggedJoints(tagChain);
+      if (!joints) return { ok: false as const, why: `tagged chain "${limb}" references nodes missing from this body` };
+      const T = this.m.THREE;
+      const tw = Array.isArray(target) ? target : target.pos;
+      const n = !Array.isArray(target) && opts.palm !== false ? target.normal : null;
+      const invRoot = this.av.root.matrixWorld.clone().invert();
+      const localTarget = new T.Vector3(tw[0], tw[1], tw[2]).applyMatrix4(invRoot).toArray();
+      const localNormal = Array.isArray(n) && n.length === 3
+        ? new T.Vector3(n[0], n[1], n[2]).transformDirection(invRoot).toArray()
+        : null;
+      const solved = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal });
+      if (!solved.ok) return { ok: false as const, why: String(solved.why) };
+      const worldShoulder = this.av.root.localToWorld(new T.Vector3(...solved.shoulder)).toArray() as number[];
+      const worldTip = this.av.root.localToWorld(new T.Vector3(...solved.tip)).toArray() as number[];
+      return {
+        ok: true as const,
+        gap: Number(solved.gap ?? NaN),
+        bound: (solved.bound ?? []) as string[],
+        penetration: 0,
+        palmResidual: null,
+        shoulder: worldShoulder,
+        tip: worldTip,
+        mode: solved.mode,
+        stretched: solved.stretched,
+        history: {},
+      };
+    }
     const tw = Array.isArray(target) ? target : target.pos;
     const n = !Array.isArray(target) && opts.palm !== false ? target.normal : null;
     const palm = Array.isArray(n) && n.length === 3 ? { dir: [-n[0], -n[1], -n[2]] } : null;

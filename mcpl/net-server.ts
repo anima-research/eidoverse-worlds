@@ -17,10 +17,12 @@ import {
   type ChannelsPublishResult,
 } from "@animalabs/mcpl-core";
 import {
-  CAP, capabilityMatches, MCPL_ADVERTISEMENT, FEATURE_SETS,
+  CAP, CHAT, EIDO, capabilityMatches, MCPL_ADVERTISEMENT, FEATURE_SETS,
 } from "./declaration.ts";
 import { WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
 import { ChatCache } from "./chat-cache.ts";
+import { createVisionStore, fetchHostVisionBudget, type AgentVisionSettings } from "./vision-store.ts";
+import { VisionStreamController } from "./vision-stream.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
@@ -69,6 +71,8 @@ if (seqMigrated) {
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
 const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; earmuffs?: number | null }> =
   (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; earmuffs?: number | null }>) ?? {};
+const visionCfg: Record<string, AgentVisionSettings> =
+  (_state.__vision as Record<string, AgentVisionSettings>) ?? {};
 type DepartedMemo = { world: string; dial?: string };
 const lastWorld: Record<string, { world: string; home: string }> =
   (_state.__world as Record<string, { world: string; home: string }>) ?? {};
@@ -107,12 +111,15 @@ const lastSeen: Record<string, number> = Object.fromEntries(
 ) as Record<string, number>;
 function persistState() {
   try {
-    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __world: lastWorld, __departed: departedWorld }));
+    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __vision: visionCfg, __world: lastWorld, __departed: departedWorld }));
   } catch (e) {
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     console.error("[mcpl] state persist failed:", (e as Error).message);
   }
 }
+const visionStore = createVisionStore(visionCfg, persistState, (id) => {
+  sessions.get(id)?.syncVisionMode();
+});
 if (seqMigrated) persistState();
 
 // Without a JS handler, SIGTERM can land between persistState's write and rename; a handler makes it event-loop
@@ -225,6 +232,111 @@ class Session {
     this.agent.setHostStalled(stalled);
   }
 
+  private lastWakeFrameAt = 0;
+  private visionStream = new VisionStreamController(
+    (frame) => {
+      if (!this.attached || !this.granted(CAP.channelsIncoming)) return;
+      const note = frame.clamped && frame.clampReason
+        ? `[stream frame #${frame.seq}: ${frame.width}x${frame.height} ${frame.mimeType} @ ${frame.fps} fps, clamped: ${frame.clampReason}]`
+        : `[stream frame #${frame.seq}: ${frame.width}x${frame.height} ${frame.mimeType} @ ${frame.fps} fps]`;
+      const params: ChannelsIncomingParams = {
+        messages: [{
+          channelId: this.channelId,
+          messageId: `vstream-${Date.now()}-${frame.seq}`,
+          author: { id: "world", name: this.agent.world },
+          timestamp: new Date().toISOString(),
+          content: [{ type: "image", data: frame.data, mimeType: frame.mimeType }, { type: "text", text: note }] as any,
+          tags: [CHAT.ambient, EIDO.visionFrame],
+          metadata: { visionMode: "stream", seq: frame.seq, width: frame.width, height: frame.height, fps: frame.fps },
+        }],
+      };
+      this.conn.sendRequest(method.CHANNELS_INCOMING, params).catch((e) => {
+        console.error(`[${ts()}] [vstream:${this.auth.id}] channels/incoming failed: ${(e as Error).message?.slice(0, 120)}`);
+      });
+    },
+    (reason) => {
+      if (!this.attached || !this.granted(CAP.channelsIncoming)) return;
+      this.deliver(`* vision stream stopped: ${reason}`, { id: "world", name: this.agent.world }, {
+        tags: [CHAT.ambient, CHAT.system],
+        metadata: { visionStreamRefused: true, reason },
+      });
+    },
+  );
+
+  /** Sync live vision mode (called when `vision` tool updates this agent's settings, or on attach). */
+  syncVisionMode() {
+    if (!this.attached || !this.channelOpen || this.traveling) {
+      void this.visionStream.stop();
+      return;
+    }
+    const resolved = visionStore.resolve(this.auth.id);
+    if (resolved.mode !== "stream") {
+      void this.visionStream.stop();
+      return;
+    }
+    const p = resolved.presets.stream;
+    void this.visionStream.start({
+      httpBase: this.agent.httpBase,
+      readHeaders: this.agent.readHeaders,
+      world: this.agent.world,
+      follow: this.agent.name,
+      width: p.width,
+      height: p.height,
+      format: p.format,
+      fps: p.fps,
+    });
+  }
+
+  private deliverChain: Promise<void> = Promise.resolve();
+
+  private async fetchPerWakeFrame(): Promise<{ image: { type: "image"; data: string; mimeType: string }; note: string } | null> {
+    if (!this.attached) return null;
+    const resolved = visionStore.resolve(this.auth.id);
+    if (resolved.mode !== "per-wake") return null;
+    const preset = resolved.presets["per-wake"];
+    const now = Date.now();
+    const coalesceMs = preset.coalesceMs ?? 2000;
+    if (coalesceMs > 0 && now - this.lastWakeFrameAt < coalesceMs) return null;
+    this.lastWakeFrameAt = now;
+    try {
+      const qs = new URLSearchParams({
+        world: this.agent.world,
+        follow: this.agent.name,
+        view: "first",
+        renderer: "auto",
+        width: String(preset.width),
+        height_px: String(preset.height),
+        format: preset.format,
+        mode: "per-wake",
+        coalesce_ms: String(coalesceMs),
+        budget: "5000",
+      });
+      const r = await fetch(`${this.agent.httpBase}/screenshot?${qs.toString()}`, {
+        headers: this.agent.readHeaders,
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!r.ok) {
+        const why = (await r.text().catch(() => "")).slice(0, 160).trim();
+        console.warn(`[${ts()}] [per-wake:${this.auth.id}] /screenshot returned ${r.status}${why ? `: ${why}` : ""}`);
+        return null;
+      }
+      const b64 = Buffer.from(await r.arrayBuffer()).toString("base64");
+      const ct = (r.headers.get("content-type") ?? "image/jpeg").split(";")[0]!.trim().toLowerCase();
+      const mimeType = ct === "image/png" || ct === "image/webp" ? ct : "image/jpeg";
+      const w = r.headers.get("x-eidoverse-width") ?? String(preset.width);
+      const h = r.headers.get("x-eidoverse-height") ?? String(preset.height);
+      const clamped = r.headers.get("x-eidoverse-clamped") === "1";
+      const reason = r.headers.get("x-eidoverse-clamp-reason");
+      const note = clamped && reason
+        ? `[per-wake frame: ${w}x${h} ${mimeType}, clamped: ${reason}]`
+        : `[per-wake frame: ${w}x${h} ${mimeType}]`;
+      return { image: { type: "image", data: b64, mimeType }, note };
+    } catch (e) {
+      console.warn(`[${ts()}] [per-wake:${this.auth.id}] /screenshot threw: ${(e as Error)?.message ?? e}`);
+      return null;
+    }
+  }
+
   private applySavedPrefs(ag: WorldAgent) {
     const saved = activityCfg[this.auth.id];
     if (saved) ag.setActivity(saved);
@@ -318,6 +430,7 @@ class Session {
     this.seenTimer = undefined;
     this.typing.stop();
     this.stream.stop("abort");
+    void this.visionStream.stop();
     chatCache.flushActor(this.agent.actorId);
     this.agent.close(opts?.hostLost ? { code: 4001, reason: "host lost" } : undefined);
     this.conn.close();
@@ -326,6 +439,8 @@ class Session {
       this.mediaServer = null;
     }
   }
+
+  private refusalKey() { return refusalKey(this.agentToken, this.dialWorld ?? this.home); }
 
   private classifyJoinFailure(e: unknown): { fatal: boolean; code: number; why: string } {
     if (e instanceof JoinDeclined)
@@ -536,26 +651,39 @@ class Session {
     // channels/incoming is content injection plus wake authority (§14.1): gated on the grant (never a plain-MCP host),
     // never on a tag (§16.6)
     if (!this.granted(CAP.channelsIncoming)) return;
-    // author rendered INTO the text (hosts don't label it); the prefix is the ID, never the display name (token-registry.ts wireAuthors)
+    // Stamp arrival time immediately and serialize deliveries per session so per-wake frames never reorder later messages.
+    const arrivedIso = new Date().toISOString();
     const rendered = wire.renderLine(author, text);
-    const params: ChannelsIncomingParams = {
-      messages: [{
-        channelId: this.channelId,
-        messageId: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        author,
-        timestamp: new Date().toISOString(),
-        content: [{ type: "text", text: rendered }],
-        ...(opts?.tags ? { tags: opts.tags } : {}),
-        // TRANSITION SHIM: `tags` is the contract (§16); `mentioned` / `isExplicitMention` are pre-tag dialects hosts
-        // still route on. Delete once hosts read tags; neither is authority.
-        ...((opts?.mentioned || opts?.metadata)
-          ? { metadata: { ...(opts?.metadata ?? {}), ...(opts?.mentioned ? { mentioned: true, isExplicitMention: true } : {}) } }
-          : {}),
-      }],
+    const sendNow = (extraContent: any[] = [], extraMeta: Record<string, unknown> = {}) => {
+      if (!this.attached) return;
+      const params: ChannelsIncomingParams = {
+        messages: [{
+          channelId: this.channelId,
+          messageId: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          author,
+          timestamp: arrivedIso,
+          content: [{ type: "text", text: rendered }, ...extraContent] as any,
+          ...(opts?.tags ? { tags: opts.tags } : {}),
+          // TRANSITION SHIM: `tags` is the contract (§16); `mentioned` / `isExplicitMention` are pre-tag dialects hosts
+          // still route on. Delete once hosts read tags; neither is authority.
+          ...((opts?.mentioned || opts?.metadata || Object.keys(extraMeta).length)
+            ? { metadata: { ...(opts?.metadata ?? {}), ...extraMeta, ...(opts?.mentioned ? { mentioned: true, isExplicitMention: true } : {}) } }
+            : {}),
+        }],
+      };
+      this.conn.sendRequest(method.CHANNELS_INCOMING, params).catch((e) => {
+        console.error(`[${ts()}] [deliver:${this.auth.id}] channels/incoming failed: ${(e as Error).message?.slice(0, 120)}`);
+      });
     };
-    this.conn.sendRequest(method.CHANNELS_INCOMING, params).catch((e) => {
-      console.error(`[${ts()}] [deliver:${this.auth.id}] channels/incoming failed: ${(e as Error).message?.slice(0, 120)}`);
-    });
+    const wantWakeFrame = Boolean(opts?.mentioned && visionStore.resolve(this.auth.id).mode === "per-wake");
+    this.deliverChain = this.deliverChain.then(async () => {
+      if (!this.attached) return;
+      if (wantWakeFrame) {
+        const frame = await this.fetchPerWakeFrame();
+        if (frame) { sendNow([frame.image, { type: "text", text: frame.note }], { visionMode: "per-wake", hasFrame: true }); return; }
+      }
+      sendNow();
+    }).catch(() => {});
   }
 
   private wireAgentCallbacks(agent: WorldAgent) {
@@ -686,6 +814,7 @@ class Session {
     this.waitReason = null;
     this.clearWait();
     this.waitRedial.reset();
+    refusedBy.delete(this.refusalKey());
     if (sessions.get(this.auth.id) === this) {
       if (opts.record) rememberWorld(this.auth.id, attachedAgent.world, this.home);
       else clearDeparted(this.auth.id);
@@ -872,6 +1001,7 @@ class Session {
       if (stale()) return;
       if (isPermanentJoinClose(e)) {
         const cc = e.closeCode;
+        rememberRefusal(this.auth.id, this.refusalKey(), e);
         console.log(`[${ts()}] [mcpl:${this.auth.id}] "${wname}" permanently refused held attach (${cc}) — closing session`);
         try { this.ws.close(cc, "refused"); } catch { }
         this.close();
@@ -940,7 +1070,7 @@ class Session {
         this.onWorldAttached({ register: true, announceArrival: false, runCatchup: true, record: this.recordStart });
       } catch (e: any) {
         const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home);
-        if (!canHold) throw e;
+        if (!canHold) { rememberRefusal(this.auth.id, this.refusalKey(), e); throw e; }
         this.beginWaiting(e?.refusal ?? (e as Error)?.message ?? `"${this.agent.world}" is not open yet`);
       }
     }
@@ -1038,6 +1168,7 @@ class Session {
                 break;
               }
               this.channelOpen = true;
+              this.syncVisionMode();
               const limit = Math.min(Math.max(p.history?.limit ?? 0, 0), 100);
               const { says, truncated } = this.agent.sayHistory(limit);
               this.conn.sendResponse(req.id, {
@@ -1067,6 +1198,7 @@ class Session {
                 break;
               }
               this.channelOpen = false;
+              this.syncVisionMode();
               this.conn.sendResponse(req.id, { closed: true });
               break;
             }
@@ -1184,6 +1316,8 @@ class Session {
       cursor: this,
       rememberAvatar: (path) => { chosenAvatar[this.auth.id] = path; persistState(); },
       rememberActivity: (cfg) => { activityCfg[this.auth.id] = { ...activityCfg[this.auth.id], ...cfg }; persistState(); },
+      getVision: () => visionStore.get(this.auth.id),
+      setVision: (patch) => visionStore.update(this.auth.id, patch),
       travel: (world) => this.travelTool(world),
       leave: () => this.leaveTool(),
       laneLine: () => this.laneLine(),
@@ -1199,6 +1333,8 @@ class Session {
     if (this.attached && target === this.agent.world) return text(`Already in "${target}".`);
     const gate = await this.travelGate(target);
     if (!gate.ok) return { content: [{ type: "text", text: `${stayed()}${gate.why}` }], isError: true };
+    await this.visionStream.stop();
+    this.lastWakeFrameAt = 0;
     this.traveling = true;
     let fatal = false;
     try {
@@ -1215,6 +1351,8 @@ class Session {
       if (!fatal && !this.attached && !this.departed && !this.conn.isClosed && !this.waitTimer) {
         this.waitGen++;
         this.scheduleWaitRetry();
+      } else if (!fatal && this.attached && this.channelOpen) {
+        this.syncVisionMode();
       }
     }
     return text(
@@ -1255,6 +1393,8 @@ class Session {
     this.clearWait();
     this.typing.stop();
     this.stream.stop("abort");
+    void this.visionStream.stop();
+    this.lastWakeFrameAt = 0;
     const old = this.agent;
     old.onEvent = null;
     old.onPing = null;
@@ -1343,6 +1483,18 @@ function isPermanentJoinClose(e: { closeCode?: number; code?: number; closeReaso
     || reason === "old-format world" || reason === "interrupted conversion" || reason === "world-unavailable" || reason === "full"
   )) return false;
   return true;
+}
+/** Permanent refusals the world gave, by who was refused (an identity whatever token it holds, else the token) and the
+ *  world dialled: a host that dials again is told why without asking the world again, until the wait is over. The wait
+ *  doubles each time the world says no again. */
+const refusedBy = new Map<string, { why: string; waitMs: number; until: number }>();
+const REFUSED_WAIT_MS = Number(process.env.MCPL_REFUSED_WAIT_MS ?? 15_000), REFUSED_WAIT_MAX_MS = 300_000;
+const refusalKey = (token: string, world: string) => JSON.stringify([resolveMcplToken(token).aid1?.sub ?? token, world]);
+function rememberRefusal(id: string, key: string, e: any) {
+  if (!isPermanentJoinClose(e) || e.closeCode === 4002) return;   // 4002: another session of this identity took over
+  const waitMs = Math.min(REFUSED_WAIT_MAX_MS, (refusedBy.get(key)?.waitMs ?? REFUSED_WAIT_MS / 2) * 2), why = String(e.refusal ?? e.message ?? "the world refused the join");
+  refusedBy.set(key, { why, waitMs, until: Date.now() + waitMs });
+  console.log(`[${ts()}] [mcpl] ${id}: ${why}; answering its next dials here, asking the world again in ${Math.round(waitMs / 1000)}s`);
 }
 /** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
 const SEEN_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 60_000))(Number(process.env.MCPL_SEEN_MS || 60_000));
@@ -1438,6 +1590,14 @@ wss.on("connection", (ws, req) => {
   }
   const dep = departedOf(auth.id);
   const stayDeparted = dep !== undefined && shouldStayDeparted(dep, dialWorld);
+  const no = refusedBy.get(refusalKey(token!, dialWorld ?? mintedWorld));
+  if (no && !stayDeparted && Date.now() < no.until) {
+    const retryAfter = Math.max(1, Math.ceil((no.until - Date.now()) / 1000));
+    ws.off("message", hold);
+    refuseAndTeach(ws, { closeCode: 1013, timeoutReason: "try again later", closeReason: "try again later", rpcCode: -32024,
+      message: `${no.why}. Dialling again won't change that until someone changes it; this door asks the world again in ~${retryAfter}s`, data: { retryAfter } });
+    return;
+  }
   const chosen = dialWorld !== null && dialWorld !== mintedWorld;
   const memo = !dialWorld ? lastWorld[auth.id] : undefined;
   const resume = memo && memo.home === mintedWorld && memo.world !== mintedWorld

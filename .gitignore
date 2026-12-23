@@ -37,6 +37,7 @@ backups/
 !patched/**/*.vrm
 !patched/**/*.vrma
 !patched/**/*.hdr
+!test/fixtures/dumb-cloud*.glb
 
 # generated
 *.zip

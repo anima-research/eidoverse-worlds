@@ -1315,5 +1315,101 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (v
     `hips y ${nodes.hips.position.y}`);
 }
 
+// Creator overlay gestures (#555): a held gesture pose must beat a moving base/idle mixer every frame
+// (Three.js skips applying unchanged keyframes), and finishing before wall-clock `until` must never snap
+// to rest/bind pose for a frame before returning cleanly to idle.
+console.log('\ncreator overlay gesture over moving idle (#555):');
+{
+  const scene = new THREE.Group();
+  const mitten = new THREE.Object3D();
+  mitten.name = 'MittenR';
+  mitten.position.set(0, 0, 0); // rest/bind pose = 0 (far from both idle [0.5..1.5] and held gesture 3.0)
+  scene.add(mitten);
+  const idleClip = new THREE.AnimationClip('IdleBob', 1.0, [
+    new THREE.VectorKeyframeTrack('MittenR.position', [0, 0.5, 1.0], [0, 0.5, 0, 0, 1.5, 0, 0, 0.5, 0]),
+  ]);
+  // Gesture rises 0->0.2s, HOLDS STILL at y=3.0 from 0.2s..0.8s, returns to 2.5 at 1.0s
+  const pointClip = new THREE.AnimationClip('Point', 1.0, [
+    new THREE.VectorKeyframeTrack('MittenR.position', [0, 0.2, 0.8, 1.0], [0, 1.0, 0, 0, 3.0, 0, 0, 3.0, 0, 0, 2.5, 0]),
+  ]);
+  const mixer = new THREE.AnimationMixer(scene);
+  const idleAction = mixer.clipAction(idleClip);
+  idleAction.enabled = true; idleAction.setEffectiveWeight(1); idleAction.play();
+  const pointAction = mixer.clipAction(pointClip);
+  pointAction.enabled = true; pointAction.setEffectiveWeight(0);
+
+  const av: any = Object.assign(Object.create(Avatar.prototype), {
+    root: scene,
+    vrm: { scene, humanoid: null, userData: { bodyTags: { ok: true, fromVrm: false, clips: { idle: 'IdleBob', point: 'Point' } } }, update() {} },
+    mixer,
+    actions: { idle: idleAction, point: pointAction },
+    extraClips: new Map(),
+    onceAnim: null,
+    _composed: new Map(),
+    _limp: false,
+    _xfade: null,
+    _sb: null,
+    locomotion: null,
+    postureSlot: 'idle',
+    bodyRuntime: null,
+    face: { update() {} },
+    wings: { update() {} },
+    plate: { update() {} },
+    _applySwim: null,
+    _reach: null,
+    _override: null,
+    _anims: null,
+    _seatHold: null,
+    _holdPose: null,
+    _seatLook: null,
+    _ghost: null,
+    gaze: new THREE.Object3D(),
+    pitch: 0,
+    yaw: 0,
+  });
+  av._applyOverride = () => {};
+  av._applyAnims = () => {};
+  av._applyReach = () => {};
+  av._applyBreath = () => {};
+  av._vrmUpdate = () => {};
+  av._springsLimp = () => {};
+
+  // Warm up idle so mixer is actively moving MittenR in [0.5..1.5]
+  let now = 10_000;
+  for (let i = 0; i < 10; i++) { now += 16; av.update(0.016, now); }
+  const idleBefore = mitten.position.y;
+  check('fixture: moving idle lifts MittenR away from rest pose 0', idleBefore > 0.45 && idleBefore < 1.55, `y=${idleBefore}`);
+
+  const res = await av.playOnce('point');
+  av.onceAnim.until = now + 1500; // wall clock slightly behind dt sum, forcing LoopOnce to hit duration before `until`
+  const holdYs: number[] = [];
+  let minDuringGesture = Infinity;
+  let elapsed = 0;
+  const dt = 0.05;
+  // Step 20 frames = 1.00s total; frame 20 crosses clip.duration (1.0s) while `now` (now0 + 1000) < `until` (now0 + 1500)
+  for (let i = 0; i < 20; i++) {
+    now += 50;
+    elapsed += dt;
+    av.update(dt, now);
+    minDuringGesture = Math.min(minDuringGesture, mitten.position.y);
+    if (elapsed >= 0.24 && elapsed <= 0.76) holdYs.push(mitten.position.y);
+  }
+  const endFrameY = mitten.position.y;
+  const holdDrift = Math.max(...holdYs.map((y) => Math.abs(y - 3.0)));
+  check('held creator gesture overrides moving idle on every plateau frame',
+    res?.ok === true && holdYs.length >= 8 && holdDrift < 1e-4,
+    `holdYs=${holdYs.map((y) => y.toFixed(3)).join(',')} maxDrift=${holdDrift.toExponential(2)}`);
+  check('gesture finishing before wall-clock `until` holds its final pose instead of snapping to rest (y=0)',
+    Math.abs(endFrameY - 2.5) < 1e-4 && minDuringGesture > 0.45,
+    `endFrameY=${endFrameY.toFixed(4)} minDuringGesture=${minDuringGesture.toFixed(4)}`);
+
+  // Next frame: paused overlay cancels cleanly and returns to moving idle (never rest 0)
+  now += 50;
+  av.update(dt, now);
+  check('frame after overlay completion clears onceAnim and hands back to moving idle cleanly',
+    av.onceAnim === null && mitten.position.y >= 0.49 && mitten.position.y <= 1.51,
+    `onceAnim=${!!av.onceAnim} y=${mitten.position.y.toFixed(4)}`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

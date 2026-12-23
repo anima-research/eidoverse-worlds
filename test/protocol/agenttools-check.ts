@@ -114,7 +114,7 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   const names = TOOLS.map((t) => t.name);
   const folded = ["take_off", "climb_to", "glide_to", "land_at", "rehearse_down", "rehearse_recover", "fold_wings", "unfold_wings", "flight_status",
     "clear_pose", "clear_reach", "posture", "ragdoll", "library_sheet", "library_preview", "list_library", "light", "remove", "blueprint_place", "kick", "ban", "unban", "list_bans"];
-  ok(names.length <= 33 && names.length >= 28, `AT6 the table is ~30 tools (${names.length})`, names);
+  ok(names.length <= 34 && names.length >= 28, `AT6 the table is ~30 tools (${names.length})`, names);
   ok(!folded.some((n) => names.includes(n)), "AT6 none of the folded names is a tool of its own", folded.filter((n) => names.includes(n)));
   ok(["move", "act", "anim", "reach", "library", "set_avatar", "create", "edit", "body_state"].every((n) => names.includes(n)) && !["walk_to", "snapshot", "spawn", "check_model", "pose", "animate", "em" + "ote", "posture"].some((n) => names.includes(n)), "AT6 the general tools they folded into exist (anim: R 10-17 15:31); no old name is advertised (Mica 11-05)");
   ok(/mode/.test(desc.move) && /fly/.test(desc.move) && /altitude/.test(desc.move) && /name/.test(desc.move), "AT6 move documents mode: \"fly\" (altitude) and to: <a name>", desc.move.slice(0, 300));
@@ -563,7 +563,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
     const body = await call("upload", { data: b64, as: "avatar", name: "at16 body" });
     ok(!snd.isError && !!apath && fs.readFileSync(path.join(OPT, apath)).equals(wav) && T(snd).includes(`component: "sound", value: {src: "${apath}"}`), "AT16h upload {as: \"audio\"} stores a sound source and names the sound component's src", T(snd));
     ok(!hm.isError && !!gpath && fs.existsSync(path.join(OPT, gpath)) && T(hm).includes(`heightmap: {grid: "${gpath}"`) && /2×2 px/.test(T(hm)), "AT16h upload {as: \"heightmap\"} stores the decoded grid and names the terrain's heightmap.grid", T(hm));
-    ok(!body.isError && fs.existsSync(path.join(OPT, "eidoverse/assets/vrms/at16_body.vrm")) && T(body).includes(`set_avatar {avatar: "at16_body"} wears it`), "AT16h upload {as: \"avatar\"} stores a body on the roster under its name (as the store spells it) and names set_avatar", T(body)); }
+    ok(!body.isError && fs.existsSync(path.join(OPT, "eidoverse/assets/vrms/at16_body.glb")) && T(body).includes(`set_avatar {avatar: "at16_body"} wears it`), "AT16h upload {as: \"avatar\"} stores a body on the roster under its name (as the store spells it) and names set_avatar", T(body)); }
   // text and effect are the authority's upload verb, answered as act answers it
   posts = 0;
   const src = "world.on('use', () => world.say('rung'));";

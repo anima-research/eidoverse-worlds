@@ -34,12 +34,12 @@ const nativeLogin = createNativeLogin({
 import { resolveLibFile, libraryFile, libraryRel } from "./libfile.ts";
 import { summarizeGlb, geomCached } from "./geometry.ts";
 import { windowLimiter } from "./ratewindow.ts";
-import { vrmHeightFor } from "./vrmheight.ts";
+import { vrmHeightFor, taggedMeshHeightFor } from "./vrmheight.ts";
 import { checkFile, checkScale, CheckRefused } from "./buildcheck-queue.ts";
 import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
 import { inspects, perceivedState } from "../shared/protocol/perceive.js";
 import { viewState } from "../shared/protocol/view.js";
-import { screenshots } from "./screenshots.ts";
+import { screenshots, type ShotFormat } from "./screenshots.ts";
 import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.ts";
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
 import { defsPayload, avatarDefs, animationDefs } from "./defs.ts";
@@ -67,7 +67,7 @@ import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor
 import { interruptedVisitorText } from "./oldworlds.ts";
 import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
 import { setupPage, setupClaim } from "./setup.ts";
-import { setupOpen } from "./operators.ts";
+import { setupOpen, isOperator } from "./operators.ts";
 import { ClientLogRate, ClientLogStore, LIMITS as CLIENTLOG_LIMITS, scrub, holdsPrivateKey, boundLines } from "./clientlog.ts";
 import { readCapped, readCappedBytes } from "./request-body.ts";
 
@@ -115,9 +115,9 @@ export function avatarRoster(): { name: string; path: string; height: number | n
     const dir = join(base, "eidoverse/assets/vrms");
     if (!existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
-      if (f.endsWith(".vrm") && !f.endsWith(".ktx2.vrm")) {
+      if ((f.endsWith(".vrm") && !f.endsWith(".ktx2.vrm")) || (f.endsWith(".glb") && !f.endsWith(".ktx2.glb"))) {
         const v = String(Math.round(Bun.file(join(dir, f)).lastModified));
-        seen.set(f.replace(".vrm", ""), { url: `eidoverse/assets/vrms/${f}?v=${v}`, file: join(dir, f), v });
+        seen.set(f.replace(/\.(?:vrm|glb)$/, ""), { url: `eidoverse/assets/vrms/${f}?v=${v}`, file: join(dir, f), v });
       }
     }
   }
@@ -137,7 +137,7 @@ export function avatarRoster(): { name: string; path: string; height: number | n
   return [...seen].map(([name, { url, file, v }]) => {
     const safe = name.replace(/[^a-zA-Z0-9_-]/g, "_");
     return { name, path: url,
-      height: defs[name]?.height ?? vrmHeightFor(file, v) ?? hmeta[safe]?.h ?? null,
+      height: defs[name]?.height ?? vrmHeightFor(file, v) ?? hmeta[safe]?.h ?? taggedMeshHeightFor(file, v) ?? null,
       perf: ((p) => p && p.v === v ? p : null)(hmeta[safe]?.perf),
       seat: seatStore.judge(name, file) };
   });
@@ -304,6 +304,15 @@ const AUTH_PAGE = `<!doctype html><meta charset="utf-8"><title>entering…</titl
 })();
 </script>`;
 const AUTH_PAGE_CSP = cspFor(AUTH_PAGE);
+
+/** True iff `follow` is a present, non-spectator client in `w` whose authenticated identity (`account`) matches
+ *  `caller.account`. Compares identities rather than display names against client IDs so name changes or collisions
+ *  cannot let one principal capture or stream through another's eyes. */
+function followsCallerIdentity(w: World, follow: string, caller: ReturnType<typeof worldCaller>): boolean {
+  if (!follow || !caller.account) return false;
+  const target = [...w.clients].find((c) => c.id === follow && !c.spectator);
+  return Boolean(target?.account && target.account === caller.account);
+}
 
 const ROUTES: Route[] = [
   { match: u => u.pathname === "/native" || u.pathname.startsWith("/native/"), handler: ({ req }) => nativeLogin(req) },
@@ -539,6 +548,22 @@ const ROUTES: Route[] = [
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       const follow = url.searchParams.get("follow") ?? "";
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
+      // Caller-vs-follow parity (I.M. review on #557): a signed-in non-operator (session, agent token, or aid1) may only
+      // capture through their own eyes unless they are an operator (or holding the server's shared JOIN_TOKEN door key).
+      // On login/aid1-configured servers, anonymous callers cannot follow anyone either.
+      const caller = worldCaller({ req, url }, { allowSession: true, sessionScopes: ["worlds:join", "worlds:spectate"], allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowJoinToken: true });
+      const callerOp = Boolean(caller.account && isOperator(caller.account));
+      if (caller.kind !== "key" && !callerOp) {
+        if (caller.kind === "anonymous") {
+          if (HN_REQUIRE_LOGIN || HN_ISSUER_KEY) {
+            return new Response("authentication required to capture a screenshot", { status: 401, headers: { "cache-control": "no-store" } });
+          }
+        } else {
+          if (!followsCallerIdentity(w, follow, caller)) {
+            return new Response("cannot capture a screenshot through another resident's eyes", { status: 403, headers: { "cache-control": "no-store" } });
+          }
+        }
+      }
       const q = url.searchParams;
       const at = (q.get("at") ?? "").slice(0, 200) || undefined;
       const quality = normalizeShotQuality(q.get("quality"));   // a tier's look for this one picture (net_capture.js), sent with the framing
@@ -546,11 +571,84 @@ const ROUTES: Route[] = [
       const frame = { ...normalizeShotFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") }), ...(quality ? { quality } : {}) };
       const budget = Number(q.get("budget"));
       const callerBudget = Number.isFinite(budget) && budget >= 1_000 && budget <= 600_000 ? budget : undefined;
-      const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal);
+      // Pixel dimensions use `width` & `height_px` (`height` is camera elevation in metres for third/selfie framing).
+      const rawW = q.get("width"), rawH = q.get("height_px"), rawFmt = (q.get("format") ?? "").toLowerCase();
+      const width = rawW != null && rawW !== "" && Number.isFinite(Number(rawW)) && Number(rawW) > 0 ? Number(rawW) : undefined;
+      const height = rawH != null && rawH !== "" && Number.isFinite(Number(rawH)) && Number(rawH) > 0 ? Number(rawH) : undefined;
+      if (rawFmt && !["png", "jpeg", "webp"].includes(rawFmt)) {
+        return new Response("format must be png, jpeg, or webp", { status: 400, headers: { "cache-control": "no-store" } });
+      }
+      const format = (rawFmt || undefined) as ShotFormat | undefined;
+      const rawMode = q.get("mode") ?? "";
+      const mode = (rawMode === "per-wake" || rawMode === "stream" ? rawMode : "on-demand") as "on-demand" | "per-wake" | "stream";
+      const rawCoalesce = (q.get("coalesce_ms") ?? "").trim();
+      const coalesceMs = /^\d+$/.test(rawCoalesce) ? Number(rawCoalesce) : undefined;
+      const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal,
+        { width, height, format, mode, coalesceMs });
       if (!r.ok) return new Response(r.err, { status: r.status, headers: { "cache-control": "no-store",
         ...(r.retryAfter ? { "retry-after": String(r.retryAfter) } : {}) } });
-      return new Response(r.png, { headers: { "content-type": "image/png", "cache-control": "no-store",
-        "x-content-type-options": "nosniff", "x-eidoverse-renderer": r.engine, "x-eidoverse-scene": r.scene, ...(r.render ? { "x-eidoverse-render": r.render } : {}) } });
+      return new Response(r.bytes, { headers: {
+        "content-type": r.mime, "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "x-eidoverse-renderer": r.engine,
+        "x-eidoverse-scene": r.scene,
+        ...(r.render ? { "x-eidoverse-render": r.render } : {}),
+        "x-eidoverse-width": String(r.width),
+        "x-eidoverse-height": String(r.height),
+        "x-eidoverse-requested-width": String(r.requestedWidth),
+        "x-eidoverse-requested-height": String(r.requestedHeight),
+        "x-eidoverse-clamped": r.clamped ? "1" : "0",
+        ...(r.clampReasons.length ? { "x-eidoverse-clamp-reason": r.clampReasons.join(", ") } : {}),
+      } });
+    },
+  },
+  {
+    match: (u) => u.pathname === "/inference/budget",
+    handler: ({ req }) => {
+      if (!mayRead(req)) return unauthorized();
+      return Response.json(screenshots.budgetSnapshot(), { status: 200, headers: { "cache-control": "no-store" } });
+    },
+  },
+  {
+    match: (u) => u.pathname === "/inference/stream/start" || u.pathname === "/inference/stream/stop",
+    handler: async ({ req, url, srv }) => {
+      const action = url.pathname.endsWith("/start") ? "start" : "stop";
+      const jsonResp = (o: unknown, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
+      if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+      const resolveStreamCaller = () => worldCaller({ req, url }, { allowAgentToken: true, allowAid1: true, aid1Kind: "any" });
+      const first = resolveStreamCaller();
+      const firstActor = first.enrolledAgent ?? first.name ?? first.aid1?.slug ?? null;
+      const firstOp = first.account ? isOperator(first.account) : false;
+      if (!firstActor && !firstOp) {
+        return jsonResp(
+          { error: first.isJoinToken ? `shared join key cannot ${action} a vision stream; agent or operator identity required` : `agent or operator authentication required to ${action} a vision stream` },
+          first.isJoinToken ? 403 : 401,
+        );
+      }
+      const raw = await readCapped(req, 8192);
+      if (raw === null) return jsonResp({ error: "body exceeds 8192 bytes" }, 413);
+      if (!samePrincipal(first, resolveStreamCaller())) return jsonResp({ error: "caller credential no longer valid" }, 401);
+      let body: any;
+      try { body = JSON.parse(raw); } catch { return jsonResp({ error: "invalid JSON body" }, 400); }
+      const wname = typeof body?.world === "string" ? body.world : "commons";
+      const follow = typeof body?.follow === "string" ? body.follow : "";
+      const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
+      if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
+      if (!firstOp && !followsCallerIdentity(w, follow, first)) {
+        return jsonResp({ error: `cannot ${action} a vision stream for another resident` }, 403);
+      }
+      if (action === "stop") {
+        screenshots.stopStream(w, follow);
+        return jsonResp({ ok: true }, 200);
+      }
+      const res = screenshots.startStream(w, follow, {
+        width: typeof body?.width === "number" ? body.width : undefined,
+        height: typeof body?.height === "number" ? body.height : undefined,
+        format: body?.format === "png" || body?.format === "jpeg" || body?.format === "webp" ? body.format : undefined,
+        fps: typeof body?.fps === "number" ? body.fps : undefined,
+      });
+      if (!res.ok) return new Response(res.err, { status: res.status, headers: { "cache-control": "no-store" } });
+      return jsonResp({ ok: true, lease: res.lease, clamp: res.clamp }, 200);
     },
   },
   {

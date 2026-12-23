@@ -7,7 +7,7 @@ import { shapeable } from "../shared/terrainshape.js";
 import { readdirSync } from "node:fs";
 import sharp from "sharp";
 import { validatePose, validateTracks, tracksSpan, poseReport, HUMANOID_BONES, mergePose, puppetPose } from "../shared/humanoid.js";
-import { rigBonesFor, contactsFor } from "./rigbones.ts";
+import { rigBonesFor, contactsFor, bodyTagsFor } from "./rigbones.ts";
 /** How long the door waits on one world-server read before the tool answers as failed (a hung server never holds a turn). */
 export const HTTP_READ_MS = 10_000;
 const READ = () => ({ signal: AbortSignal.timeout(HTTP_READ_MS) });
@@ -16,6 +16,7 @@ const readWhy = (e: unknown, what: string) => (e as Error)?.name === "TimeoutErr
   ? `the world's server didn't send ${what} within ${HTTP_READ_MS / 1000} s; calling again may work`
   : `couldn't read ${what} from the world's server (${(e as Error)?.message || "no reason given"}); calling again may work`;
 import { CONTACT_POINTS, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS, canonicalPoint } from "../shared/contact.js";
+import { LOCOMOTION_SLOTS } from "../shared/clipdefs.js";
 import { inspectSchema, editOps, describeSchema, faceSchema } from "../shared/editschema.js";
 import { qFromEuler, rotOrderOf, rotDegOf, R2D } from "../shared/euler.js";
 import { qFromYaw } from "../shared/rot.js";
@@ -34,6 +35,8 @@ import { normalizeShotFrame, normalizeShotQuality, shotRenderLine, SHOT_QUALITY 
 import { envName, oldRouteOf } from "../shared/shims.js";
 import { shown } from "../shared/shown.js";
 import { partHint } from "./effective.ts";
+import { DEFAULT_HOST_VISION_BUDGET, resolveVisionConfig, validateAgentVisionSettings, formatDeliveredSize } from "../shared/vision.js";
+import { fetchHostVisionBudget, mergeVisionSettings, type AgentVisionSettings } from "./vision-store.ts";
 const keyRefused = (status: number) => status === 403
   ? "this world shows its state only to the people it lets in; it read this body's key and doesn't let this body in (403). Calling again won't change that: the world's owners decide who comes in"
   : "this world shows its state only to the people it lets in, and it didn't take this body's read key (401). Calling again won't change that: the host's operator issues this body's key, and the world's owners decide who comes in";
@@ -54,6 +57,10 @@ export type ToolCtx = {
   rememberAvatar?: (path: string) => void;
   /** persist the applied activity/talk-at/wake-on-say/earmuffs dials for this identity */
   rememberActivity?: (cfg: { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; earmuffs?: number | null }) => void;
+  /** read persisted agent vision settings (Layer 2) */
+  getVision?: () => AgentVisionSettings;
+  /** update persisted agent vision settings (Layer 2) */
+  setVision?: (patch: unknown) => { ok: true; settings: AgentVisionSettings } | { ok: false; error: string };
   /** session-machinery travel; absent = the authority does not offer it */
   travel?: (world: string) => Promise<{ content: { type: string; text: string }[]; isError?: boolean }>;
   /** session-machinery leave (#58); absent = the authority does not offer it */
@@ -82,7 +89,8 @@ const named = (args: string) => ` ${args}: a thing's ${THING_NAMES}.`;
 const TOOL_ROWS = [
   { name: "body_state", description: "Perceive your body or another present participant (who; omitted or 'self' means you). Default summary reports body-mode, the clip playing, the named poses held (wings-folded), position, held poses/reaches and freshness; for yourself it also carries incoming (active reaches aimed at your body: from, limb, point, freshness, contact, state: contact|out_of_range|tracking) and flight: where the sky has left you (altitude, heading, airspeed, stamina, how far your best glide reaches, which layer is flying) — or that you are falling, or on the ground. detail:'bones' adds published quaternions and derived world joint positions; 'contacts' adds that body's advertised named world-space contact points (with tier, tags, anchor, outward normals, self-relative positions and ready-to-use reach targets; a tier is the author's default label — the wearer's gates decide, and a wearer may override a tier on a body they wear); 'all' includes both (and for yourself evaluates incoming reaches through the IK solver so contact vs out_of_range vs tracking is measured directly). Optional window_ms (0–5000) measures reconstructed joint motion and endpoint residuals over a short window; a snapshot alone does not measure stability. Optional points filters contacts by name; optional tags filters contacts by VRChat-style tag (built-in family: head, torso, hand/hand_l/hand_r, foot/foot_l/foot_r, finger/finger_l/finger_r, plus author tags like 'wing'). Geometry evaluates the shared VRMA posture clips, published bone rotations and dependent limb reaches. Missing clips or unresolved/cyclic reach dependencies return incomplete geometry. Reading never moves or touches anyone. Use returned reachTarget with reach to track a named point; use selfPosition to plan offsets around your own body. root is {position, yaw, forward}. Its yaw is the body's heading in degrees, from -180 to 180. At 0 the body faces +Z, and at 90 it faces +X. Before agent tools took degrees, this yaw was in radians. Its forward is the same direction as a vector. The heading under flight is a compass bearing instead: 0 is north (-Z) and 90 is east (+X).", inputSchema: { type: "object", properties: { who: { type: "string" }, detail: { type: "string", enum: ["summary", "bones", "contacts", "all"] }, points: { type: "array", items: { type: "string" }, maxItems: MAX_CONTACT_POINTS }, tags: { type: "array", items: { type: "string" }, maxItems: MAX_CONTACT_TAGS }, window_ms: { type: "integer", minimum: 0, maximum: 5000 } } } },
   { name: "look", description: "Text-tier perception: where you are, who's present and what they're doing, every placed thing with distance/bearing, and chat since you last looked. When the world offers a guide, a line names it and its content version when you joined, to compare with the copy you last read.", inputSchema: { type: "object", properties: {} } },
-  { name: "screenshot", description: "A rendered image from the world (spectator browser on a GPU host). Slower than look — use when spatial/visual detail matters. view: 'first' (default) is your avatar's eyes — you are not in frame; 'third' is an over-the-shoulder chase view — your body and what's ahead of it; 'selfie' faces you from in front — your avatar, framed. at: a placed thing's id frames THAT thing instead — seen from where you stand, fitted to its bounds (to check what you built without walking to it). Optional framing (#226): pitch (first only) tilts your gaze in degrees, + up / − down (default ≈ −4; try −60 to see what's at your feet); dist and height (third/selfie) set the camera's flat distance from you and its height above your feet in metres (defaults third 3.4/2.1, selfie 2.6/1.6). renderer: 'auto' (default) prefers a native Unreal renderer serving this world, else a browser one; 'browser' or 'unreal' asks for that one only. quality: low, medium, high or ultra. It asks a browser renderer to draw this one picture at that quality tier: its post effects, anti-aliasing, shadows and GI. Without it, the renderer uses its own settings. The reply says what was drawn, and which effects of the world this quality leaves out. A world that admits only people listed answers its own people only." + named("at"), inputSchema: { type: "object", properties: { view: { type: "string", enum: ["first", "third", "selfie"] }, at: { type: "string", description: "id of a placed thing to frame (overrides view)" }, renderer: { type: "string", enum: ["auto", "browser", "unreal"] }, quality: { type: "string", enum: SHOT_QUALITY, description: "a browser renderer's quality tier for this picture" }, pitch: { type: "number", minimum: -85, maximum: 85, description: "view first: your gaze's tilt in degrees, + up / − down" }, dist: { type: "number", minimum: 0.5, maximum: 30 }, height: { type: "number", minimum: 0, maximum: 30 } } } },
+  { name: "screenshot", description: "A rendered image from the world (spectator browser on a GPU host). Slower than look — use when spatial/visual detail matters. view: 'first' (default) is your avatar's eyes — you are not in frame; 'third' is an over-the-shoulder chase view — your body and what's ahead of it; 'selfie' faces you from in front — your avatar, framed. at: a placed thing's id frames THAT thing instead — seen from where you stand, fitted to its bounds (to check what you built without walking to it). Optional framing (#226): pitch (first only) tilts your gaze in degrees, + up / − down (default ≈ −4; try −60 to see what's at your feet); dist and height (third/selfie) set the camera's flat distance from you and its height above your feet in metres (defaults third 3.4/2.1, selfie 2.6/1.6). Optional per-call resolution & format (Layer 3 override — changes nothing stored): width (64–3840; 16:9 height derived when height_px omitted), height_px (64–3840), format ('png'|'jpeg'|'webp'). Host GPU budget clamps last and replies report the actual delivered size. renderer: 'auto' (default) prefers a native Unreal renderer serving this world, else a browser one; 'browser' or 'unreal' asks for that one only. quality: low, medium, high or ultra. It asks a browser renderer to draw this one picture at that quality tier: its post effects, anti-aliasing, shadows and GI. Without it, the renderer uses its own settings. The reply says what was drawn, and which effects of the world this quality leaves out. A world that admits only people listed answers its own people only." + named("at"), inputSchema: { type: "object", properties: { view: { type: "string", enum: ["first", "third", "selfie"] }, at: { type: "string", description: "id of a placed thing to frame (overrides view)" }, renderer: { type: "string", enum: ["auto", "browser", "unreal"] }, quality: { type: "string", enum: SHOT_QUALITY, description: "a browser renderer's quality tier for this picture" }, pitch: { type: "number", minimum: -85, maximum: 85, description: "view first: your gaze's tilt in degrees, + up / − down" }, dist: { type: "number", minimum: 0.5, maximum: 30 }, height: { type: "number", minimum: 0, maximum: 30 }, width: { type: "number", minimum: 64, maximum: 3840, description: "per-call width in pixels (16:9 height derived when height_px omitted)" }, height_px: { type: "number", minimum: 64, maximum: 3840, description: "per-call height in pixels" }, format: { type: "string", enum: ["png", "jpeg", "webp"], description: "per-call image format" } } } },
+  { name: "vision", description: "Your vision settings — read or update mode ('on-demand' default, 'per-wake', 'stream') and per-mode resolution/format/fps presets (Layer 2 persisted store). Call with no arguments to inspect the merged effective configuration, which layer ('default' | 'agent' | 'budget-clamp') each field came from, live host GPU budget headroom, and estimated vision token spend (tokens/frame and tokens/hour). stream is off by default and requires explicit opt-in plus GPU budget admission.", inputSchema: { type: "object", properties: { mode: { type: "string", enum: ["on-demand", "per-wake", "stream"] }, presets: { type: "object", description: "per-mode presets keyed by 'on-demand', 'per-wake', and/or 'stream' ({ width?, height?, format?, fps?, coalesceMs? })" } } } },
   { name: "move", description: "Move your body somewhere. to is a point ([x, y, z]: y picks the floor there — the place to stand nearest that height, no more than a step (the mover's, 0.8 m) above it, so 0 is a ground floor and an upper storey's floor height is that storey; from a griddled building's upper storey a walk stays on that storey, so a y meaning another floor (another storey, another building's, the ground) or no floor is refused; from anywhere else, a y no floor matches arrives on the nearest one under it and the reply says which; [x, z]: your own storey if the destination has one, else its lowest floor) or a NAME, tried in this order: \"thing/place\" (e.g. \"lookout/balcony\"; \"@world/<place>\" for a place on no thing), a placed thing's id alone (its entrance or door, when it names one; else you walk up to it and stop beside it), a place's name or label alone (\"reading room\": the nearest one), a thing's label (the same as its id), then a participant here (you stop just short of them, on your side) — so a person named like a thing or a place never captures the walk. Places are a model's own (its file's rooms, doors, seats, arrivals) and its places component (name_place writes it); look lists the nearest, and to: \"?\" lists them all, nearest 200 (no move; \"?<text>\" lists only those whose name or label holds the text). mode: \"walk\" (default; run: true runs): the authority's move {to} — your body is the authority's body: it walks there in steps the authority accepts (about 6 m/s, not through what it calls solid), so a wall stops you where it stands and the reply is an error saying why; placed models are solid, as they are to people: you stand on their floors, climb their stairs and are stopped by their walls and furniture — and the walk routes through them (round furniture, through doorways, up and down stairs, onto other storeys); griddled structures route through their doors and arches; a destination with nowhere to stand, or no way there (sealed, oversized, conflicting), is refused before a step, with the reason, and a walk something unexpected stops ends early and says where; after a flight, a seat or a drag it re-arrives you where you are (a teleport, on the record). Things you hold come with you. Default arrival tolerance is 0.01m, so short positioning moves are honored; tolerance (0–0.4 metres) changes how close to the requested point counts as arrived (destination accuracy, not distance from another body). mode: \"fly\" (behind the world's fly grant, whatever the body; wings flap if any bone is named L_Wing_Upper, L_Wing_Lower, R_Wing_Upper or R_Wing_Lower, then _1, _2 outward): with nothing else, you take off (refused with folded wings — anim {stop: \"wings-folded\"} opens them — or a limp body; the launch costs stamina); altitude climbs to that many metres (THE expensive verb: 1 stamina per metre, refilled only on the ground at 0.5/s; an empty pool stops you where it ran out, and the reply says winded); to glides there, free, trading altitude for distance on the published polar — short of range you land SHORT, honestly, where the polar runs out, and the reply says by how much. Landing is act {verb: \"land\", args: {to}}; body_state reports altitude, heading, airspeed and stamina. READ THE REPLY: it is your only feedback on where you are." + named("to, when a thing"), inputSchema: { type: "object", properties: { to: { anyOf: [{ type: "array", items: { type: "number" }, minItems: 2, maxItems: 3 }, { type: "string", description: "a named place (\"thing/place\", a place's name or label), a thing's id or label, a person's name, or \"?\" for the list of named places (\"?<text>\" narrows it)" }] }, mode: { type: "string", enum: ["walk", "fly"] }, altitude: { type: "number", description: "fly: climb to this many metres" }, run: { type: "boolean" }, tolerance: { type: "number", minimum: 0, maximum: 0.4 } } } },
   { name: "name_place", description: "Give a spot a name, so you and everyone else can move {to} it by name. Names where you stand (or x/z, with y optional: the floor there nearest your height), on the thing you are in or the nearest placed thing (or `on`), in that thing's own frame — it moves with it. Written to the thing's `places` component as an ordinary set through the authority (builder rights, undo; answers once the world accepts or refuses it): a name can be added, re-pointed or retired any time, and covers places the model itself declares. remove: true retires a name." + named("on"), inputSchema: { type: "object", properties: { name: { type: "string" }, label: { type: "string", description: "how it reads, e.g. \"the window seat\"" }, on: { type: "string", description: "the thing's id; default: the thing you are in, else the nearest within 15m" }, x: { type: "number" }, y: { type: "number" }, z: { type: "number" }, remove: { type: "boolean" } }, required: ["name"] } },
   { name: "face", description: "Turn to face a point (x,z) or a participant/entity id (target)." + named("target, when a thing"), inputSchema: { type: "object", properties: { x: { type: "number" }, z: { type: "number" }, target: { type: "string" } } } },
@@ -93,7 +101,7 @@ const TOOL_ROWS = [
   { name: "catch_up", description: "What was said here while you were not thinking. Speech is arrival-only: it returns chat said since you arrived plus your own local transcript from earlier visits here (anything said before your first visit or while you were away requires readChat; only the owner and readChat holders read further back); omit `since` to continue from where you last caught up. Sequence numbers match the world log (#N in world_history). Use when a conversation refers to something said while you were here that you have no memory of.", inputSchema: { type: "object", properties: { since: { type: "number" }, limit: { type: "number" } } } },
   { name: "activity", description: "Your ambient-activity, hearing, and wake dials. While something is happening within radius_m of you (speech, movement, gestures, arrivals, building), you receive one digest per pulse_sec window on the world channel, tagged \"activity\" with metadata {activity: true} — never as a mention. Call with no arguments to see your current settings. pulse_sec (10–3600 seconds, 0 = off) and radius_m (1–200) control digests; talk_at (boolean, default true) toggles waking when someone nearby faces and speaks to you without `@name` (explicit mentions always wake; when false, your pose publishes talkAt:false so you don't swallow the facing cone for other agents); wake_on_say (boolean, default false) wakes you on every live say you hear in earshot (humans or agents, even facing away); earmuffs (number in metres >= 0.5, or 0/null to turn off) narrows your own hearing radius for voice and text without ever widening past what the world or room allows. Settings persist across sessions.", inputSchema: { type: "object", properties: { pulse_sec: { type: "number" }, radius_m: { type: "number" }, talk_at: { type: "boolean", description: "wake on nearby facing speech without @mention (default true)" }, wake_on_say: { type: "boolean", description: "wake on any heard speech in range, humans or agents (default false)" }, earmuffs: { type: ["number", "null"], description: "narrow your own hearing radius in metres (>= 0.5), or 0/null to turn off" } } } },
   { name: "anim", description: "Play an anim on your body — a pose (one frame, only the bones it names) or a clip (more than one key): you never need to know which. By NAME: anim {name, mode?} — the built-in names are the action bar's (wave, cheer, clap, point, salute, flail, talk play once; dance, sit, sitchair, lie, stand loop) and the pose wings-folded (the folded-wing silhouette, which grounds you; it holds); a name your body doesn't know plays its default, never an error. LIVE, for ad-lib: anim {joints} sets bones now (a sparse map of bone name to [x,y,z,w] or {q, t, s}: humanoid bones by VRM name, any other bone your rig has by its own; replace:true makes it the whole pose; hold:true keeps it through walking; call anim with joints: {} to list your rig's bones), or anim {tracks, dur} plays keys (bone → [{t, q}], dur seconds; replace:true ends your held pose first). mode (default: the anim's own): once (plays, then you're back to normal) | loop (until something else happens) | hold (freezes on a frame — at seconds in, default its last — and holds until something else happens). The reply says {playing: name or \"live\", mode}. Anims are layers: a clip (a named loop or hold), a live pose (joints), the folded wings and a tracks loop each play at once, and a new one replaces only the one in its own layer (a pose struck over a sit leaves the sit playing). A loop or a hold ends when another in its layer starts, you move (joints held with hold: true are the exception), anim {stop} or you're knocked over — and you're told: stopped {name, why} (a once anim ends silently). anim {stop: true} stops every one of them, each layer, and rests in your body-mode's own anim (stand: idle, sit: the sit loop, lie: lie, swim: tread, fly: soar) — never the bind pose; the body-mode is unchanged (to stand up, declare bodyMode stand, or walk; on a seat, vacate: a declaration never takes you off it). stop: \"<name>\" stops only that layer, the rest going on (stop: \"wings-folded\" opens your wings; a name that isn't playing is a note, not an error); stop: \"live\" stops only the ad-libbed ones (joints, tracks), which replies call \"live\" — a reserved name no anim may have. ragdoll: true goes limp (walking, or anim {stop: true}, stands you back up). target plays it on SOMEONE ELSE (joints, tracks, stop or ragdoll; their consent decides). Presence only — never written to the world log. bodyMode declares your body-mode (stand | sit | lie | swim | fly | fall), for looks — e.g. fly plays the hover set while you walk; the mover sets it itself on real transitions (water, a take-off, a fall, a landing), and a declaration holds until the next one; it grants nothing (a take-off still needs the fly permission). (its old tool names, pose, animate and posture, are unknown tools now: nothing runs.)", inputSchema: { type: "object", properties: { name: { type: "string", description: "an anim by name (a pose or a clip)" }, bodyMode: { type: "string", enum: ["stand", "sit", "lie", "swim", "fly", "fall"], description: "declare your body-mode, for looks (it grants nothing)" }, mode: { type: "string", enum: ["once", "loop", "hold"], description: "default: the anim's own" }, at: { type: "number", description: "mode hold: seconds into the anim to freeze at (default its last frame)" }, joints: { type: "object", description: "live: bone → [x,y,z,w] or {q, t, s}" }, tracks: { type: "object", description: "live: bone → [{t, q}]" }, dur: { type: "number", description: "with tracks: seconds" }, replace: { type: "boolean" }, hold: { type: "boolean", description: "with joints: keep them through walking" }, target: { type: "string", description: "a participant: play it on them, not on you (their consent decides)" }, stop: { description: "true: stop every anim, each layer, and rest in your body-mode's own anim (never the bind pose; the body-mode is unchanged); a name: stop only that layer; \"live\": only the ad-libbed ones" }, ragdoll: { type: "boolean" } } } },
-  { name: "reach", description: `Reach out with a hand (or foot) — real IK: everyone sees your arm extend toward the target and TRACK it (your walking, their moving) until you release it, and the palm turns to rest on the surface it meets. Two ways to aim it: (1) a contact point on a body — \`who\` (participant id; omit to touch your own body) + \`point\`, one of: ${Object.keys(CONTACT_POINTS).join(", ")}; the person you touch hears about it (they get a 'reaches toward you' event, then a 'touches' event when your hand arrives — you hear the same when someone touches you). A hand on SOMEONE ELSE is shown only if their consent allows it (class touch; intimate for chest_front, waist and hips — both behind their touch gate, which is off unless they turned it on or allow you by name): otherwise the world strips it from your pose, nobody sees it, and the reply says it was refused (never why: that is theirs). Nothing asks: if they want you to, they open it. (2) a bare point — x, y, z with \`space\`: 'world' (default, fixed), 'self' (your own root frame — moves with you), or a participant id (their root frame — tracks them). READ THE REPLY, it is your only feedback: it says whether the hand actually arrives, what limited it (joints, body, distance), and how far to walk if it fell short. A reach composes over walking, sitting and held poses. If YOU (the reacher) are knocked over, your outgoing reaches are cleared. The target walking, changing posture or falling does not revoke your tracking relation. The target can clear an incoming reach right away without changing standing consent via act {verb: "consent", args: {clear: <who>|true, limb?}}, or close consent entirely ({block: <who>} / {touch: false}): the reach leaves the wire immediately and its reacher is told privately. Presence-only, never logged. release: true lets go — one limb, or all of YOUR reaching limbs when no limb is named — easing back to normal animation; anyone you were touching sees the hand withdraw (it clears your outgoing reaches, never someone's reach toward you).`, inputSchema: { type: "object", properties: { release: { type: "boolean", description: "let go (of `limb`, or every limb)" }, limb: { type: "string", enum: ["rightHand", "leftHand", "rightFoot", "leftFoot"], description: "default rightHand" }, who: { type: "string" }, point: { type: "string" }, x: { type: "number" }, y: { type: "number" }, z: { type: "number" }, space: { type: "string" }, standoff: { type: "number", description: "metres to hover off the surface (default 0.02 — resting on it)" }, palm: { type: "boolean", description: "false = don't orient the palm to the surface" } } } },
+  { name: "reach", description: `Reach out with a hand, paw, mitten, antenna, beak, or any tagged effector — real IK / multi-aim FK: everyone sees your effector extend or aim toward the target and TRACK it (your walking, their moving) until you release it, and orient its contact frame toward the surface it meets. Two ways to aim it: (1) a contact point on a body — \`who\` (participant id; omit to touch your own body) + \`point\`, one of: ${Object.keys(CONTACT_POINTS).join(", ")} (or any contact point advertised by that body); the person you touch hears about it (they get a 'reaches toward you' event, then a 'touches' event when your effector arrives — you hear the same when someone touches you). A reach on SOMEONE ELSE is shown only if their consent allows it (class touch; intimate for chest_front, waist and hips — both behind their touch gate, which is off unless they turned it on or allow you by name): otherwise the world strips it from your pose, nobody sees it, and the reply says it was refused (never why: that is theirs). Nothing asks: if they want you to, they open it. (2) a bare point — x, y, z with \`space\`: 'world' (default, fixed), 'self' (your own root frame — moves with you), or a participant id (their root frame — tracks them). READ THE REPLY, it is your only feedback: it says whether the effector actually arrives, what limited it (joints, aim-angle, body, distance), and how far to walk if it fell short. A reach composes over walking, sitting and held poses. If YOU (the reacher) are knocked over, your outgoing reaches are cleared. The target walking, changing posture or falling does not revoke your tracking relation. The target can clear an incoming reach right away without changing standing consent via act {verb: "consent", args: {clear: <who>|true, limb?}}, or close consent entirely ({block: <who>} / {touch: false}): the reach leaves the wire immediately and its reacher is told privately. Presence-only, never logged. release: true lets go — one limb/effector, or all of YOUR reaching effectors when no limb is named — easing back to normal animation; anyone you were touching sees it withdraw (it clears your outgoing reaches, never someone's reach toward you).`, inputSchema: { type: "object", properties: { release: { type: "boolean", description: "let go (of `limb`, or every limb)" }, limb: { type: "string", description: "effector/chain name: humanoid limbs (rightHand, leftHand, rightFoot, leftFoot) or any body-advertised reach:<name> tag (e.g. mitten_l, antenna, beak, paw_l)" }, who: { type: "string" }, point: { type: "string" }, x: { type: "number" }, y: { type: "number" }, z: { type: "number" }, space: { type: "string" }, standoff: { type: "number", description: "metres to hover off the surface (default 0.02 — resting on it)" }, palm: { type: "boolean", description: "false = don't orient the contact frame to the surface" } } } },
   { name: "occupy", description: "Get on a thing at one of its sockets (look says what each does: sit, ride, drive, stand at…): your body occupies it — swings with the swing, holds the station's anim — until you vacate (or walk; a socket may only let you go a certain way, which look and the reply say). to is the thing; pick the socket by `socket` or by `action`. The seat must be within reach (3.5 m across the ground, 1.6 m up, 1 m down: walk up first; farther is refused out-of-reach), free (one occupant each) and yours to take (its station.who); vacate first to change seats. Presence only: nothing is logged, exactly like a person's /occupy (or /sit, /ride, /drive). Putting a held THING into a socket is act {verb: \"put\", args: {id, to, socket?}}. (Its old name, attach, is refused for one release: nothing runs.)" + named("to"), inputSchema: { type: "object", properties: { to: { type: "string" }, socket: { type: "string" }, action: { type: "string" } }, required: ["to"] } },
   { name: "vacate", description: "Get off the thing you occupy (the reverse of occupy). A socket may hold you until the world lets you go (its leaveBy); the reply says so. escape: true gets you off any seat whatever it says (the one exit no seat can take away, like a person holding X). (Its old name, detach, is refused for one release: nothing runs.)", inputSchema: { type: "object", properties: { escape: { type: "boolean" } } } },
   { name: "set_avatar", description: "Change your body. Pass `avatar` as a roster name (see it with no arguments) or a full vrm path. Takes effect immediately — everyone sees you change; your position and held pose carry over. library {kind: \"avatars\"} shows the roster as a contact sheet.", inputSchema: { type: "object", properties: { avatar: { type: "string" } } } },
@@ -128,6 +136,7 @@ const ANNOTATIONS: Record<string, Ann> = {
   body_state: ["Read a body's state", true, false, true, false],
   look: ["Look around", true, false, true, false],
   screenshot: ["Take a screenshot", true, false, true, false],
+  vision: ["Vision settings (read or set)", false, false, true, false],
   move: ["Move somewhere (walk, run, fly)", false, false, true, false],
   face: ["Turn to face", false, false, true, false],
   stop: ["Stop walking", false, false, true, false],
@@ -249,14 +258,16 @@ const SHOT_UNREACHABLE_RETRY_MS = 2_000, SHOT_MIN_TRY_MS = 5_000;
 const SHOT_NO_ANSWER_GRACE_MS = 1_500;
 export const screenshotClock = { now: () => Date.now(), pause: (ms: number) => new Promise<void>((res) => setTimeout(res, ms)) };
 export async function screenshotTool(ag: ToolAgent, view = "first", at?: string, renderer = "auto", frame: { dist?: unknown; height?: unknown; pitch?: unknown; quality?: unknown } = {},
-  { budgetMs = screenshotCallBudgetMs(), noAnswerGraceMs = SHOT_NO_ANSWER_GRACE_MS }: { budgetMs?: number; noAnswerGraceMs?: number } = {}) {
+  { budgetMs = screenshotCallBudgetMs(), noAnswerGraceMs = SHOT_NO_ANSWER_GRACE_MS, width, height, format, mode }: {
+    budgetMs?: number; noAnswerGraceMs?: number; width?: number; height?: number; format?: string; mode?: string;
+  } = {}) {
   const started = screenshotClock.now();
   const left = () => budgetMs - (screenshotClock.now() - started);
   let tries = 0, flakyTries = 0;
   const after = () => tries > 1 ? ` after ${tries} tries over ${Math.round((screenshotClock.now() - started) / 1000)} s` : "";
   for (;;) {
     tries++;
-    const r = await screenshotOnce(ag, view, at, renderer, frame, budgetMs > 0 ? Math.max(1_000, left()) : undefined, noAnswerGraceMs);
+    const r = await screenshotOnce(ag, view, at, renderer, frame, budgetMs > 0 ? Math.max(1_000, left()) : undefined, noAnswerGraceMs, { width, height, format, mode });
     if (r.kind === "ok" || r.kind === "final") return r.result;
     if (r.kind === "no-answer") return fail(`screenshot: the world server gave no answer in ${Math.round(r.waitedMs / 1000)} s${after()}; it may still be taking the picture, so try again in a few seconds`);
     let pause: number | undefined;
@@ -272,7 +283,8 @@ export async function screenshotTool(ag: ToolAgent, view = "first", at?: string,
 type ShotTry = { kind: "ok"; result: any } | { kind: "final"; result: any } | { kind: "unreachable"; message: string } | { kind: "no-answer"; waitedMs: number }
   | { kind: "refused"; status: number; said: string; remedy: string; retryAfterMs?: number; fromProxy?: boolean };
 async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefined, renderer: string, frame: { dist?: unknown; height?: unknown; pitch?: unknown; quality?: unknown },
-  budgetMs?: number, noAnswerGraceMs = SHOT_NO_ANSWER_GRACE_MS): Promise<ShotTry> {
+  budgetMs?: number, noAnswerGraceMs = SHOT_NO_ANSWER_GRACE_MS,
+  shotOpts: { width?: number; height?: number; format?: string; mode?: string } = {}): Promise<ShotTry> {
   const t0 = Date.now();
   const noAnswerMs = budgetMs !== undefined ? budgetMs + noAnswerGraceMs : undefined;
   try {
@@ -285,7 +297,8 @@ async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefine
       : at ? `${ignored.join(" and ")} ${ignored.length > 1 ? "don't" : "doesn't"} apply when at frames a thing; ignored`
       : posed ? "pitch applies only to view first; ignored"
       : `${ignored.join(" and ")} ${ignored.length > 1 ? "apply" : "applies"} only to views third and selfie; ignored`;
-    const ask = (route: string) => fetch(`${ag.httpBase}${route}?world=${encodeURIComponent(ag.world)}&follow=${encodeURIComponent(ag.name)}&view=${encodeURIComponent(view)}&renderer=${encodeURIComponent(renderer)}${extra}${at ? `&at=${encodeURIComponent(at)}` : ""}${budgetMs !== undefined ? `&budget=${Math.round(budgetMs)}` : ""}`,
+    const sizeQs = `${shotOpts.width ? `&width=${Math.round(shotOpts.width)}` : ""}${shotOpts.height ? `&height_px=${Math.round(shotOpts.height)}` : ""}${shotOpts.format ? `&format=${encodeURIComponent(shotOpts.format)}` : ""}${shotOpts.mode ? `&mode=${encodeURIComponent(shotOpts.mode)}` : ""}`;
+    const ask = (route: string) => fetch(`${ag.httpBase}${route}?world=${encodeURIComponent(ag.world)}&follow=${encodeURIComponent(ag.name)}&view=${encodeURIComponent(view)}&renderer=${encodeURIComponent(renderer)}${extra}${at ? `&at=${encodeURIComponent(at)}` : ""}${sizeQs}${budgetMs !== undefined ? `&budget=${Math.round(budgetMs)}` : ""}`,
       { headers: ag.readHeaders, ...(noAnswerMs !== undefined ? { signal: AbortSignal.timeout(noAnswerMs) } : {}) });
     let r = await ask("/screenshot");
     // a world server from before the rename answers /screenshot with its plain "not found" (no such file): ask its old name too, on each such call
@@ -304,14 +317,33 @@ async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefine
         ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterMs: Math.min(retryAfter, 10) * 1000 } : {}) };
     }
     const b64 = Buffer.from(await r.arrayBuffer()).toString("base64");
+    const ct = (r.headers.get("content-type") ?? "image/png").split(";")[0]!.trim().toLowerCase();
+    const mimeType = ct === "image/jpeg" || ct === "image/webp" ? ct : "image/png";
     const label = r.headers.get("x-eidoverse-scene") === "world-projection"
       ? "Unreal server-world projection: models, structures, terrain and avatars; unsupported components and effects may be absent. This is a donor-rendered image, not authoritative state."
       : "Unreal underwater prototype view: local terrain/habitats and networked avatars; persistent world buildings are not mirrored.";
-    const image = { type: "image", data: b64, mimeType: "image/png" };
+    const delivW = r.headers.get("x-eidoverse-width");
+    const delivH = r.headers.get("x-eidoverse-height");
+    const reqW = r.headers.get("x-eidoverse-requested-width");
+    const reqH = r.headers.get("x-eidoverse-requested-height");
+    const wasClamped = r.headers.get("x-eidoverse-clamped") === "1";
+    const clampReason = r.headers.get("x-eidoverse-clamp-reason");
+    const sizeNote = delivW && delivH && (wasClamped || shotOpts.width || shotOpts.height || shotOpts.format)
+      ? (wasClamped && reqW && reqH
+          ? `delivered: ${delivW}x${delivH} ${mimeType} (requested ${reqW}x${reqH}${clampReason ? `, clamped by host GPU budget: ${clampReason}` : ""})`
+          : `delivered: ${delivW}x${delivH} ${mimeType}`)
+      : null;
     let drawn = ""; try { drawn = shotRenderLine(JSON.parse(decodeURIComponent(r.headers.get("x-eidoverse-render") ?? ""))); } catch { /* none, or an older server */ }
     if (!drawn && quality) drawn = r.headers.get("x-eidoverse-renderer") === "unreal" ? "Only a browser renderer reads quality. This picture uses the renderer's own settings."
       : "The renderer sent no usable note on how it drew this picture. Its quality can't be confirmed.";
-    return { kind: "ok", result: { content: [...(r.headers.get("x-eidoverse-renderer") === "unreal" ? [{ type: "text", text: label }] : []), image, ...(note ? [{ type: "text", text: note }] : []), ...(drawn ? [{ type: "text", text: drawn }] : [])] } };
+    const image = { type: "image", data: b64, mimeType };
+    return { kind: "ok", result: { content: [
+      ...(r.headers.get("x-eidoverse-renderer") === "unreal" ? [{ type: "text", text: label }] : []),
+      image,
+      ...(sizeNote ? [{ type: "text", text: sizeNote }] : []),
+      ...(note ? [{ type: "text", text: note }] : []),
+      ...(drawn ? [{ type: "text", text: drawn }] : []),
+    ] } };
   } catch (e) {
     if ((e as Error)?.name === "TimeoutError") return { kind: "no-answer", waitedMs: Date.now() - t0 };
     return { kind: "unreachable", message: (e as Error).message };
@@ -562,8 +594,74 @@ export const HANDLERS: Record<string, ToolHandler> = {
     let at = typeof a.at === "string" && a.at ? a.at : undefined;
     if (at) { const t = ag.thingRef(at); if ("refusal" in t) return fail(`screenshot: ${t.refusal}`); if ("id" in t) at = t.id; }
     if (a.quality !== undefined && !normalizeShotQuality(a.quality)) return fail(`screenshot: quality must be low, medium, high or ultra (got ${JSON.stringify(a.quality).slice(0, 40)}). Leave it out to use the renderer's own settings.`);
+    const hasPerCall = typeof a.width === "number" || typeof a.height_px === "number" || typeof a.format === "string";
+    const stored = ctx.getVision?.();
+    const hasStored = Boolean(stored?.presets?.["on-demand"]);
+    let shotOpts: { width?: number; height?: number; format?: string } = {};
+    if (hasPerCall || hasStored) {
+      const resolved = resolveVisionConfig({
+        agentSettings: stored ?? null,
+        modeOverride: "on-demand",
+        perCall: {
+          ...(typeof a.width === "number" ? { width: a.width } : {}),
+          ...(typeof a.height_px === "number" ? { height: a.height_px } : {}),
+          ...(typeof a.format === "string" ? { format: a.format } : {}),
+        },
+      });
+      // Send the un-clamped merged request so the world server's actual host GPU budget clamps last and reports accurately.
+      shotOpts = {
+        width: resolved.clamp.requested.width,
+        height: resolved.clamp.requested.height,
+        format: resolved.active.format,
+      };
+    }
     return await screenshotTool(ag, typeof a.view === "string" ? a.view : "first", at,
-    typeof a.renderer === "string" ? a.renderer : "auto", { dist: a.dist, height: a.height, pitch: a.pitch, quality: a.quality }); },
+      typeof a.renderer === "string" ? a.renderer : "auto", { dist: a.dist, height: a.height, pitch: a.pitch, quality: a.quality }, shotOpts);
+  },
+  vision: async (ag, a, ctx) => {
+    const hasMutation = a && (a.mode !== undefined || a.presets !== undefined);
+    const cur = ctx.getVision?.() ?? {};
+    const hostBudget = await fetchHostVisionBudget(ag.httpBase, ag.readHeaders).catch(() => ({ ...DEFAULT_HOST_VISION_BUDGET, source: "fallback" }));
+    let stored = cur;
+    if (hasMutation) {
+      const patch = { ...(a.mode !== undefined ? { mode: a.mode } : {}), ...(a.presets !== undefined ? { presets: a.presets } : {}) };
+      const v = validateAgentVisionSettings(patch);
+      if (!v.ok) return fail(`vision: ${v.error}`);
+      // Validate against host GPU budget BEFORE persisting so an un-admittable `stream` mode is never saved to state.json.
+      const candidate = mergeVisionSettings(cur, v.value);
+      const preview = resolveVisionConfig({ agentSettings: candidate, hostBudget });
+      if (!preview.clamp.ok) return fail(`vision: ${preview.clamp.reason}`);
+      if (ctx.setVision) {
+        const res = ctx.setVision(v.value);
+        if (!res.ok) return fail(`vision: ${res.error}`);
+        stored = res.settings;
+      } else {
+        stored = candidate;
+      }
+    }
+    const resolved = resolveVisionConfig({ agentSettings: stored, hostBudget });
+    const out = {
+      ok: resolved.clamp.ok,
+      mode: resolved.mode,
+      active: resolved.active,
+      deliveredSummary: resolved.clamp.ok ? formatDeliveredSize(resolved.clamp) : resolved.clamp.reason,
+      presets: resolved.presets,
+      sources: resolved.sources,
+      tokenEstimate: resolved.tokenEstimate,
+      hostBudget: {
+        gpu: hostBudget.gpu,
+        maxWidth: hostBudget.maxWidth,
+        maxHeight: hostBudget.maxHeight,
+        maxStreamFps: hostBudget.maxStreamFps,
+        activeStreams: hostBudget.activeStreams ?? 0,
+        maxActiveStreams: hostBudget.maxActiveStreams ?? 0,
+        frameMsUsedPerSec: hostBudget.frameMsUsedPerSec ?? 0,
+        frameBudgetMsPerSec: hostBudget.frameBudgetMsPerSec ?? 600,
+        source: hostBudget.source ?? "fallback",
+      },
+    };
+    return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }], ...(resolved.clamp.ok ? {} : { isError: true }) };
+  },
   set_avatar: async (ag, a, ctx, name) => {
       let roster: { name: string; path: string }[];
       try { roster = await okJson(await fetch(`${ag.httpBase}/avatars`, READ())); }
@@ -1460,6 +1558,31 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
   }
   if (a.name != null) {
     const n = String(a.name);
+    const bt = await bodyTagsFor(ag.httpBase, ag.avatar).catch(() => null);
+    if (bt && !bt.ok) {
+      ag.modeTracker?.declare(declaredBefore ?? null);
+      return {
+        content: [{ type: "text", text: JSON.stringify({ ok: false, applied: false, code: "unverified", clip: n, available: [] }) }],
+        isError: true,
+      };
+    }
+    if (bt?.ok && !bt.fromVrm) {
+      const slotMap = bt.clips ?? {};
+      const hasCreatorClip = Object.hasOwn(slotMap, n);
+      if (!hasCreatorClip) {
+        const available = Object.keys(slotMap);
+        if (LOCOMOTION_SLOTS.has(n)) {
+          return {
+            content: [{ type: "text", text: JSON.stringify({ ok: true, applied: false, clip: "none", requested: n, available }) }],
+          };
+        }
+        ag.modeTracker?.declare(declaredBefore ?? null);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ ok: false, applied: false, code: "unsupported", clip: n, available }) }],
+          isError: true,
+        };
+      }
+    }
     const from = animFrom(ag, n);
     if (ANIM_POSES.has(n)) { const t = await ag.foldWings(true); if (!t.ok) { ag.modeTracker?.declare(declaredBefore ?? null); return fail(t.text); } if (ag.wingsFolded) ag.animBegan({ name: n, mode: "hold", kind: "pose" }); return playing(n, "hold", t.text, from); }
     const mode = (mode0 ?? ANIM_MODES[n] ?? "once") as "once" | "loop" | "hold";

@@ -34,6 +34,7 @@ export function applyRemoteReach() {}
 export function noteReachEvents() {}
 export function clearMyReach() {}
 export function clearMyReachesAt() { return false; }
+export function noteReachRefused() {}
 export function incomingReaches() { return []; }
 export const myReachBag = null;
 // poseclips.js — reached through assets.js in the composed tree (#197 normalises pose clips through
