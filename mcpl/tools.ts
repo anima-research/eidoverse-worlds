@@ -1403,7 +1403,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         return any;
       };
       for (const r of roots.sort()) walk(r, 0);
-      L.unshift(`[${WORLD_ID}] World — ${describeWorld(ag.st, Date.now())} (inspect @world for its sky, weather, ground, grass)`);
+      L.unshift(`[${WORLD_ID}] World — ${describeWorld(ag.st, Date.now())} (inspect @world for its sky, environment, weather, ground, grass)`);
       if (L.length === 1) L.push(q ? `(no placed thing matches "${q}")` : "(nothing placed yet)");
       L.push(`(${ents.length} things${q ? `, filtered` : ""} · inspect {id} for fields · edit {id, set} to change them)`);
       return text(L.join("\n"));

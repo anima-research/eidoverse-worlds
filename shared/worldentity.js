@@ -117,6 +117,7 @@ const ENV_NUMS = [
 ];
 // the fog layer (Godot's fog_height*): dragged over the useful span, typed to the registry's
 const FOG_NUMS = [['fogHeight', 'fog layer top', -5, 20, 0.1, 'm'], ['fogHeightDensity', 'fog layer density', 0, 0.5, 0.005, '1/m']];
+const AMBIENT_COLOR_SHOWN = 0x808080;   // what a picker opens on while none is stored: not black, or picking black would change nothing and send nothing
 const FOG_COLOR_SHOWN = 0x848d9b;   // Godot's fog_light_color, what a picker opens on while the fog is the sky's own colour
 // glow: Godot's numbers, absent shown at Godot latest's defaults (the registry's absentMeans); strength drags 0.8..1.25, typed 0..2 (R 12-09)
 const GLOW_NUMS = [
@@ -198,7 +199,7 @@ export function worldSchema(st, live = {}) {
   const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     min, max: limitsOf('environment', k).max ?? softMax, softMax, step, dp: step < 0.01 ? 3 : 2, ...(unit ? { unit } : {}), ...ro }));
   const ownAmbient = Number.isInteger(en.ambientLightColor);
-  envFields.splice(2, 0, { t: 'color', k: 'ambientLightColor', label: 'ambient colour', value: ownAmbient ? en.ambientLightColor : 0, ...ro,
+  envFields.splice(2, 0, { t: 'color', k: 'ambientLightColor', label: 'ambient colour', value: ownAmbient ? en.ambientLightColor : AMBIENT_COLOR_SHOWN, ...ro,
     hint: ro.hint ?? 'light from all round that is not the sky\'s. With no sky, setting it turns off the plain lights an older world is lit by' },
     ...(ownAmbient ? [{ t: 'btn', k: 'ambientUnset', label: 'ambient colour: take it away', hint: 'not black: unset. With no sky, the scene\'s own plain lights light the world again', ...ro }] : []));
   const ownFog = Number.isInteger(en.fogLightColor);

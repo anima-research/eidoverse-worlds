@@ -247,9 +247,11 @@ try {
   const restEnv = { tonemapExposure: 2, fogDensity: 0.05, ambientLightColor: COLOR, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 };
   sky.applyEnvironment(restEnv);
   const c1 = look(), s1 = core.sun.intensity, as = (o) => { sky.applyEnvironment({ ...restEnv, ...o }); return { ...look(), sun: core.sun.intensity }; };
-  const dark = [as({ ambientLightEnergy: 0 }), as({ ambientLightColor: 0 })], plain = as({ ambientLightColor: undefined });
-  check('EV11 with no sky (the construct), an environment tunes the scene at rest: exposure 2, fog 0.05, nothing of the last sky; a stored ambient colour is all the ambient whatever the share, with the plain sun and hemisphere out; at energy 0 or black it is dark; unset, the plain lights are back',
-    near(c1.exp, 2) && near(c1.fog, 0.05) && c1.hemi === 0 && near(c1.amb, Math.PI * E) && s1 === 0 && dark.every((d) => d.sun === 0 && d.hemi === 0 && (d.amb === 0 || d.ambC.every((v) => v === 0))) && plain.sun === REST.sun[1] && near(plain.hemi, 0.25 * REST.hemi[2]) && near(plain.amb, Math.PI * E * 0.75) && plain.ambC.every((v) => v === 0), { c1, s1, dark, plain });
+  const dark = [as({ ambientLightEnergy: 0 }), as({ ambientLightColor: 0 })];
+  core.sun.color.setHex(0x112233); core.sun.position.set(7, 8, 9);   // a world's own light holds the sun (render/worldlook.js), and will hand back what it finds here
+  const plain = as({ ambientLightColor: undefined }), whole = core.sun.color.getHex() === new THREE.Color(REST.sun[0]).getHex() && same(core.sun.position.toArray(), REST.sunAt);
+  check('EV11 with no sky (the construct), an environment tunes the scene at rest: exposure 2, fog 0.05, nothing of the last sky; a stored ambient colour is all the ambient whatever the share, with the plain sun and hemisphere out; at energy 0 or black it is dark; unset, the plain lights are back, the sun with its own colour and place',
+    near(c1.exp, 2) && near(c1.fog, 0.05) && c1.hemi === 0 && near(c1.amb, Math.PI * E) && s1 === 0 && dark.every((d) => d.sun === 0 && d.hemi === 0 && (d.amb === 0 || d.ambC.every((v) => v === 0))) && plain.sun === REST.sun[1] && near(plain.hemi, 0.25 * REST.hemi[2]) && near(plain.amb, Math.PI * E * 0.75) && plain.ambC.every((v) => v === 0) && whole, { whole, c1, s1, dark, plain });
   sky.applyEnvironment(null); sky.applyEnvironment(restEnv); await sky.clearSky(); await settle();
   const c2 = look();
   check('EV11b …and a sky taken down after the environment arrived keeps it (the rest does not overwrite it)', near(c2.exp, 2) && near(c2.fog, 0.05) && c2.hemi === 0 && core.sun.intensity === 0, c2);

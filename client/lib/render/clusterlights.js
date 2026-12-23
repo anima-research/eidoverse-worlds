@@ -38,8 +38,9 @@ export function makeClusterLights(THREE, TSL, mainScene, g = GRID) {
   const S = { n: 0, stale: false, builds: 0, dropped: 0, ms: 0 };   // stale: the lamps changed since the grid was built
   // the camera the grid was built for: the next one that draws with the same matrices and lamps uses it as it is
   const seen = new Float64Array(33).fill(NaN);
-  const sameView = ({ matrixWorldInverse: { elements: v }, projectionMatrix: { elements: p }, near }) => { let same = seen[32] === near; seen[32] = near;
-    for (let i = 0; i < 16; i++) { if (seen[i] !== v[i] || seen[16 + i] !== p[i]) same = false; seen[i] = v[i]; seen[16 + i] = p[i]; } return same; };
+  const sameView = ({ matrixWorldInverse: { elements: v }, projectionMatrix: { elements: p }, near }) => {
+    for (let i = 0; i < 16; i++) if (seen[i] !== v[i] || seen[16 + i] !== p[i]) return false; return seen[32] === near; };
+  const keepView = (c) => { seen.set(c.matrixWorldInverse.elements); seen.set(c.projectionMatrix.elements, 16); seen[32] = c.near; };
 
   // no node library (a headless test's three): the data side alone, so the rig's choice of lamps still runs
   const Lights = THREE.LightsNode ?? class {}, Base = THREE.Lighting ?? class {};
@@ -51,7 +52,7 @@ export function makeClusterLights(THREE, TSL, mainScene, g = GRID) {
       if (S.n === 0 || (sameView(camera) && !S.stale)) return;   // no lamp: the shader reads no grid
       const t = performance.now(), view = camera.matrixWorldInverse.elements, { near, k } = slicing(camera.near, g);
       S.dropped = binLights(data, count, view, camera.projectionMatrix.elements, camera.near, lamps, S.n, g, GRID_AT);
-      upload(renderer, tex); S.stale = false; S.builds++;
+      upload(renderer, tex); keepView(camera); S.stale = false; S.builds++;
       uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       uDepth.value.set(-view[2], -view[6], -view[10], -view[14]); uSlice.value.set(near, k);
       S.ms = performance.now() - t;

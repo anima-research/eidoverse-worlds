@@ -104,7 +104,7 @@ function takeEngineHemi(ambient = 1) {
 const fogOwn = new THREE.Color(REST.haze), fogSet = new THREE.Color();   // the sky's own fog colour (what a sky or the rest last wrote), and what this file last wrote over it
 function applyWorldEnvironment() {
   const e = env(), share = skyShare();
-  if (restDark()) { sun.intensity = 0; restDarkened = true; } else if (restDarkened) { restDarkened = false; if (impl === null) sun.intensity = REST.sun[1]; }
+  if (restDark()) { sun.intensity = 0; restDarkened = true; } else if (restDarkened) { restDarkened = false; if (impl === null) { sun.color.setHex(REST.sun[0]); sun.intensity = REST.sun[1]; sun.position.set(...REST.sunAt); } }   // whole: a world's own sun may hold it now, and hands back what it finds (render/worldlook.js)
   if (scene.fog) {
     scene.fog.density = e.fogDensity ?? REST.fog;
     if (!scene.fog.color.equals(fogSet)) fogOwn.copy(scene.fog.color);   // written since by a sky: its own, kept for when the world's colour is taken away

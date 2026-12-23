@@ -249,7 +249,7 @@ const files = new Map();   // address -> what it holds, or a promise of it: {bak
 /** A stored bake's file, fetched once and checked against its name. */
 function fileOf(address) {
   if (!files.has(address)) {
-    const missed = (error) => { files.delete(address); return { error }; };   // a dropped connection, a server restarting: asked again at the next look
+    const missed = (error) => { if (files.get(address) === got) files.delete(address); return { error }; };   // a dropped connection, a server restarting: asked again at the next look
     const got = (async () => { try {
       const r = await fetch(`/eido/sha256/${address.slice(7)}`); if (!r.ok) return missed('its file is not on this server');
       const bytes = new Uint8Array(await r.arrayBuffer()); if (`sha256:${sha256Bytes(bytes)}` !== address) return missed('its file is not the one it names');
