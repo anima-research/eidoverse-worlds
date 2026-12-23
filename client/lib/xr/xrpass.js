@@ -5,6 +5,8 @@
 // every material: bench/xr-switch-compile-measure.mjs). Routing stereo cameras to their own map ('xr', 'xr:backSide')
 // lets both variants live side by side; compileAsync resolves through the same get(), so a stereo warm lands where
 // the headset reads. Test: test/client/xr-unit-test.mjs.
+// A mirror's camera (render/mirrors.js) names a map of its own the same way (userData.renderLane): it draws what the frame draws, but
+// without the frame's post effects in the materials' lighting, and sharing records rebuilt every object twice a frame.
 const isStereo = (camera) => camera?.isArrayCamera === true && camera.cameras.length > 0;
 
 export function separateXRPass(renderer) {
@@ -13,7 +15,8 @@ export function separateXRPass(renderer) {
   const get = objects.get.bind(objects);
   objects.get = function (object, material, scene, camera, lightsNode, renderContext, clippingContext, passId) {
     // three's own rebuild re-enters get() with the passId it was given: prefix once
-    if (isStereo(camera) && !(typeof passId === 'string' && passId.startsWith('xr'))) passId = passId ? `xr:${passId}` : 'xr';
+    const lane = isStereo(camera) ? 'xr' : camera?.userData?.renderLane;
+    if (lane && !(typeof passId === 'string' && passId.startsWith(lane))) passId = passId ? `${lane}:${passId}` : lane;
     return get(object, material, scene, camera, lightsNode, renderContext, clippingContext, passId);
   };
   objects.__xrPass = true;

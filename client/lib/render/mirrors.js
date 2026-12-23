@@ -20,7 +20,6 @@ import { state, onWorldChange } from '../state.js';
 import { settings } from '../settings.js';
 import { isOverlay, onBody } from './layers.js';
 import { mirrorView } from './mirrorview.js';
-import { worldColorSpace } from './post.js';
 import { warm, P_AMBIENT } from './warmqueue.js';
 
 /** How many work at once, how near (m; the last FADE of it fades), and the longest side of a mirror's picture. */
@@ -28,6 +27,7 @@ export const MIRROR_BOUNDS = Object.freeze({ live: 2, reach: 15, fade: 2, px: 20
 const LIFT = 0.002;       // m the glass stands off the plane it is on
 const EASE_MS = 250;      // a mirror that starts working comes in over this
 const IDLE_MS = 5000;     // one that stopped lets go of its picture after this
+const MANY = 6, HOLD_MS = 600;   // so many programs still linking in one picture (WebGL draws a thing only once its program has): the glass goes back to metal for so long
 const MIN_PX = 6;         // a glass thinner than this on your screen stays metal
 const PAD = 2;            // px drawn round the cut, for the read between two pixels at its edge
 
@@ -140,11 +140,12 @@ function asMirror(people, now, fn) {
   }
 }
 function eyeOf(g, i, w, h) {
-  const e = (g.eyes[i] ??= { cam: Object.assign(new THREE.PerspectiveCamera(), { name: 'mirror' }), target: null });
+  const e = (g.eyes[i] ??= { cam: Object.assign(new THREE.PerspectiveCamera(), { name: 'mirror', userData: { renderLane: 'mirror' } }), target: null });
   if (e.target?.samples !== renderer.samples) { e.target?.dispose(); e.target = null; }
-  // the plain frame's own kind of target (three's framebuffer target), so what a plain frame compiled is found here
+  // the plain frame's own kind of target (three's framebuffer target), so the programs a plain frame made are found here; the
+  // records of what is drawn with them are a mirror's own (xr/xrpass.js)
   e.target ??= Object.assign(new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, samples: renderer.samples, stencilBuffer: renderer.stencil }), { isWorldPass: true });   // isWorldPass: syncgate.js
-  e.target.texture.name = 'mirror'; e.target.texture.colorSpace = worldColorSpace();
+  e.target.texture.name = 'mirror';
   if (e.target.width !== w || e.target.height !== h) e.target.setSize(w, h);
   return e;
 }
@@ -186,10 +187,12 @@ export function drawMirrors(drawWorld) {
       const eyes = eyesNow(), near = choose(eyes), key = `${people}|${renderer.samples}|${eyes.length}`;
       for (const { g, d } of near) {
         if (g.ready !== key && !now) { makeReady(g, key, eyes, people); continue; }
+        const waiting = globalThis.__syncGate?.deferred ?? 0;
         asMirror(people, t0, () => drawOne(g, eyes, how !== 'full', people ? (cam) => renderer.render(scene, cam) : drawWorld));
+        if (!now && (globalThis.__syncGate?.deferred ?? 0) - waiting > MANY) g.since = t0 + HOLD_MS;   // a new sky, a room's reflections: every lit thing at once
         g.since ||= now ? t0 - EASE_MS : t0; g.idleAt = 0;
         const m = g.mesh.material; m.whole.value = people ? 0 : 1;
-        m.shown.value = Math.min(1, (t0 - g.since) / EASE_MS) * Math.min(1, (MIRROR_BOUNDS.reach - d) / MIRROR_BOUNDS.fade); liveNow.push(g.id);
+        m.shown.value = Math.min(1, Math.max(0, t0 - g.since) / EASE_MS) * Math.min(1, (MIRROR_BOUNDS.reach - d) / MIRROR_BOUNDS.fade); liveNow.push(g.id);
       }
     } else for (const g of glasses.values()) seat(g);
   } catch (e) { failed = String(e?.message ?? e).slice(0, 300); tee(`[mirror] mirrors failed, polished metal for this page: ${failed}`); liveNow = []; }
