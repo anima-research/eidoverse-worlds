@@ -23,7 +23,7 @@ import { settings } from '../settings.js';
 import { wantLightFeature, holds } from './lightfeatures.js';
 import { REACH_TEXELS } from './shadowfilter.js';
 
-export const TAPS = 40, SEARCH = 32, CUBE_SEARCH = 16, SUN_SEARCH = 20, HALVINGS = 5;
+export const TAPS = 64, SEARCH = 32, CUBE_SEARCH = 16, SUN_SEARCH = 20, HALVINGS = 5;
 /** The search looks as far as a blocker a quarter of the way from the lamp would throw: (1/b − 1/r) r = 3. */
 export const NEAREST = 3;
 const WIDEST = 0.5;              // and never past this, in tangent units: 27° round the receiver as the lamp sees it
