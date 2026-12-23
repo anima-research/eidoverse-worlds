@@ -70,12 +70,12 @@ function openWorld(name: string) {
     custody: custodyAt(path.join(root, "keys", "custody.json")), ...modLogAt(path.join(root, "worlds", `${name}.mod.jsonl`)) });
 }
 const clock = labClock(); let N = 0;
-function session() {
+function session({ cast = true } = {}) {
   const name = `k${++N}`; let w: any = null; const Wd = () => (w ??= openWorld(name));
   const call = (verb: string, args: any = {}, actor = "olive") => { clock.advance(1000);
     try { return D.request(Wd(), actor, verb, args); } catch (e) { return { crashed: `${e?.constructor?.name}: ${e?.message}`.slice(0, 200) }; } };
   call("create-world", { title: name });
-  call("set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
+  if (cast) call("set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   return { call, st: () => Wd().state(), log: () => Wd().entries };
 }
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 160)} | fix: ${String(r?.refused?.fix).slice(0, 140)}`);
@@ -331,13 +331,15 @@ await C("K10b", "light.skyMode on a directional light: absent lights and leaves 
   return [old === "a-sun/-" && moon.ok && skyOnly === "z-sun/a-sun" && near(toward, [1, 0, 0], 1e-9) && both.ok && two === "z-sun/a-sun" && off.ok && offIds === "z-sun/z-sun" && offZ.ok && none === "-/-" && !bad.ok && lamp.ok && kept && !("skyMode" in kept),
     { old, skyOnly, two, offIds, none, moon: show(moon), off: show(off), bad: show(bad), lamp: show(lamp), kept }]; });
 
-await C("K10c", "a new world is founded with its own light: one directional light thing, labelled, lighting only (the sky is not its to move), and environment.defaultLight false with an ambient colour; it is the founder's to delete, and a builder's to move; nothing else is made", () => {
+await C("K10c", "a new world is founded with its own light: one directional light thing, labelled, lighting only (the sky is not its to move), and environment.defaultLight false with an ambient colour; it is part of the founding, so a founder who has changed nothing has nothing to undo; it is hers to move and delete, and that undoes as any act of hers; nothing else is made", () => {
   const s = session(), st = s.st(), key = st.entities["key-light"]?.c, env = st.entities["@world"].c.environment, things = Object.keys(st.entities).filter((k) => k !== "@world");
   const look = Z.lookOf(st, null), up = look.sun?.toward?.[1];
-  const moved = s.call("place", { id: "key-light", pos: [2, 6, 2] }, "vic"), gone = s.call("delete", { id: "key-light" }), after = Z.lookOf(s.st(), null);
+  const w2 = session({ cast: false }), bare = w2.call("undo", {}), kept = !!w2.st().entities["key-light"];
+  const gone = s.call("delete", { id: "key-light" }), after = Z.lookOf(s.st(), null), back = s.call("undo", {}), again = s.st().entities["key-light"]?.c;
   return [things.join() === "key-light" && key?.light?.kind === "directional" && key.light.skyMode === "light-only" && typeof key.label === "string" && env?.defaultLight === false && env.tonemapMode === "neutral"
-    && Number.isInteger(env.ambientLightColor) && look.sun?.id === "key-light" && look.skySun === null && up > 0.3 && gone.ok && after.sun === null,
-    { things, key, env, up, moved: show(moved), gone: show(gone) }]; });
+    && Number.isInteger(env.ambientLightColor) && look.sun?.id === "key-light" && look.skySun === null && up > 0.3 && !bare.ok && kept && gone.ok && after.sun === null
+    && back.ok && JSON.stringify(again) === JSON.stringify(key),
+    { things, key, env, up, bare: show(bare), kept, gone: show(gone), back: show(back) }]; });
 
 await C("K11", "a pose's climb {host, progress} rides the wire as sent (rounded to mm); a malformed one costs the field, never the pose", () => {
   if (PC.__missing || CL.__missing) return [false, PC.__missing ?? CL.__missing];

@@ -423,7 +423,7 @@ export function lightOf(ent) {
     decay: decay ?? 1.7,
     daytime: daytime ?? 'dim',
     // a directional light's alone; absent or unknown reads light-only (componentspec absentMeans: what a sun did before the field)
-    skyMode: src.kind === 'directional' && COMPONENTS.light.enums.skyMode.includes(src.skyMode) ? src.skyMode : 'light-only',
+    ...(src.kind === 'directional' ? { skyMode: COMPONENTS.light.enums.skyMode.includes(src.skyMode) ? src.skyMode : 'light-only' } : {}),
     ...(src.kind === 'spot' ? (() => { const angle = finite(src.angle) && src.angle > 0 && src.angle <= Math.PI / 2 ? src.angle : Math.PI / 4;
       return { kind: 'spot', angle, inner: finite(src.inner) && src.inner >= 0 && src.inner < angle ? src.inner : 0 }; })()
       : src.kind === 'directional' ? { kind: 'directional' } : {}),
