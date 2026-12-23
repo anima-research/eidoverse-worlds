@@ -11,7 +11,8 @@ import { separateXRPass } from './xr/xrpass.js';
 import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
 import { installSyncGate, syncGateParams } from './render/syncgate.js';
-import { settings } from './settings.js';
+import { settings, AUTO_TIER } from './settings.js';
+import { classifyDevice, gatherDeviceInputs } from './render/device-class.js';
 import { installOutput } from './render/deband.js';
 import { airFogNode, withFogLayer, onFogLayer } from './render/airfog.js';
 
@@ -133,6 +134,7 @@ if (_forceWebGL && (XR_BOOT || headsetSeenRecently()) && CONFIG.params.get('xrct
   globalThis.__xrCtx = { ms: +(performance.now() - t).toFixed(1), xrCompatible: gl?.getContextAttributes()?.xrCompatible ?? null };
 }
 await renderer.init();
+if (AUTO_TIER) settings.foundDevice(classifyDevice(gatherDeviceInputs(renderer)));
 if (globalThis.__xrCtx) { const a = _xrGl?.getContextAttributes(); Object.assign(globalThis.__xrCtx, { used: !!_xrGl && renderer.backend?.gl === _xrGl, antialias: a?.antialias ?? null, threeWanted: renderer.currentSamples > 0 }); }
 globalThis.__xrPassSplit = separateXRPass(renderer);
 // An emulator's null eye framebuffer is the default framebuffer, not a WeakMap key (xr_nullfb.js). Installs only for a session whose layer has one — never on hardware.

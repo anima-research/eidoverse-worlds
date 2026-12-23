@@ -1,4 +1,5 @@
 import { CONFIG } from './base.js';
+import { classifyDevice } from './render/device-class.js';
 export const TIERS = ['low', 'medium', 'high', 'ultra'];
 const KEY = 'ew-settings';
 const on = { 1: true, 0: false };
@@ -91,7 +92,7 @@ export const SETTINGS = {
   'avatars.updateRate': { type: 'enum', values: ['low', 'half', 'full'], tiers: { low: 'half', medium: 'full', high: 'full', ultra: 'full' },
     shed: { floor: 'half' }, was: 'ew-avatar-detail', label: 'Avatar detail',
     hint: 'How often distant avatars update.' },
-  'render.msaa': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, reload: true,
+  'render.msaa': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, reload: true, early: true,   // early: read before the GPU is known (core.js builds the renderer with it)
     was: 'ew-msaa', wasMap: on, label: 'Antialiasing',
     hint: '4× MSAA edge smoothing. Applies on reload.' },
   // Godot keeps MSAA and screen-space AA as two settings (rendering/anti_aliasing/quality/msaa_3d, screen_space_aa) and draws
@@ -159,9 +160,9 @@ function load(store) {
 }
 
 /** The settings for one page. `store` has getItem/setItem (localStorage, or a fake); `conditions` the named
- *  conditions an `overrides` entry may name ({xr: bool}). subscribe(id, fn) fires when effective(id) changes, and
+ *  conditions an `overrides` entry may name ({xr: bool}); `autoTier` where Auto starts (foundDevice may move it). subscribe(id, fn) fires when effective(id) changes, and
  *  also when the source flips between viewer and tier at the same value. */
-export function makeSettings({ store = null, conditions = {}, urlTier = null } = {}) {
+export function makeSettings({ store = null, conditions = {}, urlTier = null, autoTier = 'medium' } = {}) {
   const doc = load(store);
   const set = {};
   for (const [id, v] of Object.entries(doc.set)) if (validFor(SETTINGS[id], v)) set[id] = v;
@@ -172,7 +173,7 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
 
   // a page's ?tier= (a test link for a phone or headset) wins for that load and is never stored
   let pageTier = TIERS.includes(urlTier) ? urlTier : null;
-  const resolveTier = () => pageTier ?? (set.tier && set.tier !== 'auto' ? set.tier : 'medium');
+  const resolveTier = () => pageTier ?? (set.tier && set.tier !== 'auto' ? set.tier : autoTier);
   let tier = resolveTier();
 
   const row = (id) => {
@@ -227,6 +228,16 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
       return id in set ? 'viewer' : 'tier';
     },
     tier: () => tier,
+    /** The tier Auto stands for on this device. */
+    autoTier: () => autoTier,
+    /** The GPU is known now: Auto starts at its class (render/device-class.js). Rows read only after this have booted with it;
+     *  an `early` row that differs waits for a reload, and says so. */
+    foundDevice(t) {
+      if (!TIERS.includes(t) || t === autoTier) return;
+      autoTier = t; tier = resolveTier();
+      for (const [id, r] of Object.entries(SETTINGS)) if (r.reload && !r.early) booted[id] = get(id);
+      notify();
+    },
     pendingReload: (id) => !!row(id).reload && get(id) !== booted[id],
     set(id, v) {
       const r = row(id);
@@ -289,4 +300,7 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
 }
 
 const localStore = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
-export const settings = makeSettings({ store: localStore(), urlTier: CONFIG.params.get('tier') });
+/** ?autotier=1: Auto picks low, medium or high from the device instead of medium everywhere (off until Rab has seen it, 12-22). */
+export const AUTO_TIER = CONFIG.params?.get('autotier') === '1' && !CONFIG.renderer;
+export const settings = makeSettings({ store: localStore(), urlTier: CONFIG.params.get('tier'),
+  autoTier: AUTO_TIER ? classifyDevice({ userAgent: globalThis.navigator?.userAgent }) : 'medium' });

@@ -27,7 +27,7 @@ const CARDS = [
 const SHADOW_LABELS = { 1024: 'Low (1024)', 2048: 'Medium (2048)', 4096: 'High (4096)' };
 const SPOT_LABELS = { 512: 'Low (512)', 1024: 'Medium (1024)', 2048: 'High (2048)' };
 const SHOW = {
-  tier: (v) => (v === 'auto' ? 'Auto (Medium)' : capFirst(v)),
+  tier: (v) => (v === 'auto' ? `Auto (${capFirst(settings.autoTier())})` : capFirst(v)),
   'shadows.sunDistance': (v) => `${v} m`,
   'render.backend': (v) => ({ auto: 'Auto', webgl: 'Force WebGL 2', webgpu: 'Force WebGPU' })[v],
   'render.scale': (v) => `${Math.round(v * 100)}%`,
