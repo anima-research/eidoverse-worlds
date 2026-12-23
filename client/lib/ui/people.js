@@ -6,7 +6,7 @@ import { plainRefusal } from '../../../shared/protocol/refusal.js';
 import { listOf, setListed, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
 import { moderatorHeader } from './chat.js';
 
-let deps = { mentionPerson: () => {}, presenting: () => false, openModLog: () => {}, toast: () => {} };
+let deps = { mentionPerson: () => {}, presenting: () => false, openModLog: () => {}, toast: () => {}, reach: null };
 export function initPeople(d) { deps = { ...deps, ...d }; }
 
 
@@ -23,10 +23,10 @@ export function personOf(display) {
 export const myself = () => personOf(CONFIG.name);
 function menuFor(display) {
   const me = myself(), them = personOf(display);
-  if (!them.id && !them.me) return [{ id: 'mention', label: 'Mention' }];
+  if (!them.id && !them.me) return [{ id: 'mention', label: 'Mention' }, ...reachItems(display)];
   const items = R.personActions(me, them, { muted: them.muted });
   if (them.me) return items;
-  return [...items, { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
+  return [...items, ...reachItems(display), { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
 }
 export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(display));
   return b ? `<span class="who-badge" data-tone="${b.tone}">${esc(b.text)}</span>` : ''; };
@@ -45,7 +45,7 @@ async function run(verb, args, what) {
   if (r?.ok) deps.toast(`${what}: done`, 'info'); else deps.toast(r?.refused ? plainRefusal(what, r) : `${what}: refused`, 'warn', 8000);
   return r;
 }
-/** Do a menu item. Acts with choices open the form on `surface` ('card' | 'sheet' | {strip: host}). */
+/** Do a menu item. Acts with choices open the form on `surface` ('card' | {card:{x,y}} | 'sheet' | {strip: host}). */
 export function act(item, display, surface = 'card') {
   const them = personOf(display);
   switch (item) {
@@ -53,18 +53,27 @@ export function act(item, display, surface = 'card') {
     case 'history': return deps.openModLog(them.id);
     case 'unmute': return run('unmute', { who: them.id }, `unmute ${display}`);
     case 'role': return roleMenu(display, surface);
+    case 'reach': return reachMenu(display, surface);
+    case 'reach-release': return deps.reach?.release(display);
     case 'consent-allow': case 'consent-block': case 'consent-default': return listPerson(item, display);
     default: if (VERB[item]) return openForm(item, display, surface);
   }
 }
 
+const cardAnchor = (surface) => {
+  if (surface && typeof surface === 'object' && surface.card) return surface.card;
+  const r = document.querySelector('.sp-ctx')?.getBoundingClientRect();
+  return { x: r ? r.left + 8 : innerWidth / 2, y: r ? r.top + 8 : innerHeight / 3 };
+};
+const isCardSurface = (surface) => surface === 'card' || !!(surface && typeof surface === 'object' && surface.card);
+
 /** Desktop: the house context menu at (x, y). */
 export function menuAt(display, x, y) {
   const items = menuFor(display);
   contextMenu(x, y, items.map((it) => ({ k: it.id, label: it.label, ...(it.dim ? { title: it.label } : {}), ...(it.danger || ['kick', 'ban'].includes(it.id) ? { danger: true } : {}) })),
-    (k) => act(k, display, 'card'));
+    (k) => { const it = items.find((i) => i.id === k); if (!it?.dim && k !== 'rank-line') act(k, display, { card: { x, y } }); });
   const m = document.querySelector('.sp-ctx'); m?.setAttribute('data-person', display);
-  const bs = m?.querySelectorAll('.sp-ctx-item') ?? []; items.forEach((it, i) => { if (it.dim && bs[i]) { bs[i].classList.add('dim'); bs[i].disabled = true; } });
+  const bs = m?.querySelectorAll('.sp-ctx-item') ?? []; items.forEach((it, i) => { if ((it.id === 'rank-line' || it.dim) && bs[i]) { bs[i].classList.add('dim'); bs[i].disabled = true; } });
   const head = document.createElement('div'); head.className = 'sp-ctx-head'; head.textContent = display; m?.prepend(head);
   return m;
 }
@@ -76,7 +85,7 @@ export function sheetFor(display) {
   for (const it of items) {
     if (it.dim) { const p = document.createElement('p'); p.className = 'pm-dim'; p.textContent = it.label; sh.body.append(p); continue; }
     const b = document.createElement('button'); b.type = 'button'; b.className = `pm-row${it.danger || ['kick', 'ban'].includes(it.id) ? ' danger' : ''}`; b.textContent = it.label; b.dataset.act = it.id;
-    b.onclick = () => { if (!sh.armed) return; if (!VERB[it.id] && it.id !== 'role') closeSheet(); act(it.id, display, 'sheet'); };
+    b.onclick = () => { if (!sh.armed) return; if (!VERB[it.id] && it.id !== 'role' && it.id !== 'reach') closeSheet(); act(it.id, display, 'sheet'); };
     sh.body.append(b);
   }
   sh.armed = false;
@@ -115,11 +124,92 @@ function roleMenu(display, surface) {
   const pick = (rid) => run('set', { id: '@world', component: `roles:${them.id}`, value: { role: rid }, ...(wc()[`roles:${them.id}`] ? { merge: true } : {}) }, `make ${display} ${rid}`);
   const items = [...roles.map((r) => ({ k: r.id, label: `${r.id === them.role ? '✓ ' : ''}${r.name}` })), ...(R.isOwner(me) || me.permissions.includes('grantRoles') ? [{ k: '::can', label: 'Exceptions…' }] : [])];
   const choose = (k) => (k === '::can' ? openCanForm(display, surface) : pick(k));
-  if (surface === 'card') { const r = document.querySelector('.sp-ctx')?.getBoundingClientRect(); contextMenu(r ? r.left + 8 : innerWidth / 2, r ? r.top + 8 : innerHeight / 3, items, choose); return; }
+  if (isCardSurface(surface)) { const { x, y } = cardAnchor(surface); contextMenu(x, y, items, choose); return; }
   const host = surface === 'sheet' ? sheet().body : surface.strip;
   host.innerHTML = '';
   const t = document.createElement('div'); t.className = 'pm-label'; t.textContent = `${display}'s role`; host.append(t);
   for (const it of items) { const b = document.createElement('button'); b.type = 'button'; b.className = 'pm-row'; b.textContent = it.label; b.onclick = (e) => { e.stopPropagation(); if (surface === 'sheet') closeSheet(); choose(it.k); }; host.append(b); }
+}
+
+const TIER_ORDER = { social: 0, familiar: 1, intimate: 2 };
+const prettyName = (s) => String(s).replace(/_/g, ' ');
+const pointLabel = (name, spec) => `${prettyName(name)}${spec?.tier === 'intimate' ? ' (intimate)' : ''}`;
+const limbDisplay = (R0, limb) => prettyName(R0.limbLabel(limb));
+function orderedLimbs(R0) {
+  const raw = R0.limbs() ?? [];
+  const def = R0.defaultLimb?.() ?? null;
+  return def && raw.includes(def) ? [def, ...raw.filter((l) => l !== def)] : [...raw];
+}
+function reachItems(display) {
+  const R0 = deps.reach;
+  if (!R0) return [];
+  const specs = R0.specsOf(display);
+  if (!specs || !Object.keys(specs).length) return [];
+  const out = [];
+  const active = R0.activeAt?.(display) ?? [];
+  if (active.length) {
+    const lbl = active.length === 1
+      ? `Let go (${limbDisplay(R0, active[0].limb)}${active[0].point ? ` from ${prettyName(active[0].point)}` : ''})`
+      : `Let go of ${display}`;
+    out.push({ id: 'reach-release', label: lbl });
+  }
+  const limbs = orderedLimbs(R0);
+  if (!limbs.length) {
+    out.push({ id: 'reach-none', label: 'This body has nothing to reach with', dim: true });
+    return out;
+  }
+  const refused = R0.refusedFor?.(display);
+  if (refused) {
+    const what = refused.cls === 'intimate' ? 'intimate touch' : 'touch';
+    out.push({ id: 'reach-refused-line', label: `${display} isn't taking ${what} right now`, dim: true });
+    out.push({ id: 'reach', label: 'Try reaching again ▸' });
+    return out;
+  }
+  out.push({ id: 'reach', label: 'Touch / Reach ▸' });
+  return out;
+}
+function openSubmenu(title, items, choose, surface, closeOnPick = true) {
+  if (isCardSurface(surface)) {
+    const { x, y } = cardAnchor(surface);
+    const m = contextMenu(x, y, items, choose);
+    const head = document.createElement('div'); head.className = 'sp-ctx-head'; head.textContent = title; m?.prepend(head);
+    return m;
+  }
+  const host = surface === 'sheet' ? sheet().body : surface.strip;
+  host.innerHTML = '';
+  const t = document.createElement('div'); t.className = 'pm-label'; t.textContent = title; host.append(t);
+  for (const it of items) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pm-row'; b.textContent = it.label; b.dataset.act = it.k;
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (closeOnPick) {
+        if (surface === 'sheet') closeSheet();
+        else if (surface?.strip) surface.strip.innerHTML = '';
+      }
+      choose(it.k);
+    };
+    host.append(b);
+  }
+  return host;
+}
+function reachMenu(display, surface) {
+  const R0 = deps.reach;
+  if (!R0) { if (surface === 'sheet') closeSheet(); return; }
+  const limbs = orderedLimbs(R0);
+  if (!limbs.length) { if (surface === 'sheet') closeSheet(); return; }
+  if (limbs.length === 1) return reachPointMenu(display, limbs[0], surface);
+  const items = limbs.map((l) => ({ k: l, label: `${limbDisplay(R0, l)} ▸` }));
+  return openSubmenu(`Reach ${display} with`, items, (l) => reachPointMenu(display, l, surface), surface, false);
+}
+function reachPointMenu(display, limb, surface) {
+  const R0 = deps.reach;
+  if (!R0) { if (surface === 'sheet') closeSheet(); return; }
+  const specs = R0.specsOf(display);
+  if (!specs) { if (surface === 'sheet') closeSheet(); return; }
+  const entries = Object.entries(specs).sort(([an, as], [bn, bs]) =>
+    (TIER_ORDER[as?.tier] ?? 9) - (TIER_ORDER[bs?.tier] ?? 9) || an.localeCompare(bn));
+  const items = entries.map(([name, spec]) => ({ k: name, label: pointLabel(name, spec) }));
+  return openSubmenu(`Touch ${display} (${limbDisplay(R0, limb)})`, items, (pt) => R0.start(limb, display, pt), surface, true);
 }
 
 const LIST_ITEMS = [['consent-allow', 'allow', 'Always allow'], ['consent-block', 'block', 'Never allow'], ['consent-default', null, 'Default']];
@@ -162,9 +252,9 @@ function openForm(verb, display, surface = 'card') {
   const btns = row('pm-btns'); const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'pm-cancel'; cancel.textContent = 'Cancel';
   const go = document.createElement('button'); go.type = 'button'; go.className = `pm-go${['kick', 'ban'].includes(verb) ? ' danger' : ''}`; go.textContent = VERB[verb];
   btns.append(cancel, go);
-  const done = () => { if (surface === 'card') closeCard(); else if (surface === 'sheet') closeSheet(); else surface.strip.innerHTML = ''; };
+  const done = () => { if (isCardSurface(surface)) closeCard(); else if (surface === 'sheet') closeSheet(); else surface.strip.innerHTML = ''; };
   cancel.onclick = (e) => { e.stopPropagation(); done(); };
-  const strip = typeof surface === 'object';
+  const strip = !isCardSurface(surface) && typeof surface === 'object';
   let armed = false;
   go.onclick = async (e) => {
     e.stopPropagation();
@@ -178,7 +268,7 @@ function openForm(verb, display, surface = 'card') {
     const r = await run(verb, args, what);
     if (r?.ok) done(); else if (r?.refused) { let p = host.querySelector('.pm-err'); if (!p) { p = document.createElement('p'); p.className = 'pm-err'; host.insertBefore(p, btns); } p.textContent = plainRefusal(what, r); }
   };
-  if (surface === 'card') { closeCard(); card = document.createElement('div'); card.id = 'person-form'; const c = document.createElement('div'); c.className = 'pm-card panel'; c.setAttribute('role', 'dialog'); c.append(host); card.append(c);
+  if (isCardSurface(surface)) { closeCard(); card = document.createElement('div'); card.id = 'person-form'; const c = document.createElement('div'); c.className = 'pm-card panel'; c.setAttribute('role', 'dialog'); c.append(host); card.append(c);
     card.addEventListener('pointerdown', (e) => { if (e.target === card) closeCard(); }); card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeCard(); } });
     document.body.append(card); go.focus(); }
   else if (surface === 'sheet') { const s2 = sheet(); s2.title.textContent = ''; s2.body.innerHTML = ''; s2.body.append(host); s2.root.hidden = false; s2.root.classList.add('open'); }
@@ -204,7 +294,7 @@ function openCanForm(display, surface) {
     const value = has ? { can: { ...st, ...cleared } } : { role: them.role, ...(Object.keys(st).length ? { can: st } : {}) };
     const r = await run('set', { id: '@world', component: `roles:${them.id}`, value, ...(has ? { merge: true } : {}) }, `${display}'s exceptions`); if (r?.ok) { closeCard(); closeSheet(); } };
   host.append(b);
-  if (surface === 'card') { closeCard(); card = document.createElement('div'); card.id = 'person-form'; const c = document.createElement('div'); c.className = 'pm-card panel'; c.append(host); card.append(c); card.addEventListener('pointerdown', (e) => { if (e.target === card) closeCard(); }); document.body.append(card); }
+  if (isCardSurface(surface)) { closeCard(); card = document.createElement('div'); card.id = 'person-form'; const c = document.createElement('div'); c.className = 'pm-card panel'; c.append(host); card.append(c); card.addEventListener('pointerdown', (e) => { if (e.target === card) closeCard(); }); document.body.append(card); }
   else if (surface === 'sheet') { const s2 = sheet(); s2.body.innerHTML = ''; s2.body.append(host); }
   else { surface.strip.innerHTML = ''; surface.strip.append(host); }
 }

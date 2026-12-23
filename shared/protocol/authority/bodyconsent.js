@@ -111,7 +111,7 @@ function clearTargetReaches(w, actor, rawClear, rawLimb) {
   }
   const limb = rawLimb === undefined ? null : canonicalLimb(rawLimb);
   if (rawLimb !== undefined && !limb) {
-    refuse("shape", `no limb '${String(rawLimb)}': leftHand, rightHand, leftFoot or rightFoot`, "consent {clear: true, limb: 'rightHand'}");
+    refuse("shape", `no limb '${String(rawLimb)}': leftHand, rightHand, leftFoot, rightFoot, or a body-advertised reach:* tag`, "consent {clear: true, limb: 'rightHand'}");
   }
   const from = rawClear === true ? null : rawClear.trim();
   const P = w.presence;

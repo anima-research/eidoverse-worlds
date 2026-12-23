@@ -1,6 +1,6 @@
 import {THREE,frameBody,rigNamed,frame} from '../fixtures/reach-frame-fixture.ts';
 import {tryUntil} from '../gate/wait.ts';
-const {initReachNet,setMyReach,clearMyReach,myReachBag,applyRemoteReach}=await import('../../client/lib/player/reachnet.js');
+const {initReachNet,setMyReach,clearMyReach,myReachBag,applyRemoteReach,reachToward,noteReachRefused,reachRefusedFor,clearReachRefused}=await import('../../client/lib/player/reachnet.js');
 let current:any=null;const messages:string[]=[];
 const dispatch=await(await import('../fixtures/reach-command-fixture.ts')).commandsFor(()=>current,messages);
 let fail=0;function check(n:string,v:boolean){console.log(v?'PASS':'FAIL',n);if(!v)fail++;}
@@ -75,5 +75,120 @@ for(const order of ['left-first','right-first'])for(const warmed of [false,true]
  const all=body();for(const command of commands)dispatch('touch',command);frame(all,0);
  dispatch('letgo','');for(let f=0;f<200;f++)frame(all,f);
  check(`${label}: letgo all removes every cyclic entry`,all._reach.size===0&&!myReachBag());
+}
+
+// Non-humanoid /touch and /letgo (#555): resolve body's advertised reach:* chains (default IK mitten, left/right, explicit chain name, real chat wording, and no-reach refusal).
+{
+ const makeNonHumanoid=(chains:Record<string,any>)=>{
+  const active=new Map<string,any>();
+  const av:any={
+   bodyTags:{ok:true,fromVrm:false,chains},
+   vrm:{userData:{contactSpecs:{cloud_top:{},antenna_tip:{}}}},
+   root:{position:new THREE.Vector3()},
+   setReach(k:string,t:any,o:any){if(!Object.hasOwn(chains,k))return false;active.set(k,{t,o});return true;},
+   clearReach(k:string|null){if(k==null)active.clear();else active.delete(k);},
+   reachStatus(){return {};},
+   _active:active,
+  };
+  current=av;
+  initReachNet({me:()=>av,myId:()=>'owner',avatarOf:(id:string)=>id==='owner'?av:null});
+  clearMyReach();
+  return av;
+ };
+ const cloud=makeNonHumanoid({antenna:{mode:'aim',nodes:['A','B']},mitten_l:{mode:'ik',nodes:['C','D']},mitten_r:{mode:'ik',nodes:['E','F']}});
+ const m0=messages.length;
+ dispatch('touch','self');
+ dispatch('touch','self left');
+ dispatch('touch','self antenna');
+ const touchMsgs=messages.slice(m0);
+ check('non-humanoid /touch picks default mitten_r, left→mitten_l, explicit antenna, and uses real chain names in chat',
+  cloud._active.has('mitten_r')&&cloud._active.has('mitten_l')&&cloud._active.has('antenna')
+   &&touchMsgs.some(m=>m.includes('(mitten_r)'))&&touchMsgs.some(m=>m.includes('(mitten_l)'))&&touchMsgs.some(m=>m.includes('(antenna)'))
+   &&!touchMsgs.some(m=>m.includes('right hand')||m.includes('undefined')));
+ const m1=messages.length;
+ dispatch('letgo','left');
+ dispatch('letgo','antenna');
+ dispatch('letgo','bogus');
+ const letgoMsgs=messages.slice(m1);
+ check('non-humanoid /letgo clears left→mitten_l and explicit antenna with real names, and refuses unknown chain without wiping survivor',
+  !cloud._active.has('mitten_l')&&!cloud._active.has('antenna')&&cloud._active.has('mitten_r')
+   &&letgoMsgs.some(m=>m.includes('mitten_l'))&&letgoMsgs.some(m=>m.includes('antenna'))
+   &&letgoMsgs.some(m=>/no reach chain called "bogus"/.test(m)));
+ dispatch('letgo','');
+
+ makeNonHumanoid({});
+ const m2=messages.length;
+ dispatch('touch','self');
+ dispatch('letgo','left');
+ const noneMsgs=messages.slice(m2);
+ check('body with no reach chains says so plainly on /touch and /letgo',
+  noneMsgs.length>=2&&noneMsgs.every(m=>/nothing to reach with/i.test(m)));
+
+ // Non-humanoid /anim (#555): accept body's own loaded gesture clips (e.g. puff), exclude locomotion & missing clips, honor playOnce refusal.
+ const animPlayed:string[]=[];
+ let animRefuse=false;
+ const animCloud:any={
+  vrm:{humanoid:null,userData:{bodyTags:{ok:true,fromVrm:false,clips:{idle:'IdleBob',puff:'PuffBounce',cheer:'PuffBounce',ghost:'MissingClip'}}}},
+  actions:{idle:{},puff:{},cheer:{}},
+  playOnce(n:string){animPlayed.push(n);return animRefuse?{ok:false,applied:false,code:'unsupported'}:{ok:true,applied:true,clip:n};},
+ };
+ current=animCloud;
+ const m3=messages.length;
+ dispatch('anim','puff');
+ dispatch('anim','wave');
+ animRefuse=true;
+ dispatch('anim','cheer');
+ await Promise.resolve();
+ const animMsgs=messages.slice(m3);
+ check('non-humanoid /anim plays body clips (puff), refuses wave listing loaded gesture clips (not idle/missing), and logs playOnce refusal',
+  animPlayed.includes('puff')&&!animPlayed.includes('wave')
+   &&animMsgs.some(m=>m.includes('puff')&&m.includes('cheer')&&!m.includes('idle')&&!m.includes('ghost'))
+   &&animMsgs.some(m=>m.includes('doesn\'t have a "cheer"')));
+ current={vrm:{humanoid:null,userData:{bodyTags:{ok:true,fromVrm:false,clips:{idle:'IdleBob'}}}},actions:{idle:{}},playOnce:()=>({ok:false})};
+ const m4=messages.length;
+ dispatch('anim','wave');
+ check('non-humanoid body with only locomotion clips says it has no gesture animations on /anim',
+  messages.slice(m4).some(m=>/no gesture animations/i.test(m)));
+
+ // Deferred refusal clear (#555): refused at t=0, allowed & retried 5s later (inside 16s throttle window) keeps refusal until window ends, then clears + logs if still held; fresh refusal/drop keeps refusal intact.
+ const cloud2=makeNonHumanoid({mitten_r:{mode:'ik',nodes:['E','F']}});
+ cloud2.reachStatus=()=>({mitten_r:{gap:0.005,weight:1,bound:[]}});
+ const chatLog:string[]=[];
+ let fakeNow=1000;
+ const pending:{at:number;fn:()=>void}[]=[];
+ const fakeSched=(fn:()=>void,ms:number)=>{pending.push({at:fakeNow+ms,fn});};
+ const advanceTo=(t:number)=>{fakeNow=t;for(let i=0;i<pending.length;){if(pending[i].at<=fakeNow){const job=pending.splice(i,1)[0];job.fn();}else i++;}};
+ clearReachRefused();
+ noteReachRefused('sunny','touch',fakeNow);
+ fakeNow+=5000;
+ reachToward('mitten_r','sunny','cloud_top',(_s:string,m:string)=>chatLog.push(m),{now:()=>fakeNow,schedule:fakeSched});
+ advanceTo(fakeNow+600);
+ const heldDuringWindow=!!reachRefusedFor('sunny')&&!chatLog.some(m=>m.includes('reaches sunny'))&&pending.length===1;
+ advanceTo(1000+16050);
+ const clearedAfterWindow=!reachRefusedFor('sunny')&&chatLog.some(m=>m.includes("your mitten_r reaches sunny's cloud_top"));
+ // Control: if the reach is dropped by a fresh refusal before the window ends, refusal stays and no false success is logged.
+ const cBefore=chatLog.length;
+ noteReachRefused('sunny','touch',fakeNow);
+ fakeNow+=5000;
+ reachToward('mitten_r','sunny','cloud_top',(_s:string,m:string)=>chatLog.push(m),{now:()=>fakeNow,schedule:fakeSched});
+ advanceTo(fakeNow+600);
+ clearMyReach('mitten_r');
+ noteReachRefused('sunny','touch',fakeNow);
+ advanceTo(fakeNow+20000);
+ const stayedRefused=!!reachRefusedFor('sunny')&&!chatLog.slice(cBefore).some(m=>m.includes('reaches sunny'));
+ clearReachRefused();
+ check('reachToward retries refusal-clear after 16s throttle window when still held (refused -> allowed 5s later), and stays refused if dropped',
+  heldDuringWindow&&clearedAfterWindow&&stayedRefused);
+
+ // Incoming reach/touch/release bus narration (#555): real initCommands() subscriptions format both humanoid and non-humanoid limb labels to chat.
+ const m5=messages.length;
+ dispatch.emit('reach',{who:'sunny',limb:'leftHand',point:'shoulder_l'});
+ dispatch.emit('touch',{who:'sunny',limb:'mitten_r',point:'cloud_top'});
+ dispatch.emit('release',{who:'sunny',limb:'mitten_r',point:'cloud_top'});
+ const narrMsgs=messages.slice(m5);
+ check('incoming reach/touch/release bus events narrate humanoid and non-humanoid limb labels to chat',
+  narrMsgs.some(m=>m==="sunny reaches toward your shoulder_l (left hand)")
+   &&narrMsgs.some(m=>m==="sunny's mitten_r touches your cloud_top")
+   &&narrMsgs.some(m=>m==="sunny withdraws their mitten_r"));
 }
 console.log(fail?`${fail} failed`:'all passed');process.exit(fail?1:0);

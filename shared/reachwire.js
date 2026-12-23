@@ -20,8 +20,16 @@
 
 import { canonicalPoint, normalizeContactName } from './contact.js';
 
-/** The limbs a reach can drive — mirror of shared/joints.js REACH_CHAINS. */
+/** Standard humanoid limb names — mirror of shared/joints.js REACH_CHAINS. Non-humanoid bodies advertise their own `reach:<name>` chains. */
 export const REACH_LIMBS = ['leftHand', 'rightHand', 'leftFoot', 'rightFoot'];
+export const MAX_REACH_LIMBS = 16;
+export const REACH_LIMB_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,47}$/;
+const BAD_LIMB_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty']);
+
+/** True when `name` is a valid wire reach effector/chain identifier (humanoid or `reach:<name>`). */
+export function isReachLimbName(name) {
+  return typeof name === 'string' && REACH_LIMB_RE.test(name) && !BAD_LIMB_KEYS.has(name) && !(name in Object.prototype);
+}
 
 /** A hand "has arrived" when its solve leaves this gap or less (slack for breathing, interpolation and the retreat
  *  search). One constant for every attester, so browser and agent agree on what a touch is. */
@@ -33,10 +41,50 @@ const LIMB_BY_KEY = new Map(Object.entries({
   leftfoot: 'leftFoot', rightfoot: 'rightFoot',
   leftleg: 'leftFoot', rightleg: 'rightFoot',
 }));
-/** Tolerant limb naming: 'right', 'right hand', 'right_hand' → 'rightHand'. */
-export function canonicalLimb(name) {
+const isSideLimb = (name, side) => {
+  const low = name.toLowerCase();
+  return side === 'left'
+    ? (low.startsWith('left') || low.endsWith('_l') || low.endsWith('_left'))
+    : (low.startsWith('right') || low.endsWith('_r') || low.endsWith('_right'));
+};
+/** Pick the default reach chain for a body: `rightHand` when present, else a right-side IK chain,
+ *  else the first IK chain, else a right-side chain, else the first advertised chain (or null if none). */
+export function defaultReachLimb(chains) {
+  if (!chains) return 'rightHand';
+  const names = Array.isArray(chains) ? chains : Object.keys(chains);
+  if (!names.length) return null;
+  if (names.includes('rightHand')) return 'rightHand';
+  const ik = Array.isArray(chains) ? names : names.filter((n) => chains[n]?.mode !== 'aim');
+  return ik.find((n) => isSideLimb(n, 'right'))
+    ?? ik[0]
+    ?? names.find((n) => isSideLimb(n, 'right'))
+    ?? names[0];
+}
+/** Tolerant limb naming: 'right', 'right hand', 'right_hand' → 'rightHand', plus body-advertised `reach:<name>` chains.
+ *  When `allowedLimbs` is supplied, validates strictly against the body's advertised effectors (no false success),
+ *  mapping generic 'left'/'right' to a matching side effector (e.g. `mitten_l`/`mitten_r`) on non-humanoid bodies. */
+export function canonicalLimb(name, allowedLimbs = null) {
   if (typeof name !== 'string') return null;
-  return LIMB_BY_KEY.get(name.trim().toLowerCase().replace(/[\s_-]+/g, '')) ?? null;
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  const stripped = trimmed.startsWith('reach:') ? trimmed.slice(6).trim() : trimmed;
+  if (Array.isArray(allowedLimbs)) {
+    const exact = allowedLimbs.find((a) => a === stripped);
+    if (exact) return exact;
+    const low = stripped.toLowerCase();
+    const ci = allowedLimbs.find((a) => a.toLowerCase() === low);
+    if (ci) return ci;
+    const alias = LIMB_BY_KEY.get(low.replace(/[\s_-]+/g, ''));
+    if (alias && allowedLimbs.includes(alias)) return alias;
+    if (low === 'left' || low === 'right') {
+      const sideHit = allowedLimbs.find((a) => isSideLimb(a, low));
+      if (sideHit) return sideHit;
+    }
+    return null;
+  }
+  const alias = LIMB_BY_KEY.get(stripped.toLowerCase().replace(/[\s_-]+/g, ''));
+  if (alias) return alias;
+  return isReachLimbName(stripped) ? stripped : null;
 }
 
 const fin3 = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
@@ -60,12 +108,14 @@ export function normalizeReachTarget(t) {
   return null;
 }
 
-/** Normalize a whole `pose.reach` bag from the wire. Unknown limbs and malformed entries drop; an empty result is null. */
+/** Normalize a whole `pose.reach` bag from the wire. Malformed entries drop; supports humanoid limbs and any valid `reach:<name>`. */
 export function normalizeReachBag(bag) {
-  if (!bag || typeof bag !== 'object') return null;
+  if (!bag || typeof bag !== 'object' || Array.isArray(bag)) return null;
   const out = {};
-  for (const limb of REACH_LIMBS) {
-    const e = bag[limb];
+  let count = 0;
+  for (const [limb, e] of Object.entries(bag)) {
+    if (count >= MAX_REACH_LIMBS) break;
+    if (!isReachLimbName(limb)) continue;
     if (!e || typeof e !== 'object') continue;
     const t = normalizeReachTarget(e.t);
     if (!t) continue;
@@ -73,8 +123,9 @@ export function normalizeReachBag(bag) {
     if (e.palm === false) entry.palm = false;
     if (e.reached === true) entry.reached = true;
     out[limb] = entry;
+    count++;
   }
-  return Object.keys(out).length ? out : null;
+  return count ? out : null;
 }
 
 /** Does this entry's target name a particular body? (A landmark on them, or a
@@ -121,7 +172,12 @@ export function describeTarget(t, selfId = null) {
  */
 export function diffReach(prevBag, bag, selfId) {
   const events = [];
-  for (const limb of REACH_LIMBS) {
+  const limbs = new Set([
+    ...(prevBag && typeof prevBag === 'object' ? Object.keys(prevBag) : []),
+    ...(bag && typeof bag === 'object' ? Object.keys(bag) : []),
+  ]);
+  for (const limb of limbs) {
+    if (!isReachLimbName(limb)) continue;
     const d = bag?.[limb] ?? null, p = prevBag?.[limb] ?? null;
     const dMe = d && reachTargetsWho(d, selfId), pMe = p && reachTargetsWho(p, selfId);
     if (dMe && (!pMe || !sameReach(p, d))) events.push({ type: 'reach', limb, entry: d });

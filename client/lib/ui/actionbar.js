@@ -15,6 +15,23 @@ function posture(k) {
 }
 let litAnim = null, litUntil = 0;
 
+export function canPlayAnim(me, name) {
+  if (!me?.vrm || me.vrm.humanoid) return true;
+  const clips = me.vrm.userData?.bodyTags?.clips;
+  return Boolean(clips && Object.hasOwn(clips, name) && me.actions?.[name]);
+}
+function triggerAnim(name, { highlight = false, onPaint = null } = {}) {
+  const me = getMe();
+  if (me && !canPlayAnim(me, name)) {
+    bus.emit('anim-unsupported', { name });
+    return false;
+  }
+  me?.playOnce(name);
+  myState.anim = name;
+  if (highlight) { litAnim = name; litUntil = performance.now() + 1500; onPaint?.(); }
+  return true;
+}
+
 const GLYPH = { wave: '👋', cheer: '🙌', dance: '💃', point: '👉', salute: '🫡', clap: '👏' };
 
 export function initActionBar() {
@@ -79,9 +96,10 @@ export function initActionBar() {
       b.className = 'tile';
       b.dataset.anim = name;
       b.title = i < 9 ? `${name} — key ${i + 1}` : name;   // main.js binds Digit1-9 only (G2-042)
+      b.dataset.baseTitle = b.title;
       const em = ANIM_ICONS[name] ?? GLYPH[name] ?? '✨';
       b.innerHTML = emojiRenders(em) ? `<span class="tile-glyph">${escapeHtml(em)}</span>` : `<span class="tile-word">${escapeHtml(name)}</span>`;
-      b.onclick = () => { getMe()?.playOnce(name); myState.anim = name; litAnim = name; litUntil = performance.now() + 1500; paint(); };
+      b.onclick = () => { triggerAnim(name, { highlight: true, onPaint: paint }); };
       grid.appendChild(b);
       tiles.set(name, b);
       unregs.push(registerAction({ id: `bar:${name}`, title: name, group: 'action bar', keywords: ['action', 'gesture'],
@@ -91,7 +109,20 @@ export function initActionBar() {
       run: () => { posture('stand'); paint(); } }));
     if (f._state) snapTo(f._state.w);
   };
-  const paint = () => { const lit = myState.anim ?? (performance.now() < litUntil ? litAnim : null); for (const [n, b] of tiles) b.classList.toggle('on', n.startsWith('posture:') ? (myState.clip === n.slice(8) || (n === 'posture:sit' && myState.clip === 'sitchair')) : lit === n); };
+  const paint = () => {
+    const me = getMe();
+    const lit = myState.anim ?? (performance.now() < litUntil ? litAnim : null);
+    for (const [n, b] of tiles) {
+      if (n.startsWith('posture:')) {
+        b.classList.toggle('on', myState.clip === n.slice(8) || (n === 'posture:sit' && myState.clip === 'sitchair'));
+      } else {
+        const ok = canPlayAnim(me, n);
+        b.classList.toggle('on', ok && lit === n);
+        b.style.opacity = ok ? '' : '0.35';
+        if (b.dataset.baseTitle) b.title = ok ? b.dataset.baseTitle : `${n} — not on this body`;
+      }
+    }
+  };
   fill();
   bus.on('animnames-updated', fill);
   setInterval(paint, 500);
@@ -100,7 +131,7 @@ export function initActionBar() {
   registerXRPanel({
     id: 'actions', title: 'action bar',
     fields: () => [...POSTURES.map((k) => ({ t: 'btn', k, label: k })), ...ANIM_ORDER.map((name) => ({ t: 'btn', k: name, label: name }))],
-    dispatch: (k) => { if (POSTURES.includes(k)) posture(k); else if (ANIM_ORDER.includes(k)) { getMe()?.playOnce(k); myState.anim = k; } },
+    dispatch: (k) => { if (POSTURES.includes(k)) posture(k); else if (ANIM_ORDER.includes(k)) triggerAnim(k); },
   });
   return f;
 }
@@ -131,7 +162,7 @@ const nameSvg = (t) => `<svg xmlns="http://www.w3.org/2000/svg" width="52" heigh
 export function ringActionEntries() {
   return [
     ...POSTURES.map((k) => ({ svg: nameSvg(k), label: k, on: () => (k === 'lie' ? getPosture() === 'lie' : k === 'sit' ? getPosture() === 'sit' : false), close: true, act: () => posture(k) })),
-    ...ANIM_ORDER.map((name) => ({ svg: nameSvg(name), label: name, close: true, act: () => { getMe()?.playOnce(name); myState.anim = name; } })),
+    ...ANIM_ORDER.map((name) => ({ svg: nameSvg(name), label: name, close: true, act: () => { triggerAnim(name); } })),
     ...['unstuck', 'respawn'].map((cmd) => ({ svg: nameSvg(cmd), label: cmd, close: true, act: () => bus.emit('command', { cmd }) })),
   ];
 }

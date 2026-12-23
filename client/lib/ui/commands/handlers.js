@@ -29,16 +29,17 @@ import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
+import { LOCOMOTION_SLOTS } from '../../../../shared/clipdefs.js';
 import { setPushable, pushable } from '../../player/consent.js';
 import { trySitOn, vacateSeat } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
-import { setMyReach, clearMyReach } from '../../player/reachnet.js';
+import { clearMyReach, limbLabel, myReachLimbs, myDefaultReachLimb, contactSpecsOf, reachToward } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
 import { keyLabel } from '../../../../shared/input.js';
 import { send, clientLevelFor } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
-import { TOUCH_GAP } from '../../../../shared/reachwire.js';
+import { canonicalLimb } from '../../../../shared/reachwire.js';
 import { panelAlpha, setPanelAlpha } from '../stylepanel.js';
 
 register('help', () => toggleHelp());
@@ -303,19 +304,18 @@ function shovePerson(target, pow, word) {
   logChat('*', `you ${word} ${target}`);
 }
 
-const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
 const pointOf = (words, available = CONTACT_POINTS) => {
   const joined = words.join(' ');
   if (!joined) return null;
   if (/^head$/i.test(joined)) return canonicalPoint('head_top', available) ?? canonicalPoint(joined, available);
   return canonicalPoint(joined, available);
 };
-const specsOf = (who) => {
-  const av = who === CONFIG.name ? getMe() : remotes.get(who)?.avatar;
-  return av?.vrm?.userData?.contactSpecs ?? CONTACT_POINTS;
-};
 
 register('touch', (arg) => {
+  if (!getMe()) return logChat('*', 'no body yet');
+  const advertised = myReachLimbs();
+  const defLimb = myDefaultReachLimb();
+  if (!defLimb) return logChat('*', 'this body has nothing to reach with');
   const parts = (arg || '').trim().split(/\s+/).filter(Boolean);
   let who = null, rest = parts;
   if (parts.length) {
@@ -336,16 +336,23 @@ register('touch', (arg) => {
       if (d < bestD) { bestD = d; targetWho = id; }
     }
   }
-  const available = targetWho ? specsOf(targetWho) : CONTACT_POINTS;
+  const available = (targetWho ? contactSpecsOf(targetWho) : null) ?? CONTACT_POINTS;
   const availNames = Object.keys(available);
-  let limb = 'rightHand';
+  let limb = defLimb;
   let words = rest;
-  const last = rest[rest.length - 1]?.toLowerCase();
-  if (last === 'left' || last === 'right') {
+  const last = rest[rest.length - 1];
+  const lastLow = last?.toLowerCase();
+  if (last) {
     const before = rest.slice(0, -1);
-    if (before.length === 0 || pointOf(before, available)) {
-      limb = last === 'left' ? 'leftHand' : 'rightHand';
-      words = before;
+    const canBeTail = before.length > 0 ? Boolean(pointOf(before, available)) : !pointOf(rest, available);
+    if (canBeTail) {
+      const resolved = canonicalLimb(last, advertised);
+      if (resolved) {
+        limb = resolved;
+        words = before;
+      } else if (lastLow === 'left' || lastLow === 'right') {
+        return logChat('*', `this body has no ${lastLow} reach chain — available: ${advertised.join(', ')}`);
+      }
     }
   }
   const defaultPoint = availNames.includes('shoulder_l') ? 'shoulder_l' : availNames[0];
@@ -359,26 +366,22 @@ register('touch', (arg) => {
   who = targetWho;
   if (!who) return logChat('*', 'nobody nearby to touch — /touch <name> works from farther away');
   if (who !== CONFIG.name && !remotes.get(who)?.avatar) return logChat('*', `${who} isn't here (or still loading)`);
-  const err = setMyReach(limb, { who, point });
-  if (err) return logChat('*', err);
-  const whose = who === CONFIG.name ? 'your own' : `${who}'s`;
-  logChat('*', `you reach for ${whose} ${point} (${LIMB_WORD[limb]})…`);
-  setTimeout(() => {
-    const s = getMe()?.reachStatus?.()?.[limb];
-    if (!s || !Number.isFinite(s.gap)) return;
-    if (s.gap <= TOUCH_GAP) {
-      logChat('*', `…your ${LIMB_WORD[limb]} reaches ${whose} ${point} (endpoint gap ${Math.round(s.gap * 1000)}mm) — tracking continues until /letgo`);
-    } else {
-      logChat('*', `…${s.gap.toFixed(2)}m short${s.bound?.length ? ` (${s.bound.join(', ')})` : ''} — the arm stays reaching; step closer and it will land`);
-    }
-  }, 600);
+  reachToward(limb, who, point, logChat);
 });
 
 register('letgo', (arg) => {
-  const v = (arg || '').trim().toLowerCase();
-  const limb = v === 'left' ? 'leftHand' : v === 'right' ? 'rightHand' : null;
+  const v = (arg || '').trim();
+  if (!v) {
+    clearMyReach(null);
+    return logChat('*', 'you let go');
+  }
+  if (!getMe()) return logChat('*', 'no body yet');
+  const advertised = myReachLimbs();
+  if (!advertised.length) return logChat('*', 'this body has nothing to reach with');
+  const limb = canonicalLimb(v, advertised);
+  if (!limb) return logChat('*', `no reach chain called "${v}" — available: ${advertised.join(', ')}`);
   clearMyReach(limb);
-  logChat('*', limb ? `you lower your ${LIMB_WORD[limb]}` : 'you let go');
+  logChat('*', `you lower your ${limbLabel(limb)}`);
 });
 register('pushable', (arg) => {
   const v = (arg || '').trim().toLowerCase();
@@ -507,12 +510,27 @@ register('sit', (arg) => {
 });
 
 register('anim', (arg) => {
-  const name = (arg || '').trim().toLowerCase();
-  if (!ANIM_ORDER.includes(name) && !Object.keys(ANIM_CLIPS).includes(name)) {
-    return logChat('*', `actions: ${Object.keys(ANIM_CLIPS).join(', ')}`);
+  const raw = (arg || '').trim();
+  const me = getMe();
+  const isNonHumanoid = Boolean(me?.vrm && !me.vrm.humanoid);
+  const bodySlots = me?.vrm?.userData?.bodyTags?.clips ?? {};
+  const bodyClips = Object.keys(bodySlots).filter((k) => !LOCOMOTION_SLOTS.has(k) && Boolean(me?.actions?.[k]));
+  const allowed = isNonHumanoid
+    ? bodyClips
+    : [...new Set([...Object.keys(ANIM_CLIPS), ...ANIM_ORDER, ...bodyClips])];
+  const name = allowed.find((k) => k.toLowerCase() === raw.toLowerCase()) ?? '';
+  if (!name) {
+    return logChat('*', allowed.length
+      ? `actions: ${allowed.join(', ')}`
+      : 'this body has no gesture animations');
   }
-  getMe()?.playOnce(name);
-  myState.anim = name;
+  Promise.resolve(me?.playOnce(name)).then((res) => {
+    if (res && res.ok === false) {
+      logChat('*', `this body doesn't have a "${name}" animation${allowed.length ? ` (available: ${allowed.join(', ')})` : ''}`);
+      return;
+    }
+    myState.anim = name;
+  });
 });
 
 register('goto', (arg) => {
@@ -561,11 +579,11 @@ export function initCommands() {
 
   const recentReach = new Map();
   const narrate = (type, { who, limb, point }) => {
-    const lw = LIMB_WORD[limb] ?? limb;
+    const lw = limbLabel(limb);
     if (type !== 'release') {
       const key = `${type}:${who}:${limb}`;
       const now = performance.now();
-      if (now - (recentReach.get(key) ?? 0) < 10_000) return;
+      if (now - (recentReach.get(key) ?? -Infinity) < 10_000) return;
       recentReach.set(key, now);
     }
     if (type === 'reach') logChat('*', `${who} reaches toward your ${point ?? 'position'} (${lw})`);
