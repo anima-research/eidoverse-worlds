@@ -1314,10 +1314,10 @@ export const HANDLERS: Record<string, ToolHandler> = {
       // (perceive.js, as the authority's inspect); look is perception
       const noInspect = () => fail(`inspect: how a thing is made takes the inspect permission, which you don't hold here; look() shows what anyone can see of [${ag.handle(id)}], and an owner can give inspect to a role`);
       if (id === WORLD_ID) { if (!ag.inspects()) return noInspect();
-        const schema = worldSchema(ag.worldFold(), { now: Date.now() });
+        const schema = worldSchema(ag.st, { now: Date.now() });
         if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
-        return text(`[${WORLD_ID}] the world entity — ${describeWorld(ag.worldFold(), Date.now())}`
-          + `\ncomponents: ${schema.sections.list.map((c: any) => `${c.title}${c.present ? "" : ` (${absentWord(c.type)})`}`).join(", ")} — an alias of the world's sky, terrain and grass: edits go out as one request setting @world's sky / terrain / grass (the editWorld permission; the terrain takes build)`
+        return text(`[${WORLD_ID}] the world entity — ${describeWorld(ag.st, Date.now())}`
+          + `\ncomponents: ${schema.sections.list.map((c: any) => `${c.title}${c.present ? "" : ` (${absentWord(c.type)})`}`).join(", ")} — an alias of what @world stores: edits go out as one request setting its sky, environment, ground, terrain or grass (the editWorld permission; the terrain takes build)`
           + `\n${describeSchema(schema, { verbsHint: false })}`
           + groundPieces(ag)
           + `\nedit {id: "${WORLD_ID}", set: {"sky.hours": 17.5, "sky.clouds": "cirrus", "weather.state": "rain", "terrain.amplitude": "+=1", "grass.density": 1.4, "grass.mow": true}} — relative math works on every number.`);
@@ -1352,7 +1352,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const wireId = id === WORLD_ID ? id : encId(id);
       const base = ag.componentsOf(wireId);
       const { ops, errors, asks } = id === WORLD_ID
-        ? { ...worldEditOps(ag.worldFold(), (a.set ?? {}) as Record<string, unknown>, { now: Date.now() }), asks: undefined }
+        ? { ...worldEditOps(ag.st, (a.set ?? {}) as Record<string, unknown>, { now: Date.now() }), asks: undefined }
         : editOps(rec, id, (a.set ?? {}) as Record<string, unknown>, { world: foldWorld(ag), objects: (ag.requires ?? []).includes(OBJECT_ROOTS), box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });
       const L: string[] = [];
       for (const e of errors) L.push(`refused: ${e}`);
@@ -1403,7 +1403,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         return any;
       };
       for (const r of roots.sort()) walk(r, 0);
-      L.unshift(`[${WORLD_ID}] World — ${describeWorld(ag.worldFold(), Date.now())} (inspect @world for its sky, weather, ground, grass)`);
+      L.unshift(`[${WORLD_ID}] World — ${describeWorld(ag.st, Date.now())} (inspect @world for its sky, weather, ground, grass)`);
       if (L.length === 1) L.push(q ? `(no placed thing matches "${q}")` : "(nothing placed yet)");
       L.push(`(${ents.length} things${q ? `, filtered` : ""} · inspect {id} for fields · edit {id, set} to change them)`);
       return text(L.join("\n"));

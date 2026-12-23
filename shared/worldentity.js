@@ -22,15 +22,15 @@ const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)
 
 /** The world's part of the fold, absent = null (the fold's own empty value). */
 export function worldState(st) {
-  return { sky: st?.sky ?? null, environment: st?.environment ?? null, terrain: st?.terrain ?? null, grass: st?.grass ?? null };
+  return { sky: st?.sky ?? null, environment: st?.environment ?? null, ground: st?.ground ?? null, terrain: st?.terrain ?? null, grass: st?.grass ?? null };
 }
 
 /** Read the fold's world as an entity: { id, components: [{type, key, params}], stamps }.
- *  `key` names the fold slot a component lives in (sky / terrain / grass). Sky and
+ *  `key` names the fold slot a component lives in (sky / environment / ground / terrain / grass). Sky and
  *  Weather share state.sky and partition its keys; a slot holding something that is
  *  not an object (no verb writes one, but a log is a log) rides `raw`, verbatim. */
 export function worldComponents(st) {
-  const { sky, environment, terrain, grass } = worldState(st);
+  const { sky, environment, ground, terrain, grass } = worldState(st);
   const components = [];
   const stamps = {};
   if (isBag(sky)) {
@@ -41,6 +41,7 @@ export function worldComponents(st) {
     if (Object.keys(s).length) stamps.sky = s;
   } else if (sky != null) components.push({ type: 'Sky', key: 'sky', raw: sky });
   if (environment != null) components.push(isBag(environment) ? { type: 'Environment', key: 'environment', params: { ...environment } } : { type: 'Environment', key: 'environment', raw: environment });
+  if (ground != null) components.push(isBag(ground) ? { type: 'Ground', key: 'ground', params: { ...ground } } : { type: 'Ground', key: 'ground', raw: ground });
   if (terrain != null) components.push(isBag(terrain) ? { type: 'Terrain', key: 'terrain', params: { ...terrain } } : { type: 'Terrain', key: 'terrain', raw: terrain });
   if (grass != null) components.push(isBag(grass) ? { type: 'Grass', key: 'grass', params: { ...grass } } : { type: 'Grass', key: 'grass', raw: grass });
   return { id: WORLD_ID, components, stamps };
@@ -49,12 +50,13 @@ export function worldComponents(st) {
 /** Write the world entity back in the fold's spelling: the exact inverse of
  *  worldComponents (canon-equal to worldState(st) for every state). */
 export function worldOf({ components = [], stamps = {} } = {}) {
-  const out = { sky: null, environment: null, terrain: null, grass: null };
+  const out = { sky: null, environment: null, ground: null, terrain: null, grass: null };
   for (const c of components) {
     if ('raw' in c) { out[c.key] = c.raw; continue; }
     switch (c.type) {
       case 'Sky': case 'Weather': out.sky = { ...(out.sky ?? {}), ...c.params }; break;
       case 'Environment': out.environment = { ...c.params }; break;
+      case 'Ground': out.ground = { ...c.params }; break;
       case 'Terrain': out.terrain = { ...c.params }; break;
       case 'Grass': out.grass = { ...c.params }; break;
       default: throw new Error(`worldOf: ${c.type} is not a world component`);
@@ -151,14 +153,14 @@ export function describeWorld(st, now = 0, { presets = null, clock = true } = {}
 
 /** The world entity's inspector schema — the same shape inspectSchema returns
  *  ({ id, groups, sections }), so edit/panels.js' cards, the VR quad, describeSchema
- *  and fieldAt all read it unchanged. Addresses: sky.* weather.state terrain.*
+ *  and fieldAt all read it unchanged. Addresses: sky.* weather.state environment.* ground.style terrain.*
  *  grass.* (grass.mow mows).
  *  @param live { now?: number, mayShape?: boolean, mayGround?: boolean } — mayShape false = this viewer
  *  is known not to hold editWorld (an owner's always; an owner may grant it to a role: client/lib/edit/inspect.js mayShape);
  *  mayGround false = known not to hold build, which is what the ground takes (the terrain is a builder's to shape);
  *  undefined = unknown: nothing is disabled on its account and the authority decides. */
 export function worldSchema(st, live = {}) {
-  const { sky, environment, terrain, grass } = worldState(st);
+  const { sky, environment, ground, terrain, grass } = worldState(st);
   const now = live.now ?? 0;
   const ro = live.mayShape === false ? { disabled: true, hint: 'sky, weather and grass take the editWorld permission (an owner\'s; an owner can grant it to a role)' } : {};
   const rg = live.mayGround === false ? { disabled: true, hint: 'shaping the ground takes the build permission' } : {};
@@ -234,6 +236,10 @@ export function worldSchema(st, live = {}) {
   if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018 in the sky\'s colour and no layer, all ambient the sky\'s, or with no sky the scene\'s own plain lights, no glow, no auto exposure, no ambient occlusion, no bounce light)', ...ro });
   groups.push({ group: 'environment', label: 'Environment', fields: envFields });
 
+  const GS = SPEC.ground.enums.style;
+  groups.push({ group: 'ground', label: 'Ground', fields: [{ t: 'enum', k: 'style', label: 'default floor', value: GS.includes(ground?.style) ? ground.style : 'plain', def: 'plain', options: GS.map((v) => ({ v, label: v })), ...ro,
+    hint: ro.hint ?? 'how the default floor looks in a world with a sky and no terrain. With no sky it is always tiles' }] });
+
   const t = isBag(terrain) ? terrain : null;
   const lc = Array.isArray(t?.layers) ? t.layers[0]?.color : null; const layerColor = Number.isInteger(lc) ? lc : colorInt(lc);
   const T = (k) => limitsOf('terrain', k), G = (k) => limitsOf('grass', k), TD = materialize('terrain', { kind: 'noise' }).value;
@@ -267,7 +273,7 @@ export function worldSchema(st, live = {}) {
 
   const have = new Set(worldComponents(st).components.map((c) => c.type));
   const list = groups.map(({ group, fields }) => {
-    const type = { sky: 'Sky', weather: 'Weather', environment: 'Environment', terrain: 'Terrain', grass: 'Grass' }[group];
+    const type = { sky: 'Sky', weather: 'Weather', environment: 'Environment', ground: 'Ground', terrain: 'Terrain', grass: 'Grass' }[group];
     if (!type) return { type: 'Trusted', key: group, title: 'Trusted components', hash: null, category: 'World', summary: 'the drafts this world\'s owner trusts here (@world.trusted-components): not engine-official, but used and trusted in this world',
       fields: fields.filter((x) => x.k != null).map((x) => `${group}.${x.k}`), removable: false, info: fields.filter((x) => x.t === 'info' && x.value).map((x) => [x.label, x.value]), present: trusted.length > 0 };
     const rec = RECORDS[type];
@@ -288,10 +294,10 @@ export function worldEditOps(st, edits, live = {}) {
   const schema = worldSchema(st, live);
   const errors = [];
   let skyPatch = null, weather = null, ground = null, grassPatch = null, mow = false, noSky = false, noGround = false, noWeather = false;
-  let untrust = null, envPatch = null, noEnv = false;
+  let untrust = null, envPatch = null, noEnv = false, floor = null;
   for (const [key, raw] of Object.entries(edits ?? {})) {
     const f = fieldAt(schema, key);
-    if (!f || f.t === 'info') { errors.push(`${key}: no such field on ${WORLD_ID} (sky.* weather.state environment.* terrain.* grass.* ${TRUSTED}.*; inspect @world lists them)`); continue; }
+    if (!f || f.t === 'info') { errors.push(`${key}: no such field on ${WORLD_ID} (sky.* weather.state environment.* ground.style terrain.* grass.* ${TRUSTED}.*; inspect @world lists them)`); continue; }
     if (f.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); continue; }
     const group = key.slice(0, key.indexOf('.')); const k = key.slice(key.indexOf('.') + 1);
     let v = raw;
@@ -324,6 +330,7 @@ export function worldEditOps(st, edits, live = {}) {
       case 'weather': if (k === 'remove') noWeather = true; else weather = v; break;
       case 'environment': if (k === 'remove') noEnv = true; else if (k === 'fogFollowsSky') (envPatch ??= {}).fogLightColor = null; else if (k === 'ambientUnset') (envPatch ??= {}).ambientLightColor = null;
         else (envPatch ??= {})[k] = v; break;
+      case 'ground': floor = { style: v }; break;
       case 'terrain':
         if (k === 'remove') { noGround = true; break; }
         ground ??= {};
@@ -342,6 +349,7 @@ export function worldEditOps(st, edits, live = {}) {
   if (weather != null) ops.push(weatherOp(weather));
   if (noEnv) { if (environment != null) ops.push(OP.unset(WORLD_ID, 'environment')); }
   else if (envPatch) ops.push(OP.set(WORLD_ID, 'environment', envPatch, { merge: true }));
+  if (floor) ops.push(OP.set(WORLD_ID, 'ground', floor));
   if (noGround) { if (terrain != null) ops.push(OP.unset(WORLD_ID, 'terrain')); }
   else if (ground) ops.push(terrainOp({ ...clone(terrain), ...ground }));
   if (mow) { if (isBag(grass)) ops.push(grassOp(null)); }

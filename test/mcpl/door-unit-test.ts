@@ -170,7 +170,7 @@ for (const kind of ["track", "clip"]) {
   const ag: any = { thingRef: () => ({ id: "lamp-1" }), foldRecord: () => ({ id: "lamp-1", model: "lamp.glb", label: comps.label }), foldedIds: () => ["lamp-1"],
     componentsOf: (id: string) => id === "lamp-1" ? structuredClone(comps) : null, entities: new Map(), st: { entities: {} }, mounts: new Map(),
     // the model's box is awaited while planning: someone else's label lands then
-    modelBox: async () => { comps = { label: "someone else's" }; return null; }, worldFold: () => ({}), handle: (x: string) => x,
+    modelBox: async () => { comps = { label: "someone else's" }; return null; }, handle: (x: string) => x,
     sendOps: async (ops: any[], extra: any) => { sent.push({ ops, extra }); return { ok: true }; } };
   const out: any = await handleTool({ agent: ag } as any, "edit", { id: "lamp-1", set: { "flags.label": "new" } });
   const pin = sent[0]?.extra?.expect;
@@ -185,7 +185,7 @@ for (const [what, set, comps, want] of [
   const sent: any[] = [];
   const ag: any = { thingRef: () => ({ id: "lamp-1" }), foldRecord: () => ({ id: "lamp-1", ...(comps as any) }), foldedIds: () => ["lamp-1"],
     componentsOf: () => ({ ...(comps as any) }), entities: new Map(), st: { entities: {} }, mounts: new Map(),
-    modelBox: async () => null, worldFold: () => ({}), handle: (x: string) => x,
+    modelBox: async () => null, handle: (x: string) => x,
     sendOps: async (ops: any[], extra: any) => { sent.push({ ops, extra }); return { ok: true }; } };
   const out: any = await handleTool({ agent: ag } as any, "edit", { id: "lamp-1", set });
   const pin = sent[0]?.extra?.expect ?? null;
@@ -196,7 +196,7 @@ for (const [what, set, comps, want] of [
   const front = { parent: { to: "bus-1" }, socket: { name: "front" }, transform: { pos: [0, 1, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } };
   const recs: Record<string, any> = { "bus-1": { id: "bus-1", model: "bus.glb" }, "seat-1": { id: "seat-1", ...front } };
   const ag: any = { thingRef: () => ({ id: "bus-1" }), foldRecord: (id: string) => recs[id] ?? null, foldedIds: () => Object.keys(recs),
-    componentsOf: (id: string) => id === "bus-1" ? {} : structuredClone(front), entities: new Map(), st: { entities: {} }, mounts: new Map(), worldFold: () => ({}),
+    componentsOf: (id: string) => id === "bus-1" ? {} : structuredClone(front), entities: new Map(), st: { entities: {} }, mounts: new Map(),
     handle: (x: string) => x, modelBox: async () => null, sendOps: async (ops: any[], extra: any) => { sent.push({ ops, extra }); return { ok: true }; } };
   const out: any = await handleTool({ agent: ag } as any, "edit", { id: "bus-1", set: { "sockets.del": "front" } });
   ok(sent.length === 1 && JSON.stringify(sent[0].ops) === '[{"verb":"delete","args":{"id":"seat-1"}}]' && !sent[0].extra?.expect,

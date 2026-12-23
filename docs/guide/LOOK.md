@@ -50,7 +50,7 @@ Then `screenshot {}` and adjust one number at a time. `undo` takes the last chan
 
 Where a world has a sky and no terrain, `@world`'s `ground` says how its floor looks: `{style: "tiles"}` is dark with faint
 metre tiles, and `{style: "plain"}` is the older blue-grey one with a 2 m grid. A new world stores `tiles` when it is
-founded; a world with nothing stored is on the plain one. Nothing in `environment` changes it.
+founded; a world with nothing stored is on the plain one. In a browser it is the World card's Ground. Nothing in `environment` changes it.
 
 ### Light that comes from everywhere
 
