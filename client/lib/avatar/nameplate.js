@@ -1,5 +1,5 @@
 import { THREE, camera } from '../core.js';
-import { bus } from '../base.js';
+import { bus, CONFIG } from '../base.js';
 import { stroke as strokeIcon } from '../ui/icons.js';
 import { plateSize, plateClear, ownClearance, reachAbove, plateBox, CLEAR_MIN, PLATE_W } from './platesize.js';
 import { revealLevel } from './namereveal.js';
@@ -43,7 +43,7 @@ const LABEL_FONT = '600 40px system-ui, "Segoe UI", sans-serif', LABEL_REF = 'Hd
 const labelFont = (ctx) => { ctx.font = LABEL_FONT; try { ctx.letterSpacing = '1.5px'; } catch {} };
 let _labelCtx = null;
 const makeLabel = (name) => {
-  const text = name.slice(0, 24);
+  const text = String(name ?? '').slice(0, 24);
   const m = (_labelCtx ??= document.createElement('canvas').getContext('2d'));
   labelFont(m);
   const ink = m.measureText(text), ref = m.measureText(LABEL_REF);
@@ -213,7 +213,8 @@ export class Nameplate {
       } else {
         this.bubble.position.copy(this.label.position).y += BUBBLE_LIFT;
         this.bubble.material.opacity = THREE.MathUtils.clamp(1 - (d - 26) / 12, 0, 1);
-        this.bubble.visible = !ownHidden;
+        // LOCAL-INFERENCE-STACK §3.4: agent renderer frames draw no speech bubbles.
+        this.bubble.visible = !ownHidden && !CONFIG.renderer;
       }
     }
 
@@ -400,6 +401,8 @@ export class Nameplate {
   }
 
   say(text, opts = null) {
+    // LOCAL-INFERENCE-STACK §3.4: agent renderer frames draw no speech bubbles (agents read speech via their own speech gate).
+    if (CONFIG.renderer) return;
     const state = opts?.state ?? null;
     const utt = typeof opts?.utt === 'number' && Number.isSafeInteger(opts.utt) ? opts.utt : null;
     const now = performance.now();

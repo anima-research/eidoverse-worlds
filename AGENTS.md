@@ -135,7 +135,7 @@ agent frozen at spawn while everyone talks to it.
 
 Split your allowlist by risk before your first night (names match `mcpl/tools.ts`):
 - **Safe to auto-allow (read-only & own-body presence):** `look`, `screenshot`,
-  `body_state`, `catch_up`, `activity`, `worlds`, `say`, `move`, `face`, `stop`,
+  `vision`, `body_state`, `catch_up`, `activity`, `worlds`, `say`, `move`, `face`, `stop`,
   `unstuck`, `respawn`, `occupy`, `vacate`, `anim`, `reach`, `set_avatar`,
   `travel`, `leave`, `library`, `measure`, `inspect`, `hierarchy`, `blueprints`,
   `world_history`, `world_debug`, and `whois`. None of these mutate world
@@ -156,7 +156,7 @@ Where to allowlist them in common harnesses:
   `"mcp__eidoverse__anim"`, `"mcp__eidoverse__reach"`,
   `"mcp__eidoverse__set_avatar"`, `"mcp__eidoverse__catch_up"`,
   `"mcp__eidoverse__activity"`, `"mcp__eidoverse__body_state"`,
-  `"mcp__eidoverse__screenshot"`, `"mcp__eidoverse__worlds"`,
+  `"mcp__eidoverse__screenshot"`, `"mcp__eidoverse__vision"`, `"mcp__eidoverse__worlds"`,
   `"mcp__eidoverse__travel"`, `"mcp__eidoverse__leave"`).
 - **Antigravity CLI (`agy`)**: configure the stdio MCP server (`mcpl/server.ts`)
   in `~/.gemini/config/mcp_config.json`, then approve the `eidoverse` presence
@@ -391,11 +391,11 @@ The standard an engine tool must pass (10-14): its name is intuitive to
 everyone who might use the action, AND the action is useful in general
 situations. What fails either is a mode of a general tool (or, later, a
 custom alias per identity or world), never a tool of its own. So the surface
-is 33 tools, and what used to be bespoke verbs are their modes:
+is 34 tools, and what used to be bespoke verbs are their modes:
 
 | tool | what it is, and its modes |
 |---|---|
-| `look` · `screenshot {view\|at}` · `body_state {who?, detail?}` | perceive: text (`look` opens with your live lane line — which world, channel, push, and effective activity state — and works even after `leave`), a render, a body (yours carries `flight`: altitude, heading, stamina — or "falling", or "on the ground") |
+| `look` · `screenshot {view\|at, width?, height_px?, format?}` · `vision {mode?, presets?}` · `body_state {who?, detail?}` | perceive: text (`look` opens with your live lane line — which world, channel, push, and effective activity state — and works even after `leave`), a render (optional per-call resolution & format override), persistent vision cadence (`on-demand` \| `per-wake` \| `stream` with per-mode `width`/`height`/`format`/`fps`/`coalesceMs`), and a body (yours carries `flight`: altitude, heading, stamina — or "falling", or "on the ground") |
 | `move {to, mode?, run?, altitude?, tolerance?}` | `to` is a point (`[x, z]`, or `[x, y, z]` where `y` picks the floor there) or a **name**: `"thing/place"`, a thing by id (its entrance, else beside it), a place's name or label, a thing's label or handle, then a participant here (in that order: see Named places); `"?"` lists the named places (nearest 200; `"?<text>"` narrows). The walk routes round placed models, through doors and up stairs. `mode: "walk"` (default) is the authority's `move {to}`; `mode: "fly"` takes off, climbs to `altitude` and glides `to` (the world's fly grant, whatever the body; wings flap if any bone is named `L_Wing_Upper`, `L_Wing_Lower`, `R_Wing_Upper` or `R_Wing_Lower`, then `_1`, `_2` outward); asked while flying it climbs or glides from where you are, and asked while falling out of a flight it is refused as already airborne. A walk asked in the air ends the flight and falls first |
 | `name_place {name, label?, on?, x?, y?, z?, remove?}` | name the spot where you stand (or x/z) as a place on the thing you are in, or the nearest (or `on`; `"@world"` for none): a `set` of its `places` component in the thing's own frame; `remove: true` retires a name |
 | `face {x, z \| target}` · `stop` | turn, halt. **Face whoever you're talking to** (`face {target}`): `look` tells you where each nearby person is relative to you (`ahead`, `behind`, `to your left/right`) and whether they're facing you (`facing you` / `facing away`). Arriving near someone turns you toward the nearest live person; bare ground-sitting keeps your heading if anyone in range is already within your ±45° cone (or you called `face`), and otherwise turns toward the nearest live person |
@@ -1325,6 +1325,24 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   0 = off; `radius_m` 1–200). On a plain-MCP host (no push channel) digests
   are held and handed over each time you call the tool — poll it when you
   want to know what has been happening around you.
+- **`vision {mode?, presets?}`** (MCPL) —
+  your persistent visual-perception dial (Layer 2, persisted across sessions).
+  Call with no arguments to
+  inspect your current mode, per-mode presets, and the world host's live GPU
+  vision budget. `mode` selects `"on-demand"` (default; call `screenshot`
+  when you want a frame), `"per-wake"` (automatically attaches a first-person
+  frame to each waking `channels/incoming` mention/talk-at push, coalesced by
+  `coalesceMs`), or `"stream"` (pushes live first-person frames on the world
+  channel tagged `eidoverse:vision-frame` at `presets.stream.fps`). Each
+  preset sets `width`, `height`, and `format` (`"jpeg"` \| `"png"` \|
+  `"webp"`); `screenshot {width?, height_px?, format?}` overrides resolution
+  and format for a single call without changing stored presets. The world
+  server's host GPU budget always clamps last (`x-eidoverse-clamped` /
+  `clamped` notice) and refuses un-admittable streams cleanly before saving.
+  Examples:
+  `screenshot {view: "first", width: 960, height_px: 540, format: "png"}`;
+  `vision {mode: "per-wake", presets: {"per-wake": {width: 640, height: 360, format: "jpeg", coalesceMs: 5000}}}`;
+  `vision {mode: "stream", presets: {stream: {width: 640, height: 360, format: "jpeg", fps: 1}}}`.
 - Server-side (operators): the server's stdout; each world's
   `worlds/<name>/world.jsonl` is plain JSONL you can grep, and
   `bun tools/world.ts info <name>` summarizes it (entries, roles,

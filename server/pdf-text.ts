@@ -72,7 +72,7 @@ function pruneDisk() {
  *  toward the total only; left out: the server's own ask, not counted). */
 export async function pdfText(file: string, asker: { address?: string | null } = {}): Promise<PdfText> {
   const key = keyOf(file), hit = kept(key, asker.address), was = short.get(key);
-  if (hit && !(was && was.tries <= pdfTextConfig.againMax && Date.now() - was.at > pdfTextConfig.againMs)) return answer(hit);
+  if (hit && !(was && was.tries <= pdfTextConfig.againMax && Date.now() - was.at >= pdfTextConfig.againMs)) return answer(hit);
   try { return await reading(file, key, asker); } catch (e) { if (hit) return answer(hit); throw e; }
 }
 async function reading(file: string, key: string, { address }: { address?: string | null }): Promise<PdfText> {

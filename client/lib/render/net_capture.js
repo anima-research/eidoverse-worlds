@@ -31,22 +31,35 @@ async function waitPrepare(remaining) {
 const notYet = (last, follow) => new Error(`the renderer is still loading this world — ${!last?.body ? `${follow} has not loaded yet`
   : `${last.loading} model${last.loading === 1 ? '' : 's'} still loading (${last.models} in)${last.builds ? ', the ground still building' : ''}${last.compiling ? `, ${last.compiling} shader${last.compiling === 1 ? '' : 's'} compiling` : ''}`}; try again in a few seconds`);
 /** Poses, and waits for what is only made once the camera stands before it (a book's pages: realize/books.js). */
-async function posePrepareCapture(eye, lookAt, remaining, follow) {
+async function posePrepareCapture(eye, lookAt, remaining, follow, capOpts) {
   poseCamera(eye, lookAt);
   for (let last = await readiness(follow); !last.ready; last = await readiness(follow)) { if (remaining() <= 0) throw notYet(last, follow); await settleClock.pause(CHECK_MS); }
-  for (let n = 0; n < 8 && remaining() > 0 && !(await readiness(follow, true)).ready; n++) await settleClock.pause(CHECK_MS);   // a page in the air lands within a second; a book somebody leafs through never rests
+  // a page in the air lands within a second; a book somebody leafs through never rests, and a stream's short budget has no time for either
+  for (let n = 0; n < 8 && remaining() > SETTLE_MS / 2 && !(await readiness(follow, true)).ready; n++) await settleClock.pause(CHECK_MS);
   await waitPrepare(remaining());
-  return captureFrom(eye, lookAt);
+  const r0 = settleClock.now();
+  const dataUrl = captureFrom(eye, lookAt, capOpts);
+  return { dataUrl, renderMs: Math.max(1, Math.ceil(settleClock.now() - r0)) };
 }
-function aimAt(p) {
+let lastFramed = null;
+function aimAt(follow, p, isAt = false) {
   if (!p || !camera?.position) return false;
-  const c = camera.position, moved = Math.hypot(c.x - p.x, c.y - (p.y + 2), c.z - (p.z + 3)) > 1;
-  camera.position.set(p.x, p.y + 2, p.z + 3); camera.lookAt(p); camera.updateMatrixWorld();
+  const c = camera.position;
+  // Already aimed at this body (either camera already sits at its aim point, or we just framed this same body
+  // at essentially the same position)? Skip redundant 4-tick LOD settle on consecutive first-person/stream frames,
+  // while still aiming and settling on initial capture, body switch, `at` shots, or movement > 2 m.
+  const nearAim = Math.hypot(c.x - p.x, c.y - (p.y + 2), c.z - (p.z + 3)) <= 1;
+  const sameTarget = !isAt && lastFramed !== null && lastFramed.follow === follow
+    && Math.hypot(lastFramed.x - p.x, lastFramed.y - p.y, lastFramed.z - p.z) <= 2;
+  const moved = !nearAim && !sameTarget;
+  if (moved) {
+    camera.position.set(p.x, p.y + 2, p.z + 3); camera.lookAt(p); camera.updateMatrixWorld();
+  }
   return moved;
 }
-async function settle(follow, budget = SETTLE_MS) {
+async function settle(follow, budget = SETTLE_MS, isAt = false) {
   const near = remotes.get(follow)?.avatar?.root?.position;
-  const moved = aimAt(near);
+  const moved = aimAt(follow, near, isAt);
   let last = await readiness(follow);
   if (last.ready && !moved) return;
   const t0 = settleClock.now();
@@ -54,24 +67,27 @@ async function settle(follow, budget = SETTLE_MS) {
   while (settleClock.now() - t0 < budget) {
     last = await readiness(follow);
     if (last.ready) { if (++steady >= STEADY_CHECKS) return; } else steady = 0;
-    if (!near) aimAt(remotes.get(follow)?.avatar?.root?.position);
+    if (!near) aimAt(follow, remotes.get(follow)?.avatar?.root?.position, isAt);
     await settleClock.pause(CHECK_MS);
   }
   throw notYet(last, follow);
 }
 
-/** @returns {Promise<{dataUrl: string} | {error: string}>} */
+/** @returns {Promise<{dataUrl: string, renderMs: number} | {error: string}>} */
 export async function capture(msg) {
   try {
     const budget = settleBudget(msg), t0 = settleClock.now();
-    await settle(msg.follow, budget);
+    await settle(msg.follow, budget, Boolean(msg.at));
     const remaining = () => Math.max(0, budget - (settleClock.now() - t0));
     const r = remotes.get(msg.follow);
     if (!r?.avatar) throw new Error(`${msg.follow} not in local scene (still loading?)`);
     const root = r.avatar.root;
     const fwd = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y));
     const frame = normalizeShotFrame(msg.frame);
-    let dataUrl;
+    const capOpts = (msg.width || msg.height || msg.format)
+      ? { width: msg.width, height: msg.height, format: msg.format }
+      : null;
+    let dataUrl, renderMs = 0;
     if (msg.at) {
       const obj = entities.get(msg.at);
       if (obj === null || obj?.userData?.placeholder) throw new Error(`"${msg.at}" is still loading — try again in a moment`);
@@ -85,16 +101,16 @@ export async function capture(msg) {
       from.normalize();
       const dist = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 1.1;
       const eye = center.clone().addScaledVector(from, dist).add(new THREE.Vector3(0, radius * 0.25, 0));
-      dataUrl = await posePrepareCapture(eye, center, remaining, msg.follow);
+      ({ dataUrl, renderMs } = await posePrepareCapture(eye, center, remaining, msg.follow, capOpts));
     } else if (msg.view === 'third') {
       const dist = frame.dist ?? 3.4;
       const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 2.1, 0)).addScaledVector(fwd, -dist);
       const look = root.position.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(fwd, 4 * dist / 3.4);
-      dataUrl = await posePrepareCapture(eye, look, remaining, msg.follow);
+      ({ dataUrl, renderMs } = await posePrepareCapture(eye, look, remaining, msg.follow, capOpts));
     } else if (msg.view === 'selfie') {
       const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 1.6, 0)).addScaledVector(fwd, frame.dist ?? 2.6);
       const look = root.position.clone().add(new THREE.Vector3(0, 1.25, 0));
-      dataUrl = await posePrepareCapture(eye, look, remaining, msg.follow);
+      ({ dataUrl, renderMs } = await posePrepareCapture(eye, look, remaining, msg.follow, capOpts));
     } else {
       const head = r.avatar.headWorldPosition(_shotHead);
       const box = head ? null : r.avatar.visualBounds(_shotBox);
@@ -108,14 +124,17 @@ export async function capture(msg) {
         poseFirstPersonCamera(camera, { ...fp, head: head ? [head.x, head.y, head.z] : null });
         await waitPrepare(remaining());
       }
+      const r0 = settleClock.now();
       dataUrl = composeFirstPerson({
         camera, ...fp,
         head: head ? [head.x, head.y, head.z] : null,
         setOwnVisible: (v) => { root.visible = v && was; },
-        render: captureFrame,
+        render: () => captureFrame(capOpts),
       });
+      renderMs = Math.max(1, Math.ceil(settleClock.now() - r0));
     }
-    return { dataUrl };
+    lastFramed = msg.at ? null : { follow: msg.follow, x: root.position.x, y: root.position.y, z: root.position.z };
+    return { dataUrl, renderMs };
   } catch (e) {
     return { error: e.message };
   }

@@ -19,8 +19,8 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
 const ROOT = join(import.meta.dir, "..", "..");
 
 /** Ask the real capture() for a frame: the world is ready after `readyAt` ms (never, if null); `wait` is the
- *  server's budget (absent, if undefined). Returns what it answered and how long it took. */
-function shotCase(readyAt: number | null, wait: number | undefined, far = false) {
+ *  server's budget (absent, if undefined); `turning`: a book's page is in the air all the while. Returns what it answered and how long it took. */
+function shotCase(readyAt: number | null, wait: number | undefined, far = false, turning = false) {
   const L = join(ROOT, "client/lib") + "/";
   const code = `
     const { mock } = await import("bun:test");
@@ -36,8 +36,9 @@ function shotCase(readyAt: number | null, wait: number | undefined, far = false)
     let vt = 0; cap.settleClock.now = () => vt; cap.settleClock.pause = async (ms) => { vt += ms; };
     const t0 = vt, readyAt = ${JSON.stringify(readyAt)};
     let firstAt = null;
-    cap.setScreenshotReadiness(async () => {
+    cap.setScreenshotReadiness(async (_follow, still = false) => {
       firstAt ??= camera.position.toArray();
+      if (still && ${turning}) return { ready: false, body: true, builds: false, models: 1, loading: 1, compiling: 0 };
       // ready readyAt ms after the start, wherever the camera is (firstAt records where it was when first asked)
       const ready = readyAt !== null && vt - t0 >= readyAt;
       return { ready, body: true, builds: false, models: ready ? 1 : 0, loading: ready ? 0 : 1, compiling: 0 };
@@ -81,6 +82,11 @@ console.log("settleBudget");
   check("the server's wait is used as given", shotCase(0, 38_000).budget === 38_000);
   check("a huge wait is bounded (240 s)", shotCase(0, 10_000_000).budget === 240_000);
   check("a negative wait is ignored (the old 20 s)", shotCase(0, -5).budget === 20_000);
+}
+
+{
+  const shot = shotCase(0, 20_000, false, true), frame = shotCase(0, 700, false, true);
+  check("a page in the air is given two seconds to land, and a frame of a stream, with its short budget, doesn't wait for it", !!shot.r?.dataUrl && shot.ms === 2000 && !!frame.r?.dataUrl && frame.ms === 0, JSON.stringify({ shot, frame }));
 }
 
 console.log("draw-on-demand prepare (bounded by remaining budget, at shot pose across all 4 views)");
@@ -150,6 +156,45 @@ console.log("draw-on-demand prepare (bounded by remaining budget, at shot pose a
   check("with wait 0, a pending prepare refuses immediately at 0 ms",
     /shaders still compiling/.test(String(zeroHang.r?.error)) && zeroHang.ms === 0,
     JSON.stringify(zeroHang));
+}
+
+console.log("consecutive first-person frames on same standing body skip phantom LOD settle");
+{
+  const L = join(ROOT, "client/lib") + "/";
+  const code = `
+    const { mock } = await import("bun:test");
+    const L = ${JSON.stringify(L)};
+    const THREE = await import(${JSON.stringify(join(ROOT, "client/node_modules/three/build/three.module.js"))});
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
+    mock.module(L + "core.js", () => ({ THREE, camera }));
+    const rootA = { position: new THREE.Vector3(20, 0, 20), rotation: { y: 0 }, visible: true };
+    const headA = new THREE.Vector3(20, 1.6, 20);
+    const rootB = { position: new THREE.Vector3(21, 0, 20), rotation: { y: Math.PI }, visible: true };
+    const headB = new THREE.Vector3(21, 1.6, 20);
+    mock.module(L + "player/remotes.js", () => ({ remotes: new Map([
+      ["agentA", { avatar: { root: rootA, headWorldPosition: (v) => v.copy(headA), visualBounds: (b) => b } }],
+      ["agentB", { avatar: { root: rootB, headWorldPosition: (v) => v.copy(headB), visualBounds: (b) => b } }],
+    ]) }));
+    mock.module(L + "render/capture.js", () => ({ captureFrame: () => "data:image/png;base64,FRAME", captureFrom: () => "data:image/png;base64,FROM" }));
+    mock.module(L + "world.js", () => ({ entities: new Map() }));
+    const cap = await import(L + "render/net_capture.js");
+    let vt = 0; cap.settleClock.now = () => vt; cap.settleClock.pause = async (ms) => { vt += ms; };
+    cap.setScreenshotReadiness(async () => ({ ready: true, body: true, builds: false, models: 1, loading: 0, compiling: 0 }));
+    const r1 = await cap.capture({ follow: "agentA", view: "first", wait: 4000 });
+    const dt1 = vt;
+    const r2 = await cap.capture({ follow: "agentA", view: "first", wait: 4000 });
+    const dt2 = vt - dt1;
+    const r3 = await cap.capture({ follow: "agentB", view: "first", wait: 4000 });
+    const dt3 = vt - dt1 - dt2;
+    console.log(JSON.stringify({ r1, r2, r3, dt1, dt2, dt3 }));`;
+  const out = Bun.spawnSync([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
+  let parsed: any = null;
+  try { parsed = JSON.parse(out.stdout.toString().trim().split("\n").pop()!); } catch {}
+  check("initial first-person frame settles (750 ms), second consecutive frame on same body skips settle (0 ms, renderMs >= 1), switching to nearby peer re-settles (750 ms)",
+    parsed?.r1?.dataUrl === "data:image/png;base64,FRAME" && parsed?.dt1 === 750 && parsed?.r1?.renderMs >= 1
+    && parsed?.r2?.dataUrl === "data:image/png;base64,FRAME" && parsed?.dt2 === 0
+    && parsed?.r3?.dataUrl === "data:image/png;base64,FRAME" && parsed?.dt3 === 750,
+    JSON.stringify(parsed ?? out.stderr.toString().slice(0, 300)));
 }
 
 S.done();

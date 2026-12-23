@@ -105,7 +105,7 @@ check("PT28 what isn't stored costs nothing of the day's allowance, and what is 
 const none2 = await put(pdfBytes([]), "empty.pdf"); check("PT29 one without pages is refused in words the first time", none2.status === 422 && /it has no pages/.test(none2.text), none2.text);
 const onDisk = () => readdirSync(DIR).length, held = onDisk(); T.resetPdfTextBudget();
 T.pdfTextConfig.runner = worker("half", `const said = { pages: 3, size: [432, 648] }; console.log(JSON.stringify({ ...said, text: [] })); console.log(JSON.stringify({ ...said, text: ["one"], cut: true }));`);
-const half = `${file("half")}&from=1&to=3`, firstTry = await ask(half), soon = await ask(half); T.pdfTextConfig.againMs = 0; await tryUntil("a moment later", async () => true, { ms: 50 });
+const half = `${file("half")}&from=1&to=3`, firstTry = await ask(half), soon = await ask(half); T.pdfTextConfig.againMs = 0;
 T.pdfTextConfig.runner = worker("whole", `console.log(JSON.stringify({ pages: 3, size: [432, 648], text: ["one", "two", "three"] }));`); const keptThen = onDisk(), later = await ask(half); T.pdfTextConfig.againMs = 30_000;
 check("PT30 a reading that was cut short isn't kept for good: a while later it is made again, whole", JSON.stringify([firstTry, soon, later].map((r) => r.json.text)) === JSON.stringify([["one", null, null], ["one", null, null], ["one", "two", "three"]]) && keptThen === held && onDisk() === held + 1 && !("cut" in firstTry.json), [firstTry.text, soon.text, later.text, held, onDisk()]);
 T.pdfTextConfig.runner = real; const torn = await put(pdfBytes([["The moss"], ["on the north side"], ["grows"]], { lost: 2 }), "torn.pdf"), tornWords = await ask(`/pdf?lib=${torn.json?.path}&from=1&to=3`), tornFind = await ask(`/pdf?lib=${torn.json?.path}&find=north`);
