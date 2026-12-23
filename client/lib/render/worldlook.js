@@ -6,7 +6,10 @@
 // back to whatever wrote it since our last write, else to what it was before the light came (a world with no sky: rest).
 import { THREE, sun } from '../core.js';
 import { state, onWorldChange } from '../state.js';
-import { bus } from '../base.js';
+import { bus, CONFIG } from '../base.js';
+import { RIGS, RIG_ID } from '../../../shared/defaultrig.js';
+// ?rig=studio|space|matte: another of the founding looks drawn over the founded light, in this viewer alone, while Rab chooses (shared/defaultrig.js)
+const RIG_TRY = RIGS[CONFIG.params?.get?.('rig')] ?? null;
 import { foldOfView, lookOf, lookChangeTouches } from '../../../shared/zone.js';
 import { worldPose } from '../../../shared/protocol/simlayer.js';
 
@@ -45,10 +48,11 @@ export function applyWorldLook(L = sun) {
     skySun = wrote = null; return null;
   }
   if (!same(snap(L), wrote)) skySun = snap(L);   // written since by someone else (the sky): that is what to hand back
-  _d.set(0, 0, 1).applyQuaternion(_q.fromArray(pose.q ?? [0, 0, 0, 1]));
+  const tryRig = RIG_TRY && light.id === RIG_ID ? RIG_TRY : null;
+  if (tryRig) _d.fromArray(tryRig.toward); else _d.set(0, 0, 1).applyQuaternion(_q.fromArray(pose.q ?? [0, 0, 0, 1]));
   L.position.copy(_d.normalize()).multiplyScalar(60);   // toward the light, 60 m out: the sky's convention (sky.js renderSkyMesh)
   const pv = preview?.id === light.id ? preview : null;
-  L.color.setHex(light.color); L.intensity = Math.max(0, Number.isFinite(pv?.intensity) ? pv.intensity : light.intensity);
+  L.color.setHex(tryRig ? tryRig.color : light.color); L.intensity = Math.max(0, Number.isFinite(pv?.intensity) ? pv.intensity : tryRig ? tryRig.intensity : light.intensity);
   wrote = snap(L);
   return light.id;
 }

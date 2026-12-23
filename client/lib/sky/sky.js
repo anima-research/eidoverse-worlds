@@ -5,6 +5,7 @@
 import { THREE, TSL, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
 const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
+import { RIGS } from '../../../shared/defaultrig.js';
 import { reportSimplified, clearSimplified } from '../ui/graphics-notice.js';
 import { serverNow } from '../serverclock.js';
 import { loadEidoModule, primeFiles, listLibrary, fetchBytes } from '../assets.js';
@@ -83,8 +84,14 @@ let clock = null;
 // its exposure. It runs when the environment changes and after the detailed sky's per-frame rewrite. Absent fields are the
 // look before them. A preview (the sky panel's sliders) stands in until the world's own arrives.
 let envLogged = {}, envPreview = null;
-const env = () => envPreview ?? envLogged;
-const skyShare = () => env().ambientLightSkyContribution ?? 1;
+// ?rig=: another founding look's ambient over a founded world's, in this viewer alone, while Rab chooses (shared/defaultrig.js)
+const RIG_TRY = RIGS[CONFIG.params.get('rig')] ?? null;
+const env = () => { const e = envPreview ?? envLogged; return RIG_TRY && e.defaultLight === false ? { ...e, ambientLightColor: RIG_TRY.ambient, ambientLightEnergy: RIG_TRY.energy } : e; };
+// environment.defaultLight false (a world founded with its own light rig): with no sky drawn the scene's plain sun and
+// hemisphere are dark, and the ambient colour gives all the ambient (the sky's share has no sky to come from)
+const restDark = () => impl === null && env().defaultLight === false;
+let restDarkened = false;
+const skyShare = () => (restDark() ? 0 : env().ambientLightSkyContribution ?? 1);
 const skyOwn = { hemi: REST.hemi[2], exposure: 1, engine: null, hemiSet: null, mirror: false };   // mirror: a basic sky, whose image is only reflected; engine: the detailed sky's raw hemi; hemiSet: what this file last wrote
 /** The detailed sky's own hemisphere: the engine's raw value (taken when there is none yet, or when hemi differs from what we
  *  last wrote: a frame the engine skips keeps the last, so nothing compounds) × the sky's ambient slider. */
@@ -94,6 +101,7 @@ function takeEngineHemi(ambient = 1) {
 }
 function applyWorldEnvironment() {
   const e = env(), share = skyShare();
+  if (restDark()) { sun.intensity = 0; restDarkened = true; } else if (restDarkened) { restDarkened = false; if (impl === null) sun.intensity = REST.sun[1]; }
   if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
   // × the viewer's brightness trim (settings view.brightness, stops: theirs, never the world's). Auto exposure, when drawn,
   // multiplies this on the GPU (render/autoexposure.js); with it off or skipped, this is the exposure
