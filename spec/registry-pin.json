@@ -3210,8 +3210,7 @@
    "intensity",
    "interior",
    "boxProjection",
-   "updateMode",
-   "originOffset"
+   "updateMode"
   ]
  },
  "audio-volume": {

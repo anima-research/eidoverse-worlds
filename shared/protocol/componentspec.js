@@ -478,7 +478,7 @@ export const COMPONENTS = {
   // a zone effect, look only: what metal and glass inside it reflect (Godot's, Unity's and Resonite's ReflectionProbe)
   "reflection-probe": { perceived: true, on: "thing", fields: {},
                // Godot's names for what may come: today each viewer's page decides when to look again and always corrects for the box
-               reservedFields: ["intensity", "interior", "boxProjection", "updateMode", "originOffset"],
+               reservedFields: ["intensity", "interior", "boxProjection", "updateMode"],
                help: "{}: on a thing with a zone {shape: 'box', size} (not global) fitted to a room: inside it, metal, glass and polished things reflect the room instead of the sky. Each viewer's page takes the picture itself, from the middle of the box: what stands still there under the room's lamps, the sky in its windows, taken again when they change (so leave the middle of the box clear; what moves, and people, are not in it). Reflections only: how brightly a matte wall is lit does not change. Where boxes overlap the higher zone priority wins, then the smaller box, then the later id; the zone's blend (m) fades it outside the box and its weight scales it. A viewer sees the 3 nearest them" },
   "audio-volume": { sim: "shared/zone.js:145 and client/lib/audio/voicesfubridge.js:101 (what you hear inside a booth)", on: "thing", fields: { label: "string", inOut: "number", outIn: "number", near: "number", radius: "number" },
                defaults: { inOut: 1, outIn: 1 }, clean: { label: "line" },
