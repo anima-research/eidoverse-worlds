@@ -51,6 +51,7 @@ const view0: any = { entities: {
   meshbulb: { pos: [12, 0, 0], mesh: { shape: "sphere", size: [1, 1, 1] }, light: { intensity: 3 } },
 } };
 M.initModelsRealizer();
+(await import("../../client/lib/base.js")).bus.emit("build-mode", true);   // a light's ball is there only while building: "no gizmo" below means the thing draws
 S.hydrate(structuredClone(view0));
 await settle();
 const mixed = stub.entities.get("mixed"), mb = stub.entities.get("meshbulb");
