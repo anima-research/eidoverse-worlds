@@ -5,7 +5,7 @@
 // lit picture before its tone curve, so their colours are the plain path's. Without TAA, and in a headset, nothing here runs.
 import { THREE } from '../core.js';
 import { Fn, If, float, vec2, vec4, uniform, texture, positionGeometry, screenUV, screenSize, perspectiveDepthToViewZ, cameraNear, cameraFar } from 'three/tsl';
-import { isHelper } from './layers.js';
+import { drawnLast } from './layers.js';
 
 const SAME_SURFACE = 0.03;   // within 3% of the distance
 const IDLE_FRAMES = 120;   // this long with none to draw, and the target's memory is given back
@@ -40,9 +40,9 @@ export function makeHelperPass(renderer, scene, camera, scenePass) {
     /** `draw` the world with its helpers left out, and listed. */
     without(r, draw) {
       const prev = r.getRenderObjectFunction(); found.clear();
-      r.setRenderObjectFunction(function (object, sc, cam, ...rest) {
-        if (sc === scene && cam === camera && isHelper(object)) { found.add(object); return; }
-        return prev ? prev.call(r, object, sc, cam, ...rest) : r.renderObject(object, sc, cam, ...rest);
+      r.setRenderObjectFunction(function (object, sc, cam, geometry, material, ...rest) {
+        if (sc === scene && cam === camera && drawnLast(object, material)) { found.add(object); return; }
+        return prev ? prev.call(r, object, sc, cam, geometry, material, ...rest) : r.renderObject(object, sc, cam, geometry, material, ...rest);
       });
       try { return draw(); } finally { jittered.fromArray(camera.projectionMatrix.elements, 8); r.setRenderObjectFunction(prev); }
     },

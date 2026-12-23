@@ -13,6 +13,8 @@
 // alive without glow, like auto exposure; the viewer's post.ao is a share of its intensity (0% builds nothing).
 // Screen-space indirect light (render/ssil.js, Godot 4's ssil_*) reads the same pre-pass and the scene pass's colour and
 // albedo, and its bounce is added into the scene colour (a pass of its own) before TAA, exposure and glow; the viewer's post.ssil is a share of it.
+// Screen-space reflections (render/ssr.js, Godot 4's ssr_enabled) are marched after the pre-pass, against the scene pass's last frame, and read
+// inside its lighting in the place of the probe's or the sky's reflection; the viewer's post.ssr is off, half or full resolution.
 // TAA (render/taa.js, render.screenSpaceAA 'taa') resolves that lit colour (bounce included), jittered and with velocity, before exposure and glow.
 //
 // Godot's glow, mapped (servers/rendering/renderer_rd/shaders/effects/copy.glsl and tonemap.glsl, master):
@@ -57,11 +59,13 @@ import { smaa as smaaNode } from 'three/addons/tsl/display/SMAANode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
 import { makePrePass } from './prepass.js';
-import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
+import { makeAo, sceneContext, aoVisibility, SSAO_ABSENT } from './ao.js';
+import { makeSsr, screenReflection } from './ssr.js';
 import { makeSsil, SSIL_ABSENT } from './ssil.js';
 import { makeTaa, taaVelocityOutput, taaReactiveOutput, TAA_SAMPLES } from './taa.js';
 import { makeHelperPass } from './helpers.js';
 import { deband } from './deband.js';
+import { adjust, adjustDebug } from './adjust.js';
 import { glowOf, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
 import { eyeGlowPass, dropEyeGlow, eyeGlowDebug } from './eyeglow.js';
 
@@ -100,24 +104,29 @@ export function setSsil(e) {
   SSIL = { enabled: e?.ssilEnabled === true, ...Object.fromEntries(Object.keys(SSIL_FIELD).map((k) => [k, ssilNum(e, k)])) };
   if (built) tune(built);
 }
+// screen-space reflections (render/ssr.js, Godot 4's ssr_enabled): on or off, the rest is fixed
+let SSR = false;
+/** The world's screen-space reflections, from its environment (sky.js applyWorldEnvironment, beside the AO; null = none). */
+export function setSsr(e) { SSR = e?.ssrEnabled === true; }
 /** A still: one draw, or under TAA TAA_SAMPLES draws averaged (the first unjittered; taa.js still), so a capture is antialiased
  *  as SMAA's or better (TS1). When TAA is not built yet, one draw more comes first, the one that builds it (or draws plain): 17.
  *  The average ends early when a draw does not reach the pipeline (a headset, the curtain, a held world, a lost GPU) or rebuilds it. */
 export function drawStill(draw) {
-  if (!built?.taa) draw();
-  const t = built?.taa; if (!t) return;
+  if (!built?.taa || built.ssr) draw();   // reflections read the frame before: a still's is one from the same place
+  const t = built?.taa; if (!t) { if (built?.ssr) draw(); return; }
   try {
     for (let k = 0; k < TAA_SAMPLES && built?.taa === t; k++) { t.still(k); const n = drawn; draw(); if (drawn === n) break; }
   } finally { t.still(null); }
 }
 /** The next frame takes the converged exposure at once (a still or an agent's screenshot: capture.js; a new world). */
-export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); }
+export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); built?.ssr?.reset(); }
 
 const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
 const viewerAo = () => (settings.effective('post.enabled') ? (settings.effective('post.ao') ?? 100) / 100 : 0);
+const viewerSsr = () => (settings.effective('post.enabled') ? settings.effective('post.ssr') : 'off');
 const viewerSsil = () => (settings.effective('post.enabled') ? (settings.effective('post.ssil') ?? 100) / 100 : 0);
 const TAA_SHARPEN = 0.2;   // RCAS's stops down from its most: FSR's own default
-let built = null;          // { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, u, scene, camera, key, frames, aaCurve, aa, encode }
+let built = null;          // { pipe, scenePass, glow, ae, pre, ao, ssil, ssr, litPass, taa, u, scene, camera, key, frames, aaCurve, aa, encode }
 let failed = null;
 let builds = 0, active = false, why = 'no pass asked: the world\'s environment sets no glowEnabled';
 
@@ -150,14 +159,19 @@ function ssilWhyNot() {
   if (!(SSIL.intensity > 0)) return 'no indirect light asked: ssilIntensity 0';
   return null;
 }
+function ssrWhyNot() {
+  if (!SSR) return 'no screen-space reflections asked: ssrEnabled';
+  if (viewerSsr() === 'off') return 'off: this viewer\'s reflections';
+  return null;
+}
 // screen-space AA is the viewer's quality setting, not a world effect: post.enabled (the comfort switch) does not gate it
 const aaWhyNot = (k) => (settings.effective('render.screenSpaceAA') === k ? null : 'off: this viewer\'s screen-space antialiasing');
-/** [key, why]: key names the passes ('ao', 'ssil', 'taa', 'glow', 'ae', 'smaa', joined by '+' in that order), '' for none */
+/** [key, why]: key names the passes ('ao', 'ssil', 'ssr', 'taa', 'glow', 'ae', 'smaa', joined by '+' in that order), '' for none */
 function wanted() {
   if (failed) return ['', `failed: ${failed}`];
-  const o = aoWhyNot(), i = ssilWhyNot(), t = aaWhyNot('taa'), g = glowWhyNot(), a = aeWhyNot(), m = aaWhyNot('smaa');
-  const key = [!o && 'ao', !i && 'ssil', !t && 'taa', !g && 'glow', !a && 'ae', !m && 'smaa'].filter(Boolean).join('+');
-  return [key, key ? null : [...new Set([o, i, t, g, a, m])].join('; ')];
+  const o = aoWhyNot(), i = ssilWhyNot(), s = ssrWhyNot(), t = aaWhyNot('taa'), g = glowWhyNot(), a = aeWhyNot(), m = aaWhyNot('smaa');
+  const key = [!o && 'ao', !i && 'ssil', !s && 'ssr', !t && 'taa', !g && 'glow', !a && 'ae', !m && 'smaa'].filter(Boolean).join('+');
+  return [key, key ? null : [...new Set([o, i, s, t, g, a, m])].join('; ')];
 }
 // the scene pass's outputs (albedo for SSIL, velocity for TAA), one MRT per set for the page so builds are reused (as ao.js's context)
 const MRTS = new Map();
@@ -174,6 +188,7 @@ function tune(b) {
   if (b.ae) b.ae.setParams(AE);
   if (b.ao) b.ao.set({ ...SSAO, intensity: SSAO.intensity * viewerAo() });
   if (b.ssil) b.ssil.set({ ...SSIL, intensity: SSIL.intensity * viewerSsil() });
+  if (b.ssr) b.ssr.set(viewerSsr());
   if (!b.glow) return;
   tuneGlow(b.glow, b.u, G, viewerGlow());
 }
@@ -181,7 +196,7 @@ function tune(b) {
 function teardown() {
   const b = built; built = null;
   if (!b) return;
-  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.ssil?.dispose(); b.litPass?.dispose(); b.pre?.dispose(); b.aa?.dispose(); b.taa?.dispose(); b.helpers?.dispose(); b.scenePass.dispose();
+  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.ssil?.dispose(); b.ssr?.dispose(); b.litPass?.dispose(); b.pre?.dispose(); b.aa?.dispose(); b.taa?.dispose(); b.helpers?.dispose(); b.scenePass.dispose();
 }
 
 function build(renderer, scene, camera, key) {
@@ -201,13 +216,14 @@ function build(renderer, scene, camera, key) {
   // contextNode: a PassNode merges its contextNode into a context of its own, a new id per pipeline, and every material
   // is built again for each (the render lab's out-of-memory, 11-28). Restored after, so the post passes never read it
   // the screen-space pre-pass (render/prepass.js: depth, normals) is drawn first, by its own pipeline, for AO and SSIL both
-  const pre = passes.includes('ao') || passes.includes('ssil') ? makePrePass(renderer, scene, camera) : null;
+  const pre = ['ao', 'ssil', 'ssr'].some((k) => passes.includes(k)) ? makePrePass(renderer, scene, camera) : null;
   const ao = passes.includes('ao') ? makeAo(pre, camera) : null;
-  if (ao) {
+  const ssr = passes.includes('ssr') ? makeSsr(pre, color, camera) : null;
+  if (ao || ssr) {
     const up = scenePass.updateBefore.bind(scenePass);
     scenePass.updateBefore = (frame) => {
       const r = frame.renderer, prev = r.contextNode;
-      r.contextNode = aoContext(r);
+      r.contextNode = sceneContext(r, { ao, reflection: ssr && screenReflection });
       try { return up(frame); } finally { r.contextNode = prev; }
     };
   }
@@ -245,8 +261,9 @@ function build(renderer, scene, camera, key) {
   if (helpers) out = helpers.over(out);
   // the pipeline's own output transform, then the dither after its encode (render/deband.js); the curve stays the context's
   pipe.outputColorTransform = false;
+  const finish = (n) => deband(vec4(adjust(n.rgb, renderer.outputColorSpace), n.a));   // the world's colour adjustments, then the dither: Godot's order
   let encode = renderOutput(vec4(out, color.a));
-  pipe.outputNode = deband(encode);
+  pipe.outputNode = finish(encode);
   // screen-space AA (Godot's screen_space_aa, SMAA 1x medium): on the tone-mapped picture before its sRGB encode, as three's
   // SMAANode asks. The pipeline's own output transform is replaced by the two halves around it, with the curve named at build
   // (a curve change rebuilds: postPass); exposure stays live (ToneMappingNode reads renderer.toneMappingExposure)
@@ -261,10 +278,10 @@ function build(renderer, scene, camera, key) {
   }
   if (aa) {
     for (const n of [aa, aa.textureNode]) n.updateBeforeType = THREE.NodeUpdateType.RENDER;   // it and the picture it reads: once per draw, as the scene pass (a still: PXA10)
-    pipe.outputNode = deband(encode);   // Godot dithers in SMAA's blend, last
+    pipe.outputNode = finish(encode);   // Godot dithers in SMAA's blend, last
   }
   builds++;
-  built = { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, helpers, u, scene, camera, key, frames: 0, aaCurve, aa, encode };
+  built = { pipe, scenePass, glow, ae, pre, ao, ssil, ssr, litPass, taa, helpers, u, scene, camera, key, frames: 0, aaCurve, aa, encode };
   tune(built);
 }
 
@@ -322,11 +339,11 @@ function draw(renderer, scene, camera, key) {
     if (watch) device.pushErrorScope('validation');
     try {
       const world = () => {
-        if (b.pre) { b.pre.render(renderer); b.ao?.bind(); }   // the pre-pass (and AO) before the scene pass reads them
+        if (b.pre) { b.pre.render(renderer); b.ao?.bind(); b.ssr?.render(renderer); }   // the pre-pass (and AO) before the scene pass reads them
         b.scenePass.updateBefore({ renderer });
       };
       if (b.helpers) b.helpers.without(renderer, world); else world();
-      b.litPass?.render(renderer); b.taa?.resolve(renderer);   // scene pass, lit colour, resolve, then the rest
+      b.ssr?.drawn(); b.litPass?.render(renderer); b.taa?.resolve(renderer);   // scene pass, lit colour, resolve, then the rest
       if (b.helpers) { b.taa.unjitter(camera); b.helpers.render(renderer); }
       b.pipe.render();
     } finally {
@@ -361,7 +378,7 @@ export function postPass(renderer, scene, camera) {
  *  and this view's adaptation (k: the last frame's share of the way; frames, forced: frames adapted and set at once).
  *  `_pipe`: live objects, for tests. The adapted value itself: postExposure(). */
 export const postDebug = () => ({
-  active, why, glow: { ...G }, viewer: viewerGlow(), ssao: { ...SSAO, viewer: viewerAo() }, ssil: { ...SSIL, viewer: viewerSsil() }, built: !!built, passes: built?.key ?? '', builds, failed,
+  active, why, glow: { ...G }, viewer: viewerGlow(), ssao: { ...SSAO, viewer: viewerAo() }, ssil: { ...SSIL, viewer: viewerSsil() }, ssr: { enabled: SSR, viewer: viewerSsr() }, adjust: adjustDebug(), built: !!built, passes: built?.key ?? '', builds, failed,
   autoExposure: { ...AE, viewer: !!settings.effective('post.enabled') && !!settings.effective('post.autoExposure'),
     view: built?.ae ? { k: built.ae.k, frames: built.ae.frames, forced: built.ae.forced } : null },
   eyes: eyeGlowDebug(),

@@ -345,8 +345,8 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   and the scene's own plain lights are off, and with none stored they light the
   world. `sky` keeps the clock, the weather, the dome and the
   strengths of its own lights. Every field absent is the look every world had
-  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, fog 0.018 in the sky's colour and no layer, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
-  Godot's other SSAO and SSIL dials, `fogMode` and adjustments are reserved names in it. A write of
+  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, no screen-space reflections, no colour adjustments, fog 0.018 in the sky's colour and no layer, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
+  Godot's other SSAO, SSIL and SSR dials, `fogMode` and `adjustment_color_correction` are reserved names in it. A write of
   `sky.exposure` or `sky.fog` is refused with where it went; a stored one is
   read where `environment` sets no field for it (exposure as it is, fog × 0.018
   per metre), and the next write or undo over that sky moves it there in the same
@@ -401,6 +401,10 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   box, then the later id, and each takes what those before it left; the zone's `blend` fades it outside the box and its
   `weight` scales it. A renderer takes the picture itself and draws a bounded number of probes, the nearest the eye
   (`PROBE_BOUNDS`). shared/zone.js `reflectionProbesOf` is the one reading, client/lib/render/reflection-probe.js draws it
+- **A mirror is `mirror {}`** on a thing with a `mesh` of shape `plane` (VRChat's VRC_MirrorReflection, Resonite's CameraPortal;
+  Godot has none): the plane's upper face (+Y in the thing's frame) reflects the world; its underside is the mesh's own. Look only,
+  and bounded: how it is drawn is each viewer's choice, a renderer may draw a few of the nearest (`MIRROR_BOUNDS`) or none, and
+  a mirror in a mirror need not be one. client/lib/render/mirrors.js draws it
 - **A physics volume is `physics-volume {kind, factor?, modes?}`** on a thing with a box or global `zone` (Godot Area3D's
   overrides, Unreal's Physics Volume): with `kind: speed`, a body inside moves at `factor` × its own speed (walking,
   running, wading, the stroke, the 3D swim; 0.05..10, absent 1), in the movement modes it names (`modes`, a non-empty list of

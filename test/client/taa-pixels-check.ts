@@ -16,7 +16,7 @@
 // mask's motion gate dropped (TR2); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
 // (any change: 1) (TR4); TAA fed the scene colour without the bounce, or auto exposure handed it (TB1); taa.js's own
 // cam.updateMatrixWorld() in jitter dropped (TJ1); a row's subject removed (its subject check: TR1 without its sprite);
-// helpers.js: isHelper always false (TH1), its clear alpha left at 1 or its depth fill dropped (TH2), the bare depth in the fill (TH3).
+// helpers.js: layers.js drawnLast always false (TH1), its clear alpha left at 1 or its depth fill dropped (TH2), the bare depth in the fill (TH3).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 
@@ -258,7 +258,7 @@ try {
   // TZ1: a light gizmo is an editor aid, drawn unfogged as Godot's are. Under TAA's scene pass (whose MRT builds every material
   // afresh, so it meets the scene's fog node) it keeps its own colour inside a thick fog that turns a plain sphere beside it black
   const tz1 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL, { makeLightGizmo } = await import('/lib/render/lightgizmo.js'); p.clear();
-    const g = makeLightGizmo(0x50e8ff); g.scale.setScalar(4); g.position.set(-0.9, 0, 0);
+    const g = makeLightGizmo(0x50e8ff), dot = g.userData.dot; dot.onBeforeRender = () => {}; dot.scale.setScalar(0.52); g.position.set(-0.9, 0, 0);   // as big as the sphere beside it: at its own 14 px this small picture blurs it
     const plain = new THREE.Mesh(new THREE.SphereGeometry(0.52, 16, 12), new THREE.MeshBasicNodeMaterial({ color: 0x50e8ff })); plain.position.set(0.9, 0, 0); p.S.add(g, plain);
     const prev = p.S.fogNode; p.S.fogNode = T.fog(T.color(0x000000), T.densityFogFactor(T.float(2)));
     const L = (a, i) => [a[i], a[i + 1], a[i + 2]];
@@ -534,8 +534,8 @@ try {
     th2.lines > 200 && th2.plain < 0.1 * th2.contrast && th2.world < 10, JSON.stringify(th2));
 
   // TH3: the scene pass is jittered and the helpers are not, so a line lying on a wall was in front of it one frame and behind the next
-  const th3 = await rowWithWaits("TH3", `const p = globalThis.__tp, THREE = p.THREE, { markHelper } = await import('/lib/render/layers.js'), cam0 = p.cam.position.clone(), q0 = p.cam.quaternion.clone(); p.clear();
-    const room = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 4), new THREE.MeshBasicNodeMaterial({ color: 0x202020, side: THREE.BackSide })), edges = markHelper(new THREE.LineSegments(new THREE.EdgesGeometry(room.geometry), new THREE.LineBasicNodeMaterial({ color: 0xffffff })));
+  const th3 = await rowWithWaits("TH3", `const p = globalThis.__tp, THREE = p.THREE, cam0 = p.cam.position.clone(), q0 = p.cam.quaternion.clone(); p.clear();
+    const room = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 4), new THREE.MeshBasicNodeMaterial({ color: 0x202020, side: THREE.BackSide })), edges = new THREE.LineSegments(new THREE.EdgesGeometry(room.geometry), new THREE.LineBasicNodeMaterial({ color: 0xffffff })); edges.userData.overlay = true;
     p.S.add(room, edges); p.cam.position.set(1, 0.6, 1.5); p.cam.lookAt(-2, -1, -2);
     const bright = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) n += px[i + 1] > 128; return n; }, G = (px, i) => px[i + 1];
     try { const ready = await p.gate((px) => bright(px) > 150); for (let i = 0; i < 16; i++) await p.frame();
@@ -557,6 +557,15 @@ try {
     return { kinds, made: [...cache.values()].filter((b) => !had.has(b)).map((b) => b.fragmentShader.split(' out ').length - 1), want: p.post.postDebug()._pipe.scenePass.renderTarget.textures.length };`);
   check("TW1 shaders made ahead for a light change write every output of TAA's picture (without the target and outputs set as they are written: 1 of 3)",
     tw1.want === 3 && tw1.made.length > 0 && tw1.made.every((n: number) => n === tw1.want), JSON.stringify(tw1));
+
+  // TW2: somebody whose body finishes loading while the shaders are being made is covered too (missed, both bodies in a room
+  // were built in the frame its baked light came on: 2 s to 7 s frozen, 12-23)
+  const tw2 = await js(`const p = globalThis.__tp, { scene } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js');
+    const box = () => { const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; return m; }, early = box(), late = box(); scene.add(early);
+    const base = await warmTwin({ light: new p.THREE.PointLight(0xffffff, 1) }, () => true);
+    const r = p.renderer, make = r.compileAsync; r.compileAsync = function (...a) { if (!late.parent) scene.add(late); return make.apply(r, a); };
+    let kinds; try { kinds = await warmTwin({ light: new p.THREE.PointLight(0xffffff, 1) }, () => true); } finally { r.compileAsync = make; } scene.remove(early); scene.remove(late); return { base, kinds };`);
+  check("TW2 …and cover what came into the scene while they were being made", tw2.base > 0 && tw2.kinds === tw2.base + 1, JSON.stringify(tw2));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));

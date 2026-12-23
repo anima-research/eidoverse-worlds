@@ -17,6 +17,7 @@
 import { Compatibility, DepthTexture, GreaterEqualCompare, LessEqualCompare, LinearFilter, NearestFilter, BasicShadowMap, PCFShadowMap,
   ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, Frustum, WebGPUCoordinateSystem } from 'three/webgpu';
 import { FOOTPRINT_TEXELS } from './shadowfilter.js';
+import { softSun } from './softshadow.js';
 import { Fn, If, float, mix, normalWorld, positionView, reference, renderGroup, shadowPositionWorld, smoothstep, uniform, vec3, vec4 } from 'three/tsl';
 
 export const SPLITS = [0.1, 0.2, 0.5];          // Light3D directional_shadow_split_1..3
@@ -48,9 +49,11 @@ export class CascadedSunShadowNode extends ShadowNode {
     this.cams = []; this.matrices = []; this.viewports = [];
     // per cascade: (begin, end, blend start, normal bias) and its depth bias, read by the shader each render
     this.data = []; this.bias = []; this.texel = [];
+    // for a sun with a size (softshadow.js): each tile's rectangle in the atlas (y down), its width and depth span in metres, the light's axes
+    this.softBox = []; this.softSpan = []; this.axes = [new Vector3(), new Vector3(), new Vector3()];
     for (let i = 0; i < o.cascades; i++) {
       this.cams.push(new OrthographicCamera()); this.matrices.push(new Matrix4()); this.viewports.push(new Vector4());
-      this.data.push(new Vector4()); this.bias.push(0); this.texel.push(0);
+      this.data.push(new Vector4()); this.bias.push(0); this.texel.push(0); this.softBox.push(new Vector4()); this.softSpan.push(new Vector2());
     }
   }
   tile() { return Math.max(16, Math.round(this.shadow.mapSize.x / 2)); }
@@ -76,6 +79,7 @@ export class CascadedSunShadowNode extends ShadowNode {
     L.getWorldPosition(_dir).sub(L.target.getWorldPosition(_a)).normalize();   // toward the sun
     _up.set(0, 1, 0); if (Math.abs(_up.dot(_dir)) > 0.99) _up.set(0, 0, 1);
     _m.lookAt(_c.set(0, 0, 0), _a.copy(_dir).negate(), _up);           // light space: +z toward the sun, a pure rotation
+    _m.extractBasis(...this.axes);
     const toLight = _m.clone().transpose();
     // fitted without TAA's jitter, and the camera's (jittered) matrices put back (render/taa.js)
     _pm.copy(view.projectionMatrix); _pmi.copy(view.projectionMatrixInverse);
@@ -113,6 +117,7 @@ export class CascadedSunShadowNode extends ShadowNode {
       const col = i % this.cols, row = Math.floor(i / this.cols);
       this.viewports[i].set(col + inset, row + inset, 1 - 2 * inset, 1 - 2 * inset);
       this._matrix(cam, this.matrices[i], this.viewports[i]);
+      { const v = this.viewports[i], x = v.x / this.cols, y = 1 - (v.y + v.w) / this.rows; this.softBox[i].set(x, y, x + v.z / this.cols, y + v.w / this.rows); this.softSpan[i].set(2 * r, cam.far - cam.near); }
       this.texel[i] = texel;
       this.data[i].w = this.normalBiasTexels * texel;
       this.bias[i] = -(DEPTH_BIAS / 100) * (2 * r + PANCAKE) * Math.max(sh.radius, 1) / (cam.far - cam.near);
@@ -151,7 +156,7 @@ export class CascadedSunShadowNode extends ShadowNode {
           const p = M.mul(vec4(world.add(nrm.mul(D.w)), 1));
           const q = p.xyz.div(p.w);
           const coord = vec3(q.x, q.y.oneMinus(), reversed ? q.z.sub(B) : q.z.add(B));
-          const s = this.setupShadowFilter(b, { filterFn, shadowTexture: shadowMap.texture, depthTexture, shadowCoord: coord, shadow: this._filterShadow, depthLayer: this.depthLayer });
+          const s = this.setupShadowFilter(b, { filterFn: softSun(this, i, filterFn), shadowTexture: shadowMap.texture, depthTexture, shadowCoord: coord, shadow: this._filterShadow, depthLayer: this.depthLayer });
           value.assign(mix(s, value, smoothstep(D.z, D.y, depth)));
         });
       }

@@ -114,7 +114,7 @@ function stampShapes(ctx, ops) {
   if (rounded.length) ctx.notes.push({ component: "physics", field: "shape", ids: rounded.length <= 12 ? rounded : rounded.length, why: "a cylinder or a capsule is stamped as its bounding BOX: no carried engine reads a cylinder, so it collides, stacks and measures as a box" });
   return out;
 }
-const MEDIA = { sound: ["src", "audio"], picture: ["src", "image"], material: ["texture", "image"] };
+const MEDIA = { sound: ["src", "audio"], picture: ["src", "image"], material: ["texture", "image"], decal: ["texture", "image"], light: ["projector", "image"] };
 function stampMedia(ctx, ops) {
   if (!ops.some((o) => o.op === "set" && Object.hasOwn(MEDIA, o.comp))) return ops;
   return ops.map((o) => {

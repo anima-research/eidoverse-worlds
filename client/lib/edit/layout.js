@@ -4,7 +4,8 @@ import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
 import * as Win from '../ui/windows.js';
 const { getFrame, allFrames } = Win;
-import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, editSurface, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
+import { MIRROR_SIZE } from '../../../shared/editschema.js';
+import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, editSurface, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createDecalAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
 import { armSocketPlacement } from './socketedit.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { LIGHT_DEFAULTS } from '../../../shared/components.js';
@@ -202,17 +203,20 @@ function build() {
             title: `${b.parts ?? '?'} part${b.parts === 1 ? '' : 's'} — place a copy where the camera is looking`,
           }))
         : [{ label: 'None yet', disabled: true, title: 'Select something and click Save as blueprint to publish one here' }];
-      const envs = [['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass'], ['environment', 'Ambient light and fog']].map(([k, lab]) => ({
+      const envs = [['sky', 'Sky', 'skymesh'], ['sky', 'Eanpa sky', 'eidoverse'], ['terrain', 'Terrain'], ['grass', 'Grass'], ['environment', 'Ambient light and fog']].map(([k, lab, kind]) => ({
         label: lab,
-        run: () => { L = useTab(L, 'build'); save(); apply(); if (k === 'sky') createSky(); else openWorldCard(k); },
-        title: k === 'sky' ? 'Give the world a sky, or open the one it has' : `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
+        run: () => { L = useTab(L, 'build'); save(); apply(); if (kind) createSky(kind); else openWorldCard(k); },
+        title: kind ? (kind === 'skymesh' ? 'A plain clear sky with a sun' : 'The Eanpa sky: clouds, stars and weather, each on its card') : `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
       }));
       return [
         { label: 'Empty', run: () => createAtLook({ label: 'empty' }, { what: 'create empty' }), title: 'Create a bare entity for grouping or parenting' },
         { label: 'Shape', children: shapes, title: 'Parametric mesh primitives' },
         { label: 'Light', children: lights, title: 'Scene lights' },
+        { label: 'Mirror', run: () => createAtLook({ mesh: { shape: 'plane', size: [...MIRROR_SIZE] }, mirror: {}, label: 'mirror' }, { what: 'create mirror', yOffset: MIRROR_SIZE[2] / 2, facing: true }),
+          title: 'A mirror on the wall you are looking at, or standing on the ground facing you. Everyone sees themselves in it' },
         { label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' },
         { label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' },
+        { label: 'Decal…', run: () => createDecalAtLook(), title: 'Upload an image and lay it on the wall, floor or thing the camera is looking at' },
         { label: 'Effect', children: effects, title: 'Built-in particle presets' },
         hasSel
           ? { label: 'Seat / socket', run: () => armSocketPlacement(sel[0]), title: `Click a spot on ${sel[0]} to place a station socket` }

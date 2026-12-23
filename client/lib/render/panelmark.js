@@ -9,6 +9,7 @@
 // node clamps alpha and divides by it, so it is handed an opaque colour.) A pixel nothing was drawn on stays empty.
 import * as THREE from 'three';
 import { Fn, vec4, float, max, mix, select, clamp, renderOutput } from 'three/tsl';
+import { adjust } from './adjust.js';
 
 /** Give a node material `rgb` (linear, as it should be shown) at `alpha`, marked; an opaque material's alpha is 1. */
 export function markPanel(m, rgb, alpha) {
@@ -19,9 +20,9 @@ export function markPanel(m, rgb, alpha) {
   return m;
 }
 /** The frame `raw` through the output pass: the scene (`scene`: its colour, when something was laid over it: eyeglow.js) by the
- *  tone curve, the panels as they are, then the encode. */
+ *  tone curve and the world's colour adjustments (adjust.js), the panels as they are, then the encode. */
 export const keepPanels = (raw, toneMapping, colorSpace, scene = raw.rgb) => {
   const c = raw.a.oneMinus().mul(0.5).clamp(0, 1), empty = max(raw.r, max(raw.g, max(raw.b, raw.a.abs()))).equal(0);
   const lit = renderOutput(vec4(scene, 1), toneMapping, colorSpace), shown = renderOutput(vec4(clamp(raw.rgb, 0, 1), 1), THREE.NoToneMapping, colorSpace);
-  return select(empty, vec4(0), vec4(mix(lit.rgb, shown.rgb, c), 1));
+  return select(empty, vec4(0), vec4(mix(adjust(lit.rgb, colorSpace), shown.rgb, c), 1));
 };

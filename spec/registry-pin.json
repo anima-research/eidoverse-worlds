@@ -225,12 +225,15 @@
    "range": "number",
    "angle": "number",
    "inner": "number",
+   "projector": "string",
    "decay": "number",
    "important": "bool",
    "daytime": "string",
    "shadows": "bool",
+   "size": "number",
    "bakeMode": "string",
-   "skyMode": "string"
+   "skyMode": "string",
+   "angularDistance": "number"
   },
   "defaults": {
    "kind": "point",
@@ -284,7 +287,8 @@
    ],
    "bakeMode": [
     "dynamic",
-    "disabled"
+    "disabled",
+    "static"
    ],
    "skyMode": [
     "light-and-sky",
@@ -314,12 +318,26 @@
    "decay": {
     "min": 0,
     "max": 4
+   },
+   "size": {
+    "min": 0,
+    "max": 10
+   },
+   "angularDistance": {
+    "min": 0,
+    "max": 1.5707963267948966
+   },
+   "projector": {
+    "maxLen": 2048
    }
   },
   "absentMeans": {
    "decay": "1.7: the falloff exponent the light rig used before it was written (three.js decay); an older light is written 1.7 when its world is translated",
    "intensity": "the default; on a light with no decay (stored before 10-16) 16, the old rig's, written by the same repair",
    "daytime": "dim: it follows the day cycle (an older value's day: false meant full)",
+   "projector": "none: it shines through nothing (what every light did before this field)",
+   "size": "0: a point, whose shadows have the same edge everywhere (what every lamp did before this field; Godot's default)",
+   "angularDistance": "0: the same, for a directional light",
    "bakeMode": "dynamic: a bake takes its bounce light (what every light did before this field)",
    "skyMode": "light-only: it lights the world and the sky keeps its own clock sun (what every directional light did before this field)",
    "shadows": "no shadows: it lights through things (a directional light is the world's sun, which always casts: this field is not read on one)"
@@ -336,12 +354,17 @@
    "important": "first claim on a light slot (more important lights than slots: the nearest cast)",
    "daytime": "dim (it dims by day, follows the day cycle) | full (it burns at noon too)",
    "shadows": "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many lights (point or spot) cast at once, those whose light reaches the view first",
-   "bakeMode": "what a gi-volume's bake does with a point or spot light (Godot's Light3D.light_bake_mode): dynamic (its bounce light is baked; its direct light and shadows stay live) | disabled (the bake leaves it out: for a light that flickers or changes). A light that moves is left out either way. Godot's third mode, static, bakes the direct light too. It is not here yet: our bake holds bounce light only, so people and things would go dark"
+   "projector": "a picture a spotlight shines through, like leaf shadows or a window frame (Godot's Light3D.light_projector; a cookie in Unity and Resonite): store/images/…, eidoverse/assets/…, or an https link, as a picture's src. It fills the square round the cone, upright with the light's +Y, stretched to it. White lets the light through, black or transparent stops it, a colour tints it. The light needs no shadows for it. A viewer keeps 16 different pictures",
+   "size": "how big the lamp is: its radius, metres, 0..10 (Godot's Light3D.light_size). A lamp with a size that casts shadows throws them sharp where they touch and softer further away, more so the bigger it is and the nearer it stands. Only the shadows change: its brightness, falloff and highlights stay a point's. Each viewer's Soft shadows setting, a low Quality or a WebGL 2 renderer draws them with the same edge as every other shadow, as Godot's Compatibility renderer does",
+   "angularDistance": "how wide the sun looks, its angular diameter, radians (Godot's Light3D.light_angular_distance, there in degrees): its shadows soften with distance by it. The real sun's is 0.0093 (0.53°). Drawn soft where size is",
+   "bakeMode": "what a gi-volume's bake does with a point or spot light (Godot's Light3D.light_bake_mode): dynamic (its bounce light is baked; its direct light and shadows stay live) | disabled (the bake leaves it out: for a light that flickers or changes) | static (its direct light and its shadows are baked too: where a viewer is shown that bake the light costs them nothing, people and things are lit by the bake's light probes, and still flat surfaces by its lightmap; where they are not shown it, the light is drawn live as a dynamic one. A baked light gives no highlights). A light that moves is left out either way"
   },
   "units": {
    "range": "m",
    "angle": "rad",
-   "inner": "rad"
+   "inner": "rad",
+   "size": "m",
+   "angularDistance": "rad"
   },
   "on": "thing"
  },
@@ -1457,6 +1480,63 @@
   },
   "on": "thing"
  },
+ "decal": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "texture": "string",
+   "size": "vec3",
+   "modulate": "int",
+   "opacity": "number",
+   "description": "string"
+  },
+  "defaults": {
+   "size": [
+    2,
+    2,
+    2
+   ]
+  },
+  "ranges": {
+   "texture": {
+    "maxLen": 2048
+   },
+   "size": {
+    "min": 0.01,
+    "max": 100
+   },
+   "modulate": {
+    "min": 0,
+    "max": 16777215
+   },
+   "opacity": {
+    "min": 0,
+    "max": 1
+   },
+   "description": {
+    "maxLen": 200
+   }
+  },
+  "required": [
+   "texture"
+  ],
+  "absentMeans": {
+   "modulate": "0xffffff: the picture's own colours",
+   "opacity": "1: as solid as the picture",
+   "description": "no description: a reader gets the file name"
+  },
+  "docs": {
+   "texture": "the picture: store/images/…, eidoverse/assets/…, or an https link (as a picture's src). Its transparent parts leave the surface as it is",
+   "size": "the box it is projected in, [x, y, z] metres about the thing's origin, turned and scaled with the thing (Godot's Decal.size): the picture is stretched to x by z, and y is how deep it reaches, half of it each way",
+   "modulate": "a tint, 0xRRGGBB: the picture's colours are multiplied by it (Godot's Decal.modulate)",
+   "opacity": "how solid it is, 0..1 (Godot keeps it in modulate's alpha)",
+   "description": "what it shows, in words: for people who can't see it and for agents"
+  },
+  "units": {
+   "size": "m"
+  },
+  "on": "thing"
+ },
  "video": {
   "status": "trial",
   "perceived": true,
@@ -1936,7 +2016,12 @@
    "ssilEnabled": "bool",
    "ssilRadius": "number",
    "ssilIntensity": "number",
-   "ssilNormalRejection": "number"
+   "ssilNormalRejection": "number",
+   "ssrEnabled": "bool",
+   "adjustmentEnabled": "bool",
+   "adjustmentBrightness": "number",
+   "adjustmentContrast": "number",
+   "adjustmentSaturation": "number"
   },
   "enums": {
    "tonemapMode": [
@@ -2047,6 +2132,18 @@
    "ssilNormalRejection": {
     "min": 0,
     "max": 1
+   },
+   "adjustmentBrightness": {
+    "min": 0,
+    "max": 4
+   },
+   "adjustmentContrast": {
+    "min": 0,
+    "max": 4
+   },
+   "adjustmentSaturation": {
+    "min": 0,
+    "max": 4
    }
   },
   "absentMeans": {
@@ -2079,7 +2176,12 @@
    "ssilEnabled": "false: no screen-space bounce light, the look every world had (Godot's default)",
    "ssilRadius": "5 m (Godot's default)",
    "ssilIntensity": "1 (Godot's default)",
-   "ssilNormalRejection": "1 (Godot's default)"
+   "ssilNormalRejection": "1 (Godot's default)",
+   "ssrEnabled": "false: no screen-space reflections, the look every world had (Godot's default)",
+   "adjustmentEnabled": "false: the picture as the tone curve leaves it, the look every world had (Godot's default)",
+   "adjustmentBrightness": "1: no change (Godot's default)",
+   "adjustmentContrast": "1: no change (Godot's default)",
+   "adjustmentSaturation": "1: no change (Godot's default)"
   },
   "docs": {
    "tonemapMode": "the tone curve, how the lit picture is brought into what a screen shows (Godot tonemap_mode, three's renderer.toneMapping): linear (exposure, then a clamp: bright colours clip) | reinhard (three's, color / (1 + color): Godot's Reinhard with an infinite white) | aces (three's ACES Filmic fit; Godot's ACES scales its input by 1.8 and divides by the curve at white, three's by 1 / 0.6, so the same scene is darker here) | agx (three's AgX, which keeps hue as colours brighten) | neutral (Khronos PBR Neutral: authored colours kept until highlights; not one of Godot's, Filament's PBRNeutral). Each is three's curve, not Godot's number for number. Godot's filmic (Hable) is not offered: three has none",
@@ -2111,10 +2213,18 @@
    "ssilRadius": "how far light bounces, in metres, 0.01..16 (Godot ssil_radius): further reaches more and costs no more here, but grows noisier",
    "ssilIntensity": "how bright the bounce is, 0..16 (Godot ssil_intensity): 1 is a white surface's one bounce, physically; more is a stylised boost. 0 draws none",
    "ssilNormalRejection": "how much a surface facing away from a point lights it, 0..1 (Godot ssil_normal_rejection): 1 none (no light leaking from a lit face's back), 0 as much as a facing one (an emissive panel turned away still lights the room)",
+   "adjustmentEnabled": "whether the three below are applied, to the finished picture after the tone curve (Godot adjustment_enabled); with it false they are kept and change nothing. Seen in a headset too. A viewer who turns post effects off sees the picture without them, so nothing should be readable only with them",
+   "adjustmentBrightness": "× the finished picture's light, 0..4 (Godot adjustment_brightness): below 1 for a dimmed look. To make a scene brighter tonemapExposure is better: it comes before the curve, so bright colours keep their shape",
+   "adjustmentContrast": "how far apart dark and bright are, 0..4 (Godot adjustment_contrast): each colour's distance from middle grey × this; small steps, 1.1 already shows. 0 is flat grey",
+   "adjustmentSaturation": "how strong the colours are, 0..4 (Godot adjustment_saturation): 0 is black and white, 2 garish",
+   "ssrEnabled": "screen-space reflections (Godot ssr_enabled): polished surfaces (roughness under about 0.5, the smoother the sharper) reflect the people and things on screen, in place of what a reflection-probe or the sky shows there; where the screen has no answer (off its edges, behind something, the underside of a thing) theirs stays. How strongly is the surface's own: a waxed floor a little, more at a slant, chrome fully. A moving thing's reflection is one frame late. A viewer may turn it off and a client may skip it (a headset and the lower quality tiers do), so a world must look right without it: give a room its reflection-probe too",
    "autoExposureMaxLuma": "the brightest average the exposure adapts to, 0..16 (Godot 3 auto_exposure_max_luma): a view brighter than this is not darkened further, so the most it is darkened is autoExposureScale / this. A pixel brighter than this counts as this in the average. If it is below autoExposureMinLuma the two are taken in order"
   },
   "units": {
    "tonemapExposure": "×",
+   "adjustmentBrightness": "×",
+   "adjustmentContrast": "×",
+   "adjustmentSaturation": "×",
    "fogDensity": "1/m",
    "fogHeight": "m",
    "fogHeightDensity": "1/m",
@@ -2136,9 +2246,11 @@
    "ssaoAoChannelAffect",
    "ssilSharpness",
    "fogMode",
-   "adjustmentBrightness",
-   "adjustmentContrast",
-   "adjustmentSaturation"
+   "ssrMaxSteps",
+   "ssrFadeIn",
+   "ssrFadeOut",
+   "ssrDepthTolerance",
+   "adjustmentColorCorrection"
   ]
  },
  "grass": {
@@ -3197,7 +3309,7 @@
    "energy": "× the baked bounce light, 0..16 (Godot's word: VoxelGIData.energy and LightmapGI's energy scale their bake)",
    "spacing": "metres between light probes, 0.25..8 (Unity probe spacing): past 1,000 probes they stand wider apart",
    "bounces": "how many times light bounces after the first hit, 0..2 (0: lamp light off the first surface only)",
-   "bake": "a stored bake, sha256:<64 hex> of its file (shared/gibake.js): made in a browser by whoever may edit the volume, with the Bake GI volume button on its card. When something in the room changes it is out of date, and is shown until somebody bakes again. If the box is resized it is not shown"
+   "bake": "a stored bake, sha256:<64 hex> of its file (shared/gibake.js): made in a browser by whoever may edit the volume, with the Bake GI volume button on its card. Where the room has static lamps (light.bakeMode) it also holds their own light, and names a lightmap for the room's still, flat-faced meshes. When something in the room changes it is out of date, and is shown until somebody bakes again. If the box is resized it is not shown"
   },
   "units": {
    "spacing": "m",
@@ -3219,6 +3331,12 @@
    "boxProjection",
    "updateMode"
   ]
+ },
+ "mirror": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {},
+  "on": "thing"
  },
  "audio-volume": {
   "status": "trial",

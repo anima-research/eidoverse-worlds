@@ -115,6 +115,25 @@ aim([0, 1.5, -22], [0, 1.5, 20]);
 rig.requestLight('new', { authored: true, keep: true, intensity: 12, range: 6, pos: [0, 2, -20] }); tick(16);
 check('CR8 a lamp switched on in a pool slot still fades in', slotLevel('new') !== null && slotLevel('new') < 12, `level ${slotLevel('new')}`);
 
+{ // ---- PK: while a shown bake holds lamps (render/gi.js setBakedLamps), the pool is as many slots as there are live lamps ----
+  for (const r of rig.rigDebug().requests) rig.releaseLight(r.key);
+  let T = 9e6; const turn = () => new Promise((r) => setImmediate(r)), go = async (ms) => { rig.updateRig(T += ms); await turn(); rig.updateRig(T += 16); };
+  const live = () => rig.rigDebug().slotsLive.join(), inScene = () => rig.rigDebug()._slots.map((l) => (l.parent ? 1 : 0)).join(''), slot = (k) => rig.rigDebug().requests.find((r) => r.key === k)?.slot;
+  for (let i = 0; i < 6; i++) rig.requestLight(`complight:pk${i}`, { authored: true, intensity: 12, range: 8, pos: [i - 3, 2, -4] });
+  await go(700); const all = [live(), inScene()], last = rig.rigDebug().requests.find((r) => r.slot === 3).key;   // the lamp in the slot that will be parked first
+  rig.setBakedLamps(new Set(rig.rigDebug().requests.map((r) => r.key).filter((k) => k !== last))); await go(16); await go(rig.PARK_AFTER_MS - 1000); const soon = live();
+  await go(1500); const parked = [live(), inScene(), slot(last)];
+  rig.requestLight('lamp:body:pk', { intensity: 9, range: 6, pos: [0, 1, -3] }); rig.updateRig(T += 16); const waiting = rig.litBy('lamp:body:pk'); await go(16); await go(rig.PARK_AFTER_MS + 1000);
+  const arrived = [live(), inScene(), rig.litBy('lamp:body:pk')];
+  rig.setBakedLamps(null); await go(16); await go(rig.PARK_AFTER_MS + 1000); const dark = [live(), inScene(), rig.rigDebug().requests.filter((r) => r.lit).length];
+  rig.rigDebug().holdPools(true); await go(16); const held = [live(), inScene()];
+  check('PK1 a bake that holds five of six lamps leaves a pool of one slot, the rest out of the scene, but only after the pool has needed fewer for PARK_AFTER_MS; the live lamp keeps a slot that is still there',
+    JSON.stringify([all, soon, parked]) === JSON.stringify([['4,2', '1111'], '4,2', ['1,0', '1000', 0]]), JSON.stringify([all, soon, parked]));
+  check('PK2 a parked slot is not put back while the page lives (putting a light back froze the room): a lamp that arrives, and every lamp when the bake goes dark, is lit at once by the cluster grid or the slot that is left; the lab\'s switch brings them all back',
+    waiting === 'grid' && JSON.stringify([arrived, dark, held]) === JSON.stringify([['1,0', '1000', 'grid'], ['1,0', '1000', 7], ['4,2', '1111']]), JSON.stringify([waiting, arrived, dark, held]));
+  for (const r of rig.rigDebug().requests) rig.releaseLight(r.key);
+}
+
 if (process.argv.includes('--mutants')) console.log(`MUTANTS (each seen red, 12-22):
   CB1 flipped   clusterbin.js: y0/y1 from the (cy - rr)/(cy + rr) pair only, not all four → 0 lamps in a render target's cells
   CB1 (all four) binLights: the slice range from half the lamp's reach → lamps missing in every camera, the headset's union among them
@@ -126,5 +145,7 @@ if (process.argv.includes('--mutants')) console.log(`MUTANTS (each seen red, 12-
   CR3 CR4       _ranked left in request order → the list starts with row:0
   CR5           _ranked built without _spotRanked → lamp-spot3 dark
   CR7           handOver: the clusters branch removed → the arriving lamp at 0 and fading in
-  CR8           handOver: gain 1 for every arrival → level 12`);
+  CR8           handOver: gain 1 for every arrival → level 12
+  12-23: PK1 fitPools: the PARK_AFTER_MS wait removed → soon: 1,0;  assign: poolN() put back to N_SLOTS in the free-slot loop → the live lamp on a parked slot
+  PK2 fitPools: the pool grows when it needs more (as it did until the freeze was measured) → arrived: 2,0;  _baked === null wanting every slot → dark: 4,2`);
 S.done();

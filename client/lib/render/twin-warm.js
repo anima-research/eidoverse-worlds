@@ -33,20 +33,38 @@ async function compileInto(into, start) {
     await done;
   } finally { nodes.getForRenderAsync = later; }
 }
-/** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone. `live()`: still wanted? */
-export async function warmTwin({ environmentNode = scene.environmentNode, light = null, without = null }, live) {
-  const twin = new THREE.Scene(); twin.userData.worldTwin = true;   // lit as the world is (clusterlights.js)
+/** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone
+ *  (each one object or several), or its programs holding `features` (lightfeatures.js). `live()`: still wanted? */
+export async function warmTwin({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
+  const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
+  const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (clusterlights.js)
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
-  twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (o !== without) f(o); }); if (light) f(light); };
-  const into = await drawnInto(), kinds = new Map();
-  scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + Object.keys(o.geometry.attributes) + !!o.receiveShadow + !!o.isInstancedMesh + (o.skeleton?.uuid ?? ''); if (m.some((x) => x.lights !== false) && !kinds.has(k)) kinds.set(k, o); });
-  for (const o of kinds.values()) await warm('light change', async () => {
-    if (!live() || !o.parent) return;
-    const start = () => {
-      const culled = o.frustumCulled, kids = o.children; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
-      try { return renderer.compileAsync(o, camera, twin); } finally { o.frustumCulled = culled; o.children = kids; }
-    };
+  twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
+  // looked over again until nothing new is there: a person or a model that finished loading meanwhile has shaders to make too
+  // (listed once, the bodies on a page that was still loading were all built in the frame the light came on: 7 s, 12-23)
+  const seen = new Set();
+  for (let pass = 0, kinds; pass < 6 && live(); pass++) {
+    const into = await drawnInto(); kinds = [];
+    scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + Object.keys(o.geometry.attributes) + !!o.receiveShadow + !!o.isInstancedMesh + (o.skeleton?.uuid ?? ''); if (m.some((x) => x.lights !== false) && !seen.has(k)) { seen.add(k); kinds.push(o); } });
+    if (!kinds.length) break;
+    for (const o of kinds) await warm('light change', async () => {
+      if (!live() || !o.parent) return;
+      const start = () => {
+        const culled = o.frustumCulled, kids = o.children; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
+        try { return renderer.compileAsync(o, camera, twin); } finally { o.frustumCulled = culled; o.children = kids; }
+      };
+      await (into ? compileInto(into, start) : start());
+    }, { p: P_AMBIENT });
+  }
+  return seen.size;
+}
+/** Compile meshes that are not in the scene yet as they will draw in it (a mesh's lightmapped copy, render/gilightmap.js), one a
+ *  turn of the warm queue, so putting them on costs no frame. `live()`: still wanted? */
+export async function warmMeshes(meshes, live) {
+  const into = await drawnInto();
+  for (const o of meshes) await warm('lightmap', async () => {
+    if (!live()) return;
+    const start = () => renderer.compileAsync(o, camera, scene);
     await (into ? compileInto(into, start) : start());
   }, { p: P_AMBIENT });
-  return kinds.size;
 }

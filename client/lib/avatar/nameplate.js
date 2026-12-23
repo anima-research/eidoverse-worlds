@@ -27,7 +27,7 @@ function textSprite(draw, w, h, scaleW, clear = false) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = clear ? clearedSpriteMaterial(tex) : new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-  const s = new THREE.Sprite(mat);
+  const s = new THREE.Sprite(mat); s.userData.overlay = true;
   if (clear) s.userData.plateClear = CLEAR_MIN;
   s.scale.set(scaleW, scaleW * h / w, 1);
   s.renderOrder = 99;

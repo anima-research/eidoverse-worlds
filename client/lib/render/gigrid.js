@@ -16,6 +16,7 @@ export function localGridNode(Base, group) {
     // LightProbeGridNode.setup and its evaluateGridIrradiance (not exported), with `p` and `n` for the world's position and normal
     setup(builder) {
       const light = this.light; if (light.texture === null) return;
+      if (builder.material?.userData?.giLightmap) return;   // a mesh that holds a lightmap has the room's light in its texels (gilightmap.js)
       const p = this._toLocal.mul(vec4(positionWorld, 1)).xyz.toVar(), n = this._toLocal.mul(vec4(normalWorld, 0)).xyz.normalize().toVar();
       const min = this._min, max = this._max, res = this._resolution, range = max.sub(min), last = res.sub(1);
       const uvw = p.add(n.mul(range.div(last)).mul(0.5)).sub(min).div(range).clamp(0, 1).mul(last).div(res).add(vec3(0.5).div(res)).toVar();

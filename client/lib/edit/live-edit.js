@@ -55,7 +55,7 @@ const told = () => bus.emit('claims', claimsNow());
 const later = (k, fn, ms) => { clearTimeout(timers.get(k)); timers.delete(k); if (ms) timers.set(k, setTimeout(fn, ms)); else fn(); };
 /** Probe/Hierarchy surface: who is editing what right now, by id. */
 export const claimsNow = () => Object.fromEntries([...claims].map(([id, c]) => [id, c.by]));
-const makeBox = () => { const b = new THREE.Box3Helper(new THREE.Box3(), 0xe0a33a); b.userData.noCamCollide = true; scene.add(b); return b; };
+const makeBox = () => { const b = new THREE.Box3Helper(new THREE.Box3(), 0xe0a33a); b.userData.noCamCollide = b.userData.overlay = true; scene.add(b); return b; };
 function claim(id, by) {
   const obj = entities.get(id), was = claims.get(id), c = was ?? { box: obj ? makeBox() : null };
   if (was?.by !== by) { c.by = by; claims.set(id, c); told(); }

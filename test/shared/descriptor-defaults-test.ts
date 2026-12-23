@@ -72,7 +72,7 @@ console.log("\nthe Inspector offers only what the door takes; every axis takes t
   // Inspector's own planner (editOps) and the real authority, dry
   const target = seed({ pos: [0, 0, 3] });
   // what the door needs beyond the registry bag: a mesh or light is its own thing, a path its points, a file a real link
-  const NEEDS: Record<string, (v: any) => any> = { pivot: () => ({ pos: [0, 0.5, 0] }), parent: () => ({ to: target }), picture: (v) => ({ ...v, src: "https://example.com/x.png" }),
+  const NEEDS: Record<string, (v: any) => any> = { pivot: () => ({ pos: [0, 0.5, 0] }), parent: () => ({ to: target }), picture: (v) => ({ ...v, src: "https://example.com/x.png" }), decal: (v) => ({ ...v, texture: "https://example.com/x.png" }),
     sound: (v) => ({ ...v, src: "https://example.com/x.mp3" }), collider: (v) => ({ shape: "box", ...v }), motion: (v) => (v.type === "path" ? { ...v, points: [[0, 0, 0], [0, 0, 4]] } : v) };
   const ents = [...Object.values(DESCRIPTORS).map((d: any) => { const e = entOf(d); if (!e) return null;
     if (NEEDS[d.key]) e[d.key] = NEEDS[d.key](e[d.key]); if (d.key === "mesh" || d.key === "light") delete e.model; return e; }).filter(Boolean),

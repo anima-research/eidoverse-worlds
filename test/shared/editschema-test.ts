@@ -151,12 +151,12 @@ console.log("\nedits → the fewest door ops:");
   { const store = (over: any, L: any = { intensity: 20 }) => { const g = inspectSchema({ ...lamp, light: L }, "k", { giOver: () => over }); return [fieldAt(g, "light.status")?.value, fieldAt(g, "light.store")?.label]; };
     check("a lamp in a GI volume says where its bake stands and can bake it again; one in none, and a sun, say nothing",
       store({ is: "stale", why: "x" }).join() === "out of date,Bake" && store({ is: "none" })[1] === "Bake" && !store(null)[1] && !store({ is: "baked" }, { kind: "directional", intensity: 2 })[1]); }
-  const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "shadows", "daytime", "bakeMode", "skyMode"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
+  const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "projector", "shadows", "size", "daytime", "bakeMode", "skyMode", "angularDistance"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
   const rK = editOps(lamp, "lamp", { "light.kind": "spot", "light.angle": 30, "light.inner": 10, "light.shadows": true }), kv = sets(rK, "light")[0]?.args.value;
   const rKx = editOps(lamp, "lamp", { "light.kind": "area" });
   const sunL = { ...lamp, light: { kind: "directional", intensity: 2 } }, rS = editOps(sunL, "k", { "light.skyMode": "light-and-sky" });
   check("light kind, cone and shadows: point shows kind/range/shadows, spot adds the cone, a sun drops reach, cone, shadows and the day cycle and has its part in the sky, a list that can be picked from; one edit makes a point a spot with a 30° cone (inner 10°) that casts; an unknown kind is refused",
-    kinds({ intensity: 20 }) === "kind range - - shadows daytime bakeMode -" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner shadows daytime bakeMode -" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - - - skyMode"
+    kinds({ intensity: 20 }) === "kind range - - - shadows size daytime bakeMode - -" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner projector shadows size daytime bakeMode - -" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - - - - - skyMode angularDistance"
       && fieldAt(inspectSchema(sunL, "k"), "light.skyMode")?.t === "enum" && !rS.errors.length && sets(rS, "light")[0]?.args.value.skyMode === "light-and-sky"
       && fieldAt(inspectSchema({ ...lamp, light: { kind: "spot", angle: 0.5 } }, "k"), "light.angle")?.value === 0.5 && fieldAt(inspectSchema(lamp, "lamp"), "light.kind")?.value === "point"
       && !rK.errors.length && kv?.kind === "spot" && near(kv.angle, Math.PI / 6, 1e-6) && near(kv.inner, Math.PI / 18, 1e-6) && kv.shadows === true && kv.range === 6
@@ -164,8 +164,8 @@ console.log("\nedits → the fewest door ops:");
     JSON.stringify({ point: kinds({ intensity: 20 }), spot: kinds({ kind: "spot" }), sun: kinds({ kind: "directional" }), errs: [rK.errors, rKx.errors], kv }));
   { const says = (ent: any, live = {}) => (inspectSchema(ent, "k", live).groups.find((g: any) => g.group === "light")?.fields.find((f: any) => f.label === "bake mode") as any), cart = { pos: [0, 0, 0], motion: { type: "spin" } };
     const still = says(lamp), carried = says({ ...lamp, grabbable: {} }), riding = says({ ...lamp, parent: { to: "cart" } }, { world: { cart } }), set = editOps(lamp, "lamp", { "light.bakeMode": "disabled" });
-    check("a lamp's card says it is in a bake and offers to leave it out; one that moves, itself or on what carries it, says it is left out, and offers nothing",
-      still?.t === "enum" && still.value === "dynamic" && [carried, riding].every((f) => f?.t === "info" && /left out/.test(f.value) && /moves/.test(f.value)) && sets(set, "light")[0]?.args.value.bakeMode === "disabled" && editOps(lamp, "lamp", { "light.bakeMode": "static" }).errors.length === 1, JSON.stringify([still, carried, riding, set])); }
+    check("a lamp's card says it is in a bake and offers to leave it out or to bake it whole (static); one that moves, itself or on what carries it, says it is left out, and offers nothing",
+      still?.t === "enum" && still.value === "dynamic" && [carried, riding].every((f) => f?.t === "info" && /left out/.test(f.value) && /moves/.test(f.value)) && sets(set, "light")[0]?.args.value.bakeMode === "disabled" && sets(editOps(lamp, "lamp", { "light.bakeMode": "static" }), "light")[0]?.args.value.bakeMode === "static" && editOps(lamp, "lamp", { "light.bakeMode": "baked" }).errors.length === 1, JSON.stringify([still, carried, riding, set])); }
   // round 2 (cold read S6, S9): a kind brings its own brightness; a field the kind doesn't read is refused; a spot's inner stays inside its cone
   { const iv = (r: any) => sets(r, "light")[0]?.args.value?.intensity;
     const toSun = editOps(lamp, "lamp", { "light.kind": "directional" }), toSunAt = editOps(lamp, "lamp", { "light.kind": "directional", "light.intensity": 4 });
@@ -339,6 +339,12 @@ console.log("\npicture + sound: schema groups, validated before any op:");
   check("…and picture is claimed (no raw-JSON row)", !fieldAt(inspectSchema(hung, "c", { parts }), "comp.picture"));
   const lit = editOps(hung, "c", { "picture.lit": "self" }, { parts });
   check("changing lit keeps src", val(lit, "picture")?.lit === "self" && val(lit, "picture").src === PNG, JSON.stringify(lit));
+  { // a decal's card: its box a side at a time, its image by a picture's rule
+    const laid = { ...crate, decal: { texture: PNG, size: [1, 0.4, 2] } }, dv = (r: any) => val(r, "decal");
+    const deep = editOps(laid, "c", { "decal.size.y": 0.8 }), fresh = editOps(crate, "c", { "decal.texture": PNG }), bad = editOps(laid, "c", { "decal.size.x": 0 }), tint = editOps(laid, "c", { "decal.modulate": "#ff8000", "decal.opacity": 0.5 });
+    check("decal: one side of its box is written alone, a side of 0 is refused, and the image, tint and opacity are written as typed",
+      JSON.stringify(dv(deep)?.size) === "[1,0.8,2]" && dv(fresh)?.texture === PNG && bad.errors.length === 1 && !dv(bad) && dv(tint)?.modulate === 0xff8000 && dv(tint).opacity === 0.5 && dv(tint).texture === PNG, JSON.stringify([deep, fresh, bad, tint]));
+  }
   check("take down → delete picture", dels(editOps(hung, "c", { "picture.down": true }), "picture").length === 1);
 
   const snd = editOps(crate, "c", { "sound.src": MP3 }, { parts, now: 1000 });
@@ -551,7 +557,7 @@ console.log("\ntrusted drafts (the ladder's second rung):");
       if (card === "Path" && fd.k === "duration") delete v.speed;   // a path shows duration only when it has no speed
       if (card === "Zone") v.shape = fd.k === "radius" || fd.k === "height" ? "cylinder" : "box";   // a zone shows radius and height only on a round shape
       if (card === "Light" && (fd.k === "angle" || fd.k === "inner")) v.kind = "spot";   // a light shows its cone only as a spot
-      if (card === "Light" && fd.k === "skyMode") v.kind = "directional";   // …and its part in the sky only as a sun
+      if (card === "Light" && (fd.k === "skyMode" || fd.k === "angularDistance")) v.kind = "directional";   // …and its part in the sky only as a sun
       if (ui.def === false && v[fd.path] === undefined) v[fd.path] = ui.t === "color" ? 0 : (ui.softMin ?? ui.min ?? 0) + 1;   // a def:false field has a row only once it has a value
       const ent = { ...(d.key === "mesh" ? {} : { model: "crate.glb" }), pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, [d.key]: v };
       const g = inspectSchema(ent, "x").groups.find((gr: any) => gr.group !== "pos" && gr.fields.some((x: any) => x.k === fd.k && (x.t === ui.t || (ui.t === "num" && x.t === "range"))));

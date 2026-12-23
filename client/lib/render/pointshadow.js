@@ -33,7 +33,7 @@ export function leanPointShadow(THREE, TSL, light) {
           dp.addAssign(bias);
         }
         const bd3D = shadowPosition.normalize();
-        result.assign(filterFn({ depthTexture, bd3D, dp, shadow }));
+        result.assign(filterFn({ depthTexture, bd3D, dp, shadow, ray: shadowPosition }));   // ray: ours, for a lamp with a size (softshadow.js)
       });
       return result;
     });

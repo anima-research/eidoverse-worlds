@@ -285,13 +285,13 @@ console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on thre
     const crate = placed.find(([id]) => id === 'd:crate')[1]; crate.position.y += 0.1; crate.updateMatrixWorld(true);
     for (let i = 0; i < 21; i++) av.update(1 / 60, performance.now());
     check('D12 the crate under a still body is lifted 10 cm: within 20 updates the patch is on its new top, none on the old', n(0.25) > 0 && n(0.15) === 0, { newTop: n(0.25), oldTop: n(0.15) }); }
-  // D15 the inspector's highlight (select-outline.js) hangs a copy of the thing's mesh under it: not a surface, so selecting what
-  // a body stands on changes nothing (as a receiver the copy doubled the patch: a shadow twice as dark, and the cap reached early)
+  // D15 the inspector's highlight (select-outline.js) is not a surface: selecting what
+  // a body stands on changes nothing (once a copy of the mesh, it doubled the patch: a shadow twice as dark, and the cap reached early)
   { const { syncSelectOutline, clearSelectOutline, selectOutlineDebug } = await import('../../client/lib/edit/select-outline.js');
     const still = () => { for (let i = 0; i < 21; i++) av.update(1 / 60, performance.now()); return av.groundDecal.geometry.attributes.position?.count ?? 0; };
     const room = new THREE.Group(); room.add(placed[0][1], placed.find(([id]) => id === 'd:crate')[1]);   // it marks only what is in a scene
     const before = still(), b0 = groundDecalStats().builds;
-    syncSelectOutline(['d:floor', 'd:crate'], new Map(placed)); const drawn = selectOutlineDebug().hulls, during = still(), builds = groundDecalStats().builds - b0;
+    syncSelectOutline(['d:floor', 'd:crate'], new Map(placed)); const drawn = selectOutlineDebug().drawn.size, during = still(), builds = groundDecalStats().builds - b0;
     clearSelectOutline(); still();
     check('D15 inspecting the thing a body stands on leaves its ground patch as it was: same vertices, no rebuild', drawn === 2 && before > 0 && during === before && builds === 0, { drawn, before, during, builds }); }
   // D10 a table top 0.74 m up, its edge 0.3 m from the body: outside the box (DECAL.up above the ground), nothing on it or under it
@@ -335,6 +335,21 @@ console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on thre
 }
 
 console.log('\nTHE DEFAULT GROUND IS A PLANE -- the decal on a world with no terrain (cold read F5, 12-08)');
+// A PLACED DECAL'S PATCH (render/decalpatch.js; the `decal` component), the same idea for a box at any angle
+{ const { clipInto, patchGeometry } = await import('../../client/lib/render/decalpatch.js');
+  const half = new THREE.Vector3(0.5, 0.4, 0.5), I = new THREE.Matrix4(), cut = (g, m = I) => { const out = []; return { fits: clipInto(out, g, m, half), out }; };
+  const tri = (o) => { let a = 0; for (let i = 0; i < o.length; i += 18) { const [p, q, r] = [0, 6, 12].map((k) => new THREE.Vector3(o[i + k], o[i + k + 1], o[i + k + 2])); a += q.sub(p).cross(r.sub(p)).length() / 2; } return a; };
+  // a drum lying on its side under the box: only its upper face, no wider than the box, its own round normals kept
+  const drum = new THREE.CylinderGeometry(0.6, 0.6, 3, 48).rotateZ(Math.PI / 2).translate(0, -0.6, 0), round = cut(drum), ys = [], off = [];
+  for (let i = 0; i < round.out.length; i += 6) { const [x, y, z, nx, ny, nz] = round.out.slice(i, i + 6); ys.push(ny); off.push(Math.max(Math.abs(x) - 0.5, Math.abs(y) - 0.4, Math.abs(z) - 0.5, Math.abs(Math.hypot(ny, nz) - 1), Math.abs(nz - z / 0.6))); }
+  check('DP1 a decal over a drum lies on its upper side alone, cut to the box, with the drum\'s own normals', round.fits && round.out.length > 0 && Math.min(...ys) > 0 && Math.max(...off) < 0.01, `${round.out.length / 18} triangles; ${Math.max(...off).toFixed(4)} off`);
+  // a floor much bigger than the box, plain and mirrored (a thing with a negative scale): exactly the box's square metre, facing up
+  const floor = new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), flat = cut(floor), mirrored = cut(floor, new THREE.Matrix4().makeScale(-1, 1, 1)), under = cut(new THREE.PlaneGeometry(4, 4).rotateX(Math.PI / 2));
+  check('DP2 a big floor gives the box\'s own square, mirrored too, and a ceiling seen from above gives nothing', Math.abs(tri(flat.out) - 1) < 1e-6 && Math.abs(tri(mirrored.out) - 1) < 1e-6 && under.out.length === 0, `${tri(flat.out)}, ${tri(mirrored.out)}, ${under.out.length}`);
+  // the picture: its right along +X, its top toward -Z (Godot's Decal)
+  const g = patchGeometry(flat.out, half, I), P = g.attributes.position, U = g.attributes.uv; let worst = 0; for (let i = 0; i < P.count; i++) worst = Math.max(worst, Math.abs(U.getX(i) - (P.getX(i) + 0.5)), Math.abs(U.getY(i) - (0.5 - P.getZ(i))));
+  check('DP3 the picture lies with its right along +X and its top toward -Z, edge to edge', worst < 1e-6, worst);
+}
 { const { buildGroundPatch, groundDecalStats } = await import('../../client/lib/avatar/groundecal.js');
   // core.js's default ground: a 96-wedge disc out to 120 m and a ring to 260 m, drawn round the eye by its vertex shader,
   // so on the CPU it stands at the origin; it is marked as the endless plane it draws

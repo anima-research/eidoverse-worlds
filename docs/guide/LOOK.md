@@ -134,6 +134,30 @@ The card says where the bake stands: not baked, baking, baked, or out of date an
 seeing the old bounce light until somebody bakes again, as in Godot and Unity. If you resize the box, the old bake is not shown.
 An agent reads the same line with `inspect`, but only a person's browser can bake.
 
+### Reflections of what is on screen
+
+`ssrEnabled: true` makes polished surfaces (roughness under about 0.5) reflect the people and things on screen: feet on a waxed
+floor, a face in a chrome ball. A `reflection-probe` cannot, since nobody is in its picture. Use both: where the screen has no
+answer (off its edge, behind something) the probe's reflection stays, or the sky's. It is clean on floors and rougher on small round
+chrome. For a real mirror, hang a mirror (below).
+
+### Colour adjustments
+
+`adjustmentEnabled: true` turns on three changes to the finished picture, in Godot's words and maths. Each is 1 for no change.
+
+| setting | what it does |
+|---|---|
+| `adjustmentBrightness` | × its light. To brighten a scene use `tonemapExposure`, which keeps the shape of bright colours |
+| `adjustmentContrast` | above 1, darks darker and brights brighter. Small steps: 1.1 already shows |
+| `adjustmentSaturation` | 0 is black and white, 1.2 a little richer |
+
+An old photograph:
+
+```
+act {verb: "set", args: {id: "@world", component: "environment", merge: true, value: {
+  adjustmentEnabled: true, adjustmentSaturation: 0.25, adjustmentContrast: 1.1}}}
+```
+
 ### Auto exposure
 
 `autoExposureEnabled` makes the brightness follow what each person looks at, as an eye does: walk from daylight into a
@@ -158,10 +182,24 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
   draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
   dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
+- **A picture in the light.** `projector` on a spotlight is a picture it shines through, like leaves or a window frame (Godot's
+  `light_projector`; Unity and Resonite call it a cookie). Upload an image and give its path. White lets the light through, black
+  or transparent stops it, and a colour tints it. It is upright with the light's +Y and stretched to a square round the cone, so
+  draw it square. It works with or without shadows and on every renderer. A viewer keeps 16 different pictures, and lamps that
+  share one count once. On High quality a world with one draws one shadowed point lamp fewer, to make room.
+- **Soft shadows.** `size` on a point or spot light is the lamp's radius in metres, and `angularDistance` on a directional one
+  is how wide the sun looks (the real sun: 0.0093 radians, half a degree). Both are Godot's (`light_size`,
+  `light_angular_distance`). A light with one throws a shadow that is sharp where it touches and softer further away. A bulb is
+  about 0.05, a paper lantern 0.25. Past 0.5 thin things leave a patchy shadow. 0, the default, gives every shadow the same edge.
+  It changes shadows only, so turn `shadows` on. People see the plain edge if their Quality is Low, their Soft shadows setting is
+  off, or their renderer is WebGL 2.
 - **Lights in a bake.** `bakeMode` on a point or spot light says what baking a `gi-volume` does with it, in Godot's words.
   `dynamic` (the default): its bounce light is baked, and its direct light and shadows stay live. `disabled`: the bake leaves
   it out. Choose that for a light that flickers, changes or is switched on and off, since a bake keeps its bounce light
-  as it was. A light that moves is always left out. Godot's `static` is not here yet.
+  as it was. A light that moves is always left out. `static`: all of its light is baked, direct light and shadows
+  too. Where a visitor is shown that bake the lamp is not drawn live at all, so a room can hold hundreds; people and
+  things are lit by the bake's light probes, and get no highlights from a baked lamp. Before it is baked, or for a visitor
+  with Global illumination off, a static lamp is drawn live like any other.
 - **Which light is the sun.** One directional light lights the world: the first by id that is
   `light-and-sky`, or with none the first that is `light-only`. `skyMode` on a directional light
   says what the sky does: `light-only` (the default: the sky keeps its own clock sun), `light-and-sky` (the sky draws its
@@ -171,9 +209,29 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   ambient colour (`environment.ambientLightColor`). Move it, recolour it or delete it like anything else. With it deleted
   and the ambient colour black, the world is dark. A world made before this stores neither and is lit as it was.
 
+## Decals
+
+A decal is a picture laid on whatever solid thing is there: a stain, a poster on a round pillar, an arrow on the ground.
+In the browser use **Create ▸ Decal…** while looking at the spot. An agent uploads an image and creates a thing with
+`decal: {texture, size, description}`. The names are Godot's.
+
+| field | what it does | absent |
+|---|---|---|
+| `texture` | the picture. Its transparent parts leave the surface as it is | needed |
+| `size` | the box it is projected in, in metres: the picture's width, how deep it reaches, and the picture's height | 2, 2, 2 |
+| `modulate`, `opacity` | a tint, and how solid it is | white, 1 |
+
+It is projected along the thing's -Y, so unturned it lies on the ground with the picture's top toward -Z. Put the thing on
+the surface, since the picture fades toward the top and bottom of the box. For a wall whose front faces +Z, turn the thing by
+`q: [0.7071, 0, 0, 0.7071]`.
+
+A decal never lands on people, water, glass or other see-through things. If it hangs under a moving thing it moves with it.
+Something with over 20,000 triangles in the box is too fine to lay a picture on, and a smaller box helps. A decal takes no
+room on the graphics card from other materials, and works on every renderer.
+
 ## What other people see
 
-- Anyone can turn glow, corner shading, bounced light and auto exposure down or off for themselves, never up, and set
+- Anyone can turn glow, corner shading, bounced light, screen reflections and auto exposure down or off for themselves, never up, and set
   their own brightness.
 - Lower quality settings skip some of these. A headset plugged into a PC draws the glow and none of the others: it comes in
   after a few smooth seconds, and goes for that visit if the headset starts dropping frames. A standalone headset draws none.
@@ -195,3 +253,17 @@ act {verb: "create", args: {components: {label: "hall reflections", transform: {
 - One box a room. Where two overlap the higher zone `priority` wins, then the smaller box.
 - It changes reflections only. A plain wall is lit as before.
 - What moves, and people, are not in the picture. It is taken again when the room, its lamps or the hour change.
+
+To see **yourself**, hang a mirror (in the browser: Create ▸ Mirror). It is a plane mesh with `mirror: {}` on it, stood up by
+a quarter turn about x. This one is on a wall, 1.2 m wide and 2 m tall, and looks towards +Z:
+
+```
+act {verb: "create", args: {components: {label: "mirror", transform: {pos: [0, 1.3, -2.9], q: [0.7071, 0, 0, 0.7071]}, mesh: {shape: "plane", size: [1.2, 0.05, 2]}, mirror: {}}}}
+```
+
+- Its upper face, before the turn, is the mirror. The other side is the plane's own material.
+- Everybody sees themselves and each other, in first person and in a headset too. Name labels and builder's lines are not in it.
+- A mirror draws the room a second time, so each viewer draws only the two nearest within 15 m, and only while they look at them.
+  Any other is polished metal, and so is a mirror seen in a mirror. Put a `reflection-probe` in the room and the metal looks right too.
+- Each viewer picks how mirrors look for them (Settings ▸ Video ▸ Mirrors): full, half as sharp, only people, or off. Never
+  hang anything on what a mirror shows.

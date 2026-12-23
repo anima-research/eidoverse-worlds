@@ -52,13 +52,13 @@ function ensureGroups() {
   if (!collGroup) {
     collGroup = new THREE.Group();
     collGroup.name = 'debug:colliders';
-    collGroup.userData.isDebug = true;
+    collGroup.userData.isDebug = collGroup.userData.overlay = true;
     scene.add(collGroup);
   }
   if (!ragGroup) {
     ragGroup = new THREE.Group();
     ragGroup.name = 'debug:ragdoll';
-    ragGroup.userData.isDebug = true;
+    ragGroup.userData.isDebug = ragGroup.userData.overlay = true;
     scene.add(ragGroup);
   }
 }

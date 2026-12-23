@@ -6,8 +6,10 @@
 //     off: one small graph per vertex layout, not every material's graph a second time (the render lab's lit per-material
 //     pre-pass cost 1.48 GB of JS heap on the loft, 11-28). three copies each material's positionNode, alphaMap, alphaTest and
 //     displacement onto the override, so animated and displaced surfaces are drawn where they are.
-//   · Unlit surfaces (MeshBasic: pictures, text, screens) are marked by the length of the normal written (1 lit, 0.5 unlit), by
+//   · Unlit surfaces (MeshBasic: pictures, text, screens) are marked by the length of the normal written (1 or MATT_MARK lit, 0.5 unlit), by
 //     the override's own uniform flipped for their draw: bounce light (SSIL) lands only where a material has ambient light.
+//   · The same length tells the polished ones (POLISHED, by the material's own roughness; a roughness map may hold any), the only ones a
+//     reflected ray is marched for (render/ssr.js): 1 polished, MATT_MARK the other lit ones.
 //   · Drawn by a pipeline of its own into its own one-channel target, never nested inside another pass. That pipeline's
 //     output is what AO makes of the pre-pass (ao.js setOutput), or 1 everywhere while only SSIL needs the pre-pass.
 import { THREE } from '../core.js';
@@ -19,7 +21,11 @@ import { pass, mrt, normalView, screenUV, vec4, float, materialReference, step, 
 // everything round it. A cutout is not an occluder here, and its pixels read the occlusion of what is behind them.
 export const inPrePass = (o, m) => !!o?.isMesh && !o.isLine2 && !o.isLineSegments2 && !o.isSprite && m?.depthWrite !== false
   && m?.colorWrite !== false && !(m?.alphaTest > 0) && o.userData?.noPrePass !== true;
-export const UNLIT_MARK = 0.5;
+export const UNLIT_MARK = 0.5, MATT_MARK = 0.85;
+export const POLISHED = 0.6;
+const litMark = (m) => (m?.roughnessMap || m?.roughnessNode || (m?.roughness ?? 1) < POLISHED ? 1 : MATT_MARK);
+/** Whether the pre-pass drew a polished lit surface, from its normal as read. */
+export const isPolished = (n) => length(n.xyz).greaterThan((1 + MATT_MARK) / 2);
 /** 1 where the pre-pass drew a surface that takes ambient light, else 0 (unlit, or nothing drawn): from the normal's length. */
 export const receivesAmbient = (normal) => step(0.75, length(normal.sample(screenUV).xyz));
 export const unlit = (m) => m?.isMeshBasicMaterial === true;   // NodeMaterial copies the classic flag, so MeshBasicNodeMaterial has it too
@@ -32,10 +38,9 @@ const prePassObjects = (renderer, prev, own) => function (object, scene, camera,
   const draw = () => (prev ? prev.call(renderer, object, scene, camera, geometry, material, ...rest) : renderer.renderObject(object, scene, camera, geometry, material, ...rest));
   if (scene !== own.scene || camera !== own.camera) return draw();
   if (!inPrePass(object, material)) return;
-  if (!unlit(material)) return draw();
   // the one override's mark, flipped for this draw (a material uniform, read per draw). A second override material swapped
   // in here was never drawn: three keeps one override for the pass (the unlit wall went missing from the pre-pass)
-  own.over.receivesAmbient = UNLIT_MARK;
+  own.over.receivesAmbient = unlit(material) ? UNLIT_MARK : litMark(material);
   try { return draw(); } finally { own.over.receivesAmbient = 1; }
 };
 
@@ -52,8 +57,8 @@ export function makePrePass(renderer, scene, camera) {
   const mk = (name, receives) => { const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); m.name = name; m.receivesAmbient = receives; return m; };
   const own = { scene, camera, over: mk('screen-space pre-pass', 1) };
   pre.overrideMaterial = own.over;
-  // the view-space normal, its LENGTH the mark: 1 where the surface takes ambient light, UNLIT_MARK where it is unlit, 0 where
-  // nothing was drawn. Not in alpha: an alpha of 0 lost the whole write (the unlit wall went missing). GTAO and the denoise
+  // the view-space normal, its LENGTH the mark: 1 (polished) or MATT_MARK where the surface takes ambient light, UNLIT_MARK where it is unlit, 0 where
+  // nothing was drawn. Not in alpha: the write is multiplied by it (at 0 the unlit wall went missing; at 0.5 every normal was half as long, and matt walls lost their bounce light, 12-23). GTAO and the denoise
   // normalise what they read, so the length is theirs to ignore
   pre.setMRT(mrt({ output: vec4(normalView.mul(materialReference('receivesAmbient', 'float')), 1) }));
   const up = pre.updateBefore.bind(pre);

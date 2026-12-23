@@ -4,6 +4,7 @@
 // WebGPU device dies at once); the WebGPU picture is a person's to look at. What the order of overlapping boxes is, and what the
 // door takes, are test/shared/shape-render-test.ts's.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/room-reflections-probe.mjs
+// Rows MR: a mirror (render/mirrors.js) drawn by the real frame: my own body, hidden from my eyes in first person, and nothing drawn for me alone.
 // Mutations, each seen red (12-22): the box never found (RP1); the sky's slab read a row's height off (RP2); the room's blurred
 // picture given to matte surfaces too (RP3: so it was, till the row on a surface with no sheen); the rooms in a texture of their own beside the sky's (RP4); a material's colour
 // left out of static-room.js signatureOf (RP5); the twin scene's programs made without the cluster grid, so the lamp went out as
@@ -57,6 +58,23 @@ try {
   await wait('the sky is gone', async () => !(await import('/lib/state.js')).state.st.sky && EW.reflections().shown[0] === 1); await matte('with');
   await ev(async () => { const { state } = await import('/lib/state.js'); for (const [id, e] of Object.entries(state.st.entities)) if (e['reflection-probe']) await __t.sendRequest('delete', { id }); });
   await wait('the probe is gone', () => !EW.reflections().installed); await matte('without');
+  // a mirror: me in first person before it, a magenta mark on my (hidden) body, a cyan builder's mark beside it, and a second mirror facing the first behind me
+  const mir = await ev(async () => { const { settings } = await import('/lib/settings.js'), C = await import('/lib/player/controller.js'), R = await import('/lib/render/render.js'), { THREE, renderer, scene } = await import('/lib/core.js'), { settleMirrors } = await import('/lib/render/mirrors.js'), S = Math.SQRT1_2;
+    settings.set('render.mirrors', 'full'); const glass = { mesh: { shape: 'plane', size: [1.6, 0.05, 1.6] }, mirror: {} };
+    const at = C.myState.pos.clone();   // where I stand: a far jump is taken back by the server
+    for (const [z, q] of [[1.6, [-S, 0, 0, S]], [-1.6, [S, 0, 0, S]]]) { const a = await __t.sendRequest('create', { id: '$m', components: { label: 'mirror', transform: { pos: [at.x, at.y + 1.5, at.z + z], q, scale: [1, 1, 1] }, ...glass } }); if (!a.ok) throw new Error(JSON.stringify(a.refused)); }
+    const me = EW.me(), mark = (color, x, parent) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshBasicNodeMaterial({ color, toneMapped: false, fog: false })); m.position.set(x, 1.5, 0); m.frustumCulled = false; parent.add(m); return m; };
+    me.root.visible = true;   // shot() above hid it
+    mark(0xff00ff, 0.3, me.vrm.scene); const aid = mark(0x00ffff, 0, scene); aid.userData.isGizmo = true;
+    const cv = renderer.domElement, c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height; const g = c2.getContext('2d', { willReadFrequently: true });
+    const look = async () => { let r; for (let i = 0; i < 40; i++) { await new Promise((q) => requestAnimationFrame(q)); C.myState.pos.copy(at); C.setCamYaw(Math.PI); C.setCamPitch(0.32); aid.position.set(at.x - 0.4, at.y + 1.5, at.z - 0.8); const c = document.querySelector('canvas'); if (!C.firstPerson) c.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, cancelable: true }));
+      const p0 = EW.mirrors().passes; settleMirrors(); R.renderWorld(); g.drawImage(cv, 0, 0); const d = g.getImageData(0, 0, c2.width, c2.height).data; let mag = 0, cyan = 0; for (let k = 0; k < d.length; k += 4) { const [R, G, B] = [d[k], d[k + 1], d[k + 2]]; if (Math.min(R, B) > 100 && Math.min(R, B) - G > 60) mag++; if (Math.min(G, B) > 100 && Math.min(G, B) - R > 60) cyan++; }
+      r = { mag, cyan, passes: EW.mirrors().passes - p0, live: EW.mirrors().live.length, n: EW.mirrors().mirrors.length, fp: C.firstPerson, hidden: !me.vrm.scene.visible, failed: EW.mirrors().failed }; if (i > 12 && mag > 20) break; } return r; };
+    const on = await look(); settings.set('render.mirrors', 'people'); const people = await look(); settings.set('render.mirrors', 'off'); const off = await look(); return { on, people, off }; });
+  console.log('  ·', JSON.stringify(mir));
+  check('MR1 in first person my own body, hidden from my eyes, is in the mirror, with only people in it too; with mirrors off it is not', mir.on.fp && mir.on.hidden && mir.on.mag > 20 && mir.people.mag > 20 && mir.off.mag === 0 && !mir.on.failed, JSON.stringify(mir));
+  check('MR2 a builder\'s mark, drawn for me alone, is not in it', mir.on.mag > 20 && mir.on.cyan === 0 && mir.off.fp, JSON.stringify(mir.on));
+  check('MR3 two mirrors facing each other: the world is drawn once more, for the one in view', mir.on.n === 2 && mir.on.live === 1 && mir.on.passes === 1 && mir.off.passes === 0, JSON.stringify(mir));
   const r = await ev(() => ({ matte: [[0.5, 0.4], [0.45, 0.5], [0.55, 0.5], [0.5, 0.6]].map(([x, y]) => [__t.at('with', 'matte', x, y), __t.at('without', 'matte', x, y)]), off: EW.reflections().off, sky: __t.at('none', 'ball', 0.5, 0.4), room: __t.at('room', 'ball', 0.5, 0.4), outLit: __t.at('none', 'out', 0.5, 0.35), noise: __t.moved('none', 'again', 'out'), out: __t.moved('again', 'room', 'out'), wall: __t.moved('none', 'room', 'wall'), units: [__t.pics.none.units, __t.pics.room.units], left: [__t.at('room', 'ball', 0.4, 0.5), __t.at('green', 'ball', 0.4, 0.5)] }));
   console.log('  ·', JSON.stringify(r));
   check('RP1 inside the box a chrome ball reflects the red room, where it had the sky', !r.off && r.sky[2] > r.sky[0] && r.room[0] > 40 && r.room[0] > 2 * r.room[2], JSON.stringify([r.off, r.sky, r.room]));
