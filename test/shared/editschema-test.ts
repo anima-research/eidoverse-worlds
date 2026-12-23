@@ -162,10 +162,10 @@ console.log("\nedits → the fewest door ops:");
       && !rK.errors.length && kv?.kind === "spot" && near(kv.angle, Math.PI / 6, 1e-6) && near(kv.inner, Math.PI / 18, 1e-6) && kv.shadows === true && kv.range === 6
       && rKx.errors.length === 1 && !rKx.ops.length,
     JSON.stringify({ point: kinds({ intensity: 20 }), spot: kinds({ kind: "spot" }), sun: kinds({ kind: "directional" }), errs: [rK.errors, rKx.errors], kv }));
-  { const says = (ent: any, live = {}) => (inspectSchema(ent, "k", live).groups.find((g: any) => g.group === "light")?.fields.find((f: any) => f.label === "bake mode") as any), cart = { pos: [0, 0, 0], motion: { type: "spin" } };
+  { const says = (ent: any, live = {}) => (inspectSchema(ent, "k", live).groups.find((g: any) => g.group === "light")?.fields.find((f: any) => f.label === "mode") as any), cart = { pos: [0, 0, 0], motion: { type: "spin" } };
     const still = says(lamp), carried = says({ ...lamp, grabbable: {} }), riding = says({ ...lamp, parent: { to: "cart" } }, { world: { cart } }), set = editOps(lamp, "lamp", { "light.bakeMode": "disabled" });
-    check("a lamp's card says it is in a bake and offers to leave it out or to bake it whole (static); one that moves, itself or on what carries it, says it is left out, and offers nothing",
-      still?.t === "enum" && still.value === "dynamic" && [carried, riding].every((f) => f?.t === "info" && /left out/.test(f.value) && /moves/.test(f.value)) && sets(set, "light")[0]?.args.value.bakeMode === "disabled" && sets(editOps(lamp, "lamp", { "light.bakeMode": "static" }), "light")[0]?.args.value.bakeMode === "static" && editOps(lamp, "lamp", { "light.bakeMode": "baked" }).errors.length === 1, JSON.stringify([still, carried, riding, set])); }
+    check("a lamp's card offers Realtime, Mixed and Baked; one that moves, itself or on what carries it, says it is Realtime, and offers nothing",
+      still?.t === "enum" && still.value === "dynamic" && [carried, riding].every((f) => f?.t === "info" && /Realtime/.test(f.value) && /moves/.test(f.value)) && sets(set, "light")[0]?.args.value.bakeMode === "disabled" && sets(editOps(lamp, "lamp", { "light.bakeMode": "static" }), "light")[0]?.args.value.bakeMode === "static" && editOps(lamp, "lamp", { "light.bakeMode": "baked" }).errors.length === 1, JSON.stringify([still, carried, riding, set])); }
   // round 2 (cold read S6, S9): a kind brings its own brightness; a field the kind doesn't read is refused; a spot's inner stays inside its cone
   { const iv = (r: any) => sets(r, "light")[0]?.args.value?.intensity;
     const toSun = editOps(lamp, "lamp", { "light.kind": "directional" }), toSunAt = editOps(lamp, "lamp", { "light.kind": "directional", "light.intensity": 4 });
