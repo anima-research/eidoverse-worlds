@@ -111,9 +111,13 @@ Standing in the layer you see what is near you clearly and lose what is far. Fro
 | `ssilRadius`, `ssilIntensity`, `ssilNormalRejection` | how far it reaches in metres, how strong it is, and how much surfaces facing away are left out | 5, 1, 1 |
 
 For a room whose lamps should light it by bouncing off its walls, also from off screen, put a `gi-volume` on a thing with
-a box `zone` round the room. Each viewer turns that on for themselves (Global illumination, off by default). When the room is
-done, press **Bake and store** on the volume's card in the browser: everyone then downloads the light instead of baking it.
-Change a lamp or move a wall and the stored light is no longer used, until you press it again.
+a box `zone` round the room. Then press **Bake GI volume** on its card in the browser. The bake takes from a few seconds to a
+minute, and is stored for everyone. Nothing bakes by itself. Each viewer turns baked light on for themselves (Global
+illumination in the Video settings, off by default).
+
+The card says where the bake stands: not baked, baking, baked, or out of date and why. When you change the room, people go on
+seeing the old bounce light until somebody bakes again, as in Godot and Unity. If you resize the box, the old bake is not shown.
+An agent reads the same line with `inspect`, but only a person's browser can bake.
 
 ### Auto exposure
 
@@ -139,6 +143,10 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
   draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
   dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
+- **Lights in a bake.** `bakeMode` on a point or spot light says what baking a `gi-volume` does with it, in Godot's words.
+  `dynamic` (the default): its bounce light is baked, and its direct light and shadows stay live. `disabled`: the bake leaves
+  it out. Choose that for a light that flickers, changes or is switched on and off, since a bake keeps its bounce light
+  as it was. A light that moves is always left out. Godot's `static` is not here yet.
 - **Which light is the sun.** One directional light lights the world: the first by id that is
   `light-and-sky`, or with none the first that is `light-only`. `skyMode` on a directional light
   says what the sky does: `light-only` (the default: the sky keeps its own clock sun), `light-and-sky` (the sky draws its

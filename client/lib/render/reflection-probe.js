@@ -4,7 +4,7 @@
 // Each viewer's own page photographs the room, once, from the middle of its box: what stands still there (static-room.js), lit
 // as it stands, with the sky in its windows. Six small pictures, one a frame, then three's blur chain (PMREM). It is taken
 // again when the room, its lamps or the hour have changed. Godot's UPDATE_ONCE is this without the last part, which there is
-// the maker's to ask for. Not while a headset session presents: what is owed waits for its end, as gi.js's bake does.
+// the maker's to ask for. Not while a headset session presents: what is owed waits for its end.
 //
 // One texture, in the sky's place. A lit material on WebGL 2 may read 16 and a lamp-lit one already does, so the rooms' pictures
 // and the sky's reflection share one atlas, bound where the sky's own map was: no unit more. A world with no probe has none of
@@ -26,8 +26,7 @@ import { warm, P_AMBIENT } from './warmqueue.js';
 import { warmTwin } from './twin-warm.js';
 import { discardNow } from './discard.js';
 import { glowScale } from './lightrig.js';
-import { staticSet, signatureOf, moves } from './static-room.js';
-import { giTouches } from './gi.js';
+import { staticSet, signatureOf, moves, touchesRoom } from './static-room.js';
 import { foldOfView, reflectionProbesOf } from '../../../shared/zone.js';
 
 /** What one world may ask of a visitor: the probes nearest the view, each one's largest meshes and strongest lamps. */
@@ -171,7 +170,7 @@ onWorldChange((ev) => {
   if (ev?.type === 'reset') { plans = []; uninstall(); everDrawn = false; }
   if (ev?.type === 'change' && (ev.what === 'pose' || ev.what === 'born') && moves(ev.id)) return;
   const { what, comp: name } = ev ?? {};   // the event names a component (state.js), not a bag
-  if (name === 'reflection-probe' || (giTouches(ev) && (plans.length || ev.type !== 'change' || what === 'born' || what === 'gone' || what === 'parent' || SHAPES.has(name)))) touch();
+  if (name === 'reflection-probe' || (touchesRoom(ev) && (plans.length || ev.type !== 'change' || what === 'born' || what === 'gone' || what === 'parent' || SHAPES.has(name)))) touch();
 });
 bus.on?.('lanes-idle', () => { if (plans.length) touch(); });
 const anyProbe = (st) => { const es = st?.entities; if (es) for (const id in es) if (es[id]?.['reflection-probe'] !== undefined) return true; return false; };

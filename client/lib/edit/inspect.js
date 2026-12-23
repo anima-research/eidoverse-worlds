@@ -18,7 +18,6 @@ import { lightOf } from '../../../shared/components.js';
 import { WORLD_ID, worldSchema, worldEditOps } from '../../../shared/worldentity.js';
 import * as Edits from './writes.js';
 import { effectLookup } from '../realize/emitters.js';
-import { giStatus } from '../render/gioutline.js';
 import { readableEffect } from '../../../shared/particle_effects.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
 const R2D = 180 / Math.PI;
@@ -57,7 +56,7 @@ function eulerHint(id, rec) {
 export function liveFor(id) {
   const obj = entities.get(id); const rec = foldRecord(id);
   const drawn = obj && !obj.userData?.empty;
-  return { casting: lightOf(rec) ? hooks.casting?.(id) : undefined, gi: (vid) => giStatus.get(vid) ?? null, parts: drawn ? namedParts(obj) : undefined, materials: drawn ? materialsOf(obj) : undefined,
+  return { casting: lightOf(rec) ? hooks.casting?.(id) : undefined, parts: drawn ? namedParts(obj) : undefined, materials: drawn ? materialsOf(obj) : undefined,
     euler: eulerHint(id, foldRecord(id)),
     rotOrder: rotOrderFor(id),
     world: state.st.entities ?? {},

@@ -3,7 +3,7 @@
 import { THREE } from '../core.js';
 import { state } from '../state.js';
 import { worldLights } from './lightrig.js';
-import { movesWhole, movingParts } from '../../../shared/gibake.js';
+import { moves as movesIn, movingParts, LOOK_DRAFT } from '../../../shared/gibake.js';
 
 let objects = () => new Map();
 /** The world's live objects by id (main.js). */
@@ -17,14 +17,21 @@ export const roomObjects = () => objects();
 function partNode(root, name) { let hit = null; root.traverse((c) => { if (!hit && c !== root && c.name === name) hit = c; }); return hit; }
 /** Visit `o` and what hangs under it, visible only (Object3D.traverseVisible), never entering a node `cut` says to leave. */
 function walk(o, cut, visit) { if (!o.visible) return; visit(o); for (const c of o.children) if (!cut(c)) walk(c, cut, visit); }
-export function moves(id) { const es = state.st.entities ?? {}; for (let k = id, n = 0; k && n < 33; k = es[k]?.parent?.to, n++) if (movesWhole(es[k])) return true; return false; }
+export const moves = (id) => movesIn(state.st.entities, id);
+const READS = new Set(['zone', 'light', 'model', 'mesh', 'material', 'disabled', 'hidden']);
+/** May a world change alter how a still room looks? */
+export function touchesRoom(ev) {
+  if (ev?.type === 'hydrated' || ev?.type === 'reset') return true;
+  const { type, what, comp: name } = ev ?? {};   // the event names a component (state.js), not a bag
+  return type === 'change' && (what !== 'comp' || READS.has(name) || LOOK_DRAFT.test(name));   // else born, gone, pose, parent
+}
 
 const _sz = new THREE.Vector3();
 const matsOf = (x) => (Array.isArray(x.material) ? x.material : [x.material]);
 /** The still, opaque, unskinned meshes near the `boxes` (never an editor gizmo: a light's bulb) and the still placed lights that
  *  reach one (the rig's requests, not its slots: the pool lights ~8 of a room's lamps at a time), each list cut to `bounds`: the
- *  largest meshes (a room's walls and floor carry its bounce), the strongest lights there. */
-export function staticSet(boxes, bounds) {
+ *  largest meshes (a room's walls and floor carry its bounce), the strongest lights there. `takes(L)`: may this light be in it? */
+export function staticSet(boxes, bounds, takes = () => true) {
   const wide = boxes.map((bx) => bx.clone().expandByScalar(1)), b = new THREE.Box3(), found = [];
   // A thing's object holds its children's objects (models.js execMount), so each thing is walked from its own root and the walk
   // never enters another thing's (each its own), a mover's, or a moving part; a thing hanging under a mover or a moving part is out.
@@ -42,7 +49,7 @@ export function staticSet(boxes, bounds) {
     });
   }
   const meshes = top(found, bounds.meshes, (f) => f.size).map((f) => f.x);
-  const near = worldLights().filter((L) => !(L.obj && (out.has(L.obj) || under(L.obj))) && wide.some((bx) => bx.distanceToPoint(L.pos) <= L.range));
+  const near = worldLights().filter((L) => takes(L) && !(L.obj && (out.has(L.obj) || under(L.obj))) && wide.some((bx) => bx.distanceToPoint(L.pos) <= L.range));
   const lights = top(near, bounds.lights, (L) => (Number.isFinite(L.intensity) ? L.intensity : 0) / (1 + Math.min(...boxes.map((bx) => bx.distanceToPoint(L.pos))) ** 2));
   return { meshes, lights, cut: { meshes: found.length - meshes.length, lights: near.length - lights.length } };
 }

@@ -32,7 +32,7 @@ const v1 = (...rest: any[]) => [{ seq: 0, ts: 1, actor: 'world', verb: 'genesis'
 // ===================================================================== light: +decay, −shadows, day → daytime, on thing
 await tryRow('LI', async () => {
   const L = COMPONENTS.light;
-  check('LI1 light: on thing; fields kind, color, intensity, range, angle, inner, decay, important, daytime, shadows, skyMode (no day)', L.on === 'thing' && keys(L.fields) === keys({ kind: 1, color: 1, intensity: 1, range: 1, angle: 1, inner: 1, decay: 1, important: 1, daytime: 1, shadows: 1, skyMode: 1 }), [L.on, Object.keys(L.fields)]);
+  check('LI1 light: on thing; fields kind, color, intensity, range, angle, inner, decay, important, daytime, shadows, bakeMode, skyMode (no day)', L.on === 'thing' && keys(L.fields) === keys({ kind: 1, color: 1, intensity: 1, range: 1, angle: 1, inner: 1, decay: 1, important: 1, daytime: 1, shadows: 1, bakeMode: 1, skyMode: 1 }), [L.on, Object.keys(L.fields)]);
   check('LI1 …shadows is a bool with no default (absent = no shadows: a new light stores none), its meaning written, and no longer dropped', L.fields.shadows === 'bool' && !('shadows' in (L.defaults ?? {})) && !!L.absentMeans?.shadows && !!L.docs?.shadows && /shadows/.test(L.help ?? '') && !('shadows' in (L.dropped ?? {})), [L.defaults, L.absentMeans?.shadows, L.docs?.shadows, L.dropped]);
   check('LI1 …decay default 2 (inverse square: glTF, Godot), 0..4; daytime dim | full, default dim; what an older value without them meant is written', materialize('light', {}).value.decay === 2 && L.ranges?.decay?.min === 0 && L.ranges?.decay?.max === 4 && JSON.stringify(L.enums?.daytime) === '["dim","full"]' && materialize('light', {}).value.daytime === 'dim' && /1\.7/.test(L.absentMeans?.decay ?? '') && !!L.absentMeans?.daytime, [L.defaults, L.enums, L.absentMeans]);
   const W = scratchWorld('w2r-light').seed({ lamp: { pos: [0, 2, 0] }, porch: { pos: [3, 2, 0] } });
@@ -47,6 +47,9 @@ await tryRow('LI', async () => {
   check('LI4 shadows is stored as written (the rig reads it: the world says which lights cast)', r.ok && C('lamp').light.shadows === true, [r.refused, C('lamp')?.light]);
   r = W.call('set', { id: 'lamp', component: 'light', value: { shadows: 'yes' } });
   check('LI4 …and a non-bool is refused', !r.ok && /shadows/.test(r.refused?.reason ?? ''), [code(r), r.refused]);
+  r = W.call('set', { id: 'lamp', component: 'light', value: { bakeMode: 'disabled' } }); const mode = C('lamp').light.bakeMode, sun = W.call('set', { id: 'porch', component: 'light', value: { kind: 'directional', bakeMode: 'disabled' } });
+  const stat = W.call('set', { id: 'lamp', component: 'light', value: { bakeMode: 'static' } });
+  check('LI14 bakeMode is stored as written, on a lamp; static, which nothing draws yet, is refused with the two there are; a sun, in no bake, keeps none', r.ok && mode === 'disabled' && !stat.ok && /dynamic/.test(JSON.stringify(stat.refused)) && /disabled/.test(JSON.stringify(stat.refused)) && C('lamp').light.bakeMode === 'disabled' && sun.ok && !('bakeMode' in C('porch').light), [r.refused, mode, stat.refused, sun.refused, C('porch').light]);
   r = W.call('set', { id: '@world', component: 'light', value: {} });
   check('LI5 a light on @world is refused (on: thing)', code(r) === 'thing-only', r.refused);
   check('LI6 the old spelling day: false is read no more (S6): dim, as an absent daytime (components-corpus owns lightOf\'s defaults)', lightOf({ light: { day: false } })?.daytime === 'dim', lightOf({ light: { day: false } }));

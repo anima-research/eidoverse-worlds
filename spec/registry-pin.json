@@ -229,6 +229,7 @@
    "important": "bool",
    "daytime": "string",
    "shadows": "bool",
+   "bakeMode": "string",
    "skyMode": "string"
   },
   "defaults": {
@@ -281,6 +282,10 @@
     "dim",
     "full"
    ],
+   "bakeMode": [
+    "dynamic",
+    "disabled"
+   ],
    "skyMode": [
     "light-and-sky",
     "light-only",
@@ -315,6 +320,7 @@
    "decay": "1.7: the falloff exponent the light rig used before it was written (three.js decay); an older light is written 1.7 when its world is translated",
    "intensity": "the default; on a light with no decay (stored before 10-16) 16, the old rig's, written by the same repair",
    "daytime": "dim: it follows the day cycle (an older value's day: false meant full)",
+   "bakeMode": "dynamic: a bake takes its bounce light (what every light did before this field)",
    "skyMode": "light-only: it lights the world and the sky keeps its own clock sun (what every directional light did before this field)",
    "shadows": "no shadows: it lights through things (a directional light is the world's sun, which always casts: this field is not read on one)"
   },
@@ -329,7 +335,8 @@
    "skyMode": "a directional light's part in the sky (Godot's DirectionalLight3D.sky_mode): light-only (it lights; the sky keeps its clock sun) | light-and-sky (it lights, and the sky draws its sun where this light is) | sky-only (the sky's sun is here; it lights nothing). One light is the lit sun: the first by id that is light-and-sky, or with none the first that is light-only. The sky's sun is at the first by id that is light-and-sky or sky-only; a light switched off is passed over, and with none the sky follows its clock",
    "important": "first claim on a light slot (more important lights than slots: the nearest cast)",
    "daytime": "dim (it dims by day, follows the day cycle) | full (it burns at noon too)",
-   "shadows": "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many lights (point or spot) cast at once, those whose light reaches the view first"
+   "shadows": "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many lights (point or spot) cast at once, those whose light reaches the view first",
+   "bakeMode": "what a gi-volume's bake does with a point or spot light (Godot's Light3D.light_bake_mode): dynamic (its bounce light is baked; its direct light and shadows stay live) | disabled (the bake leaves it out: for a light that flickers or changes). A light that moves is left out either way. Godot's third mode, static, bakes the direct light too. It is not here yet: our bake holds bounce light only, so people and things would go dark"
   },
   "units": {
    "range": "m",
@@ -3184,13 +3191,13 @@
    "energy": "1: the bounce as baked",
    "spacing": "1.5 m between probes",
    "bounces": "1: light off one surface, then another",
-   "bake": "none stored: each viewer's page that wants one bakes its own"
+   "bake": "none stored: the room is lit as if it had no volume"
   },
   "docs": {
    "energy": "× the baked bounce light, 0..16 (Godot's word: VoxelGIData.energy and LightmapGI's energy scale their bake)",
-   "spacing": "metres between light probes, 0.25..8 (Unity probe spacing): the owner's detail; each viewer's GI setting may widen it",
+   "spacing": "metres between light probes, 0.25..8 (Unity probe spacing): past 1,000 probes they stand wider apart",
    "bounces": "how many times light bounces after the first hit, 0..2 (0: lamp light off the first surface only)",
-   "bake": "a stored bake, sha256:<64 hex> of its file (shared/gibake.js): made in a browser by whoever may edit the volume, with Bake and store on its card. Used while the room is as it was: a thing or lamp in it changed, moved, added or gone, or the box, spacing or bounces changed, and viewers go back to baking their own until it is baked again"
+   "bake": "a stored bake, sha256:<64 hex> of its file (shared/gibake.js): made in a browser by whoever may edit the volume, with the Bake GI volume button on its card. When something in the room changes it is out of date, and is shown until somebody bakes again. If the box is resized it is not shown"
   },
   "units": {
    "spacing": "m",

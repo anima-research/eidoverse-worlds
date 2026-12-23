@@ -1,5 +1,5 @@
 // gibake — a gi-volume's stored bake: the file (its reader and writer) and what makes it out of date. Pure: the server checks an
-// upload with it, a page writes, reads and judges one with it. The why is docs/design/STORED-GI-BAKE.md.
+// upload with it, a page writes, reads and judges one with it, an agent's inspect judges one. The why is docs/design/STORED-GI-BAKE.md.
 //
 // Little-endian: 'EIGI'; u16 version; u16 how many things are listed; u16 × 3 probes along x, y, z; u16 0; 8 bytes, the volume's
 // settings hashed; 8 bytes each listed thing; then each probe (x fastest, then y, then z), nine L2 spherical harmonic
@@ -23,6 +23,11 @@ export function encodeBake({ counts, settings, listed, sh }) {
   sh.forEach((x, i) => v.setUint16(HEAD + 8 * listed.length + 2 * i, x, true));
   return out;
 }
+/** The file at `address` ("sha256:<hex>") from its bytes: {bake} | {error}. */
+export function readBake(bytes, address) {
+  if (`sha256:${sha256Bytes(bytes)}` !== address) return { error: "its file is not the one it names" };
+  const bake = decodeBake(bytes); return bake.error ? { error: bake.error } : { bake };
+}
 /** The bytes read back as encodeBake took them, or {error}. Everything is checked: a file is a stranger's until then. */
 export function decodeBake(bytes) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -42,8 +47,28 @@ const isMotion = (k) => k === "motion" || k.startsWith("motion:");
  *  that names a node move only that. Godot's gi_mode has the maker say Static or Dynamic; here the components already do. */
 export const movesWhole = (c) => !!c && ((c.grabbable !== undefined && c.grabbable?.enabled !== false) || (c.openable !== undefined && typeof c.openable?.part !== "string")
   || c.physics?.kind === "dynamic" || c.physics?.kind === "kinematic" || Object.keys(c).some((k) => isMotion(k) && typeof c[k]?.node !== "string"));
+/** Does thing `id` move, by itself or with what it hangs under? `things`: the view's (or fold components) by id. */
+export function moves(things, id) { for (let k = id, n = 0; k && n < 33; k = things?.[k]?.parent?.to, n++) if (movesWhole(things?.[k])) return true; return false; }
 /** The names of a thing's nodes that move while it stands still. */
 export const movingParts = (c) => [...(typeof c?.openable?.part === "string" ? [c.openable.part] : []), ...Object.keys(c ?? {}).filter((k) => isMotion(k) && typeof c[k]?.node === "string").map((k) => c[k].node)];
+
+// ---- the volumes ----
+const fin = Number.isFinite, vec = (x, n) => Array.isArray(x) && x.length === n && x.every(fin);
+const clamp = (x, lo, hi, d) => (fin(x) ? Math.min(hi, Math.max(lo, x)) : d);   // the registry's ranges (componentspec gi-volume)
+/** The volumes in a fold (zone.js foldOfView): [{id, center, q, size, energy, spacing, bounces, blend, bake}]. `size` is the
+ *  zone's box as it stands, along its own axes, `q` its turn. */
+export function giVolumesOf(st) {
+  const out = [];
+  for (const id of Object.keys(st?.entities ?? {}).sort()) {
+    const c = st.entities[id].c, g = c["gi-volume"];
+    if (id === "@world" || !g || typeof g !== "object" || c.zone?.shape !== "box" || c.zone.global === true || !vec(c.zone.size, 3) || offChain(st, id)) continue;
+    const pose = worldPose(st, id); if (!pose) continue;
+    const scale = vec(pose.scale, 3) ? pose.scale.map(Math.abs) : [1, 1, 1];
+    out.push({ id, center: [...pose.pos], q: vec(pose.q, 4) ? pose.q : [0, 0, 0, 1], size: c.zone.size.map((x, i) => Math.abs(x) * scale[i]), bake: typeof g.bake === "string" ? g.bake : null,
+      energy: clamp(g.energy, 0, 16, 1), spacing: clamp(g.spacing, 0.25, 8, 1.5), bounces: Math.round(clamp(g.bounces, 0, 2, 1)), blend: clamp(c.zone.blend, 0, 1e3, 0) });
+  }
+  return out;
+}
 
 // ---- what a bake saw, and whether it is still so ----
 /** The drafts that change how a surface looks, `shader` under its name now and the one it is promoted to. */
@@ -53,33 +78,43 @@ const LIGHT = ["kind", "color", "intensity", "range", "decay", "angle", "inner"]
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 const MARGIN = 1;   // m round the box, as the bake's own reach for meshes (static-room.js)
 
-/** The volume's settings a bake is made with, hashed: a change to any asks for a new one. `size`: its box in metres, as it stands. Not energy: that is × the finished bake. */
+/** The volume's settings a bake is made with, hashed: a change to any asks for a new one. Not energy: that is × the finished bake. */
 export const settingsOf = ({ size, spacing, bounces }) => hash8(JSON.stringify([size.map(r3), spacing, bounces]));
-/** Every still thing that could be in a volume's bake, as the world's data has it: [{id, hash, sure}]. `at`: the volume's {pos, q}, `size`
- *  its box. `hash`: where the thing stands in the volume's frame and what it is, never its id (a copy of a room is the same
- *  room). `sure`: from the data alone it is in the bake: it stands in the box or near it, or its light reaches it. */
-export function roomThings(st, at, size) {
-  const out = [], es = st?.entities ?? {}, back = qConj(at.q), still = new Map();
+/** The box alone, hashed: on every bake's list, so one whose spacing or bounces changed is known to fit its box still. */
+const boxHash = ({ size }) => hash8(JSON.stringify(["box", size.map(r3)]));
+/** Every still thing that could be in a volume's bake, as the world's data has it: [{id, hash, sure}].
+ *  `vol`: one of giVolumesOf's. `hash`: where the thing stands in the volume's frame and what it is, never
+ *  its id (a copy of a room is the same room). `sure`: from the data alone it is in the bake: it stands in the box or near it,
+ *  or its light reaches it. A lamp whose bakeMode is disabled is no lamp here. */
+export function roomThings(st, { center, q: turn, size }) {
+  const out = [], es = st?.entities ?? {}, back = qConj(turn), still = new Map();
   const stands = (id) => { if (!still.has(id)) { still.set(id, true); const c = es[id]?.c, up = c?.parent?.to; still.set(id, !movesWhole(c) && c?.hidden !== true && (!up || !es[up] || stands(up))); } return still.get(id); };
   for (const id of Object.keys(es)) {
     const c = es[id].c; if (id === "@world") continue;
-    const looks = Object.keys(c).filter((k) => LOOKS.has(k) || LOOK_DRAFT.test(k)).sort(), lamp = c.light && c.light.kind !== "directional" ? c.light : null;
+    const looks = Object.keys(c).filter((k) => LOOKS.has(k) || LOOK_DRAFT.test(k)).sort(), lamp = c.light && c.light.kind !== "directional" && c.light.bakeMode !== "disabled" ? c.light : null;
     if (!lamp && !looks.some((k) => k === "model" || k === "mesh" || k === "structure" || k === "picture")) continue;
     if (!stands(id) || offChain(st, id)) continue;
     const p = worldPose(st, id); if (!p) continue;
-    const d = qRotate(back, p.pos.map((x, i) => x - at.pos[i])), away = Math.hypot(...d.map((x, i) => Math.max(0, Math.abs(x) - size[i] / 2)));
+    const d = qRotate(back, p.pos.map((x, i) => x - center[i])), away = Math.hypot(...d.map((x, i) => Math.max(0, Math.abs(x) - size[i] / 2)));
     let q = qMul(back, p.q ?? [0, 0, 0, 1]).map(r3); const lead = q.find((x) => x !== 0); if (lead < 0) q = q.map((x) => (x === 0 ? 0 : -x));   // a turn has two spellings
     const what = [d.map(r3), q, (p.scale ?? [1, 1, 1]).map(r3), looks.map((k) => [k, sorted(c[k])]), lamp && LIGHT.map((k) => lamp[k] ?? null), movingParts(c)];
     out.push({ id, hash: hash8(JSON.stringify(what)), sure: (looks.length > 0 && away <= MARGIN) || (!!lamp && away <= (lamp.range ?? 10) + MARGIN) });
   }
   return out;
 }
-/** The list a new bake carries: every sure thing, and whatever else it saw (`seen`: ids, a big model whose origin is far off). */
-export const listFor = (things, seen) => [...new Set(things.filter((t) => t.sure || seen.has(t.id)).map((t) => t.hash))].sort();
-/** Is a bake still the room's? null: yes; else why not. */
-export function whyStale(bake, settings, things) {
-  if (bake.settings !== settings) return "the volume's own settings changed";
-  const now = new Set(things.map((t) => t.hash)), then = new Set(bake.listed);
-  if (bake.listed.some((h) => !now.has(h))) return "something in it changed or is gone";
-  return things.some((t) => t.sure && !then.has(t.hash)) ? "something new stands in it" : null;
+/** The list a new bake carries: its box, every sure thing, and whatever else it saw (`seen`: ids, a big model whose origin is far off). */
+export const listFor = (vol, things, seen) => [...new Set([boxHash(vol), ...things.filter((t) => t.sure || seen.has(t.id)).map((t) => t.hash)])].sort();
+/** Can a bake be drawn in this volume, out of date or not? Its light probes stand where the box was when it was made. */
+export const fitsBox = (bake, vol) => bake.settings === settingsOf(vol) || bake.listed.includes(boxHash(vol));
+/** Where volume `id`'s stored bake stands, for its card and an agent's inspect: {is: "none" | "baked" | "stale" (still drawn) |
+ *  "refused" (not drawn), why?}. `file`: readBake's answer. */
+export function bakeStanding(st, id, file) {
+  if (!st.entities[id]?.c["gi-volume"]?.bake) return { is: "none" };
+  const vol = giVolumesOf(st).find((v) => v.id === id); if (!vol) return { is: "refused", why: "it is switched off" };
+  if (file.error) return { is: "refused", why: file.error };
+  const { bake } = file; if (!fitsBox(bake, vol)) return { is: "refused", why: "its box was resized" };
+  if (bake.settings !== settingsOf(vol)) return { is: "stale", why: "probe settings changed" };
+  const things = roomThings(st, vol), now = new Set([boxHash(vol), ...things.map((t) => t.hash)]), then = new Set(bake.listed);
+  if (bake.listed.some((h) => !now.has(h))) return { is: "stale", why: "something changed or is gone" };
+  return things.some((t) => t.sure && !then.has(t.hash)) ? { is: "stale", why: "something new is there" } : { is: "baked" };
 }

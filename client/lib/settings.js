@@ -58,10 +58,10 @@ export const SETTINGS = {
   // and a denoise, on top of the pre-pass AO also draws (render/ssil.js)
   'post.ssil': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 0, high: 100, ultra: 100 }, label: 'Bounce light', showIf: 'post.enabled',
     hint: 'How strongly you see the light a world bounces from what is on screen onto what is near it (a sunlit floor tinting a wall). A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. The most costly screen effect. A world that asks for none looks the same at every setting.' },
-  // probe-volume GI: what a world's gi-volume costs this viewer (render/gi.js). Not a post effect: a grid is a light. Off
-  // on every tier until the bake has been measured on real devices, headsets among them (cold read of 11-27)
-  'gi.quality': { type: 'enum', values: ['off', 'low', 'high'], default: 'off', label: 'Global illumination',
-    hint: 'Light from a world\'s lamps bouncing off its walls, floors and furniture into the rest of a room, where the world places a GI volume. Off by default for now: the bake has not been measured on headsets and laptops yet, so you opt in. Your browser downloads it where the world has it stored, or bakes it a probe a frame once the room settles (never while in VR), then it is cheap to draw. With many shadowed lamps on some graphics cards it starts at the next reload, and fewer lamps cast shadows then. low: fewer, coarser probes, quicker to bake. high: more probes and sharper captures, never finer than the world asks. A world with no GI volume looks the same at every setting. Changes live.' },
+  // the baked light of a world's gi-volume (render/gi.js). Not a post effect: a grid is a light. Off on every tier until
+  // drawing it has been measured on real devices, headsets among them (cold read of 11-27)
+  'gi.enabled': { type: 'bool', default: false, label: 'Global illumination',
+    hint: 'Shows light from lamps bouncing off walls, floors and furniture, in rooms where a builder has baked it. Your browser downloads the baked light, which is small. It never bakes by itself. Off by default for now, because we have not measured it on headsets and laptops yet. Some graphics cards need a reload to make room for it, and then fewer lamps cast shadows. A world with no baked light looks the same either way.' },
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
   // without it, which is exposure fixed at tonemapExposure × the sky's (render/autoexposure.js)
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Auto exposure', showIf: 'post.enabled',

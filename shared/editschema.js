@@ -22,6 +22,7 @@ import { scale3, scaleWire, entScale } from './scale3.js';
 import { localOf, parentOps, childrenOf, worldPose } from './hierarchy.js';
 import { recordOf } from './protocol/view.js';
 import { ROOM_BOX } from './zone.js';
+import { moves, movesWhole } from './gibake.js';
 import { partSlot, motionNode, rateOf } from './protocol/names.js';
 import { modelWord } from './eido.js';
 import { isBase } from './protocol/roles.js';
@@ -414,6 +415,9 @@ export function inspectSchema(ent, id, live = {}) {
       shadows: () => L('shadows', { label: 'shadows' }),
       important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
       daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
+      bakeMode: () => (movesWhole(c) || moves(live.world, c.parent?.to) ? { t: 'info', label: 'bake mode', value: 'left out of a bake: it moves', hint: 'A bake holds still lights only' }
+        : L('bakeMode', { label: 'bake mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'dynamic', label: 'dynamic: its bounce is baked' }, { v: 'disabled', label: 'disabled: left out of a bake' }],
+          hint: 'What baking a GI volume does with this light. Choose disabled for a light that flickers or changes. Either way its direct light and shadows stay live. Godot\'s third mode, static, bakes the direct light too. We don\'t have it yet, because people and things would go dark in it.' })),
       skyMode: () => L('skyMode', { label: 'sky', value: lit?.skyMode ?? 'light-only', options: [{ v: 'light-only', label: 'lights the world' }, { v: 'light-and-sky', label: 'lights, and the sky follows it' }, { v: 'sky-only', label: 'the sky follows it, no light' }],
         hint: 'Whether the sky draws its sun where this light points. Otherwise the sky keeps its own clock sun.' }),
     };
@@ -451,17 +455,14 @@ export function inspectSchema(ent, id, live = {}) {
     const g = c['gi-volume'], V = (k, over) => rowOf('GiVolume', k, g, over);
     const fields = [V('spacing', { label: 'probe spacing' }), V('energy', { label: 'energy' }), V('bounces', { label: 'bounces' })];
     const why = !(isBag(c.zone) && c.zone.shape === 'box' && c.zone.global !== true) ? '⚠ it reads a box zone: give this thing a box Zone (its extent)' : null;
-    const st = typeof live.gi === 'function' ? live.gi(id) : null;
-    const said = { off: ['off for you', 'Video ▸ global illumination is off, this browser can\'t bake it, or a nearer GI volume holds the one grid a viewer keeps'],
-      baking: ['baking…', 'a probe a frame, from the room\'s still things and lamps'], stale: ['stale: rebakes shortly', 'new, or something it sees changed: it rebakes once the room has been still a moment'],
-      baked: ['baked', 'what moves is never in it; an edit to a still thing or a lamp in it rebakes it'] };
     if (why) fields.unshift({ t: 'info', label: '', value: why });
     else {
-      if (st && said[st]) fields.push({ t: 'info', k: 'status', label: 'bake', value: said[st][0], hint: said[st][1] });
-      const kept = typeof live.giStored === 'function' ? live.giStored(id) : g.bake ? null : '';   // '' none, 'stored', null not known yet, else why it isn't used
-      fields.push({ t: 'info', k: 'kept', label: 'stored', value: kept === null ? '…' : kept === '' ? 'no' : kept === 'stored' ? 'yes' : `out of date: ${kept}`,
-        hint: 'A stored bake is downloaded instead of baked by everyone who has global illumination on. It is not used once the room has changed' },
-      { t: 'btn', k: 'store', label: kept === '' ? 'Bake and store' : 'Bake again and store', client: true, hint: 'Bakes the room here, now, as it stands (lamps lit as they are, things that move left out), and keeps it for everyone. It takes from a few seconds to a minute' });
+      const b = typeof live.gi === 'function' ? live.gi(id) : g.bake ? null : { is: 'none' };   // render/gi.js bakeStatus; an agent's own (mcpl/tools.ts)
+      const said = { none: ['not baked', 'Nobody sees bounce light here yet. Press the button to bake it'], baking: [`baking… ${Math.round((b?.done ?? 0) * 100)}%`, 'It takes from a few seconds to a minute'],
+        baked: ['baked', 'It is up to date'], stale: [`out of date: ${b?.why}`, 'People still see the old bounce light. Bake again to renew it'], refused: [`not shown: ${b?.why}`, 'Nobody sees this bake. Bake again to renew it'] }[b?.is] ?? ['checking…'];
+      fields.push({ t: 'info', k: 'status', label: 'bake', value: said[0], hint: said[1] });
+      if (b?.unseen) fields.push({ t: 'info', k: 'unseen', label: 'you see it', value: `no: ${b.unseen}`, hint: 'The Global illumination setting is under Video. Other people see the bake if theirs is on' });
+      fields.push({ t: 'btn', k: 'store', label: 'Bake GI volume', client: true, disabled: b?.is === 'baking', hint: 'Bakes the bounce light of this room as it is now, and stores it for everyone. Things that move are left out, and so are lights whose bake mode is disabled' });
     }
     groups.push({ group: 'gi', label: 'GI volume', types: ['gi-volume'], fields });
   }

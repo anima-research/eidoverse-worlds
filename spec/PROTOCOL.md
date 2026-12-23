@@ -390,10 +390,11 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
 - **A GI volume is `gi-volume {energy?, spacing?, bounces?, bake?}`** on a thing with a box `zone`, not a global one: an
   irradiance probe volume (three's LightProbeGrid; Godot LightmapGI's probes, Bevy's irradiance volumes): the world's lamps and opaque things inside it are baked into light probes `spacing` m
   apart (0.25..8, absent 1.5) with `bounces` more bounces (0..2, absent 1), lit × `energy` (0..16, absent 1). Look only:
-  the look is the owner's, and each viewer's GI setting decides the cost, or none. client/lib/render/gi.js. `bake` names a
+  the look is the owner's, and each viewer's GI setting shows it or not. client/lib/render/gi.js. A builder bakes it on request,
+  never a viewer's page by itself; a lamp whose `light.bakeMode` is `disabled`, or that moves, is left out. `bake` names a
   stored bake by its content (`sha256:<64 hex>`, `GET /eido/sha256/<hex>`): light probe coefficients in the thing's own frame, with
-  hashes of what it was made from. A reader uses it only while the world still gives those hashes; otherwise the volume is as
-  if it had none. The format and the test are shared/gibake.js, the reasons docs/design/STORED-GI-BAKE.md
+  hashes of what it was made from. When the world no longer gives those hashes the bake is out of date and still drawn; one made
+  for a box of another size is not drawn, and the volume is as if it had none. The format and the test are shared/gibake.js, the reasons docs/design/STORED-GI-BAKE.md
 - **A reflection probe is `reflection-probe {}`** on a thing with a box `zone`, not a global one (Godot's, Unity's and
   Resonite's ReflectionProbe): inside the box, what a surface reflects is the room, seen from the box's centre, in place of
   the sky; the diffuse light is untouched. Look only. Where boxes overlap the higher zone `priority` wins, then the smaller

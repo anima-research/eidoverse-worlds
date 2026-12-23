@@ -20,7 +20,7 @@ const capFirst = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 const CARDS = [
   ['Display', ['tier', 'render.backend', 'render.scale', 'quality.fullDetail', 'view.brightness', 'render.msaa', 'render.screenSpaceAA', 'render.debanding']],
   ['Shadows', ['shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.lampCount', 'shadows.sunDistance', 'shadows.groundCue']],
-  ['Effects', ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'gi.quality']],
+  ['Effects', ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'gi.enabled']],
   ['Quality', ['textures.anisotropy', 'particles.density', 'foliage.blend', 'avatars.updateRate', 'models.detail', 'grass.density', 'sky.detail', 'sky.clouds']],
 ];
 const SHADOW_LABELS = { 1024: 'Low (1024)', 2048: 'Medium (2048)', 4096: 'High (4096)' };

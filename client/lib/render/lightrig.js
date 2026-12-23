@@ -66,7 +66,7 @@ const _csmParam = CONFIG.params.get('csm');
 export const SUN_CASCADES = _csmParam == null || _csmParam === '' ? 4 : [1, 2, 4].includes(Math.round(+_csmParam)) ? Math.round(+_csmParam) : 4;
 // the sun's atlas, the sky's reflection, three's reflectance table and the clouds' shadow noise (materials.js); then one each for
 // the cluster grid, the world's ambient occlusion where this viewer lets it draw (ao.js) and bounce light where they have it on (gi.js)
-const GI_AT_BOOT = settings.effective('gi.quality') !== 'off';
+const GI_AT_BOOT = settings.effective('gi.enabled');
 const FIXED_SAMPLERS = 4 + (clusters ? 1 : 0) + (settings.effective('post.enabled') && settings.effective('post.ao') > 0 ? 1 : 0) + (GI_AT_BOOT ? 1 : 0);
 // Godot's soft shadow filter at its default quality, Soft Low (rendering/lights_and_shadows/{directional,positional}_shadow/
 // soft_shadow_filter_quality = 2): a disk of radius quality_radius 2.0 × Light3D.shadow_blur 1.0 texels of the light's own
@@ -416,7 +416,7 @@ export const sunOrSpotReaches = (at, r) => inShadowReach(at, r, camera.getWorldP
 const _eyeAt = new THREE.Vector3();
 /** Whether this request's shadow is drawn now (it holds a casting slot, lamp shadows on): what rigDebug reports as casting. */
 export const lampCasts = (key) => { const r = requests.get(key); return !!r && (r.spot ? r.sslot >= 0 && castsNow(spotSlots[r.sslot]) : r.slot >= 0 && castsNow(slots[r.slot])); };
-/** Every placed light as it stands ({key, pos, color, intensity, range, decay, spot, dir, dayAware}), slotted or not: what a
+/** Every placed light as it stands ({key, pos, color, intensity, range, decay, spot, dir, dayAware, bakeMode}), slotted or not: what a
  *  bake lights a room with (render/gi.js), where the pool lights only the best few. Authored requests only: no body lamps,
  *  no adopted lightning. intensity is the request's own, before the day curve. */
 export function worldLights() {
@@ -429,7 +429,7 @@ export function worldLights() {
       dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
     }
     out.push({ key: r.key, pos: worldPosOf(r, new THREE.Vector3()), color: r.color, intensity: r.intensity, range: r.range, decay: r.decay,
-      spot: r.spot, dir, dayAware: r.dayAware, obj: r.obj });   // obj: what holds it (static-room.js)
+      spot: r.spot, dir, dayAware: r.dayAware, bakeMode: r.bakeMode, obj: r.obj });   // obj: what holds it (static-room.js)
   }
   return out;
 }

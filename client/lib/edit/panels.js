@@ -1269,7 +1269,7 @@ export function initEditPanels() {
     if (wantSee()) return;
     if (id) revealPath(id);
   });
-  for (const ev of ['entity', 'materialization', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state']) bus.on(ev, repaintAll);
+  for (const ev of ['entity', 'materialization', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state', 'gi-status']) bus.on(ev, repaintAll);
   for (const ev of ['entity', 'comp', 'view-adopted', 'your-rights']) bus.on(ev, () => { if (wantSee()) refreshSeeList(); });
   bus.on('snapshot-adopted', () => { resetSeeState(); if (wantSee()) refreshSeeList(); });
   setSeePickFilter((id) => (seeState.loaded ? seeState.ids.has(id) : Edits.clientLevelFor(id) !== 'none'));

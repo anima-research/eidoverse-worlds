@@ -17,6 +17,8 @@ const readWhy = (e: unknown, what: string) => (e as Error)?.name === "TimeoutErr
   : `couldn't read ${what} from the world's server (${(e as Error)?.message || "no reason given"}); calling again may work`;
 import { CONTACT_POINTS, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS, canonicalPoint } from "../shared/contact.js";
 import { LOCOMOTION_SLOTS } from "../shared/clipdefs.js";
+import { readBake, bakeStanding } from "../shared/gibake.js";
+import { foldOfView } from "../shared/zone.js";
 import { inspectSchema, editOps, describeSchema, faceSchema, absentWord } from "../shared/editschema.js";
 import { qFromEuler, rotOrderOf, rotDegOf, R2D } from "../shared/euler.js";
 import { qFromYaw } from "../shared/rot.js";
@@ -24,6 +26,14 @@ import * as OP from "../shared/requests.js";
 import { REDACTED } from "../shared/protocol/fold.js";
 import { childrenOf, kindHint } from "../shared/hierarchy.js";
 import { WORLD_ID, worldSchema, worldEditOps, describeWorld } from "../shared/worldentity.js";
+/** Where a GI volume's stored bake stands, as its card says it (shared/gibake.js), or null when its file can't be asked for now. */
+const bakeAt = async (ag: any, id: string, address: unknown) => {
+  if (typeof address !== "string") return { is: "none" };
+  let file: any;
+  try { const r = await fetch(`${ag.httpBase}/eido/sha256/${address.slice(7)}`, { headers: ag.readHeaders, ...READ() }); if (r.status >= 500) return null;
+    file = r.ok ? readBake(new Uint8Array(await r.arrayBuffer()), address) : { error: "its file is not on this server" }; } catch { return null; }
+  return bakeStanding(foldOfView(ag.st), id, file);
+};
 const foldWorld = (ag: any): Record<string, any> => {
   const out: Record<string, any> = {};
   for (const id of ag.foldedIds()) { const r = ag.foldRecord(id); if (r) out[id] = r; }
@@ -1326,7 +1336,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
       if (!rec || !ag.seesThing(id)) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
       if (!ag.inspects()) return noInspect();
       const world = foldWorld(ag);
-      const schema = inspectSchema(rec, id, { world, box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });
+      const gi = rec["gi-volume"] ? await bakeAt(ag, id, rec["gi-volume"].bake) : null;
+      const schema = inspectSchema(rec, id, { world, gi: () => gi, box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });
       if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
       const kids = childrenOf(world, id);
       const drawn = ag.drawnModelOf(id); const head = `[${ag.handle(id)}] ${drawn ? modelWord(drawn) : kindHint(rec)}${rec?.label ? ` "${rec.label}"` : ""} — id ${id} (minted, never renamed: its label is its name)`

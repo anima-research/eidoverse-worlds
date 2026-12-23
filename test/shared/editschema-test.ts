@@ -148,17 +148,21 @@ console.log("\nedits → the fewest door ops:");
   const lv = sets(rL, "light");
   check("light edits = ONE set light: intensity 18, daytime full (was day:false), color parsed, range and important kept", lv.length === 1 && flat(rL.ops).length === 1 && lv[0].args.value.intensity === 18 && lv[0].args.value.daytime === "full" && lv[0].args.value.color === 0x00ff00 && lv[0].args.value.range === 6 && lv[0].args.value.important === true, JSON.stringify(lv));
   // the Light card's kind, cone and shadows (review 12-10: "light.kind: no such field"); rows follow the kind, as Unity's Light
-  const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "shadows", "daytime", "skyMode"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
+  const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "shadows", "daytime", "bakeMode", "skyMode"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
   const rK = editOps(lamp, "lamp", { "light.kind": "spot", "light.angle": 30, "light.inner": 10, "light.shadows": true }), kv = sets(rK, "light")[0]?.args.value;
   const rKx = editOps(lamp, "lamp", { "light.kind": "area" });
   const sunL = { ...lamp, light: { kind: "directional", intensity: 2 } }, rS = editOps(sunL, "k", { "light.skyMode": "light-and-sky" });
   check("light kind, cone and shadows: point shows kind/range/shadows, spot adds the cone, a sun drops reach, cone, shadows and the day cycle and has its part in the sky, a list that can be picked from; one edit makes a point a spot with a 30° cone (inner 10°) that casts; an unknown kind is refused",
-    kinds({ intensity: 20 }) === "kind range - - shadows daytime -" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner shadows daytime -" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - - skyMode"
+    kinds({ intensity: 20 }) === "kind range - - shadows daytime bakeMode -" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner shadows daytime bakeMode -" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - - - skyMode"
       && fieldAt(inspectSchema(sunL, "k"), "light.skyMode")?.t === "enum" && !rS.errors.length && sets(rS, "light")[0]?.args.value.skyMode === "light-and-sky"
       && fieldAt(inspectSchema({ ...lamp, light: { kind: "spot", angle: 0.5 } }, "k"), "light.angle")?.value === 0.5 && fieldAt(inspectSchema(lamp, "lamp"), "light.kind")?.value === "point"
       && !rK.errors.length && kv?.kind === "spot" && near(kv.angle, Math.PI / 6, 1e-6) && near(kv.inner, Math.PI / 18, 1e-6) && kv.shadows === true && kv.range === 6
       && rKx.errors.length === 1 && !rKx.ops.length,
     JSON.stringify({ point: kinds({ intensity: 20 }), spot: kinds({ kind: "spot" }), sun: kinds({ kind: "directional" }), errs: [rK.errors, rKx.errors], kv }));
+  { const says = (ent: any, live = {}) => (inspectSchema(ent, "k", live).groups.find((g: any) => g.group === "light")?.fields.find((f: any) => f.label === "bake mode") as any), cart = { pos: [0, 0, 0], motion: { type: "spin" } };
+    const still = says(lamp), carried = says({ ...lamp, grabbable: {} }), riding = says({ ...lamp, parent: { to: "cart" } }, { world: { cart } }), set = editOps(lamp, "lamp", { "light.bakeMode": "disabled" });
+    check("a lamp's card says it is in a bake and offers to leave it out; one that moves, itself or on what carries it, says it is left out, and offers nothing",
+      still?.t === "enum" && still.value === "dynamic" && [carried, riding].every((f) => f?.t === "info" && /left out/.test(f.value) && /moves/.test(f.value)) && sets(set, "light")[0]?.args.value.bakeMode === "disabled" && editOps(lamp, "lamp", { "light.bakeMode": "static" }).errors.length === 1, JSON.stringify([still, carried, riding, set])); }
   // round 2 (cold read S6, S9): a kind brings its own brightness; a field the kind doesn't read is refused; a spot's inner stays inside its cone
   { const iv = (r: any) => sets(r, "light")[0]?.args.value?.intensity;
     const toSun = editOps(lamp, "lamp", { "light.kind": "directional" }), toSunAt = editOps(lamp, "lamp", { "light.kind": "directional", "light.intensity": 4 });
@@ -614,17 +618,17 @@ console.log("\nInstances, the draft antra/instances:");
 
 // GV (12-09): a GI volume is set in the Inspector, not raw JSON: a Zone card (its extent) and a GI Volume card, fields in
 // Godot's and Unity's order (VoxelGI: size, then its data's energy; Unity APV: Size, then Override Probe Spacing; LightmapGI's
-// bounces beside its energy), units from the registry, and a status line from the client's bake (live.gi)
+// bounces beside its energy), units from the registry, and a status line saying where its stored bake stands (live.gi)
 {
   const vol = { pos: [0, 1.5, 0], actor: "r", ts: 1, label: "GI volume", zone: { shape: "box", size: [6, 3, 6] }, "gi-volume": {} };
-  const S = inspectSchema(vol, "v", { gi: () => "baked" });
+  const S = inspectSchema(vol, "v", { gi: () => ({ is: "baked" }) });
   const card = (t: string) => S.sections.list.find((x: any) => x.title === t);
   const titles = S.sections.list.map((x: any) => x.title);
   check("GV1 a box zone and a gi-volume read as two cards, Zone then GI Volume, both removable, under Volumes",
     titles.indexOf("Zone") > 0 && titles.indexOf("GI Volume") === titles.indexOf("Zone") + 1 && card("Zone")?.removable && card("GI Volume")?.removable && card("GI Volume")?.category === "Volumes", titles);
   const zrows = (card("Zone")?.fields ?? []).filter((k: string) => !k.includes("json|")), grows = (card("GI Volume")?.fields ?? []).filter((k: string) => !k.includes("json|"));
   check("GV1 …Zone: shape, size x / y / z, blend, weight, priority, global", JSON.stringify(zrows) === JSON.stringify(["zone.shape", "zone.size.x", "zone.size.y", "zone.size.z", "zone.blend", "zone.weight", "zone.priority", "zone.global"]), zrows);
-  check("GV1 …GI Volume: probe spacing, energy, bounces, then the bake's status, whether one is stored, and the button that stores one", JSON.stringify(grows) === JSON.stringify(["gi.spacing", "gi.energy", "gi.bounces", "gi.status", "gi.kept", "gi.store"]), grows);
+  check("GV1 …GI Volume: probe spacing, energy, bounces, then where its bake stands, and the button that bakes", JSON.stringify(grows) === JSON.stringify(["gi.spacing", "gi.energy", "gi.bounces", "gi.status", "gi.store"]), grows);
   const F = (k: string) => fieldAt(S, k);
   check("GV1 …each row reads its value or what absence means, in the registry's units and range (size 6 3 6 m; spacing 1.5 m in 0.25..8; energy 1 ×; bounces 1 in 0..2; blend 0 m)",
     F("zone.size.x")?.value === 6 && F("zone.size.y")?.value === 3 && F("zone.size.x")?.unit === "m" && F("gi.spacing")?.value === 1.5 && F("gi.spacing")?.unit === "m" && F("gi.spacing")?.min === 0.25 && F("gi.spacing")?.max === 8
@@ -638,12 +642,11 @@ console.log("\nInstances, the draft antra/instances:");
   const door = scratchWorld("gv-door"); door.seed({ v: vol });
   const okd = door.call("batch", { requests: r.ops });
   check("GV2 …and the door takes what the cards write", okd.ok === true, okd.refused);
-  const row = (st: any) => fieldAt(inspectSchema(vol, "v", { gi: () => st }), "gi.status"), said = (st: any) => row(st)?.value ?? null;
-  check("GV3 the status line says the bake's state on this viewer in a few words (it fits the card): baked, baking, stale, off; its hint says why off can be",
-    said("baked") === "baked" && /baking/.test(said("baking") ?? "") && /stale/.test(said("stale") ?? "") && /off for you/.test(said("off") ?? "") && /global illumination/.test(row("off")?.hint ?? "")
-      && ["baked", "baking", "stale", "off"].every((st) => (said(st) ?? "").length <= 24), ["baked", "baking", "stale", "off"].map(said));
-  check("GV3 …no status line where the client has none to give (an agent's reading, a test)", fieldAt(inspectSchema(vol, "v"), "gi.status") == null, fieldAt(inspectSchema(vol, "v"), "gi.status"));
-  const loose = inspectSchema({ ...vol, zone: undefined }, "v", { gi: () => "baked" }).groups.find((g: any) => g.group === "gi");
+  const said = (st: any) => (fieldAt(inspectSchema(vol, "v", { gi: () => st }), "gi.status") as any)?.value;
+  check("GV3 the status line says where the bake stands: not baked, how far a running one is, baked, out of date or not shown and why, and not known yet",
+    said({ is: "none" }) === "not baked" && said({ is: "baking", done: 0.4 }) === "baking… 40%" && said({ is: "baked" }) === "baked" && said({ is: "stale", why: "W" }) === "out of date: W" && said({ is: "refused", why: "W" }) === "not shown: W" && said(null) === "checking…", [{ is: "none" }, { is: "baked" }, null].map(said));
+  check("GV3 …a builder who sees no baked light is told why", /setting off/.test((fieldAt(inspectSchema(vol, "v", { gi: () => ({ is: "baked", unseen: "setting off" }) }), "gi.unseen") as any)?.value ?? "") && !fieldAt(S, "gi.unseen"));
+  const loose = inspectSchema({ ...vol, zone: undefined }, "v", { gi: () => ({ is: "baked" }) }).groups.find((g: any) => g.group === "gi");
   check("GV3 …a GI volume with no box zone says so first, and shows no status", /box zone/.test(loose?.fields?.[0]?.value ?? "") && !loose?.fields?.some((f: any) => f.k === "status"), loose?.fields?.[0]);
   check("GV4 a zone carrying a GI volume offers only box (the volume reads a box); a plain zone offers all four",
     JSON.stringify(F("zone.shape")?.options?.map((o: any) => o.v)) === '["box"]' && JSON.stringify(fieldAt(inspectSchema({ pos: [0, 0, 0], zone: { shape: "box", size: [2, 2, 2] } }, "z"), "zone.shape")?.options?.map((o: any) => o.v)) === '["box","sphere","capsule","cylinder"]'

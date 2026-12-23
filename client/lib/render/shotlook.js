@@ -25,6 +25,6 @@ export function lookInfo(asked, mine = null) {
   const drawn = d.active && !d.failed ? String(d.passes ?? '').split('+').filter(Boolean) : [];
   return { quality: settings.held() ?? settings.tier(), own: settings.tier(), asked: !!asked && !!mine?.isTop?.(),
     backend: renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl', passes: drawn, postFailed: !!d.failed, msaa: (renderer.samples ?? 0) > 1 && !drawn.includes('taa'),
-    shadows: !!renderer.shadowMap?.enabled, gi: !giVolumes ? 'none' : g.off ? 'unsupported' : g.level === 'off' ? 'off' : g.grids?.length ? 'drawn' : 'baking',
+    shadows: !!renderer.shadowMap?.enabled, gi: !giVolumes ? 'none' : g.off ? 'unsupported' : !g.on ? 'off' : g.grid ? 'drawn' : 'unbaked',
     world: { glow: !!d.glow?.enabled, ao: !!d.ssao?.enabled, ssil: !!d.ssil?.enabled, autoExposure: !!d.autoExposure?.enabled, giVolumes } };
 }

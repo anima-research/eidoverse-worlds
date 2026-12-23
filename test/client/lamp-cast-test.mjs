@@ -40,7 +40,7 @@ const CASES = {
   // no spot can cast and no grid: 5 cubes; without this viewer's ambient occlusion 6; with the grid 4
   n8nospot: { stored: '8', n: 5, units: 16, url: '?spotshadows=0&clusters=0' },
   n8noao: { stored: '8', n: 6, units: 16, url: '?spotshadows=0&clusters=0', set: { 'shadows.lampCount': 8, 'post.ao': 0 } },
-  n4gi: { stored: '4', n: 1, units: 16, set: { 'shadows.lampCount': 4, 'gi.quality': 'low' }, gi: [true, true] },
+  n4gi: { stored: '4', n: 1, units: 16, set: { 'shadows.lampCount': 4, 'gi.enabled': true }, gi: [true, true] },
   n4gilater: { stored: '4', n: 2, units: 16, gi: [false, true] },
   n8grid: { stored: '8', n: 4, units: 16, url: '?spotshadows=0' },
   spot1: { stored: null, n: 1, spots: true },   // spots: one dial over both kinds, at today's default
