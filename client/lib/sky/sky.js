@@ -513,21 +513,41 @@ const _skyWarmDone = new Promise((r) => { _skyWarmResolve = r; });
 function resolveSkyWarm() { _skyWarmResolve?.(); _skyWarmResolve = null; }
 export const whenSkyWarm = () => _skyWarmDone;
 
-// what the last sky build put into the scene: makeSky's api has no dispose, so we diff the scene around the build and
-// own the difference
+// what the last sky build put into the scene: makeSky's api has no dispose, so the sky owns what its builder ADDED.
+// The builder is handed skyScene, the scene behind a recorder: an add through it while a build is in flight is the
+// build's. Not a diff of the scene's roots: the build is async, and whatever the world added meanwhile (a building, the
+// water, a draw batch) would become the sky's, hidden under water and disposed with it.
 let skyOwned = [];
 let autoSystemsOwned = [];
+let buildAdds = null;   // the roots the build in flight has added through skyScene; null when none is recording
+// One proxy for the life of the page: the library keys its one-weather-per-scene registry on the scene it is handed,
+// and the light rig's weather seam (lightrig.js proxyFor) wraps this one in turn, so its adds arrive here too.
+const skyScene = new Proxy(scene, {
+  get(t, prop) {
+    if (prop === 'add') return (...objs) => { if (buildAdds) for (const o of objs) buildAdds.add(o); t.add(...objs); return skyScene; };
+    const v = t[prop];
+    return typeof v === 'function' ? v.bind(t) : v;
+  },
+  set(t, prop, val) { t[prop] = val; return true; },   // writes land on the real scene (scene.environment)
+});
 
 function snapshotSceneOwnership() {
+  buildAdds = new Set();
   return {
     before: new Set(scene.children),
+    adds: buildAdds,
     autos: new Set(globalThis._autoParticleSystems ?? []),
   };
 }
+// the world's marks, kept as a second fence: nothing wearing one is the sky's, however it arrived
+const worldMarked = (c) => c.userData?.entityId || c.userData?.isBody || c.userData?.skyExempt || c.userData?.isDebug;
 function claimSkyAdditions(snap) {
-  skyOwned = scene.children.filter((c) => !snap.before.has(c)
-    && !c.userData?.entityId && !c.userData?.isBody
-    && !c.userData?.skyExempt && !c.userData?.isDebug);
+  if (buildAdds === snap.adds) buildAdds = null;   // the build is over: what the library adds later (a strike's scorch) is its own to remove
+  const fresh = scene.children.filter((c) => !snap.before.has(c) && !worldMarked(c));
+  skyOwned = fresh.filter((c) => snap.adds.has(c));
+  // the rest is the world's. Named in the log, because something the library added by another way in would be here too, unowned
+  const others = fresh.filter((c) => !snap.adds.has(c));
+  if (others.length) tee(`[sky] ${others.length} root(s) the world added during the build, not the sky's: ${others.slice(0, 6).map((c) => c.name || c.type).join(' ')}`);
   autoSystemsOwned = claimUnowned(snap.autos);
 }
 function teardownSky({ rebuilding = false } = {}) {
@@ -827,7 +847,7 @@ async function buildSky(a, world, wantAudio) {
     const w0 = (eff0.source === 'forecast' && eff0.inTransition && eff0.seg.prevState)
       ? eff0.seg.prevState : eff0.weather;
     skyApi = await globalThis.makeSky({
-      scene, camera, renderer, world,
+      scene: skyScene, camera, renderer, world,   // skyScene: what the builder adds through it is the sky's (claimSkyAdditions)
       hours: nowHours(),
       clouds: cloudQuality === 'off' ? 'clear' : (CLOUDS.includes(a.clouds) ? a.clouds : 'cumulus'),
       weather: WEATHERS.includes(w0) ? w0 : 'clear',

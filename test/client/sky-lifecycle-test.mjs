@@ -135,7 +135,7 @@ mock.module(lib('sky/sky_baked.js'), () => ({
 // of graphs really disposed, BAKE.freedTargets the widths of targets disposed, and a run's `into` is the target bound
 // when the renderer drew its graph (GPU).
 const BAKE = { fail: 0, gate: null, runs: [], builds: 0, freed: [], freedTargets: [] };
-function fakeSystem() {
+function fakeSystem({ scene } = {}) {   // the scene sky.js handed the builder: what goes in through it is the sky's
   const domes = [new THREE.Mesh(new THREE.SphereGeometry()), new THREE.Mesh(new THREE.SphereGeometry())];
   for (const d of domes) scene.add(d);          // AT BIRTH, like the real system (sky.js's wrapper holds them)
   const disc = new THREE.Mesh(new THREE.CircleGeometry()); scene.add(disc);   // a small part of the sky that is not a dome
@@ -171,7 +171,7 @@ mock.module(lib('assets.js'), () => ({
     globalThis.makeSky = async (o = {}) => {
       BAKE.builds++; BAKE.audio = o.audio; BAKE.ground = o.groundHeightAt;
       if (SB.noGradientAtBirth) { SB.noGradientAtBirth = false; if (interim) { interim = false; bus.emit('sky-interim', false); } }   // as at first boot: no teardown's gradient
-      const sys = await globalThis.makeSkySystem({ opts: {} });
+      const sys = await globalThis.makeSkySystem({ scene: o.scene, opts: {} });
       SB.atBirth = { held: !!SB.held, interim };   // before the build's next await lets a frame run
       return { ...fakeSkyApi(sys, renderer), update() {}, transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {},
         invalidateGround() { BAKE.regrounds = (BAKE.regrounds ?? 0) + 1; } };
