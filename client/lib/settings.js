@@ -39,16 +39,9 @@ export const SETTINGS = {
   // Godot's directional_shadow_max_distance (its default 100), the viewer's here: the sun is not a thing with a setting of its own
   'shadows.sunDistance': { type: 'enum', values: [50, 100, 200], default: 100, reload: true, label: 'Sun shadow distance', showIf: 'shadows.enabled',
     hint: 'How far from you the sun still casts shadows. Nearer makes them sharper, farther lets distant buildings keep theirs. Applies on reload.' },
-  'shadows.lampUpdates': { type: 'enum', values: [1, 2, 4, 8], default: 2, label: 'Lamp shadow updates', showIf: 'shadows.enabled',
-    hint: 'How many lamps may redraw their shadows in one frame. If shadows of moving people stutter in a room with several lamps, raise it. It costs more only while something moves. Changes live.' },
   'shadows.groundCue': { type: 'enum', values: ['blob', 'real'], tiers: { low: 'blob', medium: 'real', high: 'real', ultra: 'real' },
     label: 'Body shadows', showIf: 'shadows.enabled',
     hint: 'How people’s bodies meet the ground. real: each body casts a real shadow from the sun and from spotlights, chosen like any other shadow caster (see shadow casters). blob: a soft dark patch that lies on the ground under each body instead, the cheapest. A body that casts no real shadow always gets the patch. Changes live.' },
-  // the light rig's pools (render/lightrig.js), fixed when the renderer is built: every lit pixel pays for every one, used or not
-  'lights.lampCount': { type: 'enum', values: [4, 8, 12, 16], default: 8, reload: true, label: 'Lamps lit at once',
-    hint: 'How many lamps light things at the same time. Where a world has more, the ones that matter most to your view win and the rest go dark. More costs frame rate everywhere, even where no lamp is near. Applies on reload.' },
-  'lights.spotCount': { type: 'enum', values: [2, 4, 8], default: 2, reload: true, label: 'Spotlights lit at once',
-    hint: 'The same for spotlights, which are counted apart from lamps. Applies on reload.' },
   // comfort, not cost alone: a world's post effects are the owner's look, and each viewer may turn them down or off (the
   // world cannot turn them back on). Applied on top of the world's values (render/post.js). The standing rule: every
   // world post effect gets a viewer control here that can only reduce it, and post.enabled off covers all of them
@@ -118,6 +111,15 @@ export const SETTINGS = {
     shed: { floor: 'eco' }, was: 'ew-model-quality', label: 'Model detail',
     hint: 'This sets how soon models at middle distance switch to a lighter version of themselves. Eco switches sooner, and full detail never switches. Auto lets the engine switch sooner while the frame rate is low.' },
 };
+
+/** How many point lamps and spotlights are lit at once, and how many lamps may redraw their shadows in a frame, by quality tier.
+ *  Not rows: how lights are drawn is about to change what these count, so nobody's choice of one is stored. ?slots=, ?spots= and
+ *  ?shadowbudget= set them for a lab. The two counts are read once, when the renderer is built: every lit pixel pays for each. */
+export const LIGHT_BUDGET = Object.freeze({
+  low: Object.freeze({ lamps: 4, spots: 2, shadowUpdates: 1 }), medium: Object.freeze({ lamps: 8, spots: 2, shadowUpdates: 2 }),
+  high: Object.freeze({ lamps: 8, spots: 2, shadowUpdates: 2 }), ultra: Object.freeze({ lamps: 8, spots: 2, shadowUpdates: 4 }),
+});
+export const lightBudget = () => LIGHT_BUDGET[settings.tier()];
 
 const storeGet = (store, k) => { try { return store?.getItem(k) ?? null; } catch { return null; } };
 const storePut = (store, k, v) => { try { store?.setItem(k, v); } catch { /* private mode: held for the session */ } };

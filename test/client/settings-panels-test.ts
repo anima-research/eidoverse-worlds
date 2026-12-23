@@ -345,7 +345,7 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
 
   console.log('VIDEO — cards and reset: every row in a card, ↺ and Reset this tab give back the unset value (the tier\'s), Undo what was chosen');
   { const caps = [...body.querySelectorAll('.sec-cap')].map((e) => e.textContent), loose = [...body.querySelectorAll('.row')].filter((x) => !x.closest('.sec-card'));
-    check('the rows sit in the cards Display, Shadows, Lights, Effects, Quality', caps.join() === 'Display,Shadows,Lights,Effects,Quality' && !loose.length, { caps, loose: loose.length }); }
+    check('the rows sit in the cards Display, Shadows, Effects, Quality', caps.join() === 'Display,Shadows,Effects,Quality' && !loose.length, { caps, loose: loose.length }); }
   quad.dispatch('render.scale', '0.7'); await tick();
   const rev = row(scale).querySelector('.row-revert') as HTMLButtonElement;
   check('a choice made on the VR quad lights the desktop row\'s ↺', !rev.classList.contains('clean'));

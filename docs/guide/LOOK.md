@@ -46,8 +46,11 @@ Then `screenshot {}` and adjust one number at a time. `undo` takes the last chan
 | `tonemapExposure` | how bright the whole picture is. 2 is twice as bright, 0.5 is half | 1 |
 | `tonemapMode` | how very bright colours are fitted onto a screen. `neutral` keeps the colours you chose. `aces` looks like film: more contrast, and bright colours turn pale. `agx` is softer and keeps the hue of bright light. `reinhard` is the flattest. `linear` does nothing, so bright areas go flat white | `aces` when nothing is stored. A new world stores `neutral` when it is founded |
 
-In a world with a sky and no terrain, storing or removing `tonemapMode` also changes the plain ground: worlds from before
-the tiled floor keep their old one for as long as they store no curve.
+### The default floor
+
+Where a world has a sky and no terrain, `@world`'s `ground` says how its floor looks: `{style: "tiles"}` is dark with faint
+metre tiles, and `{style: "plain"}` is the older blue-grey one with a 2 m grid. A new world stores `tiles` when it is
+founded; a world with nothing stored is on the plain one. Nothing in `environment` changes it.
 
 ### Light that comes from everywhere
 
@@ -116,11 +119,28 @@ cellar and it slowly brightens.
 | `autoExposureScale` | the brightness it aims for. Higher is brighter | 0.4 |
 | `autoExposureSpeed` | how fast it follows | 0.5 |
 | `autoExposureMinLuma` | how far it may brighten a dark view. Lower lets it brighten more | 0.16 |
-| `autoExposureMaxLuma` | how far it may darken a bright one. Only a value under 1 changes anything | 8 |
+| `autoExposureMaxLuma` | how far it may darken a bright one. Lower darkens it less | 8 |
 
-**This differs from Godot**, whose names these are. When it works out how bright a view is, nothing counts for more than
-white. In Godot the sky counts in full, and our plain sky is so much brighter than the ground that the ground turned
-black.
+**This differs from Godot**, whose names these are. Godot takes a plain average of the view. This counts in stops, the way
+an eye does (each doubling counts the same), and holds every point to the two limits first. Our plain sky is so much
+brighter than the ground that a plain average turned the ground black.
+
+## Lights
+
+A light is a thing with a `light` component: `point`, `spot` or `directional`.
+
+- **How many light at once.** The lamps that matter most to your view take the light pool (8 lamps and 2 spots by
+  default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
+  draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
+  dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
+- **Which light is the sun.** One directional light lights the world: the first by id. `skyMode` on a directional light
+  says what the sky does: `light-only` (the default: the sky keeps its own clock sun), `light-and-sky` (the sky draws its
+  sun where the light points) or `sky-only` (the sky's sun is there and the light lights nothing). Switch the light off
+  and the sky goes back to its clock. The gradient sky and the basic sky follow a light; the detailed sky does not yet.
+- **A new world's light.** A new world has no sky, and is founded with a directional light called Key light and an
+  ambient colour (`environment.ambientLightColor`). Move it, recolour it or delete it like anything else. With it deleted
+  and the ambient colour black, the world is dark: `environment.defaultLight` is `false` in a new world, so nothing lights
+  it behind your back. A world made before this stores none of it and is lit as it was.
 
 ## What other people see
 

@@ -292,7 +292,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `physics-joint:<name>` (the constraint between two bodies) and `joint` (a skeleton node), both
   reserved, and on
   `@world`: `about`, `bounds`, `spawn`, `roles:<identity>`, `default-role`,
-  `sky`, `environment`, `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
+  `sky`, `environment`, `ground` (how the default floor looks: `plain | tiles`; a new world stores `tiles` at its founding, absent is `plain` under a sky), `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
   `script-settings`, `blueprints:<hash>`, `assets:<key>`, `capacity`, `schemas:<name>` (reserved).
 - **Objects.** An object is a root and its parts. The root is the entity with the `object-root {}` component. The
   entities under the root are its parts. If a part has its own `object-root`, it is the root of another object. An entity
@@ -329,8 +329,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   and the exposure before it, glow (Godot's `glow*` fields at Godot's latest
   defaults, off unless `glowEnabled`; each viewer may turn it down or off for
   themselves, never up), auto exposure (Godot 3's `autoExposure*` fields, off
-  unless `autoExposureEnabled`, but `autoExposureMinLuma` absent is 0.16, a lift of at most ×2.5, not Godot 3's ×8: × scale / the view's average brightness, a pixel counting as at most 1 in it (Godot counts it whole), clamped
-  and eased; one adapted value per viewer's head, runtime only, never logged or
+  unless `autoExposureEnabled`, but `autoExposureMinLuma` absent is 0.16, a lift of at most ×2.5, not Godot 3's ×8: × scale / the view's log-average brightness, each pixel held to the two luma bounds first (Godot: a plain mean, bounded after), eased; one adapted value per viewer's head, runtime only, never logged or
   synced; a viewer may turn it off and a client may skip it, so a world must look
   right at `tonemapExposure` × the sky's), ambient occlusion (Godot's `ssao*`
   fields, off unless `ssaoEnabled`: only the ambient light is occluded, never

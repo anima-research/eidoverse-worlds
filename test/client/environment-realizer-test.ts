@@ -4,7 +4,7 @@
 // world.js (the builders) is stood in and records each call; state.js and the realizer are real.
 // Mutation (must go red): in environment.js make groundArgs return null without st.terrain (I8), or apply terrain/grass in
 // reconcileEnvironment only when present (I55); make skyOf answer the plain clear day on level ground (CS1); drop the sky
-// re-apply from the terrain case (CS2); let any stored environment make a world new in plainGroundOf (PG1).
+// re-apply from the terrain case (CS2); go by environment.tonemapMode in plainGroundOf (PG1, PG3).
 import { mock } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 const calls: [string, any][] = [];
@@ -67,14 +67,18 @@ check('CS1 no sky and level ground: no sky is drawn; a terrain: the plain clear 
 S.hydrate(emptyView()); calls.length = 0; S.applyView({ ...emptyView(), terrain: { size: 160 } });
 check('CS2 laying a terrain in a world with no sky changes the sky drawn, at once', JSON.stringify(last('sky')?.[1]) === JSON.stringify({ clouds: 'clear' }), JSON.stringify(calls));
 
-// PG: a world made before the tiled ground keeps the plain one under its own sky. What marks a new world is the tone curve its
-// founding stores, not any environment: a weather change moves an old sky's fog into one, and the floor must not change with it
-const look = (c: any) => { calls.length = 0; S.hydrate(view(c)); return last('look')?.[1]; }, neutral = { tonemapMode: 'neutral' };
-const pg = { old: look({ sky: noon }), fogged: look({ sky: prod }), newWorld: look({ sky: noon, environment: neutral }), noSky: look({}), hills: look({ sky: noon, terrain: { size: 160 } }), flat: look({ sky: noon, terrain: { kind: 'flat', height: 2 } }) };
-S.hydrate(view({ sky: prod })); calls.length = 0; S.applyView(view({ sky: { hours: 12, weather: 'rain' }, environment: { fogDensity: 0.007992 } })); const weathered = last('look')?.[1];
-calls.length = 0; S.applyView(view({ sky: noon, environment: neutral })); const picked = last('look')?.[1];
-check('PG1 an old world with a sky and level ground keeps the plain ground, also after a weather change moves its fog into environment; a new world, one with no sky, and one with a terrain do not; a curve stored later applies at once',
-  JSON.stringify({ ...pg, weathered, picked }) === JSON.stringify({ old: true, fogged: true, newWorld: false, noSky: false, hills: false, flat: true, weathered: true, picked: false }), JSON.stringify({ ...pg, weathered, picked }));
+// PG: a world made before the tiled ground keeps the plain one under its own sky. What marks a new world is the ground its founding
+// stores (@world.ground), and nothing in `environment` moves the floor: a curve picked, changed or cleared, or the whole of it gone
+const look = (c: any) => { calls.length = 0; S.hydrate(view(c)); return last('look')?.[1]; }, neutral = { tonemapMode: 'neutral' }, tiles = { style: 'tiles' };
+const pg = { old: look({ sky: noon }), fogged: look({ sky: prod }), newWorld: look({ sky: noon, environment: neutral, ground: tiles }), noSky: look({}), hills: look({ sky: noon, terrain: { size: 160 } }), flat: look({ sky: noon, terrain: { kind: 'flat', height: 2 } }), chosen: look({ sky: noon, ground: { style: 'plain' } }) };
+check('PG1 an old world with a sky and level ground stands on the plain ground; a new one, one with no sky, and one with a terrain do not; a stored plain is plain',
+  JSON.stringify(pg) === JSON.stringify({ old: true, fogged: true, newWorld: false, noSky: false, hills: false, flat: true, chosen: true }), JSON.stringify(pg));
+{ const after = (from: any, to: any) => { S.hydrate(view(from)); S.applyView(view(to)); return last('look')?.[1]; };   // the floor drawn last, whether or not the change drew it again
+  const got = { oldPicks: after({ sky: noon }, { sky: noon, environment: neutral }), oldWeather: after({ sky: prod }, { sky: { hours: 12, weather: 'rain' }, environment: { fogDensity: 0.007992 } }),
+    newClears: after({ sky: noon, environment: neutral, ground: tiles }, { sky: noon, ground: tiles }), newOther: after({ sky: noon, environment: neutral, ground: tiles }, { sky: noon, environment: { fogDensity: 0.03 }, ground: tiles }),
+    laid: after({ sky: noon }, { sky: noon, ground: tiles }) };
+  check('PG3 a tone curve picked in an old world, or cleared (alone or with the whole environment) in a new one, leaves the floor as it was; so does a weather change; storing the tiles changes it at once',
+    JSON.stringify(got) === JSON.stringify({ oldPicks: true, oldWeather: true, newClears: false, newOther: false, laid: false }), JSON.stringify(got)); }
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
