@@ -14,7 +14,7 @@ import { installSyncGate, syncGateParams } from './render/syncgate.js';
 import { settings, AUTO_TIER } from './settings.js';
 import { classifyDevice, gatherDeviceInputs } from './render/device-class.js';
 import { installOutput } from './render/deband.js';
-import { airFogNode, withFogLayer, onFogLayer } from './render/airfog.js';
+import { airFogNode, withFogLayer } from './render/airfog.js';
 
 export { THREE, TSL };
 
@@ -148,6 +148,7 @@ export const scene = new THREE.Scene();
 export { REST };   // the scene at rest (render/rest.js)
 scene.background = new THREE.Color(REST.dark);
 scene.fog = new THREE.FogExp2(REST.haze, REST.fog);
+scene.fogNode = airFogNode(scene.fog);   // from the first frame: a fog node that comes later rebuilds every program
 
 export const DESKTOP_FOV = 55;
 export const camera = new THREE.PerspectiveCamera(DESKTOP_FOV, innerWidth / innerHeight, 0.15, 20000);
@@ -197,7 +198,7 @@ const groundColor = () => {
 // a floor laid on the ground fades exactly as the ground does (cold read F6, 12-08).
 const groundHaze = () => {
   const d = TSL.positionView.z.negate().mul(TSL.reference('density', 'float', scene.fog));   // view depth, as three's FogExp2 (nodes/fog/Fog.js getViewZNode)
-  const gone = withFogLayer(TSL.float(1).sub(TSL.exp(d.mul(d).negate())));   // and the world's fog layer, when it has one (render/airfog.js)
+  const gone = withFogLayer(TSL.float(1).sub(TSL.exp(d.mul(d).negate())));   // and the world's fog layer (render/airfog.js)
   return TSL.vec4(TSL.mix(TSL.output.rgb, TSL.reference('color', 'color', scene.fog), gone), TSL.output.a);
 };
 // It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
@@ -234,8 +235,6 @@ for (const o of [plainGround, plainGrid, plainAxes]) { o.frustumCulled = false; 
 export function showPlainGround(on) { ground.material.visible = groundRim.visible = !on; plainGround.visible = plainGrid.visible = plainAxes.visible = !!on; }
 export const plainGroundShown = () => plainGround.visible;
 scene.add(ground);
-// the first fog layer a world asks for: while the water holds the scene's fog it takes the layer in itself (watervolumes.js)
-onFogLayer(() => { if (!scene.fogNode) { scene.fogNode = airFogNode(scene.fog); groundUnderFog(null); } });
 
 globalThis.THREE = Object.assign({}, THREE, TSL);
 // We render FORWARD (single color target), not the engine's MRT pipeline: an mrtNode in a forward pipeline emits an

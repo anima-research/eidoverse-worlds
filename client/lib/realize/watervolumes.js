@@ -7,7 +7,7 @@ import { zonesOf, waterVolumes, physicsVolumesOf, speedFactorAt, zoneChangeTouch
 import { worldPose } from '../../../shared/protocol/simlayer.js';
 import { levelWaterInfo, surfaceHeightAt, waterAt as levelWaterAt, showUnderside } from '../water.js';
 import { serverNow } from '../serverclock.js';
-import { airFogNode, fogLayerOn } from '../render/airfog.js';
+import { airFogNode } from '../render/airfog.js';
 let hideSkyForWater = (_on) => {};
 export function setSkyHider(fn) { hideSkyForWater = typeof fn === 'function' ? fn : () => {}; }
 // the default ground fogs itself, so the scene's fog node never meets it: it is handed the water's fog as a wrapper
@@ -87,7 +87,7 @@ const fogFn = Fn(([color, a, b]) => {
   });
   return out;
 });
-let installed = false, layered = false, dirty = true, fold = { entities: {} };
+let installed = false, dirty = true, fold = { entities: {} };
 const warned=new Set();
 function warn(message){if(!warned.has(message)){warned.add(message);report('water',new Error(message));}}
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -211,9 +211,8 @@ export function updateWaterView() {
   waterCount.value = waters.length > 0 || lvl ? 1 + waters.length : 0;
   // installed for the life of the water, never swapped at the surface: a new fog node rebuilds every pipeline (#306)
   const on = waters.length > 0 || !!levelWaterInfo();
-  // (or for the world's first fog layer, which every program is rebuilt for anyway)
-  if (on && (!installed || layered !== fogLayerOn())) { layered = fogLayerOn(); scene.fogNode = fogFn(airFogNode(scene.fog), cameraPosition, positionWorld); installed = true; groundUnderFog((air) => fogFn(air, cameraPosition, positionWorld)); }
-  if (!on && installed) { scene.fogNode = fogLayerOn() ? airFogNode(scene.fog) : null; installed = false; groundUnderFog(null); }
+  if (on && !installed) { scene.fogNode = fogFn(airFogNode(scene.fog), cameraPosition, positionWorld); installed = true; groundUnderFog((air) => fogFn(air, cameraPosition, positionWorld)); }
+  if (!on && installed) { scene.fogNode = airFogNode(scene.fog); installed = false; groundUnderFog(null); }
 }
 export function updateWater() {
   clock.value=(serverNow()%3600000)/1000;

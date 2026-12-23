@@ -8,21 +8,14 @@
 // Unity HDRP measure along the view, as here. The two parts are two fogs in a row, so what they let through multiplies
 // (Godot takes the greater of the two, which leaves a crease where they cross).
 //
-// Built only once a world asks for a layer: until then every program is three's own, and turning it on rebuilds them once.
+// In every program from boot, and passed over at density 0: added when a world first asked, it rebuilt them all in one frame.
 import * as TSL from 'three/tsl';
 
 const top = TSL.uniform(0).setGroup(TSL.renderGroup), density = TSL.uniform(0).setGroup(TSL.renderGroup);
-const made = new Set();
-let on = false, wanted = 0, muted = false;
-/** Whether a layer has been asked for on this page. It stays built afterwards: at density 0 it takes nothing. */
-export const fogLayerOn = () => on;
-/** Told once, when the first layer is asked for (core.js: the ground's own haze and the scene's fog node). */
-export const onFogLayer = (fn) => { made.add(fn); };
+let wanted = 0, muted = false;
 /** The world's layer: the height of its top, metres, and its density per metre below it (negative: above it; 0: none). */
 export function setFogLayer(height, perMetre) {
   top.value = height; wanted = perMetre; density.value = muted ? 0 : wanted;
-  if (on || !perMetre) return;
-  on = true; for (const fn of made) fn();
 }
 /** While the eye is under water there is no air for the layer to lie in: the water's own optics are what is seen. */
 export function muteFogLayer(mute) { muted = !!mute; density.value = muted ? 0 : wanted; }
@@ -33,10 +26,12 @@ export function fogLayerShare(at) {
   const inside = TSL.max(a, b).div(TSL.max(a.sub(b).abs(), 1e-4)).clamp(0, 1);         // the share of the way that is in it
   return TSL.float(1).sub(TSL.exp(TSL.abs(density).mul(TSL.distance(eye, at)).mul(inside).negate()));
 }
-/** `gone` (the distance fog's share) with the layer's added, if there is one. */
-export const withFogLayer = (gone) => (on ? TSL.float(1).sub(TSL.float(1).sub(gone).mul(TSL.float(1).sub(fogLayerShare(TSL.positionWorld)))) : gone);
-/** The whole of the air's fog as a scene.fogNode over `fog` (a FogExp2). */
+/** `gone` (the distance fog's share) with the layer's added. */
+export const withFogLayer = (gone) => TSL.Fn(() => { const g = TSL.float(gone).toVar();
+  TSL.If(density.notEqual(0), () => { g.assign(TSL.float(1).sub(TSL.float(1).sub(g).mul(TSL.float(1).sub(fogLayerShare(TSL.positionWorld))))); }); return g; })();
+let air = null;
+/** The whole of the air's fog as the scene's fogNode over its `fog` (a FogExp2): one node for the page, so putting it back rebuilds nothing. */
 export function airFogNode(fog) {
   const ref = (k, t) => TSL.reference(k, t, fog).setGroup(TSL.renderGroup);
-  return TSL.fog(ref('color', 'color'), withFogLayer(TSL.densityFogFactor(ref('density', 'float'))));
+  return air ??= TSL.fog(ref('color', 'color'), withFogLayer(TSL.densityFogFactor(ref('density', 'float'))));
 }

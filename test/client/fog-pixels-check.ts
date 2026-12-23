@@ -30,9 +30,9 @@ try {
       const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
       return Object.fromEntries(Object.entries(uv).map(([k, [u, v]]) => { const d = x.getImageData(Math.round(u * im.width) - 1, Math.round(v * im.height) - 1, 3, 3).data; let t = 0; for (let i = 0; i < 36; i += 4) t += lin(d[i]); return [k, +(t / 9).toFixed(4)]; })); };
     g.__env = async (e) => (await import('/lib/sky/sky.js')).applyEnvironment({ tonemapMode: 'linear', fogDensity: 0, fogLightColor: 0xffffff, ...e }); return true;`);
-  const state = () => js(`const { scene } = await import('/lib/core.js'); return { node: !!scene.fogNode, dome: scene.children.some((c) => c.name === 'sky fog') };`);
-  const s0 = await state();
-  check("FL1 a world that asks for no layer has three's own fog and nothing drawn over its sky", !s0.node && !s0.dome, JSON.stringify(s0));
+  const s0 = await js(`const { scene } = await import('/lib/core.js'), node = scene.fogNode, dome = scene.children.some((c) => c.name === 'sky fog');
+    await __env({ fogHeight: 3, fogHeightDensity: 0.1 }); const kept = !!node && scene.fogNode === node; await __env({}); return { kept, dome };`);
+  check("FL1 a world's first layer comes on with the fog node the page began with (another rebuilds every program: 1 to 3 s in one go), and until then nothing is drawn over the sky", s0.kept && !s0.dome, JSON.stringify(s0));
 
   // black boxes 2 m, 10 m and 40 m off at eye height in a layer 3 m deep; one stands above it
   const K = 0.1;

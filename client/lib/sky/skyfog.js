@@ -4,7 +4,7 @@
 // whichever sky is up, in the fog's colour, as thick as the layer is along that way out to FAR. There is none until a world asks.
 import * as TSL from 'three/tsl';
 import { THREE, scene, camera } from '../core.js';
-import { fogLayerOn, fogLayerShare, muteFogLayer } from '../render/airfog.js';
+import { fogLayerShare, muteFogLayer } from '../render/airfog.js';
 import { atFarPlane } from './sky-far.js';
 
 const FAR = 400;   // metres a look at the sky goes on through the layer: a little past the ground's own end, so a layer seen from above softens into the horizon
@@ -24,7 +24,7 @@ function build() {
 }
 /** Every frame (sky.js updateSky): the dome rides the eye, and is drawn while a layer has any density. */
 export function updateSkyFog(perMetre) {
-  if (!fogLayerOn()) return;
+  if (!dome && !perMetre) return;
   if (!dome) scene.add(dome = build());
   camera.getWorldPosition(dome.position);
   dome.visible = !hidden && perMetre !== 0;
