@@ -9,6 +9,7 @@ import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
 import { storeNew, mkdirDurable, replaceDurable, syncFile, syncDir } from "./durable.ts";
 import { ingestHeightmap } from "./heightmap.ts";
+import { decodeBake } from "../shared/gibake.js";
 import { readCappedBytes } from "./request-body.ts";
 import { checkFile } from "./buildcheck-queue.ts";
 import { envNumber } from "./limits.ts";
@@ -469,6 +470,16 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
     if (hfresh) charge();
     console.log(`[upload] heightmap ${r.grid} (${r.w}×${r.h}, ${r.bits}-bit) by ${upBy}`);
     return new Response(JSON.stringify(r), { headers: { "content-type": "application/json" } });
+  }
+  // a gi-volume's stored bake (shared/gibake.js; docs/design/STORED-GI-BAKE.md): read whole and checked before it is kept
+  if (url.searchParams.get("as") === "gi-bake") {
+    const bake = decodeBake(body);
+    if (bake.error) return new Response(`not stored: ${bake.error}`, { status: 415 });
+    const hex = sha256Bytes(body), rel = `store/gi/${hex.slice(0, 16)}.gi`;
+    mkdirDurable(join(OPT_DIR, "store", "gi"));
+    if (storeNew(join(OPT_DIR, rel), body)) charge();
+    console.log(`[upload] baked light ${rel} (${bake.counts!.join("×")} probes, ${(body.length / 1e3).toFixed(0)}KB) by ${upBy}`);
+    return new Response(JSON.stringify({ bake: `sha256:${hex}` }), { headers: { "content-type": "application/json" } });
   }
   if (url.searchParams.get("as") === "audio") {
     const kind = sniffAudio(body);

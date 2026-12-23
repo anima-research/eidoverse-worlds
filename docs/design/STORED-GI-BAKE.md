@@ -85,4 +85,5 @@ The person who can edit sees it on the card: *stored*, *stored, out of date: bak
 
 - One grid is drawn at a time, the volume nearest the view, as before. Two rooms seen through a door: the farther is flat.
 - An old bake's file stays in the store. The store has no cleaner for anything yet.
-- No bake while a headset session presents, as before. A stored one can be loaded in a headset.
+- Nothing is baked or loaded while a headset session presents, as before: a stored bake is loaded on the page, before entering
+  VR or after, and a grid that is there when you enter goes on lighting the room.

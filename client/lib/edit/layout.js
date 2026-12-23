@@ -182,6 +182,11 @@ function build() {
         run: () => createAtLook({ zone: { shape: 'box', size: [...GI_PLACE.size] }, 'gi-volume': {}, label: GI_PLACE.label }, { what: 'create GI volume', yOffset: GI_PLACE.size[1] / 2 }),
         title: 'A box of baked bounce light for a room (Godot\'s VoxelGI, Unity\'s Adaptive Probe Volume): its lamps\' light off the walls, floor and furniture. It stands where the camera is looking; resize it with the scale tool. What moves is left out of the bake',
       });
+      lights.push({
+        label: 'Reflection probe',
+        run: () => createAtLook({ zone: { shape: 'box', size: [...GI_PLACE.size] }, 'reflection-probe': {}, label: 'Reflection probe' }, { what: 'create reflection probe', yOffset: GI_PLACE.size[1] / 2 }),
+        title: 'A box fitted to a room: inside it, metal and glass reflect the room instead of the sky (Godot\'s and Unity\'s Reflection Probe). It stands where the camera is looking; fit it to the walls with the scale tool and keep its middle clear',
+      });
       const effects = ESSENTIAL_NAMES.map((name) => ({
         label: cap(name),
         run: () => createAtLook({ particles: { effect: name, playing: true }, label: name }, { what: `create ${name} effect`, yOffset: 0.5 }),

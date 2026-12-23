@@ -40,6 +40,12 @@ try {
   check("...and nothing refused was stored", stored === 0, `${stored} entries under store/`);
   u = await up(new Uint8Array(1_000_000));
   check("exactly UPLOAD_CAP is read (refused for what it is, not its size)", u.status !== 413, `${u.status} ${u.text.slice(0, 80)}`);
+  // a gi-volume's stored bake (?as=gi-bake): checked before it is kept, and served again by its whole content address
+  const { encodeBake } = await import("../../shared/gibake.js"), good = encodeBake({ counts: [2, 2, 2], settings: "00".repeat(8), listed: [], sh: new Uint16Array(8 * 27) });
+  const send = (body: Uint8Array, key = KEY) => fetch(`${door.BASE}/upload?as=gi-bake`, { method: "POST", body, headers: { authorization: `Bearer ${key}` } });
+  const junk = await send(good.slice(0, -2)), stranger = await send(good, "nobody"), none = (() => { try { return readdirSync(join(OPT, "store", "gi")).length; } catch { return 0; } })();
+  const kept = await send(good), { bake } = kept.ok ? await kept.json() as any : { bake: "" }, back = await fetch(`${door.BASE}/eido/sha256/${bake.slice(7)}`), same = back.ok && Buffer.from(await back.arrayBuffer()).equals(Buffer.from(good));
+  check("a stored bake cut short, or sent without the door's key, is refused and not kept; a whole one comes back byte for byte by its address", junk.status === 415 && stranger.status === 401 && none === 0 && same, `${junk.status} ${stranger.status} ${none} ${bake} ${back.status}`);
 } finally { await door.cleanup(S.fail ? 1 : 0); }
 // A cap an operator raises past Bun's own request-body limit (128 MiB, answered with a bare 413 before any route runs):
 // server.ts moves that limit with the cap, so a body between the two is read to its end.

@@ -455,13 +455,28 @@ await tryRow('EN', async () => {
   check('EN7 …the client reads it beside the exposure (sky.js applyWorldEnvironment sets the curve through render/tonemap.js)', /setTonemap\(renderer, e\.tonemapMode\)/.test(read('client/lib/sky/sky.js')), '');
 });
 
+// ===================================================================== reflection-probe: a room's reflections (Godot's, Unity's, Resonite's ReflectionProbe)
+await tryRow('RF', async () => {
+  const W = scratchWorld('w2r-rf').seed({ room: { pos: [0, 1.5, 0] }, ball: { pos: [5, 1, 0] } }), put = (id: string, component: string, value: any) => W.call('set', { id, component, value });
+  const none = put('room', 'reflection-probe', {}); put('ball', 'zone', { shape: 'sphere', radius: 2 }); const round = put('ball', 'reflection-probe', {});
+  put('ball', 'zone', { shape: 'box', size: [2, 2, 2], global: true }); const everywhere = put('ball', 'reflection-probe', {});
+  put('room', 'zone', { shape: 'box', size: [6, 3, 6] }); const held = put('room', 'reflection-probe', { interior: true }), ok = put('room', 'reflection-probe', {});
+  check('RF1 a reflection-probe needs a box zone of its own, not a round or a global one; Godot\'s other fields are held', code(none) === 'needs' && code(round) === 'shape' && code(everywhere) === 'shape' && code(held) === 'reserved' && ok.ok, [none.refused, round.refused, everywhere.refused, held.refused, ok.refused]);
+  // who wins where boxes overlap: read from the world alone, so every viewer has the same answer
+  const { reflectionProbesOf } = await import('../../shared/zone.js');
+  const E = (size: number[], z: any = {}, scale = [1, 1, 1]) => ({ c: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale }, zone: { shape: 'box', size, ...z }, 'reflection-probe': {} } });
+  const order = (entities: any) => reflectionProbesOf({ entities }).map((p: any) => p.id).join();
+  const got = [order({ hall: E([9, 9, 9]), cupboard: E([1, 1, 1]) }), order({ cupboard: E([1, 1, 1]), hall: E([9, 9, 9], { priority: 1 }) }), order({ a: E([2, 2, 2]), b: E([2, 2, 2]) }), order({ b: E([2, 2, 2]), a: E([2, 2, 2]) }), order({ a: E([1, 1, 1], {}, [9, 9, 9]), b: E([3, 3, 3]) }), order({ a: E([1, 1, 1]), off: { c: { ...E([1, 1, 1]).c, disabled: true } } })];
+  check('RF2 where boxes overlap: the higher priority, then the smaller as it stands (its thing\'s scale counted), then the later id, whatever order the world lists them in', JSON.stringify(got) === JSON.stringify(['cupboard,hall', 'hall,cupboard', 'b,a', 'b,a', 'b,a', 'a']), got);
+});
+
 // ===================================================================== gi-volume: the world's baked bounce in a zone (an irradiance probe volume: Godot LightmapGI's probes, Bevy)
 await tryRow('GV', async () => {
   const V = COMPONENTS['gi-volume'];
-  check('GV1 gi-volume: on a thing; energy (0..16, Godot\'s word for a bake\'s scale), spacing (m, 0.25..8), bounces (int 0..2); absent meanings written, no stored defaults', V?.on === 'thing' && keys(V?.fields) === keys({ energy: 1, spacing: 1, bounces: 1 }) && V.fields.bounces === 'int'
+  check('GV1 gi-volume: on a thing; energy (0..16, Godot\'s word for a bake\'s scale), spacing (m, 0.25..8), bounces (int 0..2); absent meanings written, no stored defaults', V?.on === 'thing' && keys(V?.fields) === keys({ energy: 1, spacing: 1, bounces: 1, bake: 1 }) && V.fields.bounces === 'int'
     && V.ranges?.energy?.min === 0 && V.ranges?.energy?.max === 16 && V.ranges?.spacing?.min === 0.25 && V.ranges?.spacing?.max === 8 && V.ranges?.bounces?.min === 0 && V.ranges?.bounces?.max === 2 && V.units?.spacing === 'm'
-    && ['energy', 'spacing', 'bounces'].every((k) => !!V.absentMeans?.[k] && !!V.docs?.[k]) && !V.defaults, V);
-  check('GV1 …its help and PROTOCOL §4 spell it energy, and neither says strength', /energy\?/.test(V?.help ?? '') && !/strength/.test(JSON.stringify([V?.help, V?.docs, V?.absentMeans])) && /`gi-volume \{energy\?, spacing\?, bounces\?\}`/.test(read('spec/PROTOCOL.md')), V?.help);
+    && ['energy', 'spacing', 'bounces', 'bake'].every((k) => !!V.absentMeans?.[k] && !!V.docs?.[k]) && !V.defaults, V);
+  check('GV1 …its help and PROTOCOL §4 spell it energy, and neither says strength', /energy\?/.test(V?.help ?? '') && !/strength/.test(JSON.stringify([V?.help, V?.docs, V?.absentMeans])) && /`gi-volume \{energy\?, spacing\?, bounces\?, bake\?\}`/.test(read('spec/PROTOCOL.md')), V?.help);
   const W = scratchWorld('w2r-gi').seed({ room: { pos: [0, 1.5, 0] }, ball: { pos: [5, 1, 0] }, sky2: { pos: [9, 1, 0] } });
   const C = (id: string) => W.state().entities[id].c;
   let r = W.call('set', { id: 'room', component: 'gi-volume', value: {} });
@@ -479,6 +494,11 @@ await tryRow('GV', async () => {
   check('GV3 …an empty one too, and nothing is filled in (absent means the default)', r3.ok && JSON.stringify(C('room')['gi-volume']) === '{}', [r3.refused, C('room')['gi-volume']]);
   const bad = [{ spacing: 0.1 }, { spacing: 9 }, { bounces: 3 }, { bounces: 1.5 }, { energy: -1 }, { energy: 17 }, { energy: 'bright' }].map((value) => code(W.call('set', { id: 'room', component: 'gi-volume', value })));
   check('GV4 out of range, not an int or not a number is refused (spacing 0.1 / 9, bounces 3 / 1.5, energy −1 / 17 / a string), and the stored one is kept', bad.every((c) => c === 'shape' || c === 'bounds') && JSON.stringify(C('room')['gi-volume']) === '{}', bad);
+  // a stored bake: an address and nothing else, written by whoever may edit the volume
+  const A = `sha256:${'a'.repeat(64)}`, put = (value: any, who?: string) => W.call('set', { id: 'room', component: 'gi-volume', value, merge: true }, who);
+  const wrong = [{ bake: [1, 2, 3] }, { bake: 'store/gi/a.gi' }, { bake: 'sha256:abc' }].map((v) => code(put(v)));
+  W.call('set', { id: '@world', component: 'default-role', value: { role: 'basic' } }); const guest = put({ bake: A }, 'mallory'), was = C('room')['gi-volume'].bake, owner = put({ bake: A });
+  check('GV7 bake takes a content address, never the numbers or a path; somebody with no build rights is refused, dry or not, and the owner is not', wrong.every((c) => c === 'shape') && !guest.ok && !put({ bake: A }, 'mallory').ok && was === undefined && owner.ok && C('room')['gi-volume'].bake === A, [wrong, guest, owner.refused]);
   const unk = W.call('set', { id: 'room', component: 'gi-volume', value: { strength: 2 } });
   check('GV4 …an unknown field is refused (schema): the old spelling strength among them (renamed while trial, no alias)', code(unk) === 'schema', unk.refused);
   const dz = W.call('delete', { id: 'room', component: 'zone' });

@@ -56,6 +56,7 @@ const CARDS = {
   GiVolume: { key: 'gi-volume', show: ['spacing', 'energy', 'bounces'], writeDp: 3,
     editor: { spacing: { ui: { t: 'num', step: 0.25, dp: 2, absent: 1.5, def: false } }, energy: { ui: { t: 'num', step: 0.1, dp: 2, absent: 1, def: false } },
       bounces: { ui: { t: 'num', step: 1, dp: 0, absent: 1, def: false } } } },
+  ReflectionProbe: { key: 'reflection-probe', show: [], editor: {} },
   Mesh: { key: 'mesh', show: ['shape'], extra: ['size.x', 'size.y', 'size.z'], editor: { shape: { ui: { t: 'enum' } } } },
   Light: { key: 'light', show: ['kind', 'color', 'intensity', 'range', 'decay', 'angle', 'inner', 'shadows', 'important', 'daytime'], writeDp: null,
     editor: { kind: { ui: { t: 'enum' } }, angle: { ui: { t: 'num', step: 5, deg: true, wdp: 6 } }, inner: { ui: { t: 'num', step: 5, deg: true, wdp: 6 } }, shadows: { ui: { t: 'check' } },

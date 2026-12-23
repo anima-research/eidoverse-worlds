@@ -1,6 +1,8 @@
 import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug } from './lib/realize/watervolumes.js';
 import { applyWorldLook, setLookObjects } from './lib/render/worldlook.js';
-import { updateGi, setGiObjects, giDebug } from './lib/render/gi.js';
+import { updateGi, giDebug } from './lib/render/gi.js';
+import { updateReflectionProbes, reflectionProbeDebug } from './lib/render/reflection-probe.js';
+import { setRoomObjects } from './lib/render/static-room.js';
 
 import { say } from './lib/net.js';
 import { setInputAvailable } from './lib/player/input.js';
@@ -28,6 +30,7 @@ import { initStructureUI } from './lib/edit/structure_ui.js';
 import { initCauses } from './lib/realize/livechat.js';
 import './lib/realize/emitters.js';
 import './lib/realize/pictures.js';
+import './lib/edit/gi-card.js';
 import './lib/realize/material.js';
 import { tickSounds } from './lib/realize/sounds.js';
 import { tickVideos } from './lib/realize/videos.js';
@@ -466,8 +469,9 @@ setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
 setGroundFogWearer(groundUnderFog);
 registerSystem('water', updateWater);
-setGiObjects(() => entities);
+setRoomObjects(() => entities);
 registerSystem('gi', updateGi);
+registerSystem('reflection-probe', updateReflectionProbes);
 registerSystem('me-drive', (dt) => {
   updateInput(dt);
   updateGetUp();
@@ -805,7 +809,7 @@ const EW = globalThis.EW = {
   grassDiag,
   setCloudQuality,
   water: waterDebug,
-  gi: giDebug,
+  gi: giDebug, reflections: reflectionProbeDebug,
   warm: warmStats,
   budget: budgetStats,
   lanes: () => ({ sched: schedLaneStats(), load: loadLaneStats() }),

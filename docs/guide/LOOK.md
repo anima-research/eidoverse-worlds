@@ -88,7 +88,9 @@ away. At 0.005 that is about 170 m. The fog's colour follows the sky.
 | `ssilRadius`, `ssilIntensity`, `ssilNormalRejection` | how far it reaches in metres, how strong it is, and how much surfaces facing away are left out | 5, 1, 1 |
 
 For a room whose lamps should light it by bouncing off its walls, also from off screen, put a `gi-volume` on a thing with
-a box `zone` round the room. Each viewer turns that on for themselves (Global illumination, off by default).
+a box `zone` round the room. Each viewer turns that on for themselves (Global illumination, off by default). When the room is
+done, press **Bake and store** on the volume's card in the browser: everyone then downloads the light instead of baking it.
+Change a lamp or move a wall and the stored light is no longer used, until you press it again.
 
 ### Auto exposure
 
@@ -118,3 +120,15 @@ black.
 
 Metal and very smooth things reflect the sky you set. If yours look black, there is no light where they are looking: with
 no sky, or at night, a mirror is dark.
+
+Indoors they should reflect the room. Put a `reflection-probe` on a thing with a box `zone`, fitted to the walls (in the
+browser: Create ▸ Light ▸ Reflection probe, then the scale tool):
+
+```
+act {verb: "create", args: {components: {label: "hall reflections", transform: {pos: [0, 1.6, 0]}, zone: {shape: "box", size: [6, 3, 6]}, "reflection-probe": {}}}}
+```
+
+- Keep the middle of the box clear: the room is seen from there.
+- One box a room. Where two overlap the higher zone `priority` wins, then the smaller box.
+- It changes reflections only. A plain wall is lit as before.
+- What moves, and people, are not in the picture. It is taken again when the room, its lamps or the hour change.

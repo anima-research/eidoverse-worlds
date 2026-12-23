@@ -158,7 +158,10 @@ const DEFS = [
     fallback: { visual: 'nothing drawn (builder mode draws a GI volume\'s box)', text: 'a <shape> zone' }, note: 'wire: comp.zone {shape, size?, radius?, height?, priority?, blend?, weight?, global?}' },
   { name: 'GiVolume', category: 'Volumes', needs: ['Zone'], summary: 'baked bounce light for a still room inside its box zone: its lamps\' light off the walls, floor and furniture (Godot\'s VoxelGI, Unity\'s Adaptive Probe Volume)',
     params: paramsOf('GiVolume'),
-    fallback: { visual: 'lit as if it had none', text: 'a GI volume' }, note: 'wire: comp[\'gi-volume\'] {energy?, spacing?, bounces?}; its zone is the thing\'s own zone (a box)' },
+    fallback: { visual: 'lit as if it had none', text: 'a GI volume' }, note: 'wire: comp[\'gi-volume\'] {energy?, spacing?, bounces?, bake?}; its zone is the thing\'s own zone (a box)' },
+  { name: 'ReflectionProbe', category: 'Volumes', needs: ['Zone'], summary: 'metal and glass inside its box zone reflect the room instead of the sky (Godot\'s, Unity\'s and Resonite\'s ReflectionProbe)',
+    params: paramsOf('ReflectionProbe'),
+    fallback: { visual: 'reflections as outdoors', text: 'a reflection probe' }, note: 'wire: comp[\'reflection-probe\'] {}; its zone is the thing\'s own zone (a box)' },
   { name: 'Annotation', category: 'Data', summary: 'any other data a world invents (recipe, notice, story…)',
     params: { type: { t: 'text', default: null, required: true }, data: { t: 'json', default: null } }, fallback: { text: 'components: <type>' } },
   { name: 'Sky', category: 'World', world: true, summary: 'the time of day, the clock, clouds and light',
@@ -285,6 +288,7 @@ export function componentsOf(ent) {
     if (key === 'mesh' && isBag(data)) { out.push({ type: 'Mesh', key, params: { ...data } }); continue; }
     if (key === 'zone' && isBag(data)) { out.push({ type: 'Zone', key, params: { ...data } }); continue; }
     if (key === 'gi-volume' && isBag(data)) { out.push({ type: 'GiVolume', key, params: { ...data } }); continue; }
+    if (key === 'reflection-probe' && isBag(data)) { out.push({ type: 'ReflectionProbe', key, params: { ...data } }); continue; }
     if (key === 'pivot' && isBag(data) && Array.isArray(data.pos) && data.pos.length === 3 && Object.keys(data).every((k) => k === 'pos')) { out.push({ type: 'Pivot', key, params: { pos: data.pos } }); continue; }
     const simple = { sockets: ['Sockets', 'slots'], reactions: ['Reactions', 'actions'], structure: ['Structure', 'plan'], captions: ['Captions', 'feed'], grabbable: ['Grabbable', 'spec'], openable: ['Openable', 'spec'] };
     if (simple[key]) { out.push({ type: simple[key][0], key, params: { [simple[key][1]]: data } }); continue; }
@@ -357,6 +361,7 @@ export function entityOf({ components, stamps = {} }) {
       case 'Mesh': comp[inst.key ?? 'mesh'] = { ...p }; break;
       case 'Zone': comp[inst.key ?? 'zone'] = { ...p }; break;
       case 'GiVolume': comp[inst.key ?? 'gi-volume'] = { ...p }; break;
+      case 'ReflectionProbe': comp[inst.key ?? 'reflection-probe'] = { ...p }; break;
       case 'Particles': case 'Picture': case 'Sound': case 'Video': {
         const rec = RECORDS[inst.type]; const bag = {};
         for (const [k, v] of Object.entries(p)) bag[rec.params[k]?.wire ?? k] = v;

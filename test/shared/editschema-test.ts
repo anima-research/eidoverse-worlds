@@ -621,7 +621,7 @@ console.log("\nInstances, the draft antra/instances:");
     titles.indexOf("Zone") > 0 && titles.indexOf("GI Volume") === titles.indexOf("Zone") + 1 && card("Zone")?.removable && card("GI Volume")?.removable && card("GI Volume")?.category === "Volumes", titles);
   const zrows = (card("Zone")?.fields ?? []).filter((k: string) => !k.includes("json|")), grows = (card("GI Volume")?.fields ?? []).filter((k: string) => !k.includes("json|"));
   check("GV1 …Zone: shape, size x / y / z, blend, weight, priority, global", JSON.stringify(zrows) === JSON.stringify(["zone.shape", "zone.size.x", "zone.size.y", "zone.size.z", "zone.blend", "zone.weight", "zone.priority", "zone.global"]), zrows);
-  check("GV1 …GI Volume: probe spacing, energy, bounces, then the bake's status", JSON.stringify(grows) === JSON.stringify(["gi.spacing", "gi.energy", "gi.bounces", "gi.status"]), grows);
+  check("GV1 …GI Volume: probe spacing, energy, bounces, then the bake's status, whether one is stored, and the button that stores one", JSON.stringify(grows) === JSON.stringify(["gi.spacing", "gi.energy", "gi.bounces", "gi.status", "gi.kept", "gi.store"]), grows);
   const F = (k: string) => fieldAt(S, k);
   check("GV1 …each row reads its value or what absence means, in the registry's units and range (size 6 3 6 m; spacing 1.5 m in 0.25..8; energy 1 ×; bounces 1 in 0..2; blend 0 m)",
     F("zone.size.x")?.value === 6 && F("zone.size.y")?.value === 3 && F("zone.size.x")?.unit === "m" && F("gi.spacing")?.value === 1.5 && F("gi.spacing")?.unit === "m" && F("gi.spacing")?.min === 0.25 && F("gi.spacing")?.max === 8

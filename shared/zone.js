@@ -54,6 +54,22 @@ export function physicsVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}
   }
   return out.sort(cmp);
 }
+/** The reflection probes (componentspec reflection-probe on a box zone) in world space, in the order they win where they overlap:
+ *  the higher zone priority, then the smaller box (Unreal's and Unity's rule: the cupboard inside the hall), then the later id
+ *  (every zone's rule). Read from the world alone, so it is the same for every viewer. [{id, center, q, size, blend, weight, priority}] */
+export function reflectionProbesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
+  const out = [];
+  for (const id of Object.keys(st?.entities ?? {})) {
+    const c = st.entities[id]?.c ?? {}, z = c.zone;
+    if (id === "@world" || !c["reflection-probe"] || typeof c["reflection-probe"] !== "object" || z?.shape !== "box" || z.global === true || !v3(z.size) || offChain(st, id)) continue;
+    const pose = poseOf(id); if (!pose || !v3(pose.pos)) continue;
+    const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1], q = Array.isArray(pose.q) && pose.q.length === 4 && pose.q.every(fin) ? [...pose.q] : [0, 0, 0, 1];
+    const size = z.size.map((x, i) => Math.abs(x) * scale[i]); if (!size.every((x) => x > 0)) continue;
+    out.push({ id, center: [...pose.pos], q, size, priority: Number.isInteger(z.priority) ? z.priority : 0, blend: fin(z.blend) && z.blend > 0 ? z.blend : 0, weight: fin(z.weight) ? Math.max(0, Math.min(1, z.weight)) : 1 });
+  }
+  const vol = (p) => p.size[0] * p.size[1] * p.size[2];
+  return out.sort((a, b) => b.priority - a.priority || vol(a) - vol(b) || (a.id < b.id ? 1 : -1));
+}
 /** physics-volume.modes' words (componentspec): the movement modes a volume may name */
 /** A room-sized box [x, y, z] m: what the editor places as a GI volume's zone (Create ▸ GI volume, Add Component). */
 export const ROOM_BOX = Object.freeze([6, 3, 6]);

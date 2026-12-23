@@ -454,8 +454,20 @@ export function inspectSchema(ent, id, live = {}) {
       baking: ['baking…', 'a probe a frame, from the room\'s still things and lamps'], stale: ['stale: rebakes shortly', 'new, or something it sees changed: it rebakes once the room has been still a moment'],
       baked: ['baked', 'what moves is never in it; an edit to a still thing or a lamp in it rebakes it'] };
     if (why) fields.unshift({ t: 'info', label: '', value: why });
-    else if (st && said[st]) fields.push({ t: 'info', k: 'status', label: 'bake', value: said[st][0], hint: said[st][1] });
+    else {
+      if (st && said[st]) fields.push({ t: 'info', k: 'status', label: 'bake', value: said[st][0], hint: said[st][1] });
+      const kept = typeof live.giStored === 'function' ? live.giStored(id) : g.bake ? null : '';   // '' none, 'stored', null not known yet, else why it isn't used
+      fields.push({ t: 'info', k: 'kept', label: 'stored', value: kept === null ? '…' : kept === '' ? 'no' : kept === 'stored' ? 'yes' : `out of date: ${kept}`,
+        hint: 'A stored bake is downloaded instead of baked by everyone who has global illumination on. It is not used once the room has changed' },
+      { t: 'btn', k: 'store', label: kept === '' ? 'Bake and store' : 'Bake again and store', client: true, hint: 'Bakes the room here, now, as it stands (lamps lit as they are, things that move left out), and keeps it for everyone. It takes from a few seconds to a minute' });
+    }
     groups.push({ group: 'gi', label: 'GI volume', types: ['gi-volume'], fields });
+  }
+
+  if (isBag(c['reflection-probe'])) {
+    const boxed = isBag(c.zone) && c.zone.shape === 'box' && c.zone.global !== true;
+    groups.push({ group: 'reflection', label: 'reflection probe', types: ['reflection-probe'], fields: [{ t: 'info', k: 'reflects', label: '', value: boxed ? 'inside its zone, metal and glass reflect the room' : '⚠ it reads a box zone: give this thing a box Zone (its extent)',
+      hint: 'The picture is taken from the middle of the box, and again when the room, its lamps or the hour change. Fit the box to the room and keep its middle clear. What moves is not in the picture' }] });
   }
 
   // the collider component (PROTOCOL §4), or the spawn verb's
@@ -811,6 +823,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
       case 'Mesh': sec.fields = claims('Mesh', 'mesh'); sec.removable = true; break;
       case 'Zone': sec.fields = claims('Zone', 'zone'); sec.removable = true; break;
       case 'GiVolume': sec.title = 'GI Volume'; sec.fields = claims('GiVolume', 'gi'); sec.removable = true; break;
+      case 'ReflectionProbe': sec.title = 'Reflection Probe'; sec.fields = claims('ReflectionProbe', 'reflection'); sec.removable = true; break;
       default:
         if (MOTION_GROUP[inst.type]) {
           const part = inst.params.part ?? motionNode(inst.key, null);
@@ -890,15 +903,15 @@ export function trustOp(name, live = {}) {
 
 const article = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
 const ZONE_SHAPES = ['box', 'sphere', 'capsule', 'cylinder'];
-/** The shapes a thing's zone may take: a box only while an effect on it reads a box (gi-volume, physics-volume: authority zoneRules). */
-const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['physics-volume'] !== undefined ? ['box'] : ZONE_SHAPES);
+/** The shapes a thing's zone may take: a box only while an effect on it reads a box (gi-volume, reflection-probe, physics-volume: authority zoneRules). */
+const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['reflection-probe'] !== undefined || c?.['physics-volume'] !== undefined ? ['box'] : ZONE_SHAPES);
 const NEEDS = {
   Zone: {
     met: (ent) => isBag(ent?.zone) && ent.zone.shape === 'box' && ent.zone.global !== true,
     plan: (ent, id, name) => {
       const box = { shape: 'box', size: [...ROOM_BOX] };
       if (!isBag(ent?.zone)) return { ops: [OP.set(id, 'zone', box)], brings: `a ${ROOM_BOX.join(' × ')} m box zone (its extent)` };
-      return { choice: { need: 'Zone', prompt: `${name === 'GiVolume' ? 'a GI volume' : `${article(name)} ${name}`} reads a box zone, and ${id}'s zone is ${ent.zone.global === true ? 'global' : `a ${ent.zone.shape}`} — make it a ${ROOM_BOX.join(' × ')} m box?`,
+      return { choice: { need: 'Zone', prompt: `${name === 'GiVolume' ? 'a GI volume' : name === 'ReflectionProbe' ? 'a reflection probe' : `${article(name)} ${name}`} reads a box zone, and ${id}'s zone is ${ent.zone.global === true ? 'global' : `a ${ent.zone.shape}`} — make it a ${ROOM_BOX.join(' × ')} m box?`,
         options: [{ v: 'box', label: `make its zone a ${ROOM_BOX.join(' × ')} m box`, ops: [OP.set(id, 'zone', box)] }] } };
     },
   },
@@ -978,7 +991,7 @@ function addOwnOps(ent, id, name, value, live = {}) {
     if (c.motion) return { ops: [], errors: [`${id} already moves as a whole (${c.motion.type}) — remove it first, or add this one to a part`] };
     return { ops: [OP.set(id, 'motion', motion[name])], errors: [] };
   }
-  const simple = { Zone: ['zone', { shape: 'box', size: [...ROOM_BOX] }], GiVolume: ['gi-volume', {}], Pivot: ['pivot', { pos: Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? value : [0, 0, 0] }], Lock: ['lock', true], Hidden: ['hidden', true], Label: ['label', typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : 'unnamed'],
+  const simple = { Zone: ['zone', { shape: 'box', size: [...ROOM_BOX] }], GiVolume: ['gi-volume', {}], ReflectionProbe: ['reflection-probe', {}], Pivot: ['pivot', { pos: Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? value : [0, 0, 0] }], Lock: ['lock', true], Hidden: ['hidden', true], Label: ['label', typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : 'unnamed'],
     Particles: ['particles', { effect: typeof value === 'string' && value ? value : 'fire' }], LookAt: ['look-at', { target: '@viewer' }], Story: ['story', { title: 'Untitled', text: 'Why is this here?' }], Text: ['text', { text: 'Hello' }], Reactions: ['reactions', {}], Stage: ['stage', {}] };
   if (simple[name]) { const [type, data] = simple[name]; if (c[type] != null) return { ops: [], errors: [`${id} already has ${name}`] }; return { ops: [OP.set(id, type, data)], errors: [] }; }
   if (name === 'Light') {

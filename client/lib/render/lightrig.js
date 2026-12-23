@@ -417,7 +417,7 @@ export function worldLights() {
       dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
     }
     out.push({ key: r.key, pos: worldPosOf(r, new THREE.Vector3()), color: r.color, intensity: r.intensity, range: r.range, decay: r.decay,
-      spot: r.spot, dir, dayAware: r.dayAware });
+      spot: r.spot, dir, dayAware: r.dayAware, obj: r.obj });   // obj: what holds it (static-room.js)
   }
   return out;
 }

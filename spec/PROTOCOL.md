@@ -288,7 +288,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `collider {shape, enabled?, blocks?, layer?, mask?}` (mesh, box or sphere; absent, its size decides), `places` (named places to walk to, in the
   thing's own frame; on `@world`, world coordinates),
   `openable`, `physics`, `grabbable`, `particles`, `script:<name>`, `zone`, `water` (a body),
-  `water-exclusion`, `physics-volume`, `gi-volume`,
+  `water-exclusion`, `physics-volume`, `gi-volume`, `reflection-probe`,
   `physics-joint:<name>` (the constraint between two bodies) and `joint` (a skeleton node), both
   reserved, and on
   `@world`: `about`, `bounds`, `spawn`, `roles:<identity>`, `default-role`,
@@ -384,10 +384,19 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `[1]` (eidosim carries no layers between things), so a collider whose layer leaves out 1 is met by hulls alone, and
   only by those that scan it; a dynamic thing must keep 1 in its layer. A still collider's mask is unread. Every
   stored world (no layer, no mask) collides as before. `solidOff(c, kind, mask)` is the one reading.
-- **A GI volume is `gi-volume {energy?, spacing?, bounces?}`** on a thing with a box `zone`, not a global one: an
+- **A GI volume is `gi-volume {energy?, spacing?, bounces?, bake?}`** on a thing with a box `zone`, not a global one: an
   irradiance probe volume (three's LightProbeGrid; Godot LightmapGI's probes, Bevy's irradiance volumes): the world's lamps and opaque things inside it are baked into light probes `spacing` m
   apart (0.25..8, absent 1.5) with `bounces` more bounces (0..2, absent 1), lit × `energy` (0..16, absent 1). Look only:
-  the look is the owner's, and each viewer's GI setting decides the cost, or none. client/lib/render/gi.js
+  the look is the owner's, and each viewer's GI setting decides the cost, or none. client/lib/render/gi.js. `bake` names a
+  stored bake by its content (`sha256:<64 hex>`, `GET /eido/sha256/<hex>`): light probe coefficients in the thing's own frame, with
+  hashes of what it was made from. A reader uses it only while the world still gives those hashes; otherwise the volume is as
+  if it had none. The format and the test are shared/gibake.js, the reasons docs/design/STORED-GI-BAKE.md
+- **A reflection probe is `reflection-probe {}`** on a thing with a box `zone`, not a global one (Godot's, Unity's and
+  Resonite's ReflectionProbe): inside the box, what a surface reflects is the room, seen from the box's centre, in place of
+  the sky; the diffuse light is untouched. Look only. Where boxes overlap the higher zone `priority` wins, then the smaller
+  box, then the later id, and each takes what those before it left; the zone's `blend` fades it outside the box and its
+  `weight` scales it. A renderer takes the picture itself and draws a bounded number of probes, the nearest the eye
+  (`PROBE_BOUNDS`). shared/zone.js `reflectionProbesOf` is the one reading, client/lib/render/reflection-probe.js draws it
 - **A physics volume is `physics-volume {kind, factor?, modes?}`** on a thing with a box or global `zone` (Godot Area3D's
   overrides, Unreal's Physics Volume): with `kind: speed`, a body inside moves at `factor` × its own speed (walking,
   running, wading, the stroke, the 3D swim; 0.05..10, absent 1), in the movement modes it names (`modes`, a non-empty list of

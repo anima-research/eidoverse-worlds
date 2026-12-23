@@ -3115,7 +3115,8 @@
   "fields": {
    "energy": "number",
    "spacing": "number",
-   "bounces": "int"
+   "bounces": "int",
+   "bake": "string"
   },
   "ranges": {
    "energy": {
@@ -3134,18 +3135,36 @@
   "absentMeans": {
    "energy": "1: the bounce as baked",
    "spacing": "1.5 m between probes",
-   "bounces": "1: light off one surface, then another"
+   "bounces": "1: light off one surface, then another",
+   "bake": "none stored: each viewer's page that wants one bakes its own"
   },
   "docs": {
    "energy": "× the baked bounce light, 0..16 (Godot's word: VoxelGIData.energy and LightmapGI's energy scale their bake)",
    "spacing": "metres between light probes, 0.25..8 (Unity probe spacing): the owner's detail; each viewer's GI setting may widen it",
-   "bounces": "how many times light bounces after the first hit, 0..2 (0: lamp light off the first surface only)"
+   "bounces": "how many times light bounces after the first hit, 0..2 (0: lamp light off the first surface only)",
+   "bake": "a stored bake, sha256:<64 hex> of its file (shared/gibake.js): made in a browser by whoever may edit the volume, with Bake and store on its card. Used while the room is as it was: a thing or lamp in it changed, moved, added or gone, or one of the fields above, and viewers go back to baking their own until it is baked again"
   },
   "units": {
    "spacing": "m",
    "energy": "×"
   },
+  "grammar": {
+   "bake": "sha256"
+  },
   "on": "thing"
+ },
+ "reflection-probe": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {},
+  "on": "thing",
+  "reservedFields": [
+   "intensity",
+   "interior",
+   "boxProjection",
+   "updateMode",
+   "originOffset"
+  ]
  },
  "audio-volume": {
   "status": "trial",

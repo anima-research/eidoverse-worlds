@@ -114,7 +114,7 @@ core.scene.remove = (o) => { removed.push(o); inScene.delete(o); };
 let objectReads = 0;
 const roomMeshes = new Map();
 { const world = new core.THREE.Scene(), g = new core.THREE.Group(); world.add(g); const box = new core.THREE.Mesh(new core.THREE.BoxGeometry(3, 3, 3), new core.THREE.MeshStandardMaterial()); box.position.set(0, 1.5, 0); g.add(box); roomMeshes.set('walls', g); }
-G?.setGiObjects?.(() => { objectReads++; return roomMeshes; });
+(await import('../../client/lib/render/static-room.js')).setRoomObjects(() => { objectReads++; return roomMeshes; });
 core.renderer.isWebGPURenderer = true;
 core.renderer.backend = { isWebGPUBackend: true };
 const regs = [];   // what gi.js registers with three's node library (G12), and how many bake steps had run by then
@@ -243,7 +243,7 @@ if (G) {
   for (const k of [...roomMeshes.keys()]) if (k !== 'walls') roomMeshes.delete(k);
 }
 check('G10 Video settings carry the GI row through the registry (videopanel.js draws SETTINGS; gi.js reads settings.effective(\'gi.quality\') and follows it live)', /settings\.effective\('gi\.quality'\)/.test(read('client/lib/render/gi.js')) && /settings\.subscribe\('gi\.quality', touch\)/.test(read('client/lib/render/gi.js')) && /\bSETTINGS\b/.test(read('client/lib/ui/videopanel.js')), '');
-check('G10 …the frame loop steps it, hands it the world\'s objects, and EW.gi reads giDebug (main.js)', /registerSystem\('gi', updateGi\)/.test(read('client/main.js')) && /setGiObjects\(\(\) => entities\)/.test(read('client/main.js')) && /\bgi: giDebug\b/.test(read('client/main.js')), '');
+check('G10 …the frame loop steps it, hands it the world\'s objects, and EW.gi reads giDebug (main.js)', /registerSystem\('gi', updateGi\)/.test(read('client/main.js')) && /setRoomObjects\(\(\) => entities\)/.test(read('client/main.js')) && /\bgi: giDebug\b/.test(read('client/main.js')), '');
 
 // the frame-loop rows below share these: a fresh world, a mesh, an edit of the view, what the last bake step's proxy held
 const BUS = await import('../stubs/gi-base-stub.mjs'), LW = await import('../stubs/loadwork-stub.mjs'), T = core.THREE;
@@ -386,7 +386,7 @@ if (G) {
     LP.made.length === 1 && added.length === a0 && removed.length === r0 && gridsIn()[0] === g0 && r4(g0.width) === 3.05 && jobsOf() > j0,
     { made: LP.made.length, adds: added.length - a0, removes: removed.length - r0, width: g0?.width, jobs: jobsOf() - j0 });
   edit((es) => { es.room.pos = [0.3, 1.5, 0]; }); await run(200);
-  check('N1 …moved 30 cm: the same grid, standing at its new centre', LP.made.length === 1 && gridsIn()[0] === g0 && r4(g0.position.x) === 0.3 && removed.length === r0, { made: LP.made.length, x: g0?.position.x });
+  check('N1 …moved 30 cm: the same grid, standing at its new centre', LP.made.length === 1 && gridsIn()[0] === g0 && r4(-g0.userData.toLocal.elements[12]) === 0.3 && removed.length === r0, { made: LP.made.length, x: -g0?.userData.toLocal.elements[12] });
   edit((es) => { es.room.zone = { shape: 'box', size: [6, 3, 3] }; }); await run(300);
   check('N1 …made twice as wide (5 × 3 × 3 probes where it had 3 × 3 × 3): a new grid in its place, the old one freed',
     LP.made.length === 2 && gridsIn().length === 1 && gridsIn()[0] === LP.made[1] && g0.disposed === true && same(LP.made[1].resolution.toArray(), [5, 3, 3]),
@@ -477,12 +477,12 @@ if (G) {
   // holds the turned zone; a volume with no extent on a side is no grid
   const r4 = (x) => Math.round(x * 1e4) / 1e4;
   const one = (q, scale = [1, 1, 1], size = [6, 3, 9]) => G.giVolumesOf({ entities: { room: { c: { transform: { pos: [0, 1.5, 0], q, scale }, zone: { shape: 'box', size }, 'gi-volume': {} } } } })[0];
-  const s90 = one([0, Math.SQRT1_2, 0, Math.SQRT1_2])?.size.map(r4), s45 = one([0, Math.sin(Math.PI / 8), 0, Math.cos(Math.PI / 8)])?.size.map(r4);
+  const s90 = one([0, Math.SQRT1_2, 0, Math.SQRT1_2])?.extent.map(r4), s45 = one([0, Math.sin(Math.PI / 8), 0, Math.cos(Math.PI / 8)])?.extent.map(r4);
   check('V1 a room turned a quarter about y gets its grid over where the room is (9 × 3 × 6 in world axes); turned 45°, over the world box that holds it ((6 + 9)/√2 a side)',
     same(s90, [9, 3, 6]) && same(s45, [r4(15 / Math.SQRT2), 3, r4(15 / Math.SQRT2)]), [s90, s45]);
   const hung = G.giVolumesOf({ entities: { hall: { c: { transform: { pos: [0, 0, 0], q: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: [1, 1, 1] } } },
     room: { c: { transform: { pos: [2, 1.5, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, parent: { to: 'hall' }, zone: { shape: 'box', size: [6, 3, 9] }, 'gi-volume': {} } } } })[0];
-  check('V1 …and so does a room hung from a turned parent (its world pose: centre and box)', same(hung?.size.map(r4), [9, 3, 6]) && same(hung?.center.map(r4), [0, 1.5, -2]), hung);
+  check('V1 …and so does a room hung from a turned parent (its world pose: centre and box)', same(hung?.extent.map(r4), [9, 3, 6]) && same(hung?.center.map(r4), [0, 1.5, -2]), hung);
   const flat = one([0, 0, 0, 1], [1, 0, 1]), thin = one([0, 0, 0, 1], [1, 1, 1], [6, 0, 9]);
   check('V2 a volume with no extent on a side (its host scaled flat, or a zone 0 m tall) plans no grid (three divides by the grid\'s extent in every lit shader)',
     G.planGrid(flat, 'low') === null && G.planGrid(thin, 'low') === null && G.planGrid(one([0, 0, 0, 1]), 'low') !== null, [G.planGrid(flat, 'low'), G.planGrid(thin, 'low')]);
@@ -568,6 +568,43 @@ if (G) {
   check('O5 Create ▸ GI volume (the editor loads only render/gioutline.js, never the bake) writes a thing with a box zone of GI_PLACE\'s size, standing where the camera looks, and a gi-volume',
     /label: 'GI volume',\s*run: \(\) => createAtLook\(\{ zone: \{ shape: 'box', size: \[\.\.\.GI_PLACE\.size\] \}, 'gi-volume': \{\}, label: GI_PLACE\.label \}, \{ what: 'create GI volume', yOffset: GI_PLACE\.size\[1\] \/ 2 \}/.test(lay)
       && same(G.GI_PLACE.size, [6, 3, 6]) && /from '\.\.\/render\/gioutline\.js'/.test(lay) && !/render\/gi\.js'/.test(lay + bld), '');
+}
+
+if (G) {
+  // ---- a stored bake (shared/gibake.js; docs/design/STORED-GI-BAKE.md): downloaded instead of baked while it is the room's,
+  // never by a viewer whose dial is off; and nothing but a person's press ever writes one
+  const GB = await import('../../shared/gibake.js'), Z = await import('../../shared/zone.js'), { sha256Bytes } = await import('../../shared/protocol/hash.js');
+  const lampAt = (intensity) => ({ lamp: { pos: [0, 2, 0], light: { kind: 'point', color: 0xffffff, intensity, range: 6, decay: 2 } }, walls: { pos: [0, 0, 0], mesh: { shape: 'box', size: [3, 3, 3] } } });
+  const fold = Z.foldOfView(giRoom({}, lampAt(20))), bytes = GB.encodeBake({ counts: [3, 3, 3], settings: GB.settingsOf({ size: [3, 3, 3], spacing: 1.5, bounces: 1, energy: 1 }), listed: GB.listFor(GB.roomThings(fold, { pos: [0, 1.5, 0], q: [0, 0, 0, 1] }, [3, 3, 3]), new Set()), sh: new Uint16Array(27 * 27).fill(0x3800) });
+  const bake = `sha256:${sha256Bytes(bytes)}`, asked = [], real = globalThis.fetch; let body = bytes;
+  globalThis.fetch = async (u, o) => { asked.push([o?.method ?? 'GET', String(u)]); return new Response(body); };
+  const shown = () => G.giDebug().grids.map((g) => [g.shown, g.stored]), start = async (gi, things, dial) => { await fresh(); asked.length = 0; LP.bakes.length = 0; G.setGiPref(dial); St.hydrate(giRoom(gi, things)); await run(300); };
+  const level1 = G.giPref();
+  await start({ bake }, lampAt(20), 'off');
+  check('K1 a viewer with the dial off downloads no stored bake', asked.length === 0 && LP.bakes.length === 0, asked);
+  await start({ bake }, lampAt(20), 'low');
+  check('K2 with it on, the stored light is fetched once and drawn, and nothing is baked', asked.length === 1 && asked[0][1].endsWith(bake.slice(7)) && LP.bakes.length === 0 && same(shown(), [[true, true]]), [asked, LP.bakes.length, shown()]);
+  edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 0 }; }); await run(400);
+  check('K3 a lamp turned down in front of them: the stored light goes, for one their own page bakes; nothing is written', LP.bakes.length > 0 && same(shown(), [[true, false]]) && asked.every(([m]) => m === 'GET'), [LP.bakes.length, shown(), asked]);
+  LP.bakes.length = 0; edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 20 }; }); await run(300);
+  check('K3 …and turned back up, the stored one is good again', LP.bakes.length === 0 && same(shown(), [[true, true]]), [LP.bakes.length, shown()]);
+  // out of date again while it is still arriving, over a grid of this page's own: whatever comes, one grid is left in the scene
+  edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 5 }; }); await run(400); edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 20 }; });
+  // twin-warm.js waits here for frames that draw the scene, and none comes: the stored grid stays arriving
+  const raf = globalThis.requestAnimationFrame; core.renderer._objects = { get() {} }; globalThis.requestAnimationFrame = () => 0;
+  let caught = false; for (let i = 0; i < 300 && !caught; i++) { await run(1); caught = G.giDebug().grids.some((g) => g.stored && !g.shown); }
+  edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 7 }; }); await run(400);
+  const left = [...inScene].filter((o) => o.isLightProbeGrid);
+  delete core.renderer._objects; globalThis.requestAnimationFrame = raf;
+  check('K6 a stored light that goes out of date while it is arriving leaves no second grid lighting the room', caught && left.length === 1 && same(shown(), [[true, false]]), [caught, left.length, shown()]);
+  body = bytes.slice(); body[bytes.length - 2] ^= 1; const other = `sha256:${'b'.repeat(64)}`;
+  await start({ bake: other }, lampAt(20), 'low');
+  check('K4 a file that is not the one its address names is not drawn: this page bakes its own', LP.bakes.length > 0 && same(shown(), [[true, false]]), [LP.bakes.length, shown()]);
+  const wrote = []; LP.bakes.length = 0;
+  const press = G.storeBake('room', { write: async (b, more) => { wrote.push([b, more?.dry === true]); return { ok: false, refused: { reason: 'you may not build here' } }; }, upload: async () => { wrote.push(['uploaded']); } });
+  await run(400); const said = await Promise.race([press, new Promise((r) => setImmediate(() => r({ ok: false, say: 'still baking' })))]);
+  check('K5 Bake and store asks the world first: refused, it bakes nothing, uploads nothing, and says why', !said.ok && said.say === 'you may not build here' && wrote.length === 1 && wrote[0][1] === true && LP.bakes.length === 0, [said, wrote, LP.bakes.length]);
+  globalThis.fetch = real; G.setGiPref(level1); await fresh();
 }
 
 if (G) {
