@@ -261,17 +261,18 @@ export const WIDGETS = {
     },
   },
   range: {
-    dom(f, D) { const { row, setLabel, edit, el } = D;
-      const { lo, hi, st, dp } = FACTS.range(f);
+    // a bar, and its number beside it to type or drag: typed, it may pass the bar's end, up to what the field takes
+    dom(f, D) { const { row, setLabel, edit, el, stepper } = D;
+      const { lo, hi, st, dp } = FACTS.range(f), numOf = (x, v) => ({ ...x, value: v, min: lo, max: undefined, softMax: hi, step: st, dp, compact: true });
       const sl = el('input', 'sp-range'); sl.type = 'range'; sl.min = lo; sl.max = hi; sl.step = st; sl.value = f.value ?? lo; sl.disabled = !!f.disabled;
-      const out = el('span', 'sp-range-val', `${trimNum(+sl.value, dp)}${f.unit ?? ''}`);
       const paint = () => sl.style.setProperty('--p', `${((sl.value - lo) / (hi - lo || 1)) * 100}%`);
+      const num = stepper(+(f.value ?? lo), numOf(f, f.value ?? lo), (v, o) => { sl.value = v; paint(); edit(f.k, v, null, o); });
       paint();
-      const face = () => { paint(); out.textContent = `${trimNum(+sl.value, dp)}${f.unit ?? ''}`; };
+      const face = () => { paint(); num.update(numOf(f, +sl.value)); };
       sl.oninput = () => { face(); edit(f.k, +sl.value, null, { live: true }); };
       sl.onchange = () => { face(); edit(f.k, +sl.value); };
-      row.update = (nf) => { setLabel(nf); sl.disabled = !!nf.disabled; if (document.activeElement !== sl) { sl.value = nf.value ?? lo; face(); } };
-      row.append(sl, out);
+      row.update = (nf) => { setLabel(nf); sl.disabled = num.num.disabled = !!nf.disabled; if (document.activeElement === sl) return; if (!num.scrubbing()) { sl.value = nf.value ?? lo; paint(); } num.update(numOf(nf, nf.value ?? lo)); };
+      row.append(sl, num);
     },
     legacy(f, P) { const { g, regions, C, font, pad, vx, width, rowH, y, roundRect } = P;
       const { lo, hi, st, dp } = FACTS.range(f);

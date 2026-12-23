@@ -889,7 +889,7 @@ input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%
 /* Profile avatars tab shares the same master menu row grid as Settings / Manage world / Debug */
 .pf-bodies .schema-scroll { display: flex; flex-direction: column; gap: 4px; padding: 0; }
 .pf-bodies .sp-row { display: grid; grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr); align-items: center; column-gap: 9px; margin: 0; padding: 0; font-size: var(--fs-sm); }
-.pf-bodies .sp-row:has(.sp-range) { grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr) 44px; }
+.pf-bodies .sp-row:has(.sp-range) { grid-template-columns: var(--row-label-col, clamp(6rem, 36%, 10rem)) minmax(0, 1fr) auto; }
 .pf-bodies .sp-row:has(.sp-list), .pf-bodies .sp-row:has(.sp-btn) { grid-template-columns: minmax(0, 1fr); }
 .pf-bodies .sp-row > .sp-label { width: auto; text-align: right; color: var(--fg); line-height: 1.25; }
 .pf-bodies .sp-row:has(.sp-list) > .sp-label { margin-top: 6px; }
@@ -2106,6 +2106,7 @@ body.edit-workspace [data-frame="console"] { z-index: 30 !important; }   /* over
 .sp-mini.on { background: var(--brand); color: #14100c; }
 /* channels: the numeric lane — one label, one number, nothing else */
 .sp-step.compact .sp-num { width: 76px; text-align: right; padding-right: 6px; }
+.sp-range + .sp-step.compact .sp-num, .frame.edit .sp-range + .sp-step.compact .sp-num { width: 60px; }   /* beside its bar, which takes the rest */
 .sp-num { cursor: ew-resize; }
 .sp-num:focus { cursor: text; }
 .sp-num.scrub { cursor: ew-resize; user-select: none; border-color: var(--edge-hi); background: var(--well); }
