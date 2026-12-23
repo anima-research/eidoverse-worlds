@@ -112,11 +112,11 @@ const attacks = [
     baseBad: (o) => crashed(o.attack), nowGood: (o) => ok(o.grab) && o.attack.refused?.code === "gone" }, // the hold is asserted: gripOf says gone with or without one
   // ---- H4 (§2.3) ----
   { id: "H4a", what: "brick by undo: the owner undoes back past her cast (two grants and the newcomer gate); the next one would delete @world", run(s) { cast(s);
-      const u = [1, 2, 3, 4].map(() => s.call("olive", "undo", {}));
+      const u = [1, 2, 3, 4, 5].map(() => s.call("olive", "undo", {}));   // her three, then the light the world was founded with (hers to undo too), then the founding itself
       const newAct = s.world().entries.findIndex((e) => e.verb === "create-world" || e.args?.verb === "create-world"); // name the founding act explicitly, too
       return { u, explicit: s.call("olive", "undo", { act: newAct }), after: s.call("olive", "set", { id: "@world", component: "about", value: { name: "still mine" } }), renew: s.call("olive", "create-world", { title: "again" }) }; },
     baseBad: (o) => o.u.slice(0, 3).every(ok) && refused(o.after) && refused(o.renew),
-    nowGood: (o) => ok(o.u[0]) && ok(o.u[1]) && ok(o.u[2]) && refused(o.u[3]) && o.explicit.refused?.code === "founding" && ok(o.after) },
+    nowGood: (o) => ok(o.u[0]) && ok(o.u[1]) && ok(o.u[2]) && ok(o.u[3]) && refused(o.u[4]) && o.explicit.refused?.code === "founding" && ok(o.after) },
   { id: "H4b", what: "@world deleted outright by its owner", run(s) { cast(s);
       return { attack: s.call("olive", "delete", { id: "@world" }), after: s.call("olive", "look", {}), bobBuild: s.call("bob", "create", { model: "crate", place: { at: [1, 1] } }) }; },
     baseBad: (o) => ok(o.attack) && refused(o.bobBuild), nowGood: (o) => o.attack.refused?.code === "world" && ok(o.bobBuild) },
