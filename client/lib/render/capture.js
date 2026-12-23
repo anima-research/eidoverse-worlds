@@ -9,7 +9,7 @@ let _scaleCanvas = null;
 
 /** Render the live scene through the live camera and read the frame back
  *  as an image data URL (`png` default, or `jpeg`/`webp` when requested).
- *  Optional `{ width, height, format, quality }` sets camera aspect and either
+ *  Optional `{ width, height, format, quality }` (quality: JPEG/WebP compression, 0–1, not a quality tier) sets camera aspect and either
  *  downscales via a 2D canvas (avoiding WebGPU swapchain teardown on macOS Metal)
  *  or temporarily resizes the drawing buffer when upscaling above the live buffer.
  *  Throws on a readback under 400 chars (or 2000 chars for PNG) so blank contexts fail loudly. */

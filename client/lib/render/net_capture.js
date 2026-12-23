@@ -80,8 +80,10 @@ export async function capture(msg) {
   try {
     const budget = settleBudget(msg), t0 = settleClock.now();
     // held for this picture only; a capture that never finishes lets go by itself after its settle budget and a margin
-    if (asked) { release = look.hold(asked, budget + HOLD_SPARE_MS); await settleClock.pause(HOLD_MS); }
+    if (asked) release = look.hold(asked, budget + HOLD_SPARE_MS);
     const remaining = () => Math.max(0, budget - (settleClock.now() - t0));
+    // the pause gives the frame loop time to rebuild, at most a fifth of a short budget; a renderer that draws on demand (the one with a `prepare`) runs no frames, so it has none
+    if (asked && !prepare) await settleClock.pause(Math.min(HOLD_MS, remaining() / 5));
     await settle(msg.follow, remaining(), Boolean(msg.at));
     const r = remotes.get(msg.follow);
     if (!r?.avatar) throw new Error(`${msg.follow} not in local scene (still loading?)`);

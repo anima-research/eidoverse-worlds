@@ -108,7 +108,7 @@ for (let i = 1; i <= 10; i++) {
     const m = JSON.parse(String(ev.data));
     if (m.type === "capture") {
       const flat = m.frame ? Object.keys(m.frame).filter((k) => m[k] === m.frame[k]) : [];
-      asked.push({ view: m.view, ...(m.frame === undefined ? {} : { frame: m.frame }), ...(flat.length ? { flat } : {}) });
+      asked.push({ view: m.view, ...(m.frame === undefined ? {} : { frame: m.frame }), ...(flat.length ? { flat } : {}), ...(m.format === "jpeg" ? { size: { width: m.width, height: m.height, format: m.format } } : {}) });
       // a quality asked is answered with how it was drawn (client render/shotlook.js lookInfo's shape): the world asks bounce light and GI
       // a quality of "low" is answered by a renderer whose note carries junk (any client may be a renderer: cold read S3)
       const render = m.frame?.quality === "low" ? { quality: "low", own: "high<script>", asked: true, backend: "webgl", passes: ["ao"], gi: "off" }
@@ -180,6 +180,13 @@ check("tool, quality → forwarded in the frame, and the reply says what was dra
   check("…a renderer's note that isn't one (a field outside its values) reaches no reply, and an unknown junk pass is dropped; /snap?quality=bogus is refused, no capture sent",
     junk.img && junk.note === "The renderer sent no usable note on how it drew this picture. Its quality can't be confirmed." && !/rm -rf/.test(t.note ?? "") && bogus.status === 400 && /quality must be low, medium, high or ultra/.test(await bogus.text()) && asked.length === n0,
     JSON.stringify({ junk: junk.note, status: bogus.status })); }
+{ const r = await rpc("tools/call", { name: "screenshot", arguments: { quality: "medium", width: 640, height_px: 360, format: "jpeg" } });
+  const texts = (r.result?.content ?? []).filter((c: any) => c.type === "text").map((c: any) => c.text), sent = asked.at(-1) as any;
+  check("tool, quality with a size and format → all of them reach the renderer, and the reply says both the size delivered and how it was drawn",
+    r.result?.content?.some((c: any) => c.type === "image") && sent?.frame?.quality === "medium" && same(sent?.size, { width: 640, height: 360, format: "jpeg" }) && texts.some((x: string) => /^delivered: /.test(x)) && texts.some((x: string) => /^Drawn at quality medium/.test(x)),
+    JSON.stringify({ sent, texts }));
+  const n1 = asked.length, st = await fetch(`http://127.0.0.1:${PORT}/screenshot?world=${WORLD}&follow=framer&mode=stream&quality=ultra`, KEY);
+  check("a stream takes no quality: refused in words, no capture sent", st.status === 400 && /quality is for one picture/.test(await st.text()) && asked.length === n1, String(st.status)); }
 { const n0 = asked.length; const r = await rpc("tools/call", { name: "screenshot", arguments: { quality: "max" } });
   check("…a quality that isn't a tier is refused before any capture", r.result?.isError === true && /quality must be low, medium, high or ultra/.test(r.result?.content?.[0]?.text ?? "") && asked.length === n0, JSON.stringify(r.result)); }
 
