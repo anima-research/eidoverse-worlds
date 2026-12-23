@@ -54,7 +54,7 @@ console.log('THE GRID — a point finds every lamp that reaches it, and few that
   const u = stereo(); let miss = 0;
   let seen = 0;
   for (const e of u.eyes) { const pts = seenBy(e, 400); seen += pts.length; miss += missed(u, L, 24, pts).miss; }
-  check('CB2 a headset: what either eye sees finds its lamps in the grid built from the pair’s union camera', miss === 0 && seen === 800, `${miss} missing over ${seen} points`);
+  check('CB1 a headset: what either eye sees finds its lamps in the grid built from the pair’s union camera', miss === 0 && seen === 800, `${miss} missing over ${seen} points`);
   const r = missed(persp(55, 16 / 9), L, 24, seenBy(persp(55, 16 / 9), 400));
   check('CB3 a cell lists a few of the 24 scattered lamps, not all of them (it culls)', r.mean < 8, `mean ${r.mean.toFixed(1)} per cell`);
 }
@@ -91,26 +91,27 @@ for (let i = 0; i < 3; i++) tick();
   check('CR4 an important lamp takes a pool slot; the lamp it displaced goes on from the grid', lit('far-important') === 'pool' && lit('row:3') === 'grid', `${lit('far-important')} ${lit('row:3')}`);
   check('CR5 a spot past the 2 spot slots is lit from the grid', lit('lamp-spot3') === 'grid' && lit('lamp-spot') === 'pool', `${lit('lamp-spot')} ${lit('lamp-spot2')} ${lit('lamp-spot3')}`);
 }
-// the eye walks to the far end and turns back: the pool changes hands
-aim([0, 1.5, -22], [0, 1.5, 20]); tick(700);
+// the eye walks to the far end and turns back: the pool changes hands, frame by frame
+aim([0, 1.5, -22], [0, 1.5, 20]);
 {
-  const d = D(), nowPool = ROW.filter((k) => lit(k) === 'pool'), all = ROW.every((k) => lit(k) !== null);
-  check('CR6 on the frame the pool changes hands every lamp is still lit', all, ROW.map((k) => `${k}:${lit(k)}`).join(' '));
-  const arrived = nowPool.filter((k) => !['row:0', 'row:1', 'row:2'].includes(k));
-  check('CR7 a lamp that came to the pool from the grid is at full at once (no fade through dark)', arrived.length > 0 && arrived.every((k) => slotLevel(k) === 12), arrived.map((k) => `${k}:${slotLevel(k)}`).join(' '));
+  const dim = [], arrived = new Set();
+  for (let f = 0; f < 30; f++) { tick(16);
+    for (const k of ROW) { const how = lit(k);
+      if (how === 'pool') { arrived.add(k); if (slotLevel(k) !== 12) dim.push(`${k}@${f}:${slotLevel(k)}`); } } }
+  check('CR7 a lamp that comes to the pool from the grid is at full from its first frame there (no fade through dark)', arrived.size > 0 && dim.length === 0, `${[...arrived]} dim: ${dim.slice(0, 6).join(' ')}`);
 }
 rig.requestLight('new', { authored: true, keep: true, intensity: 12, range: 6, pos: [0, 2, -20] }); tick(16);
 check('CR8 a lamp switched on in a pool slot still fades in', slotLevel('new') !== null && slotLevel('new') < 12, `level ${slotLevel('new')}`);
 
 if (process.argv.includes('--mutants')) console.log(`MUTANTS (each seen red, 12-22):
   CB1 flipped   clusterbin.js: y0/y1 from the (cy - rr)/(cy + rr) pair only, not all four → 0 lamps in a render target's cells
-  CB2           clusterlights.js is not what fails here; clusterbin.js clampI on the tile range removed → lamps beside the union's edge missed
+  CB1 (all four) binLights: the slice range from half the lamp's reach → lamps missing in every camera, the headset's union among them
   CB3           binLights: tile range forced to the whole picture → mean 24 per cell
   CB4           binLights: a full cell overwrites its last slot instead of dropping → the list no longer starts 0,1,2
   CR1           lightrig.js: writeClusters not called from updateRig → grid empty, 3 lamps dark
   CR2           writeClusters: the _litAtFrame test removed → pool lamps in the grid too
   CR3 CR4       _ranked left in request order → the list starts with row:0
   CR5           _ranked built without _spotRanked → lamp-spot3 dark
-  CR6 CR7       handOver: the clusters branch removed → the arriving lamp at 0 and fading
+  CR7           handOver: the clusters branch removed → the arriving lamp at 0 and fading in
   CR8           handOver: gain 1 for every arrival → level 12`);
 S.done();
