@@ -600,6 +600,10 @@ if (G) {
   body = bytes.slice(); body[bytes.length - 2] ^= 1; const other = `sha256:${'b'.repeat(64)}`;
   await start({ bake: other }, lampAt(20), 'low');
   check('K4 a file that is not the one its address names is not drawn: this page bakes its own', LP.bakes.length > 0 && same(shown(), [[true, false]]), [LP.bakes.length, shown()]);
+  body = bytes.slice(); body[bytes.length - 2] ^= 1; const third = `sha256:${sha256Bytes(body)}`, answers = globalThis.fetch; let down = 1;   // good bytes under a new name
+  globalThis.fetch = async (...a) => (down-- > 0 ? new Response('restarting', { status: 503 }) : answers(...a));
+  await start({ bake: third }, lampAt(20), 'low'); const first = shown(); edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 21 }; }); await run(300); edit((es) => { es.lamp.light = { ...es.lamp.light, intensity: 20 }; }); await run(300);
+  check('K7 a server that was down when the stored light was asked for is asked again at the next change', same(first, [[true, false]]) && same(shown(), [[true, true]]), [first, shown()]);
   const wrote = []; LP.bakes.length = 0;
   const press = G.storeBake('room', { write: async (b, more) => { wrote.push([b, more?.dry === true]); return { ok: false, refused: { reason: 'you may not build here' } }; }, upload: async () => { wrote.push(['uploaded']); } });
   await run(400); const said = await Promise.race([press, new Promise((r) => setImmediate(() => r({ ok: false, say: 'still baking' })))]);
@@ -614,6 +618,9 @@ if (G) {
   const before = LP.made.length, room = { pos: [0, 1.5, 0], zone: { shape: 'box', size: [3, 3, 3] }, 'gi-volume': {} };
   edit((es) => { es.room = room; }); await run(300);
   check('N2 a GI volume added to a standing world bakes and is shown', before === 0 && LP.made.length === 1 && G.giDebug().grids[0]?.shown === true, [before, LP.made.length, G.giDebug().grids]);
+  const copies = LP.bakes.at(-1).children.filter((o) => o.isMesh); let freed = 0; for (const m of copies) m.addEventListener('dispose', () => freed++);
+  G.setGiPref('off'); await run(300);
+  check('N3 the bake\'s copies are let go of with it (three keeps what it made for each on the shared geometry until told)', copies.length > 0 && freed === copies.length, [copies.length, freed]);
   G.setGiPref(level2); await fresh();
 }
 

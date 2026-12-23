@@ -24,6 +24,7 @@ import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
 import { warm, P_AMBIENT } from './warmqueue.js';
 import { warmTwin } from './twin-warm.js';
+import { discardNow } from './discard.js';
 import { glowScale } from './lightrig.js';
 import { staticSet, signatureOf, moves } from './static-room.js';
 import { giTouches } from './gi.js';
@@ -116,7 +117,7 @@ function plainOf(src) {
   if (src.color) m.color.copy(src.color).multiplyScalar(1 - 0.65 * (basic ? 0 : src.metalness ?? 0)); if (src.emissive && m.emissive) m.emissive.copy(src.emissive);
   return m;
 }
-function clearProxy() { for (const m of proxy.meshes.values()) if (m.isInstancedMesh) m.dispose(); proxy.meshes.clear(); proxy.target?.dispose(); proxy.sun?.shadow.dispose(); proxy.compiled.clear(); proxy.scene = proxy.target = proxy.cube = proxy.sun = null; proxy.points = []; proxy.spots = []; }
+function clearProxy() { for (const m of proxy.meshes.values()) discardNow(m); proxy.meshes.clear(); proxy.target?.dispose(); proxy.sun?.shadow.dispose(); proxy.compiled.clear(); proxy.scene = proxy.target = proxy.cube = proxy.sun = null; proxy.points = []; proxy.spots = []; }
 function makeProxy() {
   const sc = proxy.scene = new THREE.Scene(), add = (l) => { sc.add(l); if (l.target) sc.add(l.target); return l; };
   sc.backgroundNode = TSL.texture(envTexture(), TSL.equirectUV(TSL.positionWorldDirection)).level(0);   // the sky through the windows, as bright as a mirror outdoors shows it
@@ -129,11 +130,11 @@ function makeProxy() {
 function fillProxy(p, { meshes, lights }) {
   if (!proxy.scene) makeProxy();
   const sc = proxy.scene, want = new Set(meshes);
-  for (const [src, m] of proxy.meshes) if (!want.has(src)) { sc.remove(m); if (m.isInstancedMesh) m.dispose(); proxy.meshes.delete(src); }
+  for (const [src, m] of proxy.meshes) if (!want.has(src)) { sc.remove(m); discardNow(m); proxy.meshes.delete(src); }
   for (const x of meshes) {
     const mat = Array.isArray(x.material) ? x.material.map(plainOf) : plainOf(x.material); let m = proxy.meshes.get(x);
     if (!m || m.geometry !== x.geometry || !!m.isInstancedMesh !== !!x.isInstancedMesh || (x.isInstancedMesh && m.count !== x.count)) {
-      if (m) { sc.remove(m); if (m.isInstancedMesh) m.dispose(); }
+      if (m) { sc.remove(m); discardNow(m); }
       m = x.isInstancedMesh ? new THREE.InstancedMesh(x.geometry, mat, x.count) : new THREE.Mesh(x.geometry, mat); m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; proxy.meshes.set(x, m); sc.add(m);
     }
     m.material = mat; if (x.isInstancedMesh) { m.instanceMatrix.copy(x.instanceMatrix); m.instanceMatrix.needsUpdate = true; m.boundingSphere = null; }

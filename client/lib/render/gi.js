@@ -17,6 +17,7 @@ import { ask, spent } from './framebudget.js';
 import { glowScale, roomForGi } from './lightrig.js';
 import { localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
 import { warmTwin } from './twin-warm.js';
+import { discardNow } from './discard.js';
 import { roomObjects, moves, staticSet, signatureOf } from './static-room.js';
 import { settings, SETTINGS } from '../settings.js';
 import { giBoxLines, giStatus, disposeGiBoxLines } from './gioutline.js';
@@ -182,15 +183,15 @@ function freeGrid(g) { if (g.userData.stored) { g.userData.stored.dispose(); g.t
 // (LightsNode.customCacheKey), so fresh lights in a fresh proxy rebuilt every proxy material on the next bake's first step
 // (the lab's 13-35 s stall, by reading; not measured here). A rebake moves what changed and keeps the rest.
 const proxy = { scene: null, meshes: new Map(), lights: new Map() };   // source mesh -> copy; light key -> three light
-function clearProxy() { proxy.scene = null; proxy.meshes.clear(); proxy.lights.clear(); }
+function clearProxy() { for (const m of proxy.meshes.values()) discardNow(m); proxy.scene = null; proxy.meshes.clear(); proxy.lights.clear(); }
 function buildProxy({ meshes, lights }, toLocal) {   // the room as it stands round the volume (gigrid.js)
   if (!proxy.scene) { proxy.scene = new THREE.Scene(); proxy.scene.background = new THREE.Color(0, 0, 0); }
   const sc = proxy.scene, want = new Set(meshes), keys = new Set(lights.map((L) => L.key));
-  for (const [src, m] of proxy.meshes) if (!want.has(src)) { sc.remove(m); proxy.meshes.delete(src); }
+  for (const [src, m] of proxy.meshes) if (!want.has(src)) { sc.remove(m); discardNow(m); proxy.meshes.delete(src); }
   for (const x of meshes) {
     let m = proxy.meshes.get(x);
     if (!m || m.geometry !== x.geometry || m.material !== x.material || !!m.isInstancedMesh !== !!x.isInstancedMesh || (x.isInstancedMesh && m.count !== x.count)) {
-      if (m) sc.remove(m);
+      if (m) { sc.remove(m); discardNow(m); }
       m = x.isInstancedMesh ? new THREE.InstancedMesh(x.geometry, x.material, x.count) : new THREE.Mesh(x.geometry, x.material);
       m.matrixAutoUpdate = false; m.frustumCulled = false; proxy.meshes.set(x, m); sc.add(m);
     }
@@ -248,11 +249,12 @@ const files = new Map();   // address -> what it holds, or a promise of it: {bak
 /** A stored bake's file, fetched once and checked against its name. */
 function fileOf(address) {
   if (!files.has(address)) {
+    const missed = (error) => { files.delete(address); return { error }; };   // a dropped connection, a server restarting: asked again at the next look
     const got = (async () => { try {
-      const r = await fetch(`/eido/sha256/${address.slice(7)}`); if (!r.ok) return { error: 'its file is not on this server' };
-      const bytes = new Uint8Array(await r.arrayBuffer()); if (`sha256:${sha256Bytes(bytes)}` !== address) return { error: 'its file is not the one it names' };
+      const r = await fetch(`/eido/sha256/${address.slice(7)}`); if (!r.ok) return missed('its file is not on this server');
+      const bytes = new Uint8Array(await r.arrayBuffer()); if (`sha256:${sha256Bytes(bytes)}` !== address) return missed('its file is not the one it names');
       const bake = decodeBake(bytes); return bake.error ? { error: bake.error } : { bake };
-    } catch { files.delete(address); return { error: 'its file could not be fetched' }; } })();   // a dropped connection: asked again at the next look
+    } catch { return missed('its file could not be fetched'); } })();
     files.set(address, got); if (files.size > 8) files.delete(files.keys().next().value);
   }
   return files.get(address);
