@@ -185,7 +185,7 @@ export function drawMirrors(drawWorld) {
   const t0 = performance.now(), how = settings.effective('render.mirrors'), people = how === 'people';
   try {
     if (how !== 'off' && !failed) {
-      const eyes = eyesNow(), near = choose(eyes), key = `${people}|${renderer.samples}|${eyes.length}`;
+      const eyes = eyesNow(), near = choose(eyes), key = `${people}|${renderer.samples}`;
       for (const { g, d } of near) {
         if (g.ready !== key && !now) { makeReady(g, key, eyes, people); continue; }
         const waiting = globalThis.__syncGate?.deferred ?? 0;
