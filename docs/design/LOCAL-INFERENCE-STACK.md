@@ -47,7 +47,6 @@ Three vision modes share one host GPU budget ledger (`server/inference-budget.ts
    - Non-operators requesting `/screenshot` or `/inference/stream/{start,stop}` may only follow a present resident whose authenticated `account` matches `caller.account`.
    - `POST /inference/stream/{start,stop}` refuses shared `JOIN_TOKEN` (`403`); it requires an enrolled agent token, signed-in matching identity, or operator credential.
 4. **No camera indicator:** no vision mode records or broadcasts; frames are transient perception delivered only to the agent's own model, just as a human resident sees the room.
-5. **World-owner stream consent (`@world.vision.allowStream`):** defaults to allowed unless disabled by world policy (leaving `on-demand` unaffected).
 
 ## 5. Backend Coexistence (`engine`)
 

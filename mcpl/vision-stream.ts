@@ -2,8 +2,7 @@
  * MCPL door vision stream controller (docs/design/LOCAL-INFERENCE-STACK.md §2.1, §3.1, §3.4, §5 Slice 1c).
  *
  * Manages discrete low-rate MCPL frame streaming (0.1–15 fps JPEG/WebP) behind ONE session contract:
- *  - Calls `POST /inference/stream/start` on the world server to validate world-owner consent and
- *    GPU budget admission.
+ *  - Calls `POST /inference/stream/start` on the world server to validate GPU budget admission.
  *  - Pulls bounded non-overlapping frames at the admitted `fps` and delivers them via `onFrame`.
  *  - Automatically stops & calls `POST /inference/stream/stop` (releasing the GPU budget lease)
  *    on disconnect, leave, travel, idle, or mode change.
@@ -149,7 +148,7 @@ export class VisionStreamController {
       });
       if (!this.active || myGen !== this.gen) return;
       if (r.status === 401 || r.status === 403 || r.status === 404) {
-        // Permanent refusal (revoked auth, world owner disabled stream, or departed) -> stop immediately and notify
+        // Permanent refusal (revoked auth, lease gone, or departed) -> stop immediately and notify
         const why = (await r.text()).slice(0, 200).trim() || `stream stopped (HTTP ${r.status})`;
         await this.stop();
         this.onRefused?.(why);

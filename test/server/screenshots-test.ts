@@ -1021,26 +1021,17 @@ test("Slice 1b: vision MCPL tool, persisted store, and honest per-call screensho
   }
 });
 
-// ---- Slice 1c: stream mode, world-owner stream consent, and VisionStreamController ----
-test("Slice 1c: stream admission, world-owner refusal, and VisionStreamController lease clamp reporting", async () => {
+// ---- Slice 1c: stream mode, lease lifecycle, and VisionStreamController ----
+test("Slice 1c: stream admission, lease lifecycle, and VisionStreamController lease clamp reporting", async () => {
   const { VisionStreamController } = await import("../../mcpl/vision-stream.ts");
 
   const localBudget = createInferenceBudget({ gpu: true, maxWidth: 1280, maxHeight: 720, maxStreamFps: 4, maxActiveStreams: 2 });
   const { broker, world, donor, target } = setup({ budget: localBudget });
 
-  // 1) World owner disables streaming -> 403 on startStream & stream screenshot, while on-demand still works
-  (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: false } } } } }) } };
-  expect(broker.startStream(world, "agent", { width: 640, height: 360, fps: 1 })).toMatchObject({ ok: false, status: 403 });
-  expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "stream" })).toMatchObject({ ok: false, status: 403 });
-  const od = broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "on-demand" });
-  broker.receive(donor.c, { id: donor.messages[0].id, dataUrl: png });
-  expect(await od).toMatchObject({ ok: true });
-
-  // 2) Unleased mode="stream" is refused 403 (must acquire a lease via startStream first)
-  (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: true } } } } }) } };
+  // 1) Unleased mode="stream" is refused 403 (must acquire a lease via startStream first)
   expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "stream" })).toMatchObject({ ok: false, status: 403 });
 
-  // 3) startStream admits a lease; superseded predecessor retire does NOT clear live socket's lease; mid-stream world owner disable clears it immediately
+  // 2) startStream admits a lease; superseded predecessor retire does NOT clear live socket's lease; stopStream releases it cleanly
   const started = broker.startStream(world, "agent", { width: 640, height: 360, format: "jpeg", fps: 2 });
   expect(started).toMatchObject({ ok: true });
   expect(localBudget.activeStreams()).toHaveLength(1);
@@ -1049,9 +1040,7 @@ test("Slice 1c: stream admission, world-owner refusal, and VisionStreamControlle
   broker.retire(oldSock, true);
   expect(localBudget.activeStreams()).toHaveLength(1);
 
-  // Mid-stream world owner disable clears lease immediately on next stream frame request
-  (world as any).log = { live: { state: () => ({ entities: { "@world": { c: { vision: { allowStream: false } } } } }) } };
-  expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "stream" })).toMatchObject({ ok: false, status: 403 });
+  broker.stopStream(world, "agent");
   expect(localBudget.activeStreams()).toHaveLength(0);
 
   // Server-side per-wake coalescing fires through broker.request(..., { mode: "per-wake" })
@@ -1061,7 +1050,7 @@ test("Slice 1c: stream admission, world-owner refusal, and VisionStreamControlle
   expect(await pw1).toMatchObject({ ok: true });
   expect(await broker.request(world, "agent", "first", "auto", {}, undefined, undefined, undefined, { mode: "per-wake" })).toMatchObject({ ok: false, status: 429 });
 
-  // 4) VisionStreamController loops frames, stops on 403, and releases lease cleanly
+  // 3) VisionStreamController loops frames, stops on 403, and releases lease cleanly
   const frames: any[] = [];
   const refusals: string[] = [];
   let stopCalls = 0;
@@ -1078,7 +1067,7 @@ test("Slice 1c: stream admission, world-owner refusal, and VisionStreamControlle
       stopCalls++;
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }
-    if (force403) return new Response("stream disabled by world owner", { status: 403 });
+    if (force403) return new Response("stream lease revoked", { status: 403 });
     return new Response(jpgBytes, {
       status: 200,
       headers: { "content-type": "image/jpeg", "x-eidoverse-width": "640", "x-eidoverse-height": "360" },
@@ -1091,7 +1080,7 @@ test("Slice 1c: stream admission, world-owner refusal, and VisionStreamControlle
   force403 = true;
   await Bun.sleep(150);
   expect(ctrl.isStreaming).toBe(false);
-  expect(refusals.some((r) => r.includes("disabled"))).toBe(true);
+  expect(refusals.some((r) => r.includes("revoked"))).toBe(true);
   expect(frames.length).toBeGreaterThanOrEqual(1);
   expect(frames[0]).toMatchObject({ clamped: true, clampReason: "softwareMaxFps=0.5" });
   expect(stopCalls).toBeGreaterThanOrEqual(1);

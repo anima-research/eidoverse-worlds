@@ -210,13 +210,6 @@ export function pixelAxisOutprivileges(world: World, renderer: Client, target: C
   return null;
 }
 
-/** World-owner stream consent gate (§3.4): defaults to allowed unless `@world.vision.allowStream === false`. */
-export function worldAllowsStream(world: World): boolean {
-  const vision = (world.log?.live?.state?.()?.entities?.["@world"]?.c as Record<string, any> | undefined)?.vision;
-  if (vision && typeof vision === "object" && vision.allowStream === false) return false;
-  return true;
-}
-
 export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, maxPending = 16, now = () => performance.now(),
   travelMs = 25_000, arrivalTimeoutMs = 40_000, pollMs = 200, recentMs = 5 * 60_000,
   queueMs = 20_000, maxQueued = 16, maxQueuedTotal = 64, budgetMs = 55_000, settleMarginMs = 2_000, pinnedGraceMs = 120_000, sweepAfterMs = 30_000,
@@ -264,9 +257,6 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   ): { ok: true; lease: ReturnType<InferenceBudget["activeStreams"]>[number]; clamp: any } | { ok: false; err: string; status: number } {
     const target = [...world.clients].find((c) => c.id === follow && !c.spectator && active(c, world));
     if (!target) return { ok: false, err: `"${follow}" is not present in "${world.name}"`, status: 404 };
-    if (!worldAllowsStream(world)) {
-      return { ok: false, err: `stream vision is disabled by the owner of world "${world.name}" (on-demand screenshots remain available)`, status: 403 };
-    }
     const rawCands = rawCandidatesIn(world, "auto");
     const safeCands = rawCands.filter((c) => pixelAxisOutprivileges(world, c, target) === null);
     if (rawCands.length && !safeCands.length) {
@@ -314,10 +304,6 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     const target = [...world.clients].find(c => c.id === follow && !c.spectator && active(c, world));
     if (!target) return fail(`"${follow}" is not present in "${world.name}"`, 404);
     if (opts.mode === "stream") {
-      if (!worldAllowsStream(world)) {
-        stopStream(world, follow);
-        return fail(`stream vision is disabled by the owner of world "${world.name}" (on-demand screenshots remain available)`, 403);
-      }
       const adm = budget.admitStreamFrame(world.name, follow);
       if (!adm.ok) {
         return fail(adm.reason, adm.code === "no-lease" ? 403 : 429);
