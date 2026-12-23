@@ -336,6 +336,12 @@ console.log("\npicture + sound: schema groups, validated before any op:");
   check("…and picture is claimed (no raw-JSON row)", !fieldAt(inspectSchema(hung, "c", { parts }), "comp.picture"));
   const lit = editOps(hung, "c", { "picture.lit": "self" }, { parts });
   check("changing lit keeps src", val(lit, "picture")?.lit === "self" && val(lit, "picture").src === PNG, JSON.stringify(lit));
+  { // a decal's card: its box a side at a time, its image by a picture's rule
+    const laid = { ...crate, decal: { texture: PNG, size: [1, 0.4, 2] } }, dv = (r: any) => val(r, "decal");
+    const deep = editOps(laid, "c", { "decal.size.y": 0.8 }), fresh = editOps(crate, "c", { "decal.texture": PNG }), bad = editOps(laid, "c", { "decal.size.x": 0 }), tint = editOps(laid, "c", { "decal.modulate": "#ff8000", "decal.opacity": 0.5 });
+    check("decal: one side of its box is written alone, a side of 0 is refused, and the image, tint and opacity are written as typed",
+      JSON.stringify(dv(deep)?.size) === "[1,0.8,2]" && dv(fresh)?.texture === PNG && bad.errors.length === 1 && !dv(bad) && dv(tint)?.modulate === 0xff8000 && dv(tint).opacity === 0.5 && dv(tint).texture === PNG, JSON.stringify([deep, fresh, bad, tint]));
+  }
   check("take down → delete picture", dels(editOps(hung, "c", { "picture.down": true }), "picture").length === 1);
 
   const snd = editOps(crate, "c", { "sound.src": MP3 }, { parts, now: 1000 });

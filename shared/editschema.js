@@ -1,5 +1,6 @@
 import { LAYERS, LAYER_KEY, defaultLayer } from './layers.js';
 import * as OP from './requests.js';
+import { decalOf } from './decal.js';
 import { normalizePicture, PICTURE_LIT, PICTURE_DESCRIPTION_MAX, DESCRIPTION_HINT } from './picture.js';
 import { normalizeSound, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_MAX_RADIUS } from './sound.js';
 import { normalizeVideo, admittedSources, VIDEO_DESCRIPTION_MAX, VIDEO_DESCRIPTION_HINT, VIDEO_MAX_RADIUS } from './video.js';
@@ -636,6 +637,23 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'picture', label: 'picture', types: ['picture'], fields });
   }
 
+  if (isBag(c.decal)) {
+    const d = c.decal, tier = mediaTier(d.texture, 'image'), size = decalOf({ ...d, texture: 'store/images/x.png' }).size;
+    const DE = (k, over) => rowOf('Decal', k, d, over);
+    groups.push({ group: 'decal', label: 'decal', types: ['decal'], fields: [
+      ...(tier.tier === 'bad' ? [{ t: 'info', k: 'why', label: '', value: `⚠ not shown: ${tier.why}` }] : []),
+      DE('texture', { label: 'image', value: d.texture ?? '', placeholder: 'upload, or store/images/…, or an https link', hint: tier.tier === 'bad' ? 'a file in the store, or an https link' : `${tierWords(tier, 'image')}. Its transparent parts leave the surface as it is` }),
+      ...(tier.tier === 'link' && live.untrusted === false ? [{ t: 'info', label: '', value: '🛡 you don\'t see this: it links to a site that isn\'t trusted (Settings › 🛡 safety)' }] : []),
+      { t: 'btn', k: 'upload', label: 'upload image…', client: true, hint: 'PNG, JPEG or WebP into this server\'s store; the path fills in. Make sure you own the rights to it before you upload it' },
+      ...['x', 'y', 'z'].map((ax, i) => ({ t: 'num', k: `size.${ax}`, label: ['width', 'depth', 'length'][i], axis: ax, value: +size[i].toFixed(3), step: 0.1, dp: 2, unit: 'm', ...limitsOf('decal', 'size'),
+        hint: [`The picture's width, along the thing's X`, `How deep it reaches through the surface, along the thing's Y, half of it each way. Deep enough for a curve or a step, shallow enough to miss what is behind`, `The picture's height, along the thing's Z`][i] })),
+      DE('modulate', { label: 'tint', value: Number.isInteger(d.modulate) ? d.modulate : 0xffffff, hint: 'The picture\'s colours are multiplied by it. White leaves them as they are' }),
+      DE('opacity', { label: 'opacity', hint: '1 is as solid as the picture, 0 can\'t be seen' }),
+      DE('description', { label: 'description', value: d.description ?? '', placeholder: 'what it shows, in words', hint: `${DESCRIPTION_HINT} (≤${PICTURE_DESCRIPTION_MAX})` }),
+      { t: 'info', k: 'on', label: 'lies on', value: 'the solid things inside its box that face its +Y. Never people, water or glass' },
+    ] });
+  }
+
   if (c.sound && typeof c.sound === 'object') {
     const d = c.sound; const playing = d.playing !== false;
     const tier = mediaTier(d.src, 'audio');
@@ -728,6 +746,7 @@ export function inspectSchema(ent, id, live = {}) {
   const rest = Object.keys(c).filter((t) => !claimed.has(t) && t !== 'model' && t !== 'parent');
   const fields = rest.map((type) => ({ t: 'json', k: type, label: type, value: JSON.stringify(c[type], null, 2), hint: 'raw JSON — a saved edit replaces this type\'s data wholesale' }));
   if (!c.picture) fields.push({ t: 'btn', k: 'add:picture', label: '+ picture…', client: true, hint: 'upload an image and hang it on this thing (make sure you own the rights to it)' });
+  if (!c.decal) fields.push({ t: 'btn', k: 'add:decal', label: '+ decal…', client: true, hint: 'upload an image and lay it on the surfaces round this thing (make sure you own the rights to it)' });
   if (!c.sound) fields.push({ t: 'btn', k: 'add:sound', label: '+ sound…', client: true, hint: 'upload audio and put it on this thing (make sure you own the rights to it)' });
   if (!socks.length && live.parts) fields.push({ t: 'btn', k: 'add:seat', label: '+ socket…', client: true, hint: 'click the spot on the thing where a body (or a thing) attaches' });
   fields.push({ t: 'text', k: '+', label: '+ component', value: '', placeholder: 'type (local/recipe, example.org/notice…) ⏎', hint: 'attach a component — any type folds, evaluators give known ones behavior' });
@@ -751,7 +770,7 @@ export const absentWord = (type) => ['Parent', 'Sky', 'Grass'].includes(type) ? 
  *  Shared so an agent's surface can use the same words. */
 export const ADD_WORDS = Object.freeze({
   Sockets: ['seat', 'chair', 'sit', 'bench', 'stool', 'saddle', 'swing'], Reactions: ['button', 'switch', 'lever', 'trigger', 'press'],
-  Text: ['sign', 'label', 'words', 'caption', 'write'], Picture: ['image', 'poster', 'photo', 'painting', 'decal'],
+  Text: ['sign', 'label', 'words', 'caption', 'write'], Picture: ['image', 'poster', 'photo', 'painting'], Decal: ['stain', 'sticker', 'projector', 'poster', 'image', 'graffiti', 'paint'],
   Sound: ['music', 'audio', 'speaker', 'song'], Video: ['screen', 'stream', 'projector', 'movie', 'tv', 'livestream'], Openable: ['door', 'gate', 'lid', 'hatch'], Grabbable: ['pick up', 'carry', 'hold', 'item', 'pickup'],
   Light: ['lamp', 'bulb', 'torch', 'glow'], LookAt: ['face', 'turn to', 'track', 'follow', 'watch'], Collider: ['solid', 'collide', 'walk on'],
   Particles: ['fire', 'smoke', 'sparks', 'fx', 'effect'], Spin: ['rotate', 'turn'], Oscillate: ['float', 'hover', 'bob', 'back and forth', 'piston', 'sine'], Story: ['description', 'info', 'plaque'],
@@ -822,6 +841,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
       case 'Openable': sec.fields = claims('Openable', 'openable'); sec.removable = true; break;
       case 'Particles': sec.fields = claims('Particles', 'particles', (f) => f.k !== 'out'); sec.removable = true; break;
       case 'Picture': sec.fields = claims('Picture', 'picture', (f) => f.k !== 'down'); sec.removable = true; break;
+      case 'Decal': sec.fields = claims('Decal', 'decal'); sec.removable = true; break;
       case 'Sound': sec.fields = claims('Sound', 'sound', (f) => f.k !== 'silence'); sec.removable = true; break;
       case 'Video': sec.fields = claims('Video', 'video', (f) => f.k !== 'off'); sec.removable = true; break;
       case 'LookAt': { const pre = inst.key === 'look-at' ? '' : `${inst.key.slice(8)}|`;
@@ -985,6 +1005,7 @@ const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.pos) ? ent.pos : [0
 export function mediaWrite(type, data) {
   const why = schemaRefusal(type, data);
   if (why) return { ok: false, why };
+  if (type === 'decal') return { ok: true, value: data, notes: [] };   // nothing in it is coerced
   const n = type === 'picture' ? normalizePicture(data) : type === 'video' ? normalizeVideo(data) : normalizeSound(data);
   if (!n.ok) return { ok: false, why: n.why };
   return { ok: true, value: type === 'picture' ? n.picture : type === 'video' ? n.video : n.sound, notes: n.notes };
@@ -1214,7 +1235,7 @@ export function editOps(ent, id, edits, live = {}) {
       return;
     }
     const known = f || group === 'parent' || (group === 'pivot' && ['x', 'y', 'z', 'centre', 'base', 'reset'].includes(k)) || (group === 'comp' && k) || (group === 'sockets' && (k === 'del' || k.includes('|')))
-      || ((group === 'picture' || group === 'sound' || group === 'video') && !['upload'].includes(k)) || (group === 'light' && isBag(c.light) && !!fieldOf('Light', k));
+      || ((group === 'picture' || group === 'decal' || group === 'sound' || group === 'video') && !['upload'].includes(k)) || (group === 'light' && isBag(c.light) && !!fieldOf('Light', k));
     if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
     if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
@@ -1380,6 +1401,14 @@ export function editOps(ent, id, edits, live = {}) {
         if (writeField('Picture', k, key, f, raw, b)) break;
         if (k === 'width') { const n = num({ value: b.width ?? 1 }, raw); if (n == null || outOfDoor('picture', 'width', round(n), key)) break; b.width = round(n); }
         else { const v = String(raw ?? '').trim(); if (v) b[k] = v; else if (k === 'description') delete b[k]; else b[k] = v; }
+        break;
+      }
+      case 'decal': {
+        const b = bag('decal', () => ({}));
+        if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || outOfDoor('decal', 'size', +n.toFixed(3), key)) break; b.size = decalOf({ ...b, texture: 'store/images/x.png' }).size; b.size['xyz'.indexOf(k.slice(5))] = +n.toFixed(3); break; }
+        if (writeField('Decal', k, key, f, raw, b)) break;
+        if (k !== 'texture' && k !== 'description') { errors.push(`${key}: no such field`); break; }
+        const v = String(raw ?? '').trim(); if (v || k === 'texture') b[k] = v; else delete b[k];
         break;
       }
       case 'sound': {

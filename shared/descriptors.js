@@ -78,6 +78,8 @@ const CARDS = {
     editor: { effect: { ui: { t: 'enum', def: false } }, playing: { ui: { t: 'check' } }, scale: { ui: { t: 'num', step: 0.1, dp: 2 } }, part: { ui: { t: 'text' } } } },
   Picture: { key: 'picture', show: ['src', 'width', 'description', 'lit'], writeDp: 3,
     editor: { src: { ui: { t: 'text' } }, width: { ui: { t: 'num', step: 0.1, dp: 2, softMin: 0.05 } }, description: { ui: { t: 'text' } }, lit: { ui: { t: 'enum', def: false } } } },
+  Decal: { key: 'decal', show: ['texture', 'modulate', 'opacity', 'description'], extra: ['size.x', 'size.y', 'size.z'], writeDp: 3,
+    editor: { texture: { ui: { t: 'text' } }, modulate: { ui: { t: 'color', absent: 0xffffff, def: false } }, opacity: { ui: { t: 'num', step: 0.05, dp: 2, absent: 1, def: false } }, description: { ui: { t: 'text' } } } },
   Sound: { key: 'sound', show: ['src', 'playing', 'loop', 'volume', 'pitch', 'near', 'radius', 'spatial', 't0', 'description'], writeDp: 3, extra: ['rings', 'mute'],
     editor: { src: { ui: { t: 'text' } }, description: { ui: { t: 'text' } }, loop: { ui: { t: 'check' } }, spatial: { ui: { t: 'check' } },
       volume: { ui: { t: 'num', step: 0.05, dp: 2 } }, pitch: { ui: { t: 'num', step: 0.05, dp: 2 } },

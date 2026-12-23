@@ -156,6 +156,8 @@ function pickFile(accept) {
     inp.click();
   });
 }
+/** A picture's height over its width. */
+export async function pictureAspect(src) { const i = await linkImage(mediaUrl(src)); return i.naturalWidth > 0 ? i.naturalHeight / i.naturalWidth : 1; }
 /** Pick an image and send it through the store door, with the rights reminder: its library path, or null (cancelled
  *  or failed, said in a toast). Create ▸ Picture's first step (edit/build.js holdPicture). */
 export async function pickPicture() {
@@ -182,6 +184,14 @@ registerHandler('picture', (id, _obj, k, _v, opts) => {
 registerHandler('light', (id, _obj, k, _v, opts) => {
   if (k !== 'upload' || opts?.live) return false;
   uploadThenSet(id, 'light.projector'); return true;
+});
+registerHandler('decal', (id, _obj, k, _v, opts) => {
+  if (k !== 'upload' || opts?.live) return false;
+  uploadThenSet(id, 'decal.texture'); return true;
+});
+registerHandler('comp', (id, _obj, k, _v, opts) => {
+  if (k !== 'add:decal' || opts?.live) return false;
+  uploadThenSet(id, 'decal.texture'); return true;
 });
 registerHandler('comp', (id, _obj, k, _v, opts) => {
   if (k !== 'add:picture' || opts?.live) return false;

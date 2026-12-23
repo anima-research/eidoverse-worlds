@@ -1479,6 +1479,63 @@
   },
   "on": "thing"
  },
+ "decal": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "texture": "string",
+   "size": "vec3",
+   "modulate": "int",
+   "opacity": "number",
+   "description": "string"
+  },
+  "defaults": {
+   "size": [
+    2,
+    2,
+    2
+   ]
+  },
+  "ranges": {
+   "texture": {
+    "maxLen": 2048
+   },
+   "size": {
+    "min": 0.01,
+    "max": 100
+   },
+   "modulate": {
+    "min": 0,
+    "max": 16777215
+   },
+   "opacity": {
+    "min": 0,
+    "max": 1
+   },
+   "description": {
+    "maxLen": 200
+   }
+  },
+  "required": [
+   "texture"
+  ],
+  "absentMeans": {
+   "modulate": "0xffffff: the picture's own colours",
+   "opacity": "1: as solid as the picture",
+   "description": "no description: a reader gets the file name"
+  },
+  "docs": {
+   "texture": "the picture: store/images/…, eidoverse/assets/…, or an https link (as a picture's src). Its transparent parts leave the surface as it is",
+   "size": "the box it is projected in, [x, y, z] metres about the thing's origin, turned and scaled with the thing (Godot's Decal.size): the picture is stretched to x by z, and y is how deep it reaches, half of it each way",
+   "modulate": "a tint, 0xRRGGBB: the picture's colours are multiplied by it (Godot's Decal.modulate)",
+   "opacity": "how solid it is, 0..1 (Godot keeps it in modulate's alpha)",
+   "description": "what it shows, in words: for people who can't see it and for agents"
+  },
+  "units": {
+   "size": "m"
+  },
+  "on": "thing"
+ },
  "video": {
   "status": "trial",
   "perceived": true,

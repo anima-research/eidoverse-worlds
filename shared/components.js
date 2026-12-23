@@ -126,6 +126,9 @@ const DEFS = [
   { name: 'Picture', category: 'Rendering', summary: 'an image: a framed picture of its own, its height from the image',
     params: paramsOf('Picture', { src: { t: 'asset', default: null } }),
     fallback: { visual: 'nothing hung', text: 'not shown: <why>' } },
+  { name: 'Decal', category: 'Rendering', summary: 'a picture laid on the surfaces inside its box: a stain, a poster on a curved wall, an arrow on the ground',
+    params: paramsOf('Decal', { texture: { t: 'asset', default: null }, modulate: { default: null }, opacity: { default: null }, description: { default: null } }),
+    fallback: { visual: 'the surface without it', text: 'not shown: <why>' } },
   { name: 'Sound', category: 'Audio', summary: 'positional audio, silent past its radius',
     params: paramsOf('Sound', { src: { t: 'asset', default: null }, t0: { default: null } }),
     fallback: { visual: 'silent', text: 'not heard: <why>' } },
@@ -300,8 +303,8 @@ export function componentsOf(ent) {
     if (key === 'story' && isBag(data)) { out.push({ type: 'Story', key, params: { ...data } }); continue; }
     if (key === 'text' && isBag(data)) { out.push({ type: 'Text', key, params: { ...data } }); continue; }
     if (key === 'stage' && data && typeof data === 'object' && !Array.isArray(data)) { out.push({ type: 'Stage', key, params: { ...data } }); continue; }
-    if ((key === 'particles' || key === 'picture' || key === 'sound' || key === 'video') && data && typeof data === 'object' && !Array.isArray(data)) {
-      const type = { particles: 'Particles', picture: 'Picture', sound: 'Sound', video: 'Video' }[key];
+    if ((key === 'particles' || key === 'picture' || key === 'decal' || key === 'sound' || key === 'video') && data && typeof data === 'object' && !Array.isArray(data)) {
+      const type = { particles: 'Particles', picture: 'Picture', decal: 'Decal', sound: 'Sound', video: 'Video' }[key];
       const rec = RECORDS[type];
       const params = {}; const extra = {};
       for (const [k, v] of Object.entries(data)) {

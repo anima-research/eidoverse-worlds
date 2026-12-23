@@ -1,5 +1,6 @@
 import { describePicture } from './picture.js';
 import { describeMaterial } from './material.js';
+import { describeDecal } from './decal.js';
 import { describeSound } from './sound.js';
 import { describeVideo, sourceStateOf } from './video.js';
 import { quoted } from './text.js';
@@ -42,6 +43,7 @@ export function saysOf(c, { nameOf = (id) => id, now = null, videoStates } = {})
   if (isObj(c.story)) out.push(describeStory(c.story, nameOf));
   if (isObj(c.text)) out.push(describeSign(c.text));
   if (isObj(c.picture)) out.push(describePicture(c.picture));
+  if (isObj(c.decal)) out.push(describeDecal(c.decal));
   if (isObj(c.material)) out.push(describeMaterial(c.material));
   if (isObj(c.sound)) out.push(describeSound(c.sound, now));
   // judged on this process's wall clock, the observation's own: the world's authority clock (`now`) can run ahead of it
