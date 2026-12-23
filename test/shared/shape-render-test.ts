@@ -337,11 +337,11 @@ await tryRow('SK', async () => {
 // ===================================================================== environment: the world's look (Godot's Environment), split from sky (12-07)
 await tryRow('EN', async () => {
   const K = COMPONENTS.environment;
-  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'fogLightColor', 'fogHeight', 'fogHeightDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution', 'defaultLight',
+  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'fogLightColor', 'fogHeight', 'fogHeightDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
     'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap',
     'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma',
     'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower', 'ssilEnabled', 'ssilRadius', 'ssilIntensity', 'ssilNormalRejection'];
-  check('EN1 environment is on @world, its thirty-one live fields (all but defaultLight Godot\'s names camelCased), no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+  check('EN1 environment is on @world, its thirty live fields (Godot\'s names camelCased), no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
   check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands); tonemapMode and ssaoIntensity are no longer reserved',
     ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode') && !K.reservedFields?.includes('ssaoIntensity'), K.reservedFields);

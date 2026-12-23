@@ -1,4 +1,4 @@
-// worldlook — the world's authored sun (shared/zone.js lookOf): the first directional light by id that lights (Godot's DirectionalLight3D: the
+// worldlook — the world's authored sun (shared/zone.js lookOf says which directional light; Godot's DirectionalLight3D: the
 // light is the sun; light.skyMode says whether the sky's drawn sun follows one too, followSky). @world.sky.gradient is drawn by the sky (sky/sky-gradient.js). The one writer of the sun's colour, intensity and direction while a
 // directional light stands; the sky (sky.js) writes it otherwise. Moved out of realize/watervolumes.js (10-17), where it lived
 // beside the water. Each frame, after the sky (main.js 'sky' system): the light's direction from its thing's pose (+Z toward

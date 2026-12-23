@@ -418,7 +418,7 @@ export function inspectSchema(ent, id, live = {}) {
         hint: 'Whether the sky draws its sun where this light points. Otherwise the sky keeps its own clock sun.' }),
     };
     const fields = LIGHT_READS[kind].map((k) => ROWS[k]());
-    if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'One directional light lights the world: the first by id that is set to light. It takes the place of the sky\'s light and always casts shadows. The sky\'s own is about 2.6 at noon.' });
+    if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'One directional light lights the world: the first by id that the sky follows too, or with none the first that only lights. It takes the place of the sky\'s light and always casts shadows. The sky\'s own is about 2.6 at noon.' });
     if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
   }

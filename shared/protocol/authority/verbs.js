@@ -49,7 +49,7 @@ const FOUNDING_VERBS = {
       setOp("@world", "speech", { proximity: true, near: 3, radius: 20 }),
       // a new world's tone curve is Neutral (R 12-09; absent stays ACES for every world before it) and its floor the tiles (absent
       // stays the plain one); a fork copies its parent's. And it is founded with a light of its own (shared/defaultrig.js): a
-      // directional light thing anyone may move or delete, and an ambient colour, in place of the scene's plain lights (defaultLight false).
+      // directional light thing anyone may move or delete, and an ambient colour, which puts the scene's plain lights out.
       // The light is part of the founding, so nobody's undo takes away one they never made
       ...(a.from?.seq === undefined ? [setOp("@world", "environment", { tonemapMode: "neutral", ...rig.environment }), setOp("@world", "ground", { style: "tiles" }),
         ...createOps(rig.id, { ...rig.components, ...(requires.includes(OBJECT_ROOTS) ? { "object-root": {} } : {}) })] : [])];

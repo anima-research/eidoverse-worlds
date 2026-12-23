@@ -1,7 +1,7 @@
 // defaultrig — the light a new world is founded with (authority/verbs.js create-world): one ordinary directional light
 // thing, in the Hierarchy, movable and deletable, and an ambient colour in @world.environment. A new world has no sky (the
-// dark construct) and stores environment.defaultLight false, so these are all that light it: delete the light and set the
-// ambient to black and it is dark. Existing worlds are not touched. As Unity founds a scene with a Directional Light and
+// dark construct), where a stored ambient colour puts the scene's plain lights out, so these are all that light it: delete the
+// light and set the ambient to black and it is dark. Under a sky the colour shows only below a sky's share of 1. Existing worlds are not touched. As Unity founds a scene with a Directional Light and
 // Unreal's Basic level with its lights, and unlike Maya's default light, which is not in the scene and goes when a first
 // light is added, or Godot's preview sun, which is the editor's only.
 //
@@ -22,5 +22,5 @@ export function rigOf() {
   const r = RIG;
   return { id: RIG_ID,
     components: { label: r.name, transform: { pos: r.toward.map((v) => +(v * 8).toFixed(2)), q: towardQ(r.toward), scale: [1, 1, 1] }, light: { kind: "directional", color: r.color, intensity: r.intensity, skyMode: "light-only" } },
-    environment: { defaultLight: false, ambientLightColor: r.ambient, ambientLightEnergy: r.energy } };
+    environment: { ambientLightColor: r.ambient, ambientLightEnergy: r.energy } };
 }

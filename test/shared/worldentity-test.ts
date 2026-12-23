@@ -50,7 +50,7 @@ function aliasBad(st: any): string | null {
   const view = worldComponents(st);
   if (canon(worldOf(view)) !== canon(worldState(st))) return `round trip: was ${canon(worldState(st)).slice(0, 200)} got ${canon(worldOf(view)).slice(0, 200)}`;
   const types = view.components.map((c: any) => c.type);
-  if (types.some((t: string) => !['Sky', 'Weather', 'Terrain', 'Grass', 'Environment'].includes(t))) return `a non-world component: ${types}`;
+  if (types.some((t: string) => !['Sky', 'Weather', 'Terrain', 'Grass', 'Environment', 'Ground'].includes(t))) return `a non-world component: ${types}`;
   if (new Set(types).size !== types.length) return `a component twice: ${types}`;
   const sky = view.components.find((c: any) => c.type === 'Sky'); const wx = view.components.find((c: any) => c.type === 'Weather');
   if (sky?.params && wx?.params && Object.keys(wx.params).some((k) => k in sky.params)) return 'a key in both Sky and Weather';
@@ -67,7 +67,7 @@ const FOUNDED = rigOf().environment;   // what a founding adds to @world.environ
   let n = 0;
   const refusals: string[] = [];
   const step = (verb: string, args: any) => { const r = W.call(verb, args); n++; if (!r.ok) { refusals.push(`${verb} ${JSON.stringify(args).slice(0, 50)}: ${r.refused?.reason}`); return; } const b = aliasBad(W.view()); if (b) bad.push(`${verb} ${JSON.stringify(args).slice(0, 60)}: ${b}`); };
-  check('a new world is an entity whose one component is its starter environment, the Neutral tone curve (R 12-09) and the founding light\'s ambient (shared/defaultrig.js), and round-trips', canon(worldComponents(W.view()).components.map((c: any) => [c.type, c.params])) === canon([['Environment', { tonemapMode: 'neutral', ...FOUNDED }]]) && aliasBad(W.view()) === null, canon(worldComponents(W.view()).components));
+  check('a new world is an entity whose components are its tiled floor and its starter environment, the Neutral tone curve (R 12-09) and the founding light\'s ambient (shared/defaultrig.js), and round-trips', canon(worldComponents(W.view()).components.map((c: any) => [c.type, c.params])) === canon([['Environment', { tonemapMode: 'neutral', ...FOUNDED }], ['Ground', { style: 'tiles' }]]) && aliasBad(W.view()) === null, canon(worldComponents(W.view()).components));
   const greyOf = (hex: number) => ((hex >> 16) & 255) === ((hex >> 8) & 255) && ((hex >> 8) & 255) === (hex & 255);
   check('a founding lights a new world neutrally: its light and its ambient have no tint, so a grey thing is grey in the light and in the shade (R 12-22)', greyOf(rigOf().components.light.color) && greyOf(FOUNDED.ambientLightColor), JSON.stringify([rigOf().components.light.color, FOUNDED.ambientLightColor]));
   step('weather', { weather: 'rain' });                                          // weather before any sky: the door makes a sky of it
@@ -89,7 +89,7 @@ const FOUNDED = rigOf().environment;   // what a founding adds to @world.environ
   const ov = W2.call('weather', { weather: 'storm' });   // the override
   const types = worldComponents(W2.view()).components.map((c: any) => `${c.type}:${Object.keys(c.params).sort().join(',')}`);
   check('…and reads as Sky (the day, the clouds) + Weather (weather, forecast, override) — not one opaque bag',
-    canon(types) === canon(['Sky:ambient,azimuth,clouds,hours,rate', 'Weather:forecast,override,weather', `Environment:${[...Object.keys(FOUNDED), 'tonemapMode'].sort().join(',')}`]), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
+    canon(types) === canon(['Sky:ambient,azimuth,clouds,hours,rate', 'Weather:forecast,override,weather', `Environment:${[...Object.keys(FOUNDED), 'tonemapMode'].sort().join(',')}`, 'Ground:style']), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
   check('the world records are components (one engine record each), never addable to a thing',
     ['Sky', 'Weather', 'Terrain', 'Grass'].every((t) => /^[0-9a-f]{64}$/.test((RECORDS as any)[t]?.hash ?? '') && (RECORDS as any)[t].category === 'World')
     && !addable(componentsOf({ pos: [0, 0, 0] }).components).some((a: any) => (RECORDS as any)[a.name]?.world));
@@ -185,7 +185,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const sc = worldSchema(st(), { now: now() });
   const own = new Map<string, string>(); const bad: string[] = [];
   for (const sec of sc.sections.list) for (const a of sec.fields) { if (!fieldAt(sc, a)) bad.push(`${a} is no field`); if (own.has(a)) bad.push(`${a} twice`); own.set(a, sec.title); }
-  check('six cards (Sky, Weather, Environment, Terrain, Grass, Trusted components — R 10-12; Environment 12-07), every field address resolves and is owned once', canon(sc.sections.list.map((s: any) => s.title)) === canon(['Sky', 'Weather', 'Environment', 'Terrain', 'Grass', 'Trusted components']) && !bad.length && own.size > 12, bad.join(' · '));
+  check('seven cards (Sky, Weather, Environment, Ground, Terrain, Grass, Trusted components — R 10-12; Environment 12-07), every field address resolves and is owned once', canon(sc.sections.list.map((s: any) => s.title)) === canon(['Sky', 'Weather', 'Environment', 'Ground', 'Terrain', 'Grass', 'Trusted components']) && !bad.length && own.size > 12, bad.join(' · '));
   // one edit is ONE request (inspect.js commitEdit / the agent's edit send OP.batch(ops)); `acts` counts what undo must take back
   const edit = (set: any) => {
     const r = worldEditOps(st(), set, { now: now() }); const was = JSON.parse(JSON.stringify(worldState(st())));
@@ -205,10 +205,15 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   // the ambient's colour is editable (without it the energy slider moves nothing: absent colour is black, Godot's default);
   // stored as every colour here is, 0xRRGGBB; and the fog's own can be handed back to the sky
   const e1c = edit({ 'environment.ambientLightColor': '#808080', 'environment.fogLightColor': '#ced7e2' }), c1 = { ...st().environment };
-  const e1f = edit({ 'environment.fogFollowsSky': true });
-  check('the environment\'s colours are colour fields: #808080 is stored as 0x808080 and reads back so; "follow the sky" takes the fog\'s colour out again and leaves the rest',
-    e1c.one.ok && c1.ambientLightColor === 0x808080 && c1.fogLightColor === 0xced7e2 && readBack('environment.ambientLightColor') === 0x808080 && e1f.one.ok && !('fogLightColor' in st().environment) && st().environment.ambientLightColor === 0x808080,
-    JSON.stringify({ errors: [e1c.errors, e1f.errors], c1, now: st().environment }));
+  const e1f = edit({ 'environment.fogFollowsSky': true }), f1 = { ...st().environment }, row = fieldAt(worldSchema(st(), { now: now() }), 'environment.ambientLightColor');
+  const e1u = edit({ 'environment.ambientUnset': true }), u1 = { ...st().environment }; edit({ 'environment.ambientLightColor': '#808080' });
+  check('the environment\'s colours are colour fields: #808080 is stored as 0x808080 and reads back so; "follow the sky" takes the fog\'s colour out again and leaves the rest; "take it away" unsets the ambient\'s, and no reset arrow offers black in its place',
+    e1c.one.ok && c1.ambientLightColor === 0x808080 && c1.fogLightColor === 0xced7e2 && readBack('environment.ambientLightColor') === 0x808080 && e1f.one.ok && !('fogLightColor' in f1) && f1.ambientLightColor === 0x808080 && e1u.one.ok && !('ambientLightColor' in u1) && u1.ambientLightEnergy === 1 && row.def === undefined,
+    JSON.stringify({ errors: [e1c.errors, e1f.errors, e1u.errors], c1, f1, u1, row, now: st().environment }));
+  // the default floor (@world.ground): one enum, one set
+  const fl0 = readBack('ground.style'), e1fl = edit({ 'ground.style': 'plain' }), e1flx = edit({ 'ground.style': 'grass' });
+  check('ground.style is an enum row reading the founding\'s tiles; a pick is one set, taken and read back; an unknown style is refused before sending',
+    fl0 === 'tiles' && e1fl.one.ok && e1fl.ops.length === 1 && canon(st().ground) === canon({ style: 'plain' }) && readBack('ground.style') === 'plain' && e1flx.errors.length === 1 && !e1flx.ops.length, JSON.stringify([fl0, e1fl, e1flx.errors]));
   // the tone curve (environment.tonemapMode): an enum row of the registry's five, absent shown as aces; a pick is one merge
   const tmF = fieldAt(worldSchema(st(), { now: now() }), 'environment.tonemapMode');
   const e1t = edit({ 'environment.tonemapMode': 'agx' }), e1x = edit({ 'environment.tonemapMode': 'filmic' });
@@ -286,7 +291,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const txt = describeSchema(sc, { verbsHint: false });
   check('describeSchema reads it (what an agent\'s inspect prints)', /sky\.hours = /.test(txt) && /weather\.state = /.test(txt) && /terrain\.amplitude = /.test(txt) && /grass\.mow: action/.test(txt), txt.slice(0, 200));
   const empty = worldSchema(emptyView(), {});
-  check('an empty world still shows six cards, defaults marked, saying how to grow ground and grass', empty.sections.list.length === 6 && empty.sections.list.every((s: any) => s.present === false)
+  check('an empty world still shows seven cards, defaults marked, saying how to grow ground and grass', empty.sections.list.length === 7 && empty.sections.list.every((s: any) => s.present === false)
     && /Build ▸ World/.test(empty.sections.list.find((s: any) => s.type === 'Terrain').info[0][1]));
 }
 
@@ -310,7 +315,7 @@ console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy spe
   const out = (r: any) => (r?.content ?? []).map((c: any) => c.text).join('\n');
   A.myRights = { permissions: ["build", "inspect", "editWorld"] };   // inspect @world is inspection (mcpl/tools.ts inspect)
   const insp = out(await HANDLERS.inspect(ag as any, { id: WORLD_ID }));
-  check('inspect @world: its components and its fields by address (four sampled)', /\[@world\] the world entity/.test(insp) && /components: Sky, Weather \(default\), Environment \(default\), Terrain, Grass \(none\)/.test(insp) && /sky\.clouds = cumulus/.test(insp) && /terrain\.amplitude = 2\.6/.test(insp), insp.slice(0, 300));
+  check('inspect @world: its components and its fields by address (five sampled), the environment\'s as stored', /\[@world\] the world entity/.test(insp) && /components: Sky, Weather \(default\), Environment, Ground, Terrain, Grass \(none\)/.test(insp) && /environment\.tonemapMode = neutral/.test(insp) && /sky\.clouds = cumulus/.test(insp) && /terrain\.amplitude = 2\.6/.test(insp), insp.slice(0, 300));
   const one = out(await HANDLERS.edit(ag as any, { id: WORLD_ID, set: { 'sky.hours': 6 }, dry: true }));
   check('edit @world (dry), one group: the sky tool carrying everything standing, and the door answers the dry run', /would send sky \{"hours":6,"clouds":"cumulus"[,}]/.test(one) && !/refused/.test(one), one);
   const ed = out(await HANDLERS.edit(ag as any, { id: WORLD_ID, set: { 'sky.hours': 6, 'terrain.amplitude': '+=1' }, dry: true }));

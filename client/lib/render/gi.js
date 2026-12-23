@@ -24,7 +24,7 @@ import { giBoxLines, giStatus, disposeGiBoxLines } from './gioutline.js';
 export { GI_PLACE, GI_OUTLINE, giBoxLines } from './gioutline.js';
 import { foldOfView } from '../../../shared/zone.js';
 import { sha256Bytes } from '../../../shared/protocol/hash.js';
-import { encodeBake, decodeBake, settingsOf, roomThings, listFor, whyStale, MAX_LISTED } from '../../../shared/gibake.js';
+import { encodeBake, decodeBake, settingsOf, roomThings, listFor, whyStale, LOOK_DRAFT, MAX_LISTED } from '../../../shared/gibake.js';
 import { entityOf } from './syncgate.js';
 import { worldPose, offChain } from '../../../shared/protocol/simlayer.js';
 export const GI_LEVELS = SETTINGS['gi.quality'].values;
@@ -101,7 +101,7 @@ export function giTouches(ev, near = () => true) {
   if (ev?.type === 'hydrated' || ev?.type === 'reset') return true;
   if (ev?.type !== 'change') return false;
   const { what, comp: name } = ev;   // the event names a component (state.js), not a bag
-  if (what === 'comp') return READS.has(name) || /^(hesperus\/material|antra\/shader)(:|$)/.test(name);   // the drafts that change how a surface looks
+  if (what === 'comp') return READS.has(name) || LOOK_DRAFT.test(name);
   return near(ev.id);   // born, gone, pose, parent
 }
 
@@ -260,7 +260,7 @@ function fileOf(address) {
   return files.get(address);
 }
 const thingsIn = (fold, v) => roomThings(fold, { pos: v.center, q: v.q }, v.size);
-const settingsHash = (v) => settingsOf({ size: v.size, spacing: v.spacing, bounces: v.bounces, energy: v.energy ?? v.intensity });
+const settingsHash = (v) => settingsOf({ size: v.size, spacing: v.spacing, bounces: v.bounces });
 /** A volume's stored bake against the room as the world has it now: {bake}, or {why} it can't be used. */
 async function storedFor(fold, v) {
   const f = await fileOf(v.bake); if (f.error) return { why: f.error };
@@ -268,7 +268,7 @@ async function storedFor(fold, v) {
 }
 function showStored(plan, bake) {
   const p = { ...plan, counts: bake.counts, falloff: plan.falloff - cellOf(plan) + cellOf({ size: plan.size, counts: bake.counts }) }, sig = JSON.stringify(['stored', p.bake, p.center, p.q, p.falloff]);
-  if (sig === baked && live.has(p.id)) return;
+  if (sig === baked && live.has(p.id)) { live.get(p.id).plan = p; return; }   // its energy may be another: updateGi draws with it
   baked = sig; job = null; proxyStats = null;
   let l = live.get(p.id);
   if (l?.key !== p.bake) {   // another grid: the one that was drawn goes as this one comes
@@ -332,9 +332,9 @@ async function replan() {
   // a stored bake that is still the room's: nothing to bake. At its own probe counts, whatever this viewer's level
   const kept = plans.length === 1 && plans[0].bake ? await storedFor(fold, plans[0]) : null;
   if (kept?.bake) { showStored(plans[0], kept.bake); return; }
-  const set = staticSet(plans.map((p) => boxOf(p)), GI_BOUNDS), sig = JSON.stringify([plans.map((p) => [p.id, p.center, p.q, p.size, p.counts, p.cube, p.bounces, p.intensity, p.falloff]), signatureOf(set)]);
+  const set = staticSet(plans.map((p) => boxOf(p)), GI_BOUNDS), sig = JSON.stringify([plans.map((p) => [p.id, p.center, p.q, p.size, p.counts, p.cube, p.bounces, p.falloff]), signatureOf(set)]);
   proxyStats = { meshes: set.meshes.length, lights: set.lights.length, cut: set.cut };
-  if (sig === baked && plans.every((p) => live.has(p.id))) return;   // the same room, baked or baking: nothing to do
+  if (sig === baked && plans.every((p) => live.has(p.id))) { for (const p of plans) live.get(p.id).plan = p; return; }   // the same room, baked or baking: at most its energy changed
   baked = sig; job = null;
   const queue = plans.map((plan) => {
     const key = JSON.stringify(plan.counts);   // the atlas's size: only new probe counts need a new grid
@@ -354,7 +354,7 @@ function stepBake() {
   if (!own && (!cur || live.get(cur.l.plan.id) !== cur.l)) { job.queue.shift(); if (!job.queue.length) job = null; return; }
   const g = ask('gi', { gpu: true, waited }); if (!g) { waited++; return; } waited = 0;
   const t0 = performance.now(), s = cur.steps[cur.i++], far = Math.hypot(...cur.l.plan.size) + 20;
-  cur.l.grid.intensity = cur.l.plan.intensity;   // three's bounce pass reads it (_updateBounceGrid): a bake holds the room, not the hour; updateGi dims it again below, before the frame draws
+  cur.l.grid.intensity = 1;   // three's bounce pass reads it (_updateBounceGrid): a bake holds the room, not the hour or the volume's energy; updateGi sets both again below, before the frame draws
   try { cur.l.grid.bake(renderer, (own ?? job).proxy, { cubemapSize: cur.l.plan.cube, near: 0.05, far, ...s }); }
   catch (e) { if (own) own.done(e); else giOff(`bake failed: ${e?.message ?? e}`); return; }
   finally { spent('gi', performance.now() - t0, null, g); }

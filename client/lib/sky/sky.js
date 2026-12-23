@@ -89,9 +89,9 @@ let clock = null;
 // look before them. A preview (the sky panel's sliders) stands in until the world's own arrives.
 let envLogged = {}, envPreview = null;
 const env = () => envPreview ?? envLogged;
-// environment.defaultLight false (a world founded with its own light rig): with no sky drawn the scene's plain sun and
-// hemisphere are dark, and the ambient colour gives all the ambient (the sky's share has no sky to come from)
-const restDark = () => impl === null && env().defaultLight === false;
+// With no sky drawn, a stored ambient colour gives all the ambient and the scene's plain sun and hemisphere are out; with none
+// stored they light the world (componentspec environment.ambientLightColor)
+const restDark = () => impl === null && typeof env().ambientLightColor === 'number';
 let restDarkened = false;
 const skyShare = () => (restDark() ? 0 : env().ambientLightSkyContribution ?? 1);
 const skyOwn = { hemi: REST.hemi[2], exposure: 1, engine: null, hemiSet: null, mirror: false };   // mirror: a basic sky, whose image is only reflected; engine: the detailed sky's raw hemi; hemiSet: what this file last wrote

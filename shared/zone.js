@@ -237,23 +237,20 @@ export function normalizeGradient(g) {
 }
 
 /** The authored look: {gradient (@world.sky.gradient, OMI_environment_sky; bottom absent = horizon) | null, sun | null, skySun | null}.
- *  sun: the one lit sun, the first directional light thing by id whose skyMode lights (componentspec light; absent: light-only):
- *  {id, color, intensity, toward (unit, world: its +Z)}. skySun: the light the sky draws its sun at, the first by id whose
- *  skyMode is light-and-sky or sky-only: {id, toward}. A light switched off (or under something switched off) is neither, so the
- *  next takes its place, and with none the sky keeps its clock. */
+ *  sun: the one lit sun, {id, color, intensity, toward (unit, world: its +Z)}: of the directional light things (componentspec
+ *  light.skyMode; absent: light-only), the first by id that is light-and-sky, else the first that is light-only. skySun: the light
+ *  the sky draws its sun at, {id, toward}: the first by id that is light-and-sky or sky-only. A light switched off (or under
+ *  something switched off) is neither, so the next takes its place, and with none the sky keeps its clock. */
 export function lookOf(st, sky, { poseOf = (id) => worldPose(st, id) } = {}) {
-  const gradient = normalizeGradient(sky?.gradient);
-  let sun = null, skySun = null;
+  const suns = [];
   for (const id of Object.keys(st?.entities ?? {}).sort()) { const L = st.entities[id].c.light;
     if (id === "@world" || L?.kind !== "directional" || offChain(st, id)) continue;
-    const mode = L.skyMode === "light-and-sky" || L.skyMode === "sky-only" ? L.skyMode : "light-only";
-    if (mode === "sky-only" ? skySun : sun && (skySun || mode === "light-only")) continue;
-    const sunPose = poseOf(id); if (!sunPose) continue;
-    const t = qRotate(sunPose.q ?? [0, 0, 0, 1], [0, 0, 1]);
-    if (mode !== "sky-only" && !sun) sun = { id, color: Number.isInteger(L.color) ? L.color : 0xffffff, intensity: fin(L.intensity) ? L.intensity : lightDefault("directional").intensity, toward: t };
-    if (mode !== "light-only" && !skySun) skySun = { id, toward: t };
-    if (sun && skySun) break; }
-  return { gradient, sun, skySun };
+    const pose = poseOf(id); if (!pose) continue;
+    suns.push({ id, L, mode: L.skyMode === "light-and-sky" || L.skyMode === "sky-only" ? L.skyMode : "light-only", toward: qRotate(pose.q ?? [0, 0, 0, 1], [0, 0, 1]) }); }
+  const lit = suns.find((s) => s.mode === "light-and-sky") ?? suns.find((s) => s.mode === "light-only"), follow = suns.find((s) => s.mode !== "light-only");
+  return { gradient: normalizeGradient(sky?.gradient),
+    sun: lit ? { id: lit.id, color: Number.isInteger(lit.L.color) ? lit.L.color : 0xffffff, intensity: fin(lit.L.intensity) ? lit.L.intensity : lightDefault("directional").intensity, toward: lit.toward } : null,
+    skySun: follow ? { id: follow.id, toward: follow.toward } : null };
 }
 /** Does a world change touch lookOf? @world's sky, any light, the sun thing itself (`sunIds`: the last look's), or a reset. */
 export function lookChangeTouches(ev, sunIds) {

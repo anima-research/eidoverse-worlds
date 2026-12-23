@@ -50,17 +50,21 @@ Then `screenshot {}` and adjust one number at a time. `undo` takes the last chan
 
 Where a world has a sky and no terrain, `@world`'s `ground` says how its floor looks: `{style: "tiles"}` is dark with faint
 metre tiles, and `{style: "plain"}` is the older blue-grey one with a 2 m grid. A new world stores `tiles` when it is
-founded; a world with nothing stored is on the plain one. Nothing in `environment` changes it.
+founded; a world with nothing stored is on the plain one. In a browser it is the World card's Ground. Nothing in `environment` changes it.
 
 ### Light that comes from everywhere
 
-Shadows are not black because some light arrives from all round. Normally the sky gives all of it.
+Shadows are not black because some light arrives from all round. Under a sky, the sky normally gives all of it.
 
 | setting | what it does | usual |
 |---|---|---|
-| `ambientLightColor` | the colour of light that is not the sky's, as `0xRRGGBB` | black |
+| `ambientLightColor` | the colour of light that is not the sky's, as `0xRRGGBB`. With no sky it gives all of this light | black; with no sky, see below |
 | `ambientLightEnergy` | how strong that colour is | 1 |
-| `ambientLightSkyContribution` | the sky's share. At 1 your colour does **nothing**. At 0 only your colour is left, which suits a cave or a closed room | 1 |
+| `ambientLightSkyContribution` | the sky's share. Under a sky, at 1 your colour does **nothing**. At 0 only your colour is left, which suits a cave or a closed room | 1 |
+
+A world with no sky and no `ambientLightColor` is lit by two plain lights of the scene's own, as worlds made before this
+are. Storing a colour turns both off. For dark, store `0x000000` or an energy of 0. Unsetting the colour
+(`ambientLightColor: null` with `merge: true`) brings the plain lights back.
 
 ### Fog
 
@@ -135,14 +139,14 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
   draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
   dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
-- **Which light is the sun.** One directional light lights the world: the first by id. `skyMode` on a directional light
+- **Which light is the sun.** One directional light lights the world: the first by id that is
+  `light-and-sky`, or with none the first that is `light-only`. `skyMode` on a directional light
   says what the sky does: `light-only` (the default: the sky keeps its own clock sun), `light-and-sky` (the sky draws its
   sun where the light points) or `sky-only` (the sky's sun is there and the light lights nothing). Switch the light off
   and the sky goes back to its clock. The gradient sky and the basic sky follow a light; the detailed sky does not yet.
 - **A new world's light.** A new world has no sky, and is founded with a directional light called Key light and an
   ambient colour (`environment.ambientLightColor`). Move it, recolour it or delete it like anything else. With it deleted
-  and the ambient colour black, the world is dark: `environment.defaultLight` is `false` in a new world, so nothing lights
-  it behind your back. A world made before this stores none of it and is lit as it was.
+  and the ambient colour black, the world is dark. A world made before this stores neither and is lit as it was.
 
 ## What other people see
 

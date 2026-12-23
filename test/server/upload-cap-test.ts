@@ -45,6 +45,8 @@ try {
   const send = (body: Uint8Array, key = KEY) => fetch(`${door.BASE}/upload?as=gi-bake`, { method: "POST", body, headers: { authorization: `Bearer ${key}` } });
   const junk = await send(good.slice(0, -2)), stranger = await send(good, "nobody"), none = (() => { try { return readdirSync(join(OPT, "store", "gi")).length; } catch { return 0; } })();
   const kept = await send(good), { bake } = kept.ok ? await kept.json() as any : { bake: "" }, back = await fetch(`${door.BASE}/eido/sha256/${bake.slice(7)}`), same = back.ok && Buffer.from(await back.arrayBuffer()).equals(Buffer.from(good));
+  const full = encodeBake({ counts: [10, 10, 10], settings: "00".repeat(8), listed: Array(4096).fill("00".repeat(8)), sh: new Uint16Array(27_000) }), fits = await send(full), long = await send(new Uint8Array(full.length + 1)), said = await long.text();
+  check("the longest bake there can be is kept; one byte more is not read (the bake's own cap, under UPLOAD_CAP)", fits.ok && long.status === 413 && /^baked light too large/.test(said), `${full.length} ${fits.status} ${long.status} ${said}`);
   check("a stored bake cut short, or sent without the door's key, is refused and not kept; a whole one comes back byte for byte by its address", junk.status === 415 && stranger.status === 401 && none === 0 && same, `${junk.status} ${stranger.status} ${none} ${bake} ${back.status}`);
 } finally { await door.cleanup(S.fail ? 1 : 0); }
 // A cap an operator raises past Bun's own request-body limit (128 MiB, answered with a bare 413 before any route runs):

@@ -148,11 +148,13 @@ console.log("\nedits → the fewest door ops:");
   const lv = sets(rL, "light");
   check("light edits = ONE set light: intensity 18, daytime full (was day:false), color parsed, range and important kept", lv.length === 1 && flat(rL.ops).length === 1 && lv[0].args.value.intensity === 18 && lv[0].args.value.daytime === "full" && lv[0].args.value.color === 0x00ff00 && lv[0].args.value.range === 6 && lv[0].args.value.important === true, JSON.stringify(lv));
   // the Light card's kind, cone and shadows (review 12-10: "light.kind: no such field"); rows follow the kind, as Unity's Light
-  const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "shadows", "daytime"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
+  const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "shadows", "daytime", "skyMode"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
   const rK = editOps(lamp, "lamp", { "light.kind": "spot", "light.angle": 30, "light.inner": 10, "light.shadows": true }), kv = sets(rK, "light")[0]?.args.value;
   const rKx = editOps(lamp, "lamp", { "light.kind": "area" });
-  check("light kind, cone and shadows: point shows kind/range/shadows, spot adds the cone, a sun drops reach, cone, shadows and the day cycle; one edit makes a point a spot with a 30° cone (inner 10°) that casts; an unknown kind is refused",
-    kinds({ intensity: 20 }) === "kind range - - shadows daytime" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner shadows daytime" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - -"
+  const sunL = { ...lamp, light: { kind: "directional", intensity: 2 } }, rS = editOps(sunL, "k", { "light.skyMode": "light-and-sky" });
+  check("light kind, cone and shadows: point shows kind/range/shadows, spot adds the cone, a sun drops reach, cone, shadows and the day cycle and has its part in the sky, a list that can be picked from; one edit makes a point a spot with a 30° cone (inner 10°) that casts; an unknown kind is refused",
+    kinds({ intensity: 20 }) === "kind range - - shadows daytime -" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner shadows daytime -" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - - skyMode"
+      && fieldAt(inspectSchema(sunL, "k"), "light.skyMode")?.t === "enum" && !rS.errors.length && sets(rS, "light")[0]?.args.value.skyMode === "light-and-sky"
       && fieldAt(inspectSchema({ ...lamp, light: { kind: "spot", angle: 0.5 } }, "k"), "light.angle")?.value === 0.5 && fieldAt(inspectSchema(lamp, "lamp"), "light.kind")?.value === "point"
       && !rK.errors.length && kv?.kind === "spot" && near(kv.angle, Math.PI / 6, 1e-6) && near(kv.inner, Math.PI / 18, 1e-6) && kv.shadows === true && kv.range === 6
       && rKx.errors.length === 1 && !rKx.ops.length,
@@ -542,6 +544,7 @@ console.log("\ntrusted drafts (the ladder's second rung):");
       if (card === "Path" && fd.k === "duration") delete v.speed;   // a path shows duration only when it has no speed
       if (card === "Zone") v.shape = fd.k === "radius" || fd.k === "height" ? "cylinder" : "box";   // a zone shows radius and height only on a round shape
       if (card === "Light" && (fd.k === "angle" || fd.k === "inner")) v.kind = "spot";   // a light shows its cone only as a spot
+      if (card === "Light" && fd.k === "skyMode") v.kind = "directional";   // …and its part in the sky only as a sun
       if (ui.def === false && v[fd.path] === undefined) v[fd.path] = ui.t === "color" ? 0 : (ui.softMin ?? ui.min ?? 0) + 1;   // a def:false field has a row only once it has a value
       const ent = { ...(d.key === "mesh" ? {} : { model: "crate.glb" }), pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, [d.key]: v };
       const g = inspectSchema(ent, "x").groups.find((gr: any) => gr.group !== "pos" && gr.fields.some((x: any) => x.k === fd.k && (x.t === ui.t || (ui.t === "num" && x.t === "range"))));
