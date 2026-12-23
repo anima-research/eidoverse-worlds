@@ -220,7 +220,7 @@ export function worldSchema(st, live = {}) {
   { t: 'enum', k: 'glowBlendMode', label: 'glow blend', value: GM.includes(en.glowBlendMode) ? en.glowBlendMode : 'screen', def: 'screen', options: GM.map((v) => ({ v, label: v })), ...ro });
   // auto exposure (Godot 3's auto_exposure_*): off unless enabled, absent numbers shown at Godot 3's defaults
   envFields.push({ t: 'check', k: 'autoExposureEnabled', label: 'auto exposure', value: en.autoExposureEnabled === true, def: false, ...ro,
-    hint: ro.hint ?? 'the brightness adapts to what each viewer looks at, as an eye does. Very bright things, such as the sky, count only as white (Godot counts them whole), so they don\'t turn the ground black. Each viewer may turn it off, and headsets skip it, so the world should look right without it' },
+    hint: ro.hint ?? 'the brightness adapts to what each viewer looks at, as an eye does. It averages the view in stops, with every point first held between min luma and max luma, so a bright sky doesn\'t turn the ground black. Each viewer may turn it off, and headsets skip it, so the world should look right without it' },
   ...AE_NUMS.map(([k, label, softMax, step, def]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     ...limitsOf('environment', k), softMax, step, dp: 2, ...ro })));
   // ambient occlusion (Godot's ssao_*): off unless enabled, absent numbers shown at Godot's defaults
