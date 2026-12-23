@@ -73,7 +73,7 @@ try {
     check("MM (setup) a floor with a table (a box on it), a platform (a crate on it) and a chair; a post sunk 0.3 m and a sign; a cart with a kid further off", ok, { G, fy, ty, py });
     const frame = async (id: string, r: number) => { await page(`const { THREE } = await import('/lib/core.js'); const w = await import('/lib/world.js'); const C = await import('/lib/player/controller.js');
       const b = new THREE.Box3().setFromObject(w.entities.get('${id}')); C.setCamPitch(1); return C.frameOn(b.getCenter(new THREE.Vector3()), ${r});`); await frames(2); await settle(); };
-    await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE;
+    await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js'), import('/lib/edit/build.js'), import('/lib/edit/selection.js')]).then(([c, w, build, { selection }]) => { const T = c.THREE;
       const inside = (o, r) => { for (let q = o; q; q = q.parent) if (q === r) return true; return false; };
       globalThis.__mmHit = (x, y, lead, under) => { const rc = new T.Raycaster(); rc.setFromCamera(new T.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), c.camera);
         const hs = rc.intersectObjects([...w.entities.values()].filter(Boolean), true), L = w.entities.get(lead), U = w.entities.get(under);
@@ -84,6 +84,7 @@ try {
         const mx = Math.round((Math.min(...xs) + Math.max(...xs)) / 2), my = Math.round((Math.min(...ys) + Math.max(...ys)) / 2);
         for (let r = 0; r < 40; r += 2) for (const [dx, dy] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) { const h = __mmHit(mx + dx, my + dy, lead, under); if (h.onLead && h.onTop) return [mx + dx, my + dy]; }
         return null; };
+      globalThis.__mmMarks = () => build.selectionMarks().filter((m) => m.id !== selection().ids[0]).map((m) => m.box);   // every selected thing's line or box but the first's
       globalThis.__mmPx = (p) => { const s = new T.Vector3(...p).project(c.camera); return [Math.round((s.x + 1) / 2 * innerWidth), Math.round((1 - s.y) / 2 * innerHeight)]; };
       return true; })`);
     const pose = (n: string) => disk().entities[NODE.get(n)]?.c.transform?.pos;
@@ -117,7 +118,7 @@ try {
       return import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += ${dx}; c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
     const gizmoUp = () => evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: false }), true)`);
     const boxesMid = (n: string) => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE;
-      const boxes = []; c.scene.traverse((o) => { if (o.type === 'Box3Helper' && o.visible && o.material?.opacity === 0.55) boxes.push(o.box.getCenter(new T.Vector3()).toArray()); });
+      const boxes = globalThis.__mmMarks().map((b) => b.getCenter(new T.Vector3()).toArray());
       return { boxes, at: new T.Box3().setFromObject(w.entities.get('${n}')).getCenter(new T.Vector3()).toArray() }; })`);
     if (GROUP !== 'b') {
     await frame("mm-tbl", 1.5);
@@ -420,11 +421,11 @@ try {
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n55 = myActs().length; let mid: any = null;
       if (at55) await gesture(at55, [at55[0] + 40, at55[1] + 10], async () => { mid = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE;
-        const boxes = []; c.scene.traverse((o) => { if (o.type === 'Box3Helper' && o.visible && o.material?.opacity === 0.55) boxes.push(o.box.getCenter(new T.Vector3()).toArray()); });
+        const boxes = globalThis.__mmMarks().map((b) => b.getCenter(new T.Vector3()).toArray());
         return { boxes, tbl: new T.Box3().setFromObject(w.entities.get('mm-tbl')).getCenter(new T.Vector3()).toArray(), tblAt: w.entities.get('mm-tbl').position.toArray() }; })`); });
       await frames(3); await caughtUp();
       const moved = !!mid && !near(mid.tblAt, T0);
-      check("MM55 mid group drag, the follower's selection box is drawn around the follower where the drag has it, not where it was",
+      check("MM55 mid group drag, the follower's selection mark is around the follower where the drag has it, not where it was",
         !!at55 && moved && mid.boxes.length === 1 && near(mid.boxes[0], mid.tbl, 0.01), { at55, mid, T0 });
       if (myActs().length > n55) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
@@ -478,7 +479,7 @@ try {
       bob.send(JSON.stringify({ type: "drag", id: NODE.get("mm-cart"), pos: C0, yaw: 0, end: true }));
       const back = await waitFor(`import('/lib/world.js').then((m) => Math.abs(m.entities.get('mm-cart').position.x - ${C0[0]}) < 0.01)`, 4000); await frames(2);
       const last = await boxesMid("mm-kid");
-      check("MM67 another person's live drag of a carrier moves the box of the selected thing riding it (the kid on its cart), to the last sample that ends it",
+      check("MM67 another person's live drag of a carrier moves the mark of the selected thing riding it (the kid on its cart), to the last sample that ends it",
         came && back && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)) && last.boxes.some((b: number[]) => near(b, last.at, 0.01)), { came, back, mid, last, C0 });
       await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-cart' }); return true;`);
       await onRecord("mm-cart"); await frames(3); await settle(); }
@@ -750,14 +751,14 @@ try {
           const requests = Array.from({ length: 2 * M.MAX_GROUP + 2 }, (_, i) => ({ verb: 'create', args: { id: '$m95' + i, components: { transform: { pos: [${sx} + (i % 6) * 0.6, 0, ${sz} - 9 - Math.floor(i / 6) * 0.6], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [0.3, 0.3, 0.3] } } } }));
           const r = await m.sendRequest('batch', { requests }); return r.ok ? (r.refs ?? []).map((x) => x.id) : [JSON.stringify(r.refused ?? r)];`);
         await waitFor(`import('/lib/world.js').then((w) => ${JSON.stringify(made95)}.every((id) => w.entities.get(id)))`, 12000);
-        const o95 = await page(`const w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE, Sel = await import('/lib/edit/selection.js'), M = await import('/lib/edit/multi-move.js'), { scene } = await import('/lib/core.js');
+        const o95 = await page(`const w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE, Sel = await import('/lib/edit/selection.js'), M = await import('/lib/edit/multi-move.js');
           (await import('/lib/edit/build.js')).setTool('move');
           const ids = ${JSON.stringify(made95)}; Sel.set(ids);
-          const hs = []; scene.traverse((o) => { if (o.type === 'Box3Helper' && o.visible && o.material.color?.getHex() === 0x8fe8c8) hs.push(o); });
+          const marks = (await import('/lib/edit/build.js')).selectionMarks();
           const emptyThings = ids.filter((id) => new T.Box3().setFromObject(w.entities.get(id)).isEmpty()).length;
-          const out = { n: ids.length, cap: M.MAX_GROUP, shown: hs.length, emptyShown: hs.filter((h) => h.box.isEmpty()).length, emptyThings };
+          const out = { n: ids.length, cap: M.MAX_GROUP, shown: marks.length, emptyShown: marks.filter((m) => m.box.isEmpty()).length, emptyThings };
           Sel.clear(); return out;`);
-        check("MM95 a selection of more than twice MAX_GROUP things shows no box before it is measured (no empty box for a thing that has one)",
+        check("MM95 a selection of more than twice MAX_GROUP things marks every one, and with no empty box",
           o95.n > 2 * o95.cap && o95.shown === o95.n && o95.emptyShown <= o95.emptyThings, o95);
         await page(`await (await import('/lib/edit/writes.js')).del(${JSON.stringify(made95)}); return true;`);
         await frames(3); }
@@ -792,7 +793,7 @@ try {
       await gizmoDrag("mm-box", 0.5); await frames(2);
       const mid = await boxesMid("mm-tbl"), T1x = (await localOf(["mm-tbl"]))?.[0];
       await key("Escape"); await frames(2); await gizmoUp(); await frames(3); await caughtUp();
-      check("MM63 mid gizmo group drag, the follower's box is drawn where it now is", on && !near(T1x, T0x) && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)), { on, mid, T0x, T1x });
+      check("MM63 mid gizmo group drag, the follower's mark is where it now is", on && !near(T1x, T0x) && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)), { on, mid, T0x, T1x });
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`); await frames(2);
       const atS = await evalJson(`__mmPress('mm-tbl', null)`), B0 = pose("mm-box"), T0 = pose("mm-tbl"), nS = myActs().length;
@@ -810,7 +811,7 @@ try {
       bob.send(JSON.stringify({ type: "drag", id: NODE.get("mm-tbl"), pos: T0, yaw: 0, end: true }));
       const back = await waitFor(`import('/lib/world.js').then((m) => Math.abs(m.entities.get('mm-tbl').position.x - ${T0[0]}) < 0.01)`, 4000); await frames(2);
       const last = await boxesMid("mm-tbl");
-      check("MM65 another person's live drag of a selected thing moves its box with it, to the last sample that ends it", came && back && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)) && last.boxes.some((b: number[]) => near(b, last.at, 0.01)), { came, back, mid, last, T0 });
+      check("MM65 another person's live drag of a selected thing moves its mark with it, to the last sample that ends it", came && back && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)) && last.boxes.some((b: number[]) => near(b, last.at, 0.01)), { came, back, mid, last, T0 });
       await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-tbl' }); return true;`);
       await onRecord("mm-tbl"); await frames(3);
       const B0 = (await localOf(["mm-box"]))?.[0];

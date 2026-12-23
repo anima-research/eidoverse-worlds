@@ -139,3 +139,4 @@ export const claimStatus = (id, { content = null } = {}) => { if (content != nul
 export const releaseStatus = () => {};
 export { html } from '../../client/lib/ui/markup.js';
 export const foldRecord = (id) => comps.get(id) ?? null;
+export const syncSelectOutline = () => new Map(), clearSelectOutline = () => {}, selectOutlineDebug = () => ({ drawn: new Map() });
