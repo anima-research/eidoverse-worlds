@@ -5,6 +5,7 @@
 import { THREE, TSL, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
 const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
+import { RIGS } from '../../../shared/defaultrig.js';
 import { reportSimplified, clearSimplified } from '../ui/graphics-notice.js';
 import { serverNow } from '../serverclock.js';
 import { loadEidoModule, primeFiles, listLibrary, fetchBytes } from '../assets.js';
@@ -83,8 +84,14 @@ let clock = null;
 // its exposure. It runs when the environment changes and after the detailed sky's per-frame rewrite. Absent fields are the
 // look before them. A preview (the sky panel's sliders) stands in until the world's own arrives.
 let envLogged = {}, envPreview = null;
-const env = () => envPreview ?? envLogged;
-const skyShare = () => env().ambientLightSkyContribution ?? 1;
+// ?rig=: another founding look's ambient over a founded world's, in this viewer alone, while Rab chooses (shared/defaultrig.js)
+const RIG_TRY = RIGS[CONFIG.params.get('rig')] ?? null;
+const env = () => { const e = envPreview ?? envLogged; return RIG_TRY && e.defaultLight === false ? { ...e, ambientLightColor: RIG_TRY.ambient, ambientLightEnergy: RIG_TRY.energy } : e; };
+// environment.defaultLight false (a world founded with its own light rig): with no sky drawn the scene's plain sun and
+// hemisphere are dark, and the ambient colour gives all the ambient (the sky's share has no sky to come from)
+const restDark = () => impl === null && env().defaultLight === false;
+let restDarkened = false;
+const skyShare = () => (restDark() ? 0 : env().ambientLightSkyContribution ?? 1);
 const skyOwn = { hemi: REST.hemi[2], exposure: 1, engine: null, hemiSet: null, mirror: false };   // mirror: a basic sky, whose image is only reflected; engine: the detailed sky's raw hemi; hemiSet: what this file last wrote
 /** The detailed sky's own hemisphere: the engine's raw value (taken when there is none yet, or when hemi differs from what we
  *  last wrote: a frame the engine skips keeps the last, so nothing compounds) × the sky's ambient slider. */
@@ -94,6 +101,7 @@ function takeEngineHemi(ambient = 1) {
 }
 function applyWorldEnvironment() {
   const e = env(), share = skyShare();
+  if (restDark()) { sun.intensity = 0; restDarkened = true; } else if (restDarkened) { restDarkened = false; if (impl === null) sun.intensity = REST.sun[1]; }
   if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
   // × the viewer's brightness trim (settings view.brightness, stops: theirs, never the world's). Auto exposure, when drawn,
   // multiplies this on the GPU (render/autoexposure.js); with it off or skipped, this is the exposure
@@ -1118,17 +1126,26 @@ function applyLive(a) {
   applyTuning(a, Math.max(0, Math.sin(((nowHours() - 6) / 12) * Math.PI)), undefined, null, true);
 }
 
+// Where the plain skies (the gradient, SkyMesh) put their sun: at the light the sky follows (light.skyMode light-and-sky or
+// sky-only: render/worldlook.js says where it points), else where the clock has it. A followed sun's height sets the
+// sky's own day as the clock's would (low is warm), by the clock curve read backwards; hours still run the weather.
+let followDir = null, followDirty = false, lastFollowTick = 0;
+bus.on?.('sky-follow', ({ toward }) => { followDir = toward ? new THREE.Vector3(toward[0], toward[1], toward[2]).normalize() : null; followDirty = true; });
+function sunPlace(hours, azimuth) {
+  if (followDir) { const elev = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, followDir.y))));
+    return { day: Math.max(0, Math.min(1, (elev + 8) / 68)), elev, theta: +Math.atan2(followDir.x, followDir.z).toFixed(3), sunPos: followDir.clone() }; }
+  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI)), elev = -8 + 68 * day, theta = azimuth ?? Math.PI;
+  return { day, elev, theta, sunPos: new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), theta) };
+}
+/** Tests: where the sky's sun is being drawn from a followed light (unit, world), or null on the clock. */
+export const skyFollowing = () => (followDir ? followDir.toArray() : null);
 function renderGradientSky(a, grad) {
   const hours = nowHours();
   const prevImpl = impl;
   showGradientSky(grad);
   impl = 'gradient';
 
-  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI));
-  const elev = -8 + 68 * day;
-  const phi = THREE.MathUtils.degToRad(90 - elev);
-  const theta = a.azimuth ?? Math.PI;
-  const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+  const { day, elev, theta, sunPos } = sunPlace(hours, a.azimuth);
   const warmth = Math.pow(1 - day, 1.5);
 
   sun.position.copy(sunPos).multiplyScalar(60);
@@ -1171,11 +1188,7 @@ async function renderSkyMesh(a) {
   }
   impl = 'skymesh';
 
-  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI));
-  const elev = -8 + 68 * day;
-  const phi = THREE.MathUtils.degToRad(90 - elev);
-  const theta = a.azimuth ?? Math.PI;
-  const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+  const { day, elev, theta, sunPos } = sunPlace(hours, a.azimuth);
   skyMesh.sunPosition.value.copy(sunPos);
   const warmth = Math.pow(1 - day, 1.5);
   skyMesh.turbidity.value = 6 + 7 * warmth;
@@ -1256,6 +1269,8 @@ export function updateSky(nowMs, t) {
     updateBakedDome(nowMs);
     updateInterimSky();
   }
+  // a followed light turned (or came, or went): the plain skies are drawn again, a few times a second at most
+  if (followDirty && (impl === 'gradient' || impl === 'skymesh') && nowMs - lastFollowTick > 250) { followDirty = false; lastFollowTick = nowMs; render().catch((e) => report('sky follow', e)); }
   if (skyTicks(clock?.args) && nowMs - lastClockTick > 1000) {
     lastClockTick = nowMs;
     render().catch((e) => report('sky clock', e));

@@ -414,9 +414,11 @@ export function inspectSchema(ent, id, live = {}) {
       shadows: () => L('shadows', { label: 'shadows' }),
       important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
       daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
+      skyMode: () => L('skyMode', { label: 'sky', value: lit?.skyMode ?? 'light-only', options: [{ v: 'light-only', label: 'lights the world' }, { v: 'light-and-sky', label: 'lights, and the sky follows it' }, { v: 'sky-only', label: 'the sky follows it, no light' }],
+        hint: 'Whether the sky draws its sun where this light points. Otherwise the sky keeps its own clock sun.' }),
     };
     const fields = LIGHT_READS[kind].map((k) => ROWS[k]());
-    if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'This light is the world\'s sun if it comes first by id. It takes the place of the sky\'s sun and always casts shadows. The sky\'s sun is about 2.6 at noon.' });
+    if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'One directional light lights the world: the first by id that is set to light. It takes the place of the sky\'s light and always casts shadows. The sky\'s own is about 2.6 at noon.' });
     if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
   }
