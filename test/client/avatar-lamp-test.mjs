@@ -291,7 +291,7 @@ console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on thre
     const still = () => { for (let i = 0; i < 21; i++) av.update(1 / 60, performance.now()); return av.groundDecal.geometry.attributes.position?.count ?? 0; };
     const room = new THREE.Group(); room.add(placed[0][1], placed.find(([id]) => id === 'd:crate')[1]);   // it marks only what is in a scene
     const before = still(), b0 = groundDecalStats().builds;
-    syncSelectOutline(['d:floor', 'd:crate'], new Map(placed)); const drawn = selectOutlineDebug().hulls, during = still(), builds = groundDecalStats().builds - b0;
+    syncSelectOutline(['d:floor', 'd:crate'], new Map(placed)); const drawn = selectOutlineDebug().drawn.size, during = still(), builds = groundDecalStats().builds - b0;
     clearSelectOutline(); still();
     check('D15 inspecting the thing a body stands on leaves its ground patch as it was: same vertices, no rebuild', drawn === 2 && before > 0 && during === before && builds === 0, { drawn, before, during, builds }); }
   // D10 a table top 0.74 m up, its edge 0.3 m from the body: outside the box (DECAL.up above the ground), nothing on it or under it

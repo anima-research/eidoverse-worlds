@@ -148,7 +148,9 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   dial(true); await run(50);
   check('K2 the setting turned on: the stored light is fetched once and drawn, and nothing is baked', asked.length === 1 && asked[0].endsWith(bake.slice(7)) && LP.bakes.length === 0 && gridsIn().length === 1 && same(G.giDebug().grid, { id: 'room', counts: [3, 3, 3] }), d());
   const grid = LP.made[0]; dial(false); await run(50);
-  check('G14 …and turned off again, the grid leaves the scene and is freed', gridsIn().length === 0 && grid.disposed === true && G.giDebug().grid === null, G.giDebug());
+  check('D1 …and turned off again it lights nothing at once, but stays in the scene: a light fewer builds every lit material again, in one frame', gridsIn().length === 1 && grid.intensity === 0 && !G.giDebug().grid, G.giDebug());
+  dial(true); await run(50); check('D2 …so turned back on it is the same grid, lit', gridsIn()[0] === grid && grid.intensity > 0 && LP.made.length === 1, G.giDebug());
+  dial(false); await run(400); check('D3 …and left off, it stays, unlit', gridsIn()[0] === grid && grid.intensity === 0, G.giDebug());
   dial(true);
 }
 
@@ -169,7 +171,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   edit((es) => { es.room['gi-volume'] = { bake }; es.room.pos = [0.3, 1.5, 0]; }); await run(50);
   check('N1 a volume moved 30 cm takes its light with it: the same grid, standing at its new centre', gridsIn()[0] === g0 && builds() === 1 && Math.abs(-g0.userData.toLocal.elements[12] - 0.3) < 1e-9, -g0.userData.toLocal.elements[12]);
   edit((es) => { es.room.zone = { shape: 'box', size: [6, 3, 3] }; }); await run(50); const wide = await status();
-  check('K9 its box resized: the old light would be stretched over the wrong places, so it is not drawn, and the card says why', wide.is === 'refused' && /resized/.test(wide.why) && gridsIn().length === 0 && g0.disposed, wide);
+  check('K9 its box resized: the old light would be stretched over the wrong places, so it is not drawn, and the card says why', wide.is === 'refused' && /resized/.test(wide.why) && !G.giDebug().grid && g0.intensity === 0, wide);
   const next = bakeFor(St.state.st, 'room', 0x3400); edit((es) => { es.room['gi-volume'] = { bake: next }; }); await run(50);
   check('K9 …until it is baked again', gridsIn().length === 1 && gridsIn()[0] !== g0 && (await status()).is === 'baked', G.giDebug());
 

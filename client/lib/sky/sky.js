@@ -1,5 +1,5 @@
-// Engine sky controller — deliberate built-in default (three.js SkyMesh + OMI_environment_sky gradient dome in
-// sky-gradient.js) with optional lazy-loaded cinematic -extras (/library/eidoverse/sky_worlds.js, sky_system.js,
+// Engine sky controller — deliberate built-in default (three.js SkyMesh, or skycolor.js's dome when the world picks its
+// own sky colour) with optional lazy-loaded cinematic -extras (/library/eidoverse/sky_worlds.js, sky_system.js,
 // weather_system.js, ringworld.js, ...). When -extras are not installed (404), the engine stays on SkyMesh cleanly
 // without treating their absence as a GPU fault.
 import { THREE, TSL, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
@@ -19,7 +19,8 @@ import { setGlow, setAutoExposure, setSsao, setSsil, settleExposure } from '../r
 import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
 import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
 import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, interimSkyShown } from './sky_interim.js';
-import { validGradient, showGradientSky, updateGradientSky, hideGradientSky, gradientSkyObject, gradientColor } from './sky-gradient.js';
+import { setSkyColor, skyColorOn, skyColorKey, setBrightness, horizonAt, softAt, detailedSkyOptions, dressDetailedSky, showColorSky, updateColorSky, hideColorSky, colorSkyObject, colorSkyReflected, standInReflected } from './skycolor.js';
+import { colorProblem, skyBrightness } from '../../../shared/gradient.js';
 import { busy as loadingBusy } from '../render/framebudget.js';
 import { showConstructSky, hideConstructForWater } from './construct.js';
 import { setFogLayer } from '../render/airfog.js';
@@ -52,7 +53,7 @@ scene.add(worldAmbient);
 // EnvironmentNode a lit material builds from the scene's environment scales its irradiance by the share; a material's
 // own envMap, and every reflection, are left alone. Absent from a node-less three (the tests' 'three').
 const SKY_SHARE = THREE.EnvironmentNode && TSL?.uniform ? TSL.uniform(1).setGroup(TSL.renderGroup) : { value: 1 };   // renderGroup: read every frame
-// 1 under a basic sky (SkyMesh, the gradient): its image is what metal and glossy things reflect, and nothing else. Its light
+// 1 under a basic sky (SkyMesh, a coloured one): its image is what metal and glossy things reflect, and nothing else. Its light
 // on everything is the hemisphere's already, so the image's diffuse would count it twice; and the faint sheen three gives a
 // matte surface is left out too, so a world lit by these skies keeps the brightness it had when they reflected nothing.
 // Godot (ambient_light_source, reflected_light_source) and Unity (Environment Lighting, Environment Reflections) keep
@@ -129,7 +130,7 @@ function applyWorldEnvironment() {
 }
 /** The world's environment as folded (state.st.environment; null = none: every field absent). */
 export function applyEnvironment(e) { envLogged = e && typeof e === 'object' ? { ...e } : {}; envPreview = null; applyWorldEnvironment(); bus.emit('environment-state'); }
-/** A local look at an environment the panel has not logged (null ends it). */
+/** An environment nobody has logged (the sky panel's, or one somebody is dragging); null ends it. */
 export function previewEnvironment(e) { envPreview = e && typeof e === 'object' ? { ...e } : null; applyWorldEnvironment(); }
 export const loggedEnvironment = () => envLogged;
 settings.subscribe('view.brightness', () => applyWorldEnvironment());
@@ -145,7 +146,7 @@ const hiddenForWater = new Map();
 export function hideSkyForWater(hide) {
   hideConstructForWater(hide);   // the construct's own dome keeps what it was asked; it is told apart, not saved and restored
   hideSkyFogForWater(hide);
-  if (hide) { for (const o of [skyMesh, gradientSkyObject(), ...(skyOwned ?? []), bakedDomeObject(), interimSkyObject()]) if (o && !hiddenForWater.has(o)) { hiddenForWater.set(o, o.visible); o.visible = false; } }
+  if (hide) { for (const o of [skyMesh, colorSkyObject(), ...(skyOwned ?? []), bakedDomeObject(), interimSkyObject()]) if (o && !hiddenForWater.has(o)) { hiddenForWater.set(o, o.visible); o.visible = false; } }
   else { for (const [o, v] of hiddenForWater) o.visible = v; hiddenForWater.clear(); }
 }
 /** 0 at night → 1 at noon. Lamps and other night-aware things read this. */
@@ -320,19 +321,23 @@ export async function setCloudQuality(level, { chosen = true, capFlip = false } 
 // the library's sky_system.js assigns globalThis.makeSkySystem and sky_worlds.js calls it in the same breath, so
 // intercepting the assignment is the only seam (the library's files stay untouched)
 let _realMakeSkySystem = null;
+let dressed = null;   // the library sky standing was built to draw the world's own colour (skycolor.js): what to call each frame, or null
 Object.defineProperty(globalThis, 'makeSkySystem', {
   configurable: true,
   get() {
     if (!_realMakeSkySystem) return undefined;
     return (args = {}) => {
+      const ours = skyColorOn() ? detailedSkyOptions() : null;   // only a world with a colour of its own pays for the hook
       const sys = _realMakeSkySystem({
         ...args,
-        opts: { ...(args.opts ?? {}), ...QUALITY_OPTS[cloudQuality] },
+        opts: { ...(args.opts ?? {}), ...ours, ...QUALITY_OPTS[cloudQuality] },
       });
       // at birth the system adds its domes to the scene synchronously, and the giant cloud program would hit the render
       // path next frame: pull them out in the same tick; the interim gradient stands in and finishSky decides when
       // (and whether) they are built
       const hold = (sy) => {
+        dressed = ours ? dressDetailedSky(sy, () => skyApi?._internals?.wx, ours.paletteTint) : null;
+        if (dressed) sy.setTime?.(nowHours());
         if (sy?.domes?.length && holdLiveDomes({ _internals: { sky: sy } }, 'from birth until the real sky is ready')) showInterimSky(sy.uniforms);
         return sy;
       };
@@ -366,7 +371,7 @@ export function clearSky() {
     if (clock) return;
     if (skyApi || skyOwned.length) teardownSky();
     skyApi = null; currentWorld = null; impl = null; interimFor = null; hideInterimSky(); markSkyUp();
-    disposeSkyMesh(); clearGradientSky();
+    disposeSkyMesh(); clearColorSky(); setSkyColor(null);
     fillLight.intensity = 0; setDayness(null); dayness = 1;
     restScene(); skyOwn.hemi = REST.hemi[2]; skyOwn.exposure = 1; skyOwn.engine = null; skyOwn.mirror = false; applyWorldEnvironment(); painted = 'construct'; paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); showConstructSky(true); resolveSkyWarm();
     bus.emit('sky-state');
@@ -375,9 +380,9 @@ export function clearSky() {
   return renderChain;
 }
 
-/** Local preview (the sky panel): same path, no new epoch. */
+/** A sky nobody has logged (the sky panel's, or one somebody is dragging): same path, no new epoch. */
 export async function previewSky(args) {
-  clock = { args: { ...args }, t0: clock?.t0 ?? serverNow() };
+  clock = { args: { ...args }, t0: args.ts ?? clock?.t0 ?? serverNow() };
   previewing = true;
   await render();
 }
@@ -430,27 +435,20 @@ function disposeSkyMesh() {
   skyMesh.material?.dispose?.();
   skyMesh = null;
 }
-function clearGradientSky() {
-  const g = gradientSkyObject();
-  if (g) hiddenForWater.delete(g);
-  hideGradientSky();
+function clearColorSky() {
+  const o = colorSkyObject();
+  if (o) hiddenForWater.delete(o);
+  hideColorSky();
 }
 
 async function renderOnce() {
   const a = clock?.args;
   if (!a) return;
   showConstructSky(false);   // a sky is about to be drawn: the construct's own is not seen under it
-  const grad = validGradient(a.gradient);
-  if (grad) {
-    if (skyApi || skyOwned.length) { teardownSky(); skyApi = null; currentWorld = null; }
-    disposeSkyMesh();
-    renderGradientSky(a, grad);
-    return markPhase('sky', 1);
-  }
+  setSkyColor(a.color == null || colorProblem(a.color) ? null : a.color);   // a bad preview draws the sky's own colours
   if (a.system === 'skymesh' || extrasUnavailable || degrade >= 2) {
     if (skyApi || skyOwned.length) { teardownSky(); skyApi = null; currentWorld = null; }
-    clearGradientSky();
-    await renderSkyMesh(a);
+    await renderPlainSky(a);
     return markPhase('sky', 1);
   }
 
@@ -492,9 +490,8 @@ async function renderOnce() {
     }
     }
     releaseForeignLights();
-    clearGradientSky();
     interimFor = null; hideInterimSky(); markSkyUp();
-    await renderSkyMesh(a);
+    await renderPlainSky(a);
     markPhase('sky', 1);
   }
 }
@@ -570,6 +567,7 @@ function claimSkyAdditions(snap) {
 }
 function teardownSky({ rebuilding = false } = {}) {
   skyOwn.engine = null;   // the next engine's raw hemisphere is its own
+  dressed = null;
   interimFor = null; pendingTier = null; swaps.reset(); markSkyUp();
   if (rebuilding && skyInner?.uniforms) showInterimSky(skyInner.uniforms); else hideInterimSky();
   const held = takeHeldDomes();
@@ -606,14 +604,16 @@ async function renderEidoverse(a) {
   if (building) {
     await building.catch(() => {});
   }
-  if (skyApi && currentWorld !== world && currentWorld !== null && xrPresenting) {
+  const undressed = skyColorOn() && !dressed;   // built before this world had a colour of its own: the shader has to be built with it, once
+  if (skyApi && (currentWorld !== world || undressed) && currentWorld !== null && xrPresenting) {
     heldRebuild = true;
-    tee(`[sky] sky world ${currentWorld}→${world} held until VR exit`);
+    tee(`[sky] ${undressed ? 'the sky colour' : `sky world ${currentWorld}→${world}`} held until VR exit`);
     applyLive(a);
     return;
   }
-  const fresh = !skyApi || currentWorld !== world;
+  const fresh = !skyApi || currentWorld !== world || undressed;
   if (fresh) {
+    if (undressed) setBrightness(skyBrightness(62 * Math.sin(((nowHours() - 6) / 12) * Math.PI)));   // the library's own sun height, for the stand-in
     const work = beginWork('sky build');
     building = buildSky(a, world, wantAudio).finally(() => work.end());
     try { await building; } finally { building = null; }
@@ -673,12 +673,15 @@ async function finishSky(api) {
   if (!BAKED_TIERS[cloudQuality] && capPrebuiltFor !== api) prebuildCapBakeWhenHeadset(api);
 }
 
+/** No bake is coming, so what stands in for this sky is what its metal reflects, dimmed underfoot as it is drawn (sky_interim.js). */
+function reflectStandIn() {
+  const own = skyColorOn() && skyInner?.state?.palette, top = own ? own.zen : skyInner?.uniforms?.zenith?.value?.toArray?.(), horizon = own ? own.hor : skyInner?.uniforms?.horizon?.value?.toArray?.();
+  if (top && horizon) reflectSky('stand-in', `refused ${skyColorKey()}`, standInReflected(top, horizon), { below: horizon.map((v) => v * 0.55) });
+}
 function keepRefusedRung(api) {
   if (refusedRung !== 'gradient' || skyApi !== api) return;
   interimFor = null;
-  // no bake is coming, so the gradient that stands in for this sky is what its metal reflects, dimmed underfoot as it is drawn (sky_interim.js)
-  const top = skyInner?.uniforms?.zenith?.value?.toArray?.(), horizon = skyInner?.uniforms?.horizon?.value?.toArray?.();
-  if (top && horizon) reflectSky('gradient', 'refused', gradientColor({ top, horizon }), { below: horizon.map((v) => v * 0.55) });
+  reflectStandIn();
   markSkyUp();
   announceBusy();
   tee('[sky] the real sky is up (the plain gradient: the cloudless shader was over the shader budget)');
@@ -858,8 +861,8 @@ async function buildSky(a, world, wantAudio) {
     const audio = await primeFor(world, wantAudio);
     phase('prime');
     disposeSkyMesh();
-    clearGradientSky();
-    forecastCursor = null; appliedWeather = null; appliedClouds = null; appliedColors = null;
+    clearColorSky();
+    forecastCursor = null; appliedWeather = null; appliedClouds = null; appliedColors = null; appliedColor = null;
     lastLiveHours = null;
     const eff0 = effectiveSky(a, serverNow());
     const w0 = (eff0.source === 'forecast' && eff0.inTransition && eff0.seg.prevState)
@@ -1097,6 +1100,7 @@ let forecastCursor = null;
 let appliedWeather = null;
 let appliedClouds = null;
 let appliedColors = null;
+let appliedColor = null;
 let lastLiveHours = null;
 function applyLive(a) {
   if (!skyApi) return;
@@ -1147,6 +1151,12 @@ function applyLive(a) {
       changed = true;
     }
   }
+  if (skyColorKey() !== appliedColor) {
+    if (appliedColor !== null) { changed = true; if (!bakedActive()) scheduleEnvBake({ force: true }); }   // the live tier's reflections wait for an hour's change otherwise
+    appliedColor = skyColorKey();
+  }
+  dressed?.();   // before a bake reads it
+  if (skyColorOn() && refusedRung === 'gradient' && refusedBuild === skyApi && !interimFor) reflectStandIn();   // the hour darkened it
   if (bakedActive() && changed) {
     requestBake();
   }
@@ -1156,7 +1166,7 @@ function applyLive(a) {
   applyTuning(a, Math.max(0, Math.sin(((nowHours() - 6) / 12) * Math.PI)), undefined, null, true);
 }
 
-// Where the plain skies (the gradient, SkyMesh) put their sun: at the light the sky follows (light.skyMode light-and-sky or
+// Where the plain skies (SkyMesh, the coloured one) put their sun: at the light the sky follows (light.skyMode light-and-sky or
 // sky-only: render/worldlook.js says where it points), else where the clock has it. A followed sun's height sets the
 // sky's own day as the clock's would (low is warm), by the clock curve read backwards; hours still run the weather.
 let followDir = null, followDirty = false, lastFollowTick = 0;
@@ -1169,23 +1179,19 @@ function sunPlace(hours, azimuth) {
 }
 /** Tests: where the sky's sun is being drawn from a followed light (unit, world), or null on the clock. */
 export const skyFollowing = () => (followDir ? followDir.toArray() : null);
-function renderGradientSky(a, grad) {
-  const hours = nowHours();
-  const prevImpl = impl;
-  showGradientSky(grad);
-  impl = 'gradient';
-
-  const { day, elev, theta, sunPos } = sunPlace(hours, a.azimuth);
-  const warmth = Math.pow(1 - day, 1.5);
-
+/** The built-in sky in the world's own colour (skycolor.js), in SkyMesh's place: the same sun on the same clock. */
+function renderColorSky(a) {
+  const prevImpl = impl; impl = 'skymesh';
+  const { day, elev, theta, sunPos } = sunPlace(nowHours(), a.azimuth), bright = skyBrightness(elev), warmth = Math.pow(1 - day, 1.5);
   sun.position.copy(sunPos).multiplyScalar(60);
   sun.color.lerpColors(new THREE.Color(0xfff2e0), new THREE.Color(0xffab5e), warmth);
-  hemi.color.setRGB(grad.top[0], grad.top[1], grad.top[2], THREE.LinearSRGBColorSpace);
-  hemi.groundColor.setRGB(grad.bottom[0], grad.bottom[1], grad.bottom[2], THREE.LinearSRGBColorSpace);
+  showColorSky({ sunPos, sunColor: sun.color.toArray(), bright, clouds: a.clouds });
+  const horizon = horizonAt(bright);
+  hemi.color.setRGB(...softAt(bright), THREE.LinearSRGBColorSpace);
+  hemi.groundColor.setRGB(...horizon.map((v) => v * 0.25), THREE.LinearSRGBColorSpace);
   scene.background = null;
-
-  applyTuning(a, day, warmth, sunPos, false, { keepExposure: true, fogRgb: grad.horizon });
-  reflectSky('gradient', JSON.stringify(grad), gradientColor(grad), { below: grad.bottom });
+  applyTuning(a, day, warmth, sunPos, false, { keepExposure: true, fogRgb: horizon });   // the colour darkens by its own rule, not by the exposure too
+  reflectSky('colour sky', `${skyColorKey()} ${a.clouds} ${elev.toFixed(0)},${theta}`, colorSkyReflected(), { below: groundBack() });
   resolveSkyWarm();
   if (prevImpl !== impl) bus.emit('sky-ready', { impl, world: null });
 }
@@ -1200,6 +1206,8 @@ function reflectSky(name, key, color, opts) {
 }
 /** What level ground sends back up under the lights now, for the lower half of a reflection: their light on it × a middle grey. */
 const groundBack = () => { const up = sun.position.y / sun.position.length(), s = sun.intensity * Math.max(0, up); return ['r', 'g', 'b'].map((k) => (sun.color[k] * s + hemi.color[k] * hemi.intensity) * 0.18 / Math.PI); };
+
+const renderPlainSky = (a) => { if (skyColorOn()) { disposeSkyMesh(); renderColorSky(a); } else { clearColorSky(); return renderSkyMesh(a); } };
 
 async function renderSkyMesh(a) {
   const hours = nowHours();
@@ -1283,13 +1291,14 @@ let updateFailures = 0;
 const _skyEye = new THREE.Vector3();
 export function updateSky(nowMs, t) {
   if (skyMesh) skyMesh.position.copy(camera.getWorldPosition(_skyEye));   // the sky rides the eye, so walking never reaches its edge
-  if (impl === 'gradient') updateGradientSky();
+  updateColorSky();
   if (impl === 'eidoverse' && skyApi?.update) {
     try {
       const r = skyApi.update(t);
       if (r && typeof r.catch === 'function') r.catch(noteSkyFailure);
       else updateFailures = 0;
     } catch (e) { noteSkyFailure(e); }
+    dressed?.();
     // the sun/ambient sliders: the engine rewrites sun/hemi intensity every frame inside update(t), so a multiplier
     // applied after it neither fights nor compounds
     const a = clock?.args;
@@ -1301,7 +1310,7 @@ export function updateSky(nowMs, t) {
   }
   updateSkyFog(env().fogHeightDensity ?? 0);
   // a followed light turned (or came, or went): the plain skies are drawn again, a few times a second at most
-  if (followDirty && (impl === 'gradient' || impl === 'skymesh') && nowMs - lastFollowTick > 250) { followDirty = false; lastFollowTick = nowMs; render().catch((e) => report('sky follow', e)); }
+  if (followDirty && impl === 'skymesh' && nowMs - lastFollowTick > 250) { followDirty = false; lastFollowTick = nowMs; render().catch((e) => report('sky follow', e)); }
   if (skyTicks(clock?.args) && nowMs - lastClockTick > 1000) {
     lastClockTick = nowMs;
     render().catch((e) => report('sky clock', e));

@@ -11,7 +11,7 @@
 import { THREE, ground as plainGround } from '../core.js';
 import { bus } from '../base.js';
 import { uv, texture, uniform, float, pow, abs, smoothstep, attribute, vec3 } from 'three/tsl';
-import { entities, bags, bagOf } from '../world.js';
+import { entities, bags, drawnBagOf } from '../world.js';
 import { getTerrainMesh, flatGroundY } from '../terrain.js';
 import { RENDER_LAYER_BODY } from '../render/casters.js';
 import { prepareMaterial } from '../render/materials.js';
@@ -38,6 +38,7 @@ const orderOf = (id) => { let h = 7; for (const c of id) h = (h * 31 + c.charCod
 function materialOf(d, tex) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const tint = uniform(new THREE.Color(d.modulate)), solid = uniform(d.opacity), t = texture(tex, uv()), at = attribute('uv1', 'vec2');
+  m.userData.look = (n) => { tint.value.set(n.modulate); solid.value = n.opacity; };
   m.colorNode = t.rgb.mul(vec3(tint));
   m.opacityNode = t.a.mul(solid).mul(pow(float(1).sub(abs(at.x)).max(0), FADE)).mul(smoothstep(SQUARE[0], SQUARE[1], at.y));
   m.userData.onSurface = true;   // the occlusion of the surface under it is its own (render/ao.js)
@@ -53,8 +54,12 @@ function syncLines(e) {
   if (editing) { e.lines = giBoxLines(e.d.size, 'none'); e.root.add(e.lines); } else { e.lines.removeFromParent(); disposeGiBoxLines(e.lines); e.lines = null; }
 }
 async function put(id, data) {
-  drop(id);
-  const root = entities.get(id), d = decalOf(data); if (!root || !d) return;
+  const root = entities.get(id), d = decalOf(data), had = made.get(id);
+  // the same picture on the same thing: a value being dragged, so what is there is changed where it stands
+  if (had && d && had.root === root && had.d.texture === d.texture && had.why !== 'image' && had.why !== 'untrusted') {
+    had.d = d; had.key = null; had.mesh.material.userData.look?.(d); if (had.lines) { had.lines.removeFromParent(); disposeGiBoxLines(had.lines); had.lines = null; } syncLines(had); return;
+  }
+  drop(id); if (!root || !d) return;
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicNodeMaterial({ visible: false }));
   mesh.name = 'decal'; mesh.renderOrder = orderOf(id); mesh.raycast = pick; mesh.visible = false;   // until a patch is cut: three keeps the program a mesh first draws with, and one made for no vertices draws none after (seen on WebGL 2)
   mesh.userData = { decal: true, collision: false, noCamCollide: true, noWet: true, noCloudShadow: true };
@@ -64,7 +69,7 @@ async function put(id, data) {
   if (!clientMayFetch(d.texture, 'image', allowUntrusted())) { e.why = 'untrusted'; return; }
   let tex; try { tex = await imageTexture(d.texture, true); } catch (err) { if (made.get(id) === e) e.why = 'image'; console.warn(`[decals] ${id}: ${d.texture} could not be loaded`, err?.message ?? err); return; }
   if (made.get(id) !== e) { if (tex.userData?.owned) tex.dispose(); return; }
-  e.tex = tex; mesh.material.dispose(); mesh.material = materialOf(d, tex); prepareMaterial(mesh.material, mesh); mesh.receiveShadow = true;
+  e.tex = tex; mesh.material.dispose(); mesh.material = materialOf(e.d, tex); prepareMaterial(mesh.material, mesh); mesh.receiveShadow = true;
 }
 
 const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
@@ -131,9 +136,9 @@ export function tickDecals(now = performance.now()) {
 bus.on('comp', ({ id, type, data }) => { if (type === 'decal') void put(id, data); });
 bus.on('entity', ({ id, kind }) => {
   if (kind === 'remove' || kind === 'demote') drop(id);
-  else if (kind === 'spawn') { const c = bagOf(id); if (c?.decal || made.has(id)) void put(id, c?.decal); }
+  else if (kind === 'spawn') { const c = drawnBagOf(id); if (c?.decal || made.has(id)) void put(id, c?.decal); }
 });
 bus.on('world-reset', () => { for (const id of [...made.keys()]) drop(id); });
 bus.on('media:trust', () => { for (const [id, c] of bags()) if (c?.decal) void put(id, c.decal); });
 bus.on('build-mode', (on) => { editing = !!on; for (const e of made.values()) syncLines(e); });
-export const decalDebug = () => [...made.values()].map((e) => ({ id: e.id, tris: e.tris ?? 0, on: e.on.length, ms: +e.ms.toFixed(2), why: e.why, ready: !!e.tex }));
+export const decalDebug = () => [...made.values()].map((e) => ({ id: e.id, tris: e.tris ?? 0, on: e.on.length, ms: +e.ms.toFixed(2), why: e.why, ready: !!e.tex, size: e.d.size, opacity: e.d.opacity }));

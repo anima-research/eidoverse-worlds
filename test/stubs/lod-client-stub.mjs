@@ -24,7 +24,7 @@ import { bus } from '../../client/lib/base.js';
 // ---- core.js ----------------------------------------------------------------
 // makePlaceholder wants the node material class from three/webgpu; the
 // stand-in's material is never rendered here
-export const THREE = { ...THREE_, MeshBasicNodeMaterial: THREE_.MeshBasicMaterial, MeshStandardNodeMaterial: THREE_.MeshStandardMaterial };
+export const THREE = { ...THREE_, MeshBasicNodeMaterial: THREE_.MeshBasicMaterial, LineBasicNodeMaterial: THREE_.LineBasicMaterial, MeshStandardNodeMaterial: THREE_.MeshStandardMaterial };
 export const scene = new THREE_.Scene();
 export const camera = new THREE_.PerspectiveCamera();
 export const renderer = { info: { memory: { total: 0 } }, domElement: null };
@@ -112,6 +112,8 @@ export const registerCaster = (id, obj) => { casters.set(id, obj); casterLog.pus
 export const releaseCaster = (id) => { if (casters.has(id)) casterLog.push(['release', id]); casters.delete(id); };
 export const casterCasting = () => false;   // avatar.js: no body holds a caster seat here, so every body keeps its blob
 export const makeLight = () => new THREE_.Group();
+export const shapeLightGizmo = (m, L) => { m.material?.color?.set?.(L.color); };
+export const dropLightGizmo = (m) => { m.parent?.remove(m); };
 export const makeLightGizmo = (color) => { const m = new THREE_.Mesh(new THREE_.SphereGeometry(0.13), new THREE_.MeshBasicMaterial({ color })); m.userData.gizmo = true; return m; };
 /** the rig's request table as the realizer drives it (comp.light): key -> spec */
 export const lightRequests = new Map();
@@ -180,6 +182,7 @@ export const entityMeta = new Map();
 export const comps = new Map();
 const recordOfView = (e) => (e ? { transform: {}, ...recordComponents(e) } : null);   // the view's record is flat (view.js): its model, parent and components as the fold spells them
 export const bagOf = (id) => comps.get(id) ?? recordOfView(state.st.entities?.[id]);
+export const drawnBagOf = bagOf;
 export function* bags() { const seen = new Set(); for (const [id, c] of comps) { seen.add(id); yield [id, c]; } for (const id of Object.keys(state.st.entities ?? {})) if (!seen.has(id) && id !== '@world') yield [id, bagOf(id)]; }
 export const metaOf = (id) => entityMeta.get(id) ?? (state.st.entities?.[id] ? { ...(state.st.entities[id].model ? { model: state.st.entities[id].model } : {}) } : null);
 /** the fold's edge index (world.js childrenOf/parentIdOf/ancestorsOf): this cone has no replica, so the view's records answer */

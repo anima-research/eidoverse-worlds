@@ -42,6 +42,7 @@ import { tickOpenables } from './lib/realize/openable.js';
 import {
   myState, updateMe, updateInput, updateSpectator, setCamYaw, setPosture, togglePhotoMode,
   setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, flying as flyingNow, capSpeed,
+  camView, setCamView,
 } from './lib/player/controller.js';
 import { initUsePrompt } from './lib/ui/useprompt.js';
 import { setClimbObjects } from './lib/player/climb.js';
@@ -143,6 +144,7 @@ import { initReachNet, setMyReach, clearMyReach } from './lib/player/reachnet.js
 import { DEFAULT_BODY } from '../shared/avatardefs.js';
 import { holdHeightUntilSolid } from './lib/arrivalhold.js';
 import { restoreMyBody } from './lib/player/restore.js';
+import { keepCamView, takeCamView } from './lib/player/camview.js';
 
 if (CONFIG.params.has('mintthumbs')) {
   await (await import('./lib/debug/portraits.js')).mintThumbnails();
@@ -328,6 +330,7 @@ setBootAssets({ items: loadingItems, bytes: bootBytes });
 registerXRPanel(chatXRPanel);
 
 let restoredPosition = false;
+keepCamView({ world: () => CONFIG.world, camView });
 wireNet({
   participants,
   myReachBag,
@@ -337,7 +340,7 @@ wireNet({
   myState,
   me: () => getMe(),
   myVoice: () => ({ mic: micLive(), hear: earOn() }),
-  onRestore: (r) => { restoredPosition = true; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); },
+  onRestore: (r) => { restoredPosition = true; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); const v = takeCamView({ world: CONFIG.world }); if (v) setCamView(v); },
   onSnapshotDone: () => {},
 });
 

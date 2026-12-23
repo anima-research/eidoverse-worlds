@@ -229,4 +229,4 @@ bus.on('entity', ({ id, kind }) => {
 bus.on('world-reset', () => { clearVideos(); forgetAllSourceStates(sourceStates); });
 
 registerLive((id) => { const s = screens.get(id); return { videoStates: sourceStates, ...(s ? { videoState: s.why ? `${s.state}: ${s.why}` : s.state } : {}) }; });
-registerHandler('video', (id, _obj, k, _v, opts) => { if (k !== 'mute' || opts?.live) return false; const m = toggleMineMuted(id); flashHint(m ? '🔇 muted for you (nobody else)' : '🔊 you hear it again', 2500); return true; });
+registerHandler('video', (id, _obj, k) => { if (k !== 'mute') return false; const m = toggleMineMuted(id); flashHint(m ? '🔇 muted for you (nobody else)' : '🔊 you hear it again', 2500); return true; });

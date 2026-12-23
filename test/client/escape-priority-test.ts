@@ -52,7 +52,7 @@ const overrides: Record<string, Record<string, unknown>> = {
   'player/climb.js': { climbing: () => false, startClimb: () => ladder, cancelClimb() {} },
   'colliders.js': { resolveColliders: (p: any) => p, lastBlockedTop: () => null, findSeat: () => null, raySegment: () => null },
   'world.js': {
-    entities, avatarMounts, bags: () => things, bagOf: (id: string) => things.get(id) ?? null,
+    entities, avatarMounts, bags: () => things, bagOf: (id: string) => things.get(id) ?? null, drawnBagOf: (id: string) => things.get(id) ?? null,
     comps: new Map(), entityMeta: new Map(), editHolds: new Set(), objectOfId: (id: string) => id,
     mountTransform: (_id: string, out: any) => (seated ? (out.set(0, 0.5, 0), { yaw: 0, pose: 'sit' }) : null),
     seatSocket: () => ({ host: null, station: { action: 'sit', leaveBy: seatLeaveBy, input: { move: seatMove } } }),
@@ -85,20 +85,21 @@ const overrides: Record<string, Record<string, unknown>> = {
   },
   'ui/actions.js': { register() {} },
   'edit/writes.js': { compsOf: () => ({}), revertPose() {}, hold: () => 1, holds: () => false, putBack() {}, sendOps() {}, hasBuildRights: () => true, rightsKnown: () => true },
+  'edit/select-outline.js': { syncSelectOutline: () => new Map(), clearSelectOutline() {} },
   'edit/inspect.js': { foldRecord: (id: string) => (entities.has(id) ? {} : null) },
 };
 const wanted = new Map<string, Set<string>>();
 const libKey = (file: string, spec: string) => { const k = path.relative(base, path.resolve(base, path.dirname(file), spec)).split(path.sep).join('/'); return k.startsWith('..') ? null : k; };
 for (const file of ['player/controller.js', 'player/localbody.js', 'edit/build.js', 'edit/multi-move.js', 'ui/useprompt.js', 'player/input.js', 'edit/dropdown.js']) {
   const src = readFileSync(base + file, 'utf8');
-  for (const m of src.matchAll(/import\s+(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?\s*from\s*'(\.\.?\/[\w./]+\.js)'/g)) {
+  for (const m of src.matchAll(/import\s+(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?\s*from\s*'(\.\.?\/[\w./-]+\.js)'/g)) {
     const key = libKey(file, m[4]); if (!key) continue;
     const names = wanted.get(key) ?? new Set<string>();
     for (const part of (m[2] ?? '').split(',')) { const n = part.trim().split(/\s+as\s+/)[0]; if (n) names.add(n); }
     if (m[1]) names.add('default');
     wanted.set(key, names);
   }
-  for (const m of src.matchAll(/^import\s*'(\.\.?\/[\w./]+\.js)'/gm)) { const key = libKey(file, m[1]); if (key && !wanted.has(key)) wanted.set(key, new Set()); }
+  for (const m of src.matchAll(/^import\s*'(\.\.?\/[\w./-]+\.js)'/gm)) { const key = libKey(file, m[1]); if (key && !wanted.has(key)) wanted.set(key, new Set()); }
 }
 for (const [file, names] of wanted) {
   if (REAL.has(file)) continue;

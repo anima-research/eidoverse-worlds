@@ -21,7 +21,7 @@ import { TABS, openingTab, useTab } from './tabs.js';
 import { placeStatusChips } from '../ui/statuschips.js';
 import { replica } from '../net.js';
 import { setFreeCam, freeCamState } from '../player/controller.js';
-import { selection, openWorldCard } from './panels.js';
+import { selection, openWorldCard, createSky } from './panels.js';
 import { flashHint } from '../ui/ui.js';
 import { LAYERS, LAYER_HINT } from '../../../shared/layers.js';
 import { layerOn, setLayerOn } from './selectmask.js';
@@ -202,10 +202,10 @@ function build() {
             title: `${b.parts ?? '?'} part${b.parts === 1 ? '' : 's'} — place a copy where the camera is looking`,
           }))
         : [{ label: 'None yet', disabled: true, title: 'Select something and click Save as blueprint to publish one here' }];
-      const envs = [['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass']].map(([k, lab]) => ({
+      const envs = [['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass'], ['environment', 'Ambient light and fog']].map(([k, lab]) => ({
         label: lab,
-        run: () => { L = useTab(L, 'build'); save(); apply(); openWorldCard(k); },
-        title: `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
+        run: () => { L = useTab(L, 'build'); save(); apply(); if (k === 'sky') createSky(); else openWorldCard(k); },
+        title: k === 'sky' ? 'Give the world a sky, or open the one it has' : `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
       }));
       return [
         { label: 'Empty', run: () => createAtLook({ label: 'empty' }, { what: 'create empty' }), title: 'Create a bare entity for grouping or parenting' },

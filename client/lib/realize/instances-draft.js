@@ -1,6 +1,6 @@
 import { THREE, scene } from '../core.js';
 import { bus } from '../base.js';
-import { entities, bagOf } from '../world.js';
+import { entities, drawnBagOf } from '../world.js';
 import { heightAt } from '../terrain.js';
 import { registerDraft } from '../../../shared/drafts.js';
 import { INSTANCES, readInstances } from '../../../shared/instances.js';
@@ -35,7 +35,7 @@ function place(d) {
 }
 function build(id) {
   drop(id);
-  const obj = entities.get(id); const value = bagOf(id)?.[INSTANCES];
+  const obj = entities.get(id); const value = drawnBagOf(id)?.[INSTANCES];
   if (!obj || obj.userData?.placeholder || value == null) return;
   const spec = readInstances(value, id); if (!spec) return;
   const srcs = sources(obj);
@@ -78,12 +78,12 @@ export function tickInstances() {
 export function initInstances() {
   bus.on('comp', ({ id, type }) => {
     if (type === INSTANCES) build(id);
-    else if (drawn.has(id) && bagOf(id)?.[INSTANCES] !== drawn.get(id).value) build(id);
+    else if (drawn.has(id) && drawnBagOf(id)?.[INSTANCES] !== drawn.get(id).value) build(id);
     else if (drawn.has(id)) requestAnimationFrame(() => { const d = drawn.get(id); if (d && entities.get(id) === d.obj && sigOf(sources(d.obj)) !== d.sig) build(id); });
   });
   bus.on('entity', ({ id, kind }) => {
     if (kind === 'remove' || kind === 'demote') drop(id);
-    else if (kind === 'spawn' || (kind === 'place' && !drawn.has(id))) { if (bagOf(id)?.[INSTANCES] != null) requestAnimationFrame(() => build(id)); }
+    else if (kind === 'spawn' || (kind === 'place' && !drawn.has(id))) { if (drawnBagOf(id)?.[INSTANCES] != null) requestAnimationFrame(() => build(id)); }
   });
   bus.on('world-reset', () => { for (const id of [...drawn.keys()]) drop(id); });
   bus.on('ground-changed', () => { for (const d of drawn.values()) if (d.spec.ground) place(d); });

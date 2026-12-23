@@ -7,6 +7,7 @@ import { isSocketC } from "../../shared/protocol/authority/sockets.js";
 import { lifter, isLegacyParent } from "./sockets.js";
 import { emptyState, applyInPlace } from "../../shared/protocol/fold.js";
 import { environmentWithOldSky } from "../../shared/protocol/view.js";
+import { skyWithColor } from "../../shared/gradient.js";
 import { isObj } from "../../shared/protocol/is.js";
 export const OLD_LIGHT_DECAY = 1.7;
 export const OLD_LIGHT_INTENSITY = 16;
@@ -85,7 +86,7 @@ export function repairSky(sky) {
     if ("transitionSec" in f) { if (f.transition === undefined) f.transition = f.transitionSec; delete f.transitionSec; }
     out.forecast = f; }
   for (const k of ["world"]) if (k in out) { edit(); delete out[k]; }
-  return out;
+  return skyWithColor(out);   // a painted {top, horizon} is a two-stop color
 }
 /** @world's components repaired: {c, set, del}, as repairComps. Only the world's look is touched. NOT idempotent on a sky:
  *  its azimuth is converted from degrees every time it is handed one, so a translation hands it a stored value once. */

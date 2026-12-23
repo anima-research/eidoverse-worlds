@@ -4,6 +4,7 @@ import { WEATHERS, CLOUDS, hoursAt, ratedHoursAt, effectiveSky } from './forecas
 import { terrainArgs, grassArgs, groundChoice, paletteDefaults } from './grounddefs.js';
 import { fieldAt, parseEntry, limitsOf } from './editschema.js';
 import { R2D } from './euler.js';
+import { isGradient } from './gradient.js';
 import { TRUSTED } from './drafts.js';
 import { COMPONENTS as SPEC, materialize } from './protocol/componentspec.js';
 
@@ -181,6 +182,8 @@ export function worldSchema(st, live = {}) {
       ...(k === 'hours' && !clocked && (s.rate ?? 0) !== 0 ? { hint: ro.hint ?? 'the hour now — the day turns at the rate below; setting it re-anchors the day here' } : {}) });
     if (k === 'rate') skyFields.push({ t: 'enum', k: 'clouds', label: 'clouds', value: s.clouds ?? 'cumulus', def: 'cumulus', options: CLOUDS.map((v) => ({ v, label: v })), ...ro });
   }
+  if (s.color != null) skyFields.push({ t: 'info', label: 'colour', value: isGradient(s.color) ? `horizon to straight up: ${s.color.stops.map((x) => `${hex(x.color)} at ${x.at}`).join(', ')} (${s.color.blend}, ${s.color.space})` : hex(s.color),
+    hint: 'the sky panel edits it; as a request, set {id: \'@world\', component: \'sky\', value: {color}, merge: true}' });
   if (sky != null) skyFields.push({ t: 'btn', k: 'remove', label: 'remove the sky', danger: true, hint: 'back to no sky: the dark and its stars (weather goes with it)', ...ro });
   groups.push({ group: 'sky', label: 'Sky', fields: skyFields });
 

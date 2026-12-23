@@ -5,6 +5,8 @@ import { bus, report } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { defsRegistry } from '../defs.js';
 import { selectRow } from './rows.js';
+import { gradientBar } from './gradientbar.js';
+import { isGradient } from '../../../shared/gradient.js';
 import { previewSky, skyArgs, skyImpl, WEATHERS, CLOUDS } from '../sky/sky.js';
 import { loggedSky, skyPreviewing, skyRendering, skyDegraded, skyExtrasAvailable, getCloudQuality, cloudsOffByBudget } from '../sky/sky.js';
 import { loggedEnvironment, previewEnvironment } from '../sky/sky.js';
@@ -47,8 +49,8 @@ export function paintSky(body) {
     if (!L) { lines.set('no sky logged yet', skyRendering() ? 'loading…' : null); return; }
     const a = L.args;
     const parts = [];
-    if (a.gradient) parts.push('gradient sky');
-    else if (a.system === 'skymesh') parts.push('basic sky');
+    if (a.system === 'skymesh') parts.push('basic sky');
+    if (a.color != null) parts.push(isGradient(a.color) ? 'gradient' : 'one colour');
     const ec = effectiveClock({ ...a, ts: L.t0 }, serverNow());
     if (ec.mode === 'real') parts.push(`real clock (${ec.tz})`);
     else {
@@ -57,7 +59,7 @@ export function paintSky(body) {
         + `${ec.mode === 'rated' ? ' (running)' : ''}${ec.requestedTz ? ` (tz ${ec.requestedTz} not recognised)` : ''}`);
     }
     if (a.weather) parts.push(a.weather);
-    const basic = a.system === 'skymesh' || !!a.gradient || !skyExtrasAvailable();
+    const basic = a.system === 'skymesh' || !skyExtrasAvailable();
     const clouds = basic ? a.clouds : (CLOUDS.includes(a.clouds) ? a.clouds : 'cumulus');
     if (clouds) parts.push(`clouds ${clouds}`);
     if (a.world && a.world !== 'earth') parts.push(a.world);
@@ -66,8 +68,8 @@ export function paintSky(body) {
     if (skyPreviewing()) you.push('previewing (not logged)');
     else if (commit.classList.contains('dirty')) you.push("your unsaved edits aren't shown — a new sky was logged");
     if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your clouds setting in Video settings is off)');
-    if (skyDegraded() && a.system !== 'skymesh' && !a.gradient) you.push("the basic sky (this GPU can't run the full one)");
-    else if (!skyExtrasAvailable() && a.system === 'eidoverse' && !a.gradient) you.push('built-in sky (detailed sky extras not installed)');
+    if (skyDegraded() && a.system !== 'skymesh') you.push("the basic sky (this GPU can't run the full one)");
+    else if (!skyExtrasAvailable() && a.system === 'eidoverse') you.push('built-in sky (detailed sky extras not installed)');
     lines.set(parts.join(' · '), you.join(' · '));
   };
   bus.on('sky-state', readState);
@@ -83,7 +85,7 @@ export function paintSky(body) {
   };
 
   const gather = () => {
-    const a = { ...withoutDropped('sky', skyArgs()), ...local };
+    const a = { ...withoutDropped('sky', loggedSky()?.args ?? {}), ...local };
     for (const [key, , , , , dflt] of SLIDERS) {
       const v = Number(inputs[key].value);
       if (key === 'hours' || key === 'azimuth' || v !== dflt) a[key] = key === 'azimuth' ? v * Math.PI / 180 : v;
@@ -133,8 +135,16 @@ export function paintSky(body) {
   body.appendChild(clRow);
 
   const { row: syRow, select: sy } = selectRow('Sky', [['skymesh', 'SkyMesh (built-in)'], ['eidoverse', 'Detailed (extras)']], 'skymesh',
-    (v) => preview({ system: v, gradient: undefined }));
+    (v) => preview({ system: v }));
   body.appendChild(syRow);
+  // the sky's own colour: written as you let go (a merge of `color` alone), so each drag is one act and one undo, and the
+  // unsaved sliders stay unsaved
+  const bar = gradientBar({ label: 'Sky colour', none: 'The sky\'s own', ends: ['horizon', 'straight up'], start: { flat: 0x7fb2e5, gradient: [0xff7ab8, 0x4a2a8a] },
+    preview: (color) => previewSky({ ...gather(), color: color ?? undefined }).catch((e) => report('sky preview', e)),
+    commit: async (color) => { const before = loggedSky();
+      const r = await sendOps([OP.set('@world', 'sky', { color }, { merge: true })], { what: 'the sky colour', expect: false });
+      if (!r?.ok && loggedSky() === before && before) { bar.set(before.args.color); previewSky({ ...gather(), color: before.args.color }).catch((e) => report('sky preview', e)); } } });   // refused: what stands
+  body.appendChild(bar.el);
   const BASIC_ONLY = new Set(['azimuth', 'fill']);
   const basicRows = [];
   const syncBasicOnly = () => {
@@ -276,6 +286,7 @@ export function paintSky(body) {
     }
     if (a.weather) wx.value = a.weather;
     if (a.clouds) cl.value = a.clouds;
+    bar.set(a.color);
     sy.value = a.system === 'skymesh' || (!a.system && !skyExtrasAvailable()) ? 'skymesh' : 'eidoverse';
     const realTz = typeof a.tz === 'string' ? a.tz : '';
     ck.value = realTz;

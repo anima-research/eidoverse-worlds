@@ -8,9 +8,9 @@ import { chooseTier } from '../render/lod_policy.js';
 import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight, declareSpotCaster } from '../render/lightrig.js';
-import { makeLightGizmo } from '../render/lightgizmo.js';
+import { makeLightGizmo, shapeLightGizmo, dropLightGizmo } from '../render/lightgizmo.js';
 import { lightOf, colliderOf } from '../../../shared/components.js';
-import { entities, bagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
+import { entities, bagOf, drawnBagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
 import { restChainMatrix } from '../parts.js';
 import { compKeys } from '../../../shared/protocol/view.js';
 import { encName } from '../../../shared/protocol/names.js';
@@ -413,20 +413,12 @@ function refitThingOf(id, up = null) {
   const t = objectInView(state.st.entities, id); if (t !== id) fitThing(t);
 }
 
-/** The Inspector's live preview of a mesh card scrub: the geometry as the field reads now, before release. The fold's
- *  echo (syncParts, keyed) settles it. */
-export function previewMesh(id, m) {
-  const part = meshParts.get(id); const r = readMesh(m); if (!part || !r) return false;
-  setMeshShape(part, r); part.userData.key = null;
-  return true;
-}
-
 // An Empty is invisible, so in edit mode it wears a small pickable wireframe marker (edit/build.js walks up to
 // entityId). Attached only while editing, not hidden: three's raycaster ignores `visible`.
 let editing = false;
 let _emGeo = null;
 let _emMat = null;
-function syncMarker(id) { const g = entities.get(id); if (g && tracked.get(id)?.kind === 'host') setEmptyMarker(g, editing && g.userData.empty === true && !g.userData.socket); }
+function syncMarker(id) { const g = entities.get(id); if (g && tracked.get(id)?.kind === 'host') setEmptyMarker(g, editing && g.userData.empty === true && !g.userData.socket && !compLights.has(id)); }
 function setEmptyMarker(g, on) {
   const cur = g.children.find((c) => c.userData?.emptyMarker);
   if (on && !cur) {
@@ -446,8 +438,8 @@ function dropCompLight(id) {
   const cl = compLights.get(id);
   if (!cl) return;
   releaseLight(cl.key);
-  if (cl.gizmo) { cl.gizmo.parent?.remove(cl.gizmo); cl.gizmo.geometry?.dispose?.(); cl.gizmo.material?.dispose?.(); }
-  compLights.delete(id);
+  if (cl.gizmo) dropLightGizmo(cl.gizmo);
+  compLights.delete(id); syncMarker(id);
 }
 
 
@@ -459,14 +451,6 @@ export const lightSpec = (id, ent, L, host) => { const w = host ? null : worldPo
   obj: host, pos: host ? null : [...(w?.pos ?? ent.pos ?? [0, 0, 0])], q: host ? null : (w?.q ?? null),
 }; };
 const resyncParkedUnder = (id) => { for (const lid of compLights.keys()) if (!entities.has(lid) && (lid === id || ancestors(state.st.entities, lid).includes(id))) syncCompLight(lid); };
-/** A light card's drag, before release: the realized light takes the dragged brightness or range; the fold's value
- *  comes back with the commit (syncCompLight) or the card's restore. */
-export function previewLight(id, patch) {
-  const cl = compLights.get(id), ent = state.st.entities[id], L = ent ? lightOf(ent) : null;
-  if (!cl || !L) return false;
-  if (L.kind === 'directional') { bus.emit('sun-preview', { id, ...patch }); return true; }   // the sun's (render/worldlook.js)
-  updateRequest(cl.key, { ...lightSpec(id, ent, L, entities.get(id) ?? null), ...patch }); return true;
-}
 function syncCompLight(id) {
   const ent = state.st.entities[id];
   const L = ent ? lightOf(ent) : null;
@@ -486,22 +470,20 @@ function syncCompLight(id) {
     else updateRequest(cl.key, spec);
   }
   cl.dir = L.kind === 'directional';
-  syncGizmo(id);
+  syncGizmo(id); syncMarker(id);
 }
-/** A bare light's glowing ball: there while `editing`, gone otherwise (removed, not hidden: a raycast ignores `visible`). */
+/** A light's shape, seen only while `editing`, as Godot's and Unity's (removed, not hidden: a raycast ignores `visible`): on a
+ *  bare light always, on a thing with a model while it is selected. A selected one shows how far it reaches. */
+let selectedLights = new Set();
 function syncGizmo(id) {
-  const cl = compLights.get(id), host = entities.get(id), ent = state.st.entities[id], color = ent && lightOf(ent)?.color;
+  const cl = compLights.get(id), host = entities.get(id), ent = state.st.entities[id], L = ent && lightOf(ent), selected = selectedLights.has(id);
   if (!cl) return;
-  const wantGizmo = editing && !!host?.userData?.empty;   // a builder's handle, not a lamp: seen only while building, as Godot's and Unity's
-  if (wantGizmo && cl.gizmo?.parent !== host) {
-    if (!cl.gizmo) cl.gizmo = makeLightGizmo(color);
-    host.add(cl.gizmo);
-  } else if (!wantGizmo && cl.gizmo) {
-    cl.gizmo.parent?.remove(cl.gizmo); cl.gizmo.geometry?.dispose?.(); cl.gizmo.material?.dispose?.();
-    delete cl.gizmo;
-  }
-  cl.gizmo?.material?.color?.set?.(color);
+  if (!(editing && L && host && (host.userData?.empty || selected))) { if (cl.gizmo) { dropLightGizmo(cl.gizmo); delete cl.gizmo; } return; }
+  cl.gizmo ??= makeLightGizmo(L.color);
+  if (cl.gizmo.parent !== host) host.add(cl.gizmo);
+  shapeLightGizmo(cl.gizmo, L, selected);
 }
+bus.on('selection', (s) => { const was = selectedLights; selectedLights = new Set(s?.ids ?? []); for (const id of new Set([...was, ...selectedLights])) if (compLights.has(id)) syncGizmo(id); });
 
 function applyColliderPref(id) {
   const ent = state.st.entities[id], obj = entities.get(id);
@@ -570,7 +552,7 @@ function retire(id) {
 
 function emitCompBag(id) {
   syncCompLight(id);
-  const bag = bagOf(id);
+  const bag = drawnBagOf(id);
   if (bag) for (const type of compKeys(bag)) bus.emit('comp', { id, type, data: bag[type] });
 }
 
@@ -584,7 +566,7 @@ bus.on('myview', ({ id }) => applyHidden(id));
 
 function onComp(id, type) {
   if (type === 'disabled') { reconcileSubtree(id); bus.emit('disabled-changed', { id }); return; }
-  const data = bagOf(id)?.[encName(type)] ?? null;
+  const data = drawnBagOf(id)?.[encName(type)] ?? null;
   if (type === 'motion' && data == null) restAtBase(id);
   if (type === 'hidden') applyHidden(id);
   if (type === 'light') syncCompLight(id);
@@ -947,7 +929,6 @@ export function initModelsRealizer() {
   bus.on('pose-revert', ({ id, only = null }) => {
     const ent = state.st.entities[id]; const obj = entities.get(id);
     if (!ent || !obj) return;
-    if (meshParts.has(id) && (!only || only.includes('mesh'))) { meshParts.get(id).userData.key = null; syncParts(id); }
     if (only && only.every((k) => k === 'mesh')) return;
     if (obj.userData.mountedTo && ent.parent) {
       if (typeof ent?.socket?.part === 'string') { delete obj.userData.mountRel; execMount(id); bus.emit('entity', { id, kind: 'place' }); return; }

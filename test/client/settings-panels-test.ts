@@ -281,6 +281,21 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   detail.value = 'high'; fire(detail, 'change');
   check('sky detail high is stored, and needs a reload (the sky reads it when it is next built)', settings.get('sky.detail') === 'high' && !!row(detail).querySelector('button.reload'));
   check('…its reload title names no address override (there is none)', !/address/.test((row(detail).querySelector('button.reload') as HTMLElement).title));
+  // bounce light and ambient occlusion need a reload only where the graphics card has no texture unit to spare (textureroom.js)
+  { const { countRoom } = await import('../../client/lib/render/textureroom.js');
+    const gi = [...body.querySelectorAll('.row')].find((r) => r.textContent!.includes('Global illumination'))!, chip = () => !!gi.querySelector('button.reload');
+    countRoom({ ao: false, gi: false, units: 1 }); settings.set('post.ao', 0); settings.set('gi.enabled', true);
+    check('global illumination offers no reload where there is room', !chip());
+    settings.set('post.ao', 100);
+    check('…and offers one where it waits for room', chip());
+    settings.set('post.ao', 0);
+    check('…which goes when another effect gives its room up', !chip());
+    settings.set('gi.enabled', null); settings.set('post.ao', null); }
+  { const tierRow = row(sel('Quality')), before = settings.get('tier'), chip = () => !!tierRow.querySelector('button.reload');
+    for (const id of ['shadows.lampCount', 'sky.detail']) settings.set(id, null);   // left to the level
+    settings.set('tier', 'medium'); check('quality at the booted level offers no reload', !chip());
+    settings.set('tier', 'ultra'); check('…and offers one when rows it moves (shadowed lamps, sky detail) wait for it', chip());
+    settings.set('tier', before); }
   { const models = sel('Model detail');
     stub.lod.askable = true;
     models.value = 'eco'; fire(models, 'change');

@@ -65,11 +65,12 @@ const DROPPED_FIX = {
   "picture.flip": "an image on a node of a model is set {id, component: 'material', value: {node, texture}}",
   "terrain.water": "set {id: '@world', component: 'water', value: {level, color?, opacity?, kind?, flow?}}",
   "sky.clock": "a tz present is the wall clock: {tz: 'Europe/Paris'}",
+  "sky.gradient": "color: {stops: [{at: 0, color: 0xff7ab8}, {at: 1, color: 0x4a2a8a}], blend: 'linear', space: 'oklab'}: at 0 is the horizon, 1 straight up",
   "sky.weatherSeconds": "transition (seconds) is the one spelling",
   "sky.exposure": "set {id: '@world', component: 'environment', value: {tonemapExposure}, merge: true} (the same × before the tone curve)",
   "sky.fog": "set {id: '@world', component: 'environment', value: {fogDensity}, merge: true}: a density per metre, 0.018 × the old number",
 };
-const DROPPED_DYM = { "motion.amplitude": ["amp"], "physics.material": ["surface"], "light.day": ["daytime"], "sky.weatherSeconds": ["transition"], "sky.clock": ["tz"], "terrain.water": ["water"], "sky.exposure": ["environment"], "sky.fog": ["environment"] };
+const DROPPED_DYM = { "motion.amplitude": ["amp"], "physics.material": ["surface"], "light.day": ["daytime"], "sky.weatherSeconds": ["transition"], "sky.clock": ["tz"], "sky.gradient": ["color"], "terrain.water": ["water"], "sky.exposure": ["environment"], "sky.fog": ["environment"] };
 
 export function unknownKeys(at, v, allowed, what) {
   for (const k of Object.keys(v)) if (!allowed.includes(k)) { const dym = guessKey(k, allowed);

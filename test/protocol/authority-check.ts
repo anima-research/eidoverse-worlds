@@ -682,6 +682,20 @@ if (runs("SK1")) { let now = clock.t + 7400; const dir = root + "oldsky/", K = L
     "SK1 a sky stored with exposure 1 and fog 0.444 looks 0.007992 before a weather change, after it (environment holds it, the sky doesn't), after its undo (taken, not refused for the old fields) and after the redo",
     { fogs: [f0, f1, f2, f3], held, back, rain: rain.refused ?? rain.notes, undo: undo.refused ?? undo.notes, redo: redo.refused ?? redo.notes }); }
 
+// SK2: the same for its old gradient (view.js, componentspec.js withoutDropped): read as a two-stop colour, and carried as one by any write that keeps the sky
+if (runs("SK2")) { let now = clock.t + 7450; const dir = root + "oldgrad/", K = LABKIND; let w = openLive(dir, "oldgrad", { kindOf: K, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); }; const gradient = { top: [0.0685, 0.0232, 0.2542], horizon: [1, 0.1946, 0.4793], bottom: [0, 0, 0] };
+  call("ann", "create-world", { title: "oldgrad" });
+  const store = (value) => { now += 100; w.append({ kind: "change", actor: "system", cause: w.entries.length - 1, ts: now, op: "set", body: { id: "@world", comp: "sky", value: { hours: 12, rate: 0, clouds: "cumulus", azimuth: Math.PI, ambient: 1, ts: now, ...value }, salt: "00".repeat(16) } }, CHANGE); w = openLive(dir, "oldgrad", { kindOf: K, now: () => now }); };
+  const seen = () => { const s = viewState(w.state()).sky, g = s.color; return JSON.stringify([g?.stops ? [g.stops.map((x: any) => [x.at, x.color]), g.blend, g.space] : g, s.gradient, s.clouds]); }, C = () => w.state().entities["@world"].c.sky;
+  const want = JSON.stringify([[[[0, 0xff7ab8], [1, 0x4a2a8a]], "linear", "linear"], undefined, "cumulus"]);
+  store({ gradient }); const v0 = seen(), rain = call("ann", "weather", { weather: "rain" }), v1 = seen(), stored = [C().gradient, !!C().color], undo = call("ann", "undo", {}), v2 = seen();
+  store({ gradient }); const taken = call("ann", "set", { id: "@world", component: "sky", value: { color: null }, merge: true }), v3 = seen();
+  store({ gradient, color: 0x123456 }); const both = seen();
+  ok(v0 === want && rain.ok && v1 === want && JSON.stringify(stored) === "[null,true]" && undo.ok && v2 === want && taken.ok && v3 === '[null,null,"cumulus"]' && both === '[1193046,null,"cumulus"]',
+    "SK2 a stored sky.gradient is read as a two-stop color with its clouds kept (bottom dropped), through a weather change and its undo; color: null takes it away; a sky that holds both shows its color",
+    { v0, v1, v2, v3, both, stored, rain: rain.refused, undo: undo.refused, taken: taken.refused }); }
+
 // ---- E-169: a set reaction targeting component "reactions" never recurses infinitely (RangeError) ----
 if (runs("EV2")) { let now = clock.t + 7200; const w = openLive(root + "react-rec/", "react-rec", { kindOf: LABKIND, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };

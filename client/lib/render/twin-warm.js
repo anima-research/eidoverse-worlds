@@ -7,14 +7,31 @@ import { THREE, scene, camera, renderer } from '../core.js';
 import { warm, P_AMBIENT } from './warmqueue.js';
 
 /** What the live scene is drawn into (three's render context): part of a program's name, and another one while a post effect draws.
- *  Seen from the next frames that draw the scene; null when none does. */
+ *  Seen from the next frames that draw the scene, with the target and outputs it goes to; null when none does. */
 function drawnInto() {
   return new Promise((done) => {
     const objects = renderer._objects, get = objects.get, tally = new Map(), t0 = performance.now(); let frame = 0;
-    objects.get = function (...a) { if (a[2] === scene && a[3] === camera && !a[7] && !renderer._compilationPromises) tally.set(a[5], (tally.get(a[5]) ?? 0) + 1); return get.apply(objects, a); };
-    const look = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(look); return; } objects.get = get; done([...tally].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null); };
+    objects.get = function (...a) { if (a[2] === scene && a[3] === camera && !a[7] && !renderer._compilationPromises) { const t = tally.get(a[5]) ?? { context: a[5], n: 0, target: renderer.getRenderTarget(), mrt: renderer.getMRT() }; t.n++; tally.set(a[5], t); } return get.apply(objects, a); };
+    const look = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(look); return; } objects.get = get; done([...tally.values()].sort((x, y) => y.n - x.n)[0] ?? null); };
     requestAnimationFrame(look);
   });
+}
+/** Run `f` with the renderer pointed where `into` was drawn. A shader is written for the outputs set at that moment: without TAA's
+ *  velocity and mask, or SSIL's albedo, WebGPU refuses the pipeline, and every wall and floor went undrawn (12-23). */
+function pointedAt(into, f) {
+  const target = renderer.getRenderTarget(), mrt = renderer.getMRT();
+  renderer.setRenderTarget(into.target); renderer.setMRT(into.mrt);
+  try { return f(); } finally { renderer.setRenderTarget(target); renderer.setMRT(mrt); }
+}
+/** compileAsync into `into`. three writes the shaders over several tasks, with whatever is set in each, so these are written in one. */
+async function compileInto(into, start) {
+  const nodes = renderer._nodes, later = nodes.getForRenderAsync, contexts = renderer._renderContexts, get = contexts.get;
+  nodes.getForRenderAsync = function (ro) { return ro.context === into.context ? Promise.resolve(pointedAt(into, () => nodes.getForRender(ro))) : later.call(nodes, ro); };
+  try {
+    let done; contexts.get = () => into.context;   // compileAsync looks its context up before its first await
+    try { done = pointedAt(into, start); } finally { contexts.get = get; }
+    await done;
+  } finally { nodes.getForRenderAsync = later; }
 }
 /** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone, or its
  *  programs holding `features` (lightfeatures.js). `live()`: still wanted? */
@@ -25,11 +42,12 @@ export async function warmTwin({ environmentNode = scene.environmentNode, light 
   const into = await drawnInto(), kinds = new Map();
   scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + Object.keys(o.geometry.attributes) + !!o.receiveShadow + !!o.isInstancedMesh + (o.skeleton?.uuid ?? ''); if (m.some((x) => x.lights !== false) && !kinds.has(k)) kinds.set(k, o); });
   for (const o of kinds.values()) await warm('light change', async () => {
-    if (!live() || !o.parent) return; const culled = o.frustumCulled, kids = o.children; let done;
-    o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
-    const contexts = renderer._renderContexts, get = contexts.get; if (into) contexts.get = () => into;   // compileAsync looks its context up before its first await
-    try { done = renderer.compileAsync(o, camera, twin); } finally { contexts.get = get; o.frustumCulled = culled; o.children = kids; }
-    await done;
+    if (!live() || !o.parent) return;
+    const start = () => {
+      const culled = o.frustumCulled, kids = o.children; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
+      try { return renderer.compileAsync(o, camera, twin); } finally { o.frustumCulled = culled; o.children = kids; }
+    };
+    await (into ? compileInto(into, start) : start());
   }, { p: P_AMBIENT });
   return kinds.size;
 }

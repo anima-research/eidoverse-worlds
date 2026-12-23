@@ -303,12 +303,16 @@ if (runs("WB7")) {
   await ann.req("move", { to: [0, 0, 0] }); await vic.req("move", { to: [1, 0, 0] });
   const k = vic.msgs.length;
   const g = await ann.req("grab", { id: gem }); ann.send({ type: "drag", id: idol, pos: [-3, 0, 0.5], yaw: 0 });
+  const dragged = (id: string, comp: string, value: any) => ({ id, comp, value });   // values dragged in the inspector, of the hidden thing and of the seen one
+  ann.send({ type: "drag", ops: [dragged(idol, "transform", tf([-3, 0, 0.6])), dragged(crate, "transform", tf([1.7, 0, 0])), dragged(crate, "grabbable", { who: "basic" })] });
   const vg = await vic.req("grab", { id: crate }); const hid = await ann.req("set", { id: crate, component: "hidden", value: true });
   await settled(vic, ann.rep.seq);
   const kh = vic.msgs.length; const dg = await ann.req("drop", { id: gem });   // a fresh holds frame, sent after the crate went hidden
   await pause("the frames go out", 300);
   const lou = await sock("Lou7"); await pause("the join's geom follow-up", 600);
   const frames = vic.text(k), joined = lou.text(0);
+  const told = vic.msgs.slice(k).filter((m) => m.type === "drag" && m.ops).map((m) => m.ops.map((o: any) => `${o.id === crate ? "crate" : o.id} ${o.comp}`));
+  ok(told.length === 1 && told[0].includes("crate transform") && !told[0].some((x: string) => x.startsWith(idol)), "WB7b …and of values dragged in the inspector, a viewer without inspect is told the seen thing's and not the hidden one's", told);
   const holdsNow = vic.msgs.slice(kh).reverse().find((m) => m.type === "holds")?.holds ?? {};
   ok(mk.ok && g.ok && vg.ok && hid.ok && dg.ok && !frames.includes(gem) && !frames.includes(idol) && !joined.includes(crate) && !joined.includes("wb7-idol") && holdsNow[crate]?.by === vic.actor,
     "WB7 frames beside the log name only what the log would: a builder holding or dragging a hidden thing nothing collides with sends a viewer without inspect no holds or drag naming it, a later joiner's holds and model files leave out what they can't perceive, and a thing hidden in the viewer's own hand is still listed as theirs",

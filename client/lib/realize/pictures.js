@@ -177,24 +177,24 @@ async function uploadThenSet(id, key) {
     else flashHint(key === 'light.projector' ? `🖼 the light shines through ${path.split('/').pop()}` : `🖼 hung ${path.split('/').pop()}`, 3000);
   } catch (err) { toast(`picture upload failed — ${err.message}`, 'warn', 8000); }
 }
-registerHandler('picture', (id, _obj, k, _v, opts) => {
-  if (k !== 'upload' || opts?.live) return false;
+registerHandler('picture', (id, _obj, k) => {
+  if (k !== 'upload') return false;
   uploadThenSet(id, 'picture.src'); return true;
 });
-registerHandler('light', (id, _obj, k, _v, opts) => {
-  if (k !== 'upload' || opts?.live) return false;
+registerHandler('light', (id, _obj, k) => {
+  if (k !== 'upload') return false;
   uploadThenSet(id, 'light.projector'); return true;
 });
-registerHandler('decal', (id, _obj, k, _v, opts) => {
-  if (k !== 'upload' || opts?.live) return false;
+registerHandler('decal', (id, _obj, k) => {
+  if (k !== 'upload') return false;
   uploadThenSet(id, 'decal.texture'); return true;
 });
-registerHandler('comp', (id, _obj, k, _v, opts) => {
-  if (k !== 'add:decal' || opts?.live) return false;
+registerHandler('comp', (id, _obj, k) => {
+  if (k !== 'add:decal') return false;
   uploadThenSet(id, 'decal.texture'); return true;
 });
-registerHandler('comp', (id, _obj, k, _v, opts) => {
-  if (k !== 'add:picture' || opts?.live) return false;
+registerHandler('comp', (id, _obj, k) => {
+  if (k !== 'add:picture') return false;
   uploadThenFace(id); return true;
 });
 async function uploadThenFace(id) {

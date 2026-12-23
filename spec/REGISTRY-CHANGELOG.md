@@ -608,3 +608,6 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
 - 2026-12-23: light.size (point and spot) and light.angularDistance (directional) added: shadows that soften with distance by how big the light is (Godot's light_size and light_angular_distance; absent 0, the edge every shadow had)
 - 2026-12-23: light.projector added on spotlights: a picture the light shines through (Godot's light_projector; absent none)
 - 2026-12-23: decal added (Godot's Decal): a picture laid on the solid things inside a box. texture, size, modulate, opacity, description
+- 2026-12-23: sky.gradient is replaced by sky.color, a flat colour or a gradient drawn behind the clouds, sun and stars. A stored gradient is still read, as two stops of color, so a world that holds one now shows it with its clouds
+  - sky.gradient: type object → gone
+  - sky.gradient: its meaning of absence "the renderer's own sky (its day, clouds and weather)" → gone

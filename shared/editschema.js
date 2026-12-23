@@ -421,14 +421,17 @@ export function inspectSchema(ent, id, live = {}) {
       important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
       daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
       bakeMode: () => (movesWhole(c) || moves(live.world, c.parent?.to) ? { t: 'info', label: 'bake mode', value: 'left out of a bake: it moves', hint: 'A bake holds still lights only' }
-        : L('bakeMode', { label: 'bake mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'dynamic', label: 'dynamic: its bounce is baked' }, { v: 'disabled', label: 'disabled: left out of a bake' }],
-          hint: 'What baking a GI volume does with this light. Choose disabled for a light that flickers or changes. Either way its direct light and shadows stay live. Godot\'s third mode, static, bakes the direct light too. We don\'t have it yet, because people and things would go dark in it.' })),
+        : L('bakeMode', { label: 'bake mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'dynamic', label: 'Dynamic' }, { v: 'disabled', label: 'Disabled' }],
+          hint: 'Dynamic: its bounce light is baked, its direct light and shadows stay live. Disabled: left out of a bake, for a light that flickers or changes.' })),
       skyMode: () => L('skyMode', { label: 'sky', value: lit?.skyMode ?? 'light-only', options: [{ v: 'light-only', label: 'lights the world' }, { v: 'light-and-sky', label: 'lights, and the sky follows it' }, { v: 'sky-only', label: 'the sky follows it, no light' }],
         hint: 'Whether the sky draws its sun where this light points. Otherwise the sky keeps its own clock sun.' }),
     };
     const fields = LIGHT_READS[kind].map((k) => ROWS[k]());
     if (kind === 'spot') fields.splice(fields.findIndex((x) => x.k === 'projector') + 1, 0, { t: 'btn', k: 'upload', label: 'upload cookie…', client: true, hint: 'PNG, JPEG or WebP into this server\'s store. It is stretched to a square. Make sure you own the rights to it before you upload it' });
     if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'One directional light lights the world: the first by id that the sky follows too, or with none the first that only lights. It takes the place of the sky\'s light and always casts shadows. The sky\'s own is about 2.6 at noon.' });
+    const over = !sunKind && typeof live.giOver === 'function' ? live.giOver() : null;
+    if (over) { const said = bakeSaid(over), [short, why] = said[0].split(': '); fields.push({ t: 'info', k: 'status', label: 'baked light', value: short, hint: `${why ? `Because ${why}. ` : ''}${said[1] ?? ''}` },
+      { t: 'btn', k: 'store', label: 'Bake', client: true, disabled: over.is === 'baking', hint: 'Bakes the GI volume this light is in, as the room is now, and stores it for everyone. A volume takes in every lamp whose light reaches into its box' }); }
     if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
   }
@@ -464,8 +467,7 @@ export function inspectSchema(ent, id, live = {}) {
     if (why) fields.unshift({ t: 'info', label: '', value: why });
     else {
       const b = typeof live.gi === 'function' ? live.gi(id) : g.bake ? null : { is: 'none' };   // render/gi.js bakeStatus; an agent's own (mcpl/tools.ts)
-      const said = { none: ['not baked', 'Nobody sees bounce light here yet. Press the button to bake it'], baking: [`baking… ${Math.round((b?.done ?? 0) * 100)}%`, 'It takes from a few seconds to a minute'],
-        baked: ['baked', 'It is up to date'], stale: [`out of date: ${b?.why}`, 'People still see the old bounce light. Bake again to renew it'], refused: [`not shown: ${b?.why}`, 'Nobody sees this bake. Bake again to renew it'] }[b?.is] ?? ['checking…'];
+      const said = bakeSaid(b);
       fields.push({ t: 'info', k: 'status', label: 'bake', value: said[0], hint: said[1] });
       if (b?.unseen) fields.push({ t: 'info', k: 'unseen', label: 'you see it', value: `no: ${b.unseen}`, hint: 'The Global illumination setting is under Video. Other people see the bake if theirs is on' });
       fields.push({ t: 'btn', k: 'store', label: 'Bake GI volume', client: true, disabled: b?.is === 'baking', hint: 'Bakes the bounce light of this room as it is now, and stores it for everyone. Things that move are left out, and so are lights whose bake mode is disabled' });
@@ -933,6 +935,11 @@ export function trustOp(name, live = {}) {
 
 const article = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
 const ZONE_SHAPES = ['box', 'sphere', 'capsule', 'cylinder'];
+/** Where a GI volume's bake stands (render/gi.js bakeStatus), said on its card and on the cards of the lamps in it: [what, why]. */
+function bakeSaid(b) {
+  return { none: ['not baked', 'Nobody sees bounce light here yet. Press the button to bake it'], baking: [`baking… ${Math.round((b?.done ?? 0) * 100)}%`, 'It takes from a few seconds to a minute'],
+        baked: ['baked', 'It is up to date'], stale: [`out of date: ${b?.why}`, 'People still see the old bounce light. Bake again to renew it'], refused: [`not shown: ${b?.why}`, 'Nobody sees this bake. Bake again to renew it'] }[b?.is] ?? ['checking…'];
+}
 /** The shapes a thing's zone may take: a box only while an effect on it reads a box (gi-volume, reflection-probe, physics-volume: authority zoneRules). */
 const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['reflection-probe'] !== undefined || c?.['physics-volume'] !== undefined ? ['box'] : ZONE_SHAPES);
 const NEEDS = {

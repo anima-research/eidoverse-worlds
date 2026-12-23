@@ -1,5 +1,5 @@
 import { THREE, renderer, scene, camera } from '../core.js';
-import { CONFIG, bus, tee } from '../base.js';
+import { CONFIG, bus, tee, report } from '../base.js';
 import { DrawBatches } from './draw_batches.js';
 import { warm, warmDepth, P_AMBIENT } from './warmqueue.js';
 import { gpuBegin, gpuEnd } from '../debug/gputime.js';
@@ -90,6 +90,9 @@ export const xrCurtainOn = () => curtainOn;
 /** Render the world from another camera the way the main pass does (draw batches included): the desktop mirror. */
 export const renderWorldFrom = (cam) => batches.render(renderer, scene, cam);
 let healed = 0;
+let beforeWorld = null;
+/** One pass to run just before each frame of the world (the selection outline's mask), or null. */
+export const setBeforeWorld = (fn) => { beforeWorld = fn; };
 let worldHold = false;
 export function setWorldHold(on) { worldHold = !!on; }
 export function renderWorld() {
@@ -109,6 +112,7 @@ export function renderWorld() {
     renderer.render(curtain, camera);
     return;
   }
+  try { beforeWorld?.(); } catch (e) { beforeWorld = null; report('before-world pass', e); }
   const before = { ...renderer.info.render };
   if (renderer.xr?.isPresenting) renderer.xr.updateCamera(camera);
   gpuBegin();

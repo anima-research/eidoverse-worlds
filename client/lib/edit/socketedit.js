@@ -242,7 +242,7 @@ addEventListener('mouseup', () => {
 });
 
 
-registerHandler('comp', (id, _obj, k, _v, opts) => { if (k !== 'add:seat' || opts?.live) return false; armSocketPlacement(id); return true; });
+registerHandler('comp', (id, _obj, k) => { if (k !== 'add:seat') return false; armSocketPlacement(id); return true; });
 registerHandler('sockets', (id, _obj, k, value) => {
   if (k === 'add') { armSocketPlacement(id); return true; }
   if (k === 'slots') { sceneSelect(value); return true; }
