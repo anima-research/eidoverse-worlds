@@ -33,6 +33,8 @@ export const SETTINGS = {
     shed: { floor: 512 },
     label: 'Spotlight shadow resolution', showIf: 'shadows.enabled',
     hint: 'Detail of the shadows that spotlights cast, as the size of each spot’s shadow map. 1024 is the default, and 2048 sharpens the edges at four times the memory. auto lets the engine lower it while the frame rate is struggling. Changes live.' },
+  'shadows.soft': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Soft shadows by light size', showIf: 'shadows.enabled',
+    hint: 'A light that a builder has given a size throws a shadow that is sharp where it touches and softer further away. Off draws those lights with the same edge as every other shadow, which costs less. It works with the WebGPU renderer only. Changes live, after a moment.' },
   'shadows.lampCount': { type: 'enum', values: [1, 2, 4, 8], tiers: { low: 1, medium: 1, high: 2, ultra: 4 }, reload: true,
     was: 'ew-lamp-shadows', label: 'Shadowed lamps', showIf: 'shadows.enabled',
     hint: 'How many lamps cast shadows at once, of the ones the world asks to (those whose light reaches the view first, then important ones; the rest still light). Each costs a shadow pass of everything its light reaches: six views for a point light, one for a spot. Set when the renderer is built, so it applies on reload.' },

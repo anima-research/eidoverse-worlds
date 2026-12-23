@@ -143,6 +143,12 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
   draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
   dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
+- **Soft shadows.** `size` on a point or spot light is the lamp's radius in metres, and `angularDistance` on a directional one
+  is how wide the sun looks (the real sun: 0.0093 radians, half a degree). Both are Godot's (`light_size`,
+  `light_angular_distance`). A light with one throws a shadow that is sharp where it touches and softer further away. A bulb is
+  about 0.05, a paper lantern 0.25. Past 0.5 thin things leave a patchy shadow. 0, the default, gives every shadow the same edge.
+  It changes shadows only, so turn `shadows` on. People see the plain edge if their Quality is Low, their Soft shadows setting is
+  off, or their renderer is WebGL 2.
 - **Lights in a bake.** `bakeMode` on a point or spot light says what baking a `gi-volume` does with it, in Godot's words.
   `dynamic` (the default): its bounce light is baked, and its direct light and shadows stay live. `disabled`: the bake leaves
   it out. Choose that for a light that flickers, changes or is switched on and off, since a bake keeps its bounce light

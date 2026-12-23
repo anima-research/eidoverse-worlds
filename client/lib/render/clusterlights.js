@@ -20,7 +20,7 @@ import { GRID, gridLength, binLights, slicing } from './clusterbin.js';
 // grid, its texels in order (clusterbin.js).
 const TEX_W = 256, LIGHT_ROWS = 4, GRID_AT = TEX_W * LIGHT_ROWS * 4;
 
-export function makeClusterLights(THREE, TSL, mainScene, g = GRID) {
+export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = GRID } = {}) {
   const rows = LIGHT_ROWS + Math.ceil(gridLength(g) / 4 / TEX_W);
   const data = new Float32Array(TEX_W * rows * 4), count = new Uint8Array(g.nx * g.ny * g.nz);
   const lamps = data.subarray(0, TEX_W * 4);   // row 0: what binLights reads
@@ -46,7 +46,9 @@ export function makeClusterLights(THREE, TSL, mainScene, g = GRID) {
   const Lights = THREE.LightsNode ?? class {}, Base = THREE.Lighting ?? class {};
   class ClusterLightsNode extends Lights {
     static get type() { return 'EwClusterLightsNode'; }
-    constructor() { super(); this.updateBeforeType = THREE.NodeUpdateType?.RENDER; }
+    constructor(features) { super(); this.updateBeforeType = THREE.NodeUpdateType?.RENDER; this.features = features; }
+    // what the lit programs hold beyond plain lamps is part of their name; with nothing it is three's own key
+    customCacheKey() { let k = super.customCacheKey(); for (const f of [...(this.features ?? [])].sort()) for (const c of f + ' ') k = (k * 31 + c.charCodeAt(0)) % 2 ** 47; return k; }
     updateBefore({ camera, renderer }) {
       uCount.value = S.n;
       if (S.n === 0 || (sameView(camera) && !S.stale)) return;   // no lamp: the shader reads no grid
@@ -84,12 +86,12 @@ export function makeClusterLights(THREE, TSL, mainScene, g = GRID) {
       }); }, 'void')();
     }
   }
-  const node = new ClusterLightsNode();
+  const node = new ClusterLightsNode(features);
   // a twin of the world's scene (twin-warm.js: programs made ahead of a change) is lit as the world is, by a node of its own:
   // three names a program by its lights, not by which lights node they are in, so the world would be given the twin's
   const twins = new WeakMap();
   class ClusterLighting extends Base { getNode(scene) { if (scene === mainScene) return node; if (!scene.userData?.worldTwin) return super.getNode(scene);
-    if (!twins.has(scene)) twins.set(scene, new ClusterLightsNode()); return twins.get(scene); } }
+    if (!twins.has(scene)) twins.set(scene, new ClusterLightsNode(scene.userData.lightFeatures ?? features)); return twins.get(scene); } }
 
   const _fwd = new THREE.Vector3();
   return {

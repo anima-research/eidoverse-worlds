@@ -16,9 +16,10 @@ function drawnInto() {
     requestAnimationFrame(look);
   });
 }
-/** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone. `live()`: still wanted? */
-export async function warmTwin({ environmentNode = scene.environmentNode, light = null, without = null }, live) {
-  const twin = new THREE.Scene(); twin.userData.worldTwin = true;   // lit as the world is (clusterlights.js)
+/** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone, or its
+ *  programs holding `features` (lightfeatures.js). `live()`: still wanted? */
+export async function warmTwin({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
+  const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (clusterlights.js)
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
   twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (o !== without) f(o); }); if (light) f(light); };
   const into = await drawnInto(), kinds = new Map();

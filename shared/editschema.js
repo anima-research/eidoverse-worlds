@@ -413,6 +413,8 @@ export function inspectSchema(ent, id, live = {}) {
       angle: () => L('angle', { label: 'cone half-angle', hint: 'the cone\'s half-angle, in degrees, up to 90. It is measured from the light\'s -Z axis', ...drawn('angle') }),
       inner: () => L('inner', { label: 'inner angle', hint: 'the angle where the edge starts to soften, in degrees from the axis. It must be smaller than the cone\'s half-angle', ...drawn('inner') }),
       shadows: () => L('shadows', { label: 'shadows' }),
+      size: () => L('size', { label: 'size', unit: 'm', hint: `The lamp's radius. A lamp with a size throws shadows that are sharp where they touch and softer further away. 0 gives every shadow the same edge.${src.shadows === true ? '' : ' Turn shadows on to see it.'} People on low quality, or on the WebGL 2 renderer, see the plain edge` }),
+      angularDistance: () => L('angularDistance', { label: 'sun width', hint: 'How wide the sun looks, in degrees. Its shadows get softer the further they fall. The real sun is 0.5, and 0 gives every shadow the same edge. People on low quality, or on the WebGL 2 renderer, see the plain edge' }),
       important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
       daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
       bakeMode: () => (movesWhole(c) || moves(live.world, c.parent?.to) ? { t: 'info', label: 'bake mode', value: 'left out of a bake: it moves', hint: 'A bake holds still lights only' }

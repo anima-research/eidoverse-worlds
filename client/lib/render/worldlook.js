@@ -9,6 +9,7 @@ import { state, onWorldChange } from '../state.js';
 import { bus } from '../base.js';
 import { foldOfView, lookOf, lookChangeTouches } from '../../../shared/zone.js';
 import { worldPose } from '../../../shared/protocol/simlayer.js';
+import { softenSun } from './softshadow.js';
 
 let objects = () => new Map();
 /** The realized things by id (main.js: world.js entities), for the sun thing's live pose. */
@@ -40,6 +41,7 @@ export function applyWorldLook(L = sun) {
   }
   followSky();
   const pose = light ? poseFor(fold, light.id) : null;
+  if (L.shadow) softenSun(L, light && pose ? light.angularDistance ?? 0 : 0);
   if (!light || !pose) {
     if (skySun && same(snap(L), wrote)) { L.color.setHex(skySun.color); L.intensity = skySun.intensity; L.position.fromArray(skySun.pos); }
     skySun = wrote = null; return null;
