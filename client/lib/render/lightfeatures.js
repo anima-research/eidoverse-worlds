@@ -15,12 +15,13 @@ const apply = () => { lightFeatures.clear(); for (const f of wanted) lightFeatur
 /** Called when what the programs hold has changed. */
 export const onLightFeatures = (fn) => { told.push(fn); };
 
-/** Ask for a feature, or give it back. Before the world has first settled nothing needs making again, so it is simply there. */
-export function wantLightFeature(name, on = true) {
+/** Ask for a feature, or give it back. Before the world has first settled nothing needs making again, so it is
+ *  simply there; `now` does the same at any time. */
+export function wantLightFeature(name, on = true, { now = false } = {}) {
   if (wanted.has(name) === on) return;
   if (on) wanted.add(name); else wanted.delete(name);
   const mine = ++ask;
-  if (!settled) { apply(); return; }
+  if (!settled || now) { apply(); return; }
   void warmTwin({ features: new Set(wanted) }, () => mine === ask).catch(() => {}).then(() => { if (mine === ask) apply(); });
 }
 /** The frame's step (lightrig.js updateRig): has the world finished arriving once? */

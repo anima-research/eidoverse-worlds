@@ -1,6 +1,7 @@
 // gate: lane=browser
 // render-clusters-check — the lamps past the light pool, drawn by the real client in headless Chromium (WebGL 2):
 //   CL  a lamp lights a wall the same from the cluster grid as from a pool slot (a point lamp, a spot)
+//       and a spot with a picture on it (light.projector), turned about its beam
 //   SA  no program samples more textures than a 16-unit device has: a fully mapped PBR mesh, terrain, water and grass,
 //       each lit by the sun's shadow, every lamp and spot shadow ultra is let draw, the grid and the world's ambient occlusion.
 //       The table it prints is the count per kind; whoever adds the 17th sampler sees SA1 fail here and not a black
@@ -13,8 +14,8 @@ import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until, WAIT_SCALE } from "../gate/wait.ts";
 
 process.env.TRUST_NAMES = "1";
-const WORLD = "render-clusters", OWNER = "owner", UNITS = 16;
-const bench = await scratchBench("render-clusters", { worlds: [WORLD], owner: OWNER });
+const WORLD = "render-clusters", PICTURE_WORLD = "render-clusters-picture", OWNER = "owner", UNITS = 16;
+const bench = await scratchBench("render-clusters", { worlds: [WORLD, PICTURE_WORLD], owner: OWNER });
 const { cdp, evalJson, BASE } = bench;
 const { check, tally } = mkCheck();
 const js = (body: string) => evalJson(`(async () => { ${body} })()`);
@@ -50,8 +51,8 @@ const settle = async (what: string, min = 40, quiet = 40) => {
     if (r !== null) return r;
   }
 };
-const open = async (query: string) => {
-  await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}&webgl=1&texunits=${UNITS}${query}` });
+const open = async (query: string, world = WORLD) => {
+  await cdp.send("Page.navigate", { url: `${BASE}/?world=${world}&name=${OWNER}&webgl=1&texunits=${UNITS}${query}` });
   await until("The test page has joined the test world.", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
   await until("The client has finished loading the world.", () => js("return (await import('/lib/boot.js')).bootDone();").catch(() => false), { ms: 120000 });
 };
@@ -61,6 +62,12 @@ const LAMPS = `const rig = await import('/lib/render/lightrig.js'), { THREE, sce
   for (let i = 0; i < 2; i++) rig.requestLight('sa:s' + i, { authored: true, shadows: true, intensity: 30, range: 10, pos: [at.x + i * 3 - 1.5, at.y + 4, at.z - 5], q: [-0.7071, 0, 0, 0.7071], spot: { angle: 0.6, inner: 0.4 } });
   for (let i = 0; i < 12; i++) rig.requestLight('sa:g' + i, { authored: true, intensity: 10, range: 6, pos: [at.x + (i % 6) * 2 - 5, at.y + 2, at.z - 9 - Math.floor(i / 6) * 2] });`;
 
+const PBR = `const { THREE, scene } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), M = await import('/lib/render/materials.js'), at = c.myState.pos;
+    const tex = (v) => { const t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1); t.needsUpdate = true; return t; };
+    const m = new THREE.MeshStandardNodeMaterial({ map: tex(200), normalMap: tex(128), roughnessMap: tex(150), metalnessMap: tex(150), aoMap: tex(255), emissiveMap: tex(10), emissive: 0xffffff });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), m); mesh.position.set(at.x, at.y + 1, at.z - 5); mesh.castShadow = mesh.receiveShadow = true;
+    const g = new THREE.Group(); g.add(mesh); M.prepareObject(g); mesh.receiveShadow = true; scene.add(g);`;
+
 try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: SEED });
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });
@@ -69,7 +76,7 @@ try {
 
   // ---- CL: one lamp 2 m from a grey wall, 60 m from spawn (nothing else lights it but the scene's rest lights). Lit from a
   // pool slot, then from the grid (four important lamps far under the floor take the pool), then the same for a spot.
-  const cl = await js(`const { THREE, scene } = await import('/lib/core.js'), rig = await import('/lib/render/lightrig.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), M = await import('/lib/render/materials.js');
+  const lit = (lamps: string) => js(`const { THREE, scene } = await import('/lib/core.js'), rig = await import('/lib/render/lightrig.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), M = await import('/lib/render/materials.js');
     const at = c.myState.pos.clone().add(new THREE.Vector3(60, 0, 0)), g = new THREE.Group();
     const wall = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 0.3), new THREE.MeshStandardNodeMaterial({ color: 0x9a9a9a, roughness: 0.6 })); wall.position.set(at.x, at.y + 2.5, at.z - 3);
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 20), new THREE.MeshStandardNodeMaterial({ color: 0xffffff, metalness: 1, roughness: 0.3 })); ball.position.set(at.x + 1.5, at.y + 1, at.z - 2);
@@ -79,19 +86,21 @@ try {
     const fill = (on) => { for (let i = 0; i < 4; i++) on ? rig.requestLight('cl:fill' + i, { authored: true, keep: true, intensity: 1, range: 1, pos: [at.x + i, at.y - 80, at.z] }) : rig.releaseLight('cl:fill' + i);
       for (let i = 0; i < 2; i++) on ? rig.requestLight('cl:sfill' + i, { authored: true, keep: true, intensity: 1, range: 1, pos: [at.x + i, at.y - 80, at.z + 4], spot: { angle: 0.3, inner: 0.2 } }) : rig.releaseLight('cl:sfill' + i); };
     const out = {};
-    for (const [name, spec] of [['point', { intensity: 14, range: 7, color: 0xffb070, pos: [at.x - 1, at.y + 2.2, at.z - 1] }], ['spot', { intensity: 60, range: 9, color: 0x90c0ff, pos: [at.x + 1, at.y + 3.5, at.z + 1], q: [-0.2588, 0, 0, 0.9659], spot: { angle: 0.5, inner: 0.3 } }]]) {
+    for (const [name, spec] of [${lamps}]) {
       rig.requestLight('cl:lamp', { authored: true, ...spec }); fill(false); captureFrom(eye, look); await frames(30);
       out[name + 'Pool'] = { how: rig.litBy('cl:lamp'), url: captureFrom(eye, look) };
       fill(true); await frames(30); out[name + 'Grid'] = { how: rig.litBy('cl:lamp'), url: captureFrom(eye, look), grid: rig.rigDebug().clusters };
-      rig.releaseLight('cl:lamp'); await frames(20); if (name === 'point') out.dark = { url: captureFrom(eye, look) };
+      rig.releaseLight('cl:lamp'); await frames(20); out.dark ??= { url: captureFrom(eye, look) };
     }
     fill(false); scene.remove(g); return out;`);
-  for (const kind of ["point", "spot"]) {
-    const pool = shot(cl[kind + "Pool"].url, `cl-${kind}-pool`), grid = shot(cl[kind + "Grid"].url, `cl-${kind}-grid`), dark = shot(cl.dark.url, "cl-dark"), d = worst(pool, grid), lit = worst(grid, dark);
-    check(`CL1 a ${kind} lamp lights the wall and the metal ball the same from the grid as from the pool (within 3 of 255)`,
-      cl[kind + "Pool"].how === "pool" && cl[kind + "Grid"].how === "grid" && d.m <= 3 && lit.m > 40,
-      `lit by ${cl[kind + "Pool"].how} then ${cl[kind + "Grid"].how}; worst channel difference ${d.m}; the lamp adds up to ${lit.m} over the dark wall; grid ${JSON.stringify(cl[kind + "Grid"].grid)}`);
-  }
+  const same = (cl: any, kind: string, what = `a ${kind} lamp lights`, slack = 3) => {
+    const pool = shot(cl[kind + "Pool"].url, `cl-${kind}-pool`), grid = shot(cl[kind + "Grid"].url, `cl-${kind}-grid`), dark = shot(cl.dark.url, "cl-dark"), d = worst(pool, grid), glow = worst(grid, dark);
+    check(`CL1 ${what} the wall and the metal ball the same from the grid as from the pool (within ${slack} of 255)`,
+      cl[kind + "Pool"].how === "pool" && cl[kind + "Grid"].how === "grid" && d.m <= slack && glow.m > 40,
+      `lit by ${cl[kind + "Pool"].how} then ${cl[kind + "Grid"].how}; worst channel difference ${d.m}; the lamp adds up to ${glow.m} over the dark wall; grid ${JSON.stringify(cl[kind + "Grid"].grid)}`);
+  };
+  const cl = await lit(`['point', { intensity: 14, range: 7, color: 0xffb070, pos: [at.x - 1, at.y + 2.2, at.z - 1] }], ['spot', { intensity: 60, range: 9, color: 0x90c0ff, pos: [at.x + 1, at.y + 3.5, at.z + 1], q: [-0.2588, 0, 0, 0.9659], spot: { angle: 0.5, inner: 0.3 } }]`);
+  same(cl, "point"); same(cl, "spot");
 
   // ---- SA: the count per kind. Each kind is added in turn; the programs linked since then are that kind's.
   const table: Record<string, number> = {};
@@ -104,11 +113,7 @@ try {
   };
   await js(`(await import('/lib/sky/sky.js')).applyEnvironment({ ssaoEnabled: true }); return true;`);
   const lamps = await added("lamps (the world's own programs relinked with every shadow)", `${LAMPS} return rig.rigDebug().shadows.castingSlots + '+' + rig.rigDebug().shadows.spotCapacity;`);
-  const pbr = await added("a fully mapped PBR mesh", `const { THREE, scene } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), M = await import('/lib/render/materials.js'), at = c.myState.pos;
-    const tex = (v) => { const t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1); t.needsUpdate = true; return t; };
-    const m = new THREE.MeshStandardNodeMaterial({ map: tex(200), normalMap: tex(128), roughnessMap: tex(150), metalnessMap: tex(150), aoMap: tex(255), emissiveMap: tex(10), emissive: 0xffffff });
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), m); mesh.position.set(at.x, at.y + 1, at.z - 5); mesh.castShadow = mesh.receiveShadow = true;
-    const g = new THREE.Group(); g.add(mesh); M.prepareObject(g); mesh.receiveShadow = true; scene.add(g); return true;`);
+  const pbr = await added("a fully mapped PBR mesh", `${PBR} return true;`);
   const put = (component: string, value: unknown) => `const r = await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: '${component}', value: ${JSON.stringify(value)} }); return r.ok ? true : JSON.stringify(r.refused);`;
   const sky = await added("a clear noon sky", put("sky", { hours: 12, rate: 0, weather: "clear" }));
   const terrain = await added("terrain", put("terrain", { size: 160 }));
@@ -119,6 +124,16 @@ try {
   const all: number[] = await js("return globalThis.__samplers(0);"), failed = all.filter((n) => n < 0).length, top = Math.max(...all);
   console.log(`SAMPLERS at ultra (sun shadow + 2 lamp shadows + 2 spot shadows + grid + occlusion), ${UNITS} units: ${Object.entries(table).map(([k, v]) => `${k}: ${v}`).join("; ")}; most in any program ${top} of ${all.length} programs`);
   check(`SA1 no program samples more than ${UNITS} textures (ultra: every shadow the tier draws, and the grid)`, top <= UNITS && failed === 0 && pbr.ns.length > 0, `most ${top}; ${failed} failed to link; per kind ${JSON.stringify(table)}`);
+
+  // ---- a picture a spot shines through (cookies.js), turned about its beam, in a world of its own: it takes a texture unit in every program
+  await open("&slots=4&tier=ultra", PICTURE_WORLD); await settle("the second world");
+  await js(`(await import('/lib/render/cookies.js')).setCookieSource(async () => { const v = document.createElement('canvas'); v.width = v.height = 64; const g = v.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(8, 8, 20, 48); g.fillStyle = '#f00'; g.fillRect(28, 8, 28, 16); return v; });
+    ${LAMPS} rig.updateRequest('sa:s0', { projector: 'an F' }); return true;`); await settle("the lamps with a picture", 60, 60);
+  await js(`const rig = await import('/lib/render/lightrig.js'); for (let i = 0; i < 12; i++) for (const k of ['p', 's', 'g']) rig.releaseLight('sa:' + k + i); return true;`);
+  same(await lit(`['spot', { intensity: 60, range: 9, color: 0xffffff, projector: 'an F', pos: [at.x + 1, at.y + 3.5, at.z + 1], q: [-0.2477, -0.0751, 0.2803, 0.9244], spot: { angle: 0.5, inner: 0.3 } }]`), "spot", "a spot shining through a picture lights", 12);   // the picture's hard edges: the grid keeps the cone as a cosine in 32 bits
+  const full = await js(`const from = globalThis.__progs.length; ${PBR} return from;`); await settle("a fully mapped mesh under a picture", 60, 60);
+  const under: number[] = await js(`return globalThis.__samplers(${full});`), any: number[] = await js("return globalThis.__samplers(0);");
+  check(`SA3 with a picture on a lamp a fully mapped mesh still samples no more than ${UNITS}: the picture's unit was a point lamp's shadow map`, under.length > 0 && Math.max(...any) <= UNITS && Math.min(...any) >= 0, `mesh ${JSON.stringify(under)}; most ${Math.max(...any)}`);
   const errs: string[] = await js("return globalThis.__errs;");
   check("SA2 no page error while the shadowed room was built", errs.length === 0, errs.slice(0, 3).join(" | "));
 

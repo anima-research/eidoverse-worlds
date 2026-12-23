@@ -6,8 +6,9 @@ import { entities, bags } from '../world.js';
 import { registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
 import { normalizePicture, PICTURE_STORE } from '../../../shared/picture.js';
-import { clientMayFetch } from '../../../shared/mediasrc.js';
+import { clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
 import { allowUntrusted, RIGHTS_WARNING } from '../mediaprefs.js';
+import { setCookieSource, retryCookies } from '../render/cookies.js';
 
 const QUAD_MAX_EXTENT = 50;
 const MAX_TEXTURE_PX = 2048;
@@ -17,10 +18,16 @@ export const _quadOf = (...a) => quadOf(...a);
 // A link is loaded as an image, not fetched: the page's CSP lets images come from any https host (img-src) but keeps
 // connect-src to this server and its known services (server/csp.ts). crossOrigin 'anonymous' sends credentials only to
 // this origin and needs the host's CORS answer (a texture must be clean).
-async function linkTexture(url) {
+async function linkImage(url) {
   const img = new Image();
   img.crossOrigin = 'anonymous'; img.referrerPolicy = 'no-referrer'; img.decoding = 'async';
   await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('the image did not load')); img.src = url; });
+  return img;
+}
+// the picture a spotlight shines through (render/cookies.js), by the same rule as one that hangs
+setCookieSource((src) => { if (!clientMayFetch(src, 'image', allowUntrusted())) throw new Error('it links to a site this viewer does not trust'); return linkImage(mediaUrl(src)); });
+async function linkTexture(url) {
+  const img = await linkImage(url);
   const bmp = await createImageBitmap(img);
   const k = Math.min(1, MAX_TEXTURE_PX / Math.max(bmp.width, bmp.height));
   const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
@@ -121,7 +128,7 @@ bus.on('entity', ({ id, kind }) => {
 });
 
 bus.on('world-reset', () => clearPictures());
-bus.on('media:trust', () => { for (const [id, c] of bags()) if (c?.picture) applyFrom(id, c.picture); });
+bus.on('media:trust', () => { retryCookies(); for (const [id, c] of bags()) if (c?.picture) applyFrom(id, c.picture); });
 
 function clearPictures() {
   pending.clear();
@@ -165,12 +172,16 @@ async function uploadThenSet(id, key) {
     const path = await uploadPicture(file);
     const r = commitEdit(id, key, path);
     if (r.errors?.length) flashHint(`🖼 ${r.errors.join(' · ')}`, 6000);
-    else flashHint(`🖼 hung ${path.split('/').pop()}`, 3000);
+    else flashHint(key === 'light.projector' ? `🖼 the light shines through ${path.split('/').pop()}` : `🖼 hung ${path.split('/').pop()}`, 3000);
   } catch (err) { toast(`picture upload failed — ${err.message}`, 'warn', 8000); }
 }
 registerHandler('picture', (id, _obj, k, _v, opts) => {
   if (k !== 'upload' || opts?.live) return false;
   uploadThenSet(id, 'picture.src'); return true;
+});
+registerHandler('light', (id, _obj, k, _v, opts) => {
+  if (k !== 'upload' || opts?.live) return false;
+  uploadThenSet(id, 'light.projector'); return true;
 });
 registerHandler('comp', (id, _obj, k, _v, opts) => {
   if (k !== 'add:picture' || opts?.live) return false;

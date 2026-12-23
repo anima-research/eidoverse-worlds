@@ -148,12 +148,12 @@ console.log("\nedits → the fewest door ops:");
   const lv = sets(rL, "light");
   check("light edits = ONE set light: intensity 18, daytime full (was day:false), color parsed, range and important kept", lv.length === 1 && flat(rL.ops).length === 1 && lv[0].args.value.intensity === 18 && lv[0].args.value.daytime === "full" && lv[0].args.value.color === 0x00ff00 && lv[0].args.value.range === 6 && lv[0].args.value.important === true, JSON.stringify(lv));
   // the Light card's kind, cone and shadows (review 12-10: "light.kind: no such field"); rows follow the kind, as Unity's Light
-  const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "shadows", "size", "daytime", "bakeMode", "skyMode", "angularDistance"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
+  const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "projector", "shadows", "size", "daytime", "bakeMode", "skyMode", "angularDistance"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
   const rK = editOps(lamp, "lamp", { "light.kind": "spot", "light.angle": 30, "light.inner": 10, "light.shadows": true }), kv = sets(rK, "light")[0]?.args.value;
   const rKx = editOps(lamp, "lamp", { "light.kind": "area" });
   const sunL = { ...lamp, light: { kind: "directional", intensity: 2 } }, rS = editOps(sunL, "k", { "light.skyMode": "light-and-sky" });
   check("light kind, cone and shadows: point shows kind/range/shadows, spot adds the cone, a sun drops reach, cone, shadows and the day cycle and has its part in the sky, a list that can be picked from; one edit makes a point a spot with a 30° cone (inner 10°) that casts; an unknown kind is refused",
-    kinds({ intensity: 20 }) === "kind range - - shadows size daytime bakeMode - -" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner shadows size daytime bakeMode - -" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - - - - skyMode angularDistance"
+    kinds({ intensity: 20 }) === "kind range - - - shadows size daytime bakeMode - -" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner projector shadows size daytime bakeMode - -" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - - - - - skyMode angularDistance"
       && fieldAt(inspectSchema(sunL, "k"), "light.skyMode")?.t === "enum" && !rS.errors.length && sets(rS, "light")[0]?.args.value.skyMode === "light-and-sky"
       && fieldAt(inspectSchema({ ...lamp, light: { kind: "spot", angle: 0.5 } }, "k"), "light.angle")?.value === 0.5 && fieldAt(inspectSchema(lamp, "lamp"), "light.kind")?.value === "point"
       && !rK.errors.length && kv?.kind === "spot" && near(kv.angle, Math.PI / 6, 1e-6) && near(kv.inner, Math.PI / 18, 1e-6) && kv.shadows === true && kv.range === 6

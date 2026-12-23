@@ -14,9 +14,10 @@
 // point lights only; and a full cell drops by depth order, where this one drops by the rig's rank (important first).
 // three r187 reworks it (its PR 34978: spots, WebGL 2, nested renders): look again at that bump.
 import { GRID, gridLength, binLights, slicing } from './clusterbin.js';
+import { poolCookie, loopCookie, footprint } from './cookies.js';
 
 // One float texture, 256 wide, holds both (one sampler: a lit material on a 16-unit device has none to spare, render-clusters-check SA1).
-// Rows 0..3, a column per lamp: [x y z range] [r g b decay] [toward-light axis, cos(cone)] [cos(inner cone)]. From row 4 the
+// Rows 0..3, a column per lamp: [x y z range] [r g b decay] [toward-light axis, cos(cone)] [cos(inner cone), its cookie's layer + 1, cos and sin of its turn (cookies.js)]. From row 4 the
 // grid, its texels in order (clusterbin.js).
 const TEX_W = 256, LIGHT_ROWS = 4, GRID_AT = TEX_W * LIGHT_ROWS * 4;
 
@@ -59,13 +60,18 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = 
       uDepth.value.set(-view[2], -view[6], -view[10], -view[14]); uSlice.value.set(near, k);
       S.ms = performance.now() - t;
     }
+    /** A pool spot's light, through its picture where the programs hold cookies. */
+    setupDirectLight(builder, lightNode, data) {
+      if (lightNode.light?.isSpotLight && this.features?.has('cookies')) data = { ...data, lightColor: data.lightColor.mul(poolCookie(lightNode.light, footprint())) };
+      super.setupDirectLight(builder, lightNode, data);
+    }
     setupLights(builder, lightNodes) {
       const { Fn, If, Loop, Break, int, ivec2, vec2, vec4, textureLoad, positionWorld, cameraViewMatrix } = TSL;
       const lit = builder.context.reflectedLight;
       lit.directDiffuse.toStack(); lit.directSpecular.toStack();   // declared out here, so the loop below adds to them (as three's ClusteredLightsNode)
       super.setupLights(builder, lightNodes);
-      const per4 = g.per >> 2;
-      Fn(() => { If(uCount.greaterThan(0), () => {
+      const per4 = g.per >> 2, cookies = this.features?.has('cookies');
+      Fn(() => { const foot = cookies ? footprint() : null; If(uCount.greaterThan(0), () => {
         const p = vec4(positionWorld, 1), clip = uVP.mul(p), ndc = clip.xy.div(clip.w);
         const tile = ndc.mul(0.5).add(0.5).mul(vec2(g.nx, g.ny)).floor().clamp(vec2(0, 0), vec2(g.nx - 1, g.ny - 1));
         const slice = TSL.log(TSL.max(uDepth.dot(p), 1e-4).div(uSlice.x)).mul(uSlice.y).floor().clamp(0, g.nz - 1);
@@ -80,7 +86,7 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = 
             const cone = TSL.smoothstep(c.w, d.x, dirW.dot(c.xyz));                                          // three's SpotLightNode.getSpotAttenuation; 1 for a point lamp
             const fall = TSL.getDistanceAttenuation({ lightDistance: dist, cutoffDistance: range, decayExponent: b.w });
             builder.lightsNode.setupDirectLight(builder, { light: {}, shadowNode: null },
-              { lightDirection: cameraViewMatrix.mul(vec4(dirW, 0)).xyz.normalize(), lightColor: b.rgb.mul(cone).mul(fall) });
+              { lightDirection: cameraViewMatrix.mul(vec4(dirW, 0)).xyz.normalize(), lightColor: cookies ? b.rgb.mul(cone).mul(fall).mul(loopCookie(c.xyz, c.w, d, toLamp.negate(), foot)) : b.rgb.mul(cone).mul(fall) });
           });
         });
       }); }, 'void')();
@@ -96,7 +102,7 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = 
   const _fwd = new THREE.Vector3();
   return {
     lighting: THREE.LightsNode && THREE.Lighting ? new ClusterLighting() : null, max: g.max, node,
-    /** This frame's lamps past the pool, best first. Each: {pos: Vector3, color: Color, intensity, range, decay, spot?: {dir: Vector3 (the way it shines), angle, penumbra}}. */
+    /** This frame's lamps past the pool, best first. Each: {pos: Vector3, color: Color, intensity, range, decay, spot?: {dir: Vector3 (the way it shines), angle, penumbra, cookie?: [layer + 1, cos, sin of its turn]}}. */
     write(list) {
       const n = Math.min(list.length, g.max), put = (i, v) => { v = Math.fround(v); if (data[i] !== v) { data[i] = v; S.stale = true; } };
       if (n !== S.n) { S.n = n; S.stale = true; }
@@ -104,7 +110,8 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = 
         put(o, L.pos.x); put(o + 1, L.pos.y); put(o + 2, L.pos.z); put(o + 3, L.range || 0);
         put(b, L.color.r * s); put(b + 1, L.color.g * s); put(b + 2, L.color.b * s); put(b + 3, L.decay);
         if (L.spot) { _fwd.copy(L.spot.dir).normalize(); put(c, -_fwd.x); put(c + 1, -_fwd.y); put(c + 2, -_fwd.z);
-          put(c + 3, Math.cos(L.spot.angle)); put(d, Math.cos(L.spot.angle * (1 - L.spot.penumbra))); }
+          put(c + 3, Math.cos(L.spot.angle)); put(d, Math.cos(L.spot.angle * (1 - L.spot.penumbra)));
+          const k = L.spot.cookie; put(d + 1, k ? k[0] : 0); put(d + 2, k ? k[1] : 1); put(d + 3, k ? k[2] : 0); }
         else { put(c, 0); put(c + 1, 1); put(c + 2, 0); put(c + 3, -2); put(d, -1.5); }   // every direction is inside this cone
       }
     },

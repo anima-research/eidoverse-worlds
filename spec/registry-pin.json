@@ -225,6 +225,7 @@
    "range": "number",
    "angle": "number",
    "inner": "number",
+   "projector": "string",
    "decay": "number",
    "important": "bool",
    "daytime": "string",
@@ -324,12 +325,16 @@
    "angularDistance": {
     "min": 0,
     "max": 1.5707963267948966
+   },
+   "projector": {
+    "maxLen": 2048
    }
   },
   "absentMeans": {
    "decay": "1.7: the falloff exponent the light rig used before it was written (three.js decay); an older light is written 1.7 when its world is translated",
    "intensity": "the default; on a light with no decay (stored before 10-16) 16, the old rig's, written by the same repair",
    "daytime": "dim: it follows the day cycle (an older value's day: false meant full)",
+   "projector": "none: it shines through nothing (what every light did before this field)",
    "size": "0: a point, whose shadows have the same edge everywhere (what every lamp did before this field; Godot's default)",
    "angularDistance": "0: the same, for a directional light",
    "bakeMode": "dynamic: a bake takes its bounce light (what every light did before this field)",
@@ -348,6 +353,7 @@
    "important": "first claim on a light slot (more important lights than slots: the nearest cast)",
    "daytime": "dim (it dims by day, follows the day cycle) | full (it burns at noon too)",
    "shadows": "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many lights (point or spot) cast at once, those whose light reaches the view first",
+   "projector": "a picture a spotlight shines through, like leaf shadows or a window frame (Godot's Light3D.light_projector; a cookie in Unity and Resonite): store/images/…, eidoverse/assets/…, or an https link, as a picture's src. It fills the square round the cone, upright with the light's +Y, stretched to it. White lets the light through, black or transparent stops it, a colour tints it. The light needs no shadows for it. A viewer keeps 16 different pictures",
    "size": "how big the lamp is: its radius, metres, 0..10 (Godot's Light3D.light_size). A lamp with a size that casts shadows throws them sharp where they touch and softer further away, more so the bigger it is and the nearer it stands. Only the shadows change: its brightness, falloff and highlights stay a point's. Each viewer's Soft shadows setting, a low Quality or a WebGL 2 renderer draws them with the same edge as every other shadow, as Godot's Compatibility renderer does",
    "angularDistance": "how wide the sun looks, its angular diameter, radians (Godot's Light3D.light_angular_distance, there in degrees): its shadows soften with distance by it. The real sun's is 0.0093 (0.53°). Drawn soft where size is",
    "bakeMode": "what a gi-volume's bake does with a point or spot light (Godot's Light3D.light_bake_mode): dynamic (its bounce light is baked; its direct light and shadows stay live) | disabled (the bake leaves it out: for a light that flickers or changes). A light that moves is left out either way. Godot's third mode, static, bakes the direct light too. It is not here yet: our bake holds bounce light only, so people and things would go dark"

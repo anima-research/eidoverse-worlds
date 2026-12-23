@@ -4,7 +4,8 @@ import { CONFIG, tee, bus } from '../base.js';
 import { leanPointShadow } from './pointshadow.js';
 import { pcf5, pointPcf5, spotBiasNode, REACH_TEXELS } from './shadowfilter.js';
 import { softSpot, softPoint, softenSlot, askSoft } from './softshadow.js';
-import { lightFeatures, stepLightFeatures } from './lightfeatures.js';
+import { lightFeatures, stepLightFeatures, wantLightFeature } from './lightfeatures.js';
+import { aimCookie, gridCookie, setCookieUsers } from './cookies.js';
 import { settings, SETTINGS, lightBudget } from '../settings.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
@@ -97,8 +98,21 @@ export const lampShadowFit = () => { let c = LAMP_SHADOW_CHOICES.at(-1); while (
 const N_SHADOWED = Math.min(lampShadowCount(), lampShadowFit());
 if (N_SHADOWED < lampShadowCount()) tee(`[lightrig] shadowed lamps ${lampShadowCount()} capped at ${N_SHADOWED}: ${TEXTURE_UNITS} texture units here`);
 /** Is there a texture unit for bounce light? Counted in at boot when it was on; switched on later, only if one is spare. */
-export const roomForGi = () => GI_AT_BOOT || samplersAt(N_SHADOWED) < TEXTURE_UNITS;
+export const roomForGi = () => GI_AT_BOOT || samplersNow() < TEXTURE_UNITS;
 const N_CAST = Math.min(N_SLOTS, N_SHADOWED);
+// The pictures lamps shine through (cookies.js) are one more texture in every lit material, from the first lamp that has one. With
+// none to spare, the last casting point slot stops casting and its shadow map's unit is theirs.
+let _pointSeats = N_CAST, _cookies = false;
+const samplersNow = () => samplersAt(N_SHADOWED) + (_cookies ? 1 : 0) - (N_CAST - _pointSeats);
+const lateGi = () => !GI_AT_BOOT && settings.effective('gi.enabled') ? 1 : 0;
+function askCookies() {
+  if (_cookies) return;
+  const full = samplersNow() + lateGi() >= TEXTURE_UNITS;
+  if (full && _pointSeats === 0) return;
+  _cookies = true;
+  if (full) { slots[--_pointSeats].castShadow = false; assignDirty = true; tee(`[lightrig] a lamp has a cookie: ${_pointSeats} point lamps cast now, one fewer, on ${TEXTURE_UNITS} texture units`); }
+  wantLightFeature('cookies', true, { now: full });   // the programs change with the slot, so there is no making them ahead
+}
 let _prefShadows = settings.get('shadows.enabled');
 for (let i = 0; i < N_SLOTS; i++) {
   const pl = new THREE.PointLight(0xffffff, 0, 10, 1.7);
@@ -379,6 +393,7 @@ if (CONFIG.params.has('shadowdebug')) setTimeout(() => { try { const d = sun.pos
   } catch (e) { tee(`[shadows] probe threw: ${e?.message ?? e}`); } }, 20000);
 
 const requests = new Map();
+setCookieUsers(() => new Set([...requests.values()].map((r) => r.projector).filter(Boolean)));
 let assignDirty = true;
 
 export function requestLight(key, spec) {
@@ -400,6 +415,7 @@ export function requestLight(key, spec) {
 function declareExtras(r) {
   if (r.spot && r.shadows) declareSpotCaster(r.key);
   if (r.shadows && r.size > 0) askSoft(r.spot ? 'spot' : 'point');
+  if (r.spot && r.projector) askCookies();
 }
 const ORDERING_KEYS = ['keep', 'authored', 'obj', 'offset', 'pos', 'mirror', 'owner', 'spot', 'shadows'];
 export function updateRequest(key, patch) {
@@ -598,9 +614,9 @@ function assign(now) {
   const used = new Set(winners.map((r) => r.slot).filter((i) => i >= 0));
   const { points: wanting, spots: spotCasting } = castingChoice(winners, spotWin);
   seatSpots(spotCasting, spotWin);
-  const castHeld = new Set(wanting.filter((r) => r.slot >= 0 && r.slot < N_CAST).map((r) => r.slot));
+  const castHeld = new Set(wanting.filter((r) => r.slot >= 0 && r.slot < _pointSeats).map((r) => r.slot));
   for (const wants of wanting) {
-    if (wants.slot >= 0 && wants.slot < N_CAST) continue;
+    if (wants.slot >= 0 && wants.slot < _pointSeats) continue;
     let k = 0;
     while (castHeld.has(k)) k++;
     castHeld.add(k);
@@ -641,7 +657,7 @@ function castingChoice(pointWinners, spotWinners) {
   const points = [], spots = [];
   for (const r of askers) {
     if (points.length + spots.length >= N_SHADOWED) break;
-    if (r.spot) { if (spots.length < N_SCAST) spots.push(r); } else if (points.length < N_CAST) points.push(r);
+    if (r.spot) { if (spots.length < N_SCAST) spots.push(r); } else if (points.length < _pointSeats) points.push(r);
   }
   return { points, spots };
 }
@@ -762,6 +778,7 @@ function writeSpots() {
     sl.distance = r.range; sl.decay = r.decay;
     sl.angle = r.spot.angle;
     sl.penumbra = r.spot.angle > 0 ? Math.min(1, Math.max(0, (r.spot.angle - (r.spot.inner ?? 0)) / r.spot.angle)) : 0;   // as three's GLTFLoader maps it
+    if (_cookies) aimCookie(sl, r.projector, _sq);
     if (i < N_SCAST) { tuneSpot(sl); softenSlot(sl, r); }
   }
 }
@@ -857,12 +874,13 @@ function writeClusters() {
     if (r._litAtFrame === _rigFrames || requests.get(r.key) !== r) continue;
     const m = r.mirror, intensity = m ? m.intensity : r.intensity * (r.dayAware ? dayGlow() : 1);
     if (!(intensity > 0)) continue;
-    const e = _cluster[n] ??= { key: null, pos: new THREE.Vector3(), color: new THREE.Color(), intensity: 0, range: 0, decay: 0, spot: null, _spot: { dir: new THREE.Vector3(), angle: 0, penumbra: 0 } };
+    const e = _cluster[n] ??= { key: null, pos: new THREE.Vector3(), color: new THREE.Color(), intensity: 0, range: 0, decay: 0, spot: null, _spot: { dir: new THREE.Vector3(), angle: 0, penumbra: 0, cookie: [0, 1, 0] } };
     if (m) { e.pos.copy(m.position); e.color.copy(m.color); e.range = m.distance; e.decay = m.decay; e.spot = null; }
     else {
       worldPosOf(r, e.pos); e.color.set(r.color); e.range = r.range; e.decay = r.decay; e.spot = null;
       if (r.spot) {   // as writeSpots: it shines down its -Z, the penumbra as three's GLTFLoader maps the inner cone
         if (r.obj) r.obj.getWorldQuaternion(_cq); else if (r.q) _cq.set(r.q[0], r.q[1], r.q[2], r.q[3]); else _cq.identity();
+        gridCookie(_cookies ? r.projector : null, _cq, e._spot.cookie);
         e.spot = e._spot; e.spot.dir.set(0, 0, -1).applyQuaternion(_cq); e.spot.angle = r.spot.angle;
         e.spot.penumbra = r.spot.angle > 0 ? Math.min(1, Math.max(0, (r.spot.angle - (r.spot.inner ?? 0)) / r.spot.angle)) : 0;
       }
