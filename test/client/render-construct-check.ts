@@ -146,10 +146,11 @@ try {
   const basic = await js(`return await (await import('/lib/net.js')).sendRequest('sky', { hours: 12, rate: 0, clouds: 'clear', system: 'skymesh' });`);
   await until("The basic sky is drawn.", async () => (await rest()).impl === "skymesh", { ms: 60000 }).catch(() => null);
   const underBasic = await rest();
-  // the sky is what metal reflects under it: its zenith bluer than its horizon, neither over 1, and the ground's return below
+  // the sky is what metal reflects under it: blue overhead, bright at the horizon, neither over 1, and the ground's return below.
+  // Not which of the two is brighter: three's SkyMesh has clouds that drift, and one may stand over the point read overhead
   { const [up, level, down] = underBasic.envNow ?? [];
-    check("EN2 The basic sky is painted into the environment in the construct's place: blue overhead, brighter at the horizon, no channel over 1, dim underfoot.",
-      basic?.ok && underBasic.impl === "skymesh" && !!up && up[2] > up[0] * 1.2 && lum(level) > lum(up) && Math.max(...level) <= 1.01 && Math.max(...level) > 0.5 && lum(down) > 0.02 && lum(down) < 0.5 * lum(level), JSON.stringify({ impl: underBasic.impl, read: underBasic.envNow })); }
+    check("EN2 The basic sky is painted into the environment in the construct's place: blue overhead, bright at the horizon, no channel over 1, dim underfoot.",
+      basic?.ok && underBasic.impl === "skymesh" && !!up && up[2] > up[0] * 1.2 && Math.max(...up, ...level) <= 1.01 && Math.max(...level) > 0.5 && lum(down) > 0.02 && lum(down) < 0.5 * lum(level), JSON.stringify({ impl: underBasic.impl, read: underBasic.envNow })); }
   // ---- EN4: that image is only reflected. A mirror ball shows the sky; a rough box, on its shaded side and on top, is what it
   // is with a black environment, to a level: the hemisphere is this sky's light on it, and a world lit so keeps its look ----
   const en4 = (name: string, black: boolean) => js(`const { THREE, scene, renderer, camera } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), B = await import('/lib/sky/sky_baked.js'), g = globalThis;
