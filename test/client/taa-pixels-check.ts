@@ -136,6 +136,20 @@ try {
   check("TV4 a skinned mesh moved only by a bone: its moved half's velocity is the bone's screen motion (within 10%), its still half's zero",
     tv4.moved.n > 200 && Math.abs(tv4.moved.mean[0] - tv4.want) < 0.1 * tv4.want && Math.abs(tv4.moved.mean[1]) < 0.1 * tv4.want && tv4.still.n > 200 && tv4.still.max < 0.05 * tv4.want, JSON.stringify(tv4));
 
+  // TV9: a skinned body carried by its parent, as an avatar runs: the step once (three's own counted it twice: its vertex comes back
+  // from the bones by this frame's inverse and went out by last frame's matrix), and still when the camera keeps up with it
+  const tv9 = await js(`const p = globalThis.__tp, THREE = p.THREE; p.clear();
+    const geo = new THREE.BoxGeometry(2, 2.4, 0.2), n = geo.attributes.position.count, body = new THREE.Group(), root = new THREE.Bone();
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(n * 4).fill(0), 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => +(i % 4 === 0)), 4));
+    const m = new THREE.SkinnedMesh(geo, p.mat()); m.add(root); m.bind(new THREE.Skeleton([root])); body.add(m); p.S.add(body);
+    for (let i = 0; i < 4; i++) await p.frame();
+    const a = p.ndc(new THREE.Vector3(0, 0, 0.1)), b = p.ndc(new THREE.Vector3(0.3, 0, 0.1));
+    body.position.x = 0.3; await p.frame(); const step = p.stat(await p.vel()); await p.frame(); const rest = p.stat(await p.vel());
+    return { want: +(b.x - a.x).toFixed(5), step, rest };`);
+  console.log(`  · TV9 ${JSON.stringify(tv9)}`);
+  check("TV9 a skinned body moved by its parent (an avatar running): its velocity is the step once, not twice (within 10%), and zero once it stands",
+    tv9.step.n > 200 && Math.abs(tv9.step.mean[0] - tv9.want) < 0.1 * tv9.want && tv9.rest.n > 200 && tv9.rest.max < 1e-4, JSON.stringify(tv9));
+
   // TV5: the displaced plane, moved 0.3 m right by its transform: the transform's motion, not the displacement's 0.8 m on top
   const tv5 = await js(`const p = globalThis.__tp, T = p.TSL, THREE = p.THREE; p.clear(); const m = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5), p.mat());
     m.material.positionNode = T.positionLocal.add(T.vec3(0, 0.8, 0)); p.S.add(m);
@@ -366,8 +380,26 @@ try {
       return { mean: +(d / n).toFixed(2), n, ready, subject: p.span(b, cx, cy, 0.8 * r) };
     } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
   console.log(`  · TR3 ${JSON.stringify(tr3)}`);
-  check("TR3 a striped sprite held still on screen by a follow camera over a moving background is not doubled (the camera gate): its core within 12 grey of the same pose at rest (green 12-10: 10.1, the gate on the sprite's own motion only: 14.6)",
-    tr3.ready === true && p_shown(tr3.subject) && tr3.n > 50 && tr3.mean < 12, JSON.stringify(tr3));
+  check("TR3 a striped sprite held still on screen by a follow camera over a moving background is not doubled (the camera gate): its core within 18 grey of the same pose at rest (green 12-23, sharpened: 12.9, the gate on the sprite's own motion only: 25.6)",
+    tr3.ready === true && p_shown(tr3.subject) && tr3.n > 50 && tr3.mean < 18, JSON.stringify(tr3));
+
+  // TR5: a body's glassy part (a wing: a transparent skinned mesh) writes no velocity either, so it takes the mask too: striped,
+  // carried 4 px a frame by its parent, its core against the same pose at rest
+  const tr5 = await rowWithWaits("TR5", `const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
+    const geo = new THREE.PlaneGeometry(1.2, 1.2), n = geo.attributes.position.count, body = new THREE.Group(), root = new THREE.Bone();
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(n * 4).fill(0), 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => +(i % 4 === 0)), 4));
+    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true }); mat.colorNode = T.mix(T.color(0x080808), T.color(0xffffff), T.step(0.5, T.fract(T.uv().x.mul(5))));
+    const m = new THREE.SkinnedMesh(geo, mat); m.add(root); m.bind(new THREE.Skeleton([root])); body.add(m); p.S.add(body);
+    const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], at = () => { const c = p.ndc(body.position); return [(c.x + 1) / 2 * p.W, (1 - c.y) / 2 * p.H, 0.4 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H]; };
+    const ready = await p.gate((px) => p.span(px, ...at()).hi > 150); p.post.settleExposure();
+    for (let i = 0; i < 16; i++) await p.frame();
+    const dx = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6) / p.H; let a = null; body.position.x = -12 * dx;
+    for (let i = 0; i < 24; i++) { body.position.x += dx; await p.frame(); if (i === 23) a = p.grab().slice(); }
+    for (let i = 0; i < 40; i++) await p.frame(); const b = p.grab().slice(), [cx, cy, r] = at();
+    let d = 0, k = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { const q = (y * p.W + x) * 4; d += Math.abs(L(a, q) - L(b, q)); k++; }
+    return { mean: +(d / k).toFixed(2), n: k, ready, subject: p.span(b, cx, cy, r) };`);
+  console.log(`  · TR5 ${JSON.stringify(tr5)}`);
+  check("TR5 a body's moving transparent part is not smeared: its stripes within 45 grey of the same pose at rest (green 12-23: 31.2, the mask on sprites only: 71.7)", tr5.ready === true && p_shown(tr5.subject) && tr5.n > 50 && tr5.mean < 45, JSON.stringify(tr5));
 
   // TR4: the follow camera eases to a stop (controller.js: exp(−14·dt), sub-pixel motion for about two seconds after): the plate
   // it holds on screen converges as the camera's motion fades below a quarter pixel (the camera gate is analog, the sprite's
