@@ -110,7 +110,8 @@ black.
 
 - Anyone can turn glow, corner shading, bounced light and auto exposure down or off for themselves, never up, and set
   their own brightness.
-- Lower quality settings skip some of these, and a headset draws none of them yet.
+- Lower quality settings skip some of these. A headset plugged into a PC draws the glow and none of the others: it comes in
+  after a few smooth seconds, and goes for that visit if the headset starts dropping frames. A standalone headset draws none.
 - **So make the world look right without them**, and let them add to it.
 
 ## Metal and mirrors

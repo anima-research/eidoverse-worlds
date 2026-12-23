@@ -12,12 +12,17 @@ const dither = Fn(() => fract(vec3(dot(vec2(171, 231), screenCoordinate.xy)).div
 /** An encoded (display-space) colour with the dither added; alpha untouched. */
 export const deband = (color) => vec4(color.rgb.add(dither().mul(uDeband)), color.a);
 
+let eyeOutput = null;
+/** Something that may stand in for one output pass (eyeglow.js): (renderer, target) => true when it drew it. */
+export function setEyeOutput(fn) { eyeOutput = fn; }
+
 /** The plain path: three's output quad leaves the in-world panels' colours alone (panelmark.js) and gets the dither after its
  *  encode (patched lazily: three builds its NodeManager in init()). */
 export function installOutput(renderer) {
   const out = renderer._renderOutput;
   if (typeof out !== 'function') return false;
   renderer._renderOutput = function (rt) {
+    if (eyeOutput?.(this, rt)) return;
     const n = this._nodes;
     if (n && !n.__debanded && typeof n.getOutputNode === 'function') {
       const get = n.getOutputNode.bind(n);

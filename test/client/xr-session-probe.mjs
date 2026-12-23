@@ -20,6 +20,7 @@
 // P  press (was xr-panel-drag-probe): a trigger on EMPTY panel space is a press: drag it and the panel scrolls with the
 //    laser, release without dragging and it clicks; a checkbox clicks on release, and a drag started on it scrolls
 //    instead. Through domQuadsPress/Drag/Release, the path xr.js drives from the trigger.
+// E  glow (render/eyeglow.js): a PC headset's eyes get it, no blur tap leaves its own eye, and a panel stays as authored.
 // X  resolution (was xr-res-probe): Settings › VR › resolution, stored as 70 before boot, is the factor three asks for and
 //    the session layer is created with; the row offers the four choices in order. One factor, one session (it is read
 //    once at entry); XR_RES_SCALES itself is xrpixelratio-test's row.
@@ -66,7 +67,7 @@ pg.on('console', (m) => { if (m.type() === 'error' && /^frame \S+ /.test(m.text(
 pg.on('dialog', (d) => d.dismiss().catch(() => {}));
 
 try {
-  await pg.goto(`${world.origin}/?world=staging&name=xrsession&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await pg.goto(`${world.origin}/?world=staging&name=xrsession&key=${world.key}&xr=1&xrglow=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await visorShown(pg, { timeout: 120000 });
   // ── R, before entry: the backend, the fix armed and not installed; the eye output's drawBuffers counted ──
   const boot = await ev(async () => {
@@ -294,6 +295,39 @@ try {
   check('R5 errors: zero `frame …` render reports during the session', frameErrs.length - deskErrs === 0, frameErrs.slice(deskErrs, deskErrs + 2).join(' | '));
   check('R6 state: the renderer is still presenting with XR on and autoClear restored', st.presenting && st.xrEnabled && st.autoClear, JSON.stringify({ presenting: st.presenting, xrEnabled: st.xrEnabled, autoClear: st.autoClear }));
   check('R7 eyes: at least as many XR-target draws as app frames in the session', st.appFrames > 0 && st.xrDraws >= st.appFrames, `${st.xrDraws} XR-target draws over ${st.appFrames} app frames (${st.frames} session callbacks)`);
+
+  // ── E: a world's glow in the eyes (render/eyeglow.js; ?xrglow=1 stands in for a PC's card and a held frame rate). Two
+  // white-hot balls: one the left eye alone sees (three's layer 1) hard against the seam between the eyes, one the right
+  // eye alone sees (layer 2) far from it. The world is held and each frame read back in the task that drew it
+  const e = await ev(async () => {
+    window.__iwerDevice.stereoEnabled = true;
+    const { THREE, renderer, camera } = await import('./lib/core.js'), post = await import('./lib/render/post.js'), R = await import('./lib/render/render.js'), pm = await import('./lib/render/panelmark.js'), TSL = await import('three/tsl');
+    R.setXRCurtain(false);
+    await globalThis.__byFrame(() => (renderer.xr.getCamera().cameras[1]?.viewport?.z ?? 0) > 0, 30000);
+    R.setWorldHold(true);
+    const xc = renderer.xr.getCamera(), S = new THREE.Scene(); S.background = new THREE.Color().setRGB(0.02, 0.02, 0.02, THREE.LinearSRGBColorSpace);
+    const hot = (layer, eye, x, y) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 12), new THREE.MeshBasicNodeMaterial()); m.material.colorNode = TSL.vec3(12); m.layers.set(layer); m.frustumCulled = false;
+      m.position.set(x, y, 0.5).unproject(xc.cameras[eye]); const at = new THREE.Vector3().setFromMatrixPosition(xc.cameras[eye].matrixWorld); m.position.sub(at).normalize().multiplyScalar(2).add(at); S.add(m); return m; };
+    hot(1, 0, 0.97, 0); hot(2, 1, 0.3, 0.5);
+    // a panel, white as authored, seen by both: it must not glow, nor be glowed over
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicNodeMaterial()); pm.markPanel(panel.material, TSL.vec3(1), TSL.float(1)); panel.frustumCulled = false; panel.position.set(0, -0.4, -1.5).applyMatrix4(xc.matrixWorld); panel.quaternion.setFromRotationMatrix(xc.matrixWorld); S.add(panel);
+    const cv = renderer.domElement, W = cv.width, H = cv.height, c2 = document.createElement('canvas'); c2.width = W; c2.height = H; const g2 = c2.getContext('2d', { willReadFrequently: true });
+    const frame = (e) => { post.setGlow(e); renderer.toneMappingExposure = 1; renderer.xr.updateCamera(camera); const d = post.postPass(renderer, S, camera); if (d) d(); else renderer.render(S, camera); g2.drawImage(cv, 0, 0); return { px: g2.getImageData(0, 0, W, H).data, eyes: post.postDebug().eyes }; };
+    const ON = { glowEnabled: true, glowIntensity: 2, glowBlendMode: 'additive', glowStrength: 1.3 };
+    // drawn inside a session frame, where the eye framebuffer is bound
+    const inFrame = (f) => new Promise((ok, no) => renderer.xr.getSession().requestAnimationFrame(() => { try { ok(f()); } catch (x) { no(x); } }));
+    let glow; for (let i = 0; i < 400 && !((glow = await inFrame(() => frame(ON))).eyes.drawn > 2); i++);
+    const plain = await inFrame(() => frame(null));
+    // the most any channel moved between the two frames, over columns [x0, x1) of rows [y0, y1), as shares of the picture
+    const moved = (x0, x1, y0 = 0, y1 = 1) => { let m = 0; for (let y = Math.floor(y0 * H); y < y1 * H; y++) for (let x = Math.floor(x0 * W); x < x1 * W; x++) for (let k = 0; k < 3; k++) m = Math.max(m, Math.abs(glow.px[(y * W + x) * 4 + k] - plain.px[(y * W + x) * 4 + k])); return m; };
+    const p = panel.position.clone().project(xc.cameras[0]), px = (p.x + 1) / 4, py = (1 - p.y) / 2, near = [(px * W) | 0, (py * H) | 0], at = (a) => [0, 1, 2].map((k) => a[(near[1] * W + near[0]) * 4 + k]);
+    R.setWorldHold(false); S.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+    return { eyes: glow.eyes, W, H, leftOfSeam: moved(0.4, 0.5, 0.4, 0.6), rightOfSeam: moved(0.5, 0.56, 0.4, 0.75), rightBall: moved(0.75, 0.95, 0.1, 0.4), panel: [at(plain.px), at(glow.px)] };
+  }, undefined, 120000);
+  console.log('  · eyes', JSON.stringify(e));
+  check('E1 a PC headset draws the world\'s glow, in each eye', e.eyes.why === null && e.leftOfSeam > 20 && e.rightBall > 20, JSON.stringify(e));
+  check('E2 a glow at the edge of one eye\'s view never crosses into the other eye', e.leftOfSeam > 20 && e.rightOfSeam <= 2, JSON.stringify({ left: e.leftOfSeam, right: e.rightOfSeam }));
+  check('E3 a panel keeps its colour under glow', JSON.stringify(e.panel[0]) === JSON.stringify(e.panel[1]) && e.panel[0][0] >= 250, JSON.stringify(e.panel));
 
   // ── X: Settings › VR › resolution reaches the session layer (was xr-res-probe). Last: opening the VR tab adds dropdowns D would find ──
   const x = await ev(async () => {

@@ -36,13 +36,13 @@
 // multiplies the scene colour ahead of the output pass, so the picture is exposed at tonemapExposure × the sky's (the output
 // pass's toneMappingExposure) × scale / the adapted luminance, and glow's high pass reads the same factor: Godot's glow
 // threshold is on the exposed colour, so auto exposure moves what glows. A headset draws plain (no auto exposure: exposure is
-// tonemapExposure × the sky's, which every world must look right at); the in-world VR quads are kept out of the
-// curve by the plain path's output pass (panelmark.js keepPanels), so a headset that ever draws this pipeline needs that here too.
+// tonemapExposure × the sky's, which every world must look right at).
 //
 // The plain path stays the plain path: with no glow asked for (glowEnabled absent or false, intensity 0) or the viewer's
 // post effects off or glow at 0%, nothing is built and the frame is renderer.render(); losing the last pass disposes the
 // pipeline and its targets. Every edit moves a uniform; only a pass appearing or going builds. While an XR session presents
-// the eye pass is the plain render (no glow in a headset yet); the pipeline is kept for the desktop after exit.
+// this pipeline draws nothing and is kept for the desktop after exit: a PC headset gets the glow alone, by a way of its own
+// (render/eyeglow.js), a standalone one draws plain.
 // A pipeline that fails (a throw building or drawing it; a WebGPU validation error in its first frames) is dropped for
 // the rest of the page, the frame drawn plain, a clientlog line written; postDebug() says why. A reload tries again.
 import { THREE } from '../core.js';
@@ -50,7 +50,7 @@ import { tee } from '../base.js';
 import { settings } from '../settings.js';
 import { screenWhite } from './tonemap.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
-import { pass, mrt, output, diffuseColor, texture, Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix, float, renderOutput } from 'three/tsl';
+import { pass, mrt, output, diffuseColor, texture, vec4, float, renderOutput } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa as smaaNode } from 'three/addons/tsl/display/SMAANode.js';
 import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
@@ -59,24 +59,16 @@ import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
 import { makeSsil, SSIL_ABSENT } from './ssil.js';
 import { makeTaa, taaVelocityOutput, taaReactiveOutput, TAA_SAMPLES } from './taa.js';
 import { deband } from './deband.js';
+import { glowOf, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
+import { eyeGlowPass, dropEyeGlow, eyeGlowDebug } from './eyeglow.js';
 
-// absent = Godot latest's default for each field (the registry's absentMeans say the same)
-export const GLOW_ABSENT = Object.freeze({ enabled: false, intensity: 0.3, strength: 1, bloom: 0, blendMode: 'screen', hdrThreshold: 1, hdrScale: 2, hdrLuminanceCap: 12 });
-export const GLOW_LEVELS = Object.freeze([0, 0.8, 0.4, 0.1, 0]);   // Godot latest's glow_levels/1..5 (reserved: fixed)
-const BLOOM_FACTORS = [1, 0.8, 0.6, 0.4, 0.2];                       // BloomNode's own per-mip factors at radius 0
-const FIELD = { intensity: 'glowIntensity', strength: 'glowStrength', bloom: 'glowBloom', hdrThreshold: 'glowHdrThreshold', hdrScale: 'glowHdrScale', hdrLuminanceCap: 'glowHdrLuminanceCap' };
-const RANGES = COMPONENTS.environment.ranges, MODES = COMPONENTS.environment.enums.glowBlendMode;
+export { GLOW_ABSENT, GLOW_LEVELS } from './glow.js';
+const RANGES = COMPONENTS.environment.ranges;
 const WATCH_FRAMES = 3;   // a new pipeline's first frames run inside a WebGPU error scope
 
-const num = (e, k) => { const v = e?.[FIELD[k]], r = RANGES[FIELD[k]]; return typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : GLOW_ABSENT[k]; };
-let G = { ...GLOW_ABSENT };
-/** The world's glow, from its environment (sky.js applyWorldEnvironment, beside the exposure; null = none). Fields out of
- *  the registry's ranges are held to them; an unknown blend mode draws Screen (the door refuses both: a stale log). */
-export function setGlow(e) {
-  G = { enabled: e?.glowEnabled === true, blendMode: MODES.includes(e?.glowBlendMode) ? e.glowBlendMode : GLOW_ABSENT.blendMode,
-    ...Object.fromEntries(Object.keys(FIELD).map((k) => [k, num(e, k)])) };
-  if (built) tune(built);
-}
+let G = glowOf(null);
+/** The world's glow, from its environment (sky.js applyWorldEnvironment, beside the exposure; null = none). */
+export function setGlow(e) { G = glowOf(e); if (built) tune(built); }
 
 // auto exposure: absent = Godot 3's default for each field; out of range held to the registry's ranges
 const AE_FIELD = { scale: 'autoExposureScale', speed: 'autoExposureSpeed', minLuma: 'autoExposureMinLuma', maxLuma: 'autoExposureMaxLuma' };
@@ -178,10 +170,7 @@ function tune(b) {
   if (b.ao) b.ao.set({ ...SSAO, intensity: SSAO.intensity * viewerAo() });
   if (b.ssil) b.ssil.set({ ...SSIL, intensity: SSIL.intensity * viewerSsil() });
   if (!b.glow) return;
-  b.glow.strength.value = G.intensity * viewerGlow();
-  b.glow.threshold.value = G.hdrThreshold; b.glow.smoothWidth.value = G.hdrScale;
-  b.u.strength.value = G.strength; b.u.bloom.value = G.bloom; b.u.cap.value = G.hdrLuminanceCap; b.u.screen.value = G.blendMode === 'screen' ? 1 : 0;
-  b.glow.bloomTintColors.forEach((t, k) => t.setScalar(GLOW_LEVELS[k] * G.strength ** k / BLOOM_FACTORS[k]));
+  tuneGlow(b.glow, b.u, G, viewerGlow());
 }
 
 function teardown() {
@@ -205,7 +194,7 @@ function build(renderer, scene, camera, key) {
   const explicit = passes.includes('taa') || passes.includes('ssil');
   if (explicit) scenePass.updateBeforeType = THREE.NodeUpdateType.NONE;
   const color = scenePass.getTextureNode('output');
-  const u = { exp: uniform(1), strength: uniform(1), bloom: uniform(0), cap: uniform(12), screen: uniform(1), white: uniform(1) };
+  const u = glowUniforms();
   // ambient occlusion (render/ao.js): drawn before this pipeline each frame (draw below), read inside the scene pass's
   // lighting through the page's one AO context. Set on the renderer around the scene pass only, not as the pass's
   // contextNode: a PassNode merges its contextNode into a context of its own, a new id per pipeline, and every material
@@ -246,19 +235,8 @@ function build(renderer, scene, camera, key) {
     glow = bloomNode(seen, 1, 0, 1);
     glow.updateBeforeType = THREE.NodeUpdateType.RENDER;   // once per draw, as the scene pass
     const F = ae ? ae.factor : float(1);   // the factor alone in the high pass's own material (no second updateBefore)
-    // Godot's first pass (copy.glsl FLAG_GLOW_FIRST_PASS) in place of three's luminance high pass; read at the node's first frame
-    glow.highPassFn = Fn(({ input, threshold, smoothWidth }) => {
-      const c = input.rgb.mul(u.exp).mul(F).mul(u.strength);
-      const feedback = max(smoothstep(threshold, threshold.add(smoothWidth), max(c.r, max(c.g, c.b))), u.bloom);
-      return vec4(min(c.mul(feedback), vec3(u.cap)), 1);
-    });
-    // the composite, back in scene-linear units (÷ exposure): additive c + g/e; Screen (Godot's, exposed) c + gc/e − c·gc/white,
-    // never below c (c here already × the auto exposure factor). WE DIFFER FROM GODOT HERE: its formula assumes the colour is at
-    // most white, so a colour above it is pulled DOWN toward white (an emitter's white-hot core under a full glow went
-    // lavender-grey, 12-08); Screen should only brighten
-    const g = glow.rgb, gc = clamp(g, 0, u.white);
-    const screened = max(ac, ac.add(gc.div(u.exp)).sub(ac.mul(gc).div(u.white)));
-    out = mix(ac.add(g.div(u.exp)), screened, u.screen);
+    glow.highPassFn = glowHighPass(u, (input) => input.rgb.mul(u.exp).mul(F));
+    out = glowOver(ac, glow.rgb, u);   // ac: here already × the auto exposure factor
   }
   // the pipeline's own output transform, then the dither after its encode (render/deband.js); the curve stays the context's
   pipe.outputColorTransform = false;
@@ -353,8 +331,13 @@ function draw(renderer, scene, camera, key) {
  *  through DrawBatches.render's `draw`). Builds, keeps or disposes the pipeline as the world and viewer ask. */
 export function postPass(renderer, scene, camera) {
   const [key, whyNot] = wanted();
-  if (!key) { teardown(); active = false; why = whyNot; return null; }
-  if (renderer.xr?.isPresenting) { built?.taa?.reset(); active = false; why = 'xr: the headset\'s eye pass draws plain'; return null; }   // TAA's history is stale after a session
+  if (!key) { teardown(); active = false; why = whyNot; }
+  if (renderer.xr?.isPresenting) {   // no pipeline for the eyes: their own glow or none (eyeglow.js); TAA's history is stale after a session
+    built?.taa?.reset(); active = false; if (key) why = 'xr: the headset\'s eyes get glow alone (eyes)';
+    return eyeGlowPass(scene, camera, G);
+  }
+  dropEyeGlow();
+  if (!key) return null;
   if (built && (built.key !== key || built.scene !== scene || built.camera !== camera || (built.smaaCurve !== null && built.smaaCurve !== renderer.toneMapping))) teardown();
   return () => draw(renderer, scene, camera, key);
 }
@@ -366,6 +349,7 @@ export const postDebug = () => ({
   active, why, glow: { ...G }, viewer: viewerGlow(), ssao: { ...SSAO, viewer: viewerAo() }, ssil: { ...SSIL, viewer: viewerSsil() }, built: !!built, passes: built?.key ?? '', builds, failed,
   autoExposure: { ...AE, viewer: !!settings.effective('post.enabled') && !!settings.effective('post.autoExposure'),
     view: built?.ae ? { k: built.ae.k, frames: built.ae.frames, forced: built.ae.forced } : null },
+  eyes: eyeGlowDebug(),
   target: built ? [built.scenePass.renderTarget.width, built.scenePass.renderTarget.height] : null,
   _pipe: built,
 });

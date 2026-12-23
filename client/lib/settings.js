@@ -52,9 +52,9 @@ export const SETTINGS = {
   // world cannot turn them back on). Applied on top of the world's values (render/post.js). The standing rule: every
   // world post effect gets a viewer control here that can only reduce it, and post.enabled off covers all of them
   'post.enabled': { type: 'bool', default: true, label: 'Post effects',
-    hint: 'Screen effects a world asks for, such as glow round bright lamps and fire. Off draws every world plain: cheaper, and kinder to eyes that find them too much. A world never turns them back on for you. Not drawn in a headset yet.' },
+    hint: 'Screen effects a world asks for, such as glow round bright lamps and fire. Off draws every world plain: cheaper, and kinder to eyes that find them too much. A world never turns them back on for you. In a headset only glow is drawn, and only on a PC.' },
   'post.glow': { type: 'enum', values: [0, 25, 50, 75, 100], default: 100, label: 'Glow', showIf: 'post.enabled',
-    hint: 'How strongly you see the glow a world asks for, as a share of what it asks: 100% is the owner\'s look, 0% none (and costs nothing). A world that asks for no glow looks the same at every setting.' },
+    hint: 'How strongly you see the glow a world asks for, as a share of what it asks: 100% is the owner\'s look, 0% none (and costs nothing). A world that asks for no glow looks the same at every setting. In a PC headset it comes in after a few smooth seconds and goes for that visit if frames drop; standalone headsets draw none.' },
   // ambient occlusion: a share of the world's ssaoIntensity, like glow's; 0% builds nothing. Off on the low tier: the pre-pass
   // draws the opaque scene a second time (one override material, but every draw call again), and WebGL 2's frame tracks
   // draw calls (render lab, 11-27). Worlds must look right without it, as with every post effect
@@ -71,7 +71,7 @@ export const SETTINGS = {
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
   // without it, which is exposure fixed at tonemapExposure × the sky's (render/autoexposure.js)
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Auto exposure', showIf: 'post.enabled',
-    hint: 'Some worlds adapt their brightness to what you look at, as an eye does: darker towards a bright sky, brighter in a dark room, easing over a few seconds. Off keeps the world at its owner\'s fixed brightness, and costs less. A world that does not adapt looks the same either way. Not drawn in a headset yet.' },
+    hint: 'Some worlds adapt their brightness to what you look at, as an eye does: darker towards a bright sky, brighter in a dark room, easing over a few seconds. Off keeps the world at its owner\'s fixed brightness, and costs less. A world that does not adapt looks the same either way. Not drawn in a headset.' },
   // the viewer's own brightness, in stops, on top of whatever the world and auto exposure give; not a post effect, so
   // post.enabled off leaves it in place. A world never sees or sets it. ±2 stops (R 12-09; Firestorm's exposure runs 0.5..4)
   'view.brightness': { type: 'enum', values: [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], default: 0, label: 'Brightness',

@@ -11,6 +11,7 @@ import { setSystemEvery, getSystemEvery } from './frameloop.js';
 import { refreshEstimate } from './refresh.js';
 import { settings } from '../settings.js';
 import { why } from '../debuglog.js';
+import { eyeGlowSmooth, shedEyeGlow } from './eyeglow-standing.js';
 import { reportSimplified, clearSimplified, clearSimplifiedPrefix } from '../ui/graphics-notice.js';
 
 const residentBase = () => BASE_PIXEL_RATIO * settings.get('render.scale');
@@ -303,11 +304,17 @@ export function governPerformance(fps) {
     return;
   }
   grace = false;
+  if (presentingNow()) eyeGlowSmooth(r === 'smooth');
   if (r === 'slow') {
     goodFor = 0;
     calmFor = 0;
     midFor = 0;
     slowFor++;
+    // in a headset, glow goes before anything else does, "keep full detail" or not: a dropped frame there makes people ill
+    if (slowFor > 1 && presentingNow() && shedEyeGlow()) {
+      slowFor = 0; tee('[xr] glow: off for this session, the headset was dropping frames');
+      if (history.length < 60) history.push(`− glow (headset) @${Math.round(performance.now() / 1000)}s`);
+    }
     if (slowFor > 2 && !fullDetail()) {
       for (const lever of LEVERS) {
         if (lever.shed()) {

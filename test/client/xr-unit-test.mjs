@@ -12,6 +12,8 @@ import * as P from '../../client/lib/xr/xrpointer.js';
 import { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE, loadGrade, LUMA } from '../../client/lib/xr/quadgrade.js';
 import { headsetSeenAt, migrateHeadsetSeen, headsetSeenRecently, HEADSET_SEEN_TTL_MS } from '../../client/lib/xr/headset_seen.js';
 import { tolerateNullXRFramebuffer } from '../../client/lib/xr/xr_nullfb.js';
+import { pcHeadset } from '../../client/lib/xr/pcheadset.js';
+import { EARN_S, fresh, setEyeSession, eyeGlowSmooth, shedEyeGlow } from '../../client/lib/render/eyeglow-standing.js';
 import { suite } from '../gate/suite.ts';
 
 const S = suite('xr-unit');
@@ -307,6 +309,29 @@ console.log('\nXR NULL FRAMEBUFFER GUARD');
     check('disarmed (the probe\'s --control): never installs', r.handle.installed === false && r.state.drawBuffers === r.drawBuffers); }
 
   check('not the WebGL backend: no handle, nothing to patch', tolerateNullXRFramebuffer({ backend: { isWebGLBackend: false, state: {} }, xr: new THREE.EventDispatcher() }) === null);
+}
+
+// ---- 8. Glow in a headset: whose, and when (client/lib/xr/pcheadset.js, client/lib/render/eyeglow-standing.js) ----
+console.log('\nHEADSET GLOW');
+{
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36', X11 = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36';
+  const RTX = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 Laptop GPU Direct3D11 vs_5_0 ps_5_0, D3D11)', cases = [
+    // what the session is drawn by, and whether that is a PC
+    ['Chrome on Windows, NVIDIA', WIN, RTX, true], ['Firefox on Windows, a name shared by many cards', WIN, 'ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11), or similar', true],
+    ['Linux, AMD', X11, 'AMD Radeon RX 7900 XT (radeonsi, navi31)', true], ['Quest Browser, its desktop-mode name', X11.replace('Chrome', 'OculusBrowser/40.0 Chrome'), 'Adreno (TM) 740', false],
+    ['Quest Browser whose card name is hidden behind a PC\'s', X11.replace('Chrome', 'OculusBrowser/40.0 Chrome'), RTX, false],
+    ['Android XR, a user agent the same as a Linux PC\'s', X11, 'ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)', false], ['a phone chip of AMD design', X11, 'ANGLE (Samsung Xclipse 940, AMD RDNA)', false],
+    ['a browser that names no card', WIN, null, false], ['a masked name', WIN, 'Mozilla', false], ['software drawing', WIN, 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)', false]];
+  const wrong = cases.filter(([, ua, gpu, pc]) => pcHeadset({ ua, gpu }).pc !== pc).map(([n]) => n);
+  check('a PC\'s graphics card is a PC headset; a standalone headset, and anything that can\'t be told, is not', wrong.length === 0, wrong.join(', '));
+
+  const s = setEyeSession({ ...fresh(), warmed: true }), drawing = () => s.smooth >= EARN_S && !s.shed;
+  for (let i = 0; i < EARN_S - 1; i++) eyeGlowSmooth(true); eyeGlowSmooth(false); for (let i = 0; i < EARN_S - 1; i++) eyeGlowSmooth(true);
+  check('glow waits for full rate held without a break: a dropped second starts the wait again', !drawing(), s.smooth);
+  eyeGlowSmooth(true); check('…and comes once it has', drawing(), s.smooth);
+  s.since = 1; const took = shedEyeGlow(), again = shedEyeGlow(); for (let i = 0; i < 100; i++) eyeGlowSmooth(true);
+  check('a session that drops frames loses its glow for good, and says so once', took && !again && !drawing(), JSON.stringify(s));
+  setEyeSession(null);
 }
 
 S.done();
