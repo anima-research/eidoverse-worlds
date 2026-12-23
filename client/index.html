@@ -1289,6 +1289,7 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: vis
    line is a glyph in the top-right corner (the world panel no longer lives there by default) */
 @media (max-width: 600px) {
   #lantern-pill, #lantern-pill.fresh, #lantern-pill.glow, #lantern-pill.settled { top: 10px; bottom: auto; left: auto; right: 10px; transform: none; width: 36px; height: 36px; padding: 0; }
+  body.edit-workspace #lantern-pill, body.edit-workspace #lantern-pill.fresh, body.edit-workspace #lantern-pill.glow, body.edit-workspace #lantern-pill.settled { top: 48px; }
   #lantern-pill .lp-text, #lantern-pill kbd { display: none; }
   #lantern { top: 52px; bottom: auto; left: 50%; max-height: calc(100vh - 64px); }
   #lantern .ln-foot { display: none; }
@@ -2118,7 +2119,7 @@ body.edit-workspace [data-frame="console"] { z-index: 30 !important; }   /* over
 .edit-strip, .edit-col, .edit-split { position: fixed; z-index: 26; }
 /* leaving build mode sets [hidden] on these; their own display rules (flex) outrank the UA's [hidden],
    so without this the bar, rail and columns stayed PAINTED after the mode ended (found 09-30) */
-:is(.edit-strip, .edit-col, .edit-split, .edit-menus, .edit-btn, .edit-tool, .edit-tab, .edit-tabs, .edit-viewbtns, .build-mode-label)[hidden] { display: none !important; }
+:is(.edit-strip, .edit-col, .edit-split, .edit-menus, .edit-menu, .edit-btn, .edit-tool, .edit-tab, .edit-tabs, .edit-camsw, .edit-ro-tabs, .edit-viewbtns, .build-mode-label)[hidden] { display: none !important; }
 .edit-strip { z-index: 27; background: #1c1c1e; border: none; box-sizing: border-box; }
 .edit-top { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--e-line); }
 .edit-tools { display: flex; flex-direction: column; gap: 2px; padding: 4px; align-items: center; border-right: 1px solid var(--e-line); border-radius: 0; }
@@ -2215,9 +2216,9 @@ body.edit-workspace #dock button.edit-overflow { display: none !important; }
 .gripedit-fields { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; align-items: center; }
 .gripedit button.danger { color: var(--e-danger, #ff6b6b); }
 .edit-viewbar .edit-camsw { margin: 0 2px; }
-.edit-camsw { display: inline-flex; margin-right: 6px; border: 1px solid var(--e-line); border-radius: 4px; overflow: hidden; }
-.edit-camsw .edit-cam { border: none; border-radius: 0; padding: 0 8px; height: 22px; }
-.edit-camsw .edit-cam.on { background: var(--e-accent-bg); color: var(--e-text); box-shadow: inset 0 -2px 0 var(--e-accent); }
+.edit-camsw, .edit-ro-tabs { display: inline-flex; margin-right: 6px; border: 1px solid var(--e-line); border-radius: 4px; overflow: hidden; }
+.edit-camsw .edit-cam, .edit-ro-tabs .edit-ro-tab { border: none; border-radius: 0; padding: 0 8px; height: 22px; }
+.edit-camsw .edit-cam.on, .edit-ro-tabs .edit-ro-tab.on { background: var(--e-accent-bg); color: var(--e-text); box-shadow: inset 0 -2px 0 var(--e-accent); }
 /* a row's menu as a button: only where there is no right-click (a frame on a headset quad, domquad.js's #xr-stage) */
 .sp-ctxbtn { display: none; flex: none; margin-left: auto; width: 22px; height: 20px; padding: 0; border: 1px solid var(--edge); border-radius: 4px; background: none; color: var(--dim); cursor: pointer; line-height: 1; }
 #xr-stage .sp-ctxbtn { display: inline-flex; align-items: center; justify-content: center; }

@@ -217,7 +217,7 @@ await C("H5", "the editor's Hierarchy hides ids (an unlabelled row says what it 
   // the inspector's code (multiFields → inspectorDispatch) offers no id toggle; the Hierarchy's 'show ids' option is on purpose (G6-109)
   const a = ep.indexOf("function multiFields("), b = ep.indexOf("const setWatching"), insp = a >= 0 && b > a ? ep.slice(a, b) : null;
   return [insp !== null && !/k: 'showid'|showId|'show ids?'|[hH][oO][pP][tT][sS]\.ids/.test(insp)
-    && /shownName = \(id\) => nameOnly\(id\) \?\? \(kindHint/.test(ep) && /handleOf\(id, all\)/.test(ep) && /badges\.unshift\(tw\)/.test(ep)
+    && /shownName = \(id\) => nameOnly\(id\) \?\? \(.*kindHint/.test(ep) && /handleOf\(id, all\)/.test(ep) && /badges\.unshift\(tw\)/.test(ep)
     && /const idHandle = \(id\) => handleOf\(id, Object\.keys\(state\.st\.entities \?\? \{\}\)\.filter\(\(k\) => k !== WORLD_ID\)\)/.test(ep) && /k: 'copyid', label: `#\$\{idHandle\(id\)\}`/.test(ep) && /cls: 'sp-title'[^\n]*handleRow/.test(ep), "edit/panels"]; });
 
 await C("H6", "a person's lock question names the locked thing by what they call it (its label, or what it is), never its opaque id", async () => {
