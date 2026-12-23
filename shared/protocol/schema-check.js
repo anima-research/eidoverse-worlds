@@ -86,7 +86,8 @@ export const nearMiss = (name) => name === "physics-area" ? ["physics-volume"] :
 export function mediaValueCheck(comp, v, at, obj) {
   if ((comp === "picture" || comp === "sound") && obj && v.src !== undefined) { const t = mediaTier(v.src, comp === "picture" ? "image" : "audio");
     if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }
-  if (comp === "material" && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
+  if ((comp === "material" || comp === "decal") && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
+  if (comp === "light" && obj && v.projector !== undefined) { const t = mediaTier(v.projector, "image"); if (t.tier === "bad") refuse("shape", `${at}.projector: ${t.why}`, t.fix); }
   if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
     if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}"); }
   if ((comp === "sound" || comp === "video") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");

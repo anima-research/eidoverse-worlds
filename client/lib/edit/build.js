@@ -384,13 +384,13 @@ function lookSpawnPoint() {
 }
 
 /** Place one entity with `components` where the camera is looking via the same `create` verb agents use, then select it. */
-export async function createAtLook(components, { what = 'create', yOffset = 0 } = {}) {
+export async function createAtLook(components, { what = 'create', yOffset = 0, at = null } = {}) {
   setBuildMode(true, { quiet: true });
   cancelGhost();
-  const p = lookSpawnPoint();
-  const pos = [+p.x.toFixed(3), +(p.y + yOffset).toFixed(3), +p.z.toFixed(3)];
+  const p = at ? null : lookSpawnPoint();
+  const pos = at?.pos ?? [+p.x.toFixed(3), +(p.y + yOffset).toFixed(3), +p.z.toFixed(3)];
   const id = '$new';
-  const r = await Edits.sendOps([OP.create(id, { transform: { pos }, components })], { what, expect: false });
+  const r = await Edits.sendOps([OP.create(id, { transform: { pos, ...(at?.q ? { q: at.q } : {}) }, components })], { what, expect: false });
   if (r?.ok) {
     const pick = r.ids?.[id] ?? r.id;
     if (pick) selectWhenHere(pick);
@@ -402,6 +402,23 @@ export async function createPictureAtLook() {
   const src = await pickPicture();
   if (!src) return null;
   return createAtLook({ picture: { src, width: 1 }, label: 'picture' }, { what: 'create picture' });
+}
+/** Where the camera looks, on whatever solid thing or ground is there, and the turn that lays a decal on it: its +Y out of the
+ *  surface, the picture's top up a wall, or away from the camera on a floor. */
+function decalPose() {
+  _center ??= new THREE.Vector2(0, 0); raycaster.setFromCamera(_center, camera);
+  const hit = raycaster.intersectObjects([...entities.values()].filter(Boolean), true).find((h) => h.distance <= 20 && h.face && !h.object.userData?.emptyMarker && !h.object.userData?.isGizmo && isVisibleInScene(h.object));
+  const y = new THREE.Vector3(0, 1, 0), at = hit ? hit.point.clone() : lookSpawnPoint();
+  if (hit) { y.copy(hit.face.normal).transformDirection(hit.object.matrixWorld); if (y.dot(raycaster.ray.direction) > 0) y.negate(); }
+  const top = Math.abs(y.y) > 0.7 ? raycaster.ray.direction.clone() : new THREE.Vector3(0, 1, 0);
+  const z = top.addScaledVector(y, -top.dot(y)).negate(); if (z.lengthSq() < 1e-6) z.set(0, 0, 1).addScaledVector(y, -y.z); z.normalize();
+  return { pos: at.toArray().map((v) => +v.toFixed(3)), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(y, z), y, z)).toArray() };
+}
+export async function createDecalAtLook() {
+  const { pickPicture, pictureAspect } = await import('../realize/pictures.js');
+  const src = await pickPicture(); if (!src) return null;
+  const tall = await pictureAspect(src).catch(() => 1), w = tall > 1 ? 1 / tall : 1;
+  return createAtLook({ decal: { texture: src, size: [+w.toFixed(3), 0.4, +(w * tall).toFixed(3)] }, label: 'decal' }, { what: 'create decal', at: decalPose() });
 }
 export async function createSoundAtLook() {
   const { pickSound } = await import('../realize/sounds.js');

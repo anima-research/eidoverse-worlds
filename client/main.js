@@ -37,6 +37,7 @@ import { tickVideos } from './lib/realize/videos.js';
 import { tickMotion } from './lib/motion.js';
 import { tickLookAt } from './lib/realize/lookats.js';
 import { tickTexts } from './lib/realize/texts.js';
+import { tickDecals, decalDebug } from './lib/realize/decals.js';
 import { tickOpenables } from './lib/realize/openable.js';
 import {
   myState, updateMe, updateInput, updateSpectator, setCamYaw, setPosture, togglePhotoMode,
@@ -504,6 +505,7 @@ registerSystem('autos', (dt, t) => updateAutoSystems(t));
 registerSystem('motion', () => tickMotion());
 registerSystem('lookat', () => tickLookAt());
 registerSystem('texts', () => tickTexts());
+registerSystem('decals', (dt, t, now) => tickDecals(now));
 registerSystem('openable', () => tickOpenables());
 registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyWorldLook(); });   // a directional light's sun, over the sky's (render/worldlook.js)
 registerSystem('materials', (dt, t, now) => updateMaterials(now));

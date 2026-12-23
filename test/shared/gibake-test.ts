@@ -87,6 +87,9 @@ const judged = (st: any, bake: any, id = "room") => { const s = structuredClone(
   check("SB7 …a bake with no static lamp is the file it always was (version 1); one with a lamp says which, and may name only what it lists",
     v1[4] === 1 && v1.length === 24 + 8 * before.listed.length + 2 * sh.length && v2[4] === 2 && v2.length === v1.length + 32 + 8 && (decodeBake(v2) as any).direct?.[0] === before.listed[0] && (decodeBake(v2) as any).lightmap === null
     && /does not list/.test((decodeBake(encodeBake({ counts: [2, 2, 2], ...before, sh, direct: ["00".repeat(8)] })) as any).error ?? ""), [v1.length, v2.length]);
+  set("lamp", "light", { kind: "spot", bakeMode: "static" }); const bare = made(st()); set("lamp", "light", { projector: "store/images/leaves.png" });
+  check("SB7 …a static lamp that shines through a picture is baked as a dynamic one, since a bake cannot draw the picture; giving it one makes the bake out of date",
+    lampsToBake(things(st())).length === 0 && /^stale/.test(judged(st(), bare) ?? ""), [lampsToBake(things(st())).map((t: any) => t.id), judged(st(), bare)]);
 }
 { // the lightmap a bake names (shared/gilightmap.js): its file, its texels' numbers, and how flat faces are laid out
   const LM: any = await import("../../shared/gilightmap.js");

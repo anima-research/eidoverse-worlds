@@ -34,10 +34,10 @@ async function compileInto(into, start) {
   } finally { nodes.getForRenderAsync = later; }
 }
 /** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone
- *  (each one object or several). `live()`: still wanted? */
-export async function warmTwin({ environmentNode = scene.environmentNode, light = null, without = null }, live) {
+ *  (each one object or several), or its programs holding `features` (lightfeatures.js). `live()`: still wanted? */
+export async function warmTwin({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
-  const twin = new THREE.Scene(); twin.userData.worldTwin = true;   // lit as the world is (clusterlights.js)
+  const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (clusterlights.js)
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
   twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
   // looked over again until nothing new is there: a person or a model that finished loading meanwhile has shaders to make too

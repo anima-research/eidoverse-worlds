@@ -11,5 +11,11 @@ export function countRoom({ ao, gi, units }) { had = { ao, gi }; spare = units; 
 export const roomForAo = () => had.ao || spare >= 1;
 /** Occlusion comes first when both were switched on later and one unit is left. */
 export const roomForGi = () => had.gi || spare >= (!had.ao && aoWanted() ? 2 : 1);
+/** Take one unit for the page's life (the pictures lamps shine through, lightrig.js), if the two above leave one. */
+export function takeUnit() {
+  const late = (!had.ao && aoWanted() && roomForAo() ? 1 : 0) + (!had.gi && giWanted() && roomForGi() ? 1 : 0);
+  if (spare - late < 1) return false;
+  spare--; return true;
+}
 /** Is the effect of this setting switched on, and waiting for a reload? */
 export const awaitsReload = (id) => (id === 'gi.enabled' ? giWanted() && !roomForGi() : id === 'post.ao' ? aoWanted() && !roomForAo() : false);

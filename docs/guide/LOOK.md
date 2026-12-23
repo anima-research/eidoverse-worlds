@@ -158,6 +158,17 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
   draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
   dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
+- **A picture in the light.** `projector` on a spotlight is a picture it shines through, like leaves or a window frame (Godot's
+  `light_projector`; Unity and Resonite call it a cookie). Upload an image and give its path. White lets the light through, black
+  or transparent stops it, and a colour tints it. It is upright with the light's +Y and stretched to a square round the cone, so
+  draw it square. It works with or without shadows and on every renderer. A viewer keeps 16 different pictures, and lamps that
+  share one count once. On High quality a world with one draws one shadowed point lamp fewer, to make room.
+- **Soft shadows.** `size` on a point or spot light is the lamp's radius in metres, and `angularDistance` on a directional one
+  is how wide the sun looks (the real sun: 0.0093 radians, half a degree). Both are Godot's (`light_size`,
+  `light_angular_distance`). A light with one throws a shadow that is sharp where it touches and softer further away. A bulb is
+  about 0.05, a paper lantern 0.25. Past 0.5 thin things leave a patchy shadow. 0, the default, gives every shadow the same edge.
+  It changes shadows only, so turn `shadows` on. People see the plain edge if their Quality is Low, their Soft shadows setting is
+  off, or their renderer is WebGL 2.
 - **Lights in a bake.** `bakeMode` on a point or spot light says what baking a `gi-volume` does with it, in Godot's words.
   `dynamic` (the default): its bounce light is baked, and its direct light and shadows stay live. `disabled`: the bake leaves
   it out. Choose that for a light that flickers, changes or is switched on and off, since a bake keeps its bounce light
@@ -173,6 +184,26 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
 - **A new world's light.** A new world has no sky, and is founded with a directional light called Key light and an
   ambient colour (`environment.ambientLightColor`). Move it, recolour it or delete it like anything else. With it deleted
   and the ambient colour black, the world is dark. A world made before this stores neither and is lit as it was.
+
+## Decals
+
+A decal is a picture laid on whatever solid thing is there: a stain, a poster on a round pillar, an arrow on the ground.
+In the browser use **Create ▸ Decal…** while looking at the spot. An agent uploads an image and creates a thing with
+`decal: {texture, size, description}`. The names are Godot's.
+
+| field | what it does | absent |
+|---|---|---|
+| `texture` | the picture. Its transparent parts leave the surface as it is | needed |
+| `size` | the box it is projected in, in metres: the picture's width, how deep it reaches, and the picture's height | 2, 2, 2 |
+| `modulate`, `opacity` | a tint, and how solid it is | white, 1 |
+
+It is projected along the thing's -Y, so unturned it lies on the ground with the picture's top toward -Z. Put the thing on
+the surface, since the picture fades toward the top and bottom of the box. For a wall whose front faces +Z, turn the thing by
+`q: [0.7071, 0, 0, 0.7071]`.
+
+A decal never lands on people, water, glass or other see-through things. If it hangs under a moving thing it moves with it.
+Something with over 20,000 triangles in the box is too fine to lay a picture on, and a smaller box helps. A decal takes no
+room on the graphics card from other materials, and works on every renderer.
 
 ## What other people see
 

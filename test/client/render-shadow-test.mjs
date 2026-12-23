@@ -18,6 +18,7 @@
 //   D   every light filters with ONE fixed kernel, no per-pixel noise (R 12-09: "popping around a lot with the avatar idling …
 //       a weird hashmark/frosted checker glass"): three r186's 5 Vogel taps rotated by screen-space IGN are made for TAA to
 //       average, and there is none here. Castaño's 5×5 (The Witness; Bevy's non-TAA default): 9 bilinear compare taps
+//   Z   shadows by the size of the light (render/softshadow.js) cost a world that has none nothing
 //   A   a lit face does not shadow itself under that kernel: the bias grows with the slope (R 12-09, banded steps on a
 //       lamp-lit wall where the point lamp's cube face meets it at a glance, which the 2-texel disk of the same night began)
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -34,7 +35,7 @@ plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
 } });
 localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { tier: 'ultra' } }));   // R's tier: sun atlas 4096, 4 shadowed lamps asked
-const { camera, sun } = await import('../stubs/core-stub.mjs');
+const { camera, sun, renderer } = await import('../stubs/core-stub.mjs');
 camera.fov = 50; camera.aspect = 16 / 9; camera.near = 0.15; camera.far = 20000; camera.updateProjectionMatrix();
 camera.position.set(0, 1.6, 3); camera.updateMatrixWorld(true);
 const rig = await import('../../client/lib/render/lightrig.js');
@@ -138,6 +139,7 @@ for (let j = 0; j < 8; j++) rig.releaseLight(`lamp:wait:${j}`); for (let i = 0; 
 // D: the kernel run on the CPU (shadowfilter.js's own arithmetic, numbers for nodes) over a step edge, with the hardware's
 // bilinear compare: weights sum to one, a receiver sliding 1/16 texel at a time moves the result by small even steps (no pop),
 // the same place always gives the same value (no noise), and the atlas border holds every texel it reads
+const { sharpOf } = await import('../../client/lib/render/softshadow.js');
 const SF = await import('../../client/lib/render/shadowfilter.js').catch((e) => ({ err: String(e) }));
 const num = (v) => ({ v, add: (b) => num(v + (b.v ?? b)), sub: (b) => num(v - (b.v ?? b)), mul: (b) => num(v * (b.v ?? b)), div: (b) => num(v / (b.v ?? b)), floor: () => num(Math.floor(v)), x: undefined });
 const vec = (x, y) => ({ x: num(x), y: num(y) });
@@ -157,12 +159,22 @@ else {
   check('D3 the kernel reads no texel further than its footprint, and each cascade tile\'s border is that wide (no read across into the next cascade)',
     reach <= SF.FOOTPRINT_TEXELS && sn.viewports.every((v) => Math.abs(v.x % 1 - SF.FOOTPRINT_TEXELS / sn.tile()) < 1e-9), { reach, footprint: SF.FOOTPRINT_TEXELS, inset: sn.viewports[0].x % 1, want: SF.FOOTPRINT_TEXELS / sn.tile() });
   check('D4 the sun\'s cascades, the spots and the point lamps all filter with it (no screen-space noise for a TAA this renderer does not have)',
-    sun.shadow.filterNode === SF.pcf5 && spot.shadow.filterNode === SF.pcf5 && point.shadow.filterNode === SF.pointPcf5,
+    sun.shadow.filterNode === SF.pcf5 && sharpOf.get(spot.shadow.filterNode) === SF.pcf5 && sharpOf.get(point.shadow.filterNode) === SF.pointPcf5,
     { sun: sun.shadow.filterNode?.name ?? typeof sun.shadow.filterNode, spot: typeof spot.shadow.filterNode, point: typeof point.shadow.filterNode });
   // A
   check('A1 the lamps\' depth bias grows with the slope by the kernel\'s reach (spot: a bias node; point: the reach its filter applies)',
     typeof spot.shadow.biasNode === 'object' && spot.shadow.biasNode !== null && point.shadow.kernelReach === SF.REACH_TEXELS, { spot: typeof spot.shadow.biasNode, point: point.shadow.kernelReach });
 }
+
+// Z: a light's size (render/softshadow.js). The promise: a world without one keeps the programs and the look it had
+const LF = await import('../../client/lib/render/lightfeatures.js');
+const held = () => [...LF.lightFeatures].sort().join(), lampAt = (size, shadows) => { rig.requestLight('lamp:big', { keep: true, intensity: 8, range: 10, pos: [0.5, 1.2, 1], size, shadows }); for (let i = 0; i < 3; i++) tick(); return { held: held(), sizes: rig.rigDebug()._slots.map((l) => l.shadow?.softSize ?? 0).filter(Boolean) }; };
+renderer.backend.isWebGLBackend = false;
+const none = held(), dark = lampAt(0.3, false), plain = lampAt(0, true), big = lampAt(0.3, true);
+settings.set('shadows.soft', false); const off = held(); renderer.backend.isWebGLBackend = true; settings.set('shadows.soft', null); const gl = held();
+rig.releaseLight('lamp:big'); for (let i = 0; i < 3; i++) tick();
+check('Z1 only a lamp that has a size and casts puts the soft filter in the lit programs; its slot draws that size; the viewer\'s setting takes it out again; on WebGL 2 never',
+  gl === '' && none === '' && dark.held === '' && plain.held === '' && big.held === 'soft-point' && big.sizes.join() === '0.3' && !dark.sizes.length && off === '', { gl, none, dark, plain, big, off });
 
 // B
 check('B1 at 16 sampler units the cascades leave room for 2 shadowed lamps beside 2 spots', rig.lampShadowFit() === 2 && rig.rigDebug().shadows.castingSlots === 2,

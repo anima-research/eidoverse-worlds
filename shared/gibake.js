@@ -96,7 +96,7 @@ const boxHash = ({ size }) => hash8(JSON.stringify(["box", size.map(r3)]));
  *  `vol`: one of giVolumesOf's. `hash`: where the thing stands in the volume's frame and what it is, never
  *  its id (a copy of a room is the same room). `sure`: from the data alone it is in the bake: it stands in the box or near it,
  *  or its light reaches it. A lamp whose bakeMode is disabled is no lamp here. `lamp`: null, or its bakeMode ("dynamic" | "static"), `inside`:
- *  its origin is in the box; a static one hashes apart from a dynamic one (a bake made while it was dynamic holds none of its direct light). */
+ *  its origin is in the box; a static lamp that shines through a picture counts as dynamic, since a bake cannot draw the picture; a static one hashes apart from a dynamic one (a bake made while it was dynamic holds none of its direct light). */
 export function roomThings(st, { center, q: turn, size }) {
   const out = [], es = st?.entities ?? {}, back = qConj(turn), still = new Map();
   const stands = (id) => { if (!still.has(id)) { still.set(id, true); const c = es[id]?.c, up = c?.parent?.to; still.set(id, !movesWhole(c) && c?.hidden !== true && (!up || !es[up] || stands(up))); } return still.get(id); };
@@ -108,8 +108,8 @@ export function roomThings(st, { center, q: turn, size }) {
     const p = worldPose(st, id); if (!p) continue;
     const d = qRotate(back, p.pos.map((x, i) => x - center[i])), away = Math.hypot(...d.map((x, i) => Math.max(0, Math.abs(x) - size[i] / 2)));
     let q = qMul(back, p.q ?? [0, 0, 0, 1]).map(r3); const lead = q.find((x) => x !== 0); if (lead < 0) q = q.map((x) => (x === 0 ? 0 : -x));   // a turn has two spellings
-    const what = [d.map(r3), q, (p.scale ?? [1, 1, 1]).map(r3), looks.map((k) => [k, sorted(c[k])]), lamp && LIGHT.map((k) => lamp[k] ?? null), movingParts(c), ...(lamp?.bakeMode === "static" ? ["static"] : [])];
-    out.push({ id, hash: hash8(JSON.stringify(what)), lamp: lamp ? (lamp.bakeMode === "static" ? "static" : "dynamic") : null, inside: away === 0, sure: (looks.length > 0 && away <= MARGIN) || (!!lamp && away <= (lamp.range ?? 10) + MARGIN) });
+    const what = [d.map(r3), q, (p.scale ?? [1, 1, 1]).map(r3), looks.map((k) => [k, sorted(c[k])]), lamp && LIGHT.map((k) => lamp[k] ?? null), movingParts(c), ...(lamp?.bakeMode === "static" ? ["static"] : []), ...(lamp?.projector ? [["projector", lamp.projector]] : [])];
+    out.push({ id, hash: hash8(JSON.stringify(what)), lamp: lamp ? (lamp.bakeMode === "static" && !lamp.projector ? "static" : "dynamic") : null, inside: away === 0, sure: (looks.length > 0 && away <= MARGIN) || (!!lamp && away <= (lamp.range ?? 10) + MARGIN) });
   }
   return out;
 }

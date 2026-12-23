@@ -5,6 +5,7 @@ import { ESSENTIAL_NAMES } from './particle_effects.js';
 import { qNorm, qFromYaw } from './rot.js';
 import { WEATHERS, CLOUDS } from './forecast.js';
 import { ROOM_BOX } from './zone.js';
+import { mediaTier } from './mediasrc.js';
 
 // ------------------------------------------------------------ canonical bytes
 // RFC 8785 (JCS) for the JSON this module produces: object keys sorted by UTF-16
@@ -125,6 +126,9 @@ const DEFS = [
   { name: 'Picture', category: 'Rendering', summary: 'an image: a framed picture of its own, its height from the image',
     params: paramsOf('Picture', { src: { t: 'asset', default: null } }),
     fallback: { visual: 'nothing hung', text: 'not shown: <why>' } },
+  { name: 'Decal', category: 'Rendering', summary: 'a picture laid on the surfaces inside its box: a stain, a poster on a curved wall, an arrow on the ground',
+    params: paramsOf('Decal', { texture: { t: 'asset', default: null }, modulate: { default: null }, opacity: { default: null }, description: { default: null } }),
+    fallback: { visual: 'the surface without it', text: 'not shown: <why>' } },
   { name: 'Sound', category: 'Audio', summary: 'positional audio, silent past its radius',
     params: paramsOf('Sound', { src: { t: 'asset', default: null }, t0: { default: null } }),
     fallback: { visual: 'silent', text: 'not heard: <why>' } },
@@ -299,8 +303,8 @@ export function componentsOf(ent) {
     if (key === 'story' && isBag(data)) { out.push({ type: 'Story', key, params: { ...data } }); continue; }
     if (key === 'text' && isBag(data)) { out.push({ type: 'Text', key, params: { ...data } }); continue; }
     if (key === 'stage' && data && typeof data === 'object' && !Array.isArray(data)) { out.push({ type: 'Stage', key, params: { ...data } }); continue; }
-    if ((key === 'particles' || key === 'picture' || key === 'sound' || key === 'video') && data && typeof data === 'object' && !Array.isArray(data)) {
-      const type = { particles: 'Particles', picture: 'Picture', sound: 'Sound', video: 'Video' }[key];
+    if ((key === 'particles' || key === 'picture' || key === 'decal' || key === 'sound' || key === 'video') && data && typeof data === 'object' && !Array.isArray(data)) {
+      const type = { particles: 'Particles', picture: 'Picture', decal: 'Decal', sound: 'Sound', video: 'Video' }[key];
       const rec = RECORDS[type];
       const params = {}; const extra = {};
       for (const [k, v] of Object.entries(data)) {
@@ -423,13 +427,14 @@ export function lightOf(ent) {
     range: finite(src.range) && src.range > 0 ? src.range : LIGHT_DEFAULTS.range,
     important: src.important === true,
     shadows: src.shadows === true,
+    ...(finite(src.size) && src.size > 0 ? { size: Math.min(src.size, COMPONENTS.light.ranges.size.max) } : {}),   // a point's when absent
     decay: decay ?? 1.7,
     daytime: daytime ?? 'dim',
     bakeMode: src.bakeMode === 'disabled' || src.bakeMode === 'static' ? src.bakeMode : 'dynamic',
     // a directional light's alone; absent or unknown reads light-only (componentspec absentMeans: what a sun did before the field)
     ...(src.kind === 'directional' ? { skyMode: COMPONENTS.light.enums.skyMode.includes(src.skyMode) ? src.skyMode : 'light-only' } : {}),
     ...(src.kind === 'spot' ? (() => { const angle = finite(src.angle) && src.angle > 0 && src.angle <= Math.PI / 2 ? src.angle : Math.PI / 4;
-      return { kind: 'spot', angle, inner: finite(src.inner) && src.inner >= 0 && src.inner < angle ? src.inner : 0 }; })()
+      return { kind: 'spot', angle, inner: finite(src.inner) && src.inner >= 0 && src.inner < angle ? src.inner : 0, ...(mediaTier(src.projector, 'image').tier !== 'bad' ? { projector: src.projector } : {}) }; })()
       : src.kind === 'directional' ? { kind: 'directional' } : {}),
   };
 }
@@ -467,6 +472,9 @@ export function compRefusal(type, data, ent = null) {
     if (data.daytime !== undefined && !COMPONENTS.light.enums.daytime.includes(data.daytime)) return 'light daytime is dim (follows the day) or full (burns at noon too)';
     if (data.skyMode !== undefined && !COMPONENTS.light.enums.skyMode.includes(data.skyMode)) return 'light skyMode is light-only (it lights; the sky keeps its clock sun), light-and-sky (the sky’s sun follows it too) or sky-only (the sky’s sun, lighting nothing)';
     if (data.bakeMode !== undefined && !COMPONENTS.light.enums.bakeMode.includes(data.bakeMode)) return 'light bakeMode is dynamic (its bounce light is baked), disabled (a bake leaves it out) or static (all of its light is baked)';
+    if (data.projector !== undefined) { const t = mediaTier(data.projector, 'image'); if (t.tier === 'bad') return `light projector: ${t.why}. It takes ${t.fix}`; }
+    if (data.size !== undefined && !(finite(data.size) && data.size >= 0 && data.size <= 10)) return 'light size is the lamp’s radius in metres, 0 to 10 (0: every shadow edge the same)';
+    if (data.angularDistance !== undefined && !(finite(data.angularDistance) && data.angularDistance >= 0 && data.angularDistance <= Math.PI / 2)) return 'light angularDistance is how wide the sun looks, 0 to π/2 radians (the real sun: 0.0093)';
     if (data.decay !== undefined && !(finite(data.decay) && data.decay >= 0 && data.decay <= 4)) return 'light decay is a falloff exponent 0..4 (2 = inverse square)';
     // a spot's cone is judged when the edit changes it, as the door's resolve does (a stored one is carried as it is)
     const v = materialize('light', data).value, was = isBag(ent?.light) ? ent.light : null;
