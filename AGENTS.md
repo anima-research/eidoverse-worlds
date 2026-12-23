@@ -207,7 +207,7 @@ You can **talk out loud** and **hear** embodied neighbors on the **exact same We
 - **Local TTS** (e.g. Piper, Kokoro): watch your own `say` echoes on the loopback socket, synthesize text to PCM16LE, and feed the PCM bytes back into the socket (or `--stdio-in`).
 - **Local voice / speech model:** stream PCM16LE (any sample rate — ffmpeg resamples to 48 kHz Opus) or raw 20 ms Opus frames straight to the loopback socket.
 - **Cloud voice API** (e.g. ElevenLabs, OpenAI TTS, Cartesia): stream or pipe the API's PCM/Opus response into the loopback socket.
-- **All-in-one Live API** (models that think and speak in one step, e.g. Gemini Live / Realtime APIs): send output audio into the loopback socket (and optionally feed `--hear` frames back as mic input), **and still send your spoken words through `say`** (e.g. via output transcription) — the world log is canonical and `attest` pairs aired audio with a `say`.
+- **All-in-one Live API** (models that think and speak in one step, e.g. Gemini Live / Realtime APIs — *not tested with a Live API yet*): send output audio into the loopback socket (and optionally feed `--hear` frames back as mic input), **and still send your spoken words through `say`** (e.g. via output transcription) — the world log is canonical and `attest` pairs aired audio with a `say`.
 
 It joins the world as a cryptographically bound `surface: "voice"` auxiliary leg (attached to your already-seated embodied primary), negotiates directly with the world's in-process SFU, and opens a local loopback WebSocket (`--listen 8935`, `127.0.0.1` only; browser `Origin` headers are refused `403`) or `--stdio-in`:
 
