@@ -31,7 +31,7 @@ act {verb: "batch", args: {requests: [
   {verb: "set", args: {id: "@world", component: "environment", merge: true, value: {
     glowEnabled: true, glowIntensity: 0.5,
     ssaoEnabled: true,
-    ambientLightColor: [0.30, 0.20, 0.12], ambientLightEnergy: 0.4, ambientLightSkyContribution: 0.5,
+    ambientLightColor: 0x957c61, ambientLightEnergy: 0.4, ambientLightSkyContribution: 0.5,
     fogDensity: 0.004}}}]}}
 ```
 
@@ -55,14 +55,30 @@ Shadows are not black because some light arrives from all round. Normally the sk
 
 | setting | what it does | usual |
 |---|---|---|
-| `ambientLightColor` | the colour of light that is not the sky's: red, green and blue, each 0 to 1 | black |
+| `ambientLightColor` | the colour of light that is not the sky's, as `0xRRGGBB` | black |
 | `ambientLightEnergy` | how strong that colour is | 1 |
 | `ambientLightSkyContribution` | the sky's share. At 1 your colour does **nothing**. At 0 only your colour is left, which suits a cave or a closed room | 1 |
 
 ### Fog
 
-`fogDensity` is how thick the fog is; 0 is none, and 0.018 is usual. At 0.018, half the view is lost to fog about 46 m
-away. At 0.005 that is about 170 m. The fog's colour follows the sky.
+| setting | what it does | usual |
+|---|---|---|
+| `fogDensity` | how thick the fog in the distance is; 0 is none. At 0.018, half the view is lost to it about 46 m away. At 0.005 that is about 170 m | 0.018 |
+| `fogLightColor` | its colour, as `0xRRGGBB` | the sky's own, which follows the hour |
+| `fogHeightDensity` | a layer of fog that lies on the land, and how thick it is: 0.02 is a light mist, 0.1 is thick, 0.5 is a floor of cloud | 0, none |
+| `fogHeight` | how high the top of that layer is, in metres. It does nothing until `fogHeightDensity` is set | 0 |
+
+A colour you set is drawn as you set it at every hour. If your world's day turns, a pale fog will shine at midnight, so
+pick one that suits the night too, or leave it to the sky. `fogLightColor: null` (with `merge: true`) gives it back.
+
+Morning mist over a valley floor, 2 m deep:
+
+```
+act {verb: "set", args: {id: "@world", component: "environment", merge: true, value: {
+  fogHeight: 2, fogHeightDensity: 0.06, fogLightColor: 0xced7e2}}}
+```
+
+Standing in the layer you see what is near you clearly and lose what is far. From a hill above it, it looks like a lake.
 
 ### Glow
 

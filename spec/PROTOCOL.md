@@ -320,8 +320,8 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   level. A write of `terrain.water` is refused with where it went (the v1
   translator moves a v1 one).
 - **The world's look is its own component.** `@world`'s `environment
-  {tonemapMode?, tonemapExposure?, fogDensity?, ambientLightColor?, ambientLightEnergy?,
-  ambientLightSkyContribution?}` (trial; Godot's `Environment` property names,
+  {tonemapMode?, tonemapExposure?, fogDensity?, fogLightColor?, fogHeight?, fogHeightDensity?,
+  ambientLightColor?, ambientLightEnergy?, ambientLightSkyContribution?}` (trial; Godot's `Environment` property names,
   camelCased) is what is done to light whatever lit it: the tone curve
   (`linear | reinhard | aces | agx | neutral`, three's curves, absent `aces`;
   a new world starts with `neutral`, written at founding as starter config, so no
@@ -338,12 +338,14 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   inferred from Godot's ASSAO, unchecked against a Godot render; a viewer may turn it down or off and a client may skip it),
   screen-space bounce light (Godot's `ssil*` fields, off unless `ssilEnabled`:
   one bounce of what is on screen; a viewer may turn it down or off and a
-  client may skip it), the fog's density (per metre, three's squared-exponential curve),
+  client may skip it), the fog's density (per metre, three's squared-exponential curve), its colour (absent, the
+  sky's own) and a layer of it below a height (Godot's `fog_height*`, measured along the view:
+  1 − exp(−density × the metres of the view inside the layer)),
   and the ambient, `mix(colour × energy, the sky's, ambientLightSkyContribution)`
   as Godot mixes it. `sky` keeps the clock, the weather, the dome and the
   strengths of its own lights. Every field absent is the look every world had
-  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, fog 0.018, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
-  Godot's other SSAO and SSIL dials, height fog and adjustments are reserved names in it. A write of
+  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, fog 0.018 in the sky's colour and no layer, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
+  Godot's other SSAO and SSIL dials, `fogMode` and adjustments are reserved names in it. A write of
   `sky.exposure` or `sky.fog` is refused with where it went; a stored one is
   read where `environment` sets no field for it (exposure as it is, fog × 0.018
   per metre), and the next write or undo over that sky moves it there in the same

@@ -337,22 +337,22 @@ await tryRow('SK', async () => {
 // ===================================================================== environment: the world's look (Godot's Environment), split from sky (12-07)
 await tryRow('EN', async () => {
   const K = COMPONENTS.environment;
-  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
+  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'fogLightColor', 'fogHeight', 'fogHeightDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
     'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap',
     'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma',
     'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower', 'ssilEnabled', 'ssilRadius', 'ssilIntensity', 'ssilNormalRejection'];
-  check('EN1 environment is on @world, its twenty-seven live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+  check('EN1 environment is on @world, its thirty live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
   check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands); tonemapMode and ssaoIntensity are no longer reserved',
     ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode') && !K.reservedFields?.includes('ssaoIntensity'), K.reservedFields);
   const W = scratchWorld('w2r-environment'); const e = () => W.state().entities['@world'].c.environment;
   const r1 = W.call('set', { id: '@world', component: 'environment', value: { tonemapExposure: 1.4, fogDensity: 0.03 } });
   check('EN2 a world with no sky takes an environment, stored exactly as sent (no defaults written in)', r1.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03 }) && W.state().entities['@world'].c.sky === undefined, [r1.refused, e()]);
-  const r2 = W.call('set', { id: '@world', component: 'environment', value: { ambientLightColor: [0.2, 0.3, 0.5], ambientLightSkyContribution: 0.25 }, merge: true });
-  check('EN2 …a merge changes only the fields it sends', r2.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03, ambientLightColor: [0.2, 0.3, 0.5], ambientLightSkyContribution: 0.25 }), [r2.refused, e()]);
+  const r2 = W.call('set', { id: '@world', component: 'environment', value: { ambientLightColor: 0x7c95bc, ambientLightSkyContribution: 0.25 }, merge: true });
+  check('EN2 …a merge changes only the fields it sends', r2.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03, ambientLightColor: 0x7c95bc, ambientLightSkyContribution: 0.25 }), [r2.refused, e()]);
   const before = JSON.stringify(e());
-  const bad = ([['exposure above 16', { tonemapExposure: 17 }, 'bounds'], ['fog below 0', { fogDensity: -0.1 }, 'bounds'], ['fog above 1', { fogDensity: 2 }, 'bounds'],
-    ['colour above 1', { ambientLightColor: [1.2, 0, 0] }, 'bounds'], ['colour of two', { ambientLightColor: [0.1, 0.2] }, 'shape'], ['colour an int', { ambientLightColor: 0xff8800 }, 'shape'],
+  const bad = ([['exposure above 16', { tonemapExposure: 17 }, 'bounds'], ['fog below 0', { fogDensity: -0.1 }, 'bounds'], ['fog above 1', { fogDensity: 2 }, 'bounds'], ['a fog layer above 16', { fogHeightDensity: 17 }, 'bounds'], ['a fog colour as [r, g, b]', { fogLightColor: [1, 0, 0] }, 'shape'],
+    ['a colour above 0xffffff', { ambientLightColor: 0x1000000 }, 'bounds'], ['a colour as [r, g, b]', { ambientLightColor: [0.1, 0.2, 0.3] }, 'shape'],
     ['energy above 16', { ambientLightEnergy: 17 }, 'bounds'], ['share above 1', { ambientLightSkyContribution: 1.5 }, 'bounds'], ['share a string', { ambientLightSkyContribution: '1' }, 'shape'],
     ['a reserved name (the tone curve\'s white)', { tonemapWhite: 6 }, 'reserved'], ['an unknown name', { exposure: 1 }, 'schema']] as const)
     .map(([what, v, want]) => { const r = W.call('set', { id: '@world', component: 'environment', value: v }); return { what, want, got: code(r) }; });

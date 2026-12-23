@@ -199,11 +199,12 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   check('environment fields are ONE set @world environment, merged (only those fields), and the door takes it', e1e.ops.length === 1 && e1e.ops[0].verb === 'set' && e1e.ops[0].args.component === 'environment' && e1e.ops[0].args.merge === true && e1e.one.ok, JSON.stringify([e1e.ops, e1e.one.refused]));
   check('…read back as typed, merged onto the founding\'s Neutral, and nothing else is written into it', readBack('environment.tonemapExposure') === 1.25 && readBack('environment.ambientLightSkyContribution') === 0.5 && canon(st().environment) === canon({ tonemapMode: 'neutral', tonemapExposure: 1.25, ambientLightSkyContribution: 0.5 }), canon(st().environment));
   // the ambient's colour is editable (without it the energy slider moves nothing: absent colour is black, Godot's default);
-  // picked as #rrggbb (sRGB, what a picker shows) and stored linear, so the picked colour is the colour lit
-  const e1c = edit({ 'environment.ambientLightColor': '#808080' });
-  const lin = st().environment?.ambientLightColor;
-  check('environment.ambientLightColor is a colour field: #808080 is stored as linear [0.216, 0.216, 0.216] and reads back as #808080', e1c.one.ok && Array.isArray(lin) && lin.every((c: number) => Math.abs(c - 0.2158605) < 1e-4) && readBack('environment.ambientLightColor') === 0x808080,
-    JSON.stringify({ errors: e1c.errors, lin, back: readBack('environment.ambientLightColor') }));
+  // stored as every colour here is, 0xRRGGBB; and the fog's own can be handed back to the sky
+  const e1c = edit({ 'environment.ambientLightColor': '#808080', 'environment.fogLightColor': '#ced7e2' }), c1 = { ...st().environment };
+  const e1f = edit({ 'environment.fogFollowsSky': true });
+  check('the environment\'s colours are colour fields: #808080 is stored as 0x808080 and reads back so; "follow the sky" takes the fog\'s colour out again and leaves the rest',
+    e1c.one.ok && c1.ambientLightColor === 0x808080 && c1.fogLightColor === 0xced7e2 && readBack('environment.ambientLightColor') === 0x808080 && e1f.one.ok && !('fogLightColor' in st().environment) && st().environment.ambientLightColor === 0x808080,
+    JSON.stringify({ errors: [e1c.errors, e1f.errors], c1, now: st().environment }));
   // the tone curve (environment.tonemapMode): an enum row of the registry's five, absent shown as aces; a pick is one merge
   const tmF = fieldAt(worldSchema(st(), { now: now() }), 'environment.tonemapMode');
   const e1t = edit({ 'environment.tonemapMode': 'agx' }), e1x = edit({ 'environment.tonemapMode': 'filmic' });

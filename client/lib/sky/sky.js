@@ -22,6 +22,8 @@ import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, int
 import { validGradient, showGradientSky, updateGradientSky, hideGradientSky, gradientSkyObject, gradientColor } from './sky-gradient.js';
 import { busy as loadingBusy } from '../render/framebudget.js';
 import { showConstructSky, hideConstructForWater } from './construct.js';
+import { setFogLayer } from '../render/airfog.js';
+import { updateSkyFog, hideSkyFogForWater } from './skyfog.js';
 import { bootDone } from '../boot.js';
 import { setDayness, releaseForeignLights } from '../render/lightrig.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
@@ -92,9 +94,16 @@ function takeEngineHemi(ambient = 1) {
   if (hemi.intensity !== skyOwn.hemiSet) skyOwn.engine = hemi.intensity;
   skyOwn.hemi = (skyOwn.engine ?? REST.hemi[2]) * ambient;   // no engine value yet and nothing new written: the rest hemisphere, never our own write
 }
+const fogOwn = new THREE.Color(REST.haze), fogSet = new THREE.Color();   // the sky's own fog colour (what a sky or the rest last wrote), and what this file last wrote over it
 function applyWorldEnvironment() {
   const e = env(), share = skyShare();
-  if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
+  if (scene.fog) {
+    scene.fog.density = e.fogDensity ?? REST.fog;
+    if (!scene.fog.color.equals(fogSet)) fogOwn.copy(scene.fog.color);   // written since by a sky: its own, kept for when the world's colour is taken away
+    if (typeof e.fogLightColor === 'number') scene.fog.color.setHex(e.fogLightColor); else scene.fog.color.copy(fogOwn);
+    fogSet.copy(scene.fog.color);
+    setFogLayer(e.fogHeight ?? 0, e.fogHeightDensity ?? 0);
+  }
   // × the viewer's brightness trim (settings view.brightness, stops: theirs, never the world's). Auto exposure, when drawn,
   // multiplies this on the GPU (render/autoexposure.js); with it off or skipped, this is the exposure
   renderer.toneMappingExposure = skyOwn.exposure * (e.tonemapExposure ?? 1) * 2 ** (settings.effective('view.brightness') ?? 0);
@@ -107,7 +116,7 @@ function applyWorldEnvironment() {
   // image light's diffuse (SKY_SHARE); the rest is this light, the same at every hour. × π: three's indirect diffuse is
   // irradiance × albedo/π, Godot's ambient × albedo
   hemi.intensity = skyOwn.hemiSet = skyOwn.hemi * share; SKY_SHARE.value = skyOwn.mirror ? 0 : share; SKY_MIRROR.value = skyOwn.mirror ? 1 : 0;
-  worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
+  worldAmbient.color.setHex(e.ambientLightColor ?? 0x000000);
   worldAmbient.intensity = Math.PI * (e.ambientLightEnergy ?? 1) * (1 - share);
 }
 /** The world's environment as folded (state.st.environment; null = none: every field absent). */
@@ -127,6 +136,7 @@ export const skyOwnedObjects = () => skyOwned ?? [];
 const hiddenForWater = new Map();
 export function hideSkyForWater(hide) {
   hideConstructForWater(hide);   // the construct's own dome keeps what it was asked; it is told apart, not saved and restored
+  hideSkyFogForWater(hide);
   if (hide) { for (const o of [skyMesh, gradientSkyObject(), ...(skyOwned ?? []), bakedDomeObject(), interimSkyObject()]) if (o && !hiddenForWater.has(o)) { hiddenForWater.set(o, o.visible); o.visible = false; } }
   else { for (const [o, v] of hiddenForWater) o.visible = v; hiddenForWater.clear(); }
 }
@@ -1276,6 +1286,7 @@ export function updateSky(nowMs, t) {
     updateBakedDome(nowMs);
     updateInterimSky();
   }
+  updateSkyFog(env().fogHeightDensity ?? 0);
   if (skyTicks(clock?.args) && nowMs - lastClockTick > 1000) {
     lastClockTick = nowMs;
     render().catch((e) => report('sky clock', e));

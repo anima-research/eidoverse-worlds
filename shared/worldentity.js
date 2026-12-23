@@ -113,6 +113,9 @@ const ENV_NUMS = [
   ['tonemapExposure', 'exposure', 0.3, 1.8, 0.05, 1, '×'], ['fogDensity', 'fog density', 0, 0.06, 0.001, 0.018, '1/m'],
   ['ambientLightEnergy', 'ambient light', 0, 4, 0.05, 1], ['ambientLightSkyContribution', 'sky\'s share of ambient', 0, 1, 0.05, 1],
 ];
+// the fog layer (Godot's fog_height*): dragged over the useful span, typed to the registry's
+const FOG_NUMS = [['fogHeight', 'fog layer top', -5, 20, 0.1, 'm'], ['fogHeightDensity', 'fog layer density', 0, 0.5, 0.005, '1/m']];
+const FOG_COLOR_SHOWN = 0x848d9b;   // Godot's fog_light_color, what a picker opens on while the fog is the sky's own colour
 // glow: Godot's numbers, absent shown at Godot latest's defaults (the registry's absentMeans); strength drags 0.8..1.25, typed 0..2 (R 12-09)
 const GLOW_NUMS = [
   ['glowIntensity', 'glow intensity', 2, 0.05, 0.3], ['glowStrength', 'glow strength', 1.25, 0.05, 1, 0.8], ['glowBloom', 'glow bloom', 1, 0.01, 0],
@@ -126,10 +129,6 @@ const AE_NUMS = [
 // ambient occlusion: Godot's ssao_* numbers, absent shown at its defaults (the registry's absentMeans)
 const SSIL_NUMS = [['ssilRadius', 'bounce radius', 8, 0.1, 5], ['ssilIntensity', 'bounce intensity', 4, 0.05, 1], ['ssilNormalRejection', 'bounce normal rejection', 1, 0.05, 1]];
 const SSAO_NUMS = [['ssaoRadius', 'AO radius', 4, 0.05, 1], ['ssaoIntensity', 'AO intensity', 8, 0.05, 2], ['ssaoPower', 'AO power', 4, 0.05, 1.5]];
-// the ambient's colour: linear [r, g, b] in the component, #rrggbb (sRGB, what a picker shows) in the editor
-const toLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), toSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
-const linOfHex = (n) => [16, 8, 0].map((sh) => round(toLin(((n >>> sh) & 255) / 255), 7));
-const hexOfLin = (a) => (Array.isArray(a) && a.length === 3 ? a.reduce((n, c) => (n << 8) | Math.round(Math.min(1, Math.max(0, toSrgb(+c || 0))) * 255), 0) : 0);
 const hex = (n) => `#${(n >>> 0 & 0xffffff).toString(16).padStart(6, '0')}`;
 const colorInt = (s) => (typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s) ? parseInt(s.slice(1), 16) : null);
 
@@ -196,7 +195,13 @@ export function worldSchema(st, live = {}) {
   const en = isBag(environment) ? environment : {};
   const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     min, max: limitsOf('environment', k).max ?? softMax, softMax, step, dp: step < 0.01 ? 3 : 2, ...(unit ? { unit } : {}), ...ro }));
-  envFields.splice(2, 0, { t: 'color', k: 'ambientLightColor', label: 'ambient colour', value: hexOfLin(en.ambientLightColor), ...ro });
+  envFields.splice(2, 0, { t: 'color', k: 'ambientLightColor', label: 'ambient colour', value: Number.isInteger(en.ambientLightColor) ? en.ambientLightColor : 0, ...ro });
+  const ownFog = Number.isInteger(en.fogLightColor);
+  envFields.splice(envFields.findIndex((x) => x.k === 'fogDensity') + 1, 0,
+    { t: 'color', k: 'fogLightColor', label: 'fog colour', value: ownFog ? en.fogLightColor : FOG_COLOR_SHOWN, ...ro,
+      hint: ro.hint ?? (ownFog ? 'drawn as set at every hour, so with a turning day pick one that suits the night too' : 'not set: the fog takes the sky\'s own colour, which follows the hour. Pick one to set it') },
+    ...(ownFog ? [{ t: 'btn', k: 'fogFollowsSky', label: 'fog colour: follow the sky', hint: 'take the set colour away: the fog follows the sky\'s hour again', ...ro }] : []),
+    ...FOG_NUMS.map(([k, label, softMin, softMax, step, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : 0, def: 0, ...limitsOf('environment', k), softMin, softMax, step, dp: step < 0.01 ? 3 : 1, unit, ...ro })));
   // the tone curve first, as Godot's inspector lists it (Tonemap: mode, exposure, white); absent shows the absent curve
   const TM = SPEC.environment.enums.tonemapMode, TM_ABSENT = 'aces';
   envFields.unshift({ t: 'enum', k: 'tonemapMode', label: 'tone curve', value: TM.includes(en.tonemapMode) ? en.tonemapMode : TM_ABSENT, def: TM_ABSENT, options: TM.map((v) => ({ v, label: v })), ...ro,
@@ -223,7 +228,7 @@ export function worldSchema(st, live = {}) {
     hint: ro.hint ?? 'one bounce of the light on screen onto what is near it. Each viewer may turn it down or off, and headsets and lower quality skip it, so the world should look right without it' },
   ...SSIL_NUMS.map(([k, label, softMax, step, def]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     ...limitsOf('environment', k), softMax, step, dp: 2, ...ro })));
-  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018, all ambient the sky\'s, no glow, no auto exposure, no ambient occlusion, no bounce light)', ...ro });
+  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018 in the sky\'s colour and no layer, all ambient the sky\'s, no glow, no auto exposure, no ambient occlusion, no bounce light)', ...ro });
   groups.push({ group: 'environment', label: 'Environment', fields: envFields });
 
   const t = isBag(terrain) ? terrain : null;
@@ -314,7 +319,8 @@ export function worldEditOps(st, edits, live = {}) {
         else skyPatch[k] = v;
         break;
       case 'weather': if (k === 'remove') noWeather = true; else weather = v; break;
-      case 'environment': if (k === 'remove') noEnv = true; else (envPatch ??= {})[k] = k === 'ambientLightColor' ? linOfHex(v) : v; break;
+      case 'environment': if (k === 'remove') noEnv = true; else if (k === 'fogFollowsSky') (envPatch ??= {}).fogLightColor = null;
+        else (envPatch ??= {})[k] = v; break;
       case 'terrain':
         if (k === 'remove') { noGround = true; break; }
         ground ??= {};

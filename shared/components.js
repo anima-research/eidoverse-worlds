@@ -171,7 +171,7 @@ const DEFS = [
       weatherK: { default: 1 }, transition: { default: null }, forecast: { default: null }, override: { default: null } }),
     fallback: { text: 'weather <state>' }, note: 'wire: the weather verb (merges onto state.sky), and the sky verb\'s forecast policy' },
   { name: 'Environment', category: 'World', world: true, summary: 'the world\'s look, whatever lights it: the tone curve and exposure, auto exposure, fog, light that is not the sky\'s, glow, ambient occlusion and bounce light',
-    params: worldParams('environment', { tonemapMode: { options: [...COMPONENTS.environment.enums.tonemapMode], default: null }, tonemapExposure: { default: null }, fogDensity: { default: null }, ambientLightColor: { default: null },
+    params: worldParams('environment', { tonemapMode: { options: [...COMPONENTS.environment.enums.tonemapMode], default: null }, tonemapExposure: { default: null }, fogDensity: { default: null }, fogLightColor: { default: null }, fogHeight: { default: null }, fogHeightDensity: { default: null }, ambientLightColor: { default: null },
       ambientLightEnergy: { default: null }, ambientLightSkyContribution: { default: null },
       glowEnabled: { default: null }, glowIntensity: { default: null }, glowStrength: { default: null }, glowBloom: { default: null },
       glowBlendMode: { options: [...COMPONENTS.environment.enums.glowBlendMode], default: null }, glowHdrThreshold: { default: null }, glowHdrScale: { default: null }, glowHdrLuminanceCap: { default: null },
