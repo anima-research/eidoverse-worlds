@@ -316,6 +316,20 @@ await C("K10", "@world.sky.gradient {top, horizon, bottom?} (linear 0..1) taken,
   return [good.ok && !bad.ok && !extra.ok && near(look.gradient?.bottom, [0.5, 0.7, 0.8]) && look.sun?.id === "a-sun" && look.sun.intensity === 3 && near(look.sun.toward, [1, 0, 0], 1e-9),
     { good: show(good), bad: show(bad), extra: show(extra), look }]; });
 
+await C("K10b", "light.skyMode on a directional light: absent lights and leaves the sky on its clock (a world saved before it); sky-only gives the sky its sun and lights nothing; the one lit sun is the first by id that lights; a followed light switched off hands the sky to the next, or back to its clock; an unknown mode is refused and a lamp keeps none", () => {
+  const s = session(), look = () => { const st = s.st(); return Z.lookOf(st, st.entities["@world"].c.sky); }, ids = (l: any) => `${l.sun?.id ?? "-"}/${l.skySun?.id ?? "-"}`;
+  s.call("create", { id: "a-sun", components: { transform: tf([0, 0, 0], yawQ(Math.PI / 2)), light: { kind: "directional", intensity: 3 } } });
+  s.call("create", { id: "z-sun", components: { transform: tf([0, 0, 0]), light: { kind: "directional", intensity: 9 } } });
+  const old = ids(look());
+  const moon = s.call("set", { id: "a-sun", component: "light", value: { kind: "directional", intensity: 3, skyMode: "sky-only" } }), skyOnly = ids(look()), toward = look().skySun?.toward;
+  const both = s.call("set", { id: "z-sun", component: "light", value: { kind: "directional", intensity: 9, skyMode: "light-and-sky" } }), two = ids(look());
+  const off = s.call("set", { id: "a-sun", component: "disabled", value: true }), offIds = ids(look());
+  const offZ = s.call("set", { id: "z-sun", component: "disabled", value: true }), none = ids(look());
+  const bad = s.call("set", { id: "z-sun", component: "light", value: { kind: "directional", skyMode: "moon" } });
+  const lamp = s.call("create", { id: "lamp", components: { transform: tf([0, 0, 0]), light: { kind: "point", skyMode: "sky-only" } } }), kept = s.st().entities.lamp?.c.light;
+  return [old === "a-sun/-" && moon.ok && skyOnly === "z-sun/a-sun" && near(toward, [1, 0, 0], 1e-9) && both.ok && two === "z-sun/a-sun" && off.ok && offIds === "z-sun/z-sun" && offZ.ok && none === "-/-" && !bad.ok && lamp.ok && kept && !("skyMode" in kept),
+    { old, skyOnly, two, offIds, none, moon: show(moon), off: show(off), bad: show(bad), lamp: show(lamp), kept }]; });
+
 await C("K11", "a pose's climb {host, progress} rides the wire as sent (rounded to mm); a malformed one costs the field, never the pose", () => {
   if (PC.__missing || CL.__missing) return [false, PC.__missing ?? CL.__missing];
   const ok = PC.sanePose({ p: [0, 1, 0], climb: { host: "ladder", progress: 1.23456 } }), bad = PC.sanePose({ p: [0, 1, 0], climb: { host: "", progress: -1 } }), nan = PC.sanePose({ p: [0, 1, 0], climb: { host: "x", progress: "far" } });

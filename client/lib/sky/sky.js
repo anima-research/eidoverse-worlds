@@ -1118,17 +1118,26 @@ function applyLive(a) {
   applyTuning(a, Math.max(0, Math.sin(((nowHours() - 6) / 12) * Math.PI)), undefined, null, true);
 }
 
+// Where the plain skies (the gradient, SkyMesh) put their sun: at the light the sky follows (light.skyMode light-and-sky or
+// sky-only: render/worldlook.js says where it points), else where the clock has it. A followed sun's height sets the
+// sky's own day as the clock's would (low is warm), by the clock curve read backwards; hours still run the weather.
+let followDir = null, followDirty = false, lastFollowTick = 0;
+bus.on?.('sky-follow', ({ toward }) => { followDir = toward ? new THREE.Vector3(toward[0], toward[1], toward[2]).normalize() : null; followDirty = true; });
+function sunPlace(hours, azimuth) {
+  if (followDir) { const elev = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, followDir.y))));
+    return { day: Math.max(0, Math.min(1, (elev + 8) / 68)), elev, theta: +Math.atan2(followDir.x, followDir.z).toFixed(3), sunPos: followDir.clone() }; }
+  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI)), elev = -8 + 68 * day, theta = azimuth ?? Math.PI;
+  return { day, elev, theta, sunPos: new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), theta) };
+}
+/** Tests: where the sky's sun is being drawn from a followed light (unit, world), or null on the clock. */
+export const skyFollowing = () => (followDir ? followDir.toArray() : null);
 function renderGradientSky(a, grad) {
   const hours = nowHours();
   const prevImpl = impl;
   showGradientSky(grad);
   impl = 'gradient';
 
-  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI));
-  const elev = -8 + 68 * day;
-  const phi = THREE.MathUtils.degToRad(90 - elev);
-  const theta = a.azimuth ?? Math.PI;
-  const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+  const { day, elev, theta, sunPos } = sunPlace(hours, a.azimuth);
   const warmth = Math.pow(1 - day, 1.5);
 
   sun.position.copy(sunPos).multiplyScalar(60);
@@ -1171,11 +1180,7 @@ async function renderSkyMesh(a) {
   }
   impl = 'skymesh';
 
-  const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI));
-  const elev = -8 + 68 * day;
-  const phi = THREE.MathUtils.degToRad(90 - elev);
-  const theta = a.azimuth ?? Math.PI;
-  const sunPos = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+  const { day, elev, theta, sunPos } = sunPlace(hours, a.azimuth);
   skyMesh.sunPosition.value.copy(sunPos);
   const warmth = Math.pow(1 - day, 1.5);
   skyMesh.turbidity.value = 6 + 7 * warmth;
@@ -1256,6 +1261,8 @@ export function updateSky(nowMs, t) {
     updateBakedDome(nowMs);
     updateInterimSky();
   }
+  // a followed light turned (or came, or went): the plain skies are drawn again, a few times a second at most
+  if (followDirty && (impl === 'gradient' || impl === 'skymesh') && nowMs - lastFollowTick > 250) { followDirty = false; lastFollowTick = nowMs; render().catch((e) => report('sky follow', e)); }
   if (skyTicks(clock?.args) && nowMs - lastClockTick > 1000) {
     lastClockTick = nowMs;
     render().catch((e) => report('sky clock', e));
