@@ -2,6 +2,7 @@
 // `drag`). Both sides show it the same way: over the log's view (state.js preview), where every reader finds it.
 import { THREE, scene } from '../core.js';
 import { bus } from '../base.js';
+import { markHelper } from '../render/layers.js';
 import { entities, drawnBagOf } from '../world.js';
 import { preview, endPreview } from '../state.js';
 import { sendDragged } from '../net.js';
@@ -55,7 +56,7 @@ const told = () => bus.emit('claims', claimsNow());
 const later = (k, fn, ms) => { clearTimeout(timers.get(k)); timers.delete(k); if (ms) timers.set(k, setTimeout(fn, ms)); else fn(); };
 /** Probe/Hierarchy surface: who is editing what right now, by id. */
 export const claimsNow = () => Object.fromEntries([...claims].map(([id, c]) => [id, c.by]));
-const makeBox = () => { const b = new THREE.Box3Helper(new THREE.Box3(), 0xe0a33a); b.userData.noCamCollide = true; scene.add(b); return b; };
+const makeBox = () => { const b = markHelper(new THREE.Box3Helper(new THREE.Box3(), 0xe0a33a)); b.userData.noCamCollide = true; scene.add(b); return b; };
 function claim(id, by) {
   const obj = entities.get(id), was = claims.get(id), c = was ?? { box: obj ? makeBox() : null };
   if (was?.by !== by) { c.by = by; claims.set(id, c); told(); }

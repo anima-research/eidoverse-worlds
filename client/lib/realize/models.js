@@ -8,6 +8,7 @@ import { chooseTier } from '../render/lod_policy.js';
 import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight, declareSpotCaster } from '../render/lightrig.js';
+import { markHelper } from '../render/layers.js';
 import { makeLightGizmo, shapeLightGizmo, dropLightGizmo } from '../render/lightgizmo.js';
 import { lightOf, colliderOf } from '../../../shared/components.js';
 import { entities, bagOf, drawnBagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
@@ -428,7 +429,7 @@ function setEmptyMarker(g, on) {
     m.userData = { emptyMarker: true, perfscopeIgnore: true, noCamCollide: true, noWet: true, noCloudShadow: true };
     m.castShadow = m.receiveShadow = false;
     m.renderOrder = 999;
-    g.add(m);
+    g.add(markHelper(m));
   } else if (!on && cur) { g.remove(cur); discardObject(cur); }
 }
 

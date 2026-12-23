@@ -9,3 +9,7 @@ export const shadowCuts = new WeakMap();
 export const shadowMaskBase = (n) => (shadowCuts.has(n) ? shadowCuts.get(n) : n);
 /** Whether `o` casts into `light`'s shadow map. */
 export const castsInto = (o, light) => ((o.userData?.renderLayers ?? RENDER_LAYER_DEFAULT) & (light?.userData?.shadowCasterMask ?? 0xFFFFFFFF)) !== 0;
+/** A builder's helper (userData.isHelper): an aid drawn for whoever is editing, not part of the world. Under TAA it is drawn after
+ *  the resolve (helpers.js); in every other way it is an ordinary object. Marks `root` and what hangs under it now. */
+export function markHelper(root) { root.traverse((o) => { o.userData.isHelper = true; }); return root; }
+export const isHelper = (o) => o?.userData?.isHelper === true;

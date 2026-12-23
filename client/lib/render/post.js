@@ -60,6 +60,7 @@ import { makePrePass } from './prepass.js';
 import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
 import { makeSsil, SSIL_ABSENT } from './ssil.js';
 import { makeTaa, taaVelocityOutput, taaReactiveOutput, TAA_SAMPLES } from './taa.js';
+import { makeHelperPass } from './helpers.js';
 import { deband } from './deband.js';
 import { glowOf, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
 import { eyeGlowPass, dropEyeGlow, eyeGlowDebug } from './eyeglow.js';
@@ -180,7 +181,7 @@ function tune(b) {
 function teardown() {
   const b = built; built = null;
   if (!b) return;
-  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.ssil?.dispose(); b.litPass?.dispose(); b.pre?.dispose(); b.aa?.dispose(); b.taa?.dispose(); b.scenePass.dispose();
+  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.ssil?.dispose(); b.litPass?.dispose(); b.pre?.dispose(); b.aa?.dispose(); b.taa?.dispose(); b.helpers?.dispose(); b.scenePass.dispose();
 }
 
 function build(renderer, scene, camera, key) {
@@ -240,6 +241,8 @@ function build(renderer, scene, camera, key) {
     glow.highPassFn = glowHighPass(u, (input) => input.rgb.mul(u.exp).mul(F));
     out = glowOver(ac, glow.rgb, u);   // ac: here already × the auto exposure factor
   }
+  const helpers = taa ? makeHelperPass(renderer, scene, camera, scenePass) : null;   // a builder's helpers, after the resolve and the glow (render/helpers.js)
+  if (helpers) out = helpers.over(out);
   // the pipeline's own output transform, then the dither after its encode (render/deband.js); the curve stays the context's
   pipe.outputColorTransform = false;
   let encode = renderOutput(vec4(out, color.a));
@@ -261,7 +264,7 @@ function build(renderer, scene, camera, key) {
     pipe.outputNode = deband(encode);   // Godot dithers in SMAA's blend, last
   }
   builds++;
-  built = { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, u, scene, camera, key, frames: 0, aaCurve, aa, encode };
+  built = { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, helpers, u, scene, camera, key, frames: 0, aaCurve, aa, encode };
   tune(built);
 }
 
@@ -318,8 +321,13 @@ function draw(renderer, scene, camera, key) {
     const watch = !!device?.pushErrorScope && b.frames++ < WATCH_FRAMES;
     if (watch) device.pushErrorScope('validation');
     try {
-      if (b.pre) { b.pre.render(renderer); b.ao?.bind(); }   // the pre-pass (and AO) before the scene pass reads them
-      b.scenePass.updateBefore({ renderer }); b.litPass?.render(renderer); b.taa?.resolve(renderer);   // scene pass, lit colour, resolve, then the rest
+      const world = () => {
+        if (b.pre) { b.pre.render(renderer); b.ao?.bind(); }   // the pre-pass (and AO) before the scene pass reads them
+        b.scenePass.updateBefore({ renderer });
+      };
+      if (b.helpers) b.helpers.without(renderer, world); else world();
+      b.litPass?.render(renderer); b.taa?.resolve(renderer);   // scene pass, lit colour, resolve, then the rest
+      if (b.helpers) { b.taa.unjitter(camera); b.helpers.render(renderer); }
       b.pipe.render();
     } finally {
       b.taa?.unjitter(camera);

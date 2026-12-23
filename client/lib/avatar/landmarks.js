@@ -1,4 +1,5 @@
 import { THREE } from '../core.js';
+import { markHelper } from '../render/layers.js';
 import { CONTACT_POINTS, contactSeed, resolveContactAnchor } from '../../../shared/contact.js';
 import { bodyFrame, fromBody } from '../../../shared/joints.js';
 
@@ -226,7 +227,7 @@ export function debugMarkers(avatar, marks, scene, on = true) {
     line.renderOrder = 999;
     group.add(line);
   }
-  scene.add(group);
+  scene.add(markHelper(group));
   return group;
 }
 

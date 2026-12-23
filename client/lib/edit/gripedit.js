@@ -8,6 +8,7 @@ import { sendRequest } from '../net.js';
 import { plain } from '../ui/plainwords.js';
 import { flashHint } from '../ui/ui.js';
 import { checkGrabbable, HANDS, ROLES, GRASPS } from '../../../shared/grab.js';
+import { markHelper } from '../render/layers.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 
 const R_PTS = {
@@ -152,7 +153,7 @@ export function openGripEditor(id) {
   if (!entities.get(id)) return;
   const proxy = new THREE.Object3D(); proxy.name = 'grip-proxy'; scene.add(proxy);
   const controls = new TransformControls(camera, canvas); controls.size = 0.6; controls.setSpace('local');
-  const helper = controls.getHelper(); helper.name = 'grip-gizmo'; scene.add(helper); controls.attach(proxy);
+  const helper = markHelper(controls.getHelper()); helper.name = 'grip-gizmo'; scene.add(helper); controls.attach(proxy);
   controls.addEventListener('dragging-changed', (e) => { if (!e.value && st) { const gs = gripsOf(st.id); if (!gs[st.name]) return; gs[st.name] = { ...gs[st.name], ...proxyToGrip() }; void writeGrips(gs, 'move a grip'); } });
   const panel = el('div', 'gripedit'); document.body.append(panel);
   const vb = document.querySelector('.edit-viewbar'); const r = vb && !vb.hidden ? vb.getBoundingClientRect() : null;

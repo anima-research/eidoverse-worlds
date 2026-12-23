@@ -1,6 +1,7 @@
 import { PERF_THRESHOLDS, TIER_NAMES, TIER_COLORS, rankOf } from '../../../shared/perfrank.js';
 import { THREE, scene, camera, renderer, canvas } from '../core.js';
 import { positionLocal, normalLocal, positionWorld, cameraPosition, modelScale } from 'three/tsl';
+import { markHelper } from '../render/layers.js';
 import { entities, metaOf } from '../world.js';
 import * as icons from '../ui/icons.js';
 import { modelWord } from '../../../shared/eido.js';
@@ -268,7 +269,7 @@ function applyTint() {
       o.userData.perfscopeIgnore = true;
       o.userData.isDebug = true;
       outlines.add(o);
-      scene.add(o);
+      scene.add(markHelper(o));
     }
   }
   for (const mesh of [...overlays.keys()]) if (!keep.has(mesh) || !mesh.parent) dropOverlay(mesh);
@@ -544,7 +545,7 @@ function flashSubject(key) {
   const box = new THREE.BoxHelper(rec.kind === 'entity' ? entities.get(key.slice(2)) ?? target : target, 0xffffff);
   box.userData.perfscopeIgnore = true;
   box.userData.isDebug = true;
-  scene.add(box);
+  scene.add(markHelper(box));
   setTimeout(() => { scene.remove(box); box.dispose?.(); }, 1800);
 }
 

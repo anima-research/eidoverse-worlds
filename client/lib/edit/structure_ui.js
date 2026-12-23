@@ -2,6 +2,7 @@ import * as OP from '../../../shared/requests.js';
 import { sendOps } from './writes.js';
 import { flashHint } from '../ui/ui.js';
 import { THREE, canvas, camera, scene } from '../core.js';
+import { markHelper } from '../render/layers.js';
 import { bus, report } from '../base.js';
 import { state } from '../state.js';
 import { planStructure, localizePoint, GRID_DEFAULTS } from '../../../shared/structure.js';
@@ -119,7 +120,7 @@ function showGhost(b, next) {
     for (const g2 of geoms) ghost.add(new THREE.Mesh(g2, mat));
     ghost.position.set(...(b.ent.pos ?? [0, 0, 0]));
     ghost.rotation.y = b.ent.yaw ?? 0;
-    scene.add(ghost);
+    scene.add(markHelper(ghost));
   } catch (e) { report('structure ghost', e); }
 }
 
@@ -227,7 +228,7 @@ function refreshGrid() {
   }));
   gridHelp.position.set(...(b.ent.pos ?? [0, 0, 0]));
   gridHelp.rotation.y = b.ent.yaw ?? 0;
-  scene.add(gridHelp);
+  scene.add(markHelper(gridHelp));
 }
 
 let active = false;

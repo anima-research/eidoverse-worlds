@@ -4,6 +4,7 @@
 import { THREE, TSL, scene, camera, renderer } from '../core.js';
 import { bus } from '../base.js';
 import { flatGroundY } from '../terrain.js';
+import { markHelper } from '../render/layers.js';
 import { gridLine, axisLine, grazeFade } from '../render/gridnode.js';
 
 export const EDIT_GRID = Object.freeze({ cellM: 1, blockM: 10, reach: 600, fade: [14, 48], line: 0xbfd1cc, lineA: 0.06, blockFrom: [25, 70], x: 0xc0625c, z: 0x5c82c0, axisA: 0.5, axisPx: 1 });
@@ -31,7 +32,7 @@ function build() {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(EDIT_GRID.reach, EDIT_GRID.reach).rotateX(-Math.PI / 2), mat);
   m.name = 'edit-grid'; m.renderOrder = 2; m.frustumCulled = false; m.raycast = () => {};
   m.userData = { noPick: true, isGizmo: true, skyExempt: true, noCamCollide: true, perfscopeIgnore: true };
-  return m;
+  return markHelper(m);
 }
 
 function refresh() {

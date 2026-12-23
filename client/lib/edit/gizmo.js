@@ -13,6 +13,7 @@ import { boxOf } from '../realize/models.js';
 import { foldRecord } from './inspect.js';
 import { editOps, poseEdits } from '../../../shared/editschema.js';
 import * as OP from '../../../shared/requests.js';
+import { markHelper } from '../render/layers.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { gripEditing } from './gripedit.js';
 import * as MM from './multi-move.js';
@@ -48,7 +49,7 @@ function ensure() {
   if (controls) return controls;
   controls = new TransformControls(camera, canvas);
   controls.size = 0.8;
-  helper = controls.getHelper();
+  helper = markHelper(controls.getHelper());
   helper.name = 'edit-gizmo';
   scene.add(helper);
   scene.add(proxy);

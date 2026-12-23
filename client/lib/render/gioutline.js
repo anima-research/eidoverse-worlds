@@ -1,6 +1,7 @@
 // gioutline — a gi-volume's box as the builder sees it, apart from the bake (render/gi.js), so the editor can draw and
 // place one without loading three's grid code or the renderer.
 import { THREE } from '../core.js';
+import { markHelper } from './layers.js';
 import { ROOM_BOX } from '../../../shared/zone.js';
 
 /** What Create ▸ GI volume places: a room-sized box standing on the click. */
@@ -20,7 +21,7 @@ export function giBoxLines(size, status) {
   m.renderOrder = 998; behind.renderOrder = 997; behind.userData = { isGizmo: true, noPick: true, noCamCollide: true, perfscopeIgnore: true, noWet: true, noCloudShadow: true, giBehind: true };
   m.add(behind);
   m.userData = { isGizmo: true, noPick: true, noCamCollide: true, perfscopeIgnore: true, noWet: true, noCloudShadow: true, giOutline: status };
-  return m;
+  return markHelper(m);
 }
 /** Frees what giBoxLines made (one geometry, two materials). */
 export function disposeGiBoxLines(m) { m.geometry.dispose(); m.material.dispose(); for (const c of m.children) c.material?.dispose(); }

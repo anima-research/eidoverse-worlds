@@ -1,5 +1,6 @@
 import { THREE, scene } from './core.js';
 import { replica } from './net.js';
+import { markHelper } from './render/layers.js';
 import { bus } from './base.js';
 import { onWorldChange } from './state.js';
 import { pushHostHook } from './render/autohooks.js';
@@ -23,7 +24,7 @@ function build(B) {
     q.setAttribute('position', new THREE.Float32BufferAttribute([a[0], y0, a[1], b[0], y0, b[1], b[0], y1, b[1], a[0], y0, a[1], b[0], y1, b[1], a[0], y1, a[1]], 3)); return new THREE.Mesh(q, w); };
   g.add(quad([x0, z0], [x1, z0]), quad([x1, z0], [x1, z1]), quad([x1, z1], [x0, z1]), quad([x0, z1], [x0, z0]));
   for (const m of g.children) { m.raycast = () => {}; m.frustumCulled = false; }
-  return g;
+  return markHelper(g);
 }
 
 function refresh() {
