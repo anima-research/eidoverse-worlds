@@ -57,6 +57,7 @@ class EyeBloom extends BloomNode {
     this._renderTargetsHorizontal[0].setSize(...size(LEVELS[0]));   // three composites into this one
   }
   draw(r) {
+    if (!_quad) { _quad = new THREE.QuadMesh(); _quad.name = 'Eye glow pass'; }
     this.setSize(r.getDrawingBufferSize(_size).width, _size.height);
     const was = THREE.RendererUtils.resetRendererState(r), pass = (material, target) => { r.setRenderTarget(target); _quad.material = material; _quad.render(r); };
     try {
@@ -73,7 +74,7 @@ class EyeBloom extends BloomNode {
   }
 }
 const LEVELS = GLOW_LEVELS.flatMap((v, k) => (v > 0 ? [k] : []));
-const _size = new THREE.Vector2(), _quad = new THREE.QuadMesh(); _quad.name = 'Eye glow pass';
+const _size = new THREE.Vector2(); let _quad = null;
 
 let built = null, armed = false, failed = null, forSession = null;
 
