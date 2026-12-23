@@ -277,4 +277,16 @@ console.log('A HANDOVER — a slot passes from one lamp to another through dark,
   rig.releaseLight('south'); FILL(4);
 }
 
+{ // a static lamp whose bake this viewer is shown (render/gi.js names them): its light is in the bake's probes already
+  for (const k of ['fill:0', 'fill:1', 'fill:2', 'fill:3']) rig.releaseLight(k);
+  place('complight:baked', [0, 2, -4], 8); place('complight:live', [1, 2, -4], 8); rig.requestLight('lamp:body:0', { pos: [0, 1, -3], intensity: 9, range: 6 }); tick();
+  const before = [slotOf('complight:baked') >= 0, rig.lampBaked('complight:baked')];
+  rig.setBakedLamps(new Set(['complight:baked', 'lamp:body:0'])); tick(16);
+  const during = [slotOf('complight:baked'), slotOf('complight:live') >= 0, slotOf('lamp:body:0') >= 0, burning().includes('complight:baked'), rig.lampBaked('complight:baked'), rig.lampBaked('lamp:body:0')];
+  rig.setBakedLamps(null); tick(16);
+  check('a lamp a shown bake holds takes no slot and burns nowhere; a lamp beside it, and a body\'s lamp whatever it is called, stay lit; the bake gone, it is live again on the next frame',
+    before[0] && !before[1] && JSON.stringify(during) === JSON.stringify([-1, true, true, false, true, false]) && slotOf('complight:baked') >= 0, JSON.stringify([before, during, slotOf('complight:baked')]));
+  for (const k of ['complight:baked', 'complight:live', 'lamp:body:0']) rig.releaseLight(k);
+}
+
 S.done();

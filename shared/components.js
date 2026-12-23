@@ -425,7 +425,7 @@ export function lightOf(ent) {
     shadows: src.shadows === true,
     decay: decay ?? 1.7,
     daytime: daytime ?? 'dim',
-    bakeMode: src.bakeMode === 'disabled' ? 'disabled' : 'dynamic',
+    bakeMode: src.bakeMode === 'disabled' || src.bakeMode === 'static' ? src.bakeMode : 'dynamic',
     // a directional light's alone; absent or unknown reads light-only (componentspec absentMeans: what a sun did before the field)
     ...(src.kind === 'directional' ? { skyMode: COMPONENTS.light.enums.skyMode.includes(src.skyMode) ? src.skyMode : 'light-only' } : {}),
     ...(src.kind === 'spot' ? (() => { const angle = finite(src.angle) && src.angle > 0 && src.angle <= Math.PI / 2 ? src.angle : Math.PI / 4;
@@ -466,7 +466,7 @@ export function compRefusal(type, data, ent = null) {
     if (data.important !== undefined && typeof data.important !== 'boolean') return 'light important is true or false';
     if (data.daytime !== undefined && !COMPONENTS.light.enums.daytime.includes(data.daytime)) return 'light daytime is dim (follows the day) or full (burns at noon too)';
     if (data.skyMode !== undefined && !COMPONENTS.light.enums.skyMode.includes(data.skyMode)) return 'light skyMode is light-only (it lights; the sky keeps its clock sun), light-and-sky (the sky’s sun follows it too) or sky-only (the sky’s sun, lighting nothing)';
-    if (data.bakeMode !== undefined && !COMPONENTS.light.enums.bakeMode.includes(data.bakeMode)) return 'light bakeMode is dynamic (its bounce light is baked) or disabled (a bake leaves it out)';
+    if (data.bakeMode !== undefined && !COMPONENTS.light.enums.bakeMode.includes(data.bakeMode)) return 'light bakeMode is dynamic (its bounce light is baked), disabled (a bake leaves it out) or static (all of its light is baked)';
     if (data.decay !== undefined && !(finite(data.decay) && data.decay >= 0 && data.decay <= 4)) return 'light decay is a falloff exponent 0..4 (2 = inverse square)';
     // a spot's cone is judged when the edit changes it, as the door's resolve does (a stored one is carried as it is)
     const v = materialize('light', data).value, was = isBag(ent?.light) ? ent.light : null;

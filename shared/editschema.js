@@ -416,8 +416,8 @@ export function inspectSchema(ent, id, live = {}) {
       important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
       daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
       bakeMode: () => (movesWhole(c) || moves(live.world, c.parent?.to) ? { t: 'info', label: 'bake mode', value: 'left out of a bake: it moves', hint: 'A bake holds still lights only' }
-        : L('bakeMode', { label: 'bake mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'dynamic', label: 'Dynamic' }, { v: 'disabled', label: 'Disabled' }],
-          hint: 'Dynamic: its bounce light is baked, its direct light and shadows stay live. Disabled: left out of a bake, for a light that flickers or changes.' })),
+        : L('bakeMode', { label: 'bake mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'dynamic', label: 'Dynamic' }, { v: 'disabled', label: 'Disabled' }, { v: 'static', label: 'Static' }],
+          hint: 'Dynamic: its bounce light is baked, its direct light and shadows stay live. Disabled: left out of a bake, for a light that flickers or changes. Static: all of its light is baked, shadows too; a visitor shown the bake does not draw this light at all, people and things take it from the bake\'s light probes (no highlights), and until it is baked, or with Global illumination off, it is drawn live.' })),
       skyMode: () => L('skyMode', { label: 'sky', value: lit?.skyMode ?? 'light-only', options: [{ v: 'light-only', label: 'lights the world' }, { v: 'light-and-sky', label: 'lights, and the sky follows it' }, { v: 'sky-only', label: 'the sky follows it, no light' }],
         hint: 'Whether the sky draws its sun where this light points. Otherwise the sky keeps its own clock sun.' }),
     };

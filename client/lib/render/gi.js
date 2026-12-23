@@ -4,23 +4,35 @@
 // stored and draws it, and never bakes. A bake sees a PROXY of the room (its opaque unskinned meshes at their world matrices and
 // the placed lights near it), never the live scene: baking the live scene hung the page (render-lab 11-09, probes/gi-grid.js).
 // No stored bake or the setting off (its default): three's grid code never loads and nothing is built.
+// A STATIC lamp (light.bakeMode) is baked whole: its bounce as any lamp's, and its own light added to the probes by rays against
+// the room's triangles (gidirect.js), since a probe's picture never holds the lamp itself. Where a viewer is shown that bake the
+// lamp leaves the light rig (lightrig.js setBakedLamps), and where they are not (the setting off, no bake, a lamp changed since)
+// it is drawn live: nobody stands in a lit room unlit. The same bake lays a LIGHTMAP over the room's still, flat-faced meshes
+// (gilightmap.js): the static lamps' light and shadows texel by texel, where probes are too coarse. It is a second file the
+// bake's own file names, fetched by whoever is shown the bake; a mesh it does not fit any more keeps the probes' light.
 import { THREE, TSL, scene, camera, renderer, backendName } from '../core.js';
 import { bus } from '../base.js';
 import { state, onWorldChange } from '../state.js';
 import { laneBusy } from './loadwork.js';
 import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
-import { glowScale } from './lightrig.js';
+import { glowScale, setBakedLamps } from './lightrig.js';
 import { roomForGi } from './textureroom.js';
+import { roomTriangles, lampsIn, addLampsToProbe, probeAt, fromHalf, toHalf } from './gidirect.js';
 import { localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
-import { warmTwin } from './twin-warm.js';
+import { warmTwin, warmMeshes } from './twin-warm.js';
+import { warmDepth } from './warmqueue.js';
 import { discardNow } from './discard.js';
 import { roomObjects, moves, staticSet } from './static-room.js';
 import { settings } from '../settings.js';
 import { giBoxLines, disposeGiBoxLines } from './gioutline.js';
 import { foldOfView } from '../../../shared/zone.js';
-import { encodeBake, readBake, giVolumesOf, settingsOf, roomThings, listFor, fitsBox, bakeStanding, MAX_LISTED, MAX_PROBES } from '../../../shared/gibake.js';
+import { encodeBake, readBake, giVolumesOf, settingsOf, roomThings, listFor, fitsBox, bakeStanding, bakedLamps, lampsToBake, MAX_LISTED, MAX_PROBES } from '../../../shared/gibake.js';
 import { entityOf } from './syncgate.js';
+import { decodeLightmap } from '../../../shared/gilightmap.js';
+import { sha256Bytes } from '../../../shared/protocol/hash.js';
+import { mappable, meshesUnder, layout, cornersOf, light as lightTexels, makeShown, DENSITY } from './gilightmap.js';
+import { encodeLightmap } from '../../../shared/gilightmap.js';
 const giOn = () => settings.effective('gi.enabled');
 
 // What one bake may hold, since a page builds and draws it: the strongest lights at the volume (each a real three light in every
@@ -98,6 +110,8 @@ onWorldChange((ev) => {
   if (ev.type === 'reset') { clear(); candidates = []; chain = new Set(); }
   if (ev.type !== 'change' || !(ev.what === 'pose' || ev.what === 'born') || !moves(ev.id)) changes++;
   if (ev.type !== 'change' || chain.has(ev.id) || state.st.entities?.[ev.id]?.['gi-volume'] !== undefined) touch();
+  if (ev.type !== 'change' || lampChain.has(ev.id) || state.st.entities?.[ev.id]?.light !== undefined) lampChanges++;   // a lamp, or what one hangs under
+  if (ev.type !== 'change' || mapChain.has(ev.id)) mapChanges++;   // a thing that wears the lightmap, or what one hangs under
 });
 settings.subscribe('gi.enabled', () => { touch(); bus.emit?.('gi-status'); });
 
@@ -106,21 +120,79 @@ function place(grid, vol, counts) {
   [grid.width, grid.height, grid.depth] = vol.size; grid.falloff = falloffOf(vol, counts);
   grid.userData.toLocal = toLocalOf(vol); grid.updateMatrixWorld(true); grid.updateBoundingBox?.();
 }
-function free(l) { if (!l) return; scene.remove(l.grid); l.grid.texture?.dispose?.(); l.grid.texture = null; l.grid.dispose(); }
-function clear() { free(lit); free(coming); lit = coming = null; }
+function free(l) { if (!l) return; l.shown?.free(); l.shown = null; scene.remove(l.grid); l.grid.texture?.dispose?.(); l.grid.texture = null; l.grid.dispose(); }
+function clear() { free(lit); free(coming); lit = coming = null; lampsNow(); }
+// ---- the lightmap of the bake in the scene ----
+const maps = new Map();   // address -> a promise of {map} | {error}
+function mapOf(address) {
+  if (!maps.has(address)) {
+    const got = (async () => { try {
+      const r = await fetch(`/eido/sha256/${address.slice(7)}`); if (!r.ok) { maps.delete(address); return { error: 'its lightmap is not on this server' }; }
+      const bytes = new Uint8Array(await r.arrayBuffer()), t0 = performance.now(), sub = globalThis.crypto?.subtle;   // megabytes: hashed off the page's thread where the browser can
+      const hex = sub ? Array.from(new Uint8Array(await sub.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('') : sha256Bytes(bytes);
+      if (`sha256:${hex}` !== address) return { error: 'its lightmap is not the file it names' };
+      mapMs = performance.now() - t0;
+      const map = decodeLightmap(bytes); return map.error ? { error: map.error } : { map };
+    } catch { maps.delete(address); return { error: 'its lightmap could not be fetched' }; } })();
+    maps.set(address, got); if (maps.size > 4) maps.delete(maps.keys().next().value);
+  }
+  return maps.get(address);
+}
+// mapChanges counts what may change which meshes wear the lightmap: a change to a thing that has worn it (or to what one hangs
+// under), never a person walking by: working the room's hashes out again is tens of milliseconds in a big room.
+const stamps = { grid: 0, map: 0 };   // when the grid joined the scene and when the lightmap last went on or off a mesh (ms, performance.now): for whoever times a freeze
+let mapChanges = 0, mapAt = -1, mapAsked = 0, mapFull = 0, mapHeld = false, mapThings = null, mapChain = new Set(), mapMs = 0;   // held: a bake is looking at the room
+async function mapNow() {
+  const l = lit; if (!l?.file.lightmap || l.shown) return;
+  const f = await mapOf(l.file.lightmap); if (lit !== l || l.shown) return;
+  if (f.error) { l.mapError = f.error; return; }
+  const t0 = performance.now(); l.map = f.map; l.shown = makeShown(f.map, mapHeld ? null : (stands) => Promise.all([warmMeshes(stands, () => lit === l), warmDepth('lightmap', () => (lit === l ? stands.filter((x) => x.castShadow) : []))])); l.mapped = 0; mapAt = -1; mapThings = null; mapChain = new Set(); mapMs += performance.now() - t0;
+}
+/** Put the shown lightmap on the meshes it was made for, as the room stands: a thing changed since has another hash, so its
+ *  meshes get their own geometry and material back and are lit by the probes. Models arrive late, so it is asked again. */
+function mapSync(t) {
+  const l = lit; mapAsked = t; if (mapHeld) { l.shown.sync([]); l.mapped = l.shown.count(); return; }
+  // again when such a thing changed; and every 10 s while a mesh the file names has no thing here (one changed before this page came, and may be put back)
+  if (mapAt !== mapChanges || !mapThings || (l.unmatched && t - mapFull > 10000)) {
+    const fold = foldOfView(state.st), vol = giVolumesOf(fold).find((v) => v.id === l.id), es = state.st.entities ?? {}; mapThings = new Map(vol ? roomThings(fold, vol).map((x) => [x.hash, x.id]) : []); mapAt = mapChanges; mapFull = t;
+    l.unmatched = false; for (const e of l.map.meshes) { const id = mapThings.get(e.thing); if (id == null) { l.unmatched = true; continue; } for (let k = id; k && !mapChain.has(k); k = es[k]?.parent?.to) mapChain.add(k); }
+  }
+  const objs = roomObjects(), roots = new Set([...objs.values()].filter(Boolean)), wanted = [], under = new Map();
+  for (const e of l.map.meshes) {
+    const id = mapThings.get(e.thing), obj = id != null ? objs.get(id) : null; if (!obj?.parent) continue;
+    if (!under.has(obj)) under.set(obj, meshesUnder(obj, roots)); const mesh = under.get(obj)[e.nth]; if (mesh) wanted.push({ mesh, uv: e.uv });
+  }
+  l.shown.sync(wanted); const n = l.shown.count(); if (n !== l.mapped) stamps.map = Math.round(performance.now()); l.mapped = n;
+}
+// ---- the static lamps the grid in the scene holds ----
+const lampKey = (id) => `complight:${id}`;   // realize/models.js's request for a thing's light
+let lampChanges = 0, lampsAt = -1, lampsAsked = 0, lampChain = new Set(), lampsMs = 0;
+/** Tell the rig which lamps the shown bake holds (none: no grid, or no static lamp in the world). Asked again when a lamp, or
+ *  something one hangs under, changes: never for a person walking by. */
+function lampsNow() {
+  const t0 = performance.now(), es = state.st.entities ?? {}; lampsAt = lampChanges; lampsAsked = t0; lampChain = new Set();
+  let any = false;
+  if (lit?.file.direct?.length) for (const id in es) if (es[id]?.light?.bakeMode === 'static') { any = true; for (let k = es[id].parent?.to; k && !lampChain.has(k); k = es[k]?.parent?.to) lampChain.add(k); }
+  if (!any || lit.dark) { if (lit) lit.lamps = 0; setBakedLamps(null); return; }   // dark: its lamps are drawn live again
+  const fold = foldOfView(state.st), vol = giVolumesOf(fold).find((v) => v.id === lit.id), ids = vol ? bakedLamps(roomThings(fold, vol), lit.file) : [];
+  lit.lamps = ids.length; setBakedLamps(ids.length ? new Set(ids.map(lampKey)) : null); lampsMs = performance.now() - t0;
+}
 /** Nothing to show: the grid lights nothing at once and stays in the scene until the page is left. A light fewer is another
  *  program for every lit material, built in one frame: switching GI off froze a room for 1.5 to 5 s, and making the programs
  *  ahead still left 3.7 s of it with a person there (12-23, RTX 4080). Dark, it costs its texture reads. */
-function darken() { free(coming); coming = null; if (lit) lit.dark = true; }
+// So do its static lamps and its lightmap: the lamps are drawn live again at once (the rig brings its parked slots back with their
+// programs made ahead, and the cluster grid lights the lamps meanwhile), and the lightmap stays on its meshes at no light:
+// taking it off is another program for each of their materials.
+function darken() { free(coming); coming = null; if (lit && !lit.dark) { lit.dark = true; lampsNow(); } }
 function show(vol, bake) {
   const is = (l) => l?.id === vol.id && l.bake === vol.bake;
   if (coming && !is(coming)) { free(coming); coming = null; }
   const at = is(lit) ? lit : coming;
-  if (at) { place(at.grid, vol, bake.counts); at.energy = vol.energy; at.dark = false; return; }
+  if (at) { place(at.grid, vol, bake.counts); at.energy = vol.energy; const was = at.dark; at.dark = false; if (at === lit) { lampsNow(); if (was) void mapNow(); } return; }
   const grid = new LPG(...vol.size, ...bake.counts); grid.texture = atlasOf(bake); place(grid, vol, bake.counts);
   // one light more or less is another program for every lit material: they are made ahead (twin-warm.js), while what lit the room goes on
-  const next = coming = { id: vol.id, bake: vol.bake, grid, energy: vol.energy };
-  void warmTwin({ light: grid, without: lit?.grid ?? null }, () => coming === next).catch(() => {}).then(() => { if (coming === next) { free(lit); lit = next; coming = null; scene.add(grid); } });
+  const next = coming = { id: vol.id, bake: vol.bake, file: bake, grid, energy: vol.energy, lamps: 0 };
+  void warmTwin({ light: grid, without: lit?.grid ?? null }, () => coming === next).catch(() => {}).then(() => { if (coming === next) { free(lit); lit = next; coming = null; scene.add(grid); stamps.grid = Math.round(performance.now()); lampsNow(); void mapNow(); } });
 }
 // off for this page, and said where the capture rig looks (giDebug().off): what throws once throws every time
 function giOff(why) {
@@ -183,10 +255,20 @@ function roomCopy({ meshes, lights }, toLocal) {
     if (x.isInstancedMesh) m.instanceMatrix.copy(x.instanceMatrix);
     m.matrixAutoUpdate = false; m.frustumCulled = false; m.matrix.multiplyMatrices(toLocal, x.matrixWorld); sc.add(m);
   }
-  for (const L of lights) {
-    const l = L.spot ? new THREE.SpotLight() : new THREE.PointLight(); sc.add(l);
+  const aim = (l, L) => {
     l.color.set(L.color); l.intensity = L.intensity; l.distance = L.range; l.decay = L.decay; l.position.copy(L.pos).applyMatrix4(toLocal);
-    if (L.spot) { sc.add(l.target); l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? Math.min(1, Math.max(0, (L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle)) : 0; l.target.position.copy(L.pos).add(L.dir).applyMatrix4(toLocal); }
+    if (L.spot) { l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? Math.min(1, Math.max(0, (L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle)) : 0; l.target.position.copy(L.pos).add(L.dir).applyMatrix4(toLocal); }
+    l.updateMatrixWorld(true); l.target?.updateMatrixWorld(true);
+  };
+  const born = (spot) => { const l = spot ? new THREE.SpotLight() : new THREE.PointLight(); sc.add(l); if (spot) sc.add(l.target); l.intensity = 0; return l; };
+  if (lights.length <= GI_BOUNDS.lights) for (const L of lights) aim(born(!!L.spot), L);
+  else {
+    // more lamps than one picture can be lit by: each probe's picture is lit by the lamps strongest where it stands. The pool's
+    // make-up is fixed for the whole bake (how many of each kind is in every proxy material's program)
+    const kinds = [lights.filter((L) => !L.spot), lights.filter((L) => L.spot)].map((ls) => ls.map((L) => ({ L, at: L.pos.clone().applyMatrix4(toLocal) })));
+    const spots = Math.min(kinds[1].length, Math.max(GI_BOUNDS.lights / 2, GI_BOUNDS.lights - kinds[0].length)), pool = [GI_BOUNDS.lights - spots, spots].map((n, k) => Array.from({ length: n }, () => born(k === 1)));
+    const here = (x, p) => { const d = Math.max(0.5, x.at.distanceTo(p)); return d >= x.L.range ? 0 : (Number.isFinite(x.L.intensity) ? x.L.intensity : 0) / d ** 2; };
+    sc.userData.relight = (p) => kinds.forEach((ls, k) => { const best = ls.map((x) => [here(x, p), x]).sort((a, c) => c[0] - a[0]); pool[k].forEach((l, i) => { if (best[i]?.[0] > 0) aim(l, best[i][1].L); else l.intensity = 0; }); });
   }
   sc.updateMatrixWorld(true); return sc;
 }
@@ -199,27 +281,57 @@ export async function bakeVolume(id, { write, upload }) {
   if (renderer.xr?.isPresenting) return no('not while you are in VR');
   if (laneBusy() || pending(P.FAR) > 0) return no('the room is still loading: try again when it has');
   const { fold, vol } = here(), counts = vol && probeCounts(vol); if (!counts) return no('this volume has no size to bake, or is switched off');
-  const bakeIt = making = { id, vol, i: 0, steps: bakeSteps(counts[0] * counts[1] * counts[2], vol.bounces) }; bus.emit?.('gi-status', id);
+  mapHeld = true; if (lit?.shown) mapSync(performance.now());   // a bake sees the room's own geometry and materials, never a lightmap that is on them
+  const bakeIt = making = { id, vol, counts, i: 0, steps: bakeSteps(counts[0] * counts[1] * counts[2], vol.bounces) }; bus.emit?.('gi-status', id);
   try {
     const may = await write(`sha256:${'0'.repeat(64)}`, { dry: true }); if (!may.ok) return no(may.refused?.reason ?? 'the world refused it');   // asked before anything is baked or uploaded
     if (!await ready()) return no(failed);
-    const set = staticSet([worldBox(vol)], GI_BOUNDS, (L) => L.bakeMode !== 'disabled'), seen = new Set([...set.meshes, ...set.lights.map((L) => L.obj)].map((o) => o && entityOf(o)).filter(Boolean));
-    const listed = listFor(vol, roomThings(fold, vol), seen); if (listed.length > MAX_LISTED) return no(`too many things in it (${listed.length}, at most ${MAX_LISTED})`);
+    const set = staticSet([worldBox(vol)], { meshes: GI_BOUNDS.meshes, lights: Infinity }, (L) => L.bakeMode !== 'disabled'), seen = new Set([...set.meshes, ...set.lights.map((L) => L.obj)].map((o) => o && entityOf(o)).filter(Boolean));
+    // the static lamps: those the world's data says stand in the box AND the page has as lights (only what is traced is named in the file)
+    const things = roomThings(fold, vol), fixed = lampsToBake(things).map((t) => ({ ...t, L: set.lights.find((L) => L.key === lampKey(t.id)) })).filter((t) => t.L); if (fixed.length) bakeIt.late = 0;
+    const listed = listFor(vol, things, seen); if (listed.length > MAX_LISTED) return no(`too many things in it (${listed.length}, at most ${MAX_LISTED})`);
     const grid = new LPG(...vol.size, ...counts); place(grid, vol, counts);
     await new Promise((ok, bad) => { Object.assign(bakeIt, { grid, room: roomCopy(set, toLocalOf(vol)), done: (e) => (e ? bad(e) : ok()) }); });
-    const bytes = encodeBake({ counts, settings: settingsOf(vol), listed, sh: await coefficientsOf(grid) });
+    let sh = await coefficientsOf(grid), map = null;
+    if (fixed.length) {
+      const whole = await lampLight(sh, vol, counts, set, fixed.map((t) => t.L), bakeIt); sh = whole.sh;
+      map = await lightmapFor(vol, counts, set, things, whole, bakeIt); if (map) map.address = await upload(map.bytes, 'gi-lightmap');
+    }
+    const bytes = encodeBake({ counts, settings: settingsOf(vol), listed, sh, direct: [...new Set(fixed.map((t) => t.hash))].sort(), lightmap: map?.address ?? null });
     if (!here().vol) return no('the volume is gone');   // a room that changed meanwhile is stored as it was, and reads as out of date
     const r = await write(await upload(bytes)); if (!r.ok) return no(r.refused?.reason ?? 'the world refused it');
     settling = unseen() ? 0 : performance.now();
-    return { ok: true, say: `baked: ${counts.join(' × ')} light probes, ${(bytes.length / 1024).toFixed(1)} KB${set.cut.lights ? `. Only the ${GI_BOUNDS.lights} strongest lamps are in it` : ''}${unseen() ? `. You don't see it: ${unseen()}` : ''}` };
+    return { ok: true, say: `baked: ${counts.join(' × ')} light probes, ${(bytes.length / 1024).toFixed(1)} KB${fixed.length ? `, ${fixed.length} static lamp${fixed.length > 1 ? 's' : ''} whole${map ? `, a ${map.width} × ${map.height} lightmap on ${map.meshes} still thing${map.meshes > 1 ? 's' : ''} (${(map.bytes.length / 1024).toFixed(0)} KB${map.density < DENSITY ? `, ${map.density.toFixed(1)} texels a metre to fit` : ''})` : ', no lightmap (nothing flat-faced stands in the box)'}` : ''}${set.lights.length > GI_BOUNDS.lights ? `. Of its ${set.lights.length} lamps each light probe has the bounce of the ${GI_BOUNDS.lights} strongest there` : ''}${unseen() ? `. You don't see it: ${unseen()}` : ''}` };
   } catch (e) { return no(`the bake failed: ${e?.message ?? e}`); } finally {
-    bakeIt.room?.traverse((o) => { if (o.isMesh) discardNow(o); }); bakeIt.grid?.dispose(); making = null; bus.emit?.('gi-status', id);
+    bakeIt.room?.traverse((o) => { if (o.isMesh) discardNow(o); }); bakeIt.grid?.dispose(); making = null; mapHeld = false; mapAsked = 0; bus.emit?.('gi-status', id);
   }
+}
+/** Add the static lamps' own light to a finished grid's coefficients (stored order), a few milliseconds a turn so the page lives. */
+async function lampLight(half, vol, counts, set, lights, bakeIt) {
+  const toLocal = toLocalOf(vol), ids = set.meshes.map((x) => entityOf(x)), own = (L) => { const id = L.obj && entityOf(L.obj); return id == null ? null : new Set(ids.flatMap((e, i) => (e === id ? [i] : []))); };
+  const room = roomTriangles(set.meshes, toLocal), lamps = lampsIn(lights, toLocal, own), bounce = fromHalf(half), sh = bounce.slice(), n = counts[0] * counts[1] * counts[2];
+  for (let i = 0, t = performance.now(); i < n; i++) {
+    addLampsToProbe(sh, i, { size: vol.size, counts }, lamps, room);
+    if (performance.now() - t > 12) { bakeIt.late = 0.3 * i / n; bus.emit?.('gi-status', bakeIt.id); await new Promise((go) => setTimeout(go, 0)); t = performance.now(); }
+  }
+  bakeIt.late = 0.3; return { sh: toHalf(sh), bounce, room, lamps, toLocal };
+}
+/** The room's lightmap (gilightmap.js): {bytes, width, height, density, meshes} or null when no still mesh of flat faces stands in the box. */
+async function lightmapFor(vol, counts, set, things, { bounce, room, lamps, toLocal }, bakeIt) {
+  const objs = roomObjects(), roots = new Set([...objs.values()].filter(Boolean)), hashOf = new Map(things.map((x) => [x.id, x.hash])), under = new Map();
+  const found = set.meshes.filter(mappable).map((mesh) => { const id = entityOf(mesh), obj = id != null ? objs.get(id) : null; if (!obj || !hashOf.has(id)) return null;
+    if (!under.has(obj)) under.set(obj, meshesUnder(obj, roots)); return { mesh, thing: hashOf.get(id), nth: under.get(obj).indexOf(mesh) }; }).filter((f) => f && f.nth >= 0);
+  const plan = layout(found, toLocal, vol.size); if (!plan) return null;
+  const work = lightTexels(plan, room, lamps, { sh: bounce, counts, size: vol.size, falloff: falloffOf(vol, counts) }); let step, t = performance.now();
+  while (!(step = work.next()).done) if (performance.now() - t > 12) { bakeIt.late = 0.3 + 0.7 * step.value; bus.emit?.('gi-status', bakeIt.id); await new Promise((go) => setTimeout(go, 0)); t = performance.now(); }
+  bakeIt.late = 1;
+  return { bytes: encodeLightmap({ width: plan.width, height: plan.height, density: plan.density, meshes: plan.meshes.map((m) => ({ thing: m.thing, nth: m.nth, uv: cornersOf(m, plan) })), texels: step.value }), width: plan.width, height: plan.height, density: plan.density, meshes: plan.meshes.length };
 }
 function stepBake() {
   const g = ask('gi', { gpu: true, waited }); if (!g) { waited++; return; } waited = 0;
   const m = making, t0 = performance.now();
   m.grid.intensity = 1;   // three's bounce pass reads it: a bake holds the room, not the hour or the volume's energy
+  if (m.room.userData.relight) { const [nx, , nz] = m.counts, i = m.steps[m.i].start; m.room.userData.relight(probeAt(m.vol.size, m.counts, i % nx, Math.floor(i / (nx * nz)), Math.floor(i / nx) % nz, _eye)); }   // three's order of probes (LightProbeGrid._captureProbes): x, then z, then y
   try { m.grid.bake(renderer, m.room, { cubemapSize: CUBE, near: 0.05, far: Math.hypot(...m.vol.size) + 20, ...m.steps[m.i++] }); }
   catch (e) { m.done(e); return; }
   finally { spent('gi', performance.now() - t0, null, g); }
@@ -237,7 +349,7 @@ const known = new Map();   // volume id -> { key, at, standing }
 /** {is: 'none' | 'baking' | 'baked' | 'stale' | 'refused', why?, done? (0..1), unseen?} (shared/gibake.js bakeStanding), or null until its file is here. Asked again
  *  at most once a second while the world changes; 'gi-status' says when the answer is another. */
 export function bakeStatus(id) {
-  if (making?.id === id) return { is: 'baking', done: making.i / making.steps.length };
+  if (making?.id === id) return { is: 'baking', done: making.late === undefined ? making.i / making.steps.length : 0.8 * (making.i / making.steps.length) + 0.2 * making.late };
   const bake = state.st.entities?.[id]?.['gi-volume']?.bake; if (typeof bake !== 'string') return { is: 'none' };
   const was = known.get(id), key = bake + changes, now = performance.now(), say = (s) => s && { ...s, unseen: unseen() };
   if (was && (was.key === key || (was.bake === bake && now - was.at < 1000))) return say(was.standing);
@@ -280,9 +392,12 @@ export function updateGi() {
   }
   if (settling && !dirty && !starting && !coming && t - settling > 500) { settling = 0; bus.emit?.('gi-status'); }
   if (lit) lit.grid.intensity = lit.dark ? 0 : lit.energy * glowScale();   // its lamps dim by day as the rig's do
+  if (lit && lampsAt !== lampChanges && t - lampsAsked > 500) lampsNow();
+  if (lit?.shown) { lit.shown.intensity(lit.dark ? 0 : lit.energy * glowScale()); if (t - mapAsked > (mapAt !== mapChanges ? 250 : 1000)) mapSync(t); }
   if ((building || outlines.size) && t - outlineAt > 250) { outlineAt = t; syncOutlines(); }
 }
 /** EW.gi: the setting, why GI is off here (null: it isn't), how many replans this page has run, each builder-mode outline's state,
  *  the grid in the scene, the one on its way, and the bake in progress (null when none). */
 export const giDebug = () => ({ on: giOn(), off: failed ?? giSupport(renderer), replans, outlines: Object.fromEntries([...outlines].map(([id, o]) => [id, o.obj.userData.giOutline])),
-  grid: lit && !lit.dark && { id: lit.id, counts: lit.grid.resolution.toArray() }, dark: lit?.dark === true, coming: coming?.id ?? null, making: making && `${making.i}/${making.steps.length}` });
+  grid: lit && !lit.dark && { id: lit.id, counts: lit.grid.resolution.toArray(), lamps: lit.lamps },
+  lightmap: lit?.map ? { size: [lit.map.width, lit.map.height], density: lit.map.density, meshes: lit.map.meshes.length, on: lit.mapped ?? 0, ms: +mapMs.toFixed(0) } : lit?.mapError ?? null, lampsMs: +lampsMs.toFixed(1), stamps: { ...stamps }, dark: lit?.dark === true, coming: coming?.id ?? null, making: making && `${making.i}/${making.steps.length}` });

@@ -161,7 +161,10 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
 - **Lights in a bake.** `bakeMode` on a point or spot light says what baking a `gi-volume` does with it, in Godot's words.
   `dynamic` (the default): its bounce light is baked, and its direct light and shadows stay live. `disabled`: the bake leaves
   it out. Choose that for a light that flickers, changes or is switched on and off, since a bake keeps its bounce light
-  as it was. A light that moves is always left out. Godot's `static` is not here yet.
+  as it was. A light that moves is always left out. `static`: all of its light is baked, direct light and shadows
+  too. Where a visitor is shown that bake the lamp is not drawn live at all, so a room can hold hundreds; people and
+  things are lit by the bake's light probes, and get no highlights from a baked lamp. Before it is baked, or for a visitor
+  with Global illumination off, a static lamp is drawn live like any other.
 - **Which light is the sun.** One directional light lights the world: the first by id that is
   `light-and-sky`, or with none the first that is `light-only`. `skyMode` on a directional light
   says what the sky does: `light-only` (the default: the sky keeps its own clock sun), `light-and-sky` (the sky draws its

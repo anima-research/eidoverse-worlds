@@ -33,11 +33,13 @@ async function compileInto(into, start) {
     await done;
   } finally { nodes.getForRenderAsync = later; }
 }
-/** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone. `live()`: still wanted? */
+/** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone
+ *  (each one object or several). `live()`: still wanted? */
 export async function warmTwin({ environmentNode = scene.environmentNode, light = null, without = null }, live) {
+  const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
   const twin = new THREE.Scene(); twin.userData.worldTwin = true;   // lit as the world is (clusterlights.js)
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
-  twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (o !== without) f(o); }); if (light) f(light); };
+  twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
   // looked over again until nothing new is there: a person or a model that finished loading meanwhile has shaders to make too
   // (listed once, the bodies on a page that was still loading were all built in the frame the light came on: 7 s, 12-23)
   const seen = new Set();
@@ -55,4 +57,14 @@ export async function warmTwin({ environmentNode = scene.environmentNode, light 
     }, { p: P_AMBIENT });
   }
   return seen.size;
+}
+/** Compile meshes that are not in the scene yet as they will draw in it (a mesh's lightmapped copy, render/gilightmap.js), one a
+ *  turn of the warm queue, so putting them on costs no frame. `live()`: still wanted? */
+export async function warmMeshes(meshes, live) {
+  const into = await drawnInto();
+  for (const o of meshes) await warm('lightmap', async () => {
+    if (!live()) return;
+    const start = () => renderer.compileAsync(o, camera, scene);
+    await (into ? compileInto(into, start) : start());
+  }, { p: P_AMBIENT });
 }
