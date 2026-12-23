@@ -17,7 +17,7 @@ const readWhy = (e: unknown, what: string) => (e as Error)?.name === "TimeoutErr
   : `couldn't read ${what} from the world's server (${(e as Error)?.message || "no reason given"}); calling again may work`;
 import { CONTACT_POINTS, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS, canonicalPoint } from "../shared/contact.js";
 import { LOCOMOTION_SLOTS } from "../shared/clipdefs.js";
-import { inspectSchema, editOps, describeSchema, faceSchema } from "../shared/editschema.js";
+import { inspectSchema, editOps, describeSchema, faceSchema, absentWord } from "../shared/editschema.js";
 import { qFromEuler, rotOrderOf, rotDegOf, R2D } from "../shared/euler.js";
 import { qFromYaw } from "../shared/rot.js";
 import * as OP from "../shared/requests.js";
@@ -1317,7 +1317,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         const schema = worldSchema(ag.worldFold(), { now: Date.now() });
         if (a.json) return text(JSON.stringify(faceSchema(schema)));   // degree rows in degrees, as the text shows and edit takes them
         return text(`[${WORLD_ID}] the world entity — ${describeWorld(ag.worldFold(), Date.now())}`
-          + `\ncomponents: ${schema.sections.list.map((c: any) => `${c.title}${c.present ? "" : " (default)"}`).join(", ")} — an alias of the world's sky, terrain and grass: edits go out as one request setting @world's sky / terrain / grass (the editWorld permission; the terrain takes build)`
+          + `\ncomponents: ${schema.sections.list.map((c: any) => `${c.title}${c.present ? "" : ` (${absentWord(c.type)})`}`).join(", ")} — an alias of the world's sky, terrain and grass: edits go out as one request setting @world's sky / terrain / grass (the editWorld permission; the terrain takes build)`
           + `\n${describeSchema(schema, { verbsHint: false })}`
           + groundPieces(ag)
           + `\nedit {id: "${WORLD_ID}", set: {"sky.hours": 17.5, "sky.clouds": "cirrus", "weather.state": "rain", "terrain.amplitude": "+=1", "grass.density": 1.4, "grass.mow": true}} — relative math works on every number.`);

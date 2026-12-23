@@ -739,6 +739,8 @@ const WIRE_BLOCKED = {
 };
 const MOTION_GROUP = { Pendulum: 1, Spin: 1, Orbit: 1, Oscillate: 1, Path: 1 };
 const NOT_OFFERED = new Set();
+/** What a card says of a component that isn't there: "none" where nothing stands in for it, else "default". */
+export const absentWord = (type) => ['Parent', 'Sky', 'Grass'].includes(type) ? 'none' : 'default';
 /** The words people search Add Component with that aren't in a component's name or summary ("seat" is Sockets).
  *  Shared so an agent's surface can use the same words. */
 export const ADD_WORDS = Object.freeze({

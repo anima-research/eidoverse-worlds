@@ -143,7 +143,7 @@ export function describeWorld(st, now = 0, { presets = null, clock = true } = {}
     parts.push(`sky${name ? ` ${name}` : ''}${hm}${sky.clouds ? ` ${sky.clouds}` : ''}`.replace(/^sky$/, 'sky authored'));
     const e = effectiveSky(sky, now);
     if (e.weather) parts.push(`${e.weather}${e.source !== 'authored' ? ` (${e.source})` : ''}`);
-  } else parts.push('default sky');
+  } else parts.push('no sky');
   parts.push(isBag(terrain) ? `ground ${terrain.amplitude ?? 0} m relief` : 'flat ground');
   if (isBag(grass)) parts.push(`${grass.preset ?? grass.species ?? (Array.isArray(grass.strokes) ? grass.strokes[0]?.species : null) ?? 'grass'} growing`);
   return parts.join(' · ');
@@ -178,7 +178,7 @@ export function worldSchema(st, live = {}) {
       ...(k === 'hours' && !clocked && (s.rate ?? 0) !== 0 ? { hint: ro.hint ?? 'the hour now — the day turns at the rate below; setting it re-anchors the day here' } : {}) });
     if (k === 'rate') skyFields.push({ t: 'enum', k: 'clouds', label: 'clouds', value: s.clouds ?? 'cumulus', def: 'cumulus', options: CLOUDS.map((v) => ({ v, label: v })), ...ro });
   }
-  if (sky != null) skyFields.push({ t: 'btn', k: 'remove', label: 'remove the sky', danger: true, hint: 'back to no sky of its own: the dark and its stars over level ground (no terrain, or a flat one), a plain clear day over a shaped terrain (weather goes with it)', ...ro });
+  if (sky != null) skyFields.push({ t: 'btn', k: 'remove', label: 'remove the sky', danger: true, hint: 'back to no sky: the dark and its stars (weather goes with it)', ...ro });
   groups.push({ group: 'sky', label: 'Sky', fields: skyFields });
 
   const eff = isBag(sky) ? effectiveSky(sky, now) : null;
