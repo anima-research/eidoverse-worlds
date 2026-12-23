@@ -32,7 +32,7 @@ const v1 = (...rest: any[]) => [{ seq: 0, ts: 1, actor: 'world', verb: 'genesis'
 // ===================================================================== light: +decay, −shadows, day → daytime, on thing
 await tryRow('LI', async () => {
   const L = COMPONENTS.light;
-  check('LI1 light: on thing; fields kind, color, intensity, range, angle, inner, decay, important, daytime, shadows (no day)', L.on === 'thing' && keys(L.fields) === keys({ kind: 1, color: 1, intensity: 1, range: 1, angle: 1, inner: 1, decay: 1, important: 1, daytime: 1, shadows: 1 }), [L.on, Object.keys(L.fields)]);
+  check('LI1 light: on thing; fields kind, color, intensity, range, angle, inner, decay, important, daytime, shadows, skyMode (no day)', L.on === 'thing' && keys(L.fields) === keys({ kind: 1, color: 1, intensity: 1, range: 1, angle: 1, inner: 1, decay: 1, important: 1, daytime: 1, shadows: 1, skyMode: 1 }), [L.on, Object.keys(L.fields)]);
   check('LI1 …shadows is a bool with no default (absent = no shadows: a new light stores none), its meaning written, and no longer dropped', L.fields.shadows === 'bool' && !('shadows' in (L.defaults ?? {})) && !!L.absentMeans?.shadows && !!L.docs?.shadows && /shadows/.test(L.help ?? '') && !('shadows' in (L.dropped ?? {})), [L.defaults, L.absentMeans?.shadows, L.docs?.shadows, L.dropped]);
   check('LI1 …decay default 2 (inverse square: glTF, Godot), 0..4; daytime dim | full, default dim; what an older value without them meant is written', materialize('light', {}).value.decay === 2 && L.ranges?.decay?.min === 0 && L.ranges?.decay?.max === 4 && JSON.stringify(L.enums?.daytime) === '["dim","full"]' && materialize('light', {}).value.daytime === 'dim' && /1\.7/.test(L.absentMeans?.decay ?? '') && !!L.absentMeans?.daytime, [L.defaults, L.enums, L.absentMeans]);
   const W = scratchWorld('w2r-light').seed({ lamp: { pos: [0, 2, 0] }, porch: { pos: [3, 2, 0] } });
@@ -318,7 +318,7 @@ await tryRow('SK', async () => {
     && fw[0].refused?.didYouMean?.[0] === 'dwell' && fw[1].refused?.didYouMean?.[0] === 'transition' && fw[2].refused?.didYouMean?.[0] === 'dwell'
     && JSON.stringify(W.state().entities['@world'].c.sky) === JSON.stringify(s), fw.map((x) => x.refused ?? x.ok));
   check('SK3 …tz present means the wall clock governs', Math.abs(hoursAt({ tz: 'UTC', hours: 3, rate: 0, ts: 0 }, Date.UTC(2026, 0, 1, 15, 30)) - 15.5) < 1e-9, hoursAt({ tz: 'UTC', hours: 3, rate: 0, ts: 0 }, Date.UTC(2026, 0, 1, 15, 30)));
-  check('SK4 the sky reader turns the sun by azimuth in radians', /a\.azimuth \?\? Math\.PI/.test(read('client/lib/sky/sky.js')) && !/degToRad\(a\.azimuth/.test(read('client/lib/sky/sky.js')), '');
+  check('SK4 the sky reader turns the sun by azimuth in radians', /sunPlace\(hours, a\.azimuth\)/.test(read('client/lib/sky/sky.js')) && /azimuth \?\? Math\.PI/.test(read('client/lib/sky/sky.js')) && !/degToRad\(a\.azimuth/.test(read('client/lib/sky/sky.js')), '');
   check('SK5 a forecast reads dwell and transition', effectiveSky({ forecast: { seed: 1, states: ['rain', 'clear'], dwell: [600, 600], transition: 20, epoch: 1 } }, 2).seconds === 20, effectiveSky({ forecast: { seed: 1, states: ['rain', 'clear'], dwell: [600, 600], transition: 20, epoch: 1 } }, 2));
   const { repairWorld } = await repairMod();
   const R = repairWorld({ sky: { clock: 'real', tz: 'America/Los_Angeles', dormantRated: { hours: 7, rate: 2, ts: 100 }, ts: 500, azimuth: 90, weatherSeconds: 20, sun: 1.3, fill: 0.7, world: 'earth', forecast: { seed: 2, states: ['rain'], dwellSec: [600, 900], transitionSec: 40, epoch: 9 } } }).c.sky;
@@ -337,11 +337,11 @@ await tryRow('SK', async () => {
 // ===================================================================== environment: the world's look (Godot's Environment), split from sky (12-07)
 await tryRow('EN', async () => {
   const K = COMPONENTS.environment;
-  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
+  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution', 'defaultLight',
     'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap',
     'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma',
     'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower', 'ssilEnabled', 'ssilRadius', 'ssilIntensity', 'ssilNormalRejection'];
-  check('EN1 environment is on @world, its twenty-seven live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+  check('EN1 environment is on @world, its twenty-eight live fields (all but defaultLight Godot\'s names camelCased), no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
   check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands); tonemapMode and ssaoIntensity are no longer reserved',
     ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode') && !K.reservedFields?.includes('ssaoIntensity'), K.reservedFields);

@@ -66,6 +66,9 @@ try {
   await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}${backend}` });
   await until("The test page has joined the test world.", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
   await until("The client has finished loading the world.", () => js("return (await import('/lib/boot.js')).bootDone();").catch(() => false), { ms: 90000 });
+  // these rows are about the scene's own plain lights, so the world is one from before the founding light: no key light, defaultLight absent
+  const bared = await js(`const { sendRequest } = await import('/lib/net.js'); return [await sendRequest('delete', { id: 'key-light' }), await sendRequest('set', { id: '@world', component: 'environment', value: { tonemapMode: 'neutral' } })].map((r) => r.ok);`);
+  check("(setup) The founding light is taken away, and the scene's plain lights light the world.", bared?.every?.((x: any) => x === true), JSON.stringify(bared));
   const noon = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 12, rate: 0, weather: 'clear' }, merge: true });`);
   check("(setup) The test world's sky is set to a clear noon.", noon?.ok, JSON.stringify(noon));
   // the world boots with no sky (the construct), so noon is a whole sky build; it owns what enters the scene while it builds
