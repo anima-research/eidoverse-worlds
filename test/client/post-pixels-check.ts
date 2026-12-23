@@ -256,17 +256,18 @@ try {
     const red = await view([0.3, 0.1, 0.05], undefined, {});
     const split = await view([0.02, 0.02, 0.02], [0.38, 0.38, 0.38], {});
     const bright = await view([0.1, 0.1, 0.1], undefined, { autoExposureScale: 0.8, autoExposureMinLuma: 0.2 });
-    const sky = await view([0.1, 0.1, 0.1], [20, 20, 20], {});
+    const sky = await view([0.1, 0.1, 0.1], [20, 20, 20], {}), sky2 = await view([0.1, 0.1, 0.1], [20, 20, 20], { autoExposureMaxLuma: 2 });
     await a.none();
-    return { sky: sky.got, grey: grey.got, greyForced: grey.d.autoExposure?.view, greyDiff: p.diff(grey.first, ref2), dark: dark.got, darkDiff: p.diff(dark.first, ref25), red: red.got, split: split.got, bright: bright.got, passes: grey.d.passes };`);
+    return { sky: sky.got, sky2: sky2.got, grey: grey.got, greyForced: grey.d.autoExposure?.view, greyDiff: p.diff(grey.first, ref2), dark: dark.got, darkDiff: p.diff(dark.first, ref25), red: red.got, split: split.got, bright: bright.got, passes: grey.d.passes };`);
   console.log(`  · ${JSON.stringify(flat)}`);
   check("PXA1 auto exposure alone (no glow), a flat view at 0.2: a pipeline whose FIRST frame measures 0.2 and exposes × 0.4 / 0.2 = 2, the same picture as the plain path at exposure 2 (a multiplier with tonemapExposure, nothing else)",
     flat.passes === "ae" && Math.abs(flat.grey?.lum - 0.2) < 2e-3 && Math.abs(flat.grey?.factor - 2) < 0.02 && flat.greyForced?.forced === 1 && flat.greyDiff.max <= 1, JSON.stringify({ grey: flat.grey, forced: flat.greyForced, diff: flat.greyDiff }));
   check("PXA2 a view darker than autoExposureMinLuma (0.01 < its absent 0.16) is brightened only to scale / min = 2.5 (Godot's clamp on the luminance; R 12-09: a lift of about ×2–3, not Godot 3's ×8), the plain picture at 2.5, on its first frame too",
     Math.abs(flat.dark?.lum - 0.16) < 1e-4 && flat.darkDiff.max <= 1, JSON.stringify({ dark: flat.dark, diff: flat.darkDiff }));
   check("PXA3 the measure is the brightest channel (Godot), not luminance: a view at linear (0.3, 0.1, 0.05) measures 0.3 (its luminance is 0.14)", Math.abs(flat.red?.lum - 0.3) < 2e-3, JSON.stringify(flat.red));
-  check("PXA4 the measure is the arithmetic mean over the view (Godot), not a log mean: half 0.02, half 0.38 measures 0.2 (a log mean would be 0.087)", Math.abs(flat.split?.lum - 0.2) < 0.01, JSON.stringify(flat.split));
-  check("PXA11 a pixel counts as at most 1 (ours; Godot counts it whole): half the view at 0.1 under a sky at 20 measures 0.55, not 10, so the sky does not black out the ground", Math.abs(flat.sky?.lum - 0.55) < 0.01, JSON.stringify(flat.sky));
+  check("PXA4 the measure is the log average of the view, each pixel held to the world's bounds first: half 0.02 (held to the least, 0.16), half 0.38 measures √(0.16 × 0.38) = 0.2466 (a plain mean would be 0.2)", Math.abs(flat.split?.lum - 0.2466) < 0.003, JSON.stringify(flat.split));
+  check("PXA11 a sky far brighter than the ground does not set the exposure alone, and autoExposureMaxLuma works above 1: half the view at 0.1 under a sky at 20 measures √(0.16 × 8) = 1.131 (a plain mean: 4.1 or more), and with a max of 2, √(0.16 × 2) = 0.566",
+    Math.abs(flat.sky?.lum - 1.1314) < 0.02 && Math.abs(flat.sky2?.lum - 0.5657) < 0.01, JSON.stringify({ sky: flat.sky, max2: flat.sky2 }));
   check("PXA5 the fields reach the GPU: scale 0.8 over a min luma of 0.2 holds a view at 0.1 to 0.2, exposure 4", Math.abs(flat.bright?.lum - 0.2) < 1e-4 && Math.abs(flat.bright?.factor - 4) < 0.01, JSON.stringify(flat.bright));
 
   // the adaptation's clock is the test's (the node's `clock`): each frame is 1/60 s later, so k is known, whatever the machine's
@@ -334,7 +335,7 @@ try {
     // auto exposure: settled on 0.1, then in one task the view becomes 0.4 and a still is drawn
     a.paint([0.1, 0.1, 0.1]); await a.none(); g.__want.ae = { autoExposureEnabled: true }; await p.settle(() => a.aeFrame());
     await new Promise((r) => requestAnimationFrame(r));
-    // the new view is split (0.1 | 0.7, mean 0.4): a converged flat view is always the same grey, so only a view with a shape
+    // the new view is split (0.1 | 0.7, 0.335 by its log average): a converged flat view is always the same grey, so only a view with a shape
     // tells the new draw from the old one
     await a.aeFrame(); a.paint([0.1, 0.1, 0.1], [0.7, 0.7, 0.7]); post.settleExposure(); const shot = await a.aeFrame(); const got = await a.read();
     const ref = a.plainAt(got?.factor ?? 1);   // the plain picture of the new view at the exposure the still read
@@ -343,8 +344,8 @@ try {
   console.log(`  · ${JSON.stringify(still)}`);
   check("PXA9 a second draw in one animation frame (a still) draws the scene as it is now: the glowing emitter moved within the frame is drawn where it went, not where it was",
     still.glowMoved.new > still.glowBefore.new + 40 && still.glowMoved.old < still.glowBefore.old - 40, JSON.stringify(still));
-  check("PXA9 …and a still settles auto exposure on the view it draws, in that same draw (0.1 | 0.7 measures 0.4: the plain picture of it at exposure 1)",
-    Math.abs(still.ae?.lum - 0.4) < 0.01 && still.aeDiff.max <= 1, JSON.stringify({ ae: still.ae, diff: still.aeDiff }));
+  check("PXA9 …and a still settles auto exposure on the view it draws, in that same draw (0.1 | 0.7 measures √(0.16 × 0.7) = 0.335: the plain picture of it at that exposure)",
+    Math.abs(still.ae?.lum - 0.3347) < 0.005 && still.aeDiff.max <= 1, JSON.stringify({ ae: still.ae, diff: still.aeDiff }));
 
   // PXA10: SMAA too (high and ultra): three's SMAANode and the picture it reads run once per animation frame unless told otherwise,
   // so an agent's screenshot showed the pose before it. SMAA alone, then under glow

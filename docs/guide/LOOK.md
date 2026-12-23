@@ -100,11 +100,11 @@ cellar and it slowly brightens.
 | `autoExposureScale` | the brightness it aims for. Higher is brighter | 0.4 |
 | `autoExposureSpeed` | how fast it follows | 0.5 |
 | `autoExposureMinLuma` | how far it may brighten a dark view. Lower lets it brighten more | 0.16 |
-| `autoExposureMaxLuma` | how far it may darken a bright one. Only a value under 1 changes anything | 8 |
+| `autoExposureMaxLuma` | how far it may darken a bright one. Lower darkens it less | 8 |
 
-**This differs from Godot**, whose names these are. When it works out how bright a view is, nothing counts for more than
-white. In Godot the sky counts in full, and our plain sky is so much brighter than the ground that the ground turned
-black.
+**This differs from Godot**, whose names these are. Godot takes a plain average of the view. This counts in stops, the way
+an eye does (each doubling counts the same), and holds every point to the two limits first. Our plain sky is so much
+brighter than the ground that a plain average turned the ground black.
 
 ## What other people see
 
