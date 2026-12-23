@@ -30,7 +30,6 @@ import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { refreshSocketGizmos, resetSockets, armSocketPlacement, socketArmed, socketSelected,
   cancelSocketArm, deselectSocket, socketMouseDown, socketKeyDown, updateSocketDrag } from './socketedit.js';
 import { syncSelectOutline, clearSelectOutline, selectOutlineDebug } from './select-outline.js';
-export { selectOutlineDebug };
 
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -204,22 +203,22 @@ function outlineFor(id) {
   return h;
 }
 let outlineTurn = 0;
-/** Every selected thing's box, the first one's brighter. The first MM.MAX_GROUP are measured again every frame (things they carry and
- *  moving parts included), and MM.MAX_GROUP of the rest in turn, so a big selection costs a bounded amount a frame. */
+/** Every selected thing outlined, the first one brighter. What has no shape to outline gets a box instead. The first
+ *  MM.MAX_GROUP boxes are measured again every frame, and MM.MAX_GROUP of the rest in turn, so a big selection costs a bounded amount a frame. */
 function drawOutlines() {
-  const s = Sel.selection(); const ids = mode === 'edit' && s.kind === 'things' ? s.ids : [];
+  const s = Sel.selection(), all = mode !== null && s.kind === 'things' ? s.ids : [];
+  if (mode === null) clearSelectOutline();
+  const drawn = mode === null ? new Map() : syncSelectOutline(all, entities), ids = all.filter((id) => !drawn.has(id));
   for (const [id, h] of outlines) if (!ids.includes(id)) { h.removeFromParent(); h.dispose?.(); outlines.delete(id); }
   const extra = ids.length - MM.MAX_GROUP, from = extra > 0 ? (outlineTurn = (outlineTurn + MM.MAX_GROUP) % extra) : 0;
   ids.forEach((id, i) => {
     const o = entities.get(id); const h = outlineFor(id);
-    h.material.opacity = i === 0 ? 1 : 0.55;
+    h.material.opacity = id === all[0] ? 1 : 0.55;
     if (!o) { h.visible = false; return; }
     const k = i - MM.MAX_GROUP;
     if (h.visible && k >= 0 && (k - from + extra) % extra >= MM.MAX_GROUP) return;
     o.updateWorldMatrix(true, true); h.box.setFromObject(o); h.visible = true;
   });
-  if (mode === 'see') syncSelectOutline(s.kind === 'things' ? s.ids : [], entities);
-  else clearSelectOutline();
 }
 
 let inspector = null;
@@ -322,9 +321,11 @@ bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) re
   if (only?.every((k) => k === 'mesh')) return;
   if (MM.touches([dragging.id], id)) dragging.reverted = true; });
 pushHostHook(followSelection);
-/** For probes: what the viewport shows as selected (the first selected thing's outline box). */
-export const selectionView = () => { const h = selected ? outlines.get(selected.id) : null;
-  return { id: selected?.id ?? null, visible: !!h?.visible, min: h?.box.min.toArray() ?? [0, 0, 0], max: h?.box.max.toArray() ?? [0, 0, 0] }; };
+/** For probes: how the viewport marks what is selected, with a line or a box, and where that mark is. */
+export const selectionMarks = () => [...[...selectOutlineDebug().drawn].map(([id, own]) => ({ id, how: 'line', box: own.reduce((b, m) => b.expandByObject(m), new THREE.Box3()) })),
+  ...[...outlines].filter(([, h]) => h.visible).map(([id, h]) => ({ id, how: 'box', box: h.box }))];
+export const selectionView = () => { const at = selected && selectionMarks().find((m) => m.id === selected.id);
+  return { id: selected?.id ?? null, visible: !!at, min: at?.box.min.toArray() ?? [0, 0, 0], max: at?.box.max.toArray() ?? [0, 0, 0] }; };
 
 function ghostify(obj) {
   obj.traverse((o) => {
