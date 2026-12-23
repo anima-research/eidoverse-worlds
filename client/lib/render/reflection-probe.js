@@ -32,7 +32,8 @@ import { foldOfView, reflectionProbesOf } from '../../../shared/zone.js';
 /** What one world may ask of a visitor: the probes nearest the view, each one's largest meshes and strongest lamps. */
 export const PROBE_BOUNDS = Object.freeze({ probes: 3, meshes: 256, points: 8, spots: 4 });
 const FACE = 256, SKIN = 0.05;   // px a side; m past the box that still count as in it (its walls' own faces)
-const QUIET_MS = 1500, HOUR_MS = 30000, EASE_MS = 500;   // the world still for so long; an hour's change waits this long after the last picture; a new picture comes in over this
+const QUIET_MS = 1500, HOUR_MS = 30000, EASE_MS = 500;
+const SETTLE_MS = 60000;   // a world this new may still be waiting for its sky: a changed hour, or a sky painted anew, waits for quiet alone   // the world still for so long; an hour's change waits this long after the last picture; a new picture comes in over this
 
 // the atlas: the sky's PMREM as three makes it from the 512 × 256 sky map, then the rooms'
 const SKY = { x: 0, w: 384, h: 512, mip: 7 }, ROOM = { x: 384, w: 3 * FACE, h: 4 * FACE, mip: Math.log2(FACE) };
@@ -87,7 +88,7 @@ function put(target, { h }, x) { renderer.initRenderTarget(rig.atlas); renderer.
 function install(early) {
   const atlas = new THREE.RenderTarget(W, H, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }); atlas.texture.name = 'reflections';
   // two generators: one keeps its shaders for one size of picture, and the sky's and a room's differ
-  rig = { atlas, pmrem: new THREE.PMREMGenerator(renderer), rooms: new THREE.PMREMGenerator(renderer), out: null, sky: null, skyVersion: -1, toBox: arr(THREE.Matrix4), half: arr(THREE.Vector4), look: arr(THREE.Vector4), count: TSL.uniform(0, 'int').setGroup(TSL.renderGroup) };
+  rig = { born: performance.now(), atlas, pmrem: new THREE.PMREMGenerator(renderer), rooms: new THREE.PMREMGenerator(renderer), out: null, sky: null, skyVersion: -1, toBox: arr(THREE.Matrix4), half: arr(THREE.Vector4), look: arr(THREE.Vector4), count: TSL.uniform(0, 'int').setGroup(TSL.renderGroup) };
   drawSky();
   const mine = rig, node = new RoomEnvironmentNode(rig), wear = () => { if (rig === mine) { scene.environmentNode = node; rig.worn = true; } };
   if (early) wear(); else void warmTwin({ environmentNode: node }, () => rig === mine).catch(() => {}).then(wear);   // a furnished world: its programs first, or every frame waits for all of them
@@ -194,13 +195,13 @@ function replan(early) {
 function nextShot(now) {
   const near = nearest(), ids = new Set(near.map((p) => p.id)), hour = hourNow();
   for (const p of near) {
-    const h = held.get(p.id), late = h && h.hour !== hour && now - h.at > HOUR_MS;
+    const h = held.get(p.id), fresh = now - rig.born < SETTLE_MS, late = h && (h.hour !== hour || (fresh && h.sky !== rig.skyVersion)) && now - h.at > (fresh ? QUIET_MS : HOUR_MS);
     if (h && !h.look && !late) continue;
     const set = staticSet([p.box], { meshes: PROBE_BOUNDS.meshes, lights: PROBE_BOUNDS.points + PROBE_BOUNDS.spots }), sig = JSON.stringify([p.center, p.q, p.size, signatureOf(set)]);
     if (h) { h.look = false; if (h.sig === sig && !late) continue; }
     let slot = h?.slot ?? [...Array(N).keys()].find((i) => ![...held.values()].some((x) => x.slot === i));
     if (slot === undefined) { const [gone, x] = [...held].find(([id]) => !ids.has(id)); held.delete(gone); slot = x.slot; }
-    fillProxy(p, set); job = { p, slot, sig, hour, step: 'warm' }; void compile(job); return;
+    fillProxy(p, set); job = { p, slot, sig, hour, sky: rig.skyVersion, step: 'warm' }; void compile(job); return;
   }
 }
 /** Its programs first, a kind a frame through the warm queue, so no face waits for one. */
@@ -227,7 +228,7 @@ function stepShot() {
     if (job.step < 6) { renderer.setRenderTarget(proxy.target, job.step); renderer.render(proxy.scene, proxy.cube.children[job.step]); job.step++; }
     else {
       proxy.target.texture.needsPMREMUpdate = true; rig.out = rig.rooms.fromCubemap(proxy.target.texture, rig.out); put(rig.out, ROOM, ROOM.x + ROOM.w * job.slot);
-      const h = held.get(job.p.id); held.set(job.p.id, { slot: job.slot, sig: job.sig, hour: job.hour, at: t0, from: h?.from ?? t0, look: false }); job = null; shots++;
+      const h = held.get(job.p.id); held.set(job.p.id, { slot: job.slot, sig: job.sig, hour: job.hour, sky: job.sky, at: t0, from: h?.from ?? t0, look: false }); job = null; shots++;
     }
   } catch (e) { fail(e); } finally { renderer.setRenderTarget(rt, face); renderer.xr.enabled = xr; renderer.autoClear = clear; spent('reflection probe', performance.now() - t0, null, g); }
 }
