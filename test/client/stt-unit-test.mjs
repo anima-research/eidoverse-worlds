@@ -130,8 +130,10 @@ const posted = (s) => said.some((x) => x.includes(s));
   let carried = true;
   ms.setLaneCarrier(() => carried);
   audio.room = 0.001; await until('the gate has learned a quiet room', () => ms.micGateInfo().noise < 0.002);
-  const speak = () => { audio.room = 0.5; return until('the room hears you', () => ms.roomHears()); };
-  const hush = () => { audio.room = 0.001; return until('the gate has closed (hang and fade)', () => !ms.roomHears()); };
+  // waits for the announcement, not only the state: stt.js acts on it, and on a slow machine it comes later
+  let announced = ms.roomHears(); bus.on('audio:room-hears', (on) => { announced = on; });
+  const speak = () => { audio.room = 0.5; return until('the room hears you', () => ms.roomHears() && announced); };
+  const hush = () => { audio.room = 0.001; return until('the gate has closed (hang and fade)', () => !ms.roomHears() && !announced); };
 
   vc.setSttConsent(true);
   bus.emit('audio:mic', true);
