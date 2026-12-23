@@ -106,6 +106,23 @@ cellar and it slowly brightens.
 white. In Godot the sky counts in full, and our plain sky is so much brighter than the ground that the ground turned
 black.
 
+## Lights
+
+A light is a thing with a `light` component: `point`, `spot` or `directional`.
+
+- **How many light at once.** The lamps that matter most to your view take the light pool (8 lamps and 2 spots by
+  default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
+  draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
+  dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
+- **Which light is the sun.** One directional light lights the world: the first by id. `skyMode` on a directional light
+  says what the sky does: `light-only` (the default: the sky keeps its own clock sun), `light-and-sky` (the sky draws its
+  sun where the light points) or `sky-only` (the sky's sun is there and the light lights nothing). Switch the light off
+  and the sky goes back to its clock. The gradient sky and the basic sky follow a light; the detailed sky does not yet.
+- **A new world's light.** A new world has no sky, and is founded with a directional light called Key light and an
+  ambient colour (`environment.ambientLightColor`). Move it, recolour it or delete it like anything else. With it deleted
+  and the ambient colour black, the world is dark: `environment.defaultLight` is `false` in a new world, so nothing lights
+  it behind your back. A world made before this stores none of it and is lit as it was.
+
 ## What other people see
 
 - Anyone can turn glow, corner shading, bounced light and auto exposure down or off for themselves, never up, and set
