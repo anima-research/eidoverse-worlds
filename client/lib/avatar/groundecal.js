@@ -90,7 +90,7 @@ function heightfieldTris(mesh, x0, x1, z0, z1, out) {
 }
 
 /** The meshes a decal at (x, z) may land on: the terrain (or the bare world's ground disc) and the placed things the
- *  walker's colliders find there. Bodies never receive it (Godot's decal cull mask). */
+ *  walker's colliders find there. Bodies never receive it (Godot's decal cull mask), nor an editor's overlay on a thing. */
 export function receiversAt(x, z, r) {
   const out = new Set();
   const terrain = getTerrainMesh();
@@ -99,7 +99,7 @@ export function receiversAt(x, z, r) {
   for (const [, e] of nearColliders(x, z, r + 0.5)) {
     const obj = e.obj;
     if (!obj?.isObject3D || obj.userData?.isBody) continue;
-    obj.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && o.visible !== false && !o.userData?.isBody && ((o.userData?.renderLayers ?? 1) & RENDER_LAYER_BODY) === 0) out.add(o); });
+    obj.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && o.visible !== false && !o.userData?.isBody && !o.userData?.isGizmo && ((o.userData?.renderLayers ?? 1) & RENDER_LAYER_BODY) === 0) out.add(o); });
   }
   return [...out];
 }

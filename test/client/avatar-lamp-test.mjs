@@ -285,6 +285,15 @@ console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on thre
     const crate = placed.find(([id]) => id === 'd:crate')[1]; crate.position.y += 0.1; crate.updateMatrixWorld(true);
     for (let i = 0; i < 21; i++) av.update(1 / 60, performance.now());
     check('D12 the crate under a still body is lifted 10 cm: within 20 updates the patch is on its new top, none on the old', n(0.25) > 0 && n(0.15) === 0, { newTop: n(0.25), oldTop: n(0.15) }); }
+  // D15 the inspector's highlight (select-outline.js) hangs a copy of the thing's mesh under it: not a surface, so selecting what
+  // a body stands on changes nothing (as a receiver the copy doubled the patch: a shadow twice as dark, and the cap reached early)
+  { const { syncSelectOutline, clearSelectOutline, selectOutlineDebug } = await import('../../client/lib/edit/select-outline.js');
+    const still = () => { for (let i = 0; i < 21; i++) av.update(1 / 60, performance.now()); return av.groundDecal.geometry.attributes.position?.count ?? 0; };
+    const room = new THREE.Group(); room.add(placed[0][1], placed.find(([id]) => id === 'd:crate')[1]);   // it marks only what is in a scene
+    const before = still(), b0 = groundDecalStats().builds;
+    syncSelectOutline(['d:floor', 'd:crate'], new Map(placed)); const drawn = selectOutlineDebug().hulls, during = still(), builds = groundDecalStats().builds - b0;
+    clearSelectOutline(); still();
+    check('D15 inspecting the thing a body stands on leaves its ground patch as it was: same vertices, no rebuild', drawn === 2 && before > 0 && during === before && builds === 0, { drawn, before, during, builds }); }
   // D10 a table top 0.74 m up, its edge 0.3 m from the body: outside the box (DECAL.up above the ground), nothing on it or under it
   { put('d:table', new THREE.BoxGeometry(1.2, 0.04, 0.8), [-12 + 0.3 + 0.6, 0.74, 8]);
     at(av, -12, 8); const p = av.groundDecal.geometry.attributes.position; let top = 0, under = 0;
