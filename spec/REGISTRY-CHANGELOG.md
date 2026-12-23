@@ -611,3 +611,5 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
 - 2026-12-23: sky.gradient is replaced by sky.color, a flat colour or a gradient drawn behind the clouds, sun and stars. A stored gradient is still read, as two stops of color, so a world that holds one now shows it with its clouds
   - sky.gradient: type object → gone
   - sky.gradient: its meaning of absence "the renderer's own sky (its day, clouds and weather)" → gone
+- 2026-12-23: light.angle: a spotlight scaled unevenly in X and Y shines an oval, this its wider side (Blender's way; R 12-23). No released world is known to hold one
+  - light.angle: its meaning "a spot's cone half-angle, radians" → "a spot's cone half-angle, radians. A spot on a thing with no model or mesh of its own shines an oval when the thing's own scale is uneven in X and Y: this is then the wider side's, and the other narrows in proportion (tan × the ratio)"

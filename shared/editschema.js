@@ -411,7 +411,7 @@ export function inspectSchema(ent, id, live = {}) {
       intensity: () => L('intensity', { label: 'brightness', t: 'range', max: Math.max(sunKind ? 8 : 64, src.intensity ?? 0), step: sunKind ? 0.1 : 1, dp: sunKind ? 1 : 0, def: lightDefault(kind).intensity, ...drawn('intensity') }),
       range: () => L('range', { label: 'range', t: 'range', max: Math.max(40, src.range ?? 10), step: 1, dp: 0 }),
       decay: () => L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') }),
-      angle: () => L('angle', { label: 'cone half-angle', hint: 'the cone\'s half-angle, in degrees, up to 90. It is measured from the light\'s -Z axis', ...drawn('angle') }),
+      angle: () => L('angle', { label: 'cone half-angle', hint: 'the cone\'s half-angle, in degrees, up to 90. It is measured from the light\'s -Z axis. Scale the light unevenly in X and Y for an oval beam: this is then its wider side', ...drawn('angle') }),
       inner: () => L('inner', { label: 'inner angle', hint: 'the angle where the edge starts to soften, in degrees from the axis. It must be smaller than the cone\'s half-angle', ...drawn('inner') }),
       projector: () => { const t = src.projector ? mediaTier(src.projector, 'image') : null; return L('projector', { label: 'cookie', value: src.projector ?? '', placeholder: 'none: upload, or store/images/…, or an https link',
         hint: `A picture the light shines through, like leaves or a window frame. White lets light through, black or transparent stops it, a colour tints it. ${t ? (t.tier === 'bad' ? 'It needs a file in the store, or an https link' : tierWords(t, 'image')) : 'Clear it to shine plain'}` }); },

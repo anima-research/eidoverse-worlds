@@ -14,6 +14,7 @@ import { glowScale } from './lightrig.js';
 import { roomForGi } from './textureroom.js';
 import { localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
 import { warmTwin } from './twin-warm.js';
+import { aimOval } from './ovalspot.js';
 import { discardNow } from './discard.js';
 import { roomObjects, moves, staticSet } from './static-room.js';
 import { settings } from '../settings.js';
@@ -186,7 +187,7 @@ function roomCopy({ meshes, lights }, toLocal) {
   for (const L of lights) {
     const l = L.spot ? new THREE.SpotLight() : new THREE.PointLight(); sc.add(l);
     l.color.set(L.color); l.intensity = L.intensity; l.distance = L.range; l.decay = L.decay; l.position.copy(L.pos).applyMatrix4(toLocal);
-    if (L.spot) { sc.add(l.target); l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? Math.min(1, Math.max(0, (L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle)) : 0; l.target.position.copy(L.pos).add(L.dir).applyMatrix4(toLocal); }
+    if (L.spot) { sc.add(l.target); l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? Math.min(1, Math.max(0, (L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle)) : 0; l.target.position.copy(L.pos).add(L.dir).applyMatrix4(toLocal); if (L.oval) aimOval(l, L.oval, new THREE.Quaternion().setFromRotationMatrix(toLocal).multiply(L.turn)); }
   }
   sc.updateMatrixWorld(true); return sc;
 }

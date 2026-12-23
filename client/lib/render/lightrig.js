@@ -5,7 +5,8 @@ import { leanPointShadow } from './pointshadow.js';
 import { pcf5, pointPcf5, spotBiasNode, REACH_TEXELS } from './shadowfilter.js';
 import { softSpot, softPoint, softenSlot, askSoft } from './softshadow.js';
 import { lightFeatures, stepLightFeatures, wantLightFeature } from './lightfeatures.js';
-import { aimCookie, gridCookie, setCookieUsers } from './cookies.js';
+import { aimCookie, gridTurn, setCookieUsers } from './cookies.js';
+import { ovalOfHost, aimOval } from './ovalspot.js';
 import { settings, SETTINGS, lightBudget } from '../settings.js';
 import { countRoom, takeUnit, aoWanted, giWanted } from './textureroom.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
@@ -391,6 +392,8 @@ if (CONFIG.params.has('shadowdebug')) setTimeout(() => { try { const d = sun.pos
   } catch (e) { tee(`[shadows] probe threw: ${e?.message ?? e}`); } }, 20000);
 
 const requests = new Map();
+/** A spot request's oval now, or null (ovalspot.js); the first one puts ovals in the lit programs. */
+function ovalNow(r) { const o = r.spot ? ovalOfHost(r.obj, r.scale) : null; if (o) wantLightFeature('oval'); return o; }
 setCookieUsers(() => new Set([...requests.values()].map((r) => r.projector).filter(Boolean)));
 let assignDirty = true;
 
@@ -437,20 +440,20 @@ export const sunOrSpotReaches = (at, r) => inShadowReach(at, r, camera.getWorldP
 const _eyeAt = new THREE.Vector3();
 /** Whether this request's shadow is drawn now (it holds a casting slot, lamp shadows on): what rigDebug reports as casting. */
 export const lampCasts = (key) => { const r = requests.get(key); return !!r && (r.spot ? r.sslot >= 0 && castsNow(spotSlots[r.sslot]) : r.slot >= 0 && castsNow(slots[r.slot])); };
-/** Every placed light as it stands ({key, pos, color, intensity, range, decay, spot, dir, dayAware, bakeMode}), slotted or not: what a
+/** Every placed light as it stands ({key, pos, color, intensity, range, decay, spot, dir, turn, oval, dayAware, bakeMode}), slotted or not: what a
  *  bake lights a room with (render/gi.js), where the pool lights only the best few. Authored requests only: no body lamps,
  *  no adopted lightning. intensity is the request's own, before the day curve. */
 export function worldLights() {
   const out = [];
   for (const r of requests.values()) {
     if (!r.authored || r.mirror) continue;
-    let dir = null;
+    let dir = null, turn = null;
     if (r.spot) {   // a spot shines down its -Z (writeSpots): its host's, or a parked one's folded q
       const q = r.obj ? r.obj.getWorldQuaternion(new THREE.Quaternion()) : r.q ? new THREE.Quaternion(r.q[0], r.q[1], r.q[2], r.q[3]) : new THREE.Quaternion();
-      dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+      dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q); turn = q;
     }
     out.push({ key: r.key, pos: worldPosOf(r, new THREE.Vector3()), color: r.color, intensity: r.intensity, range: r.range, decay: r.decay,
-      spot: r.spot, dir, dayAware: r.dayAware, bakeMode: r.bakeMode, obj: r.obj });   // obj: what holds it (static-room.js)
+      spot: r.spot, dir, turn, oval: r.spot ? ovalOfHost(r.obj, r.scale) : null, dayAware: r.dayAware, bakeMode: r.bakeMode, obj: r.obj });   // obj: what holds it (static-room.js)
   }
   return out;
 }
@@ -776,7 +779,8 @@ function writeSpots() {
     sl.distance = r.range; sl.decay = r.decay;
     sl.angle = r.spot.angle;
     sl.penumbra = r.spot.angle > 0 ? Math.min(1, Math.max(0, (r.spot.angle - (r.spot.inner ?? 0)) / r.spot.angle)) : 0;   // as three's GLTFLoader maps it
-    if (_cookies) aimCookie(sl, r.projector, _sq);
+    const oval = ovalNow(r); if (lightFeatures.has('oval')) aimOval(sl, oval, _sq);
+    if (_cookies) aimCookie(sl, r.projector, _sq, oval);
     if (i < N_SCAST) { tuneSpot(sl); softenSlot(sl, r); }
   }
 }
@@ -872,13 +876,13 @@ function writeClusters() {
     if (r._litAtFrame === _rigFrames || requests.get(r.key) !== r) continue;
     const m = r.mirror, intensity = m ? m.intensity : r.intensity * (r.dayAware ? dayGlow() : 1);
     if (!(intensity > 0)) continue;
-    const e = _cluster[n] ??= { key: null, pos: new THREE.Vector3(), color: new THREE.Color(), intensity: 0, range: 0, decay: 0, spot: null, _spot: { dir: new THREE.Vector3(), angle: 0, penumbra: 0, cookie: [0, 1, 0] } };
+    const e = _cluster[n] ??= { key: null, pos: new THREE.Vector3(), color: new THREE.Color(), intensity: 0, range: 0, decay: 0, spot: null, _spot: { dir: new THREE.Vector3(), angle: 0, penumbra: 0, turn: [0, 1, 0], oval: null } };
     if (m) { e.pos.copy(m.position); e.color.copy(m.color); e.range = m.distance; e.decay = m.decay; e.spot = null; }
     else {
       worldPosOf(r, e.pos); e.color.set(r.color); e.range = r.range; e.decay = r.decay; e.spot = null;
       if (r.spot) {   // as writeSpots: it shines down its -Z, the penumbra as three's GLTFLoader maps the inner cone
         if (r.obj) r.obj.getWorldQuaternion(_cq); else if (r.q) _cq.set(r.q[0], r.q[1], r.q[2], r.q[3]); else _cq.identity();
-        gridCookie(_cookies ? r.projector : null, _cq, e._spot.cookie);
+        e._spot.oval = ovalNow(r); gridTurn(_cookies ? r.projector : null, _cq, e._spot.oval, e._spot.turn);
         e.spot = e._spot; e.spot.dir.set(0, 0, -1).applyQuaternion(_cq); e.spot.angle = r.spot.angle;
         e.spot.penumbra = r.spot.angle > 0 ? Math.min(1, Math.max(0, (r.spot.angle - (r.spot.inner ?? 0)) / r.spot.angle)) : 0;
       }
