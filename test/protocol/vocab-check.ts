@@ -42,7 +42,6 @@ const EXEMPT: [string, RegExp, string][] = [
   ["shared/protocol/authority", /activate\(w, id, name, \{ on: `changed:/, "a reaction's activation record names the OP's component (PROTOCOL §3), not a record's bag"],
   ["shared/sim.js", /sim\.boxes\[/, "the first eidosim's box table, keyed by library path (retires with it)"],
   ["shared/zone.js", /ev\.comp === "light"/, "a world-change event names the OP's component (the realizer's event, PROTOCOL §3), not a record's bag"],
-  ["client/lib/render/reflection-probe.js", /\bev\.comp\b/, "a world-change event names the OP's component, as in shared/zone.js"],
   ["client/lib/water.js", /\bA\.comp\[/, "the water analysis's connected-component labels (shared/waterkind.js analyzeWater), an array, not a record's bag"],
 ];
 const offences: string[] = [];

@@ -10,7 +10,7 @@
 // the probe came in (RP3's wall).
 import { launchBrowser, ownedWorld, checker, evalTimeout } from '../harness/probe-harness.mjs';
 import { SKY_GUARD } from '../harness/sky-guard.mjs';
-import { until } from '../gate/wait.ts';
+import { until, pause } from '../gate/wait.ts';
 const { check, done } = checker();
 const world = await ownedWorld({ owner: 'labby', worlds: ['lab'], env: { TRUST_NAMES: '1' } });
 const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
@@ -22,6 +22,7 @@ try {
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 200000 });
   const ev = (f, a) => evalTimeout(pg, f, a, 200000), wait = (what, f, ms = 90000) => until(what, () => pg.evaluate(f), { ms, step: 100 });
   const ids = await ev(async () => {
+    (await import('/lib/settings.js')).settings.set('quality.fullDetail', true);   // software drawing is slow: the governor would shrink the picture between two that are compared
     const { sendRequest } = await import('/lib/net.js'), { THREE, renderer, scene } = await import('/lib/core.js'), R = await import('/lib/render/render.js');
     const mk = async (label, pos, c) => { const a = await sendRequest('create', { id: '$n', components: { label, transform: { pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }, ...c } }); if (!a.ok) throw new Error(JSON.stringify(a.refused)); return a.ids.$n; };
     const red = (label, pos, size) => mk(label, pos, { mesh: { shape: 'box', size }, 'hesperus/material': { color: 0xcc0000, roughness: 0.9, metalness: 0 } }), chrome = { mesh: { shape: 'sphere', size: [1, 1, 1] }, 'hesperus/material': { color: 0xffffff, metalness: 1, roughness: 0.02 } };
@@ -43,7 +44,7 @@ try {
     return { left, inside, outside };
   });
   await wait('the room stands loaded, under its sky', async () => { const { pending } = await import('/lib/render/scheduler.js'), { laneBusy } = await import('/lib/render/loadwork.js'), S = await import('/lib/sky/sky.js'), { entities } = await import('/lib/world.js'); return pending() === 0 && !laneBusy() && !!S.skyImpl() && entities.size >= 9; });
-  await ev(() => __t.look('none')); await ev(() => __t.look('again'));   // twice: how much two pictures of the same thing differ here
+  await ev(() => __t.look('none')); await pause('the clouds drift as long as the probe will take', 15000); await ev(() => __t.look('again'));   // twice: how much two pictures of the same thing differ here
   await ev(async () => { await __t.mk('probe', [0, 1.5, 0], { zone: { shape: 'box', size: [4, 3, 4] }, 'reflection-probe': {} }); });
   await wait('the room\'s picture is in its reflections', () => (EW.reflections().shown[0] === 1 && EW.reflections().installed) || !!EW.reflections().off); await ev(() => __t.look('room'));
   const shots = await ev(async (left) => { const n = EW.reflections().shots; await __t.sendRequest('set', { id: left, component: 'hesperus/material', value: { color: 0x00cc00, roughness: 0.9, metalness: 0 } }); return n; }, ids.left);
@@ -56,7 +57,7 @@ try {
   await wait('the sky is gone', async () => !(await import('/lib/state.js')).state.st.sky && EW.reflections().shown[0] === 1); await matte('with');
   await ev(async () => { const { state } = await import('/lib/state.js'); for (const [id, e] of Object.entries(state.st.entities)) if (e['reflection-probe']) await __t.sendRequest('delete', { id }); });
   await wait('the probe is gone', () => !EW.reflections().installed); await matte('without');
-  const r = await ev(() => ({ matte: [[0.5, 0.4], [0.45, 0.5], [0.55, 0.5], [0.5, 0.6]].map(([x, y]) => [__t.at('with', 'matte', x, y), __t.at('without', 'matte', x, y)]), off: EW.reflections().off, sky: __t.at('none', 'ball', 0.5, 0.4), room: __t.at('room', 'ball', 0.5, 0.4), outLit: __t.at('none', 'out', 0.5, 0.35), noise: __t.moved('none', 'again', 'out'), out: __t.moved('none', 'room', 'out'), wall: __t.moved('none', 'room', 'wall'), units: [__t.pics.none.units, __t.pics.room.units], left: [__t.at('room', 'ball', 0.4, 0.5), __t.at('green', 'ball', 0.4, 0.5)] }));
+  const r = await ev(() => ({ matte: [[0.5, 0.4], [0.45, 0.5], [0.55, 0.5], [0.5, 0.6]].map(([x, y]) => [__t.at('with', 'matte', x, y), __t.at('without', 'matte', x, y)]), off: EW.reflections().off, sky: __t.at('none', 'ball', 0.5, 0.4), room: __t.at('room', 'ball', 0.5, 0.4), outLit: __t.at('none', 'out', 0.5, 0.35), noise: __t.moved('none', 'again', 'out'), out: __t.moved('again', 'room', 'out'), wall: __t.moved('none', 'room', 'wall'), units: [__t.pics.none.units, __t.pics.room.units], left: [__t.at('room', 'ball', 0.4, 0.5), __t.at('green', 'ball', 0.4, 0.5)] }));
   console.log('  ·', JSON.stringify(r));
   check('RP1 inside the box a chrome ball reflects the red room, where it had the sky', !r.off && r.sky[2] > r.sky[0] && r.room[0] > 40 && r.room[0] > 2 * r.room[2], JSON.stringify([r.off, r.sky, r.room]));
   check('RP2 outside it a chrome ball looks as it did with no probe in the world', Math.max(...r.outLit) > 40 && r.out.mean <= r.noise.mean + 0.2, JSON.stringify([r.out, r.noise]));

@@ -14,7 +14,7 @@ import { state, onWorldChange } from '../state.js';
 import { laneBusy } from './loadwork.js';
 import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
-import { glowScale } from './lightrig.js';
+import { glowScale, roomForGi } from './lightrig.js';
 import { localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
 import { warmTwin } from './twin-warm.js';
 import { roomObjects, moves, staticSet, signatureOf } from './static-room.js';
@@ -106,9 +106,10 @@ export function giTouches(ev, near = () => true) {
 
 /** Can three's grid bake here? null, or why not. Its bake is node-based (a WebGPURenderer, either backend); on WebGL 2 the
  *  cube captures and the SH batch are float render targets. */
-export function giSupport(r) {
+export function giSupport(r, room = roomForGi()) {
   if (r?.isWebGPURenderer !== true) return "three's LightProbeGrid bakes with a WebGPURenderer only";
   if (r.backend?.isWebGLBackend && !r.backend.extensions?.has?.('EXT_color_buffer_float')) return 'WebGL 2 without EXT_color_buffer_float: the bake renders into float targets';
+  if (!room) return 'no texture unit to spare while this many lamps cast shadows: reload the page, and they make room';   // one too many and a fully mapped model is not drawn at all
   return null;
 }
 
@@ -285,7 +286,7 @@ let making = null;   // a bake asked for to be kept: { item, proxy, done(error) 
 export async function storeBake(id, { write, upload }) {
   const no = (say) => ({ ok: false, say }), room = () => { const fold = foldOfView(state.st), vol = giVolumesOf(fold).find((v) => v.id === id); return { fold, vol }; };
   if (making) return no('a bake is already running');
-  if (failed || giSupport(renderer)) return no(`this browser can't bake: ${failed ?? giSupport(renderer)}`);
+  if (failed || giSupport(renderer, true)) return no(`this browser can't bake: ${failed ?? giSupport(renderer, true)}`);   // a bake is drawn on its own: it needs no room in the world's materials
   if (renderer.xr?.isPresenting) return no('not while you are in VR');
   if (laneBusy() || pending(P.FAR) > 0) return no('the room is still loading: try again when it has');
   const { fold, vol } = room(), plan = planGrid(vol, 'high'); if (!plan) return no('this volume has no size to bake');
