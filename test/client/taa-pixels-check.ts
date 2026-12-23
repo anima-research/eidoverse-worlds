@@ -15,7 +15,8 @@
 // auto exposure handed a node with no texture (TA1); the scene pass left to three's FRAME pull under TAA (TS2); the reactive
 // mask's motion gate dropped (TR2); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
 // (any change: 1) (TR4); TAA fed the scene colour without the bounce, or auto exposure handed it (TB1); taa.js's own
-// cam.updateMatrixWorld() in jitter dropped (TJ1); a row's subject removed (its subject check: TR1 without its sprite).
+// cam.updateMatrixWorld() in jitter dropped (TJ1); a row's subject removed (its subject check: TR1 without its sprite);
+// helpers.js: layers.js drawnLast always false (TH1), its clear alpha left at 1 or its depth fill dropped (TH2), the bare depth in the fill (TH3).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 
@@ -502,6 +503,48 @@ try {
   console.log(`  · TS1 ${JSON.stringify(ts1)}`);
   check("TS1 a still under TAA (16 draws averaged: one unjittered, 15 jittered) is antialiased at least as well as SMAA's: its mean error on a turned plane's edge pixels, against the frame at 4× the pixels, is no larger, and under 45 grey (green 12-10: 31; one unjittered draw: 63; SMAA's: 68)",
     /smaa/.test(ts1.smaaKey) && ts1.edgePx > 100 && ts1.taa <= ts1.smaa && ts1.taa < 45, JSON.stringify(ts1));
+
+  // TH1-TH3: a builder's helpers are drawn after the resolve (render/helpers.js). The real makers: a spotlight's shape and a GI
+  // volume's box, a grey wall in front of half of them. `lines`: the pixels they change, against the same view without them
+  await js(`const p = globalThis.__tp, THREE = p.THREE, { makeLightGizmo, shapeLightGizmo } = await import('/lib/render/lightgizmo.js'), { giBoxLines } = await import('/lib/render/gioutline.js'), { settings } = await import('/lib/settings.js');
+    const flat = (c) => new THREE.MeshBasicNodeMaterial({ color: c }), cam0 = p.cam.position.clone(), q0 = p.cam.quaternion.clone();
+    const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], put = (a) => { p.cam.position.set(Math.sin(a) * 6, 1, Math.cos(a) * 6); p.cam.lookAt(0, 0, 0); };
+    globalThis.__helpers = async (what) => { p.clear();
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(30, 20), flat(0x303030)), wall = new THREE.Mesh(new THREE.BoxGeometry(1.6, 3, 0.1), flat(0x606060)); back.position.z = -3; wall.position.set(1.6, 0, 1.4); p.S.add(back, wall);
+      const lamp = makeLightGizmo(0xffffff); shapeLightGizmo(lamp, { kind: 'spot', angle: 0.6, color: 0xffffff }); lamp.position.set(-1, 0.6, 0); lamp.rotation.x = -1.2; lamp.scale.setScalar(2);
+      const box = giBoxLines([3, 1.6, 2], 'baked'), on = (v) => { lamp.visible = box.visible = v; }; p.S.add(lamp, box);
+      const settle = async (a) => { put(a); for (let i = 0; i < 24; i++) await p.frame(); return p.grab().slice(); };
+      const plain = async () => { settings.set('render.screenSpaceAA', 'off'); p.post.postPass(p.renderer, p.S, p.cam); for (let i = 0; i < 3; i++) { await new Promise((r) => requestAnimationFrame(r)); p.renderer.render(p.S, p.cam); } return p.grab().slice(); };
+      const diff = (x, y, at) => { let d = 0; for (const i of at) d += Math.abs(L(x, i) - L(y, i)); return +(d / at.length).toFixed(2); };
+      try {
+        on(false); const bare = await settle(0.5); on(true); await p.gate((px) => { let n = 0; for (let i = 0; i < px.length; i += 4) n += Math.abs(L(px, i) - L(bare, i)) > 30; return n > 200; });
+        const rest = await settle(0.5), at = []; for (let i = 0; i < rest.length; i += 4) if (Math.abs(L(rest, i) - L(bare, i)) > 30) at.push(i);
+        const out = { lines: at.length, contrast: diff(rest, bare, at) };
+        if (what === 'turn') { for (let i = 24; i >= 0; i--) { put(0.5 - i * 0.02); await p.frame(); } out.turning = diff(p.grab(), rest, at); }
+        if (what === 'plain') { out.world = +(diff(rest, bare, Array.from({ length: rest.length / 4 }, (_, i) => i * 4))).toFixed(2); out.plain = diff(rest, await plain(), at); }
+        return out;
+      } finally { settings.set('render.screenSpaceAA', 'taa'); p.cam.position.copy(cam0); p.cam.quaternion.copy(q0); p.clear(); for (let i = 0; i < 2; i++) await p.frame(); }
+    }; return true;`);
+  const th1 = await rowWithWaits("TH1", "return globalThis.__helpers('turn');");
+  console.log(`  · TH1 ${JSON.stringify(th1)}`);
+  check("TH1 a light's shape and a GI volume's lines, while the camera turns with TAA on, are as sharp as at rest", th1.lines > 200 && th1.contrast > 40 && th1.turning < 0.15 * th1.contrast, JSON.stringify(th1));
+  const th2 = await rowWithWaits("TH2", "return globalThis.__helpers('plain');");
+  console.log(`  · TH2 ${JSON.stringify(th2)}`);
+  check("TH2 under TAA they have the colours of a view without TAA and are hidden by the same wall, and the world round them is as it was",
+    th2.lines > 200 && th2.plain < 0.1 * th2.contrast && th2.world < 10, JSON.stringify(th2));
+
+  // TH3: the scene pass is jittered and the helpers are not, so a line lying on a wall was in front of it one frame and behind the next
+  const th3 = await rowWithWaits("TH3", `const p = globalThis.__tp, THREE = p.THREE, cam0 = p.cam.position.clone(), q0 = p.cam.quaternion.clone(); p.clear();
+    const room = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 4), new THREE.MeshBasicNodeMaterial({ color: 0x202020, side: THREE.BackSide })), edges = new THREE.LineSegments(new THREE.EdgesGeometry(room.geometry), new THREE.LineBasicNodeMaterial({ color: 0xffffff })); edges.userData.overlay = true;
+    p.S.add(room, edges); p.cam.position.set(1, 0.6, 1.5); p.cam.lookAt(-2, -1, -2);
+    const bright = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) n += px[i + 1] > 128; return n; }, G = (px, i) => px[i + 1];
+    try { const ready = await p.gate((px) => bright(px) > 150); for (let i = 0; i < 16; i++) await p.frame();
+      const lo = new Uint8Array(p.W * p.H).fill(255), hi = new Uint8Array(p.W * p.H); let lines = 0;
+      for (let f = 0; f < 16; f++) { await p.frame(); const px = p.grab(); lines = bright(px); for (let i = 0; i < lo.length; i++) { const v = px[i * 4 + 1]; if (v < lo[i]) lo[i] = v; if (v > hi[i]) hi[i] = v; } }
+      let flicker = 0; for (let i = 0; i < lo.length; i++) flicker += hi[i] - lo[i] > 60; return { ready, lines, flicker };
+    } finally { p.cam.position.copy(cam0); p.cam.quaternion.copy(q0); p.clear(); }`);
+  console.log(`  · TH3 ${JSON.stringify(th3)}`);
+  check("TH3 lines along a room's corners do not flicker at rest under TAA", th3.ready === true && th3.lines > 150 && th3.flicker < 0.05 * th3.lines, JSON.stringify(th3));
 
   // TW1: a light change's shaders made ahead (render/twin-warm.js) while TAA draws write the picture's every output. WebGPU
   // refuses one that leaves an output out, and its surface is not drawn at all (12-23)
