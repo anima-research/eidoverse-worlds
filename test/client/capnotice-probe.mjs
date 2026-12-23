@@ -206,8 +206,9 @@ try {
     net.ws.close();
     let first = null; const w = setInterval(() => { first ??= net.downSince;
       if (document.getElementById('stchip-offline')) { clearInterval(w); globalThis.__offline = { waited: performance.now() - first, sameClock: net.downSince === first }; } }, 20); });
-  await until('the page is redialling', () => pg.evaluate(() => import('/lib/net.js').then((m) => m.net.status === 'retrying')), { ms: 5000 });
-  const off = await tryUntil('the offline chip is up', () => chip(pg, 'offline'), { ms: 15000 });
+  // steps, not claims: a loaded host can take many seconds to see the close, and the row below times the chip in the page's own clock
+  await until('the page is redialling', () => pg.evaluate(() => import('/lib/net.js').then(({ net }) => { if (net.status !== 'retrying') throw new Error(`net is ${net.status}, socket ${net.ws?.readyState}`); return true; })), { ms: 45000 });
+  const off = await tryUntil('the offline chip is up', () => chip(pg, 'offline'), { ms: 30000 });
   await frames(pg);
   const clock = await pg.evaluate(() => globalThis.__offline ?? null);   // counted from the first drop, not from the latest failed dial (no upper bound: a loaded host paints late)
   check('refused at the socket: after 5 s, not sooner, a red "Can’t connect, still trying…", clear of the rail and glyphs',
