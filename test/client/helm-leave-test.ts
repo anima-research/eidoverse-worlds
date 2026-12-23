@@ -18,7 +18,7 @@ const STUBS: Record<string, string> = {
     export const bus = { on(e, f) { (on.get(e) ?? on.set(e, []).get(e)).push(f); }, emit(e, a) { for (const f of on.get(e) ?? []) f(a); } };
     globalThis.__hl.bus = bus;`,
   world: `import * as THREE from ${JSON.stringify(THREE_PATH)}; export const entities = new Map(); const bags = {};
-    export const bagOf = (id) => bags[id] ?? null; globalThis.__hl.world = { entities, bags, THREE };`,
+    export const componentMapOf = (id) => bags[id] ?? null; globalThis.__hl.world = { entities, bags, THREE };`,
   mounts: `export const avatarMounts = new Map(); globalThis.__hl.avatarMounts = avatarMounts;`,
   net: `export const sendDrive = (...a) => globalThis.__hl.sent.push(a);`,
   input: `import { actions } from ${JSON.stringify(INPUT_PATH)}; const held = globalThis.__hl.held = new Set(); export const readActions = (o = {}) => actions(held, undefined, undefined, undefined, o);`,   // the real translator over a held-key set

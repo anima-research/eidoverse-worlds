@@ -92,7 +92,7 @@ await pg.goto(`${world.origin}/?world=staging&name=xrprobe&key=${world.key}&xr=1
 // XR hook is registered; clicking earlier is before the product said it was ready
 await pg.waitForFunction(() => { const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none'; }, null, { timeout: 60000 }).catch(() => {});
 // WHEN THIS GATE FAILS, SAY WHICH LINK BROKE: initIdentity → startFrame → initXR → isSessionSupported → makeHand×2 →
-// registerXrGlyph → ensure() (needs #hud) → display; a red names the last stage that left its mark
+// registerXrGlyph → ensure() (needs #menu-button) → display; a red names the last stage that left its mark
 const glyphStage = () => ev(async () => {
   const b = document.querySelector('#xrbtn');
   let pin = null; try { pin = localStorage.getItem('ew-xr-pinned'); } catch {}
@@ -101,7 +101,7 @@ const glyphStage = () => ev(async () => {
     engineUp: !!globalThis.__ewEngineUp,                          // core.js past renderer.init()
     frameNo: globalThis.__perf?.frameNo ?? null,                   // startFrame() ran → initXR() was CALLED
     supported: await navigator.xr.isSessionSupported('immersive-vr'),
-    hud: !!document.querySelector('#hud'),                        // ensure() needs it
+    hud: !!document.querySelector('#menu-button'),                        // ensure() needs it
     xrbtn: !!b, display: b ? getComputedStyle(b).display : null,  // exists ⇒ registerXrGlyph ran; visible ⇒ pinned && hook
     pinned: pin === null ? 'default(true)' : pin,
     hudAbsent: !!b && b.classList.contains('hud-absent'),

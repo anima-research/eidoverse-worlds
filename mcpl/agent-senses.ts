@@ -669,7 +669,8 @@ export class AgentSenses {
       const bits: string[] = [];
       if (ss.zone) bits.push(`${ss.zone.label}${ss.zone.private ? " (private: people outside can't hear or read you; world owners can read the log)" : ""}`);
       if (ss.speakingRadius != null && ss.speakingRadius !== ss.effectiveRadius) bits.push(`speaking reach ${ss.speakingRadius}m`);
-      if (ss.effectiveRadius != null) bits.push(`hearing radius ${ss.effectiveRadius}m${ss.earmuffs != null ? ` (earmuffs ${ss.earmuffs}m)` : ""}`);
+      const cap = ss.maxHearingRadius ?? ss.earmuffs;
+      if (ss.effectiveRadius != null) bits.push(`hearing radius ${ss.effectiveRadius}m${cap != null ? ` (max hearing ${cap}m)` : ""}`);
       else if (ss.proximity === false) bits.push("open-air text is world-wide");
       if (Array.isArray(ss.inRange)) bits.push(ss.inRange.length ? `can hear you: ${ss.inRange.join(", ")}` : "nobody in earshot");
       if (bits.length) L.push(`Speech: ${bits.join(" · ")}.`);
@@ -736,7 +737,7 @@ export class AgentSenses {
       const socks = this.a.socketsOf(e.id);
       if (socks.length) {
         const on = (sid: string) => [...this.a.mounts.entries()].filter(([, m]) => m.to === sid).map(([rid]) => rid);
-        const lines = socks.map((x) => { const b = bodyOf(x.station); const who = on(x.id); return b ? `${describeBody(x.name, b, { door: true })}${who.length ? ` — ${who.join(", ")} is on it` : ""}` : null; }).filter(Boolean);
+        const lines = socks.map((x) => { const b = bodyOf(x.station); const who = on(x.id); return b ? `${describeBody(x.name, b, { forAgent: true })}${who.length ? ` — ${who.join(", ")} is on it` : ""}` : null; }).filter(Boolean);
         const things = socks.filter((x) => !bodyOf(x.station)).map((x) => { const held = on(x.id); return `${x.name}${held.length ? ` (holding ${held.join(", ")})` : ""}`; });
         if (lines.length) aff.push(`use it (occupy {to: "${this.a.handle(e.id)}", socket}): ${lines.join(" · ")}`);
         if (things.length) aff.push(`attach points: ${things.join(", ")}`); }

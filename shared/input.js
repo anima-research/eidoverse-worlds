@@ -91,7 +91,7 @@ export const BINDINGS = {
   'body:take': ['KeyT'], 'body:throw': ['KeyQ'], 'body:limp': ['KeyR'], 'body:pin': ['KeyP'],
   'key:help': ['KeyH'], 'key:help-anywhere': ['Shift+Slash'],   // ? opens help even while building; H yields to the editor
   'panel:edit': ['KeyB'], 'key:photo': ['KeyP'], 'key:hidehud': ['F1'], 'key:screenshot': ['F2'], 'panel:debug': ['F3'],
-  'key:lantern': ['Mod+KeyK'],   // the command bar's chord
+  'key:command-bar': ['Mod+KeyK'],   // the command bar's chord
   'key:people': ['KeyU'], 'key:names': ['KeyN'], 'voice:mic': ['KeyV'], 'view:mouselook': ['KeyM'],
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`gesture:${n}`, [`Digit${n}`]])),
 };
@@ -154,7 +154,7 @@ const SHIFTED = { Slash: '?' };
 const codeLabel = (c) => NAMED[c] ?? c.replace(/^Key|^Digit/, '');
 const bindLabel = ({ shift, mod, code }, mac) => mod ? `${mac ? '⌘' : 'Ctrl '}${codeLabel(code)}`
   : shift ? SHIFTED[code] ?? `Shift+${codeLabel(code)}` : codeLabel(code);
-/** What to print for an action or command ('body:sit' → 'X', 'dive' → 'C / Ctrl', 'key:lantern' → 'Ctrl K' or '⌘K' with mac). */
+/** What to print for an action or command ('body:sit' → 'X', 'dive' → 'C / Ctrl', 'key:command-bar' → 'Ctrl K' or '⌘K' with mac). */
 export function keyLabel(id, { all = false, mac = false } = {}) {
   const names = [...new Set(bindsOf(id).map((b) => bindLabel(b, mac)))];
   return all ? names.join(' / ') : names[0] ?? '';

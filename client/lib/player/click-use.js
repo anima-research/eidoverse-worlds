@@ -1,13 +1,13 @@
 import { THREE, camera, canvas } from '../core.js';
 import { outOfMyView } from '../edit/my-view.js';
-import { bagOf, entities, socketsOn, objectOfId } from '../world.js';
+import { componentMapOf, entities, socketsOn, objectOfId } from '../world.js';
 import { contextMenu, closeContextMenu } from '../edit/field-panels.js';
 import { flashHint } from '../ui/ui.js';
 import { xrActive } from '../xr/xr-ask.js';
 import { nameOf } from '../ui/entity-names.js';
 import { bodyOf } from '../../../shared/components.js';
 import { physicsApi } from '../hand-actions.js';
-import { actionsOf, useThing } from '../ui/use-prompt.js';
+import { actionsOf, useEntity } from '../ui/use-prompt.js';
 import { trySitOn } from './local-body.js';
 import { walkTo, clampToBounds } from './controller.js';
 
@@ -16,24 +16,23 @@ let hooks = null;
 export function initClickUse(h) { hooks = h; }
 const off = () => !hooks || hooks.editing?.() || hooks.busy?.() || xrActive();
 
-const isBag = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const occupiableOf = (id) => { for (const x of socketsOn(id)) { const b = bodyOf(x.station); if (b) return b; } return null; };
 const canGrab = (id) => !!physicsApi.grabbable(id)?.enabled;
 
 /** What a thing offers, most likely first: [{k, label, run}]. The first is what a left-click does. */
 /** spot: where the click landed (the context menu passes it), for "put X on Y" there. */
 export function offersOf(id, { spot = null } = {}) {
-  const L = bagOf(id)?.label, name = typeof L === 'string' && L.trim() ? L.trim().slice(0, 40) : (nameOf(id) ?? id), held = physicsApi.mine().includes(id);
+  const L = componentMapOf(id)?.label, name = typeof L === 'string' && L.trim() ? L.trim().slice(0, 40) : (nameOf(id) ?? id), held = physicsApi.mine().includes(id);
   const near = () => physicsApi.inReach(id), out = [], add = (k, pre, post, run, reach = null) => out.push({ k, label: `${pre}${name}${post}`, parts: [pre, name, post], run, ...(reach ? { reach } : {}) });
   if (held) { add('put', 'put ', ' down', () => physicsApi.put(id)); add('throw', 'throw ', '', () => physicsApi.throw()); }
   const inHand = physicsApi.mine().find((h) => h !== id);
-  if (!held && inHand && spot) { const H = bagOf(inHand)?.label, hn = typeof H === 'string' && H.trim() ? H.trim().slice(0, 40) : (nameOf(inHand) ?? inHand);
+  if (!held && inHand && spot) { const H = componentMapOf(inHand)?.label, hn = typeof H === 'string' && H.trim() ? H.trim().slice(0, 40) : (nameOf(inHand) ?? inHand);
     out.push({ k: 'puton', label: `put ${hn} on ${name}`, parts: [`put ${hn} on `, name, ''], run: () => putAtSpot(inHand, onTop(id, spot)) }); }
   else if (!held && canGrab(id)) add('grab', 'pick up ', '', () => physicsApi.grab(id), near);
-  for (const a of actionsOf(id)) add(`use:${a.action}`, `${a.verb} `, a.barred ? ` (${a.barred})` : '', () => useThing(id, a.action, a.verb), near);
+  for (const a of actionsOf(id)) add(`use:${a.action}`, `${a.verb} `, a.barred ? ` (${a.barred})` : '', () => useEntity(id, a.action, a.verb), near);
   const seat = occupiableOf(id);
   if (seat) add('sit', `${seat.action ?? 'sit'} on `, '', () => trySitOn(id), near);
-  if (!held && bagOf(id)?.physics?.kind === 'dynamic') add('punt', 'punt ', '', () => physicsApi.punt(id), () => physicsApi.canPunt(id));
+  if (!held && componentMapOf(id)?.physics?.kind === 'dynamic') add('punt', 'punt ', '', () => physicsApi.punt(id), () => physicsApi.canPunt(id));
   return out;
 }
 
@@ -43,7 +42,7 @@ function thingHit(clientX, clientY) {
   if (lock) ndc.set(0, 0); else ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   const targets = [];
-  const through = (id) => bagOf(id)?.clickthrough === true;
+  const through = (id) => componentMapOf(id)?.clickthrough === true;
   const holding = physicsApi.mine().length > 0;
   for (const [id, o] of entities) if (o && !through(id) && (holding || canGrab(id) || actionsOf(id).length || occupiableOf(id) || physicsApi.mine().includes(id))) targets.push(o);
   if (!targets.length) return null;
@@ -121,7 +120,7 @@ addEventListener('mouseup', (e) => {
   if (p.b === 0) { if (!base.length) return; void (base[0].reach ? fetchIt(id, base[0]) : base[0].run()); return; }
   const offers = [...base];
   if (canInspect && (over || pickedInspect || id === heldNow) && hooks.canInspectThing?.(id) !== false) {
-    const L = bagOf(id)?.label, name = typeof L === 'string' && L.trim() ? L.trim().slice(0, 40) : (nameOf(id) ?? id);
+    const L = componentMapOf(id)?.label, name = typeof L === 'string' && L.trim() ? L.trim().slice(0, 40) : (nameOf(id) ?? id);
     offers.push({ k: 'inspect', label: `inspect ${name}`, parts: ['inspect ', name, ''], run: () => hooks.inspect(id) });
   }
   if (!offers.length) return;

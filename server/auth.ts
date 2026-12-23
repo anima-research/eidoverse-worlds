@@ -5,35 +5,35 @@ import { ROOT, JOIN_TOKEN, RENDERER_TOKEN } from "./config.ts";
 import { writePrivate } from "./fs-util.ts";
 import { readTokenRegistry } from "../mcpl/token-registry.ts";
 import {
-  resolveCaller, sessionIdOf, type HnSession,
+  resolveCaller, sessionIdOf, type IdentitySession,
   type CallerInput, type CallerPolicy, type ResolvedCaller,
 } from "./caller.ts";
-export { sessionIdOf, type HnSession };
+export { sessionIdOf, type IdentitySession };
 
-import { HN_ISSUER_KEY, HN_ISS, HN_AUD } from "./aid1-issuer.ts";
-export { HN_ISSUER_KEY, HN_ISS, HN_AUD };
-export const HN_LOGIN_URL = process.env.HN_LOGIN_URL ?? `https://${HN_ISS}/login?audience=${HN_AUD}`;
-export const HN_REQUIRE_LOGIN = process.env.HN_REQUIRE_LOGIN === "1";
+import { IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE } from "./aid1-issuer.ts";
+export { IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE };
+export const IDENTITY_LOGIN_URL = process.env.IDENTITY_LOGIN_URL ?? process.env.HN_LOGIN_URL ?? `https://${IDENTITY_ISSUER}/login?audience=${IDENTITY_AUDIENCE}`;
+export const IDENTITY_REQUIRE_LOGIN = (process.env.IDENTITY_REQUIRE_LOGIN ?? process.env.HN_REQUIRE_LOGIN) === "1";
 export const SESSION_TTL_MS = 12 * 60 * 60_000;
 
-/** Bind resolveCaller to this world server's live session map, agent token registry, aid1 config, and door keys. */
+/** Bind resolveCaller to this world server's live session map, agent token registry, aid1 config, and join tokens. */
 export function worldCaller(input: CallerInput, policy: CallerPolicy): ResolvedCaller {
   return resolveCaller(input, {
-    sessions: hnSessions,
+    sessions: identitySessions,
     agentTokens,
-    aid1: HN_ISSUER_KEY ? { issuerKey: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD, requireScopes: ["worlds:join"] } : undefined,
+    aid1: IDENTITY_ISSUER_KEY ? { issuerKey: IDENTITY_ISSUER_KEY, iss: IDENTITY_ISSUER, aud: IDENTITY_AUDIENCE, requireScopes: ["worlds:join"] } : undefined,
     joinToken: JOIN_TOKEN,
     rendererToken: RENDERER_TOKEN,
   }, policy);
 }
 
-/** Verify a forwarded aid1 credential at a join-scoped door (ws join, upload) and hand back the identity it vouches
- *  for. The MCPL door (its own process and HN_* env) shares resolveCaller/aid1Slug and keeps its own store. */
+/** Verify a forwarded aid1 credential at a join-scoped endpoint (ws join, upload) and hand back the identity it vouches
+ *  for. The MCPL server (its own process and IDENTITY_* env) shares resolveCaller/aid1Slug and keeps its own store. */
 export function aid1JoinIdentity(tok: string): { slug: string; payload: Aid1Payload } | null {
   return worldCaller({ token: tok }, { allowAid1: true, aid1Kind: "any" }).aid1;
 }
 
-/** The account an agent credential proves, the one derivation every door uses (account shapes: server/directory.ts header):
+/** The account an agent credential proves, the one derivation every endpoint uses (account shapes: server/directory.ts header):
  *  null = no credential; `refused` = one was given and isn't a verified agent's. */
 export function accountOf(tok: string): { account: string; name: string } | { refused: string } | null {
   if (!tok) return null;
@@ -42,15 +42,15 @@ export function accountOf(tok: string): { account: string; name: string } | { re
   return { refused: r.refused ?? "that agent credential didn't verify" };
 }
 
-export const hnSessions = new Map<string, HnSession>();
-export const hnJti = new JtiCache();
-export function sessionFromCookie(cookie: string | null): HnSession | null {
+export const identitySessions = new Map<string, IdentitySession>();
+export const usedSessionJtis = new JtiCache();
+export function sessionFromCookie(cookie: string | null): IdentitySession | null {
   return worldCaller({ cookie }, { allowSession: true }).session;
 }
 
 /** The session a request's cookie proves: only from this server's own page (Sec-Fetch-Site same-origin; a sibling subdomain
  *  is refused too), or with no fetch metadata (a native client). */
-export function sessionOfRequest(req: Request): HnSession | null {
+export function sessionOfRequest(req: Request): IdentitySession | null {
   return worldCaller({ req }, { allowSession: true }).session;
 }
 
@@ -61,31 +61,31 @@ export function crossSiteUpgrade(req: Request): boolean {
   const origin = req.headers.get("origin"); if (origin === null) return false;
   try { return new URL(origin).origin !== ownOrigin(req); } catch { return true; }   // "null" (an opaque origin) too
 }
-/** This server's one public origin (scheme, host, port): HN_NATIVE_ORIGIN when set (behind a proxy), else the request's own.
+/** This server's one public origin (scheme, host, port): IDENTITY_NATIVE_ORIGIN (or legacy HN_NATIVE_ORIGIN) when set (behind a proxy), else the request's own.
  *  Throws when that isn't an http(s) URL: a scheme-less "localhost:8940" has the opaque origin "null", which a chrome-extension://
  *  Origin shares, so both callers (crossSiteUpgrade, native-login) read a throw as no origin of ours. */
 export function ownOrigin(req: Request): string {
-  const conf = process.env.HN_NATIVE_ORIGIN, url = new URL(req.url);
+  const conf = process.env.IDENTITY_NATIVE_ORIGIN ?? process.env.HN_NATIVE_ORIGIN, url = new URL(req.url);
   const own = new URL(conf || `${url.protocol}//${req.headers.get("host") ?? url.host}`).origin;
-  if (!/^https?:\/\//.test(own)) throw new TypeError(`HN_NATIVE_ORIGIN is not an http(s) origin: ${conf}`);
+  if (!/^https?:\/\//.test(own)) throw new TypeError(`IDENTITY_NATIVE_ORIGIN is not an http(s) origin: ${conf}`);
   return own;
 }
 
-const SESSIONS_FILE = resolve(process.env.SESSIONS_PATH ?? process.env.HN_SESSIONS_FILE ?? join(ROOT, ".sessions.json"));
+const SESSIONS_FILE = resolve(process.env.SESSIONS_PATH ?? process.env.IDENTITY_SESSIONS_FILE ?? process.env.HN_SESSIONS_FILE ?? join(ROOT, ".sessions.json"));
 export function saveSessions() {
   try {
-    const live = [...hnSessions].filter(([, s]) => s.exp > Date.now());
+    const live = [...identitySessions].filter(([, s]) => s.exp > Date.now());
     writePrivate(SESSIONS_FILE, JSON.stringify(Object.fromEntries(live)));
   } catch (e) { console.log(`[auth] session save failed: ${e}`); }
 }
 try {
   if (existsSync(SESSIONS_FILE)) {
-    const raw = JSON.parse(readFileSync(SESSIONS_FILE, "utf8")) as Record<string, HnSession>;
+    const raw = JSON.parse(readFileSync(SESSIONS_FILE, "utf8")) as Record<string, IdentitySession>;
     for (const [sid, s] of Object.entries(raw)) {
-      if (/^[a-f0-9]{64}$/.test(sid) && s.exp > Date.now()) hnSessions.set(sid, s);
+      if (/^[a-f0-9]{64}$/.test(sid) && s.exp > Date.now()) identitySessions.set(sid, s);
     }
-    if (hnSessions.size) console.log(`[auth] restored ${hnSessions.size} live session(s)`);
-    const odd = [...hnSessions.values()].filter((s) => !String(s.sub).startsWith("human:"));
+    if (identitySessions.size) console.log(`[auth] restored ${identitySessions.size} live session(s)`);
+    const odd = [...identitySessions.values()].filter((s) => !String(s.sub).startsWith("human:"));
     if (odd.length) console.log(`[auth] ${odd.length} session(s) refused (sub isn't human:…; proves nobody; kept on disk until it expires): ${odd.map((s) => s.name).join(", ")}`);
   }
 } catch (e) { console.log(`[auth] session restore failed (starting empty): ${e}`); }

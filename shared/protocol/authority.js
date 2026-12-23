@@ -49,8 +49,8 @@ import { MOD_VERBS } from "./authority/moderation.js";
 import { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, toggleOf } from "./authority/use.js";
 import { buildCreateFrom, buildPublish, buildUpdate, thingSaid } from "./authority/blueprints.js";
 import { READ_VERBS } from "./authority/reads.js";
-import { actIndexOf, buildSky, buildUndo, buildWeather } from "./authority/undo.js";
-export { actIndexFresh, actIndexOf, entityBefore, undoDepth } from "./authority/undo.js";
+import { requestIndexOf, buildSky, buildUndo, buildWeather } from "./authority/undo.js";
+export { requestIndexFresh, requestIndexOf, entityBefore, undoDepth } from "./authority/undo.js";
 import { DRY, DUTY, allScripts, budgetOf, dutyLeft, dutyLog, installCheck, logRt, overCpu, particlesCheck, pauseOnly, pausedBy, presentOf, rtKey, rtOf, sampleOf, scopeIds, scriptCeiling, scriptDefaults, scriptDepth, scriptMemo, scriptRights, scriptsCfg, sponsorOf, uploadEffect } from "./authority/scripts.js";
 export { DUTY, scriptCeiling, scriptDefaults, setScriptConfig, setScriptDuty, unpaused } from "./authority/scripts.js";
 import { SCRIPT_VERBS, activate, drainAll, heldEvent } from "./authority/script-run.js";
@@ -69,7 +69,7 @@ import { Admitted, REPAIR_COMP, SAY_MAX, admit, countRefused, lacks, lockCheck, 
 export { keyKind, seniorOwnerOf } from "./authority/gate.js";
 import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouching, stampMedia, stampModelHash, stampShapes, stripDry, touched, touchedOf, warnOrNot, warnings, withoutRefs } from "./authority/follow-ups.js";
 export { TOUCH_HORIZON } from "./authority/follow-ups.js";
-import { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needThing, notAThing, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
+import { requestEntry, requestOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needEntity, refuseSocket, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
 import { objectIn } from "./objects.js";
 import { inspects, perceivable, perceivedReply } from "./perceive.js";
@@ -186,7 +186,7 @@ const withoutBuild = (verb, a) => (verb === "set" || verb === "delete") && a?.id
 /** Every thing id a request names in an argument the verb spec types as one, and in expect, for a reader without
  *  inspect: each one they can't perceive is swapped, in `args`, for a fresh id that names nothing, so the verb answers
  *  exactly as for a thing that isn't there. The map (fresh → named) is how the answer, guess and the request's own
- *  entry (actEntry) speak of it again by the name the asker gave (unalias); null when nothing was swapped. Ids this
+ *  entry (requestEntry) speak of it again by the name the asker gave (unalias); null when nothing was swapped. Ids this
  *  request mints are skipped. The build verbs don't get here for such a reader (BUILD_VERBS), but for a role on @world. */
 function unseenAsMissing(w, verb, args, minted) {
   const st = w.state(), ever = w.everIds?.() ?? new Set(); let alias = null; const as = new Map();
@@ -292,7 +292,7 @@ function guess(s, opts) {
 /** A guess among the things in `st` (@world too, unless `room` is false): for a reader without inspect, only those they
  *  perceive (askerSees), so a thing they can't is never offered and never takes a place in the three. guess itself
  *  guesses among words, and leaves every word in. */
-const guessThing = (s, st, room = true) => guess(s, Object.keys(st.entities).filter((k) => (room || k !== "@world") && (!CTX.seen || CTX.seen(k))));
+const guessEntity = (s, st, room = true) => guess(s, Object.keys(st.entities).filter((k) => (room || k !== "@world") && (!CTX.seen || CTX.seen(k))));
 
 
 const VERBS = {
@@ -313,15 +313,15 @@ const VERBS = {
 export const VERB_NAMES = Object.freeze(Object.keys(VERBS));
 /** Sends one act of a fork's copy (server/world-log.ts copyInto), as create, set and delete requests. It is logged as the verb fork-copy. */
 export function forkCopy(w, actor, args) { const prev = CTX.forking; CTX.forking = true; try { return request(w, actor, "fork-copy", args); } finally { CTX.forking = prev; } }
-/** A server operator's recorded repair. NARROW: set / delete of @world's door components (roles:<id>, access,
+/** A server operator's recorded repair. NARROW: set / delete of @world's access/role components (roles:<id>, access,
  *  default-role, role-defs) and unban; everything else is refused before the authority is entered.
  *  RECORDED: the act is the operator's own, its body carries `operator: true`. Not god mode: shape, value, roles and
  *  last-owner checks still apply. Only the server reaches it (operator-repair message); no request word does. */
 export function operatorRepair(w, actor, verb, args = {}) {
-  const door = (verb === "set" || verb === "delete") && args && args.id === "@world" && REPAIR_COMP(args.component);
-  if (!(door || verb === "unban"))
+  const accessComp = (verb === "set" || verb === "delete") && args && args.id === "@world" && REPAIR_COMP(args.component);
+  if (!(accessComp || verb === "unban"))
     return { ok: false, refused: { code: "rights", reason: `an operator's repair covers @world's roles, access, default-role and role-defs (set, delete), and lifting a ban or kick (unban); not ${String(verb).slice(0, 32)}${args?.component !== undefined ? ` ${String(args.component).slice(0, 64)}` : ""}`,
       fix: "anything else goes through the world's own roles: repair a role (set {id: '@world', component: 'roles:<id>', value: {role: 'owner'}}), then act as that person" } };
   CTX.operator = actor; try { return request(w, actor, verb, args); } finally { CTX.operator = false; }
 }
-Object.assign(UP, { workOf, actEntry, actOf, activate, admit, body, boundsOf, changeEntry, changeShape, commit, danglingRefs, dist, enter, guess, guessThing, gripPoint, historyDiff, holdsRefs, homeScale, isNum, lacks, lastTouch, letGoEdited, lockCheck, mint, nearMiss, needThing, needWords, notAThing, offRefuse, opsTouching, outsideWorld, rateCheck, request, resolve, restampEngine, returnDue, returnHome, returnPlan, sameHome, occupantOf, occupyRights, serverWritten, setOccupant, settleSim, occupantOn, touchedOf, unknownKeys, vec3s, warnings, withoutRefs });
+Object.assign(UP, { workOf, requestEntry, requestOf, activate, admit, body, boundsOf, changeEntry, changeShape, commit, danglingRefs, dist, enter, guess, guessEntity, gripPoint, historyDiff, holdsRefs, homeScale, isNum, lacks, lastTouch, letGoEdited, lockCheck, mint, nearMiss, needEntity, needWords, refuseSocket, offRefuse, opsTouching, outsideWorld, rateCheck, request, resolve, restampEngine, returnDue, returnHome, returnPlan, sameHome, occupantOf, occupyRights, serverWritten, setOccupant, settleSim, occupantOn, touchedOf, unknownKeys, vec3s, warnings, withoutRefs });

@@ -125,7 +125,7 @@ for (const kind of ["track", "clip"]) {
 
 // the door's seat lines name the door's way off, not a person's X, get up or jump
 { const { describeBody, bodyOf } = await import("../../shared/socket-body.js");
-  const script = describeBody("seat", bodyOf({ leaveBy: "script" }), { door: true }), any = describeBody("seat", bodyOf({}), { door: true });
+  const script = describeBody("seat", bodyOf({ leaveBy: "script" }), { forAgent: true }), any = describeBody("seat", bodyOf({}), { forAgent: true });
   ok(/vacate \{escape: true\}/.test(script) && !/hold X|get up|jump/.test(script + any) && /vacate, or a move/.test(any), "the door's seat lines say vacate", [script, any]);
   ok(/hold X/.test(describeBody("seat", bodyOf({ leaveBy: "script" }))), "a person's still says hold X (the control)"); }
 

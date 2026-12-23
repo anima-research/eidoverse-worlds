@@ -1,16 +1,16 @@
 import { randomBytes } from "node:crypto";
-import type { HnSession } from "./auth.ts";
+import type { IdentitySession } from "./auth.ts";
 import { readCapped } from "./request-body.ts";
 
 const originOf = (v: string) => { try { return new URL(v).origin; } catch { return null; } };
-export const isNativeSession = (s: HnSession) => s.native === true || s.nativeWorld !== undefined;
+export const isNativeSession = (s: IdentitySession) => s.native === true || s.nativeWorld !== undefined;
 
 type Options = {
   /** This server's public origin, or a reader of it per request (routes pass auth.ts ownOrigin: HN_NATIVE_ORIGIN when set,
    *  else the request's own, so a self-hosted server with none configured pairs on its own origin, never another site's). */
   origin: string | ((req: Request) => string); login: string; enabled: boolean;
-  session(cookie: string | null): HnSession | null;
-  issue(session: HnSession): string;
+  session(cookie: string | null): IdentitySession | null;
+  issue(session: IdentitySession): string;
   now?: () => number;
 };
 type Pair = { code: string; exp: number; pollAt: number; browserCookie?: string; denied?: boolean };
@@ -95,7 +95,7 @@ export function createNativeLogin(o: Options) {
       // a proxy that sends only the client's address is the TLS front the repo ships (deploy/nginx-eidoverse.conf from before its
       // X-Forwarded-Proto line; deploy-vps.sh never installs nginx). Plain http with neither is a direct request: no Secure, or a
       // cookie jar drops it over http. An operator's readable http HN_NATIVE_ORIGIN is believed over the guess (a typo is no statement)
-      const stated = own !== "" && (typeof o.origin === "string" || !!process.env.HN_NATIVE_ORIGIN);
+      const stated = own !== "" && (typeof o.origin === "string" || !!(process.env.IDENTITY_NATIVE_ORIGIN ?? process.env.HN_NATIVE_ORIGIN));
       const proto = req.headers.get("x-forwarded-proto") ?? (!stated && (req.headers.has("x-real-ip") || req.headers.has("x-forwarded-for")) ? "https" : null);
       // world_scope "*" for native clients from before native sessions became ordinary ones, which read a missing scope as one world
       return json(200, { name: s.name, expires_in: seconds, world_scope: "*" }, {

@@ -6,13 +6,13 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, saysIn, scratchState, startDoor, startServer } from "../harness/harness.ts";
+import { createTestWorlds, saysIn, scratchState, startMcpl, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-spokensay-"));
-foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
+createTestWorlds(worldsDir, ["commons"]);   // joining never founds a world
 // a scratch enrolment both doors honour ("dev-token" is in the tracked example, which the registry refuses anywhere)
 const tokensPath = join(worldsDir, "tokens.json");
 await Bun.write(tokensPath, JSON.stringify({ "spokensay-labtok": { id: "claude", name: "Claude", world: "commons" } }));
@@ -20,7 +20,7 @@ const S = suite("spoken-say-door");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
 
 let world: Awaited<ReturnType<typeof startServer>> | null = null;
-let mcpl: Awaited<ReturnType<typeof startDoor>> | null = null;
+let mcpl: Awaited<ReturnType<typeof startMcpl>> | null = null;
 const showLog = (log: string, name: string) => {
   for (const [label, f] of [["out", log], ["err", log + ".err"]] as const) {
     try { const text = readFileSync(f, "utf8"); if (text.trim()) console.log(`--- ${name} ${label} (tail) ---\n${text.split("\n").slice(-15).join("\n")}`); } catch { /* none */ }
@@ -34,7 +34,7 @@ try {
   );
   if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.logPath}`);
   const WPORT = world.port;
-  mcpl = await startDoor(
+  mcpl = await startMcpl(
     { ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`, MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json" },
     worldsDir, { from: 11800, ms: 20_000, tag: "door" },
   );

@@ -408,7 +408,7 @@ try {
     check("V2b read-only inspector mode (no build permission) hides Create, Undo, transform tools, and viewport chrome (painted), keeping Select (#562)",
       v2b.tools.length === 1 && v2b.tools[0] === 'select' && v2b.undoPainted === false && v2b.createExists === true && v2b.createPainted === false && v2b.vbarHidden === true && v2b.viewHidden === true, v2b);
     await page(`(await import('/lib/edit/build.js')).setReadOnlyMode(false, { quiet: true }); return true;`);
-    // V2c (#562 phone inspector): at 390×844, leave isn't covered by #lantern-pill, and opening Chat via ••• → Chat
+    // V2c (#562 phone inspector): at 390×844, leave isn't covered by #command-bar-pill, and opening Chat via ••• → Chat
     // shows a floating chat box on screen with height > 0 on both Objects and Details tabs.
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await waitFor(`innerWidth === 390 && innerHeight === 844`);
@@ -418,7 +418,7 @@ try {
       const leave = document.querySelector('.edit-ro-leave');
       const lr = leave?.getBoundingClientRect();
       const hit = lr ? document.elementFromPoint(lr.left + lr.width / 2, lr.top + lr.height / 2) : null;
-      const pill = document.getElementById('lantern-pill')?.getBoundingClientRect();
+      const pill = document.getElementById('command-bar-pill')?.getBoundingClientRect();
       document.querySelector('#dock .dock-more')?.click();
       document.querySelector('#dock button[data-toggles="chat"]')?.click();
       const box = () => { const c = W.getFrame('chat'); const r = c?.el.getBoundingClientRect();
@@ -511,7 +511,7 @@ try {
     check("F4 release = ONE act: set the pebble's transform (local to the plinth), expecting where it was", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "set" && myActs().at(-1).e.body.args.id === IDS.of("pebble") && !!myActs().at(-1).e.body.args.expect), myActs().slice(n0).map((a) => a.e.body.args));
     const moved = await waitDisk(() => JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform) !== preT);   // the change entry, which lands after the request F4 saw
     const setT = disk().entities[IDS.of("pebble")]?.c.transform;   // the echo: the page's replica holds the authority's transform, then a frame draws it
-    const echoed = await waitFor(`import('/lib/world.js').then((m) => JSON.stringify(m.bagOf('pebble')?.transform) === ${JSON.stringify(JSON.stringify(setT ?? null))})`); await frames(2);
+    const echoed = await waitFor(`import('/lib/world.js').then((m) => JSON.stringify(m.componentMapOf('pebble')?.transform) === ${JSON.stringify(JSON.stringify(setT ?? null))})`); await frames(2);
     const pAfter = (await geo(0, 0)).P;
     check("F5 …and once the authority's echo is drawn, the pebble is where the drag left it", moved && echoed && Math.hypot(...d(pAfter, p1)) < 0.02, { moved, echoed, pAfter, p1 });
     // a mesh drag of a thing I locked asks too (the old client stopped it before the authority was asked)
@@ -622,7 +622,7 @@ try {
 
   // the pivot (research 52): handles sit at the pivot, and a turn goes ABOUT it (the thing swings round, not in place)
   check("(setup) a crate 'pv' with its pivot 1 m along its own x", (await bobReq("create", { id: "pv", model: CRATE, components: { transform: { pos: [10, 0, 10], q: [0, 0, 0, 1], scale: [1, 1, 1] }, pivot: { pos: [1, 0, 0] } } })).ok);
-  await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('pv') && !!m.bagOf('pv')?.pivot)`, 12000);
+  await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('pv') && !!m.componentMapOf('pv')?.pivot)`, 12000);
   await page(`(await import('/lib/scene-graph.js')).sceneSelect('pv'); (await import('/lib/edit/build.js')).setTool('rotate'); return true;`);
   check("PV1 the rotate handles sit at the pivot (11, 0, 10), not the origin", await waitFor(`(() => { const g = __gizmo(); return g.attached === 'pv' && Math.abs(g.proxyPos[0] - 11) < 1e-6 && Math.abs(g.proxyPos[2] - 10) < 1e-6; })()`), await evalJson(`__gizmo().proxyPos`));
   const nPv = myActs().length;

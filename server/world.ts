@@ -8,7 +8,7 @@ import { gateReach, reachHitsOf } from "./reach-gate.ts";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { admitMessage, newBucket, type MsgBucket } from "./msg-rate.ts";
 import { accessTrace, lookup } from "./world-index.ts";
-import { collidedVisitorText, caseCollidedOperatorText } from "./role-conflict.ts";
+import { roleConflictVisitorText, caseConflictOperatorText } from "./role-conflict.ts";
 import { SpeechGate } from "./speech-gate.ts";
 import { Sight } from "./sight.ts";
 import { setSfuSpeechGate } from "./sfu-adapter.ts";
@@ -65,7 +65,7 @@ export type Client = {
   /** Last log seq delivered to this connection (#67): used to emit `after` when withheld says were skipped. */
   sentSeq?: number;
   /** Listener-side narrow-only hearing cap in metres (#67), presence-only, never logged. */
-  earmuffsRadius?: number | null;
+  maxHearingRadius?: number | null;
   speechStateKey?: string;
   /** Does this connection inspect (server/sight.ts)? Set at each snapshot; a change sends it a fresh cut. */
   sightAll?: boolean;
@@ -76,7 +76,7 @@ export type Client = {
   lastHeardAt?: number;
   stallProbedAt?: number;
   stalled?: boolean;
-  /** Upstream MCPL door↔host liveness (#530): reported by a door via `host-stalled`, OR'd with `stalled` for broadcast/snapshot. */
+  /** Upstream MCPL server↔host liveness (#530): reported via `host-stalled`, OR'd with `stalled` for broadcast/snapshot. */
   hostStalled?: boolean;
   hostStalledAt?: number;
   /** Server-held kinematic position for relay body-range checks (#344). */
@@ -268,8 +268,8 @@ export class World {
     this.speechGate = new SpeechGate(this);
     if (!isWorldSaved(name)) throw new Error(`world "${name}" holds no log here (a world saved by the old protocol is translated once, in place: bun tools/world.ts translate <its name>)`);
     { const e = lookup(name);
-      if (e.kind === "collided") throw new Error(collidedVisitorText(name, e.ids));
-      if (e.kind === "case-collided") throw new Error(caseCollidedOperatorText(name, e.siblings)); }   // §7 / case-collision: not served, nothing deleted
+      if (e.kind === "role-conflict") throw new Error(roleConflictVisitorText(name, e.ids));
+      if (e.kind === "case-conflict") throw new Error(caseConflictOperatorText(name, e.siblings)); }   // §7 / case-conflict: not served, nothing deleted
     this.log = this.openLog();
     this.openSeq = this.log.snapSeq + 1;
     setSfuSpeechGate(this.name, (l, s) => this.speechGate.canHearVoice(l, s));

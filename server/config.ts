@@ -81,7 +81,7 @@ export const JOIN_RATE = envNumber("JOIN_RATE", 1, (n) => n >= 0);
 export const JOIN_BURST = envNumber("JOIN_BURST", 5, (n) => Number.isInteger(n) && n >= 1);
 /** Open websockets one address may hold (an IPv6 /64 is one address): 512, room for a venue or a campus behind one NAT,
  *  each person with aux legs (a socket flood from one address still stops there). The box's own loopback (its renderers,
- *  its agent door) is not counted. 0: no limit. */
+ *  its MCPL server) is not counted. 0: no limit. */
 export const WS_PER_ADDRESS = envNumber("WS_PER_ADDRESS", 512, (n) => Number.isInteger(n) && n >= 0);
 
 export const FRAME_MS = 66;

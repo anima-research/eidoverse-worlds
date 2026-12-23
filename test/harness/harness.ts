@@ -287,7 +287,7 @@ export async function startServer(
  *  Logs go to `<logDir>/<tag or door-<port>>.log(.err)`. Resolves once `/healthz` answers `ok <nonce>`, killing a timed-out
  *  live child. If another listener holds the port before this child binds it (and no fixed `port` is pinned), the child is
  *  stopped and a fresh port is tried, at most twice. */
-export async function startDoor(
+export async function startMcpl(
   env: Record<string, string | undefined>,
   logDir: string,
   opts: { from?: number; port?: number; ms?: number; cwd?: string; args?: string[]; tag?: string } = {},
@@ -388,7 +388,7 @@ export function scratchState(opt?: string, relay?: string): { OPT_DIR: string; R
  *  §3.2.7, security review 10-06 H3: a name with no world behind it is refused), so a test that joins one founds it
  *  first, the way an operator does: `bun tools/world.ts found <name> --owner <who>`. `owner` is the name the owner
  *  joins with (on a TRUST_NAMES=1 server that typed name IS the founder's account local:<name>). */
-export function foundWorlds(worldsDir: string, names: string[], owner = "owner", optDir?: string) {
+export function createTestWorlds(worldsDir: string, names: string[], owner = "owner", optDir?: string) {
   for (const name of names) {
     const r = Bun.spawnSync([process.execPath, join(ROOT, "tools/world.ts"), "found", name, "--owner", owner], {
       cwd: ROOT, env: { ...process.env, ...scratchState(optDir), WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });   // tools/world.ts loads config.ts, which makes OPT_DIR
@@ -519,7 +519,7 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
   });
   const track = <T extends Bun.Subprocess>(p: T): T => { ownChild(p); onCleanup(() => closeChild(p)); return p; };
   await opts.prepare?.(SCRATCH);
-  if (opts.worlds?.length) foundWorlds(join(SCRATCH, "worlds"), opts.worlds, opts.owner);
+  if (opts.worlds?.length) createTestWorlds(join(SCRATCH, "worlds"), opts.worlds, opts.owner);
   const EIDOVERSE_DIR = opts.serverEnv?.EIDOVERSE_DIR ?? process.env.EIDOVERSE_DIR ?? join(ROOT, "..", "eidoverse-video");
   const child = await ownedChild({
     entry: join(ROOT, "server", "server.ts"),

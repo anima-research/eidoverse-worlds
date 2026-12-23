@@ -48,7 +48,7 @@ const DEFAULT_OFFSET: [number, number, number] = [0, 0, 0];
 /** Marks a refusal on a part-riding socket, so partHint can tell the agent that retrying won't help. */
 export const PART_UNAVAILABLE = "part geometry unavailable here";
 export const partHint = (why: string) => (why.includes(PART_UNAVAILABLE)
-  ? "; asking again won't change that (this door can't place a model's parts), but a point near it will: face {x, z} or move {to: [x, z]} at coordinates beside it"
+  ? "; asking again won't change that (this server can't place a model's parts), but a point near it will: face {x, z} or move {to: [x, z]} at coordinates beside it"
   : "");
 const socketOf = (e: { comp?: Record<string, any> } | undefined) => {
   const s = e?.socket; return s && typeof s === "object" && !Array.isArray(s) ? s : undefined; };

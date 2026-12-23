@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RtpHeader, RtpPacket } from "werift";
-import { ROOT, foundWorlds, scratchState, startServer } from "../harness/harness.ts";
+import { ROOT, createTestWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { pause, tryUntil, until } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -309,7 +309,7 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 
 // ---- 2. Live world server + in-process SFU end-to-end proof ----
 const W = mkdtempSync(join(tmpdir(), "ew-agent-audio-"));
-foundWorlds(W, ["commons"], "owner");
+createTestWorlds(W, ["commons"], "owner");
 const tokensPath = join(W, "tokens.json");
 const AGENT_TOK = "agent-audio-test-token";
 writeFileSync(tokensPath, JSON.stringify({

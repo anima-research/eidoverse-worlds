@@ -19,7 +19,7 @@ import * as fp from "../../client/lib/avatar/fp-view.js";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, readSequencerLog, ROOT, scratchSequencer, startServer } from "../harness/harness.ts";
+import { createTestWorlds, readSequencerLog, ROOT, scratchSequencer, startServer } from "../harness/harness.ts";
 import { pause, tryUntil, until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -73,7 +73,7 @@ const WORLD = "framing", TOKEN = "shotframe-test", RTOKEN = "shotframe-renderer-
 // the world is founded first (joining never founds one), joins fold the log (replica: true), the broker speaks
 // capture / capture-result, the agent's tool is screenshot, and a box with a door key keeps /worlds and /screenshot behind it
 const WORLDS = mkdtempSync(join(tmpdir(), "shotframe-"));
-foundWorlds(WORLDS, [WORLD]);
+createTestWorlds(WORLDS, [WORLD]);
 const KEY = { headers: { authorization: `Bearer ${TOKEN}` } };
 const LOGS = mkdtempSync(join(tmpdir(), "shotframe-logs-"));
 const { port: PORT, proc: seq, dead, logPath: seqLog, errPath: seqErr } = await startServer({ ...process.env, JOIN_TOKEN: TOKEN, RENDERER_TOKEN: RTOKEN, SKIP_OPT_SWEEP: "1", WORLDS_DIR: WORLDS }, LOGS, { from: 8000 });
@@ -229,7 +229,7 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
 {
   const scratch = mkdtempSync(join(tmpdir(), "ew-screenshots-"));
   mkdirSync(join(scratch, "opt"));
-  foundWorlds(join(scratch, "worlds"), ["screenshot-test", "other-world", "sweep-lobby", "sweep-build"]);
+  createTestWorlds(join(scratch, "worlds"), ["screenshot-test", "other-world", "sweep-lobby", "sweep-build"]);
   writeFileSync(join(scratch, "tokens.json"), JSON.stringify({ "sweep-agent-token": { id: "sweep-agent", name: "Sweep agent" } }));   // the sweep's agent: an enrolment
   const BROKER_RTOKEN = "screenshot-test-renderer";
   const brokerSrv = await startServer({ ...process.env,

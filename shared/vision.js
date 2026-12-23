@@ -2,7 +2,7 @@
  * Shared agent vision configuration, resolution/format normalization, 3-layer override merge,
  * GPU budget clamping, and vision token-cost estimation (docs/design/LOCAL-INFERENCE-STACK.md).
  *
- * Pure ES module (zero DOM, zero server imports) shared across server, client, and MCPL door.
+ * Pure ES module (zero DOM, zero server imports) shared across server, client, and MCPL server.
  */
 
 export const VISION_MODES = Object.freeze(["on-demand", "per-wake", "stream"]);

@@ -760,7 +760,7 @@ const CHAT_LOCAL = {
   w() { logChat('*', 'whisper was removed: everything said in a world is public (everyone here hears it). To address someone, @mention them.'); },
   ghost() { logChat('*', "ghost was removed: you can't hide your body in a world (spectators, who have none, aren't listed). To quiet someone, /mute them; to remove them, /kick or /ban."); },
   name(rest, arg) {
-    if (!arg) { logChat('*', `you are ${CONFIG.name} — renaming mid-visit isn't supported yet (?door=1 re-opens the front door; a Discord-verified name is Discord's)`); return; }
+    if (!arg) { logChat('*', `you are ${CONFIG.name} — renaming mid-visit isn't supported yet (?join=1 re-opens the join screen; a Discord-verified name is Discord's)`); return; }
     bus.emit('command', { cmd: 'rename', arg });
   },
   me(rest, arg) { if (arg) onSend(`* ${CONFIG.name} ${arg}`); },

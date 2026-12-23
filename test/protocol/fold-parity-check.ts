@@ -36,7 +36,7 @@ Object.assign(process.env, { WORLDS_DIR: W, BACKUPS_DIR: path.join(root, "backup
 const A = await import("../../shared/protocol/authority.js"); const { request, settle, checkpointNow, creatorOf, lastSetterOf, sanctionsNow, seniorOwnerOf } = A;
 const { readLog, fold, jcs, worldIdOf } = await import("../../shared/protocol/fold.js");
 const { seal } = await import("../../shared/protocol/authority/storage.js");
-const { actIndexOf, entityBefore } = await import("../../shared/protocol/authority/undo.js");
+const { requestIndexOf, entityBefore } = await import("../../shared/protocol/authority/undo.js");
 const { digestOf } = await import("../../shared/protocol/sim-layer.js");
 const { openLive } = await import("../harness/lab-host.ts");
 const { custodyAt } = await import("../../server/custody.ts");
@@ -68,7 +68,7 @@ const first = (a, b) => { const x = J(a), y = J(b); if (x === y) return null; le
 /** Every reader's answer (a live world's): what a boot must not change. */
 function readers(w) {
   const n = w.entries.length, st = w.state(), ids = Object.keys(st.entities ?? {}).sort();
-  const X = actIndexOf(w); const actors = [...new Set([...X.actsOf.keys()])].sort();
+  const X = requestIndexOf(w); const actors = [...new Set([...X.actsOf.keys()])].sort();
   const page = (verb, args, key) => { const out = []; let a = { ...args }; for (let k = 0; k < 400; k++) { const r = request(w, "rowan", verb, a); out.push(r); const c = r?.[key]; if (!r?.ok || c == null || !r.more && !r.hasMore && key !== "next") break; if (key === "next" && r.next === undefined) break; a = { ...args, before: key === "next" ? r.next : c }; if (!(r.entries?.length || r.records?.length)) break; } return out; };
   const sf = w.simPeek();
   return {
@@ -119,7 +119,7 @@ async function equivalent(label, dir, { writes = true, wantTail = true, mustWrit
   else ok(onDisk(wa) === 0, `FP2 ${label}: a log whose views aren't carried boots whole`, { onDisk: onDisk(wa) });
   const d = first(readers(wa), readers(wb)); ok(!d, `FP2 ${label}: every reader answers as the whole-log boot`, d);
   if (writes && wa.state().status === "ok") {
-    const old = actIndexOf(wb).actsOf.get("rowan")?.find((q) => wb.entries[q].verb === "set" && actIndexOf(wb).resultOf.has(q) && !actIndexOf(wb).undone.has(q));
+    const old = requestIndexOf(wb).actsOf.get("rowan")?.find((q) => wb.entries[q].verb === "set" && requestIndexOf(wb).resultOf.has(q) && !requestIndexOf(wb).undone.has(q));
     const id = Object.keys(wb.state().entities).find((k) => k !== "@world");
     const steps = [["set", { id, component: "label", value: "after the boot" }], ["create", { id: "fp-new", components: { label: "new" } }], ...(old !== undefined ? [["undo", { act: old }]] : []), ["say", { text: "after the boot" }]];
     const replies = steps.map(([v, x]) => { T += 900; return [request(wa, "rowan", v, x), request(wb, "rowan", v, x)]; });
@@ -136,7 +136,7 @@ async function equivalent(label, dir, { writes = true, wantTail = true, mustWrit
     const cr = ids.filter((id) => J(creatorOf(wa, id)) !== J(creatorOf(bare, id)));
     const whole = Object.create(wa); whole.touching = undefined;   // modlog's loop over every entry
     const ml = J(request(wa, "rowan", "modlog", { limit: 200 })) === J(request(whole, "rowan", "modlog", { limit: 200 }));
-    const E = La.live.entries, X = actIndexOf(La.live), hist = [];
+    const E = La.live.entries, X = requestIndexOf(La.live), hist = [];
     for (let i = E.length - 1; i >= 0; i--) { const e = E[i]; if (!e || e.kind !== "say" || e.body?.commit !== undefined) continue; hist.push(e.seq); }
     const paged = logReaders(La).pages.flatMap((p) => p.entries.map((x) => x.seq)).sort((a, b) => b - a);
     const cuts = ["rowan", "ash"].filter((a) => J(La.clientSnapshot(a).mine) !== J((X.actsOf.get(a) ?? []).filter((q) => !["create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && A.undoDepth(La.live, q) % 2 === 0 && !X.undone.has(q) && X.resultOf.has(q)).slice(-UNDO_DEPTH)));

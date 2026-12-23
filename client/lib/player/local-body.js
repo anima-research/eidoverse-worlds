@@ -16,7 +16,7 @@ import {
   myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw,
 } from './controller.js';
 import { camera } from '../core.js';
-import { avatarMounts, mountTransform, bags, bagOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
+import { avatarMounts, mountTransform, bags, componentMapOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
 import { outOfMyView } from '../edit/my-view.js';
 import { sendAnim } from '../net.js';
 import { readActions, cancelPrompt, jumpPrompt, deviceLabel } from './input.js';

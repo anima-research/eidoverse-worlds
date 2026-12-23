@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort } from "../../test/harness/harness.ts";
+import { createTestWorlds, freePort } from "../../test/harness/harness.ts";
 import { idAliases } from "../../test/harness/id-alias.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { PERSON_ID } from "../../shared/protocol/ids.js";
@@ -72,9 +72,9 @@ const SUFFIXES = ["", "-hist", "-noise", "-ground", "-light", "-pose"];
 let server: ReturnType<typeof spawn> | null = null;
 async function startServer() {
   if (EXTERNAL) return;
-  foundWorlds(worldsDir, [WORLD, `${WORLD}-hist`, `${WORLD}-noise`, `${WORLD}-pose`], "alice");
-  foundWorlds(worldsDir, [`${WORLD}-ground`], "groundskeeper");
-  foundWorlds(worldsDir, [`${WORLD}-light`], "lampsmith");
+  createTestWorlds(worldsDir, [WORLD, `${WORLD}-hist`, `${WORLD}-noise`, `${WORLD}-pose`], "alice");
+  createTestWorlds(worldsDir, [`${WORLD}-ground`], "groundskeeper");
+  createTestWorlds(worldsDir, [`${WORLD}-light`], "lampsmith");
   // process.execPath, not "bun": on Windows the PATH "bun" is a .cmd shim that exits at once, so the pid we hold is
   // dead, kill() reaps nothing, and the orphaned sequencer answers the NEXT run's readiness poll
   server = spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {

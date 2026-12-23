@@ -28,7 +28,7 @@ GlobalRegistrator.register();
 // mybody starts a roster fetch at import on a cold cache; nothing to fetch here
 globalThis.fetch = (async () => new Response('[]', { status: 200 })) as any;
 // the elements ui.js binds at import, plus the sheet's own tokens the style panel reads back
-for (const id of ['hud', 'loading', 'toasts', 'hintbar', 'door', 'help', 'dock', 'touch']) { const d = document.createElement('div'); d.id = id; document.body.append(d); }
+for (const id of ['menu-button', 'loading', 'toasts', 'hintbar', 'join-screen', 'help', 'dock', 'touch']) { const d = document.createElement('div'); d.id = id; document.body.append(d); }
 const sheet = document.createElement('style');
 sheet.textContent = ':root{--panel-a:.9;--xr-panel-a:1;--panel-rgb:20 24 28;--brand:#aabbcc;--attn:#ff5533;--fg:#eeeeee}';
 document.head.append(sheet);

@@ -3,7 +3,7 @@ import { sendOps } from './writes.js';
 import { THREE, camera } from '../core.js';
 import { bus } from '../base.js';
 import { modelName } from '../assets.js';
-import { entities, metaOf, bags, bagOf, parentIdOf, childrenOf, findPart, objectNameOf } from '../world.js';
+import { entities, metaOf, bags, componentMapOf, parentIdOf, childrenOf, findPart, objectNameOf } from '../world.js';
 import { liveWorldToHostRestPoint, liveDirToHostRestYaw } from '../parts.js';
 import { socketsUnder } from '../../../shared/socket-body.js';
 import { motionNode } from '../../../shared/protocol/names.js';
@@ -49,7 +49,7 @@ export function refreshSocketGizmos() {
     const root = entities.get(id);
     if (!root) continue;
     for (const x of socketsOf(id)) {
-      const t = bagOf(x.id)?.transform ?? {};
+      const t = componentMapOf(x.id)?.transform ?? {};
       const g = makeSeatGizmo();
       g.position.set(...(Array.isArray(t.pos) ? t.pos : [0, 0, 0]));
       g.quaternion.fromArray(qNorm(t.q) ?? [0, 0, 0, 1]);
@@ -108,14 +108,14 @@ export function resetSockets() {
   deselectSocket();
 }
 
-const socketsOf = (id) => socketsUnder(String(id), childrenOf, bagOf, { all: true });
+const socketsOf = (id) => socketsUnder(String(id), childrenOf, componentMapOf, { all: true });
 const poseOps = (sid, pos, q) => [OP.set(sid, 'transform', { pos, q, scale: [1, 1, 1] })];
 
 const _saV = new THREE.Vector3();
 const _saEye = new THREE.Vector3();
 
 function partUnderHit(id, root, hitObj) {
-  const bag = bagOf(id) ?? {};
+  const bag = componentMapOf(id) ?? {};
   const names = new Set();
   for (const key in bag) {
     const n = (key === 'motion' || key.startsWith('motion:')) ? motionNode(key, bag[key])
@@ -211,7 +211,7 @@ export function updateSocketDrag() {
 
 function commitSeatDrag() {
   if (!seatDrag?.pending || !seatSel) return;
-  const c = bagOf(seatSel.sock); if (!c?.socket) return;
+  const c = componentMapOf(seatSel.sock); if (!c?.socket) return;
   const { part, ...sock } = c.socket; const p = seatDrag.pending.part;
   sendOps([...poseOps(seatSel.sock, seatDrag.pending.pos, qNorm(c.transform?.q) ?? [0, 0, 0, 1]),
     ...((p ?? null) !== (part ?? null) ? [OP.set(seatSel.sock, 'socket', { ...sock, ...(p ? { part: p } : {}) })] : [])], { what: 'seat move' });
@@ -219,7 +219,7 @@ function commitSeatDrag() {
 
 function turnSeat(d) {
   if (!seatSel) return;
-  const t = bagOf(seatSel.sock)?.transform; if (!t) return;
+  const t = componentMapOf(seatSel.sock)?.transform; if (!t) return;
   sendOps(poseOps(seatSel.sock, Array.isArray(t.pos) ? t.pos : [0, 0, 0], qNorm(qMul(qNorm(t.q) ?? [0, 0, 0, 1], qFromYaw(d))).map((v) => +v.toFixed(6))), { what: 'seat facing' });
 }
 

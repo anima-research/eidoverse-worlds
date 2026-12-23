@@ -3,7 +3,7 @@ import { creditLine } from '../../../shared/lib-credits.js';
 import { THREE } from '../core.js';
 import { bus, CONFIG } from '../base.js';
 import { serverNow } from '../server-clock.js';
-import { entities, bagOf, avatarMounts, drawnModelOf, objectNameOf } from '../world.js';
+import { entities, componentMapOf, avatarMounts, drawnModelOf, objectNameOf } from '../world.js';
 import { compEntries, compKeys } from '../../../shared/protocol/view.js';
 import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { requestDebug, sendRequest, replica, net } from '../net.js';
@@ -50,7 +50,7 @@ const _wp = new THREE.Vector3();
 const FOLD_LS = 'ew-insp-fold';
 let folds = {};
 try { folds = JSON.parse(localStorage.getItem(FOLD_LS) || '{}'); } catch { }
-const foldKey = (id) => (id === WORLD_ID ? WORLD_ID : `${bagOf(id)?.model ?? '?'}`);
+const foldKey = (id) => (id === WORLD_ID ? WORLD_ID : `${componentMapOf(id)?.model ?? '?'}`);
 const isOpen = (id, g) => !(folds[foldKey(id)]?.[g]);
 function toggleFold(id, g) {
   const k = foldKey(id); folds[k] ??= {}; folds[k][g] = !folds[k][g];
@@ -137,7 +137,7 @@ const ONLY = {
   all: { label: 'show every row', test: null },
   off: { label: 'only switched off', none: 'is switched off', test: (id, w) => w[id]?.disabled === true },
   mine: { label: 'only hidden in my view', none: 'is hidden in your view', test: (id) => isMineHidden(id) },
-  locked: { label: 'only locked', none: 'is locked', test: (id) => !!bagOf(id)?.lock },
+  locked: { label: 'only locked', none: 'is locked', test: (id) => !!componentMapOf(id)?.lock },
 };
 try { Object.assign(hopts, JSON.parse(localStorage.getItem('ew.hierarchy.view') ?? '{}')); } catch { }
 const saveHopts = () => { try { localStorage.setItem('ew.hierarchy.view', JSON.stringify(hopts)); } catch { } };
@@ -280,7 +280,7 @@ function readOnlyInspectorFields(id = sceneSelected()) {
 
 function badgesFor(id) {
   const out = [];
-  for (const [type, data] of compEntries(bagOf(id))) {
+  for (const [type, data] of compEntries(componentMapOf(id))) {
     if (type === 'lock' || type === 'hidden' || type === 'label') continue;
     if (type === 'motion' || type.startsWith('motion:')) out.push(`${type}(${data?.type ?? '…'})`);
     else if (type === 'reactions') out.push(`${type}(${Object.keys(data ?? {}).join(',')})`);
@@ -303,7 +303,7 @@ function hierarchyFields() {
   const world = state.st.entities ?? {};
   const sel = sceneSelected();
   const q = filter.trim().toLowerCase();
-  const nameOnly = (id) => { const c = bagOf(id); const l = c?.label; return typeof l === 'string' && l ? l : typeof c?.socket?.name === 'string' ? c.socket.name : null; };
+  const nameOnly = (id) => { const c = componentMapOf(id); const l = c?.label; return typeof l === 'string' && l ? l : typeof c?.socket?.name === 'string' ? c.socket.name : null; };
   const shownName = (id) => nameOnly(id) ?? (drawnModelOf(id) ? String(objectNameOf(id)) : (kindHint(world[id]) || 'thing'));
   const labelOf = (id) => { const l = shownName(id); return hopts.ids ? `${l}  (${id})` : l; };
   const twinOf = (() => { if (hopts.ids) return () => null; const all = Object.keys(world).filter((k) => k !== WORLD_ID); const groups = new Map();
@@ -314,12 +314,12 @@ function hierarchyFields() {
   const matches = q || only ? (id) => (!q || textHit(id)) && (!only || only(id, world)) : null;
   const underOk = (id) => !only || only(id, world);
   const occupantsOf = (id) => (occupants.get(id) ?? []).map((r) => ({ id: `${OCC_ROW}${r}`, match: (q ? r.toLowerCase().includes(q) : !only) && underOk(id) }));
-  const compsOfRow = (id) => (hopts.comps ? compKeys(bagOf(id)).filter((k) => k !== 'label').sort().map((k) => ({ id: `comp:${id}:${k}`, match: (q ? k.toLowerCase().includes(q) : !only) && underOk(id) })) : []);
+  const compsOfRow = (id) => (hopts.comps ? compKeys(componentMapOf(id)).filter((k) => k !== 'label').sort().map((k) => ({ id: `comp:${id}:${k}`, match: (q ? k.toLowerCase().includes(q) : !only) && underOk(id) })) : []);
   const underOf = (id) => [...occupantsOf(id), ...compsOfRow(id)];
   const rows = treeRows(world, { collapsed: { has: isFolded }, matches, extra: underOf }).map((t) => {
     if (t.extra && t.id.startsWith('comp:')) return { id: t.id, label: t.id.slice(t.id.lastIndexOf(':') + 1), depth: t.depth, noDrag: true, dim: true, title: `a component of ${t.id.slice(5, t.id.lastIndexOf(':'))}: click to select it` };
     if (t.extra) return { id: t.id, label: `🧍 ${t.id.slice(OCC_ROW.length)}`, depth: t.depth, noDrag: true };
-    const id = t.id; const bag = bagOf(id) ?? {};
+    const id = t.id; const bag = componentMapOf(id) ?? {};
     const badges = hopts.kinds ? badgesFor(id) : [];
     const off = offIn(world, id);
     const status = !off ? materializationStatus(id) : null;
@@ -332,10 +332,10 @@ function hierarchyFields() {
     if (off && !selfOff) badges.push('off (above)');
     const bpLink = world[id]?.['copy-of'];
     const sub = bpLink && typeof bpLink === 'object' ? `${kindHint(world[id])} · ${bpLink.hash ? `${bpLink.name ?? 'blueprint'} copy` : `part ${bpLink.part}`}` : kindHint(world[id]);
-    let heldBy = null; for (let p = world[id]?.parent?.to, n = 0; p && n < 32 && !heldBy; p = world[p]?.parent?.to, n++) if (bagOf(p)?.lock) heldBy = p;
+    let heldBy = null; for (let p = world[id]?.parent?.to, n = 0; p && n < 32 && !heldBy; p = world[p]?.parent?.to, n++) if (componentMapOf(p)?.lock) heldBy = p;
     const title = [nameOnly(id) ? `${nameOnly(id)}  (id ${id})` : `id ${id}`, sub].filter(Boolean).join(' — ');
     return { id, label: labelOf(id), ...(hopts.kinds ? { sub } : {}), title, depth: t.depth, active: id === sel, multi: id !== sel && Sel.isSelected(id), badges, locked: !!bag.lock, mine: isMineHidden(id),
-      ...(bag.lock ? { lockLevel: lockWord(lockStrengthOf(id), bagOf('@world') ?? {}) } : {}), ...(heldBy && !bag.lock ? { heldBy, heldByLabel: labelOf(heldBy) } : {}),
+      ...(bag.lock ? { lockLevel: lockWord(lockStrengthOf(id), componentMapOf('@world') ?? {}) } : {}), ...(heldBy && !bag.lock ? { heldBy, heldByLabel: labelOf(heldBy) } : {}),
       lockable: Edits.mayLift() && (!bag.lock || mayLiftLevel(id)),   // only someone with `build` locks and unlocks (writes.js mayLift; spec/PROTOCOL.md §7 Locks); a lock above your rank isn't yours to lift
       enabled: !selfOff, ...(off ? { off: true } : {}),
       kids: t.kids, open: t.open, ...(t.dim ? { dim: true } : {}) };
@@ -343,7 +343,7 @@ function hierarchyFields() {
   for (const r of rows) {
     if (String(r.id).startsWith(OCC_ROW) || String(r.id).startsWith('comp:')) continue;
     const mounted = !!world[r.id]?.parent;
-    const lab = bagOf(r.id)?.label;
+    const lab = componentMapOf(r.id)?.label;
     r.rename = typeof lab === 'string' ? lab : '';
     r.menu = [
       { k: 'rename', label: 'rename  (F2)' },
@@ -353,7 +353,7 @@ function hierarchyFields() {
       ...(mounted ? [{ k: 'detach', label: 'unparent' }] : []),
       ...(r.lockable === false ? [] : [{ k: 'lock', label: r.locked ? 'unlock' : 'lock in place' }]),
       { k: 'myhide', label: r.mine ? 'show in my view (only you)' : 'hide in my view (only you)' },
-      { k: 'hide', label: bagOf(r.id)?.hidden === true ? 'make visible to everyone' : 'make invisible to everyone' },
+      { k: 'hide', label: componentMapOf(r.id)?.hidden === true ? 'make visible to everyone' : 'make invisible to everyone' },
       { k: 'off', label: world[r.id]?.disabled === true ? 'switch on' : 'switch off (for everyone)' },
       { k: 'remove', label: 'remove  (X)', danger: true },
     ];
@@ -434,7 +434,7 @@ function hierarchyDispatch(action, payload, _field, opts = {}) {
     case 'open': { const id = typeof payload === 'object' ? payload?.id : payload, deep = typeof payload === 'object' && !!payload?.deep;
       const was = isFolded(id); for (const k of deep ? [id, ...descendantsOf(id)] : [id]) setFolded(k, !was); saveFolds(); break; }
     case 'fold:all-open': case 'fold:all-shut': { const shut = action.endsWith('shut'); for (const k of Object.keys(state.st.entities ?? {})) setFolded(k, shut); saveFolds(); repaintAll(); return; }
-    case 'hide': { const id = payload ?? sel; if (id) commitEdit(id, 'flags.hidden', bagOf(id)?.hidden !== true); break; }
+    case 'hide': { const id = payload ?? sel; if (id) commitEdit(id, 'flags.hidden', componentMapOf(id)?.hidden !== true); break; }
     case 'off': { const id = payload ?? sel; if (id) commitEdit(id, 'flags.disabled', state.st.entities[id]?.disabled !== true); break; }
     case 'duplicate': duplicate(payload ?? sel); break;
     case 'step': {
@@ -469,7 +469,7 @@ function duplicate(id) {
 
 const lockStrength = new Map(), lockAsk = backoff();
 const lockStrengthOf = (id) => {
-  if (!bagOf(id)?.lock) return RANK.builder;
+  if (!componentMapOf(id)?.lock) return RANK.builder;
   if (!lockStrength.has(id)) { const ask = {}; lockStrength.set(id, ask);
     const again = () => setTimeout(() => { if (lockStrength.get(id) === ask) { lockStrength.delete(id); repaintAll(); } }, lockAsk.next());
     ask.over = sendRequest('inspect', { id }).then((r) => { if (lockStrength.get(id) !== ask) return; if (!r?.ok) return again();
@@ -481,16 +481,16 @@ const myRank = () => (Number.isFinite(net.myRights?.rank) ? net.myRights.rank : 
 const lockerOf = (id) => authorityInspect(id)?.touched?.lock?.by ?? null;
 const mayLiftLevel = (id) => myRank() >= lockStrengthOf(id);
 async function toggleLock(id) {
-  const lk = bagOf(id)?.lock;
+  const lk = componentMapOf(id)?.lock;
   if (!Edits.mayLift()) { flashHint('only builders and owners can lock or unlock things here'); return; }
   if (!lk) { Edits.lock(id, true); return; }
   const lockNow = () => sendRequest('inspect', { id }).then((r) => (r?.ok ? r.touched?.lock ?? null : null), () => null);
   const asked = await lockNow();
-  const by = asked?.by ?? lockerOf(id), word = lockWord(lockStrengthOf(id), bagOf('@world') ?? {});
+  const by = asked?.by ?? lockerOf(id), word = lockWord(lockStrengthOf(id), componentMapOf('@world') ?? {});
   if (by && by !== net.you) {
     const yes = await confirmCenter({ title: 'Unlock it?', body: `${Edits.nameOf(by)} locked this (${word} may lift it). Unlocking lets anyone who may build here move or remove it; History shows who unlocked it.`, ok: 'Unlock', cancel: 'Keep it locked' });
     if (!yes) return;
-    if (!bagOf(id)?.lock) return;
+    if (!componentMapOf(id)?.lock) return;
     if ((await lockNow())?.seq !== asked?.seq) return toggleLock(id);
   }
   Edits.lock(id, false);
@@ -522,7 +522,7 @@ let painted = [];
 function multiFields(ids) {
   const act = ids.includes(Sel.active()) ? Sel.active() : ids[0], rest = ids.filter((x) => x !== act), others = rest.map((x) => schemaFor(x)), schema = schemaFor(act);
   const all = (test) => { const n = ids.filter(test).length; return { on: n === ids.length, some: n > 0 && n < ids.length }; };
-  const off = all((id) => state.st.entities[id]?.disabled !== true), mine = all(isMineHidden), lk = all((id) => !!bagOf(id)?.lock), some = 'Some are, some aren\'t. ';
+  const off = all((id) => state.st.entities[id]?.disabled !== true), mine = all(isMineHidden), lk = all((id) => !!componentMapOf(id)?.lock), some = 'Some are, some aren\'t. ';
   const f = [
     { ...enabledBox(act), value: off.on, mixed: off.some, hint: `${off.some ? some : ''}Tick or untick to switch all ${ids.length} on or off for everyone.` },
     { t: 'info', label: '', vrLabel: 'selection', value: thingName(act), bar: true, cls: 'sp-title' }, idHandleRow(act),
@@ -636,7 +636,7 @@ function lastChange(id) {
   return v.created ? `made by ${Edits.nameOf(v.by)} · ${ago(v.ts)}` : `${Edits.nameOf(v.by)} · ${sec?.title ?? comp} · ${ago(v.ts)}`;
 }
 
-const thingName = (id) => { const l = bagOf(id)?.label; return typeof l === 'string' && l ? l : (drawnModelOf(id) ? String(objectNameOf(id)) : (kindHint(state.st.entities?.[id]) || 'thing')); };
+const thingName = (id) => { const l = componentMapOf(id)?.label; return typeof l === 'string' && l ? l : (drawnModelOf(id) ? String(objectNameOf(id)) : (kindHint(state.st.entities?.[id]) || 'thing')); };
 const enabledBox = (id) => { const on = state.st.entities[id]?.disabled !== true;
   const words = on ? 'Enabled. Untick to switch it off for everyone: it stays in the Hierarchy, but nobody downloads, sees or touches it, and it has no physics (what hangs under it goes with it).'
     : 'Switched off for everyone: nobody downloads, sees or touches it. Tick to switch it back on.';
@@ -670,7 +670,7 @@ function inspectorFields() {
   const ids = selection();
   if (ids.length > 1) return multiFields(ids);
   if (!entities.has(id) && !offIn(state.st.entities, id)) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }];
-  const obj = entities.get(id); const bag = bagOf(id) ?? {};
+  const obj = entities.get(id); const bag = componentMapOf(id) ?? {};
   const schema = schemaFor(id);
   const handleRow = idHandleRow(id);
   if (!obj && offIn(state.st.entities, id)) {
@@ -695,7 +695,7 @@ function inspectorFields() {
   if (schema.sections) {
     let nameRow = null;
     for (const a of schema.sections.header ?? []) { const r = cardRow(schema, id, a); if (r && !a.startsWith('parent.') && a !== 'flags.hidden' && a !== 'flags.disabled') { if (a === 'flags.label') nameRow = r; else f.push(r); } }
-    { const mine = isMineHidden(id), lk = bagOf(id)?.lock;
+    { const mine = isMineHidden(id), lk = componentMapOf(id)?.lock;
       const line = [
         enabledBox(id),
         ...(nameRow ? [{ ...nameRow, label: '', bar: true, cls: 'sp-title', placeholder: 'name it', vrLabel: 'name' }, handleRow] : []),
@@ -783,10 +783,10 @@ function setEnabled(ids, on) {
 }
 /** The padlock of several: lock what isn't, or unlock all. One that would be refused (locked already, or above your rank) refuses the whole request, so it is left out. */
 async function toggleLocks(ids) {
-  const on = !ids.every((id) => bagOf(id)?.lock); if (!on) await lockStrengthsKnown(ids);
-  const go = ids.filter((id) => (on ? !bagOf(id)?.lock : bagOf(id)?.lock && mayLiftLevel(id))), stay = on ? [] : ids.filter((id) => bagOf(id)?.lock && !go.includes(id));
+  const on = !ids.every((id) => componentMapOf(id)?.lock); if (!on) await lockStrengthsKnown(ids);
+  const go = ids.filter((id) => (on ? !componentMapOf(id)?.lock : componentMapOf(id)?.lock && mayLiftLevel(id))), stay = on ? [] : ids.filter((id) => componentMapOf(id)?.lock && !go.includes(id));
   if (go.length) commitEdit(go, 'flags.lock', on);
-  if (stay.length) flashHint(`${stay.length} of ${ids.length} stay locked (${lockWord(Math.max(...stay.map(lockStrengthOf)), bagOf(WORLD_ID) ?? {})})`, 4000);
+  if (stay.length) flashHint(`${stay.length} of ${ids.length} stay locked (${lockWord(Math.max(...stay.map(lockStrengthOf)), componentMapOf(WORLD_ID) ?? {})})`, 4000);
 }
 function inspectorDispatch(action, payload, field, opts = {}) {
   const id = worldSel() ? WORLD_ID : sceneSelected(); const obj = entities.get(id);
@@ -825,7 +825,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     const r = commitMany(many ?? id, edits, 'channels');
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'hlock' && many) { toggleLocks(many); return; }
-  if (action === 'hlock' && id && id !== WORLD_ID) { commitEdit(id, 'flags.lock', !bagOf(id)?.lock); return; }
+  if (action === 'hlock' && id && id !== WORLD_ID) { commitEdit(id, 'flags.lock', !componentMapOf(id)?.lock); return; }
   if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(many ?? [id], payload !== false); return; }
   if (action === 'ed:grabbable.gripedit') { openGripEditor(id); return; }
   if (action === 'ed:home.sethere') { void Edits.setHomeHere([id]); return; }
@@ -1009,9 +1009,9 @@ function worldBuildFields() {
     ...(owner ? [] : [{ t: 'info', label: '', value: builder ? 'the sky, grass and weather need editWorld (an owner\'s; an owner can grant it to a role) — read-only for you; the ground is yours to shape' : 'shaping the world needs editWorld (an owner\'s; an owner can grant it to a role), and the ground needs build — these are read-only for you' }]),
     ...(owner || builder ? envRows().filter((r) => r.actions.length).map((r) => ({ t: 'btn', k: `envdel-${r.id.slice(4)}`, label: `✕ remove ${r.label.toLowerCase()}`, icon: r.icon, hint: `remove: ${ENV.find((e) => e.key === r.id.slice(4))?.gone} (Ctrl+Z brings it back)` })) : []),
     { t: 'info', label: 'sky', value: ch.sky ? `${ch.sky} — a pick replaces the sky; the weather stays` : 'custom — a pick replaces the sky; the weather stays' },
-    { t: 'tiles', k: 'wsky', value: ch.sky, empty: 'this world serves no sky presets (defs/sky/_presets.json)', options: names(skyPresets).map((n) => ({ v: n, label: n, hint: `the sky at ${skyPresets[n].hours ?? '?'}h${skyPresets[n].clouds ? `, ${skyPresets[n].clouds}` : ''}` })), ...ro },
+    { t: 'tiles', k: 'wsky', value: ch.sky, empty: 'this world has no sky presets configured', options: names(skyPresets).map((n) => ({ v: n, label: n, hint: `the sky at ${skyPresets[n].hours ?? '?'}h${skyPresets[n].clouds ? `, ${skyPresets[n].clouds}` : ''}` })), ...ro },
     { t: 'info', label: 'ground', value: 'shape and colour — each pick changes only its own dial' },
-    { t: 'tiles', k: 'wshape', value: ch.shape, empty: 'this world serves no ground palette (defs/ground/_palette.json)', options: names(groundPal?.shapes).map((n) => ({ v: n, label: n, hint: `${groundPal.shapes[n]} m of relief` })), ...rg },
+    { t: 'tiles', k: 'wshape', value: ch.shape, empty: 'this world has no ground presets configured', options: names(groundPal?.shapes).map((n) => ({ v: n, label: n, hint: `${groundPal.shapes[n]} m of relief` })), ...rg },
     { t: 'tiles', k: 'wtint', value: ch.tint, options: names(groundPal?.tints).map((n) => ({ v: n, label: n, hint: `${groundPal.tints[n].layer} ground; blade grass planted after this matches (${owner ? 'replant to recolour what grows' : 'replanting, which needs editWorld, recolours what grows'})` })), ...rg },
     { t: 'info', label: 'grass', value: ch.plant ? `${ch.plant} growing` : state.st.grass ? 'something the palette does not name is growing' : 'nothing growing' },
     { t: 'tiles', k: 'wplant', value: ch.plant, options: [...names(groundPal?.plantings).map((n) => ({ v: n, label: n, hint: 'plant it (replaces what grows now)' })), ...(groundPal ? [{ v: '@mow', label: 'mow', hint: 'clear the field' }] : [])], ...ro },
@@ -1120,7 +1120,7 @@ function historyFields() {
   const id = worldSel() ? null : sceneSelected() ?? null;
   const key = id ? `${id}|${JSON.stringify(Edits.compsOf(id))}` : `@|${entities.size}|${Math.floor(serverNow() / 3000)}`;
   if (key !== hist.key && (hist.id !== id || !histTimer)) { hist.key = key; if (hist.id !== id) { hist.entries = []; hist.next = null; hist.who = null; hist.paged = false; hist.failed = null; histRetry.reset(); clearTimeout(histTimer); histTimer = null; } hist.id = id; pacedRead(`history:${id ?? '@'}`, () => histLoad(id)); }
-  const f = [{ t: 'info', label: id ? 'history of' : 'history', value: id ? (bagOf(id)?.label ?? id) : 'the whole world, newest first — select a thing for its own', hint: 'from the world log: who did what, when' }];
+  const f = [{ t: 'info', label: id ? 'history of' : 'history', value: id ? (componentMapOf(id)?.label ?? id) : 'the whole world, newest first — select a thing for its own', hint: 'from the world log: who did what, when' }];
   const view = historyView(hist.entries, Edits.nameOf, { mode: hist.mode, who: hist.who });
   const people = historyView(hist.entries, Edits.nameOf, { mode: 'top' }).people ?? [];
   f.push({ t: 'enum', k: 'mode', label: 'show', value: hist.mode, options: HISTORY_MODES.map(([v, label]) => ({ v, label })), hint: 'the same log, seen four ways: who made this what it is (the Credits) is "biggest contributors"' });
@@ -1148,7 +1148,7 @@ let attrPainted = [];
 function attributesFields() {
   const id = worldSel() ? null : sceneSelected();
   if (!id || !entities.has(id)) { attrPainted = [{ t: 'info', label: 'selection', value: 'nothing selected — Attributes lists everything about the selected thing, including what the Inspector leaves out' }]; return attrPainted; }
-  const schema = schemaFor(id); const bag = bagOf(id) ?? {}; const f = [];
+  const schema = schemaFor(id); const bag = componentMapOf(id) ?? {}; const f = [];
   f.push({ t: 'info', label: 'id', value: id, dim: true, hint: 'its permanent id: the log, scripts and agents point at this' });
   const hid = cardRow(schema, id, 'flags.hidden');
   if (hid) f.push({ ...hid, label: 'hidden for all', hint: 'Hidden from EVERYONE in this world (a world edit). The eye in the Inspector and the Hierarchy hides it in your view only.' });

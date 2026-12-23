@@ -8,13 +8,13 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
+import { createTestWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const worldsDir = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "eido-auxbind-"));
-foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
+createTestWorlds(worldsDir, ["commons"]);   // joining never founds a world
 
 // The test OWNS its credential fixture: a scratch tokens.json reserving the
 // agent names this test asserts on (hesp2, hesp3) and minting hesp2's bearer.

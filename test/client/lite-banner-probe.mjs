@@ -55,7 +55,7 @@ try {
     const ctx = await b.newContext(dev); const p = await ctx.newPage(); watchErrs(p);
     if (seed) await p.addInitScript(() => { if (sessionStorage.getItem('probe-seeded')) return; sessionStorage.setItem('probe-seeded', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now() - 30000)); })   /* ONE death, not one per navigation */;
     await p.goto(`${O}/?world=busy&name=${label}&key=${K}${q}`);
-    await p.waitForFunction(() => globalThis.__ewLite !== undefined && document.querySelector('#lite-action-host #hud'), null, { timeout: 30000 });
+    await p.waitForFunction(() => globalThis.__ewLite !== undefined && document.querySelector('#lite-action-host #menu-button'), null, { timeout: 30000 });
     await tryUntil('the lite card is up', () => p.evaluate(() => !!document.getElementById('lite-banner')), { ms: 10000 }); await frames(p);
     const r = await p.evaluate(() => { const bn = document.getElementById('lite-banner'); const rc = bn?.getBoundingClientRect();
       return { lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy, banner: bn?.textContent ?? null, onScreen: !!rc && rc.top >= 0 && rc.bottom <= innerHeight && rc.width > 0,
@@ -70,10 +70,10 @@ try {
   ok('…and SAYS so in a pinned card, on screen (pinned above the chat, not a #chatlog line)', !!r.banner && /didn't finish loading/.test(r.banner) && r.onScreen, r.chatTail);
   ok('…below the action row, not over it (360 px wide, the row wraps)', r.clearOfActions === true);
   ok('…it names the way in (the ∃ logo), and its one button is got it', /Tap the \u2203 Eidoverse logo/.test(r.banner) /* a touch phone taps */ && await p.evaluate(() => { const c = document.getElementById('lite-banner'); return c.classList.contains('capnotice') && [...c.querySelectorAll('button')].map(b => b.textContent).join('|') === 'got it'; }));
-  ok('…the ∃ mark is centred in its tile (within 1 px)', await p.evaluate(() => { const b = document.getElementById('hud').getBoundingClientRect(), g = document.querySelector('#hud svg').getBoundingClientRect(); return Math.abs((b.left + b.right) / 2 - (g.left + g.right) / 2) <= 1 && Math.abs((b.top + b.bottom) / 2 - (g.top + g.bottom) / 2) <= 1; }));
-  ok('…the ∃ is a real tap target (≥ 44 px) leading the top bar', await p.evaluate(() => { const h = document.getElementById('hud'); const r = h.getBoundingClientRect(); return h.parentElement.id === 'lite-action-host' && h.parentElement.firstElementChild === h && r.height >= 44 && r.width >= 44 && !h.disabled; }));
+  ok('…the ∃ mark is centred in its tile (within 1 px)', await p.evaluate(() => { const b = document.getElementById('menu-button').getBoundingClientRect(), g = document.querySelector('#menu-button svg').getBoundingClientRect(); return Math.abs((b.left + b.right) / 2 - (g.left + g.right) / 2) <= 1 && Math.abs((b.top + b.bottom) / 2 - (g.top + g.bottom) / 2) <= 1; }));
+  ok('…the ∃ is a real tap target (≥ 44 px) leading the top bar', await p.evaluate(() => { const h = document.getElementById('menu-button'); const r = h.getBoundingClientRect(); return h.parentElement.id === 'lite-action-host' && h.parentElement.firstElementChild === h && r.height >= 44 && r.width >= 44 && !h.disabled; }));
   const L = await p.evaluate(() => { const R = (q) => document.querySelector(q)?.getBoundingClientRect(); const ov = (a, b) => !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    const bar = R('#lite-action-host'), card = R('#lite-banner'), chat = R('.frame.chat-frame'), dock = R('#hud'), gear = R('.chat-gear'), input = R('#chatline'), hud = document.getElementById('hud');
+    const bar = R('#lite-action-host'), card = R('#lite-banner'), chat = R('.frame.chat-frame'), dock = R('#menu-button'), gear = R('.chat-gear'), input = R('#chatline'), hud = document.getElementById('menu-button');
     const cs = getComputedStyle(document.querySelector('.frame.chat-frame'));
     return { dockInBar: !!dock && dock.top >= bar.top && dock.bottom <= bar.bottom, dockClearOfCompose: !ov(dock, gear) && !ov(dock, input),
       chatBelowCard: chat.top >= card.bottom, chatToBottom: Math.abs(innerHeight - chat.bottom) <= 1, chatFullWidth: chat.left <= 0.5 && Math.abs(innerWidth - chat.right) <= 0.5,
@@ -85,7 +85,7 @@ try {
   ok('layout: the card spans the column; the ∃ shows', L.cardFullWidth && L.hudVisible);
   await shoot(p, { path: SHOT.replace('.png', '-phone.png') });
   // Enter on a FOCUSED cancel button cancels, not confirms (review #212) — checked here via the ∃ menu later; first the ∃
-  ok('tapping the ∃ lands in the full world, address clean (no ?lite)', await landedAfter(p, false, () => p.locator('#hud').click()), p.url());
+  ok('tapping the ∃ lands in the full world, address clean (no ?lite)', await landedAfter(p, false, () => p.locator('#menu-button').click()), p.url());
   // THE LOOP the review found: that full boot dies (OOM). The next visit to the SAME address must land in lite, once.
   // (an OOM runs no pagehide, which a navigation from a live page always fires — so the death is planted at the start
   //  of the NEXT document, the state an OOM-killed tab leaves behind)
@@ -98,7 +98,7 @@ try {
   { // a FRESH phone (no history) starts in lite; choosing 3D is remembered on that device
     const ctx = await b.newContext(PHONE); const p = await ctx.newPage(); watchErrs(p);
     await p.goto(`${O}/?world=busy&name=freshphone&key=${K}`);
-    await p.waitForFunction(() => globalThis.__ewLite !== undefined && document.querySelector('#lite-action-host #hud'), null, { timeout: 30000 });
+    await p.waitForFunction(() => globalThis.__ewLite !== undefined && document.querySelector('#lite-action-host #menu-button'), null, { timeout: 30000 });
     await tryUntil('the lite card is up', () => p.evaluate(() => !!document.getElementById('lite-banner')), { ms: 10000 }); await frames(p);
     const f = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy, banner: document.getElementById('lite-banner')?.textContent ?? '' }));
     ok('a fresh phone starts in lite (why=phone), and the card says why: on a phone', f.lite === true && f.why === 'phone' && /You're on a phone/.test(f.banner), JSON.stringify(f));
@@ -128,7 +128,7 @@ try {
     for (let i = 0; i < 4; i++) { await box.pressSequentially('typing a longer message to show the box growing '); }
     await shoot(p, { path: SHOT.replace('.png', '-compose-grow.png') });
     await box.fill('');
-    ok('…the ∃ goes full and remembers it (ew-lite=0), address clean', await landedAfter(p, false, () => p.locator('#hud').click()) && await p.evaluate(() => localStorage.getItem('ew-lite') === '0'));
+    ok('…the ∃ goes full and remembers it (ew-lite=0), address clean', await landedAfter(p, false, () => p.locator('#menu-button').click()) && await p.evaluate(() => localStorage.getItem('ew-lite') === '0'));
     await settle(p); await p.goto(`${O}/?world=busy&name=freshphone&key=${K}`);
     await p.waitForFunction(() => globalThis.__ewLite !== undefined, null, { timeout: 30000 });
     const g = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
@@ -140,7 +140,7 @@ try {
   { // a WIDE desktop window: lite keeps to a centred column; tiles stay tiles, packed against the ∃
     await p.setViewportSize({ width: 2000, height: 1000 }); await tryUntil('the page is 2000 wide', () => p.evaluate(() => innerWidth === 2000), { ms: 5000 }); await frames(p);
     const W = await p.evaluate(() => { const R = (q) => document.querySelector(q)?.getBoundingClientRect(); const t = [...document.querySelectorAll('.lite-action')].map((b) => b.getBoundingClientRect());
-      const card = R('#lite-banner'), chat = R('.frame.chat-frame'), hud = R('#hud');
+      const card = R('#lite-banner'), chat = R('.frame.chat-frame'), hud = R('#menu-button');
       return { tileMax: Math.round(Math.max(...t.map((r) => r.width))), packed: t.length > 0 && t[0].left - hud.right < 20 && t.every((r, i) => !i || r.left - t[i - 1].right < 12),
         card: Math.round(card.width), chat: Math.round(chat.width), centred: Math.abs((chat.left + chat.right) / 2 - innerWidth / 2) <= 2 && Math.abs((card.left + card.right) / 2 - innerWidth / 2) <= 2 }; });
     ok('wide desktop: action tiles stay ≤ 52 px and pack against the ∃', W.tileMax <= 52 && W.packed, JSON.stringify(W));
@@ -150,7 +150,7 @@ try {
   }
   ok('someone who ASKED for lite (a desktop link) gets the card too, naming the way back', r.lite === true && r.why === 'url' && /This link opens the lite client/.test(r.banner ?? '') && /Click the \u2203 Eidoverse logo/.test(r.banner ?? '') /* a mouse clicks */, JSON.stringify(r));
   await shoot(p, { path: SHOT });
-  ok('the ∃ lands in the full world from a ?lite=1 link too (the link param dropped)', await landedAfter(p, false, () => p.locator('#hud').click()), p.url()); await ctx.close();
+  ok('the ∃ lands in the full world from a ?lite=1 link too (the link param dropped)', await landedAfter(p, false, () => p.locator('#menu-button').click()), p.url()); await ctx.close();
 
   ({ p, ctx, r } = await run('dismiss', '', true));
   await p.evaluate(() => { globalThis.__roOff = 0; const d = ResizeObserver.prototype.disconnect; ResizeObserver.prototype.disconnect = function () { globalThis.__roOff++; return d.call(this); }; });
@@ -185,27 +185,27 @@ try {
     // reopen the real menu: the pointer on the ∃ first (disarms main-menu.js's 450 ms mouse-away close), a click only if the
     // menu is hidden (a click on an open menu shuts it), then the row must be visible. No force-click.
     const menuRow = async () => {
-      await p.locator('#hud').hover();
-      if (await p.evaluate(() => document.getElementById('emenu')?.hidden !== false)) await p.locator('#hud').click();
-      return p.waitForSelector('#emenu .mrow[data-item=lite]', { state: 'visible', timeout: 15000 }).then(() => true, () => false);
+      await p.locator('#menu-button').hover();
+      if (await p.evaluate(() => document.getElementById('main-menu')?.hidden !== false)) await p.locator('#menu-button').click();
+      return p.waitForSelector('#main-menu .mrow[data-item=lite]', { state: 'visible', timeout: 15000 }).then(() => true, () => false);
     };
     // track clicks landing on .mrow[data-item=lite] and capture full DOM state if #confirm-center[data-armed] ever times out
     await p.evaluate(() => {
       globalThis.__liteClicks = 0;
-      document.getElementById('emenu')?.addEventListener('click', (e) => { if (e.target.closest?.('.mrow[data-item=lite]')) globalThis.__liteClicks++; }, true);
+      document.getElementById('main-menu')?.addEventListener('click', (e) => { if (e.target.closest?.('.mrow[data-item=lite]')) globalThis.__liteClicks++; }, true);
     });
     const waitArmed = async (where) => {
       const t0 = Date.now();
       try { await p.waitForSelector('#confirm-center[data-armed]', { timeout: 20000 }); return; }
       catch (e) {
         const snap = await p.evaluate(() => {
-          const cc = document.getElementById('confirm-center'), m = document.getElementById('emenu'), lite = document.querySelector('#emenu .mrow[data-item=lite]');
+          const cc = document.getElementById('confirm-center'), m = document.getElementById('main-menu'), lite = document.querySelector('#main-menu .mrow[data-item=lite]');
           const r = lite?.getBoundingClientRect();
           const hit = r && r.width > 0 ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
           const tag = (n) => n ? `${n.tagName.toLowerCase()}${n.id ? '#' + n.id : ''}${typeof n.className === 'string' && n.className.trim() ? '.' + n.className.trim().split(/\s+/).join('.') : ''}` : null;
           return {
             cc: cc ? { armed: cc.hasAttribute('data-armed'), vis: getComputedStyle(cc).display !== 'none', title: cc.querySelector('#cc-title')?.textContent ?? null } : null,
-            emenuHidden: m?.hidden ?? null, subHidden: document.getElementById('emenu-sub')?.hidden ?? null,
+            emenuHidden: m?.hidden ?? null, subHidden: document.getElementById('main-menu-sub')?.hidden ?? null,
             liteRect: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null,
             hitAtLite: tag(hit), active: tag(document.activeElement), liteClicks: globalThis.__liteClicks ?? null,
             gpuLost: !!globalThis.__gpuLost?.fired, splashGone: !!document.getElementById('splash')?.classList.contains('gone'),
@@ -216,21 +216,21 @@ try {
       }
     };
     ok('∃ menu: a "Lite client" item', await menuRow());
-    await p.locator('#emenu .mrow[data-item=lite]').click();
+    await p.locator('#main-menu .mrow[data-item=lite]').click();
     const C = await p.evaluate(() => { const c = document.querySelector('#confirm-center .cc-card')?.getBoundingClientRect(); return c && { cx: Math.round((c.left + c.right) / 2 - innerWidth / 2), cy: Math.round((c.top + c.bottom) / 2 - innerHeight / 2), ok: document.querySelector('#confirm-center .cc-ok').textContent, focus: document.activeElement?.className }; });
     ok('…asks first, in the middle of the screen, Switch focused', !!C && Math.abs(C.cx) <= 2 && Math.abs(C.cy) <= 2 && C.ok === 'Switch' && C.focus === 'cc-ok', JSON.stringify(C));
     await p.keyboard.press('Escape'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 15000 }); await frames(p);
     ok('…Esc says no: the dialog closes and nothing navigates', await p.evaluate(() => !document.getElementById('confirm-center') && !/lite=1/.test(location.search)));
     // a waterfall row's tooltip sits BESIDE the menus, never over the rows below it (owner, 10-01)
-    await menuRow(); await p.locator('#emenu .mrow[data-item=save]').hover(); await tryUntil('the row\'s tooltip shows', () => p.evaluate(() => document.getElementById('tipchip')?.classList.contains('show')), { ms: 15000 });
-    const T = await p.evaluate(() => { const t = document.getElementById('tipchip'), m = document.getElementById('emenu').getBoundingClientRect(), r = document.querySelector('#emenu .mrow[data-item=save]').getBoundingClientRect(), tr = t.getBoundingClientRect();
+    await menuRow(); await p.locator('#main-menu .mrow[data-item=save]').hover(); await tryUntil('the row\'s tooltip shows', () => p.evaluate(() => document.getElementById('tipchip')?.classList.contains('show')), { ms: 15000 });
+    const T = await p.evaluate(() => { const t = document.getElementById('tipchip'), m = document.getElementById('main-menu').getBoundingClientRect(), r = document.querySelector('#main-menu .mrow[data-item=save]').getBoundingClientRect(), tr = t.getBoundingClientRect();
       return { show: t.classList.contains('show'), clear: tr.left >= m.right || tr.right <= m.left, level: Math.abs((tr.top + tr.bottom) / 2 - (r.top + r.bottom) / 2) <= 2 || tr.top <= 6 /* the top row's tall tip is held on screen */, tipTop: Math.round(tr.top) }; });
     ok('∃ menu: a row\'s tooltip shows beside the menu, level with its row, off the rows', T.show && T.clear && T.level, JSON.stringify(T));
     await p.mouse.move(5, 600);
     ok('…and goes when the pointer leaves the row', !!(await tryUntil('the tooltip goes', () => p.evaluate(() => !document.getElementById('tipchip').classList.contains('show')), { ms: 15000 })));
-    ok('the bar at the bottom wears the hinted B2 carriage lantern, not the ∃ or the old lighthouse', await p.evaluate(() => { const g = document.querySelector('#lantern-pill .lp-glyph')?.innerHTML ?? ''; return /M102\.4,38\.4/.test(g) && !/M208,80/.test(g) && !/M4\.675 3/.test(g); }));
+    ok('the bar at the bottom wears the hinted B2 carriage lantern, not the ∃ or the old lighthouse', await p.evaluate(() => { const g = document.querySelector('#command-bar-pill .lp-glyph')?.innerHTML ?? ''; return /M102\.4,38\.4/.test(g) && !/M208,80/.test(g) && !/M4\.675 3/.test(g); }));
     // Enter on the FOCUSED cancel button cancels (review #212: Enter used to mean yes whatever had focus); Tab stays in the card
-    ok('…the menu reopens for the next press', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
+    ok('…the menu reopens for the next press', await menuRow()); await p.locator('#main-menu .mrow[data-item=lite]').click();
     await p.keyboard.press('Tab');
     const onNo = await p.evaluate(() => document.activeElement?.classList.contains('cc-no'));
     await p.keyboard.press('Tab');
@@ -238,7 +238,7 @@ try {
     await p.keyboard.press('Tab'); await waitArmed('cancel-confirm');   // no key counts in the card's first moment (confirm-center.js ARM_MS)
     await p.keyboard.press('Enter'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 15000 }); await frames(p);
     ok('confirm: Tab cycles OK ↔ Cancel inside the card; Enter on Cancel cancels', onNo && backOk && await p.evaluate(() => !document.getElementById('confirm-center') && globalThis.__ewLite === false));
-    ok('…and again before the final Switch', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
+    ok('…and again before the final Switch', await menuRow()); await p.locator('#main-menu .mrow[data-item=lite]').click();
     await waitArmed('final-switch-confirm');   // armed first: landedAfter settles the full page's errors right before the click
     ok('…Switch lands in the lite client and REMEMBERS it (ew-lite=1), address clean', await landedAfter(p, true, () => p.locator('#confirm-center .cc-ok').click()) && await p.evaluate(() => localStorage.getItem('ew-lite') === '1'));
     { const e = await realErrs(p); ok('no page errors on the desktop retry (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();

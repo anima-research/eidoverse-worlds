@@ -98,8 +98,8 @@ const TIPS = [
   ['/', 'Type <b>/</b> in chat for commands. Everything said in a world is public: everyone here hears it.'],
   ['B', '<b>B</b> toggles builder mode. Off by default, so looking around never moves anything.'],
   ['↕', 'In builder mode, click anything placed to select it — drag to move, <b>E</b> then the ring to turn, <b>Ctrl+Z</b> to undo. <b>Q</b>/<b>E</b> turn a model you are placing.'],
-  ['∃', 'The <b>∃</b> menu is the drawer: the model library, save and recover, and every panel you have unpinned.'],
-  ['X', 'Press <b>X</b> next to a chair and you will sit <i>on</i> it. Nobody had to make it a chair. <b>Z</b> lies down.'],
+  ['∃', 'The <b>∃</b> menu is the drawer: Settings, Audio, Worlds, People, and switching worlds.'],
+  ['X', 'Press <b>X</b> next to a seat socket to sit on it, or anywhere else to sit on the floor. <b>Z</b> lies down.'],
   ['V', '<b>V</b> turns your mic on and off (with push-to-talk on in Audio, hold it to talk). Your body should wake up silent — the mic is off until you say so.'],
   ['1', 'Number keys play the bar\'s gestures, in its order (sit/stand/lie are X and Z). The bar shows which is which.'],
   ['Tab', '<b>Tab</b> hides every open panel and brings back exactly what you had. <b>F11</b> is full screen; <b>Esc</b> leaves it.'],
@@ -126,7 +126,7 @@ export function initBoot({ world, name }) {
   detailEl = el.querySelector('.sp-detail');
   itemsEl = el.querySelector('.sp-items');
   const WHY = {
-    'vr-webgl': 'restarted on WebGL 2 for VR — this browser can\'t present VR from WebGPU yet (Video settings › VR renderer)',
+    'vr-webgl': 'restarted on WebGL 2 for VR — this browser can\'t present VR from WebGPU yet (Video settings › renderer)',
     'vr': 'restarted in VR mode',
   }[CONFIG.params.get('why')];
   if (WHY) { const w = document.createElement('div'); w.className = 'sp-why'; w.textContent = WHY; el.querySelector('.sp-status')?.after(w); }

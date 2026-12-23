@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Client, World } from "./world.ts";
-import { doorOf } from "./access.ts";
+import { accessModeOfWorld } from "./access.ts";
 import { LIMITS } from "./limits.ts";
 import { cleanRender } from "../shared/shot-frame.js";
 import { inferenceBudget, type InferenceBudget } from "./inference-budget.ts";
@@ -345,7 +345,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
         ? { ok: false, err: `no renderer is serving world "${world.name}" yet; a roaming renderer is on its way, so ask again in a few seconds`, status: 503, retryAfter: 2 }
         : arrived
         ? dispatch(world, follow, view, engine, frame, target, Math.max(arrivalTimeoutMs, timeoutMs), at, deadline, signal, opts)
-        : { ok: false as const, err: doorOf(world) === "invite-only"
+        : { ok: false as const, err: accessModeOfWorld(world) === "invite-only"
             ? `"${world.name}" is invite-only and no roaming renderer holding the renderers' credential is free, so no screenshot can be taken there now`
             : noRenderer(world, engine), status: 503 });
     }

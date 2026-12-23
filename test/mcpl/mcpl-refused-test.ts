@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { generateKeyPairSync, createPublicKey, sign as cryptoSign } from "node:crypto";
-import { foundWorlds, scratchState, startDoor, startServer } from "../harness/harness.ts";
+import { createTestWorlds, scratchState, startMcpl, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { pause, until } from "../gate/wait.ts";
 
 const S = suite("door-refused");
 const root = mkdtempSync(join(tmpdir(), "door-refused-")), worlds = join(root, "worlds"), tokens = join(root, "tokens.json");
-foundWorlds(worlds, ["commons"]);
+createTestWorlds(worlds, ["commons"]);
 const RESERVED = JSON.stringify({ "robin-token": { id: "robin", name: "Robin", world: "commons" } });
 writeFileSync(tokens, RESERVED);
 const issuer = generateKeyPairSync("ed25519"), spki = createPublicKey(issuer.privateKey).export({ format: "der", type: "spki" }) as Buffer;
@@ -37,7 +37,7 @@ const dial = (tok: string) => new Promise<{ said: string; error?: any; ms: numbe
 const asked = () => (readFileSync(world.logPath, "utf8").match(/join refused: "[^"]*" is a reserved agent name/g) ?? []).length;
 try {
   world = await startServer({ ...process.env, ...scratchState(), ...AID, WORLDS_DIR: worlds, AGENT_TOKENS_PATH: tokens, HN_REQUIRE_LOGIN: "0" }, root, { tag: "world" });
-  door = await startDoor({ ...process.env, ...AID, WORLD_URL: `ws://127.0.0.1:${world.port}/ws`, MCPL_TOKENS: tokens, MCPL_STATE: join(root, "state.json"), MCPL_REFUSED_WAIT_MS: String(WAIT) }, root, { tag: "door" });
+  door = await startMcpl({ ...process.env, ...AID, WORLD_URL: `ws://127.0.0.1:${world.port}/ws`, MCPL_TOKENS: tokens, MCPL_STATE: join(root, "state.json"), MCPL_REFUSED_WAIT_MS: String(WAIT) }, root, { tag: "door" });
   const tok = mint(600), first = await dial(tok);
   await until("the world refused the join", () => asked() > 0, { ms: 5000 });
   const second = await dial(tok), third = await dial(mint(601));   // a host may mint a new token for every dial

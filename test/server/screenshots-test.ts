@@ -1138,13 +1138,13 @@ test("Slice 1: server HTTP routes (/inference/budget live renderer gpu, /inferen
   expect(unauthStop.status).toBe(401);
 
   // 3) Signed-in non-operator asking GET /screenshot?follow=<someone else> (on-demand OR per-wake) gets 403 (I.M. review)
-  const { hnSessions } = await import("../../server/auth.ts");
+  const { identitySessions } = await import("../../server/auth.ts");
   const { worlds } = await import("../../server/world.ts");
   const { setLoadedWorlds } = await import("../../server/access.ts");
   setLoadedWorlds(() => worlds);
   const sid = "a".repeat(64);
   const wname = "shot-auth-parity-test";
-  hnSessions.set(sid, { sub: "human:alice", name: "alice", scopes: ["worlds:join"], exp: Date.now() + 60_000 } as any);
+  identitySessions.set(sid, { sub: "human:alice", name: "alice", scopes: ["worlds:join"], exp: Date.now() + 60_000 } as any);
   const mockAlice = { id: "alice_self", account: "human:alice", spectator: false, ws: { readyState: 1, send() {} } } as any;
   const mockImpostorName = { id: "alice", account: "human:bob", spectator: false, ws: { readyState: 1, send() {} } } as any;
   const mockImpostorAcct = { id: "human:alice", account: "human:charlie", spectator: false, ws: { readyState: 1, send() {} } } as any;
@@ -1213,7 +1213,7 @@ test("Slice 1: server HTTP routes (/inference/budget live renderer gpu, /inferen
     expect(keyRes.od).not.toBe(401);
     expect(keyRes.od).not.toBe(403);
   } finally {
-    hnSessions.delete(sid);
+    identitySessions.delete(sid);
     worlds.delete(wname);
   }
 });

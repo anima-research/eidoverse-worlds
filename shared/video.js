@@ -17,7 +17,7 @@ const KNOWN_KEYS = new Set(['source', 'volume', 'near', 'radius', 'spatial', 'wi
 export const SOURCE_STATES = Object.freeze(['offline', 'live', 'ended', 'unknown']);
 /** What a viewer's own player observed, from local evidence only. */
 export const PLAYBACK_STATES = Object.freeze(['connecting', 'buffering', 'playing', 'stalled', 'error', 'blocked']);
-/** The least time between one viewer's offers; the sequencer enforces it (server/video-sources.ts). */
+/** The least time between one viewer's offers; the world server enforces it (server/video-sources.ts). */
 export const OFFER_GAP_MS = 2_000;
 /** What a viewer does after a refusal or a closed session, by its code: `never` retries; `after` waits retryAfterMs;
  *  `later` backs off; `source` waits for the source in the video-state frames. */

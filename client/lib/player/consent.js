@@ -53,7 +53,7 @@ const listeners = new Set();
 const changed = () => { save(); for (const fn of listeners) fn(current); };
 /** the migration's notice (TOUCH_NOTICE) the first time it's asked for, then null; taken is remembered */
 export function takeNotice() { if (!current.notice) return null; current = { ...current, notice: false }; save(); return TOUCH_NOTICE; }
-/** the join line the first-run door says (an agent's is the briefing's `consent`, server/briefing.ts): my two gates, that
+/** the join line the join screen says (an agent's is the briefing's `consent`, server/briefing.ts): my two gates, that
  *  everyone's start the same, and where mine are; `chord` is the lantern's key */
 export const introWords = (chord) => `Your body has two switches: ${GATE_WORDS.move.label} (on) and ${GATE_WORDS.touch.label} (off), unless a world sets its own, and everyone else's start the same. Each person opens only their own: Settings ▸ Body, or search 'touch' (${chord}).`;
 let world = '';

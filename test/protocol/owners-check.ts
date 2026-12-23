@@ -57,7 +57,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { ENGINE, scratch, linkInto } from "../gate/common.ts";
-import { mainKnowledge } from "../../server/old-known-accounts.ts";
+import { oldAccountsByName } from "../../server/old-known-accounts.ts";
 import { directoryAt } from "../../server/directory.ts";
 import { directoryFileIn } from "../../server/key-files.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
@@ -95,7 +95,7 @@ const principals = (W: string, p: Record<string, [string, string]>) => fs.writeF
   v1(W, "commons", [["world", "grant", { id: "Self", role: "owner", sub: "human:test:self" }]]);
   fs.writeFileSync(path.join(W, ".bans.json"), JSON.stringify({ zed: { by: "Antra", ts: T0, sub: "human:test:zed" } }));
   fs.writeFileSync(path.join(root, ".sessions.json"), JSON.stringify({ ["a".repeat(64)]: { sub: "human:test:sess", name: "Sess", exp: T0 * 2 } }));
-  const k = mainKnowledge(W, { self: "commons" });
+  const k = oldAccountsByName(W, { self: "commons" });
   row("MK1", () => ok(same(k("antra"), { subs: ["human:test:antra"], from: [".principals.json"] }) && same(k("ANTRA"), k("antra")),
     "MK1 main's .principals.json: one account under a name, in any case, is what main knew for it", k("antra")));
   row("MK2", () => ok(same(k("mica")?.subs, ["human:test:mica1", "human:test:mica2"]) && same(k("mica")?.from, [".principals.json", "garden's log"]),

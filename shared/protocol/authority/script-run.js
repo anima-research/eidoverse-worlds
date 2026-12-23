@@ -24,7 +24,7 @@ const enter = (...a) => UP.enter(...a);
 const guess = (...a) => UP.guess(...a);
 const lacks = (...a) => UP.lacks(...a);
 const lastTouch = (...a) => UP.lastTouch(...a);
-const needThing = (...a) => UP.needThing(...a);
+const needEntity = (...a) => UP.needEntity(...a);
 const request = (...a) => UP.request(...a);
 const restampEngine = (...a) => UP.restampEngine(...a);
 const returnDue = (...a) => UP.returnDue(...a);
@@ -70,7 +70,7 @@ function activateAs(w, id, name, ev) {
   let blob = null, unreadable = false; try { blob = w.getBlob(v.src); } catch (e) { unreadable = e?.code !== "ENOENT"; }
   const fail = (code, why, logs) => { if (!dry && code !== "unavailable") { rt.fails = (rt.fails ?? 0) + 1; rt.lastFail = { code, why: ev.on === "say" ? "a say handler failed; its console ring has the error" : why }; } return out(code === "unavailable" ? "unavailable" : "failed", { code, why, ...(logs?.length ? { logs } : {}), ...(dry ? {} : { fails: rt.fails }) }); };
   if (!blob || blob.lang !== SR.LANG || typeof blob.text !== "string") return fail("source", sourceWhy(blob, unreadable, v.src));
-  const actSeq = w.entries.length, seed = SR.seedOf(w.worldId, actSeq, `${id}/${key}`), now = w.nextTs();
+  const requestSeq = w.entries.length, seed = SR.seedOf(w.worldId, requestSeq, `${id}/${key}`), now = w.nextTs();
   if (!dry) { const why = overCpu(w, now, id, key, sp.sponsor, cfg); if (why) return out("refused", { code: "budget", why, sponsor: sp.sponsor }); }
   const B = budgetOf(w, st, now, id, key, sp.sponsor, cfg);
   { const why = overBudget(st, B, cfg, key, sp.sponsor, 1); if (why) return out("refused", { code: "budget", why, sponsor: sp.sponsor }); }
@@ -112,13 +112,13 @@ function activateAs(w, id, name, ev) {
   const actDepth = privateSay === true ? 1 + (actCause !== undefined ? scriptDepth(w, actCause) : 0) : depth;
   const actE = { kind: "request", actor: `script:${id}`, verb: "script", ...(actCause !== undefined ? { cause: actCause } : {}),
     body: { script: key, src: v.src, sponsor: sp.sponsor, sponsorAt: sp.sponsorAt, on: ev.on, ...(ev.by && !hide ? { trigger: { actor: ev.by, ...(ev.seq !== undefined ? { seq: ev.seq } : {}) } } : {}),
-      event: hide ? anonEvent(recorded(event)) : recorded(event), ...(privateSay === true ? { private: true } : { seq: actSeq - 1 }), seed, depth: actDepth, engine: SR.ENGINE, api: SR.API, ...(res.reads ? { reads: res.reads } : {}),
+      event: hide ? anonEvent(recorded(event)) : recorded(event), ...(privateSay === true ? { private: true } : { seq: requestSeq - 1 }), seed, depth: actDepth, engine: SR.ENGINE, api: SR.API, ...(res.reads ? { reads: res.reads } : {}),
       ...(gates.length ? { bodies: gates.map((g) => ({ kind: g.kind, to: `body:${g.to}` })) } : {}), ...(uses.length ? { uses } : {}) } };
   const sayE = (t, c) => ({ kind: "say", actor: `script:${id}`, cause: c, body: { text: t } });
   let act, state = null;
   w.pinTs = now;
   try {
-    try { w.fits(actE, ...(plan ? [changeShape(plan, actSeq, w)] : []), ...res.says.map((t) => sayE(t, actSeq))); } catch (e) { if (!(e instanceof Refusal)) throw e; return mark(e.code, e.reason); }
+    try { w.fits(actE, ...(plan ? [changeShape(plan, requestSeq, w)] : []), ...res.says.map((t) => sayE(t, requestSeq))); } catch (e) { if (!(e instanceof Refusal)) throw e; return mark(e.code, e.reason); }
     act = w.append(actE); if (plan) { state = changeEntry(w, plan, act); UP.letGoEdited(w, plan, act, st, w.state(), `script:${id}`); }
     for (const t of res.says) (w.sayQ ??= []).push(w.append(sayE(t, act)));
   } finally { w.pinTs = null; }
@@ -210,8 +210,8 @@ export function tick(w) {
 export function expireRoles(w) {
   if (!w.exists || w.state().status !== "ok" || !holdsCustody(w)) return [];
   return withAuthority(w, () => {
-    const now = w.now(), wc = w.state().entities["@world"]?.c ?? {};
-    const ids = Object.keys(wc).filter((k) => k.startsWith("roles:") && Number.isSafeInteger(wc[k]?.until) && wc[k].until <= now).map((k) => k.slice(6));
+    const now = w.now(), worldComp = w.state().entities["@world"]?.c ?? {};
+    const ids = Object.keys(worldComp).filter((k) => k.startsWith("roles:") && Number.isSafeInteger(worldComp[k]?.until) && worldComp[k].until <= now).map((k) => k.slice(6));
     if (!ids.length) return [];
     const ops = ids.map((id) => delOp("@world", `roles:${id}`));
     let plan; try { plan = admit(w, w.state(), { actor: "system", cap: { kind: "system", ids: ["@world"], comps: ids.map((id) => `roles:${id}`) } }, ops); }
@@ -391,11 +391,11 @@ const SCRIPT_VERBS = {
     if (b) { try { doc = w.getBlob(b); } catch { } } else doc = effectFor(a.name);
     if (!doc || doc.kind !== EFFECT_KIND) refuse("not-found", `no particle effect ${a.name} here`, `the Essentials: ${ESSENTIAL_NAMES.join(", ")}; upload {effect: {…}} stores one`, b ? undefined : { didYouMean: guess(a.name, ESSENTIAL_NAMES) });
     return { ok: true, name: a.name, effect: doc }; },
-  adopt: (w, actor, a) => commit(w, actor, "adopt", a, (ctx) => { const e = needThing(ctx, a.id); const key = `script:${a.script}`; const v = e.c[key];
+  adopt: (w, actor, a) => commit(w, actor, "adopt", a, (ctx) => { const e = needEntity(ctx, a.id); const key = `script:${a.script}`; const v = e.c[key];
     if (!v || typeof v !== "object") refuse("not-found", `${a.id} has no ${key}`, "scripts lists them");
     const lt = lastTouch(w, a.id, key); const base = a.base === undefined ? undefined : versionSeq(w, a.base, "base");
     if (base !== undefined && lt && lt.seq > base) refuse("stale", `${a.id}.${key} changed since version ${base}: ${said(lt.actor)} at ${lt.seq}`, "scripts shows who sponsors it now");
-    const was = sponsorOf(w, a.id, key); ctx.actExtra = { adopts: { script: key, was: was?.sponsor ?? null, wasAt: was?.sponsorAt ?? null } }; ctx.refs.add(a.id);
+    const was = sponsorOf(w, a.id, key); ctx.requestExtra = { adopts: { script: key, was: was?.sponsor ?? null, wasAt: was?.sponsorAt ?? null } }; ctx.refs.add(a.id);
     return [delOp(a.id, key), setOp(a.id, key, v)]; }),
   scripts(w, actor, a) { const st = w.state();
     // what runs where, and why, is how a world was made: inspection

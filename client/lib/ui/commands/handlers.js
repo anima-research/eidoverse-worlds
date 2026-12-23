@@ -2,18 +2,18 @@ import { CONFIG, bus, report } from '../../base.js';
 import { isNewWorldName, isFoundWorldName } from '../../../../shared/world-name.js';
 import { SHOVE_REACH } from '../../../../shared/protocol/phys-const.js';
 import { CUSTOM_ID, isOwner, effectiveOf, roleWords, roleName } from '../../../../shared/protocol/roles.js';
-import { DOORS, doorOf, doorWrites, durationMs, leftWords, notADoor } from '../../../../shared/protocol/access.js';
+import { ACCESS_MODES, accessModeOf, accessModeWrites, durationMs, leftWords, unknownAccessMode } from '../../../../shared/protocol/access.js';
 import { actorName as actorLabel } from '../../../../shared/protocol/names.js';
 const worldComponents = () => replica.st?.entities?.['@world']?.c ?? {};
 import { captureFrame } from '../../render/capture.js';
 import { register, dispatch } from './registry.js';
 import { plain } from '../entity-names.js';
-import { entities, worldHasOwner, bagOf, avatarMounts } from '../../world.js';
-import { resolveThing, handleOf } from '../../../../shared/entity-ref.js';
-function thingNamed(word) {
+import { entities, worldHasOwner, componentMapOf, avatarMounts } from '../../world.js';
+import { resolveEntity, handleOf } from '../../../../shared/entity-ref.js';
+function entityNamed(word) {
   if (!word) return null;
   const visibleIds = [...entities.keys()].filter((id) => clientLevelFor(id) !== 'none');
-  const r = resolveThing(word, visibleIds.map((id) => ({ id, label: bagOf(id)?.label })));
+  const r = resolveEntity(word, visibleIds.map((id) => ({ id, label: componentMapOf(id)?.label })));
   if (r.id) return { id: r.id };
   if (r.ambiguous) return { err: `"${word}" names ${r.ambiguous.length} things — say which (its handle works): ${r.ambiguous.slice(0, 6).map((t) => `${typeof t.label === 'string' ? `"${t.label}" ` : ''}#${handleOf(t.id, visibleIds)}`).join(', ')}` };
   return null;
@@ -146,20 +146,20 @@ register('revoke', (arg) => {
 register('access', (arg) => {
   const a = (arg || '').trim().toLowerCase();
   if (!a) return showMembers();
-  const door = { 'invite-only': 'invite-only', invite: 'invite-only', private: 'invite-only', closed: 'invite-only', listed: 'invite-only', watch: 'watch', spectators: 'watch',
+  const mode = { 'invite-only': 'invite-only', invite: 'invite-only', private: 'invite-only', closed: 'invite-only', listed: 'invite-only', watch: 'watch', spectators: 'watch',
                  public: 'public', open: 'open', builders: 'open' }[a];
-  if (!door) return logChat('*', notADoor(a, worldComponents()));
-  const ws = doorWrites(door, worldComponents());
+  if (!mode) return logChat('*', unknownAccessMode(a, worldComponents()));
+  const ws = accessModeWrites(mode, worldComponents());
   const ops = ws.map((w) => ({ verb: 'set', args: { id: '@world', component: w.component, value: w.value } }));
-  send(ops.length === 1 ? ops[0] : { verb: 'batch', args: { requests: ops } }, { what: `make this world ${door === 'invite-only' ? 'invite-only' : door === 'watch' ? 'watch only' : door}`, record: false });
+  send(ops.length === 1 ? ops[0] : { verb: 'batch', args: { requests: ops } }, { what: `make this world ${mode === 'invite-only' ? 'invite-only' : mode === 'watch' ? 'watch only' : mode}`, record: false });
 });
 register('members', () => showMembers());
 function showMembers() {
-  const wc = worldComponents(), now = serverNow();
-  const door = doorOf(wc);
-  const rows = Object.entries(wc).filter(([k, v]) => k.startsWith('roles:') && v && typeof v === 'object')
-    .map(([k, v]) => `${actorLabel(k.slice(6))} — ${roleName(wc, v.role)}${Number.isSafeInteger(v.until) ? ` (${leftWords(v.until, now)})` : ''}`);
-  logChat('*', `who can come into "${CONFIG.world}": ${door === 'signed-in' ? 'anyone signed in' : DOORS[door]}${rows.length ? `\n${rows.join('\n')}` : '\nnobody is listed by name'}`);
+  const worldComp = worldComponents(), now = serverNow();
+  const mode = accessModeOf(worldComp);
+  const rows = Object.entries(worldComp).filter(([k, v]) => k.startsWith('roles:') && v && typeof v === 'object')
+    .map(([k, v]) => `${actorLabel(k.slice(6))} — ${roleName(worldComp, v.role)}${Number.isSafeInteger(v.until) ? ` (${leftWords(v.until, now)})` : ''}`);
+  logChat('*', `who can come into "${CONFIG.world}": ${mode === 'signed-in' ? 'anyone signed in' : ACCESS_MODES[mode]}${rows.length ? `\n${rows.join('\n')}` : '\nnobody is listed by name'}`);
 }
 
 function moderate(cmd, arg) {
@@ -199,10 +199,10 @@ register('grab', (arg) => grab((arg || '').trim() || undefined));
 register('put', (arg) => {   // /put [held] · /put <held> on|in|onto|into <thing> [socket]; a label may be several words, or quoted
   const unq = (x) => x.trim().replace(/^(["'])(.*)\1$/, '$2'), line = (arg || '').trim();
   const into = /^(.+?)\s+(?:on|in|onto|into)\s+(.+)$/i.exec(line);
-  if (!into) { const w = unq(line); const t = thingNamed(w); if (t?.err) return logChat('*', t.err); return put(t?.id ?? (w || undefined)); }
-  const held = thingNamed(unq(into[1])); if (held?.err) return logChat('*', held.err);
-  const rest = into[2].trim(); let to = thingNamed(unq(rest)), socket = null;
-  if (!to && /\s/.test(rest)) { const i = rest.lastIndexOf(' '); to = thingNamed(unq(rest.slice(0, i))); socket = rest.slice(i + 1); }
+  if (!into) { const w = unq(line); const t = entityNamed(w); if (t?.err) return logChat('*', t.err); return put(t?.id ?? (w || undefined)); }
+  const held = entityNamed(unq(into[1])); if (held?.err) return logChat('*', held.err);
+  const rest = into[2].trim(); let to = entityNamed(unq(rest)), socket = null;
+  if (!to && /\s/.test(rest)) { const i = rest.lastIndexOf(' '); to = entityNamed(unq(rest.slice(0, i))); socket = rest.slice(i + 1); }
   if (to?.err) return logChat('*', to.err);
   if (!to) return logChat('*', `nothing here called "${unq(rest)}"`);
   put(held?.id ?? unq(into[1]), null, { to: to.id, socket });
@@ -276,7 +276,7 @@ register('push', (arg) => {
   const REACH = SHOVE_REACH;
   const parts = (arg || '').trim().split(/\s+/).filter(Boolean);
   const named = parts.find((p) => !/^[\d.]+$/.test(p));
-  { const t = thingNamed(named); if (t?.err) return logChat('*', t.err); if (t) { send(OP.use(t.id, 'push'), { what: `push ${named}` }); return; } }
+  { const t = entityNamed(named); if (t?.err) return logChat('*', t.err); if (t) { send(OP.use(t.id, 'push'), { what: `push ${named}` }); return; } }
   const pow = Math.min(4, Math.max(0.5, parseFloat(parts.find((p) => /^[\d.]+$/.test(p))) || 2.2));
   let target = named ?? null;
   if (!target) {
@@ -442,7 +442,7 @@ register('receipt', (arg) => {
 register('mount', (arg) => {
   const [childW, parentW, slot] = (arg || '').trim().split(/\s+/);
   if (!childW || !parentW) return logChat('*', 'usage: /mount <thing> <onto> [slot] — parents one thing to another, keeping its pose');
-  const c = thingNamed(childW), p = thingNamed(parentW); const e = c?.err ?? p?.err; if (e) return logChat('*', e);
+  const c = entityNamed(childW), p = entityNamed(parentW); const e = c?.err ?? p?.err; if (e) return logChat('*', e);
   if (!c || !p || !entities.get(c.id) || !entities.get(p.id)) return logChat('*', 'both things must exist (and be loaded) here');
   sceneAttach(c.id, p.id, slot);
 });
@@ -450,7 +450,7 @@ register('mount', (arg) => {
 register('dismount', (arg) => {
   const word = (arg || '').trim();
   if (!word) return logChat('*', 'usage: /dismount <thing>');
-  const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
+  const t = entityNamed(word); if (t?.err) return logChat('*', t.err);
   if (!t || !entities.get(t.id)?.userData?.mountedTo) return logChat('*', `${word} isn't mounted on anything`);
   sceneDetach(t.id);
 });
@@ -458,7 +458,7 @@ register('dismount', (arg) => {
 register('use', (arg) => {
   const [word, action] = (arg || '').trim().split(/\s+/);
   if (!word) return logChat('*', 'usage: /use <thing> [action] — e.g. /push swing1');
-  const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
+  const t = entityNamed(word); if (t?.err) return logChat('*', t.err);
   if (!t) return logChat('*', `nothing here called "${word}"`);
   const id = t.id;
   send(OP.use(id, action || null), { what: action ? `${action} ${id}` : `use ${id}` });
@@ -494,7 +494,7 @@ register('respawn', async () => {
 register('occupy', (arg) => {   // /ride and /drive too: any station; its action only names what you do there
   const [word, slot] = (arg || '').trim().split(/\s+/);
   if (!word) return logChat('*', 'usage: /occupy <thing> [socket] — get on a seat or station (/vacate gets you off)');
-  const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
+  const t = entityNamed(word); if (t?.err) return logChat('*', t.err);
   if (!t) return logChat('*', `nothing here called "${word}"`);
   if (!trySitOn(t.id, slot || null)) logChat('*', `${word} has no free seat or station${slot ? ` called "${slot}"` : ''}`);
 });
@@ -504,7 +504,7 @@ register('stand', (arg) => { if (/^up$/i.test((arg || '').trim())) standUp(); el
 register('sit', (arg) => {
   const [word, slot] = (arg || '').trim().split(/\s+/);
   if (!word || /^(ground|here)$/i.test(word)) { sitHere(); return; }   // the command is literal: seats only by name; X is the contextual one (#152)
-  const t = thingNamed(word); if (t?.err) return logChat('*', t.err);
+  const t = entityNamed(word); if (t?.err) return logChat('*', t.err);
   if (!t) return logChat('*', `nothing here called "${word}"`);
   if (!trySitOn(t.id, slot || null)) logChat('*', `${word} has no free seat${slot ? ` called "${slot}"` : ''}`);
 });
@@ -542,7 +542,7 @@ register('goto', (arg) => {
 });
 
 register('rename', () => {
-  logChat('*', "renaming mid-session isn't supported yet — set your name at the front door (add ?door=1 to the URL to re-open it; a Discord-verified name is Discord's)");
+  logChat('*', "renaming mid-session isn't supported yet — set your name on the join screen (add ?join=1 to the URL to re-open it; a Discord-verified name is Discord's)");
 });
 
 function bearingTo(p) {

@@ -11,7 +11,7 @@ import { clearOccupant, occupantOf } from "./occupants.js";
 import { withAuthority } from "./script-run.js";
 const admit = (...a) => UP.admit(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
-const actEntry = (...a) => UP.actEntry(...a);
+const requestEntry = (...a) => UP.requestEntry(...a);
 const boundsOf = (...a) => UP.boundsOf(...a);
 const outsideWorld = (...a) => UP.outsideWorld(...a);
 
@@ -70,7 +70,7 @@ function commitLease(w, st, host, why, free = true) {
   const t = { ...(e.c.transform ?? {}), pos: L.pose.pos.map(r3), q: qr3(L.pose.q) };
   if (JSON.stringify(t.pos) === JSON.stringify(e.c.transform?.pos) && JSON.stringify(t.q) === JSON.stringify(e.c.transform?.q)) { L.fails = 0; return false; }
   try { const plan = admit(w, st, { actor: "system", cap: { kind: "system", ids: [host], comps: ["transform"] } }, [setOp(host, "transform", t)]);
-    changeEntry(w, plan, w.append(actEntry(w, "system", "drive-commit", { id: host, driver: L.by, carried: carriedBy(w, st, host, L.by), why })));
+    changeEntry(w, plan, w.append(requestEntry(w, "system", "drive-commit", { id: host, driver: L.by, carried: carriedBy(w, st, host, L.by), why })));
     L.logged = loggedKey(w.state(), host); }
   catch (x) { L.fails = (L.fails ?? 0) + 1;
     if (!(x instanceof Refusal) && L.fails < COMMIT_TRIES) throw x;

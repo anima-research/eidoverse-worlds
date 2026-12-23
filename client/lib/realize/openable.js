@@ -1,17 +1,17 @@
-import { entities, bags, bagOf, findPart } from '../world.js';
+import { entities, bags, componentMapOf, findPart } from '../world.js';
 import { claimPartRest, releasePartRest } from '../parts.js';
 import { reindexCollider } from '../colliders.js';
 import { qAxisAngle, openFraction, openPose, OPEN_DEFAULTS } from '../../../shared/motion-eval.js';
+import { isObj } from '../../../shared/protocol/is.js';
 export { openFraction, openPose, OPEN_DEFAULTS };
 
 const tweens = new Map();
-const isBag = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
 /** Once a frame (main.js). Only things with an openable are visited; a shut one nobody has opened is set to its base
  *  pose once, when first seen (a part not even that), then left alone, so build-mode gestures on it stay the gizmo's. */
 export function tickOpenables(now = performance.now()) {
   for (const [id, bag] of bags()) {
-    const o = bag.openable; if (!isBag(o)) continue;
+    const o = bag.openable; if (!isObj(o)) continue;
     const want = o.open === true ? 1 : 0;
     let r = tweens.get(id);
     if (!r) tweens.set(id, (r = { from: want, to: want, t0: now, dur: 0 }));
@@ -19,7 +19,7 @@ export function tickOpenables(now = performance.now()) {
       Object.assign(r, { from: f, to: want, t0: now, dur: Math.max(0, (Number.isFinite(o.time) ? o.time : OPEN_DEFAULTS.time) * 1000 * Math.abs(want - f)) }); }
     apply(id, bag, o, r, openFraction(r, now));
   }
-  for (const [id, r] of tweens) if (!isBag(bagOf(id)?.openable)) { restore(id, r); tweens.delete(id); }
+  for (const [id, r] of tweens) if (!isObj(componentMapOf(id)?.openable)) { restore(id, r); tweens.delete(id); }
 }
 
 function apply(id, bag, o, r, f) {

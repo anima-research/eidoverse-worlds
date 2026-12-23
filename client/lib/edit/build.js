@@ -6,7 +6,7 @@ import { bus, CONFIG, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/light-gizmo.js';
 import { discardObject, discardNow } from '../render/discard.js';
-import { entities, metaOf, bagOf, onEditHold, objectOfId, objectNameOf } from '../world.js';
+import { entities, metaOf, componentMapOf, onEditHold, objectOfId, objectNameOf } from '../world.js';
 import { clickPick } from '../../../shared/protocol/objects.js';
 import { heightAt } from '../terrain.js';
 import { net } from '../net.js';
@@ -100,7 +100,7 @@ function setWorkspaceMode(next, { quiet = false } = {}) {
   if (prev === 'edit' || mode === 'edit') refreshSocketGizmos();
   if (!quiet) {
     flashHint(mode === 'edit'
-      ? html`builder mode — <kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>Q</kbd> select · <kbd>F</kbd> find · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>B</kbd> leaves`
+      ? html`builder mode — <kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>Q</kbd> select · <kbd>F</kbd> frame · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>B</kbd> leaves`
       : mode === 'see'
       ? html`inspector — <kbd>B</kbd> or <kbd>Esc</kbd> leaves`
       : 'looking again');
@@ -252,7 +252,7 @@ function showInspector(id) {
     (locked
         ? `<span style="color:var(--dim)">locked — only a builder who may lift the lock edits it, until unchecked</span>`
         : `<span style="color:var(--dim)">drag move · <kbd>Shift</kbd>+drag up/down · ` +
-          `<kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>F</kbd> find · <kbd>X</kbd> remove · <kbd>Esc</kbd> done</span>`) +
+          `<kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>F</kbd> frame · <kbd>X</kbd> remove · <kbd>Esc</kbd> done</span>`) +
     `<label title="nail it down: while locked, nobody's drags, edits or scripts change it (server-enforced) — sitting on it and using it (doors, handlers) stay open; a builder who may lift the lock edits through it" style="display:flex;gap:4px;align-items:center;cursor:pointer">` +
     `<input type="checkbox" data-bact="lock"${locked ? ' checked' : ''}><span class="sp-ico" aria-hidden="true">${iconSvg(locked ? 'lock' : 'lockOpen', 14)}</span> lock</label>`;
   inspector.querySelector('[data-bact="lock"]').onchange = (ev) => {
@@ -622,7 +622,7 @@ function selectWhenHere(id, ms = 3000) {
   go();
 }
 
-function isLocked(id) { return !!bagOf(id)?.lock; }
+function isLocked(id) { return !!componentMapOf(id)?.lock; }
 function commitPlace(d) {
   MM.pose(d.g, d.last);
   const recs = loggedView().entities ?? {}, tf = (x, ob) => OP.setTransform(recs[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });

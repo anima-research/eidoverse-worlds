@@ -3,7 +3,7 @@
 import { mentionRx, mentionPattern } from '../../client/lib/ui/mention-rx.js';
 import { mentionRegexFor } from '../../mcpl/mention.ts';
 import { spokenForm, ttsChunks } from '../../client/lib/audio/tts-chunk.js';
-import { speechGain, audioVolumeNotice, readChatRolesOf, stepSpeechNotice, clampEarmuffs, speechConfigOf } from '../../shared/speech.js';
+import { speechGain, audioVolumeNotice, readChatRolesOf, stepSpeechNotice, clampMaxHearingRadius, speechConfigOf } from '../../shared/speech.js';
 import { SpeechGate, PRIVACY_LOST_GRACE_MS } from '../../server/speech-gate.ts';
 import { makeReplica } from '../../shared/protocol/replica.js';
 import { DIALECT, VERSION } from '../../shared/protocol/fold.js';
@@ -198,11 +198,11 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   const stage = makeBoxVol('stage', [50, 0, 0], [6, 4, 6], { label: 'Stage', inOut: 1, outIn: 1, near: 15, radius: 60 });
   const stFar = speechGain(proxCfg, [stage], [50, 0, 0], [95, 0, 0]);
   const stTooFar = speechGain(proxCfg, [stage], [50, 0, 0], [115, 0, 0]);
-  const earNarrow = speechGain(proxCfg, [stage], [50, 0, 0], [60, 0, 0], { earmuffs: 5 });
-  const earCantWidenWorld = speechGain(proxCfg, [], [0, 0, 0], [25, 0, 0], { earmuffs: 100 });
-  const earCantWidenBooth = speechGain(proxCfg, [booth], [0, 0, 0], [3, 0, 0], { earmuffs: 100 });
-  check('PS5 stage widens range to 60 m; earmuffs narrows without ever widening past world or booth',
-    stFar.audible && !stTooFar.audible && !earNarrow.audible && !earCantWidenWorld.audible && !earCantWidenBooth.audible && clampEarmuffs(0.1) === 0.5 && clampEarmuffs(0) === null,
+  const earNarrow = speechGain(proxCfg, [stage], [50, 0, 0], [60, 0, 0], { maxHearingRadius: 5 });
+  const earCantWidenWorld = speechGain(proxCfg, [], [0, 0, 0], [25, 0, 0], { maxHearingRadius: 100 });
+  const earCantWidenBooth = speechGain(proxCfg, [booth], [0, 0, 0], [3, 0, 0], { maxHearingRadius: 100 });
+  check('PS5 stage widens range to 60 m; maxHearingRadius narrows without ever widening past world or booth',
+    stFar.audible && !stTooFar.audible && !earNarrow.audible && !earCantWidenWorld.audible && !earCantWidenBooth.audible && clampMaxHearingRadius(0.1) === 0.5 && clampMaxHearingRadius(0) === null,
     JSON.stringify({ stFar, stTooFar, earNarrow, earCantWidenWorld, earCantWidenBooth }));
 
   // PS6: replica `after` cursor advances intentionally withheld gaps while still catching real dropped packets
@@ -224,7 +224,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
 
   // PS7: non-finite cfg/volume inputs never fail open or bypass earmuffs
   const badCfg = { proximity: true, near: NaN, radius: NaN };
-  const badRes = speechGain(badCfg, [], [0, 0, 0], [10, 0, 0], { earmuffs: 5 });
+  const badRes = speechGain(badCfg, [], [0, 0, 0], [10, 0, 0], { maxHearingRadius: 5 });
   const zeroNear = speechGain({ proximity: true, near: 0, radius: 20 }, [], [0, 0, 0], [0, 0, 0]);
   const nanVol = makeBoxVol('nanv', [0, 0, 0], [4, 4, 4], { inOut: NaN, outIn: NaN });
   const nanVolRes = speechGain(proxCfg, [nanVol], [0, 0, 0], [5, 0, 0]);
@@ -241,7 +241,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   const voiceAt21 = sgLegacy.evalSpeech('u-spk', 'u-spk', [0, 0, 0], cLis, 'voice', true);
 
   const cSpkV = { id: 'Spk', actorId: 'u-spk', spectator: false, surface: 'world', lastPose: { p: [0, 0, 0] } };
-  const cLisV = { id: 'Lis', actorId: 'u-lis', spectator: false, surface: 'world', lastPose: { p: [10, 0, 0] }, earmuffsRadius: null };
+  const cLisV = { id: 'Lis', actorId: 'u-lis', spectator: false, surface: 'world', lastPose: { p: [10, 0, 0] }, maxHearingRadius: null };
   let proxSeq = 1, proxRad = 20;
   const proxWorld = {
     name: 'p', clients: new Set([cSpkV, cLisV]), isAdmin: () => false,
@@ -249,9 +249,9 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   };
   const sgProx = new SpeechGate(proxWorld);
   const voiceIn = sgProx.canHearVoice('Lis', 'Spk');
-  cLisV.earmuffsRadius = 5;
+  cLisV.maxHearingRadius = 5;
   const voiceEar = sgProx.canHearVoice('Lis', 'Spk');
-  cLisV.earmuffsRadius = null; cLisV.lastPose = { p: [30, 0, 0] };
+  cLisV.maxHearingRadius = null; cLisV.lastPose = { p: [30, 0, 0] };
   const voiceFar = sgProx.canHearVoice('Lis', 'Spk');
   // Direct SpeechGate voice prevGeos + per-client/world flood check (R6/R7):
   //   - widening 5->20 m keeps voice held at 10 m during 1 s prevGeos hold
@@ -275,7 +275,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   // PS9 (R7 MUST #1, MUST #2, per-client flood, walking speaker, script speaker, HC1 listener-side, HC2 speaker-side, caption/typing hold):
   const mkCli = (id, actorId, p) => {
     const sent = [];
-    return { id, actorId, spectator: false, surface: 'world', lastPose: { p }, earmuffsRadius: null, ws: { send: (s) => sent.push(JSON.parse(s)) }, sent };
+    return { id, actorId, spectator: false, surface: 'world', lastPose: { p }, maxHearingRadius: null, ws: { send: (s) => sent.push(JSON.parse(s)) }, sent };
   };
   const tf = (p) => ({ pos: p, q: [0, 0, 0, 1], scale: [1, 1, 1] });
   const volEnt = (p, size, av, pri = 0) => ({ c: { transform: tf(p), zone: { shape: 'box', size, priority: pri }, 'audio-volume': av } });
@@ -484,7 +484,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   //   2) aux-leg listener hysteresis clear & appeared-over-open snap
   {
     const inA = mkCli('InA', 'u-ina', [0, 0, 0]);
-    const auxA = { id: 'InA', actorId: 'u-ina', spectator: false, surface: 'chat', lastPose: null, earmuffsRadius: null, ws: { send: () => {} } };
+    const auxA = { id: 'InA', actorId: 'u-ina', spectator: false, surface: 'chat', lastPose: null, maxHearingRadius: null, ws: { send: () => {} } };
     const out5 = mkCli('Out5', 'u-out5', [5, 0, 0]);
     const openSpk = mkCli('OpenSpk', 'u-open', [40, 0, 0]);
     let seq = 1;

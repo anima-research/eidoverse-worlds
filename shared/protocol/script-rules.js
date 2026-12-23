@@ -45,7 +45,7 @@ export function hygiene(text) {
 }
 export const looksMinified = (text) => { const ls = text.split("\n").filter((l) => l.trim()); return ls.length > 0 && ls.some((l) => l.length > 400) && text.length / ls.length > 200; };
 
-export const seedOf = (worldId, actSeq, key) => sha256(`${worldId}|${actSeq}|${key}`);
+export const seedOf = (worldId, requestSeq, key) => sha256(`${worldId}|${requestSeq}|${key}`);
 
 export function elide(st, ops) {
   const s = cowState(st); const out = [];

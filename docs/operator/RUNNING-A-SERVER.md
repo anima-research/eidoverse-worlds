@@ -12,7 +12,7 @@ an operator usually sets are below.
 | `HOST` | `0.0.0.0` | the interface; `127.0.0.1` keeps it on this machine |
 | `WORLDS_DIR` | `./worlds` | where worlds live (the units: `/var/lib/eidoverse/worlds`) |
 | `EIDOVERSE_DIR` | `../eidoverse-video` | the asset library checkout |
-| `JOIN_TOKEN` | empty | the join token (the browser asks for it as the "door key"), checked at join and upload; empty means open, fine on a tailnet, not on a public box |
+| `JOIN_TOKEN` | empty | the join token, checked at join and upload; empty means open, fine on a tailnet, not on a public box |
 | `TRUST_NAMES` | off | `1` takes a typed name as an account; for a private server only, never one strangers can reach |
 | `EIDO_METER_SCALE` | 1 | stretches the timed limits that guard this host's shared thread, for a slow machine: a request's work clock, each connection's time caps (kept under their 10 s window) and a script activation's wall-clock backstop, all × this (at least 1). These guard the host; the counted limits (a request's work units, a script's fuel and caps) judge the work and are the same on every host. A request the work clock stops is refused `busy` and not charged to its sender's rate |
 
@@ -33,13 +33,13 @@ everything upstream added since July; don't start new servers on it.
 
 **Worlds that made their own `basic`, `guest` or `member` (upgrading past 2026-12-06).** From 2026-12-06, `basic` is
 the id of the bottom rung and `guest` is a reserved word. Before that, from 2026-10-28, the bottom rung was called
-`member`. Until then, `member` was free for a world's own role. A world is **collided** if its log ever gave one of
+`member`. Until then, `member` was free for a world's own role. A world has a **role conflict** if its log ever gave one of
 these ids a rank as the world's own role. This holds even if that role was deleted later. Its stored role words would now mean something else. A world whose role definitions
 were redacted is treated the same way, since they can't be checked. The server doesn't serve such a world. It says so
-at boot (`[boot] world "<name>" is NOT being served (PROTOCOL §7)`), and anyone its door would show it to is told why
+at boot (`[boot] world "<name>" is NOT being served (PROTOCOL §7)`), and anyone its access control would show it to is told why
 when they try to join. Nothing is deleted. Keep the directory as it is; you can ask the Eidoverse maintainers for an
 offline repair (an issue on eidoverse-worlds). Roles with other ids, such as `admin`, load as before. A new built-in role will take
-an id no world is likely to have used; if one ever clashes with a world's own role anyway, that world is collided too.
+an id no world is likely to have used; if one ever clashes with a world's own role anyway, that world has a role conflict too.
 
 **World names and case-only collisions.** New worlds, forks and translation destinations take lowercase names only (`1–64` lowercase letters, digits, `-` or `_`, starting with a letter or digit; browser `/newworld` is `3–32` lowercase letters, digits or `-`), and must be unique ignoring case on every OS. An existing world with uppercase letters or a leading `_`/`-` is still served as long as its name is unique ignoring case. On a case-sensitive filesystem (Linux), if two world directories differ only in letter case (for example `Lampfall/` and `lampfall/`), the server serves neither, deletes nothing, logs `[boot] worlds "Lampfall" and "lampfall" are NOT being served`, omits both from `/worlds`, and refuses in-place `tools/world.ts translate`. To resolve it, rename or move/archive one of the directories so world names are unique ignoring case, then restart the server.
 
@@ -51,7 +51,7 @@ listed there. A proxy in a Docker bridge network and a proxy on another host are
 behind the proxy counts as the proxy's one address, and the per-address limits treat them all as one participant. Those limits are
 `WS_PER_ADDRESS`, uploads and bans. A proxy that writes `X-Forwarded-For`
 instead takes `PROXY_ADDRESS_HEADER=x-forwarded-for`; only the one header named is read, since a proxy passes the other on
-as the client sent it. Set `HN_NATIVE_ORIGIN=https://<public host>`. A signed-in socket from an older browser opens only
+as the client sent it. Set `IDENTITY_NATIVE_ORIGIN=https://<public host>` (legacy `HN_NATIVE_ORIGIN` still works). A signed-in socket from an older browser opens only
 from that exact origin. The same holds for an approval on the native pairing page, and docs/operator/NATIVE-LOGIN.md has
 the rule. Send `X-Forwarded-Proto $scheme` as well, as deploy/nginx-eidoverse.conf does. The browser's session cookie is
 `Secure` only when the server is told so.
@@ -108,7 +108,7 @@ A box still in the layout from before the units in `deploy/` (the checkout under
 
 Each deploy after that runs the script the checkout was last reset to, by the run before, even one that failed after its reset (a change to the script takes effect one deploy later). The script then installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
 has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
-other installed units (one you stopped stays stopped; one that stopped itself with exit 78, a refused join, is started again; to keep such a unit down, `systemctl stop` it and then `systemctl reset-failed` it) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the door's, with its
+other installed units (one you stopped stays stopped; one that stopped itself with exit 78, a refused join, is started again; to keep such a unit down, `systemctl stop` it and then `systemctl reset-failed` it) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the MCPL server's, with its
 `WORLD_TOKEN`, is optional); the agents' tokens are `/etc/eidoverse/agent-tokens.json`. Before the reset the script applies
 the tag's `deploy/eidoverse.sysusers` and `deploy/eidoverse.tmpfiles`, which make the units' user and every env file a unit
 names ([The units](#the-units)). It also refuses, leaving the code and the units as they were, a box not in the units' layout: a checkout anywhere but
@@ -131,7 +131,7 @@ that `.onnx.json` back first.
 
 ## The units
 
-`deploy/` has a unit for the world server and one for the agent door (`.template`: installed by hand, below) and the chat
+`deploy/` has a unit for the world server and one for the MCPL server (`.template`: installed by hand, below) and the chat
 bridge's (`.service`: `deploy-vps.sh` keeps it current once installed). The code goes in `/opt`, as matrix.org's Synapse
 package has it, and the state in `/var/lib/<name>`, as Gitea, Jellyfin and Vaultwarden have theirs:
 
@@ -141,7 +141,7 @@ package has it, and the state in `/var/lib/<name>`, as Gitea, Jellyfin and Vault
 | the library | `/opt/eidoverse-video`, beside it (`EIDOVERSE_DIR`'s default) | the deploy user |
 | bun | `/usr/local/bin/bun` | root |
 | worlds, their backups, the optimizer's store and variants, sign-in sessions | `/var/lib/eidoverse` | `eidoverse` |
-| the door's memory | `/var/lib/eidoverse-mcpl` | `eidoverse` |
+| the MCPL server's memory | `/var/lib/eidoverse-mcpl` | `eidoverse` |
 | secrets: `/etc/eidoverse/join-token.env` (the one shared `JOIN_TOKEN` read by server, MCPL server and bridge), `/etc/eidoverse/<unit>.env` (unit-specific secrets), `/etc/eidoverse/agent-tokens.json`; edit with `sudoedit` | | root: the env files 0600, the tokens group `eidoverse` 0640, the directory group `eidoverse` 0750 |
 
 `deploy/eidoverse.sysusers` declares the user and `deploy/eidoverse.tmpfiles` each file in `/etc/eidoverse`, as Debian and
@@ -164,7 +164,7 @@ cd /opt/eidoverse
 for kind in sysusers tmpfiles; do sudo install -D -m 644 deploy/eidoverse.$kind /usr/local/lib/$kind.d/eidoverse.conf; done
 sudo systemd-sysusers eidoverse.conf && sudo systemd-tmpfiles --create eidoverse.conf
 sudoedit /etc/eidoverse/join-token.env          # JOIN_TOKEN=… (shared by eidoverse, eidoverse-mcpl, eido-chatbridge)
-sudoedit /etc/eidoverse/eidoverse.env           # HN_NATIVE_ORIGIN and other server-only settings, one per line
+sudoedit /etc/eidoverse/eidoverse.env           # IDENTITY_NATIVE_ORIGIN and other server-only settings, one per line
 sudoedit /etc/eidoverse/agent-tokens.json       # the agents, in mcpl/tokens.example.json's shape
 sudo install -m 644 deploy/eidoverse.service.template /etc/systemd/system/eidoverse.service
 sudo install -m 644 deploy/eidoverse-mcpl.service.template /etc/systemd/system/eidoverse-mcpl.service
@@ -178,7 +178,7 @@ A unit installed from a `.template` stays as you installed it: after a deploy th
 
 ```sh
 sudoedit /etc/eidoverse/join-token.env                   # update JOIN_TOKEN=… (never echo it to logs or shell history)
-sudo systemctl restart eidoverse eidoverse-mcpl          # sequencer and MCPL server return together
+sudo systemctl restart eidoverse eidoverse-mcpl          # world server and MCPL server return together
 sudo systemctl try-restart eido-chatbridge               # if installed and running
 ```
 

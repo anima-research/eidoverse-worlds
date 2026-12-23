@@ -18,7 +18,7 @@ import { isCacheFile } from "../server/state-cache.ts";
 import { shellWord, forOperator, CLAIMER } from "../server/old-worlds.ts";
 import { frameAtExit } from "../server/one-shot.ts";
 import { WORLD_CLI_RE, WORLD_CREATE_RE, caseVariantsIn } from "../shared/world-name.js";
-import { caseCollidedOperatorText } from "../server/role-conflict.ts";
+import { caseConflictOperatorText } from "../server/role-conflict.ts";
 
 const [cmd, ...argv0] = process.argv.slice(2);
 const DD = argv0.indexOf("--"), rest = DD < 0 ? argv0 : argv0.slice(0, DD), AFTER_DD = DD < 0 ? [] : argv0.slice(DD + 1);
@@ -364,7 +364,7 @@ if (cmd === "found") {
       if (variants.length) die(`"${src}" isn't on disk in ${WORLDS_DIR} (did you mean ${variants.map((v) => `"${v}"`).join(" or ")}?) — world names are exact-case. Nothing was changed.`);
     } else {
       const worldVariants = variants.filter((v) => isWorldBearing(path.join(WORLDS_DIR, v)));
-      if (worldVariants.length) die(`${caseCollidedOperatorText(src, [src, ...worldVariants].sort())} Nothing was changed.`);
+      if (worldVariants.length) die(`${caseConflictOperatorText(src, [src, ...worldVariants].sort())} Nothing was changed.`);
     }
   } else {
     const conflict = worldDirConflict(WORLDS_DIR, dest);

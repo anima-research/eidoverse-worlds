@@ -22,7 +22,7 @@ const M: [string, string, string | string[][], string, string[]][] = [
   ["no backscroll on join", "server/server.ts", "return { recentChat: [], chatTotal:", "return { recentChat: w.state.recentChat ?? [], chatTotal:", ["RS10"]],
   ["a warning reaches its person", "server/request-wire.ts", "const notice = verb === \"warn\" ?", "const notice = false ?", ["RS5"]],
   ["mod-state badges", "server/server.ts", "if (w.modStateKey !== key) {", "if (false) {", ["RS5"]],
-  ["access: listed", "shared/protocol/access.js", "join === \"listed\" && !listedIn(wc, who.actor, now) ?", "false ?", ["RS6"]],
+  ["access: listed", "shared/protocol/access.js", "join === \"listed\" && !listedIn(worldComp, who.actor, now) ?", "false ?", ["RS6"]],
   ["access: the moderator bypass", "server/access.ts", "(listed && (isOwner(eff) || MOD_POWERS.some(", "(false && (isOwner(eff) || MOD_POWERS.some(", ["RS6"]],
   // the independent review (10-07)
   // whisper removed (R 10-18): the door's refusal and the authority's
@@ -43,11 +43,11 @@ const M: [string, string, string | string[][], string, string[]][] = [
   ["a guest's mute is filed against the address", "server/request-wire.ts", "for (const addr of addrs) unsaved ??= fileAddrSanction(", "for (const addr of [] as string[]) unsaved ??= fileAddrSanction(", ["GG1", "GG5"]],
   ["the voice control's mute files it too", "server/server.ts", "guestSanctionByAddress(w, actorIdOf(c), c.id, muted ?", "void (w, actorIdOf(c), c.id, muted ?", ["GG5"]],
   ["unmute lifts the address record", "server/request-wire.ts", "if (verb.startsWith(\"un\")) return liftAddrSanction(kind, w.name, who, addrs[0]);", "if (verb.startsWith(\"un\")) return null;", ["GG2", "GG5"]],
-  ["access: minimum account age", "server/access.ts", "accountAgeRefusal({ world: door.name, minDays: acc.minAccountDays,", "accountAgeRefusal({ world: door.name, minDays: 0 && acc.minAccountDays,", ["AG3", "AG4"]],
+  ["access: minimum account age", "server/access.ts", "accountAgeRefusal({ world: info.name, minDays: acc.minAccountDays,", "accountAgeRefusal({ world: info.name, minDays: 0 && acc.minAccountDays,", ["AG3", "AG4"]],
   ["minAccountDays: a guest is refused", "server/account-age.ts", "if (anonymous || !account) return rule;", "if (false) return rule;", ["AG2", "AG4"]],
   ["minAccountDays: agents are exempt", "server/account-age.ts", "if (/^(agent:|aid1:|local:)/.test(account)) return null;", "", ["AG2", "AG4"]],
   ["minAccountDays: 0–365", "shared/protocol/component-spec.js", "minAccountDays: { min: 0, max: 365 }", "minAccountDays: { min: -9999 }", ["AG5"]],
-  ["CONTROL (no-op)", "server/access.ts", "export function visibleTo(door: Door | null, who: Who | null, now = Date.now()): boolean {", "export function visibleTo(door: Door | null, who: Who | null, now = Date.now()): boolean { void 0;", []],
+  ["CONTROL (no-op)", "server/access.ts", "export function visibleTo(info: WorldAccessInfo | null, who: Who | null, now = Date.now()): boolean {", "export function visibleTo(info: WorldAccessInfo | null, who: Who | null, now = Date.now()): boolean { void 0;", []],
 ];
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
 const g = process.argv.includes("--group") ? /^(\d+)\/(\d+)$/.exec(process.argv[process.argv.indexOf("--group") + 1] ?? "") : null;

@@ -10,7 +10,7 @@
 // The GET-route contract (JSON, no-store, asking never founds) is version-route-test's loop over every route.
 import { join } from "node:path";
 import { mkdirSync, writeFileSync, appendFileSync, readFileSync, readdirSync, renameSync, cpSync, existsSync } from "node:fs";
-import { mkCheck, scratchSequencer, foundWorlds } from "../harness/harness.ts";
+import { mkCheck, scratchSequencer, createTestWorlds } from "../harness/harness.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -27,14 +27,14 @@ const seq = await scratchSequencer("worlds-route", { serverEnv: { SKIP_OPT_SWEEP
     writeFileSync(join(worldsDir, "oldv1", "log.jsonl"), JSON.stringify({ seq: 0, ts: 0, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } }) + "\n");
     mkdirSync(join(worldsDir, ".clientlogs"), { recursive: true });
     // an existing world starting with '_' (and a unique uppercase world): both still served and joinable
-    foundWorlds(worldsDir, ["under-tmp"]);
+    createTestWorlds(worldsDir, ["under-tmp"]);
     renameSync(join(worldsDir, "under-tmp"), join(worldsDir, "_old"));
-    foundWorlds(worldsDir, ["sunflower-tmp"]);
+    createTestWorlds(worldsDir, ["sunflower-tmp"]);
     renameSync(join(worldsDir, "sunflower-tmp"), join(worldsDir, "SunFlower-1"));
     // detect case-sensitivity BEFORE seeding the Linux collision pair so macOS/Windows don't get an extra served world
     caseSensitive = !existsSync(join(worldsDir, "sunflower-1"));
     if (caseSensitive) {
-      foundWorlds(worldsDir, ["lampfall"]);
+      createTestWorlds(worldsDir, ["lampfall"]);
       appendFileSync(join(worldsDir, "lampfall", "world.jsonl"), JSON.stringify({ kind: "change", op: "set", body: { id: "lamp", comp: "script:glow", value: {} } }) + "\n");
       cpSync(join(worldsDir, "lampfall"), join(worldsDir, "Lampfall"), { recursive: true });
     }

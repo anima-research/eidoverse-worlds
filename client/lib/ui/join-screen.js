@@ -6,21 +6,21 @@ import { introWords } from '../player/consent.js';
 import { keyLabel } from '../../../shared/input.js';
 const $ = (id) => document.getElementById(id);
 
-export function openDoor({ roster = [], needsKey = false, login = null, onEnter }) {
-  const s = sheet(el.door);
+export function openJoinScreen({ roster = [], needsKey = false, login = null, onEnter }) {
+  const s = sheet(el.join);
   s.innerHTML = `
     <div class="fr-head"><span class="fr-title">step in — <b>${escapeHtml(CONFIG.world)}</b></span></div>
-    <div class="door-body">
+    <div class="join-body">
     ${CONFIG.authed
       ? `<p class="sub">arriving as <b>${escapeHtml(CONFIG.name)}</b> — verified via Discord</p>`
       : `<h2>name</h2><label>
       <input id="d-name" type="text" maxlength="48" spellcheck="false" value="${escapeHtml(CONFIG.name)}" placeholder="how the world will know you"></label>`}
-    ${needsKey ? `<h2>door key</h2><label>
+    ${needsKey ? `<h2>join token</h2><label>
       <input id="d-key" type="password" autocomplete="off" spellcheck="false" value="${escapeHtml(CONFIG.token)}"
-        placeholder="the key from your invite"></label>` : ''}
+        placeholder="the token from your invite"></label>` : ''}
     ${needsKey && login && !CONFIG.authed ? `<p class="sub" style="margin:4px 0 0">
-      no key? <a href="${escapeHtml(login)}">sign in with Discord</a> instead —
-      it comes back here with the door open</p>` : ''}
+      no token? <a href="${escapeHtml(login)}">sign in with Discord</a> instead —
+      it comes back here ready to enter</p>` : ''}
     <h2>avatar</h2>
     <div class="grid dense" id="d-roster"></div>
     <button class="go" id="d-go">enter the world</button>
@@ -65,7 +65,7 @@ export function openDoor({ roster = [], needsKey = false, login = null, onEnter 
     if (needsKey) setToken(s.querySelector('#d-key').value.trim());
     const pick = roster.find((a) => a.name === chosen);
     if (pick) localStorage.setItem('ew-avatar-name', pick.name);
-    closeOverlay(el.door);
+    closeOverlay(el.join);
     onEnter({ name, avatar: pick?.path, avatarName: pick?.name });
   };
   s.querySelector('#d-go').onclick = go;
@@ -75,6 +75,6 @@ export function openDoor({ roster = [], needsKey = false, login = null, onEnter 
   });
   s.querySelector('#d-key')?.addEventListener('keydown', (e) => e.stopPropagation());
 
-  openOverlay(el.door);
+  openOverlay(el.join);
   setTimeout(() => (s.querySelector('#d-name') ?? s.querySelector('#d-go'))?.focus(), 30);
 }

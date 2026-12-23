@@ -36,7 +36,7 @@ The current single world server needs no additional storage. Native sessions use
 existing private session persistence. Re-login is required after native expiry.
 
 The pairing page's origin is `ownOrigin` in server/auth.ts, and the socket guard below uses the same origin. `ownOrigin`
-is `HN_NATIVE_ORIGIN` when that setting is set, and an empty value counts as unset. Otherwise `ownOrigin` is the
+is `IDENTITY_NATIVE_ORIGIN` (legacy fallback: `HN_NATIVE_ORIGIN`) when that setting is set, and an empty value counts as unset. Otherwise `ownOrigin` is the
 request's own scheme and `Host`. A self-hosted server with no origin configured pairs on its own origin. It never pairs
 on another site's origin. `GET /native` serves the login page with no Origin check.
 
@@ -46,7 +46,7 @@ an Origin must equal `ownOrigin` exactly. No forwarded header takes part in the 
 `Sec-Fetch-Site: same-origin` or a matching Origin, so they need a browser on this server's page. A POST with neither
 header comes from a native client and is not checked.
 
-`HN_NATIVE_ORIGIN` or `Host` can hold a value that isn't a URL, or a value without a scheme, such as `localhost:8940`.
+`IDENTITY_NATIVE_ORIGIN` or `Host` can hold a value that isn't a URL, or a value without a scheme, such as `localhost:8940`.
 `ownOrigin` is then not an `http(s)://` origin, and no Origin matches it. `Sec-Fetch-Site` still decides, and a native
 client's start and poll are unaffected.
 
@@ -54,15 +54,15 @@ The native session cookie is `Secure` on an https origin. The cookie is also `Se
 `X-Forwarded-Proto: https`. deploy/nginx-eidoverse.conf sends that header and overwrites one that a client sent. An older
 copy of the conf passes a client's header on.
 
-With `HN_NATIVE_ORIGIN` unset, main defaulted to https. In that same case, some proxies send `X-Real-IP` or
+With `IDENTITY_NATIVE_ORIGIN` unset, main defaulted to https. In that same case, some proxies send `X-Real-IP` or
 `X-Forwarded-For` and no `X-Forwarded-Proto`. Such a proxy counts as https. An earlier version of the shipped TLS front
 is such a proxy, because it did not send the scheme. deploy/deploy-vps.sh never reinstalls nginx.
 
-A readable `HN_NATIVE_ORIGIN` overrides that guess. So a plain-http front sets `HN_NATIVE_ORIGIN=http://…` or sends
+A readable `IDENTITY_NATIVE_ORIGIN` overrides that guess. So a plain-http front sets `IDENTITY_NATIVE_ORIGIN=http://…` or sends
 `X-Forwarded-Proto $scheme`. Native login reads these headers only to set this flag. A client can send the headers
 itself, and then it changes only its own cookie.
 
-Behind a proxy, set `HN_NATIVE_ORIGIN` to the public origin anyway. Without the setting, the server compares a browser's Origin
+Behind a proxy, set `IDENTITY_NATIVE_ORIGIN` to the public origin anyway. Without the setting, the server compares a browser's Origin
 with the origin of the request that the proxy made. Behind a TLS front, the scheme of that request is http, so the two origins
 differ. The host differs too when the proxy changes `Host`, as nginx does by default. The server then refuses a browser
 that sends no `Sec-Fetch-Site`.
@@ -75,14 +75,14 @@ when browsers reach it directly, because its own origin is then the browser's Or
 The signed-in WebSocket guard (server/auth.ts `crossSiteUpgrade`):
 - `Sec-Fetch-Site` sent: it decides, and only `same-origin` passes.
 - not sent, and no Origin: a native client, allowed.
-- not sent, with an Origin: it must equal `ownOrigin`, which is `HN_NATIVE_ORIGIN`
+- not sent, with an Origin: it must equal `ownOrigin`, which is `IDENTITY_NATIVE_ORIGIN`
   when set (scheme, host, port, exactly), else the request's own scheme and its
   `Host` header (the URL's host without one). Behind a proxy that is not the public origin, so
-  set `HN_NATIVE_ORIGIN` there (README, docs/operator/LIVE-EVENT-RUNBOOK.md).
+  set `IDENTITY_NATIVE_ORIGIN` there (README, docs/operator/LIVE-EVENT-RUNBOOK.md).
 
-The existing `HN_ISSUER_KEY` enables the feature and
-`HN_LOGIN_URL` supplies the browser login destination. `HN_SESSIONS_FILE` optionally
-isolates session persistence for tests; the production default is unchanged.
+The existing `IDENTITY_ISSUER_KEY` enables the feature and
+`IDENTITY_LOGIN_URL` supplies the browser login destination. `IDENTITY_SESSIONS_FILE` optionally
+isolates session persistence for tests; the production default is unchanged. (Legacy `HN_*` env vars remain accepted as fallbacks.)
 
 No request bodies, cookie headers, or device secrets should be captured by proxy
 logging. Serve these paths over HTTPS, without caching or CORS. Pairing pages have

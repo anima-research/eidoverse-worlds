@@ -36,7 +36,7 @@ const tick = (t: number) => { T = t; S.setClock(t); };
 (globalThis.performance as any).now = () => T;
 const tp: any = await import('../../client/lib/hand-actions.js');
 const me = { root: new THREE.Object3D(), vrm: null };
-tp.initThingPhysics({ myPos: () => me.root.position, me: () => me, camera: null, editing: () => false, myState: () => ({ yaw: 0 }) });
+tp.initHandActions({ myPos: () => me.root.position, me: () => me, camera: null, editing: () => false, myState: () => ({ yaw: 0 }) });
 const frame = (wall: number) => { tick(wall); for (const fn of S.hostHooks) fn(wall); };
 const scene = new THREE.Scene();
 const ball = new THREE.Group(); scene.add(ball); ball.position.set(0, 1.2, 0.4); S.entities.set('ball', ball);

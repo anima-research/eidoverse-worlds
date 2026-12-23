@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readAgentGuide, joinBriefing, agentGuideResponse } from "../../server/briefing.ts";
 import { resolveBriefing, briefingLines, AGENT_GUIDE } from "../../shared/briefing.js";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { scratchSequencer, freePort, startDoor, mkCheck, ROOT } from "../harness/harness.ts";
+import { scratchSequencer, freePort, startMcpl, mkCheck, ROOT } from "../harness/harness.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { handleTool } from "../../mcpl/tools.ts";
@@ -208,7 +208,7 @@ try {
     JSON.stringify(publicSnapshot.briefing?.docs));
 
   async function door(label: string, worldUrl: string) {
-    const started = await startDoor({
+    const started = await startMcpl({
       ...process.env, MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath,
       MCPL_STATE: join(h!.SCRATCH, label + "-state.json"), WORLD_URL: worldUrl, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0", HN_ISSUER_KEY: "",
     }, h!.SCRATCH, { from: h!.PORT + 100 + 10 * sockets.length, tag: label });

@@ -24,7 +24,7 @@ function guideUrl(origin: string | undefined): string {
   return u && (u.protocol === "https:" || u.protocol === "http:") ? new URL(AGENT_GUIDE, u.origin + "/").href : AGENT_GUIDE;
 }
 
-export function joinBriefing(file: string | URL = GUIDE, origin = process.env.HN_NATIVE_ORIGIN) {
+export function joinBriefing(file: string | URL = GUIDE, origin = process.env.IDENTITY_NATIVE_ORIGIN ?? process.env.HN_NATIVE_ORIGIN) {
   try {
     const { version } = readAgentGuide(file);
     return { motd: MOTD, consent: CONSENT, docs: [{ title: "Eidoverse agent guide — enrollment, doors and building", url: guideUrl(origin), version }] };

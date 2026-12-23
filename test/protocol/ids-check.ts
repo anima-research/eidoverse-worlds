@@ -13,7 +13,7 @@
 //   L   lint reports a stored reference that names nothing
 //   T   imported-behavior.attach holds an entity id and is typed ref (the one field T1 reads)
 //   S   scripts: world.create mints opaque and takes no id (api 2); an api-1 act re-runs as it was minted
-//   H   handles and names: resolveThing, handleOf, labelTwins; the editor and a lock refusal show names, never opaque ids
+//   H   handles and names: resolveEntity, handleOf, labelTwins; the editor and a lock refusal show names, never opaque ids
 //   G   the fixture seam (fixtureIds) is reachable from tests only: no runtime file calls it (G1, static) and a process
 //       that loads the server's and the agent door's code still refuses a chosen id (G2, at runtime)
 // @ts-nocheck
@@ -193,15 +193,15 @@ await C("S2", "world.create(components, id) is refused at api 2: a script never 
   return [SR.API === 2 && !(r.ops ?? []).some((o) => o.op === "create") && /never chooses|mints/.test(JSON.stringify(r)), JSON.stringify(r).slice(0, 400)]; });
 
 // ---- H: handles and names (R 10-17 (5); duplicate labels stay allowed, ambiguity is surfaced) ----
-await C("H1", "resolveThing: an exact id, else a label (case and outer spaces ignored), else a unique id prefix of 4+", async () => {
+await C("H1", "resolveEntity: an exact id, else a label (case and outer spaces ignored), else a unique id prefix of 4+", async () => {
   const TR = await imp("shared/entity-ref.js");
   const things = [{ id: "a7futnmnitnhrxbmcxvcjzhx3d", label: "Tower" }, { id: "a7fuzzzzzzzzzzzzzzzzzzzzzz", label: "shed" }, { id: "q2kkkkkkkkkkkkkkkkkkkkkkkk" }];
-  const r = [TR.resolveThing("a7futnmnitnhrxbmcxvcjzhx3d", things), TR.resolveThing("  tower ", things), TR.resolveThing("q2kk", things), TR.resolveThing("a7fut", things), TR.resolveThing("q2k", things)];
+  const r = [TR.resolveEntity("a7futnmnitnhrxbmcxvcjzhx3d", things), TR.resolveEntity("  tower ", things), TR.resolveEntity("q2kk", things), TR.resolveEntity("a7fut", things), TR.resolveEntity("q2k", things)];
   return [r[0].id === things[0].id && r[0].by === "id" && r[1].id === things[0].id && r[1].by === "label" && r[2].id === things[2].id && r[2].by === "prefix" && r[3].id === things[0].id && r[4].none, r]; });
 await C("H2", "a label two things share, or a prefix two ids share, is refused with the candidates — never resolved to one", async () => {
   const TR = await imp("shared/entity-ref.js");
   const things = [{ id: "a7futnmnitnhrxbmcxvcjzhx3d", label: "Belfry" }, { id: "a7fuzzzzzzzzzzzzzzzzzzzzzz", label: "belfry" }];
-  const l = TR.resolveThing("Belfry", things), p = TR.resolveThing("a7fu", things);
+  const l = TR.resolveEntity("Belfry", things), p = TR.resolveEntity("a7fu", things);
   return [l.ambiguous?.length === 2 && l.by === "label" && !("id" in l) && p.ambiguous?.length === 2 && p.by === "prefix", [l, p]]; });
 await C("H3", "handleOf: the shortest unique prefix of 4+, lengthened until no other id starts with it; a short id is its own handle", async () => {
   const TR = await imp("shared/entity-ref.js");

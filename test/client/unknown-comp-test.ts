@@ -99,7 +99,7 @@ for (let i = 0; i < 4; i++) { M.residencySweep?.(); await settle(); }
 const obj = stub.entities.get('crate');
 check('the entity realizes normally (an unknown comp blocks nothing)', !!obj && typeof obj.traverse === 'function',
   `entities.get('crate') = ${obj}`);
-check('the record evaluators read (world.js bagOf: the fold\'s own, no mirror to fill) carries it verbatim', jeq(stub.bagOf('crate')?.[TYPE], D1), JSON.stringify(stub.bagOf('crate')));
+check('the record evaluators read (world.js componentMapOf: the fold\'s own, no mirror to fill) carries it verbatim', jeq(stub.componentMapOf('crate')?.[TYPE], D1), JSON.stringify(stub.componentMapOf('crate')));
 check('the join announces it on the bus like any component ({id, type, data})',
   heard.some((h) => h.id === 'crate' && h.type === TYPE && jeq(h.data, D1)), JSON.stringify(heard));
 
@@ -110,7 +110,7 @@ await settle();
 const live = heard.filter((h) => h.id === 'crate' && h.type === TYPE);
 check('a live replace and a live removal are each announced (data, then null)',
   live.length === 2 && jeq(live[0].data, D2) && live[1].data === null, JSON.stringify(heard));
-check('after the removal the record evaluators read no longer carries it', stub.bagOf('crate')?.[TYPE] === undefined, JSON.stringify(stub.bagOf('crate')));
+check('after the removal the record evaluators read no longer carries it', stub.componentMapOf('crate')?.[TYPE] === undefined, JSON.stringify(stub.componentMapOf('crate')));
 check('the realizer reported nothing at any point (no error path was taken)', spy.reports.length === 0, JSON.stringify(spy.reports));
 
 // motion.js's per-frame loop walks the same map: an unknown key, and an

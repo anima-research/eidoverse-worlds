@@ -17,7 +17,7 @@ import { TEXT_SEL, domQuadsScroll, domQuadResizeBegin, domQuadResizeMove, domQua
 import { myState, camYaw, setCamYaw, setXrProbe } from '../player/controller.js';
 import { xrIntent, setXrSession } from '../player/input.js';
 import { ringActionEntries } from '../ui/action-bar.js';
-import { entities, bagOf, socketsOn, objectOfId } from '../world.js';
+import { entities, componentMapOf, socketsOn, objectOfId } from '../world.js';
 import { xrHand as grabHand, bindPresenting as bindGrabPresenting } from '../hand-actions.js';
 import { flashHint, toast } from '../ui/ui.js';
 import { vrMicPreflight } from './vr-mic.js';
@@ -241,7 +241,7 @@ function rayHitEntity(handRay, far = 24) {
   while (n && !n.userData.entityId) n = n.parent;
   const normal = hit?.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null;
   const id = n ? objectOfId(n.userData.entityId) : null;   // a part's object (shared/protocol/objects.js)
-  return n ? { id, dist: hit.distance, point: hit.point, normal, interactable: interactable(bagOf(id), socketsOn(id).length) } : null;
+  return n ? { id, dist: hit.distance, point: hit.point, normal, interactable: interactable(componentMapOf(id), socketsOn(id).length) } : null;
 }
 
 

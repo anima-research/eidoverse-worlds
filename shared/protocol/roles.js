@@ -7,13 +7,13 @@ export const RANK = Object.freeze({ basic: 0, builder: 100, moderator: 200, owne
 /** What an id the world doesn't define stands at: below every rung, so it is never "more". Not a role. */
 export const BELOW = -1;
 /** The words for a lock's strength: who may lift it, by the role at that rank here, else "rank N and up" (display only). */
-export const lockWord = (rank, wc = {}) => { if (rank >= RANK.owner) return "owners only";
-  const r = rolesOf(wc).find((x) => x.rank === rank); return r ? `${r.name} and up` : `rank ${rank} and up`; };
+export const lockWord = (rank, worldComp = {}) => { if (rank >= RANK.owner) return "owners only";
+  const r = rolesOf(worldComp).find((x) => x.rank === rank); return r ? `${r.name} and up` : `rank ${rank} and up`; };
 export const BUILTIN_IDS = Object.freeze(["basic", "builder", "moderator", "owner"]);
 /** A built-in's old name, never an alias: a role written with it is refused, naming the new one. */
 export const RENAMED_ROLES = Object.freeze({ visitor: "basic" });
 /** The refusal's words for an unknown role id that is an old name (or ""): a world's own role of that id is just its role. */
-export const renamedRole = (wc, id) => (typeof id === "string" && Object.hasOwn(RENAMED_ROLES, id) && !roleDef(wc, id) ? `; '${id}' is called ${RENAMED_ROLES[id]} now` : "");
+export const renamedRole = (worldComp, id) => (typeof id === "string" && Object.hasOwn(RENAMED_ROLES, id) && !roleDef(worldComp, id) ? `; '${id}' is called ${RENAMED_ROLES[id]} now` : "");
 
 /** Names are never removed or reused, `needs` never grow, a new one is off for all but owner unless it is split out of a
  *  parent (PARENT) (PROTOCOL §7 "Permissions"). */
@@ -101,7 +101,7 @@ export function whoWords(raw) {
   return "anyone";
 }
 /** A world's role definitions: @world.role-defs (or {} ). */
-export const defsOf = (wc) => (isObj(wc?.["role-defs"]) ? wc["role-defs"] : {});
+export const defsOf = (worldComp) => (isObj(worldComp?.["role-defs"]) ? worldComp["role-defs"] : {});
 
 /** A name that reads as "owner" once width, case and a few look-alikes are folded and every non-letter dropped. Only a
  *  label rides on it (shownName): rank lives in the id, so a miss costs a hint, never a right. */
@@ -110,12 +110,12 @@ export const looksOwner = (name) => typeof name === "string"
   && [...name.normalize("NFKD").toLowerCase()].map((c) => LOOKALIKE[c] ?? c).join("").replace(/\P{L}/gu, "") === "owner";
 /** A non-owner role's name as people see it: one that reads as owner carries its id ("Owner (crew)", PROTOCOL §7). */
 const shownName = (id, name) => (looksOwner(name) ? `${name} (${id})` : name);
-/** A role by id in a world (its @world components `wc`): {id, name, rank, can, builtin, custom} or null if the world
+/** A role by id in a world (its @world components `worldComp`): {id, name, rank, can, builtin, custom} or null if the world
  *  doesn't define it. Who may install scripts is each role's `scripts` permission. */
-export function roleDef(wc, id) {
+export function roleDef(worldComp, id) {
   if (id === "owner") return { id, ...BUILTIN.owner, builtin: true };
   if (RESERVED_IDS.has(id)) return null;   // guest, member, banned: words, never roles, even if an old role-defs holds one
-  const defs = defsOf(wc); const d = Object.hasOwn(defs, id) && isObj(defs[id]) ? defs[id] : null;
+  const defs = defsOf(worldComp); const d = Object.hasOwn(defs, id) && isObj(defs[id]) ? defs[id] : null;
   if (Object.hasOwn(BUILTIN, id)) {
     const b = BUILTIN[id]; const can = withParents({ ...setOf(b.can), ...(isObj(d?.can) ? pickPermissions(d.can) : {}) });
     return { id, name: shownName(id, typeof d?.name === "string" ? d.name : b.name), rank: b.rank, can, builtin: true, ...(d?.note ? { note: d.note } : {}) };
@@ -129,12 +129,12 @@ const setOf = (can) => Object.fromEntries(Object.entries(can).filter(([k]) => !O
 const pickPermissions = (can) => Object.fromEntries(Object.entries(can).filter(([k, v]) => Object.hasOwn(PERMISSIONS, k) && typeof v === "boolean"));
 
 /** Every role a world has, highest rank first (owner first): what the grid and the role pickers list. */
-export function rolesOf(wc) {
-  const ids = [...BUILTIN_IDS, ...Object.keys(defsOf(wc)).filter((k) => !Object.hasOwn(BUILTIN, k) && !RESERVED_IDS.has(k))];
-  return ids.map((id) => roleDef(wc, id)).filter(Boolean).sort((a, b) => b.rank - a.rank);
+export function rolesOf(worldComp) {
+  const ids = [...BUILTIN_IDS, ...Object.keys(defsOf(worldComp)).filter((k) => !Object.hasOwn(BUILTIN, k) && !RESERVED_IDS.has(k))];
+  return ids.map((id) => roleDef(worldComp, id)).filter(Boolean).sort((a, b) => b.rank - a.rank);
 }
 /** The rank a role id stands at here; an id the world doesn't define is -1 (never "more"). */
-export const rankOfRole = (wc, id) => roleDef(wc, id)?.rank ?? BELOW;
+export const rankOfRole = (worldComp, id) => roleDef(worldComp, id)?.rank ?? BELOW;
 
 /** The permissions a set closes over: drop any permission whose needs aren't all on (read-time: never fail open). */
 export function closeOver(can) {
@@ -152,20 +152,20 @@ export function brokenNeed(can) {
 /** The role a person holds in a world, by id: the roles:<id> entry, else (a guest) the guests role, else the default
  *  role, else the basic role. A role the world doesn't define reads as the basic role. A world with no owner caps everyone
  *  at the basic role: nobody could have granted more (§7). `anon` = a guest (no account). The authority's roleOf calls this. */
-export function roleIdOf(wc, id, { anon = false, owners = null } = {}) {
-  if (!wc) return BASE;
-  const dr = isObj(wc["default-role"]) ? wc["default-role"] : null;
-  const newcomer = roleDef(wc, dr?.role)?.id ?? BASE;
-  const r = roleDef(wc, isObj(wc[`roles:${id}`]) ? wc[`roles:${id}`].role : anon ? guestRoleOf(wc) : newcomer)?.id ?? BASE;
-  const hasOwner = owners ?? Object.keys(wc).some((k) => k.startsWith("roles:") && isOwner(wc[k]));
-  return !hasOwner && rankOfRole(wc, r) > RANK.basic ? BASE : r;
+export function roleIdOf(worldComp, id, { anon = false, owners = null } = {}) {
+  if (!worldComp) return BASE;
+  const dr = isObj(worldComp["default-role"]) ? worldComp["default-role"] : null;
+  const newcomer = roleDef(worldComp, dr?.role)?.id ?? BASE;
+  const r = roleDef(worldComp, isObj(worldComp[`roles:${id}`]) ? worldComp[`roles:${id}`].role : anon ? guestRoleOf(worldComp) : newcomer)?.id ?? BASE;
+  const hasOwner = owners ?? Object.keys(worldComp).some((k) => k.startsWith("roles:") && isOwner(worldComp[k]));
+  return !hasOwner && rankOfRole(worldComp, r) > RANK.basic ? BASE : r;
 }
 /** What a guest (no account) is here: default-role.guests when the world defines it, never owner, never above the
  *  default role; else the basic role (even where newcomers build). */
-export function guestRoleOf(wc) {
-  const dr = isObj(wc?.["default-role"]) ? wc["default-role"] : null; const g = roleDef(wc, dr?.guests)?.id;
-  const newcomer = roleDef(wc, dr?.role)?.id ?? BASE;
-  const above = (r) => rankOfRole(wc, r) > rankOfRole(wc, newcomer);
+export function guestRoleOf(worldComp) {
+  const dr = isObj(worldComp?.["default-role"]) ? worldComp["default-role"] : null; const g = roleDef(worldComp, dr?.guests)?.id;
+  const newcomer = roleDef(worldComp, dr?.role)?.id ?? BASE;
+  const above = (r) => rankOfRole(worldComp, r) > rankOfRole(worldComp, newcomer);
   if (!g || g === "owner" || above(g)) return BASE;
   return g;
 }
@@ -173,12 +173,12 @@ export function guestRoleOf(wc) {
 /** A person's effective rights: {role, name, rank, can: {<permission>: bool}, permissions: [names on]}.
  *  Layered: the role's permissions, then default-role.can (for those holding it by default: no roles:<id>, not a guest), then the per-person `can`
  *  (last, like Discord's member overwrites), then closed over dependencies. Owners hold every permission. */
-export function effectiveOf(wc, id, opts = {}) {
-  const role = roleIdOf(wc, id, opts); const def = roleDef(wc, role) ?? roleDef(wc, BASE);
+export function effectiveOf(worldComp, id, opts = {}) {
+  const role = roleIdOf(worldComp, id, opts); const def = roleDef(worldComp, role) ?? roleDef(worldComp, BASE);
   let can = { ...def.can };
-  const entry = isObj(wc?.[`roles:${id}`]) ? wc[`roles:${id}`] : null;
+  const entry = isObj(worldComp?.[`roles:${id}`]) ? worldComp[`roles:${id}`] : null;
   if (role !== OWNER) {
-    const dr = isObj(wc?.["default-role"]) ? wc["default-role"] : null;
+    const dr = isObj(worldComp?.["default-role"]) ? worldComp["default-role"] : null;
     if (!entry && !opts.anon && isObj(dr?.can)) Object.assign(can, withParents(pickPermissions(dr.can)));
     if (isObj(entry?.can)) Object.assign(can, withParents(pickPermissions(entry.can)));
     can = closeOver(can);
@@ -262,16 +262,16 @@ export function personActions(me, them, state = {}) {
   return out;
 }
 /** A role id by this world's name for it; an id it doesn't define is itself. */
-export const roleName = (wc, id) => roleDef(wc, id)?.name ?? id;
+export const roleName = (worldComp, id) => roleDef(worldComp, id)?.name ?? id;
 /** A role's label mid-sentence: a built-in's own name lowercased ("basic"), else as the world wrote it ("DJ"). `name`
  *  overrides the lookup. */
-export const roleLabel = (wc, id, name = roleName(wc, id)) => Object.hasOwn(BUILTIN, id) && name === BUILTIN[id].name ? name.toLowerCase() : String(name);
+export const roleLabel = (worldComp, id, name = roleName(worldComp, id)) => Object.hasOwn(BUILTIN, id) && name === BUILTIN[id].name ? name.toLowerCase() : String(name);
 /** A role in a sentence: "the basic role", or the world's label for it as the world wrote it ("the DJ role"). */
-export const roleWords = (wc, id, name = roleName(wc, id)) => `the ${roleLabel(wc, id, name)} role`;
+export const roleWords = (worldComp, id, name = roleName(worldComp, id)) => `the ${roleLabel(worldComp, id, name)} role`;
 /** The roles `me` may give (grantRoles): ranked below me, holding only permissions I hold. An owner may give any role,
  *  owner included: ownership follows its own rule (the authority's seniority check), not this filter. */
-export function grantableRoles(wc, me) {
-  return rolesOf(wc).filter((r) => isOwner(me) ? true : r.rank < me.rank && PERMISSION_NAMES.every((k) => !r.can[k] || (me.permissions ?? []).includes(k)));
+export function grantableRoles(worldComp, me) {
+  return rolesOf(worldComp).filter((r) => isOwner(me) ? true : r.rank < me.rank && PERMISSION_NAMES.every((k) => !r.can[k] || (me.permissions ?? []).includes(k)));
 }
 /** The badge a person's row shows: none for the basic role (the list doesn't shout), "guest" for someone
  *  without an account (whatever role guests get), else the role's name. {text, tone: 'owner'|'mod'|'role'|'guest'}. */

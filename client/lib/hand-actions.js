@@ -33,7 +33,7 @@ const THROW = { speed: 8, arc: 0.45, lob: 0.6 };
 const PUNT_POWER = 4;
 
 let hooks = null;
-export function initThingPhysics(h) { hooks = h; pushHostHook(() => frame()); }
+export function initHandActions(h) { hooks = h; pushHostHook(() => frame()); }
 export const myAvatar = () => hooks?.me() ?? null;
 let presenting = () => false;
 export const bindPresenting = (fn) => { presenting = fn; };

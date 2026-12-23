@@ -1,3 +1,3 @@
-export const HN_ISSUER_KEY = process.env.HN_ISSUER_KEY ?? "";
-export const HN_ISS = process.env.HN_ISS ?? "id.animalabs.ai";
-export const HN_AUD = process.env.HN_AUD ?? "eidoverse";
+export const IDENTITY_ISSUER_KEY = process.env.IDENTITY_ISSUER_KEY ?? process.env.HN_ISSUER_KEY ?? "";
+export const IDENTITY_ISSUER = process.env.IDENTITY_ISSUER ?? process.env.HN_ISS ?? "id.animalabs.ai";
+export const IDENTITY_AUDIENCE = process.env.IDENTITY_AUDIENCE ?? process.env.HN_AUD ?? "eidoverse";

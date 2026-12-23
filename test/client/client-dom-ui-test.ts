@@ -43,7 +43,7 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 
 // ---- 2. toast-group (ui.js errorToast grouping) ----
 {
-  document.body.innerHTML = ["toasts", "hud", "loading", "hintbar", "door", "help", "dock", "touch"].map((id) => `<div id="${id}"></div>`).join("");
+  document.body.innerHTML = ["toasts", "menu-button", "loading", "hintbar", "join-screen", "help", "dock", "touch"].map((id) => `<div id="${id}"></div>`).join("");
   const warns: string[] = []; const warn0 = console.warn; console.warn = (...a: any[]) => { warns.push(a.map(String).join(" ")); };
   try {
     const { errorToast } = await import(path.join(ENGINE, "client/lib/ui/ui.js"));
@@ -91,13 +91,13 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   check("engage puts the gesture's keys on the bus, release clears them", heard.length === 2 && /Shift/.test(heard[0] ?? "") && heard[1] === null, JSON.stringify(heard));
 
   const lit: boolean[] = [];
-  bus.on("lantern", () => lit.push(L.isLanternOpen()));
-  L.initLantern({ submit: () => {} });
-  L.openLantern();
+  bus.on("command-bar", () => lit.push(L.isCommandBarOpen()));
+  L.initCommandBar({ submit: () => {} });
+  L.openCommandBar();
   check("Opening the lantern sends one event on the bus, and the lantern is already open when it arrives.", lit.length === 1 && lit[0] === true, JSON.stringify(lit));
-  L.closeLantern();
+  L.closeCommandBar();
   check("Closing the lantern also sends one event, and the lantern is already closed when it arrives.", lit.length === 2 && lit[1] === false, JSON.stringify(lit));
-  L.closeLantern();
+  L.closeCommandBar();
   check("Closing a lantern that is already closed sends no event.", lit.length === 2, JSON.stringify(lit));
 }
 

@@ -257,8 +257,8 @@ for (const [name, fs] of Object.entries(FEATURE_SETS)) {
 }
 
 /**
- * The manifest this door advertises under `capabilities.experimental.mcpl`. `channels` is spelled out leaf by leaf
- * (§5.1): `true` would claim `acknowledge`, which this door doesn't implement. The `revision`
+ * The manifest this server advertises under `capabilities.experimental.mcpl`. `channels` is spelled out leaf by leaf
+ * (§5.1): `true` would claim `acknowledge`, which this server doesn't implement. The `revision`
  * (§17.2) is added by manifest.ts; the surface is static, so it never changes mid-connection.
  */
 export const MCPL_ADVERTISEMENT = {

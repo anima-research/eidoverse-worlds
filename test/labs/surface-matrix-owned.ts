@@ -13,12 +13,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { foundWorlds, scratchState } from "../harness/harness.ts";
+import { createTestWorlds, scratchState } from "../harness/harness.ts";
 import { proveOwned } from "../harness/owned-world.mjs";
 
 const PORT = 8420 + (process.pid % 150);
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-surfmatrix-"));
-foundWorlds(worldsDir, ["surftest", "elsewhere"]);   // joining never founds a world
+createTestWorlds(worldsDir, ["surftest", "elsewhere"]);   // joining never founds a world
 const TOK = `surf-${Math.random().toString(36).slice(2, 10)}`;   // per-run fixture
 const NONCE = randomUUID();   // what /version must echo for the server to be ours
 

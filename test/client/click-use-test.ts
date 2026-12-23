@@ -17,7 +17,7 @@ const STUBS: Record<string, string> = {
     globalThis.__cu.core = { THREE, camera, canvas };`,
   'edit/my-view': `export const outOfMyView = () => false;`,
   world: `import { rootOf } from ${JSON.stringify(OBJECTS_PATH)};
-    export const entities = new Map(); export const bags = {}; export const bagOf = (id) => bags[id]; export const socketsOn = () => [];
+    export const entities = new Map(); export const bags = {}; export const componentMapOf = (id) => bags[id]; export const socketsOn = () => [];
     export const objectOfId = (id) => rootOf((k) => bags[k], String(id)); globalThis.__cu.world = { entities, bags };`,
   'edit/field-panels': `export const menus = []; export function contextMenu(x, y, items, pick) { menus.push({ items, pick }); } export function closeContextMenu() {} globalThis.__cu.panels = { menus };`,
   'ui/ui': `export const flashHint = () => {};`,
@@ -28,7 +28,7 @@ const STUBS: Record<string, string> = {
       grab: (id) => calls.push(['grab', id]), put: (id, at) => calls.push(['put', id, at]), throw: () => calls.push(['throw']), punt: () => {}, canPunt: () => true, canPutAt: () => true };
     globalThis.__cu.tp = { held, calls };`,
   // the real ui/use-prompt.js (the E prompt) is imported below, beside the stand-in click-use.js gets: these are its other imports
-  'up/world': `import { rootOf } from ${JSON.stringify(OBJECTS_PATH)}; export const entities = globalThis.__cu.world.entities; export const bagOf = (id) => globalThis.__cu.world.bags[id]; export const bags = () => Object.entries(globalThis.__cu.world.bags);
+  'up/world': `import { rootOf } from ${JSON.stringify(OBJECTS_PATH)}; export const entities = globalThis.__cu.world.entities; export const componentMapOf = (id) => globalThis.__cu.world.bags[id]; export const bags = () => Object.entries(globalThis.__cu.world.bags);
     export const objectOfId = (id) => rootOf((k) => globalThis.__cu.world.bags[k], String(id));`,
   'up/base': `export const bus = { on: () => {}, emit: () => {} };`,
   'up/actions': `export const register = () => {};`,
@@ -36,7 +36,7 @@ const STUBS: Record<string, string> = {
   'up/tp': `export const requestWithBody = async () => ({ ok: true });`,
   'up/input': `export const usePrompt = () => 'E';`,
   'up/markup': `export const html = (s, ...v) => s.reduce((a, x, i) => a + x + (i < v.length ? v[i] : ''), '');`,
-  'ui/use-prompt': `export const actionsOf = (id) => (globalThis.__cu.world.bags[id]?.openable ? [{ action: 'open', verb: 'open' }] : []); export const useThing = (id, action) => globalThis.__cu.tp.calls.push(['use', id, action]);`,
+  'ui/use-prompt': `export const actionsOf = (id) => (globalThis.__cu.world.bags[id]?.openable ? [{ action: 'open', verb: 'open' }] : []); export const useEntity = (id, action) => globalThis.__cu.tp.calls.push(['use', id, action]);`,
   'local-body': `export const trySitOn = () => {};`,
   controller: `export const walkTo = async () => 'arrived'; export const clampToBounds = (x, z) => [x, z];`,
 };

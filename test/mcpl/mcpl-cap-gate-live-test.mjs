@@ -21,7 +21,7 @@
 //      declared "agent", so the frame also carries chat:from-agent and
 //      metadata.declares.
 //
-// The harness owns its ports, its state and its children via harness startServer / startDoor (free ports with
+// The harness owns its ports, its state and its children via harness startServer / startMcpl (free ports with
 // per-run nonce ownership + squatter retry; kernelPort is only used for the impostor negative control), OS port
 // ownership as a Linux second opinion, scratch-bound tokens/worlds/state, verified termination, and a before/after
 // receipt that the repository's mcpl/state.json was untouched.
@@ -32,7 +32,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, existsSync, statSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, kernelPort, scratchState, startDoor, startServer } from "../harness/harness.ts";
+import { createTestWorlds, kernelPort, scratchState, startMcpl, startServer } from "../harness/harness.ts";
 import { createServer as createHttpServer } from "node:http";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
@@ -44,7 +44,7 @@ const NONCE = `t${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
 const scratch = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "capgate-"));
 const tokensPath = join(scratch, "tokens.json");
 // the world exists before the run (joining never founds one)
-foundWorlds(scratch, ["commons"]);
+createTestWorlds(scratch, ["commons"]);
 const statePath = join(scratch, "state.json");
 writeFileSync(tokensPath, JSON.stringify({
   "gate-token": { id: "claude", name: "Claude", world: "commons" },
@@ -186,7 +186,7 @@ try {
     throw new Error(`world server failed to start (exit ${seq.proc.exitCode}); logs at ${seq.logPath}${tail ? `\n${tail}` : ""}`);
   }
   const SEQ_PORT = seq.port;
-  door = await startDoor({
+  door = await startMcpl({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${SEQ_PORT}/ws`, WORLD_TOKEN: JOIN,
     MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
   }, scratch, { ms: 20_000, tag: "door" });
@@ -327,9 +327,9 @@ try {
   r = await gated.request("channels/publish", {
     channelId: "world:commons", content: [{ type: "text", text: "LEAK-postpolicy" }] });
   check("incoming-only: channels/publish -32003, saying posting again won't help",
-    r.error?.code === -32003 && r.error?.message === "your host hasn't granted this door channels.publish, so nothing was posted, and posting again won't change that; if you need it, ask whoever runs your host",
+    r.error?.code === -32003 && r.error?.message === "your host hasn't granted this server channels.publish, so nothing was posted, and posting again won't change that; if you need it, ask whoever runs your host",
     JSON.stringify(r).slice(0, 200));
-  const lifecycleRefusal = "your host hasn't granted this door channels.lifecycle, so no channel was opened or closed, and calling again won't change that; if you need it, ask whoever runs your host";
+  const lifecycleRefusal = "your host hasn't granted this server channels.lifecycle, so no channel was opened or closed, and calling again won't change that; if you need it, ask whoever runs your host";
   r = await gated.request("channels/open", { channelId: "world:commons" });
   check("incoming-only: channels/open -32003, naming the grant and whom to ask",
     r.error?.code === -32003 && r.error?.message === lifecycleRefusal, JSON.stringify(r).slice(0, 260));
@@ -341,7 +341,7 @@ try {
     Array.isArray(r.result?.tools) && r.result.tools.length === 0, JSON.stringify(r).slice(0, 120));
   r = await gated.request("tools/call", { name: "say", arguments: { text: "LEAK-tool" } });
   check("incoming-only: tools/call -32601, saying who can grant the tools",
-    r.error?.code === -32601 && r.error?.message === "your host hasn't granted this door the tools capability, so the call didn't run, and calling it again won't change that; if you need it, ask whoever runs your host",
+    r.error?.code === -32601 && r.error?.message === "your host hasn't granted this server the tools capability, so the call didn't run, and calling it again won't change that; if you need it, ask whoever runs your host",
     JSON.stringify(r).slice(0, 200));
   gated.close();
   // "nothing leaked" is read after phase 2's say has landed: the world log is ordered, so a LEAK would be before it

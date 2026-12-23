@@ -70,7 +70,7 @@ try {
       // REACHABILITY, not scrollWidth: html,body are overflow:hidden, so an off-viewport frame never reports overflow
       vw: innerWidth, vh: innerHeight,
       // chrome, not just frames: a control is reachable only if the pixel at its centre belongs to it
-      chrome: ['#dock', '.capnotice', '#micbtn', '#earbtn', '#emenu', '#stick', '#hintbar', '#trayzone']
+      chrome: ['#dock', '.capnotice', '#micbtn', '#earbtn', '#main-menu', '#stick', '#hintbar', '#trayzone']
         .map((sel) => { const e = document.querySelector(sel); if (!e) return null;
           const r = e.getBoundingClientRect(); if (!r.width || !r.height) return null;
           return { id: sel, x: Math.round(r.x), y: Math.round(r.y), right: Math.round(r.right), bottom: Math.round(r.bottom),
@@ -84,7 +84,7 @@ try {
           const cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2);
           const hit = document.elementFromPoint(cx, cy);
           const owner = hit && !(t === hit || t.contains(hit))
-            ? (['#dock', '.capnotice', '#micbtn', '#earbtn', '#emenu', '#stick'].find((s) => hit.closest(s)) ?? 'other')
+            ? (['#dock', '.capnotice', '#micbtn', '#earbtn', '#main-menu', '#stick'].find((s) => hit.closest(s)) ?? 'other')
             : null;
           return { id: (t.title || t.getAttribute('aria-label') || t.textContent || '?').trim().slice(0, 18), owner }; })
         .filter((c) => c.owner),

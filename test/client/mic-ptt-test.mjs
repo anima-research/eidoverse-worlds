@@ -167,7 +167,7 @@ t('After the test restores both real clocks, the onset machine has no time stamp
 // the shipped ones, driven with real events. Alt-tab with the key down is how every PTT implementation ships an open mic
 // that says it is closed.
 // ui.js (reached through mictoggle's graph) takes its HUD elements at load: the page's shell, empty
-for (const id of ['hud', 'loading', 'toasts', 'hintbar', 'door', 'help', 'dock', 'touch']) { const d = document.createElement('div'); d.id = id; document.body.append(d); }
+for (const id of ['menu-button', 'loading', 'toasts', 'hintbar', 'join-screen', 'help', 'dock', 'touch']) { const d = document.createElement('div'); d.id = id; document.body.append(d); }
 const MT = await import('../../client/lib/audio/mic-toggle.js');
 // a glyph's pin is stored where the next load reads it (dock-test reads its stub's memory, not this)
 MT.setGlyphPinned('mic', false);

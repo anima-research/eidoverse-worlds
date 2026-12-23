@@ -74,7 +74,7 @@ globalThis.RTCPeerConnection = class {
 const offers = [];   // every video-offer this page sends: { id, req, at }
 mock.module(M("net.js"), () => ({ sendJoined: (m) => { if (m.type === "video-offer") offers.push({ id: m.id, req: m.req, at: performance.now() }); return true; } }));
 const entities = new Map();
-mock.module(M("world.js"), () => ({ entities, bagOf: () => null }));
+mock.module(M("world.js"), () => ({ entities, componentMapOf: () => null }));
 const camera = new THREE.PerspectiveCamera();
 mock.module(M("core.js"), () => ({ THREE, camera }));
 const node = () => ({ connect() {}, disconnect() {} });

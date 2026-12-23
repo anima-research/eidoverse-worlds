@@ -8,14 +8,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ROOT, foundWorlds, saysIn, scratchState, startServer } from "../harness/harness.ts";
+import { ROOT, createTestWorlds, saysIn, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const BRIDGE = process.env.CHATBRIDGE ?? "services/chat-bridge/index.ts";   // another build, for a red-first control
 const W = mkdtempSync(join(tmpdir(), "ew-chatbridge-"));
-foundWorlds(W, ["commons"]);
+createTestWorlds(W, ["commons"]);
 const srv = await startServer(
   { ...process.env, ...scratchState(), WORLDS_DIR: W, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" },
   W, { from: 9720, probe: "/worlds", ms: 20_000, cwd: ROOT },

@@ -10,7 +10,7 @@ import { readback, delOp, holdsCustody, isE, opsQuiet, scratch, setOp } from "./
 import { descendants, localFrom, worldT } from "./math.js";
 import { groundOf, groundReady, hitsIx, near, spatial, spend, supportBelow, supportUnder, objectAabb } from "./spatial.js";
 import { zonesOf, waterVolumes, worldLevelAt } from "../../zone.js";
-const actEntry = (...a) => UP.actEntry(...a);
+const requestEntry = (...a) => UP.requestEntry(...a);
 const admit = (...a) => UP.admit(...a);
 const boundsOf = (...a) => UP.boundsOf(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
@@ -55,10 +55,10 @@ function settleSim(w) {
       if (B && outsideWorld(B, r.p)) {
         const old = st.entities[r.id].c; const hm = old.home;
         const viaHome = hm && Array.isArray(hm.pos) && hm.pos.length === 3 && Array.isArray(hm.q) && hm.q.length === 4 ? returnPlan(w, st2, r.id, { home: hm }) : null;
-        if (viaHome?.plan) { changeEntry(w, viaHome.plan, w.append(actEntry(w, "system", "return-lost", { id: r.id, rest, home: true }))); continue; }
+        if (viaHome?.plan) { changeEntry(w, viaHome.plan, w.append(requestEntry(w, "system", "return-lost", { id: r.id, rest, home: true }))); continue; }
         const back = [setOp(r.id, "transform", old.transform), ...(old.parent ? [setOp(r.id, "parent", old.parent)] : [])];
         const p2 = admit(w, st2, { actor: "system", cap: { kind: "system", ids: [r.id], comps: ["transform", "parent"] } }, back);
-        changeEntry(w, p2, w.append(actEntry(w, "system", "return-lost", { id: r.id, rest })));
+        changeEntry(w, p2, w.append(requestEntry(w, "system", "return-lost", { id: r.id, rest })));
         continue;
       }
       const fam = new Set([r.id, ...descendants(st2, r.id)]); const bx = objectAabb(st2, r.id);
@@ -70,7 +70,7 @@ function settleSim(w) {
       if (!shearFree(worldT(st2, sup.id).scale, lt.q)) continue;
       const attach = [setOp(r.id, "parent", { to: sup.id }), setOp(r.id, "transform", lt)];
       const p3 = admit(w, st2, { actor: "system", cap: { kind: "system", ids: [r.id], comps: ["transform", "parent"] } }, attach);
-      changeEntry(w, p3, w.append(actEntry(w, "system", "settle", { id: r.id, onto: sup.id, rest })));
+      changeEntry(w, p3, w.append(requestEntry(w, "system", "settle", { id: r.id, onto: sup.id, rest })));
     }
   }
 }
@@ -113,7 +113,7 @@ function restampEngine(w) {
   const next = { engine: today, ...(spec.tickMs !== undefined ? { tickMs: spec.tickMs } : {}) };
   let plan; try { plan = admit(w, st, { actor: "system", cap: { kind: "system", ids: ["@world"], comps: ["physics-engine"] } }, [setOp("@world", "physics-engine", next)]); }
   catch (x) { if (!(x instanceof Refusal)) throw x; return; }
-  changeEntry(w, plan, w.append(actEntry(w, "system", "restamp-engine", { id: "@world", component: "physics-engine", from: spec.engine, to: next.engine,
+  changeEntry(w, plan, w.append(requestEntry(w, "system", "restamp-engine", { id: "@world", component: "physics-engine", from: spec.engine, to: next.engine,
     ...(ended.length ? { ended } : {}), ...(unknownFlights ? { endedUnknown: unknownFlights } : {}),
     why: ended.length || unknownFlights ? `engine ${spec.engine} → ${next.engine}: restamped by the server; ${ended.length + unknownFlights} flight(s) it can't compute ended by the cut, where the log has them`
       : `engine ${spec.engine} → ${next.engine}: restamped by the server; bodies at rest` })));

@@ -77,7 +77,7 @@ export function skinSelect(sel) {
 }
 
 export function initDropdowns(root = document.body) {
-  const scope = (n) => n.closest?.('.frame, .chat-gearpop, .sheet, #emenu, .capnotice');
+  const scope = (n) => n.closest?.('.frame, .chat-gearpop, .sheet, #main-menu, .capnotice');
   const sweep = (n) => { if (n.nodeType !== 1) return; if (n.tagName === 'SELECT' && scope(n)) skinSelect(n); n.querySelectorAll?.('select').forEach((s) => scope(s) && skinSelect(s)); };
   sweep(root);
   new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) sweep(n); }).observe(root, { childList: true, subtree: true });

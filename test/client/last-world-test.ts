@@ -148,8 +148,8 @@ if (early) for (const [q, last, tab] of CASES) {
   check("…and stashes it for net.js to compare", (g.__ewEarlySocket as { sent?: { world?: string } })?.sent?.world === "garden");
 }
 // …and viewers never open one: spectators, renderers and the thumbnail minter take net.js's own path; nor does a
-// ?door load, whose name the door chooses (main.js firstRun; #289)
-if (early) for (const q of ["?spectate", "?renderer", "?renderer&roam", "?mintthumbs", "?door", "?door=1&world=garden"]) {
+// ?join (and legacy ?door) load, whose name the join screen chooses (main.js firstRun; #289)
+if (early) for (const q of ["?spectate", "?renderer", "?renderer&roam", "?mintthumbs", "?join", "?join=1&world=garden", "?door", "?door=1&world=garden"]) {
   const mem = new Map([["ew-world", "garden"], ["ew-name-set", "1"], ["ew-name", "helen"]]);
   let opened = 0;
   class WS { constructor() { opened++; } send() {} close() {} }

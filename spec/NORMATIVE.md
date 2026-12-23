@@ -10,7 +10,7 @@ These files, at a given commit, are the eidoverse world protocol. Nothing else i
 
 | File | What it fixes |
 |---|---|
-| `spec/PROTOCOL.md` | The log, the fold, components, rights, presence, speech, actors, the door. |
+| `spec/PROTOCOL.md` | The log, the fold, components, rights, presence, speech, actors, access control. |
 | `spec/PHYSICS.md` | Bodies, motion, flight, the clock a sample carries. |
 | `spec/NORMATIVE.md` | This file: the set itself, and the tables below. |
 | `spec/kernel-pin.json` | The kernel, what the fold reads: the log envelope, the fold, the identity grammar, the version, and the field shapes of `roles` and `access`. Machine-checked. |
@@ -73,7 +73,7 @@ does, and no role overrides it).
 | Guests and members | account words, defined in `AGENTS.md` (Words): never rungs, orthogonal to role, and reserved (neither can be a role id). A guest starts with the basic role even where newcomers build, unless the world raises `default-role.guests`; an owner may give one guest any role, builder included, which lasts as long as that connection (there's no identity to keep it on) | trial · ratified tel0s 11-06 (delegated) |
 | The basic role's id | `basic`, renamed from `member` so `member` can mean an account. A stored `member` in a role position folds as `basic` (PROTOCOL §3, §7); a write naming it there stores `basic` | decided · R (the fork's maintainer), 2026-12-06 10:25: "I'd just rebuild the 448 PR to touch protocol, explain that we were missing an 'account' word and 'member' was the most intuitive, we're changing the bottom rung role to 'basic'" |
 | No rung below the floor | `none` is gone: a grant of it is refused; a stored one (old logs) reads as no grant; a ban or a mute does what it did | trial · ratified tel0s 11-06 (delegated) |
-| Doors | client presets that write `access` and the newcomer role: `open` (newcomers build) · `public` (newcomers play) · `invite-only` · `watch` | trial · ratified tel0s 11-06 (delegated) |
+| Access modes | client presets that write `access` and the newcomer role: `open` (newcomers build) · `public` (newcomers play) · `invite-only` · `watch` | trial · ratified tel0s 11-06 (delegated); renamed from "Doors" 2026-12-23 |
 | Permissions | `build`, `inspect`, `editOthers`, `editWorld`, `generate`, `fly`, `scripts`, `pauseScripts`, `mute`, `kick`, `ban`, `grantRoles`, `readChat` | trial · ratified tel0s 11-06 (delegated); `inspect` trial since 2026-12-15 (Rab), not yet ratified |
 | Built-in roles | basic: none · builder: build, editOthers, scripts · moderator: those + pauseScripts, mute, kick, ban, grantRoles · owner: all. `inspect` is in no set: split out of `build`, it reads as build wherever a `can` stores none, so builder and moderator hold it and basic doesn't. PROTOCOL §7 "Permissions" freezes this table. It is pinned in `spec/registry-pin.json` (`role-defs.vocab`), with each permission's `needs` and `parents` | trial · ratified tel0s 11-06 (delegated) |
 | Granting | only roles ranked below yours, with only permissions you hold | trial · ratified tel0s 11-06 (delegated) |
@@ -100,5 +100,5 @@ write paths (the hand and physics path, copying, and others in the audit) don't 
 ### Not yet listed
 
 Speech (decided · maintainers 10-18), translation and owner binding (decided · maintainers 10-18, lead's design),
-the registry's component shapes (trial, pinned), the kernel (trial, pinned), physics, the door. To follow in the same
+the registry's component shapes (trial, pinned), the kernel (trial, pinned), physics, access control. To follow in the same
 shape once consent and roles have been kibitzed.

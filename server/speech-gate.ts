@@ -14,7 +14,7 @@ import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
 import { TAPER_START } from "../shared/sound.js";
 import { liveWorldPose } from "../shared/protocol/sim-layer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
-import { speechConfigOf, speechGain, audioVolumeNotice, readChatRolesOf, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
+import { speechConfigOf, speechGain, audioVolumeNotice, readChatRolesOf, clampMaxHearingRadius, SPEECH_DEFAULTS } from "../shared/speech.js";
 
 /** What a speech-state calls a booth its listener doesn't perceive. */
 const UNSEEN_ZONE = "this space";
@@ -413,7 +413,7 @@ export class SpeechGate {
   private allowedByPrevGeos(
     speakerPos: [number, number, number] | null,
     listenerPos: [number, number, number] | null,
-    opts: { mode: "text" | "voice"; wasInRange?: boolean; earmuffs?: number | null; bodilessListener?: boolean },
+    opts: { mode: "text" | "voice"; wasInRange?: boolean; maxHearingRadius?: number | null; bodilessListener?: boolean },
     now: number,
   ): boolean {
     if (!this.prevGeos.length) return true;
@@ -483,7 +483,7 @@ export class SpeechGate {
     const v = speechGain(this.cfg, this.volumes, speakerPos, listenerPos, {
       mode,
       wasInRange: was,
-      earmuffs: (isAux ? primary?.earmuffsRadius : listener.earmuffsRadius) ?? null,
+      maxHearingRadius: (isAux ? primary?.maxHearingRadius : listener.maxHearingRadius) ?? null,
       bodilessListener: bodiless,
     });
     // N-flicker + privacyLost grace (#67): fail private while the speaker's last-sent speech-state still reports private
@@ -513,7 +513,7 @@ export class SpeechGate {
       } else if (!this.allowedByPrevGeos(speakerPos, listenerPos, {
         mode,
         wasInRange: was,
-        earmuffs: (isAux ? primary?.earmuffsRadius : listener.earmuffsRadius) ?? null,
+        maxHearingRadius: (isAux ? primary?.maxHearingRadius : listener.maxHearingRadius) ?? null,
         bodilessListener: bodiless,
       }, now)) {
         v.audible = false;
@@ -810,10 +810,10 @@ export class SpeechGate {
     return this.allowedByPrevGeos(speakerPos, listenerPos, opts, now);
   }
 
-  /** Set listener earmuffs radius (m) or null to disable; never widens past world/volume rules.
+  /** Set listener max hearing radius (m) or null to disable; never widens past world/volume rules.
    *  S2: clears this listener's hysteresis rows immediately; S4: never bypasses zoneHold; S5a: updates speakers' inRange columns. */
-  setEarmuffs(c: Client, radius: unknown) {
-    c.earmuffsRadius = clampEarmuffs(radius);
+  setMaxHearingRadius(c: Client, radius: unknown) {
+    c.maxHearingRadius = clampMaxHearingRadius(radius);
     this.inRange.delete(c);
     const now = Date.now();
     this.refresh();
@@ -986,9 +986,9 @@ export class SpeechGate {
     const speakingRadius = activeZone?.audioRadius ?? (this.cfg.proximity ? this.cfg.radius : null);
     const baseR = activeZone?.audioRadius ?? this.cfg.radius;
     const baseNear = Math.min(activeZone?.audioNear ?? this.cfg.near, TAPER_START * baseR);
-    const ear = c.earmuffsRadius ?? null;
-    const hearingRadius = (this.cfg.proximity || ear != null)
-      ? Math.min(this.cfg.proximity ? this.cfg.radius : Infinity, ear ?? Infinity)
+    const cap = c.maxHearingRadius ?? null;
+    const hearingRadius = (this.cfg.proximity || cap != null)
+      ? Math.min(this.cfg.proximity ? this.cfg.radius : Infinity, cap ?? Infinity)
       : null;
 
     const msg = {
@@ -998,7 +998,8 @@ export class SpeechGate {
       radius: baseR,
       speakingRadius,
       effectiveRadius: hearingRadius,
-      earmuffs: ear,
+      maxHearingRadius: cap,
+      earmuffs: cap,
       inRange,
       ...(privacyLost ? { privacyLost: true } : {}),
       ...(changeNotice ? { notice: changeNotice } : {}),

@@ -225,7 +225,7 @@ export function reachWins(policy, hand, target) {
 }
 
 /** One socket entity's `socket` component, checked (closed keys, accepts): null when good. The rules that need its
- *  siblings (a unique name) are the door's. A body block is the station's now (the door refuses one on a socket). */
+ *  siblings (a unique name) are the authority's. A body block is the station's now (the authority refuses one on a socket). */
 export function checkSocket(v, at = 'socket') {
   if (!isObj(v)) return bad('shape', `${at} must be {name, part?, accepts?, radius?}`);
   if (v.body !== undefined) return bad('schema', `${at}.body: what a person's body does at a socket is the station component on the same entity now`, 'station {action, anim?, anchor?, exit?, leaveBy?, who?} beside socket', ['station']);
@@ -237,7 +237,7 @@ export function checkSocket(v, at = 'socket') {
 }
 
 /** A socket entity's `station`, checked: the core keys (closed), the reserved ones refused as reserved (their names are
- *  held), the body grammar for what's there. Null when good. That it hangs on a socket is the door's rule. */
+ *  held), the body grammar for what's there. Null when good. That it hangs on a socket is the authority's rule. */
 export function checkStation(v, at = 'station') {
   if (!isObj(v)) return bad('shape', `${at} must be {action?, anim?, anchor?, exit?, leaveBy?, who?}`);
   const held = Object.keys(v).find((k) => STATION_RESERVED.includes(k));
@@ -361,9 +361,9 @@ export function socketsIn(entities, host, opts) {
   return socketsUnder(host, (h) => Object.keys(E).filter((k) => up(k) === h), recC, opts);
 }
 /** One line saying what a body does at a socket, for anyone reading it as text (the agent process's look, the sit reply).
- *  door: the agents' door reads it, so the way off is the door's own (vacate, or a move; vacate {escape: true} past a
+ *  forAgent: the MCPL server reads it, so the way off is the agent's own (vacate, or a move; vacate {escape: true} past a
  *  seat that holds you), not a person's controls (X, get up, jump: no agent has them). */
-export function describeBody(slot, b, { door = false } = {}) {
+export function describeBody(slot, b, { forAgent = false } = {}) {
   if (!b) return `${slot}: an attach point (things only)`;
   const pose = typeof b.pose === 'string' ? `holds ${b.pose}`
     : Array.isArray(b.pose?.clips) ? `blends ${b.pose.clips.map((r) => r[1]).join('/')} by ${[].concat(b.pose.by).join('+')}`
@@ -374,7 +374,7 @@ export function describeBody(slot, b, { door = false } = {}) {
   if (b.input.move === 'drive') bits.push('drives it (movement is throttle/steer)'); else if (b.input.move === 'walk') bits.push('movement shapes your pose');
   if (b.input.look === 'locked') bits.push('view locked forward'); else if (b.look.limited) bits.push(`head turns ${b.look.yaw[0]}…${b.look.yaw[1]}°`);
   if (b.enter || b.approach) bits.push(`gets on${b.approach ? ' from its approach point' : ''}${b.enter ? ` with ${b.enter}` : ''}`);
-  if (door) bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (vacate {escape: true} gets you up anyway)' : 'vacate, or a move, gets you off');
+  if (forAgent) bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (vacate {escape: true} gets you up anyway)' : 'vacate, or a move, gets you off');
   else bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (hold X to get up anyway)' : b.leaveBy === 'menu' ? 'get up explicitly to leave' : b.leaveBy === 'jump' ? 'jump or get up to leave' : 'walk or get up to leave');
   if (b.fromSeat) bits.push('you can move here from another seat');
   if (b.who) bits.push(`${whoWords(b.who)} only`);

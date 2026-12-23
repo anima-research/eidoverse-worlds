@@ -7,7 +7,7 @@ import { flipMic, flipEar, micLive, earOn, glyphPinned, setGlyphPinned, micGlyph
 import { fsvg } from './icons.js';
 import { paint, escapeHtml } from './markup.js';
 import { register as registerAction } from './actions.js';
-import { openLantern, closeLantern, isLanternOpen, CHORD, pillPinned, setPillPinned } from './command-bar.js';
+import { openCommandBar, closeCommandBar, isCommandBarOpen, CHORD, pillPinned, setPillPinned } from './command-bar.js';
 import { el, openOverlay, resetHudLayout, toast, toggleHelp } from './ui.js';
 import { SEARCH_ENTRY, DOCK_NAME, bindMenu, dockEntries, iconOf, paintDock, pins, savePins } from './dock.js';
 import { keyLabel } from '../../../shared/input.js';
@@ -18,18 +18,18 @@ addEventListener('keyup', (e) => { if (e.key === 'Alt') document.body.classList.
 addEventListener('blur', () => document.body.classList.remove('altgrab'));
 
 let menuSrc = { buildRights: () => false, loginUrl: () => null };
-export function setMenuSources(src) { menuSrc = { ...menuSrc, ...src }; if (!emenuEl()?.hidden) paintEMenu(); }
+export function setMenuSources(src) { menuSrc = { ...menuSrc, ...src }; if (!mainMenuEl()?.hidden) paintMainMenu(); }
 
 const NEEDS_RIGHTS = 'needs build rights in this world';
 const SAVE_WHY = 'not yet — this world already keeps every change as it happens (its log); save points need server support. /fork <name> copies its things today, not its chat (owner)';
 const LOAD_WHY = 'not yet — restoring a saved world needs server support; a copy made with /fork is its own world (?world=<name>)';
-const NO_LOGIN = 'this server has no sign-in — it admits by door key';
+const NO_LOGIN = 'this server has no sign-in — it admits by join token';
 const AWAY_MS = 450;
-let away = null;   // the mouse-away close; it belongs to one opening of the menu, so toggleEMenu clears it
+let away = null;   // the mouse-away close; it belongs to one opening of the menu, so toggleMainMenu clears it
 const disarm = () => { clearTimeout(away); away = null; };
 
-const emenuEl = () => document.getElementById('emenu');
-const subEl = () => document.getElementById('emenu-sub');
+const mainMenuEl = () => document.getElementById('main-menu');
+const subEl = () => document.getElementById('main-menu-sub');
 let subFor = null;
 let subCloseT = null;
 let layoutBar = null;
@@ -38,7 +38,7 @@ const isLayoutMode = () => document.body.classList.contains('arranging');
 function setLayoutMode(on) {
   document.body.classList.toggle('arranging', !!on);
   paintLayoutBar();
-  paintEMenu();
+  paintMainMenu();
 }
 function paintLayoutBar() {
   if (!layoutBar) return;
@@ -46,11 +46,11 @@ function paintLayoutBar() {
   if (!layoutBar.hidden) anchorBeside(layoutBar);
 }
 
-function initEMenu() {
-  el.hud.onclick = () => toggleEMenu();
-  const m = emenuEl();
+function initMainMenu() {
+  el.menuButton.onclick = () => toggleMainMenu();
+  const m = mainMenuEl();
   let s = subEl();
-  if (!s) { s = document.createElement('div'); s.id = 'emenu-sub'; s.className = 'panel'; s.hidden = true; m.after(s); }
+  if (!s) { s = document.createElement('div'); s.id = 'main-menu-sub'; s.className = 'panel'; s.hidden = true; m.after(s); }
   s.addEventListener('pointerenter', () => clearTimeout(subCloseT));
   for (const box of [m, s]) {
     box.setAttribute('role', 'menu');
@@ -63,28 +63,28 @@ function initEMenu() {
   document.body.appendChild(layoutBar);
   addEventListener('resize', () => { paintLayoutBar(); if (!m.hidden) { anchorBeside(m); placeSub(); } });
   bus.on('dock-moved', () => { paintLayoutBar(); if (!m.hidden) { anchorBeside(m); placeSub(); } });
-  bus.on('mic:indicator', () => paintEMenu());
+  bus.on('mic:indicator', () => paintMainMenu());
 
   document.addEventListener('keydown', (e) => {   // on document: before the window's cancel fallback (controller.js)
     if (e.key !== 'Escape') return;
-    if (!m.hidden) { if (subFor) closeSub(); else toggleEMenu(false); }
+    if (!m.hidden) { if (subFor) closeSub(); else toggleMainMenu(false); }
     else if (isLayoutMode()) setLayoutMode(false);
     else return;
     e.preventDefault();
   });
   addEventListener('pointerdown', (e) => {
     const t = e.target instanceof Element ? e.target : null;
-    if (!m.hidden && !t?.closest('#emenu, #emenu-sub, #hud')) toggleEMenu(false);
-    if (isLayoutMode() && !el.hud.contains(t)) {
-      const inChrome = (t && t.closest('#emenu, #emenu-sub, #layoutbar, .frame, #dock, .panel, .hud-pop, #micbtn, #earbtn, #xrbtn, #hudstatus'))
+    if (!m.hidden && !t?.closest('#main-menu, #main-menu-sub, #menu-button')) toggleMainMenu(false);
+    if (isLayoutMode() && !el.menuButton.contains(t)) {
+      const inChrome = (t && t.closest('#main-menu, #main-menu-sub, #layoutbar, .frame, #dock, .panel, .hud-pop, #micbtn, #earbtn, #xrbtn, #hudstatus'))
         || resizeZoneAt(e.clientX, e.clientY);
       if (!inChrome) setLayoutMode(false);
     }
   }, true);
-  const arm = () => { if (!away) away = setTimeout(() => { away = null; toggleEMenu(false); }, AWAY_MS); };
+  const arm = () => { if (!away) away = setTimeout(() => { away = null; toggleMainMenu(false); }, AWAY_MS); };
   document.addEventListener('pointermove', (e) => {
     if (m.hidden || e.pointerType !== 'mouse') return;
-    if (e.target instanceof Element && e.target.closest('#emenu, #emenu-sub, #hud')) disarm(); else arm();
+    if (e.target instanceof Element && e.target.closest('#main-menu, #main-menu-sub, #menu-button')) disarm(); else arm();
   }, true);
   document.addEventListener('pointerout', (e) => { if (!m.hidden && e.pointerType === 'mouse' && !e.relatedTarget) arm(); }, true);
   m.addEventListener('pointerenter', disarm);
@@ -99,7 +99,7 @@ function initEMenu() {
   registerAction({ id: 'menu:reset-layout', title: 'reset layout', group: 'panels', icon: 'sparkle', keywords: ['layout', 'reset', 'default', 'panels'],
     detail: 'every window back where it started', run: () => { resetHudLayout(); paintDock(); } });
   registerAction({ id: 'menu:lock', title: 'lock / unlock the layout', group: 'panels', icon: 'lock', keywords: ['layout', 'lock', 'unlock', 'panels'],
-    run: () => { setLocked(!isLocked()); paintEMenu(); } });
+    run: () => { setLocked(!isLocked()); paintMainMenu(); } });
   registerAction({ id: 'menu:keys', title: 'keys', group: 'view', icon: 'keyboard', keywords: ['keys', 'controls', 'shortcuts', 'bindings'],
     detail: 'the key table', run: () => openKeys() });
   registerAction({ id: 'menu:about', title: 'about this build', group: 'view', icon: 'info', keywords: ['about', 'version', 'build', 'sha'],
@@ -108,17 +108,17 @@ function initEMenu() {
     run: () => { const it = loginItem(); if (it.dead) toast(it.dead, 'info'); else it.run(); } });
 }
 
-export function toggleEMenu(force) {
-  const m = emenuEl();
+export function toggleMainMenu(force) {
+  const m = mainMenuEl();
   const open = force ?? m.hidden;
   disarm();
   if (!open) { closeSub(); m.hidden = true; return; }
   m.hidden = false;
-  paintEMenu();
+  paintMainMenu();
   anchorBeside(m);
 }
 const ANCHOR_GAP = 4;
-function anchorBeside(node, trigger = el.hud) {
+function anchorBeside(node, trigger = el.menuButton) {
   const d = el.dock.getBoundingClientRect();
   const tr = trigger?.getBoundingClientRect?.();
   const h = (tr && tr.width > 0 && tr.height > 0) ? tr : d;
@@ -153,7 +153,7 @@ function openSub(id) {
     if (id === 'about') buildAbout(s); else buildPanels(s);
   }
   s.hidden = false;
-  paintEMenu();
+  paintMainMenu();
   placeSub();
 }
 function closeSub() {
@@ -161,10 +161,10 @@ function closeSub() {
   const s = subEl();
   if (!s) return;
   subFor = null; s.hidden = true; s.innerHTML = ''; delete s.dataset.key;
-  for (const r of emenuEl().querySelectorAll('.mrow.subopen')) r.classList.remove('subopen');
+  for (const r of mainMenuEl().querySelectorAll('.mrow.subopen')) r.classList.remove('subopen');
 }
 function placeSub() {
-  const s = subEl(), m = emenuEl();
+  const s = subEl(), m = mainMenuEl();
   if (!s || s.hidden || !subFor) return;
   const row = m.querySelector(`.mrow[data-item="${subFor}"]`);
   if (!row) return;
@@ -208,7 +208,7 @@ function topRow(it) {
     row.addEventListener('pointerleave', () => clearTimeout(t));
   } else {
     if (it.title) row.title = it.title;
-    row.onclick = () => { closeSub(); it.run(); if (it.away) toggleEMenu(false); else paintEMenu(); };
+    row.onclick = () => { closeSub(); it.run(); if (it.away) toggleMainMenu(false); else paintMainMenu(); };
   }
   if (!it.sub) row.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && subFor) { clearTimeout(subCloseT); subCloseT = setTimeout(closeSub, 250); } });
   return row;
@@ -279,22 +279,22 @@ function buildAbout(s) {
   });
 }
 
-const emenuKey = () => dockEntries.filter((e) => !e.action || !e.gate || e.gate()).map((e) => e.id).join('|');
-function paintEMenu() {
-  const m = emenuEl();
+const mainMenuKey = () => dockEntries.filter((e) => !e.action || !e.gate || e.gate()).map((e) => e.id).join('|');
+function paintMainMenu() {
+  const m = mainMenuEl();
   if (!m || m.hidden) return;
   if (m.dataset.key !== topKey()) { const keep = subFor; buildTop(m); m.dataset.key = topKey(); if (keep) m.querySelector(`.mrow[data-item="${keep}"]`)?.classList.add('subopen'); }
   for (const r of m.querySelectorAll('.mrow[data-item]')) r.classList.toggle('subopen', r.dataset.item === subFor);
   const s = subEl();
   if (!s || s.hidden || subFor !== 'panels') return;
-  const key = emenuKey();
+  const key = mainMenuKey();
   if (s.dataset.key !== key) { buildPanels(s); s.dataset.key = key; placeSub(); }
   s.querySelector('.mrow[data-layout]')?.classList.toggle('open', isLayoutMode());
   s.querySelector('.mrow[data-layout]')?.setAttribute('aria-checked', String(isLayoutMode()));
   for (const row of s.querySelectorAll('.mrow[data-row]')) {
     const id = row.dataset.row;
     const entry = dockEntries.find((x) => x.id === id);
-    const on = id === 'glyph:mic' ? micLive() : id === 'glyph:ear' ? earOn() : id === 'lantern' ? isLanternOpen()
+    const on = id === 'glyph:mic' ? micLive() : id === 'glyph:ear' ? earOn() : id === 'command-bar' ? isCommandBarOpen()
       : entry?.action ? !!entry.active?.() : !!getFrame(id)?.visible;
     row.classList.toggle('open', on);
     const ind = id === 'glyph:mic' ? micIndicator() : null;
@@ -308,12 +308,12 @@ function paintEMenu() {
   }
   for (const pin of s.querySelectorAll('.mpin[data-pin]')) {
     const id = pin.dataset.pin;
-    const on = id.startsWith('glyph:') ? glyphPinned(id.slice(6)) : id === 'lantern' ? pillPinned() : pins.has(id);
+    const on = id.startsWith('glyph:') ? glyphPinned(id.slice(6)) : id === 'command-bar' ? pillPinned() : pins.has(id);
     pin.classList.toggle('on', on);
     pin.setAttribute('aria-pressed', String(on));
     if (pin.disabled) continue;
-    pin.title = id === 'lantern'
-      ? (on ? `hide the resting line — ${CHORD} and the rail's search still open the lantern` : 'rest the line bottom-centre again')
+    pin.title = id === 'command-bar'
+      ? (on ? `hide the resting line — ${CHORD} and the rail's search still open the command bar` : 'rest the line bottom-centre again')
       : id.startsWith('glyph:')
       ? (on ? `detach ${pin.dataset.nm} from the rail` : `attach ${pin.dataset.nm} to the rail`)
       : (on ? 'unpin from rail' : 'pin to rail');
@@ -323,22 +323,22 @@ function paintEMenu() {
   if (lock && lock.dataset.lock !== String(isLocked())) { lock.dataset.lock = String(isLocked()); lock.innerHTML = lockHtml; }
   lock?.classList.toggle('open', isLocked());
 }
-bindMenu({ init: initEMenu, paint: paintEMenu });
+bindMenu({ init: initMainMenu, paint: paintMainMenu });
 const LANTERN_GLYPH = 'lantern';
 function pinButton(id, onclick) {
   const pin = document.createElement('button');
   pin.className = 'mpin'; pin.dataset.pin = id;
   pin.innerHTML = fsvg('push-pin', 13);
-  if (onclick) pin.onclick = (e) => { e.stopPropagation(); onclick(); paintDock(); paintEMenu(); };
+  if (onclick) pin.onclick = (e) => { e.stopPropagation(); onclick(); paintDock(); paintMainMenu(); };
   return pin;
 }
-function lanternRow() {
+function commandBarRow() {
   const row = document.createElement('button');
-  row.className = 'mrow'; row.dataset.row = 'lantern'; row.dataset.lanternToggle = '';
-  row.innerHTML = `${fsvg(LANTERN_GLYPH, 15)}<span class="mname">lantern</span>`;
-  row.title = `the lantern — type or say anything (${CHORD}). Its pin keeps the resting line bottom-centre; unpinned, ${CHORD} and the rail's search still open it`;
-  row.onclick = () => { isLanternOpen() ? closeLantern() : openLantern(); paintEMenu(); };
-  row.appendChild(pinButton('lantern', () => setPillPinned(!pillPinned())));
+  row.className = 'mrow'; row.dataset.row = 'command-bar'; row.dataset.commandBarToggle = '';
+  row.innerHTML = `${fsvg(LANTERN_GLYPH, 15)}<span class="mname">command bar</span>`;
+  row.title = `the command bar — type or say anything (${CHORD}). Its pin keeps the resting line bottom-centre; unpinned, ${CHORD} and the rail's search still open it`;
+  row.onclick = () => { isCommandBarOpen() ? closeCommandBar() : openCommandBar(); paintMainMenu(); };
+  row.appendChild(pinButton('command-bar', () => setPillPinned(!pillPinned())));
   return row;
 }
 function buildPanels(s) {
@@ -346,7 +346,7 @@ function buildPanels(s) {
   const lay = document.createElement('button');
   lay.className = 'mrow'; lay.dataset.layout = ''; lay.setAttribute('role', 'menuitemcheckbox');
   lay.innerHTML = `${fsvg('arrows-out-cardinal', 15)}<span class="mname">HUD layout mode</span>`;
-  lay.title = 'move panels, the rail (its grip) and the lantern\'s resting line — Esc or a click out in the world ends it';
+  lay.title = 'move panels, the rail (its grip) and the command bar\'s resting line — Esc or a click out in the world ends it';
   lay.onclick = () => setLayoutMode(!isLayoutMode());
   s.appendChild(lay);
   s.appendChild(sep());
@@ -357,7 +357,7 @@ function buildPanels(s) {
     row.className = `mrow${dead ? ' dead' : ''}`; row.dataset.row = `glyph:${key}`;
     row.innerHTML = `${glyph(16)}<span class="mname">${nm}</span>`;
     if (dead) { row.disabled = true; row.title = 'no headset sensed — Chrome finds the OpenXR runtime only at browser start (chrome://restart after SteamVR is up)'; }
-    else row.onclick = async () => { if (key === 'xr') toggleEMenu(false); await flip(); paintEMenu(); };
+    else row.onclick = async () => { if (key === 'xr') toggleMainMenu(false); await flip(); paintMainMenu(); };
     const pin = pinButton(`glyph:${key}`, dead ? null : () => setGlyphPinned(key, !glyphPinned(key)));
     pin.dataset.nm = nm;
     if (dead) { pin.disabled = true; pin.title = 'nothing to pin until a headset is sensed'; }
@@ -365,7 +365,7 @@ function buildPanels(s) {
     s.appendChild(row);
   }
   s.appendChild(sep());
-  s.appendChild(lanternRow());
+  s.appendChild(commandBarRow());
   s.appendChild(sep());
   const ordered = [...dockEntries].sort((a, b) => ((a.last ? 100 : a.order ?? 0) - (b.last ? 100 : b.order ?? 0)));
   const flipPin = (id) => () => { pins.has(id) ? pins.delete(id) : pins.add(id); savePins(); };
@@ -377,10 +377,10 @@ function buildPanels(s) {
       const open = gate ? !!gate() : true;
       const row = document.createElement('button');
       row.className = `mrow${open ? '' : ' dead'}`; row.dataset.row = id;
-      if (id === SEARCH_ENTRY.id) row.dataset.lanternToggle = '';
+      if (id === SEARCH_ENTRY.id) row.dataset.commandBarToggle = '';
       row.innerHTML = `${fsvgOr(icon, 15)}<span class="mname">${escapeHtml(id)}</span>`;
       if (!open) { row.disabled = true; row.title = `${id} — needs build rights in this world`; }
-      else row.onclick = () => { action(); paintDock(); paintEMenu(); };
+      else row.onclick = () => { action(); paintDock(); paintMainMenu(); };
       const pin = pinButton(id, open ? flipPin(id) : null);
       if (!open) { pin.disabled = true; pin.title = 'nothing to pin until you have build rights'; }
       row.appendChild(pin);
@@ -391,19 +391,19 @@ function buildPanels(s) {
     const row = document.createElement('button');
     row.className = 'mrow'; row.dataset.row = id;
     row.innerHTML = `${fsvgOr(icon, 15)}<span class="mname">${escapeHtml(showName)}</span>`;
-    row.onclick = () => { const f = getFrame(id); if (!f) return; f.toggle(); paintDock(); paintEMenu(); };
+    row.onclick = () => { const f = getFrame(id); if (!f) return; f.toggle(); paintDock(); paintMainMenu(); };
     row.appendChild(pinButton(id, flipPin(id)));
     s.appendChild(row);
   }
   s.appendChild(sep());
   const lock = document.createElement('button');
   lock.className = 'mrow'; lock.dataset.lock = '';
-  lock.onclick = () => { setLocked(!isLocked()); paintEMenu(); };
+  lock.onclick = () => { setLocked(!isLocked()); paintMainMenu(); };
   s.appendChild(lock);
   const reset = document.createElement('button');
   reset.className = 'mrow'; reset.dataset.reset = '';
   reset.innerHTML = `${fsvg('sparkle', 15)}<span class="mname">reset layout</span>`;
-  reset.title = 'put every window back where it started, and the lantern\'s resting line';
-  reset.onclick = () => { resetHudLayout(); paintDock(); paintEMenu(); };
+  reset.title = 'put every window back where it started, and the command bar\'s resting line';
+  reset.onclick = () => { resetHudLayout(); paintDock(); paintMainMenu(); };
   s.appendChild(reset);
 }

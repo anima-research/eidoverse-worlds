@@ -31,22 +31,22 @@ export const entities = new Map();
 /** A thing's fold record (shared/protocol/replica.js): {model?, transform, parent?, …components}, keys as the fold
  *  spells them (shared/protocol/names.js). The one record for every reader, so nothing is held beside the fold to
  *  drift. Frozen in dev. Never keep it across an ingest: a write replaces the record. */
-export const bagOf = (id) => replica.st?.entities?.[enc(String(id))]?.c ?? null;
+export const componentMapOf = (id) => replica.st?.entities?.[enc(String(id))]?.c ?? null;
 /** The record as it is drawn: with what somebody is dragging now (state.js preview). Never what an edit is planned from. */
-export const drawnBagOf = (id) => drawnRecord(String(id), bagOf(id));
+export const drawnBagOf = (id) => drawnRecord(String(id), componentMapOf(id));
 /** Every placed thing's [id, record as it is drawn], ids as the page spells them (the world entity excluded). */
 export function* bags() {
   const es = replica.st?.entities; if (!es) return;
   for (const k in es) if (k !== '@world') { const id = dec(k) ?? k; yield [id, drawnRecord(id, es[k].c)]; }
 }
 /** A thing's model, for the panels: {model?}, read from the fold. */
-export const metaOf = (id) => { const c = bagOf(id); return c ? { ...(typeof c.model === 'string' ? { model: c.model } : {}) } : null; };
+export const metaOf = (id) => { const c = componentMapOf(id); return c ? { ...(typeof c.model === 'string' ? { model: c.model } : {}) } : null; };
 const out = (k) => dec(k) ?? k;
 export const childrenOf = (id) => replica.childrenOf?.(enc(String(id))).map(out) ?? [];
 export const parentIdOf = (id) => { const p = replica.parentOf?.(enc(String(id))); return p == null ? null : out(p); };
 export const ancestorsOf = (id) => replica.ancestors?.(enc(String(id))).map(out) ?? [];
 // a fold record with its parent's id as the page spells it, for shared/protocol/objects.js
-const recOf = (k) => { const c = bagOf(k); return c ? (c.parent ? { ...c, parent: { ...c.parent, to: out(c.parent.to) } } : c) : undefined; };
+const recOf = (k) => { const c = componentMapOf(k); return c ? (c.parent ? { ...c, parent: { ...c.parent, to: out(c.parent.to) } } : c) : undefined; };
 /** The object a hit entity belongs to (its nearest object-root, or itself: shared/protocol/objects.js), ids as the page spells them. */
 export const objectOfId = (id) => rootOf(recOf, String(id));
 /** What an object is called, and the model it draws (its own or a part's): shared/protocol/objects.js objectName. */
@@ -54,13 +54,13 @@ export const objectNameOf = (id) => objectName(String(id), recOf, childrenOf, (m
 export const drawnModelOf = (id) => drawnModel(String(id), recOf, childrenOf);
 /** A host's sockets (a socket is a child entity with a `socket` component): [{id, name, sock}], from the fold's
  *  children index. The one reader every client surface shares. */
-export const socketsOn = (host) => socketsUnder(String(host), childrenOf, bagOf);
+export const socketsOn = (host) => socketsUnder(String(host), childrenOf, componentMapOf);
 /** A socket child as a seat reads it: {id (the socket), host, name, sock (its socket component)}, or null when `id` isn't
  *  a socket in the fold (yet, or any more), or is switched off. */
 export function seatSocket(id) {
-  const c = id == null ? null : bagOf(id);
+  const c = id == null ? null : componentMapOf(id);
   if (!c?.socket || typeof c.socket !== 'object') return null;
-  if (c.disabled === true || ancestorsOf(id).some((a) => bagOf(a)?.disabled === true)) return null;
+  if (c.disabled === true || ancestorsOf(id).some((a) => componentMapOf(a)?.disabled === true)) return null;
   return { id: String(id), host: parentIdOf(id), name: c.socket.name, sock: c.socket, station: c.station && typeof c.station === 'object' ? c.station : null };
 }
 import { avatarMounts } from './player/mounts.js';
@@ -428,7 +428,7 @@ export function socketWorldPos(id, out) {
   const host = s?.host != null ? entities.get(s.host) : null;
   if (!host) return null;
   host.updateWorldMatrix(true, false);
-  const p = bagOf(id)?.transform?.pos;
+  const p = componentMapOf(id)?.transform?.pos;
   return out.set(...(Array.isArray(p) && p.length === 3 ? p : [0, 0, 0])).applyMatrix4(host.matrixWorld);
 }
 
@@ -455,7 +455,7 @@ export function mountTransform(occupantId, outPos, occ, poseOffset = null) {
   sObj.updateWorldMatrix(true, false);
   _mtF.setFromMatrixPosition(sObj.matrixWorld);
   const socketQw = sObj.getWorldQuaternion(_mtW);
-  if (Number.isFinite(m.yaw)) { const lq = bagOf(s.id)?.transform?.q; _mtR.copy(socketQw).multiply(_mtS.fromArray(Array.isArray(lq) && lq.length === 4 ? lq : [0, 0, 0, 1]).invert()).multiply(_mtQ.setFromAxisAngle(_UP, m.yaw)); }
+  if (Number.isFinite(m.yaw)) { const lq = componentMapOf(s.id)?.transform?.q; _mtR.copy(socketQw).multiply(_mtS.fromArray(Array.isArray(lq) && lq.length === 4 ? lq : [0, 0, 0, 1]).invert()).multiply(_mtQ.setFromAxisAngle(_UP, m.yaw)); }
   else _mtR.copy(socketQw);
   const upright = _mtV.set(0, 1, 0).applyQuaternion(_mtR).y > 0.966;
   const socketPos = _mtF.toArray();

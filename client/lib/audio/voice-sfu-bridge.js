@@ -1,12 +1,12 @@
 import { bus, CONFIG } from '../base.js';
-import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined, sendEarmuffs } from '../net.js';
+import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined, sendMaxHearingRadius } from '../net.js';
 import { sfuConnect, sfuOnOffer, sfuOnIce, sfuMic, sfuPeerLevels, sfuMyLevel,
   sfuDiagClient, sfuClose, sfuActive, sfuSpeakerEntries, sfuInboundStats, sfuMicOn,
   sfuMicWanted, sfuDropSpeaker, sfuRestoreSpeaker, sfuRepublishSynth } from './voice-sfu.js';
 import { remotes } from '../player/remotes.js';
 import { myState } from '../player/controller.js';
 import { state, onWorldChange } from '../state.js';
-import { isHushed, volumeFor, receivingVoice, earmuffsRadius } from './voice-consent.js';
+import { isHushed, volumeFor, receivingVoice, maxHearingRadius } from './voice-consent.js';
 import { setGeneratorRebuildHook, synthProvider } from './voice-source.js';
 import { setModeratorMute } from './mic-state.js';
 import { audioVolumesOf, foldOfView, zoneChangeTouches } from '../../../shared/zone.js';
@@ -40,8 +40,8 @@ export function initVoiceSfu(name) {
     sfuClose();
     sendRelayCredRequest();
     sendVoiceConsent(receivingVoice());
-    const r = earmuffsRadius();
-    if (r != null) sendEarmuffs(r);
+    const r = maxHearingRadius();
+    if (r != null) sendMaxHearingRadius(r);
   };
   bus.on('rejoin-sent', () => { clearRecovery(); sfuClose(); });
   bus.on('net', askForJoin);
@@ -89,7 +89,7 @@ export function initVoiceSfu(name) {
   });
 
   bus.on('audio:receive', (on) => sendVoiceConsent(on));
-  bus.on('audio:earmuffs', (r) => sendEarmuffs(r));
+  bus.on('audio:max-hearing-radius', (r) => sendMaxHearingRadius(r));
 
   bus.on('sfu-offer', (m) => sfuOnOffer(m.sdp, send));
   bus.on('sfu-ice', (m) => sfuOnIce(m.candidate));
@@ -116,12 +116,12 @@ export function initVoiceSfu(name) {
 
   setInterval(() => {
     const myPos = [myState.pos.x, myState.pos.y, myState.pos.z];
-    const ear = earmuffsRadius();
+    const cap = maxHearingRadius();
     for (const [id, s] of sfuSpeakers()) {
       const r = remotes.get(id);
       if (!r?.avatar?.root || !s.audio?.srcObject) continue;
       const sp = r.avatar.root.position;
-      const g = speechGain(speechCfg, audioVols, [sp.x, sp.y, sp.z], myPos, { mode: 'voice', earmuffs: ear }).gain;
+      const g = speechGain(speechCfg, audioVols, [sp.x, sp.y, sp.z], myPos, { mode: 'voice', maxHearingRadius: cap }).gain;
       s.wantVolume = isHushed() ? 0 : g * volumeFor('voices');
     }
   }, 300);

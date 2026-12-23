@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, statSync, readFileSync, renameSync, cpSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, scratchState, startDoor, startServer } from "../harness/harness.ts";
+import { createTestWorlds, scratchState, startMcpl, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -25,18 +25,18 @@ mkdirSync(worldsDir, { recursive: true });
 mkdirSync(logDir, { recursive: true });
 const tokensPath = join(runDir, "tokens.json");
 // the worlds an agent may join exist before the run (joining never founds one; a world is founded by its operator)
-foundWorlds(worldsDir, ["commons", "annex"]);
+createTestWorlds(worldsDir, ["commons", "annex"]);
 // a unique legacy uppercase world: still listed and reachable via travel
-foundWorlds(worldsDir, ["sunflower-legacy-tmp"]);
+createTestWorlds(worldsDir, ["sunflower-legacy-tmp"]);
 renameSync(join(worldsDir, "sunflower-legacy-tmp"), join(worldsDir, "SunFlower-1"));
 // detect case-sensitivity BEFORE seeding the Linux collision pair so macOS/Windows don't get an extra world
 const hasCasePair = !existsSync(join(worldsDir, "sunflower-1"));
 if (hasCasePair) {
-  foundWorlds(worldsDir, ["lampfall"]);
+  createTestWorlds(worldsDir, ["lampfall"]);
   cpSync(join(worldsDir, "lampfall"), join(worldsDir, "Lampfall"), { recursive: true });
 }
 // a world the roamer agent owns, for THE WORLD DECIDES below (its owner closes and opens it)
-foundWorlds(worldsDir, ["keep"], "agent:token:roamer");
+createTestWorlds(worldsDir, ["keep"], "agent:token:roamer");
 // an old-format world (rehearsal): Roamer owns it, for held-session and 1013 rows
 mkdirSync(join(worldsDir, "rehearsal"), { recursive: true });
 writeFileSync(join(worldsDir, "rehearsal", "log.jsonl"), [
@@ -133,10 +133,10 @@ function ownsPort(name: string, port: number, child: { pid: number }) {
   };
 }
 
-// Identity, not liveness: startServer/startDoor prove per-attempt nonce ownership before returning, and ownsPort adds
+// Identity, not liveness: startServer/startMcpl prove per-attempt nonce ownership before returning, and ownsPort adds
 // the OS-level second opinion on Linux. Every child starts inside the try so startup failures still reach teardown.
 let world: Awaited<ReturnType<typeof startServer>> | null = null;
-let mcpl: Awaited<ReturnType<typeof startDoor>> | null = null;
+let mcpl: Awaited<ReturnType<typeof startMcpl>> | null = null;
 let osOwnership = false;
 try {
 world = await startServer({
@@ -155,12 +155,12 @@ const doorEnv = {
   MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
   MCPL_WAIT_FLOOR_MS: "100", MCPL_WAIT_CAP_MS: "250",
 };
-mcpl = await startDoor(doorEnv, logDir, { from: WPORT + 2000, ms: 20_000, tag: "door" });
+mcpl = await startMcpl(doorEnv, logDir, { from: WPORT + 2000, ms: 20_000, tag: "door" });
 if (mcpl.dead) throw new Error(`MCPL door failed to start (exit ${mcpl.proc.exitCode}); logs at ${mcpl.logPath}`);
 const MPORT = mcpl.port;
 
 async function startExtraDoor(extraEnv: Record<string, string>, tag: string) {
-  const door = await startDoor({
+  const door = await startMcpl({
     ...doorEnv, MCPL_STATE: join(runDir, `state-${tag}.json`), ...extraEnv,
   }, logDir, { from: MPORT + 10, ms: 15_000, tag });
   if (door.dead) throw new Error(`door ${tag} failed to start (exit ${door.proc.exitCode}); logs at ${door.logPath}`);
@@ -170,7 +170,7 @@ async function startExtraDoor(extraEnv: Record<string, string>, tag: string) {
  *  until the new process proves it is ours. (§4l: what a door restart keeps.) */
 async function restartDoor() {
   if (mcpl) await mcpl.close();
-  mcpl = await startDoor(doorEnv, logDir, { port: MPORT, ms: 20_000, tag: "door-restart" });
+  mcpl = await startMcpl(doorEnv, logDir, { port: MPORT, ms: 20_000, tag: "door-restart" });
   if (mcpl.dead) throw new Error(`restarted door failed to start (exit ${mcpl.proc.exitCode}); logs at ${mcpl.logPath}`);
 }
 
@@ -706,7 +706,7 @@ async function shut(h: { ws: WebSocket }) {
     });
     const denied2 = await stingy.request("tools/call", { name: "travel", arguments: { world: "annex" } });
     check("MCPL host WITHOUT channels.lifecycle is still refused (#1 did not widen)",
-      denied2.result?.isError === true && txt(denied2) === `travel refused, so you're still in "commons": your host hasn't granted this door channels.lifecycle, which travel needs, and calling again won't change that; if you need it, ask whoever runs your host`, txt(denied2));
+      denied2.result?.isError === true && txt(denied2) === `travel refused, so you're still in "commons": your host hasn't granted this server channels.lifecycle, which travel needs, and calling again won't change that; if you need it, ask whoever runs your host`, txt(denied2));
     const where = await stingy.request("channels/list", {});
     check("…and that refusal moved nothing", where.result?.channels?.[0]?.id === "world:commons", JSON.stringify(where.result));
     stingy.ws.close();
@@ -736,7 +736,7 @@ async function shut(h: { ws: WebSocket }) {
     }).catch(() => { /* refusing a re-initialize outright is equally fine */ });
     const escape = await escapee.request("tools/call", { name: "travel", arguments: { world: "annex" } });
     check("a denied host stays denied — MCPL-ness is fixed at initialize, not re-declarable",
-      escape.result?.isError === true && /your host hasn't granted this door channels\.lifecycle/.test(txt(escape)), txt(escape));
+      escape.result?.isError === true && /your host hasn't granted this server channels\.lifecycle/.test(txt(escape)), txt(escape));
     const stillOpen = await escapee.request("channels/list", {});
     check("…and the refused host is still in its own world, undisturbed",
       stillOpen.result?.channels?.[0]?.id === "world:commons", JSON.stringify(stillOpen.result));
@@ -820,7 +820,7 @@ async function shut(h: { ws: WebSocket }) {
       { chBefore: chBefore.result, prematureLook: txt(prematureLook), prematureSay: txt(prematureSay) });
 
     rmSync(join(worldsDir, "rehearsal"), { recursive: true, force: true });
-    foundWorlds(worldsDir, ["rehearsal"]);
+    createTestWorlds(worldsDir, ["rehearsal"]);
     const attached = await tryUntil("held session attaches automatically once rehearsal opens", async () => {
       const ch = await held.request("channels/list", {});
       return ch.result?.channels?.[0]?.id === "world:rehearsal";

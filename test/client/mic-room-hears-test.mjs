@@ -113,7 +113,7 @@ const synthTracks = [];
 const STAMP = process.env.MRH_WALL ? () => Date.now() : () => performance.now();
 setInterval(() => { if (playing) heardAt = STAMP(); }, 10);
 
-document.body.innerHTML = '<div id="hud"></div>';
+document.body.innerHTML = '<div id="menu-button"></div>';
 const vc = await import(lib('audio/voice-consent.js'));
 const vsrc = await import(lib('audio/voice-source.js'));
 vsrc.setSynthProvider({ available: () => synthOn, start: () => { const t = mkTrack('synth'); synthTracks.push(t); return t; }, stop() {},

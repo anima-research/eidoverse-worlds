@@ -5,7 +5,7 @@
 // sit tile) is posture-tiles-test's.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/ground-sit-test.ts
 // The product line each row guards:
-//   G1 handlers.js's sit going back to trySitOn(null) for a bare /sit, or thingNamed/trySitOn for ground|here → red
+//   G1 handlers.js's sit going back to trySitOn(null) for a bare /sit, or entityNamed/trySitOn for ground|here → red
 //   G2 dismountMe's end posture lost on either way off (at once, or after a leave clip) → you stand up, not sit
 import { mock } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -43,7 +43,7 @@ const overrides: Record<string, Record<string, unknown>> = {
   'base.js': { CONFIG: { name: 'me' }, bus: { on() {}, emit(t: string, p?: any) { busEvents.push([t, p]); } }, report() {} },
   'player/controller.js': { myState, keys: new Set(), xrIntent: {}, camYaw: 0, camPitch: 0, setPosture: (p: string) => { postures.push(p); }, sitHere: () => { groundSits++; } },
   'world.js': {
-    avatarMounts, entities, bags: () => bags, bagOf: (id: string) => bags.get(id) ?? null,
+    avatarMounts, entities, bags: () => bags, componentMapOf: (id: string) => bags.get(id) ?? null,
     parentIdOf: (sid: string) => parents.get(sid) ?? null,
     socketWorldPos: (sid: string, v: any) => { const p = where.get(sid); return p ? v.set(p[0], p[1], p[2]) : null; },
     seatSocket: (sid: string) => ({ host: parents.get(sid), station: bags.get(sid)?.station }),

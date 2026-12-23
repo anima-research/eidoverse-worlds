@@ -320,7 +320,7 @@ try {
       H.prefs.setXrPref('dotVisibility', 'always'); await H.frames(4);
       out.plainAlways = { dot: read().visible, kind: H.dbg().dot.kind };
       H.prefs.setXrPref('dotVisibility', 'contextual');
-      // the record every reader holds is the fold's (world.js bagOf reads replica.st, C7c): the probe's fake entity gets a fake record there
+      // the record every reader holds is the fold's (world.js componentMapOf reads replica.st, C7c): the probe's fake entity gets a fake record there
       // an INTERACTABLE record: a reactions component (xr-pointer.js interactable). Until 12-06 this was a `sockets` map on
       // the host, which the fold no longer has (a socket is a child entity with a `socket` component, world.js socketsOn)
       replica.st.entities['probe-box'] = { born: 0, c: { transform: {}, reactions: { click: [{ say: 'probe' }] } } }; await H.frames(5);

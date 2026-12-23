@@ -1,7 +1,7 @@
 import * as R from "./roles.js";
 import { isObj } from "./is.js";
-/** The four doors an owner picks between (upstream's World › access buttons), in this protocol's components. */
-export const DOORS = Object.freeze({
+/** The four access modes an owner picks between (World › access buttons), in this protocol's components. */
+export const ACCESS_MODES = Object.freeze({
   open:          "anyone may come in, and build (newcomers are builders)",
   public:        "anyone may come in and play; building is for builders and above (newcomers hold the basic role)",
   watch:         "anyone may watch; only people listed here may come in",
@@ -9,66 +9,66 @@ export const DOORS = Object.freeze({
 });
 export const ACCESS_WARN_MS = 5 * 60_000;
 
-const accessOf = (wc) => (isObj(wc?.access) ? wc.access : null);
+const accessOf = (worldComp) => (isObj(worldComp?.access) ? worldComp.access : null);
 
 /** Is `actor` LISTED here: a live roles:<actor> grant whose `until`, if any,
  *  hasn't passed at `now` (an ended grant is absent on every READ, before the authority's sweep writes its end).
  *  `now` null: no clock, until is not judged. */
-export function listedIn(wc, actor, now = null) {
-  const r = actor ? wc?.[`roles:${actor}`] : null;
+export function listedIn(worldComp, actor, now = null) {
+  const r = actor ? worldComp?.[`roles:${actor}`] : null;
   if (!(isObj(r) && typeof r.role === "string")) return false;
   return !(now != null && Number.isSafeInteger(r.until) && r.until <= now);
 }
 
-/** The world's door for everyone it doesn't list: open | public | signed-in | watch | invite-only. */
-export function doorOf(wc) {
-  const a = accessOf(wc);
+/** The world's access mode for everyone it doesn't list: open | public | signed-in | watch | invite-only. */
+export function accessModeOf(worldComp) {
+  const a = accessOf(worldComp);
   const join = a?.join ?? "anyone";
   if (join === "listed") return a.watch === "anyone" ? "watch" : "invite-only";
   if (join === "signed-in") return "signed-in";
-  const dr = isObj(wc?.["default-role"]) ? wc["default-role"].role : null;
+  const dr = isObj(worldComp?.["default-role"]) ? worldComp["default-role"].role : null;
   return dr === "builder" ? "open" : "public";
 }
 
-/** What `who` may do at this world's door: "embody" (come in with a body), "watch" (no body), or "none", with the reason
+/** What `who` may do in this world: "embody" (come in with a body), "watch" (no body), or "none", with the reason
  *  in words for a refusal. `who`: {actor?, anon? (no account), bypass? (an owner, a holder of a moderation power, an
  *  operator: they always get in), trustedRenderer? (the renderers' credential: may watch any world, never embody)}.
  *  Bans, account age and capacity are the server's (they need its moderator log, its clock and who is here). */
-export function entryOf(wc, who = {}, worldName = "this world", now = null) {
+export function entryOf(worldComp, who = {}, worldName = "this world", now = null) {
   if (who.bypass) return { may: "embody" };
   if (who.trustedRenderer) return { may: "watch" };
-  const a = accessOf(wc);
+  const a = accessOf(worldComp);
   const join = a?.join ?? "anyone";
   const w = `"${worldName}"`;
   const why = join === "signed-in" && who.anon ? `${w} is for signed-in people`
-    : join === "listed" && !listedIn(wc, who.actor, now) ? `${w} isn't open to you; its owners decide who may come in, and asking again won't change that` : null;
+    : join === "listed" && !listedIn(worldComp, who.actor, now) ? `${w} isn't open to you; its owners decide who may come in, and asking again won't change that` : null;
   if (!why) return { may: "embody" };
   if (a?.watch === "anyone") return { may: "watch", why: `${why}; you may watch (spectate)` };
   return { may: "none", why };
 }
 
-/** The writes that set a door (a request's args, one per component: set, with the components' other fields kept).
- *  `wc` is the world's @world components now. → [{component, value}] */
-export function doorWrites(door, wc = {}) {
-  if (!Object.hasOwn(DOORS, door)) return null;
-  const { join: _j, watch: _w, ...keep } = accessOf(wc) ?? {};
-  const dr = isObj(wc["default-role"]) ? wc["default-role"] : {};
-  if (door === "invite-only") return [{ component: "access", value: { ...keep, join: "listed" } }];
-  if (door === "watch") return [{ component: "access", value: { ...keep, join: "listed", watch: "anyone" } }];
+/** The writes that set an access mode (a request's args, one per component: set, with the components' other fields kept).
+ *  `worldComp` is the world's @world components now. → [{component, value}] */
+export function accessModeWrites(mode, worldComp = {}) {
+  if (!Object.hasOwn(ACCESS_MODES, mode)) return null;
+  const { join: _j, watch: _w, ...keep } = accessOf(worldComp) ?? {};
+  const dr = isObj(worldComp["default-role"]) ? worldComp["default-role"] : {};
+  if (mode === "invite-only") return [{ component: "access", value: { ...keep, join: "listed" } }];
+  if (mode === "watch") return [{ component: "access", value: { ...keep, join: "listed", watch: "anyone" } }];
   return [{ component: "access", value: { ...keep, join: "anyone" } },
-    { component: "default-role", value: { ...dr, role: door === "open" ? "builder" : R.BASE } }];
+    { component: "default-role", value: { ...dr, role: mode === "open" ? "builder" : R.BASE } }];
 }
 
-/** A door in words, its role names read from the world's registry (roles.js roleDef: an owner may rename a role). */
-export function doorWords(door, wc = {}) {
-  const newcomer = (d) => doorWrites(d, wc)?.find((x) => x.component === "default-role")?.value.role;
-  const nm = (id) => R.roleDef(wc, id)?.name ?? id;
-  if (door === "open") return `anyone may come in: newcomers with an account get the ${nm(newcomer("open"))} role; guests start with the ${nm(R.BASE)} role unless the world sets default-role.guests`;
-  if (door === "public") return `anyone may come in and play: newcomers get the ${nm(newcomer("public"))} role; building is for ${nm(newcomer("open"))} and up`;
-  return DOORS[door] ?? null;
+/** An access mode in words, its role names read from the world's registry (roles.js roleDef: an owner may rename a role). */
+export function describeAccessMode(mode, worldComp = {}) {
+  const newcomer = (d) => accessModeWrites(d, worldComp)?.find((x) => x.component === "default-role")?.value.role;
+  const nm = (id) => R.roleDef(worldComp, id)?.name ?? id;
+  if (mode === "open") return `anyone may come in: newcomers with an account get the ${nm(newcomer("open"))} role; guests start with the ${nm(R.BASE)} role unless the world sets default-role.guests`;
+  if (mode === "public") return `anyone may come in and play: newcomers get the ${nm(newcomer("public"))} role; building is for ${nm(newcomer("open"))} and up`;
+  return ACCESS_MODES[mode] ?? null;
 }
-/** What /access says to a word that isn't a door (it teaches the doors, it adds no aliases). */
-export const notADoor = (word, wc = {}) => `'${word}' isn't one of the doors. /access takes ${Object.keys(DOORS).map((d) => `${d} (${doorWords(d, wc)})`).join("; ")}. /access alone shows who can come in now`;
+/** What /access says to a word that isn't an access mode (it teaches the modes, it adds no aliases). */
+export const unknownAccessMode = (word, worldComp = {}) => `'${word}' isn't an access mode. /access takes ${Object.keys(ACCESS_MODES).map((d) => `${d} (${describeAccessMode(d, worldComp)})`).join("; ")}. /access alone shows who can come in now`;
 
 /** A duration as people type it ("30m", "2h", "1d", "1w", "90 min") → ms, or null. At most a year. */
 export function durationMs(s) {
@@ -80,9 +80,9 @@ export function durationMs(s) {
 }
 
 /** Every timed grant here: [{actor, role, until}], soonest first. */
-export function timedGrants(wc) {
+export function timedGrants(worldComp) {
   const out = [];
-  for (const [k, v] of Object.entries(wc ?? {})) if (k.startsWith("roles:") && isObj(v) && Number.isSafeInteger(v.until)) out.push({ actor: k.slice(6), role: v.role, until: v.until });
+  for (const [k, v] of Object.entries(worldComp ?? {})) if (k.startsWith("roles:") && isObj(v) && Number.isSafeInteger(v.until)) out.push({ actor: k.slice(6), role: v.role, until: v.until });
   return out.sort((a, b) => a.until - b.until);
 }
 

@@ -220,7 +220,7 @@ check("…and no refused path ran the optimizer", runs().length === before, runs
 
 // 4. the route: the /upload sign-ins + a session cookie; the door key as a Bearer header, never in the URL
 const { route } = await import("../../server/routes.ts");
-const { hnSessions } = await import("../../server/auth.ts");
+const { identitySessions } = await import("../../server/auth.ts");
 const viaProxy = { requestIP: () => ({ address: "127.0.0.1" }) } as any;   // a loopback peer: the proxy whose x-real-ip is believed (client-address.ts)
 const call = async (q: string, headers: Record<string, string> = {}) => await route(new Request(`http://x/rebuild?${q}`, { method: "POST", headers }), viaProxy);
 const bearer = (k: string) => ({ authorization: `Bearer ${k}` });
@@ -231,15 +231,15 @@ check("route: wrong key → 401", wrongTok.status === 401, wrongTok.status);
 const inUrl = await call("token=t0k&path=store/abc123.glb");
 check("route: the RIGHT key in the URL → 401 (it would land in access logs)", inUrl.status === 401, inUrl.status);
 const sid = "a".repeat(64);
-hnSessions.set(sid, { sub: "human:u_test", name: "tester", scopes: ["worlds:spectate"], exp: Date.now() + 60_000 });
+identitySessions.set(sid, { sub: "human:u_test", name: "tester", scopes: ["worlds:spectate"], exp: Date.now() + 60_000 });
 const spectating = await call("path=store/abc123.glb", { cookie: `ew_sess=${sid}`, "sec-fetch-site": "same-origin", "x-real-ip": "8.8.8.8" }); await optIdle();
 check("route: a spectate-only session → 401 (an embodied sign-in, worlds:join, as /upload asks)", spectating.status === 401, spectating.status);
-hnSessions.set(sid, { sub: "human:u_test", name: "tester", scopes: ["worlds:join"], exp: Date.now() + 60_000 });
+identitySessions.set(sid, { sub: "human:u_test", name: "tester", scopes: ["worlds:join"], exp: Date.now() + 60_000 });
 const crossSite = await call("path=store/abc123.glb", { cookie: `ew_sess=${sid}`, "sec-fetch-site": "same-site" });
 check("route: a session cookie from ANOTHER origin (a sibling subdomain) → 401", crossSite.status === 401, crossSite.status);
 const viaSession = await call("path=store/abc123.glb", { cookie: `ew_sess=${sid}`, "sec-fetch-site": "same-origin", "x-real-ip": "7.7.7.7" }); await optIdle();
 check("route: a signed-in session with no door key → 200 (home-node sign-ins could not rebuild before)", viaSession.status === 200, viaSession.status);
-hnSessions.set(sid, { sub: "human:u_test", name: "tester", scopes: ["worlds:join"], exp: Date.now() - 1 });
+identitySessions.set(sid, { sub: "human:u_test", name: "tester", scopes: ["worlds:join"], exp: Date.now() - 1 });
 const expired = await call("path=store/abc123.glb", { cookie: `ew_sess=${sid}`, "sec-fetch-site": "same-origin" });
 check("route: an EXPIRED session → 401", expired.status === 401, expired.status);
 const badPath = await call("path=store/..%2F..%2Fx.glb", bearer("t0k"));

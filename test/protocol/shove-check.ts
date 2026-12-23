@@ -53,10 +53,10 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["not through a wall", "protocol/authority/manipulate.js", "if (hit) refuse(\"out-of-reach\", `${idSaid(hit)} is between you", "if (false) refuse(\"out-of-reach\", `${idSaid(hit)} is between you", ["S19"]],
   // G4-173: S0, S1, S11, S14, S20 and S25 each have a mutant too
   ["the kick is no shove", "protocol/authority/body-verbs.js", "if (a.contact !== undefined) shoveGate(w, st, me, a, flying, actor);\n    else if", "if (true) shoveGate(w, st, me, a, flying, actor);\n    else if", ["S0"]],
-  ["the act says shove", "protocol/authority/body-verbs.js", "w.append(actOf(w, actor, \"punt\", a,", "w.append(actOf(w, actor, \"punt\", { ...a, contact: undefined },", ["S1"]],
+  ["the act says shove", "protocol/authority/body-verbs.js", "w.append(requestOf(w, actor, \"punt\", a,", "w.append(requestOf(w, actor, \"punt\", { ...a, contact: undefined },", ["S1"]],
   ["held: nobody's hand", "protocol/authority/body-verbs.js", "w.presence.holds[a.id]; if (held) refuse(\"held\"", "w.presence.holds[a.id]; if (false) refuse(\"held\"", ["S11"]],
-  ["a body is not found", "protocol/authority/body-verbs.js", "const e = st.entities[a.id];\n    if (!e) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guessThing(a.id, st) });\n    notAThing(st, a.id, \"punted\")", "const e = st.entities[a.id];\n    if (false) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guessThing(a.id, st) });\n    notAThing(st, a.id, \"punted\")", ["S14"]],
-  ["a socket is not a thing", "protocol/authority/body-verbs.js", "notAThing(st, a.id, \"punted\"); offRefuse(st, a.id, \"punted\");", "offRefuse(st, a.id, \"punted\");", ["S20"]],
+  ["a body is not found", "protocol/authority/body-verbs.js", "const e = st.entities[a.id];\n    if (!e) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guessEntity(a.id, st) });\n    refuseSocket(st, a.id, \"punted\")", "const e = st.entities[a.id];\n    if (false) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guessEntity(a.id, st) });\n    refuseSocket(st, a.id, \"punted\")", ["S14"]],
+  ["a socket is not a thing", "protocol/authority/body-verbs.js", "refuseSocket(st, a.id, \"punted\"); offRefuse(st, a.id, \"punted\");", "offRefuse(st, a.id, \"punted\");", ["S20"]],
   ["the wall at the body's own size", "protocol/authority/manipulate.js", "const s = lawOf(me.size).scale;", "const s = 1;", ["S25"]],
   ["CONTROL (no-op: must stay green)", "protocol/phys-const.js", "export const REACH = 1.5;", "export const  REACH = 1.5;", []],
 ];

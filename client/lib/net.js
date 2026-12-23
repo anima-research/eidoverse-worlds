@@ -265,7 +265,7 @@ export function sendJoin() {
   const rendering = CONFIG.renderer && capture !== noRenderer;
   if (CONFIG.renderer && !rendering && !warnedNoRenderer) {
     warnedNoRenderer = true;
-    console.warn("[net] ?renderer, but this client has no renderer: it does not join as one. A door key admits it as a spectator; the renderers' credential admits renderers only, so with that it is refused.");
+    console.warn("[net] ?renderer, but this client has no renderer: it does not join as one. A join token admits it as a spectator; the renderers' credential admits renderers only, so with that it is refused.");
   }
   if (net.joined) bus.emit('rejoin-sent');
   net.ws.send(JSON.stringify({
@@ -344,9 +344,9 @@ function narrate(d, actor) {
 }
 
 /** Listener-side narrow-only hearing radius in metres (#67), presence-only, never logged. */
-export function sendEarmuffs(radius) {
+export function sendMaxHearingRadius(radius) {
   if (net.joined && net.ws?.readyState === 1) {
-    net.ws.send(JSON.stringify({ type: 'earmuffs', radius: radius ?? null }));
+    net.ws.send(JSON.stringify({ type: 'max-hearing-radius', radius: radius ?? null }));
   }
 }
 
@@ -539,7 +539,7 @@ function bounceToLogin() {
   return true;
 }
 
-/** Resolve the verified identity before any UI reads CONFIG.name (main.js awaits this ahead of the front door). */
+/** Resolve the verified identity before any UI reads CONFIG.name (main.js awaits this ahead of the join screen). */
 export async function initIdentity() {
   await fetchIdentity();
   return identity;

@@ -36,7 +36,7 @@ Object.assign(process.env, {
 });
 const { handleUpload } = await import("../../server/upload.ts");
 const { route } = await import("../../server/routes.ts");
-const { accountOf, hnSessions } = await import("../../server/auth.ts");
+const { accountOf, identitySessions } = await import("../../server/auth.ts");
 const { seatStore } = await import("../../server/seats.ts");
 const { mintSetupToken, setupOpen, OPERATORS } = await import("../../server/operators.ts");
 
@@ -102,11 +102,11 @@ enrol();
 
 // ---- /upload, a session that logs out during the read ----
 const sid = "a".repeat(64);
-const signIn = () => hnSessions.set(sid, { sub: "human:discord:8880001", name: "Reader", scopes: ["worlds:join"], exp: Date.now() + 600_000 });
+const signIn = () => identitySessions.set(sid, { sub: "human:discord:8880001", name: "Reader", scopes: ["worlds:join"], exp: Date.now() + 600_000 });
 signIn();
 const cookie = { cookie: `ew_sess=${sid}`, "sec-fetch-site": "same-origin" };
 const png2 = (() => { const b = png.slice(); b[b.length - 5] ^= 1; return b; })();   // another hash (the IEND CRC's byte: still a PNG to the sniffer)
-const loggedOut = await upload(cookie, () => hnSessions.delete(sid), png2);
+const loggedOut = await upload(cookie, () => identitySessions.delete(sid), png2);
 check("/upload: a session logged out during the body read → 401", loggedOut.body.ran && loggedOut.status === 401, `${loggedOut.status} ${loggedOut.text.slice(0, 90)}`);
 check("...and nothing was stored", storedImages().length === 1, storedImages());
 signIn();
@@ -275,7 +275,7 @@ enrol();
     sRev.body.ran && sRev.status === 401 && setupOpen() && OPERATORS.size === 0,
     `${sRev.status} ${sRev.text.slice(0, 90)} open=${setupOpen()} ops=${OPERATORS.size}`);
   signIn();
-  const sLog = await postSetup(cookie, () => hnSessions.delete(sid), "198.51.100.211");
+  const sLog = await postSetup(cookie, () => identitySessions.delete(sid), "198.51.100.211");
   check("#342 Gate 3 (/setup): session logged out while body streams → 401, no operator installed",
     sLog.body.ran && sLog.status === 401 && setupOpen() && OPERATORS.size === 0,
     `${sLog.status} ${sLog.text.slice(0, 90)} open=${setupOpen()} ops=${OPERATORS.size}`);
@@ -306,7 +306,7 @@ enrol();
     return { status: r.status, text: await r.text(), body };
   };
   signIn();
-  const clRev = await postLog(() => hnSessions.delete(sid), "198.51.100.220");
+  const clRev = await postLog(() => identitySessions.delete(sid), "198.51.100.220");
   check("#342 Gate 5 (/clientlog): session logged out while body streams → 401, nothing appended",
     clRev.body.ran && clRev.status === 401 && senderFiles().length === 0,
     `${clRev.status} ${clRev.text.slice(0, 90)} files=${senderFiles().join(",")}`);

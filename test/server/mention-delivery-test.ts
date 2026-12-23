@@ -6,7 +6,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratchSequencer, scratchState, startDoor, startServer } from "../harness/harness.ts";
+import { scratchSequencer, scratchState, startMcpl, startServer } from "../harness/harness.ts";
 import { openLive } from "../../server/live-host.ts";
 import { until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
@@ -45,7 +45,7 @@ const statePath = join(h.SCRATCH, "state.json");
 writeFileSync(statePath, JSON.stringify({ "visitor-guest": 1, __seq: { "commons:legacy-bot": 42000, "annex:legacy-bot": 7000 } }));
 const examplePath = join(h.SCRATCH, "tokens.example.json");
 writeFileSync(examplePath, "{}");
-const startedDoor = await startDoor({
+const startedDoor = await startMcpl({
   ...process.env, ...authEnv, MCPL_INSTANCE_NONCE: h.NONCE,
   WORLD_URL: h.BASE.replace("http", "ws") + "/ws", WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
   MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,
@@ -228,7 +228,7 @@ try {
     WORLDS_DIR: join(h.SCRATCH, "worlds"), RELAY_STATE_DIR: h.SCRATCH,
   }, h.SCRATCH, { from: h.PORT + 20, tag: "sequencer2" });
   h.track(srv2.proc);
-  const door2 = await startDoor({
+  const door2 = await startMcpl({
     ...process.env, ...authEnv, MCPL_INSTANCE_NONCE: srv2.nonce,
     WORLD_URL: `ws://127.0.0.1:${srv2.port}/ws`, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
     MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,

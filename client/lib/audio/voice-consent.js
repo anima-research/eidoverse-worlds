@@ -1,17 +1,19 @@
 import { bus } from '../base.js';
 import { chooseCenter } from '../edit/confirm-center.js';   // the house question: the centre card, or the ask quad in a headset
-import { clampEarmuffs, SPEECH_DEFAULTS } from '../../../shared/speech.js';
+import { clampMaxHearingRadius, SPEECH_DEFAULTS } from '../../../shared/speech.js';
 
 const KEY = 'eido.audio.prefs';
 export const AUDIO_DEFAULTS = Object.freeze({ recvVoice: false, volVoices: 1, volWorld: 1, volTts: 1, sttConsent: null,
   micFloor: 0.12,
   pttMode: false,
-  earmuffs: null });
+  maxHearingRadius: null });
 const DEFAULTS = AUDIO_DEFAULTS;
 
 // a stored false without sttAnswered is from before #386, when a dismissal was saved as false too: not an answer
 const answered = (p) => (p.sttConsent === false && !p.sttAnswered ? { ...p, sttConsent: null } : p);
-const read = () => { try { const raw = localStorage.getItem(KEY); return answered({ ...DEFAULTS, ...(raw ? JSON.parse(raw) : {}) }); } catch { return { ...DEFAULTS }; } };
+const migrateHearingCap = (p) => (p.maxHearingRadius === undefined && p.earmuffs !== undefined
+  ? { ...p, maxHearingRadius: clampMaxHearingRadius(p.earmuffs) } : p);
+const read = () => { try { const raw = localStorage.getItem(KEY); const parsed = raw ? JSON.parse(raw) : {}; return answered({ ...DEFAULTS, ...migrateHearingCap(parsed) }); } catch { return { ...DEFAULTS }; } };
 let prefs = read();
 if (typeof addEventListener === 'function') addEventListener('storage', (e) => {   // another tab's change
   if (e.key !== KEY && e.key !== null) return;
@@ -23,12 +25,12 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } c
 
 export const VOICE_FULL_M = SPEECH_DEFAULTS.near, VOICE_SILENT_M = SPEECH_DEFAULTS.radius;
 
-export const earmuffsRadius = () => clampEarmuffs(prefs.earmuffs);
-export function setEarmuffsRadius(v) {
-  const next = clampEarmuffs(v);
-  if (next === prefs.earmuffs) return next;
-  prefs.earmuffs = next; save();
-  bus.emit('audio:earmuffs', next);
+export const maxHearingRadius = () => clampMaxHearingRadius(prefs.maxHearingRadius);
+export function setMaxHearingRadius(v) {
+  const next = clampMaxHearingRadius(v);
+  if (next === prefs.maxHearingRadius) return next;
+  prefs.maxHearingRadius = next; delete prefs.earmuffs; save();
+  bus.emit('audio:max-hearing-radius', next);
   return next;
 }
 

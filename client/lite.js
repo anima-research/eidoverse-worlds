@@ -91,49 +91,49 @@ export function liteBanner(why) {
   return card;
 }
 
-function keyDoor() {
-  let host = document.getElementById('lite-door');
-  if (host) { host.querySelector('.lite-door-msg').textContent = 'that key was refused'; return; }
+function tokenPrompt() {
+  let host = document.getElementById('lite-token');
+  if (host) { host.querySelector('.lite-token-msg').textContent = 'that join token was refused'; return; }
 
   host = document.createElement('div');
-  host.id = 'lite-door';
+  host.id = 'lite-token';
   host.innerHTML = `
-    <div class="lite-door-card">
-      <div class="lite-door-title">this world needs a key</div>
-      <div class="lite-door-msg">enter the door key to come in</div>
-      <input class="lite-door-key" type="password" autocomplete="off" spellcheck="false"
-             placeholder="door key" aria-label="door key">
-      <button class="lite-door-go" type="button">enter</button>
+    <div class="lite-token-card">
+      <div class="lite-token-title">this world needs a join token</div>
+      <div class="lite-token-msg">enter the join token to come in</div>
+      <input class="lite-token-key" type="password" autocomplete="off" spellcheck="false"
+             placeholder="join token" aria-label="join token">
+      <button class="lite-token-go" type="button">enter</button>
     </div>`;
   document.body.appendChild(host);
 
-  const input = host.querySelector('.lite-door-key');
-  const msg = host.querySelector('.lite-door-msg');
+  const input = host.querySelector('.lite-token-key');
+  const msg = host.querySelector('.lite-token-msg');
   const submit = () => {
     const key = input.value.trim();
-    if (!key) { msg.textContent = 'a key is needed to come in'; return; }
+    if (!key) { msg.textContent = 'a join token is needed to come in'; return; }
     setToken(key);
-    msg.textContent = 'trying that key\u2026';
+    msg.textContent = 'trying that token\u2026';
     host.remove();
     connect();
   };
-  host.querySelector('.lite-door-go').addEventListener('click', submit);
+  host.querySelector('.lite-token-go').addEventListener('click', submit);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
 
   const url = loginUrl?.();
   if (url) {
     const a = document.createElement('a');
-    a.className = 'lite-door-login';
+    a.className = 'lite-token-login';
     a.href = url;
     a.textContent = 'or sign in';
-    host.querySelector('.lite-door-card').appendChild(a);
+    host.querySelector('.lite-token-card').appendChild(a);
   }
   input.focus();
 }
 
 async function main() {
   document.documentElement.classList.add('lite');
-  bus.on('bad-key', keyDoor);
+  bus.on('bad-key', tokenPrompt);
 
   initBoot({ world: CONFIG.world, name: CONFIG.name });
   markPhase('engine', 1);
@@ -162,7 +162,7 @@ async function main() {
   actionHost.id = 'lite-action-host';
   document.body.appendChild(actionHost);
   initLiteActions(actionHost, playOnce);
-  const mark = document.getElementById('hud');
+  const mark = document.getElementById('menu-button');
   if (mark) {
     actionHost.prepend(mark);
     if (NO_WAY_IN.has(WHY)) { mark.disabled = true; mark.title = 'eidoverse'; }

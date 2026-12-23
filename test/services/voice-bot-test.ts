@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ROOT, foundWorlds, scratchState, startServer } from "../harness/harness.ts";
+import { ROOT, createTestWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -14,7 +14,7 @@ import { helloOf } from "../../shared/protocol/hello.js";
 const BOT = process.env.VOICEBOT ?? "services/voice-bot/index.ts";   // another build, for a red-first control
 const W = mkdtempSync(join(tmpdir(), "ew-voicebot-"));
 // #67: spectators in proximity worlds need readChat (owner/moderator) to hear live speech
-foundWorlds(W, ["commons"], "voice");
+createTestWorlds(W, ["commons"], "voice");
 const voices = join(W, "voices.json"); writeFileSync(voices, JSON.stringify({ nobody: "REPLACE-me" }));
 const srv = await startServer(
   { ...process.env, ...scratchState(), WORLDS_DIR: W, JOIN_TOKEN: "", TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" },

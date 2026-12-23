@@ -113,9 +113,9 @@ const OLD_COMMANDS: Record<string, string> = {
 const HELD_IDS = new Set(Object.keys(actions(new Set())));   // one table: commandIs answers for held actions too, compared above
 const ids = (e: object) => Object.keys(BINDINGS).filter((id) => !HELD_IDS.has(id) && !['left', 'right', 'forward', 'back'].includes(id) && commandIs(e, id)).sort().join(' ');
 for (const [code, want] of Object.entries(OLD_COMMANDS)) assert.equal(ids({ code }), want, `${code} runs ${want || 'no command'}`);
-assert.deepEqual([{ ctrlKey: true }, { metaKey: true }].map((m) => ids({ code: 'KeyK', ...m })), ['key:lantern', 'key:lantern'], 'Ctrl+K or ⌘K opens the command bar (Mod+ in the table), bare K does not');
+assert.deepEqual([{ ctrlKey: true }, { metaKey: true }].map((m) => ids({ code: 'KeyK', ...m })), ['key:command-bar', 'key:command-bar'], 'Ctrl+K or ⌘K opens the command bar (Mod+ in the table), bare K does not');
 assert(commandIs({ code: 'Space' }, 'jump') && commandIs({ code: 'ArrowUp' }, 'forward') && !commandIs({ code: 'KeyX' }, 'jump'), 'commandIs reads any id in the one table');
-assert.deepEqual([keyLabel('key:lantern'), keyLabel('key:lantern', { mac: true })], ['Ctrl K', '⌘K'], 'the chord prints as the command bar printed it');
+assert.deepEqual([keyLabel('key:command-bar'), keyLabel('key:command-bar', { mac: true })], ['Ctrl K', '⌘K'], 'the chord prints as the command bar printed it');
 assert.equal(ids({ code: 'Slash', shiftKey: true }), 'key:help-anywhere', '? (Shift+/) opens help');
 assert.deepEqual([gestureOf({ code: 'Digit1' }), gestureOf({ code: 'Digit9' }), gestureOf({ code: 'Digit0' })], [1, 9, 0], 'digits 1-9 play the gestures');
 assert.deepEqual(['body:sit', 'body:use', 'cancel', 'key:help-anywhere', 'key:hidehud', 'run', 'zoomIn'].map((id) => keyLabel(id)), ['X', 'E', 'Esc', '?', 'F1', 'Shift', '['], 'labels as the hints printed them');

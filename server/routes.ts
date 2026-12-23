@@ -21,15 +21,15 @@ import { wantsKtx2, KTX2_KEY } from "../shared/ktx2.js";
 import { normalizeShotFrame, normalizeShotQuality } from "../shared/shot-frame.js";
 import { isRoute, markOldRoute } from "../shared/shims.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
-import { hnSessions, hnJti, sessionFromCookie, sessionIdOf, worldCaller, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, HN_ISSUER_KEY, HN_ISS, HN_AUD, HN_LOGIN_URL, HN_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
+import { identitySessions, usedSessionJtis, sessionFromCookie, sessionIdOf, worldCaller, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE, IDENTITY_LOGIN_URL, IDENTITY_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
 import { samePrincipal } from "./caller.ts";
 import { verifyToken } from "./aid1.ts";
 import { gitAt } from "./provenance.ts";
 import { createNativeLogin } from "./native-login.ts";
 const nativeLogin = createNativeLogin({
   origin: ownOrigin,
-  login: HN_LOGIN_URL, enabled: Boolean(HN_ISSUER_KEY), session: sessionFromCookie,
-  issue: session => { const sid = randomBytes(32).toString("hex"); hnSessions.set(sid, session); saveSessions(); return sid; },
+  login: IDENTITY_LOGIN_URL, enabled: Boolean(IDENTITY_ISSUER_KEY), session: sessionFromCookie,
+  issue: session => { const sid = randomBytes(32).toString("hex"); identitySessions.set(sid, session); saveSessions(); return sid; },
 });
 import { resolveLibFile, libraryFile, libraryRel } from "./lib-file.ts";
 import { summarizeGlb, geomCached } from "./geometry.ts";
@@ -63,9 +63,9 @@ let clientLogStore: ClientLogStore | null = null;
 try { clientLogStore = new ClientLogStore(CLIENTLOG_DIR); } catch (e) { console.warn(`[clientlog] cannot open ${CLIENTLOG_DIR}: ${(e as Error)?.message ?? e}`); }
 registerSystem({ name: "clientlog-retire", everyMs: 3_600_000, fn: (now) => clientLogStore?.retire(now) });
 import { seatStore, announceProfileUpdate, MAX_PROPOSAL_BYTES } from "./seats.ts";
-import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor, youAt, toldOf, httpProven } from "./access.ts";
+import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, accessInfoFor, youAt, worldStatusFor, httpProven } from "./access.ts";
 import { interruptedVisitorText } from "./old-worlds.ts";
-import { collidedVisitorText, caseCollidedOperatorText } from "./role-conflict.ts";
+import { roleConflictVisitorText, caseConflictOperatorText } from "./role-conflict.ts";
 import { setupPage, setupClaim } from "./setup.ts";
 import { setupOpen, isOperator } from "./operators.ts";
 import { ClientLogRate, ClientLogStore, LIMITS as CLIENTLOG_LIMITS, scrub, holdsPrivateKey, boundLines } from "./client-log.ts";
@@ -319,7 +319,7 @@ const ROUTES: Route[] = [
   {
     match: (u) => u.pathname === "/ws",
     handler: ({ req, srv }) => {
-      // Only the session id (never the HnSession object) rides the upgrade: every join resolves live against hnSessions.
+      // Only the session id (never the IdentitySession object) rides the upgrade: every join resolves live against identitySessions.
       const sid = sessionIdOf(req.headers.get("cookie"));
       const live = sid ? worldCaller({ sid }, { allowSession: true }).session : null;
       if (live && crossSiteUpgrade(req)) return new Response("a signed-in socket opens only from this server's own page", { status: 403 });
@@ -334,7 +334,7 @@ const ROUTES: Route[] = [
   {
     match: (u) => u.pathname === "/authcfg",
     handler: () => new Response(
-      JSON.stringify({ login: HN_ISSUER_KEY ? HN_LOGIN_URL : null, required: HN_REQUIRE_LOGIN && Boolean(HN_ISSUER_KEY) }),
+      JSON.stringify({ login: IDENTITY_ISSUER_KEY ? IDENTITY_LOGIN_URL : null, required: IDENTITY_REQUIRE_LOGIN && Boolean(IDENTITY_ISSUER_KEY) }),
       { headers: { "content-type": "application/json", "cache-control": "no-store" } },
     ),
   },
@@ -389,13 +389,13 @@ const ROUTES: Route[] = [
   {
     match: (u, req) => u.pathname === "/auth" && req.method === "POST",
     handler: async ({ req, url }) => {
-      if (!HN_ISSUER_KEY) return new Response(JSON.stringify({ error: "identity door not configured" }), { status: 503, headers: { "content-type": "application/json" } });
+      if (!IDENTITY_ISSUER_KEY) return new Response(JSON.stringify({ error: "identity service not configured" }), { status: 503, headers: { "content-type": "application/json" } });
       let tok = "";
       let text: string | null = "";
       try { text = await readCapped(req, 64 * 1024); } catch { }
       if (text === null) return new Response(JSON.stringify({ error: "too large" }), { status: 413, headers: { "content-type": "application/json" } });
       try { tok = String((JSON.parse(text) as { token?: string }).token ?? ""); } catch { }
-      const v = verifyToken(tok, { issuerId: HN_ISSUER_KEY, iss: HN_ISS, aud: HN_AUD });
+      const v = verifyToken(tok, { issuerId: IDENTITY_ISSUER_KEY, iss: IDENTITY_ISSUER, aud: IDENTITY_AUDIENCE });
       if (!v.ok) {
         console.log(`[auth] login token rejected: ${v.reason}`);
         return new Response(JSON.stringify({ error: v.reason }), { status: 403, headers: { "content-type": "application/json" } });
@@ -409,13 +409,13 @@ const ROUTES: Route[] = [
         console.log(`[auth] login refused (kind ${p.kind}): ${notHere}`);
         return new Response(JSON.stringify({ error: notHere }), { status: 403, headers: { "content-type": "application/json" } });
       }
-      if (p.jti && !hnJti.claim(p.jti, p.exp)) {
+      if (p.jti && !usedSessionJtis.claim(p.jti, p.exp)) {
         console.log(`[auth] login token replayed: ${p.sub}`);
         return new Response(JSON.stringify({ error: "token already used" }), { status: 403, headers: { "content-type": "application/json" } });
       }
       const sid = randomBytes(32).toString("hex");
-      for (const [k, s] of hnSessions) if (s.exp < Date.now()) hnSessions.delete(k);
-      hnSessions.set(sid, { sub: p.sub, name: p.name, scopes: p.scopes, claims: p.claims, exp: Date.now() + SESSION_TTL_MS });
+      for (const [k, s] of identitySessions) if (s.exp < Date.now()) identitySessions.delete(k);
+      identitySessions.set(sid, { sub: p.sub, name: p.name, scopes: p.scopes, claims: p.claims, exp: Date.now() + SESSION_TTL_MS });
       saveSessions();
       const secure = (req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")) === "https" ? "; Secure" : "";
       console.log(`[auth] session for ${p.sub} ("${p.name}") [${p.scopes.join(" ")}]`);
@@ -431,7 +431,7 @@ const ROUTES: Route[] = [
     match: (u) => u.pathname === "/logout",
     handler: ({ req }) => {
       const sid = sessionIdOf(req.headers.get("cookie"));
-      if (sid && hnSessions.delete(sid)) saveSessions();
+      if (sid && identitySessions.delete(sid)) saveSessions();
       return new Response(JSON.stringify({ ok: true }), {
         headers: { "content-type": "application/json", "set-cookie": "ew_sess=; Path=/; HttpOnly; Max-Age=0" },
       });
@@ -478,7 +478,7 @@ const ROUTES: Route[] = [
         return sum ? j({ lib, ...sum }) : j({ error: "geometry parsing unavailable" }, 503);
       }
       if (!mayRead(req)) return unauthorized();
-      if (!WORLD_NAME_RE.test(wname) || !visibleTo(doorFor(wname), httpVisitor(req, srv))) return j({ error: "no such world" }, 404);
+      if (!WORLD_NAME_RE.test(wname) || !visibleTo(accessInfoFor(wname), httpVisitor(req, srv))) return j({ error: "no such world" }, 404);
       const w = getWorld(wname);
       // the same projection as the wire (shared/protocol/perceive.js): without inspect, the world as they perceive it
       const who = httpVisitor(req, srv), all = !!who.actorId && inspects(w.log.rightsOf(who.actorId));
@@ -517,7 +517,7 @@ const ROUTES: Route[] = [
       const first = resolveSeatCaller();
       const actor = first.enrolledAgent ?? first.aid1?.slug ?? null;
       if (!actor) {
-        return j({ error: "a named actor is required — a tokens.json bearer or an aid1 credential; the authority token may not write seat profiles" }, 401);
+        return j({ error: "a named actor is required — an agent bearer token or an aid1 credential; the join token may not write seat profiles" }, 401);
       }
       const text = await readCapped(req, MAX_PROPOSAL_BYTES);
       if (text === null) {
@@ -547,15 +547,15 @@ const ROUTES: Route[] = [
       const wname = url.searchParams.get("world") ?? "commons";
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
       const follow = url.searchParams.get("follow") ?? "";
-      if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
+      if (!w || !visibleTo(accessInfoFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
       // Caller-vs-follow parity (I.M. review on #557): a signed-in non-operator (session, agent token, or aid1) may only
-      // capture through their own eyes unless they are an operator (or holding the server's shared JOIN_TOKEN door key).
+      // capture through their own eyes unless they are an operator (or holding the server's shared JOIN_TOKEN).
       // On login/aid1-configured servers, anonymous callers cannot follow anyone either.
       const caller = worldCaller({ req, url }, { allowSession: true, sessionScopes: ["worlds:join", "worlds:spectate"], allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowJoinToken: true });
       const callerOp = Boolean(caller.account && isOperator(caller.account));
       if (caller.kind !== "key" && !callerOp) {
         if (caller.kind === "anonymous") {
-          if (HN_REQUIRE_LOGIN || HN_ISSUER_KEY) {
+          if (IDENTITY_REQUIRE_LOGIN || IDENTITY_ISSUER_KEY) {
             return new Response("authentication required to capture a screenshot", { status: 401, headers: { "cache-control": "no-store" } });
           }
         } else {
@@ -634,7 +634,7 @@ const ROUTES: Route[] = [
       const wname = typeof body?.world === "string" ? body.world : "commons";
       const follow = typeof body?.follow === "string" ? body.follow : "";
       const w = WORLD_NAME_RE.test(wname) ? worlds.get(wname) : undefined;
-      if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
+      if (!w || !visibleTo(accessInfoFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
       if (!firstOp && !followsCallerIdentity(w, follow, first)) {
         return jsonResp({ error: `cannot ${action} a vision stream for another resident` }, 403);
       }
@@ -658,7 +658,7 @@ const ROUTES: Route[] = [
       if (!mayRead(req)) return unauthorized();
       const name = url.searchParams.get("world") ?? "commons";
       if (!WORLD_NAME_RE.test(name)) return new Response("bad world name", { status: 400 });
-      { const door = doorFor(name); if (!door || !visibleTo(door, httpVisitor(req, srv))) return new Response("no such world", { status: 404 }); }
+      { const info = accessInfoFor(name); if (!info || !visibleTo(info, httpVisitor(req, srv))) return new Response("no such world", { status: 404 }); }
       const st = getWorld(name).state;
       const t = withShaping(st.terrain, st.terrainFeatures, st.terrainTiles);
       if (!t) return new Response("this world has no terrain (it is flat)", { status: 404 });
@@ -689,15 +689,15 @@ const ROUTES: Route[] = [
       } catch { }
       const caller = httpVisitor(req, srv);
       const out = [...names].sort().flatMap((name) => {
-        const door = doorFor(name);
-        if (!door || !visibleTo(door, caller)) return [];
+        const info = accessInfoFor(name);
+        if (!info || !visibleTo(info, caller)) return [];
         const w = worlds.get(name);
         const present = w ? [...w.clients].filter((c) => !c.spectator && !c.superseded) : [];
-        const mine = youAt(door, caller).you === "enter" ? "enter" : "watch";
+        const mine = youAt(info, caller).you === "enter" ? "enter" : "watch";
         return [{
           name,
           loaded: !!w,
-          access: door.label,
+          access: info.label,
           you: mine,
           people: present.map((c) => ({ id: c.id, ...(c.declares ? { declares: c.declares } : {}) })),
           agents: present.filter((c) => c.declares === "agent").map((c) => c.id),
@@ -716,17 +716,17 @@ const ROUTES: Route[] = [
       if (!caller) return j({ error: "sign in (cookie) or send Authorization: Bearer <your credential>" }, 401);
       const name = url.searchParams.get("world") ?? "";
       if (!WORLD_NAME_RE.test(name)) return j({ error: `"${name}" is not a world name` }, 400);
-      const told = await toldOf(name, caller, httpProven(req));
+      const status = await worldStatusFor(name, caller, httpProven(req));
       const callerAfter = httpCaller(req);
       if (!callerAfter || callerAfter.account !== caller.account)
         return j({ error: "sign in (cookie) or send Authorization: Bearer <your credential>" }, 401);
-      if (told.kind === "unavailable") return j(unavailable(name), 404);
-      if (told.kind === "interrupted") return j({ world: name, exists: true, you: "none", state: "interrupted", why: interruptedVisitorText(name) });
-      if (told.kind === "collided") return j({ world: name, exists: true, you: "none", state: "collided", why: collidedVisitorText(name, told.ids) });
-      if (told.kind === "case-collided") return j({ world: name, exists: true, you: "none", state: "case-collided", siblings: told.siblings, why: caseCollidedOperatorText(name, told.siblings) });
-      if (told.kind === "old") return j({ world: name, exists: true, you: "none", state: "old-format", why: told.old.visitor });
-      const door = told.door;
-      const y = youAt(door, callerAfter);
+      if (status.kind === "unavailable") return j(unavailable(name), 404);
+      if (status.kind === "interrupted") return j({ world: name, exists: true, you: "none", state: "interrupted", why: interruptedVisitorText(name) });
+      if (status.kind === "role-conflict") return j({ world: name, exists: true, you: "none", state: "role-conflict", why: roleConflictVisitorText(name, status.ids) });
+      if (status.kind === "case-conflict") return j({ world: name, exists: true, you: "none", state: "case-conflict", siblings: status.siblings, why: caseConflictOperatorText(name, status.siblings) });
+      if (status.kind === "old") return j({ world: name, exists: true, you: "none", state: "old-format", why: status.old.visitor });
+      const info = status.access;
+      const y = youAt(info, callerAfter);
       return j({ world: name, exists: true, you: y.you, ...(y.why && y.you !== "enter" ? { why: y.why } : {}) });
     },
   },
@@ -758,7 +758,7 @@ const ROUTES: Route[] = [
         const name = url.searchParams.get("world") ?? "commons";
         if (!WORLD_NAME_RE.test(name)) return { transport: "sfu", active: false };
         const w = worlds.get(name);
-        return w && !visibleTo(doorFor(name), httpVisitor(req, srv)) ? { transport: "sfu", active: false } : sfuDiag(name);
+        return w && !visibleTo(accessInfoFor(name), httpVisitor(req, srv)) ? { transport: "sfu", active: false } : sfuDiag(name);
       })()),
       { headers: { "content-type": "application/json", "cache-control": "no-store" } }),
   },
@@ -1084,7 +1084,7 @@ const ROUTES: Route[] = [
       agentGuideResponse(req),
   },
   {
-    match: (u) => u.pathname === "/docs/TRANSLATING-OLD-WORLDS.md",
+    match: (u) => u.pathname === "/docs/operator/TRANSLATING-OLD-WORLDS.md" || u.pathname === "/docs/TRANSLATING-OLD-WORLDS.md",
     handler: ({ req }) => serveFrom(ROOT, "docs/operator/TRANSLATING-OLD-WORLDS.md", false, req),
   },
   {

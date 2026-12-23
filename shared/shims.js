@@ -1,9 +1,9 @@
 // Old names still accepted for a renamed route or setting, each with its removal date (hygiene-check fails once one passes).
-// by "server": the world server accepts the old name from an older caller. by "door": the MCPL server asks a world
+// by "server": the world server accepts the old name from an older caller. by "mcpl": the MCPL server asks a world
 // server not yet updated by the old name.
 export const SHIMS = [
   { old: "/snap", new: "/screenshot", removeAfter: "2027-03-01" },
-  { old: "/snap", new: "/screenshot", removeAfter: "2027-03-01", by: "door" },
+  { old: "/snap", new: "/screenshot", removeAfter: "2027-03-01", by: "mcpl" },
   { old: "SNAP_TIMEOUT_SEC", new: "SCREENSHOT_TIMEOUT_SEC", removeAfter: "2027-03-01" },
   { old: "SNAP_SWEEP_GRACE_SEC", new: "SCREENSHOT_SWEEP_GRACE_SEC", removeAfter: "2027-03-01" },
   { old: "SNAP_SWEEP_EVERY_SEC", new: "SCREENSHOT_SWEEP_EVERY_SEC", removeAfter: "2027-03-01" },
@@ -43,7 +43,7 @@ export function isRoute(pathname, path) {
 /** The old name to ask a world server that has no route `path` yet (one that answers it with its plain "not found"),
  *  said once; null when there is none. */
 export function oldRouteOf(path, warn = console.warn) {
-  const s = SHIMS.find((x) => x.new === path && x.by === "door");
+  const s = SHIMS.find((x) => x.new === path && x.by === "mcpl");
   if (!s) return null;
   if (!warned.has(s)) { warned.add(s); warn(`[shim] this world server has no ${s.new} yet, so the MCPL server asked for ${s.old} instead. This fallback goes away after ${s.removeAfter}, so please update the world server.`); }
   return s.old;

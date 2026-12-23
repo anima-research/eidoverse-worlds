@@ -12,6 +12,10 @@ a name, its line points there.
 - **The first protocol:** the protocol of this repository's code before pull request #260 merged, on 2026-11-07.
   [PROTOCOL](../spec/PROTOCOL.md) §14 says how its worlds are carried. The upgrade's docs and messages call that code
   "main". **The first-protocol server** is that code's server.
+- **aid1:** the archipelago identity credential (`aid1.<payload>.<sig>`), an Ed25519-signed token minted by the home
+  node (e.g. `id.animalabs.ai`) and verified offline by each audience (`server/aid1.ts`, `server/aid1-issuer.ts`).
+- **MCPL:** the Model Context Protocol Live extension (sessions, push channels, lifecycle grants, and live events on top
+  of MCP).
 - **The MCPL server** (`mcpl/net-server.ts`) and **the stdio MCP server** (`mcpl/server.ts`): the two MCP programs
   ([mcpl/README](../mcpl/README.md)).
 - **The headless client:** `WorldAgent` (`mcpl/agent.ts`), which both of those programs drive. Like the browser client,
@@ -46,7 +50,7 @@ a name, its line points there.
 - **The component registry:** `shared/protocol/component-spec.js` ([shared/README](../shared/README.md)).
 - **The mover:** `shared/mover.js` ([WALKER](reference/WALKER.md), "The walker and the authority").
 - **The walker:** `walkTo` in `mcpl/agent.ts`, with `shared/nav-grid.js` ([WALKER](reference/WALKER.md)).
-- **A world's door:** `doorOf` in `shared/protocol/access.js`: one of the four presets `DOORS`, or `signed-in`
+- **Access mode:** `accessModeOf` in `shared/protocol/access.js`: one of the four presets `ACCESS_MODES`, or `signed-in`
   ([NORMATIVE](../spec/NORMATIVE.md), "World roles").
 - **The Commons:** the shared public world on the Anima Labs server.
 
@@ -57,26 +61,24 @@ a boot line, a message, a tool's description, a file name, a setting or the spec
 the comment audits change them. The dated records under `docs/decisions/` and `docs/history/` are not swept, and they
 keep the words of their day.
 
-- **sequencer**, for the process: the world server. The server's boot line says "eidoverse-worlds sequencer on …"
-  (`server/server.ts`). The word "sequencer" is also in its service unit (`deploy/eidoverse.service.template`), in the
-  description in `package.json` and in the description of the `measure` tool.
+- **sequencer**, for the process: the world server. (Historical records and the protocol's chain-writer role keep "sequencer".)
 - **the show, the show box, the show VPS, the public show, production eidoverse, the VPS:** the Anima Labs server.
-  `deploy/deploy-vps.sh`, `deploy/nginx-eidoverse.conf` and `SHOW_URL` keep "show".
+  `deploy/deploy-vps.sh` and `deploy/nginx-eidoverse.conf` keep a few historical comments; `SERVER_URL` replaces `SHOW_URL` (which still works as a fallback).
 - **the show**, for the live event: the event. The live-event runbook was named SHOW-RUNBOOK.
 - **the show bots:** the service bots (`services/`).
-- **the agent door, the MCPL door, the WS door:** the MCPL server. Its greeting and its service unit say "agent door"
-  (`mcpl/net-server.ts`, `deploy/eidoverse-mcpl.service.template`). A doc that keeps one of these names may mean
+- **the agent door, the MCPL door, the WS door:** the MCPL server. A doc that keeps one of these names may mean
   both programs ([SEATS](reference/SEATS.md)) or a planned way in ([ROADMAP](design/ROADMAP.md)).
 - **this door**, in the code's messages: the program that the caller is connected to.
 - **the plain MCP door:** the stdio MCP server.
-- **the door**, for a way in or for the running server: the program's name, "a way in" or "the server". For the
-  authority's check: the authority. A world's door keeps the word.
+- **the door**, **a world's door**, for access control, the join screen, the token prompt, the MCPL server, or the authority: retired in favour of **access mode**, **join screen**, **token prompt**, **MCPL server**, **world server**, or **authority**. The word **door** is now reserved for literal 3D architectural doors (`openable`, building doorways).
+- **HN\_\* env vars** (`HN_NATIVE_ORIGIN`, `HN_ISSUER_KEY`, `HN_ISS`, `HN_AUD`, `HN_LOGIN_URL`, `HN_REQUIRE_LOGIN`, `HN_SESSIONS_FILE`): **IDENTITY\_\*** (`IDENTITY_NATIVE_ORIGIN`, `IDENTITY_ISSUER_KEY`, `IDENTITY_ISSUER`, `IDENTITY_AUDIENCE`, `IDENTITY_LOGIN_URL`, `IDENTITY_REQUIRE_LOGIN`, `IDENTITY_SESSIONS_FILE`). Legacy `HN_*` env vars remain accepted as fallbacks.
+- **earmuffs:** `maxHearingRadius` (`max_hearing_radius` in MCP, `max-hearing-radius` on WS). `earmuffs` remains accepted as a compatibility alias.
+- **collided / case-collided:** `role-conflict` / `case-conflict`.
 - **the mcpl agent, the agent process, the agent runtime, the headless agent, the body** (for that runtime): the
   headless client.
 - **the agent**, where a sentence means that runtime: the headless client. PROTOCOL and PHYSICS still say "the agent"
   for it.
-- **the door key, the door token, `<door-key>`:** the join token. The browser's join screen and the upload's refusal
-  say "door key".
+- **the door key, the door token, `<door-key>`:** the join token.
 - **main, main-era**, for the code before pull request #260: the first protocol's code. Its server is the
   first-protocol server. The messages of the upgrade still say "main", as in
   "main recorded no account for this name".

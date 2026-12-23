@@ -31,12 +31,12 @@ GlobalRegistrator.register({ width: 1000, height: 700 });
 
 // the chrome ui.js reaches for at import (index.html's ids)
 document.body.innerHTML = `
-  <button id="hud" class="emark">∃</button>
+  <button id="menu-button" class="emark">∃</button>
   <div id="dock" class="panel"></div>
-  <div id="emenu" class="panel" hidden></div>
+  <div id="main-menu" class="panel" hidden></div>
   <div id="loading" class="panel"></div><div id="toasts"></div><div id="hintbar" class="panel"></div>
   <div id="touch"></div>
-  <div id="door" class="scrim"><div class="sheet panel"></div></div>
+  <div id="join-screen" class="scrim"><div class="sheet panel"></div></div>
   <div id="help" class="scrim"><div class="sheet panel"></div></div>`;
 
 // the build About shows: /version is asked once, as client/lib/version.js loads, so it is answered before any module does
@@ -57,7 +57,7 @@ const DEFAULT_PINS: string[] = JSON.parse(/const DEFAULT_PINS = (\[[^\]]*\]);/.e
 localStorage.setItem(`ew-frame-${OLD}`, RENAMED_FRAME);
 // the rail, the ∃ menu and the frames are three modules; the menu binds itself to the dock as it loads
 const ui = { ...(await import("../../client/lib/ui/ui.js")), ...(await import("../../client/lib/ui/dock.js")), ...(await import("../../client/lib/ui/main-menu.js")) };
-const { initDock, registerPanel, dockPins, toggleEMenu, makeSection, settingsFrame, paintPresence } = ui;
+const { initDock, registerPanel, dockPins, toggleMainMenu, makeSection, settingsFrame, paintPresence } = ui;
 
 const S = suite("dock");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -75,14 +75,14 @@ const tick = () => new Promise((r) => setImmediate(r));
   localStorage.setItem("ew-frame-actions", RENAMED_FRAME);
 }
 const dock = () => document.getElementById("dock")!;
-const menu = () => document.getElementById("emenu")!;
+const menu = () => document.getElementById("main-menu")!;
 const btn = (id: string) => dock().querySelector(`button[data-toggles="${id}"]`) as HTMLButtonElement | null;
 // the ∃ menu is a dropdown now (owner, 10-01): what used to be the whole menu lives in its Panels ▸ flyout
-const sub = () => document.getElementById("emenu-sub")!;
+const sub = () => document.getElementById("main-menu-sub")!;
 const top = (id: string) => menu().querySelector(`.mrow[data-item="${id}"]`) as HTMLButtonElement | null;
 const row = (id: string) => sub().querySelector(`.mrow[data-row="${id}"]`) as HTMLButtonElement | null;
 const pin = (id: string) => sub().querySelector(`.mpin[data-pin="${id}"]`) as HTMLButtonElement | null;
-const openPanels = () => { toggleEMenu(true); top("panels")!.click(); };
+const openPanels = () => { toggleMainMenu(true); top("panels")!.click(); };
 const order = () => [...dock().querySelectorAll("button[data-toggles]")].map((b) => (b as HTMLElement).dataset.toggles);
 const savedPins = () => JSON.parse(localStorage.getItem("ew-dock-pins") ?? "null");
 // compare glyphs by their path data: happy-dom re-serializes attribute whitespace, so markup equality lies
@@ -107,7 +107,7 @@ await tick();   // initPanels' dynamic imports land and repaint
 // DEFAULT_LAYOUT opens chat and the action bar (world starts closed; windows.js); every rail assertion below starts from CLOSED
 for (const id of ["chat", "world", "actions", "debug"]) getFrame(id)!.hide();
 bus.emit("frames");
-check("∃ leads the rail", dock().firstElementChild?.id === "hud");
+check("∃ leads the rail", dock().firstElementChild?.id === "menu-button");
 check("profile leads the buttons (right under the ∃); the wrench closes the list; the grip is last",
   order()[0] === "profile" && order()[order().length - 1] === "edit" && dock().lastElementChild?.classList.contains("dock-grip"), order().join());
 // search sits between gestures and debug (owner, 10-01: "Search almost feels like a less-standard feature, so maybe
@@ -165,7 +165,7 @@ for (const [id, , icon] of RAIL) {
   check(`∃ row '${id}' wears ${icon}, never puzzle-piece`,
     !!r && wears(r.innerHTML, icon) && !wears(r.innerHTML, PUZZLE), wears(r?.innerHTML ?? "", PUZZLE) ? "puzzle-piece" : r?.innerHTML.slice(0, 60));
 }
-toggleEMenu(false);
+toggleMainMenu(false);
 {
   const s = makeSection("💬 chat", null, { id: "sec-chat" });
   check("makeSection('💬 …') head wears the chat-circle fill glyph + the bare name",
@@ -262,7 +262,7 @@ check("...and through close", !getFrame("chat")!.visible && btn("chat")!.hidden 
 
 console.log("DOCK — the ∃ menu");
 check("closed at rest", menu().hidden === true && !document.body.classList.contains("arranging"));
-document.getElementById("hud")!.click();
+document.getElementById("menu-button")!.click();
 check("∃ click opens it — a dropdown now, NOT arranging (HUD layout mode is its own switch)", menu().hidden === false && !document.body.classList.contains("arranging"));
 top("panels")!.click();
 check("Panels ▸ opens its flyout", sub().hidden === false && top("panels")!.classList.contains("subopen"));
@@ -287,29 +287,29 @@ check("the wrench has a row while gated open", !!row("edit"));
 { // THE LANTERN'S RESTING LINE pins from here too (owner, 10-01: "add it as a pin feature for the reverse-E menu (might
   // need its own logo to differentiate), and have it obey the 'esc to hide' feature")
   const L = await import("../../client/lib/ui/command-bar.js");
-  const r = row("lantern"), p = pin("lantern");
+  const r = row("command-bar"), p = pin("command-bar");
   const rows = [...sub().querySelectorAll(".mrow[data-row]")].map((x) => (x as HTMLElement).dataset.row);
   // its own area (owner, 10-01: "It's not *quite* a conventional panel so it can't get docked"): a group of one, after
   // the voice group, separated from it and from the windows the way the voice group is
   check("the lantern has a row in a group of its own: a separator either side, after the voice rows",
     !!r && r.previousElementSibling?.className === "msep" && r.nextElementSibling?.className === "msep"
       && r.previousElementSibling?.previousElementSibling === row("glyph:xr"), rows.join());
-  check("…not under the rail's search entry any more", rows.indexOf("lantern") !== rows.indexOf("search") + 1, rows.join());
+  check("…not under the rail's search entry any more", rows.indexOf("command-bar") !== rows.indexOf("search") + 1, rows.join());
   check("…wearing its own glyph (a lantern, R 10-08), not the search glass", !!r && paths("lantern").length > 0 && wears(r.innerHTML, "lantern") && !wears(r.innerHTML, "magnifying-glass"));
-  check("…and named the lantern in the row and its tooltip, not the lighthouse", !!r && /\blantern\b/.test(r.textContent ?? "") && !/lighthouse/.test((r.textContent ?? "") + (r.title ?? "")), (r?.textContent ?? "") + " | " + r?.title);
+  check("…and named command bar in the row and its tooltip, not the lighthouse", !!r && /\bcommand bar\b/.test(r.textContent ?? "") && !/lighthouse/.test((r.textContent ?? "") + (r.title ?? "")), (r?.textContent ?? "") + " | " + r?.title);
   check("…pinned by default (the pill rests; nothing changes for anyone who leaves it)", !!p && p.classList.contains("on") && L.pillPinned());
   check("…its pin says unpinning keeps the chord", !!p && /Ctrl K|⌘K/.test(p.title) && /still open/.test(p.title), p?.title);
   p?.click();
-  check("clicking the pin unpins the resting line, remembered", !L.pillPinned() && !pin("lantern")!.classList.contains("on") && localStorage.getItem("ew-lantern-pinned") === "0",
-    `${L.pillPinned()} ${localStorage.getItem("ew-lantern-pinned")}`);
+  check("clicking the pin unpins the resting line, remembered", !L.pillPinned() && !pin("command-bar")!.classList.contains("on") && localStorage.getItem("ew-command-bar-pinned") === "0",
+    `${L.pillPinned()} ${localStorage.getItem("ew-command-bar-pinned")}`);
   check("…and the rail's search entry is untouched by it", btn("search")!.hidden === false);
-  pin("lantern")!.click();
-  check("clicking again pins it back", L.pillPinned() && pin("lantern")!.classList.contains("on"));
+  pin("command-bar")!.click();
+  check("clicking again pins it back", L.pillPinned() && pin("command-bar")!.classList.contains("on"));
   // every way in that also closes it is a TOGGLE to the lantern's blur (command-bar.js): a held click on one of these used to
   // close the lantern on blur and reopen it on release (measured in the browser, 10-01)
   check("the rail's search entry and the menu's lantern and search rows are lantern toggles",
-    ["search"].every((id) => btn(id)!.hasAttribute("data-lantern-toggle")) && row("lantern")!.hasAttribute("data-lantern-toggle") && row("search")!.hasAttribute("data-lantern-toggle"));
-  L.initLantern({});   // main.js boots it; nothing above needed it
+    ["search"].every((id) => btn(id)!.hasAttribute("data-command-bar-toggle")) && row("command-bar")!.hasAttribute("data-command-bar-toggle") && row("search")!.hasAttribute("data-command-bar-toggle"));
+  L.initCommandBar({});   // main.js boots it; nothing above needed it
   { // PINNING IS BOOKKEEPING (owner, 10-01: "wouldn't expect *pinning* a menu to close a menu that's open"): a pin
     // never takes focus, so an open lantern's line keeps it and stays open — a pin's mousedown used to blur the line
     const pins = [...sub().querySelectorAll(".mpin:not([disabled])")] as HTMLElement[];
@@ -317,9 +317,9 @@ check("the wrench has a row while gated open", !!row("edit"));
     check("no pin takes focus on mousedown (an open lantern keeps its line)", pins.length > 5 && kept.length === pins.length,
       `${kept.length}/${pins.length}: ${pins.filter((p) => !kept.includes(p)).map((p) => p.dataset.pin).join()}`);
   }
-  row("lantern")!.click();
-  check("the row itself opens the lantern (like a window row opens its window)", L.isLanternOpen());
-  L.closeLantern();
+  row("command-bar")!.click();
+  check("the row itself opens the lantern (like a window row opens its window)", L.isCommandBarOpen());
+  L.closeCommandBar();
   bus.emit("esc-quiet", "closed");
   check("Tab put the panels away (windows.js says so on the bus): the resting line goes with them", L.pillQuiet());
   bus.emit("esc-quiet", "restored");
@@ -328,7 +328,7 @@ check("the wrench has a row while gated open", !!row("edit"));
   // resting line away, and says so; the next Tab brings it back (Esc did, until R 10-15: Esc is full screen's way out)
   for (const id of ["chat", "world", "actions", "debug", "settings", "profile"]) getFrame(id)?.hide();
   const menuWas = !menu().hidden;
-  if (menuWas) toggleEMenu(false);
+  if (menuWas) toggleMainMenu(false);
   const key = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
   key();
   const hint = document.getElementById("hintbar")!;
@@ -339,7 +339,7 @@ check("the wrench has a row while gated open", !!row("edit"));
   if (menuWas) openPanels();
 }
 { // ...and a row while gated CLOSED too — dead, not absent (R: "It SHOULD be
-  // in the reverse-E menu regardless"). paintEMenu used to `continue` past a
+  // in the reverse-E menu regardless"). paintMainMenu used to `continue` past a
   // closed gate, so the only way to learn build mode existed was to already
   // have build rights.
   const was = editGate;
@@ -360,7 +360,7 @@ check("the wrench has a row while gated open", !!row("edit"));
   // open and the mode off, visible == pinned.
   const isPinned = () => { editGate = true; bus.emit("frames"); return btn("edit")!.hidden === false; };
   // Re-QUERY the pin button every time: emenuKey() omits a gated-closed action
-  // entry, so flipping editGate changes the key and paintEMenu rebuilds every
+  // entry, so flipping editGate changes the key and paintMainMenu rebuilds every
   // row (buildPanels) — a captured element goes stale across exactly the emits driven here.
   const pinNow = () => sub().querySelector(`.mpin[data-pin="edit"]`) as HTMLButtonElement | null;
 
@@ -422,10 +422,10 @@ check("the wrench has a row while gated open", !!row("edit"));
   // correctly"): the highlight follows at once, the menu stays open, and the choice is where the next boot reads it
   const { glyphPinned } = await import("../stubs/dock-stub.mjs");
   const L = await import("../../client/lib/ui/command-bar.js");
-  const stored = (id: string) => id === "lantern" ? L.pillPinned() && localStorage.getItem("ew-lantern-pinned") !== "0"
+  const stored = (id: string) => id === "command-bar" ? L.pillPinned() && localStorage.getItem("ew-command-bar-pinned") !== "0"
     : id.startsWith("glyph:") ? glyphPinned(id.slice(6)) : (savedPins() ?? []).includes(id);
   const ids = [...sub().querySelectorAll(".mpin[data-pin]:not([disabled])")].map((p) => (p as HTMLElement).dataset.pin!);
-  check("the sweep covers the voice glyphs, the lantern, every window and the wrench", ["glyph:mic", "glyph:ear", "lantern", "chat", "world", "search", "edit"].every((id) => ids.includes(id)), ids.join());
+  check("the sweep covers the voice glyphs, the command bar, every window and the wrench", ["glyph:mic", "glyph:ear", "command-bar", "chat", "world", "search", "edit"].every((id) => ids.includes(id)), ids.join());
   for (const id of ids) {
     const seen: string[] = [];
     const start = pin(id)!.classList.contains("on");
@@ -440,10 +440,10 @@ check("the wrench has a row while gated open", !!row("edit"));
   }
 }
 { // RESET LAYOUT puts the lantern's resting line back too (it moves in HUD layout mode, command-bar.js)
-  localStorage.setItem("ew-lantern-pos", JSON.stringify({ x: 0.2, b: 300 }));
+  localStorage.setItem("ew-command-bar-pos", JSON.stringify({ x: 0.2, b: 300 }));
   const reset = [...sub().querySelectorAll(".mrow")].find((r) => /reset layout/.test(r.textContent!)) as HTMLButtonElement;
   reset.click();
-  check("the menu's reset layout forgets the resting line's moved spot", localStorage.getItem("ew-lantern-pos") === null, String(localStorage.getItem("ew-lantern-pos")));
+  check("the menu's reset layout forgets the resting line's moved spot", localStorage.getItem("ew-command-bar-pos") === null, String(localStorage.getItem("ew-command-bar-pos")));
   for (const id of ["chat", "world", "actions", "debug"]) getFrame(id)!.hide();   // the reset reopened the default layout; the checks below start closed
   bus.emit("frames");
 }
@@ -479,7 +479,7 @@ check("...pin it back", btn("chat")!.hidden === false && savedPins().includes("c
 }
 
 console.log("DOCK — the waterfall: its top level (owner, 10-01)");
-{ toggleEMenu(false); toggleEMenu(true);
+{ toggleMainMenu(false); toggleMainMenu(true);
   const items = [...menu().children].map((c) => (c as HTMLElement).dataset.item ?? (c.className === "msep" ? "|" : "?")).join(" ");
   check("top level: Save world · Load world | Panels ▸ · Lite client | Unstuck · Respawn | Log in · Help · Keys · About ▸ (Settings and Profile stay on the rail)",
     items === "save load | panels lite | unstuck respawn | login help keys about", items);
@@ -496,7 +496,7 @@ console.log("DOCK — the waterfall: its top level (owner, 10-01)");
   top("load")!.click();
   check("…Load's press says it too", toasts().some((t) => /^Load world — not yet/.test(t)));
   // LOG IN: wired to what exists
-  check("no sign-in on this server: Log in is greyed with the reason", top("login")!.getAttribute("aria-disabled") === "true" && /door key/.test(top("login")!.title), top("login")!.title);
+  check("no sign-in on this server: Log in is greyed with the reason", top("login")!.getAttribute("aria-disabled") === "true" && /join token/.test(top("login")!.title), top("login")!.title);
   ui.setMenuSources({ loginUrl: () => "https://id.example/login" });
   check("a deployment with a login: Log in (with Discord) is live", top("login")!.getAttribute("aria-disabled") !== "true" && /Log in/.test(top("login")!.textContent!) && /Discord/.test(top("login")!.textContent!));
   const { CONFIG } = await import("../stubs/dock-stub.mjs");
@@ -507,11 +507,11 @@ console.log("DOCK — the waterfall: its top level (owner, 10-01)");
   top("help")!.click();
   check("Help opens the help sheet and the menu goes (it took you to another window)", document.getElementById("help")!.classList.contains("open") && menu().hidden);
   document.getElementById("help")!.classList.remove("open");
-  toggleEMenu(true); top("keys")!.click();
+  toggleMainMenu(true); top("keys")!.click();
   check("Keys opens the help sheet (at its key table) and the menu goes", document.getElementById("help")!.classList.contains("open") && menu().hidden);
   document.getElementById("help")!.classList.remove("open");
   // ABOUT: the build, from the page's /version answer (stubbed at the top)
-  toggleEMenu(true); top("about")!.click();
+  toggleMainMenu(true); top("about")!.click();
   await tick(); await tick(); await tick();
   check("About ▸ shows the build's version from /version", sub().hidden === false && /build abc1234/.test(sub().textContent!) && /code from/.test(sub().textContent!), sub().textContent!);
   const credits = sub().querySelector('a[href="/credits.html"]') as HTMLAnchorElement | null;
@@ -535,7 +535,7 @@ console.log("DOCK — the waterfall: what dismisses it, and what does not");
   check("…then the menu", menu().hidden === true);
   check("…and the open frames stay (the menu owned Esc)", getFrame("chat")!.visible);
   openPanels();
-  pd(document.getElementById("hud")!);
+  pd(document.getElementById("menu-button")!);
   check("a press on the ∃ itself does not dismiss it (the ∃'s click toggles)", !menu().hidden);
   pd(getFrame("chat")!.el);
   check("a press anywhere outside it dismisses it — a frame too (tap-outside; touch and VR have no hover)", menu().hidden && sub().hidden);
@@ -551,7 +551,7 @@ console.log("DOCK — the waterfall: what dismisses it, and what does not");
   pm(document.body); await wait(520);
   check("the mouse leaving it dismisses it (after a ~450 ms grace)", menu().hidden);
   openPanels(); pm(document.body); pd(document.body);       // the mouse wanders off (the grace starts), then a press outside closes it
-  toggleEMenu(true); await wait(520);                         // reopened inside the old grace
+  toggleMainMenu(true); await wait(520);                         // reopened inside the old grace
   check("a reopened menu is not closed by the last opening's mouse-away grace", !menu().hidden);
 }
 
@@ -565,26 +565,26 @@ console.log("DOCK — HUD layout mode: the old click-∃ arranging, a switch of 
   lay.click();
   check("its row turns arranging on, lights, and the menu stays", arranging() && lay.classList.contains("open") && lay.getAttribute("aria-checked") === "true" && !menu().hidden);
   check("…and the layout marker shows beside the ∃", bar().hidden === false && /HUD layout/.test(bar().textContent!));
-  toggleEMenu(false);
+  toggleMainMenu(false);
   check("closing the menu does not end the mode", arranging());
   pd(getFrame("chat")!.el);
   check("a press on a frame keeps it", arranging());
   pd(dock());
   check("a press on the rail keeps it", arranging());
-  pd(document.getElementById("lantern-pill") ?? dock());
+  pd(document.getElementById("command-bar-pill") ?? dock());
   check("a press on the resting line keeps it (it is draggable in this mode)", arranging());
   const { escapeIsClaimed } = await import("../../client/lib/ui/windows.js");
   check("Esc belongs to the mode (windows.js yields: escapeIsClaimed says 'layout')", escapeIsClaimed() === "layout", String(escapeIsClaimed()));
   getFrame("chat")!.show();
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   check("Esc ends it, and the panels stay", !arranging() && bar().hidden && getFrame("chat")!.visible);
-  openPanels(); (sub().querySelector(".mrow[data-layout]") as HTMLButtonElement).click(); toggleEMenu(false);
+  openPanels(); (sub().querySelector(".mrow[data-layout]") as HTMLButtonElement).click(); toggleMainMenu(false);
   pd(document.body, { clientX: 500, clientY: 500 });
   check("a press out in the world ends it", !arranging());
   openPanels(); (sub().querySelector(".mrow[data-layout]") as HTMLButtonElement).click();
   (sub().querySelector(".mrow[data-layout]") as HTMLButtonElement).click();
   check("its row turns it off again", !arranging() && !(sub().querySelector(".mrow[data-layout]") as HTMLElement).classList.contains("open"));
-  toggleEMenu(false);
+  toggleMainMenu(false);
   const A = await import("../../client/lib/ui/actions.js");
   A.run("menu:layout");
   check("the lantern can run it too (action menu:layout)", arranging());
@@ -721,7 +721,7 @@ console.log("DOCK — #481 Escape closers: closing one is never also a cancel");
   const gearPop = () => getFrame("chat")!.body.querySelector(".chat-gearpop") as HTMLElement;   // initChat filled the chat frame this suite already has
   const CLOSERS: [string, () => void, () => boolean][] = [
     ["an overlay (ui.js)", () => ui.openOverlay(document.getElementById("help")), () => document.getElementById("help")!.classList.contains("open")],
-    ["the ∃ menu (ui-menu.js)", () => toggleEMenu(true), () => !menu().hidden],
+    ["the ∃ menu (ui-menu.js)", () => toggleMainMenu(true), () => !menu().hidden],
     ["HUD layout mode (ui-menu.js)", () => A.run("menu:layout"), () => document.body.classList.contains("arranging")],
     ["a status chip's pop (statuschips.js)", () => statusChip({ id: "esc", label: "esc", open: true }), () => document.getElementById("stchip-esc")?.getAttribute("aria-expanded") === "true"],
     ["the chat gear pop (chat.js)", () => (getFrame("chat")!.body.querySelector(".chat-compose > .chat-gear") as HTMLButtonElement).click(), () => !gearPop().hidden],
@@ -749,9 +749,9 @@ console.log("DOCK — #481 Escape closers: closing one is never also a cancel");
 {
 bus.emit("your-rights");   // settle the session's dock.js instance on its current gate, so its own edge never writes the shared pins key below
 const saved = () => JSON.parse(localStorage.getItem("ew-dock-pins") ?? "null");
-const CHROME = `<button id="hud" class="emark">∃</button><div id="dock" class="panel"></div><div id="emenu" class="panel" hidden></div>
+const CHROME = `<button id="menu-button" class="emark">∃</button><div id="dock" class="panel"></div><div id="main-menu" class="panel" hidden></div>
   <div id="loading" class="panel"></div><div id="toasts"></div><div id="hintbar" class="panel"></div><div id="touch"></div>
-  <div id="door" class="scrim"><div class="sheet panel"></div></div><div id="help" class="scrim"><div class="sheet panel"></div></div>`;
+  <div id="join-screen" class="scrim"><div class="sheet panel"></div></div><div id="help" class="scrim"><div class="sheet panel"></div></div>`;
 
 // one "page load": a fresh dock.js instance (the query string makes Bun evaluate it again) over the same localStorage
 let boots = 0;
@@ -809,14 +809,14 @@ console.log("HUD POLISH — dock flush corner, dynamic lantern bindings, 3-state
     dk.style.top === "0px" && dk.style.left === "0px" && dk.dataset.corner === "1",
     `top=${dk.style.top} left=${dk.style.left} corner=${dk.dataset.corner}`);
 
-  localStorage.removeItem("ew-lantern-seen");
+  localStorage.removeItem("ew-command-bar-seen");
   const { BINDINGS } = await import("../../shared/input.js");
   const cb = await import(`../../client/lib/ui/command-bar.js?hud=${++boots}`);
   const origJump = [...BINDINGS.jump];
   try {
-    cb.initLantern({ submit: () => {}, settleMs: 25 });
-    const pill = document.getElementById("lantern-pill") as HTMLElement;
-    const lnMark = document.querySelector("#lantern .ln-mark") as HTMLElement;
+    cb.initCommandBar({ submit: () => {}, settleMs: 25 });
+    const pill = document.getElementById("command-bar-pill") as HTMLElement;
+    const lnMark = document.querySelector("#command-bar .ln-mark") as HTMLElement;
     check("lantern starts expanded with hinted B2 carriage lantern and dynamic WASD/Space/Ctrl K bindings",
       pill.dataset.state === "expanded"
         && /M102\.4,38\.4/.test(pill.innerHTML)
@@ -826,19 +826,19 @@ console.log("HUD POLISH — dock flush corner, dynamic lantern bindings, 3-state
       /M229\.66|magnifying|M224|circle/i.test(lnMark.innerHTML) && !/M102\.4,38\.4/.test(lnMark.innerHTML),
       lnMark.innerHTML.slice(0, 160));
     BINDINGS.jump = ["KeyJ"];
-    const dynamic = cb.lanternControls({ mac: false });
-    check("lanternControls() reads BINDINGS dynamically at render time (rebinding jump -> J updates immediately)",
+    const dynamic = cb.commandBarControls({ mac: false });
+    check("commandBarControls() reads BINDINGS dynamically at render time (rebinding jump -> J updates immediately)",
       dynamic.some((c: any) => c.label === "jump" && c.keys === "J"), JSON.stringify(dynamic));
     const { tryUntil } = await import("../gate/wait.ts");
     await tryUntil("lantern settles to glow", () => pill.dataset.state === "glow", { ms: 500, step: 10 });
     check("after settleMs unseen lantern shrinks to icon-only glowing state (data-state=glow, no .lp-text)",
       pill.dataset.state === "glow" && pill.classList.contains("glow") && !pill.querySelector(".lp-text"),
       `state=${pill.dataset.state} cls=${pill.className}`);
-    cb.openLantern();
-    check("first click / openLantern settles lantern permanently to neutral icon state (data-state=neutral)",
-      pill.dataset.state === "neutral" && !pill.classList.contains("glow") && !pill.classList.contains("fresh") && localStorage.getItem("ew-lantern-seen") === "1",
+    cb.openCommandBar();
+    check("first click / openCommandBar settles lantern permanently to neutral icon state (data-state=neutral)",
+      pill.dataset.state === "neutral" && !pill.classList.contains("glow") && !pill.classList.contains("fresh") && localStorage.getItem("ew-command-bar-seen") === "1",
       `state=${pill.dataset.state} cls=${pill.className}`);
-    cb.closeLantern();
+    cb.closeCommandBar();
   } finally {
     BINDINGS.jump = origJump;
   }

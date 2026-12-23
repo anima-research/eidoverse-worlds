@@ -45,7 +45,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
+import { createTestWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
@@ -88,7 +88,7 @@ function checkJoin(label: string, r: { got: any[]; sentAt: number; snapAt: numbe
 const WORLD = `clock-${Math.random().toString(36).slice(2, 8)}`;
 const worldsDir = mkdtempSync(join(tmpdir(), "ew-serverclock-"));
 const optDir = mkdtempSync(join(tmpdir(), "ew-serverclock-opt-"));
-foundWorlds(worldsDir, [WORLD, `${WORLD}-b`]);   // a join never founds a world
+createTestWorlds(worldsDir, [WORLD, `${WORLD}-b`]);   // a join never founds a world
 const srv = await startServer(
   { ...process.env, WORLDS_DIR: worldsDir, ...scratchState(optDir), JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1" },
   worldsDir, { from: 20000, port: process.env.PORT ? Number(process.env.PORT) : undefined, probe: "/", ms: 15_000 },

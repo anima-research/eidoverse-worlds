@@ -3,7 +3,7 @@
 # and deploy-vps.sh keeps the box's copy equal to it (docs/operator/RUNNING-A-SERVER.md, "The units").
 
 [Unit]
-Description=eidoverse agent door (MCPL over WebSocket)
+Description=eidoverse MCPL server (MCPL over WebSocket)
 After=network-online.target eidoverse.service
 Wants=network-online.target
 

@@ -18,7 +18,7 @@ import { mock } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { RTCPeerConnection as WeriftPC, MediaStreamTrack as WeriftTrack, RTCRtpCodecParameters } from "werift";
 import { installSfuTransportGuard } from "../../server/sfu-guard.ts";
-import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
+import { createTestWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { removeScratch } from "../gate/suites.ts";
 import { suite } from "../gate/suite.ts";
 import { tryUntil } from "../gate/wait.ts";
@@ -32,7 +32,7 @@ const WORLD = `vswap-${Math.random().toString(36).slice(2, 8)}`;
 const runDir = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "ew-vswap-"));
 const worldsDir = join(runDir, "worlds");
 const optDir = join(runDir, "opt");
-foundWorlds(worldsDir, [WORLD], "owner", optDir);
+createTestWorlds(worldsDir, [WORLD], "owner", optDir);
 
 const srv = await startServer(
   {

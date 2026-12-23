@@ -15,7 +15,7 @@ export function handleOf(id, ids) {
  * @param {{id: string, label?: unknown}[]} things every thing here
  * @returns {{id: string, by: "id" | "label" | "prefix"} | {ambiguous: {id: string, label?: string}[], by: "label" | "prefix"} | {none: true}}
  */
-export function resolveThing(raw, things) {
+export function resolveEntity(raw, things) {
   const q = String(raw ?? "").trim(); if (!q) return { none: true };
   const list = [...things];
   const exact = list.find((t) => t.id === q); if (exact) return { id: exact.id, by: "id" };
