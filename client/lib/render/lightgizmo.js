@@ -14,7 +14,7 @@ export function lightLines({ kind = 'point', angle = Math.PI / 6, range = 0 } = 
   if (reach) return kind === 'directional' || !(range > 0) ? [] : kind === 'spot' ? cone(angle, range, 4) : [...ring(48, (t) => [Math.cos(t) * range, Math.sin(t) * range, 0]), ...ring(48, (t) => [Math.cos(t) * range, 0, Math.sin(t) * range]), ...ring(48, (t) => [0, Math.cos(t) * range, Math.sin(t) * range])];
   return kind === 'spot' ? cone(angle, CONE, 8) : kind === 'directional' ? arrow() : spikes();
 }
-const FLAGS = { perfscopeIgnore: true, noCamCollide: true, noWet: true, noCloudShadow: true, isGizmo: true, isHelper: true, noMaterialOverride: true };
+const FLAGS = { perfscopeIgnore: true, noCamCollide: true, noWet: true, noCloudShadow: true, isGizmo: true, noMaterialOverride: true };
 const lineMat = (color, opacity) => new THREE.LineBasicNodeMaterial({ color: new THREE.Color(color), toneMapped: false, fog: false, transparent: opacity < 1, opacity });
 /** Give gizmo `m` the shape of light `L`, and its reach while `selected`. Built again only when the shape is another. */
 export function shapeLightGizmo(m, L, selected = false) {

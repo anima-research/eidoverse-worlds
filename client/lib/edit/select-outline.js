@@ -4,7 +4,6 @@
 // Only what you can see counts: where the world is in front of a selected thing, that pixel is not part of it. Two selected
 // things keep a line each, the nearer one's drawn over the other. A see-through texture (text, a leaf card) counts as its whole card.
 import { THREE, renderer, scene, camera } from '../core.js';
-import { markHelper } from '../render/layers.js';
 import { renderAside, setBeforeWorld } from '../render/render.js';
 import { Fn, If, Discard, float, vec2, vec4, uniform, texture, positionGeometry, positionView, screenUV, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar } from 'three/tsl';
 
@@ -43,7 +42,7 @@ function build() {
   quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
   quad.frustumCulled = false; quad.raycast = () => {};
   quad.renderOrder = 98;   // before the name labels (99): copying the depth ends the GPU pass, and on WebGPU a pass that ends inside a label's occlusion query loses the whole frame
-  Object.assign(quad.userData, { perfscopeIgnore: true, skyExempt: true }); markHelper(quad);
+  Object.assign(quad.userData, { perfscopeIgnore: true, skyExempt: true });
 }
 
 /** Just before the world is drawn: the selected meshes, from the same camera, at the picture's size. */

@@ -1,7 +1,6 @@
 import * as OP from '../../../shared/requests.js';
 import { sendOps } from './writes.js';
 import { THREE, camera } from '../core.js';
-import { markHelper } from '../render/layers.js';
 import { bus } from '../base.js';
 import { modelName } from '../assets.js';
 import { entities, metaOf, bags, bagOf, parentIdOf, childrenOf, findPart, objectNameOf } from '../world.js';
@@ -36,7 +35,7 @@ function makeSeatGizmo() {
   nose.rotation.x = Math.PI / 2;
   g.add(seat, nose);
   g.traverse((o) => { o.raycast = () => {}; o.renderOrder = 9; o.userData.noCamCollide = true; });
-  return markHelper(g);
+  return g;
 }
 
 /** Rebuild all markers from the fold. Parented to the host's ROOT in model frame: the anchor's rest spot, which

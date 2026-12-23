@@ -5,7 +5,6 @@ import { THREE, scene, camera, canvas } from '../core.js';
 import { bus, CONFIG, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
-import { markHelper } from '../render/layers.js';
 import { discardObject, discardNow } from '../render/discard.js';
 import { entities, metaOf, bagOf, onEditHold, objectOfId, objectNameOf } from '../world.js';
 import { clickPick } from '../../../shared/protocol/objects.js';
@@ -199,7 +198,7 @@ setBuildingProbe(() => mode === 'edit', () => mode !== null);
 const outlines = new Map();
 function outlineFor(id) {
   let h = outlines.get(id);
-  if (!h) { h = markHelper(new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8)); h.material.transparent = true; h.userData.noCamCollide = true; h.visible = false; scene.add(h); outlines.set(id, h); }
+  if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = true; h.visible = false; scene.add(h); outlines.set(id, h); }
   return h;
 }
 let outlineTurn = 0;
@@ -442,7 +441,7 @@ export async function holdGhost(lib, label) {
       obj = makeLightGizmo(0xffd9a0);
       obj.traverse((o) => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.7; } });
     } else if (lib === '@empty') {
-      obj = markHelper(new THREE.AxesHelper(0.5));
+      obj = new THREE.AxesHelper(0.5);
     } else if (meshOf(lib)) {
       obj = meshGhost(meshOf(lib), MESH_DEFAULT[meshOf(lib)] ?? [1, 1, 1]);
     } else if (pictureOf(lib)) {

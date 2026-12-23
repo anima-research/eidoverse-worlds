@@ -1,5 +1,4 @@
 import { THREE, scene } from '../core.js';
-import { markHelper } from '../render/layers.js';
 import { bus } from '../base.js';
 import { registerXRPanel, xrPanelOpen } from '../xr/xrpanels.js';
 import { gpuLine, shadowPassLine, setGpuTimer, gpuTimerOn, gpuTimerState, measureShadowPass } from './gputime.js';
@@ -41,7 +40,7 @@ const lineMat = (color) => {
   }
   return lineMats.get(color);
 };
-const onTop = (o) => { o.renderOrder = 999; o.frustumCulled = false; return markHelper(o); };
+const onTop = (o) => { o.renderOrder = 999; o.frustumCulled = false; return o; };
 
 let collGroup = null, ragGroup = null;
 const collViews = new Map();
