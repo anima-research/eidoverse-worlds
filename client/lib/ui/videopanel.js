@@ -20,7 +20,7 @@ const capFirst = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 const CARDS = [
   ['Display', ['tier', 'render.backend', 'render.scale', 'quality.fullDetail', 'view.brightness', 'render.msaa', 'render.screenSpaceAA', 'render.debanding']],
   ['Shadows', ['shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.lampCount', 'shadows.sunDistance', 'shadows.groundCue']],
-  ['Effects', ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'gi.enabled', 'render.mirrors']],
+  ['Effects', ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.ssr', 'post.autoExposure', 'gi.enabled', 'render.mirrors']],
   ['Quality', ['textures.anisotropy', 'particles.density', 'foliage.blend', 'avatars.updateRate', 'models.detail', 'grass.density', 'sky.detail', 'sky.clouds']],
 ];
 const SHADOW_LABELS = { 1024: 'Low (1024)', 2048: 'Medium (2048)', 4096: 'High (4096)' };
@@ -34,6 +34,7 @@ const SHOW = {
   'post.ao': (v) => `${v}%`,
   'post.ssil': (v) => `${v}%`,
   'view.brightness': (v) => { const a = Math.abs(v), w = Math.trunc(a); return v === 0 ? 'Normal' : `${v > 0 ? '+' : '−'}${w || ''}${a % 1 ? '½' : ''} stop${a > 1 ? 's' : ''}`; },
+  'post.ssr': (v) => ({ off: 'Off', half: 'Half sharpness', full: 'Full' })[v],
   'render.mirrors': (v) => ({ off: 'Off (polished metal)', people: 'Only people', half: 'Half sharpness', full: 'Full' })[v],
   'shadows.sunResolution': (v) => SHADOW_LABELS[v] ?? String(v),
   'shadows.casters': (v) => `${v} nearest`,

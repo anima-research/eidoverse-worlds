@@ -65,9 +65,9 @@ const MATERIAL_SAMPLERS = 6;
 const _csmParam = CONFIG.params.get('csm');
 export const SUN_CASCADES = _csmParam == null || _csmParam === '' ? 4 : [1, 2, 4].includes(Math.round(+_csmParam)) ? Math.round(+_csmParam) : 4;
 // the sun's atlas, the sky's reflection, three's reflectance table and the clouds' shadow noise (materials.js); then one each for
-// the cluster grid, the world's ambient occlusion where this viewer lets it draw (ao.js) and bounce light where they have it on (gi.js)
+// the cluster grid, the world's ambient occlusion where this viewer lets it draw (ao.js), its screen-space reflections (ssr.js) and bounce light where they have it on (gi.js)
 const GI_AT_BOOT = settings.effective('gi.enabled');
-const FIXED_SAMPLERS = 4 + (clusters ? 1 : 0) + (settings.effective('post.enabled') && settings.effective('post.ao') > 0 ? 1 : 0) + (GI_AT_BOOT ? 1 : 0);
+const FIXED_SAMPLERS = 4 + (clusters ? 1 : 0) + (settings.effective('post.enabled') && settings.effective('post.ao') > 0 ? 1 : 0) + (settings.effective('post.enabled') && settings.effective('post.ssr') !== 'off' ? 1 : 0) + (GI_AT_BOOT ? 1 : 0);
 // Godot's soft shadow filter at its default quality, Soft Low (rendering/lights_and_shadows/{directional,positional}_shadow/
 // soft_shadow_filter_quality = 2): a disk of radius quality_radius 2.0 × Light3D.shadow_blur 1.0 texels of the light's own
 // map, for every light type alike (renderer_scene_render_rd.cpp:1194-1197, :1241-1244; scene_forward_lights_inc.glsl:312-408).

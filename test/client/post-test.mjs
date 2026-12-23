@@ -369,6 +369,17 @@ console.log('INDIRECT LIGHT — Godot\'s ssil_*: the same pre-pass, the bounce a
   ssao(null); ssil(null); viewer('post.ssil', null); frame();
 }
 
+console.log('REFLECTIONS — Godot\'s ssr_enabled: marched after the pre-pass, before the scene pass');
+{
+  const ssr = (e) => post.setSsr(e), row = (await import(lib('settings.js'))).SETTINGS['post.ssr'];
+  viewer('post.ssr', 'full'); ssr({}); let d = frame(); const none = plain(d);
+  ssr({ ssrEnabled: true }); d = frame(); const p = live(), iS = d.findIndex((x) => x.target === p?.ssr?.rt), iScene = d.findIndex((x) => x.target === p?.scenePass?.renderTarget);
+  check('SR1 ssrEnabled draws "ssr" between the pre-pass and the scene pass, whose last frame it reads; a world that does not ask draws plain', none && dbg().passes === 'ssr' && !!p?.pre && !p?.ao && iS >= 0 && iScene > iS, { none, passes: dbg().passes, iS, iScene, d: show(d) });
+  viewer('post.ssr', 'off'); d = frame(); const off = plain(d) && !live(); viewer('post.ssr', 'full'); renderer.xr.isPresenting = true; d = frame(); renderer.xr.isPresenting = false;
+  check('SR2 the viewer\'s off, and a headset, draw plain; off on low and medium by itself', off && plain(d) && row.tiers.low === 'off' && row.tiers.medium === 'off' && row.tiers.high === 'half' && row.tiers.ultra === 'full', { off, row: row.tiers });
+  ssr(null); viewer('post.ssr', null); frame();
+}
+
 console.log('SCREEN-SPACE AA — Godot\'s screen_space_aa beside MSAA: SMAA after the tone curve, before the sRGB encode');
 {
   glow({ glowEnabled: false }); let d = frame();

@@ -1936,7 +1936,8 @@
    "ssilEnabled": "bool",
    "ssilRadius": "number",
    "ssilIntensity": "number",
-   "ssilNormalRejection": "number"
+   "ssilNormalRejection": "number",
+   "ssrEnabled": "bool"
   },
   "enums": {
    "tonemapMode": [
@@ -2079,7 +2080,8 @@
    "ssilEnabled": "false: no screen-space bounce light, the look every world had (Godot's default)",
    "ssilRadius": "5 m (Godot's default)",
    "ssilIntensity": "1 (Godot's default)",
-   "ssilNormalRejection": "1 (Godot's default)"
+   "ssilNormalRejection": "1 (Godot's default)",
+   "ssrEnabled": "false: no screen-space reflections, the look every world had (Godot's default)"
   },
   "docs": {
    "tonemapMode": "the tone curve, how the lit picture is brought into what a screen shows (Godot tonemap_mode, three's renderer.toneMapping): linear (exposure, then a clamp: bright colours clip) | reinhard (three's, color / (1 + color): Godot's Reinhard with an infinite white) | aces (three's ACES Filmic fit; Godot's ACES scales its input by 1.8 and divides by the curve at white, three's by 1 / 0.6, so the same scene is darker here) | agx (three's AgX, which keeps hue as colours brighten) | neutral (Khronos PBR Neutral: authored colours kept until highlights; not one of Godot's, Filament's PBRNeutral). Each is three's curve, not Godot's number for number. Godot's filmic (Hable) is not offered: three has none",
@@ -2111,6 +2113,7 @@
    "ssilRadius": "how far light bounces, in metres, 0.01..16 (Godot ssil_radius): further reaches more and costs no more here, but grows noisier",
    "ssilIntensity": "how bright the bounce is, 0..16 (Godot ssil_intensity): 1 is a white surface's one bounce, physically; more is a stylised boost. 0 draws none",
    "ssilNormalRejection": "how much a surface facing away from a point lights it, 0..1 (Godot ssil_normal_rejection): 1 none (no light leaking from a lit face's back), 0 as much as a facing one (an emissive panel turned away still lights the room)",
+   "ssrEnabled": "screen-space reflections (Godot ssr_enabled): polished surfaces (roughness under about 0.5, the smoother the sharper) reflect the people and things on screen, in place of what a reflection-probe or the sky shows there; where the screen has no answer (off its edges, behind something, the underside of a thing) theirs stays. How strongly is the surface's own: a waxed floor a little, more at a slant, chrome fully. A moving thing's reflection is one frame late. A viewer may turn it off and a client may skip it (a headset and the lower quality tiers do), so a world must look right without it: give a room its reflection-probe too",
    "autoExposureMaxLuma": "the brightest average the exposure adapts to, 0..16 (Godot 3 auto_exposure_max_luma): a view brighter than this is not darkened further, so the most it is darkened is autoExposureScale / this. A pixel brighter than this counts as this in the average. If it is below autoExposureMinLuma the two are taken in order"
   },
   "units": {
@@ -2136,6 +2139,10 @@
    "ssaoAoChannelAffect",
    "ssilSharpness",
    "fogMode",
+   "ssrMaxSteps",
+   "ssrFadeIn",
+   "ssrFadeOut",
+   "ssrDepthTolerance",
    "adjustmentBrightness",
    "adjustmentContrast",
    "adjustmentSaturation"

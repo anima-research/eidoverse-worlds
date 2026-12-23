@@ -63,6 +63,9 @@ export const SETTINGS = {
   // and a denoise, on top of the pre-pass AO also draws (render/ssil.js)
   'post.ssil': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 0, high: 100, ultra: 100 }, label: 'Bounce light', showIf: 'post.enabled',
     hint: 'How strongly you see the light a world bounces from what is on screen onto what is near it (a sunlit floor tinting a wall). A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. The most costly screen effect. A world that asks for none looks the same at every setting.' },
+  // screen-space reflections: a ray a pixel on polished surfaces, and the pre-pass AO also draws. half: marched at half resolution
+  'post.ssr': { type: 'enum', values: ['off', 'half', 'full'], tiers: { low: 'off', medium: 'off', high: 'half', ultra: 'full' }, label: 'Screen reflections', showIf: 'post.enabled',
+    hint: 'In worlds that ask for it, polished floors and metal reflect the people and things you can see on screen. half and full set how sharply. off keeps the reflections every world has, of the sky and the room, and costs nothing. Not drawn in a headset. A world that does not ask looks the same at every setting.' },
   // the baked light of a world's gi-volume (render/gi.js). Not a post effect: a grid is a light. Off on every tier until
   // drawing it has been measured on real devices, headsets among them (cold read of 11-27)
   'gi.enabled': { type: 'bool', default: false, label: 'Global illumination',
