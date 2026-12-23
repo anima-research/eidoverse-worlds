@@ -171,7 +171,8 @@ class Session {
   private heldActivity: string[] = [];
 
   readonly home: string;
-  private readonly recordStart: boolean;
+  /** The world this agent was in before it was sent home without asking, until it has been told (takeMovedNotice). */
+  private movedFrom: string | null;
   private readonly initialWait: WaitSpec | null;
   private readonly recheckAuth: (targetWorld?: string | null) => { ok: true; auth: Auth } | { ok: false; why: string };
   private readonly dialWorld: string | null;
@@ -180,14 +181,14 @@ class Session {
     private ws: WebSocket,
     private agentToken = "",
     home?: string,
-    recordStart = true,
+    movedFrom: string | null = null,
     initialWait: WaitSpec | null = null,
     recheckAuth?: (targetWorld?: string | null) => { ok: true; auth: Auth } | { ok: false; why: string },
     initialDeparted: string | null = null,
     dialWorld: string | null = null,
   ) {
     this.home = home ?? auth.world ?? "commons";
-    this.recordStart = recordStart;
+    this.movedFrom = movedFrom;
     this.initialWait = initialWait;
     this.recheckAuth = recheckAuth ?? (() => ({ ok: true, auth: this.auth }));
     this.dialWorld = dialWorld;
@@ -563,6 +564,7 @@ class Session {
     old.close();
     this.agent = next;
     this.channelId = `world:${w}`;
+    this.movedFrom = null;
     this.caughtUpTo = null;
     this.heldActivity.length = 0;
     this.channelOpen = true;
@@ -578,7 +580,7 @@ class Session {
     this.auth = { ...chkConn.auth, world: w };
     this.epoch++;
     this.foundedHere = founding;
-    this.onWorldAttached({ register: false, announceArrival: false, runCatchup: !wasAttached, record: true });
+    this.onWorldAttached({ register: false, announceArrival: false, runCatchup: !wasAttached });
     if (this.mcplClient && wasAttached) try {
       this.conn.sendNotification(method.CHANNELS_CHANGED, { removed: [leaving] });
     } catch { }
@@ -806,7 +808,7 @@ class Session {
     this.close();
   }
 
-  private onWorldAttached(opts: { register: boolean; announceArrival: boolean; runCatchup: boolean; record: boolean }) {
+  private onWorldAttached(opts: { register: boolean; announceArrival: boolean; runCatchup: boolean }) {
     if (this.conn.isClosed) return;
     const attachedAgent = this.agent;
     this.attached = true;
@@ -816,7 +818,8 @@ class Session {
     this.waitRedial.reset();
     refusedBy.delete(this.refusalKey());
     if (sessions.get(this.auth.id) === this) {
-      if (opts.record) rememberWorld(this.auth.id, attachedAgent.world, this.home);
+      // not remembered until it has been told, so a reconnect before then asks the old world again
+      if (this.movedFrom === null) rememberWorld(this.auth.id, attachedAgent.world, this.home);
       else clearDeparted(this.auth.id);
     }
     const mediaPort = Number(process.env.EIDO_MEDIA_PORT ?? 0);
@@ -845,7 +848,9 @@ class Session {
       // NOT awaited: a host that drops unknown requests would deadlock the session here; any response resolves through
       // pending-request routing while the loop pumps. Only to MCPL clients (granted()).
       if (opts.register && this.granted(CAP.channelsRegister)) this.registerChannels();
-      if (opts.announceArrival && this.channelOpen) {
+      if (this.movedFrom !== null && this.channelOpen) {
+        this.deliver(`* you can't be in "${this.movedFrom}" now, so you are in "${attachedAgent.world}"`, { id: "world", name: attachedAgent.world }, { tags: eventTags("arrive") });
+      } else if (opts.announceArrival && this.channelOpen) {
         this.deliver(`* ${attachedAgent.world} is open — you have arrived`, { id: "world", name: attachedAgent.world }, { tags: eventTags("arrive") });
       }
 
@@ -962,6 +967,7 @@ class Session {
       this.scheduleWaitRetry();
       return;
     }
+    if (a.you !== "enter" && this.dialWorld === null && wname !== this.home) { this.goHome(); return; }
     if (a.exists && a.you !== "enter") {
       console.log(`[${ts()}] [audit] ${this.auth.id}: "${wname}" opened without enter access (${a.you}) — ending held session`);
       try { this.ws.close(4010, "no access"); } catch { }
@@ -994,7 +1000,7 @@ class Session {
       this.agent.close();
       this.agent = next;
       console.log(`[${ts()}] [mcpl:${this.auth.id}] "${wname}" opened — attached held session`);
-      this.onWorldAttached({ register: true, announceArrival: true, runCatchup: true, record: this.recordStart });
+      this.onWorldAttached({ register: true, announceArrival: true, runCatchup: true });
     } catch (e: any) {
       next.onFatalClose = null;
       next.close();
@@ -1010,6 +1016,31 @@ class Session {
       this.waitReason = e?.refusal ?? (e as Error)?.message ?? `"${wname}" is not open yet`;
       this.scheduleWaitRetry();
     }
+  }
+
+  /** The world a held session was waiting for is gone or closed to it: wait for home instead. */
+  private goHome() {
+    const old = this.agent;
+    console.log(`[${ts()}] [mcpl] ${this.auth.id}: held for "${old.world}", which is gone or closed to it — going home to "${this.home}"`);
+    this.movedFrom = old.world;
+    this.agent = this.createAgent(this.home);
+    if (old.earmuffsRadius != null) this.agent.setEarmuffs(old.earmuffsRadius);
+    this.agent.close();   // a held session's agent only names the world; tryAttachWaiting makes the one that joins
+    this.channelId = `world:${this.home}`;
+    this.auth = { ...this.auth, world: this.home };
+    this.waitReason = null;
+    this.waitRedial.reset();
+    this.scheduleWaitRetry();
+  }
+
+  /** Answers the first thing an agent tries to say or do after being sent home, so words meant for the old room are
+   *  never said in the new one. Once told, it is home. */
+  private takeMovedNotice(): string | null {
+    if (this.movedFrom === null) return null;
+    const from = this.movedFrom;
+    this.movedFrom = null;
+    rememberWorld(this.auth.id, this.agent.world, this.home);
+    return `Not sent, and nothing was done: you can't be in "${from}" now, so you are in "${this.agent.world}". If you want to do this here, do it again.`;
   }
 
   private departedNotice(): string {
@@ -1067,9 +1098,9 @@ class Session {
           return;
         }
         this.auth = { ...chkConn.auth, world: this.agent.world };
-        this.onWorldAttached({ register: true, announceArrival: false, runCatchup: true, record: this.recordStart });
+        this.onWorldAttached({ register: true, announceArrival: false, runCatchup: true });
       } catch (e: any) {
-        const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home);
+        const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home || this.dialWorld === null);
         if (!canHold) { rememberRefusal(this.auth.id, this.refusalKey(), e); throw e; }
         this.beginWaiting(e?.refusal ?? (e as Error)?.message ?? `"${this.agent.world}" is not open yet`);
       }
@@ -1095,9 +1126,9 @@ class Session {
                 break;
               }
               const toolName = String(params.name);
-              if (!this.attached && toolName !== "travel" && toolName !== "worlds" && toolName !== "leave" && toolName !== "look") {
-                this.conn.sendResponse(req.id, { isError: true, content: [{ type: "text", text: this.waitingMessage() }] });
-                break;
+              if (!["travel", "worlds", "leave", "look"].includes(toolName)) {
+                const stopped = this.attached ? this.takeMovedNotice() : `Not sent, and nothing was done: ${this.waitingMessage()}`;
+                if (stopped) { this.conn.sendResponse(req.id, { isError: true, content: [{ type: "text", text: stopped }] }); break; }
               }
               const meta = params._meta && typeof params._meta === "object" ? params._meta as Record<string, unknown> : null;
               const toolCallId = toolName === "say" && typeof meta?.["mcpl/toolCallId"] === "string" ? String(meta["mcpl/toolCallId"]) : null;
@@ -1138,7 +1169,7 @@ class Session {
                 this.conn.sendError(req.id, -32003, "your host hasn't granted this door channels.publish, so nothing was posted, and posting again won't change that; if you need it, ask whoever runs your host");
                 break;
               }
-              if (!this.attached) { this.conn.sendError(req.id, -32024, this.waitingMessage()); break; }
+              if (!this.attached) { this.conn.sendError(req.id, -32024, `Not sent: ${this.waitingMessage()}`); break; }
               const pub = this.handlePublish(params as unknown as ChannelsPublishParams);
               if (pub.error) { this.conn.sendError(req.id, -32023, pub.error); break; }
               this.conn.sendResponse(req.id, pub);
@@ -1283,7 +1314,7 @@ class Session {
   }
 
   private onToolInputChunk(params: unknown): void {
-    if (this.conn.isClosed || !this.attached) return;
+    if (this.conn.isClosed || !this.attached || this.movedFrom !== null) return;
     if (!this.toolsAllowed() || !this.capAllowed(CAP.toolInputStreaming)) return;
     this.stream.toolChunk(params as Record<string, unknown>, this.agent, () => this.typing.stop());
   }
@@ -1303,6 +1334,8 @@ class Session {
       .filter((b): b is { type: "text"; text: string } => b.type === "text")
       .map((b) => b.text).join("\n").trim();
     if (!text) return { delivered: false };
+    const moved = this.takeMovedNotice();
+    if (moved) return { delivered: false, error: moved };
     this.agent.say(cutSpeech(text));
     return { delivered: true };
   }
@@ -1609,7 +1642,7 @@ wss.on("connection", (ws, req) => {
     console.log(`[${ts()}] [mcpl] ${auth.id}: not resuming in "${memo.world}" — ${why}; starting at home "${mintedWorld}"`);
   }
   const renewHint = token?.startsWith("aid1.") ? undefined : "This token was issued by this door's operator: ask them to restore or replace it";
-  let recordStart = true;
+  let movedFrom: string | null = null;
   {
     void (async () => {
       if (stayDeparted) {
@@ -1635,8 +1668,13 @@ wss.on("connection", (ws, req) => {
           auth = { ...auth!, world: resume };
           admit(); return;
         }
-        if (!r) recordStart = false;
-        console.log(`[${ts()}] [mcpl] ${auth!.id}: last world "${resume}" ${!r ? "could not be checked (memory kept)" : !r.exists ? "is no longer accessible" : "isn't open to it now"} — starting at home "${mintedWorld}"`);
+        if (!r || isUpgradingState(r)) {
+          // no answer is not a no: wait for the world it was in, as for home (#591)
+          auth = { ...auth!, world: resume };
+          admit({ why: r ? r.why ?? `"${resume}" is being upgraded and isn't open yet` : "world server not reachable yet" }); return;
+        }
+        movedFrom = resume;
+        console.log(`[${ts()}] [mcpl] ${auth!.id}: last world "${resume}" ${!r.exists ? "is no longer accessible" : "isn't open to it now"} — starting at home "${mintedWorld}"`);
       }
       const wname = auth!.world ?? "commons";
       const a = await accessProbe(wname, token ?? "");
@@ -1735,7 +1773,7 @@ wss.on("connection", (ws, req) => {
     };
     const prev = sessions.get(auth!.id);
     if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close({ hostLost: true }); }
-    const session = new Session(auth!, ws, token ?? "", mintedWorld, recordStart, initialWait, recheckAuth, initialDeparted, dialWorld);
+    const session = new Session(auth!, ws, token ?? "", mintedWorld, movedFrom, initialWait, recheckAuth, initialDeparted, dialWorld);
     wire.rememberAuthor(auth!);
     sessions.set(auth!.id, session);
     startSession(session, ws, auth!);
