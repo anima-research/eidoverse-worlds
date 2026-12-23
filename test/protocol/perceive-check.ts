@@ -540,13 +540,16 @@ if (runs("WB18")) {
   const box = { shape: "box", size: [1, 1, 1] };
   const batch = await ann.req("batch", { requests: [
     { verb: "create", args: { id: "$tbl", components: { transform: tf([7.31, 0, -4.19]), mesh: box, collider: { shape: "box" }, label: "Cedar Table", description: "Hand-carved table", lock: true, openable: { open: false }, reactions: { open: { kind: "toggle" }, secret_knock: { kind: "toggle", hint: false } } } } },
+    { verb: "create", args: { id: "$crate", components: { transform: tf([5.0, 0, -4.0]), model: "props/wooden_crate.glb", label: "Mysterious Box" } } },
+    { verb: "create", args: { id: "$root", components: { transform: tf([6.0, 0, -4.0]), "object-root": {}, label: "Ornate Container" } } },
+    { verb: "create", args: { id: "$part", part: true, components: { transform: tf([0, 0, 0]), model: "props/carved_chest.glb", parent: { to: "$root" } } } },
     { verb: "create", args: { id: "$cup", components: { transform: tf([0.42, 0.85, -0.17]), mesh: box, parent: { to: "$tbl" }, label: "Blue Mug", description: "Warm tea" } } },
     { verb: "create", args: { id: "$sock", components: { transform: tf([0, 0.4, 0]), parent: { to: "$tbl" }, socket: { name: "bench" }, station: { action: "sit" } } } },
     { verb: "create", args: { id: "$hid", components: { transform: tf([3.14, 0, 2.71]), mesh: box, collider: { enabled: false }, hidden: true, label: "Hidden Gem" } } },
     { verb: "create", args: { id: "$prx", components: { transform: tf([-5.55, 0, 6.66]), mesh: box, hidden: true, label: "Secret Wall" } } },
     { verb: "create", args: { id: "$off", components: { transform: tf([9.99, 0, 1.11]), mesh: box, disabled: true, label: "Off Lamp" } } },
   ] });
-  const tbl = batch.ids?.$tbl, cup = batch.ids?.$cup, hid = batch.ids?.$hid, prx = batch.ids?.$prx, off = batch.ids?.$off;
+  const tbl = batch.ids?.$tbl, crate = batch.ids?.$crate, root = batch.ids?.$root, cup = batch.ids?.$cup, hid = batch.ids?.$hid, prx = batch.ids?.$prx, off = batch.ids?.$off;
   // Basic reader's `look` replies (consumed by the read-only Hierarchy/Inspector) + truncated total check
   const fullLook = await vic.req("look", { limit: 500 });
   const truncLook = await vic.req("look", { limit: 1 });
@@ -555,11 +558,16 @@ if (runs("WB18")) {
   const bytes = JSON.stringify(fullLook);
   const allBasicSee = fullLook.ok && (fullLook.things ?? []).length > 0 && (fullLook.things ?? []).every((t) => t.level === "see");
   const ownerEdit = ownerLook.ok && (ownerLook.things ?? []).some((t) => t.id === tbl && t.level === "edit");
-  const noHiddenListed = ![hid, prx, off, "Hidden Gem", "Secret Wall", "Off Lamp", "secret_knock"].some((s) => bytes.includes(s));
+  const noHiddenListed = ![hid, prx, off, "Hidden Gem", "Secret Wall", "Off Lamp", "secret_knock", "wooden crate", "carved chest"].some((s) => bytes.includes(s));
   const totalExcludesHidden = truncLook.ok && truncLook.truncated === true && truncLook.total === visIds.size
     && (ownerLook.things?.length ?? 0) >= visIds.size + 3;
   const hasVisible = visIds.has(tbl) && visIds.has(cup)
-    && (fullLook.things ?? []).some((t) => t.id === tbl && t.name === "Cedar Table" && t.description === "Hand-carved table" && t.actions?.includes("open"));
+    && (fullLook.things ?? []).some((t) => t.id === tbl && t.name === "Cedar Table" && t.description === "Hand-carved table" && t.actions?.includes("open") && t.asset === undefined)
+    && (fullLook.things ?? []).some((t) => t.id === crate && t.name === "Mysterious Box" && t.asset === undefined)
+    && (fullLook.things ?? []).some((t) => t.id === root && t.name === "Ornate Container" && t.asset === undefined)
+    && (ownerLook.things ?? []).some((t) => t.id === tbl && t.asset === undefined)
+    && (ownerLook.things ?? []).some((t) => t.id === crate && t.name === "Mysterious Box" && t.asset === "wooden crate")
+    && (ownerLook.things ?? []).some((t) => t.id === root && t.name === "Ornate Container" && t.asset === "carved chest");
   const inspVis = await vic.req("inspect", { id: tbl });
   const inspHid = await vic.req("inspect", { id: hid });
   const inspPrx = await vic.req("inspect", { id: prx });

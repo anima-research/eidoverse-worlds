@@ -21,16 +21,22 @@ const exportsOf = (file: string) => {
   return names;
 };
 const THREE = await import("../../client/node_modules/three/build/three.module.js");
-let NOW = 1_800_000_000_000, selId: string | null = null, canBuild = true, xrOn = false;
+let NOW = 1_800_000_000_000, selId: string | null = null, canBuild = true, xrOn = false, wsMode: string | null = null;
 let levelOverride: Record<string, string> = {};
 const asked: any[] = [];
 let answer: (args: any) => Promise<any> = async () => ({ ok: true, entries: [] });
 let lookAnswer: (args: any) => Promise<any> = async () => ({ ok: true, things: [] });
+const drawnModels: Record<string, string> = {};
+const objectNames: Record<string, string> = {};
 const own: Record<string, Record<string, unknown>> = {
   "../core.js": { THREE, scene: new THREE.Scene() },
   "../base.js": { bus: { on() {}, emit() {} }, CONFIG: { params: new URLSearchParams("world=t") } },
   "../serverclock.js": { serverNow: () => NOW },
-  "../world.js": { entities: new Map(), bagOf: () => null, avatarMounts: new Map() },
+  "../world.js": { entities: new Map(), bagOf: () => null, avatarMounts: new Map(), drawnModelOf: (id: string) => drawnModels[id] ?? null, objectNameOf: (id: string) => objectNames[id] ?? id },
+  "./build.js": { refreshOutline() {}, setRemoveHook() {}, holdGhost() {}, getTool: () => "move", setTool() {}, setSeePickFilter() {}, workspaceMode: () => wsMode },
+  "../../../shared/hierarchy.js": { treeRows: (w: Record<string, unknown>) => Object.keys(w).filter((k) => k !== "@world").map((id) => ({ id, depth: 0 })), kindHint: () => "", ancestors: () => [] },
+  "../../../shared/protocol/view.js": { compEntries: () => [], compKeys: () => [], recordComponents: () => ({}) },
+  "./keyhints.js": { KEYHINTS: { duplicate: { before: "" }, toggleEnabled: { before: "" } }, withKeys: (s: string) => s },
   "../net.js": { sendRequest: (verb: string, args: any) => { asked.push({ verb, args }); return verb === "look" ? lookAnswer(args) : answer(args); }, replica: { st: { entities: {} } }, net: {}, requestDebug: async () => ({}) },
   "../ui/ui.js": { flashHint() {}, html: (s: TemplateStringsArray, ...v: unknown[]) => s.reduce((a, x, i) => a + x + (i < v.length ? String(v[i]) : ""), "") },
   "../xr/xrpanels.js": { registerXRPanel() {}, xrPanelsShown: () => xrOn },
@@ -141,9 +147,10 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
       && gateMsg(P._test.panel("console").fields()));
   const longId = "zheqxe35zannoigvny53eapedq";
   let mugVisible = true;
+  let mugLevel = "see";
   lookAnswer = async () => ({
     ok: true,
-    things: mugVisible ? [{ id: longId, name: "Blue Mug", description: "Warm tea", level: "see", actions: ["sip"], at: [7.31, 0, -4.19] }] : [],
+    things: mugVisible ? [{ id: longId, name: "Blue Mug", asset: "mimic", description: "Warm tea", level: mugLevel, actions: ["sip"], at: [7.31, 0, -4.19] }] : [],
   });
   P._test.panel("hierarchy").fields();
   const loaded = !!(await tryUntil("?canvasquads VR basic hierarchy lazily loads server look list", async () => {
@@ -159,6 +166,10 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
       && String(tree.rows[0].sub).startsWith("#") && String(tree.rows[0].sub).length < longId.length
       && !tree.rows[0].menu && !tree.rows[0].lockable && !hJson.includes("Secret Wall") && !hJson.includes("proxy"),
     hJson.slice(0, 300));
+  // Filter by hidden asset must NOT match for readers without inspect
+  P._test.panel("hierarchy").dispatch("filter", "mimic");
+  const filteredBasic = ((P._test.panel("hierarchy").fields() as any[]).find((x) => x.t === "tree")?.rows ?? []) as any[];
+  P._test.panel("hierarchy").dispatch("filter", "");
   selId = null;
   P._test.panel("hierarchy").dispatch("sel", longId);
   const selAfterClick = selId;
@@ -166,11 +177,29 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
   const iFields = P._test.panel("inspector").fields() as any[];
   const iJson = JSON.stringify(iFields);
   const handleBtn = iFields.find((x) => x.k === "copyid");
-  check("#161 read-only hierarchy click/step selects cleanly and inspector shows name, short #handle, description, and actions with zero transforms, history, or explanatory footer",
-    selAfterClick === longId && !!handleBtn && String(handleBtn.label).startsWith("#") && String(handleBtn.label).length < longId.length
-      && iJson.includes("Blue Mug") && iJson.includes("Warm tea") && iJson.includes("sip")
+  check("#161 read-only hierarchy click/step selects cleanly and withholds asset/model from both filter and inspector for readers without inspect",
+    selAfterClick === longId && filteredBasic.length === 0 && !!handleBtn && String(handleBtn.label).startsWith("#") && String(handleBtn.label).length < longId.length
+      && iJson.includes("Blue Mug") && !iFields.some((x) => x.label === "model") && !iJson.includes("mimic") && iJson.includes("Warm tea") && iJson.includes("sip")
       && !iJson.includes("7.31") && !iJson.includes("placed by") && !iJson.includes("Transform") && !iJson.includes("matches what a basic"),
-    iJson.slice(0, 300));
+    { filteredBasic, iJson: iJson.slice(0, 350) });
+  // Explicit workspaceMode === "see" stays strictly read-only even for builders/owners (e.g. phone or looking-mode Inspect),
+  // and shows + filters by `asset` only when `level` grants inspect.
+  canBuild = true; wsMode = "see"; mugLevel = "edit"; P._test.resetSeeState();
+  P._test.panel("hierarchy").fields();
+  await tryUntil("inspect-level see list reloads", async () => {
+    await flush();
+    const f = P._test.panel("inspector").fields() as any[];
+    return f.some((x) => x.label === "model" && x.value === "mimic");
+  }, { ms: 2_000 });
+  P._test.panel("hierarchy").dispatch("filter", "mimic");
+  const filteredInspect = ((P._test.panel("hierarchy").fields() as any[]).find((x) => x.t === "tree")?.rows ?? []) as any[];
+  P._test.panel("hierarchy").dispatch("filter", "");
+  const builderSeeFields = P._test.panel("inspector").fields() as any[];
+  check("#161 explicit 'see' workspace mode stays strictly read-only for builders/owners and shows/filters asset only when level grants inspect",
+    filteredInspect.length === 1 && builderSeeFields.some((x) => x.label === "model" && x.value === "mimic")
+      && !JSON.stringify(builderSeeFields).includes("placed by") && !JSON.stringify(builderSeeFields).includes("Transform"),
+    { filteredInspect, builderSeeFields: JSON.stringify(builderSeeFields) });
+  wsMode = null; canBuild = false; mugLevel = "see";
   // Per-thing levelFor seam: if levelFor returns "inspect" for a specific id (future own-avatar), Inspector leaves read-only path even without global build rights
   levelOverride = { [longId]: "inspect" };
   P._test.resetSeeState();
@@ -184,7 +213,16 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
   check("#161 read-only inspector refuses unlisted hidden proxy id",
     pFields.every((x) => x.t === "info") && !JSON.stringify(pFields).includes("Secret Wall"),
     JSON.stringify(pFields));
-  canBuild = true; xrOn = false;
+  // #161 objectNameOf parity in full builder hierarchy: an unlabeled object-root whose model lives on a child part uses objectNameOf (not 'thing')
+  canBuild = true; wsMode = "edit"; xrOn = false;
+  (own["../state.js"].state as any).st.entities = { bench: { "object-root": {} } };
+  drawnModels.bench = "furniture/oak_bench.glb";
+  objectNames.bench = "Oak Bench";
+  const fullHier = P._test.panel("hierarchy").fields() as any[];
+  const benchRow = fullHier.find((x) => x.t === "tree")?.rows?.find((r: any) => r.id === "bench");
+  check("#161 full hierarchy resolves unlabeled object-root name via objectNameOf (drawnModelOf parity)",
+    benchRow?.label === "Oak Bench", JSON.stringify(benchRow));
+  wsMode = null;
 }
 globalThis.setTimeout = realSetTimeout; globalThis.clearTimeout = realClearTimeout;
 S.done();
