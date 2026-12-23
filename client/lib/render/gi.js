@@ -195,7 +195,7 @@ export async function bakeVolume(id, { write, upload }) {
   if (renderer.xr?.isPresenting) return no('not while you are in VR');
   if (laneBusy() || pending(P.FAR) > 0) return no('the room is still loading: try again when it has');
   const { fold, vol } = here(), counts = vol && probeCounts(vol); if (!counts) return no('this volume has no size to bake, or is switched off');
-  const bakeIt = making = { id, vol, i: 0, steps: bakeSteps(counts[0] * counts[1] * counts[2], vol.bounces) };
+  const bakeIt = making = { id, vol, i: 0, steps: bakeSteps(counts[0] * counts[1] * counts[2], vol.bounces) }; bus.emit?.('gi-status', id);
   try {
     const may = await write(`sha256:${'0'.repeat(64)}`, { dry: true }); if (!may.ok) return no(may.refused?.reason ?? 'the world refused it');   // asked before anything is baked or uploaded
     if (!await ready()) return no(failed);
@@ -206,6 +206,7 @@ export async function bakeVolume(id, { write, upload }) {
     const bytes = encodeBake({ counts, settings: settingsOf(vol), listed, sh: await coefficientsOf(grid) });
     if (!here().vol) return no('the volume is gone');   // a room that changed meanwhile is stored as it was, and reads as out of date
     const r = await write(await upload(bytes)); if (!r.ok) return no(r.refused?.reason ?? 'the world refused it');
+    settling = unseen() ? 0 : performance.now();
     return { ok: true, say: `baked: ${counts.join(' × ')} light probes, ${(bytes.length / 1024).toFixed(1)} KB${set.cut.lights ? `. Only the ${GI_BOUNDS.lights} strongest lamps are in it` : ''}${unseen() ? `. You don't see it: ${unseen()}` : ''}` };
   } catch (e) { return no(`the bake failed: ${e?.message ?? e}`); } finally {
     bakeIt.room?.traverse((o) => { if (o.isMesh) discardNow(o); }); bakeIt.grid?.dispose(); making = null; bus.emit?.('gi-status', id);
@@ -223,6 +224,9 @@ function stepBake() {
 }
 
 // ---- where a volume's bake stands, for the builder ----
+let settling = 0;   // when this page stored a bake, until it draws it: fetched, and every lit material made again
+/** What this page is doing about baked light, for the builder's status line: {baking: 0..1}, {showing: true}, or null. */
+export const giWork = () => (making ? { baking: making.steps ? making.i / making.steps.length : 0 } : settling ? { showing: true } : null);
 /** Why this viewer is shown no baked light at all, or null. */
 const unseen = () => (giOn() ? failed ?? giSupport(renderer) : 'Global illumination is off');
 const known = new Map();   // volume id -> { key, at, standing }
@@ -236,6 +240,12 @@ export function bakeStatus(id) {
   const k = { key, bake, at: now, standing: was?.bake === bake ? was.standing : null }; known.set(id, k);
   void fileOf(bake).then((f) => { if (known.get(id) !== k) return; const s = bakeStanding(foldOfView(state.st), id, f); if (f.later) k.key = null; if (s.is !== k.standing?.is || s.why !== k.standing?.why) { k.standing = s; bus.emit?.('gi-status', id); } });
   return say(k.standing);
+}
+/** The GI volume the light on `id` is baked by: the smallest whose box holds it, or null. */
+export function volumeOver(id) {
+  const at = roomObjects()?.get(id)?.getWorldPosition(new THREE.Vector3()); if (!at) return null;
+  const size = (v) => v.size[0] * v.size[1] * v.size[2];
+  return giVolumesOf(foldOfView(state.st)).filter((v) => worldBox(v).containsPoint(at)).sort((a, b) => size(a) - size(b))[0]?.id ?? null;
 }
 // builder mode: every gi-volume's box, coloured by where its bake stands
 let building = false, outlineAt = 0;
@@ -264,6 +274,7 @@ export function updateGi() {
   if (!xr && (dirty || t > retryAt) && !starting && t - plannedAt > PLAN_MS && state.hydrated && renderer.initialized !== false) {
     starting = true; plannedAt = t; void replan().catch((e) => giOff(`bounce light failed: ${e?.message ?? e}`)).finally(() => { starting = false; });
   }
+  if (settling && !dirty && !starting && !coming && t - settling > 500) { settling = 0; bus.emit?.('gi-status'); }
   if (lit) lit.grid.intensity = lit.energy * glowScale();   // its lamps dim by day as the rig's do
   if ((building || outlines.size) && t - outlineAt > 250) { outlineAt = t; syncOutlines(); }
 }

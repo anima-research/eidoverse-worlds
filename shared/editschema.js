@@ -423,6 +423,9 @@ export function inspectSchema(ent, id, live = {}) {
     };
     const fields = LIGHT_READS[kind].map((k) => ROWS[k]());
     if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'One directional light lights the world: the first by id that the sky follows too, or with none the first that only lights. It takes the place of the sky\'s light and always casts shadows. The sky\'s own is about 2.6 at noon.' });
+    const over = !sunKind && typeof live.giOver === 'function' ? live.giOver() : null;
+    if (over) { const said = bakeSaid(over); fields.push({ t: 'info', k: 'status', label: 'baked light', value: said[0], hint: said[1] },
+      { t: 'btn', k: 'store', label: over.is === 'none' ? 'Bake GI volume' : 'Bake GI volume again', client: true, disabled: over.is === 'baking', hint: 'Bakes the GI volume this light is in, as the room is now, and stores it for everyone' }); }
     if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
   }
@@ -458,8 +461,7 @@ export function inspectSchema(ent, id, live = {}) {
     if (why) fields.unshift({ t: 'info', label: '', value: why });
     else {
       const b = typeof live.gi === 'function' ? live.gi(id) : g.bake ? null : { is: 'none' };   // render/gi.js bakeStatus; an agent's own (mcpl/tools.ts)
-      const said = { none: ['not baked', 'Nobody sees bounce light here yet. Press the button to bake it'], baking: [`baking… ${Math.round((b?.done ?? 0) * 100)}%`, 'It takes from a few seconds to a minute'],
-        baked: ['baked', 'It is up to date'], stale: [`out of date: ${b?.why}`, 'People still see the old bounce light. Bake again to renew it'], refused: [`not shown: ${b?.why}`, 'Nobody sees this bake. Bake again to renew it'] }[b?.is] ?? ['checking…'];
+      const said = bakeSaid(b);
       fields.push({ t: 'info', k: 'status', label: 'bake', value: said[0], hint: said[1] });
       if (b?.unseen) fields.push({ t: 'info', k: 'unseen', label: 'you see it', value: `no: ${b.unseen}`, hint: 'The Global illumination setting is under Video. Other people see the bake if theirs is on' });
       fields.push({ t: 'btn', k: 'store', label: 'Bake GI volume', client: true, disabled: b?.is === 'baking', hint: 'Bakes the bounce light of this room as it is now, and stores it for everyone. Things that move are left out, and so are lights whose bake mode is disabled' });
@@ -908,6 +910,11 @@ export function trustOp(name, live = {}) {
 
 const article = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
 const ZONE_SHAPES = ['box', 'sphere', 'capsule', 'cylinder'];
+/** Where a GI volume's bake stands (render/gi.js bakeStatus), said on its card and on the cards of the lamps in it: [what, why]. */
+function bakeSaid(b) {
+  return { none: ['not baked', 'Nobody sees bounce light here yet. Press the button to bake it'], baking: [`baking… ${Math.round((b?.done ?? 0) * 100)}%`, 'It takes from a few seconds to a minute'],
+        baked: ['baked', 'It is up to date'], stale: [`out of date: ${b?.why}`, 'People still see the old bounce light. Bake again to renew it'], refused: [`not shown: ${b?.why}`, 'Nobody sees this bake. Bake again to renew it'] }[b?.is] ?? ['checking…'];
+}
 /** The shapes a thing's zone may take: a box only while an effect on it reads a box (gi-volume, reflection-probe, physics-volume: authority zoneRules). */
 const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['reflection-probe'] !== undefined || c?.['physics-volume'] !== undefined ? ['box'] : ZONE_SHAPES);
 const NEEDS = {
