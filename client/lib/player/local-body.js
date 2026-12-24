@@ -13,7 +13,7 @@ import { THREE } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { mergePose } from '../../../shared/humanoid.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw,
+  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, componentMapOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -78,6 +78,7 @@ export function getUp() {
   me?.setLimp(false);
   myState.clip = 'idle';
   myState.pos.set(at.x, at.y, at.z);
+  landMe();   // limp mid-jump, the jump's own speed was still there and threw you back up
   myState.floor = undefined;
 }
 const _seatP = new THREE.Vector3(), _exO = new THREE.Vector3(), _exD = new THREE.Vector3();

@@ -602,7 +602,7 @@ startFrame();
 initXR();
 bindXRSelf(() => getMe());
 bindXRBodySelf(() => getMe());
-setPoseOverride(() => ((isPresenting() || xrSimActive()) ? { yaw: xrAvatarYaw() ?? undefined, pitch: xrLookPitch(), xr: xrWire() ?? undefined } : null));
+setPoseOverride(() => ((isPresenting() || xrSimActive()) && !isDowned() ? { yaw: xrAvatarYaw() ?? undefined, pitch: xrLookPitch(), xr: xrWire() ?? undefined } : null));
 
 startPrefetch().catch((e) => report('prefetch', e));
 

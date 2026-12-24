@@ -407,6 +407,8 @@ function tickXRBody(dt) {
   dbg.ran++; wire.on = true; wire.l = wire.r = null;
   const rig = xrRig();
   if (!simHead) { applyTurnEarly(dt); syncRigToBody(); }
+  // a limp body is the ragdoll's, not the headset's: nothing is posed from the head or hands, here or on anyone's screen
+  if (av._limp) { wire.on = false; return; }
 
   if (simHead) { hmdPos.fromArray(simHead.pos); hmdQ.fromArray(simHead.quat); }
   else renderer.xr.getCamera().matrixWorld.decompose(hmdPos, hmdQ, tmpS);

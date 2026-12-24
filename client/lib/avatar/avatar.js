@@ -969,6 +969,13 @@ export class Avatar {
    *  stay at rest while limp (_park). True when something moved. */
   bakeHipsIntoRoot({ clip = false } = {}) {
     let moved = false;
+    // in a headset the body hangs from the head by this offset (xr/xrbody.js): a limp one must not, or its sim measures the hips from the wrong height
+    const off = this.vrm.scene?.position;
+    if (off && off.lengthSq() > 1e-8) {
+      this.root.position.add(_hv.copy(off).applyQuaternion(this.root.quaternion));
+      off.set(0, 0, 0);
+      moved = true;
+    }
     const o = this._override;
     if (o?.kind === 'pose' && o.hipsT && o.hipsNode) {
       o.hipsNode.parent.updateWorldMatrix(true, false);
@@ -1008,7 +1015,7 @@ export class Avatar {
   setLimp(on, { bake = false } = {}) {
     on = !!on;
     if (on === this._limp) return;
-    if (on && bake) this.bakeHipsIntoRoot();
+    if (on && bake) { this.setPuppetScale(1); this.bakeHipsIntoRoot(); }   // it lies at the size everyone else draws, not the one a headset fits to you
     const hipsNode = on ? this.vrm.humanoid?.getNormalizedBoneNode('hips') : null;
     const clipHips = hipsNode?.position.clone() ?? null;
     if (on && bake) this.bakeHipsIntoRoot({ clip: true });

@@ -19,7 +19,7 @@ const STUBS: Record<string, string> = {
   controller: `import * as THREE from ${JSON.stringify(THREE_PATH)};
     export const myState = { pos: new THREE.Vector3(), yaw: 0, speed: 0, clip: 'idle' };
     export const camYaw = 0, camPitch = 0; export const setCamYaw = () => {}; export const updateFollowCamera = () => {};
-    export const postures = []; export const setPosture = (p) => postures.push(p); export const setOccupyHook = () => {}; export const setMountedHook = () => {}; export const setRespawnHooks = () => {}; export const occupiedPositions = () => globalThis.__dm.occupied ?? [];
+    export const postures = []; export const setPosture = (p) => postures.push(p); export const landMe = () => {}; export const setOccupyHook = () => {}; export const setMountedHook = () => {}; export const setRespawnHooks = () => {}; export const occupiedPositions = () => globalThis.__dm.occupied ?? [];
     globalThis.__dm.ctl = { myState, postures };`,
   world: `export const avatarMounts = new Map(); export const entities = new Map(); export const bags = {}; export const componentMapOf = () => null;
     export const socket = { host: 'balcony-chair', station: { action: 'sit' } };

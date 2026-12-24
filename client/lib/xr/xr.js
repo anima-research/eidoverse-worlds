@@ -1,3 +1,4 @@
+import { floorUnderLyingBody } from '../get-up.js';
 import { confirmCenter } from '../edit/confirm-center.js';
 import { outOfMyView } from '../edit/my-view.js';
 import { installRenderListTolerance, THREE, renderer, camera, scene, XR_BOOT, PREF_HEADSET_SEEN, xrPixelRatio, DESKTOP_FOV } from '../core.js';
@@ -656,10 +657,12 @@ async function enterVR({ retryOf = null } = {}) {
  *  the head/arm solve, or grips and camera lag the body a frame. */
 export function syncRigToBody() {
   if (!presenting) return;
-  const u = xrScales(getSelf()?.userScale ?? 1, scaleState.k).rig;
+  const av = getSelf(), u = xrScales(av?.userScale ?? 1, scaleState.k).rig;
   if (rig.scale.x !== u) rig.scale.setScalar(u);
+  // a lying body's root is about a hip's height below the floor it lies on: your own floor stops at that floor
+  const y = av?._limp ? Math.max(myState.pos.y, floorUnderLyingBody(av)) : myState.pos.y;
   const c = Math.cos(rig.rotation.y), sn = Math.sin(rig.rotation.y);
-  rig.position.set(myState.pos.x - u * (c * recentre.x + sn * recentre.z), myState.pos.y + u * recentre.y, myState.pos.z - u * (-sn * recentre.x + c * recentre.z));
+  rig.position.set(myState.pos.x - u * (c * recentre.x + sn * recentre.z), y + u * recentre.y, myState.pos.z - u * (-sn * recentre.x + c * recentre.z));
   rig.updateMatrixWorld(true);
   renderer.xr.updateCamera(camera);
 }
@@ -954,7 +957,8 @@ export function updateXR(dtSec = 1 / 72) {
     domQuadsRevealOnly(reveal);
   }
 
-  if (fpVrm !== getSelf()?.vrm) selfFirstPerson(true);
+  // limp, the body lies apart from your eyes: draw its head
+  { const av = getSelf(); if (av?._limp) { if (choppedHead) selfFirstPerson(false); } else if (fpVrm !== av?.vrm) selfFirstPerson(true); }
   hookSelfDraws(); selfDrawnLast = selfDrawn; selfDrawn = 0;
 
   syncRigToBody();
