@@ -37,6 +37,7 @@ import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SI
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from './groundstep.js';
+import { easeEye, makeEyeEase } from './eyeease.js';
 
 let flight = null, flightCfg = null, flightProv = null;
 let lastFlightEnd = null;
@@ -786,21 +787,22 @@ export function updateMe(dt, me) {
 }
 
 const STANDING_CLIPS = new Set(['idle', 'walk', 'run', 'jump', 'climb']);
-const _headWp = new THREE.Vector3();
+const _headWp = new THREE.Vector3(), eyeEase = makeEyeEase();
 
 export function updateFollowCamera(dt, me) {
   if (xrPresenting()) return;
   const headY = deskEyeY(me?.userScale);
   const focus = _eye.set(myState.pos.x, myState.pos.y + headY, myState.pos.z);
   const free = isFreeCam();
+  if (firstPerson && me && (myState.pose || !STANDING_CLIPS.has(myState.clip))) {
+    const hp = me.headWorldPosition(_headWp);
+    if (hp) focus.set(hp.x, hp.y + FP_EYE_LIFT, hp.z);
+  }
+  focus.fromArray(easeEye(eyeEase, focus.toArray(), dt, { speed: myState.speed, vy }));
   if (free) focus.copy(freeCam.focus); else
   if (buildingNow() && !firstPerson) focus.add(editPan);
 
   if (firstPerson) {
-    if (me && (myState.pose || !STANDING_CLIPS.has(myState.clip))) {
-      const hp = me.headWorldPosition(_headWp);
-      if (hp) focus.set(hp.x, hp.y + FP_EYE_LIFT, hp.z);
-    }
     _facing.set(Math.sin(camYaw), 0, Math.cos(camYaw));
     camera.position.copy(focus).addScaledVector(_facing, 0.16);
     _dir.set(
