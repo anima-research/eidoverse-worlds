@@ -36,7 +36,7 @@
 //       rotate tool's right-click menu (MM87) each turns in place (MM88); a gizmo turn or resize of two things mirrored on Y keeps
 //       them mirrored on Y (MM90); adding to the selection mid-drag cancels it, mesh and gizmo (MM91); every thing a gizmo drag
 //       moves is held from demotion (MM92); a mesh drag pressed on a thing that can't take it moves nothing and says so (MM93);
-//       a selection change before the travel drops the press (MM94); a selection of over 2×MAX_GROUP shows no unmeasured box
+//       a selection change before the travel drops the press (MM94); in a selection of over 2×MAX_GROUP every meshless thing is marked
 //       (MM95); the shared-centre handles follow a thing becoming editable with the selection unchanged (MM96); a refused press
 //       whose selection changed before the travel drops without a hint (MM97)
 // The writes go through the real edit code (build.js, gizmo.js, multi-move.js, edit/panels.js); gestures are driven at
@@ -751,15 +751,15 @@ try {
           const requests = Array.from({ length: 2 * M.MAX_GROUP + 2 }, (_, i) => ({ verb: 'create', args: { id: '$m95' + i, components: { transform: { pos: [${sx} + (i % 6) * 0.6, 0, ${sz} - 9 - Math.floor(i / 6) * 0.6], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } }));
           const r = await m.sendRequest('batch', { requests }); return r.ok ? (r.refs ?? []).map((x) => x.id) : [JSON.stringify(r.refused ?? r)];`);
         await waitFor(`import('/lib/world.js').then((w) => ${JSON.stringify(made95)}.every((id) => w.entities.get(id)))`, 12000);
-        const o95 = await page(`const w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE, Sel = await import('/lib/edit/selection.js'), M = await import('/lib/edit/multi-move.js');
+        const o95 = await page(`const w = await import('/lib/world.js'), Sel = await import('/lib/edit/selection.js'), M = await import('/lib/edit/multi-move.js');
           (await import('/lib/edit/build.js')).setTool('move');
           const ids = ${JSON.stringify(made95)}; Sel.set(ids);
           const marks = (await import('/lib/edit/build.js')).selectionMarks();
-          const emptyThings = ids.filter((id) => new T.Box3().setFromObject(w.entities.get(id)).isEmpty()).length;
-          const out = { n: ids.length, cap: M.MAX_GROUP, shown: marks.filter((m) => m.how === 'box').length, emptyShown: marks.filter((m) => m.box.isEmpty()).length, emptyThings };
+          const green = ids.filter((id) => w.entities.get(id).children.some((c) => c.userData.emptyMarker && c.material === c.userData.looks[1])).length;
+          const out = { n: ids.length, cap: M.MAX_GROUP, green, boxes: marks.filter((m) => m.how === 'box').length };
           Sel.clear(); return out;`);
-        check("MM95 a selection of more than twice MAX_GROUP things with no mesh marks every one with a box, none of them empty",
-          o95.n > 2 * o95.cap && o95.shown === o95.n && o95.emptyShown <= o95.emptyThings, o95);
+        check("MM95 in a selection of more than twice MAX_GROUP things with no mesh, every one's octahedron takes the selection's colour, and none has a box as well",
+          o95.n > 2 * o95.cap && o95.green === o95.n && o95.boxes === 0, o95);
         await page(`await (await import('/lib/edit/writes.js')).del(${JSON.stringify(made95)}); return true;`);
         await frames(3); }
       {
