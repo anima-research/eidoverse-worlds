@@ -34,7 +34,7 @@ import { footprint } from "../shared/shove.js";
  *  and the patch size used to summarize farther things by place. */
 export const LOOK_HORIZON_M = 64;
 /** Small/medium worlds at or below this entity count always list every thing individually. */
-export const LOOK_DETAIL_CAP = 60;
+export const LOOK_DETAIL_CAP = 150;
 /** Maximum far landmarks kept individually by apparent size (diag / dist >= 0.08). */
 export const LOOK_LANDMARK_CAP = 12;
 /** Maximum 64 m patch summary lines printed beyond the horizon. */
@@ -730,43 +730,7 @@ export class AgentSenses {
       dists.set(e.id, meKnown && f.ok ? Math.hypot(f.pos[0] - me.x, f.pos[2] - me.z) : Infinity);
     }
     const ordered = meKnown ? [...ents].sort((a, b) => dists.get(a.id)! - dists.get(b.id)!) : ents;
-    let detailed: Entity[] = ordered;
-    let nearOverflow = 0;
-    const far: Entity[] = [];
-    let farUnresolved = 0;
-    if (ordered.length > LOOK_DETAIL_CAP) {
-      if (!meKnown) {
-        detailed = ordered.slice(0, LOOK_DETAIL_CAP);
-        farUnresolved = ordered.length - detailed.length;
-      } else {
-        detailed = [];
-        let nearCount = 0, landmarkCount = 0;
-        const st = this.a.replica?.st;
-        for (const e of ordered) {
-          const d = dists.get(e.id)!;
-          if (d <= LOOK_HORIZON_M) {
-            if (nearCount < LOOK_DETAIL_CAP) detailed.push(e);
-            else nearOverflow++;
-            nearCount++;
-            continue;
-          }
-          const f = fx.get(e.id)!;
-          if (!f.ok) { farUnresolved++; continue; }
-          if (landmarkCount < LOOK_LANDMARK_CAP) {
-            const box = st ? footprint(st, e.id) : null;
-            const diag = box
-              ? Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2])
-              : Math.hypot(f.scale3[0], f.scale3[1], f.scale3[2]) * (recordComponents(e).structure ? 8 : 1);
-            if (diag / d >= LANDMARK_ANGULAR) {
-              detailed.push(e);
-              landmarkCount++;
-              continue;
-            }
-          }
-          far.push(e);
-        }
-      }
-    }
+    const { detailed, lines: farLines } = this.farThings(ordered, fx, dists, me, meKnown);
     for (const e of detailed) {
       const f = fx.get(e.id)!;
       // an Empty (PROTOCOL §3.2) has no lib and is not a light: say so, not ""
@@ -828,53 +792,7 @@ export class AgentSenses {
         L.push(`  - [${this.a.handle(e.id)}] ${short}: ${where} — ${f.why}${aff.length ? ` — ${aff.join(" · ")}` : ""}`);
       }
     }
-    if (nearOverflow > 0) {
-      L.push(`  …and ${nearOverflow} more ${nearOverflow === 1 ? "thing" : "things"} within ${LOOK_HORIZON_M}m (walk closer or use hierarchy {filter} to search)`);
-    }
-    if (!meKnown && farUnresolved > 0) {
-      L.push(`  …and ${farUnresolved} more ${farUnresolved === 1 ? "thing" : "things"} (position unknown — vacate to resolve your seat, or use hierarchy {filter} to search)`);
-    } else if (far.length > 0 || farUnresolved > 0) {
-      const patches = new Map<string, { px: number; pz: number; n: number; sx: number; sz: number }>();
-      for (const e of far) {
-        const p = (fx.get(e.id) as { ok: true; pos: [number, number, number] }).pos;
-        const px = Math.floor(p[0] / LOOK_HORIZON_M), pz = Math.floor(p[2] / LOOK_HORIZON_M);
-        const key = `${px},${pz}`;
-        const slot = patches.get(key);
-        if (slot) { slot.n++; slot.sx += p[0]; slot.sz += p[2]; }
-        else patches.set(key, { px, pz, n: 1, sx: p[0], sz: p[2] });
-      }
-      const places = this.a.placesNear([me.x, me.y, me.z]);
-      const placeByPatch = new Map<string, string>();
-      const regions: { name: string; inside: (x: number, z: number) => boolean }[] = [];
-      for (const x of places) {
-        const name = x.place.label ?? x.place.name;
-        if (x.dest.inside) regions.push({ name, inside: x.dest.inside });
-        const key = `${Math.floor(x.dest.x / LOOK_HORIZON_M)},${Math.floor(x.dest.z / LOOK_HORIZON_M)}`;
-        if (!placeByPatch.has(key)) placeByPatch.set(key, name);
-      }
-      const list = [...patches.values()].map((g) => {
-        const cx = g.sx / g.n, cz = g.sz / g.n;
-        const dx = cx - me.x, dz = cz - me.z;
-        const place = regions.find((r) => r.inside(cx, cz))?.name ?? placeByPatch.get(`${g.px},${g.pz}`) ?? null;
-        return { n: g.n, d: Math.hypot(dx, dz), dir: this.bearing(dx, dz), place };
-      }).sort((a, b) => a.d - b.d);
-      const totalFar = far.length + farUnresolved;
-      L.push(`Further off (>${LOOK_HORIZON_M}m, ${totalFar} ${totalFar === 1 ? "thing" : "things"} by ${LOOK_HORIZON_M}m patch — walk closer or use hierarchy {filter} to search):`);
-      for (const g of list.slice(0, LOOK_PATCH_CAP)) {
-        const count = `${g.n} ${g.n === 1 ? "thing" : "things"}`;
-        L.push(g.place
-          ? `  - ${g.place}: ${count}, ~${Math.round(g.d)}m ${g.dir}`
-          : `  - ~${Math.round(g.d)}m ${g.dir}: ${count}`);
-      }
-      if (list.length > LOOK_PATCH_CAP) {
-        const rest = list.slice(LOOK_PATCH_CAP);
-        const remCount = rest.reduce((s, g) => s + g.n, 0);
-        L.push(`  …and ${remCount} more ${remCount === 1 ? "thing" : "things"} across ${rest.length} farther ${rest.length === 1 ? "patch" : "patches"}`);
-      }
-      if (farUnresolved > 0) {
-        L.push(`  …and ${farUnresolved} more ${farUnresolved === 1 ? "thing" : "things"} with position unavailable`);
-      }
-    }
+    L.push(...farLines);
     if (ents.some((e) => e?.reactions) || [...this.a.entities.values()].some(isSocketRec)) {
       L.push(`  (use a thing: act {verb: "use", args: {id, action?}} · sit or ride: occupy {to: id, socket?} — a thing's \`who\` may limit either, and the reply says; vacate gets you off, escape: true if it holds you)`);
     }
@@ -892,5 +810,109 @@ export class AgentSenses {
       }
     }
     return L.join("\n");
+  }
+
+  /** Split `ordered` into individually-listed near/landmark things and 64 m patch summary lines when a world has
+   *  more than LOOK_DETAIL_CAP things. Small/medium worlds (<= LOOK_DETAIL_CAP) return everything unchanged. */
+  private farThings(
+    ordered: Entity[],
+    fx: ReadonlyMap<string, Effective>,
+    dists: ReadonlyMap<string, number>,
+    me: { x: number; y: number; z: number },
+    meKnown: boolean,
+  ): { detailed: Entity[]; lines: string[] } {
+    if (ordered.length <= LOOK_DETAIL_CAP) return { detailed: ordered, lines: [] };
+    if (!meKnown) {
+      const detailed = ordered.slice(0, LOOK_DETAIL_CAP);
+      const rem = ordered.length - detailed.length;
+      return {
+        detailed,
+        lines: [`  …and ${rem} more ${rem === 1 ? "thing" : "things"} (position unknown — vacate to resolve your seat, or use hierarchy {filter} to search)`],
+      };
+    }
+
+    const detailed: Entity[] = [];
+    const far: Entity[] = [];
+    let nearCount = 0, nearOverflow = 0, landmarkCount = 0, farUnresolved = 0;
+    const st = this.a.replica?.st;
+    for (const e of ordered) {
+      const d = dists.get(e.id)!;
+      if (d <= LOOK_HORIZON_M) {
+        if (nearCount < LOOK_DETAIL_CAP) detailed.push(e);
+        else nearOverflow++;
+        nearCount++;
+        continue;
+      }
+      const f = fx.get(e.id)!;
+      if (!f.ok) { farUnresolved++; continue; }
+      if (landmarkCount < LOOK_LANDMARK_CAP) {
+        const box = st ? footprint(st, e.id) : null;
+        const diag = box
+          ? Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2])
+          : Math.hypot(f.scale3[0], f.scale3[1], f.scale3[2]) * (recordComponents(e).structure ? 8 : 1);
+        if (diag / d >= LANDMARK_ANGULAR) {
+          detailed.push(e);
+          landmarkCount++;
+          continue;
+        }
+      }
+      far.push(e);
+    }
+
+    const lines: string[] = [];
+    if (nearOverflow > 0) {
+      lines.push(`  …and ${nearOverflow} more ${nearOverflow === 1 ? "thing" : "things"} within ${LOOK_HORIZON_M}m (walk closer or use hierarchy {filter} to search)`);
+    }
+    if (far.length === 0 && farUnresolved === 0) return { detailed, lines };
+
+    const patches = new Map<string, { px: number; pz: number; n: number; sx: number; sz: number; one: Entity }>();
+    for (const e of far) {
+      const p = (fx.get(e.id) as { ok: true; pos: [number, number, number] }).pos;
+      const px = Math.floor(p[0] / LOOK_HORIZON_M), pz = Math.floor(p[2] / LOOK_HORIZON_M);
+      const key = `${px},${pz}`;
+      const slot = patches.get(key);
+      if (slot) { slot.n++; slot.sx += p[0]; slot.sz += p[2]; }
+      else patches.set(key, { px, pz, n: 1, sx: p[0], sz: p[2], one: e });
+    }
+    const placeByPatch = new Map<string, string>();
+    const regions: { name: string; inside: (x: number, z: number) => boolean }[] = [];
+    for (const x of this.a.placesNear([me.x, me.y, me.z])) {
+      const name = x.place.label ?? x.place.name;
+      if (x.dest.inside) regions.push({ name, inside: x.dest.inside });
+      const key = `${Math.floor(x.dest.x / LOOK_HORIZON_M)},${Math.floor(x.dest.z / LOOK_HORIZON_M)}`;
+      if (!placeByPatch.has(key)) placeByPatch.set(key, name);
+    }
+    const list = [...patches.values()].map((g) => {
+      const cx = g.sx / g.n, cz = g.sz / g.n;
+      const dx = cx - me.x, dz = cz - me.z;
+      const place = regions.find((r) => r.inside(cx, cz))?.name ?? placeByPatch.get(`${g.px},${g.pz}`) ?? null;
+      return { n: g.n, one: g.one, d: Math.hypot(dx, dz), dir: this.bearing(dx, dz), place };
+    }).sort((a, b) => a.d - b.d);
+
+    const totalFar = far.length + farUnresolved;
+    lines.push(`Further off (>${LOOK_HORIZON_M}m, ${totalFar} ${totalFar === 1 ? "thing" : "things"} by ${LOOK_HORIZON_M}m patch — walk closer or use hierarchy {filter} to search):`);
+    for (const g of list.slice(0, LOOK_PATCH_CAP)) {
+      let what: string;
+      if (g.n === 1) {
+        const lbl = typeof (g.one as any).label === "string" && (g.one as any).label
+          ? `"${(g.one as any).label}"`
+          : (this.a.drawnModelOf(g.one.id) ? modelWord(this.a.drawnModelOf(g.one.id)!) : "(empty)").split("_").slice(0, 5).join(" ");
+        what = `[${this.a.handle(g.one.id)}] ${lbl}`;
+      } else {
+        what = `${g.n} things`;
+      }
+      lines.push(g.place
+        ? `  - ${g.place}: ${what}, ~${Math.round(g.d)}m ${g.dir}`
+        : `  - ~${Math.round(g.d)}m ${g.dir}: ${what}`);
+    }
+    if (list.length > LOOK_PATCH_CAP) {
+      const rest = list.slice(LOOK_PATCH_CAP);
+      const remCount = rest.reduce((s, g) => s + g.n, 0);
+      lines.push(`  …and ${remCount} more ${remCount === 1 ? "thing" : "things"} across ${rest.length} farther ${rest.length === 1 ? "patch" : "patches"}`);
+    }
+    if (farUnresolved > 0) {
+      lines.push(`  …and ${farUnresolved} more ${farUnresolved === 1 ? "thing" : "things"} with position unavailable`);
+    }
+    return { detailed, lines };
   }
 }

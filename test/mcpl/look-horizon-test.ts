@@ -14,7 +14,7 @@ function addThing(ag: any, id: string, pos: [number, number, number], extra: Rec
   (ag.st.entities as any)[id] = rec;
 }
 
-// ---- 1. Small world (<= LOOK_DETAIL_CAP) lists even far things individually, unchanged ----
+// ---- 1. Small & commons-shaped worlds (<= LOOK_DETAIL_CAP) list everything individually, unchanged ----
 {
   const ag: any = new WorldAgent({ url: noWorldUrl(), name: "scout" });
   addThing(ag, "near-crate", [5, 0, 0], { label: "near crate" });
@@ -23,6 +23,19 @@ function addThing(ag: any, id: string, pos: [number, number, number], extra: Rec
   check("small world lists both near and 400m far things individually without summarizing",
     out.includes("[near-crate]") && out.includes("[far-post]") && !out.includes("Further off"),
     out);
+  ag.close();
+}
+{
+  // Commons-shaped: 119 things all within 64 m — every single one listed individually
+  const ag: any = new WorldAgent({ url: noWorldUrl(), name: "resident" });
+  for (let i = 0; i < 119; i++) {
+    addThing(ag, `commons-${i}`, [(i % 12) * 4 - 22, 0, Math.floor(i / 12) * 4 - 18]);
+  }
+  const out = ag.look();
+  const listed = out.split("\n").filter((l) => l.startsWith("  - [commons-")).length;
+  check("commons-shaped world (119 things within 64 m) lists all 119 individually with no summary",
+    listed === 119 && !out.includes("Further off") && !out.includes("more things"),
+    { listed });
   ag.close();
 }
 
@@ -37,6 +50,7 @@ function addThing(ag: any, id: string, pos: [number, number, number], extra: Rec
             places: {
               market: { label: "the market", min: [-30, 0, -430], max: [30, 20, -370] },
               harbour: { label: "Harbour Quay", at: [270, 0, 70] },
+              overlook: { label: "North Overlook", at: [10, 0, -100] },
             },
           },
         },
@@ -64,8 +78,11 @@ function addThing(ag: any, id: string, pos: [number, number, number], extra: Rec
   for (let i = 0; i < 18; i++) {
     addThing(ag, `sw-${i}`, [-130 - (i % 6), 0, 130 + Math.floor(i / 6)]);
   }
-  // Remaining 9,516 things scattered across 2 km (many 64 m patches)
-  const remaining = 10_000 - (nearIds.length + 2 + 340 + 120 + 18);
+  // Single-thing far patches: one unnamed, one in a named place — should name what the thing is
+  addThing(ag, "lone-post", [-100, 0, 10], { label: "distant post" });
+  addThing(ag, "spyglass", [12, 0, -96], { label: "brass spyglass" });
+  // Remaining things scattered across 2 km (many 64 m patches)
+  const remaining = 10_000 - (nearIds.length + 2 + 340 + 120 + 18 + 2);
   for (let i = 0; i < remaining; i++) {
     const gx = (i % 20) - 10;       // -10..9 -> -1000..900 m
     const gz = Math.floor(i / 20) % 20 - 10;
@@ -95,6 +112,10 @@ function addThing(ag: any, id: string, pos: [number, number, number], extra: Rec
   check("unnamed far patch reports distance, direction and count",
     /~\d+m SW: 18 things/.test(out),
     lines.filter((l) => l.includes("SW")).join(" | "));
+  check("single-thing far patches name the thing by id and label (with or without a named place)",
+    /~\d+m W: \[lone-post\] "distant post"/.test(out)
+    && /North Overlook: \[spyglass\] "brass spyglass", ~\d+m N/.test(out),
+    lines.filter((l) => l.includes("lone-post") || l.includes("spyglass")).join(" | "));
   check("excess patches roll into a single tail line and keep output bounded and fast",
     out.includes("more things across") && lines.length <= 60 && out.length < 8000 && ms < 2000,
     { lines: lines.length, bytes: out.length, ms: Math.round(ms) });
