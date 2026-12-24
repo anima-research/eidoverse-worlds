@@ -45,6 +45,13 @@ export function warmTwin(change, live) {
   return mine;
 }
 const turns = new Set();
+/** What of a mesh, beside its material, three names its program by (RenderObject getGeometryCacheKey, getMaterialCacheKey). By attribute
+ *  names alone an eyebrow passed for the other one: seven kinds in a furnished room went unmade, a second in one frame (12-23). */
+export function meshKey(o) {
+  const g = o.geometry, laid = Object.entries(g.attributes).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, a]) => [k, a.data?.stride, a.offset, a.itemSize, !!a.normalized]);
+  const morphs = Object.entries(g.morphAttributes ?? {}).map(([k, targets]) => [k, targets.map((t) => t.id)]);
+  return JSON.stringify([laid, morphs, !!g.index, o.skeleton?.uuid, o.isInstancedMesh || o.isBatchedMesh || o.count > 1 ? o.uuid : 0, !!o.receiveShadow]);
+}
 async function makeAhead({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
   const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (clusterlights.js)
@@ -55,7 +62,7 @@ async function makeAhead({ environmentNode = scene.environmentNode, light = null
   const seen = new Set();
   for (let pass = 0, kinds; pass < 6 && live(); pass++) {
     const into = await drawnInto(); kinds = [];
-    scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + Object.keys(o.geometry.attributes) + !!o.receiveShadow + !!o.isInstancedMesh + (o.skeleton?.uuid ?? ''); if (m.some((x) => x.lights !== false) && !seen.has(k)) { seen.add(k); kinds.push(o); } });
+    scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + meshKey(o); if (m.some((x) => x.lights !== false) && !seen.has(k)) { seen.add(k); kinds.push(o); } });
     if (!kinds.length) break;
     for (const o of kinds) await warm('light change', async () => {
       if (!live() || !o.parent) return;

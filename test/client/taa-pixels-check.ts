@@ -577,6 +577,20 @@ try {
     return [...new Set(sets)];`);
   check("TW3 …and of two changes asked for together, the second is made on top of the first", JSON.stringify(tw3) === '["a","ab"]', JSON.stringify(tw3));
 
+  // TW4: things that share a material and still draw by programs of their own (their morph targets, an index, how their data is laid
+  // out) are each made ready: the frame the change is made in builds nothing (an eyebrow, an eye and two cylinders: 1 s, 12-23)
+  const tw4 = await js(`const p = globalThis.__tp, T = p.THREE, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js');
+    const mat = p.mat(), box = () => new T.BoxGeometry(1, 1, 1), morphed = () => { const g = box(); g.morphAttributes.position = [g.attributes.position.clone()]; return g; };
+    const laid = box(), P = laid.attributes.position, woven = new T.InterleavedBuffer(new Float32Array(P.count * 4), 4); for (let i = 0; i < P.count; i++) woven.array.set([P.getX(i), P.getY(i), P.getZ(i), 0], i * 4); laid.setAttribute('position', new T.InterleavedBufferAttribute(woven, 3, 0));
+    const things = [box(), box().toNonIndexed(), morphed(), morphed(), laid].map((g) => { const m = new T.Mesh(g, mat); m.frustumCulled = false; scene.add(m); return m; });
+    const draw = async (n) => { for (let i = 0; i < n; i++) { p.post.postPass(p.renderer, scene, camera)?.(); await new Promise((r) => requestAnimationFrame(r)); } };
+    let on = true; const going = (async () => { while (on) await draw(1); })();
+    const light = new T.PointLight(0xffffff, 1), cache = p.renderer._nodes.nodeBuilderCache; let kinds, late;
+    try { kinds = await warmTwin({ light }, () => true); on = false; await going; const had = new Set(cache.values()); scene.add(light); await draw(2); late = [...cache.values()].filter((b) => !had.has(b)).length; }
+    finally { on = false; scene.remove(light, ...things); }
+    return { kinds, late };`);
+  check("TW4 …and things with one material but programs of their own are each made ready: none is left for the frame of the change", tw4.kinds >= 5 && tw4.late === 0, JSON.stringify(tw4));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
