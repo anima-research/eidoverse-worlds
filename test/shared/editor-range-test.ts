@@ -25,12 +25,13 @@ const MOTION = { Pendulum: { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period
   Spin: { type: "spin", axis: [0, 1, 0], degPerSec: 36, phase: 0 }, Orbit: { type: "orbit", radius: 2, degPerSec: 36, phase: 0 },
   Oscillate: { type: "oscillate", axis: [0, 1, 0], amp: 0.3, period: 4, phase: 0 }, Path: { type: "path", points: [[0, 0, 0], [1, 0, 0]], speed: 1, duration: 4, loop: "loop" } };
 const FIXTURE: Record<string, [string, any][]> = {
-  Light: [["light", { light: { color: 0xffd9a0, intensity: 16, range: 10 } }], ["light", { light: { kind: "spot", color: 0xffd9a0, intensity: 16, range: 10, angle: Math.PI / 4, inner: 0.1 } }]],   // a spot, so its cone draws
+  Light: [["light", { light: { color: 0xffd9a0, intensity: 16, range: 10 } }], ["light", { light: { kind: "spot", color: 0xffd9a0, intensity: 16, range: 10, angle: Math.PI / 4, inner: 0.1, projector: "https://example.org/a.png" } }], ["light", { light: { kind: "directional", color: 0xffd9a0, intensity: 2 } }]],   // a spot, so its cone and cookie draw; a sun, so its width does
   ...Object.fromEntries(Object.entries(MOTION).map(([card, m]) => [card, [["motion", { motion: m }]]])),
   Grabbable: [["grabbable", { grabbable: {} }]],
   Openable: [["openable", { openable: { open: false, angle: Math.PI / 2, axis: [0, 1, 0], time: 1 } }]],
   Particles: [["particles", { particles: { effect: "fire" } }]],
   Picture: [["picture", { picture: { src: "https://example.org/a.png", width: 1 } }]],
+  Decal: [["decal", { decal: { texture: "https://example.org/a.png", size: [1, 1, 1], opacity: 0.5, description: "a poster" } }]],
   Sound: [["sound", { sound: { src: "https://example.org/a.ogg", playing: true, loop: true, volume: 0.8, radius: 12 } }]],
   Video: [["video", { video: { source: "solstice", volume: 0.8, near: 1.5, radius: 12, spatial: true, width: 4, lit: "self" } }]],
   Text: [["text", { text: { text: "hi" } }]],

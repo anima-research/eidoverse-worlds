@@ -47,7 +47,7 @@ export function gradientBar({ label, none, ends, start, preview, commit }) {
   wrap.addEventListener('pointerdown', (e) => { if (e.button || held || !isGradient(v) || (!e.target.dataset?.stop && v.stops.length >= MAX_STOPS)) return; drag(e); });
   wrap.addEventListener('keydown', (e) => { const step = { ArrowLeft: -0.01, ArrowRight: 0.01 }[e.key]; if (!isGradient(v)) return;
     if (step) { e.preventDefault(); e.stopPropagation(); patchStop({ at: place(v.stops[sel].at + step) }); } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); remove(); } });
-  wrap.addEventListener('keyup', (e) => { if (held && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) done(); });
+  wrap.addEventListener('keyup', () => { if (held) done(); });
 
   const { row: colourRow, input: colour } = colorRow('Colour', '#ffffff', (hex) => { const c = parseInt(hex.slice(1), 16); if (isGradient(v)) patchStop({ color: c }); else change(c); });
   colour.onchange = () => { if (held) done(); };

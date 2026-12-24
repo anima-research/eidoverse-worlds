@@ -173,7 +173,7 @@ await C("O8", "a body walks through an open door, not a shut one (the authority'
 });
 
 // ---- R: reactions ----
-await C("R1", "every entry Add Component offers (a modelled thing; a swinging one) and plans without a choice or an error is one the authority takes; the ones it can't plan are exactly the three added by a gesture and, on the swinging thing, all five motions (it already moves as a whole)", () => {
+await C("R1", "every entry Add Component offers (a modelled thing; a swinging one) and plans without a choice or an error is one the authority takes; the ones it can't plan are exactly the four added by a gesture and, on the swinging thing, all five motions (it already moves as a whole)", () => {
   const out: any[] = [], skipped: string[] = []; let tried = 0;
   VID.admitVideoSources(["solstice"]);   // a Video is added by value: a source this server admits
   for (const [label, ent, value] of [["plain", { model: "crate", pos: [0, 0, 0] }, undefined], ["swing", { model: "crate", pos: [0, 0, 0], motion: { type: "pendulum", amp: 0, period: 3.5 } }, undefined]] as any) {
@@ -185,7 +185,7 @@ await C("R1", "every entry Add Component offers (a modelled thing; a swinging on
       tried++; const W = world("r1"); const made = W.call("create", { id: "thing", model: "crate", components: Object.fromEntries(Object.entries(recordComponents(ent)).filter(([k]) => k !== "pos")), place: { at: [0, 0] } });
       const r = W.sendAll(r0.ops); if (!r.ok) out.push(`${label}/${a.name}: ${why(r)}`); }
   }
-  const gesture = ["Sockets", "Picture", "Sound"], want = [...gesture.map((n) => `plain/${n}`), ...["Pendulum", "Spin", "Orbit", "Oscillate", "Path", ...gesture].map((n) => `swing/${n}`)];
+  const gesture = ["Sockets", "Picture", "Decal", "Sound"], want = [...gesture.map((n) => `plain/${n}`), ...["Pendulum", "Spin", "Orbit", "Oscillate", "Path", ...gesture].map((n) => `swing/${n}`)];
   return [!out.length && tried > 0 && [...skipped].sort().join() === [...want].sort().join(), { out, tried, skipped }];
 });
 await C("R2", "a set handler whose value the authority would refuse is refused when it's written, in plain terms", () => {
