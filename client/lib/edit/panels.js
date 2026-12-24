@@ -1090,7 +1090,7 @@ function buildVRDispatch(action, payload) {
   repaintAll();
 }
 
-const hist = { key: null, entries: [], next: null, loading: false, id: null, mode: 'time', who: null, gen: 0, paged: false, failed: null };
+const hist = { key: null, entries: [], next: null, loading: false, id: null, mode: 'time', who: null, openKinds: {}, gen: 0, paged: false, failed: null };
 const histRetry = backoff(2000, 30000);
 let histTimer = null;
 function histLoad(id, more = false) {
@@ -1098,13 +1098,14 @@ function histLoad(id, more = false) {
   const before = more ? hist.next : undefined;
   const gen = more ? hist.gen : ++hist.gen;
   hist.loading = true;
-  return sendRequest('history', id ? { id, limit: 20, ...(before != null ? { before } : {}) } : { limit: 30 }).then((r) => {
+  return sendRequest('history', id
+    ? { id, limit: 20, ...(before != null ? { before } : {}) }
+    : { limit: 30, verbs: ['request'], ...(before != null ? { before } : {}) }).then((r) => {
     if (hist.id !== id || (!more && gen !== hist.gen)) return;
     if (!r?.ok) { histFailed(id, r?.refused?.reason ?? 'no answer', more); return; }
     hist.failed = null; histRetry.reset(); clearTimeout(histTimer); histTimer = null;
     const rows = id ? r.entries : worldHistoryRows(r.entries, Edits.nameOf);
-    if (!id) { hist.entries = more ? [...hist.entries, ...rows] : rows; hist.next = r.next ?? null; }
-    else ({ entries: hist.entries, next: hist.next, paged: hist.paged } = mergeHistory(hist, rows, r.next ?? null, more));
+    ({ entries: hist.entries, next: hist.next, paged: hist.paged } = mergeHistory(hist, rows, r.next ?? null, more));
     hist.loading = false; repaintAll();
   }, (e) => { if (hist.id !== id || (!more && gen !== hist.gen)) return; histFailed(id, String(e?.message ?? e), more); })
     .catch((e) => { if (hist.id !== id) return; hist.loading = false; hist.failed = String(e?.message ?? e); repaintAll(); });
@@ -1119,7 +1120,7 @@ function histFailed(id, why, more = false) {
 function historyFields() {
   const id = worldSel() ? null : sceneSelected() ?? null;
   const key = id ? `${id}|${JSON.stringify(Edits.compsOf(id))}` : `@|${entities.size}|${Math.floor(serverNow() / 3000)}`;
-  if (key !== hist.key && (hist.id !== id || !histTimer)) { hist.key = key; if (hist.id !== id) { hist.entries = []; hist.next = null; hist.who = null; hist.paged = false; hist.failed = null; histRetry.reset(); clearTimeout(histTimer); histTimer = null; } hist.id = id; pacedRead(`history:${id ?? '@'}`, () => histLoad(id)); }
+  if (key !== hist.key && (hist.id !== id || !histTimer)) { hist.key = key; if (hist.id !== id) { hist.entries = []; hist.next = null; hist.who = null; hist.openKinds = {}; hist.paged = false; hist.failed = null; histRetry.reset(); clearTimeout(histTimer); histTimer = null; } hist.id = id; pacedRead(`history:${id ?? '@'}`, () => histLoad(id)); }
   const f = [{ t: 'info', label: id ? 'history of' : 'history', value: id ? (componentMapOf(id)?.label ?? id) : 'the whole world, newest first — select a thing for its own', hint: 'from the world log: who did what, when' }];
   const view = historyView(hist.entries, Edits.nameOf, { mode: hist.mode, who: hist.who });
   const people = historyView(hist.entries, Edits.nameOf, { mode: 'top' }).people ?? [];
@@ -1132,13 +1133,18 @@ function historyFields() {
     f.push({ t: 'info', k: `h:${e.seq}`, label: e.ts ? agoWords(e.ts, serverNow()) : `#${e.seq}`, value: e.text ?? `${e.who ?? Edits.nameOf(e.by)} · ${what}`, hint: `${diff ? diff + '\n' : ''}act #${e.act ?? e.seq} in the log${e.ts ? ` · ${new Date(e.ts).toLocaleString()}` : ''}` });
   };
   if (view.mode === 'top') for (const p of view.people) f.push({ t: 'btn', k: `who:${p.by}`, label: `${p.who} — ${p.did.join(' · ')}${p.deeds > 1 ? ` (${p.deeds})` : ''}`, hint: `${p.deeds} change${p.deeds === 1 ? '' : 's'} in what's loaded — click for their history` });
-  else if (view.mode === 'kind') for (const g of view.groups) { f.push({ t: 'info', label: '', value: `${g.kind} (${g.rows.length})` }); g.rows.forEach(row); }
+  else if (view.mode === 'kind') for (const g of view.groups) {
+    const open = !!hist.openKinds[g.kind];
+    f.push({ t: 'group', k: `hk:${g.kind}`, label: `${g.kind} (${g.rows.length})`, open });
+    if (open) g.rows.forEach(row);
+  }
   else view.rows.forEach(row);
-  if (hist.next != null && id) f.push({ t: 'btn', k: 'older', label: 'Older…', hint: 'read further back in the log (a deeper search, 20 at a time); the other views count only what is loaded' });
+  if (hist.next != null) f.push({ t: 'btn', k: 'older', label: 'Older…', unfold: true, hint: `read further back in the log (a deeper search, ${id ? 20 : 30} at a time); the other views count only what is loaded` });
   return f;
 }
 function historyDispatch(action, value) {
   if (action === 'older') histLoad(hist.id, true);
+  else if (action === 'fold' && typeof value === 'string' && value.startsWith('hk:')) { const k = value.slice(3); hist.openKinds[k] = !hist.openKinds[k]; repaintAll(); }
   else if (action === 'mode') { hist.mode = HISTORY_MODES.some(([v]) => v === value) ? value : 'time'; repaintAll(); }
   else if (action === 'who') { hist.who = value || null; repaintAll(); }
   else if (typeof action === 'string' && action.startsWith('who:')) { hist.mode = 'person'; hist.who = action.slice(4); repaintAll(); }

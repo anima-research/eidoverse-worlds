@@ -51,6 +51,7 @@ const reacher = (cal: number[], ann: Record<string, unknown> = {}) => {
   ag.reaching.solveReachEntry = () => ({ state: "pending" });
   return ag;
 };
+const pushRefusal = (ag: any, r: Record<string, unknown>) => ag.reachRefusals.push({ ...r, seq: ++ag.reachRefusalSeq });
 const refusal = (to: string, cls: string, ago = 0) => ({ to, cls, why: "their table says no", limb: "rightHand", ts: Date.now() - ago });
 // a refusal said for this reach, not one said earlier and read back (that one's words say when it was said)
 const fresh = (r: any, who: string) => r.ok === false && new RegExp(`${who}'s consent refused it`).test(r.text) && /nobody saw your hand there/.test(r.text);
@@ -59,21 +60,21 @@ const annCls = pointClass([0, 0, 0], between), calCls = pointClass([0, 0, 0], [b
 check("(the point between them lands in both bodies)", !!annCls && !!calCls);
 {
   const ag = reacher([0.1, 0, 0]);
-  setTimeout(() => ag.reachRefusals.push(refusal("a-cal", calCls)), 60);
+  setTimeout(() => pushRefusal(ag, refusal("a-cal", calCls)), 60);
   const r = await ag.reach("rightHand", { p: between });
   check("a reach refused by the second body it lands in is refused", fresh(r, "Cal"), r.text);
   check("...and withdrawn", !ag.reaches.has("rightHand"));
 }
 {
   const ag = reacher([0.1, 0, 0]);
-  setTimeout(() => ag.reachRefusals.push(refusal("a-ann", annCls)), 60);
+  setTimeout(() => pushRefusal(ag, refusal("a-ann", annCls)), 60);
   const r = await ag.reach("rightHand", { p: between });
   check("...and so is one refused by the first", fresh(r, "Ann"), r.text);
 }
 {
   // the relay says a refusal once per REACH_NOTE_MS, so one said a second ago stands for this reach too
   const ag = reacher([0.1, 0, 0]);
-  ag.reachRefusals.push(refusal("a-cal", calCls, 1000));
+  pushRefusal(ag, refusal("a-cal", calCls, 1000));
   const r = await ag.reach("rightHand", { p: between });
   check("a refusal the second body said a moment ago stands for a reach again, with no invitation to try again (12-13: agents reached 11 times)", r.ok === false && /Cal's consent refused it/.test(r.text) && /That refusal was logged/.test(r.text) && !/try again/i.test(r.text), r.text);
   // ...and, since the hand may have shown while that was checked, it doesn't open with "not shown to anyone" (G2-055)
@@ -87,7 +88,7 @@ const calThere = pointClass([0, 0, 0], [0, 1.2, 0]);
 check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0], ahead) && !!calThere);
 {
   const ag = reacher([2, 0, 0], { q: quarter });
-  setTimeout(() => ag.reachRefusals.push(refusal("a-cal", calThere)), 60);
+  setTimeout(() => pushRefusal(ag, refusal("a-cal", calThere)), 60);
   const r = await ag.reach("rightHand", { p: ahead, space: "Ann" });
   check("a point in a turned body's frame is held to the body it lands in, by its pose's q", fresh(r, "Cal"), r.text);
 }
@@ -95,7 +96,7 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   // this body's own frame, turned by its yaw
   const ag = reacher([2, 0, 0]);
   ag.yaw = Math.PI / 2;
-  setTimeout(() => ag.reachRefusals.push(refusal("a-cal", calThere)), 60);
+  setTimeout(() => pushRefusal(ag, refusal("a-cal", calThere)), 60);
   const r = await ag.reach("rightHand", { p: ahead, space: "self" });
   check("...and so is a point in this body's own frame, by its yaw", fresh(r, "Cal"), r.text);
 }
@@ -106,7 +107,7 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   const ag = reacher([0, 0, -2], { q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], scale: 2 });
   const local = [0, 2, 1.2];
   check("(that point is beside Ann, not in her)", !ag.reaching.reachHolders({ p: local, space: "Ann" }).some((h: any) => h.name === "Ann"));
-  setTimeout(() => ag.reachRefusals.push(refusal("a-cal", calThere)), 60);
+  setTimeout(() => pushRefusal(ag, refusal("a-cal", calThere)), 60);
   const r = await ag.reach("rightHand", { p: local, space: "Ann" });
   check("...and in a pitched, scaled body's frame, by her pose's q, the point unscaled by her size", fresh(r, "Cal"), r.text);
 }
@@ -169,7 +170,7 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   // #14 S4: fresh refusal matches (target, limb) regardless of client-side class drift; body-revoked for touch
   // drops intimate reaches too; named cooldown compares canonical point names without shadowing another point
   const ag = reacher([2, 0, 0]);
-  setTimeout(() => ag.reachRefusals.push({ to: "a-ann", cls: "intimate", why: "their table says no", limb: "rightHand", point: "custom_wing", ts: Date.now() }), 40);
+  setTimeout(() => pushRefusal(ag, { to: "a-ann", cls: "intimate", why: "their table says no", limb: "rightHand", point: "custom_wing", ts: Date.now() }), 40);
   const rFresh = await ag.reach("rightHand", { who: "Ann", point: "custom_wing" });
   check("#14 S4 fresh refusal with server class intimate is caught even when local body isn't loaded (S4b)",
     fresh(rFresh, "Ann") && !ag.reaches.has("rightHand"), rFresh.text);
@@ -181,13 +182,13 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
     !agRev.reaches.has("rightHand"), JSON.stringify([...agRev.reaches.keys()]));
 
   const agCool = reacher([2, 0, 0]);
-  agCool.reachRefusals.push({ to: "a-ann", cls: "intimate", why: "prior chest refusal", limb: "rightHand", point: "chest_front", ts: Date.now() - 1000 });
+  pushRefusal(agCool, { to: "a-ann", cls: "intimate", why: "prior chest refusal", limb: "rightHand", point: "chest_front", ts: Date.now() - 1000 });
   const rHip = await agCool.reach("rightHand", { who: "Ann", point: "hip_l" });
   check("#14 S4 prior chest_front refusal does not shadow an allowed reach to hip_l (different point, same class)",
     rHip.ok !== false && agCool.reaches.has("rightHand"), rHip.text);
 
   const agAlias = reacher([2, 0, 0]);
-  agAlias.reachRefusals.push({ to: "a-ann", cls: "touch", why: "prior shoulder refusal", limb: "rightHand", point: "shoulder_l", ts: Date.now() - 1000 });
+  pushRefusal(agAlias, { to: "a-ann", cls: "touch", why: "prior shoulder refusal", limb: "rightHand", point: "shoulder_l", ts: Date.now() - 1000 });
   const rAlias = await agAlias.reach("rightHand", { who: "Ann", point: "left shoulder" });
   check("#14 S4 cached refusal matches canonical point across wire alias (left shoulder == shoulder_l)",
     rAlias.ok === false && /Ann's consent refused it/.test(rAlias.text) && !agAlias.reaches.has("rightHand"), rAlias.text);
@@ -196,14 +197,14 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   // canonicalize to `neck_back` and falsely refuse — pins targetSpecs wiring at agent-reach.ts:237)
   const agSpec = reacher([2, 0, 0]);
   agSpec.reaching.reachBodySync = () => ({ contactSpecs: { nape: { offset: [0, 1.5, -0.1], tier: "social", declared: true }, neck_back: { bone: "neck", tier: "familiar" } } });
-  agSpec.reachRefusals.push({ to: "a-ann", cls: "touch", why: "prior neck_back refusal", limb: "rightHand", point: "neck_back", ts: Date.now() - 1000 });
+  pushRefusal(agSpec, { to: "a-ann", cls: "touch", why: "prior neck_back refusal", limb: "rightHand", point: "neck_back", ts: Date.now() - 1000 });
   const rNape = await agSpec.reach("rightHand", { who: "Ann", point: "nape" });
   check("#14 R5 S3 targetSpecs keeps declared nape distinct from cached neck_back refusal (kills S4-noSpecs)",
     rNape.ok !== false && agSpec.reaches.has("rightHand"), rNape.text);
 
   // #14 Slice 2: fresh `near` refusal caught + withdrawn, cached `near` cooldown catches same/closer distance without blocking a cup further away
   const agNear = reacher([5, 0, 0]);
-  setTimeout(() => agNear.reachRefusals.push({ to: "a-ann", cls: "near", why: "that's too close to a-ann", limb: "rightHand", ts: Date.now() }), 40);
+  setTimeout(() => pushRefusal(agNear, { to: "a-ann", cls: "near", why: "that's too close to a-ann", limb: "rightHand", ts: Date.now() }), 40);
   const rNearFresh = await agNear.reach("rightHand", { p: [0.45, 1.0, 0] });
   const withdrawnFresh = !agNear.reaches.has("rightHand");
   const rNearCool = await agNear.reach("rightHand", { p: [0.40, 1.0, 0] });
