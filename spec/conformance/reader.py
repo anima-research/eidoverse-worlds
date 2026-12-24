@@ -251,8 +251,15 @@ def _int(v, lo=0):
 
 
 def check_genesis(b):
-    """Returns None if the genesis body is well formed, else raises Malformed. Its fields are exact: a stray one (`minor`
-    included) is malformed."""
+    """Returns None if the genesis body is well formed, the features it requires that this reader lacks, else raises
+    Malformed. The features come first: a world that needs a newer engine may have keys or fields only that engine can
+    judge. Its fields are exact: a stray one (`minor` included) is malformed."""
+    r = check_requires(b.get("requires"))
+    if r:
+        raise Malformed("genesis-requires", r[1])
+    lacks = [i for i in b.get("requires") or [] if i not in KNOWN_FEATURES]
+    if lacks:
+        return lacks
     extra = set(b) - GENESIS_FIELDS
     if extra:
         raise Malformed("genesis-field", ",".join(sorted(extra)))   # GUESS-27: the fields are exact
@@ -286,9 +293,6 @@ def check_genesis(b):
                 and p["world"].startswith("sha256:") and _HEX64.match(p["world"][7:]) and _int(p["seq"])
                 and isinstance(p["head"], str) and _HEX64.match(p["head"])):
             raise Malformed("genesis-parent", repr(p)[:60])
-    r = check_requires(b.get("requires"))
-    if r:
-        raise Malformed("genesis-requires", r[1])
     if "provenance" in b:
         p = check_provenance(b["provenance"])
         if p:

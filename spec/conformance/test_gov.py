@@ -6,7 +6,7 @@ import base64, hashlib, json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 from gov import governance, gov_message
-from reader import jcs
+from reader import jcs, KNOWN_FEATURES
 
 passed = failed = 0
 def check(name, ok, got=""):
@@ -64,6 +64,7 @@ ev = world([[a], [b]], s, [({"owners": [[a], [b], [c1]]}, [(B, b)])])
 check("GV8 tier 1 may add a tier 2 below itself", ev[0]["valid"], ev)
 
 # GV10–GV12: requiresAdd (§F F-1) is a governance decision like any other: a tier's quorum signs it, the union only grows
+KNOWN_FEATURES.add("m:n@1")   # these worlds' genesis requires it
 r = world([[a], [b]], s, [({"requiresAdd": ["x:y@1"]}, [(B, b)]), ({"requiresAdd": ["a:b@1", "z:z@1"]}, [(A, a)])], full=True, requires=["m:n@1"])
 check("GV10 a requiresAdd signed by a tier is valid, and the world's requires is the sorted union", r["events"][0]["valid"] and r["events"][0]["act"] == "requires" and r["events"][1]["valid"] and r["requires"] == ["a:b@1", "m:n@1", "x:y@1", "z:z@1"], r)
 r = world([[a], [b]], s, [({"requiresAdd": ["m:n@1"]}, [(A, a)]), ({"requiresAdd": ["z:z@1", "a:b@1"]}, [(A, a)]), ({"requiresAdd": []}, [(A, a)]), ({"requiresAdd": ["A:b@1"]}, [(A, a)])], full=True, requires=["m:n@1"])

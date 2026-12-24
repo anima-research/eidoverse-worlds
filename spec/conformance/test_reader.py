@@ -338,6 +338,7 @@ bad19 = {
     "19q-genesis-bad-requires": (gen_with(requires=["b:b@1", "a:a@1"]), "no-world", "malformed:genesis-requires"),
     "19r-genesis-bad-provenance": (gen_with(provenance=dict(PROV, writer={k: v for k, v in PROV["writer"].items() if k != "sourceTreeSha256"})), "no-world", "malformed:genesis-provenance"),
     "19s-genesis-unknown-feature": (gen_with(requires=["x:unknown@1"]), "unsupported-feature", "unsupported-feature"),
+    "19v-genesis-unknown-feature-key": (gen_with(requires=["x:signatures@1"], sequencer="x-newer:AAAA", owners=[["x-newer:BBBB"]], x_field=1), "unsupported-feature", "unsupported-feature"),
 }
 for nm, (gl, want, code) in bad19.items():
     r = gen_log(nm, gl)
