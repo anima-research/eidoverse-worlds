@@ -196,7 +196,7 @@ const pointerVeto = () => pointerVetoes.some((f) => f());
 export function setPointerVeto(fn) { pointerVetoes.push(fn); }
 setBuildingProbe(() => mode === 'edit', () => mode !== null);
 
-const outlines = new Map();
+const outlines = new Map(), STAND_IN = new THREE.Vector3(0.4, 0.4, 0.4);
 function outlineFor(id) {
   let h = outlines.get(id);
   if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = h.userData.overlay = true; h.visible = false; scene.add(h); outlines.set(id, h); }
@@ -213,12 +213,12 @@ function markPicked(ids) {
   picked = marks; return own;
 }
 /** Every selected thing outlined, the first one brighter. What has no shape to outline wears its octahedron or its light's shape, or a
- *  box when it has neither (one still loading; a headset draws no outline). Viewport ▾ bounding boxes: a box round each as well. The first
+ *  box when it has neither (one still loading, a small one where it will stand; a headset draws no outline). What is hidden in my view wears nothing. Viewport ▾ bounding boxes: a box round each as well. The first
  *  MM.MAX_GROUP boxes are measured again every frame, and MM.MAX_GROUP of the rest in turn, so a big selection costs a bounded amount a frame. */
 function drawOutlines() {
   const s = Sel.selection(), all = mode !== null && s.kind === 'things' ? s.ids : [];
   if (mode === null) clearSelectOutline();
-  const marked = markPicked(all), drawn = mode === null ? new Map() : syncSelectOutline(all.filter((id) => !boxed(id)), entities), ids = all.filter((id) => (boxesWanted() && !boxed(id)) || (!drawn.has(id) && !marked.has(id)));
+  const marked = markPicked(all), drawn = mode === null ? new Map() : syncSelectOutline(all.filter((id) => !boxed(id)), entities), ids = all.filter((id) => !outOfMyView(entities.get(id)) && ((boxesWanted() && !boxed(id)) || (!drawn.has(id) && !marked.has(id))));
   for (const [id, h] of outlines) if (!ids.includes(id)) { h.removeFromParent(); h.dispose?.(); outlines.delete(id); }
   const extra = ids.length - MM.MAX_GROUP, from = extra > 0 ? (outlineTurn = (outlineTurn + MM.MAX_GROUP) % extra) : 0;
   ids.forEach((id, i) => {
@@ -227,7 +227,7 @@ function drawOutlines() {
     if (!o) { h.visible = false; return; }
     const k = i - MM.MAX_GROUP;
     if (h.visible && k >= 0 && (k - from + extra) % extra >= MM.MAX_GROUP) return;
-    o.updateWorldMatrix(true, true); h.box.setFromObject(o); h.visible = true;
+    o.updateWorldMatrix(true, true); h.box.setFromObject(o); if (h.box.isEmpty()) h.box.setFromCenterAndSize(o.getWorldPosition(_mc), STAND_IN); h.visible = true;
   });
 }
 

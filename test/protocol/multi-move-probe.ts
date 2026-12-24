@@ -373,11 +373,11 @@ try {
     check("MM45 …and the gizmo's redo put the chair's label back", await redone("redo me too"), disk().entities[NODE.get("mm-chair")]?.c.label);
     await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); return (await W.sendOps([OP.unset('mm-chair', 'label')], { what: 'unlabel the chair' })).ok;`);
     { const tf51 = () => JSON.stringify(["mm-box", "mm-tbl"].map((n) => disk().entities[NODE.get(n)]?.c.transform ?? null));
-      const n51 = myActs().length, before51 = tf51();
+      const n51 = myActs().length, before51 = tf51(), at51 = ["mm-box", "mm-tbl"].map((n) => disk().entities[NODE.get(n)].c.transform);
       await midCancel("MM51 Alt+R (a scale reset) mid-drag cancels the drag (the box and the table back where the log has them, every sample ended, no move written), then resets",
-        () => key("KeyR", { altKey: true }), () => true, (x) => x.e.verb !== "batch" || (x.e.body?.args?.requests?.length ?? 0) <= 1);
+        () => key("KeyR", { altKey: true }), () => true, (x) => (x.e.body?.args?.requests ?? []).every((r) => at51.some((t) => t.pos.every((v, i) => Math.abs(v - r.args.value.pos[i]) < 1e-6))));   // the reset's own act leaves every place as it was
       const resets = myActs().slice(n51).filter((x) => x.e.verb !== "undo").length;
-      check("MM51 …and the reset went ahead after the drag ended, with one act for each thing it reset", resets > 0, { resets, acts: actsSince(n51) });
+      check("MM51 …and the reset went ahead after the drag ended, as one act for the two", resets === 1, { resets, acts: actsSince(n51) });
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => tf51() === before51, 6000);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }

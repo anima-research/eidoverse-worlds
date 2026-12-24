@@ -268,23 +268,25 @@ export const WIDGETS = {
   range: {
     // a bar, and its number beside it to type or drag: typed, it may pass the bar's end, up to what the field takes
     dom(f, D) { const { row, setLabel, edit, el, stepper } = D;
-      let { lo, hi, st, dp } = FACTS.range(f); const numOf = (x, v) => ({ ...x, value: v, min: lo, max: undefined, softMax: hi, step: st, dp, compact: true });
-      const reach = (v) => { if (f.softMax !== undefined) hi = barEnd(hi, v); if (+sl.max !== hi) sl.max = hi; };   // it grows with the value, once the write is taken, and stays: a bar that shrank would move under the hand
-      const sl = el('input', 'sp-range'); sl.type = 'range'; sl.min = lo; sl.max = hi; sl.step = st; sl.value = f.value ?? lo; sl.disabled = !!f.disabled;
+      let { lo, hi, st, dp } = FACTS.range(f); const numOf = (v) => ({ ...f, value: v, min: lo, max: undefined, softMax: hi, step: st, dp, compact: true });
+      const sl = el('input', 'sp-range'); sl.type = 'range'; const ends = () => { sl.min = lo; sl.max = hi; sl.step = st; };
+      ends(); sl.value = f.value ?? lo; sl.disabled = !!f.disabled;
       const paint = () => sl.style.setProperty('--p', `${((sl.value - lo) / (hi - lo || 1)) * 100}%`);
-      const num = stepper(+(f.value ?? lo), numOf(f, f.value ?? lo), (v, o) => { sl.value = v; paint(); edit(f.k, v, null, o); });
+      const num = stepper(+(f.value ?? lo), numOf(f.value ?? lo), (v, o) => { sl.value = v; paint(); edit(f.k, v, null, o); });
       paint();
-      const face = () => { paint(); num.update({ ...numOf(f, +sl.value), mixed: false }); };
+      const face = () => { paint(); num.update({ ...numOf(+sl.value), mixed: false }); };
       // a bar let go after Esc still says input and change, by the pointer: until it lifts, they put it back where it was
       let from = +sl.value, gone = false, unlisten = null;
       const over = () => { unlisten?.(); unlisten = null; };
-      const cancel = () => { over(); gone = true; sl.value = from; face(); edit(f.k, from, null, { live: true, end: true }); };
+      const cancel = () => { over(); gone = true; sl.value = from; paint(); num.update(numOf(from)); edit(f.k, from, null, { live: true, end: true }); };
       sl.onpointerdown = () => { gone = false; from = +sl.value; };
-      sl.onpointerup = () => setTimeout(() => { if (unlisten) cancel(); }, 0);   // back where it began: the browser says no change
+      sl.onpointerup = () => setTimeout(() => { if (unlisten) (f.mixed ? sl.onchange : cancel)(); }, 0);   // back where it began: the browser says no change. Several that differ all show it, so it is one
       sl.oninput = () => { if (gone) { sl.value = from; return; } unlisten ??= onEscape(cancel); face(); edit(f.k, +sl.value, null, { live: true }); };
       sl.onchange = () => { over(); if (gone) return; face(); edit(f.k, +sl.value); };
-      row.update = (nf, other) => { setLabel(nf); sl.disabled = num.num.disabled = !!nf.disabled; if (unlisten) return; if (other) { f = nf; hi = f.softMax ?? hi; }   // another thing's value: its bar ends where its own needs
-        reach(+(nf.value ?? lo)); if (!num.scrubbing()) { sl.value = nf.value ?? lo; paint(); } num.update(numOf(nf, nf.value ?? lo)); };
+      row.update = (nf, other) => { setLabel(nf); sl.disabled = num.num.disabled = !!nf.disabled; if (unlisten) return;
+        const stretched = other ? -Infinity : hi;   // the bar grows with the value, once the write is taken, and stays: one that shrank would move under the hand. Another thing's bar is its own
+        f = nf; ({ lo, hi, st, dp } = FACTS.range(f)); hi = Math.max(hi, stretched); ends();
+        if (!num.scrubbing()) { sl.value = f.value ?? lo; paint(); } num.update(numOf(f.value ?? lo)); };
       row.append(sl, num);
     },
     legacy(f, P) { const { g, regions, C, font, pad, vx, width, rowH, y, roundRect } = P;
