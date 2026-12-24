@@ -16,7 +16,7 @@
 // already in it, and weighs it by metalness, so a glossy floor of wood or stone reflects nothing; its other mode wants a
 // denoiser over time. What differs from Godot: its fades, step count and depth tolerance are fixed here (reserved names).
 // Not in a headset: post.js draws no pipeline there. What it cannot show is what no camera sees: the underside of a table, what
-// is off screen (it fades out towards the edges), what is hidden behind something.
+// is off screen (it fades out towards the edges), what is hidden behind something, and what faces away from the eye (a floor looked down on).
 import { THREE } from '../core.js';
 import { CONFIG } from '../base.js';
 import { isPolished } from './prepass.js';
@@ -24,6 +24,7 @@ import { Fn, If, Loop, Break, float, int, vec2, vec3, vec4, uv, screenUV, ivec2,
 
 export const SSR_ROUGH = Object.freeze([0.3, 0.6]);   // full below the first, none past the second
 const STEPS = 56, REFINE = 6, RAY_M = 30;   // RAY_M: how far a ray goes
+const ONWARD = [0, 0.4];   // cosine between the way we look and the way it goes on
 const LINES = 1080;   // the blur is the same share of the screen at any size
 
 let TEX = null; const uLod = uniform(0);
@@ -60,6 +61,9 @@ export function makeSsr(pre, last, camera) {
     // a polished lit surface (prepass.js: the normal's length), and a frame to read
     If(d0.lessThan(1).and(isPolished(n0)).and(u.known.greaterThan(0.5)), () => {
       const P = at(p0, d0).toConst(), N = normalize(n0.xyz).toConst(), R = normalize(reflect(normalize(P), N)).toConst();
+      // A ray that turns back toward the eye would need the side of things the eye doesn't see: from above, a floor showed torn scraps of
+      // whoever stood on it (R 12-23). So it fades as it turns, and the probe's picture shows: a floor seen at 33° keeps it whole, at 45° has none.
+      const onward = smoothstep(ONWARD[0], ONWARD[1], dot(R, normalize(P))).toConst();
       // the ray's end, before the eye's near plane; its line on screen, cut at the screen's edge
       const len = R.z.greaterThan(0).select(min(float(RAY_M), P.z.negate().sub(u.near).div(max(R.z, 1e-4)).mul(0.98)), float(RAY_M)).toConst();
       const h0 = u.proj.mul(vec4(P, 1)).toConst(), h1 = u.proj.mul(vec4(P.add(R.mul(len)), 1)).toConst();
@@ -82,7 +86,7 @@ export function makeSsr(pre, last, camera) {
         const inside = w.w.greaterThan(0).and(lq.x.greaterThan(0)).and(lq.x.lessThan(1)).and(lq.y.greaterThan(0)).and(lq.y.lessThan(1));
         If(dq.lessThan(1).and(close).and(front).and(inside), () => {
           const edge = min(min(q.x, q.x.oneMinus()), min(q.y, q.y.oneMinus())), far = length(Q.sub(P)).div(RAY_M);
-          const sure = smoothstep(0, 0.08, edge).mul(smoothstep(0.6, 1, far).oneMinus()).toConst();
+          const sure = smoothstep(0, 0.08, edge).mul(smoothstep(0.6, 1, far).oneMinus()).mul(onward).toConst();
           out.assign(vec4(clamp(last.sample(lq).level(0).rgb, vec3(0), vec3(64)).mul(sure), sure));
         });
       });
