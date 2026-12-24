@@ -693,7 +693,7 @@ export class AgentSenses {
       const xyz = posePosition(p.pose);
       const pres = presenceLabel({ presence: (p.pose as { presence?: unknown } | null)?.presence, stalled: p.stalled });
       const presNote = `${pres !== "present" ? `; ${pres}` : ""}${this.a.hidden.isHidden(p.id) ? "; hidden by you" : this.a.hidden.isMuted(p.id) ? "; muted for you" : ""}`;
-      if (!p.pose || !xyz) { L.push(`  - ${p.id} (just arrived, position unknown${pres !== "present" ? `, ${pres}` : ""})`); continue; }
+      if (!p.pose || !xyz) { L.push(`  - ${p.id} (just arrived, position unknown${presNote})`); continue; }
       const [x, , z] = xyz;
       const dx = x - me.x, dz = z - me.z;
       const doing = { idle: "standing", walk: "walking", run: "running", sit: "sitting", sitchair: "sitting on a chair", lie: "lying down" }[p.pose.clip] ?? p.pose.clip;
