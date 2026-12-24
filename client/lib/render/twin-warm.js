@@ -37,12 +37,14 @@ async function compileInto(into, start) {
  *  (each one object or several), or its programs holding `features` (lightfeatures.js). `live()`: still wanted? */
 export function warmTwin(change, live) {
   // one change at a time, each made ahead of the scene the last one left: two made side by side are each ready alone, and the
-  // two together are programs nobody made (global illumination and an oval spotlight, 12-23: 5 s in one frame)
-  const mine = last.then(() => (live() ? makeAhead(change, live) : 0));
-  last = mine.catch(() => {}).then(() => new Promise(requestAnimationFrame));   // the caller makes its change first
+  // two together are programs nobody made (global illumination and an oval spotlight, 12-23: 5 s in one frame). One that has
+  // been taken back holds up nobody (gi-test K6, K7).
+  const turn = { live }, mine = Promise.all([...turns].filter((t) => t.live()).map((t) => t.over)).then(() => (live() ? makeAhead(change, live) : 0));
+  turn.over = mine.catch(() => {}).then(() => new Promise(requestAnimationFrame)).then(() => { turns.delete(turn); });   // the caller makes its change first
+  turns.add(turn);
   return mine;
 }
-let last = Promise.resolve();
+const turns = new Set();
 async function makeAhead({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
   const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (clusterlights.js)
