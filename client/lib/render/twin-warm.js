@@ -10,15 +10,20 @@ import { warm, P_AMBIENT } from './warmqueue.js';
  *  Seen from the next frames that draw the scene, with the target, the outputs and the shading context (ambient occlusion,
  *  reflections: post.js) it is drawn with; null when none does (in a headset the view has a camera of its own: made as before). */
 let looking = null;   // one look at a time, shared: two that overlapped left the first one's ear on every draw for good
-const drawnInto = () => (looking ??= new Promise((done) => {
+function drawnInto() {
+  if (looking) return looking;
+  const mine = looking = look(), over = () => { if (looking === mine) looking = null; }; mine.then(over, over);   // one that failed is not remembered
+  return mine;
+}
+const look = () => new Promise((done) => {
   const objects = renderer._objects, get = objects.get, tally = new Map(), t0 = performance.now(); let frame = 0;
   objects.get = function (...a) {
     if (a[2] === scene && a[3] === camera && !a[7] && !scene.overrideMaterial && !renderer._compilationPromises) {
       const t = tally.get(a[5]) ?? { context: a[5], n: 0, target: renderer.getRenderTarget(), mrt: renderer.getMRT(), shading: renderer.contextNode }; t.n++; tally.set(a[5], t); }
     return get.apply(objects, a); };
-  const look = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(look); return; } objects.get = get; done([...tally.values()].sort((x, y) => y.n - x.n)[0] ?? null); };
-  requestAnimationFrame(look);
-}).finally(() => { looking = null; }));   // one that failed is not remembered
+  const next = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(next); return; } objects.get = get; done([...tally.values()].sort((x, y) => y.n - x.n)[0] ?? null); };
+  requestAnimationFrame(next);
+});
 /** Run `f` with the renderer as `into` was drawn. A shader is written for the outputs set at that moment: without TAA's
  *  velocity and mask, or SSIL's albedo, WebGPU refuses the pipeline, and every wall and floor went undrawn (12-23). */
 function pointedAt(into, f) {

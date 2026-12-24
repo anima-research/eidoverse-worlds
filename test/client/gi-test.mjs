@@ -175,11 +175,11 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   const next = bakeFor(St.state.st, 'room', 0x3400); edit((es) => { es.room['gi-volume'] = { bake: next }; }); await run(50);
   check('K9 …until it is baked again', gridsIn().length === 1 && gridsIn()[0] !== g0 && (await status()).is === 'baked', G.giDebug());
 
-  // twin-warm.js waits here for frames that draw the scene, and none comes: a new grid stays on its way
-  const raf = globalThis.requestAnimationFrame, first = gridsIn()[0]; core.renderer._objects = { get() {} }; globalThis.requestAnimationFrame = () => 0;
+  // twin-warm.js waits here for frames that draw the scene, and none comes (a page in the background: its frames are kept till it is back): a new grid stays on its way
+  const raf = globalThis.requestAnimationFrame, first = gridsIn()[0]; core.renderer._objects = { get() {} }; const kept = []; globalThis.requestAnimationFrame = (f) => kept.push(f);
   const third = bakeFor(St.state.st, 'room', 0x3000); edit((es) => { es.room['gi-volume'] = { bake: third }; }); await run(50);
   const waiting = G.giDebug().coming === 'room' && gridsIn()[0] === first && !first.disposed, late = LP.made.at(-1); edit((es) => { es.room['gi-volume'] = { bake: next }; }); await run(50);
-  delete core.renderer._objects; globalThis.requestAnimationFrame = raf;
+  globalThis.requestAnimationFrame = raf; for (const f of kept) raf(f); await run(50); delete core.renderer._objects;
   check('K6 a new bake\'s grid waits for its shaders while the old one lights the room; taken back meanwhile, it is freed and never joins', waiting && late.disposed && gridsIn().length === 1 && gridsIn()[0] === first && G.giDebug().coming === null, [waiting, late.disposed, gridsIn().length]);
 
   await fresh(); store.set('b'.repeat(64), store.get(bake.slice(7))); St.hydrate(giRoom({ bake: `sha256:${'b'.repeat(64)}` }, lampAt(20))); await run(50); const forged = await status();
