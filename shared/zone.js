@@ -8,6 +8,15 @@ const fin = Number.isFinite;
 const v3 = (x) => Array.isArray(x) && x.length === 3 && x.every(fin);
 const cmp = (a, b) => a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/** Thing `id`'s box zone as it stands in world space: {center, q, size (along its own axes), scale, toLocal(p)}. Null when it has no box, or
+ *  a global one, or is switched off, itself or by what it hangs under. */
+export function boxZoneOf(st, id, poseOf = (x) => worldPose(st, x)) {
+  const z = st.entities[id]?.c?.zone; if (id === "@world" || z?.shape !== "box" || z.global === true || !v3(z.size) || offChain(st, id)) return null;
+  const pose = poseOf(id); if (!pose) return null;
+  const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1], q = Array.isArray(pose.q) && pose.q.length === 4 && pose.q.every(fin) ? [...pose.q] : [0, 0, 0, 1], center = [...pose.pos];
+  return { center, q, size: z.size.map((x, i) => Math.abs(x) * scale[i]), scale, toLocal: (p) => qRotate(qConj(q), [p[0] - center[0], p[1] - center[1], p[2] - center[2]]) };
+}
+
 /** {bodies, exclusions} in the order they apply (priority ascending, then id: the last one a point is in wins, mediumAt's rule).
  *  A body is {id, global, priority, water, center, size, q, toLocal, top, bottom}; @world's level is the one global body
  *  ({id: '@world', global: true, priority: -Infinity, water, top}). `poseOf(id)` → {pos, q, scale} in world space (a renderer
@@ -18,11 +27,8 @@ export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
     const c = st.entities[id]?.c ?? {};
     if (id === "@world") { if (c.water && fin(c.water.level)) bodies.push({ id, global: true, priority: -Infinity, water: c.water, top: c.water.level }); continue; }
     const wet = c.water && typeof c.water === "object", dry = c["water-exclusion"] && typeof c["water-exclusion"] === "object";
-    if (!(wet || dry) || c.zone?.shape !== "box" || c.zone.global === true || !v3(c.zone.size) || offChain(st, id)) continue;
-    const pose = poseOf(id); if (!pose) continue;
-    const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1], q = pose.q ?? [0, 0, 0, 1], center = [...pose.pos];
-    const size = c.zone.size.map((x, i) => Math.abs(x) * scale[i]);
-    const toLocal = (p) => qRotate(qConj(q), [p[0] - center[0], p[1] - center[1], p[2] - center[2]]);
+    const box = wet || dry ? boxZoneOf(st, id, poseOf) : null; if (!box) continue;
+    const { center, size, q, scale, toLocal } = box;
     const priority = Number.isInteger(c.zone.priority) ? c.zone.priority : 0;
     if (wet) {
       const zoneTop = center[1] + size[1] / 2, bottom = center[1] - size[1] / 2;
@@ -47,10 +53,7 @@ export function physicsVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}
     const priority = Number.isInteger(c.zone.priority) ? c.zone.priority : 0, factor = fin(a.factor) && a.factor > 0 ? a.factor : 1;
     const modes = Array.isArray(a.modes) && a.modes.length ? a.modes : null;
     if (c.zone.global === true) { out.push({ id, global: true, priority, kind: a.kind, factor, modes }); continue; }
-    if (c.zone.shape !== "box" || !v3(c.zone.size)) continue;
-    const pose = poseOf(id); if (!pose) continue;
-    const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1], q = pose.q ?? [0, 0, 0, 1], center = [...pose.pos];
-    out.push({ id, global: false, priority, kind: a.kind, factor, modes, size: c.zone.size.map((x, i) => Math.abs(x) * scale[i]), toLocal: (p) => qRotate(qConj(q), [p[0] - center[0], p[1] - center[1], p[2] - center[2]]) });
+    const box = boxZoneOf(st, id, poseOf); if (box) out.push({ id, global: false, priority, kind: a.kind, factor, modes, size: box.size, toLocal: box.toLocal });
   }
   return out.sort(cmp);
 }
@@ -61,11 +64,9 @@ export function reflectionProbesOf(st, { poseOf = (id) => worldPose(st, id) } = 
   const out = [];
   for (const id of Object.keys(st?.entities ?? {})) {
     const c = st.entities[id]?.c ?? {}, z = c.zone;
-    if (id === "@world" || !c["reflection-probe"] || typeof c["reflection-probe"] !== "object" || z?.shape !== "box" || z.global === true || !v3(z.size) || offChain(st, id)) continue;
-    const pose = poseOf(id); if (!pose || !v3(pose.pos)) continue;
-    const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1], q = Array.isArray(pose.q) && pose.q.length === 4 && pose.q.every(fin) ? [...pose.q] : [0, 0, 0, 1];
-    const size = z.size.map((x, i) => Math.abs(x) * scale[i]); if (!size.every((x) => x > 0)) continue;
-    out.push({ id, center: [...pose.pos], q, size, priority: Number.isInteger(z.priority) ? z.priority : 0, blend: fin(z.blend) && z.blend > 0 ? z.blend : 0, weight: fin(z.weight) ? Math.max(0, Math.min(1, z.weight)) : 1 });
+    const box = c["reflection-probe"] && typeof c["reflection-probe"] === "object" ? boxZoneOf(st, id, poseOf) : null;
+    if (!box || !v3(box.center) || !box.size.every((x) => x > 0)) continue;
+    out.push({ id, center: box.center, q: box.q, size: box.size, priority: Number.isInteger(z.priority) ? z.priority : 0, blend: fin(z.blend) && z.blend > 0 ? z.blend : 0, weight: fin(z.weight) ? Math.max(0, Math.min(1, z.weight)) : 1 });
   }
   const vol = (p) => p.size[0] * p.size[1] * p.size[2];
   return out.sort((a, b) => b.priority - a.priority || vol(a) - vol(b) || (a.id < b.id ? 1 : -1));

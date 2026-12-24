@@ -11,6 +11,7 @@
 import { sha256Bytes } from "./protocol/hash.js";
 import { r3 } from "./protocol/round.js";   // a millimetre; JSON writes -0 as 0
 import { worldPose, offChain } from "./protocol/simlayer.js";
+import { boxZoneOf } from "./zone.js";
 import { qRotate, qConj, qMul } from "./rot.js";
 
 export const MAGIC = "EIGI", VERSION = 2, COEFFICIENTS = 27, MAX_PROBES = 1000, MAX_LISTED = 4096;
@@ -64,7 +65,7 @@ export function moves(things, id) { for (let k = id, n = 0; k && n < 33; k = thi
 export const movingParts = (c) => [...(typeof c?.openable?.part === "string" ? [c.openable.part] : []), ...Object.keys(c ?? {}).filter((k) => isMotion(k) && typeof c[k]?.node === "string").map((k) => c[k].node)];
 
 // ---- the volumes ----
-const fin = Number.isFinite, vec = (x, n) => Array.isArray(x) && x.length === n && x.every(fin);
+const fin = Number.isFinite;
 const clamp = (x, lo, hi, d) => (fin(x) ? Math.min(hi, Math.max(lo, x)) : d);   // the registry's ranges (componentspec gi-volume)
 /** The volumes in a fold (zone.js foldOfView): [{id, center, q, size, energy, spacing, bounces, blend, bake}]. `size` is the
  *  zone's box as it stands, along its own axes, `q` its turn. */
@@ -72,10 +73,8 @@ export function giVolumesOf(st) {
   const out = [];
   for (const id of Object.keys(st?.entities ?? {}).sort()) {
     const c = st.entities[id].c, g = c["gi-volume"];
-    if (id === "@world" || !g || typeof g !== "object" || c.zone?.shape !== "box" || c.zone.global === true || !vec(c.zone.size, 3) || offChain(st, id)) continue;
-    const pose = worldPose(st, id); if (!pose) continue;
-    const scale = vec(pose.scale, 3) ? pose.scale.map(Math.abs) : [1, 1, 1];
-    out.push({ id, center: [...pose.pos], q: vec(pose.q, 4) ? pose.q : [0, 0, 0, 1], size: c.zone.size.map((x, i) => Math.abs(x) * scale[i]), bake: typeof g.bake === "string" ? g.bake : null,
+    const box = g && typeof g === "object" ? boxZoneOf(st, id) : null; if (!box) continue;
+    out.push({ id, center: box.center, q: box.q, size: box.size, bake: typeof g.bake === "string" ? g.bake : null,
       energy: clamp(g.energy, 0, 16, 1), spacing: clamp(g.spacing, 0.25, 8, 1.5), bounces: Math.round(clamp(g.bounces, 0, 2, 1)), blend: clamp(c.zone.blend, 0, 1e3, 0) });
   }
   return out;
