@@ -6,7 +6,7 @@
 import { suite } from '../gate/suite.ts';
 import { easeEye, makeEyeEase } from '../../client/lib/player/eyeease.js';
 const S = suite('eyeease');
-type P = [number, number, number]; type Body = (t: number) => { p: P; speed?: number; vy?: number };
+type P = [number, number, number]; type Body = (t: number) => { p: P; speed?: number; vy?: number; carried?: boolean };
 function run(body: Body, secs: number, fps: number) {
   const s = makeEyeEase(), out: { t: number; p: P; eye: P }[] = [];
   for (let i = 0; i <= secs * fps; i++) { const t = i / fps, b = body(t); out.push({ t, p: b.p, eye: easeEye(s, b.p, 1 / fps, b) as P }); }
@@ -39,5 +39,11 @@ for (const [name, body] of [
 }
 { const r = all((fps) => { const x = run((t) => ({ p: [t < 0.5 ? 0 : 5 * (t - 0.5), 1, 0], speed: 0 }), 2, fps).at(-1)!; return round(Math.abs(x.p[0] - x.eye[0])); });
   S.check('EE2 a lift that goes from still to 5 m/s in one frame, its rider at speed 0: the eye has caught up, and stays', every(r, (x) => x <= 0.01), r); }
+// ---- EE3: what Tycho's cold read found (12-23) ----
+{ const s = makeEyeEase(), dt = 1 / 60; easeEye(s, [0, 1, 0], dt); easeEye(s, [2, 1, 0], dt); const one = easeEye(s, [3, 1, 0], dt)[0];
+  S.check('EE3 a second pop right after the first (the seat, then the seated head) is eased as well', one < 0.5, { one }); }
+{ const x = run((t) => ({ p: [Math.floor(t / 0.066) * 0.92, 1, 0], speed: 0, carried: true }), 3, 60).at(-1)!; S.check('EE3 a passenger moved 15 times a second is not left behind their own head', Math.abs(x.p[0] - x.eye[0]) < 0.01, x); }
+{ const s = makeEyeEase(), dt = 1 / 60; easeEye(s, [0, 1, 0], dt); easeEye(s, [0, 1.5, 0], dt); const held = easeEye(s, [0, 1.5, 0], 0)[1]; easeEye(s, [0, NaN, 0], dt); const after = easeEye(s, [0, 1.5, 0], dt)[1];
+  S.check('EE3 a frame of no time keeps the glide, and a bad number lasts its own frame only', held < 1.1 && after > 1 && after < 1.2, { held, after }); }
 { const s = makeEyeEase(); easeEye(s, [0, 1.5, 0], 1 / 60); S.check('EE2 a teleport takes the view along', easeEye(s, [30, 1.5, 0], 1 / 60)[0] === 30, null); }
 S.done();
