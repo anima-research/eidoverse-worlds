@@ -5,7 +5,7 @@
 //   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
 //   EN  the construct's environment: its gradient with no sky, the sky's own under a basic one; the sky's share at 0 takes its diffuse, not its reflections
 //   PG  a world made before the tiled ground (no stored tone curve) stands on the plain one under its sky
-//   WA  the construct under water: its stars hidden, its ground wearing the water's fog
+//   WA  the construct under water: its dome hidden, its ground wearing the water's fog
 //   SU  a directional light is the sun: a turning thing turns it, and deleting it hands back the sun it found (no sky)
 //   bun test/client/render-construct-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
@@ -119,17 +119,17 @@ try {
       there && dist <= 3 && dist2 <= 3, JSON.stringify({ error: gf2.error, floor: F, ground: G, dist, floor2: F2, ground2: G2, dist2 })); }
 
   // ---- CL: this world has no terrain, so with its sky removed it is the construct: no sky is drawn, and the scene stands
-  // at rest (core.js REST) as it does before any sky, under the construct's own stars (sky/construct.js), which are never
+  // at rest (core.js REST) as it does before any sky, under the construct's own dome (sky/construct.js), which is never
   // shown under a sky ----
   const rest = () => js(`const { scene, sun, hemi, REST } = await import('/lib/core.js'), sky = await import('/lib/sky/sky.js'), con = await import('/lib/sky/construct.js');
-    return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), stars: con.constructSkyShown(), envNow: await (await import('/lib/sky/sky_baked.js')).environmentProbe(), want: REST.env, env: scene.environment?.name ?? null, exposure: (await import('/lib/core.js')).renderer.toneMappingExposure, bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
+    return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), dome: con.constructSkyShown(), envNow: await (await import('/lib/sky/sky_baked.js')).environmentProbe(), want: REST.env, env: scene.environment?.name ?? null, exposure: (await import('/lib/core.js')).renderer.toneMappingExposure, bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
       sun: sun.intensity, hemi: hemi.intensity, wantSun: REST.sun[1], wantHemi: REST.hemi[2], impl: sky.skyImpl(), logged: !!sky.loggedSky() };`);
   const drawn = await rest();
   const gone2 = await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
   await until("The world's sky is taken down after it is removed.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
   const after = await rest();
-  check("CL1 A sky removed from a world on the default ground leaves no sky drawn: the scene's dark behind, its haze in the fog, the two plain lights; the construct's stars are shown then, and were not under the sky; the environment is still the one persistent texture and the exposure is 1.",
-    gone2?.ok && drawn.logged && drawn.impl !== null && after.impl === null && !after.logged && after.bg === after.dark && after.fog === after.haze && drawn.stars === false && after.stars === true && after.env === 'sky_baked_env' && after.exposure === 1 && after.sun === after.wantSun && after.hemi === after.wantHemi, JSON.stringify({ drawn, after, gone2: gone2?.ok ?? gone2 }));
+  check("CL1 A sky removed from a world on the default ground leaves no sky drawn: the scene's dark behind, its haze in the fog, the two plain lights; the construct's dome is shown then, and was not under the sky; the environment is still the one persistent texture and the exposure is 1.",
+    gone2?.ok && drawn.logged && drawn.impl !== null && after.impl === null && !after.logged && after.bg === after.dark && after.fog === after.haze && drawn.dome === false && after.dome === true && after.env === 'sky_baked_env' && after.exposure === 1 && after.sun === after.wantSun && after.hemi === after.wantHemi, JSON.stringify({ drawn, after, gone2: gone2?.ok ?? gone2 }));
 
   // ---- EN: the construct's environment. With no sky, ambient light and reflections come from a dim gradient painted into
   // the one environment texture (core.js REST.env); read back the way a material reads it: looking up, level, and down.
@@ -219,7 +219,7 @@ try {
       there && share0?.ok && en3a.faceL > 8 && en3b.faceL < 0.25 * en3a.faceL && Math.abs(en3b.ballL - en3a.ballL) <= 0.08 * en3a.ballL + 2 && en3a.roughL > 8 && Math.abs(en3b.roughL - en3a.roughL) <= 0.08 * en3a.roughL + 2, JSON.stringify({ en3a, en3b })); }
 
   // ---- WA: the construct under water. Deep level water over the default ground, the body on the floor, so the eye is
-  // under the surface. The construct's dome is hidden with the rest of the sky there (it would draw stars where water is),
+  // under the surface. The construct's dome is hidden with the rest of the sky there (it would draw its glow where water is),
   // and what brings it back is the water going AND no sky being up. The ground wears the water's fog over its own haze. ----
   // the floor 4 m ahead, seen from 1.5 m over it, and what stands behind it; first dry (the ground's own ink), then through the water
   const view = (name: string) => js(`const { THREE, renderer, camera, ground } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
@@ -249,9 +249,9 @@ try {
   const noSky = await req("delete", { id: "@world", component: "sky" });
   await until("The sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
   const dryNoSky = await rest();
-  check("WA1 The construct's stars are hidden while the eye is under water; with the water gone they stay hidden under a sky that was authored meanwhile, and are back once that sky is removed.",
-    wet?.ok && skyUp?.ok && dry?.ok && noSky?.ok && base0.stars === true && under.stars === false && dryUnderSky.stars === false && dryUnderSky.impl !== null && dryNoSky.stars === true,
-    JSON.stringify({ under: under.stars, dryUnderSky: [dryUnderSky.stars, dryUnderSky.impl], dryNoSky: dryNoSky.stars, wet: wet?.ok ?? wet, dry: dry?.ok ?? dry }));
+  check("WA1 The construct's dome is hidden while the eye is under water; with the water gone it stays hidden under a sky that was authored meanwhile, and is back once that sky is removed.",
+    wet?.ok && skyUp?.ok && dry?.ok && noSky?.ok && base0.dome === true && under.dome === false && dryUnderSky.dome === false && dryUnderSky.impl !== null && dryNoSky.dome === true,
+    JSON.stringify({ under: under.dome, dryUnderSky: [dryUnderSky.dome, dryUnderSky.impl], dryNoSky: dryNoSky.dome, wet: wet?.ok ?? wet, dry: dry?.ok ?? dry }));
 
   // SU: a directional light is the sun (render/worldlook.js, shared/zone.js lookOf), through main's own frame (the sky, then the look):
   // a turning thing turns it, and deleting the light hands back the sun it found, here with no sky to rewrite it (cold read B1)

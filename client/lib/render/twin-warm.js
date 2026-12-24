@@ -15,8 +15,8 @@ function layer(on, name, how) {
 }
 let looking = null;   // one look at a time, shared
 /** What the live scene is drawn into (three's render context): part of a program's name, and another one while a post effect draws.
- *  Seen from the next frames that draw the scene, with the target, the outputs and the shading context (ambient occlusion,
- *  reflections: post.js) it is drawn with. One for each way it is drawn: a mirror's picture has no ambient occlusion, so its programs
+ *  Seen from the next frames that draw the scene, with the target, the outputs and the shading context (ambient
+ *  occlusion: post.js) it is drawn with. One for each way it is drawn: a mirror's picture has no ambient occlusion, so its programs
  *  are others. First your own view's, or null when it wasn't seen (in a headset it has cameras of its own: made as before). */
 function drawnInto() {
   if (looking) return looking;
