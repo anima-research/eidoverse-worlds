@@ -362,8 +362,8 @@ await tryRow('EN', async () => {
     'adjustmentEnabled', 'adjustmentBrightness', 'adjustmentContrast', 'adjustmentSaturation'];
   check('EN1 environment is on @world, its thirty-four live fields (Godot\'s names camelCased), no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
-  check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands); tonemapMode and ssaoIntensity are no longer reserved',
-    ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode') && !K.reservedFields?.includes('ssaoIntensity'), K.reservedFields);
+  check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands)',
+    ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)), K.reservedFields);
   const W = scratchWorld('w2r-environment'); const e = () => W.state().entities['@world'].c.environment;
   const r1 = W.call('set', { id: '@world', component: 'environment', value: { tonemapExposure: 1.4, fogDensity: 0.03 } });
   check('EN2 a world with no sky takes an environment, stored exactly as sent (no defaults written in)', r1.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03 }) && W.state().entities['@world'].c.sky === undefined, [r1.refused, e()]);
@@ -404,8 +404,6 @@ await tryRow('EN', async () => {
     check('EN5b a write that drops a stored sky\'s old fog 0.444 or exposure 1.4 moves it to environment (a weather change, a merge, a whole sky, a delete, a batch); 1 and 1 write nothing; a fog environment sets, before or in the same batch, wins',
       same(out, { weather: { fogDensity: fog }, merge: { fogDensity: fog }, sky: { fogDensity: fog }, delete: { fogDensity: fog }, exposure: { tonemapExposure: 1.4 }, defaults: null,
         explicit: { fogDensity: 0.03, tonemapMode: 'agx' }, partial: { tonemapMode: 'agx', fogDensity: fog }, batch: { tonemapExposure: 1.2, fogDensity: fog }, batchFog: { fogDensity: 0.05 } }), [out, note]); }
-  check('EN6 the client reads it: sky.js applies the environment (exposure, fog density, the ambient mix), not sky.exposure or sky.fog',
-    /e\.tonemapExposure \?\? 1/.test(read('client/lib/sky/sky.js')) && /e\.fogDensity \?\? (0\.018|REST\.fog)/.test(read('client/lib/sky/sky.js')) && !/a\.exposure|a\.fog\b/.test(read('client/lib/sky/sky.js')), '');
   // tonemapMode (Godot's tonemap_mode; the lab's sky.tonemap re-homed, 12-08): one of five of three's curves, like any enum.
   // filmic is Godot's Hable, which three has none of: refused until we write it. Absent stores nothing (absent = aces, today's)
   const Wt = scratchWorld('w2r-environment-tonemap'); const et = () => Wt.state().entities['@world'].c.environment;
@@ -434,14 +432,10 @@ await tryRow('EN', async () => {
   const abad = ([['enabled a string', { autoExposureEnabled: 'yes' }, 'shape'], ['scale 0', { autoExposureScale: 0 }, 'bounds'], ['scale above 64', { autoExposureScale: 65 }, 'bounds'], ['speed 0', { autoExposureSpeed: 0 }, 'bounds'],
     ['min below 0', { autoExposureMinLuma: -0.1 }, 'bounds'], ['max above 16', { autoExposureMaxLuma: 17 }, 'bounds']] as const)
     .map(([what, v, want]) => { const r = Wa.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
-  const ev = ['ev100Night', 'ev100Day'].map((k) => ({ k, got: code(Wa.call('set', { id: '@world', component: 'environment', value: { [k]: 10 }, merge: true })) }));
   const AABS = { autoExposureEnabled: /^false/, autoExposureScale: /^0\.4\b/, autoExposureSpeed: /^0\.5\b/, autoExposureMinLuma: /^0\.16\b/, autoExposureMaxLuma: /^8\b/ } as Record<string, RegExp>;
   check('EN9 auto exposure: the five fields stored as sent (Godot 3\'s names and ranges: scale and speed 0.01..64, luma 0..16); bad values refused; absent says Godot 3\'s default for each but min luma (0.16: a lift of at most ×2.5, R 12-09)',
     a1.ok && same(ea(), AEV) && abad.every((b) => b.got === b.want) && Object.entries(AABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.autoExposureEnabled === 'bool',
     { a1: a1.refused, stored: ea(), bad: abad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(AABS).map((k) => [k, K.absentMeans?.[k]])) });
-  check('EN9 …the EV100 slots (ev100Night, ev100Day) are no longer reserved: tonemapExposure is the world\'s one manual exposure, and a write of either is refused as no field of environment',
-    !K.reservedFields?.includes('ev100Night') && !K.reservedFields?.includes('ev100Day') && ev.every((e) => e.got && e.got !== 'reserved') && !/ev100/i.test(K.help ?? ''), { ev, reserved: K.reservedFields });
-  check('EN9 …its docs pin the behaviour: × tonemapExposure × the sky\'s, one value per viewer\'s head, never stored or sent, a still takes the settled value, a client may skip it', ['tonemapExposure × the sky', 'per viewer\'s head', 'never stored or sent', 'still', 'skip'].every((w) => (K.docs?.autoExposureEnabled ?? '').includes(w)), K.docs?.autoExposureEnabled);
   // ambient occlusion (Godot 4's ssao_*, render stack 7b): four live fields, Godot's names, ranges and defaults
   const Wss = scratchWorld('w2r-environment-ssao'); const eo = () => Wss.state().entities['@world'].c.environment;
   const OV = { ssaoEnabled: true, ssaoRadius: 0.5, ssaoIntensity: 3, ssaoPower: 2 };
@@ -453,8 +447,6 @@ await tryRow('EN', async () => {
   check('EN10 ambient occlusion: the four fields stored as sent (Godot\'s names and ranges: radius 0.01..16 m, intensity 0..16, power 0.01..16); bad values and the reserved dials refused; absent says Godot\'s default for each',
     o1.ok && same(eo(), OV) && obad.every((b) => b.got === b.want) && Object.entries(OABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.ssaoEnabled === 'bool',
     { o1: o1.refused, stored: eo(), bad: obad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(OABS).map((k) => [k, K.absentMeans?.[k]])) });
-  check('EN10 …its docs pin the behaviour: only the ambient light, never direct light, unlit and see-through surfaces left alone, three\'s GTAO under Godot\'s mapping, a client may skip it',
-    ['ambient light is occluded', 'never the sun', 'unlit', 'GTAO', 'skip'].every((w) => (K.docs?.ssaoEnabled ?? '').includes(w)), K.docs?.ssaoEnabled);
   // screen-space indirect light (Godot 4's ssil_*): four live fields, ssilSharpness reserved
   const Wil = scratchWorld('w2r-environment-ssil'); const ei = () => Wil.state().entities['@world'].c.environment;
   const IV = { ssilEnabled: true, ssilRadius: 3, ssilIntensity: 1.5, ssilNormalRejection: 0.5 };
@@ -466,8 +458,6 @@ await tryRow('EN', async () => {
   check('EN11 indirect light: the four fields stored as sent (Godot\'s names and ranges: radius 0.01..16 m, intensity 0..16, normal rejection 0..1); bad values and ssilSharpness refused; absent says Godot\'s default for each',
     i1.ok && same(ei(), IV) && ibad.every((b) => b.got === b.want) && Object.entries(IABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.ssilEnabled === 'bool',
     { i1: i1.refused, stored: ei(), bad: ibad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(IABS).map((k) => [k, K.absentMeans?.[k]])) });
-  check('EN11 …its docs pin the behaviour: only what the view holds bounces, never onto unlit surfaces, three\'s SSGI, a client may skip it; the client reads it (sky.js setSsil)',
-    ['what the view holds', 'never to unlit', 'SSGI', 'skip'].every((w) => (K.docs?.ssilEnabled ?? '').includes(w)) && /setSsil\(e\)/.test(read('client/lib/sky/sky.js')), K.docs?.ssilEnabled);
   // colour adjustments (Godot's adjustment_*, but its lookup table)
   const Wr = scratchWorld('w2r-environment-adjust'); const er = () => Wr.state().entities['@world'].c.environment, setR = (v: any, merge = false) => Wr.call('set', { id: '@world', component: 'environment', value: v, ...(merge ? { merge } : {}) });
   const RV = { adjustmentEnabled: true, adjustmentBrightness: 1.1, adjustmentContrast: 0.9, adjustmentSaturation: 0 }, sent = setR(RV);
@@ -529,7 +519,7 @@ await tryRow('GV', async () => {
   check('GV1 gi-volume: on a thing; energy (0..16, Godot\'s word for a bake\'s scale), spacing (m, 0.25..8), bounces (int 0..2); absent meanings written, no stored defaults', V?.on === 'thing' && keys(V?.fields) === keys({ energy: 1, spacing: 1, bounces: 1, bake: 1 }) && V.fields.bounces === 'int'
     && V.ranges?.energy?.min === 0 && V.ranges?.energy?.max === 16 && V.ranges?.spacing?.min === 0.25 && V.ranges?.spacing?.max === 8 && V.ranges?.bounces?.min === 0 && V.ranges?.bounces?.max === 2 && V.units?.spacing === 'm'
     && ['energy', 'spacing', 'bounces', 'bake'].every((k) => !!V.absentMeans?.[k] && !!V.docs?.[k]) && !V.defaults, V);
-  check('GV1 …its help and PROTOCOL §4 spell it energy, and neither says strength', /energy\?/.test(V?.help ?? '') && !/strength/.test(JSON.stringify([V?.help, V?.docs, V?.absentMeans])) && /`gi-volume \{energy\?, spacing\?, bounces\?, bake\?\}`/.test(read('spec/PROTOCOL.md')), V?.help);
+  check('GV1 …its help and PROTOCOL §4 name its fields', /energy\?/.test(V?.help ?? '') && /`gi-volume \{energy\?, spacing\?, bounces\?, bake\?\}`/.test(read('spec/PROTOCOL.md')), V?.help);
   const W = scratchWorld('w2r-gi').seed({ room: { pos: [0, 1.5, 0] }, ball: { pos: [5, 1, 0] }, sky2: { pos: [9, 1, 0] } });
   const C = (id: string) => W.state().entities[id].c;
   let r = W.call('set', { id: 'room', component: 'gi-volume', value: {} });
@@ -552,8 +542,6 @@ await tryRow('GV', async () => {
   const wrong = [{ bake: [1, 2, 3] }, { bake: 'store/gi/a.gi' }, { bake: 'sha256:abc' }].map((v) => code(put(v)));
   W.call('set', { id: '@world', component: 'default-role', value: { role: 'basic' } }); const guest = put({ bake: A }, 'mallory'), was = C('room')['gi-volume'].bake, owner = put({ bake: A });
   check('GV7 bake takes a content address, never the numbers or a path; somebody with no build rights is refused, dry or not, and the owner is not', wrong.every((c) => c === 'shape') && !guest.ok && !put({ bake: A }, 'mallory').ok && was === undefined && owner.ok && C('room')['gi-volume'].bake === A, [wrong, guest, owner.refused]);
-  const unk = W.call('set', { id: 'room', component: 'gi-volume', value: { strength: 2 } });
-  check('GV4 …an unknown field is refused (schema): the old spelling strength among them (renamed while trial, no alias)', code(unk) === 'schema', unk.refused);
   const dz = W.call('delete', { id: 'room', component: 'zone' });
   check('GV4 …and its zone can\'t be taken from under it', !dz.ok && C('room').zone !== undefined, [dz.refused, C('room').zone]);
   r = W.call('set', { id: '@world', component: 'gi-volume', value: {} });

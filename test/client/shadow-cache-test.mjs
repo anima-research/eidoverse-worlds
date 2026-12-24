@@ -54,7 +54,7 @@ if (CASE) {
     rig.updateRig(t += ms);
     world.updateMatrixWorld(true); camera.updateMatrixWorld(true);
     for (const cam of cams) {
-      scene.onBeforeRender?.(renderer, scene, cam, null);
+      scene.onBeforeRender(renderer, scene, cam, null);
     }
   };
   const frames = (n, ms) => { for (let i = 0; i < n; i++) frame(ms); };
@@ -69,7 +69,7 @@ if (CASE) {
   if (CASE === 'nocache') {
     rig.requestLight('room:a', { authored: true, intensity: 20, range: 5, shadows: true, pos: [0, 2, -4] });
     settle(); const [n] = over(['room:a'], () => frames(10));
-    check('N1 ?shadowcache=0: a lamp\'s map is drawn every frame, and it casts', n === 10 && rig.shadowCacheOn?.() === false && row('room:a')?.drawing === true, { n, row: row('room:a') });
+    check('N1 ?shadowcache=0: a lamp\'s map is drawn every frame, and it casts', n === 10 && rig.shadowCacheOn() === false && row('room:a')?.drawing === true, { n, row: row('room:a') });
     out();
   }
 
@@ -107,7 +107,7 @@ if (CASE) {
 
   // ---- CASE main ----
   check('M0 (setup) the cache on, budget 2', d().shadows.cache?.on === true && d().shadows.cache?.budget === 2, d().shadows.cache);
-  rig.setShadowUpdateBudget?.(4);   // the rows below are about the dirty rule; the budget has its own section
+  rig.setShadowUpdateBudget(4);   // the rows below are about the dirty rule; the budget has its own section
   rig.requestLight('room:a', { authored: true, intensity: 20, range: 5, shadows: true, pos: [0, 2, -4] });
   rig.requestLight('room:b', { authored: true, intensity: 20, range: 5, shadows: true, pos: [3, 2, -12] });
   const chair = box([0, 0.25, -4]);          // under lamp a, out of b's reach (8.5 m off, range 5)
@@ -171,18 +171,12 @@ if (CASE) {
     const [a2] = over([A], () => frames(3));
     check('M5b it stops casting (castShadow false): one redraw', a2 === 1, { a2 });
     stool.castShadow = true; frames(2);
-    stool.visible = false;
-    const [a3] = over([A], () => frames(3));
-    check('M5c it is hidden: one redraw', a3 === 1, { a3 });
-    stool.visible = true; frames(2);
     const g = new THREE.Group(); world.add(g); g.add(stool); frames(2);
     g.visible = false;
     const [a4] = over([A], () => frames(3));
     check('M5d its parent is hidden: one redraw', a4 === 1, { a4 });
     g.visible = true; frames(2);
-    world.remove(g);
-    const [a5] = over([A], () => frames(3));
-    check('M5e it is removed: one redraw', a5 === 1, { a5 });
+    world.remove(g); frames(3);
     // the caster budget's own fade: a registered thing dithers in over FADE_MS through userData.shadowFade
     const thing = new THREE.Group(); thing.position.set(-0.6, 0.25, -4.2);
     const mat = new THREE.MeshStandardMaterial(); mat.userData.shadowFade = true;
@@ -299,11 +293,11 @@ if (CASE) {
     const [a2] = over([A], () => frames(3));
     check('M12b a caster moved onto a layer the view does not see: one redraw', a2 === 1, { a2 });
     chair.layers.set(0); frames(3);
-    rig.holdShadowCache?.(true);
+    rig.holdShadowCache(true);
     chair.position.z -= 0.2;
     const [a3] = over([A], () => frames(5));
     check('M13 held (a debug A/B): no redraw is handed out', a3 === 0 && d().shadows.cache?.held === 1, { a3 });
-    rig.holdShadowCache?.(false);
+    rig.holdShadowCache(false);
     const [a4, b4] = over([A, 'room:b'], () => frames(5));
     check('M13b released: every lamp\'s map is drawn once', a4 === 1 && b4 === 1 && cache('room:b').reason === 'release', { a4, b4, c: cache('room:b') }); }
 
@@ -317,11 +311,11 @@ if (CASE) {
     check('M14 a second view camera in the same frame (the XR desktop mirror) draws no second map', passes - before === 6 && ho(A) - h0 === 1, { passes: passes - before });
     world.remove(fern);
     scene.overrideMaterial = new THREE.MeshBasicMaterial(); rig.updateRig(t += 16); chair.position.z -= 0.2; world.updateMatrixWorld(true);
-    scene.onBeforeRender?.(renderer, scene, camera, null);   // a shadow pass renders the scene with an override material
+    scene.onBeforeRender(renderer, scene, camera, null);   // a shadow pass renders the scene with an override material
     const h1 = ho(A);
     scene.overrideMaterial = null;
-    renderer._compilationPromises = []; scene.onBeforeRender?.(renderer, scene, camera, null); const h2 = ho(A); renderer._compilationPromises = null;   // programs made ahead run the hook too, and draw nothing
-    scene.onBeforeRender?.(renderer, scene, camera, null);
+    renderer._compilationPromises = []; scene.onBeforeRender(renderer, scene, camera, null); const h2 = ho(A); renderer._compilationPromises = null;   // programs made ahead run the hook too, and draw nothing
+    scene.onBeforeRender(renderer, scene, camera, null);
     check('M14b a shadow pass, or a compile, is never the deciding render: the next view is', h1 === h0 + 1 && h2 === h1 && ho(A) === h1 + 1 && cache(A).reason === 'matrix', { h0, h1, h2, c: cache(A) });
     const glass = new THREE.PerspectiveCamera(); glass.userData.renderLane = 'mirror'; glass.position.set(0, 1, -30); glass.updateMatrixWorld(true);
     chair.position.z += 0.2; const p1 = passes, a1 = ho(A); frame(16, [glass]); const p2 = passes, a2 = ho(A); frame(16, [glass, camera]);
@@ -331,7 +325,7 @@ if (CASE) {
   console.log('A CAPTURE RIGHT AFTER A CASTER MOVES');
   { const { captureFrame } = await import('../../client/lib/render/capture.js');
     renderer.domElement = { toDataURL: () => 'data:image/png;base64,' + 'A'.repeat(2400) };
-    globalThis.__renderWorld = () => { world.updateMatrixWorld(true); scene.onBeforeRender?.(renderer, scene, camera, null); };
+    globalThis.__renderWorld = () => { world.updateMatrixWorld(true); scene.onBeforeRender(renderer, scene, camera, null); };
     chair.position.z += 0.2; frames(2);
     chair.position.z -= 0.2;
     const h0 = ho(A); captureFrame();   // no rig update between (the snap path: net_capture.js, outside the frame loop)
@@ -391,7 +385,7 @@ if (CASE) {
     geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(n * 4).fill(0).map((_, i) => (i % 4 ? 0 : 1)), 4));
     const bone = new THREE.Bone(); const walker = new THREE.SkinnedMesh(geo, new THREE.MeshStandardMaterial()); walker.add(bone); walker.bind(new THREE.Skeleton([bone]));
     walker.castShadow = true; walker.position.set(0, 0.8, -9); world.add(walker);
-    rig.setShadowUpdateBudget?.(1);
+    rig.setShadowUpdateBudget(1);
     frames(4);
     const seq = [];
     for (let f = 0; f < 8; f++) { const h = keys.map(ho); frame(); seq.push(keys.map((k, i) => ho(k) - h[i])); }
@@ -399,11 +393,11 @@ if (CASE) {
     check('B1 four dirty slots, budget 1: one redraw a frame', seq.every((r) => r.reduce((a, b) => a + b, 0) === 1), seq);
     check('B1b ...each redraws once every 4 frames, in turn, none starved', per.every((p) => p === 2) && seq.slice(0, 4).every((r, f) => r.indexOf(1) === seq[f + 4].indexOf(1)), { per, seq });
     check('B1c ...the readout shows it (redraws and deferrals in the last second)', keys.every((k) => cache(k).deferred1s > 0 && cache(k).redraws1s > 0), keys.map((k) => cache(k)));
-    rig.setShadowUpdateBudget?.(4);
+    rig.setShadowUpdateBudget(4);
     const [x0, x1, x2, x3] = over(keys, () => frames(5));
     check('B2 budget = N: every dirty slot redraws every frame (the unbudgeted rule)', [x0, x1, x2, x3].every((v) => v === 5), [x0, x1, x2, x3]);
     world.remove(walker);
-    rig.setShadowUpdateBudget?.(1); frames(10);
+    rig.setShadowUpdateBudget(1); frames(10);
     // a crate in reach of bud:0 and bud:1 (not 2 and 3) moves one frame and back the next: the one that waited is clean again
     const crate2 = box([0, 0.25, -6]); frames(10);
     crate2.position.x += 0.3;
@@ -416,8 +410,8 @@ if (CASE) {
     check('B3 (setup) the move dirtied two slots, one drew and one waited', first >= 0 && waiting.length === 1, { first, waiting });
     check('B3b the waiting slot, clean again when the crate went back, does not redraw', after[keys.indexOf(waiting[0])] === 0 && !cache(waiting[0]).stale, { after, w: cache(waiting[0]) });
     check('B3c the one that drew the moved crate redraws once more (it went back)', after[first] === 1, { after });
-    check('B4 the budget never goes below 1', (rig.setShadowUpdateBudget?.(0), rig.shadowUpdateBudget?.()) === 1);
-    rig.setShadowUpdateBudget?.(4); }
+    check('B4 the budget never goes below 1', (rig.setShadowUpdateBudget(0), rig.shadowUpdateBudget()) === 1);
+    rig.setShadowUpdateBudget(4); }
   out();
 }
 

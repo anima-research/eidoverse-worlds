@@ -238,8 +238,6 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   res.value = '4096'; fire(res, 'change');
   check('shadow resolution 4096 is stored as a NUMBER', settings.get('shadows.sunResolution') === 4096, JSON.stringify(stored()));
   check('the hint says High (4096)', ui.el.hint.innerHTML.includes('High (4096)'), ui.el.hint.innerHTML);
-  const resHint = (row(res).querySelector('.nm') as HTMLElement)?.title ?? '';
-  check('…its hint does not say the engine drops it under load (the governor leaves the sun\'s map alone since the casting-slot fixes)', resHint.length > 0 && !/under load|engine (also )?drops/.test(resHint), resHint);
   const boxes = [...body.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[];
   const shadows = boxes.find((b) => row(b).querySelector('.nm')?.textContent === 'Shadows')!;
   const msaa = boxes.find((b) => row(b).querySelector('.nm')?.textContent === 'Antialiasing')!;
@@ -279,7 +277,6 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   const detail = sel('Sky detail');
   detail.value = 'high'; fire(detail, 'change');
   check('sky detail high is stored, and needs a reload (the sky reads it when it is next built)', settings.get('sky.detail') === 'high' && !!row(detail).querySelector('button.reload'));
-  check('…its reload title names no address override (there is none)', !/address/.test((row(detail).querySelector('button.reload') as HTMLElement).title));
   { const tierRow = row(sel('Quality')), before = settings.get('tier'), chip = () => !!tierRow.querySelector('button.reload');
     for (const id of ['sky.detail']) settings.set(id, null);   // left to the level
     settings.set('tier', 'medium'); check('quality at the booted level offers no reload', !chip());

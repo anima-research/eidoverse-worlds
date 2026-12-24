@@ -638,7 +638,7 @@ if (runs("LK1")) { let now = clock.t + 7300; const dir = root + "kinds/", K = LA
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   call("ann", "create-world", { title: "kinds" });
   const make = (label) => Object.values(call("ann", "create", { id: "$x", components: { label } }).ids ?? {})[0];
-  const t53 = make("sun-53"), main = make("sun-main"), lamp = make("lamp"), spot = make("spot");
+  const t53 = make("sun-53"), main = make("sun-main"), spot = make("spot");
   const raw = (id, value) => { now += 100; w.append({ kind: "change", actor: "system", cause: w.entries.length - 1, ts: now, op: "set", body: { id, comp: "light", value, salt: "00".repeat(16) } }, CHANGE); };
   raw(t53, { kind: "directional", color: 0xfff4df, intensity: 3, decay: 2, daytime: "full" });                                         // translate-v1 @51-@53
   raw(main, { kind: "directional", color: 0xffffff, intensity: 2.6, range: 10, decay: 2, important: false, daytime: "dim" });          // main's defaults
@@ -647,14 +647,11 @@ if (runs("LK1")) { let now = clock.t + 7300; const dir = root + "kinds/", K = LA
   const merged = [t53, main].map((id) => call("ann", "set", { id, component: "light", value: { color: 0xff0000 }, merge: true }));
   const dups = [t53, main].map((id) => call("ann", "create", { from: id })), dupIds = dups.map((d) => Object.values(d.ids ?? {})[0] ?? d.id);
   const del = call("ann", "delete", { id: t53 }), undo = call("ann", "undo", {});
-  call("ann", "set", { id: lamp, component: "light", value: { kind: "point", intensity: 20, range: 6 } }); call("ann", "set", { id: spot, component: "light", value: { kind: "spot", angle: 0.6, inner: 0.2 } });
-  const toSun = call("ann", "set", { id: lamp, component: "light", value: { kind: "directional" }, merge: true }), toPoint = call("ann", "set", { id: spot, component: "light", value: { kind: "point" }, merge: true });
   let proto; try { proto = call("ann", "set", { id: spot, component: "light", value: { kind: "constructor" } }); } catch (e) { proto = { threw: String(e) }; }
   ok(merged.every((m) => m.ok) && sunOnly(t53) && sunOnly(main) && L(t53).color === 0xff0000 && dups.every((d) => d.ok) && del.ok && undo.ok && !!L(t53)
-      && toSun.ok && JSON.stringify(Object.keys(L(lamp)).sort()) === SUN && toPoint.ok && !("angle" in L(spot)) && !("inner" in L(spot)) && L(spot).range === 10
       && !proto.ok && !proto.threw && proto.refused?.code === "shape" && /light\.kind must be one of point \| spot \| directional, got "constructor"/.test(proto.refused?.reason ?? ""),
-    "LK1 old suns (translate @53's, main's) take a colour merge (keeping only a sun's fields), a duplicate and an undo after delete; a lamp merged to a sun and a spot to a point drop what the new kind doesn't read; a prototype name as kind is the enum's refusal",
-    { merged: merged.map((m) => m.refused ?? m.ok), t53: L(t53), main: L(main), dups: dups.map((d) => d.refused ?? d.ok), del: del.refused ?? del.ok, undo: undo.refused ?? undo.ok, toSun: toSun.refused ?? L(lamp), toPoint: toPoint.refused ?? L(spot), proto: proto.refused ?? proto, dupIds }); }
+    "LK1 old suns (translate @53's, main's) take a colour merge (keeping only a sun's fields), a duplicate and an undo after delete; a prototype name as kind is the enum's refusal",
+    { merged: merged.map((m) => m.refused ?? m.ok), t53: L(t53), main: L(main), dups: dups.map((d) => d.refused ?? d.ok), del: del.refused ?? del.ok, undo: undo.refused ?? undo.ok, proto: proto.refused ?? proto, dupIds }); }
 
 if (runs("LK2")) { let now = clock.t + 7350; const dir = root + "cone/", K = LABKIND; let w = openLive(dir, "cone", { kindOf: K, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };

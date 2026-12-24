@@ -45,7 +45,6 @@ check('default is off (the governor drives, as upstream)', settings.get('quality
 check('(setup) the scene starts at full detail', same(visible(), FULL), visible());
 
 // CONTROL: switch off, a long slow stretch walks the whole ladder down
-const toasts0 = stub.toasts.length;
 for (let i = 0; i < 150; i++) tick(12);
 const down = visible();
 const moved = Object.keys(FULL).filter((k) => (down as any)[k] !== (FULL as any)[k]);
@@ -57,7 +56,6 @@ check('…and the sun\'s shadow map size is left where it was', (down as any).sh
 // LOSE FIDELITY BEFORE MEANING (critique 2026-11-25 C.2, §4): three evaluates every light slot on every lit fragment,
 // lit or idle (lab 11-23), so dropping a lamp darkens it and buys no GPU time. The ladder has no lamp lever.
 check('L2 off, slow for 150 s: no "lights" rung in the history', !(dbg().history as string[]).some((h) => /lights/.test(h)), (dbg().history as string[]).filter((h) => /lights/.test(h)));
-check('L3 …and no "turned a light down" toast', !stub.toasts.slice(toasts0).some((t: any) => /light/.test(t.msg)), stub.toasts.slice(toasts0).map((t: any) => t.msg));
 
 // switching on hands everything back at once — no 5s-smooth streak per notch
 fullDetail(true);

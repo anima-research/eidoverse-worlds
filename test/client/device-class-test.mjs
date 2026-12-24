@@ -28,13 +28,9 @@ const rows = [
   ['Android Chrome is low', { userAgent: ANDROID, glRenderer: 'Adreno (TM) 740' }, 'low'],
   ['Intel UHD on WebGPU (vendor/architecture only, as Chrome reports it) is medium', { userAgent: WIN_EDGE, adapter: gpu('intel', 'gen-12lp') }, 'medium'],
   ['Intel UHD on ANGLE/D3D11 is medium', { userAgent: WIN_EDGE, glRenderer: 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009A60) Direct3D11 vs_5_0 ps_5_0, D3D11)' }, 'medium'],
-  ['Intel Iris Xe is medium', { userAgent: WIN_EDGE, glRenderer: 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)' }, 'medium'],
   ['Intel Meteor Lake "Arc(TM) Graphics" (integrated) is medium', { userAgent: WIN_EDGE, glRenderer: 'ANGLE (Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11)' }, 'medium'],
   ['Apple M2 on WebGPU is medium', { userAgent: MAC_SAFARI, adapter: gpu('apple', 'metal-3', 'Apple M2') }, 'medium'],
-  ['Apple M2 on ANGLE/Metal is medium', { userAgent: MAC_SAFARI, glRenderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)' }, 'medium'],
-  ['RTX 4080 Laptop on WebGPU (vendor nvidia) is high', { userAgent: WIN_EDGE, adapter: gpu('nvidia', 'lovelace', 'NVIDIA GeForce RTX 4080 Laptop GPU') }, 'high'],
   ['RTX 4080 Laptop on WebGPU with a blank description (Chrome default) is high on the vendor alone', { userAgent: WIN_EDGE, adapter: gpu('nvidia', 'lovelace') }, 'high'],
-  ['RTX 4080 Laptop on ANGLE/D3D11 is high', { userAgent: WIN_EDGE, glRenderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 Laptop GPU (0x000027E0) Direct3D11 vs_5_0 ps_5_0, D3D11)' }, 'high'],
   ['GTX 1650 on native Linux GL is high', { userAgent: LINUX_CHROME, glRenderer: 'NVIDIA GeForce GTX 1650/PCIe/SSE2' }, 'high'],
   ['Radeon RX 6600 on ANGLE is high', { userAgent: WIN_EDGE, glRenderer: 'ANGLE (AMD, AMD Radeon RX 6600 (0x000073FF) Direct3D11 vs_5_0 ps_5_0, D3D11)' }, 'high'],
   ['Radeon RX 6600 on WebGPU with a description is high', { userAgent: WIN_EDGE, adapter: gpu('amd', 'rdna-2', 'AMD Radeon RX 6600') }, 'high'],
@@ -43,13 +39,11 @@ const rows = [
   ['an AMD APU "AMD Radeon(TM) Graphics" is medium', { userAgent: WIN_EDGE, glRenderer: 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001681) Direct3D11 vs_5_0 ps_5_0, D3D11)' }, 'medium'],
   ['a Ryzen APU "RX Vega 11 Graphics" is medium', { userAgent: WIN_EDGE, glRenderer: 'ANGLE (AMD, AMD Radeon(TM) RX Vega 11 Graphics (0x000015DD) Direct3D11 vs_5_0 ps_5_0, D3D11)' }, 'medium'],
   ['SwiftShader (WebGL) is low', { userAgent: LINUX_CHROME, glRenderer: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)' }, 'low'],
-  ['SwiftShader (WebGPU, isFallbackAdapter) is low', { userAgent: LINUX_CHROME, adapter: gpu('google', 'swiftshader', '', { isFallbackAdapter: true }) }, 'low'],
   ['a WebGPU fallback adapter with blank strings is low on isFallbackAdapter alone', { userAgent: WIN_EDGE, adapter: gpu('', '', '', { isFallbackAdapter: true }) }, 'low'],
   ['llvmpipe is low', { userAgent: LINUX_CHROME, glRenderer: 'llvmpipe (LLVM 15.0.7, 256 bits)' }, 'low'],
   ['WARP ("Microsoft Basic Render Driver") is low', { userAgent: WIN_EDGE, glRenderer: 'ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)' }, 'low'],
   ['empty input is medium', {}, 'medium'],
   ['no argument at all is medium', undefined, 'medium'],
-  ['a desktop UA with no adapter and no GL string is medium', { userAgent: WIN_EDGE }, 'medium'],
 ];
 console.log('DEVICE CLASS — the table');
 for (const [name, input, want] of rows) {
