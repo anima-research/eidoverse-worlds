@@ -1,6 +1,6 @@
-// gate: lane=browser
+// gate: lane=browser os=linux,darwin
 // render-construct-check — the construct (a world with no sky on the default ground), drawn by the real client in headless
-// Chromium (WebGL 2 off Windows, as render-real; split from it 12-08 to keep each under its budget):
+// Chromium (WebGL 2: headless Chromium on Windows has none to read a picture back from):
 //   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth); far off it fades as the ground does
 //   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
 //   EN  the construct's environment: its gradient with no sky, the sky's own under a basic one; the sky's share at 0 takes its diffuse, not its reflections
@@ -14,11 +14,9 @@ import { PNG } from "pngjs";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until, WAIT_SCALE } from "../gate/wait.ts";
 import { beyondGpuNoise } from "../harness/gpu-noise.ts";
-import { pixelVerdict, liveVerdict, unseen, type Seen, type Verdict } from "./render-real-verdict.ts";
 
 process.env.TRUST_NAMES = "1";
 const WORLD = "render-construct", OWNER = "owner";
-const WINDOWS = process.platform === "win32";
 const bench = await scratchBench("render-construct", { worlds: [WORLD], owner: OWNER });
 const { cdp, evalJson, BASE } = bench;
 const { check, tally } = mkCheck();
@@ -41,12 +39,6 @@ const patch = (img: PNG, x: number, y: number) => {
 };
 const lum = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 /** which marker a colour is, by its dominant channels (the output transform lifts a pure green to about [148, 228, 89]) */
-/** a row with a verdict: "n/a" passes under its own name, never the row's, and leaves an OPTIONAL line for the gate's tally */
-const row = (id: string, title: string, v: Verdict, why: string | null, detail: string) => {
-  if (v !== "n/a") return check(`${id} ${title}`, v === "pass", detail);
-  check(`${id} could not be checked here, because ${why}. This is not a pass.`, true, `${title} ${detail}`);
-  console.log(`OPTIONAL render-real-${id}: not checked, because ${why}: ${detail.slice(0, 300)}`);
-};
 const is = (c: number[], hue: "red" | "green") => hue === "red" ? c[0] > c[1] + 100 && c[0] > c[2] + 100 : c[1] > c[0] + 50 && c[1] > c[2] + 50;
 
 try {
@@ -62,8 +54,7 @@ try {
     g.__frames = 0; const tick = () => { g.__frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
   })();` });
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });   // SwiftShader draws every pixel on the CPU
-  const backend = WINDOWS ? "" : "&webgl=1";   // as water-cross: Windows runners get no forced WebGL 2 context
-  await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}${backend}` });
+  await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}&webgl=1` });
   await until("The test page has joined the test world.", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
   await until("The client has finished loading the world.", () => js("return (await import('/lib/boot.js')).bootDone();").catch(() => false), { ms: 90000 });
   // these rows are about the scene's own plain lights, so the world is one from before the founding light: no key light, no ambient colour
@@ -91,9 +82,7 @@ try {
       if (r !== null) return r;
     }
   };
-  const fallback = () => js(`const be = (await import('/lib/core.js')).renderer.backend; return be.isWebGLBackend ? null : (be.device?.adapterInfo?.isFallbackAdapter ?? be.adapter?.info?.isFallbackAdapter ?? be.adapter?.isFallbackAdapter ?? null);`).catch(() => null);
 
-  const fb = await fallback();
 
   // ---- GF: a red floor laid flush on the default ground (the same height, another mesh), 6 m to my other side, seen
   // from 3 m up and 7 m back. Two coplanar meshes fight for every pixel unless one yields: the ground does ----
@@ -106,9 +95,9 @@ try {
     const W = renderer.domElement.width, H = renderer.domElement.height, at = [];
     for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const p = S.clone().add(new THREE.Vector3(i, 0, j)).project(camera); at.push([(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]); }
     scene.remove(floor); return { url, error, at, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost), groundVisible: ground.visible };`);
-  { const img = gf.url ? shot(gf.url, "gf-flush") : null, cols = img ? gf.at.map(([x, y]: number[]) => patch(img, x, y)) : [], sGf: Seen = { windows: WINDOWS, gpuGone: gf.gone, fallback: fb, ref: cols[12] ?? null };
-    row("GF1", "A floor laid flush on the default ground is drawn whole: all 25 spots across it are the floor's red, with no ground showing through.",
-      pixelVerdict(gf.groundVisible && cols.length === 25 && cols.every((c: number[]) => is(c, "red")), sGf), unseen(sGf), JSON.stringify({ error: gf.error, groundVisible: gf.groundVisible, cols })); }
+  { const img = gf.url ? shot(gf.url, "gf-flush") : null, cols = img ? gf.at.map(([x, y]: number[]) => patch(img, x, y)) : [], there = !(gf.gone);
+    check("GF1 A floor laid flush on the default ground is drawn whole: all 25 spots across it are the floor's red, with no ground showing through.",
+      there && gf.groundVisible && cols.length === 25 && cols.every((c: number[]) => is(c, "red")), JSON.stringify({ error: gf.error, groundVisible: gf.groundVisible, cols })); }
 
   // ---- GF2: the same floor, 40 m off under the noon sky, in the ground's own material (no tile lines out there): the ground
   // and everything on it fade by one curve, the scene's fog, so the floor reads as the ground beside it at that distance ----
@@ -123,9 +112,9 @@ try {
     scene.remove(floor, floor2); return { url, error, floor: pr(S), ground: pr(S.clone().add(new THREE.Vector3(7, 0, 0))), floor2: pr(S2), ground2: pr(S2.clone().add(new THREE.Vector3(-6, 0, 0))), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
   { const img = gf2.url ? shot(gf2.url, "gf2-far") : null, at = (k: string) => (img ? patch(img, gf2[k][0], gf2[k][1]) : null);
     const apart = (a: number[] | null, b: number[] | null) => (a && b ? Math.max(...a.map((v: number, i: number) => Math.abs(v - b[i]))) : NaN);
-    const F = at("floor"), G = at("ground"), F2 = at("floor2"), G2 = at("ground2"), dist = apart(F, G), dist2 = apart(F2, G2), s2: Seen = { windows: WINDOWS, gpuGone: gf2.gone, fallback: fb, ref: G };
-    row("GF2", "40 m off under the noon sky, a floor in the ground's own material reads as the ground beside it, on the view's axis and ~35° off it (one fog for both, by view depth as three's: within 3 levels per channel).",
-      pixelVerdict(dist <= 3 && dist2 <= 3, s2), unseen(s2), JSON.stringify({ error: gf2.error, floor: F, ground: G, dist, floor2: F2, ground2: G2, dist2 })); }
+    const F = at("floor"), G = at("ground"), F2 = at("floor2"), G2 = at("ground2"), dist = apart(F, G), dist2 = apart(F2, G2), there = !(gf2.gone);
+    check("GF2 40 m off under the noon sky, a floor in the ground's own material reads as the ground beside it, on the view's axis and ~35° off it (one fog for both, by view depth as three's: within 3 levels per channel).",
+      there && dist <= 3 && dist2 <= 3, JSON.stringify({ error: gf2.error, floor: F, ground: G, dist, floor2: F2, ground2: G2, dist2 })); }
 
   // ---- CL: this world has no terrain, so with its sky removed it is the construct: no sky is drawn, and the scene stands
   // at rest (core.js REST) as it does before any sky, under the construct's own stars (sky/construct.js), which are never
@@ -176,9 +165,9 @@ try {
     if (${black}) { scene.remove(...g.__en4); delete g.__en4; } return { url, error, at, gone: !!globalThis.__gpuLost?.fired };`)
     .then((r: any) => { const img = r.url ? shot(r.url, name) : null, c = (k: string) => (img ? patch(img, r.at[k][0], r.at[k][1]) : [NaN, NaN, NaN]); return { error: r.error, gone: r.gone, side: c("side"), top: c("top"), ball: c("ball") }; });
   const lit4 = await en4("en4-sky", false), black4 = await en4("en4-black", true);
-  { const off = (k: "side" | "top") => Math.max(...lit4[k].map((v, i) => Math.abs(v - black4[k][i]))), s4: Seen = { windows: WINDOWS, gpuGone: lit4.gone || black4.gone, fallback: fb, ref: lit4.top };
-    row("EN4", "Under the basic sky a mirror ball shows the sky (black without its image), and a rough box is lit the same with it as without it, within a level.",
-      pixelVerdict(lum(lit4.ball) > lum(black4.ball) + 60 && lum(lit4.top) > 40 && off("side") <= 1 && off("top") <= 1, s4), unseen(s4), JSON.stringify({ lit4, black4 })); }
+  { const off = (k: "side" | "top") => Math.max(...lit4[k].map((v, i) => Math.abs(v - black4[k][i]))), there = !(lit4.gone || black4.gone);
+    check("EN4 Under the basic sky a mirror ball shows the sky (black without its image), and a rough box is lit the same with it as without it, within a level.",
+      there && lum(lit4.ball) > lum(black4.ball) + 60 && lum(lit4.top) > 40 && off("side") <= 1 && off("top") <= 1, JSON.stringify({ lit4, black4 })); }
   // ---- PG: under that sky, the same world with its founding's ground gone is a world made before the tiled ground, and
   // stands on the plain one, whatever its tone curve: a 2 m grid instead of metre tiles. Seen from straight above, between the lines of both ----
   const floorNow = (name: string) => js(`const { THREE, plainGroundShown } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
@@ -193,9 +182,9 @@ try {
   await env({ tonemapMode: "aces" }); await env(null); const tiled = await floorNow("pg-tiled");   // the curve picked, then cleared: the tiles stay. The same curve on both, so only the floor differs
   await groundTo(null); const plain = await floorNow("pg-plain"); if (groundWas) await groundTo(groundWas);
   if (envWas) await env(envWas);
-  { const sPg: Seen = { windows: WINDOWS, gpuGone: tiled.gone || plain.gone, fallback: fb, ref: plain.c };
-    row("PG2", "Under a sky on level ground, a world with no stored ground is drawn on the plain blue-grey one, brighter and bluer than the tiles a new world has and keeps when its tone curve is cleared.",
-      pixelVerdict(plain.plain === true && tiled.plain === false && !!plain.c && !!tiled.c && plain.c[2] >= tiled.c[2] + 3 && lum(plain.c) > lum(tiled.c) + 1, sPg), unseen(sPg), JSON.stringify({ tiled, plain, envWas, groundWas })); }
+  { const there = !(tiled.gone || plain.gone);
+    check("PG2 Under a sky on level ground, a world with no stored ground is drawn on the plain blue-grey one, brighter and bluer than the tiles a new world has and keeps when its tone curve is cleared.",
+      there && plain.plain === true && tiled.plain === false && !!plain.c && !!tiled.c && plain.c[2] >= tiled.c[2] + 3 && lum(plain.c) > lum(tiled.c) + 1, JSON.stringify({ tiled, plain, envWas, groundWas })); }
   await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
   await until("The basic sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
   const base0 = await rest();
@@ -223,9 +212,9 @@ try {
   const en3b = await en3("en3-share0");
   await req("delete", { id: "@world", component: "environment" });
   await js(`const g = globalThis, { scene } = await import('/lib/core.js'); scene.remove(g.__en3.box, g.__en3.ball, g.__en3.rough); delete g.__en3; return true;`);
-  { const s3: Seen = { windows: WINDOWS, gpuGone: en3a.gone || en3b.gone, fallback: fb, ref: en3a.ref };
-    row("EN3", "In the construct, the sky's share of the ambient at 0 (no colour) takes the image light's diffuse with it: a white box's face turned from the sun drops under a quarter of its brightness, while a mirror ball's and a rough metal ball's reflections stay within 8 % (reflections, multiscatter included, are not ambient).",
-      pixelVerdict(share0?.ok && en3a.faceL > 8 && en3b.faceL < 0.25 * en3a.faceL && Math.abs(en3b.ballL - en3a.ballL) <= 0.08 * en3a.ballL + 2 && en3a.roughL > 8 && Math.abs(en3b.roughL - en3a.roughL) <= 0.08 * en3a.roughL + 2, s3), unseen(s3), JSON.stringify({ en3a, en3b })); }
+  { const there = !(en3a.gone || en3b.gone);
+    check("EN3 In the construct, the sky's share of the ambient at 0 (no colour) takes the image light's diffuse with it: a white box's face turned from the sun drops under a quarter of its brightness, while a mirror ball's and a rough metal ball's reflections stay within 8 % (reflections, multiscatter included, are not ambient).",
+      there && share0?.ok && en3a.faceL > 8 && en3b.faceL < 0.25 * en3a.faceL && Math.abs(en3b.ballL - en3a.ballL) <= 0.08 * en3a.ballL + 2 && en3a.roughL > 8 && Math.abs(en3b.roughL - en3a.roughL) <= 0.08 * en3a.roughL + 2, JSON.stringify({ en3a, en3b })); }
 
   // ---- WA: the construct under water. Deep level water over the default ground, the body on the floor, so the eye is
   // under the surface. The construct's dome is hidden with the rest of the sky there (it would draw stars where water is),
@@ -243,12 +232,12 @@ try {
   await settle("the water", 30);
   const under = await rest();
   const wa = await view("wa-under");
-  const sWa: Seen = { windows: WINDOWS, gpuGone: wa.gone || dry0.gone, fallback: fb, ref: wa.behindC };
+  const there = !(wa.gone || dry0.gone);
   const far = (a: number[] | null, b: number[] | null) => (a && b ? Math.max(...a.map((v, i) => Math.abs(v - b[i]))) : NaN);
   // the row can only speak where the dry ink and the deep water are different colours to begin with
   check("(setup) WA2 The dry ground and the deep water behind it are different colours.", far(dry0.floorC, wa.behindC) > 12, JSON.stringify({ dry: dry0.floorC, water: wa.behindC }));
-  row("WA2", "Under water, the default ground 4 m off has left its dry ink for the colour of the water behind it: it wears the water's fog.",
-    pixelVerdict(far(wa.floorC, dry0.floorC) > 30 && far(wa.floorC, wa.behindC) < far(dry0.floorC, wa.behindC) - 30, sWa), unseen(sWa), JSON.stringify({ dry: dry0.floorC, floor: wa.floorC, behind: wa.behindC, error: wa.error }));
+  check("WA2 Under water, the default ground 4 m off has left its dry ink for the colour of the water behind it: it wears the water's fog.",
+    there && far(wa.floorC, dry0.floorC) > 30 && far(wa.floorC, wa.behindC) < far(dry0.floorC, wa.behindC) - 30, JSON.stringify({ dry: dry0.floorC, floor: wa.floorC, behind: wa.behindC, error: wa.error }));
   const skyUp = await req("sky", { hours: 12, rate: 0, clouds: "clear" });
   await until("A sky is drawn again.", async () => (await rest()).impl !== null, { ms: 90000 }).catch(() => null);
   const dry = await req("delete", { id: "@world", component: "water" });
