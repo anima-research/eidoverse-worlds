@@ -37,12 +37,13 @@ export function liveEdit() {
       const wait = at + SAMPLE_MS - performance.now();
       clearTimeout(timer); if (wait <= 0) say(); else timer = setTimeout(say, wait);
     },
-    /** Let go. What it ended on stays shown until `reply` (the write's) comes; with none, everything goes back now. */
+    /** Let go. What it ended on stays shown until the log says it, or `reply` (the write's) refuses it; with no write, everything goes back now. */
     end(reply = null) {
       clearTimeout(timer); sendDragged(reply ? ops : [], true);
       const held = new Map([...on].map(([id, gen]) => [id, reply ? Edits.poseHeldBy(id) : gen]));
       const back = () => { for (const [id, gen] of held) { endPreview(me, id, { quiet: Edits.poseHeldBy(id) !== gen }); if (!reply) Edits.putBack(gen, [id]); } };
-      if (reply) reply.then(back, back); else back();
+      // taken: the log's own word on it ends the preview (state.js), and may come after the answer; the old value would show between them
+      if (reply) reply.then((r) => { if (r?.ok) setTimeout(back, SETTLE_MS); else back(); }, back); else back();
     },
   };
 }

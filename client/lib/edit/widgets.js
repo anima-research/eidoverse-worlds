@@ -22,12 +22,17 @@ const PAL = [0xffffff, 0xffd9a0, 0xff8a5c, 0xe05a5a, 0x7cc47c, 0x5fa8ff, 0xb48cf
 const ACTION_ICON = { '✕': 'x' };
 const TILE_COLS = 3;
 
+/** Where a slider's bar with a soft end (`softMax`) ends for a value: its own end, or, for a value typed past it, the next 1, 2 or 5 with noughts (Blender's soft range). */
+export function barEnd(max, v) {
+  if (!(v > max)) return max;
+  const p = 10 ** Math.floor(Math.log10(v) + 1e-9); return [1, 2, 5, 10].map((k) => +(k * p).toPrecision(12)).find((x) => x >= v * (1 - 1e-9));
+}
 /** The descriptor facts every surface reads the same way (step/dp/unit/deg on a number, the slider's range, a colour's
  *  hex, a reference's face, a console's last line). The canvas painters and the DOM stepper all read through here, so a
  *  default (step 0.1, dp 2, a slider 0..1 by 0.01) is stated once. */
 export const FACTS = {
   delta: (f) => (f.deg ? (f.step ?? 1) / R2D : (f.step ?? 0.1)),
-  range: (f) => ({ lo: f.min ?? 0, hi: f.max ?? 1, st: f.step ?? 0.01, dp: f.dp ?? 2, unit: f.unit ?? '' }),
+  range: (f) => ({ lo: f.min ?? 0, hi: f.softMax !== undefined ? barEnd(f.softMax, +f.value) : f.max ?? 1, st: f.step ?? 0.01, dp: f.dp ?? 2, unit: f.unit ?? '' }),
   hex: (v) => '#' + (v ?? 0xffffff).toString(16).padStart(6, '0'),
   ref: (f) => (f.arming ? 'click a target…' : (f.value ?? '— pick —')),
   lastLine: (f) => String((f.lines ?? []).at(-1) ?? f.empty ?? ''),
@@ -263,10 +268,11 @@ export const WIDGETS = {
   range: {
     // a bar, and its number beside it to type or drag: typed, it may pass the bar's end, up to what the field takes
     dom(f, D) { const { row, setLabel, edit, el, stepper } = D;
-      const { lo, hi, st, dp } = FACTS.range(f), numOf = (x, v) => ({ ...x, value: v, min: lo, max: undefined, softMax: hi, step: st, dp, compact: true });
+      let { lo, hi, st, dp } = FACTS.range(f); const numOf = (x, v) => ({ ...x, value: v, min: lo, max: undefined, softMax: hi, step: st, dp, compact: true });
+      const reach = (v) => { if (f.softMax !== undefined) hi = barEnd(hi, v); if (+sl.max !== hi) sl.max = hi; };   // it grows with the value and stays: a bar that shrank would move under the hand
       const sl = el('input', 'sp-range'); sl.type = 'range'; sl.min = lo; sl.max = hi; sl.step = st; sl.value = f.value ?? lo; sl.disabled = !!f.disabled;
       const paint = () => sl.style.setProperty('--p', `${((sl.value - lo) / (hi - lo || 1)) * 100}%`);
-      const num = stepper(+(f.value ?? lo), numOf(f, f.value ?? lo), (v, o) => { sl.value = v; paint(); edit(f.k, v, null, o); });
+      const num = stepper(+(f.value ?? lo), numOf(f, f.value ?? lo), (v, o) => { reach(v); sl.value = v; paint(); edit(f.k, v, null, o); });
       paint();
       const face = () => { paint(); num.update(numOf(f, +sl.value)); };
       // a bar let go after Esc still says input and change, by the pointer: until it lifts, they put it back where it was
@@ -277,7 +283,7 @@ export const WIDGETS = {
       sl.onpointerup = () => setTimeout(() => { if (unlisten) cancel(); }, 0);   // back where it began: the browser says no change
       sl.oninput = () => { if (gone) { sl.value = from; return; } unlisten ??= onEscape(cancel); face(); edit(f.k, +sl.value, null, { live: true }); };
       sl.onchange = () => { over(); if (gone) return; face(); edit(f.k, +sl.value); };
-      row.update = (nf) => { setLabel(nf); sl.disabled = num.num.disabled = !!nf.disabled; if (unlisten) return; if (!num.scrubbing()) { sl.value = nf.value ?? lo; paint(); } num.update(numOf(nf, nf.value ?? lo)); };
+      row.update = (nf) => { setLabel(nf); sl.disabled = num.num.disabled = !!nf.disabled; if (unlisten) return; reach(+(nf.value ?? lo)); if (!num.scrubbing()) { sl.value = nf.value ?? lo; paint(); } num.update(numOf(nf, nf.value ?? lo)); };
       row.append(sl, num);
     },
     legacy(f, P) { const { g, regions, C, font, pad, vx, width, rowH, y, roundRect } = P;

@@ -4,7 +4,7 @@ import { isMineMuted, allowUntrusted } from '../mediaprefs.js';
 import { rotOrderFor, setRotOrder } from './viewprefs.js';
 import { entities } from '../world.js';
 import { boxOf } from '../realize/models.js';
-import { state, loggedView } from '../state.js';
+import { state, loggedView, drawnRecord } from '../state.js';
 import { net, replica } from '../net.js';
 import { serverNow } from '../serverclock.js';
 import { trustedOf } from '../../../shared/drafts.js';
@@ -65,9 +65,11 @@ export const mayShape = () => { const r = net.myRights; if (Array.isArray(r?.per
 /** The ground (the terrain, its named features, its sculpting) takes build, not editWorld: false = known not allowed. */
 export const mayGround = () => { const r = net.myRights; return !Edits.rightsKnown(r) ? undefined : Edits.hasBuildRights(r); };
 export const worldLive = () => ({ now: serverNow(), mayShape: mayShape(), mayGround: mayGround(), trusted: trustedHere(), mayTrust: mayTrust() });
+/** A thing's fields, or the world's, as they are shown now: what is being dragged, and a value let go whose write is still on its
+ *  way, stand in them. An edit is planned from the log's (planEdit). */
 export function schemaFor(id) {
-  if (id === WORLD_ID) return worldSchema(loggedView(), worldLive());
-  const rec = recordFor(id); if (!rec) return { id, groups: [] };
+  if (id === WORLD_ID) return worldSchema(state.st, worldLive());
+  const rec = drawnRecord(id, recordFor(id)); if (!rec) return { id, groups: [] };
   return inspectSchema(rec, id, liveFor(id));
 }
 
