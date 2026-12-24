@@ -41,11 +41,11 @@ if (typeof renderer.render === 'function') { const orig = renderer.render.bind(r
   renderer.render = (sc, cam) => {
     // a lost GPU (gpulost.js) draws nothing, by any pass: each render into a dead device throws and leaks a render context
     if (globalThis.__gpuLost?.fired) return;
-    // renderCensusTick runs only in XR: desktop renders would pile up. A full-screen pass (eyeglow.js) draws through no camera
-    if (renderer.xr?.isPresenting && !sc?.isQuadMesh) renderCensus.perFrame++;
-    if (renderer.xr?.isPresenting && !sc?.isQuadMesh && cam !== mainPassCam) {
-      const rt = renderer.getRenderTarget();
-      renderCensus.foreign = { cam: cam?.type, name: cam?.name || null, fov: cam?.fov ?? null, parent: !!cam?.parent, target: rt ? (rt.isXRRenderTarget ? 'xr' : 'rt') : 'canvas', xrEnabled: renderer.xr.enabled, t: +performance.now().toFixed(0) };
+    // What is drawn with a headset's cameras: three rewrites the eyes from the camera of any such pass. A lamp's shadow, a mirror or a sky
+    // bake turns them off round itself (renderAside), and a full-screen pass (eyeglow.js) draws through none. Ticked only in a session, so the desktop never piles up
+    if (renderer.xr?.isPresenting && renderer.xr.enabled && !sc?.isQuadMesh) {
+      renderCensus.perFrame++;
+      if (cam !== mainPassCam) { const rt = renderer.getRenderTarget(); renderCensus.foreign = { cam: cam?.type, name: cam?.name || null, fov: cam?.fov ?? null, parent: !!cam?.parent, target: rt ? (rt.isXRRenderTarget ? 'xr' : 'rt') : 'canvas', t: +performance.now().toFixed(0) }; }
     }
     return orig(sc, cam);
   }; }
