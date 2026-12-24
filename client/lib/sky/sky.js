@@ -883,6 +883,7 @@ async function buildSky(a, world, wantAudio) {
     try { skyApi?.applyToLights?.(); } catch { }   // the engine's own setup-time lighting (sky_worlds.js): its hemisphere is then its own from the first frame
     claimSkyAdditions(ownership);
     skyInner = skyApi?._internals?.sky ?? null;
+    drawRainToBeSeen(skyApi?._internals?.wx?.rain);
     retainBakeGraphs(skyInner);
     serializeBakes(skyInner);
     for (const d of skyInner?.domes ?? []) if (d && !skyOwned.includes(d)) skyOwned.push(d);
@@ -1099,6 +1100,15 @@ async function runEnvBake() {
   }
 }
 
+// The library's drops are 15 cm long, a pixel wide at ten metres and the ground's own grey: rain nobody could see (12-23).
+// Each is drawn as the streak a camera sees, longer and paler; how many fall, where and how fast stay the library's.
+const STREAK = { wide: 1.5, long: 4.5, opacity: 2.5, pale: 2.4 };
+function drawRainToBeSeen(rain) {
+  const m = rain?.material; if (!m?.opacityNode || !m.colorNode) return;
+  rain.geometry.scale(STREAK.wide, STREAK.long, 1);
+  m.opacityNode = m.opacityNode.mul(STREAK.opacity).min(0.72); m.colorNode = m.colorNode.mul(STREAK.pale);
+}
+
 let forecastCursor = null;
 let appliedWeather = null;
 let appliedClouds = null;
@@ -1128,11 +1138,11 @@ function applyLive(a) {
   if (eff.weather) {
     const key = `${eff.weather}|${(eff.k ?? 1).toFixed(2)}`;
     if (key !== appliedWeather) {
-      const fresh = appliedWeather === null;
+      const fresh = appliedWeather === null, sameKind = appliedWeather?.split('|')[0] === eff.weather;   // only its strength moved: at once, as a drag wants
       if (fresh && eff.source === 'forecast' && eff.inTransition && eff.seg.prevState) {
         const remain = Math.max(1, (eff.seg.startMs + eff.seconds * 1000 - serverNow()) / 1000);
         skyApi.transitionTo?.(eff.weather, eff.k ?? 1, remain);
-      } else if (!fresh && eff.seconds) {
+      } else if (!fresh && !sameKind && eff.seconds) {
         skyApi.transitionTo?.(eff.weather, eff.k ?? 1, eff.seconds);
       } else {
         skyApi.setWeather?.(eff.weather, eff.k ?? 1);

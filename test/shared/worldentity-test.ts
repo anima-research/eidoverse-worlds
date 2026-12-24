@@ -363,4 +363,19 @@ console.log('\nI95. removing the Weather removes it, forecast and all:');
   check('with no forecast it is the clear weather it always was', canon(r2.ops) === canon([{ verb: 'weather', args: { weather: 'clear' } }]), JSON.stringify(r2));
 }
 
+// 12-23 (R): rain could be on or off and nothing between
+console.log('\nthe Weather has a strength:');
+{
+  const W = scratchWorld('worldentity'), at = () => W.view().sky?.ts ?? Date.now(), K = () => fieldAt(worldSchema(W.view(), { now: at() }), 'weather.weatherK'), set = (e: any) => { const r = worldEditOps(W.view(), e, { now: at() }); W.sendAll(r.ops); return r; };
+  W.call('sky', { hours: 8, clouds: 'stratus' });
+  check('clear weather has none to set', K() == null);
+  set({ 'weather.state': 'rain' });
+  check('rain starts at 1', K()?.value === 1, JSON.stringify(K()));
+  const r = set({ 'weather.weatherK': 0.4 });
+  check('its strength is one weather request that keeps the kind', canon(r.ops) === canon([{ verb: 'weather', args: { weather: 'rain', weatherK: 0.4 } }]) && K()?.value === 0.4 && W.view().sky.weather === 'rain' && W.view().sky.clouds === 'stratus', JSON.stringify([r, W.view().sky]));
+  W.call('sky', { hours: 8, forecast: { seed: 7, states: ['rain'], dwell: [600, 1800], transition: 1 } });
+  set({ 'weather.weatherK': 0.7 });
+  check('under a forecast it holds until the next segment, as a pick does', W.view().sky.override?.state === 'rain' && W.view().sky.override?.k === 0.7 && K()?.value === 0.7, JSON.stringify(W.view().sky));
+}
+
 S.done();
