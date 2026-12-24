@@ -472,6 +472,16 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
   const builds = (material) => { let n = 0; new Node({ texture: {}, falloff: 0, userData: {} }).setup({ material, context: { irradiance: { addAssign: () => { n++; } } } }); return n; };
   check('S5 a mesh that wears the lightmap is not lit by the probes as well (its texels hold what they would give); every other material is', builds({ userData: { giLightmap: true } }) === 0 && builds({ userData: {} }) === 1 && builds({}) === 1, [builds({ userData: { giLightmap: true } }), builds({})]);
   for (const k of ['fixed', 'live', 'porch']) LR.releaseLight(`complight:${k}`);
+  // S6: the whole bake used to be dimmed by day, a lamp that burns by day (light.daytime full) with it, while the rig no longer drew that lamp
+  dial(true); const noon = {};
+  for (const [name, others] of [['alone', []], ['beside one that dims', ['dusk']]]) {
+    await fresh(); const day = (k, x, full) => { LR.requestLight(`complight:${k}`, { authored: true, pos: [x, 2, 0], intensity: 10, range: 5, decay: 2, bakeMode: 'static', dayAware: !full }); const e = lampE(x, 'static'); return { ...e, light: { ...e.light, ...(full ? { daytime: 'full' } : {}) } }; };
+    const lamps = { always: day('always', 1, true), ...Object.fromEntries(others.map((k) => [k, day(k, -1, false)])) }; St.hydrate(giRoom({}, lamps)); await run(50); const p = await press();
+    LR.setDayness(1); edit((es) => { es.room['gi-volume'] = { bake: p.wrote[1]?.[0] }; }); await run(60);
+    noon[name] = Object.fromEntries(Object.keys(lamps).map((k) => [k, LR.lampBaked(`complight:${k}`) ? gridsIn()[0].intensity : 'live'])); LR.setDayness(null); for (const k in lamps) LR.releaseLight(`complight:${k}`);
+  }
+  dial(false);
+  check('S6 at noon a static lamp that burns by day is lit: its bake is not dimmed where every lamp in it burns by day, and beside a lamp that dims it is drawn live', same(noon, { alone: { always: 1 }, 'beside one that dims': { always: 'live', dusk: 0 } }), noon);
 }
 
 S.done();

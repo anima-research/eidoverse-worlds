@@ -6,25 +6,26 @@
 // coefficients of r, g, b as half floats, in the frame of the thing that holds the volume.
 // Version 2, written only by a bake that holds a static lamp (light.bakeMode): the u16 that was 0 counts the static lamps whose
 // own light is in the probes; after the settings come 32 bytes, the sha256 of the bake's lightmap (shared/gilightmap.js; zeros:
-// none); and after the listed things, 8 bytes for each of those lamps (its hash, one of the listed).
+// none); and after the listed things, 8 bytes for each of those lamps (its hash, one of the listed). The count's top bit: every lamp
+// in the bake burns by day (light.daytime full), so its light is drawn at noon too; without it the light dims by day.
 import { sha256Bytes } from "./protocol/hash.js";
 import { r3 } from "./protocol/round.js";   // a millimetre; JSON writes -0 as 0
 import { worldPose, offChain } from "./protocol/simlayer.js";
 import { qRotate, qConj, qMul } from "./rot.js";
 
 export const MAGIC = "EIGI", VERSION = 2, COEFFICIENTS = 27, MAX_PROBES = 1000, MAX_LISTED = 4096;
-const HEAD = 24, MAP = 32, headOf = (version) => HEAD + (version === 2 ? MAP : 0);
+const HEAD = 24, MAP = 32, headOf = (version) => HEAD + (version === 2 ? MAP : 0), BURNS = 0x8000;
 /** The longest file there can be, in bytes: what the server reads of one before it says no. */
 export const MAX_BYTES = HEAD + MAP + 2 * 8 * MAX_LISTED + 2 * COEFFICIENTS * MAX_PROBES;
 const enc = new TextEncoder(), hash8 = (s) => sha256Bytes(enc.encode(s)).slice(0, 16);   // 8 bytes, as hex
 
 /** {counts: [x, y, z], settings, listed: [hash], sh: Uint16Array (probes × 27), direct?: [hash] (the static lamps whose own light
- *  the probes hold), lightmap?: "sha256:<hex>"} → the file's bytes: version 1 unless it holds a static lamp's light. */
-export function encodeBake({ counts, settings, listed, sh, direct = [], lightmap = null }) {
-  const version = direct.length || lightmap ? 2 : 1, head = headOf(version);
+ *  the probes hold), lightmap?: "sha256:<hex>", burns?: every lamp in it burns by day} → the file's bytes: version 1 unless it holds one of the last three. */
+export function encodeBake({ counts, settings, listed, sh, direct = [], lightmap = null, burns = false }) {
+  const version = direct.length || lightmap || burns ? 2 : 1, head = headOf(version);
   const out = new Uint8Array(head + 8 * (listed.length + direct.length) + 2 * sh.length), v = new DataView(out.buffer);
   const put = (hexes, at) => hexes.forEach((h, i) => { for (let k = 0; k < h.length / 2; k++) out[at + (h.length / 2) * i + k] = parseInt(h.slice(2 * k, 2 * k + 2), 16); });
-  out.set(enc.encode(MAGIC)); v.setUint16(4, version, true); v.setUint16(6, listed.length, true); counts.forEach((n, i) => v.setUint16(8 + 2 * i, n, true)); v.setUint16(14, direct.length, true);
+  out.set(enc.encode(MAGIC)); v.setUint16(4, version, true); v.setUint16(6, listed.length, true); counts.forEach((n, i) => v.setUint16(8 + 2 * i, n, true)); v.setUint16(14, direct.length | (burns ? BURNS : 0), true);
   put([settings], 16); if (lightmap) put([lightmap.slice(7)], HEAD); put(listed, head); put(direct, head + 8 * listed.length);
   sh.forEach((x, i) => v.setUint16(head + 8 * (listed.length + direct.length) + 2 * i, x, true));
   return out;
@@ -34,21 +35,21 @@ export function readBake(bytes, address) {
   if (`sha256:${sha256Bytes(bytes)}` !== address) return { error: "its file is not the one it names" };
   const bake = decodeBake(bytes); return bake.error ? { error: bake.error } : { bake };
 }
-/** The bytes read back as encodeBake took them ({counts, settings, listed, sh, direct, lightmap}), or {error}. Everything is
+/** The bytes read back as encodeBake took them ({counts, settings, listed, sh, direct, lightmap, burns}), or {error}. Everything is
  *  checked: a file is a stranger's until then. */
 export function decodeBake(bytes) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < HEAD || String.fromCharCode(...bytes.subarray(0, 4)) !== MAGIC) return { error: "not a baked light file" };
   const version = v.getUint16(4, true); if (version !== 1 && version !== 2) return { error: `baked light of version ${version}; this reads 1 and ${VERSION}` };
-  const n = v.getUint16(6, true), counts = [8, 10, 12].map((o) => v.getUint16(o, true)), probes = counts[0] * counts[1] * counts[2], d = v.getUint16(14, true), head = headOf(version);
+  const n = v.getUint16(6, true), counts = [8, 10, 12].map((o) => v.getUint16(o, true)), probes = counts[0] * counts[1] * counts[2], tail = v.getUint16(14, true), d = tail & ~BURNS, head = headOf(version);
   if (counts.some((c) => c < 2) || probes > MAX_PROBES) return { error: `${counts.join(" × ")} light probes: at least 2 a side, at most ${MAX_PROBES} in all` };
-  if (n > MAX_LISTED || d > n || (version === 1 && d !== 0) || bytes.length !== head + 8 * (n + d) + 2 * COEFFICIENTS * probes) return { error: "its length is not what its header says" };
+  if (n > MAX_LISTED || d > n || (version === 1 && tail !== 0) || bytes.length !== head + 8 * (n + d) + 2 * COEFFICIENTS * probes) return { error: "its length is not what its header says" };
   const hex = (o, len = 8) => Array.from(bytes.subarray(o, o + len), (b) => b.toString(16).padStart(2, "0")).join(""), at = head + 8 * (n + d);
   const sh = new Uint16Array(COEFFICIENTS * probes); for (let i = 0; i < sh.length; i++) { sh[i] = v.getUint16(at + 2 * i, true); if ((sh[i] & 0x7c00) === 0x7c00) return { error: "a light value in it is not a finite number" }; }
   const listed = Array.from({ length: n }, (_, i) => hex(head + 8 * i)), direct = Array.from({ length: d }, (_, i) => hex(head + 8 * (n + i)));
   if (direct.some((h) => !listed.includes(h))) return { error: "it names a lamp it does not list" };
   const map = version === 2 ? hex(HEAD, MAP) : "";
-  return { counts, settings: hex(16), listed, sh, direct, lightmap: /[^0]/.test(map) ? `sha256:${map}` : null };
+  return { counts, settings: hex(16), listed, sh, direct, lightmap: /[^0]/.test(map) ? `sha256:${map}` : null, burns: tail !== d };
 }
 
 // ---- what moves is in no bake ----
@@ -84,7 +85,7 @@ export function giVolumesOf(st) {
 /** The drafts that change how a surface looks, `shader` under its name now and the one it is promoted to. */
 export const LOOK_DRAFT = /^(hesperus\/material|(antra\/)?shader)(:|$)/;
 const LOOKS = new Set(["model", "mesh", "structure", "material", "picture"]);
-const LIGHT = ["kind", "color", "intensity", "range", "decay", "angle", "inner"];   // what of a lamp the bake reads (daytime dims it when it is drawn)
+const LIGHT = ["kind", "color", "intensity", "range", "decay", "angle", "inner"];   // what of a lamp the bake reads; and, where it is full, its daytime
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 const MARGIN = 1;   // m round the box, as the bake's own reach for meshes (static-room.js)
 
@@ -108,7 +109,7 @@ export function roomThings(st, { center, q: turn, size }) {
     const p = worldPose(st, id); if (!p) continue;
     const d = qRotate(back, p.pos.map((x, i) => x - center[i])), away = Math.hypot(...d.map((x, i) => Math.max(0, Math.abs(x) - size[i] / 2)));
     let q = qMul(back, p.q ?? [0, 0, 0, 1]).map(r3); const lead = q.find((x) => x !== 0); if (lead < 0) q = q.map((x) => (x === 0 ? 0 : -x));   // a turn has two spellings
-    const what = [d.map(r3), q, (p.scale ?? [1, 1, 1]).map(r3), looks.map((k) => [k, sorted(c[k])]), lamp && LIGHT.map((k) => lamp[k] ?? null), movingParts(c), ...(lamp?.bakeMode === "static" ? ["static"] : []), ...(lamp?.projector ? [["projector", lamp.projector]] : [])];
+    const what = [d.map(r3), q, (p.scale ?? [1, 1, 1]).map(r3), looks.map((k) => [k, sorted(c[k])]), lamp && LIGHT.map((k) => lamp[k] ?? null), movingParts(c), ...(lamp?.bakeMode === "static" ? ["static"] : []), ...(lamp?.projector ? [["projector", lamp.projector]] : []), ...(lamp?.daytime === "full" ? ["full"] : [])];
     out.push({ id, hash: hash8(JSON.stringify(what)), lamp: lamp ? (lamp.bakeMode === "static" && !lamp.projector ? "static" : "dynamic") : null, inside: away === 0, sure: (looks.length > 0 && away <= MARGIN) || (!!lamp && away <= (lamp.range ?? 10) + MARGIN) });
   }
   return out;

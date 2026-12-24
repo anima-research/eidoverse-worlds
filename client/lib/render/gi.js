@@ -288,21 +288,24 @@ export async function bakeVolume(id, { write, upload }) {
     const may = await write(`sha256:${'0'.repeat(64)}`, { dry: true }); if (!may.ok) return no(may.refused?.reason ?? 'the world refused it');   // asked before anything is baked or uploaded
     if (!await ready()) return no(failed);
     const set = staticSet([worldBox(vol)], { meshes: GI_BOUNDS.meshes, lights: Infinity }, (L) => L.bakeMode !== 'disabled'), seen = new Set([...set.meshes, ...set.lights.map((L) => L.obj)].map((o) => o && entityOf(o)).filter(Boolean));
+    // a bake is drawn at one brightness: at noon too when every lamp in it burns by day, else dimmed by day. In a room with both kinds a
+    // static lamp that burns by day is baked as a dynamic one is, and drawn live: baked whole it went dark at noon
+    const burns = set.lights.length > 0 && set.lights.every((L) => !L.dayAware);
     // the static lamps: those the world's data says stand in the box AND the page has as lights (only what is traced is named in the file)
-    const things = roomThings(fold, vol), fixed = lampsToBake(things).map((t) => ({ ...t, L: set.lights.find((L) => L.key === lampKey(t.id)) })).filter((t) => t.L); if (fixed.length) bakeIt.late = 0;
+    const things = roomThings(fold, vol), whole = lampsToBake(things).map((t) => ({ ...t, L: set.lights.find((L) => L.key === lampKey(t.id)) })).filter((t) => t.L), fixed = whole.filter((t) => t.L.dayAware !== burns); if (fixed.length) bakeIt.late = 0;
     const listed = listFor(vol, things, seen); if (listed.length > MAX_LISTED) return no(`too many things in it (${listed.length}, at most ${MAX_LISTED})`);
     const grid = new LPG(...vol.size, ...counts); place(grid, vol, counts);
     await new Promise((ok, bad) => { Object.assign(bakeIt, { grid, room: roomCopy(set, toLocalOf(vol)), done: (e) => (e ? bad(e) : ok()) }); });
     let sh = await coefficientsOf(grid), map = null;
     if (fixed.length) {
-      const whole = await lampLight(sh, vol, counts, set, fixed.map((t) => t.L), bakeIt); sh = whole.sh;
-      map = await lightmapFor(vol, counts, set, things, whole, bakeIt); if (map) map.address = await upload(map.bytes, 'gi-lightmap');
+      const got = await lampLight(sh, vol, counts, set, fixed.map((t) => t.L), bakeIt); sh = got.sh;
+      map = await lightmapFor(vol, counts, set, things, got, bakeIt); if (map) map.address = await upload(map.bytes, 'gi-lightmap');
     }
-    const bytes = encodeBake({ counts, settings: settingsOf(vol), listed, sh, direct: [...new Set(fixed.map((t) => t.hash))].sort(), lightmap: map?.address ?? null });
+    const bytes = encodeBake({ counts, settings: settingsOf(vol), listed, sh, direct: [...new Set(fixed.map((t) => t.hash))].sort(), lightmap: map?.address ?? null, burns });
     if (!here().vol) return no('the volume is gone');   // a room that changed meanwhile is stored as it was, and reads as out of date
     const r = await write(await upload(bytes)); if (!r.ok) return no(r.refused?.reason ?? 'the world refused it');
     settling = unseen() ? 0 : performance.now();
-    return { ok: true, say: `baked: ${counts.join(' × ')} light probes, ${(bytes.length / 1024).toFixed(1)} KB${fixed.length ? `, ${fixed.length} static lamp${fixed.length > 1 ? 's' : ''} whole${map ? `, a ${map.width} × ${map.height} lightmap on ${map.meshes} still thing${map.meshes > 1 ? 's' : ''} (${(map.bytes.length / 1024).toFixed(0)} KB${map.density < DENSITY ? `, ${map.density.toFixed(1)} texels a metre to fit` : ''})` : ', no lightmap (nothing flat-faced stands in the box)'}` : ''}${set.lights.length > GI_BOUNDS.lights ? `. Of its ${set.lights.length} lamps each light probe has the bounce of the ${GI_BOUNDS.lights} strongest there` : ''}${unseen() ? `. You don't see it: ${unseen()}` : ''}` };
+    return { ok: true, say: `baked: ${counts.join(' × ')} light probes, ${(bytes.length / 1024).toFixed(1)} KB${fixed.length ? `, ${fixed.length} static lamp${fixed.length > 1 ? 's' : ''} whole${map ? `, a ${map.width} × ${map.height} lightmap on ${map.meshes} still thing${map.meshes > 1 ? 's' : ''} (${(map.bytes.length / 1024).toFixed(0)} KB${map.density < DENSITY ? `, ${map.density.toFixed(1)} texels a metre to fit` : ''})` : ', no lightmap (nothing flat-faced stands in the box)'}` : ''}${whole.length > fixed.length ? `, ${whole.length - fixed.length} drawn live since they burn by day and other lamps here don't` : ''}${set.lights.length > GI_BOUNDS.lights ? `. Of its ${set.lights.length} lamps each light probe has the bounce of the ${GI_BOUNDS.lights} strongest there` : ''}${unseen() ? `. You don't see it: ${unseen()}` : ''}` };
   } catch (e) { return no(`the bake failed: ${e?.message ?? e}`); } finally {
     bakeIt.room?.traverse((o) => { if (o.isMesh) discardNow(o); }); bakeIt.grid?.dispose(); making = null; mapHeld = false; mapAsked = 0; bus.emit?.('gi-status', id);
   }
@@ -392,9 +395,10 @@ export function updateGi() {
     starting = true; plannedAt = t; void replan().catch((e) => giOff(`bounce light failed: ${e?.message ?? e}`)).finally(() => { starting = false; });
   }
   if (settling && !dirty && !starting && !coming && t - settling > 500) { settling = 0; bus.emit?.('gi-status'); }
-  if (lit) lit.grid.intensity = lit.dark ? 0 : lit.energy * glowScale();   // its lamps dim by day as the rig's do
+  const shine = !lit || lit.dark ? 0 : lit.energy * (lit.file.burns ? 1 : glowScale());   // its lamps dim by day as the rig's do
+  if (lit) lit.grid.intensity = shine;
   if (lit && lampsAt !== lampChanges && t - lampsAsked > 500) lampsNow();
-  if (lit?.shown) { lit.shown.intensity(lit.dark ? 0 : lit.energy * glowScale()); if (t - mapAsked > (mapAt !== mapChanges ? 250 : 1000)) mapSync(t); }
+  if (lit?.shown) { lit.shown.intensity(shine); if (t - mapAsked > (mapAt !== mapChanges ? 250 : 1000)) mapSync(t); }
   if ((building || outlines.size) && t - outlineAt > 250) { outlineAt = t; syncOutlines(); }
 }
 /** EW.gi: the setting, why GI is off here (null: it isn't), how many replans this page has run, each builder-mode outline's state,
