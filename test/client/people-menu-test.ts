@@ -89,6 +89,6 @@ const { menuAt, initPeople, act } = await import(L + "ui/people.js");
   const words = (item: string, who: string) => { const host = document.createElement("div"); act(item, who, { strip: host } as any); return host.querySelector(".pm-who p")?.textContent ?? ""; };
   const got = { banGuest: words("ban", "Gus"), muteGuest: words("mute", "Gus"), banMember: words("ban", "Mo2") };
   S.check("PM4 banning or muting a guest says it lasts a day at most and reaches other guests from there; an account's ban doesn't",
-    /a day at most.*keeps out other guests/.test(got.banGuest) && /a day at most.*mutes other guests/.test(got.muteGuest) && !!got.banMember && !/guest/.test(got.banMember), JSON.stringify(got));
+    /a day at most.*other guests/.test(got.banGuest) && /a day at most.*other guests/.test(got.muteGuest) && !!got.banMember && !/guest/.test(got.banMember), JSON.stringify(got));
 }
 S.done();

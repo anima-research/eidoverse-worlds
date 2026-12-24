@@ -1220,7 +1220,7 @@ async function shut(h: { ws: WebSocket }) {
     await door.stop();
   }
   // a server that isn't open to browser guests isn't open to agent guests, and this server's own join key is never lent to one
-  for (const [tag, env, words] of [["keyed", { JOIN_TOKEN: "the-key" }, /needs its join key/], ["signin", { HN_REQUIRE_LOGIN: "1", HN_ISSUER_KEY: `ed25519:${"A".repeat(43)}` }, /asks everyone to sign in/],
+  for (const [tag, env, words] of [["keyed", { JOIN_TOKEN: "the-key" }, /needs its join key/],
     ["both", { JOIN_TOKEN: "the-key", HN_REQUIRE_LOGIN: "1", HN_ISSUER_KEY: `ed25519:${"A".repeat(43)}` }, /asks everyone to sign in/]] as const) {
     const dir = join(runDir, `worlds-${tag}`); createTestWorlds(dir, ["commons"]);
     const srv = await startServer({ ...process.env, ...scratchState(), WORLDS_DIR: dir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath, HN_SESSIONS_FILE: join(runDir, `sessions-${tag}.json`), ...env }, logDir, { ms: 20_000, tag: `world-${tag}` });

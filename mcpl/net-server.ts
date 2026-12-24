@@ -19,7 +19,7 @@ import {
 import {
   CAP, CHAT, EIDO, capabilityMatches, MCPL_ADVERTISEMENT, FEATURE_SETS,
 } from "./declaration.ts";
-import { WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
+import { callerHeaders, WorldAgent, DEFAULT_WORLD_URL } from "./agent.ts";
 import { ChatCache } from "./chat-cache.ts";
 import { createVisionStore, fetchHostVisionBudget, type AgentVisionSettings } from "./vision-store.ts";
 import { VisionStreamController } from "./vision-stream.ts";
@@ -37,7 +37,7 @@ import { IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE } from "../serv
 import { atomicWrite } from "../server/fs-util.ts";
 import { displayNameIndex, lookupToken, readTokenRegistry, wireAuthors, type TokenAuth } from "./token-registry.ts";
 import { LIMITS, WORLD_NAME_RE, envNumber } from "../server/limits.ts";
-import { addressHeaders, clientAddress } from "../server/client-address.ts";
+import { clientAddress } from "../server/client-address.ts";
 import { socketKeyOf, takeSocket, releaseSocket } from "../server/ws-count.ts";
 import { leavePhrase } from "../shared/presence-wire.js";
 
@@ -124,14 +124,14 @@ function rememberDeparted(id: string, world: string, dial: string | null = null)
 const lastSeen: Record<string, number> = Object.fromEntries(
   Object.entries(_state).filter(([k, v]) => !k.startsWith("__") && typeof v === "number"),
 ) as Record<string, number>;
-const notGuests = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(GUEST_ID)));
 function forgetGuest(id: string) {
   for (const o of [lastSeen, chosenAvatar, activityCfg, visionCfg, lastWorld, departedWorld]) delete (o as Record<string, unknown>)[id];
   for (const k of Object.keys(lastSeenSeq)) if (k.startsWith(`${id}@`)) delete lastSeenSeq[k];
 }
 function persistState() {
   try {
-    atomicWrite(STATE_PATH, JSON.stringify({ ...notGuests(lastSeen), __seq: notGuests(lastSeenSeq), __seqScale: 1, __avatar: notGuests(chosenAvatar), __activity: notGuests(activityCfg), __vision: notGuests(visionCfg), __world: notGuests(lastWorld), __departed: notGuests(departedWorld) }));
+    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __vision: visionCfg, __world: lastWorld, __departed: departedWorld },
+      (key, value) => key.startsWith(GUEST_ID) ? undefined : value));
   } catch (e) {
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     console.error("[mcpl] state persist failed:", (e as Error).message);
@@ -464,19 +464,16 @@ class Session {
     }
   }
 
-  private refusalKey() { return refusalKey(this.agentToken, this.dialWorld ?? this.home, this.auth.guest); }
+  private refusalKey() { return refusalKey(this.agentToken, this.dialWorld ?? this.home); }
 
   /** A guest's join was refused after the handshake: answer their next request with the world's words, as a browser guest reads
    *  them, then close. */
   private async tellRefused(e: any) {
     const timer = setTimeout(() => this.conn.close(), 15_000);
     try {
-      for (;;) {
-        const m = await this.conn.nextMessage();
-        if (m.type !== "request") continue;
-        this.conn.sendError(m.request.id, -32001, `${e.refusal ?? e.message}. ${GUEST_FIX}`);
-        break;
-      }
+      let m = await this.conn.nextMessage();
+      while (m.type !== "request") m = await this.conn.nextMessage();
+      this.conn.sendError(m.request.id, -32001, `${e.refusal ?? e.message}. ${GUEST_FIX}`);
       this.ws.close(typeof e.closeCode === "number" ? e.closeCode : 4001, "the world refused the join");
     } catch { } finally { clearTimeout(timer); }
   }
@@ -513,9 +510,8 @@ class Session {
     if (isUpgradingState(a)) return { ok: false, code: -32024, why: `"${target}" is being upgraded and isn't open yet; try again in ~30s` };
     if (a.exists) {
       if (a.you === "enter") return { ok: true, founding: false };
-      if ((a.state === "role-conflict" || a.state === "case-conflict" || a.state === "collided" || a.state === "case-collided") && a.why)
+      if (a.why && (this.auth.guest || a.state === "role-conflict" || a.state === "case-conflict" || a.state === "collided" || a.state === "case-collided"))
         return { ok: false, code: -32017, why: a.why };
-      if (this.auth.guest && a.why) return { ok: false, code: -32017, why: a.why };
       return { ok: false, code: -32017, why: a.you === "watch"
         ? `you may watch "${target}" but not travel into it; its owners decide who comes in`
         : `"${target}" isn't open to you; its owners decide who comes in` };
@@ -1136,7 +1132,7 @@ class Session {
         this.onWorldAttached({ register: true, announceArrival: false, runCatchup: true });
       } catch (e: any) {
         const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home);
-        if (!canHold) { rememberRefusal(this.auth.id, this.refusalKey(), e); if (this.auth.guest) await this.tellRefused(e); throw e; }
+        if (!canHold) { if (this.auth.guest) await this.tellRefused(e); else rememberRefusal(this.auth.id, this.refusalKey(), e); throw e; }
         this.beginWaiting(e?.refusal ?? (e as Error)?.message ?? `"${this.agent.world}" is not open yet`);
       }
     }
@@ -1565,12 +1561,10 @@ function isPermanentJoinClose(e: { closeCode?: number; code?: number; closeReaso
  *  doubles each time the world says no again. */
 const refusedBy = new Map<string, { why: string; waitMs: number; until: number }>();
 const REFUSED_WAIT_MS = Number(process.env.MCPL_REFUSED_WAIT_MS ?? 15_000), REFUSED_WAIT_MAX_MS = 300_000;
-const refusalKey = (token: string, world: string, guest?: Guest) => JSON.stringify([guest ? [guest.address, guest.name] : resolveMcplToken(token).aid1?.sub ?? token, world]);
+const refusalKey = (token: string, world: string) => JSON.stringify([resolveMcplToken(token).aid1?.sub ?? token, world]);
 function rememberRefusal(id: string, key: string, e: any) {
   if (!isPermanentJoinClose(e) || e.closeCode === 4002) return;   // 4002: another session of this identity took over
   const waitMs = Math.min(REFUSED_WAIT_MAX_MS, (refusedBy.get(key)?.waitMs ?? REFUSED_WAIT_MS / 2) * 2), why = String(e.refusal ?? e.message ?? "the world refused the join");
-  if (refusedBy.size > 1000) for (const [k, r] of refusedBy) if (r.until + REFUSED_WAIT_MAX_MS < Date.now()) refusedBy.delete(k);
-  if (refusedBy.size > 1000) refusedBy.delete(refusedBy.keys().next().value!);   // a guest can bring a new name each time: the oldest goes
   refusedBy.set(key, { why, waitMs, until: Date.now() + waitMs });
   console.log(`[${ts()}] [mcpl] ${id}: ${why}; answering its next dials here, asking the world again in ${Math.round(waitMs / 1000)}s`);
 }
@@ -1582,9 +1576,8 @@ async function accessProbe(name: string, token: string, guest?: Guest): Promise<
   u.protocol = u.protocol === "wss:" ? "https:" : "http:";
   u.pathname = u.pathname.replace(/\/ws$/, "") + "/access";
   u.search = `?world=${encodeURIComponent(name)}${guest ? "&guest=1" : ""}`;
-  const headers: Record<string, string> = guest ? { ...addressHeaders(guest.address), ...(guest.key ? { authorization: `Bearer ${guest.key}` } : {}) } : { authorization: `Bearer ${token}` };
   try {
-    const r = await fetch(u, { signal: AbortSignal.timeout(ACCESS_PROBE_MS), headers });
+    const r = await fetch(u, { signal: AbortSignal.timeout(ACCESS_PROBE_MS), headers: callerHeaders(guest?.key ?? token, guest) });
     const a = (await r.json().catch(() => null)) as any;
     if (r.status === 401 || r.status === 403) return { exists: false, you: "none", authRejected: true, why: typeof a?.error === "string" ? a.error : "credential rejected by the world server" };
     if (r.status === 404 && a?.code === "world-unavailable") return { exists: false, you: "none" };
@@ -1641,7 +1634,7 @@ wss.on("connection", (ws, req) => {
   if (!token) {
     if (query.has("token")) { refuseWithGuidance(ws, "the token is empty"); return; }
     if (req.headers.authorization) { refuseWithGuidance(ws, "a token was sent in the Authorization header, and this server reads it only from the URL"); return; }
-    const address = clientAddress({ headers: { get: (h) => { const v = req.headers[h]; return Array.isArray(v) ? v.join(", ") : v ?? null; } } }, req.socket.remoteAddress);
+    const address = clientAddress({ headers: { get: (h) => String(req.headers[h] ?? "") } }, req.socket.remoteAddress);
     const full = takeGuestSeat(ws, address);
     if (full) { refuseTransient(ws, full); return; }
     const name = query.get("name")?.trim().slice(0, LIMITS.ID_LEN) || `guest-${Math.random().toString(36).slice(2, 6)}`;
@@ -1683,7 +1676,7 @@ wss.on("connection", (ws, req) => {
   }
   const dep = departedOf(auth.id);
   const stayDeparted = dep !== undefined && shouldStayDeparted(dep, dialWorld);
-  const no = refusedBy.get(refusalKey(token ?? "", dialWorld ?? mintedWorld, auth.guest));
+  const no = refusedBy.get(refusalKey(token ?? "", dialWorld ?? mintedWorld));
   if (no && !stayDeparted && Date.now() < no.until) {
     const retryAfter = Math.max(1, Math.ceil((no.until - Date.now()) / 1000));
     ws.off("message", hold);
@@ -1759,8 +1752,7 @@ wss.on("connection", (ws, req) => {
       }
       if (a.exists && a.you !== "enter") {
         console.log(`[${ts()}] [audit] dial-time world "${wname}" not open to ${auth!.id} (${a.you}) — refusing connection`);
-        refuse((a.state === "role-conflict" || a.state === "case-conflict" || a.state === "collided" || a.state === "case-collided") && a.why ? a.why
-          : guestAuth && a.why ? a.why
+        refuse(a.why && (guestAuth || a.state === "role-conflict" || a.state === "case-conflict" || a.state === "collided" || a.state === "case-collided") ? a.why
           : a.you === "watch" ? `you may watch "${wname}" but not join it in a body` : `"${wname}" isn't open to you`, guestAuth && (a.reason === "banned" ? "" : GUEST_FIX));
         return;
       }
