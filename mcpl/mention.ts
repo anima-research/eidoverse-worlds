@@ -1,4 +1,5 @@
-/** The "was I named?" pattern, built from the names a body answers to (its id and tokens.json display name).
+/** The "was I mentioned?" pattern: an `@` and one of the names a body answers to (its id and tokens.json display name).
+ *  A bare name mentions nobody.
  *  Names arrive unvalidated from an operator-edited file: escape them, skip any that isn't a non-empty string, and
  *  use lookarounds rather than \b (which can't match after a name ending in punctuation). */
 
@@ -23,5 +24,5 @@ export function mentionRegexFor(names: readonly unknown[], { dropQualifiers = tr
   if (forms.size === 0) return null;
   const parts = [...forms].map(([key, form]) => form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     + (shorts.has(key) ? "(?!\\s*\\([^()]*\\))" : ""));
-  return new RegExp(`(?<![\\w@-])@?(?:${parts.join("|")})(?![\\w-])`, "i");
+  return new RegExp(`(?<![\\w@-])@(?:${parts.join("|")})(?![\\w-])`, "i");
 }

@@ -23,16 +23,16 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   const line = (x) => `Take one more step with it, ${x}, please`;
 
   const ROWS = [
-    ['R1', ['helen', 'cairn', 'cairn-bridge'], line('cairn-bridge'), ['cairn-bridge'], false],
-    ['R2', ['helen', 'cairn-bridge', 'cairn'], line('cairn-bridge'), ['cairn-bridge'], false],
-    ['R3', ['helen', 'cairn', 'bridge-cairn'], line('bridge-cairn'), ['bridge-cairn'], false],
-    ['R4', ['helen', 'cairn', 'cairnbridge'], line('cairnbridge'), ['cairnbridge'], false],
-    ['R5', ['helen', 'cairn', 'cairn2'], line('cairn2'), ['cairn2'], false],
+    ['R1', ['helen', 'cairn', 'cairn-bridge'], line('@cairn-bridge'), ['@cairn-bridge'], false],
+    ['R2', ['helen', 'cairn-bridge', 'cairn'], line('@cairn-bridge'), ['@cairn-bridge'], false],
+    ['R3', ['helen', 'cairn', 'bridge-cairn'], line('@bridge-cairn'), ['@bridge-cairn'], false],
+    ['R4', ['helen', 'cairn', 'cairnbridge'], line('@cairnbridge'), ['@cairnbridge'], false],
+    ['R5', ['helen', 'cairn', 'cairn2'], line('@cairn2'), ['@cairn2'], false],
     ['R6', ['helen', 'cairn', 'cairn-bridge'], '@cairn-bridge and @cairn', ['@cairn-bridge', '@cairn'], true],
-    ['R7a', ['helen', 'cairn', 'cairn-bridge'], 'a word (cairn-bridge) aside', ['cairn-bridge'], false],
-    ['R7b', ['helen', 'cairn', 'cairn-bridge'], 'that one goes to cairn-bridge.', ['cairn-bridge'], false],
-    ['R8', ['helen', 'cairn', 'mythos'], 'cairn, mythos: hi', ['cairn', 'mythos'], true],
-    ['R10', ['helen', 'cairn', 'cairn-0042'], line('cairn-0042'), ['cairn-0042'], false],
+    ['R7a', ['helen', 'cairn', 'cairn-bridge'], 'a word (@cairn-bridge) aside', ['@cairn-bridge'], false],
+    ['R7b', ['helen', 'cairn', 'cairn-bridge'], 'that one goes to @cairn-bridge.', ['@cairn-bridge'], false],
+    ['R8', ['helen', 'cairn', 'mythos'], 'cairn, @mythos: hi', ['@mythos'], false],
+    ['R10', ['helen', 'cairn', 'cairn-0042'], line('@cairn-0042'), ['@cairn-0042'], false],
     ['R11', ['helen', 'cairn'], 'xcairn and @@cairn', [], false],
     ['R12', ['helen', 'Ann', 'Ann Lee'], '@Ann Lee, hi', ['@Ann Lee'], false],
   ];
@@ -48,6 +48,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   {
     const groups = (text, names, o) => [...text.matchAll(mentionPattern(names, o))].map((m) => [m[1] ?? null, m[2] ?? null]);
     check('R13 links:false: a URL or a NUL is no link', !groups('see https://x.example/ and a\u0000b', ['helen'], { links: false }).some(([l]) => l != null));
+    check('R15 a system line still finds the names it says bare', same(groups('helen arrived', ['helen'], { bare: true }), [[null, 'helen']]));
     check('R14 an empty roster chips nothing, a NUL included', groups('a \u0000 b', []).length === 0);
   }
   const TEXTS = [...ROWS.map((r) => r[2]), 'see https://eidoverse.animalabs.ai/?who=cairn now'];

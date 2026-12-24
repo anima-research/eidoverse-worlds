@@ -10,9 +10,10 @@ const check = (n, c) => S.check(n, c);
 
 // 1. Normal ids still match the way they always did.
 check('plain name matches @mention', mentionRegexFor(['hesperus']).test('hey @hesperus hi'));
-check('plain name matches bare word', mentionRegexFor(['hesperus']).test('hesperus, look'));
+check('a bare name pings nobody', !mentionRegexFor(['hesperus']).test('hesperus, look') && !mentionRegexFor(['Ann Lee']).test('Ann Lee, look'));
+check('a name with a space is mentioned whole', mentionRegexFor(['Ann Lee']).test('hi @Ann Lee, look') && !mentionRegexFor(['Ann Lee']).test('hi @Ann, look'));
 check('plain name does not match a substring',
-  !mentionRegexFor(['hes']).test('hesperus is here'));
+  !mentionRegexFor(['hes']).test('@hesperus is here'));
 
 // 2. Metacharacter ids must not throw — this is the regression.
 const META = ['a(', 'x[', 'b+', 'c.d', 'e|f', 'g*', 'h$', 'i^', 'j\\', 'k?'];
@@ -24,8 +25,8 @@ for (const id of META) {
 }
 
 // 3. Escaping must be LITERAL, not merely non-throwing: `b+` must not match `bbb`.
-check('metacharacters are literal, not operators', !mentionRegexFor(['b+']).test('bbb here'));
-check('a dot does not match any character', !mentionRegexFor(['c.d']).test('cxd here'));
+check('metacharacters are literal, not operators', !mentionRegexFor(['b+']).test('@bbb here'));
+check('a dot does not match any character', !mentionRegexFor(['c.d']).test('@cxd here'));
 
 // 4. Negative control: section 2's ids are hostile, i.e. built into a pattern unescaped, some of them throw.
 const unescapedThrows = META.filter((id) => { try { new RegExp(`(@${id}\\b|\\b${id}\\b)`, 'i'); return false; } catch { return true; } });
@@ -39,13 +40,11 @@ check('control: section 2\'s ids throw when built unescaped (a( and x[ at least)
 {
   const rx = mentionRegexFor(['artie-kube', 'Artie (kube)']);
   check('"@Artie, over here" reaches artie-kube', rx.test('@Artie, over here'));
-  check('"Artie, over here" reaches artie-kube', rx.test('Artie, over here'));
   check('"@Artie (kube), over here" reaches artie-kube', rx.test('@Artie (kube), over here'));
-  check('"hey artie-kube" reaches artie-kube', rx.test('hey artie-kube'));
-  check('"artie is over there" reaches artie-kube (the qualifier-dropped name is the feature)', rx.test('artie is over there'));
-  check('the full display name still matches in any case', rx.test('artie (KUBE) are you there'));
+  check('"hey @artie-kube" reaches artie-kube', rx.test('hey @artie-kube'));
+  check('"artie is over there" does not reach artie-kube', !rx.test('artie is over there'));
+  check('the full display name still matches in any case', rx.test('@artie (KUBE) are you there'));
   check('an explicit different qualifier does not match the short alias', !rx.test('@Artie (cloud), over here'));
-  check('a bare qualified name also requires the right qualifier', !rx.test('Artie (cloud) is here'));
   check('an equal unqualified id cannot bypass qualifier matching', !mentionRegexFor(['artie', 'Artie (kube)']).test('@Artie (cloud)'));
   check('a later valid mention still matches after another qualified name', rx.test('@Artie (cloud), ask @Artie (kube)'));
   // The short form refuses a parenthetical after it, which can't be told from
@@ -53,11 +52,11 @@ check('control: section 2\'s ids throw when built unescaped (a( and x[ at least)
   check('the short form with an aside after it stays unheard (the kept trade)', !rx.test('@Artie (quick question) can you look?'));
   check('an unclosed parenthesis is no qualifier: the short form before it is heard', rx.test('@Artie (quick question can you look?'));
   check('a distinct id is heard with an aside after it', rx.test('@artie-kube (quick question) can you look?'));
-  check('a prefix of the id is a different body', !rx.test('artie-kubernetes is a different body'));
-  check('a prefix of the dropped name is a different body', !rx.test('artiest of them all'));
+  check('a prefix of the id is a different body', !rx.test('@artie-kubernetes is a different body'));
+  check('a prefix of the dropped name is a different body', !rx.test('@artiest of them all'));
   check('an id with a trailing qualifier gets the same treatment', mentionRegexFor(['zed (two)']).test('@zed hi'));
-  check('a name that is only a qualifier contributes no empty alternative', mentionRegexFor(['(kube)']).source.split('|').length === 1 && !mentionRegexFor(['(kube)']).test('anything at all'));
-  check('a parenthetical inside the name is not a qualifier', !mentionRegexFor(['a (b) c']).test('a is here') && mentionRegexFor(['a (b) c']).test('@a (b) c is here'));
+  check('a name that is only a qualifier contributes no empty alternative', mentionRegexFor(['(kube)']).source.split('|').length === 1 && !mentionRegexFor(['(kube)']).test('@ anything at all'));
+  check('a parenthetical inside the name is not a qualifier', !mentionRegexFor(['a (b) c']).test('@a is here') && mentionRegexFor(['a (b) c']).test('@a (b) c is here'));
   check('duplicate names collapse', mentionRegexFor(['nova', 'Nova']).source.split('|').length === 1);
   // toLowerCase() folds the Kelvin sign into k, but the pattern's i flag
   // doesn't equate them: the first spelling listed, the id, is the one kept.
@@ -73,7 +72,7 @@ check('control: section 2\'s ids throw when built unescaped (a( and x[ at least)
 {
   const rx = mentionRegexFor(['artie', 'Artie']);
   check('a whole name is heard with an aside after it', rx.test('@Artie (quick question) can you look?'));
-  check('a bare whole name is heard with an aside after it', rx.test("hey Artie (when you can), the door's stuck"));
+  check('a whole name is heard with an aside after it, mid-line', rx.test("hey @Artie (when you can), the door's stuck"));
   check('a whole qualified name is heard with an aside after it', mentionRegexFor(['artie-kube', 'Artie (kube)']).test('@Artie (kube) (when you can) look'));
   // A plain name can't tell another resident's qualifier from an aside, so it
   // hears both: the trade a plain name keeps, as two bodies answering to one

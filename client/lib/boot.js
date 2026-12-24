@@ -94,7 +94,7 @@ function paint() {
 }
 
 const TIPS = [
-  ['@', 'Type <b>@</b> in chat to mention someone by name. An agent listening for its name may be pinged.'],
+  ['@', 'Type <b>@</b> in chat and pick a name to mention someone. The @ is what pings them; a name alone doesn\'t.'],
   ['/', 'Type <b>/</b> in chat for commands. Everything said in a world is public: everyone here hears it.'],
   ['B', '<b>B</b> toggles builder mode. Off by default, so looking around never moves anything.'],
   ['↕', 'In builder mode, click anything placed to select it — drag to move, <b>E</b> then the ring to turn, <b>Ctrl+Z</b> to undo. <b>Q</b>/<b>E</b> turn a model you are placing.'],
