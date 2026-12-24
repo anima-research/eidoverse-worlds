@@ -7,31 +7,44 @@ import { THREE, scene, camera, renderer } from '../core.js';
 import { warm, P_AMBIENT } from './warmqueue.js';
 
 /** What the live scene is drawn into (three's render context): part of a program's name, and another one while a post effect draws.
- *  Seen from the next frames that draw the scene, with the target and outputs it goes to; null when none does. */
-function drawnInto() {
-  return new Promise((done) => {
-    const objects = renderer._objects, get = objects.get, tally = new Map(), t0 = performance.now(); let frame = 0;
-    objects.get = function (...a) { if (a[2] === scene && a[3] === camera && !a[7] && !renderer._compilationPromises) { const t = tally.get(a[5]) ?? { context: a[5], n: 0, target: renderer.getRenderTarget(), mrt: renderer.getMRT() }; t.n++; tally.set(a[5], t); } return get.apply(objects, a); };
-    const look = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(look); return; } objects.get = get; done([...tally.values()].sort((x, y) => y.n - x.n)[0] ?? null); };
-    requestAnimationFrame(look);
-  });
-}
-/** Run `f` with the renderer pointed where `into` was drawn. A shader is written for the outputs set at that moment: without TAA's
+ *  Seen from the next frames that draw the scene, with the target, the outputs and the shading context (ambient occlusion,
+ *  reflections: post.js) it is drawn with; null when none does (in a headset the view has a camera of its own: made as before). */
+let looking = null;   // one look at a time, shared: two that overlapped left the first one's ear on every draw for good
+const drawnInto = () => (looking ??= new Promise((done) => {
+  const objects = renderer._objects, get = objects.get, tally = new Map(), t0 = performance.now(); let frame = 0;
+  objects.get = function (...a) {
+    if (a[2] === scene && a[3] === camera && !a[7] && !scene.overrideMaterial && !renderer._compilationPromises) {
+      const t = tally.get(a[5]) ?? { context: a[5], n: 0, target: renderer.getRenderTarget(), mrt: renderer.getMRT(), shading: renderer.contextNode }; t.n++; tally.set(a[5], t); }
+    return get.apply(objects, a); };
+  const look = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(look); return; } objects.get = get; done([...tally.values()].sort((x, y) => y.n - x.n)[0] ?? null); };
+  requestAnimationFrame(look);
+}).finally(() => { looking = null; }));   // one that failed is not remembered
+/** Run `f` with the renderer as `into` was drawn. A shader is written for the outputs set at that moment: without TAA's
  *  velocity and mask, or SSIL's albedo, WebGPU refuses the pipeline, and every wall and floor went undrawn (12-23). */
 function pointedAt(into, f) {
-  const target = renderer.getRenderTarget(), mrt = renderer.getMRT();
-  renderer.setRenderTarget(into.target); renderer.setMRT(into.mrt);
-  try { return f(); } finally { renderer.setRenderTarget(target); renderer.setMRT(mrt); }
+  const target = renderer.getRenderTarget(), mrt = renderer.getMRT(), shading = renderer.contextNode;
+  renderer.setRenderTarget(into.target); renderer.setMRT(into.mrt); renderer.contextNode = into.shading;
+  try { return f(); } finally { renderer.setRenderTarget(target); renderer.setMRT(mrt); renderer.contextNode = shading; }
 }
-/** compileAsync into `into`. three writes the shaders over several tasks, with whatever is set in each, so these are written in one. */
+/** three draws a see-through, two-sided material twice, its back and then its front, each by a program of its own; compiled, both were written two-sided. */
+function sided(material, back, f) {
+  if (!(material.transparent && material.side === THREE.DoubleSide && !material.forceSinglePass)) return f();
+  material.side = back ? THREE.BackSide : THREE.FrontSide; try { return f(); } finally { material.side = THREE.DoubleSide; }
+}
+/** compileAsync into `into`. three works through what it compiles over several tasks, with whatever is set in each, so each step of
+ *  a thing's (its name, its shaders, its pipeline) is taken as a draw would take it. */
 async function compileInto(into, start) {
-  const nodes = renderer._nodes, later = nodes.getForRenderAsync, contexts = renderer._renderContexts, get = contexts.get;
-  nodes.getForRenderAsync = function (ro) { return ro.context === into.context ? Promise.resolve(pointedAt(into, () => nodes.getForRender(ro))) : later.call(nodes, ro); };
+  const objects = renderer._objects, nodes = renderer._nodes, pipes = renderer._pipelines, contexts = renderer._renderContexts, get = contexts.get, undo = [];
+  const step = (on, name, mine, material, back) => { const f = on[name]; on[name] = function (...a) { return mine(a) ? pointedAt(into, () => sided(material(a), back(a), () => f.apply(on, a))) : f.apply(on, a); }; undo.push(() => { on[name] = f; }); };
+  const ro = ([r]) => r.context === into.context;   // a live draw's too: it is pointed there already
+  step(objects, 'get', (a) => a[5] === into.context, (a) => a[1], (a) => a[7] === 'backSide');
+  step(pipes, 'getForRender', ro, ([r]) => r.material, ([r]) => r.passId === 'backSide');
+  const write = nodes.getForRenderAsync; nodes.getForRenderAsync = function (r) { return ro([r]) ? Promise.resolve(pointedAt(into, () => sided(r.material, r.passId === 'backSide', () => nodes.getForRender(r)))) : write.call(nodes, r); }; undo.push(() => { nodes.getForRenderAsync = write; });
   try {
     let done; contexts.get = () => into.context;   // compileAsync looks its context up before its first await
     try { done = pointedAt(into, start); } finally { contexts.get = get; }
     await done;
-  } finally { nodes.getForRenderAsync = later; }
+  } finally { for (const f of undo) f(); }
 }
 /** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone
  *  (each one object or several), or its programs holding `features` (lightfeatures.js). `live()`: still wanted? */
