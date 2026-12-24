@@ -37,7 +37,7 @@ const _add = globalThis.addEventListener.bind(globalThis), _rm = globalThis.remo
 globalThis.addEventListener = (t, fn, o) => { if (t === 'resize') resizeListeners.add(fn); return _add(t, fn, o); };
 globalThis.removeEventListener = (t, fn, o) => { if (t === 'resize') resizeListeners.delete(fn); return _rm(t, fn, o); };
 
-const { initBoot, finishBoot, refuseBoot, bootDone, startRays, stopRays, raysActive } = await import('../../client/lib/boot.js');
+const { initBoot, finishBoot, refuseBoot, waitBoot, markPhase, bootDone, startRays, stopRays, raysActive } = await import('../../client/lib/boot.js');
 
 const S = suite("splash-lifecycle");
 const check = (name, ok, note) => S.check(name, ok, note);
@@ -51,6 +51,10 @@ if (RAYS0) {
 }
 
 console.log('SPLASH — normal boot');
+let ceiling = null;   // the 45 s ceiling: armed or not
+const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+globalThis.setTimeout = (f, ms, ...a) => (ms === 45000 ? (ceiling = f, 'ceiling') : realSet(f, ms, ...a));
+globalThis.clearTimeout = (t) => (t === 'ceiling' ? void (ceiling = null) : realClear(t));
 initBoot({ world: 'w', name: 'n' });
 check('one worker started, module type, from splashrays.worker.js', workers.length === 1 && workers[0].opts?.type === 'module' && /splashrays\.worker\.js/.test(workers[0].url), workers[0]?.url);
 check('init carries the offscreen canvas', workers[0].msgs[0]?.type === 'init' && workers[0].msgs[0].canvas?.offscreen === true);
@@ -60,6 +64,13 @@ check('raysActive while the splash is up', raysActive() === true);
 resizeListeners.forEach((fn) => fn());
 check('a resize forwards a size message', workers[0].msgs.some((m) => m.type === 'size'));
 const staleResize = [...resizeListeners][0];   // held past teardown: a late resize event still reaches it
+console.log('SPLASH — a full world: its words stay until the wait is over');
+{ const line = () => splash.querySelector('.sp-phase').textContent;
+  waitBoot('w is full'); markPhase('body', 0.5);
+  check('a repaint (a body arriving) leaves the words up', line() === 'w is full', line());
+  check('no ceiling lifts the splash onto a world that has not let us in', ceiling === null);
+  markPhase('connect', 1);
+  check('let in: the splash is about loading again, with a whole ceiling to do it in', line() === 'folding the world log' && ceiling !== null && !splash.classList.contains('waiting'), line()); }
 finishBoot('ready');
 check('finishBoot marks done', bootDone() === true && splash.classList.contains('gone'));
 check('the worker was told to stop — exactly once', stops(workers[0]) === 1, `${stops(workers[0])} stop(s)`);

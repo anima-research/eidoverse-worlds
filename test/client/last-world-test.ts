@@ -206,10 +206,10 @@ console.log("net.js");
 // {early: w}: the inline boot script's socket, which already sent a join to world w, for connect() to adopt
 // only if that is byte-for-byte the join net.js would send (it carries the account: helen's own name here). {set: [k, v]}: another tab writes localStorage.
 // "ground": the door's yes into a world with ground and nothing placed. "authed": this page entered signed in.
-// A refusal's words reach the person as a toast or on the boot splash (boot.js refuseBoot): both are `toasts` here.
+// A refusal's words reach the person as a toast or on the boot splash (boot.js refuseBoot): both are `toasts` here, and `splash` has the ones on the splash.
 type Step = "snapshot" | "fresh" | "ground" | "spawn" | "say" | "connect" | "timers" | "authed"
-  | { close: number } | { early: string } | { summon: string } | { set: [string, string] };
-type Out = { world: string; stored: string | null; tab: string | null; reloads: number; toasts: string[]; sockets: number; authedReads: number };
+  | { close: number; reason?: string } | { early: string } | { summon: string } | { set: [string, string] };
+type Out = { world: string; stored: string | null; tab: string | null; reloads: number; toasts: string[]; splash: string[]; sockets: number; authedReads: number };
 function pageLoad(search: string, stored: string | null, steps: Step[], tab: string | null = null,
                   inline: { world: string; remembered: boolean } | null = null): Out {
   const L = join(ROOT, "client/lib") + "/";
@@ -232,8 +232,8 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
     const L = ${JSON.stringify(L)};
     mock.module(L + "ui/presence.js", () => ({ presence: {} }));
     mock.module(L + "ui/chat.js", () => ({ logChat() {}, noteTyping() {}, noteHistoryContext() {}, resyncChatAfter() {}, moderatorHeader: (w) => "From a moderator of world ‹" + w + "›, not from Eidoverse" }));
-    const toasts = [];
-    mock.module(L + "boot.js", () => ({ markPhase() {}, refuseBoot: (m) => toasts.push(m), waitBoot() { return false; } }));
+    const toasts = [], splash = [];
+    mock.module(L + "boot.js", () => ({ markPhase() {}, refuseBoot: (m) => { toasts.push(m); splash.push(m); }, waitBoot(t) { splash.push(t); return true; } }));
     const net = await import(L + "net.js");
     const { CONFIG } = await import(L + "base.js");
     // the door's yes: the authority's cut of the world (wire state: {id: {born, c: {comp: {v}}}}), at head 0
@@ -260,13 +260,13 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
       else if (s === "connect") await net.connect();
       else if (s === "timers") timers.splice(0).forEach((f) => f());
       else if (s.summon) { CONFIG.renderer = true; CONFIG.roam = true; await net._dispatch({ type: "renderer-travel", world: s.summon }); }
-      else sockets[sockets.length - 1].onclose({ code: s.close });
+      else sockets[sockets.length - 1].onclose({ code: s.close, reason: s.reason });
     }
-    console.log(JSON.stringify({ world: CONFIG.world, stored: mem.get("ew-world") ?? null, tab: smem.get("ew-world-tab") ?? null, reloads, toasts, sockets: sockets.length, authedReads }));
+    console.log(JSON.stringify({ world: CONFIG.world, stored: mem.get("ew-world") ?? null, tab: smem.get("ew-world-tab") ?? null, reloads, toasts, splash, sockets: sockets.length, authedReads }));
     process.exit(0);   // a join starts the clock's interval, which would keep this page open`;
   const r = Bun.spawnSync(["bun", "-e", code], { stdout: "pipe", stderr: "pipe" });
   try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!) as Out; }
-  catch { return { world: `ERROR ${r.stderr.toString().slice(0, 400)}`, stored: null, tab: null, reloads: 0, toasts: [], sockets: 0, authedReads: 0 }; }
+  catch { return { world: `ERROR ${r.stderr.toString().slice(0, 400)}`, stored: null, tab: null, reloads: 0, toasts: [], splash: [], sockets: 0, authedReads: 0 }; }
 }
 {
   const first = pageLoad("?world=garden", null, ["snapshot"]);
@@ -350,6 +350,12 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
   const banned = pageLoad("", "garden", ["connect", { close: 4006 }, "timers"]);
   check("removed from a remembered world (4006): forgotten, off to the commons", banned.stored === null && banned.reloads === 1, JSON.stringify(banned));
 
+  // waiting for room in a full world, then banned / the server gone: "full, trying again" must not stay on the splash
+  const outside = pageLoad("?world=garden", null, ["connect", { close: 4005, reason: "full" }, "timers", { close: 4006 }]);
+  check("banned while waiting outside a full world: the splash says so (a toast would be under it)",
+    /full/.test(outside.splash[0] ?? "") && /removed from this world/.test(outside.splash.at(-1) ?? ""), JSON.stringify(outside));
+  const gone = pageLoad("?world=garden", null, ["connect", { close: 4005, reason: "full" }, "timers", { close: 1006 }]);
+  check("the connection lost while waiting: the splash stops saying the world is full", /full/.test(gone.splash[0] ?? "") && gone.splash.at(-1) === "", JSON.stringify(gone));
   const linked = pageLoad("?world=garden", "garden", ["connect", { close: 4010 }, "timers"]);
   check("the LINK's world refusing us is forgotten too, but the page stays and says so",
     linked.stored === null && linked.reloads === 0 && linked.toasts.some((t) => t.includes("not in") && t.includes("reload if your access changes")), JSON.stringify(linked));

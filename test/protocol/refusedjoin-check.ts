@@ -143,9 +143,10 @@ try {
     check("(setup) here is full: max 1, and keeper is in", set?.ok !== false && full.code === 4005 && /is full/.test(full.error), { set: JSON.stringify(set).slice(0, 200), full });
     await cdp.send("Page.navigate", { url: `${BASE}/?world=here&name=T7` });
     const probe = `import('/lib/net.js').then((m) => ({ status: m.net.status, joined: m.net.joined, joins: window.__joins,
-      shown: document.body.innerText.includes(${JSON.stringify(full.error)}) }))`;
+      shown: !!document.querySelector('#splash:not(.gone) .sp-phase')?.textContent.includes(${JSON.stringify(full.error)}) }))`;   // the splash's own line: a toast under it holds the same words, unseen
     await tryUntil("W7: full-world message is shown", async () => { const v: any = await evalJson(probe).catch(() => null); return v?.shown ? v : null; }, { ms: 8000, step: 250 });
-    await pause("W7: transient refusal stays non-rejected", 1500);
+    // a splash repaint (a file's progress, a body that arrives) must leave the words up: one is made here, not left to chance
+    await evalJson(`import('/lib/base.js').then((m) => (m.bus.emit('loading'), true))`);
     let st: any = await evalJson(probe).catch((e) => ({ err: String(e) }));
     check("W7 here (full): the server's words are shown, and the page is not refused for good (it will try again)",
       st?.shown === true && st.status !== "rejected" && st.joined === false, st);
