@@ -572,11 +572,9 @@ function environment() {
 
 async function quality() {
   try {
-    const g = await import('../render/governor.js');
-    const d = g.governorDebug();
-    return { renderScale: g.getRenderScale(), particleTier: g.getParticleTier(), avatarDetail: g.getAvatarDetail(),
-      fullDetail: d.fullDetail, pixelRatio: d.pixelRatio, casterBudget: d.casterBudget, slotCap: d.slotCap,
-      emitters: d.emitters, grass: d.grass, detailShed: d.detailShed };
+    const [{ governorDebug }, { settings }] = await Promise.all([import('../render/governor.js'), import('../settings.js')]);
+    const { renderScale, fullDetail, pixelRatio, casterBudget, emitters, grass, detailShed } = governorDebug();
+    return { renderScale, particleTier: settings.effective('particles.density'), avatarDetail: settings.effective('avatars.updateRate'), fullDetail, pixelRatio, casterBudget, emitters, grass, detailShed };
   } catch { return null; }
 }
 
