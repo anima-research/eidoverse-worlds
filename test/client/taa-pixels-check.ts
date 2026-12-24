@@ -586,11 +586,15 @@ try {
     const things = [box(), box().toNonIndexed(), morphed(), morphed(), laid, box()].map((g, i) => { const m = new T.Mesh(g, i < 5 ? mat : glass); m.frustumCulled = false; scene.add(m); return m; });
     const draw = async (n) => { for (let i = 0; i < n; i++) { p.post.postPass(p.renderer, scene, camera)?.(); await new Promise((r) => requestAnimationFrame(r)); } };
     let on = true; const going = (async () => { while (on) await draw(1); })();
-    const light = new T.PointLight(0xffffff, 1), cache = p.renderer._nodes.nodeBuilderCache; let kinds, late;
-    try { kinds = await warmTwin({ light }, () => true); on = false; await going; const had = new Set(cache.values()); scene.add(light); await draw(2); late = [...cache.values()].filter((b) => !had.has(b)).length; }
+    const light = new T.PointLight(0xffffff, 1), cache = p.renderer._nodes.nodeBuilderCache; let kinds, late, ahead, sides; const before = new Set(cache.keys()), code = () => new Map([...cache].filter(([k]) => !before.has(k)).map(([k, b]) => [k, b.fragmentShader]));
+    try { kinds = await warmTwin({ light }, () => true); on = false; await going; ahead = code(); const had = new Set(cache.values()); scene.add(light); await draw(2); late = [...cache.values()].filter((b) => !had.has(b)).length;
+      // the same programs written by a draw itself, to hold the ones made ahead against
+      scene.remove(...things); for (const m of things) m.dispatchEvent({ type: 'dispose' }); for (const k of ahead.keys()) cache.delete(k);
+      const again = things.map((m) => { const n = new T.Mesh(m.geometry, m.material); n.frustumCulled = false; scene.add(n); return n; }); await draw(2); scene.remove(...again);
+      const drawn = code(); sides = [...ahead].filter(([k]) => drawn.has(k)).map(([k, f]) => f === drawn.get(k)); }
     finally { on = false; scene.remove(light, ...things); }
-    return { kinds, late };`);
-  check("TW4 …and things with one material but programs of their own are each made ready: none is left for the frame of the change", tw4.kinds >= 6 && tw4.late === 0, JSON.stringify(tw4));
+    return { kinds, late, sides };`);
+  check("TW4 …and things with one material but programs of their own are each made ready: none is left for the frame of the change, and each is what a draw would have written", tw4.kinds >= 6 && tw4.late === 0 && tw4.sides.length >= 7 && tw4.sides.every(Boolean), JSON.stringify(tw4));
 
   // TW5: with ambient occlusion on, the scene is drawn in a shading context of its own (post.js, ao.js sceneContext), which is part of a
   // program's name: made ahead without it, every lit thing was built again as the change came on

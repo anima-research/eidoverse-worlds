@@ -8,7 +8,8 @@ import { warm, P_AMBIENT } from './warmqueue.js';
 
 /** What the live scene is drawn into (three's render context): part of a program's name, and another one while a post effect draws.
  *  Seen from the next frames that draw the scene, with the target, the outputs and the shading context (ambient occlusion,
- *  reflections: post.js) it is drawn with; null when none does (in a headset the view has a camera of its own: made as before). */
+ *  reflections: post.js) it is drawn with. One for each way it is drawn: a mirror's picture has no ambient occlusion, so its programs
+ *  are others. [null] when none does (in a headset the view has a camera of its own: made as before). */
 let looking = null;   // one look at a time, shared: two that overlapped left the first one's ear on every draw for good
 function drawnInto() {
   if (looking) return looking;
@@ -18,10 +19,10 @@ function drawnInto() {
 const look = () => new Promise((done) => {
   const objects = renderer._objects, get = objects.get, tally = new Map(), t0 = performance.now(); let frame = 0;
   objects.get = function (...a) {
-    if (a[2] === scene && a[3] === camera && !a[7] && !scene.overrideMaterial && !renderer._compilationPromises) {
-      const t = tally.get(a[5]) ?? { context: a[5], n: 0, target: renderer.getRenderTarget(), mrt: renderer.getMRT(), shading: renderer.contextNode }; t.n++; tally.set(a[5], t); }
+    if (a[2] === scene && (a[3] === camera || a[3]?.userData?.renderLane === 'mirror') && !a[7] && !scene.overrideMaterial && !renderer._compilationPromises) {
+      const k = `${a[5].id} ${renderer.contextNode?.id}`; if (!tally.has(k)) tally.set(k, { context: a[5], main: a[3] === camera, target: renderer.getRenderTarget(), mrt: renderer.getMRT(), shading: renderer.contextNode }); }
     return get.apply(objects, a); };
-  const next = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(next); return; } objects.get = get; done([...tally.values()].sort((x, y) => y.n - x.n)[0] ?? null); };
+  const next = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(next); return; } objects.get = get; done(tally.size ? [...tally.values()].sort((x, y) => y.main - x.main) : [null]); };
   requestAnimationFrame(next);
 });
 /** Run `f` with the renderer as `into` was drawn. A shader is written for the outputs set at that moment: without TAA's
@@ -37,14 +38,19 @@ function sided(material, back, f) {
   material.side = back ? THREE.BackSide : THREE.FrontSide; try { return f(); } finally { material.side = THREE.DoubleSide; }
 }
 /** compileAsync into `into`. three works through what it compiles over several tasks, with whatever is set in each, so each step of
- *  a thing's (its name, its shaders, its pipeline) is taken as a draw would take it. */
-async function compileInto(into, start) {
+ *  a thing's (its name, its shaders, its pipeline) is taken as a draw would take it. `mine(object, scene)`: is it this one's? A mirror's
+ *  live draws have the same context as the frame's and no ambient occlusion: pointed here too, its programs were thrown away and made again, over and over (12-23). */
+async function compileInto(into, start, mine) {
   const objects = renderer._objects, nodes = renderer._nodes, pipes = renderer._pipelines, contexts = renderer._renderContexts, get = contexts.get, undo = [];
-  const step = (on, name, mine, material, back) => { const f = on[name]; on[name] = function (...a) { return mine(a) ? pointedAt(into, () => sided(material(a), back(a), () => f.apply(on, a))) : f.apply(on, a); }; undo.push(() => { on[name] = f; }); };
-  const ro = ([r]) => r.context === into.context;   // a live draw's too: it is pointed there already
-  step(objects, 'get', (a) => a[5] === into.context, (a) => a[1], (a) => a[7] === 'backSide');
-  step(pipes, 'getForRender', ro, ([r]) => r.material, ([r]) => r.passId === 'backSide');
-  const write = nodes.getForRenderAsync; nodes.getForRenderAsync = function (r) { return ro([r]) ? Promise.resolve(pointedAt(into, () => sided(r.material, r.passId === 'backSide', () => nodes.getForRender(r)))) : write.call(nodes, r); }; undo.push(() => { nodes.getForRenderAsync = write; });
+  // three keeps one record a thing for each pass it names, and which side it is for is told nowhere else: a way of drawing has records
+  // of its own (the mirror's would throw the frame's away), and the backs are remembered
+  const backs = new WeakSet(), as = (r, f) => pointedAt(into, () => sided(r.material, backs.has(r), f));
+  const instead = (on, name, is, how) => { const f = on[name]; on[name] = function (...a) { return is(a) ? how(f, on, a) : f.apply(on, a); }; undo.push(() => { on[name] = f; }); };
+  const ours = ([r]) => r.context === into.context && mine(r.object, r.scene);
+  instead(objects, 'get', (a) => a[5] === into.context && mine(a[0], a[2]), (f, on, a) => { const back = a[7] === 'backSide'; if (!into.main) a[7] = `${a[7] ?? 'default'} ${into.shading?.id}`;
+    const r = pointedAt(into, () => sided(a[1], back, () => f.apply(on, a))); if (back) backs.add(r); return r; });
+  instead(pipes, 'getForRender', ours, (f, on, a) => as(a[0], () => f.apply(on, a)));
+  instead(nodes, 'getForRenderAsync', ours, (f, on, [r]) => Promise.resolve(as(r, () => nodes.getForRender(r))));
   try {
     let done; contexts.get = () => into.context;   // compileAsync looks its context up before its first await
     try { done = pointedAt(into, start); } finally { contexts.get = get; }
@@ -79,16 +85,16 @@ async function makeAhead({ environmentNode = scene.environmentNode, light = null
   // (listed once, the bodies on a page that was still loading were all built in the frame the light came on: 7 s, 12-23)
   const seen = new Set();
   for (let pass = 0, kinds; pass < 6 && live(); pass++) {
-    const into = await drawnInto(); kinds = [];
+    const ways = await drawnInto(); kinds = [];
     scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + meshKey(o); if (m.some((x) => x.lights !== false) && !seen.has(k)) { seen.add(k); kinds.push(o); } });
     if (!kinds.length) break;
-    for (const o of kinds) await warm('light change', async () => {
+    for (const o of kinds) for (const into of ways) await warm('light change', async () => {
       if (!live() || !o.parent) return;
       const start = () => {
         const culled = o.frustumCulled, kids = o.children; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
         try { return renderer.compileAsync(o, camera, twin); } finally { o.frustumCulled = culled; o.children = kids; }
       };
-      await (into ? compileInto(into, start) : start());
+      await (into ? compileInto(into, start, (_, sc) => sc === twin) : start());
     }, { p: P_AMBIENT });
   }
   return seen.size;
@@ -96,10 +102,10 @@ async function makeAhead({ environmentNode = scene.environmentNode, light = null
 /** Compile meshes that are not in the scene yet as they will draw in it (a mesh's lightmapped copy, render/gilightmap.js), one a
  *  turn of the warm queue, so putting them on costs no frame. `live()`: still wanted? */
 export async function warmMeshes(meshes, live) {
-  const into = await drawnInto();
-  for (const o of meshes) await warm('lightmap', async () => {
+  const ways = await drawnInto();
+  for (const o of meshes) for (const into of ways) await warm('lightmap', async () => {
     if (!live()) return;
     const start = () => renderer.compileAsync(o, camera, scene);
-    await (into ? compileInto(into, start) : start());
+    await (into ? compileInto(into, start, (x) => x === o) : start());
   }, { p: P_AMBIENT });
 }
