@@ -44,7 +44,8 @@ async function store(job, onProgress) {
   }
   const { path, name } = JSON.parse(await post(job.file, job.kind, onProgress));
   if (job.kind === 'avatar') {
-    if (name !== getMyAvatarName()) toast(`Your avatar "${name}" is uploaded. It's in World › Avatar too.`, 'info', 30000, { label: 'Wear it', onClick: () => switchAvatar(path, name) });
+    if (name === getMyAvatarName()) toast(`Your avatar "${name}" is replaced.`);
+    else toast(`Your avatar "${name}" is uploaded. It's in World › Avatar too.`, 'info', 30000, { label: 'Wear it', onClick: () => switchAvatar(path, name) });
     return;
   }
   const label = job.file.name.replace(/\.glb$/i, '');
