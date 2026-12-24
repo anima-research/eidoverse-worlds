@@ -75,6 +75,8 @@ export type ToolCtx = {
   travel?: (world: string) => Promise<{ content: { type: string; text: string }[]; isError?: boolean }>;
   /** session-machinery leave (#58); absent = the authority does not offer it */
   leave?: () => Promise<{ content: { type: string; text: string }[]; isError?: boolean }>;
+  /** a stop sent after this call has arrived and waits behind it, so this call starts no walk */
+  stopWaiting?: () => boolean;
   /** effective lane-state header for `look` (#58) */
   laneLine?: () => string;
   /** the authority's RFC-005 join policy for THIS credential (travel's own gate), so `worlds` can say where the
@@ -865,7 +867,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
       }
       let receipt = { refusal: null as string | null };
       const attempt = async () => {
-        receipt = { refusal: null };
+        receipt = { refusal: ctx.stopWaiting?.() ? "superseded by the stop you sent after it" : null };
+        if (receipt.refusal) return false;
         let ok = await ag.walkTo(x, z, Boolean(a.run), 90_000, tolerance, y, near, receipt);
         if (!ok && y != null && near.above == null && /^nowhere to stand/.test(receipt.refusal ?? "")) {
           const first = receipt.refusal;
@@ -920,7 +923,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       return text("facing");
 
   },
-  stop: async (ag, a, ctx, name) => { ag.stop(); return text("stopped"); },
+  stop: async (ag, a, ctx, name) => { ag.stop(true); return text("stopped"); },
   unstuck: async (ag) => { const r = await ag.unstuck(); return r.ok ? text(r.text) : fail(r.text); },
   respawn: async (ag) => { const r = await ag.respawnAsked(); return r.ok ? text(r.text) : fail(r.text); },
   say: async (ag, a, ctx, name) => {
