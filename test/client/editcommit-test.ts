@@ -212,7 +212,7 @@ console.log("\nan edit landing while an undo is in flight (house I162, #260):");
 
 // SWEEP-3 N4: a lamp's brightness and range are sliders
 {  const lg = schemaFor("lamp").groups.find((g: any) => g.group === "light"); const f = (k: string) => lg?.fields.find((x: any) => x.k === k);
-  check("the light card's brightness and range are sliders (t: range, bounded; range's floor is the registry's > 0, its slider starts at softMin 1)", f("intensity")?.t === "range" && f("intensity").max >= 64 && f("range")?.t === "range" && f("range").min === 0 && f("range").softMin === 1 && f("range").max >= 40, JSON.stringify([f("intensity"), f("range")]));
+  check("the light card's brightness and range are sliders (t: range, a soft end that stretches to what is typed; range's floor is the registry's > 0, its slider starts at softMin 1)", f("intensity")?.t === "range" && f("intensity").softMax >= 64 && f("intensity").max === undefined && f("range")?.t === "range" && f("range").min === 0 && f("range").softMin === 1 && f("range").softMax >= 40, JSON.stringify([f("intensity"), f("range")]));
  }
 
 console.log("\nan answer to an old edit never puts back a newer one:");

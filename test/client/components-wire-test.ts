@@ -180,6 +180,8 @@ const settle = async () => { for (let i = 0; i < 6; i++) { M.residencySweep?.();
   bus.emit('build-mode', true);
   live('create', { id: 'e3', components: { transform: { pos: [0, 0, 15] } } });
   check('build mode on: every Empty wears a pickable marker, including one created while editing', marker(piv) && marker(stub.entities.get('e3')));
+  const e3 = stub.entities.get('e3'); e3.userData.pictured = true; bus.emit('pictured', 'e3'); const hidden = !marker(e3); e3.userData.pictured = false; bus.emit('pictured', 'e3');
+  check('R 12-23: one mark a thing: a decal you can see wears no octahedron, and gets it back once it lies on nothing', hidden && marker(e3));
   bus.emit('build-mode', false);
   check('build mode off: the markers come off again', !marker(piv) && !marker(stub.entities.get('e3')));
   // F1 pins: a waiting child composes its carrier's whole folded pose (turn, scale) with its own offset, follows a change

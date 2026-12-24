@@ -417,15 +417,16 @@ function refitThingOf(id, up = null) {
 // entityId). Attached only while editing, not hidden: three's raycaster ignores `visible`.
 let editing = false;
 let _emGeo = null;
-let _emMat = null;
-function syncMarker(id) { const g = entities.get(id); if (g && tracked.get(id)?.kind === 'host') setEmptyMarker(g, editing && g.userData.empty === true && !g.userData.socket && !compLights.has(id)); }
+let _emMat = null, _emMatPicked = null;
+function syncMarker(id) { const g = entities.get(id); if (g && tracked.get(id)?.kind === 'host') setEmptyMarker(g, editing && g.userData.empty === true && !g.userData.pictured && !g.userData.socket && !compLights.has(id)); }
+const markerOf = (g) => g?.children.find((c) => c.userData?.emptyMarker);
 function setEmptyMarker(g, on) {
-  const cur = g.children.find((c) => c.userData?.emptyMarker);
+  const cur = markerOf(g);
   if (on && !cur) {
     _emGeo ??= new THREE.OctahedronGeometry(0.18);
-    _emMat ??= new THREE.MeshBasicNodeMaterial({ color: 0x66ccff, wireframe: true, transparent: true, opacity: 0.9, depthTest: false });
+    _emMat ??= new THREE.MeshBasicNodeMaterial({ color: 0x66ccff, wireframe: true, transparent: true, opacity: 0.9, depthTest: false }); _emMatPicked ??= new THREE.MeshBasicNodeMaterial({ color: 0x8fe8c8, wireframe: true, depthTest: false, transparent: true });
     const m = new THREE.Mesh(_emGeo, _emMat);
-    m.userData = { emptyMarker: true, perfscopeIgnore: true, noCamCollide: true, noWet: true, noCloudShadow: true };
+    m.userData = { emptyMarker: true, looks: [_emMat, _emMatPicked], perfscopeIgnore: true, noCamCollide: true, noWet: true, noCloudShadow: true };
     m.castShadow = m.receiveShadow = false;
     m.renderOrder = 999;
     g.add(m);
@@ -920,6 +921,7 @@ export function initModelsRealizer() {
     const obj = entities.get(id); if (!obj || !obj.parent || obj.parent.isScene) return;
     scene.attach(obj); delete obj.userData.mountedTo; delete obj.userData.mountRel; indexSceneMount(id, null);
   });
+  bus.on('pictured', syncMarker);
   bus.on('build-mode', (on) => {
     editing = !!on;
     for (const id of tracked.keys()) syncMarker(id);

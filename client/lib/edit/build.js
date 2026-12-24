@@ -25,6 +25,7 @@ import { claimEscape } from '../ui/windows.js';
 import { currentTool as structureTool, setTool as setStructureTool } from './structure_ui.js';
 import { state, loggedView } from '../state.js';
 import * as Edits from './writes.js';
+import { boxesWanted } from './viewprefs.js';
 import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { refreshSocketGizmos, resetSockets, armSocketPlacement, socketArmed, socketSelected,
   cancelSocketArm, deselectSocket, socketMouseDown, socketKeyDown, updateSocketDrag } from './socketedit.js';
@@ -201,13 +202,23 @@ function outlineFor(id) {
   if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = h.userData.overlay = true; h.visible = false; scene.add(h); outlines.set(id, h); }
   return h;
 }
-let outlineTurn = 0;
-/** Every selected thing outlined, the first one brighter. What has no shape to outline gets a box instead. The first
+let outlineTurn = 0, picked = [];
+const boxed = (id) => entities.get(id)?.children.some((c) => c.userData?.giOutline === 'picked');
+/** The selected things that wear a mark of their own: an empty's octahedron, which takes the selection's colour, a light's shape, or a decal's box. */
+function markPicked(ids) {
+  const own = new Set(), marks = [];
+  for (const id of ids) for (const c of entities.get(id)?.children ?? []) { if (c.userData?.emptyMarker) { marks.push(c); own.add(id); } else if (c.userData?.dot || c.userData?.giOutline === 'picked') own.add(id); }
+  for (const m of picked) if (!marks.includes(m)) m.material = m.userData.looks[0];
+  for (const m of marks) m.material = m.userData.looks[1];
+  picked = marks; return own;
+}
+/** Every selected thing outlined, the first one brighter. What has no shape to outline wears its octahedron or its light's shape, or a
+ *  box when it has neither (one still loading; a headset draws no outline). Viewport ▾ bounding boxes: a box round each as well. The first
  *  MM.MAX_GROUP boxes are measured again every frame, and MM.MAX_GROUP of the rest in turn, so a big selection costs a bounded amount a frame. */
 function drawOutlines() {
   const s = Sel.selection(), all = mode !== null && s.kind === 'things' ? s.ids : [];
   if (mode === null) clearSelectOutline();
-  const drawn = mode === null ? new Map() : syncSelectOutline(all, entities), ids = all.filter((id) => !drawn.has(id));
+  const marked = markPicked(all), drawn = mode === null ? new Map() : syncSelectOutline(all.filter((id) => !boxed(id)), entities), ids = all.filter((id) => (boxesWanted() && !boxed(id)) || (!drawn.has(id) && !marked.has(id)));
   for (const [id, h] of outlines) if (!ids.includes(id)) { h.removeFromParent(); h.dispose?.(); outlines.delete(id); }
   const extra = ids.length - MM.MAX_GROUP, from = extra > 0 ? (outlineTurn = (outlineTurn + MM.MAX_GROUP) % extra) : 0;
   ids.forEach((id, i) => {
@@ -296,7 +307,7 @@ function followSelection() {
   drawOutlines();
 }
 bus.on('selection', followSelection);
-bus.on('build-mode', () => drawOutlines());
+bus.on('build-mode', () => drawOutlines()); bus.on('view-prefs', () => drawOutlines());
 for (const ev of ['entity', 'mount', 'myview']) bus.on(ev, () => { if (mode === 'see') drawOutlines(); });
 /** Build rights ended while building, or gained while in read-only mode: close cleanly back to plain view. */
 bus.on('your-rights', () => {

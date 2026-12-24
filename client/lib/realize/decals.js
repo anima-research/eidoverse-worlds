@@ -16,6 +16,8 @@ import { getTerrainMesh, flatGroundY } from '../terrain.js';
 import { RENDER_LAYER_BODY } from '../render/casters.js';
 import { prepareMaterial } from '../render/materials.js';
 import { giBoxLines, disposeGiBoxLines } from '../render/gioutline.js';
+import { boxesWanted } from '../edit/viewprefs.js';
+import { isSelected } from '../edit/selection.js';
 import { clipInto, patchGeometry } from '../render/decalpatch.js';
 import { imageTexture } from './pictures.js';
 import { decalOf } from '../../../shared/decal.js';
@@ -44,14 +46,18 @@ function materialOf(d, tex) {
   m.userData.onSurface = true;   // the occlusion of the surface under it is its own (render/ao.js)
   return m;
 }
+/** A picture that lies on something is its thing's own mark; with nothing under it, its thing wears the empty's (models.js syncMarker). */
+function sees(e, on) { e.mesh.visible = on; if (e.root.userData.pictured !== on) { e.root.userData.pictured = on; bus.emit('pictured', e.id); } }
 function drop(id) {
-  const e = made.get(id); if (!e) return; made.delete(id);
+  const e = made.get(id); if (!e) return; made.delete(id); sees(e, false);
   e.mesh.removeFromParent(); e.mesh.geometry.dispose(); e.mesh.material.dispose(); if (e.tex?.userData?.owned) e.tex.dispose();
   if (e.lines) { e.lines.removeFromParent(); disposeGiBoxLines(e.lines); }
 }
+/** The box a decal paints into: what a selected one is marked with, as in Unity and Godot (build.js drawOutlines), and every one's for whoever asked for boxes. */
 function syncLines(e) {
-  if (editing === !!e.lines) return;
-  if (editing) { e.lines = giBoxLines(e.d.size, 'none'); e.root.add(e.lines); } else { e.lines.removeFromParent(); disposeGiBoxLines(e.lines); e.lines = null; }
+  const how = !editing ? null : isSelected(e.id) ? 'picked' : boxesWanted() ? 'none' : null; if (how === (e.lines?.userData.giOutline ?? null)) return;
+  if (e.lines) { e.lines.removeFromParent(); disposeGiBoxLines(e.lines); e.lines = null; }
+  if (how) { e.lines = giBoxLines(e.d.size, how); e.root.add(e.lines); }
 }
 async function put(id, data) {
   const root = entities.get(id), d = decalOf(data), had = made.get(id);
@@ -117,7 +123,7 @@ function step(e, relist) {
   }
   if (!fits) { flat.length = 0; e.why = 'detail'; console.warn(`[decals] ${e.id}: what is in its box is too finely modelled to lay a picture on (over 20,000 triangles). A smaller or shallower box takes less`); }
   const back = _inv.copy(e.root.matrixWorld).invert().multiply(world);
-  e.mesh.geometry.dispose(); e.mesh.geometry = patchGeometry(flat, half, back); e.mesh.visible = flat.length > 0;
+  e.mesh.geometry.dispose(); e.mesh.geometry = patchGeometry(flat, half, back); sees(e, flat.length > 0);
   e.key = key; e.ms = performance.now() - t0; e.at = t0; e.tris = flat.length / 18;
   return true;
 }
@@ -140,5 +146,6 @@ bus.on('entity', ({ id, kind }) => {
 });
 bus.on('world-reset', () => { for (const id of [...made.keys()]) drop(id); });
 bus.on('media:trust', () => { for (const [id, c] of bags()) if (c?.decal) void put(id, c.decal); });
-bus.on('build-mode', (on) => { editing = !!on; for (const e of made.values()) syncLines(e); });
+const allLines = () => { for (const e of made.values()) syncLines(e); };
+bus.on('build-mode', (on) => { editing = !!on; allLines(); }); bus.on('view-prefs', allLines); bus.on('selection', allLines);
 export const decalDebug = () => [...made.values()].map((e) => ({ id: e.id, tris: e.tris ?? 0, on: e.on.length, ms: +e.ms.toFixed(2), why: e.why, ready: !!e.tex, size: e.d.size, opacity: e.d.opacity }));

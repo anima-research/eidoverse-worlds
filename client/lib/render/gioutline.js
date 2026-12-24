@@ -7,7 +7,7 @@ import { ROOM_BOX } from '../../../shared/zone.js';
 /** What Create ▸ GI volume places: a room-sized box standing on the click. */
 export const GI_PLACE = Object.freeze({ size: ROOM_BOX, label: 'GI volume' });
 /** A volume's outline in builder mode, by where its stored bake stands (render/gi.js bakeStatus). */
-export const GI_OUTLINE = Object.freeze({ baked: 0xffc070, baking: 0x66ccff, stale: 0xff7a6a, refused: 0xff7a6a, none: 0x8a8a8a });
+export const GI_OUTLINE = Object.freeze({ baked: 0xffc070, baking: 0x66ccff, stale: 0xff7a6a, refused: 0xff7a6a, none: 0x8a8a8a, picked: 0x8fe8c8 });
 /** How bright the part behind walls is, of the part in front: Godot's unselected-gizmo alpha (EditorNode3DGizmoPlugin::create_material, × 0.3). */
 export const GI_BEHIND = 0.3;
 const OPACITY = 0.85;

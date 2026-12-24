@@ -1,3 +1,4 @@
+import { boxesWanted, setBoxesShown } from './viewprefs.js';
 import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
 import { editGridWanted, setEditGridShown } from './editgrid.js';
 import { register } from '../ui/actions.js';
@@ -246,6 +247,7 @@ function build() {
     { label: `${tick(shade === 'wire')}wireframe`, run: () => setShade('wire') },
     { label: `${tick(shade === 'flat')}flat shaded`, title: 'every face lit flat, in one grey: the forms without their textures', run: () => setShade('flat') },
     { label: `${tick(editGridWanted())}grid`, title: 'the builder\'s grid: faint metre squares on the ground\'s level, with the X axis red and the Z axis blue (in your view only, and only in builder mode)', run: () => setEditGridShown(!editGridWanted()) },
+    { label: `${tick(boxesWanted())}bounding boxes`, title: 'a box round what is selected, and the space each decal paints into (in your view only)', run: () => setBoxesShown(!boxesWanted()) },
     { label: `${tick(worldEdgeWanted())}world edge`, title: 'draw the world\'s bounds as a fence (things are kept in either way)', run: () => setWorldEdgeShown(!worldEdgeWanted()) },
   ]);
   vmenu.dataset.menu = 'viewport';
