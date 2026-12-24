@@ -54,7 +54,7 @@ try {
     if (g.GPUDevice) { wrap(GPUDevice.prototype, 'createRenderPipeline', 'gpu'); wrap(GPUDevice.prototype, 'createRenderPipelineAsync', 'gpu'); }
     g.__frames = 0; const tick = () => { g.__frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
   })();` });
-  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });   // SwiftShader draws every pixel on the CPU
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 180, deviceScaleFactor: 1, mobile: false });   // SwiftShader draws every pixel on the CPU
   await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}&webgl=1` });
   await until("The test page has joined the test world.", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
   await until("The client has finished loading the world.", () => js("return (await import('/lib/boot.js')).bootDone();").catch(() => false), { ms: 90000 });
