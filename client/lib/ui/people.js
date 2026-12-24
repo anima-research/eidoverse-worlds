@@ -5,6 +5,7 @@ import * as R from '../../../shared/protocol/roles.js';
 import { plainRefusal } from '../../../shared/protocol/refusal.js';
 import { listOf, setListed, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
 import { moderatorHeader } from './chat.js';
+import { isHidden, isMuted, setHidden, hideWords } from '../hidden.js';
 
 let deps = { mentionPerson: () => {}, presenting: () => false, openModLog: () => {}, toast: () => {}, reach: null };
 export function initPeople(d) { deps = { ...deps, ...d }; }
@@ -24,8 +25,10 @@ export const myself = () => personOf(CONFIG.name);
 function menuFor(display) {
   const me = myself(), them = personOf(display);
   if (!them.id && !them.me) return [{ id: 'mention', label: 'Mention' }, ...reachItems(display)];
-  const items = R.personActions(me, them, { muted: them.muted });
+  const hiddenByMe = isHidden(them.id);
+  const items = R.personActions(me, them, { muted: them.muted, hiddenByMe, mutedByMe: isMuted(them.id) });
   if (them.me) return items;
+  if (hiddenByMe) return [...items, { id: 'hidden-line', dim: true, label: `${display} can't touch or move you while hidden` }];
   return [...items, ...reachItems(display), { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
 }
 export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(display));
@@ -52,12 +55,20 @@ export function act(item, display, surface = 'card') {
     case 'mention': return deps.mentionPerson(display);
     case 'history': return deps.openModLog(them.id);
     case 'unmute': return run('unmute', { who: them.id }, `unmute ${display}`);
+    case 'hide': case 'unhide': case 'mute-for-me': case 'unmute-for-me': return forMe(item, display, them);
     case 'role': return roleMenu(display, surface);
     case 'reach': return reachMenu(display, surface);
     case 'reach-release': return deps.reach?.release(display);
     case 'consent-allow': case 'consent-block': case 'consent-default': return listPerson(item, display);
     default: if (VERB[item]) return openForm(item, display, surface);
   }
+}
+
+const FOR_ME = { hide: ['hide', true, hideWords], unhide: ['hide', false, (n) => `${n} is no longer hidden`],
+  'mute-for-me': ['mute', true, (n) => `you won't hear ${n}'s voice; everyone else still does, and they aren't told`], 'unmute-for-me': ['mute', false, (n) => `you can hear ${n} again`] };
+function forMe(item, display, them) {
+  const [what, on, words] = FOR_ME[item];
+  if (setHidden(them.id, what, on, display)) deps.toast(words(display), 'info', 8000);
 }
 
 const cardAnchor = (surface) => {

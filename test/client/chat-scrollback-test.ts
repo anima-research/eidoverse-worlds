@@ -117,6 +117,27 @@ const day: any[] = [];
 }
 const all = day.map((e) => e.args.text);
 
+console.log("someone hidden, in scrollback");
+{
+  const { bus } = await import("../stubs/chat-base-stub.mjs") as any;
+  const H = await import("../../client/lib/hidden.js") as any;
+  const { logChat, logEl } = await freshChat();
+  // the history says who spoke by identity: `old-name` is what the hidden person was called when hidden
+  const lines = Array.from({ length: 45 }, (_, i) => ({ ...say(i + 1, i < 41 ? "new-name" : "cairn", i), by: i < 41 ? "u-pest" : "u-cairn" }));
+  setLog(lines);
+  logChat("new-name", "#99", "", { seq: 99, ts: 99 });
+  H.setHidden("u-pest", "hide", true, "old-name"); H.useIdentities((n: string) => (n === "new-name" ? "u-pest" : null)); bus.emit("hidden");
+  const row99 = rowsOf(logEl)[0].classList.contains("filtered");
+  await scrollToTop(logEl);
+  const visible = () => rowsOf(logEl).filter((c) => !c.classList.contains("filtered")).map((c) => c.querySelector(".body")?.textContent);
+  check("a hidden person's lines go from the chat, stay out of its history whatever they are called now, and a page of nothing else doesn't end the walk",
+    row99 && JSON.stringify(visible()) === JSON.stringify(["#42", "#43", "#44", "#45"]) && logEl.textContent!.includes("beginning of this world"), visible());
+  H.setHidden("u-pest", "hide", false, "old-name"); bus.emit("hidden");
+  await scrollToTop(logEl);
+  check("…and unhidden, what they said is there to read again", visible().includes("#99") && visible().includes("#1"), visible().slice(0, 5));
+  H.useIdentities(() => null);
+}
+
 console.log("scrollback over a fair-trimmed window");
 {
   const { logChat, logEl } = await freshChat();

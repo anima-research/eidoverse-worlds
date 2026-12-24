@@ -524,42 +524,19 @@ export class SpeechGate {
     return v;
   }
 
-  /** Voice SFU gate callback: authoritative pose + audio-volume + earmuffs (replaces hard-coded 20 m + client sfu-pos). */
+  /** Voice SFU gate callback: who the listener asked not to hear (their voice leg follows their body's), authoritative pose + audio-volume + max hearing radius (replaces hard-coded 20 m + client sfu-pos). */
   canHearVoice(listenerId: string, speakerId: string): boolean {
     const listener = this.primaryFor(listenerId);
     const speaker = this.primaryFor(speakerId);
     if (!listener || !speaker) return false;
+    if (speaker.actorId && listener.unheard?.has(speaker.actorId)) return false;
     return this.evalSpeech(speaker.actorId ?? null, speaker.actorId ?? speaker.id, this.posOf(speaker), listener, "voice", true).audible;
   }
 
-  /** Live caption filter (`server/messages.ts`). */
-  broadcastCaption(sender: Client, msg: Record<string, unknown>) {
-    if (!this.isActive()) { this.w.broadcast(msg, sender); return; }
-    const speakerPos = this.posOf(sender);
-    const speakerActor = sender.actorId ?? null;
-    const speakerKey = speakerActor ?? sender.id;
-    const raw = JSON.stringify(msg);
-    for (const c of this.w.clients) {
-      if (c === sender) continue;
-      if (this.evalSpeech(speakerActor, speakerKey, speakerPos, c, "text", true).audible) {
-        try { c.ws.send(raw); } catch {}
-      }
-    }
-  }
-
-  /** Live typing filter (`server/messages.ts`, PF): follows the exact same speech gate as say in proximity/volume worlds. */
-  broadcastTyping(sender: Client, msg: Record<string, unknown>) {
-    if (!this.isActive()) { this.w.broadcast(msg, sender); return; }
-    const speakerPos = this.posOf(sender);
-    const speakerActor = sender.actorId ?? null;
-    const speakerKey = speakerActor ?? sender.id;
-    const raw = JSON.stringify(msg);
-    for (const c of this.w.clients) {
-      if (c === sender) continue;
-      if (this.evalSpeech(speakerActor, speakerKey, speakerPos, c, "text", false).audible) {
-        try { c.ws.send(raw); } catch {}
-      }
-    }
+  /** A caption or a typing cue (`server/messages.ts`), to those who'd hear it said. */
+  broadcastSpeech(sender: Client, msg: Record<string, unknown>) {
+    const pos = this.posOf(sender), actor = sender.actorId ?? null;
+    this.w.broadcast(msg, sender, this.isActive() ? { to: (c) => this.evalSpeech(actor, actor ?? sender.id, pos, c, "text", msg.type === "caption").audible } : {});
   }
 
   private deferName(c: Client, id: string, name: string) {

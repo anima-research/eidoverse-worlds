@@ -19,7 +19,7 @@ function logTry(w, from, to, cls, now, why) { const P = w.presence, who = coolKe
   const i = L.findIndex((r) => r.from === who && r.cls === cls), old = i >= 0 ? L.splice(i, 1)[0] : null;
   const r = old && now - old.last < TRIED_AGE_MS ? old : { from: who, cls, n: 0, first: now };   // an aged-out row starts over
   r.why = why; r.n++; r.last = now; L.push(r);
-  if (L.length > TRIED_MAX) { const shut = C.tableOf(w.presence, to).block, i = L.findIndex((x) => shut.includes(x.from)); L.splice(Math.max(i, 0), 1); } }
+  if (L.length > TRIED_MAX) { const i = L.findIndex((x) => C.blocks(P, to, x.from)); L.splice(Math.max(i, 0), 1); } }
 /** at most one note per key per REACH_NOTE_MS: what a refusal says and records is rate-limited, never the decision */
 function noteOnce(P, key, now) { const n = (P.reachNotes ??= {});
   for (const [k, t] of Object.entries(n)) if (now - t >= C.REACH_NOTE_MS) delete n[k];
@@ -149,7 +149,7 @@ const BODY_VERBS = {
       const cleared = clearing ? clearTargetReaches(w, actor, a.clear, a.limb) : null;
       return { ok: true, recorded: false, of: actor, ...(ended.length ? { ended } : {}),
         ...(cleared !== null ? { state: "released", cleared } : {}), table: readTable(P, actor) }; }
-    syncDefault(w); const now = w.now(), t = readTable(P, actor), shut = (r) => t.block.includes(r.from);
+    syncDefault(w); const now = w.now(), t = readTable(P, actor), shut = (r) => C.blocks(P, actor, r.from);
     const tries = (P.tried?.[actor] ?? []).filter((r) => now - r.last < TRIED_AGE_MS).map((r) => ({ ...r })).reverse();   // blocked: by the list as it is now
     return { ok: true, table: t, world: { ...C.DEFAULT_GATES, ...C.worldGates(P.bodyDefault), space: C.DEFAULT_SPACE_M },
       attempts: tries.filter((r) => !shut(r)).slice(0, 10), blocked: tries.filter(shut).slice(0, 10) }; },
@@ -201,4 +201,4 @@ const BODY_VERBS = {
     g.deliver(); return { ok: true, outcome: "allowed", touching: to, class: cls, recorded: false }; },
   inbox(w, actor) { const P = w.presence; const m = P.inbox?.[actor] ?? []; if (P.inbox) delete P.inbox[actor]; w.presenceDirty = true; return { ok: true, messages: m }; },
 };
-export { BODY_VERBS, bodyGate, farFrom, forgetReaches, inboxPush, shieldOf };
+export { BODY_VERBS, revokeAfter, bodyGate, farFrom, forgetReaches, inboxPush, shieldOf };

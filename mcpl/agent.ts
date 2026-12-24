@@ -51,6 +51,7 @@ import { REDACTED } from "../shared/protocol/fold.js";
 import { diffView } from "../shared/view-diff.js";
 import { emptyView, idOut } from "../shared/protocol/view.js";
 import { hear } from "../shared/chat-window.js";
+import { makeHidden, plainPose } from "../shared/hidden.js";
 import * as OP from "../shared/requests.js";
 import { localizePoint, prepareRouteLocal, ROUTE_STEP_METRES } from "../shared/structure.js";
 import { effectiveWorldTransform, type Effective } from "./effective.ts";
@@ -632,6 +633,7 @@ export class WorldAgent {
       ws.onmessage = async (ev) => {
         try {
         const msg = JSON.parse(String(ev.data));
+        if (this.hidden.drops(msg)) return;
         switch (msg.type) {
           case "error":
             if (typeof msg.until === "number") this.removedUntil = msg.until;
@@ -718,9 +720,9 @@ export class WorldAgent {
             this.restoredPose = true;
             this.trackArrived = false; this.trackAt = null;
             for (const p of msg.present) {
-              this.rememberBody(p.id, p.avatar, p.pose, p.declares);
+              this.met(p);
+              this.rememberBody(p.id, p.avatar, this.hidden.isHidden(p.id) ? plainPose(p.pose) : p.pose, p.declares);
               if (p.stalled === true) applyStalledWire(this.people.get(p.id), true);
-              if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId);
             }
             if (!(msg as any).state) { this.closed = true; finishReject(new Error("the server sent no world snapshot (an old server?)")); break; }
             this.replica = makeReplica();
@@ -745,6 +747,7 @@ export class WorldAgent {
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
             this.speechState = null;
+            if (this.hidden.list().length) this.sendUnheard();
             if (this.maxHearingRadius != null && this.ws?.readyState === 1) {
               this.ws.send(JSON.stringify({ type: "max-hearing-radius", radius: this.maxHearingRadius }));
             }
@@ -846,7 +849,7 @@ export class WorldAgent {
             const r = this.replica.ingest((msg as any).entries ?? [], (msg as any).from ?? -1, (msg as any).names, (msg as any).after, (msg as any).speech);
             if (r.resync) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(this.joinMsg())); break; }
             for (const x of r.says) {
-              const e = { seq: x.seq, ts: x.ts, actor: x.actor, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(typeof x.loudness === "number" ? { loudness: x.loudness } : {}), ...(typeof x.distance === "number" ? { distance: x.distance } : {}) } };
+              const e = { seq: x.seq, ts: x.ts, actor: x.actor, by: x.by, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(typeof x.loudness === "number" ? { loudness: x.loudness } : {}), ...(typeof x.distance === "number" ? { distance: x.distance } : {}) } };
               this.lastSeq = Math.max(this.lastSeq, e.seq);
               this.senses.noteOwnSay(e);
               hear(this.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });
@@ -885,8 +888,8 @@ export class WorldAgent {
           }
           case "arrive":
             this.rememberBody(msg.id, msg.avatar, null, msg.declares);
-            if (typeof msg.actorId === "string") this.actorIds.set(msg.id, msg.actorId);
-            this.gate.presence(msg.id, "arrive");
+            if (this.met(msg)) this.sendUnheard();
+            if (!this.hidden.isHidden(msg.id)) this.gate.presence(msg.id, "arrive");
             break;
           case "leave":
             this.senses.noteLeave(msg.id, leaveReasonOf(msg.reason));
@@ -1093,6 +1096,7 @@ export class WorldAgent {
   }
 
   private async applyView(live: boolean, actor: string | null, ts: number | null) {
+    const tell = live && !(actor && this.hidden.isHidden(actor));   // what someone I hid does to the world shows in it, untold
     const prev = this.st as any;
     const next = this.replica.view(prev);
     const d = diffView(live ? prev : emptyView(), next);
@@ -1101,7 +1105,7 @@ export class WorldAgent {
     this.st = next;
     this.reconcileFromFold();
     for (const c of d.things) {
-      try { this.onThingChange(c, was.get(c.id), live, actor ?? "world", ts ?? this.serverNow(), (k) => was.get(k)); }
+      try { this.onThingChange(c, was.get(c.id), tell, actor ?? "world", ts ?? this.serverNow(), (k) => was.get(k)); }
       catch (e) { console.error(`[agent] ${c.what} ${c.id}:`, e); }
     }
     const W = this.st as any;
@@ -1114,7 +1118,7 @@ export class WorldAgent {
       if (reground && W.terrain) { const g = withShaping(W.terrain, W.terrainFeatures, W.terrainTiles);
         await this.ground.buildTerrain(W.water ? { ...g, water: W.water } : g).catch((e) => { built = false; console.error("[agent] terrain:", (e as Error)?.message ?? e); }); }
       else if (d.world.includes("terrain") || (!live && !W.terrain)) this.ground.dropTerrain();
-      if (live && reground && built) this.senses.noteGround(actor ?? "world", prev, W, this.ground.heightAt(this.pos.x, this.pos.z) - feet, ts ?? this.serverNow());
+      if (tell && reground && built) this.senses.noteGround(actor ?? "world", prev, W, this.ground.heightAt(this.pos.x, this.pos.z) - feet, ts ?? this.serverNow());
       if (!live || d.world.includes("terrain")) { if (W.terrain) this.worldInfo.terrain = { seed: W.terrain.seed, size: W.terrain.size, amplitude: W.terrain.amplitude, flatRadius: W.terrain.flatRadius }; else delete this.worldInfo.terrain; }
       if (!live || d.world.includes("sky")) this.senses.skyState = W.sky as typeof this.senses.skyState;
       if (!live || d.world.includes("grass")) { if (W.grass) this.worldInfo.grass = this.grassInfo(W.grass); else delete this.worldInfo.grass; }
@@ -2464,6 +2468,29 @@ export class WorldAgent {
     for (const g of ["move", "touch"] as const) if (typeof args[g] === "boolean") this.consentWant[g] = args[g] as boolean;
     for (const op of ["allow", "block", "unlist"] as const) if (typeof args[op] === "string") this.consentWant.people.set(args[op] as string, op === "unlist" ? null : op);
   }
+  /** Who I hid or muted (shared/hidden.js); the door keeps it for me between sessions (net-server.ts). Set before connect. */
+  hidden = makeHidden({ idOf: (n: string) => this.actorIds.get(n) ?? null });
+  private sessionsOf = new Map<string, { session: string | null; guest: boolean }>();
+  /** Is a line kept from me: said by someone I hid, or said aloud by someone I muted? `who`: an identity or a name. */
+  silenced(who: string, spoken = false): boolean { return this.hidden.isHidden(who) || (spoken && this.hidden.isMuted(who)); }
+  private met(p: any) {
+    if (typeof p.actorId !== "string") return false;
+    this.actorIds.set(p.id, p.actorId); this.sessionsOf.set(p.id, { session: p.session ?? null, guest: p.guest === true });
+    return p.guest === true && this.hidden.meet(p.actorId, p.session);
+  }
+  /** Hide or mute someone for me, or stop. Hiding also lets go of what was theirs here already. */
+  setHidden(id: string, what: "hide" | "mute", on: boolean, name: string): boolean {
+    if (!this.hidden.set(id, what, on, { name, ...this.sessionsOf.get(name) })) return false;
+    this.sendUnheard();
+    if (what === "hide" && on) {
+      this.pings = this.pings.filter((p) => p.who !== name);
+      const p = this.people.get(name); if (p?.pose) p.pose = plainPose(p.pose);
+      if (this.draggedBy === name) { this.ws?.send(JSON.stringify({ type: "bodydrag", target: name, end: true })); this.dragAt = 0; }   // the next tick settles me where I am
+    }
+    return true;
+  }
+  /** Tell the server who I hid and muted: my voice pipe (services/agent-audio) isn't sent them, and my body refuses the hidden. */
+  private sendUnheard() { if (this.joined && this.ws?.readyState === 1) this.ws.send(JSON.stringify(this.hidden.unheard())); }
   actorIds = new Map<string, string>();
   reachRefusalSeq = 0;
   reachRefusals: { to: string; cls: string; why: string; fix?: string; limb?: string; point?: string; ts: number; seq?: number }[] = [];
@@ -2692,7 +2719,7 @@ export class WorldAgent {
       }, 8000);
       this.pendingHistory.set(reqId, (m) => {
         clearTimeout(t);
-        resolve({ entries: m.entries ?? [], oldestSeq: m.oldestSeq ?? null, hasMore: !!m.hasMore, ...(m.floored === true ? { floored: true } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}) });
+        resolve({ entries: (m.entries ?? []).filter((e: any) => !this.silenced(e.by ?? e.actor, e.args?.spoken === true)), oldestSeq: m.oldestSeq ?? null, hasMore: !!m.hasMore, ...(m.floored === true ? { floored: true } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}) });
       });
       this.ws!.send(JSON.stringify({ type: "history", reqId, ...opts }));
     });

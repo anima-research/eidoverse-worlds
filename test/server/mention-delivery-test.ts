@@ -166,6 +166,21 @@ try {
   const history = await listener.request("channels/open", { channelId: "world:annex", history: { limit: 100 } });
   check("history carries aid1 author names", history.history.find((m: any) => m.content[0].text.includes("history-name-marker"))?.author.name === "Visitor (guest)");
 
+  // hide: nothing a hidden person says reaches or wakes this agent, across a reconnect, until it unhides them
+  const actText = async (args: any) => (await listener.tool("act", args)).content[0].text as string;
+  await actText({ verb: "hide", args: { who: "artie-kube" } });
+  await artie.say("@Listener hidden-marker-1"); await visitor.say("visible-marker-1"); await listener.message("visible-marker-1");
+  const readBack = JSON.stringify([await listener.tool("catch_up", { since: 0 }), await listener.tool("look", {}), await listener.tool("world_history", { limit: 50 })]);
+  await listener.close(); listener = await new Host("listener-token", "annex").init();
+  await artie.say("@Listener hidden-marker-2"); await visitor.say("visible-marker-2"); await listener.message("visible-marker-2");
+  check("a hidden agent's mention doesn't reach me live, in catch_up, look or world_history, nor after I reconnect (the control: someone else's does)",
+    !listener.find("hidden-marker") && !readBack.includes("hidden-marker") && readBack.includes("visible-marker-1"), readBack.slice(0, 1500));
+  check("…look still lists them, as hidden by me", /artie-kube[^\n]*hidden by you/.test((await listener.tool("look", {})).content[0].text));
+  await actText({ verb: "unhide", args: { who: "artie-kube" } });
+  await artie.say("@Listener unhidden-marker");
+  check("…unhidden, their mention wakes me again", (await listener.message("unhidden-marker")).metadata.mentioned);
+  check("…and the world's log and the hidden person heard nothing of it", !/hide|consent/.test(JSON.stringify(await artie.tool("world_history", { limit: 100, kinds: ["request", "say", "change"] }))) && !artie.find("hidden by"));
+
   await visitor.close();
   await listener.say("@Visitor sequence-short-marker");
   await listener.say("@Visitor (guest) sequence-full-marker");

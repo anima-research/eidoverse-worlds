@@ -12,6 +12,7 @@ import { sendRequest, personName, guests, identities } from '../net.js';
 import { remotes } from '../player/remotes.js';
 import { incomingReaches } from '../player/reach-net.js';
 import { GATES, DEFAULT_SPACE_M, GATE_WORDS, SPACE_WORDS, MAX_SPACE_M, BLOCK_FOLLOW_WORDS, gate, gateDefault, setGate, space, setSpace, listed, listOf, setListed, onConsentChange, onHeldChange } from '../player/consent.js';
+import { hiddenPeople, isHidden, setHidden } from '../hidden.js';
 import { DISTANCE_GUARD_WORDS, distanceGuard, setDistanceGuard, onDistanceGuardChange } from '../player/distance-guard.js';
 
 /** what people type into the lantern (Ctrl/⌘K) looking for these */
@@ -92,6 +93,14 @@ export function initConsentPanel() {
     );
     const paintLists = () => {
       lists.textContent = '';
+      const mine = hiddenPeople(); if (mine.length) lists.append(sectionHead('Hidden or muted by you'));
+      for (const p of mine) {
+        const row = document.createElement('div'); row.className = 'row wide'; row.dataset.list = 'hidden'; row.dataset.id = p.id;
+        const who = document.createElement('span'); who.className = 'nm'; who.textContent = `${p.name} (${p.hide ? 'hidden' : 'muted'})`;
+        const rm = document.createElement('button'); rm.type = 'button'; rm.textContent = p.hide ? 'stop hiding' : 'unmute';
+        rm.onclick = () => { setHidden(p.id, p.hide ? 'hide' : 'mute', false, p.name); };
+        const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.append(rm); row.append(who, ctl); lists.append(row);
+      }
       for (const [list, title, says] of LISTS) {
         const people = listed(list); if (!people.length) continue;
         const head = sectionHead(title); head.title = says; lists.append(head);
@@ -106,7 +115,7 @@ export function initConsentPanel() {
         }
       }
       if (!lists.childElementCount) {
-        lists.append(noteRow('Right-click someone in People Here to always or never allow them.'));
+        lists.append(noteRow('Right-click someone in People Here to hide them, or to always or never allow them.'));
       }
     };
     paintIncoming(incoming);
@@ -114,6 +123,7 @@ export function initConsentPanel() {
     for (const ev of ['reach', 'touch', 'release']) bus.on(ev, () => paintIncoming(incoming));
     onConsentChange(() => { syncControls(); paintIncoming(incoming); paintLists(); paintTries(tries); });
     onHeldChange(() => { syncControls(); paintIncoming(incoming); paintLists(); paintTries(tries); });
+    bus.on('hidden', paintLists);
     onDistanceGuardChange(() => { syncControls(); });
   }, { id: 'body', host: 'settings', keywords: [...new Set([...FIND.move, ...FIND.touch, 'distance guard', 'hide', 'bubble'])] });
 }
@@ -160,7 +170,7 @@ async function readTries(box) {
 function paintTries(box) {
   if (!box?.rows) return;
   box.textContent = '';
-  const shut = (t) => listOf(t.from) === 'block', open = box.rows.filter((t) => !shut(t)), blocked = box.rows.filter(shut);
+  const shut = (t) => listOf(t.from) === 'block' || isHidden(t.from), open = box.rows.filter((t) => !shut(t)), blocked = box.rows.filter(shut);
   const line = (t, withBlock) => {
     const row = document.createElement('div'); row.className = 'row wide'; row.dataset.try = t.from;
     const nm = document.createElement('span'); nm.className = 'nm';

@@ -280,7 +280,9 @@ act {verb: "set", args: {id: "@world", component: "roles:u-…", value: {role: "
 
 Removing the last owner is refused while `@world`'s `keep-owner` is absent or true. Kicks and bans go to the world's
 separate moderator log (`act {verb: "kick" | "ban" | "unban" | "bans"}`,
-by name), never into the world log. The other moderation verbs take an identity (`u-…`):
+by name), never into the world log. To stop someone reaching *you*, no role is needed: `act {verb: "hide", args: {who}}`
+(what they say, do or send no longer reaches or wakes you, and they can't touch or move you; `look` still lists them) or
+`mute-for-me {who}` (only what they say aloud), undone by `unhide` and `unmute-for-me`. They aren't told and nothing is logged. The other moderation verbs take an identity (`u-…`):
 `mute {who, minutes, channels?, reason?}` (voice and/or chat, up to 7 days; an owner's may be longer), `unmute {who}`,
 `warn {who, reason}` and `modlog {who?, before?, limit?}`.
 

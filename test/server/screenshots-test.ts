@@ -858,6 +858,7 @@ test("Slice 1a: private-booth speech never reaches an unprivileged renderer and 
     clients: new Set([speaker, outsider, renderer]),
     log: { seq: 1, live: { state: () => boothState }, may: () => false },
     isAdmin: () => false,
+    broadcast: (m: any, _from: any, { to = (_: any) => true }: any = {}) => { if (to(renderer)) sentToRenderer.push(m); },
     sight: { inspects: () => false, perceives: () => true },
     rangePosOf: (c: any) => c.lastPose?.p ?? null,
     rangePosPairOf: (c: any) => (c.lastPose?.p ? [c.lastPose.p] : []),
@@ -866,7 +867,7 @@ test("Slice 1a: private-booth speech never reaches an unprivileged renderer and 
   // Speaker inside private booth (inOut=0) sends live caption + text say: neither outsider nor unprivileged bodiless renderer hears it
   expect(gate.evalSpeech("u-alice", "alice", [0, 0, 0], outsider, "text").audible).toBe(false);
   expect(gate.evalSpeech("u-alice", "alice", [0, 0, 0], renderer, "text").audible).toBe(false);
-  gate.broadcastCaption(speaker, { type: "caption", id: "alice", text: "secret inside booth", utt: 1, state: "streaming" });
+  gate.broadcastSpeech(speaker, { type: "caption", id: "alice", text: "secret inside booth", utt: 1, state: "streaming" });
   expect(sentToRenderer).toHaveLength(0);
   // Behavioral Nameplate proof (I.M. review): real Nameplate draws a bubble normally and draws ZERO bubbles when CONFIG.renderer is true.
   const prevDoc = (globalThis as any).document;

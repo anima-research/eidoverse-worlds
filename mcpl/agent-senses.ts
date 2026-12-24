@@ -10,6 +10,7 @@ import { SHORT_STINT_MS, APPROACH_REFRACT_MS, APPROACH_RADIUS, REARM_RADIUS, APP
 import { waterStance } from "../shared/mover.js";
 import { foldedIn } from "../shared/wing-presence.js";
 import { presenceLabel } from "../shared/presence-wire.js";
+import { plainPose } from "../shared/hidden.js";
 import { onceAnimOf } from "../shared/once-anim.js";
 import { readBodyMode } from "../shared/body-mode.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
@@ -97,7 +98,7 @@ export class AgentSenses {
     const discrete = msgs || a.arrivals || a.departures || a.builds;
     if (!(discrete || movers.length || a.acts)) return;
     const nearby = [...this.a.people.values()]
-      .filter((p) => p.id !== this.a.name && p.pose &&
+      .filter((p) => p.id !== this.a.name && p.pose && !this.a.hidden.isHidden(p.id) &&
         Math.hypot(p.pose.p[0] - this.a.pos.x, p.pose.p[2] - this.a.pos.z) <= this.a.activityRadiusM)
       .map((p) => p.id).sort();
     const now = Date.now();
@@ -121,6 +122,8 @@ export class AgentSenses {
   notePose(id: string, pose: Pose, now = Date.now()) {
     if (this.a.joined && !this.a.people.has(id)) return;
     const p: Person = this.a.people.get(id) ?? { id, avatar: "", pose: null };
+    const hidden = id !== this.a.name && this.a.hidden.isHidden(id);
+    if (hidden) pose = plainPose(pose);
     const prev = p.pose;
     p.pose = pose; p.observedAt = now;
     { const seat = (pose as any)?.seat;
@@ -129,6 +132,7 @@ export class AgentSenses {
       else if (this.a.bodySeats.delete(id)) this.a.mounts.delete(id); }
     p.bodyGeneration ??= ++this.a.bodyGenerationCounter;
     this.a.people.set(id, p);
+    if (hidden) return;
     if (id !== this.a.name) this.a.reaching.noteReachEvents(id, prev, pose);
     const xyz = posePosition(pose);
     if (!xyz) return;
@@ -208,7 +212,7 @@ export class AgentSenses {
     for (const k of this.a.reaching.lastReachPing.keys()) {
       if (k.endsWith(`:${id}`)) this.a.reaching.lastReachPing.delete(k);
     }
-    this.a.gate.presence(id, "leave", Date.now(), reason);
+    if (!this.a.hidden.isHidden(id)) this.a.gate.presence(id, "leave", Date.now(), reason);
   }
 
   private noteActs(id: string, prev: Pose | null, pose: Pose & { anim?: string; pose?: Record<string, unknown> | null }, dist = Infinity) {
@@ -276,6 +280,7 @@ export class AgentSenses {
 
   hearSay(entry: any, live: boolean) {
     const { args, actor, ts } = entry;
+    if (this.a.silenced(entry.by ?? actor, args?.spoken === true)) return;
     const seq = typeof (entry as { seq?: unknown }).seq === "number" ? (entry as { seq: number }).seq : null;
     if (seq != null && seq >= 0 && seq <= this.inboxSeen) return;
     if (seq != null && seq >= 0) {
@@ -456,6 +461,11 @@ export class AgentSenses {
     this.inboxCursor = Math.max(0, this.inboxCursor - over);
   }
 
+  /** What I read stored lines by, the inbox and the chat cache: nothing said by someone I hid (it is there again if I stop). */
+  private keeps = (m: { who: string; kind?: string }) => m.kind === "act" || !this.a.hidden.isHidden(m.who);
+  /** The inbox from line `from` on, as I read it. */
+  heard(from = 0) { return this.a.inbox.slice(from).filter(this.keeps); }
+
   /** Reset per-world inbox cursor/trim state when the same WorldAgent reconnects to a different world/actor. */
   resetScope() {
     this.inboxSeen = -1;
@@ -466,9 +476,9 @@ export class AgentSenses {
   /** The newest `limit` says this body heard (limit above 0), and whether older chat existed: more says than that, or
    *  says a trim took away (the door's channels/open history). Merges local personal transcript cache when present (#546). */
   sayHistory(limit: number) {
-    const inboxSays = this.a.inbox.filter((m) => m.kind === "say");
+    const inboxSays = this.heard().filter((m) => m.kind === "say");
     const n = Math.floor(limit);
-    const cached = this.a.chatCache?.recent(this.a.snapshot?.world ?? null, this.a.actorId, n);
+    const cached = this.a.chatCache?.recent(this.a.snapshot?.world ?? null, this.a.actorId, n, this.keeps);
     if (!(n > 0)) {
       return { says: [], truncated: inboxSays.length > 0 || (cached?.truncated ?? false) || this.saysTrimmed };
     }
@@ -527,14 +537,14 @@ export class AgentSenses {
       if (r.error) return { said: [], more: false, error: r.error };
       if (r.failed) return { said: [], more: true, failed: true };
       if (r.floored) floored = true;
-      all = [...r.entries, ...all]; if (!r.hasMore || !r.entries.length || r.oldestSeq == null) break; before = r.oldestSeq;
+      all = [...r.entries, ...all]; if (!r.hasMore || r.oldestSeq == null) break; before = r.oldestSeq;
     }
     const serverSaid = all.map((e) => ({ ts: e.ts, who: e.actor, text: e.args?.text ?? "", seq: e.seq }));
     const serverFirstSeq = serverSaid.length ? serverSaid[0].seq : undefined;
     const sameScope = (this.a.snapshot?.world ?? null) === worldId && this.a.actorId === actorId;
     if (!includeLocal) {
       const serverSeqs = new Set(serverSaid.map((s) => s.seq));
-      const cachedTail = sameScope ? this.a.chatCache?.recent(worldId, actorId, 1)?.says ?? [] : [];
+      const cachedTail = sameScope ? this.a.chatCache?.recent(worldId, actorId, 1, this.keeps)?.says ?? [] : [];
       const hasPriorLocal = cachedTail.length > 0 && cachedTail.some((s) => !serverSeqs.has(s.seq));
       return {
         said: serverSaid.slice(0, limit),
@@ -544,7 +554,7 @@ export class AgentSenses {
         ...(hasPriorLocal ? { hasPriorLocal: true } : {}),
       };
     }
-    const local = sameScope ? this.a.chatCache?.readSince(worldId, actorId, seq, limit + 1) : undefined;
+    const local = sameScope ? this.a.chatCache?.readSince(worldId, actorId, seq, limit + 1, this.keeps) : undefined;
     if (!local?.said.length) {
       return {
         said: serverSaid.slice(0, limit),
@@ -682,7 +692,7 @@ export class AgentSenses {
     for (const p of others) {
       const xyz = posePosition(p.pose);
       const pres = presenceLabel({ presence: (p.pose as { presence?: unknown } | null)?.presence, stalled: p.stalled });
-      const presNote = pres !== "present" ? `; ${pres}` : "";
+      const presNote = `${pres !== "present" ? `; ${pres}` : ""}${this.a.hidden.isHidden(p.id) ? "; hidden by you" : this.a.hidden.isMuted(p.id) ? "; muted for you" : ""}`;
       if (!p.pose || !xyz) { L.push(`  - ${p.id} (just arrived, position unknown${pres !== "present" ? `, ${pres}` : ""})`); continue; }
       const [x, , z] = xyz;
       const dx = x - me.x, dz = z - me.z;
@@ -779,7 +789,7 @@ export class AgentSenses {
       L.push(`  (use a thing: act {verb: "use", args: {id, action?}} · sit or ride: occupy {to: id, socket?} — a thing's \`who\` may limit either, and the reply says; vacate gets you off, escape: true if it holds you)`);
     }
 
-    const unread = this.a.inbox.slice(this.inboxCursor);
+    const unread = this.heard(this.inboxCursor);
     this.inboxCursor = this.a.inbox.length;
     if (unread.length) {
       L.push(`\nSince you last looked:`);

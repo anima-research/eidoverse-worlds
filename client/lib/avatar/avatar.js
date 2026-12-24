@@ -1556,8 +1556,9 @@ function makeBlobShadow() {
 
 /** The body of last resort (capsule-body.js): a real Avatar over a capsule puppet — labels, gestures, the XR arm
  *  solver and the wire all work on it. Never throws; never waits on the network (its clips are fetched best-effort). */
-export function makeCapsuleAvatar(id) {
-  const av = new Avatar(id, makeCapsuleVrm(), {});
+export function makeCapsuleAvatar(id, { hidden = false } = {}) {
+  const av = new Avatar(id, makeCapsuleVrm({ grey: hidden }), {});
+  if (hidden) av.plate.setLabel('hidden by you');
   av.isCapsule = true;
   (async () => {
     for (const slot of CORE_CLIPS) {

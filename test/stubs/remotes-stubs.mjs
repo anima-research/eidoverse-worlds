@@ -103,7 +103,7 @@ const fakeAvatar = () => {
   };
 };
 
-export const makeCapsuleAvatar = (id) => ({ id, isCapsule: true, root: { position: { set() {}, copy() {} } }, vrm: { scene: {}, humanoid: null }, actions: {}, setClip() {}, setPose() {}, playOnce() {}, update() {}, dispose() {}, hydrateClips() { return Promise.resolve(); } });   // the floor makeAvatar falls to (fixes PR); shaped like the real one's surface
+export const makeCapsuleAvatar = (id) => ({ ...fakeAvatar(), id, isCapsule: true, actions: {}, hydrateClips() { return Promise.resolve(); } });   // the floor makeAvatar falls to, and a hidden person's figure
 export const makeAvatar = (id, path) => {
   avatarCalls.push({ id, path });
   if (!holdLoads) return Promise.resolve(fakeAvatar());

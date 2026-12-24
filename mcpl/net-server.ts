@@ -25,6 +25,7 @@ import { createVisionStore, fetchHostVisionBudget, type AgentVisionSettings } fr
 import { VisionStreamController } from "./vision-stream.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
+import { makeHidden } from "../shared/hidden.js";
 import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, missedReadNotice } from "./event-wire.ts";
@@ -73,6 +74,7 @@ const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?
   (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; maxHearingRadius?: number | null; earmuffs?: number | null }>) ?? {};
 const visionCfg: Record<string, AgentVisionSettings> =
   (_state.__vision as Record<string, AgentVisionSettings>) ?? {};
+const hiddenBy: Record<string, Record<string, unknown>> = (_state.__hidden as Record<string, Record<string, unknown>>) ?? {};
 type DepartedMemo = { world: string; dial?: string };
 const lastWorld: Record<string, { world: string; home: string }> =
   (_state.__world as Record<string, { world: string; home: string }>) ?? {};
@@ -106,7 +108,7 @@ const lastSeen: Record<string, number> = Object.fromEntries(
 ) as Record<string, number>;
 function persistState() {
   try {
-    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __vision: visionCfg, __world: lastWorld, __departed: departedWorld }));
+    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __vision: visionCfg, __hidden: hiddenBy, __world: lastWorld, __departed: departedWorld }));
   } catch (e) {
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     console.error("[mcpl] state persist failed:", (e as Error).message);
@@ -358,6 +360,8 @@ class Session {
       agentToken: this.agentToken,
       chatCache,
     });
+    a.hidden = makeHidden({ load: () => (Object.hasOwn(hiddenBy, this.auth.id) ? hiddenBy[this.auth.id] : null), idOf: (n: string) => a.actorIds.get(n) ?? null,
+      save: (people: Record<string, unknown>) => { hiddenBy[this.auth.id] = people; persistState(); } });
     if (saved && (Object.hasOwn(saved, "maxHearingRadius") || Object.hasOwn(saved, "earmuffs"))) a.setMaxHearingRadius(saved.maxHearingRadius ?? saved.earmuffs ?? null);
     if (this.hostStalled) a.setHostStalled(true);
     return a;
@@ -871,7 +875,7 @@ class Session {
         }
         const since = sinceSeq != null ? null : lastSeen[this.auth.id];
         if (since != null) {
-          const missed = attachedAgent.inbox.filter((m) => m.kind === "say" && m.ts > since && m.who !== this.auth.id && attachedAgent.mentionsMe(m.text ?? ""));
+          const missed = attachedAgent.senses.heard().filter((m) => m.kind === "say" && m.ts > since && m.who !== this.auth.id && attachedAgent.mentionsMe(m.text ?? ""));
           if (missed.length) {
             this.deliver(`While you were away, ${missed.length} message${missed.length === 1 ? "" : "s"} mentioned you:`,
               { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });

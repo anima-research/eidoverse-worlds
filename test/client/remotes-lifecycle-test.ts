@@ -217,6 +217,40 @@ console.log("\n━━ reconnect roster seed: the snapshot prunes through the fun
   await _dispatch({ type: "leave", id: "stays" });
 }
 
+console.log("\n━━ hidden by me: a grey figure stays, and nothing they send gets past net.js ━━");
+{
+  const H = await import("../../client/lib/hidden.js") as any;
+  const heard: any[] = [];
+  for (const ev of ["caption", "puppet", "bodydrag"]) bus.on(ev, (m: any) => heard.push([ev, m.actor ?? m.by]));
+  const typed: string[] = [], played: string[] = [];
+  const everything = async (id: string) => {
+    for (const m of [{ type: "caption", id, text: "x", utt: 1 }, { type: "typing", id }, { type: "anim", id, dur: 1, tracks: {} }, { type: "puppet", by: id, pose: {} }, { type: "bodydrag", by: id, grab: { joint: "hips" } }]) await _dispatch({ ...m, byActor: `u-${id}` });
+  };
+  for (const [id, actorId] of [["pest", "u-pest"], ["pal", "u-pal"]]) { await _dispatch({ type: "arrive", id, avatar: `vrms/${id}.vrm`, actorId }); await settle(); pushPose(id, pose({ scale: 3 }), 1); }
+  const spy = (id: string) => { const a = remotes.get(id).avatar; a.setTyping = () => typed.push(id); a.playAnimation = () => played.push(id); };
+  H.setHidden("u-pest", "hide", true, "pest"); await settle();
+  spy("pest"); spy("pal");
+  const r = remotes.get("pest");
+  check("the hidden person is still here, as the plain figure, where they stood and without their size", r?.avatar?.isCapsule === true && JSON.stringify(r.buf.at(-1)?.p) === "[1,0,1]" && r.buf.at(-1).scale === undefined, JSON.stringify(r?.buf));
+  await everything("pest"); await everything("pal");
+  check("captions, typing, gestures, posing and drags: someone else's get through, the hidden person's don't",
+    JSON.stringify([heard.map((x) => x.join(" ")), typed, played]) === JSON.stringify([["caption pal", "puppet pal", "bodydrag pal"], ["pal"], ["pal"]]), JSON.stringify([heard, typed, played]));
+  await _dispatch({ type: "bodydrag", by: "pest", byActor: "u-pest", end: true });
+  check("…but the end of a hidden person's drag still lets go of me", heard.at(-1)?.join(" ") === "bodydrag pest");
+  const live: string[] = []; const off = bus.on("live-entry", (e: any) => live.push(e.actor));
+  const seq = (netMod as any).replica.seq + 1, line = (actor: string) => ({ kind: "say", actor, ts: 1, body: { text: "@tester hello" } });
+  await _dispatch({ type: "log", from: seq, entries: [line("u-pal"), line("u-pest"), line("u-pal")], names: { "u-pest": "pest", "u-pal": "pal" } }); off();
+  check("what a hidden person says is never a live line here (no chat, bubble, ping or turned head); someone else's is", live.includes("pal") && !live.includes("pest"), live.join());
+  const { noteSpeaking } = remotesMod as any; for (const id of ["pest", "pal"]) { remotes.get(id).speakingUntil = 0; noteSpeaking(id); }
+  check("a hidden person is never the one speaking, so nobody's head turns to them", remotes.get("pest").speakingUntil === 0 && remotes.get("pal").speakingUntil > 0);
+  stubs.chatLines.length = 0;
+  await _dispatch({ type: "leave", id: "pest" }); await _dispatch({ type: "arrive", id: "pest-2", avatar: "vrms/pest.vrm", actorId: "u-pest", byActor: "u-pest" }); await settle();
+  check("they come back under a new name: still the plain figure, with no line in chat", remotes.get("pest-2")?.avatar?.isCapsule === true && !stubs.chatLines.length, JSON.stringify(stubs.chatLines));
+  H.setHidden("u-pest", "hide", false, "pest-2"); await settle();
+  check("unhidden, they wear their own avatar again", stubs.avatarCalls.at(-1)?.path === "vrms/pest.vrm" && !remotes.get("pest-2")?.avatar?.isCapsule);
+  for (const id of ["pest-2", "pal"]) await _dispatch({ type: "leave", id });
+}
+
 console.log("\n━━ kick/ban: the expel's leave broadcast walks the same funnel ━━");
 {
   // the server accompanies every 4006 expel with an ordinary leave broadcast

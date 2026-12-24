@@ -22,6 +22,7 @@ import { gpuName } from './xr/pc-headset.js';
 import { stepSpeechNotice } from '../../shared/speech.js';
 import { SAMPLE_BYTES } from '../../shared/live-edit.js';
 import { CHORD } from './ui/command-bar.js';
+import { isHidden, hiddenPeople, drops, unheard, metPerson, useIdentities } from './hidden.js';
 export const replica = makeReplica({ freeze: CONFIG.dev });
 /** Is this client in a world (it has adopted the authority's cut)? */
 export const replicaActive = () => replica.active;
@@ -84,6 +85,7 @@ const hasActor = (name) => !!(name && identities.get(name));
 export const guests = new Set();
 net.modMuted = {};
 export const identityOf = (name) => (name === CONFIG.name ? net.you ?? null : identities.get(name) ?? null);
+useIdentities(identityOf);
 const sayQueue = [];
 const SAY_QUEUE_MAX = 20;
 const excerpt = (t) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); return `“${s.length > 40 ? `${s.slice(0, 39)}…` : s}”`; };
@@ -316,6 +318,7 @@ function onLog(msg) {
   if (r.resync) { console.warn(`[replica] can't continue this client's cut (${r.why}): asking for a fresh snapshot`); rejoin(); return; }
   for (const x of r.says) {
     const e = { seq: x.seq, ts: x.ts, actor: x.actor, verb: 'say', args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(x.loudness !== undefined ? { loudness: x.loudness } : {}), ...(x.distance !== undefined ? { distance: x.distance } : {}) } };
+    if (isHidden(x.by)) { lastSeq = Math.max(lastSeq, e.seq); continue; }
     hear(shadowState.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });
     if (e.seq > lastSeq) { lastSeq = e.seq; bus.emit('live-entry', e); noteSpeaking(e.actor); }
   }
@@ -349,6 +352,10 @@ export function sendMaxHearingRadius(radius) {
     net.ws.send(JSON.stringify({ type: 'max-hearing-radius', radius: radius ?? null }));
   }
 }
+
+/** Tell the server who I hid and muted (docs/reference/WIRE.md `unheard`): on joining, and when that changes. */
+const sendUnheard = () => sendJoined(unheard());
+bus.on('hidden', sendUnheard);
 
 let lastNoticedZone = null;
 function onSpeechState(msg) {
@@ -724,6 +731,7 @@ function noteStalePresence(id) {
 }
 
 async function handle(msg, at) {
+  if (drops(msg)) return;
   switch (msg.type) {
     case 'snapshot': startClock(); return onSnapshot(msg);
 
@@ -752,16 +760,17 @@ async function handle(msg, at) {
     case 'arrive':
       if (remotes.has(msg.id)) bus.emit('participant-teardown', msg.id);
       bus.emit('participant-session', { id: msg.id, session: msg.session });
-      ensureRemote(msg.id, msg.avatar, { declares: msg.declares ?? null, authority: true });   // declares: PROTOCOL §6a, shown as said, never sorted into kinds
       if (msg.actorId) identities.set(msg.id, msg.actorId);
       if (msg.guest) guests.add(msg.id); else guests.delete(msg.id);
-      logChat('*', `${msg.id} arrived`);
+      if (metPerson(msg)) sendUnheard();
+      ensureRemote(msg.id, msg.avatar, { declares: msg.declares ?? null, authority: true });   // declares: PROTOCOL §6a, shown as said, never sorted into kinds
+      if (!isHidden(msg.id)) logChat('*', `${msg.id} arrived`);
       bus.emit('roster');
       break;
 
     case 'leave':
       teardownParticipant(msg.id);
-      logChat('*', `${msg.id} ${leavePhrase(leaveReasonOf(msg.reason))}`);
+      if (!isHidden(msg.id)) logChat('*', `${msg.id} ${leavePhrase(leaveReasonOf(msg.reason))}`);
       bus.emit('roster');
       break;
 
@@ -881,7 +890,7 @@ async function handle(msg, at) {
       forgetBytes(msg.path);
       bus.emit('avatar-updated', { ...msg, fresh });
       for (const [id, r] of remotes) {
-        if (r.avatarPath && r.avatarPath.split('?')[0] === msg.path) ensureRemote(id, fresh);
+        if ((r.wears ?? r.avatarPath)?.split('?')[0] === msg.path) ensureRemote(id, fresh);
       }
       logChat('*', `avatar "${msg.name}" updated (v${msg.v})`);
       break;
@@ -1028,6 +1037,7 @@ async function onSnapshot(msg) {
   for (const p of msg.present) {
     if (p.actorId) identities.set(p.id, p.actorId);
     if (p.guest) guests.add(p.id);
+    metPerson(p);
     if (Array.isArray(p.pose?.p) && p.pose.p.length === 3) {
       snapById.set(p.id, { x: p.pose.p[0], y: p.pose.p[1], z: p.pose.p[2], r: bodyAvoidRadius(null, p.pose.scale) });
     }
@@ -1073,6 +1083,7 @@ async function onSnapshot(msg) {
       if (!left) { clearInterval(tickProgress); markPhase('world', 1); }
     }, 200);
   } else markPhase('world', 1);
+  if (hiddenPeople().length) sendUnheard();
   bus.emit('hydrated');
   bus.emit('roster');
   hooks.onSnapshotDone();
