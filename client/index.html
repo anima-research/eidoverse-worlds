@@ -1182,7 +1182,7 @@ body.command-bar-open #hintbar { visibility: hidden; }   /* the open panel's foo
    (the line can sit in the free span right of the chat frame — the tray's corner) */
 @media (min-width: 601px) { #trayzone { bottom: 72px; } }
 #command-bar-pill {
-  position: fixed; bottom: var(--ln-b, 24px); left: var(--ln-x, 50%); transform: translateX(-50%); z-index: 38;
+  position: fixed; bottom: var(--ln-b, 24px); left: var(--ln-x, 50%); transform: translateX(-50%); z-index: 9;   /* under every open panel (windows.js Z_LO), so it never covers a panel's last rows */
   display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 999px;
   font: 400 13px/1 var(--font); color: var(--dim); cursor: pointer; white-space: nowrap;
   border: none; outline: none;
@@ -1193,7 +1193,7 @@ body.command-bar-open #hintbar { visibility: hidden; }   /* the open panel's foo
 #command-bar-pill.open { visibility: hidden; }
 /* HUD layout mode (owner, 10-01): the resting line is one more thing to arrange — dashed like the frames, grabbable
    (command-bar.js drags it, --ln-x/--ln-b); it shows even while the hint bar would borrow its spot */
-body.arranging:not(.ui-locked) #command-bar-pill { cursor: grab; outline: 1px dashed rgb(255 255 255 / .3); outline-offset: 3px; }
+body.arranging:not(.ui-locked) #command-bar-pill { z-index: 38; cursor: grab; outline: 1px dashed rgb(255 255 255 / .3); outline-offset: 3px; }
 body.arranging:not(.ui-locked) #command-bar-pill:active { cursor: grabbing; }
 body.arranging #hintbar { visibility: hidden; }
 body.arranging #hintbar:not(.gone):not(:empty) ~ #command-bar-pill { visibility: visible; }
@@ -1288,7 +1288,7 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #command-bar-pill { visibility:
 /* a phone: the keyboard owns the bottom, so the line opens at the TOP and the resting
    line is a glyph in the top-right corner (the world panel no longer lives there by default) */
 @media (max-width: 600px) {
-  #command-bar-pill, #command-bar-pill.fresh, #command-bar-pill.glow, #command-bar-pill.settled { top: 10px; bottom: auto; left: auto; right: 10px; transform: none; width: 36px; height: 36px; padding: 0; }
+  #command-bar-pill, #command-bar-pill.fresh, #command-bar-pill.glow, #command-bar-pill.settled { z-index: 38; top: 10px; bottom: auto; left: auto; right: 10px; transform: none; width: 36px; height: 36px; padding: 0; }
   body.edit-workspace #command-bar-pill, body.edit-workspace #command-bar-pill.fresh, body.edit-workspace #command-bar-pill.glow, body.edit-workspace #command-bar-pill.settled { top: 48px; }
   #command-bar-pill .lp-text, #command-bar-pill kbd { display: none; }
   #command-bar { top: 52px; bottom: auto; left: 50%; max-height: calc(100vh - 64px); }
