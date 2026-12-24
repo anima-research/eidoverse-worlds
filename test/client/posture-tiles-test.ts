@@ -34,7 +34,7 @@ GlobalRegistrator.register();
 
 const stub = await import('../stubs/posture-tiles-stub.mjs');
 const ctl = await import('../../client/lib/player/controller.js');
-const { sitHere, standUp, setPosture, setMountedHook, setOccupyHook, getPosture, myState, updateMe } = ctl;
+const { sitHere, standUp, setPosture, setMountedHook, setOccupyHook, getPosture, loopAnim, myState, updateMe } = ctl;
 const { THREE, world } = stub;
 
 const S = suite("posture-tiles");
@@ -71,6 +71,15 @@ check('stand tile clears the posture', getPosture() === null && myState.seat ===
 check('...and the clip returns to idle', tick() === 'idle', myState.clip);
 standUp();
 check('stand while standing is a no-op', getPosture() === null);
+
+console.log('\na dance');
+{ // the table itself is names-check M1's (the agent's half): one wrong word in it turns both red
+  const { ANIM_MODES } = await import('../../shared/anim-modes.js');
+  reset();
+  const looped = Object.keys(ANIM_MODES).filter((n) => loopAnim(n));
+  check('of the shared table\'s anims a person\'s button loops dance alone; it is my clip while I stand, and the stand tile ends it',
+    looped.join() === 'dance' && tick() === 'dance' && myState.bodyMode === 'stand' && (standUp(), tick()) === 'idle', JSON.stringify({ looped, clip: myState.clip, mode: myState.bodyMode }));
+}
 
 console.log('\nlie');
 reset();

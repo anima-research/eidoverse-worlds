@@ -50,7 +50,7 @@ function toppleVelocity() {
 export function goLimp(lean = null) {
   const me = getMe();
   if (!me || downed) return;
-  downed = true;
+  downed = true; setPosture(null);
   getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   clearMyReach();
@@ -287,7 +287,7 @@ export function trySitOn(arg, slot = null) {
   const take = () => {
     if (ticket !== sitTicket || avatarMounts.get(CONFIG.name) !== mine) return;
     if (mine) releaseOccupied(getMe());
-    setBodySeat(CONFIG.name, { to: best.sock });
+    setBodySeat(CONFIG.name, { to: best.sock }); setPosture(null);
     const lb = best.body.leaveBy;
     logChat('*', `you ${best.body.action} on ${called(best.id)} (${best.slot}) — ${lb === 'script' ? 'it lets you go when the world does (hold X to get up anyway)' : lb === 'menu' ? 'X to get up' : lb === 'jump' ? 'Space or X to get up' : 'X or move to get off'}`);
   };
@@ -344,7 +344,7 @@ function beginDraggedMode(by) {
   const me = getMe();
   if (!me) return;
   ragdoll?.dispose?.(); ragdoll = null;
-  downed = true;
+  downed = true; setPosture(null);
   getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   myState.clip = 'ragdoll';

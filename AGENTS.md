@@ -820,7 +820,8 @@ Each body tumbles under its own simulation, streamed like any pose — MCPL bodi
 same Verlet on its own skeleton and streams the tumble. You fall for real
 and PERCEIVE it; walking or `anim {stop: true}` ends it (stop rests you in
 your body-mode's own anim: standing, you stand back up). In a browser the
-named anims are the 🎭 action bar (its number keys) and `/anim <name>`. Headless
+named anims are the 🎭 action bar (its number keys) and `/anim <name>`: a dance goes on
+there too, until its button is pressed again or the body moves. Headless
 caveat: the sim assumes locally flat ground at the fall site and ignores
 furniture.
 

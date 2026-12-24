@@ -23,7 +23,7 @@ plugin({
 });
 globalThis.location ??= { search: "" } as any;   // xrbody reads ?torsoplay at import
 const { THREE } = await import("../stubs/core-stub.mjs");
-const { solveArm, relaxArm, solveLeg, gaitInit, gaitTick } = await import("../../client/lib/xr/xr-body.js");
+const { solveArm, relaxArm, solveLeg, gaitInit, gaitTick, applyRemoteXR } = await import("../../client/lib/xr/xr-body.js");
 const { makeCapsuleVrm } = await import("../../client/lib/avatar/capsule-body.js");
 
 const S = suite("armsolve");
@@ -243,6 +243,16 @@ for (const u of [0.5, 1.5, 2]) {
   solveLeg(c, 'left', t, 0); c.scene.updateMatrixWorld(true);
   const err = c.humanoid.getNormalizedBoneNode('leftFoot').getWorldPosition(new THREE.Vector3()).distanceTo(t);
   ok(err < 0.06 * u, `scale ${u}: foot near its target (err ${(err * 100).toFixed(1)} cm)`);
+}
+
+// 10. someone dancing in a headset: their tracked hand stays where they hold it, and the arm that isn't tracked keeps the dance's pose
+{
+  const v = humanoid(), root = new THREE.Object3D(); root.add(v.scene); root.updateMatrixWorld(true);
+  const t = v.bones.rightUpperArm.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-0.1, 0.1, 0.35));
+  const danced = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 1.1); v.bones.leftUpperArm.quaternion.copy(danced); v.bones.rightUpperArm.quaternion.copy(danced);
+  applyRemoteXR({ vrm: v, root, postureSlot: 'dance', onceAnim: null }, { h: [0, 0, 0, 1], l: null, r: [...t.toArray(), 0, 0, 0, 1], c: [0, 0, 0, 0] }, { look: new THREE.Vector3() }, 1 / 72);
+  root.updateMatrixWorld(true); const err = handAt(v, 'right').distanceTo(t);
+  ok(err < 0.02 && v.bones.leftUpperArm.quaternion.angleTo(danced) < 1e-6, `a dance leaves a tracked hand to its owner (err ${(err * 100).toFixed(1)} cm) and has the other arm`);
 }
 
 S.done();

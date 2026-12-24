@@ -1,3 +1,5 @@
+import { standingLoop } from '../../../shared/anim-modes.js';
+
 export const AIRBORNE_GRACE = 0.04;
 export const RUN_SPEED = 2.6;
 const MOVE_EPS = 0.05;
@@ -11,7 +13,7 @@ export function selectClip({ mantle = false, jumped = false, airborneFor = 0, wa
     : (jumped || airborneFor > AIRBORNE_GRACE) ? 'jump'
       : (wantMove && speed >= MOVE_EPS) ? (speed < RUN_SPEED ? 'walk' : 'run')
         : posture === 'sit' ? seatedClip
-          : posture === 'lie' ? 'lie'
+          : posture === 'lie' || standingLoop(posture) ? posture
             : 'idle';
   const opts = clip === 'jump' ? (jumped ? { fade: FADE_PRESS } : { fade: FADE_WALKOFF, ease: true }) : undefined;
   return { clip, opts };

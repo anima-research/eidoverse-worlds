@@ -191,6 +191,7 @@ import { bodyStructure, noOwnCollider } from "./agent-result.ts";
 import { modelWord } from "../shared/eido.js";
 import { OBJECT_ROOTS } from "../shared/protocol/features.js";
 import { WINGS_FOLDED } from "../shared/wing-presence.js";
+import { ANIM_BODY, ANIM_MODES } from "../shared/anim-modes.js";
 import { PoseClips } from "./pose-clips.ts";
 import { BODY_MODES, isBodyMode } from "../shared/body-mode.js";
 import { bodyRangeWords, BLAST } from "../shared/protocol/phys-const.js";
@@ -1497,13 +1498,6 @@ export const HANDLERS: Record<string, ToolHandler> = {
 
 const LEGACY: Record<string, ToolHandler> = { pose: HANDLERS.pose, animate: HANDLERS.animate };
 delete HANDLERS.pose; delete HANDLERS.animate;
-/** Each built-in anim's own mode: what plays when the call says none. A one-frame pose holds. A name not
- *  here plays once (the body plays its default for a name it doesn't know). When anim-clip has a shape, its mode is a
- *  field of it. */
-export const ANIM_MODES: Record<string, "once" | "loop" | "hold"> = {
-  wave: "once", cheer: "once", clap: "once", point: "once", salute: "once", flail: "once", talk: "once",
-  dance: "loop", sit: "loop", sitchair: "loop", lie: "loop", stand: "loop", [WINGS_FOLDED]: "hold",
-};
 const ANIM_POSES = new Set([WINGS_FOLDED]);
 const CLIP_READERS = new Map<string, PoseClips>();
 async function clipLength(base: string, clip: string): Promise<number | null> {
@@ -1511,7 +1505,6 @@ async function clipLength(base: string, clip: string): Promise<number | null> {
     const d = Number(a?.duration ?? a?.clip?.duration); return Number.isFinite(d) && d > 0 ? d : null; } catch { return null; }
 }
 const ANIM_CLIP: Record<string, string> = { stand: "idle" };
-const ANIM_BODY: Record<string, "stand" | "sit" | "lie"> = { sit: "sit", sitchair: "sit", lie: "lie", stand: "stand" };
 function animFrom(_ag: any, _name: string): "avatar" | "world" | "builtin" { return "builtin"; }
 const MODES = ["once", "loop", "hold"];
 const playing = (name: string, mode: string, extra = "", from?: string) => text(`${JSON.stringify({ playing: name, mode, ...(from ? { from } : {}) })}${extra ? ` — ${extra}` : ""}`);
