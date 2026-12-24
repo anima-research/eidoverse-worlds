@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bookNow } from '../../../shared/book.js';
 
 export const POINTER_VIS_MODES = ['always', 'never', 'contextual'];
 export const POINTER_VIS_DEFAULT = 'contextual';
@@ -24,7 +25,7 @@ export const looksAtWorld = (mode, { grip = false, trig = false } = {}) => point
 /** An entity that does something when trigger-clicked: it has sockets (sit / mount; `sockets` = how many, world.js
  *  socketsOn) or reactions (use). Selecting for edit is not an affordance, so a plain wall is not a target.
  *  `comp`: the entity's component bag. */
-export const interactable = (comp, sockets = 0) => !!comp && (sockets > 0 || (!!comp.reactions && typeof comp.reactions === 'object' && Object.keys(comp.reactions).length > 0));
+export const interactable = (comp, sockets = 0) => !!comp && (sockets > 0 || !!bookNow(comp.book) || (!!comp.reactions && typeof comp.reactions === 'object' && Object.keys(comp.reactions).length > 0));
 
 export const POINTER_TAU = 0.03;
 export const POINTER_SNAP_RAD = 0.6;

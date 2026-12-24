@@ -276,7 +276,7 @@ function shareableLib(id, cur) {
   if (meshParts.has(id)) return null;
   const bag = recordComponents(cur);
   if (bag) {
-    if (bag.motion?.part) return null;
+    if (bag.motion?.part || bag.book) return null;
     for (const k in bag) if (k.startsWith('motion:')) return null;
   }
   return cur.model;
@@ -371,7 +371,7 @@ function syncParts(id) {
   } else if (m && part.userData.key !== key) { setMeshShape(part, m); part.userData.key = key; changed = true; }
   if (part && part.parent !== obj) obj.add(part);
   if (ent.socket && typeof ent.socket === 'object' && !Array.isArray(ent.socket)) obj.userData.socket = true; else delete obj.userData.socket;
-  obj.userData.empty = tracked.get(id)?.kind === 'host' && !part;
+  obj.userData.empty = tracked.get(id)?.kind === 'host' && !part && !ent.book;
   syncMarker(id);
   if (changed) partsChanged(id, obj, ent);
 }
@@ -409,6 +409,9 @@ function refitThingOf(id, up = null) {
   if (up != null) { fitThing(objectInView(state.st.entities, String(up))); return; }
   const t = objectInView(state.st.entities, id); if (t !== id) fitThing(t);
 }
+
+/** A host gave this thing a body of its own, or changed its shape (realize/books.js): its object's collider is fitted again. */
+export const bodyChanged = (id) => { if (entities.get(id)?.userData.part) refitThingOf(id); else fitThing(id); };
 
 /** The Inspector's live preview of a mesh card scrub: the geometry as the field reads now, before release. The fold's
  *  echo (syncParts, keyed) settles it. */
@@ -572,7 +575,7 @@ function onComp(id, type) {
   if (type === 'motion' && data == null) restAtBase(id);
   if (type === 'hidden') applyHidden(id);
   if (type === 'light') syncCompLight(id);
-  if (type === 'mesh' || type === 'socket') { syncParts(id); syncCompLight(id); }
+  if (type === 'mesh' || type === 'socket' || type === 'book') { syncParts(id); syncCompLight(id); }
   if (type === 'collider') applyColliderPref(id);
   if (type === 'socket') execMount(id);
   if (MEMBERSHIP.includes(type)) rootChanged(id);   // what it and its kids belong to (objects.js)

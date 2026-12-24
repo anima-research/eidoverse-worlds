@@ -27,8 +27,11 @@ export function makeSection(title, onOpen, { id = '' } = {}) {
 export const CONFIG = { params: new URLSearchParams() };
 export const report = () => {};
 export const toast = () => {};
+export const RIGHTS_WARNING = '';
+export const flashHint = () => {};
 export const libLabels = new Map();
 export const sendOps = async () => ({ ok: true });
 export const holdGhost = () => {};
+export const createBookAtLook = async () => null;
 export const paintGround = () => {};
 export const paintSky = () => {};

@@ -4,6 +4,7 @@ import { normalizePicture, PICTURE_LIT, PICTURE_DESCRIPTION_MAX, DESCRIPTION_HIN
 import { normalizeSound, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_MAX_RADIUS } from './sound.js';
 import { normalizeVideo, admittedSources, VIDEO_DESCRIPTION_MAX, VIDEO_DESCRIPTION_HINT, VIDEO_MAX_RADIUS } from './video.js';
 import { mediaTier, tierWords } from './mediasrc.js';
+import { BOOK_FOIL, BOOK_IMAGES, bookNow, bookSize, bookState } from './book.js';
 import { graphemes } from './text.js';
 import { AXES, POSITIVE_AXES } from './axes.js';
 import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam, unchangedStoredAt } from './particle_effects.js';
@@ -578,6 +579,24 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'picture', label: 'picture', types: ['picture'], fields });
   }
 
+  if (isBag(c.book)) {
+    const b = c.book, bad = schemaRefusal('book', b), BK = (k, over) => rowOf('Book', k, b, over);
+    const art = (k, label) => [...(b[k] !== undefined ? [BK(k, { label, value: b[k] })] : []), { t: 'btn', k: `upload|${k}`, label: `${b[k] !== undefined ? 'another' : 'upload'} ${label}…`, client: true, hint: 'PNG, JPEG or WebP into this server\'s store. Make sure you own the rights to it before you upload it' }];
+    const back = (k, label) => (b[k] === undefined ? [] : [{ t: 'btn', k: `none|${k}`, label }]);
+    groups.push({ group: 'book', label: 'book', types: ['book'], fields: [
+      ...(bad ? [{ t: 'info', label: '', value: `⚠ not shown: ${bad}` }] : []),
+      { t: 'info', label: 'state', value: bookState(b) },
+      BK('src', { label: 'pages from', value: b.src ?? '', placeholder: 'upload a PDF, or store/pdfs/…' }),
+      { t: 'btn', k: 'upload', label: 'upload PDF…', client: true, hint: 'a PDF into this server\'s store; its path and its page count fill in. Make sure you own the rights to it before you upload it' },
+      BK('pages', { label: 'how many pages', value: b.pages ?? 1 }),
+      ...(b.wrap === undefined ? [...art('front', 'front cover'), ...art('back', 'back cover'), ...art('spine', 'spine')] : []), ...(['front', 'back', 'spine'].some((k) => b[k] !== undefined) ? [] : art('wrap', 'one image round it')),
+      BK('finish', { label: 'covered with', options: SPEC.book.enums.finish.map((v) => ({ v, label: v })) }), BK('cloth', { label: 'its colour' }), BK('foil', { label: 'metal leaf', value: b.foil ?? BOOK_FOIL }), ...back('foil', 'no metal leaf in its pictures'),
+      ...art('endpaper', 'endpaper'), BK('paper', { label: 'paper' }), BK('edges', { label: 'page edges', value: b.edges ?? b.paper ?? SPEC.book.defaults.paper }), ...back('edges', 'edges as its paper'),
+      BK('width', { label: 'cover width' }), BK('height', { label: 'cover height' }), BK('thickness', { label: 'thickness', value: bookSize(b).t }), ...back('thickness', 'as thick as its pages'),
+      BK('who', { label: 'who may turn it', value: b.who ?? 'basic', options: GRAB_WHO.map((v) => ({ v, label: isBase(v) ? 'anyone' : `${v}s` })) }), BK('open', { label: 'open' }), BK('page', { label: 'open at page' }),
+    ] });
+  }
+
   if (c.sound && typeof c.sound === 'object') {
     const d = c.sound; const playing = d.playing !== false;
     const tier = mediaTier(d.src, 'audio');
@@ -684,6 +703,7 @@ const WIRE_BLOCKED = {
   Parent: () => 'give it a parent: drag its row onto another in the Hierarchy, or pick one in this card',
   LookAt: (_have, ent) => { const m = ent?.motion; if (m && ['pendulum', 'spin'].includes(m.type)) return `it already turns by its ${m.type}; one thing turns at a time — remove that first, or add LookAt to a part`;
     return ent?.physics?.kind === 'dynamic' ? 'physics turns it (it is dynamic): make it static, or add LookAt to a part' : null; },
+  Openable: (_have, ent) => (bookNow(ent?.book) ? 'a book opens and shuts by itself' : null),
 };
 const MOTION_GROUP = { Pendulum: 1, Spin: 1, Orbit: 1, Oscillate: 1, Path: 1 };
 const NOT_OFFERED = new Set();
@@ -692,7 +712,7 @@ const NOT_OFFERED = new Set();
 export const ADD_WORDS = Object.freeze({
   Sockets: ['seat', 'chair', 'sit', 'bench', 'stool', 'saddle', 'swing'], Reactions: ['button', 'switch', 'lever', 'trigger', 'press'],
   Text: ['sign', 'label', 'words', 'caption', 'write'], Picture: ['image', 'poster', 'photo', 'painting', 'decal'],
-  Sound: ['music', 'audio', 'speaker', 'song'], Video: ['screen', 'stream', 'projector', 'movie', 'tv', 'livestream'], Openable: ['door', 'gate', 'lid', 'hatch'], Grabbable: ['pick up', 'carry', 'hold', 'item', 'pickup'],
+  Sound: ['music', 'audio', 'speaker', 'song'], Video: ['screen', 'stream', 'projector', 'movie', 'tv', 'livestream'], Book: ['read', 'pdf', 'pages', 'novel', 'library'], Openable: ['door', 'gate', 'lid', 'hatch'], Grabbable: ['pick up', 'carry', 'hold', 'item', 'pickup'],
   Light: ['lamp', 'bulb', 'torch', 'glow'], LookAt: ['face', 'turn to', 'track', 'follow', 'watch'], Collider: ['solid', 'collide', 'walk on'],
   Particles: ['fire', 'smoke', 'sparks', 'fx', 'effect'], Spin: ['rotate', 'turn'], Oscillate: ['float', 'hover', 'bob', 'back and forth', 'piston', 'sine'], Story: ['description', 'info', 'plaque'],
   Lock: ['pin', 'nail down', 'freeze'], Pivot: ['hinge', 'origin'],
@@ -767,6 +787,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
       case 'LookAt': { const pre = inst.key === 'look-at' ? '' : `${inst.key.slice(8)}|`;
         sec.fields = claims('LookAt', 'look-at', (f) => f.t !== 'json' ? (pre ? f.k.startsWith(pre) : !f.k.includes('|')) : f.k === `json|${inst.key}`); sec.removable = true;
         if (pre) sec.title = `LookAt · ${partLabel(inst.key.slice(8), live.parts)}`; break; }
+      case 'Book': sec.fields = claims('Book', 'book'); sec.removable = true; break;
       case 'Story': sec.fields = claims('Story', 'story'); sec.removable = true; break;
       case 'Text': sec.fields = claims('Text', 'text'); sec.removable = true; break;
       case 'Pivot': sec.fields = claims('Pivot', 'pivot'); sec.removable = true; break;
@@ -910,6 +931,7 @@ const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.pos) ? ent.pos : [0
 export function mediaWrite(type, data) {
   const why = schemaRefusal(type, data);
   if (why) return { ok: false, why };
+  if (type === 'book') return { ok: true, value: data, notes: [] };
   const n = type === 'picture' ? normalizePicture(data) : type === 'video' ? normalizeVideo(data) : normalizeSound(data);
   if (!n.ok) return { ok: false, why: n.why };
   return { ok: true, value: type === 'picture' ? n.picture : type === 'video' ? n.video : n.sound, notes: n.notes };
@@ -967,6 +989,11 @@ function addOwnOps(ent, id, name, value, live = {}) {
       return { ops: [], errors: [], choice: { component: 'Video', need: 'source', prompt: 'Which stream should it show?', options: ids.map((v) => ({ v, label: v })) } }; }
     const m = mediaWrite('video', bag); if (!m.ok) return { ops: [], errors: [m.why] };
     return { ops: [OP.set(id, 'video', m.value)], errors: [] };
+  }
+  if (name === 'Book') {
+    if (c.book != null) return { ops: [], errors: [`${id} already is a book`] };
+    const m = mediaWrite('book', isBag(value) ? value : {}); if (!m.ok) return { ops: [], errors: [`a book is made of its pages: upload a PDF, and add {src, pages} from the reply (${m.why})`] };
+    return { ops: [OP.set(id, 'book', m.value)], errors: [] };
   }
   if (name === 'Annotation') { const type = String(value ?? '').trim(); if (!type) return { ops: [], errors: ['an annotation needs a type name'] }; if (c[type] != null) return { ops: [], errors: [`${id} already has ${type}`] };
     if (!type.split(':')[0].includes('/') && !registered(type.split(':')[0])) return { ops: [], errors: [type === 'physics-area' ? "'physics-area' is called physics-volume" : `'${type}' isn't a registered component: a component of your own carries a namespace, e.g. local/${type}`] };
@@ -1139,7 +1166,7 @@ export function editOps(ent, id, edits, live = {}) {
       return;
     }
     const known = f || group === 'parent' || (group === 'pivot' && ['x', 'y', 'z', 'centre', 'base', 'reset'].includes(k)) || (group === 'comp' && k) || (group === 'sockets' && (k === 'del' || k.includes('|')))
-      || ((group === 'picture' || group === 'sound' || group === 'video') && !['upload'].includes(k));
+      || ((group === 'picture' || group === 'sound' || group === 'video' || group === 'book') && !['upload'].includes(k));
     if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
     if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
@@ -1309,6 +1336,18 @@ export function editOps(ent, id, edits, live = {}) {
         else errors.push(`${key}: no such field`);
         break;
       }
+      case 'book': {
+        const b = bag('book', () => ({})); if (!b) { errors.push('book: taken off in this same edit'); break; }
+        const none = k.startsWith('none|') ? k.slice(5) : raw === '' || raw == null ? k : null;
+        if (k === 'who' && isBase(raw)) { delete b.who; break; }
+        if (none !== null && Object.hasOwn(SPEC.book.fields, none) && !SPEC.book.required.includes(none)) { delete b[none]; break; }
+        if (writeField('Book', k, key, f, raw, b)) break;
+        // a number of a book being made (an upload's), whose rows aren't drawn yet
+        const type = SPEC.book.fields[k]; if (type === 'int' || type === 'number') { const n = num({ value: b[k] ?? SPEC.book.defaults[k] ?? 1, label: key }, raw), v = n == null ? n : round(n, type === 'int' ? 0 : 4); if (v != null && !outOfDoor('book', k, v, key)) b[k] = v; break; }
+        if (k !== 'src' && !BOOK_IMAGES.includes(k)) { errors.push(`${key}: no such field`); break; }
+        b[k] = String(raw ?? '').trim();
+        break;
+      }
       case 'collider': {
         if (k !== 'shape') { errors.push(`${key}: no such field`); break; }
         const why = compRefusal('collider', { shape: raw });
@@ -1368,7 +1407,7 @@ export function editOps(ent, id, edits, live = {}) {
         if (k === 'grabbable' && data != null) { const bad = checkGrabbable(data); if (bad) { errors.push(`comp.grabbable: ${bad.reason}`); break; } }
         if (k === INSTANCES && data != null && !countInstances(data)) { errors.push(`comp.${k}: ${INSTANCES_NOTHING}`); break; }
         if ((k === SHADER_KEY || k.startsWith(`${SHADER_KEY}:`)) && data != null) { const r = compileShader(data?.code); if (!r.ok) { errors.push(`comp.${k}: its code: line ${r.error.line}, column ${r.error.col}: ${r.error.message}`); break; } }
-        if ((k === 'picture' || k === 'sound' || k === 'video') && data != null) {
+        if ((k === 'picture' || k === 'sound' || k === 'video' || k === 'book') && data != null) {
           const m = mediaWrite(k, data);
           if (!m.ok) { errors.push(m.why); break; }
           data = m.value;
@@ -1448,7 +1487,7 @@ export function describeSchema(schema, { verbsHint = true } = {}) {
       const deg = f.rate ? '°/s' : '°';   // a rad/s row reads in degrees per second
       const val = f.t === 'num' || f.t === 'range' ? (f.deg ? `${+(f.value * R2D).toFixed(2)}${deg}` : `${+(+f.value).toFixed(f.dp ?? 2)}${f.unit ? ' ' + f.unit : ''}`)
         : f.t === 'color' ? '0x' + (f.value ?? 0).toString(16).padStart(6, '0')
-        : f.t === 'enum' ? `${f.value}  [${f.options.map((o) => o.v).join('|')}]`
+        : f.t === 'enum' ? `${f.value}${f.options ? `  [${f.options.map((o) => o.v).join('|')}]` : ''}`
         : f.t === 'check' ? (f.value ? 'yes' : 'no')
         : f.t === 'text' ? (f.value === '' ? '—' : String(f.value).slice(0, 120))
         : f.t === 'json' ? String(f.value).replace(/\s+/g, ' ').slice(0, 120)

@@ -28,8 +28,14 @@ async function waitPrepare(remaining) {
   if (remaining > 0) await Promise.race([p, settleClock.pause(remaining)]);
   if (!done) throw new Error('the renderer is still loading this world — shaders still compiling; try again in a few seconds');
 }
-async function posePrepareCapture(eye, lookAt, remaining, capOpts) {
+const notYet = (last, follow) => new Error(`the renderer is still loading this world — ${!last?.body ? `${follow} has not loaded yet`
+  : `${last.loading} model${last.loading === 1 ? '' : 's'} still loading (${last.models} in)${last.builds ? ', the ground still building' : ''}${last.compiling ? `, ${last.compiling} shader${last.compiling === 1 ? '' : 's'} compiling` : ''}`}; try again in a few seconds`);
+/** Poses, and waits for what is only made once the camera stands before it (a book's pages: realize/books.js). */
+async function posePrepareCapture(eye, lookAt, remaining, follow, capOpts) {
   poseCamera(eye, lookAt);
+  for (let last = await readiness(follow); !last.ready; last = await readiness(follow)) { if (remaining() <= 0) throw notYet(last, follow); await settleClock.pause(CHECK_MS); }
+  // a page in the air lands within a second; a book somebody leafs through never rests, and a stream's short budget has no time for either
+  for (let n = 0; n < 8 && remaining() > SETTLE_MS / 2 && !(await readiness(follow, true)).ready; n++) await settleClock.pause(CHECK_MS);
   await waitPrepare(remaining());
   const r0 = settleClock.now();
   const dataUrl = captureFrom(eye, lookAt, capOpts);
@@ -64,9 +70,7 @@ async function settle(follow, budget = SETTLE_MS, isAt = false) {
     if (!near) aimAt(follow, remotes.get(follow)?.avatar?.root?.position, isAt);
     await settleClock.pause(CHECK_MS);
   }
-  const why = !last?.body ? `${follow} has not loaded yet`
-    : `${last.loading} model${last.loading === 1 ? '' : 's'} still loading (${last.models} in)${last.builds ? ', the ground still building' : ''}${last.compiling ? `, ${last.compiling} shader${last.compiling === 1 ? '' : 's'} compiling` : ''}`;
-  throw new Error(`the renderer is still loading this world — ${why}; try again in a few seconds`);
+  throw notYet(last, follow);
 }
 
 /** @returns {Promise<{dataUrl: string, renderMs: number} | {error: string}>} */
@@ -97,16 +101,16 @@ export async function capture(msg) {
       from.normalize();
       const dist = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 1.1;
       const eye = center.clone().addScaledVector(from, dist).add(new THREE.Vector3(0, radius * 0.25, 0));
-      ({ dataUrl, renderMs } = await posePrepareCapture(eye, center, remaining, capOpts));
+      ({ dataUrl, renderMs } = await posePrepareCapture(eye, center, remaining, msg.follow, capOpts));
     } else if (msg.view === 'third') {
       const dist = frame.dist ?? 3.4;
       const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 2.1, 0)).addScaledVector(fwd, -dist);
       const look = root.position.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(fwd, 4 * dist / 3.4);
-      ({ dataUrl, renderMs } = await posePrepareCapture(eye, look, remaining, capOpts));
+      ({ dataUrl, renderMs } = await posePrepareCapture(eye, look, remaining, msg.follow, capOpts));
     } else if (msg.view === 'selfie') {
       const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 1.6, 0)).addScaledVector(fwd, frame.dist ?? 2.6);
       const look = root.position.clone().add(new THREE.Vector3(0, 1.25, 0));
-      ({ dataUrl, renderMs } = await posePrepareCapture(eye, look, remaining, capOpts));
+      ({ dataUrl, renderMs } = await posePrepareCapture(eye, look, remaining, msg.follow, capOpts));
     } else {
       const head = r.avatar.headWorldPosition(_shotHead);
       const box = head ? null : r.avatar.visualBounds(_shotBox);

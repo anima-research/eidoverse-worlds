@@ -1475,6 +1475,143 @@
   },
   "on": "thing"
  },
+ "book": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "src": "string",
+   "pages": "int",
+   "wrap": "string",
+   "front": "string",
+   "back": "string",
+   "spine": "string",
+   "cloth": "int",
+   "foil": "int",
+   "finish": "string",
+   "endpaper": "string",
+   "paper": "int",
+   "edges": "int",
+   "width": "number",
+   "height": "number",
+   "thickness": "number",
+   "who": "any",
+   "open": "bool",
+   "page": "int"
+  },
+  "defaults": {
+   "cloth": 9049120,
+   "finish": "cloth",
+   "paper": 16249574,
+   "width": 0.14,
+   "height": 0.21,
+   "open": false,
+   "page": 1
+  },
+  "enums": {
+   "finish": [
+    "cloth",
+    "leather",
+    "paper"
+   ]
+  },
+  "ranges": {
+   "src": {
+    "maxLen": 256
+   },
+   "pages": {
+    "min": 1,
+    "max": 1000
+   },
+   "wrap": {
+    "maxLen": 256
+   },
+   "front": {
+    "maxLen": 256
+   },
+   "back": {
+    "maxLen": 256
+   },
+   "spine": {
+    "maxLen": 256
+   },
+   "endpaper": {
+    "maxLen": 256
+   },
+   "cloth": {
+    "min": 0,
+    "max": 16777215
+   },
+   "foil": {
+    "min": 0,
+    "max": 16777215
+   },
+   "paper": {
+    "min": 0,
+    "max": 16777215
+   },
+   "edges": {
+    "min": 0,
+    "max": 16777215
+   },
+   "width": {
+    "min": 0.02,
+    "max": 2
+   },
+   "height": {
+    "min": 0.02,
+    "max": 2
+   },
+   "thickness": {
+    "min": 0.002,
+    "max": 0.15
+   },
+   "page": {
+    "min": 1,
+    "max": 1000
+   }
+  },
+  "required": [
+   "src",
+   "pages"
+  ],
+  "absentMeans": {
+   "wrap": "front, back and spine, each on the cloth",
+   "front": "its thing's label stamped on the cloth",
+   "back": "plain cloth",
+   "spine": "its thing's label stamped on the cloth",
+   "foil": "its pictures are ink; a label it stamps is gold",
+   "endpaper": "plain paper",
+   "edges": "the paper's own colour",
+   "who": "anyone who may use things",
+   "thickness": "from its pages: 0.008 m + 0.00005 m a page, within 0.012..0.08 m (shared/book.js bookSize)"
+  },
+  "docs": {
+   "src": "its pages: a PDF on this server (store/pdfs/… or eidoverse/assets/…), never a link",
+   "pages": "how many pages that document has, as its upload counted them (at most 1000: a longer one is bound up to there; split its file for the rest)",
+   "wrap": "one image round the whole case, as it is printed flat: back cover, spine, front cover from left to right (instead of front, back and spine)",
+   "front": "the front cover's image, upright as seen from outside the shut book",
+   "back": "the back cover's image, upright as seen from outside the shut book",
+   "spine": "the spine's image, upright with the book standing",
+   "cloth": "the case's colour where no image covers it, 0xRRGGBB, sRGB",
+   "foil": "what the cover's art draws in this colour is stamped in metal leaf, 0xRRGGBB, sRGB",
+   "finish": "what the case is covered with: cloth (woven), leather, or paper (a printed board, smooth)",
+   "endpaper": "the image pasted inside its covers, one over both as the empty case lies open",
+   "paper": "the colour of its paper, which its pages are printed on, 0xRRGGBB, sRGB",
+   "edges": "the colour of the pages' cut edges, sprayed or gilt, 0xRRGGBB, sRGB",
+   "width": "a cover's width, metres, from its spine to its fore edge (open, the book is twice as wide)",
+   "height": "a cover's height, metres",
+   "thickness": "how thick it is shut, metres, covers included",
+   "who": "who may open it and turn its pages: a role id (this rank or above): basic (anyone), builder, owner or this world's own. Its words anybody may read",
+   "open": "its state now: using it opens, shuts and turns it; shut past its middle it lies back cover up; false reads the same as absent",
+   "page": "the page it is open at, or was shut at, from 1. Two facing pages are one opening (page 1 alone, then 2–3, 4–5, …): any page of it says the same, and a turn stores the left one"
+  },
+  "units": {
+   "width": "m",
+   "height": "m",
+   "thickness": "m"
+  },
+  "on": "thing"
+ },
  "story": {
   "status": "trial",
   "perceived": true,

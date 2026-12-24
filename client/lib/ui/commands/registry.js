@@ -54,6 +54,7 @@ export const COMMANDS = [
   { name: 'help', help: 'open the help sheet' },
   { name: 'use', aliases: ['pull', 'ring', 'open'], aliasAsAction: true, listed: false,
     help: '/use <thing> [action] — the universal interact' },
+  { name: 'read', help: '/read <thing> — the open pages of a book as text' },
   { name: 'mount', listed: false, help: '/mount <thing> <onto> [slot]' },
   { name: 'dismount', listed: false, help: '/dismount <thing>' },
   { name: 'debug', listed: false, help: '/debug [n] — the world\'s flight recorder' },

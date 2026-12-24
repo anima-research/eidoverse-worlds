@@ -792,7 +792,7 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "home.parent": "other", "water.flow": "other",
     "collider.blocks": "other", "collider.layer": "other", "collider.mask": "other",
     "socket.accepts": "other", "station.who": "other", "station.input": "other",
-    "physics.who": "other", "physics.shape": "other", "grabbable.who": "other", "grabbable.fits": "other", "grabbable.use": "other",
+    "physics.who": "other", "physics.shape": "other", "grabbable.who": "other", "grabbable.fits": "other", "grabbable.use": "other", "book.who": "other",
     "captions.line": "other",
     "sky.forecast": "other", "sky.override": "other", "sky.gradient": "other", "sky.colors": "other",
     "grass.color": "other", "grass.rows": "other", "grass.corn": "other", "grass.strokes": "other",
@@ -811,7 +811,7 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
   // a number is an angle when its pinned unit (or any mode-dependent unit) says so (PROTOCOL §9.2: angles are radians): those nine are reviewed by name
   const ANGLES: Record<string, "transform-pose" | "extent" | "other"> = { "spawn.yaw": "transform-pose", "light.angle": "extent", "light.inner": "extent", "motion.amp": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
     "motion.phase": "other", "sky.azimuth": "other", "grass.heading": "other" };   // sky.azimuth: the sun's compass on @world; grass.heading: the wind's
-  const UNITLESS = "light.color light.intensity light.decay grabbable.priority sound.volume sound.pitch video.volume text.color text.outlineColor text.background captions.n sky.weatherK sky.fog sky.exposure sky.ambient sky.sun sky.fill grass.density grass.wind grass.seed particles.seed imported-behavior.ts roles.until access.max access.soft access.minAccountDays terrain.seed terrain.octaves terrain.frequency terrain.segments water.color water.opacity zone.priority zone.weight audio-volume.inOut audio-volume.outIn terrain-feature.order script-settings.max".split(" ");
+  const UNITLESS = "light.color light.intensity light.decay grabbable.priority sound.volume sound.pitch video.volume book.pages book.cloth book.foil book.paper book.edges book.page text.color text.outlineColor text.background captions.n sky.weatherK sky.fog sky.exposure sky.ambient sky.sun sky.fill grass.density grass.wind grass.seed particles.seed imported-behavior.ts roles.until access.max access.soft access.minAccountDays terrain.seed terrain.octaves terrain.frequency terrain.segments water.color water.opacity zone.priority zone.weight audio-volume.inOut audio-volume.outIn terrain-feature.order script-settings.max".split(" ");
   const hasAngleUnit = (unit: any) => (unit && typeof unit === "object" ? Object.values(unit) : [unit]).some((u) => typeof u === "string" && /^(rad|deg|°)$/.test(u));
   const audit = (comps: Record<string, any>, extra: string[] = []) => {
     if (!Object.keys(comps ?? {}).length) return ["empty registry"];

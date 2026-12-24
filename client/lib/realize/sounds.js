@@ -34,7 +34,8 @@
 //      volume by the same distance curve (no HRTF, no limiter: said once in the console).
 //  10. Mute for me (mediaprefs.js): a muted thing's sound is gain 0, never logged.
 import { THREE, camera } from '../core.js';
-import { bus, CONFIG } from '../base.js';
+import { bus } from '../base.js';
+import { pickFile, uploadAs } from '../media-upload.js';
 import { entities, bags } from '../world.js';
 import { audioContext, existingAudioContext } from '../audio/audioctx.js';
 import { serverNow } from '../serverclock.js';
@@ -202,22 +203,8 @@ function clearSounds() { blocked.clear(); for (const id of [...playing.keys()]) 
 
 const SOUND_ACCEPT = 'audio/mpeg,audio/ogg,audio/wav,audio/webm,audio/mp4,.mp3,.ogg,.opus,.wav,.webm,.m4a';
 
-async function uploadSound(file) {
-  const q = new URLSearchParams({ as: 'audio', name: file.name });
-  const r = await fetch(`/upload?${q}`, { method: 'POST', body: file, headers: CONFIG.token ? { authorization: `Bearer ${CONFIG.token}` } : {} });
-  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-  const { path } = await r.json();
-  if (typeof path !== 'string' || !path.startsWith(SOUND_STORE)) throw new Error(`upload answered with an unexpected path: ${path}`);
-  return path;
-}
+const uploadSound = async (file) => (await uploadAs('audio', file, SOUND_STORE)).path;
 
-function pickFile(accept) {
-  return new Promise((resolve) => {
-    const inp = Object.assign(document.createElement('input'), { type: 'file', accept });
-    inp.onchange = () => resolve(inp.files?.[0] ?? null);
-    inp.click();
-  });
-}
 export async function pickSound() {
   flashHint(`🔊 ${RIGHTS_WARNING}`, 4000);
   const file = await pickFile(SOUND_ACCEPT); if (!file) return null;

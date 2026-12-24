@@ -12,6 +12,7 @@ export function phraseOf(op) {
   if (c === 'model') return 'gave it its shape';
   if (c === 'light') return 'lit it';
   if (c === 'picture') return 'hung its picture';
+  if (c === 'book') return 'bound it as a book';
   if (c === 'sound') return 'gave it sound';
   if (c === 'text') return 'wrote on it';
   if (c === 'story') return 'told its story';
@@ -36,6 +37,8 @@ export function creditsOf(entries, id, { nameOf = (x) => x } = {}) {
     const ops = caused.get(e.seq); if (!ops) continue;
     const verb = e.verb === 'imported' ? e.body?.verb : e.verb;
     if (!BUILDING.has(verb)) continue;
+    let first = e; for (let n = 0; first?.verb === 'undo' && n < 64; n++) first = at(first.body?.undoes);
+    if (first !== e && first?.verb === 'use') continue;   // a use is play, and so is taking it back, and doing it again
     if (SYSTEM.has(e.actor)) continue;
     const by = e.actor, ts = e.ts ?? at(e.seq)?.ts ?? 0;
     const made = ops.some((o) => o.op === 'create');

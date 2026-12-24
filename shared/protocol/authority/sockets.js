@@ -2,6 +2,7 @@ import { REDACTED } from "../fold.js";
 import { VOLATILE } from "./storage.js";
 import { kidsMap } from "./spatial.js";
 import { worldT } from "./math.js";
+import { BOOK_ACTIONS, bookNow } from "../../book.js";
 
 const liveObj = (v) => !!v && typeof v === "object" && !Array.isArray(v) && v !== REDACTED;
 export const isSocketC = (c) => liveObj(c?.socket);
@@ -48,7 +49,8 @@ export function actionRules(s, ids) {
   for (const id of ids) { const e = s.entities[id]; if (!e) continue; if (isSocketC(e.c) && e.c.parent?.to) hosts.add(e.c.parent.to); else hosts.add(id); }
   let kids = null;
   for (const h of hosts) { const c = s.entities[h]?.c; if (!c) continue;
-    if (!liveObj(c.reactions) && !liveObj(c.grabbable) && !liveObj(c.openable)) continue;
+    if (!liveObj(c.reactions) && !liveObj(c.grabbable) && !liveObj(c.openable) && !liveObj(c.book)) continue;
+    if (bookNow(c.book) && liveObj(c.openable)) return { code: "action-taken", reason: `${h} is a book and openable: use {id, action: 'open'} would mean two things`, fix: "put the openable on another thing (the box it lies in), or take the book off this one" };
     if (!kids) { kids = new Map(); for (const [k, e] of Object.entries(s.entities)) { const to = e.c.parent?.to; if (to && isSocketC(e.c) && liveObj(e.c.station)) { let a = kids.get(to); if (!a) kids.set(to, (a = [])); a.push(k); } } }
     const seats = new Map();
     for (const k of kids.get(h) ?? []) seats.set(s.entities[k].c.station.action ?? "sit", k);
@@ -57,6 +59,8 @@ export function actionRules(s, ids) {
       return { code: "action-taken", reason: `${h}: '${act}' is both a reaction and what its socket ${seats.get(act)}'s station does: use {id, action: '${act}'} would mean two things`, fix: `name the reaction something else, or give the station another action`, taken: seats.get(act) };
     if (seats.has("open") && implicitOpens(s.entities[h]))
       return { code: "action-taken", reason: `${h} is openable, so 'open' opens and shuts it, and its socket ${seats.get("open")}'s station does 'open' too: use {id, action: 'open'} would mean two things`, fix: "give the station another action", taken: seats.get("open") };
+    if (liveObj(c.book)) for (const act of BOOK_ACTIONS) if (seats.has(act))
+      return { code: "action-taken", reason: `${h} is a book, whose '${act}' is its own, and its socket ${seats.get(act)}'s station does '${act}' too: use {id, action: '${act}'} would mean two things`, fix: "give the station another action", taken: seats.get(act) };
     const u = liveObj(c.grabbable) ? c.grabbable.use : undefined;
     for (const act of typeof u === "string" ? [u] : liveObj(u) ? [u.down, u.up].filter((x) => typeof x === "string") : []) if (seats.has(act))
       return { code: "action-taken", reason: `${h}.grabbable.use names '${act}', which is what its socket ${seats.get(act)}'s station does: use while held fires a reaction`, fix: `name a reaction of ${h} (its reactions keys), not a station's action`, taken: seats.get(act) }; }

@@ -130,6 +130,9 @@ const DEFS = [
   { name: 'Video', category: 'Media', summary: 'a live stream on a screen of its own, from a source this server admits',
     params: paramsOf('Video', { source: { default: null }, description: { default: null } }),
     fallback: { visual: 'a dark screen', text: 'not shown: <why>' } },
+  { name: 'Book', category: 'Media', summary: 'a hardcover to open and read: its pages are a PDF\'s',
+    params: paramsOf('Book', { src: { t: 'asset', default: null }, pages: { default: null }, wrap: { t: 'asset', default: null }, front: { t: 'asset', default: null }, back: { t: 'asset', default: null }, spine: { t: 'asset', default: null }, endpaper: { t: 'asset', default: null }, foil: { default: null }, edges: { default: null }, thickness: { default: null } }),
+    fallback: { visual: 'a plain shut book until its pages load', text: 'not shown: <why>' } },
   { name: 'Story', category: 'Info', summary: 'why it is here: a title and a few paragraphs (shown on Inspect, read by agents)',
     params: paramsOf('Story', { title: { default: null }, text: { default: null }, marks: { default: null } }),
     fallback: { text: 'story «<title>»' } },
@@ -274,8 +277,8 @@ export function componentsOf(ent) {
     if (key === 'story' && isBag(data)) { out.push({ type: 'Story', key, params: { ...data } }); continue; }
     if (key === 'text' && isBag(data)) { out.push({ type: 'Text', key, params: { ...data } }); continue; }
     if (key === 'stage' && data && typeof data === 'object' && !Array.isArray(data)) { out.push({ type: 'Stage', key, params: { ...data } }); continue; }
-    if ((key === 'particles' || key === 'picture' || key === 'sound' || key === 'video') && data && typeof data === 'object' && !Array.isArray(data)) {
-      const type = { particles: 'Particles', picture: 'Picture', sound: 'Sound', video: 'Video' }[key];
+    if ((key === 'particles' || key === 'picture' || key === 'sound' || key === 'video' || key === 'book') && data && typeof data === 'object' && !Array.isArray(data)) {
+      const type = { particles: 'Particles', picture: 'Picture', sound: 'Sound', video: 'Video', book: 'Book' }[key];
       const rec = RECORDS[type];
       const params = {}; const extra = {};
       for (const [k, v] of Object.entries(data)) {
@@ -337,7 +340,7 @@ export function entityOf({ components, stamps = {} }) {
       case 'Text': comp[inst.key ?? 'text'] = { ...p }; break;
       case 'Stage': comp[inst.key ?? 'stage'] = { ...p }; break;
       case 'Mesh': comp[inst.key ?? 'mesh'] = { ...p }; break;
-      case 'Particles': case 'Picture': case 'Sound': case 'Video': {
+      case 'Book': case 'Particles': case 'Picture': case 'Sound': case 'Video': {
         const rec = RECORDS[inst.type]; const bag = {};
         for (const [k, v] of Object.entries(p)) bag[rec.params[k]?.wire ?? k] = v;
         Object.assign(bag, inst.extra?.unknown ?? {});

@@ -27,6 +27,8 @@ import { initCauses } from './lib/realize/livechat.js';
 import './lib/realize/emitters.js';
 import './lib/realize/pictures.js';
 import './lib/realize/material.js';
+import './lib/realize/book-upload.js';
+import { tickBooks, booksComing } from './lib/realize/books.js';
 import { tickSounds } from './lib/realize/sounds.js';
 import { tickVideos } from './lib/realize/videos.js';
 import { tickMotion } from './lib/motion.js';
@@ -89,6 +91,7 @@ import { initDebug, updateDebug, toggleDebug } from './lib/debug/debug.js';
 versionReady.then((v) => console.log(v ? `[eidoverse] server build ${v.sha}${v.dirty === true ? ' (DIRTY TREE)' : v.dirty === false ? '' : ' (dirty: unknown)'} (code from ${v.commitTime}), up since ${v.startedAt}` : '[eidoverse] server build unknown (/version unavailable)'));
 import { dragSim, updateBodyDrag, dragState } from './lib/ragdoll/bodydrag.js';
 import { initChat, logChat, chatXRPanel, mentionPerson } from './lib/ui/chat.js';
+import { initBookReader } from './lib/ui/book-reader.js';
 import { initPlates, updatePlates } from './lib/avatar/platecard.js';
 import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/bodysim.js';
 import { initThingPhysics, physicsApi, simShown, requestWithBody as thingPhysicsRequest, moveTracked, trackedPlace } from './lib/thingphysics.js';
@@ -141,11 +144,11 @@ if (CONFIG.params.has('mintthumbs')) {
 const isViewer = CONFIG.spectate || CONFIG.renderer;
 
 setResidencyFocus(() => myState?.pos ?? null);
-setScreenshotReadiness(async (follow) => {
-  const r = residencyDebug(), warm = warmStats();
+setScreenshotReadiness(async (follow, still = false) => {
+  const r = residencyDebug(), warm = warmStats(), books = booksComing(still);
   const body = !!remotes.get(follow)?.avatar, builds = anyBuildsPending();
-  return { ready: body && !builds && !r.loading && !r.standins, body, builds, models: r.real,
-    loading: r.loading + r.standins, compiling: warm.pending + (warm.running ? 1 : 0) };
+  return { ready: body && !builds && !r.loading && !r.standins && !books, body, builds, models: r.real,
+    loading: r.loading + r.standins + books, compiling: warm.pending + (warm.running ? 1 : 0) };
 });
 initShaderBudget();
 initModelsRealizer();
@@ -163,6 +166,7 @@ const chatApi = initChat({
   people,
   person: { menuAt: personMenuAt, sheetFor: personSheet, stripFor: personStrip, badgeHtml: personBadge, muted: (n) => personOf(n).muted, presenting: () => isPresenting() },
 });
+initBookReader();
 initPeople({
   mentionPerson,
   presenting: () => isPresenting(),
@@ -491,6 +495,7 @@ registerSystem('motion', () => tickMotion());
 registerSystem('lookat', () => tickLookAt());
 registerSystem('texts', () => tickTexts());
 registerSystem('openable', () => tickOpenables());
+registerSystem('books', (dt) => tickBooks(dt));
 registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyEnvLight(); });
 registerSystem('materials', (dt, t, now) => updateMaterials(now));
 registerSystem('rig', (dt, t, now) => updateRig(now));
@@ -565,6 +570,7 @@ if (CONFIG.drawOnDemand) { setSystemEnabled('render', false); setFullDetail(true
 registerSystem('xrmirror', () => tickXRMirror());
 bus.on('xr:mic', async () => { const { xrMicPress } = await import('./lib/xr/vrmic.js'); await xrMicPress(); });
 bus.on('xr:select', (id) => sceneSelect(id));
+bus.on('xr:use', ({ id, action }) => { if (isWorkspaceOpen() || !clickUseApi.useAt(id, action)) sceneSelect(id); });
 globalThis.__waterDebug = waterDebug;
 let _pulseAt = 0;
 registerSystem('pulse', (dt, t, now) => {

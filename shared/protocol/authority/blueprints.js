@@ -9,6 +9,7 @@ import { descendants, worldT } from "./math.js";
 import { creatorOf } from "./rights.js";
 import { objectsOn } from "../features.js";
 import { unstampShape } from "../objects.js";
+import { bookWithin } from "../../book.js";
 /** A copy's top is an object (objects.js) where the world has objects; where it doesn't, a copy carries no roots. */
 const rooted = (w, c, top) => { if (!objectsOn(w)) delete c["object-root"]; else if (top && c.socket === undefined) c["object-root"] = {}; return c; };   // a socket is never a root
 const guess = (...a) => UP.guess(...a);
@@ -107,7 +108,8 @@ function buildUpdate(ctx, a, w) {
       if (eq(m, t)) continue;
       if (isObj(b) && isObj(t) && isObj(m)) {
         const out = clone(m); const clash = [];
-        for (const f of new Set([...Object.keys(b), ...Object.keys(t)])) { if (eq(b[f], t[f])) continue; if (eq(m[f], b[f])) { if (t[f] === undefined) delete out[f]; else out[f] = clone(t[f]); } else if (!eq(m[f], t[f])) clash.push(f); }
+        const reading = comp === "book" ? ["open", "page"] : [];   // where people have read to in the copy isn't its maker's to change
+        for (const f of new Set([...Object.keys(b), ...Object.keys(t)])) { if (reading.includes(f) || eq(b[f], t[f])) continue; if (eq(m[f], b[f])) { if (t[f] === undefined) delete out[f]; else out[f] = clone(t[f]); } else if (!eq(m[f], t[f])) clash.push(f); }
         if (clash.length) conflicts.push({ id, component: comp, fields: clash, yours: Object.fromEntries(clash.map((f) => [f, m[f]])), theirs: Object.fromEntries(clash.map((f) => [f, t[f]])) });
         if (!eq(out, m)) ops.push(setOp(id, comp, out)); else if (!clash.length) kept.push({ id, component: comp });
       } else conflicts.push({ id, component: comp, yours: m, theirs: t });
@@ -125,6 +127,7 @@ function buildUpdate(ctx, a, w) {
   for (const c of conflicts) { const id = c.id; for (const f of c.fields ?? [null]) { const choice = a.resolve?.[f ? `${id}.${c.component}.${f}` : `${id}.${c.component}`] ?? "yours";
       if (choice === "theirs") { const cur = ops.findLast((o) => o.id === id && o.comp === c.component)?.value ?? clone(ctx.st.entities[id].c[c.component]);
         const v = f ? { ...cur, [f]: c.theirs[f] } : c.theirs; ops.push(setOp(id, c.component, v)); } } }
+  for (const o of ops) if (o.op === "set" && o.comp === "book" && isObj(o.value)) o.value = bookWithin(o.value);
   ops.push(setOp(a.copy, "copy-of", { ...root.c["copy-of"], from: a.to }));
   const was = root.c["copy-of"].from;
   for (const [key, id] of have) { const c = ctx.st.entities[id]?.c["copy-of"];

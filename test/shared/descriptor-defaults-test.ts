@@ -26,7 +26,7 @@ const GROUP: Record<string, string> = { "look-at": "look-at" };
 const entOf = (d: any): any => {
   const bag = materializedOf(Object.keys(DESCRIPTORS).find((c) => DESCRIPTORS[c] === d)!);
   if (!bag || typeof bag !== "object" || !d.fields.some((f: any) => f.path != null)) return null;
-  const value = d.key === "sound" || d.key === "picture" ? { src: "store/x", ...bag } : d.key === "story" ? { title: "t", text: "x", ...bag } : d.key === "text" ? { text: "hi", ...bag } : d.key === "look-at" ? { target: "@viewer", ...bag } : d.key === "particles" ? { effect: "fire", ...bag } : d.key === "video" ? { source: "solstice", ...bag } : bag;
+  const value = d.key === "sound" || d.key === "picture" ? { src: "store/x", ...bag } : d.key === "story" ? { title: "t", text: "x", ...bag } : d.key === "text" ? { text: "hi", ...bag } : d.key === "look-at" ? { target: "@viewer", ...bag } : d.key === "particles" ? { effect: "fire", ...bag } : d.key === "video" ? { source: "solstice", ...bag } : d.key === "book" ? { src: "store/pdfs/a.pdf", pages: 40, ...bag } : bag;
   return { model: "store/x.glb", pos: [0, 0, 0], yaw: 0, [d.key]: value };
 };
 

@@ -219,6 +219,21 @@ if (runs("P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11
     const u11 = call("vic", "use", { id: "hatch9", action: "open" });
     ok(code(u11) === "barred" && u11.refused?.fix === 'use {id: "hatch9", action: "say \\"in\\" \\\\ go"} unlocks it; then "open" opens it. ' + TAIL,
       "P37j an action name with a double quote and a backslash is quoted as JSON in the fix", { u11: code(u11) ?? u11.ok, fix: u11.refused?.fix }); }
+  { // a book offers its own actions by itself (shared/book.js), on the rights of whoever last wrote it, as an openable does 'open'
+    const made = call("bob", "create", { id: "tome", components: { book: { src: "store/pdfs/0123456789abcdef.pdf", pages: 351 } } });
+    const turn = (action, args, who = "vic") => { const r = call(who, "use", { id: "tome", ...(action ? { action } : {}), ...(args ? { args } : {}) }), b = W().state().entities.tome.c.book; return code(r) ?? `${b.open ? "open" : "shut"} ${b.page}`; };
+    const walk = [turn(), turn("next"), turn("next"), turn("prev"), turn("turn", { page: 43 }), turn("last"), turn("first"), turn("close"), turn("open", { page: 7 })];
+    ok(made.ok && walk.join(", ") === "open 1, open 2, open 4, open 2, open 42, open 350, open 1, shut 1, open 6", "BK1 a basic-role participant opens a book with a bare use, turns it both ways, goes to a page (its opening's left one is stored) and to its ends, shuts it, and opens it at a page", walk);
+    const no = [turn("open"), turn("prev") && turn("first") && turn("prev"), turn("turn"), turn("turn", { page: 1.5 }), turn("turn", { page: 900 }), turn("last") && turn("next"), turn("read"), turn(), turn("close") && turn("next")];
+    ok(no.join() === "nothing,nothing,shape,shape,bounds,nothing,no-action,no-action,barred", "BK2 what a book can't do as it stands is refused in words of its own: already open, at its first or last page, no page named, half a page, a page it hasn't, an action it hasn't, several without one named, shut", no);
+    const seen = call("vic", "look", {}).things.find((x) => x.id === "tome"); ok(seen.actions.join() === "open" && !seen.notForYou && /can be read/.test(seen.can.join()) && seen.state.includes("shut, 351 pages"), "BK3 look lists only what a book does as it stands (shut: open)", seen);
+    const again = turn("open"); turn("last"); turn("turn", { page: 90 }); const back = call("vic", "undo", {});
+    ok(back.ok && W().state().entities.tome.c.book.page === 350, "BK4 a page turned is taken back under the book's own grant, not builder rank", back.refused);
+    ok(again === "open 1", "BK4b a book shut at its end was read: it opens at its beginning", again);
+    const two = code(call("bob", "set", { id: "tome", component: "openable", value: { open: false } })), seat = code(call("bob", "create", { id: "tome-seat", components: { parent: { to: "tome" }, socket: { name: "a" }, station: { action: "next" } } }));
+    ok(two === "action-taken" && seat === "action-taken", "BK5 one name means one thing: a book is no openable too, and no seat of its own does what it does", [two, seat]);
+    call("bob", "set", { id: "tome", component: "reactions", value: { next: { kind: "set", component: "book", field: "open", value: false, who: "builder" } } });
+    ok(turn("next") === "rights" && turn("first") === "open 1", "BK6 a reaction of the same name runs instead, with its own who; the rest of the book turns itself", W().state().entities.tome.c.book); }
   { // holding suspends a parent's lock until the thing settles: a held thing keeps its logged parent
     const hc = callAt("held");
     hc("olive", "create-world", { title: "held" }); hc("olive", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });

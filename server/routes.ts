@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync, statSync } from "node:fs";
 import { addressOf } from "./peer.ts";
 import { sfuDiag } from "./sfuadapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
@@ -36,6 +36,7 @@ import { summarizeGlb, geomCached } from "./geometry.ts";
 import { windowLimiter } from "./ratewindow.ts";
 import { vrmHeightFor, taggedMeshHeightFor } from "./vrmheight.ts";
 import { checkFile, checkScale, CheckRefused } from "./buildcheck-queue.ts";
+import { findWords, pdfText, PdfTextBusy, PdfUnreadable } from "./pdf-text.ts";
 import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
 import { inspects, perceivedState } from "../shared/protocol/perceive.js";
 import { viewState } from "../shared/protocol/view.js";
@@ -100,11 +101,16 @@ export function avatarPerfParam(raw: string | null, v: string | null): AvatarPer
   const r = rankOf(n);
   return { ...n, rank: r.rank, rankName: TIER_NAMES[r.rank], worst: r.worst, v };
 }
+/** Left out of GET /library-list, and its manifest is served to nobody: a document is read by whoever has its address, and every browser fetches what that
+ *  lists ahead of need (client/lib/prefetch.js). */
+const PDF_STORE = "store/pdfs/";
 const PERFLOG_BYTES = envNumber("PERFLOG_MB", 5) * 1_000_000;
 /** New model parses GET /geom?lib= may start (GEOM_PER_ADDRESS a minute for one address, default 60; GEOM_PER_MINUTE in
  *  all, default 600; 0 turns either off): parsed models are cached (geometry.ts, the last 256), so someone visiting a world
  *  of fewer models reaches neither. */
 export const geomGate = windowLimiter(envNumber("GEOM_PER_ADDRESS", 60, (n) => Number.isInteger(n) && n >= 0), envNumber("GEOM_PER_MINUTE", 600, (n) => Number.isInteger(n) && n >= 0));
+/** The most pages one GET /pdf answers with, or finds words on. */
+const PDF_PAGES_PER_ASK = 20;
 /** Distinct avatar names POST /thumb keeps a portrait or measurements for (THUMBS_MAX, default 5000: far more bodies than a
  *  server holds; each portrait is at most 400 KB). 0 = no limit. */
 export const thumbLimits = { max: envNumber("THUMBS_MAX", 5000, (n) => Number.isInteger(n) && n >= 0) };
@@ -187,6 +193,7 @@ function contentType(path: string): string {
   if (path.endsWith(".m4a")) return "audio/mp4";
   if (path.endsWith(".ktx2")) return "image/ktx2";
   if (path.endsWith(".wasm")) return "application/wasm";
+  if (path.endsWith(".pdf")) return "application/pdf";
   if (path.endsWith(".hdr")) return "application/octet-stream";
   return "application/octet-stream";
 }
@@ -502,6 +509,27 @@ const ROUTES: Route[] = [
         out.push({ ...record(eid, e), ...(sum ? { bbox: sum.bbox, tris: sum.tris } : {}) });
       }
       return j({ world: wname, entities: out });
+    },
+  },
+  {
+    match: (u) => u.pathname === "/pdf",
+    handler: async ({ req, url, srv }) => {
+      const j = (o: unknown, status = 200, retryAfter = 0) => new Response(JSON.stringify(o), { status,
+        headers: { "content-type": "application/json", "cache-control": "no-store", ...(retryAfter ? { "retry-after": String(retryAfter) } : {}) } });
+      const lib = url.searchParams.get("lib") ?? "", file = libraryFile(lib, /\.pdf$/i);
+      if (!file) return j({ error: `no such PDF: ${lib}` }, 404);
+      const pageOf = (k: string) => { const n = Number(url.searchParams.get(k) || NaN); return Number.isInteger(n) && n >= 1 ? n : null; };
+      try {
+        const { text, pages, size, title } = await pdfText(file, { address: socketKeyOf(addressOf(req, srv)) }), about = { pages, size, ...(title ? { title } : {}) };
+        const from = pageOf("from"), find = url.searchParams.get("find");
+        if (find !== null) return j({ lib, ...about, ...await findWords(text, find.slice(0, 200), from ?? 1, PDF_PAGES_PER_ASK, Math.min(pageOf("to") ?? about.pages, about.pages)) });
+        if (from === null) return j({ lib, ...about });
+        const to = Math.min(pageOf("to") ?? from, from + PDF_PAGES_PER_ASK - 1, about.pages);
+        return j({ lib, ...about, from, text: Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => text[from - 1 + i] ?? null) });
+      } catch (err) {
+        if (err instanceof PdfTextBusy) return j({ lib, error: err.message, retryAfter: err.retryAfter }, err.status, err.retryAfter);
+        return j({ lib, error: String((err as Error)?.message ?? err) }, err instanceof PdfUnreadable ? 422 : 500);
+      }
     },
   },
   {
@@ -870,10 +898,12 @@ const ROUTES: Route[] = [
     handler: ({ url }) => {
       const rel = url.searchParams.get("dir") ?? "";
       const out: { path: string; size: number }[] = [];
+      const folder = (p: string) => { try { const s = statSync(p, { bigint: true }); return `${s.dev}|${s.ino}`; } catch { return null; } }, pdfs = folder(join(OPT_DIR, PDF_STORE));   // which one it is, however it is spelled
       const walk = (base: string, sub: string, depth: number) => {
         if (depth > 4) return;
         const abs = normalize(join(base, sub));
         if ((abs !== base && !abs.startsWith(base + sep)) || !existsSync(abs)) return;
+        if (pdfs && folder(abs) === pdfs) return;
         for (const e of readdirSync(abs, { withFileTypes: true })) {
           const childRel = sub ? `${sub}/${e.name}` : e.name;
           if (e.isDirectory()) walk(base, childRel, depth + 1);
@@ -964,6 +994,7 @@ const ROUTES: Route[] = [
       const dec = eh ? rel0 : libraryRel(rel0);
       if (dec === null) return new Response("forbidden", { status: 403 });
       const rel = eh ? eidoRel(eh) ?? rel0 : dec;
+      if (normalize(rel).replaceAll("\\", "/").toLowerCase().startsWith(PDF_STORE) && !/\.pdf$/i.test(rel)) return new Response("not found", { status: 404 });
       const versioned = url.searchParams.has("v") || rel.startsWith("store/");
       // ?native=1: provenance bytes, never the optimized shadow (native importers may lack Draco/WebP decoders)
       if (url.searchParams.get("native") === "1" && /\.(glb|vrm)$/i.test(rel)) {

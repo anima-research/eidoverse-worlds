@@ -6,10 +6,12 @@ import { flashHint } from '../ui/ui.js';
 import { xrActive } from '../xr/xrask.js';
 import { nameOf } from '../ui/plainwords.js';
 import { bodyOf } from '../../../shared/components.js';
+import { bookNow } from '../../../shared/book.js';
 import { physicsApi } from '../thingphysics.js';
 import { actionsOf, useThing } from '../ui/useprompt.js';
 import { trySitOn } from './localbody.js';
 import { walkTo, clampToBounds } from './controller.js';
+import { askedAt } from './spots.js';
 
 const CLICK_TRAVEL = 5, CLICK_MS = 500, HOVER_MS = 100, NEAR = 0.15;
 let hooks = null;
@@ -31,6 +33,7 @@ export function offersOf(id, { spot = null } = {}) {
     out.push({ k: 'puton', label: `put ${hn} on ${name}`, parts: [`put ${hn} on `, name, ''], run: () => putAtSpot(inHand, onTop(id, spot)) }); }
   else if (!held && canGrab(id)) add('grab', 'pick up ', '', () => physicsApi.grab(id), near);
   for (const a of actionsOf(id)) add(`use:${a.action}`, `${a.verb} `, a.barred ? ` (${a.barred})` : '', () => useThing(id, a.action, a.verb), near);
+  if (bookNow(bagOf(id)?.book)) add('read', 'read ', '', () => import('../ui/book-reader.js').then((m) => m.openReader(id, { focus: true })), near);
   const seat = occupiableOf(id);
   if (seat) add('sit', `${seat.action ?? 'sit'} on `, '', () => trySitOn(id), near);
   if (!held && bagOf(id)?.physics?.kind === 'dynamic') add('punt', 'punt ', '', () => physicsApi.punt(id), () => physicsApi.canPunt(id));
@@ -38,7 +41,8 @@ export function offersOf(id, { spot = null } = {}) {
 }
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-function thingHit(clientX, clientY) {
+/** The nearest thing under the pointer that offers something, and where on it: {id (a part's object), distance, hit}, or null. */
+function hitAt(clientX, clientY) {
   const lock = document.pointerLockElement === canvas, r = canvas.getBoundingClientRect();
   if (lock) ndc.set(0, 0); else ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
@@ -48,14 +52,15 @@ function thingHit(clientX, clientY) {
   for (const [id, o] of entities) if (o && !through(id) && (holding || canGrab(id) || actionsOf(id).length || occupiableOf(id) || physicsApi.mine().includes(id))) targets.push(o);
   if (!targets.length) return null;
   const hit = ray.intersectObjects(targets, true).find((h) => h.distance > NEAR && !outOfMyView(h.object));
-  if (!hit) return null;
-  let root = hit.object;
+  let root = hit?.object;
   while (root && !root.userData.entityId) root = root.parent;
-  return root ? { id: objectOfId(root.userData.entityId), distance: hit.distance } : null;
+  return root ? { id: objectOfId(root.userData.entityId), distance: hit.distance, hit: { object: hit.object, point: hit.point, from: ray.ray.origin.clone() } } : null;
 }
-/** The nearest thing under the pointer that offers something: its id (a part's object), or null. */
-export function thingAt(clientX, clientY) {
-  return thingHit(clientX, clientY)?.id ?? null;
+export const thingAt = (clientX, clientY) => hitAt(clientX, clientY)?.id ?? null;
+/** Its offers, with the one first that the spot asks for: the left click's, and the top of the menu. */
+function offersAt({ id, hit }, offers = offersOf(id)) {
+  const action = askedAt(bagOf(id), id, hit), o = action ? offers.find((x) => x.k === `use:${action}`) : null;
+  return o ? [o, ...offers.filter((x) => x !== o)] : offers;
 }
 
 const WALK_MAX = 14;
@@ -104,10 +109,10 @@ canvas.addEventListener('mousedown', (e) => { press = (e.button === 0 || e.butto
 addEventListener('mouseup', (e) => {
   const p = press; press = null;
   if (!p || e.button !== p.b || off() || Math.hypot(e.clientX - p.x, e.clientY - p.y) > CLICK_TRAVEL || performance.now() - p.t > CLICK_MS) return;
-  const hit = thingHit(e.clientX, e.clientY), over = hit?.id ?? null, heldNow = physicsApi.mine()[0];
+  const at = hitAt(e.clientX, e.clientY), over = at?.id ?? null, heldNow = physicsApi.mine()[0];
   if (p.b === 2) {
     const person = hooks?.personAt?.(e.clientX, e.clientY) ?? null;
-    if (person?.id && (!hit || person.distance < hit.distance)) {
+    if (person?.id && (!at || person.distance < at.distance)) {
       hooks.openPersonMenu?.(person.id, e.clientX, e.clientY);
       return;
     }
@@ -117,7 +122,7 @@ addEventListener('mouseup', (e) => {
   const pickedInspect = p.b === 2 && !over && !heldNow && canInspect && document.pointerLockElement !== canvas ? (hooks.pickInspect?.(e.clientX, e.clientY) ?? null) : null;
   const id = over ?? pickedInspect ?? heldNow; if (!id) return;
   const own = offersOf(id), spotted = over && heldNow && (p.b === 2 || !own.length) ? offersOf(id, { spot: aimPoint(e.clientX, e.clientY) }) : null;
-  const base = spotted ?? own;
+  const base = at ? offersAt(at, spotted ?? own) : own;
   if (p.b === 0) { if (!base.length) return; void (base[0].reach ? fetchIt(id, base[0]) : base[0].run()); return; }
   const offers = [...base];
   if (canInspect && (over || pickedInspect || id === heldNow) && hooks.canInspectThing?.(id) !== false) {
@@ -130,8 +135,15 @@ addEventListener('mouseup', (e) => {
 let hoverAt = 0, hand = '';
 canvas.addEventListener('mousemove', (e) => {
   const now = performance.now(); if (now - hoverAt < HOVER_MS) return; hoverAt = now;
-  const id = !off() && !e.buttons ? thingAt(e.clientX, e.clientY) : null, k = id ? offersOf(id)[0]?.k : null;
+  const at = !off() && !e.buttons ? hitAt(e.clientX, e.clientY) : null, k = at ? offersAt(at)[0]?.k : null;
   const cur = !k ? '' : k === 'grab' ? 'grab' : k === 'put' ? 'grabbing' : 'pointer';
   if (cur !== hand) { hand = cur; canvas.style.cursor = cur; }
 });
-export const clickUseApi = { offersOf, thingAt, aimPoint, close: closeContextMenu, hint: flashHint };
+/** A headset's trigger on a spot of a thing (main.js 'xr:use'): that use when it is within the wearer's reach, else a word. It never walks its
+ *  wearer. False when the thing doesn't offer it. */
+function useAt(id, action) {
+  const o = offersOf(id).find((x) => x.k === `use:${action}`); if (!o) return false;
+  if (o.reach()) void o.run(); else flashHint(`${nameOf(id) ?? id} is out of reach: step closer`, 3800, 'attn');
+  return true;
+}
+export const clickUseApi = { offersOf, thingAt, useAt, aimPoint, close: closeContextMenu, hint: flashHint };

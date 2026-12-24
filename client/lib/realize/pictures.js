@@ -1,6 +1,7 @@
 import { THREE, renderer } from '../core.js';
 import { ANISO_MAX, textureAnisotropy } from '../render/anisotropy.js';
-import { CONFIG, bus } from '../base.js';
+import { bus } from '../base.js';
+import { pickFile, uploadAs } from '../media-upload.js';
 import { primeFiles } from '../assets.js';
 import { entities, bags } from '../world.js';
 import { registerHandler, commitEdit } from '../edit/inspect.js';
@@ -133,22 +134,8 @@ export const _hung = hung;
 
 const PICTURE_ACCEPT = 'image/png,image/jpeg,image/webp';
 
-async function uploadPicture(file) {
-  const q = new URLSearchParams({ as: 'image', name: file.name });
-  const r = await fetch(`/upload?${q}`, { method: 'POST', body: file, headers: CONFIG.token ? { authorization: `Bearer ${CONFIG.token}` } : {} });
-  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-  const { path } = await r.json();
-  if (typeof path !== 'string' || !path.startsWith(PICTURE_STORE)) throw new Error(`upload answered with an unexpected path: ${path}`);
-  return path;
-}
+const uploadPicture = async (file) => (await uploadAs('image', file, PICTURE_STORE)).path;
 
-function pickFile(accept) {
-  return new Promise((resolve) => {
-    const inp = Object.assign(document.createElement('input'), { type: 'file', accept });
-    inp.onchange = () => resolve(inp.files?.[0] ?? null);
-    inp.click();
-  });
-}
 /** Pick an image and send it through the store door, with the rights reminder: its library path, or null (cancelled
  *  or failed, said in a toast). Create ▸ Picture's first step (edit/build.js holdPicture). */
 export async function pickPicture() {

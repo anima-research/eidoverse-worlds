@@ -228,7 +228,7 @@ export class WorldAgent {
   isPart(id: string): boolean { return rootOf(this.recOf, id) !== id; }
   thingLine(id: string): string {
     const e: any = this.entities.get(id); if (!e) return `[${this.handle(id)}]`;
-    const m = this.drawnModelOf(id); const what = m ? modelWord(m).split("_").slice(0, 5).join(" ") : isSocketRec(e) ? "a socket" : "(empty)";
+    const m = this.drawnModelOf(id); const what = m ? modelWord(m).split("_").slice(0, 5).join(" ") : isSocketRec(e) ? "a socket" : e.book ? "a book" : "(empty)";
     const up = this.mounts.get(id)?.to; const f = this.eff(id, Date.now());
     const where = up && this.entities.has(up) ? `on ${(this.entities.get(up) as any)?.label ?? `[${this.handle(up)}]`}` : f.ok ? `at (${f.pos[0].toFixed(1)}, ${f.pos[1].toFixed(1)}, ${f.pos[2].toFixed(1)})` : "where unknown";
     return `${typeof e.label === "string" && e.label ? `"${e.label}" ` : ""}${what} ${where} [${this.handle(id)}]`;
@@ -2781,4 +2781,5 @@ export class WorldAgent {
   firstSaidSince(...a: Parameters<AgentSenses["firstSaidSince"]>) { return this.senses.firstSaidSince(...a); }
   myPlace(...a: Parameters<AgentSenses["myPlace"]>) { return this.senses.myPlace(...a); }
   look(...a: Parameters<AgentSenses["look"]>) { return this.senses.look(...a); }
+  lookRow(...a: Parameters<AgentSenses["lookRow"]>) { return this.senses.lookRow(...a); }
 }

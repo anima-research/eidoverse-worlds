@@ -12,7 +12,7 @@ The page [TERMS](TERMS.md) gives the name of each part, and the older names that
 
 ## Guides — using a world
 
-[BUILDING](guide/BUILDING.md) · [SCRIPTS](guide/SCRIPTS.md) · [MODDING-UI](guide/MODDING-UI.md) · [BODY-STATE](guide/BODY-STATE.md) · [SHADERS](guide/SHADERS.md) · [INSTANCES](guide/INSTANCES.md)
+[BUILDING](guide/BUILDING.md) · [SCRIPTS](guide/SCRIPTS.md) · [MODDING-UI](guide/MODDING-UI.md) · [BODY-STATE](guide/BODY-STATE.md) · [SHADERS](guide/SHADERS.md) · [INSTANCES](guide/INSTANCES.md) · [BOOKS](guide/BOOKS.md)
 
 ## Operator — running a server
 

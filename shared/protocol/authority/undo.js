@@ -11,8 +11,9 @@ import { satDepth, worldT } from "./math.js";
 import { isSocketC } from "./sockets.js";
 import { RESERVED, admits, may, rankOf, roleOf, wcOf, youHold } from "./rights.js";
 import { roleWords } from "../roles.js";
-import { reactionCap } from "./use.js";
+import { reactionCap, readOf } from "./use.js";
 import { idOut } from "../view.js";
+import { bookWithin } from "../../book.js";
 import * as TR from "../sculpt.js";
 import { SCULPT, shapeable, shapeParams, groundArgs } from "../../terrainshape.js";
 import { groundOf, spend, objectObbs } from "./spatial.js";
@@ -80,6 +81,21 @@ export function entityBefore(w, id, seq, x = actIndexOf(w)) {
   return ent;
 }
 
+const isBag = (v) => !!v && typeof v === "object" && !Array.isArray(v) && v !== REDACTED;
+/** Undone field by field: a book's pages are turned by everyone who reads it, and that stands in the way of no other change to it. */
+const BY_FIELD = new Map([["book", bookWithin]]);
+/** The fields in which two values of a component differ, or null when one of them is no value (made, taken off, purged). */
+const changedFields = (a, b) => (isBag(a) && isBag(b) ? [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => jcs(a[k] ?? null) !== jcs(b[k] ?? null)) : null);
+/** What each entry after `seq` changed of `id`'s `comp`: [[entry, changedFields]]. */
+function fieldsSince(w, id, comp, seq, X) {
+  const E = w.entries, h = X.touch.get(id) ?? [], out = []; let v = entityBefore(w, id, seq + 1, X)?.c[comp];
+  for (let k = firstAfter(h, seq); k < h.length; k++) { const i = h[k], batch = E[i].op === "batch";
+    opsQuiet(E[i]).forEach((o, j) => { if (o.id !== id || (o.comp !== undefined && o.comp !== comp)) return;
+      const next = o.op === "set" && "value" in o && !o.stripped && !X.purgedOps.has(`${i}:${batch ? j : "-"}`) ? foldedValue(id, comp, o.value) : undefined;
+      out.push([i, changedFields(v, next)]); v = next; }); }
+  return out;
+}
+
 function skyValue(prev, verb, args, now) {
   if (!args || typeof args !== "object" || Array.isArray(args)) refuse("shape", `${verb} takes the sky's fields {hours, rate, weather, clouds…}`, "");
   const { dry, ...a } = args;
@@ -103,6 +119,10 @@ function buildUndo(ctx, a, w) {
   const touchedBy = (id, comp) => { const h = X.touch.get(id) ?? []; for (let k = firstAfter(h, res.seq); k < h.length; k++) { const e = E[h[k]]; if (!others(h[k])) continue;
     for (const o of opsQuiet(e)) if (o.id === id && (comp === undefined || o.comp === comp || o.comp === undefined || o.op === "create")) return e.actor; } return null; };
   const later = X.changes.slice(firstAfter(X.changes, res.seq)).filter(others).map((i) => E[i]);
+  // what this act changed of a component that is undone by its fields, or null when the whole value goes
+  const mineIn = (o) => (o.op === "set" && BY_FIELD.has(o.comp) ? changedFields(before(o.id)?.c[o.comp], entityBefore(w, o.id, res.seq + 1, X)?.c[o.comp]) : null);
+  const changedBy = (id, comp, fields) => { const x = fieldsSince(w, id, comp, res.seq, X).find(([i, f]) => others(i) && (!f || f.some((k) => fields.includes(k)))); return x ? E[x[0]].actor : null; };
+  const putBack = (id, comp, fields) => { const out = { ...now.entities[id].c[comp] }, old = before(id).c[comp]; for (const k of fields) if (old[k] === undefined) delete out[k]; else out[k] = old[k]; return BY_FIELD.get(comp)(out); };
   const socketWorkBy = (host) => {
     for (const i of X.changes.slice(firstAfter(X.changes, res.seq))) { if (!others(i)) continue; const ops = opsQuiet(E[i]);
       for (const o of ops) {
@@ -135,7 +155,7 @@ function buildUndo(ctx, a, w) {
   for (const [, o] of [...keys].reverse()) {
     const { id, comp } = o; const whole = o.op === "create" || (o.op === "delete" && comp === undefined);
     if (ownerOf.has(o)) continue;
-    const by = touchedBy(id, whole ? undefined : comp) ?? (o.op === "create" ? socketWorkBy(id) : null);
+    const fields = mineIn(o), by = (fields ? changedBy(id, comp, fields) : touchedBy(id, whole ? undefined : comp)) ?? (o.op === "create" ? socketWorkBy(id) : null);
     if (by) { skipped.push({ id, component: comp, why: `${said(by)} changed it since`, by }); continue; }
     if (o.op === "create") { if (now.entities[id]) { const kidsOf = (p) => Object.keys(now.entities).filter((k) => now.entities[k].c.parent?.to === p && !madeHere.has(k));
         const parts = kidsOf(id).filter((k) => isSocketC(now.entities[k].c)); const all = [...kidsOf(id).filter((k) => !parts.includes(k)), ...parts.flatMap(kidsOf)];
@@ -147,6 +167,7 @@ function buildUndo(ctx, a, w) {
     else { const old = before(id)?.c[comp];
       if (old === REDACTED) { skipped.push({ id, component: comp, why: "its old value was purged" }); continue; }
       if (old === undefined) { if (now.entities[id] && comp in now.entities[id].c) { const g = delOp(id, comp); if (leftoverFU(o)) g[FOLLOW_UP] = true; groups.push([...leftoversBack(id, comp), g]); } }
+      else if (fields && isBag(now.entities[id]?.c[comp])) groups.push([setOp(id, comp, putBack(id, comp, fields))]);
       else if (now.entities[id]) {
         if (!refRestore(o)) { const g = setOp(id, comp, old); if (leftoverFU(o)) g[FOLLOW_UP] = true; groups.push([...leftoversBack(id, comp), g]); }
         else { const since = new Set(refsOf(comp, old).map((r) => r.id).filter((x) => !now.entities[x] && !goneHere.has(x)));
@@ -262,7 +283,7 @@ function buildUndo(ctx, a, w) {
   const uq = rootOf(target.seq);
   const ureq = readBody(uq)?.args;
   const ucap = readBody(uq)?.capability;
-  const uh = ureq?.id ? ctx.st.entities[ureq.id]?.c.reactions?.[ucap?.reaction] : undefined;
+  const ue = ureq?.id ? ctx.st.entities[ureq.id] : undefined, uh = ue?.c.reactions?.[ucap?.reaction] ?? (groups.flat().every((o) => o.comp === "book" || o.comp === "physics") ? readOf(ue, ucap?.reaction) : undefined);
   if (E[uq]?.verb === "use" && E[uq].actor === ctx.actor && ucap?.reaction && uh && (!uh.who || admits(ctx.st, ctx.actor, uh.who))) {
     const comps = [...new Set(groups.flat().map((o) => o.comp).filter(Boolean))];
     if (groups.flat().every((o) => o.id === ureq.id && o.comp !== undefined)) { reactionCap(ctx, ureq.id, comps[0], ucap.reaction); ctx.cap.comps = comps;

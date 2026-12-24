@@ -19,8 +19,8 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
 const ROOT = join(import.meta.dir, "..", "..");
 
 /** Ask the real capture() for a frame: the world is ready after `readyAt` ms (never, if null); `wait` is the
- *  server's budget (absent, if undefined). Returns what it answered and how long it took. */
-function shotCase(readyAt: number | null, wait: number | undefined, far = false) {
+ *  server's budget (absent, if undefined); `turning`: a book's page is in the air all the while. Returns what it answered and how long it took. */
+function shotCase(readyAt: number | null, wait: number | undefined, far = false, turning = false) {
   const L = join(ROOT, "client/lib") + "/";
   const code = `
     const { mock } = await import("bun:test");
@@ -36,8 +36,9 @@ function shotCase(readyAt: number | null, wait: number | undefined, far = false)
     let vt = 0; cap.settleClock.now = () => vt; cap.settleClock.pause = async (ms) => { vt += ms; };
     const t0 = vt, readyAt = ${JSON.stringify(readyAt)};
     let firstAt = null;
-    cap.setScreenshotReadiness(async () => {
+    cap.setScreenshotReadiness(async (_follow, still = false) => {
       firstAt ??= camera.position.toArray();
+      if (still && ${turning}) return { ready: false, body: true, builds: false, models: 1, loading: 1, compiling: 0 };
       // ready readyAt ms after the start, wherever the camera is (firstAt records where it was when first asked)
       const ready = readyAt !== null && vt - t0 >= readyAt;
       return { ready, body: true, builds: false, models: ready ? 1 : 0, loading: ready ? 0 : 1, compiling: 0 };
@@ -81,6 +82,11 @@ console.log("settleBudget");
   check("the server's wait is used as given", shotCase(0, 38_000).budget === 38_000);
   check("a huge wait is bounded (240 s)", shotCase(0, 10_000_000).budget === 240_000);
   check("a negative wait is ignored (the old 20 s)", shotCase(0, -5).budget === 20_000);
+}
+
+{
+  const shot = shotCase(0, 20_000, false, true), frame = shotCase(0, 700, false, true);
+  check("a page in the air is given two seconds to land, and a frame of a stream, with its short budget, doesn't wait for it", !!shot.r?.dataUrl && shot.ms === 2000 && !!frame.r?.dataUrl && frame.ms === 0, JSON.stringify({ shot, frame }));
 }
 
 console.log("draw-on-demand prepare (bounded by remaining budget, at shot pose across all 4 views)");

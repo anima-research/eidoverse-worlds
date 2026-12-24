@@ -87,7 +87,7 @@ const ROWS: Row[] = [
   // 333-cm b3: three writers spelt it noCameraCollide, which nothing reads
   { name: "the camera-ghost flag is spelt as its reader (colliders.js) reads it: userData.noCamCollide", owner: [], scope: walk("client").filter((f) => /\.(js|mjs)$/.test(f)),
     forbidden: [/\bnoCameraCollide\b/], requires: [["client/lib/colliders.js", /userData\?\.noCamCollide/]] },
-  { name: "an editor's file picker opens after the rights warning (mediaprefs.js RIGHTS_WARNING, #634)", owner: [], scope: ["client/lib/realize/pictures.js", "client/lib/realize/sounds.js"],
+  { name: "an editor's file picker opens after the rights warning (mediaprefs.js RIGHTS_WARNING, #634)", owner: [], scope: ["client/lib/realize/pictures.js", "client/lib/realize/sounds.js", "client/lib/realize/book-upload.js", "client/lib/media-upload.js"],
     forbidden: [(l) => /q\('file'\)\?\.click\(\)/.test(l) && !/RIGHTS_WARNING/.test(l)] },
   // #342: one caller resolver (server/caller.ts), no cached session objects on sockets, no hand-rolled Bearer/ew_sess/?token= parsers or per-door who()/resolveAgain()
   { name: "caller resolution is server/caller.ts's (no cached session objects, hand-rolled Bearer/ew_sess/?token= parsers, or per-door who()/resolveAgain())",

@@ -300,6 +300,16 @@ console.log("\npicture + sound: schema groups, validated before any op:");
   const pause = val(editOps(playing, "c", { "sound.pause": true }), "sound");
   check("pause keeps t0 (batch 2: a resume restarts on the door's clock)", pause?.playing === false && pause.t0 === 5000);
   check("silence → delete sound", dels(editOps(playing, "c", { "sound.silence": true }), "sound").length === 1);
+  { // a book: what its upload and its card write (client/lib/realize/book-upload.js)
+    const PDF = "store/pdfs/0123456789abcdef.pdf", empty = { label: "e" }, tome = { label: "t", book: { src: PDF, pages: 40, front: PNG, open: true, page: 12 } };
+    const up = editOps(empty, "c", { "book.src": PDF, "book.pages": 351, "book.width": 0.152, "book.height": 0.228, "book.open": false, "book.page": 1 });
+    check("a PDF's upload makes a book in one write", !up.errors.length && up.ops.length === 1 && val(up, "book")?.pages === 351 && val(up, "book").width === 0.152 && val(up, "book").src === PDF, JSON.stringify(up));
+    const again = editOps(tome, "c", { "book.src": "store/pdfs/fedcba9876543210.pdf", "book.pages": 8, "book.open": false, "book.page": 1 });
+    check("…another document for it keeps its covers and opens at the first page", val(again, "book")?.front === PNG && val(again, "book").pages === 8 && val(again, "book").page === 1, JSON.stringify(again));
+    const link = editOps(tome, "c", { "book.src": "https://example.org/a.pdf" }), bare = editOps(tome, "c", { "book.front": "" }), leaf = editOps(tome, "c", { "book.foil": "#c9a84c" }), spine = editOps(tome, "c", { "book.spine": PNG });
+    check("a link is refused with nothing sent; a cover's image blanked goes, one set before its row is drawn is taken, a colour is the registry's number", link.errors.length === 1 && !link.ops.length && val(bare, "book")?.front === undefined && val(spine, "book")?.spine === PNG && val(leaf, "book")?.foil === 0xc9a84c, JSON.stringify({ link, bare, spine, leaf }));
+    const F = (e: any) => inspectSchema(e, "c", {}).groups.find((g: any) => g.group === "book")?.fields ?? [], keys = F(tome).map((f: any) => f.k);
+    check("its card says how it lies, and offers an upload for each cover image it hasn't", F(tome).some((f: any) => /open at pages 12–13 of 40/.test(f.value)) && keys.includes("upload|spine") && !keys.includes("upload|wrap") && keys.includes("front"), JSON.stringify(keys)); }
   { // a stored over-long description is clipped where it draws (realize/pictures.js, sounds.js {clip: true}), so the inspector shows it as working
     const long = "x".repeat(250), info = (e: any, grp: string) => inspectSchema(e, "c", { parts }).groups.find((x: any) => x.group === grp)?.fields.filter((f: any) => f.t === "info").map((f: any) => f.value) ?? [];
     const pic = info({ ...crate, picture: { src: PNG, lit: "scene", description: long } }, "picture"), son = info({ ...playing, sound: { ...playing.sound, description: long } }, "sound");

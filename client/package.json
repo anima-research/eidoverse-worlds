@@ -9,6 +9,7 @@
     "@pixiv/three-vrm-animation": "^3.5.2",
     "@pixiv/three-vrm-materials-mtoon": "^3.5.2",
     "onnxruntime-web": "^1.27.0",
+    "pdfjs-dist": "4.10.38",
     "three": "^0.186.0",
     "three-mesh-bvh": "^0.9.14"
   }

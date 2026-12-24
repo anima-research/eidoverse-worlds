@@ -7,7 +7,7 @@ import { eidoHex } from "../../eido.js";
 import { r3, r6 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
 import { Refusal, said } from "./refuse.js";
-import { geomOf, boxOfM, meshShape } from "./catalogue.js";
+import { geomOf, boxOfM, bookShape, meshShape } from "./catalogue.js";
 import { delOp, followUp, cascadeOf, isE, lockedC, opsQuiet, qr3, scratch, setOp } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { ancestors, descendants, localFrom, qYaw, satCost, satDepth, worldT } from "./math.js";
@@ -24,37 +24,40 @@ function planResettle(w, asker, ops, before, after0) { let after = after0; const
   // an object's shape is its own and its parts' (objectGeom, in its own frame), so reshaping a part reshapes its object. An
   // object whose box still stands where it stood wasn't reshaped: its origin moved under it (objects.js originPlan)
   const geomKey = (st, id) => { const e = st.entities[id]; const m = e ? objectGeom(st, id) : null;
-    return JSON.stringify([m ? boxOfM(m).map((v) => v.map(r6)) : null, e?.c.transform?.scale ?? [1, 1, 1]]); };
-  const touched = ops.filter((o) => o.op === "create" || ((o.op === "set" || o.op === "delete") && (o.comp === undefined || o.comp === "mesh" || o.comp === "model" || o.comp === "transform" || o.comp === "parent")));
+    return JSON.stringify([m ? boxOfM(m).map((v) => v.map(r6)) : null, e?.c.transform?.scale ?? [1, 1, 1], e?.c.book !== undefined ? m?.surfaces?.map((x) => r6(x.y)) : null]); };
+  const touched = ops.filter((o) => o.op === "create" || ((o.op === "set" || o.op === "delete") && (o.comp === undefined || o.comp === "mesh" || o.comp === "book" || o.comp === "model" || o.comp === "transform" || o.comp === "parent")));
   const hosts = new Set(touched.flatMap((o) => [before.entities[o.id] ? objectIn(before, o.id) : null, after.entities[o.id] ? objectIn(after, o.id) : null])
-    .filter((t) => t && before.entities[t] && after.entities[t] && geomKey(before, t) !== geomKey(after, t) && !sameBox(objectAabb(before, t), objectAabb(after, t))));
+    .filter((t) => t && before.entities[t] && after.entities[t] && geomKey(before, t) !== geomKey(after, t) && (after.entities[t].c.book !== undefined || !sameBox(objectAabb(before, t), objectAabb(after, t)))));
   if (!hosts.size) return null;
-  const occupants = Object.keys(after.entities).filter((k) => { const c = after.entities[k].c;
-    return hosts.has(c.parent?.to) && c.physics?.kind === "dynamic" && !lockedC(c) && !w.presence.holds[k] && !w.presence.holds[c.parent.to] && !after.entities[k].c.disabled && objectAabb(after, k); });
-  if (!occupants.length) return null;
   const spec = after.entities["@world"]?.c["physics-engine"];
-  if (!groundReady(after)) return { actor, asker, hosts, occupants: [], admitted: null, launches: [], note: { kept: occupants, why: "they were resting on a thing whose shape changed, but this world's ground is still loading: they are left as they are on it (a rescaled host carries them with it) rather than fall onto a guessed height. Nothing sets them down once it has loaded: a later change to the host's shape does, or moving them" } };
-  if (spec && carried(spec)) {
-    const flying = new Set(Object.keys(w.sim?.()?.launched ?? {}));
-    const dropped = occupants.filter((k) => !flying.has(k));
-    if (!dropped.length) return null;
-    const was = (k) => (before.entities[k] ? worldT(before, k) : null) ?? worldT(after, k);
-    const free = dropped.flatMap((k) => { const t = was(k); return [delOp(k, "parent"), setOp(k, "transform", { pos: t.pos.map(r3), q: qr3(t.q), scale: t.scale.map(r3) })]; });
-    const admitted = admit(w, after, { actor, cap: { kind: "system", ids: dropped, comps: ["transform", "parent"] } }, free);
-    const launches = dropped.map((k) => { const t = was(k); return { id: k, p: t.pos.slice(), yaw: qYaw(t.q), ...(ENGINES[spec.engine]?.rotates ? { q: t.q.slice() } : {}), v: [0, 0, 0], handled: [asker] }; });
-    return { actor, asker, hosts, occupants: dropped, admitted, launches, note: { fell: dropped, why: "they were resting on a thing whose shape changed; they fall to its new top (physics will log where they land)" } };
-  }
+  // On a book, which anybody opens and shuts, nothing that stood on it stays where it was put. What else hangs there (a sign, a lamp over it) is
+  // fixed to it, and so is, on anything but a book, whatever isn't dynamic.
+  const book = (id) => after.entities[id]?.c.book !== undefined, falls = (k) => after.entities[k].c.physics?.kind === "dynamic", held = (id) => !!w.presence.holds[id];
+  const stood = (k, host) => { const b = before.entities[k] ? objectAabb(before, k) : null, under = b && supportUnder(before, b, new Set([k, ...descendants(before, k)])); return !!under && under.id === host && Math.abs(b.min[1] - under.y) < 0.02; };
+  const occupants = Object.keys(after.entities).filter((k) => { const c = after.entities[k].c, host = c.parent?.to; if (!hosts.has(host) || lockedC(c) || held(k) || c.disabled || !objectAabb(after, k)) return false;
+    return falls(k) ? !held(host) : book(host) && c.socket === undefined && objectIn(after, k) === k && stood(k, host); });
+  if (!occupants.length) return null;
+  if (!groundReady(after)) return { actor, asker, hosts, occupants: [], admitted: null, launches: [], note: { kept: occupants, why: "they were resting on a thing whose shape changed, but this world's ground is still loading: they are left as they are on it (a rescaled host carries them with it) rather than fall onto a guessed height" } };
   if (spec && !carried(spec)) refuseForeign(spec, `reshaping that would re-drop ${occupants.join(", ")} (resting on it)`);
-  const setOps = occupants.flatMap((k) => { const host = after.entities[k].c.parent.to; const b = objectAabb(after, k); const hb = objectAabb(after, host); const wt = worldT(after, k);
+  /** Straight down onto what is under it now. Beside a book it belongs to that; on one in somebody's hand it stays on the book, or level with its foot. */
+  const setDown = (k) => { const host = after.entities[k].c.parent.to; const b = objectAabb(after, k); const hb = objectAabb(after, host); const wt = worldT(after, k);
     const lift = hb ? Math.max(0, hb.max[1] - b.min[1]) : 0; const probe = { min: [b.min[0], b.min[1] + lift, b.min[2]], max: [b.max[0], b.max[1] + lift, b.max[2]] };
-    const below = supportUnder(after, probe, new Set([k, ...descendants(after, k)])); const wpos = [wt.pos[0], r3(wt.pos[1] - (b.min[1] - below.y)), wt.pos[2]];
-    if (!hb) return [delOp(k, "parent"), setOp(k, "transform", { pos: wpos, q: qr3(wt.q), scale: wt.scale.map(r3) })];
-    const lt = localFrom(after, host, { ...wt, pos: wpos });
-    const cur = after.entities[k].c.transform; const v = { ...cur, pos: lt.pos }; return lt.pos.every((x, i) => Math.abs(x - (cur?.pos?.[i] ?? 0)) < 5e-4) ? [] : [setOp(k, "transform", v)]; });
-  if (!setOps.length) return null;
-  const admitted = admit(w, after, { actor, cap: { kind: "system", ids: occupants, comps: ["transform", "parent"] } }, setOps);
-  const moved = [...new Set(setOps.map((o) => o.id))];
-  return { actor, asker, hosts, occupants: moved, admitted, launches: [], note: { setDown: moved, why: "they were resting on a thing whose shape changed; with no physics running they were set straight down onto what is under them now" } };
+    const below = supportUnder(after, probe, new Set([k, ...descendants(after, k)])), beside = book(host) && below.id !== host;
+    const wpos = [wt.pos[0], r3(wt.pos[1] - (b.min[1] - (beside && held(host) && hb ? hb.min[1] : below.y))), wt.pos[2]], onGround = () => [delOp(k, "parent"), setOp(k, "transform", { pos: wpos, q: qr3(wt.q), scale: wt.scale.map(r3) })];
+    if (!hb) return onGround();
+    if (beside && !held(host)) return after.entities[below.id] ? [setOp(k, "parent", { to: below.id }), setOp(k, "transform", localFrom(after, below.id, { ...wt, pos: wpos }))] : onGround();
+    const lt = localFrom(after, host, { ...wt, pos: wpos }), cur = after.entities[k].c.transform;
+    return lt.pos.every((x, i) => Math.abs(x - (cur?.pos?.[i] ?? 0)) < 5e-4) ? [] : [setOp(k, "transform", { ...cur, pos: lt.pos })]; };
+  const flying = new Set(Object.keys((spec && w.sim?.()?.launched) || {})), dropped = spec ? occupants.filter((k) => falls(k) && !flying.has(k)) : [];
+  const was = (k) => (before.entities[k] ? worldT(before, k) : null) ?? worldT(after, k);
+  const free = dropped.flatMap((k) => { const t = was(k); return [delOp(k, "parent"), setOp(k, "transform", { pos: t.pos.map(r3), q: qr3(t.q), scale: t.scale.map(r3) })]; });
+  const put = occupants.filter((k) => !spec || !falls(k)).flatMap(setDown), moved = [...new Set(put.map((o) => o.id))];
+  if (!free.length && !put.length) return null;
+  const admitted = admit(w, after, { actor, cap: { kind: "system", ids: [...dropped, ...moved], comps: ["transform", "parent"] } }, [...free, ...put]);
+  const launches = dropped.map((k) => { const t = was(k); return { id: k, p: t.pos.slice(), yaw: qYaw(t.q), ...(ENGINES[spec.engine]?.rotates ? { q: t.q.slice() } : {}), v: [0, 0, 0], handled: [asker] }; });
+  const why = "they were resting on a thing whose shape changed; ";
+  return { actor, asker, hosts, occupants: [...dropped, ...moved], admitted, launches, note: dropped.length ? { fell: dropped, ...(moved.length ? { setDown: moved } : {}), why: `${why}they fall to its new top (physics will log where they land)${moved.length ? ", and what has no fall of its own was set straight down" : ""}` }
+    : { setDown: moved, why: `${why}${spec ? "what has no fall of its own was" : "with no physics running they were"} set straight down onto what is under them now` } };
 }
 function resettleEntries(w, plan, askerAct) {
   if (!plan || (!plan.admitted && !plan.launches.length)) return [];
@@ -75,13 +78,14 @@ const r4 = (n) => Math.round(n * 1e4) / 1e4;
 const shapeFor = (model, req) => { const m = geomOf(model); if (!m) return null; const b = boxOfM(m);
   if (req === "sphere") return { type: "sphere", radius: r4(Math.max(...[0, 1, 2].map((k) => (b[1][k] - b[0][k]) / 2))), pos: [0, 1, 2].map((k) => r4((b[0][k] + b[1][k]) / 2)) };
   return b.map((c) => c.map(r4)); };
-const SHAPE_COMPS = new Set(["physics", "model", "collider", "mesh", "openable"]);
+const SHAPE_COMPS = new Set(["physics", "model", "collider", "mesh", "book", "openable"]);
 function stampShapes(ctx, ops) {
-  if (ctx.cap || !ops.length) return ops;
+  // a book opened, shut or read on has another shape, and nobody wrote it: the authority's own follow-up
+  const read = !!ctx.cap && ops.some((o) => o.comp === "book"); if ((ctx.cap && !read) || !ops.length) return ops;
   if (!ops.some((o) => o.op === "create" || o.comp === undefined || SHAPE_COMPS.has(o.comp) || o.comp.startsWith("motion:") || o.comp === "motion" || o.comp === "physics-engine")) return ops;
   const after = scratch(ctx.st, ops); const simOn = !!after.entities["@world"]?.c["physics-engine"];
   const ids = new Set();
-  for (const o of ops) if ((o.op === "set" || o.op === "delete") && o.comp && (o.comp === "physics" || o.comp === "model" || o.comp === "collider" || o.comp === "mesh")) ids.add(o.id);
+  for (const o of ops) if ((o.op === "set" || o.op === "delete") && o.comp && (o.comp === "physics" || o.comp === "model" || o.comp === "collider" || o.comp === "mesh" || o.comp === "book")) ids.add(o.id);
   for (const o of ops) if (o.op === "set" && o.comp && (o.comp === "motion" || o.comp.startsWith("motion:") || o.comp === "openable")) ids.add(o.id);
   const moves = (id) => { for (let k = id, n = 0; k && n < 33; k = after.entities[k]?.c.parent?.to, n++) { const c = after.entities[k]?.c; if (!c) break;
     if (c.openable !== undefined || Object.keys(c).some((x) => x === "motion" || x.startsWith("motion:"))) return true; } return false; };
@@ -91,7 +95,7 @@ function stampShapes(ctx, ops) {
   const out = ops.slice(); const stamped = [], unstamped = [], rounded = [];
   for (const id of ids) {
     const e = after.entities[id]; if (!e) continue;
-    const ph = e.c.physics; const want = typeof e.c.model === "string" ? shapeFor(e.c.model, e.c.collider?.shape) : e.c.mesh !== undefined ? meshShape(e.c.mesh) : null;
+    const ph = e.c.physics; const want = typeof e.c.model === "string" ? shapeFor(e.c.model, e.c.collider?.shape) : e.c.mesh !== undefined ? meshShape(e.c.mesh) : e.c.book !== undefined ? bookShape(e.c.book) : null;
     let next;
     if (ph === undefined || ph === null) { if (!simOn || !want) continue; next = { kind: moves(id) ? "kinematic" : "static", shape: want }; }
     else if (typeof ph !== "object" || Array.isArray(ph)) continue;
@@ -106,7 +110,7 @@ function stampShapes(ctx, ops) {
       if (ph.shape !== undefined && ops.some((o) => o.op === "set" && o.comp === "physics" && o.id === id && o.value?.shape !== undefined))
         ctx.notes.push({ id, component: "physics", field: "shape", why: "stamped by the authority: a shape is its measurement of the model (Covenant III), never the asker's" }); } }
     let found = false; out.forEach((o, k) => { if (o.op === "set" && o.comp === "physics" && o.id === id) { out[k] = setOp(id, "physics", next); found = true; } });
-    if (!found) { out.push(setOp(id, "physics", next)); if (next.shape) stamped.push(id); else unstamped.push(id); }
+    if (!found) { out.push(read ? followUp(setOp(id, "physics", next)) : setOp(id, "physics", next)); if (read) continue; if (next.shape) stamped.push(id); else unstamped.push(id); }
     if (want && (e.c.mesh?.shape === "cylinder" || e.c.mesh?.shape === "capsule")) rounded.push(id);
   }
   if (stamped.length) ctx.notes.push({ component: "physics", stamped: stamped.length <= 12 ? stamped : stamped.length, why: "this world runs physics: things with a model or a mesh are colliders, with the authority's measured shape" });
@@ -228,7 +232,7 @@ function danglingRefs(st, ids) {
 }
 // a part's own use, grab or drive never runs (they go to its object: objects.js); eidosim has no compound shape for a
 // dynamic object with parts
-const PART_SHADOWED = ["reactions", "openable", "grabbable", "drive"];
+const PART_SHADOWED = ["reactions", "openable", "book", "grabbable", "drive"];
 function partWarnings(st, id) {
   const c = st.entities[id]?.c; if (!c) return [];
   const out = [];

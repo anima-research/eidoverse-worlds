@@ -211,14 +211,14 @@ const PLACES = new Set(["transform", "parent", "hidden", "object-root", "motion"
  *  route); empty: no proxy. */
 function simActive(c) {
   const on = [];
-  if ((c.model != null || c.mesh != null || c.structure != null) && !(isObj(c.collider) && c.collider.enabled === false)) on.push("model", "mesh", "structure", "collider", "physics");
+  if ((c.model != null || c.mesh != null || c.structure != null || c.book != null) && !(isObj(c.collider) && c.collider.enabled === false)) on.push("model", "mesh", "structure", "book", "collider", "physics");
   if (c.zone != null && ["water", "water-exclusion", "physics-volume", "audio-volume"].some((k) => c[k] != null)) on.push("zone", "water", "water-exclusion", "physics-volume", "audio-volume");
   if (c.climb != null) on.push("climb");
   return on.filter((k) => c[k] !== undefined);
 }
 
 /** For a proxy, the fields of a component the simulation reads (zone.js, buoyancy.js, structure.js); unlisted goes whole. */
-const PROXY_FIELDS = { water: ["level", "kind", "flow", "waves", "density", "speed"], "audio-volume": ["inOut", "outIn", "near", "radius"],
+const PROXY_FIELDS = { book: [], water: ["level", "kind", "flow", "waves", "density", "speed"], "audio-volume": ["inOut", "outIn", "near", "radius"],
   structure: ["tile", "wallH", "wallT", "slabT", "levels"], physics: ["kind", "shape", "mass", "density"] };
 const proxyValue = (k, v) => (Object.hasOwn(PROXY_FIELDS, k) && isObj(v) ? Object.fromEntries(Object.entries(v).filter(([f]) => PROXY_FIELDS[k].includes(f))) : v);
 

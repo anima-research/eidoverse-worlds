@@ -428,6 +428,35 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
   15%, 55% { border-color: var(--ping); box-shadow: 0 0 0 1px var(--ping), var(--shadow); }
 }
 
+/* ------------------------------------------------------------ book reader (client/lib/ui/book-reader.js) */
+.book-frame { background: rgb(var(--panel-rgb) / .94); }
+.book-frame .fr-body { padding: 0; }
+.bk-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); flex: none; }
+.bk-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs); font-weight: var(--fw-semi); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: 0 var(--space-3) var(--space-2); border-bottom: 1px solid var(--edge); flex: none; }
+.bk-bar[hidden] { display: none; }
+.bk-btn { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 var(--space-2); border-radius: var(--r-sm); }
+.bk-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.bk-pages { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--fs-sm); color: var(--dim); font-variant-numeric: tabular-nums; }
+.bk-pages input { width: 5.5em; box-sizing: border-box; text-align: center; color: var(--val); }
+.bk-grow { flex: 1; }
+.bk-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bk-text { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) var(--space-4); color: var(--fg);
+  font-size: calc(var(--fs) * var(--bk-size, 1)); font-weight: var(--fw-norm); line-height: 1.55; user-select: text; -webkit-user-select: text; cursor: text; }
+.bk-text:focus-visible { outline: 1px solid var(--edge-hi); outline-offset: -1px; }
+.bk-page { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bk-n { margin: var(--space-3) 0 var(--space-1); font-size: var(--fs-xs); font-weight: var(--fw-norm); color: var(--dim); }
+.bk-n:first-child { margin-top: 0; }
+.bk-note { margin: 0; color: var(--dim); }
+/* a phone: the page number and the text's size beside Open, the four that turn on a row of their own */
+@media (max-width: 600px) {
+  .bk-btn { min-width: 44px; height: 44px; }
+  .bk-pages, .bk-grow, .bk-grow ~ .bk-btn { order: 1; }
+  .bk-pages span:first-child { display: none; }
+  .bk-bar::after { content: ''; order: 2; flex-basis: 100%; }
+  .bk-turn { order: 3; flex: 1; }
+}
+
 /* ------------------------------------------------------------------- chat */
 .chat-frame .fr-body { padding: 0; }
 .chat-cols { display: flex; flex: 1; min-height: 0; }
@@ -2377,6 +2406,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     "three/tsl": "./node_modules/three/build/three.tsl.js",
     "three/addons/": "./node_modules/three/examples/jsm/",
     "three-mesh-bvh": "./node_modules/three-mesh-bvh/build/index.module.js",
+    "pdfjs-dist": "./node_modules/pdfjs-dist/build/pdf.min.mjs",
     "@pixiv/three-vrm": "./node_modules/@pixiv/three-vrm/lib/three-vrm.module.js",
     "@pixiv/three-vrm-materials-mtoon": "./node_modules/@pixiv/three-vrm-materials-mtoon/lib/three-vrm-materials-mtoon.module.js",
     "@pixiv/three-vrm-materials-mtoon/nodes": "./node_modules/@pixiv/three-vrm-materials-mtoon/lib/nodes/index.module.js",
