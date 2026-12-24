@@ -25,7 +25,7 @@ const shot = (dataUrl: string, name: string) => {
 };
 const worst = (a: PNG, b: PNG) => { let m = 0, lit = 0; for (let i = 0; i < a.data.length; i += 4) for (let c = 0; c < 3; c++) { m = Math.max(m, Math.abs(a.data[i + c] - b.data[i + c])); lit = Math.max(lit, a.data[i + c]); } return { m, lit }; };
 const SEED = `(() => {
-  try { localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { 'quality.fullDetail': true } })); } catch {}
+  try { localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { 'quality.fullDetail': true, 'shadows.sunResolution': 1024, 'shadows.spotResolution': 512 } })); } catch {}   // small maps: what is counted is textures, not texels
   const g = globalThis; g.__errs = []; addEventListener('error', (e) => g.__errs.push('error: ' + e.message));
   addEventListener('unhandledrejection', (e) => g.__errs.push('rejection: ' + (e.reason?.message ?? e.reason)));
   g.__progs = []; g.__frames = 0; const tick = () => { g.__frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
@@ -101,7 +101,10 @@ try {
   const cl = await lit(`['point', { intensity: 14, range: 7, color: 0xffb070, pos: [at.x - 1, at.y + 2.2, at.z - 1] }], ['spot', { intensity: 60, range: 9, color: 0x90c0ff, pos: [at.x + 1, at.y + 3.5, at.z + 1], q: [-0.2588, 0, 0, 0.9659], spot: { angle: 0.5, inner: 0.3 } }]`);
   same(cl, "point"); same(cl, "spot");
 
-  // ---- SA: the count per kind. Each kind is added in turn; the programs linked since then are that kind's.
+  // ---- SA: the count per kind. Each kind is added in turn; the programs linked since then are that kind's. No picture is read here, so
+  // it is drawn small and without my own body: on four cores this was over half of the suite's time
+  const size = (width: number, height: number) => cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  await size(160, 90); await js("EW.me().root.visible = false; return true;");
   const table: Record<string, number> = {};
   const added = async (kind: string, body: string) => {
     const from = await js("return globalThis.__progs.length;");
@@ -126,7 +129,7 @@ try {
   check(`SA1 no program samples more than ${UNITS} textures (ultra: every shadow the tier draws, and the grid)`, top <= UNITS && failed === 0 && pbr.ns.length > 0, `most ${top}; ${failed} failed to link; per kind ${JSON.stringify(table)}`);
 
   // ---- a picture a spot shines through (cookies.js), turned about its beam, in a world of its own: it takes a texture unit in every program
-  await open("&slots=4&tier=ultra", PICTURE_WORLD); await settle("the second world", 20, 20);
+  await size(480, 270); await open("&slots=4&tier=ultra", PICTURE_WORLD); await settle("the second world", 20, 20);
   await js(`(await import('/lib/render/cookies.js')).setCookieSource(async () => { const v = document.createElement('canvas'); v.width = v.height = 64; const g = v.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(8, 8, 20, 48); g.fillStyle = '#f00'; g.fillRect(28, 8, 28, 16); return v; });
     const rig = await import('/lib/render/lightrig.js');   // two shadowed spots, one with the picture
     for (let i = 0; i < 2; i++) rig.requestLight('ck:s' + i, { authored: true, shadows: true, intensity: 1, range: 1, pos: [i, -80, 0], spot: { angle: 0.6, inner: 0.4 }, projector: i ? null : 'an F' }); return true;`); await settle("a lamp with a picture", 20, 20);
