@@ -116,6 +116,13 @@ try {
   check('B2 the older load (the cache\'s texture), released late, does not overwrite it and is left to the cache', !older.tex.disposed && mapOf('easel') === IMG('b2') && quadsOn(r) === 1, shown('easel', r));
   remove('easel');
 }
+{ // W: its width dragged while it loads, and after: the image isn't asked for again, and the picture never goes back to its empty plate
+  const r = spawn('easel'), n = loads.length, wide = (width: number) => comp('easel', { src: IMG('w'), width, description: 'a held image' });
+  wide(1); const l = await held(IMG('w'), n); wide(2); wide(3); l.release(); await settled(l);
+  const landed = [pics._hung.get('easel')?.picture.width, mapOf('easel')], quad = pics._hung.get('easel')?.quad; wide(4);
+  check('W1 a picture dragged wider keeps its image: one load, and the width it ends on', loads.length === n + 1 && landed[0] === 3 && landed[1] === IMG('w') && pics._hung.get('easel')?.quad === quad && pics._hung.get('easel')?.picture.width === 4 && textured(r) === 2, JSON.stringify([loads.length - n, landed, shown('easel', r)]));
+  remove('easel');
+}
 { // C
   const r = spawn('easel'), n = loads.length;
   comp('easel', { src: IMG('c'), description: 'a held image' }); const l = await held(IMG('c'), n);

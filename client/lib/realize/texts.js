@@ -47,14 +47,23 @@ function drop(id) {
   const s = signs.get(id); if (!s) return;
   signs.delete(id); s.group.parent?.remove(s.group); s.geo.dispose(); s.tex.dispose(); for (const m of s.mats) m.dispose();
 }
+function holdExtent(root, group, p) {
+  const s = root.getWorldScale(new THREE.Vector3()), big = Math.max(p.w, p.h) * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+  group.scale.setScalar(big > MAX_EXTENT ? MAX_EXTENT / big : 1);
+}
 function build(id, v) {
   const root = entities.get(id); if (!root) { pending.set(id, v); return; }
   pending.delete(id);
   const key = JSON.stringify(v);
   if (signs.get(id)?.key === key && signs.get(id).group.parent === root) return;
-  drop(id);
   const p = paintSign(v);
   const tex = new THREE.CanvasTexture(p.canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = textureAnisotropy(renderer, 4);
+  const was = signs.get(id);
+  if (was && was.group.parent === root && (was.v.lit ?? D.lit) === (v.lit ?? D.lit) && (was.v.billboard ?? D.billboard) === (v.billboard ?? D.billboard)) {   // the same sign painted again: another size, colour or word
+    const geo = new THREE.PlaneGeometry(p.w, p.h); for (const m of was.group.children) m.geometry = geo; was.mats[0].map = tex; was.geo.dispose(); was.tex.dispose();
+    holdExtent(root, was.group, p); Object.assign(was, { v, key, tex, geo, w: p.w, h: p.h, lines: p.lines }); return;
+  }
+  drop(id);
   const M = v.lit === 'scene' ? THREE.MeshStandardMaterial : THREE.MeshBasicMaterial;
   const mat = new M({ map: tex, transparent: true, alphaTest: 0.02, ...(M === THREE.MeshStandardMaterial ? { roughness: 0.95, metalness: 0 } : {}) });
   const geo = new THREE.PlaneGeometry(p.w, p.h);
@@ -62,8 +71,7 @@ function build(id, v) {
   const front = new THREE.Mesh(geo, mat); front.position.z = 0.002; group.add(front);
   if ((v.billboard ?? D.billboard) === 'off') { const back = new THREE.Mesh(geo, mat); back.rotation.y = Math.PI; back.position.z = -0.002; group.add(back); }
   root.add(group);
-  const s = root.getWorldScale(new THREE.Vector3()); const big = Math.max(p.w, p.h) * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
-  if (big > MAX_EXTENT) group.scale.setScalar(MAX_EXTENT / big);
+  holdExtent(root, group, p);
   signs.set(id, { v, key, group, tex, mats: [mat], geo, w: p.w, h: p.h, lines: p.lines });
 }
 function applyFrom(id, data) {

@@ -35,19 +35,20 @@ async function linkTexture(url) {
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.userData.owned = true; return tex;
 }
 function quadOf(picture, aspect, tex) {
-  const w = picture.width ?? 1, hgt = w * aspect;
   const g = new THREE.Group(); g.name = 'picture-quad'; g.userData.pictureQuad = true;
   const M = picture.lit === 'self' ? THREE.MeshBasicMaterial : THREE.MeshStandardMaterial;
   const mat = new M(tex ? { map: tex, alphaTest: 0.5, ...(M === THREE.MeshStandardMaterial ? { roughness: 0.9, metalness: 0 } : {}) } : { color: 0x9aa3ad, transparent: true, opacity: 0.3 });
-  const geo = new THREE.PlaneGeometry(w, hgt); geo.translate(0, hgt / 2, 0);
-  const front = new THREE.Mesh(geo, mat), back = new THREE.Mesh(geo, mat);
+  const front = new THREE.Mesh(undefined, mat), back = new THREE.Mesh(undefined, mat);
   back.rotation.y = Math.PI; front.position.z = 0.001; back.position.z = -0.001;
-  g.add(front, back); g.userData.dispose = () => { geo.dispose(); mat.dispose(); if (tex?.userData?.owned) tex.dispose(); };
+  g.add(front, back);
+  const size = g.userData.size = (w, h) => { const old = front.geometry, geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2, 0); front.geometry = back.geometry = geo; old?.dispose(); };
+  size(picture.width ?? 1, (picture.width ?? 1) * aspect);
+  g.userData.dispose = () => { front.geometry.dispose(); mat.dispose(); if (tex?.userData?.owned) tex.dispose(); };
   return g;
 }
 function holdExtent(root, g, picture, aspect) {
   const s = root.getWorldScale(new THREE.Vector3()); const big = Math.max(picture.width ?? 1, (picture.width ?? 1) * aspect) * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
-  if (big > QUAD_MAX_EXTENT) g.scale.setScalar(QUAD_MAX_EXTENT / big);
+  g.scale.setScalar(big > QUAD_MAX_EXTENT ? QUAD_MAX_EXTENT / big : 1);
 }
 
 const hung = new Map();
@@ -90,15 +91,23 @@ async function hang(id, picture, rev) {
   catch (e) { console.warn(`[pictures] ${id}: ${picture.src} could not be loaded — the plate stays empty`, e); return; }
   if (!current(id, rev) || entities.get(id) !== root || hung.get(id)?.quad !== plate) { if (tex.userData?.owned) tex.dispose(); return; }
   const img = tex.image; const aspect = img?.width > 0 ? img.height / img.width : 1;
-  takeDown(id);
+  picture = hung.get(id).picture; takeDown(id);   // it may have been made wider while it loaded
   const q = quadOf(picture, aspect, tex); root.add(q); holdExtent(root, q, picture, aspect);
   hung.set(id, { picture, quad: q, root, aspect });
 }
 
+/** The picture that hangs there, wider or narrower: true when that is all that changed. */
+function resize(id, picture) {
+  const h = hung.get(id), was = h?.picture; if (!was || entities.get(id) !== h.root || was.src !== picture.src || was.lit !== picture.lit || was.width === picture.width) return false;
+  if (clientMayFetch(picture.src, 'image', allowUntrusted()) === blocked.has(id)) return false;
+  h.picture = picture; h.quad.userData.size(picture.width ?? 1, (picture.width ?? 1) * (h.aspect ?? 1)); holdExtent(h.root, h.quad, picture, h.aspect ?? 1);
+  return true;
+}
 function applyFrom(id, data) {
+  const norm = data == null ? null : normalizePicture(data, { clip: true });
+  if (norm?.ok && resize(id, norm.picture)) return;
   const rev = bump(id);
   if (data == null) { pending.delete(id); takeDown(id); return; }
-  const norm = normalizePicture(data, { clip: true });
   if (!norm.ok) {
     console.warn(`[pictures] ${id}: ${norm.why}`);
     pending.delete(id); takeDown(id);
