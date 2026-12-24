@@ -34,6 +34,7 @@ export const renderer = {
   domElement: null,
   shadowMap: { enabled: false, type: 0 },
   _getShadowNodes: () => ({}),
+  renderObject(...a) { this.drew?.push(a); },   // a test sets `drew` to see what reaches it
   // the VR-alpha client's render.js wraps these at module scope (render census, curtain); inert here
   render() {}, compileAsync: async () => {}, setRenderTarget() {}, getRenderTarget: () => null,
   // what drawing a lamp's shadow map asks (render/lampshadows.js); a test counts render()

@@ -249,6 +249,14 @@ if (_shadowNodes) renderer._getShadowNodes = (m) => {
   }
   return _shadowNodes(m);
 }; else tee('[lightrig] this three has no renderer._getShadowNodes: casters draw their back faces (render-real SC1)');
+// A toon body's outline (MToon: a second material on the same mesh) is thickened by its own shader, which the shadow pass doesn't run: it
+// would draw the body over again. three also keeps one pipeline for a mesh's shadow, so two materials with different sides threw it
+// away and made it again at every draw (12-23: 40 a frame for one body).
+const _draw = renderer.renderObject;
+if (_draw) renderer.renderObject = function (object, scene, camera, geometry, material, ...rest) {
+  if (material.isOutline === true && scene.overrideMaterial?.isShadowPassMaterial) return;
+  return _draw.call(this, object, scene, camera, geometry, material, ...rest);
+};
 // The filter is shadowfilter.js's fixed 5×5 for every light; ?shadowtype=pcf gives the sun three's own (IGN-rotated, for TAA), basic none.
 const _shadowType = CONFIG.params.get('shadowtype');
 renderer.shadowMap.type = _shadowType === 'basic' ? THREE.BasicShadowMap : THREE.PCFShadowMap;

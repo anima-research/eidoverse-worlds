@@ -44,6 +44,15 @@ const near = (a, b, rel = 1e-6) => Math.abs(a - b) <= rel * Math.max(1, Math.abs
 let t = 1000; const tick = () => { t += 16; rig.updateRig(t); };
 tick();
 
+// OL
+{ // a toon body's skin and outline are two materials of one mesh: in a shadow pass only the skin is drawn
+  const skin = { side: 2 }, line = { side: 1, isOutline: true }, pass = { overrideMaterial: { isShadowPassMaterial: true } };
+  const drawn = (scene) => { renderer.drew = []; for (const m of [skin, line]) renderer.renderObject({}, scene, {}, {}, m, null, null); const got = renderer.drew.map((a) => a[4]); renderer.drew = null; return got; };
+  const shadow = drawn(pass), seen = drawn({ overrideMaterial: null });
+  check('OL1 a toon outline is left out of shadow maps, where it would draw the body again and remake its pipeline each time', shadow.length === 1 && shadow[0] === skin, JSON.stringify(shadow));
+  check('OL1 …and is drawn in the view', seen.length === 2 && seen[1] === line, JSON.stringify(seen));
+}
+
 // K
 check('K1 the sun filters over a disk of 2 texels of its own map (Godot Soft Low)', rig.kernelTexels(sun) === 2, rig.kernelTexels(sun));
 
