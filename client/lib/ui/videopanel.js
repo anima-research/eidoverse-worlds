@@ -50,7 +50,7 @@ const show = (id, v) => (SHOW[id] ?? capFirst)(v);
 const shownRows = () => {
   const placed = new Set(CARDS.flatMap(([, ids]) => ids));
   const rest = Object.keys(SETTINGS).filter((id) => !placed.has(id));
-  return CARDS.flatMap(([title, ids]) => [...ids, ...(title === 'Quality' ? rest : [])].map((id) => [id, SETTINGS[id], title])).filter(([, r]) => !r.hidden);
+  return CARDS.flatMap(([title, ids]) => [...ids, ...(title === 'Quality' ? rest : [])].map((id) => [id, SETTINGS[id], title]));
 };
 const visible = (r) => !r.showIf || settings.effective(r.showIf);
 const urlMsaa = () => (CONFIG.params.has('msaa') ? CONFIG.params.get('msaa') !== '0' : null);

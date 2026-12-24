@@ -119,7 +119,7 @@ clear();
 console.log('OUT OF REACH — a thing no shadow map can hold takes no slot from one that casts a visible shadow');
 { setCasterBudget(1);
   ids.push('tower', 'crate');
-  // The sun's shadow map is a box around the camera (46 m to each side, lightrig.js SHADOW_HALF): a tower 200 m off
+  // The sun's shadow reaches 100 m from the camera (settings shadows.sunDistance): a tower 200 m off, 80 m across,
   // draws into no map, whatever the budget says. It subtends more than the crate (40/200 = 0.2 against 0.4/6 = 0.067).
   thing('tower', [0, 0, -200], [[new THREE.SphereGeometry(40), plain()]]);
   thing('crate', [0, 0.4, -6], [[new THREE.SphereGeometry(0.4), plain()]]);

@@ -14,7 +14,7 @@
 //   bias    normal bias in each cascade's own texels (light_storage.cpp normal_bias × shadow_texel_size), depth bias
 //           shadow_bias / 100 × (diameter + pancake) × the disk, over the tile's depth span
 // shadow.mapSize is the atlas (shadows.sunResolution); a cascade's tile is half of it each way, as Godot's quadrants.
-import { Compatibility, DepthTexture, GreaterEqualCompare, LessEqualCompare, LinearFilter, NearestFilter, BasicShadowMap, PCFShadowMap,
+import { Compatibility, DepthTexture, GreaterEqualCompare, LessEqualCompare, LinearFilter, NearestFilter,
   RedFormat, ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, Frustum, WebGPUCoordinateSystem } from 'three/webgpu';
 import { FOOTPRINT_TEXELS } from './shadowfilter.js';
 import { softSun } from './softshadow.js';
@@ -24,6 +24,7 @@ export const SPLITS = [0.1, 0.2, 0.5];          // Light3D directional_shadow_sp
 export const BLEND = 0.1;                         // pssm_blend: smoothstep(split − 0.1 split, split)
 export const FADE_START = 0.8;                    // DirectionalLight3D directional_shadow_fade_start
 const DEPTH_BIAS = 0.1, PANCAKE = 20;             // shadow_bias, directional_shadow_pancake_size defaults
+const DISK = 2;                                   // Godot's soft shadow filter at its default, Soft Low: a disk of 2 texels
 
 const _m = new Matrix4(), _dir = new Vector3(), _up = new Vector3(), _c = new Vector3(), _p = new Vector3(), _a = new Vector3();
 const _corner = Array.from({ length: 8 }, () => new Vector3());
@@ -44,8 +45,7 @@ export class CascadedSunShadowNode extends ShadowNode {
     this.fitCamera = null;                 // the view the cascades are fitted to (the main camera; a probe may swap it)
     this.cols = 2; this.rows = Math.ceil(o.cascades / 2);
     this._atlas = new Vector2();
-    const sh = this.shadow;
-    this._filterShadow = { mapSize: this._atlas, get radius() { return sh.radius; } };   // the filter reads texels of the atlas
+    this._filterShadow = { mapSize: this._atlas };   // the filter reads texels of the atlas
     this.cams = []; this.matrices = []; this.viewports = [];
     // per cascade: (begin, end, blend start, normal bias) and its depth bias, read by the shader each render (not where one begins: fit's own)
     this.data = []; this.bias = []; this.texel = [];
@@ -122,7 +122,7 @@ export class CascadedSunShadowNode extends ShadowNode {
       { const v = this.viewports[i], x = v.x / this.cols, y = 1 - (v.y + v.w) / this.rows; this.softBox[i].set(x, y, x + v.z / this.cols, y + v.w / this.rows); this.softSpan[i].set(2 * r, cam.far - cam.near); }
       this.texel[i] = texel;
       this.data[i].w = this.normalBiasTexels * texel;
-      this.bias[i] = -(DEPTH_BIAS / 100) * (2 * r + PANCAKE) * Math.max(sh.radius, 1) / (cam.far - cam.near);
+      this.bias[i] = -(DEPTH_BIAS / 100) * (2 * r + PANCAKE) * DISK / (cam.far - cam.near);
     }
   }
   _matrix(cam, out, vp) {
@@ -133,10 +133,8 @@ export class CascadedSunShadowNode extends ShadowNode {
   }
   setupShadow(builder) {
     const { renderer } = builder;
-    const type = renderer.shadowMap.type === BasicShadowMap ? BasicShadowMap : PCFShadowMap;
-    const filterFn = this.shadow.filterNode || this.getShadowFilterFn(type);
     const { depthTexture, shadowMap } = this.setupRenderTarget(this.shadow, builder);
-    const linear = type === PCFShadowMap && renderer.hasCompatibility(Compatibility.TEXTURE_COMPARE);
+    const linear = renderer.hasCompatibility(Compatibility.TEXTURE_COMPARE);
     depthTexture.minFilter = depthTexture.magFilter = linear ? LinearFilter : NearestFilter;
     this.shadowMap = shadowMap; this.shadow.map = shadowMap;
     this._atlas.set(shadowMap.width, shadowMap.height);
@@ -161,7 +159,7 @@ export class CascadedSunShadowNode extends ShadowNode {
           const q = p.xyz.div(p.w).toVar();
           If(all(abs(vec3(q.xy.mul(vec2(this.cols, this.rows)).sub(vec2(...this.at(i))), q.z).sub(0.5)).lessThanEqual(vec3(0.5))), () => {
             const coord = vec3(q.x, q.y.oneMinus(), reversed ? q.z.sub(B) : q.z.add(B));
-            const s = this.setupShadowFilter(b, { filterFn: softSun(this, i, filterFn), shadowTexture: shadowMap.texture, depthTexture, shadowCoord: coord, shadow: this._filterShadow, depthLayer: this.depthLayer });
+            const s = this.setupShadowFilter(b, { filterFn: softSun(this, i, this.shadow.filterNode), shadowTexture: shadowMap.texture, depthTexture, shadowCoord: coord, shadow: this._filterShadow, depthLayer: this.depthLayer });
             const rest = left.mul(smoothstep(D.z, D.y, depth)).toVar();
             value.subAssign(left.sub(rest).mul(s.oneMinus())); left.assign(rest);
           });

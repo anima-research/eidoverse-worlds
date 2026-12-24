@@ -27,7 +27,7 @@ size on screen (`shadow_atlas_update_light`); Unity's URP has one atlas for addi
 halves every map until they fit. Layers rather than squares of one flat texture because a WebGPU pass clears the whole of
 what it draws into: a still lamp's map must outlive its neighbour's being drawn again.
 
-A material's textures are counted above `SHADOW_KERNEL_TEXELS` in `lightrig.js`: 9 of ours and 6 of its own at most.
+A material's textures are counted above the light pools in `lightrig.js`: 9 of ours and 6 of its own at most.
 
 ## The chest lamp
 

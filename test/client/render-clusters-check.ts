@@ -5,7 +5,7 @@
 //   SA  no program samples more textures than a 16-unit device has: a fully mapped PBR mesh, terrain, water and grass,
 //       each lit by the sun's shadow, ten shadowed lamps (more than ultra has whole layers for), the grid and the world's ambient occlusion.
 //       bounce light's unit is not in it. The table it prints is the count per kind; whoever adds one too many sees SA1
-//       fail here and not a black material on a Quest (lightrig.js counts them, above SHADOW_KERNEL_TEXELS)
+//       fail here and not a black material on a Quest (lightrig.js counts them, above its light pools)
 //   bun test/client/render-clusters-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
 import { PNG } from "pngjs";

@@ -7,8 +7,8 @@ const on = { 1: true, 0: false };
 /** The viewer's render settings, one row each. A row: `type` 'bool' | 'enum' (`values` cheapest first);
  *  `tiers` {low, medium, high, ultra} or one `default`; `overrides` {condition: value}, a default while a
  *  condition holds; `reload` read once when the renderer is built; `shed` {floor}, how far the governor may
- *  move an unset row; `was` / `wasMap` the old localStorage key and its spellings; `label`, `hint`, `showIf`,
- *  `hidden` for the panel. Medium is main's default for every row. */
+ *  move an unset row; `was` / `wasMap` the old localStorage key and its spellings; `label`, `hint`, `showIf`
+ *  for the panel. Medium is main's default for every row. */
 export const SETTINGS = {
   tier: { type: 'enum', values: ['auto', ...TIERS], default: 'auto', label: 'Quality',
     hint: 'One choice for everything here that is still on Auto. Low suits phones, headsets and older laptops; High and Ultra want a strong graphics card. Anything you set yourself stays as you set it. Auto is Medium for now, on every device. A few rows need a reload, and say so.' },
@@ -119,12 +119,12 @@ export const SETTINGS = {
     hint: 'This sets how soon models at middle distance switch to a lighter version of themselves. Eco switches sooner, and full detail never switches. Auto lets the engine switch sooner while the frame rate is low.' },
 };
 
-/** How many point lamps and spotlights are lit at once, and how many lamps may redraw their shadows in a frame, by quality tier.
- *  Not rows: how lights are drawn is about to change what these count, so nobody's choice of one is stored. ?slots=, ?spots= and
- *  ?shadowbudget= set them for a lab. The two counts are read once, when the renderer is built: every lit pixel pays for each. */
-export const LIGHT_BUDGET = Object.freeze({
-  low: Object.freeze({ lamps: 4, spots: 2, shadowUpdates: 1 }), medium: Object.freeze({ lamps: 8, spots: 2, shadowUpdates: 2 }),
-  high: Object.freeze({ lamps: 8, spots: 2, shadowUpdates: 2 }), ultra: Object.freeze({ lamps: 8, spots: 2, shadowUpdates: 4 }),
+/** How many point lamps are in the pool that lights everything at full cost, and how many lamps may redraw their shadows in a frame,
+ *  by quality tier. Not rows: nobody's choice of one is stored. ?slots= sets the first for a lab. It is read once, when the
+ *  renderer is built: every lit pixel pays for each. */
+const LIGHT_BUDGET = Object.freeze({
+  low: Object.freeze({ lamps: 4, shadowUpdates: 1 }), medium: Object.freeze({ lamps: 8, shadowUpdates: 2 }),
+  high: Object.freeze({ lamps: 8, shadowUpdates: 2 }), ultra: Object.freeze({ lamps: 8, shadowUpdates: 4 }),
 });
 export const lightBudget = () => LIGHT_BUDGET[settings.tier()];
 

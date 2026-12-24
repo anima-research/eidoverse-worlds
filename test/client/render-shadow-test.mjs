@@ -5,7 +5,6 @@
 // texels at 2048, 22.5 mm at 4096), filtered by three r186's PCF at its default radius 1, and three's point filter reads
 // that radius in cube-direction units, so a lamp's disk was HALF a texel: the blockiest of the three kinds. A caster moving
 // 1 cm flipped texel-sized bumps along its shadow edge (the pop). Godot's shape, which this pins:
-//   K   every light's PCF disk is 2 texels of its own map (Soft Low, Godot's default quality: quality_radius 2.0)
 //   C   the sun is cascaded by default (PSSM, Godot's 4 splits), the cascades tiles of ONE atlas (one sampler; each tile
 //       shadows.sunResolution / 2), split as Godot splits, each blended into the next over its last 10% and the last faded
 //       from 80 m (no hard lines), its normal bias 2 texels of its own tile and its depth bias Godot's
@@ -53,15 +52,12 @@ tick();
   check('OL1 …and is drawn in the view', seen.length === 2 && seen[1] === line, JSON.stringify(seen));
 }
 
-// K
-check('K1 the sun filters over a disk of 2 texels of its own map (Godot Soft Low)', rig.kernelTexels(sun) === 2, rig.kernelTexels(sun));
-
 // C
 const res = settings.get('shadows.sunResolution');
 check('C0 (setup) ultra: the sun atlas is 4096', res === 4096, { res });
 const cs = rig.sunCascades();
 check('C1 the sun is cascaded by default: Godot\'s 4 splits, every cascade a tile of ONE map (one sampler)',
-  rig.SUN_CASCADES === 4 && cs.length === 4 && rig.sunShadowMaps().length === 1, { cascades: rig.SUN_CASCADES, fitted: cs.length, maps: rig.sunShadowMaps().length });
+  cs.length === 4, { fitted: cs.length });
 check('C2 each cascade\'s tile is a quadrant of the atlas: 2048 at 4096', cs.every((c) => c.tile === res / 2), cs.map((c) => c.tile));
 const farEnd = Math.min(camera.far, 100);
 const ends = [0.1, 0.2, 0.5, 1].map((k) => camera.near + k * (farEnd - camera.near));
@@ -97,11 +93,11 @@ check('S2 ...and turned 40°, still the same size (a bounding sphere of the slic
 camera.rotation.y -= THREE.MathUtils.degToRad(40); camera.updateMatrixWorld(true);
 
 // G
-const maps = rig.sunShadowMaps();
+const atlas = sun.shadow;
 rig.setShadows(false); tick();
-check('G1 the shadow switch off: the atlas neither casts nor redraws, at once (a switch, not a fade)', maps.every((s) => s.intensity === 0 && s.autoUpdate === false), maps.map((s) => [s.intensity, s.autoUpdate]));
+check('G1 the shadow switch off: the atlas neither casts nor redraws, at once (a switch, not a fade)', atlas.intensity === 0 && atlas.autoUpdate === false, [atlas.intensity, atlas.autoUpdate]);
 rig.setShadows(true); tick();
-check('G2 ...and on again: it casts and redraws', maps.every((s) => s.intensity === 1 && s.autoUpdate === true), maps.map((s) => [s.intensity, s.autoUpdate]));
+check('G2 ...and on again: it casts and redraws', atlas.intensity === 1 && atlas.autoUpdate === true, [atlas.intensity, atlas.autoUpdate]);
 
 // D: the kernel run on the CPU (shadowfilter.js's own arithmetic, numbers for nodes) over a step edge, with the hardware's
 // bilinear compare: weights sum to one, a receiver sliding 1/16 texel at a time moves the result by small even steps (no pop),

@@ -1,6 +1,6 @@
 import { THREE, scene } from '../core.js';
 import { CONFIG } from '../base.js';
-import { settings, LIGHT_BUDGET, lightBudget } from '../settings.js';
+import { settings, lightBudget } from '../settings.js';
 import { castsInto } from './casters.js';
 
 // A lamp's map is drawn when something it shows has changed, and not otherwise (Godot redraws a positional shadow only when it is
@@ -8,13 +8,10 @@ import { castsInto } from './casters.js';
 // showed when it was drawn; the changed ones are drawn there and then, at most the budget of them in a frame.
 const SHADOW_CACHE = CONFIG.params.get('shadowcache') !== '0';
 export const shadowCacheOn = () => SHADOW_CACHE;
-export const SHADOW_UPDATE_BUDGET = LIGHT_BUDGET.medium.shadowUpdates;
-const _budgetParam = Number(CONFIG.params.get('shadowbudget') ?? NaN);
-const _budgetUrl = Number.isFinite(_budgetParam) && _budgetParam >= 1;
-let _shadowBudget = _budgetUrl ? Math.round(_budgetParam) : lightBudget().shadowUpdates;
+let _shadowBudget = lightBudget().shadowUpdates;
 export function setShadowUpdateBudget(k) { if (Number.isFinite(+k)) _shadowBudget = Math.max(1, Math.round(+k)); }
 export const shadowUpdateBudget = () => _shadowBudget;
-settings.subscribe('tier', () => { if (!_budgetUrl) _shadowBudget = lightBudget().shadowUpdates; });
+settings.subscribe('tier', () => { _shadowBudget = lightBudget().shadowUpdates; });
 let _places = () => [], _draw = () => {}, _skip = null;
 /** A place's record (shadowplaces.js), born with its map undrawn. */
 const newRecord = () => ({

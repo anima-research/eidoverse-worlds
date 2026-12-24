@@ -155,7 +155,7 @@ try {
     const W = renderer.domElement.width, H = renderer.domElement.height, px = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
     const at = { near: px(C.clone().addScaledVector(s, 0.08)), deep: px(C.clone().addScaledVector(s, 0.5)), lit: px(C.clone().add(new THREE.Vector3(-s.z, 0, s.x).multiplyScalar(1.6))) };
     scene.remove(floor, ball);
-    return { url, error, ...at, bias: sun.shadow.bias, normalBias: sun.shadow.normalBias, map: sun.shadow.mapSize.x, side: ball.material.shadowSide, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
+    return { url, error, ...at, map: sun.shadow.mapSize.x, side: ball.material.shadowSide, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
   { const img = sc.url ? shot(sc.url, "sc-contact") : null, L = (k: string) => img ? lum(patch(img, sc[k][0], sc[k][1])) : NaN;
     const v = { near: L("near"), deep: L("deep"), lit: L("lit") }, sSc: Seen = { windows: WINDOWS, gpuGone: sc.gone, fallback: fb, ref: img ? patch(img, sc.lit[0], sc.lit[1]) : null };
     row("SC1", "A ball's sun shadow starts where it touches the floor: half a metre in is in shadow, and 8 cm out from the contact point is no more than a quarter of the way from that shadow to the lit floor (the old scheme left it lit).",

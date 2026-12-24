@@ -1,4 +1,4 @@
-// lightrig.js's shadows, three sequences, one suite: casters FADE in and out of the budget (R 10-11); the follow box,
+// lightrig.js's shadows, three sequences, one suite: casters FADE in and out of the budget; the sun's cascades,
 // the caster budget and the light slots rank from the camera's WORLD position (VR parents the camera to the rig); the
 // resident's shadow switch governs the sun and the lamps alike. lightrig reads the shadow preference AT IMPORT, so those
 // boot cases each run as a child (`--case <name>`).
@@ -86,13 +86,10 @@ plugin({ name: 'core-stub', setup(build) {
 } });
 const S = suite("shadow-fade");
 const check = (name, ok, note) => S.check(name, ok, note);
-// the follow box below is the sun's SINGLE map (its 92 m box and texel snap): ?csm=1. The cascaded default fits and snaps
-// its cascades in three's CSMShadowNode, and render-shadow-test pins its Godot terms
-globalThis.happyDOM?.setURL?.('http://localhost/?csm=1');
 const { THREE, camera, sun } = await import('../stubs/core-stub.mjs');
 const rig = await import('../../client/lib/render/lightrig.js');
 const mats = await import('../../client/lib/render/materials.js');
-const { updateRig, registerCaster, setCasterBudget, rigDebug, requestLight, releaseLight } = rig;
+const { updateRig, registerCaster, setCasterBudget, rigDebug, requestLight, releaseLight, sunCascades } = rig;
 const isCasting = (k) => (rigDebug().requests.find((r) => r.key === k)?.slot ?? -1) >= 0;   // has a slot of the pool
 const settle = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
@@ -236,36 +233,15 @@ check('castShadow flips true, no amount written', plain.castShadow === true && p
 // the follow rows' clock starts after the fade rows' (lightrig's caster pass runs on elapsed time)
 const T0 = t + 1000;
 {
-const close = (a, b, eps = 1e-3) => Math.abs(a - b) < eps;
-
 // the rig: where you STAND; the camera: your head's offset inside it (xr.js)
 sun.position.set(14, 22, 10);
 const rig = new THREE.Group(); rig.position.set(50, 0, 60); rig.add(camera);
 camera.position.set(0, 1.6, 0); rig.updateMatrixWorld(true);
-const world = camera.getWorldPosition(new THREE.Vector3());
 
-// expected extents, from the WORLD position expressed in the light's view frame (the module's own math)
-const HALF = 46, DEPTH = 90;
-const basis = new THREE.Matrix4().lookAt(sun.position, new THREE.Vector3(), THREE.Object3D.DEFAULT_UP);
-const sx = new THREE.Vector3(), sy = new THREE.Vector3(), sz = new THREE.Vector3(); basis.extractBasis(sx, sy, sz);
-const expect = (pos) => { const rel = pos.clone().sub(sun.position); const texel = (2 * HALF) / sun.shadow.mapSize.x; const fx = Math.round(rel.dot(sx) / texel) * texel, fy = Math.round(rel.dot(sy) / texel) * texel; const dist = -rel.dot(sz); return { left: fx - HALF, right: fx + HALF, top: fy + HALF, bottom: fy - HALF, near: dist - DEPTH, far: dist + DEPTH }; };
-
-console.log('SHADOW FOLLOW — camera parented to a rig 78 m from the origin');
-const cam = sun.shadow.camera;
-const matrixBefore = cam.projectionMatrix.elements.slice();
-updateRig(T0 + 1000);
-{ const e = expect(world);
-  check('box centred on the WORLD position (left/right)', close(cam.left, e.left) && close(cam.right, e.right), `got ${cam.left.toFixed(2)}..${cam.right.toFixed(2)} want ${e.left.toFixed(2)}..${e.right.toFixed(2)}`);
-  check('box centred on the WORLD position (top/bottom)', close(cam.top, e.top) && close(cam.bottom, e.bottom), `got ${cam.bottom.toFixed(2)}..${cam.top.toFixed(2)} want ${e.bottom.toFixed(2)}..${e.top.toFixed(2)}`);
-  check('near/far bracket the world focus (near may be negative — ortho)', close(cam.near, e.near) && close(cam.far, e.far), `got ${cam.near.toFixed(2)}..${cam.far.toFixed(2)} want ${e.near.toFixed(2)}..${e.far.toFixed(2)}`);
-  const local = expect(camera.position);
-  check('…and NOT on the local head offset', !close(cam.left, local.left, 1) || !close(cam.top, local.top, 1), 'world and local extents coincide — the test cannot tell them apart');
-  const want = new THREE.OrthographicCamera(cam.left, cam.right, cam.top, cam.bottom, cam.near, cam.far).projectionMatrix.elements;
-  check('the projection matrix was rebuilt FROM the new extents', cam.projectionMatrix.elements.some((v, i) => Math.abs(v - matrixBefore[i]) > 1e-6) && cam.projectionMatrix.elements.every((v, i) => Math.abs(v - want[i]) < 1e-6)); }
-console.log('SHADOW FOLLOW — the rig walks 30 m');
-{ rig.position.x += 30; rig.updateMatrixWorld(true); updateRig(T0 + 2000);
-  const e = expect(camera.getWorldPosition(new THREE.Vector3()));
-  check('the box follows the rig', close(cam.left, e.left) && close(cam.top, e.top), `got ${cam.left.toFixed(2)} want ${e.left.toFixed(2)}`); }
+console.log('SUN CASCADES — camera parented to a rig 78 m from the origin');
+{ sunCascades();   // fits them
+  const near = sun.shadow.shadowNode.cams[0], holds = (o) => { const p = new THREE.Vector3(0, 0, -1).applyMatrix4(o).applyMatrix4(near.matrixWorldInverse).applyMatrix4(near.projectionMatrix); return Math.abs(p.x) < 1 && Math.abs(p.y) < 1; };
+  check('the near cascade holds what is a metre ahead of the camera\'s WORLD position, and not of its place in the rig', holds(camera.matrixWorld) && !holds(camera.matrix)); }
 
 console.log('CASTER BUDGET — ranked by WORLD distance');
 { const mk = (id, x, y, z) => { const o = new THREE.Group(); o.position.set(x, y, z); o.add(new THREE.Mesh(new THREE.BoxGeometry())); o.updateMatrixWorld(true); registerCaster(id, o); return o; };

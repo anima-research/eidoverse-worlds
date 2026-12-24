@@ -3,7 +3,6 @@
 // weather_system.js, ringworld.js, ...). When -extras are not installed (404), the engine stays on SkyMesh cleanly
 // without treating their absence as a GPU fault.
 import { THREE, TSL, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
-const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
 import { reportSimplified, clearSimplified } from '../ui/graphics-notice.js';
 import { serverNow } from '../serverclock.js';
@@ -1261,8 +1260,7 @@ async function renderSkyMesh(a) {
 function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, skyOwnsLights = false, { keepExposure = false, fogRgb = null } = {}) {
   if (!skyOwnsLights) {
     sun.intensity = (0.4 + 2.2 * day) * (a.sun ?? 1);
-    skyOwn.hemi = (0.6 + 0.4 * day) * (a.ambient ?? 1) * SHADOW_DEBUG_FILL;
-    if (SHADOW_DEBUG_FILL !== 1 && scene.environment) scene.environmentIntensity = SHADOW_DEBUG_FILL;
+    skyOwn.hemi = (0.6 + 0.4 * day) * (a.ambient ?? 1);
 
     fillLight.color.copy(hemi.color);
     if (sunPos) {

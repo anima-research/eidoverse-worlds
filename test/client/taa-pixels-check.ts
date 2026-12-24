@@ -485,11 +485,11 @@ try {
   // SV1: the sun's cascades are fitted to one view (yours, facing -Z) and drawn by another, a mirror 1 m ahead of you looking back: slabs 4, 13
   // and 20 m behind you each darken the floor under them. By that camera's depth the last two are in a cascade whose tile does not hold them
   // (it read the neighbour's: lit); with "outside a tile is lit" they are lit still
-  const sv1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { renderer } = p, { CascadedSunShadowNode } = await import('/lib/render/sunatlas.js'); p.clear();
+  const sv1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { renderer } = p, { CascadedSunShadowNode } = await import('/lib/render/sunatlas.js'), { pcf5 } = await import('/lib/render/shadowfilter.js'); p.clear();
     const slab = (w, z, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, w === 60 ? 60 : 2), p.mat({ color: 0xc0c0c0 })); m.position.set(0, y, z); m.castShadow = m.receiveShadow = true; p.S.add(m); return m; };
     slab(60, 0, -0.05); const zs = [4, 13, 20]; for (const z of zs) slab(2, z, 5);
     const sun = new THREE.DirectionalLight(0xffffff, 3), you = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 100), cam0 = p.cam.clone(); sun.position.set(0, 10, 0); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); p.S.add(sun, sun.target);
-    const node = sun.shadow.shadowNode = new CascadedSunShadowNode(sun, { cascades: 4, maxFar: 100, margin: 100, normalBiasTexels: 2 }); node.fitCamera = you; you.position.set(0, 1.6, 0); you.updateMatrixWorld();
+    const node = sun.shadow.shadowNode = new CascadedSunShadowNode(sun, { cascades: 4, maxFar: 100, margin: 100, normalBiasTexels: 2 }); sun.shadow.filterNode = pcf5; node.fitCamera = you; you.position.set(0, 1.6, 0); you.updateMatrixWorld();
     p.cam.position.set(0, 1.6, -1); p.cam.lookAt(0, 1.2, 20); p.cam.updateMatrixWorld();
     try { for (let i = 0; i < 6; i++) await p.frame(); const px = p.grab(), g = (x, z) => px[p.at(new THREE.Vector3(x, 0, z)) + 1]; return zs.map((z) => [z, g(0, z), g(2, z)]); }
     finally { p.S.remove(sun, sun.target); sun.dispose(); p.cam.copy(cam0); p.cam.updateMatrixWorld(); }`);

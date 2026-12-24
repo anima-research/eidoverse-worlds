@@ -223,15 +223,13 @@ let goodFor = 0;
 const history = [];
 
 const RESTORE_STREAK = 5, RESTORE_STREAK_MAX = 80, RELAPSE_S = 20;
-const BACKOFF_FLAT = false;
 let pulse = 0;
 let restoreNeed = RESTORE_STREAK;
 const restoredAt = new Map();
 let backoffPresenting = false;
-const backoffOn = () => presentingNow() || BACKOFF_FLAT;
 function noteShed(name) {
   const at = restoredAt.get(name);
-  if (!backoffOn() || at == null || pulse - at > RELAPSE_S) return;
+  if (!presentingNow() || at == null || pulse - at > RELAPSE_S) return;
   restoreNeed = Math.min(RESTORE_STREAK_MAX, restoreNeed * 2);
   if (history.length < 60) history.push(`⟲ ${name} relapsed: next restore after ${restoreNeed}s @${Math.round(performance.now() / 1000)}s`);
 }
@@ -241,7 +239,7 @@ const XR_SLOW = [9, 10], XR_SMOOTH = [97, 100];
 const FLAT_CAP_HZ = 60;
 const XR_DEFAULT_HZ = 72;
 const presentingNow = () => !!renderer.xr?.isPresenting;
-export function targetFps() {
+function targetFps() {
   if (presentingNow()) {
     const fr = renderer.xr.getSession?.()?.frameRate;
     if (Number.isFinite(fr) && fr > 0) return fr;
