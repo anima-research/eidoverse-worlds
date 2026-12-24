@@ -161,6 +161,14 @@ console.log('\n━━ a parented thing keeps its own motion, in its parent\'s fr
   parent.position.set(200, 0, 0); child.position.set(1, 2, 0); parent.updateMatrixWorld(true);
   tickMotion();
   check('…and the 90 m gate reads its world position', child.position.y === 2, `pos=${child.position.toArray()}`);
+  // a whole-entity path whose trajectory crosses past 90 m must not freeze permanently once its current position is > 90 m
+  const train = new THREE.Object3D(); train.position.set(110, 0, 0);
+  train.userData.base = { pos: [0, 0, 0], yaw: 0 };
+  entities.set('train', train);
+  comps.set('train', { motion: { type: 'path', points: [[0, 0, 0], [120, 0, 0]], speed: 10, loop: 'pingpong', t0: Date.now() - 23_000 } });
+  tickMotion();
+  check('a path motion currently > 90 m away still returns into range when its trajectory reaches within 90 m', train.position.x < 20, `x=${train.position.x}`);
+  comps.delete('train'); entities.delete('train');
 }
 
 // I37, the openable half (openable.js skipped userData.mountedTo the same way): a lid parented to its box still opens

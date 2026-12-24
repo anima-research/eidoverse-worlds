@@ -504,7 +504,7 @@ console.log("\n━━ agent: activity dial — the sense is the agent's own to t
   const phrases = LEAVE_REASONS.map((r: string) => leavePhrase(r));
   check("#58 leaveReasonOf normalizes unknown/absent values to 'left' and leavePhrase maps all four reasons distinctly",
     leaveReasonOf("timed-out") === "timed-out" && leaveReasonOf("bogus") === "left" && leaveReasonOf(undefined) === "left"
-      && new Set(phrases).size === 4 && leavePhrase("timed-out") === "timed out" && leavePhrase("kicked") === "was removed",
+      && new Set(phrases).size === 4 && leavePhrase("timed-out") === "lost connection" && leavePhrase("kicked") === "was removed",
     JSON.stringify({ LEAVE_REASONS, phrases }));
 }
 clk.restore();

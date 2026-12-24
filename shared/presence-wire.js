@@ -142,7 +142,7 @@ export function leaveReasonOf(reason) {
 
 export function leavePhrase(reason) {
   switch (reason) {
-    case 'timed-out': return 'timed out';
+    case 'timed-out': return 'lost connection';
     case 'replaced': return 'reconnected elsewhere';
     case 'kicked': return 'was removed';
     default: return 'left';

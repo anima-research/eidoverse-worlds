@@ -473,6 +473,12 @@ function refreshPinned() {
   else { pinned = null; setEmphasis(null); loupeEl.classList.remove('show', 'pinned'); }
 }
 
+function onLeave() {
+  if (!loupeOn || pinned) return;
+  setEmphasis(null);
+  loupeEl.classList.remove('show');
+}
+
 function onClick(ev) {
   if (!loupeOn) return;
   if (pinned) { pinned = null; setEmphasis(null); loupeEl.classList.remove('show', 'pinned'); return; }
@@ -495,9 +501,11 @@ export function setLoupe(onOff) {
   document.body.classList.toggle('loupe-on', loupeOn);
   if (loupeOn) {
     canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerleave', onLeave);
     canvas.addEventListener('click', onClick);
   } else {
     canvas.removeEventListener('pointermove', onMove);
+    canvas.removeEventListener('pointerleave', onLeave);
     canvas.removeEventListener('click', onClick);
     loupeEl.classList.remove('show', 'pinned');
   }
