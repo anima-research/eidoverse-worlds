@@ -15,7 +15,7 @@ import { stubResolve } from '../harness/stub.ts';
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'settings-stubs', setup(b) {
   const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
-  for (const m of ['core', 'base', 'assets', '(xr/)?xr-panels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reach-net', '(audio/)?mic-toggle'])
+  for (const m of ['core', 'base', 'assets', '(xr/)?xr-panels', 'net', 'edit/catalog', 'edit/upload', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reach-net', '(audio/)?mic-toggle'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
 } });
 

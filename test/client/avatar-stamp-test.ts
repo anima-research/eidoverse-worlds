@@ -13,7 +13,7 @@ const S = suite('avatar-stamp');
 const check = (n: string, ok: unknown, d?: unknown) => S.check(n, ok, d);
 const STAMP_STUB = fileURLToPath(new URL('../stubs/avatar-stamp-stub.mjs', import.meta.url));
 plugin({ name: 'avatar-stamp-stubs', setup(b) {
-  for (const m of ['core', 'base', 'assets', 'render/load-work', 'render/render', 'debug/perf-scope', '(ui/)?ui', 'writes', 'build', 'ground-panel', 'sky-panel'])
+  for (const m of ['core', 'base', 'assets', 'render/load-work', 'render/render', 'debug/perf-scope', '(ui/)?ui', 'build', 'ground-panel', 'sky-panel'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: STAMP_STUB }));
 } });
 const { GlobalRegistrator } = await import('@happy-dom/global-registrator');
