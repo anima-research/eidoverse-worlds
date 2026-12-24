@@ -472,9 +472,11 @@ const lockStrengthOf = (id) => {
   if (!bagOf(id)?.lock) return RANK.builder;
   if (!lockStrength.has(id)) { const ask = {}; lockStrength.set(id, ask);
     const again = () => setTimeout(() => { if (lockStrength.get(id) === ask) { lockStrength.delete(id); repaintAll(); } }, lockAsk.next());
-    sendRequest('inspect', { id }).then((r) => { if (lockStrength.get(id) !== ask) return; if (!r?.ok) return again();
+    ask.over = sendRequest('inspect', { id }).then((r) => { if (lockStrength.get(id) !== ask) return; if (!r?.ok) return again();
       const k = r.lock?.rank; lockAsk.reset(); lockStrength.set(id, Number.isFinite(k) ? k : RANK.builder); repaintAll(); }).catch(again); }
   const k = lockStrength.get(id); return Number.isFinite(k) ? k : RANK.builder; };
+/** How strong these locks are, known before anything is decided by it: a promise. One whose answer fails is judged as a builder's. */
+const lockStrengthsKnown = (ids) => Promise.all(ids.map((id) => { lockStrengthOf(id); return lockStrength.get(id)?.over; }));
 const myRank = () => (Number.isFinite(net.myRights?.rank) ? net.myRights.rank : RANK[net.myRights?.role] ?? RANK.builder);
 const lockerOf = (id) => authorityInspect(id)?.touched?.lock?.by ?? null;
 const mayLiftLevel = (id) => myRank() >= lockStrengthOf(id);
@@ -780,8 +782,9 @@ function setEnabled(ids, on) {
   }).finally(() => { enabledSettle++; repaintAll(); });
 }
 /** The padlock of several: lock what isn't, or unlock all. One that would be refused (locked already, or above your rank) refuses the whole request, so it is left out. */
-function toggleLocks(ids) {
-  const on = !ids.every((id) => bagOf(id)?.lock), go = ids.filter((id) => (on ? !bagOf(id)?.lock : mayLiftLevel(id))), stay = on ? [] : ids.filter((id) => !go.includes(id));
+async function toggleLocks(ids) {
+  const on = !ids.every((id) => bagOf(id)?.lock); if (!on) await lockStrengthsKnown(ids);
+  const go = ids.filter((id) => (on ? !bagOf(id)?.lock : bagOf(id)?.lock && mayLiftLevel(id))), stay = on ? [] : ids.filter((id) => bagOf(id)?.lock && !go.includes(id));
   if (go.length) commitEdit(go, 'flags.lock', on);
   if (stay.length) flashHint(`${stay.length} of ${ids.length} stay locked (${lockWord(Math.max(...stay.map(lockStrengthOf)), bagOf(WORLD_ID) ?? {})})`, 4000);
 }

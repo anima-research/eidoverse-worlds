@@ -79,5 +79,10 @@ console.log("the padlock, together:");
   tree(); await H.flush();   // the Hierarchy's padlocks ask how strong each lock is
   await act(() => I.dispatch("hlock")); const on = locks(); tree(); await H.flush();
   await act(() => I.dispatch("hlock"));
-  check("MC7 a builder's padlock locks what isn't locked, and unlocks all but the owner's: that one refused both ways, and the rest with it", on === "true,true,true" && locks() === "true,false,false" && H.toasts.length === 0 && /1 of 3/.test(H.hints.join()), J([on, locks(), H.toasts, H.hints])); }
+  check("MC7 a builder's padlock locks what isn't locked, and unlocks all but the owner's: that one refused both ways, and the rest with it", on === "true,true,true" && locks() === "true,false,false" && H.toasts.length === 0 && /1 of 3/.test(H.hints.join()), J([on, locks(), H.toasts, H.hints]));
+
+  H.actor = "olive"; pick({ m1: { mesh: box }, m2: { mesh: box } });
+  H.W.call("set", { id: "m1", component: "lock", value: true }); H.actor = "bob"; H.W.call("set", { id: "m2", component: "lock", value: true }, "bob"); H.sync(); H.hints.length = H.toasts.length = 0;
+  await act(() => I.dispatch("hlock"));
+  check("MC8 the first click unlocks what it may, though nothing on the page has asked yet how strong the locks are", !!c("m1").lock && !c("m2").lock && H.toasts.length === 0 && /1 of 2/.test(H.hints.join()), J([!!c("m1").lock, !!c("m2").lock, H.toasts, H.hints])); }
 done();
