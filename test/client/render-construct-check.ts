@@ -44,7 +44,8 @@ const is = (c: number[], hue: "red" | "green") => hue === "red" ? c[0] > c[1] + 
 try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     // "keep full detail": this page draws on SwiftShader, slow enough that the governor sheds its rungs in ~20 s (render-real's reason)
-    try { localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { 'quality.fullDetail': true } })); } catch {}
+    // shadows off, and my own body hidden (below): no row looks at either, and on four cores they are two fifths of every frame
+    try { localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { 'quality.fullDetail': true, 'shadows.enabled': false } })); } catch {}
     const g = globalThis; g.__errs = []; addEventListener('error', (e) => g.__errs.push('error: ' + e.message));
     addEventListener('unhandledrejection', (e) => g.__errs.push('rejection: ' + (e.reason?.message ?? e.reason)));
     const n = g.__made = { gl: 0, gpu: 0 };
@@ -57,6 +58,7 @@ try {
   await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}&webgl=1` });
   await until("The test page has joined the test world.", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
   await until("The client has finished loading the world.", () => js("return (await import('/lib/boot.js')).bootDone();").catch(() => false), { ms: 90000 });
+  await js("EW.me().root.visible = false; return true;");
   // these rows are about the scene's own plain lights, so the world is one from before the founding light: no key light, no ambient colour
   const bared = await js(`const { sendRequest } = await import('/lib/net.js'); return [await sendRequest('delete', { id: 'key-light' }), await sendRequest('set', { id: '@world', component: 'environment', value: { tonemapMode: 'neutral' } })].map((r) => r.ok);`);
   check("(setup) The founding light is taken away, and the scene's plain lights light the world.", bared?.every?.((x: any) => x === true), JSON.stringify(bared));
