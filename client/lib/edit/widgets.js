@@ -274,7 +274,7 @@ export const WIDGETS = {
       const paint = () => sl.style.setProperty('--p', `${((sl.value - lo) / (hi - lo || 1)) * 100}%`);
       const num = stepper(+(f.value ?? lo), numOf(f, f.value ?? lo), (v, o) => { sl.value = v; paint(); edit(f.k, v, null, o); });
       paint();
-      const face = () => { paint(); num.update(numOf(f, +sl.value)); };
+      const face = () => { paint(); num.update({ ...numOf(f, +sl.value), mixed: false }); };
       // a bar let go after Esc still says input and change, by the pointer: until it lifts, they put it back where it was
       let from = +sl.value, gone = false, unlisten = null;
       const over = () => { unlisten?.(); unlisten = null; };

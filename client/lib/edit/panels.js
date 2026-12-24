@@ -518,35 +518,32 @@ function resetTransform(what) {
 
 let painted = [];
 
+/** Several things: the cards of one, with what they all have (R 12-23). A value that differs shows — and typing sets every one. */
 function multiFields(ids) {
-  const act = ids.includes(Sel.active()) ? Sel.active() : ids[0];
-  const order = [act, ...ids.filter((x) => x !== act)];
-  const schemas = order.map((id) => schemaFor(id));
-  const chans = schemas.map((sc) => new Map(channels(sc).map((c) => [c.key, c])));
-  const others = order.slice(1).map(thingName);
+  const act = ids.includes(Sel.active()) ? Sel.active() : ids[0], rest = ids.filter((x) => x !== act), others = rest.map((x) => schemaFor(x)), schema = schemaFor(act);
+  const all = (test) => { const n = ids.filter(test).length; return { on: n === ids.length, some: n > 0 && n < ids.length }; };
+  const off = all((id) => state.st.entities[id]?.disabled !== true), mine = all(isMineHidden), lk = all((id) => !!bagOf(id)?.lock), some = 'Some are, some aren\'t. ';
   const f = [
+    { ...enabledBox(act), value: off.on, mixed: off.some, hint: `${off.some ? some : ''}Tick or untick to switch all ${ids.length} on or off for everyone.` },
     { t: 'info', label: '', vrLabel: 'selection', value: thingName(act), bar: true, cls: 'sp-title' }, idHandleRow(act),
-    { t: 'info', label: '', value: `+ ${ids.length - 1} more`, bar: true, cls: 'sp-more', hint: `also selected: ${others.join(', ')}` },
-    { t: 'info', label: '', value: 'typing sets every one · Ctrl-click to drop one · one undo' },
+    { t: 'info', label: '', value: `+ ${rest.length} more`, bar: true, cls: 'sp-more', hint: `also selected: ${rest.map(thingName).join(', ')}. Ctrl-click one to drop it.` },
+    { t: 'btn', k: 'myhide', icon: mine.on ? 'eyeOff' : 'eye', label: '', on: mine.on, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-mine', hint: `${mine.some ? some : ''}Only you: ${mine.on ? 'show' : 'hide'} all ${ids.length} in YOUR view. Nobody else is affected.` },
+    { t: 'btn', k: 'hlock', icon: lk.on ? 'lock' : 'lockOpen', label: '', on: lk.on, bar: true, deskOnly: true, cls: 'sp-iconbtn', hint: `${lk.some ? some : ''}${lk.on ? 'Unlock' : 'Lock'} all ${ids.length}.` },
   ];
-  f.push({ t: 'group', k: 'channels', label: 'Channels (shared)', open: true });
-  for (const c of chans[0].values()) {
-    const all = chans.map((m) => m.get(c.key)).filter(Boolean);
-    if (all.length !== ids.length) continue;
-    const mixed = all.some((x) => Math.abs(x.value - c.value) > 1e-9);
-    f.push({ ...c, k: `ch:${c.key}`, label: c.group === 'pos' ? c.label : `${c.group} · ${c.label ?? c.k}`, compact: true, mixed,
-      disabled: all.some((x) => x.disabled), driven: undefined, hint: mixed ? '— : it differs across the selection; typing sets every one' : c.hint });
-  }
-  f.push({ t: 'group', k: 'flags', label: 'Flags', open: true });
-  for (const k of ['lock', 'hidden']) {
-    const vals = ids.map((id) => bagOf(id)?.[k] === true);
-    const on = vals.every(Boolean), mixed = vals.some(Boolean) && !on;
-    f.push({ t: 'check', k: `ed:flags.${k}`, label: k === 'lock' ? 'locked in place' : 'hidden', value: on, mixed, hint: mixed ? '— : some are, some aren\'t; checking sets every one' : undefined });
-  }
+  const shared = (addr, r) => {
+    if (!SHARED_ROWS.has(r.t)) return null;
+    const theirs = others.map((sc) => fieldAt(sc, addr)); if (theirs.some((x) => x?.t !== r.t)) return null;
+    const mixed = theirs.some((x) => (typeof r.value === 'number' && typeof x.value === 'number' ? Math.abs(x.value - r.value) > 1e-9 : JSON.stringify(x.value ?? null) !== JSON.stringify(r.value ?? null)));
+    const face = !mixed ? {} : r.t === 'text' ? { value: '', placeholder: '—' } : r.t === 'enum' ? { value: DIFFERS, options: [{ v: DIFFERS, label: '—' }, ...(r.options ?? [])] } : r.t === 'color' ? { label: `${r.label ?? ''} —` } : {};
+    return { ...r, ...face, disabled: r.disabled || theirs.some((x) => x.disabled) || undefined, driven: undefined, mixed, ...(mixed ? { hint: `They differ. ${r.t === 'num' || r.t === 'text' ? 'Typing' : 'Choosing'} sets every one.${r.hint ? `\n${r.hint}` : ''}` } : {}) };
+  };
+  const has = (sec) => sec.present !== false && others.every((sc) => sc.sections?.list.some((x) => wireOf(x) === wireOf(sec) && x.present !== false));
+  if (schema.sections) pushCards(f, schema, act, { shared, has });
   f.push({ t: 'btn', k: 'remove', label: `remove ${ids.length}`, danger: true, vrOnly: true });
-  painted = f;
-  return f;
+  painted = filterFields(f, ifilter);
+  return painted;
 }
+const DIFFERS = '__differs', SHARED_ROWS = new Set(['num', 'range', 'check', 'enum', 'color', 'text', 'vec3']);
 
 let ifilter = '';
 function filterFields(f, q) {
@@ -576,20 +573,22 @@ function cardRow(schema, id, addr) {
   return r;
 }
 function pushCards(f, schema, id, opts = {}) {
-  const { locked = false, afterTransform = [], away = null } = opts;
-  const touched = id !== WORLD_ID ? authorityInspect(id)?.touched ?? {} : {};
+  const { locked = false, afterTransform = [], away = null, shared = null, has = null } = opts;   // shared, has: several things (multiFields)
+  const touched = id !== WORLD_ID && !shared ? authorityInspect(id)?.touched ?? {} : {};
   for (const sec of schema.sections.list) {
     if (sec.type === 'Parent' && !opts.withParent) continue;
+    if (has && !has(sec)) continue;
+    const before = f.length;
     const key = `c:${sec.key ?? sec.type}`;
     const prov = sec.present !== false ? touchLine(touched[wireOf(sec)]) : null;
-    const acts = sec.removable && sec.key ? [{ k: `ed:remove.${sec.key}`, icon: 'x', title: `remove ${sec.title}`, danger: true }] : [];
+    const acts = sec.removable && sec.key && !shared ? [{ k: `ed:remove.${sec.key}`, icon: 'x', title: `remove ${sec.title}`, danger: true }] : [];
     const dot = sec.trusted ? 'trusted' : sec.draft ? 'draft' : (sec.key && String(sec.key).includes('/') ? 'foreign' : null);
     const isCard = sec.type !== 'Transform';
     f.push({ t: 'group', k: key, ...(isCard ? { card: true } : {}), actions: acts, ...(dot ? { dot } : {}), label: `${sec.title}${locked && sec.type === 'Transform' ? ' 🔒' : ''}${sec.present === false ? ` · ${absentWord(sec.type)}` : ''}`, ...(away && sec.type === 'Transform' ? away : {}), hint: `${prov ? `${prov}\n` : ''}${sec.summary} — ${sec.category} · engine record ${(sec.hash ?? 'draft').slice(0, 12)}${sec.status ? ` · ${sec.status}${sec.status === 'trial' ? ' (its shape may change during the alpha)' : ''}` : ''}${sec.part ? ` · part: ${sec.part}` : ''}`, open: isOpen(id, key), ...(prov ? { prov } : {}) });
-    for (const [label, value] of sec.info ?? []) f.push({ t: 'info', label, value });
+    if (!shared) for (const [label, value] of sec.info ?? []) f.push({ t: 'info', label, value });
     const quat = [];
     for (const addr of sec.fields) {
-      const r = cardRow(schema, id, addr); if (!r || r.alias) continue;
+      let r = cardRow(schema, id, addr); if (!r || r.alias || (shared && !(r = shared(addr, r)))) continue;
       if (r.row === 'quat' || addr === 'rot.order') quat.push(r); else f.push(r);
     }
     if (quat.length && sec.quatOpen && (isOpen(id, key) || ifilter.trim())) {
@@ -597,7 +596,8 @@ function pushCards(f, schema, id, opts = {}) {
       f.push({ t: 'group', k: qk, label: 'Advanced', hint: 'rotation order and the quaternion (the rotation as it is stored: four numbers that never gimbal-lock) — rarely needed until rigs', open: isOpen(id, qk) });
       f.push(...quat);
     }
-    if (sec.removable && sec.key) f.push({ t: 'btn', k: `ed:remove.${sec.key}`, label: `remove ${sec.title}`, danger: true, vrOnly: true });
+    if (shared && f.length === before + 1) f.pop();   // nothing in it they can share
+    if (sec.removable && sec.key && !shared) f.push({ t: 'btn', k: `ed:remove.${sec.key}`, label: `remove ${sec.title}`, danger: true, vrOnly: true });
     if (sec.type === 'Transform' && afterTransform.length) f.push(...afterTransform);
   }
 }
@@ -814,6 +814,8 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   }
   if (action === 'ifilter') { ifilter = String(payload ?? ''); repaintAll(); return; }
   if (action.startsWith('selup:')) { sceneSelect(action.slice(6)); return; }
+  const many = id && id !== WORLD_ID && selection().length > 1 ? selection() : null;
+  if (action === 'myhide' && many) { const on = !many.every(isMineHidden); for (const x of many) if (isMineHidden(x) !== on) toggleMineHidden(x); repaintAll(); return; }
   if (action === 'myhide' && id && id !== WORLD_ID) { myHide(id); return; }
   if (action === 'retry' && id && id !== WORLD_ID) { retryMaterialization(id); repaintAll(); return; }
   const canEditHere = id === WORLD_ID ? Edits.hasBuildRights() : hasLevel(lvl, 'edit');
@@ -823,6 +825,8 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     const ids = id === WORLD_ID ? null : selection();
     const r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels');
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
+  if (action === 'hlock' && many) { commitEdit(many, 'flags.lock', !many.every((x) => bagOf(x)?.lock)); return; }
+  if (action === 'henabled' && many) { commitEdit(many, 'flags.disabled', payload === false); return; }
   if (action === 'hlock' && id && id !== WORLD_ID) { commitEdit(id, 'flags.lock', !bagOf(id)?.lock); return; }
   if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
   if (action === 'ed:grabbable.gripedit') { openGripEditor(id); return; }
@@ -862,6 +866,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     if (live) { if (/^(ch|ed):/.test(action)) commitEdit(ids, action.slice(3), payload, opts); return; }
     if (action === 'remove') { removeMany(ids); return; }
     if (action.startsWith('ch:') || action.startsWith('ed:')) {
+      if (payload === DIFFERS) return;
       const key = action.slice(3);
       const isDelta = typeof payload === 'object' && payload && 'delta' in payload;
       const vs = resolveDeltaEach(ids, action, payload, (each) => fieldAt(schemaFor(each), key), painted);
