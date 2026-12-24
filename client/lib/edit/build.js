@@ -293,7 +293,6 @@ const dragCancels = [];
 /** Another surface's drag (gizmo.js) ends with this one. */
 export function onDragCancel(fn) { dragCancels.push(fn); }
 /** Measure every selected thing's box again now. */
-export function refreshOutline() { drawOutlines(); }
 onEditHold((id) => {
   if (dragging && (dragging.g ? MM.idsOf(dragging.g) : [dragging.id]).includes(id)) return true;
   const sid = mode === 'edit' ? primaryThing() : null;

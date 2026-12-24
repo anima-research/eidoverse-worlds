@@ -27,7 +27,7 @@ const MAIN: Record<string, { was: string; value: unknown }> = {
   "sky.detail": { was: "ew-sky-quality", value: "balanced" },          // sky.js: === 'high' ? 'high' : 'balanced'
   "sky.clouds": { was: "ew-cloud-quality", value: "medium" },          // sky.js: ?? 'medium'
   "grass.density": { was: "ew-grass-quality", value: "full" },         // grass_quality.js: : 'full'
-  "textures.anisotropy": { was: "ew-anisotropy", value: 4 },           // anisotropy.js (#449): ANISO_DEFAULT
+  "textures.anisotropy": { was: "ew-anisotropy", value: 4 },           // anisotropy.js (#449)
   "models.detail": { was: "ew-model-quality", value: "balanced" },     // lod_policy.js: 'auto' is the plain distance band
 };
 

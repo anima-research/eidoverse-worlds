@@ -37,7 +37,7 @@ const giOn = () => settings.effective('gi.enabled');
 
 // What one bake may hold, since a page builds and draws it: the strongest lights at the volume (each a real three light in every
 // proxy material's shader; 16 is the most the rig ever lights at once), the largest meshes (each step draws them into six faces).
-export const GI_BOUNDS = Object.freeze({ lights: 16, meshes: 256 });
+const GI_BOUNDS = Object.freeze({ lights: 16, meshes: 256 });
 const CUBE = 16;   // px a side of the six pictures each light probe takes
 
 // ---- pure: what to bake ----

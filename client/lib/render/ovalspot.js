@@ -16,7 +16,7 @@ import { If, float, positionWorld, renderGroup, uniform, vec3, vec4 } from 'thre
 
 const EVEN = 1e-3, THIN = 0.05;   // a scale this near even is even (a pose read back from a matrix); the thinnest beam, of its width
 /** A scale's [x, y] shares of the wider axis, or null for an even one. */
-export function ovalOf(scale) {
+function ovalOf(scale) {
   const x = Math.abs(scale?.x ?? scale?.[0] ?? 1), y = Math.abs(scale?.y ?? scale?.[1] ?? 1), m = Math.max(x, y);
   return !(m > 0) || !Number.isFinite(m) || Math.abs(x - y) <= EVEN * m ? null : [Math.max(THIN, x / m), Math.max(THIN, y / m)];
 }

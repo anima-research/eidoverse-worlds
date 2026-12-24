@@ -61,7 +61,6 @@ const _rq = new THREE.Quaternion();
 const _rq2 = new THREE.Quaternion();
 const _rq3 = new THREE.Quaternion();
 const _rv = new THREE.Vector3();
-const _rv2 = new THREE.Vector3();
 const _rv3 = new THREE.Vector3();
 const _rv4 = new THREE.Vector3();
 const _Y2 = new THREE.Vector3(0, 1, 0);

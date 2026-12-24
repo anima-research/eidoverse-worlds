@@ -15,14 +15,14 @@
 //           shadow_bias / 100 × (diameter + pancake) × the disk, over the tile's depth span
 // shadow.mapSize is the atlas (shadows.sunResolution); a cascade's tile is half of it each way, as Godot's quadrants.
 import { Compatibility, DepthTexture, GreaterEqualCompare, LessEqualCompare, LinearFilter, NearestFilter,
-  RedFormat, ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, Frustum, WebGPUCoordinateSystem } from 'three/webgpu';
+  RedFormat, ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, WebGPUCoordinateSystem } from 'three/webgpu';
 import { FOOTPRINT_TEXELS } from './shadowfilter.js';
 import { softSun } from './softshadow.js';
 import { Fn, If, abs, all, float, mix, normalWorld, positionView, reference, renderGroup, shadowPositionWorld, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl';
 
-export const SPLITS = [0.1, 0.2, 0.5];          // Light3D directional_shadow_split_1..3
+const SPLITS = [0.1, 0.2, 0.5];          // Light3D directional_shadow_split_1..3
 export const BLEND = 0.1;                         // pssm_blend: smoothstep(split − 0.1 split, split)
-export const FADE_START = 0.8;                    // DirectionalLight3D directional_shadow_fade_start
+const FADE_START = 0.8;                    // DirectionalLight3D directional_shadow_fade_start
 const DEPTH_BIAS = 0.1, PANCAKE = 20;             // shadow_bias, directional_shadow_pancake_size defaults
 const DISK = 2;                                   // Godot's soft shadow filter at its default, Soft Low: a disk of 2 texels
 

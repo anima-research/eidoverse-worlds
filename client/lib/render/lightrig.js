@@ -244,14 +244,12 @@ sun.castShadow = true;
 bornDrawn(sun);
 reassertShadowPref();
 settings.subscribe('shadows.enabled', setShadows);
-export const shadowRes = () => settings.get('shadows.sunResolution');
 const lampMapFor = (n) => Math.round(SHADOW_MAP * (n / 2048));
 export function setShadowRes(n) {
   sizeShadowMap(sun, n);
   _dialMap = lampMapFor(n);
 }
-sun.shadow.mapSize.set(shadowRes(), shadowRes());
-_dialMap = lampMapFor(shadowRes());
+{ const n = settings.get('shadows.sunResolution'); sun.shadow.mapSize.set(n, n); _dialMap = lampMapFor(n); }
 settings.subscribe('shadows.sunResolution', setShadowRes);
 // The sun's shadow: four cascades in one map (sunatlas.js), so one sampler. Normal bias in texels of a cascade's tile: Godot's
 // DirectionalLight3D shadow_normal_bias default (light_3d.cpp:638)
@@ -602,7 +600,7 @@ function writeSpots() {
   }
 }
 let _lastShadeTick = 0;
-export const HANDOVER_MS = 150;
+const HANDOVER_MS = 150;
 const shown = new Array(N_SLOTS).fill(null);
 const gain = new Array(N_SLOTS).fill(0);
 let lastWrite = 0;

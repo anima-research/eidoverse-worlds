@@ -5,19 +5,12 @@ import { settings, SETTINGS } from '../settings.js';
 // read into it once, as every row's old key is)
 const ROW = 'textures.anisotropy';
 export const ANISO_LEVELS = SETTINGS[ROW].values;
-/** The level saved in this browser: what the Settings dial shows. */
-export const storedAnisotropy = () => settings.get(ROW);
 // Read once, when the page boots: a change applies on reload, so the image cache, the model cache and the VRM pool only
 // ever hold textures at one level.
-let booted = storedAnisotropy();
+let booted = settings.get(ROW);
 /** The level this page's textures upload at. */
 export const anisotropy = () => booted;
-/** Saves a level for the next load; anything that is not a level is ignored. */
-export function setAnisotropy(n) {
-  if (!ANISO_LEVELS.includes(+n)) return;
-  settings.set(ROW, +n);
-}
-export function __resetForTest() { booted = storedAnisotropy(); }
+export function __resetForTest() { booted = settings.get(ROW); }
 /** The most a texture may state: "as high as the viewer's dial goes". */
 export const ANISO_MAX = ANISO_LEVELS[ANISO_LEVELS.length - 1];
 /** A caller's own level, when it stated one: a finite number of at least 1, rounded down (WebGPU's maxAnisotropy is an

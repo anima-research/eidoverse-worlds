@@ -345,7 +345,7 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
   const Sel = await import('../../client/lib/edit/selection.js');
   stub.entities.clear();
   for (const [id, x] of [['seen', 1], ['eyed', 2], ['coming', 3]] as const) { const o = new stub.THREE.Group(); o.userData.entityId = id; o.userData.loading = id === 'coming'; o.position.set(x, 0, 0); stub.entities.set(id, o); }
-  asRole('builder'); build.setBuildMode(true); toggleMineHidden('eyed'); Sel.set(['seen', 'eyed', 'coming']); build.refreshOutline();
+  asRole('builder'); build.setBuildMode(true); toggleMineHidden('eyed'); Sel.set(['seen', 'eyed', 'coming']);
   const marks = build.selectionMarks(), at = (marks.find((m: any) => m.id === 'coming')?.box as any)?.at;
   check('a selected thing hidden in my view wears no box, and one still loading wears a small one where it stands, not at the origin', marks.map((m: any) => m.id).join() === 'seen,coming' && JSON.stringify(at) === '[3,0,0]', JSON.stringify([marks.map((m: any) => m.id), at]));
   toggleMineHidden('eyed'); build.setBuildMode(false);

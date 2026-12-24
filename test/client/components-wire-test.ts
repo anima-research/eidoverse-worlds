@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { COMPONENTS } from '../../shared/protocol/componentspec.js';
 const LD = (await import('../../shared/protocol/componentspec.js')).materialize('light', {}).value;   // the registry's light, a point's defaults written in (intensity is by kind: its when rules)
 import { suite } from "../gate/suite.ts";
 

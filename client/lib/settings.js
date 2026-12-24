@@ -131,7 +131,7 @@ export const lightBudget = () => LIGHT_BUDGET[settings.tier()];
 const storeGet = (store, k) => { try { return store?.getItem(k) ?? null; } catch { return null; } };
 const storePut = (store, k, v) => { try { store?.setItem(k, v); } catch { /* private mode: held for the session */ } };
 
-export function validFor(row, v) {
+function validFor(row, v) {
   if (!row) return false;
   if (row.type === 'bool') return typeof v === 'boolean';
   return row.values.includes(v);

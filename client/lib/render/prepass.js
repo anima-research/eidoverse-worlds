@@ -17,9 +17,9 @@ import { pass, mrt, normalView, screenUV, vec4, float, materialReference, step, 
 // writes no depth or no colour (sky domes, overlay gizmos, masks), anything marked userData.noPrePass (sky.js marks the sky
 // it owns), or an alpha-tested cutout (leaves, lace): the override would draw its card solid, and a solid card darkens
 // everything round it. A cutout is not an occluder here, and its pixels read the occlusion of what is behind them.
-export const inPrePass = (o, m) => !!o?.isMesh && !o.isLine2 && !o.isLineSegments2 && !o.isSprite && m?.depthWrite !== false
+const inPrePass = (o, m) => !!o?.isMesh && !o.isLine2 && !o.isLineSegments2 && !o.isSprite && m?.depthWrite !== false
   && m?.colorWrite !== false && !(m?.alphaTest > 0) && o.userData?.noPrePass !== true;
-export const UNLIT_MARK = 0.5;
+const UNLIT_MARK = 0.5;
 /** 1 where the pre-pass drew a surface that takes ambient light, else 0 (unlit, or nothing drawn): from the normal's length. */
 export const receivesAmbient = (normal) => step(0.75, length(normal.sample(screenUV).xyz));
 export const unlit = (m) => m?.isMeshBasicMaterial === true;   // NodeMaterial copies the classic flag, so MeshBasicNodeMaterial has it too

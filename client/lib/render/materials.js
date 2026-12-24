@@ -1,5 +1,5 @@
 import { THREE, TSL, sun, ground, renderer } from '../core.js';
-import { report, CONFIG, bus } from '../base.js';
+import { report, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { registerFoliage } from '../vegetation/foliage.js';
 import { state } from '../state.js';

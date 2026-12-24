@@ -31,7 +31,7 @@ import { staticSet, signatureOf, moves, touchesRoom } from './static-room.js';
 import { foldOfView, reflectionProbesOf } from '../../../shared/zone.js';
 
 /** What one world may ask of a visitor: the probes nearest the view, each one's largest meshes and strongest lamps. */
-export const PROBE_BOUNDS = Object.freeze({ probes: 3, meshes: 256, points: 8, spots: 4 });
+const PROBE_BOUNDS = Object.freeze({ probes: 3, meshes: 256, points: 8, spots: 4 });
 const FACE = 256, SKIN = 0.05;   // px a side; m past the box that still count as in it (its walls' own faces)
 const QUIET_MS = 1500, HOUR_MS = 30000, EASE_MS = 500;   // the world still for so long; an hour's change waits this long after the last picture; a new picture comes in over this
 const SETTLE_MS = 60000;   // a world this new may still be waiting for its sky: a changed hour, or a sky painted anew, waits for quiet alone

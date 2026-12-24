@@ -189,11 +189,8 @@ console.log('KTX2 — a compressed image takes its level before the upload too')
   const up = stub.uploads.slice(from);
   check('K1 the KTX2 branch, dial 16: a stated 16 uploads at 16, an unstated one at 1', parsed === 2 && up.find((u: any) => u.tex === t1)?.anisotropy === 16 && up.find((u: any) => u.tex === td)?.anisotropy === 1, { parsed, err, up: up.map((u: any) => u.anisotropy) }); }
 
-console.log('PREF — setAnisotropy, an old ew-anisotropy, storage that throws, and the level read once at boot');
+console.log('PREF — an old ew-anisotropy, storage that throws, and the level read once at boot');
 { bootAt(null);
-  M.setAnisotropy(8);
-  for (const bad of [3, 0, 32, 'x', NaN]) M.setAnisotropy(bad);
-  check('M2 setAnisotropy(8) stores 8 in the settings row and storedAnisotropy() reads it back; 3, 0, 32, "x", NaN after it store nothing', storedRow() === 8 && M.storedAnisotropy() === 8, storedRow());
   // #449's own key, ew-anisotropy, is the row's old key: a browser that set it before the settings table keeps its level
   const fake = (m: Record<string, string>) => ({ getItem: (k: string) => m[k] ?? null, setItem: (k: string, v: string) => { m[k] = v; } });
   const old = (raw: string) => SET.makeSettings({ store: fake({ 'ew-anisotropy': raw }) }).get(ROW);
@@ -206,11 +203,11 @@ console.log('PREF — setAnisotropy, an old ew-anisotropy, storage that throws, 
 { bootAt('8');
   const pic = { srgb: true, anisotropy: 16 };
   const before = await load(undefined), img = await image(undefined, pic);
-  M.setAnisotropy(16);
+  SET.settings.set(ROW, 16);
   const after = await load(undefined), img2 = await image(undefined, pic);
   check('R1 booted at 8, the dial set to 16 mid-session: a new model and a new picture still upload at 8, and 16 is what is stored',
-    all(before, 8) && all(after, 8) && img.at.join() === '8' && img2.at.join() === '8' && M.storedAnisotropy() === 16,
-    { before: before.levels, after: after.levels, img: img.at, img2: img2.at, stored: M.storedAnisotropy() }); }
+    all(before, 8) && all(after, 8) && img.at.join() === '8' && img2.at.join() === '8' && SET.settings.get(ROW) === 16,
+    { before: before.levels, after: after.levels, img: img.at, img2: img2.at, stored: SET.settings.get(ROW) }); }
 
 // every texture level the client writes goes through the dial: a fixed level anywhere in client/lib is a texture the
 // viewer's ceiling cannot reach (the XR panels, signs, pointer and ring icons each had a fixed 4; an HTMLMesh a vendored 16)

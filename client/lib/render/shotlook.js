@@ -10,7 +10,7 @@ import { giDebug } from './gi.js';
 /** What a quality holds: the look a tier sets that changes live (post effects, anti-aliasing, debanding, shadows). The sky, grass
  *  and model detail stay the renderer's; a setting that needs a reload (MSAA, the lamp count) is never held (settings.hold); GI
  *  has no tiers yet (off on every one), so holding it would only take a baked grid away. */
-export const SHOT_LOOK = ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'render.screenSpaceAA', 'render.debanding',
+const SHOT_LOOK = ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', 'post.autoExposure', 'render.screenSpaceAA', 'render.debanding',
   'render.mirrors', 'shadows.enabled', 'shadows.sunResolution', 'shadows.casters', 'shadows.spotResolution', 'shadows.groundCue'];
 
 /** Hold `quality`'s values of SHOT_LOOK over the renderer's own for at most `ms`; returns the release. */

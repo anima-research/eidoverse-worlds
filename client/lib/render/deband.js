@@ -5,7 +5,7 @@ import { Fn, vec2, vec3, vec4, dot, fract, uniform, screenCoordinate } from 'thr
 import { settings } from '../settings.js';
 import { keepPanels } from './panelmark.js';
 
-export const uDeband = uniform(settings.effective('render.debanding') ? 1 : 0);
+const uDeband = uniform(settings.effective('render.debanding') ? 1 : 0);
 settings.subscribe('render.debanding', (v) => { uDeband.value = v ? 1 : 0; });
 
 const dither = Fn(() => fract(vec3(dot(vec2(171, 231), screenCoordinate.xy)).div(vec3(103, 71, 97))).sub(0.5).div(255));

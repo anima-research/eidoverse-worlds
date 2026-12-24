@@ -4,13 +4,13 @@ import { Fn, uniform, uv, vec2, vec3, vec4, ivec2, float, max, min, clamp, mix, 
 import { velocityOutput, reactiveOutput, makeVelocityNode, cameraPositionPrevious, cameraMotion } from './velocity.js';
 
 export const TAA_SAMPLES = 16;              // Godot's jitter count and blend (RPC_16)
-export const TAA_BLEND = 1 / TAA_SAMPLES;
-export const TAA_MOTION_COLLAPSE = 0.02;   // Godot: the box is gone once the nearest motion is 2% of the screen a frame
-export const TAA_DISOCCLUSION = 0.05;      // nearer by 5% of the depth: another surface (TG2)
+const TAA_BLEND = 1 / TAA_SAMPLES;
+const TAA_MOTION_COLLAPSE = 0.02;   // Godot: the box is gone once the nearest motion is 2% of the screen a frame
+const TAA_DISOCCLUSION = 0.05;      // nearer by 5% of the depth: another surface (TG2)
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
-export const TAA_JITTER = Object.freeze(Array.from({ length: TAA_SAMPLES }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]));
+const TAA_JITTER = Object.freeze(Array.from({ length: TAA_SAMPLES }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5]));
 /** Godot's variance_dynamic: 1.1 × 1080 / lines, held to [0.75, 1] */
-export const taaGamma = (lines) => Math.min(1, Math.max(0.75, 1.1 * 1080 / Math.max(1, lines)));
+const taaGamma = (lines) => Math.min(1, Math.max(0.75, 1.1 * 1080 / Math.max(1, lines)));
 
 // one velocity node for the page (so toggling TAA reuses each material's build, as ao.js's context), through the unjittered projection
 const UNJITTERED = new THREE.Matrix4();

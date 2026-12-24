@@ -29,7 +29,7 @@ export function mappable(x) {
 }
 const _v = new THREE.Vector3(), _m = new THREE.Matrix4();
 /** A mesh's triangles in the volume's frame, in the order it draws them: Float32Array, triangles × 9. */
-export function trianglesOf(x, toLocal) {
+function trianglesOf(x, toLocal) {
   const g = x.geometry, p = g.attributes.position, ix = g.index, n = Math.floor((ix ? ix.count : p.count) / 3), out = new Float32Array(n * 9);
   _m.multiplyMatrices(toLocal, x.matrixWorld);
   for (let i = 0; i < n * 3; i++) { _v.fromBufferAttribute(p, ix ? ix.getX(i) : i).applyMatrix4(_m); out[i * 3] = _v.x; out[i * 3 + 1] = _v.y; out[i * 3 + 2] = _v.z; }
@@ -77,7 +77,7 @@ export function cornersOf(m, plan) {
 // ---- the room's bounce light at a point, from the probes just baked (what gigrid.js's shader reads, on the processor) ----
 const _sh = new Float64Array(27);
 /** `sh`: Float32Array probes × 27 (stored order), the bounce alone. out[0..2] += what a surface at `p` facing `n` receives. */
-export function addBounce(sh, counts, size, falloff, p, n, out) {
+function addBounce(sh, counts, size, falloff, p, n, out) {
   const [nx, ny, nz] = counts, f = [0, 0, 0], i0 = [0, 0, 0]; let fade = 1, past = 0;
   for (let k = 0; k < 3; k++) {
     const range = size[k], last = counts[k] - 1, x = [p.x, p.y, p.z][k] + [n.x, n.y, n.z][k] * (range / last) * 0.5, over = Math.max(0, Math.abs([p.x, p.y, p.z][k]) - range / 2); past += over * over;
@@ -156,7 +156,7 @@ export function* light(plan, room, lamps, bounce) {
 
 // ---- showing a stored one ----
 /** A stored lightmap (shared/gilightmap.js decodeLightmap's) as a texture three's material.lightMap reads through the second UVs. */
-export function textureOf({ width, height, texels }) {
+function textureOf({ width, height, texels }) {
   const data = new Uint16Array(width * height * 4), c = [0, 0, 0], one = THREE.DataUtils.toHalfFloat(1);
   for (let i = 0; i < texels.length; i++) { unpackRGB9E5(texels[i], c); for (let k = 0; k < 3; k++) data[i * 4 + k] = THREE.DataUtils.toHalfFloat(Math.min(HALF_MAX, c[k])); data[i * 4 + 3] = one; }
   const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.HalfFloatType);

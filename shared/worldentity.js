@@ -68,9 +68,9 @@ export function worldOf({ components = [], stamps = {} } = {}) {
 }
 
 /** The skies a world can have, by the name people know them by. */
-export const SKY_KINDS = [{ v: 'skymesh', label: 'Default' }, { v: 'eidoverse', label: 'Eanpa Sky' }];
+const SKY_KINDS = [{ v: 'skymesh', label: 'Default' }, { v: 'eidoverse', label: 'Eanpa Sky' }];
 /** The timezone meant by `text`: its full name, or its city alone ("los angeles"); null when there is no such place. */
-export function zoneNamed(text) {
+function zoneNamed(text) {
   const t = String(text).trim().replace(/\s+/g, '_'); if (t.toUpperCase() === 'UTC') return 'UTC';
   // a short name (PST, EST) is a zone to one program and unknown to another, so the page and the server would tell different times
   if (!t.includes('/')) return Intl.supportedValuesOf('timeZone').find((z) => z.toLowerCase().endsWith(`/${t.toLowerCase()}`)) ?? null;

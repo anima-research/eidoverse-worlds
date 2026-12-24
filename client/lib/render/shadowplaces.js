@@ -9,7 +9,8 @@
 // three lost its shadow when the camera turned, and lit the ground outside. A lamp keeps what it has until another
 // is STAY_M nearer. One that moves between sizes goes on using its old map until the new one is drawn, so one small place is kept
 // empty to move through: two lamps change places by way of it.
-export const FAR_SIDE = 4, FAR_PLACES = FAR_SIDE * FAR_SIDE, STAY_M = 2;
+const FAR_SIDE = 4;
+export const FAR_PLACES = FAR_SIDE * FAR_SIDE, STAY_M = 2;
 
 /** How much of the texture `asking` lamps need where a viewer allows `most` near places: near places (doubling, so that adding lamps one by
  *  one seldom makes the texture again), and the far layer when they do not all fit. */

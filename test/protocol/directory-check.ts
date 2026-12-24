@@ -11,7 +11,7 @@ import { custodyAt } from "../../server/custody.ts";
 import { openLive } from "../harness/labhost.ts";
 import { request, actIndexOf, isBanned } from "../../shared/protocol/authority.js";
 import { suite } from "../gate/suite.ts";
-import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
+import { materialize } from "../../shared/protocol/componentspec.js";
 const LIGHT_D = materialize("light", {}).value;   // a point's defaults written in (intensity is by kind: the registry's when rules)
 
 const { ok, mode, done } = suite("directory-check", { quiet: true, cap: 300 });

@@ -6,7 +6,7 @@ import { bus } from '../base.js';
 import { flatGroundY } from '../terrain.js';
 import { gridLine, axisLine, grazeFade } from '../render/gridnode.js';
 
-export const EDIT_GRID = Object.freeze({ cellM: 1, blockM: 10, reach: 600, fade: [14, 48], line: 0xbfd1cc, lineA: 0.06, blockFrom: [25, 70], x: 0xc0625c, z: 0x5c82c0, axisA: 0.5, axisPx: 1 });
+const EDIT_GRID = Object.freeze({ cellM: 1, blockM: 10, reach: 600, fade: [14, 48], line: 0xbfd1cc, lineA: 0.06, blockFrom: [25, 70], x: 0xc0625c, z: 0x5c82c0, axisA: 0.5, axisPx: 1 });
 const KEY = 'ew-edit-grid';
 let wanted = (() => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } })();
 let building = false, mesh = null, making = null;

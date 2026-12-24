@@ -9,7 +9,7 @@ import { graphemes } from './text.js';
 import { AXES, POSITIVE_AXES } from './axes.js';
 import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam, unchangedStoredAt } from './particle_effects.js';
 import { readOut, readLine } from './a11y.js';
-import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf, materialize, LIGHT_READS, lightReaders, lightDefault } from './protocol/componentspec.js';
+import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf, LIGHT_READS, lightReaders, lightDefault } from './protocol/componentspec.js';
 import { schemaRefusal } from './protocol/schema-check.js';
 import { componentsOf, addable, RECORDS, compRefusal, LIGHT_DEFAULTS, MESH_SHAPES, lightOf } from './components.js';
 import { draftsRead, readsDraft, isTrusted, toggleTrusted, TRUSTED, UNPROVEN_HINT } from './drafts.js';

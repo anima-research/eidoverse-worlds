@@ -38,7 +38,7 @@ import { tickVideos } from './lib/realize/videos.js';
 import { tickMotion } from './lib/motion.js';
 import { tickLookAt } from './lib/realize/lookats.js';
 import { tickTexts } from './lib/realize/texts.js';
-import { tickDecals, decalDebug } from './lib/realize/decals.js';
+import { tickDecals } from './lib/realize/decals.js';
 import { tickOpenables } from './lib/realize/openable.js';
 import {
   myState, updateMe, updateInput, updateSpectator, setCamYaw, setPosture, togglePhotoMode,

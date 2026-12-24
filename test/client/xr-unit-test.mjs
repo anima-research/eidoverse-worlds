@@ -1,7 +1,6 @@
 // test/client/xr-unit-test.mjs — pure XR unit contracts consolidated from xrshadow, xrpass, xrpixelratio, xrpointer,
 // quadcolour, headset-seen, and xr-nullfb (runs in MAIN lane: zero Chromium / probe-harness imports).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-unit-test.mjs
-import { readFileSync } from 'node:fs';
 import * as THREE_WGPU from '../../client/node_modules/three/build/three.webgpu.js';
 import * as THREE from '../../client/node_modules/three/build/three.module.js';
 import { patchShadowNodeForXR } from '../../client/lib/xr/xrshadow.js';

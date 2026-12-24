@@ -13,7 +13,8 @@ import { THREE, renderer } from '../core.js';
 import { Fn, If, dFdx, dFdy, float, int, log2, max, positionWorld, renderGroup, texture, uniform, vec2, vec4 } from 'three/tsl';
 
 /** Each picture's side in pixels, and how many different pictures are kept: lamps that share one share its layer. */
-export const COOKIE_PX = 512, COOKIES = 16;
+const COOKIE_PX = 512;
+export const COOKIES = 16;
 let array = null, load = null, inUse = () => new Set();
 const layers = new Map();   // picture → {layer, ready}; a picture whose load failed or may not be fetched is in `failed`
 const failed = new Set(), leftOut = new Set();   // leftOut: those there was no room for, each said once

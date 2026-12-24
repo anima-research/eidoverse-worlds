@@ -13,7 +13,7 @@
 // A spot is one square; a point lamp's cube is six of a third each way. Every face is drawn a little wider than it is read (GUARD
 // texels a side), so the filter never needs a neighbour's.
 import { Mesh, NodeMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, RenderTarget, DepthTexture, RedFormat, LinearFilter, NearestFilter, LessEqualCompare, AlwaysDepth, NoBlending, Compatibility, Scene, Matrix4, Vector3 } from 'three/webgpu';
-import { Fn, If, Loop, abs, cross, float, int, ivec2, max, mix, normalWorld, positionGeometry, positionWorld, select, sqrt, texture, textureLoad, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, abs, cross, float, int, ivec2, max, mix, normalWorld, positionGeometry, positionWorld, select, texture, textureLoad, vec2, vec4 } from 'three/tsl';
 import { taps5, slopeTo, REACH_TEXELS, FOOTPRINT_TEXELS } from './shadowfilter.js';
 import { softLamp } from './softshadow.js';
 import { castsInto } from './layers.js';

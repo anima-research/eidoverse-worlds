@@ -19,7 +19,6 @@ export const getCasterBudget = () => state.casterBudget;
 export const getCasterCeiling = () => 12;
 export const casterCount = () => state.casters;
 export const shadowsOn = () => true;
-export const shadowRes = () => 2048;
 // the shadow rungs: a lamp and a spot ask to cast; the last rung switches every lamp shadow at once
 export const lampShadowsWanted = () => state.lampsWant;
 export const lampShadowsShed = () => state.lampShed;

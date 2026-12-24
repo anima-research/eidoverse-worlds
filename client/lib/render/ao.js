@@ -34,13 +34,13 @@ import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js';
 
 // absent = Godot 4's default for each field (the registry's absentMeans say the same)
 export const SSAO_ABSENT = Object.freeze({ enabled: false, radius: 1, intensity: 2, power: 1.5 });
-export const SSAO_CLAMP = 0.98;          // Godot's shadow_clamp: the darkest any pixel gets, 1 − 0.98
-export const AO_RESOLUTION = 0.5;        // GTAO at half the drawing buffer, Godot's default (ssao half_size)
+const SSAO_CLAMP = 0.98;          // Godot's shadow_clamp: the darkest any pixel gets, 1 − 0.98
+const AO_RESOLUTION = 0.5;        // GTAO at half the drawing buffer, Godot's default (ssao half_size)
 // GTAO's obscurance × this = Godot ASSAO's, so Godot's numbers give Godot's look (inferred from ASSAO's maths, which counts about
 // half of a true visibility loss; NOT checked against a Godot render). At 1, Godot's intensity 2 crushed a ball's underside black
 const GTAO_TO_GODOT = 0.5;
 const SLICES = 4, STEPS = 12;   // lines through the pixel, and samples to each side along a line: with 3 lines, faint bands beside a long straight edge
-export const AO_TILE = 5;   // the gather's tile in texels, 25 different sets of samples: a box this wide holds each of them once
+const AO_TILE = 5;   // the gather's tile in texels, 25 different sets of samples: a box this wide holds each of them once
 
 // three's builtinAOContext, less the unlit materials (BasicLightingModel multiplies its indirect term by the AO), and
 // Godot's min in place of three's product with the material's own AO

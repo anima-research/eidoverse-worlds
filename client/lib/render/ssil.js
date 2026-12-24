@@ -26,14 +26,14 @@ import { receivesAmbient } from './prepass.js';
 // absent = Godot 4's default for each field (the registry's absentMeans say the same)
 export const SSIL_ABSENT = Object.freeze({ enabled: false, radius: 5, intensity: 1, normalRejection: 1 });
 // SSGI's samples without temporal filtering, three's "medium" preset (3 slices × 8 steps × 2 sides = 48 per pixel)
-export const SSIL_SLICES = 3, SSIL_STEPS = 8;
+const SSIL_SLICES = 3, SSIL_STEPS = 8;
 // what three's SSGI gathers × this = irradiance / π, so ssilIntensity 1 is one physical bounce. Measured (software
 // WebGL 2): a floor point at the foot of a wall of radiance 1, half its hemisphere, should gather 0.5; three's SSGI gave 0.70-0.88
 // (its own giIntensity, 10, is a look, not a unit). post-pixels PXI2 holds the bounce to the analytic one within a quarter
-export const SSIL_SCALE = 0.6;
+const SSIL_SCALE = 0.6;
 // Godot's ssil half_size default, and its gather's mip (5) scaled to the drawing buffer: 5 at 1080 lines, so the blur is the same share of the screen at any size
-export const SSIL_RESOLUTION = 0.5, SSIL_SOURCE_MIP = 5, SSIL_MIP_LINES = 1080;
-export const ssilSourceMip = (h) => Math.max(0, SSIL_SOURCE_MIP + Math.log2(h / SSIL_MIP_LINES));
+const SSIL_RESOLUTION = 0.5, SSIL_SOURCE_MIP = 5, SSIL_MIP_LINES = 1080;
+const ssilSourceMip = (h) => Math.max(0, SSIL_SOURCE_MIP + Math.log2(h / SSIL_MIP_LINES));
 
 let ALBEDO = null;
 /** The albedo the scene pass writes beside the picture while SSIL draws (render/post.js sceneMrt, blended as the picture is): black for a

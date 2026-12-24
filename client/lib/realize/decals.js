@@ -124,7 +124,7 @@ function step(e, relist) {
   if (!fits) { flat.length = 0; e.why = 'detail'; console.warn(`[decals] ${e.id}: what is in its box is too finely modelled to lay a picture on (over 20,000 triangles). A smaller or shallower box takes less`); }
   const back = _inv.copy(e.root.matrixWorld).invert().multiply(world);
   e.mesh.geometry.dispose(); e.mesh.geometry = patchGeometry(flat, half, back); sees(e, flat.length > 0);
-  e.key = key; e.ms = performance.now() - t0; e.at = t0; e.tris = flat.length / 18;
+  e.key = key; e.ms = performance.now() - t0; e.at = t0;
   return true;
 }
 /** The frame's step: each decal is held against what stands round it, and at most one is cut again. One that takes long waits its turn longer. */
@@ -148,4 +148,3 @@ bus.on('world-reset', () => { for (const id of [...made.keys()]) drop(id); });
 bus.on('media:trust', () => { for (const [id, c] of bags()) if (c?.decal) void put(id, c.decal); });
 const allLines = () => { for (const e of made.values()) syncLines(e); };
 bus.on('build-mode', (on) => { editing = !!on; allLines(); }); bus.on('view-prefs', allLines); bus.on('selection', allLines);
-export const decalDebug = () => [...made.values()].map((e) => ({ id: e.id, tris: e.tris ?? 0, on: e.on.length, ms: +e.ms.toFixed(2), why: e.why, ready: !!e.tex, size: e.d.size, opacity: e.d.opacity }));

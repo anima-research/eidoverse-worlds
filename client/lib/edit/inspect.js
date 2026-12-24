@@ -77,7 +77,7 @@ export function schemaFor(id) {
 const faceOf = (id, key, value) => (typeof value === 'number' && id !== WORLD_ID && fieldAt(schemaFor(id), key)?.deg ? value * R2D : value);
 /** The authority ops ONE edit would send (shared/editschema.js editOps), computed but not sent — a multi-selection batches
  *  these across ids into one request (one act, one Ctrl+Z: the authority's undo). */
-export function planEdit(id, key, value) {
+function planEdit(id, key, value) {
   const k = key.slice(key.indexOf('.') + 1);
   if (key.startsWith('comp.') && k !== '+' && value === '' && recordFor(id)) return { ops: [], errors: [`${k}: empty — use "remove ${k}" to remove it`] };
   return plansOf(id, { [key]: faceOf(id, key, value) });

@@ -23,7 +23,7 @@ import { mirrorView } from './mirrorview.js';
 import { warm, P_AMBIENT } from './warmqueue.js';
 
 /** How many work at once, how near (m; the last FADE of it fades), and the longest side of a mirror's picture. */
-export const MIRROR_BOUNDS = Object.freeze({ live: 2, reach: 15, fade: 2, px: 2048 });
+const MIRROR_BOUNDS = Object.freeze({ live: 2, reach: 15, fade: 2, px: 2048 });
 const LIFT = 0.002;       // m the glass stands off the plane it is on
 const EASE_MS = 250;      // a mirror that starts working comes in over this
 const IDLE_MS = 5000;     // one that stopped lets go of its picture after this
