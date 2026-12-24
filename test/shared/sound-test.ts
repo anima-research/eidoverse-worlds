@@ -5,7 +5,7 @@
 // Two legs:
 //   1. DECLARATION — the source rule (allowedSoundSrc: library-relative audio under
 //      eidoverse/assets/ or store/audio/, never a path escape; normalizeSound also
-//      takes an https link, whose tier decides who fetches it — shared/mediasrc.js),
+//      takes an https link, whose tier decides who fetches it — shared/media-src.js),
 //      defaults and bounds, the clock note, the description and its bound, and
 //      a `describe` that says what the author said and whether it plays.
 //   2. PERCEPTION — what look() carries for a resident who reads.
@@ -39,7 +39,7 @@ check("playing without t0 is allowed but noted (listeners drift)", nT.ok && nT.s
 const nBad = normalizeSound({ src: GOOD, description: "x", t0: "yesterday" });
 check("a non-numeric t0 is dropped with a note", nBad.ok && nBad.sound.t0 === undefined && nBad.notes.some((x) => /t0 is not/.test(x)));
 const nUrl = normalizeSound({ src: "https://x/y.mp3", description: "x" });
-// batch 2 (R 10-07): an https link is a source; who fetches it is its tier (shared/mediasrc.js). http and local hosts are refused
+// batch 2 (R 10-07): an https link is a source; who fetches it is its tier (shared/media-src.js). http and local hosts are refused
 check("an https link is taken with its tier; http and a bare host are refused, legibly", nUrl.ok === false && /address or a local name/.test(nUrl.why) && normalizeSound({ src: "https://radio.example.org/y.mp3" }).tier?.tier === "link" && !normalizeSound({ src: "http://radio.example.org/y.mp3" }).ok);
 const nLook = normalizeSound({ src: GOOD, description: "  many   spaces and " + "x".repeat(300) });
 // an over-long description is refused naming the cap (the door's bound), never clipped
@@ -59,7 +59,7 @@ check("describe: malformed", describeSound(null) === "a sound (malformed declara
 check("describe never claims anything about the audio (no 'loud', 'hz', 'waveform')", !/loud|hz|waveform|db/i.test(describeSound({ src: GOOD, description: "x" })));
 
 // R 10-28 (item 18): a sound carries up to 200 m, still silent AT its radius (the 10-07 taper)
-{ const { SOUND_MAX_RADIUS, gainAt, evenGainAt, TAPER_START } = await import("../../shared/sound.js"); const { COMPONENTS } = await import("../../shared/protocol/componentspec.js"); const { normalizeVideo, videoGain } = await import("../../shared/video.js"); const { speechConfigOf, speechGain } = await import("../../shared/speech.js");
+{ const { SOUND_MAX_RADIUS, gainAt, evenGainAt, TAPER_START } = await import("../../shared/sound.js"); const { COMPONENTS } = await import("../../shared/protocol/component-spec.js"); const { normalizeVideo, videoGain } = await import("../../shared/video.js"); const { speechConfigOf, speechGain } = await import("../../shared/speech.js");
   const far = normalizeSound({ src: GOOD, description: "x", t0: 1, radius: 180, near: 150 }), over = normalizeSound({ src: GOOD, description: "x", t0: 1, radius: 500 });
   check("SOUND_MAX_RADIUS is 200 m: radius 180 (near 150) is kept, 500 is held to 200", SOUND_MAX_RADIUS === 200 && far.ok && far.sound.radius === 180 && far.sound.near === 150 && over.ok && over.sound.radius === 200, JSON.stringify([far.ok && far.sound, over.ok && over.sound]));
   const R = COMPONENTS.sound.ranges;

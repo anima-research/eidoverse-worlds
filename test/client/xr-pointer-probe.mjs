@@ -66,7 +66,7 @@ try {
 
   // ---- in-page helpers ----------------------------------------------------------------------------------------------
   await ev(pg, async () => {
-    const [xr, pc, dq, xp, prefs] = await Promise.all(['./lib/xr/xr.js', './lib/avatar/platecard.js', './lib/xr/domquad.js', './lib/xr/xrpointer.js', './lib/xr/xr-prefs.js'].map((m) => import(m)));
+    const [xr, pc, dq, xp, prefs] = await Promise.all(['./lib/xr/xr.js', './lib/avatar/plate-card.js', './lib/xr/dom-quad.js', './lib/xr/xr-pointer.js', './lib/xr/xr-prefs.js'].map((m) => import(m)));
     const T = EW.THREE, dev = window.__iwerDevice;
     const H = globalThis.__h = { xr, prefs, pc, dq, xp, T, R: {}, clicks: 0 };
     // every frame wait: polled on the app's frame number until `step(frames so far)` says done (anything but undefined);
@@ -135,7 +135,7 @@ try {
   // ---- the settings quad, alone, with its VR tab chosen by a real trigger ----------------------------------------------
   const st0 = await ev(pg, async () => {
     const dq = __h.dq;
-    for (const q of dq.domQuadIds()) dq.domQuadShow(q, q === 'settings');   // shown synchronously (domquad.js setVisible)
+    for (const q of dq.domQuadIds()) dq.domQuadShow(q, q === 'settings');   // shown synchronously (dom-quad.js setVisible)
     const dom = dq.domQuadTexture('settings')?.dom; if (!dom) return { noSettings: dq.domQuadIds() };
     __h.watch(dom);
     const tab = document.getElementById('sec-vr-tab'); tab.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -321,7 +321,7 @@ try {
       out.plainAlways = { dot: read().visible, kind: H.dbg().dot.kind };
       H.prefs.setXrPref('dotVisibility', 'contextual');
       // the record every reader holds is the fold's (world.js bagOf reads replica.st, C7c): the probe's fake entity gets a fake record there
-      // an INTERACTABLE record: a reactions component (xrpointer.js interactable). Until 12-06 this was a `sockets` map on
+      // an INTERACTABLE record: a reactions component (xr-pointer.js interactable). Until 12-06 this was a `sockets` map on
       // the host, which the fold no longer has (a socket is a child entity with a `socket` component, world.js socketsOn)
       replica.st.entities['probe-box'] = { born: 0, c: { transform: {}, reactions: { click: [{ say: 'probe' }] } } }; await H.frames(5);
       const d = read(), fn = from.clone().sub(at).setY(0).normalize();   // the face toward the hand: its plane is 0.3 m out along fn
@@ -372,7 +372,7 @@ try {
   console.log(`  · ${at()} smoothing`, J(sm));
   // in headless software GL a frame is tens to hundreds of ms, so the lag closes in a frame or two; what must hold:
   // right after the step the aim trails the controller (it is filtered), and it closes to nothing (it is not stuck)
-  const firstLag = sm.rows.find((r) => r.lag > 5e-5);   // frameloop.js caps dt at 0.1 s: two frames after the step at least 0.15·e^(−2·0.1/τ) ≈ 2e-4 rad is left
+  const firstLag = sm.rows.find((r) => r.lag > 5e-5);   // frame-loop.js caps dt at 0.1 s: two frames after the step at least 0.15·e^(−2·0.1/τ) ≈ 2e-4 rad is left
   check('smoothing is wired: after a 0.15 rad step the aim trails the controller, then closes on it', !!firstLag && sm.rows.at(-1).lag < 0.002 && sm.settled < 0.002, J(sm));
   check('…the beam is drawn along the smoothed aim, not the raw controller ray (on the frame it lags)', !!firstLag && firstLag.beamToAim < 1e-5 && firstLag.beamToRaw > 5e-5, J(firstLag));
 
@@ -595,7 +595,7 @@ try {
   const gone = await ev(pg, () => { const hs = __h.xr.xrHands(); return { beams: ['left', 'right'].map((k) => !!hs[k]?.laser.parent), held: __h.xr.xrDebug().held }; });
   check('leaving VR takes the beams out of the scene', !gone.beams.some(Boolean) && gone.held === null, J(gone));
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
-  // IWER's null eye framebuffer is client/lib/xr/xr_nullfb.js's: its WeakMap error is a regression here, not an artifact
+  // IWER's null eye framebuffer is client/lib/xr/xr-null-fb.js's: its WeakMap error is a regression here, not an artifact
   const other = conErrs.filter((t) => !/401|whoami/.test(t));
   check('no console errors', other.length === 0, other.slice(0, 3).join(' | '));
   if (FULL) {

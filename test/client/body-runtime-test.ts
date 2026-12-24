@@ -1,13 +1,13 @@
 // gate: needs=EIDOVERSE_DIR
 // bun test/client/body-runtime-test.ts — a body that brings its own runtime (§24 avatar defs: `runtime`): the def contract
-// (shared/avatardefs.js), the frame order the avatar runs it in (client/lib/avatar/bodyruntime_core.js), that the built-in
+// (shared/avatar-defs.js), the frame order the avatar runs it in (client/lib/avatar/body-runtime-core.js), that the built-in
 // claude_robot runtime exports what that order calls, and (EIDOVERSE_DIR set) the library's body hashes and CC BY metadata.
 import { readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { validateAvatarDef, validateBodyRuntime } from "../../shared/avatardefs.js";
-import { makeBodyRuntime, writeAll, defForBody } from "../../client/lib/avatar/bodyruntime_core.js";
-import { bodyRuntimeFor } from "../../client/lib/avatar/bodyruntime.js";
+import { validateAvatarDef, validateBodyRuntime } from "../../shared/avatar-defs.js";
+import { makeBodyRuntime, writeAll, defForBody } from "../../client/lib/avatar/body-runtime-core.js";
+import { bodyRuntimeFor } from "../../client/lib/avatar/body-runtime.js";
 import { suite } from "../gate/suite.ts";
 const { check, na, done } = suite("body-runtime");
 const ROOT = join(import.meta.dir, "..", "..");
@@ -110,15 +110,15 @@ check("a body with no def has no runtime", defForBody(avatars, "eidoverse/assets
 // 5. the reviewed built-in loader and exact vendored runtime
 const loaded = await bodyRuntimeFor("eidoverse/assets/vrms/claude_robot.vrm", () => {},
   { name: "claude_robot", def: { runtime: good } });
-const loaderSrc = readFileSync(join(ROOT, "client/lib/avatar/bodyruntime.js"), "utf8");
+const loaderSrc = readFileSync(join(ROOT, "client/lib/avatar/body-runtime.js"), "utf8");
 check("production has no query-string bypass for authored body constraints",
   !loaderSrc.includes("bodyruntime=0") && !loaderSrc.includes("bodyruntime-skip") && !loaderSrc.includes("searchParams.get(\"bodyruntime"));
 check("the closed loader returns the reviewed runtime kind", loaded?.kind === good.kind);
-const m = await import("../../client/lib/avatar/bodyruntimes/claude_robot_dof.js");
+const m = await import("../../client/lib/avatar/body-runtimes/claude-robot-dof.js");
 const missing = WANT.filter((n) => typeof m[n] !== "function");
 check("the built-in Claude runtime exports every step of the order", missing.length === 0, missing);
 check("the built-in Claude runtime exports LEG_JOINTS", Array.isArray(m.LEG_JOINTS) && m.LEG_JOINTS.length > 0);
-const j = await import("../../client/lib/avatar/bodyruntimes/claude_robot_joints.js");
+const j = await import("../../client/lib/avatar/body-runtimes/claude-robot-joints.js");
 check("the built-in joints data has hinges", !!j.default?.hinges);
 
 // 6. product-door ownership: the pure core is not enough if Avatar never calls it.

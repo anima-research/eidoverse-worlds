@@ -1,5 +1,5 @@
-import { SHOVE, BODY_MASS } from "./protocol/physconst.js";
-import { worldPose, offChain } from "./protocol/simlayer.js";
+import { SHOVE, BODY_MASS } from "./protocol/phys-const.js";
+import { worldPose, offChain } from "./protocol/sim-layer.js";
 import { isBoxShape, shapeVolume } from "./protocol/shapes.js";
 import { r3, noNeg0 } from "./protocol/round.js";
 import { DEFAULT_WHO } from "./grab.js";

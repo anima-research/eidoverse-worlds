@@ -1,12 +1,12 @@
 // Settings panels (desktop UI): the style dial, the video rows, the profile's presence and the bodies list, through the
-// REAL stylepanel/videopanel/profile/bodies/mybody/presence/ui/windows/fieldpanels.js with only the renderer-bound edge
+// REAL stylepanel/videopanel/profile/bodies/mybody/presence/ui/windows/field-panels.js with only the renderer-bound edge
 // stubbed (test/stubs/settings-panels-stub.mjs). Each block names the product line that must turn it red:
-//   · setPanelAlpha not persisted (stylepanel.js)          → "survives a re-apply from storage"
-//   · renderer select without needsReload (videopanel.js) → "grows the reload button"
-//   · a row not generated from the registry (videopanel.js)  → "auto is first and says what it is now"
+//   · setPanelAlpha not persisted (style-panel.js)          → "survives a re-apply from storage"
+//   · renderer select without needsReload (video-panel.js) → "grows the reload button"
+//   · a row not generated from the registry (video-panel.js)  → "auto is first and says what it is now"
 //   · presence dispatch not reaching setPresence (profile.js) → "presence() is busy" / "dock dot"
-//   · announceWorn not emitting avatar-worn (mybody.js)          → "announceWorn emits avatar-worn with the name (the switch site and the initial body call it)"
-//   · "never allow" waiting on a re-read (consentpanel.js)     → "never allow folds the row at once"
+//   · announceWorn not emitting avatar-worn (my-body.js)          → "announceWorn emits avatar-worn with the name (the switch site and the initial body call it)"
+//   · "never allow" waiting on a re-read (consent-panel.js)     → "never allow folds the row at once"
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/settings-panels-test.ts
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ import { stubResolve } from '../harness/stub.ts';
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'settings-stubs', setup(b) {
   const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
-  for (const m of ['core', 'base', 'assets', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reachnet', '(audio/)?mictoggle'])
+  for (const m of ['core', 'base', 'assets', '(xr/)?xr-panels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reach-net', '(audio/)?mic-toggle'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
 } });
 
@@ -38,12 +38,12 @@ const dockBtn = document.createElement('button'); dockBtn.dataset.toggles = 'pro
 const stub = await import('../stubs/settings-panels-stub.mjs');
 const { calls, emitted, xrPanels, net, bus } = stub;
 const ui = await import('../../client/lib/ui/ui.js');
-await import('../../client/lib/ui/ui-menu.js');   // the ∃ menu, as the page loads it (it was part of ui.js)
+await import('../../client/lib/ui/main-menu.js');   // the ∃ menu, as the page loads it (it was part of ui.js)
 const { getFrame } = await import('../../client/lib/ui/windows.js');
-const style = await import('../../client/lib/ui/stylepanel.js');
-const video = await import('../../client/lib/ui/videopanel.js');
+const style = await import('../../client/lib/ui/style-panel.js');
+const video = await import('../../client/lib/ui/video-panel.js');
 const profile = await import('../../client/lib/ui/profile.js');
-const mybody = await import('../../client/lib/player/mybody.js');
+const mybody = await import('../../client/lib/player/my-body.js');
 const presence = await import('../../client/lib/ui/presence.js');
 
 const S = suite("settings-panels");
@@ -375,7 +375,7 @@ console.log('BODY — "never allow" on a refused try folds its row at once, even
 
 console.log('BODY — distance guard (#559): local toggle persists without wire traffic, reads back on fresh load, and syncs via lantern action');
 { const body = await openSection('body'); await tick();
-  const dgMod = await import('../../client/lib/player/distanceguard.js');
+  const dgMod = await import('../../client/lib/player/distance-guard.js');
   const { get: getAction } = await import('../../client/lib/ui/actions.js');
   const dgCb = body.querySelector('[data-distance-guard]') as HTMLInputElement;
   const reqBefore = since(0, 'sendRequest').length;
@@ -384,7 +384,7 @@ console.log('BODY — distance guard (#559): local toggle persists without wire 
   check('toggling distance guard on persists locally with zero wire traffic',
     dgMod.distanceGuard() === true && localStorage.getItem('ew-distance-guard') === '1' && since(0, 'sendRequest').length === reqBefore,
     { on: dgMod.distanceGuard(), ls: localStorage.getItem('ew-distance-guard'), reqs: since(0, 'sendRequest').length - reqBefore });
-  const freshDg = await import('../../client/lib/player/distanceguard.js?reload=1');
+  const freshDg = await import('../../client/lib/player/distance-guard.js?reload=1');
   check('fresh module load restores persisted ew-distance-guard=1', freshDg.distanceGuard() === true);
   const act = getAction('consent:distance-guard');
   check('lantern action consent:distance-guard toggles off, syncs checkbox, and persists 0',

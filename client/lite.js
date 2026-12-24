@@ -1,5 +1,5 @@
 import { say } from './lib/net.js';
-import { chooseClient } from './lib/ui/litechoice.js';
+import { chooseClient } from './lib/ui/lite-choice.js';
 import { CONFIG, bus, report, setToken } from './lib/base.js';
 import { makeFrame } from './lib/ui/windows.js';
 import { initChat, logChat } from './lib/ui/chat.js';
@@ -8,10 +8,10 @@ import {
   loginUrl,
 } from './lib/net.js';
 import { initBoot, markPhase, finishBoot } from './lib/boot.js';
-import * as participants from './lib/ui/participants_lite.js';
-import { initLiteActions } from './lib/ui/actionbar_lite.js';
-import { initCauses } from './lib/realize/livechat.js';
-import { initRecentChat } from './lib/realize/recentchat.js';
+import * as participants from './lib/ui/participants-lite.js';
+import { initLiteActions } from './lib/ui/action-bar-lite.js';
+import { initCauses } from './lib/realize/live-chat.js';
+import { initRecentChat } from './lib/realize/recent-chat.js';
 
 globalThis.__ewEngineUp = true;
 
@@ -20,7 +20,7 @@ const WHY_TEXT = {
   default: 'lite client \u2014 chat, the action bar, and who\u2019s here',
 };
 
-/** The way into the 3D world: the person's choice, saved, the address left clean (litechoice.js says why). */
+/** The way into the 3D world: the person's choice, saved, the address left clean (lite-choice.js says why). */
 export function tryFullWorld() { chooseClient(false); }
 
 let restored = null;

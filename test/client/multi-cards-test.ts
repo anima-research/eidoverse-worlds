@@ -1,5 +1,5 @@
 // multi-cards — several things selected: the Inspector's cards for all of them (client/lib/edit/panels.js), headless on the
-// real authority (test/harness/inspectharness.ts). Real: panels.js, fieldpanels.js, inspect.js, writes.js, the schema, the
+// real authority (test/harness/inspect-harness.ts). Real: panels.js, field-panels.js, inspect.js, writes.js, the schema, the
 // selection, the authority. The rest of what panels.js imports from the page answers nothing.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/multi-cards-test.ts
 // @ts-nocheck
@@ -8,7 +8,7 @@ import { plugin } from "bun";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { inspectHarness } from "../harness/inspectharness.ts";
+import { inspectHarness } from "../harness/inspect-harness.ts";
 import { stubResolve } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
 GlobalRegistrator.register({ width: 800, height: 600 });
@@ -17,10 +17,10 @@ const H = inspectHarness("multi-cards");
 
 // paths compared and written with forward slashes: on Windows they come with backslashes, which match no name here and are escapes in the source below
 const fwd = (p) => p.replace(/\\/g, "/"), LIB = fwd(fileURLToPath(new URL("../../client/lib/", import.meta.url)));
-const REAL = new Set(["base", "state", "edit/historyrows", "edit/fieldpanels", "edit/selection", "edit/latestread", "edit/backoff", "edit/inspect", "edit/writes", "edit/myview", "edit/keyhints", "realize/models_field"].map((f) => `${LIB}${f}.js`));
+const REAL = new Set(["base", "state", "edit/history-rows", "edit/field-panels", "edit/selection", "edit/latest-read", "edit/backoff", "edit/inspect", "edit/writes", "edit/my-view", "edit/key-hints", "realize/models-field"].map((f) => `${LIB}${f}.js`));
 const OWN = {
   build: "export const workspaceMode = () => 'edit', getTool = () => 'move';",
-  scenegraph: `import * as Sel from "${LIB}edit/selection.js"; export const sceneSelect = (id) => Sel.set([id]), sceneSelected = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids[0] ?? null : null; };`,
+  'scene-graph': `import * as Sel from "${LIB}edit/selection.js"; export const sceneSelect = (id) => Sel.set([id]), sceneSelected = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids[0] ?? null : null; };`,
   controller: "export const myState = { pos: { x: 0, y: 0, z: 0 } };",
   defs: "export const defsRegistry = async () => ({});",
 };

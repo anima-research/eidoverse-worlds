@@ -9,7 +9,7 @@ import { ENGINE } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
 
 plugin({ name: "sound-listener-stubs", setup(b) {
-  for (const m of ["core", "base", "world", "serverclock", "audio/audiounlock", "audio/voiceconsent", "edit/inspect", "ui/ui", "mediaprefs"])
+  for (const m of ["core", "base", "world", "server-clock", "audio/audio-unlock", "audio/voice-consent", "edit/inspect", "ui/ui", "media-prefs"])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: path.join(ENGINE, "test/stubs/sound-listener-stub.mjs") }));
 } });
 
@@ -23,7 +23,7 @@ class FakeAudioContext {
 (globalThis as any).AudioContext = FakeAudioContext;
 
 const S = suite("sound-listener");
-const AC = await import(path.join(ENGINE, "client/lib/audio/audioctx.js"));
+const AC = await import(path.join(ENGINE, "client/lib/audio/audio-ctx.js"));
 const SO = await import(path.join(ENGINE, "client/lib/realize/sounds.js"));
 
 SO.tickSounds();

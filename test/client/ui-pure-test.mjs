@@ -17,7 +17,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   check('an object never leaks as a key', String(wornNameOf({ name: undefined })) !== '[object Object]');
 }
 
-// ---- 2. media-trust-tabs (client/lib/mediaprefs.js storage event sync) ----
+// ---- 2. media-trust-tabs (client/lib/media-prefs.js storage event sync) ----
 {
   const prevLS = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const prevAdd = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener');
@@ -28,7 +28,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   globalThis.addEventListener = (t, fn, ...rest) => { if (t === 'storage') storageListeners.push(fn); else realAdd?.(t, fn, ...rest); };
   try {
     const { bus } = await import('../../client/lib/base.js');
-    const M = await import('../../client/lib/mediaprefs.js');
+    const M = await import('../../client/lib/media-prefs.js');
     const seen = []; const off = bus.on('media:trust', (p) => seen.push(p));
     check('setup: mediaprefs registered a storage listener', storageListeners.length === 1, String(storageListeners.length));
     M.setAllowUntrusted(true);
@@ -111,16 +111,16 @@ console.log('\nDWELL');
   check('every fill-set icon renders a path through fsvg', fsvgBroken.length === 0, fsvgBroken.join(' '));
 }
 
-// ---- 6. namereveal (client/lib/avatar/namereveal.js) ----
+// ---- 6. namereveal (client/lib/avatar/name-reveal.js) ----
 {
   const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const prevLS = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   let active = null;
   globalThis.document = { get activeElement() { return active; } };
   try {
-    const R = await import('../../client/lib/avatar/namereveal.js').catch((e) => ({ err: String(e) }));
+    const R = await import('../../client/lib/avatar/name-reveal.js').catch((e) => ({ err: String(e) }));
     const A = await import('../../client/lib/ui/actions.js');
-    const { REVEAL_EASE_MS: E } = await import('../../client/lib/avatar/platesize.js');
+    const { REVEAL_EASE_MS: E } = await import('../../client/lib/avatar/plate-size.js');
     check('namereveal.js loads', !R.err && typeof R.setReveal === 'function', R.err);
     if (!R.err) {
       const key = (code, extra = {}) => ({ code, repeat: false, ctrlKey: false, metaKey: false, altKey: false, ...extra });

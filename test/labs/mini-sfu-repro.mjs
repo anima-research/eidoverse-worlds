@@ -83,7 +83,7 @@ const out = await pg.evaluate(async (offerSdp) => {
     .some(t => t.sender?.track === synthTrack && t.direction !== 'sendonly');
   r.oldHuntOwnedSenderHasSynth = pc.getTransceivers()
     .some(t => t.direction === 'sendonly' && t.sender?.track === synthTrack);
-  // the FIXED hunt — round-2 shape, kept in sync with voicesfu.js: the
+  // the FIXED hunt — round-2 shape, kept in sync with voice-sfu.js: the
   // NEGOTIATED direction is the authority; the ask (direction) counts only
   // pre-negotiation (currentDirection null). Round 1's direction-based match
   // latched onto a sendrecv transceiver JSEP had associated with a recv

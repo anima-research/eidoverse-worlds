@@ -59,7 +59,7 @@ try {
   console.log('real library clones loaded and instance color/depth pipelines warmed');
   const capture = async (on) => page.evaluate(async (enabled) => {
     const {renderWorld} = await import('/lib/render/render.js');
-    const {setSystemEnabled,frameDebug} = await import('/lib/render/frameloop.js');
+    const {setSystemEnabled,frameDebug} = await import('/lib/render/frame-loop.js');
     for(const system of frameDebug()) setSystemEnabled(system.name,false);
     if(enabled) renderWorld();
     else EW.renderer.render(EW.scene,EW.camera);

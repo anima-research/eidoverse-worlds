@@ -1,4 +1,4 @@
-import { evalWholeMotion } from "../../shared/motioneval.js";
+import { evalWholeMotion } from "../../shared/motion-eval.js";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const base = (pos: number[], yaw = 0) => ({ pos, yaw });
@@ -27,7 +27,7 @@ const cases = motions.flatMap(([name, b, m]) => times.map(dt => {
   return { name, base: b, motion: m, nowMs: T0 + dt,
     expect: r.ok ? { ok: true, pos: round(r.pos), yaw: round(r.yaw), quat: round(r.quat), rot: r.rot } : { ok: false } };
 }));
-const out = JSON.stringify({ source: "shared/motioneval.js", tolerance: 1e-6, cases }, null, 1) + "\n";
+const out = JSON.stringify({ source: "shared/motion-eval.js", tolerance: 1e-6, cases }, null, 1) + "\n";
 const path = new URL("../../shared/conformance/motion.json", import.meta.url);
 if (process.argv.includes("--check")) {
   if (readFileSync(path, "utf8") !== out) { console.error("motion.json is stale: run bun tools/vectors/motion.ts"); process.exit(1); }

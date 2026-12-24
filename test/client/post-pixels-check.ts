@@ -90,9 +90,9 @@ try {
   check("PX1 nothing above threshold: the pipeline's frame is the plain frame (every channel within 1 of 255), so tone mapping and colour space are applied once, after bloom",
     same.settled && same.active === true && same.diff && same.diff.max <= 1 && same.diffScreen && same.diffScreen.max <= 1 && same.litLum > 40, JSON.stringify(same));
   check("PX3 the pipeline's targets exist while it does: more GPU textures with it than without", same.tex1 > same.tex0, JSON.stringify([same.tex0, same.tex1]));
-  // a screenshot's note (render/shotlook.js lookInfo), as the real page writes it, survives the reply's cleaning whole (shared/shotframe.js
+  // a screenshot's note (render/screenshot-quality.js lookInfo), as the real page writes it, survives the reply's cleaning whole (shared/shot-frame.js
   // cleanRender drops any note with a field outside its values): its passes are the pipeline's drawn ones (cold read S-3)
-  const note = await js(`const L = await import('/lib/render/shotlook.js'), SF = await import('/shared/shotframe.js'), post = await import('/lib/render/post.js');
+  const note = await js(`const L = await import('/lib/render/screenshot-quality.js'), SF = await import('/shared/shot-frame.js'), post = await import('/lib/render/post.js');
     const i = L.lookInfo(), c = SF.cleanRender(i), d = post.postDebug(); return { i, c, drawn: d.active && !d.failed ? d.passes : '' };`);
   check("PXN the real page's screenshot note passes the reply's cleaning, its passes the pipeline's drawn ones and its quality the page's own",
     !!note.c && note.c.passes.join("+") === note.drawn && note.c.quality === note.i.quality && note.c.asked === false && JSON.stringify(note.c.world) === JSON.stringify(note.i.world), JSON.stringify(note));
@@ -231,7 +231,7 @@ try {
   console.log(`  · ${JSON.stringify(core)}`);
   check("PX10 Screen never darkens: an emitter at 8× white under glowIntensity 1, Screen, is at least as bright at its core as with no glow, every channel (Godot's formula greys it: we differ)", !!core && core.screen.every((v: number, i: number) => v >= core.plain[i] - 1), JSON.stringify(core));
 
-  // AUTO EXPOSURE (Godot 3's auto_exposure_*, render/autoexposure.js): a flat unlit view at known scene-linear values, an
+  // AUTO EXPOSURE (Godot 3's auto_exposure_*, render/auto-exposure.js): a flat unlit view at known scene-linear values, an
   // orthographic camera; two halves so a mean can be told from a log mean. The adapted luminance is read back (postExposure).
   // Each "first frame" is the first of a NEW pipeline (fresh targets), its programs already linked by an earlier one
   const aeSetup = await js(`const p = globalThis.__pp, T = p.THREE, post = await import('/lib/render/post.js'), g = globalThis;
@@ -286,7 +286,7 @@ try {
     const steps = []; for (let i = 0; i < 6; i++) { await tick(); steps.push((await a.read())?.lum); }
     await a.aeFrame(); const still = await a.read();   // no time passed: k 0, nothing moves
     post.settleExposure(); await a.aeFrame(); const settled = await a.read();
-    const { adaptK } = await import('/lib/render/autoexposure.js');
+    const { adaptK } = await import('/lib/render/auto-exposure.js');
     const want = at ? at.lum + (0.4 - at.lum) * adaptK(2, 1 / 60) : null;
     await a.none();
     return { at, one, k, kWant: adaptK(2, 1 / 60), want, steps, still, settled };`);
@@ -371,7 +371,7 @@ try {
   // AMBIENT OCCLUSION (Godot's ssao_*, render/ao.js). A floor, a box on it and an unlit panel in the box's crease, through a
   // camera looking down at them; the lights are switched per row: an ambient light (three's indirect diffuse, which AO
   // occludes), a sun (direct: AO must leave it alone, Godot's ssao_light_affect 0) and an environment as the sky makes it
-  // (an equirect render target refilled with needsPMREMUpdate: sky_baked.js), all three for PXO1.
+  // (an equirect render target refilled with needsPMREMUpdate: sky-baked.js), all three for PXO1.
   const aoSetup = await js(`const p = globalThis.__pp, post = await import('/lib/render/post.js'), T = p.THREE, r = p.renderer, g = globalThis;
     const { settings } = await import('/lib/settings.js'); try { settings.set('post.ao', 100); } catch { /* no such row: before AO, every PXO row goes red on its own */ }   // the tier's default may be 0
     const S = new T.Scene(); S.background = new T.Color(0, 0, 0);

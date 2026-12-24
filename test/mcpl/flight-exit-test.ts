@@ -638,7 +638,7 @@ console.log('\nreview 2026-11-10: a landing ended another way says how');
 console.log('\n#274: a canned slump sends the floor it lies on, however it went down');
 {
   // The server remembers a ragdoll standing at its `floor`, else at its root raised by a lying root's reach (settledPose).
-  const { standingYFromLyingRoot } = await import('../../shared/presencewire.js');
+  const { standingYFromLyingRoot } = await import('../../shared/presence-wire.js');
   const lying = (name: string) => {
     const ag = bench(name), sent: any[] = [];
     ag.ws = { readyState: 1, send: (s: string) => sent.push(JSON.parse(s)), close() {} };
@@ -952,7 +952,7 @@ console.log('\nbody support ownership (returnBody, root stamp, ragdoll contacts 
 
   // #339 #18: pre-sanitizer ragdoll restore wakes at standingYFromLyingRoot (using floor, or root + ROOT_BELOW_FLOOR * scale).
   {
-    const { standingYFromLyingRoot } = await import('../../shared/presencewire.js');
+    const { standingYFromLyingRoot } = await import('../../shared/presence-wire.js');
     const agFloor = bench('restore-ragdoll-floor');
     agFloor.applyRestore({ p: [1, 0.74, 2], clip: 'ragdoll', floor: 1.8, scale: 1 });
     const agNoFloor = bench('restore-ragdoll-scale');

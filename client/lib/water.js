@@ -3,10 +3,10 @@ import { attribute, mix, smoothstep, vec3, float, positionGeometry, uniform, sin
 import { OCEAN, RIVER, STILL, waveClock, cyc, surfaceOffset } from '../../shared/waves.js';
 import { setWaterField } from './terrain.js';
 import { onWorldChange } from './state.js';
-import { dryAt } from './realize/watervolumes.js';
-import { waterParams } from '../../shared/terrainshape.js';
-import { analyzeWater, waterGridSeg } from '../../shared/waterkind.js';
-import { warm, P_AMBIENT } from './render/warmqueue.js';
+import { dryAt } from './realize/water-volumes.js';
+import { waterParams } from '../../shared/terrain-shape.js';
+import { analyzeWater, waterGridSeg } from '../../shared/water-kind.js';
+import { warm, P_AMBIENT } from './render/warm-queue.js';
 import { rippleField, tickRipples, clearRipples } from './realize/ripples.js';
 
 let current = null;
@@ -20,7 +20,7 @@ export const waveTime = () => waveClock(clock());
 
 /** The world's water level, or null when it has none. */
 export const waterLevel = () => current?.level ?? null;
-/** The level water's look and extent, for the underwater optics (watervolumes.js), or null. */
+/** The level water's look and extent, for the underwater optics (water-volumes.js), or null. */
 export const levelWaterInfo = () => current ? { level: current.level, color: current.color, size: current.size } : null;
 /** Where the water's surface stands at (x, z) this instant — the level plus the same wave swimmers and floating
  *  bodies ride (shared/waves.js) — or null where there is no water (dry ground, no level). */
@@ -189,7 +189,7 @@ function dressUnderside(c) {
   }, { p: P_AMBIENT });
 }
 
-/** Show the sheet's underside while the eye is within a metre of the level or below it (watervolumes.js, every frame). */
+/** Show the sheet's underside while the eye is within a metre of the level or below it (water-volumes.js, every frame). */
 export function showUnderside(eyeY) {
   if (!current?.under) return;
   if (current.underOf !== current.mesh.material.version) dressUnderside(current);
@@ -198,5 +198,5 @@ export function showUnderside(eyeY) {
 
 onWorldChange((ev) => { if (ev.type === 'reset') { applyWater(null); clearRipples(); } });
 
-/** What kind of water is at a point, for the HUD and probes (shared/waterkind.js sample). */
+/** What kind of water is at a point, for the HUD and probes (shared/water-kind.js sample). */
 export const waterAt = (x, z) => current?.analysis?.sample(x, z) ?? null;

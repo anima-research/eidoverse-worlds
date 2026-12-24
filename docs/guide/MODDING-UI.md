@@ -16,7 +16,7 @@ in that block rather than on `:root`. A value set on `body` alone misses the
 edit panels, because each panel declares every `--e-*` again. The values live
 in two places: as literals in that block, for the desktop, and in
 `client/lib/edit/theme.js`, for the VR painter. A lasting change goes in both,
-and `test/client/edittheme-test.ts` fails if they differ. The mic and ear
+and `test/client/edit-theme-test.ts` fails if they differ. The mic and ear
 glyphs and the nameplates are drawn by JS, and they read the same tokens at
 draw time.
 

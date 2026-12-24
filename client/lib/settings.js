@@ -70,7 +70,7 @@ export const SETTINGS = {
   'gi.enabled': { type: 'bool', default: false, label: 'Global illumination',
     hint: 'Shows light from lamps bouncing off walls, floors and furniture, in rooms where a builder has baked it. Where a builder has set lamps to static, those lamps are then drawn from the bake and cost you almost nothing; with this off they are drawn live. Your browser downloads the baked light: a few kilobytes, or up to some megabytes for a room with a lightmap. It never bakes by itself. Off by default for now, because we have not measured it on headsets and laptops yet. A world with no baked light looks the same either way.' },
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
-  // without it, which is exposure fixed at tonemapExposure × the sky's (render/autoexposure.js)
+  // without it, which is exposure fixed at tonemapExposure × the sky's (render/auto-exposure.js)
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Auto exposure', showIf: 'post.enabled',
     hint: 'Some worlds adapt their brightness to what you look at, as an eye does: darker towards a bright sky, brighter in a dark room, easing over a few seconds. Off keeps the world at its owner\'s fixed brightness, and costs less. A world that does not adapt looks the same either way. Not drawn in a headset.' },
   // the viewer's own brightness, in stops, on top of whatever the world and auto exposure give; not a post effect, so
@@ -195,7 +195,7 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null, au
     for (const [c, v] of Object.entries(r.overrides ?? {})) if (cond[c]) return v;
     return r.tiers ? r.tiers[tier] : r.default;
   };
-  // hold(): a stack of scoped overrides (a screenshot's quality, render/shotlook.js), over the viewer's and the tier's; the newest wins
+  // hold(): a stack of scoped overrides (a screenshot's quality, render/screenshot-quality.js), over the viewer's and the tier's; the newest wins
   const holds = [];
   const heldOf = (id) => { for (let i = holds.length - 1; i >= 0; i--) if (id in holds[i].values) return holds[i]; return null; };
   const get = (id) => { const h = heldOf(id); return h ? h.values[id] : id in set ? set[id] : defaultOf(id); };
@@ -277,7 +277,7 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null, au
       notify();
       return true;
     },
-    /** Hold these values over everything until the returned release (a screenshot at a tier: render/shotlook.js). Holds stack:
+    /** Hold these values over everything until the returned release (a screenshot at a tier: render/screenshot-quality.js). Holds stack:
      *  the newest wins, and a release takes only its own away. `label` names it (held()); `ms` releases it by itself after that
      *  long. A reload row and an invalid value are never held. The release exists before any subscriber runs. */
     hold(values, { label = null, ms = 0 } = {}) {

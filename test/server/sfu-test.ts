@@ -6,7 +6,7 @@
  */
 import { RTCPeerConnection, MediaStreamTrack, RTCRtpCodecParameters, RtpPacket, RtpHeader } from "werift";
 import { Sfu } from "../../server/sfu.ts";
-import { installSfuTransportGuard } from "../../server/sfuguard.ts";
+import { installSfuTransportGuard } from "../../server/sfu-guard.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 
@@ -246,7 +246,7 @@ check("…and the old PC was closed", bLeg.pc.connectionState === "closed" || bL
 // ICMP port-unreachable surfaces as an unhandled ECONNREFUSED. Measured before
 // sfuguard: 8 uncaught exceptions from closing 6 listeners during fanout.
 {
-  const { transportErrorsSwallowed } = await import("../../server/sfuguard.ts");
+  const { transportErrorsSwallowed } = await import("../../server/sfu-guard.ts");
   const room = new Sfu();
   const spk = new FakePeer();
   await negotiate(spk.pc, room.createLeg("spk", 1).pc);
@@ -562,7 +562,7 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
 {
   const run = (code: string) => Bun.spawnSync([process.execPath, "-e", code], { cwd: import.meta.dir + "/../.." });
   const unrelated = run(`
-    const { installSfuTransportGuard } = await import("./server/sfuguard.ts");
+    const { installSfuTransportGuard } = await import("./server/sfu-guard.ts");
     installSfuTransportGuard();
     setTimeout(() => { throw new TypeError("unrelated world-state bug"); }, 10);
     setTimeout(() => { console.log("SURVIVED"); process.exit(0); }, 300);
@@ -575,7 +575,7 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
   // The discriminating sibling: the EXACT benign errno/syscall shape, thrown at
   // process scope with no werift ownership, must die.
   const shapedButUnowned = run(`
-    const { installSfuTransportGuard } = await import("./server/sfuguard.ts");
+    const { installSfuTransportGuard } = await import("./server/sfu-guard.ts");
     installSfuTransportGuard();
     const e = new Error("recvmsg ECONNREFUSED"); e.code = "ECONNREFUSED"; e.syscall = "recvmsg";
     setTimeout(() => { throw e; }, 10);
@@ -587,7 +587,7 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
   // Same discriminator on a REAL non-werift dgram socket: an actual dgram
   // emitter error, benign-shaped, no werift involved — ordinary fatal.
   const unownedDgram = run(`
-    const { installSfuTransportGuard } = await import("./server/sfuguard.ts");
+    const { installSfuTransportGuard } = await import("./server/sfu-guard.ts");
     const dgram = await import("node:dgram");
     installSfuTransportGuard();
     const s = dgram.createSocket("udp4");
@@ -604,7 +604,7 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
   // the one seam all its raw sockets flow through — survives the same benign
   // error, counted; and a NON-benign error on the same owned socket is fatal.
   const ownedBenign = run(`
-    const { installSfuTransportGuard, transportErrorsSwallowed } = await import("./server/sfuguard.ts");
+    const { installSfuTransportGuard, transportErrorsSwallowed } = await import("./server/sfu-guard.ts");
     const { UdpTransport } = await import("werift");
     installSfuTransportGuard();
     const t = await UdpTransport.init("udp4", {});
@@ -618,7 +618,7 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
   check("…while the same benign error on a WERIFT-OWNED socket is swallowed and counted",
     ownedBenign.exitCode === 0 && ownedBenign.stdout.toString().includes("SWALLOWED=1"));
   const ownedFatal = run(`
-    const { installSfuTransportGuard } = await import("./server/sfuguard.ts");
+    const { installSfuTransportGuard } = await import("./server/sfu-guard.ts");
     const { UdpTransport } = await import("werift");
     installSfuTransportGuard();
     const t = await UdpTransport.init("udp4", {});
@@ -632,7 +632,7 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
   // whose underlying socket errors with a benign code resolves (counted)
   // instead of escaping as an unhandledRejection.
   const ownedSend = run(`
-    const { installSfuTransportGuard, transportErrorsSwallowed } = await import("./server/sfuguard.ts");
+    const { installSfuTransportGuard, transportErrorsSwallowed } = await import("./server/sfu-guard.ts");
     const { UdpTransport } = await import("werift");
     installSfuTransportGuard();
     const t = await UdpTransport.init("udp4", {});
@@ -650,7 +650,7 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
 
 // ── REGRESSION C2: the guard must not swallow a real bug ───────────────────
 {
-  const { __isBenignTransportError: benign } = await import("../../server/sfuguard.ts");
+  const { __isBenignTransportError: benign } = await import("../../server/sfu-guard.ts");
   const mk = (msg: string, code?: string, syscall?: string) => {
     const e = new Error(msg) as NodeJS.ErrnoException;
     if (code) e.code = code; if (syscall) e.syscall = syscall; return e;

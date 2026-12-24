@@ -1,5 +1,5 @@
-// bun test/client/finger-curl-test.mjs: the analog finger-curl filter (xr-fingercurl.js sampleFingerCurl). Raw trigger/grip values put
-// ADC noise and finger tremor on the hand pose and the wire (xrbody.js packs the curls into wire.c).
+// bun test/client/finger-curl-test.mjs: the analog finger-curl filter (xr-finger-curl.js sampleFingerCurl). Raw trigger/grip values put
+// ADC noise and finger tremor on the hand pose and the wire (xr-body.js packs the curls into wire.c).
 // The product file is read as text: its constants and its two filter lines are pinned by regex, and a runnable MODEL of
 // sampleFingerCurl (below) is what the behaviour rows drive, with a fake `sourceFor` and clock. The function's shape (elapsed
 // time, no jump branch, the dt clamp) is test/client/wiring-check.ts's. Product mutations that turn this red:
@@ -11,7 +11,7 @@ import { suite } from "../gate/suite.ts";
 const S = suite("finger-curl");
 const check = (name, ok, extra) => S.check(name, ok, extra);
 
-const src = readFileSync(new URL('../../client/lib/xr/xr-fingercurl.js', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../../client/lib/xr/xr-finger-curl.js', import.meta.url), 'utf8');
 
 // ---- extract the real product source, constants and all
 const constRe = /const CURL_MIN_CUTOFF = ([\d.]+);[\s\S]*?const CURL_BETA = ([\d.]+);[\s\S]*?const CURL_D_CUTOFF = ([\d.]+);/;

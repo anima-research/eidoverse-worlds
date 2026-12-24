@@ -1,7 +1,7 @@
 // surface-hold-test.ts — B3 (#57 review): the client half's founding receipt.
 // surface-test.py exercises the server's matrix over an external door; NOTHING
 // in-tree executed the browser's hold-then-fallback path. This does, headless,
-// through the real dispatcher (client/lib/realize/livechat.js, below; world.js and net.js aren't loaded) with only its heavy deps stubbed
+// through the real dispatcher (client/lib/realize/live-chat.js, below; world.js and net.js aren't loaded) with only its heavy deps stubbed
 // (test/stubs/world-hold-stub.mjs — a REAL bus, because the whole contract is bus
 // traffic). The six pinned behaviors are Antra's list, verbatim.
 //
@@ -18,23 +18,23 @@ const STUB = fileURLToPath(new URL("../stubs/world-hold-stub.mjs", import.meta.u
 plugin({
   name: "world-hold-stub",
   setup(build) {
-    // livechat.js imports ../chat.js (stubbed); its bus comes from ../base.js, left REAL so it is the same bus the test
+    // live-chat.js imports ../chat.js (stubbed); its bus comes from ../base.js, left REAL so it is the same bus the test
     // drives below (#260 house I394/I240: two repairs of this one fault met in a merge; one bus, not both fixes)
     stubResolve(build, /^(\.\.?\/)+(ui\/)?chat\.js$/, () => ({ path: STUB }));
   },
 });
 
 const stub = await import("../stubs/world-hold-stub.mjs");
-// livechat.js takes its bus from ../base.js now (not core.js): drive THAT bus, or nothing reaches it
+// live-chat.js takes its bus from ../base.js now (not core.js): drive THAT bus, or nothing reaches it
 const { bus } = await import("../../client/lib/base.js");
-const causes = await import("../../client/lib/realize/livechat.js");
+const causes = await import("../../client/lib/realize/live-chat.js");
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, extra = "") => {
   console.log(`  ${ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${name}${ok ? "" : "  [" + extra + "]"}`);
   ok ? pass++ : fail++;
 };
-const HOLD_MS = 2500;                      // livechat.js's PERFORMANCE_TIMEOUT_MS
+const HOLD_MS = 2500;                      // live-chat.js's PERFORMANCE_TIMEOUT_MS
 const spoken: any[] = [];
 bus.on("speech", (s: any) => spoken.push(s));
 let seq = 100;
@@ -228,7 +228,7 @@ const say = (actor: string, text: string, extra: Record<string, unknown> = {}) =
   bus.emit("surface-transition", { actor: "vex", surface: "voice", gen: null, retired: 31 });
 }
 
-// ── 9 (house I240, #260): a voice-RELAY leg (the SFU's surface, server.ts / voicesfubridge.js) holds the same way ──
+// ── 9 (house I240, #260): a voice-RELAY leg (the SFU's surface, server.ts / voice-sfu-bridge.js) holds the same way ──
 {
   bus.emit("surface-transition", { actor: "rell", surface: "voice-relay", gen: 41, retired: null });
   spoken.length = 0;

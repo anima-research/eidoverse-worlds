@@ -5,7 +5,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
 import { suite, flakyLine } from "../gate/suite.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
-import { idAliases } from "./idalias.ts";
+import { idAliases } from "./id-alias.ts";
 import { tryUntil, until, WAIT_SCALE } from "../gate/wait.ts";
 import { SKY_GUARD } from './sky-guard.mjs';
 import { connectBrowser } from "./cdp-pw.mjs";
@@ -14,7 +14,7 @@ export { cdpOn, type Cdp };
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
 /** A WorldAgent's tickEveryMs for walks at `speed` m/s, as fast as the authority's speed track allows with a fifth to
- *  spare (shared/protocol/authority/bodyverbs.js too-fast; each tick steps 100 ms of the body, mcpl/agent.ts TICK_MS). */
+ *  spare (shared/protocol/authority/body-verbs.js too-fast; each tick steps 100 ms of the body, mcpl/agent.ts TICK_MS). */
 export const trackTicks = (speed: number = MOVER.walk.speed) => Math.ceil(100 * speed / (TRACK.speed * 0.8));
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
@@ -412,8 +412,8 @@ export function saysIn(msgs: any[]) {
   return out;
 }
 
-/** Requests over a raw world socket: {type: "request", id, verb, args} → the reply (server/requestwire.ts), with the
- *  suite's names as placeholders and minted ids (idalias.ts). `ids.of(name)` reads a name as its id; ms: give up (null). */
+/** Requests over a raw world socket: {type: "request", id, verb, args} → the reply (server/request-wire.ts), with the
+ *  suite's names as placeholders and minted ids (id-alias.ts). `ids.of(name)` reads a name as its id; ms: give up (null). */
 export function requester(ws: WebSocket, ms = 8000) {
   const ids = idAliases(), waiting = new Map<string, (r: any) => void>(); let n = 0;
   ws.addEventListener("message", (ev: MessageEvent) => { let m: any; try { m = JSON.parse(String(ev.data)); } catch { return; }
@@ -594,10 +594,10 @@ export async function browserBench(name: string, opts: ScratchOptions & { headed
   // frozen the host (out of memory). Every page this browser loads from here on starts clouds-off.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: SKY_GUARD });
   // THE GPU GUARD: headless Chrome can't present WebGPU, so it destroys the device ~1 s into every page. The client's
-  // recovery (client/lib/render/gpulost.js) answers a browser-destroyed device with a reload, which would yank the page out
+  // recovery (client/lib/render/gpu-lost.js) answers a browser-destroyed device with a reload, which would yank the page out
   // from under a probe mid-check. Seed one recent loss so the rule "a second loss inside 2 min doesn't reload" applies:
   // the renderer stops (no leak), the page stays, and DOM/state probes run as before. Recovery itself is
-  // gpulost-test.mjs (pure), which doesn't load this.
+  // gpu-lost-test.mjs (pure), which doesn't load this.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now()])); } catch {}" });
   // Load the owned health page and wait until it commits so an immediate evalJson never races about:blank.
   await cdp.send("Page.navigate", { url: pageURL });

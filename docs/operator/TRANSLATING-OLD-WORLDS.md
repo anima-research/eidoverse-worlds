@@ -296,7 +296,7 @@ line are one path. A report that changed since it was reviewed is refused.
 The result screen says where the backup is and how to roll back. The world
 opens on the next join; nobody needs to restart the server.
 
-The server reads the CLI's answer only when it is complete (server/oneshot.ts):
+The server reads the CLI's answer only when it is complete (server/one-shot.ts):
 the CLI frames it, says it holds nothing open, and leaves no process behind.
 If the CLI has answered but doesn't finish exiting (Bun 1.3.14 on Windows
 sometimes doesn't), the server ends it after 5 s, takes the answer, and logs

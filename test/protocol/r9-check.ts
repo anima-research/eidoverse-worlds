@@ -26,7 +26,7 @@ import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.t
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
@@ -34,18 +34,18 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 // [name, file under the tree, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
   ["follow-ups not recorded in the entry", "shared/protocol/authority/writes.js", "body: { ops, ...(fu.length ? { cascade: [...fu] } : {}) }", "body: { ops }", ["H1", "H2", "H3", "H4"]],
-  ["lastTouch {authored} reads follow-ups as authors", "shared/protocol/authority/followups.js", "if (fu?.has(k)) { if (o.op === \"set\") { restored = true; continue; } if (o.op === \"delete\" && restored) { restored = false; continue; } return null; }", "", ["H1", "H2", "H3"]],
+  ["lastTouch {authored} reads follow-ups as authors", "shared/protocol/authority/follow-ups.js", "if (fu?.has(k)) { if (o.op === \"set\") { restored = true; continue; } if (o.op === \"delete\" && restored) { restored = false; continue; } return null; }", "", ["H1", "H2", "H3"]],
   ["undo marks any ref restore as a follow-up", "shared/protocol/authority/undo.js", "if (!goneHere.size || !fuHere.has(o) ||", "if (!goneHere.size ||", ["H5"]],
   ["the fold takes any cascade", "shared/protocol/fold.js", "if (\"cascade\" in body) cascadeCheck(body.cascade, body.ops.length);", "", ["H6"]],
   ["the exemption ignores when the occupant sat", "shared/protocol/authority/occupants.js", "if (own && rootOf(s.to) === own && unchangedSinceSat(s.since)) continue;", "if (own && rootOf(s.to) === own) continue;", ["M1", "M2"]],
-  ["no escape from a script seat", "shared/sockbody.js", "if (kind === 'script' || kind === 'escape') return true;", "if (kind === 'script') return true;", ["E1", "E2"]],
-  ["the auditor skips every arrival mismatch", "shared/protocol/scriptaudit.js", "if (!parts.length) { skipped.push(", "if (true) { skipped.push(", ["A1"]],
+  ["no escape from a script seat", "shared/socket-body.js", "if (kind === 'script' || kind === 'escape') return true;", "if (kind === 'script') return true;", ["E1", "E2"]],
+  ["the auditor skips every arrival mismatch", "shared/protocol/script-audit.js", "if (!parts.length) { skipped.push(", "if (true) { skipped.push(", ["A1"]],
   ["the agent ignores unseated", "mcpl/agent.ts", "if (vacatedFromMine(m, this.myOccupancy)) {", "if (false) {", ["U1"]],
-  ["unseated from any seat", "shared/sockbody.js", "u.socket === mount.to);", "true);", ["U2"]],
-  ["no re-anchor on a step off a seat", "shared/protocol/authority/bodyverbs.js", "if (sat && vacateAt(w, st, actor, sat.to)) me = w.presence.bodies[actor];", "", ["T1"]],
+  ["unseated from any seat", "shared/socket-body.js", "u.socket === mount.to);", "true);", ["U2"]],
+  ["no re-anchor on a step off a seat", "shared/protocol/authority/body-verbs.js", "if (sat && vacateAt(w, st, actor, sat.to)) me = w.presence.bodies[actor];", "", ["T1"]],
   ["no re-anchor on an unseat", "shared/protocol/authority/occupants.js", "w.presence.bodies[who] = { ...b, at, ts: w.pace ? w.pace() : w.now(), tokens: TRACK.cap }; w.presenceDirty = true;", "", ["T1", "T2"]],
   ["a verb read through the prototype", "shared/protocol/authority.js", "const h = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;", "const h = VERBS[verb];", ["L1"]],
-  ["an unlogged grab records who", "shared/protocol/authority/scriptrun.js", "const anon = ANON_EVENTS.has(ev.on) || (GRIP_EVENTS.has(ev.on) && ev.seq === undefined);", "const anon = ANON_EVENTS.has(ev.on);", ["L3"]],
+  ["an unlogged grab records who", "shared/protocol/authority/script-run.js", "const anon = ANON_EVENTS.has(ev.on) || (GRIP_EVENTS.has(ev.on) && ev.seq === undefined);", "const anon = ANON_EVENTS.has(ev.on);", ["L3"]],
   ["CONTROL (no-op: must stay green)", "shared/protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
 if (argv.includes("--mutants")) await runMutants("r9-check", MUTANTS, {
@@ -59,8 +59,8 @@ D.fixtureIds?.(true);   // the fixtures below seed the ids they read (ids-check 
 const F = await import(TREE + "shared/protocol/fold.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const REQ = await import(TREE + "shared/requests.js");
-const AU = await import(TREE + "shared/protocol/scriptaudit.js");
-const SK = await import(TREE + "shared/sockbody.js");
+const AU = await import(TREE + "shared/protocol/script-audit.js");
+const SK = await import(TREE + "shared/socket-body.js");
 if (D.setScriptDuty) D.setScriptDuty({ maxMs: 1e9 });
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("r9");

@@ -1,11 +1,11 @@
 // Perception and inspection (PROTOCOL §7): perception is what a body in the room could notice, and everyone has it;
 // inspection is how a thing was made (stored components, scripts, hidden things, locks, history), only for those who
 // inspect. Every reader without inspection reads through perceivedRecord, and the wire (server/sight.ts) sends a client
-// nothing else. Which component is which is the registry's (componentspec.js `perceived`, `sim`); unmarked is inspection.
+// nothing else. Which component is which is the registry's (component-spec.js `perceived`, `sim`); unmarked is inspection.
 import { isObj } from "./is.js";
 import { sha256 } from "./hash.js";
 import { jcs, opsOf, REDACTED } from "./fold.js";
-import { baseOf, defOf, isNamespaced, mapRefs, refsOf } from "./componentspec.js";
+import { baseOf, defOf, isNamespaced, mapRefs, refsOf } from "./component-spec.js";
 import { DRAWN } from "../drafts.js";
 import { MINTED } from "./ids.js";
 
@@ -299,7 +299,7 @@ export function entryFor(e, actor, before, after, st = null) {
   return { ...e, op: "batch", body: { ops: kept.map((o) => (e.op === "batch" || o.op ? o : { op: e.op, ...o })), ...(cascade.length ? { cascade } : {}) } };
 }
 
-/** The physics snapshot (simlayer.js simSnapshotOf) for a reader without inspection; a field not listed isn't sent.
+/** The physics snapshot (sim-layer.js simSnapshotOf) for a reader without inspection; a field not listed isn't sent.
  *  `gets`: kindFor; `seen`: perceives; `entry`: entryFor; `models`: the model files their fold names. */
 export function physicsFor(ph, gets, seen, entry, models) {
   if (!isObj(ph)) return ph;

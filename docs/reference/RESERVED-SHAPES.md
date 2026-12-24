@@ -17,7 +17,7 @@ the shape each was sketched with, verbatim from the registry before it was unpin
 
 `terrain-tile` was sketched with it and left this file on 2026-11-20, when sculpted terrain was built: its shape is the
 registry's now (`{mm: [1024 whole millimetres, row-major]}`, keyed `<i>-<j>`), on a lattice the height law fixes for
-every world (shared/terrainshape.js `SCULPT`: a sample every 0.5 m from −2048 m, 32 × 32 to a tile, ±500 m), so no world
+every world (shared/terrain-shape.js `SCULPT`: a sample every 0.5 m from −2048 m, 32 × 32 to a tile, ±500 m), so no world
 carries a grid. `terrain-grid` stays held for a world that needs a lattice of its own; this is the shape it was
 sketched with:
 

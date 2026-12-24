@@ -1,13 +1,13 @@
 // gate: lane=core
 // The heading law's trig, pinned as data (PROTOCOL §9.1; the house's view, #260 10-20: a law that must be exact is a vector
 // file, not a pointer at code). spec/conformance/trig.json holds inputs and the exact float64 bits of sin, cos and atan2
-// that every reader must produce; the reference (shared/simmath.js) must reproduce them. --write regenerates from it.
+// that every reader must produce; the reference (shared/sim-math.js) must reproduce them. --write regenerates from it.
 // The file names its law's version (LAW): a change meant to alter the outputs is a new version, so --write refuses to change
-// a pinned output under the version already in the file (bump LAW), and TRV holds the same against git (pinhistory.ts).
+// a pinned output under the version already in the file (bump LAW), and TRV holds the same against git (pin-history.ts).
 //   bun test/protocol/trig-check.ts [--write]
 import fs from "node:fs";
-import { sinT, cosT, atan2T, SIMMATH_ID } from "../../shared/simmath.js";
-import * as PH from "../harness/pinhistory.ts";
+import { sinT, cosT, atan2T, SIMMATH_ID } from "../../shared/sim-math.js";
+import * as PH from "../harness/pin-history.ts";
 import { fileURLToPath } from "node:url";
 import { suite } from "../gate/suite.ts";
 export const LAW = "heading-trig@1";
@@ -17,7 +17,7 @@ const bits = (x: number) => { const b = new DataView(new ArrayBuffer(8)); b.setF
 const angles = [0, 1e-9, 0.1, 0.5, 1, Math.PI / 6, Math.PI / 4, Math.PI / 3, Math.PI / 2, 2, 3, Math.PI, 4, 5, 2 * Math.PI, 7, -0.3, -1.7, -Math.PI, 100, -100, 12345.678];
 const pairs: [number, number][] = [[0, 1], [1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, -1], [-0, -1], [3, 4], [-4, 3], [1e-9, 1], [0.6, -0.8], [2.5, 0.25]];
 /** What a second reader must do with these bits (generated from the kernel, so it can't drift from it: TRC). */
-const CONTRACT = `These are the outputs of the reference kernel ${SIMMATH_ID} (shared/simmath.js: two-word Cody-Waite argument reduction, then fixed-order polynomials, built only from IEEE-754-exact operations), NOT the host libm's sin, cos and atan2, and not correctly rounded (about 1-3 ulp for |x| up to about 1e6 rad; past that the two-word reduction loses accuracy, though the bits are still the kernel's). By design sin(pi/6) here is ${bits(sinT(Math.PI / 6))}, not 0.5 (3fe0000000000000): identical on every engine matters, perfect does not. A second implementation must reproduce these exact bits for every input: port the kernel (its coefficients, reduction words and evaluation order are its version); this table is how a port is checked, not a substitute (it holds samples only), and a libm call will not match.`;
+const CONTRACT = `These are the outputs of the reference kernel ${SIMMATH_ID} (shared/sim-math.js: two-word Cody-Waite argument reduction, then fixed-order polynomials, built only from IEEE-754-exact operations), NOT the host libm's sin, cos and atan2, and not correctly rounded (about 1-3 ulp for |x| up to about 1e6 rad; past that the two-word reduction loses accuracy, though the bits are still the kernel's). By design sin(pi/6) here is ${bits(sinT(Math.PI / 6))}, not 0.5 (3fe0000000000000): identical on every engine matters, perfect does not. A second implementation must reproduce these exact bits for every input: port the kernel (its coefficients, reduction words and evaluation order are its version); this table is how a port is checked, not a substitute (it holds samples only), and a libm call will not match.`;
 const now = { sin: angles.map((a) => [bits(a), bits(sinT(a))]), cos: angles.map((a) => [bits(a), bits(cosT(a))]), atan2: pairs.map(([y, x]) => [bits(y), bits(x), bits(atan2T(y, x))]) };
 if (process.argv.includes("--write")) {
   const had = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : null;

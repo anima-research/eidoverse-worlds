@@ -1,6 +1,6 @@
 // flora-dial — the density dial on one grass stroke (flora.js wires it on every field it composes). A leaf module, so
 // test/client/grass-quality-test.ts runs it as shipped.
-import { densityCount } from './grass_quality.js';
+import { densityCount } from './grass-quality.js';
 import { mulberry32 } from '../../../shared/rand.js';
 
 // ---- density dial ----------------------------------------------------------

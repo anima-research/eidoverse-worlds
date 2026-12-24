@@ -7,7 +7,7 @@ const STUB = fileURLToPath(new URL('../stubs/core-stub.mjs', import.meta.url));
 plugin({ name: 'landmark-core', setup(b) { stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: STUB })); } });
 const { THREE } = await import('../stubs/core-stub.mjs');
 const { deriveLandmarks, derivePalmAnchor, landmarkWorld } = await import('../../client/lib/avatar/landmarks.js');
-const { measureChain, solveChain } = await import('../../client/lib/avatar/reachbone.js');
+const { measureChain, solveChain } = await import('../../client/lib/avatar/reach-bone.js');
 const { suiteRigs, makeAvatar } = await import('../../tools/assets/rig-load.mjs');
 
 const P = Object.fromEntries(Object.entries({ hips: [0, 1, 0], spine: [0, 1.2, 0],
@@ -62,7 +62,7 @@ function avatar() {
 // New named targets: known surfaces, optional eye/toe bones, and wire names.
 {
   const { canonicalPoint, pointsUpTo } = await import('../../shared/contact.js');
-  const { normalizeReachTarget } = await import('../../shared/reachwire.js');
+  const { normalizeReachTarget } = await import('../../shared/reach-wire.js');
   const av = avatar();
   function bone(name, position, parent = av.root) {
     const node = new THREE.Object3D(); node.position.fromArray(position); parent.add(node);

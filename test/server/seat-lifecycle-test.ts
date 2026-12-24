@@ -163,7 +163,7 @@ try {
     avatar: "eidoverse/assets/vrms/claude.vrm", agentToken: namedToken });
   await ag.connect();
   // the suite's names ride as placeholders (and the crate is labelled crate1: the tools take a label as an id)
-  const { idAliases } = await import("../harness/idalias.ts"); const IDS = idAliases();
+  const { idAliases } = await import("../harness/id-alias.ts"); const IDS = idAliases();
   const areq = async (verb: string, args: any) => IDS.back(await ag!.request(verb, IDS.out(verb, args)));
   // building is door requests (the agent waits for each answer); sitting is presence (the sit tool, nothing logged)
   // the crate stands 2 m off the spawn at (0, 0), so its seats are too: a body set down beside the seat
@@ -177,7 +177,7 @@ try {
   const legacy = await seat("seat-l", "seatL", {});
   check("…and gives it a (legacy) seat", legacy?.ok === true, JSON.stringify(legacy?.refused ?? legacy));
   // the seat-profile correction applies only to a station that authors its support plane, whose body anchors at the
-  // surface (D14: station.anchor 'surface', one enum; shared/seatcore.js socketAnchor).
+  // surface (D14: station.anchor 'surface', one enum; shared/seat-core.js socketAnchor).
   // (two of them: one body per socket, and seatbot is still on seatS when probebot sits below)
   const surface = [await seat("seat-s", "seatS", { anchor: "surface" }), await seat("seat-s2", "seatS2", { anchor: "surface" })];
   check("…and two seats that author their support plane (station.anchor: surface)", surface.every((r) => r?.ok === true), JSON.stringify(surface.map((r) => r?.refused ?? r?.ok)));
@@ -249,7 +249,7 @@ try {
     const re = await fetch(`${BASE}/upload?as=avatar&name=seatprobe&token=${DOOR}`, { method: "POST", body: mutated });
     check("seatprobe bytes re-uploaded (avatar-updated fires)", re.status === 200, `${re.status}`);
     // an agent's verdict changes in two places only (mcpl/agent.ts): the avatar-updated event, which demotes it to pending
-    // at once and then refetches (shared/seatcore.js note), and the roster read of a (re-)join. So the row waits for the
+    // at once and then refetches (shared/seat-core.js note), and the roster read of a (re-)join. So the row waits for the
     // condition and checks it came from the event: the agent is on the socket it had before the upload, so no re-join ran
     // (G6-132; no wall-clock bound, #381 bot review 6)
     const sock = probeAg.ws;

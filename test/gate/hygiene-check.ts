@@ -93,7 +93,7 @@ export const RULES: Record<string, RegExp> = {
   "raw-server-spawn": /\b(?:Bun\.)?spawn\w*\s*\([^;\n]*(?:["'`][^"'`\n]*(?:server\/server|mcpl\/net-server)\.ts["'`]|join\([^)]*(?:["']server["']\s*,\s*["']server\.ts["']|["']mcpl["']\s*,\s*["']net-server\.ts["']))/g,
 };
 const SELF = "test/gate/hygiene-check.ts";   // its fixtures are the bad shapes on purpose
-const EXEMPT: Record<string, string[]> = { "chrome-flags": ["test/gate/chrome.ts"], "raw-symlink": ["test/gate/common.ts"], "bare-wait": ["test/gate/wait.ts"], "own-until": ["test/gate/wait.ts", "test/gate/vtimers.ts"], "lab-clock": ["test/gate/clock.ts"], "own-ok": ["test/gate/suite.ts"], "agent-url": ["test/harness/dummy.ts"], "redaction-parse": ["shared/protocol/fold.js"], "raw-server-spawn": ["test/harness/harness.ts"] };   // dummy is the show host's service: WORLD_URL is how it is told where to connect
+const EXEMPT: Record<string, string[]> = { "chrome-flags": ["test/gate/chrome.ts"], "raw-symlink": ["test/gate/common.ts"], "bare-wait": ["test/gate/wait.ts"], "own-until": ["test/gate/wait.ts", "test/gate/v-timers.ts"], "lab-clock": ["test/gate/clock.ts"], "own-ok": ["test/gate/suite.ts"], "agent-url": ["test/harness/dummy.ts"], "redaction-parse": ["shared/protocol/fold.js"], "raw-server-spawn": ["test/harness/harness.ts"] };   // dummy is the show host's service: WORLD_URL is how it is told where to connect
 const SUITE_ONLY = new Set(["bare-wait", "own-until", "playwright", "own-ok", "posix-mode", "raw-server-spawn"]);   // the waiting rules are about tests; server code may wait on purpose
 const ALL_TOOLS = new Set(["chrome-flags", "agent-url", "slash-path", "console-less"]);   // slash-path: a --preload file is no import, so the gate set misses it
 const TOOLS_ONLY = new Set(["agent-url"]);   // mcpl/ has its own owner and its server builds its agent from the env on purpose
@@ -322,12 +322,12 @@ if (import.meta.main) {
   check(`H${i++} ungated: every test-named file runs in the gate (a manual check lives in test/labs/; anything else is deleted)`, out.length === 0, out.join("\n      "));
   // the scan reaches every depth of tools/, bench/ and mcpl/, not only test/ (G4-101): a planted test in a subfolder is found
   { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-101-"));
-    for (const f of ["tools/assets/a-test.ts", "tools/water/b-check.ts", "mcpl/vectors/deep/c-probe.ts", "bench/seatlab/d-bench.ts", "test/x/e-test.ts", "mcpl/node_modules/p/f-test.ts", "test/harness/g-test.ts", "tools/h.ts",
+    for (const f of ["tools/assets/a-test.ts", "tools/water/b-check.ts", "mcpl/vectors/deep/c-probe.ts", "bench/seat-lab/d-bench.ts", "test/x/e-test.ts", "mcpl/node_modules/p/f-test.ts", "test/harness/g-test.ts", "tools/h.ts",
       "tools/assets/fixtures/i-test.ts", "mcpl/labs/j-check.ts", "elsewhere/k-test.ts", "elsewhere/sub/l-test.ts", "tools/protocol/.siblings/mcpl-core-ts/n-test.ts"]) { fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true }); fs.writeFileSync(path.join(tmp, f), ""); }
     // links (review #375 17): a linked test file, a linked folder of tests, and a link back up the tree (scanned once, no loop)
     linkInto(path.join(tmp, "elsewhere/k-test.ts"), path.join(tmp, "tools/assets/m-test.ts")); linkInto(path.join(tmp, "elsewhere/sub"), path.join(tmp, "bench/linked")); linkInto(path.join(tmp, "tools"), path.join(tmp, "tools/assets/up"));
     const got = testFilesUnder(tmp), viaUngated = ungatedTests(tmp, []); fs.rmSync(tmp, { recursive: true, force: true });
-    const want = ["bench/linked/l-test.ts", "bench/seatlab/d-bench.ts", "mcpl/labs/j-check.ts", "mcpl/vectors/deep/c-probe.ts", "test/x/e-test.ts", "tools/assets/a-test.ts", "tools/assets/fixtures/i-test.ts", "tools/assets/m-test.ts", "tools/water/b-check.ts"];
+    const want = ["bench/linked/l-test.ts", "bench/seat-lab/d-bench.ts", "mcpl/labs/j-check.ts", "mcpl/vectors/deep/c-probe.ts", "test/x/e-test.ts", "tools/assets/a-test.ts", "tools/assets/fixtures/i-test.ts", "tools/assets/m-test.ts", "tools/water/b-check.ts"];
     check(`H${i++} ungated: the scan finds a test-named file at any depth of tools/, bench/, mcpl/ and test/, once each, through links too (not node_modules, nor a dot folder such as a sibling checkout in tools/protocol/.siblings, nor test/'s helper folders: a tools/fixtures test is found)`, JSON.stringify(got) === JSON.stringify(want), got);
     // …and the gate's ungated list is that scan (less what the rows reach): the row above can't stay green over a shallower list (review #375 26)
     check(`H${i++} ungated: ungatedTests reads that scan (a scratch tree with no rows: every planted test is ungated)`, JSON.stringify(viaUngated) === JSON.stringify(want), viaUngated); }

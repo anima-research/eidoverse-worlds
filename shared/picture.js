@@ -1,4 +1,4 @@
-import { mediaTier } from './mediasrc.js';
+import { mediaTier } from './media-src.js';
 import { graphemes, graphemeList, quoted } from './text.js';
 
 export const PICTURE_DIR = 'eidoverse/assets/';

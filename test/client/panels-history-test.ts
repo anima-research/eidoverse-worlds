@@ -13,7 +13,7 @@ const S = suite("panels-history");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 
 const edit = (p: string) => fileURLToPath(new URL(`../../client/lib/edit/${p}`, import.meta.url));
-const REAL = new Set(["./historyrows.js", "./backoff.js", "./latestread.js", "../../../shared/thingref.js"]);
+const REAL = new Set(["./history-rows.js", "./backoff.js", "./latest-read.js", "../../../shared/entity-ref.js"]);
 const exportsOf = (file: string) => {
   const src = readFileSync(file, "utf8"), names = new Set<string>();
   for (const m of src.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
@@ -31,17 +31,17 @@ const objectNames: Record<string, string> = {};
 const own: Record<string, Record<string, unknown>> = {
   "../core.js": { THREE, scene: new THREE.Scene() },
   "../base.js": { bus: { on() {}, emit() {} }, CONFIG: { params: new URLSearchParams("world=t") } },
-  "../serverclock.js": { serverNow: () => NOW },
+  "../server-clock.js": { serverNow: () => NOW },
   "../world.js": { entities: new Map(), bagOf: () => null, avatarMounts: new Map(), drawnModelOf: (id: string) => drawnModels[id] ?? null, objectNameOf: (id: string) => objectNames[id] ?? id },
   "./build.js": { setRemoveHook() {}, holdGhost() {}, getTool: () => "move", setTool() {}, setSeePickFilter() {}, workspaceMode: () => wsMode },
   "../../../shared/hierarchy.js": { treeRows: (w: Record<string, unknown>) => Object.keys(w).filter((k) => k !== "@world").map((id) => ({ id, depth: 0 })), kindHint: () => "", ancestors: () => [] },
   "../../../shared/protocol/view.js": { compEntries: () => [], compKeys: () => [], recordComponents: () => ({}) },
-  "./keyhints.js": { KEYHINTS: { duplicate: { before: "" }, toggleEnabled: { before: "" } }, withKeys: (s: string) => s },
+  "./key-hints.js": { KEYHINTS: { duplicate: { before: "" }, toggleEnabled: { before: "" } }, withKeys: (s: string) => s },
   "../net.js": { sendRequest: (verb: string, args: any) => { asked.push({ verb, args }); return verb === "look" ? lookAnswer(args) : answer(args); }, replica: { st: { entities: {} } }, net: {}, requestDebug: async () => ({}) },
   "../ui/ui.js": { flashHint() {}, html: (s: TemplateStringsArray, ...v: unknown[]) => s.reduce((a, x, i) => a + x + (i < v.length ? String(v[i]) : ""), "") },
-  "../xr/xrpanels.js": { registerXRPanel() {}, xrPanelsShown: () => xrOn },
+  "../xr/xr-panels.js": { registerXRPanel() {}, xrPanelsShown: () => xrOn },
   "./selection.js": { selection: () => (selId ? { kind: "things", ids: [selId] } : { kind: "world", ids: [] }), clear() { selId = null; }, set(ids: string[]) { selId = ids[0] ?? null; } },
-  "../scenegraph.js": { sceneSelected: () => selId, sceneSelect(id: string) { selId = id; } },
+  "../scene-graph.js": { sceneSelected: () => selId, sceneSelect(id: string) { selId = id; } },
   "../state.js": { state: { st: { entities: { proxy: { hidden: true, label: "Secret Wall" } } } }, onWorldChange: () => () => {} },
   "../player/controller.js": { myState: { pos: new THREE.Vector3() }, frameOn() {} },
   "../../../shared/protocol/perceive.js": { hasLevel: (l: string, m: string) => (({ none: 0, see: 1, inspect: 2, edit: 3 } as any)[l] ?? 0) >= (({ none: 0, see: 1, inspect: 2, edit: 3 } as any)[m] ?? 4) },

@@ -1,7 +1,7 @@
-// The VR ring redraws only what the mic's glyph can change. xrringpaint.js (the ring's repaint and its 'mic:indicator'
+// The VR ring redraws only what the mic's glyph can change. xr-ring-paint.js (the ring's repaint and its 'mic:indicator'
 // subscription, as xr.js uses them) on the real bus, with slots that count each texture drawn and disposed.
 // xr.js's call into it is wiring-check.ts's row; the ring in a headset is xr-session-probe.mjs's rows G (gated).
-// Then svgimage.js, which both the ring's slots and the VR mic icon draw through, and xrmicicon.js itself on a stubbed
+// Then svg-image.js, which both the ring's slots and the VR mic icon draw through, and xr-mic-icon.js itself on a stubbed
 // camera and canvas: a glyph that loads after a later paint has taken the disc is not drawn over it.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-ring-repaint-test.mjs
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ import { mock } from "bun:test";
 import { suite } from "../gate/suite.ts";
 const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 const { bus } = await import(lib("base.js"));
-const { repaintSlots, followMicIndicator, liveGlyph } = await import(lib("xr/xrringpaint.js"));
+const { repaintSlots, followMicIndicator, liveGlyph } = await import(lib("xr/xr-ring-paint.js"));
 const { check, done } = suite("xr-ring-repaint");
 
 let drawn = [], disposed = [];
@@ -50,12 +50,12 @@ check('liveGlyph: a function svg is live; a string svg, an icon and a spacer are
   liveGlyph({ svg: () => '' }) && !liveGlyph({ svg: '<svg/>' }) && !liveGlyph({ icon: 'x' }) && !liveGlyph({ spacer: true }) && !liveGlyph(undefined));
 off();
 
-// the slots' art (and the VR mic icon's) goes through svgimage.js: an Image loads after the turn that set its src, so a
+// the slots' art (and the VR mic icon's) goes through svg-image.js: an Image loads after the turn that set its src, so a
 // glyph is kept once loaded and drawn in the turn from then on. An Image here loads when the row says so.
 { const made = [];
   const realImage = globalThis.Image;
   globalThis.Image = class { constructor() { made.push(this); } set src(v) { this.asked = v; } };
-  const { svgImage } = await import(lib("xr/svgimage.js"));
+  const { svgImage } = await import(lib("xr/svg-image.js"));
   const draws = [];
   const A = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>', B = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1"/></svg>';
   const first = svgImage(A, (img) => draws.push(['first', img]));
@@ -89,7 +89,7 @@ off();
     !errThrew && told.length === 2 && told[1].includes(C) && !told[0].includes(C) && draws.length === 3, JSON.stringify({ errThrew, told, draws: draws.length }));
   console.warn = realWarn;
 
-  // The VR mic icon (xrmicicon.js) on this same Image: each paint clears the disc and asks for its glyph, and a glyph
+  // The VR mic icon (xr-mic-icon.js) on this same Image: each paint clears the disc and asks for its glyph, and a glyph
   // never drawn before arrives after the turn. A first-ever press asks for gold; released before gold has loaded, the
   // plain glyph (drawn before, so kept) is on the disc at once. Gold then loads: the disc belongs to the later paint.
   const PLAIN = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M3 3"/></svg>', GOLD = '<svg xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 0 2px gold)"><path d="M3 3"/></svg>';
@@ -103,9 +103,9 @@ off();
   mock.module(lib("core.js"), () => ({ THREE: { CanvasTexture: class {}, SRGBColorSpace: 'srgb', PlaneGeometry: class {},
     MeshBasicMaterial: class { constructor(o) { Object.assign(this, o); } }, Mesh: class extends Obj { constructor(geo, m) { super(); this.material = m; } } },
     camera: new Obj(), renderer: {} }));
-  mock.module(lib("xr/quadcolour.js"), () => ({ quadMaterial() {} }));
-  mock.module(lib("audio/mictoggle.js"), () => ({ micIndicator: () => ind }));
-  await import(lib("xr/xrmicicon.js"));
+  mock.module(lib("xr/quad-colour.js"), () => ({ quadMaterial() {} }));
+  mock.module(lib("audio/mic-toggle.js"), () => ({ micIndicator: () => ind }));
+  await import(lib("xr/xr-mic-icon.js"));
   const uri = (svg) => 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   const n0 = made.length;
   bus.emit('xr:state', true);   // in VR, mic on and quiet: the plain glyph, for the first time

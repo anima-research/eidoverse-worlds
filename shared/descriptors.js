@@ -1,5 +1,5 @@
 import { rateOf } from './protocol/names.js';
-import { COMPONENTS, materialize } from './protocol/componentspec.js';
+import { COMPONENTS, materialize } from './protocol/component-spec.js';
 import { AXES } from './axes.js';
 
 export { AXES };

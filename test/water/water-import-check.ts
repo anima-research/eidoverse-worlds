@@ -12,7 +12,7 @@ import { ENGINE, scratch } from "../gate/common.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const MAIN = "ccd5c53fa";   // upstream main (#281's merge): its shared/water.js is the reference reader
 let pass = 0, fail = 0;
@@ -98,7 +98,7 @@ C("G4", "a real authority takes the whole batch: every create and set, its place
   const MATH0 = await import(ENGINE + "shared/protocol/authority/math.js"); const s0 = w.state(), t0 = s0.entities[sub].c.transform, H = D.withCatalogue(w, () => MATH0.ownAabb(s0, sub));
   const rise = t0.pos[1] - H.min[1], tall = H.max[1] - H.min[1], drive = (y) => { clock.advance(1000); return D.request(w, "olive", "drive", { id: sub, pos: [t0.pos[0], y, t0.pos[2]], q: t0.q }); };
   const lowY = m.minY + rise + 1, highY = m.maxY - tall + rise - 1;
-  const SL = await import(ENGINE + "shared/protocol/simlayer.js"), steps: any = {};
+  const SL = await import(ENGINE + "shared/protocol/sim-layer.js"), steps: any = {};
   const board = (y, k) => { steps[`off${k}`] = call("move", { to: [t0.pos[0] + 20, y, t0.pos[2]], teleport: true }); steps[`set${k}`] = call("set", { id: sub, component: "transform", value: { ...t0, pos: [t0.pos[0], y, t0.pos[2]] } });
     const hp = SL.worldPose(w.state(), DRV0.helmOf(w.state(), sub)).pos; steps[`go${k}`] = call("move", { to: [hp[0] + 1, hp[1], hp[2]], teleport: true }); steps[`use${k}`] = call("use", { id: sub, action: "drive" }); };
   const DRV0 = await import(ENGINE + "shared/drive.js");
@@ -127,7 +127,7 @@ C("G4", "a real authority takes the whole batch: every create and set, its place
     const r = { walls }; at(m.minY + 0.5); r.useLow = board(); r.toMin = drive(m.minY + 0.1); r.belowMin = drive(m.minY - 0.4); leave();
     at(m.maxY - 0.5); r.useHigh = board(); r.toMax = drive(m.maxY - 0.1); r.aboveMax = drive(m.maxY + 0.4);
     return { hull, said: Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.ok ? "ok" : `${v.refused?.code} ${v.refused?.blocker ?? ""}`])), good: r.useLow.ok && r.toMin.ok && r.belowMin.refused?.code === "solid" && r.useHigh.ok && r.toMax.ok && r.aboveMax.refused?.code === "solid" }; };
-  const SLw = await import(ENGINE + "shared/protocol/simlayer.js");
+  const SLw = await import(ENGINE + "shared/protocol/sim-layer.js");
   const up = band([0, 0, 0, 1]), flip = band([1, 0, 0, 0]);   // upright: the box reaches above the origin; upside down: below it
   C("G4o", "with the hull measured, the origin keeps main's band exactly: driven to 0.1 m inside minY and maxY it is taken, 0.4 m past either it is refused solid, upright (the box above its origin) and upside down (below)",
     up.good && flip.good && up.hull?.above > 0.3 && flip.hull?.below > 0.3, { up, flip }); }

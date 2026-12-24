@@ -17,10 +17,10 @@
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { readLog } from "../../shared/protocol/fold.js";
-import { ENGINES, digestOf as simDigest } from "../../shared/protocol/simlayer.js";
-import { simFold } from "../harness/labmodels.js";   // the sim over the lab table (its logs name lab models)
+import { ENGINES, digestOf as simDigest } from "../../shared/protocol/sim-layer.js";
+import { simFold } from "../harness/lab-models.js";   // the sim over the lab table (its logs name lab models)
 import { r3 } from "../../shared/protocol/round.js";
-import * as PH from "../harness/pinhistory.ts";
+import * as PH from "../harness/pin-history.ts";
 import * as FR from "./fixture-repin.ts";
 import { fileURLToPath } from "node:url";
 import { suite } from "../gate/suite.ts";

@@ -1,5 +1,5 @@
 import { THREE } from '../core.js';
-import { warmDepth } from './warmqueue.js';
+import { warmDepth } from './warm-queue.js';
 import { settings } from '../settings.js';
 
 export function emitterGlow(m) {
@@ -37,8 +37,8 @@ function localBounds(obj, meshes) {
 /** The models realizer registers every realized model here; retire releases. A body (avatar.js) registers with
  *  `body: true` and the meshes that may cast (`skip` names the rest): it is ranked like any thing, offered only while
  *  the viewer's shadows.groundCue is 'real' (else its blob stands in), and casts from the sun and spots, never into a
- *  point lamp's cube map (render layer RENDER_LAYER_BODY, which world point lamps' caster mask leaves out; lampshadows.js,
- *  shadowcache.js): an animated body re-dirties all six
+ *  point lamp's cube map (render layer RENDER_LAYER_BODY, which world point lamps' caster mask leaves out; lamp-shadows.js,
+ *  shadow-cache.js): an animated body re-dirties all six
  *  faces every frame, and the ground contact comes from the sun and overhead spots. Lamp-wearers cast
  *  from their own lamp as before; they do not register. */
 export function registerCaster(id, obj, { body = false, skip = null } = {}) {

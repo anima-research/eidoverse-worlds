@@ -1,4 +1,4 @@
-import { SCULPT, tileKey } from "../terrainshape.js";
+import { SCULPT, tileKey } from "../terrain-shape.js";
 
 export const BRUSHES = ["raise", "lower", "flatten", "smooth"];
 export const ADDITIVE = new Set(["raise", "lower"]);

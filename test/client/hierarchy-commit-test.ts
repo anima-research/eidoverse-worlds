@@ -7,10 +7,10 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/hierarchy-commit-test.ts
 //
-// The wire is the real authority on a scratch world (test/harness/inspectharness.ts stubs the page around inspect.js
+// The wire is the real authority on a scratch world (test/harness/inspect-harness.ts stubs the page around inspect.js
 // and edit/writes.js). One drag = one request (a batch: set parent + the LOCAL transform, scale included); undo is the
 // door's, by act. A lock is the door's to refuse, and the client asks "Move anyway?" (§7 Locks).
-import { inspectHarness } from "../harness/inspectharness.ts";
+import { inspectHarness } from "../harness/inspect-harness.ts";
 import { worldPose } from "../../shared/hierarchy.js";
 import { qNorm, qFromYaw } from "../../shared/rot.js";
 const H = inspectHarness("hiercommit");

@@ -1,6 +1,6 @@
-import { registerEngine } from './voiceengines.js';
+import { registerEngine } from './voice-engines.js';
 import { setTtsSource } from './tts.js';
-import { decodeWavToPcm } from './wavpcm.js';
+import { decodeWavToPcm } from './wav-pcm.js';
 
 let engine = null;
 const runtime = async () => (engine ??= await import('@mintplex-labs/piper-tts-web'));
@@ -72,7 +72,7 @@ registerEngine({
     // Our own session, not predict(): predict() ignores wasmPaths (CDN fetches, no offline use). TtsSession is a
     // singleton that ignores voiceId after the first construction, so drop the instance before each load.
     if (e.TtsSession._instance) e.TtsSession._instance = null;
-    // The phonemizer is ours too (piperphon.js): the library rebuilds it on every call. docs/research/piper-voice-engine.md.
+    // The phonemizer is ours too (piper-phon.js): the library rebuilds it on every call. docs/research/piper-voice-engine.md.
     const hasGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
     const ort = await (async () => {
       if (hasGpu) {
@@ -139,7 +139,7 @@ registerEngine({
       console.log(`[voice] inference backend: ${usedEP}`);
       } finally { clearInterval(ticker); }
 
-    const { phonemize, phonReady, warmPhonemizer } = await import('./piperphon.js');
+    const { phonemize, phonReady, warmPhonemizer } = await import('./piper-phon.js');
     await warmPhonemizer(wasmPaths, onProgress);
 
     const speak = async (text) => {

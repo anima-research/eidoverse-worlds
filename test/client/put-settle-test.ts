@@ -1,6 +1,6 @@
 // put-settle-test.ts — a thing leaving a hand eases from where it was drawn to where the fold puts it (R 10-11 23:17,
 // WISHLIST-desktop-test-2026-10-10.md: "Lerp on put/attach: presentation-only easing from the hand to the rest/attach
-// pose over ~120 ms"). Headless, through the real client/lib/thingphysics.js with the real bus (base.js) and the real
+// pose over ~120 ms"). Headless, through the real client/lib/hand-actions.js with the real bus (base.js) and the real
 // fold view + change events (state.js); the renderer, socket and DOM modules are stubbed (test/stubs/put-settle-stub.mjs).
 // The realizer's part (models.js refreshModel: the change writes the fold's pose onto the object) is played here by a
 // subscriber registered AFTER thingphysics', the order main.js gives them (its import precedes initModelsRealizer()).
@@ -27,7 +27,7 @@ plugin({
   name: 'put-settle-stubs',
   setup(b) {
     stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-    for (const m of ['world', '(player/)?remotes', 'colliders', '(render/)?autohooks', 'shared/bodyscale', 'net', '(ui/)?ui', '(ui/)?chat', '(ui/)?actions', 'realize/emitters', 'serverclock', '(ui/)?plainwords', '(ui/)?markup', '(xr/)?xrask'])
+    for (const m of ['world', '(player/)?remotes', 'colliders', '(render/)?auto-hooks', 'shared/body-scale', 'net', '(ui/)?ui', '(ui/)?chat', '(ui/)?actions', 'realize/emitters', 'server-clock', '(ui/)?entity-names', '(ui/)?markup', '(xr/)?xr-ask'])
       stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: STUB }));
   },
 });
@@ -46,7 +46,7 @@ const { bus }: any = await import('../../client/lib/base.js');
 let T = 0;
 const tick = (t: number) => { T = t; S.setClock(t); };
 (globalThis.performance as any).now = () => T;
-const tp: any = await import('../../client/lib/thingphysics.js');
+const tp: any = await import('../../client/lib/hand-actions.js');
 if (MUTANT) { check('the lab knob exists (physicsApi.settle)', typeof tp.physicsApi.settle === 'function'); tp.physicsApi.settle?.(0); }
 
 // the realizer's part: a 'pose' change writes the fold's pose onto the object; 'gone' takes the object away
@@ -338,7 +338,7 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
     check('a shove\'s punt refused not-here re-arrives without teleporting', teleports() === 2 && S.sent.slice(nP).some(([v, a]: any) => v === 'move' && !a.teleport),
       `${teleports()} teleports; ${JSON.stringify(S.sent.slice(nP))}`);
 
-    const src = (await import('node:fs')).readFileSync(new URL('../../client/lib/thingphysics.js', import.meta.url), 'utf8');
+    const src = (await import('node:fs')).readFileSync(new URL('../../client/lib/hand-actions.js', import.meta.url), 'utf8');
     const body = src.slice(src.indexOf('async function shove('), src.indexOf('\n}\n', src.indexOf('async function shove('))).replace(/^\s*\/\/.*$/gm, '');
     check('shove sends its punt with noTeleport, so the not-here re-arrive cannot teleport', /sendRequest\(\s*'punt'\s*,\s*\{[^}]*\}\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*,?\s*\)/.test(body), body.slice(0, 200));
     check('…and its first track, before the punt, is noTeleport too (bot #391 37)', /\btrack\(\s*true\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*\)/.test(body), body.slice(0, 200));

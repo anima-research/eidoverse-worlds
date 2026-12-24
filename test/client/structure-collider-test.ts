@@ -12,7 +12,7 @@
 //    they disagree — if fitStructureBoxes ever starts inheriting the rule, this
 //    test stops being able to tell them apart.
 //  - `interior`. flora reads it to clear grass; the Bullet ragdoll
-//    (ammodoll.js) reads it to SKIP the entry. A floor slab wearing it is a
+//    (ammo-ragdoll.js) reads it to SKIP the entry. A floor slab wearing it is a
 //    floor bodies fall through.
 //
 // Plus the claim the whole aperture design rests on: a doorway is walkable
@@ -45,7 +45,7 @@ const {
   fitSupportBox, removeCollider, resolveColliders, surfaceUnder,
 } = await import('../../client/lib/colliders.js');
 const { planStructure, collisionBoxes } = await import('../../shared/structure.js');
-const { transformOf: structureTf } = await import('../../client/lib/realize/structuretf.js');
+const { transformOf: structureTf } = await import('../../client/lib/realize/structure-tf.js');
 
 const S = suite("structure-collider");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -249,7 +249,7 @@ const WALK = PLAN.levels[0].y;
   check('and none of them registered anything', structureBoxIds('bad').length === 0);
 }
 
-// review of #260, #474: a negative scale mirrors (componentspec.js), so a mirrored building must draw mirrored, not snap to 1
+// review of #260, #474: a negative scale mirrors (component-spec.js), so a mirrored building must draw mirrored, not snap to 1
 { const u = structureTf({ scale: -1 }), p = structureTf({ scale3: [-1, 1, 1] }), z = structureTf({ scale: 0, scale3: [0, 1, 1] });
   check('a building keeps a negative (mirroring) scale and scale3; a zero one falls back', u.scale === -1 && JSON.stringify(p.scale3) === '[-1,1,1]' && z.scale === 1 && z.scale3 === null, JSON.stringify({ u: u.scale, p: p.scale3, z: [z.scale, z.scale3] })); }
 // a diagonal wall is stair-stepped at ~1.2 wallT per step, so a legal but tiny wallT must not mean an unbounded box count

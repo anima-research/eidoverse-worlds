@@ -4,31 +4,31 @@ import { LIGHT_DEFAULTS } from '../../../shared/components.js';
 import { THREE, scene, camera, canvas } from '../core.js';
 import { bus, CONFIG, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
-import { makeLightGizmo } from '../render/lightgizmo.js';
+import { makeLightGizmo } from '../render/light-gizmo.js';
 import { discardObject, discardNow } from '../render/discard.js';
 import { entities, metaOf, bagOf, onEditHold, objectOfId, objectNameOf } from '../world.js';
 import { clickPick } from '../../../shared/protocol/objects.js';
 import { heightAt } from '../terrain.js';
 import { net } from '../net.js';
 import { scaleOf } from '../../../shared/scale3.js';
-import { MESH_DEFAULT, ghostMeshSize } from '../meshdefaults.js';
-import { engage, release } from './keyhints.js';
+import { MESH_DEFAULT, ghostMeshSize } from '../mesh-defaults.js';
+import { engage, release } from './key-hints.js';
 import { myState, mouse, setPointerClaim, setBuildingProbe } from '../player/controller.js';
 import { flashHint, collapseAll, panelFrame, html, claimStatus, releaseStatus } from '../ui/ui.js';
 import { paint, escapeHtml } from '../ui/markup.js';
-import { pushHostHook } from '../render/autohooks.js';
-import { clickable } from './selectmask.js';
-import { outOfMyView } from './myview.js';
+import { pushHostHook } from '../render/auto-hooks.js';
+import { clickable } from './select-mask.js';
+import { outOfMyView } from './my-view.js';
 import * as Sel from './selection.js';
 import * as MM from './multi-move.js';
 import { claimEscape } from '../ui/windows.js';
-import { currentTool as structureTool, setTool as setStructureTool } from './structure_ui.js';
+import { currentTool as structureTool, setTool as setStructureTool } from './structure-ui.js';
 import { state, loggedView } from '../state.js';
 import * as Edits from './writes.js';
-import { boxesWanted } from './viewprefs.js';
+import { boxesWanted } from './view-prefs.js';
 import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { refreshSocketGizmos, resetSockets, armSocketPlacement, socketArmed, socketSelected,
-  cancelSocketArm, deselectSocket, socketMouseDown, socketKeyDown, updateSocketDrag } from './socketedit.js';
+  cancelSocketArm, deselectSocket, socketMouseDown, socketKeyDown, updateSocketDrag } from './socket-edit.js';
 import { syncSelectOutline, clearSelectOutline, selectOutlineDebug } from './select-outline.js';
 
 const raycaster = new THREE.Raycaster();
@@ -237,7 +237,7 @@ function ensureInspector() {
   return inspector;
 }
 const showSelbar = () => claimStatus('selection', { priority: 4, node: ensureInspector() });
-/** The selection bar as a surface other editors write to (socketedit.js paints its anchor line through this). */
+/** The selection bar as a surface other editors write to (socket-edit.js paints its anchor line through this). */
 export function setInspectorHtml(line) {
   paint(ensureInspector(), line);
   showSelbar();

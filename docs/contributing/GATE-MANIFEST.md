@@ -8,11 +8,11 @@ Suites are discovered automatically under `test/` by filename (`test/gate/suites
 
 ```sh
 bun install --frozen-lockfile                 # in the checkout root and in client/ (mcpl/ needs .siblings/: --siblings installs it)
-bun test/gate/run.ts --siblings          # clones/pins agent-framework, mcpl-core-ts and voice-kit in .siblings/ (gitignored; never a working copy beside the checkout), builds them, and installs mcpl/ and services/captionbot/, whose file: deps point there (the preflight refuses a copy that isn't the pin's build)
+bun test/gate/run.ts --siblings          # clones/pins agent-framework, mcpl-core-ts and voice-kit in .siblings/ (gitignored; never a working copy beside the checkout), builds them, and installs mcpl/ and services/caption-bot/, whose file: deps point there (the preflight refuses a copy that isn't the pin's build)
 CHROME=/path/to/chrome EIDOVERSE_DIR=/path/to/eidoverse-video bun test/gate/run.ts    # or: bun run test:protocol
 ```
 
-`.siblings/` is named by `mcpl/package.json` and `mcpl/bun.lock`, `services/captionbot/package.json` and its
+`.siblings/` is named by `mcpl/package.json` and `mcpl/bun.lock`, `services/caption-bot/package.json` and its
 `bun.lock`, `test/gate/run.ts` and `deploy/deploy-vps.sh`; moving it means changing all of them and re-locking in one step.
 
 Exit 0 from the full run means the gate passed; from a run of named suites, a `--lane` or one `--shard` it means only that part passed
@@ -157,7 +157,7 @@ On a host with its own guards (a flock that keeps headless Chromes one at a time
 ## Operating systems and receipts
 
 The gate is meant to run the same on **Linux, macOS and Windows**. A suite's leftover processes are found and killed per
-OS (`server/procgroup.ts`: `/proc` on Linux, `ps` on macOS, the suite's job object on Windows), and PATH is searched
+OS (`server/proc-group.ts`: `/proc` on Linux, `ps` on macOS, the suite's job object on Windows), and PATH is searched
 with the OS's own separator. The script sandbox tells a starved process from a stuck script with `/proc` CPU time on
 Linux and, where there is no `/proc`, by whether the process ever took the job (scripts-check I8 and I8n).
 

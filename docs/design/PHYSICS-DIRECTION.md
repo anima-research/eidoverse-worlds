@@ -78,7 +78,7 @@ changing meaning. Receivers MAY drive a proxy toward the samples by force
 (pushable) or kinematically; a quantization, a priority accumulator and a
 per-client byte budget are added with the lane. Rest is a reliable
 settlement (§4.4), never a sample. Today the server checks the shape
-(`shared/presencewire.js stateSampleError`) and refuses every sample as
+(`shared/presence-wire.js stateSampleError`) and refuses every sample as
 reserved.
 
 ## Settlement is a checked claim

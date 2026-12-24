@@ -24,7 +24,7 @@ GlobalRegistrator.register();   // structure_ui's init adds window listeners
 const { bus } = await import('../../client/lib/base.js');
 const Sel = await import('../../client/lib/edit/selection.js');
 const { state } = await import('../../client/lib/state.js');
-const SU = await import('../../client/lib/edit/structure_ui.js');
+const SU = await import('../../client/lib/edit/structure-ui.js');
 
 const S = suite("selection");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);

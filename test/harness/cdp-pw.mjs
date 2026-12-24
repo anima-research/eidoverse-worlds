@@ -7,7 +7,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { findChrome, chromeArgs, evaluateHeld, reapAtExit } from '../gate/chrome.ts';
-import { killChild } from '../gate/procgroup.ts';
+import { killChild } from '../gate/proc-group.ts';
 import { until, tryUntil, pause, WAIT_SCALE } from '../gate/wait.ts';
 
 const KEYS = {

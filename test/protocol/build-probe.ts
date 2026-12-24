@@ -11,7 +11,7 @@
 //   SC  the Inspector's "Add Script…" makes a script: upload, then ONE act (script:<name> + its use reaction); another
 //       person's use runs it (bob, a builder here); the Inspector lists it
 //   The group drag of several selected things is multi-move-probe.ts, on the same bench (build-bench.ts).
-// The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
+// The writes go through the real edit code (structure-ui.js, build.js, script-card.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
 import { sleep } from "../harness/harness.ts";
@@ -36,12 +36,12 @@ try {
     // camera's right and 1 m farther, in the camera's own frame (the spawn's yaw turns the camera): at the exact centre hitGrid's
     // NDC is 0 on both axes, so a wall tool that mirrored an axis or ignored the pointer would still pick the aimed edge.
     // Offset, A is on the canvas at 1264x649 and 1280x800, and B stays clear of my body and the boom
-    const rest = `(async () => { const [{ camera }, { getMe }] = await Promise.all([import('/lib/core.js'), import('/lib/player/mybody.js')]);
+    const rest = `(async () => { const [{ camera }, { getMe }] = await Promise.all([import('/lib/core.js'), import('/lib/player/my-body.js')]);
       if (!getMe()) return false; const p0 = camera.position.clone(), q0 = camera.quaternion.clone();   // at rest: still across ten rendered frames
       for (let i = 0; i < 10; i++) await new Promise((frame) => requestAnimationFrame(frame));
       const m = camera.position.distanceTo(p0), rad = camera.quaternion.angleTo(q0); globalThis.__restMoved = { m: +m.toPrecision(3), rad: +rad.toPrecision(3) }; return m < 1e-3 && rad < 1e-3; })()`;
     check("(setup) my body is in and the follow camera has come to rest", await waitFor(rest, 30000),   // 30 s for the body, as party-probe and xss-probe allow
-      await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/player/mybody.js')]).then(([{ camera }, { getMe }]) => ({ body: !!getMe(), cam: camera.position.toArray().map((v) => Math.round(v * 1000) / 1000), movedOver10Frames: globalThis.__restMoved ?? null }))`));
+      await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/player/my-body.js')]).then(([{ camera }, { getMe }]) => ({ body: !!getMe(), cam: camera.position.toArray().map((v) => Math.round(v * 1000) / 1000), movedOver10Frames: globalThis.__restMoved ?? null }))`));
     const G = await page(`const [{ THREE, camera }, S] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js')]); camera.updateMatrixWorld();
       const ray = new THREE.Raycaster(), h = new THREE.Vector3(); ray.setFromCamera(new THREE.Vector2(0, 0), camera);   // the floor plane: B's level 0 at y 0, its slab's top
       if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -S.GRID_DEFAULTS.slabT), h)) return null;
@@ -62,9 +62,9 @@ try {
     const logAfter = (seq: number) => entries().slice(seq + 1).map((e) => ({ kind: e?.kind, verb: e?.verb ?? e?.body?.verb, id: e?.body?.id ?? e?.body?.args?.id, refused: e?.body?.refused ?? undefined }));
     const ids = { me: ME, my: MY(), houseA: NODE.get("house-a"), houseB: NODE.get("house-b") };
     const w0 = walls();
-    await page(`(await import('/lib/scenegraph.js')).sceneSelect('house-b'); const s = await import('/lib/edit/structure_ui.js'); s.setStructureMode(true); s.setTool('wall'); return true;`);
-    check("ST0 the wall tool is armed in build mode", await waitFor(`import('/lib/edit/structure_ui.js').then((m) => m.currentTool() === 'wall' && m.isStructureMode())`),
-      { ids, walls: w0, editor: await evalJson(`Promise.all([import('/lib/edit/structure_ui.js'), import('/lib/scenegraph.js')]).then(([s, g]) => ({ tool: s.currentTool(), mode: s.isStructureMode(), selected: g.sceneSelected?.() ?? null, build: document.body.classList.contains('build-mode') }))`).catch((e) => String(e)) });
+    await page(`(await import('/lib/scene-graph.js')).sceneSelect('house-b'); const s = await import('/lib/edit/structure-ui.js'); s.setStructureMode(true); s.setTool('wall'); return true;`);
+    check("ST0 the wall tool is armed in build mode", await waitFor(`import('/lib/edit/structure-ui.js').then((m) => m.currentTool() === 'wall' && m.isStructureMode())`),
+      { ids, walls: w0, editor: await evalJson(`Promise.all([import('/lib/edit/structure-ui.js'), import('/lib/scene-graph.js')]).then(([s, g]) => ({ tool: s.currentTool(), mode: s.isStructureMode(), selected: g.sceneSelected?.() ?? null, build: document.body.classList.contains('build-mode') }))`).catch((e) => String(e)) });
     let n0 = myActs().length;
     // the click aims at the edge between B's cells (1, 0) and (1, 1), local (1.5, 1) on its floor plane, from the camera as it is when it clicks:
     // every import is awaited first; from the projection to the mousedown there is no await, so no frame moves the camera between them.
@@ -73,7 +73,7 @@ try {
     // fell on a free edge (a pass) or on one of B's own walls (Windows CI 46313302970: edge 0:1,0, added []). B is
     // unrotated at scale 1 (T), so its local point is its pos + (1.5, y, 1). A point behind the camera (a mirrored pixel)
     // or off the canvas (no real mouse could press there) presses nothing: the press answers px null (with where the camera was), and ST1 is red with no act
-    const aimPx = (then = "") => `(async () => { const [{ THREE, canvas, camera }, S, { myState }, { getMe }, st] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js'), import('/lib/player/controller.js'), import('/lib/player/mybody.js'), import('/lib/state.js').then((m) => m.state)]), B0 = ${B0};
+    const aimPx = (then = "") => `(async () => { const [{ THREE, canvas, camera }, S, { myState }, { getMe }, st] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js'), import('/lib/player/controller.js'), import('/lib/player/my-body.js'), import('/lib/state.js').then((m) => m.state)]), B0 = ${B0};
       const ent = st.st.entities['house-b'], r = canvas.getBoundingClientRect();
       const y = (ent?.pos?.[1] ?? 0) + (Number.isFinite(B0.levels?.[0]?.y) ? B0.levels[0].y : 0) + (Number.isFinite(B0.slabT) ? B0.slabT : S.GRID_DEFAULTS.slabT);
       camera.updateMatrixWorld(); const w = new THREE.Vector3(ent.pos[0] + 1.5, y, ent.pos[2] + 1), p = w.clone().project(camera), px = [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height];
@@ -92,7 +92,7 @@ try {
       if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), h)) return { hit: null };
       const [lx, , lz] = S.localizePoint(ent, h.x, h.y, h.z), e = E.pickEdge(B0, lx, lz);
       return { cam: camera.position.toArray().map(r3), local: [r3(lx), r3(lz)], edge: e && \`\${e.axis}:\${e.x},\${e.z}\`, occupied: !!e && B0.levels[0].walls.some((w) => w[0] === e.axis && w[1] === e.x && w[2] === e.z) }; })()`).catch((e) => String(e).slice(0, 120));
-    const view = await evalJson(`(async () => { const { canvas } = await import('/lib/core.js'), r = canvas.getBoundingClientRect(); return { rect: [r.left, r.top, r.width, r.height].map(Math.round), dpr: devicePixelRatio, target: (await import('/lib/edit/structure_ui.js')).structureSelection() }; })()`).catch((e) => String(e).slice(0, 80));
+    const view = await evalJson(`(async () => { const { canvas } = await import('/lib/core.js'), r = canvas.getBoundingClientRect(); return { rect: [r.left, r.top, r.width, r.height].map(Math.round), dpr: devicePixelRatio, target: (await import('/lib/edit/structure-ui.js')).structureSelection() }; })()`).catch((e) => String(e).slice(0, 80));
     const at0 = await evalJson(aimPx()), aimPre = await aimAt(at0?.px ?? null);
     const at1 = await press(), px = at1?.px ?? null;
     const aimPost = await aimAt(px), aim = { ...(typeof view === "object" ? view : { view }), pre: aimPre, post: aimPost };   // where the camera was at the press: ST1's at1
@@ -138,7 +138,7 @@ try {
       { written: entries().slice(nE).filter((e) => e.kind === "change").map((e) => e.body?.id), refused: await evalJson(`__refused.slice(-1).map((r) => r.text)`) });
     const panel = await evalJson(`[...document.querySelectorAll('button')].map((b) => b.textContent.trim()).filter((t) => /undo building/i.test(t))`);
     check("ST7 the Create panel has no second undo ('undo building edit'): Ctrl+Z is the one undo", Array.isArray(panel) && panel.length === 0, panel);
-    await page(`const s = await import('/lib/edit/structure_ui.js'); s.setTool(null); (await import('/lib/edit/build.js')).deselectAll(); return true;`);
+    await page(`const s = await import('/lib/edit/structure-ui.js'); s.setTool(null); (await import('/lib/edit/build.js')).deselectAll(); return true;`);
   }
 
   // ---- GH: turn and size before the click ----
@@ -187,7 +187,7 @@ try {
       return r.ok ? r.ids?.['$new'] ?? null : JSON.stringify(r.refused);`);
     const box = typeof made === "string" && !made.startsWith("{") ? made : null;
     check("SD (setup) a box for SD is made and drawn", !!box && await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('${box}'))`, 12000), made);
-    await page(`(await import('/lib/scenegraph.js')).sceneSelect('${box}'); (await import('/lib/edit/build.js')).setTool('scale'); return true;`);
+    await page(`(await import('/lib/scene-graph.js')).sceneSelect('${box}'); (await import('/lib/edit/build.js')).setTool('scale'); return true;`);
     check("SD (setup) the scale gizmo is on the box", await waitFor(`globalThis.__gizmo?.().attached === '${box}' && globalThis.__gizmo?.().mode === 'scale'`), await evalJson(`({ attached: globalThis.__gizmo?.().attached, mode: globalThis.__gizmo?.().mode })`));
     const sx = () => evalJson(`import('/lib/world.js').then((m) => m.entities.get('${box}')?.scale.x ?? null)`);
 
@@ -247,9 +247,9 @@ try {
       await waitDisk(() => lastOf()?.end === true && Math.abs(lastOf().scale?.[0] - 1.5) < 1e-3) && Math.abs((await sx()) - 1.5) < 1e-3 && g4?.ends === 1 && g4writes.length === 0 && myActs().length === n0,
       { last: lastOf(), here: await sx(), ends: g4?.ends, writes: g4writes, acts: myActs().slice(n0).map((x) => x.e.body?.args) });
 
-    // SD-M: the mesh drag. The box alone is in this viewer's view for it (myview.js isolate: the others aren't drawn or
+    // SD-M: the mesh drag. The box alone is in this viewer's view for it (my-view.js isolate: the others aren't drawn or
     // clickable, so the press can land only on the box), at a point on its mesh, on the canvas, with no gizmo handle hot
-    await evalJson(`Promise.all([import('/lib/edit/myview.js'), import('/lib/world.js')]).then(([v, w]) => (v.setIsolate(['${box}'], () => null, [...w.entities.keys()]), true))`);
+    await evalJson(`Promise.all([import('/lib/edit/my-view.js'), import('/lib/world.js')]).then(([v, w]) => (v.setIsolate(['${box}'], () => null, [...w.entities.keys()]), true))`);
     check("SD (setup) the view holds still for 5 frames before the press is aimed", await still());
     const cands = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, o = w.entities.get('${box}');
       const b = new T.Box3().setFromObject(o), out = [], rc = new T.Raycaster(), targets = [o];
@@ -284,7 +284,7 @@ try {
     bob.removeEventListener("message", onDrag);
     await evalJson(`(globalThis.__sdTap?.off(), true)`);
     // off WITH every id, as the product's own turn-off does (layout.js): without them only the kept box is re-shown
-    await evalJson(`Promise.all([import('/lib/edit/myview.js'), import('/lib/world.js')]).then(([v, w]) => (v.setIsolate(null, () => null, [...w.entities.keys()]), true))`);
+    await evalJson(`Promise.all([import('/lib/edit/my-view.js'), import('/lib/world.js')]).then(([v, w]) => (v.setIsolate(null, () => null, [...w.entities.keys()]), true))`);
     check("SD (teardown) the isolate is off: nothing is left hidden in this view", await waitFor(`import('/lib/world.js').then((m) => [...m.entities.values()].every((o) => !o || o.visible))`, 3000),
       await evalJson(`import('/lib/world.js').then((m) => [...m.entities].filter(([, o]) => o && !o.visible).map(([id]) => id))`));
     await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
@@ -315,9 +315,9 @@ try {
 
   // ---- SC: a new script from the Inspector ----
   { const thing = ghThing;
-    await page(`(await import('/lib/scenegraph.js')).sceneSelect('${thing}'); return true;`);
+    await page(`(await import('/lib/scene-graph.js')).sceneSelect('${thing}'); return true;`);
     const btn = `[...document.querySelectorAll('[data-frame="inspector"] button')].find((b) => /Add Script/.test(b.textContent))`;
-    const inspectorShowsThing = `Promise.all([import('/lib/scenegraph.js'), import('/lib/state.js'), import('/shared/thingref.js')]).then(([g, s, t]) => g.sceneSelected() === '${thing}'
+    const inspectorShowsThing = `Promise.all([import('/lib/scene-graph.js'), import('/lib/state.js'), import('/shared/entity-ref.js')]).then(([g, s, t]) => g.sceneSelected() === '${thing}'
       && document.querySelector('[data-frame="inspector"] .sp-handle')?.textContent.trim() === '#' + t.handleOf('${thing}', Object.keys(s.state.st.entities).filter((k) => k !== '@world')))`;
     check("SC1 the Inspector offers 'Add Script…' on the selected thing", await waitFor(`${inspectorShowsThing}.then((shown) => shown && !!(${btn}) && !(${btn}).disabled)`), await evalJson(`[...document.querySelectorAll('[data-frame="inspector"] button')].map((b) => b.textContent).slice(0, 30)`));
     await evalJson(`(${btn})?.click(), true`);

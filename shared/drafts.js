@@ -1,5 +1,5 @@
 import { isComponent } from './protocol/fold.js';
-import { isNamespaced, registered } from './protocol/componentspec.js';
+import { isNamespaced, registered } from './protocol/component-spec.js';
 
 const READ = new Map();
 /** A reader says what it reads: `name` is the draft's base name (no key); `applies(ent)` says where it is offered. */
@@ -11,8 +11,8 @@ export const readsDraft = (name) => READ.has(name);
  *  perception (shared/protocol/perceive.js), so they reach every viewer. A draft read only in edit mode isn't here. */
 export const DRAWN = Object.freeze({
   'antra/instances': 'client/lib/realize/instances-draft.js:38 (its copies are drawn)',
-  'antra/shader': 'client/lib/realize/material_draft.js:77 (its surface is drawn by the shader)',
-  'hesperus/material': 'client/lib/realize/material_draft.js:57 (its material override is drawn)',
+  'antra/shader': 'client/lib/realize/material-draft.js:77 (its surface is drawn by the shader)',
+  'hesperus/material': 'client/lib/realize/material-draft.js:57 (its material override is drawn)',
 });
 export const draftsRead = () => [...READ.values()];
 

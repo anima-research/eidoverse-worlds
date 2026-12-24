@@ -1,6 +1,6 @@
-// predict-pending-test.ts — a predicted release (thingphysics.js planRelease/predict) is PRESENTATION only: whereIs never
+// predict-pending-test.ts — a predicted release (hand-actions.js planRelease/predict) is PRESENTATION only: whereIs never
 // answers from the provisional body (bot #574), and a guess no entry confirms within PENDING_MS is dropped even when no
-// sim update arrives (bot #575). Headless, through the real client/lib/thingphysics.js over put-settle-test's stubs, with a
+// sim update arrives (bot #575). Headless, through the real client/lib/hand-actions.js over put-settle-test's stubs, with a
 // REAL eidosim epoch (shared/sim.js) for the replica's sim so the launch folds into the copy.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/predict-pending-test.ts
 import { plugin } from 'bun';
@@ -12,10 +12,10 @@ plugin({
   name: 'predict-pending-stubs',
   setup(b) {
     stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-    for (const m of ['world', '(player/)?remotes', 'colliders', '(render/)?autohooks', 'shared/bodyscale', 'net', '(ui/)?ui', '(ui/)?chat', '(ui/)?actions', 'realize/emitters', '(ui/)?plainwords', '(ui/)?markup', '(xr/)?xrask'])
+    for (const m of ['world', '(player/)?remotes', 'colliders', '(render/)?auto-hooks', 'shared/body-scale', 'net', '(ui/)?ui', '(ui/)?chat', '(ui/)?actions', 'realize/emitters', '(ui/)?entity-names', '(ui/)?markup', '(xr/)?xr-ask'])
       stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: STUB }));
     // a measured round trip: the stub's null would refuse every guess (planRelease)
-    stubResolve(b, /^(\.\.?\/)+serverclock\.js$/, () => ({ path: 'rtt', namespace: 'rtt' }));
+    stubResolve(b, /^(\.\.?\/)+server-clock\.js$/, () => ({ path: 'rtt', namespace: 'rtt' }));
     b.onLoad({ filter: /.*/, namespace: 'rtt' }, () => ({ contents: 'export const clockRtt = () => 100;', loader: 'js' }));
   },
 });
@@ -30,11 +30,11 @@ const S: any = await import('../stubs/put-settle-stub.mjs');
 const { THREE } = await import('../stubs/core-stub.mjs');
 const { bus }: any = await import('../../client/lib/base.js');
 const sim: any = await import('../../shared/sim.js');
-const { engineViewM }: any = await import('../../shared/protocol/simlayer.js');
+const { engineViewM }: any = await import('../../shared/protocol/sim-layer.js');
 let T = 0;
 const tick = (t: number) => { T = t; S.setClock(t); };
 (globalThis.performance as any).now = () => T;
-const tp: any = await import('../../client/lib/thingphysics.js');
+const tp: any = await import('../../client/lib/hand-actions.js');
 const me = { root: new THREE.Object3D(), vrm: null };
 tp.initThingPhysics({ myPos: () => me.root.position, me: () => me, camera: null, editing: () => false, myState: () => ({ yaw: 0 }) });
 const frame = (wall: number) => { tick(wall); for (const fn of S.hostHooks) fn(wall); };

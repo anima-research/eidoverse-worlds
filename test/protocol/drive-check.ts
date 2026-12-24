@@ -13,7 +13,7 @@ import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
@@ -24,7 +24,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["any body may drive", "protocol/authority/drive.js", "if (!helm || occupantOf(w, st, actor)?.to !== helm) refuse(", "if (!helm) refuse(", ["D2"]],
   ["a lost lease never ends", "protocol/authority/drive.js", "if (now - L.beat >= LEASE.heartbeatMs) endLease(", "if (false) endLease(", ["D5"]],
   ["a lost lease keeps the helm", "protocol/authority/drive.js", "if (free && helm && occupantOf(w, st, L.by)?.to === helm) clearOccupant(w, L.by);", "", ["D5", "D6"]],
-  ["getting up commits nothing", "protocol/authority/bodyverbs.js", "{ if (occupantOf(w, st, actor)) { endDrivesBy(w, st, actor); st = w.state(); } }", "", ["D7"]],
+  ["getting up commits nothing", "protocol/authority/body-verbs.js", "{ if (occupantOf(w, st, actor)) { endDrivesBy(w, st, actor); st = w.state(); } }", "", ["D7"]],
   ["no periodic commit", "protocol/authority/drive.js", "const recorded = now - L.committed >= LEASE.commitMs && commitLease(", "const recorded = false && commitLease(", ["D8"]],
   ["no periodic commit on the beat", "protocol/authority/drive.js", "else if (now - L.committed >= LEASE.commitMs) commitLease(", "else if (false) commitLease(", ["D8"]],
   ["only the end pose is tested", "protocol/authority/drive.js", "Math.max(1, Math.ceil(sweep / small))", "1", ["D10"]],
@@ -34,7 +34,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a locked hull drives", "protocol/authority/drive.js", "if (lock) refuse(", "if (false) refuse(", ["D9"]],
   ["two helms taken", "protocol/authority/sockets.js", "if (helms.length > 1) return", "if (false) return", ["D1"]],
   ["a helm on nothing to drive", "protocol/authority/sockets.js", "if (helms.length && !liveObj(s.entities[h]?.c.drive)) return", "if (false) return", ["D1"]],
-  ["input on any station", "sockbody.js", "v.input.move === 'drive' && v.action === 'drive'))", "v.input.move === 'drive'))", ["D1"]],
+  ["input on any station", "socket-body.js", "v.input.move === 'drive' && v.action === 'drive'))", "v.input.move === 'drive'))", ["D1"]],
   ["the slack per message again", "protocol/authority/drive.js", "slack = slackNow(L.slack)", "slack = slackNow(null)", ["D13"]],
   ["a failed commit drops the lease", "protocol/authority/drive.js", "  commitLease(w, st, host, why, free);", "  try { commitLease(w, st, host, why, free); } catch { /* dropped */ }", ["D14"]],
   ["a drive step's failed commit unseats its driver", "protocol/authority/drive.js", 'commitLease(w, st, a.id, "periodic", false)', 'commitLease(w, st, a.id, "periodic")', ["D19"]],
@@ -43,12 +43,12 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a hull meets no hull-only wall", "protocol/authority/drive.js", "for (const k of hullOnly(st)) if (", "for (const k of []) if (", ["D15"]],
   ["a hull meets every wall", "protocol/authority/drive.js", "!fam.has(k) && !solidOff(st.entities[k].c, \"hulls\", mask) && hitsIx(", "!fam.has(k) && hitsIx(", ["D16"]],
   ["a hull scans [1] whatever its mask", "protocol/authority/drive.js", "mask = maskOf(e.c);", "mask = [1];", ["D25", "D26"]],
-  ["layers unread (blocks alone decides)", "protocol/simlayer.js", "|| (mask !== null && !scans(mask, c))", "", ["D25", "D26"]],
+  ["layers unread (blocks alone decides)", "protocol/sim-layer.js", "|| (mask !== null && !scans(mask, c))", "", ["D25", "D26"]],
   ["the band's walls are in layer 1 (every hull meets them, translate-v1@31)", "../tools/import-v1/translate-v1.js", "layer: [bandLayerOf(host)] }", "layer: [1] }", ["D25"]],
   ["layer and mask unchecked at the door", "protocol/authority/checks.js", "if (odd !== undefined || new Set(v).size !== v.length) return { code: \"shape\", reason: `${id}.collider.${f}", "if (false) return { code: \"shape\", reason: `${id}.collider.${f}", ["D27"]],
   ["a dynamic thing may leave layer 1", "protocol/authority/checks.js", "if (c.physics?.kind === \"dynamic\" && !scans(LAYER_DEFAULT, c)) return", "if (false) return", ["D27"]],
   ["bodies meet every layer", "protocol/authority/spatial.js", "solidOff(st.entities[id]?.c, \"bodies\");", "solidOff(st.entities[id]?.c);", ["D15"]],
-  ["the engine carries every layer", "protocol/simlayer.js", "sphereShape(e.c.physics)) || solidOff(e.c, \"things\")) return null;", "sphereShape(e.c.physics)) || solidOff(e.c)) return null;", ["D15"]],
+  ["the engine carries every layer", "protocol/sim-layer.js", "sphereShape(e.c.physics)) || solidOff(e.c, \"things\")) return null;", "sphereShape(e.c.physics)) || solidOff(e.c)) return null;", ["D15"]],
   ["blocks unchecked at the door", "protocol/authority/checks.js", "if (odd !== undefined || new Set(b).size !== b.length) return", "if (false) return", ["D17"]],
   ["a dynamic thing may skip things", "protocol/authority/checks.js", "if (!b.includes(\"things\") && c.physics?.kind === \"dynamic\") return", "if (false) return", ["D17"]],
   ["a zero q passes the door", "drive.js", "!qNorm(next?.q)) return", "!(Array.isArray(next?.q) && next.q.length === 4 && next.q.every(Number.isFinite))) return", ["D20"]],
@@ -71,7 +71,7 @@ const D = await import(TREE + "shared/protocol/authority.js");
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
 const DR = await imp("shared/drive.js");
-const SL = await import(TREE + "shared/protocol/simlayer.js");
+const SL = await import(TREE + "shared/protocol/sim-layer.js");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("drive");
 

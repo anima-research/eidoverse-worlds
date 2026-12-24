@@ -2,7 +2,7 @@
  * First-class headless WebRTC SFU peer for agents (werift, zero Chromium).
  *
  * Speaks the exact same SFU signaling protocol as browser clients
- * (`client/lib/audio/voicesfu.js` + `server/sfuadapter.ts`):
+ * (`client/lib/audio/voice-sfu.js` + `server/sfu-adapter.ts`):
  *   relay-cred -> sfu-want-negotiate -> sfu-offer -> sfu-answer + sfu-ice
  *   + sfu-route + voice-consent (fail-closed by default)
  *
@@ -16,7 +16,7 @@ import {
   MediaStream,
   type RtpPacket,
 } from "werift";
-import { installSfuTransportGuard } from "../../server/sfuguard.ts";
+import { installSfuTransportGuard } from "../../server/sfu-guard.ts";
 
 const AUDIO_CODEC = new RTCRtpCodecParameters({
   mimeType: "audio/opus",
@@ -257,7 +257,7 @@ export class SfuPeer {
     }
   }
 
-  /** True only when both ICE and DTLS have reached connected state (matches client voicesfu.js). */
+  /** True only when both ICE and DTLS have reached connected state (matches client voice-sfu.js). */
   isConnected(): boolean {
     return !!this.pc && this.connState === "connected";
   }

@@ -139,7 +139,7 @@ Optional root block for explicit N-node chains, contact frames, bounds overrides
 
 ### 3.4 Automatic VRM 1.0 Tag Provider (Adapter, Not Requirement)
 
-When an asset carries `VRMC_vrm.humanoid.humanBones`, a pure adapter (`shared/bodytags.js`) populates the same `BodyTagMap` automatically (explicit `extras.eidoverse` tags take precedence):
+When an asset carries `VRMC_vrm.humanoid.humanBones`, a pure adapter (`shared/body-tags.js`) populates the same `BodyTagMap` automatically (explicit `extras.eidoverse` tags take precedence):
 
 - **glTF scene root** → `root` (locomotion root — **never** `hips`, preventing double transforms and matching native glTF semantics)
 - `hips` → `pelvis`, `seat`
@@ -199,7 +199,7 @@ Demonstrates how a non-humanoid quadruped with zero humanoid bones expresses its
 ## 5. One-Way Doors Guarded Up Front
 
 1. **Pose wire format (`docs/reference/POSE-WIRE.md`):** Root transform + locomotion state are always present; joint pose overrides travel as an optional vocabulary-tagged block (e.g. `{ vocab: "tags" | "vrm1", joints: { ... } }`), never a closed humanoid bone list. Existing VRM packets remain wire-compatible as `vocab: "vrm1"` (default when omitted).
-2. **Verb arguments (`reach`, `pose`, `gaze`, attachments):** Accept the body's own advertised tag names (e.g. `reach { limb: "beak", ... }` or `reach { limb: "paw_l", ... }`, never a hardcoded `["leftHand", "rightHand"]` enum in `shared/reachwire.js`).
+2. **Verb arguments (`reach`, `pose`, `gaze`, attachments):** Accept the body's own advertised tag names (e.g. `reach { limb: "beak", ... }` or `reach { limb: "paw_l", ... }`, never a hardcoded `["leftHand", "rightHand"]` enum in `shared/reach-wire.js`).
 3. **No closed rig-family enum:** Never introduce `family: "humanoid" | "quadruped" | "avian"` in protocol, wire, or server state.
 4. **World content (`seat`, wearables, sockets):** Reference body tag names (`seat`, `head`, `reach:*`), never humanoid bone names.
 5. **Provenance & non-forgery:** `tools/glb2vrm.ts` stays an explicit, opt-in biped compatibility preview and MUST NEVER silently overwrite or forge a native non-humanoid rig (preserving FC's native avian rig and Mica's mineral feline).
@@ -210,10 +210,10 @@ Audit of current codebase sites assuming `vrm.humanoid` / `humanBones` (~30 non-
 
 - **Loader gate:** `client/lib/assets.js:244` (`throw new Error('not a VRM')`) rejects plain glTF/GLB wearables.
 - **Avatar core:** `client/lib/avatar/avatar.js` (head/gaze, hips/root grounding, bone pose map, VRMA retargeting, `_humanoidBones()`).
-- **Reach / IK:** `client/lib/avatar/reachbone.js` & `shared/reachwire.js` (hardcoded `leftHand`/`rightHand` chains).
-- **Ragdoll / bodydrag:** `client/lib/ragdoll/ragdoll.js`, `ammodoll.js`, `bodydrag.js` (requires `getNormalizedBoneNode`).
-- **XR & held items:** `client/lib/xr/xr.js`, `xr-scale.js`, `xrbody.js`, `client/lib/thingphysics.js` (direct `getNormalizedBoneNode` lookups without tag adapter).
-- **Headless / MCPL:** `mcpl/rigbones.ts`, `mcpl/physics.ts`, `mcpl/agent.ts` (humanoid bone lookups for stature, reach, and body state).
+- **Reach / IK:** `client/lib/avatar/reach-bone.js` & `shared/reach-wire.js` (hardcoded `leftHand`/`rightHand` chains).
+- **Ragdoll / bodydrag:** `client/lib/ragdoll/ragdoll.js`, `ammo-ragdoll.js`, `body-drag.js` (requires `getNormalizedBoneNode`).
+- **XR & held items:** `client/lib/xr/xr.js`, `xr-scale.js`, `xr-body.js`, `client/lib/hand-actions.js` (direct `getNormalizedBoneNode` lookups without tag adapter).
+- **Headless / MCPL:** `mcpl/rig-bones.ts`, `mcpl/physics.ts`, `mcpl/agent.ts` (humanoid bone lookups for stature, reach, and body state).
 - **Conversion tool:** `tools/glb2vrm.ts` (fixed humanoid Tripo map; must state honestly that VRM conversion is humanoid-only while non-humanoid GLBs are worn natively via tags).
 
 ## 7. Single-PR Commit Plan (`#555` Closes `#14`)
@@ -221,7 +221,7 @@ Audit of current codebase sites assuming `vrm.humanoid` / `humanBones` (~30 non-
 Per Rab's ruling, both the design doc and implementation ship together in **`#555`** as five focused, bisectable commits:
 
 1. **Commit 1 — Design contract (this doc, R6):** Freeze tag schema, `root` ≠ `hips`, cardinality/admission rules, contact frames & N-node chains, SL-style per-slot clip overrides + explicit layer stack (`rest → body-state → gesture → pose/IK → springs`), embedded-vs-sidecar conflict refusal across tags/chains/clips, honest refusals, and three-cloud acceptance.
-2. **Commit 2 — Loader, clip map & placement:** `shared/bodytags.js` (glTF tag reader + VRM auto-tag adapter with scene root → `root` and `hips` → `pelvis`/`seat`, duplicate singular refusal naming both nodes, reserved-tag typo warnings), dumb-cloud GLB fixtures (paired + single-puff), remove `client/lib/assets.js:244`'s `not a VRM` gate, route `avatar.js` & `mcpl/rigbones.ts` through `BodyTagMap`, per-slot `clips` map (`clip: "none"` on missing locomotion, structured `applied: false` on missing gesture), root placement to spawn/seat, and nameplate on its `nameplate` tag.
-3. **Commit 3 — Aim Chain (FK), Stretchy Position IK & gaze:** Unified solver (`shared/bodyreach.js`) implementing weighted multi-aim FK (`mode: "aim"`, per-joint clamps) and position IK (`mode: "ik"`, 2-bone + CCD/FABRIK with creator-declared `stretch: 1.0 | <factor> | "free"` capped by `maxExtendM`) over any tagged `reach:*` chain honoring authored contact frames across `shared/reachwire.js`, `reachbone.js`, and `mcpl/physics.ts`; single-point (`antenna`/`beak`) and floating-mitten consent/touch parity rows; clamped `gaze` via the same aim primitive; vocabulary-tagged `pose`.
+2. **Commit 2 — Loader, clip map & placement:** `shared/body-tags.js` (glTF tag reader + VRM auto-tag adapter with scene root → `root` and `hips` → `pelvis`/`seat`, duplicate singular refusal naming both nodes, reserved-tag typo warnings), dumb-cloud GLB fixtures (paired + single-puff), remove `client/lib/assets.js:244`'s `not a VRM` gate, route `avatar.js` & `mcpl/rig-bones.ts` through `BodyTagMap`, per-slot `clips` map (`clip: "none"` on missing locomotion, structured `applied: false` on missing gesture), root placement to spawn/seat, and nameplate on its `nameplate` tag.
+3. **Commit 3 — Aim Chain (FK), Stretchy Position IK & gaze:** Unified solver (`shared/body-reach.js`) implementing weighted multi-aim FK (`mode: "aim"`, per-joint clamps) and position IK (`mode: "ik"`, 2-bone + CCD/FABRIK with creator-declared `stretch: 1.0 | <factor> | "free"` capped by `maxExtendM`) over any tagged `reach:*` chain honoring authored contact frames across `shared/reach-wire.js`, `reach-bone.js`, and `mcpl/physics.ts`; single-point (`antenna`/`beak`) and floating-mitten consent/touch parity rows; clamped `gaze` via the same aim primitive; vocabulary-tagged `pose`.
 4. **Commit 4 — Ragdoll & `bodydrag`:** Per-tagged-bone colliders sized from the mesh for ragdoll (single root bounds fallback when untagged) and strict `bodydrag` target validation (refusing unknown targets).
 5. **Commit 5 — Three-cloud acceptance test & conformance doc:** Three dumb clouds (Rab, Tycho, Hesperus) running move and mutual-reach consent tests in CI, plus the short conformant-avatar guide (tags, cardinality, clip names, contact frames). Closes `#14`.

@@ -33,7 +33,7 @@ export const avatarMounts = new Map();
 export const vrmaShaLoaded = () => null;
 export const pendingMounts = new Map();
 export const mountTransform = () => null;
-// world.js's seat surface (presence seats): remotes.js sets a body's seat from its frames, and occupybody.js reads the
+// world.js's seat surface (presence seats): remotes.js sets a body's seat from its frames, and occupy-body.js reads the
 // thing's components, objects and parts. Empty here — the lifecycle under test is bodies, not seats
 export const seatCalls = [];   // remotes-lifecycle-test: a dropped body's seat is cleared (house review I15)
 export const setBodySeat = (id, seat) => { seatCalls.push([id, seat]); };
@@ -44,7 +44,7 @@ export function* bags() { yield* comps; }
 export const metaOf = (id) => entityMeta.get(id) ?? null;
 export const entities = new Map();
 export const findPart = () => null;
-/* world.js grew these in the sockets merge (10-14); occupybody.js imports seatSocket, so the shared stub must offer it (headless: no sockets) */
+/* world.js grew these in the sockets merge (10-14); occupy-body.js imports seatSocket, so the shared stub must offer it (headless: no sockets) */
 export const seatSocket = () => null;
 export const socketsOn = () => [];
 export const parentIdOf = () => null;
@@ -110,7 +110,7 @@ export const makeAvatar = (id, path) => {
   return new Promise((resolve) => pendingLoads.push({ id, path, resolve: () => resolve(fakeAvatar()) }));
 };
 
-// xrbody.js (VR PR): remotes.js drives a remote's VR pose through these; no-ops here — the lifecycle under test is bodies, not arms
+// xr-body.js (VR PR): remotes.js drives a remote's VR pose through these; no-ops here — the lifecycle under test is bodies, not arms
 export const applyRemoteXR = () => {};
-export const xrHandWorld = () => null;   // occupybody.js asks where a tracked hand is (a socket's vr policy): never tracked here
+export const xrHandWorld = () => null;   // occupy-body.js asks where a tracked hand is (a socket's vr policy): never tracked here
 export const resetFingers = () => {};

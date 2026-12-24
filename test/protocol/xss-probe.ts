@@ -59,7 +59,7 @@ try {
   await evalJson(`import('/lib/player/consent.js').then((m) => (m.setPushable(true), true))`);
   check("boot: the victim opted in to being knocked over", await evalJson(`import('/lib/player/consent.js').then((m) => m.pushable())`));
   const me = await evalJson(`import('/lib/base.js').then((m) => m.CONFIG.name)`);
-  check("boot: my body is in (a knock-over needs one)", await waitFor(`import('/lib/player/mybody.js').then((m) => !!m.getMe())`, 30000));
+  check("boot: my body is in (a knock-over needs one)", await waitFor(`import('/lib/player/my-body.js').then((m) => !!m.getMe())`, 30000));
   check("boot: no CSP violation from the client itself", (await evalJson(`__csp`)).length === 0, await evalJson(`__csp`));
 
   // ---- A: the reviewer's exploit, end to end ----
@@ -86,7 +86,7 @@ try {
   await stage("S", async () => {
     const emit = (ev: string, msg: any) => evalJson(`import('/lib/base.js').then((m) => (m.bus.emit(${JSON.stringify(ev)}, ${JSON.stringify(msg)}), true))`);
     // stand up first (a previous stage may have left us limp)
-    await evalJson(`import('/lib/player/localbody.js').then((m) => (m.getUp?.(), true)).catch(() => true)`);
+    await evalJson(`import('/lib/player/local-body.js').then((m) => (m.getUp?.(), true)).catch(() => true)`);
     const cases: [string, string, any, string][] = [
       ["S1 knock-over", "puppet", { by: SVG, ragdoll: true }, "knocked you over"],
       ["S2 grab", "bodydrag", { by: SVG, grab: { joint: "hips" } }, "grabs you"],
@@ -234,7 +234,7 @@ try {
     check("L2 Always allow: pressed, it lands at the authority as my allow list", await press("Always allow") && await waitFor(`${tbl}.then((t) => t && t.allow.includes(${JSON.stringify(wrenActor)}))`, 5000), await evalJson(tbl));
     check("L2b …and Wren's pose now lands, though my touch gate is off", (await wreq("body", pose))?.ok === true);
     check("L2c …and the menu shows ✓ Always allow", (await items())?.includes("✓ Always allow"));
-    await evalJson(`(async () => { (await import('/lib/edit/fieldpanels.js')).closeContextMenu(); (await import('/lib/ui/windows.js')).getFrame('settings')?.show(); document.getElementById('sec-body-tab')?.click(); return true; })()`);
+    await evalJson(`(async () => { (await import('/lib/edit/field-panels.js')).closeContextMenu(); (await import('/lib/ui/windows.js')).getFrame('settings')?.show(); document.getElementById('sec-body-tab')?.click(); return true; })()`);
     check("L3 Settings ▸ body lists Wren under Always allowed, with a remove button", await waitFor(`(() => { const r = document.querySelector('#sec-body [data-list=allow][data-id=${JSON.stringify(wrenActor)}]'); return !!r && /Wren/.test(r.textContent) && !!r.querySelector('button'); })()`, 3000), await evalJson(`document.querySelector('#sec-body [data-lists]')?.outerHTML ?? null`));
     check("L4 Never allow: pressed, Wren moves to my block list (off allow)", await press("Never allow") && await waitFor(`${tbl}.then((t) => t && t.block.includes(${JSON.stringify(wrenActor)}) && !t.allow.includes(${JSON.stringify(wrenActor)}))`, 5000), await evalJson(tbl));
     await evalJson(`import('/lib/player/consent.js').then((m) => (m.setGate('move', true), true))`);
@@ -244,7 +244,7 @@ try {
     check("L5 the panel's remove takes Wren off at the authority, and the switches answer them again (a shove lands)", await waitFor(`${tbl}.then((t) => t && !t.block.includes(${JSON.stringify(wrenActor)}) && !t.allow.includes(${JSON.stringify(wrenActor)}))`, 5000) && (await wreq("body", { to: victim, kind: "shove" }))?.ok === true && await evalJson(`!document.querySelector('#sec-body [data-list]')`), await evalJson(tbl));
     await press("Always allow"); await waitFor(`${tbl}.then((t) => t && t.allow.length > 0)`, 5000);
     check("L6 Default from the menu takes them off too", await press("Default") && await waitFor(`${tbl}.then((t) => t && !t.allow.length && !t.block.length)`, 5000), await evalJson(tbl));
-    await evalJson(`import('/lib/edit/fieldpanels.js').then((m) => (m.closeContextMenu(), true))`);
+    await evalJson(`import('/lib/edit/field-panels.js').then((m) => (m.closeContextMenu(), true))`);
     wren.ws.close();
   });
 

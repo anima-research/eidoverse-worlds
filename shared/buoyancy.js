@@ -1,4 +1,4 @@
-import { SWIM_AT } from './terrainshape.js';
+import { SWIM_AT } from './terrain-shape.js';
 
 const G = 9.8;
 export const FLOAT_ZETA = 0.6;
@@ -32,7 +32,7 @@ export const WATER_DRAG = 2.0;
 export const WATER_DRAG2 = 1.6;
 export const WATER_ANG_DRAG = 3.0;
 
-/** The water's own horizontal motion where `w` (a shared/waterkind.js sample) was taken, m/s: a river's
+/** The water's own horizontal motion where `w` (a shared/water-kind.js sample) was taken, m/s: a river's
  *  flow; the sea's drift in toward the shore, strongest in the surf; still water none. */
 export function waterCurrent(w) {
   if (!w) return [0, 0];

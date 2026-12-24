@@ -15,7 +15,7 @@ import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
@@ -51,7 +51,7 @@ D.fixtureIds?.(true);   // fixture-ids.ts opened ENGINE's seam; a --tree run imp
 const F = await import(TREE + "shared/protocol/fold.js");
 const Z = await import(TREE + "shared/zone.js");
 const W = await import(TREE + "shared/water.js");
-const TS = await import(TREE + "shared/terrainshape.js");
+const TS = await import(TREE + "shared/terrain-shape.js");
 const MV = await import(TREE + "shared/mover.js");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("zone");
@@ -219,7 +219,7 @@ await C("Z10", "the GPU fog's uniforms are the law's: each pocket's mask clears 
   s.call("create", { id: "sealevel", components: { transform: tf([-5, -5, 0]), zone: box([2, 2, 2], { priority: 9 }), "water-exclusion": { bodies: ["@world"] } } });
   const z = Z.zonesOf(s.st()), v = Z.waterVolumes(z), f = Z.fogSlots(v), lim = Z.fogSlots(v, { maxWater: 1 });
   const law = (slots: any) => slots.airs.map((a: any) => [{ id: "@world", priority: -Infinity }, ...slots.waters].reduce((m: number, w: any, i: number) => (W.excludes(a, w) ? m | (1 << i) : m), 0));
-  const src = fs.readFileSync(path.join(ENGINE, "client/lib/realize/watervolumes.js"), "utf8");
+  const src = fs.readFileSync(path.join(ENGINE, "client/lib/realize/water-volumes.js"), "utf8");
   const reads = ["const fogFn", "export const dryAt"].every((k) => { const i = src.indexOf(k); return i >= 0 && /clears\(/.test(src.slice(i, src.indexOf("\n});", i))); });
   const o = { airs: f.airs.map((a: any) => a.id), masks: f.masks, law: law(f), lim: { waters: lim.waters.map((w: any) => w.id), masks: lim.masks }, writes: /fogSlots\(/.test(src) && /dryExtent\.array\[i\]\.set\([^)]*mask/.test(src), reads };
   return [o.airs.join() === "mid,named,sealevel" && o.masks.join() === "3,4,1" && o.law.join() === o.masks.join() && o.lim.waters.join() === "high" && o.lim.masks.join() === "1,2,1" && o.writes && o.reads, o]; });
@@ -308,7 +308,7 @@ await C("Z13", "a turning carrier turns its body: a 10 × 2 × 2 body on a raft 
   const o = { turned: show(turned), ...longZ(Z.waterVolumes(Z.zonesOf(s.st())), "hold") }; return [turned.ok && isLongZ(o), o]; });
 
 await C("Z14", "the doc says what the code does: water-exclusion.docs.bodies never says @world's level is kept out 'always' (a named list without @world leaves the level wet: Z4w, Z11)", async () => {
-  const CS = await import(TREE + "shared/protocol/componentspec.js"); const doc = CS.COMPONENTS["water-exclusion"].docs.bodies;
+  const CS = await import(TREE + "shared/protocol/component-spec.js"); const doc = CS.COMPONENTS["water-exclusion"].docs.bodies;
   return [!/always/.test(doc) && /only those named/.test(doc) && /@world/.test(doc), doc]; });
 
 await C("Z15", "audio-volume and @world.speech (#67): create-world seeds proximity defaults; audio-volume needs bounded zone, respects disabled, and validates shapes/bounds", () => {

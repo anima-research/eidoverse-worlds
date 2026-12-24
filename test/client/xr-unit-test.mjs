@@ -3,22 +3,22 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-unit-test.mjs
 import * as THREE_WGPU from '../../client/node_modules/three/build/three.webgpu.js';
 import * as THREE from '../../client/node_modules/three/build/three.module.js';
-import { patchShadowNodeForXR } from '../../client/lib/xr/xrshadow.js';
-import { separateXRPass, withXREyes } from '../../client/lib/xr/xrpass.js';
-import { guardPixelRatioInXR } from '../../client/lib/xr/xrpixelratio.js';
+import { patchShadowNodeForXR } from '../../client/lib/xr/xr-shadow.js';
+import { separateXRPass, withXREyes } from '../../client/lib/xr/xr-pass.js';
+import { guardPixelRatioInXR } from '../../client/lib/xr/xr-pixel-ratio.js';
 import { XR_RES_SCALES } from '../../client/lib/xr/xr-prefs.js';
-import * as P from '../../client/lib/xr/xrpointer.js';
-import { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE, loadGrade, LUMA } from '../../client/lib/xr/quadgrade.js';
-import { headsetSeenAt, migrateHeadsetSeen, headsetSeenRecently, HEADSET_SEEN_TTL_MS } from '../../client/lib/xr/headset_seen.js';
-import { tolerateNullXRFramebuffer } from '../../client/lib/xr/xr_nullfb.js';
-import { pcHeadset } from '../../client/lib/xr/pcheadset.js';
-import { EARN_S, fresh, setEyeSession, eyeGlowSmooth, shedEyeGlow } from '../../client/lib/render/eyeglow-standing.js';
+import * as P from '../../client/lib/xr/xr-pointer.js';
+import { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE, loadGrade, LUMA } from '../../client/lib/xr/quad-grade.js';
+import { headsetSeenAt, migrateHeadsetSeen, headsetSeenRecently, HEADSET_SEEN_TTL_MS } from '../../client/lib/xr/headset-seen.js';
+import { tolerateNullXRFramebuffer } from '../../client/lib/xr/xr-null-fb.js';
+import { pcHeadset } from '../../client/lib/xr/pc-headset.js';
+import { EARN_S, fresh, setEyeSession, eyeGlowSmooth, shedEyeGlow } from '../../client/lib/render/vr-glow-eligibility.js';
 import { suite } from '../gate/suite.ts';
 
 const S = suite('xr-unit');
 const check = (name, ok, note) => S.check(name, ok, note);
 
-// ---- 1. XR shadow patch (client/lib/xr/xrshadow.js) ----
+// ---- 1. XR shadow patch (client/lib/xr/xr-shadow.js) ----
 console.log('XR SHADOW PATCH');
 {
   const seen = []; let throwNext = false;
@@ -34,7 +34,7 @@ console.log('XR SHADOW PATCH');
   { xr.enabled = false; seen.length = 0; node.updateShadow(frame); check('an already-disabled xr stays disabled after', xr.enabled === false); }
 }
 
-// ---- 2. XR pass split & withXREyes (client/lib/xr/xrpass.js) ----
+// ---- 2. XR pass split & withXREyes (client/lib/xr/xr-pass.js) ----
 console.log('\nXR PASS SPLIT');
 {
   class FakeObjects { constructor() { this.seen = []; } get(o, m, s, cam, l, rc, cc, passId) { this.seen.push(passId); if (o === 'rebuild' && this.seen.length === 1) return this.get('again', m, s, cam, l, rc, cc, passId); return passId; } }
@@ -76,7 +76,7 @@ console.log('\nXR PASS SPLIT');
   { let err = null; try { await withXREyes(fakeXR.renderer, async () => { throw new Error('boom'); }); } catch (e) { err = e; } check('withXREyes: a throwing warm still hands the camera back and propagates', err?.message === 'boom' && xrCam.cameras.length === 0); }
 }
 
-// ---- 3. XR pixel-ratio guard & resolution factors (client/lib/xr/xrpixelratio.js) ----
+// ---- 3. XR pixel-ratio guard & resolution factors (client/lib/xr/xr-pixel-ratio.js) ----
 console.log('\nXR PIXEL-RATIO GUARD');
 {
   class FakeRenderer {
@@ -127,7 +127,7 @@ console.log('\nXR PIXEL-RATIO GUARD');
     Object.keys(XR_RES_SCALES).length === WANT.length && WANT.every(([k, v]) => XR_RES_SCALES[k] === v), JSON.stringify(XR_RES_SCALES));
 }
 
-// ---- 4. VR pointer policy (client/lib/xr/xrpointer.js) ----
+// ---- 4. VR pointer policy (client/lib/xr/xr-pointer.js) ----
 console.log('\nPOINTER LASER SETTING');
 {
   check('three modes, contextual the default', P.POINTER_VIS_MODES.join() === 'always,never,contextual' && P.POINTER_VIS_DEFAULT === 'contextual');
@@ -193,7 +193,7 @@ console.log('\nPOINTER LASER SETTING');
   check('dot always: on any surface; never: nowhere; an unknown mode is contextual', dv('always') === '0111' && dv('never') === '0000' && dv('bogus') === dv('contextual'), `${dv('always')} ${dv('never')}`);
 }
 
-// ---- 5. VR panel grade (client/lib/xr/quadgrade.js) ----
+// ---- 5. VR panel grade (client/lib/xr/quad-grade.js) ----
 console.log('\nVR PANEL GRADE (pure)');
 {
   const near = (a, b, e = 1e-9) => a.every((v, i) => Math.abs(v - b[i]) <= e);
@@ -227,7 +227,7 @@ console.log('\nVR PANEL GRADE (pure)');
   }
 }
 
-// ---- 6. Headset-seen history & TTL (client/lib/xr/headset_seen.js) ----
+// ---- 6. Headset-seen history & TTL (client/lib/xr/headset-seen.js) ----
 console.log('\nHEADSET SEEN');
 {
   const NOW = 1_800_000_000_000;
@@ -265,7 +265,7 @@ console.log('\nHEADSET SEEN');
   check("'0' and undefined read as never-seen", headsetSeenAt('0') === null && headsetSeenAt(undefined) === null);
 }
 
-// ---- 7. Null XR framebuffer guard (client/lib/xr/xr_nullfb.js) ----
+// ---- 7. Null XR framebuffer guard (client/lib/xr/xr-null-fb.js) ----
 console.log('\nXR NULL FRAMEBUFFER GUARD');
 {
   function rig(baseLayer) {
@@ -310,7 +310,7 @@ console.log('\nXR NULL FRAMEBUFFER GUARD');
   check('not the WebGL backend: no handle, nothing to patch', tolerateNullXRFramebuffer({ backend: { isWebGLBackend: false, state: {} }, xr: new THREE.EventDispatcher() }) === null);
 }
 
-// ---- 8. Glow in a headset: whose, and when (client/lib/xr/pcheadset.js, client/lib/render/eyeglow-standing.js) ----
+// ---- 8. Glow in a headset: whose, and when (client/lib/xr/pc-headset.js, client/lib/render/vr-glow-eligibility.js) ----
 console.log('\nHEADSET GLOW');
 {
   const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36', X11 = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36';

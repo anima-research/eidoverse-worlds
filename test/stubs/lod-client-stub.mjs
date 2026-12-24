@@ -1,6 +1,6 @@
 // test/stubs/lod-client-stub.mjs — the realizer's dependency cone, stubbed for
 // test/client/lod-client-test.ts. client/lib/realize/models.js is REAL there; so
-// are lod_policy.js, models_field.js, state.js (the fold), scheduler.js and
+// are lod-policy.js, models-field.js, state.js (the fold), scheduler.js and
 // base.js (the bus). This one file stands in for:
 //
 //   core.js      a WebGPURenderer at import time — here a bare scene and camera
@@ -9,14 +9,14 @@
 //                "baked" one and the original otherwise, and the test can
 //                HOLD every load open and release it by hand, so a tier swap
 //                can be caught mid-flight
-//   colliders.js / lightrig.js / lightgizmo.js — recorded, never built
+//   colliders.js / light-rig.js / light-gizmo.js — recorded, never built
 //   world.js     its maps only (entities, mounts, edit holds, findPart)
 //
 // Every side effect the test asserts on is a plain array or Map here.
 import { KTX2_KEY } from '../../shared/ktx2.js';   // the stub publishes the REAL generation — a literal here went stale on the 3→4 bump
 import { LOD_RECIPE } from '../../server/store-variants.ts';   // …and the REAL recipe: the literal here went stale when #205 derived it
 import * as THREE_ from '../../client/node_modules/three/build/three.module.js';
-import { askFor, tierOf } from '../../client/lib/render/lod_policy.js';
+import { askFor, tierOf } from '../../client/lib/render/lod-policy.js';
 import { state } from '../../client/lib/state.js';
 import { recordComponents } from '../../shared/protocol/view.js';
 import { bus } from '../../client/lib/base.js';
@@ -95,10 +95,10 @@ export const fitCollider = (id, obj, opts) => { colliders.set(id, { obj, opts })
 export const removeCollider = (id) => { colliders.delete(id); colliderLog.push(['remove', id]); };
 export const refitCollider = (id) => { colliderLog.push(['refit', id]); };
 export const reindexCollider = () => {};
-// what the real colliders.js and lightrig.js do on the realizer's word (realize/lifecycle.js release)
+// what the real colliders.js and light-rig.js do on the realizer's word (realize/lifecycle.js release)
 bus.on('realized', ({ id, owner }) => { removeCollider(id); releaseCaster(id); releaseOwner(owner); });
 
-// ---- lightrig.js / lightgizmo.js -------------------------------------------
+// ---- light-rig.js / light-gizmo.js -------------------------------------------
 /** inferred lamps (attachLamps) by owner, as the realizer drives them: owner -> times attached; plus the log */
 export const lampOwners = new Map();
 export const lampLog = [];
@@ -130,13 +130,13 @@ export const sun = { shadow: { mapSize: { width: 2048, set() {} }, map: null } }
 export const BASE_PIXEL_RATIO = 1;
 renderer.setPixelRatio = () => {};
 renderer.getPixelRatio = () => 1;
-// warmqueue.js / loadwork.js: never loading — the governor's grace never holds
+// warm-queue.js / load-work.js: never loading — the governor's grace never holds
 export const warmStats = () => ({ pending: 0, running: false });
 export const warm = (label, fn) => Promise.resolve().then(fn);
 export const warmDepth = () => Promise.resolve();
 export const P_GATE = 0, P_MODEL = 1, P_AMBIENT = 2;
 export const laneBusy = () => false;
-// lightrig.js / emitters.js / terrain.js / frameloop.js / remotes.js: every lever
+// light-rig.js / emitters.js / terrain.js / frame-loop.js / remotes.js: every lever
 // BELOW 'lod' in the ladder answers "nothing to shed", so a slow window
 // reaches the lod lever deterministically
 export const setCasterBudget = () => {};
@@ -162,7 +162,7 @@ export const getSystemEvery = (k) => every[k] ?? 1;
 // ui.js: toasts recorded
 export const toasts = [];
 export const toast = (msg, kind, ms) => { toasts.push({ msg, kind, ms }); };
-// statuschips.js / graphics-notice.js: the chips on show, by id (the governor's model-detail shed posts one and lifts it)
+// status-chips.js / graphics-notice.js: the chips on show, by id (the governor's model-detail shed posts one and lifts it)
 export const chips = new Map();
 export const statusChip = (spec) => { chips.set(spec.id, spec); };
 export const clearStatusChip = (id) => { chips.delete(id); };
@@ -201,8 +201,8 @@ export const prepareMaterial = () => {};
 // governor.js (VR alpha) imports the shadow switch + resolution from lightrig; inert here
 export const shadowsOn = () => true;
 
-// breadcrumbs.js: frameloop.js (the governor's cone) stamps each system's name; the real module reads `location`
+// breadcrumbs.js: frame-loop.js (the governor's cone) stamps each system's name; the real module reads `location`
 // and reaches net.js → assets.js → materials.js → core.js's `ground`, none of which this cone has
 export const BC = () => {};
-export const XR_BOOT = false;   // core.js: frameloop.js never arms the XR loop here
+export const XR_BOOT = false;   // core.js: frame-loop.js never arms the XR loop here
 export const keepWhenDropped = () => {};   // assets.js's keeper (#378 r3): nothing to park here

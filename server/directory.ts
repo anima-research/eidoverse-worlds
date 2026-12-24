@@ -7,9 +7,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { directoryFileIn, custodyFileIn } from "./keyfiles.ts";
+import { directoryFileIn, custodyFileIn } from "./key-files.ts";
 import { secretOf } from "./custody.ts";
-import { readCustody } from "./custodycheck.ts";
+import { readCustody } from "./custody-check.ts";
 import { replaceDurable, withFileLock } from "./durable.ts";
 import { sha256 } from "../shared/protocol/hash.js";
 import { envNumber } from "./limits.ts";
@@ -30,8 +30,8 @@ export const ACCOUNT_SHAPE = /^(human|agent:token|aid1|local):/;
 export const accountTag = (sub: string, key: Buffer | null) =>
   key ? crypto.createHmac("sha256", key).update(sub).digest("hex").slice(0, 4) : sha256(`eidoverse-name-tag:${sub}`).slice(0, 4);
 const untagged = new Set<string>();
-/** The name-tag key of `worldsDir`'s custody (secret "name-tag"), read without minting (custodycheck.ts readCustody); null when it
- *  holds no sequencer key, so its worlds are refused already (custodycheck.ts custodyVerdict). */
+/** The name-tag key of `worldsDir`'s custody (secret "name-tag"), read without minting (custody-check.ts readCustody); null when it
+ *  holds no sequencer key, so its worlds are refused already (custody-check.ts custodyVerdict). */
 export function nameTagKey(worldsDir: string): Buffer | null {
   const file = custodyFileIn(worldsDir), priv = readCustody(file).sequencer?.priv;
   if (priv) return secretOf(priv, "name-tag");

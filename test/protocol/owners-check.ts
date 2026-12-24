@@ -38,7 +38,7 @@
 //   CL2  …everyone else keeps main's ownerless rights (newcomers and guests build, edit others, generate; never fly)
 //   CL3  …and rollback forgets the claimant's identity with the rest (the backup and undo as before)
 //   CL4  --claim on a world that has an owner changes nothing: no claim, its owner stays the only owner
-//   CL7  the splash's words for each claim (client/lib/ui/upgradeview.js claimWords): ownerless, owner by account, owner by name
+//   CL7  the splash's words for each claim (client/lib/ui/upgrade-view.js claimWords): ownerless, owner by account, owner by name
 //   CL5  claimed: an ownerless world's locks (a v1 lock and a guard) are lifted by a regular, who is builder (no lockout)
 //   CL8-10 …a who: builder gate admits a regular, a regular's lock is lifted by another, moderation stays refused
 //   CL11 the translation writes no imported:ownerless: a builder granted after the claim, once the owner leaves, reads basic
@@ -57,19 +57,19 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { ENGINE, scratch, linkInto } from "../gate/common.ts";
-import { mainKnowledge } from "../../server/mainknew.ts";
+import { mainKnowledge } from "../../server/old-known-accounts.ts";
 import { directoryAt } from "../../server/directory.ts";
-import { directoryFileIn } from "../../server/keyfiles.ts";
+import { directoryFileIn } from "../../server/key-files.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 import * as R from "../../shared/protocol/roles.js";
-import { openLive } from "../harness/labhost.ts";
-import { ENGINE_CATALOGUE } from "../../server/modelcatalogue.ts";
+import { openLive } from "../harness/lab-host.ts";
+import { ENGINE_CATALOGUE } from "../../server/model-catalogue.ts";
 import { request, operatorRepair } from "../../shared/protocol/authority.js";
 import { banOf } from "../../shared/protocol/authority/rights.js";
-import * as UV from "../../client/lib/ui/upgradeview.js";
+import * as UV from "../../client/lib/ui/upgrade-view.js";
 const { claimWords, carriedLines, peopleLines } = UV;
 import { peopleOf, bansOf, guardsNamed, ownerWarning } from "../../tools/import-v1/world.ts";
-import { shellWord } from "../../server/oldworlds.ts";
+import { shellWord } from "../../server/old-worlds.ts";
 import { encRaw, idWithName, nameShown } from "../../shared/protocol/names.js";
 
 let pass = 0, fail = 0;
@@ -216,7 +216,7 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   let a: any, b: any, n1 = 0; try { a = ownerRecognised(d, "human:test:x", "Ann"); n1 = reads; b = ownerRecognised(d, "human:test:x", "Ann"); } finally { (fs as any).readFileSync = read0; }
   row("OC1", () => ok(a?.recognised === "name" && same(a, b) && n1 >= 1 && reads === n1, "OC1 an apply asks twice (its report, then the write): the second answer is the first, by the log's head, with no second read and fold", { n1, reads, a }));
   // OC2 (11-05, R kept the owner path; Mica's timing oracle): the server answers who owns an old world from its access index
-  // (server/worldindex.ts, owners read once per change of the world by world.ts owners-of); no request runs a CLI or reads the log.
+  // (server/world-index.ts, owners read once per change of the world by world.ts owners-of); no request runs a CLI or reads the log.
   // The index's owners list and the rule are the translation's own: world.ts owners-of gives what oldOwners gives
   const ix = tagged(tool(root, ["owners-of", "--", "mews"]).out, "owners-json");
   const U = fs.readFileSync(path.join(ENGINE, "server/upgrade.ts"), "utf8");

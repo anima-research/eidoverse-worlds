@@ -1,13 +1,13 @@
 // The mic glyph and the sensitivity bar go gold when the room can hear you, and only then — through the real transport.
-// micstate.js roomHears() is the one answer: the lane is sending (the gate, the held key, mute, a synth voice), its track
-// is on, voicesfu.js carries it on a connected peer connection, and no moderator has muted you (voicesfubridge.js).
-// mictoggle-glyph-test.mjs and mic-meter-gate-test.mjs run the gate's side; this runs the transport's.
+// mic-state.js roomHears() is the one answer: the lane is sending (the gate, the held key, mute, a synth voice), its track
+// is on, voice-sfu.js carries it on a connected peer connection, and no moderator has muted you (voice-sfu-bridge.js).
+// mic-toggle-glyph-test.mjs and mic-meter-gate-test.mjs run the gate's side; this runs the transport's.
 //
-// Real: voicesfu.js, voicesfubridge.js, micstate.js, micgate.js, voiceconsent.js, voicesource.js, mictoggle.js,
-// audiopanel.js. Stubbed at the browser boundary: RTCPeerConnection (a transceiver list whose negotiated direction the
+// Real: voice-sfu.js, voice-sfu-bridge.js, mic-state.js, mic-gate.js, voice-consent.js, voice-source.js, mic-toggle.js,
+// audio-panel.js. Stubbed at the browser boundary: RTCPeerConnection (a transceiver list whose negotiated direction the
 // test sets), MediaStream and getUserMedia, an AudioContext whose analyser hears `room`, and a synth provider that keeps
 // its own record of when it last wrote an audible frame (as tts.js's pacer does). net.js, ui.js, chat.js, stt.js,
-// ttsrow.js, audiounlock.js and the player modules are no-ops. The in-VR indicator (xrmicicon.js) runs for real on a
+// tts-row.js, audio-unlock.js and the player modules are no-ops. The in-VR indicator (xr-mic-icon.js) runs for real on a
 // stubbed camera, canvas and Image, which records every glyph it is asked to draw.
 //
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/mic-room-hears-test.mjs
@@ -42,7 +42,7 @@ globalThis.MediaStream = FakeStream;
 Object.defineProperty(globalThis.navigator, 'mediaDevices', { value: { getUserMedia: async () => {
   if (gumFails) throw new DOMException('no microphone', 'NotFoundError');
   return new FakeStream([mkTrack('device')]); } }, configurable: true });
-mock.module(lib('audio/audioctx.js'), () => ({
+mock.module(lib('audio/audio-ctx.js'), () => ({
   audioContext: () => ({
     currentTime: 0, sampleRate: 48000, get state() { return ctxOwn.get(this._fn) ?? ctxState; }, destination: node(),
     addEventListener(type, fn) { if (type === 'statechange') { ctxListeners.push(fn); this._fn = fn; } },
@@ -65,8 +65,8 @@ mock.module(lib('net.js'), () => ({ ...Object.fromEntries(NET.filter(n => n !== 
 let sttAv = false;   // speech-to-text available: the mute tooltip's captions clause reads it
 mock.module(lib('audio/stt.js'), () => ({ setSTT() {}, sttAvailable: () => sttAv, sttOn: () => false }));
 mock.module(lib('ui/chat.js'), () => ({ logChat: () => {} }));
-mock.module(lib('audio/audiounlock.js'), () => ({ playWhenAllowed: () => {} }));
-mock.module(lib('audio/ttsrow.js'), () => ({ ttsSection: () => document.createElement('div') }));
+mock.module(lib('audio/audio-unlock.js'), () => ({ playWhenAllowed: () => {} }));
+mock.module(lib('audio/tts-row.js'), () => ({ ttsSection: () => document.createElement('div') }));
 mock.module(lib('player/remotes.js'), () => ({ remotes: new Map() }));
 mock.module(lib('player/controller.js'), () => ({ myState: { pos: { x: 0, y: 0, z: 0 } } }));
 // the in-VR indicator's world: a camera that takes children, a canvas with a 2d context, an Image that records each paint
@@ -81,10 +81,10 @@ mock.module(lib('core.js'), () => ({
     Mesh: class extends Obj { constructor(g, m) { super(); this.material = m; } } },
   camera: new Obj(), renderer: {},
 }));
-mock.module(lib('xr/quadcolour.js'), () => ({ quadMaterial() {} }));
+mock.module(lib('xr/quad-colour.js'), () => ({ quadMaterial() {} }));
 // the indicator's canvas: drawImage records the glyph actually drawn; an Image loads (fires onload) after the code that set
 // its src, never inside it, as a browser's does. A paint asks for its glyph once: by setting a src, or (a glyph loaded
-// before, svgimage.js) by drawing the kept Image at once; xrPaints has one entry per paint either way.
+// before, svg-image.js) by drawing the kept Image at once; xrPaints has one entry per paint either way.
 const xrDrawn = [];
 HTMLCanvasElement.prototype.getContext = () => ({ clearRect() {}, beginPath() {}, arc() {}, fill() {},
   drawImage(img) { if (!img._loading) xrPaints.push(img._svg); xrDrawn.push(img._svg); } });
@@ -108,27 +108,27 @@ const negotiated = (pc) => { for (const t of pc.tx) if (t.direction === 'sendonl
 // the synth provider: playing → it is writing audible frames now (heardAt follows the clock); a fresh track per start
 let synthOn = false, playing = false, heardAt = 0;
 const synthTracks = [];
-// the provider's clock is performance.now (voicesource.js); MRH_WALL=1 stamps Date.now, for a red-first run at a base
+// the provider's clock is performance.now (voice-source.js); MRH_WALL=1 stamps Date.now, for a red-first run at a base
 // whose micstate read the wall clock
 const STAMP = process.env.MRH_WALL ? () => Date.now() : () => performance.now();
 setInterval(() => { if (playing) heardAt = STAMP(); }, 10);
 
 document.body.innerHTML = '<div id="hud"></div>';
-const vc = await import(lib('audio/voiceconsent.js'));
-const vsrc = await import(lib('audio/voicesource.js'));
+const vc = await import(lib('audio/voice-consent.js'));
+const vsrc = await import(lib('audio/voice-source.js'));
 vsrc.setSynthProvider({ available: () => synthOn, start: () => { const t = mkTrack('synth'); synthTracks.push(t); return t; }, stop() {},
   audibleAt: () => heardAt });
-const ms = await import(lib('audio/micstate.js'));
-const sfu = await import(lib('audio/voicesfu.js'));
-const { initVoiceSfu } = await import(lib('audio/voicesfubridge.js'));
+const ms = await import(lib('audio/mic-state.js'));
+const sfu = await import(lib('audio/voice-sfu.js'));
+const { initVoiceSfu } = await import(lib('audio/voice-sfu-bridge.js'));
 const { bus } = await import(lib('base.js'));
 initVoiceSfu('p');
-const mt = await import(lib('audio/mictoggle.js'));
-const { initAudioPanel } = await import(lib('audio/audiopanel.js'));
+const mt = await import(lib('audio/mic-toggle.js'));
+const { initAudioPanel } = await import(lib('audio/audio-panel.js'));
 initAudioPanel();
 // before the mic has ever been on there is no gate, so the panel can't know yet whether a release will have a tail
 const pttHintBeforeGate = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /^Transmit only while holding V/.test(x)) || '';
-await import(lib('xr/xrmicicon.js'));
+await import(lib('xr/xr-mic-icon.js'));
 bus.emit('xr:state', true);   // in VR: the indicator ticks at the HUD's cadence
 
 let ok = 0, bad = 0;
@@ -155,7 +155,7 @@ function afterTurn(who) {
 }
 // A push-to-talk release keeps what was said while the key was down: it is still in the 50 ms lookahead, so the cut's
 // 5 ms ramp starts one lookahead after the release, and the gold holds until that cut has closed. The close repaints
-// the indicators itself (micstate.js 'audio:ptt-tail-end'), so the gold does not wait for a poll. `release` is the
+// the indicators itself (mic-state.js 'audio:ptt-tail-end'), so the gold does not wait for a poll. `release` is the
 // gesture; atOnce is what shows in its own turn, closed() what shows as the cut closes.
 const LOOK_S = 0.05, CUT_S = 0.005, TAIL_MS = (LOOK_S + CUT_S) * 1000;
 // ...and not late: the close's own timer fires ~1 ms after the cut, where the glyph's 8 Hz poll could land up to 125 ms
@@ -351,7 +351,7 @@ t('...and nothing is gold', !gold() && !barGold(), state());
 // ── 6. the generator rebuilt while muted, through the bridge's hook and the swap (finding 6's test) ────────────────
 synthOn = true;
 ms.toggleMute(true);
-vsrc.notifySynthTrackChanged(mkTrack('ignored'));   // voicesfubridge.js's hook: mic off, provider available → sfuMic(false)
+vsrc.notifySynthTrackChanged(mkTrack('ignored'));   // voice-sfu-bridge.js's hook: mic off, provider available → sfuMic(false)
 const rebuilt = await tryUntil('the swap put a new synth track on the sender', () => synthTracks.length > 1 && pc.tx[0].sender.track === synthTracks.at(-1) && synthTracks.at(-1));
 t('muted rebuild: the sender got the new track already off', !!rebuilt && pc.tx[0].sender.enabledAtReplace === false && rebuilt.enabled === false,
   `enabledAtReplace=${pc.tx[0].sender.enabledAtReplace}`);
@@ -456,7 +456,7 @@ t('...and the bar fails toward not gold while it throws (its frame loop reads a 
 delete laneTrack.enabled; laneTrack.enabled = realEnabled;
 t('...and the bar\'s frame loop outlives the throw: gold again once the answer is', !!(await tryUntil('the bar gold again', () => gold() && barGold())), state());
 // the bar's loop across a VR exit: a frame still waiting on the session when it ends
-const { installFrameClock } = await import(lib('xr/xr_frame_clock.js'));
+const { installFrameClock } = await import(lib('xr/xr-frame-clock.js'));
 const ses = { cbs: new Map(), n: 0, ends: [],
   requestAnimationFrame(cb) { this.cbs.set(++this.n, cb); return this.n; }, cancelAnimationFrame(id) { this.cbs.delete(id); },
   addEventListener(type, cb) { if (type === 'end') this.ends.push(cb); },
@@ -559,7 +559,7 @@ const holdAt = rePress.findIndex((g, i) => i > cancelAt && g[0] === 'set');
 t('...and the gain does not dip: after the cancel it is held at the level it had (near full, not 0) and reopens from there',
   cancelAt >= 0 && holdAt > cancelAt && holdAt < openAt && rePress[holdAt][1] > 0.9 && near(rePress[holdAt][2], 0)
   && !rePress.some((g) => (g[0] === 'set' || g[0] === 'ramp') && g[1] === 0), JSON.stringify(rePress));
-// the menus (the ∃ menu, the VR ring) draw the HUD glyph: mictoggle.js announces each change of its key, in the turn
+// the menus (the ∃ menu, the VR ring) draw the HUD glyph: mic-toggle.js announces each change of its key, in the turn
 // it happens, so they repaint with the HUD and not at a sweep
 const announced = [];
 const offInd = bus.on('mic:indicator', (k) => announced.push(k));
@@ -735,7 +735,7 @@ fresh.style.display = '';
 t('gold, the panel hidden, still talking, the panel shown: the bar is gold in the turn it shows, beside a gold glyph',
   hiddenGlyphGold && gold() && barGoldNow(), `glyph while hidden=${hiddenGlyphGold} ${state()} bar=${lvlNow.style.background}`);
 // ...and a panel first built while hidden, the voice already going out (no change of the glyph will come to tell it)
-// (each panel built from here on repoints audiopanel.js's `_sync` to its own checkboxes: a later row reading `fresh`'s mic, hear or connect checkbox would see stale values)
+// (each panel built from here on repoints audio-panel.js's `_sync` to its own checkboxes: a later row reading `fresh`'s mic, hear or connect checkbox would see stale values)
 { const late = document.createElement('div'); late.style.display = 'none'; document.body.appendChild(late);
   globalThis.__builds.audio(late);
   const lateLvl = late.querySelector('[data-lvl]');
@@ -1022,12 +1022,12 @@ await withFakeClock({ date: (real) => real() - 30000 }, async () => {   // the w
 // and the VR indicator all show it by the end of that turn; the VR indicator keeps no clock of its own
 // The bar and the HUD glyph each check whether the room hears you. The bar checks on every frame, and the glyph checks
 // every 125 ms. Whichever notices a change first announces it: the bar with mic:hears, the glyph with mic:indicator. The
-// other one updates in the same turn (mictoggle.js paint, audiopanel.js look). On a slow runner the glyph can notice
+// other one updates in the same turn (mic-toggle.js paint, audio-panel.js look). On a slow runner the glyph can notice
 // first, so this row accepts an announcement from either one. It waits until both the open and the close have been
 // announced.
 { const told = [];
   const offHears = bus.on('mic:hears', (hot) => told.push({ by: 'bar', hot, hud: gold(), bar: barGoldNow() }));
-  // mictoggle.js paint() announces before it draws the HUD glyph, so the glyph's side is read at the end of the turn
+  // mic-toggle.js paint() announces before it draws the HUD glyph, so the glyph's side is read at the end of the turn
   const offInd = bus.on('mic:indicator', (k) => {
     queueMicrotask(() => told.push({ by: 'glyph', hot: k.startsWith('hot'), hud: gold(), bar: barGoldNow() }));
     afterTurn('announce');
@@ -1081,7 +1081,7 @@ await tryUntil('gold under the key', () => gold());
 { const realRaf = globalThis.requestAnimationFrame, waiting = [];
   globalThis.requestAnimationFrame = (cb) => (waiting.push(cb), 0);   // no frame is called until the tab shows again
   // the bar too (#383's review, 3): with no frame its meter samples nothing, so it is dark at the tail's end only by
-  // following the glyph's announcement in that turn (read after mictoggle.js's own listener has repainted)
+  // following the glyph's announcement in that turn (read after mic-toggle.js's own listener has repainted)
   const barAtRelease = barGoldNow();
   let barAtEnd = null;
   const offBar = bus.on('audio:ptt-tail-end', () => { barAtEnd ??= barGoldNow(); });

@@ -14,21 +14,21 @@ const memStore = (init: Record<string, string> = {}) => {
 // What main drew with when nothing was stored, read off main's own code (each key's reader at anima/main 7d35b2502).
 const MAIN: Record<string, { was: string; value: unknown }> = {
   "quality.fullDetail": { was: "ew-full-detail", value: false },      // governor.js: === '1'
-  "render.backend": { was: "ew-backend", value: "auto" },              // videopanel.js: || 'auto'
+  "render.backend": { was: "ew-backend", value: "auto" },              // video-panel.js: || 'auto'
   "render.scale": { was: "ew-render-scale", value: 1 },                // governor.js: 'auto' draws at BASE_PIXEL_RATIO × 1
   "render.msaa": { was: "ew-msaa", value: true },                      // core.js: !== '0'
-  "shadows.enabled": { was: "ew-shadows", value: true },               // lightrig.js: !== 'off'
-  "shadows.sunResolution": { was: "ew-shadow-res", value: 2048 },      // lightrig.js: : 2048
-  "shadows.casters": { was: "ew-shadow-casters", value: 24 },          // lightrig.js: : 24
+  "shadows.enabled": { was: "ew-shadows", value: true },               // light-rig.js: !== 'off'
+  "shadows.sunResolution": { was: "ew-shadow-res", value: 2048 },      // light-rig.js: : 2048
+  "shadows.casters": { was: "ew-shadow-casters", value: 24 },          // light-rig.js: : 24
   "shadows.lampCount": { was: "ew-lamp-shadows", value: 4 },          // not main's 1: the lamps' maps share one texture now (12-23)
   "particles.density": { was: "ew-particles", value: "full" },         // governor.js: 'auto' = every sprite
   "avatars.updateRate": { was: "ew-avatar-detail", value: "full" },    // governor.js: 'auto' = lodBias 1
   "foliage.blend": { was: "ew-foliage", value: "soft" },               // foliage.js: 'auto' is soft off a headset
   "sky.detail": { was: "ew-sky-quality", value: "balanced" },          // sky.js: === 'high' ? 'high' : 'balanced'
   "sky.clouds": { was: "ew-cloud-quality", value: "medium" },          // sky.js: ?? 'medium'
-  "grass.density": { was: "ew-grass-quality", value: "full" },         // grass_quality.js: : 'full'
+  "grass.density": { was: "ew-grass-quality", value: "full" },         // grass-quality.js: : 'full'
   "textures.anisotropy": { was: "ew-anisotropy", value: 4 },           // anisotropy.js (#449)
-  "models.detail": { was: "ew-model-quality", value: "balanced" },     // lod_policy.js: 'auto' is the plain distance band
+  "models.detail": { was: "ew-model-quality", value: "balanced" },     // lod-policy.js: 'auto' is the plain distance band
 };
 
 console.log("MEDIUM — a viewer who set nothing draws with main's defaults");
@@ -191,7 +191,7 @@ console.log("RELOAD — a reload row says when what is stored differs from what 
 }
 
 
-// hold (an agent's screenshot quality, render/shotlook.js): held values win over the viewer's and the tier's, live; a reload row
+// hold (an agent's screenshot quality, render/screenshot-quality.js): held values win over the viewer's and the tier's, live; a reload row
 // is never held; the release puts back exactly what was there, and fires the subscribers both ways
 { const s = makeSettings({ store: memStore() }); s.set("post.ssil", 25);
   const seen: unknown[] = []; s.subscribe("post.ssil", (v) => seen.push(v));

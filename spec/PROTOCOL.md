@@ -146,7 +146,7 @@ physics-engine `engine` (whether the owner typed a version: a deploy restamps on
 version the server stamped), and a launch's, lift's or catch's `id`. The full
 list, with what each reader does, is pinned in `spec/readback.json` (each
 row's fields and what an unknown means; the reference keeps it as `READBACK`
-in shared/protocol/verbclasses.js, a pointer, not the contract). A new readback
+in shared/protocol/verb-classes.js, a pointer, not the contract). A new readback
 is a new row; a changed or removed one needs an acknowledged re-pin.
 §12 lets the whole body of a request be redacted, so every one of these reads
 treats a redacted body as **unknown**, never as a default: an unknown chooser
@@ -312,10 +312,10 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   water from ground) is one surface height for the world, metres in world y:
   ground below it is under water. No `water`, the world is dry; absent fields
   read as colour `0x1d5a6e`, opacity 0.82, a kind decided from the ground it
-  fills (shared/waterkind.js: still, river or ocean) and no current (`flow`
+  fills (shared/water-kind.js: still, river or ocean) and no current (`flow`
   is `[x, z]` m/s). The authority's ground (shared/protocol/authority/spatial.js),
   the client's drawing and ground panel and the agent read it through
-  shared/terrainshape.js (`worldWater`, `waterParams`), and the mover's water
+  shared/terrain-shape.js (`worldWater`, `waterParams`), and the mover's water
   law (shared/mover.js `waterStance`: wading, swimming, the haul-out) takes its
   level. A write of `terrain.water` is refused with where it went (the v1
   translator moves a v1 one).
@@ -374,7 +374,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   authority's track and index, the engine), and it still moves as its `physics`
   and `motion` say. `physics.kind: none` means not simulated, and is still
   solid. `enabled: false` with `physics.kind: dynamic` is refused (it would fall
-  forever). shared/protocol/simlayer.js `solidOff` is the one reading.
+  forever). shared/protocol/sim-layer.js `solidOff` is the one reading.
 - **Collision layers are `collider {blocks: [...], layer?, mask?}`**. `blocks` names the kinds of
   mover it stops, of `bodies` (anyone walking or swimming: the walkers, the authority's track and index),
   `hulls` (driven vehicles: the authority's hull sweep) and `things` (loose things: the engine). Absent, it stops all
@@ -394,7 +394,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   never a viewer's page by itself; a lamp whose `light.bakeMode` is `disabled`, or that moves, is left out. `bake` names a
   stored bake by its content (`sha256:<64 hex>`, `GET /eido/sha256/<hex>`): light probe coefficients in the thing's own frame, with
   hashes of what it was made from. When the world no longer gives those hashes the bake is out of date and still drawn; one made
-  for a box of another size is not drawn, and the volume is as if it had none. The format and the test are shared/gibake.js, the reasons docs/design/STORED-GI-BAKE.md
+  for a box of another size is not drawn, and the volume is as if it had none. The format and the test are shared/gi-bake.js, the reasons docs/design/STORED-GI-BAKE.md
 - **A reflection probe is `reflection-probe {}`** on a thing with a box `zone`, not a global one (Godot's, Unity's and
   Resonite's ReflectionProbe): inside the box, what a surface reflects is the room, seen from the box's centre, in place of
   the sky; the diffuse light is untouched. Look only. Where boxes overlap the higher zone `priority` wins, then the smaller
@@ -499,7 +499,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   during the alpha, by design: the kernel is the part that is hardest to
   change, not a part that cannot. Like trial they may still change during the
   alpha, but never by an acknowledgement alone. Their shapes are pinned in `spec/kernel-pin.json`
-  (shared/protocol/kernelspec.js), and the test gate's core lane
+  (shared/protocol/kernel-spec.js), and the test gate's core lane
   (test/protocol/kernel-check.ts) is red the moment the code's kernel differs
   from the pin. A re-pin is refused unless the **same change** carries (a) a
   translator change (translate-v1's name moved, or a new translate step), (b) a
@@ -576,7 +576,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   its path (`structure`'s `levels[].apertures[][3]`: door, window, arch; wall
   axes 0..3; tile halves A, B). `nestedEnums` and `reservedKinds` are pinned: a `nestedEnums` member
   removed is a break like an enum's; `reservedKinds` is recorded (a change shows in the pin's diff) and the
-  reserved field names with it (`reservedFields`), but `reservedShape` is not in the pin yet (componentspec.js pinOf), and none is yet judged by the
+  reserved field names with it (`reservedFields`), but `reservedShape` is not in the pin yet (component-spec.js pinOf), and none is yet judged by the
   tripwire.
 - **Keyed names are instance or partition keys.** For instance keys
   (`script:`, `blueprints:`, `roles:`), an existing key may be changed or
@@ -716,7 +716,7 @@ copy that was updated and is published again keeps its parts' keys.
   interpolated, lossy, **never persisted** (body consent's gates and lists,
   below, are kept across a restart). Anything at frame rate belongs
   here; writing per-frame values into the log is non-conforming. A reach
-  travels as a *declarative relation* (`pose.reach`, shared/reachwire.js) —
+  travels as a *declarative relation* (`pose.reach`, shared/reach-wire.js) —
   a target, not solved bones — and every client re-solves it locally with
   the same closed-form IK. The server relays the bag after one check: a
   limb aimed at another body (a named point on them, a point in their
@@ -743,7 +743,7 @@ copy that was updated and is published again keeps its parts' keys.
   landed or was stripped, the same exposure as the `touch` gate),
   and the general rule (`refusalFix`: touch is opt-in, and how a person
   opens their own), never the target's state. The cause goes only to the
-  target's own record of tries (below; server/reachgate.ts → the
+  target's own record of tries (below; server/reach-gate.ts → the
   authority's `reachAdmits`; shared/protocol/consent.js `refusalWords`).
   Consent is its person's own: `look` shows each viewer their own gates,
   `space` margin, and who poses, drags or touches them, and of anyone
@@ -764,7 +764,7 @@ copy that was updated and is published again keeps its parts' keys.
   (`out-of-reach`) unless the body it tracks, or the seat it moves straight
   from, is within the client's own sitting reach of the socket (3.5 m across
   the ground, 1.6 m up, 1 m down, plus 1 m for the track's lag:
-  shared/sockbody.js `OCCUPY_REACH`), so sitting is never a way to cover
+  shared/socket-body.js `OCCUPY_REACH`), so sitting is never a way to cover
   distance off the record. An occupant's first step off is the stand-up. What the seat's own assembly does to it (a reaction or script on a
   thing with the same root as the seat: a swing's push, a carousel's turn,
   an elevator's script) is the seat's own motion, and carries them (the
@@ -809,7 +809,7 @@ copy that was updated and is published again keeps its parts' keys.
   and enters history only as a settlement or a launch (spec/PHYSICS.md §4). A
   disconnect settles at the last accepted state. (An `enter`/`leave`
   activation records *that* someone arrived or left, never who: the
-  authority strips the trigger and `event.by` from the request (scriptrun.js
+  authority strips the trigger and `event.by` from the request (script-run.js
   ANON_EVENTS). What a script itself writes about the arrival is the world's
   choice, visible in its scripts.)
 - **One mover.** A body has one mover (shared/mover.js) and the mover has
@@ -835,8 +835,8 @@ copy that was updated and is published again keeps its parts' keys.
   the same millimetre. The floor law is one function, `floorStep`
   (shared/mover.js): `stepWalk` calls it, and so does the authority on each
   point of a move's sweep. The authority reads the same ground the walker
-  does: `@world`'s `terrain` through shared/terrainmath.js (features and
-  heightmaps through shared/terrainshape.js; built once per terrain value)
+  does: `@world`'s `terrain` through shared/terrain-math.js (features and
+  heightmaps through shared/terrain-shape.js; built once per terrain value)
   and its water level (`@world`'s `water`, §4). So a body is supported by the terrain under it or a
   top within a step, a swimmer is tested as a swimmer (its box a step below
   the haul-out line), and a ground ledge over a step is refused as solid
@@ -926,7 +926,7 @@ copy that was updated and is published again keeps its parts' keys.
   the presence plane a host keeps across a restart (a block is a safety tool:
   one that lapsed with the process would leave its person unguarded while their
   panel says it stands); the reference keeps each world's in `consent.json`
-  beside its log, 0600, written whole (server/livehost.ts). They are never
+  beside its log, 0600, written whole (server/live-host.ts). They are never
   logged. Near, follow and voice are classes
   no gate covers yet; nothing enforces them. "Never wider" covers them too: a
   no (or an ask) to one of them in an old table, switch or world default is
@@ -1061,7 +1061,7 @@ rate, as an entry would; a refusal of what a body does or says about itself (`mo
 world's moment, never the sender's doing, including an engine cut refused while things are in flight), doesn't. **Every
 code is registered** in `spec/refusal-codes.json` (code, meaning, when, and
 the words renamed before release; the reference keeps it in
-shared/protocol/refusalcodes.js, a pointer): a code is answered to every client, so a removal or a changed
+shared/protocol/refusal-codes.js, a pointer): a code is answered to every client, so a removal or a changed
 meaning needs an acknowledged re-pin, and
 a new one is a new row. A file named inside a `when` is a pointer too. **Every appended `change` passes the gate** (`admit`), except that the
 authority's own follow-ups inside a write pass it without the asker's rights, locks, keys or in-flight
@@ -1359,7 +1359,7 @@ asked. Nothing is silently lost on either side.
 ### Perception and inspection
 
 Every kind of mind in a world follows one rule. Which component is which is marked on the registry itself
-(`componentspec.js`: `perceived`, and `sim` with the client line that reads it); `shared/protocol/perceive.js` holds the
+(`component-spec.js`: `perceived`, and `sim` with the client line that reads it); `shared/protocol/perceive.js` holds the
 one projection every reader goes through.
 
 - **Perception** is what a body in the room could notice. That is what is drawn and switched on, where it is and how big
@@ -1458,7 +1458,7 @@ Each activation that changes something is one `request` entry (actor `script:<en
 naming the source hash, sponsor, trigger, clock and seed) plus one
 all-or-nothing batch through the same `admit`. The request also names the
 engine it ran on (`engine`). An act is re-run under its api's counted limits
-(fuel, memory, stack, calls, ops, says, bodies, uses, ids: `scriptrules.js`
+(fuel, memory, stack, calls, ops, says, bodies, uses, ids: `script-rules.js`
 COUNTED_BY_API, never a reader's own defaults); a row never changes, and a new
 default is a new api's row. The act names no
 limits, and never a limit of time: wall time only guards the host's thread,
@@ -1528,7 +1528,7 @@ away from it.
 
 - **Units**: metres, kilograms, seconds. Instants are epoch milliseconds.
   Angles are radians, as everywhere on the wire (§9).
-  One exception: a station's `look` limits (`yaw`, `pitch`) are degrees (shared/sockbody.js).
+  One exception: a station's `look` limits (`yaw`, `pitch`) are degrees (shared/socket-body.js).
   The shape audit moved the last degrees: `look-at`'s yaw, pitch and
   speed (rad, rad/s) and `sky.azimuth` (where the sun stands round the
   horizon: default π, within ±2π; a v1 degree value is converted by the
@@ -1553,7 +1553,7 @@ away from it.
   and `any` fields are classified whole in the registry audit.
 - **Every vector names its frame** in its definition: the thing's own frame,
   its parent's, or the world's. (A particle effect's `gravity` is the
-  world's; its other vectors are the emitter's: shared/particle_effects.js.)
+  world's; its other vectors are the emitter's: shared/particle-effects.js.)
 - **Colours** are integers, sRGB (`0xffd9a0`).
 - **Asset references are stored as written**: a `model` is its library path, a
   `particles` Essential its name, a `grass` preset its name. That is the
@@ -1562,13 +1562,13 @@ away from it.
   it as one of the content addresses, `sha256:<64 hex>` (the one spelling a
   value is written in: `model-hash`, `copy-of.from`, a script's `src`, an
   uploaded effect), never instead of it: the authority stamps `model-hash`
-  when its catalogue already knows the hash (server/modelcatalogue.ts hashes
+  when its catalogue already knows the hash (server/model-catalogue.ts hashes
   the library original at measure, off the request; the authority never
   hashes), drops it when the model changes to one it can't hash (a fork's
   copy carries its parent's `model-hash` as it stood, or none), and nothing
   breaks when it is absent or the host's index is lost. An
   `eido:sha256/<64 hex>` value stored before is still read. The door's one rewrite is a spelling,
-  not a resolution (shared/protocol/assetref.js `atWrite`): the first
+  not a resolution (shared/protocol/asset-ref.js `atWrite`): the first
   protocol's makeGrass knobs → the flora spelling, noted in the reply; an
   unknown grass preset is refused.
 - **An enum member a reader doesn't know** drops that field: the reader reads

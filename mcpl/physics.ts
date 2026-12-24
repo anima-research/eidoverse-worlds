@@ -2,17 +2,17 @@ import { plugin } from "bun";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { poseChannels } from "../shared/humanoid.js";
-import { clampBodyScale } from "../shared/presencewire.js";
+import { clampBodyScale } from "../shared/presence-wire.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import { CONTACT_POINTS, FAIL_CLOSED_BODY_BOUNDS, contactSeed, bodyProfileFromGltf, resolveContactAnchor, type BodyBounds, type ContactPoint } from "../shared/contact.js";
-import { bodyTagsFromGltf, advertisedReachNames } from "../shared/bodytags.js";
-import { solveTaggedChain } from "../shared/bodyreach.js";
-import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leafforce.js";
+import { bodyTagsFromGltf, advertisedReachNames } from "../shared/body-tags.js";
+import { solveTaggedChain } from "../shared/body-reach.js";
+import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leaf-force.js";
 import { bodyFrame, fromBody } from "../shared/joints.js";
-import { colliderFor } from "../shared/bodyscale.js";
-import { NAV_NUDGE, type NavProbe } from "../shared/navgrid.js";
+import { colliderFor } from "../shared/body-scale.js";
+import { NAV_NUDGE, type NavProbe } from "../shared/nav-grid.js";
 import { findFreeSpot, colliderProbes } from "../shared/unstuck.js";
-import { gltfFor, ModelRefusal } from "./rigbones.ts";
+import { gltfFor, ModelRefusal } from "./rig-bones.ts";
 
 const HEADLESS_CORE = fileURLToPath(new URL("./headless-core.mjs", import.meta.url));
 const CLIENT_CORE = fileURLToPath(new URL("../client/lib/core.js", import.meta.url));
@@ -46,13 +46,13 @@ function loadSim(): Promise<typeof simMods> {
       const rig = await import("./rig.ts");
       const terrain = await import("../client/lib/terrain.js");
       const colliders = await import("../client/lib/colliders.js");
-      const reachbone = await import("../client/lib/avatar/reachbone.js");
+      const reachbone = await import("../client/lib/avatar/reach-bone.js");
       let Body: any = rag.Ragdoll;
       let engine = "verlet";
       const want = process.env.AGENT_BODY_ENGINE ?? "ammo";
       if (want === "ammo") {
         try {
-          const ammo = await import("../client/lib/ragdoll/ammodoll.js");
+          const ammo = await import("../client/lib/ragdoll/ammo-ragdoll.js");
           if (await (await import("../client/lib/ragdoll/ammo-load.js")).ensureAmmo()) { Body = ammo.AmmoRagdoll; engine = "ammo"; }
           else console.warn("[physics] ammo wasm did not open — falling back to verlet");
         } catch (e) {
@@ -79,7 +79,7 @@ export async function setHeightField(fn: ((x: number, z: number) => number) | nu
   m.terrain.setTerrain(fn ? { mesh: null, heightAt: fn } : null);
 }
 
-/** Hand the sim the world's water, so a body that falls in floats (ammodoll.js, via terrain.js's seam):
+/** Hand the sim the world's water, so a body that falls in floats (ammo-ragdoll.js, via terrain.js's seam):
  *  {level, sample(x, z), time()} — the agent's own water analysis and wave clock — or null. */
 export async function setWaterField(f: { level: number; sample: (x: number, z: number) => unknown; time: () => number } | null) {
   const m = await loadSim();
@@ -266,7 +266,7 @@ export function withoutColliders<T>(ids: Iterable<string>, fn: () => T): T {
   try { return fn(); } finally { for (const id of out) C.suspendCollider(id, false); }
 }
 
-/** The route planner's view of the world (navgrid.js): the feet's own surfaceUnder and resolveColliders. Null while
+/** The route planner's view of the world (nav-grid.js): the feet's own surfaceUnder and resolveColliders. Null while
  *  unloaded. */
 export function navProbe(heightAt: (x: number, z: number) => number): NavProbe | null {
   if (!simMods) { void loadSim(); return null; }
@@ -395,7 +395,7 @@ export class HeadlessBody {
       : m.rig.makeAvatar(P, { vrm0: this.vrm0 });
   }
 
-  /** This body's water, read on every step it floats (ammodoll.js _water) — set by its agent, so a body
+  /** This body's water, read on every step it floats (ammo-ragdoll.js _water) — set by its agent, so a body
    *  floats on its own world's water whatever another agent in the process last handed setWaterField. */
   waterSource: (() => { level: number; sample: (x: number, z: number) => unknown; time: () => number } | null) | null = null;
 
@@ -471,7 +471,7 @@ export class HeadlessBody {
   }
 
   /** Aerodynamic forces on every body this step, so a limp fall flutters like a leaf: forces on the real ragdoll,
-   *  not a scripted path (shared/leafforce.js: normal drag plus a forward centre of pressure; the tumble emerges).
+   *  not a scripted path (shared/leaf-force.js: normal drag plus a forward centre of pressure; the tumble emerges).
    *  A no-op on the Verlet fallback. */
   applyLeaf(cfg: any, t: number) {
     const rd: any = this.rd;

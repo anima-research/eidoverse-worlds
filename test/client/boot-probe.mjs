@@ -66,7 +66,7 @@ try {
       backend: globalThis._r?.backend ? (globalThis._r.backend.isWebGLBackend ? 'webgl' : 'webgpu') : null, xrEnabled: !!globalThis._r?.xr?.enabled,
       tolerance: !!globalThis.__renderListTolerance, xrShadow: globalThis.__xrShadowPatched === true, xrPixelRatio: globalThis.__xrPixelRatioGuarded === true, xrPass: globalThis.__xrPassSplit === true, raysCanvas: !!document.querySelector('#splash .sp-rays'),
       hasBody: !!globalThis.EW?.me?.(),
-      capsule: !!globalThis.EW?.me?.()?.isCapsule,  // the body of last resort (capsulebody.js): an avatar error BEFORE it is the expected story
+      capsule: !!globalThis.EW?.me?.()?.isCapsule,  // the body of last resort (capsule-body.js): an avatar error BEFORE it is the expected story
       // REACHABILITY, not scrollWidth: html,body are overflow:hidden, so an off-viewport frame never reports overflow
       vw: innerWidth, vh: innerHeight,
       // chrome, not just frames: a control is reachable only if the pixel at its centre belongs to it

@@ -1,5 +1,5 @@
 // A lamp inside a SKINNED body is located through the SKELETON, not by
-// rotating its bind-pose centre (client/lib/render/lightrig.js worldPosOf).
+// rotating its bind-pose centre (client/lib/render/light-rig.js worldPosOf).
 //
 // The symptom: a directional bias to a body's own lamp as it turned in place
 // (the light orbited its own mean by ~0.17m, inside a chest about 0.2m deep).
@@ -29,11 +29,11 @@ const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, 
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
 } });
 // the rig's own THREE, so Skeleton/Bone are the same classes it tests against
 const { THREE } = await import('../stubs/core-stub.mjs');
-const rig = await import('../../client/lib/render/lightrig.js');
+const rig = await import('../../client/lib/render/light-rig.js');
 
 const S = suite("lamp-skin");
 const check = (name, ok, note) => S.check(name, ok, note);
@@ -82,7 +82,7 @@ function makeBody() {
 const { root, chest, mesh, scene0 } = makeBody();
 rig.requestLight('lamp:test:0', { obj: mesh, offset: BULB.clone(), keep: true, intensity: 8, range: 10, shadows: true });
 // ZERO THE NUDGE for the geometry checks below. The shipped defaults move the
-// bulb off its bone (lightrig.js SHADOW_FORWARD / SHADOW_UP), which changes the
+// bulb off its bone (light-rig.js SHADOW_FORWARD / SHADOW_UP), which changes the
 // sweep and the height. The nudge has its own section at the end; these checks
 // are about the BIND-POSE bug, so they measure from a clean zero.
 rig.setLampShadow({ forward: 0, up: 0, side: 0 });

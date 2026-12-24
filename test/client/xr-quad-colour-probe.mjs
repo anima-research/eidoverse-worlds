@@ -10,7 +10,7 @@
 //   dimmed  — partial opacity (a disabled range, a dead row) lands as the browser composites it: group, multiplied
 //   vr-a    — Settings › Style › VR panel opacity: default 1 (opaque pass), lower → the quad's panel alpha, reset → 1
 //   caption — World › Mods' .sec-cap captions paint as headings (capitals, bold, their tint, a rule above all but the first)
-//   grade   — the VR panel grade (Settings › VR saturation/contrast) against quadgrade.js's pure-math twin
+//   grade   — the VR panel grade (Settings › VR saturation/contrast) against quad-grade.js's pure-math twin
 // On Chromium the engine runs WebGPURenderer's WebGL 2 backend in the headset too (owner, 09-30), so this headless
 // path IS the user path for the output transform. What it can't show: the headset's own compositor/display.
 // THE GATE RUNS THE SMOKE PASS: raster, swatch, squares, panel, dimmed, vr-a (default, 0.6, back to 1), caption, and
@@ -22,8 +22,8 @@
 // linked (renderer.compileAsync).
 // Mutations, each seen red (12-06): in htmlmesh.js EIDO (10), no swatch for a colour input (style); EIDO (9), only
 // display:none skipped (sky); EIDO (12), no opacity layer (dimmed, dimmed real); no uppercase (caption capitals); in
-// index.html, a first caption with its rule (caption rule); in audiopanel.js, PTT never dims (dimmed real, desktop); in
-// domquad.js applyPanelAlpha, the material never transparent (vr-a blends); in quadcolour.js, no panel mark (colour,
+// index.html, a first caption with its rule (caption rule); in audio-panel.js, PTT never dims (dimmed real, desktop); in
+// dom-quad.js applyPanelAlpha, the material never transparent (vr-a blends); in quad-colour.js, no panel mark (colour,
 // grade), saturation fixed at 1 (grade).
 // Run one headless browser at a time; clouds are forced off before boot here.
 import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
@@ -81,7 +81,7 @@ try {
   const backend = await ev(async () => (await import('./lib/core.js')).backendName());
   console.log(`  · backend: ${backend}`);
 
-  // ── dimmed, a REAL control: Settings › Audio's mic-sensitivity row, which push-to-talk dims to .45 (audiopanel.js
+  // ── dimmed, a REAL control: Settings › Audio's mic-sensitivity row, which push-to-talk dims to .45 (audio-panel.js
   // dimFloor), the state made through the UI's own path (the PTT checkbox). On the desktop the dimming IS the row's CSS
   // opacity, which Chrome composites (the fixture rows below compare Chrome's compositing with the quad's pixel for
   // pixel). In VR it is measured as the row's mean contrast against its own background, dimmed ÷ live: blending is
@@ -116,20 +116,20 @@ try {
   await ev(() => document.querySelector('#xrbtn').click());
   await pg.waitForFunction(() => window.__probe.grants >= 1 && globalThis.__domQuads().staged > 0, null, { timeout: 30000 }).catch(() => {});
   const entryWhy = `${Date.now() - entryT0} ms, grants=${await ev(() => window.__probe.grants)}, staged=${await ev(() => globalThis.__domQuads().staged)}, session=${await ev(() => !!window.__iwerDevice?.activeSession)}, vrmic=${JSON.stringify(await ev(() => globalThis.__vrmic?.lastPre ?? null))}`;
-  const shown = await ev(async () => { const D = await import('./lib/xr/domquad.js'); return [D.domQuadShow('world', true), D.domQuadShow('settings', true)]; });
+  const shown = await ev(async () => { const D = await import('./lib/xr/dom-quad.js'); return [D.domQuadShow('world', true), D.domQuadShow('settings', true)]; });
   check('in a session, the world and settings quads show', shown.every(Boolean), `${JSON.stringify(shown)}; entry: ${entryWhy}`);
   step('wait icons+raster');
   // SVG icons load async (htmlmesh.js EIDO (2) marks each one __eidoReady), and the quads re-raster through the observer:
   // wait for both, then for a raster after the last icon landed
   await ev(async () => {
-    const D = await import('./lib/xr/domquad.js'); const ts = ['world', 'settings'].map((id) => D.domQuadTexture(id));
+    const D = await import('./lib/xr/dom-quad.js'); const ts = ['world', 'settings'].map((id) => D.domQuadTexture(id));
     await globalThis.__poll(() => ts.every((t) => [...t.dom.querySelectorAll('svg')].every((g) => g.__eidoReady || !g.checkVisibility?.())), 10000);
     const t0 = performance.now(); for (const t of ts) { t.paused = false; t.update(); }
     await Promise.all(ts.map((t) => globalThis.__rastered(t, t0 - 1)));
   });
 
   const raster = await ev(async () => {
-    const D = await import('./lib/xr/domquad.js');
+    const D = await import('./lib/xr/dom-quad.js');
     const out = {};
     for (const id of ['world', 'settings']) {
       const t = D.domQuadTexture(id); const cv = t.image; const ctx = cv.getContext('2d');
@@ -174,7 +174,7 @@ try {
 
   // ── vr-a: Settings › Style › VR panel opacity. Default 1: the quad is opaque, in the opaque pass ──
   const vrA = async (v) => ev(async (v) => {
-    const D = await import('./lib/xr/domquad.js');
+    const D = await import('./lib/xr/dom-quad.js');
     const row = [...document.querySelectorAll('#sec-style .row')].find((r) => r.querySelector('.nm')?.textContent === 'VR opacity');
     const input = row?.querySelector('input[type=range]');
     if (!input) return { found: false, desktopLabel: [...document.querySelectorAll('#sec-style .row .nm')].map((n) => n.textContent) };
@@ -209,7 +209,7 @@ try {
     if (!on) await ev(() => document.getElementById('sec-audio-tab').click());   // live: the raster of the tab opening (PTT is already off: no change of its own)
     await ptt(on);
     vrDim[on ? 'dim' : 'live'] = await ev(async ([fn, t0]) => {
-      const D = await import('./lib/xr/domquad.js');
+      const D = await import('./lib/xr/dom-quad.js');
       const t = D.domQuadTexture('settings'); await globalThis.__rastered(t, t0);   // the observer's re-raster of the change
       const cv = t.image, er = t.dom.getBoundingClientRect(), s = cv.width / er.width;
       const r = document.querySelector('#sec-audio [data-meter]').closest('.row').getBoundingClientRect();
@@ -234,7 +234,7 @@ try {
   const squares = await ev(async () => {
     // paint census: every fill/stroke rect the rasteriser makes for an element the DOM does not render. The raster is
     // re-run with fill()/stroke() wrapped so each draw is attributed to the element being drawn at that moment.
-    const D = await import('./lib/xr/domquad.js');
+    const D = await import('./lib/xr/dom-quad.js');
     const t = D.domQuadTexture('world'); const root = t.dom;
         const unpainted = (e) => !e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
     const zeroOrHidden = new Set([...root.querySelectorAll('*')].filter(unpainted));
@@ -255,7 +255,7 @@ try {
   // above (a one-sided border), the capitals and the brand tint all reach the raster (owner, 10-01) ──
   const caps = await ev(async () => {
     document.getElementById('sec-mods-tab').click();
-    const D = await import('./lib/xr/domquad.js');
+    const D = await import('./lib/xr/dom-quad.js');
     const t = D.domQuadTexture('world'); const root = t.dom;
     await globalThis.__poll(() => root.querySelectorAll('.sec-cap').length >= 2, 10000);   // the Mods tab builds its captions async (a fast host read 0/0)
     const norm = document.createElement('canvas').getContext('2d');
@@ -352,7 +352,7 @@ try {
   console.log(`  · tokens: ${JSON.stringify(tokens)}`);
   const measure = (exposure = null, path = 'domquad') => ev(async ([tokens, exposureSet, path]) => {
     const { THREE, renderer } = await import('./lib/core.js');
-    const D = await import('./lib/xr/domquad.js');
+    const D = await import('./lib/xr/dom-quad.js');
     const names = Object.keys(tokens); const cols = names.map((k) => tokens[k]);
     const cv = document.createElement('canvas'); cv.width = 64 * cols.length; cv.height = 64;
     const c2 = cv.getContext('2d'); cols.forEach((c, i) => { c2.fillStyle = c; c2.fillRect(i * 64, 0, 64, 64); });
@@ -363,7 +363,7 @@ try {
     document.body.appendChild(div);
     let mesh = new HTMLMesh(div, { scale: 1 });
     if (path === 'canvasquads') {   // the ?canvasquads=1 fallback's own quad (xrpanels.makePanel), fed the same pixels
-      const X = await import('./lib/xr/xrpanels.js');
+      const X = await import('./lib/xr/xr-panels.js');
       const p = X.makePanel({ id: 'probe', fields: () => [], dispatch: () => {} }, 0, 1);
       if (p) { p.canvas.width = mesh.material.map.image.width; p.canvas.height = mesh.material.map.image.height; p.canvas.getContext('2d').drawImage(mesh.material.map.image, 0, 0); p.tex.needsUpdate = true;
         p.mesh.scale.set(cols.length * 0.064, 0.064, 1); p.mesh.position.set(0, 0, 0); p.mesh.rotation.set(0, 0, 0); mesh = p.mesh; mesh.material.map.pause = () => {}; }
@@ -371,7 +371,7 @@ try {
     if (path === 'plate') {   // a head-locked canvas plate as vrmic's note and the XR curtain's splash build it: blended, depth off
       const tex = new THREE.CanvasTexture(mesh.material.map.image); tex.colorSpace = THREE.SRGBColorSpace;
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(cols.length * 0.064, 0.064), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-      (await import('./lib/xr/quadcolour.js')).quadMaterial(plate, renderer);
+      (await import('./lib/xr/quad-colour.js')).quadMaterial(plate, renderer);
       mesh.dispose(); mesh = plate; tex.pause = () => {};
     }
     if (path === 'domquad') { mesh.material.transparent = false; mesh.material.alphaTest = 0.5; }
@@ -384,13 +384,13 @@ try {
       return names.map((_, i) => Array.from(t2.getImageData(Math.round(((i + 0.5) / cols.length) * g.width), Math.round(g.height / 2), 1, 1).data).slice(0, 3)); };
     const exp0 = renderer.toneMappingExposure; if (exposureSet != null) renderer.toneMappingExposure = exposureSet;
     // the quad's program linked before the read: on a host with KHR_parallel_shader_compile (macOS, ANGLE on Metal)
-    // syncgate.js links a new program off the render path and three skips the draw until it has, so a read taken
+    // sync-gate.js links a new program off the render path and three skips the draw until it has, so a read taken
     // straight away is the empty canvas (CI 47816299028: three such reads agreed, the old "steady" rule, and every
     // swatch read black). compileAsync resolves once the link has.
     await renderer.compileAsync(sc, cam);
     const got = read();
     const fbt = [...(renderer._frameBufferTargets?.values?.() ?? [])].map((t) => ({ type: t.texture.type, samples: t.samples }));
-    const served = await fetch('/lib/xr/quadcolour.js').then((r) => r.text()).then((t) => /markPanel\(m, lin/.test(t)).catch(() => null);
+    const served = await fetch('/lib/xr/quad-colour.js').then((r) => r.text()).then((t) => /markPanel\(m, lin/.test(t)).catch(() => null);
     const gl = renderer.backend?.gl; const cbf = gl ? !!gl.getExtension('EXT_color_buffer_float') : null;
     console.log('[colourprobe] fbt', JSON.stringify(fbt), 'served-marked', served, 'EXT_color_buffer_float', cbf);
     const exposure = renderer.toneMappingExposure, toneMapping = renderer.toneMapping;
@@ -400,10 +400,10 @@ try {
     mesh.dispose?.();   // a plate has none (quadMaterial must not assume one)
     return { names, want: cols, got, exposure, toneMapping, url, size: [size.x, size.y, dpr], depth };
   }, [tokens, exposure, path]);
-  const setGrade = (g) => ev(async (g) => { (await import('./lib/xr/quadcolour.js')).setGrade(g, false); return true; }, g);
+  const setGrade = (g) => ev(async (g) => { (await import('./lib/xr/quad-colour.js')).setGrade(g, false); return true; }, g);
   // a see-through panel (--xr-panel-a under 1) and a panel's soft edge: over the world, each is the panel's own colour by its coverage and
   // the curved scene by the rest, never darker for being partly covered
-  const see = await ev(async () => { const { THREE, renderer } = await import('./lib/core.js'), Q = await import('./lib/xr/quadcolour.js');
+  const see = await ev(async () => { const { THREE, renderer } = await import('./lib/core.js'), Q = await import('./lib/xr/quad-colour.js');
     const lin = (v) => new THREE.Color(v, v, v), sc = new THREE.Scene(); sc.background = lin(0.5);
     const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 10); cam.position.z = 1; const g0 = Q.currentGrade(); Q.setGrade({ saturation: 1, contrast: 1 }, false);
     const plate = (alpha, x) => { const cv = document.createElement('canvas'); cv.width = cv.height = 8; const g = cv.getContext('2d'); g.fillStyle = `rgba(188,188,188,${alpha})`; g.fillRect(0, 0, 8, 8); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
@@ -439,7 +439,7 @@ try {
   console.log(`  · head-locked plate: ${mp.names.map((k, i) => `${k} ${mp.want[i]}→#${mp.got[i].map((v) => v.toString(16).padStart(2, '0')).join('')}`).join(', ')}; depth ${JSON.stringify(mp.depth)}`);
   check('colour: a head-locked plate (blended, depth off) shows the token colours too, and keeps its depth settings',
     rowsP.every((r) => r.d <= 4) && mp.depth.test === false && mp.depth.write === false, `${rowsP.map((r) => `${r.k} Δ${r.d}`).join(', ')} ${JSON.stringify(mp.depth)}`);
-  // environment.tonemapMode: the panels are kept out of the world's curve (render/panelmark.js), so every token is itself under each
+  // environment.tonemapMode: the panels are kept out of the world's curve (render/ui-tonemap-bypass.js), so every token is itself under each
   for (const k of ['agx', 'neutral', 'reinhard', 'linear', 'aces']) {
     const set = await ev(async (k) => (await import('./lib/render/tonemap.js')).setTonemap((await import('./lib/core.js')).renderer, k), k);
     const mk = await measure(0.78), rowsK = mk.names.map((n, i) => ({ n, d: Math.max(...hexRgb(mk.want[i]).map((v, j) => Math.abs(v - mk.got[i][j]))) }));
@@ -449,7 +449,7 @@ try {
   for (const id of ['settings', 'world']) {
     const url = await ev(async (id) => {
       const { THREE, renderer } = await import('./lib/core.js');
-      const D = await import('./lib/xr/domquad.js');
+      const D = await import('./lib/xr/dom-quad.js');
       const rig = new THREE.Scene(); const t0 = performance.now(); D.domQuadsEnter(rig); D.domQuadShow(id, true);   // staged again (the session is over) to draw it
       await globalThis.__rastered(D.domQuadTexture(id), t0 - 1);
       const mesh = rig.children.find((o) => o.material?.map === D.domQuadTexture(id));
@@ -473,7 +473,7 @@ try {
   for (const a of [1, 0.6]) {
     const r = await ev(async (a) => {
       const { THREE, renderer } = await import('./lib/core.js');
-      const D = await import('./lib/xr/domquad.js'); const S = await import('./lib/ui/stylepanel.js');
+      const D = await import('./lib/xr/dom-quad.js'); const S = await import('./lib/ui/style-panel.js');
       S.setXrPanelAlpha(a);
       const rig = new THREE.Scene(); const t0 = performance.now(); D.domQuadsEnter(rig); D.domQuadShow('settings', true);
       await globalThis.__rastered(D.domQuadTexture('settings'), t0 - 1);
@@ -530,7 +530,7 @@ try {
     bright[1].panel.every((v, i) => v > panelTok[i] + 20 && v < bright[1].back[i] - 20), `rgb(${bright[1].panel}) between rgb(${panelTok}) and rgb(${bright[1].back})`);
   // reset to defaults brings VR panels back to opaque
   const rs = await ev(async () => {
-    const S = await import('./lib/ui/stylepanel.js'); S.setXrPanelAlpha(0.7);
+    const S = await import('./lib/ui/style-panel.js'); S.setXrPanelAlpha(0.7);
     document.getElementById('sec-style-tab')?.click();
     const b = [...document.querySelectorAll('#sec-style button')].find((x) => /reset this tab/i.test(x.textContent));
     b?.click();
@@ -541,7 +541,7 @@ try {
   }
   // the grade last, as it ran before 12-06: every row above reads the ungraded quad (setGrade({1, 1}) at the top)
   {   // the VR grade: default (both extremes: the full matrix), against the pure-math twin (test/client/xr-unit-test.mjs tests the twin)
-    const { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE } = await import('../../client/lib/xr/quadgrade.js');
+    const { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE } = await import('../../client/lib/xr/quad-grade.js');
     const grades = [['default', GRADE_DEFAULT], ['low', { saturation: GRADE_RANGE.saturation[0], contrast: GRADE_RANGE.contrast[0] }], ['high', { saturation: GRADE_RANGE.saturation[1], contrast: GRADE_RANGE.contrast[1] }]];
     for (const [tag, g] of FULL ? grades : grades.slice(0, 1)) {   // the smoke pass: the default grade, the one a headset gets
       await setGrade(g);
@@ -561,7 +561,7 @@ try {
       const sat = rows.find((r) => /sat/.test(r.textContent))?.querySelector('input[type=range]');
       if (!sat) return { rows: rows.length };
       sat.value = '1.6'; sat.dispatchEvent(new Event('input'));
-      const Q = await import('./lib/xr/quadcolour.js');
+      const Q = await import('./lib/xr/quad-colour.js');
       const out = { rows: rows.length, grade: Q.currentGrade(), stored: localStorage.getItem('ew-xr-panel-grade') };
       Q.setGrade(Q.GRADE_DEFAULT);
       return out;

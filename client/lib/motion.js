@@ -3,7 +3,7 @@ import { entities, bags, findPart } from './world.js';
 import { claimPartRest, releasePartRest } from './parts.js';
 import { reindexCollider } from './colliders.js';
 import { serverNow } from './player/remotes.js';
-import { evalWholeMotion, evalPath, axisOf, ampOf, since, pendulumTheta, rateOf } from '../../shared/motioneval.js';
+import { evalWholeMotion, evalPath, axisOf, ampOf, since, pendulumTheta, rateOf } from '../../shared/motion-eval.js';
 import { motionNode } from '../../shared/protocol/names.js';
 
 const _q = new THREE.Quaternion();

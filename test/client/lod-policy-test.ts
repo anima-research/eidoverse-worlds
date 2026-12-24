@@ -1,4 +1,4 @@
-// client/lib/render/lod_policy.js — the tier chooser, tested headless.
+// client/lib/render/lod-policy.js — the tier chooser, tested headless.
 //
 //   bun test/client/lod-policy-test.ts
 //
@@ -16,7 +16,7 @@
 // transcoder, no key, no recipe, no .glb → no lod ask, reported as none.
 
 import { LOD_FRACTION, LOD_HYST, PRESSURE_EDGE, PRESSURE_AT, LOD_NEAR_MIN,
-  chooseTier, tierOf, askFor } from "../../client/lib/render/lod_policy.js";
+  chooseTier, tierOf, askFor } from "../../client/lib/render/lod-policy.js";
 import { residencyRadiusFor, lodNearest } from "../../shared/lod-distance.js";
 import { LOD_RECIPE } from "../../server/store-variants.ts";
 

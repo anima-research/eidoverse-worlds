@@ -1,25 +1,25 @@
-import { materialsOf } from '../realize/material_draft.js';
+import { materialsOf } from '../realize/material-draft.js';
 import { OBJECT_ROOTS } from '../../../shared/protocol/features.js';
-import { isMineMuted, allowUntrusted } from '../mediaprefs.js';
-import { rotOrderFor, setRotOrder } from './viewprefs.js';
+import { isMineMuted, allowUntrusted } from '../media-prefs.js';
+import { rotOrderFor, setRotOrder } from './view-prefs.js';
 import { entities } from '../world.js';
 import { boxOf } from '../realize/models.js';
 import { state, loggedView, drawnRecord } from '../state.js';
 import { net, replica } from '../net.js';
-import { serverNow } from '../serverclock.js';
+import { serverNow } from '../server-clock.js';
 import { trustedOf } from '../../../shared/drafts.js';
 import { enc } from '../../../shared/protocol/names.js';
-import { inspectSchema, editOps, fieldAt } from '../../../shared/editschema.js';
+import { inspectSchema, editOps, fieldAt } from '../../../shared/edit-schema.js';
 import { namedParts } from '../parts.js';
 import { sameRotation } from '../../../shared/euler.js';
 import { localOf } from '../../../shared/hierarchy.js';
 import { lightOf } from '../../../shared/components.js';
-import { WORLD_ID, worldSchema, worldEditOps } from '../../../shared/worldentity.js';
+import { WORLD_ID, worldSchema, worldEditOps } from '../../../shared/world-entity.js';
 import { showable } from '../../../shared/live-edit.js';
 import { liveEdit } from './live-edit.js';
 import * as Edits from './writes.js';
 import { effectLookup } from '../realize/emitters.js';
-import { readableEffect } from '../../../shared/particle_effects.js';
+import { readableEffect } from '../../../shared/particle-effects.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
 const R2D = 180 / Math.PI;
 
@@ -34,7 +34,7 @@ export function setEditHooks(h) { hooks = { ...hooks, ...h }; }
 
 /** The view record of a placed thing as the log has it (shared/protocol/view.js viewOf): what the gizmo and the euler hint read. */
 export const foldRecord = (id) => loggedView().entities?.[id] ?? null;
-/** The fold record's components — exactly what shared/editschema.js reads. Never written here. */
+/** The fold record's components — exactly what shared/edit-schema.js reads. Never written here. */
 export const recordFor = (id) => replica.st?.entities?.[enc(String(id))]?.c ?? null;
 const eulerHints = new Map();
 function eulerHint(id, rec) {
@@ -75,7 +75,7 @@ export function schemaFor(id) {
 
 /** A field's value as a person types it: degrees where the panel holds radians. */
 const faceOf = (id, key, value) => (typeof value === 'number' && id !== WORLD_ID && fieldAt(schemaFor(id), key)?.deg ? value * R2D : value);
-/** The authority ops ONE edit would send (shared/editschema.js editOps), computed but not sent — a multi-selection batches
+/** The authority ops ONE edit would send (shared/edit-schema.js editOps), computed but not sent — a multi-selection batches
  *  these across ids into one request (one act, one Ctrl+Z: the authority's undo). */
 function planEdit(id, key, value) {
   const k = key.slice(key.indexOf('.') + 1);

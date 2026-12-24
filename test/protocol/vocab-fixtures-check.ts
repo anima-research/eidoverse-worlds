@@ -18,8 +18,8 @@ Object.assign(process.env, { WORLDS_DIR: W, BACKUPS_DIR: path.join(root, "backup
 const F = await import("../../shared/protocol/fold.js"); const { readLog, fold, digest, REDACTED, VERSION } = F;
 const { makeReplica, wireState, stateFromWire, snapshotVersion, clientSnapshotOf } = await import("../../shared/protocol/replica.js");
 const { request, settle, checkpointNow } = await import("../../shared/protocol/authority.js");
-const { simSnapshotOf, digestOf, simFold } = await import("../../shared/protocol/simlayer.js");
-const { openLive } = await import("../harness/labhost.ts");
+const { simSnapshotOf, digestOf, simFold } = await import("../../shared/protocol/sim-layer.js");
+const { openLive } = await import("../harness/lab-host.ts");
 const { translate } = await import("../../tools/import-v1/translate-v1.js");
 
 let pass = 0, fail = 0;
@@ -93,7 +93,7 @@ const read = (p) => readLog(fs.readFileSync(p));
     const sf = x.w.sim(); const cut = simSnapshotOf(sf, x.w.entries); cut.clock = null; cut.sim.tick = null; const state = x.w.putBlob({ snapshotJson: JSON.stringify(cut) });
     const s2 = x.w.append({ kind: "physics", actor: "sim", verb: "checkpoint", body: { at: x.w.entries.length - 1, engine: { engine: sf.spec.engine }, tick: sf.sim.tick, clock: sf.clock, sim: digestOf(sf.sim), state } });
     const b2 = reopen(x.dir);
-    ok(b2.bootedFrom !== s2 && b2.bootedFrom === x.w.entries.indexOf(ck), "F4 mutation: a checkpoint carrying `at` is 'checkpoint at N malformed; skipped' (server/livehost.ts): the boot resumes from the last well-formed one instead", { from: b2.bootedFrom, s2 }); }
+    ok(b2.bootedFrom !== s2 && b2.bootedFrom === x.w.entries.indexOf(ck), "F4 mutation: a checkpoint carrying `at` is 'checkpoint at N malformed; skipped' (server/live-host.ts): the boot resumes from the last well-formed one instead", { from: b2.bootedFrom, s2 }); }
   { const x = world("dual"); x.call("set", { id: "cr-1", component: "label", value: "b" }); T += TICK; settle(x.w);
     const sf = x.w.sim(); const cut = simSnapshotOf(sf, x.w.entries); cut.clock = null; cut.sim.tick = null;
     const old = x.w.putBlob({ cutJson: JSON.stringify(cut) });   // the old key: no reader reads it since S6 (11-05)

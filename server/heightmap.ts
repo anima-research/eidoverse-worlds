@@ -2,9 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { OPT_DIR } from "./config.ts";
-import { decodeGrid, encodeGrid, setGridLoader, MAX_GRID, shapeParams, shapingOf } from "../shared/terrainshape.js";
-import { terrainParams, makeHeightField } from "../shared/terrainmath.js";
-import { windowLimiter } from "./ratewindow.ts";
+import { decodeGrid, encodeGrid, setGridLoader, MAX_GRID, shapeParams, shapingOf } from "../shared/terrain-shape.js";
+import { terrainParams, makeHeightField } from "../shared/terrain-math.js";
+import { windowLimiter } from "./rate-window.ts";
 import { storeNew, mkdirDurable } from "./durable.ts";
 
 const GRID_REF = /^store\/heightmaps\/[0-9a-f]{16}\.json$/;

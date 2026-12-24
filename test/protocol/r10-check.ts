@@ -27,31 +27,31 @@ import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { TRANSLATOR } from "../../tools/import-v1/translate-v1.js";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 
 // [name, file under the tree, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["the auditor compares a rerun's sets raw", "shared/protocol/scriptaudit.js", "value: op === \"set\" ? canonRoles(id, comp, value) : value", "value", ["Z1"]],
+  ["the auditor compares a rerun's sets raw", "shared/protocol/script-audit.js", "value: op === \"set\" ? canonRoles(id, comp, value) : value", "value", ["Z1"]],
   ["a sit from anywhere", "shared/protocol/authority/use.js", "if (!inOccupyReach(from, sp, OCCUPY_REACH.lag)) refuse(", "if (false) refuse(", ["S1"]],
   ["every seat re-anchors", "shared/protocol/authority/occupants.js", "|| w.presence.occupants?.[who]?.near !== true) return null;", ") return null;", ["S2"]],
-  ["the first step keeps the seat", "shared/protocol/authority/bodyverbs.js", "if (w.presence.occupants?.[actor]) clearOccupant(w, actor); }", "}", ["S3"]],
-  ["lastTouch: a restore doesn't step over its delete", "shared/protocol/authority/followups.js", "if (o.op === \"delete\" && restored) { restored = false; continue; } return null; }", "return null; }", ["H1"]],
+  ["the first step keeps the seat", "shared/protocol/authority/body-verbs.js", "if (w.presence.occupants?.[actor]) clearOccupant(w, actor); }", "}", ["S3"]],
+  ["lastTouch: a restore doesn't step over its delete", "shared/protocol/authority/follow-ups.js", "if (o.op === \"delete\" && restored) { restored = false; continue; } return null; }", "return null; }", ["H1"]],
   ["creatorOf: a restore doesn't step over its delete", "shared/protocol/authority/rights.js", "if (o.op === \"delete\" && fu.has(k) && restored && comp !== undefined", "if (false && comp !== undefined", ["H2"]],
   ["lastSetterOf: a restore doesn't step over its delete", "shared/protocol/authority/rights.js", "if (restored) { restored = false; continue; } }", "}", ["H2"]],
-  ["creatorAt: a restore doesn't step over its delete", "shared/protocol/scriptaudit.js", "\n  for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu = cascadeOf(e);", "\n  for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu0 = cascadeOf(e), fu = { has: (k) => fu0.has(k) && ops[k].op !== \"delete\" };", ["H2"]],
-  ["sponsorAt: a restore doesn't step over its delete", "shared/protocol/scriptaudit.js", "scan: for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu = cascadeOf(e);", "scan: for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu0 = cascadeOf(e), fu = { has: (k) => fu0.has(k) && ops[k].op !== \"delete\" };", ["H2"]],
-  ["the stand tile held does nothing", "client/lib/player/localbody.js", "if ((act.leave || escapeTile) && !mayLeave(body, 'menu'))", "if (act.leave && !mayLeave(body, 'menu'))", ["E1"]],
+  ["creatorAt: a restore doesn't step over its delete", "shared/protocol/script-audit.js", "\n  for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu = cascadeOf(e);", "\n  for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu0 = cascadeOf(e), fu = { has: (k) => fu0.has(k) && ops[k].op !== \"delete\" };", ["H2"]],
+  ["sponsorAt: a restore doesn't step over its delete", "shared/protocol/script-audit.js", "scan: for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu = cascadeOf(e);", "scan: for (let i = upto; i >= 0; i--) { const e = L[i]; if (!isKinded(e) || e.kind !== \"change\") continue; const ops = quiet(e); const fu0 = cascadeOf(e), fu = { has: (k) => fu0.has(k) && ops[k].op !== \"delete\" };", ["H2"]],
+  ["the stand tile held does nothing", "client/lib/player/local-body.js", "if ((act.leave || escapeTile) && !mayLeave(body, 'menu'))", "if (act.leave && !mayLeave(body, 'menu'))", ["E1"]],
   ["creatorOf merges a new life", "shared/protocol/authority/rights.js", "if (o.op === \"set\" && o.comp === comp) restored = false;", "", ["H3"]],
-  ["the second stand-in is minted-shaped", "shared/protocol/scriptaudit.js", "export const ARRIVAL_STAND_IN_2 = \"zq-stand-in\";", "export const ARRIVAL_STAND_IN_2 = \"u-\" + \"b\".repeat(20);", ["A1", "A2"]],
-  ["an arrival mismatch is a forgery", "shared/protocol/scriptaudit.js", ": {}) }); return; }", ": {}) }); }", ["A3"]],
-  ["resettle under the asker", "shared/protocol/authority/followups.js", "let after = after0; const actor = \"system\";", "let after = after0; const actor = asker;", ["F1"]],
-  ["a created child's pose is read from before the write", "shared/protocol/authority/followups.js", "const was = (k) => (before.entities[k] ? worldT(before, k) : null) ?? worldT(after, k);", "const was = (k) => worldT(before, k);", ["F3"]],
+  ["the second stand-in is minted-shaped", "shared/protocol/script-audit.js", "export const ARRIVAL_STAND_IN_2 = \"zq-stand-in\";", "export const ARRIVAL_STAND_IN_2 = \"u-\" + \"b\".repeat(20);", ["A1", "A2"]],
+  ["an arrival mismatch is a forgery", "shared/protocol/script-audit.js", ": {}) }); return; }", ": {}) }); }", ["A3"]],
+  ["resettle under the asker", "shared/protocol/authority/follow-ups.js", "let after = after0; const actor = \"system\";", "let after = after0; const actor = asker;", ["F1"]],
+  ["a created child's pose is read from before the write", "shared/protocol/authority/follow-ups.js", "const was = (k) => (before.entities[k] ? worldT(before, k) : null) ?? worldT(after, k);", "const was = (k) => worldT(before, k);", ["F3"]],
   ["the set-down is the deleter's write", "shared/protocol/authority/writes.js", "ops.push(followUp(setOp(id, \"transform\", { ...t, pos: [t.pos[0], r3(t.pos[1] - (b.min[1] - now.y)), t.pos[2]] })));", "ops.push(setOp(id, \"transform\", { ...t, pos: [t.pos[0], r3(t.pos[1] - (b.min[1] - now.y)), t.pos[2]] }));", ["F2"]],
   ["no vacated when a socket goes", "shared/protocol/authority/writes.js", "if (typeof to === \"string\") inboxPush(w.presence, who, { type: \"vacated\"", "if (false) inboxPush(w.presence, who, { type: \"vacated\"", ["U1"]],
-  ["the browser ignores vacated.at", "client/lib/player/localbody.js", "dismountMe('script', vacatedAt(u))", "dismountMe('script')", ["U2"]],
+  ["the browser ignores vacated.at", "client/lib/player/local-body.js", "dismountMe('script', vacatedAt(u))", "dismountMe('script')", ["U2"]],
   ["the exemption counts follow-ups as edits", "shared/protocol/authority/occupants.js", "(lastTouch(w, from, key, { authored: true })?.seq ?? Infinity) < since", "(lastTouch(w, from, key)?.seq ?? Infinity) < since", ["U3"]],
   ["undo restores references to things gone since", "shared/protocol/authority/undo.js", "const nv = since.size ? withoutRefs(id, comp, old, since) : old;", "const nv = old;", ["L1"]],
   ["a body verb read through the prototype", "mcpl/tools.ts", "if (Object.hasOwn(BODY_VERBS, verb)) return", "if (BODY_VERBS[verb]) return", ["L2"]],
@@ -68,8 +68,8 @@ D.fixtureIds?.(true);   // the fixtures below seed the ids they read (ids-check 
 const F = await import(TREE + "shared/protocol/fold.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const REQ = await import(TREE + "shared/requests.js");
-const AU = await import(TREE + "shared/protocol/scriptaudit.js");
-const SK = await import(TREE + "shared/sockbody.js");
+const AU = await import(TREE + "shared/protocol/script-audit.js");
+const SK = await import(TREE + "shared/socket-body.js");
 if (D.setScriptDuty) D.setScriptDuty({ maxMs: 1e9 });
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("r10");
@@ -279,7 +279,7 @@ const cases: Case[] = [
       return { del: show(del), seated: seated(s, "vic"), seat: msg?.socket ?? null, sock, at: msg?.at ?? null, track: s.w().presence.bodies.vic?.at, by: msg?.by ?? null }; },
     good: (o) => o.del === "ok" && !o.seated && o.seat === o.sock && Array.isArray(o.at) && JSON.stringify(o.at) === JSON.stringify(o.track) && Math.abs(o.at[0] - 4) < 0.01 && o.by === "olive" },
   { id: "U2", what: "(claims O1) the browser and the agent stand where the authority let them go: one reader (sockbody vacatedAt) of `vacated.at`; the browser's dismount takes it", run() {
-      const f = SK.vacatedAt; const src = readText("client/lib/player/localbody.js"); const agent = readText("mcpl/agent.ts");
+      const f = SK.vacatedAt; const src = readText("client/lib/player/local-body.js"); const agent = readText("mcpl/agent.ts");
       return { good: f?.({ at: [1, 2, 3] }), bad: f?.({ at: [1, NaN, 3] }), none: f?.({}), short: f?.({ at: [1, 2] }),
         browser: /dismountMe\('script', vacatedAt\(u\)\)/.test(src) && /seatExitPos\(\{[\s\S]*?\bat\b/.test(src)
           && JSON.stringify(SK.seatExitPos?.({ at: [1, 2, 3], seat: { pos: [9, 9, 9], yaw: 0 } })?.pos) === "[1,2,3]",
@@ -295,7 +295,7 @@ const cases: Case[] = [
       return { sit: show(sit), d: show(d), cleared: comp(s, "carousel", "reactions")?.sweep === undefined, turn: show(turn), seated: seated(s, "vic") }; },
     good: (o) => o.sit === "ok" && o.d === "ok" && o.cleared && o.turn === "ok" && o.seated },
   { id: "E1", what: "(claims R6) the stand tile pressed and held escapes a script seat, as X held does (touch and phone parity): the tile says so on pointer down and up, and the per-frame escape reads it", run() {
-      const lb = readText("client/lib/player/localbody.js"), eb = readText("client/lib/ui/actionbar.js");
+      const lb = readText("client/lib/player/local-body.js"), eb = readText("client/lib/ui/action-bar.js");
       return { emits: /k === 'stand'\) \{ b\.onpointerdown = \(\) => bus\.emit\('escape-hold', true\); b\.onpointerup = b\.onpointerleave = b\.onpointercancel = \(\) => bus\.emit\('escape-hold', false\)/.test(eb),
         hears: /bus\.on\('escape-hold', \(on\) => \{ escapeTile = !!on; \}\)/.test(lb), reads: /\(act\.leave \|\| escapeTile\) && !mayLeave\(body, 'menu'\)/.test(lb), hold: SK.ESCAPE_HOLD_S }; },
     good: (o) => o.emits && o.hears && o.reads && o.hold === 1.5 },
@@ -343,7 +343,7 @@ cases.push(
         ag: /`vacate \{escape\?\}`/.test(ag) && /as it was when they sat, carries its occupants/.test(ag) && /where you were let go; you stand\s+there/.test(ag) }; },
     good: (o) => o.s8 && o.s5 && o.lad && o.sc && o.ag },
   { id: "X5", what: "(claims O4) agenttools-check's rows have one id each: the alias rows are AT9, the consent rows AT7", run() {
-      const t = readText("test/protocol/agenttools-check.ts"); const at7 = [...t.matchAll(/"AT7[a-z]? /g)].length; const alias = /"AT9 walk_to/.test(t) && !/"AT7 walk_to/.test(t);
+      const t = readText("test/protocol/agent-tools-check.ts"); const at7 = [...t.matchAll(/"AT7[a-z]? /g)].length; const alias = /"AT9 walk_to/.test(t) && !/"AT7 walk_to/.test(t);
       return { at7, alias }; },
     good: (o) => o.alias && o.at7 === 3 },
 );

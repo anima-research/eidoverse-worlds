@@ -12,7 +12,7 @@ export const state = {
   shadowMap: 2048,
   lampShed: false, lampsWant: true,
 };
-// lightrig.js
+// light-rig.js
 export const setCasterBudget = (n) => { state.casterBudget = n; };
 export const getCasterBudget = () => state.casterBudget;
 // this branch's lightrig: the person's Video setting is the ceiling a restore climbs back to (the scene starts there)

@@ -14,7 +14,7 @@ const { ok, done } = SU;
 // ---- 1. authority-layers (DAG invariant under shared/protocol/authority/) ----
 {
   const DIR = ENGINE + "shared/protocol/authority/";
-  const ORDER = ["ctx", "refuse", "catalogue", "storage", "math", "spatial", "sockets", "rights", "bodyconsent", "moderation", "use", "blueprints", "reads", "undo", "scripts", "scriptrun", "occupants", "physics", "manipulate", "drive", "bodyverbs", "capacity", "checks", "gate", "followups", "writes", "verbs"];
+  const ORDER = ["ctx", "refuse", "catalogue", "storage", "math", "spatial", "sockets", "rights", "body-consent", "moderation", "use", "blueprints", "reads", "undo", "scripts", "script-run", "occupants", "physics", "manipulate", "drive", "body-verbs", "capacity", "checks", "gate", "follow-ups", "writes", "verbs"];
   const rank = new Map(ORDER.map((n, i) => [n, i]));
   const importsOf = (src: string) => [...src.matchAll(/^\s*(?:import|export)\s[^;]*?\sfrom\s*["']([^"']+)["']/gm)].map((m) => m[1]);
 
@@ -37,7 +37,7 @@ const { ok, done } = SU;
   for (const leaf of ORDER.filter((n) => n !== "ctx")) ok(importsOf(gate).includes(`./authority/${leaf}.js`), `authority.js imports ./authority/${leaf}.js`);
 }
 
-// ---- 2. verbclasses (shared/protocol/verbclasses.js single source) ----
+// ---- 2. verbclasses (shared/protocol/verb-classes.js single source) ----
 {
   const show = (s: Iterable<string>) => "{" + [...s].sort().join(", ") + "}";
   const diff = (a: Set<string>, b: Set<string>) => new Set([...a].filter((v) => !b.has(v)));
@@ -49,7 +49,7 @@ const { ok, done } = SU;
   const PERSON_ACTS_PIN = new Set(["warn", "mute", "unmute", "kick", "ban", "unban"]);
 
   let V: any = null;
-  try { V = await import(ENGINE + "shared/protocol/verbclasses.js"); } catch (x: any) { ok(false, `shared/protocol/verbclasses.js imports: ${x.message}`); }
+  try { V = await import(ENGINE + "shared/protocol/verb-classes.js"); } catch (x: any) { ok(false, `shared/protocol/verb-classes.js imports: ${x.message}`); }
   if (V) {
     for (const [k, pin] of [["READ_ONLY", READ_ONLY_PIN], ["WIRE_READS", WIRE_READS_PIN], ["PERSON_ACTS", PERSON_ACTS_PIN]] as const)
       ok(V[k] instanceof Set && same(V[k], pin), `${k} is the pinned class: ${V[k] instanceof Set ? show(V[k]) : typeof V[k]} vs ${show(pin)}`);
@@ -60,11 +60,11 @@ const { ok, done } = SU;
     }
   }
   const auth = fs.readFileSync(ENGINE + "shared/protocol/authority.js", "utf8");
-  const wire = fs.readFileSync(ENGINE + "server/requestwire.ts", "utf8");
+  const wire = fs.readFileSync(ENGINE + "server/request-wire.ts", "utf8");
   const literal = (src: string, name: string) => { const m = src.match(new RegExp(`const ${name}\\s*=\\s*new Set\\(\\[([^\\]]*)\\]`)); return m ? new Set(m[1].split(",").map((s) => s.trim().replace(/^"|"$/g, "")).filter(Boolean)) : null; };
   const aRO = literal(auth, "READ_ONLY"), wR = literal(wire, "READS"), wP = literal(wire, "PERSON_ACTS");
-  ok(!aRO && /from "\.\/verbclasses\.js"/.test(auth), `authority.js imports READ_ONLY from verbclasses.js (literal READ_ONLY: ${aRO ? show(aRO) : "none"})`);
-  ok(!wR && !wP && /from "\.\.\/shared\/protocol\/verbclasses\.js"/.test(wire), `requestwire.ts imports its READS/PERSON_ACTS from verbclasses.js (literal READS: ${wR ? show(wR) : "none"})`);
+  ok(!aRO && /from "\.\/verb-classes\.js"/.test(auth), `authority.js imports READ_ONLY from verbclasses.js (literal READ_ONLY: ${aRO ? show(aRO) : "none"})`);
+  ok(!wR && !wP && /from "\.\.\/shared\/protocol\/verb-classes\.js"/.test(wire), `requestwire.ts imports its READS/PERSON_ACTS from verbclasses.js (literal READS: ${wR ? show(wR) : "none"})`);
 }
 
 // ---- 3. nonumber (protocol number appears only as data, never as a name) ----
@@ -72,9 +72,9 @@ const { ok, done } = SU;
   const ROOT = path.resolve(import.meta.dir, "../..");
   const N = "4";
   const UNRELATED = [
-    ["server/keyfiles.ts", /^export const OLD_NAMES: Record/, "the one-time rename of a worlds dir's key files saved before the names pass names their old names (once, here)"],
+    ["server/key-files.ts", /^export const OLD_NAMES: Record/, "the one-time rename of a worlds dir's key files saved before the names pass names their old names (once, here)"],
     ["test/protocol/scale-check.ts", /^const \w+ = await imp1\(/, "--tree <an older checkout>: the first path that loads, today's or the base commit's own (before the names pass)"],
-    ["test/protocol/authority-check.ts", new RegExp(`"V${N} a component set|^if \\(runs\\("V1", "V2", "V3", "V${N}", "V5", "V6", "V7", "V8", "V9", "V10"\\)\\) \\{ const \\{ viewState \\} = await import\\("\\.\\./\\.\\./shared/protocol/view\\.js"\\); const \\{ diffView \\} = await import\\("\\.\\./\\.\\./shared/viewdiff\\.js"\\);\\s*$`), "a check id in the V series (V1, V2, …), and the runs(…) guard naming them"],
+    ["test/protocol/authority-check.ts", new RegExp(`"V${N} a component set|^if \\(runs\\("V1", "V2", "V3", "V${N}", "V5", "V6", "V7", "V8", "V9", "V10"\\)\\) \\{ const \\{ viewState \\} = await import\\("\\.\\./\\.\\./shared/protocol/view\\.js"\\); const \\{ diffView \\} = await import\\("\\.\\./\\.\\./shared/view-diff\\.js"\\);\\s*$`), "a check id in the V series (V1, V2, …), and the runs(…) guard naming them"],
     ["test/protocol/roles-check.ts", new RegExp(`\\["V${N}"\\]|id: "V${N}"`), "a check id in the V series (V1, V2, …)"],
     [".github/workflows/protocol-gate.yml", new RegExp(`^\\s*(- )?uses: [\\w-]+/[\\w-]+@v\\d+\\s*$`), "a GitHub action's own release tag (actions/checkout@v + its major), not the protocol"],
     [".github/workflows/browser-probe.yml", new RegExp(`^\\s*(- )?uses: [\\w-]+/[\\w-]+@v\\d+\\s*$`), "a GitHub action's own release tag (actions/checkout@v + its major), not the protocol"],

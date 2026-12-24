@@ -6,12 +6,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { directoryAt, directoryFor, anonConfig, isMinted, accountTag, nameTagKey, foldName, lockFor } from "../../server/directory.ts";
-import { CUSTODY_FILE, DIRECTORY_FILE, OLD_NAMES, custodyFileIn } from "../../server/keyfiles.ts";
+import { CUSTODY_FILE, DIRECTORY_FILE, OLD_NAMES, custodyFileIn } from "../../server/key-files.ts";
 import { custodyAt } from "../../server/custody.ts";
-import { openLive } from "../harness/labhost.ts";
+import { openLive } from "../harness/lab-host.ts";
 import { request, actIndexOf, isBanned } from "../../shared/protocol/authority.js";
 import { suite } from "../gate/suite.ts";
-import { materialize } from "../../shared/protocol/componentspec.js";
+import { materialize } from "../../shared/protocol/component-spec.js";
 const LIGHT_D = materialize("light", {}).value;   // a point's defaults written in (intensity is by kind: the registry's when rules)
 
 const { ok, mode, done } = suite("directory-check", { quiet: true, cap: 300 });
@@ -134,7 +134,7 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   ok(r7.ok && home, "K4f …the return was due: the server that holds the key, reading at the same clock, logs it", { r7: r7.ok ?? r7.refused, logged: w.entries.slice(n7).map((e: any) => e?.verb) }); }
 // K4d, K4e: a world with an engine, served by a server without its key: a read with a thrown thing's rest due, and the
 // load's settlement of a hold its holder left, skip what they can't log
-{ let T = 1800000000000; const d = directoryAt(file); const { ENGINES } = await import("../../shared/protocol/simlayer.js");
+{ let T = 1800000000000; const d = directoryAt(file); const { ENGINES } = await import("../../shared/protocol/sim-layer.js");
   const opts = (c: string) => ({ now: () => (T += 100), custodyFile: path.join(tmp, c), nameOf: d.nameOf, kindOf: (id: string) => d.entry(id)?.kind ?? null });
   const w: any = openLive(path.join(tmp, "worlds", "k5"), "k5", opts("k5-custody.json"));
   const me = d.resolve({ sub: "human:discord:557", name: "Kit" });
@@ -249,12 +249,12 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
   ok(q(bob, "undo", { acts: 3 }).refused?.code === "unknown-arg", "U10 a typo'd undo argument is refused, not a silent undo of your latest act (R10)"); }
 
 // ---- W: the sky panel's writes in a world: the authority's own sky and weather verbs ----
-{ let T = 1800000000000; const d = directoryAt(file); const { worldEditOps } = await import("../../shared/worldentity.js");
+{ let T = 1800000000000; const d = directoryAt(file); const { worldEditOps } = await import("../../shared/world-entity.js");
   const w: any = openLive(path.join(tmp, "worlds", "wx"), "wx", { now: () => (T += 1000), custodyFile: path.join(tmp, "wx-custody.json"), nameOf: d.nameOf, kindOf: (id: string) => d.entry(id)?.kind ?? null });
   const own = d.resolve({ sub: "human:discord:w1", name: "Wyn" }), vis = d.resolve({ sub: "human:discord:w2", name: "Val" });
   request(w, own, "create-world", { title: "wx" }); request(w, own, "set", { id: "@world", component: `roles:${vis}`, value: { role: "basic" } });
   const panel = { hours: 18, rate: 2, clouds: "cumulus", weather: "clear", azimuth: 1.2 };   // sun/fill/world/clock cut 10-16: not sent here
-  const m: any = { verb: "sky", args: panel };   // what the sky panel sends (client/lib/edit/skypanel.js)
+  const m: any = { verb: "sky", args: panel };   // what the sky panel sends (client/lib/edit/sky-panel.js)
   const we: any = worldEditOps({ sky: null, terrain: null, grass: null }, { "weather.state": "rain" }, { now: T });
   ok(we.ops.length === 1 && we.ops[0].verb === "weather" && we.ops[0].args.weather === "rain", "W1 edit @world plans the authority's own tools (weather), never a v1 verb", we);
   const r: any = request(w, own, m.verb, m.args); const sky = w.state().entities["@world"].c.sky;
@@ -347,7 +347,7 @@ ok(foldName("Marígold") === foldName("marigold") && foldName("JOSÉ") === foldN
 // content addresses, and is compared with HER sim (tools/import-v1/eidosim-v1.js beside the v1 fold, as sweep §3).
 { const { emptyState: v1Empty, foldEntry } = await import("../../tools/import-v1/fold.js");
   const eidosim = await import("../../tools/import-v1/eidosim-v1.js");   // HER engine: what the v1 log means
-  const { DEFAULT_ENGINE } = await import("../../shared/protocol/simlayer.js"); const { simFold } = await import("../harness/labmodels.js");
+  const { DEFAULT_ENGINE } = await import("../../shared/protocol/sim-layer.js"); const { simFold } = await import("../harness/lab-models.js");
   const { readLog, fold } = await import("../../shared/protocol/fold.js");
   const TV1 = await import("../../tools/import-v1/translate-v1.js");
   const crypto = await import("node:crypto");

@@ -1,12 +1,12 @@
 import type { WorldAgent } from "./agent.ts";
 import { type Entity, bodyStructure, collisionElsewhere, solidOffRecord, switchedOff, WORLD_READ_MS } from "./agent-result.ts";
-import { shapeParams, shapedHeightAt, requestGrid, setGridFetcher, waterParams } from "../shared/terrainshape.js";
-import { flatHeightOf } from "../shared/terrainmath.js";
-import { analyzeWater, waterGridSeg } from "../shared/waterkind.js";
+import { shapeParams, shapedHeightAt, requestGrid, setGridFetcher, waterParams } from "../shared/terrain-shape.js";
+import { flatHeightOf } from "../shared/terrain-math.js";
+import { analyzeWater, waterGridSeg } from "../shared/water-kind.js";
 import { setHeightField, setWaterField, registerSupport, registerSupportGrid, registerMeshSupport, removeSupport, navProbe, inWorld } from "./physics.ts";
-import { NAV_STEP } from "../shared/navgrid.js";
+import { NAV_STEP } from "../shared/nav-grid.js";
 import { collisionTriangles } from "../server/geometry.ts";
-import { decideSupportClass, CERT_MAX_WORLD } from "../shared/supportclass.js";
+import { decideSupportClass, CERT_MAX_WORLD } from "../shared/support-class.js";
 import { lyingFrame } from "../shared/rot.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import { cellKey, halfFloored, localizePoint, nodeAtPoint, planStructure, ROUTE_STEP_METRES } from "../shared/structure.js";
@@ -213,7 +213,7 @@ export class AgentGround {
   }
 
   /** Of floorsAt's floors, the one a destination height means, by the navgrid's
-   *  rule (shared/navgrid.js, route): nearest y, at most `above` (NAV_STEP
+   *  rule (shared/nav-grid.js, route): nearest y, at most `above` (NAV_STEP
    *  default) above it and, with `below`, at most that below; null if none.
    *  Ties go to the walk's own floor, then the higher. With `body`, y is a
    *  body's root and the floor is the highest that fits (a body lies up to

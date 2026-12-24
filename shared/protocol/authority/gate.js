@@ -1,7 +1,7 @@
 import { DEFAULT_WHO, grabOf } from "../../grab.js";
 import { cowState, applyCow, checkIJSON, isEntityId, isComponent, jcs, utf8Len, REDACTED } from "../fold.js";
 import { PERSON_ID } from "../ids.js";
-import { COMPONENTS, defOf, baseOf, statusOf, canonicalName } from "../componentspec.js";
+import { COMPONENTS, defOf, baseOf, statusOf, canonicalName } from "../component-spec.js";
 import * as R from "../roles.js";
 const { lockWord } = R;
 import { unNegZero } from "../round.js";

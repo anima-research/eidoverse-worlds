@@ -1,9 +1,9 @@
 // consent-client-test — my body's two gates and two lists (client/lib/player/consent.js, R 10-28) are what the authority decides
 // by, an older stored setting is carried into the gates never wider, and a sync that fails is heard, then retried.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/consent-client-test.ts
-// Mutation (must go red): in client/lib/player/consentsync.js drop the `on('hydrated', …)` line, or the timer retry, or the toast.
+// Mutation (must go red): in client/lib/player/consent-sync.js drop the `on('hydrated', …)` line, or the timer retry, or the toast.
 import { setConsent, decide, tableOf, migratePresence, worldGates, DEFAULT_GATES } from '../../shared/protocol/consent.js';
-import { makeConsentSync } from '../../client/lib/player/consentsync.js';
+import { makeConsentSync } from '../../client/lib/player/consent-sync.js';
 
 let pass = 0, fail = 0;
 // the sync's sends are promises with no timer behind them: a few microtask turns settle them (never a wall-clock wait)
@@ -20,7 +20,7 @@ const landed = (from: string, cls: string) => { const P: any = {}; const t = C.b
   return decide(P, from, 'me', cls).mode; };
 
 // 0. (review F2, R 10-28) a fresh client never chose: its sync leaves the authority's lists and the world's default alone.
-// Mutation (must go red): in consentsync.js send a gate whenever held !== want, or unlist every held id the client doesn't name.
+// Mutation (must go red): in consent-sync.js send a gate whenever held !== want, or unlist every held id the client doesn't name.
 /** an authority with Bob blocked by migration and a world default of move off; `send` is the authority's own consent verb */
 const authority = () => { const P: any = { consent: { me: { switch: 'accept', over: { 'u-bob': { shove: { mode: 'deny' } } } } }, consentShape: 3, bodyDefault: { move: false } }; migratePresence(P);
   delete P.consent.me.move;   // as if 'me' never chose a gate, so the world default answers
@@ -91,7 +91,7 @@ check('migration carries no lists from the old keys (the switch kept per-person 
   const M4 = await import('../../client/lib/player/consent.js?fixF=unseen2');   // a reload before anything took the notice
   check('…a notice not yet taken survives a reload (said once, never zero times)', M4.takeNotice?.() === words && M3 !== M4, store.get('ew-body-consent'));
   store.clear(); if (saved) store.set('ew-body-consent', saved); }
-{ const src = await Bun.file(new URL('../../client/lib/player/localbody.js', import.meta.url)).text();
+{ const src = await Bun.file(new URL('../../client/lib/player/local-body.js', import.meta.url)).text();
   check('…and the page says it: localbody takes the notice at start and toasts it (not on a renderer)', /if \(!\(CONFIG\.renderer \|\| CONFIG\.spectate\)\) \{ const told = takeNotice\(\); if \(told\) toast\(told,/.test(src)); }
 
 // 2. a refused sync is heard (toast) and retried: on the next hydration, and on a timer before that
@@ -143,10 +143,10 @@ const run = async (reply: (n: number) => any, want = T({ move: false })) => {
   await s.sync(); check('a bodiless client sends nothing', sent.length === 0); }
 
 // 3. (house review of #260, client/lib I1) an act the authority delivered ({type: 'body', kind, spec}: the body verb, which
-// my lists and gates allowed) is APPLIED to my body: it becomes the puppet message localbody.js applies.
-// Mutation (must go red): in bodyact.js bodyActAsPuppet return null for every kind.
+// my lists and gates allowed) is APPLIED to my body: it becomes the puppet message local-body.js applies.
+// Mutation (must go red): in body-act.js bodyActAsPuppet return null for every kind.
 {
-  const { bodyActAsPuppet, reachRefusedWords } = await import('../../client/lib/player/bodyact.js');
+  const { bodyActAsPuppet, reachRefusedWords } = await import('../../client/lib/player/body-act.js');
   // (12-13) a browser's own refused reach was never said to it: now it is, by name, with the rule and this browser's key
   const said = reachRefusedWords?.({ type: 'reach-refused', to: 'u-wren', class: 'touch', code: 'consent', why: "u-wren isn't taking touch right now", fix: 'x' }, () => 'Wren', 'Ctrl K');
   // …built here, never from the server's text: an old server's cool-down named my own actor id, and an unknown name isn't an id
@@ -224,12 +224,12 @@ const run = async (reply: (n: number) => any, want = T({ move: false })) => {
 // review delta-260 L-F: a block's 30 days are said where the lists are (Settings ▸ body, and the toast when I block someone)
 { const fs = await import('node:fs'), w = String((C as any).BLOCK_FOLLOW_WORDS ?? '');
   check('L-F the panel and the toast say a block follows into other worlds for 30 days', /30 days/.test(w) && C.BLOCK_FOLLOW_MS === 30 * 86_400_000
-    && /BLOCK_FOLLOW_WORDS/.test(fs.readFileSync(new URL('../../client/lib/ui/consentpanel.js', import.meta.url), 'utf8')) && /BLOCK_FOLLOW_WORDS/.test(fs.readFileSync(new URL('../../client/lib/ui/people.js', import.meta.url), 'utf8')), w); }
+    && /BLOCK_FOLLOW_WORDS/.test(fs.readFileSync(new URL('../../client/lib/ui/consent-panel.js', import.meta.url), 'utf8')) && /BLOCK_FOLLOW_WORDS/.test(fs.readFileSync(new URL('../../client/lib/ui/people.js', import.meta.url), 'utf8')), w); }
 
 // review 1.3: the switches show the gate in force: mine, else the authority's read (my table's, else the world's body-default), else the built-in
 { store.clear(); const G = await import('../../client/lib/player/consent.js?gates=world');
   const P: any = { consent: Object.create(null), bodyDefault: { touch: true } };
-  const send = async (_: string, a: any) => Object.keys(a).length ? setConsent(P, 'me', a) : { ok: true, table: tableOf(P, 'me'), world: { ...DEFAULT_GATES, ...worldGates(P.bodyDefault) } };   // bodyconsent.js's read
+  const send = async (_: string, a: any) => Object.keys(a).length ? setConsent(P, 'me', a) : { ok: true, table: tableOf(P, 'me'), world: { ...DEFAULT_GATES, ...worldGates(P.bodyDefault) } };   // body-consent.js's read
   const s = makeConsentSync({ table: G.bodyTable, send, toast: () => {}, on: () => {}, later: () => {}, held: G.noteHeld, landed: G.landed });
   check('1.3 before any read, a never-chosen Allow being posed and touched shows the built-in (off)', !G.gate('touch'));
   await s.sync();

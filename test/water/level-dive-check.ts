@@ -37,7 +37,7 @@ let gpuNote = "";   // gpu-noise.ts: on the last line, the only one a passing su
 try {
   await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=diver` });
   await until("the water debug hook", () => evalJson("!!globalThis.__waterDebug").catch(() => false), { ms: 60000 });
-  await js(`const { THREE } = await import('/lib/core.js'), tm = await import('/shared/terrainmath.js');
+  await js(`const { THREE } = await import('/lib/core.js'), tm = await import('/shared/terrain-math.js');
     globalThis.makeTerrain = (args) => {
       const p = tm.terrainParams(args), h = tm.makeHeightField(p), geo = new THREE.PlaneGeometry(p.size, p.size, 96, 96).rotateX(-Math.PI / 2);
       const pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) pos.setY(i, h(pos.getX(i), pos.getZ(i)));
@@ -78,7 +78,7 @@ try {
   await key("delete", "KeyW"); await js(`${C}.setCamPitch(0.32); return true;`);
   // a thing held afloat: C sinks the swimmer and never throws it; Q throws it (C used to throw/punt while swimming too)
   await put(-1.1); await pause("the float settles", 1200);
-  const TP = "(await import('/lib/thingphysics.js'))";
+  const TP = "(await import('/lib/hand-actions.js'))";
   const made = await js(`const m = await import('/lib/net.js'), p = ${C}.myState.pos; return await m.sendRequest('create', { model: 'eidoverse/assets/models/crate_large_blue.glb', components: { label: 'Float crate', grabbable: { enabled: true }, transform: { pos: [p.x + 0.7, p.y + 0.6, p.z], scale: 0.2 } } });`);
   const crateId = () => js("const st = (await import('/lib/net.js')).replica.st; return Object.keys(st?.entities ?? {}).find((k) => st.entities[k]?.c?.label === 'Float crate') ?? null;");
   await until("the crate is drawn", async () => { const k = await crateId(); return !!k && await js(`return !!(await import('/lib/world.js')).entities.get(${JSON.stringify(k)});`); }, { ms: 45000 }).catch(() => {});

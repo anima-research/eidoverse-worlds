@@ -13,7 +13,7 @@ const { THREE } = await import("../stubs/core-stub.mjs");
 const { mergeGeometries } = await import("../../client/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js");
 const C: any = await import("../../client/lib/colliders.js");
 const { findFreeSpot, colliderProbes, REACH } = await import("../../shared/unstuck.js");
-const { colliderFor } = await import("../../shared/bodyscale.js");
+const { colliderFor } = await import("../../shared/body-scale.js");
 const { MOVER } = await import("../../shared/mover.js");
 
 const flat = () => 0;

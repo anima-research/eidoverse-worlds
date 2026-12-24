@@ -1,5 +1,5 @@
 // collider-off-bodies-test — a thing whose collision is off for bodies (collider {enabled: false}, or blocks without
-// "bodies": simlayer.js solidOff, the authority's reading) gives the walker nothing to meet, on the realize paths below
+// "bodies": sim-layer.js solidOff, the authority's reading) gives the walker nothing to meet, on the realize paths below
 // (not a retiring carrier's step-off: see the dismount case) (review of PR #260).
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/collider-off-bodies-test.ts
@@ -31,7 +31,7 @@ const STUB = fileURLToPath(new URL('../stubs/collider-off-stub.mjs', import.meta
 plugin({
   name: 'collider-off-stub',
   setup(b) {
-    for (const f of ['^\\.\\./(core|assets|(render/)?lightrig|(render/)?lightgizmo|world|(render/)?materials|defs)\\.js$', '^\\./(core|world|player/remotes)\\.js$']) {
+    for (const f of ['^\\.\\./(core|assets|(render/)?light-rig|(render/)?light-gizmo|world|(render/)?materials|defs)\\.js$', '^\\./(core|world|player/remotes)\\.js$']) {
       stubResolve(b, new RegExp(f), () => ({ path: STUB }));
     }
   },
@@ -48,7 +48,7 @@ const C: any = await import('../../client/lib/colliders.js');
 const M: any = await import('../../client/lib/realize/models.js');
 const ST: any = await import('../../client/lib/realize/structure.js');
 const S: any = await import('../../client/lib/state.js');
-const { scratchWorld } = await import('../harness/scratchworld.ts');
+const { scratchWorld } = await import('../harness/scratch-world.ts');
 const { until, tryUntil } = await import('../gate/wait.ts');
 
 const MESH = { shape: 'box', size: [2, 2, 2] };

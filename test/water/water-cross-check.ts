@@ -52,7 +52,7 @@ try {
     // in the error itself: the gate keeps a throw's message, not the suite's stdout
     throw new Error(`${(e as Error).message}; page at the timeout: ${JSON.stringify(at)} | page errors: ${JSON.stringify(errors.slice(0, 8))}`);
   }
-  await js(`const { THREE } = await import('/lib/core.js'), tm = await import('/shared/terrainmath.js');
+  await js(`const { THREE } = await import('/lib/core.js'), tm = await import('/shared/terrain-math.js');
     globalThis.makeTerrain = (args) => {
       const p = tm.terrainParams(args), h = tm.makeHeightField(p), geo = new THREE.PlaneGeometry(p.size, p.size, 96, 96).rotateX(-Math.PI / 2);
       const pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) pos.setY(i, h(pos.getX(i), pos.getZ(i)));
@@ -74,7 +74,7 @@ try {
     const by = g.__by = { sheet: 0, background: 0, other: 0 }, seen = g.__other = [], be = renderer.backend, f = be.createRenderPipeline.bind(be);
     be.createRenderPipeline = (ro, p) => { const o = ro.object; const k = /^water/.test(o?.name ?? '') ? 'sheet' : o?.name === 'Background.mesh' ? 'background' : 'other'; by[k]++;
       if (k === 'other') seen.push((o?.name || o?.type || '?') + ':' + (ro.material?.type ?? '?')); return f(ro, p); };
-    const { warmStats } = await import('/lib/render/warmqueue.js'); g.__warm = warmStats;
+    const { warmStats } = await import('/lib/render/warm-queue.js'); g.__warm = warmStats;
     g.__frames = 0; const tick = () => { g.__frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
     return { backend: be.isWebGLBackend ? 'webgl' : 'webgpu', sheet: !!core.scene.getObjectByName('water') };`);
   // N real frames, then until nothing new has been made for 30 more (a program links when a draw first needs it)
@@ -94,7 +94,7 @@ try {
     const before = await js("const g = globalThis; return { made: { ...g.__made }, by: { ...g.__by }, f: g.__frames, o: g.__other.length };");
     await js(`globalThis.__at(${y}); return true;`);
     const settled = await settle(40);
-    const after = await js("const g = globalThis, core = await import('/lib/core.js'), w = (await import('/lib/realize/watervolumes.js')).waterDebug(); return { made: { ...g.__made }, by: { ...g.__by }, f: g.__frames, o: g.__other.slice(), under: w.under, background: w.background, underside: !!core.scene.getObjectByName('water-underside')?.visible };");
+    const after = await js("const g = globalThis, core = await import('/lib/core.js'), w = (await import('/lib/realize/water-volumes.js')).waterDebug(); return { made: { ...g.__made }, by: { ...g.__by }, f: g.__frames, o: g.__other.slice(), under: w.under, background: w.background, underside: !!core.scene.getObjectByName('water-underside')?.visible };");
     const r = { name, y, settled, frames: after.f - before.f, under: after.under, background: after.background, underside: after.underside,
       made: after.made.gl - before.made.gl + after.made.gpu - before.made.gpu,
       by: Object.fromEntries(Object.keys(after.by).map((k) => [k, after.by[k] - before.by[k]])) as Record<string, number>,
@@ -158,7 +158,7 @@ try {
   const fm = await js(`const T0 = performance.now(), errors = []; const oe = console.error; console.error = (...a) => { errors.push(a.map(String).join(' ').slice(0, 300)); oe(...a); };
     globalThis.__pin = null;   // the phases' pinned camera lets go
     const st = await import('/lib/state.js'), { THREE, scene, camera, renderer } = await import('/lib/core.js');
-    const w = await import('/lib/realize/watervolumes.js'); w.setWaterObjects(() => new Map());
+    const w = await import('/lib/realize/water-volumes.js'); w.setWaterObjects(() => new Map());
     for (const o of scene.children) o.visible = false;
     const Y = 50, rec = (pos, comps) => ({ pos, q: [0,0,0,1], scale: 1, ...comps });
     const view = (pockets) => ({ ...st.state.st, water: null, entities: { sea: rec([0,Y,0], { zone: { shape: 'box', size: [100,10,100] }, water: { attenuationColor: [Math.exp(-.1),Math.exp(-.1),Math.exp(-.1)], attenuationDistance: 1, scatterColor: [0,0,0] } }), ...pockets } });
@@ -199,10 +199,10 @@ try {
     check("WP7 the GPU fog keeps the combine law (zone.js fogSlots' masks): a pocket at the body's priority clears its fog; one below it, or naming another body, doesn't; one naming the body does",
       fm.errors.length === 0 && fm.debug.waters === 1 && !fm.gone && fm.tries.every((t: number) => t > 0) && new Set(fm.airAt).size === 1 && fog > 0 && at > fog && below === fog && other === fog && named === at,
       JSON.stringify({ backend: fm.backend, ms: fm.ms, fog, cleared: at, below, otherBody: other, named, tries: fm.tries, airFog: fm.airAt, gone: fm.gone, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
-  // WP8 the fog's mask bit test (watervolumes.js clears, which WP7's fog and dryAt use) on this GPU, for every mask fogSlots
+  // WP8 the fog's mask bit test (water-volumes.js clears, which WP7's fog and dryAt use) on this GPU, for every mask fogSlots
   // can make (MAX_WATER + 1 bits) and every bit: WP7's one body reads bit 1 alone. One render, a pixel per case: x = mask × bits + bit
   const b8 = await js(`const T0 = performance.now(), { THREE, TSL, renderer } = await import('/lib/core.js'), { renderAside } = await import('/lib/render/render.js');
-    const { clears } = await import('/lib/realize/watervolumes.js'), { MAX_WATER } = await import('/shared/water.js');
+    const { clears } = await import('/lib/realize/water-volumes.js'), { MAX_WATER } = await import('/shared/water.js');
     const { int, float, select, screenCoordinate, vec4 } = TSL, BITS = MAX_WATER + 1, MASKS = 1 << BITS, W = MASKS * BITS;
     const k = int(screenCoordinate.x), hit = select(clears(float(k.div(int(BITS))), k.mod(int(BITS))), float(1), float(0));
     const mat = new THREE.MeshBasicNodeMaterial(); mat.colorNode = vec4(hit, 0, 0, 1);

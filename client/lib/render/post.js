@@ -28,7 +28,7 @@
 // What differs from Godot: three's blur kernels (6..22-tap gaussians per mip, not Godot's 9-tap per level), three thresholds
 // the full-colour half-res copy before blurring where Godot blurs first, and Godot's Karis firefly weighting is not done.
 //
-// Auto exposure (render/autoexposure.js, Godot 3's auto_exposure_*) is the pipeline's other pass: while the world asks for it
+// Auto exposure (render/auto-exposure.js, Godot 3's auto_exposure_*) is the pipeline's other pass: while the world asks for it
 // (autoExposureEnabled) and the viewer has not turned it off (post.enabled, post.autoExposure), the pipeline is built even with
 // no glow, since the measurement needs the scene's colour before exposure, which the plain path never holds. Its factor
 // multiplies the scene colour ahead of the output pass, so the picture is exposed at tonemapExposure × the sky's (the output
@@ -40,7 +40,7 @@
 // post effects off or glow at 0%, nothing is built and the frame is renderer.render(); losing the last pass disposes the
 // pipeline and its targets. Every edit moves a uniform; only a pass appearing or going builds. While an XR session presents
 // this pipeline draws nothing and is kept for the desktop after exit: a PC headset gets the glow alone, by a way of its own
-// (render/eyeglow.js), a standalone one draws plain.
+// (render/vr-glow.js), a standalone one draws plain.
 // A pipeline that fails (a throw building or drawing it; a WebGPU validation error in its first frames) is dropped for
 // the rest of the page, the frame drawn plain, a clientlog line written; postDebug() says why. A reload tries again.
 import { THREE } from '../core.js';
@@ -51,7 +51,7 @@ import { pass, mrt, output, texture, vec4, float, renderOutput } from 'three/tsl
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa as smaaNode } from 'three/addons/tsl/display/SMAANode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
-import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
+import { autoExposure, AE_ABSENT, exposureOf } from './auto-exposure.js';
 import { makePrePass } from './prepass.js';
 import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
 import { makeSsil, albedoOutput, SSIL_ABSENT } from './ssil.js';
@@ -60,7 +60,7 @@ import { makeHelperPass } from './helpers.js';
 import { deband } from './deband.js';
 import { adjust, adjustDebug } from './adjust.js';
 import { held, viewerGlow, glowOf, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
-import { eyeGlowPass, dropEyeGlow, eyeGlowDebug } from './eyeglow.js';
+import { eyeGlowPass, dropEyeGlow, eyeGlowDebug } from './vr-glow.js';
 
 export { GLOW_ABSENT, GLOW_LEVELS } from './glow.js';
 const WATCH_FRAMES = 3;   // a new pipeline's first frames run inside a WebGPU error scope
@@ -338,7 +338,7 @@ function draw(renderer, scene, camera, key) {
 export function postPass(renderer, scene, camera) {
   const [key, whyNot] = wanted();
   if (!key) { teardown(); active = false; why = whyNot; }
-  if (renderer.xr?.isPresenting) {   // no pipeline for the eyes: their own glow or none (eyeglow.js); TAA's history is stale after a session
+  if (renderer.xr?.isPresenting) {   // no pipeline for the eyes: their own glow or none (vr-glow.js); TAA's history is stale after a session
     built?.taa?.reset(); active = false; if (key) why = 'xr: the headset\'s eyes get glow alone (eyes)';
     return eyeGlowPass(scene, camera, G);
   }

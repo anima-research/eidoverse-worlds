@@ -57,7 +57,7 @@ scale (`ROOM_FLOOR_EPS * s`), then run `navgrid-rows` (it absorbed `places-scale
 Five more rows went red with it (32 passed, 6 failed): the other regions at 0.05× and 20×, and both route rows (the 20× room "reached" on the platform beneath it, the 0.05× room 4 cm off its floor refused).
 
 **4. The worker reopens the mutable source** (#241). A queued check must run on exactly the bytes that were
-queued, even if the file changes before the job starts (`server/buildcheck-queue.ts`: the job runs on the
+queued, even if the file changes before the job starts (`server/build-check-queue.ts`: the job runs on the
 content-addressed snapshot taken at enqueue). Make the worker read the source file instead of the snapshot
 (`runWorker(file, s)` in place of `runWorker(snapshot, s)`), then run `buildcheck-queue`:
 

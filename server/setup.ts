@@ -3,8 +3,8 @@ import { samePrincipal } from "./caller.ts";
 import { readCapped } from "./request-body.ts";
 import { HOST, PORT } from "./config.ts";
 import { claimSetup, setupOpen } from "./operators.ts";
-import { addressOf } from "./peer.ts";
-import { windowLimiter } from "./ratewindow.ts";
+import { addressOf } from "./client-address.ts";
+import { windowLimiter } from "./rate-window.ts";
 import { cspFor } from "./csp.ts";
 
 export const SETUP_DONE = "You're this server's operator.";

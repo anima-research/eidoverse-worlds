@@ -4,8 +4,8 @@ import { svg, fsvg, hasFill } from './icons.js';
 import { html, paint, lineKey, escapeHtml } from './markup.js';
 import { defsRegistry } from '../defs.js';
 import { register as registerAction, get as getAction } from './actions.js';
-import { setPillQuiet, resetPillPlace } from './commandbar.js';
-import { EMOJI_ICON, ensureDockEntry } from './ui-dock.js';
+import { setPillQuiet, resetPillPlace } from './command-bar.js';
+import { EMOJI_ICON, ensureDockEntry } from './dock.js';
 import { fillKeys } from '../../../shared/input.js';
 export { html, markup } from './markup.js';
 

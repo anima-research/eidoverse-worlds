@@ -26,7 +26,7 @@ plugin({
   setup(b) {
     stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(b, /^(\.\.?\/)+assets\.js$/, () => ({ path: here('../stubs/assets-stub.mjs') }));
-    stubResolve(b, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+    stubResolve(b, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
   },
 });
 
@@ -953,7 +953,7 @@ console.log('\neased crossfade, interrupted (pre-review B2):');
 
 console.log('\nthe capsule stand-in can be measured and reached (round 2 N1):');
 {
-  const { makeCapsuleVrm } = await import('../../client/lib/avatar/capsulebody.js');
+  const { makeCapsuleVrm } = await import('../../client/lib/avatar/capsule-body.js');
   const v: any = makeCapsuleVrm(); v.scene.updateMatrixWorld(true);
   const self: any = { vrm: v, root: v.scene, _reach: new Map(), _limp: false };
   for (const m of ['setReach', '_measureChain', 'clearReach', 'reachStatus', 'restBonePositions', '_humanoidBones', '_resolveBones']) self[m] = (Avatar.prototype as any)[m];
@@ -1026,7 +1026,7 @@ console.log('\nmeasured jump take-off (#196 review B2):');
     times.every((t) => Math.abs(t - 0.50) < 1e-6), JSON.stringify(times));
 
   // only the jump slot is re-timed: every other slot starts at 0, even with a findable dip in its hips track
-  const { CLIP_SLOTS } = await import('../../shared/clipdefs.js');
+  const { CLIP_SLOTS } = await import('../../shared/clip-defs.js');
   for (const slot of CLIP_SLOTS.filter((x: string) => x !== 'jump')) {
     const { self } = stand();
     for (const m of ['setClip', '_setAction']) self[m] = (Avatar.prototype as any)[m];
@@ -1150,8 +1150,8 @@ console.log('\nwings: a rig\'s own fold, from its one-frame wings-folded clip (v
 {
   const { GLTFLoader } = await import('../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
   const { glbOf } = await import('../fixtures/body-fixture.ts');
-  const { WINGS_FOLDED } = await import('../../shared/wingpresence.js');
-  const { rigPosesOf, MAX_RIG_POSES, MAX_POSE_BONES } = await import('../../shared/rigposes.js');
+  const { WINGS_FOLDED } = await import('../../shared/wing-presence.js');
+  const { rigPosesOf, MAX_RIG_POSES, MAX_POSE_BONES } = await import('../../shared/rig-poses.js');
 
   const NAMES = ['L_Wing_Upper', 'L_Wing_Upper_1', 'L_Wing_Upper_2', 'L_Wing_Lower', 'L_Wing_Lower_1', 'L_Wing_Lower_2',
     'R_Wing_Upper', 'R_Wing_Upper_1', 'R_Wing_Upper_2', 'R_Wing_Lower', 'R_Wing_Lower_1', 'R_Wing_Lower_2'];

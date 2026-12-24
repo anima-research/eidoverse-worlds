@@ -61,7 +61,7 @@ const ROUTES: [string, number, number][] = [
   // the TTS runtime's import-map targets (client/index.html)
   ["/node_modules/@mintplex-labs/piper-tts-web/dist/piper-tts-web.js", 200, 1_000],
   ["/node_modules/onnxruntime-web/dist/ort.bundle.min.mjs", 200, 100_000],
-  // the phonemizer chunk piperphon.js resolves for the worker (hashed name, pinned: see header)
+  // the phonemizer chunk piper-phon.js resolves for the worker (hashed name, pinned: see header)
   ["/node_modules/@mintplex-labs/piper-tts-web/dist/piper-o91UDS6e.js", 200, 1_000],
   // ORT's wasm sidecars, fetched relative to the bundle at session build
   ["/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm", 200, 1_000_000],

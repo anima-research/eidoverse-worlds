@@ -5,9 +5,9 @@ import { enc, actorName } from '../../../shared/protocol/names.js';
 import { idOut } from '../../../shared/protocol/view.js';
 import * as OP from '../../../shared/requests.js';
 import { refusalText, lockVerb, lockQuestion, lockChoices, lockBody } from '../../../shared/protocol/refusal.js';
-import { plain, warnPlain, nameOf as thingName } from '../ui/plainwords.js';
-import { chooseCenter } from './confirmcenter.js';
-import { chooseXR, xrActive } from '../xr/xrask.js';
+import { plain, warnPlain, nameOf as thingName } from '../ui/entity-names.js';
+import { chooseCenter } from './confirm-center.js';
+import { chooseXR, xrActive } from '../xr/xr-ask.js';
 import { flashHint, toast, claimStatus } from '../ui/ui.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
 import { levelFor } from '../../../shared/protocol/perceive.js';
@@ -93,7 +93,7 @@ const posedBy = (req) => writesOf(req).filter(([, k]) => POSE.includes(k));
 export const NO_BUILD_RIGHTS = 'You do not have builder permissions in this world.';
 export function warnNoBuildRights() { toast(NO_BUILD_RIGHTS, 'warn', 5000); return false; }
 
-/** Show a refusal in a person's words (plainwords.js: no code, no tool syntax, things by their labels). The authority's whole
+/** Show a refusal in a person's words (entity-names.js: no code, no tool syntax, things by their labels). The authority's whole
  *  answer, as an agent's tool returns it, goes to the console and rides the event as agentText. */
 export function showRefusal(what, r) {
   const text = (r?.refused?.code === 'rights' && !hasBuildRights() && r.refused.needs === 'build') ? NO_BUILD_RIGHTS : plain(what, r);
@@ -136,11 +136,11 @@ async function sendNow(req, { what = req.verb, record = true } = {}) {
     const destructive = verb === 'Delete' || verb === 'Replace';
     const choices = lockChoices(verb).filter((c) => record || c.v !== 'unlock').map((c) => (destructive && c.v === 'through' ? { ...c, danger: true } : c));
     console.info('[editwrites] lock:', refusalText(what, r));
-    const choice = await (xrActive() ? chooseXR : chooseCenter)({ title: lockQuestion(verb), body: lockBody(r, req.args?.id, thingName), choices, cancel: 'cancel', ...(destructive ? { focus: 'cancel' } : {}) });   // a DOM card isn't drawn in a headset (xrask.js)
+    const choice = await (xrActive() ? chooseXR : chooseCenter)({ title: lockQuestion(verb), body: lockBody(r, req.args?.id, thingName), choices, cancel: 'cancel', ...(destructive ? { focus: 'cancel' } : {}) });   // a DOM card isn't drawn in a headset (xr-ask.js)
     bus.emit('edit-lock-asked', { what, yes: choice === 'through', choice });
     if (choice === 'through') { r = await sendRequest(req.verb, { ...req.args, throughLock: true }); break; }
     if (choice !== 'unlock') { cancelled = true; break; }
-    // the question may have waited (xr/xrask.js queues it): lift only the lock it named, as it stands. The refusal's reason
+    // the question may have waited (xr/xr-ask.js queues it): lift only the lock it named, as it stands. The refusal's reason
     // names its setter and the act that set it, so a lock lifted and set again reads differently; then the request is
     // tried again, and a lock still there is asked about afresh (or a lock gone lets it through)
     const now = await sendRequest(req.verb, { ...req.args, dry: true });

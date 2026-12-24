@@ -1,17 +1,17 @@
 import { renderer, BASE_PIXEL_RATIO } from '../core.js';
 import { CONFIG, bus, tee } from '../base.js';
-import { busy as budgetBusy, setShare, budgetStats } from './framebudget.js';
+import { busy as budgetBusy, setShare, budgetStats } from './frame-budget.js';
 import { promoteTailPending } from '../realize/models.js';
 import { setCasterBudget, getCasterBudget, getCasterCeiling, casterCount,
-  shedLampShadows, lampShadowsShed, lampShadowsWanted } from './lightrig.js';
+  shedLampShadows, lampShadowsShed, lampShadowsWanted } from './light-rig.js';
 import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emitters.js';
 import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
 import { setLodBias } from '../player/remotes.js';
-import { setSystemEvery, getSystemEvery } from './frameloop.js';
-import { refreshEstimate } from './refresh.js';
+import { setSystemEvery, getSystemEvery } from './frame-loop.js';
+import { refreshEstimate } from './display-refresh-rate.js';
 import { settings } from '../settings.js';
-import { why } from '../debuglog.js';
-import { eyeGlowSmooth, shedEyeGlow } from './eyeglow-standing.js';
+import { why } from '../debug-log.js';
+import { eyeGlowSmooth, shedEyeGlow } from './vr-glow-eligibility.js';
 import { reportSimplified, clearSimplified, clearSimplifiedPrefix } from '../ui/graphics-notice.js';
 
 const residentBase = () => BASE_PIXEL_RATIO * settings.get('render.scale');
@@ -144,7 +144,7 @@ const LEVERS = [
   },
   {
     name: 'pixels',
-    // in a headset the ratio scales each EYE'S VIEWPORT, not the resolution (xrpixelratio.js): not a lever there
+    // in a headset the ratio scales each EYE'S VIEWPORT, not the resolution (xr-pixel-ratio.js): not a lever there
     shed() {
       if (renderer.xr?.isPresenting) return false;
       if (pixelRatio <= 0.7) return false;

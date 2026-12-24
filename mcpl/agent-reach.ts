@@ -4,12 +4,12 @@ import { canonicalPoint } from "../shared/contact.js";
 import { type ActResult, type Pose, done, refused, posePosition } from "./agent-result.ts";
 import { ReachBody } from "./physics.ts";
 import { names } from "../shared/places.js";
-import { clampBodyScale } from "../shared/presencewire.js";
-import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
-import { advertisedReachNames } from "../shared/bodytags.js";
-import { bodyTagsFor } from "./rigbones.ts";
+import { clampBodyScale } from "../shared/presence-wire.js";
+import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reach-wire.js";
+import { advertisedReachNames } from "../shared/body-tags.js";
+import { bodyTagsFor } from "./rig-bones.ts";
 import { shown } from "../shared/shown.js";
-import { DEFAULT_BODY } from "../shared/avatardefs.js";
+import { DEFAULT_BODY } from "../shared/avatar-defs.js";
 import { worldToBodyLocal } from "../shared/rot.js";
 
 const unknownLimb = (raw: unknown, done: string, avail?: string[]) =>

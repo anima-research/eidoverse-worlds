@@ -10,7 +10,7 @@ try {
   for (let i = 0; i < 160; i++) { if (((await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0) >= 4) break; await sleep(500); }
   for (let i = 0; i < 60; i++) { if (await evalJson(`import('/lib/net.js').then((m) => m.replicaActive())`).catch(() => false)) break; await sleep(300); }
   await sleep(9000);
-  const r = await page(`const t = await import('/lib/thingphysics.js'), n = await import('/lib/net.js'), { THREE: T } = await import('/lib/core.js');
+  const r = await page(`const t = await import('/lib/hand-actions.js'), n = await import('/lib/net.js'), { THREE: T } = await import('/lib/core.js');
     const av = t.myAvatar(); const H = av?.vrm?.humanoid; if (!H) return 'no avatar';
     av.root.updateWorldMatrix(true, true); const rq = av.root.getWorldQuaternion(new T.Quaternion()), rqi = rq.clone().invert();
     const out = {};

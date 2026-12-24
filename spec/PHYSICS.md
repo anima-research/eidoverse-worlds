@@ -11,8 +11,8 @@ unchanged, and how physics meets the log was redone: launches are `physics`
 entries, and the log records where things come to rest.*
 
 Status: normative for worlds whose `@world.physics-engine` names an engine, with a
-reference implementation: `shared/sim.js` over `shared/eidosim.js` (eidosim), `shared/simmath.js`,
-`shared/terrainmath.js`, and the sim layer `shared/protocol/simlayer.js`. MUST /
+reference implementation: `shared/sim.js` over `shared/eidosim.js` (eidosim), `shared/sim-math.js`,
+`shared/terrain-math.js`, and the sim layer `shared/protocol/sim-layer.js`. MUST /
 SHOULD / MAY are RFC-2119. Parts marked **reserved** are names held now, because
 the log, the registry pin or shipped clients would otherwise freeze whatever took
 them first: an authority refuses what they name until it implements them. How
@@ -64,13 +64,13 @@ decades. Therefore, inside the sim:
 - No wall clock, no randomness, no iteration over unordered collections
   without a defined order.
 
-`shared/simmath.js` (`simmath@0.1.0`) is the owned kernel —
+`shared/sim-math.js` (`simmath@0.1.0`) is the owned kernel —
 `sinT/cosT/atan2T/expT` built only from the exact-op set (Cody–Waite
 two-word reduction, fixed-order polynomials, explicit-endian bit assembly).
 Its coefficients are its version. It is proven bit-identical across
 JavaScriptCore, node-V8 and deno-V8 on a 48,000-point sweep with a committed
-golden digest (test/shared/simmath-test.ts); accuracy ≤ 2 ulp on sin/cos/exp over
-the working domain. `shared/terrainmath.js` is the terrain height law
+golden digest (test/shared/sim-math-test.ts); accuracy ≤ 2 ulp on sin/cos/exp over
+the working domain. `shared/terrain-math.js` is the terrain height law
 re-expressed in the same exact-op set (`pow(0.5, n)` → accumulated halving;
 `hypot` → `sqrt`, since hypot is implementation-approximated).
 
@@ -132,7 +132,7 @@ eidosim@1.0.0, the law (its constants are its version):
   doesn't cross a thin wall between ticks. Two moving bodies are not swept
   against each other: thrown at each other fast enough, they can pass (body–body
   time of impact is a later version).
-- **A height-field ground** (`shared/terrainmath.js`).
+- **A height-field ground** (`shared/terrain-math.js`).
 - **Waking and knocking**: a dynamic thing at rest that no hand rule holds fixed
   (not locked, under nothing locked, holding nothing locked) is a sleeping body.
   It wakes when a moving body touches it (a contact within the speculative
@@ -346,7 +346,7 @@ contract: docs/design/PHYSICS-DIRECTION.md.
 - Between entries, ticks are pure advancement. Clients present the engine's
   state interpolated between ticks at display time — exact sim time, no
   extrapolation, and no sim number is ever read back from the display
-  (client/lib/thingphysics.js).
+  (client/lib/hand-actions.js).
 
 ### 5.1. One clock for presence and the sim
 
@@ -359,7 +359,7 @@ contract: docs/design/PHYSICS-DIRECTION.md.
   echoed) is answered `{t0, t}`; the offset is `t − (t0 + t1) / 2`, and the
   smallest recent round trip wins (queuing only adds delay). A frame's `t` is
   a one-way fallback until the first round trip
-  (`client/lib/serverclock.js`).
+  (`client/lib/server-clock.js`).
 - **Every presence sample may carry its capture time and count**: `t` on the
   authority's clock (from the sender's estimate, sent once a round trip has
   measured it) and `seq`, the sender's own count. Receivers interpolate at
@@ -393,7 +393,7 @@ version; it reads only what is stamped in entries; it advances by ticks; it
 reads the shapes (§3.1) and properties (§3.2) it declares, with their stated
 meanings of absence, and refuses honestly what it can't carry. To
 be carried, it registers beside eidosim in the authority's engine table
-(`ENGINES` in `shared/protocol/simlayer.js`) under its version, with that version's
+(`ENGINES` in `shared/protocol/sim-layer.js`) under its version, with that version's
 digests in `spec/conformance/physics/`, and passes the
 same conformance (§8). An engine only the server carries would need the
 server to stream its state to clients as presence — never folded — while
@@ -406,7 +406,7 @@ the log stays exact for everyone.
 - **Rests**: every rest in a log MUST equal the carried engine's result for
   its launch (the sim layer's `checks.disagree` is empty).
 - **Cross-engine**: results MUST be bit-identical across JavaScript
-  engines (test/shared/simmath-test.ts for the kernel, bun against node or deno; the `browser` suite
+  engines (test/shared/sim-math-test.ts for the kernel, bun against node or deno; the `browser` suite
   runs the fold/authority core in headless Chromium byte for byte against bun,
   not the kernel).
 - `bun test/gate/run.ts phys physlive physseeds` runs the physics suites:

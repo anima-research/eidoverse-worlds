@@ -1,27 +1,27 @@
 import { CONFIG, report, bus, nameFromJoinAck, LAST_WORLD_KEY, TAB_WORLD_KEY, pickWorld, rememberedWorlds, isWorldName } from './base.js';
 import { avatarMounts } from './player/mounts.js';
 import { hydrate as shadowHydrate, reset as shadowReset, state as shadowState, applyView } from './state.js';
-import { hear } from '../../shared/chatwindow.js';
+import { hear } from '../../shared/chat-window.js';
 import { refusalText } from '../../shared/protocol/refusal.js';
 import { helloOf, refusalWords, NEWER_ENGINE } from '../../shared/protocol/hello.js';
 import { pending, P } from './render/scheduler.js';
-import { wingFoldPresence } from '../../shared/wingpresence.js';
-import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf, applyPresenceWire, applyStalledWire } from '../../shared/presencewire.js';
-import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './serverclock.js';
+import { wingFoldPresence } from '../../shared/wing-presence.js';
+import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf, applyPresenceWire, applyStalledWire } from '../../shared/presence-wire.js';
+import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './server-clock.js';
 import { presence } from './ui/presence.js';
 import { logChat, noteTyping, noteHistoryContext, resyncChatAfter, moderatorHeader } from './ui/chat.js';
 import { markPhase, refuseBoot, waitBoot } from './boot.js';
-import { showOldFormat } from './ui/upgradeview.js';
-import { OLD_FORMAT_SPLASH } from '../../shared/oldformat.js';
+import { showOldFormat } from './ui/upgrade-view.js';
+import { OLD_FORMAT_SPLASH } from '../../shared/old-format.js';
 import { makeReplica } from '../../shared/protocol/replica.js';
 import { redialer, REDIAL } from '../../shared/redial.js';
 import { actorName } from '../../shared/protocol/names.js';
 import { refusalFix } from '../../shared/protocol/consent.js';
 import { bodyAvoidRadius } from '../../shared/spawn.js';
-import { gpuName } from './xr/pcheadset.js';
+import { gpuName } from './xr/pc-headset.js';
 import { stepSpeechNotice } from '../../shared/speech.js';
 import { SAMPLE_BYTES } from '../../shared/live-edit.js';
-import { CHORD } from './ui/commandbar.js';
+import { CHORD } from './ui/command-bar.js';
 export const replica = makeReplica({ freeze: CONFIG.dev });
 /** Is this client in a world (it has adopted the authority's cut)? */
 export const replicaActive = () => replica.active;
@@ -827,7 +827,7 @@ async function handle(msg, at) {
       break;
 
     case 'typing':
-      // 'off' takes a cue down at once (voicemouths.js's 🎙); anything else is a typing cue, held for 4 s
+      // 'off' takes a cue down at once (voice-mouths.js's 🎙); anything else is a typing cue, held for 4 s
       if (msg.id !== net.myId && msg.state === 'off') remotes.get(msg.id)?.avatar?.setTyping(null);
       else if (msg.id !== net.myId) {
         noteTyping(msg.id);

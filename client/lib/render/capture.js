@@ -1,6 +1,6 @@
 import { THREE, renderer, scene, camera } from '../core.js';
 import { renderWorld } from './render.js';
-import { armShadowCache } from './shadowcache.js';
+import { armShadowCache } from './shadow-cache.js';
 import { settleExposure, drawStill } from './post.js';
 import { settleMirrors } from './mirrors.js';
 
@@ -55,7 +55,7 @@ export function captureFrame(opts = null) {
   try {
     armShadowCache(performance.now());   // a map dirtied since the last frame is redrawn for this pose (shadow-cache SN1)
     settleExposure();   // a still takes its converged exposure at once, never a frame of an eye still adapting (post.js)
-    // A deferred shader link skips its object's draw (syncgate.js), and the frame sent is the only one: so the draw
+    // A deferred shader link skips its object's draw (sync-gate.js), and the frame sent is the only one: so the draw
     // runs in the sync gate's one-shot scope, where every link (except a giant > 400 KB program) completes before draw.
     // Under TAA the still is its draws averaged (post.js drawStill), every one of them in that scope.
     const gate = globalThis.__syncGate, still = () => drawStill(() => { settleMirrors(); renderWorld(); });
@@ -119,7 +119,7 @@ const _at = new THREE.Vector3();
 
 /** Pose the live camera (eye position + look-at) and capture. The camera is
  *  deliberately NOT restored — the callers are spectator sessions whose
- *  camera exists to be driven by requests (the screenshot: net_capture.js). */
+ *  camera exists to be driven by requests (the screenshot: net-capture.js). */
 export function captureFrom(eye, lookAt, opts = null) {
   camera.position.copy(eye);
   camera.lookAt(_at.copy(lookAt));

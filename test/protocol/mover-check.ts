@@ -37,7 +37,7 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
 // ---- D: the drift guard ----
 {
   const agent = src("mcpl/agent.ts"), auth = ["shared/protocol/authority.js", ...fs.readdirSync(path.join(ENGINE, "shared/protocol/authority")).filter((f) => f.endsWith(".js")).sort().map((f) => "shared/protocol/authority/" + f)].map(src).join("\n"), ctrl = src("client/lib/player/controller.js"),
-    coll = src("client/lib/colliders.js"), scale = src("shared/bodyscale.js"), thing = src("client/lib/thingphysics.js");
+    coll = src("client/lib/colliders.js"), scale = src("shared/body-scale.js"), thing = src("client/lib/hand-actions.js");
   const own = {
     agent: fs.readdirSync(path.join(ENGINE, "mcpl")).filter((f) => /^agent(-[a-z]+)?\.ts$/.test(f)).map((f) => src("mcpl/" + f)).join("\n").match(/^const (WALK|RUN|ARRIVE)\b\s*=.*$/m)?.[0] ?? null,   // the agent and its pieces
     authority: auth.match(/^const TRACK\s*=.*$/m)?.[0] ?? null,
@@ -51,7 +51,7 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
   const stepOf = { agent: own.agent ? "none (terrain only: no floors)" : "mover", authority: auth.match(/step:\s*([\d.]+)/)?.[1] ?? "mover", client: coll.match(/^const STEP\s*=\s*([\d.]+)/m)?.[1] ?? "mover" };
   const same = Object.values(own).every((v) => v === null || (Array.isArray(v) && v.length === 0));
   ok(same, "D1 no walker carries its own locomotion numbers or stride (agent WALK/RUN/ARRIVE, authority TRACK, colliders STEP/TALL, bodyscale COLLIDER_R), and the controller paces and strides through the mover (walkSpeed, stickSpeed, stepWalk)", { own, "is a 0.7 m ledge a floor? step =": stepOf });
-  for (const [f, s] of [["mcpl/agent.ts", agent], ["shared/protocol/authority.js", auth], ["client/lib/player/controller.js", ctrl], ["client/lib/colliders.js", coll], ["shared/bodyscale.js", scale], ["client/lib/thingphysics.js", thing]])
+  for (const [f, s] of [["mcpl/agent.ts", agent], ["shared/protocol/authority.js", auth], ["client/lib/player/controller.js", ctrl], ["client/lib/colliders.js", coll], ["shared/body-scale.js", scale], ["client/lib/hand-actions.js", thing]])
     ok(/from ["'](\.\.?\/)+(shared\/)?mover\.js["']|from ["']\.\.\/mover\.js["']/.test(s), `D2 ${f} reads shared/mover.js`);
 }
 
@@ -104,7 +104,7 @@ if (M) {
 
   // ---- A: agreement with the real authority, and with the client's body ----
   { const { request } = await import(ENGINE + "shared/protocol/authority.js");
-    const { openWorld } = await import(ENGINE + "test/harness/filehost.ts");
+    const { openWorld } = await import(ENGINE + "test/harness/file-host.ts");
     const root = scratch("mover"); const clock = labClock(1_700_000_000_000);
     const call = (actor, verb, args = {}, step = 100) => { clock.advance(step); return request(openWorld(root, "walk"), actor, verb, args); };
     call("olive", "create-world", { title: "walk" });
@@ -150,7 +150,7 @@ if (M) {
     const hop = call("ann", "move", { to: [0, 0, 3.9] }, 100); ok(hop.ok, "A4 3.9 m is within it", hop.refused);
     const again = call("ann", "move", { to: [0, 0, 3.9 + 0.8] }, 100); ok(again.refused?.code === "too-fast" && near(Number(again.refused.reason.match(/cover ([\d.]+)/)?.[1]), tokensAfter(0.1, 100), 1e-3), "A4 …and the metres it says are left (0.8 asked) are the mover's bucket (0.1 + 0.6 = 0.7)", again.refused);
     // the client's body is the mover's
-    const BS = await import(ENGINE + "shared/bodyscale.js");
+    const BS = await import(ENGINE + "shared/body-scale.js");
     const c1 = BS.colliderFor(1), c2 = BS.colliderFor(2), m1 = capsule(1), m2 = capsule(2);
     ok(near(c1.r, m1.r) && near(c1.tall, m1.tall) && near(c2.r, m2.r) && near(c2.tall, m2.tall) && near(c1.r, 0.2) && near(c1.tall, 1.7), "A5 the client's walking capsule is the mover's body (0.2 × 1.7, scaled)", { c1, m1 });
     ok(BS.canMantle === canMantle && canMantle(0.8, 1) === false && canMantle(0.81, 1) === true && canMantle(1.7, 1) === true && canMantle(1.71, 1) === false, "A5 the client's mantle starts where the mover's step ends (0.8 m) and reaches its height (1.7 m)");
@@ -160,7 +160,7 @@ if (M) {
   // were refused too-fast. Run as the real server opens a world (openLive with no clock of its own), the wall stepped
   // back 1.5 s after the arrival; 2 m every 0.4 s (5 m/s: under the track's 6) must each be accepted.
   { const { request } = await import(ENGINE + "shared/protocol/authority.js");
-    const { openLive } = await import(ENGINE + "test/harness/labhost.ts");
+    const { openLive } = await import(ENGINE + "test/harness/lab-host.ts");
     const root = scratch("mover-pace"), dir = path.join(root, "worlds", "pace"); fs.mkdirSync(dir, { recursive: true });
     const w = openLive(dir, "pace", { custodyFile: path.join(root, "custody.json"), nameOf: () => null, kindOf: () => "human", scripts: null });
     const steps = []; let arrived = null;
@@ -237,13 +237,13 @@ if (M) {
     "W8 no dive there either: the controller's level dive and its wading read the level only through levelHere (mediumOf), never waterLevel() directly", { reads, here, dive: body("levelDiveWater").slice(0, 200) });
 }
 { // G: THE GROUND (owner 22:34, holes review H2). The authority judges a body on the same ground the walker walks on: the
-  // terrain heightfield (shared/terrainmath.js over @world's terrain) and the water (the mover's own water law). Every row
+  // terrain heightfield (shared/terrain-math.js over @world's terrain) and the water (the mover's own water law). Every row
   // runs the SAME stride through stepWalk and through the real authority's `move`, and requires the same verdict: what the
   // mover accepts is accepted at the same millimetre; the stride the mover refuses is refused. Then placement on the hill.
   const { stepWalk, walkToward, MOVER } = await import(ENGINE + "shared/mover.js");
-  const { terrainParams, makeHeightField } = await import(ENGINE + "shared/terrainmath.js");
+  const { terrainParams, makeHeightField } = await import(ENGINE + "shared/terrain-math.js");
   const { request } = await import(ENGINE + "shared/protocol/authority.js");
-  const { openWorld } = await import(ENGINE + "test/harness/filehost.ts");
+  const { openWorld } = await import(ENGINE + "test/harness/file-host.ts");
   const root = scratch("ground"); const clock = labClock();
   const call = (world, actor, verb, args = {}, step = 100) => { clock.advance(step); return request(openWorld(root, world), actor, verb, args); };
   const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -435,7 +435,7 @@ if (M) {
   // phantom metre and more), so the authority commits NO ground until the grid is here (terrainshape's own rule; the
   // browser and the agent keep their last ground): ground-seated placement and a walk are refused with words, nothing is
   // logged; an arrival on dry ground (no ground read) still lands. Once the grid is registered: seated on the heightmap.
-  { const { registerGrid } = await import(ENGINE + "shared/terrainshape.js");
+  { const { registerGrid } = await import(ENGINE + "shared/terrain-shape.js");
     const REF = "store/heightmaps/f3f3f3f3f3f3f3f3.json", HM = { amplitude: 3, size: 80, heightmap: { grid: REF, min: 0, max: 0.01 } };
     call("hm", "olive", "create-world", { title: "hm" });
     ok(ground("hm", HM).ok, "GH0 a heightmap terrain whose grid isn't on this server");

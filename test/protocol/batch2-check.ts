@@ -13,7 +13,7 @@
 //   S  sound: src, the authority's clock (t0), the play reaction, ranges, the falloff that reaches silence, no start-paused
 //   M  media links: the tiers (store / trusted host / untrusted link / refused) and who may fetch
 //   L  look-at: the shape, the target, one driver per node, the turn, the editor's name for it
-//   C  Credits: History grouped by person (shared/credits.js, client/lib/edit/historyrows.js)
+//   C  Credits: History grouped by person (shared/credits.js, client/lib/edit/history-rows.js)
 //   A  what an agent reads: help, schema, look's says
 //   K  kept: what held before batch 2, unchanged
 // @ts-nocheck
@@ -26,7 +26,7 @@ import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
 import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 // --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
@@ -36,10 +36,10 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 // [name, file (from the tree root), find, replace, cases that must turn red]
 const MUTANTS: [string, string, string, string, string[]][] = [
   ["the authority checks a picture's or sound's src", "shared/protocol/schema-check.js", 'if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }', "}", ["P2", "S1"]],
-  ["a link must be https", "shared/mediasrc.js", "if (u.protocol !== 'https:') return", "if (false) return", ["P2", "M1"]],
-  ["a link may not name an address or a local host", "shared/mediasrc.js", "if (/^\\[|^\\d+(\\.\\d+){3}$|^\\d+$|^0x/i.test(host) || !host.includes('.') || LOCAL.test(host) || /(^|[^0-9])\\d{1,3}([.-]\\d{1,3}){3}([^0-9]|$)/.test(host))", "if (false)", ["P2", "M1"]],
-  ["an untrusted link is fetched only with the viewer's opt-in", "shared/mediasrc.js", "(t.tier === 'link' && allowUntrusted === true)", "(t.tier === 'link')", ["M2"]],
-  ["the allowlist decides trusted", "shared/mediasrc.js", "return { tier: hosts.some((p) => hostMatch(host, p)) ? 'host' : 'link'", "return { tier: 'link'", ["M1", "S1"]],
+  ["a link must be https", "shared/media-src.js", "if (u.protocol !== 'https:') return", "if (false) return", ["P2", "M1"]],
+  ["a link may not name an address or a local host", "shared/media-src.js", "if (/^\\[|^\\d+(\\.\\d+){3}$|^\\d+$|^0x/i.test(host) || !host.includes('.') || LOCAL.test(host) || /(^|[^0-9])\\d{1,3}([.-]\\d{1,3}){3}([^0-9]|$)/.test(host))", "if (false)", ["P2", "M1"]],
+  ["an untrusted link is fetched only with the viewer's opt-in", "shared/media-src.js", "(t.tier === 'link' && allowUntrusted === true)", "(t.tier === 'link')", ["M2"]],
+  ["the allowlist decides trusted", "shared/media-src.js", "return { tier: hosts.some((p) => hostMatch(host, p)) ? 'host' : 'link'", "return { tier: 'link'", ["M1", "S1"]],
   ["text length caps count graphemes", "shared/protocol/schema-check.js", "const n = typeof x === \"string\" ? graphemes(x) : Array.isArray(x) ? x.length : 0;", "const n = typeof x === \"string\" ? x.length : Array.isArray(x) ? x.length : 0;", ["P3", "W5"]],
   ["text length caps", "shared/protocol/schema-check.js", "if (cap !== undefined && n > cap) refuse(", "if (false) refuse(", ["P3", "W5", "W1"]],
   ["required fields", "shared/protocol/schema-check.js", "for (const k of def.required ?? []) if (v[k] === undefined) refuse(", "for (const k of []) if (v[k] === undefined) refuse(", ["W1"]],
@@ -53,24 +53,24 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["quoted escapes « »", "shared/text.js", ".replace(/«/g, '‹‹').replace(/»/g, '››')", "", ["W9"]],
   ["the translator maps practice into text", "tools/import-v1/translate-v1.js", "if (typeof v.practice === \"string\" && v.practice.trim()) out.text =", "if (false) out.text =", ["T1"]],
   ["the translator maps markedEntity into marks", "tools/import-v1/translate-v1.js", "if (typeof v.markedEntity === \"string\" && v.markedEntity) out.marks =", "if (false) out.marks =", ["T1"]],
-  ["the authority stamps a sound's t0", "shared/protocol/authority/followups.js", "const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", "return o; const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", ["S2", "S3", "S4"]],
-  ["a resume restamps", "shared/protocol/authority/followups.js", "if (p && p.playing !== false && p.src === v.src && v.t0 !== undefined) return o;", "if (p && p.src === v.src && v.t0 !== undefined) return o;", ["S3"]],
+  ["the authority stamps a sound's t0", "shared/protocol/authority/follow-ups.js", "const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", "return o; const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", ["S2", "S3", "S4"]],
+  ["a resume restamps", "shared/protocol/authority/follow-ups.js", "if (p && p.playing !== false && p.src === v.src && v.t0 !== undefined) return o;", "if (p && p.src === v.src && v.t0 !== undefined) return o;", ["S3"]],
   ["the play reaction", "shared/protocol/authority/use.js", "if (h?.kind === \"play\") { const cur = e.c.sound;", "if (false) { const cur = e.c.sound;", ["S4"]],
   ["near ≤ radius", "shared/protocol/schema-check.js", "v.near > v.radius) refuse(\"bounds\"", "false) refuse(\"bounds\"", ["S5"]],
-  ["radius cap 200", "shared/protocol/componentspec.js", "radius: { min: 1, max: 200 }, src:", "radius: { min: 1, max: 400 }, src:", ["S5"]],
+  ["radius cap 200", "shared/protocol/component-spec.js", "radius: { min: 1, max: 200 }, src:", "radius: { min: 1, max: 400 }, src:", ["S5"]],
   ["the falloff reaches silence (no taper)", "shared/sound.js", "return inv * (1 - t) * (1 - t);", "return inv;", ["S6"]],
   ["the falloff is 0 at radius", "shared/sound.js", "if (d >= radius) return 0;", "", ["S6"]],
-  ["a sound plays by default (R: no start-paused)", "shared/protocol/componentspec.js", "defaults: { playing: true, loop: true, volume: 0.8,", "defaults: { playing: false, loop: true, volume: 0.8,", ["S7"]],
-  ["the defaults are written out (picture)", "shared/protocol/componentspec.js", "defaults: { lit: \"scene\", width: 1 }, required: [\"src\"]", "required: [\"src\"]", ["P1"]],
+  ["a sound plays by default (R: no start-paused)", "shared/protocol/component-spec.js", "defaults: { playing: true, loop: true, volume: 0.8,", "defaults: { playing: false, loop: true, volume: 0.8,", ["S7"]],
+  ["the defaults are written out (picture)", "shared/protocol/component-spec.js", "defaults: { lit: \"scene\", width: 1 }, required: [\"src\"]", "required: [\"src\"]", ["P1"]],
   ["look-at's target names something", "shared/protocol/authority/checks.js", "if (!s.entities[T] || T === \"@world\") refuse(\"not-found\", `${at}.target", "if (false) refuse(\"not-found\", `${at}.target", ["L2"]],
   ["look-at's @-words are a closed list", "shared/protocol/authority/checks.js", "if (typeof T === \"string\" && T.startsWith(\"@\") && !LOOK_WORDS.includes(T)) refuse(", "if (false) refuse(", ["L2"]],
   ["look-at can't face itself or what rides it", "shared/protocol/authority/checks.js", "if (T === id || ancestors(s, T).includes(id)) refuse(\"loop\"", "if (false) refuse(\"loop\"", ["L2"]],
   ["one driver per node", "shared/protocol/authority/checks.js", "refuse(\"conflict\", `${node ? `${id}'s ${node}` : id} already turns by", "void (\"conflict\", `${node ? `${id}'s ${node}` : id} already turns by", ["L3"]],
   ["a dynamic thing can't look-at", "shared/protocol/authority/checks.js", "if (isLookAt(comp) && e?.c.physics?.kind === \"dynamic\") refuse(\"conflict\"", "if (false) refuse(\"conflict\"", ["L3"]],
-  ["evalLookAt clamps to its limits", "shared/lookat.js", "const clamp = (x, lim) => (Array.isArray(lim) && lim.length === 2 ? Math.min(lim[1], Math.max(lim[0], x)) : x);", "const clamp = (x) => x;", ["L6"]],
-  ["evalLookAt slews at speed", "shared/lookat.js", "const ang = qangle(from, want), step = Math.min(speed, 20 * Math.PI) * Math.max(0, dt);", "const ang = qangle(from, want), step = Infinity;", ["L6"]],
-  ["evalLookAt: no heading straight above", "shared/lookat.js", "if (h < 1e-6) {", "if (false) {", ["L6"]],
-  ["the editor writes look-at", "shared/editschema.js", "LookAt: ['look-at', { target: '@viewer' }]", "LookAt: ['look', {}]", ["L5"]],
+  ["evalLookAt clamps to its limits", "shared/look-at.js", "const clamp = (x, lim) => (Array.isArray(lim) && lim.length === 2 ? Math.min(lim[1], Math.max(lim[0], x)) : x);", "const clamp = (x) => x;", ["L6"]],
+  ["evalLookAt slews at speed", "shared/look-at.js", "const ang = qangle(from, want), step = Math.min(speed, 20 * Math.PI) * Math.max(0, dt);", "const ang = qangle(from, want), step = Infinity;", ["L6"]],
+  ["evalLookAt: no heading straight above", "shared/look-at.js", "if (h < 1e-6) {", "if (false) {", ["L6"]],
+  ["the editor writes look-at", "shared/edit-schema.js", "LookAt: ['look-at', { target: '@viewer' }]", "LookAt: ['look', {}]", ["L5"]],
   ["look says what it says", "shared/protocol/authority/reads.js", "    ...sayOf(st, e.c), ...whyNot(real, id, actor, acts) };", "    ...whyNot(real, id, actor, acts) };", ["A1", "P5", "W4"]],
   ["credits count change entries, not acts (a refused act changed nothing)", "shared/credits.js", "const ops = caused.get(e.seq); if (!ops) continue;", "const ops = caused.get(e.seq) ?? (e.body?.refused ? [{ verb: e.verb, id, comp: \"label\" }] : null); if (!ops) continue;", ["C2"]],
   ["credits: play isn't authorship", "shared/credits.js", "if (!BUILDING.has(verb)) continue;", "", ["C3"]],
@@ -89,15 +89,15 @@ const D = await import(TREE + "shared/protocol/authority.js");
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
-const ES = await import(TREE + "shared/editschema.js");
+const ES = await import(TREE + "shared/edit-schema.js");
 const TX = await import(TREE + "shared/text.js");
-const MS = await import(TREE + "shared/mediasrc.js");
+const MS = await import(TREE + "shared/media-src.js");
 const SN = await import(TREE + "shared/sound.js");
-const LA = await import(TREE + "shared/lookat.js");
+const LA = await import(TREE + "shared/look-at.js");
 const CR = await import(TREE + "shared/credits.js");
-const HR = await import(TREE + "client/lib/edit/historyrows.js");
+const HR = await import(TREE + "client/lib/edit/history-rows.js");
 const TV1 = await import(TREE + "tools/import-v1/translate-v1.js");
-(globalThis as any).__LC = await import(TREE + "shared/libcredits.js");
+(globalThis as any).__LC = await import(TREE + "shared/lib-credits.js");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("b2");
 
@@ -413,7 +413,7 @@ const cases: Case[] = [
       const people = CR.creditsOf?.(s.entries(), "gate") ?? null;
       return { opened: comp(s, "gate", "openable")?.open, who: people?.map((p: any) => p.by) }; },
     good: (o) => o.opened === true && JSON.stringify(o.who) === '["bob"]' },
-  { id: "C4", what: "History's filter modes (client/lib/edit/historyrows.js): by person keeps one person's rows; biggest contributors ranks by deeds", run() {
+  { id: "C4", what: "History's filter modes (client/lib/edit/history-rows.js): by person keeps one person's rows; biggest contributors ranks by deeds", run() {
       const f = HR.historyView; if (!f) return { none: true };
       const nameOf = (id: string) => ({ "u-a": "Ann", "u-b": "Bob" } as any)[id] ?? id;
       const E = [

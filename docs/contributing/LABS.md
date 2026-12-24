@@ -11,7 +11,7 @@ to the moment an owner described, and renders or measures it. They are how the g
 a held crate drawn in the wrong place, a stack that settled late). The gym is a world on the Anima Labs server where Rabscuttle tests the engine by hand. Reproductions are not tests: one is keyed
 to one world's entities and one day's question, and it rots when the world changes. The method is
 what lasts; most of the files were cut on 2026-10-15 (`git show --stat e414ab3d` lists them);
-`test/labs/palm-frame.lab.ts` and `test/labs/wsettings.lab.ts` stay as examples.
+`test/labs/palm-frame.lab.ts` and `test/labs/world-settings.lab.ts` stay as examples.
 
 ## The method
 1. **Copy the world, never lab the live one.** `mkdir -p /tmp/lab && cp -r worlds/<name> /tmp/lab/` and
@@ -33,9 +33,9 @@ headless-browser scaffolding rather than from scratch.
 
 ## The shader budget lab
 
-`test/labs/shaderbudget.lab.mjs` drives the real client on headless Chromium's WebGL 2 (SwiftShader) and counts every
+`test/labs/shader-budget.lab.mjs` drives the real client on headless Chromium's WebGL 2 (SwiftShader) and counts every
 `shaderSource`, `compileShader` and `linkProgram` call. It is not gated; the gated rows are
-`test/client/shaderbudget-test.mjs` and `test/server/shader-refused-test.ts`. It has three arms:
+`test/client/shader-budget-test.mjs` and `test/server/shader-refused-test.ts`. It has three arms:
 
 - `plain`: the world's `capacity.shaderKB` is set to 50. A lit thing, a thing sharing its material and an
   `antra/instances` thing are refused and drawn plain. The chip and the flight recorder say so.
@@ -44,9 +44,9 @@ headless-browser scaffolding rather than from scratch.
   cloudless and paints, and the ordinary-material headroom pin is checked.
 
 ```sh
-bun test/labs/shaderbudget.lab.mjs                        # plain and recovery, about a minute on Linux
-SB_ARMS=sky bun test/labs/shaderbudget.lab.mjs            # the sky, about two minutes
-SB_ARMS=sky bun test/labs/shaderbudget.lab.mjs --mutate-no-fall   # the sky's responder removed: its rows go red
+bun test/labs/shader-budget.lab.mjs                        # plain and recovery, about a minute on Linux
+SB_ARMS=sky bun test/labs/shader-budget.lab.mjs            # the sky, about two minutes
+SB_ARMS=sky bun test/labs/shader-budget.lab.mjs --mutate-no-fall   # the sky's responder removed: its rows go red
 ```
 
 Run it under a memory guard: headless Chromium renders on the CPU. A host whose Chromium has no WebGL 2 context marks
@@ -76,7 +76,7 @@ Run one by hand when its area changes:
   thumb, reset to defaults, the low and high grades, Settings › VR's sliders.
 - `test/labs/xr-lifecycle.lab.mjs` runs `test/client/xr-lifecycle-probe.mjs` with `--full`: every row, re-entry
   included.
-- `test/labs/xr-quad-softswap.lab.mjs` runs `test/client/xr-quad-softswap-probe.mjs` with `--full`: every row, the
+- `test/labs/xr-quad-soft-swap.lab.mjs` runs `test/client/xr-quad-soft-swap-probe.mjs` with `--full`: every row, the
   ring's show-all rows included.
 
 ```sh
@@ -89,7 +89,7 @@ The gate runs video-probe's smoke pass on Linux only (`// gate: os=linux`, #499)
 a real mediamtx appliance, look says live, the audio track is wired, and taking the screen down closes the session.
 `test/labs/video-full.lab.ts` runs the same file with `LAB_FULL=1`: those rows, then the publisher stopping (the screen
 leaves `playing`, look says offline) and restarting (it plays again on its own). Run it on any OS, with `mediamtx` and
-`ffmpeg` on PATH, when `client/lib/realize/videos.js`, `server/videosources.ts`, `deploy/projector/` or the mediamtx pin
+`ffmpeg` on PATH, when `client/lib/realize/videos.js`, `server/video-sources.ts`, `deploy/projector/` or the mediamtx pin
 changes. The client's logic (the screen cap, pacing, refusals, the stall and backoff, the gain) is
 `test/client/videos-test.mjs`, and the broker's is video-check and video-join-check, all gated on every OS.
 
@@ -103,7 +103,7 @@ Two suites prove their tests by mutation: each removes one seam in a copy of the
 the row it names goes red. Every mutant is detected, but they take minutes, so they run by hand when their area
 changes. Their anchors stay checked by the gate's `mutant-anchors-check`, so a moved line can't kill a mutant unseen.
 
-- `test/labs/modserver-mutants.lab.ts` is the server half of roles and moderation: each mutant runs all of
+- `test/labs/mod-server-mutants.lab.ts` is the server half of roles and moderation: each mutant runs all of
   identity-check (about 15 min at load ~40). Run it when server/ moderation, access or account-age code changes.
 - `test/labs/body-state-mutation.lab.ts` covers the seams body-state-test and effective-test's seated-size rows rely
   on (about 140 s per OS). Run it when mcpl/body-state.ts, the agent's pose wire or effective-test changes.

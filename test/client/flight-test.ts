@@ -36,12 +36,12 @@ import {
   denyAllConsent, fakeConsent, BREATH, airspeedAfter, leafLateralSwing, bestGlide,
   takeOff, LEAF_PRESETS, foldDown, unfold,
 } from '../../shared/flight.js';
-import { pilotInput, pilotHelp, DEFAULT_AUTHORITY } from '../../shared/flightpilot.js';
+import { pilotInput, pilotHelp, DEFAULT_AUTHORITY } from '../../shared/flight-pilot.js';
 import { actions } from '../../shared/input.js';
 /** Held keys through the real translator (shared/input.js), as the client's frame loop reads them. */
 const keyed = (codes: string[] = []) => actions(new Set(codes));
-import { inspectBody, WING_RE, WING_NAMES } from '../../shared/flightbody.js';
-import { denyAllFlight, devFlightProvider, worldFlightProvider, resolveFlight } from '../../shared/flightcap.js';
+import { inspectBody, WING_RE, WING_NAMES } from '../../shared/flight-body.js';
+import { denyAllFlight, devFlightProvider, worldFlightProvider, resolveFlight } from '../../shared/flight-cap.js';
 import { readFileSync } from 'node:fs';
 import { suite } from "../gate/suite.ts";
 import { slashed } from "../gate/common.ts";
@@ -856,15 +856,15 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
     return out;
   };
   const runtime = [...walk('client'), ...walk('server'), ...walk('mcpl')];
-  // THE MODULE LIST COMES FROM DISK, not from a prefix: leafforce.js is flight
+  // THE MODULE LIST COMES FROM DISK, not from a prefix: leaf-force.js is flight
   // code (the R2 leaf; mcpl/physics.ts imports it) and its name does not contain
   // "flight", so a scan for `shared/flight` misses its importers. Enumerating
   // the directory means a new module cannot quietly widen the boundary.
   const FLIGHT_MODULES = readdirSync('shared')
-    .filter(f => /^(flight|leafforce)/.test(f) && f.endsWith('.js'))
+    .filter(f => /^(flight|leaf-force)/.test(f) && f.endsWith('.js'))
     .map(f => f.replace(/\.js$/, ''));
   check(`the flight module family is enumerated, not guessed (${FLIGHT_MODULES.length})`,
-        FLIGHT_MODULES.length >= 5 && FLIGHT_MODULES.includes('leafforce'),
+        FLIGHT_MODULES.length >= 5 && FLIGHT_MODULES.includes('leaf-force'),
         FLIGHT_MODULES.join(', '));
   const importsFlight = (src: string) =>
     FLIGHT_MODULES.some(m => new RegExp(`from ['"][^'"]*shared/${m}\\.js['"]`).test(src));
@@ -873,7 +873,7 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
   // and the client controller, on the same integrator (a human and an agent in
   // one sky must share physics or the bench proves nothing). What each must DO:
   // resolve a capability that defaults to deny, and refuse audibly.
-  // mcpl/physics.ts and mcpl/agent.ts import only leafforce.js (the leaf forces
+  // mcpl/physics.ts and mcpl/agent.ts import only leaf-force.js (the leaf forces
   // on the headless Bullet stand-in). They take no capability decision (their
   // caller already resolved one), so they are listed here rather than exempted
   // and the per-importer checks below skip them.
@@ -1229,7 +1229,7 @@ console.log('\nFLOWN -- four faults a human found that no assertion had');
 // LEAF FORCES (merged from flight-headless-test): a broadside wing plate, synthetic; and, with the ragdoll's rig.json
 // (MYTHOS_RIG_JSON, a host file), the wing bodies' share of the drag and their terminal speed against the chest's
 {
-  const { DEFAULT_LEAF_FORCE: L, terminalOf, leafForceFor } = await import('../../shared/leafforce.js');
+  const { DEFAULT_LEAF_FORCE: L, terminalOf, leafForceFor } = await import('../../shared/leaf-force.js');
   const f = leafForceFor(L, { mass: 0.11, halfExtents: [0.017, 0.136, 0.096],
     vel: { x: 0, y: -6, z: 0 }, normal: { x: 0, y: 1, z: 0 }, right: { x: 1, y: 0, z: 0 } }, 0.4);
   check('a broadside wing feels lift-ward drag', f.force.y > 0, JSON.stringify(f.force));

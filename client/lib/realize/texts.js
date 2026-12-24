@@ -3,7 +3,7 @@ import { textureAnisotropy } from '../render/anisotropy.js';
 import { bus } from '../base.js';
 import { entities, drawnBagOf } from '../world.js';
 import { layoutLines } from '../../../shared/text.js';
-import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
+import { COMPONENTS } from '../../../shared/protocol/component-spec.js';
 
 const D = COMPONENTS.text.defaults;
 const LINE_PX = 96, MAX_PX = 2048, MAX_EXTENT = 30;

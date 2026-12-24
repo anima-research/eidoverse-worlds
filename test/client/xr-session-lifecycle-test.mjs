@@ -6,14 +6,14 @@
 // source-checked the wiring. The ORDER — capture (save-once) → restore listener BEFORE setSession → shim — was never
 // executed by any test.
 //
-// This drives client/lib/xr/xr_frame_clock.js's installFrameClock(), the same function xr.js calls, over
+// This drives client/lib/xr/xr-frame-clock.js's installFrameClock(), the same function xr.js calls, over
 // the sequence the review named:
 //     requestSession → setSession → session clock owns frames → end latch → desktop clock restored
 //     → second session enters and exits → stale first-session completion cannot affect the second
 //
 // The sessions are minimal fakes (IWER is only a `globals` flag here; requestSession/setSession are not
 // called): the install function runs for real, and xr.js's call order is source-checked at the end.
-import { installFrameClock, installEntryClock, clockIsRestored, captureNative, makeFrameShim } from '../../client/lib/xr/xr_frame_clock.js';
+import { installFrameClock, installEntryClock, clockIsRestored, captureNative, makeFrameShim } from '../../client/lib/xr/xr-frame-clock.js';
 import { readFileSync } from 'node:fs';
 import { suite } from "../gate/suite.ts";
 

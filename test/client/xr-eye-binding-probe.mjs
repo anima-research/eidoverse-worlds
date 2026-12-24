@@ -12,7 +12,7 @@
 //   no warm              → green (control)
 //   look-alike warm      → RED   (reproduces the bug)
 //   withXREyes warm      → green, and entry builds no scene pipeline, only the output quad (the warm still works)
-//   dual warm at load    → green (xrwarm.js path: a content warm on the desktop, then enter)
+//   dual warm at load    → green (xr-warm.js path: a content warm on the desktop, then enter)
 //
 // Run: bun test/client/xr-eye-binding-probe.mjs   (~30 s; run it under a memory guard)
 import { raw3Page, RAW3_IMPORTMAP, xrGLOrNa } from '../harness/probe-harness.mjs';
@@ -21,8 +21,8 @@ import { suite } from '../gate/suite.ts';
 const PAGE = `<!doctype html><html><body>${RAW3_IMPORTMAP}
 <script type="module">
 import * as THREE from 'three';
-import { separateXRPass, withXREyes } from './lib/xr/xrpass.js';
-import { installDualWarm } from './lib/xr/xrwarm.js';
+import { separateXRPass, withXREyes } from './lib/xr/xr-pass.js';
+import { installDualWarm } from './lib/xr/xr-warm.js';
 async function run(mode) {
   const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGPURenderer({ canvas, forceWebGL: true });

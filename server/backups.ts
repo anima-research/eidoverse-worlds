@@ -2,11 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { BACKUPS_DIR } from "./config.ts";
-import { isCacheFile } from "./statecache.ts";
+import { isCacheFile } from "./state-cache.ts";
 import { mkdirDurable, syncDir, syncTree } from "./durable.ts";
 import { WORLD_NAME_RE } from "./limits.ts";
-import { custodyFileIn } from "./keyfiles.ts";
-import { MANIFEST, backupManifestOf, checkBackupManifest } from "./custodycheck.ts";
+import { custodyFileIn } from "./key-files.ts";
+import { MANIFEST, backupManifestOf, checkBackupManifest } from "./custody-check.ts";
 
 const SUMS = "SHA256SUMS";
 export type Backup = { dir: string; files: number; bytes: number };

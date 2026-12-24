@@ -1,4 +1,4 @@
-import { offChain, solidOff } from "../simlayer.js";
+import { offChain, solidOff } from "../sim-layer.js";
 import { CTX, clockMs } from "./ctx.js";
 import { refuse } from "./refuse.js";
 import { NO_CATALOGUE, boxOfM, geomE } from "./catalogue.js";
@@ -6,11 +6,11 @@ import { boxToObb, inRect, overlap, ownAabb, ownObbs, ownSurfaces, qinv, qrot, r
 import { objectIn, partsOf } from "../objects.js";
 import { ROOTS, VOLATILE, isRoot } from "./storage.js";
 import { perceivedAround } from "../perceive.js";
-import { terrainParams, makeHeightField } from "../../terrainmath.js";
-import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrainshape.js";
+import { terrainParams, makeHeightField } from "../../terrain-math.js";
+import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrain-shape.js";
 export const WORK_BUDGET = { units: 350000, ms: 150 };
 export const WORK_METER = { units: 0 };
-// units judge the work (too-costly); the clock only shares the host's thread and says busy, never "too big" (ruling 1, 12-16: refusalcodes.js)
+// units judge the work (too-costly); the clock only shares the host's thread and says busy, never "too big" (ruling 1, 12-16: refusal-codes.js)
 const trip = (code, what, fix) => { const W = CTX.work; W.spent ??= code; W.left = -1; W.until = -Infinity;
   if (W.spent === "busy") refuse("busy", `the authority's thread was too busy to finish ${what} in the time one request may have (it's shared by every world on this server); this is the host's clock, not the work budget`, "ask again in a moment");
   refuse("too-costly", `${what} would take more of the authority's time than one request may have (it's shared by every world on this server)`, fix); };

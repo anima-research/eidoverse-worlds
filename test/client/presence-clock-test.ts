@@ -55,7 +55,7 @@ setPresence('present');
 S.check('choosing present hands back to the clock', presence() === 'present');
 
 // #530: shared presencewire stalled helpers & lite participant roster parity
-const PW = await import('../../shared/presencewire.js');
+const PW = await import('../../shared/presence-wire.js');
 {
   const r: any = { presence: 'busy', stalled: false };
   S.check('presenceMark/Label pass through voluntary presence when healthy',
@@ -74,7 +74,7 @@ const PW = await import('../../shared/presencewire.js');
     && r.presence === 'away');
 }
 {
-  const PL = await import('../../client/lib/ui/participants_lite.js');
+  const PL = await import('../../client/lib/ui/participants-lite.js');
   await PL.ensureRemote('alice', '', { stalled: true, presence: 'busy' });
   const r: any = PL.remotes.get('alice');
   S.check('lite ensureRemote preserves stalled and initial presence', r?.stalled === true && r?.presence === 'busy', r);

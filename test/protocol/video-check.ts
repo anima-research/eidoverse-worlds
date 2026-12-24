@@ -1,5 +1,5 @@
 // test/protocol/video-check.ts — the `video` component: its meaning (shared/video.js), the door, what look says, and the
-// sequencer's broker (server/videosources.ts) against a fake appliance that records every request.
+// sequencer's broker (server/video-sources.ts) against a fake appliance that records every request.
 //   bun test/protocol/video-check.ts                 every case
 //   bun test/protocol/video-check.ts --only M2,B3    just those
 //   bun test/protocol/video-check.ts --tree <dir>    against another checkout's shared/ + server/ (a mutant, the base)
@@ -22,7 +22,7 @@ import { pause, until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
@@ -38,46 +38,46 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a source is an id, never a URL", "shared/video.js", "if (/^[a-z][a-z0-9+.-]*:/i.test(id) || id.includes('/') || id.includes('.')) return", "if (false) return", ["M1"]],
   ["the inspector's sliders stop at the spec's caps", "shared/video.js", "export const VIDEO_MAX_RADIUS = 100;", "export const VIDEO_MAX_RADIUS = 200;", ["M13"]],
   ["spatial off tapers as sound's does", "shared/video.js", "v.spatial === false ? evenGainAt(d, radius) : gainAt", "v.spatial === false ? (d >= 0 && d < radius ? 1 : 0) : gainAt", ["M15"]],
-  ["the offer doesn't follow a redirect", "server/videosources.ts", "body: msg.sdp, redirect: \"error\", signal", "body: msg.sdp, signal", ["B15"]],
-  ["the state poll doesn't follow a redirect", "server/videosources.ts", "authorization: basic(s)! } : {}, redirect: \"error\", signal", "authorization: basic(s)! } : {}, signal", ["B15"]],
-  ["a session's DELETE doesn't follow a redirect", "server/videosources.ts", "headers: s.auth ? { authorization: s.auth } : {}, redirect: \"error\", signal", "headers: s.auth ? { authorization: s.auth } : {}, signal", ["B16"]],
-  ["an answer past SDP_MAX is refused", "server/videosources.ts", "  if (capped === null) {", "  if (false) {", ["B15"]],
-  ["a state reply past STATE_MAX is ignored", "server/videosources.ts", "const text = await readCapped(r, STATE_MAX); if (text === null) return;", "const text = await r.text();", ["B16"]],
-  ["set origin carries the screen to the body part", "shared/protocol/componentspec.js", "\"decal\", \"video\", \"physics\"]", "\"decal\", \"physics\"]", ["M16"]],
+  ["the offer doesn't follow a redirect", "server/video-sources.ts", "body: msg.sdp, redirect: \"error\", signal", "body: msg.sdp, signal", ["B15"]],
+  ["the state poll doesn't follow a redirect", "server/video-sources.ts", "authorization: basic(s)! } : {}, redirect: \"error\", signal", "authorization: basic(s)! } : {}, signal", ["B15"]],
+  ["a session's DELETE doesn't follow a redirect", "server/video-sources.ts", "headers: s.auth ? { authorization: s.auth } : {}, redirect: \"error\", signal", "headers: s.auth ? { authorization: s.auth } : {}, signal", ["B16"]],
+  ["an answer past SDP_MAX is refused", "server/video-sources.ts", "  if (capped === null) {", "  if (false) {", ["B15"]],
+  ["a state reply past STATE_MAX is ignored", "server/video-sources.ts", "const text = await readCapped(r, STATE_MAX); if (text === null) return;", "const text = await r.text();", ["B16"]],
+  ["set origin carries the screen to the body part", "shared/protocol/component-spec.js", "\"decal\", \"video\", \"physics\"]", "\"decal\", \"physics\"]", ["M16"]],
   ["the id grammar", "shared/video.js", "export const VIDEO_SOURCE_ID = /^[a-z][a-z0-9-]{0,39}$/;", "export const VIDEO_SOURCE_ID = /^.+$/;", ["M1", "B1"]],
   ["a stale observation reads as unknown", "shared/video.js", "if (age > SOURCE_STATE_FRESH_MS) return { state: 'unknown', ageS };", "", ["M5"]],
   ["look judges freshness on the clock the observation was stamped on", "shared/says.js", "describeVideo(c.video, sourceStateOf(c.video.source, videoStates), Date.now())", "describeVideo(c.video, sourceStateOf(c.video.source, videoStates), Number.isFinite(now) ? now : Date.now())", ["M5"]],
-  ["the inspector draws the Video card", "shared/editschema.js", "groups.push({ group: 'video', label: 'video', types: ['video'], fields });", "", ["M8"]],
-  ["Add Video takes a source by value", "shared/editschema.js", "return { ops: [OP.set(id, 'video', m.value)], errors: [] };", "return { ops: [], errors: ['no'] };", ["M8"]],
+  ["the inspector draws the Video card", "shared/edit-schema.js", "groups.push({ group: 'video', label: 'video', types: ['video'], fields });", "", ["M8"]],
+  ["Add Video takes a source by value", "shared/edit-schema.js", "return { ops: [OP.set(id, 'video', m.value)], errors: [] };", "return { ops: [], errors: ['no'] };", ["M8"]],
   ["near can't pass radius", "shared/protocol/schema-check.js", "if ((comp === \"sound\" || comp === \"video\") && obj", "if ((comp === \"sound\") && obj", ["M6"]],
-  ["a registry entry may not carry a credential in its URL", "server/videosources.ts", "&& !u.username && !u.password ? u.toString() : null", "? u.toString() : null", ["B1"]],
-  ["the broker reads the sequencer's view (components on the record), not a fold record's c", "server/videosources.ts", "const videoOf = (world: any, entity: string): any => world?.state?.entities?.[entity]?.video;", "const videoOf = (world: any, entity: string): any => world?.state?.entities?.[entity]?.c?.video;", ["B3", "B4", "B5"]],
-  ["the broker adds the operator's read credential", "server/videosources.ts", "headers: { \"content-type\": \"application/sdp\", ...(basic(src) ? { authorization: basic(src)! } : {}) }", "headers: { \"content-type\": \"application/sdp\" }", ["B3"]],
-  ["one offer every OFFER_GAP_MS", "server/videosources.ts", "if (now - last < OFFER_GAP_MS) return", "if (false) return", ["B4"]],
-  ["at most VIEWER_SESSION_CAP sessions a viewer", "server/videosources.ts", "if (screens.size >= VIEWER_SESSION_CAP) return", "if (false) return", ["B4", "B8"]],
-  ["an offer at the appliance holds its slot", "server/videosources.ts", "  for (const e of inFlight.keys()) screens.add(e);\n", "", ["B8"]],
-  ["an answer for a replaced offer is closed when it lands", "server/videosources.ts", "if (inFlight.get(msg.id) !== token) {", "if (false) {", ["B8"]],
-  ["a new session for a screen replaces the viewer's older one there", "server/videosources.ts", "  for (const old of [...SESSIONS.values()]) if (old.client === c && old.entity === msg.id) void closeSession(old, \"replaced by a newer offer\", \"replaced\");\n", "", ["B4", "B8"]],
-  ["an answered offer records its session before the old one's DELETE is awaited (#332 review 2)", "server/videosources.ts", "if (old.client === c && old.entity === msg.id) void closeSession(old,", "if (old.client === c && old.entity === msg.id) await closeSession(old,", ["B9"]],
-  ["a source that isn't publishing says so by its code, whatever its id holds (#332 review 3)", "server/videosources.ts", "isn't publishing`, \"not-publishing\");", "isn't publishing`, \"refused\");", ["B10"]],
-  ["a Location on another origin is never DELETEd with the read credential (#332 review 17)", "server/videosources.ts", "return u.origin === new URL(whep).origin ? u.toString() : null;", "return u.toString();", ["B11"]],
-  ["a session nobody could close is not taken (#332 review 27)", "server/videosources.ts", "  if (!resource) return no(\"the projector's answer named no session this server can close\", \"refused\");\n", "", ["B11"]],
-  ["an empty answer is closed and refused (#332 review 26)", "server/videosources.ts", "  if (!answer) { SESSIONS.set(s.id, s);", "  if (false) { SESSIONS.set(s.id, s);", ["B11"]],
-  ["an offer is checked against its viewer's world after the appliance answers (#332 review 28)", "server/videosources.ts", "if (c.world !== world || c.spectator || boundOf(world, msg.id) !== bound || !perceives(c, world, msg.id) || !world.clients?.has?.(c)) {", "if (boundOf(c.world, msg.id) !== bound || !perceives(c, world, msg.id) || !c.world.clients?.has?.(c)) {", ["B12"]],
-  ["an offer is checked against its source's entry after the appliance answers (#332 review 28)", "server/videosources.ts", "  if (!nowSrc || entryKey(nowSrc) !== entryKey(src)) {\n    const code", "  if (false) {\n    const code", ["B12"]],
-  ["a same-id change of an entry closes its sessions and forgets its state (#332 review 20)", "server/videosources.ts", "if (!now || entryKey(now) === entryKey(old)) continue;", "continue;", ["B13"]],
-  ["a source back ready with no baseline forgets an older offline (#332 review 36)", "server/videosources.ts", "if (prev === undefined) { forgetSourceState(s.id); return; }", "if (prev === undefined) return;", ["B14"]],
-  ["a ready path with no byte counter asserts nothing (#332 review 37)", "server/videosources.ts", "    if (!Number.isFinite(bytes)) return;\n", "", ["B14"]],
+  ["a registry entry may not carry a credential in its URL", "server/video-sources.ts", "&& !u.username && !u.password ? u.toString() : null", "? u.toString() : null", ["B1"]],
+  ["the broker reads the sequencer's view (components on the record), not a fold record's c", "server/video-sources.ts", "const videoOf = (world: any, entity: string): any => world?.state?.entities?.[entity]?.video;", "const videoOf = (world: any, entity: string): any => world?.state?.entities?.[entity]?.c?.video;", ["B3", "B4", "B5"]],
+  ["the broker adds the operator's read credential", "server/video-sources.ts", "headers: { \"content-type\": \"application/sdp\", ...(basic(src) ? { authorization: basic(src)! } : {}) }", "headers: { \"content-type\": \"application/sdp\" }", ["B3"]],
+  ["one offer every OFFER_GAP_MS", "server/video-sources.ts", "if (now - last < OFFER_GAP_MS) return", "if (false) return", ["B4"]],
+  ["at most VIEWER_SESSION_CAP sessions a viewer", "server/video-sources.ts", "if (screens.size >= VIEWER_SESSION_CAP) return", "if (false) return", ["B4", "B8"]],
+  ["an offer at the appliance holds its slot", "server/video-sources.ts", "  for (const e of inFlight.keys()) screens.add(e);\n", "", ["B8"]],
+  ["an answer for a replaced offer is closed when it lands", "server/video-sources.ts", "if (inFlight.get(msg.id) !== token) {", "if (false) {", ["B8"]],
+  ["a new session for a screen replaces the viewer's older one there", "server/video-sources.ts", "  for (const old of [...SESSIONS.values()]) if (old.client === c && old.entity === msg.id) void closeSession(old, \"replaced by a newer offer\", \"replaced\");\n", "", ["B4", "B8"]],
+  ["an answered offer records its session before the old one's DELETE is awaited (#332 review 2)", "server/video-sources.ts", "if (old.client === c && old.entity === msg.id) void closeSession(old,", "if (old.client === c && old.entity === msg.id) await closeSession(old,", ["B9"]],
+  ["a source that isn't publishing says so by its code, whatever its id holds (#332 review 3)", "server/video-sources.ts", "isn't publishing`, \"not-publishing\");", "isn't publishing`, \"refused\");", ["B10"]],
+  ["a Location on another origin is never DELETEd with the read credential (#332 review 17)", "server/video-sources.ts", "return u.origin === new URL(whep).origin ? u.toString() : null;", "return u.toString();", ["B11"]],
+  ["a session nobody could close is not taken (#332 review 27)", "server/video-sources.ts", "  if (!resource) return no(\"the projector's answer named no session this server can close\", \"refused\");\n", "", ["B11"]],
+  ["an empty answer is closed and refused (#332 review 26)", "server/video-sources.ts", "  if (!answer) { SESSIONS.set(s.id, s);", "  if (false) { SESSIONS.set(s.id, s);", ["B11"]],
+  ["an offer is checked against its viewer's world after the appliance answers (#332 review 28)", "server/video-sources.ts", "if (c.world !== world || c.spectator || boundOf(world, msg.id) !== bound || !perceives(c, world, msg.id) || !world.clients?.has?.(c)) {", "if (boundOf(c.world, msg.id) !== bound || !perceives(c, world, msg.id) || !c.world.clients?.has?.(c)) {", ["B12"]],
+  ["an offer is checked against its source's entry after the appliance answers (#332 review 28)", "server/video-sources.ts", "  if (!nowSrc || entryKey(nowSrc) !== entryKey(src)) {\n    const code", "  if (false) {\n    const code", ["B12"]],
+  ["a same-id change of an entry closes its sessions and forgets its state (#332 review 20)", "server/video-sources.ts", "if (!now || entryKey(now) === entryKey(old)) continue;", "continue;", ["B13"]],
+  ["a source back ready with no baseline forgets an older offline (#332 review 36)", "server/video-sources.ts", "if (prev === undefined) { forgetSourceState(s.id); return; }", "if (prev === undefined) return;", ["B14"]],
+  ["a ready path with no byte counter asserts nothing (#332 review 37)", "server/video-sources.ts", "    if (!Number.isFinite(bytes)) return;\n", "", ["B14"]],
   ["a reader forgets what the latest frame doesn't list (#332 review 22)", "shared/video.js", "  for (const id of [...states.observed.keys()]) if (!seen.has(id)) states.observed.delete(id);\n", "", ["M9"]],
   ["separate connection stores keep same-named source observations and admitted lists isolated (#370)", "shared/video.js", "export const createSourceStates = () => ({ observed: new Map(), admitted: new Set() });", "export const createSourceStates = () => DEFAULT_STATES;", ["M9"]],
-  ["an in-flight offer is checked against its source's entry by content, so an unrelated reload keeps it", "server/videosources.ts", "if (!nowSrc || entryKey(nowSrc) !== entryKey(src)) {", "if (nowSrc !== src) {", ["B12"]],
-  ["a session ends when its screen's video changes", "server/videosources.ts", "else if (boundOf(s.world, s.entity) !== s.bound || !perceives(s.client, s.world, s.entity)) await closeSession(s, \"the screen's video changed\", \"changed\");", "", ["B5"]],
-  ["a session ends when its viewer leaves", "server/videosources.ts", "if (!s.world?.clients?.has?.(s.client) || s.client.world !== s.world) await closeSession(s, \"the viewer left\", \"viewer-left\");\n    else ", "", ["B5"]],
-  ["a revoke closes the source's sessions", "server/videosources.ts", "for (const s of [...SESSIONS.values()]) if (s.source === id) void closeSession(s, \"the operator revoked this source\", \"revoked\");", "", ["B6"]],
-  ["closing a session deletes the appliance's resource", "server/videosources.ts", "  if (s.resource) {\n    try { const r = await fetch(s.resource, { method: \"DELETE\"", "  if (false) {\n    try { const r = await fetch(s.resource, { method: \"DELETE\"", ["B5", "B6"]],
-  ["live needs bytes flowing, not just a ready path", "server/videosources.ts", "noteSourceState(s.id, { state: bytes > prev ? \"live\" : \"offline\", at: Date.now() });", "noteSourceState(s.id, { state: \"live\", at: Date.now() });", ["B2"]],
-  ["an unreachable appliance is never guessed", "server/videosources.ts", "} catch { /* unreachable: leave it to go stale (unknown), never guess */ }", "} catch { noteSourceState(s.id, { state: \"offline\", at: Date.now() }); }", ["B2"]],
-  ["a viewer is told the state's age, never a timestamp", "server/videosources.ts", "ageMs: Math.max(0, now - o.at) }", "ageMs: o.at }", ["B7"]],
+  ["an in-flight offer is checked against its source's entry by content, so an unrelated reload keeps it", "server/video-sources.ts", "if (!nowSrc || entryKey(nowSrc) !== entryKey(src)) {", "if (nowSrc !== src) {", ["B12"]],
+  ["a session ends when its screen's video changes", "server/video-sources.ts", "else if (boundOf(s.world, s.entity) !== s.bound || !perceives(s.client, s.world, s.entity)) await closeSession(s, \"the screen's video changed\", \"changed\");", "", ["B5"]],
+  ["a session ends when its viewer leaves", "server/video-sources.ts", "if (!s.world?.clients?.has?.(s.client) || s.client.world !== s.world) await closeSession(s, \"the viewer left\", \"viewer-left\");\n    else ", "", ["B5"]],
+  ["a revoke closes the source's sessions", "server/video-sources.ts", "for (const s of [...SESSIONS.values()]) if (s.source === id) void closeSession(s, \"the operator revoked this source\", \"revoked\");", "", ["B6"]],
+  ["closing a session deletes the appliance's resource", "server/video-sources.ts", "  if (s.resource) {\n    try { const r = await fetch(s.resource, { method: \"DELETE\"", "  if (false) {\n    try { const r = await fetch(s.resource, { method: \"DELETE\"", ["B5", "B6"]],
+  ["live needs bytes flowing, not just a ready path", "server/video-sources.ts", "noteSourceState(s.id, { state: bytes > prev ? \"live\" : \"offline\", at: Date.now() });", "noteSourceState(s.id, { state: \"live\", at: Date.now() });", ["B2"]],
+  ["an unreachable appliance is never guessed", "server/video-sources.ts", "} catch { /* unreachable: leave it to go stale (unknown), never guess */ }", "} catch { noteSourceState(s.id, { state: \"offline\", at: Date.now() }); }", ["B2"]],
+  ["a viewer is told the state's age, never a timestamp", "server/video-sources.ts", "ageMs: Math.max(0, now - o.at) }", "ageMs: o.at }", ["B7"]],
 ];
 const runSelf = selfRunner("test/protocol/video-check.ts");
 if (argv.includes("--mutants")) await runMutants("video-check", MUTANTS, {
@@ -109,10 +109,10 @@ D.fixtureIds?.(true);   // fixture-ids.ts switched on THIS checkout's authority;
 const F = await import(TREE + "shared/protocol/fold.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const V = await import(TREE + "shared/video.js").catch(none);
-const VS = await import(TREE + "server/videosources.ts").catch(none);
-const ES = await import(TREE + "shared/editschema.js").catch(none);
+const VS = await import(TREE + "server/video-sources.ts").catch(none);
+const ES = await import(TREE + "shared/edit-schema.js").catch(none);
 const CO = await import(TREE + "shared/components.js").catch(none);
-const CS = await import(TREE + "shared/protocol/componentspec.js").catch(none);
+const CS = await import(TREE + "shared/protocol/component-spec.js").catch(none);
 const OBJ = await import(TREE + "shared/protocol/objects.js").catch(none);
 const root = scratch("vid");
 

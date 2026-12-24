@@ -11,9 +11,9 @@
 // Mutations (must go red, by hand): velocity.js's setupPosition patch removed (TV2, TV3, TV5); its `positionPreviousNode`
 // branch dropped (TV6); velocityOutput writing transparent surfaces too (TV7); skinning() dropped from the patch (TV4); the
 // velocity projected through the jittered matrix (TV1); taa.js's clip gamma × 100 (TG1, TC1); its disocclusion dropped (TG2);
-// post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); lightgizmo.js's fog: false dropped (TZ1);
+// post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); light-gizmo.js's fog: false dropped (TZ1);
 // auto exposure handed a node with no texture (TA1); the scene pass left to three's FRAME pull under TAA (TS2); the reactive
-// mask's motion gate dropped (TR2); sunatlas.js's test of a cascade's own tile dropped (SV1); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
+// mask's motion gate dropped (TR2); sun-atlas.js's test of a cascade's own tile dropped (SV1); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
 // (any change: 1) (TR4); TAA fed the scene colour without the bounce, or auto exposure handed it (TB1); taa.js's own
 // cam.updateMatrixWorld() in jitter dropped (TJ1); a row's subject removed (its subject check: TR1 without its sprite);
 // helpers.js: layers.js drawnLast always false (TH1), its clear alpha left at 1 or its depth fill dropped (TH2), the bare depth in the fill (TH3).
@@ -257,7 +257,7 @@ try {
 
   // TZ1: a light gizmo is an editor aid, drawn unfogged as Godot's are. Under TAA's scene pass (whose MRT builds every material
   // afresh, so it meets the scene's fog node) it keeps its own colour inside a thick fog that turns a plain sphere beside it black
-  const tz1 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL, { makeLightGizmo } = await import('/lib/render/lightgizmo.js'); p.clear();
+  const tz1 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL, { makeLightGizmo } = await import('/lib/render/light-gizmo.js'); p.clear();
     const g = makeLightGizmo(0x50e8ff), dot = g.userData.dot; dot.onBeforeRender = () => {}; dot.scale.setScalar(0.52); g.position.set(-0.9, 0, 0);   // as big as the sphere beside it: at its own 14 px this small picture blurs it
     const plain = new THREE.Mesh(new THREE.SphereGeometry(0.52, 16, 12), new THREE.MeshBasicNodeMaterial({ color: 0x50e8ff })); plain.position.set(0.9, 0, 0); p.S.add(g, plain);
     const prev = p.S.fogNode; p.S.fogNode = T.fog(T.color(0x000000), T.densityFogFactor(T.float(2)));
@@ -485,7 +485,7 @@ try {
   // SV1: the sun's cascades are fitted to one view (yours, facing -Z) and drawn by another, a mirror 1 m ahead of you looking back: slabs 4, 13
   // and 20 m behind you each darken the floor under them. By that camera's depth the last two are in a cascade whose tile does not hold them
   // (it read the neighbour's: lit); with "outside a tile is lit" they are lit still
-  const sv1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { renderer } = p, { CascadedSunShadowNode } = await import('/lib/render/sunatlas.js'), { pcf5 } = await import('/lib/render/shadowfilter.js'); p.clear();
+  const sv1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { renderer } = p, { CascadedSunShadowNode } = await import('/lib/render/sun-atlas.js'), { pcf5 } = await import('/lib/render/shadow-filter.js'); p.clear();
     const slab = (w, z, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, w === 60 ? 60 : 2), p.mat({ color: 0xc0c0c0 })); m.position.set(0, y, z); m.castShadow = m.receiveShadow = true; p.S.add(m); return m; };
     slab(60, 0, -0.05); const zs = [4, 13, 20]; for (const z of zs) slab(2, z, 5);
     const sun = new THREE.DirectionalLight(0xffffff, 3), you = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 100), cam0 = p.cam.clone(); sun.position.set(0, 10, 0); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); p.S.add(sun, sun.target);
@@ -519,7 +519,7 @@ try {
 
   // TH1-TH3: a builder's helpers are drawn after the resolve (render/helpers.js). The real makers: a spotlight's shape and a GI
   // volume's box, a grey wall in front of half of them. `lines`: the pixels they change, against the same view without them
-  await js(`const p = globalThis.__tp, THREE = p.THREE, { makeLightGizmo, shapeLightGizmo } = await import('/lib/render/lightgizmo.js'), { giBoxLines } = await import('/lib/render/gioutline.js'), { settings } = await import('/lib/settings.js');
+  await js(`const p = globalThis.__tp, THREE = p.THREE, { makeLightGizmo, shapeLightGizmo } = await import('/lib/render/light-gizmo.js'), { giBoxLines } = await import('/lib/render/gi-outline.js'), { settings } = await import('/lib/settings.js');
     const flat = (c) => new THREE.MeshBasicNodeMaterial({ color: c }), cam0 = p.cam.position.clone(), q0 = p.cam.quaternion.clone();
     const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], put = (a) => { p.cam.position.set(Math.sin(a) * 6, 1, Math.cos(a) * 6); p.cam.lookAt(0, 0, 0); };
     globalThis.__helpers = async (what) => { p.clear();
@@ -559,9 +559,9 @@ try {
   console.log(`  · TH3 ${JSON.stringify(th3)}`);
   check("TH3 lines along a room's corners do not flicker at rest under TAA", th3.ready === true && th3.lines > 150 && th3.flicker < 0.05 * th3.lines, JSON.stringify(th3));
 
-  // TW1: a light change's shaders made ahead (render/twin-warm.js) while TAA draws write the picture's every output. WebGPU
+  // TW1: a light change's shaders made ahead (render/shader-prewarm.js) while TAA draws write the picture's every output. WebGPU
   // refuses one that leaves an output out, and its surface is not drawn at all (12-23)
-  const tw1 = await js(`const p = globalThis.__tp, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js');
+  const tw1 = await js(`const p = globalThis.__tp, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/shader-prewarm.js');
     const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; scene.add(m);
     let on = true; const draw = () => { if (!on) return; p.post.postPass(p.renderer, scene, camera)?.(); requestAnimationFrame(draw); }; draw();
     for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(r));
@@ -573,7 +573,7 @@ try {
 
   // TW2: somebody whose body finishes loading while the shaders are being made is covered too (missed, both bodies in a room
   // were built in the frame its baked light came on: 2 s to 7 s frozen, 12-23)
-  const tw2 = await js(`const p = globalThis.__tp, { scene } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js');
+  const tw2 = await js(`const p = globalThis.__tp, { scene } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/shader-prewarm.js');
     const box = () => { const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; return m; }, early = box(), late = box(); scene.add(early);
     const base = await warmTwin({ light: new p.THREE.PointLight(0xffffff, 1) }, () => true);
     const r = p.renderer, make = r.compileAsync; r.compileAsync = function (...a) { if (!late.parent) scene.add(late); return make.apply(r, a); };
@@ -582,7 +582,7 @@ try {
 
   // TW3: two changes asked for together are made one after the other, so the second's shaders hold the first (made side by
   // side, a room with a baked light and an oval spotlight froze for 5 s as both came on, 12-23)
-  const tw3 = await js(`const p = globalThis.__tp, { scene } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js');
+  const tw3 = await js(`const p = globalThis.__tp, { scene } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/shader-prewarm.js');
     const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; scene.add(m);
     const a = new p.THREE.PointLight(0xffffff, 1), b = new p.THREE.PointLight(0xffffff, 1), r = p.renderer, make = r.compileAsync, sets = [];
     r.compileAsync = function (o, c, s) { if (s?.userData?.worldTwin) { let k = ''; s.traverseVisible((x) => { if (x === a) k += 'a'; if (x === b) k += 'b'; }); sets.push([...k].sort().join('')); } return make.call(r, o, c, s); };
@@ -592,7 +592,7 @@ try {
 
   // TW4: things that share a material and still draw by programs of their own (their morph targets, an index, how their data is laid
   // out; a two-sided glass is drawn twice, its back and its front) are each made ready: the frame the change is made in builds nothing (an eyebrow, an eye and two cylinders: 1 s, 12-23)
-  const tw4 = await js(`const p = globalThis.__tp, T = p.THREE, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js');
+  const tw4 = await js(`const p = globalThis.__tp, T = p.THREE, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/shader-prewarm.js');
     const mat = p.mat(), box = () => new T.BoxGeometry(1, 1, 1), morphed = () => { const g = box(); g.morphAttributes.position = [g.attributes.position.clone()]; return g; };
     const laid = box(), P = laid.attributes.position, woven = new T.InterleavedBuffer(new Float32Array(P.count * 4), 4); for (let i = 0; i < P.count; i++) woven.array.set([P.getX(i), P.getY(i), P.getZ(i), 0], i * 4); laid.setAttribute('position', new T.InterleavedBufferAttribute(woven, 3, 0));
     const glass = p.mat(); glass.transparent = true; glass.opacity = 0.5; glass.side = T.DoubleSide;
@@ -611,7 +611,7 @@ try {
 
   // TW5: with ambient occlusion on, the scene is drawn in a shading context of its own (post.js, ao.js aoContext), which is part of a
   // program's name: made ahead without it, every lit thing was built again as the change came on
-  const tw5 = await js(`const p = globalThis.__tp, T = p.THREE, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js'), { context } = await import('three/tsl');
+  const tw5 = await js(`const p = globalThis.__tp, T = p.THREE, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/shader-prewarm.js'), { context } = await import('three/tsl');
     const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; scene.add(m); const r = p.renderer, shading = context(r.contextNode, { twTest: true });
     const draw = async (n) => { for (let i = 0; i < n; i++) { const was = r.contextNode; r.contextNode = shading; try { p.post.postPass(r, scene, camera)?.(); } finally { r.contextNode = was; } await new Promise((q) => requestAnimationFrame(q)); } };
     let on = true; const going = (async () => { while (on) await draw(1); })(); const light = new T.PointLight(0xffffff, 1), cache = r._nodes.nodeBuilderCache; let kinds, late; await draw(3);
@@ -621,7 +621,7 @@ try {
   check("TW5 …and as they are drawn, in the shading context of the frame (ambient occlusion, reflections)", tw5.kinds >= 1 && tw5.late === 0, JSON.stringify(tw5));
 
   // TW6: two looks at what the scene is drawn into, one begun during the other, leave the renderer as it was
-  const tw6 = await js(`const p = globalThis.__tp, T = p.THREE, { scene, camera } = await import('/lib/core.js'), { warmTwin, warmMeshes } = await import('/lib/render/twin-warm.js'), wait = () => new Promise((r) => requestAnimationFrame(r));
+  const tw6 = await js(`const p = globalThis.__tp, T = p.THREE, { scene, camera } = await import('/lib/core.js'), { warmTwin, warmMeshes } = await import('/lib/render/shader-prewarm.js'), wait = () => new Promise((r) => requestAnimationFrame(r));
     const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; scene.add(m); let on = true; const going = (async () => { while (on) { p.post.postPass(p.renderer, scene, camera)?.(); await wait(); } })();
     const all = [warmTwin({ light: new T.PointLight(0xffffff, 1) }, () => true)]; for (let i = 0; i < 12; i++) { await wait(); all.push(warmMeshes([m], () => true)); }
     await Promise.all(all); on = false; await going; for (let i = 0; i < 5; i++) await wait(); scene.remove(m); const r = p.renderer; return [r._objects.get, r._pipelines.getForRender, r._nodes.getForRenderAsync].map((f) => f.layers?.length);`);

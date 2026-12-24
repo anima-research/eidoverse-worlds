@@ -4,7 +4,7 @@
 // Ids and component names arrive as the VIEW shows them (shared/protocol/view.js decodes the translator's x-- escapes)
 // and are encoded here, once. A transform is always written whole ({pos, q, scale}); for a child it is LOCAL to its
 // parent (PROTOCOL §2.3), exactly what the view shows as the child's pos/q/scale. Pure; browser, server, agent.
-import { socketsIn } from "./sockbody.js";
+import { socketsIn } from "./socket-body.js";
 import { enc, encName } from "./protocol/names.js";
 import { isPlaceholder } from "./protocol/ids.js";
 import { qNorm, qFromYaw, qWithHeading } from "./rot.js";
@@ -14,8 +14,8 @@ import { originPlan } from "./protocol/objects.js";
 const E = (id) => (id === "@world" || isPlaceholder(id) ? id : enc(String(id ?? "")));
 const scale3 = (s) => (Number.isFinite(s) ? [s, s, s] : isFiniteVec3(s) ? [...s] : null);
 
-/** How many of your own acts Ctrl+Z reaches back over: kept by the page, and handed over again at a join (worldlog.ts). */
-export const UNDO_DEPTH = 500;   // a join reads each one back off the disk (lazylog.ts BULK)
+/** How many of your own acts Ctrl+Z reaches back over: kept by the page, and handed over again at a join (world-log.ts). */
+export const UNDO_DEPTH = 500;   // a join reads each one back off the disk (lazy-log.ts BULK)
 /** set one component (value replaces it; `merge: true` merges an object value into the current one). */
 export const set = (id, component, value, { merge = false } = {}) =>
   ({ verb: "set", args: { id: E(id), component: encName(String(component)), value, ...(merge ? { merge: true } : {}) } });

@@ -1,5 +1,5 @@
-import { evalWholeMotion, openPose, qMul, qApply, qAxisAngle, yawOfQuat } from "../shared/motioneval.js";
-import { seatGateCore, applySeatCorrection } from "../shared/seatcore.js";
+import { evalWholeMotion, openPose, qMul, qApply, qAxisAngle, yawOfQuat } from "../shared/motion-eval.js";
+import { seatGateCore, applySeatCorrection } from "../shared/seat-core.js";
 
 export type EffectiveView = {
   /** The folded entity, or undefined when `id` is not a thing (a body, or unknown). */

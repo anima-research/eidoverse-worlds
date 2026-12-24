@@ -1,5 +1,5 @@
-import { SCULPT, tileIndex, shapeable } from "../shared/terrainshape.js";
-import { compass } from "../shared/waterkind.js";
+import { SCULPT, tileIndex, shapeable } from "../shared/terrain-shape.js";
+import { compass } from "../shared/water-kind.js";
 
 type View = { terrain?: any; terrainFeatures?: Record<string, any>; terrainTiles?: Record<string, number[]> };
 export type GroundChange = {

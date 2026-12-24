@@ -24,39 +24,39 @@ const ROWS: Row[] = [
   // headset-seen: the copy claims only what is known, and the stamp is a time
   { name: "core.js migrates the headset marker on read and writes the stamp back", file: "client/lib/core.js", must: [/migrateHeadsetSeen/, /setItem\(PREF_HEADSET_SEEN, migrated\)/] },
   { name: "the boot backend choice asks the headset predicate", file: "client/lib/core.js", must: [/headsetSeen: headsetSeenRecently\(\)/] },
-  { name: "the Video panel says a headset has been USED here, never that one IS present", file: "client/lib/ui/videopanel.js", must: [/has been used here/i],
+  { name: "the Video panel says a headset has been USED here, never that one IS present", file: "client/lib/ui/video-panel.js", must: [/has been used here/i],
     not: [[/headset is present/i, "a headset is present"], [/Right now: a headset/i, "Right now: a headset"]] },
-  { name: "the no-headset branch is past-tense too", file: "client/lib/ui/videopanel.js", must: [/No headset has been used here recently/i], not: [[/no headset sensed/i, "no headset sensed"]] },
-  { name: "the WebGPU warning is past-tense", file: "client/lib/ui/videopanel.js", must: [/A headset has been used here/], not: [[/⚠ A headset is present/, "⚠ A headset is present"]] },
-  { name: "the panel asks the predicate, not the raw bit", file: "client/lib/ui/videopanel.js", must: [/headsetSeenRecently\(\)/], not: [[/PREF_HEADSET_SEEN\) === '1'/, "getItem(PREF_HEADSET_SEEN) === '1'"]] },
+  { name: "the no-headset branch is past-tense too", file: "client/lib/ui/video-panel.js", must: [/No headset has been used here recently/i], not: [[/no headset sensed/i, "no headset sensed"]] },
+  { name: "the WebGPU warning is past-tense", file: "client/lib/ui/video-panel.js", must: [/A headset has been used here/], not: [[/⚠ A headset is present/, "⚠ A headset is present"]] },
+  { name: "the panel asks the predicate, not the raw bit", file: "client/lib/ui/video-panel.js", must: [/headsetSeenRecently\(\)/], not: [[/PREF_HEADSET_SEEN\) === '1'/, "getItem(PREF_HEADSET_SEEN) === '1'"]] },
   { name: "a granted session stamps the TIME at exactly two writers, never a flag", file: "client/lib/xr/xr.js", count: [/setItem\(PREF_HEADSET_SEEN, String\(Date\.now\(\)\)\)/g, 2],
     not: [[/setItem\(PREF_HEADSET_SEEN, '1'\)/, "setItem(PREF_HEADSET_SEEN, '1')"], [/setItem\('ew-headset-seen', '1'\)/, "setItem('ew-headset-seen', '1')"]] },
-  // the ring's repaint on a mic change is xrringpaint.js's (xr-ring-repaint-test runs it): xr.js hands it the open ring and keeps no subscription of its own
+  // the ring's repaint on a mic change is xr-ring-paint.js's (xr-ring-repaint-test runs it): xr.js hands it the open ring and keeps no subscription of its own
   { name: "xr.js follows the mic glyph through xrringpaint.js, with the ring only while it is open", file: "client/lib/xr/xr.js",
-    must: [/import\s*\{[^}]*\bfollowMicIndicator\b[^}]*\}\s*from\s*'\.\/xrringpaint\.js'/, /^followMicIndicator\(bus, \(\) => \(radialOpen \? radial : null\), ringIconTexture\);/m,
+    must: [/import\s*\{[^}]*\bfollowMicIndicator\b[^}]*\}\s*from\s*'\.\/xr-ring-paint\.js'/, /^followMicIndicator\(bus, \(\) => \(radialOpen \? radial : null\), ringIconTexture\);/m,
       /^function repaintRing\(\) \{ repaintSlots\(radial, ringIconTexture\); \}/m],
     not: [[/bus\.on\(\s*['"`]mic:indicator/, "bus.on('mic:indicator', () => repaintRing())"]] },
-  // an SVG is drawn through svgimage.js, which keeps each loaded Image: one drawn before is on the canvas in the turn it is asked for
+  // an SVG is drawn through svg-image.js, which keeps each loaded Image: one drawn before is on the canvas in the turn it is asked for
   { name: "the ring's slots draw their SVG through svgimage.js, and xr.js makes no Image of its own", file: "client/lib/xr/xr.js",
-    must: [/import\s*\{\s*svgImage\s*\}\s*from\s*'\.\/svgimage\.js'/, /^    svgImage\(svg, \(img\) => \{ g\.save\(\); g\.setTransform\(1, 0, 0, 1, 64, 64\); g\.drawImage\(img, -30, -30, 60, 60\); g\.restore\(\); tex\.needsUpdate = true; \}\);/m],
+    must: [/import\s*\{\s*svgImage\s*\}\s*from\s*'\.\/svg-image\.js'/, /^    svgImage\(svg, \(img\) => \{ g\.save\(\); g\.setTransform\(1, 0, 0, 1, 64, 64\); g\.drawImage\(img, -30, -30, 60, 60\); g\.restore\(\); tex\.needsUpdate = true; \}\);/m],
     not: [[/new Image\(/, "const img = new Image();"]] },
-  { name: "the VR mic icon draws its glyph through svgimage.js, keeping its stale-paint guard", file: "client/lib/xr/xrmicicon.js",
-    must: [/import\s*\{\s*svgImage\s*\}\s*from\s*'\.\/svgimage\.js'/, /^  svgImage\(svg\(84\), \(img\) => \{ if \(mine !== painted\) return; g\.drawImage\(img, 22, 22, 84, 84\); tex\.needsUpdate = true; \}\);/m],
+  { name: "the VR mic icon draws its glyph through svgimage.js, keeping its stale-paint guard", file: "client/lib/xr/xr-mic-icon.js",
+    must: [/import\s*\{\s*svgImage\s*\}\s*from\s*'\.\/svg-image\.js'/, /^  svgImage\(svg\(84\), \(img\) => \{ if \(mine !== painted\) return; g\.drawImage\(img, 22, 22, 84, 84\); tex\.needsUpdate = true; \}\);/m],
     not: [[/new Image\(/, "const img = new Image();"]] },
   // locomotion-clip: an extracted policy someone calls
   { name: "controller.js imports selectClip from the real policy module and calls it", file: "client/lib/player/controller.js",
-    must: [/import\s*\{[^}]*\bselectClip\b[^}]*\}\s*from\s*'\.\.\/avatar\/locomotion_clip\.js'/, /\bselectClip\s*\(/, /setClip\([^)]*\.opts\s*\)/] },
+    must: [/import\s*\{[^}]*\bselectClip\b[^}]*\}\s*from\s*'\.\.\/avatar\/locomotion-clip\.js'/, /\bselectClip\s*\(/, /setClip\([^)]*\.opts\s*\)/] },
   { name: "controller.js hands selectClip the body's size", file: "client/lib/player/controller.js", must: [/selectClip\(\{[^}]*\bscale:\s*me\.userScale/] },
   // scoped to the locomotion setClip call (the one with options): the flight path's me.setClip(clip, speed) takes none
   { name: "the tick hands setClip the selected opts, no fade re-derived at the call site", file: "client/lib/player/controller.js",
     scope: (s) => s.split("\n").find((l) => /me\.setClip\([^)]*,[^)]*,/.test(l)) ?? "", must: [/\.opts\s*\)/], not: [[/fade:/, "fade: 0.2"]] },
   // finger-curl: the filter's shape (its executed model and constants stay in finger-curl-test)
-  { name: "sampleFingerCurl consults elapsed time, a speed-driven cutoff and a dt clamp", file: "client/lib/xr/xr-fingercurl.js", scope: fnBody("function sampleFingerCurl()"),
+  { name: "sampleFingerCurl consults elapsed time, a speed-driven cutoff and a dt clamp", file: "client/lib/xr/xr-finger-curl.js", scope: fnBody("function sampleFingerCurl()"),
     must: [/performance\.now\(\)/, /oneEuroAlpha\(/, /CURL_MIN_CUTOFF \+ CURL_BETA \* Math\.abs\(st\.dx\)/, /Math\.min\(0\.1,/] },
-  { name: "no hard jump/threshold branch survives in the filter", file: "client/lib/xr/xr-fingercurl.js", scope: fnBody("function sampleFingerCurl()"),
+  { name: "no hard jump/threshold branch survives in the filter", file: "client/lib/xr/xr-finger-curl.js", scope: fnBody("function sampleFingerCurl()"),
     must: [/oneEuroAlpha\(/], not: [[/\? raw :/, "const v = big ? raw : st.x;"], [/CURL_JUMP/, "if (d > CURL_JUMP) st.x = raw;"]] },
   // bodies-wear: the restored wear button is not a no-op
-  { name: "switchAvatar's same-path early return exempts the capsule", file: "client/lib/player/mybody.js", must: [/if \(path === myAvatarPath && !me\?\.isCapsule\) return;/] },
+  { name: "switchAvatar's same-path early return exempts the capsule", file: "client/lib/player/my-body.js", must: [/if \(path === myAvatarPath && !me\?\.isCapsule\) return;/] },
   // conjure-coop: under COOP the poll owns login completion, one idempotent teardown
   { name: "login: one shared cleanup latches done, removes the listener, clears the timer", file: "client/lib/edit/generate.js", scope: between("let done = false", "} catch (e) { report('orrery login'"),
     must: [/const cleanup = \(\) => \{[^}]*done = true;[\s\S]*?removeEventListener\('message', onMsg\);[\s\S]*?clearInterval\(poll\);/] },

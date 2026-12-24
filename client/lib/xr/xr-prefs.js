@@ -1,5 +1,5 @@
 import { CONFIG, bus } from '../base.js';
-import { POINTER_VIS_DEFAULT } from './xrpointer.js';
+import { POINTER_VIS_DEFAULT } from './xr-pointer.js';
 
 const PREF_XR = 'ew-xr-prefs';
 export const XR_PREF_DEFAULTS = Object.freeze({ turn: 'smooth', vignette: false, mirror: 'first', seated: false, res: 'auto', pointerVisibility: POINTER_VIS_DEFAULT, dotVisibility: POINTER_VIS_DEFAULT });

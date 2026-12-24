@@ -24,7 +24,7 @@ ok(decide(P, "u-bbbbbbbbbbbbbbbbbbbb", "u-alice", "shove").mode === "deny", "C5 
     const r = setConsent(Q, A, a);
     ok(r.ok === false && JSON.stringify(Q.consent?.[A]) === before, `C8 a refused change (${JSON.stringify(a)}) leaves the table as it was`, { r, table: Q.consent?.[A] }); } }
 // C9 (review F2, R 10-28): a browser client that never chose leaves a migrated block and the world's move:false default alone
-{ const { makeConsentSync } = await import("../../client/lib/player/consentsync.js"); const { readStored } = await import("../../client/lib/player/consent.js");
+{ const { makeConsentSync } = await import("../../client/lib/player/consent-sync.js"); const { readStored } = await import("../../client/lib/player/consent.js");
   const run = async (kv: Record<string, string>) => { const Q: any = { consent: { me: { over: { "u-bob": { touch: { mode: "deny" } } } } }, consentShape: 3, bodyDefault: { move: false } }; migratePresence(Q);
     const st = readStored((k: string) => kv[k] ?? null), sent: any[] = [];
     await makeConsentSync({ table: () => ({ move: st.move, touch: st.touch, allow: Object.keys(st.allow), block: Object.keys(st.block), unlist: st.unlist }), toast: () => {}, on: () => {}, later: () => {},
@@ -50,7 +50,7 @@ ok(decide(P, "u-bbbbbbbbbbbbbbbbbbbb", "u-alice", "shove").mode === "deny", "C5 
 // C10 (review full-260 #2): allow/block naming an identity no one wears now is refused "gone" before the authority: a
 // guest's id is per connection (server/directory.ts), so a block on one who left (or from a past process) means nobody
 { process.env.WORLDS_DIR ??= require("node:fs").mkdtempSync(require("node:os").tmpdir() + "/consent-gone-"); process.env.JOIN_TOKEN ??= "test-door";
-  const { REQUEST_MESSAGES } = await import("../../server/requestwire.ts"); const { directoryFor } = await import("../../server/directory.ts"); const { WORLDS_DIR } = await import("../../server/config.ts");
+  const { REQUEST_MESSAGES } = await import("../../server/request-wire.ts"); const { directoryFor } = await import("../../server/directory.ts"); const { WORLDS_DIR } = await import("../../server/config.ts");
   const dir = directoryFor(WORLDS_DIR); const acct = dir.resolve({ sub: "human:kit", name: "Kit" }), here = dir.resolve({ name: "Gus" }), left = dir.resolve({ name: "Ann" });
   const me: any = { id: "me", actorId: dir.resolve({ sub: "human:me", name: "me" }) }, gus: any = { id: "Gus", actorId: here };
   let reached = 0;   // requests the gone-check let through to the (fake) authority (bot #497)
@@ -66,7 +66,7 @@ ok(decide(P, "u-bbbbbbbbbbbbbbbbbbbb", "u-alice", "shove").mode === "deny", "C5 
 // C11 (Basil 1.4; owner chose (a) 10-30): a landed block survives the live host's restart: the reopened authority still
 // refuses the blocked person and the read returns the block; the rest of presence (bodies) does not survive
 { const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-  const { openLive, CONSENT_FILE } = await import("../harness/labhost.ts"); const { request } = await import("../../shared/protocol/authority.js");
+  const { openLive, CONSENT_FILE } = await import("../harness/lab-host.ts"); const { request } = await import("../../shared/protocol/authority.js");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "consent-restart-")), dir = path.join(root, "w"); fs.mkdirSync(dir);
   const A = "u-aaaaaaaaaaaaaaaaaaaa", B = "u-bbbbbbbbbbbbbbbbbbbb"; let now = 1800000000000;
   const open = () => openLive(dir, "w", { now: () => now, custodyFile: path.join(root, "custody.json"), nameOf: () => null, kindOf: () => "human" });
@@ -84,7 +84,7 @@ ok(decide(P, "u-bbbbbbbbbbbbbbbbbbbb", "u-alice", "shove").mode === "deny", "C5 
 // C12 (bot review of #260, #2): the consent file is replaced durably: written whole through a short write, its directory synced
 // after the rename (a new name isn't on disk until its directory is: POSIX)
 { const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-  const { openLive, CONSENT_FILE } = await import("../harness/labhost.ts"); const { request } = await import("../../shared/protocol/authority.js");
+  const { openLive, CONSENT_FILE } = await import("../harness/lab-host.ts"); const { request } = await import("../../shared/protocol/authority.js");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "consent-durable-")), dir = path.join(root, "w"); fs.mkdirSync(dir);
   const A = "u-aaaaaaaaaaaaaaaaaaaa", B = "u-bbbbbbbbbbbbbbbbbbbb"; let now = 1800000000000;
   const w = openLive(dir, "w", { now: () => now, custodyFile: path.join(root, "custody.json"), nameOf: () => null, kindOf: () => "human" });

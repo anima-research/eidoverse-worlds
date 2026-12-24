@@ -5,7 +5,7 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/unknown-comp-test.ts
 //
 // Four tiers, each the REAL module, no server process, no browser:
-//   1. the door      shared/protocol/authority.js on a scratch world (test/harness/scratchworld.ts): a set of an unknown type is
+//   1. the door      shared/protocol/authority.js on a scratch world (test/harness/scratch-world.ts): a set of an unknown type is
 //                    accepted, with a note that the door knows no evaluator for it
 //   2. the fold      the door's state as the view a client reads (view.js viewState): kept verbatim, replaced
 //                    wholesale, removed by delete {id, component}
@@ -13,7 +13,7 @@
 //                    (no renderer, no network), fed the views a client folds (hydrate the cut's view, then
 //                    applyView after each write): the bag is announced, nobody claims it, nothing is
 //                    reported; motion.js's frame loop skips it
-//   4. the inspector shared/editschema.js — a raw-JSON field, editable by a door `set`; the edit's ops go through the
+//   4. the inspector shared/edit-schema.js — a raw-JSON field, editable by a door `set`; the edit's ops go through the
 //                    real authority on a scratch world and are read back
 // (Ported 2026-10-07: tiers 1–3 pinned the v1 runtime's verbs.ts/fold.js/foldLive path, gone with protocol v1.
 //  The v1-only shape rules they pinned, a 32-char type name truncated and an 8 KB comp refused, have no subject here.)
@@ -34,7 +34,7 @@ plugin({
   name: 'unknown-comp-stub',
   setup(b) {
     // the realizer's cone (realize/ imports ../x.js) and motion.js's (./x.js)
-    for (const f of ['^\\.\\./(core|assets|colliders|(render/)?lightrig|(render/)?lightgizmo|world|(render/)?materials)\\.js$',
+    for (const f of ['^\\.\\./(core|assets|colliders|(render/)?light-rig|(render/)?light-gizmo|world|(render/)?materials)\\.js$',
       '^\\./(core|world|colliders|player/remotes)\\.js$']) {
       stubResolve(b, new RegExp(f), () => ({ path: STUB }));
     }
@@ -53,8 +53,8 @@ const jeq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const settle = async () => { for (let i = 0; i < 8; i++) await sleep(15); };
 
-const { inspectSchema, editOps, fieldAt } = await import('../../shared/editschema.js');
-const { scratchWorld } = await import('../harness/scratchworld.ts');
+const { inspectSchema, editOps, fieldAt } = await import('../../shared/edit-schema.js');
+const { scratchWorld } = await import('../harness/scratch-world.ts');
 
 const TYPE = 'example.org/weathervane';     // a type no evaluator in this tree knows, in someone's own namespace (a bare name is refused at the door, PROTOCOL §4)
 const D1 = { points: 'north', vanes: [1, 2, { deep: true }], note: 'a cockerel' };
@@ -124,7 +124,7 @@ check('…and the entity stays exactly where it was (stillness, not a guess)', j
 stub.comps.delete('crate');
 
 // ---- 4. the inspector --------------------------------------------------------
-console.log('\n4. the inspector (shared/editschema.js)');
+console.log('\n4. the inspector (shared/edit-schema.js)');
 const ent = { model: 'x.glb', pos: [0, 0, 0], yaw: 0, [TYPE]: D1 };
 const schema = inspectSchema(ent, 'crate');
 const f = fieldAt(schema, `comp.${TYPE}`);

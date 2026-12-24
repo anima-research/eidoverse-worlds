@@ -2,8 +2,8 @@ import { THREE } from '../core.js';
 import { BEHIND, CONE, HINGE, TWIST, TWIST_PARENT, RADIUS_FRAC, torsoRadius } from '../../../shared/joints.js';
 import { heightAt } from '../terrain.js';
 import { resolveColliders } from '../colliders.js';
-import { SEGMENTS, JOINTS, DRIVEN_BONES, closestParams, snapshotPacker, seedJoints } from './rigmeasure.js';
-import { BodyEngineBase } from './bodyengine.js';
+import { SEGMENTS, JOINTS, DRIVEN_BONES, closestParams, snapshotPacker, seedJoints } from './rig-measure.js';
+import { BodyEngineBase } from './body-engine.js';
 
 const CHAINS = SEGMENTS;
 export { JOINTS, DRIVEN_BONES, closestParams };
@@ -655,7 +655,7 @@ export class Ragdoll extends BodyEngineBase {
   }
 
   /** Every joint's world position and velocity: a handover carries this rather than a pose, so the receiver continues
-   *  instead of restarting (verlet-ragdoll.md §5). Format: rigmeasure.js snapshotPacker, shared with ammodoll. */
+   *  instead of restarting (verlet-ragdoll.md §5). Format: rig-measure.js snapshotPacker, shared with ammodoll. */
   snapshot() {
     const pack = snapshotPacker();
     const names = this.nonHumanoid ? Object.keys(this.p).slice(0, 24) : JOINTS;

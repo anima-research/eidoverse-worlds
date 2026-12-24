@@ -21,8 +21,8 @@
 
 import { bus, CONFIG, report } from './base.js';
 import { makeSection, toast, flashHint } from './ui/ui.js';
-import { bodyEngine, setBodyEngine, currentBodyEngine, listBodyEngines } from './ragdoll/bodysim.js';
-import { physicsEnabled, setPhysicsEnabled } from './thingphysics.js';
+import { bodyEngine, setBodyEngine, currentBodyEngine, listBodyEngines } from './ragdoll/body-sim.js';
+import { physicsEnabled, setPhysicsEnabled } from './hand-actions.js';
 import { makeFrame } from './ui/windows.js';
 import { logChat } from './ui/chat.js';
 import { escapeHtml as esc } from './ui/markup.js';
@@ -136,7 +136,7 @@ export default ({ EW, ui, onTick }) => {
  *  autorunning at load, or anything injected into the page) can't plant another at load. It can still
  *  act during any click of yours, and a browser without navigator.userActivation isn't checked.
  *  Defence in depth, not a wall: the walls are that nothing a world sends runs as code here
- *  (test/protocol/modhole-check.ts) and the page's CSP. */
+ *  (test/protocol/mod-hole-check.ts) and the page's CSP. */
 const byHand = (what) => {
   if (globalThis.navigator?.userActivation && !navigator.userActivation.isActive) throw new Error(`EW.mods.${what} needs a click or key press from you (installing or running a mod is your decision)`);
 };

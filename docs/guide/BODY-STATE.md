@@ -200,7 +200,7 @@ are local fixture receipts, not a claim that every checkout has those files.
 to 40cm short of the requested point, which could compound an intended
 interpersonal stand-off. `tolerance` (0–0.4 metres) is optional; it controls
 distance from the requested destination, not avatar collider radius. A route the navgrid plans (around colliders)
-arrives within at least 5cm (`NAV_NUDGE`, shared/navgrid.js), whatever smaller tolerance was asked. Results
+arrives within at least 5cm (`NAV_NUDGE`, shared/nav-grid.js), whatever smaller tolerance was asked. Results
  report coordinates and remaining distance in metres to three decimals.
 
 ```json

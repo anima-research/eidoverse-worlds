@@ -1,4 +1,4 @@
-// test/protocol/fork-copy-check.ts — a fork copies its source's state; it never re-authors it (server/worldlog.ts forkWorld,
+// test/protocol/fork-copy-check.ts — a fork copies its source's state; it never re-authors it (server/world-log.ts forkWorld,
 // verbs.js fork-copy). In-process, against the real forkWorld and the engine's catalogue.
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/fork-copy-check.ts
 //   FC1 a world holding one of each kind below forks, and the fork's state is the source's, component for component. The
@@ -46,10 +46,10 @@ const { request, forkCopy } = await import("../../shared/protocol/authority.js")
 const { CTX } = await import("../../shared/protocol/authority/ctx.js");
 const { RATE_DEFAULT } = await import("../../shared/protocol/authority/gate.js");
 const { opsQuiet } = await import("../../shared/protocol/authority/storage.js");
-const { ENGINES } = await import("../../shared/protocol/simlayer.js");
-const { openLive } = await import("../../server/livehost.ts");
-const { ENGINE_CATALOGUE, warm } = await import("../../server/modelcatalogue.ts");
-const { forkWorld } = await import("../../server/worldlog.ts");
+const { ENGINES } = await import("../../shared/protocol/sim-layer.js");
+const { openLive } = await import("../../server/live-host.ts");
+const { ENGINE_CATALOGUE, warm } = await import("../../server/model-catalogue.ts");
+const { forkWorld } = await import("../../server/world-log.ts");
 const { ok, done } = suite("fork-copy-check", { quiet: true });
 
 const MODEL = "props/ball.glb";   // measured (a collider shape) and hashed by the engine's catalogue

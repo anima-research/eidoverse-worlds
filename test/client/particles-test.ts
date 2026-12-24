@@ -8,20 +8,20 @@
 //      fail LEGIBLY, and a seed that is deterministic, persistent and shared.
 //   2. LIFECYCLE    — attach → replace → remove → late join, with no duplicate
 //      per-frame hooks and no leaked GPU resources, driven against a stand-in
-//      with the real builder's shape (particlefx.js buildEmitter: a handle
+//      with the real builder's shape (particle-fx.js buildEmitter: a handle
 //      with update and dispose(); the stub counts the disposes).
 //   3. PERCEPTION   — what look() says, and what a live change narrates as.
 
 import {
   PARTICLE_PRESETS, describeParticles, emitterTransition, transitionLine, emitterSeed, mulberry32, drawnCount,
 } from "../../shared/particles.js";
-import { resolveParticles, instanceOf, legacyOffsetOf, ESSENTIALS } from "../../shared/particle_effects.js";
+import { resolveParticles, instanceOf, legacyOffsetOf, ESSENTIALS } from "../../shared/particle-effects.js";
 import {
   makeEmitterRegistry, retireEmitter,
-} from "../../client/lib/realize/emitter_field.js";
+} from "../../client/lib/realize/emitter-field.js";
 import {
   autoHooks, ownHook, pushHostHook, releaseHook, isHostOwned, claimUnowned,
-} from "../../client/lib/render/autohooks.js";
+} from "../../client/lib/render/auto-hooks.js";
 
 let passed = 0, failed = 0;
 function check(name: string, ok: unknown, detail = "") {
@@ -31,7 +31,7 @@ function check(name: string, ok: unknown, detail = "") {
 
 // ---- 1. declaration --------------------------------------------------------
 // R 10-07: a value names an effect (an Essential or a stored document) and sets its params; the first protocol's flat bag
-// reads as {effect: preset, at: origin, params: {count, …}}. What a viewer resolves (shared/particle_effects.js).
+// reads as {effect: preset, at: origin, params: {count, …}}. What a viewer resolves (shared/particle-effects.js).
 console.log("\ndeclaration — effects, params, bounds, legible failure\n");
 
 const fire = resolveParticles({ effect: "fire", at: [0, 0.25, 0] }, { entityId: "hearth" });
@@ -83,7 +83,7 @@ check("instanceOf keeps every live key an older value said (retired origin read 
 // ---- 2. lifecycle ----------------------------------------------------------
 console.log("\nlifecycle — attach, replace, remove, late join, no hook growth\n");
 
-// Stand-in for the host's build (emitters.js build, over particlefx.js buildEmitter): a handle with update and dispose(),
+// Stand-in for the host's build (emitters.js build, over particle-fx.js buildEmitter): a handle with update and dispose(),
 // the stub's dispose counting so the registry's retire can be seen. Like the real build it pushes its own update into the
 // hook array (the registry never pushes, only releases). A browserless run can't load the real one (THREE, core.js's scene).
 type Sys = { update: () => void; disposed: number; count: number; seed?: number; inScene: boolean; took?: any };

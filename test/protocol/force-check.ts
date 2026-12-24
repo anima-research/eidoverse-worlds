@@ -15,35 +15,35 @@ import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 const BASE = "b89e1d518";
 
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["builders and up", "protocol/authority/bodyverbs.js", "if (!admits(st, actor, \"builder\")) refuse(\"rights\", `only ${whoWords(\"builder\")} may set off a blast", "if (false) refuse(\"rights\", `only ${whoWords(\"builder\")} may set off a blast", ["F2"]],
-  ["each body's own consent", "protocol/authority/bodyverbs.js", "bodyGate(w, actor, who, \"shove\",", "bodyGate(w, who, who, \"shove\",", ["F7"]],
-  ["the lean points away", "protocol/authority/bodyverbs.js", "lean: [noNeg0(r3(f.n[0] * m))", "lean: [noNeg0(r3(-f.n[0] * m))", ["F7"]],
-  ["the punt starts at the blast", "protocol/authority/bodyverbs.js", "{ from: a.at, act: actOnce }", "{ from: [0, 0, 0], act: actOnce }", ["F1"]],
-  ["a blast needs no kick's reach", "protocol/authority/bodyverbs.js", "else if (!blast && (dh > KICK.reach", "else if ((dh > KICK.reach", ["F5"]],
+  ["builders and up", "protocol/authority/body-verbs.js", "if (!admits(st, actor, \"builder\")) refuse(\"rights\", `only ${whoWords(\"builder\")} may set off a blast", "if (false) refuse(\"rights\", `only ${whoWords(\"builder\")} may set off a blast", ["F2"]],
+  ["each body's own consent", "protocol/authority/body-verbs.js", "bodyGate(w, actor, who, \"shove\",", "bodyGate(w, who, who, \"shove\",", ["F7"]],
+  ["the lean points away", "protocol/authority/body-verbs.js", "lean: [noNeg0(r3(f.n[0] * m))", "lean: [noNeg0(r3(-f.n[0] * m))", ["F7"]],
+  ["the punt starts at the blast", "protocol/authority/body-verbs.js", "{ from: a.at, act: actOnce }", "{ from: [0, 0, 0], act: actOnce }", ["F1"]],
+  ["a blast needs no kick's reach", "protocol/authority/body-verbs.js", "else if (!blast && (dh > KICK.reach", "else if ((dh > KICK.reach", ["F5"]],
   ["linear falloff", "blast.js", "mag: power * (1 - d / radius)", "mag: power", ["F5"]],
   ["the bounds", "blast.js", "Math.min(b.max, Math.max(b.min, n))", "n", ["F4"]],
-  ["one person refused ten times is enough", "protocol/authority/bodyconsent.js", "|| one >= 10)", "|| false)", ["F10"]],
-  ["a streamed reach counts too", "protocol/authority/bodyconsent.js", "if (noted) { noteRefusal(w, from, to, cls, now); logTry(", "if (noted) { logTry(", ["F10"]],
-  ["…and the relay's own refusals", "protocol/authority/bodyconsent.js", "  noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", "  logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", ["F10"]],
-  ["a cooled actor is told what anyone is", "protocol/authority/bodyconsent.js", "return { ok: false, ...answer(to, cls) }; }", "return { ok: false, ...(P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { code: \"cool-down\", class: cls, reason: `${from} is on a cool-down` } : answer(to, cls)) }; }", ["F10", "F14"]],
-  ["guests count as one", "protocol/authority/bodyconsent.js", "(w.kindOf?.(from) === \"anon\" ? \"guests\" : from)", "(from)", ["F18"]],
-  ["…and as one row", "protocol/authority/bodyconsent.js", "const P = w.presence, who = coolKey(w, from), L =", "const P = w.presence, who = from, L =", ["F18"]],
-  ["an aged-out row starts over", "protocol/authority/bodyconsent.js", "const r = old && now - old.last < TRIED_AGE_MS ? old :", "const r = old ? old :", ["F19"]],
-  ["the read leaves out aged rows", "protocol/authority/bodyconsent.js", ".filter((r) => now - r.last < TRIED_AGE_MS).map(", ".map(", ["F19"]],
-  ["a blast counts toward the cool-down once", "protocol/authority/bodyconsent.js", "if (!extra.uncounted) noteRefusal(w, from, to, cls, now);", "noteRefusal(w, from, to, cls, now);", ["F11"]],
-  ["…and does count", "protocol/authority/bodyconsent.js", "if (tos.length) noteRefusal(w, from, tos, cls, w.now());", "if (false) noteRefusal(w, from, tos, cls, w.now());", ["F12"]],
-  ["a blast within the caster's body reach only", "protocol/authority/bodyverbs.js", "    let act = null; const actOnce = () => (act ??= w.append(actOf(w, actor, \"force\"", "    { const me = w.presence.bodies[actor]; if (me && Math.hypot(...me.at.map((v, i) => v - a.at[i])) > 2.5) refuse(\"out-of-reach\", \"too far\", \"walk closer\"); }\n    let act = null; const actOnce = () => (act ??= w.append(actOf(w, actor, \"force\"", ["F13"]],
-  ["range before consent", "protocol/authority/bodyverbs.js", "const out = farFrom(w, actor, from, who); if (out)", "const out = farFrom(w, actor, from, who); if (false)", ["F16"]],
-  ["a bodiless caster is told to place a body", "protocol/authority/bodyverbs.js", "${from ? \"out of this world's range\" : \"you have no body here to measure this world's range\"}", "out of this world's range", ["F17"]],
-  ["a cool-down never decides", "protocol/authority/bodyconsent.js", "  const d = decideAs(P, from, extra.sponsor, to, cls);\n", "  const d0 = decideAs(P, from, extra.sponsor, to, cls), d = !d0.listed && P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { mode: \"deny\" } : d0;\n", ["F14"]],
-  ["a guest's tables go when they leave", "protocol/authority/bodyverbs.js", "if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);", "", ["F15"]],
+  ["one person refused ten times is enough", "protocol/authority/body-consent.js", "|| one >= 10)", "|| false)", ["F10"]],
+  ["a streamed reach counts too", "protocol/authority/body-consent.js", "if (noted) { noteRefusal(w, from, to, cls, now); logTry(", "if (noted) { logTry(", ["F10"]],
+  ["…and the relay's own refusals", "protocol/authority/body-consent.js", "  noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", "  logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", ["F10"]],
+  ["a cooled actor is told what anyone is", "protocol/authority/body-consent.js", "return { ok: false, ...answer(to, cls) }; }", "return { ok: false, ...(P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { code: \"cool-down\", class: cls, reason: `${from} is on a cool-down` } : answer(to, cls)) }; }", ["F10", "F14"]],
+  ["guests count as one", "protocol/authority/body-consent.js", "(w.kindOf?.(from) === \"anon\" ? \"guests\" : from)", "(from)", ["F18"]],
+  ["…and as one row", "protocol/authority/body-consent.js", "const P = w.presence, who = coolKey(w, from), L =", "const P = w.presence, who = from, L =", ["F18"]],
+  ["an aged-out row starts over", "protocol/authority/body-consent.js", "const r = old && now - old.last < TRIED_AGE_MS ? old :", "const r = old ? old :", ["F19"]],
+  ["the read leaves out aged rows", "protocol/authority/body-consent.js", ".filter((r) => now - r.last < TRIED_AGE_MS).map(", ".map(", ["F19"]],
+  ["a blast counts toward the cool-down once", "protocol/authority/body-consent.js", "if (!extra.uncounted) noteRefusal(w, from, to, cls, now);", "noteRefusal(w, from, to, cls, now);", ["F11"]],
+  ["…and does count", "protocol/authority/body-consent.js", "if (tos.length) noteRefusal(w, from, tos, cls, w.now());", "if (false) noteRefusal(w, from, tos, cls, w.now());", ["F12"]],
+  ["a blast within the caster's body reach only", "protocol/authority/body-verbs.js", "    let act = null; const actOnce = () => (act ??= w.append(actOf(w, actor, \"force\"", "    { const me = w.presence.bodies[actor]; if (me && Math.hypot(...me.at.map((v, i) => v - a.at[i])) > 2.5) refuse(\"out-of-reach\", \"too far\", \"walk closer\"); }\n    let act = null; const actOnce = () => (act ??= w.append(actOf(w, actor, \"force\"", ["F13"]],
+  ["range before consent", "protocol/authority/body-verbs.js", "const out = farFrom(w, actor, from, who); if (out)", "const out = farFrom(w, actor, from, who); if (false)", ["F16"]],
+  ["a bodiless caster is told to place a body", "protocol/authority/body-verbs.js", "${from ? \"out of this world's range\" : \"you have no body here to measure this world's range\"}", "out of this world's range", ["F17"]],
+  ["a cool-down never decides", "protocol/authority/body-consent.js", "  const d = decideAs(P, from, extra.sponsor, to, cls);\n", "  const d0 = decideAs(P, from, extra.sponsor, to, cls), d = !d0.listed && P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { mode: \"deny\" } : d0;\n", ["F14"]],
+  ["a guest's tables go when they leave", "protocol/authority/body-verbs.js", "if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);", "", ["F15"]],
   ["CONTROL (no-op: must stay green)", "blast.js", "export function falloff(at, p, radius, power) {", "export function  falloff(at, p, radius, power) {", []],
 ];
 const runSelf = selfRunner("test/protocol/force-check.ts");

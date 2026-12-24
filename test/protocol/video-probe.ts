@@ -29,7 +29,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { killSuite, suiteMembers } from '../gate/procgroup.ts';
+import { killSuite, suiteMembers } from '../gate/proc-group.ts';
 import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 
 // no tool, no run: a named SKIP and exit 77, which the gate counts as a failure (#367)

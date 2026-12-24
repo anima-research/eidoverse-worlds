@@ -1,5 +1,5 @@
 import { helloOf } from "../../shared/protocol/hello.js";
-// Voice state on the pose wire (`mic`, `hear` — shared/presencewire.js voiceWire) under the owner's recorded privacy
+// Voice state on the pose wire (`mic`, `hear` — shared/presence-wire.js voiceWire) under the owner's recorded privacy
 // decision (docs/reference/POSE-WIRE.md "Voice state — who sees it", 2026-10-02): it is shared with EVERYONE in the world, like
 // a mute/deafen indicator, and it is live-only. End to end through a scratch sequencer:
 //   a browser-shaped owner (raw WS join + a hand copy of client/lib/net.js sendPose's packet, no seq/t, voice via the real
@@ -10,7 +10,7 @@ import { helloOf } from "../../shared/protocol/hello.js";
 //
 // What this pins:
 //   - every receiver in the world gets the sender's mic/hear, at any distance (the browser shows it only in the hover
-//     card, client/lib/avatar/platecard.js — a DISPLAY choice, not a scope on the data) — peer, spectator and agent alike;
+//     card, client/lib/avatar/plate-card.js — a DISPLAY choice, not a scope on the data) — peer, spectator and agent alike;
 //   - latest wins: a toggle reaches everyone on the next frame;
 //   - a non-boolean is dropped at the fence, field by field, and the rest of the pose still travels;
 //   - a sender that says nothing (an older client) is UNKNOWN to receivers: no key, never a default "false";
@@ -18,7 +18,7 @@ import { helloOf } from "../../shared/protocol/hello.js";
 process.env.AGENT_BODY_ENGINE = "verlet";
 process.env.WORLD_TOKEN = "";
 const { WorldAgent } = await import("../../mcpl/agent.ts");
-const { voiceWire } = await import("../../shared/presencewire.js");
+const { voiceWire } = await import("../../shared/presence-wire.js");
 const { scratchSequencer, mkCheck } = await import("../harness/harness.ts");
 const { until: waitUntil } = await import("../gate/wait.ts");
 const { fixture, postureFixture } = await import("../fixtures/body-fixture.ts");

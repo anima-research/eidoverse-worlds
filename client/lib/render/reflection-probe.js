@@ -8,7 +8,7 @@
 //
 // One texture, in the sky's place. A lit material on WebGL 2 may read 16 and a lamp-lit one already does, so the rooms' pictures
 // and the sky's reflection share one atlas, bound where the sky's own map was: no unit more. A world with no probe has none of
-// this in its shaders; its first one compiles its lit materials again, once (twin-warm.js:
+// this in its shaders; its first one compiles its lit materials again, once (shader-prewarm.js:
 // ahead, a material a frame).
 //
 // Per fragment, in the order the boxes win (shared/zone.js reflectionProbesOf), each taking what those before it left, the sky
@@ -18,15 +18,15 @@
 import { THREE, TSL, scene, camera, renderer, sun } from '../core.js';
 import { bus, tee } from '../base.js';
 import { state, onWorldChange } from '../state.js';
-import { envTexture } from './envmap.js';
-import { laneBusy } from './loadwork.js';
+import { envTexture } from './env-map.js';
+import { laneBusy } from './load-work.js';
 import { pending, P } from './scheduler.js';
-import { ask, spent } from './framebudget.js';
-import { warm, P_AMBIENT } from './warmqueue.js';
-import { warmTwin } from './twin-warm.js';
-import { aimOval, penumbraOf } from './ovalspot.js';
+import { ask, spent } from './frame-budget.js';
+import { warm, P_AMBIENT } from './warm-queue.js';
+import { warmTwin } from './shader-prewarm.js';
+import { aimOval, penumbraOf } from './oval-spot.js';
 import { discardNow } from './discard.js';
-import { glowScale } from './lightrig.js';
+import { glowScale } from './light-rig.js';
 import { staticSet, signatureOf, moves, touchesRoom, toLocalOf, worldBox } from './static-room.js';
 import { foldOfView, reflectionProbesOf } from '../../../shared/zone.js';
 

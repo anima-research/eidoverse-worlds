@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { resolveLibFile } from "../../server/libfile.ts";
+import { resolveLibFile } from "../../server/lib-file.ts";
 
 /** One lamp as main drew it: where (the model's own frame, before its scale), its colour (0xRRGGBB, sRGB), and main's rig numbers. */
 export type Lamp = { at: number[]; color: number; intensity: number; range: number; decay: number };

@@ -1,9 +1,9 @@
 import { THREE, renderer, scene, camera } from '../core.js';
 import { CONFIG, bus, tee, report } from '../base.js';
-import { DrawBatches } from './draw_batches.js';
-import { warm, warmDepth, P_AMBIENT } from './warmqueue.js';
-import { gpuBegin, gpuEnd } from '../debug/gputime.js';
-import { quadMaterial } from '../xr/quadcolour.js';
+import { DrawBatches } from './draw-batches.js';
+import { warm, warmDepth, P_AMBIENT } from './warm-queue.js';
+import { gpuBegin, gpuEnd } from '../debug/gpu-time.js';
+import { quadMaterial } from '../xr/quad-colour.js';
 import { postPass } from './post.js';
 import { drawMirrors } from './mirrors.js';
 
@@ -39,10 +39,10 @@ export const renderCensus = { perFrame: 0, maxPerFrame: 0, foreign: null, frames
 let mainPassCam = null;
 if (typeof renderer.render === 'function') { const orig = renderer.render.bind(renderer);
   renderer.render = (sc, cam) => {
-    // a lost GPU (gpulost.js) draws nothing, by any pass: each render into a dead device throws and leaks a render context
+    // a lost GPU (gpu-lost.js) draws nothing, by any pass: each render into a dead device throws and leaks a render context
     if (globalThis.__gpuLost?.fired) return;
     // What is drawn with a headset's cameras: three rewrites the eyes from the camera of any such pass. A lamp's shadow, a mirror or a sky
-    // bake turns them off round itself (renderAside), and a full-screen pass (eyeglow.js) draws through none. Ticked only in a session, so the desktop never piles up
+    // bake turns them off round itself (renderAside), and a full-screen pass (vr-glow.js) draws through none. Ticked only in a session, so the desktop never piles up
     if (renderer.xr?.isPresenting && renderer.xr.enabled && !sc?.isQuadMesh) {
       renderCensus.perFrame++;
       if (cam !== mainPassCam) { const rt = renderer.getRenderTarget(); renderCensus.foreign = { cam: cam?.type, name: cam?.name || null, fov: cam?.fov ?? null, parent: !!cam?.parent, target: rt ? (rt.isXRRenderTarget ? 'xr' : 'rt') : 'canvas', t: +performance.now().toFixed(0) }; }
@@ -109,7 +109,7 @@ export function renderWorld() {
     const xc = renderer.xr.getCamera(); const e = xc.matrixWorld.elements; curtain.userData.shell.position.set(e[12], e[13], e[14]);
     { const t = curtain.userData.text; if (t) { const yaw = Math.atan2(e[8], e[10]); t.quaternion.setFromAxisAngle(_yAxis, yaw); t.position.set(e[12] - Math.sin(yaw) * 1.6, e[13], e[14] - Math.cos(yaw) * 1.6); } }
     { const d = Math.floor(performance.now() / 300) % 4; if (d !== curtain.userData.lastDots) { curtain.userData.lastDots = d; curtain.userData.paint?.(d); const t = curtain.userData.text; if (t?.material?.map) t.material.map.needsUpdate = true; } }
-    postPass(renderer, scene, camera);   // nothing drawn: a glowing world's passes get compiled while nobody sees a frame go missing (eyeglow.js)
+    postPass(renderer, scene, camera);   // nothing drawn: a glowing world's passes get compiled while nobody sees a frame go missing (vr-glow.js)
     renderer.render(curtain, camera);
     return;
   }

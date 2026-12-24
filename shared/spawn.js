@@ -1,10 +1,10 @@
-import { worldPose, offChain } from "./protocol/simlayer.js";
+import { worldPose, offChain } from "./protocol/sim-layer.js";
 import { r3 } from "./protocol/round.js";
 import { qHeading } from "./rot.js";
 import { MOVER } from "./mover.js";
-import { KILL_MARGIN } from "./protocol/physconst.js";
+import { KILL_MARGIN } from "./protocol/phys-const.js";
 import { CORE_RADIUS_M, DEFAULT_SPACE_M } from "./protocol/consent.js";
-import { clampBodyScale } from "./presencewire.js";
+import { clampBodyScale } from "./presence-wire.js";
 export { KILL_MARGIN };
 
 /** Horizontal clearance radius around one body: core radius + #524 personal-space margin (0.65 m). */
@@ -182,7 +182,7 @@ const SIDESTEP_LEAD = 1.0;
 const SIDESTEP_MAX_CLUSTER = 4;
 
 /** One wall-aware local sidestep around dynamic bodies along segment `a -> b`, shared by agent planning
- *  (`shared/navgrid.js`) and browser click-to-walk (`client/lib/player/controller.js`).
+ *  (`shared/nav-grid.js`) and browser click-to-walk (`client/lib/player/controller.js`).
  *  - `a, b`: `{ x, y, z }`
  *  - `bodies`: `[{ x, y, z, r? }]` (preserves per-body `r`, defaulting to `BODY_AVOID_R`, for avatar-width scaling)
  *  - `ok(from, to)`: caller's static-world walkability check returning grounded `{ x, y, z }` if `from -> to` is clear, else `null`.

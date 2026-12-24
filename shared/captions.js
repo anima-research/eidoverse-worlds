@@ -69,7 +69,7 @@ export function normalizeCaptionArgs(a) {
  *  history: a superseded leg (a lower generation than the one that wrote
  *  the bag), a duplicate or old `n` in the bag's session, or an `end` for a
  *  session that is not the current one. `gen` is the server's stamp
- *  (server/requestwire.ts); entries that predate it read as generation 0. */
+ *  (server/request-wire.ts); entries that predate it read as generation 0. */
 export function captionRefusal(bag, args) {
   const cur = bag && typeof bag === 'object' ? bag : null;
   if (!cur) return args.end ? `"${args.id}" has no captions to end, so it's already quiet` : null;

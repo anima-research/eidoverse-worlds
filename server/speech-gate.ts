@@ -8,11 +8,11 @@
 //   7. speech-state presence updates (event-driven + 250 ms zone debounce; honest notice on private & attenuated rooms)
 
 import type { Client, World } from "./world.ts";
-import { wireEntry } from "./worldlog.ts";
+import { wireEntry } from "./world-log.ts";
 import { opsOf } from "../shared/protocol/fold.js";
 import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
 import { TAPER_START } from "../shared/sound.js";
-import { liveWorldPose } from "../shared/protocol/simlayer.js";
+import { liveWorldPose } from "../shared/protocol/sim-layer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, readChatRolesOf, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 
@@ -784,7 +784,7 @@ export class SpeechGate {
   }
 
   /** Script `on: ["say"]` gate (#67 PD + PB, #505):
-   *  - A `readChat`-sponsored script hears every say (booth triggers are still anonymized by `scriptrun.js`).
+   *  - A `readChat`-sponsored script hears every say (booth triggers are still anonymized by `script-run.js`).
    *  - Inside ANY `inOut === 0` privacy booth (or fail-private grace hold), NO non-`readChat` script hears it (even one placed inside).
    *  - In a pure legacy world (no proximity, no `audio-volume`s, no live grace/flood holds), all scripts hear open-air speech.
    *  - Otherwise a non-`readChat` script hears what a listener at its entity's `worldPose` would hear under the exact same

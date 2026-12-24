@@ -1,6 +1,6 @@
-# The server-to-local clock offset (shared/clockoffset.js)
+# The server-to-local clock offset (shared/clock-offset.js)
 
-The one rule for a browser (client/lib/player/remotes.js), a lite page (client/lib/ui/participants_lite.js) and an agent
+The one rule for a browser (client/lib/player/remotes.js), a lite page (client/lib/ui/participants-lite.js) and an agent
 (mcpl/agent.ts). In a browser it is the fallback: once a round trip lands (net.js asks every 10 s, a spectator too),
 serverclock.js uses the round trips instead, so the recovery and quiet-world behaviour below is a browser's only until then.
 
@@ -21,7 +21,7 @@ drift built up over such a spell is followed by at most 100 ms at the first samp
 2 ms a second as samples resume, as any drift is. 2 ms/s is a reading, not a measurement: twice the 1 ms/s two clocks
 drift apart when each slews at 500 ppm, ntpd's limit.
 
-A step back of the server's clock (rare under NTP, which slews small offsets) holds `t` still until the wall catches up (server/livehost.ts now()), so the samples fall as local time runs on; that, or a reconnect to a server whose clock
+A step back of the server's clock (rare under NTP, which slews small offsets) holds `t` still until the wall catches up (server/live-host.ts now()), so the samples fall as local time runs on; that, or a reconnect to a server whose clock
 is behind the last one's, is followed at the same rate while samples come at least every 50 s: about 8 minutes for a
 1 s step and an hour for 7 s, and at 100 ms a sample when they come less often.
 

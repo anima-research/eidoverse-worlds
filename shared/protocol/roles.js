@@ -65,7 +65,7 @@ export const RESERVED_IDS = Object.freeze(new Set(["owner", "banned", "member", 
 /** A role-defs entry with an integer rank 1–254: a custom role's shape (a built-in's entry never carries another rank). */
 export const customShaped = (d) => isObj(d) && Number.isInteger(d.rank) && d.rank >= 1 && d.rank <= 254;
 /** Ids whose meaning changed under worlds that may have used them for their own role, each with the day it changed and
- *  what it has meant since (server/collided.ts says it in words). The built-in set is frozen (PROTOCOL §7), so no new built-in joins this map. */
+ *  what it has meant since (server/role-conflict.ts says it in words). The built-in set is frozen (PROTOCOL §7), so no new built-in joins this map. */
 export const COLLIDING = Object.freeze({
   basic: Object.freeze({ since: "2026-12-06", now: "the name of the lowest built-in role" }),
   guest: Object.freeze({ since: "2026-12-06", now: "a reserved word" }),
@@ -195,7 +195,7 @@ export function checkRoleDefs(v, prev, held = () => 0) {
   const ranks = new Map();
   for (const [id, d] of Object.entries(v)) {
     if (id === "owner") return bad("shape", "role-defs can't define owner: the owner holds every permission, always, at rank 255", "leave owner out");
-    // a log that ever gave basic, guest or member a custom rank is collided and never served (PROTOCOL §7, server/collided.ts)
+    // a log that ever gave basic, guest or member a custom rank is collided and never served (PROTOCOL §7, server/role-conflict.ts)
     if (RESERVED_IDS.has(id)) return bad("shape", `'${id}' can't name a role: ${[...RESERVED_IDS].join(", ")} are reserved words (guest and member say whether someone has an account)`, "pick another id for the role");
     if (!Object.hasOwn(BUILTIN, id) && !CUSTOM_ID.test(id)) return bad("shape", `'${id}' isn't a role id you can make: a–z first, then a–z, 0–9 and '-', up to 24${renamedRole(null, id)}`);
     if (!isObj(d)) return bad("shape", `role-defs.${id} must be {name, rank, can}`);

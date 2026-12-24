@@ -1,9 +1,9 @@
 import { say } from '../net.js';
 import { report, bus } from '../base.js';
-import { sttConsented, pttMode } from './voiceconsent.js';
+import { sttConsented, pttMode } from './voice-consent.js';
 import { flashHint } from '../ui/ui.js';
 const logChat = (who, text) => import('../ui/chat.js').then((m) => m.logChat(who, text)).catch(() => {});
-import { micOn as meshMicOn, pttHeld, isMuted, roomHeardAt, roomHearsDespiteModerator } from './micstate.js';
+import { micOn as meshMicOn, pttHeld, isMuted, roomHeardAt, roomHearsDespiteModerator } from './mic-state.js';
 function micIsLive() {
   try {
     if (isMuted()) return false;
@@ -24,11 +24,11 @@ let waitForSpeech = false, toldInChat = null;
 const keyAllows = () => !pttMode() || pttHeld() || draining;
 // the recognizer hears speech below the voice gate, which the room never does: a final result posts only if the room
 // heard you within HEARD_MS before it, since this session began (a final does not use that up: two quick phrases can
-// finalize together). micstate.js keeps when the room last heard you; a moderator's voice mute counts as heard
+// finalize together). mic-state.js keeps when the room last heard you; a moderator's voice mute counts as heard
 // (captions are says, which the moderator's chat mute governs).
 const HEARD_MS = 5000;
 let heardFrom = Infinity;
-// strictly after the session began: a look in the same millisecond as the reset is the old session's (micstate.js
+// strictly after the session began: a look in the same millisecond as the reset is the old session's (mic-state.js
 // _synthFrom has the same rule). The room hearing you right now always counts.
 const roomHeardLately = () => {
   if (roomHearsDespiteModerator()) return true;

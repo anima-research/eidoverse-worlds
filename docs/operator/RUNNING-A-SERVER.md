@@ -1,7 +1,7 @@
 # Running a server
 
 The world server is `bun server/server.ts` (`bun run start`). Most variables it reads are in `server/config.ts` (a few
-live where they're used: `server/clientlog.ts`, `server/server.ts` RENAME_COOLDOWN_DAYS, `server/limits.ts` EW_*); the ones
+live where they're used: `server/client-log.ts`, `server/server.ts` RENAME_COOLDOWN_DAYS, `server/limits.ts` EW_*); the ones
 an operator usually sets are below.
 
 ## The server
@@ -46,14 +46,14 @@ an id no world is likely to have used; if one ever clashes with a world's own ro
 ## Behind a reverse proxy
 
 The client's address rides `X-Real-IP`; the server believes that header only from loopback or the peers named in
-`TRUSTED_PROXIES=<addr,addr>` (`server/peer.ts`), else it uses the socket's own. A proxy that isn't on loopback must be
+`TRUSTED_PROXIES=<addr,addr>` (`server/client-address.ts`), else it uses the socket's own. A proxy that isn't on loopback must be
 listed there. A proxy in a Docker bridge network and a proxy on another host are examples. Without the listing, everyone
 behind the proxy counts as the proxy's one address, and the per-address limits treat them all as one participant. Those limits are
 `WS_PER_ADDRESS`, uploads and bans. A proxy that writes `X-Forwarded-For`
 instead takes `PROXY_ADDRESS_HEADER=x-forwarded-for`; only the one header named is read, since a proxy passes the other on
 as the client sent it. Set `HN_NATIVE_ORIGIN=https://<public host>`. A signed-in socket from an older browser opens only
 from that exact origin. The same holds for an approval on the native pairing page, and docs/operator/NATIVE-LOGIN.md has
-the rule. Send `X-Forwarded-Proto $scheme` as well, as deploy/nginx-show.conf does. The browser's session cookie is
+the rule. Send `X-Forwarded-Proto $scheme` as well, as deploy/nginx-eidoverse.conf does. The browser's session cookie is
 `Secure` only when the server is told so.
 
 ## Client logs
@@ -124,7 +124,7 @@ restarts the units. A Mac renderer's watchdog (`deploy/run-mac-renderer.sh`) pro
 client's capture module by path, and that moved too (`/lib/capture.js` → `/lib/render/capture.js`): pull and restart each
 Mac renderer in the same window, or its watchdog restarts healthy renderers. The bots moved from `tools/` to `services/`:
 a captionbot run from its own directory keeps unconfirmed captions in `./captionbot.spool.jsonl`, so move
-`tools/captionbot/captionbot.spool.jsonl` to `services/captionbot/` (or set `SPOOL`) before starting it there.
+`tools/captionbot/captionbot.spool.jsonl` to `services/caption-bot/` (or set `SPOOL`) before starting it there.
 `client/voices/` is an ignored drop folder now: the reset deletes the one voice config git tracked there
 (`hesperus-clockwork.onnx.json`) and keeps its untracked `.onnx`, so a box that serves `?voice=hesperus-clockwork` copies
 that `.onnx.json` back first.

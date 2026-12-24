@@ -1,5 +1,5 @@
 import { fold, foldedValue, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } from "../fold.js";
-import { materialize, refsOf, withoutDropped } from "../componentspec.js";
+import { materialize, refsOf, withoutDropped } from "../component-spec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { CTX, UP } from "./ctx.js";
 import { perceivedComp } from "../perceive.js";
@@ -14,7 +14,7 @@ import { roleWords } from "../roles.js";
 import { reactionCap } from "./use.js";
 import { idOut } from "../view.js";
 import * as TR from "../sculpt.js";
-import { SCULPT, shapeable, shapeParams, groundArgs } from "../../terrainshape.js";
+import { SCULPT, shapeable, shapeParams, groundArgs } from "../../terrain-shape.js";
 import { groundOf, spend, objectObbs } from "./spatial.js";
 const guess = (...a) => UP.guess(...a);
 const holdsRefs = (...a) => UP.holdsRefs(...a);
@@ -57,7 +57,7 @@ export function actIndexOf(w) {
     indexEntry(x, E, x.n); }
   return x;
 }
-/** Seed the index for a log whose first `n` lines hold no purge and no malformed line, from a fold cache (server/foldviews.ts). */
+/** Seed the index for a log whose first `n` lines hold no purge and no malformed line, from a fold cache (server/fold-views.ts). */
 export function seedActIndex(w, n, v, st) { w.__actIndex = Object.assign(freshIndex(), v, { n, pt: n, entries: w.entries, bad: malformedSeqs(st) }); }
 /** The same index built from nothing over `entries` (the reference the incremental one must equal). */
 export function actIndexFresh(entries) { return actIndexOf({ entries }); }

@@ -48,12 +48,12 @@ plugin({
     stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: CORE }));
     stubResolve(build, /^(\.\.?\/)+world\.js$/, () => ({ path: PARTS }));
     stubResolve(build, /^(\.\.?\/)+colliders\.js$/, () => ({ path: COLLIDERS }));
-    // motion.js reads one clock from remotes.js; lookats.js walks remotes and reads bus/CONFIG/identityOf
+    // motion.js reads one clock from remotes.js; look-ats.js walks remotes and reads bus/CONFIG/identityOf
     stubModule(build, /^(\.\.?\/)+(?:client\/lib\/)?(player\/)?remotes\.js$/, "export const serverNow = () => Date.now(), remotes = new Map();");
     stubModule(build, /^(\.\.?\/)+base\.js$/, "export const bus = { on() {}, emit() {} }, CONFIG = { name: 'me' };");
     stubModule(build, /^(\.\.?\/)+net\.js$/, "export const identityOf = () => null;");
-    stubModule(build, /^(\.\.?\/)+xr\/xrbody\.js$/, "export const xrHandWorld = () => null;");
-    stubModule(build, /^\.\/socksignals\.js$/, "export const socketSignals = () => ({});");
+    stubModule(build, /^(\.\.?\/)+xr\/xr-body\.js$/, "export const xrHandWorld = () => null;");
+    stubModule(build, /^\.\/socket-signals\.js$/, "export const socketSignals = () => ({});");
   },
 });
 
@@ -180,7 +180,7 @@ console.log('\n━━ a parented thing keeps its own motion, in its parent\'s fr
 
 // look-at's 90 m gate reads where the thing IS, as motion's does: a child beside the camera under a far parent turns
 {
-  const { tickLookAt, _lookats } = await import('../../client/lib/realize/lookats.js');
+  const { tickLookAt, _lookats } = await import('../../client/lib/realize/look-ats.js');
   const parent = new THREE.Object3D(); parent.position.set(-100, 0, 0);
   const child = new THREE.Object3D(); child.position.set(100, 0, 0); child.userData.mountedTo = 'far';
   parent.add(child); parent.updateMatrixWorld(true);
@@ -195,7 +195,7 @@ console.log('\n━━ a parented thing keeps its own motion, in its parent\'s fr
 
 // a remote look-at target is that body's head, not its root + 1.5 m: a seated body is looked down at
 {
-  const { tickLookAt } = await import('../../client/lib/realize/lookats.js');
+  const { tickLookAt } = await import('../../client/lib/realize/look-ats.js');
   const { remotes } = await import('../../client/lib/player/remotes.js');
   const root = new THREE.Object3D(); root.position.set(0, 0, -7);
   remotes.set('sitter', { avatar: { root, headWorldPosition: (out: any) => out.set(0, 0.9, -7) } });
@@ -212,7 +212,7 @@ console.log('\n━━ a parented thing keeps its own motion, in its parent\'s fr
 console.log('\n━━ nested animated parts (carousel: spinning wheel -> bobbing horse -> unanimated bridle) ━━');
 {
   const { restChainMatrix, liveWorldToHostRestPoint, liveDirToHostRestYaw, hostRestToLivePartWorld } = await import('../../client/lib/parts.js');
-  const { thingPoint } = await import('../../client/lib/avatar/occupybody.js');
+  const { thingPoint } = await import('../../client/lib/avatar/occupy-body.js');
   const carousel = new THREE.Object3D(); carousel.position.set(10, 0, -4); carousel.rotation.y = 0.4;
   // Non-identity rest pose on wheel so skipping wheel in restChainMatrix breaks both position and orientation
   const wheel = new THREE.Object3D(); wheel.name = 'wheel'; wheel.position.set(0, 0.5, 0); wheel.rotation.y = 0.6;
@@ -254,7 +254,7 @@ console.log('\n━━ nested animated parts (carousel: spinning wheel -> bobbing
   check('liveDirToHostRestYaw un-rides host yaw + nested spinning ancestor back to rest yaw (0.6 rad)',
     Math.abs(restYaw - 0.6) < 1e-5, `restYaw=${restYaw}`);
 
-  // Real occupybody.js:thingPoint maps host-rest target onto unanimated leaf bridle under spinning+bobbing ancestors
+  // Real occupy-body.js:thingPoint maps host-rest target onto unanimated leaf bridle under spinning+bobbing ancestors
   const outPos = new THREE.Vector3(), outQ = new THREE.Quaternion();
   thingPoint('carousel', bridleRestInHost.toArray(), 'bridle', outPos, bridleRestQInHost, outQ);
   const wantQ = bridle.getWorldQuaternion(new THREE.Quaternion());
@@ -290,7 +290,7 @@ console.log('\n━━ nested animated parts (carousel: spinning wheel -> bobbing
 console.log('\n━━ shared part rest ownership across motion, openable, and look-at ━━');
 {
   const { tickOpenables } = await import('../../client/lib/realize/openable.js');
-  const { tickLookAt, _lookats } = await import('../../client/lib/realize/lookats.js');
+  const { tickLookAt, _lookats } = await import('../../client/lib/realize/look-ats.js');
   const root = new THREE.Object3D();
   const door = new THREE.Object3D(); door.name = 'door'; door.position.set(1, 0, 0);
   const doorB = new THREE.Object3D(); doorB.name = 'doorB'; doorB.position.set(-1, 0, 0);

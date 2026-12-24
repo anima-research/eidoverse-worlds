@@ -1,5 +1,5 @@
 // gate: lane=browser
-// swim-lists-test — the browser's swimming query (watervolumes.js waterAt) reads every water body and dry pocket, as the
+// swim-lists-test — the browser's swimming query (water-volumes.js waterAt) reads every water body and dry pocket, as the
 // shared law does, not only the ones the fog keeps (MAX_WATER bodies, MAX_AIR pockets).
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/swim-lists-test.ts
@@ -20,7 +20,7 @@ try {
   const out = await evalJson(`(async () => {
     const st = await import('/lib/state.js');
     const { MAX_WATER, MAX_AIR } = await import('/shared/water.js');
-    const w = await import('/lib/realize/watervolumes.js'); w.setWaterObjects(() => new Map());
+    const w = await import('/lib/realize/water-volumes.js'); w.setWaterObjects(() => new Map());
     const rec = (pos, comps) => ({ pos, q: [0, 0, 0, 1], scale: 1, ...comps });
     const entities = {};
     for (let i = 0; i <= MAX_WATER; i++) entities['pool' + i] = rec([i * 20, -5, 0], { zone: { shape: 'box', size: [10, 10, 10], priority: i }, water: {} });

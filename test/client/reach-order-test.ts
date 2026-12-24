@@ -1,6 +1,6 @@
 import {THREE,frameBody,rigNamed,frame} from '../fixtures/reach-frame-fixture.ts';
 import {tryUntil} from '../gate/wait.ts';
-const {initReachNet,setMyReach,clearMyReach,myReachBag,applyRemoteReach,reachToward,noteReachRefused,reachRefusedFor,clearReachRefused}=await import('../../client/lib/player/reachnet.js');
+const {initReachNet,setMyReach,clearMyReach,myReachBag,applyRemoteReach,reachToward,noteReachRefused,reachRefusedFor,clearReachRefused}=await import('../../client/lib/player/reach-net.js');
 let current:any=null;const messages:string[]=[];
 const dispatch=await(await import('../fixtures/reach-command-fixture.ts')).commandsFor(()=>current,messages);
 let fail=0;function check(n:string,v:boolean){console.log(v?'PASS':'FAIL',n);if(!v)fail++;}

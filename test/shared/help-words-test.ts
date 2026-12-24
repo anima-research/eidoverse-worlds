@@ -2,10 +2,10 @@
 // the code holds, a role is named by its name today, and no internal review tag ("(R 10-07)") leaks into a refusal.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/help-words-test.ts
 // @ts-nocheck
-import { scratchWorld } from "../harness/scratchworld.ts";
+import { scratchWorld } from "../harness/scratch-world.ts";
 import { suite } from "../gate/suite.ts";
-import { VERBSPEC, REMOVED_VERBS, RESERVED_VERBS } from "../../shared/protocol/verbspec.js";
-import { COMPONENTS } from "../../shared/protocol/componentspec.js";
+import { VERBSPEC, REMOVED_VERBS, RESERVED_VERBS } from "../../shared/protocol/verb-spec.js";
+import { COMPONENTS } from "../../shared/protocol/component-spec.js";
 import { PERMISSION_NAMES, RENAMED_ROLES } from "../../shared/protocol/roles.js";
 import { RECORDS } from "../../shared/components.js";
 import { GATE_WORDS } from "../../client/lib/player/consent.js";

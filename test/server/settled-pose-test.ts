@@ -16,14 +16,14 @@
 // (test/client/ragdoll-test.ts needs the shipped rigs and is the right home for the
 // solver, not for this).
 
-import { withoutOnceAnim, ONCE_KEYS } from "../../shared/onceanim.js";
+import { withoutOnceAnim, ONCE_KEYS } from "../../shared/once-anim.js";
 import { suite } from "../gate/suite.ts";
 
 // Mirror of server.ts's settledPose. Kept in sync by the assertions below —
 // if the server's version changes shape, these fail loudly rather than
 // silently testing a stale copy. Where a lying body stands is the shared rule
-// both call (shared/presencewire.js), imported here, not copied.
-import { standingYFromLyingRoot, ROOT_BELOW_FLOOR } from "../../shared/presencewire.js";
+// both call (shared/presence-wire.js), imported here, not copied.
+import { standingYFromLyingRoot, ROOT_BELOW_FLOOR } from "../../shared/presence-wire.js";
 function settledPose(pose: unknown): Record<string, unknown> | null {
   if (!pose) return null;
   const { mic: _mic, hear: _hear, t: _t, seq: _seq, ...still } = withoutOnceAnim(pose as Record<string, unknown>);

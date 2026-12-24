@@ -378,7 +378,7 @@ export function redactionsIn(entries, { stubs = true } = {}) {
   return stubs ? unnamedStubs(settled, named, none) : named;
 }
 /** The same targets read off raw entries a reader already holds, with no envelope checks: a sparse array by seq is fine
- *  (an unloaded world's door, server/worldindex.ts). Is op `i` of entry `e` at `seq` redacted, as the fold reads it (named
+ *  (an unloaded world's door, server/world-index.ts). Is op `i` of entry `e` at `seq` redacted, as the fold reads it (named
  *  by a redaction, or stored as a commitment)? */
 export function redactedOpsIn(entries) {
   const named = redactionsOf(entries.map((e) => (e?.kind === "redaction" && !(e.body && typeof e.body === "object") ? null : e)), () => {});

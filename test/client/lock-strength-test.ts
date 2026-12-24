@@ -3,7 +3,7 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/lock-strength-test.ts
 import { scratchBench, mkCheck } from '../harness/harness.ts';
-import { pagedEval } from '../harness/idalias.ts';
+import { pagedEval } from '../harness/id-alias.ts';
 import { pageWaiter, tryUntil } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
 
@@ -120,14 +120,14 @@ try {
   const c7b = await evalJson(consoleNow);
   check("LS7b …and shows no earlier answer as its current log while that read is out", idleAge < 7500 && /^chest\/blink — …$/.test(c7b.log ?? '') && !c7b.lines?.length, JSON.stringify({ idleAge, c7b }));
   await evalJson(`import('/lib/edit/panels.js').then((E) => E.editPanelsDebug().watch(null)).then(() => (window.__debugMode = 'pass', true))`);
-  // LS8 (#386 review, auto-review 2): "Unlock it?" can wait (asks queue, edit/confirmcenter.js), so the lock it named may
+  // LS8 (#386 review, auto-review 2): "Unlock it?" can wait (asks queue, edit/confirm-center.js), so the lock it named may
   // have been lifted and another set by the time it is answered: its Unlock must not lift the new lock unasked
   const card = `(document.querySelector('#confirm-center #cc-title')?.textContent ?? null)`;
   const armedUnlock = `${card} === 'Unlock it?' && document.querySelector('#confirm-center')?.dataset.armed !== undefined`;
   const press = (label: string) => evalJson(`(() => { const b = [...document.querySelectorAll('#confirm-center button')].find((x) => x.textContent === ${JSON.stringify(label)}); b?.click(); return !!b; })()`);
   check('(setup) LS8 the crate holds bob\'s lock', await folded(`!!e['crate']?.c.lock`));
   // the owner's page has read who set it (the inspector names bob): the question is asked, as it is once the panel has painted
-  await evalJson(`import('/lib/scenegraph.js').then((S) => { S.sceneSelect('crate'); return true; })`);
+  await evalJson(`import('/lib/scene-graph.js').then((S) => { S.sceneSelect('crate'); return true; })`);
   await tryUntil('LS8: the inspector has read the lock', async () => (await evalJson(`/bob/.test(document.querySelector('[data-frame="inspector"]')?.textContent ?? '')`)) || null, { ms: 15000 });
   await evalJson(`import('/lib/edit/panels.js').then((E) => { E.editPanelsDebug().hierDo('lock', 'crate'); return true; })`);
   const asked1 = await waitFor(armedUnlock);

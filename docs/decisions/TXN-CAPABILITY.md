@@ -1,13 +1,13 @@
 # DESIGN: transaction outcomes + one immutable request capability (2026-10-18)
 
-Written against commit a732d74e, answering the reviewer's two pre-re-review requirements (transaction outcomes, one request capability). Line references are to that commit; the shipped code moved some (see `server/request-capability.ts`, `shared/protocol/authority/storage.js` txnOutcome, `server/worldlog.ts` request).
+Written against commit a732d74e, answering the reviewer's two pre-re-review requirements (transaction outcomes, one request capability). Line references are to that commit; the shipped code moved some (see `server/request-capability.ts`, `shared/protocol/authority/storage.js` txnOutcome, `server/world-log.ts` request).
 
 ## 1. How a request flows now
 
-1. `server/server.ts:1238-1239` — the ws envelope dispatches `request` to `REQUEST_MESSAGES.request` (`server/requestwire.ts:112`); any throw is caught at :1242-1244 and answered with a bare `{type:"error"}` (no request id).
+1. `server/server.ts:1238-1239` — the ws envelope dispatches `request` to `REQUEST_MESSAGES.request` (`server/request-wire.ts:112`); any throw is caught at :1242-1244 and answered with a bare `{type:"error"}` (no request id).
 2. `requestwire.ts:119` spectator check, :130 caption gen stamp, :134-136 `still()` closure (captures `gen`; compares `c.world===w`, `!c.superseded`, `w.clients.has(c)`, `c.gen===gen`).
 3. **Await #1** — `inOrder` (`requestwire.ts:100-107`): the per-connection promise chain; `still()` re-run at :138 when the turn comes.
-4. **Await #2** — `WorldLog.request` (`server/worldlog.ts:156-161`): `await warm(modelsIn(args))` (`server/modelcatalogue.ts:75`), then `still()` (B4), then `requestSync`.
+4. **Await #2** — `WorldLog.request` (`server/world-log.ts:156-161`): `await warm(modelsIn(args))` (`server/model-catalogue.ts:75`), then `still()` (B4), then `requestSync`.
 5. `requestSync` (`worldlog.ts:162-171`) → `authorityRequest` (`shared/protocol/authority.js:111-169`), fully synchronous ("nothing in the authority awaits", `authority/ctx.js:5`). Rights are read there, live, against `w.state()`: ban/kick/none/ghost at `authority.js:131-140`; `admit(w, st, {actor, cap}, ops)` in `gate.js:88` for every change; `commit` in `writes.js:60-110`.
 6. Writes: `w.append` (`storage.js:114-122`) renders, `durably("log", () => io.writeLine(line))` (:118), then pushes to `entries` (:119). `io.writeLine` = `appendDurable` (`server/durable.ts:23-27`: open/append, `writeSync`, `fsyncSync`, close). B1's wedge (`storage.js:62-65`) refuses all later writes to that file after any throw.
 7. Publish: `requestSync` :167 `afterWrite(from)` broadcasts `{type:"log", entries}` (`worldlog.ts:266-284`), then `reply(r)` at `requestwire.ts:144`.
@@ -82,7 +82,7 @@ Changes:
 | T10 | `recheck` with an unchanged connection passes (no false refusals: 100 serial requests all `committed`) | compare `role` by object identity instead of value |
 
 ## 5. Files to change
-`server/requestwire.ts`, `server/worldlog.ts`, `shared/protocol/authority/storage.js`, `server/durable.ts`, new `server/request-capability.ts`, `shared/protocol/refusalcodes.js` (+`ambiguous`), `spec/PROTOCOL.md` §7.
+`server/request-wire.ts`, `server/world-log.ts`, `shared/protocol/authority/storage.js`, `server/durable.ts`, new `server/request-capability.ts`, `shared/protocol/refusal-codes.js` (+`ambiguous`), `spec/PROTOCOL.md` §7.
 
 ## 6. Scope — what the transaction does NOT cover yet (2026-10-18)
 

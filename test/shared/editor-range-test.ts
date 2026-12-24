@@ -8,11 +8,11 @@
 // sent. The door's verdict is the authority's own (schemaRefusal), never a restated range. Also: an enum row is closed
 // exactly where the registry names its enum.
 
-import { inspectSchema, editOps, addOps, fieldAt } from "../../shared/editschema.js";
+import { inspectSchema, editOps, addOps, fieldAt } from "../../shared/edit-schema.js";
 import { DESCRIPTORS } from "../../shared/descriptors.js";
-import { COMPONENTS } from "../../shared/protocol/componentspec.js";
+import { COMPONENTS } from "../../shared/protocol/component-spec.js";
 import { schemaRefusal } from "../../shared/protocol/authority.js";
-import { flat } from "../harness/scratchworld.ts";
+import { flat } from "../harness/scratch-world.ts";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail = "") => {

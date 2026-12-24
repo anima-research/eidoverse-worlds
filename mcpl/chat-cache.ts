@@ -10,7 +10,7 @@
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
-import { writePrivate } from "../server/fsutil.ts";
+import { writePrivate } from "../server/fs-util.ts";
 
 export type CachedSay = { seq: number; ts: number; who: string; text: string };
 const CACHE_VERSION = 2;

@@ -18,7 +18,7 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const RUNTIME = ["client", "mcpl", "server", "shared"];
-const DEPLOYED = ["services/chatbridge", "services/voicebot", "services/captionbot"];
+const DEPLOYED = ["services/chat-bridge", "services/voice-bot", "services/caption-bot"];
 const SKIP_DIR = new Set(["node_modules", "vendor", "dist", ".git"]);
 const EXT = /\.(m?js|cjs|ts|mts|cts)$/;
 // names that carry a log OP (whose `comp` is the op's component name): these reads are the protocol's, not the record's
@@ -35,14 +35,14 @@ const EXEMPT: [string, RegExp, string][] = [
   ["client/lib/", /userData\??\.lib\b/, "three.js userData.lib: the renderer's own tag on a loaded object, not a record"],
   ["client/lib/edit/build.js", /ghost\.lib|params\.lib/, "the placement ghost's own field, and a catalogue entry's"],
   ["shared/components.js", /params:\s*\{\s*lib|p\.lib\b|type === 'Model'/, "the component LIST's Model params (its own schema, RFC #208): leaves with the schema-layer merge"],
-  ["shared/editschema.js", /params\.lib|c\.type === 'Model'/, "the component LIST's Model params: leaves with the schema-layer merge"],
+  ["shared/edit-schema.js", /params\.lib|c\.type === 'Model'/, "the component LIST's Model params: leaves with the schema-layer merge"],
   ["mcpl/tools.ts", /a\.lib\b|lib=\$\{/, "the find tool's own `lib` argument and the /library URL's query name"],
   ["server/routes.ts", /resolveLibFile|\/library/, "the library route's own file lookup"],
   ["shared/protocol/authority", /out\.comp = op\.comp|\bh\.comp\b|toggleOf\(h\)\.comp/, "an op being shaped (out) and a reaction handler (h) name the OP's component"],
   ["shared/protocol/authority", /activate\(w, id, name, \{ on: `changed:/, "a reaction's activation record names the OP's component (PROTOCOL §3), not a record's bag"],
   ["shared/sim.js", /sim\.boxes\[/, "the first eidosim's box table, keyed by library path (retires with it)"],
   ["shared/zone.js", /ev\.comp === "light"/, "a world-change event names the OP's component (the realizer's event, PROTOCOL §3), not a record's bag"],
-  ["client/lib/water.js", /\bA\.comp\[/, "the water analysis's connected-component labels (shared/waterkind.js analyzeWater), an array, not a record's bag"],
+  ["client/lib/water.js", /\bA\.comp\[/, "the water analysis's connected-component labels (shared/water-kind.js analyzeWater), an array, not a record's bag"],
 ];
 const offences: string[] = [];
 const exempt = (rel: string, line: string) => EXEMPT.some(([f, re]) => (rel === f || rel.startsWith(f)) && re.test(line));
@@ -67,7 +67,7 @@ const walk = (dir: string) => {
 for (const d of [...RUNTIME, ...DEPLOYED]) walk(path.join(ROOT, d));
 // What the operator's world tools print counts ENTITIES (R 10-17: "the protocol's word is entities"): `info` once said
 // `things: N`, the translator "guarded thing(s)". A string these files print may not count things; a comment may.
-const OPERATOR = ["tools/world.ts", "tools/import-v1/world.ts", "server/oldworlds.ts"];
+const OPERATOR = ["tools/world.ts", "tools/import-v1/world.ts", "server/old-worlds.ts"];
 for (const rel of OPERATOR) {
   const p = path.join(ROOT, rel); if (!fs.existsSync(p)) { offences.push(`${rel}: missing (OPERATOR lists it)`); continue; }
   fs.readFileSync(p, "utf8").split("\n").forEach((line, i) => {
@@ -111,7 +111,7 @@ const OSC_CODE = /['"`]bob['"`]|['"`]Bob['"`]|(?<![\w$.])[Bb]ob\s*:|\ba bob's\b|
 const OSC_DOCS = ["spec/PROTOCOL.md", "spec/PHYSICS.md", "AGENTS.md", "DESIGN.md"];
 const OSC_DOC = /`bob`|\|bob\\?\||\bbob\s*\||\borbit, bob\b|\bbob, path\b|type: ?['"]bob['"]/;
 const OSC_OK: [string, RegExp, string][] = [
-  ["shared/editschema.js", /Oscillate: \['float', 'hover', 'bob',/, "a word people search Add Component with (finds Oscillate), not a motion type"],
+  ["shared/edit-schema.js", /Oscillate: \['float', 'hover', 'bob',/, "a word people search Add Component with (finds Oscillate), not a motion type"],
   ["spec/PROTOCOL.md", /motion's `type` `bob` → `oscillate`/, "§4: the load's rename, naming the old value so a reader of an old log knows it"],
   ["spec/PROTOCOL.md", /is `oscillate` \(R 10-17 21:40; was `bob`:/, "the version history records the rename"],
 ];

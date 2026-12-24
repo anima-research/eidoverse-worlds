@@ -3,9 +3,9 @@ import { mintId } from "../ids.js";
 import { originPlan, objectIn } from "../objects.js";
 import { objectsOn } from "../features.js";
 import { environmentWithOldSky, fillsFromImported, idOut } from "../view.js";
-import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform, withoutDropped, LIGHT_READS, spotConeRefusal } from "../componentspec.js";
-import { offChain, carried, ENGINES, ends, endsUnder } from "../simlayer.js";
-import { atWrite } from "../assetref.js";
+import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform, withoutDropped, LIGHT_READS, spotConeRefusal } from "../component-spec.js";
+import { offChain, carried, ENGINES, ends, endsUnder } from "../sim-layer.js";
+import { atWrite } from "../asset-ref.js";
 import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
@@ -15,9 +15,9 @@ import { NONE, ancestors, descendants, localFrom, qYaw, qinv, qmul, qrot, inRect
 import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces } from "./spatial.js";
 import { isSocketC } from "./sockets.js";
 import { madeBy, roleOf } from "./rights.js";
-import { inboxPush } from "./bodyconsent.js";
+import { inboxPush } from "./body-consent.js";
 import { buildCreateFrom, checkAtObject } from "./blueprints.js";
-import { heldEvent } from "./scriptrun.js";
+import { heldEvent } from "./script-run.js";
 import { clearOccupant, occupantOf, vacateAt, vacateWhy } from "./occupants.js";
 import { buildEpoch, refuseForeign } from "./physics.js";
 import { stampHomes, stampResetHomes } from "./manipulate.js";
@@ -25,7 +25,7 @@ import { outsideWorld } from "../../spawn.js";
 import { bareYaw, isLookAt } from "./checks.js";
 import { Admitted, admit, rateCheck, rated, writtenRoles } from "./gate.js";
 import { perceivedComp } from "../perceive.js";
-import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleEntries, stampMedia, stampModelHash, stampShapes, stripDry, touched, warnOrNot, warnings } from "./followups.js";
+import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleEntries, stampMedia, stampModelHash, stampShapes, stripDry, touched, warnOrNot, warnings } from "./follow-ups.js";
 import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
 const guess = (...a) => UP.guess(...a);
@@ -304,7 +304,7 @@ function buildDelete(ctx, a) {
     const now = supportBelow(after, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], familyOf(after, id));
     const t = worldT(after, id); ops.push(followUp(setOp(id, "transform", { ...t, pos: [t.pos[0], r3(t.pos[1] - (b.min[1] - now.y)), t.pos[2]] }))); setDown.push({ id, onto: now.id }); ctx.refs.add(id); }
   if (setDown.length) ctx.notes.push({ setDown, why: "they were resting on what you deleted, so they were set down on what's below" });
-  // as grab does (bodyverbs.js): a dynamic thing parented to something that stays, whose box TOUCHES one of the deleted
+  // as grab does (body-verbs.js): a dynamic thing parented to something that stays, whose box TOUCHES one of the deleted
   // things' tops, falls from rest (a zero-velocity launch, logged after the change), since the engine never wakes a
   // sleeper when its second support goes. Held, flying, locked (or under a lock) things stay; so does everything while
   // the ground is still loading, said so.

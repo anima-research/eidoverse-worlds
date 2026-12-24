@@ -69,8 +69,8 @@ const loadVoice = (page, nonce) => page.evaluate(async (NONCE) => {
   ]);
   const files = [new File([mB], `${NONCE}.onnx`), new File([cB], `${NONCE}.onnx.json`)];
   await import('/lib/audio/engine-piper.js');
-  const ve = await import('/lib/audio/voiceengines.js');
-  const store = await import('/lib/audio/voicestore.js');
+  const ve = await import('/lib/audio/voice-engines.js');
+  const store = await import('/lib/audio/voice-store.js');
   const tts = await import('/lib/audio/tts.js');
   const t0 = performance.now();
   await ve.loadFromFiles(files, () => {});
@@ -91,10 +91,10 @@ check('in-browser identity matches disk digests',
 
 console.error('\n— an independent listener, and one real say —');
 const listener = await mk('accept-listener');
-await listener.evaluate(async () => (await import('/lib/audio/voiceconsent.js')).setReceiveVoice(true));
+await listener.evaluate(async () => (await import('/lib/audio/voice-consent.js')).setReceiveVoice(true));
 await new Promise(r => setTimeout(r, 2000));
 const levelP = listener.evaluate(async () => {
-  const v = await import('/lib/audio/voicesfu.js');
+  const v = await import('/lib/audio/voice-sfu.js');
   let level = 0;
   for (let i = 0; i < 240; i++) {
     for (const [, l] of v.sfuPeerLevels()) level = Math.max(level, l);
@@ -112,7 +112,7 @@ const sTx = await speaker.evaluate(async () => {
   return { mouth: tts.mouthInfo() };
 });
 const lRx = await listener.evaluate(async () => {
-  const v = await import('/lib/audio/voicesfu.js');
+  const v = await import('/lib/audio/voice-sfu.js');
   const inbound = (await v.sfuInboundStats()).reduce((n, s) => n + (s.packetsReceived ?? 0), 0);
   return { inbound };
 });

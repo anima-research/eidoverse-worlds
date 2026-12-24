@@ -249,7 +249,7 @@ export function startRays(el) {
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : 1;
     cv.width = cv.clientWidth; cv.height = cv.clientHeight;
     const off = cv.transferControlToOffscreen();
-    raysWorker = new Worker(new URL('./splashrays.worker.js', import.meta.url), { type: 'module' });
+    raysWorker = new Worker(new URL('./splash-rays.worker.js', import.meta.url), { type: 'module' });
     raysWorker.onmessage = (e) => {
       const t = e.data?.type;
       if (t === 'ready') { globalThis.__raysAck = true; return; }

@@ -48,7 +48,7 @@ const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) < eps;
 // ---- the shipped dial -----------------------------------------------------
 // The dial as flora.js ships it (flora-dial.js wireDensityDial): at factor 0 it keeps 0 of 1000 (densityCount),
 // where an inline 5% floor would keep 50.
-const gqMod = await import("../../client/lib/vegetation/grass_quality.js");
+const gqMod = await import("../../client/lib/vegetation/grass-quality.js");
 const { wireDensityDial: wireDial } = await import("../../client/lib/vegetation/flora-dial.js");
 console.log("\nflora's shipped density dial");
 {
@@ -169,7 +169,7 @@ const mkStroke = (n: number, { attrs = true, label = "", stem = false } = {}) =>
   } as any;
 };
 
-const ff = await import("../../client/lib/vegetation/flora_field.js");
+const ff = await import("../../client/lib/vegetation/flora-field.js");
 
 console.log("\nthe silent no-op seam (flora's shipped wireDensityDial)");
 {
@@ -279,7 +279,7 @@ console.log("\nthe applied report through terrain (getGrassApplied)");
 
 console.log("\none report for every surface (source-level)");
 {
-  const bsrc = await Bun.file(here("../../client/lib/edit/groundpanel.js")).text();   // the ground panel's "you:" line is the browser's grass readout
+  const bsrc = await Bun.file(here("../../client/lib/edit/ground-panel.js")).text();   // the ground panel's "you:" line is the browser's grass readout
   check("the browser's grass readout reads the SAME report (getGrassApplied) as code does",
     /getGrassApplied\(\)/.test(bsrc),
     "groundpanel.js renders grass state from policy arithmetic only");
@@ -288,18 +288,18 @@ console.log("\none report for every surface (source-level)");
 console.log("\nnever a verb (source-level)");
 {
   const src = await Bun.file(here("../../client/lib/terrain.js")).text();
-  const gq = await Bun.file(here("../../client/lib/vegetation/grass_quality.js")).text();
+  const gq = await Bun.file(here("../../client/lib/vegetation/grass-quality.js")).text();
   check("terrain.js does not import net.js or write to the world (no door requests)",
     !src.includes("net.js") && !src.includes("sendRequest") && !src.includes("sendOps"));
   check("grass_quality.js is dependency-free",
     !gq.includes("import "));
 }
 
-// ---- a standing terrain given other numbers (terrainmesh.js) ----
+// ---- a standing terrain given other numbers (terrain-mesh.js) ----
 {
   const T3 = { ...(await import("three/webgpu")), ...(await import("three/tsl")) }; (globalThis as any).THREE = T3; globalThis.requestAnimationFrame ??= ((f: any) => setTimeout(f, 0)) as any; globalThis.cancelAnimationFrame ??= clearTimeout as any;
   new Function(await Bun.file(`${process.env.EIDOVERSE_DIR}/eidoverse/terrain.js`).text())();   // the toolkit's own, which makes a new terrain
-  const { remold } = await import("../../client/lib/terrainmesh.js"), { shapedHeightAt, withShaping } = await import("../../shared/terrainshape.js"), make = (globalThis as any).makeTerrain;
+  const { remold } = await import("../../client/lib/terrain-mesh.js"), { shapedHeightAt, withShaping } = await import("../../shared/terrain-shape.js"), make = (globalThis as any).makeTerrain;
   const layers = (n: number) => Array.from({ length: n }, () => ({ map: new T3.Texture() })), far = (a: any, b: any, k: string) => { const x = a.mesh.geometry.attributes[k].array, y = b.mesh.geometry.attributes[k].array; return x.length !== y.length ? Infinity : x.reduce((m: number, v: number, i: number) => Math.max(m, Math.abs(v - y[i])), 0); };
   const from = { seed: 1, size: 80, amplitude: 3, segments: 60, layers: layers(3) }, off: any = {};
   for (const [what, to] of Object.entries({ relief: { ...from, amplitude: 7 }, "seed and flat middle": { ...from, seed: 9, flatRadius: 12 }, size: { ...from, size: 210 }, segments: { ...from, segments: 41 }, "one layer": { ...from, seed: 4, layers: layers(1) } }) as any) {

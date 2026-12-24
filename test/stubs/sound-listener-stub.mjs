@@ -1,4 +1,4 @@
-// test/client/sound-listener-test substitutes this for the modules sounds.js imports, but audioctx.js (real) and shared/:
+// test/client/sound-listener-test substitutes this for the modules sounds.js imports, but audio-ctx.js (real) and shared/:
 // a camera at (1, 2, 3) facing −Z, and seams that only have to exist.
 class Vector3 {
   constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }

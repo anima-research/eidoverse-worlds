@@ -150,7 +150,7 @@ recovery of last resort.
 *On this server:* upstream's `FOUND_DAILY_CAP` (per identity per rolling 24 h, its ledger
 `WORLDS_DIR/.founding.json`) is not carried over, and nothing reads it: joining never founds a world.
 A signed-in person founds one with the `world-found` request, whose limits are
-`server/worldlog.ts` `foundRefusal`: a name of 3 to 32 lowercase letters, digits and '-', beginning with a letter or digit, that no world
+`server/world-log.ts` `foundRefusal`: a name of 3 to 32 lowercase letters, digits and '-', beginning with a letter or digit, that no world
 has. Any signed-in account founds, human or agent; the engine sets no quotas (how many and how often is
 the server runner's policy). `tools/world.ts found` is the operator's own door.
 Watching a world that doesn't exist founds nothing: it closes with 4011,
@@ -185,8 +185,8 @@ ban → world ban → operator → credential narrowing → the ladder.
 
 ## UX
 
-**World Settings › People & roles › Who may come in** (`client/lib/ui/rolespanels.js` paintAccess; its listed part is
-`client/lib/ui/accesspanel.js`). On this protocol the panel reads `@world`'s access, default-role and roles:* from the
+**World Settings › People & roles › Who may come in** (`client/lib/ui/roles-panels.js` paintAccess; its listed part is
+`client/lib/ui/access-panel.js`). On this protocol the panel reads `@world`'s access, default-role and roles:* from the
 page's own fold and edits them with ordinary `set`/`delete` requests; the authority judges each one (R 10-27):
 
 - **The door:** the four doors (open · public · watch only · invite-only) and the fields under them. Closing while
@@ -255,7 +255,7 @@ stays down instead of reconnecting.
   renderer that is free and already there gets the whole window, while waiting
   for a busy one or a roamer's journey comes out of the same deadline.
   nginx has its own read timeout, 60 s by default, which would cut such a
-  `/snap`: `deploy/nginx-show.conf` gives `location = /snap` a 300 s
+  `/snap`: `deploy/nginx-eidoverse.conf` gives `location = /snap` a 300 s
   `proxy_read_timeout`, above the sequencer's 255 s cap. A live config made
   before that block needs it added by hand.
 

@@ -1,6 +1,6 @@
 import { keyFromVersion, negotiate, lodFromVersion } from '../../shared/ktx2.js';
-import { tierOf, askFor } from './render/lod_policy.js';
-import { awaitBodyGate, bodyGateArmed, bodyGateOpen } from './render/bodygate.js';
+import { tierOf, askFor } from './render/lod-policy.js';
+import { awaitBodyGate, bodyGateArmed, bodyGateOpen } from './render/body-gate.js';
 const BODY_FIRST = CONFIG.params.get('bodyfirst') !== '0';
 import { THREE, renderer, camera, scene } from './core.js';
 import { report, bus, CONFIG } from './base.js';
@@ -12,20 +12,20 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { VRMLoaderPlugin, VRMMetaLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { MToonMaterialLoaderPlugin } from '@pixiv/three-vrm-materials-mtoon';
 import { MToonNodeMaterial } from '@pixiv/three-vrm-materials-mtoon/nodes';
-import { parsePoseAnimation, retargetPoseAnimation } from './avatar/poseclips.js';
-import { CLIP_SLOTS, CLIP_FILES, CLIP_SPEED } from '../../shared/clipdefs.js';
-export { CLIP_SLOTS, CLIP_FILES, CLIP_SPEED } from '../../shared/clipdefs.js';
+import { parsePoseAnimation, retargetPoseAnimation } from './avatar/pose-clips.js';
+import { CLIP_SLOTS, CLIP_FILES, CLIP_SPEED } from '../../shared/clip-defs.js';
+export { CLIP_SLOTS, CLIP_FILES, CLIP_SPEED } from '../../shared/clip-defs.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { beginWork, enqueue, nextFrame, loadNote } from './render/loadwork.js';
-import { warm } from './render/warmqueue.js';
+import { beginWork, enqueue, nextFrame, loadNote } from './render/load-work.js';
+import { warm } from './render/warm-queue.js';
 import { prepareObject } from './render/materials.js';
 import { registerFoliage } from './vegetation/foliage.js';
 import { setKeeper, discardNow } from './render/discard.js';
-import { markDrawBatchSource } from './render/draw_batches.js';
+import { markDrawBatchSource } from './render/draw-batches.js';
 import { libRelOf, modelWord } from '../../shared/eido.js';
 import { contactsFromGltf, bodyHalfWidthFromGltf } from '../../shared/contact.js';
-import { bodyTagsFromGltf } from '../../shared/bodytags.js';
-import { rigPosesOf } from '../../shared/rigposes.js';
+import { bodyTagsFromGltf } from '../../shared/body-tags.js';
+import { rigPosesOf } from '../../shared/rig-poses.js';
 
 const loads = new Map();
 const bytes = { done: 0, total: 0 };
@@ -452,7 +452,7 @@ export async function loadGLB(libPath, { tier = 'full' } = {}) {
   const obj = skeletonClone(proto);
   keepWhenDropped(obj, glbKey);
   registerFoliage(obj);
-  // all three compile paths go through the warm conductor (warmqueue.js): a bare compileAsync starves rAF
+  // all three compile paths go through the warm conductor (warm-queue.js): a bare compileAsync starves rAF
   if (compiledLibs.has(glbKey)) {
     await warm(`compile ${short}`, () => renderer.compileAsync(obj, camera, scene).catch(() => {}));
     return obj;

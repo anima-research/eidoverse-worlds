@@ -1,11 +1,11 @@
 import { recordOf, recordComponents } from './protocol/view.js';
-import { materialize, COMPONENTS, spotConeRefusal, lightDefault } from './protocol/componentspec.js';
+import { materialize, COMPONENTS, spotConeRefusal, lightDefault } from './protocol/component-spec.js';
 import { DESCRIPTORS, editorDefault, AXES } from './descriptors.js';
-import { ESSENTIAL_NAMES } from './particle_effects.js';
+import { ESSENTIAL_NAMES } from './particle-effects.js';
 import { qNorm, qFromYaw } from './rot.js';
 import { WEATHERS, CLOUDS } from './forecast.js';
 import { ROOM_BOX } from './zone.js';
-import { mediaTier } from './mediasrc.js';
+import { mediaTier } from './media-src.js';
 
 // ------------------------------------------------------------ canonical bytes
 // RFC 8785 (JCS) for the JSON this module produces: object keys sorted by UTF-16
@@ -76,7 +76,7 @@ const part = { default: null };
 
 const DEFS = [
   { name: 'Transform', category: 'Core', builtin: true, summary: 'where it is: position, heading, size',
-    params: paramsOf('Transform', { yaw: { ...deg, default: 0 } }),   // no rotOrder: the rotate order is the viewer's (spec/PROTOCOL.md §9.1; client/lib/edit/viewprefs.js)
+    params: paramsOf('Transform', { yaw: { ...deg, default: 0 } }),   // no rotOrder: the rotate order is the viewer's (spec/PROTOCOL.md §9.1; client/lib/edit/view-prefs.js)
     fallback: { text: 'at (x, y, z)' } },
   { name: 'Pivot', category: 'Core', summary: 'where it turns and scales from (its own frame); never moves it',
     params: paramsOf('Pivot', { pos: { default: [0, 0, 0] } }),
@@ -397,7 +397,7 @@ export const sameRecord = (a, b) => canon(a) === canon(b);
  *  this entity now (needs met, not already present unless repeatable).
  *  { unmet: true } also lists the ones whose needs are NOT met, each with
  *  `unmet: [names]` — the editor decides whether such a need is added for
- *  you or asked about (shared/editschema.js). `met(need)` may override the
+ *  you or asked about (shared/edit-schema.js). `met(need)` may override the
  *  plain "a component of that type is present" test. */
 const REPEATABLE = new Set(['Pendulum', 'Spin', 'Orbit', 'Oscillate', 'Path', 'Annotation']);
 export function addable(components, { unmet = false, met = null } = {}) {
@@ -493,8 +493,8 @@ export function compRefusal(type, data, ent = null) {
 }
 
 /** A socket's body block (shared by the authority, the client and the agent): present = a person can attach there by
- *  using it. The whole shape and its defaults live in shared/sockbody.js; read here so every consumer has one name. */
-export { bodyOf } from './sockbody.js';
+ *  using it. The whole shape and its defaults live in shared/socket-body.js; read here so every consumer has one name. */
+export { bodyOf } from './socket-body.js';
 
 /** A socket's full rotation in its thing's frame (Unreal sockets: a transform, not a heading): a rocket's seat lies
  *  on its back, a bunk lies flat. A socket written with a bare yaw is read the same way. */

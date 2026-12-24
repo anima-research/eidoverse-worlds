@@ -122,7 +122,7 @@ for (const m of ["core", "net", "ui/ui", "player/controller", "player/remotes"])
 
 // ---- modules under test ---------------------------------------------------
 const tts = await import("../../client/lib/audio/tts.js");
-const vsrc = await import("../../client/lib/audio/voicesource.js");
+const vsrc = await import("../../client/lib/audio/voice-source.js");
 
 console.log("\n— provider registration & availability —");
 {
@@ -215,15 +215,15 @@ console.log("\n— speakOwnSays: the bridge, and the mic-live discard policy —
   // mic beats TTS: with the mic live, typed says are DISCARDED (declared policy).
   // Post-cutover the transport is the SFU bridge; the policy code asks
   // window.__sfuMicOn() first (tts.js speakOwnSays), so the stub installs the same pair
-  // the real bridge does (voicesfubridge.js __sfuMicOn / __sfuMic) — a boolean the hook flips
+  // the real bridge does (voice-sfu-bridge.js __sfuMicOn / __sfuMic) — a boolean the hook flips
   // and reports honestly. micstate.toggleMic routes through the hook.
-  const voice = await import("../../client/lib/audio/micstate.js");
+  const voice = await import("../../client/lib/audio/mic-state.js");
   let stubMicOn = false;
   (globalThis as unknown as { window: Record<string, unknown> }).window.__sfuMicOn = () => { micAsks++; return stubMicOn; };
   (globalThis as unknown as { window: Record<string, unknown> }).window.__sfuMic = async () => {
     stubMicOn = !stubMicOn;
     // The real transport routes the device through micstate's gate and reports
-    // liveness (voicesfu.js: gateFor, then setMicLive) — the lane is what makes micOn() true and
+    // liveness (voice-sfu.js: gateFor, then setMicLive) — the lane is what makes micOn() true and
     // what registers the mic producer that outranks the synth. Mirror both.
     if (stubMicOn) { voice.gateFor(new (globalThis as Record<string, any>).MediaStream()); voice.setMicLive(true); }
     else { voice.gateRelease(); voice.setMicLive(false); }
@@ -240,12 +240,12 @@ console.log("\n— speakOwnSays: the bridge, and the mic-live discard policy —
   check("typed say while mic live is DISCARDED, not queued (and the fence after it arrived)", synthCalls.includes("after the mic dropped") && !synthCalls.includes("typed while talking"), JSON.stringify(synthCalls));
 }
 
-// one producer on the wire across mic/TTS handoffs: also test/client/voicesource-real-test.mjs, sfu-mic-intent-race-test.mjs
+// one producer on the wire across mic/TTS handoffs: also test/client/voice-source-real-test.mjs, sfu-mic-intent-race-test.mjs
 // and test/server/sfu-test.ts
 
 console.log("\n— mic priority: both orderings, repeated cycles, no dual producer —");
 {
-  const voice = await import("../../client/lib/audio/micstate.js");
+  const voice = await import("../../client/lib/audio/mic-state.js");
   // ordering A: TTS enabled while mic OFF → generator on senders
   // an enable flip decides after a dynamic import (tts.js setTtsEnabled): it is decided once it has asked the transport
   const decided = (from: number, n = 1) => until("the enable flip asked the transport", () => micAsks >= from + n);
@@ -372,7 +372,7 @@ console.log("\n— a burst: twelve lines queued at once all drain —");
 
 console.log("\n— voicestore: a voice is known by the digests of its files —");
 {
-  const store = await import("../../client/lib/audio/voicestore.js");
+  const store = await import("../../client/lib/audio/voice-store.js");
   const onnx = new File([new Uint8Array(1024).fill(1)], "voice.onnx");
   const cfg = new File([JSON.stringify({ audio: { sample_rate: 22050 }, inference: { noise_scale: 0.667 } })], "voice.onnx.json");
   const idA = await store.voiceIdentity(onnx, cfg);
@@ -433,7 +433,7 @@ console.log("\n— voicestore: remember, list, open and forget run on a stand-in
       return req;
     },
   };
-  const store = await import("../../client/lib/audio/voicestore.js");
+  const store = await import("../../client/lib/audio/voice-store.js");
   check("canRemember is false here, because this page has no file picker.", store.canRemember() === false);
   (window as Record<string, unknown>).showOpenFilePicker = async () => [];
   check("canRemember is true once the page has IndexedDB and a file picker.", store.canRemember() === true);
@@ -478,7 +478,7 @@ console.log("\n— voicestore: remember, list, open and forget run on a stand-in
 
 console.log("\n— sidetone: the tts slider moves only what you hear of yourself, never the wire —");
 {
-  const vc = await import("../../client/lib/audio/voiceconsent.js");
+  const vc = await import("../../client/lib/audio/voice-consent.js");
   tts.sidetone(true);
   const run = async (v: number) => {
     vc.setVolume("tts", v); written.length = 0; monitored.length = 0;

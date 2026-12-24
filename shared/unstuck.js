@@ -50,7 +50,7 @@ export function findFreeSpot(probe, pos, { step = MOVER.body.step, inside = null
 
 /** The probe, inside and room findFreeSpot needs, read from client/lib/colliders.js (the walker's own resolver, which
  *  the browser and an agent's headless body both load): `C` = {resolveColliders, bodyRoom}; `V` = THREE.Vector3; `cap`
- *  = {r, tall}, the body's capsule (shared/bodyscale.js colliderFor). → {probe, step, inside, room}, ready to pass as
+ *  = {r, tall}, the body's capsule (shared/body-scale.js colliderFor). → {probe, step, inside, room}, ready to pass as
  *  findFreeSpot's options; step is the walker's own, scaled with the body as resolveColliders scales it. `inside` is
  *  bodyRoom's: feet within a box, never a mesh. The probe never moves a live body. */
 export function colliderProbes(C, V, heightAt, cap) {

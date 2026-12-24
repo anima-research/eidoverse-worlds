@@ -1,9 +1,9 @@
 // posture tiles (client/lib/player/controller.js sitHere / standUp / setMountedHook / getPosture) — the action bar's
 // sit tile is bare /sit: it sits where you stand and searches no seat, a chair pan or a declared one (that's X, #152), and a
-// declared-seat MOUNT (sockets, localbody.js) is neither a posture nor myState.seat: on a mount the sit tile gets off it to sit
+// declared-seat MOUNT (sockets, local-body.js) is neither a posture nor myState.seat: on a mount the sit tile gets off it to sit
 // (a seat that won't let you go keeps you) and the stand tile is the dismount; on X's chair snap the sit tile says you're already sitting. Drives the
 // REAL controller.js against test/stubs/posture-tiles-stub.mjs (flat world, one optional chair pan) with the same
-// hook pair localbody.js registers (mounted → dismount; seat in reach → mount; else fall through).
+// hook pair local-body.js registers (mounted → dismount; seat in reach → mount; else fall through).
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/posture-tiles-test.ts
 //
@@ -12,7 +12,7 @@
 //   sitHere() running X's seat search again (#152)   → "sit tile beside a chair pan" / "...beside a declared seat" go red
 //   standUp() not calling occupyHook() while mounted → "mounted: stand tile dismounts through the seat hook" goes red
 //   standUp() clearing posture without myState.seat  → "stand from a chair clears the seat" goes red
-//   locomotion_clip.js's seatedClip losing its chair → "a chair sit renders the sitchair clip" goes red
+//   locomotion-clip.js's seatedClip losing its chair → "a chair sit renders the sitchair clip" goes red
 //   unstickMe / respawnAsked getting a limp body up before the world's yes → P10's refused rows go red; unstickMe
 //     judging from the lying root, not limpAt → P14; nor within a walk of the authority's place (tracked) → P15
 //   updateSwimming's stroke not setting swimNow → P16; placeMe not clearing it → P17
@@ -23,7 +23,7 @@ const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
   name: 'posture-tiles-stubs',
   setup(b) {
-    for (const m of ['core', 'base', 'terrain', 'colliders', '(ui/)?chat', '(ui/)?ui', 'arrivalhold']) {
+    for (const m of ['core', 'base', 'terrain', 'colliders', '(ui/)?chat', '(ui/)?ui', 'arrival-hold']) {
       stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: here('../stubs/posture-tiles-stub.mjs') }));
     }
   },
@@ -40,7 +40,7 @@ const { THREE, world } = stub;
 const S = suite("posture-tiles");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 
-// the hook pair exactly as localbody.js registers them (initLocalBody): mounted → dismount and consume;
+// the hook pair exactly as local-body.js registers them (initLocalBody): mounted → dismount and consume;
 // a declared seat in reach → mount and consume; otherwise fall through to the controller's own layers
 const socket = { mounted: false, inReach: false, dismounts: 0, mounts: 0, keeps: false };
 setMountedHook(() => socket.mounted, () => {   // dismountMe('menu', null, 'sit'): a seat that won't let you go keeps you
@@ -52,7 +52,7 @@ setOccupyHook(() => {
   if (socket.inReach) { socket.mounted = true; socket.mounts++; return true; }                            // trySitOn
   return false;
 });
-// a minimal body for updateMe: the clip is what the tiles' lit state reads (actionbar.js paint → myState.clip)
+// a minimal body for updateMe: the clip is what the tiles' lit state reads (action-bar.js paint → myState.clip)
 const me = { root: new THREE.Object3D(), clips: [] as string[], setClip(c: string) { this.clips.push(c); }, wingEffort: 0, pitch: 0,
   headWorldPosition: (v: any) => v.set(0, 1.5, 0), vrm: { scene: { visible: true } }, update() {} };
 const tick = () => { updateMe(1 / 60, me); return myState.clip; };
@@ -100,7 +100,7 @@ reset();
 socket.inReach = true;
 sitHere();
 check('sit tile beside a declared seat sits where you stand: nothing mounted', !socket.mounted && socket.mounts === 0 && getPosture() === 'sit', `mounted=${socket.mounted} posture=${getPosture()}`);
-setPosture(null); socket.mounted = true; socket.mounts = 1;   // as X's mount leaves it (localbody.js trySitOn)
+setPosture(null); socket.mounted = true; socket.mounts = 1;   // as X's mount leaves it (local-body.js trySitOn)
 sitHere();
 check('mounted: sit tile gets off through the seat hook and sits, mounting nothing new', !socket.mounted && socket.dismounts === 1 && socket.mounts === 1 && getPosture() === 'sit', `mounted=${socket.mounted} dismounts=${socket.dismounts} posture=${getPosture()}`);
 setPosture(null); socket.mounted = true; socket.keeps = true;
@@ -123,7 +123,7 @@ const asked: any[] = [];
 const fold = { entities: { '@world': { c: {} } } };
 world.inside = (x: number, _y: number, z: number) => Math.hypot(x - 3, z - 3) < 0.3;   // the feet are in something at (3, 0, 3) only
 const REFUSED = { ok: false, refused: { code: 'holding', reason: 'you are holding cup' } };
-// limp: a limp body (localbody.js's limp/rise hooks) gets up only once the world agrees, just before it goes (as an agent's)
+// limp: a limp body (local-body.js's limp/rise hooks) gets up only once the world agrees, just before it goes (as an agent's)
 let limp: { x: number; y: number; z: number } | null = { x: 3, y: 0, z: 3 }; const rose: number[] = [];
 setRespawnHooks({ limp: () => limp, rise: () => { rose.push(myState.pos.x); limp = null; } });
 for (const [what, go, answer, moved] of [
@@ -154,7 +154,7 @@ world.inside = (x: number, _y: number, z: number) => Math.hypot(x - 3, z - 3) < 
 world.inside = null;
 
 console.log('\nswimming in a water volume is swimming, to /unstuck too (offGround)');
-{ const st = await import('../../client/lib/state.js'); const wv = await import('../../client/lib/realize/watervolumes.js'); wv.setWaterObjects(() => new Map());
+{ const st = await import('../../client/lib/state.js'); const wv = await import('../../client/lib/realize/water-volumes.js'); wv.setWaterObjects(() => new Map());
   const pool = (on: boolean) => { st.applyView({ ...(st.state.st ?? {}), entities: on ? { pool: { pos: [0, 5, 0], q: [0, 0, 0, 1], scale: 1, zone: { shape: 'box', size: [40, 10, 40] }, water: {} } } : {} });
     try { wv.updateWater(); } catch {} };   // its surface mesh needs a renderer and throws here; the volumes the swim query reads are set before it
   reset(); pool(true); myState.pos.set(0, 5, 0);

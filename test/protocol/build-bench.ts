@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
-import { inPage } from "../harness/idalias.ts";
+import { inPage } from "../harness/id-alias.ts";
 import { pageWaiter, until, tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -17,7 +17,7 @@ export async function buildBench(tag: string) {
   process.env.TRUST_NAMES = "1";
   const CRATE = "eidoverse/assets/models/crate_large_blue.glb";
   let worldsDir = "";
-  // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); NODE holds the minted ids
+  // R 10-17: the page names what it makes with placeholders (test/harness/id-alias.ts pageIds); NODE holds the minted ids
   // once read back, so node-side checks and later page code use them
   const NODE = new Map<string, string>(); const NAMES = ["house-a", "house-b"];
   const { cdp, evalJson: evalRaw, boot, cleanup, die, BASE } = await scratchBench(tag, {
@@ -35,7 +35,7 @@ export async function buildBench(tag: string) {
   const myActs = () => entries().map((e, seq) => ({ e, seq })).filter(({ e }) => e?.kind === "request" && e.actor === MY() && !e.body?.refused);
   const disk = () => fold(entries());
   const waitFor = pageWaiter(evalJson);
-  const cardArmed = (row: string) => until(`${row}: the lock question's card arms (a press can answer it)`, () => evalJson(`import('/lib/edit/confirmcenter.js').then((m) => !('ARM_MS' in m) || document.querySelector('#confirm-center')?.dataset.armed !== undefined)`), { ms: 8000 });
+  const cardArmed = (row: string) => until(`${row}: the lock question's card arms (a press can answer it)`, () => evalJson(`import('/lib/edit/confirm-center.js').then((m) => !('ARM_MS' in m) || document.querySelector('#confirm-center')?.dataset.armed !== undefined)`), { ms: 8000 });
   const waitDisk = async (pred: () => boolean, ms = 8000) => !!(await tryUntil("the world's log on disk", () => pred(), { ms }));
   const key = (code: string, mods: any = {}) => { const m = Object.entries(mods).map(([k, v]) => `${k}: ${v}`).join(", ");
     return evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true, ${m} })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true, ${m} })), true`); };

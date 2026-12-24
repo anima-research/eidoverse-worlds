@@ -1,14 +1,14 @@
 import { THREE, scene, camera, renderer } from '../core.js';
-import { makeCapsuleVrm } from './capsulebody.js';
-import { FADE_PRESS } from './locomotion_clip.js';
+import { makeCapsuleVrm } from './capsule-body.js';
+import { FADE_PRESS } from './locomotion-clip.js';
 import { report, angleDelta } from '../base.js';
-import { swimPose, usesSwimPose } from '../../../shared/swimpose.js';
+import { swimPose, usesSwimPose } from '../../../shared/swim-pose.js';
 import { defsRegistry } from '../defs.js';
-import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
-import { measureChain, solveChain } from './reachbone.js';
-import { solveTaggedChain, solveAimChain } from '../../../shared/bodyreach.js';
+import { bodyRuntimeFor, bodyDefFor, capEmissive } from './body-runtime.js';
+import { measureChain, solveChain } from './reach-bone.js';
+import { solveTaggedChain, solveAimChain } from '../../../shared/body-reach.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
-import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts, sunOrSpotReaches } from '../render/lightrig.js';
+import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts, sunOrSpotReaches } from '../render/light-rig.js';
 import { RENDER_LAYER_BODY } from '../render/casters.js';
 import { setBodyShadows, BODY_NO_CAST } from '../render/materials.js';
 import { BREATH } from '../../../shared/breath.js';
@@ -16,19 +16,19 @@ import {
   loadVRM, clipFor, vrmaBytes, loadTrack, loadDone,
   CLIP_SLOTS, CLIP_SPEED, releaseVRM, vrmWarmed, markVrmWarmed,
 } from '../assets.js';
-import { beginWork, idleYield, nextFrame, loadNote } from '../render/loadwork.js';
-import { warm, P_GATE } from '../render/warmqueue.js';
+import { beginWork, idleYield, nextFrame, loadNote } from '../render/load-work.js';
+import { warm, P_GATE } from '../render/warm-queue.js';
 import { heightAt } from '../terrain.js';
 import { surfaceUnder } from '../colliders.js';
-import { buildGroundPatch, groundDecalMaterial, receiversAt, receiverKey, takeRebuild, DECAL } from './groundecal.js';
+import { buildGroundPatch, groundDecalMaterial, receiversAt, receiverKey, takeRebuild, DECAL } from './ground-decal.js';
 import { DRIVEN_BONES } from '../ragdoll/ragdoll.js';
 import { Nameplate } from './nameplate.js';
-import { clampBodyScale, clampPlateY, clipRate } from '../../../shared/bodyscale.js';
+import { clampBodyScale, clampPlateY, clipRate } from '../../../shared/body-scale.js';
 import { CORE_RADIUS_M } from '../../../shared/protocol/consent.js';
-import { SEAT_CLIP_FILE } from '../../../shared/seatcore.js';
-import { planReaches } from '../../../shared/reachorder.js';
+import { SEAT_CLIP_FILE } from '../../../shared/seat-core.js';
+import { planReaches } from '../../../shared/reach-order.js';
 import { poseChannels } from '../../../shared/humanoid.js';
-import { swimTargets, SWIM_CLIPS } from '../../../shared/swimpose.js';
+import { swimTargets, SWIM_CLIPS } from '../../../shared/swim-pose.js';
 import { Wings } from './wings.js';
 import { Face } from './face.js';
 
@@ -52,7 +52,7 @@ const CLIP_FALLBACK = {
   swim: 'idle', tread: 'idle',
 };
 
-import { ANIM_CLIPS, ANIM_ORDER, ANIM_ICONS, hydrateAnimNames } from '../ui/animnames.js';
+import { ANIM_CLIPS, ANIM_ORDER, ANIM_ICONS, hydrateAnimNames } from '../ui/anim-names.js';
 export { ANIM_CLIPS, ANIM_ORDER, ANIM_ICONS, hydrateAnimNames };
 const SEAT_CLIPS = { ground: 'sitting_on_ground', chair: SEAT_CLIP_FILE };
 
@@ -196,7 +196,7 @@ export class Avatar {
     this._composed = new Map();
     this.shadow = makeBlobShadow();
     this.root.add(this.shadow);
-    // the ground cue: a projected decal (groundecal.js, Godot's Decal on three's DecalGeometry) where it can be built,
+    // the ground cue: a projected decal (ground-decal.js, Godot's Decal on three's DecalGeometry) where it can be built,
     // the flat sprite above only past the decal's triangle cap. In world space, seen only while the body is.
     this.groundDecal = new THREE.Mesh(new THREE.BufferGeometry(), groundDecalMaterial(this.shadow.material.map));
     this.groundDecal.renderOrder = 1; this.groundDecal.matrixAutoUpdate = false;   // world-space patch; culled by its sphere
@@ -884,7 +884,7 @@ export class Avatar {
     for (const [node, q] of h.nodes) if (!mine.has(node) && !reach?.has(node)) this._writeBone(node, [q.x, q.y, q.z, q.w], h.w);
   }
 
-  /** What holding a thing does to this body (grabbable, client/lib/thingphysics.js): sparse normalized-bone rotations, the
+  /** What holding a thing does to this body (grabbable, client/lib/hand-actions.js): sparse normalized-bone rotations, the
    *  fingers of each holding hand (a grip's preset) and, for a body without tracked hands, the arms' hold pose. Every
    *  client sets the same from the door's hold record and the thing's component: presence, never streamed. It applies
    *  after a seat's hold (a held thing wins its hand) and yields to the person's own held pose and reach. Null lets go. */
@@ -1209,14 +1209,14 @@ export class Avatar {
     }
   }
 
-  /** This body's chosen size (bodyscale.js). True when it changed. */
+  /** This body's chosen size (body-scale.js). True when it changed. */
   setUserScale(u) {
     const v = clampBodyScale(u);
     if (v === (this.userScale ?? 1)) return false;
     this.userScale = v; this._applyBodyScale();
     return true;
   }
-  /** The VR device fit (xr-scale.js puppetScale, 1/k), composed under the chosen size. xrbody.js sets it while
+  /** The VR device fit (xr-scale.js puppetScale, 1/k), composed under the chosen size. xr-body.js sets it while
    *  presenting; xr.js puts it back to 1 when the session ends. */
   setPuppetScale(p) {
     const v = p > 0 && Number.isFinite(p) ? p : 1;
@@ -1234,7 +1234,7 @@ export class Avatar {
     this.plate._ownClear = null;
     if (this._chains) for (const key of [...this._chains.keys()]) this._chains.set(key, measureChain(this, key));
   }
-  /** Metres the nameplate hangs over the measured crown, at the authored size (bodyscale.js plateLift). 0 = auto. */
+  /** Metres the nameplate hangs over the measured crown, at the authored size (body-scale.js plateLift). 0 = auto. */
   setPlateY(m) {
     const v = clampPlateY(m);
     if (v === (this.plateY ?? 0)) return false;
@@ -1272,7 +1272,7 @@ export class Avatar {
   }
 
   /** Hide/show this avatar's body mesh, lamps, and ground shadow while keeping its nameplate and a small ghost-diamond
-   *  marker visible so nobody is ever completely invisible (distanceguard.js, #559). */
+   *  marker visible so nobody is ever completely invisible (distance-guard.js, #559). */
   setBodyHidden(hidden) {
     const next = !!hidden;
     if (next === this._bodyHidden) return;
@@ -1554,7 +1554,7 @@ function makeBlobShadow() {
   return m;
 }
 
-/** The body of last resort (capsulebody.js): a real Avatar over a capsule puppet — labels, gestures, the XR arm
+/** The body of last resort (capsule-body.js): a real Avatar over a capsule puppet — labels, gestures, the XR arm
  *  solver and the wire all work on it. Never throws; never waits on the network (its clips are fetched best-effort). */
 export function makeCapsuleAvatar(id) {
   const av = new Avatar(id, makeCapsuleVrm(), {});
@@ -1604,7 +1604,7 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false } =
     if (vrmWarmed(vrm)) {
       loadNote(`avatar ${id}: compile skipped — pooled body, pipelines already warm`);
     } else {
-      // through the warm conductor (warmqueue.js), mesh by mesh with a frame between: the body's MToon set in one
+      // through the warm conductor (warm-queue.js), mesh by mesh with a frame between: the body's MToon set in one
       // gulp is a compile stall. frustumCulled off defeats the compile walk's culling while the body is detached.
       await warm(`avatar ${id}`, async () => {
         const meshes = [];

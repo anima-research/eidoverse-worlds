@@ -32,7 +32,7 @@ READ_USER="${PROJECTOR_READ_USER:-reader}"
 READ_KEY="${PROJECTOR_READ_KEY:-}"
 STREAM_PATH="${PROJECTOR_PATH:-screen}"
 case "$STREAM_PATH" in *[!A-Za-z0-9_-]*|"") echo "mkconfig: PROJECTOR_PATH must be [A-Za-z0-9_-]+ (got '$STREAM_PATH')" >&2; exit 2;; esac
-# the sequencer's registry reads a path of at most 64 characters (server/videosources.ts): a longer one would be dropped
+# the sequencer's registry reads a path of at most 64 characters (server/video-sources.ts): a longer one would be dropped
 [ "${#STREAM_PATH}" -le 64 ] || { echo "mkconfig: PROJECTOR_PATH is at most 64 characters (the sequencer's registry reads no longer)" >&2; exit 2; }
 # mediamtx conf.go treats these as aliases of the template's catch-all and refuses a second at load
 case "$STREAM_PATH" in all|all_others) echo "mkconfig: PROJECTOR_PATH may not be '$STREAM_PATH': mediamtx reads 'all', 'all_others' and '~^.*\$' as one catch-all path, and the template already holds it; unset it (screen) or choose another name" >&2; exit 2;; esac
@@ -159,7 +159,7 @@ sed \
   "$DIR/mediamtx.template.yml" > "$OUT"
 if grep -v '^[[:space:]]*#' "$OUT" | grep -q '\${'; then echo "mkconfig: unrendered placeholder in $OUT:" >&2; grep -vn '^[[:space:]]*#' "$OUT" | grep '\${' >&2; exit 2; fi
 chmod 600 "$OUT"
-# the sequencer's VIDEO_SOURCES entry for this stream (server/videosources.ts): the operator pastes it into the registry
+# the sequencer's VIDEO_SOURCES entry for this stream (server/video-sources.ts): the operator pastes it into the registry
 # file, and the endpoint and read key stay there. The API answers on this machine's loopback only, so only a loopback
 # appliance's entry names it: pasted into a sequencer elsewhere, a loopback API URL would ask that machine's own
 # loopback, whatever answers there. A network appliance's entry has none (its source state reads as unknown), and the

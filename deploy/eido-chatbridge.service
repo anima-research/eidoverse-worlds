@@ -20,7 +20,7 @@ Wants=network-online.target
 [Service]
 User=eidoverse
 Group=eidoverse
-WorkingDirectory=/opt/eidoverse/services/chatbridge
+WorkingDirectory=/opt/eidoverse/services/chat-bridge
 ExecStart=/usr/local/bin/bun index.ts
 Restart=always
 RestartSec=5

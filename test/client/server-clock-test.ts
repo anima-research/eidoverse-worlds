@@ -2,7 +2,7 @@
  * Server clock test: the server sends its time (the world's authority clock)
  * just before every snapshot to a join that asks (`clock: true`), and the
  * browser takes it as its server clock until its first round trip lands
- * (client/lib/serverclock.js), so a shared sound's playhead is seeked in
+ * (client/lib/server-clock.js), so a shared sound's playhead is seeked in
  * server time from the first snapshot on.
  *
  * The server half joins a real server three ways that ask (embodied,
@@ -20,7 +20,7 @@
  * as that frame's own sample; that its own clock
  * is the monotonic one and its serverNow() doesn't follow a step of the wall
  * clock; and that its re-join on an avatar change asks too. The
- * browser half checks the rule every estimate keeps (shared/clockoffset.js:
+ * browser half checks the rule every estimate keeps (shared/clock-offset.js:
  * the largest sample wins, it comes down by at most 2 ms a second and 100 ms
  * at once, and a sample that isn't finite isn't one), then
  * runs net.js's handler under happy-dom with the stubs remotes-lifecycle-test
@@ -31,7 +31,7 @@
  * later, a frame too, and that a late sample brings the browser's estimate,
  * and the lite client's, down by the leak for the time between the two
  * samples' handling, the `at` each is given (the browser's raw estimate,
- * before serverclock.js slews what the screen shows toward it), the lite
+ * before server-clock.js slews what the screen shows toward it), the lite
  * client's being the same clock. Where a check
  * finer than a millisecond reads a clock, it reads it with performance.now()
  * held still or brackets each read with reads just before and after, so a
@@ -130,7 +130,7 @@ try {
   const ownClock = agent.localNow.bind(agent);
   const AGENT_BEHIND = 5_000;
   agent.localNow = () => ownClock() - AGENT_BEHIND;
-  const { LEAK_MS_PER_S, LEAK_MAX_MS } = await import("../../shared/clockoffset.js");
+  const { LEAK_MS_PER_S, LEAK_MAX_MS } = await import("../../shared/clock-offset.js");
   const leakFor = (ms: number) => Math.min(LEAK_MAX_MS, LEAK_MS_PER_S * ms / 1000);
   // Each fold during the join is recorded with the agent's clock read just
   // before and just after it, which bracket the clock it took the sample at.
@@ -172,7 +172,7 @@ try {
   // a frame handled 20 s late reads the server's clock 20 s early, and the
   // estimate keeps the earlier, quicker sample: it comes down by the leak for
   // the time since its previous sample, which the agent's clock read just
-  // before and just after the fold bracket (shared/clockoffset.js)
+  // before and just after the fold bracket (shared/clock-offset.js)
   const agentSettled = agent.clock.offset, agentSince = agent.clock.at;
   const lateFrom = agent.localNow();
   agent.noteServerTime(lateFrom + agentSettled - 20_000);
@@ -274,13 +274,13 @@ console.log("\n— the browser takes the clock as its server clock —\n");
   GlobalRegistrator.register();
   const stubs = await import("../stubs/remotes-stubs.mjs");
   const { mock } = await import("bun:test");
-  for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp_view", "boot", "ui/ui", "avatar/avatar", "xr/xrbody"]) {
+  for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp-view", "boot", "ui/ui", "avatar/avatar", "xr/xr-body"]) {
     mock.module(`${import.meta.dir}/../../client/lib/${m}.js`, () => stubs);
   }
   const remotesMod: any = await import("../../client/lib/player/remotes.js");
-  // The estimate itself, before serverclock.js slews what the screen shows toward it (clockDebug().best): the
+  // The estimate itself, before server-clock.js slews what the screen shows toward it (clockDebug().best): the
   // arithmetic checks below read this, as machine time plus the best offset.
-  const { clockDebug } = await import("../../client/lib/serverclock.js");
+  const { clockDebug } = await import("../../client/lib/server-clock.js");
   const rawNow = () => performance.timeOrigin + performance.now() + clockDebug().best;
   const netMod: any = await import("../../client/lib/net.js");
   // As main.js wires it, before connect(); the avatar is the boot script's
@@ -296,11 +296,11 @@ console.log("\n— the browser takes the clock as its server clock —\n");
   await netMod._dispatch({ type: "clock", t: machine() + 5_000 });   // this machine runs 5 s behind the server
   const ahead = remotesMod.serverNow() - machine();
   check("after the clock message, serverNow() reads the server's time", Math.abs(ahead - 5_000) < MARGIN, `serverNow - machine = ${ahead} ms`);
-  // The rule every estimate keeps (shared/clockoffset.js), on its own: the
+  // The rule every estimate keeps (shared/clock-offset.js), on its own: the
   // largest sample wins, so a late one moves it by no more than the leak: it
   // comes down by at most 2 ms for each second since the previous sample,
   // 100 ms at once.
-  const { foldOffset, LEAK_MS_PER_S, LEAK_MAX_MS } = await import("../../shared/clockoffset.js");
+  const { foldOffset, LEAK_MS_PER_S, LEAK_MAX_MS } = await import("../../shared/clock-offset.js");
   const s0 = foldOffset(null, 5_000, 0);
   const show = (s: any) => JSON.stringify(s);
   check("the rule: the first sample sets the estimate", s0.offset === 5_000, show(s0));
@@ -490,7 +490,7 @@ console.log("\n— the browser takes the clock as its server clock —\n");
     // after their capture were all newer than the render point: the body froze at its newest pose, then jumped). The
     // delay follows the observed lateness: up fast, down slowly, never under 110 ms nor over the cap.
     // Mutation (must go red): make interpDelay return INTERP_MS always.
-    const ID: any = await import("../../client/lib/player/interpdelay.js");
+    const ID: any = await import("../../client/lib/player/interp-delay.js");
     let est: number | null = null;
     check("no samples yet: the floor", ID.interpDelay(est) === ID.INTERP_MS);
     for (let i = 0; i < 20; i++) est = ID.noteLateness(est, 20);
@@ -511,9 +511,9 @@ console.log("\n— the browser takes the clock as its server clock —\n");
   }
 
   // The lite client keeps no clock of its own: net.js hands participants_lite's noteServerTime the one-way samples and reads
-  // serverclock.js's serverNow for round trips, so two estimates there would part (audit 10-22 #10).
-  const lite: any = await import("../../client/lib/ui/participants_lite.js");
-  const sc: any = await import("../../client/lib/serverclock.js");
+  // server-clock.js's serverNow for round trips, so two estimates there would part (audit 10-22 #10).
+  const lite: any = await import("../../client/lib/ui/participants-lite.js");
+  const sc: any = await import("../../client/lib/server-clock.js");
   check("the lite client's server clock is serverclock.js's (noteServerTime, serverNow), not a copy that can drift",
     lite.noteServerTime === sc.noteServerTime && lite.serverNow === sc.serverNow);
 }

@@ -2,14 +2,14 @@
 // guard-label stub (main's) does not cover. Unlike sound-guard-stub, this one
 // BUILDS a graph: the playhead test needs a real applyFrom → seekTo pass, so
 // the audio context is a connectable fake, and the clock is a dial the test
-// turns — `serverNow` here stands in for client/lib/serverclock.js's estimate.
+// turns — `serverNow` here stands in for client/lib/server-clock.js's estimate.
 export const registerHandler = () => {};   // the Inspector's gestures (upload): not under test here
 export const commitEdit = () => ({ ok: true, errors: [] });
 export const toast = () => {};
 export const flashHint = () => {};
-// the page's playback once allowed (audio/audiounlock.js): this browser allows it at once
+// the page's playback once allowed (audio/audio-unlock.js): this browser allows it at once
 export const playWhenAllowed = (el) => { el.play?.(); };
-// the listener's volume preferences (voiceconsent.js volumeFor): a dial the test turns; sounds.js hears a change on
+// the listener's volume preferences (voice-consent.js volumeFor): a dial the test turns; sounds.js hears a change on
 // the bus's 'audio:volume', as it does from the audio panel
 export const prefs = { world: 1 };
 export const volumeFor = (cat) => prefs[cat] ?? 1;
@@ -18,7 +18,7 @@ export const audioContextState = () => 'running';
 // each node records what it is connected to (`to`), and a disconnect empties that, so a test can walk the graph
 const node = (kind) => ({ kind, to: [], connect(n) { this.to.push(n); return n; }, disconnect() { this.to.length = 0; }, gain: { value: 1 } });
 const param = () => ({ value: 0 });
-// ONE context, as the page has one (audio/audioctx.js)
+// ONE context, as the page has one (audio/audio-ctx.js)
 const ctx = {
   createMediaElementSource: (el) => ({ ...node('source'), el }),
   createGain: () => node('gain'),

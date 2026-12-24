@@ -1,14 +1,14 @@
 // Push-to-talk: EXECUTE the gate decision under both regimes. Not a source
 // grep — the stubs stop at the browser boundary (AudioContext, bus, net) and
 // the code under test is the shipped code, same doctrine as
-// micstate-test.mjs and for the same reason: every prior mic defect in
+// mic-state-test.mjs and for the same reason: every prior mic defect in
 // this repo passed source-level checks and failed only when run. The panel's
 // dimmed sensitivity row under PTT is mic-meter-gate-test.mjs's, which builds
 // the panel.
 //
 // The observable is micgate's gateOpenness() — the gate's INTENT — and
 // gateGainNow(), the gain node's value, which says the decision was written.
-// The indicators ("is my voice going out") read micstate.js roomHears(), which
+// The indicators ("is my voice going out") read mic-state.js roomHears(), which
 // adds the gain's envelope, the lane's track and the transport: that is
 // mic-room-hears-test.mjs's and mic-gate-envelope-test.mjs's to run.
 //
@@ -27,21 +27,21 @@ GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 let typed = 0;
 mock.module(fileURLToPath(new URL('../../client/lib/net.js', import.meta.url)), () => ({
   sendTyping: () => { typed++; },
-  say: () => {}, sendRequest: async () => ({ ok: true }), net: {},   // for mictoggle.js's graph (the stuck-key rows run it)
+  say: () => {}, sendRequest: async () => ({ ok: true }), net: {},   // for mic-toggle.js's graph (the stuck-key rows run it)
 }));
-// Full enough for the gate GRAPH to build (micstate-test.mjs's "none" context lacks
+// Full enough for the gate GRAPH to build (mic-state-test.mjs's "none" context lacks
 // createGain/createMediaStreamDestination, so its gate is unavailable outside its R rows' built one
 // — fine for its questions, blinding for these: an unbuilt gate reports
 // openness 0 forever and every assertion below would vacuously pass).
 // The analyser reports a level WE set, so the level side of the machine can
 // be driven: `audio.room` is the RMS the "microphone" hears right now.
 const { state: audio, audioContext } = stubAudioContext();
-mock.module(fileURLToPath(new URL('../../client/lib/audio/audioctx.js', import.meta.url)), () => ({ audioContext }));
+mock.module(fileURLToPath(new URL('../../client/lib/audio/audio-ctx.js', import.meta.url)), () => ({ audioContext }));
 
 localStorage.clear();
-const vc = await import('../../client/lib/audio/voiceconsent.js');
-const ms = await import('../../client/lib/audio/micstate.js');
-const mg = await import('../../client/lib/audio/micgate.js');
+const vc = await import('../../client/lib/audio/voice-consent.js');
+const ms = await import('../../client/lib/audio/mic-state.js');
+const mg = await import('../../client/lib/audio/mic-gate.js');
 
 const track = { kind: 'audio', enabled: true, stop() {} };
 const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
@@ -53,7 +53,7 @@ const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FA
 // never happened shows here even when the intent says it should have
 const gate = (v) => mg.gateOpenness() === v && mg.gateGainNow() === v;
 
-// The onset gate times its hang and its noise-floor blocks on performance.now (micgate.js makeOnsetGate). Both clocks
+// The onset gate times its hang and its noise-floor blocks on performance.now (mic-gate.js makeOnsetGate). Both clocks
 // move together, and each starts 60 s behind its real reading.
 const clock = installSkewClock({ frozenBack: 60_000, syncDate: true });
 try {
@@ -65,7 +65,7 @@ try {
   ms.setPttHeld(false);
 
   // ── PTT: the key IS the gate ───────────────────────────────────────────────
-  // micstate never sends the 🎙 (voicemouths.js is its one writer: voicemouths-cue), so `typed` stays 0 throughout.
+  // micstate never sends the 🎙 (voice-mouths.js is its one writer: voicemouths-cue), so `typed` stays 0 throughout.
   vc.setPttMode(true);
   t('PTT armed: gate starts closed', gate(0));
   typed = 0;
@@ -87,7 +87,7 @@ try {
   t('PTT: unmuted+held reports speaking:true', ms.micGateInfo().speaking === true);
 
   // ── the transport's mic OFF outranks the key, exactly as mute does ─────────
-  // setMicLive is how a transport reports device liveness (voicesfu.js sfuMic).
+  // setMicLive is how a transport reports device liveness (voice-sfu.js sfuMic).
   // The lane is retained across OFF, so `_lane && !_muted` alone kept saying
   // "on": a held key drove the gain open over a device the transport had
   // disabled, and the pill said speaking:true (Mica, #148 round 3). Liveness is
@@ -107,7 +107,7 @@ try {
   t('mode exit closes the gate', gate(0));
 
   // ── the level side keeps running under PTT but must drive NOTHING ──────────
-  // The onset machine (micgate.js makeOnsetGate) is ONE machine for both
+  // The onset machine (mic-gate.js makeOnsetGate) is ONE machine for both
   // regimes: the meter and noise floor learn either way, and the level's own
   // verdict (open the gate) is what a held key replaces. Speech next to an
   // un-pressed key is exactly what the person who chose PTT does not want the
@@ -163,12 +163,12 @@ try {
 t('After the test restores both real clocks, the onset machine has no time stamps in the future.', clock.dateNow() < Date.now() && clock.perfNow() < performance.now());
 
 // ── the stuck-key class: a key-up and a window blur both drop the hold ─────
-// EXECUTED against the real mictoggle.js (#260 house I247: these were regexes over its source): its window listeners are
+// EXECUTED against the real mic-toggle.js (#260 house I247: these were regexes over its source): its window listeners are
 // the shipped ones, driven with real events. Alt-tab with the key down is how every PTT implementation ships an open mic
 // that says it is closed.
 // ui.js (reached through mictoggle's graph) takes its HUD elements at load: the page's shell, empty
 for (const id of ['hud', 'loading', 'toasts', 'hintbar', 'door', 'help', 'dock', 'touch']) { const d = document.createElement('div'); d.id = id; document.body.append(d); }
-const MT = await import('../../client/lib/audio/mictoggle.js');
+const MT = await import('../../client/lib/audio/mic-toggle.js');
 // a glyph's pin is stored where the next load reads it (dock-test reads its stub's memory, not this)
 MT.setGlyphPinned('mic', false);
 t('mictoggle: unpinning the mic glyph is stored (ew-mic-pinned = 0) and reported unpinned (the load-time read of that key is not re-run here)', localStorage.getItem('ew-mic-pinned') === '0' && MT.glyphPinned('mic') === false);

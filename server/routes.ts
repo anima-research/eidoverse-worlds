@@ -1,24 +1,24 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
-import { addressOf } from "./peer.ts";
-import { sfuDiag } from "./sfuadapter.ts";
+import { addressOf } from "./client-address.ts";
+import { sfuDiag } from "./sfu-adapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
 import { hexOfLibRel } from "../shared/eido.js";
-import { isReservedAnimName } from "../shared/animdefs.js";
-import { eidoFile, eidoRel, originalRung } from "./eidoindex.ts";
+import { isReservedAnimName } from "../shared/anim-defs.js";
+import { eidoFile, eidoRel, originalRung } from "./eido-index.ts";
 import { randomBytes } from "node:crypto";
 import { agentGuideResponse } from "./briefing.ts";
-import { creditsFor } from "../shared/libcredits.js";
-import { libraryCredits } from "./modelcatalogue.ts";
+import { creditsFor } from "../shared/lib-credits.js";
+import { libraryCredits } from "./model-catalogue.ts";
 import { ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, PATCH_DIR, LADDER, JOIN_TOKEN, STORE_MIN, WS_PER_ADDRESS, RECORD } from "./config.ts";
 import { framesStatus } from "./frames.ts";
-import { socketKeyOf, takeSocket, releaseSocket } from "./sockcount.ts";
+import { socketKeyOf, takeSocket, releaseSocket } from "./ws-count.ts";
 import { isStoreOriginal, isServingArtifact, variantStatus, variantSource, freshOver } from "./store-variants.ts";
-import { glbPerfOfFile } from "./glbperf.ts";
-import { gzipOf, gzipsAt } from "./gzcache.ts";
+import { glbPerfOfFile } from "./glb-perf.ts";
+import { gzipOf, gzipsAt } from "./gz-cache.ts";
 import { envNumber } from "./limits.ts";
-import { rankOf, TIER_NAMES } from "../shared/perfrank.js";
+import { rankOf, TIER_NAMES } from "../shared/perf-rank.js";
 import { wantsKtx2, KTX2_KEY } from "../shared/ktx2.js";
-import { normalizeShotFrame, normalizeShotQuality } from "../shared/shotframe.js";
+import { normalizeShotFrame, normalizeShotQuality } from "../shared/shot-frame.js";
 import { isRoute, markOldRoute } from "../shared/shims.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
 import { hnSessions, hnJti, sessionFromCookie, sessionIdOf, worldCaller, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, HN_ISSUER_KEY, HN_ISS, HN_AUD, HN_LOGIN_URL, HN_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
@@ -31,11 +31,11 @@ const nativeLogin = createNativeLogin({
   login: HN_LOGIN_URL, enabled: Boolean(HN_ISSUER_KEY), session: sessionFromCookie,
   issue: session => { const sid = randomBytes(32).toString("hex"); hnSessions.set(sid, session); saveSessions(); return sid; },
 });
-import { resolveLibFile, libraryFile, libraryRel } from "./libfile.ts";
+import { resolveLibFile, libraryFile, libraryRel } from "./lib-file.ts";
 import { summarizeGlb, geomCached } from "./geometry.ts";
-import { windowLimiter } from "./ratewindow.ts";
-import { vrmHeightFor, taggedMeshHeightFor } from "./vrmheight.ts";
-import { checkFile, checkScale, CheckRefused } from "./buildcheck-queue.ts";
+import { windowLimiter } from "./rate-window.ts";
+import { vrmHeightFor, taggedMeshHeightFor } from "./vrm-height.ts";
+import { checkFile, checkScale, CheckRefused } from "./build-check-queue.ts";
 import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
 import { inspects, perceivedState } from "../shared/protocol/perceive.js";
 import { viewState } from "../shared/protocol/view.js";
@@ -44,7 +44,7 @@ import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
 import { defsPayload, avatarDefs, animationDefs } from "./defs.ts";
 import { tickStats, registerSystem } from "./tick.ts";
-import { atomicWrite } from "./fsutil.ts";
+import { atomicWrite } from "./fs-util.ts";
 import { cspFor, cspForFile } from "./csp.ts";
 const rebuildWin = new Map<string, { t: number; n: number }>();
 const CLIENTLOG_DIR = process.env.CLIENTLOG_DIR ?? join(WORLDS_DIR, ".clientlogs");
@@ -64,17 +64,17 @@ try { clientLogStore = new ClientLogStore(CLIENTLOG_DIR); } catch (e) { console.
 registerSystem({ name: "clientlog-retire", everyMs: 3_600_000, fn: (now) => clientLogStore?.retire(now) });
 import { seatStore, announceProfileUpdate, MAX_PROPOSAL_BYTES } from "./seats.ts";
 import { httpCaller, httpVisitor, hashedAddress, visibleTo, unavailable, doorFor, youAt, toldOf, httpProven } from "./access.ts";
-import { interruptedVisitorText } from "./oldworlds.ts";
-import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
+import { interruptedVisitorText } from "./old-worlds.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./role-conflict.ts";
 import { setupPage, setupClaim } from "./setup.ts";
 import { setupOpen, isOperator } from "./operators.ts";
-import { ClientLogRate, ClientLogStore, LIMITS as CLIENTLOG_LIMITS, scrub, holdsPrivateKey, boundLines } from "./clientlog.ts";
+import { ClientLogRate, ClientLogStore, LIMITS as CLIENTLOG_LIMITS, scrub, holdsPrivateKey, boundLines } from "./client-log.ts";
 import { readCapped, readCappedBytes } from "./request-body.ts";
 
 import { recordComponents } from "../shared/protocol/view.js";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { sha256 } from "../shared/protocol/hash.js";
-import { withShaping } from "../shared/terrainshape.js";
+import { withShaping } from "../shared/terrain-shape.js";
 /** What the routes need from Bun's server object: the WS upgrade and the socket address (X-Real-IP's fallback). */
 export type Srv = {
   upgrade(req: Request, opts?: { data?: unknown }): boolean;
@@ -566,7 +566,7 @@ const ROUTES: Route[] = [
       }
       const q = url.searchParams;
       const at = (q.get("at") ?? "").slice(0, 200) || undefined;
-      const quality = normalizeShotQuality(q.get("quality"));   // a tier's look for this one picture (net_capture.js), sent with the framing
+      const quality = normalizeShotQuality(q.get("quality"));   // a tier's look for this one picture (net-capture.js), sent with the framing
       if (q.has("quality") && !quality) return new Response("quality must be low, medium, high or ultra; leave it out to use the renderer's own settings", { status: 400, headers: { "cache-control": "no-store" } });
       if (quality && q.get("mode") === "stream") return new Response("quality is for one picture; a stream is drawn with the renderer's own settings", { status: 400, headers: { "cache-control": "no-store" } });
       const frame = { ...normalizeShotFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") }), ...(quality ? { quality } : {}) };
@@ -964,7 +964,7 @@ const ROUTES: Route[] = [
     handler: ({ req, url }) => {
       const rel0 = url.pathname.slice("/library/".length); const eh = hexOfLibRel(rel0);
       // url.pathname keeps percent-encoding; libraryRel() decodes it to the disk name (and refuses a decoded ".."), the
-      // same function every resolver reads a lib through (server/libfile.ts), so they agree on every name
+      // same function every resolver reads a lib through (server/lib-file.ts), so they agree on every name
       const dec = eh ? rel0 : libraryRel(rel0);
       if (dec === null) return new Response("forbidden", { status: 403 });
       const rel = eh ? eidoRel(eh) ?? rel0 : dec;

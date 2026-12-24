@@ -1,6 +1,6 @@
 import { createWorld, VERSION } from './eidosim.js';
-import { terrainParams, makeHeightField } from './terrainmath.js';
-import { sinT, cosT } from './simmath.js';
+import { terrainParams, makeHeightField } from './terrain-math.js';
+import { sinT, cosT } from './sim-math.js';
 
 export const SIM_ID = VERSION;
 const MIN_TICK_MS = 16, MAX_TICK_MS = 1000;

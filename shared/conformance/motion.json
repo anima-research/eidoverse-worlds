@@ -1,5 +1,5 @@
 {
- "source": "shared/motioneval.js",
+ "source": "shared/motion-eval.js",
  "tolerance": 0.000001,
  "cases": [
   {

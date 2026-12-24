@@ -1,4 +1,4 @@
-// THE LAMPS PAST THE POOL (client/lib/render/clusterbin.js, clusterlights.js, lightrig.js writeClusters).
+// THE LAMPS PAST THE POOL (client/lib/render/cluster-bin.js, cluster-lights.js, light-rig.js writeClusters).
 //
 // A lamp the pool had no slot for lit nothing (missing-features A6). It is now listed in a grid of the view's cells and lit
 // where it reaches. Headless: the grid's arithmetic, and which lamps the rig sends to it. That a pixel is then the same
@@ -14,11 +14,11 @@ const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, 
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
 } });
 const { THREE, camera } = await import('../stubs/core-stub.mjs');
-const { GRID, gridLength, binLights, lampsAt } = await import('../../client/lib/render/clusterbin.js');
-const rig = await import('../../client/lib/render/lightrig.js');
+const { GRID, gridLength, binLights, lampsAt } = await import('../../client/lib/render/cluster-bin.js');
+const rig = await import('../../client/lib/render/light-rig.js');
 const S = suite('light-clusters');
 const check = (name, ok, note) => S.check(name, ok, note);
 
@@ -66,7 +66,7 @@ console.log('THE GRID — a point finds every lamp that reaches it, and few that
 }
 {
   // the grid is 311 KB: sent to the card when a lamp or the drawing camera changed, and not otherwise
-  const { makeClusterLights } = await import('../../client/lib/render/clusterlights.js'), { TSL } = await import('../stubs/core-stub.mjs');
+  const { makeClusterLights } = await import('../../client/lib/render/cluster-lights.js'), { TSL } = await import('../stubs/core-stub.mjs');
   const u = (value) => ({ value, setGroup() { return this; } }), C = makeClusterLights(THREE, { ...TSL, uniform: u, renderGroup: {} }, {});
   let sent = 0; const renderer = { _textures: { updateTexture() { sent++; } } }, draw = (camera) => { sent = 0; C.node.updateBefore({ camera, renderer }); return sent; };
   const cam = persp(55, 16 / 9), other = persp(80, 1), lamp = { pos: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 0.3, 0.1), intensity: 12, range: 6, decay: 2, spot: null };

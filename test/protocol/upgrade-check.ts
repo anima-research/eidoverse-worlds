@@ -35,9 +35,9 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { ENGINE, scratch, linkInto } from "../gate/common.ts";
 import { tryUntil } from "../gate/wait.ts";
-import { isWorldDir } from "../../server/livehost.ts";
+import { isWorldDir } from "../../server/live-host.ts";
 import { backupWorld } from "../../server/backups.ts";
-import { bootNotice } from "../../server/oldworlds.ts";
+import { bootNotice } from "../../server/old-worlds.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { scratchState, startServer } from "../harness/harness.ts";
 

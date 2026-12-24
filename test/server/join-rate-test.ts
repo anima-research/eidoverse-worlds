@@ -139,7 +139,7 @@ try {
     const raw = src.map((l, i) => [i + 1, l] as const).filter(([, l]) => /(?<![\w.])clients\.delete\(/.test(l) && !/^function unmap\(/.test(l));
     S.check("J9b server.ts unmaps sockets only through unmap()", raw.length === 0, raw); }
   // J4: at the defaults, a person changes avatar six times, 150 ms apart (the browser re-sends join on the same socket for
-  // each, mybody.js): none is refused, and the world sees the last body
+  // each, my-body.js): none is refused, and the world sees the last body
   { const o = connect(undefined, WSD), p = connect("198.51.100.8", WSD); await Promise.all([o.open, p.open]);
     join(o, "watcher"); join(p, "trier", W, body("a0"));
     await until("both are in", () => snapshots(o) && snapshots(p), { ms: 10_000, step: 50 });

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Fn, vec2, vec3, vec4, dot, fract, uniform, screenCoordinate } from 'three/tsl';
 import { settings } from '../settings.js';
-import { keepPanels } from './panelmark.js';
+import { keepPanels } from './ui-tonemap-bypass.js';
 
 const uDeband = uniform(settings.effective('render.debanding') ? 1 : 0);
 settings.subscribe('render.debanding', (v) => { uDeband.value = v ? 1 : 0; });
@@ -13,10 +13,10 @@ const dither = Fn(() => fract(vec3(dot(vec2(171, 231), screenCoordinate.xy)).div
 export const deband = (color) => vec4(color.rgb.add(dither().mul(uDeband)), color.a);
 
 let eyeOutput = null;
-/** Something that may stand in for one output pass (eyeglow.js): (renderer, target) => true when it drew it. */
+/** Something that may stand in for one output pass (vr-glow.js): (renderer, target) => true when it drew it. */
 export function setEyeOutput(fn) { eyeOutput = fn; }
 
-/** The plain path: three's output quad leaves the in-world panels' colours alone (panelmark.js) and gets the dither after its
+/** The plain path: three's output quad leaves the in-world panels' colours alone (ui-tonemap-bypass.js) and gets the dither after its
  *  encode (patched lazily: three builds its NodeManager in init()). */
 export function installOutput(renderer) {
   const out = renderer._renderOutput;

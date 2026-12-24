@@ -1,7 +1,7 @@
 import { isEntityId, isComponent, jcs, utf8Len, REDACTED } from "../fold.js";
-import { COMPONENTS, registered, baseOf } from "../componentspec.js";
-import * as SR from "../scriptrules.js";
-import { instanceProblem, effectFor, effectBlobName, effectProblem, EFFECT_KIND, ESSENTIAL_NAMES, isEssential, unchangedStoredAt } from "../../particle_effects.js";
+import { COMPONENTS, registered, baseOf } from "../component-spec.js";
+import * as SR from "../script-rules.js";
+import { instanceProblem, effectFor, effectBlobName, effectProblem, EFFECT_KIND, ESSENTIAL_NAMES, isEssential, unchangedStoredAt } from "../../particle-effects.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { VOLATILE, cascadeOf, copiedPrevOf, isE, opsQuiet } from "./storage.js";

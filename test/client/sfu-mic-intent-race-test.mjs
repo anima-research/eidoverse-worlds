@@ -8,8 +8,8 @@
 // Only the browser boundary is stubbed: RTCPeerConnection, the WebAudio
 // context (gate graph unbuildable → consented ungated lane, so the published
 // track IS the device track and its enabled flag is the wire), and
-// voiceSource() as a deferred acquisition we resolve by hand. voicesfu.js,
-// micstate.js, micgate.js and voiceconsent.js are the shipped modules.
+// voiceSource() as a deferred acquisition we resolve by hand. voice-sfu.js,
+// mic-state.js, mic-gate.js and voice-consent.js are the shipped modules.
 //
 // Run: bun test/client/sfu-mic-intent-race-test.mjs
 import { fileURLToPath } from "node:url";
@@ -19,8 +19,8 @@ GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 const M = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 mock.module(M('net.js'), () => ({ sendTyping: () => {}, requestHistory: () => {} }));
 mock.module(M('ui/chat.js'), () => ({ logChat: () => {} }));
-mock.module(M('audio/audiounlock.js'), () => ({ playWhenAllowed: () => {} }));
-mock.module(M('audio/audioctx.js'), () => ({
+mock.module(M('audio/audio-unlock.js'), () => ({ playWhenAllowed: () => {} }));
+mock.module(M('audio/audio-ctx.js'), () => ({
   audioContext: () => ({
     currentTime: 0, sampleRate: 48000, state: 'running',
     createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData() {}, connect() {}, disconnect() {} }),
@@ -31,7 +31,7 @@ mock.module(M('audio/audioctx.js'), () => ({
 // prompt with the test's finger on the button.
 let provider = null;
 const acquisitions = [];
-mock.module(M('audio/voicesource.js'), () => ({
+mock.module(M('audio/voice-source.js'), () => ({
   synthProvider: () => provider,
   voiceSource: ({ micWanted = true } = {}) => new Promise((resolve, reject) => acquisitions.push({ micWanted, resolve, reject })),
 }));
@@ -43,9 +43,9 @@ class FakePC {
 }
 globalThis.RTCPeerConnection = FakePC;
 
-const mg = await import('../../client/lib/audio/micgate.js');
-const ms = await import('../../client/lib/audio/micstate.js');
-const sfu = await import('../../client/lib/audio/voicesfu.js');
+const mg = await import('../../client/lib/audio/mic-gate.js');
+const ms = await import('../../client/lib/audio/mic-state.js');
+const sfu = await import('../../client/lib/audio/voice-sfu.js');
 mg.allowUngated(true);
 
 let ok = 0, bad = 0;

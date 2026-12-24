@@ -1,7 +1,7 @@
 import { state, onWorldChange } from '../state.js';
 import { applyTerrainState, applyGrassState, applySkyFolded, applyEnvironmentState, applyAssetState, applyGroundLook, previewLook } from '../world.js';
-import { withShaping } from '../../../shared/terrainshape.js';
-import { flatHeightOf } from '../../../shared/terrainmath.js';
+import { withShaping } from '../../../shared/terrain-shape.js';
+import { flatHeightOf } from '../../../shared/terrain-math.js';
 
 const level = (st) => !st.terrain || flatHeightOf(st.terrain) !== null;
 /** The sky a world is drawn under: its own, or none (null: the construct, dark behind the scene at rest), hills or not. */

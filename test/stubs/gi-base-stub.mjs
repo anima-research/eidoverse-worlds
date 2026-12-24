@@ -1,5 +1,5 @@
 // Test stand-in for client/lib/base.js in test/client/gi-test.mjs: core-stub's exports with a REAL bus, since gi.js is
-// told through it that loads finished ('lanes-idle', loadwork.js checkIdle) and a suite has to be able to say so.
+// told through it that loads finished ('lanes-idle', load-work.js checkIdle) and a suite has to be able to say so.
 export * from './core-stub.mjs';
 const handlers = new Map();
 export const emitted = [];

@@ -2,14 +2,14 @@
 //
 //   bun test/client/shot-settle-test.ts
 //
-// net_capture.js settle() waits for a just-arrived renderer's world to finish loading before it captures (no half
+// net-capture.js settle() waits for a just-arrived renderer's world to finish loading before it captures (no half
 // builds). It used to stop at a fixed 20 s while the server would wait 40 s for a summoned roamer, so a world that
 // finished loading at 22 s became a failed first screenshot (2026-10-24). Each screenshot now carries `wait` from the server
 // (server/screenshots.ts dispatch), and settle uses it.
 //
-// The real net_capture.js + real fp_view.js, in a fresh process per case, with its browser-only imports (core.js,
+// The real net-capture.js + real fp-view.js, in a fresh process per case, with its browser-only imports (core.js,
 // remotes.js, capture.js, world.js) stubbed and the readiness probe scripted: the world becomes ready after `readyAt`
-// own clock, which runs virtual (net_capture.js settleClock): each 250 ms pause moves it at once, so the times are exact.
+// own clock, which runs virtual (net-capture.js settleClock): each 250 ms pause moves it at once, so the times are exact.
 
 import { join } from "node:path";
 import { suite } from "../gate/suite.ts";
@@ -32,7 +32,7 @@ function shotCase(readyAt: number | null, wait: number | undefined, far = false)
     mock.module(L + "player/remotes.js", () => ({ remotes: new Map([["agent", { avatar: { root, headWorldPosition: () => null, visualBounds: (b) => b } }]]) }));
     mock.module(L + "render/capture.js", () => ({ captureFrame: () => "data:image/png;base64,FRAME", captureFrom: () => "data:image/png;base64,FROM" }));
     mock.module(L + "world.js", () => ({ entities: new Map() }));   // net_capture frames a placed thing (at=) from world.js
-    const cap = await import(L + "render/net_capture.js");
+    const cap = await import(L + "render/net-capture.js");
     let vt = 0; cap.settleClock.now = () => vt; cap.settleClock.pause = async (ms) => { vt += ms; };
     const t0 = vt, readyAt = ${JSON.stringify(readyAt)};
     let firstAt = null;
@@ -85,7 +85,7 @@ console.log("settleBudget");
 
 console.log("draw-on-demand prepare (bounded by remaining budget, at shot pose across all 4 views)");
 {
-  // Runs real net_capture.capture() + real fp_view.js (no fp_view mock!) with setScreenshotPrepare:
+  // Runs real net_capture.capture() + real fp-view.js (no fp_view mock!) with setScreenshotPrepare:
   // mode='fast' checks all 4 views ('at', 'third', 'selfie', 'first') pose camera identically for prepare & draw;
   // mode='hang' never resolves and must refuse right at the remaining budget with "shaders still compiling".
   function prepCase(mode: "fast" | "hang", msgExtra: Record<string, unknown>, readyAt: number, wait: number) {
@@ -107,7 +107,7 @@ console.log("draw-on-demand prepare (bounded by remaining budget, at shot pose a
       }));
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2)); lamp.position.set(10, 1, -8); lamp.updateMatrixWorld(true);
       mock.module(L + "world.js", () => ({ entities: new Map([["lamp", lamp]]) }));
-      const cap = await import(L + "render/net_capture.js");
+      const cap = await import(L + "render/net-capture.js");
       let vt = 0; cap.settleClock.now = () => vt;
       cap.settleClock.pause = (ms) => new Promise((res) => setImmediate(() => { vt += ms; res(); }));
       cap.setScreenshotReadiness(async () => {
@@ -171,7 +171,7 @@ console.log("consecutive first-person frames on same standing body skip phantom 
     ]) }));
     mock.module(L + "render/capture.js", () => ({ captureFrame: () => "data:image/png;base64,FRAME", captureFrom: () => "data:image/png;base64,FROM" }));
     mock.module(L + "world.js", () => ({ entities: new Map() }));
-    const cap = await import(L + "render/net_capture.js");
+    const cap = await import(L + "render/net-capture.js");
     let vt = 0; cap.settleClock.now = () => vt; cap.settleClock.pause = async (ms) => { vt += ms; };
     cap.setScreenshotReadiness(async () => ({ ready: true, body: true, builds: false, models: 1, loading: 0, compiling: 0 }));
     const r1 = await cap.capture({ follow: "agentA", view: "first", wait: 4000 });

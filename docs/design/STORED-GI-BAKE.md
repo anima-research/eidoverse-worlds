@@ -21,7 +21,7 @@ probes alone, *Bake Probe Volumes*.
 
 `gi-volume.bake: "sha256:<64 hex>"` names a file in the content store. The numbers are never in the world's log.
 
-The file (`shared/gibake.js`, one reader and writer for server, client and tests), little-endian:
+The file (`shared/gi-bake.js`, one reader and writer for server, client and tests), little-endian:
 
 | bytes | what |
 |---|---|
@@ -103,10 +103,10 @@ in a baked lamp's light), and one thing more: where the bake is not shown, the l
 
 1. *The probes hold the static lamps' own light.* A probe's picture of the room never contains the lamp, so the lamp is added
    by arithmetic: for each probe, each static lamp that reaches it and sees it (a ray against the still room's triangles,
-   `render/gidirect.js`, three-mesh-bvh) adds its light from its direction. A probe stands for the cell round it (the mean of
+   `render/gi-direct.js`, three-mesh-bvh) adds its light from its direction. A probe stands for the cell round it (the mean of
    8 points), so a narrow spot between two probes still lights a person walking through. This is what lights people, props,
    and every surface without a lightmap.
-2. *A lightmap for still, flat-faced meshes* (`render/gilightmap.js`): a wall, a floor, a box, a column, a low-poly building:
+2. *A lightmap for still, flat-faced meshes* (`render/gi-lightmap.js`): a wall, a floor, a box, a column, a low-poly building:
    any plain opaque mesh of at most 64 planes and 20,000 triangles. Each plane is one chart, laid flat by projection, so
    nothing is unwrapped and no dependency was added. 20 texels a metre (our 11-28 measurement), fewer if the room would not
    fit 2048 × 2048. Each texel asks each static lamp whether it sees it (so the answer has no noise and needs no denoiser;
@@ -118,7 +118,7 @@ in a baked lamp's light), and one thing more: where the bake is not shown, the l
 
 **The files.** The probes' file is version 2 when it holds a static lamp (version 1 otherwise, byte for byte what it was): it
 names the lamps whose light it holds (their hashes, from its own list) and its lightmap by sha256. The lightmap is a second
-file in the same store (`shared/gilightmap.js`): `EILM`, its size, for each mesh the hash of its thing, which mesh of it, and
+file in the same store (`shared/gi-lightmap.js`): `EILM`, its size, for each mesh the hash of its thing, which mesh of it, and
 its triangles' corners in the atlas (stored, never re-derived by a viewer: what lays charts out may change, a file must not),
 then the texels as RGB9E5, 4 bytes each. At most 2048 × 2048 and 200,000 triangles: 19.2 MB. The white test room (6 × 3 × 6 m,
 8 meshes) is 512 × 208 and 417 KB; a 40 × 40 m hall with 24 pillars is 2048 × 1026 and 8.2 MB.
@@ -129,9 +129,9 @@ static after the bake, a static lamp standing outside the box (it is baked as a 
 what it lights beyond would go dark), a lamp on something that moves. So an out of date bake is still shown, as before, and a
 lamp changed since comes back live beside its old baked light until somebody bakes again; the card says out of date.
 
-**The pool shrinks with it** (`lightrig.js`). A light slot costs every lit pixel whether a lamp burns in it or not (11-28).
+**The pool shrinks with it** (`light-rig.js`). A light slot costs every lit pixel whether a lamp burns in it or not (11-28).
 While a bake holds lamps, the pool is as many slots as there are live lamps; the rest are taken out of the scene after 20 s of
-needing fewer, their programs made ahead (`twin-warm.js`): no frame over 150 ms. They are not put back while the page lives:
+needing fewer, their programs made ahead (`shader-prewarm.js`): no frame over 150 ms. They are not put back while the page lives:
 putting a light back froze the room 0.9 to 1.6 s each time, made ahead or not. A lamp with no slot is lit by the cluster grid,
 without a shadow of its own. With no bake ever shown nothing is parked, and a reload brings every slot back.
 

@@ -3,8 +3,8 @@
 A script is JavaScript that lives in the world and runs on the server, with nobody connected if it must. It is a
 component on a thing, `script:<name>`, and every change it makes is an ordinary result that the authority's one gate
 (`admit`) checks, exactly as it checks yours. Law: spec/PROTOCOL.md §8. Code: `shared/protocol/authority/scripts.js` (standing) and
-`scriptrun.js` (running), `shared/protocol/sandbox.js` (the sandbox),
-`shared/protocol/scriptrules.js` (limits and rules shared with auditors), `shared/protocol/scriptaudit.js` (a reader's re-run).
+`script-run.js` (running), `shared/protocol/sandbox.js` (the sandbox),
+`shared/protocol/script-rules.js` (limits and rules shared with auditors), `shared/protocol/script-audit.js` (a reader's re-run).
 
 ## The loop
 
@@ -37,7 +37,7 @@ starts it (someone using it, or every N seconds), what it may change, whether it
 that runs as it stands). Create sends `upload`, then ONE batch: `script:<name>` and, for a use script, its reaction
 (`use`; when that already does something else, the script's own name, then `<name>-2`, `<name>-3`…, the first that is
 free). One act, so Ctrl+Z takes it off.
-Refusals show on the card in these same words. (client/lib/edit/scriptplan.js plans it; client/lib/edit/scriptcard.js is the card.)
+Refusals show on the card in these same words. (client/lib/edit/script-plan.js plans it; client/lib/edit/script-card.js is the card.)
 
 ## Developer kit
 
@@ -188,9 +188,9 @@ long as it rides; that field is reserved today (a write is refused), so no held 
                                                          target's change or script request, caused by 816
 ```
 A timer's or a presence event's act has `cause` = the entry that made its sponsor. Replay never runs code: the fold
-reads 814. An auditor may: `shared/protocol/scriptaudit.js` folds to the body's `seq`, re-runs the source with the recorded event,
+reads 814. An auditor may: `shared/protocol/script-audit.js` folds to the body's `seq`, re-runs the source with the recorded event,
 clock (the act's `ts`), `seed`, presence `reads` and counted limits, and compares the writes. The counted limits are
-the act's api's frozen ones (`scriptrules.js` COUNTED_BY_API), never the auditor's own. No authority records limits on
+the act's api's frozen ones (`script-rules.js` COUNTED_BY_API), never the auditor's own. No authority records limits on
 an act, so an act that carries a `limits` field, or whose `api` is anything but absent (api 1) or a whole number with a row there, is
 flagged `limits`. A re-run that fails is flagged `rerun`, whatever the failure (`fuel`, `memory`, `stack`, `calls`,
 `thrown`, `syntax`, `sandbox`, …) and whatever `engine` the act names, except that these are `skipped`: an act that read a

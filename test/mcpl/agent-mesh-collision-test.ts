@@ -15,7 +15,7 @@
 //      floor and back down, staying downstairs under the upper floor,
 //      standing up and rejoining upstairs, and stopping (saying so) at
 //      something solid that appears in its way. Routing round things is
-//      test/server/navgrid-test.ts's subject;
+//      test/server/nav-grid-test.ts's subject;
 //   3. model downloads are governed (a few at a time, none over the size limit);
 //   4. a walk into a thing whose shape is still downloading waits for it.
 process.env.AGENT_BODY_ENGINE = "verlet";

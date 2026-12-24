@@ -3,7 +3,7 @@ import { opsQuiet } from './protocol/fold.js';
 export const SESSION_MS = 5 * 60 * 1000;
 const BUILDING = new Set(['create', 'set', 'delete', 'place', 'turn', 'batch', 'undo', 'redo', 'publish', 'update', 'spawn', 'comp', 'light', 'motion', 'remove', 'mount', 'move', 'scale', 'unmount', 'label', 'edit']);
 const SYSTEM = new Set(['sim', 'system', 'world']);
-/** The phrase for one change, from one table (the History tab's rows use the same words: client/lib/edit/historyrows.js). */
+/** The phrase for one change, from one table (the History tab's rows use the same words: client/lib/edit/history-rows.js). */
 export function phraseOf(op) {
   if (op.op === 'create') return 'made it';
   if (op.op === 'delete' && op.comp === undefined) return 'took it away';

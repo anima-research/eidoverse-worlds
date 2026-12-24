@@ -19,14 +19,14 @@ import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.t
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 const BASE = "e2238c07";
 
 const MUTANTS: [string, string, string | [string, string][], string, string[]][] = [
-  ["the shove's own gate", "protocol/authority/bodyverbs.js", "if (a.contact !== undefined) shoveGate(w, st, me, a, flying, actor);\n    else if", "if (false) shoveGate(w, st, me, a, flying, actor);\n    else if", ["S2", "S3", "S4", "S5", "S6", "S9", "S10", "S15", "S17", "S19"]],
+  ["the shove's own gate", "protocol/authority/body-verbs.js", "if (a.contact !== undefined) shoveGate(w, st, me, a, flying, actor);\n    else if", "if (false) shoveGate(w, st, me, a, flying, actor);\n    else if", ["S2", "S3", "S4", "S5", "S6", "S9", "S10", "S15", "S17", "S19"]],
   ["reach to the footprint", "protocol/authority/manipulate.js", "if (R.d > SHOVE.reach) refuse(\"out-of-reach\"", "if (false) refuse(\"out-of-reach\"", ["S2"]],
   ["the speed cap", "protocol/authority/manipulate.js", "if (vh > cap + 1e-3 || Math.hypot(vx, vy, vz) > SHOVE.maxV * (1 + SHOVE.lift) + 1e-3) refuse(\"too-fast\"", "if (false) refuse(\"too-fast\"", ["S3"]],
   ["away from the feet", "protocol/authority/manipulate.js", "if (!dir || vx * dir[0] + vz * dir[1] < 0.5 * vh) refuse(\"wrong-way\"", "if (false) refuse(\"wrong-way\"", ["S4"]],
@@ -37,28 +37,28 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["occupied: a seat", "protocol/authority/occupants.js", "if (who !== actor && s && fam.has(s.to)) return { who, how: \"sits on\" };", "if (false) return { who, how: \"sits on\" };", ["S12", "S21"]],
   ["occupied: the seat is kept", "protocol/authority/use.js", "if (probe.attach?.to && !a.dry) setOccupant(w, actor, probe.attach.to, probe.near);", "", ["S12", "S21", "S22"]],
   // a walk clears the seat twice over: the stand-up's own clear, then leftOccupied's distance check after the step
-  ["occupied: a seat is left by walking off", "protocol/authority/bodyverbs.js", [["if (w.presence.occupants?.[actor]) clearOccupant(w, actor); }", "}"], ["else delete w.presence.bodies[actor].size; leftOccupied(w, st, actor, to);", "else delete w.presence.bodies[actor].size;"]], "", ["S12", "S21"]],
+  ["occupied: a seat is left by walking off", "protocol/authority/body-verbs.js", [["if (w.presence.occupants?.[actor]) clearOccupant(w, actor); }", "}"], ["else delete w.presence.bodies[actor].size; leftOccupied(w, st, actor, to);", "else delete w.presence.bodies[actor].size;"]], "", ["S12", "S21"]],
   ["occupied: one body per socket", "protocol/authority/use.js", "{ const t = taken(pick); if (t) refuse(\"occupied\"", "{ const t = null; if (t) refuse(\"occupied\"", ["S22"]],
   ["occupied: the free socket is picked", "protocol/authority/use.js", "ok.find((x) => !taken(x)) ?? ok[0]", "ok[0]", ["S22"]],
   ["occupied: snap passes over a sat-in socket", "protocol/authority/manipulate.js", "if (sat?.who) return { code: \"occupied\"", "if (false) return { code: \"occupied\"", ["S23"]],
   ["occupied: a thing in a socket", "protocol/authority/occupants.js", "const thing = Object.keys(st.entities).find((k) => st.entities[k].c.parent?.to === sock); return thing ? { thing } : null; }", "return null; }", ["S24"]],
   ["occupied: a switched-off socket is no seat", "protocol/authority/occupants.js", "isSocketC(st.entities[s.to]?.c) && !offChain(st, s.to) ? s : null; }", "isSocketC(st.entities[s.to]?.c) ? s : null; }", ["S22"]],
   ["occupied: standing on it", "protocol/authority/occupants.js", "boxes.some((x) => feetOn(x, b.at))) return { who, how: \"is standing on\" };", "false) return { who, how: \"is standing on\" };", ["S13"]],
-  ["occupied: the kick asks too", "protocol/authority/bodyverbs.js", "    occupiedRefuse(w, st, a.id, actor, \"punted\");\n", "", ["S12", "S13"]],
-  ["occupied: the grab asks too", "protocol/authority/bodyverbs.js", "    occupiedRefuse(w, st, a.id, actor, \"picked up\");\n", "", ["S12"]],
+  ["occupied: the kick asks too", "protocol/authority/body-verbs.js", "    occupiedRefuse(w, st, a.id, actor, \"punted\");\n", "", ["S12", "S13"]],
+  ["occupied: the grab asks too", "protocol/authority/body-verbs.js", "    occupiedRefuse(w, st, a.id, actor, \"picked up\");\n", "", ["S12"]],
   ["in-the-way", "protocol/authority/manipulate.js", "&& sweptCovers(b, a.v, bd.at))", "&& false)", ["S15"]],
   ["reach to the oriented box", "protocol/authority/manipulate.js", "const ob = objectObbs(st, a.id);", "const ob = [];", ["S16"]],
   ["by mass", "protocol/authority/manipulate.js", "if (vh > cap + 1e-3 ||", "if (vh > SHOVE.maxV + 1e-3 ||", ["S17"]],
   ["refused shoves cost rate", "protocol/authority.js", " || (verb === \"punt\" && args?.contact === true)", "", ["S18"]],
   ["not through a wall", "protocol/authority/manipulate.js", "if (hit) refuse(\"out-of-reach\", `${idSaid(hit)} is between you", "if (false) refuse(\"out-of-reach\", `${idSaid(hit)} is between you", ["S19"]],
   // G4-173: S0, S1, S11, S14, S20 and S25 each have a mutant too
-  ["the kick is no shove", "protocol/authority/bodyverbs.js", "if (a.contact !== undefined) shoveGate(w, st, me, a, flying, actor);\n    else if", "if (true) shoveGate(w, st, me, a, flying, actor);\n    else if", ["S0"]],
-  ["the act says shove", "protocol/authority/bodyverbs.js", "w.append(actOf(w, actor, \"punt\", a,", "w.append(actOf(w, actor, \"punt\", { ...a, contact: undefined },", ["S1"]],
-  ["held: nobody's hand", "protocol/authority/bodyverbs.js", "w.presence.holds[a.id]; if (held) refuse(\"held\"", "w.presence.holds[a.id]; if (false) refuse(\"held\"", ["S11"]],
-  ["a body is not found", "protocol/authority/bodyverbs.js", "const e = st.entities[a.id];\n    if (!e) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guessThing(a.id, st) });\n    notAThing(st, a.id, \"punted\")", "const e = st.entities[a.id];\n    if (false) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guessThing(a.id, st) });\n    notAThing(st, a.id, \"punted\")", ["S14"]],
-  ["a socket is not a thing", "protocol/authority/bodyverbs.js", "notAThing(st, a.id, \"punted\"); offRefuse(st, a.id, \"punted\");", "offRefuse(st, a.id, \"punted\");", ["S20"]],
+  ["the kick is no shove", "protocol/authority/body-verbs.js", "if (a.contact !== undefined) shoveGate(w, st, me, a, flying, actor);\n    else if", "if (true) shoveGate(w, st, me, a, flying, actor);\n    else if", ["S0"]],
+  ["the act says shove", "protocol/authority/body-verbs.js", "w.append(actOf(w, actor, \"punt\", a,", "w.append(actOf(w, actor, \"punt\", { ...a, contact: undefined },", ["S1"]],
+  ["held: nobody's hand", "protocol/authority/body-verbs.js", "w.presence.holds[a.id]; if (held) refuse(\"held\"", "w.presence.holds[a.id]; if (false) refuse(\"held\"", ["S11"]],
+  ["a body is not found", "protocol/authority/body-verbs.js", "const e = st.entities[a.id];\n    if (!e) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guessThing(a.id, st) });\n    notAThing(st, a.id, \"punted\")", "const e = st.entities[a.id];\n    if (false) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guessThing(a.id, st) });\n    notAThing(st, a.id, \"punted\")", ["S14"]],
+  ["a socket is not a thing", "protocol/authority/body-verbs.js", "notAThing(st, a.id, \"punted\"); offRefuse(st, a.id, \"punted\");", "offRefuse(st, a.id, \"punted\");", ["S20"]],
   ["the wall at the body's own size", "protocol/authority/manipulate.js", "const s = lawOf(me.size).scale;", "const s = 1;", ["S25"]],
-  ["CONTROL (no-op: must stay green)", "protocol/physconst.js", "export const REACH = 1.5;", "export const  REACH = 1.5;", []],
+  ["CONTROL (no-op: must stay green)", "protocol/phys-const.js", "export const REACH = 1.5;", "export const  REACH = 1.5;", []],
 ];
 const runSelf = selfRunner("test/protocol/shove-check.ts");
 if (argv.includes("--mutants")) await runMutants("shove-check", MUTANTS, {
@@ -85,7 +85,7 @@ const D = await import(TREE + "shared/protocol/authority.js");
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
 const G = await import(TREE + "shared/protocol/authority/gate.js");
-const SL = await import(TREE + "shared/protocol/simlayer.js");
+const SL = await import(TREE + "shared/protocol/sim-layer.js");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("shove");
 

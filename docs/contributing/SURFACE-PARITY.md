@@ -37,7 +37,7 @@ checked:
 | browser binary | a file exists at `CHROME` or one of the paths the other probes use and is not a `#!` launcher script (on some distros `/usr/bin/chromium-browser` is a 2 KB snap stub that *exists*); it is first launched at the frames step, after `--check` stops | `test/harness/harness.ts` `findChrome`, `test/harness/probe-harness.mjs` (Playwright's build) |
 | old tree / new tree | both are checkouts; the old one is made as a detached worktree of `--old-ref` if missing; their HEADs are different commits (only HEADs are compared: an uncommitted change on the new tree's commit is refused, commit it first; an old tree's uncommitted changes are used as they stand); each has `node_modules` and `client/node_modules` (linked from a sibling checkout only when the manifests are byte-identical) | the server warns "browsers will hang at the splash" without `client/node_modules` |
 | clock pin | the old tree's commit time is readable (the default pin) | `git log -1 --format=%ct` in the old tree |
-| world copy: ‹world› | a directory was given, and it holds `world.jsonl` whose line 0 is a `{dialect:"eidoverse-log", v}` genesis with the current protocol's `v` | `server/livehost.ts` `isWorldDir`; `server/server.ts` refuses anything else at the door, naming `server/oldworlds.ts` |
+| world copy: ‹world› | a directory was given, and it holds `world.jsonl` whose line 0 is a `{dialect:"eidoverse-log", v}` genesis with the current protocol's `v` | `server/live-host.ts` `isWorldDir`; `server/server.ts` refuses anything else at the door, naming `server/old-worlds.ts` |
 | memory | `MemAvailable` ≥ 1200 MB (`SURFACE_MEM_FLOOR_MB`); where `/proc/meminfo` can't be read (not Linux) the step says "skipped" and proves nothing | two world servers + a SwiftShader Chromium; an OOM can take a small VM down with it |
 | old server / new server | each tree's `server/server.ts` answers `/health` with the nonce *we* started it with | `server/routes.ts` `/health` (`BENCH_NONCE`) — a stranger's world server on the port is refused |
 | world opens: ‹world› on ‹tree› | a spectator join gets a snapshot (not an error), its cut folds to > 0 entities, and `present[]` is empty | `server/server.ts` `buildSnapshot`; `shared/protocol/replica.js` `clientSnapshotOf` |
@@ -52,7 +52,7 @@ prerequisite is missing (nothing was compared) · **3** over the threshold but i
 ## What is compared, and what is deliberately not
 
 - **Spectator, nobody present.** The browser joins with `?spectate` (`client/lib/base.js` → `net.js`;
-  `localbody.js` spawns no body for a spectator) in a scratch *copy* of each world that nobody else is in. So there
+  `local-body.js` spawns no body for a spectator) in a scratch *copy* of each world that nobody else is in. So there
   are no bodies, name tags or chat bubbles in frame: presence-only regions are **absent rather than masked**, and the
   harness asserts `present[]` is empty from the server's own snapshot before any frame. Pixel parity is blind to
   presence-only regions; this makes that blindness explicit and checked rather than papered over.
@@ -60,7 +60,7 @@ prerequisite is missing (nothing was compared) · **3** over the threshold but i
   clocks, and a panel regression is a UI diff, not a surface one. `--keep-ui` puts it back.
 - **Clock pinned.** `Date.now()` inside the page is pinned to the old tree's commit time at page start and advances
   from there (override with `--pin-clock <ms>`; `--no-pin-clock` turns it off). It holds only what reads `Date.now()`:
-  `sky.js` now takes the sun's hour and the forecast from `serverNow()` (`serverclock.js`, `performance.timeOrigin`
+  `sky.js` now takes the sun's hour and the forecast from `serverNow()` (`server-clock.js`, `performance.timeOrigin`
   plus the server's offset), which the pin doesn't reach, so a time-dependent sky can still differ between two runs.
 - **Fixed cameras**, two per world by default (`wide` at 0,7,14 → 0,1,0; `eye` at 6,1.6,6 → 0,1.2,−2). Add more with
   `--camera gym:stage=3,2,8/0,1,0`. The camera is placed by `Runtime.evaluate` on `core.js`'s exported `camera`

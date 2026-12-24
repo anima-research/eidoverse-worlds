@@ -1,5 +1,5 @@
 // gate: lane=browser os=linux
-// fog-pixels — the world's fog layer (environment.fogHeight, fogHeightDensity; client/lib/render/airfog.js, sky/skyfog.js) as
+// fog-pixels — the world's fog layer (environment.fogHeight, fogHeightDensity; client/lib/render/air-fog.js, sky/sky-fog.js) as
 // pixels, on the client's own renderer in headless Chromium (WebGL 2: its WebGPU device is lost at once). The world is the
 // construct (no sky). The fog is white, the tone curve linear and the things black and unlit, so a pixel's linear value IS
 // the share the fog took from it, and is held to the law: 1 − exp(−density × the metres of the view inside the layer).
@@ -24,7 +24,7 @@ try {
     g.__read = async (eye, at, points, frames = 8) => { const { captureFrom, prepareCapture } = await import('/lib/render/capture.js'), V = (a) => new THREE.Vector3(...a);
       for (let i = 0; i < frames; i++) await new Promise((r) => requestAnimationFrame(r));
       if (frames) { camera.position.set(...eye); camera.lookAt(V(at)); await prepareCapture(); }   // a program still linking leaves its thing out of the picture
-      camera.position.set(...eye); (await import('/lib/realize/watervolumes.js')).updateWaterView();   // the page's own camera wanders between frames, under water too
+      camera.position.set(...eye); (await import('/lib/realize/water-volumes.js')).updateWaterView();   // the page's own camera wanders between frames, under water too
       const url = captureFrom(V(eye), V(at)), im = new Image(); const uv = Object.fromEntries(Object.entries(points).map(([k, p]) => [k, g.__at(V(p))])); im.src = url; await im.decode();
       const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0);
       const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -61,7 +61,7 @@ try {
     // (a small sheet: its waves would stand between the eye and the ground beyond it)
     const over = await __read([0, 1.5, 0], [0, 2.5, -10], { mid: [1.5, 1.5, -9.5], ground: [18, 0, -30] }, 20);
     // two frames with the eye held a metre under the surface: what the sky's part does, and a box 3 m off with the layer and without
-    const { scene, camera } = await import('/lib/core.js'), VV = await import('/lib/realize/watervolumes.js'), Sk = await import('/lib/sky/sky.js'), sunk = __box(0, -1, -3);
+    const { scene, camera } = await import('/lib/core.js'), VV = await import('/lib/realize/water-volumes.js'), Sk = await import('/lib/sky/sky.js'), sunk = __box(0, -1, -3);
     const down = async () => { for (let i = 0; i < 2; i++) { camera.position.set(0, -1, 0); VV.updateWaterView(); Sk.updateSky(performance.now(), 0); } const dome = scene.children.find((c) => c.name === 'sky fog').visible; const r = await __read([0, -1, 0], [0, -1.05, -3], { sunk: [0, -1, -2.5] }, 0); return { dome, ...r }; };
     const under = await down(); await __env({}); const plain = await down(); await __env({ fogHeight: 3, fogHeightDensity: ${K} }); scene.remove(sunk); camera.position.set(0, 1.5, 0); VV.updateWaterView();
     W.applyWater(null); const gone = await __read([0, 1.5, 0], [0, 2.5, -10], { mid: [1.5, 1.5, -9.5] }, 20); return { over, under, plain, gone, node: !!scene.fogNode };`);

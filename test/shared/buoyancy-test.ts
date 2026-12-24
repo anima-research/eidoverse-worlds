@@ -2,7 +2,7 @@
 //   bun test/shared/buoyancy-test.ts
 import { floatStep, footprintSurface, partWaterForce, waterCurrent, swellRise, PART_FLOAT } from "../../shared/buoyancy.js";
 import { surfaceOffset, waveClock, WAVE_PERIOD, OCEAN, STILL, riverSpeed, cyc } from "../../shared/waves.js";
-import { SWIM_AT } from "../../shared/terrainshape.js";
+import { SWIM_AT } from "../../shared/terrain-shape.js";
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail = "") => {

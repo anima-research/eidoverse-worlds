@@ -1,7 +1,7 @@
 import * as core from '../core.js';
 import { report } from '../base.js';
-import { serverNow } from '../serverclock.js';
-import { compileShader, uniformValue } from '../../../shared/shaderlang.js';
+import { serverNow } from '../server-clock.js';
+import { compileShader, uniformValue } from '../../../shared/shader-lang.js';
 import { emitShader } from '../render/shader-emit.js';
 import { registerDraft } from '../../../shared/drafts.js';
 

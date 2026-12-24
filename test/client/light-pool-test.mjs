@@ -1,4 +1,4 @@
-// THE POINT POOL LIGHTS WHAT IS ON SCREEN (client/lib/render/lightrig.js assign).
+// THE POINT POOL LIGHTS WHAT IS ON SCREEN (client/lib/render/light-rig.js assign).
 //
 // Measured 11-23 on e0a3991c3 in the lab world "starloft" (27 placed point lights, ?slots=4, the camera at
 // (0, 1.5, 3) looking toward (0, 2.02, -6)): the three slots that burned held lights BEHIND the camera, ranked in by
@@ -16,10 +16,10 @@ const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, 
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
 } });
 const { THREE, camera } = await import('../stubs/core-stub.mjs');
-const rig = await import('../../client/lib/render/lightrig.js');
+const rig = await import('../../client/lib/render/light-rig.js');
 
 const S = suite("light-pool");
 const check = (name, ok, note) => S.check(name, ok, note);

@@ -221,7 +221,7 @@ check("…and no refused path ran the optimizer", runs().length === before, runs
 // 4. the route: the /upload sign-ins + a session cookie; the door key as a Bearer header, never in the URL
 const { route } = await import("../../server/routes.ts");
 const { hnSessions } = await import("../../server/auth.ts");
-const viaProxy = { requestIP: () => ({ address: "127.0.0.1" }) } as any;   // a loopback peer: the proxy whose x-real-ip is believed (peer.ts)
+const viaProxy = { requestIP: () => ({ address: "127.0.0.1" }) } as any;   // a loopback peer: the proxy whose x-real-ip is believed (client-address.ts)
 const call = async (q: string, headers: Record<string, string> = {}) => await route(new Request(`http://x/rebuild?${q}`, { method: "POST", headers }), viaProxy);
 const bearer = (k: string) => ({ authorization: `Bearer ${k}` });
 const noTok = await call("path=store/abc123.glb");

@@ -1,7 +1,7 @@
 import { readLog, fold, opsOf, cascadeOf, applyInPlace, cloneState, cowState, applyCow, checkEntry, jcs, sha256, utf8Len, worldIdOf, Malformed, REDACTED, redactedBodies, isE, opsQuiet } from "../fold.js";
 import { sha256Bytes, hexBytes } from "../hash.js";
 import * as R from "../roles.js";
-import { simFold } from "../simlayer.js";
+import { simFold } from "../sim-layer.js";
 import { r3 } from "../round.js";
 import { refuse } from "./refuse.js";
 import { offClock } from "./ctx.js";
@@ -70,7 +70,7 @@ export function worldOf(io) {
     return (cache = { n: entries.length, st: fold(entries) }).st; };
   // §2.4 chain heads as a view over the log (the lab authority doesn't sign them): head(i) = sha256(head(i-1) ‖
   // sha256(JCS(skeleton(i)))), exactly as spec/conformance/chain.py computes them. A version is {seq, head} (§3d M7).
-  // heads[k] is head(hb + k); a host that knows head(at) (server/statecache.ts) seeds hb = at, and heads below it are chained
+  // heads[k] is head(hb + k); a host that knows head(at) (server/state-cache.ts) seeds hb = at, and heads below it are chained
   // from genesis only when one is asked for (low)
   let hb = 0, low = null; const heads = [];
   const lowHeads = () => { if (!low) { low = []; for (let i = 0; i < hb; i++) { const e = entries[i], prev = i === 0 ? "00".repeat(32) : low[i - 1]; low[i] = isE(e) && prev ? chainStep(prev, e) : null; } } return low; };
@@ -164,14 +164,14 @@ export function txnRefusal(o) {
   if (o.wedged) return { ok: false, txn: "rolled-back", refused: { code: "server-error", reason: `nothing it asked for was written: an earlier write to this world's ${o.file ?? "log"} failed, so what is on disk is unknown, and the world refuses ${o.file ? "moderation writes" : "writes"} until it is reopened from disk (reads still work)`, fix: REOPEN_FIX } };
   return { ok: false, txn: "rolled-back", refused: { code: "server-error", reason: "the server failed while handling the request; nothing it asked for was written", fix: "send it again; if it keeps failing, whoever runs this server can find why in its log" } };
 }
-// READBACK (verbclasses.js): the act fields the authority reads back for meaning (an
+// READBACK (verb-classes.js): the act fields the authority reads back for meaning (an
 // undo's chain, a use's capability, a script's sponsor, the request that named an engine build…). §12
 // lets the WHOLE body of a request, say or physics entry be purged, so every such read goes through readback(): the body, or
 // null when it is purged — named by a purge entry later in the log (the authority's in-memory entry still holds it), or
 // already rewritten to its {commitment} stub on disk. Null is UNKNOWN, and each reader says what unknown means for it (never
 // "the default": a purged cause act must not make an owner's chosen build look stamped, or a handler's write the participant's).
 const purgeIx = new WeakMap();
-/** Seed the purge index for a log whose first n lines hold no purge (server/foldviews.ts). */
+/** Seed the purge index for a log whose first n lines hold no purge (server/fold-views.ts). */
 export const seedPurgedSeqs = (w, n) => { purgeIx.set(w.entries, { n, seqs: new Set() }); };
 export function purgedSeqs(w) {
   const E = w.entries; let c = purgeIx.get(E); if (!c) purgeIx.set(E, (c = { n: 0, seqs: new Set() }));

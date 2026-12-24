@@ -1,4 +1,4 @@
-import { mapGrassArgs, presetStrokes } from '../shared/flora_args.js';
+import { mapGrassArgs, presetStrokes } from '../shared/flora-args.js';
 import { placeInstances, placeRows, placeExplicit, resetFloraOccupancy } from '../shared/flora-placement.js';
 import presets from '../defs/flora/_presets.json';
 import grass from '../defs/flora/grass.json';

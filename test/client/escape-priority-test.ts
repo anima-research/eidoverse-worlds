@@ -39,7 +39,7 @@ const me = {
   headWorldPosition: () => null, restBonePositions: () => new Map(),
 };
 
-const REAL = new Set(['edit/selection.js', 'base.js', 'player/input.js', 'player/controller.js', 'player/eyeease.js', 'player/localbody.js', 'edit/build.js', 'ui/useprompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
+const REAL = new Set(['edit/selection.js', 'base.js', 'player/input.js', 'player/controller.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'ui/use-prompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
 const overrides: Record<string, Record<string, unknown>> = {
   'core.js': { THREE, scene, camera, canvas, renderer: null },
   'ui/ui.js': {
@@ -59,26 +59,26 @@ const overrides: Record<string, Record<string, unknown>> = {
     setBodySeat: (name: string, to: any) => { seatCalls.push([name, to]); if (to) avatarMounts.set(name, to); else avatarMounts.delete(name); },
     socketsOn: () => [], parentIdOf: () => null, socketWorldPos: () => null,
   },
-  'avatar/occupybody.js': {
+  'avatar/occupy-body.js': {
     driveOccupied: () => ({ pos: new THREE.Vector3(), yaw: 0, clip: 'sitchair', q: new THREE.Quaternion(), sw: { socketQ: [0, 0, 0, 1] } }),
     releaseOccupied() {},
   },
-  'player/mybody.js': { getMe: () => me, myBodyPrefs: () => ({ scale: 1 }) },
+  'player/my-body.js': { getMe: () => me, myBodyPrefs: () => ({ scale: 1 }) },
   'player/consent.js': { posable: () => true, pushable: () => true, bodyTable: () => ({}), onConsentChange() {}, noteHeld() {}, forget() {}, landed() {}, useWorld() {}, takeNotice: () => null },
-  'player/consentsync.js': { makeConsentSync: () => ({}) },
-  'player/bodyact.js': { bodyActAsPuppet() {}, refusedNotice() {} },
-  'player/reachnet.js': { clearMyReach() {}, clearMyReachesAt() { return false; }, noteReachRefused() {} },
+  'player/consent-sync.js': { makeConsentSync: () => ({}) },
+  'player/body-act.js': { bodyActAsPuppet() {}, refusedNotice() {} },
+  'player/reach-net.js': { clearMyReach() {}, clearMyReachesAt() { return false; }, noteReachRefused() {} },
   'player/remotes.js': { serverNow: () => 0 },
-  'ragdoll/bodysim.js': { makeRagdoll: () => ({ step: () => null, dispose() {}, setPin() {}, impulse() {}, done: false }) },
+  'ragdoll/body-sim.js': { makeRagdoll: () => ({ step: () => null, dispose() {}, setPin() {}, impulse() {}, done: false }) },
   'ragdoll/ragdoll.js': { jointPositions: () => new Map() },
-  'ragdoll/bodydrag.js': { initBodyDrag() {}, beingDragged: () => false, revokeDragged() {} },
-  'getup.js': { floorUnderLyingBody: () => 0, standingYWithoutAvatar: () => 0 },
-  'edit/myview.js': { outOfMyView: () => false },
-  'edit/selectmask.js': { clickable: () => true },
-  'xr/xrask.js': { xrActive: () => false },
-  'ui/plainwords.js': { nameOf: (id: string) => id, plain: (w: string) => w, called: (id: string) => id, typeable: (w: string) => w },
+  'ragdoll/body-drag.js': { initBodyDrag() {}, beingDragged: () => false, revokeDragged() {} },
+  'get-up.js': { floorUnderLyingBody: () => 0, standingYWithoutAvatar: () => 0 },
+  'edit/my-view.js': { outOfMyView: () => false },
+  'edit/select-mask.js': { clickable: () => true },
+  'xr/xr-ask.js': { xrActive: () => false },
+  'ui/entity-names.js': { nameOf: (id: string) => id, plain: (w: string) => w, called: (id: string) => id, typeable: (w: string) => w },
   'net.js': { net: { myId: 'me' }, identities: new Map(), sendRequest: async () => ({ ok: true }), sendAnim() {} },
-  'thingphysics.js': {
+  'hand-actions.js': {
     requestWithBody: async (verb: string, args: any) => { if (verb === 'use') uses.push(`${args.id}:${args.action}`); return { ok: true }; },
     handsHint: () => null,
     physicsApi: { mine: () => [] },
@@ -90,7 +90,7 @@ const overrides: Record<string, Record<string, unknown>> = {
 };
 const wanted = new Map<string, Set<string>>();
 const libKey = (file: string, spec: string) => { const k = path.relative(base, path.resolve(base, path.dirname(file), spec)).split(path.sep).join('/'); return k.startsWith('..') ? null : k; };
-for (const file of ['player/controller.js', 'player/eyeease.js', 'player/localbody.js', 'edit/build.js', 'edit/multi-move.js', 'ui/useprompt.js', 'player/input.js', 'edit/dropdown.js']) {
+for (const file of ['player/controller.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'edit/multi-move.js', 'ui/use-prompt.js', 'player/input.js', 'edit/dropdown.js']) {
   const src = readFileSync(base + file, 'utf8');
   for (const m of src.matchAll(/import\s+(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?\s*from\s*'(\.\.?\/[\w./-]+\.js)'/g)) {
     const key = libKey(file, m[4]); if (!key) continue;
@@ -114,9 +114,9 @@ CONFIG.name = 'me';
 const input = await import('../../client/lib/player/input.js');
 const { myState, setPosture, getPosture, togglePhotoMode, swimHintText } = await import('../../client/lib/player/controller.js');
 const photo = async () => (await import('../../client/lib/player/controller.js')).photoMode;
-const { goLimp, isDowned, updateGetUp, updateMountedMe, dismountMe, updateSeatHint } = await import('../../client/lib/player/localbody.js');
+const { goLimp, isDowned, updateGetUp, updateMountedMe, dismountMe, updateSeatHint } = await import('../../client/lib/player/local-body.js');
 const { setBuildMode, isBuilding, select, hasSelection, setEscapeHook } = await import('../../client/lib/edit/build.js');
-const { initUsePrompt } = await import('../../client/lib/ui/useprompt.js');
+const { initUsePrompt } = await import('../../client/lib/ui/use-prompt.js');
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => false });
 
 const actions: string[] = [];
@@ -404,7 +404,7 @@ assert.match(hints.at(-1) ?? '', /<kbd>X<\/kbd> again \(or hold it\)/, 'keyboard
 
 // #481: the seat reads actions. Held leave (keyboard X, pad B / ○) gets you off a seat that holds you; a seat that steers
 // reads the per-axis stick (W+D is full throttle and full steer, as the held keys were)
-const { ESCAPE_HOLD_S } = await import('../../shared/sockbody.js');
+const { ESCAPE_HOLD_S } = await import('../../shared/socket-body.js');
 for (const [what, hold] of [['X', () => input.keys.add('KeyX')], ['B / ○', () => { pad.buttons[1].pressed = true; }]] as const) {
   neutralPad(); seatCalls.length = 0; avatarMounts.set('me', { to: 'throne' });
   hold(); input.pollInput();

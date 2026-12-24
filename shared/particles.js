@@ -1,4 +1,4 @@
-import { ESSENTIALS, ESSENTIAL_NAMES, instanceOf, legacyOffsetOf, effectBlobName, effectFor, hashSeed, QUALITY_TIERS, essentialNameOf } from './particle_effects.js';
+import { ESSENTIALS, ESSENTIAL_NAMES, instanceOf, legacyOffsetOf, effectBlobName, effectFor, hashSeed, QUALITY_TIERS, essentialNameOf } from './particle-effects.js';
 import { quoted } from './text.js';
 
 export { hashSeed, QUALITY_TIERS };

@@ -6,9 +6,9 @@ import draco3d from "draco3dgltf";
 import { capTexels, recipeStamp, verdictLine, LOD_RECIPE, KTX2_RECIPE, LOD_MIN_VERTS, LOD_RATIO, LOD_PX, LOD_PPD, LOD_TEXELS_PER_PX, LOD_TEX_ONLY, KTX2_TEXEL_CAP, type LodVerdictKind, type VerdictKind } from "./store-variants.ts";
 import { findKtx2Encoder, resolveNestedSharp, toolsStamp } from "./tools-stamp.ts";
 export { findKtx2Encoder, resolveNestedSharp };
-import { glbPerf } from "./glbperf.ts";
+import { glbPerf } from "./glb-perf.ts";
 import { lodNearest } from "../shared/lod-distance.js";
-import { parseGlb, rasterDims, GLB_MAGIC, CHUNK_JSON, CHUNK_BIN, KTX2_ID, align4, type GlbParts } from "./glbparse.ts";
+import { parseGlb, rasterDims, GLB_MAGIC, CHUNK_JSON, CHUNK_BIN, KTX2_ID, align4, type GlbParts } from "./glb-parse.ts";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, dirname } from "node:path";
@@ -996,7 +996,7 @@ if (import.meta.main) {
         process.exit(4);
       }
     }
-    const { atomicWrite } = await import("./fsutil.ts");
+    const { atomicWrite } = await import("./fs-util.ts");
     atomicWrite(outPath, out);
     console.log(`[optimize] ${src.length} -> ${out.length} bytes (${(src.length / out.length).toFixed(1)}x, ${ms}ms)`);
     process.exit(0);

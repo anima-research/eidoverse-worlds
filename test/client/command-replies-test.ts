@@ -2,7 +2,7 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/command-replies-test.ts
 // The real handlers.js and registry.js, with net.js's requestDebug stood in (grant-command-test's harness).
 // #291: /debug tells an unanswered flight-recorder read from an empty recorder. #285: /rename and /name's help name what reopens the door.
-import '../fixtures/reach-frame-fixture.ts';   // stands in for the renderer cone handlers.js reaches (avatar.js, reachnet.js)
+import '../fixtures/reach-frame-fixture.ts';   // stands in for the renderer cone handlers.js reaches (avatar.js, reach-net.js)
 import { mock } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -26,10 +26,10 @@ const modules: any = {
     requestDebug: () => debugAnswer(), sendAnim: noop, sendDrag: noop },
   'player/remotes.js': { remotes: new Map() },
   'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, standUp: noop, sitHere: noop, flightReport: () => '', flying: () => false, offGround: () => exits.off, unstickMe: async () => { exits.asked++; return exits.unstuck; }, respawnAsked: async () => { exits.asked++; return exits.respawn; } },
-  'thingphysics.js': { punt: noop, grab: noop, put: (...a: any[]) => { puts.push(a); }, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
-  'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scenegraph.js': { sceneAttach: noop, sceneDetach: noop },
-  'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, vacateSeat: noop }, 'player/mybody.js': { getMe: () => null },
-  'edit/writes.js': { send: async (req: any) => { sentReqs.push(req); return { ok: true }; }, clientLevelFor: () => 'see' }, 'ui/stylepanel.js': { panelAlpha: () => 1, setPanelAlpha: noop },
+  'hand-actions.js': { punt: noop, grab: noop, put: (...a: any[]) => { puts.push(a); }, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
+  'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scene-graph.js': { sceneAttach: noop, sceneDetach: noop },
+  'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/local-body.js': { trySitOn: noop, vacateSeat: noop }, 'player/my-body.js': { getMe: () => null },
+  'edit/writes.js': { send: async (req: any) => { sentReqs.push(req); return { ok: true }; }, clientLevelFor: () => 'see' }, 'ui/style-panel.js': { panelAlpha: () => 1, setPanelAlpha: noop },
 };
 const at = (name: string) => fileURLToPath(new URL('../../client/lib/' + name, import.meta.url));
 const stale = Object.keys(modules).filter((name) => !existsSync(at(name)));   // a mock on a path that moved mocks nothing

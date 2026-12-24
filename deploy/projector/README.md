@@ -4,12 +4,12 @@ mediamtx, configured as the transport for the eidoverse screen — layer 2,
 route A of `anima_dev/eidoverse_projector_design.md` (outside this repo). It is an appliance you
 plug in for an event, not an organ of the world. A screen's stream reaches a
 viewer through the world server, which holds the read key and brokers each WHEP
-session (`server/videosources.ts`): the browser never learns the appliance's
+session (`server/video-sources.ts`): the browser never learns the appliance's
 address or key. The caption bot reads audio from it on loopback.
 
 ```
 OBS ──WHIP/RTMP──▶ mediamtx ──WHEP (read key)──▶ the world server ──brokered offer──▶ the screen comp
-                      └──RTSP (loopback)──▶ services/captionbot ──caption──▶ the world
+                      └──RTSP (loopback)──▶ services/caption-bot ──caption──▶ the world
 ```
 
 ## Run
@@ -59,7 +59,7 @@ does, not from the repository.
 
 `VIDEO_SOURCES` names a JSON file the world server reads at boot and again whenever
 it changes, so an operator can admit, revoke or end a source without a restart
-(`server/videosources.ts`). With no file named, no source is admitted and every
+(`server/video-sources.ts`). With no file named, no source is admitted and every
 `video` write is refused at the door.
 
 ```json
@@ -91,7 +91,7 @@ SFU) would hide it.
 | RTMP publish | `rtmp://host:1935/screen?user=publisher&pass=<key>` | OBS "Custom" (server + key as query), any encoder |
 | WHEP read | `http://host:8889/screen/whep` | the world server, with the read key (it brokers each viewer's session) |
 | HLS read | `http://host:8888/screen/index.m3u8` | a reader with the read key; anonymous on this machine only |
-| RTSP read | `rtsp://127.0.0.1:8554/screen` | `services/captionbot` — loopback only |
+| RTSP read | `rtsp://127.0.0.1:8554/screen` | `services/caption-bot` — loopback only |
 | API | `http://127.0.0.1:9997` | the world server on this machine (is a publisher there; are bytes arriving) — loopback only |
 
 Publishing needs the key `mkconfig.sh` rendered (`publisher` / the key it
@@ -112,7 +112,7 @@ viewer's browser never plays an appliance URL itself.
 
 ## The captioner
 
-`services/captionbot` reads the RTSP face and turns each final line of speech
+`services/caption-bot` reads the RTSP face and turns each final line of speech
 into a caption for the screen: one door `caption` request per line
 (`{id, session, n, t0, t1, text, speaker?, title?}`, or `{id, session, end}`),
 which writes the screen's `captions` component by `shared/captions.js`'s rules.

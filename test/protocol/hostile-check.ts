@@ -8,8 +8,8 @@ import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-1
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { readLog, fold, digest, worldIdOf, parseLine, cloneState, REDACTED } from "../../shared/protocol/fold.js";
-import { carried } from "../../shared/protocol/simlayer.js";
-import { elide } from "../../shared/protocol/scriptrules.js";
+import { carried } from "../../shared/protocol/sim-layer.js";
+import { elide } from "../../shared/protocol/script-rules.js";
 import { create as createRequest } from "../../shared/requests.js";
 import { leftWords, listedIn } from "../../shared/protocol/access.js";
 import { ENGINE, LAB, scratch, controlNote } from "../gate/common.ts";

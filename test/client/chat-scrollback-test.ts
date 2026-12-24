@@ -45,7 +45,7 @@ GlobalRegistrator.register();
 
 const { setLog, setFloored, holdNext, failNext, release, inFlight, requests } = await import("../stubs/chat-history-stub.mjs");
 const { frameStub } = await import("../stubs/chat-frames-stub.mjs");
-const { hear } = await import("../../shared/chatwindow.js");
+const { hear } = await import("../../shared/chat-window.js");
 const { tryUntil } = await import("../gate/wait.ts");
 
 const S = suite("chat-scrollback");
@@ -733,7 +733,7 @@ console.log("a trim that takes the end marker alone opens the walk where it stan
 
 console.log("#546 Model A: client-held local transcript survives revisit/floor, pages older local entries, and isolates by (worldId, actorId)");
 {
-  const { createMemoryChatLogStore, createChatLogStore } = await import("../../client/lib/ui/chatlog-store.js");
+  const { createMemoryChatLogStore, createChatLogStore } = await import("../../client/lib/ui/chat-log-store.js");
   const store = createMemoryChatLogStore({ maxPerBucket: 100 });
   const W1 = "sha256:world-one", W2 = "sha256:world-reset", A1 = "u-aaaaaaaaaaaaaaaaaaaa", A2 = "u-bbbbbbbbbbbbbbbbbbbb";
   const t0 = Date.now() - 120_000;

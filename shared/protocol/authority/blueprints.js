@@ -1,6 +1,6 @@
 import { foldedValue, isEntityId, REDACTED } from "../fold.js";
 import { isObj } from "../is.js";
-import { COMPONENTS, mapRefs } from "../componentspec.js";
+import { COMPONENTS, mapRefs } from "../component-spec.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";
 import { refuse, said, unseen } from "./refuse.js";

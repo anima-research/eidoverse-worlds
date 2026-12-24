@@ -2,11 +2,11 @@ import { cowState, applyCow, DIALECT, VERSION, emptyState, keyOk, utf8Len } from
 import { checkRequires, KNOWN_FEATURES, NEW_WORLD_FEATURES, OBJECT_ROOTS } from "../features.js";
 import { NEWER_ENGINE } from "../hello.js";
 import { valueCheck } from "./checks.js";
-import { COMPONENTS, STATUSES, defOf } from "../componentspec.js";
+import { COMPONENTS, STATUSES, defOf } from "../component-spec.js";
 import { normalizeCaptionArgs, captionRefusal, foldCaption } from "../../captions.js";
-import { effectFor, ESSENTIAL_NAMES } from "../../particle_effects.js";
+import { effectFor, ESSENTIAL_NAMES } from "../../particle-effects.js";
 import { CTX, UP } from "./ctx.js";
-import { BATCH_OPS, validate } from "../verbspec.js";
+import { BATCH_OPS, validate } from "../verb-spec.js";
 import { Refusal, refuse } from "./refuse.js";
 import { VOLATILE, createOps, delOp, nonce16, setOp } from "./storage.js";
 import { stored } from "./storage.js"; // separate from line 11 so scale-check's mutant anchor on line 11 stays verbatim
@@ -17,7 +17,7 @@ import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
 import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
 import { CAPACITY, CAPACITY_CEILING } from "./capacity.js";
 import { SAY_MAX, admit, rateCheck, spokenOf } from "./gate.js";
-import { rigOf } from "../../defaultrig.js";
+import { rigOf } from "../../default-lighting.js";
 import { actOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, commit } from "./writes.js";
 
 const FOUNDING_VERBS = {
@@ -48,7 +48,7 @@ const FOUNDING_VERBS = {
       setOp("@world", "role-defs", { moderator: { can: { readChat: true } } }),
       setOp("@world", "speech", { proximity: true, near: 3, radius: 20 }),
       // a new world's tone curve is Neutral (absent stays ACES for every world before it) and its floor the tiles (absent
-      // stays the plain one); a fork copies its parent's. And it is founded with a light of its own (shared/defaultrig.js): a
+      // stays the plain one); a fork copies its parent's. And it is founded with a light of its own (shared/default-lighting.js): a
       // directional light thing anyone may move or delete, and an ambient colour, which puts the scene's plain lights out.
       // The light is part of the founding, so nobody's undo takes away one they never made
       ...(a.from?.seq === undefined ? [setOp("@world", "environment", { tonemapMode: "neutral", ...rig.environment }), setOp("@world", "ground", { style: "tiles" }),
@@ -102,7 +102,7 @@ const BATCH_VERBS = {
   weather: (w, actor, a) => commit(w, actor, "weather", a, (ctx) => buildWeather(ctx, a, w)),
   sculpt: (w, actor, a) => commit(w, actor, "sculpt", a, (ctx) => buildSculpt(ctx, a)),
   batch(w, actor, a) { return commit(w, actor, "batch", a, (ctx) => buildBatch(ctx, a, w)); },
-  // This is the fork's copy of its parent (server/worldlog.ts forkWorld). It is logged under its own verb, so a reader can
+  // This is the fork's copy of its parent (server/world-log.ts forkWorld). It is logged under its own verb, so a reader can
   // tell inherited things from new ones (PROTOCOL §13). Each value is written as the parent holds it. The gate still
   // checks rights, shapes, ids and locks. No builder or follow-up runs, so nothing adds defaults, rounds a value, stamps a
   // time or sets a home. Only forkCopy (authority.js) reaches this verb, and no request word does.

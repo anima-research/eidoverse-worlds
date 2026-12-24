@@ -5,7 +5,7 @@
 // Proves the Non-Humanoid Resident-Body Contract end-to-end:
 //   1. BodyTagMap parsing, VRM auto-tag adapter (root != hips), duplicate singular/repeatable refusal,
 //      flat unrecognised-tag warnings, and MAX_CHAINS enforcement.
-//   2. Unified reach primitives (shared/bodyreach.js): floating-mitten IK (`stretch: "free"`, hard cap,
+//   2. Unified reach primitives (shared/body-reach.js): floating-mitten IK (`stretch: "free"`, hard cap,
 //      2-axis palm + cuff orientation), weighted multi-aim FK antenna with per-joint clamps (zero stretch,
 //      exact 3D worldQ), 1-joint gaze aim, and honest refusal of unsupported articulated non-humanoid IK.
 //   3. Creator gesture layering (Bug 2): separate gesture AnimationMixer applies 100% weight on shared
@@ -22,8 +22,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { glbJson } from "../../shared/rig.js";
-import { bodyTagsFromGltf, advertisedReachNames } from "../../shared/bodytags.js";
-import { solveAimChain, solvePositionIK } from "../../shared/bodyreach.js";
+import { bodyTagsFromGltf, advertisedReachNames } from "../../shared/body-tags.js";
+import { solveAimChain, solvePositionIK } from "../../shared/body-reach.js";
 import { contactsFromGltf, gltfMeshBox } from "../../shared/contact.js";
 import { qRotate } from "../../shared/rot.js";
 import { suite } from "../gate/suite.ts";

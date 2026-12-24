@@ -1,4 +1,4 @@
-import { mediaTier } from './mediasrc.js';
+import { mediaTier } from './media-src.js';
 import { graphemes, graphemeList, quoted } from './text.js';
 import { PICTURE_LIT, PICTURE_DESCRIPTION_MAX } from './picture.js';
 

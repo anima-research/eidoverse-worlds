@@ -6,12 +6,12 @@
 import { fileURLToPath } from "node:url";
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from 'node:fs';
-import { scratchWorld } from '../harness/scratchworld.ts';
-import { COMPONENTS, statusOf, pinOf, materialize } from '../../shared/protocol/componentspec.js';
+import { scratchWorld } from '../harness/scratch-world.ts';
+import { COMPONENTS, statusOf, pinOf, materialize } from '../../shared/protocol/component-spec.js';
 import { lightOf } from '../../shared/components.js';
 import { isMeshBag } from '../../shared/components.js';
-import * as PE from '../../shared/particle_effects.js';
-import { terrainParams } from '../../shared/terrainmath.js';
+import * as PE from '../../shared/particle-effects.js';
+import { terrainParams } from '../../shared/terrain-math.js';
 import { hoursAt, effectiveSky, foldSkyEntry } from '../../shared/forecast.js';
 import { translate } from '../../tools/import-v1/translate-v1.js';
 
@@ -79,12 +79,12 @@ await tryRow('LI', async () => {
 // ===================================================================== model: its library path as written; the bytes' hash rides beside it
 // (R 10-17, binding: "definitely serve path again alongside hash"; review r7 F3/F4, Fable #3)
 await tryRow('MD', async () => {
-  const A = await import('../../shared/protocol/assetref.js');
+  const A = await import('../../shared/protocol/asset-ref.js');
   const HEX = 'a'.repeat(64);
   const cat = { get: (n: string) => (n === 'props/ball.glb' ? { label: 'ball', surfaces: [], sha256: HEX } : undefined), list: () => [] };
   const out = A.atWrite('model', 'props/ball.glb', { catalogue: cat });
   check('MD1 the door keeps a model as written: its library path, no rewrite, no note', out.value === 'props/ball.glb' && out.notes.length === 0, out);
-  const MC = read('server/modelcatalogue.ts');
+  const MC = read('server/model-catalogue.ts');
   check('MD2 the engine\'s catalogue never turns a path into an address (no address()), and hashes at measure, off the authority (a stream, never readFileSync of the original)', !/\baddress\(name/.test(MC) && !/contentAddressOf/.test(MC) && /createReadStream/.test(MC), '');
   check('MD3 model\'s help says a library path; model-hash is registered: on thing, a sha256:<64 hex>, written by the server', /library path/.test(COMPONENTS.model.help) && !/resolved at write to its content address/.test(COMPONENTS.model.help) && COMPONENTS['model-hash']?.on === 'thing' && COMPONENTS['model-hash']?.type === 'sha256' && COMPONENTS['model-hash']?.writtenBy === 'server', [COMPONENTS.model.help, COMPONENTS['model-hash']]);
   const MCAT = { get: (n: string) => (n === 'props/ball.glb' ? { label: 'ball', size: [1, 1, 1], surfaces: [], sha256: HEX } : n === 'props/odd.glb' ? { label: 'odd', size: [1, 1, 1], surfaces: [] } : undefined), list: () => [] };
@@ -118,7 +118,7 @@ await tryRow('AD', async () => {
   check('AD2 one word for a model (shared/eido.js modelWord): a path is its file\'s name, a name given wins, an address nobody names is "thing", never its hex',
     E.modelWord(ADDR) === 'thing' && E.modelWord(ADDR, () => H) === 'thing' && E.modelWord(ADDR, () => ADDR) === 'thing' && E.modelWord(CW) === 'crate_wood' && E.modelWord(CW, () => 'Wooden crate') === 'Wooden crate' && E.modelWord('props/ball.glb') === 'ball', [E.modelWord(ADDR), E.modelWord(CW)]);
   const { kindHint } = await import('../../shared/hierarchy.js');
-  const { libLabel } = await import('../../shared/editschema.js');
+  const { libLabel } = await import('../../shared/edit-schema.js');
   check('AD3 the shared readers: the Hierarchy\'s kind hint and the inspector\'s lib label (a path by its file, an old address "thing")',
     kindHint({ model: ADDR, c: { model: ADDR } }) === 'thing' && libLabel(ADDR) === 'thing' && kindHint({ model: CW, c: { model: CW } }) === 'crate wood' && libLabel(CW) === 'crate wood', [kindHint({ model: ADDR, c: { model: ADDR } }), libLabel(ADDR), libLabel(CW)]);
   const { defaultLayer } = await import('../../shared/layers.js');
@@ -137,19 +137,19 @@ await tryRow('AD', async () => {
   const mk = Object.keys(W.state().entities).find((k) => !ids2.has(k));
   check('AD4 …and so does a create that names an address and no id', r.ok && /^[a-z2-7]{26}$/.test(mk ?? ''), [r.refused, mk]);
   check('AD5 a script\'s api-1 world.create (an older act re-run) still mints from a word (no lookups: a re-run mints the same id)', /isEido\(comps\.model\)/.test(read('shared/protocol/sandbox.js')), '');
-  const { ENGINE_CATALOGUE } = await import('../../server/modelcatalogue.ts');
+  const { ENGINE_CATALOGUE } = await import('../../server/model-catalogue.ts');
   const cold = ENGINE_CATALOGUE.get(`eido:sha256/${'f'.repeat(64)}`);
   check('AD6 the engine\'s catalogue never labels an address by its hex (a cold entry: "thing")', cold && !/[0-9a-f]{16}/.test(cold.label), cold);
   // the client and agent readers can't run headless here: each is held to the shared word (and not to the value's file name)
   const OLD = /model\??\.split\(['"]\/['"]\)|\(meta\?\.model \?\? meta\?\.kind[^)]*\)\.split|libLabels\.get\(one\.model\) \?\? libLabel|String\(lib \?\? ''\)\.split\('\/'\)|String\(ghost\.lib \?\? ''\)\.split|String\(e?\.?model\)\.split\(["']\/["']\)|String\(rec\.model\)\.split|String\(meta\.model\)\.split|String\(a\.model\)\.split|libLabels\.get\(libPath\) \?\? libPath\.split/;
-  const FILES = ['client/lib/edit/build.js', 'client/lib/edit/socketedit.js', 'client/lib/edit/panels.js', 'client/lib/ui/plainwords.js', 'client/lib/debug/perfscope.js', 'client/lib/assets.js', 'mcpl/agent.ts', 'mcpl/agent-senses.ts', 'mcpl/tools.ts', 'shared/hierarchy.js', 'shared/editschema.js'];   // worldquad and the authority minted from a word: R 10-17, they mint nothing readable now
+  const FILES = ['client/lib/edit/build.js', 'client/lib/edit/socket-edit.js', 'client/lib/edit/panels.js', 'client/lib/ui/entity-names.js', 'client/lib/debug/perf-scope.js', 'client/lib/assets.js', 'mcpl/agent.ts', 'mcpl/agent-senses.ts', 'mcpl/tools.ts', 'shared/hierarchy.js', 'shared/edit-schema.js'];   // worldquad and the authority minted from a word: R 10-17, they mint nothing readable now
   const stale = FILES.filter((f) => OLD.test(read(f)) || !/modelWord|modelName/.test(read(f)));
   check('AD7 every client and agent reader that names a thing by its model goes through the shared word', stale.length === 0, stale);
   // the sim (shiplist FL1, 10-16): an addressed dynamic thing is stamped, punted, and flies in the authority and in a client's fold
   {
-    const { request } = await import('../../shared/protocol/authority.js'); const { LAB_CATALOGUE } = await import('../harness/labmodels.js');
+    const { request } = await import('../../shared/protocol/authority.js'); const { LAB_CATALOGUE } = await import('../harness/lab-models.js');
     const { readLog } = await import('../../shared/protocol/fold.js');
-    const { openLive } = await import('../harness/labhost.ts');
+    const { openLive } = await import('../harness/lab-host.ts');
     const { makeReplica, clientSnapshotOf } = await import('../../shared/protocol/replica.js');
     const { scratch } = await import('../gate/common.ts');
     const CA = `eido:sha256/${'5'.repeat(64)}`;
@@ -198,7 +198,7 @@ await tryRow('PT', async () => {
 await tryRow('GR', async () => {
   const G = COMPONENTS.grass;
   check('GR1 grass\'s fields are the flora spelling (no bladeHeight, spacing, perCell, colorTip); preset is stored as written; seed, size and strokes registered', ['bladeHeight', 'spacing', 'perCell', 'colorTip'].every((k) => !(k in G.fields)) && G.fields.preset === 'string' && !('preset' in (G.dropped ?? {})) && G.fields.seed === 'int' && G.fields.size === 'number' && G.fields.strokes === 'array', Object.keys(G.fields));
-  const FA = await import('../../shared/flora_args.js');
+  const FA = await import('../../shared/flora-args.js');
   const P = await import('../../shared/flora-presets.js');
   { const { doc: _d, ...defs } = JSON.parse(read('defs/flora/_presets.json'));
     check('GR2 the presets the door checks a name against are the defs file\'s (shared/flora-presets.js = defs/flora/_presets.json)', JSON.stringify(P.FLORA_PRESETS) === JSON.stringify(defs), Object.keys(defs).filter((k) => !(k in P.FLORA_PRESETS))); }
@@ -255,7 +255,7 @@ await tryRow('DS', async () => {
   const { renameFields } = await import('../../tools/import-v1/shapes.js');
   const rp = renameFields('picture', { src: 'store/images/a.png', alt: 'a print' }), rs = renameFields('sound', { src: 'store/audio/a.ogg', alt: 'rain', description: 'kept' }), rl = renameFields('picture', { src: 'store/images/a.png', look: 'older' });
   check('DS5 repair: a stored alt (or the look before it) is description (one time); description already there wins', rp.value.description === 'a print' && !('alt' in rp.value) && rs.value.description === 'kept' && !('alt' in rs.value) && rl.value.description === 'older' && !('look' in rl.value), [rp, rs, rl]);
-  const src = ['shared/descriptors.js', 'shared/editschema.js', 'shared/components.js', 'client/lib/realize/pictures.js', 'client/lib/realize/sounds.js'].map(read).join('\n');
+  const src = ['shared/descriptors.js', 'shared/edit-schema.js', 'shared/components.js', 'client/lib/realize/pictures.js', 'client/lib/realize/sounds.js'].map(read).join('\n');
   check('DS6 alt leaves the editors (descriptors, editschema, components, the picture and sound realizers)', !/['"]alt['"]|\.alt\b|\balt:|ALT_/.test(src), (src.match(/.{0,40}(['"]alt['"]|\.alt\b|\balt:|ALT_).{0,40}/g) ?? []).slice(0, 5));
 });
 
@@ -487,8 +487,8 @@ await tryRow('MI', async () => {
   const W = scratchWorld('w2r-mi').seed({ a: { pos: [0, 1, 0] } }), put = (component: string, value: any) => W.call('set', { id: 'a', component, value });
   const none = put('mirror', {}); put('mesh', { shape: 'box', size: [1, 1, 1] }); const boxy = put('mirror', {}); put('mesh', { shape: 'plane', size: [1, 0.05, 2] }); const ok = put('mirror', {}), bent = put('mesh', { shape: 'sphere', size: [1, 1, 1] });
   check('MI1 a mirror needs a plane mesh beside it, and the plane stays one while it is a mirror', code(none) === 'needs' && code(boxy) === 'shape' && ok.ok && code(bent) === 'shape', [none.refused, boxy.refused, ok.refused, bent.refused]);
-  // the camera behind the glass (render/mirrorview.js): where the line from an eye to a thing's reflection crosses the glass, the picture holds that thing
-  const THREE = await import('three'), { mirrorView } = await import('../../client/lib/render/mirrorview.js');
+  // the camera behind the glass (render/mirror-view.js): where the line from an eye to a thing's reflection crosses the glass, the picture holds that thing
+  const THREE = await import('three'), { mirrorView } = await import('../../client/lib/render/mirror-view.js');
   let seed = 7; const rnd = (a: number, b: number) => a + (b - a) * ((seed = (seed * 16807) % 2147483647) / 2147483647), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   let worst = 0, depth = 0, seen = 0; const wrong: any[] = [];
   for (let i = 0; i < 400; i++) {
@@ -551,7 +551,7 @@ await tryRow('GV', async () => {
 // ===================================================================== terrain: the sim's defaults, raster reserved, layer colours ints, water split out
 await tryRow('TE', async () => {
   const T = COMPONENTS.terrain; const sim = terrainParams({}); const ND = { ...T.defaults, ...(T.when ?? []).find((r) => r.if?.kind === 'noise')?.set };
-  check('TE1 terrain\'s noise defaults are the sim\'s law (shared/terrainmath.js)', ND.kind === 'noise' && ND.seed === sim.seed && ND.size === sim.size && ND.amplitude === sim.amplitude && ND.octaves === sim.octaves && ND.frequency === sim.frequency && ND.flatRadius === sim.flatRadius && ND.flatHeight === sim.flatHeight, [ND, sim]);
+  check('TE1 terrain\'s noise defaults are the sim\'s law (shared/terrain-math.js)', ND.kind === 'noise' && ND.seed === sim.seed && ND.size === sim.size && ND.amplitude === sim.amplitude && ND.octaves === sim.octaves && ND.frequency === sim.frequency && ND.flatRadius === sim.flatRadius && ND.flatHeight === sim.flatHeight, [ND, sim]);
   const CJ = read('shared/components.js'); const tr = CJ.slice(CJ.indexOf("name: 'Terrain'"), CJ.indexOf("name: 'Grass'"));
   check('TE2 the inspector\'s Terrain reads its defaults from the registry (no seed 7 / size 160 / amplitude 0 / flatRadius 16 of its own)', !/seed: \{ default: 7 \}/.test(tr) && !/size: \{ default: 160 \}/.test(tr) && !/amplitude: \{ default: 0 \}/.test(tr) && !/flatRadius: \{ default: 16 \}/.test(tr), tr.slice(0, 300));
   check('TE3 kind raster is reserved; water is not a terrain field; layers hold int colours', !('water' in T.fields) && !('blob' in T.fields) && JSON.stringify(T.enums?.kind) === '["noise","flat"]' && /raster/.test(JSON.stringify(T.reservedKinds ?? T.reservedFields ?? {})), [Object.keys(T.fields), T.enums]);

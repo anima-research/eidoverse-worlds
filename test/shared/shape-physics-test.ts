@@ -7,10 +7,10 @@ import { fileURLToPath } from "node:url";
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from 'node:fs';
 import { addSocket } from '../../shared/requests.js';
-import { scratchWorld } from '../harness/scratchworld.ts';
-import { COMPONENTS, statusOf, pinOf, materialize } from '../../shared/protocol/componentspec.js';
-import { evalWholeMotion } from '../../shared/motioneval.js';
-import { worldPose, TICK_MS } from '../../shared/protocol/simlayer.js';
+import { scratchWorld } from '../harness/scratch-world.ts';
+import { COMPONENTS, statusOf, pinOf, materialize } from '../../shared/protocol/component-spec.js';
+import { evalWholeMotion } from '../../shared/motion-eval.js';
+import { worldPose, TICK_MS } from '../../shared/protocol/sim-layer.js';
 import { GRID_DEFAULTS, APERTURES } from '../../shared/structure.js';
 import { translate } from '../../tools/import-v1/translate-v1.js';
 

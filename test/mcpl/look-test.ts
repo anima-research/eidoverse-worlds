@@ -5,7 +5,7 @@ import { noWorldUrl } from "../harness/no-world.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { supportHolders } from "../../mcpl/physics.ts";
 import { resolveTool, nearestTool, handleTool, HANDLERS, TOOLS, TOOL_FOLDS, TOOL_REMOVED, TOOL_RENAMED } from "../../mcpl/tools.ts";
-import { REMOVED_VERBS } from "../../shared/protocol/verbspec.js";
+import { REMOVED_VERBS } from "../../shared/protocol/verb-spec.js";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 

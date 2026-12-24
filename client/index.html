@@ -63,7 +63,7 @@
      user-ownable number away. /panels <0.3-1> sets it, persisted. */
   --panel-a:   0.7;
   /* --xr-panel-a is the VR quads' panel alpha (Settings › Style › VR panel
-     opacity; domquad.js). 1 = opaque, as VR panels always were: a quad has
+     opacity; dom-quad.js). 1 = opaque, as VR panels always were: a quad has
      no viewport under it for the desktop's glass to tint. */
   --xr-panel-a: 1;
   --panel-rgb: 5 20 20;    /* deep-ocean teal — saturated dark that the brand seafoam sits IN, not ON */
@@ -269,7 +269,7 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
   position: fixed; inset: 0; z-index: 100;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 22px; padding: 28px; box-sizing: border-box;
-  /* the ground light is .sp-rays (boot.js startRays, splashrays.worker.js): drawn small and upscaled so
+  /* the ground light is .sp-rays (boot.js startRays, splash-rays.worker.js): drawn small and upscaled so
      nothing has an edge, ramping from 0 alpha over 1.5 s so it never pops in, and worker-driven so it
      animates through main-thread stalls. */
   background: var(--bg);   /* the ground light is the worker's breathing gradient (.sp-rays); no CSS copy underneath or it doubles */
@@ -360,7 +360,7 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
 #splash.refused .sp-status { justify-content: center; margin-top: 0; }
 #splash.refused .sp-phase { color: var(--fg); text-align: center; text-wrap: balance; }
 #splash.refused .sp-phase::after { content: none; }
-/* an old-format world's splash (client/lib/ui/upgradeview.js): the server's words, the doc, the operator's Review upgrade */
+/* an old-format world's splash (client/lib/ui/upgrade-view.js): the server's words, the doc, the operator's Review upgrade */
 .sp-upgrade { width: min(640px, 90vw); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .sp-up-doc { color: var(--brand); }
 .sp-up-area { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
@@ -1151,11 +1151,11 @@ body.read-only-inspect canvas { cursor: pointer; }
 #hintbar.gone { opacity: 0; }
 #hintbar.attn { color: var(--attn); border-color: var(--attn); }   /* asked for, didn't happen: the reason (ui.js flashHint tone) */
 
-/* ---- the lantern (lib/ui/commandbar.js): one line for talk, /commands and actions.
+/* ---- the lantern (lib/ui/command-bar.js): one line for talk, /commands and actions.
    Ported from the HUD redesign mockups (the lantern direction, desktop and open).
    ONE element owns bottom-centre: the resting line. The hint bar borrows that same
    spot while it has something to say ("X — sit", a flash) and the line steps aside;
-   the open panel replaces it. --ln-x (commandbar.js place()) is the shared axis: the
+   the open panel replaces it. --ln-x (command-bar.js place()) is the shared axis: the
    viewport centre, or the free span beside the chat compose box when centre would
    sit on it.
    z 38: over frames (≤25), the rail (27) and the frame rim (30); under the ∃
@@ -1192,12 +1192,12 @@ body.lantern-open #hintbar { visibility: hidden; }   /* the open panel's footer 
 #lantern-pill:hover { color: var(--fg); }
 #lantern-pill.open { visibility: hidden; }
 /* HUD layout mode (owner, 10-01): the resting line is one more thing to arrange — dashed like the frames, grabbable
-   (commandbar.js drags it, --ln-x/--ln-b); it shows even while the hint bar would borrow its spot */
+   (command-bar.js drags it, --ln-x/--ln-b); it shows even while the hint bar would borrow its spot */
 body.arranging:not(.ui-locked) #lantern-pill { cursor: grab; outline: 1px dashed rgb(255 255 255 / .3); outline-offset: 3px; }
 body.arranging:not(.ui-locked) #lantern-pill:active { cursor: grabbing; }
 body.arranging #hintbar { visibility: hidden; }
 body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: visible; }
-/* unpinned in the ∃ menu, or put away with the panels by Tab (commandbar.js paintRest): no resting line. Ctrl/Cmd+K
+/* unpinned in the ∃ menu, or put away with the panels by Tab (command-bar.js paintRest): no resting line. Ctrl/Cmd+K
    still opens the lantern; the hint bar sits on --ln-x on its own, so "panels hidden" still shows in this spot */
 #lantern-pill.unpinned, #lantern-pill.quiet { display: none; }
 #lantern-pill .lp-glyph { display: flex; align-items: center; justify-content: center; color: var(--icon); }
@@ -1253,7 +1253,7 @@ body.arranging #hintbar:not(.gone):not(:empty) ~ #lantern-pill { visibility: vis
     0 0 30px color-mix(in srgb, var(--brand) 10%, transparent), 0 24px 60px rgb(0 0 0 / .55);
 }
 #lantern[hidden] { display: none; }
-/* a pill moved into the top half: the panel hangs down from it instead of growing off the top (commandbar.js place) */
+/* a pill moved into the top half: the panel hangs down from it instead of growing off the top (command-bar.js place) */
 #lantern.down { top: var(--ln-t); bottom: auto; max-height: calc(100vh - var(--ln-t) - 12px); }
 #lantern .ln-head { display: flex; align-items: center; gap: 12px; height: 54px; flex: none; padding: 0 14px 0 18px;
   box-shadow: inset 0 -1px 0 var(--edge); }
@@ -1416,7 +1416,7 @@ button.keybtn:active { box-shadow: inset 0 1px 3px rgb(0 0 0 / .6); }
    .on = lit (the playing gesture, the chosen thing). No private tile rules. */
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; min-height: 0; }
 /* action bar tiles are FIXED width and flow: widen the frame and they go to one
-   line; the frame snaps to whole tiles on release (actionbar.js). Even gutters. */
+   line; the frame snaps to whole tiles on release (action-bar.js). Even gutters. */
 .tiles.fixed { grid-template-columns: repeat(auto-fill, 32px); grid-auto-rows: 32px; gap: 6px; justify-content: center; align-content: start; flex: none; padding: 0; }   /* 30 px buttons, 6 px gutters: 'bring back the buffers and put the buttons on a diet' (live 09-05 22:00) */
 .tile {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
@@ -1524,10 +1524,10 @@ kbd {
 }
 
 /* the lite client's "Light version" card (lite.js liteBanner). The full client's capability notices were the same card
-   and are now chips on the status strip (#hudstatus below, statuschips.js); lite.js places this one under its action row
+   and are now chips on the status strip (#hudstatus below, status-chips.js); lite.js places this one under its action row
    inline. The history of the old placements is in git (#185 B2). */
 .capnotice {
-  position: fixed; left: 50%; transform: translateX(-50%); top: 8px; z-index: 95;   /* top-centre, over everything until dismissed (owner, 09-27; capnotice.js says why) */
+  position: fixed; left: 50%; transform: translateX(-50%); top: 8px; z-index: 95;   /* top-centre, over everything until dismissed (owner, 09-27; cap-notice.js says why) */
   max-width: min(320px, 46vw);   /* NARROW, not merely right-anchored: at 720px the card still reached back across the centred action bar and blocked 7 of 9 tiles even from top-right. The long text is the title tooltip anyway (09-05 note above). #185 B2. */ padding: 5px 10px; font-size: var(--fs-sm); line-height: 1.4;
   display: flex; flex-direction: row; align-items: center; gap: 10px; border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--attn) 70%, transparent); background: color-mix(in srgb, var(--attn) 10%, var(--bg));   /* THE attention amber: a message they must click through (owner, 09-19) */
@@ -1558,8 +1558,8 @@ kbd {
    leaving only the 3D canvas (plus hidden media elements and pre-entry splash/door/VR veil). */
 html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(style):not(#splash):not(#door):not(.xr-veil) { display: none !important; }
 
-/* THE STATUS STRIP (statuschips.js): small pills on the ∃'s status line, past the mic/ear glyphs — "WebGL 2 ⓘ",
-   "reduced detail", "graphics reset". Amber = a caveat, red = a failure. statuschips.js writes left/top; the strip runs
+/* THE STATUS STRIP (status-chips.js): small pills on the ∃'s status line, past the mic/ear glyphs — "WebGL 2 ⓘ",
+   "reduced detail", "graphics reset". Amber = a caveat, red = a failure. status-chips.js writes left/top; the strip runs
    along the ∃'s row on a vertical rail and down (up) its column on a horizontal one. z 45: the glyphs' own layer —
    over frames (≤25), the rail (27) and the ∃ menu (40, which opens clear of it), under hints/toasts (60). */
 #hudstatus { position: fixed; z-index: 45; display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; overflow: hidden; }
@@ -1594,7 +1594,7 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
 #stpop .st-list li { margin: 0; }
 #stpop .st-btns { display: flex; gap: 6px; margin-top: 4px; }
 #stpop .st-btns button { padding: 4px 10px; font-size: var(--fs-xs); }
-/* THE PRE-VR MIC STEP (vrmic.js): the door's grammar at a third of its size — title chip, a sentence, one outlined action.
+/* THE PRE-VR MIC STEP (vr-mic.js): the door's grammar at a third of its size — title chip, a sentence, one outlined action.
    Over the visor (#xrbtn sits at z 45), under the door (120). */
 #vrmic { z-index: 50; background: rgb(8 12 14 / .62); }
 #vrmic .sheet { width: min(380px, 100%); padding: 0; overflow: visible; background: rgb(var(--panel-rgb) / .96); border: 1px solid rgb(255 255 255 / .14); box-shadow: 0 0 0 1px rgb(0 0 0 / .5), 0 24px 60px rgb(0 0 0 / .5); }
@@ -1607,7 +1607,7 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
 #vrmic .vrmic-btns .go { margin-top: 0; flex: 1; padding: 9px 14px; }
 #vrmic .vrmic-btns button:not(.go) { padding: 9px 14px; }
 
-/* THE NAMEPLATE CARD (platecard.js): an in-world tooltip beside a person's nameplate — hover a plate 300 ms, or tap it
+/* THE NAMEPLATE CARD (plate-card.js): an in-world tooltip beside a person's nameplate — hover a plate 300 ms, or tap it
    on a touch screen. The status-chip popover's recipe in the neutral edge instead of amber: nothing here is a caveat.
    z 9: a thing in the world, so every panel (windows.js Z_LO 10 … 25) and all chrome sit over it as it follows. */
 #platecard {
@@ -1632,7 +1632,7 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
 #platecard .pc-where { margin-left: auto; padding-left: 8px; font-size: var(--fs-xs); color: var(--dim); flex: none; }
 #platecard .pc-btns { display: flex; gap: 6px; margin-top: 4px; }
 #platecard .pc-btns button { padding: 4px 10px; font-size: var(--fs-xs); }
-/* VR: the same card rasterised onto a quad beside the plate (platecard.js). The quad has no world behind it to blur or
+/* VR: the same card rasterised onto a quad beside the plate (plate-card.js). The quad has no world behind it to blur or
    see through, so it is opaque like the VR panels; no fade-in (a raster taken mid-fade would keep it); the "message"
    button opens a desktop tab, so it is not drawn there. */
 #platecard[data-xr] { animation: none; backdrop-filter: none; -webkit-backdrop-filter: none; background: rgb(var(--panel-rgb)); }
@@ -1742,7 +1742,7 @@ body.touch #touch { display: block; }
   color: var(--dim); opacity: .85; overflow-wrap: anywhere; margin-top: 1px;
   max-height: calc(2 * 1.3em); clip-path: inset(0);   /* two dim lines have said everything a filename will */
 }
-/* hand-drawn truncation cue: perfscope.js measures the last visible line and
+/* hand-drawn truncation cue: perf-scope.js measures the last visible line and
    pins this at its end (standard line-clamp is off the table here — see above —
    and its support varies, so ONE deterministic path for every browser). */
 .perf-loupe .pl-ell { position: absolute; font-style: normal; }
@@ -1805,7 +1805,7 @@ body.touch #touch { display: block; }
   opacity: 0; transition: opacity .12s ease;
 }
 #tipchip.show { opacity: 1; }
-/* the same chip in a VR panel (xrtip.js): rasterised onto the panel's quad, so opaque (no blur, no fade) and outlined in
+/* the same chip in a VR panel (xr-tip.js): rasterised onto the panel's quad, so opaque (no blur, no fade) and outlined in
    the ring's rule ink to stand off the panel it sits on */
 #xr-tip { max-width: 320px; padding: 4px 10px; border-radius: 6px; font-family: var(--font); font-size: var(--fs-sm); line-height: 1.45;
   color: var(--fg); background: rgb(var(--panel-rgb)); border: 1px solid rgb(143 232 200 / .45); white-space: pre-line; overflow-wrap: break-word; }
@@ -1820,8 +1820,8 @@ body.touch #touch { display: block; }
   white-space: pre; overflow-x: auto;
 }
 
-/* schema panels — a frame body declared as FIELDS (edit/fieldpanels.js); the same
-   fields paint a VR quad (xrpanels.js). Desktop renderer styles: */
+/* schema panels — a frame body declared as FIELDS (edit/field-panels.js); the same
+   fields paint a VR quad (xr-panels.js). Desktop renderer styles: */
 .schema-panel { padding: 0; overflow: hidden; font-size: var(--fs-sm, 12px); }
 .schema-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; }
 .sp-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
@@ -1838,7 +1838,7 @@ body.touch #touch { display: block; }
 .sp-text { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--edge); color: var(--fg); border-radius: 4px; padding: 3px 6px; }
 .sp-btn { background: var(--brand); border: none; color: #14100c; font-weight: 600; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 .sp-btn.danger, .sp-mini.danger { background: #6e2a2a; color: var(--fg); }
-/* the searchable pick list (edit/fieldpanels.js openPop: Add Component). Opaque, one lit row — the keyboard's (review 10-07 S10) */
+/* the searchable pick list (edit/field-panels.js openPop: Add Component). Opaque, one lit row — the keyboard's (review 10-07 S10) */
 .sp-pop { background: var(--e-bg1, #1e1e21); border: 1px solid var(--e-line, #3a3a40); border-radius: 6px; box-shadow: 0 8px 28px rgb(0 0 0 / .55); padding: 6px; color: var(--e-text, #d8d8dc); font: 12.5px var(--font); }
 .sp-pop .sp-pop-search { width: 100%; box-sizing: border-box; margin-bottom: 6px; background: var(--e-well, #121214); color: inherit; border: 1px solid var(--e-line, #3a3a40); border-radius: 4px; padding: 4px 6px; font: inherit; }
 .sp-pop .sp-pop-list { overflow-y: auto; flex: 1; min-height: 0; }
@@ -1855,7 +1855,7 @@ body.touch #touch { display: block; }
 .sp-item-sub { color: var(--dim); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-mini { background: var(--well); border: none; color: var(--fg); border-radius: 4px; padding: 2px 7px; cursor: pointer; }
 .sp-empty { color: var(--dim); font-style: italic; padding: 4px 7px; }
-/* schema fields added for build mode (edit/fieldpanels.js: group / enum / color / tree, units) */
+/* schema fields added for build mode (edit/field-panels.js: group / enum / color / tree, units) */
 .sp-unit { color: var(--dim); font-size: 11px; margin-left: 2px; }
 .sp-enum { background: var(--panel); border: 1px solid var(--edge); color: var(--fg); border-radius: 4px; padding: 2px 4px; font: inherit; }
 .sp-color { width: 34px; height: 22px; padding: 0; border: 1px solid var(--edge); border-radius: 4px; background: none; }
@@ -1883,7 +1883,7 @@ body.touch #touch { display: block; }
    Blender/Maya"). The chrome is grey; the WORLD is the only colour. Colour in the chrome means one of:
    selection/focus (accent), an axis (x/y/z), danger, or a driven value.
    The --e-* values are kept twice: here, as literals so first paint needs no script, and in
-   client/lib/edit/theme.js (the VR painter imports it). Change both; test/client/edittheme-test.ts fails if they differ.
+   client/lib/edit/theme.js (the VR painter imports it). Change both; test/client/edit-theme-test.ts fails if they differ.
    Scoped to the edit workspace / edit frames only — the HUD outside build mode never sees them. */
 body.edit-workspace, .frame.edit {
   --e-bg0: #141818; --e-bg1: #1b2020; --e-bg2: #232929; --e-well: #101414; --e-line: #2c3434;
@@ -1895,7 +1895,7 @@ body.edit-workspace, .frame.edit {
 /* Play & Build = siblings, not twins: cool neutral slate (Play teal drained to ~5% chroma so scene colors stay true),
    shared type/radii/mint accent, and a thin amber edge on the Build bar signaling edit mode. */
 body.edit-workspace { --panel-rgb: 27 32 32; --panel: rgb(var(--panel-rgb) / var(--panel-a)); }
-/* the house tokens, re-pointed INSIDE edit frames, so the shared renderers (edit/fieldpanels.js) and the
+/* the house tokens, re-pointed INSIDE edit frames, so the shared renderers (edit/field-panels.js) and the
    frame chrome are reused untouched */
 .frame.edit, body.edit-workspace .frame.docked {
   --panel-rgb: 27 32 32; --panel-a: .98;
@@ -1930,7 +1930,7 @@ body.edit-workspace .frame.docked::after { box-shadow: none; }   /* docked colum
 .frame.edit .sp-row[data-axis="y"] .sp-label { color: var(--e-y); }
 .frame.edit .sp-row[data-axis="z"] .sp-label { color: var(--e-z); }
 /* driven (a motion comp composes onto this rest pose) is the FIELD's job: an amber edge and a ~ inside its left
-   end, so the label keeps its axis colour — axis and provenance read at once (R, 09-30). Title: edit/fieldpanels.js. */
+   end, so the label keeps its axis colour — axis and provenance read at once (R, 09-30). Title: edit/field-panels.js. */
 .frame.edit .sp-row.driven .sp-label { color: var(--e-dim); }
 .frame.edit .sp-row.driven[data-axis="x"] .sp-label { color: var(--e-x); }
 .frame.edit .sp-row.driven[data-axis="y"] .sp-label { color: var(--e-y); }
@@ -2209,7 +2209,7 @@ body.edit-workspace #dock button.edit-overflow { display: none !important; }
 .frame.edit .sp-row.sp-more .sp-label { display: none; }
 .frame.edit .sp-row.sp-more .sp-info { color: var(--e-dim); font-size: 12px; white-space: nowrap; line-height: 24px; cursor: default; }
 .edit-marquee { position: fixed; z-index: 30; pointer-events: none; border: 1px dashed var(--e-accent, #4d8ae0); background: color-mix(in srgb, var(--e-accent, #4d8ae0) 12%, transparent); }
-/* the grip editor's panel: floats under the viewport bar (gripedit.js) */
+/* the grip editor's panel: floats under the viewport bar (grip-edit.js) */
 .gripedit { position: fixed; z-index: 29; width: 236px; display: flex; flex-direction: column; gap: 6px; padding: 6px 7px; border-radius: 6px;
   background: color-mix(in srgb, var(--e-bg1, #1e1e21) 92%, transparent); border: 1px solid var(--e-line, #2f2f35); color: var(--e-text, #d8d8dc); font: 12px var(--font); }
 .gripedit-head { display: flex; align-items: center; gap: 6px; }
@@ -2228,7 +2228,7 @@ body.edit-workspace #dock button.edit-overflow { display: none !important; }
 .edit-camsw, .edit-ro-tabs { display: inline-flex; margin-right: 6px; border: 1px solid var(--e-line); border-radius: 4px; overflow: hidden; }
 .edit-camsw .edit-cam, .edit-ro-tabs .edit-ro-tab { border: none; border-radius: 0; padding: 0 8px; height: 22px; }
 .edit-camsw .edit-cam.on, .edit-ro-tabs .edit-ro-tab.on { background: var(--e-accent-bg); color: var(--e-text); box-shadow: inset 0 -2px 0 var(--e-accent); }
-/* a row's menu as a button: only where there is no right-click (a frame on a headset quad, domquad.js's #xr-stage) */
+/* a row's menu as a button: only where there is no right-click (a frame on a headset quad, dom-quad.js's #xr-stage) */
 .sp-ctxbtn { display: none; flex: none; margin-left: auto; width: 22px; height: 20px; padding: 0; border: 1px solid var(--edge); border-radius: 4px; background: none; color: var(--dim); cursor: pointer; line-height: 1; }
 #xr-stage .sp-ctxbtn { display: inline-flex; align-items: center; justify-content: center; }
 .sp-item-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -2271,7 +2271,7 @@ body.edit-workspace #dock button[data-toggles="edit"].on {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--attn) 65%, transparent);
 }
 body.edit-workspace #dock button[data-toggles="edit"].on::before { display: block; background: var(--attn); }
-/* a row's context menu (edit/fieldpanels.js contextMenu) */
+/* a row's context menu (edit/field-panels.js contextMenu) */
 .sp-group.sp-flash { box-shadow: inset 0 0 0 1.5px var(--e-text, #ddd); transition: box-shadow .3s; }
 .sp-ctx { position: fixed; z-index: 45; min-width: 160px; padding: 4px; background: #232326; border: 1px solid rgb(255 255 255 / .12);
   border-radius: 6px; box-shadow: 0 10px 28px rgb(0 0 0 / .5); display: flex; flex-direction: column; }
@@ -2336,7 +2336,7 @@ body.edit-workspace .sp-ctx-item.danger { color: var(--e-danger); }
 .edit-right > :is([data-frame="inspector"], [data-frame="history"]) > .fr-head { display: none !important; }
 .edit-right[data-tab="inspector"] > :is([data-frame="history"], [data-frame="attributes"]), .edit-right[data-tab="history"] > :is([data-frame="inspector"], [data-frame="attributes"]),
 .edit-right[data-tab="attributes"] > :is([data-frame="inspector"], [data-frame="history"]) { display: none !important; }
-/* tiles (edit/fieldpanels.js 'tiles'): a grid; an icon or a picture over a short label. Quiet at rest, hover fill,
+/* tiles (edit/field-panels.js 'tiles'): a grid; an icon or a picture over a short label. Quiet at rest, hover fill,
    armed = press fill + an accent glyph — the tool rail's look */
 .frame.edit .sp-f-tiles.sp-row { display: block; margin: 2px 0 4px; }
 .frame.edit .sp-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
@@ -2371,7 +2371,7 @@ body.edit-workspace [data-frame="chat"] .fr-body * { font-style: normal; }
 </style>
 <script>
 /* pre-paint token restore (the default accent flashed for a beat before
-   snapping) — same key stylepanel.js persists to; runs before any module so
+   snapping) — same key style-panel.js persists to; runs before any module so
    first paint already wears the chosen tokens. Kept inline: modules are
    deferred, and a FOUC fix that loads late isn't one. */
 try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
@@ -2478,7 +2478,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
      three.webgpu.js) unless declared here: modulepreload starts the fetch
      +parse the moment the HTML lands, in parallel with main.js and the GPU
      init. Only the STATIC graph belongs in this list — the ragdoll engine is a dynamic
-     import (bodysim.js warms it after boot unless the saved engine is verlet), and preloading it would tax the very
+     import (body-sim.js warms it after boot unless the saved engine is verlet), and preloading it would tax the very
      window this exists to shorten.
 
      INJECTED rather than static, because lite mode (phones: chat, gestures and
@@ -2523,7 +2523,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     };
     const tripKey = (params) => `ew-boot-attempt:${keyWorld(params)}`;
     const retryKey = (params) => `ew-boot-retried:${keyWorld(params)}`;   // a desktop's one retry (rule 2)
-    globalThis.__ewRetryKey = retryKey;   // boot.js and litechoice.js clear it with the trip key
+    globalThis.__ewRetryKey = retryKey;   // boot.js and lite-choice.js clear it with the trip key
     globalThis.__ewTripKey = tripKey;   // boot.js disarms the same key
 
     const decideLite = ({ params, stored, lastBootDied, retried, deviceMemory, gpuApi, mobile }) => {
@@ -2652,7 +2652,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     });
     globalThis.__ewLite = lite;
     // the one retry is spent the moment it is taken; a boot that survives (boot.js), a deliberate exit (pagehide) or a
-    // chosen 3D (litechoice.js) gives it back
+    // chosen 3D (lite-choice.js) gives it back
     try { if (why === 'retry') localStorage.setItem(retryKey(params), String(Date.now())); } catch { /* storage blocked */ }
     globalThis.__ewLiteWhy = why;
     document.documentElement.classList.toggle('lite', lite);
@@ -2714,7 +2714,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
   })();
 </script>
 <style>
-/* confirmcenter.js: a yes/no in the middle of the screen, over everything */
+/* confirm-center.js: a yes/no in the middle of the screen, over everything */
 /* ---- roles + moderation (research roles 10-06): the person menu, its form and sheet, the two dock panels ---- */
 .who-badge { flex: none; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; line-height: 16px; letter-spacing: .02em;
   color: var(--dim); border: 1px solid var(--edge-hi); background: rgb(255 255 255 / .04); white-space: nowrap; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
@@ -2963,7 +2963,7 @@ html.lite .frame.panel { max-width: 100%; }
   <!-- the mark drawn as geometry, not typed as a glyph: no font can vary it. This is the HAND-SET 24 px
        master (notes: logo small/mark-24.svg — 3 px arms and peg on whole pixels, wider doorways than the
        splash's master scaled down), its sphere clip baked into the two hook outlines so the drawing
-       carries no ids (the lantern copies this svg, commandbar.js EMARK). The splash's #splash .sp-logo is
+       carries no ids (the lantern copies this svg, command-bar.js EMARK). The splash's #splash .sp-logo is
        the large master; the favicon (<head>) is the 32/16 px masters.
        The PEG is scaled straight from the big master (owner, 10-01): as thick as the arms (3.025 units), not the
        whole-pixel 2 it once was, which read thin beside the arms at every size; at 1x it lands on half pixels. -->

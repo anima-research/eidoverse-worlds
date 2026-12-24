@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Client, World } from "./world.ts";
 import { doorOf } from "./access.ts";
 import { LIMITS } from "./limits.ts";
-import { cleanRender } from "../shared/shotframe.js";
+import { cleanRender } from "../shared/shot-frame.js";
 import { inferenceBudget, type InferenceBudget } from "./inference-budget.ts";
 import { normalizeVisionPreset, DEFAULT_VISION_SETTINGS } from "../shared/vision.js";
 
@@ -32,7 +32,7 @@ export function captureCapability(value: unknown): CaptureCapability | undefined
 }
 
 /** A browser renderer's note on how it drew a picture, as the x-eidoverse-render header carries it: cleaned to the known values
- *  (shared/shotframe.js cleanRender: any client may be a renderer), as percent-encoded JSON; none for a note that isn't one. */
+ *  (shared/shot-frame.js cleanRender: any client may be a renderer), as percent-encoded JSON; none for a note that isn't one. */
 export function renderNote(v: unknown): string | undefined {
   const r = cleanRender(v); return r ? encodeURIComponent(JSON.stringify(r)) : undefined;
 }

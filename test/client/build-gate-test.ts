@@ -8,9 +8,9 @@ import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'build-gate-stubs', setup(b) {
-  for (const m of ['core', 'base', 'assets', '(render/)?lightgizmo', 'world', 'colliders', 'terrain', 'net', '(player/)?controller', '(ui/)?ui', '(ui/)?windows', 'socketedit', '(edit/)?inspect', '(xr/)?xrask', 'select-outline'])
+  for (const m of ['core', 'base', 'assets', '(render/)?light-gizmo', 'world', 'colliders', 'terrain', 'net', '(player/)?controller', '(ui/)?ui', '(ui/)?windows', 'socket-edit', '(edit/)?inspect', '(xr/)?xr-ask', 'select-outline'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: here('../stubs/build-gate-stub.mjs') }));
-  // the building realizer (three.js materials and the GPU) behind structure_ui.js is not under test
+  // the building realizer (three.js materials and the GPU) behind structure-ui.js is not under test
   stubResolve(b, /^\.\.?\/realize\/structure\.js$/, () => ({ path: here('../stubs/build-gate-stub.mjs') }));
 } });
 
@@ -341,7 +341,7 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
 
 // the box a selected thing with no outline wears (drawOutlines): not one hidden in my view, and at its place while its model loads
 {
-  const { toggleMineHidden } = await import('../../client/lib/edit/myview.js');
+  const { toggleMineHidden } = await import('../../client/lib/edit/my-view.js');
   const Sel = await import('../../client/lib/edit/selection.js');
   stub.entities.clear();
   for (const [id, x] of [['seen', 1], ['eyed', 2], ['coming', 3]] as const) { const o = new stub.THREE.Group(); o.userData.entityId = id; o.userData.loading = id === 'coming'; o.position.set(x, 0, 0); stub.entities.set(id, o); }

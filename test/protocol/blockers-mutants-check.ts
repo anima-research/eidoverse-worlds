@@ -26,8 +26,8 @@ const suiteFile = (name: string) => {
   if (!src) throw new Error(`blockers-mutants: unknown suite "${name}"`);
   return src;
 };
-const NO_ONLY = new Set(["reset-race", "dismount-height", "reach-order", "reachlive"]);   // their own counters, no --only: each whole suite runs (about a second)
-const BY_LABEL = new Set(["reach-order", "reachlive"]);   // they print no row ids: a row is named by its label, and CLEAN runs the whole suite
+const NO_ONLY = new Set(["reset-race", "dismount-height", "reach-order", "reach-live"]);   // their own counters, no --only: each whole suite runs (about a second)
+const BY_LABEL = new Set(["reach-order", "reach-live"]);   // they print no row ids: a row is named by its label, and CLEAN runs the whole suite
 const onlyOf = (suite: string, rows: string[]) => (rows.length && !NO_ONLY.has(suite) ? ["--only", rows.join(",")] : []);
 
 const M: Mutant[] = [
@@ -41,14 +41,14 @@ const M: Mutant[] = [
     find: "  if (!(c.world === w && !c.superseded && w.clients.has(c) && (c.gen ?? null) === cap.gen))", repl: "  if (false)", suite: "reset-race", rows: ["SR1"], expect: 1 },
   { id: "B5", what: "a server operator's repair is not narrow: any verb through the operator door", file: "shared/protocol/authority.js",
     find: '  if (!(door || verb === "unban"))\n    return { ok: false, refused: { code: "rights", reason: `an operator\'s repair covers', repl: '  if (false)\n    return { ok: false, refused: { code: "rights", reason: `an operator\'s repair covers', suite: "authority", rows: ["OP4"], expect: 9 },
-  { id: "B6", what: "a created child's pose is read from before the write (resettle planned against the wrong state)", file: "shared/protocol/authority/followups.js",
+  { id: "B6", what: "a created child's pose is read from before the write (resettle planned against the wrong state)", file: "shared/protocol/authority/follow-ups.js",
     find: "const was = (k) => (before.entities[k] ? worldT(before, k) : null) ?? worldT(after, k);", repl: "const was = (k) => worldT(before, k);", suite: "r10", rows: ["F3"], expect: 2 },
-  { id: "B7", what: "standing up zeroes Y (a seat upstairs stands me on the ground floor)", file: "client/lib/player/localbody.js",
+  { id: "B7", what: "standing up zeroes Y (a seat upstairs stands me on the ground floor)", file: "client/lib/player/local-body.js",
     find: "    myState.pos.set(off.x, off.y, off.z); myState.yaw = exitYaw;", repl: "    myState.pos.set(off.x, 0, off.z); myState.yaw = exitYaw;", suite: "dismount-height", rows: ["D1"], expect: 1 },
   { id: "B8", what: "the old log is not rechecked after the last rename (a write that slipped in mid-swap is kept out)", file: "tools/world.ts",
-    find: "    { const now = sourceChanged(path.join(D, ORIGINAL.log), r!.source); if (now) throw new Error(stillWriting(path.join(D, ORIGINAL.log), r!.source, now)); }", repl: "    { }", suite: "inplace", rows: ["IP15"], expect: 20 },
+    find: "    { const now = sourceChanged(path.join(D, ORIGINAL.log), r!.source); if (now) throw new Error(stillWriting(path.join(D, ORIGINAL.log), r!.source, now)); }", repl: "    { }", suite: "in-place", rows: ["IP15"], expect: 20 },
   { id: "B9", what: "a failed in-place translation leaves its minted identities in the shared directory", file: "tools/world.ts",
-    find: "{ name, deferIdentities: true, approval, claim: CLAIM });", repl: "{ name, deferIdentities: false, approval, claim: CLAIM });", suite: "inplace", rows: ["IP17"], expect: 20 },
+    find: "{ name, deferIdentities: true, approval, claim: CLAIM });", repl: "{ name, deferIdentities: false, approval, claim: CLAIM });", suite: "in-place", rows: ["IP17"], expect: 20 },
   { id: "B10", what: "deleting a support skips what is parented elsewhere but rested on it too", file: "shared/protocol/authority/writes.js",
     find: "      if (tops.some((s) => hitsIx(ctx.st, { min: [s.min[0], s.y - 0.01, s.min[1]], max: [s.max[0], s.y + 0.03, s.max[1]] }, k, 0))) wake.push(k); }", repl: "      if (false) wake.push(k); }", suite: "settle", rows: ["SE18"], expect: 6 },
   // ---- M1–M8: the architecture note's items (M9, read-time repair, lost its code with shape repair in 897601678; M10, the gate itself, has no code to mutate: procgroup PG31 is its row) ----
@@ -60,24 +60,24 @@ const M: Mutant[] = [
     find: "CTX.operator && CTX.operator === actor && !ctx.cap ? { ...(ctx.actExtra ?? {}), operator: true } : ctx.actExtra", repl: "ctx.actExtra", suite: "authority", rows: ["OP3"], expect: 9 },
   { id: "M4", what: "speech privacy: everyone reads the master log's say bodies, not only admins (the floor is null for all)", file: "server/world.ts",
     find: "  sayFloorFor(c: Client): number | null {\n    if (this.isAdmin(c)) return null;", repl: "  sayFloorFor(c: Client): number | null {\n    if (true) return null;", suite: "identity", rows: ["RS10"], expect: 42 },
-  { id: "M5", what: "the kernel's scope shrinks (access leaves it): the pin and the code disagree, the registry's kernel names aren't the kernel's", file: "shared/protocol/kernelspec.js",
+  { id: "M5", what: "the kernel's scope shrinks (access leaves it): the pin and the code disagree, the registry's kernel names aren't the kernel's", file: "shared/protocol/kernel-spec.js",
     find: 'export const KERNEL_COMPONENTS = Object.freeze(["roles", "access"]);', repl: 'export const KERNEL_COMPONENTS = Object.freeze(["roles"]);', suite: "kernel", rows: ["K1", "K12"], expect: 1 },   // K1 names the kernel's list; K12 builds its base from access (C11b: the trim paths no longer read the list, so K3/K13 rightly stay green)
   { id: "M6a", what: "the approval isn't bound to the report: a hash that doesn't match the report as it stands is accepted", file: "tools/world.ts",
-    find: "  if (hash !== approved) die(`the dry-run report of", repl: "  if (false) die(`the dry-run report of", suite: "inplace", rows: ["IP21"], expect: 20 },
+    find: "  if (hash !== approved) die(`the dry-run report of", repl: "  if (false) die(`the dry-run report of", suite: "in-place", rows: ["IP21"], expect: 20 },
   { id: "M6b", what: "the countersignature isn't checked by the writer (a bad operator countersignature writes the log)", file: "tools/import-v1/world.ts",
-    find: "    if (bad) throw new Error(`the approval is refused: ${bad}. Nothing written`);", repl: "    if (false) throw new Error(`the approval is refused: ${bad}. Nothing written`);", suite: "inplace", rows: ["IP29"], expect: 20 },
+    find: "    if (bad) throw new Error(`the approval is refused: ${bad}. Nothing written`);", repl: "    if (false) throw new Error(`the approval is refused: ${bad}. Nothing written`);", suite: "in-place", rows: ["IP29"], expect: 20 },
   { id: "M6c", what: "no owner can sign, but the translation proceeds without --operator-only-no-owner (the operator never said so knowingly)", file: "tools/world.ts",
-    find: "  if (!noOwner) die(`\"${name}\": ${NO_FOUNDER}, so no owner can sign this approval.", repl: "  if (false) die(`\"${name}\": ${NO_FOUNDER}, so no owner can sign this approval.", suite: "inplace", rows: ["IP28"], expect: 20 },
+    find: "  if (!noOwner) die(`\"${name}\": ${NO_FOUNDER}, so no owner can sign this approval.", repl: "  if (false) die(`\"${name}\": ${NO_FOUNDER}, so no owner can sign this approval.", suite: "in-place", rows: ["IP28"], expect: 20 },
   // #260 rereview blocker 1: a translation names no founder (nothing can bind a key to the v1 owner), refused at the CLI AND in the writer
   { id: "M6d", what: "translate accepts --founder-key / --approve-sig again (an operator-chosen key recorded as the owner's)", file: "tools/world.ts",
-    find: '  if (rest.includes("--founder-key") || rest.includes("--approve-sig")) die(', repl: "  if (false) die(", suite: "inplace", rows: ["IP22"], expect: 20 },
+    find: '  if (rest.includes("--founder-key") || rest.includes("--approve-sig")) die(', repl: "  if (false) die(", suite: "in-place", rows: ["IP22"], expect: 20 },
   { id: "M6e", what: "the writer accepts an approval carrying an owner's signature (a key nothing binds to the owner)", file: "tools/import-v1/world.ts",
-    find: "  if ((a as any).owner !== null) return", repl: "  if (false) return", suite: "inplace", rows: ["IP29"], expect: 20 },
+    find: "  if ((a as any).owner !== null) return", repl: "  if (false) return", suite: "in-place", rows: ["IP29"], expect: 20 },
   { id: "M6f", what: "the writer accepts a founder key for a translation (tier 0 filled with an unbound key)", file: "tools/import-v1/world.ts",
-    find: "  if (founderKey !== undefined) throw new Error(`a translation takes no founder key:", repl: "  if (false) throw new Error(`a translation takes no founder key:", suite: "inplace", rows: ["IP29"], expect: 20 },
+    find: "  if (founderKey !== undefined) throw new Error(`a translation takes no founder key:", repl: "  if (false) throw new Error(`a translation takes no founder key:", suite: "in-place", rows: ["IP29"], expect: 20 },
   { id: "M7", what: "a deferred feature (an air box on @world) is dropped quietly instead of refusing the translation", file: "tools/import-v1/world.ts",
-    find: '    refused: [deferredRefusal(deferred, `"${world}"`), watchRefusal(watch, `"${world}"`), roleCollisionRefusal(roleCollisions, `"${world}"`)].filter(Boolean).join("\\n\\n") || null,', repl: '    refused: [watchRefusal(watch, `"${world}"`), roleCollisionRefusal(roleCollisions, `"${world}"`)].filter(Boolean).join("\\n\\n") || null,', suite: "inplace", rows: ["IP26"], expect: 20 },
-  { id: "M8", what: "governance not marked reserved: a log holding a sequencer entry is served", file: "server/livehost.ts",
+    find: '    refused: [deferredRefusal(deferred, `"${world}"`), watchRefusal(watch, `"${world}"`), roleCollisionRefusal(roleCollisions, `"${world}"`)].filter(Boolean).join("\\n\\n") || null,', repl: '    refused: [watchRefusal(watch, `"${world}"`), roleCollisionRefusal(roleCollisions, `"${world}"`)].filter(Boolean).join("\\n\\n") || null,', suite: "in-place", rows: ["IP26"], expect: 20 },
+  { id: "M8", what: "governance not marked reserved: a log holding a sequencer entry is served", file: "server/live-host.ts",
     find: '    if (g >= 0) throw new Error(`"${name}" can\'t be served: its log holds a governance entry', repl: '    if (false) throw new Error(`"${name}" can\'t be served: its log holds a governance entry', suite: "gov-reserved", rows: ["G2"], expect: 1 },
   // ---- review r14 (10-18) ----
   { id: "r14-M1", what: "voice-moderate writes through w.log.request directly (no capability, no queue, no meters)", file: "server/server.ts",
@@ -85,11 +85,11 @@ const M: Mutant[] = [
   { id: "r14-M2", what: "the transaction outcome ignores the moderator log's wedge (a ban whose mod-log write threw is rolled-back)", file: "shared/protocol/authority/storage.js",
     find: 'export const wedgedOf = (w) => ({ log: !!w.wedged?.log, mod: !!w.wedged?.["moderator log"] });', repl: "export const wedgedOf = (w) => ({ log: !!w.wedged?.log, mod: false });", suite: "authority", rows: ["ST4"], expect: 9 },
   { id: "r14-M3", what: "rollback ignores files the server made since the translation (world.mod.jsonl is neither refused nor removed)", file: "tools/world.ts",
-    find: "  const since = fs.readdirSync(D).filter((f) => !known.has(f) && !isCacheFile(f));", repl: "  const since: string[] = [];", suite: "inplace", rows: ["IP30"], expect: 20 },
+    find: "  const since = fs.readdirSync(D).filter((f) => !known.has(f) && !isCacheFile(f));", repl: "  const since: string[] = [];", suite: "in-place", rows: ["IP30"], expect: 20 },
   // ---- security review (10-18) ----
   { id: "sec-H1", what: "a server ban is filed without the account (a bare name): findBan binds nothing until a restart", file: "server/messages.ts",
     find: "    for (const account of accounts) serverBans[banKey(account)] = { by: c.id, ts, name: id, account, ...(until ? { until } : {}), ...(reason ? { reason } : {}) };", repl: "    for (const account of accounts) serverBans[banKey(account)] = { by: c.id, ts, name: id, ...(until ? { until } : {}), ...(reason ? { reason } : {}) };", suite: "access", rows: ["A12"], expect: 12 },
-  { id: "sec-H2", what: "X-Real-IP trusted from any peer (a direct guest picks or frames an address)", file: "server/peer.ts",
+  { id: "sec-H2", what: "X-Real-IP trusted from any peer (a direct guest picks or frames an address)", file: "server/client-address.ts",
     find: "  if (isTrustedProxy(peer, trusted)) {", repl: "  if (true) {", suite: "access", rows: ["A13"], expect: 12 },
   { id: "sec-M6", what: "an ended timed grant still lists its holder on read (until ignored until the sweep)", file: "shared/protocol/access.js",
     find: "  return !(now != null && Number.isSafeInteger(r.until) && r.until <= now);", repl: "  return true;", suite: "access", rows: ["A14"], expect: 12 },
@@ -103,11 +103,11 @@ const M: Mutant[] = [
   { id: "R3", what: "a retarget forgets the bones the previous reach wrote", file: "client/lib/avatar/avatar.js",
     find: "_nu: prev?._nu, _nl: prev?._nl, _nh: prev?._nh,", repl: "", suite: "reach-order", rows: ["cyclic retarget restores the paused clip base"], expect: 1 },
   { id: "R4", what: "the elbow loses its physical incumbent", file: "shared/reach.js",
-    find: "if (Number.isFinite(o.lastGap) &&", repl: "if (false &&", suite: "reachlive", rows: ["lateral bend basis crossing does not snap the elbow"], expect: 1 },
+    find: "if (Number.isFinite(o.lastGap) &&", repl: "if (false &&", suite: "reach-live", rows: ["lateral bend basis crossing does not snap the elbow"], expect: 1 },
   { id: "R5", what: "the palm twist loses its continuity", file: "shared/reach.js",
-    find: "if (Number.isFinite(o.lastTwist)) {", repl: "if (false) {", suite: "reachlive", rows: ["palm twist turns through its antipode without a flip"], expect: 1 },
+    find: "if (Number.isFinite(o.lastTwist)) {", repl: "if (false) {", suite: "reach-live", rows: ["palm twist turns through its antipode without a flip"], expect: 1 },
   { id: "R6", what: "the wrist loses its rate bound", file: "shared/reach.js",
-    find: "if (o.lastWrist && Number.isFinite(o.dt)) handLocal", repl: "if (false) handLocal", suite: "reachlive", rows: ["wrist orientation changes stay bounded"], expect: 1 },
+    find: "if (o.lastWrist && Number.isFinite(o.dt)) handLocal", repl: "if (false) handLocal", suite: "reach-live", rows: ["wrist orientation changes stay bounded"], expect: 1 },
   // ---- the control: a comment changed, nothing else; its suite must stay green ----
   { id: "CONTROL", what: "no-op (a comment): must stay green", file: "shared/protocol/authority/storage.js",
     find: "// Persist before publishing: a line reaches memory", repl: "// Persist before publishing:  a line reaches memory", suite: "reset-race", rows: [], expect: 1 },

@@ -1,13 +1,13 @@
 import { CONFIG, bus, colorFor, setName } from '../base.js';
-import { registerXRPanel } from '../xr/xrpanels.js';
-import { getMyAvatarName, getMe } from '../player/mybody.js';
+import { registerXRPanel } from '../xr/xr-panels.js';
+import { getMyAvatarName, getMe } from '../player/my-body.js';
 import { bodiesFields, bodiesDispatch, mountBodies } from './bodies.js';
 import { presence, setPresence, STATES } from './presence.js';
-import { renderDOM } from '../edit/fieldpanels.js';
+import { renderDOM } from '../edit/field-panels.js';
 import { makeFrame, fitTabStrip } from './windows.js';
 import { fsvg } from './icons.js';
 import { net } from '../net.js';
-import { serverNow } from '../serverclock.js';
+import { serverNow } from '../server-clock.js';
 import { escapeHtml as escape } from './markup.js';
 
 let frame = null;

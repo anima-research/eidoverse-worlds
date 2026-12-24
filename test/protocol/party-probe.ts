@@ -29,10 +29,10 @@ const ME = "partyhost", WORLD = "party1";
 process.env.TRUST_NAMES = "1";
 const CRATE = "eidoverse/assets/models/crate_large_blue.glb";
 let worldsDir = "";
-import { inPage } from "../harness/idalias.ts";
+import { inPage } from "../harness/id-alias.ts";
 import { until, tryUntil, pageWaiter, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
-// R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); NODE holds the minted ids
+// R 10-17: the page names what it makes with placeholders (test/harness/id-alias.ts pageIds); NODE holds the minted ids
 const NODE = new Map<string, string>(); const NAMES = ["box2", "bench5", "lockd", "signbox", "bpbox", "child1"];
 const { cdp, evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE } = await scratchBench("party", {
   prepare: (scratch) => {
@@ -64,7 +64,7 @@ const type = (s: string) => cdp.send("Input.insertText", { text: s });
 const centre = (sel: string) => evalJson(`(() => { const e = ${sel}; if (!e) return null; e.scrollIntoView?.({ block: 'nearest' }); const r = e.getBoundingClientRect(); return r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null; })()`);
 const clickEl = async (sel: string) => { const c = await centre(sel); if (!c) return false; await click(c[0], c[1]); return true; };
 const insp = `document.querySelector('[data-frame="inspector"]')`;
-const select = async (id: string) => { await page(`(await import('/lib/scenegraph.js')).sceneSelect('${id}'); return true;`); await waitFor(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${id}')`); await sleep(400); };
+const select = async (id: string) => { await page(`(await import('/lib/scene-graph.js')).sceneSelect('${id}'); return true;`); await waitFor(`import('/lib/scene-graph.js').then((m) => m.sceneSelected() === '${id}')`); await sleep(400); };
 const buildMode = async (on: boolean) => { await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(${on}), true))`); await waitFor(`document.body.classList.contains('build-mode') === ${on}`); await sleep(500); };
 const make = async (id: string, comps: string, at: [number, number, number], model = CRATE) => { const r = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: '${id}', ${model ? `model: '${model}', ` : ""}components: { ${comps} transform: { pos: [${at}], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });`); if (r?.ok) NODE.set(id, await evalJson(`'${id}'`)); return r; };
 const chatLines = `[...document.querySelectorAll('#chatlog .line, #chatlog > *')].map((l) => l.textContent)`;
@@ -91,7 +91,7 @@ try {
   check("boot: the client comes up", booted);
   if (!booted) await die(1, "the page never booted");
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
-  await waitFor(`import('/lib/player/mybody.js').then((m) => !!m.getMe())`, 30000);
+  await waitFor(`import('/lib/player/my-body.js').then((m) => !!m.getMe())`, 30000);
   // Software WebGL draws every frame for the whole run, which takes about 720 s on ubuntu-latest, longer than the
   // timeout. Stop here and name the device instead.
   const gpu = await evalJson(`import('/lib/core.js').then((c) => { const gl = c.renderer.backend?.gl, ext = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -108,7 +108,7 @@ try {
 
   // ---- B1: the status chips and the menu bar ----
   await stage("B1", async () => {
-    await page(`const s = await import('/lib/ui/statuschips.js'); const c = await import('/lib/ui/capnotice.js'); s.statusChip({ id: 'webgl', ...c.WEBGL, actions: [{ label: 'got it' }] }); const gn = await import('/lib/ui/graphics-notice.js'); gn.reportSimplified('gov:lod', { what: 'distant objects', why: 'frame budget' }); return true;`);
+    await page(`const s = await import('/lib/ui/status-chips.js'); const c = await import('/lib/ui/cap-notice.js'); s.statusChip({ id: 'webgl', ...c.WEBGL, actions: [{ label: 'got it' }] }); const gn = await import('/lib/ui/graphics-notice.js'); gn.reportSimplified('gov:lod', { what: 'distant objects', why: 'frame budget' }); return true;`);
     await buildMode(true); await sleep(2200);   // the strip re-places on its slow tick too
     const covered = await evalJson(`[...document.querySelectorAll('.edit-top .edit-btn, .edit-top .edit-vbtn')].filter((b) => b.getBoundingClientRect().width).map((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b.contains(e) ? null : (b.textContent.trim() || b.title) + ' ← ' + (e?.closest('.stchip')?.textContent ?? e?.className ?? '?'); }).filter(Boolean)`);
     const chips = await evalJson(`[...document.querySelectorAll('.stchip')].map((c) => c.textContent.trim())`);
@@ -122,7 +122,7 @@ try {
     const acts = await evalJson(`[...document.querySelectorAll('#stpop .st-btns button')].map((b) => b.textContent)`);
     const hide = await clickEl(`[...document.querySelectorAll('#stpop .st-btns button')].find((b) => /hide|don/.test(b.textContent))`);
     check("B1c the shaders-simplified chip can be put away", hide && await waitFor(`!document.getElementById('stchip-simplified')`, 2000), acts);
-    await page(`(await import('/lib/ui/graphics-notice.js')).clearSimplified('gov:lod'); (await import('/lib/ui/statuschips.js')).clearStatusChip('webgl'); return true;`);
+    await page(`(await import('/lib/ui/graphics-notice.js')).clearSimplified('gov:lod'); (await import('/lib/ui/status-chips.js')).clearStatusChip('webgl'); return true;`);
   });
 
   // ---- B2: Enter in a number field ----
@@ -162,7 +162,7 @@ try {
 
   // ---- B5: play hints in builder mode ----
   await stage("B5", async () => {
-    // the seat is made and realized in builder mode; leaving it re-reads the offer next frame (localbody.js build-mode), not ~5 frames on (#318 Ubuntu: 0.85 fps)
+    // the seat is made and realized in builder mode; leaving it re-reads the offer next frame (local-body.js build-mode), not ~5 frames on (#318 Ubuntu: 0.85 fps)
     await buildMode(true);
     check("(setup) a bench beside me, with its seat child", (await make("bench5", "label: 'Bench',", near(0.9, 0)))?.ok
       && (await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { components: { parent: { to: 'bench5' }, transform: { pos: [0, 0.5, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: 'seat' }, station: { action: 'sit' } } });`))?.ok);
@@ -211,7 +211,7 @@ try {
     const focus = await evalJson(`document.activeElement?.textContent ?? ''`);
     check("S1a 'Delete anyway' is not the focused answer", !/Delete anyway/.test(focus), focus);
     await shot("S1-locked-X");
-    await waitFor(`document.querySelector('#confirm-center')?.dataset.armed !== undefined`);   // the card counts no key in its first moment (confirmcenter.js ARM_MS)
+    await waitFor(`document.querySelector('#confirm-center')?.dataset.armed !== undefined`);   // the card counts no key in its first moment (confirm-center.js ARM_MS)
     await press("Enter"); await sleep(1200);
     check("S1b Enter on the question deletes nothing", !!disk().entities[NODE.get("lockd")] && !(await evalJson(`!!document.querySelector('#confirm-center')`)));
   });
@@ -233,13 +233,13 @@ try {
     await waitDisk(() => Object.values(disk().entities).some((e: any) => e.c.text), 5000); await sleep(1500);
     const w = await evalJson(where);
     check("S4a Text added to a crate is drawn on its front face (past it), not at its origin inside it", w.out.length >= 1 && w.out.every((s: any) => !s.inside && s.c[2] >= w.crate[1][2] - 0.02 && s.c[1] > w.crate[0][1] + 0.2), w);
-    const sel = await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`);
+    const sel = await evalJson(`import('/lib/scene-graph.js').then((m) => m.sceneSelected())`);
     const textOn = Object.entries(disk().entities).find(([, e]: any) => e.c.text)?.[0];
     check("S4b …it is its own thing riding the crate, and it is selected (its card is in front of you)", textOn && textOn !== NODE.get("signbox") && disk().entities[textOn]?.c.parent?.to === NODE.get("signbox") && sel === textOn, { sel, textOn });
     await shot("S4-sign");
     // a picture, through the same path the upload gesture ends in (the file chooser itself can't open headless)
     await select("signbox");
-    const pr = await page(`const m = await import('/lib/facemedia.js'); return await m.addOnFace('signbox', 'picture', { src: 'eidoverse/assets/sky/moon_color_1k.jpg' });`).catch((e) => ({ err: String(e) }));
+    const pr = await page(`const m = await import('/lib/face-media.js'); return await m.addOnFace('signbox', 'picture', { src: 'eidoverse/assets/sky/moon_color_1k.jpg' });`).catch((e) => ({ err: String(e) }));
     await sleep(800);
     const pic = Object.entries(disk().entities).find(([, e]: any) => e.c.picture);
     const pos = pic?.[1].c.transform?.pos;
@@ -267,7 +267,7 @@ try {
 
   // ---- S7: a placed thing is selected ----
   await stage("S7", async () => {
-    await page(`(await import('/lib/scenegraph.js')).sceneSelect(null); (await import('/lib/edit/build.js')).deselectAll?.(); return true;`); await sleep(300);
+    await page(`(await import('/lib/scene-graph.js')).sceneSelect(null); (await import('/lib/edit/build.js')).deselectAll?.(); return true;`); await sleep(300);
     await page(`await (await import('/lib/edit/build.js')).holdGhost('${CRATE}', 'crate (blue)'); return true;`);
     await sleep(1500);
     const vp = await evalJson(`(() => { const l = parseFloat(getComputedStyle(document.body).getPropertyValue('--edit-left-edge')) || 0; const r = parseFloat(getComputedStyle(document.body).getPropertyValue('--edit-right-w')) || 0; return [l + (innerWidth - r - l) / 2, innerHeight * 0.62]; })()`);
@@ -277,7 +277,7 @@ try {
     await waitDisk(() => Object.keys(disk().entities).some((k) => !before.has(k)), 5000);
     const made = Object.keys(disk().entities).find((k) => !before.has(k));
     check("(setup) a click in the world placed it", !!made, made);
-    check("S7 the thing just placed is the selection", made && await waitFor(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${made}')`, 4000), await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`));
+    check("S7 the thing just placed is the selection", made && await waitFor(`import('/lib/scene-graph.js').then((m) => m.sceneSelected() === '${made}')`, 4000), await evalJson(`import('/lib/scene-graph.js').then((m) => m.sceneSelected())`));
     await press("Escape");
   });
 

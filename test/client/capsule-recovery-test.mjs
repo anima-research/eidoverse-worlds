@@ -38,11 +38,11 @@ plugin({
     stubResolve(b, /^(\.\.?\/)+(avatar\/)?avatar(-thumbnail)?\.js$/, () => ({ path: here('../stubs/recovery-avatar-stub.mjs') }));
     stubResolve(b, /^(\.\.?\/)+world\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
     stubResolve(b, /^(\.\.?\/)+(player\/)?occupants\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
-    stubResolve(b, /^(\.\.?\/)+(player\/)?reachnet\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
-    stubResolve(b, /^(\.\.?\/)+(avatar\/)?poseclips\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
-    stubResolve(b, /wingpresence\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
-    stubResolve(b, /^(\.\.?\/)+(xr\/)?xrbody\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
-    stubResolve(b, /presencewire\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
+    stubResolve(b, /^(\.\.?\/)+(player\/)?reach-net\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
+    stubResolve(b, /^(\.\.?\/)+(avatar\/)?pose-clips\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
+    stubResolve(b, /wing-presence\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
+    stubResolve(b, /^(\.\.?\/)+(xr\/)?xr-body\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
+    stubResolve(b, /presence-wire\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));
     stubResolve(b, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   },
 });

@@ -10,17 +10,17 @@
 // Every wait is on the page's own state (wait.ts until): the question on the quad, a promise settled, a quad shown.
 // Review #359's rows carry its finding ids: D the desk card's keys, turn and limits; A4/A5 the VR keyboard; Q1/Q2 a
 // press and its question; L a lock question that waited; R the real callers (reverting one turns its row red).
-// Mutations (must go red): in client/lib/edit/confirmcenter.js confirmCenter, drop the `headset?.active()` branch;
-// in audio/voiceconsent.js ensureSttConsent, save a dismissal as false; in xr/xrask.js, settle the open question
+// Mutations (must go red): in client/lib/edit/confirm-center.js confirmCenter, drop the `headset?.active()` branch;
+// in audio/voice-consent.js ensureSttConsent, save a dismissal as false; in xr/xr-ask.js, settle the open question
 // instead of queueing (S2); drop the xr:state(true) closeCenter() (S3a, alone: S3's later rows stay green, a headset
 // question closing the card too). The desk card's aimedElsewhere guard is NOT pinned here: dropped, S3 stays green
-// (askCenter's headset branch closes the desk card before the VR keyboard's ⏎ arrives). test/client/confirmcenter-test.ts
+// (askCenter's headset branch closes the desk card before the VR keyboard's ⏎ arrives). test/client/confirm-center-test.ts
 // pins it ("…and reaches the field it was aimed at" goes red).
-// XH/DH (a press counts from when it began): in xr/xrask.js `pressedAt` returns inputAt(e) (XH, XH2); in
-// edit/confirmcenter.js arm()'s `clicked` returns armed(e) (DH, DH2). XS: in xrask.js show(), stamp shownAt = performance.now().
+// XH/DH (a press counts from when it began): in xr/xr-ask.js `pressedAt` returns inputAt(e) (XH, XH2); in
+// edit/confirm-center.js arm()'s `clicked` returns armed(e) (DH, DH2). XS: in xr-ask.js show(), stamp shownAt = performance.now().
 // E3/E4: drop `!e.repeat` from Escape in confirmCenter's onKey (E3) and from the quad buttons' Escape (E4).
-// DS–DS4 (Space held from before a desk card): in confirmcenter.js arm()'s `spaced`, return on a repeat first.
-// XT (the question on the quad's texture before its arm time): in xrask.js show(), showXRPanel('ask', true) before repaint().
+// DS–DS4 (Space held from before a desk card): in confirm-center.js arm()'s `spaced`, return on a repeat first.
+// XT (the question on the quad's texture before its arm time): in xr-ask.js show(), showXRPanel('ask', true) before repaint().
 import { launchBrowser, checker, xrGLOrNa, exitVR } from '../harness/probe-harness.mjs';
 import { askKit } from '../harness/xr-ask-kit.mjs';
 import { until, pause } from '../gate/wait.ts';
@@ -37,7 +37,7 @@ const parts = {
 
     // A4 (review #359 2): a text question answered with the laser on its OK, not the keyboard's ⏎: the keyboard goes with it.
     // Left up, it typed into the chat line (its field was gone) and its ⏎ sent that
-    await pg.evaluate(async () => globalThis.__px.track('a4', (await import('./lib/edit/confirmcenter.js')).askCenter({ title: 'Name it again', value: '', ok: 'Save' })));
+    await pg.evaluate(async () => globalThis.__px.track('a4', (await import('./lib/edit/confirm-center.js')).askCenter({ title: 'Name it again', value: '', ok: 'Save' })));
     await asked(/Name it again/, 'A4: the text question is on the ask quad');
     await pg.evaluate(() => globalThis.__px.pull('ask', globalThis.__px.input()));
     await S('A4: the VR keyboard is up for the field', () => globalThis.__px.dq.domQuadOpen('keyboard'));
@@ -50,7 +50,7 @@ const parts = {
     check('A4 a text question answered by its OK button takes the VR keyboard with it (nothing typed into chat after)', a4.pressed && a4.words === 'o' && !a4.kbOpen && !a4.typed && a4.chatAfter === a4.chatBefore, JSON.stringify(a4));
 
     // A5 (review #359 9): the headset field keeps the desk's limit (askCenter's max): the VR keyboard's keys stop at it
-    await pg.evaluate(async () => globalThis.__px.track('a5', (await import('./lib/edit/confirmcenter.js')).askCenter({ title: 'Three letters', value: '', max: 3 })));
+    await pg.evaluate(async () => globalThis.__px.track('a5', (await import('./lib/edit/confirm-center.js')).askCenter({ title: 'Three letters', value: '', max: 3 })));
     await asked(/Three letters/, 'A5: the text question is on the ask quad');
     await pg.evaluate(() => globalThis.__px.pull('ask', globalThis.__px.input()));
     await S('A5: the VR keyboard is up for the field', () => globalThis.__px.dq.domQuadOpen('keyboard'));
@@ -61,7 +61,7 @@ const parts = {
     check('A5 a headset text question with max 3: four VR keys type three letters, and the answer is those', a5typed === 'hix' && (await R('a5')) === 'hix', JSON.stringify({ typed: a5typed, words: await R('a5') }));
 
     // Q1 (review #359 17): a headset chooseCenter answers with the choice's own value, as the desk card does (1, not "1")
-    await pg.evaluate(async () => globalThis.__px.track('q1', (await import('./lib/edit/confirmcenter.js')).chooseCenter({ title: 'Which kind', choices: [{ v: 1, label: 'one' }, { v: true, label: 'yes' }], cancel: 0 })));
+    await pg.evaluate(async () => globalThis.__px.track('q1', (await import('./lib/edit/confirm-center.js')).chooseCenter({ title: 'Which kind', choices: [{ v: 1, label: 'one' }, { v: true, label: 'yes' }], cancel: 0 })));
     await asked(/Which kind/, 'Q1: the question is on the ask quad');
     await pg.evaluate(() => globalThis.__px.press(/^one$/));
     await settledR('q1', 'Q1: answered').catch(() => {});
@@ -127,7 +127,7 @@ const parts = {
     await inVR();
     await startConsent(); await asked(/speech-to-text/, 'S2: the consent question is open');
     await pg.evaluate(async () => { (await import('./lib/base.js')).bus.emit('warned', { by: 'Mod Rowan', reason: 'probe' }); return true; });
-    // the warning is asked (people.js imports xrask.js first): it either waits in line or replaced the question
+    // the warning is asked (people.js imports xr-ask.js first): it either waits in line or replaced the question
     await S('S2: the warning was asked', () => (globalThis.__px.ask.xrAskState()?.waiting ?? 0) > 0 || /moderator/i.test(globalThis.__px.ask.xrAskState()?.title ?? '')).catch(() => {});
     const s2 = { open: await askTitle(), stored: await stored(), resolved: await R('cr') };
     // (review #359 8) answered with a keyboard's Enter: the headset question focuses its safe choice (Keep it off), as the desk card does
@@ -148,7 +148,7 @@ const parts = {
     // one can't tell whether entering VR did
     const s3enter = await pg.evaluate(() => ({ card: !!document.querySelector('#confirm-center'), consent: globalThis.__r.cr }));
     check('S3a entering VR dismisses the open desk card by itself (a dismissal: no for now, nothing stored)', s3card && !s3enter.card && s3enter.consent === false && (await stored()) === null, JSON.stringify(s3enter));
-    await pg.evaluate(async () => globalThis.__px.track('w', (await import('./lib/edit/confirmcenter.js')).askCenter({ title: 'Name it', value: '' })));
+    await pg.evaluate(async () => globalThis.__px.track('w', (await import('./lib/edit/confirm-center.js')).askCenter({ title: 'Name it', value: '' })));
     await asked(/Name it/, 'S3: the text question is on the ask quad');
     await S('S3: the VR keyboard is up for the field', () => globalThis.__px.dq.domQuadOpen('keyboard'));
     const s3keys = [];
@@ -162,11 +162,11 @@ const parts = {
     // S4: mic on → off → on while the consent question is open: two ensureSttConsent calls. One question, one answer:
     // a second copy queued behind it would ask again after Turn on, and its Keep it off would overwrite the yes just given
     const s4pre = { stored: await stored(), open: await askTitle() };
-    await pg.evaluate(async () => { const vc = await import('./lib/audio/voiceconsent.js'); globalThis.__px.track('s4a', vc.ensureSttConsent()); globalThis.__px.track('s4b', vc.ensureSttConsent()); return true; });
+    await pg.evaluate(async () => { const vc = await import('./lib/audio/voice-consent.js'); globalThis.__px.track('s4a', vc.ensureSttConsent()); globalThis.__px.track('s4b', vc.ensureSttConsent()); return true; });
     await asked(/speech-to-text/, 'S4: the consent question is open');
     const s4 = { q1: await askTitle(), pressed: await pg.evaluate(() => globalThis.__px.press(/turn on/i)) };
     await settledR('s4a', 'S4: the first ask answered');
-    // a second copy, had it been queued, is asked the moment the first is settled (xrask.js settle → show)
+    // a second copy, had it been queued, is asked the moment the first is settled (xr-ask.js settle → show)
     s4.afterYes = await pg.evaluate(() => ({ a: globalThis.__r.s4a, b: globalThis.__r.s4b, next: globalThis.__px.ask.xrAskState()?.title ?? null }));
     s4.afterYes.stored = await stored();
     if (s4.afterYes.next) { await pg.evaluate(() => globalThis.__px.press(/keep it off/i)); await settledR('s4b', 'S4: the copy answered').catch(() => {}); }   // the copy, answered: the stale answer would win
@@ -190,7 +190,7 @@ const parts = {
     const lk0 = await req('set', { id: LK, component: 'lock', value: true });
     await S('L: the lock is in the fold', async () => !!(await import('./lib/edit/writes.js')).compsOf(globalThis.__lk)?.lock).catch(() => {});
     const blocker = (name) => pg.evaluate((n) => globalThis.__px.track(n, globalThis.__px.ask.chooseXR({ title: 'Blocking question', choices: [{ v: 'ok', label: 'OK' }], cancel: 'ok' })), name);
-    const onQuad = async () => { const f = async () => pg.evaluate(async () => ({ f: (await import('./lib/render/perf.js')).perf.frameNo, xr: (await import('./lib/xr/xrask.js')).xrActive(), hidden: document.hidden, t: performance.now() })); const a = await f(); const b = await until('frames move', async () => { const x = await f(); return x.f > a.f + 2 ? x : null; }, { ms: 90000 }).catch(() => f()); return JSON.stringify({ a, b, q: await pg.evaluate(() => globalThis.__px.ask.xrAskState()) }); };
+    const onQuad = async () => { const f = async () => pg.evaluate(async () => ({ f: (await import('./lib/render/perf.js')).perf.frameNo, xr: (await import('./lib/xr/xr-ask.js')).xrActive(), hidden: document.hidden, t: performance.now() })); const a = await f(); const b = await until('frames move', async () => { const x = await f(); return x.f > a.f + 2 ? x : null; }, { ms: 90000 }).catch(() => f()); return JSON.stringify({ a, b, q: await pg.evaluate(() => globalThis.__px.ask.xrAskState()) }); };
     // a move of the locked thing, through edit/writes.js send (its revert counted: what a cancelled gesture runs)
     const move = (name, x) => pg.evaluate(async ([n, px]) => { globalThis.__reverts = 0; const E = await import('./lib/edit/writes.js');
       return globalThis.__px.track(n, E.sendOps([{ verb: 'set', args: { id: globalThis.__lk, component: 'transform', value: { pos: [px, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] } } }], { what: 'move the lock probe', expect: false, revert: () => { globalThis.__reverts++; E.revertPose(globalThis.__lk); } }).then((r) => r.ok)); }, [name, x]);
@@ -267,7 +267,7 @@ const parts = {
     // save as blueprint (edit/panels.js bpsave → askCenter): the Build tab's own button, with the lock probe selected
     await pg.evaluate(async () => { (await import('./lib/edit/build.js')).setBuildMode(true); return true; });
     await pg.evaluate(() => { document.querySelector('.edit-tab[data-tab="build"]')?.click(); return true; });
-    await pg.evaluate(async () => { (await import('./lib/scenegraph.js')).sceneSelect(globalThis.__lk); return true; });
+    await pg.evaluate(async () => { (await import('./lib/scene-graph.js')).sceneSelect(globalThis.__lk); return true; });
     await pg.evaluate(() => { globalThis.__bp = () => [...(document.querySelector('[data-frame="build"]')?.querySelectorAll('.sp-btn') ?? [])].find((b) => /save as blueprint/.test(b.textContent) && !b.disabled); return true; });
     await S('R4: Build offers "save as blueprint"', () => !!globalThis.__bp()).catch(() => {});
     await pg.evaluate(() => { globalThis.__bp()?.click(); return true; });
@@ -289,12 +289,12 @@ const parts = {
       window.__sfuMic = async () => { f.live = !f.live; return f.live; };
       window.__sfuMicOn = () => f.live;
       window.SpeechRecognition = class { start() { f.starts++; } stop() {} abort() {} };
-      globalThis.__px.track('flip', (await import('./lib/audio/mictoggle.js')).flipMic().then(() => true));   // it resolves to undefined, which settledR reads as not yet
+      globalThis.__px.track('flip', (await import('./lib/audio/mic-toggle.js')).flipMic().then(() => true));   // it resolves to undefined, which settledR reads as not yet
       return true;
     });
     await asked(/speech-to-text/, 'S5: the consent question is open');
     const s5 = { q: await askTitle(), liveAtAsk: await pg.evaluate(() => globalThis.__s5.live) };
-    await pg.evaluate(async () => { await (await import('./lib/audio/mictoggle.js')).flipMic(); return true; });   // mic off while the question is open
+    await pg.evaluate(async () => { await (await import('./lib/audio/mic-toggle.js')).flipMic(); return true; });   // mic off while the question is open
     s5.liveAtPress = await pg.evaluate(() => globalThis.__s5.live);
     s5.pressed = await pg.evaluate(() => globalThis.__px.press(/turn on/i));
     await settledR('flip', 'S5: the first mic-on finished').catch(() => {});
@@ -309,7 +309,7 @@ const parts = {
     // X (cold read of #359's fixes): a press meant for the question that just closed never answers the one that took its
     // place. The ask quad's buttons always sit in its bottom row, so the consent question's Turn on appears under a
     // notice's OK. One frame (#16) is ~11 ms; a double-press, or a press aimed at a card closing by itself, comes
-    // 100–300 ms later. A question can't be answered until it has been shown for ARM_MS (confirmcenter.js), as browsers do
+    // 100–300 ms later. A question can't be answered until it has been shown for ARM_MS (confirm-center.js), as browsers do
     // for permission prompts; a press before then is dropped, not kept for later
     await fresh(); await inVR();
     await pg.evaluate(() => globalThis.__px.track('xn', globalThis.__px.ask.chooseXR({ title: 'refused — nothing changed', body: 'probe', choices: [{ v: 'ok', label: 'OK' }], cancel: 'ok' })));
@@ -324,7 +324,7 @@ const parts = {
     const x = await pg.evaluate(async () => {
       const { btn, pull, dq } = globalThis.__px; const { perf } = await import('./lib/render/perf.js');
       const r = btn('ask', /^ok$/i).getBoundingClientRect(), pt = { x: r.left + r.width * 0.25, y: r.top + r.height / 2 };
-      // the frame is laid out offscreen while presenting (domquad.js), so elementFromPoint can't see it: the button whose box holds the point
+      // the frame is laid out offscreen while presenting (dom-quad.js), so elementFromPoint can't see it: the button whose box holds the point
       const under = () => [...dq.domQuadTexture('ask').dom.querySelectorAll('button')].find((b) => { const q = b.getBoundingClientRect(); return q.height > 0 && pt.x >= q.left && pt.x <= q.right && pt.y >= q.top && pt.y <= q.bottom; }) ?? null;
       const pressAt = () => { const b = under(); return b ? pull('ask', b) != null : false; };
       const t0 = performance.now(), x1 = pressAt(), f0 = perf.frameNo ?? 0;
@@ -333,7 +333,7 @@ const parts = {
       const label = under()?.textContent ?? null, ms = Math.round(performance.now() - t0), x2 = pressAt();
       return { x1, label, ms, x2 };
     });
-    Object.assign(x, { notice: await R('xn'), consent: await R('cr'), stored: await stored(), arm: await pg.evaluate(async () => (await import('./lib/edit/confirmcenter.js')).ARM_MS ?? null) });
+    Object.assign(x, { notice: await R('xn'), consent: await R('cr'), stored: await stored(), arm: await pg.evaluate(async () => (await import('./lib/edit/confirm-center.js')).ARM_MS ?? null) });
     console.log('  · X', JSON.stringify(x));
     check('X a press at the notice\'s spot 120 ms and a frame after it went never answers the consent question under it (sttConsent null)',
       x.x1 && x.notice === 'ok' && x.label === 'Turn on' && x.x2 && x.consent === 'unsettled' && x.stored === null && !(x.ms >= (x.arm ?? Infinity)), JSON.stringify(x));
@@ -375,14 +375,14 @@ const parts = {
         h.first && h.notice === 'ok' && h.under === 'Turn on' && h.downMs < 450 && h.upMs >= 450 && h.consent === 'unsettled' && h.stored === null, JSON.stringify(h));
     }
 
-    // XS (cold review of the arm time): a question's ARM_MS starts once it has been drawn, on the frame after (xrask.js
+    // XS (cold review of the arm time): a question's ARM_MS starts once it has been drawn, on the frame after (xr-ask.js
     // xrAskTick), not when it was asked. A frame that takes 600 ms as the question appears (a shader compiling for it) left
     // it in sight ~100 ms when a press 700 ms after the ask counted. In one task, as X: the stall spun, the frame that drew
     // it counted, the next tick stood in for (xrAskTick is the frame loop's first system), then 100 ms, then a press
     await fresh(); await inVR();
     const xs = await pg.evaluate(async () => {
       const { btn, pull, ask, track } = globalThis.__px; const { perf } = await import('./lib/render/perf.js');
-      const vc = await import('./lib/audio/voiceconsent.js');
+      const vc = await import('./lib/audio/voice-consent.js');
       const t0 = performance.now(), f0 = perf.frameNo ?? 0;
       track('cr', vc.ensureSttConsent());   // asked now: the question is on the quad at once
       const spin = (ms) => { while (performance.now() - t0 < ms) { /* */ } };
@@ -405,14 +405,14 @@ const parts = {
     // the question was painted into its frame, the frame after showed an empty card, and a long task before the timer ran
     // (a shader compiling) ate the arm time of a question nobody could read. In one task, as XS: the question asked, the
     // next frame's tick, a 600 ms long task, a press at 700 ms. The row watches the quad's own texture: the question must
-    // be on it before the arm time starts. Mutation: in xrask.js show(), showXRPanel('ask', true) before repaint()
+    // be on it before the arm time starts. Mutation: in xr-ask.js show(), showXRPanel('ask', true) before repaint()
     await fresh(); await inVR();
     await pg.evaluate(() => globalThis.__px.track('xtn', globalThis.__px.ask.chooseXR({ title: 'probe notice', choices: [{ v: 'ok', label: 'OK' }], cancel: 'ok' })));
     await asked(/probe notice/, 'XT: a notice first, so the ask quad is built and its texture can be watched');
     await pg.evaluate(() => globalThis.__px.press(/^ok$/i)); await settledR('xtn', 'XT: the notice answered');
     const xt = await pg.evaluate(async () => {
       const { btn, pull, ask, dq, track } = globalThis.__px; const { perf } = await import('./lib/render/perf.js');
-      const vc = await import('./lib/audio/voiceconsent.js');
+      const vc = await import('./lib/audio/voice-consent.js');
       const map = dq.domQuadTexture('ask'), rasters = [], orig = map.update;
       map.update = function () { rasters.push([performance.now(), /speech-to-text/i.test(this.dom.textContent)]); return orig.call(this); };
       const t0 = performance.now(), f0 = perf.frameNo ?? 0;

@@ -8,7 +8,7 @@
 //   U   the act index (undo, wait): equals a fresh build after every request; entityBefore equals the fold at every
 //       seq; a later write, a purge and a new act each change undo's answer the way a full scan would
 //   M   translated mounts in the authority's shape: where the authority sees a riding thing, place-on and overlap warnings
-//   L   the live world (server/livehost.ts) equals a whole-log re-read after every request: state, sim, the id index
+//   L   the live world (server/live-host.ts) equals a whole-log re-read after every request: state, sim, the id index
 //   C   the engine catalogue's shape (an off-centre GLB box, measured surfaces) places things where they rest
 //   K, V  the client's own fold (replica.js) equals the server's after every request; the view diff says what changed
 //   and, each under its own heading below: NR UM E/D/R (expect, duplicate, redo) SKY S3 pivot TN UR HG SW DU WT HS H7 LT SK
@@ -24,21 +24,21 @@ import * as AUTH from "../../shared/protocol/authority.js";
 // the operator's repair path; before it existed an operator had only the ordinary request (OP rows are red there, not a crash)
 const operatorRepair = AUTH.operatorRepair ?? ((w, a, v, x) => request(w, a, v, x));
 import { makeReplica, wireState, stateFromWire } from "../../shared/protocol/replica.js";
-import { simFold, digestOf, restsOf } from "../../shared/protocol/simlayer.js";
-import { MODELS, LAB_CATALOGUE } from "../harness/labmodels.js";
+import { simFold, digestOf, restsOf } from "../../shared/protocol/sim-layer.js";
+import { MODELS, LAB_CATALOGUE } from "../harness/lab-models.js";
 import { enc, encName, dec } from "../../shared/protocol/names.js";
 import { refusalText, lockVerb, lockQuestion, lockChoices, plainRefusal } from "../../shared/protocol/refusal.js";
-import { VERBSPEC } from "../../shared/protocol/verbspec.js";
+import { VERBSPEC } from "../../shared/protocol/verb-spec.js";
 import { custodyAt } from "../../server/custody.ts";
 import { translate, TRANSLATOR } from "../../tools/import-v1/translate-v1.js";
-import { openWorld } from "../harness/filehost.ts";
-import { openLive } from "../harness/labhost.ts";
+import { openWorld } from "../harness/file-host.ts";
+import { openLive } from "../harness/lab-host.ts";
 import { CHANGE } from "../../shared/protocol/authority/storage.js";   // LK1 writes old light shapes straight into the log, as the v1 translator did
 import { v1FoldBuild, v1FoldFiles } from "../../tools/import-v1/build.ts";
 import { emptyState as v1Empty, foldEntry as v1fold } from "../../tools/import-v1/fold.js";
 import { worldPose } from "../../shared/hierarchy.js";
 import { viewState } from "../../shared/protocol/view.js";
-import { worldPose as worldT } from "../../shared/protocol/simlayer.js";
+import { worldPose as worldT } from "../../shared/protocol/sim-layer.js";
 import { labClock } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
 import { addSocket } from "../../shared/requests.js";
@@ -52,7 +52,7 @@ const clock = labClock();
 const callAt = (world: string) => (actor, verb, args = {}) => { clock.advance(100); return request(openWorld(root, world), actor, verb, args); };
 
 // a translation written into this server's worlds carries THIS door's keys: the authority refuses to sign for a world whose
-// genesis names another sequencer (round-2 R5); filehost.ts keeps custody at <root>/keys/custody.json
+// genesis names another sequencer (round-2 R5); file-host.ts keeps custody at <root>/keys/custody.json
 const DOORKEYS = () => { const cu = custodyAt(root + "keys/custody.json"); return { key: cu.sequencer(), operator: cu.operator() }; };
 
 // ---- N: names ----
@@ -564,11 +564,11 @@ if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5"
 // ---- K: the client's own fold (shared/protocol/replica.js): adopt a cut, ingest the authority's entries; the state equals the
 // server's after every request, and the VIEW the renderer draws is recomputed from it (no v1 verbs) ----
 // review of #260: the view diff compares a timestamp exactly, and tells an absent world key from an empty one
-if (runs("VD1")) { const { diffView } = await import("../../shared/viewdiff.js");
+if (runs("VD1")) { const { diffView } = await import("../../shared/view-diff.js");
   const t0 = 1800000000000, thing = (ts) => ({ entities: { s1: { model: "crate", pos: [0, 0, 0], sound: { clip: "bell", at: ts } } } });
   const restart = diffView(thing(t0), thing(t0 + 500)), grass = diffView({ entities: {} }, { entities: {}, grass: {} });
   ok(restart.things.some((x) => x.id === "s1" && x.comp === "sound") && grass.world.includes("grass"), "VD1 a sound restamped 500 ms later is a change, and grass going from absent to {} (the default lawn) is one", { restart, grass }); }
-if (runs("K1", "K2", "K7", "K3", "K4", "K5", "K6")) { const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/viewdiff.js");
+if (runs("K1", "K2", "K7", "K3", "K4", "K5", "K6")) { const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/view-diff.js");
   let now = clock.t + 12000; const w = openLive(root + "client/", "client", { kindOf: LABKIND, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   call("ann", "create-world", { title: "client" }); call("ann", "create", { id: "tbl", model: "table", place: { at: [0, 3] } });
@@ -679,7 +679,7 @@ if (runs("SK1")) { let now = clock.t + 7400; const dir = root + "oldsky/", K = L
     "SK1 a sky stored with exposure 1 and fog 0.444 looks 0.007992 before a weather change, after it (environment holds it, the sky doesn't), after its undo (taken, not refused for the old fields) and after the redo",
     { fogs: [f0, f1, f2, f3], held, back, rain: rain.refused ?? rain.notes, undo: undo.refused ?? undo.notes, redo: redo.refused ?? redo.notes }); }
 
-// SK2: the same for its old gradient (view.js, componentspec.js withoutDropped): read as a two-stop colour, and carried as one by any write that keeps the sky
+// SK2: the same for its old gradient (view.js, component-spec.js withoutDropped): read as a two-stop colour, and carried as one by any write that keeps the sky
 if (runs("SK2")) { let now = clock.t + 7450; const dir = root + "oldgrad/", K = LABKIND; let w = openLive(dir, "oldgrad", { kindOf: K, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); }; const gradient = { top: [0.0685, 0.0232, 0.2542], horizon: [1, 0.1946, 0.4793], bottom: [0, 0, 0] };
   call("ann", "create-world", { title: "oldgrad" });
@@ -781,7 +781,7 @@ if (runs("SKY1")) { const { ratedHoursAt } = await import("../../shared/forecast
     "SKY1 a merged sky hour holds from the merge (9 then, 15 a quarter hour on at 24×), and a merged rate keeps the hour it shows (15, standing still at rate 0)", { half, afterHours, later, afterRate, stood, sky: sky() }); }
 
 // ---- V: what changed, said in the protocol's terms (the renderer reacts to these, not to v1 verbs) ----
-if (runs("V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10")) { const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/viewdiff.js");
+if (runs("V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10")) { const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/view-diff.js");
   let now = clock.t + 9500; const w = openLive(root + "vdiff/", "vdiff", { kindOf: LABKIND, now: () => now });
   let held = viewState(w.state());
   const step = (actor, verb, args) => { now += 100; const r = request(w, actor, verb, args); const next = viewState(w.state()); const d = diffView(held, next); held = next; return { r, d,
@@ -911,7 +911,7 @@ if (runs("S3a", "S3b", "S3c", "S3d", "S3e", "S3f", "S3g", "S3h")) { const { view
 }
 
 // ---- P: the pivot component (research 52: Roblox's PivotOffset; where it turns and scales from, never moves it) ----
-if (runs("PV1", "PV2", "PV3", "PV4", "PV5", "PV6", "PV7", "PV8", "PV9", "PV10", "PV11", "PV12", "PV13", "PV14", "PV15")) { const { editOps, inspectSchema, addOps } = await import("../../shared/editschema.js");
+if (runs("PV1", "PV2", "PV3", "PV4", "PV5", "PV6", "PV7", "PV8", "PV9", "PV10", "PV11", "PV12", "PV13", "PV14", "PV15")) { const { editOps, inspectSchema, addOps } = await import("../../shared/edit-schema.js");
   // the planner's ops: a set's value / a delete of the component
   const val = (r) => r.ops[0]?.verb === "set" ? r.ops[0].args.value : r.ops[0]?.verb === "delete" ? null : undefined;
   const { componentsOf, entityOf } = await import("../../shared/components.js");
@@ -1003,7 +1003,7 @@ if (runs("UR6")) { const nw = callAt("noopundo"); nw("ann", "create-world", { ti
 
 // ---- HG: a hung thing swings from the underside of what's above it, and everyone reads the same hinge (Rowan) ----
 if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
-  const { evalWholeMotion, qApply } = await import("../../shared/motioneval.js");
+  const { evalWholeMotion, qApply } = await import("../../shared/motion-eval.js");
   hw("ann", "create-world", { title: "hinge" });   // a new world has object roots: the hang moves the origin
   hw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   const r = hw("ann", "create", { id: "seat", model: "swing-seat", place: { hang: "frame", height: 0.45 } });
@@ -1050,7 +1050,7 @@ if (runs("SW1", "SW1b", "SW1c", "SW4")) { const sw = callAt("swingpush");
     "SW1 a builder writes an impulse handler on a swing (main's script-free push), and using it swings the seat as far as the same seat on a pivot at that hinge", { p0: p0.refused ?? p0.ok, u0: u0?.refused ?? u0?.ok, mo, mc });
   const p1 = sw("ann", "set", { id: "frame", component: "reactions", value: { push: { kind: "impulse", angular: "fast" } } });
   ok(p1.refused?.code === "shape", "SW1b an impulse handler's strength and angular are numbers", p1.refused);
-  const RH = (await import("../../shared/protocol/componentspec.js")).COMPONENTS.reactions.help;
+  const RH = (await import("../../shared/protocol/component-spec.js")).COMPONENTS.reactions.help;
   ok(/\bimpulse\b/.test(RH) && !/impulse is reserved/.test(RH), "SW1c the reactions help names impulse as a kind a builder may write, not a reserved one", RH);
   const tx = (await import("../../tools/import-v1/translate-v1.js")).translate(
     [{ seq: 0, ts: 1, actor: "a", verb: "spawn", args: { id: "s", lib: "swing-seat" } }, { seq: 1, ts: 2, actor: "a", verb: "comp", args: { id: "s", type: "reactions", data: { push: { impulse: 0.35 } } } }], {});
@@ -1832,7 +1832,7 @@ if (runs("ST5")) { const { txnOutcome, wedgedOf } = await import("../../shared/p
   ok(o.outcome === "ambiguous" && o.wedged === true && o.file === undefined, "ST5 a world-log failure while only the moderator log was wedged is ambiguous, and names the world log", { o, threw: String(threw) }); }
 
 // RF1: a reactions key that is itself "*" is a key, not a second wildcard: refsOf names both handlers' targets and ends
-if (runs("RF1")) { const { refsOf } = await import("../../shared/protocol/componentspec.js"); let refs: any = null, threw: any = null;
+if (runs("RF1")) { const { refsOf } = await import("../../shared/protocol/component-spec.js"); let refs: any = null, threw: any = null;
   try { refs = refsOf("reactions", { "*": { kind: "set", targets: ["lamp"] }, ring: { kind: "set", targets: ["bell"] } }); } catch (x) { threw = String(x).slice(0, 80); }
   ok(!threw && JSON.stringify(refs?.map((r: any) => r.id).sort()) === '["bell","lamp"]', "RF1 refsOf reads a handler keyed \"*\" as that key, and ends", { refs, threw }); }
 // RF2: …reached from requests: a handler keyed "*", set by request, that resets a ball, then the ball's delete, whose follow-ups read
@@ -1854,7 +1854,7 @@ if (runs("RX1")) { const name = "rx1";
     "RX1 the dynamic look-at refusal names static or kinematic, and a kinematic one may look", { look: look?.refused, kin: kin.ok, look2: look2.ok ? "ok" : look2.refused }); }
 // TC: the ground is clay, and a builder's. Named features (terrain-feature:<name>) change one at a time; sculpt is one
 // brush stroke the authority works out and writes as whole tiles (terrain-tile:<i>-<j>); the terrain itself needs build.
-if (runs("TC1", "TC2", "TC3", "TC4", "TC5", "TC19", "TC20", "TC6", "TC7", "TC8", "TC8b", "TC9", "TC10", "TC10b", "TC11", "TC12", "TC13", "TC14", "TC15", "TC16", "TC17", "TC18")) { const { groundArgs, SCULPT } = await import("../../shared/terrainshape.js"); const { terrainParams, makeHeightField } = await import("../../shared/terrainmath.js");
+if (runs("TC1", "TC2", "TC3", "TC4", "TC5", "TC19", "TC20", "TC6", "TC7", "TC8", "TC8b", "TC9", "TC10", "TC10b", "TC11", "TC12", "TC13", "TC14", "TC15", "TC16", "TC17", "TC18")) { const { groundArgs, SCULPT } = await import("../../shared/terrain-shape.js"); const { terrainParams, makeHeightField } = await import("../../shared/terrain-math.js");
   const name = "tc"; const call = callAt(name);
   const wc = () => openWorld(root, name).state().entities["@world"].c;
   const H = () => makeHeightField(terrainParams(groundArgs(wc()) ?? { amplitude: 0 }));
@@ -1963,7 +1963,7 @@ if (runs("TC1", "TC2", "TC3", "TC4", "TC5", "TC19", "TC20", "TC6", "TC7", "TC8",
   ok(!!tp?.shape?.sculpt && st0.sim?.terrain?.shape?.sculpt !== tp.shape.sculpt && JSON.stringify(tp).length < 2000 && near(makeHeightField(tpCopy)(30, -30), H()(30, -30)) && near(H()(30, -30), 2.5) && tp.shape.features.length === 1,
     "TC17 the sim re-grounds on every stroke: its terrain names the layer (a short name, digested whole) and reads the same height the authority stands things on, named feature and sculpting both", { sculpt: tp?.shape?.sculpt, bytes: JSON.stringify(tp ?? null).length, sim: tpCopy ? makeHeightField(tpCopy)(30, -30) : null, auth: H()(30, -30) });
   // a client's own fold: the view carries the pieces, and the diff names the tile a stroke changed
-  { const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/viewdiff.js"); const { withShaping } = await import("../../shared/terrainshape.js");
+  { const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/view-diff.js"); const { withShaping } = await import("../../shared/terrain-shape.js");
     const v0 = viewState(openWorld(root, name).state()); const s9 = call("cy", "sculpt", { brush: "lower", path: [[30, -30]], radius: 1, strength: 0.1 }); const v1 = viewState(openWorld(root, name).state()); const d = diffView(v0, v1);
     const fromView = makeHeightField(terrainParams(withShaping(v1.terrain, v1.terrainFeatures, v1.terrainTiles)));
     ok(s9.ok && JSON.stringify(d.world) === '["terrainTiles"]' && JSON.stringify(d.ids.terrainTiles) === '["129-126"]' && v1.terrainFeatures.cove?.height === 3 && Array.isArray(v1.terrainTiles["129-126"]) && near(fromView(30, -30), H()(30, -30)) && !diffView(v1, viewState(openWorld(root, name).state())).world.length,

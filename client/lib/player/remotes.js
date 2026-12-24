@@ -1,28 +1,28 @@
 import { THREE, camera, scene } from '../core.js';
 import { report, angleDelta, CONFIG } from '../base.js';
 import { makeAvatar, makeCapsuleAvatar } from '../avatar/avatar.js';
-import { onceAnimOf } from '../../../shared/onceanim.js';
+import { onceAnimOf } from '../../../shared/once-anim.js';
 import { avatarMounts, setBodySeat } from '../world.js';
-import { driveOccupied, releaseOccupied } from '../avatar/occupybody.js';
+import { driveOccupied, releaseOccupied } from '../avatar/occupy-body.js';
 import { declareOccupyState, clearOccupyState } from './occupants.js';
-import { applyRemoteReach, noteReachEvents } from './reachnet.js';
-import { syncClipPhase } from '../avatar/poseclips.js';
-import { applyWingFoldPresence } from '../../../shared/wingpresence.js';
+import { applyRemoteReach, noteReachEvents } from './reach-net.js';
+import { syncClipPhase } from '../avatar/pose-clips.js';
+import { applyWingFoldPresence } from '../../../shared/wing-presence.js';
 import { poseChannels, setOwn } from '../../../shared/humanoid.js';
-import { applyPresenceWire, applyStalledWire, applyVoiceWire, applyBodyWire, sampleTime } from '../../../shared/presencewire.js';
-import { applyRemoteXR, resetFingers } from '../xr/xrbody.js';
-import { distanceGuard, intrudesDistanceGuard } from './distanceguard.js';
+import { applyPresenceWire, applyStalledWire, applyVoiceWire, applyBodyWire, sampleTime } from '../../../shared/presence-wire.js';
+import { applyRemoteXR, resetFingers } from '../xr/xr-body.js';
+import { distanceGuard, intrudesDistanceGuard } from './distance-guard.js';
 
 export const remotes = new Map();
 
 const loadBody = (id, path) => CONFIG.params.has('capsule') ? Promise.reject(new Error('?capsule=1: body loads refused')) : makeAvatar(id, path);
-import { noteLateness, interpDelay } from './interpdelay.js';
+import { noteLateness, interpDelay } from './interp-delay.js';
 const BUF_MAX = 12;
 
-export { noteServerTime, serverNow } from '../serverclock.js';
-import { serverNow } from '../serverclock.js';
+export { noteServerTime, serverNow } from '../server-clock.js';
+import { serverNow } from '../server-clock.js';
 import { climbAt } from './climb.js';
-import { DEFAULT_BODY } from '../../../shared/avatardefs.js';
+import { DEFAULT_BODY } from '../../../shared/avatar-defs.js';
 
 const gens = new Map();
 

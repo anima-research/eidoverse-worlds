@@ -50,7 +50,7 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
   ag.entities.set("hut", { id: "hut", ...base, collider: box, structure: { levels: [{ y: 0, tiles: [[0, 0]] }] } });
   ag.entities.set("ghost", { id: "ghost", ...base, collider: { ...box, enabled: false } });
   const report = { walkIn: { roomScale: true }, levels: [{ y: 0, area: 20, reachable: 20 }], warnings: [] };
-  // a small model: the server calls it solid and advises collider.shape "mesh" (server/buildcheck.ts), which a thing with
+  // a small model: the server calls it solid and advises collider.shape "mesh" (server/build-check.ts), which a thing with
   // no collider of its own can't use
   const small = { walkIn: { roomScale: false }, levels: [], warnings: [{ kind: "solid", message: "1.0×1.0m and 1.0m tall is under the walk-in size: the world fits it as one solid box, so nobody can go inside. If it is meant to be entered, give it collider {shape: \"mesh\"}" }] };
   ag.entities.set("smallghost", { id: "smallghost", ...base, model: "zz/crate.glb", collider: { ...box, enabled: false } });
@@ -260,7 +260,7 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
   const all = Array.from({ length: 70 }, (_, i) => ({ seq: (i + 1) * 1000, ts: i, actor: "Bea", verb: "say", args: { text: `line ${i + 1}` } }));
   ag.lastSeq = 70000;
-  // the server's paging (worldlog.ts readHistory): the newest `limit` after `after`, before `before`, hasMore when older remain
+  // the server's paging (world-log.ts readHistory): the newest `limit` after `after`, before `before`, hasMore when older remain
   ag.history = async ({ after = -Infinity, before = Infinity, limit = 50 }: any) => { const m = all.filter((e) => e.seq > after && e.seq < before);
     const page = m.slice(-limit); return { entries: page, oldestSeq: page[0]?.seq ?? null, hasMore: m.length > page.length }; };
   const ctx = ctxOf(ag); const one = textOf(await handleTool(ctx, "catch_up", {})), two = textOf(await handleTool(ctx, "catch_up", {}));
@@ -287,7 +287,7 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
 
 // 12-23: an agent's inspect says where a GI volume's bake stands, in its card's words: it reads the stored file and judges it itself
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.myRights = { permissions: ["build", "inspect"] }; ag.request = async () => ({ ok: false });
-  const G = await import("../../shared/gibake.js"), Z = await import("../../shared/zone.js"), { sha256Bytes } = await import("../../shared/protocol/hash.js"), real = globalThis.fetch;
+  const G = await import("../../shared/gi-bake.js"), Z = await import("../../shared/zone.js"), { sha256Bytes } = await import("../../shared/protocol/hash.js"), real = globalThis.fetch;
   const put = (r: any) => { ag.entities.set(r.id, r); ag.st.entities[r.id] = r; }, lamp = (intensity: number) => ({ id: "lamp", pos: [0, 2, 0], yaw: 0, scale: 1, light: { kind: "point", intensity, range: 6 } }), room = (bake?: string) => ({ id: "room", pos: [0, 1.5, 0], yaw: 0, scale: 1, zone: { shape: "box", size: [3, 3, 3] }, "gi-volume": { ...(bake ? { bake } : {}) } });
   const said = async () => /^\s*bake: (.*)$/m.exec(textOf(await handleTool(ctxOf(ag), "inspect", { id: "room" })))?.[1];
   put(lamp(20)); put(room()); const none = await said();
@@ -536,12 +536,12 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   ok(outs.every((r) => r?.isError === true && /refused/.test(textOf(r))), "462 stop, ragdoll and tracks on a target each report its refusal", outs.map(textOf)); }
 
 // G5-017: act's force text says which bodies a blast gates (its push at least BLAST.min, not every body in radius)
-{ const { TOOLS } = await import("../../mcpl/tools.ts"); const { BLAST } = await import("../../shared/protocol/physconst.js");
+{ const { TOOLS } = await import("../../mcpl/tools.ts"); const { BLAST } = await import("../../shared/protocol/phys-const.js");
   const force = (TOOLS.find((t) => t.name === "act")?.description ?? "").match(/force \{at[^|]*/)?.[0] ?? "";
   ok(!/each body in radius/.test(force) && force.includes(`${BLAST.min} m/s`) && force.includes(`nearest ${BLAST.things}`), "G5-017 act's force text names the push floor and the loose-thing cap", force);
-  // ...and the other gates bodyverbs.js force applies: the world's body range from the caster, a world that runs physics,
+  // ...and the other gates body-verbs.js force applies: the world's body range from the caster, a world that runs physics,
   // and punt's own gates on each of the nearest things, none further off taking a refused one's place (bot #392 4)
-  const { bodyRangeWords } = await import("../../shared/protocol/physconst.js");
+  const { bodyRangeWords } = await import("../../shared/protocol/phys-const.js");
   ok(force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),
     "act's force text names the body range, the physics gate, punt's gates and that the cap is counted before them (bot #392 4)", force); }
 

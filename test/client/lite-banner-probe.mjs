@@ -15,7 +15,7 @@ const world = await ownedWorld({ live: process.argv[2] || null, worlds: ['busy']
 const O = world.origin, K = encodeURIComponent(world.key);
 const SHOT = process.env.SHOT ?? join(tmpdir(), 'lite-banner.png');
 let fail = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.log(`  ${c ? '✓' : '✗'} ${n}${d ? ' — ' + d : ''}`); };
-// windows-latest's headless WebGPU drops a full client's device; launchBrowser's contexts are seeded at gpulost.js's stop
+// windows-latest's headless WebGPU drops a full client's device; launchBrowser's contexts are seeded at gpu-lost.js's stop
 // rule, so the page stays (no reload) and says so with its 'graphics lost' chip. The page errors that count: all but the headless
 // GPU noise, dropped only once the page lost its device (gpu-noise.ts). A page's errors are judged while that page is up:
 // settle() before the probe navigates away (a lite page after a full one has no device to have lost). The last line sums
@@ -182,7 +182,7 @@ try {
     // cannot expire waitForSelector before setTimeout(mark, ARM_MS) runs (5/5 Ubuntu shard-6 captures showed
     // cancel-confirm/final-switch-confirm timing out at 6.1-8.4 s with cc.armed=true immediately after).
     await p.keyboard.press('Escape'); await tryUntil('the pill popover folds', () => p.evaluate(() => document.getElementById('stpop')?.hidden !== false), { ms: 15000 });
-    // reopen the real menu: the pointer on the ∃ first (disarms ui-menu.js's 450 ms mouse-away close), a click only if the
+    // reopen the real menu: the pointer on the ∃ first (disarms main-menu.js's 450 ms mouse-away close), a click only if the
     // menu is hidden (a click on an open menu shuts it), then the row must be visible. No force-click.
     const menuRow = async () => {
       await p.locator('#hud').hover();
@@ -235,7 +235,7 @@ try {
     const onNo = await p.evaluate(() => document.activeElement?.classList.contains('cc-no'));
     await p.keyboard.press('Tab');
     const backOk = await p.evaluate(() => document.activeElement?.classList.contains('cc-ok'));
-    await p.keyboard.press('Tab'); await waitArmed('cancel-confirm');   // no key counts in the card's first moment (confirmcenter.js ARM_MS)
+    await p.keyboard.press('Tab'); await waitArmed('cancel-confirm');   // no key counts in the card's first moment (confirm-center.js ARM_MS)
     await p.keyboard.press('Enter'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 15000 }); await frames(p);
     ok('confirm: Tab cycles OK ↔ Cancel inside the card; Enter on Cancel cancels', onNo && backOk && await p.evaluate(() => !document.getElementById('confirm-center') && globalThis.__ewLite === false));
     ok('…and again before the final Switch', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();

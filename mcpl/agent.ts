@@ -1,7 +1,7 @@
 import { bodyOf } from "../shared/components.js";
 import { CLASSES } from "../shared/protocol/consent.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
-import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt, seatExitPos } from "../shared/sockbody.js";
+import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt, seatExitPos } from "../shared/socket-body.js";
 import { createSourceStates, applyStateFrame, forgetAllSourceStates } from "../shared/video.js";
 import { r3 } from "../shared/protocol/round.js";
 import { BodyStateReader, type BodyObservation } from "./body-state.ts";
@@ -21,26 +21,26 @@ import { AgentPlaces } from "./agent-places.ts";
 export type { ActResult } from "./agent-result.ts";
 import { mergePose } from "../shared/humanoid.js";
 import { resolveBriefing } from "../shared/briefing.js";
-import { requestGrid, shapeReady, withShaping } from "../shared/terrainshape.js";
-import { foldOffset } from "../shared/clockoffset.js";
-import { bodyHeightFor, bodyHalfWidthFor, cachedBodyHalfWidth, forgetReadings, headerAndJson } from "./rigbones.ts";
+import { requestGrid, shapeReady, withShaping } from "../shared/terrain-shape.js";
+import { foldOffset } from "../shared/clock-offset.js";
+import { bodyHeightFor, bodyHalfWidthFor, cachedBodyHalfWidth, forgetReadings, headerAndJson } from "./rig-bones.ts";
 import { glbJson } from "./rig.ts";
 import { surfaceOffset, waveClock } from "../shared/waves.js";
 import { floatStep, footprintSurface } from "../shared/buoyancy.js";
-import { analyzeWater } from "../shared/waterkind.js";
+import { analyzeWater } from "../shared/water-kind.js";
 import * as THREE_W from "three/webgpu";
 import * as TSL from "three/tsl";
 import { NoiseGate, ACTIVITY_RADIUS_M } from "./denoise.ts";
 import { HeadlessBody, setHeightField, setWaterField, standOn, collidersReady, navProbe, collidersGeneration, inWorld, withoutColliders, freeSpotFor } from "./physics.ts";
-import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_STEP, type NavProbe, type NavTarget } from "../shared/navgrid.js";
+import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_STEP, type NavProbe, type NavTarget } from "../shared/nav-grid.js";
 import { names } from "../shared/places.js";
 import { colliderOf } from "../shared/components.js";
 import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mover.js";
-import { FOLD_RELEASED, inspectBody } from "../shared/flightbody.js";
-import { foldedIn, wingFoldPresence } from "../shared/wingpresence.js";
-import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/bodymode.js";
-import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf, applyStalledWire } from "../shared/presencewire.js";
-import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leafforce.js";
+import { FOLD_RELEASED, inspectBody } from "../shared/flight-body.js";
+import { foldedIn, wingFoldPresence } from "../shared/wing-presence.js";
+import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/body-mode.js";
+import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf, applyStalledWire } from "../shared/presence-wire.js";
+import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leaf-force.js";
 import { yawTowardNearest } from "../shared/facing.js";
 
 
@@ -48,27 +48,27 @@ import { foldSkyEntry } from "../shared/forecast.js";
 import { makeReplica } from "../shared/protocol/replica.js";
 import { inspects as inspectsWith, perceivable } from "../shared/protocol/perceive.js";
 import { REDACTED } from "../shared/protocol/fold.js";
-import { diffView } from "../shared/viewdiff.js";
+import { diffView } from "../shared/view-diff.js";
 import { emptyView, idOut } from "../shared/protocol/view.js";
-import { hear } from "../shared/chatwindow.js";
+import { hear } from "../shared/chat-window.js";
 import * as OP from "../shared/requests.js";
 import { localizePoint, prepareRouteLocal, ROUTE_STEP_METRES } from "../shared/structure.js";
 import { effectiveWorldTransform, type Effective } from "./effective.ts";
-import { makeVerdictCache, seatGateCore, nameFromAvatarPath } from "../shared/seatcore.js";
+import { makeVerdictCache, seatGateCore, nameFromAvatarPath } from "../shared/seat-core.js";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf, budges, SHOVE_FEEL } from "../shared/shove.js";
-import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/physconst.js";
-import { worldPose } from "../shared/protocol/simlayer.js";
+import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/phys-const.js";
+import { worldPose } from "../shared/protocol/sim-layer.js";
 import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, bodyAvoidRadius, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
-import { colliderFor } from "../shared/bodyscale.js";
+import { colliderFor } from "../shared/body-scale.js";
 
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
 import { drawnModel, MEMBERSHIP, rootOf } from "../shared/protocol/objects.js";
-import { handleOf, resolveThing } from "../shared/thingref.js";
-import { oldFormatWords } from "../shared/oldformat.js";
-import { DEFAULT_BODY } from "../shared/avatardefs.js";
+import { handleOf, resolveThing } from "../shared/entity-ref.js";
+import { oldFormatWords } from "../shared/old-format.js";
+import { DEFAULT_BODY } from "../shared/avatar-defs.js";
 (globalThis as any).THREE = Object.assign({}, THREE_W, TSL);
 
 const TICK_MS = 100;
@@ -1198,7 +1198,7 @@ export class WorldAgent {
 
   private tick() { inWorld(this.world, () => this.tickInWorld()); }
   private respawning = false;
-  /** Break free of a drag, as a person's getUp does (client bodydrag.js revokeDragged): tell the dragger, take the body back. */
+  /** Break free of a drag, as a person's getUp does (client body-drag.js revokeDragged): tell the dragger, take the body back. */
   private breakFree() {
     if (!this.draggedBy) return;
     this.ws?.send(JSON.stringify({ type: "bodydrag", target: this.draggedBy, end: true }));

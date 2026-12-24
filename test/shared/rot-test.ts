@@ -10,15 +10,15 @@ import { qNorm, qFromYaw, qMul, qRotate, qHeading, qWithHeading } from "../../sh
 import { mulberry32, seededBytes } from "../../shared/rand.js";
 import * as R from "../../shared/protocol/roles.js";
 import { checkGrabbable } from "../../shared/grab.js";
-import { checkStation } from "../../shared/sockbody.js";
+import { checkStation } from "../../shared/socket-body.js";
 import { layerOf } from "../../shared/layers.js";
-import { inspectSchema, editOps } from "../../shared/editschema.js";
+import { inspectSchema, editOps } from "../../shared/edit-schema.js";
 import { canonicalBone, validatePose, validateTracks, mergePose, puppetPose } from "../../shared/humanoid.js";
 import { canonicalPoint } from "../../shared/contact.js";
-import { canonicalLimb } from "../../shared/reachwire.js";
-import { rigFromGltf } from "../../mcpl/rigbones.ts";
+import { canonicalLimb } from "../../shared/reach-wire.js";
+import { rigFromGltf } from "../../mcpl/rig-bones.ts";
 import { directionOf, layoutLines } from "../../shared/text.js";
-import { scratchWorld, socketChild } from "../harness/scratchworld.ts";
+import { scratchWorld, socketChild } from "../harness/scratch-world.ts";
 import { makeReplica, wireState } from "../../shared/protocol/replica.js";
 import { digest } from "../../shared/protocol/fold.js";
 import { suite } from "../gate/suite.ts";
@@ -95,7 +95,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   check("…and the scan catches the shape either way round and leaves Math.imul alone", LCG.test("seed = (seed * 1103" + "515245 + 12345) & 0x7fffffff") && LCG.test("seed = (1103" + "515245 * seed + 12345) & 0x7fffffff") && !LCG.test("Math.imul(seed, 1103" + "515245)"));
 }
 
-// ---- 3. role-grammar (shared/protocol/roles.js, grab.js, sockbody.js) ----
+// ---- 3. role-grammar (shared/protocol/roles.js, grab.js, socket-body.js) ----
 {
   check("roles.js exports isRoleId", typeof (R as any).isRoleId === "function");
   const isRoleId = (R as any).isRoleId ?? (() => null);
@@ -110,7 +110,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   check("the built-in ids are roles; a custom role's id is roles.js's grammar", R.BUILTIN_IDS.every((x: string) => isRoleId(x)) && isRoleId("dj") && isRoleId("none") && !isRoleId("banned"));
 }
 
-// ---- 4. layers (shared/layers.js + editschema.js) ----
+// ---- 4. layers (shared/layers.js + edit-schema.js) ----
 {
   const W = {
     floor: { model: "m/floor.glb", physics: { kind: "static", shape: [[-1, 0, -1], [1, 0.1, 1]] }, transform: { pos: [0, 0, 0], scale: [30, 1, 30] } },

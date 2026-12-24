@@ -12,7 +12,7 @@
 //            Intel brands its Meteor/Lunar Lake integrated GPUs Arc too. Not "RX Vega 11 Graphics": an APU.
 //   medium — everything else: Apple M-series, integrated Intel/AMD, anything unrecognised or missing.
 // The strings are read locally and never leave the page.
-import { gpuName } from '../xr/pcheadset.js';
+import { gpuName } from '../xr/pc-headset.js';
 
 const STANDALONE = /OculusBrowser|Quest|Pico|Wolvic|Android/i;   // client/lib/xr/xr.js, the fixed-foveation test
 const DESKTOP_OS = /Windows|Macintosh|Linux x86/i;

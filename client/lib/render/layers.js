@@ -1,6 +1,6 @@
 // Render layers, Godot's VisualInstance3D.layers as a light's shadow_caster_mask reads them (userData.renderLayers on a
-// mesh, default RENDER_LAYER_DEFAULT). Bodies are on RENDER_LAYER_BODY, which world point lamps leave out (lightrig.js
-// POINT_CASTER_MASK). The shadow cache and the drawing of the maps (lampshadows.js) apply the one rule.
+// mesh, default RENDER_LAYER_DEFAULT). Bodies are on RENDER_LAYER_BODY, which world point lamps leave out (light-rig.js
+// POINT_CASTER_MASK). The shadow cache and the drawing of the maps (lamp-shadows.js) apply the one rule.
 export const RENDER_LAYER_DEFAULT = 1, RENDER_LAYER_BODY = 1 << 1;
 /** The alpha cuts lightrig's shadow hook builds, each → the mask it was built on (a clone copies maskShadowNode by reference). */
 export const shadowCuts = new WeakMap();

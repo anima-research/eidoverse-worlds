@@ -26,59 +26,59 @@ type Pat = RegExp | ((line: string) => boolean);
 const hit = (p: Pat, l: string) => typeof p === "function" ? p(l) : p.test(l);
 const RUNG = /\b(none|visitor|builder|moderator|owner)\s*:\s*-?\d+\b/g;
 type Row = { name: string; owner: string[]; forbidden: Pat[]; scope?: string[]; exempt?: string[]; requires?: [file: string, re: RegExp][]; raw?: boolean };
-const PHYS = "shared/protocol/physconst.js", ROUND = "shared/protocol/round.js";
+const PHYS = "shared/protocol/phys-const.js", ROUND = "shared/protocol/round.js";
 const ROWS: Row[] = [
   { name: "a reach or hand number is physconst.js's", owner: [PHYS], forbidden: [/\bREACH\s*=\s*[\d.]/, /\bHAND_Y\s*=\s*[\d.]/, /\bMAX_HELD\s*=\s*\d/, /\bKICK\s*=\s*\{/,
     /\bUSE_REACH\s*=\s*[\d.]/, /\bBODY_RANGE[^=\n]*=\s*\{/, /\bHAND_REACH\s*=\s*[\d.]/, /\bSILENCE_MS\s*=\s*\d/],
-    requires: [["shared/protocol/authority.js", /from "\.\/physconst\.js"/], ["client/lib/thingphysics.js", /from '\.\.\/\.\.\/shared\/protocol\/physconst\.js'/],
-      ["client/lib/ui/useprompt.js", /from '\.\.\/\.\.\/\.\.\/shared\/protocol\/physconst\.js'/], ["client/lib/ui/commands/handlers.js", /from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/protocol\/physconst\.js'/],
-      ["server/reachgate.ts", /from "\.\.\/shared\/protocol\/physconst\.js"/], ["shared/grab.js", /from '\.\/protocol\/physconst\.js'/],
-      ["server/messages.ts", /DRAG_SILENCE_MS \} from "\.\.\/shared\/protocol\/physconst\.js"/], ["client/lib/ragdoll/bodydrag.js", /DRAG_SILENCE_MS \} from '\.\.\/\.\.\/\.\.\/shared\/protocol\/physconst\.js'/],
-      ["mcpl/agent.ts", /DRAG_SILENCE_MS \} from "\.\.\/shared\/protocol\/physconst\.js"/]] },
+    requires: [["shared/protocol/authority.js", /from "\.\/phys-const\.js"/], ["client/lib/hand-actions.js", /from '\.\.\/\.\.\/shared\/protocol\/phys-const\.js'/],
+      ["client/lib/ui/use-prompt.js", /from '\.\.\/\.\.\/\.\.\/shared\/protocol\/phys-const\.js'/], ["client/lib/ui/commands/handlers.js", /from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/protocol\/phys-const\.js'/],
+      ["server/reach-gate.ts", /from "\.\.\/shared\/protocol\/phys-const\.js"/], ["shared/grab.js", /from '\.\/protocol\/phys-const\.js'/],
+      ["server/messages.ts", /DRAG_SILENCE_MS \} from "\.\.\/shared\/protocol\/phys-const\.js"/], ["client/lib/ragdoll/body-drag.js", /DRAG_SILENCE_MS \} from '\.\.\/\.\.\/\.\.\/shared\/protocol\/phys-const\.js'/],
+      ["mcpl/agent.ts", /DRAG_SILENCE_MS \} from "\.\.\/shared\/protocol\/phys-const\.js"/]] },
   { name: "a 3-place rounding or −0 scrub is round.js's", owner: [ROUND], forbidden: [/\bconst r3\s*=/, /\bnoNeg0\s*=\s*\(/, /\bunNegZero\s*=\s*\(/, /\bconst r9\s*=/],
-    requires: [["shared/protocol/authority.js", /from "\.\/round\.js"/], ["client/lib/thingphysics.js", /from '\.\.\/\.\.\/shared\/protocol\/round\.js'/],
-      ["shared/protocol/launchplan.js", /from "\.\/round\.js"/], ["shared/protocol/simlayer.js", /from "\.\/round\.js"/], ["shared/hierarchy.js", /from '\.\/protocol\/round\.js'/],
+    requires: [["shared/protocol/authority.js", /from "\.\/round\.js"/], ["client/lib/hand-actions.js", /from '\.\.\/\.\.\/shared\/protocol\/round\.js'/],
+      ["shared/protocol/launch-plan.js", /from "\.\/round\.js"/], ["shared/protocol/sim-layer.js", /from "\.\/round\.js"/], ["shared/hierarchy.js", /from '\.\/protocol\/round\.js'/],
       ["tools/import-v1/translate-v1.js", /from "\.\.\/\.\.\/shared\/protocol\/round\.js"/], ["mcpl/agent.ts", /from "\.\.\/shared\/protocol\/round\.js"/],
-      ["server/modelcatalogue.ts", /from "\.\.\/shared\/protocol\/round\.js"/]] },
+      ["server/model-catalogue.ts", /from "\.\.\/shared\/protocol\/round\.js"/]] },
   { name: "the importers of round.js carry no hand-rolled rounding of their own", owner: [ROUND],
-    scope: ["shared/protocol/simlayer.js", "shared/hierarchy.js", "tools/import-v1/translate-v1.js"],
+    scope: ["shared/protocol/sim-layer.js", "shared/hierarchy.js", "tools/import-v1/translate-v1.js"],
     forbidden: [/Math\.round\(n \* 1000\) \/ 1000/, /Math\.round\(n \* 100\) \/ 100/, /(?<!factorWas: \+raw\.)toFixed\(4\)/, /\bunNegZero\s*=\s*\(/] },   // factorWas: a clamp report's figure, not a stored value
-  { name: "a throw is planned by planLaunch, the one planner", owner: ["shared/protocol/launchplan.js"], scope: ["client/lib/thingphysics.js"], forbidden: [/planVelocity\(/],
-    requires: [["client/lib/thingphysics.js", /planLaunch\(/]] },
+  { name: "a throw is planned by planLaunch, the one planner", owner: ["shared/protocol/launch-plan.js"], scope: ["client/lib/hand-actions.js"], forbidden: [/planVelocity\(/],
+    requires: [["client/lib/hand-actions.js", /planLaunch\(/]] },
   // a rung list of two or more ranks on one line, the id grammar's regex, the reserved-word list (the v1 importer's
   // ladder is the old protocol's own and is outside the roots)
   { name: "the rank ladder and the role-id grammar are roles.js's", owner: ["shared/protocol/roles.js"],
     forbidden: [(l) => new Set([...l.matchAll(RUNG)].map((m) => m[1])).size >= 2, (l) => l.includes("[a-z][a-z0-9-]{0,23}"), /['"]guest['"]\s*,\s*['"]everyone['"]\s*,\s*['"]ghost['"]/], raw: true },
   { name: "rot.js owns its numerics: no host transcendental", owner: [], scope: ["shared/rot.js"], forbidden: [/Math\.(sin|cos|tan|atan2?|asin|acos|pow|exp|log|hypot)\b/] },
   // a curve's inverse only works for colours the curve can make (Neutral made #ffc46b white); panels are kept out of the curve instead
-  { name: "the VR panels never undo a tone curve in their shader (render/panelmark.js marks them)", owner: [], scope: ["client/lib/xr/quadcolour.js"],
-    forbidden: [/toneMapping/, /exposure\s*\(|\.exposure/], requires: [["client/lib/xr/quadcolour.js", /markPanel\(m, lin, t\.a\)/], ["client/lib/render/deband.js", /keepPanels\(get\(t\)\.colorNode, this\.toneMapping, this\.currentColorSpace\)/]] },
+  { name: "the VR panels never undo a tone curve in their shader (render/panelmark.js marks them)", owner: [], scope: ["client/lib/xr/quad-colour.js"],
+    forbidden: [/toneMapping/, /exposure\s*\(|\.exposure/], requires: [["client/lib/xr/quad-colour.js", /markPanel\(m, lin, t\.a\)/], ["client/lib/render/deband.js", /keepPanels\(get\(t\)\.colorNode, this\.toneMapping, this\.currentColorSpace\)/]] },
   { name: "N (names) is bound in the translator's command table alone (shared/input.js BINDINGS, #481)", owner: [], scope: walk("client").filter((f) => f.endsWith(".js")),
-    forbidden: [/['"]KeyN['"]|key === ['"][nN]['"]/], raw: true, requires: [["client/lib/avatar/namereveal.js", /commandIs\(e, 'key:names'\)/]] },
+    forbidden: [/['"]KeyN['"]|key === ['"][nN]['"]/], raw: true, requires: [["client/lib/avatar/name-reveal.js", /commandIs\(e, 'key:names'\)/]] },
   { name: "no controller button reveals names (xr.js never calls setReveal)", owner: [], scope: ["client/lib/xr/xr.js"], forbidden: [/setReveal\(/] },
   { name: "a retired command's line is said before dispatch", owner: [], scope: [], forbidden: [], requires: [["client/lib/ui/chat.js", /row\?\.retired\)\s*\{\s*logChat\('\*',\s*row\.retired\)/]] },
   // a sky's ts, a role's until, an access list's end are the authority's stamps (test/shared/clock-pure-test.ts runs inspect.js's)
-  { name: "a server stamp is read on serverNow, never this machine's Date.now()", owner: ["client/lib/serverclock.js"],
-    scope: ["client/lib/sky/sky.js", "client/lib/edit/skypanel.js", "client/lib/render/materials.js", "client/lib/ui/rolespanels.js", "client/lib/edit/panels.js", "client/lib/edit/inspect.js", "client/lib/ui/profile.js"],
+  { name: "a server stamp is read on serverNow, never this machine's Date.now()", owner: ["client/lib/server-clock.js"],
+    scope: ["client/lib/sky/sky.js", "client/lib/edit/sky-panel.js", "client/lib/render/materials.js", "client/lib/ui/roles-panels.js", "client/lib/edit/panels.js", "client/lib/edit/inspect.js", "client/lib/ui/profile.js"],
     // agoWords/touchWords default `now` to Date.now(), so a call without one is the same read (bot #333 20, 26)
     forbidden: [/\bDate\.now\(\)/, /\bnew Date\(\s*\)/, /\b(agoWords|touchWords)\([^,()]*\)/] },
   { name: "an HTML escaper is markup.js's escapeHtml (it escapes ')", owner: ["client/lib/ui/markup.js"], scope: walk("client").filter((f) => /\.(js|mjs)$/.test(f)),
     forbidden: [/\.replace\(\/\[&<>"'?\]\/g/] },
   // exempt: the boot trip keys read the live URL (a rename's replaceState changes ?name); breadcrumbs and warmqueue are leaves
   { name: "the page's query is CONFIG.params (base.js), read once", owner: ["client/lib/base.js"], scope: walk("client").filter((f) => /\.(js|mjs)$/.test(f)),
-    exempt: ["client/lib/boot.js", "client/lib/ui/litechoice.js", "client/lib/render/gpulost.js", "client/lib/debug/breadcrumbs.js", "client/lib/render/warmqueue.js"],
+    exempt: ["client/lib/boot.js", "client/lib/ui/lite-choice.js", "client/lib/render/gpu-lost.js", "client/lib/debug/breadcrumbs.js", "client/lib/render/warm-queue.js"],
     forbidden: [/new URLSearchParams\((globalThis\.)?(win\.)?location\??\.search/] },
   { name: "a client event rides the bus (base.js), never a window CustomEvent", owner: ["client/lib/base.js"], scope: walk("client").filter((f) => /\.(js|mjs)$/.test(f)),
     forbidden: [/new CustomEvent\(/] },
   // exempt: breadcrumbs is a boot trace, sent before the join on purpose
   { name: "the world socket is written by net.js's senders (sendJoined), never raw", owner: ["client/lib/net.js"], scope: walk("client").filter((f) => /\.(js|mjs)$/.test(f)),
     exempt: ["client/lib/debug/breadcrumbs.js"], forbidden: [/\bnet\.ws\??\.send\(/] },
-  // the world-name grammar: one owner (shared/worldname.js) across browser, server, MCPL, and tools (videosources.ts is mediamtx stream paths)
-  { name: "the world-name grammar is shared/worldname.js's", owner: ["shared/worldname.js"], scope: [...files, ...walk("tools")], exempt: ["server/videosources.ts"],
+  // the world-name grammar: one owner (shared/world-name.js) across browser, server, MCPL, and tools (video-sources.ts is mediamtx stream paths)
+  { name: "the world-name grammar is shared/world-name.js's", owner: ["shared/world-name.js"], scope: [...files, ...walk("tools")], exempt: ["server/video-sources.ts"],
     forbidden: [(l) => l.includes("[a-z0-9_-]{1,64}"), (l) => l.includes("[A-Za-z0-9_-]{1,64}"), (l) => l.includes("[a-z0-9][a-z0-9_-]{0,63}"),
       (l) => l.includes("[A-Za-z0-9][A-Za-z0-9_-]{0,63}"), (l) => l.includes("[a-z0-9][a-z0-9-]{2,31}")],
-    requires: [["server/limits.ts", /from "\.\.\/shared\/worldname\.js"/], ["client/lib/base.js", /from '\.\.\/\.\.\/shared\/worldname\.js'/],
-      ["client/lib/ui/commands/handlers.js", /from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/worldname\.js'/],
+    requires: [["server/limits.ts", /from "\.\.\/shared\/world-name\.js"/], ["client/lib/base.js", /from '\.\.\/\.\.\/shared\/world-name\.js'/],
+      ["client/lib/ui/commands/handlers.js", /from '\.\.\/\.\.\/\.\.\/\.\.\/shared\/world-name\.js'/],
       ["mcpl/net-server.ts", /WORLD_NAME_RE\.test\(/], ["server/world.ts", /WORLD_NAME_RE\.test\(/], ["server/routes.ts", /WORLD_NAME_RE\.test\(/]] },  // 333-cm a4: leaving VR restored 60 while the camera is built at 55
   { name: "the desktop camera's field of view is core.js's DESKTOP_FOV", owner: ["client/lib/core.js"], scope: walk("client").filter((f) => /\.(js|mjs)$/.test(f)),
     forbidden: [/\bcamera\.fov\s*=\s*\d/], requires: [["client/lib/core.js", /PerspectiveCamera\(DESKTOP_FOV,/], ["client/lib/xr/xr.js", /camera\.fov = DESKTOP_FOV/]] },
@@ -119,18 +119,18 @@ const ROWS: Row[] = [
     owner: [], scope: ["server/caller.ts"],
     forbidden: [/(?:from\s+|import\(\s*|require\(\s*)["'][^"']*\/(?:config|auth)(?:\.[jt]s)?["']/] },
   // #344: relay body-range checks read server-held rangePairOf(), never raw c.lastPose.p or incoming pose.p
-  { name: "relay body-range checks measure from server/rangetrack.ts rangePairOf(), never raw lastPose.p or pose.p",
-    owner: ["server/rangetrack.ts"], scope: walk("server"),
+  { name: "relay body-range checks measure from server/range-track.ts rangePairOf(), never raw lastPose.p or pose.p",
+    owner: ["server/range-track.ts"], scope: walk("server"),
     forbidden: [/rangeRefusal\([^)]*(?:lastPose|pose\??\.p)/],
     requires: [
-      ["server/reachgate.ts", /rangePairOf\(/],
-      ["server/reachgate.ts", /rangeDistBetween\(/],
+      ["server/reach-gate.ts", /rangePairOf\(/],
+      ["server/reach-gate.ts", /rangeDistBetween\(/],
       ["server/messages.ts", /stepRangeTrack\(/],
       ["server/server.ts", /commitRelayedPoses\(/],
       ["server/server.ts", /saveDepartedRange\(/],
     ] },
-  { name: "server/reachgate.ts never reads raw .p off lastPose or incoming pose (uses rangePairOf)",
-    owner: [], scope: ["server/reachgate.ts"],
+  { name: "server/reach-gate.ts never reads raw .p off lastPose or incoming pose (uses rangePairOf)",
+    owner: [], scope: ["server/reach-gate.ts"],
     forbidden: [/(?:lastPose|pose)(?:\?\.|!\.|\.)p\b/] },
 ];
 for (const row of ROWS) {
@@ -145,13 +145,13 @@ for (const row of ROWS) {
   const lines = code("client/lib/xr/xr.js").split("\n").filter((l) => /buttons\[5\]/.test(l));
   check("VR: B/Y (button 5) is read in one place, the quick hide", lines.length === 1 && /xrPanelsHideToggle|menuBtnWas|const by = /.test(lines[0]), lines.join(" | "));
 }
-// #344: server/rangetrack.ts keeps FLIGHT_MAX_SPEED in sync with shared/flight.js without importing flight into server/
+// #344: server/range-track.ts keeps FLIGHT_MAX_SPEED in sync with shared/flight.js without importing flight into server/
 {
   const [{ FLIGHT_MAX_SPEED }, { DEFAULT_CONFIG: FLIGHT_CFG }] = await Promise.all([
-    import("../../server/rangetrack.ts"),
+    import("../../server/range-track.ts"),
     import("../../shared/flight.js"),
   ]);
-  check("server/rangetrack.ts FLIGHT_MAX_SPEED matches shared/flight.js DEFAULT_CONFIG.polar.maxSpeed",
+  check("server/range-track.ts FLIGHT_MAX_SPEED matches shared/flight.js DEFAULT_CONFIG.polar.maxSpeed",
     FLIGHT_MAX_SPEED === FLIGHT_CFG.polar.maxSpeed,
     `rangetrack=${FLIGHT_MAX_SPEED} flight=${FLIGHT_CFG.polar.maxSpeed}`);
 }
@@ -170,9 +170,9 @@ for (const row of ROWS) {
   const LIMITS: [string, (l: string) => boolean][] = [
     ["shared/descriptors.js", (l) => lit.test(l) && !/const lim = |\.\.\.lim|unit \}|\{ min: r\.min \}|\{ min: r\.gt \}|\{ max: r\.max \}/.test(l)],
     ["shared/components.js", (l) => lit.test(l) && !/p\.min = |p\.max = |p\.unit = |max: COMPONENTS\./.test(l)],
-    ["shared/worldentity.js", (l) => /k: '(amplitude|size|segments|flatRadius|density|height|width|depth)'/.test(l) && /\b(min|max|unit):/.test(l)],
+    ["shared/world-entity.js", (l) => /k: '(amplitude|size|segments|flatRadius|density|height|width|depth)'/.test(l) && /\b(min|max|unit):/.test(l)],
     // editschema's own literals are the Transform channels', a socket body's look limits, the draft Material's and the light's sliders (their max grows with the value)
-    ["shared/editschema.js", (l) => /\b(min|max):\s*-?\d/.test(l) && !/scale|quat|look|roughness|metalness|emissive|opacity|MAT_BARE|yaw|pitch|readLine|Math\.max\(\d+, src\./.test(l)],
+    ["shared/edit-schema.js", (l) => /\b(min|max):\s*-?\d/.test(l) && !/scale|quat|look|roughness|metalness|emissive|opacity|MAT_BARE|yaw|pitch|readLine|Math\.max\(\d+, src\./.test(l)],
   ];
   for (const [f, bad] of LIMITS) { const hit = lines(f).filter(bad); check(`${f} declares no field limit or unit of its own (the registry's)`, !hit.length, hit.slice(0, 4).join(" | ")); }
 }

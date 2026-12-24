@@ -10,7 +10,7 @@ it. Promotion into `spec/` (and its CC0 grant) is a maintainer decision, not
 taken here.
 
 Source of truth: `server/server.ts` (WS switch + stage tick),
-`server/requestwire.ts` + `server/worldlog.ts` + `shared/protocol/authority.js` (the
+`server/request-wire.ts` + `server/world-log.ts` + `shared/protocol/authority.js` (the
 authored plane), `server/messages.ts` (presence lanes), `server/routes.ts`
 (HTTP). Where this doc and the code disagree, the code is right and this doc
 has a bug — fix the doc, or flag the code change as a **wire change** in
@@ -38,7 +38,7 @@ client); a page from another build isn't a supported pair.
   volunteer that answers `capture` requests), `clock` (send the server's time
   just before the snapshot; see `clock` in §4). Aux surfaces imply spectator.
 - Rate caps: a token bucket per connection, **60 msgs/s** sustained with
-  two seconds' burst (`MSG_RATE`; `server/msgrate.ts`): once it is empty, a
+  two seconds' burst (`MSG_RATE`; `server/msg-rate.ts`): once it is empty, a
   `request` is answered refused `rate` (never run) and anything else is
   dropped; past `MSG_RATE` over-limit messages in a second, requests are
   dropped too. The authority's
@@ -60,7 +60,7 @@ client); a page from another build isn't a supported pair.
 | 4008 | aux leg without a living primary, or aux cap (4 distinct surfaces) |
 | 4009 | aux leg presented no binding to the primary's identity authority |
 | 4010 | this world isn't open to you (`@world.access`, `server/access.ts` ACCESS_CLOSE): refused at the door (close reason `no access`; the `error` sent just before says why: not admitted, or an account younger than the world admits), or removed later because your access ended or changed (close reason `access ended`; a timed grant warns five minutes before). Final: not redialled |
-| 1012 | the world's state was replaced under you (its fold cache's re-derive disagreed, server/livehost.ts): redial; the rejoin's snapshot is the corrected state |
+| 1012 | the world's state was replaced under you (its fold cache's re-derive disagreed, server/live-host.ts): redial; the rejoin's snapshot is the corrected state |
 | 1013 | try again later (IANA WebSocket close code): sent by the MCPL door (`mcpl/net-server.ts`) on a transient refusal — dialing `?world=` while that world is upgrading or the world server is unreachable (with JSON-RPC `-32024` and `retryAfter`), or when a held home-world session reaches its hold cap (`MCPL_WAIT_MAX_MS`, default 30 min) without the world opening. While a home world is upgrading or unreachable, the door holds the MCPL session open, polls on jittered `shared/redial.js` backoff, and attaches automatically once it opens. When a non-home world closes on an attached agent, the door closes the host socket with the world's close code |
 | 4011 | world-unavailable to a spectator or renderer (no such world, or not one it may discover: the same bytes). Redialled on the usual schedule, so an observer started early joins once the world exists |
 
@@ -103,10 +103,10 @@ Every message belongs to exactly one plane:
 | `leave` | — | any joined leg | `{}` | deliberate departure without closing the socket (#58): runs the exact same world cleanup as disconnect, broadcasts `{type: "leave", id, reason: "left"}` if embodied, and answers `{type: "left", world}`. Idempotent when not in a world (`world: null`). |
 | `history` | read | anyone incl. spectators | `{before?, after?, limit?≤300, verbs?, reqId?}` | pages the chat newest-first; answers `history` with `{entries, oldestSeq, hasMore, floored}`. `floored` is true when a floor is in effect for the asker (`floor !== null`), so speech from before their arrival isn't readable. It is the same on every page of a walk, including pages with `hasMore: true`, so it doesn't mean the walk has ended. Arrival-only: only lines said since the earliest arrival among this identity's connections here now (server/world.ts sayFloor), unless the asker holds read-back by effective permission (the owner, or anyone currently holding `readChat` — a server operator only by a role here — granted to a whole role by the owner's Roles toggle, or to one person by a `grantRoles` holder in People, below their own role and only with permissions they hold): they page the master log. |
 | `debug` | read | anyone incl. spectators | `{limit?, kinds?}` or `{script}` or `{scripts:true}` | the flight recorder (every refusal) + script status; answers `debug`. |
-| `pose` | presence | embodied | `{pose}` | latest-wins into the world's dirty map; fanned out in stage `frame`s at ~15Hz. Bag fields incl. the C18 `xr` tracked-body contract: **docs/reference/POSE-WIRE.md**. At the source (`server/posecheck.ts`, 09-06) a non-finite / malformed core field drops the sample; a bad optional field is deleted and the rest kept (POSE-WIRE.md). |
+| `pose` | presence | embodied | `{pose}` | latest-wins into the world's dirty map; fanned out in stage `frame`s at ~15Hz. Bag fields incl. the C18 `xr` tracked-body contract: **docs/reference/POSE-WIRE.md**. At the source (`server/pose-check.ts`, 09-06) a non-finite / malformed core field drops the sample; a bad optional field is deleted and the rest kept (POSE-WIRE.md). |
 | `clock` | presence | any | `{t0}` | answered `{type: "clock", t0, t}`: `t` on the world's authority clock (spec/PHYSICS.md §5.1). Never logged. |
 | `pong` | presence | any | `{}` | answer to a server liveness `{type: "ping"}` probe (#530); refreshes connection liveness without passing through `gagged()`. Never logged. |
-| `state` | presence | embodied | `{s: [sample, …]}` | **reserved** (spec/PHYSICS.md §4.3): each sample `{id, by, aseq, oseq, t, p, q, v, w, sleep}`, absolute and latest-wins. Checked (`shared/presencewire.js stateSampleError`) and refused until live simulation authority exists. |
+| `state` | presence | embodied | `{s: [sample, …]}` | **reserved** (spec/PHYSICS.md §4.3): each sample `{id, by, aseq, oseq, t, p, q, v, w, sleep}`, absolute and latest-wins. Checked (`shared/presence-wire.js stateSampleError`) and refused until live simulation authority exists. |
 | `typing` | presence | embodied, or bound voice leg | `{to?, state?}` | state ∈ ear/think/tool/mic/off (whitelist); `off` takes the sender's cue down at once. |
 | `caption` | presence | embodied, or bound voice leg | `{text≤500, utt?, state?}` | live speech pacing & in-flight agent bubbles (`state` ∈ `streaming`/`aborted`, allowlisted; default omitted for plain voice captions; `state: "streaming"` is unsettled — the next frame replaces it wholesale, keeping the door open for paced voice captions and speech-to-text revisions; the server forces `aborted` `text` empty so each listener marks only what it already saw with a trailing `"—"` and latecomers receive nothing). Gated by the same proximity and `audio-volume` law as `say`, muted-checked (`gagged()`), and rate-capped per speaker (`actorId ?? id` on the world, shared across voice legs and signed-in reconnects: `CAPTION_RATE` 10/s, burst `CAPTION_BURST` 4, with one terminal-seam grace token so immediate `aborted` after a burst lands); never logged and never sent to ordinary agent inboxes. The MCPL door owns stream lifecycle and mid-stream silence timeout (`15 s`), and client bubbles expire on their own TTL (`18 s` streaming, `5 s` aborted). The finished utterance lands as an ordinary durable `say` (no stream `utt` in the world log), replacing the live bubble. |
 | `earmuffs` | presence | embodied | `{radius: number \| null}` | listener-side narrow-only hearing cap (metres, clamped 0.5..200; `null` off). Never widens past world or `audio-volume` rules; never logged. |
@@ -118,15 +118,15 @@ Every message belongs to exactly one plane:
 | `rtc` | removed | — | — | removed 2026-10 with voice.js (§4 "retired"): the SFU signaling verbs replaced it. |
 | `attest` | presence | bound voice leg only | `{seq, digest, gen}` | per-utterance performance receipt; verified against `recentSays` (≤300s, sha256 of text, current gen) then broadcast as `performed`. |
 | `bc` | dev | anyone | `{tag}` | crash breadcrumbs, printed on disconnect. |
-| `video-offer` / `video-close` | presence | embodied | `{id, sdp, req?}` / `{session}` | a WHEP offer for the screen on thing `id` (server/videosources.ts), at most one per 2 s; answered `video-answer {id, session, sdp}` or `video-error {id, why, code}`. |
+| `video-offer` / `video-close` | presence | embodied | `{id, sdp, req?}` / `{session}` | a WHEP offer for the screen on thing `id` (server/video-sources.ts), at most one per 2 s; answered `video-answer {id, session, sdp}` or `video-error {id, why, code}`. |
 | `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/screenshot`). |
-| `shader-refused` | service | any joined leg | `{id?, what, vs, fs, budget}` | this WebGL client refused a shader over the world's budget (`@world.capacity.shaderKB`, client/lib/render/syncgate.js): one `shader` line in the flight recorder, read by `debug` and `world_debug`. The client's claim: numbers and a sanitized name, at most 32 per connection and 10 per 10 s (server/messages.ts). Never logged. |
+| `shader-refused` | service | any joined leg | `{id?, what, vs, fs, budget}` | this WebGL client refused a shader over the world's budget (`@world.capacity.shaderKB`, client/lib/render/sync-gate.js): one `shader` line in the flight recorder, read by `debug` and `world_debug`. The client's claim: numbers and a sanitized name, at most 32 per connection and 10 per 10 s (server/messages.ts). Never logged. |
 | `capture-capabilities` | service | embodied legs | `{capture: {version: 1, engine: "unreal", scene}}` | an opt-in native donor says it can capture (server/screenshots.ts captureCapability); anything else clears it. |
 | `world-fork` | admin | owner | `{to}` | a new world (its own genesis) whose founding request names this one, holding a copy of its current state; answers `world-forked`. The copy isn't charged to the owner's rate; a world over `FORK_MAX_MB` (default 32) is refused, and an owner makes one copy at a time. |
 | `operator-repair` | admin | server operator (`SERVER_OPERATORS`) | `{id, verb, args}` | a server operator's recorded repair of the world it is in (PROTOCOL §7a): `set`/`delete` of @world `roles:<id>`, `access`, `default-role`, `role-defs`, `unban`; answers `reply` with `operator: true`; the request's body carries `operator: true`. |
 | `world-reset` | admin | the most senior owner (its founder, unless they left ownership; `seniorOwner`) | `{name}` (must equal the world's) | archives the log beside it and re-founds the world for the same owners. |
 | `world-bans` | read | the owner, or anyone holding a moderation power here (`mute`, `kick`, `ban`, `pauseScripts`) | `{}` | answers a `mod` text summary. |
-| `world-upgrade-review` / `world-upgrade` | — | a server operator (`SERVER_OPERATORS`) or the world's owner (the first-protocol server's records bind the owner to this account, or name them with no account: server/ownerrecognise.ts `recogniseOwner`), by a session or an agent credential (no join needed) | `{id, world}` / `{id, world, approved: <report hash>}` | an old-format world's upgrade (docs/operator/TRANSLATING-OLD-WORLDS.md): the CLI's dry-run report `{ok, world, report, hash, owner?, warning?}`, then the backup and the CLI's translation bound to that hash `{ok, world, backup, report, rollback, people, owner?, claimed?, owned?, warning?}`. `owner {recognised: "bound" \| "name", name}`: how an owner was recognised; `claimed: true` + `owned`: an ownerless world's upgrader is now its owner; `warning`: no owner is bound to an account; `people`: everyone who holds a role, with the account bound to them (if any). Refused `{ok: false, refused: {code, reason, fix?}}`: not-old, rights (ask the server's operator or the world's owner), cli, shape (approved isn't a hash), busy, rate, stale (another hash), refused, failed (server/upgrade.ts). |
+| `world-upgrade-review` / `world-upgrade` | — | a server operator (`SERVER_OPERATORS`) or the world's owner (the first-protocol server's records bind the owner to this account, or name them with no account: server/owner-recognise.ts `recogniseOwner`), by a session or an agent credential (no join needed) | `{id, world}` / `{id, world, approved: <report hash>}` | an old-format world's upgrade (docs/operator/TRANSLATING-OLD-WORLDS.md): the CLI's dry-run report `{ok, world, report, hash, owner?, warning?}`, then the backup and the CLI's translation bound to that hash `{ok, world, backup, report, rollback, people, owner?, claimed?, owned?, warning?}`. `owner {recognised: "bound" \| "name", name}`: how an owner was recognised; `claimed: true` + `owned`: an ownerless world's upgrader is now its owner; `warning`: no owner is bound to an account; `people`: everyone who holds a role, with the account bound to them (if any). Refused `{ok: false, refused: {code, reason, fix?}}`: not-old, rights (ask the server's operator or the world's owner), cli, shape (approved isn't a hash), busy, rate, stale (another hash), refused, failed (server/upgrade.ts). |
 | `server-ban` / `server-unban` / `server-bans` | admin | server operator (`SERVER_OPERATORS`) | `{id, days?, reason?}` | server-wide, persisted in `.bans.json`, not requests (there is no server-wide log). |
 
 ## 4. Server → client messages
@@ -197,7 +197,7 @@ Every message belongs to exactly one plane:
   and `restore`. To a connection without inspect, a pose's `seat`, `use` and `climb`, in `frame` and
   `present[].pose`, go only when the thing they name is one it gets on the log (server/sight.ts posesSeen).
 - `clock` — `{t0, t}`: the answer to a client's `clock {t0}` (`t0` echoed, `t`
-  the authority clock): a round-trip clock sample (`client/lib/serverclock.js`).
+  the authority clock): a round-trip clock sample (`client/lib/server-clock.js`).
   `{t}` alone (no `t0`): the authority clock sent just before each `snapshot`
   to a join that asks (`clock: true`), a join's or a travel's, so the client
   has a one-way sample of the server's clock before anything needs it, in an
@@ -213,7 +213,7 @@ Every message belongs to exactly one plane:
   travel, or clean close 1000/1001/1005), `"timed-out"` (abnormal drop / idle
   timeout 1006, or MCPL host loss 4001), `"replaced"` (session takeover), or
   `"kicked"` (moderation or access removal) — identical for humans and agents
-  (`shared/presencewire.js`).
+  (`shared/presence-wire.js`).
 - `ping` — `{}`: server-initiated connection liveness probe sent after half of
   `PRESENCE_STALL_MS` (default 30 s) of silence from an embodied participant
   (#530); clients answer `{type: "pong"}` so healthy background tabs wake on
@@ -223,7 +223,7 @@ Every message belongs to exactly one plane:
   (`stalled: true`) and cleared (`stalled: false`) on the next valid JSON
   inbound frame (excluding `leave`); also carried on `snapshot.present[]` as
   `stalled: true` while stalled. Never accepted from client-authored `pose`
-  frames (`server/posecheck.ts` strips `stalled`). Clients render stalled
+  frames (`server/pose-check.ts` strips `stalled`). Clients render stalled
   participants with the `away` mark and `"connection stalled"` label without
   overwriting their voluntary `presence` choice. On the MCPL door↔host leg,
   `mcpl/net-server.ts` separately reuses its transport-level WS pinger
@@ -244,7 +244,7 @@ Every message belongs to exactly one plane:
 - `anim`, `puppet`,
   `bodydrag`, `caption`, `typing`, `drag`, `performed` — presence
   relays, shapes as sent (see §3) plus attribution stamps.
-- `capture` — `{id, follow?, view?, at?, width?, height?, frame?}`: server asks a renderer leg (or an opt-in native donor, `capture-capabilities`) for a PNG; answered by `capture-result {id, dataUrl? | error?}` (server/screenshots.ts, the broker: roaming renderers, PNG validation, generations). `at` frames a placed thing instead of a body. `width` and `height` are the image size (960 × 540). `frame` is the optional framing, `{dist?, height?, pitch?}`, normalised by `shared/shotframe.js` on both ends and sent only when a field is given; absent = the fixed default framing. It is nested so that no field of the message itself, such as the image's `height`, is read as framing. Its fields:
+- `capture` — `{id, follow?, view?, at?, width?, height?, frame?}`: server asks a renderer leg (or an opt-in native donor, `capture-capabilities`) for a PNG; answered by `capture-result {id, dataUrl? | error?}` (server/screenshots.ts, the broker: roaming renderers, PNG validation, generations). `at` frames a placed thing instead of a body. `width` and `height` are the image size (960 × 540). `frame` is the optional framing, `{dist?, height?, pitch?}`, normalised by `shared/shot-frame.js` on both ends and sent only when a field is given; absent = the fixed default framing. It is nested so that no field of the message itself, such as the image's `height`, is read as framing. Its fields:
   - `dist`: `third`/`selfie` only. Flat distance from the body in metres, clamped to [0.5, 30]. The camera sits behind the body for `third` and in front for `selfie`. Defaults: 3.4 for `third`, 2.6 for `selfie`.
   - `height`: `third`/`selfie` only. Camera height above the body's feet in metres, clamped to [0, 30]. Defaults: 2.1 for `third`, 1.6 for `selfie`.
   - `pitch`: `first` only. Gaze tilt in degrees, clamped to [-85, 85]; positive looks up, negative looks down. Omitted keeps the existing gaze of about −4.3° (dropped 0.6 m over 8 m).
@@ -299,7 +299,7 @@ attached to a live embodied primary of the same account) may signal on the SFU
 and `attest` alongside embodied primaries (`sfu-pos` remains primary-only since
 `SpeechGate` reads the primary body's authoritative pose); see `services/agent-audio/README.md`.
 Reach travels inside presence pose bags (`pose.reach`; the server drops a limb
-whose target isn't here or hasn't consented, `server/reachgate.ts` gateReach, and
+whose target isn't here or hasn't consented, `server/reach-gate.ts` gateReach, and
 relays the rest unchanged — see the amended spec/PROTOCOL.md §5).
 
 Wire additions since the v0 freeze (each flagged in its commit):

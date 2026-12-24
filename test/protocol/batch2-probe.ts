@@ -27,9 +27,9 @@ const ENGINE = path.resolve(import.meta.dir, "../..");
 const ME = "b2bot", WORLD = "b2";
 process.env.TRUST_NAMES = "1";
 let worldsDir = "";
-import { pagedEval } from "../harness/idalias.ts";
+import { pagedEval } from "../harness/id-alias.ts";
 import { pageWaiter, tryUntil } from "../gate/wait.ts";
-// R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); quoted names in page code are ids
+// R 10-17: the page names what it makes with placeholders (test/harness/id-alias.ts pageIds); quoted names in page code are ids
 const NAMES = ["linkpic", "linkradio", "hostradio", "moon", "easel", "radio", "sign", "post", "statue", "kiosk", "telly", ...Array.from({ length: 10 }, (_, i) => `loop${i}`)];
 const { cdp, cws, evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE } = await scratchBench("batch2", {
   prepare: (scratch) => {
@@ -68,10 +68,10 @@ try {
   if (!booted) await die(1, "the page never booted");
   check("B1 world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // the media modules are loaded by the page (main.js imports them): wait for them to answer
-  await waitFor(`Promise.all([import('/lib/realize/sounds.js'), import('/lib/realize/pictures.js'), import('/lib/realize/texts.js'), import('/lib/realize/lookats.js')]).then(() => true)`);
+  await waitFor(`Promise.all([import('/lib/realize/sounds.js'), import('/lib/realize/pictures.js'), import('/lib/realize/texts.js'), import('/lib/realize/look-ats.js')]).then(() => true)`);
   // every write's reply is read: a `rate` refusal is waited out and sent again, and anything else that isn't ok is kept
   // for W1, so no write is lost unseen (Windows CI #363: `post`'s create, the one after the 34 loops, was refused unread
-  // and TXT2 found no sign). `rate` comes from the busy meter (server/requestwire.ts: 3 s of the authority's time per
+  // and TXT2 found no sign). `rate` comes from the busy meter (server/request-wire.ts: 3 s of the authority's time per
   // connection per 10 s, which a loaded host spends sooner) or the authority's own act rate (authority/gate.js); both
   // refuse before anything is written, so only `rate` is sent again. An evaluate that threw, or a reply with no refusal
   // in it, may have landed (a create sent twice would mint a second entity), so those go to W1 too
@@ -87,7 +87,7 @@ try {
   const empty = (id: string, pos: number[], components: any = {}) => write("create", { id, components: { transform: { pos }, ...components } });
 
   // ---- PRIV: an untrusted link is never fetched for a viewer who hasn't opted in ----
-  check("PRIV0 the viewer hasn't opted in (the default)", (await page(`return (await import('/lib/mediaprefs.js')).allowUntrusted();`)) === false);
+  check("PRIV0 the viewer hasn't opted in (the default)", (await page(`return (await import('/lib/media-prefs.js')).allowUntrusted();`)) === false);
   const n0 = outside.length;
   const p1 = await empty("linkpic", [2, 0, -4], { picture: { src: `https://${UNTRUSTED}/party.png`, description: "a poster from elsewhere" } });
   const s1 = await empty("linkradio", [-2, 0, -4], { sound: { src: `https://${UNTRUSTED}/party.mp3`, description: "music from elsewhere" } });
@@ -101,9 +101,9 @@ try {
     !sawHost(UNTRUSTED) && !st1.audio && st1.sb === "untrusted" && st1.pb === "untrusted" && st1.plate && st1.els === 0, { since: outside.slice(n0), st1 });
   const s2 = await empty("hostradio", [0, 0, -6], { sound: { src: `https://${TRUSTED}/live/party.mp3` } });
   check("PRIV3 control: a trusted host's link IS requested (the detector would have seen one)", s2?.ok && await waitFor(`Promise.resolve(true)`) && await (async () => { for (let i = 0; i < 40 && !sawHost(TRUSTED); i++) await sleep(100); return sawHost(TRUSTED); })(), outside.slice(n0));
-  await evalJson(`(() => { document.querySelector('#sec-safety-tab')?.click(); return true; })()`);   // the row itself, not the pref's setter (videopanel.js 🛡 safety)
+  await evalJson(`(() => { document.querySelector('#sec-safety-tab')?.click(); return true; })()`);   // the row itself, not the pref's setter (video-panel.js 🛡 safety)
   const clicked = await waitFor(`(() => { const cb = document.querySelector('#sec-safety input[type=checkbox]'); if (!cb || cb.checked) return false; cb.click(); return true; })()`, 4000);
-  const pref = await page(`return (await import('/lib/mediaprefs.js')).allowUntrusted();`);
+  const pref = await page(`return (await import('/lib/media-prefs.js')).allowUntrusted();`);
   const both = () => [".png", ".mp3"].every((x) => outside.some((u) => u.includes(UNTRUSTED) && u.endsWith(x)));
   for (let i = 0; i < 50 && !both(); i++) await sleep(100);   // both links, so PRIV4b's control isn't a race
   check("PRIV4 the viewer opts in (Settings › 🛡 safety's row, clicked): the pref is on and now the same links are requested (the gate, removed live, is seen)", clicked && pref === true && sawHost(UNTRUSTED), { clicked, pref, seen: outside.filter((u) => u.includes(UNTRUSTED)) });
@@ -119,7 +119,7 @@ try {
     await evalJson(`({ tab: document.querySelector('#sec-safety-tab')?.title ?? null, body: (document.querySelector('#sec-safety')?.textContent ?? '').slice(0, 120) })`));
 
   // ---- MAT: a material worn from an untrusted link comes off when the viewer stops allowing them ----
-  await page(`(await import('/lib/mediaprefs.js')).setAllowUntrusted(true); return true;`);
+  await page(`(await import('/lib/media-prefs.js')).setAllowUntrusted(true); return true;`);
   await empty("telly", [0, 0, -8]);
   await waitFor(`import('/lib/world.js').then((m) => m.entities.has('telly'))`);
   await page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'); const mesh = new c.THREE.Mesh(new c.THREE.PlaneGeometry(1, 1), new c.THREE.MeshStandardMaterial());
@@ -127,7 +127,7 @@ try {
   await write("set", { id: "telly", component: "material", value: { node: "screen", texture: `https://${MATHOST}/screen.png` } });
   const wornNow = `import('/lib/realize/material.js').then((m) => ({ worn: m._worn.has('telly'), own: window.__screen.mesh.material === window.__screen.original, map: !!window.__screen.mesh.material.map }))`;
   check("MAT1 (setup) with untrusted links allowed, a material on a link is worn: the node's mesh wears a textured clone", await waitFor(`${wornNow}.then((s) => s.worn && !s.own && s.map)`, 8000), await evalJson(wornNow));
-  await page(`(await import('/lib/mediaprefs.js')).setAllowUntrusted(false); return true;`);
+  await page(`(await import('/lib/media-prefs.js')).setAllowUntrusted(false); return true;`);
   check("MAT2 …turning untrusted links off takes it off: nothing worn, the mesh's own material back", await waitFor(`${wornNow}.then((s) => !s.worn && s.own)`, 4000), await evalJson(wornNow));
 
   // ---- PIC: a quad of its own, the image's aspect ----
@@ -172,7 +172,7 @@ try {
 
   // ---- LA: look-at the viewer ----
   await empty("statue", [4, 0, 0], { "look-at": { target: "@viewer", speed: 0 } });
-  const la = await (async () => { for (let i = 0; i < 60; i++) { const r = await page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'), l = await import('/lib/realize/lookats.js'); l.tickLookAt();
+  const la = await (async () => { for (let i = 0; i < 60; i++) { const r = await page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'), l = await import('/lib/realize/look-ats.js'); l.tickLookAt();
       const o = w.entities.get('statue'); if (!o) return null; const p = o.getWorldPosition(new c.THREE.Vector3()), e = c.camera.getWorldPosition(new c.THREE.Vector3());
       const f = new c.THREE.Vector3(0, 0, 1).applyQuaternion(o.getWorldQuaternion(new c.THREE.Quaternion())); const to = e.sub(p); to.y = 0; to.normalize(); f.y = 0; f.normalize();
       return { dot: f.dot(to), live: l._lookats.size };`); if (r && r.dot > 0.99) return r; await sleep(100); } return null; })();
@@ -183,7 +183,7 @@ try {
   await waitFor(`import('/lib/world.js').then((m) => m.entities.has('kiosk'))`);
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`);
   await waitFor(`document.body.classList.contains('build-mode')`);
-  await page(`(await import('/lib/scenegraph.js')).sceneSelect('kiosk'); return true;`);
+  await page(`(await import('/lib/scene-graph.js')).sceneSelect('kiosk'); return true;`);
   check("STO1 the Inspector shows its Story card, title and text", await waitFor(`(() => { const f = document.querySelector('[data-frame="inspector"]'); if (!f) return false; const vals = [...f.querySelectorAll('input,textarea')].map((x) => x.value); return vals.includes('The first marker tree') && vals.some((v) => v.includes('renewing')); })()`, 6000),
     await evalJson(`[...(document.querySelector('[data-frame="inspector"]')?.querySelectorAll('input,textarea') ?? [])].map((x) => x.value).slice(0, 12)`));
 

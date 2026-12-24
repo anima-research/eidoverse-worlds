@@ -18,7 +18,7 @@ const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 
 try {
   const pg = await page(), errs = []; pg.on('pageerror', (e) => errs.push(String(e).slice(0, 200))); pg.on('console', (m) => { if (m.type() === 'error' && /TSL|THREE|shader|INVALID/i.test(m.text())) errs.push(m.text().slice(0, 200)); });
   await pg.addInitScript(SKY_GUARD);
-  // slots=0: the room's lamp is lit by the cluster grid (render/clusterlights.js), as every lamp past the pool is
+  // slots=0: the room's lamp is lit by the cluster grid (render/cluster-lights.js), as every lamp past the pool is
   await pg.goto(`${world.origin}/?world=lab&name=labby&key=${world.key}&lite=0&webgl=1&slots=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 200000 });
   const ev = (f, a) => evalTimeout(pg, f, a, 200000), wait = (what, f, ms = 90000) => until(what, () => pg.evaluate(f), { ms, step: 100 });
@@ -44,7 +44,7 @@ try {
       moved: (a, b, v) => { const p = __t.pics[a][v], q = __t.pics[b][v]; let m = 0, s = 0; for (let k = 0; k < p.length; k++) { const d = Math.abs(p[k] - q[k]); m = Math.max(m, d); s += d; } return { most: m, mean: +(s / p.length).toFixed(3) }; } };
     return { left, inside, outside };
   });
-  await wait('the room stands loaded, under its sky', async () => { const { pending } = await import('/lib/render/scheduler.js'), { laneBusy } = await import('/lib/render/loadwork.js'), S = await import('/lib/sky/sky.js'), { entities } = await import('/lib/world.js'); return pending() === 0 && !laneBusy() && !!S.skyImpl() && entities.size >= 9; });
+  await wait('the room stands loaded, under its sky', async () => { const { pending } = await import('/lib/render/scheduler.js'), { laneBusy } = await import('/lib/render/load-work.js'), S = await import('/lib/sky/sky.js'), { entities } = await import('/lib/world.js'); return pending() === 0 && !laneBusy() && !!S.skyImpl() && entities.size >= 9; });
   await ev(() => __t.look('none')); await pause('the clouds drift as long as the probe will take', 15000); await ev(() => __t.look('again'));   // twice: how much two pictures of the same thing differ here
   await ev(async () => { await __t.mk('probe', [0, 1.5, 0], { zone: { shape: 'box', size: [4, 3, 4] }, 'reflection-probe': {} }); });
   await wait('the room\'s picture is in its reflections', () => (EW.reflections().shown[0] === 1 && EW.reflections().installed) || !!EW.reflections().off); await ev(() => __t.look('room'));
@@ -76,7 +76,7 @@ try {
   check('MR2 a builder\'s mark, drawn for me alone, is not in it', mir.on.mag > 20 && mir.on.cyan === 0 && mir.off.fp, JSON.stringify(mir.on));
   check('MR3 two mirrors facing each other: the world is drawn once more, for the one in view', mir.on.n === 2 && mir.on.live === 1 && mir.on.passes === 1 && mir.off.passes === 0, JSON.stringify(mir));
   // a mirror seen for a moment while the queue that makes shaders is busy, and out of sight when its turn comes
-  const late = await ev(async () => { const { settings } = await import('/lib/settings.js'), C = await import('/lib/player/controller.js'), { renderer } = await import('/lib/core.js'), { warm } = await import('/lib/render/warmqueue.js'), S = Math.SQRT1_2, at = C.myState.pos.clone();
+  const late = await ev(async () => { const { settings } = await import('/lib/settings.js'), C = await import('/lib/player/controller.js'), { renderer } = await import('/lib/core.js'), { warm } = await import('/lib/render/warm-queue.js'), S = Math.SQRT1_2, at = C.myState.pos.clone();
     const frames = async (n, yaw, stop = () => false) => { for (let i = 0; i < n && !stop(); i++) { C.setCamYaw(yaw); await new Promise((q) => requestAnimationFrame(q)); } };
     for (const id of EW.mirrors().mirrors) await __t.sendRequest('delete', { id }); await frames(400, 0, () => !EW.mirrors().mirrors.length);
     let made = 0, go; const compile = renderer.compileAsync; renderer.compileAsync = function (s, cam, ...more) { if (cam?.name === 'mirror') made++; return compile.call(this, s, cam, ...more); };

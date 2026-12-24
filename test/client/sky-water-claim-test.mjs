@@ -54,7 +54,7 @@ mock.module(lib('assets.js'), () => ({
 const worldHooks = [], state = { st: { entities: {} } };
 const worldEvent = (ev) => { for (const fn of worldHooks) fn(ev); };
 mock.module(lib('state.js'), () => ({ state, onWorldChange(fn) { worldHooks.push(fn); } }));
-mock.module(lib('realize/watervolumes.js'), () => ({ dryAt: () => float(0) }));   // no dry pockets
+mock.module(lib('realize/water-volumes.js'), () => ({ dryAt: () => float(0) }));   // no dry pockets
 
 // ---- realize/structure.js's neighbours: no colliders, no anchors, the built-in palette -----------------------------
 const entities = new Map();
@@ -63,7 +63,7 @@ mock.module(lib('render/materials.js'), () => ({ prepareObject() {} }));
 mock.module(lib('colliders.js'), () => ({ fitStructureBoxes: () => 0, removeStructureBoxes() {}, removeCollider() {}, fitCollider() {} }));
 mock.module(lib('defs.js'), () => ({ defsRegistry: async () => ({}) }));
 mock.module(lib('realize/models.js'), () => ({ applyHidden() {} }));
-mock.module(lib('realize/models_field.js'), () => ({ collisionOwnedElsewhere: () => false, offIn: () => false, hiddenIn: () => false }));
+mock.module(lib('realize/models-field.js'), () => ({ collisionOwnedElsewhere: () => false, offIn: () => false, hiddenIn: () => false }));
 
 localStorage.setItem('ew-cloud-quality', 'medium');
 const sky = await import('../../client/lib/sky/sky.js');
@@ -81,7 +81,7 @@ try {
   check('the sky does not own the water sheet', !owned.includes(sheet), owned.map((o) => o.name || o.type));
   check('…nor its underside', !owned.includes(under));
 
-  // a dive: watervolumes.js calls this every frame while the camera is below a surface
+  // a dive: water-volumes.js calls this every frame while the camera is below a surface
   under.visible = true;   // showUnderside, eye under the level
   sky.hideSkyForWater(true);
   check('under water, the sheet is still drawn', sheet.visible === true);

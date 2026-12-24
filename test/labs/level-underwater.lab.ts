@@ -17,7 +17,7 @@ try {
     const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('401')) errors.push(m.text()); });
     // The ground builder is upstream's engine module (/library/eidoverse/terrain.js), not in this repo; a test
-    // preview's library may not carry it. Stand in with this repo's own height law (shared/terrainmath.js — the
+    // preview's library may not carry it. Stand in with this repo's own height law (shared/terrain-math.js — the
     // law the server and agents use), so the water fills real lows; never fetched from any other server.
     // ENGINE_LIB=<dir of upstream eidoverse/*.js> runs the REAL engine modules (terrain, sky, weather — the weather
     // system wraps transparent materials, which a stand-in would never exercise); otherwise a stand-in ground.
@@ -34,14 +34,14 @@ try {
       const { camera, renderer, scene } = await import('/lib/core.js');
       const { CONFIG } = await import('/lib/base.js'); CONFIG.renderer = true;   // we drive the camera
       const { applyTerrainState } = await import('/lib/world.js');
-      const { THREE } = await import('/lib/core.js'), tm = await import('/shared/terrainmath.js');
+      const { THREE } = await import('/lib/core.js'), tm = await import('/shared/terrain-math.js');
       if (!realEngine) (globalThis as any).makeTerrain = (args: any) => {
         const p = tm.terrainParams(args), h = tm.makeHeightField(p), geo = new THREE.PlaneGeometry(p.size, p.size, 128, 128).rotateX(-Math.PI / 2);
         const pos = geo.attributes.position; for (let i = 0; i < pos.count; i++) pos.setY(i, h(pos.getX(i), pos.getZ(i)));
         geo.computeVertexNormals();
         return { mesh: new THREE.Mesh(geo, new THREE.MeshStandardNodeMaterial({ color: 0x7a8a5a, roughness: 0.95 })), heightAt: h };
       };
-      const lw = await import('/lib/water.js'), wv = await import('/lib/realize/watervolumes.js'); (globalThis as any).__lvlDebug = [];
+      const lw = await import('/lib/water.js'), wv = await import('/lib/realize/water-volumes.js'); (globalThis as any).__lvlDebug = [];
       // a level at the ground's 35th percentile: a third of the square floods, whatever the seed makes
       const { heightAt } = await import('/lib/terrain.js');
       // applyTerrainState queues the build (world.js enqueueWorldBuild): wait for each to land

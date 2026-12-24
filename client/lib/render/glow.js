@@ -1,8 +1,8 @@
 // glow — Godot 4's Environment glow as the two pictures that draw it share it: the desktop's post pipeline (post.js, whose
-// header maps Godot's numbers) and a PC headset's eyes (eyeglow.js). The world's fields, the uniforms they land in, the high
+// header maps Godot's numbers) and a PC headset's eyes (vr-glow.js). The world's fields, the uniforms they land in, the high
 // pass, and the blend over the scene.
 import { settings } from '../settings.js';
-import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
+import { COMPONENTS } from '../../../shared/protocol/component-spec.js';
 import { Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix } from 'three/tsl';
 
 // absent = Godot latest's default for each field (the registry's absentMeans say the same)

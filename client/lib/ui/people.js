@@ -1,6 +1,6 @@
 import { CONFIG, bus, report } from '../base.js';
 import { net, identities, guests, sendRequest, replica } from '../net.js';
-import { contextMenu, closeContextMenu } from '../edit/fieldpanels.js';
+import { contextMenu, closeContextMenu } from '../edit/field-panels.js';
 import * as R from '../../../shared/protocol/roles.js';
 import { plainRefusal } from '../../../shared/protocol/refusal.js';
 import { listOf, setListed, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
@@ -299,7 +299,7 @@ function openCanForm(display, surface) {
   else { surface.strip.innerHTML = ''; surface.strip.append(host); }
 }
 
-bus.on('warned', (m) => { import('../xr/xrask.js').then(({ xrActive, chooseXR }) => (xrActive()
+bus.on('warned', (m) => { import('../xr/xr-ask.js').then(({ xrActive, chooseXR }) => (xrActive()
   ? chooseXR({ title: moderatorHeader(CONFIG.world), body: `${m.by} warned you: ${String(m.reason ?? '')}`, choices: [{ v: 'ok', label: 'I understand' }], cancel: 'ok' })
-  : import('../edit/confirmcenter.js').then(({ confirmCenter }) => confirmCenter({ title: moderatorHeader(CONFIG.world), body: `${m.by} warned you: ${String(m.reason ?? '')}`, ok: 'I understand', cancel: 'Close' })))).catch((e) => report('warned', e)); });
+  : import('../edit/confirm-center.js').then(({ confirmCenter }) => confirmCenter({ title: moderatorHeader(CONFIG.world), body: `${m.by} warned you: ${String(m.reason ?? '')}`, ok: 'I understand', cancel: 'Close' })))).catch((e) => report('warned', e)); });
 export { closeContextMenu };

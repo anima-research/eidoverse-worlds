@@ -3,7 +3,7 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/blueprint-test.ts
 //
 // 6. the door's publish (@world blueprints:<hash>) and create {from: <hash>, at} on a scratch world
-//    (test/harness/scratchworld.ts): the record, the copy's tree, its local poses, one act, the door's undo
+//    (test/harness/scratch-world.ts): the record, the copy's tree, its local poses, one act, the door's undo
 // 7. the agent's blueprints / create {from} / look() over the library, its door the scratch door
 //
 // (Sections 1–3, the v1 record API's pure functions, went with it: no runtime caller; 4, 5, 8 went with protocol v1.)
@@ -13,7 +13,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { inspectSchema, fieldAt } from "../../shared/editschema.js";
+import { inspectSchema, fieldAt } from "../../shared/edit-schema.js";
 import { suite } from "../gate/suite.ts";
 // config.ts makes WORLDS_DIR at import: keep the bench out of the repo's worlds/
 const SCRATCH = mkdtempSync(join(tmpdir(), 'ew-blueprint-'));
@@ -28,7 +28,7 @@ const partOf = (E: any, copy: string, key: string) => Object.keys(E).find((x) =>
 const LAMP = 'eidoverse/assets/models/lamp.glb';
 // ---- 6. the door's publish and create {from} ------------------------------------------
 console.log('\n6. publish → @world blueprints:<hash>; create {from: hash, at} → the copy (the real door, a scratch world)');
-const { scratchWorld } = await import('../harness/scratchworld.ts');
+const { scratchWorld } = await import('../harness/scratch-world.ts');
 const { worldPose } = await import('../../shared/hierarchy.js');
 const { qFromYaw, qNorm } = await import('../../shared/rot.js');
 const near = (a: number[], b: number[], e = 2e-3) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= e);
@@ -121,7 +121,7 @@ let HV = '';   // the record's hash, "sha256:<hex>"
   check('the shade is locked (lock is a bool again: recut C11), spins, and carries no rotation order (the order is the viewer\'s)',
     shade?.lock === true && shade?.motion?.type === 'spin' && !Object.keys(shade ?? {}).some((k) => /rot-?order|726f744f72646572/i.test(k)), J(shade));
   // the viewer's order stays on the viewer: the editor reads the copy in whatever order this viewer chose, and placing
-  // the copy wrote none (PROTOCOL §9.1; client/lib/edit/viewprefs.js keeps it)
+  // the copy wrote none (PROTOCOL §9.1; client/lib/edit/view-prefs.js keeps it)
   check('…and a viewer reading the copy in ZXY reads it in ZXY, from its own settings', fieldAt(inspectSchema(shade, id('shade')!, { rotOrder: 'ZXY' }), 'rot.order')?.value === 'ZXY'
     && fieldAt(inspectSchema(shade, id('shade')!), 'rot.order')?.value === 'XYZ');
   check('the glow is an Empty whose light burns at noon; the base collides as a box', glow.model === undefined && glow?.light?.daytime === 'full' && glow.light.color === 0xff8800 && E.desk2?.collider?.shape === 'box', J([glow, E.desk2.comp]));

@@ -1,7 +1,7 @@
 import { MOVER, bodyBox, bodyScale, floorStep, sweep } from "../../mover.js";
-import { COMPONENTS } from "../componentspec.js";
-import { livePoses, digestOf, restEta, ENGINES, carried, TICK_MS, engineName, stampOf } from "../simlayer.js";
-import { HAND_Y } from "../physconst.js";
+import { COMPONENTS } from "../component-spec.js";
+import { livePoses, digestOf, restEta, ENGINES, carried, TICK_MS, engineName, stampOf } from "../sim-layer.js";
+import { HAND_Y } from "../phys-const.js";
 import { r3, noNeg0 } from "../round.js";
 import { heldQNow } from "../../rot.js";
 import { UP } from "./ctx.js";

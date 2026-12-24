@@ -17,7 +17,7 @@ import { WorldAgent } from "../../mcpl/agent.ts";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { describeHere, planStructure } from "../../shared/structure.js";
-import { NAV_STEP } from "../../shared/navgrid.js";
+import { NAV_STEP } from "../../shared/nav-grid.js";
 import { destinationOf } from "../../shared/places.js";
 
 let failures = 0;
@@ -1157,7 +1157,7 @@ console.log("\nGreptile's review of October 19: a floor walk's lowest ground, th
   // A laid body's floor is found from its feet, RAGDOLL_ROOT_DROP above its
   // root, for a takeoff, a spot it names, and the tick: from the root it was
   // the terrain's.
-  const { devFlightProvider } = await import("../../shared/flightcap.js");
+  const { devFlightProvider } = await import("../../shared/flight-cap.js");
   const WINGED = ["Hip", "Spine02", "Head", "L_Wing_Upper", "L_Wing_Upper_1", "R_Wing_Upper", "R_Wing_Upper_1", "L_Wing_Lower", "R_Wing_Lower"];
   const flier = (laid: boolean) => {
     const ag = agentIn(upperY);

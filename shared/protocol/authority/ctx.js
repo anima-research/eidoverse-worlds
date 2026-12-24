@@ -9,7 +9,7 @@ export const CTX = {
 export const UP = {};
 export const clockMs = () => globalThis.performance?.now?.() ?? Date.now();
 /** The time durable writes have waited on the disk so far, in ms (a running sum): the busy meter bills the authority's time
- *  less this (server/worldlog.ts requestSync), as the work clock does, so a slow fsync is never billed as work (Carbon r3 MUST 2). */
+ *  less this (server/world-log.ts requestSync), as the work clock does, so a slow fsync is never billed as work (Carbon r3 MUST 2). */
 export const DISK = { ms: 0 };
 /** Run fn (a durable write) off the request's work clock: its time moves CTX.work.until along with it. `disk` false: not a
  *  disk wait (a script's run, which DUTY meters), so it stays on the busy meter. */

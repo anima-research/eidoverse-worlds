@@ -13,13 +13,13 @@ export async function askKit({ page: openPage = null } = {}) {
   pg.on('pageerror', (e) => errs.push(String(e)));
   // a native dialog in a headset is the bug: record it and dismiss it so the page doesn't hang on it
   pg.on('dialog', (d) => { dialogs.push(`${d.type()}: ${d.message().slice(0, 60)}`); d.dismiss().catch(() => {}); });
-  const xrOn = () => pg.evaluate(async () => (await import('./lib/xr/xrask.js')).xrActive());
+  const xrOn = () => pg.evaluate(async () => (await import('./lib/xr/xr-ask.js')).xrActive());
   // ---- the page's side: one helper object per page load (a reload starts it over) ----
   // __px.pull aims a laser at a DOM point inside quad `id` and pulls the trigger: the real pick → mousedown/up/click path.
   // __r holds what page-side promises settled to ('unsettled' until then), so the probe waits on them from here.
   const install = () => pg.evaluate(async () => {
-    const dq = await import('./lib/xr/domquad.js'); const THREE = await import('three');
-    const ask = await import('./lib/xr/xrask.js');
+    const dq = await import('./lib/xr/dom-quad.js'); const THREE = await import('three');
+    const ask = await import('./lib/xr/xr-ask.js');
     // a hand ray aimed at DOM point `pt` (client coords of the offscreen frame) on quad `id`
     const ray = (id, pt) => {
       const mesh = dq.domQuadMesh(id), dom = dq.domQuadTexture(id).dom, fr = dom.getBoundingClientRect();
@@ -60,20 +60,20 @@ export async function askKit({ page: openPage = null } = {}) {
   const R = (name) => pg.evaluate((n) => globalThis.__r[n], name);                            // a tracked promise's value
   const settledR = (name, what) => S(what, (n) => globalThis.__r[n] !== 'unsettled' && globalThis.__r[n] !== undefined, name);
   const askTitle = () => pg.evaluate(() => globalThis.__px.ask.xrAskState()?.title ?? null);
-  // …and drawn: a press in the frame that showed it doesn't count (xrask.js answer), as no person could have seen it yet
+  // …and drawn: a press in the frame that showed it doesn't count (xr-ask.js answer), as no person could have seen it yet
   const asked = (re, what) => S(what, (src) => { const st = globalThis.__px.ask.xrAskState(); return new RegExp(src, 'i').test(st?.title ?? '') && st.live !== false; }, re.source, 240000);
   // in the headset, with the quads mounted (on xr:domquads, after the session starts; each mesh is built when first shown)
   const inVR = async () => { if (!(await xrOn())) await enterVR(pg); await install(); await S('the ask and keyboard quads are mounted', () => ['ask', 'keyboard'].every((id) => globalThis.__px.dq.domQuadIds().includes(id))); };
   const outVR = async () => { if (await xrOn()) await exitVR(pg); };
 
   const stored = () => pg.evaluate(() => { try { return JSON.parse(localStorage.getItem('eido.audio.prefs') || '{}').sttConsent ?? null; } catch { return 'unreadable'; } });
-  // never asked: the stored prefs cleared, as another tab of this world would (voiceconsent.js reads them again); a
+  // never asked: the stored prefs cleared, as another tab of this world would (voice-consent.js reads them again); a
   // headset question a row left open is dismissed by leaving VR, as a person taking the headset off does
   const fresh = async () => {
     if (await pg.evaluate(() => !!globalThis.__px?.ask?.xrAskState())) await outVR();
     await pg.evaluate(() => { localStorage.removeItem('eido.audio.prefs'); dispatchEvent(new StorageEvent('storage', { key: 'eido.audio.prefs', newValue: null })); return true; });
   };
-  const startConsent = () => pg.evaluate(async () => globalThis.__px.track('cr', (await import('./lib/audio/voiceconsent.js')).ensureSttConsent()));
+  const startConsent = () => pg.evaluate(async () => globalThis.__px.track('cr', (await import('./lib/audio/voice-consent.js')).ensureSttConsent()));
   // the XR framebuffer at its smallest: no row reads a pixel
   await pg.goto(`${world.origin}/?world=staging&name=askprobe&key=${world.key}&xr=1&xrres=0.2`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await visorShown(pg);

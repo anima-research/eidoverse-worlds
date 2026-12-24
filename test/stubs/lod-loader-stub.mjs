@@ -24,19 +24,19 @@ export const renderer = {
 export const report = (where, e) => { console.error(`[report] ${where}`, e); };
 export const CONFIG = {};
 
-// ---- loadwork.js ------------------------------------------------------------
+// ---- load-work.js ------------------------------------------------------------
 export const beginWork = () => ({ phase() {}, async yield() {}, async tick() {}, end() {} });
 export const enqueue = (fn) => Promise.resolve().then(fn);
 export const nextFrame = () => Promise.resolve();
 export const loadNote = () => {};
 export const laneBusy = () => false;
 
-// ---- warmqueue.js -----------------------------------------------------------
+// ---- warm-queue.js -----------------------------------------------------------
 export const warm = (label, fn) => Promise.resolve().then(fn);
 export const warmDepth = () => Promise.resolve();
 export const P_GATE = 0, P_MODEL = 1, P_AMBIENT = 2;
 export const warmStats = () => ({ pending: 0, running: false });
 
-// ---- materials.js / draw_batches.js ----------------------------------------
+// ---- materials.js / draw-batches.js ----------------------------------------
 export const prepareObject = () => {};
 export const markDrawBatchSource = () => {};

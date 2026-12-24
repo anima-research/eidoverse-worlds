@@ -500,7 +500,7 @@ console.log("\n━━ agent: activity dial — the sense is the agent's own to t
   agent.close();
 }
 {
-  const { LEAVE_REASONS, leaveReasonOf, leavePhrase } = await import("../../shared/presencewire.js");
+  const { LEAVE_REASONS, leaveReasonOf, leavePhrase } = await import("../../shared/presence-wire.js");
   const phrases = LEAVE_REASONS.map((r: string) => leavePhrase(r));
   check("#58 leaveReasonOf normalizes unknown/absent values to 'left' and leavePhrase maps all four reasons distinctly",
     leaveReasonOf("timed-out") === "timed-out" && leaveReasonOf("bogus") === "left" && leaveReasonOf(undefined) === "left"

@@ -1,4 +1,4 @@
-// A LAMP'S SHADOW MAP IS DRAWN AGAIN ONLY WHEN SOMETHING IT SHOWS HAS CHANGED (client/lib/render/shadowcache.js).
+// A LAMP'S SHADOW MAP IS DRAWN AGAIN ONLY WHEN SOMETHING IT SHOWS HAS CHANGED (client/lib/render/shadow-cache.js).
 //
 // A point lamp's map is six passes of everything it reaches. Drawn every frame, one lamp was 90 to 160 draw calls in the greybox
 // room. Godot redraws a positional shadow only when it is dirty (renderer_scene_cull.cpp at 8f2e46bca3, :230-232, :1738-1746,
@@ -28,7 +28,7 @@ if (CASE) {
   plugin({ name: 'core-stub', setup(build) {
     stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-    stubResolve(build, /^(\.\.?\/)+(render\/)?warmqueue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
+    stubResolve(build, /^(\.\.?\/)+(render\/)?warm-queue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
     if (CASE === 'main') stubResolve(build, /^\.\/render\.js$/, () => ({ path: here('../stubs/render-world-stub.mjs') }));   // capture.js's renderWorld (SN1)
   } });
   localStorage.removeItem('ew-shadows');
@@ -40,7 +40,7 @@ if (CASE) {
   const world = new THREE.Scene();
   Object.assign(stub.scene, { add: (...o) => world.add(...o), remove: (...o) => world.remove(...o), children: world.children, visible: true, layers: world.layers });
   const scene = stub.scene;
-  const rig = await import('../../client/lib/render/lightrig.js');
+  const rig = await import('../../client/lib/render/light-rig.js');
   const { settings } = await import('../../client/lib/settings.js');
   const rows = [];
   const check = (name, ok, note = '') => rows.push([name, Boolean(ok), typeof note === 'string' ? note : JSON.stringify(note)]);
@@ -328,7 +328,7 @@ if (CASE) {
     globalThis.__renderWorld = () => { world.updateMatrixWorld(true); scene.onBeforeRender(renderer, scene, camera, null); };
     chair.position.z += 0.2; frames(2);
     chair.position.z -= 0.2;
-    const h0 = ho(A); captureFrame();   // no rig update between (the snap path: net_capture.js, outside the frame loop)
+    const h0 = ho(A); captureFrame();   // no rig update between (the snap path: net-capture.js, outside the frame loop)
     check('SN1 a capture right after a caster moves asks its lamp\'s map to redraw for that render', ho(A) - h0 === 1, { handoffs: ho(A) - h0, c: cache(A) });
     frames(3); }
 

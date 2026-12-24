@@ -1,11 +1,11 @@
 // gate: lane=browser timeout=480 os=linux
 // render-clusters-check — the lamps past the light pool, drawn by the real client in headless Chromium (WebGL 2):
 //   CL  a lamp lights a wall the same from the cluster grid as from a pool slot (a point lamp, a spot)
-//       and an oval spot (ovalspot.js) with a picture on it (light.projector), turned about its beam
+//       and an oval spot (oval-spot.js) with a picture on it (light.projector), turned about its beam
 //   SA  no program samples more textures than a 16-unit device has: a fully mapped PBR mesh, terrain, water and grass,
 //       each lit by the sun's shadow, ten shadowed lamps (more than ultra has whole layers for), the grid and the world's ambient occlusion.
 //       bounce light's unit is not in it. The table it prints is the count per kind; whoever adds one too many sees SA1
-//       fail here and not a black material on a Quest (lightrig.js counts them, above its light pools)
+//       fail here and not a black material on a Quest (light-rig.js counts them, above its light pools)
 //   bun test/client/render-clusters-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
 import { PNG } from "pngjs";
@@ -39,7 +39,7 @@ const SEED = `(() => {
 })();`;
 const FRAME_MS = Math.round(10000 * WAIT_SCALE);
 const settle = async (what: string, min = 40, quiet = 40) => {
-  await js(`const g = globalThis, [w, l, k] = await Promise.all([import('/lib/render/warmqueue.js'), import('/lib/render/loadwork.js'), import('/lib/sky/sky.js')]);
+  await js(`const g = globalThis, [w, l, k] = await Promise.all([import('/lib/render/warm-queue.js'), import('/lib/render/load-work.js'), import('/lib/sky/sky.js')]);
     g.__busy = () => { const s = w.warmStats(); return s.pending > 0 || s.running || l.laneBusy() || k.skyBusy(); }; g.__s = { f0: g.__frames, last: g.__progs.length, quiet: g.__frames }; return true;`);
   for (;;) {
     const r = await js(`const g = globalThis, s = g.__s;
@@ -56,7 +56,7 @@ const open = async (query: string, world = WORLD) => {
   await until("The client has finished loading the world.", () => js("return (await import('/lib/boot.js')).bootDone();").catch(() => false), { ms: 120000 });
 };
 // what stands in the picture for a tier's count: the sun, `casters` shadow-asking lamps, two shadow-asking spots, lamps past the pool
-const LAMPS = `const rig = await import('/lib/render/lightrig.js'), { THREE, scene } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), at = c.myState.pos.clone();
+const LAMPS = `const rig = await import('/lib/render/light-rig.js'), { THREE, scene } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), at = c.myState.pos.clone();
   for (let i = 0; i < 8; i++) rig.requestLight('sa:p' + i, { authored: true, shadows: true, intensity: 14, range: 8, pos: [at.x + (i % 4) * 2 - 3, at.y + 2.5, at.z - 4 - Math.floor(i / 4) * 2] });
   for (let i = 0; i < 2; i++) rig.requestLight('sa:s' + i, { authored: true, shadows: true, intensity: 30, range: 10, pos: [at.x + i * 3 - 1.5, at.y + 4, at.z - 5], q: [-0.7071, 0, 0, 0.7071], spot: { angle: 0.6, inner: 0.4 } });
   for (let i = 0; i < 12; i++) rig.requestLight('sa:g' + i, { authored: true, intensity: 10, range: 6, pos: [at.x + (i % 6) * 2 - 5, at.y + 2, at.z - 9 - Math.floor(i / 6) * 2] });`;
@@ -75,7 +75,7 @@ try {
 
   // ---- CL: one lamp 2 m from a grey wall, 60 m from spawn (nothing else lights it but the scene's rest lights). Lit from a
   // pool slot, then from the grid (four important lamps far under the floor take the pool), then the same for a spot.
-  const lit = (lamps: string) => js(`const { THREE, scene } = await import('/lib/core.js'), rig = await import('/lib/render/lightrig.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), M = await import('/lib/render/materials.js');
+  const lit = (lamps: string) => js(`const { THREE, scene } = await import('/lib/core.js'), rig = await import('/lib/render/light-rig.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), M = await import('/lib/render/materials.js');
     const at = c.myState.pos.clone().add(new THREE.Vector3(60, 0, 0)), g = new THREE.Group();
     const wall = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 0.3), new THREE.MeshStandardNodeMaterial({ color: 0x9a9a9a, roughness: 0.6 })); wall.position.set(at.x, at.y + 2.5, at.z - 3);
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 20), new THREE.MeshStandardNodeMaterial({ color: 0xffffff, metalness: 1, roughness: 0.3 })); ball.position.set(at.x + 1.5, at.y + 1, at.z - 2);
@@ -122,7 +122,7 @@ try {
   const water = await added("water", put("water", { level: 0.4 }));
   const grass = await added("grass", put("grass", { species: "grass", density: 0.1 })   /* a tuft: a whole field took a software renderer minutes a frame */);
   for (const [k, v] of Object.entries({ lamps, pbr, sky, terrain, water, grass })) check(`(setup) ${k} was added and linked programs`, v.r !== false && typeof v.r !== "string" || v.r === lamps.r, `${JSON.stringify(v.r)}; ${v.ns.length} programs, samplers ${JSON.stringify(v.ns)}`);
-  const casting = await js("return (await import('/lib/render/lightrig.js')).rigDebug().shadows.wantsShadows.filter((w) => w.casting).length;");
+  const casting = await js("return (await import('/lib/render/light-rig.js')).rigDebug().shadows.wantsShadows.filter((w) => w.casting).length;");
   check("(setup) ultra with 16 units: ten lamps cast, and ambient occlusion is drawn", casting === 10 && await js("return /ao/.test(EW.post().passes);"), String(casting));
   const all: number[] = await js("return globalThis.__samplers(0);"), failed = all.filter((n) => n < 0).length, top = Math.max(...all);
   console.log(`SAMPLERS at ultra (sun shadow + ten shadowed lamps + grid + occlusion), ${UNITS} units: ${Object.entries(table).map(([k, v]) => `${k}: ${v}`).join("; ")}; most in any program ${top} of ${all.length} programs`);
@@ -131,12 +131,12 @@ try {
   // ---- a picture a spot shines through (cookies.js), turned about its beam, in a world of its own: it takes a texture unit in every program
   await size(480, 270); await open("&slots=4&tier=ultra", PICTURE_WORLD); await settle("the second world", 20, 20);
   await js(`(await import('/lib/render/cookies.js')).setCookieSource(async () => { const v = document.createElement('canvas'); v.width = v.height = 64; const g = v.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(8, 8, 20, 48); g.fillStyle = '#f00'; g.fillRect(28, 8, 28, 16); return v; });
-    const rig = await import('/lib/render/lightrig.js');   // two shadowed spots, one with the picture
+    const rig = await import('/lib/render/light-rig.js');   // two shadowed spots, one with the picture
     for (let i = 0; i < 2; i++) rig.requestLight('ck:s' + i, { authored: true, shadows: true, intensity: 1, range: 1, pos: [i, -80, 0], spot: { angle: 0.6, inner: 0.4 }, projector: i ? null : 'an F' }); return true;`); await settle("a lamp with a picture", 20, 20);
   same(await lit(`['spot', { intensity: 60, range: 9, color: 0xffffff, projector: 'an F', scale: [2, 0.8, 1], pos: [at.x + 1, at.y + 3.5, at.z + 1], q: [-0.2477, -0.0751, 0.2803, 0.9244], spot: { angle: 0.5, inner: 0.3 } }]`), "spot", "an oval spot shining through a picture lights", 12);   // the picture's hard edges: the grid keeps the cone as a cosine in 32 bits
   const full = await js(`const from = globalThis.__progs.length; ${PBR} return from;`); await settle("a fully mapped mesh under a picture", 20, 20);
   const under: number[] = await js(`return globalThis.__samplers(${full});`), any: number[] = await js("return globalThis.__samplers(0);");
-  const still = await js("return (await import('/lib/render/lightrig.js')).rigDebug().shadows.wantsShadows.every((w) => w.casting);");
+  const still = await js("return (await import('/lib/render/light-rig.js')).rigDebug().shadows.wantsShadows.every((w) => w.casting);");
   check(`SA3 with a picture on a lamp a fully mapped mesh still samples no more than ${UNITS}, and the lamps go on casting`, still === true && under.length > 0 && Math.max(...any) <= UNITS && Math.min(...any) >= 0, `mesh ${JSON.stringify(under)}; most ${Math.max(...any)}`);
   const errs: string[] = await js("return globalThis.__errs;");
   check("SA2 no page error while the shadowed room was built", errs.length === 0, errs.slice(0, 3).join(" | "));

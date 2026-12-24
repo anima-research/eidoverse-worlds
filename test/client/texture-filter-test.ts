@@ -54,9 +54,9 @@ globalThis.fetch = (async (input: any, init?: any) => {
 
 const STUB = fileURLToPath(new URL('../stubs/texture-filter-stub.mjs', import.meta.url));
 plugin({ name: 'texture-filter-stub', setup(b) {
-  for (const f of ['^\\./core\\.js$', '^(\\.\\.?/)+(render/)?loadwork\\.js$', '^(\\.\\.?/)+(render/)?warmqueue\\.js$', '^(\\.\\.?/)+(render/)?materials\\.js$', '^(\\.\\.?/)+(render/)?draw_batches\\.js$'])
+  for (const f of ['^\\./core\\.js$', '^(\\.\\.?/)+(render/)?load-work\\.js$', '^(\\.\\.?/)+(render/)?warm-queue\\.js$', '^(\\.\\.?/)+(render/)?materials\\.js$', '^(\\.\\.?/)+(render/)?draw-batches\\.js$'])
     stubResolve(b, new RegExp(f), () => ({ path: STUB }));
-  stubResolve(b, /^\.\.\/(core|render\/warmqueue)\.js$/, (a) => (/\/vegetation\/foliage\.js$/.test(a.importer.replace(/\\/g, '/')) ? { path: STUB } : undefined));
+  stubResolve(b, /^\.\.\/(core|render\/warm-queue)\.js$/, (a) => (/\/vegetation\/foliage\.js$/.test(a.importer.replace(/\\/g, '/')) ? { path: STUB } : undefined));
 } });
 
 const stub: any = await import('../stubs/texture-filter-stub.mjs');
@@ -228,7 +228,7 @@ console.log('EVERY SITE — each anisotropy the client writes is textureAnisotro
     const src = await Bun.file(root + f).text();
     for (const m of src.matchAll(/new HTMLMesh\([^\n]*\n(?:[^\n]*\n){0,8}/g)) if (!/prepareQuadMaterial\(/.test(m[0])) htmlMeshes.push(f);
   }
-  const dq = await Bun.file(root + 'xr/domquad.js').text();
+  const dq = await Bun.file(root + 'xr/dom-quad.js').text();
   const prep = /export const prepareQuadMaterial[\s\S]{0,200}?map\.anisotropy = textureAnisotropy\(/.test(dq);
   check(`X1 ${sites} anisotropy writes in client/lib: none is a fixed level, and every HTMLMesh passes prepareQuadMaterial, which caps its vendored 16`,
     sites >= 9 && fixed.length === 0 && htmlMeshes.length === 0 && prep, { sites, fixed, htmlMeshes, prep }); }

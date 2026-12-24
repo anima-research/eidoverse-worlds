@@ -2,7 +2,7 @@
 // test/protocol/freeze-check.ts — the §F freeze of docs/decisions/LOG-VOCABULARY.md as fixtures: F22–F31 and P3's identity grammar.
 //   F28–F31 feature declarations (shared/protocol/features.js); F24 provenance (shared/protocol/provenance.js; F25, a repair body's, lands with the first repair writer);
 //   F22/F23 the join's hello order (shared/protocol/hello.js, server/server.ts join); F26 a key is not admission;
-//   F27 custody at startup and in backups (server/custodycheck.ts); P3 the person shape is exactly u-{20} | u-{24}.
+//   F27 custody at startup and in backups (server/custody-check.ts); P3 the person shape is exactly u-{20} | u-{24}.
 //   bun test/protocol/freeze-check.ts
 // @ts-nocheck
 import fs from "node:fs"; import path from "node:path"; import os from "node:os"; import crypto from "node:crypto"; import { spawnSync } from "node:child_process";
@@ -15,13 +15,13 @@ import { checkHello, missingFeatures, NEED, helloOf } from "../../shared/protoco
 import { readLog, fold, DIALECT, VERSION } from "../../shared/protocol/fold.js";
 import { PERSON_ID } from "../../shared/protocol/ids.js";
 import { ACTOR_ID } from "../../shared/protocol/names.js";
-import { custodyVerdict, readOnlyCustody, backupManifestOf, checkBackupManifest, MANIFEST } from "../../server/custodycheck.ts";
-import { openLive } from "../harness/labhost.ts";
+import { custodyVerdict, readOnlyCustody, backupManifestOf, checkBackupManifest, MANIFEST } from "../../server/custody-check.ts";
+import { openLive } from "../harness/lab-host.ts";
 import { startServer as startServerIn } from "../harness/harness.ts";
 import { backupWorld } from "../../server/backups.ts";
-import { foundWorld } from "../../server/worldlog.ts";
+import { foundWorld } from "../../server/world-log.ts";
 import { request } from "../../shared/protocol/authority.js";
-import { custodyFileIn } from "../../server/keyfiles.ts";
+import { custodyFileIn } from "../../server/key-files.ts";
 
 const ENGINE = path.resolve(import.meta.dir, "../.."); let pass = 0, fail = 0;
 const check = (name: string, ok: unknown, info?: unknown) => { if (ok) { pass++; console.log(`ok   ${name}`); } else { fail++; console.log(`FAIL ${name}${info === undefined ? "" : " — " + JSON.stringify(info).slice(0, 400)}`); } };
@@ -171,9 +171,9 @@ try {
     check("F22 mcpl/agent.ts sends a valid hello: it joins", !err, err); }
   { const r = spawnSync(process.execPath, ["tools/tend.ts", "here"], { cwd: ENGINE, env: { ...process.env, PORT: String(port6), JOIN_TOKEN: "" }, encoding: "utf8", timeout: 20_000 });
     check("F22 tools/tend.ts sends a valid hello: it joins (exit 0 at the snapshot)", r.status === 0, (r.stderr ?? "") + (r.stdout ?? "")); }
-  { const { WorldClient } = await import("../../services/captionbot/world.ts"); const c: any = new WorldClient({ url: url6, token: "", world: "here", actor: "probe-captions", screenId: "none", agent: false });
+  { const { WorldClient } = await import("../../services/caption-bot/world.ts"); const c: any = new WorldClient({ url: url6, token: "", world: "here", actor: "probe-captions", screenId: "none", agent: false });
     c.connect(); const ok = await tryUntil("the captionbot joins", () => c.open === true, { ms: 10_000, step: 50 }); c.ws.onclose = null; c.ws.close();
-    check("F22 services/captionbot/world.ts sends a valid hello: it joins", !!ok); }
+    check("F22 services/caption-bot/world.ts sends a valid hello: it joins", !!ok); }
   { // S5: one hello helper. Every file that builds a join imports helloOf (the page's inline socket spells it, checked below;
     // this suite's own raw join is the no-hello probe; Python spells it as HELLO)
     const own = new Set(["client/index.html", "test/protocol/freeze-check.ts"]); const bad: string[] = [];

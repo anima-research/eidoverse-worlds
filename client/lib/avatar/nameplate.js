@@ -1,10 +1,10 @@
 import { THREE, camera } from '../core.js';
 import { bus, CONFIG } from '../base.js';
 import { stroke as strokeIcon } from '../ui/icons.js';
-import { plateSize, plateClear, ownClearance, reachAbove, plateBox, CLEAR_MIN, PLATE_W } from './platesize.js';
-import { revealLevel } from './namereveal.js';
-import { crownEstimate, plateGap, plateAnchor, plateOffset, plateViewLift, STAND_SLOTS, DEAD as PLATE_DEAD } from './plateanchor.js';
-import { plateLift } from '../../../shared/bodyscale.js';
+import { plateSize, plateClear, ownClearance, reachAbove, plateBox, CLEAR_MIN, PLATE_W } from './plate-size.js';
+import { revealLevel } from './name-reveal.js';
+import { crownEstimate, plateGap, plateAnchor, plateOffset, plateViewLift, STAND_SLOTS, DEAD as PLATE_DEAD } from './plate-anchor.js';
+import { plateLift } from '../../../shared/body-scale.js';
 import { Fn, userData, positionView, cameraNear, cameraFar, min, viewZToPerspectiveDepth, viewZToReversedPerspectiveDepth,
   viewZToOrthographicDepth } from 'three/tsl';
 
@@ -60,7 +60,7 @@ const makeLabel = (name) => {
   s.userData.aspect = box.h / box.w;
   s.userData.pillH = box.pillH / box.w;
   s.userData.pill = box.pillW / box.w;
-  // whether the viewer can see it, for the hover card (platecard.js): a GPU occlusion query, a frame or two old
+  // whether the viewer can see it, for the hover card (plate-card.js): a GPU occlusion query, a frame or two old
   s.occlusionTest = true;
   s.onBeforeRender = noteOccluded;
   return s;

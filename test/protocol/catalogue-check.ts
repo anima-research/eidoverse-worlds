@@ -1,5 +1,5 @@
 // test/protocol/catalogue-check.ts — a world knows only the models of the catalogue it is handed; there is no silent lab
-// default (the lab table is a suite fixture: test/harness/labmodels.js). Mica 11-04: explicit-catalogue acceptance, a
+// default (the lab table is a suite fixture: test/harness/lab-models.js). Mica 11-04: explicit-catalogue acceptance, a
 // negative control that an uncatalogued model refuses truthfully, and no silent loss of previously valid authored state.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/catalogue-check.ts
 // @ts-nocheck
@@ -8,9 +8,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { scratch, ENGINE } from "../gate/common.ts";
 import { request, worldOf, NO_CATALOGUE } from "../../shared/protocol/authority.js";
-import { openLive } from "../../server/livehost.ts";
+import { openLive } from "../../server/live-host.ts";
 import { digest } from "../../shared/protocol/fold.js";
-import { LAB_CATALOGUE } from "../harness/labmodels.js";
+import { LAB_CATALOGUE } from "../harness/lab-models.js";
 
 let pass = 0, fail = 0;
 const ok = (name, c, info) => { if (c) { pass++; console.log(`ok   ${name}`); } else { fail++; console.log(`FAIL ${name}${info === undefined ? "" : " — " + JSON.stringify(info).slice(0, 300)}`); } };
@@ -44,12 +44,12 @@ const ONE = Object.freeze({ get: (n) => (n === "crate" ? { label: "a crate", siz
   ok("C4 …and the bare authority (worldOf with no catalogue) holds none: it falls back to NO_CATALOGUE, which names nothing", bare.catalogue === null && NO_CATALOGUE.get("crate") === undefined && NO_CATALOGUE.list("").length === 0, bare.catalogue); }
 
 // C5: the suites' lab table is a fixture: it lives in test/, and no runtime file (shared/ server/ mcpl/ client/ services/) imports it (a comment may point at it)
-{ const PAT = "(from|import *\\(|require *\\() *[\"'][^\"']*labmodels";   // an import, a dynamic import (spaced or not), a require
-  const samples = ["import { X } from '../test/harness/labmodels.js'", "await import ('../test/harness/labmodels.js')", "require('../test/harness/labmodels.js')"];
+{ const PAT = "(from|import *\\(|require *\\() *[\"'][^\"']*lab-models";   // an import, a dynamic import (spaced or not), a require
+  const samples = ["import { X } from '../test/harness/lab-models.js'", "await import ('../test/harness/lab-models.js')", "require('../test/harness/lab-models.js')"];
   ok("C5 (self-sample) the pattern sees an import, a spaced dynamic import and a require", samples.every((t) => new RegExp(PAT).test(t)), samples.filter((t) => !new RegExp(PAT).test(t)));
   const g = Bun.spawnSync(["git", "-C", ENGINE, "grep", "-lE", PAT, "--", "shared", "server", "mcpl", "client", "services"]);
   const users = String(g.stdout).split("\n").filter(Boolean);
-  ok("C5 the lab table is test/harness/labmodels.js and no runtime file imports it", g.exitCode === 1 && !fs.existsSync(path.join(ENGINE, "shared/protocol/labmodels.js")) && !users.length && !!LAB_CATALOGUE.get("crate"), users); }
+  ok("C5 the lab table is test/harness/lab-models.js and no runtime file imports it", g.exitCode === 1 && !fs.existsSync(path.join(ENGINE, "shared/protocol/labmodels.js")) && !users.length && !!LAB_CATALOGUE.get("crate"), users); }
 
 console.log(`[catalogue-check] ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

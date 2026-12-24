@@ -24,9 +24,9 @@ import { mock } from 'bun:test';
 import { pause } from '../gate/wait.ts';
 import { suite } from "../gate/suite.ts";
 import { skyNeighbours, twoDomeEngine, lib } from '../stubs/sky-neighbours.mjs';
-import { REST } from '../../client/lib/render/rest.js';
+import { REST } from '../../client/lib/render/scene-defaults.js';
 import { viewState } from '../../shared/protocol/view.js';
-import { COMPONENTS } from '../../shared/protocol/componentspec.js';
+import { COMPONENTS } from '../../shared/protocol/component-spec.js';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
 let FOG_REWRITE = null;   // the detailed sky's per-frame fog colour, a hex (null: the fake update() leaves it alone)
@@ -169,7 +169,7 @@ try {
   sky.applyEnvironment(restEnv);
   const c1 = look(), s1 = core.sun.intensity, as = (o) => { sky.applyEnvironment({ ...restEnv, ...o }); return { ...look(), sun: core.sun.intensity }; };
   const dark = [as({ ambientLightEnergy: 0 }), as({ ambientLightColor: 0 })];
-  core.sun.color.setHex(0x112233); core.sun.position.set(7, 8, 9);   // a world's own light holds the sun (render/worldlook.js), and will hand back what it finds here
+  core.sun.color.setHex(0x112233); core.sun.position.set(7, 8, 9);   // a world's own light holds the sun (render/active-sun.js), and will hand back what it finds here
   const plain = as({ ambientLightColor: undefined }), whole = core.sun.color.getHex() === new THREE.Color(REST.sun[0]).getHex() && same(core.sun.position.toArray(), REST.sunAt);
   check('EV11 with no sky (the construct), an environment tunes the scene at rest: exposure 2, fog 0.05, nothing of the last sky; a stored ambient colour is all the ambient whatever the share, with the plain sun and hemisphere out; at energy 0 or black it is dark; unset, the plain lights are back, the sun with its own colour and place',
     near(c1.exp, 2) && near(c1.fog, 0.05) && c1.hemi === 0 && near(c1.amb, Math.PI * E) && s1 === 0 && dark.every((d) => d.sun === 0 && d.hemi === 0 && (d.amb === 0 || d.ambC.every((v) => v === 0))) && plain.sun === REST.sun[1] && near(plain.hemi, 0.25 * REST.hemi[2]) && near(plain.amb, Math.PI * E * 0.75) && plain.ambC.every((v) => v === 0) && whole, { whole, c1, s1, dark, plain });
@@ -235,7 +235,7 @@ try {
       Math.abs(e1 / e0 - 2) < 1e-9 && Math.abs(e2 / e0 - 2 ** -0.5) < 1e-9 && e3 === e2 && Math.abs(e5 / e0 - 4) < 1e-9 && Math.abs(e6 / e0 - 0.25) < 1e-9 && e4 === e0, { e0, e1, e2, e3, e4, e5, e6 });
   }
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
-{ const { sunAir } = await import(lib('render/sunair.js')), up = (deg) => sunAir(Math.sin(deg * Math.PI / 180));
+{ const { sunAir } = await import(lib('render/sun-air.js')), up = (deg) => sunAir(Math.sin(deg * Math.PI / 180));
   check('SA1 a sun coloured by the air: itself when high, orange when low, and once set no light at all is left (its strength, so no shadows and no lit water)', up(90).left === 1 && up(5).tint[2] < 0.3 && up(5).left > 0.4 && up(-5).left === 0 && up(-5).tint.every(Number.isFinite), [up(90), up(5), up(-5)]); }
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
 

@@ -1,13 +1,13 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, fsyncSync, fstatSync, unlinkSync, linkSync } from "node:fs";
 import { join } from "node:path";
-import { validateProfile, profileStatus } from "../shared/seatcore.js";
+import { validateProfile, profileStatus } from "../shared/seat-core.js";
 import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
 import { worlds } from "./world.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
-import { atomicWrite } from "./fsutil.ts";
+import { atomicWrite } from "./fs-util.ts";
 import { syncFile, syncDir, mkdirDurable, readLogBytes } from "./durable.ts";
 import { avatarDefs } from "./defs.ts";
-import { resolveLibFile } from "./libfile.ts";
+import { resolveLibFile } from "./lib-file.ts";
 
 export const SEAT_POSE = "sitchair";
 export const CLIP_REL = "eidoverse/assets/animations/sitting_normal_chair.vrma";

@@ -1,4 +1,4 @@
-// lightrig.js's shadows, three sequences, one suite: casters FADE in and out of the budget; the sun's cascades,
+// light-rig.js's shadows, three sequences, one suite: casters FADE in and out of the budget; the sun's cascades,
 // the caster budget and the light slots rank from the camera's WORLD position (VR parents the camera to the rig); the
 // resident's shadow switch governs the sun and the lamps alike. lightrig reads the shadow preference AT IMPORT, so those
 // boot cases each run as a child (`--case <name>`).
@@ -18,7 +18,7 @@ if (CASE) {
   plugin({ name: 'core-stub', setup(build) {
     stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-    stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+    stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
   } });
 
   // the preference, set BEFORE the import that reads it (settings.js); absent = shadows on at 2048 (the defaults)
@@ -27,7 +27,7 @@ if (CASE) {
   localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: pref }));
 
   const { renderer, sun, scene, camera } = await import('../stubs/core-stub.mjs');
-  const rig = await import('../../client/lib/render/lightrig.js');
+  const rig = await import('../../client/lib/render/light-rig.js');
 
   const out = (o) => console.log(`__RESULT__${JSON.stringify(o)}`);
   const K = 'lamp:body:janus:1', snap = () => { const d = rig.rigDebug(); return { pref: d.shadows.pref, map: renderer.shadowMap.enabled, sun: d.shadows.sunCasting, lamp: d.shadows.wantsShadows.some((w) => w.key === K && w.casting), shapeOn: renderer.shadowMap.enabled && sun.castShadow, sunBornAsk: sun.shadow.needsUpdate === true }; };   // sun/lamp = EFFECTIVE casting: the switch is uniform-level since 09-27
@@ -82,12 +82,12 @@ plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/shadow-fade-core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+state\.js$/, () => ({ path: here('../stubs/state-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?warmqueue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
+  stubResolve(build, /^(\.\.?\/)+(render\/)?warm-queue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
 } });
 const S = suite("shadow-fade");
 const check = (name, ok, note) => S.check(name, ok, note);
 const { THREE, camera, sun } = await import('../stubs/core-stub.mjs');
-const rig = await import('../../client/lib/render/lightrig.js');
+const rig = await import('../../client/lib/render/light-rig.js');
 const mats = await import('../../client/lib/render/materials.js');
 const { updateRig, registerCaster, setCasterBudget, rigDebug, requestLight, releaseLight, sunCascades } = rig;
 const isCasting = (k) => (rigDebug().requests.find((r) => r.key === k)?.slot ?? -1) >= 0;   // has a slot of the pool
@@ -118,7 +118,7 @@ console.log('MATERIALS — one mask node, marked');
   const basic = new THREE.MeshBasicMaterial(); basic.isNodeMaterial = true; basic.isMeshBasicNodeMaterial = true;
   mats.prepareMaterial(basic);
   check('an unlit material is not marked (hard flip)', basic.userData.shadowFade !== true);
-  // realize/material_draft.js clones a prepared material: NodeMaterial.copy carries maskShadowNode AND userData, then prepareMaterial runs again
+  // realize/material-draft.js clones a prepared material: NodeMaterial.copy carries maskShadowNode AND userData, then prepareMaterial runs again
   const clone = new THREE.NodeMaterial(); clone.roughness = 0.5; clone.metalness = 0; clone.maskShadowNode = a.maskShadowNode; clone.userData = { ...a.userData };
   clone.colorNode = a.colorNode; clone.roughnessNode = a.roughnessNode;
   mats.prepareMaterial(clone);

@@ -13,7 +13,7 @@ plugin({
   setup(b) {
     stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here("../stubs/core-stub.mjs") }));
     stubResolve(b, /^(\.\.?\/)+assets\.js$/, () => ({ path: here("../stubs/assets-stub.mjs") }));
-    stubResolve(b, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here("../stubs/loadwork-stub.mjs") }));
+    stubResolve(b, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here("../stubs/load-work-stub.mjs") }));
   },
 });
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -65,7 +65,7 @@ const micUp = pill(bo, t2);
 const waves = drawn.filter(([k, a]) => k === "arc" && a[0] === 2 && a[1] === 0).map(([, a]) => a[2]), dots = drawn.filter(([k, a]) => k === "arc" && a[1] === 28 && a[2] === 5).length, icon = drawn.filter(([k, a]) => k === "stroke" && a[0] instanceof Path2D).length;
 check("a frame with state mic shows the mic pill", micUp && bo.plate._typingState === "mic" && icon > 0 && JSON.stringify(waves) === "[15,20]" && dots === 0, JSON.stringify({ state: bo.plate._typingState, icon, waves, dots }));
 // the speaker stops: 'off' takes the pill down on the next frame, not after the 4 s window, and shows no composing dots
-// (voicemouths.js sends it as the room stops hearing you)
+// (voice-mouths.js sends it as the room stops hearing you)
 withFakeClock(t2 + 100, () => net._dispatch({ type: "typing", id: "bo", to: null, state: "off" }));
 check("a frame with state off takes the pill down at once (no composing dots for the rest of the 4 s)",
   !pill(bo, t2 + 101) && bo.plate._typingState === null, JSON.stringify({ state: bo.plate._typingState, until: bo.plate._typingUntil - t2 }));
@@ -143,15 +143,15 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && bo.plate._bubbleState === "streaming" && bo.plate._bubbleUtt === 6,
     JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, finalTexts }));
 
-  // Real browser wiring (net._dispatch -> bus 'caption'/'speech' -> client/lib/audio/voicemouths.js -> Avatar -> Nameplate):
+  // Real browser wiring (net._dispatch -> bus 'caption'/'speech' -> client/lib/audio/voice-mouths.js -> Avatar -> Nameplate):
   // proves streaming (▍), empty-text abort (—), durable say replacement (no utt), and 12+ line '▴ …' overflow all work end-to-end.
   const vmBody = remoteBody("vm");
   const vmRemotes = new Map([["vm", { avatar: vmBody }]]);
   const vmSpoke: [string, number][] = [];
-  mock.module(here("../../client/lib/audio/micstate.js"), () => ({ micOn: () => false, isMuted: () => false, micAnalyserLevel: () => 0 }));
+  mock.module(here("../../client/lib/audio/mic-state.js"), () => ({ micOn: () => false, isMuted: () => false, micAnalyserLevel: () => 0 }));
   mock.module(here("../../client/lib/player/remotes.js"), () => ({ remotes: vmRemotes, noteSpeaking: (id: string, ms: number) => { vmSpoke.push([id, ms]); } }));
-  mock.module(here("../../client/lib/player/mybody.js"), () => ({ getMe: () => null }));
-  await import("../../client/lib/audio/voicemouths.js");
+  mock.module(here("../../client/lib/player/my-body.js"), () => ({ getMe: () => null }));
+  await import("../../client/lib/audio/voice-mouths.js");
 
   drawn.length = 0;
   withFakeClock(t3 + 1000, () => net._dispatch({ type: "caption", id: "vm", text: "Hello live", utt: 1, state: "streaming" }));
@@ -169,7 +169,7 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
   drawn.length = 0;
   withFakeClock(t3 + 1200, () => net._dispatch({ type: "caption", id: "vm", text: longStream, utt: 2, state: "streaming" }));
   const longStreamTexts = drawn.filter(([k]) => k === "fillText").map(([, a]) => a[0]);
-  // N1: wrong-utt abort through net._dispatch -> voicemouths.js must NOT seam active utt 2 (pins utt forwarding in voicemouths.js)
+  // N1: wrong-utt abort through net._dispatch -> voice-mouths.js must NOT seam active utt 2 (pins utt forwarding in voice-mouths.js)
   drawn.length = 0;
   withFakeClock(t3 + 1250, () => net._dispatch({ type: "caption", id: "vm", text: "", utt: 9, state: "aborted" }));
   const wrongUttAbortDraws = drawn.length;

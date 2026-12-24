@@ -40,7 +40,7 @@ have fresh ktx2 bytes (`ktx2=stale` otherwise).
 A flagged fetch that falls through is provisional for that URL: the variant may still be encoding, or the box has no
 encoder yet. Content-addressing does not make it final: the address is immutable, the flagged answer is not, and a
 cache that pins the webp bytes under `?ktx2=` for a year never sees the variant land. So it is served `no-cache`
-riding the ETag (a 304 while nothing changed; deploy/nginx-show.conf does not cache these). An unrecognized lod value is a
+riding the ETag (a 304 while nothing changed; deploy/nginx-eidoverse.conf does not cache these). An unrecognized lod value is a
 generation this process does not run (a pull mid-window, a buggy client): nothing is pinned under it.
 
 ## Cross-origin isolation (`isolate`)

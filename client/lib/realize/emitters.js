@@ -2,11 +2,11 @@ import { THREE, scene } from '../core.js';
 import { bus } from '../base.js';
 import { primeFiles } from '../assets.js';
 import { entities, findPart } from '../world.js';
-import { resolveParticles, effectBlobName, effectProblem, readableEffect, QUALITY_TIERS } from '../../../shared/particle_effects.js';
-import { buildEmitter } from './particlefx.js';
-import { linkSubEmitters, retunable } from '../../../shared/particlesim.js';
-import { makeEmitterRegistry, retireEmitter } from './emitter_field.js';
-import { autoHooks as autos, ownHook } from '../render/autohooks.js';
+import { resolveParticles, effectBlobName, effectProblem, readableEffect, QUALITY_TIERS } from '../../../shared/particle-effects.js';
+import { buildEmitter } from './particle-fx.js';
+import { linkSubEmitters, retunable } from '../../../shared/particle-sim.js';
+import { makeEmitterRegistry, retireEmitter } from './emitter-field.js';
+import { autoHooks as autos, ownHook } from '../render/auto-hooks.js';
 import { sendRequest } from '../net.js';
 
 const textureCache = new Map();

@@ -5,15 +5,15 @@ import { worldCaller } from "./auth.ts";
 import { bearerOf } from "./caller.ts";
 export { bearerOf };
 import { directoryFor } from "./directory.ts";
-import { accountAgeRefusal } from "./accountage.ts";
+import { accountAgeRefusal } from "./account-age.ts";
 import { effectiveOf, isOwner, MOD_POWERS, roleLabel } from "../shared/protocol/roles.js";
 import { isBanned } from "../shared/protocol/authority.js";
-import { addressOf } from "./peer.ts";
+import { addressOf } from "./client-address.ts";
 import { entryOf, doorOf as doorOfWc, listedIn, timedGrants, leftWords, ACCESS_WARN_MS } from "../shared/protocol/access.js";
 import { type World, type Client } from "./world.ts";
 import { WORLD_NAME_RE } from "./limits.ts";
-import { type OldWorld } from "./oldworlds.ts";
-import { lookup, ownerIn, type IndexEntry, type DoorRead } from "./worldindex.ts";
+import { type OldWorld } from "./old-worlds.ts";
+import { lookup, ownerIn, type IndexEntry, type DoorRead } from "./world-index.ts";
 import { sha256 } from "../shared/protocol/hash.js";
 
 /** Close code for "this world is not open to you": refused at the door, or removed because access ended or changed.
@@ -98,8 +98,8 @@ export function discoverable(door: Door | null, who: Who | null, now = Date.now(
 }
 /** What `who` may be told about `name`: `door` (a saved world discoverable to them), `interrupted` (a conversion stopped
  *  mid-swap) or `old` (an older format), else `unavailable`, what a missing world gets. Decided from the access index
- *  (worldindex.ts lookup: the same calls for every name, no world opened); the two diagnoses go only to the operator and,
- *  for an old world, its recognised owner (worldindex.ts ownerIn). `proven`: the account a credential proved, never a typed
+ *  (world-index.ts lookup: the same calls for every name, no world opened); the two diagnoses go only to the operator and,
+ *  for an old world, its recognised owner (world-index.ts ownerIn). `proven`: the account a credential proved, never a typed
  *  name. A Promise only while an old world's owners are still being read. */
 export type Told = { kind: "door"; door: Door } | { kind: "unavailable" } | { kind: "interrupted" } | { kind: "collided"; ids: string[] }
   | { kind: "case-collided"; siblings: string[] }

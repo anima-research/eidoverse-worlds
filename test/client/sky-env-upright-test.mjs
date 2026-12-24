@@ -1,4 +1,4 @@
-// sky-env-upright-test — scene.environment is the right way up. sky_baked.js copies ("blits") each bake into the
+// sky-env-upright-test — scene.environment is the right way up. sky-baked.js copies ("blits") each bake into the
 // persistent equirect target that is scene.environment; three reads that target with equirectUV (v = 1 at the zenith)
 // in PMREM and every lit material. The render lab's chrome sphere (11-23) showed the sky and a second sun in its lower
 // half: the blit wrote the bake upside down, on both backends.
@@ -6,9 +6,9 @@
 // y = 1 − 2v (TextureNode.setupUV flips v on GLSL, whose framebuffers are bottom-up; WGSL needs no flip). A copy is a
 // copy only if each target texel, drawn at clip y, samples its source at that same v = (1 − y) / 2. The pixels
 // themselves are the live check's (render-lab probe: readback of both targets + the chrome sphere).
-// The REAL sky_baked.js; the renderer is a fake that records each draw's scene and camera.
+// The REAL sky-baked.js; the renderer is a fake that records each draw's scene and camera.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/sky-env-upright-test.mjs
-// Mutation (must go red): drop the uv flip on blitGeo in sky_baked.js ensureEnvRig (U1, U2).
+// Mutation (must go red): drop the uv flip on blitGeo in sky-baked.js ensureEnvRig (U1, U2).
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
@@ -31,10 +31,10 @@ const renderer = {
 const bus = { on() { return () => {}; }, emit() {} };
 mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera: new THREE.PerspectiveCamera() }));
 mock.module(lib('base.js'), () => ({ bus, tee() {}, teeNow() {}, report() {}, CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
-mock.module(lib('render/framebudget.js'), () => ({ ask: () => true, spent() {}, turn() {}, busy: () => false }));
+mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
+mock.module(lib('render/frame-budget.js'), () => ({ ask: () => true, spent() {}, turn() {}, busy: () => false }));
 
-const SB = await import(lib('sky/sky_baked.js'));
+const SB = await import(lib('sky/sky-baked.js'));
 
 // a mesh's vertices as (clip y, uv v) pairs, through the camera it was drawn with
 const clipUV = (mesh, cam) => {

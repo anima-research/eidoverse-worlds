@@ -1,4 +1,4 @@
-// SHADOWS IN GODOT'S SHAPE: ONE DISK FOR EVERY LIGHT, A CASCADED SUN (client/lib/render/lightrig.js).
+// SHADOWS IN GODOT'S SHAPE: ONE DISK FOR EVERY LIGHT, A CASCADED SUN (client/lib/render/light-rig.js).
 //
 // R, 12-09: "very pixellated … pop from one pixel to another … some look much more pixellated than others … even at 4096
 // they look kinda crummy." Measured on her GPU's twin (RTX 4080, Edge WebGPU, sky-lab): the sun was ONE 92 m map (45 mm
@@ -15,8 +15,8 @@
 //   D   every light filters with ONE fixed kernel, no per-pixel noise (R 12-09: "popping around a lot with the avatar idling …
 //       a weird hashmark/frosted checker glass"): three r186's 5 Vogel taps rotated by screen-space IGN are made for TAA to
 //       average, and there is none here. Castaño's 5×5 (The Witness; Bevy's non-TAA default): 9 bilinear compare taps
-//   Z   shadows by the size of the light (render/softshadow.js) cost a world that has none nothing
-//   A   a lamp's faces: the six of a cube cover every direction with the filter's border to spare (lampshadows.js)
+//   Z   shadows by the size of the light (render/soft-shadow.js) cost a world that has none nothing
+//   A   a lamp's faces: the six of a cube cover every direction with the filter's border to spare (lamp-shadows.js)
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register({ url: 'http://localhost/' });
 HTMLCanvasElement.prototype.getContext = function () { const a = new Proxy(function () {}, { get: (_t, k) => (k === 'width' ? 100 : a), apply: () => a, set: () => true }); return new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 100 }) : a), set: () => true }); };
@@ -28,13 +28,13 @@ const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, 
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
 } });
 localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { tier: 'ultra' } }));   // R's tier: sun atlas 4096
 const { camera, sun, renderer } = await import('../stubs/core-stub.mjs');
 camera.fov = 50; camera.aspect = 16 / 9; camera.near = 0.15; camera.far = 20000; camera.updateProjectionMatrix();
 camera.position.set(0, 1.6, 3); camera.updateMatrixWorld(true);
-const rig = await import('../../client/lib/render/lightrig.js');
+const rig = await import('../../client/lib/render/light-rig.js');
 const { settings } = await import('../../client/lib/settings.js');
 
 const S = suite('render-shadow');
@@ -99,10 +99,10 @@ check('G1 the shadow switch off: the atlas neither casts nor redraws, at once (a
 rig.setShadows(true); tick();
 check('G2 ...and on again: it casts and redraws', atlas.intensity === 1 && atlas.autoUpdate === true, [atlas.intensity, atlas.autoUpdate]);
 
-// D: the kernel run on the CPU (shadowfilter.js's own arithmetic, numbers for nodes) over a step edge, with the hardware's
+// D: the kernel run on the CPU (shadow-filter.js's own arithmetic, numbers for nodes) over a step edge, with the hardware's
 // bilinear compare: weights sum to one, a receiver sliding 1/16 texel at a time moves the result by small even steps (no pop),
 // the same place always gives the same value (no noise), and the atlas border holds every texel it reads
-const SF = await import('../../client/lib/render/shadowfilter.js').catch((e) => ({ err: String(e) }));
+const SF = await import('../../client/lib/render/shadow-filter.js').catch((e) => ({ err: String(e) }));
 const num = (v) => ({ v, add: (b) => num(v + (b.v ?? b)), sub: (b) => num(v - (b.v ?? b)), mul: (b) => num(v * (b.v ?? b)), div: (b) => num(v / (b.v ?? b)), floor: () => num(Math.floor(v)), x: undefined });
 const vec = (x, y) => ({ x: num(x), y: num(y) });
 const edgeAt = 10.3;   // texels left of edgeAt are occluded
@@ -123,15 +123,15 @@ else {
   check('D4 the sun\'s cascades filter with it (no screen-space noise for a TAA this renderer does not have)', sun.shadow.filterNode === SF.pcf5);
 }
 
-// A: a point lamp's six faces as they are drawn (the cameras lampshadows.js renders with), against the shader's rule for which face a
+// A: a point lamp's six faces as they are drawn (the cameras lamp-shadows.js renders with), against the shader's rule for which face a
 // ray falls on (its largest coordinate). Real three's math, no card
-{ const T3 = await import('three/webgpu'), { makeLampShadows, faceTexels, faceTan } = await import('../../client/lib/render/lampshadows.js'), { makePlaces } = await import('../../client/lib/render/shadowplaces.js');
+{ const T3 = await import('three/webgpu'), { makeLampShadows, faceTexels, faceTan } = await import('../../client/lib/render/lamp-shadows.js'), { makePlaces } = await import('../../client/lib/render/shadow-places.js');
   const L = makeLampShadows(), faces = [], r = { xr: {}, getRenderTarget: () => null, setRenderTarget() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getMRT: () => null, setMRT() {}, getRenderObjectFunction: () => null, setRenderObjectFunction() {}, _textures: { updateRenderTarget() {} },
     render: (sc, cam) => { cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); faces.push({ m: cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse), v: L.target.viewport.clone(), clear: r.autoClear }); } };
   L.resize(r, 1024, { near: 1, far: 16 }); const places = makePlaces({ near: 1, far: 16 }), draw = (p, angle) => { faces.length = 0; p.want = { pos: new T3.Vector3(1, 2, 3), q: new T3.Quaternion(), angle, far: 9, bias: 0, normalBias: 0, mask: 1 }; L.draw(r, new T3.Scene(), new T3.PerspectiveCamera(), [p]); return faces.slice(); };
   const six = draw(places[0], 0), n = faceTexels(1024, places[0], false), rows = []; let worst = Infinity, wrong = 0;
   for (let i = 0; i < 4000; i++) { const a = i * 2.39996, y = 1 - 2 * (i + 0.5) / 4000, h = Math.sqrt(1 - y * y), l = [h * Math.cos(a), y, h * Math.sin(a)], m = l.map(Math.abs);
-    // the shader's rule (project() in lampshadows.js), in numbers
+    // the shader's rule (project() in lamp-shadows.js), in numbers
     const ax = m[0] >= m[1] && m[0] >= m[2] ? 0 : m[1] >= m[2] ? 1 : 2, s = l[ax] < 0 ? -1 : 1, z = m[ax], [x, up] = ax === 0 ? [l[2] * s, l[1]] : ax === 1 ? [l[0] * s, l[2]] : [-l[0] * s, l[1]], f = ax * 2 + (s < 0 ? 1 : 0), tan = faceTan(0, n);
     const at = [(x / (z * tan) * 0.5 + 0.5) * n, (-up / (z * tan) * 0.5 + 0.5) * n];
     const c = new T3.Vector3(1 + l[0] * 3, 2 + l[1] * 3, 3 + l[2] * 3).applyMatrix4(six[f].m), drawn = [(c.x * 0.5 + 0.5) * n, (-c.y * 0.5 + 0.5) * n];
@@ -141,8 +141,8 @@ else {
   const far = draw(places[6], 0.5);
   check('A2 the six faces lie apart in the layer, and only the first clears it; a smaller square is wiped in place, never cleared with its layer', apart && six.map((f) => +f.clear).join('') === '100000' && far.length === 2 && far.every((f) => !f.clear && f.v.toArray().join() === '256,256,256,256'), { boxes, far: far.map((f) => [f.v.toArray(), f.clear]) }); }
 
-// Z: a light's size (render/softshadow.js). The promise: a world without one keeps the programs and the look it had
-const LF = await import('../../client/lib/render/lightfeatures.js');
+// Z: a light's size (render/soft-shadow.js). The promise: a world without one keeps the programs and the look it had
+const LF = await import('../../client/lib/render/light-features.js');
 const held = () => [...LF.lightFeatures].sort().join(), lampAt = (size, shadows) => { rig.requestLight('lamp:big', { keep: true, intensity: 8, range: 10, pos: [0.5, 1.2, 1], size, shadows }); for (let i = 0; i < 3; i++) tick(); return { held: held() }; };
 renderer.backend.isWebGLBackend = false;
 const none = held(), dark = lampAt(0.3, false), plain = lampAt(0, true), big = lampAt(0.3, true);

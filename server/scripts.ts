@@ -1,4 +1,4 @@
-import type { WorldLog } from "./worldlog.ts";
+import type { WorldLog } from "./world-log.ts";
 
 type Any = any;
 export interface ScriptHost {

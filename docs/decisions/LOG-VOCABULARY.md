@@ -96,7 +96,7 @@ A legacy alias of `actor` the lab wrote. It is not in `ENVELOPE`; a line carryin
 - **Referent.** The fold handed to a joiner at seq N; never logged, verified by folding forward.
 - **Shape.** Flat: `{dialect, v, requires, world, name, you, actor, gen, seq, state, physics, names, holds, mine, chat, …}`. `world` is the world id; `name` the directory name. `actor` is the joiner's log id (the one entries carry); `you` is the connection's id. `chat` is `{recentChat, chatTotal}`. `physics` was `cut.sim`; `seq` was `cut.head`.
 - **Version gate.** `replica.adopt` checks `{dialect, v}` first and refuses an unknown pair whole: status `unknown-version`, no state, nothing folded (F7). Without it a client would adopt a foreign snapshot and drop every following `log` entry as malformed with status `ok`.
-- **Checkpoint blobs.** The one writer (`scriptrun.js`) writes `snapshotJson`; the readers (`livehost.ts`, `test/protocol/simckpt-check.ts`) read `snapshotJson` only. A blob keyed `cutJson` is skipped and the boot falls back to an earlier checkpoint or genesis (F12).
+- **Checkpoint blobs.** The one writer (`scriptrun.js`) writes `snapshotJson`; the readers (`livehost.ts`, `test/protocol/sim-ckpt-check.ts`) read `snapshotJson` only. A blob keyed `cutJson` is skipped and the boot falls back to an earlier checkpoint or genesis (F12).
 - **Hash.** None: nothing logged.
 
 ### 1.9 `rewind_window` → `rewindWindow`
@@ -306,4 +306,4 @@ Fixtures F22–F31 in §5, except F25 (deferred, §5).
   missing or mismatched authority → read-only, never a replacement mint
   a translation's rollback manifest and the v1 and translated logs travel together
   ```
-  Implemented today (`server/custodycheck.ts`): the startup check without minting, read-only on mismatch, and the backup manifest's fingerprints and custody hash, checked from its written bytes. No restore path reads the manifest yet, so restoration is not verified by code.
+  Implemented today (`server/custody-check.ts`): the startup check without minting, read-only on mismatch, and the backup manifest's fingerprints and custody hash, checked from its written bytes. No restore path reads the manifest yet, so restoration is not verified by code.

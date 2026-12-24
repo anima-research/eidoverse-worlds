@@ -580,10 +580,10 @@ try {
         const ids = await evalJson(`import('/lib/edit/selection.js').then((m) => m.selection().ids)`);
         check("MM81 a press on the lamp that never travels, the chair selected elsewhere before its release: the chair stays selected",
           !!at && pressed && JSON.stringify(ids) === JSON.stringify([NODE.get("mm-chair")]), { at, pressed, ids }); }
-      await page(`const { bus } = await import('/lib/base.js'); const { sceneSelected } = await import('/lib/scenegraph.js');
+      await page(`const { bus } = await import('/lib/base.js'); const { sceneSelected } = await import('/lib/scene-graph.js');
         if (!globalThis.__primWatch) { globalThis.__primWatch = true; bus.on('selection', () => { if (globalThis.__prims) __prims.push(sceneSelected()); }); } return true;`);
       const primsFrom = () => page(`globalThis.__prims = []; return true;`), primsSeen = (): Promise<string[]> => page(`const p = globalThis.__prims; globalThis.__prims = null; return p;`);
-      const primary = () => evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`);
+      const primary = () => evalJson(`import('/lib/scene-graph.js').then((m) => m.sceneSelected())`);
       { await frame("mm-desk", 3);
         const at = rides ? await ownPress("mm-lamp", null) : null;
         await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
@@ -677,7 +677,7 @@ try {
           await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
             return import('/lib/core.js').then((k) => { const o = c.object, T = k.THREE; if (!o) return false; ${how}; o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
           await frames(3); await gizmoUp(); const wrote = await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp();
-          return { okM, on, wrote, n0, a: tf("mm-mira"), b: tf("mm-mirb"), sel: await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`), gizmo: await evalJson(`({ a: globalThis.__gizmo?.().attached ?? null, m: globalThis.__gizmo?.().mode ?? null })`) }; };
+          return { okM, on, wrote, n0, a: tf("mm-mira"), b: tf("mm-mirb"), sel: await evalJson(`import('/lib/scene-graph.js').then((m) => m.sceneSelected())`), gizmo: await evalJson(`({ a: globalThis.__gizmo?.().attached ?? null, m: globalThis.__gizmo?.().mode ?? null })`) }; };
         const t = await gizmoAct("rotate", "o.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 6))");
         check("MM90 a gizmo group turn of two things mirrored on Y (scale 0.3,-0.3,0.3): each stays mirrored on Y and its written turn is the 30° turn about Y (no 180° folded in)",
           okM && t.on && t.wrote && ["mm-mira", "mm-mirb"].every((n) => near(sc(n), [0.3, -0.3, 0.3], 1e-3) && turnOf(tf(n)?.q ?? [0, 0, 0, 1], R30) < 1e-3), t);

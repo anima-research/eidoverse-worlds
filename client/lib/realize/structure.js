@@ -7,11 +7,11 @@ import { fitStructureBoxes, removeStructureBoxes, removeCollider, fitCollider } 
 import { entities } from '../world.js';
 import { planStructure, makeShader } from '../../../shared/structure.js';
 import { colliderOf } from '../../../shared/components.js';
-import { solidOff } from '../../../shared/protocol/simlayer.js';
+import { solidOff } from '../../../shared/protocol/sim-layer.js';
 import { defsRegistry } from '../defs.js';
 import { applyHidden } from './models.js';
-import { collisionOwnedElsewhere, hiddenIn, offIn } from './models_field.js';
-import { transformOf } from './structuretf.js';
+import { collisionOwnedElsewhere, hiddenIn, offIn } from './models-field.js';
+import { transformOf } from './structure-tf.js';
 import { worldPose, ancestors } from '../../../shared/hierarchy.js';
 import { scale3 } from '../../../shared/scale3.js';
 

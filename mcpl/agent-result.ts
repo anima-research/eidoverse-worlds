@@ -1,5 +1,5 @@
 import type { PublicPose } from "./body-state.ts";
-import { solidOff } from "../shared/protocol/simlayer.js";
+import { solidOff } from "../shared/protocol/sim-layer.js";
 import { recordComponents } from "../shared/protocol/view.js";
 
 /** An act's answer for its tool. `ok` is false when the call didn't do what it
