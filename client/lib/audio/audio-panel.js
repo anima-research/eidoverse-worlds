@@ -57,12 +57,12 @@ const floorHint = () => !gateUnavailable()
       'tick ‘Transmit ungated’ below' + (micLive() ? '.' : ' and turn your mic back on.');
 const PTT_KEY = 'Transmit only while holding V (or X on the left VR controller). This turns off voice activation, so ' +
   'the sensitivity marker below is not used. ';
-// the tail is mic-gate.js LOOKAHEAD (50 ms) and a 5 ms cut; with no graph yet (null) the device's lookahead isn't known
+// the tail is mic-gate.js LOOKAHEAD (80 ms) and a 5 ms cut; with no graph yet (null) the device's lookahead isn't known
 const pttHint = () => PTT_KEY + (gateUnavailable() || gateLookahead() === false
   ? 'When you let go, your mic and the gold bar turn off at once.'
   : gateLookahead() === null ? 'When you let go, your mic and the gold bar turn off. If this device supports it, ' +
-    'they first wait a short ~50 ms tail, so your last word is not cut short.'
-  : 'When you let go, your mic and the gold bar turn off after a short ~50 ms tail, so your last word is not cut ' +
+    'they first wait a short ~80 ms tail, so your last word is not cut short.'
+  : 'When you let go, your mic and the gold bar turn off after a short ~80 ms tail, so your last word is not cut ' +
     'short.') + ' It does not control a synthesized voice.';
 const setHint = (row, hint) => {
   if (row.hasAttribute('title') && row.title !== hint) row.title = hint;

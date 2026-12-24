@@ -3,7 +3,7 @@ import { report, warnRarely } from '../base.js';
 
 const ATTACK_TAU = 0.008;
 const RELEASE_TAU = 0.03;
-const LOOKAHEAD = 0.05;
+const LOOKAHEAD = 0.08;   // covers the tick that hears a word, the tick that confirms it (OPEN_TICKS) and the attack
 const CUT_S = 0.005;
 /** The gain the gate counts as closed (-60 dB): past it on a release, the lane is not sending (gateSending). */
 export const GAIN_CLOSED = 0.001;
@@ -314,6 +314,9 @@ export function makeLevelMeter(getMeasured) {
 /** The gate's hang-time: it holds open this long after the last tick over the line. Long enough for the quiet gaps
  *  inside a word; pauses between phrases close it. */
 export const HANG_MS = 300;
+/** The gate opens (and its hang starts again) only on this many ticks over the line in a row: a key click is over it for
+ *  one 10 ms reading, a spoken sound for longer. */
+const OPEN_TICKS = 2;
 /** How long a synth voice counts as speaking after its last audible frame. Longer than HANG_MS: a synth voice is
  *  silent only between chunks, while the next sentence is synthesized, and that dead air is mid-utterance. */
 export const SYNTH_HANG_MS = 700;
@@ -332,9 +335,9 @@ export const SYNTH_AUDIBLE = 1e-5;
  *  - learn before judging (~160 ms settle window: 8 ticks; or a loud room opens the gate on itself);
  *  - the floor is min-of-block-minima (6 × 0.4 s), so speech shorter than that 2.4 s window can't raise it;
  *  - `speaking` reports threshold plus hang-time, or the bar flickers through pauses;
- *  - 20 ms tick: the interval is the worst-case clip on a word's attack. */
+ *  - 20 ms tick: a word opens the gate OPEN_TICKS after it starts, and LOOKAHEAD has held its start back until then. */
 export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
-  let _timer = null, _above = false, _openUntil = -Infinity;
+  let _timer = null, _above = false, _openUntil = -Infinity, _hits = 0;
   let _noise = 0.01, _settle = 0;
   let _blocks = new Array(6).fill(Infinity), _blockIdx = 0, _blocksFilled = 0,
       _blockMin = Infinity, _blockStart = 0;
@@ -346,10 +349,11 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
   // an unreadable level is silence to the gate, and is told to the console (base.js warnRarely)
   const read = () => { try { return level(); } catch (e) { warnRarely('mic-level', '[mic] the level could not be read; the gate treats it as silence', e); return 0; } };
 
+  const drop = () => { _above = false; _openUntil = -Infinity; _hits = 0; };
   function tick() {
     const lv = read();
     if (lv <= 0) {
-      _above = false; _openUntil = -Infinity;
+      drop();
       apply(); return;
     }
     if (_settle < 8) {
@@ -372,7 +376,8 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
     const on = threshold();
     const off = on * 0.7;
     const now = nowT;
-    if (lv >= on) {
+    _hits = lv >= on ? _hits + 1 : 0;
+    if (_hits >= OPEN_TICKS) {
       _openUntil = now + HANG_MS;
       _above = true;
     } else if (_above && lv < off && now > _openUntil) _above = false;
@@ -383,7 +388,7 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
     /** Re-measure the room on every start: a floor learned in a quiet session would gate you out of a loud one. */
     start() {
       if (_timer) return;
-      _above = false; _openUntil = -Infinity;
+      drop();
       _noise = 0.01; _settle = 0;
       _blocks = new Array(6).fill(Infinity); _blockIdx = 0; _blocksFilled = 0;
       _blockMin = Infinity; _blockStart = mono();
@@ -391,12 +396,12 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
     },
     stop() {
       if (_timer) { clearInterval(_timer); _timer = null; }
-      _above = false; _openUntil = -Infinity;
+      drop();
     },
     /** Apply the current latch through the transport's authority (mute toggles call it directly). */
     apply,
     /** Drop the speaking latch without stopping the watch: unmute hands control back to the gate. */
-    dropLatch() { _above = false; _openUntil = -Infinity; },
+    dropLatch: drop,
     /** `speaking` is what the room is getting: the held answer when there is one, else threshold plus hang-time. */
     info: () => ({ level: read(), noise: _noise, on: threshold(), speaking: decide(mono()) }),
   };
