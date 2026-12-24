@@ -585,6 +585,10 @@ export function frameOf(e) {
   return f;
 }
 
+/** A box no taller than this is walked onto (a floor, a kerb, a stair tread); a taller one is a wall you climb (mantle), so walking
+ *  into a chair doesn't stand you on it. Unity's CharacterController default; Unreal's is 0.45. */
+const BOX_STEP = 0.3;
+
 /** Push `pos` out of anything solid and return the ground height under it. Mutates pos.x/pos.z, never pos.y. `r` is
  *  a horizontal radius (a vertical cylinder). `terrainAt` supplies the base ground. `tall` is how far the body extends
  *  above pos.y (MOVER.body.height, 1.7 m, for a standing avatar, ~cm for a ragdoll joint): it decides what you pass under and scales the
@@ -595,6 +599,7 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
   blockedTop = null; touched.clear();
   let ground = terrainAt(pos.x, pos.z);
   const step = climbs ? MOVER.body.step * (tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3);
+  const boxStep = climbs ? BOX_STEP * (tall / MOVER.body.height) : 0.08;
   const probeY = Math.min(HIP, tall * 0.5);
   const spanY = Math.max(r, tall * 0.26);
   for (const e0 of cellsNear(pos.x, pos.z)) {
@@ -665,7 +670,7 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
     const topY = obj.position.y + box.max.y * bs;
     const bottomY = obj.position.y + box.min.y * bs;
     if (pos.y + tall <= bottomY) continue;
-    if (pos.y >= topY - 0.08) {
+    if (pos.y >= topY - boxStep) {
       if (_local.x > minX && _local.x < maxX && _local.z > minZ && _local.z < maxZ) {
         ground = Math.max(ground, topY); touched.add(e0);
       }

@@ -8,7 +8,7 @@ import { mapGrassArgs, presetStrokes } from '../../../shared/flora_args.js';
 import { composeField } from './flora_field.js';
 import { bladeLodIndex, bladeCoarseIndex } from './flora_lod.js';
 import { densityCount } from './grass_quality.js';
-import { wireDensityDial } from './flora-dial.js';
+import { wireDensityDial, shufflePlants } from './flora-dial.js';
 import { pushHostHook } from '../render/autohooks.js';
 
 export { retireField } from './flora_field.js';
@@ -55,6 +55,7 @@ async function ensureFloraAssets(mod, species) {
 const MASK = 256;
 
 function makeClearingMask(W, D) {
+  const span = TSL.uniform(new THREE.Vector2(W, D));
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = MASK;
   const ctx = canvas.getContext('2d');
@@ -90,13 +91,13 @@ function makeClearingMask(W, D) {
     const orig = mat.positionNode;
     mat.positionNode = Fn(() => {
       const p = vec3(orig).toVar();
-      const uv = p.xz.add(vec2(W / 2, D / 2)).div(vec2(W, D));
+      const uv = p.xz.add(span.mul(0.5)).div(span);
       const mask = texture(tex, uv).r;
       const sink = float(1).sub(mask).mul(4);
       return p.sub(vec3(0, sink, 0));
     })();
   };
-  return { tex, paint, wire, dispose: () => { unsubscribe(); tex.dispose(); } };
+  return { tex, paint, wire, resize: (w, d) => { if (w === W && d === D) return; W = w; D = d; span.value.set(w, d); paint(); }, dispose: () => { unsubscribe(); tex.dispose(); } };
 }
 
 // ---- frustum culling -------------------------------------------------------
@@ -180,23 +181,29 @@ function matrixPathCaps() {
   return { threshold, cross: cross * 64 <= 262144 ? cross : 0 };
 }
 
+/** Where a stroke's plants lie: {minX, spanX, minZ, spanZ, maxScale}. */
+function spread({ posRot, scaleVar, count }) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxScale = 1;
+  for (let i = 0; i < count; i++) {
+    const x = posRot[i * 4], z = posRot[i * 4 + 2];
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    const s = scaleVar[i * 4 + 1];
+    if (s > maxScale) maxScale = s;
+  }
+  return { minX, minZ, spanX: (maxX - minX) || 1, spanZ: (maxZ - minZ) || 1, maxScale };
+}
+/** How many more plants than it has a tile keeps room for (as vegetation.js ROOM). */
+const TILE_ROOM = 2;
+const PLANT_ATTRS = [['aPosRot', 'posRot', 4], ['aScaleVar', 'scaleVar', 4], ['aPhase', 'phase', 3]];
+
 function tileField(f, bladeLod = false, globalRank = false) {
   if (f.stemMesh || (f.count ?? 0) < (globalRank ? GR_MIN_INSTANCES : TILE_MIN_INSTANCES)) return false;
   const src = f.mesh.geometry;
-  const names = ['aPosRot', 'aScaleVar', 'aPhase'];
-  const inst = names.map((n) => src.getAttribute(n));
-  if (inst.some((a) => !a)) return false;
-  const posRot = inst[0], scaleVar = inst[1];
-  const n = f.count;
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxScale = 1;
-  for (let i = 0; i < n; i++) {
-    const x = posRot.getX(i), z = posRot.getZ(i);
-    if (x < minX) minX = x; if (x > maxX) maxX = x;
-    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
-    const s = scaleVar.getY(i);
-    if (s > maxScale) maxScale = s;
-  }
-  const spanX = (maxX - minX) || 1, spanZ = (maxZ - minZ) || 1;
+  if (PLANT_ATTRS.some(([name]) => !src.getAttribute(name))) return false;
+  let n = f.count;
+  const first = { count: n, ...Object.fromEntries(PLANT_ATTRS.map(([name, k]) => [k, src.getAttribute(name).array])) };
+  const { spanX, spanZ } = spread(first);
   const { threshold, cross } = matrixPathCaps();
   const afford = Math.max(1, Math.floor(n / threshold));
   const axisCap = Number(CONFIG.params.get('grasstiles')) || TILE_MAX_AXIS;
@@ -206,20 +213,6 @@ function tileField(f, bladeLod = false, globalRank = false) {
   nz = Math.max(nz, Math.ceil(spanZ / TILE_MAX_EDGE));
   if (nx * nz < 4) return false;
   if (n / (nx * nz) < (globalRank ? GR_MIN_OCC : TILE_MIN_OCC)) return false;
-  if (globalRank) {
-    const ph = src.getAttribute('aPhase');
-    for (let k = 0; k < n; k++) ph.array[k * 3] = (Math.PI * 2 * k) / n;
-    ph.needsUpdate = true;
-  }
-  const buckets = Array.from({ length: nx * nz }, () => []);
-  for (let i = 0; i < n; i++) {
-    const tx = Math.min(nx - 1, Math.floor((posRot.getX(i) - minX) / spanX * nx));
-    const tz = Math.min(nz - 1, Math.floor((posRot.getZ(i) - minZ) / spanZ * nz));
-    buckets[tz * nx + tx].push(i);
-  }
-  src.computeBoundingBox();
-  const plantH = Math.max(0.5, src.boundingBox.max.y - Math.min(0, src.boundingBox.min.y));
-  const pad = plantH * maxScale + 0.6;
   let farIndex = null;
   if (bladeLod) {
     const srcIdx = src.getIndex();
@@ -230,71 +223,85 @@ function tileField(f, bladeLod = false, globalRank = false) {
   const container = new THREE.Group();
   container.userData = { ...f.mesh.userData };
   const tiles = [];
+  const byBucket = [];   // a bucket's tile, or nothing where no plant stood when it was made
   const lodGeos = new Map();
   const grTiles = new Map();
   const m4 = new THREE.Matrix4();
-  for (const idx of buckets) {
-    if (!idx.length) continue;
+  const makeTile = (many) => {
     const tg = new THREE.BufferGeometry();
     tg.setIndex(src.getIndex());
     for (const name of ['position', 'normal', 'uv', 'aH', 'color']) {
       const a = src.getAttribute(name);
       if (a) tg.setAttribute(name, a);
     }
-    const box = new THREE.Box3();
-    names.forEach((name, j) => {
-      const a = inst[j], sz = a.itemSize;
-      const arr = new a.array.constructor(idx.length * sz);
-      for (let k = 0; k < idx.length; k++) {
-        for (let c = 0; c < sz; c++) arr[k * sz + c] = a.array[idx[k] * sz + c];
-      }
-      tg.setAttribute(name, new THREE.InstancedBufferAttribute(arr, sz));
-    });
-    if (!globalRank) {
-      const ph = tg.getAttribute('aPhase');
-      if (ph) for (let k = 0; k < idx.length; k++) ph.array[k * 3] = (Math.PI * 2 * k) / idx.length;
-    }
-    for (const i of idx) box.expandByPoint(_tv.set(posRot.getX(i), posRot.getY(i), posRot.getZ(i)));
-    box.expandByScalar(pad);
     // allocation crosses the uniform-buffer limit → one shared program for every tile of this material
-    const alloc = Math.max(idx.length, cross);
+    const alloc = Math.max(Math.ceil(many * TILE_ROOM), cross);
+    for (const [name, , sz] of PLANT_ATTRS) tg.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(alloc * sz), sz));
     const tm = new THREE.InstancedMesh(tg, f.mesh.material, alloc);
     for (let k = 0; k < alloc; k++) tm.setMatrixAt(k, m4.identity());
-    tm.count = idx.length;
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    tm.boundingSphere = sphere;
+    tm.boundingSphere = new THREE.Sphere();
     // …and on the geometry, which the render sort reads (else every tile sorts as if at the origin)
-    tg.boundingSphere = sphere;
+    tg.boundingSphere = tm.boundingSphere;
     tm.frustumCulled = true;
     Object.assign(tm.userData, f.mesh.userData);
+    tm.userData.room = alloc;
     tm.castShadow = false;
     tm.receiveShadow = f.mesh.receiveShadow;
-    tm.userData.fullCount = idx.length;
-    if (globalRank) {
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (const i of idx) {
-        const x = posRot.getX(i), z = posRot.getZ(i);
-        if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
-      }
-      grTiles.set(tm, { gIdx: Int32Array.from(idx), x0, x1, z0, z1 });
-    }
     // the tile's far twin shares every attribute object; layout keys never include the index object, so a swap
     // compiles nothing (see applyTiles).
     if (farIndex) {
       const fg = new THREE.BufferGeometry();
       fg.setIndex(farIndex);
-      for (const name of ['position', 'normal', 'uv', 'aH', 'color']) {
-        const a = src.getAttribute(name);
+      for (const name of ['position', 'normal', 'uv', 'aH', 'color', 'aPosRot', 'aScaleVar', 'aPhase']) {
+        const a = tg.getAttribute(name);
         if (a) fg.setAttribute(name, a);
       }
-      for (const name of names) fg.setAttribute(name, tg.getAttribute(name));
-      fg.boundingSphere = sphere;
+      fg.boundingSphere = tm.boundingSphere;
       tm.userData.lodFar = false;
       lodGeos.set(tm, { near: tg, far: fg });
     }
     container.add(tm);
     tiles.push(tm);
-  }
+    return tm;
+  };
+  const box = new THREE.Box3();
+  /** Hand the plants out to the tiles. False when some found no room: more of them than a tile holds, or where none stood before. */
+  const fill = (A, making = false) => {
+    const { posRot, scaleVar, phase } = A, at = spread(A); let all = true;
+    n = f.count = A.count;
+    if (globalRank) for (let k = 0; k < n; k++) phase[k * 3] = (Math.PI * 2 * k) / n;
+    const buckets = Array.from({ length: nx * nz }, () => []);
+    for (let i = 0; i < n; i++) {
+      const tx = Math.min(nx - 1, Math.floor((posRot[i * 4] - at.minX) / at.spanX * nx));
+      const tz = Math.min(nz - 1, Math.floor((posRot[i * 4 + 2] - at.minZ) / at.spanZ * nz));
+      buckets[tz * nx + tx].push(i);
+    }
+    src.computeBoundingBox();
+    const plantH = Math.max(0.5, src.boundingBox.max.y - Math.min(0, src.boundingBox.min.y));
+    const pad = plantH * at.maxScale + 0.6;
+    for (const [b, idx] of buckets.entries()) {
+      if (making && idx.length) byBucket[b] = makeTile(idx.length);
+      const tm = byBucket[b]; if (!tm) { all &&= !idx.length; continue; }
+      if (idx.length > tm.userData.room) { all = false; idx.length = tm.userData.room; }
+      const attr = Object.fromEntries(PLANT_ATTRS.map(([name, k]) => [k, tm.geometry.getAttribute(name)]));
+      for (const [, k, sz] of PLANT_ATTRS) {
+        const to = attr[k].array, from = A[k];
+        for (let i = 0; i < idx.length; i++) for (let c = 0; c < sz; c++) to[i * sz + c] = from[idx[i] * sz + c];
+        attr[k].needsUpdate = true;
+      }
+      if (!globalRank) for (let k = 0; k < idx.length; k++) attr.phase.array[k * 3] = (Math.PI * 2 * k) / idx.length;
+      box.makeEmpty(); let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const i of idx) {
+        const x = posRot[i * 4], z = posRot[i * 4 + 2]; box.expandByPoint(_tv.set(x, posRot[i * 4 + 1], z));
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
+      }
+      if (idx.length) box.expandByScalar(pad).getBoundingSphere(tm.boundingSphere);
+      tm.count = tm.userData.fullCount = idx.length;
+      if (globalRank) grTiles.set(tm, { gIdx: Int32Array.from(idx), x0, x1, z0, z1 });
+    }
+    return all;
+  };
+  fill(first, true);
   Object.defineProperty(container, 'count', {
     get: () => tiles.reduce((s, t) => s + (t.visible ? t.count : 0), 0),
   });
@@ -329,7 +336,7 @@ function tileField(f, bladeLod = false, globalRank = false) {
         : dN <= GRASS_NEAR ? 1
           : (1 - (dN - GRASS_NEAR) / (GRASS_FAR - GRASS_NEAR)) ** GRASS_FALL_EXP;
       const scope = diagScope ? (d < DIAG_SCOPE_EDGE ? diagScope.near : diagScope.far) : 1;
-      t.count = densityCount(t.userData.fullCount, eff * fall * scope * denseAt(dN));
+      t.count = t.userData.fullCount ? densityCount(t.userData.fullCount, eff * fall * scope * denseAt(dN)) : 0;
       t.visible = t.count > 0;
       const pair = lodGeos.get(t);
       if (pair) {
@@ -345,6 +352,7 @@ function tileField(f, bladeLod = false, globalRank = false) {
   };
   f.setDensity = (k) => { eff = k; applyTiles(); };
   f._applyTiles = applyTiles;
+  f.refill = (A) => { const all = fill(A); applyTiles(); return all; };
   let lastTick = 0;
   f._tileTick = () => {
     const now = performance.now();
@@ -396,6 +404,8 @@ function wirePushers(field) {
   return hook;
 }
 
+/** What a planting is made of beside its numbers: which strokes, of what. */
+const strokeKind = (strokes) => JSON.stringify(strokes.map(({ width: _w, depth: _d, size: _s, density: _k, height, center: _c, ...rest }) => ({ ...rest, tall: height != null })));
 /** Build a flora field from a `grass` verb bag. Returns a field shaped to
  *  terrain.js's setGrass contract: { mesh, material, update, autoHooks,
  *  setDensity, dispose }. The mesh is added to the scene here; setGrass owns
@@ -439,12 +449,22 @@ export async function buildFloraField(rawArgs, { scene, heightFn }) {
       const arch = mod.FLORA_SPECIES[st.species ?? 'grass']?.archetype;
       const grOk = GR_ON && blades && lodMode !== 'nodither';
       if (!tileField(f, arch === 'blades') && !(grOk && tileField(f, arch === 'blades', true))) {
-        wireFieldCulling(f);
-        const ph = f.mesh?.geometry?.getAttribute?.('aPhase');
-        if (ph && f.count) {
-          for (let k = 0; k < f.count; k++) ph.array[k * 3] = (Math.PI * 2 * k) / f.count;
-          ph.needsUpdate = true;
-        }
+        const settle = () => {
+          wireFieldCulling(f);
+          const ph = f.mesh?.geometry?.getAttribute?.('aPhase');
+          if (ph && f.count) {
+            for (let k = 0; k < f.count; k++) ph.array[k * 3] = (Math.PI * 2 * k) / f.count;
+            ph.needsUpdate = true;
+          }
+        };
+        settle();
+        const dial = f.setDensity; let eff = 1;
+        if (dial) f.setDensity = (k) => { eff = k; dial(k); };
+        f.refill = (A) => {
+          const geo = f.mesh.geometry, room = f.mesh.instanceMatrix.count, all = A.count <= room; f.count = Math.min(A.count, room);
+          for (const g of [geo, f.stemMesh?.geometry]) if (g) for (const [name, k, sz] of PLANT_ATTRS) { const a = g.getAttribute(name); a.array.set(A[k].subarray(0, f.count * sz)); a.needsUpdate = true; }
+          settle(); f.setDensity?.(eff); return all;
+        };
       }
       group.add(f.mesh);
       fields.push(f);
@@ -456,6 +476,19 @@ export async function buildFloraField(rawArgs, { scene, heightFn }) {
   }
   const field = composeField({ group, fields, mask });
   field._strokes = fields;
+  const kind = strokeKind(strokes);
+  /** The same planting with other numbers (denser, wider, taller) or on ground that moved, on the meshes it has, a few
+   *  milliseconds a frame: resolves true when it stands just as a new field would, false when it can't (another species,
+   *  or more plants than there is room for: then as many as fit are shown). */
+  field.regrow = async (raw, breathe) => {
+    const next = mapGrassArgs(raw), to = presetStrokes(next, mod.FLORA_PRESETS); let all = true;
+    if (strokeKind(to) !== kind) return false;
+    mod.resetFloraOccupancy();
+    const grown = []; for (const [i, st] of to.entries()) { const A = await fields[i].replant({ ...st, heightFn }, breathe); shufflePlants(PLANT_ATTRS.map(([, k, itemSize]) => ({ array: A[k], itemSize })), A.count); grown.push(A); await breathe(); }
+    mask.resize(next.width ?? next.size ?? 30, next.depth ?? next.size ?? 30);
+    for (const [i, A] of grown.entries()) all = fields[i].refill(A) && all;
+    return all;
+  };
   field.autoHooks.push(wirePushers(field));
   for (const f of fields) {
     if (f._tileTick) { pushHostHook(f._tileTick); field.autoHooks.push(f._tileTick); }

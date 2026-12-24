@@ -69,7 +69,11 @@ export function withHeadShown(fn) {
   if (!choppedHead) return fn();
   const b = choppedHead.bone, kept = b.scale.clone();
   b.scale.copy(choppedHead.scale);
-  try { return fn(); } finally { b.scale.copy(kept); }
+  // the skeleton too: three works out a skeleton's matrices once an animation frame, so a pass that is not the frame's first would
+  // draw the head as the first one had it, and the eyes after a mirror would find it back in front of them
+  const pose = () => { const top = fpVrm.scene; top.updateMatrixWorld(true); top.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); }); };
+  pose();
+  try { return fn(); } finally { b.scale.copy(kept); pose(); }
 }
 let selfDrawn = 0, selfDrawnLast = 0, drawHookVrm = null;
 function hookSelfDraws() {
@@ -83,7 +87,7 @@ const rig = new THREE.Group();
 export const xrRig = () => rig;
 export const xrHands = () => hands;
 bindCurlSource(sourceFor);
-rig.name = 'xr-rig';
+rig.name = 'xr-rig'; rig.userData.overlay = true;   // rays, panels, the mic: nothing in it is in the world (your hands are your avatar's)
 let presenting = false;
 const VRPROBE = CONFIG.params.has('vrprobe');
 let vrprobeTimer = null, vrprobeLast = null, vrprobeT0 = 0;

@@ -1,13 +1,17 @@
+import { boxesWanted, setBoxesShown } from './viewprefs.js';
 import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
+import { editGridWanted, setEditGridShown } from './editgrid.js';
 import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
 import * as Win from '../ui/windows.js';
 const { getFrame, allFrames } = Win;
-import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, editSurface, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
+import { MIRROR_SIZE } from '../../../shared/editschema.js';
+import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, editSurface, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createDecalAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
 import { armSocketPlacement } from './socketedit.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { LIGHT_DEFAULTS } from '../../../shared/components.js';
 import { MESH_DEFAULT } from '../meshdefaults.js';
+import { GI_PLACE } from '../render/gioutline.js';
 import { ESSENTIAL_NAMES, ESSENTIALS } from '../../../shared/particle_effects.js';
 import { THREE, scene } from '../core.js';
 import { svg as iconSvg } from '../ui/icons.js';
@@ -19,7 +23,7 @@ import { TABS, openingTab, useTab } from './tabs.js';
 import { placeStatusChips } from '../ui/statuschips.js';
 import { replica } from '../net.js';
 import { setFreeCam, freeCamState } from '../player/controller.js';
-import { selection, openWorldCard } from './panels.js';
+import { selection, openWorldCard, createSky } from './panels.js';
 import { flashHint } from '../ui/ui.js';
 import { LAYERS, LAYER_HINT } from '../../../shared/layers.js';
 import { layerOn, setLayerOn } from './selectmask.js';
@@ -167,7 +171,7 @@ function build() {
       });
       const lightDefaultsFor = (kind) => (
         kind === 'spot' ? { ...LIGHT_DEFAULTS, kind: 'spot', angle: Math.PI / 4, inner: 0.2 }
-          : kind === 'directional' ? { kind: 'directional', color: 0xfff5e4, intensity: 3, daytime: 'full' }
+          : kind === 'directional' ? { kind: 'directional', color: 0xfff5e4 }
             : { ...LIGHT_DEFAULTS, kind: 'point' }
       );
       const lights = (COMPONENTS.light?.enums?.kind ?? ['point', 'spot', 'directional']).map((kind) => ({
@@ -175,6 +179,16 @@ function build() {
         run: () => createAtLook({ light: lightDefaultsFor(kind), label: `${kind} light` }, { what: `create ${kind} light`, yOffset: 1.5 }),
         title: COMPONENTS.light?.docs?.kind ?? `Create a ${kind} light`,
       }));
+      lights.push({
+        label: 'GI volume',
+        run: () => createAtLook({ zone: { shape: 'box', size: [...GI_PLACE.size] }, 'gi-volume': {}, label: GI_PLACE.label }, { what: 'create GI volume', yOffset: GI_PLACE.size[1] / 2 }),
+        title: 'A box of baked bounce light for a room (Godot\'s VoxelGI, Unity\'s Adaptive Probe Volume): its lamps\' light off the walls, floor and furniture. It stands where the camera is looking; resize it with the scale tool. What moves is left out of the bake',
+      });
+      lights.push({
+        label: 'Reflection probe',
+        run: () => createAtLook({ zone: { shape: 'box', size: [...GI_PLACE.size] }, 'reflection-probe': {}, label: 'Reflection probe' }, { what: 'create reflection probe', yOffset: GI_PLACE.size[1] / 2 }),
+        title: 'A box fitted to a room: inside it, metal and glass reflect the room instead of the sky (Godot\'s and Unity\'s Reflection Probe). It stands where the camera is looking; fit it to the walls with the scale tool and keep its middle clear',
+      });
       const effects = ESSENTIAL_NAMES.map((name) => ({
         label: cap(name),
         run: () => createAtLook({ particles: { effect: name, playing: true }, label: name }, { what: `create ${name} effect`, yOffset: 0.5 }),
@@ -190,17 +204,20 @@ function build() {
             title: `${b.parts ?? '?'} part${b.parts === 1 ? '' : 's'} — place a copy where the camera is looking`,
           }))
         : [{ label: 'None yet', disabled: true, title: 'Select something and click Save as blueprint to publish one here' }];
-      const envs = [['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass']].map(([k, lab]) => ({
+      const envs = [['sky', 'Sky', 'skymesh'], ['sky', 'Eanpa Sky', 'eidoverse'], ['terrain', 'Terrain'], ['grass', 'Grass'], ['environment', 'Ambient light and fog']].map(([k, lab, kind]) => ({
         label: lab,
-        run: () => { L = useTab(L, 'build'); save(); apply(); openWorldCard(k); },
-        title: `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
+        run: () => { L = useTab(L, 'build'); save(); apply(); if (kind) createSky(kind); else openWorldCard(k); },
+        title: kind ? (kind === 'skymesh' ? 'The default sky: clear, with a sun' : 'The Eanpa sky: clouds, stars and weather, each on its card') : `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
       }));
       return [
         { label: 'Empty', run: () => createAtLook({ label: 'empty' }, { what: 'create empty' }), title: 'Create a bare entity for grouping or parenting' },
         { label: 'Shape', children: shapes, title: 'Parametric mesh primitives' },
         { label: 'Light', children: lights, title: 'Scene lights' },
+        { label: 'Mirror', run: () => createAtLook({ mesh: { shape: 'plane', size: [...MIRROR_SIZE] }, mirror: {}, label: 'mirror' }, { what: 'create mirror', yOffset: MIRROR_SIZE[2] / 2, facing: true }),
+          title: 'A mirror on the wall you are looking at, or standing on the ground facing you. Everyone sees themselves in it' },
         { label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' },
         { label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' },
+        { label: 'Decal…', run: () => createDecalAtLook(), title: 'Upload an image and lay it on the wall, floor or thing the camera is looking at' },
         { label: 'Effect', children: effects, title: 'Built-in particle presets' },
         hasSel
           ? { label: 'Seat / socket', run: () => armSocketPlacement(sel[0]), title: `Click a spot on ${sel[0]} to place a station socket` }
@@ -229,6 +246,8 @@ function build() {
     { label: `${tick(shade === 'shaded')}shaded`, run: () => setShade('shaded') },
     { label: `${tick(shade === 'wire')}wireframe`, run: () => setShade('wire') },
     { label: `${tick(shade === 'flat')}flat shaded`, title: 'every face lit flat, in one grey: the forms without their textures', run: () => setShade('flat') },
+    { label: `${tick(editGridWanted())}grid`, title: 'the builder\'s grid: faint metre squares on the ground\'s level, with the X axis red and the Z axis blue (in your view only, and only in builder mode)', run: () => setEditGridShown(!editGridWanted()) },
+    { label: `${tick(boxesWanted())}bounding boxes`, title: 'a box round what is selected, and the space each decal paints into (in your view only)', run: () => setBoxesShown(!boxesWanted()) },
     { label: `${tick(worldEdgeWanted())}world edge`, title: 'draw the world\'s bounds as a fence (things are kept in either way)', run: () => setWorldEdgeShown(!worldEdgeWanted()) },
   ]);
   vmenu.dataset.menu = 'viewport';

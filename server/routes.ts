@@ -18,7 +18,7 @@ import { gzipOf, gzipsAt } from "./gzcache.ts";
 import { envNumber } from "./limits.ts";
 import { rankOf, TIER_NAMES } from "../shared/perfrank.js";
 import { wantsKtx2, KTX2_KEY } from "../shared/ktx2.js";
-import { normalizeShotFrame } from "../shared/shotframe.js";
+import { normalizeShotFrame, normalizeShotQuality } from "../shared/shotframe.js";
 import { isRoute, markOldRoute } from "../shared/shims.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
 import { hnSessions, hnJti, sessionFromCookie, sessionIdOf, worldCaller, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, HN_ISSUER_KEY, HN_ISS, HN_AUD, HN_LOGIN_URL, HN_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
@@ -566,7 +566,10 @@ const ROUTES: Route[] = [
       }
       const q = url.searchParams;
       const at = (q.get("at") ?? "").slice(0, 200) || undefined;
-      const frame = normalizeShotFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") });
+      const quality = normalizeShotQuality(q.get("quality"));   // a tier's look for this one picture (net_capture.js), sent with the framing
+      if (q.has("quality") && !quality) return new Response("quality must be low, medium, high or ultra; leave it out to use the renderer's own settings", { status: 400, headers: { "cache-control": "no-store" } });
+      if (quality && q.get("mode") === "stream") return new Response("quality is for one picture; a stream is drawn with the renderer's own settings", { status: 400, headers: { "cache-control": "no-store" } });
+      const frame = { ...normalizeShotFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") }), ...(quality ? { quality } : {}) };
       const budget = Number(q.get("budget"));
       const callerBudget = Number.isFinite(budget) && budget >= 1_000 && budget <= 600_000 ? budget : undefined;
       // Pixel dimensions use `width` & `height_px` (`height` is camera elevation in metres for third/selfie framing).
@@ -590,6 +593,7 @@ const ROUTES: Route[] = [
         "x-content-type-options": "nosniff",
         "x-eidoverse-renderer": r.engine,
         "x-eidoverse-scene": r.scene,
+        ...(r.render ? { "x-eidoverse-render": r.render } : {}),
         "x-eidoverse-width": String(r.width),
         "x-eidoverse-height": String(r.height),
         "x-eidoverse-requested-width": String(r.requestedWidth),

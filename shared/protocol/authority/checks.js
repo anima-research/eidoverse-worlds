@@ -8,6 +8,7 @@ import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS, unchangedStoredAt } fr
 import { LAYER_DEFAULT, scans, worldPose } from "../simlayer.js";
 import { trustRefusal } from "../../drafts.js";
 import { VOLUME_MODES } from "../../zone.js";
+import { colorProblem } from "../../gradient.js";
 import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
 import { CTX, UP } from "./ctx.js";
 import { Refusal, refuse } from "./refuse.js";
@@ -128,9 +129,8 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
   if (comp === "climb" && obj && v.points !== undefined && !(Array.isArray(v.points) && v.points.length >= 2 && v.points.length <= 16 && v.points.every((p) => Array.isArray(p) && p.length === 3 && p.every((x) => isNum(x) && Math.abs(x) <= 1e4))))
     refuse("shape", `${at}.points is 2–16 points [x, y, z] in the thing's own frame (metres, each within ±10000)`, "e.g. climb {points: [[0, 0, 0.3], [0, 3, 0.3]]}");
   if (comp === "climb" && obj && Array.isArray(v.face) && !(Math.hypot(v.face[0], v.face[2]) > 1e-6)) refuse("shape", `${at}.face is a direction with a part in the ground plane (x or z not 0)`, "e.g. face: [0, 0, 1]: the climber faces the thing's +z");
-  if (comp === "sky" && obj && v.gradient !== undefined) { const g = v.gradient, rgb = (c) => Array.isArray(c) && c.length === 3 && c.every((x) => isNum(x) && x >= 0 && x <= 1);
-    if (!(g && typeof g === "object" && !Array.isArray(g) && Object.keys(g).every((k) => ["top", "horizon", "bottom"].includes(k)) && rgb(g.top) && rgb(g.horizon) && (g.bottom === undefined || rgb(g.bottom))))
-      refuse("shape", `${at}.gradient is {top, horizon, bottom?}, each a linear colour [r, g, b] 0..1`, "e.g. gradient: {top: [0.03, 0.25, 0.53], horizon: [0.51, 0.72, 0.79]} (absent bottom is the horizon's)"); }
+  if (comp === "sky" && obj && v.color !== undefined) { const bad = colorProblem(v.color);
+    if (bad) refuse("shape", `${at}.color${bad.startsWith(".") ? "" : " "}${bad}`, "e.g. color: 0xff7ab8, or color: {stops: [{at: 0, color: 0xff7ab8}, {at: 1, color: 0x4a2a8a}], blend: 'linear', space: 'oklab'} (0 is the horizon, 1 straight up)"); }
   if (comp === "zone" && obj && typeof v.shape === "string") { const need = { box: ["size"], sphere: ["radius"], capsule: ["radius", "height"], cylinder: ["radius", "height"] }[v.shape];
     const geo = ["size", "radius", "height"], fix = "e.g. zone {shape: 'box', size: [4, 2, 4]}, {shape: 'sphere', radius: 3} or {shape: 'cylinder', radius: 2, height: 5}";
     for (const k of geo) if (need && v[k] !== undefined && !need.includes(k)) refuse("shape", `${at}: a ${v.shape} takes ${need.join(" and ")}, not ${k}`, fix);
@@ -241,6 +241,11 @@ export function zoneRules(s, ids) {
         return { code: "shape", reason: `${id}.physics-volume.modes is ${JSON.stringify(off.length ? off : pa.modes)}${off.length ? ", not a mode" : ""}: a non-empty list of ${VOLUME_MODES.join(" | ")}`,
           fix: `modes: any of ${VOLUME_MODES.join(", ")}, or leave it out for every mode` }; } }
     if (c["physics-volume"] !== undefined && !(c.zone?.shape === "box" || c.zone?.global === true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.physics-volume: ${c.zone === undefined ? "a physics-volume on a thing needs a sibling zone {shape, size} (its extent)" : `it reads a box zone or a global one (shape '${c.zone.shape}' isn't read yet)`}`, fix: zoneFix(id, "a physics-volume") };
+    // gi-volume and reflection-probe read a box zone, never a global one: a grid, and a room's picture, need an extent (client/lib/render/gi.js, shared/zone.js reflectionProbesOf)
+    for (const k of ["gi-volume", "reflection-probe"])
+      if (c[k] !== undefined && !(c.zone?.shape === "box" && c.zone.global !== true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.${k}: ${c.zone === undefined ? `a ${k} on a thing needs a sibling zone {shape: 'box', size} (its extent)` : c.zone.global === true ? "it reads its zone's box, and a global zone has none" : `it reads a box zone (shape '${c.zone.shape}' isn't read)`}`, fix: zoneFix(id, `a ${k}`) };
+    if (c.mirror !== undefined && c.mesh?.shape !== "plane") return { code: c.mesh === undefined ? "needs" : "shape", reason: `${id}.mirror: ${c.mesh === undefined ? "a mirror needs a flat thing: a sibling mesh {shape: 'plane', size}" : `a mirror is flat, and the mesh here is a ${c.mesh?.shape}`}`,
+      fix: `a create carries the plane beside it (components: {mesh: {shape: 'plane', size: [1, 0.05, 2]}, mirror: {}}); on a thing that exists, set {id: '${id}', component: 'mesh', value: {shape: 'plane', size: [x, 0.05, z]}} first, or take the mirror off before changing the shape` };
     if (c["audio-volume"] !== undefined) {
       if (!c.zone) return { code: "needs", reason: `${id}.audio-volume: an audio-volume on a thing needs a sibling zone {shape, ...} (its extent)`, fix: zoneFix(id, "an audio-volume") };
       if (c.zone.global === true) return { code: "shape", reason: `${id}.audio-volume cannot use a global zone: world-wide speech range goes on @world.speech`, fix: "use a bounded zone (box, sphere, capsule or cylinder), or set @world.speech for world-wide range" };

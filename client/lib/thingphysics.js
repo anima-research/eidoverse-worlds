@@ -54,6 +54,7 @@ function startPull(id) {
   pulls.set(id, { from, t0: performance.now(), dur: Math.min(400, Math.max(120, d / 8 * 1000)) });
 }
 onWorldChange((ev) => {
+  if (ev.preview) return;   // somebody's drag, not a write: whoever holds the thing still does
   if (ev.type === 'change' && holds[ev.id] && ['pose', 'parent', 'gone', 'born'].includes(ev.what)) { const { [ev.id]: _, ...rest } = holds; holds = rest; released(ev.id);
     if (ev.what === 'pose' || ev.what === 'parent') startSettle(ev.id); }
   else if (ev.type === 'change' && settles.has(ev.id)) { if (ev.what === 'pose' || ev.what === 'parent') startSettle(ev.id); else if (ev.what === 'gone' || ev.what === 'born') endSettle(ev.id, false); }

@@ -17,6 +17,7 @@ import { translate } from '../../tools/import-v1/translate-v1.js';
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail: any = '') => { if (ok) pass++; else fail++; console.log(`${ok ? '✓' : '✗'} ${name}${!ok && detail !== '' ? `  — ${JSON.stringify(detail).slice(0, 300)}` : ''}`); };
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const code = (r: any) => r?.refused?.code ?? (r?.ok ? 'ok' : 'error');
 const tryRow = async (name: string, f: () => any) => { try { await f(); } catch (e) { check(`${name} (threw)`, false, String(e?.stack ?? e).slice(0, 300)); } };
 const ENGINE = fileURLToPath(new URL('../../', import.meta.url));
@@ -31,8 +32,9 @@ const v1 = (...rest: any[]) => [{ seq: 0, ts: 1, actor: 'world', verb: 'genesis'
 // ===================================================================== light: +decay, −shadows, day → daytime, on thing
 await tryRow('LI', async () => {
   const L = COMPONENTS.light;
-  check('LI1 light: on thing; fields kind, color, intensity, range, angle, inner, decay, important, daytime (no shadows, no day)', L.on === 'thing' && keys(L.fields) === keys({ kind: 1, color: 1, intensity: 1, range: 1, angle: 1, inner: 1, decay: 1, important: 1, daytime: 1 }), [L.on, Object.keys(L.fields)]);
-  check('LI1 …decay default 2 (inverse square: glTF, Godot), 0..4; daytime dim | full, default dim; what an older value without them meant is written', L.defaults?.decay === 2 && L.ranges?.decay?.min === 0 && L.ranges?.decay?.max === 4 && JSON.stringify(L.enums?.daytime) === '["dim","full"]' && L.defaults?.daytime === 'dim' && /1\.7/.test(L.absentMeans?.decay ?? '') && !!L.absentMeans?.daytime, [L.defaults, L.enums, L.absentMeans]);
+  check('LI1 light: on thing; fields kind, color, intensity, range, angle, inner, projector, decay, important, daytime, shadows, size, bakeMode, skyMode, atmosphere, angularDistance (no day)', L.on === 'thing' && keys(L.fields) === keys({ kind: 1, color: 1, intensity: 1, range: 1, angle: 1, inner: 1, projector: 1, decay: 1, important: 1, daytime: 1, shadows: 1, size: 1, bakeMode: 1, skyMode: 1, atmosphere: 1, angularDistance: 1 }), [L.on, Object.keys(L.fields)]);
+  check('LI1 …shadows is a bool with no default (absent = no shadows: a new light stores none), its meaning written, and no longer dropped', L.fields.shadows === 'bool' && !('shadows' in (L.defaults ?? {})) && !!L.absentMeans?.shadows && !!L.docs?.shadows && /shadows/.test(L.help ?? '') && !('shadows' in (L.dropped ?? {})), [L.defaults, L.absentMeans?.shadows, L.docs?.shadows, L.dropped]);
+  check('LI1 …decay default 2 (inverse square: glTF, Godot), 0..4; daytime dim | full, default dim; what an older value without them meant is written', materialize('light', {}).value.decay === 2 && L.ranges?.decay?.min === 0 && L.ranges?.decay?.max === 4 && JSON.stringify(L.enums?.daytime) === '["dim","full"]' && materialize('light', {}).value.daytime === 'dim' && /1\.7/.test(L.absentMeans?.decay ?? '') && !!L.absentMeans?.daytime, [L.defaults, L.enums, L.absentMeans]);
   const W = scratchWorld('w2r-light').seed({ lamp: { pos: [0, 2, 0] }, porch: { pos: [3, 2, 0] } });
   const C = (id: string) => W.state().entities[id].c;
   let r = W.call('set', { id: 'lamp', component: 'light', value: { color: 0xffffff } });
@@ -42,10 +44,21 @@ await tryRow('LI', async () => {
   r = W.call('set', { id: 'porch', component: 'light', value: { daytime: 'full' } });
   check('LI3 …daytime full is taken', r.ok && C('porch').light.daytime === 'full', [r.refused, C('porch')?.light]);
   r = W.call('set', { id: 'lamp', component: 'light', value: { shadows: true } });
-  check('LI4 shadows is refused (read by nothing; it returns when the rig reads it)', code(r) === 'schema' && /shadows/.test(r.refused?.reason ?? ''), r.refused);
+  check('LI4 shadows is stored as written (the rig reads it: the world says which lights cast)', r.ok && C('lamp').light.shadows === true, [r.refused, C('lamp')?.light]);
+  r = W.call('set', { id: 'lamp', component: 'light', value: { shadows: 'yes' } });
+  check('LI4 …and a non-bool is refused', !r.ok && /shadows/.test(r.refused?.reason ?? ''), [code(r), r.refused]);
+  r = W.call('set', { id: 'lamp', component: 'light', value: { bakeMode: 'disabled' } }); const mode = C('lamp').light.bakeMode, sun = W.call('set', { id: 'porch', component: 'light', value: { kind: 'directional', bakeMode: 'disabled' } });
+  const stat = W.call('set', { id: 'lamp', component: 'light', value: { bakeMode: 'static' } }), fixed = C('lamp').light.bakeMode, odd = W.call('set', { id: 'lamp', component: 'light', value: { bakeMode: 'baked' } });
+  check('LI14 bakeMode is stored as written, on a lamp: Godot\'s three, static among them; another word is refused with the three there are; a sun, in no bake, keeps none', r.ok && mode === 'disabled' && stat.ok && fixed === 'static' && lightOf(C('lamp'))?.bakeMode === 'static' && !odd.ok && /dynamic/.test(JSON.stringify(odd.refused)) && /static/.test(JSON.stringify(odd.refused)) && C('lamp').light.bakeMode === 'static' && sun.ok && !('bakeMode' in C('porch').light), [r.refused, mode, stat.refused, odd.refused, sun.refused, C('porch').light]);
+  { // a picture a spotlight shines through is judged as a picture's own src is, and only a spot keeps one
+    const set = (value) => W.call('set', { id: 'lamp', component: 'light', value }), src = 'store/images/leaves.png';
+    const spot = set({ kind: 'spot', projector: src }), kept = C('lamp').light.projector, bad = ['http://10.0.0.1/x.png', 'javascript:alert(1)', 'store/audio/x.mp3', '../x.png'].map((x) => set({ kind: 'spot', projector: x })), point = set({ kind: 'point', projector: src });
+    check('LI15 light.projector takes what a picture may show and refuses the rest at the door; a point light keeps none', spot.ok && kept === src && bad.every((x) => !x.ok && /projector/.test(x.refused.reason)) && point.ok && !('projector' in C('lamp').light), [spot.refused, kept, bad.map((x) => x.refused?.reason ?? 'taken'), point.refused, C('lamp').light]);
+  }
   r = W.call('set', { id: '@world', component: 'light', value: {} });
   check('LI5 a light on @world is refused (on: thing)', code(r) === 'thing-only', r.refused);
   check('LI6 the old spelling day: false is read no more (S6): dim, as an absent daytime (components-corpus owns lightOf\'s defaults)', lightOf({ light: { day: false } })?.daytime === 'dim', lightOf({ light: { day: false } }));
+  check('LI13 lightOf carries shadows to the rig as the owner wrote it: true casts; absent, false or not a bool does not', lightOf({ light: { shadows: true } })?.shadows === true && lightOf({ light: {} })?.shadows === false && lightOf({ light: { shadows: false } })?.shadows === false && lightOf({ light: { shadows: 'yes' } })?.shadows === false && lightOf({ light: { shadows: 1 } })?.shadows === false, [lightOf({ light: { shadows: true } }), lightOf({ light: { shadows: 'yes' } })]);
   check('LI7 an unknown kind is that light absent (one rule with isMeshBag)', lightOf({ light: { kind: 'area' } }) === null && !isMeshBag({ shape: 'torus' }), lightOf({ light: { kind: 'area' } }));
   check('LI7b …but an unknown daytime drops only daytime: the light is there, at its meaning of absence (dim), with the rest read (PROTOCOL §9.2: a field that says what the component is goes whole; any other unknown member drops the field)', lightOf({ light: { daytime: 'twilight', intensity: 5 } })?.daytime === 'dim' && lightOf({ light: { daytime: 'twilight', intensity: 5 } })?.intensity === 5, lightOf({ light: { daytime: 'twilight', intensity: 5 } }));
   check('LI8 the realizer passes decay and daytime to the rig', /decay: L\.decay/.test(read('client/lib/realize/models.js')) && /L\.daytime/.test(read('client/lib/realize/models.js')), '');
@@ -53,8 +66,8 @@ await tryRow('LI', async () => {
   const R = repairComps({ light: { kind: 'point', color: 1, intensity: 16, range: 10, shadows: false, important: false, day: false } }).c;
   check('LI9 repair: a stored light keeps its look (decay 1.7), day → daytime, shadows dropped', JSON.stringify(R.light) === JSON.stringify({ kind: 'point', color: 1, intensity: 16, range: 10, important: false, decay: 1.7, daytime: 'full' }), R.light);
   check('LI9 …a second run finds nothing', repairComps(R).set.length === 0, '');
-  const Ld = L.defaults.intensity, at5 = (I: number, d: number) => I / 5 ** d;
-  check('LI11 a new default light (decay 2) is as bright as main\'s default (16 cd, decay 1.7) at half the default range, 5 m: 16 × 5^0.3; every new-light path writes it', Ld === +(16 * (L.defaults.range / 2) ** 0.3).toPrecision(4) && Math.abs(at5(Ld, 2) / at5(16, 1.7) - 1) < 1e-3
+  const Ld = materialize('light', {}).value.intensity, at5 = (I: number, d: number) => I / 5 ** d;
+  check('LI11 a new default light (decay 2) is as bright as main\'s default (16 cd, decay 1.7) at half the default range, 5 m: 16 × 5^0.3; every new-light path writes it', Ld === +(16 * (materialize('light', {}).value.range / 2) ** 0.3).toPrecision(4) && Math.abs(at5(Ld, 2) / at5(16, 1.7) - 1) < 1e-3
     && lightOf({ light: { decay: 2 } })?.intensity === Ld && !/intensity: 16/.test(read('client/lib/edit/build.js')) && !/intensity: 16/.test(read('mcpl/tools.ts')), [Ld, at5(Ld, 2), at5(16, 1.7)]);
   const Ro = repairComps({ light: { color: 1 } }).c.light, Rn = repairComps({ light: { color: 1, decay: 2, daytime: 'dim' } });
   check('LI12 an older light (no decay) wrote no intensity and read 16: the repair writes 16 beside decay 1.7; a light with its decay is left at the default', Ro?.intensity === 16 && Ro?.decay === 1.7 && Rn.set.length === 0, [Ro, Rn.set]);
@@ -289,12 +302,23 @@ await tryRow('CA', () => {
   check('CA1 captions stores {session, n, gen, title?, line}: no window, no mediaTime', keys(C.fields) === keys({ session: 1, n: 1, gen: 1, title: 1, line: 1 }), Object.keys(C.fields));
 });
 
-// ===================================================================== sky: its 20 fields, radians, stamped fields refused, defaults in the registry
+// ===================================================================== sky: its 18 fields, radians, stamped fields refused, defaults in the registry
 await tryRow('SK', async () => {
   const K = COMPONENTS.sky;
-  const want = ['hours', 'rate', 'ts', 'tz', 'clouds', 'weather', 'weatherK', 'transition', 'azimuth', 'fog', 'exposure', 'ambient', 'sun', 'fill', 'forecast', 'override', 'gradient', 'system', 'colors', 'audio'];   // gradient: OMI_environment_sky (step 3a); system, colors, audio: main's (10-28)
-  check('SK1 sky has 20 fields (gradient, system, colors, audio joined; sun and fill kept, as main stored them (R 10-30); clock, dormantRated, world cut; weatherSeconds → transition)', keys(K.fields) === keys(Object.fromEntries(want.map((k) => [k, 1]))), Object.keys(K.fields));
+  const want = ['hours', 'rate', 'ts', 'tz', 'clouds', 'weather', 'weatherK', 'transition', 'azimuth', 'ambient', 'sun', 'fill', 'forecast', 'override', 'color', 'system', 'colors', 'audio'];   // color: a flat colour or a gradient (12-23; the old gradient is read as one); system, colors, audio: main's (10-28); exposure, fog → environment (12-07)
+  check('SK1 sky has 18 fields (color, system, colors, audio joined; sun and fill kept, as main stored them (R 10-30); clock, dormantRated, world cut; weatherSeconds → transition; exposure and fog moved to environment)', keys(K.fields) === keys(Object.fromEntries(want.map((k) => [k, 1]))), Object.keys(K.fields));
   check('SK1 …azimuth in radians (default π), defaults and enums in the registry, units written', K.units?.azimuth === 'rad' && K.defaults?.azimuth === Math.PI && K.defaults?.hours === 12 && K.defaults?.clouds === 'cumulus' && K.enums?.weather?.includes('storm') && K.enums?.clouds?.includes('cirrus') && K.units?.ts === 'ms' && K.units?.transition === 's', [K.units, K.defaults]);
+  {
+    const { gradientReader, skyBrightness, hexOf } = await import('../../shared/gradient.js'), A = 0xff7ab8, B = 0x4a2a8a, C = 0x12c2a0;
+    const at = (g: any, x: number) => hexOf(gradientReader(g)(x)).toString(16), two = (o: any) => ({ stops: [{ at: 0, color: A }, { at: 1, color: B }], ...o });
+    const cases: [string, any, number, string][] = [['a flat colour is one colour', A, 0.7, 'ff7ab8'], ['the ends hold', { stops: [{ at: 0.4, color: A }, { at: 0.6, color: B }] }, 0.1, 'ff7ab8'], ['…both', { stops: [{ at: 0.4, color: A }, { at: 0.6, color: B }] }, 0.9, '4a2a8a'],
+      ['two stops at one place are a hard edge: from it on, the later written', { stops: [{ at: 0, color: A }, { at: 0.5, color: B }, { at: 0.5, color: C }] }, 0.5, '12c2a0'], ['…just under it, the earlier', { stops: [{ at: 0, color: B }, { at: 0.5, color: B }, { at: 0.5, color: C }] }, 0.499, '4a2a8a'],
+      ['step holds a colour to the next', two({ blend: 'step' }), 0.99, 'ff7ab8'], ['srgb mixes the numbers as written', two({ space: 'srgb' }), 0.5, 'a452a1'], ['smooth eases', two({ space: 'srgb', blend: 'smooth' }), 0.25, 'e36eb1'], ['stops written out of order are read in order', { stops: [{ at: 1, color: B }, { at: 0, color: A }], space: 'srgb' }, 0.5, 'a452a1'],
+      ['grey between black and white is even to the eye in oklab', { stops: [{ at: 0, color: 0 }, { at: 1, color: 0xffffff }] }, 0.5, '636363']];
+    const off = cases.filter(([, g, x, want]) => at(g, x) !== want).map(([n, g, x, want]) => `${n}: ${at(g, x)}, not ${want}`);
+    check('SK3 a sky colour is read as its docs say: ends hold, hard edges, step, smooth, and each mixing space', !off.length, off);
+    check('SK3 …and it is as picked with the sun 10° up or more, a twentieth from 8° under the horizon, and never brighter on the way down', skyBrightness(10) === 1 && skyBrightness(62) === 1 && skyBrightness(-8) === 0.05 && skyBrightness(-60) === 0.05 && Array.from({ length: 40 }, (_, i) => skyBrightness(15 - i)).every((v, i, a) => !i || v <= a[i - 1]), skyBrightness(0));
+  }
   const W = scratchWorld('w2r-sky');
   let r = W.call('set', { id: '@world', component: 'sky', value: { hours: 9, ts: 5 } });
   check('SK2 a stamped field (ts) is refused from a writer', code(r) === 'stamped' || code(r) === 'derived', r.refused);
@@ -313,17 +337,215 @@ await tryRow('SK', async () => {
     && fw[0].refused?.didYouMean?.[0] === 'dwell' && fw[1].refused?.didYouMean?.[0] === 'transition' && fw[2].refused?.didYouMean?.[0] === 'dwell'
     && JSON.stringify(W.state().entities['@world'].c.sky) === JSON.stringify(s), fw.map((x) => x.refused ?? x.ok));
   check('SK3 …tz present means the wall clock governs', Math.abs(hoursAt({ tz: 'UTC', hours: 3, rate: 0, ts: 0 }, Date.UTC(2026, 0, 1, 15, 30)) - 15.5) < 1e-9, hoursAt({ tz: 'UTC', hours: 3, rate: 0, ts: 0 }, Date.UTC(2026, 0, 1, 15, 30)));
-  check('SK4 the sky reader turns the sun by azimuth in radians', /a\.azimuth \?\? Math\.PI/.test(read('client/lib/sky/sky.js')) && !/degToRad\(a\.azimuth/.test(read('client/lib/sky/sky.js')), '');
   check('SK5 a forecast reads dwell and transition', effectiveSky({ forecast: { seed: 1, states: ['rain', 'clear'], dwell: [600, 600], transition: 20, epoch: 1 } }, 2).seconds === 20, effectiveSky({ forecast: { seed: 1, states: ['rain', 'clear'], dwell: [600, 600], transition: 20, epoch: 1 } }, 2));
   const { repairWorld } = await repairMod();
   const R = repairWorld({ sky: { clock: 'real', tz: 'America/Los_Angeles', dormantRated: { hours: 7, rate: 2, ts: 100 }, ts: 500, azimuth: 90, weatherSeconds: 20, sun: 1.3, fill: 0.7, world: 'earth', forecast: { seed: 2, states: ['rain'], dwellSec: [600, 900], transitionSec: 40, epoch: 9 } } }).c.sky;
   check('SK6 repair: clock real + dormantRated → tz with hours/rate/ts the parked clock; azimuth ×π/180; weatherSeconds → transition; forecast dwell/transition; world dropped; sun and fill kept', R && R.tz === 'America/Los_Angeles' && R.hours === 7 && R.rate === 2 && R.ts === 100 && Math.abs(R.azimuth - Math.PI / 2) < 1e-12 && R.transition === 20 && keys(R.forecast) === keys({ seed: 2, states: ['rain'], dwell: [600, 900], transition: 40, epoch: 9 }) && JSON.stringify(R.forecast.dwell) === '[600,900]' && R.forecast.transition === 40 && ['clock', 'dormantRated', 'world', 'weatherSeconds'].every((k) => !(k in R)) && R.sun === 1.3 && R.fill === 0.7, R);
+  const Rm = repairWorld({ sky: { hours: 9, exposure: 0.85, fog: 0.6 } }).c, Rd = repairWorld({ sky: { hours: 9, exposure: 1, fog: 1 } }).c;
+  check('SK6 …main\'s sky.exposure and sky.fog move to environment once, at translation (fog × 0.018: a density per metre); at main\'s default (1) nothing is written; the sky keeps neither',
+    same(Rm.environment, { tonemapExposure: 0.85, fogDensity: 0.0108 }) && !('exposure' in Rm.sky) && !('fog' in Rm.sky) && Rd.environment === undefined && !('exposure' in Rd.sky) && !('fog' in Rd.sky), [Rm, Rd]);
   const R2 = repairWorld({ sky: { tz: 'Europe/Paris', hours: 4, ts: 1 } }).c.sky;
   check('SK6 …a tz with no clock is today\'s spelling: kept (it governs; no stored sky held the pre-#65 tz-without-clock)', R2 && R2.tz === 'Europe/Paris' && R2.hours === 4, R2);
   const Wa = scratchWorld('w2r-sky-audio'); const sa = () => Wa.state().entities['@world'].c.sky;
   const a1 = Wa.call('set', { id: '@world', component: 'sky', value: { hours: 9, audio: true } }), a1v = sa()?.audio, a2 = Wa.call('sky', { audio: false }), a3 = Wa.call('set', { id: '@world', component: 'sky', value: { hours: 9, audio: 'yes' } });
   check('SK7 sky.audio (main\'s weather sounds) is a bool: set and the sky act store it, a non-bool is refused, absent means off, and the client reads it', a1.ok && a1v === true && a2.ok && sa()?.audio === false && code(a3) === 'shape'
     && K.fields.audio === 'bool' && /off/.test(K.absentMeans?.audio ?? '') && !!K.docs?.audio && /Boolean\(a\.audio\)/.test(read('client/lib/sky/sky.js')), [a1.refused, a1v, a2.refused, sa(), a3.refused]);
+});
+
+// ===================================================================== environment: the world's look (Godot's Environment), split from sky (12-07)
+await tryRow('EN', async () => {
+  const K = COMPONENTS.environment;
+  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'fogLightColor', 'fogHeight', 'fogHeightDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
+    'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap',
+    'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma',
+    'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower', 'ssilEnabled', 'ssilRadius', 'ssilIntensity', 'ssilNormalRejection',
+    'adjustmentEnabled', 'adjustmentBrightness', 'adjustmentContrast', 'adjustmentSaturation'];
+  check('EN1 environment is on @world, its thirty-four live fields (Godot\'s names camelCased), no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+    K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
+  check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands)',
+    ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)), K.reservedFields);
+  const W = scratchWorld('w2r-environment'); const e = () => W.state().entities['@world'].c.environment;
+  const r1 = W.call('set', { id: '@world', component: 'environment', value: { tonemapExposure: 1.4, fogDensity: 0.03 } });
+  check('EN2 a world with no sky takes an environment, stored exactly as sent (no defaults written in)', r1.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03 }) && W.state().entities['@world'].c.sky === undefined, [r1.refused, e()]);
+  const r2 = W.call('set', { id: '@world', component: 'environment', value: { ambientLightColor: 0x7c95bc, ambientLightSkyContribution: 0.25 }, merge: true });
+  check('EN2 …a merge changes only the fields it sends', r2.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03, ambientLightColor: 0x7c95bc, ambientLightSkyContribution: 0.25 }), [r2.refused, e()]);
+  const before = JSON.stringify(e());
+  const bad = ([['exposure above 16', { tonemapExposure: 17 }, 'bounds'], ['fog below 0', { fogDensity: -0.1 }, 'bounds'], ['fog above 1', { fogDensity: 2 }, 'bounds'], ['a fog layer above 16', { fogHeightDensity: 17 }, 'bounds'], ['a fog colour as [r, g, b]', { fogLightColor: [1, 0, 0] }, 'shape'],
+    ['a colour above 0xffffff', { ambientLightColor: 0x1000000 }, 'bounds'], ['a colour as [r, g, b]', { ambientLightColor: [0.1, 0.2, 0.3] }, 'shape'],
+    ['energy above 16', { ambientLightEnergy: 17 }, 'bounds'], ['share above 1', { ambientLightSkyContribution: 1.5 }, 'bounds'], ['share a string', { ambientLightSkyContribution: '1' }, 'shape'],
+    ['a reserved name (the tone curve\'s white)', { tonemapWhite: 6 }, 'reserved'], ['an unknown name', { exposure: 1 }, 'schema']] as const)
+    .map(([what, v, want]) => { const r = W.call('set', { id: '@world', component: 'environment', value: v }); return { what, want, got: code(r) }; });
+  check('EN3 a bad value is refused at the door (bounds out of range, shape wrong type, reserved, unknown), and nothing stored', bad.every((b) => b.got === b.want) && JSON.stringify(e()) === before, bad.filter((b) => b.got !== b.want));
+  const ws = W.call('set', { id: '@world', component: 'sky', value: { hours: 9, exposure: 1.2 } }), wf = W.call('set', { id: '@world', component: 'sky', value: { hours: 9, fog: 2 } }), wv = W.call('sky', { hours: 9, exposure: 1.2 });
+  check('EN4 a write of sky.exposure or sky.fog is refused, saying where it went (environment), by set and by the sky act',
+    code(ws) === 'schema' && ws.refused?.didYouMean?.[0] === 'environment' && /tonemapExposure/.test(ws.refused?.fix ?? '') && code(wf) === 'schema' && /fogDensity/.test(wf.refused?.fix ?? '')
+    && code(wv) === 'unknown-arg' && /environment\.tonemapExposure/.test(wv.refused?.fix ?? ''), [ws.refused, wf.refused, wv.refused]);
+  // a sky stored before the move carries the old defaults (exposure 1, fog 1): a weather change or a merge onto it is not
+  // refused for them, and they do not ride forward (at 1 and 1 they are absent's look)
+  const Wo = scratchWorld('w2r-environment-old'); Wo.call('sky', { hours: 9, clouds: 'stratus' });
+  const sk = () => Wo.state().entities['@world'].c.sky; Object.assign(sk(), { exposure: 1, fog: 1 });
+  const ow = Wo.call('weather', { weather: 'rain' }), afterW = { ...sk() };
+  Object.assign(sk(), { exposure: 1, fog: 1 });
+  const om = Wo.call('set', { id: '@world', component: 'sky', value: { ambient: 0.5 }, merge: true }), afterM = { ...sk() };
+  check('EN5 a sky stored with the old exposure and fog: a weather change and a merge onto it are taken, and the old fields go (not carried into the new value)',
+    ow.ok && afterW.weather === 'rain' && !('exposure' in afterW) && !('fog' in afterW) && om.ok && afterM.ambient === 0.5 && afterM.clouds === 'stratus' && !('exposure' in afterM) && !('fog' in afterM), [ow.refused, afterW, om.refused, afterM]);
+  // …and with a look of their own (production's liminal-thoughts: exposure 1, fog 0.444) that look moves to environment in the same
+  // change, whoever writes the sky; a value environment sets stays, one sent in the same batch too (undo, and a script's write: authority-check SK1)
+  { const fog = 0.007992, out: Record<string, unknown> = {}, note: unknown[] = [];
+    const run = (name: string, act: (W: any) => any, env?: object, old: object = { exposure: 1, fog: 0.444 }) => { const w = scratchWorld(`w2r-environment-carry-${name}`); w.call('sky', { hours: 9 });
+      w.call(env ? 'set' : 'delete', { id: '@world', component: 'environment', ...(env ? { value: env } : {}) }); Object.assign(w.state().entities['@world'].c.sky, old);
+      const r = act(w), c = w.state().entities['@world'].c; if (!r.ok) note.push([name, r.refused]); out[name] = r.ok && !('fog' in (c.sky ?? {})) ? c.environment ?? null : 'refused, or the sky kept it'; return w; };
+    const rain = (w: any) => w.call('weather', { weather: 'rain' });
+    run('weather', rain); run('merge', (w) => w.call('set', { id: '@world', component: 'sky', value: { ambient: 0.5 }, merge: true })); run('sky', (w) => w.call('sky', { hours: 15 })); run('delete', (w) => w.call('delete', { id: '@world', component: 'sky' }));
+    run('exposure', rain, undefined, { exposure: 1.4, fog: 1 }); run('defaults', rain, undefined, { exposure: 1, fog: 1 });
+    run('explicit', rain, { fogDensity: 0.03, tonemapMode: 'agx' }); run('partial', rain, { tonemapMode: 'agx' });
+    const batch = (value: object) => (w: any) => w.call('batch', { requests: [{ verb: 'sky', args: { hours: 15 } }, { verb: 'set', args: { id: '@world', component: 'environment', value, merge: true } }] });
+    run('batch', batch({ tonemapExposure: 1.2 })); run('batchFog', batch({ fogDensity: 0.05 }));
+    check('EN5b a write that drops a stored sky\'s old fog 0.444 or exposure 1.4 moves it to environment (a weather change, a merge, a whole sky, a delete, a batch); 1 and 1 write nothing; a fog environment sets, before or in the same batch, wins',
+      same(out, { weather: { fogDensity: fog }, merge: { fogDensity: fog }, sky: { fogDensity: fog }, delete: { fogDensity: fog }, exposure: { tonemapExposure: 1.4 }, defaults: null,
+        explicit: { fogDensity: 0.03, tonemapMode: 'agx' }, partial: { tonemapMode: 'agx', fogDensity: fog }, batch: { tonemapExposure: 1.2, fogDensity: fog }, batchFog: { fogDensity: 0.05 } }), [out, note]); }
+  // tonemapMode (Godot's tonemap_mode; the lab's sky.tonemap re-homed, 12-08): one of five of three's curves, like any enum.
+  // filmic is Godot's Hable, which three has none of: refused until we write it. Absent stores nothing (absent = aces, today's)
+  const Wt = scratchWorld('w2r-environment-tonemap'); const et = () => Wt.state().entities['@world'].c.environment;
+  const okAll = ['linear', 'reinhard', 'aces', 'agx', 'neutral'].map((m) => { const r = Wt.call('set', { id: '@world', component: 'environment', value: { tonemapMode: m }, merge: true }); return r.ok && et()?.tonemapMode === m; });
+  const t1 = Wt.call('set', { id: '@world', component: 'environment', value: { tonemapMode: 'filmic' }, merge: true }), t2 = Wt.call('set', { id: '@world', component: 'environment', value: { tonemapMode: 3 }, merge: true });
+  const t3 = Wt.call('set', { id: '@world', component: 'environment', value: { tonemapExposure: 1.2 } });
+  check('EN7 tonemapMode: linear | reinhard | aces | agx | neutral stored as sent; filmic and a number refused (shape), naming the five; absent stores none and means aces',
+    okAll.every(Boolean) && code(t1) === 'shape' && /linear \| reinhard \| aces \| agx \| neutral/.test(t1.refused?.message ?? JSON.stringify(t1.refused)) && code(t2) === 'shape'
+      && t3.ok && !('tonemapMode' in (et() ?? {})) && JSON.stringify(K.enums?.tonemapMode) === '["linear","reinhard","aces","agx","neutral"]' && /^aces\b/.test(K.absentMeans?.tonemapMode ?? ''), [okAll, t1.refused, t2.refused, t3.refused, et()]);
+  // glow (Godot's Environment glow_*, latest defaults; render stack 7a): eight live fields, the levels and the rest reserved
+  const Wg = scratchWorld('w2r-environment-glow'); const eg = () => Wg.state().entities['@world'].c.environment;
+  const G = { glowEnabled: true, glowIntensity: 0.8, glowStrength: 1.2, glowBloom: 0.1, glowBlendMode: 'additive', glowHdrThreshold: 0.9, glowHdrScale: 1.5, glowHdrLuminanceCap: 20 };
+  const g1 = Wg.call('set', { id: '@world', component: 'environment', value: G });
+  const gbad = ([['enabled a string', { glowEnabled: 'yes' }, 'shape'], ['intensity above 8', { glowIntensity: 9 }, 'bounds'], ['strength above 2', { glowStrength: 3 }, 'bounds'], ['bloom above 1', { glowBloom: 2 }, 'bounds'],
+    ['threshold above 4', { glowHdrThreshold: 5 }, 'bounds'], ['scale below 0', { glowHdrScale: -1 }, 'bounds'], ['cap above 256', { glowHdrLuminanceCap: 300 }, 'bounds'], ['blend softlight', { glowBlendMode: 'softlight' }, 'shape'],
+    ['levels (reserved)', { glowLevels: [0, 1, 0, 0, 0, 0, 0] }, 'reserved'], ['mix (reserved)', { glowMix: 0.1 }, 'reserved'], ['map (reserved)', { glowMap: 'x' }, 'reserved']] as const)
+    .map(([what, v, want]) => { const r = Wg.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
+  const ABS = { glowEnabled: /^false/, glowIntensity: /^0\.3\b/, glowStrength: /^1\b/, glowBloom: /^0\b/, glowBlendMode: /^screen\b/, glowHdrThreshold: /^1\b/, glowHdrScale: /^2\b/, glowHdrLuminanceCap: /^12\b/ } as Record<string, RegExp>;
+  check('EN8 glow: the eight fields stored as sent; bad values refused (shape, bounds), the levels, mix and map reserved; absent says Godot latest\'s default for each',
+    g1.ok && same(eg(), G) && gbad.every((b) => b.got === b.want) && Object.entries(ABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.glowEnabled === 'bool' && JSON.stringify(K.enums?.glowBlendMode) === '["additive","screen"]',
+    { g1: g1.refused, stored: eg(), bad: gbad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(ABS).map((k) => [k, K.absentMeans?.[k]])) });
+  // auto exposure (Godot 3's auto_exposure_*, luminance units, not ISO; render stack 7a): five live fields; the EV100 slots are gone
+  const Wa = scratchWorld('w2r-environment-ae'); const ea = () => Wa.state().entities['@world'].c.environment;
+  const AEV = { autoExposureEnabled: true, autoExposureScale: 0.6, autoExposureSpeed: 2, autoExposureMinLuma: 0.1, autoExposureMaxLuma: 4 };
+  const a1 = Wa.call('set', { id: '@world', component: 'environment', value: AEV });
+  const abad = ([['enabled a string', { autoExposureEnabled: 'yes' }, 'shape'], ['scale 0', { autoExposureScale: 0 }, 'bounds'], ['scale above 64', { autoExposureScale: 65 }, 'bounds'], ['speed 0', { autoExposureSpeed: 0 }, 'bounds'],
+    ['min below 0', { autoExposureMinLuma: -0.1 }, 'bounds'], ['max above 16', { autoExposureMaxLuma: 17 }, 'bounds']] as const)
+    .map(([what, v, want]) => { const r = Wa.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
+  const AABS = { autoExposureEnabled: /^false/, autoExposureScale: /^0\.4\b/, autoExposureSpeed: /^0\.5\b/, autoExposureMinLuma: /^0\.16\b/, autoExposureMaxLuma: /^8\b/ } as Record<string, RegExp>;
+  check('EN9 auto exposure: the five fields stored as sent (Godot 3\'s names and ranges: scale and speed 0.01..64, luma 0..16); bad values refused; absent says Godot 3\'s default for each but min luma (0.16: a lift of at most ×2.5, R 12-09)',
+    a1.ok && same(ea(), AEV) && abad.every((b) => b.got === b.want) && Object.entries(AABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.autoExposureEnabled === 'bool',
+    { a1: a1.refused, stored: ea(), bad: abad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(AABS).map((k) => [k, K.absentMeans?.[k]])) });
+  // ambient occlusion (Godot 4's ssao_*, render stack 7b): four live fields, Godot's names, ranges and defaults
+  const Wss = scratchWorld('w2r-environment-ssao'); const eo = () => Wss.state().entities['@world'].c.environment;
+  const OV = { ssaoEnabled: true, ssaoRadius: 0.5, ssaoIntensity: 3, ssaoPower: 2 };
+  const o1 = Wss.call('set', { id: '@world', component: 'environment', value: OV });
+  const obad = ([['enabled a string', { ssaoEnabled: 'yes' }, 'shape'], ['radius 0', { ssaoRadius: 0 }, 'bounds'], ['radius above 16', { ssaoRadius: 17 }, 'bounds'], ['intensity below 0', { ssaoIntensity: -1 }, 'bounds'],
+    ['intensity above 16', { ssaoIntensity: 17 }, 'bounds'], ['power 0', { ssaoPower: 0 }, 'bounds'], ['a reserved dial', { ssaoLightAffect: 0.5 }, 'reserved']] as const)
+    .map(([what, v, want]) => { const r = Wss.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
+  const OABS = { ssaoEnabled: /^false/, ssaoRadius: /^1 m\b/, ssaoIntensity: /^2\b/, ssaoPower: /^1\.5\b/ } as Record<string, RegExp>;
+  check('EN10 ambient occlusion: the four fields stored as sent (Godot\'s names and ranges: radius 0.01..16 m, intensity 0..16, power 0.01..16); bad values and the reserved dials refused; absent says Godot\'s default for each',
+    o1.ok && same(eo(), OV) && obad.every((b) => b.got === b.want) && Object.entries(OABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.ssaoEnabled === 'bool',
+    { o1: o1.refused, stored: eo(), bad: obad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(OABS).map((k) => [k, K.absentMeans?.[k]])) });
+  // screen-space indirect light (Godot 4's ssil_*): four live fields, ssilSharpness reserved
+  const Wil = scratchWorld('w2r-environment-ssil'); const ei = () => Wil.state().entities['@world'].c.environment;
+  const IV = { ssilEnabled: true, ssilRadius: 3, ssilIntensity: 1.5, ssilNormalRejection: 0.5 };
+  const i1 = Wil.call('set', { id: '@world', component: 'environment', value: IV });
+  const ibad = ([['enabled a string', { ssilEnabled: 'yes' }, 'shape'], ['radius 0', { ssilRadius: 0 }, 'bounds'], ['intensity above 16', { ssilIntensity: 17 }, 'bounds'],
+    ['normal rejection above 1', { ssilNormalRejection: 1.5 }, 'bounds'], ['the reserved sharpness', { ssilSharpness: 0.5 }, 'reserved']] as const)
+    .map(([what, v, want]) => { const r = Wil.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
+  const IABS = { ssilEnabled: /^false/, ssilRadius: /^5 m\b/, ssilIntensity: /^1\b/, ssilNormalRejection: /^1\b/ } as Record<string, RegExp>;
+  check('EN11 indirect light: the four fields stored as sent (Godot\'s names and ranges: radius 0.01..16 m, intensity 0..16, normal rejection 0..1); bad values and ssilSharpness refused; absent says Godot\'s default for each',
+    i1.ok && same(ei(), IV) && ibad.every((b) => b.got === b.want) && Object.entries(IABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.ssilEnabled === 'bool',
+    { i1: i1.refused, stored: ei(), bad: ibad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(IABS).map((k) => [k, K.absentMeans?.[k]])) });
+  // colour adjustments (Godot's adjustment_*, but its lookup table)
+  const Wr = scratchWorld('w2r-environment-adjust'); const er = () => Wr.state().entities['@world'].c.environment, setR = (v: any, merge = false) => Wr.call('set', { id: '@world', component: 'environment', value: v, ...(merge ? { merge } : {}) });
+  const RV = { adjustmentEnabled: true, adjustmentBrightness: 1.1, adjustmentContrast: 0.9, adjustmentSaturation: 0 }, sent = setR(RV);
+  const rbad = ([['Godot\'s reflections, not drawn yet', { ssrEnabled: true }, 'reserved'], ['Godot\'s steps: the viewer\'s quality', { ssrMaxSteps: 64 }, 'reserved'], ['its depth tolerance', { ssrDepthTolerance: 0.5 }, 'reserved'], ['a lookup table', { adjustmentColorCorrection: 'x' }, 'reserved'],
+    ['saturation below 0', { adjustmentSaturation: -1 }, 'bounds'], ['brightness above 4', { adjustmentBrightness: 5 }, 'bounds']] as const).map(([what, v, want]) => ({ what, want, got: code(setR(v, true)) }));
+  check('EN12 colour adjustments: four fields stored as sent; what we do not draw, and Godot\'s quality dials, refused; absent changes nothing',
+    sent.ok && same(er(), RV) && rbad.every((b) => b.got === b.want) && ['Brightness', 'Contrast', 'Saturation'].every((k) => /^1: no change/.test(K.absentMeans?.[`adjustment${k}`] ?? '')), { sent: sent.refused, stored: er(), bad: rbad.filter((b) => b.got !== b.want) });
+});
+
+// ===================================================================== reflection-probe: a room's reflections (Godot's, Unity's, Resonite's ReflectionProbe)
+await tryRow('RF', async () => {
+  const W = scratchWorld('w2r-rf').seed({ room: { pos: [0, 1.5, 0] }, ball: { pos: [5, 1, 0] } }), put = (id: string, component: string, value: any) => W.call('set', { id, component, value });
+  const none = put('room', 'reflection-probe', {}); put('ball', 'zone', { shape: 'sphere', radius: 2 }); const round = put('ball', 'reflection-probe', {});
+  put('ball', 'zone', { shape: 'box', size: [2, 2, 2], global: true }); const everywhere = put('ball', 'reflection-probe', {});
+  put('room', 'zone', { shape: 'box', size: [6, 3, 6] }); const held = put('room', 'reflection-probe', { interior: true }), ok = put('room', 'reflection-probe', {});
+  check('RF1 a reflection-probe needs a box zone of its own, not a round or a global one; Godot\'s other fields are held', code(none) === 'needs' && code(round) === 'shape' && code(everywhere) === 'shape' && code(held) === 'reserved' && ok.ok, [none.refused, round.refused, everywhere.refused, held.refused, ok.refused]);
+  // who wins where boxes overlap: read from the world alone, so every viewer has the same answer
+  const { reflectionProbesOf } = await import('../../shared/zone.js');
+  const E = (size: number[], z: any = {}, scale = [1, 1, 1]) => ({ c: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale }, zone: { shape: 'box', size, ...z }, 'reflection-probe': {} } });
+  const order = (entities: any) => reflectionProbesOf({ entities }).map((p: any) => p.id).join();
+  const got = [order({ hall: E([9, 9, 9]), cupboard: E([1, 1, 1]) }), order({ cupboard: E([1, 1, 1]), hall: E([9, 9, 9], { priority: 1 }) }), order({ a: E([2, 2, 2]), b: E([2, 2, 2]) }), order({ b: E([2, 2, 2]), a: E([2, 2, 2]) }), order({ a: E([1, 1, 1], {}, [9, 9, 9]), b: E([3, 3, 3]) }), order({ a: E([1, 1, 1]), off: { c: { ...E([1, 1, 1]).c, disabled: true } } })];
+  check('RF2 where boxes overlap: the higher priority, then the smaller as it stands (its thing\'s scale counted), then the later id, whatever order the world lists them in', JSON.stringify(got) === JSON.stringify(['cupboard,hall', 'hall,cupboard', 'b,a', 'b,a', 'b,a', 'a']), got);
+});
+
+// ===================================================================== mirror: a flat thing whose upper face is a mirror (VRChat's VRC_MirrorReflection, Resonite's CameraPortal)
+await tryRow('MI', async () => {
+  const W = scratchWorld('w2r-mi').seed({ a: { pos: [0, 1, 0] } }), put = (component: string, value: any) => W.call('set', { id: 'a', component, value });
+  const none = put('mirror', {}); put('mesh', { shape: 'box', size: [1, 1, 1] }); const boxy = put('mirror', {}); put('mesh', { shape: 'plane', size: [1, 0.05, 2] }); const ok = put('mirror', {}), bent = put('mesh', { shape: 'sphere', size: [1, 1, 1] });
+  check('MI1 a mirror needs a plane mesh beside it, and the plane stays one while it is a mirror', code(none) === 'needs' && code(boxy) === 'shape' && ok.ok && code(bent) === 'shape', [none.refused, boxy.refused, ok.refused, bent.refused]);
+  // the camera behind the glass (render/mirrorview.js): where the line from an eye to a thing's reflection crosses the glass, the picture holds that thing
+  const THREE = await import('three'), { mirrorView } = await import('../../client/lib/render/mirrorview.js');
+  let seed = 7; const rnd = (a: number, b: number) => a + (b - a) * ((seed = (seed * 16807) % 2147483647) / 2147483647), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  let worst = 0, depth = 0, seen = 0; const wrong: any[] = [];
+  for (let i = 0; i < 400; i++) {
+    const at = new THREE.Matrix4().compose(V(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)), new THREE.Quaternion(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize(), V(1, 1, 1)), zeroToOne = i % 2 === 0;
+    const glass = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, z]) => V(x, 0, z).applyMatrix4(at)), eye = new THREE.PerspectiveCamera(70, 1.6, 0.1, 500);
+    if (zeroToOne) { eye.coordinateSystem = THREE.WebGPUCoordinateSystem; eye.updateProjectionMatrix(); }
+    if (i % 3 === 0) { eye.projectionMatrix.elements[8] = 0.6; eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert(); }   // a headset's eye looks to one side
+    eye.position.copy(V(rnd(-2, 2), rnd(0.3, 4), rnd(-2, 2)).applyMatrix4(at)); eye.up.copy(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize()); eye.lookAt(V(rnd(-0.6, 0.6), 0, rnd(-0.6, 0.6)).applyMatrix4(at)); eye.updateMatrixWorld(true);
+    const cam = new THREE.PerspectiveCamera(), lookup = new THREE.Matrix4(), v = mirrorView(cam, eye, glass, lookup, { zeroToOne }); if (!v) { wrong.push([i, 'not seen']); continue; }
+    const inv = at.clone().invert(), e = eye.position.clone().applyMatrix4(inv);
+    for (let k = 0; k < 10; k++) {
+      const x = V(rnd(-4, 4), rnd(0.05, 6), rnd(-4, 4)), t = e.y / (e.y + x.y), hit = V(e.x + (x.x - e.x) * t, 0, e.z + (x.z - e.z) * t); if (Math.abs(hit.x) > 1 || Math.abs(hit.z) > 1) continue;
+      const g = hit.clone().applyMatrix4(at), n = g.clone().project(eye); if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1) continue; seen++;
+      const thing = x.clone().applyMatrix4(at).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix), look = g.applyMatrix4(lookup), behind = new THREE.Vector4(...V(x.x, -x.y, x.z).applyMatrix4(at).toArray(), 1).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+      worst = Math.max(worst, Math.abs(thing.x - look.x), Math.abs(thing.y - look.y)); const lo = zeroToOne ? 0 : -1;
+      if (Math.abs(look.x) > 1.0001 || Math.abs(look.y) > 1.0001 || thing.z < lo || thing.z > 1 || (behind.w > 0 && behind.z >= lo * behind.w)) depth++;
+    }
+  }
+  check('MI2 the glass holds, at every point, the thing a real mirror would show there; what is in front of it is in the picture, what is behind it is cut away (both depth ranges, a headset\'s lopsided eye)', wrong.length === 0 && seen > 300 && worst < 1e-3 && depth === 0, { seen, worst, depth, wrong: wrong.slice(0, 3) });
+  const flat = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, z]) => V(x, 0, z)), from = (p: any, to: any) => { const c = new THREE.PerspectiveCamera(60, 1, 0.1, 100); c.position.copy(p); c.lookAt(to); c.updateMatrixWorld(true); return mirrorView(new THREE.PerspectiveCamera(), c, flat, new THREE.Matrix4()); };
+  const far = from(V(0, 10, 0.01), V(0, 0, 0)), near = from(V(0, 2, 0.01), V(0, 0, 0));
+  check('MI3 nothing is drawn from behind the glass or looking away from it, and a far one takes a smaller part of the picture', from(V(0, -2, 0), V(0, 0, 0)) === null && from(V(0, 2, 0), V(0, 9, 1)) === null && far.w < near.w / 3 && Math.abs(far.distance - 10) < 0.01, [far, near]);
+});
+
+// ===================================================================== gi-volume: the world's baked bounce in a zone (an irradiance probe volume: Godot LightmapGI's probes, Bevy)
+await tryRow('GV', async () => {
+  const V = COMPONENTS['gi-volume'];
+  check('GV1 gi-volume: on a thing; energy (0..16, Godot\'s word for a bake\'s scale), spacing (m, 0.25..8), bounces (int 0..2); absent meanings written, no stored defaults', V?.on === 'thing' && keys(V?.fields) === keys({ energy: 1, spacing: 1, bounces: 1, bake: 1 }) && V.fields.bounces === 'int'
+    && V.ranges?.energy?.min === 0 && V.ranges?.energy?.max === 16 && V.ranges?.spacing?.min === 0.25 && V.ranges?.spacing?.max === 8 && V.ranges?.bounces?.min === 0 && V.ranges?.bounces?.max === 2 && V.units?.spacing === 'm'
+    && ['energy', 'spacing', 'bounces', 'bake'].every((k) => !!V.absentMeans?.[k] && !!V.docs?.[k]) && !V.defaults, V);
+  check('GV1 …its help and PROTOCOL §4 name its fields', /energy\?/.test(V?.help ?? '') && /`gi-volume \{energy\?, spacing\?, bounces\?, bake\?\}`/.test(read('spec/PROTOCOL.md')), V?.help);
+  const W = scratchWorld('w2r-gi').seed({ room: { pos: [0, 1.5, 0] }, ball: { pos: [5, 1, 0] }, sky2: { pos: [9, 1, 0] } });
+  const C = (id: string) => W.state().entities[id].c;
+  let r = W.call('set', { id: 'room', component: 'gi-volume', value: {} });
+  check('GV2 a gi-volume with no zone is refused (needs its extent), the fix naming a box zone', code(r) === 'needs' && /zone/.test(r.refused?.reason ?? '') && /box/.test(r.refused?.fix ?? ''), r.refused);
+  W.call('set', { id: 'ball', component: 'zone', value: { shape: 'sphere', radius: 2 } });
+  r = W.call('set', { id: 'ball', component: 'gi-volume', value: {} });
+  check('GV2 …and on a sphere zone (it reads a box)', code(r) === 'shape', r.refused);
+  W.call('set', { id: 'sky2', component: 'zone', value: { shape: 'box', size: [4, 4, 4], global: true } });
+  r = W.call('set', { id: 'sky2', component: 'gi-volume', value: {} });
+  check('GV2 …and on a global zone (a grid needs an extent)', code(r) === 'shape', r.refused);
+  r = W.call('set', { id: 'room', component: 'zone', value: { shape: 'box', size: [6, 3, 9] } });
+  const r2 = W.call('set', { id: 'room', component: 'gi-volume', value: { energy: 1.5, spacing: 1, bounces: 2 } });
+  check('GV3 on a box zone it is stored as written', r.ok && r2.ok && JSON.stringify(C('room')['gi-volume']) === JSON.stringify({ energy: 1.5, spacing: 1, bounces: 2 }), [r.refused, r2.refused, C('room')['gi-volume']]);
+  const r3 = W.call('set', { id: 'room', component: 'gi-volume', value: {} });
+  check('GV3 …an empty one too, and nothing is filled in (absent means the default)', r3.ok && JSON.stringify(C('room')['gi-volume']) === '{}', [r3.refused, C('room')['gi-volume']]);
+  const bad = [{ spacing: 0.1 }, { spacing: 9 }, { bounces: 3 }, { bounces: 1.5 }, { energy: -1 }, { energy: 17 }, { energy: 'bright' }].map((value) => code(W.call('set', { id: 'room', component: 'gi-volume', value })));
+  check('GV4 out of range, not an int or not a number is refused (spacing 0.1 / 9, bounces 3 / 1.5, energy −1 / 17 / a string), and the stored one is kept', bad.every((c) => c === 'shape' || c === 'bounds') && JSON.stringify(C('room')['gi-volume']) === '{}', bad);
+  // a stored bake: an address and nothing else, written by whoever may edit the volume
+  const A = `sha256:${'a'.repeat(64)}`, put = (value: any, who?: string) => W.call('set', { id: 'room', component: 'gi-volume', value, merge: true }, who);
+  const wrong = [{ bake: [1, 2, 3] }, { bake: 'store/gi/a.gi' }, { bake: 'sha256:abc' }].map((v) => code(put(v)));
+  W.call('set', { id: '@world', component: 'default-role', value: { role: 'basic' } }); const guest = put({ bake: A }, 'mallory'), was = C('room')['gi-volume'].bake, owner = put({ bake: A });
+  check('GV7 bake takes a content address, never the numbers or a path; somebody with no build rights is refused, dry or not, and the owner is not', wrong.every((c) => c === 'shape') && !guest.ok && !put({ bake: A }, 'mallory').ok && was === undefined && owner.ok && C('room')['gi-volume'].bake === A, [wrong, guest, owner.refused]);
+  const dz = W.call('delete', { id: 'room', component: 'zone' });
+  check('GV4 …and its zone can\'t be taken from under it', !dz.ok && C('room').zone !== undefined, [dz.refused, C('room').zone]);
+  r = W.call('set', { id: '@world', component: 'gi-volume', value: {} });
+  check('GV5 a gi-volume on @world is refused (on: thing)', code(r) === 'thing-only', r.refused);
 });
 
 // ===================================================================== terrain: the sim's defaults, raster reserved, layer colours ints, water split out
@@ -369,7 +591,7 @@ await tryRow('LD', async () => {
   const { repairWorld, repairComps } = await repairMod();
   const t = translate(v1({ verb: 'sky', args: { hours: 9, azimuth: 90 } }, { verb: 'terrain', args: { seed: 2, layers: [{ color: '#010203', repeat: 4 }] } }));
   const w = t.final.translated['@world'];
-  check('LD2 translate-v1@12 writes @world by those rules (sky radians and the registry\'s defaults, terrain colours and the sim\'s defaults)', Math.abs((w?.sky?.azimuth ?? 0) - Math.PI / 2) < 1e-12 && w?.sky?.fog === 1 && w?.terrain?.layers?.[0]?.color === 0x010203 && w?.terrain?.octaves === 4 && !t.stats.divergences, [w?.sky, w?.terrain, t.stats.divergences]);
+  check('LD2 translate-v1@12 writes @world by those rules (sky radians and the registry\'s defaults, terrain colours and the sim\'s defaults)', Math.abs((w?.sky?.azimuth ?? 0) - Math.PI / 2) < 1e-12 && w?.sky?.ambient === 1 && !('fog' in (w?.sky ?? {})) && w?.terrain?.layers?.[0]?.color === 0x010203 && w?.terrain?.octaves === 4 && !t.stats.divergences, [w?.sky, w?.terrain, t.stats.divergences]);
 });
 
 console.log(`${pass} passed, ${fail} failed`);

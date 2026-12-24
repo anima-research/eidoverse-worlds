@@ -28,24 +28,10 @@ export const skyDegraded = () => S.degraded;
 export const skyExtrasAvailable = () => S.extrasAvailable !== false;
 export const getCloudQuality = () => S.cloudQuality;
 export const cloudsOffByBudget = () => S.cloudsOffByBudget ?? false;
-export const getCloudChoice = () => S.choice ?? S.cloudQuality;
-export const setCloudQuality = (v) => { S.cloudQuality = v; S.choice = null; };
-export const cloudCap = () => S.cap;
-export const skyInXR = () => S.inXR;
 export const WEATHERS = ['clear', 'fair', 'overcast', 'rain', 'storm'];
 export const CLOUDS = ['clear', 'cumulus', 'stratus', 'cirrus'];
 export const SKY_WORLDS = ['earth'];
-export const CLOUD_QUALITY = ['off', 'low', 'medium', 'high'];
-
-export const GRASS_QUALITY = ['off', 'low', 'full'];
-export const getGrassQuality = () => 'full';
-export const setGrassQuality = () => {};
-export const getGrassDensity = () => 1;
-export const getGrassShed = () => 1;
-export const getGrassApplied = () => ({ field: false, status: 'applied', strokes: [] });
-export const MODEL_QUALITY = ['auto', 'full', 'eco'];
-export const modelQuality = { quality: 'auto' };
-export const dialModelQuality = () => '';
-export const SKY_QUALITY = ['balanced', 'high'];
-export const skyQuality = () => S.quality ?? 'balanced';
-export const setSkyQuality = (q) => { S.quality = q; };
+// the world's environment (sky.js applyEnvironment / previewEnvironment): S.env is what is logged, S.envPreview the panel's look
+export const loggedEnvironment = () => S.env ?? {};
+export const previewEnvironment = (e) => { S.envPreview = e; };
+export function logEnvironment(e) { S.env = e; S.envPreview = null; bus.emit('environment-state'); }

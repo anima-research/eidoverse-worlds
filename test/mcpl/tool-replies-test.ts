@@ -285,6 +285,18 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   ok(offline.failed === true && r?.isError === true && /seq 5000/.test(textOf(r)) && ctx.cursor.caughtUpTo === 5000,
     "27 an unanswered history read is an error that leaves the cursor where it was", { offline, r: textOf(r), cursor: ctx.cursor }); }
 
+// 12-23: an agent's inspect says where a GI volume's bake stands, in its card's words: it reads the stored file and judges it itself
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.myRights = { permissions: ["build", "inspect"] }; ag.request = async () => ({ ok: false });
+  const G = await import("../../shared/gibake.js"), Z = await import("../../shared/zone.js"), { sha256Bytes } = await import("../../shared/protocol/hash.js"), real = globalThis.fetch;
+  const put = (r: any) => { ag.entities.set(r.id, r); ag.st.entities[r.id] = r; }, lamp = (intensity: number) => ({ id: "lamp", pos: [0, 2, 0], yaw: 0, scale: 1, light: { kind: "point", intensity, range: 6 } }), room = (bake?: string) => ({ id: "room", pos: [0, 1.5, 0], yaw: 0, scale: 1, zone: { shape: "box", size: [3, 3, 3] }, "gi-volume": { ...(bake ? { bake } : {}) } });
+  const said = async () => /^\s*bake: (.*)$/m.exec(textOf(await handleTool(ctxOf(ag), "inspect", { id: "room" })))?.[1];
+  put(lamp(20)); put(room()); const none = await said();
+  const fold = Z.foldOfView(ag.st), vol = G.giVolumesOf(fold)[0]!, bytes = G.encodeBake({ counts: [2, 2, 2], settings: G.settingsOf(vol), listed: G.listFor(vol, G.roomThings(fold, vol), new Set()), sh: new Uint16Array(216) });
+  put(room(`sha256:${sha256Bytes(bytes)}`)); let good: any, old: any, lost: any;
+  globalThis.fetch = (async () => new Response(bytes)) as any;
+  try { good = await said(); put(lamp(5)); old = await said(); globalThis.fetch = (async () => new Response("", { status: 404 })) as any; lost = await said(); } finally { globalThis.fetch = real; }
+  ok(none === "not baked" && good === "baked" && /^out of date: /.test(old ?? "") && /^not shown: its file/.test(lost ?? ""), "inspect on a GI volume: not baked, baked, out of date after a lamp is dimmed, not shown when its file is gone", { none, good, old, lost }); }
+
 // #291: a flight-recorder read that got no answer (not joined, or nothing within 8 s) is `failed`, and world_debug says so
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.myRights = { permissions: ["build", "inspect"] };   // a builder's view (perceive.js)
   const offline = await ag.worldDebug({ limit: 5 }), r = await handleTool(ctxOf(ag), "world_debug", {});

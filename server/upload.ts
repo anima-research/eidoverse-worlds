@@ -9,6 +9,8 @@ import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
 import { storeNew, mkdirDurable, replaceDurable, syncFile, syncDir } from "./durable.ts";
 import { ingestHeightmap } from "./heightmap.ts";
+import { decodeBake, MAX_BYTES } from "../shared/gibake.js";
+import { decodeLightmap, MAX_BYTES as MAX_LIGHTMAP_BYTES } from "../shared/gilightmap.js";
 import { readCappedBytes } from "./request-body.ts";
 import { checkFile } from "./buildcheck-queue.ts";
 import { envNumber } from "./limits.ts";
@@ -429,7 +431,9 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
   const dayRefused = () => { const wait = Math.max(1, Math.ceil((DAY_MS - (Date.now() - day.t)) / 1000));
     return new Response(`upload limit (${Math.round(uploadBudget.perDayBytes / 1e6)} MB a day) reached; try again in ${Math.ceil(wait / 3600)}h`, { status: 429, headers: { "retry-after": String(wait) } }); };
   if (uploadBudget.perDayBytes > 0 && day.bytes + stated > uploadBudget.perDayBytes) return dayRefused();
-  const body = await readCappedBytes(req, UPLOAD_CAP);
+  const bakeCap = url.searchParams.get("as") === "gi-bake" ? Math.min(MAX_BYTES, UPLOAD_CAP) : url.searchParams.get("as") === "gi-lightmap" ? Math.min(MAX_LIGHTMAP_BYTES, UPLOAD_CAP) : null;
+  const body = await readCappedBytes(req, bakeCap ?? UPLOAD_CAP);
+  if (body === null && bakeCap !== null) return new Response(`baked light too large (${bakeCap} bytes at most)`, { status: 413 });
   if (body === null) return new Response(`too large (${UPLOAD_CAP / 1e6}MB cap)`, { status: 413 });
   if (uploadBudget.perDayBytes > 0 && day.bytes + body.length > uploadBudget.perDayBytes) return dayRefused();
   if (diskNearlyFull(body.length)) return diskFull();
@@ -470,6 +474,17 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
     if (hfresh) charge();
     console.log(`[upload] heightmap ${r.grid} (${r.w}×${r.h}, ${r.bits}-bit) by ${upBy}`);
     return new Response(JSON.stringify(r), { headers: { "content-type": "application/json" } });
+  }
+  // a gi-volume's stored bake (shared/gibake.js; docs/design/STORED-GI-BAKE.md) and the lightmap one names (shared/gilightmap.js):
+  // read whole and checked before it is kept
+  if (bakeCap !== null) {
+    const map = url.searchParams.get("as") === "gi-lightmap" ? decodeLightmap(body) : null, bake = map ? null : decodeBake(body), error = map?.error ?? bake?.error;
+    if (error) return new Response(`not stored: ${error}`, { status: 415 });
+    const hex = sha256Bytes(body), rel = `store/gi/${hex.slice(0, 16)}.gi`;
+    mkdirDurable(join(OPT_DIR, "store", "gi"));
+    if (storeNew(join(OPT_DIR, rel), body)) charge();
+    console.log(`[upload] ${map ? `lightmap ${rel} (${map.width}×${map.height}, ${map.meshes!.length} meshes` : `baked light ${rel} (${bake!.counts!.join("×")} probes`}, ${(body.length / 1e3).toFixed(0)}KB) by ${upBy}`);
+    return new Response(JSON.stringify({ bake: `sha256:${hex}` }), { headers: { "content-type": "application/json" } });
   }
   if (url.searchParams.get("as") === "audio") {
     const kind = sniffAudio(body);

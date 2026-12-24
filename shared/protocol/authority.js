@@ -50,7 +50,7 @@ import { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, toggleOf } from 
 import { buildCreateFrom, buildPublish, buildUpdate, thingSaid } from "./authority/blueprints.js";
 import { READ_VERBS } from "./authority/reads.js";
 import { actIndexOf, buildSky, buildUndo, buildWeather } from "./authority/undo.js";
-export { actIndexFresh, actIndexOf, entityBefore } from "./authority/undo.js";
+export { actIndexFresh, actIndexOf, entityBefore, undoDepth } from "./authority/undo.js";
 import { DRY, DUTY, allScripts, budgetOf, dutyLeft, dutyLog, installCheck, logRt, overCpu, particlesCheck, pauseOnly, pausedBy, presentOf, rtKey, rtOf, sampleOf, scopeIds, scriptCeiling, scriptDefaults, scriptDepth, scriptMemo, scriptRights, scriptsCfg, sponsorOf, uploadEffect } from "./authority/scripts.js";
 export { DUTY, scriptCeiling, scriptDefaults, setScriptConfig, setScriptDuty, unpaused } from "./authority/scripts.js";
 import { SCRIPT_VERBS, activate, drainAll, heldEvent } from "./authority/scriptrun.js";
@@ -148,6 +148,18 @@ export function request(w, actor, verb, args = {}) {
       return told; }
     throw e;
   } finally { exit(); }
+}
+/** Would these set ops, as one write of `actor`'s, be taken? Everything a write is asked (rights, locks, key ownership, every
+ *  value rule) and nothing written, counted or told. A lock the asker may lift passes: they are asked about it when they let go. */
+export function wouldTake(w, actor, ops) {
+  if (!w.exists || !isIdentity(actor) || RESERVED.has(actor)) return false;
+  const exit = enter(w, actor);
+  try {
+    if (w.state().status !== "ok" || isBanned(w, actor) || !inspects(effective(w.state(), actor))) return false;
+    CTX.seen = CTX.alias = null; CTX.through = true;
+    admit(w, w.state(), { actor }, ops.map(({ id, comp, value }) => ({ op: "set", id, comp, value })));
+    return true;
+  } catch (e) { if (e instanceof Refusal) return false; throw e; } finally { exit(); }
 }
 /** What the asker may name (perceive.js): null when they inspect, or the request isn't one person's (an operator, a
  *  fork); else whether a thing id is one they perceive. Refusals read it (guess, and the checks below): for a

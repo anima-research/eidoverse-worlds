@@ -16,12 +16,23 @@ N defaults to 8, measured with lightbench --measure (removed in #13; see git his
 because per-fragment loop cost and WGSL→Metal compile scale with slot count on weaker machines; the governor's cap lever
 handles them downward, and `?slots=N` re-measures.
 
-## The one casting slot (the chest lamp)
+## The lamps' shadows
 
-Slot 0 is born casting (flipping castShadow on a live slot is a recompile); the rest are not. A body lit from inside,
-throwing its own shadows, is the point of the lamp, so a shadow-wanting request takes slot 0 by SWAP: the incumbent
-takes the challenger's old slot, nobody is evicted. Only avatar.js asks for it: attachLamps is also the seam for every
-placed glowing prop, and a nearer emissive orb must not take slot 0 off a body.
+Until 12-23 a shadowed lamp was a pool light with a map of its own: one more texture in every lit material, of the 16 a
+material may read, and one more shadow lookup in every lit pixel. Two lamps could cast on most cards, the view chose which,
+and a third shone through its walls. Now a pool light never casts. A lamp that asks for shadows is lit from the cluster grid
+(`clusterlights.js`), its map is a layer of one depth array (`lampshadows.js`), and who has a layer goes by distance alone
+(`shadowplaces.js`). Godot has one positional shadow atlas, read inside its clustered loop, and gives a light a square by its
+size on screen (`shadow_atlas_update_light`); Unity's URP has one atlas for additional lights, six squares a point light, and
+halves every map until they fit. Layers rather than squares of one flat texture because a WebGPU pass clears the whole of
+what it draws into: a still lamp's map must outlive its neighbour's being drawn again.
+
+A material's textures are counted above the light pools in `lightrig.js`: 9 of ours and 6 of its own at most.
+
+## The chest lamp
+
+A body lit from inside, throwing its own shadows, is the point of the lamp. Only avatar.js asks for it: attachLamps is also the
+seam for every placed glowing prop, and a nearer emissive orb must not take a body's shadow.
 
 ### Map, bias and bulb position (tuned by eye against a moving body)
 
@@ -40,10 +51,10 @@ placed glowing prop, and a nearer emissive orb must not take slot 0 off a body.
   node so the body faces +Z in the world, but the nudge is applied in the bone's frame, upstream of that flip.
 - normalBias offsets the shadow lookup along each NORMAL; on a torso and the tops of wings those point mostly up, so
   raising it looks like raising the bulb. It never moved the light; the forward/up/side nudge does.
-- map 256: a point light needs six cube faces, and 2048 would be 24 MB for a 12 cm lamp.
+- map 256 is the size the dial's texels are told in, not the size of the map (a third of `shadows.spotResolution` a face).
 - near/far go together: depth precision is the near/far RATIO. near 0.03 (the bulb is inside the body) with three's
   default far 500 gave 16,667:1 and quantised a body 0.6 m away to nothing; far is bounded by the light's own falloff
-  distance and follows whichever request holds the slot.
+  distance and follows the lamp.
 
 ### Where a skinned lamp is
 

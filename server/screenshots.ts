@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Client, World } from "./world.ts";
 import { doorOf } from "./access.ts";
 import { LIMITS } from "./limits.ts";
+import { cleanRender } from "../shared/shotframe.js";
 import { inferenceBudget, type InferenceBudget } from "./inference-budget.ts";
 import { normalizeVisionPreset, DEFAULT_VISION_SETTINGS } from "../shared/vision.js";
 
@@ -30,6 +31,11 @@ export function captureCapability(value: unknown): CaptureCapability | undefined
   return out;
 }
 
+/** A browser renderer's note on how it drew a picture, as the x-eidoverse-render header carries it: cleaned to the known values
+ *  (shared/shotframe.js cleanRender: any client may be a renderer), as percent-encoded JSON; none for a note that isn't one. */
+export function renderNote(v: unknown): string | undefined {
+  const r = cleanRender(v); return r ? encodeURIComponent(JSON.stringify(r)) : undefined;
+}
 export type ShotFormat = "png" | "jpeg" | "webp";
 export type ShotOptions = {
   width?: number;
@@ -53,6 +59,8 @@ export type ShotResult =
       clampReasons: string[];
       engine: string;
       scene: string;
+      /** How a browser renderer says it drew this (renderNote): the x-eidoverse-render header. */
+      render?: string;
     }
   | { ok: false; err: string; status: number; retryAfter?: number };
 
@@ -297,7 +305,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     c.capture = c.trustedRenderer && (c.surface ?? "world") === "world" ? captureCapability(value) : undefined;
   }
   function request(world: World, follow: string, view = "first", engine = "auto",
-    frame: { dist?: number; height?: number; pitch?: number } = {}, at?: string, callerBudgetMs?: number, signal?: AbortSignal,
+    frame: { dist?: number; height?: number; pitch?: number; quality?: string } = {}, at?: string, callerBudgetMs?: number, signal?: AbortSignal,
     opts: ShotOptions = {}): Promise<ShotResult> {
     const fail = (err: string, status: number) => Promise.resolve<ShotResult>({ ok: false, err, status });
     if (!["auto", "unreal", "browser"].includes(engine)) return fail("renderer must be auto, unreal, or browser", 400);
@@ -402,7 +410,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     return { sent: roamer, arrived };
   }
   async function dispatch(world: World, follow: string, view: string, engine: string,
-    frame: { dist?: number; height?: number; pitch?: number }, target: Client, waitMs: number, at?: string,
+    frame: { dist?: number; height?: number; pitch?: number; quality?: string }, target: Client, waitMs: number, at?: string,
     deadline = now() + waitMs, signal?: AbortSignal, opts: ShotOptions = {}): Promise<ShotResult> {
     const goneAway = (): ShotResult => ({ ok: false, err: "the asker went away", status: 499 });
     if (signal?.aborted) return goneAway();
@@ -541,7 +549,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       }
     });
   }
-  function receive(c: Client, msg: { id?: unknown; dataUrl?: unknown; error?: unknown; renderMs?: unknown }) {
+  function receive(c: Client, msg: { id?: unknown; dataUrl?: unknown; error?: unknown; renderMs?: unknown; render?: unknown }) {
     if (!c.trustedRenderer || !(c.renderer || c.capture)) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)}, which is not a renderer — dropped`);
     const p = typeof msg.id === "string" ? pending.get(msg.id) : undefined;
     if (!p) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)} for an expired or unknown screenshot — dropped`);
@@ -562,6 +570,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       clampReasons.push(`renderer delivered ${img.width}x${img.height}`);
     }
     const reportedRenderMs = typeof msg.renderMs === "number" && Number.isFinite(msg.renderMs) && msg.renderMs >= 0 ? msg.renderMs : undefined;
+    const render = renderNote(msg.render);
     p.finish({
       ok: true,
       png: img.bytes,
@@ -575,6 +584,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       clampReasons,
       engine: p.engine,
       scene: p.scene,
+      ...(render ? { render } : {}),
     }, reportedRenderMs);
   }
   /** PRE-WARM: a body that can ask for screenshots (an agent) arrived in `world`. If no renderer serves it, send a roamer

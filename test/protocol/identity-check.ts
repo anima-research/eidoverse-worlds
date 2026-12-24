@@ -274,9 +274,10 @@ if (runs("H4", "H2", "H4g", "T1c", "H5", "H4p", "H4p2")) { // the founder (local
   // Proven accounts only here: this world now bans every guest from this address (H4 above)
   { const moss = await sock(S3.port); const jm = await moss.join("meadow", "Moss", { agentToken: "tok-moss" });
     await own.req("set", { id: "@world", component: `roles:${you(jm)}`, value: { role: "basic" } });
+    const x = (await own.req("create", { components: { mesh: { shape: "box", size: [1, 1, 1] } }, place: { at: [0, 0] } })).refs?.[0]?.id;   // a drag of nothing goes to nobody
     const k = own.msgs.length;
-    moss.raw({ type: "drag", id: "x", pos: [1, 0, 1] }); await moss.req("help");   // Moss's drag is handled before this reply
-    wren.raw({ type: "drag", id: "x", pos: [2, 0, 2] });
+    moss.raw({ type: "drag", id: x, pos: [1, 0, 1] }); await moss.req("help");   // Moss's drag is handled before this reply
+    wren.raw({ type: "drag", id: x, pos: [2, 0, 2] });
     await tryUntil("Wren's drag reaches Rowan", () => own.msgs.slice(k).some((m) => m.type === "drag" && m.pos?.[0] === 2), { ms: 3000, step: 20 });
     const drags = own.msgs.slice(k).filter((m) => m.type === "drag").map((m) => m.pos[0]);
     ok(!!jm.snapshot && JSON.stringify(drags) === "[2]", "a basic-role participant's live drag isn't relayed; a builder's is (the authority's role for their identity)", [drags, jm.errors]);

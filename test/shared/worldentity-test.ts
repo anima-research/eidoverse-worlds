@@ -15,6 +15,7 @@
 //
 // the world is read from the view (shared/protocol/view.js viewState); results and `undo` are the door's
 // (test/harness/scratchworld.ts).
+import { rigOf } from '../../shared/defaultrig.js';
 import { noWorldUrl } from '../harness/no-world.ts';
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read: writers never choose ids
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
@@ -22,7 +23,7 @@ import { join } from 'node:path';
 import { canon, RECORDS, addable, componentsOf } from '../../shared/components.js';
 import { fieldAt, describeSchema } from '../../shared/editschema.js';
 import { terrainArgs, grassArgs, paletteDefaults } from '../../shared/grounddefs.js';
-import { WORLD_ID, worldComponents, worldOf, worldState, worldSchema, worldEditOps, worldPick, worldChoice, skyPresetOf, pickSky } from '../../shared/worldentity.js';
+import { WORLD_ID, describeWorld, worldComponents, worldOf, worldState, worldSchema, worldEditOps, worldPick, worldChoice, skyPresetOf, pickSky } from '../../shared/worldentity.js';
 import { viewState, emptyView } from '../../shared/protocol/view.js';
 import { translate } from '../../tools/import-v1/translate-v1.js';
 import { emptyState, applyInPlace, opsOf } from '../../shared/protocol/fold.js';
@@ -49,7 +50,7 @@ function aliasBad(st: any): string | null {
   const view = worldComponents(st);
   if (canon(worldOf(view)) !== canon(worldState(st))) return `round trip: was ${canon(worldState(st)).slice(0, 200)} got ${canon(worldOf(view)).slice(0, 200)}`;
   const types = view.components.map((c: any) => c.type);
-  if (types.some((t: string) => !['Sky', 'Weather', 'Terrain', 'Grass'].includes(t))) return `a non-world component: ${types}`;
+  if (types.some((t: string) => !['Sky', 'Weather', 'Terrain', 'Grass', 'Environment', 'Ground'].includes(t))) return `a non-world component: ${types}`;
   if (new Set(types).size !== types.length) return `a component twice: ${types}`;
   const sky = view.components.find((c: any) => c.type === 'Sky'); const wx = view.components.find((c: any) => c.type === 'Weather');
   if (sky?.params && wx?.params && Object.keys(wx.params).some((k) => k in sky.params)) return 'a key in both Sky and Weather';
@@ -59,15 +60,18 @@ function aliasBad(st: any): string | null {
 
 // ------------------------------------------------------------ 1. the alias, on real states
 console.log('1. the alias both ways, through the real door:');
+const FOUNDED = rigOf().environment;   // what a founding adds to @world.environment beside its tone curve
 {
   const W = scratchWorld('worldentity');
   const bad: string[] = [];
   let n = 0;
   const refusals: string[] = [];
   const step = (verb: string, args: any) => { const r = W.call(verb, args); n++; if (!r.ok) { refusals.push(`${verb} ${JSON.stringify(args).slice(0, 50)}: ${r.refused?.reason}`); return; } const b = aliasBad(W.view()); if (b) bad.push(`${verb} ${JSON.stringify(args).slice(0, 60)}: ${b}`); };
-  check('an empty world is an entity with no components (and round-trips to the view\'s nulls)', worldComponents(W.view()).components.length === 0 && aliasBad(W.view()) === null);
+  check('a new world is an entity whose components are its tiled floor and its starter environment, the Neutral tone curve (R 12-09) and the founding light\'s ambient (shared/defaultrig.js), and round-trips', canon(worldComponents(W.view()).components.map((c: any) => [c.type, c.params])) === canon([['Environment', { tonemapMode: 'neutral', ...FOUNDED }], ['Ground', { style: 'tiles' }]]) && aliasBad(W.view()) === null, canon(worldComponents(W.view()).components));
+  const greyOf = (hex: number) => ((hex >> 16) & 255) === ((hex >> 8) & 255) && ((hex >> 8) & 255) === (hex & 255);
+  check('a founding lights a new world neutrally: its light and its ambient have no tint, so a grey thing is grey in the light and in the shade (R 12-22)', greyOf(rigOf().components.light.color) && greyOf(FOUNDED.ambientLightColor), JSON.stringify([rigOf().components.light.color, FOUNDED.ambientLightColor]));
   step('weather', { weather: 'rain' });                                          // weather before any sky: the door makes a sky of it
-  step('sky', { hours: 8, rate: 24, clouds: 'cumulus', exposure: 0.8 });
+  step('sky', { hours: 8, rate: 24, clouds: 'cumulus', ambient: 0.8 });
   step('weather', { weather: 'storm', transition: 12 });                     // a storm, easing in over 12 s
   step('sky', { hours: 9, clouds: 'stratus', forecast: { seed: 7, states: ['clear', 'fair', 'rain'], dwell: [600, 1800], transition: 45 } });
   step('weather', { weather: 'overcast' });                                      // a manual override under the forecast
@@ -85,7 +89,7 @@ console.log('1. the alias both ways, through the real door:');
   const ov = W2.call('weather', { weather: 'storm' });   // the override
   const types = worldComponents(W2.view()).components.map((c: any) => `${c.type}:${Object.keys(c.params).sort().join(',')}`);
   check('…and reads as Sky (the day, the clouds) + Weather (weather, forecast, override) — not one opaque bag',
-    canon(types) === canon(['Sky:ambient,azimuth,clouds,exposure,fog,hours,rate', 'Weather:forecast,override,weather']), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
+    canon(types) === canon(['Sky:ambient,azimuth,clouds,hours,rate', 'Weather:forecast,override,weather', `Environment:${[...Object.keys(FOUNDED), 'tonemapMode'].sort().join(',')}`, 'Ground:style']), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
   check('the world records are components (one engine record each), never addable to a thing',
     ['Sky', 'Weather', 'Terrain', 'Grass'].every((t) => /^[0-9a-f]{64}$/.test((RECORDS as any)[t]?.hash ?? '') && (RECORDS as any)[t].category === 'World')
     && !addable(componentsOf({ pos: [0, 0, 0] }).components).some((a: any) => (RECORDS as any)[a.name]?.world));
@@ -117,7 +121,7 @@ console.log('\n2. picking a sky replaces the Sky; the Weather stays:');
 {
   const W = scratchWorld('worldentity');
   // the storm is authored with the sky (section 1 :77 covers a weather override under the forecast)
-  const s0 = W.call('sky', { hours: 8, rate: 24, clouds: 'stratus', exposure: 0.7, fog: 2, azimuth: Math.PI / 2, weather: 'storm', forecast: { seed: 7, states: ['clear', 'rain'], dwell: [600, 1800], transition: 45 } });
+  const s0 = W.call('sky', { hours: 8, rate: 24, clouds: 'stratus', ambient: 0.7, fill: 2, azimuth: Math.PI / 2, weather: 'storm', forecast: { seed: 7, states: ['clear', 'rain'], dwell: [600, 1800], transition: 45 } });
   check('(setup) a sky with a storm and a forecast', s0.ok && W.view().sky.weather === 'storm' && !!W.view().sky.forecast, JSON.stringify(s0.refused));
   const st = () => W.view();
   const policy = (s: any) => { const { epoch: _e, seq: _s, by: _b, ...p } = s.forecast ?? {}; return canon(p); };
@@ -128,7 +132,7 @@ console.log('\n2. picking a sky replaces the Sky; the Weather stays:');
   const sent = W.sendAll(r.ops);
   const sky = () => worldComponents(st()).components.find((c: any) => c.type === 'Sky');
   const { doc: _d, ...golden } = PRESETS.golden;
-  check('…the door takes it; after it, the Sky IS the preset: no rate, exposure, fog or azimuth left from the old sky', sent.ok && canon(sky()?.params) === canon({ ...SKY_DEFAULTS, ...golden }), JSON.stringify([sent.refused, sky()?.params]));
+  check('…the door takes it; after it, the Sky IS the preset: no rate, ambient, fill or azimuth left from the old sky', sent.ok && canon(sky()?.params) === canon({ ...SKY_DEFAULTS, ...golden }), JSON.stringify([sent.refused, sky()?.params]));
   check('…there is one Sky (one per entity, one world entity)', worldComponents(st()).components.filter((c: any) => c.type === 'Sky').length === 1);
   check('…the Weather component keeps its weather and its forecast policy', st().sky.weather === before.weather && policy(st().sky) === before.policy, `${st().sky.weather} ${policy(st().sky)}`);
   check('…and the world reads the preset by name', skyPresetOf(st().sky, PRESETS) === 'golden' && worldChoice(st(), { presets: PRESETS, now: now() }).sky === 'golden');
@@ -136,10 +140,10 @@ console.log('\n2. picking a sky replaces the Sky; the Weather stays:');
   check('the door\'s undo puts the whole sky back as it was (the Weather included)', u0.ok && canon(st().sky) === canon(skyBefore), JSON.stringify([u0.refused, st().sky, skyBefore]));
   W.sendAll(worldPick(st(), 'sky', 'golden', { presets: PRESETS, now: now() }).ops);   // and forward again
   // two presets with different keys: the second must not inherit the first's
-  const P = { lit: { hours: 6, clouds: 'stratus', exposure: 0.8, fog: 0.4 }, bare: { hours: 12 } };
+  const P = { lit: { hours: 6, clouds: 'stratus', ambient: 0.8, fill: 0.4 }, bare: { hours: 12 } };
   W.sendAll(worldPick(st(), 'sky', 'lit', { presets: P, now: now() }).ops);
   W.sendAll(worldPick(st(), 'sky', 'bare', { presets: P, now: now() }).ops);
-  check('picking "bare" after "lit" leaves {hours: 12} over the registry\'s defaults — the old clouds, exposure and fog are replaced, not merged', canon(sky()?.params) === canon({ ...SKY_DEFAULTS, hours: 12 }), canon(sky()?.params));   /* + the registry's defaults, written (shape audit 10-16) */
+  check('picking "bare" after "lit" leaves {hours: 12} over the registry\'s defaults — the old clouds, ambient and fill are replaced, not merged', canon(sky()?.params) === canon({ ...SKY_DEFAULTS, hours: 12 }), canon(sky()?.params));   /* + the registry's defaults, written (shape audit 10-16) */
   check('…and the weather is still the storm', st().sky.weather === 'storm');
   check('a preset that names weather itself wins over the carried one', pickSky(st().sky, { hours: 3, weather: 'clear' }).weather === 'clear');
   check('an unknown preset is refused by name, nothing sent', worldPick(st(), 'sky', 'nope', { presets: P }).ops.length === 0 && /nope/.test(worldPick(st(), 'sky', 'nope', { presets: P }).errors[0]));
@@ -181,7 +185,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const sc = worldSchema(st(), { now: now() });
   const own = new Map<string, string>(); const bad: string[] = [];
   for (const sec of sc.sections.list) for (const a of sec.fields) { if (!fieldAt(sc, a)) bad.push(`${a} is no field`); if (own.has(a)) bad.push(`${a} twice`); own.set(a, sec.title); }
-  check('five cards (Sky, Weather, Terrain, Grass, Trusted components — R 10-12), every field address resolves and is owned once', canon(sc.sections.list.map((s: any) => s.title)) === canon(['Sky', 'Weather', 'Terrain', 'Grass', 'Trusted components']) && !bad.length && own.size > 12, bad.join(' · '));
+  check('six cards (Sky with its weather, Environment, Ground, Terrain, Grass, Trusted components — R 10-12, 12-23), every field address resolves and is owned once', canon(sc.sections.list.map((s: any) => s.title)) === canon(['Sky', 'Environment', 'Ground', 'Terrain', 'Grass', 'Trusted components']) && own.get('weather.state') === 'Sky' && !bad.length && own.size > 12, bad.join(' · '));
   // one edit is ONE request (inspect.js commitEdit / the agent's edit send OP.batch(ops)); `acts` counts what undo must take back
   const edit = (set: any) => {
     const r = worldEditOps(st(), set, { now: now() }); const was = JSON.parse(JSON.stringify(worldState(st())));
@@ -191,9 +195,47 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
     return { ...r, was, one, acts };
   };
   const readBack = (addr: string) => fieldAt(worldSchema(st(), { now: now() }), addr)?.value;
-  const e1 = edit({ 'sky.hours': 17, 'sky.clouds': 'cirrus', 'sky.exposure': '+=0.25' });
+  const e1 = edit({ 'sky.hours': 17, 'sky.clouds': 'cirrus', 'sky.ambient': '+=0.25' });
   check('three sky fields are ONE sky request, and the door takes it', e1.ops.length === 1 && e1.ops[0].verb === 'sky' && e1.one.ok, JSON.stringify([e1.ops, e1.one.refused]));
-  check('…and read back as typed (hours 17 now, on a turning day)', Math.abs(readBack('sky.hours') - 17) < 0.05 && readBack('sky.clouds') === 'cirrus' && readBack('sky.exposure') === 1.25, `${readBack('sky.hours')} ${readBack('sky.clouds')} ${readBack('sky.exposure')}`);
+  check('…and read back as typed (hours 17 now, on a turning day)', Math.abs(readBack('sky.hours') - 17) < 0.05 && readBack('sky.clouds') === 'cirrus' && readBack('sky.ambient') === 1.25, `${readBack('sky.hours')} ${readBack('sky.clouds')} ${readBack('sky.ambient')}`);
+  // the world's environment (its own component, 12-07): only the fields edited, merged; absent ones stay absent
+  const e1e = edit({ 'environment.tonemapExposure': '+=0.25', 'environment.ambientLightSkyContribution': 0.5 });
+  check('environment fields are ONE set @world environment, merged (only those fields), and the door takes it', e1e.ops.length === 1 && e1e.ops[0].verb === 'set' && e1e.ops[0].args.component === 'environment' && e1e.ops[0].args.merge === true && e1e.one.ok, JSON.stringify([e1e.ops, e1e.one.refused]));
+  check('…read back as typed, merged onto the founding\'s Neutral, and nothing else is written into it', readBack('environment.tonemapExposure') === 1.25 && readBack('environment.ambientLightSkyContribution') === 0.5 && canon(st().environment) === canon({ tonemapMode: 'neutral', ...FOUNDED, tonemapExposure: 1.25, ambientLightSkyContribution: 0.5 }), canon(st().environment));
+  // the ambient's colour is editable (without it the energy slider moves nothing: absent colour is black, Godot's default);
+  // stored as every colour here is, 0xRRGGBB; and the fog's own can be handed back to the sky
+  const e1c = edit({ 'environment.ambientLightColor': '#808080', 'environment.fogLightColor': '#ced7e2' }), c1 = { ...st().environment };
+  const e1f = edit({ 'environment.fogFollowsSky': true }), f1 = { ...st().environment }, row = fieldAt(worldSchema(st(), { now: now() }), 'environment.ambientLightColor');
+  const e1u = edit({ 'environment.ambientUnset': true }), u1 = { ...st().environment }; edit({ 'environment.ambientLightColor': '#808080' });
+  check('the environment\'s colours are colour fields: #808080 is stored as 0x808080 and reads back so; "follow the sky" takes the fog\'s colour out again and leaves the rest; "take it away" unsets the ambient\'s, and no reset arrow offers black in its place',
+    e1c.one.ok && c1.ambientLightColor === 0x808080 && c1.fogLightColor === 0xced7e2 && readBack('environment.ambientLightColor') === 0x808080 && e1f.one.ok && !('fogLightColor' in f1) && f1.ambientLightColor === 0x808080 && e1u.one.ok && !('ambientLightColor' in u1) && u1.ambientLightEnergy === 1 && row.def === undefined,
+    JSON.stringify({ errors: [e1c.errors, e1f.errors, e1u.errors], c1, f1, u1, row, now: st().environment }));
+  // the default floor (@world.ground): one enum, one set
+  const fl0 = readBack('ground.style'), e1fl = edit({ 'ground.style': 'plain' }), e1flx = edit({ 'ground.style': 'grass' });
+  check('ground.style is an enum row reading the founding\'s tiles; a pick is one set, taken and read back; an unknown style is refused before sending',
+    fl0 === 'tiles' && e1fl.one.ok && e1fl.ops.length === 1 && canon(st().ground) === canon({ style: 'plain' }) && readBack('ground.style') === 'plain' && e1flx.errors.length === 1 && !e1flx.ops.length, JSON.stringify([fl0, e1fl, e1flx.errors]));
+  // the tone curve (environment.tonemapMode): an enum row of the registry's five, absent shown as aces; a pick is one merge
+  const tmF = fieldAt(worldSchema(st(), { now: now() }), 'environment.tonemapMode');
+  const e1t = edit({ 'environment.tonemapMode': 'agx' }), e1x = edit({ 'environment.tonemapMode': 'filmic' });
+  check('environment.tonemapMode is an enum row (linear | reinhard | aces | agx | neutral; a new world shows its founding\'s neutral, absent reads aces); a pick is one merge, read back; filmic is refused before sending',
+    tmF?.t === 'enum' && canon(tmF.options?.map((o: any) => o.v)) === canon(['linear', 'reinhard', 'aces', 'agx', 'neutral']) && tmF.value === 'neutral' && tmF.def === 'aces'
+      && e1t.one.ok && e1t.ops.length === 1 && e1t.ops[0].args.merge === true && st().environment?.tonemapMode === 'agx' && readBack('environment.tonemapMode') === 'agx' && e1x.errors.length === 1 && !e1x.ops.length,
+    JSON.stringify({ tmF, errs: e1x.errors, env: st().environment }));
+  // each effect: a check, off when absent; Godot's numbers shown when absent; the registry's limits; an edit is one merge, read back
+  for (const [what, on, absent, limits, numbers] of [
+    ['glow', 'glowEnabled', { glowIntensity: 0.3, glowHdrThreshold: 1, glowHdrLuminanceCap: 12, glowStrength: 1, glowBloom: 0, glowHdrScale: 2, glowBlendMode: 'screen' }, { glowStrength: { softMin: 0.8, softMax: 1.25, max: 2 } }, { glowIntensity: 0.8, glowBlendMode: 'additive', glowHdrThreshold: 0.9 }],
+    ['auto exposure', 'autoExposureEnabled', { autoExposureScale: 0.4, autoExposureSpeed: 0.5, autoExposureMinLuma: 0.16, autoExposureMaxLuma: 8 }, { autoExposureScale: { min: 0.01 }, autoExposureMaxLuma: { max: 16 } }, { autoExposureScale: 0.6, autoExposureMaxLuma: 4 }],
+    ['ambient occlusion', 'ssaoEnabled', { ssaoRadius: 1, ssaoIntensity: 2, ssaoPower: 1.5 }, { ssaoRadius: { min: 0.01 }, ssaoIntensity: { max: 16 } }, { ssaoRadius: 0.5, ssaoPower: 2 }],
+    ['indirect light', 'ssilEnabled', { ssilRadius: 5, ssilIntensity: 1, ssilNormalRejection: 1 }, { ssilNormalRejection: { max: 1 } }, { ssilRadius: 2 }],
+  ] as [string, string, object, object, object][]) {
+    const schema = worldSchema(st(), { now: now() }), f = (k: string) => fieldAt(schema, `environment.${k}`), shown = Object.keys(absent).map(f), sent = { [on]: true, ...numbers };
+    const e = edit(Object.fromEntries(Object.entries(sent).map(([k, v]) => [`environment.${k}`, v])));
+    check(`environment ${what} rows: a check that is off when absent, the numbers shown when absent, the registry's limits; an edit is one merge, read back`,
+      f(on)?.t === 'check' && f(on)?.value === false && Object.entries(absent).every(([k, v]) => f(k)?.value === v) && Object.entries(limits).every(([k, l]) => Object.entries(l).every(([m, v]) => f(k)?.[m] === v))
+        && (what !== 'glow' || canon(f('glowBlendMode')?.options?.map((o: any) => o.v)) === canon(['additive', 'screen']))
+        && e.one.ok && e.ops.length === 1 && Object.entries(sent).every(([k, v]) => st().environment?.[k] === v) && readBack(`environment.${on}`) === true,
+      JSON.stringify({ shown, errs: e.errors, env: st().environment }));
+  }
   const e2 = edit({ 'terrain.amplitude': '*=2', 'terrain.color': '#112233', 'grass.density': 1.4, 'weather.state': 'rain' });
   check('ground, grass and weather edits: one set terrain, one set grass, one weather request', canon(e2.ops.map((o: any) => o.verb === 'set' ? `set ${o.args.component}` : o.verb).sort()) === canon(['set grass', 'set terrain', 'weather']), JSON.stringify(e2.ops));
   check('…and the door takes the edit as ONE request (one act, one undo)', e2.one.ok, JSON.stringify(e2.one.refused));
@@ -207,6 +249,11 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   check('grass.mow on a world with nothing growing sends nothing', (() => { const M = scratchWorld('worldentity'); return worldEditOps(M.view(), { 'grass.mow': true }, { now: now() }).ops.length === 0; })());
   const e4 = edit({ 'sky.tz': 'America/Los_Angeles' });
   check('a timezone (sky.tz; R 10-17: was sky.clock real) → the hour becomes read-only and says whose clock it is (the rate row isn\'t checked here)', fieldAt(worldSchema(st(), { now: now() }), 'sky.hours')?.disabled === true && /Los_Angeles/.test(fieldAt(worldSchema(st(), { now: now() }), 'sky.hours')?.hint ?? '') && e4.ops[0].args.tz === 'America/Los_Angeles' && e4.one.ok);
+  edit({ 'sky.tz': 'new york' }); const city = st().sky?.tz, none = worldEditOps(st(), { 'sky.tz': 'PST' }, { now: now() });
+  check('a city alone is enough, and a name nobody knows is said so instead of being stored', city === 'America/New_York' && !none.ops?.length && /no place called/.test(none.errors?.join() ?? ''), JSON.stringify([city, none]));
+  edit({ 'sky.system': 'skymesh' }); const plain = worldSchema(st(), { now: now() });
+  check('a sky says its kind and can be switched; the default one has no clouds to pick and no weather', fieldAt(plain, 'sky.system')?.value === 'skymesh' && st().sky?.system === 'skymesh' && /default sky/.test(fieldAt(plain, 'sky.clouds')?.hint) && !fieldAt(plain, 'weather.state'), JSON.stringify(st().sky));
+  edit({ 'sky.system': 'eidoverse' });
   const e5 = edit({ 'sky.tz': '' });
   check('…and an empty timezone (was sky.clock authored) hands the parked rated clock back (rate 24)', st().sky.clock === undefined && st().sky.rate === 24 && e5.errors.length === 0 && e5.one.ok, canon(st().sky));
   check('a refused edit says why and sends nothing for it (unknown field, bad enum, bad colour); the good edit beside them still goes', (() => {
@@ -233,7 +280,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const txt = describeSchema(sc, { verbsHint: false });
   check('describeSchema reads it (what an agent\'s inspect prints)', /sky\.hours = /.test(txt) && /weather\.state = /.test(txt) && /terrain\.amplitude = /.test(txt) && /grass\.mow: action/.test(txt), txt.slice(0, 200));
   const empty = worldSchema(emptyView(), {});
-  check('an empty world still shows five cards, defaults marked, saying how to grow ground and grass', empty.sections.list.length === 5 && empty.sections.list.every((s: any) => s.present === false)
+  check('an empty world still shows six cards, defaults marked, saying how to grow ground and grass', empty.sections.list.length === 6 && empty.sections.list.every((s: any) => s.present === false)
     && /Build ▸ World/.test(empty.sections.list.find((s: any) => s.type === 'Terrain').info[0][1]));
 }
 
@@ -257,7 +304,7 @@ console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy spe
   const out = (r: any) => (r?.content ?? []).map((c: any) => c.text).join('\n');
   A.myRights = { permissions: ["build", "inspect", "editWorld"] };   // inspect @world is inspection (mcpl/tools.ts inspect)
   const insp = out(await HANDLERS.inspect(ag as any, { id: WORLD_ID }));
-  check('inspect @world: its components and its fields by address (four sampled)', /\[@world\] the world entity/.test(insp) && /components: Sky, Weather \(default\), Terrain, Grass \(default\)/.test(insp) && /sky\.clouds = cumulus/.test(insp) && /terrain\.amplitude = 2\.6/.test(insp), insp.slice(0, 300));
+  check('inspect @world: its components and its fields by address (five sampled), the environment\'s as stored', /\[@world\] the world entity/.test(insp) && /components: Sky, Environment, Ground, Terrain, Grass \(none\)/.test(insp) && /environment\.tonemapMode = neutral/.test(insp) && /sky\.clouds = cumulus/.test(insp) && /terrain\.amplitude = 2\.6/.test(insp), insp.slice(0, 300));
   const one = out(await HANDLERS.edit(ag as any, { id: WORLD_ID, set: { 'sky.hours': 6 }, dry: true }));
   check('edit @world (dry), one group: the sky tool carrying everything standing, and the door answers the dry run', /would send sky \{"hours":6,"clouds":"cumulus"[,}]/.test(one) && !/refused/.test(one), one);
   const ed = out(await HANDLERS.edit(ag as any, { id: WORLD_ID, set: { 'sky.hours': 6, 'terrain.amplitude': '+=1' }, dry: true }));
@@ -270,7 +317,7 @@ console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy spe
   sync();
   check('edit @world for real: the door accepts it and the world reads back the new amplitude', /the authority accepted it/.test(wet) && A.st.terrain?.amplitude === 3.6, wet);
   const hier = out(await HANDLERS.hierarchy(ag as any, {}));
-  check('hierarchy pins the world first, then the things', /^\[@world\] World — sky /.test(hier) && /\[pivot\]/.test(hier.split('\n')[1] ?? ''), hier.split('\n').slice(0, 2).join(' / '));
+  check('hierarchy pins the world first, then the things', /^\[@world\] World — sky /.test(hier) && hier.split('\n').slice(1).some((l: string) => /\[pivot\]/.test(l)), hier.split('\n').slice(0, 2).join(' / '));
   const filtered = out(await HANDLERS.hierarchy(ag as any, { filter: 'zzz' }));
   check('…even under a filter that matches nothing else', /^\[@world\]/.test(filtered) && /no placed thing matches "zzz"/.test(filtered), filtered);
 }
@@ -284,7 +331,7 @@ console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy spe
 console.log('\nI95. removing the Weather removes it, forecast and all:');
 {
   const W = scratchWorld('worldentity');
-  const s0 = W.call('sky', { hours: 8, clouds: 'stratus', exposure: 0.7, weather: 'storm', forecast: { seed: 7, states: ['clear', 'rain'], dwell: [600, 1800], transition: 45 } });
+  const s0 = W.call('sky', { hours: 8, clouds: 'stratus', ambient: 0.7, weather: 'storm', forecast: { seed: 7, states: ['clear', 'rain'], dwell: [600, 1800], transition: 45 } });
   check('(setup) a sky with a storm and a forecast', s0.ok && !!W.view().sky.forecast, JSON.stringify(s0.refused));
   const sch = worldSchema(W.view(), { now: Date.now() });
   check('the Weather card offers remove', fieldAt(sch, 'weather.remove')?.t === 'btn', JSON.stringify(fieldAt(sch, 'weather.remove')));
@@ -292,12 +339,30 @@ console.log('\nI95. removing the Weather removes it, forecast and all:');
   check('under a forecast it is ONE sky request, with no forecast and no weather in it', r.errors.length === 0 && r.ops.length === 1 && r.ops[0].verb === 'sky' && r.ops[0].args.forecast === undefined && r.ops[0].args.weather === undefined, JSON.stringify(r));
   const sent = W.sendAll(r.ops);
   const sky = W.view().sky;
-  check('the door takes it: no forecast, clear, and the sky\'s own fields kept', sent.ok && !sky.forecast && (sky.weather ?? 'clear') === 'clear' && sky.clouds === 'stratus' && sky.exposure === 0.7, JSON.stringify([sent.refused, sky]));
+  check('the door takes it: no forecast, clear, and the sky\'s own fields kept', sent.ok && !sky.forecast && (sky.weather ?? 'clear') === 'clear' && sky.clouds === 'stratus' && sky.ambient === 0.7, JSON.stringify([sent.refused, sky]));
   check('…and the Weather row has nothing to remove', fieldAt(worldSchema(W.view(), { now: Date.now() }), 'weather.remove') == null);
   check('the door\'s undo brings the forecast back', W.call('undo', {}).ok && !!W.view().sky?.forecast && W.view().sky?.weather === 'storm', JSON.stringify(W.view().sky));
   const M = scratchWorld('worldentity'); M.call('weather', { weather: 'rain' });
-  const r2 = worldEditOps(M.view(), { 'weather.remove': true }, { now: Date.now() });
-  check('with no forecast it is the clear weather it always was', canon(r2.ops) === canon([{ verb: 'weather', args: { weather: 'clear' } }]), JSON.stringify(r2));
+  const r2 = worldEditOps(M.view(), { 'weather.state': 'clear' }, { now: Date.now() });
+  check('with no forecast there is nothing to stop: clear is picked like any other, and no button offers it twice', !fieldAt(worldSchema(M.view(), { now: Date.now() }), 'weather.remove') && canon(r2.ops) === canon([{ verb: 'weather', args: { weather: 'clear' } }]), JSON.stringify(r2));
 }
+
+// 12-23 (R): rain could be on or off and nothing between
+console.log('\nthe Weather has a strength:');
+{
+  const W = scratchWorld('worldentity'), at = () => W.view().sky?.ts ?? Date.now(), K = () => fieldAt(worldSchema(W.view(), { now: at() }), 'weather.weatherK'), set = (e: any) => { const r = worldEditOps(W.view(), e, { now: at() }); W.sendAll(r.ops); return r; };
+  W.call('sky', { hours: 8, clouds: 'stratus' });
+  check('clear weather has none to set', K() == null);
+  set({ 'weather.state': 'rain' });
+  check('rain starts at 1', K()?.value === 1, JSON.stringify(K()));
+  const r = set({ 'weather.weatherK': 0.4 });
+  check('its strength is one weather request that keeps the kind', canon(r.ops) === canon([{ verb: 'weather', args: { weather: 'rain', weatherK: 0.4 } }]) && K()?.value === 0.4 && W.view().sky.weather === 'rain' && W.view().sky.clouds === 'stratus', JSON.stringify([r, W.view().sky]));
+  W.call('sky', { hours: 8, forecast: { seed: 7, states: ['rain'], dwell: [600, 1800], transition: 1 } });
+  set({ 'weather.weatherK': 0.7 });
+  check('under a forecast it holds until the next segment, as a pick does', W.view().sky.override?.state === 'rain' && W.view().sky.override?.k === 0.7 && K()?.value === 0.7, JSON.stringify(W.view().sky));
+}
+
+{ const at = (sky: any) => describeWorld({ sky }, 0, { presets: {}, clock: false }), stored = { clouds: 'cumulus', weather: 'rain', hours: 12, rate: 0, ts: 0 };
+  check("a world on the default sky is not said to have the clouds and rain it kept from Eanpa Sky", /cumulus/.test(at(stored)) && /rain/.test(at(stored)) && !/cumulus|rain/.test(at({ ...stored, system: 'skymesh' })), [at(stored), at({ ...stored, system: 'skymesh' })]); }
 
 S.done();

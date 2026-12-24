@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { WORLDS_DIR } from "./config.ts";
+import { FRAME_SKIP_BUFFERED, WORLDS_DIR } from "./config.ts";
 import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
@@ -288,10 +288,11 @@ export class World {
   get recentSays() { return this.log.recentSays; }
   get poses() { return this.log.poses; }
 
-  broadcast(msg: unknown, except?: Client) {
+  /** `skipSlow`: a passing sample, which a socket with a backlog does without (the next one says it all again). */
+  broadcast(msg: unknown, except?: Client, { skipSlow = false } = {}) {
     const data = JSON.stringify(msg);
     // a frame that names things (holds, drag, drive) goes to each connection as its sight allows (server/sight.ts)
-    for (const c of this.clients) { if (c === except) continue; const m = this.sight.frameFor(c, msg);
+    for (const c of this.clients) { if (c === except || (skipSlow && (c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED)) continue; const m = this.sight.frameFor(c, msg);
       if (m === msg) c.ws.send(data); else if (m) c.ws.send(JSON.stringify(m)); }
   }
   readHistory(opts: { before?: number; after?: number; limit?: number; verbs?: Set<string> | null; floor?: number | null; actor?: string | null }) {

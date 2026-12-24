@@ -641,14 +641,14 @@ try {
   // Zed keeps sending drag samples while we wait for the Hierarchy to repaint. If the samples stopped, his claim would
   // lapse after 1.5 s.
   const seen = await page(`const b = await import('/lib/base.js'); const zed = () => b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed' }); zed(); const flow = setInterval(zed, 200); await __drawnFor(350); clearInterval(flow);
-    const bd = await import('/lib/edit/build.js'); const rows = [...document.querySelectorAll('[data-frame="hierarchy"] .schema-scroll *')].map((e) => e.textContent).filter((t) => /editing: Zed/.test(t)).length;
+    const bd = await import('/lib/edit/live-edit.js'); const rows = [...document.querySelectorAll('[data-frame="hierarchy"] .schema-scroll *')].map((e) => e.textContent).filter((t) => /editing: Zed/.test(t)).length;
     return { claims: bd.claimsNow(), rows };`);
   check("CL1 while Zed's drag samples flow, clbox is claimed by Zed and the Hierarchy row says so", seen?.claims?.[N('clbox')] === 'Zed' && seen.rows > 0, seen);
   const ended = await page(`const b = await import('/lib/base.js'); b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed', end: true }); await new Promise((r) => setTimeout(r, 300));
-    const bd = await import('/lib/edit/build.js'); return bd.claimsNow();`);
+    const bd = await import('/lib/edit/live-edit.js'); return bd.claimsNow();`);
   check("CL2 the last sample (end) drops the claim at once", !ended?.[N('clbox')], ended);
   // one sample, then silence: read the claims at 1 s (CL3a) and at 2.2 s (CL3)
-  const one = await page(`const b = await import('/lib/base.js'), bd = await import('/lib/edit/build.js'); b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed' });
+  const one = await page(`const b = await import('/lib/base.js'), bd = await import('/lib/edit/live-edit.js'); b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed' });
     const t0 = performance.now(), at1 = {}; setTimeout(() => { at1.ms = Math.round(performance.now() - t0); at1.claims = bd.claimsNow(); }, 1000); await new Promise((r) => setTimeout(r, 2200));
     return { at1, lapsed: bd.claimsNow() };`);
   const lapsed = one?.lapsed;
@@ -658,9 +658,9 @@ try {
   const sent = await page(`const ins = await import('/lib/edit/inspect.js'); const out = []; const orig = WebSocket.prototype.send;
     WebSocket.prototype.send = function (s) { try { const m = JSON.parse(s); if (m.type === 'drag') out.push(m); } catch {} return orig.call(this, s); };
     const bd = await import('/lib/edit/build.js'); bd.buildApi?.select?.('clbox');
-    ins.commitEdit('clbox', 'pos.x', ${me[0]} + 1.9, { live: true }); ins.commitEdit('clbox', 'pos.x', ${me[0]} + 2.0, { live: true }); ins.commitEdit('clbox', 'pos.x', ${me[0]} + 2.0, {});
+    ins.commitEdit('clbox', 'pos.x', ${me[0]} + 1.9, { live: true }); ins.commitEdit('clbox', 'pos.x', ${me[0]} + 2.0, { live: true }); await 0; ins.commitEdit('clbox', 'pos.x', ${me[0]} + 2.0, {});
     await new Promise((r) => setTimeout(r, 400)); WebSocket.prototype.send = orig; return out;`);
-  check("CL4 a live scrub of pos.x sends drag samples with the size, and the commit's last one says end", Array.isArray(sent) && sent.length >= 3 && sent.every((m) => m.id === N('clbox') && Array.isArray(m.scale)) && sent.at(-1).end === true && !sent[0].end, sent);
+  check("CL4 a live scrub of pos.x sends where it is dragged to, and the commit's last sample says end", Array.isArray(sent) && sent.length === 2 && sent.every((m) => m.ops?.[0]?.id === N('clbox') && Math.abs(m.ops[0].value.pos[0] - me[0] - 2) < 0.01) && sent[1].end === true && !sent[0].end, sent);
   await key("KeyE"); await sleep(300);
   await page(`const m = await import('/lib/net.js'); return await m.sendRequest('delete', { id: 'clbox' });`).catch(() => null); await sleep(300);
   });
@@ -1258,7 +1258,7 @@ try {
     const items = await evalJson(`[...document.querySelectorAll('.edit-menu[data-menu="viewport"] .edit-menu-item')].map((b) => b.textContent)`);
     await evalJson(`([...document.querySelectorAll('.edit-menu[data-menu="viewport"] .edit-menu-item')].find((b) => b.textContent.includes('${word}'))?.click(), true)`); await sleep(300); return items; };
   const v0 = await vis(); const items = await pickV("isolate selected"); const v1 = await vis();
-  check("VM1 Viewport ▸ isolate selected: only the selection is drawn (in my view)", items?.length === 5 && v0.anchor && v0.gate && v1.cuball && v1.anchor === false && v1.gate === false, { items, v0, v1 });
+  check("VM1 Viewport ▸ isolate selected: only the selection is drawn (in my view)", items?.length === 7 && v0.anchor && v0.gate && v1.cuball && v1.anchor === false && v1.gate === false, { items, v0, v1 });
   const after = await pickV("isolate selected"); const v2 = await vis();
   check("VM2 …it shows as ticked, and choosing it again brings everything back", /✓ isolate/.test(after?.[0] ?? "") && v2.anchor && v2.gate, { after, v2 });
   await pickV("flat shaded");

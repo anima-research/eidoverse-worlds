@@ -1,10 +1,15 @@
-import { updateWater, updateWaterView, setWaterObjects, setSkyHider, waterDebug, applyEnvLight } from './lib/realize/watervolumes.js';
+import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug } from './lib/realize/watervolumes.js';
+import { applyWorldLook } from './lib/render/worldlook.js';
+import { updateGi, giDebug } from './lib/render/gi.js';
+import { updateReflectionProbes, reflectionProbeDebug } from './lib/render/reflection-probe.js';
+import { setMirrorHost, mirrorDebug } from './lib/render/mirrors.js';
+import { setRoomObjects } from './lib/render/static-room.js';
 
 import { say } from './lib/net.js';
 import { setInputAvailable } from './lib/player/input.js';
 import { updateHelm, helmHull } from './lib/player/vehicles.js';
 import { chooseClient } from './lib/ui/litechoice.js';
-import { THREE, scene, camera, renderer, canvas } from './lib/core.js';
+import { THREE, scene, camera, renderer, canvas, groundUnderFog } from './lib/core.js';
 import { releaseBodyGate, armBodyGate } from './lib/render/bodygate.js';
 import { CONFIG, bus, report, tee, colorFor, emptyWorldNotice } from './lib/base.js';
 import { versionReady } from './lib/version.js';
@@ -26,16 +31,19 @@ import { initStructureUI } from './lib/edit/structure_ui.js';
 import { initCauses } from './lib/realize/livechat.js';
 import './lib/realize/emitters.js';
 import './lib/realize/pictures.js';
+import './lib/edit/gi-card.js';
 import './lib/realize/material.js';
 import { tickSounds } from './lib/realize/sounds.js';
 import { tickVideos } from './lib/realize/videos.js';
 import { tickMotion } from './lib/motion.js';
 import { tickLookAt } from './lib/realize/lookats.js';
 import { tickTexts } from './lib/realize/texts.js';
+import { tickDecals } from './lib/realize/decals.js';
 import { tickOpenables } from './lib/realize/openable.js';
 import {
   myState, updateMe, updateInput, updateSpectator, setCamYaw, setPosture, togglePhotoMode,
   setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, flying as flyingNow, capSpeed,
+  camView, setCamView,
 } from './lib/player/controller.js';
 import { initUsePrompt } from './lib/ui/useprompt.js';
 import { setClimbObjects } from './lib/player/climb.js';
@@ -44,7 +52,8 @@ import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remo
 import { bodyAvoidRadius } from '../shared/spawn.js';
 import { initOccupants } from './lib/player/occupants.js';
 import * as participants from './lib/player/remotes.js';
-import { capture, setScreenshotReadiness, setScreenshotPrepare } from './lib/render/net_capture.js';
+import { capture, setScreenshotReadiness, setScreenshotPrepare, setScreenshotLook } from './lib/render/net_capture.js';
+import { holdLook, lookInfo } from './lib/render/shotlook.js';
 import { setWaveClock, surfaceHeightAt } from './lib/water.js';
 import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.js';
 import { addRipple } from './lib/realize/ripples.js';
@@ -69,7 +78,8 @@ import { initGripEdit } from './lib/edit/gripedit.js';
 import { initMaterialOverrides } from './lib/realize/material_draft.js';
 import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
-import { initXR, updateXR, bindXRSelf, isPresenting } from './lib/xr/xr.js';
+import { initEditGrid } from './lib/edit/editgrid.js';
+import { initXR, updateXR, bindXRSelf, isPresenting, withHeadShown } from './lib/xr/xr.js';
 import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, badgeHtml as personBadge } from './lib/ui/people.js';
 import { initRolesPanels, openModeration, mayDebug } from './lib/ui/rolespanels.js';
 import { tickXRMirror } from './lib/xr/xrmirror.js';
@@ -103,13 +113,15 @@ import { pending, P, onIdle, laneStats as schedLaneStats } from './lib/render/sc
 import { laneStats as loadLaneStats } from './lib/render/loadwork.js';
 import { colliderCacheStats } from './lib/colliders.js';
 import { statusChip, paintHud } from './lib/ui/statuschips.js';
-import { governPerformance, governorDebug, whenCalm, applyPendingPixelRatio, setFullDetail } from './lib/render/governor.js';
+import { governPerformance, governorDebug, whenCalm, applyPendingPixelRatio } from './lib/render/governor.js';
 import { registerSystem, setSystemEnabled, startFrame, frameDebug } from './lib/render/frameloop.js';
 import { prepareCapture } from './lib/render/capture.js';
 import { perf } from './lib/render/perf.js';
 import { renderWorld, drawStats, setDrawBatching } from './lib/render/render.js';
 import { updateMaterials, materialsDebug } from './lib/render/materials.js';
 import { updateRig, rigDebug, setLampShadow, lampShadowState } from './lib/render/lightrig.js';
+import { postDebug } from './lib/render/post.js';
+import { settings } from './lib/settings.js';
 import { startPrefetch } from './lib/prefetch.js';
 import {
   getMe, setMe, getMyAvatarPath, getMyAvatarName, resolveMyAvatarPath,
@@ -133,6 +145,7 @@ import { initReachNet, setMyReach, clearMyReach } from './lib/player/reachnet.js
 import { DEFAULT_BODY } from '../shared/avatardefs.js';
 import { holdHeightUntilSolid } from './lib/arrivalhold.js';
 import { restoreMyBody } from './lib/player/restore.js';
+import { keepCamView, takeCamView } from './lib/player/camview.js';
 
 if (CONFIG.params.has('mintthumbs')) {
   await (await import('./lib/debug/portraits.js')).mintThumbnails();
@@ -141,6 +154,7 @@ if (CONFIG.params.has('mintthumbs')) {
 const isViewer = CONFIG.spectate || CONFIG.renderer;
 
 setResidencyFocus(() => myState?.pos ?? null);
+setScreenshotLook({ hold: holdLook, info: lookInfo });   // an agent's screenshot quality (render/shotlook.js)
 setScreenshotReadiness(async (follow) => {
   const r = residencyDebug(), warm = warmStats();
   const body = !!remotes.get(follow)?.avatar, builds = anyBuildsPending();
@@ -287,6 +301,7 @@ function start() {
   initMaterialOverrides();
   initInstances();
   initWorldEdge();
+  initEditGrid();
   initEditLayout();
 
   if (!isViewer) {
@@ -316,6 +331,7 @@ setBootAssets({ items: loadingItems, bytes: bootBytes });
 registerXRPanel(chatXRPanel);
 
 let restoredPosition = false;
+keepCamView({ world: () => CONFIG.world, camView });
 wireNet({
   participants,
   myReachBag,
@@ -325,7 +341,7 @@ wireNet({
   myState,
   me: () => getMe(),
   myVoice: () => ({ mic: micLive(), hear: earOn() }),
-  onRestore: (r) => { restoredPosition = true; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); },
+  onRestore: (r) => { restoredPosition = true; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); const v = takeCamView({ world: CONFIG.world }); if (v) setCamView(v); },
   onSnapshotDone: () => {},
 });
 
@@ -490,8 +506,9 @@ registerSystem('autos', (dt, t) => updateAutoSystems(t));
 registerSystem('motion', () => tickMotion());
 registerSystem('lookat', () => tickLookAt());
 registerSystem('texts', () => tickTexts());
+registerSystem('decals', (dt, t, now) => tickDecals(now));
 registerSystem('openable', () => tickOpenables());
-registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyEnvLight(); });
+registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyWorldLook(); });   // a directional light's sun, over the sky's (render/worldlook.js)
 registerSystem('materials', (dt, t, now) => updateMaterials(now));
 registerSystem('rig', (dt, t, now) => updateRig(now));
 registerSystem('sounds', () => tickSounds(), { every: 2 });
@@ -499,7 +516,14 @@ registerSystem('videos', () => tickVideos(), { every: 2 });
 setWaterObjects(() => entities);
 setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
+setGroundFogWearer(groundUnderFog);
 registerSystem('water', updateWater);
+setRoomObjects(() => entities);
+// in a mirror I am as others see me: whole where first person hides my body, and with the head a headset takes off
+setMirrorHost({ objects: () => entities, shown: (fn) => { const me = getMe(), body = me?._bodyHidden ? null : me?.vrm?.scene, was = body?.visible; if (body) body.visible = true;
+  try { return withHeadShown(fn); } finally { if (body) body.visible = was; } } });
+registerSystem('gi', updateGi);
+registerSystem('reflection-probe', updateReflectionProbes);
 registerSystem('me-drive', (dt) => {
   updateInput(dt);
   updateGetUp();
@@ -561,7 +585,7 @@ registerSystem('instances', () => tickInstances());
 registerSystem('render', renderWorld);
 // a session that draws on demand (?renderer, unless ?draw=always) draws only inside a capture (capture.js), at full
 // detail for this page (otherwise the governor would judge detail by an fps that no longer includes drawing)
-if (CONFIG.drawOnDemand) { setSystemEnabled('render', false); setFullDetail(true, { persist: false }); setScreenshotPrepare(prepareCapture); }
+if (CONFIG.drawOnDemand) { setSystemEnabled('render', false); settings.hold({ 'quality.fullDetail': true }); setScreenshotPrepare(prepareCapture); }
 registerSystem('xrmirror', () => tickXRMirror());
 bus.on('xr:mic', async () => { const { xrMicPress } = await import('./lib/xr/vrmic.js'); await xrMicPress(); });
 bus.on('xr:select', (id) => sceneSelect(id));
@@ -820,6 +844,7 @@ const EW = globalThis.EW = {
   reconcileModels,
   materials: materialsDebug,
   lightrig: rigDebug,
+  post: postDebug,             // the post pipeline: active, why not, the world's glow
   lampShadow: lampShadowState,
   setLampShadow,
 
@@ -836,6 +861,7 @@ const EW = globalThis.EW = {
   grassDiag,
   setCloudQuality,
   water: waterDebug,
+  gi: giDebug, reflections: reflectionProbeDebug, mirrors: mirrorDebug,
   warm: warmStats,
   budget: budgetStats,
   lanes: () => ({ sched: schedLaneStats(), load: loadLaneStats() }),

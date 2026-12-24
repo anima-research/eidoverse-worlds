@@ -50,8 +50,9 @@ const ROWS: Row[] = [
   { name: "the rank ladder and the role-id grammar are roles.js's", owner: ["shared/protocol/roles.js"],
     forbidden: [(l) => new Set([...l.matchAll(RUNG)].map((m) => m[1])).size >= 2, (l) => l.includes("[a-z][a-z0-9-]{0,23}"), /['"]guest['"]\s*,\s*['"]everyone['"]\s*,\s*['"]ghost['"]/], raw: true },
   { name: "rot.js owns its numerics: no host transcendental", owner: [], scope: ["shared/rot.js"], forbidden: [/Math\.(sin|cos|tan|atan2?|asin|acos|pow|exp|log|hypot)\b/] },
-  { name: "the quad shader reads the ACES inverse arrays, no literals of its own", owner: [], scope: ["client/lib/xr/quadcolour.js"], forbidden: [/1\.76474097|0\.64303825/],
-    requires: [["client/lib/xr/quadcolour.js", /mat3\(\.\.\.ACES_OUT_INV\)/], ["client/lib/xr/quadcolour.js", /mat3\(\.\.\.ACES_IN_INV\)/]] },
+  // a curve's inverse only works for colours the curve can make (Neutral made #ffc46b white); panels are kept out of the curve instead
+  { name: "the VR panels never undo a tone curve in their shader (render/panelmark.js marks them)", owner: [], scope: ["client/lib/xr/quadcolour.js"],
+    forbidden: [/toneMapping/, /exposure\s*\(|\.exposure/], requires: [["client/lib/xr/quadcolour.js", /markPanel\(m, lin, t\.a\)/], ["client/lib/render/deband.js", /keepPanels\(get\(t\)\.colorNode, this\.toneMapping, this\.currentColorSpace\)/]] },
   { name: "N (names) is bound in the translator's command table alone (shared/input.js BINDINGS, #481)", owner: [], scope: walk("client").filter((f) => f.endsWith(".js")),
     forbidden: [/['"]KeyN['"]|key === ['"][nN]['"]/], raw: true, requires: [["client/lib/avatar/namereveal.js", /commandIs\(e, 'key:names'\)/]] },
   { name: "no controller button reveals names (xr.js never calls setReveal)", owner: [], scope: ["client/lib/xr/xr.js"], forbidden: [/setReveal\(/] },
@@ -171,7 +172,7 @@ for (const row of ROWS) {
     ["shared/components.js", (l) => lit.test(l) && !/p\.min = |p\.max = |p\.unit = |max: COMPONENTS\./.test(l)],
     ["shared/worldentity.js", (l) => /k: '(amplitude|size|segments|flatRadius|density|height|width|depth)'/.test(l) && /\b(min|max|unit):/.test(l)],
     // editschema's own literals are the Transform channels', a socket body's look limits, the draft Material's and the light's sliders (their max grows with the value)
-    ["shared/editschema.js", (l) => /\b(min|max):\s*-?\d/.test(l) && !/scale|quat|look|roughness|metalness|emissive|opacity|yaw|pitch|readLine|Math\.max\(\d+, src\./.test(l)],
+    ["shared/editschema.js", (l) => /\b(min|max):\s*-?\d/.test(l) && !/scale|quat|look|roughness|metalness|emissive|opacity|MAT_BARE|yaw|pitch|readLine|Math\.max\(\d+, src\./.test(l)],
   ];
   for (const [f, bad] of LIMITS) { const hit = lines(f).filter(bad); check(`${f} declares no field limit or unit of its own (the registry's)`, !hit.length, hit.slice(0, 4).join(" | ")); }
 }

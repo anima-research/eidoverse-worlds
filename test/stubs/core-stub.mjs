@@ -19,12 +19,11 @@ class MeshPhysicalNodeMaterial extends THREE_RAW.MeshPhysicalMaterial {
 class NodeMaterial extends THREE_RAW.Material { constructor(p) { super(); this.isNodeMaterial = true; if (p) this.setValues(p); } }
 // avatar.js's nameplate is a SpriteNodeMaterial (WebGPU only); the plain sprite material stands in
 class SpriteNodeMaterial extends THREE_RAW.SpriteMaterial { constructor(p) { super(p); this.isNodeMaterial = true; } }
-// lightrig's casting slot takes pointshadow.js's PointShadowNode subclass headless (lamp-slot-policy-test.mjs)
-class PointShadowNode { constructor(light) { this.light = light; } }
-export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial, PointShadowNode });
+// groundecal.js's decal is a MeshBasicNodeMaterial (WebGPU only); its colorNode/opacityNode are plain properties here
+class MeshBasicNodeMaterial extends THREE_RAW.MeshBasicMaterial { constructor(p) { super(p); this.isNodeMaterial = true; } }
+export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial, MeshBasicNodeMaterial });
 export const scene = { add() {}, remove() {} };
 export const ground = null;
-export const grid = null;
 export const bus = { on() {}, emit() {} };
 
 // avatar.js pulls a wider slice of core than ragdoll's cone; none is exercised, it only lets the module import
@@ -35,8 +34,11 @@ export const renderer = {
   domElement: null,
   shadowMap: { enabled: false, type: 0 },
   _getShadowNodes: () => ({}),
+  renderObject(...a) { this.drew?.push(a); },   // a test sets `drew` to see what reaches it
   // the VR-alpha client's render.js wraps these at module scope (render census, curtain); inert here
   render() {}, compileAsync: async () => {}, setRenderTarget() {}, getRenderTarget: () => null,
+  // what drawing a lamp's shadow map asks (render/lampshadows.js); a test counts render()
+  getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getRenderObjectFunction: () => null, setRenderObjectFunction() {}, getMRT: () => null, setMRT() {}, _textures: { updateRenderTarget() {}, updateTexture() {} },
   setAnimationLoop() {}, getSize: () => ({ width: 1, height: 1 }), setSize() {},
   xr: { enabled: false, isPresenting: false, getCamera: () => null, addEventListener() {}, removeEventListener() {} },
   info: { render: { calls: 0, triangles: 0 }, reset() {} }, backend: { isWebGLBackend: true },
@@ -72,13 +74,10 @@ export const TSL = new Proxy({}, { get: () => tslNode });
 export const backendName = () => 'webgl';
 export const canvas = { width: 1, height: 1, getBoundingClientRect: () => ({ width: 1, height: 1 }) };
 export const hemi = null;
-export const axisLines = null;
 export const XR_BOOT = false;
 export const WEBGPU_XR = false;
 export const WEBGPU_POSSIBLE = false;
 export const BASE_PIXEL_RATIO = 1;
-export const PREF_BACKEND = 'ew-backend';
-export const PREF_MSAA = 'ew-msaa';
 export const PREF_HEADSET_SEEN = 'ew-headset-seen';
 // core.js exports this predicate (#197: the stored bit is history, not presence); same signature, no-arg → boolean
 export const headsetSeenRecently = () => false;

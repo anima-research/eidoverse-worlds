@@ -45,6 +45,10 @@ check("non-numeric strings and NaN/Infinity drop", same(normalizeShotFrame({ dis
 check("clamps at the low ends", same(normalizeShotFrame({ dist: 0, height: -5, pitch: -200 }), { dist: SHOT_DIST[0], height: SHOT_HEIGHT[0], pitch: SHOT_PITCH[0] }));
 check("clamps at the high ends", same(normalizeShotFrame({ dist: 999, height: 999, pitch: 200 }), { dist: SHOT_DIST[1], height: SHOT_HEIGHT[1], pitch: SHOT_PITCH[1] }));
 check("unknown fields are not carried", same(normalizeShotFrame({ dist: 2, fov: 90 }), { dist: 2 }));
+{ const { cleanRender } = await import("../../shared/shotframe.js");
+  const note = { quality: "high", own: "high", backend: "webgl", passes: ["ao"], gi: "off" };
+  check("a renderer's note whose gi or passes name a prototype property (constructor, toString) is no note (cold read S-2)",
+    !!cleanRender(note) && cleanRender({ ...note, gi: "constructor" }) === null && cleanRender({ ...note, gi: "toString" }) === null && JSON.stringify(cleanRender({ ...note, passes: ["ao", "constructor", "__proto__"] })?.passes) === '["ao"]'); }
 
 // ---- 2. first-person pitch ---------------------------------------------------
 console.log("first-person pitch");
@@ -104,8 +108,12 @@ for (let i = 1; i <= 10; i++) {
     const m = JSON.parse(String(ev.data));
     if (m.type === "capture") {
       const flat = m.frame ? Object.keys(m.frame).filter((k) => m[k] === m.frame[k]) : [];
-      asked.push({ view: m.view, ...(m.frame === undefined ? {} : { frame: m.frame }), ...(flat.length ? { flat } : {}) });
-      ws.send(JSON.stringify({ type: "capture-result", id: m.id, dataUrl: PNG }));
+      asked.push({ view: m.view, ...(m.frame === undefined ? {} : { frame: m.frame }), ...(flat.length ? { flat } : {}), ...(m.format === "jpeg" ? { size: { width: m.width, height: m.height, format: m.format } } : {}) });
+      // a quality asked is answered with how it was drawn (client render/shotlook.js lookInfo's shape): the world asks bounce light and GI
+      // a quality of "low" is answered by a renderer whose note carries junk (any client may be a renderer: cold read S3)
+      const render = m.frame?.quality === "low" ? { quality: "low", own: "high<script>", asked: true, backend: "webgl", passes: ["ao"], gi: "off" }
+        : m.frame?.quality ? { quality: m.frame.quality, own: "high", asked: true, backend: "webgl", passes: ["ao", "glow", "ae", "smaa", "rm -rf /"], postFailed: false, msaa: true, shadows: true, gi: "off", world: { glow: true, ssil: true, giVolumes: 1 } } : undefined;
+      ws.send(JSON.stringify({ type: "capture-result", id: m.id, dataUrl: PNG, ...(render ? { render } : {}) }));
     }
   };
 }
@@ -137,7 +145,7 @@ const schema = (await rpc("tools/list")).result.tools.find((t: any) => t.name ==
 check("screenshot tool advertises pitch, dist and height", ["pitch", "dist", "height"].every((k) => k in schema), Object.keys(schema).join(","));
 
 async function viaTool(args: Record<string, unknown>) {
-  const before = asked.length;
+const before = asked.length;
   const r = await rpc("tools/call", { name: "screenshot", arguments: args });
   const note = r.result?.content?.find((c: any) => c.type === "text")?.text as string | undefined;
   if (/answered 429\b/.test(note ?? "")) check(BUSY, false, note);
@@ -158,6 +166,30 @@ t = await viaTool({ view: "first", dist: 2, height: 1 });
 check("tool, dist+height with first → named as ignored", t.img && t.note === "dist and height apply only to views third and selfie; ignored", String(t.note));
 t = await viaTool({ height: 1 });
 check("tool, height with the default view → named as ignored", t.img && t.note === "height applies only to views third and selfie; ignored", String(t.note));
+// quality (review 12-10: an agent's screenshot rendered at its renderer's tier, with no way to ask and no word on what was drawn)
+t = await viaTool({ quality: "medium" });
+check("tool, quality → forwarded in the frame, and the reply says what was drawn and what this quality leaves out of what the world asks",
+  "quality" in schema && t.img && same(t.got, { view: "first", frame: { quality: "medium" } }) && /^Drawn at quality medium, which you asked for \(this renderer's own is high\), on WebGL\. Post effects drawn: ambient occlusion, glow, auto exposure and SMAA\. MSAA on, shadows on, GI off\. This world asks for glow, bounce light and GI \(1 volume\)\. Not in this picture: bounce light and GI\./.test(t.note ?? ""),
+  JSON.stringify({ got: t.got, note: t.note }));
+{ const raw = async (q: string) => { const r = await fetch(`http://127.0.0.1:${PORT}/snap?world=${WORLD}&follow=framer&quality=${q}`, KEY); await r.arrayBuffer(); return r.headers.get("x-eidoverse-render"); };
+  const junkH = await raw("low"), okH = await raw("medium"); let okJ: any = null; try { okJ = JSON.parse(decodeURIComponent(okH ?? "")); } catch { /* none */ }
+  check("the server's x-eidoverse-render header carries only a cleaned note: none for a note that isn't one, and the junk pass dropped from one that is (cold read S-3)",
+    junkH === null && !!okJ && JSON.stringify(okJ.passes) === JSON.stringify(["ao", "glow", "ae", "smaa"]), JSON.stringify({ junkH, okH: okH?.slice(0, 300) })); }
+{ const junk = await viaTool({ quality: "low" }); const n0 = asked.length;
+  const bogus = await fetch(`http://127.0.0.1:${PORT}/snap?world=${WORLD}&follow=framer&quality=bogus`, KEY);
+  check("…a renderer's note that isn't one (a field outside its values) reaches no reply, and an unknown junk pass is dropped; /snap?quality=bogus is refused, no capture sent",
+    junk.img && junk.note === "The renderer sent no usable note on how it drew this picture. Its quality can't be confirmed." && !/rm -rf/.test(t.note ?? "") && bogus.status === 400 && /quality must be low, medium, high or ultra/.test(await bogus.text()) && asked.length === n0,
+    JSON.stringify({ junk: junk.note, status: bogus.status })); }
+{ const r = await rpc("tools/call", { name: "screenshot", arguments: { quality: "medium", width: 640, height_px: 360, format: "jpeg" } });
+  const texts = (r.result?.content ?? []).filter((c: any) => c.type === "text").map((c: any) => c.text), sent = asked.at(-1) as any;
+  check("tool, quality with a size and format → all of them reach the renderer, and the reply says both the size delivered and how it was drawn",
+    r.result?.content?.some((c: any) => c.type === "image") && sent?.frame?.quality === "medium" && same(sent?.size, { width: 640, height: 360, format: "jpeg" }) && texts.some((x: string) => /^delivered: /.test(x)) && texts.some((x: string) => /^Drawn at quality medium/.test(x)),
+    JSON.stringify({ sent, texts }));
+  const n1 = asked.length, st = await fetch(`http://127.0.0.1:${PORT}/screenshot?world=${WORLD}&follow=framer&mode=stream&quality=ultra`, KEY);
+  check("a stream takes no quality: refused in words, no capture sent", st.status === 400 && /quality is for one picture/.test(await st.text()) && asked.length === n1, String(st.status)); }
+{ const n0 = asked.length; const r = await rpc("tools/call", { name: "screenshot", arguments: { quality: "max" } });
+  check("…a quality that isn't a tier is refused before any capture", r.result?.isError === true && /quality must be low, medium, high or ultra/.test(r.result?.content?.[0]?.text ?? "") && asked.length === n0, JSON.stringify(r.result)); }
+
 
 const before = asked.length;
 const h = await fetch(`http://127.0.0.1:${PORT}/screenshot?world=${WORLD}&follow=framer&view=third&dist=abc&height=-5&pitch=10`, KEY);

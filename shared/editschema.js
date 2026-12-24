@@ -1,5 +1,6 @@
 import { LAYERS, LAYER_KEY, defaultLayer } from './layers.js';
 import * as OP from './requests.js';
+import { decalOf } from './decal.js';
 import { normalizePicture, PICTURE_LIT, PICTURE_DESCRIPTION_MAX, DESCRIPTION_HINT } from './picture.js';
 import { normalizeSound, SOUND_DESCRIPTION_MAX, SOUND_DESCRIPTION_HINT, SOUND_MAX_RADIUS } from './sound.js';
 import { normalizeVideo, admittedSources, VIDEO_DESCRIPTION_MAX, VIDEO_DESCRIPTION_HINT, VIDEO_MAX_RADIUS } from './video.js';
@@ -8,7 +9,7 @@ import { graphemes } from './text.js';
 import { AXES, POSITIVE_AXES } from './axes.js';
 import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam, unchangedStoredAt } from './particle_effects.js';
 import { readOut, readLine } from './a11y.js';
-import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf } from './protocol/componentspec.js';
+import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf, LIGHT_READS, lightReaders, lightDefault } from './protocol/componentspec.js';
 import { schemaRefusal } from './protocol/schema-check.js';
 import { componentsOf, addable, RECORDS, compRefusal, LIGHT_DEFAULTS, MESH_SHAPES, lightOf } from './components.js';
 import { draftsRead, readsDraft, isTrusted, toggleTrusted, TRUSTED, UNPROVEN_HINT } from './drafts.js';
@@ -21,6 +22,8 @@ import { qNorm, qHeading, qFromYaw, qWithHeading, qRotate } from './rot.js';
 import { scale3, scaleWire, entScale } from './scale3.js';
 import { localOf, parentOps, childrenOf, worldPose } from './hierarchy.js';
 import { recordOf } from './protocol/view.js';
+import { ROOM_BOX } from './zone.js';
+import { moves, movesWhole } from './gibake.js';
 import { partSlot, motionNode, rateOf } from './protocol/names.js';
 import { modelWord } from './eido.js';
 import { isBase } from './protocol/roles.js';
@@ -110,6 +113,7 @@ function rowOf(card, k, bag, over = {}) {
   return { ...widget, t, k, value, ...(def !== undefined && offersDef !== false && t !== 'check' ? { def } : {}), ...(f?.doc && over.hint === undefined ? { hint: f.doc } : {}), ...over };
 }
 const compLight = (ent) => isBag(ent?.light);
+const lightReads = (kind, k) => Object.hasOwn(LIGHT_READS, kind) && LIGHT_READS[kind].includes(k);
 const compMesh = (ent) => isBag(ent?.mesh) && ent.model == null && MESH_SHAPES.includes(ent.mesh.shape);
 const uprightHint = (ent) => (ent?.q && Math.abs(ent.q[0]) < 1e-12 && Math.abs(ent.q[2]) < 1e-12 ? [0, ent.yaw ?? 0, 0] : null);
 const motionKeys = (ent) => Object.keys(recordComponents(ent)).filter((k) => (k === 'motion' || k.startsWith('motion:')) && ent[k] && typeof ent[k] === 'object' && MOTION_TYPES.includes(ent[k]?.type));
@@ -120,6 +124,8 @@ const INSTANCES_NOTHING = 'this draws no copies: give at: [[x, y, z], …] (copi
 const draftTrustButton = (name, live) => (isTrusted(name, live.trusted)
   ? { t: 'btn', k: 'trust', label: 'stop trusting it in this world', hint: `Takes ${name} off this world's trusted list: back to a draft (amber), offered under "drafts". Nothing stored changes.` }
   : { t: 'btn', k: 'trust', label: 'trust this in this world', hint: "Not engine-official, but used and trusted in this world: the owner's word (@world.trusted-components). It moves into the main Add Component list with a blue chip. The engine still doesn't read it." });
+/** What a model's material is where the page can't say: glTF's own defaults, and three's. */
+const MAT_BARE = { roughness: 1, metalness: 0, opacity: 1, emissiveStrength: 1 };
 const HAND = {
   Transform: { read: 'inspectSchema: the pos and rot groups', write: 'editOps: case pos, case rot, and the compose after the loop' },
   Sockets: {
@@ -199,8 +205,9 @@ const HAND = {
       const fields = own.slice(0, 12).map((m, i) => ({ t: 'color', k: `own|${m.slot}`, label: label(m, i), value: m.color ?? 0xffffff, disabled: true,
         hint: `The model's own material "${m.name}": roughness ${m.roughness ?? '—'}, metalness ${m.metalness ?? '—'}.` }));
       if (!own.length) fields.push({ t: 'info', k: 'own|none', label: 'model', value: 'its materials show once the model has loaded' });
-      const block = (pre, o, base, title) => {
-        const num = (k, lab, hint, hi = 1) => ({ t: 'text', k: `${pre}${k}`, label: lab, value: typeof o[k] === 'number' ? String(o[k]) : '', placeholder: base?.[k] != null ? `model's: ${base[k]}` : "model's own", hint: `${hint} 0 to ${hi}; blank keeps the model's own.` });
+      const block = (pre, o, base, title, every = false) => {
+        const num = (k, lab, hint, hi = 1) => ({ t: 'num', k: `${pre}${k}`, label: lab, value: o[k] ?? base?.[k] ?? MAT_BARE[k], ...(base && !every ? { def: base[k] ?? MAT_BARE[k] } : {}), min: 0, max: hi, step: 0.05, dp: 2,
+          hint: `${hint} 0 to ${hi}. ${typeof o[k] === 'number' ? "Set back to the model's own, it follows the model again" : "This is the model's own until you change it"}.` });
         if (title) fields.push({ t: 'info', k: `${pre}head`, label: '', value: title });
         fields.push({ t: 'color', k: `${pre}color`, label: 'colour', value: Number.isInteger(o.color) ? o.color : (base?.color ?? 0xffffff), hint: "Its base colour." },
           num('roughness', 'roughness', '0 is mirror-smooth, 1 is matte:'),
@@ -209,13 +216,13 @@ const HAND = {
           num('emissiveStrength', 'glow amount', 'How bright the glow is:', 20),
           num('opacity', 'opacity', '1 is solid, 0 is invisible:'),
           { t: 'btn', k: `${pre}reset`, label: "back to the model's own", hint: 'Removes this override.' }); };
-      if (ov) block('', ov, own[0], own.length > 1 ? 'every material' : null);
+      if (ov) block('', ov, own[0], own.length > 1 ? 'every material' : null, own.length > 1);
       const slotKeys = Object.keys(c).filter((k) => k.startsWith(`${MATK}:`) && c[k] && typeof c[k] === 'object');
       for (const k of slotKeys) { const slot = k.slice(MATK.length + 1); const at = own.findIndex((m) => m.slot === slot);
         if (own.length && at < 0) fields.push({ t: 'info', k: `slot|${slot}|gone`, label: slot.slice(0, 18), value: "this model has no such material any more: the override does nothing", hint: `hesperus/material:${slot}` },
           { t: 'btn', k: `slot|${slot}|reset`, label: 'remove it', hint: 'Removes the override for a material this model no longer has.' });
         else block(`slot|${slot}|`, c[k], own[at], `${label(own[at], at)} only`); }
-      if (!ov) fields.push({ t: 'btn', k: 'override', label: own.length > 1 ? 'change every material…' : 'override its look…', hint: "Change its colour, roughness, metalness, glow or opacity. Fields you leave blank keep the model's own." });
+      if (!ov) fields.push({ t: 'btn', k: 'override', label: own.length > 1 ? 'change every material…' : 'override its look…', hint: "Change its colour, roughness, metalness, glow or opacity. What you don't change stays the model's own." });
       if (own.length > 1) for (const [i, m] of own.slice(0, 12).entries()) if (!slotKeys.includes(`${MATK}:${m.slot}`))
         fields.push({ t: 'btn', k: `slot|${m.slot}|add`, label: `change ${label(m, i)} only…`, hint: `Override just the model's material "${m.name}".` });
       if (live.mayTrust === true) fields.push(isTrusted(MATK, live.trusted)
@@ -235,7 +242,8 @@ const HAND = {
         if (raw === null || raw === '') delete next[fk]; else if (Number.isInteger(n) && n >= 0 && n <= 0xffffff) next[fk] = n; else { errors.push(`material.${fk}: a colour`); return; } }
       else if (['roughness', 'metalness', 'opacity', 'emissiveStrength'].includes(fk)) {
         const t = String(raw ?? '').trim(); const hi = fk === 'emissiveStrength' ? 20 : 1;
-        if (!t) delete next[fk]; else { const n = Number(t); if (!Number.isFinite(n) || n < 0 || n > hi) { errors.push(`material.${fk}: a number from 0 to ${hi}, or blank`); return; } next[fk] = round(n, 3); } }
+        const own = live.materials ?? [], base = m ? own.find((x) => x.slot === m[1]) : own.length === 1 ? own[0] : null;
+        if (!t || (base && Number(t) === (base[fk] ?? MAT_BARE[fk]))) delete next[fk]; else { const n = Number(t); if (!Number.isFinite(n) || n < 0 || n > hi) { errors.push(`material.${fk}: a number from 0 to ${hi}, or blank`); return; } next[fk] = round(n, 3); } }
       else { errors.push(`material.${fk}: no such field`); return; }
       comps.set(ck, next);
     },
@@ -398,15 +406,39 @@ export function inspectSchema(ent, id, live = {}) {
 
   if (compLight(ent)) {
     const src = c.light, lit = lightOf(ent); const L = (k, over) => rowOf('Light', k, src, over); const drawn = (k) => (lit ? { value: lit[k] } : {});
-    const fields = [
-      L('color', { label: 'color' }),
-      L('intensity', { label: 'brightness', t: 'range', max: Math.max(64, src.intensity ?? 16), step: 1, dp: 0, ...drawn('intensity') }),
-      L('range', { label: 'range', t: 'range', max: Math.max(40, src.range ?? 10), step: 1, dp: 0 }),
-      L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') }),
-      L('important', { label: 'important', hint: 'first claim on a light slot, never governor-shed (more such lights than slots: the nearest cast)' }),
-      L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
-    ];
-    if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });
+    // a row per field the kind reads, as Unity's Light (Godot splits Omni/Spot/DirectionalLight3D): spot alone has a cone, a sun no reach
+    // a row per field the kind reads (componentspec LIGHT_READS), as Unity's Light; the brightness resets to the kind's own default
+    const kind = SPEC.light.enums.kind.includes(lit?.kind) ? lit.kind : 'point', sunKind = kind === 'directional';
+    const ROWS = {
+      kind: () => L('kind', { label: 'kind', value: kind, options: SPEC.light.enums.kind.map((v) => ({ v, label: v })) }),
+      color: () => L('color', { label: 'color' }),
+      intensity: () => L('intensity', { label: 'brightness', t: 'range', softMax: sunKind ? 8 : 64, step: sunKind ? 0.1 : 1, dp: sunKind ? 1 : 0, def: lightDefault(kind).intensity, ...drawn('intensity') }),
+      range: () => L('range', { label: 'range', t: 'range', softMax: 40, step: 1, dp: 0 }),
+      decay: () => L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') }),
+      angle: () => L('angle', { label: 'cone half-angle', hint: 'the cone\'s half-angle, in degrees, up to 90. It is measured from the light\'s -Z axis. Scale the light unevenly in X and Y for an oval beam: this is then its wider side', ...drawn('angle') }),
+      inner: () => L('inner', { label: 'inner angle', hint: 'the angle where the edge starts to soften, in degrees from the axis. It must be smaller than the cone\'s half-angle', ...drawn('inner') }),
+      projector: () => { const t = src.projector ? mediaTier(src.projector, 'image') : null; return L('projector', { label: 'cookie', value: src.projector ?? '', placeholder: 'none: upload, or store/images/…, or an https link',
+        hint: `A picture the light shines through, like leaves or a window frame. White lets light through, black or transparent stops it, a colour tints it. ${t ? (t.tier === 'bad' ? 'It needs a file in the store, or an https link' : tierWords(t, 'image')) : 'Clear it to shine plain'}` }); },
+      shadows: () => L('shadows', { label: 'shadows' }),
+      size: () => L('size', { label: 'size', unit: 'm', hint: `The lamp's radius. A lamp with a size throws shadows that are sharp where they touch and softer further away. 0 gives every shadow the same edge.${src.shadows === true ? '' : ' Turn shadows on to see it.'} People on low quality, or on the WebGL 2 renderer, see the plain edge` }),
+      angularDistance: () => L('angularDistance', { label: 'sun width', hint: 'How wide the sun looks, in degrees. Its shadows get softer the further they fall. The real sun is 0.5, and 0 gives every shadow the same edge. People on low quality, or on the WebGL 2 renderer, see the plain edge' }),
+      important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
+      daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
+      bakeMode: () => (movesWhole(c) || moves(live.world, c.parent?.to) ? { t: 'info', label: 'mode', value: 'Realtime: it moves', hint: 'Only a light that stays still can be baked' }
+        // Unity's words for Godot's three: the stored ones are Godot's
+        : L('bakeMode', { label: 'mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'disabled', label: 'Realtime' }, { v: 'dynamic', label: 'Mixed' }, { v: 'static', label: 'Baked' }],
+          hint: 'What Bake does with this light. Realtime: nothing, it shines live and has no bounce; for a light that flickers or changes. Mixed: it shines live, and its bounce off the walls is baked. Baked: all of it is baked, shadows too, so it costs almost nothing to draw; change it and you need to bake again. A Baked light gives no shine on metal, and shines live until it is baked' })),
+      skyMode: () => L('skyMode', { label: 'sky', value: lit?.skyMode ?? 'light-only', options: [{ v: 'light-only', label: 'Light only' }, { v: 'light-and-sky', label: 'Light, and a sun in the sky' }, { v: 'sky-only', label: 'A sun in the sky only' }],
+        hint: 'Should the sun in the sky be where this light comes from? With Light only, the sky\'s sun follows the time of day' }),
+      atmosphere: () => (lit?.skyMode === 'light-and-sky' ? L('atmosphere', { label: 'colour from the sky', hint: 'The air colours the light, as it does the sky: orange when the sun is low, gone when it has set. The colour above is then the light of a high sun' }) : null),
+    };
+    const fields = LIGHT_READS[kind].map((k) => ROWS[k]()).filter(Boolean);
+    if (kind === 'spot') fields.splice(fields.findIndex((x) => x.k === 'projector') + 1, 0, { t: 'btn', k: 'upload', label: 'upload cookie…', client: true, hint: 'PNG, JPEG or WebP into this server\'s store. It is stretched to a square. Make sure you own the rights to it before you upload it' });
+    if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'Works like sunlight: only its direction matters, and roofs block it', hint: 'Where it stands makes no difference. For a light inside a room, use a spot or a point. A world uses one directional light at a time, in place of the sky\'s own sunlight: the first that also puts a sun in the sky, or else the first. The sky\'s own is about 2.6 at noon' });
+    const over = !sunKind && typeof live.giOver === 'function' ? live.giOver() : null;
+    if (over) { const said = bakeSaid(over), [short, why] = said[0].split(': '); fields.push({ t: 'info', k: 'status', label: 'baked light', value: short, hint: `${why ? `Because ${why}. ` : ''}${said[1] ?? ''}` },
+      { t: 'btn', k: 'store', label: 'Bake', client: true, disabled: over.is === 'baking', hint: 'Bakes the GI volume this light is in, as the room is now, and stores it for everyone. A volume takes in every lamp whose light reaches into its box' }); }
+    if (live.casting === false) fields.push({ t: 'info', label: '', value: 'not lit on your screen right now: it casts shadows, and lamps nearer you have all the places for one. Come closer, or raise Shadowed lamps in Video' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
   }
 
@@ -418,6 +450,47 @@ export function inspectSchema(ent, id, live = {}) {
       ...['x', 'y', 'z'].map((ax, i) => ({ t: 'num', k: `size.${ax}`, label: `size ${ax}`, axis: ax, value: +(+size[i]).toFixed(2), def: 1, step: 0.1, dp: 2, ...limitsOf('mesh', 'size'), hint: `${meaning[i]}, in metres (${SPEC.mesh.ranges.size.min} to ${SPEC.mesh.ranges.size.max})` })),
     ];
     groups.push({ group: 'mesh', label: 'mesh', types: ['mesh'], fields });
+  }
+
+  if (isBag(c.zone)) {
+    const z = c.zone, shape = ZONE_SHAPES.includes(z.shape) ? z.shape : null, size = Array.isArray(z.size) && z.size.length === 3 ? z.size : null;
+    const Z = (k, over) => rowOf('Zone', k, z, over);
+    const fields = [
+      Z('shape', { label: 'shape', options: zoneShapes(c).map((v) => ({ v, label: v })), value: z.shape ?? 'box' }),
+      ...(shape === 'box' || !shape ? ['x', 'y', 'z'].map((ax, i) => ({ t: 'num', k: `size.${ax}`, label: `size ${ax}`, axis: ax, value: size ? +(+size[i]).toFixed(2) : ROOM_BOX[i], step: 0.1, dp: 2, unit: 'm', ...limitsOf('zone', 'size'),
+        hint: `${['width', 'height', 'depth'][i]} of the box, in metres, before the thing's scale (the scale tool resizes it too)` })) : []),
+      ...(shape && shape !== 'box' ? [Z('radius', { label: 'radius' })] : []),
+      ...(shape === 'capsule' || shape === 'cylinder' ? [Z('height', { label: 'height' })] : []),
+      Z('blend', { label: 'blend' }), Z('weight', { label: 'weight' }), Z('priority', { label: 'priority' }), Z('global', { label: 'global' }),
+    ];
+    groups.push({ group: 'zone', label: 'zone', types: ['zone'], fields });
+  }
+
+  if (isBag(c['gi-volume'])) {
+    const g = c['gi-volume'], V = (k, over) => rowOf('GiVolume', k, g, over);
+    const fields = [V('spacing', { label: 'probe spacing' }), V('energy', { label: 'energy' }), V('bounces', { label: 'bounces' })];
+    const why = !(isBag(c.zone) && c.zone.shape === 'box' && c.zone.global !== true) ? '⚠ it reads a box zone: give this thing a box Zone (its extent)' : null;
+    if (why) fields.unshift({ t: 'info', label: '', value: why });
+    else {
+      const b = typeof live.gi === 'function' ? live.gi(id) : g.bake ? null : { is: 'none' };   // render/gi.js bakeStatus; an agent's own (mcpl/tools.ts)
+      const said = bakeSaid(b);
+      fields.push({ t: 'info', k: 'status', label: 'bake', value: said[0], hint: said[1] });
+      if (b?.unseen) fields.push({ t: 'info', k: 'unseen', label: 'you see it', value: `no: ${b.unseen}`, hint: 'The Global illumination setting is under Video. Other people see the bake if theirs is on' });
+      fields.push({ t: 'btn', k: 'store', label: 'Bake GI volume', client: true, disabled: b?.is === 'baking', hint: 'Bakes the bounce light of this room as it is now, and stores it for everyone. Things that move are left out, and so are lights whose bake mode is disabled' });
+    }
+    groups.push({ group: 'gi', label: 'GI volume', types: ['gi-volume'], fields });
+  }
+
+  if (isBag(c['reflection-probe'])) {
+    const boxed = isBag(c.zone) && c.zone.shape === 'box' && c.zone.global !== true;
+    groups.push({ group: 'reflection', label: 'reflection probe', types: ['reflection-probe'], fields: [{ t: 'info', k: 'reflects', label: '', value: boxed ? 'inside its zone, metal and glass reflect the room' : '⚠ it reads a box zone: give this thing a box Zone (its extent)',
+      hint: 'The picture is taken from the middle of the box, and again when the room, its lamps or the hour change. Fit the box to the room and keep its middle clear. What moves is not in the picture' }] });
+  }
+
+  if (isBag(c.mirror)) {
+    const flat = isBag(c.mesh) && c.mesh.shape === 'plane';
+    groups.push({ group: 'mirror', label: 'mirror', types: ['mirror'], fields: [{ t: 'info', k: 'mirrors', label: '', value: flat ? 'its upper face is a mirror' : '⚠ a mirror is flat: give this thing a plane mesh',
+      hint: 'The arrow that points up out of the plane is the way the mirror looks. Everyone sees themselves in it. Each viewer chooses under Video how mirrors are drawn for them, and sees at most the two nearest working at once' }] });
   }
 
   // the collider component (PROTOCOL §4), or the spawn verb's
@@ -578,6 +651,23 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'picture', label: 'picture', types: ['picture'], fields });
   }
 
+  if (isBag(c.decal)) {
+    const d = c.decal, tier = mediaTier(d.texture, 'image'), size = decalOf({ ...d, texture: 'store/images/x.png' }).size;
+    const DE = (k, over) => rowOf('Decal', k, d, over);
+    groups.push({ group: 'decal', label: 'decal', types: ['decal'], fields: [
+      ...(tier.tier === 'bad' ? [{ t: 'info', k: 'why', label: '', value: `⚠ not shown: ${tier.why}` }] : []),
+      DE('texture', { label: 'image', value: d.texture ?? '', placeholder: 'upload, or store/images/…, or an https link', hint: tier.tier === 'bad' ? 'a file in the store, or an https link' : `${tierWords(tier, 'image')}. Its transparent parts leave the surface as it is` }),
+      ...(tier.tier === 'link' && live.untrusted === false ? [{ t: 'info', label: '', value: '🛡 you don\'t see this: it links to a site that isn\'t trusted (Settings › 🛡 safety)' }] : []),
+      { t: 'btn', k: 'upload', label: 'upload image…', client: true, hint: 'PNG, JPEG or WebP into this server\'s store; the path fills in. Make sure you own the rights to it before you upload it' },
+      ...['x', 'y', 'z'].map((ax, i) => ({ t: 'num', k: `size.${ax}`, label: ['width', 'depth', 'length'][i], axis: ax, value: +size[i].toFixed(3), step: 0.1, dp: 2, unit: 'm', ...limitsOf('decal', 'size'),
+        hint: [`The picture's width, along the thing's X`, `How deep it reaches through the surface, along the thing's Y, half of it each way. Deep enough for a curve or a step, shallow enough to miss what is behind`, `The picture's height, along the thing's Z`][i] })),
+      DE('modulate', { label: 'tint', value: Number.isInteger(d.modulate) ? d.modulate : 0xffffff, hint: 'The picture\'s colours are multiplied by it. White leaves them as they are' }),
+      DE('opacity', { label: 'opacity', hint: '1 is as solid as the picture, 0 can\'t be seen' }),
+      DE('description', { label: 'description', value: d.description ?? '', placeholder: 'what it shows, in words', hint: `${DESCRIPTION_HINT} (≤${PICTURE_DESCRIPTION_MAX})` }),
+      { t: 'info', k: 'on', label: 'lies on', value: 'the solid things inside its box that face its +Y. Never people, water or glass' },
+    ] });
+  }
+
   if (c.sound && typeof c.sound === 'object') {
     const d = c.sound; const playing = d.playing !== false;
     const tier = mediaTier(d.src, 'audio');
@@ -670,6 +760,7 @@ export function inspectSchema(ent, id, live = {}) {
   const rest = Object.keys(c).filter((t) => !claimed.has(t) && t !== 'model' && t !== 'parent');
   const fields = rest.map((type) => ({ t: 'json', k: type, label: type, value: JSON.stringify(c[type], null, 2), hint: 'raw JSON — a saved edit replaces this type\'s data wholesale' }));
   if (!c.picture) fields.push({ t: 'btn', k: 'add:picture', label: '+ picture…', client: true, hint: 'upload an image and hang it on this thing (make sure you own the rights to it)' });
+  if (!c.decal) fields.push({ t: 'btn', k: 'add:decal', label: '+ decal…', client: true, hint: 'upload an image and lay it on the surfaces round this thing (make sure you own the rights to it)' });
   if (!c.sound) fields.push({ t: 'btn', k: 'add:sound', label: '+ sound…', client: true, hint: 'upload audio and put it on this thing (make sure you own the rights to it)' });
   if (!socks.length && live.parts) fields.push({ t: 'btn', k: 'add:seat', label: '+ socket…', client: true, hint: 'click the spot on the thing where a body (or a thing) attaches' });
   fields.push({ t: 'text', k: '+', label: '+ component', value: '', placeholder: 'type (local/recipe, example.org/notice…) ⏎', hint: 'attach a component — any type folds, evaluators give known ones behavior' });
@@ -687,11 +778,13 @@ const WIRE_BLOCKED = {
 };
 const MOTION_GROUP = { Pendulum: 1, Spin: 1, Orbit: 1, Oscillate: 1, Path: 1 };
 const NOT_OFFERED = new Set();
+/** What a card says of a component that isn't there: "none" where nothing stands in for it, else "default". */
+export const absentWord = (type) => ['Parent', 'Sky', 'Grass'].includes(type) ? 'none' : 'default';
 /** The words people search Add Component with that aren't in a component's name or summary ("seat" is Sockets).
  *  Shared so an agent's surface can use the same words. */
 export const ADD_WORDS = Object.freeze({
   Sockets: ['seat', 'chair', 'sit', 'bench', 'stool', 'saddle', 'swing'], Reactions: ['button', 'switch', 'lever', 'trigger', 'press'],
-  Text: ['sign', 'label', 'words', 'caption', 'write'], Picture: ['image', 'poster', 'photo', 'painting', 'decal'],
+  Text: ['sign', 'label', 'words', 'caption', 'write'], Picture: ['image', 'poster', 'photo', 'painting'], Decal: ['stain', 'sticker', 'projector', 'poster', 'image', 'graffiti', 'paint'],
   Sound: ['music', 'audio', 'speaker', 'song'], Video: ['screen', 'stream', 'projector', 'movie', 'tv', 'livestream'], Openable: ['door', 'gate', 'lid', 'hatch'], Grabbable: ['pick up', 'carry', 'hold', 'item', 'pickup'],
   Light: ['lamp', 'bulb', 'torch', 'glow'], LookAt: ['face', 'turn to', 'track', 'follow', 'watch'], Collider: ['solid', 'collide', 'walk on'],
   Particles: ['fire', 'smoke', 'sparks', 'fx', 'effect'], Spin: ['rotate', 'turn'], Oscillate: ['float', 'hover', 'bob', 'back and forth', 'piston', 'sine'], Story: ['description', 'info', 'plaque'],
@@ -762,6 +855,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
       case 'Openable': sec.fields = claims('Openable', 'openable'); sec.removable = true; break;
       case 'Particles': sec.fields = claims('Particles', 'particles', (f) => f.k !== 'out'); sec.removable = true; break;
       case 'Picture': sec.fields = claims('Picture', 'picture', (f) => f.k !== 'down'); sec.removable = true; break;
+      case 'Decal': sec.fields = claims('Decal', 'decal'); sec.removable = true; break;
       case 'Sound': sec.fields = claims('Sound', 'sound', (f) => f.k !== 'silence'); sec.removable = true; break;
       case 'Video': sec.fields = claims('Video', 'video', (f) => f.k !== 'off'); sec.removable = true; break;
       case 'LookAt': { const pre = inst.key === 'look-at' ? '' : `${inst.key.slice(8)}|`;
@@ -771,6 +865,10 @@ function componentSections(ent, groups, live = {}, id = '?') {
       case 'Text': sec.fields = claims('Text', 'text'); sec.removable = true; break;
       case 'Pivot': sec.fields = claims('Pivot', 'pivot'); sec.removable = true; break;
       case 'Mesh': sec.fields = claims('Mesh', 'mesh'); sec.removable = true; break;
+      case 'Zone': sec.fields = claims('Zone', 'zone'); sec.removable = true; break;
+      case 'GiVolume': sec.title = 'GI Volume'; sec.fields = claims('GiVolume', 'gi'); sec.removable = true; break;
+      case 'Mirror': sec.title = 'Mirror'; sec.fields = claims('Mirror', 'mirror'); sec.removable = true; break;
+      case 'ReflectionProbe': sec.title = 'Reflection Probe'; sec.fields = claims('ReflectionProbe', 'reflection'); sec.removable = true; break;
       default:
         if (MOTION_GROUP[inst.type]) {
           const part = inst.params.part ?? motionNode(inst.key, null);
@@ -849,7 +947,34 @@ export function trustOp(name, live = {}) {
 }
 
 const article = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
+const ZONE_SHAPES = ['box', 'sphere', 'capsule', 'cylinder'];
+/** Where a GI volume's bake stands (render/gi.js bakeStatus), said on its card and on the cards of the lamps in it: [what, why]. */
+function bakeSaid(b) {
+  return { none: ['not baked', 'Nobody sees bounce light here yet. Press the button to bake it'], baking: [`baking… ${Math.round((b?.done ?? 0) * 100)}%`, 'It takes from a few seconds to a minute'],
+        baked: ['baked', 'It is up to date'], stale: [`out of date: ${b?.why}`, 'People still see the old bounce light. Bake again to renew it'], refused: [`not shown: ${b?.why}`, 'Nobody sees this bake. Bake again to renew it'] }[b?.is] ?? ['checking…'];
+}
+/** The shapes a thing's zone may take: a box only while an effect on it reads a box (gi-volume, reflection-probe, physics-volume: authority zoneRules). */
+const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['reflection-probe'] !== undefined || c?.['physics-volume'] !== undefined ? ['box'] : ZONE_SHAPES);
+/** A mirror a person sees all of themselves in, lying as a plane lies: x wide, z tall once it is stood up. */
+export const MIRROR_SIZE = Object.freeze([1.2, 0.05, 2]);
 const NEEDS = {
+  Zone: {
+    met: (ent) => isBag(ent?.zone) && ent.zone.shape === 'box' && ent.zone.global !== true,
+    plan: (ent, id, name) => {
+      const box = { shape: 'box', size: [...ROOM_BOX] };
+      if (!isBag(ent?.zone)) return { ops: [OP.set(id, 'zone', box)], brings: `a ${ROOM_BOX.join(' × ')} m box zone (its extent)` };
+      return { choice: { need: 'Zone', prompt: `${name === 'GiVolume' ? 'a GI volume' : name === 'ReflectionProbe' ? 'a reflection probe' : `${article(name)} ${name}`} reads a box zone, and ${id}'s zone is ${ent.zone.global === true ? 'global' : `a ${ent.zone.shape}`} — make it a ${ROOM_BOX.join(' × ')} m box?`,
+        options: [{ v: 'box', label: `make its zone a ${ROOM_BOX.join(' × ')} m box`, ops: [OP.set(id, 'zone', box)] }] } };
+    },
+  },
+  Mesh: {   // a mirror's: the one component that needs a mesh, and it reads a plane
+    met: (ent) => isBag(ent?.mesh) && ent.mesh.shape === 'plane',
+    plan: (ent, id) => {
+      const s = ent?.mesh?.size, ops = [OP.set(id, 'mesh', { shape: 'plane', size: Array.isArray(s) ? [s[0], 0.05, s[2]] : [...MIRROR_SIZE] })];
+      if (!isBag(ent?.mesh)) return { ops, brings: `a ${MIRROR_SIZE[0]} × ${MIRROR_SIZE[2]} m plane (its glass)` };
+      return { choice: { need: 'Mesh', prompt: `a mirror is flat, and ${id}'s mesh is a ${ent.mesh.shape}`, options: [{ v: 'plane', label: 'make its mesh a plane', ops }] } };
+    },
+  },
   Model: {
     met: (ent) => ent?.model != null || compMesh(ent),
     plan: (ent, id, name) => ({ choice: { need: 'Model', options: [],
@@ -910,6 +1035,7 @@ const pathPoints = (ent) => { const p0 = (Array.isArray(ent?.pos) ? ent.pos : [0
 export function mediaWrite(type, data) {
   const why = schemaRefusal(type, data);
   if (why) return { ok: false, why };
+  if (type === 'decal') return { ok: true, value: data, notes: [] };   // nothing in it is coerced
   const n = type === 'picture' ? normalizePicture(data) : type === 'video' ? normalizeVideo(data) : normalizeSound(data);
   if (!n.ok) return { ok: false, why: n.why };
   return { ok: true, value: type === 'picture' ? n.picture : type === 'video' ? n.video : n.sound, notes: n.notes };
@@ -926,7 +1052,7 @@ function addOwnOps(ent, id, name, value, live = {}) {
     if (c.motion) return { ops: [], errors: [`${id} already moves as a whole (${c.motion.type}) — remove it first, or add this one to a part`] };
     return { ops: [OP.set(id, 'motion', motion[name])], errors: [] };
   }
-  const simple = { Pivot: ['pivot', { pos: Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? value : [0, 0, 0] }], Lock: ['lock', true], Hidden: ['hidden', true], Label: ['label', typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : 'unnamed'],
+  const simple = { Zone: ['zone', { shape: 'box', size: [...ROOM_BOX] }], GiVolume: ['gi-volume', {}], ReflectionProbe: ['reflection-probe', {}], Mirror: ['mirror', {}], Pivot: ['pivot', { pos: Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? value : [0, 0, 0] }], Lock: ['lock', true], Hidden: ['hidden', true], Label: ['label', typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : 'unnamed'],
     Particles: ['particles', { effect: typeof value === 'string' && value ? value : 'fire' }], LookAt: ['look-at', { target: '@viewer' }], Story: ['story', { title: 'Untitled', text: 'Why is this here?' }], Text: ['text', { text: 'Hello' }], Reactions: ['reactions', {}], Stage: ['stage', {}] };
   if (simple[name]) { const [type, data] = simple[name]; if (c[type] != null) return { ops: [], errors: [`${id} already has ${name}`] }; return { ops: [OP.set(id, type, data)], errors: [] }; }
   if (name === 'Light') {
@@ -1139,7 +1265,7 @@ export function editOps(ent, id, edits, live = {}) {
       return;
     }
     const known = f || group === 'parent' || (group === 'pivot' && ['x', 'y', 'z', 'centre', 'base', 'reset'].includes(k)) || (group === 'comp' && k) || (group === 'sockets' && (k === 'del' || k.includes('|')))
-      || ((group === 'picture' || group === 'sound' || group === 'video') && !['upload'].includes(k));
+      || ((group === 'picture' || group === 'decal' || group === 'sound' || group === 'video') && !['upload'].includes(k)) || (group === 'light' && isBag(c.light) && !!fieldOf('Light', k));
     if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
     if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
@@ -1189,7 +1315,34 @@ export function editOps(ent, id, edits, live = {}) {
       }
       case 'light': {
         const b = bag('light', () => ({}));
-        if (!writeField('Light', k, key, f, raw, b)) errors.push(`${key}: no such field`);
+        // a field the kind after this edit reads, though the kind now doesn't show it (angle with kind: spot in one edit), is written
+        // from its own row; one it doesn't read is refused, never written silently
+        const was = lightOf({ light: c.light })?.kind ?? 'point', after = String(edits?.['light.kind'] ?? was);
+        if (!f && fieldOf('Light', k) && Object.hasOwn(LIGHT_READS, after) && !lightReads(after, k)) { errors.push(`${key}: a ${after} light doesn't use ${k}. Only a ${lightReaders(k)} light does. To change the kind of light, set light.kind in the same edit`); break; }
+        if (k === 'projector') { const v = String(raw ?? '').trim(); if (v) b.projector = v; else delete b.projector; const bad = v ? compRefusal('light', b, ent) : null; if (bad) errors.push(`${key}: ${bad}`); break; }
+        if (!writeField('Light', k, key, f ?? (isBag(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) { errors.push(`${key}: no such field`); break; }
+        // a light that takes the sky's sun starts coloured by the sky; an older one's colour was picked with the sun where it stands, and is left
+        if (k === 'skyMode' && b.skyMode === 'light-and-sky' && b.atmosphere === undefined && lightOf({ light: c.light })?.skyMode !== 'light-and-sky') b.atmosphere = true;
+        // a new kind takes its own default brightness (a lamp's 25.93 cd would be ten noon suns), unless this edit sets one
+        if (k === 'kind' && b.kind !== was && !('light.intensity' in (edits ?? {}))) b.intensity = lightDefault(b.kind).intensity;
+        break;
+      }
+      case 'zone': {
+        const b = bag('zone', () => ({ shape: 'box', size: [...ROOM_BOX] }));
+        if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || outOfDoor('zone', 'size', +n.toFixed(3), key)) break;
+          b.size = [...(Array.isArray(b.size) && b.size.length === 3 ? b.size : ROOM_BOX)]; b.size['xyz'.indexOf(k.slice(-1))] = +n.toFixed(3); break; }
+        if (k === 'shape') { const ok = zoneShapes(c); if (!ok.includes(raw)) { errors.push(`zone.shape: one of ${ok.join(', ')}${ok.length === 1 ? ' (an effect on it reads a box)' : ''}`); break; }
+          b.shape = raw;
+          if (raw === 'box') { delete b.radius; delete b.height; if (!Array.isArray(b.size)) b.size = [...ROOM_BOX]; }
+          else { delete b.size; if (!(b.radius > 0)) b.radius = 1; if (raw === 'sphere') delete b.height; else if (!(b.height > 0)) b.height = 2; }
+          break; }
+        if (!writeField('Zone', k, key, f, raw, b)) errors.push(`${key}: no such field`);
+        break;
+      }
+      case 'gi': {
+        const b = bag('gi-volume', () => ({}));
+        if (k === 'bounces') { const n = num(f, raw); if (n == null || outOfDoor('gi-volume', 'bounces', n, key)) break; b.bounces = Math.round(n); break; }
+        if (!writeField('GiVolume', k, key, f, raw, b)) errors.push(`${key}: no such field`);
         break;
       }
       case 'mesh': {
@@ -1239,7 +1392,7 @@ export function editOps(ent, id, edits, live = {}) {
         const n = num(f, raw); if (n == null) break;
         if (k.startsWith('pos.')) { next.pos = [...(next.pos ?? [0, 0, 0])]; next.pos['xyz'.indexOf(k[4])] = round(n, 4); }
         else if (k === 'turn') { const a = n * Math.PI / 360; next.q = [0, round(Math.sin(a), 6), 0, round(Math.cos(a), 6)]; }
-        else if (k === 'scale') next.scale = round(n, 4);
+        else if (k === 'scale') next.scale = [n, n, n].map((x) => round(x, 4));   // the registry's: three numbers
         else if (k.startsWith('scale.')) { const s3 = Array.isArray(next.scale) ? [...next.scale] : [next.scale ?? 1, next.scale ?? 1, next.scale ?? 1]; s3['xyz'.indexOf(k[6])] = round(n, 4); next.scale = s3; }
         else { errors.push(`${key}: no such field`); break; }
         comps.set('home', next);
@@ -1280,6 +1433,14 @@ export function editOps(ent, id, edits, live = {}) {
         if (writeField('Picture', k, key, f, raw, b)) break;
         if (k === 'width') { const n = num({ value: b.width ?? 1 }, raw); if (n == null || outOfDoor('picture', 'width', round(n), key)) break; b.width = round(n); }
         else { const v = String(raw ?? '').trim(); if (v) b[k] = v; else if (k === 'description') delete b[k]; else b[k] = v; }
+        break;
+      }
+      case 'decal': {
+        const b = bag('decal', () => ({}));
+        if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || outOfDoor('decal', 'size', +n.toFixed(3), key)) break; b.size = decalOf({ ...b, texture: 'store/images/x.png' }).size; b.size['xyz'.indexOf(k.slice(5))] = +n.toFixed(3); break; }
+        if (writeField('Decal', k, key, f, raw, b)) break;
+        if (k !== 'texture' && k !== 'description') { errors.push(`${key}: no such field`); break; }
+        const v = String(raw ?? '').trim(); if (v || k === 'texture') b[k] = v; else delete b[k];
         break;
       }
       case 'sound': {
@@ -1401,8 +1562,9 @@ export function editOps(ent, id, edits, live = {}) {
   }
   for (const [type, b] of bags) {
     if (b === null) { comps.set(type, null); continue; }
-    if (type === 'light') { const why = compRefusal('light', b, ent); if (why) errors.push(`light: ${why}`); else comps.set('light', b); continue; }
+    if (type === 'light') { const why = compRefusal('light', b, ent); if (why) errors.push(`light: ${why}`); else comps.set('light', b); continue; }   // the door's resolve drops what the kind doesn't read
     if (type === 'mesh') { const why = compRefusal('mesh', b, ent); if (why) errors.push(`mesh: ${why}`); else comps.set('mesh', b); continue; }
+    if (type === 'zone' || type === 'gi-volume') { comps.set(type, b); continue; }
     const m = mediaWrite(type, b);
     if (!m.ok) { errors.push(m.why); continue; }
     comps.set(type, m.value);

@@ -51,6 +51,7 @@ const view0: any = { entities: {
   meshbulb: { pos: [12, 0, 0], mesh: { shape: "sphere", size: [1, 1, 1] }, light: { intensity: 3 } },
 } };
 M.initModelsRealizer();
+(await import("../../client/lib/base.js")).bus.emit("build-mode", true);   // a light's ball is there only while building: "no gizmo" below means the thing draws
 S.hydrate(structuredClone(view0));
 await settle();
 const mixed = stub.entities.get("mixed"), mb = stub.entities.get("meshbulb");
@@ -62,6 +63,8 @@ check("…it draws, so it wears no light gizmo and holds a caster slot (riding i
 check("a mesh beside a light (no model): a frame drawing its mesh, lit, with a collider and no gizmo",
   !!mb && mb.isGroup && part(mb)?.userData.meshShape === "sphere" && mb.userData.empty === false && rq("meshbulb")?.obj === mb && stub.colliders.has("meshbulb") && !gizmo(mb),
   { part: part(mb)?.userData, empty: mb?.userData?.empty, collider: stub.colliders.has("meshbulb") });
+{ const g = part(mb)?.geometry?.parameters;
+  check("…a sphere is Godot's SphereMesh: 64 radial segments, 32 rings (at 32 × 16 a metal ball's silhouette glittered)", g?.widthSegments === 64 && g?.heightSegments === 32, g); }
 { const v = structuredClone(view0); v.entities.meshbulb.mesh = { shape: "box", size: [2, 1, 2] }; S.applyView(v); }
 check("…a reshaped mesh is reshaped in place (the same frame and the same part)", stub.entities.get("meshbulb") === mb && part(mb)?.userData.meshShape === "box" && part(mb)?.userData.meshSize?.[0] === 2, part(mb)?.userData);
 { const v = structuredClone(view0); delete v.entities.meshbulb.mesh; S.applyView(v); }

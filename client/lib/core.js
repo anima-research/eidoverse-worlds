@@ -1,14 +1,20 @@
 import * as THREE from 'three';
+import { REST } from './render/rest.js';
 import * as TSL from 'three/tsl';
 import { CONFIG, tee, teeNow, bus } from './base.js';
 import { installGpuLostRecovery } from './render/gpulost.js';
 import { decideBackend } from './render/backend_choice.js';
 import { headsetSeenRecently as _headsetSeenRecently, migrateHeadsetSeen as _migrateHeadsetSeen } from './xr/headset_seen.js';
 import { guardPixelRatioInXR } from './xr/xrpixelratio.js';
+import { gridLine, axisLine, grazeFade } from './render/gridnode.js';
 import { separateXRPass } from './xr/xrpass.js';
 import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
 import { installSyncGate, syncGateParams } from './render/syncgate.js';
+import { settings, AUTO_TIER } from './settings.js';
+import { classifyDevice, gatherDeviceInputs } from './render/device-class.js';
+import { installOutput } from './render/deband.js';
+import { airFogNode, withFogLayer } from './render/airfog.js';
 
 export { THREE, TSL };
 
@@ -40,7 +46,6 @@ canvas.tabIndex = -1;
 canvas.style.outline = 'none';
 document.body.prepend(canvas);
 
-export const PREF_MSAA = 'ew-msaa', PREF_BACKEND = 'ew-backend';
 export const PREF_HEADSET_SEEN = 'ew-headset-seen';
 const pref = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 export const headsetSeenRecently = () => {
@@ -58,7 +63,7 @@ export const headsetSeenRecently = () => {
 // ?xr is value-parsed: `?xr=1` boots XR, `?xr=0` and absence do not.
 export const WEBGPU_XR = 'XRGPUBinding' in globalThis;
 export const WEBGPU_POSSIBLE = typeof navigator !== 'undefined' && !!navigator.gpu;
-const _choice = decideBackend({ params: CONFIG.params, backendPref: pref(PREF_BACKEND), headsetSeen: headsetSeenRecently(), webgpuXR: WEBGPU_XR });
+const _choice = decideBackend({ params: CONFIG.params, backendPref: settings.get('render.backend'), headsetSeen: headsetSeenRecently(), webgpuXR: WEBGPU_XR });
 export const XR_BOOT = _choice.xrBoot;
 const _forceWebGL = _choice.forceWebGL;
 // TOLERANT RENDER LIST: something leaves holes in the per-eye render list mid-session, and the stock loop throws on
@@ -96,11 +101,13 @@ export function installRenderListTolerance() {
 if (_choice.installTolerance) installRenderListTolerance();
 
 export const renderer = new THREE.WebGPURenderer({ canvas,
-  antialias: (CONFIG.params.get('msaa') ?? pref(PREF_MSAA)) !== '0',
+  antialias: CONFIG.params.has('msaa') ? CONFIG.params.get('msaa') !== '0' : settings.get('render.msaa'),
   forceWebGL: _forceWebGL });
 /** 'webgpu' | 'webgl' — known once renderer.init() resolves. */
 export const backendName = () => (renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu');
 if (XR_BOOT) renderer.xr.enabled = true;   // must precede init(): xrCompatible adapter
+renderer.xr.addEventListener('sessionstart', () => settings.setCondition('xr', true));
+renderer.xr.addEventListener('sessionend', () => settings.setCondition('xr', false));
 renderer.setSize(innerWidth, innerHeight);
 // SHADOWS FROM THE SUN, NOT THE HEAD: while presenting, Renderer.render() swaps in xr.getCamera() for EVERY render
 // call, the shadow pass included, so the map would be drawn from the eyes. Same cure as render.js renderAside: xr off
@@ -113,6 +120,7 @@ export const xrPixelRatio = guardPixelRatioInXR(renderer);
 globalThis.__xrPixelRatioGuarded = !!xrPixelRatio;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+globalThis.__debandInstalled = installOutput(renderer);   // the plain path's last pass (render/deband.js)
 // XR-READY CONTEXT: three's WebGL backend creates its context without xrCompatible, so the FIRST entry awaits
 // gl.makeXRCompatible() (cheap on one GPU, a context switch or loss on a multi-GPU laptop). On a machine a headset was
 // seen on, ask at creation instead. Built HERE, not at the constructor: three derives antialias from currentSamples,
@@ -126,6 +134,7 @@ if (_forceWebGL && (XR_BOOT || headsetSeenRecently()) && CONFIG.params.get('xrct
   globalThis.__xrCtx = { ms: +(performance.now() - t).toFixed(1), xrCompatible: gl?.getContextAttributes()?.xrCompatible ?? null };
 }
 await renderer.init();
+if (AUTO_TIER) settings.foundDevice(classifyDevice(gatherDeviceInputs(renderer)));
 if (globalThis.__xrCtx) { const a = _xrGl?.getContextAttributes(); Object.assign(globalThis.__xrCtx, { used: !!_xrGl && renderer.backend?.gl === _xrGl, antialias: a?.antialias ?? null, threeWanted: renderer.currentSamples > 0 }); }
 globalThis.__xrPassSplit = separateXRPass(renderer);
 // An emulator's null eye framebuffer is the default framebuffer, not a WeakMap key (xr_nullfb.js). Installs only for a session whose layer has one — never on hardware.
@@ -136,8 +145,10 @@ globalThis.__gpuLost = installGpuLostRecovery({ canvas, renderer, tee, onStop: (
 globalThis.__ewEngineUp = true;
 
 export const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0f12);
-scene.fog = new THREE.FogExp2(0x0b0f12, 0.018);
+export { REST };   // the scene at rest (render/rest.js)
+scene.background = new THREE.Color(REST.dark);
+scene.fog = new THREE.FogExp2(REST.haze, REST.fog);
+scene.fogNode = airFogNode(scene.fog);   // from the first frame: a fog node that comes later rebuilds every program
 
 export const DESKTOP_FOV = 55;
 export const camera = new THREE.PerspectiveCamera(DESKTOP_FOV, innerWidth / innerHeight, 0.15, 20000);
@@ -152,38 +163,78 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
-export const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x283024, 0.75);
+export const hemi = new THREE.HemisphereLight(...REST.hemi);
 scene.add(hemi);
-export const sun = new THREE.DirectionalLight(0xfff2e0, 2.2);
-sun.position.set(14, 22, 10);
+export const sun = new THREE.DirectionalLight(...REST.sun);
+sun.position.set(...REST.sunAt);
 scene.add(sun);
+/** Put the scene back at rest (sky.js clearSky: a sky that was drawn has just been taken down). */
+export function restScene() {
+  if (scene.background?.isColor) scene.background.setHex(REST.dark); else scene.background = new THREE.Color(REST.dark);
+  scene.fog.color.setHex(REST.haze); scene.fog.density = REST.fog;
+  hemi.color.setHex(REST.hemi[0]); hemi.groundColor.setHex(REST.hemi[1]); hemi.intensity = REST.hemi[2];
+  sun.color.setHex(REST.sun[0]); sun.intensity = REST.sun[1]; sun.position.set(...REST.sunAt); sun.target.position.set(0, 0, 0);
+  renderer.toneMappingExposure = 1;
+}
 
-export const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(1500, 128).rotateX(-Math.PI / 2),
-  new THREE.MeshStandardNodeMaterial({ color: 0x2a3440, roughness: 0.9, metalness: 0.05 }),
-);
-ground.receiveShadow = true;
+// The default ground: what a world with no terrain stands on (the floor a body meets there is the authority's; this is
+// its picture). A plain dark floor (as dark as main's construct was in October: a desaturated blue-grey ink, so the seafoam HUD stands out without clashing; its lines a soft step lighter) with faint metre tiles and the two lines through the origin, so a walk across an empty world reads
+// as movement and has a middle. It is
+// content, drawn for everyone; the builder's grid is an overlay of its own (edit/editgrid.js), in build mode only.
+// It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
+// the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is
+// whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. Its own haze (groundHaze) has taken nearly all of it before it thins.
+export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, base: 0x23262b, tile: 0x2b2f35, axis: 0x3f444c, tileM: 1, fade: [8, 30] });
+const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
+const groundColor = () => {
+  const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length(), xz = TSL.positionWorld.xz;
+  const near = TSL.float(1).sub(TSL.smoothstep(GROUND_LOOK.fade[0], GROUND_LOOK.fade[1], far)).mul(grazeFade(TSL, toEye.div(far).y));
+  // the two lines through the origin are drawn as a tile's edge is, a pixel wide at any distance, a little lighter
+  const origin = TSL.max(axisLine(TSL, xz.y, 1), axisLine(TSL, xz.x, 1)).mul(near);
+  return TSL.mix(TSL.mix(TSL.color(GROUND_LOOK.base), TSL.color(GROUND_LOOK.tile), gridLine(TSL, xz.div(GROUND_LOOK.tileM)).mul(near)), TSL.color(GROUND_LOOK.axis), origin);
+};
+// How it goes into the distance: the scene's own fog (FogExp2, its colour and density), applied here because the ground
+// fogs itself (fog: false: the water's fog wraps this, groundUnderFog). One curve for every surface, as Godot has one fog:
+// a floor laid on the ground fades exactly as the ground does.
+const groundHaze = () => {
+  const d = TSL.positionView.z.negate().mul(TSL.reference('density', 'float', scene.fog));   // view depth, as three's FogExp2 (nodes/fog/Fog.js getViewZNode)
+  const gone = withFogLayer(TSL.float(1).sub(TSL.exp(d.mul(d).negate())));   // and the world's fog layer (render/airfog.js)
+  return TSL.vec4(TSL.mix(TSL.output.rgb, TSL.reference('color', 'color', scene.fog), gone), TSL.output.a);
+};
+// It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
+// coplanar meshes otherwise fight for every pixel.
+const groundMaterial = (more) => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, fog: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, ...more });
+  m.positionNode = groundFollow(); m.colorNode = groundColor(); m.outputNode = groundHaze(); return m; };
+/** While a world has water its optics are a fog node on the scene (realize/watervolumes.js), which a material that
+ *  fogs itself never meets. So the water hands its fog here as a wrapper round the air's, and the ground wears it over
+ *  its own haze; `null` takes it off. Each change rebuilds the two ground programs, as the water's own install does. */
+export function groundUnderFog(wrap) { for (const m of [ground.material, groundRim.material]) { m.outputNode = wrap ? wrap(groundHaze()) : groundHaze(); m.needsUpdate = true; } }
+export const ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_LOOK.solid, 96).rotateX(-Math.PI / 2), groundMaterial());
+// the thinning rim is its own mesh, so the solid middle stays in the opaque pass (glass and water read that pass)
+const groundRim = new THREE.Mesh(new THREE.RingGeometry(GROUND_LOOK.solid, GROUND_LOOK.end, 96, 1).rotateX(-Math.PI / 2), groundMaterial({ transparent: true, depthWrite: false }));
+groundRim.material.opacityNode = TSL.float(1).sub(TSL.smoothstep(GROUND_LOOK.solid, GROUND_LOOK.end, TSL.positionWorld.xz.sub(TSL.cameraPosition.xz).length()));
+groundRim.renderOrder = -10; groundRim.raycast = () => {};
+ground.add(groundRim);
+// they travel in the vertex shader, so their bounds say nothing (and XR per-eye culling misjudges huge planes): never culled
+for (const m of [ground, groundRim]) { m.receiveShadow = true; m.frustumCulled = false; }
+ground.userData.flatGround = true;   // what it draws: the plane y = its height, everywhere (groundecal.js reads it)
+// The plain ground: what stood here before the tiled one (a blue-grey disc under a 2 m grid and two lines through the
+// origin). A world made then, with a sky and no terrain, keeps it (realize/environment.js plainGroundOf). It hangs under
+// the tiled ground, so the ground's height and visibility are its own.
+const plainGround = new THREE.Mesh(new THREE.CircleGeometry(1500, 128).rotateX(-Math.PI / 2), new THREE.MeshStandardNodeMaterial({ color: 0x2a3440, roughness: 0.9, metalness: 0.05 }));
+// GridHelper draws every line in one buffer, where a bright line loses the depth test to a dark one crossing it: so the
+// grid is all dark, and the two lines through the origin are their own object, a hair higher. No line writes depth, and
+// 2 and 4 cm clear the depth error a few metres out on WebGL.
+const plainGrid = new THREE.GridHelper(160, 80, 0x242c36, 0x242c36), plainAxes = new THREE.LineSegments(
+  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-80, 0, 0), new THREE.Vector3(80, 0, 0), new THREE.Vector3(0, 0, -80), new THREE.Vector3(0, 0, 80)]), new THREE.LineBasicMaterial({ color: 0x6a7078 }));
+plainGrid.position.y = 0.02; plainGrid.renderOrder = 1; plainAxes.position.y = 0.04; plainAxes.renderOrder = 2;
+for (const o of [plainGrid, plainAxes]) { o.material.depthWrite = false; o.raycast = () => {}; }
+plainGround.receiveShadow = true;
+for (const o of [plainGround, plainGrid, plainAxes]) { o.frustumCulled = false; o.visible = false; ground.add(o); }
+/** Draw the plain ground (true) or the tiled one. Its own mesh stays in the scene either way: only what is drawn changes. */
+export function showPlainGround(on) { ground.material.visible = groundRim.visible = !on; plainGround.visible = plainGrid.visible = plainAxes.visible = !!on; }
+export const plainGroundShown = () => plainGround.visible;
 scene.add(ground);
-// monochrome grid. GridHelper draws every line in ONE buffer, so its bright centre lines lose the depth test where a
-// dark line crosses at the same y and come out dashed — so the grid is all dark, and the two axis lines are their own
-// object, a hair higher, drawn after it.
-export const grid = new THREE.GridHelper(160, 80, 0x242c36, 0x242c36);
-export const axisLines = new THREE.LineSegments(
-  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-80, 0, 0), new THREE.Vector3(80, 0, 0), new THREE.Vector3(0, 0, -80), new THREE.Vector3(0, 0, 80)]),
-  new THREE.LineBasicMaterial({ color: 0x6a7078 }));
-// Floor lines do not WRITE depth, and sit clear of the ground: on the WebGL backend (most VR sessions: WebGPU-XR needs XRGPUBinding; no reversed-Z)
-// 3 mm between grid and axes is inside the depth error a few metres out. Tested against the ground only, at 2 cm /
-// 4 cm, it is stable on both backends.
-axisLines.material.depthWrite = false;
-grid.material.depthWrite = false;
-axisLines.position.y = 0.04; axisLines.renderOrder = 2; axisLines.frustumCulled = false;
-scene.add(axisLines);
-// XR per-eye frustum culling misjudges huge planes (the ground vanishes at some head angles) — one draw call each,
-// never cull them
-ground.frustumCulled = false;
-grid.frustumCulled = false;
-grid.position.y = 0.02; grid.renderOrder = 1;
-scene.add(grid);
 
 globalThis.THREE = Object.assign({}, THREE, TSL);
 // We render FORWARD (single color target), not the engine's MRT pipeline: an mrtNode in a forward pipeline emits an

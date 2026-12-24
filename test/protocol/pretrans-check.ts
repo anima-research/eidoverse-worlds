@@ -687,11 +687,11 @@ await C("N9", "§4 says it: bare names are refused unless registered, a namespac
 
 // ---- D: every parameter written down (H2) ----
 const stored = (W: any, id: string, comp: string) => W.state().entities[id]?.c[comp];
-await C("D1", "a spot light's cone is written into it (angle π/4, inner 0); a point light carries no cone; important, decay and daytime are written", () => {
-  const W = world(); for (const id of ["a", "b"]) if (!W.call("create", { id, components: { label: id } }).ok) throw new Error("create");   // bare things
-  const ra = W.call("set", { id: "a", component: "light", value: { kind: "spot" } }), rb = W.call("set", { id: "b", component: "light", value: { kind: "point" } });
-  const a = stored(W, "a", "light"), b = stored(W, "b", "light");
-  return [ra.ok && rb.ok && a.angle === Math.PI / 4 && a.inner === 0 && !("angle" in b) && a.important === false && a.daytime === "dim" && a.decay === 2 && b.intensity === CAT.COMPONENTS.light.defaults.intensity, [a, b]]; });   // day → daytime, +decay (shape audit 10-16)
+await C("D1", "a spot light's cone is written into it (angle π/4, inner 0); a point light carries no cone; important, decay and daytime are written; the intensity is the kind's (25.93 a lamp, 2.6 a sun)", () => {
+  const W = world(); for (const id of ["a", "b", "c"]) if (!W.call("create", { id, components: { label: id } }).ok) throw new Error("create");   // bare things
+  const ra = W.call("set", { id: "a", component: "light", value: { kind: "spot" } }), rb = W.call("set", { id: "b", component: "light", value: { kind: "point" } }), rc = W.call("set", { id: "c", component: "light", value: { kind: "directional" } });
+  const a = stored(W, "a", "light"), b = stored(W, "b", "light"), c = stored(W, "c", "light");
+  return [ra.ok && rb.ok && rc.ok && a.angle === Math.PI / 4 && a.inner === 0 && !("angle" in b) && a.important === false && a.daytime === "dim" && a.decay === 2 && a.intensity === 25.93 && b.intensity === 25.93 && c.intensity === 2.6, [a, b, c]]; });   // day → daytime, +decay (shape audit 10-16)
 await C("D2", "an openable's turn is written (angle π/2, axis [0,1,0], time 1, locked false); a sliding one gets no turn", () => {
   const W = world(); mk(W, "d"); mk(W, "s");
   W.call("set", { id: "d", component: "openable", value: { open: false } }); W.call("set", { id: "s", component: "openable", value: { open: false, slide: [1, 0, 0] } });
@@ -743,15 +743,15 @@ await C("D8s", "the old map spelling of sockets is no name (Mica 11-05: its rese
   return [!Object.hasOwn(CAT.COMPONENTS, "sockets") && !Object.hasOwn(pin, "sockets") && /  - sockets: the name is gone/.test(read("spec/REGISTRY-CHANGELOG.md")) && (CAT.COMPONENTS.parent?.legacy ?? []).includes("socket") && CAT.COMPONENTS.parent.fields.socket === "string" && !breaks.length && !!CAT.COMPONENTS.socket, { sockets: CAT.COMPONENTS.sockets ?? null, legacy: CAT.COMPONENTS.parent?.legacy, breaks }]; });
 await C("D8", "a definition's meaning is pinned: a changed default, type or enum is caught (spec/registry-pin.json), and so is whether every visitor is sent it (perceived, either way); additions are fine", () => {
   const pin = JSON.parse(read("spec/registry-pin.json")); const now = CAT.pinOf?.(); const g = CAT.pinBreaks?.(pin, now) ?? ["no pinBreaks"];
-  const was = CAT.COMPONENTS.light.defaults.intensity; CAT.COMPONENTS.light.defaults.intensity = 17;
-  const moved = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? []; CAT.COMPONENTS.light.defaults.intensity = was;
+  const was = CAT.COMPONENTS.light.defaults.color; CAT.COMPONENTS.light.defaults.color = 17;
+  const moved = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? []; CAT.COMPONENTS.light.defaults.color = was;
   const flip = (k: string, v: boolean | undefined) => { const d = CAT.COMPONENTS[k], w0 = d.perceived; if (v === undefined) delete d.perceived; else d.perceived = v; const b = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? []; if (w0 === undefined) delete d.perceived; else d.perceived = w0; return b; };
   const toPerceived = flip("home", true), toInspection = flip("label", undefined);
   if (!toPerceived.some((x: string) => /^home: inspection → perception/.test(x)) || !toInspection.some((x: string) => /^label: perception → inspection/.test(x))) return [false, { toPerceived, toInspection }];
   // an addition (with its meaning of absence stated: D11) is fine
   const am0 = CAT.COMPONENTS.light.absentMeans;   // light has its own absentMeans since the shape audit (10-16): put them back after the probe
   CAT.COMPONENTS.light.fields.extra = "number"; CAT.COMPONENTS.light.absentMeans = { ...(am0 ?? {}), extra: "no extra" }; const added = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? ["x"]; delete CAT.COMPONENTS.light.fields.extra; if (am0) CAT.COMPONENTS.light.absentMeans = am0; else delete CAT.COMPONENTS.light.absentMeans;
-  return [!g.length && moved.some((x: string) => /light\.intensity/.test(x)) && !added.length, { now: g.slice(0, 4), moved, added }]; });
+  return [!g.length && moved.some((x: string) => /light\.color/.test(x)) && !added.length, { now: g.slice(0, 4), moved, added }]; });
 await C("D8b", "the committed pin is exactly what the source pins now: a relaxed range drifts too, not only a break (run --pin)", () => {
   const pin = JSON.parse(read("spec/registry-pin.json")); const now = CAT.pinOf();
   const drift = Object.keys({ ...pin, ...now }).filter((k) => JSON.stringify(pin[k]) !== JSON.stringify(now[k]));
@@ -787,14 +787,14 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "motion.pivot": "point", "motion.center": "point", "motion.points": "point",
     "openable.slide": "point",
     "grass.center": "point", "climb.points": "point", "climb.face": "point", "bounds.min": "point", "bounds.max": "point",
-    "mesh.size": "extent", "zone.size": "extent", "look-at.yaw": "extent", "look-at.pitch": "extent",
+    "mesh.size": "extent", "zone.size": "extent", "decal.size": "extent", "look-at.yaw": "extent", "look-at.pitch": "extent",
     "water.attenuationColor": "color", "water.scatterColor": "color",
     "home.parent": "other", "water.flow": "other",
     "collider.blocks": "other", "collider.layer": "other", "collider.mask": "other",
     "socket.accepts": "other", "station.who": "other", "station.input": "other",
     "physics.who": "other", "physics.shape": "other", "grabbable.who": "other", "grabbable.fits": "other", "grabbable.use": "other",
     "captions.line": "other",
-    "sky.forecast": "other", "sky.override": "other", "sky.gradient": "other", "sky.colors": "other",
+    "sky.forecast": "other", "sky.override": "other", "sky.color": "color", "sky.colors": "other",
     "grass.color": "other", "grass.rows": "other", "grass.corn": "other", "grass.strokes": "other",
     "structure.labels": "other", "structure.levels": "other", "particles.params": "other",
     "imported-behavior.caps": "other", "imported-behavior.knobs": "other", "imported-behavior.state": "other",
@@ -809,9 +809,9 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "camera", "spring-joint", "link", "tags", "body-owner", "edit-grant", "avatar-deny",
   ]);
   // a number is an angle when its pinned unit (or any mode-dependent unit) says so (PROTOCOL §9.2: angles are radians): those nine are reviewed by name
-  const ANGLES: Record<string, "transform-pose" | "extent" | "other"> = { "spawn.yaw": "transform-pose", "light.angle": "extent", "light.inner": "extent", "motion.amp": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
+  const ANGLES: Record<string, "transform-pose" | "extent" | "other"> = { "spawn.yaw": "transform-pose", "light.angle": "extent", "light.inner": "extent", "light.angularDistance": "extent", "motion.amp": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
     "motion.phase": "other", "sky.azimuth": "other", "grass.heading": "other" };   // sky.azimuth: the sun's compass on @world; grass.heading: the wind's
-  const UNITLESS = "light.color light.intensity light.decay grabbable.priority sound.volume sound.pitch video.volume text.color text.outlineColor text.background captions.n sky.weatherK sky.fog sky.exposure sky.ambient sky.sun sky.fill grass.density grass.wind grass.seed particles.seed imported-behavior.ts roles.until access.max access.soft access.minAccountDays terrain.seed terrain.octaves terrain.frequency terrain.segments water.color water.opacity zone.priority zone.weight audio-volume.inOut audio-volume.outIn terrain-feature.order script-settings.max".split(" ");
+  const UNITLESS = "light.color decal.modulate decal.opacity environment.fogLightColor environment.ambientLightColor light.intensity light.decay grabbable.priority sound.volume sound.pitch video.volume text.color text.outlineColor text.background captions.n sky.weatherK sky.ambient sky.sun sky.fill environment.ambientLightEnergy environment.ambientLightSkyContribution environment.glowIntensity environment.glowStrength environment.glowBloom environment.glowHdrThreshold environment.glowHdrScale environment.glowHdrLuminanceCap environment.autoExposureScale environment.autoExposureSpeed environment.autoExposureMinLuma environment.autoExposureMaxLuma environment.ssaoIntensity environment.ssaoPower environment.ssilIntensity environment.ssilNormalRejection gi-volume.bounces grass.density grass.wind grass.seed particles.seed imported-behavior.ts roles.until access.max access.soft access.minAccountDays terrain.seed terrain.octaves terrain.frequency terrain.segments water.color water.opacity zone.priority zone.weight audio-volume.inOut audio-volume.outIn terrain-feature.order script-settings.max".split(" ");
   const hasAngleUnit = (unit: any) => (unit && typeof unit === "object" ? Object.values(unit) : [unit]).some((u) => typeof u === "string" && /^(rad|deg|°)$/.test(u));
   const audit = (comps: Record<string, any>, extra: string[] = []) => {
     if (!Object.keys(comps ?? {}).length) return ["empty registry"];
@@ -1156,7 +1156,7 @@ await C("PN2", "a break on a trial name (a narrowed range, a removed enum member
   const bare = CAT.pinVerdict(pin, now, null), acked = CAT.pinVerdict(pin, now, "test: why", "2026-10-16");
   return [!bare.ok && /--ack/.test(bare.why) && bare.breaks.length === 3 && acked.ok && /^- 2026-10-16: test: why\n/.test(acked.changelog) && /sound\.volume: its range narrowed/.test(acked.changelog) && /light\.kind: "spot" is no longer allowed/.test(acked.changelog) && /stage: the name is gone/.test(acked.changelog), [bare, acked]]; });
 await C("PN3", "a stable name's break is never re-pinned, acknowledged or not; an addition or a widened range needs no acknowledgement", () => {
-  const pin = CAT.pinOf(); pin.light.status = "stable"; const now = CAT.pinOf(); now.light.status = "stable"; now.light.defaults.intensity = 17;
+  const pin = CAT.pinOf(); pin.light.status = "stable"; const now = CAT.pinOf(); now.light.status = "stable"; now.light.defaults.color = 17;
   const st = CAT.pinVerdict(pin, now, "please"); const wide = CAT.pinOf(); wide.sound.ranges.volume = { min: 0, max: 2 }; wide.sound.fields.extra = "number"; wide.sound.absentMeans = { ...(wide.sound.absentMeans ?? {}), extra: "none" };
   const add = CAT.pinVerdict(CAT.pinOf(), wide, null);
   return [!st.ok && /STABLE/.test(st.why) && add.ok && !add.breaks.length && !add.changelog, [st.why, add]]; });

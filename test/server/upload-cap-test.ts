@@ -40,6 +40,19 @@ try {
   check("...and nothing refused was stored", stored === 0, `${stored} entries under store/`);
   u = await up(new Uint8Array(1_000_000));
   check("exactly UPLOAD_CAP is read (refused for what it is, not its size)", u.status !== 413, `${u.status} ${u.text.slice(0, 80)}`);
+  // a gi-volume's stored bake (?as=gi-bake): checked before it is kept, and served again by its whole content address
+  const { encodeBake } = await import("../../shared/gibake.js"), good = encodeBake({ counts: [2, 2, 2], settings: "00".repeat(8), listed: [], sh: new Uint16Array(8 * 27) });
+  const send = (body: Uint8Array, key = KEY) => fetch(`${door.BASE}/upload?as=gi-bake`, { method: "POST", body, headers: { authorization: `Bearer ${key}` } });
+  const junk = await send(good.slice(0, -2)), stranger = await send(good, "nobody"), none = (() => { try { return readdirSync(join(OPT, "store", "gi")).length; } catch { return 0; } })();
+  const kept = await send(good), { bake } = kept.ok ? await kept.json() as any : { bake: "" }, back = await fetch(`${door.BASE}/eido/sha256/${bake.slice(7)}`), same = back.ok && Buffer.from(await back.arrayBuffer()).equals(Buffer.from(good));
+  const full = encodeBake({ counts: [10, 10, 10], settings: "00".repeat(8), listed: Array(4096).fill("00".repeat(8)), direct: Array(4096).fill("00".repeat(8)), lightmap: `sha256:${"11".repeat(32)}`, sh: new Uint16Array(27_000) }), fits = await send(full), long = await send(new Uint8Array(full.length + 1)), said = await long.text();
+  check("the longest bake there can be is kept; one byte more is not read (the bake's own cap, under UPLOAD_CAP)", fits.ok && long.status === 413 && /^baked light too large/.test(said), `${full.length} ${fits.status} ${long.status} ${said}`);
+  check("a stored bake cut short, or sent without the door's key, is refused and not kept; a whole one comes back byte for byte by its address", junk.status === 415 && stranger.status === 401 && none === 0 && same, `${junk.status} ${stranger.status} ${none} ${bake} ${back.status}`);
+  // the lightmap a bake names (?as=gi-lightmap): the same door
+  const { encodeLightmap } = await import("../../shared/gilightmap.js"), map = encodeLightmap({ width: 4, height: 2, density: 20, meshes: [{ thing: "ab".repeat(8), nth: 0, uv: new Uint16Array(12) }], texels: new Uint32Array(8) });
+  const sendMap = (body: Uint8Array) => fetch(`${door.BASE}/upload?as=gi-lightmap`, { method: "POST", body, headers: { authorization: `Bearer ${KEY}` } });
+  const cut = await sendMap(map.slice(0, -4)), asBake = await send(map), keptMap = await sendMap(map), named = keptMap.ok ? (await keptMap.json() as any).bake : "", mapBack = await fetch(`${door.BASE}/eido/sha256/${named.slice(7)}`);
+  check("a lightmap cut short is refused, and one sent as a bake; a whole one comes back byte for byte by its address", cut.status === 415 && asBake.status === 415 && mapBack.ok && Buffer.from(await mapBack.arrayBuffer()).equals(Buffer.from(map)), `${cut.status} ${asBake.status} ${keptMap.status} ${mapBack.status}`);
 } finally { await door.cleanup(S.fail ? 1 : 0); }
 // A cap an operator raises past Bun's own request-body limit (128 MiB, answered with a bare 413 before any route runs):
 // server.ts moves that limit with the cap, so a body between the two is read to its end.

@@ -1,22 +1,22 @@
-import { renderer, sun, BASE_PIXEL_RATIO } from '../core.js';
-import { CONFIG, bus } from '../base.js';
+import { renderer, BASE_PIXEL_RATIO } from '../core.js';
+import { CONFIG, bus, tee } from '../base.js';
 import { busy as budgetBusy, setShare, budgetStats } from './framebudget.js';
-import { promoteTailPending, modelQuality } from '../realize/models.js';
-import { setSlotCap, getSlotCap, maxSlots, litCount,
-  setCasterBudget, getCasterBudget, getCasterCeiling, casterCount, shadowsOn, shadowRes } from './lightrig.js';
+import { promoteTailPending } from '../realize/models.js';
+import { setCasterBudget, getCasterBudget, getCasterCeiling, casterCount,
+  shedLampShadows, lampShadowsShed, lampShadowsWanted } from './lightrig.js';
 import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emitters.js';
 import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
 import { setLodBias } from '../player/remotes.js';
 import { setSystemEvery, getSystemEvery } from './frameloop.js';
+import { refreshEstimate } from './refresh.js';
+import { settings } from '../settings.js';
 import { why } from '../debuglog.js';
+import { eyeGlowSmooth, shedEyeGlow } from './eyeglow-standing.js';
 import { reportSimplified, clearSimplified, clearSimplifiedPrefix } from '../ui/graphics-notice.js';
 
-const RS_KEY = 'ew-render-scale';
-export const RENDER_SCALES = ['auto', '1', '0.85', '0.7'];
-let renderScale = RENDER_SCALES.includes(localStorage.getItem(RS_KEY))
-  ? localStorage.getItem(RS_KEY) : 'auto';
-const residentBase = () =>
-  renderScale === 'auto' ? BASE_PIXEL_RATIO : BASE_PIXEL_RATIO * Number(renderScale);
+const residentBase = () => BASE_PIXEL_RATIO * settings.get('render.scale');
+const scalePinned = () => settings.source('render.scale') === 'viewer';
+const fullDetail = () => settings.get('quality.fullDetail');
 
 let pixelRatio = BASE_PIXEL_RATIO;
 // A pixel-ratio change RESIZES the canvas, which clears its drawing buffer. The governor decides after the frame is
@@ -33,64 +33,46 @@ export function applyPendingPixelRatio() {
   renderer.setPixelRatio(v);
 }
 
-export const getRenderScale = () => renderScale;
-export function setRenderScale(v) {
-  if (!RENDER_SCALES.includes(v)) return renderScale;
-  renderScale = v;
-  localStorage.setItem(RS_KEY, v);
-  clearSimplified('gov:pixels');
-  setPR(residentBase());
-  return renderScale;
-}
-if (renderScale !== 'auto') setPR(residentBase());
+settings.subscribe('render.scale', () => { clearSimplified('gov:pixels'); setPR(residentBase()); });
+if (residentBase() !== pixelRatio) setPR(residentBase());
 
-const EP_KEY = 'ew-particles';
-export const PARTICLE_TIERS = ['auto', 'med', 'low'];
-let particleTier = PARTICLE_TIERS.includes(localStorage.getItem(EP_KEY)) ? localStorage.getItem(EP_KEY) : 'auto';
-export const getParticleTier = () => particleTier;
-export function setParticleTier(v) {
-  if (!PARTICLE_TIERS.includes(v)) return particleTier;
-  particleTier = v;
-  localStorage.setItem(EP_KEY, v);
-  clearSimplified('gov:emitters');
-  setEmitterQuality(v);
-  return particleTier;
-}
-if (particleTier !== 'auto') setEmitterQuality(particleTier);
+// a row the governor has lowered: what the "shaders simplified" chip lists (ui/graphics-notice.js) follows the row, so a
+// restore, the viewer's own choice and a new tier all take it off
+const lowered = (id) => settings.effective(id) !== settings.get(id);
+settings.subscribe('models.detail', () => {
+  if (lowered('models.detail')) reportSimplified('gov:lod', { what: 'distant objects', why: 'frame budget' }); else clearSimplified('gov:lod');
+});
 
-const AD_KEY = 'ew-avatar-detail';
-export const AVATAR_DETAILS = { auto: null, full: 1, half: 2, low: 4 };
-let avatarDetail = Object.hasOwn(AVATAR_DETAILS, localStorage.getItem(AD_KEY)) ? localStorage.getItem(AD_KEY) : 'auto';
-export const getAvatarDetail = () => avatarDetail;
-export function setAvatarDetail(v) {
-  if (!Object.hasOwn(AVATAR_DETAILS, v)) return avatarDetail;
-  avatarDetail = v;
-  localStorage.setItem(AD_KEY, v);
-  setLodBias(v === 'auto' ? (shedDetail ? 2 : 1) : AVATAR_DETAILS[v]);
-  return avatarDetail;
-}
-if (avatarDetail !== 'auto') setLodBias(AVATAR_DETAILS[avatarDetail]);
+settings.subscribe('shadows.spotResolution', () => {
+  if (lowered('shadows.spotResolution')) reportSimplified('gov:shadowmaps', { what: 'lamp shadow detail', why: 'frame budget' }); else clearSimplified('gov:shadowmaps');
+});
 
-const FD_KEY = 'ew-full-detail';
-let fullDetail = (() => { try { return localStorage.getItem(FD_KEY) === '1'; } catch { return false; } })();
-export const getFullDetail = () => fullDetail;
-export function setFullDetail(on, { persist = true } = {}) {
-  fullDetail = !!on;
-  if (persist) try { localStorage.setItem(FD_KEY, fullDetail ? '1' : '0'); } catch { /* private mode */ }
-  if (fullDetail) {
-    for (let i = LEVERS.length - 1; i >= 0; i--) {
-      for (let n = 0; n < 16 && LEVERS[i].restore(); n++) { }
-    }
-    if (pixelRatio < residentBase()) setPR(residentBase());
-    if (grassDial < 1) { grassDial = 1; setGrassDensity(1); }
-    clearSimplifiedPrefix('gov:');
-    slowFor = 0; goodFor = 0; midFor = 0;
-    if (history.length < 60) history.push(`✋ full detail @${Math.round(performance.now() / 1000)}s`);
+const EMITTER_QUALITY = { full: 'auto', med: 'med', low: 'low' };
+settings.subscribe('particles.density', (v) => { setEmitterQuality(EMITTER_QUALITY[v]);
+  if (lowered('particles.density')) reportSimplified('gov:emitters', { what: 'particle effects', why: 'frame budget' }); else clearSimplified('gov:emitters');
+});
+if (settings.effective('particles.density') !== 'full') setEmitterQuality(EMITTER_QUALITY[settings.effective('particles.density')]);
+
+const LOD_BIAS = { full: 1, half: 2, low: 4 };
+settings.subscribe('avatars.updateRate', (v) => { setLodBias(LOD_BIAS[v]);
+  if (lowered('avatars.updateRate')) reportSimplified('gov:detail', { what: 'avatar detail', why: 'frame budget' }); else clearSimplified('gov:detail');
+});
+if (settings.effective('avatars.updateRate') !== 'full') setLodBias(LOD_BIAS[settings.effective('avatars.updateRate')]);
+
+/** Everything the governor has lowered, given back at once. */
+function giveBack(why) {
+  for (let i = LEVERS.length - 1; i >= 0; i--) {
+    for (let n = 0; n < 16 && LEVERS[i].restore(true); n++) { }
   }
-  return fullDetail;
+  if (pixelRatio < residentBase()) setPR(residentBase());
+  if (grassDial < 1) { grassDial = 1; setGrassDensity(1); }
+  clearSimplifiedPrefix('gov:');
+  slowFor = 0; goodFor = 0; midFor = 0;
+  if (history.length < 60) history.push(`✋ ${why} @${Math.round(performance.now() / 1000)}s`);
 }
+settings.subscribe('quality.fullDetail', (on) => { if (on) giveBack('full detail'); });
+settings.subscribe('tier', () => giveBack('a new quality'));   // as settings.js forgets its own sheds then
 
-const EMITTER_TIERS = ['auto', 'med', 'low'];
 const GRASS_STEPS = [1, 0.6, 0.35];
 
 const LEVERS = [
@@ -112,41 +94,15 @@ const LEVERS = [
     },
   },
   {
-    name: 'lights',
-    shed() {
-      if (getSlotCap() === 0 || litCount() === 0) return false;
-      setSlotCap(getSlotCap() - 1);
-      reportSimplified('gov:lights', { what: 'extra lights', why: 'frame budget' });
-      why('governor', 'dimmed a point light to keep the frame rate (glow stays on)');
-      return true;
-    },
-    restore() {
-      if (getSlotCap() >= maxSlots()) return false;
-      const next = getSlotCap() + 1;
-      setSlotCap(next);
-      if (next >= maxSlots()) clearSimplified('gov:lights');
-      return true;
-    },
-  },
-  {
     name: 'emitters',
     shed() {
-      if (particleTier !== 'auto') return false;
       if (!emitterCount()) return false;
-      const i = EMITTER_TIERS.indexOf(emitterQuality());
-      if (i < 0 || i >= EMITTER_TIERS.length - 1) return false;
-      if (!setEmitterQuality(EMITTER_TIERS[i + 1])) return false;
-      reportSimplified('gov:emitters', { what: 'particle effects', why: 'frame budget' });
+      if (!settings.shed('particles.density')) return false;
       why('governor', 'thinned particle effects for frame budget');
       return true;
     },
     restore() {
-      if (particleTier !== 'auto') return false;
-      const i = EMITTER_TIERS.indexOf(emitterQuality());
-      if (i <= 0) return false;
-      const ok = Boolean(setEmitterQuality(EMITTER_TIERS[i - 1]));
-      if (ok && i - 1 === 0) clearSimplified('gov:emitters');
-      return ok;
+      return settings.restore('particles.density');
     },
   },
   {
@@ -183,18 +139,8 @@ const LEVERS = [
   },
   {
     name: 'lod',
-    shed() {
-      if (modelQuality.shed || modelQuality.quality !== 'auto') return false;
-      modelQuality.setShed(true);
-      reportSimplified('gov:lod', { what: 'distant objects', why: 'frame budget' });
-      return true;
-    },
-    restore() {
-      if (!modelQuality.shed) return false;
-      modelQuality.setShed(false);
-      clearSimplified('gov:lod');
-      return true;
-    },
+    shed: () => settings.shed('models.detail'),
+    restore: () => settings.restore('models.detail'),
   },
   {
     name: 'pixels',
@@ -220,49 +166,105 @@ const LEVERS = [
     shed() {
       if (shedDetail) return false;
       shedDetail = true;
-      if (avatarDetail === 'auto') setLodBias(2);
-      if (shadowsOn() && sun.shadow.mapSize.width > 1024) {
-        sun.shadow.mapSize.set(1024, 1024);
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
-      }
-      reportSimplified('gov:detail', { what: 'shadows and avatar detail', why: 'frame budget' });
+      settings.shed('avatars.updateRate');
+      // The sun's map is left alone: three r186's NodeMaterialObserver records light.shadow.mapSize per render object only
+      // when that object draws, so a size changed and changed back while a model is not drawn leaves it on a destroyed
+      // depth texture.
       return true;
     },
     restore() {
       if (!shedDetail) return false;
       shedDetail = false;
-      if (avatarDetail === 'auto') setLodBias(1);
-      if (shadowsOn() && sun.shadow.mapSize.width < shadowRes()) {
-        sun.shadow.mapSize.set(shadowRes(), shadowRes());
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
-      }
-      clearSimplified('gov:detail');
+      settings.restore('avatars.updateRate');
+      return true;
+    },
+  },
+  {
+    // shadow-map resolution before shadows: the lamps' maps step down toward the row's floor (512)
+    name: 'shadowmaps',
+    shed: () => lampShadowsWanted() && settings.shed('shadows.spotResolution'),
+    restore: () => settings.restore('shadows.spotResolution'),
+  },
+  {
+    // the coarse last rung: every lamp shadow off at once, never one lamp on frame time; at most one change per
+    // LAMP_RUNG_MIN_S either way (damping as Unreal's minimum resolution change period and Unity's action delays).
+    // A lamp count the viewer chose is theirs: the rung leaves it alone.
+    name: 'lampshadows',
+    shed() {
+      if (lampShadowsShed() || !lampShadowsWanted() || settings.source('shadows.lampCount') === 'viewer') return false;
+      if (pulse - lampRungAt < LAMP_RUNG_MIN_S) return false;
+      shedLampShadows(true);
+      lampRungAt = pulse;
+      reportSimplified('gov:lampshadows', { what: 'lamp shadows', why: 'frame budget' });
+      why('governor', 'switched lamp shadows off for frame budget');
+      return true;
+    },
+    restore(now = false) {
+      if (!lampShadowsShed() || (!now && pulse - lampRungAt < LAMP_RUNG_MIN_S)) return false;
+      shedLampShadows(false);
+      clearSimplified('gov:lampshadows');
+      lampRungAt = pulse;
       return true;
     },
   },
 ];
+const LAMP_RUNG_MIN_S = 20;
+let lampRungAt = -Infinity;
 let shedDetail = false;
 let grassDial = 1;
 
 const CRUISE = (CONFIG.params.get('cruise') ?? 'on') !== 'off';
 const cruiseFloor = () => Math.max(0.7, residentBase() * 0.7);
-const cruiseActive = () => CRUISE && renderScale === 'auto' && !fullDetail;
+const cruiseActive = () => CRUISE && !scalePinned() && !fullDetail();
 let midFor = 0;
 
 let slowFor = 0;
 let goodFor = 0;
 const history = [];
 
+const RESTORE_STREAK = 5, RESTORE_STREAK_MAX = 80, RELAPSE_S = 20;
+let pulse = 0;
+let restoreNeed = RESTORE_STREAK;
+const restoredAt = new Map();
+let backoffPresenting = false;
+function noteShed(name) {
+  const at = restoredAt.get(name);
+  if (!presentingNow() || at == null || pulse - at > RELAPSE_S) return;
+  restoreNeed = Math.min(RESTORE_STREAK_MAX, restoreNeed * 2);
+  if (history.length < 60) history.push(`⟲ ${name} relapsed: next restore after ${restoreNeed}s @${Math.round(performance.now() / 1000)}s`);
+}
+
+const FLAT_SLOW = [26, 60], FLAT_SMOOTH = [52, 60];
+const XR_SLOW = [9, 10], XR_SMOOTH = [97, 100];
+const FLAT_CAP_HZ = 60;
+const XR_DEFAULT_HZ = 72;
+const presentingNow = () => !!renderer.xr?.isPresenting;
+function targetFps() {
+  if (presentingNow()) {
+    const fr = renderer.xr.getSession?.()?.frameRate;
+    if (Number.isFinite(fr) && fr > 0) return fr;
+    return Math.max(XR_DEFAULT_HZ, refreshEstimate(true) ?? 0);
+  }
+  return Math.min(FLAT_CAP_HZ, refreshEstimate(false) ?? FLAT_CAP_HZ);
+}
+function thresholds(target = targetFps()) {
+  const [sn, sd] = presentingNow() ? XR_SLOW : FLAT_SLOW, [gn, gd] = presentingNow() ? XR_SMOOTH : FLAT_SMOOTH;
+  return { target, slowBelow: (target * sn) / sd, smoothAbove: (target * gn) / gd };
+}
+function regime(fps, t = thresholds()) {
+  if (fps > 0 && fps < t.slowBelow) return 'slow';
+  if (fps > t.smoothAbove) return 'smooth';
+  return 'mid';
+}
+
 function loadingBusy() {
   return budgetBusy() || promoteTailPending() > 0;
 }
 
 const XR_SHARE_CAP = 0.25;
-function backgroundShare(fps) {
-  const s = fps > 52 ? 0.36 : fps >= 26 ? 0.3 : 0.2;
-  return renderer.xr?.isPresenting ? Math.min(s, XR_SHARE_CAP) : s;
+function backgroundShare(r, fps) {
+  const s = r === 'smooth' ? 0.36 : r === 'mid' && fps > 0 ? 0.3 : 0.2;
+  return presentingNow() ? Math.min(s, XR_SHARE_CAP) : s;
 }
 
 let grace = false;
@@ -271,7 +273,7 @@ let calmFor = 0;
 let calmReached = false;
 const calmWaiters = [];
 
-/** Resolves once smoothness (the restore ladder's >52fps read, fed at 1Hz)
+/** Resolves once smoothness (the restore ladder's smooth read, fed at 1Hz)
  *  has held 5 consecutive seconds with the busy predicate false at each 1Hz
  *  sample (a job that starts and ends between two samples goes unseen).
  *  Sticky: this is a storm-edge signal for boot-deferred extras, and once
@@ -283,11 +285,14 @@ export function whenCalm() {
 
 /** Feed once per second with the measured fps. */
 export function governPerformance(fps) {
-  if (!loadingBusy()) setShare(backgroundShare(fps));
+  pulse++;
+  if (presentingNow() !== backoffPresenting) { backoffPresenting = presentingNow(); restoreNeed = RESTORE_STREAK; restoredAt.clear(); }
+  const r = regime(fps);
+  if (!loadingBusy()) setShare(backgroundShare(r, fps));
   else if (renderer.xr?.isPresenting) setShare(Math.min(budgetStats().share, XR_SHARE_CAP));
   if (loadingBusy()) {
     if (!grace) { grace = true; graceDipped = false; }
-    if (fps > 0 && fps < 26 && !graceDipped) {
+    if (r === 'slow' && !graceDipped) {
       graceDipped = true;
       if (history.length < 60) history.push(`⏸ grace held ${Math.round(fps)}fps @${Math.round(performance.now() / 1000)}s`);
     }
@@ -298,21 +303,28 @@ export function governPerformance(fps) {
     return;
   }
   grace = false;
-  if (fps > 0 && fps < 26) {
+  if (presentingNow()) eyeGlowSmooth(r === 'smooth');
+  if (r === 'slow') {
     goodFor = 0;
     calmFor = 0;
     midFor = 0;
     slowFor++;
-    if (slowFor > 2 && !fullDetail) {
+    // in a headset, glow goes before anything else does, "keep full detail" or not: a dropped frame there makes people ill
+    if (slowFor > 1 && presentingNow() && shedEyeGlow()) {
+      slowFor = 0; tee('[xr] glow: off for this session, the headset was dropping frames');
+      if (history.length < 60) history.push(`− glow (headset) @${Math.round(performance.now() / 1000)}s`);
+    }
+    if (slowFor > 2 && !fullDetail()) {
       for (const lever of LEVERS) {
         if (lever.shed()) {
           slowFor = 0;
+          noteShed(lever.name);
           if (history.length < 60) history.push(`− ${lever.name} @${Math.round(performance.now() / 1000)}s`);
           break;
         }
       }
     }
-  } else if (fps > 52) {
+  } else if (r === 'smooth') {
     slowFor = 0;
     midFor = 0;
     calmFor++;
@@ -322,10 +334,11 @@ export function governPerformance(fps) {
       while (calmWaiters.length) calmWaiters.shift()();
     }
     goodFor++;
-    if (goodFor > 4) {
+    if (goodFor >= restoreNeed) {
       for (let i = LEVERS.length - 1; i >= 0; i--) {
         if (LEVERS[i].restore()) {
           goodFor = 0;
+          restoredAt.set(LEVERS[i].name, pulse);
           if (history.length < 60) history.push(`+ ${LEVERS[i].name} @${Math.round(performance.now() / 1000)}s`);
           break;
         }
@@ -340,15 +353,16 @@ export function governPerformance(fps) {
       setPR(Math.max(cruiseFloor(), pixelRatio - 0.25));
       reportSimplified('gov:pixels', { what: 'render resolution', why: 'frame budget' });
       midFor = 0;
+      noteShed('pixels');
       if (history.length < 60) history.push(`− pixels (cruise) @${Math.round(performance.now() / 1000)}s`);
     }
   }
 }
 
 export const governorDebug = () => ({
-  pixelRatio, slowFor, goodFor, midFor, renderScale, fullDetail,
+  pixelRatio, slowFor, goodFor, midFor, renderScale: scalePinned() ? settings.get('render.scale') : 'auto', fullDetail: fullDetail(), ...thresholds(), restoreNeed,
   grace, calmFor, calm: calmReached,
-  casterBudget: getCasterBudget(), slotCap: getSlotCap(),
+  casterBudget: getCasterBudget(),
   emitters: emitterQuality(), grass: getGrassDensity(),
-  detailShed: shedDetail, history: [...history],
+  detailShed: shedDetail, lampShadowsShed: lampShadowsShed(), lampRungAt, history: [...history],
 });

@@ -6,8 +6,9 @@ import { entities, bags } from '../world.js';
 import { registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
 import { normalizePicture, PICTURE_STORE } from '../../../shared/picture.js';
-import { clientMayFetch } from '../../../shared/mediasrc.js';
+import { clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
 import { allowUntrusted, RIGHTS_WARNING } from '../mediaprefs.js';
+import { setCookieSource, retryCookies } from '../render/cookies.js';
 
 const QUAD_MAX_EXTENT = 50;
 const MAX_TEXTURE_PX = 2048;
@@ -17,10 +18,16 @@ export const _quadOf = (...a) => quadOf(...a);
 // A link is loaded as an image, not fetched: the page's CSP lets images come from any https host (img-src) but keeps
 // connect-src to this server and its known services (server/csp.ts). crossOrigin 'anonymous' sends credentials only to
 // this origin and needs the host's CORS answer (a texture must be clean).
-async function linkTexture(url) {
+async function linkImage(url) {
   const img = new Image();
   img.crossOrigin = 'anonymous'; img.referrerPolicy = 'no-referrer'; img.decoding = 'async';
   await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('the image did not load')); img.src = url; });
+  return img;
+}
+// the picture a spotlight shines through (render/cookies.js), by the same rule as one that hangs
+setCookieSource((src) => { if (!clientMayFetch(src, 'image', allowUntrusted())) throw new Error('it links to a site this viewer does not trust'); return linkImage(mediaUrl(src)); });
+async function linkTexture(url) {
+  const img = await linkImage(url);
   const bmp = await createImageBitmap(img);
   const k = Math.min(1, MAX_TEXTURE_PX / Math.max(bmp.width, bmp.height));
   const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
@@ -28,19 +35,20 @@ async function linkTexture(url) {
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.userData.owned = true; return tex;
 }
 function quadOf(picture, aspect, tex) {
-  const w = picture.width ?? 1, hgt = w * aspect;
   const g = new THREE.Group(); g.name = 'picture-quad'; g.userData.pictureQuad = true;
   const M = picture.lit === 'self' ? THREE.MeshBasicMaterial : THREE.MeshStandardMaterial;
   const mat = new M(tex ? { map: tex, alphaTest: 0.5, ...(M === THREE.MeshStandardMaterial ? { roughness: 0.9, metalness: 0 } : {}) } : { color: 0x9aa3ad, transparent: true, opacity: 0.3 });
-  const geo = new THREE.PlaneGeometry(w, hgt); geo.translate(0, hgt / 2, 0);
-  const front = new THREE.Mesh(geo, mat), back = new THREE.Mesh(geo, mat);
+  const front = new THREE.Mesh(undefined, mat), back = new THREE.Mesh(undefined, mat);
   back.rotation.y = Math.PI; front.position.z = 0.001; back.position.z = -0.001;
-  g.add(front, back); g.userData.dispose = () => { geo.dispose(); mat.dispose(); if (tex?.userData?.owned) tex.dispose(); };
+  g.add(front, back);
+  const size = g.userData.size = (w, h) => { const old = front.geometry, geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2, 0); front.geometry = back.geometry = geo; old?.dispose(); };
+  size(picture.width ?? 1, (picture.width ?? 1) * aspect);
+  g.userData.dispose = () => { front.geometry.dispose(); mat.dispose(); if (tex?.userData?.owned) tex.dispose(); };
   return g;
 }
 function holdExtent(root, g, picture, aspect) {
   const s = root.getWorldScale(new THREE.Vector3()); const big = Math.max(picture.width ?? 1, (picture.width ?? 1) * aspect) * Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
-  if (big > QUAD_MAX_EXTENT) g.scale.setScalar(QUAD_MAX_EXTENT / big);
+  g.scale.setScalar(big > QUAD_MAX_EXTENT ? QUAD_MAX_EXTENT / big : 1);
 }
 
 const hung = new Map();
@@ -83,15 +91,23 @@ async function hang(id, picture, rev) {
   catch (e) { console.warn(`[pictures] ${id}: ${picture.src} could not be loaded — the plate stays empty`, e); return; }
   if (!current(id, rev) || entities.get(id) !== root || hung.get(id)?.quad !== plate) { if (tex.userData?.owned) tex.dispose(); return; }
   const img = tex.image; const aspect = img?.width > 0 ? img.height / img.width : 1;
-  takeDown(id);
+  picture = hung.get(id).picture; takeDown(id);   // it may have been made wider while it loaded
   const q = quadOf(picture, aspect, tex); root.add(q); holdExtent(root, q, picture, aspect);
   hung.set(id, { picture, quad: q, root, aspect });
 }
 
+/** The picture that hangs there, wider or narrower: true when that is all that changed. */
+function resize(id, picture) {
+  const h = hung.get(id), was = h?.picture; if (!was || entities.get(id) !== h.root || was.src !== picture.src || was.lit !== picture.lit || was.width === picture.width) return false;
+  if (clientMayFetch(picture.src, 'image', allowUntrusted()) === blocked.has(id)) return false;
+  h.picture = picture; h.quad.userData.size(picture.width ?? 1, (picture.width ?? 1) * (h.aspect ?? 1)); holdExtent(h.root, h.quad, picture, h.aspect ?? 1);
+  return true;
+}
 function applyFrom(id, data) {
+  const norm = data == null ? null : normalizePicture(data, { clip: true });
+  if (norm?.ok && resize(id, norm.picture)) return;
   const rev = bump(id);
   if (data == null) { pending.delete(id); takeDown(id); return; }
-  const norm = normalizePicture(data, { clip: true });
   if (!norm.ok) {
     console.warn(`[pictures] ${id}: ${norm.why}`);
     pending.delete(id); takeDown(id);
@@ -121,7 +137,7 @@ bus.on('entity', ({ id, kind }) => {
 });
 
 bus.on('world-reset', () => clearPictures());
-bus.on('media:trust', () => { for (const [id, c] of bags()) if (c?.picture) applyFrom(id, c.picture); });
+bus.on('media:trust', () => { retryCookies(); for (const [id, c] of bags()) if (c?.picture) applyFrom(id, c.picture); });
 
 function clearPictures() {
   pending.clear();
@@ -149,6 +165,8 @@ function pickFile(accept) {
     inp.click();
   });
 }
+/** A picture's height over its width. */
+export async function pictureAspect(src) { const i = await linkImage(mediaUrl(src)); return i.naturalWidth > 0 ? i.naturalHeight / i.naturalWidth : 1; }
 /** Pick an image and send it through the store door, with the rights reminder: its library path, or null (cancelled
  *  or failed, said in a toast). Create ▸ Picture's first step (edit/build.js holdPicture). */
 export async function pickPicture() {
@@ -165,15 +183,27 @@ async function uploadThenSet(id, key) {
     const path = await uploadPicture(file);
     const r = commitEdit(id, key, path);
     if (r.errors?.length) flashHint(`🖼 ${r.errors.join(' · ')}`, 6000);
-    else flashHint(`🖼 hung ${path.split('/').pop()}`, 3000);
+    else flashHint(key === 'light.projector' ? `🖼 the light shines through ${path.split('/').pop()}` : `🖼 hung ${path.split('/').pop()}`, 3000);
   } catch (err) { toast(`picture upload failed — ${err.message}`, 'warn', 8000); }
 }
-registerHandler('picture', (id, _obj, k, _v, opts) => {
-  if (k !== 'upload' || opts?.live) return false;
+registerHandler('picture', (id, _obj, k) => {
+  if (k !== 'upload') return false;
   uploadThenSet(id, 'picture.src'); return true;
 });
-registerHandler('comp', (id, _obj, k, _v, opts) => {
-  if (k !== 'add:picture' || opts?.live) return false;
+registerHandler('light', (id, _obj, k) => {
+  if (k !== 'upload') return false;
+  uploadThenSet(id, 'light.projector'); return true;
+});
+registerHandler('decal', (id, _obj, k) => {
+  if (k !== 'upload') return false;
+  uploadThenSet(id, 'decal.texture'); return true;
+});
+registerHandler('comp', (id, _obj, k) => {
+  if (k !== 'add:decal') return false;
+  uploadThenSet(id, 'decal.texture'); return true;
+});
+registerHandler('comp', (id, _obj, k) => {
+  if (k !== 'add:picture') return false;
   uploadThenFace(id); return true;
 });
 async function uploadThenFace(id) {

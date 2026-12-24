@@ -127,8 +127,8 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   const low = you();
   Object.assign(draw, { quality: "off", eff: 0 }); for (const f of busOn.get("grass-budget") ?? []) f();
   const off = you();
-  check("GN5 as the grass budget changes, \"you:\" is absent while this client draws all the world has, names your grass⚙ when it caps it, and says when it draws none",
-    full === null && /^you: drawing ×0\.5 of it \(your grass⚙ low\)$/.test(low ?? "") && /^you: no grass drawn/.test(off ?? ""), JSON.stringify({ full, low, off }));
+  check("GN5 as the grass budget changes, \"you:\" is absent while this client draws all the world has, names your grass setting when it caps it, and says when it draws none",
+    full === null && /^you: drawing ×0\.5 of it \(your grass setting low\)$/.test(low ?? "") && /^you: no grass drawn/.test(off ?? ""), JSON.stringify({ full, low, off }));
   const mown = change(null);
   check("GN6 a mow (grass null) reads \"world: no grass\", and \"you:\" goes", /^world: no grass$/.test(mown) && you() === null, JSON.stringify({ mown, you: you() }));
   Object.assign(draw, { quality: "high", shed: 0, eff: 1, applied: { field: false, status: "no-field", strokes: [] } });

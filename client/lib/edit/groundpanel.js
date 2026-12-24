@@ -112,7 +112,7 @@ export function paintGround(body) {
       if (g && !g.clear) {
         const cap = getGrassQuality(), shed = getGrassShed(), eff = getGrassDensity();
         const rep = getGrassApplied();   // what the renderer applied, not only the requested factor (G2-028; skypanel's row reads the same)
-        if (cap === 'off') you = 'no grass drawn (your grass⚙ is off)';
+        if (cap === 'off') you = 'no grass drawn (your grass setting in Video settings is off)';
         // no field yet (the world names grass, the grow hasn't built it): nothing is drawn, so never "drawing ×n"
         else if (eff < 1 && !rep.field) you = `grass density set to ×${+eff.toFixed(2)} (grass isn't built yet)`;
         else if (eff < 1 && rep.status !== 'applied') {
@@ -121,7 +121,7 @@ export function paintGround(body) {
             : rep.status === 'unknown' ? `${ask} (actual density unavailable)`
               : `${ask}, but the grass isn't drawing at that density`;
         }
-        else if (eff < 1) you = `drawing ×${+eff.toFixed(2)} of it (${shed < 1 ? `auto governor ×${+shed.toFixed(2)}` : ''}${shed < 1 && cap !== 'full' ? ', ' : ''}${cap !== 'full' ? `your grass⚙ ${cap}` : ''})`;
+        else if (eff < 1) you = `drawing ×${+eff.toFixed(2)} of it (${shed < 1 ? `auto governor ×${+shed.toFixed(2)}` : ''}${shed < 1 && cap !== 'full' ? ', ' : ''}${cap !== 'full' ? `your grass setting ${cap}` : ''})`;
       }
       lines.set(world, you);
     };

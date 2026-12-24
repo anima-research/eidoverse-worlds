@@ -34,6 +34,7 @@ import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { mkdirSync } from 'node:fs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 
 const { check, done } = checker();
 let gpuNote = '';
@@ -91,7 +92,7 @@ const away = async (pg) => { await pg.mouse.move(900, 420); return tryUntil('the
 
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-  await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+  await ctx.addInitScript(SKY_GUARD);
   const pg = await ctx.newPage();
   const errs = [];
   pg.on('pageerror', (e) => errs.push(e.message));

@@ -1,15 +1,18 @@
-import { scene, ground, grid, axisLines } from './core.js';
+import { scene, ground } from './core.js';
 import { bus } from './base.js';
 import { retireField } from './vegetation/flora_field.js';
-import { makeGrassQuality, GRASS_QUALITY } from './vegetation/grass_quality.js';
+import { makeGrassQuality } from './vegetation/grass_quality.js';
+import { settings } from './settings.js';
 
 let current = null;
 let floorY = 0;
 export function setFlatGround(y) {
   floorY = Number.isFinite(y) ? y : 0;
-  for (const [o, lift] of [[ground, 0], [grid, 0.02], [axisLines, 0.04]]) if (o) o.position.y = floorY + lift;
+  if (ground) ground.position.y = floorY;
   bus.emit('ground-changed');
 }
+/** The level a world with no terrain stands on (0 under a terrain): where the builder's grid lies. */
+export const flatGroundY = () => floorY;
 
 export const heightAt = (x, z) => (current ? current.heightAt(x, z) : floorY);
 let water = null;
@@ -40,6 +43,8 @@ function extentOf(t) {
   }
   return e;
 }
+/** The standing terrain was given another shape (terrainmesh.js). */
+export function terrainMoved() { if (current) extents.delete(current); bus.emit('ground-changed'); }
 /** The terrain mesh, for the perf diagnostics' cost attribution. */
 export const getTerrainMesh = () => current?.mesh ?? null;
 
@@ -64,12 +69,8 @@ export function setTerrain(t) {
       scene.add(t.mesh);
     }
     if (ground) ground.visible = false;
-    if (grid) grid.visible = false;
-    if (axisLines) axisLines.visible = false;
   } else {
     if (ground) ground.visible = true;
-    if (grid) grid.visible = true;
-    if (axisLines) axisLines.visible = true;
   }
   bus.emit('ground-changed');
 }
@@ -86,7 +87,7 @@ export const hasGrass = () => currentGrass !== null;
 /** The live field object (grassdiag.js). */
 export const getGrassField = () => currentGrass;
 
-const budget = makeGrassQuality(globalThis.localStorage);
+const budget = makeGrassQuality(() => settings.get('grass.density'));
 
 function applyGrassBudget() {
   const eff = budget.effective();
@@ -142,12 +143,7 @@ export function grassTiles() {
   return { field: true, strokes };
 }
 
-export function setGrassQuality(q) {
-  const applied = budget.setQuality(q);
-  applyGrassBudget();
-  return applied;
-}
+settings.subscribe('grass.density', applyGrassBudget);
 export const getGrassQuality = () => budget.quality;
 /** the governor's uncapped session dial, for inspection */
 export const getGrassShed = () => budget.shed;
-export { GRASS_QUALITY };

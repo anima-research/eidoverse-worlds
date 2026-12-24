@@ -1,8 +1,9 @@
 import { THREE, TSL, sun, ground, renderer } from '../core.js';
-import { report, CONFIG, bus } from '../base.js';
+import { report, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { registerFoliage } from '../vegetation/foliage.js';
 import { state } from '../state.js';
+import { shadowMaskBase } from './layers.js';
 import { effectiveSky } from '../../../shared/forecast.js';
 import { mulberry32 } from '../../../shared/rand.js';
 
@@ -220,7 +221,7 @@ export function prepareMaterial(mat, receiver = null) {
     || (mat.roughness !== undefined && mat.metalness !== undefined);
   if (!mat.userData.envWrapped) { wrapMaterial(mat, receiver, pbr); mat.userData.envWrapped = true; }
   if (!mat.userData.shadowFade) {
-    const mask = mat.maskShadowNode ?? mat.maskNode;   // maskShadowNode wins over maskNode in three's depth pass
+    const mask = shadowMaskBase(mat.maskShadowNode) ?? mat.maskNode;   // maskShadowNode wins over maskNode in three's depth pass; never wrap lightrig's alpha cut (it is rebuilt per material)
     mat.maskShadowNode = mask ? FADE_MASK.and(bool(mask)) : FADE_MASK;
     mat.userData.shadowFade = true;
   }
@@ -242,33 +243,6 @@ export function setBodyShadows(root, on = true) {
   return n;
 }
 
-const PREF_MY_SHADOW = 'ew-my-shadow';
-export function myShadowPref() { try { return localStorage.getItem(PREF_MY_SHADOW) === '1'; } catch { return false; } }
-export function setMyShadowPref(on) {
-  try { localStorage.setItem(PREF_MY_SHADOW, on ? '1' : '0'); } catch { /* private window */ }
-  bus.emit('my-shadow', !!on);
-}
-/** Decide and apply the own body's shadows: the pref or its lamp. Before a flip on, `lit(label, getMeshes)` warms
- *  the lit+shadow pipelines and `warm(label, getMeshes)` the depth pass, both off the frame. `pref` may be a getter:
- *  the decision is re-read after the warms; `still()` says whether the body is still the one worn. */
-export async function applyOwnBodyShadow(av, { pref = myShadowPref, warm = null, lit = null, still = () => true } = {}) {
-  const root = av?.vrm?.scene;
-  if (!root?.traverse) return false;
-  const read = () => (typeof pref === 'function' ? !!pref() : !!pref) || !!av._lamps?.length;
-  if (read() && !av._bodyWarm && (warm || lit)) {
-    const meshes = [];
-    root.traverse((o) => { if (o.isMesh && !BODY_NO_CAST.test(o.name || '')) meshes.push(o); });
-    let ran = false;
-    const get = () => { if (!still()) return []; ran = true; return meshes; };
-    if (lit) await lit('lit me', get);
-    if (warm) await warm('depth me', get);
-    if (ran) av._bodyWarm = true;
-    if (!still()) return false;
-  }
-  const want = read();
-  setBodyShadows(root, want);
-  return want;
-}
 
 /** Pass a whole object through the factory: marks every mesh so the toolkit's sweeps skip it, applies the
  *  shadow-receiving policy for its kind, and wraps every material. Idempotent; call before the first compile. */
@@ -317,7 +291,7 @@ const _dir = new THREE.Vector3();
 
 function deriveTargets() {
   const a = state.st?.sky;
-  if (!a) { target.wet = 0; target.cover = 0; return; }
+  if (!a || a.system === 'skymesh') { target.wet = 0; target.cover = 0; return; }   // the default sky has no weather, whatever a stored one had
   const eff = effectiveSky(a, serverNow(), cursor);
   cursor = eff.cursor;
   const w = eff.weather && WET[eff.weather] !== undefined ? eff.weather : 'clear';

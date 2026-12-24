@@ -1,19 +1,12 @@
 import { THREE, renderer, scene, camera } from '../core.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
+import { settings } from '../settings.js';
 
-export const FOLIAGE_MODES = ['auto', 'soft', 'fast'];
-const KEY = 'ew-foliage';
 const CORE_ALPHA = 0.999;
-const lsGet = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
-const lsSet = (v) => { try { localStorage.setItem(KEY, v); } catch { /* private mode */ } };
-
-let mode = FOLIAGE_MODES.includes(lsGet()) ? lsGet() : 'auto';
 const byMat = new Map();
 const noRaycast = () => {};
 
-export const getFoliageMode = () => mode;
-/** What auto resolves to right now. */
-export const foliageEffective = () => (mode === 'auto' ? (renderer.xr?.isPresenting ? 'fast' : 'soft') : mode);
+export const foliageEffective = () => settings.effective('foliage.blend');
 
 function qualifiesAsFoliage(o) {
   if (!o?.isMesh || o.isSkinnedMesh || Array.isArray(o.material)) return false;
@@ -92,18 +85,10 @@ export function registerFoliage(root) {
   });
 }
 
-export function setFoliageMode(v) {
-  if (!FOLIAGE_MODES.includes(v)) return mode;
-  mode = v; lsSet(v);
-  applyAll();
-  return mode;
-}
+settings.subscribe('foliage.blend', applyAll);
 
 export const foliageDebug = () => {
   const sts = [...byMat.values()];
-  return { mode, effective: foliageEffective(), materials: sts.length, meshes: sts.reduce((n, st) => n + st.cores, 0),
+  return { mode: settings.source('foliage.blend') === 'viewer' ? settings.get('foliage.blend') : 'auto', effective: foliageEffective(), materials: sts.length, meshes: sts.reduce((n, st) => n + st.cores, 0),
     warmed: sts.filter((st) => st.warmed).length, showing: sts.reduce((n, st) => n + (st.cut.visible ? st.cores : 0), 0) };
 };
-
-renderer.xr?.addEventListener?.('sessionstart', () => { if (mode === 'auto') applyAll(); });
-renderer.xr?.addEventListener?.('sessionend', () => { if (mode === 'auto') applyAll(); });

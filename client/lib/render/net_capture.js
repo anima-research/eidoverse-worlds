@@ -3,7 +3,8 @@ import { remotes } from '../player/remotes.js';
 import { composeFirstPerson, poseFirstPersonCamera } from '../avatar/fp_view.js';
 import { captureFrame, captureFrom } from './capture.js';
 import { entities } from '../world.js';
-import { normalizeShotFrame } from '../../../shared/shotframe.js';
+import { normalizeShotFrame, normalizeShotQuality } from '../../../shared/shotframe.js';
+const HOLD_MS = 100, HOLD_SPARE_MS = 15_000;   // a few frames after a hold before settling: the pipeline is rebuilt on the next frame, then its shaders are counted
 
 const _shotHead = new THREE.Vector3();
 const _shotBox = new THREE.Box3();
@@ -17,6 +18,9 @@ let prepare = null;
 export const settleClock = { now: () => performance.now(), pause: (ms) => new Promise((res) => setTimeout(res, ms)) };
 export function setScreenshotReadiness(fn) { readiness = fn; }
 export function setScreenshotPrepare(fn) { prepare = fn; }
+/** A picture's look (render/shotlook.js, set by main.js): hold(quality) → release, and info(quality) → how it was drawn. */
+let look = { hold: () => () => {}, info: () => undefined };
+export function setScreenshotLook(l) { look = l; }
 function poseCamera(eye, lookAt) {
   if (!camera?.position) return;
   camera.position.copy(eye); camera.lookAt(lookAt); camera.updateMatrixWorld?.();
@@ -69,12 +73,18 @@ async function settle(follow, budget = SETTLE_MS, isAt = false) {
   throw new Error(`the renderer is still loading this world — ${why}; try again in a few seconds`);
 }
 
-/** @returns {Promise<{dataUrl: string, renderMs: number} | {error: string}>} */
+/** @returns {Promise<{dataUrl: string, renderMs: number, render?: object} | {error: string}>} */
 export async function capture(msg) {
+  const asked = normalizeShotQuality(msg?.frame?.quality);
+  let release = null;
   try {
     const budget = settleBudget(msg), t0 = settleClock.now();
-    await settle(msg.follow, budget, Boolean(msg.at));
+    // held for this picture only; a capture that never finishes lets go by itself after its settle budget and a margin
+    if (asked) release = look.hold(asked, budget + HOLD_SPARE_MS);
     const remaining = () => Math.max(0, budget - (settleClock.now() - t0));
+    // the pause gives the frame loop time to rebuild, at most a fifth of a short budget; a renderer that draws on demand (the one with a `prepare`) runs no frames, so it has none
+    if (asked && !prepare) await settleClock.pause(Math.min(HOLD_MS, remaining() / 5));
+    await settle(msg.follow, remaining(), Boolean(msg.at));
     const r = remotes.get(msg.follow);
     if (!r?.avatar) throw new Error(`${msg.follow} not in local scene (still loading?)`);
     const root = r.avatar.root;
@@ -129,9 +139,10 @@ export async function capture(msg) {
       });
       renderMs = Math.max(1, Math.ceil(settleClock.now() - r0));
     }
+    let render; try { render = look.info(asked, release); } catch (e) { console.warn('[screenshot] no note on how it was drawn:', e); }   // the picture still goes
     lastFramed = msg.at ? null : { follow: msg.follow, x: root.position.x, y: root.position.y, z: root.position.z };
-    return { dataUrl, renderMs };
+    return { dataUrl, renderMs, render };
   } catch (e) {
     return { error: e.message };
-  }
+  } finally { try { release?.(); } catch (e) { console.warn('[screenshot] releasing the quality hold threw:', e); } }   // the picture still goes
 }

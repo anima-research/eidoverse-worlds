@@ -3,12 +3,17 @@ import { warm, P_AMBIENT } from '../render/warmqueue.js';
 import { report } from '../base.js';
 import { state, onWorldChange } from '../state.js';
 import { MAX_WATER, MAX_AIR, mediumAt } from '../../../shared/water.js';
-import { zonesOf, waterVolumes, physicsVolumesOf, speedFactorAt, zoneChangeTouches, foldOfView, fogSlots, worldLevelAt, lookOf, lookChangeTouches, waterBox, headingOf } from '../../../shared/zone.js';
+import { zonesOf, waterVolumes, physicsVolumesOf, speedFactorAt, zoneChangeTouches, foldOfView, fogSlots, worldLevelAt, waterBox, headingOf } from '../../../shared/zone.js';
 import { worldPose } from '../../../shared/protocol/simlayer.js';
 import { levelWaterInfo, surfaceHeightAt, waterAt as levelWaterAt, showUnderside } from '../water.js';
 import { serverNow } from '../serverclock.js';
+import { airFogNode } from '../render/airfog.js';
 let hideSkyForWater = (_on) => {};
 export function setSkyHider(fn) { hideSkyForWater = typeof fn === 'function' ? fn : () => {}; }
+// the default ground fogs itself, so the scene's fog node never meets it: it is handed the water's fog as a wrapper
+// round the air's (core.js groundUnderFog), wired in beside the sky hider
+let groundUnderFog = (_wrap) => {};
+export function setGroundFogWearer(fn) { groundUnderFog = typeof fn === 'function' ? fn : () => {}; }
 const { uniform, uniformArray, positionWorld, cameraPosition, output, Fn, Loop, If, Break, Continue, float, int, bool, vec2, vec3, vec4,
   array, select, min, max, exp, distance, all } = TSL;
 let objects = () => new Map();
@@ -82,30 +87,9 @@ const fogFn = Fn(([color, a, b]) => {
   });
   return out;
 });
-function airFog() {
-  if (scene.fogNode) return scene.fogNode;
-  const f = scene.fog, ref = (k, t) => TSL.reference(k, t, f).setGroup(TSL.renderGroup);
-  if (f?.isFogExp2) return TSL.fog(ref('color', 'color'), TSL.densityFogFactor(ref('density', 'float')));
-  if (f?.isFog) return TSL.fog(ref('color', 'color'), TSL.rangeFogFactor(ref('near', 'float'), ref('far', 'float')));
-  return output;
-}
-let previousFog = null, installed = false, dirty = true, fold = { entities: {} };
-let skySaved=null;
+let installed = false, dirty = true, fold = { entities: {} };
 const warned=new Set();
 function warn(message){if(!warned.has(message)){warned.add(message);report('water',new Error(message));}}
-function updateEnvironmentSky(look) {
-  if(!look?.sun){
-    envLight=null;
-    if(skySaved){sun.color.copy(skySaved.sunColor);sun.intensity=skySaved.sunIntensity;sun.position.copy(skySaved.sunPosition);skySaved=null;}
-    return;
-  }
-  skySaved ??= {sunColor:sun.color.clone(),sunIntensity:sun.intensity,sunPosition:sun.position.clone()};
-  envLight={color:new THREE.Color(look.sun.color),intensity:Math.max(0,look.sun.intensity),
-    position:new THREE.Vector3().fromArray(look.sun.toward).normalize().multiplyScalar(60)};
-  applyEnvLight();
-}
-let envLight=null;
-export function applyEnvLight(){if(!envLight)return;sun.color.copy(envLight.color);sun.intensity=envLight.intensity;sun.position.copy(envLight.position);}
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
 export function waterAt(p) { return mediumAt(Array.isArray(p)?p:[p.x,p.y,p.z],volumesNow.waters,volumesNow.airs,clock.value); }
 /** @world's `level` at p, or null in a pocket that keeps it out (zone.js worldLevelAt: mediumOf) */
@@ -122,33 +106,49 @@ function poseFor(fold,id) {
   obj.updateWorldMatrix(true,false);obj.matrixWorld.decompose(_p,_q,_s);
   return {pos:_p.toArray(),q:_q.toArray(),scale:_s.toArray()};
 }
-function clearSurfaces() { for(const o of surfaces){scene.remove(o);o.geometry.dispose();o.material.dispose();} surfaces.length=0; }
-function makeSurface(w) {
-  const material=new THREE.MeshStandardNodeMaterial({color:Number.isInteger(w.color)?w.color:0x235363,metalness:.12,roughness:.19,side:THREE.DoubleSide,transparent:true,opacity:Number.isFinite(w.opacity)?w.opacity:.72,depthWrite:false});
-  const geo=new THREE.PlaneGeometry(w.size[0],w.size[2],256,256).rotateX(-Math.PI/2);
-  const positions=geo.attributes.position;
-  for(let i=0;i<positions.count;i++){
-    const x=positions.getX(i)/(w.size[0]/2),z=positions.getZ(i)/(w.size[2]/2);
-    positions.setXYZ(i,Math.sign(x)*Math.pow(Math.abs(x),2)*(w.size[0]/2),0,Math.sign(z)*Math.pow(Math.abs(z),2)*(w.size[2]/2));
-  }
-  geo.rotateY(headingOf(w.q));
-  const p=TSL.positionLocal;
-  const centre=uniform(new THREE.Vector2(w.center[0],w.center[2]));
-  let h=TSL.float(0),dx=TSL.float(0),dz=TSL.float(0);
-  for(const wave of w.waves){
-    const k=2*Math.PI/wave.wavelength;
-    const phase=p.x.add(centre.x).mul(wave.direction[0]*k).add(p.z.add(centre.y).mul(wave.direction[1]*k))
-      .sub(clock.mul(Math.sqrt(9.81*k))).add(wave.phase);
-    h=h.add(phase.sin().mul(wave.amplitude));
-    dx=dx.add(phase.cos().mul(wave.amplitude*k*wave.direction[0]));
-    dz=dz.add(phase.cos().mul(wave.amplitude*k*wave.direction[1]));
-  }
-  material.positionNode=p.add(TSL.vec3(0,h,0));
+/** One 1 × 1 m sheet for every body, its lines closer in the middle: a surface sizes and turns it in its shader. Never disposed. */
+let sheet = null;
+function unitSheet() {
+  if (sheet) return sheet;
+  sheet = new THREE.PlaneGeometry(1, 1, 256, 256).rotateX(-Math.PI / 2);
+  const at = sheet.attributes.position, out = (v) => Math.sign(v) * (2 * v) ** 2 / 2;
+  for (let i = 0; i < at.count; i++) at.setXYZ(i, out(at.getX(i)), 0, out(at.getZ(i)));
+  return sheet;
+}
+const dropSurface = (o) => { scene.remove(o); o.material.dispose(); };
+/** A body's surface. Only how many waves it has is built in: its size, heading, colour, opacity and each wave are numbers
+ *  fitSurface sets, so an edit of one (or a drag, or a scaled zone) compiles and uploads nothing. */
+function makeSurface(n) {
+  const material=new THREE.MeshStandardNodeMaterial({metalness:.12,roughness:.19,side:THREE.DoubleSide,transparent:true,depthWrite:false});
+  // plain uniforms share one buffer: a uniformArray is a buffer each, and a lit material under the water's fog has no room for more (12 a stage)
+  const u={centre:uniform(new THREE.Vector2()),size:uniform(new THREE.Vector2(1,1)),turn:uniform(new THREE.Vector2(1,0)),
+    waves:Array.from({length:n},()=>({along:uniform(new THREE.Vector2()),k:uniform(0),amplitude:uniform(0),rate:uniform(0),phase:uniform(0)}))};
+  const wave=(p)=>{
+    let h=float(0),dx=float(0),dz=float(0);
+    for(const v of u.waves){
+      const phase=p.x.add(u.centre.x).mul(v.along.x.mul(v.k)).add(p.z.add(u.centre.y).mul(v.along.y.mul(v.k))).sub(clock.mul(v.rate)).add(v.phase);
+      h=h.add(phase.sin().mul(v.amplitude));
+      dx=dx.add(phase.cos().mul(v.amplitude.mul(v.k).mul(v.along.x)));
+      dz=dz.add(phase.cos().mul(v.amplitude.mul(v.k).mul(v.along.y)));
+    }
+    return {h,dx,dz};
+  };
+  const g=TSL.positionGeometry.xz.mul(u.size),c=u.turn.x,s=u.turn.y;
+  const laid=vec3(g.x.mul(c).add(g.y.mul(s)),0,g.y.mul(c).sub(g.x.mul(s)));
+  material.positionNode=laid.add(vec3(0,wave(laid).h,0));
+  const p=TSL.positionLocal,{dx,dz}=wave(p);
   const ripple=p.x.mul(2.1).add(p.z.mul(1.7)).add(clock).sin().mul(.035);
-  material.normalNode=TSL.transformNormalToView(TSL.vec3(dx.negate().add(ripple),1,dz.negate().sub(ripple)).normalize());
-  const o=new THREE.Mesh(geo,material);o.position.set(w.center[0],w.top,w.center[2]);
-  o.userData.skyExempt=true;o.userData.noWet=true;o.userData.noCloudShadow=true;o.userData.centre=centre;
-  o.frustumCulled=false;scene.add(o);surfaces.push(o);return o;
+  material.normalNode=TSL.transformNormalToView(vec3(dx.negate().add(ripple),1,dz.negate().sub(ripple)).normalize());
+  const o=new THREE.Mesh(unitSheet(),material);
+  o.userData.skyExempt=true;o.userData.noWet=true;o.userData.noCloudShadow=true;o.userData.waves=n;o.userData.u=u;
+  o.frustumCulled=false;scene.add(o);return o;
+}
+function fitSurface(o,w) {
+  const {u}=o.userData,turn=headingOf(w.q);
+  o.position.set(w.center[0],w.top,w.center[2]);u.centre.value.set(w.center[0],w.center[2]);
+  u.size.value.set(w.size[0],w.size[2]);u.turn.value.set(Math.cos(turn),Math.sin(turn));
+  o.material.color.setHex(Number.isInteger(w.color)?w.color:0x235363);o.material.opacity=Number.isFinite(w.opacity)?w.opacity:.72;
+  w.waves.forEach((v,i)=>{const k=2*Math.PI/v.wavelength;const x=u.waves[i];x.along.value.set(v.direction[0],v.direction[1]);x.k.value=k;x.amplitude.value=v.amplitude;x.rate.value=Math.sqrt(9.81*k);x.phase.value=v.phase;});
 }
 const LEVEL_OPTICS = { still: { vis: 8, tint: [0.42, 0.6, 0.52] }, river: { vis: 3.5, tint: [0.4, 0.42, 0.28] }, ocean: { vis: 15, tint: [0.1, 0.36, 0.55] } };
 const _cam = new THREE.Vector3(), _lc = new THREE.Color();
@@ -227,13 +227,14 @@ export function updateWaterView() {
   waterCount.value = waters.length > 0 || lvl ? 1 + waters.length : 0;
   // installed for the life of the water, never swapped at the surface: a new fog node rebuilds every pipeline (#306)
   const on = waters.length > 0 || !!levelWaterInfo();
-  if (on && !installed) { previousFog = scene.fogNode; scene.fogNode = fogFn(airFog(), cameraPosition, positionWorld); installed = true; }
-  if (!on && installed) { scene.fogNode = previousFog; installed = false; }
+  if (on && !installed) { scene.fogNode = fogFn(airFogNode(scene.fog), cameraPosition, positionWorld); installed = true; groundUnderFog((air) => fogFn(air, cameraPosition, positionWorld)); }
+  if (!on && installed) { scene.fogNode = airFogNode(scene.fog); installed = false; groundUnderFog(null); }
 }
 export function updateWater() {
   clock.value=(serverNow()%3600000)/1000;
   const rebuild=dirty;dirty=false;
-  if(rebuild){rebuilds++;clearSurfaces();volumeIds.clear();}
+  const old=rebuild?surfaces.splice(0):[];
+  if(rebuild){rebuilds++;volumeIds.clear();}
   waters.length=0;airs.length=0;airMasks.length=0;
   if(rebuild)fold=foldOfView(state.st);
   const zones=zonesOf(fold,{poseOf:id=>poseFor(fold,id)});
@@ -249,9 +250,10 @@ export function updateWater() {
     mins.array[slot].set(bx.min[0],w.bottom,bx.min[2],0);
     maxs.array[slot].set(bx.max[0],w.top,bx.max[2],0);
     absorption.array[slot].set(...w.absorption,0);scatter.array[slot].set(...w.scatter,0);
-    if(rebuild)makeSurface(w);
-    else if(surfaces[i]){surfaces[i].position.set(w.center[0],w.top,w.center[2]);surfaces[i].userData.centre?.value.set(w.center[0],w.center[2]);}
+    if(rebuild){const at=old.findIndex((o)=>o.userData.waves===w.waves.length);surfaces.push(at<0?makeSurface(w.waves.length):old.splice(at,1)[0]);}
+    if(surfaces[i])fitSurface(surfaces[i],w);
   }
+  old.forEach(dropSurface);
   if(vol.airs.length>MAX_AIR)warn(`Water renderer clears fog for ${MAX_AIR} dry volumes; the extras, lowest priority first, still keep water out but are fogged as if wet`);
   fog.airs.forEach((a,i)=>{
     const inv=new THREE.Matrix4().compose(new THREE.Vector3(...a.center),new THREE.Quaternion().fromArray(a.q).normalize(),new THREE.Vector3(1,1,1)).invert();
@@ -260,11 +262,9 @@ export function updateWater() {
   });
   airCount.value=airs.length;
   updateWaterView();
-  if(lookDirty){lookDirty=false;const f=foldOfView(state.st),look=lookOf(f,state.st.sky,{poseOf:id=>poseFor(f,id)});lookIds.clear();if(look.sun)lookIds.add(look.sun.id);updateEnvironmentSky(look);}
 }
 const volumeIds = new Set();
-onWorldChange(ev=>{ if(zoneChangeTouches(ev,state.st.entities,volumeIds))dirty=true; if(lookChangeTouches(ev,lookIds))lookDirty=true; });
-let lookDirty=true;const lookIds=new Set();
+onWorldChange(ev=>{ if(zoneChangeTouches(ev,state.st.entities,volumeIds))dirty=true; });
 
 /** 1 where a point is inside one of the MAX_AIR dry boxes the shader holds that clears @world's level (mask bit 0;
  *  fogSlots' order; the extras read 0), else 0 (portable TSL). water.js masks the level's sheet with it: a dry

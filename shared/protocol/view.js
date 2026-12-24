@@ -1,5 +1,6 @@
 import { dec } from "./names.js";
 import { qNorm, qHeading } from "../rot.js";
+import { skyWithColor } from "../gradient.js";
 
 export const idOut = (id) => dec(id) ?? id;
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -10,7 +11,7 @@ export const DERIVED = new Set(["id", "pos", "q", "yaw", "scale", "scale3", "bor
 export const fillsFromImported = (n) => !DERIVED.has(n) && n !== "parent";
 /** The components on a record (its facts), without the derived fields. */
 export const recordComponents = (rec) => { const out = {}; for (const k in rec ?? {}) if (!DERIVED.has(k)) out[k] = rec[k]; return out; };
-export const emptyView = () => ({ entities: {}, terrain: null, terrainFeatures: {}, terrainTiles: {}, grass: null, sky: null, water: null, speech: null, assets: [], recentChat: [], chatTotal: 0, roles: {}, bans: {} });
+export const emptyView = () => ({ entities: {}, terrain: null, terrainFeatures: {}, terrainTiles: {}, grass: null, sky: null, environment: null, ground: null, water: null, speech: null, assets: [], recentChat: [], chatTotal: 0, roles: {}, bans: {} });
 
 /** The fold record's transform as readers hold it: {pos, q, yaw, scale (one number), scale3? ([x,y,z] when non-uniform)}.
  *  A missing or malformed part is its default (the origin, no turn, unit scale), never undefined. */
@@ -70,6 +71,17 @@ export function viewOf(id, c) {
   return rec;
 }
 
+/** The world's look with a sky's retired `exposure` and `fog` read where `env` doesn't set their fields: exposure as it is, fog ×
+ *  0.018 per metre (worlds stored before environment existed still hold them; the door refuses a new write). 1 was the old
+ *  default and is absent's look, so it adds nothing. The translator writes an old world's environment by this too (shapes.js). */
+export function environmentWithOldSky(env, sky) {
+  if (env != null && (typeof env !== "object" || Array.isArray(env))) return env;
+  const { exposure, fog } = sky && typeof sky === "object" ? sky : {}, add = {};
+  if (Number.isFinite(exposure) && exposure !== 1 && env?.tonemapExposure === undefined) add.tonemapExposure = Math.min(16, Math.max(0, exposure));
+  if (Number.isFinite(fog) && fog !== 1 && env?.fogDensity === undefined) add.fogDensity = Math.min(1, Math.max(0, Math.round(fog * 0.018 * 1e9) / 1e9));
+  return Object.keys(add).length ? { ...env, ...add } : env ?? null;
+}
+
 /** The whole fold as the world view. chat: an optional recentChat window to carry (chat isn't in the fold). */
 export function viewState(folded, { recentChat = [], chatTotal = 0 } = {}) {
   const st = emptyView();
@@ -79,7 +91,7 @@ export function viewState(folded, { recentChat = [], chatTotal = 0 } = {}) {
     if (id === "@world") {
       for (const [k, v] of Object.entries(c)) {
         if (HIDDEN_WORLD.has(k) || k.startsWith("imported-behavior:")) continue;
-        if (k === "sky" || k === "terrain" || k === "grass" || k === "water" || k === "speech") st[k] = clone(v);
+        if (k === "sky" || k === "environment" || k === "terrain" || k === "ground" || k === "grass" || k === "water" || k === "speech") st[k] = clone(v);
         else if (k.startsWith("terrain-feature:")) st.terrainFeatures[k.slice(16)] = clone(v);
         else if (k.startsWith("terrain-tile:")) { if (Array.isArray(v?.mm)) st.terrainTiles[k.slice(13)] = v.mm; }
         else if (k === "default-role") st.roles["*"] = clone(v);
@@ -88,6 +100,7 @@ export function viewState(folded, { recentChat = [], chatTotal = 0 } = {}) {
         else if (k.startsWith("assets:")) st.assets.push(v && typeof v === "object" && Object.keys(v).length ? clone(v) : idOut(k.slice("assets:".length)));
       }
       for (const [k, v] of Object.entries(c)) if (k.startsWith(IMP)) { const n = idOut(k.slice(IMP.length)); if (st[n] == null) st[n] = clone(v); }
+      st.environment = environmentWithOldSky(st.environment, st.sky); st.sky = skyWithColor(st.sky);
       continue;
     }
     st.entities[idOut(id)] = { ...viewOf(id, c), born: folded.entities[id].born };

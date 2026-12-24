@@ -150,5 +150,28 @@ for (const view of Object.keys(DEFAULT)) for (const [field, v] of [["pitch", 20]
       t.ok && isDefault !== honoured, t.shot ? `${fmt(t.shot.eye)} → ${fmt(t.shot.at)}` : JSON.stringify(composed.at(-1)?.pitch));
   }
 
+// ---- quality: a tier's look held for the one picture (render/shotlook.js), released after it, and the reply says how it was drawn
+{
+  const NC: any = await import("../../client/lib/render/net_capture.js"), log: string[] = [];
+  NC.setScreenshotLook?.({ hold: (q: string) => { log.push(`hold ${q}`); return () => log.push("release"); }, info: (q?: string) => ({ quality: q ?? "own" }) });
+  const n0 = shots.length, orig = shots.push.bind(shots); (shots as any).push = (x: any) => { log.push("shot"); return orig(x); };
+  const a = (await shoot({ follow: "t", view: "third", frame: { quality: "ultra" } })).r;
+  const b = (await shoot({ follow: "t", view: "third", frame: { quality: "max" } })).r;
+  const c = (await shoot({ follow: "nobody", view: "third", frame: { quality: "low" } })).r;
+  (shots as any).push = orig;
+  check("quality: the tier is held for the shot and released after it, also when the capture fails; a quality that isn't a tier holds nothing; the reply carries how it was drawn",
+    log.join(",") === "hold ultra,shot,release,shot,hold low,release" && (a as any).render?.quality === "ultra" && (b as any).render?.quality === "own" && !!(c as any).error && shots.length === n0 + 2,
+    JSON.stringify({ log, a: (a as any).render, b: (b as any).render, c }));
+}
+// the pause that lets a held quality's frames rebuild: short on a short wait, and none on a renderer that draws only on demand (Tycho, 12-22)
+{
+  const NC: any = await import("../../client/lib/render/net_capture.js"), was = NC.settleClock.pause, pauses: number[] = [];
+  NC.settleClock.pause = async (ms: number) => { pauses.push(ms); };
+  const first = async (msg: any) => { pauses.length = 0; await shoot({ follow: "t", view: "third", frame: { quality: "ultra" }, ...msg }); return pauses[0]; };
+  const long = await first({}), short = await first({ wait: 100 });
+  NC.setScreenshotPrepare(async () => {}); const demand = await first({}); NC.setScreenshotPrepare(null); NC.settleClock.pause = was;
+  check("quality: the pause before settling is 100 ms, at most a fifth of a short wait, and none where the renderer draws on demand",
+    long === 100 && short! > 0 && short! <= 20 && demand !== 100, JSON.stringify({ long, short, demand }));
+}
 console.log(`${tally.passed} passed, ${tally.failed} failed`);
 process.exit(tally.failed ? 1 : 0);

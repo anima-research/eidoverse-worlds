@@ -10,6 +10,7 @@
 // Slimmed 12-06 from the 1280+390 tour (200 s): the ∃ menu's Panels ▸ rows are dock-test's and emenu-probe's; the desktop
 // size never overflowed. It found World ▸ ground's phone overflow (groundpanel.js heightmapRow, fixed 12-06).
 import { launchBrowser, ownedWorld, checker, foldGpuStop } from '../harness/probe-harness.mjs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 import { until, tryUntil } from '../gate/wait.ts';
 import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 
@@ -68,7 +69,7 @@ const click = (pg, sel) => pg.click(sel, { timeout: 3000 }).catch(() => pg.evalu
 
 try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });   // the sky guard
+  await ctx.addInitScript(SKY_GUARD);   // the sky guard
   const pg = await ctx.newPage();
   const errs = [];
   pg.on('pageerror', (e) => errs.push(e.message));

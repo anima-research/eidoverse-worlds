@@ -1,5 +1,5 @@
 // test/protocol/climb-env-check.ts — collision off (collider.enabled), climb routes (shared/climb.js) and the environment's homes
-// (shared/spawn.js arrivals and KillZ, @world.sky.gradient, the directional sun): the door, the shared readers, the authority.
+// (shared/spawn.js arrivals and KillZ, @world.sky.color, the directional sun): the door, the shared readers, the authority.
 //   bun test/protocol/climb-env-check.ts                 every case
 //   bun test/protocol/climb-env-check.ts --only K1,K3    just those
 //   bun test/protocol/climb-env-check.ts --tree <dir>    against another checkout's shared/ and server/posecheck.ts (a mutant, or the base);
@@ -40,7 +40,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["an unreachable place leaves a fall nowhere to end", "spawn.js", "return mid && !fails(mid) ? { id: null, pos: mid, yaw: 0, radius: MOVER.track.spawnR } : null;", "return null;", ["K9c", "K9d"]],
   ["a flat terrain is noise to the height law", "terrainmath.js", "if (typeof P.flat === 'number') { const h = P.flat; return () => h; }", "", ["K12"]],
   ["a flat terrain takes noise fields", "protocol/authority/checks.js", "if (extra.length) refuse(", "if (false) refuse(", ["K12"]],
-  ["the gradient's bottom isn't the horizon", "zone.js", "bottom: rgb(g.bottom) ? [...g.bottom] : [...g.horizon]", "bottom: rgb(g.bottom) ? [...g.bottom] : [0, 0, 0]", ["K10"]],
+  ["a stop outside 0..1 is stored", "gradient.js", "|| s.at < 0 || s.at > 1", "", ["K10"]],
+  ["a gradient is stored without its blend and space", "protocol/componentspec.js", "if (comp === \"sky\" && out.color !== undefined) out.color = withGradientDefaults(out.color);", "", ["K10"]],
   ["CONTROL (no-op: must stay green)", "climb.js", "export const CLIMB = Object.freeze({ reach: 1.4, speed: 1.3 });", "export const  CLIMB = Object.freeze({ reach: 1.4, speed: 1.3 });", []],
 ];
 if (argv.includes("--mutants")) await runMutants("climb-env-check", MUTANTS, {
@@ -70,12 +71,12 @@ function openWorld(name: string) {
     custody: custodyAt(path.join(root, "keys", "custody.json")), ...modLogAt(path.join(root, "worlds", `${name}.mod.jsonl`)) });
 }
 const clock = labClock(); let N = 0;
-function session() {
+function session({ cast = true } = {}) {
   const name = `k${++N}`; let w: any = null; const Wd = () => (w ??= openWorld(name));
   const call = (verb: string, args: any = {}, actor = "olive") => { clock.advance(1000);
     try { return D.request(Wd(), actor, verb, args); } catch (e) { return { crashed: `${e?.constructor?.name}: ${e?.message}`.slice(0, 200) }; } };
   call("create-world", { title: name });
-  call("set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
+  if (cast) call("set", { id: "@world", component: "roles:vic", value: { role: "basic" } });
   return { call, st: () => Wd().state(), log: () => Wd().entries };
 }
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 160)} | fix: ${String(r?.refused?.fix).slice(0, 140)}`);
@@ -303,18 +304,44 @@ await C("K9f", "spawn spread (pickSpawnPos): solo arrival lands at exact spawn; 
   ];
 });
 
-await C("K10", "@world.sky.gradient {top, horizon, bottom?} (linear 0..1) taken, a bad one refused; lookOf reads it (an absent bottom is the horizon) and the first directional light thing by id as the sun, standing along its +Z", () => {
-  const s = session();
-  const good = s.call("set", { id: "@world", component: "sky", value: { gradient: { top: [0.03, 0.25, 0.53], horizon: [0.5, 0.7, 0.8] } } });
-  const bad = s.call("set", { id: "@world", component: "sky", value: { gradient: { top: "#338ac1", horizon: [0.5, 0.7, 0.8] } } });
-  const extra = s.call("set", { id: "@world", component: "sky", value: { gradient: { top: [0, 0, 1], horizon: [1, 1, 1], zenith: [0, 0, 0] } } });
+await C("K10", "@world.sky.color takes 0xRRGGBB or a gradient, which is stored with its blend and space written in; a bad stop, alpha and the old sky.gradient are refused, the last naming color. lookOf reads the first directional light thing by id as the sun, standing along its +Z", () => {
+  const s = session(), put = (value: any, merge = false) => s.call("set", { id: "@world", component: "sky", value, merge }), stored = () => s.st().entities["@world"].c.sky.color, stop = { at: 0, color: 0xff7ab8 };
+  const flat = put({ color: 0xff7ab8 }), wasFlat = stored(), grad = put({ color: { stops: [stop, { at: 1, color: 0x4a2a8a }] } }, true), was = stored();
+  const bad = [{ stops: [] }, { stops: Array(33).fill(stop) }, { stops: [{ at: 1.2, color: 0 }] }, { stops: [{ at: 0, color: "#ff7ab8" }] }, { stops: [{ ...stop, alpha: 0.5 }] }, { stops: [stop], blend: "cubic" }, { stops: [stop], space: "hsv" }, 0x1000000, "#ff7ab8"].map((color) => put({ color }));
+  const old = put({ gradient: { top: [0.03, 0.25, 0.53], horizon: [0.5, 0.7, 0.8] } }), gone = put({ color: null }, true);
   s.call("create", { id: "z-sun", components: { transform: tf([0, 0, 0]), light: { kind: "directional", intensity: 9 } } });
   s.call("create", { id: "a-sun", components: { transform: tf([0, 0, 0], yawQ(Math.PI / 2)), light: { kind: "directional", color: 0xfff4df, intensity: 3 } } });
   s.call("create", { id: "lamp", components: { transform: tf([0, 0, 0]), light: { kind: "point" } } });
   if (!Z.lookOf) return [false, "zone.js has no lookOf"];
-  const st = s.st(), look = Z.lookOf(st, st.entities["@world"].c.sky);
-  return [good.ok && !bad.ok && !extra.ok && near(look.gradient?.bottom, [0.5, 0.7, 0.8]) && look.sun?.id === "a-sun" && look.sun.intensity === 3 && near(look.sun.toward, [1, 0, 0], 1e-9),
-    { good: show(good), bad: show(bad), extra: show(extra), look }]; });
+  const look = Z.lookOf(s.st());
+  return [flat.ok && wasFlat === 0xff7ab8 && grad.ok && was.blend === "linear" && was.space === "oklab" && was.stops.length === 2 && bad.every((r) => !r.ok) && old.refused?.didYouMean?.[0] === "color" && /sky\.color/.test(old.refused.reason) && gone.ok && stored() === undefined
+    && look.sun?.id === "a-sun" && look.sun.intensity === 3 && near(look.sun.toward, [1, 0, 0], 1e-9),
+    { flat: show(flat), wasFlat, grad: show(grad), was, bad: bad.map(show), old: old.refused, gone: show(gone), look }]; });
+
+await C("K10b", "light.skyMode on a directional light: absent lights and leaves the sky on its clock (a world saved before it); sky-only gives the sky its sun and lights nothing; the one lit sun is the first by id that is light-and-sky, before any light-only one (a new world's key-light is light-only, and \"sun\" sorts after it); a followed light switched off hands the sky to the next, or back to its clock; an unknown mode is refused and a lamp keeps none", () => {
+  const s = session(), look = () => { const st = s.st(); return Z.lookOf(st); }, ids = (l: any) => `${l.sun?.id ?? "-"}/${l.skySun?.id ?? "-"}`;
+  s.call("delete", { id: "key-light" });   // the light the world was founded with (K10c)
+  s.call("create", { id: "a-sun", components: { transform: tf([0, 0, 0], yawQ(Math.PI / 2)), light: { kind: "directional", intensity: 3 } } });
+  s.call("create", { id: "z-sun", components: { transform: tf([0, 0, 0]), light: { kind: "directional", intensity: 9 } } });
+  const old = ids(look());
+  const own = s.call("set", { id: "z-sun", component: "light", value: { kind: "directional", intensity: 9, skyMode: "light-and-sky" } }), ownIds = ids(look());
+  const moon = s.call("set", { id: "a-sun", component: "light", value: { kind: "directional", intensity: 3, skyMode: "sky-only" } }), skyOnly = ids(look()), toward = look().skySun?.toward;
+  const off = s.call("set", { id: "a-sun", component: "disabled", value: true }), offIds = ids(look());
+  const offZ = s.call("set", { id: "z-sun", component: "disabled", value: true }), none = ids(look());
+  const bad = s.call("set", { id: "z-sun", component: "light", value: { kind: "directional", skyMode: "moon" } });
+  const lamp = s.call("create", { id: "lamp", components: { transform: tf([0, 0, 0]), light: { kind: "point", skyMode: "sky-only" } } }), kept = s.st().entities.lamp?.c.light;
+  return [old === "a-sun/-" && own.ok && ownIds === "z-sun/z-sun" && moon.ok && skyOnly === "z-sun/a-sun" && near(toward, [1, 0, 0], 1e-9) && off.ok && offIds === "z-sun/z-sun" && offZ.ok && none === "-/-" && !bad.ok && lamp.ok && kept && !("skyMode" in kept),
+    { old, ownIds, skyOnly, offIds, none, moon: show(moon), off: show(off), bad: show(bad), lamp: show(lamp), kept }]; });
+
+await C("K10c", "a new world is founded with its own light: one directional light thing, labelled, lighting only (the sky is not its to move), and an ambient colour; it is part of the founding, so a founder who has changed nothing has nothing to undo; it is hers to move and delete, and that undoes as any act of hers; nothing else is made", () => {
+  const s = session(), st = s.st(), key = st.entities["key-light"]?.c, env = st.entities["@world"].c.environment, things = Object.keys(st.entities).filter((k) => k !== "@world");
+  const look = Z.lookOf(st), up = look.sun?.toward?.[1];
+  const w2 = session({ cast: false }), bare = w2.call("undo", {}), kept = !!w2.st().entities["key-light"];
+  const gone = s.call("delete", { id: "key-light" }), after = Z.lookOf(s.st()), back = s.call("undo", {}), again = s.st().entities["key-light"]?.c;
+  return [things.join() === "key-light" && key?.light?.kind === "directional" && key.light.skyMode === "light-only" && typeof key.label === "string" && env?.tonemapMode === "neutral"
+    && Number.isInteger(env.ambientLightColor) && look.sun?.id === "key-light" && look.skySun === null && up > 0.3 && !bare.ok && kept && gone.ok && after.sun === null
+    && back.ok && JSON.stringify(again) === JSON.stringify(key),
+    { things, key, env, up, bare: show(bare), kept, gone: show(gone), back: show(back) }]; });
 
 await C("K11", "a pose's climb {host, progress} rides the wire as sent (rounded to mm); a malformed one costs the field, never the pose", () => {
   if (PC.__missing || CL.__missing) return [false, PC.__missing ?? CL.__missing];

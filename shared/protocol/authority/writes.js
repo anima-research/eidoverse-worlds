@@ -2,8 +2,8 @@ import { isEntityId, isComponent, utf8Len } from "../fold.js";
 import { mintId } from "../ids.js";
 import { originPlan, objectIn } from "../objects.js";
 import { objectsOn } from "../features.js";
-import { fillsFromImported, idOut } from "../view.js";
-import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform } from "../componentspec.js";
+import { environmentWithOldSky, fillsFromImported, idOut } from "../view.js";
+import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform, withoutDropped, LIGHT_READS, spotConeRefusal } from "../componentspec.js";
 import { offChain, carried, ENGINES, ends, endsUnder } from "../simlayer.js";
 import { atWrite } from "../assetref.js";
 import { r3 } from "../round.js";
@@ -72,12 +72,28 @@ function dropImportedShadows(ctx, ops, verb) {
       out.push(followUp(delOp(o.id, k))); ctx.notes.push({ id: o.id, component: k, why: `the imported thing's leftover ${n} goes with its own ${n}` }); } });
   return [...out, ...add];
 }
+/** The retired sky.exposure and sky.fog move to `environment` in the same change as the write that drops them (view.js
+ *  environmentWithOldSky, which every reader used until now), so the world's look doesn't move: a write over a sky that holds
+ *  them, or an undo that puts such a sky back (the door refuses the old fields, so it comes back without them). A follow-up:
+ *  whoever may write the sky causes it, a script scoped to the sky too. */
+function carryOldSkyLook(ctx, ops, verb) {
+  const wc = ctx.st.entities["@world"]?.c, last = (comp) => ops.findLast((o) => o.id === "@world" && o.comp === comp);
+  const sky = last("sky"), sent = last("environment"), undo = verb === "undo"; if (!sky || !wc) return ops;
+  if (undo) { const clean = withoutDropped("sky", sky.value); if (sky.op !== "set" || clean === sky.value) return ops;
+    ops = ops.map((o) => (o === sky ? { ...o, value: clean } : o)); }
+  else if (sent?.op === "delete") return ops;
+  const was = (sent ? sent.value : wc.environment) ?? null, now = environmentWithOldSky(was, undo ? sky.value : wc.sky);
+  if (now === was) return ops;
+  ctx.notes.push({ id: "@world", component: "environment", why: "the sky's old exposure and fog are environment's now: moved there, so the world looks as it did" });
+  const set = followUp(setOp("@world", "environment", now));
+  return sent ? ops.map((o) => (o !== sent ? o : sent.op === "delete" ? set : { ...o, value: now })) : [...ops, set];
+}
 function commit(w, actor, verb, args, build) {
   CTX.mintW = w;
   const sent = clone(args);
   const st = w.state();
   const ctx = { st, actor, w, notes: [], refs: new Set() };
-  const ops = verb === "fork-copy" ? build(ctx) : stampModelHash(ctx, stampMedia(ctx, stampResetHomes(ctx, stampHomes(ctx, stampShapes(ctx, dropImportedShadows(ctx, build(ctx), verb))))));
+  const ops = verb === "fork-copy" ? build(ctx) : stampModelHash(ctx, stampMedia(ctx, stampResetHomes(ctx, stampHomes(ctx, stampShapes(ctx, carryOldSkyLook(ctx, dropImportedShadows(ctx, build(ctx), verb), verb))))));
   if (ops.some((o) => o.op === "delete" && o.comp === undefined)) { const after = scratch(st, ops); const gone = new Set(ops.filter((o) => o.op === "delete" && o.comp === undefined && !after.entities[o.id]).map((o) => o.id));
     if (gone.size) ops.push(...clearRefsTo({ ...ctx, st: after }, gone)); }
   const plan = admit(w, st, { actor, cap: ctx.cap, restores: ctx.restores }, ops); ctx.notes.push(...plan.notes);
@@ -173,6 +189,17 @@ function resolve(ctx, id, comp, value, prev) {
     if (!(typeof value.node === "string" && value.node)) { value = { ...value, node: comp.slice(7) }; ctx.notes.push({ id, component: comp, field: "node", kept: value.node, why: "the node it moves, written down (absent, its key's tag)" }); }
     const m = materialize("motion", value); const v = filled(m.value, m.filled);
     if (v.t0 === undefined) { v.t0 = ctx.w.now(); ctx.notes.push({ id, component: comp, field: "t0", kept: v.t0, why: "stamped by the authority" }); } return v; }
+  // a light keeps what its kind reads and drops the rest, as Godot's Change Type keeps same-named properties (componentspec
+  // LIGHT_READS): a lamp made a sun loses its reach, a spot made a point its cone. Stored values are never judged here (undo,
+  // duplicate and fork don't come through), and an unknown kind is left for the enum check to refuse
+  if (comp === "light" && value && typeof value === "object" && !Array.isArray(value)) {
+    const kind = value.kind ?? "point", reads = Object.hasOwn(LIGHT_READS, kind) ? LIGHT_READS[kind] : null;
+    const gone = reads ? Object.keys(value).filter((k) => Object.hasOwn(COMPONENTS.light.fields, k) && !reads.includes(k)) : [];
+    if (gone.length) { value = Object.fromEntries(Object.entries(value).filter(([k]) => !gone.includes(k))); ctx.notes.push({ id, component: comp, dropped: gone, why: `a ${kind} light doesn't use ${gone.length < 2 ? gone[0] : `${gone.slice(0, -1).join(", ")} or ${gone.at(-1)}`}, so ${gone.length < 2 ? "it was" : "they were"} dropped` }); }
+    const m = materialize(comp, value), v = filled(m.value, m.filled), was = ctx.st.entities[id]?.c?.light;
+    const cone = spotConeRefusal(v, was); if (cone) refuse("bounds", `${id}.light: ${cone}`, "set light with inner below angle (both radians: a spot's cone half-angle and where its edge starts to soften)");
+    return v;
+  }
   if (def && value && typeof value === "object" && !Array.isArray(value)) { const m = materialize(comp, value); return filled(m.value, m.filled); }
   return value;
 }
@@ -227,7 +254,7 @@ function buildSet(ctx, a) {
   const lt = lastTouch(ctx.w, a.id, a.component); const base = a.base === undefined ? undefined : versionSeq(ctx.w, a.base, "base");
   if (base !== undefined && lt && lt.seq > base) refuse("stale", `${a.id}.${a.component} changed since version ${base}: ${said(lt.actor)} set it at ${lt.seq}`, a.merge ? `inspect {id: '${a.id}'} for the current value and its new version, then re-send with that base` : `inspect {id: '${a.id}'} for the current value and version, then decide; or re-send without base and with merge: true to change only your fields`, { version: lt.seq, by: lt.actor });
   if (a.base === undefined && !a.merge && lt && lt.actor !== ctx.actor && a.component in e.c) ctx.notes.push({ id: a.id, component: a.component, overwrote: { by: lt.actor, seq: lt.seq }, why: "you replaced someone else's value without a base version; send base (from inspect) to be refused instead if it changed" });
-  let v = a.merge ? merge7396(e.c[a.component], writtenRoles(a.id, a.component, a.value)) : a.value;
+  let v = a.merge ? merge7396(a.component === "sky" ? withoutDropped("sky", e.c.sky) : e.c[a.component], writtenRoles(a.id, a.component, a.value)) : a.value;
   if (a.component === "parent") {
     if (v?.to && !ctx.st.entities[v.to]) refuse("not-found", `no thing called '${v.to}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guessThing(v.to, ctx.st) });
     if (v?.to && (v.to === a.id || ancestors(ctx.st, v.to).includes(a.id))) refuse("loop", `${a.id} can't be inside ${v.to}: that makes a loop`, `choose a parent that isn't ${a.id} or inside it`);

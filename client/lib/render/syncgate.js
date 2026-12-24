@@ -83,8 +83,8 @@ const session = () => { try { return globalThis.sessionStorage ?? null; } catch 
 const SLOW_MS = 250;
 const GIANT_FS = 400000;
 // the world's own pass: no user target bound, or the target three binds for it (its tone-mapping framebuffer, the XR
-// eye target). Anything else is someone's target.
-const isWorldPass = (rt) => rt === null || !!rt?.isPostProcessingRenderTarget || !!rt?.isXRRenderTarget;
+// eye target), or the post pipeline's scene pass (post.js marks it isWorldPass). Anything else is someone's target.
+const isWorldPass = (rt) => rt === null || !!rt?.isPostProcessingRenderTarget || !!rt?.isXRRenderTarget || rt?.isWorldPass === true;
 const named = (o) => { for (let n = o, d = 0; n && d < 6; n = n.parent, d++) if (n.name) return d ? `${n.name}›${d}` : n.name; return '(unnamed)'; };
 
 /** The page's URL flags for installSyncGate: ?syncgate=0 turns the gate off, ?shaderkb raises the budget (core.js passes these). */

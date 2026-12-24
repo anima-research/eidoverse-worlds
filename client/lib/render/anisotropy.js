@@ -1,25 +1,16 @@
 // WebGL 2 sets a sampler's anisotropy when the texture uploads; WebGPU builds its sampler later, at first bind. A level
 // written after the load is lost on one backend and wins on the other, so every caller sets it before the upload.
-const KEY = 'ew-anisotropy';
-export const ANISO_LEVELS = [1, 2, 4, 8, 16];
-export const ANISO_DEFAULT = 4;
-/** The level saved in this browser: what the Settings dial shows. */
-export function storedAnisotropy() {
-  let v = NaN;
-  try { v = +localStorage.getItem(KEY); } catch { /* site data blocked */ }   // absent and '' read as 0: not a level
-  return ANISO_LEVELS.includes(v) ? v : ANISO_DEFAULT;
-}
+import { settings, SETTINGS } from '../settings.js';
+// The viewer's level is the settings table's textures.anisotropy row (settings.js: a reload row; an old ew-anisotropy is
+// read into it once, as every row's old key is)
+const ROW = 'textures.anisotropy';
+export const ANISO_LEVELS = SETTINGS[ROW].values;
 // Read once, when the page boots: a change applies on reload, so the image cache, the model cache and the VRM pool only
 // ever hold textures at one level.
-let booted = storedAnisotropy();
+let booted = settings.get(ROW);
 /** The level this page's textures upload at. */
 export const anisotropy = () => booted;
-/** Saves a level for the next load; anything that is not a level is ignored. */
-export function setAnisotropy(n) {
-  if (!ANISO_LEVELS.includes(+n)) return;
-  try { localStorage.setItem(KEY, String(+n)); } catch { /* private mode */ }
-}
-export function __resetForTest() { booted = storedAnisotropy(); }
+export function __resetForTest() { booted = settings.get(ROW); }
 /** The most a texture may state: "as high as the viewer's dial goes". */
 export const ANISO_MAX = ANISO_LEVELS[ANISO_LEVELS.length - 1];
 /** A caller's own level, when it stated one: a finite number of at least 1, rounded down (WebGPU's maxAnisotropy is an

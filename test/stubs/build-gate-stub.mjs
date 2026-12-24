@@ -32,7 +32,7 @@ export const THREE = {
   Group: Obj3,
   Mesh: class extends Obj3 { constructor() { super(); this.geometry = { dispose() {} }; this.material = { dispose() {} }; } },
   Object3D: Obj3,
-  Box3: class { constructor() { this.min = new V3(); this.max = new V3(); this._o = null; } setFromObject(o) { this._o = o; return this; } getSize() { return new V3(); } getCenter(out = new V3()) { return out.copy(this._o?.position ?? new V3()); } isEmpty() { return false; } },
+  Box3: class { constructor() { this.min = new V3(); this.max = new V3(); this._o = null; } setFromObject(o) { this._o = o; return this; } getSize() { return new V3(); } getCenter(out = new V3()) { return out.copy(this._o?.position ?? new V3()); } isEmpty() { return !!this._o?.userData.loading && !this.at; } setFromCenterAndSize(at) { this.at = at.toArray(); return this; } },
   // build.js's selection outline: outline.box.setFromObject(obj) + .visible + .userData
   Box3Helper: class extends Obj3 { constructor(box) { super(); this.box = box ?? { setFromObject() {} }; this.geometry = { dispose() {} }; this.material = { dispose() {} }; } },
   Plane: class { constructor() {} setFromNormalAndCoplanarPoint() { return this; } },
@@ -57,7 +57,7 @@ export const canvas = {
 };
 
 const handlers = new Map();
-export const CONFIG = {};   // base.js's CONFIG: chat/catalog/audiopanel read it (sockets merge 10-14)
+export const CONFIG = { params: new URLSearchParams('') };   // base.js's CONFIG: chat/catalog/audiopanel read it (sockets merge 10-14)
 export const bus = {
   on(t, f) { (handlers.get(t) ?? handlers.set(t, []).get(t)).push(f); },
   emit(t, p) { for (const f of handlers.get(t) ?? []) f(p); },
@@ -67,6 +67,8 @@ export const report = () => {};
 export const loadGLB = async () => new THREE.Object3D();
 export const libLabels = new Map();
 export const modelName = (m) => String(m ?? "").split("/").pop().replace(/\.[a-z0-9]+$/i, "") || "thing";   // assets.js modelName (address fix 10-16)
+export const shapeLightGizmo = (m, L) => { m.material?.color?.set?.(L.color); };
+export const dropLightGizmo = (m) => { m.parent?.remove(m); };
 export const makeLightGizmo = () => new THREE.Object3D();
 
 // world.js also exports findPart, which socketedit.js imports: build.js pulls in
@@ -77,6 +79,8 @@ export const entities = new Map();
 export const entityMeta = new Map();
 export const comps = new Map();   // the suite's driver: what bagOf answers
 export const bagOf = (id) => comps.get(id) ?? null;
+export const drawnBagOf = bagOf;
+export const sendDragged = () => {};
 export const objectRoots = new Map();
 export const objectOfId = (id) => objectRoots.get(id) ?? id;   // world.js: maps parts to their object-root when set
 export const objectNameOf = (id) => String(id);

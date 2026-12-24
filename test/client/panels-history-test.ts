@@ -33,7 +33,7 @@ const own: Record<string, Record<string, unknown>> = {
   "../base.js": { bus: { on() {}, emit() {} }, CONFIG: { params: new URLSearchParams("world=t") } },
   "../serverclock.js": { serverNow: () => NOW },
   "../world.js": { entities: new Map(), bagOf: () => null, avatarMounts: new Map(), drawnModelOf: (id: string) => drawnModels[id] ?? null, objectNameOf: (id: string) => objectNames[id] ?? id },
-  "./build.js": { refreshOutline() {}, setRemoveHook() {}, holdGhost() {}, getTool: () => "move", setTool() {}, setSeePickFilter() {}, workspaceMode: () => wsMode },
+  "./build.js": { setRemoveHook() {}, holdGhost() {}, getTool: () => "move", setTool() {}, setSeePickFilter() {}, workspaceMode: () => wsMode },
   "../../../shared/hierarchy.js": { treeRows: (w: Record<string, unknown>) => Object.keys(w).filter((k) => k !== "@world").map((id) => ({ id, depth: 0 })), kindHint: () => "", ancestors: () => [] },
   "../../../shared/protocol/view.js": { compEntries: () => [], compKeys: () => [], recordComponents: () => ({}) },
   "./keyhints.js": { KEYHINTS: { duplicate: { before: "" }, toggleEnabled: { before: "" } }, withKeys: (s: string) => s },

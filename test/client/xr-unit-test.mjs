@@ -1,7 +1,6 @@
 // test/client/xr-unit-test.mjs — pure XR unit contracts consolidated from xrshadow, xrpass, xrpixelratio, xrpointer,
 // quadcolour, headset-seen, and xr-nullfb (runs in MAIN lane: zero Chromium / probe-harness imports).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-unit-test.mjs
-import { readFileSync } from 'node:fs';
 import * as THREE_WGPU from '../../client/node_modules/three/build/three.webgpu.js';
 import * as THREE from '../../client/node_modules/three/build/three.module.js';
 import { patchShadowNodeForXR } from '../../client/lib/xr/xrshadow.js';
@@ -9,9 +8,11 @@ import { separateXRPass, withXREyes } from '../../client/lib/xr/xrpass.js';
 import { guardPixelRatioInXR } from '../../client/lib/xr/xrpixelratio.js';
 import { XR_RES_SCALES } from '../../client/lib/xr/xr-prefs.js';
 import * as P from '../../client/lib/xr/xrpointer.js';
-import { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE, loadGrade, LUMA, acesFilmicInverseJS } from '../../client/lib/xr/quadgrade.js';
+import { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE, loadGrade, LUMA } from '../../client/lib/xr/quadgrade.js';
 import { headsetSeenAt, migrateHeadsetSeen, headsetSeenRecently, HEADSET_SEEN_TTL_MS } from '../../client/lib/xr/headset_seen.js';
 import { tolerateNullXRFramebuffer } from '../../client/lib/xr/xr_nullfb.js';
+import { pcHeadset } from '../../client/lib/xr/pcheadset.js';
+import { EARN_S, fresh, setEyeSession, eyeGlowSmooth, shedEyeGlow } from '../../client/lib/render/eyeglow-standing.js';
 import { suite } from '../gate/suite.ts';
 
 const S = suite('xr-unit');
@@ -192,7 +193,7 @@ console.log('\nPOINTER LASER SETTING');
   check('dot always: on any surface; never: nowhere; an unknown mode is contextual', dv('always') === '0111' && dv('never') === '0000' && dv('bogus') === dv('contextual'), `${dv('always')} ${dv('never')}`);
 }
 
-// ---- 5. VR panel grade & inverse ACES (client/lib/xr/quadgrade.js) ----
+// ---- 5. VR panel grade (client/lib/xr/quadgrade.js) ----
 console.log('\nVR PANEL GRADE (pure)');
 {
   const near = (a, b, e = 1e-9) => a.every((v, i) => Math.abs(v - b[i]) <= e);
@@ -224,32 +225,6 @@ console.log('\nVR PANEL GRADE (pure)');
     if (prevLS) Object.defineProperty(globalThis, 'localStorage', prevLS);
     else delete globalThis.localStorage;
   }
-
-  console.log('INVERSE ACES (the JS twin against three\'s forward)');
-  const src = readFileSync(new URL('../../client/node_modules/three/src/nodes/display/ToneMappingFunctions.js', import.meta.url), 'utf8');
-  const nums = (s) => s.replace(/-\s+/g, '-').match(/-?\d*\.\d+/g).map(Number);
-  const mat = (name) => nums(src.match(new RegExp(`const ${name} = mat3\\(([^)]*)\\)`))?.[1] ?? '');
-  const IN = mat('ACESInputMat'), OUT = mat('ACESOutputMat');
-  const fit = nums(src.match(/const RRTAndODTFit = [\s\S]*?return a\.div\( b \);/)?.[0] ?? '');
-  check('three\'s forward ACES read from source (two 3×3 matrices, five fit constants)', IN.length === 9 && OUT.length === 9 && fit.length === 5, JSON.stringify({ IN, OUT, fit }));
-  const mul3 = (m, v) => [0, 1, 2].map((i) => m[i * 3] * v[0] + m[i * 3 + 1] * v[1] + m[i * 3 + 2] * v[2]);
-  const rrt = (v) => (v * (v + fit[0]) - fit[1]) / (v * (v + fit[2]) * fit[3] + fit[4]);
-  const forward = (c, e) => mul3(OUT, mul3(IN, c.map((x) => x * e / 0.6)).map(rrt)).map((x) => Math.min(1, Math.max(0, x)));
-  const eotf = (s) => (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4), oetf = (l) => (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
-  const worst = {};
-  for (const e of [0.5, 0.78, 1, 1.3]) {
-    let w = 0, at = null;
-    for (let r = 0; r <= 255; r += 5) for (let g = 0; g <= 255; g += 5) for (let b = 0; b <= 255; b += 5) {
-      const back = forward(acesFilmicInverseJS([r, g, b].map((x) => eotf(x / 255)), e), e).map((x) => oetf(x) * 255);
-      const err = Math.max(Math.abs(back[0] - r), Math.abs(back[1] - g), Math.abs(back[2] - b));
-      if (err > w) { w = err; at = [r, g, b]; }
-    }
-    worst[e] = { err: +w.toFixed(4), at };
-  }
-  check('forward ∘ inverse is the identity on the sRGB grid at every exposure (worst < 0.5 of an 8-bit step)', Object.values(worst).every((x) => x.err < 0.5), JSON.stringify(worst));
-  const white = forward(acesFilmicInverseJS([1, 1, 1], 0.78), 0.78);
-  check('white comes back white (within 1e-4, the constants\' 8 places)', white.every((v) => v > 1 - 1e-4), JSON.stringify(white));
-  check('a saturated hue needs a negative linear input (why the shader does not clamp at 0)', acesFilmicInverseJS([eotf(0x8f / 255), eotf(0xe8 / 255), eotf(0xc8 / 255)], 0.78)[0] < 0);
 }
 
 // ---- 6. Headset-seen history & TTL (client/lib/xr/headset_seen.js) ----
@@ -333,6 +308,29 @@ console.log('\nXR NULL FRAMEBUFFER GUARD');
     check('disarmed (the probe\'s --control): never installs', r.handle.installed === false && r.state.drawBuffers === r.drawBuffers); }
 
   check('not the WebGL backend: no handle, nothing to patch', tolerateNullXRFramebuffer({ backend: { isWebGLBackend: false, state: {} }, xr: new THREE.EventDispatcher() }) === null);
+}
+
+// ---- 8. Glow in a headset: whose, and when (client/lib/xr/pcheadset.js, client/lib/render/eyeglow-standing.js) ----
+console.log('\nHEADSET GLOW');
+{
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36', X11 = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36';
+  const RTX = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 Laptop GPU Direct3D11 vs_5_0 ps_5_0, D3D11)', cases = [
+    // what the session is drawn by, and whether that is a PC
+    ['Chrome on Windows, NVIDIA', WIN, RTX, true], ['Firefox on Windows, a name shared by many cards', WIN, 'ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11), or similar', true],
+    ['Linux, AMD', X11, 'AMD Radeon RX 7900 XT (radeonsi, navi31)', true], ['Quest Browser, its desktop-mode name', X11.replace('Chrome', 'OculusBrowser/40.0 Chrome'), 'Adreno (TM) 740', false],
+    ['Quest Browser whose card name is hidden behind a PC\'s', X11.replace('Chrome', 'OculusBrowser/40.0 Chrome'), RTX, false],
+    ['Android XR, a user agent the same as a Linux PC\'s', X11, 'ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)', false], ['a phone chip of AMD design', X11, 'ANGLE (Samsung Xclipse 940, AMD RDNA)', false],
+    ['a browser that names no card', WIN, null, false], ['a masked name', WIN, 'Mozilla', false], ['software drawing', WIN, 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)', false]];
+  const wrong = cases.filter(([, ua, gpu, pc]) => pcHeadset({ ua, gpu }).pc !== pc).map(([n]) => n);
+  check('a PC\'s graphics card is a PC headset; a standalone headset, and anything that can\'t be told, is not', wrong.length === 0, wrong.join(', '));
+
+  const s = setEyeSession({ ...fresh(), warmed: true }), drawing = () => s.smooth >= EARN_S && !s.shed;
+  for (let i = 0; i < EARN_S - 1; i++) eyeGlowSmooth(true); eyeGlowSmooth(false); for (let i = 0; i < EARN_S - 1; i++) eyeGlowSmooth(true);
+  check('glow waits for full rate held without a break: a dropped second starts the wait again', !drawing(), s.smooth);
+  eyeGlowSmooth(true); check('…and comes once it has', drawing(), s.smooth);
+  s.since = 1; const took = shedEyeGlow(), again = shedEyeGlow(); for (let i = 0; i < 100; i++) eyeGlowSmooth(true);
+  check('a session that drops frames loses its glow for good, and says so once', took && !again && !drawing(), JSON.stringify(s));
+  setEyeSession(null);
 }
 
 S.done();

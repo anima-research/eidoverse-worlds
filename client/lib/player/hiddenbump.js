@@ -27,7 +27,7 @@ function eyeTexture() {
 const UNIT = new THREE.BoxGeometry(1, 1, 1);
 const EDGES = new THREE.EdgesGeometry(UNIT);
 function makeMark() {
-  const group = new THREE.Group(); group.name = 'hidden-bump'; group.renderOrder = 999;
+  const group = new THREE.Group(); group.name = 'hidden-bump'; group.renderOrder = 999; group.userData.overlay = true;
   const shell = new THREE.Group(); group.add(shell);
   const lines = [1, 1.04, 1.08].map((k, i) => {
     const l = new THREE.LineSegments(EDGES, new THREE.LineBasicMaterial({ color: TINT, transparent: true, opacity: 0, depthWrite: false }));

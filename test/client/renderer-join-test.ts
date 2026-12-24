@@ -115,7 +115,7 @@ console.log("the entry points wire what this test assumes");
   const drawBlock = m.match(/if\s*\(\s*CONFIG\.drawOnDemand\s*\)\s*\{([^\n]+)\}/)?.[1] ?? "";
   check("main.js disables render, pins non-persistent full detail, and wires setScreenshotPrepare(prepareCapture) under CONFIG.drawOnDemand",
     /setSystemEnabled\(\s*['"]render['"]\s*,\s*false\s*\)/.test(drawBlock)
-    && /setFullDetail\(\s*true\s*,\s*\{\s*persist:\s*false\s*\}\s*\)/.test(drawBlock)
+    && /settings\.hold\(\{ 'quality\.fullDetail': true \}\)/.test(drawBlock)
     && /setScreenshotPrepare\(\s*prepareCapture\s*\)/.test(drawBlock),
     drawBlock.trim());
 }

@@ -14,7 +14,7 @@ export function makePointerLine({ segments = 24, tint = 0x8fb0d6, opacity = 0.85
   const u = uniform(opacity);
   m.opacityNode = attribute('aFade', 'float').mul(u);
   const line = new THREE.Line(g, m);
-  line.userData.opacity = u;
+  line.userData.opacity = u; line.userData.overlay = true;
   line.frustumCulled = false;
   return line;
 }
@@ -48,7 +48,7 @@ export function makeSurfaceDot({ tint = 0xf2f7f5, edge = 0x0b1414 } = {}) {
   for (const [m, o] of [[rim, 1500], [core, 1501]]) { m.renderOrder = o; m.frustumCulled = false; g.add(m); }
   const icon = new THREE.Mesh(new THREE.PlaneGeometry(ICON_RAD / DOT_RAD, ICON_RAD / DOT_RAD), new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, alphaTest: 0.02 }));
   icon.renderOrder = 1502; icon.frustumCulled = false; icon.visible = false; icon.name = 'xr-dot-icon'; g.add(icon);
-  g.userData.parts = { rim, core, icon }; g.userData.kind = 'dot';
+  g.userData.overlay = true; g.userData.parts = { rim, core, icon }; g.userData.kind = 'dot';
   g.visible = false;
   return g;
 }

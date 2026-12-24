@@ -65,7 +65,4 @@ export const entityMeta = new Map();
 export const metaOf = (id) => entityMeta.get(id) ?? null;
 
 // ---- render/governor.js: the quality tier the receipt reads
-export const governorDebug = () => ({ pixelRatio: 1, fullDetail: false, casterBudget: 2, slotCap: 4, emitters: 'high', grass: 1, detailShed: 0 });
-export const getRenderScale = () => 'auto';
-export const getParticleTier = () => 'auto';
-export const getAvatarDetail = () => 'auto';
+export const governorDebug = () => ({ pixelRatio: 1, renderScale: 'auto', fullDetail: false, casterBudget: 2, emitters: 'high', grass: 1, detailShed: 0 });

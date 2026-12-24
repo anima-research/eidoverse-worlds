@@ -8,8 +8,6 @@ import { setMyAvatarPath, wireAvatarSwitch } from '../edit/catalog.js';
 import { toast } from '../ui/ui.js';
 import { net } from '../net.js';
 import { loadBodyPrefs, saveBodyPrefs } from '../../../shared/bodyscale.js';
-import { applyOwnBodyShadow } from '../render/materials.js';
-import { warmDepth, warmLit } from '../render/warmqueue.js';
 
 const want = CONFIG.params.get('avatar') || localStorage.getItem('ew-avatar-name') || 'claude';
 let myAvatarName = want.includes('/') ? want.split('/').pop().replace(/\.(?:vrm|glb).*$/, '') : want;
@@ -78,9 +76,7 @@ function applyMyBodyPrefs(av) {
   const p = myBodyPrefs();
   av.setUserScale?.(p.scale);
   av.setPlateY?.(p.plateY);
-  applyOwnBodyShadow(av, { warm: warmDepth, lit: warmLit, still: () => me === av }).catch((e) => report('my shadow', e));
 }
-bus.on('my-shadow', () => { if (me) applyMyBodyPrefs(me); });
 /** Profile › Avatar writes here: { scale?, plateY? } for the body you have on, saved and worn at once. `name` is for a
  *  write that outlived its body (bodies.js's rest-timer save after a switch): saved under it, worn only if still on. */
 export function setMyBodyPref(patch, name = getMyAvatarName()) {
@@ -121,6 +117,7 @@ wireAvatarSwitch(async (path, name) => {
     setMyAvatarPath(path);
     setMe(next);
     localStorage.setItem('ew-avatar-name', name);
+    { const u = new URL(location.href); if (u.searchParams.has('avatar')) { u.searchParams.delete('avatar'); history.replaceState(null, '', u); } }   // the link's body is the one I arrived in: a refresh wears this one
     contributeThumbnail(name, next.vrm, CONFIG.token, { path });
     if (net.joined) {
       const { sendJoin } = await import('../net.js');

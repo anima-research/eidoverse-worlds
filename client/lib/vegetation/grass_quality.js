@@ -1,29 +1,17 @@
-export const GRASS_QUALITY = ['full', 'medium', 'low', 'off'];
 export const QUALITY_DENSITY = { full: 1, medium: 0.6, low: 0.35, off: 0 };
 
-const KEY = 'ew-grass-quality';
-
-/** The dial state. `store` is localStorage in the browser, anything with
- *  getItem/setItem in tests, or absent (state then lives for the session). */
-export function makeGrassQuality(store) {
-  const saved = store?.getItem?.(KEY);
-  let quality = GRASS_QUALITY.includes(saved) ? saved : 'full';
+/** The grass budget: `readQuality()` is the viewer's cap (settings.js grass.density); the governor's session dial
+ *  is held here, and the field draws the lower of the two. */
+export function makeGrassQuality(readQuality) {
   let shed = 1;
   return {
     /** the resident's chosen level ('full' | 'medium' | 'low' | 'off') */
-    get quality() { return quality; },
+    get quality() { return readQuality(); },
     /** the governor's session dial, before the cap is applied */
     get shed() { return shed; },
     /** the resident's cap as a density factor */
-    get cap() { return QUALITY_DENSITY[quality]; },
-    effective() { return Math.min(QUALITY_DENSITY[quality], shed); },
-    /** choose a level; unknown names are refused, the current level stands */
-    setQuality(q) {
-      if (!GRASS_QUALITY.includes(q)) return quality;
-      quality = q;
-      store?.setItem?.(KEY, q);
-      return quality;
-    },
+    get cap() { return QUALITY_DENSITY[readQuality()]; },
+    effective() { return Math.min(QUALITY_DENSITY[readQuality()], shed); },
     /** the governor's handle — clamped to [0, 1] */
     shedTo(f) {
       shed = Math.min(1, Math.max(0, Number.isFinite(f) ? f : 1));

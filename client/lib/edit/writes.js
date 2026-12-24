@@ -84,6 +84,8 @@ const take = (pairs) => { const g = ++gens; for (const [id, k] of pairs) newest.
 export const hold = (ids, comps = ['transform']) => take(ids.flatMap((id) => comps.map((k) => [id, k])));
 /** Put back where the log has it the properties of each of `ids` that generation `g` is still the newest edit of (0 holds nothing). */
 export function putBack(g, ids) { for (const id of ids) { const ks = g ? POSE.filter((k) => newest.get(slot(id, k)) === g) : []; if (ks.length) revertPose(id, ks); } }
+/** The generation that holds where `id` stands: the newest edit or drag of it (0: none yet). */
+export const poseHeldBy = (id) => newest.get(slot(id, 'transform')) ?? 0;
 /** Is generation `g` still the newest edit of some property of `id`'s pose? */
 export const holds = (g, id) => !!g && POSE.some((k) => newest.get(slot(id, k)) === g);
 const posedBy = (req) => writesOf(req).filter(([, k]) => POSE.includes(k));
@@ -123,7 +125,7 @@ function lockRounds(req) {
   return Math.max(8, seen.size);
 }
 const dropAct = (stack, act) => { const i = stack.lastIndexOf(act); if (i >= 0) stack.splice(i, 1); };
-const remember = (act) => { undoStack.push(act); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; };
+const remember = (act) => { undoStack.push(act); if (undoStack.length > OP.UNDO_DEPTH) undoStack.shift(); redoStack.length = 0; };
 async function sendNow(req, { what = req.verb, record = true } = {}) {
   const posed = posedBy(req); const mine = [...new Set(posed.map(([id]) => id))]; const g = posed.length ? take(posed) : 0;
   bus.emit('edit-sending', { req, what });
@@ -184,7 +186,7 @@ async function undo1() {
   if (act === undefined) { flashHint('nothing of yours to undo here'); return { ok: false, refused: { code: 'nothing' } }; }
   const r = await send({ verb: 'undo', args: { act } }, { what: 'undo', record: false });
   if (r.ok) { dropAct(undoStack, act); redoStack.push(r.act); flashHint(`undid your act ${act}${r.notes?.some((n) => n.skipped) ? ' (some of it had been changed since: kept theirs)' : ''}`); }
-  else if (['nothing', 'conflict', 'physical', 'founding'].includes(r.refused?.code) && undoStack.at(-1) === act) undoStack.pop();
+  else if (['nothing', 'conflict', 'physical', 'founding', 'undo-unavailable'].includes(r.refused?.code) && undoStack.at(-1) === act) undoStack.pop();
   return r;
 }
 async function redo1() {
