@@ -192,7 +192,10 @@ try {
   check("aid1 upload credits the proven agent identity, not forged ?by=", agGlb1.status === 200 && m1?.by === "ferro", `status=${agGlb1.status} by=${m1?.by}`);
   const agGlb2 = await fetch(`${HTTP}/upload?name=hijacked&by=other`, { method: "POST", body: minGlb, headers: { cookie: a1.cookie, "sec-fetch-site": "same-origin" } });
   const m2 = agHash ? readModelMan()[agHash] : null;
-  check("re-uploading an existing catalog model preserves original by, ts, and name", agGlb2.status === 200 && m2?.by === m1?.by && m2?.ts === m1?.ts && m2?.name === "orig", JSON.stringify({ m1, m2 }));
+  check("re-uploading an existing catalog model by another user preserves original by, ts, and name", agGlb2.status === 200 && m2?.by === m1?.by && m2?.ts === m1?.ts && m2?.name === "orig", JSON.stringify({ m1, m2 }));
+  const agGlb3 = await fetch(`${HTTP}/upload?name=fixed-name`, { method: "POST", body: minGlb, headers: { authorization: `Bearer ${upTok}` } });
+  const m3 = agHash ? readModelMan()[agHash] : null;
+  check("original uploader re-uploading their own model can fix its name while preserving by and ts", agGlb3.status === 200 && m3?.by === m1?.by && m3?.ts === m1?.ts && m3?.name === "fixed-name", JSON.stringify({ m1, m3 }));
   check("...the cookie from another site's page is not taken", (await upAs({ cookie: a1.cookie, "sec-fetch-site": "same-site" })).status === 401);
   check("no session, no key → 401", (await upAs({ "sec-fetch-site": "same-origin" })).status === 401);
   const spectOnly = await auth(mint({ sub: "human:discord:7770001", name: "Watcher", scopes: ["worlds:spectate"] }));

@@ -120,6 +120,16 @@ function visible(el) {
   return r;
 }
 
+function applyCompact(room) {
+  strip.classList.remove('compact');
+  strip.style.maxWidth = '';
+  const fullW = strip.scrollWidth || strip.offsetWidth;
+  const compact = chips.size > 0 && room > 0 && fullW > room;
+  strip.classList.toggle('compact', compact);
+  for (const { el, spec } of chips.values()) el.title = compact ? spec.label : '';
+  strip.style.maxWidth = room > 0 ? `${Math.round(room)}px` : '';
+}
+
 function place() {
   if (!strip) return;
   strip.hidden = chips.size === 0;
@@ -144,7 +154,7 @@ function place() {
       else hi = Math.max(hi, r.right);
     }
     const room = Math.max(0, end - hi - GAP);
-    strip.style.maxWidth = `${Math.round(room)}px`;
+    applyCompact(room);
     const h = strip.offsetHeight || 22;
     strip.style.left = `${Math.round(hi + GAP)}px`;
     strip.style.top = `${Math.round(cy - h / 2)}px`;
@@ -153,10 +163,14 @@ function place() {
     let lo = hud.left, hi = hud.right;
     for (const g of glyphs) if (g.top <= cy && g.bottom >= cy) { lo = Math.min(lo, g.left); hi = Math.max(hi, g.right); }
     let end = edge === 'right' ? 0 : innerWidth;
-    const pill = visible(document.getElementById('command-bar-pill'));
-    if (pill && pill.top <= cy && pill.bottom >= cy) end = edge === 'right' ? Math.max(end, pill.right + GAP) : Math.min(end, pill.left - GAP);
-    const room = Math.max(80, edge === 'right' ? lo - GAP - end : end - hi - GAP - 4);
-    strip.style.maxWidth = `${Math.round(room)}px`;
+    for (const sel of ['#command-bar-pill', '.frame[data-frame="actions"]']) {
+      const ob = visible(document.querySelector(sel));
+      if (!ob || ob.top > cy + 12 || ob.bottom < cy - 12) continue;
+      if (edge === 'right') { if (ob.right <= lo) end = Math.max(end, ob.right + GAP); }
+      else { if (ob.left >= hi) end = Math.min(end, ob.left - GAP); }
+    }
+    const room = Math.max(0, edge === 'right' ? lo - GAP - end : end - hi - GAP - (end === innerWidth ? 4 : 0));
+    applyCompact(room);
     const w = strip.offsetWidth;
     const h = strip.firstElementChild?.offsetHeight || strip.offsetHeight || 22;
     const x = edge === 'right' ? lo - GAP - w : hi + GAP;
@@ -166,6 +180,8 @@ function place() {
     const cx = hud.left + hud.width / 2;
     let lo = hud.top, hi = hud.bottom;
     for (const g of glyphs) if (g.left <= cx && g.right >= cx) { lo = Math.min(lo, g.top); hi = Math.max(hi, g.bottom); }
+    strip.classList.remove('compact');
+    for (const { el } of chips.values()) el.title = '';
     strip.style.maxWidth = '';
     const h = strip.offsetHeight;
     const y = edge === 'bottom' ? lo - GAP - h : hi + GAP;
