@@ -52,7 +52,7 @@ import { tee } from '../base.js';
 import { settings } from '../settings.js';
 import { screenWhite } from './tonemap.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
-import { pass, mrt, output, diffuseColor, texture, vec4, float, renderOutput } from 'three/tsl';
+import { pass, mrt, output, texture, vec4, float, renderOutput } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa as smaaNode } from 'three/addons/tsl/display/SMAANode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
@@ -60,7 +60,7 @@ import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
 import { makePrePass } from './prepass.js';
 import { makeAo, sceneContext, aoVisibility, SSAO_ABSENT } from './ao.js';
 import { makeSsr, screenReflection } from './ssr.js';
-import { makeSsil, SSIL_ABSENT } from './ssil.js';
+import { makeSsil, albedoOutput, SSIL_ABSENT } from './ssil.js';
 import { makeTaa, taaVelocityOutput, taaReactiveOutput, TAA_SAMPLES } from './taa.js';
 import { makeHelperPass } from './helpers.js';
 import { deband } from './deband.js';
@@ -175,8 +175,8 @@ function wanted() {
 const MRTS = new Map();
 const sceneMrt = (albedo, vel) => {
   const k = `${albedo}${vel}`; if (MRTS.has(k)) return MRTS.get(k);
-  const m = mrt({ output, ...(albedo && { diffuseColor }), ...(vel && { velocity: taaVelocityOutput(), reactive: taaReactiveOutput() }) });
-  if (vel) for (const k of ['velocity', 'reactive']) m.setBlendMode(k, new THREE.BlendMode(THREE.MaterialBlending));   // a transparent surface's 0 blends to no change (TV7)
+  const m = mrt({ output, ...(albedo && { diffuseColor: albedoOutput() }), ...(vel && { velocity: taaVelocityOutput(), reactive: taaReactiveOutput() }) });
+  for (const k of [albedo && 'diffuseColor', vel && 'velocity', vel && 'reactive']) if (k) m.setBlendMode(k, new THREE.BlendMode(THREE.MaterialBlending));   // a transparent surface's 0 blends to no change (TV7, PXI3)
   MRTS.set(k, m); return m;
 };
 

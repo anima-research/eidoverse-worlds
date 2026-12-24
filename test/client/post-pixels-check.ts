@@ -536,6 +536,7 @@ try {
     wall.position.set(0, 6, -1); S.add(wall);
     const panel = new T.Mesh(new T.PlaneGeometry(0.4, 0.4).rotateX(-Math.PI / 2), new T.MeshBasicNodeMaterial({ color: new T.Color().setRGB(0.05, 0.05, 0.05, T.LinearSRGBColorSpace) }));
     panel.position.set(1.2, 0.01, -0.7); S.add(panel);
+    const pane = new T.Mesh(panel.geometry, new T.MeshBasicNodeMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })); pane.position.set(0.6, 0.01, -0.7); S.add(pane);   // a label's clear edge
     const amb = new T.AmbientLight(0xffffff, Math.PI * 0.5);
     // no tone curve for these frames (the sky re-applies the world's ~1 Hz, so each frame sets it): the picture is linear
     // light through the sRGB transfer, so a row can compare radiances
@@ -557,7 +558,7 @@ try {
     g.__want.ssil = null; a.S.remove(a.wall); a.S.add(a.amb); const ref = await p.settle(a.plainF); a.S.remove(a.amb); a.S.add(a.wall);
     let darker = 0; for (let i = 0; i < plain.length; i += 4) for (let c = 0; c < 3; c++) if (on[i + c] < plain[i + c] - 1) darker++;
     const out = { passes: d.passes, failed: d.failed, near: pts.slice(0, 2).map((q) => [L(plain, ...q), L(on, ...q), L(ref, ...q)]), far: [L(plain, ...pts[2]), L(on, ...pts[2])],
-      panel: [L(plain, 1.2, 0.01, -0.7), L(on, 1.2, 0.01, -0.7)], darker };
+      panel: [L(plain, 1.2, 0.01, -0.7), L(on, 1.2, 0.01, -0.7)], pane: [L(on, 0.3, 0, -0.7), L(on, 0.6, 0.01, -0.7)], darker };
     out.nearLin = out.near.map((n) => n.map(toLin));
     await a.ilF(); a.restore(); return out;`);
   console.log(`  · ${JSON.stringify(il)}`);
@@ -567,6 +568,7 @@ try {
     il.nearLin.every((n: number[]) => n[2] > 0.1 && Math.abs(n[1] - n[2]) <= 0.25 * n[2]), JSON.stringify({ display: il.near, linear: il.nearLin }));
   check("PXI1 …and falls off away from the wall (1.25 m out, dimmer than at its foot)", il.far[1] < il.near[0][1], JSON.stringify(il));
   check("PXI3 an unlit surface receives no bounce (Godot's SSIL is ambient light): the dark panel on the lit floor stays as it is", Math.abs(il.panel[1] - il.panel[0]) <= 1, JSON.stringify(il.panel));
+  check("PXI3 …and what is clear changes nothing: under a clear pane (a name label's edge) the floor keeps its own bounce (red 12-23: a grey box round every name)", il.pane[0] > 20 && Math.abs(il.pane[1] - il.pane[0]) <= 3, JSON.stringify(il.pane));
 
   // PXI4: a small bright emitter (radiance 30, a 6 cm sphere) over the floor, no wall: its bounce must not sparkle (Godot gathers from
   // the colour's 5th mip; three's SSGI from the full-size colour gave a few rays per pixel a radiance of 30: R-TEST, 12-09)
