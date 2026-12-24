@@ -166,13 +166,14 @@ function drawOne(g, eyes, half, draw) {
 }
 /** Programs a mirror's picture needs that the frame did not make (with a post effect on, the frame is drawn into another kind of
  *  target): made ahead, off the frame, while the glass is still metal. `key`: what they were made for. */
-function makeReady(g, key, eyes, people) {
+function makeReady(g, key, people) {
   if (g.warming === key) return; g.warming = key;
+  let done = null;   // null when it is this one's turn and no eye sees the glass any more: asked again when one does
   void warm('mirror', async () => {
-    if (!glasses.has(g.id)) return; let done;
-    asMirror(people, performance.now(), () => drawOne(g, eyes.slice(0, 1), true, (cam) => { done ??= renderer.compileAsync(scene, cam); }));
+    if (!glasses.has(g.id)) return;
+    asMirror(people, performance.now(), () => drawOne(g, eyesNow(), true, (cam) => { done ??= renderer.compileAsync(scene, cam); }));
     await done;
-  }, { p: P_AMBIENT }).then(() => { if (g.warming === key) { g.warming = ''; g.ready = key; } });
+  }, { p: P_AMBIENT }).then(() => { if (g.warming === key) { g.warming = ''; if (done) g.ready = key; } });
 }
 
 /** The next frame shows every mirror in reach at once, with nothing made ahead (a still: capture.js). */
@@ -187,7 +188,7 @@ export function drawMirrors(drawWorld) {
     if (how !== 'off' && !failed) {
       const eyes = eyesNow(), near = choose(eyes), key = `${people}|${renderer.samples}`;
       for (const { g, d } of near) {
-        if (g.ready !== key && !now) { makeReady(g, key, eyes, people); continue; }
+        if (g.ready !== key && !now) { makeReady(g, key, people); continue; }
         const waiting = globalThis.__syncGate?.deferred ?? 0;
         asMirror(people, t0, () => drawOne(g, eyes, how !== 'full', people ? (cam) => renderer.render(scene, cam) : drawWorld));
         if (!now && (globalThis.__syncGate?.deferred ?? 0) - waiting > MANY) g.since = t0 + HOLD_MS;   // a new sky, a room's reflections: every lit thing at once

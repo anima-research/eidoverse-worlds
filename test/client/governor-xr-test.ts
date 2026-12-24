@@ -49,6 +49,12 @@ const r1 = ratios.length, p1 = pixelMoves();
 for (let i = 0; i < 40; i++) tick(40);
 check('headset, sustained mid fps (cruise regime): no pixel-ratio write', ratios.length === r1 && pixelMoves() === p1, { writes: ratios.slice(r1), hist: hist().slice(-4) });
 
+// 2b. A glowing headset session that drops frames loses its glow, and the governor's second runs to its end: it threw there (12-23)
+{ const E: any = await import('../../client/lib/render/eyeglow-standing.js'), glowing = E.setEyeSession({ ...E.fresh(), warmed: true, since: 1 }); let threw = '';
+  tick(72); try { for (let i = 0; i < 4; i++) tick(12); } catch (e) { threw = String(e); }
+  check('headset, slow, glow drawn: the glow goes, and nothing throws', glowing.shed && !threw && hist().some((h) => h.startsWith('− glow')), { threw, shed: glowing.shed, hist: hist().slice(-4) });
+  E.setEyeSession(null); }
+
 // 3. FAST seconds in a headset, starting BELOW base (shed on the desktop first — otherwise restore has nothing to raise
 //    and the check could never fail): restore must not raise the ratio while presenting
 stub.renderer.xr.isPresenting = false;

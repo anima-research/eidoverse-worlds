@@ -125,7 +125,7 @@ export function makeLampShadows() {
           .Else(() => { s.assign(select(l.z.lessThan(0), -1, 1)); z.assign(m.z); xy.assign(vec2(l.x.mul(s).negate(), l.y)); face.assign(4); });
           face.addAssign(select(s.lessThan(0), 1, 0)); corner.addAssign(vec2(face.mod(3), face.div(3).floor()).mul(n));
         });
-        z.assign(max(z, NEAR)); return { z, corner, at: vec2(xy.x, xy.y.negate()).div(z.mul(tan)).mul(0.5).add(0.5).clamp(0, 1).mul(n).toVar() };
+        z.assign(max(z, NEAR)); return { z, corner, at: vec2(xy.x, xy.y.negate()).div(z.mul(tan)).mul(0.5).add(0.5).mul(n).clamp(GUARD, n.sub(GUARD)).toVar() };   // a ray past a spot's square (a soft shadow's disk, a cone over 86°) reads the square's own edge, never the next lamp's
       };
       const compare = (t, d) => texture(depth, t.div(sq.w)).depth(layer).compare(d);
       const plain = () => {
@@ -135,7 +135,7 @@ export function makeLampShadows() {
         return sum.div(144);
       };
       const soft = softLamp(builder, { ray, size: c.z, texel: tan.mul(2).div(n), project, compare: (p, z) => compare(p.corner.add(p.at), toMap(z).min(1)),
-        inverse: (p) => inverse(textureLoad(depth, ivec2(p.corner.add(p.at.min(n.sub(0.5))))).depth(layer)) }, plain);
+        inverse: (p) => inverse(textureLoad(depth, ivec2(p.corner.add(p.at))).depth(layer)) }, plain);
       out.assign(mix(1, soft ?? plain(), a.y));
     });
     return out;

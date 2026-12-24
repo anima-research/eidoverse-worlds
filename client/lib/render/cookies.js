@@ -16,7 +16,7 @@ import { Fn, If, dFdx, dFdy, float, int, log2, max, positionWorld, renderGroup, 
 export const COOKIE_PX = 512, COOKIES = 16;
 let array = null, load = null, inUse = () => new Set();
 const layers = new Map();   // picture → {layer, ready}; a picture whose load failed or may not be fetched is in `failed`
-const failed = new Set();
+const failed = new Set(), leftOut = new Set();   // leftOut: those there was no room for, each said once
 
 /** The array, made when the first lamp asks. */
 function arrayTexture() {
@@ -51,7 +51,7 @@ export function cookieLayer(src) {
   let free = -1; const taken = new Set([...layers.values()].map((x) => x.layer));
   for (let i = 0; i < COOKIES && free < 0; i++) if (!taken.has(i)) free = i;
   if (free < 0) { const now = inUse(); for (const [s, x] of layers) if (!now.has(s)) { layers.delete(s); free = x.layer; break; } }
-  if (free < 0) { failed.add(src); console.warn(`[cookies] more than ${COOKIES} different pictures on lamps: ${src} is left out`); return -1; }
+  if (free < 0) { if (!leftOut.has(src)) { leftOut.add(src); console.warn(`[cookies] more than ${COOKIES} different pictures on lamps: ${src} is left out until one of them goes`); } return -1; }
   const made = { layer: free, ready: false }; layers.set(src, made); void fill(src, made); return -1;
 }
 export const cookieDebug = () => ({ px: COOKIE_PX, max: COOKIES, layers: Object.fromEntries([...layers].map(([s, e]) => [s, { ...e }])), failed: [...failed] });

@@ -323,6 +323,9 @@ if (CASE) {
     renderer._compilationPromises = []; scene.onBeforeRender?.(renderer, scene, camera, null); const h2 = ho(A); renderer._compilationPromises = null;   // programs made ahead run the hook too, and draw nothing
     scene.onBeforeRender?.(renderer, scene, camera, null);
     check('M14b a shadow pass, or a compile, is never the deciding render: the next view is', h1 === h0 + 1 && h2 === h1 && ho(A) === h1 + 1 && cache(A).reason === 'matrix', { h0, h1, h2, c: cache(A) });
+    const glass = new THREE.PerspectiveCamera(); glass.userData.renderLane = 'mirror'; glass.position.set(0, 1, -30); glass.updateMatrixWorld(true);
+    chair.position.z += 0.2; const p1 = passes, a1 = ho(A); frame(16, [glass]); const p2 = passes, a2 = ho(A); frame(16, [glass, camera]);
+    check('M14c a mirror\'s picture, drawn before the view with your own body shown in it, draws no map: the view after it does', p2 === p1 && a2 === a1 && ho(A) === a1 + 1 && passes === p1 + 6, { mirror: p2 - p1, both: passes - p2 }); chair.position.z -= 0.2;
     frames(3); }
 
   console.log('A CAPTURE RIGHT AFTER A CASTER MOVES');

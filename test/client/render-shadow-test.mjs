@@ -155,4 +155,11 @@ rig.releaseLight('lamp:big'); for (let i = 0; i < 3; i++) tick();
 check('Z1 only a lamp that has a size and casts puts the soft filter in the lit programs; the viewer\'s setting takes it out again; on WebGL 2 never',
   gl === '' && none === '' && dark.held === '' && plain.held === '' && big.held === 'soft-lamp' && off === '', { gl, none, dark, plain, big, off });
 
+// K: the pictures spotlights shine through (render/cookies.js)
+{ const K = await import('../../client/lib/render/cookies.js'), all = Array.from({ length: K.COOKIES + 1 }, (_, i) => `p${i}`), warn = console.warn; let lamps = new Set(all), said = 0;
+  K.setCookieSource(() => new Promise(() => {})); K.setCookieUsers(() => lamps); console.warn = () => { said++; };
+  for (let f = 0; f < 3; f++) for (const p of all) K.cookieLayer(p);
+  const last = all.at(-1), full = last in K.cookieDebug().layers; lamps = new Set(all.slice(1)); K.cookieLayer(last); console.warn = warn;
+  check('K1 one picture more than there is room for is left out, said once, and shown as soon as a lamp lets go of another', !full && said === 1 && last in K.cookieDebug().layers, { full, said, layers: Object.keys(K.cookieDebug().layers).length }); }
+
 S.done();

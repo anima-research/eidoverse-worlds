@@ -146,6 +146,7 @@ export function initShadowCache({ places, draw, skip }) {
   scene.onBeforeRender = function (r, sc, cam, ...rest) {
     if (typeof before === 'function') before.call(this, r, sc, cam, ...rest);
     if (!_cacheArmed || sc !== scene || scene.overrideMaterial || r?._compilationPromises) return;   // a compile draws nothing: its pass would never come
+    if (cam.userData.renderLane === 'mirror') return;   // drawn before the frame, from behind the glass and with your own body shown: it reads the maps as they are, and the frame draws them (mirrors.js)
     _cacheArmed = false;
     shadowCacheCheck(cam);
     _draw(r, sc, cam, _toDraw);
