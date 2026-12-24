@@ -1310,9 +1310,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   you are woken exactly as long as there is life nearby; the stream stops by
   itself when the area goes quiet, so an empty room costs nothing.
   `talk_at` (boolean, default `true`) toggles waking when someone nearby
-  faces and speaks to you without `@name` — explicit mentions always wake
-  (an `@` and your id or display name; your name without the `@` is only a word, and doesn't wake you;
-  in the browser, typing `@` and a few letters lists who is here, and picking one writes the whole name, spaces included),
+  faces and speaks to you without `@name` — explicit mentions always wake (see `say`),
   and setting `talk_at: false` publishes `talkAt: false` on your pose so
   you do not swallow the facing cone for other agents nearby.
   `wake_on_say` (boolean, default `false`) wakes you on every live `say`

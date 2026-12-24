@@ -21,7 +21,7 @@ export function canPlayAnim(me, name) {
   return Boolean(clips && Object.hasOwn(clips, name) && me.actions?.[name]);
 }
 /** One press of an anim's button: play it, or stop it if it is the loop already playing. False: this body can't. */
-export function triggerAnim(name, { highlight = false, onPaint = null } = {}) {
+export function triggerAnim(name) {
   const me = getMe();
   if (me && !canPlayAnim(me, name)) {
     bus.emit('anim-unsupported', { name });
@@ -31,7 +31,7 @@ export function triggerAnim(name, { highlight = false, onPaint = null } = {}) {
   if (loopAnim(name)) return true;
   me?.playOnce(name);
   myState.anim = name;
-  if (highlight) { litAnim = name; litUntil = performance.now() + 1500; onPaint?.(); }
+  litAnim = name; litUntil = performance.now() + 1500;
   return true;
 }
 
@@ -102,7 +102,7 @@ export function initActionBar() {
       b.dataset.baseTitle = b.title;
       const em = ANIM_ICONS[name] ?? GLYPH[name] ?? '✨';
       b.innerHTML = emojiRenders(em) ? `<span class="tile-glyph">${escapeHtml(em)}</span>` : `<span class="tile-word">${escapeHtml(name)}</span>`;
-      b.onclick = () => { triggerAnim(name, { highlight: true, onPaint: paint }); paint(); };
+      b.onclick = () => { triggerAnim(name); paint(); };
       grid.appendChild(b);
       tiles.set(name, b);
       unregs.push(registerAction({ id: `bar:${name}`, title: name, group: 'action bar', keywords: ['action', 'gesture'],
@@ -165,7 +165,7 @@ const nameSvg = (t) => `<svg xmlns="http://www.w3.org/2000/svg" width="52" heigh
 export function ringActionEntries() {
   return [
     ...POSTURES.map((k) => ({ svg: nameSvg(k), label: k, on: () => (k === 'lie' ? getPosture() === 'lie' : k === 'sit' ? getPosture() === 'sit' : false), close: true, act: () => posture(k) })),
-    ...ANIM_ORDER.map((name) => ({ svg: nameSvg(name), label: name, on: () => getPosture() === name, close: true, act: () => { triggerAnim(name); } })),
+    ...ANIM_ORDER.map((name) => ({ svg: nameSvg(name), label: name, on: () => getPosture() === name, close: true, act: () => triggerAnim(name) })),
     ...['unstuck', 'respawn'].map((cmd) => ({ svg: nameSvg(cmd), label: cmd, close: true, act: () => bus.emit('command', { cmd }) })),
   ];
 }

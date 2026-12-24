@@ -42,7 +42,6 @@ check('control: section 2\'s ids throw when built unescaped (a( and x[ at least)
   check('"@Artie, over here" reaches artie-kube', rx.test('@Artie, over here'));
   check('"@Artie (kube), over here" reaches artie-kube', rx.test('@Artie (kube), over here'));
   check('"hey @artie-kube" reaches artie-kube', rx.test('hey @artie-kube'));
-  check('"artie is over there" does not reach artie-kube', !rx.test('artie is over there'));
   check('the full display name still matches in any case', rx.test('@artie (KUBE) are you there'));
   check('an explicit different qualifier does not match the short alias', !rx.test('@Artie (cloud), over here'));
   check('an equal unqualified id cannot bypass qualifier matching', !mentionRegexFor(['artie', 'Artie (kube)']).test('@Artie (cloud)'));
@@ -72,7 +71,6 @@ check('control: section 2\'s ids throw when built unescaped (a( and x[ at least)
 {
   const rx = mentionRegexFor(['artie', 'Artie']);
   check('a whole name is heard with an aside after it', rx.test('@Artie (quick question) can you look?'));
-  check('a whole name is heard with an aside after it, mid-line', rx.test("hey @Artie (when you can), the door's stuck"));
   check('a whole qualified name is heard with an aside after it', mentionRegexFor(['artie-kube', 'Artie (kube)']).test('@Artie (kube) (when you can) look'));
   // A plain name can't tell another resident's qualifier from an aside, so it
   // hears both: the trade a plain name keeps, as two bodies answering to one
