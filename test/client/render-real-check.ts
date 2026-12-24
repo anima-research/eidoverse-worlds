@@ -243,6 +243,9 @@ try {
   const lsSnap = await lsRead("ls-snap");
   const lsOff0 = await asks(false);
   check("(setup) The lamp's owner turns its shadows off.", lsOff0?.ok, JSON.stringify(lsOff0));
+  // told to stop casting, a lamp fades its shadow out (casters.js FADE_MS) and then gives its map back: a fast machine draws the frames
+  // settle asks for before that, and the picture shows the last of the shadow
+  await until("The lamp's shadow has faded out.", () => js("return (await import('/lib/render/lightrig.js')).rigDebug().shadows.places.every((p) => !String(p.holder).includes(globalThis.__ls.id));"), { ms: 30000 });
   await settle("the lamp's shadows off", 5, 10);
   const lsOff = await lsRead("ls-off");
   const lsEv = JSON.stringify({ lsOn, lsMoved, lsSnap, lsOff }), ls1 = seen([lsOn]), ls2 = seen([lsOn, lsOff]), ls4 = seen([lsOn, lsMoved]), ls5 = seen([lsMoved, lsSnap]);
