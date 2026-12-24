@@ -30,7 +30,7 @@ export function originalRung(rel: string): string | null {
 }
 /** The original file a library-style path names on this host (the store's blob, or the library's own file), or null. */
 export function originalOf(rel: string): string | null {
-  if (typeof rel !== "string" || !/\.(glb|vrm)$/i.test(rel)) return null;
+  if (typeof rel !== "string" || !/\.(glb|vrm|gi)$/i.test(rel)) return null;
   const base = originalRung(rel); return base ? inside(base, rel) : null;
 }
 /** The full sha256 of the original bytes a path names on this host, or null (no such file). */
@@ -55,7 +55,7 @@ export function noteEido(hex: string, rel: string) { if (/^[0-9a-f]{64}$/.test(h
 export function eidoRel(hex: string): string | null {
   if (!/^[0-9a-f]{64}$/.test(hex)) return null;
   if (checked.has(hex)) return checked.get(hex)!;
-  const cands = [load()[hex], ...["glb", "vrm"].map((x) => `store/${hex.slice(0, 16)}.${x}`)].filter((x): x is string => typeof x === "string");
+  const cands = [load()[hex], ...["glb", "vrm"].map((x) => `store/${hex.slice(0, 16)}.${x}`), `store/gi/${hex.slice(0, 16)}.gi`].filter((x): x is string => typeof x === "string");
   for (const rel of cands) if (contentAddressOf(rel) === hex) { checked.set(hex, rel); return rel; }
   return null;
 }

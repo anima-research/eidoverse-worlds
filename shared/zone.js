@@ -1,11 +1,21 @@
 import { worldPose, offChain } from "./protocol/simlayer.js";
 import { qRotate, qConj } from "./rot.js";
+import { lightDefault } from "./protocol/componentspec.js";
 import { waterParams, mediumAt, waveHeight, inBox, excludes, MAX_WATER, MAX_AIR } from "./water.js";
 import { TAPER_START } from "./sound.js";
 
 const fin = Number.isFinite;
 const v3 = (x) => Array.isArray(x) && x.length === 3 && x.every(fin);
 const cmp = (a, b) => a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Thing `id`'s box zone as it stands in world space: {center, q, size (along its own axes), scale, toLocal(p)}. Null when it has no box, or
+ *  a global one, or is switched off, itself or by what it hangs under. */
+export function boxZoneOf(st, id, poseOf = (x) => worldPose(st, x)) {
+  const z = st.entities[id]?.c?.zone; if (id === "@world" || z?.shape !== "box" || z.global === true || !v3(z.size) || offChain(st, id)) return null;
+  const pose = poseOf(id); if (!pose) return null;
+  const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1], q = Array.isArray(pose.q) && pose.q.length === 4 && pose.q.every(fin) ? [...pose.q] : [0, 0, 0, 1], center = [...pose.pos];
+  return { center, q, size: z.size.map((x, i) => Math.abs(x) * scale[i]), scale, toLocal: (p) => qRotate(qConj(q), [p[0] - center[0], p[1] - center[1], p[2] - center[2]]) };
+}
 
 /** {bodies, exclusions} in the order they apply (priority ascending, then id: the last one a point is in wins, mediumAt's rule).
  *  A body is {id, global, priority, water, center, size, q, toLocal, top, bottom}; @world's level is the one global body
@@ -17,11 +27,8 @@ export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
     const c = st.entities[id]?.c ?? {};
     if (id === "@world") { if (c.water && fin(c.water.level)) bodies.push({ id, global: true, priority: -Infinity, water: c.water, top: c.water.level }); continue; }
     const wet = c.water && typeof c.water === "object", dry = c["water-exclusion"] && typeof c["water-exclusion"] === "object";
-    if (!(wet || dry) || c.zone?.shape !== "box" || c.zone.global === true || !v3(c.zone.size) || offChain(st, id)) continue;
-    const pose = poseOf(id); if (!pose) continue;
-    const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1], q = pose.q ?? [0, 0, 0, 1], center = [...pose.pos];
-    const size = c.zone.size.map((x, i) => Math.abs(x) * scale[i]);
-    const toLocal = (p) => qRotate(qConj(q), [p[0] - center[0], p[1] - center[1], p[2] - center[2]]);
+    const box = wet || dry ? boxZoneOf(st, id, poseOf) : null; if (!box) continue;
+    const { center, size, q, scale, toLocal } = box;
     const priority = Number.isInteger(c.zone.priority) ? c.zone.priority : 0;
     if (wet) {
       const zoneTop = center[1] + size[1] / 2, bottom = center[1] - size[1] / 2;
@@ -46,14 +53,27 @@ export function physicsVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}
     const priority = Number.isInteger(c.zone.priority) ? c.zone.priority : 0, factor = fin(a.factor) && a.factor > 0 ? a.factor : 1;
     const modes = Array.isArray(a.modes) && a.modes.length ? a.modes : null;
     if (c.zone.global === true) { out.push({ id, global: true, priority, kind: a.kind, factor, modes }); continue; }
-    if (c.zone.shape !== "box" || !v3(c.zone.size)) continue;
-    const pose = poseOf(id); if (!pose) continue;
-    const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1], q = pose.q ?? [0, 0, 0, 1], center = [...pose.pos];
-    out.push({ id, global: false, priority, kind: a.kind, factor, modes, size: c.zone.size.map((x, i) => Math.abs(x) * scale[i]), toLocal: (p) => qRotate(qConj(q), [p[0] - center[0], p[1] - center[1], p[2] - center[2]]) });
+    const box = boxZoneOf(st, id, poseOf); if (box) out.push({ id, global: false, priority, kind: a.kind, factor, modes, size: box.size, toLocal: box.toLocal });
   }
   return out.sort(cmp);
 }
+/** The reflection probes (componentspec reflection-probe on a box zone) in world space, in the order they win where they overlap:
+ *  the higher zone priority, then the smaller box (Unreal's and Unity's rule: the cupboard inside the hall), then the later id
+ *  (every zone's rule). Read from the world alone, so it is the same for every viewer. [{id, center, q, size, blend, weight, priority}] */
+export function reflectionProbesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
+  const out = [];
+  for (const id of Object.keys(st?.entities ?? {})) {
+    const c = st.entities[id]?.c ?? {}, z = c.zone;
+    const box = c["reflection-probe"] && typeof c["reflection-probe"] === "object" ? boxZoneOf(st, id, poseOf) : null;
+    if (!box || !v3(box.center) || !box.size.every((x) => x > 0)) continue;
+    out.push({ id, center: box.center, q: box.q, size: box.size, priority: Number.isInteger(z.priority) ? z.priority : 0, blend: fin(z.blend) && z.blend > 0 ? z.blend : 0, weight: fin(z.weight) ? Math.max(0, Math.min(1, z.weight)) : 1 });
+  }
+  const vol = (p) => p.size[0] * p.size[1] * p.size[2];
+  return out.sort((a, b) => b.priority - a.priority || vol(a) - vol(b) || (a.id < b.id ? 1 : -1));
+}
 /** physics-volume.modes' words (componentspec): the movement modes a volume may name */
+/** A room-sized box [x, y, z] m: what the editor places as a GI volume's zone (Create ▸ GI volume, Add Component). */
+export const ROOM_BOX = Object.freeze([6, 3, 6]);
 export const VOLUME_MODES = Object.freeze(["walk", "swim", "fly", "climb"]);
 /** × a body's own speed at p (physics-volume kind speed) in movement `mode` (absent: any): the highest-priority speed volume
  *  holding p that touches that mode decides; none: 1. */
@@ -209,25 +229,20 @@ export function foldOfView(view) {
   return { entities };
 }
 
-/** Normalize an OMI_environment_sky gradient ({ top, horizon, bottom? } linear [r, g, b] 0..1; absent bottom = horizon), or null. */
-export function normalizeGradient(g) {
-  const rgb = (c) => v3(c) && c.every((x) => x >= 0 && x <= 1);
-  return g && typeof g === "object" && !Array.isArray(g) && rgb(g.top) && rgb(g.horizon)
-    ? { top: [...g.top], horizon: [...g.horizon], bottom: rgb(g.bottom) ? [...g.bottom] : [...g.horizon] }
-    : null;
-}
-
-/** The authored look: {gradient (@world.sky.gradient, OMI_environment_sky; bottom absent = horizon) | null, sun | null}. The sun
- *  is the first directional light thing by id (componentspec light): {id, color, intensity, toward (unit, world: its +Z)}. */
-export function lookOf(st, sky, { poseOf = (id) => worldPose(st, id) } = {}) {
-  const gradient = normalizeGradient(sky?.gradient);
-  let sun = null;
+/** The authored look: {sun | null, skySun | null}.
+ *  sun: the one lit sun, {id, color, intensity, toward (unit, world: its +Z), angularDistance?, atmosphere?}: of the directional light things (componentspec
+ *  light.skyMode; absent: light-only), the first by id that is light-and-sky, else the first that is light-only. skySun: the light
+ *  the sky draws its sun at, {id, toward}: the first by id that is light-and-sky or sky-only. A light switched off (or under
+ *  something switched off) is neither, so the next takes its place, and with none the sky keeps its clock. */
+export function lookOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
+  const suns = [];
   for (const id of Object.keys(st?.entities ?? {}).sort()) { const L = st.entities[id].c.light;
     if (id === "@world" || L?.kind !== "directional" || offChain(st, id)) continue;
-    const sunPose = poseOf(id); if (!sunPose) continue;
-    const t = qRotate(sunPose.q ?? [0, 0, 0, 1], [0, 0, 1]);
-    sun = { id, color: Number.isInteger(L.color) ? L.color : 0xffffff, intensity: fin(L.intensity) ? L.intensity : 3, toward: t }; break; }
-  return { gradient, sun };
+    const pose = poseOf(id); if (!pose) continue;
+    suns.push({ id, L, mode: L.skyMode === "light-and-sky" || L.skyMode === "sky-only" ? L.skyMode : "light-only", toward: qRotate(pose.q ?? [0, 0, 0, 1], [0, 0, 1]) }); }
+  const lit = suns.find((s) => s.mode === "light-and-sky") ?? suns.find((s) => s.mode === "light-only"), follow = suns.find((s) => s.mode !== "light-only");
+  return { sun: lit ? { id: lit.id, color: Number.isInteger(lit.L.color) ? lit.L.color : 0xffffff, intensity: fin(lit.L.intensity) ? lit.L.intensity : lightDefault("directional").intensity, toward: lit.toward, ...(fin(lit.L.angularDistance) && lit.L.angularDistance > 0 ? { angularDistance: lit.L.angularDistance } : {}), ...(lit.L.atmosphere === true && lit.mode === "light-and-sky" ? { atmosphere: true } : {}) } : null,
+    skySun: follow ? { id: follow.id, toward: follow.toward } : null };
 }
 /** Does a world change touch lookOf? @world's sky, any light, the sun thing itself (`sunIds`: the last look's), or a reset. */
 export function lookChangeTouches(ev, sunIds) {

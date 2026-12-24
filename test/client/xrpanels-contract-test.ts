@@ -71,9 +71,10 @@ console.log("XRPANELS — the laser hits only the quads that are showing");
 console.log("XRPANELS — a panel's texture takes its 4 under the viewer's dial (render/anisotropy.js), set before its first draw");
 { const M: any = await import("../../client/lib/render/anisotropy.js");
   const def = { id: "aniso", fields: () => [], dispatch: () => {} };
-  const at = (pref: string) => { localStorage.setItem("ew-anisotropy", pref); M.__resetForTest(); return xr.makePanel(def, 0, 1).tex.anisotropy; };
-  const low = at("1"), high = at("16");
-  localStorage.removeItem("ew-anisotropy"); M.__resetForTest();
+  const { settings } = await import("../../client/lib/settings.js");   // the dial is the settings table's textures.anisotropy row
+  const at = (level: number) => { settings.set("textures.anisotropy", level); M.__resetForTest(); return xr.makePanel(def, 0, 1).tex.anisotropy; };
+  const low = at(1), high = at(16);
+  settings.set("textures.anisotropy", null); M.__resetForTest();
   check("XA dial 1: a panel's texture is at 1; dial 16: at its own 4", low === 1 && high === 4, JSON.stringify({ low, high })); }
 
 S.done();

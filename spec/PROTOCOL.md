@@ -288,11 +288,11 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `collider {shape, enabled?, blocks?, layer?, mask?}` (mesh, box or sphere; absent, its size decides), `places` (named places to walk to, in the
   thing's own frame; on `@world`, world coordinates),
   `openable`, `physics`, `grabbable`, `particles`, `script:<name>`, `zone`, `water` (a body),
-  `water-exclusion`, `physics-volume`,
+  `water-exclusion`, `physics-volume`, `gi-volume`, `reflection-probe`,
   `physics-joint:<name>` (the constraint between two bodies) and `joint` (a skeleton node), both
   reserved, and on
   `@world`: `about`, `bounds`, `spawn`, `roles:<identity>`, `default-role`,
-  `sky`, `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
+  `sky`, `environment`, `ground` (how the default floor looks: `plain | tiles`; a new world stores `tiles` at its founding, absent is `plain` under a sky), `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
   `script-settings`, `blueprints:<hash>`, `assets:<key>`, `capacity`, `schemas:<name>` (reserved).
 - **Objects.** An object is a root and its parts. The root is the entity with the `object-root {}` component. The
   entities under the root are its parts. If a part has its own `object-root`, it is the root of another object. An entity
@@ -319,6 +319,38 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   law (shared/mover.js `waterStance`: wading, swimming, the haul-out) takes its
   level. A write of `terrain.water` is refused with where it went (the v1
   translator moves a v1 one).
+- **The world's look is its own component.** `@world`'s `environment
+  {tonemapMode?, tonemapExposure?, fogDensity?, fogLightColor?, fogHeight?, fogHeightDensity?,
+  ambientLightColor?, ambientLightEnergy?, ambientLightSkyContribution?}` (trial; Godot's `Environment` property names,
+  camelCased) is what is done to light whatever lit it: the tone curve
+  (`linear | reinhard | aces | agx | neutral`, three's curves, absent `aces`;
+  a new world starts with `neutral`, written at founding as starter config, so no
+  world founded before changes look; a fork keeps what its parent stores)
+  and the exposure before it, glow (Godot's `glow*` fields at Godot's latest
+  defaults, off unless `glowEnabled`; each viewer may turn it down or off for
+  themselves, never up), auto exposure (Godot 3's `autoExposure*` fields, off
+  unless `autoExposureEnabled`, but `autoExposureMinLuma` absent is 0.16, a lift of at most ×2.5, not Godot 3's ×8: × scale / the view's log-average brightness, each pixel held to the two luma bounds first (Godot: a plain mean, bounded after), eased; one adapted value per viewer's head, runtime only, never logged or
+  synced; a viewer may turn it off and a client may skip it, so a world must look
+  right at `tonemapExposure` × the sky's), ambient occlusion (Godot's `ssao*`
+  fields, off unless `ssaoEnabled`: only the ambient light is occluded, never
+  direct light; drawn as three's GTAO with its obscurance halved, a calibration
+  inferred from Godot's ASSAO, unchecked against a Godot render; a viewer may turn it down or off and a client may skip it),
+  screen-space bounce light (Godot's `ssil*` fields, off unless `ssilEnabled`:
+  one bounce of what is on screen; a viewer may turn it down or off and a
+  client may skip it), the fog's density (per metre, three's squared-exponential curve), its colour (absent, the
+  sky's own) and a layer of it below a height (Godot's `fog_height*`, measured along the view:
+  1 − exp(−density × the metres of the view inside the layer)),
+  and the ambient, `mix(colour × energy, the sky's, ambientLightSkyContribution)`
+  as Godot mixes it; with no sky, a stored `ambientLightColor` is all the ambient
+  and the scene's own plain lights are off, and with none stored they light the
+  world. `sky` keeps the clock, the weather, the dome and the
+  strengths of its own lights. Every field absent is the look every world had
+  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, no colour adjustments, fog 0.018 in the sky's colour and no layer, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
+  Godot's other SSAO, SSIL and SSR dials, `fogMode` and `adjustment_color_correction` are reserved names in it. A write of
+  `sky.exposure` or `sky.fog` is refused with where it went; a stored one is
+  read where `environment` sets no field for it (exposure as it is, fog × 0.018
+  per metre), and the next write or undo over that sky moves it there in the same
+  change, so the look stays. Not three.js's `scene.environment`, which is the sky's image light.
 - **A water body is a thing.** `water` on a thing (the same fields, `level` in
   its own frame, absent = its zone's top; `flow` may be `[x, y, z]`) fills its
   sibling `zone {shape, size, priority?, blend?, weight?, global?}` (trial; after
@@ -355,6 +387,24 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `[1]` (eidosim carries no layers between things), so a collider whose layer leaves out 1 is met by hulls alone, and
   only by those that scan it; a dynamic thing must keep 1 in its layer. A still collider's mask is unread. Every
   stored world (no layer, no mask) collides as before. `solidOff(c, kind, mask)` is the one reading.
+- **A GI volume is `gi-volume {energy?, spacing?, bounces?, bake?}`** on a thing with a box `zone`, not a global one: an
+  irradiance probe volume (three's LightProbeGrid; Godot LightmapGI's probes, Bevy's irradiance volumes): the world's lamps and opaque things inside it are baked into light probes `spacing` m
+  apart (0.25..8, absent 1.5) with `bounces` more bounces (0..2, absent 1), lit × `energy` (0..16, absent 1). Look only:
+  the look is the owner's, and each viewer's GI setting shows it or not. client/lib/render/gi.js. A builder bakes it on request,
+  never a viewer's page by itself; a lamp whose `light.bakeMode` is `disabled`, or that moves, is left out. `bake` names a
+  stored bake by its content (`sha256:<64 hex>`, `GET /eido/sha256/<hex>`): light probe coefficients in the thing's own frame, with
+  hashes of what it was made from. When the world no longer gives those hashes the bake is out of date and still drawn; one made
+  for a box of another size is not drawn, and the volume is as if it had none. The format and the test are shared/gibake.js, the reasons docs/design/STORED-GI-BAKE.md
+- **A reflection probe is `reflection-probe {}`** on a thing with a box `zone`, not a global one (Godot's, Unity's and
+  Resonite's ReflectionProbe): inside the box, what a surface reflects is the room, seen from the box's centre, in place of
+  the sky; the diffuse light is untouched. Look only. Where boxes overlap the higher zone `priority` wins, then the smaller
+  box, then the later id, and each takes what those before it left; the zone's `blend` fades it outside the box and its
+  `weight` scales it. A renderer takes the picture itself and draws a bounded number of probes, the nearest the eye
+  (`PROBE_BOUNDS`). shared/zone.js `reflectionProbesOf` is the one reading, client/lib/render/reflection-probe.js draws it
+- **A mirror is `mirror {}`** on a thing with a `mesh` of shape `plane` (VRChat's VRC_MirrorReflection, Resonite's CameraPortal;
+  Godot has none): the plane's upper face (+Y in the thing's frame) reflects the world; its underside is the mesh's own. Look only,
+  and bounded: how it is drawn is each viewer's choice, a renderer may draw a few of the nearest (`MIRROR_BOUNDS`) or none, and
+  a mirror in a mirror need not be one. client/lib/render/mirrors.js draws it
 - **A physics volume is `physics-volume {kind, factor?, modes?}`** on a thing with a box or global `zone` (Godot Area3D's
   overrides, Unreal's Physics Volume): with `kind: speed`, a body inside moves at `factor` × its own speed (walking,
   running, wading, the stroke, the 3D swim; 0.05..10, absent 1), in the movement modes it names (`modes`, a non-empty list of
@@ -401,11 +451,15 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   its sim lays down by its hips, not by its root, which the sim keeps the rig's hip
   height below them, and any other body by its root. A body sent back from a fall
   arrives standing; only a pose it authored stays.
-- **The look**: `@world.sky.gradient {top, horizon, bottom?}` (linear colours;
-  OMI_environment_sky, absent bottom = horizon) paints the sky; `rate: 0`
-  already pins its clock. A `light {kind: 'directional'}` thing is a sun
-  (KHR_lights_punctual), shining along its −Z; the first by id lights the
-  world. A floor is the ground: `@world.terrain {kind: 'flat', height}` (m),
+- **The look**: `@world.sky.color` is the colour behind the sky's clouds, sun
+  and stars: `0xRRGGBB`, or a gradient `{stops: [{at, color}, …], blend, space}`
+  from the horizon (`at` 0) to straight up (1), by the angle. It darkens with the
+  sun; `rate: 0` pins the clock. The older `sky.gradient {top, horizon,
+  bottom?}` is read as two stops mixed in linear light (`bottom` dropped, and a
+  `color` beside it wins); a new write of it is refused. A `light {kind: 'directional'}` thing is a sun
+  (KHR_lights_punctual), shining along its −Z. One lights the world: the
+  first by id whose `skyMode` is `light-and-sky`, else the first that is
+  `light-only` (absent). A floor is the ground: `@world.terrain {kind: 'flat', height}` (m),
   level everywhere and nothing else; absent terrain is flat at y 0.
 - **Anyone else's components carry a namespace**, `<namespace>/<name>`: a
   domain they control or a handle (`example.org/heart`, `mica/heart`), so two
@@ -466,7 +520,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
 - **A load never writes to a stored value.** A world founded today is written in today's spelling from its first
   entry, so nothing repairs it. One write does happen when a server OPENS a world, and it is not a shape rewrite:
   holds left from before a restart are set down (`return-held`, the system's request; `settleOrphans`), the same
-  request a leave writes. A v1 world comes forward through the translator (`translate-v1@54`, §14), which writes today's spelling
+  request a leave writes. A v1 world comes forward through the translator (`translate-v1@55`, §14), which writes today's spelling
   (the shape audit's rules, `tools/import-v1/shapes.js`) and lifts v1's `sockets` maps into socket
   children with its own `lift-sockets {id, made, moved}` requests. The door refuses a write in a spelling renamed
   before release (`grabbable.pose`/`station.pose` → `anim`, a grip's `fingers` → `grasp`, a motion's old type
@@ -1137,7 +1191,7 @@ component of an entity needs builder; changing `@world` needs owner, except
 `blueprints:*` (publishing a blueprint: build), the ground (`terrain`,
 `terrain-feature:*`, `terrain-tile:*`: build, since shaping the ground is
 building), `assets:*` (generate), the
-world's look (`about`, `sky`, `water`, `grass`, `bounds`, `spawn`:
+world's look (`about`, `sky`, `environment`, `water`, `grass`, `bounds`, `spawn`:
 editWorld), and `roles:*` (the grant rule). Removing the last owner is
 refused while `@world.keep-owner` is absent or true (starter config, on); an
 owner who sets it false may leave the world ownerless on purpose. A world with
@@ -1731,7 +1785,7 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
   `climb {points: path, reach: radius, speed}` and `label: name` (the first protocol's clamps); `collision {enabled: false}` is
   `collider {enabled: false}`; `environment`'s `spawn` is `@world.spawn` (a later one a `spawn-point` thing), `bounds`
   `@world.bounds`, `floor` `@world.terrain {kind: 'flat', height: floor}` (a world with a terrain keeps it, and the floor
-  is listed under `unmapped` as the conflict), `sky` `@world.sky.gradient` (sRGB to linear) and
+  is listed under `unmapped` as the conflict), `sky` `@world.sky.color` (two stops, mixed in linear light) and
   a directional `light` thing (the first protocol's sun, defaults included), `particles` a `particles` child naming a
   derived dust document with the first protocol's count, range and colour (within the effect limits). What has
   no home (the sky's `ambient`, a value an effect clamps, an unknown key, or a v1 `particles` `origin` paired with `part` where lifting to a child would detach from the model node) rides `imported:<component>` on its thing and

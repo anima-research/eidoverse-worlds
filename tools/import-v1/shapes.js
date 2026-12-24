@@ -6,6 +6,8 @@ import { AXES as AXIS_VECTORS } from "../../shared/axes.js";
 import { isSocketC } from "../../shared/protocol/authority/sockets.js";
 import { lifter, isLegacyParent } from "./sockets.js";
 import { emptyState, applyInPlace } from "../../shared/protocol/fold.js";
+import { environmentWithOldSky } from "../../shared/protocol/view.js";
+import { skyWithColor } from "../../shared/gradient.js";
 import { isObj } from "../../shared/protocol/is.js";
 export const OLD_LIGHT_DECAY = 1.7;
 export const OLD_LIGHT_INTENSITY = 16;
@@ -84,7 +86,7 @@ export function repairSky(sky) {
     if ("transitionSec" in f) { if (f.transition === undefined) f.transition = f.transitionSec; delete f.transitionSec; }
     out.forecast = f; }
   for (const k of ["world"]) if (k in out) { edit(); delete out[k]; }
-  return out;
+  return skyWithColor(out);   // a painted {top, horizon} is a two-stop color
 }
 /** @world's components repaired: {c, set, del}, as repairComps. Only the world's look is touched. NOT idempotent on a sky:
  *  its azimuth is converted from degrees every time it is handed one, so a translation hands it a stored value once. */
@@ -93,6 +95,11 @@ export function repairWorld(c0) {
   const c = { ...c0 }; const set = new Set(), del = new Set();
   const put = (k, v) => { c[k] = v; set.add(k); del.delete(k); };
   if (isObj(c.sky)) { const sky = withSkyDefaults(repairSky(c.sky)); if (JSON.stringify(sky) !== JSON.stringify(c.sky)) put("sky", sky); }
+  // main's sky.exposure and sky.fog (× its fog curve, 0.018 per metre at 1) are the world's environment now: moved once,
+  // here, so a translated world keeps its look; the engine reads neither old name. A value at main's default (1) is left
+  // out, since absent is the same look
+  if (isObj(c.sky) && ("exposure" in c.sky || "fog" in c.sky)) { const { exposure, fog, ...sky } = c.sky; const env = environmentWithOldSky(isObj(c.environment) ? c.environment : null, c.sky);
+    put("sky", sky); if (env) put("environment", env); }
   if (isObj(c.terrain)) { let t = c.terrain; const edit = () => (t === c.terrain ? (t = { ...c.terrain }) : t);
     if (Array.isArray(t.layers) && t.layers.some((l) => isObj(l) && typeof l.color === "string" && HEXC.test(l.color))) { edit(); t.layers = t.layers.map((l) => (isObj(l) ? { ...l, color: hexInt(l.color) } : l)); }
     if (t.kind === undefined || t.kind === "noise") for (const [k, v] of Object.entries(materialize("terrain", { kind: "noise" }).value)) if (t[k] === undefined) { edit(); t[k] = v; }

@@ -61,14 +61,16 @@ const DROPPED_FIX = {
   "physics.mask": "collision filters come back as named groups; leave it out",
   "physics.ccd": "eidosim sweeps every body; leave it out",
   "parent.order": "leave it out: siblings have no stored order",
-  "light.shadows": "leave it out: no light here casts its own shadows yet (important claims a light slot)",
   "picture.part": "a picture is a quad of its own; an image on a node of a model is set {id, component: 'material', value: {node, texture}}",
   "picture.flip": "an image on a node of a model is set {id, component: 'material', value: {node, texture}}",
   "terrain.water": "set {id: '@world', component: 'water', value: {level, color?, opacity?, kind?, flow?}}",
   "sky.clock": "a tz present is the wall clock: {tz: 'Europe/Paris'}",
+  "sky.gradient": "color: {stops: [{at: 0, color: 0xff7ab8}, {at: 1, color: 0x4a2a8a}], blend: 'linear', space: 'oklab'}: at 0 is the horizon, 1 straight up",
   "sky.weatherSeconds": "transition (seconds) is the one spelling",
+  "sky.exposure": "set {id: '@world', component: 'environment', value: {tonemapExposure}, merge: true} (the same × before the tone curve)",
+  "sky.fog": "set {id: '@world', component: 'environment', value: {fogDensity}, merge: true}: a density per metre, 0.018 × the old number",
 };
-const DROPPED_DYM = { "motion.amplitude": ["amp"], "physics.material": ["surface"], "light.day": ["daytime"], "sky.weatherSeconds": ["transition"], "sky.clock": ["tz"], "terrain.water": ["water"] };
+const DROPPED_DYM = { "motion.amplitude": ["amp"], "physics.material": ["surface"], "light.day": ["daytime"], "sky.weatherSeconds": ["transition"], "sky.clock": ["tz"], "sky.gradient": ["color"], "terrain.water": ["water"], "sky.exposure": ["environment"], "sky.fog": ["environment"] };
 
 export function unknownKeys(at, v, allowed, what) {
   for (const k of Object.keys(v)) if (!allowed.includes(k)) { const dym = guessKey(k, allowed);
@@ -84,7 +86,8 @@ export const nearMiss = (name) => name === "physics-area" ? ["physics-volume"] :
 export function mediaValueCheck(comp, v, at, obj) {
   if ((comp === "picture" || comp === "sound") && obj && v.src !== undefined) { const t = mediaTier(v.src, comp === "picture" ? "image" : "audio");
     if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }
-  if (comp === "material" && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
+  if ((comp === "material" || comp === "decal") && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
+  if (comp === "light" && obj && v.projector !== undefined) { const t = mediaTier(v.projector, "image"); if (t.tier === "bad") refuse("shape", `${at}.projector: ${t.why}`, t.fix); }
   if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
     if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}"); }
   if ((comp === "sound" || comp === "video") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");

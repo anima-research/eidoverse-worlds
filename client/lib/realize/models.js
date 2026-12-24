@@ -1,15 +1,16 @@
 import { THREE, scene, camera } from '../core.js';
-import { applyScale, entScale } from '../../../shared/scale3.js';
+import { applyScale, entScale, scale3 } from '../../../shared/scale3.js';
 import { isMineHidden, isolatedOut } from '../edit/myview.js';
 import { report, bus } from '../base.js';
 import { loadGLB, retainGLB, releaseGLB, evictIdleProtos, lodRecipeReady, gpuPressure,
   lodNegotiable, negotiationReady, keepWhenDropped } from '../assets.js';
-import { makeModelQuality, chooseTier } from '../render/lod_policy.js';
+import { chooseTier } from '../render/lod_policy.js';
+import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight } from '../render/lightrig.js';
-import { makeLightGizmo } from '../render/lightgizmo.js';
-import { lightOf, colliderOf } from '../../../shared/components.js';
-import { entities, bagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
+import { makeLightGizmo, shapeLightGizmo, dropLightGizmo } from '../render/lightgizmo.js';
+import { lightOf, colliderOf, isMeshBag } from '../../../shared/components.js';
+import { entities, bagOf, drawnBagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
 import { restChainMatrix } from '../parts.js';
 import { compKeys } from '../../../shared/protocol/view.js';
 import { encName } from '../../../shared/protocol/names.js';
@@ -335,7 +336,9 @@ const create = (id, ent) => (modelOf(ent) ? createModel(id, ent) : createHost(id
 function meshGeometry({ shape, size: [x, y, z] }) {
   const r = x / 2;
   switch (shape) {
-    case 'sphere': return new THREE.SphereGeometry(r, 32, 16).translate(0, r, 0);
+    // Godot's SphereMesh defaults (radial_segments 64, rings 32): at 32 × 16 a metal ball's grazing highlight ran along a
+    // flat facet strip of the silhouette and glittered as the camera moved
+    case 'sphere': return new THREE.SphereGeometry(r, 64, 32).translate(0, r, 0);
     case 'cylinder': return new THREE.CylinderGeometry(r, r, y, 32).translate(0, y / 2, 0);
     case 'capsule': return new THREE.CapsuleGeometry(r, Math.max(0, y - 2 * r), 8, 16).translate(0, y / 2, 0);
     case 'plane': return new THREE.PlaneGeometry(x, z).rotateX(-Math.PI / 2);
@@ -410,27 +413,20 @@ function refitThingOf(id, up = null) {
   const t = objectInView(state.st.entities, id); if (t !== id) fitThing(t);
 }
 
-/** The Inspector's live preview of a mesh card scrub: the geometry as the field reads now, before release. The fold's
- *  echo (syncParts, keyed) settles it. */
-export function previewMesh(id, m) {
-  const part = meshParts.get(id); const r = readMesh(m); if (!part || !r) return false;
-  setMeshShape(part, r); part.userData.key = null;
-  return true;
-}
-
 // An Empty is invisible, so in edit mode it wears a small pickable wireframe marker (edit/build.js walks up to
 // entityId). Attached only while editing, not hidden: three's raycaster ignores `visible`.
 let editing = false;
 let _emGeo = null;
-let _emMat = null;
-function syncMarker(id) { const g = entities.get(id); if (g && tracked.get(id)?.kind === 'host') setEmptyMarker(g, editing && g.userData.empty === true && !g.userData.socket); }
+let _emMat = null, _emMatPicked = null;
+function syncMarker(id) { const g = entities.get(id); if (g && tracked.get(id)?.kind === 'host') setEmptyMarker(g, editing && g.userData.empty === true && !g.userData.pictured && !g.userData.socket && !compLights.has(id)); }
+const markerOf = (g) => g?.children.find((c) => c.userData?.emptyMarker);
 function setEmptyMarker(g, on) {
-  const cur = g.children.find((c) => c.userData?.emptyMarker);
+  const cur = markerOf(g);
   if (on && !cur) {
     _emGeo ??= new THREE.OctahedronGeometry(0.18);
-    _emMat ??= new THREE.MeshBasicNodeMaterial({ color: 0x66ccff, wireframe: true, transparent: true, opacity: 0.9, depthTest: false });
+    _emMat ??= new THREE.MeshBasicNodeMaterial({ color: 0x66ccff, wireframe: true, transparent: true, opacity: 0.9, depthTest: false }); _emMatPicked ??= new THREE.MeshBasicNodeMaterial({ color: 0x8fe8c8, wireframe: true, depthTest: false, transparent: true });
     const m = new THREE.Mesh(_emGeo, _emMat);
-    m.userData = { emptyMarker: true, perfscopeIgnore: true, noCamCollide: true, noWet: true, noCloudShadow: true };
+    m.userData = { emptyMarker: true, looks: [_emMat, _emMatPicked], perfscopeIgnore: true, noCamCollide: true, noWet: true, noCloudShadow: true };
     m.castShadow = m.receiveShadow = false;
     m.renderOrder = 999;
     g.add(m);
@@ -443,49 +439,51 @@ function dropCompLight(id) {
   const cl = compLights.get(id);
   if (!cl) return;
   releaseLight(cl.key);
-  if (cl.gizmo) { cl.gizmo.parent?.remove(cl.gizmo); cl.gizmo.geometry?.dispose?.(); cl.gizmo.material?.dispose?.(); }
-  compLights.delete(id);
+  if (cl.gizmo) dropLightGizmo(cl.gizmo);
+  compLights.delete(id); syncMarker(id);
 }
 
 
 /** The rig request for a light component: on its realized host, or (no host yet) parked at the fold's world pose
  *  (a child's own pos is its parent's frame), with its q for a spot. */
 export const lightSpec = (id, ent, L, host) => { const w = host ? null : worldPose(state.st.entities, id); return {
-  color: L.color, intensity: L.intensity, range: L.range, decay: L.decay, keep: L.important, dayAware: L.daytime !== 'full',
+  color: L.color, intensity: L.intensity, range: L.range, decay: L.decay, keep: L.important, shadows: L.shadows === true, dayAware: L.daytime !== 'full', bakeMode: L.bakeMode, size: L.size ?? 0, projector: L.projector ?? null,
   spot: L.kind === 'spot' ? { angle: L.angle, inner: L.inner } : null,
-  obj: host, pos: host ? null : [...(w?.pos ?? ent.pos ?? [0, 0, 0])], q: host ? null : (w?.q ?? null),
+  obj: host, scale: !host && ent.model == null && !isMeshBag(ent.mesh) ? scale3(entScale(ent)) : null, pos: host ? null : [...(w?.pos ?? ent.pos ?? [0, 0, 0])], q: host ? null : (w?.q ?? null),
 }; };
 const resyncParkedUnder = (id) => { for (const lid of compLights.keys()) if (!entities.has(lid) && (lid === id || ancestors(state.st.entities, lid).includes(id))) syncCompLight(lid); };
-/** A light card's drag, before release: the realized light takes the dragged brightness or range; the fold's value
- *  comes back with the commit (syncCompLight) or the card's restore. */
-export function previewLight(id, patch) {
-  const cl = compLights.get(id), ent = state.st.entities[id], L = ent ? lightOf(ent) : null;
-  if (!cl || !L) return false;
-  updateRequest(cl.key, { ...lightSpec(id, ent, L, entities.get(id) ?? null), ...patch }); return true;
-}
 function syncCompLight(id) {
   const ent = state.st.entities[id];
   const L = ent ? lightOf(ent) : null;
   if (!L || offIn(state.st.entities, id)) { dropCompLight(id); return; }
-  if (L.kind === 'directional') { dropCompLight(id); return; }
   const host = entities.get(id) ?? null;
-  const spec = lightSpec(id, ent, L, host);
   let cl = compLights.get(id);
-  if (!cl) {
-    cl = { key: `complight:${id}` };
-    compLights.set(id, cl);
-    requestLight(cl.key, { ...spec, authored: true, owner: null });
-  } else updateRequest(cl.key, spec);
-  const wantGizmo = !!host?.userData?.empty;
-  if (wantGizmo && cl.gizmo?.parent !== host) {
-    if (!cl.gizmo) cl.gizmo = makeLightGizmo(L.color);
-    host.add(cl.gizmo);
-  } else if (!wantGizmo && cl.gizmo) {
-    cl.gizmo.parent?.remove(cl.gizmo); cl.gizmo.geometry?.dispose?.(); cl.gizmo.material?.dispose?.();
-    delete cl.gizmo;
+  if (L.kind === 'directional') {   // the sun is render/worldlook.js's (shared/zone.js lookOf); here only its gizmo, no rig slot
+    if (!cl) { cl = { key: `complight:${id}` }; compLights.set(id, cl); } else releaseLight(cl.key);
+  } else {
+    const spec = lightSpec(id, ent, L, host);
+    if (!cl) {
+      cl = { key: `complight:${id}` };
+      compLights.set(id, cl);
+      requestLight(cl.key, { ...spec, authored: true, owner: null });
+    } else if (cl.dir) requestLight(cl.key, { ...spec, authored: true, owner: null });
+    else updateRequest(cl.key, spec);
   }
-  cl.gizmo?.material?.color?.set?.(L.color);
+  cl.dir = L.kind === 'directional';
+  syncGizmo(id); syncMarker(id);
 }
+/** A light's shape, seen only while `editing`, as Godot's and Unity's (removed, not hidden: a raycast ignores `visible`): on a
+ *  bare light always, on a thing with a model while it is selected. A selected one shows how far it reaches. */
+let selectedLights = new Set();
+function syncGizmo(id) {
+  const cl = compLights.get(id), host = entities.get(id), ent = state.st.entities[id], L = ent && lightOf(ent), selected = selectedLights.has(id);
+  if (!cl) return;
+  if (!(editing && L && host && (host.userData?.empty || selected))) { if (cl.gizmo) { dropLightGizmo(cl.gizmo); delete cl.gizmo; } return; }
+  cl.gizmo ??= makeLightGizmo(L.color);
+  if (cl.gizmo.parent !== host) host.add(cl.gizmo);
+  shapeLightGizmo(cl.gizmo, L, selected);
+}
+bus.on('selection', (s) => { const was = selectedLights; selectedLights = new Set(s?.ids ?? []); for (const id of new Set([...was, ...selectedLights])) if (compLights.has(id)) syncGizmo(id); });
 
 function applyColliderPref(id) {
   const ent = state.st.entities[id], obj = entities.get(id);
@@ -554,7 +552,7 @@ function retire(id) {
 
 function emitCompBag(id) {
   syncCompLight(id);
-  const bag = bagOf(id);
+  const bag = drawnBagOf(id);
   if (bag) for (const type of compKeys(bag)) bus.emit('comp', { id, type, data: bag[type] });
 }
 
@@ -568,7 +566,7 @@ bus.on('myview', ({ id }) => applyHidden(id));
 
 function onComp(id, type) {
   if (type === 'disabled') { reconcileSubtree(id); bus.emit('disabled-changed', { id }); return; }
-  const data = bagOf(id)?.[encName(type)] ?? null;
+  const data = drawnBagOf(id)?.[encName(type)] ?? null;
   if (type === 'motion' && data == null) restAtBase(id);
   if (type === 'hidden') applyHidden(id);
   if (type === 'light') syncCompLight(id);
@@ -693,19 +691,11 @@ function execDismount(id, ent) {
 
 let lodRecipe = null;
 lodRecipeReady.then((r) => { lodRecipe = r; }).catch(() => {});
-export const modelQuality = makeModelQuality(globalThis.localStorage);
 function tierFor(ent, current = null) {
-  return chooseTier({ dist: entDist(ent), radius: residencyRadius(ent), quality: modelQuality.quality,
-    recipe: lodNegotiable(ent?.model) ? lodRecipe : null, pressure: gpuPressure(), shed: modelQuality.shed, current, scale: ent?.scale ?? 1 });
+  return chooseTier({ dist: entDist(ent), radius: residencyRadius(ent), quality: settings.effective('models.detail'),
+    recipe: lodNegotiable(ent?.model) ? lodRecipe : null, pressure: gpuPressure(), current, scale: ent?.scale ?? 1 });
 }
-/** The models⚙ row (edit/skypanel.js binds it): set the resident's dial, and say whether a reduced tier can be asked
- *  from this browser at all. Out of the DOM so test/client/lod-client-test.ts gates it. */
-export function dialModelQuality(v) {
-  const q = modelQuality.setQuality(v);
-  return lodNegotiable('eidoverse/assets/models/any.glb')
-    ? `models: ${q} (yours only)`
-    : `models: ${q} (yours only) — reduced tiers cannot be asked from this browser; everything stays full detail`;
-}
+
 const canRetier = (id, ent) => canDemote(id, ent);
 
 const R_HYST = 20;
@@ -848,7 +838,7 @@ export const residencyDebug = () => {
     if (obj?.userData?.tier === 'lod') lod++;
     if (obj?.userData?.tierAsked === 'lod') lodAsked++;
   }
-  return { real, standins, loading, waiting, lod, lodAsked, quality: modelQuality.quality, recipe: lodRecipe, ...resStats, rBase: R_BASE, rHyst: R_HYST };
+  return { real, standins, loading, waiting, lod, lodAsked, quality: settings.effective('models.detail'), recipe: lodRecipe, ...resStats, rBase: R_BASE, rHyst: R_HYST };
 };
 
 function reconcileSubtree(id) {
@@ -931,14 +921,15 @@ export function initModelsRealizer() {
     const obj = entities.get(id); if (!obj || !obj.parent || obj.parent.isScene) return;
     scene.attach(obj); delete obj.userData.mountedTo; delete obj.userData.mountRel; indexSceneMount(id, null);
   });
+  bus.on('pictured', syncMarker);
   bus.on('build-mode', (on) => {
     editing = !!on;
     for (const id of tracked.keys()) syncMarker(id);
+    for (const id of [...compLights.keys()]) syncGizmo(id);
   });
   bus.on('pose-revert', ({ id, only = null }) => {
     const ent = state.st.entities[id]; const obj = entities.get(id);
     if (!ent || !obj) return;
-    if (meshParts.has(id) && (!only || only.includes('mesh'))) { meshParts.get(id).userData.key = null; syncParts(id); }
     if (only && only.every((k) => k === 'mesh')) return;
     if (obj.userData.mountedTo && ent.parent) {
       if (typeof ent?.socket?.part === 'string') { delete obj.userData.mountRel; execMount(id); bus.emit('entity', { id, kind: 'place' }); return; }

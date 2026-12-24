@@ -132,6 +132,9 @@ let receipt: any = null;
   receipt = clip ? JSON.parse(clip) : null;
   check('the receipt lands on the clipboard and says it is an estimate', receipt?.kind === 'perfscope-receipt' && receipt.estimated === true, clip.slice(0, 80));
   check('the toast counts the subjects (7: five entities, keir, the fabric bucket — no perfscope helpers)', toasts.some((t) => t.includes('7 subjects')), toasts.join(' | '));
+  const q = receipt?.quality;
+  check('the receipt says what this viewer draws at: the governor\'s numbers and the viewer\'s particle and avatar detail, none of them missing', q?.renderScale === 'auto' && q.particleTier === 'full' && q.avatarDetail === 'full' && q.casterBudget === 2
+    && ['fullDetail', 'pixelRatio', 'emitters', 'grass', 'detailShed'].every((k) => k in q), JSON.stringify(q));
   const sub = (label: string) => receipt?.subjects.find((s: any) => s.label.startsWith(label));
   check('fountain: texMB 26.9', sub('fountain')?.texMB === 26.9, String(sub('fountain')?.texMB));
   check('fountain: top texture is 2400x2100 raw 26.9MB', sub('fountain')?.topTex[0] === '2400x2100 raw 26.9MB', String(sub('fountain')?.topTex[0]));

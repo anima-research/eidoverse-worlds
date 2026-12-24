@@ -1,7 +1,7 @@
 // NodeMaterial.copy shares the vertex node graph; scene.overrideMaterial would drop custom vertex positionNodes.
 import { THREE, TSL, renderer, scene, camera } from '../core.js';
 import { renderAside, setWorldHold } from '../render/render.js';
-import { reassertShadowPref } from '../render/lightrig.js';
+import { reassertShadowPref, holdShadowCache } from '../render/lightrig.js';
 
 const { vec4 } = TSL;
 
@@ -98,6 +98,7 @@ async function captureOnce({ mode = 'actual', w = 480, perTag = true, heat = fal
   const out = { mode, size: `${w}x${h}`, objects: draw.length, materials: new Set([...orig.values()].flat()).size };
   const rts = [];
   setWorldHold(true);
+  holdShadowCache(true);
   try {
     scene.background = null;
     for (const [l] of shadowLights) l.shadow.autoUpdate = false;
@@ -128,6 +129,7 @@ async function captureOnce({ mode = 'actual', w = 480, perTag = true, heat = fal
     scene.background = saved.bg;
     for (const [l, a] of shadowLights) l.shadow.autoUpdate = a;
     reassertShadowPref();
+    holdShadowCache(false);
     renderer.setClearColor(saved.cc, saved.ca);
     setWorldHold(false);
     for (const [, rt] of rts) rt.dispose();

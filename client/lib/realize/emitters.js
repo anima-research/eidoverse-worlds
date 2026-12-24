@@ -4,7 +4,7 @@ import { primeFiles } from '../assets.js';
 import { entities, findPart } from '../world.js';
 import { resolveParticles, effectBlobName, effectProblem, readableEffect, QUALITY_TIERS } from '../../../shared/particle_effects.js';
 import { buildEmitter } from './particlefx.js';
-import { linkSubEmitters } from '../../../shared/particlesim.js';
+import { linkSubEmitters, retunable } from '../../../shared/particlesim.js';
 import { makeEmitterRegistry, retireEmitter } from './emitter_field.js';
 import { autoHooks as autos, ownHook } from '../render/autohooks.js';
 import { sendRequest } from '../net.js';
@@ -105,6 +105,11 @@ async function build(resolved, { id }) {
     id, update, mesh: group, parts,
     setEmitting(on) { for (const fx of parts) fx.setEmitting(on); },
     setTier() { },
+    /** The same effect with other numbers (sameEffect). */
+    retune(next) {
+      resolved = next; group.position.fromArray(next.at); group.scale.setScalar(next.scale);
+      next.emitters.forEach((em, i) => parts[i].retune(em)); handle.setEmitting(next.playing);
+    },
     dispose() {
       handles.delete(handle);
       group.parent?.remove(group);
@@ -115,15 +120,16 @@ async function build(resolved, { id }) {
   return handle;
 }
 
+/** Is `b` the effect running as `a`, with other numbers and played or not? Then it goes on, and nothing is made again. */
+const sameEffect = (a, b) => a.seed === b.seed && retunable({ ...a, playing: 0 }, { ...b, playing: 0 });
 const registry = makeEmitterRegistry({
   autos: autos(),
-  build,
+  build, same: sameEffect,
   onError: (e, id) => console.warn(`[emitters] ${id}: ${e?.message ?? e}`),
 });
 
 const pending = new Map();
 
-const sansPlaying = (r) => (r ? JSON.stringify({ ...r, playing: undefined, notes: undefined }) : null);
 function applyFrom(id, data) {
   if (data == null) { lastValue.delete(id); pending.delete(id); void registry.apply(id, null); return; }
   lastValue.set(id, data);
@@ -139,8 +145,6 @@ function applyFrom(id, data) {
   delete norm.notes;
   if (!entities.get(id)) { pending.set(id, norm); return; }
   pending.delete(id);
-  const cur = registry.emitterOf(id), h = registry.get(id);
-  if (cur && h && sansPlaying(cur) === sansPlaying(norm) && cur.playing !== norm.playing) { registry.setPlaying(id, norm.playing); return; }
   void registry.apply(id, norm);
 }
 

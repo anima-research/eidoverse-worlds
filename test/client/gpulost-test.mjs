@@ -123,7 +123,7 @@ const { renderWorld, renderAside } = R;
   const desktop = (n) => { xr.isPresenting = false; for (let i = 0; i < n; i++) renderer.render(null, camera); };
   const vrFrame = (n, cam = camera) => { xr.isPresenting = true; R.renderCensusTick(); for (let i = 0; i < n; i++) renderer.render(null, cam); };
   const line = () => { xr.isPresenting = true; R.renderCensusTick(); return R.renderCensusTake(); };
-  const enter = () => { xr.isPresenting = true; R.renderCensusReset?.(); };
+  const enter = () => { xr.isPresenting = xr.enabled = true; R.renderCensusReset?.(); };
   const other = { type: 'OrthographicCamera' };
 
   desktop(5000);
@@ -143,6 +143,8 @@ const { renderWorld, renderAside } = R;
   check("a new session doesn't inherit the last one's foreign camera", R.renderCensusPeek() === null, JSON.stringify(R.renderCensusPeek()));
   vrFrame(2);
   check("a new session's first line is its own frame (2): neither the desktop nor the last session's half-frame", line().max === 2, JSON.stringify(R.renderCensus));
+  { vrFrame(1, other); xr.enabled = false; for (let i = 0; i < 7; i++) renderer.render(null, { type: 'a lamp' }); xr.enabled = true; const eyes = R.renderCensusPeek()?.cam, n = line().max;
+    check('a lamp\'s shadow or a mirror, drawn with the headset switched off round it, is not counted and hides no camera that reached the eyes', n === 1 && eyes === other.type, JSON.stringify([eyes, n])); }
   check('the desktop never counts while not presenting', (() => { line(); desktop(50); return line().max === 0; })());
   { const src = readFileSync(`${HERE}/../../client/lib/xr/xr.js`, 'utf8');
     const i = src.indexOf('await renderer.xr.setSession(session);'), j = src.indexOf('renderCensusReset()', i);

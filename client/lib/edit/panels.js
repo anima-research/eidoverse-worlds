@@ -1,4 +1,3 @@
-import * as OP from '../../../shared/requests.js';
 import { worldHistoryRows, historyView, HISTORY_MODES, mergeHistory } from './historyrows.js';
 import { creditLine } from '../../../shared/libcredits.js';
 import { THREE } from '../core.js';
@@ -10,21 +9,21 @@ import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { requestDebug, sendRequest, replica, net } from '../net.js';
 import { flashHint, html } from '../ui/ui.js';
 import { openGripEditor } from './gripedit.js';
-import { makeSchemaFrame, resolveDelta, resolveDeltaEach, getScrubFeel, setScrubFeel, SCRUB_SPEEDS } from './fieldpanels.js';
+import { makeSchemaFrame, resolveDelta, resolveDeltaEach, sharedRow, DIFFERS, getScrubFeel, setScrubFeel, SCRUB_SPEEDS } from './fieldpanels.js';
 import { registerXRPanel, xrPanelsShown } from '../xr/xrpanels.js';
 import { sceneSelected, sceneSelect } from '../scenegraph.js';
 const OCC_ROW = 'occupant:';
 import * as Sel from './selection.js';
 import { latestRead } from './latestread.js';
 import { backoff } from './backoff.js';
-import { state, onWorldChange } from '../state.js';
+import { state, loggedView, onWorldChange } from '../state.js';
 import { treeRows, kindHint, ancestors } from '../../../shared/hierarchy.js';
 import { handleOf } from '../../../shared/thingref.js';
-import { refreshOutline, setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter, workspaceMode, refuseWrite } from './build.js';
+import { setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter, workspaceMode, refuseWrite } from './build.js';
 import { armSocketPlacement, socketArmed, cancelSocketArm } from './socketedit.js';
 import { defsRegistry } from '../defs.js';
 import { WORLD_ID, describeWorld, worldPick, worldChoice } from '../../../shared/worldentity.js';
-import { WEATHERS } from '../../../shared/forecast.js';
+import { WEATHERS, effectiveSky } from '../../../shared/forecast.js';
 import { openNewScript, mayScript } from './scriptcard.js';
 import { structureTools, currentTool as structureTool, setTool as setStructureTool, newBuilding } from './structure_ui.js';
 import { starterModels } from './catalog.js';
@@ -32,13 +31,12 @@ import { spawnAhead } from '../xr/worldquad.js';
 import { libLabels, modelName } from '../assets.js';
 import { offIn } from '../realize/models_field.js';
 import { materializationStatus, retryMaterialization } from '../realize/models.js';
-import { schemaFor, commitEdit, commitMany, planEdit, keepView, setEditHooks, endGesture, foldRecord, mayShape, mayGround } from './inspect.js';
-import { channels, fieldAt, ADD_WORDS, libLabel } from '../../../shared/editschema.js';
+import { schemaFor, commitEdit, commitEach, commitMany, setEditHooks, endGesture, foldRecord, mayShape, mayGround } from './inspect.js';
+import { channels, fieldAt, ADD_WORDS, libLabel, absentWord } from '../../../shared/editschema.js';
 import { askCenter, confirmCenter } from './confirmcenter.js';
 import { frontOf, addOnFace } from '../facemedia.js';
 import { lightCasting } from '../render/lightgizmo.js';
 import { myState, frameOn } from '../player/controller.js';
-import { reindexCollider } from '../colliders.js';
 import * as Edits from './writes.js';
 import { isMineHidden, toggleMineHidden, showAllMine, myHiddenCount } from './myview.js';
 import { agoWords, touchWords } from '../../../shared/protocol/refusal.js';
@@ -48,7 +46,6 @@ import { KEYHINTS, withKeys } from './keyhints.js';
 import { called } from '../ui/plainwords.js';
 
 const _wp = new THREE.Vector3();
-const round = (v, dp = 3) => +(+v).toFixed(dp);
 
 const FOLD_LS = 'ew-insp-fold';
 let folds = {};
@@ -90,6 +87,12 @@ export function openWorldCard(key) {
   if (key) scrollToEnvCard(key);   // as the Hierarchy's environment row does (G2-067)
 }
 const openEnvCard = (key) => { const g = `c:${key}`; if (!isOpen(WORLD_ID, g)) toggleFold(WORLD_ID, g); };
+/** Create ▸ Environment ▸ Sky or Eanpa sky: a world with no sky gets that one, and the sky's card opens either way. */
+export function createSky(system) {
+  if (state.st.sky == null) { const r = commitEdit(WORLD_ID, 'sky.system', system); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); }
+  else flashHint('This world already has a sky. Its kind is on this card.', 5000);
+  openWorldCard('sky');
+}
 /** After the repaint, the world card's header for `key` scrolled into view. */
 const scrollToEnvCard = (key) => { const title = schemaFor(WORLD_ID)?.sections?.list?.find((x) => x.key === key)?.title ?? key; requestAnimationFrame(() => cardHeader(title)?.scrollIntoView?.({ block: 'nearest' })); };
 const cardHeader = (title) => [...document.querySelectorAll('[data-frame="inspector"] .sp-group')].find((b) => b.textContent.replace(/^[▸▾]\s*/, '').trim().startsWith(title));
@@ -106,12 +109,13 @@ const worldName = () => replica.st?.entities?.['@world']?.c?.about?.name || CONF
 const worldRowFields = () => ({ t: 'list', k: 'wsel', rows: [{ id: WORLD_ID, icon: 'globe', kind: 'World', label: worldName(), sub: describeWorld(state.st, serverNow(), { presets: skyPresets, clock: false }), active: worldSel(),
   title: 'the world itself: its sky, weather, rules and settings. Click to edit them in the Inspector.' }, ...envRows()] });
 const ENV = [
-  { key: 'sky', label: 'Sky', icon: 'sun', gone: 'a plain clear sky' },
-  { key: 'weather', label: 'Weather', icon: 'sparkle', gone: 'clear weather (a forecast stops too)' },
+  { key: 'sky', label: 'Sky', icon: 'sun', gone: 'no sky (the dark)' },
   { key: 'terrain', label: 'Terrain', icon: 'mountains', gone: 'the default flat ground' },
   { key: 'grass', label: 'Grass', icon: 'plant', gone: 'no grass' },
+  { key: 'environment', label: 'Environment', icon: 'lightbulb', gone: 'the plain look: no fog, glow or ambient light of the world\'s own' },
 ];
-const wxOf = () => state.st.sky?.weather ?? state.st.sky?.override?.weather ?? null;
+const hasWeather = () => state.st.sky?.system !== 'skymesh';   // the default sky has none
+const wxOf = () => (hasWeather() && state.st.sky ? effectiveSky(state.st.sky, serverNow()).weather ?? null : null);   // a forecast's too
 function removeEnv(key) {
   const e = ENV.find((x) => x.key === key); if (!e) return;
   const path = key === 'grass' ? 'grass.mow' : `${key}.remove`;
@@ -121,9 +125,9 @@ function removeEnv(key) {
 }
 function envRows() {
   const mayLook = mayShape() !== false, mayTerrain = mayGround() !== false;
-  return ENV.filter((e) => (e.key === 'weather' ? wxOf() && wxOf() !== 'clear' : state.st[e.key] != null)).map((e) => { const may = e.key === 'terrain' ? mayTerrain : mayLook; return {
+  return ENV.filter((e) => state.st[e.key] != null).map((e) => { const may = e.key === 'terrain' ? mayTerrain : mayLook; return {
     id: `env:${e.key}`, icon: e.icon, label: e.label, indent: true, active: worldSel() && envFocus() === e.key,
-    sub: e.key === 'weather' ? wxOf() : undefined,
+    sub: e.key === 'sky' && wxOf() !== 'clear' ? wxOf() ?? undefined : undefined,
     title: `the world's ${e.label.toLowerCase()}: click to edit it in the Inspector${may ? `; ✕ removes it (${e.gone})` : ''}`,
     actions: may ? [{ k: 'envdel', label: '✕', danger: true, hover: true, title: `remove: ${e.gone}` }] : [] }; });
 }
@@ -150,15 +154,15 @@ function completeRefPick(targetId) {
   repaintAll();
   return true;
 }
-/** Every selected id, primary first, live things only. */
+const inWorld = (id) => !!state.st.entities?.[id];
+/** Every selected thing still in the world, primary first: one switched off, or still loading, has no object and stays selected. */
 export function selection() {
   const s = Sel.selection();
-  return s.kind === 'things' ? s.ids.filter((id) => entities.get(id)) : [];
+  return s.kind === 'things' ? s.ids.filter(inWorld) : [];
 }
-const removable = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids.filter((id) => state.st.entities?.[id]) : []; };
 let hAnchor = null;
 function rangeSelect(id, add) {
-  const rows = visibleRows.filter((r) => entities.get(r));
+  const rows = visibleRows.filter(inWorld);
   const from = [hAnchor, Sel.active()].find((a) => a != null && rows.includes(a) && Sel.isSelected(a));
   const i = rows.indexOf(from), j = rows.indexOf(id);
   if (i < 0 || j < 0) { sceneSelect(id); hAnchor = id; return true; }
@@ -167,8 +171,7 @@ function rangeSelect(id, add) {
   return true;
 }
 function extendSelection(id) {
-  if (!entities.get(id)) return;
-  Sel.toggle(id);
+  if (inWorld(id)) Sel.toggle(id);
 }
 let behaviors = [];
 const running = (b) => b.status === 'active' || b.status === 'asleep';
@@ -390,7 +393,7 @@ function hierarchyDispatch(action, payload, _field, opts = {}) {
     case 'hopt:ids': case 'hopt:kinds': case 'hopt:comps': { const k = action.slice(5); hopts[k] = !hopts[k]; saveHopts(); repaintAll(); return; }
     case 'honly:all': case 'honly:off': case 'honly:mine': case 'honly:locked': { const k = action.slice(6); hopts.only = k === 'all' ? null : k; saveHopts(); repaintAll(); return; }
     case 'myhide': myHide(payload); return;
-    case 'enable': { const id = payload?.id ?? payload; if (id) setEnabled(id, payload?.on ?? state.st.entities[id]?.disabled === true); return; }
+    case 'enable': { const id = payload?.id ?? payload; if (id) setEnabled([id], payload?.on ?? state.st.entities[id]?.disabled === true); return; }
     case 'myshowall': { const n = showAllMine(); flashHint(`${n} shown again`, 2000); repaintAll(); return; }
     case 'wsel': {
       if (arming || armingRef) { arming = null; armingRef = null; flashHint('the world is not a thing to point at — pick a thing; a drop on the root strip unparents', 4000); break; }
@@ -425,7 +428,7 @@ function hierarchyDispatch(action, payload, _field, opts = {}) {
       break;
     }
     case 'detach': reparent(payload ?? sel, null); break;
-    case 'remove': { const ids = payload && !Sel.isSelected(payload) ? [payload] : removable(); if (ids.length) removeMany(ids); break; }
+    case 'remove': { const ids = payload && !Sel.isSelected(payload) ? [payload] : selection(); if (ids.length) removeMany(ids); break; }
     case 'drop': reparent(payload?.id, payload?.onto); break;
     case 'filter': filter = String(payload ?? ''); break;
     case 'open': { const id = typeof payload === 'object' ? payload?.id : payload, deep = typeof payload === 'object' && !!payload?.deep;
@@ -469,9 +472,11 @@ const lockStrengthOf = (id) => {
   if (!bagOf(id)?.lock) return RANK.builder;
   if (!lockStrength.has(id)) { const ask = {}; lockStrength.set(id, ask);
     const again = () => setTimeout(() => { if (lockStrength.get(id) === ask) { lockStrength.delete(id); repaintAll(); } }, lockAsk.next());
-    sendRequest('inspect', { id }).then((r) => { if (lockStrength.get(id) !== ask) return; if (!r?.ok) return again();
+    ask.over = sendRequest('inspect', { id }).then((r) => { if (lockStrength.get(id) !== ask) return; if (!r?.ok) return again();
       const k = r.lock?.rank; lockAsk.reset(); lockStrength.set(id, Number.isFinite(k) ? k : RANK.builder); repaintAll(); }).catch(again); }
   const k = lockStrength.get(id); return Number.isFinite(k) ? k : RANK.builder; };
+/** How strong these locks are, known before anything is decided by it: a promise. One whose answer fails is judged as a builder's. */
+const lockStrengthsKnown = (ids) => Promise.all(ids.map((id) => { lockStrengthOf(id); return lockStrength.get(id)?.over; }));
 const myRank = () => (Number.isFinite(net.myRights?.rank) ? net.myRights.rank : RANK[net.myRights?.role] ?? RANK.builder);
 const lockerOf = (id) => authorityInspect(id)?.touched?.lock?.by ?? null;
 const mayLiftLevel = (id) => myRank() >= lockStrengthOf(id);
@@ -502,60 +507,33 @@ const RESET = { pos: { 'pos.x': 0, 'pos.y': 0, 'pos.z': 0 }, rot: { 'rot.x': 0, 
 const RESET_Q = { 'rot.qx': 0, 'rot.qy': 0, 'rot.qz': 0, 'rot.qw': 1 };
 function resetTransform(what) {
   const ids = selection(); if (!ids.length) { flashHint('select something first: Alt+G resets its translate, Alt+E rotate, Alt+R scale, Ctrl+G all three', 3500); return; }
-  const want = what === 'all' ? { ...RESET.pos, ...RESET.rot, ...RESET.scale } : RESET[what]; if (!want) return;
-  for (const id of ids) {
+  const want = what === 'all' ? { ...RESET.pos, ...RESET.rot, ...RESET.scale } : RESET[what], word = `${{ all: 'transform', pos: 'translate', rot: 'rotate', scale: 'scale' }[what]} reset`; if (!want) return;
+  commitMany(ids, (id) => {
     const have = new Set(channels(schemaFor(id)).map((c) => c.key));
     const wantHere = 'rot.x' in want && !have.has('rot.x') ? { ...want, ...RESET_Q } : want;
-    const edits = Object.fromEntries(Object.entries(wantHere).filter(([k]) => have.has(k)));
-    if (Object.keys(edits).length) commitMany(id, edits, what === 'all' ? 'transform reset' : `${{ pos: 'translate', rot: 'rotate', scale: 'scale' }[what]} reset`);
-  }
-  flashHint(`${what === 'all' ? 'transform' : { pos: 'translate', rot: 'rotate', scale: 'scale' }[what]} reset${ids.length > 1 ? ` on ${ids.length} things` : ''} — Ctrl+Z undoes`, 2200);
+    return Object.fromEntries(Object.entries(wantHere).filter(([k]) => have.has(k)));
+  }, word);
+  flashHint(`${word}${ids.length > 1 ? ` on ${ids.length} things` : ''} — Ctrl+Z undoes`, 2200);
 }
 
 let painted = [];
-let gesture = null;
-function endPoseScrub() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
 
-function drivenBy(id, obj) {
-  if (obj?.userData?.mountedTo) return null;
-  const m = bagOf(id)?.motion;
-  return m?.type && !m.part ? 'motion' : null;
-}
-function restPose(id, obj) {
-  const rec = foldRecord(id);
-  return rec
-    ? { pos: (rec.pos ?? [0, 0, 0]).map((v) => round(v)), yaw: round(rec.yaw ?? 0, 4), scale: round(rec.scale ?? 1) }
-    : { pos: [round(obj.position.x), round(obj.position.y), round(obj.position.z)], yaw: round(obj.rotation.y, 4), scale: round(obj.scale?.x ?? 1) };
-}
-
+/** Several things: the cards of one, with what they all have. A value that differs shows — and typing sets every one. */
 function multiFields(ids) {
-  const act = ids.includes(Sel.active()) ? Sel.active() : ids[0];
-  const order = [act, ...ids.filter((x) => x !== act)];
-  const schemas = order.map((id) => schemaFor(id));
-  const chans = schemas.map((sc) => new Map(channels(sc).map((c) => [c.key, c])));
-  const others = order.slice(1).map(thingName);
+  const act = ids.includes(Sel.active()) ? Sel.active() : ids[0], rest = ids.filter((x) => x !== act), others = rest.map((x) => schemaFor(x)), schema = schemaFor(act);
+  const all = (test) => { const n = ids.filter(test).length; return { on: n === ids.length, some: n > 0 && n < ids.length }; };
+  const off = all((id) => state.st.entities[id]?.disabled !== true), mine = all(isMineHidden), lk = all((id) => !!bagOf(id)?.lock), some = 'Some are, some aren\'t. ';
   const f = [
+    { ...enabledBox(act), value: off.on, mixed: off.some, hint: `${off.some ? some : ''}Tick or untick to switch all ${ids.length} on or off for everyone.` },
     { t: 'info', label: '', vrLabel: 'selection', value: thingName(act), bar: true, cls: 'sp-title' }, idHandleRow(act),
-    { t: 'info', label: '', value: `+ ${ids.length - 1} more`, bar: true, cls: 'sp-more', hint: `also selected: ${others.join(', ')}` },
-    { t: 'info', label: '', value: 'typing sets every one · Ctrl-click to drop one · one undo' },
+    { t: 'info', label: '', value: `+ ${rest.length} more`, bar: true, cls: 'sp-more', hint: `also selected: ${rest.map(thingName).join(', ')}. Typing sets every one, in one undo. Ctrl-click one to drop it.` },
+    { t: 'btn', k: 'myhide', icon: mine.on ? 'eyeOff' : 'eye', label: '', on: mine.on, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-mine', hint: `${mine.some ? some : ''}Only you: ${mine.on ? 'show' : 'hide'} all ${ids.length} in YOUR view. Nobody else is affected.` },
+    { t: 'btn', k: 'hlock', icon: lk.on ? 'lock' : 'lockOpen', label: '', on: lk.on, bar: true, deskOnly: true, cls: 'sp-iconbtn', hint: `${lk.some ? some : ''}${lk.on ? 'Unlock' : 'Lock'} all ${ids.length}.` },
   ];
-  f.push({ t: 'group', k: 'channels', label: 'Channels (shared)', open: true });
-  for (const c of chans[0].values()) {
-    const all = chans.map((m) => m.get(c.key)).filter(Boolean);
-    if (all.length !== ids.length) continue;
-    const mixed = all.some((x) => Math.abs(x.value - c.value) > 1e-9);
-    f.push({ ...c, k: `ch:${c.key}`, label: c.group === 'pos' ? c.label : `${c.group} · ${c.label ?? c.k}`, compact: true, mixed,
-      disabled: all.some((x) => x.disabled), driven: undefined, hint: mixed ? '— : it differs across the selection; typing sets every one' : c.hint });
-  }
-  f.push({ t: 'group', k: 'flags', label: 'Flags', open: true });
-  for (const k of ['lock', 'hidden']) {
-    const vals = ids.map((id) => bagOf(id)?.[k] === true);
-    const on = vals.every(Boolean), mixed = vals.some(Boolean) && !on;
-    f.push({ t: 'check', k: `ed:flags.${k}`, label: k === 'lock' ? 'locked in place' : 'hidden', value: on, mixed, hint: mixed ? '— : some are, some aren\'t; checking sets every one' : undefined });
-  }
+  if (schema.sections) pushCards(f, schema, act, { others });
   f.push({ t: 'btn', k: 'remove', label: `remove ${ids.length}`, danger: true, vrOnly: true });
-  painted = f;
-  return f;
+  painted = filterFields(f, ifilter);
+  return painted;
 }
 
 let ifilter = '';
@@ -586,20 +564,22 @@ function cardRow(schema, id, addr) {
   return r;
 }
 function pushCards(f, schema, id, opts = {}) {
-  const { locked = false, afterTransform = [], away = null } = opts;
-  const touched = id !== WORLD_ID ? authorityInspect(id)?.touched ?? {} : {};
+  const { locked = false, afterTransform = [], away = null, others = null } = opts;   // others: the schemas of the other things selected (multiFields); a card shows where each has its like
+  const touched = id !== WORLD_ID && !others ? authorityInspect(id)?.touched ?? {} : {};
   for (const sec of schema.sections.list) {
     if (sec.type === 'Parent' && !opts.withParent) continue;
+    if (others && [schema, ...others].some((sc) => !sc.sections?.list.some((x) => x.type === sec.type && wireOf(x) === wireOf(sec) && x.present !== false))) continue;
+    const before = f.length;
     const key = `c:${sec.key ?? sec.type}`;
     const prov = sec.present !== false ? touchLine(touched[wireOf(sec)]) : null;
-    const acts = sec.removable && sec.key ? [{ k: `ed:remove.${sec.key}`, icon: 'x', title: `remove ${sec.title}`, danger: true }] : [];
+    const acts = sec.removable && sec.key && !others ? [{ k: `ed:remove.${sec.key}`, icon: 'x', title: `remove ${sec.title}`, danger: true }] : [];
     const dot = sec.trusted ? 'trusted' : sec.draft ? 'draft' : (sec.key && String(sec.key).includes('/') ? 'foreign' : null);
     const isCard = sec.type !== 'Transform';
-    f.push({ t: 'group', k: key, ...(isCard ? { card: true } : {}), actions: acts, ...(dot ? { dot } : {}), label: `${sec.title}${locked && sec.type === 'Transform' ? ' 🔒' : ''}${sec.present === false ? (sec.type === 'Parent' ? ' · none' : ' · default') : ''}`, ...(away && sec.type === 'Transform' ? away : {}), hint: `${prov ? `${prov}\n` : ''}${sec.summary} — ${sec.category} · engine record ${(sec.hash ?? 'draft').slice(0, 12)}${sec.status ? ` · ${sec.status}${sec.status === 'trial' ? ' (its shape may change during the alpha)' : ''}` : ''}${sec.part ? ` · part: ${sec.part}` : ''}`, open: isOpen(id, key), ...(prov ? { prov } : {}) });
-    for (const [label, value] of sec.info ?? []) f.push({ t: 'info', label, value });
+    f.push({ t: 'group', k: key, ...(isCard ? { card: true } : {}), actions: acts, ...(dot ? { dot } : {}), label: `${sec.title}${locked && sec.type === 'Transform' ? ' 🔒' : ''}${sec.present === false ? ` · ${absentWord(sec.type)}` : ''}`, ...(away && sec.type === 'Transform' ? away : {}), hint: `${prov ? `${prov}\n` : ''}${sec.summary} — ${sec.category} · engine record ${(sec.hash ?? 'draft').slice(0, 12)}${sec.status ? ` · ${sec.status}${sec.status === 'trial' ? ' (its shape may change during the alpha)' : ''}` : ''}${sec.part ? ` · part: ${sec.part}` : ''}`, open: isOpen(id, key), ...(prov ? { prov } : {}) });
+    if (!others) for (const [label, value] of sec.info ?? []) f.push({ t: 'info', label, value });
     const quat = [];
     for (const addr of sec.fields) {
-      const r = cardRow(schema, id, addr); if (!r || r.alias) continue;
+      let r = cardRow(schema, id, addr); if (r && others) r = sharedRow(r, others.map((sc) => fieldAt(sc, addr))); if (!r || r.alias) continue;
       if (r.row === 'quat' || addr === 'rot.order') quat.push(r); else f.push(r);
     }
     if (quat.length && sec.quatOpen && (isOpen(id, key) || ifilter.trim())) {
@@ -607,7 +587,8 @@ function pushCards(f, schema, id, opts = {}) {
       f.push({ t: 'group', k: qk, label: 'Advanced', hint: 'rotation order and the quaternion (the rotation as it is stored: four numbers that never gimbal-lock) — rarely needed until rigs', open: isOpen(id, qk) });
       f.push(...quat);
     }
-    if (sec.removable && sec.key) f.push({ t: 'btn', k: `ed:remove.${sec.key}`, label: `remove ${sec.title}`, danger: true, vrOnly: true });
+    if (others && f.length === before + 1) f.pop();   // nothing in it they can share
+    if (sec.removable && sec.key && !others) f.push({ t: 'btn', k: `ed:remove.${sec.key}`, label: `remove ${sec.title}`, danger: true, vrOnly: true });
     if (sec.type === 'Transform' && afterTransform.length) f.push(...afterTransform);
   }
 }
@@ -686,9 +667,9 @@ function inspectorFields() {
     : readOnlyInspectorFields(null);
   if (explicitSee() && Edits.hasBuildRights()) return readOnlyInspectorFields(id);
   if (!hasLevel(thingLevel(id), 'inspect')) return readOnlyInspectorFields(id);
-  if (!entities.has(id) && !offIn(state.st.entities, id)) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }];
   const ids = selection();
   if (ids.length > 1) return multiFields(ids);
+  if (!entities.has(id) && !offIn(state.st.entities, id)) return [{ t: 'info', label: 'selection', value: 'nothing selected — click a thing, a row in the hierarchy, or World for the sky and ground' }];
   const obj = entities.get(id); const bag = bagOf(id) ?? {};
   const schema = schemaFor(id);
   const handleRow = idHandleRow(id);
@@ -734,7 +715,7 @@ function inspectorFields() {
     }
     const adds = [];
     if (schema.sections.add.length) {
-      const keyOf = (a) => ({ Picture: 'ed:comp.add:picture', Sound: 'ed:comp.add:sound', Sockets: 'ed:sockets.add' }[a.name] ?? `ed:add.${a.name}`);
+      const keyOf = (a) => ({ Picture: 'ed:comp.add:picture', Decal: 'ed:comp.add:decal', Sound: 'ed:comp.add:sound', Sockets: 'ed:sockets.add' }[a.name] ?? `ed:add.${a.name}`);
       adds.push({ t: 'pop', k: 'c:+pop', label: 'Add Component…', icon: 'plus', cls: 'sp-add', deskOnly: true, unfold: true, bar: true, recentKey: 'components', hint: 'add a light, motion, sound, collider…',
         items: schema.sections.add.map((a) => ({ k: keyOf(a), label: `${a.label ?? a.name}${a.asks ? '…' : ''}`, category: a.category, disabled: !!a.blocked, keywords: ADD_WORDS[a.name] ?? [], ...(a.chip ? { chip: a.chip } : {}),
           hint: a.blocked ?? (a.hint ? `${a.summary} — ${a.hint}` : a.brings ? `${a.summary} — also adds ${a.brings}, in the same undo step` : a.asks ? `${a.summary} — needs a ${a.asks}: asks first` : a.summary) })) });
@@ -742,7 +723,7 @@ function inspectorFields() {
       for (const cat of [...new Set(schema.sections.add.map((a) => a.category))]) {
         adds.push({ t: 'info', label: '', value: cat });
         for (const a of schema.sections.add.filter((x) => x.category === cat)) {
-          const viaGesture = { Picture: 'ed:comp.add:picture', Sound: 'ed:comp.add:sound', Sockets: 'ed:sockets.add' }[a.name];
+          const viaGesture = { Picture: 'ed:comp.add:picture', Decal: 'ed:comp.add:decal', Sound: 'ed:comp.add:sound', Sockets: 'ed:sockets.add' }[a.name];
           adds.push({ t: 'btn', k: viaGesture ?? `ed:add.${a.name}`, label: `+ ${a.label ?? a.name}${a.brings ? ' (+ its need)' : a.asks ? '…' : a.chip === 'amber' ? ' (draft)' : a.chip === 'blue' ? ' (trusted here)' : ''}`, disabled: !!a.blocked,
             hint: a.blocked ?? (a.hint ? `${a.summary} — ${a.hint}` : a.brings ? `${a.summary} — also adds ${a.brings}, in the same undo step` : a.asks ? `${a.summary} — needs a ${a.asks}: asks first` : a.summary) });
         }
@@ -790,13 +771,22 @@ function inspectorFields() {
 }
 
 let enabledSettle = 0;
-function setEnabled(id, on) {
-  if ((state.st.entities[id]?.disabled !== true) === on) { enabledSettle++; repaintAll(); return; }
-  const r = commitEdit(id, 'flags.disabled', !on);
+function setEnabled(ids, on) {
+  const go = ids.filter((id) => (state.st.entities[id]?.disabled !== true) !== on);
+  if (!go.length) { enabledSettle++; repaintAll(); return; }
+  const who = go.length > 1 ? `${go.length} things` : thingName(go[0]);
+  const r = commitEdit(go, 'flags.disabled', !on);
   if (r?.errors?.length) { flashHint(r.errors.join(' · '), 5000, 'attn'); enabledSettle++; repaintAll(); return; }
   Promise.resolve(r?.reply).then((x) => {
-    if (x?.ok) flashHint(on ? `${thingName(id)} switched back on` : `${thingName(id)} switched off for everyone (Ctrl+Z switches it back on)`, 2600);
+    if (x?.ok) flashHint(on ? `${who} switched back on` : `${who} switched off for everyone (Ctrl+Z switches ${go.length > 1 ? 'them' : 'it'} back on)`, 2600);
   }).finally(() => { enabledSettle++; repaintAll(); });
+}
+/** The padlock of several: lock what isn't, or unlock all. One that would be refused (locked already, or above your rank) refuses the whole request, so it is left out. */
+async function toggleLocks(ids) {
+  const on = !ids.every((id) => bagOf(id)?.lock); if (!on) await lockStrengthsKnown(ids);
+  const go = ids.filter((id) => (on ? !bagOf(id)?.lock : bagOf(id)?.lock && mayLiftLevel(id))), stay = on ? [] : ids.filter((id) => bagOf(id)?.lock && !go.includes(id));
+  if (go.length) commitEdit(go, 'flags.lock', on);
+  if (stay.length) flashHint(`${stay.length} of ${ids.length} stay locked (${lockWord(Math.max(...stay.map(lockStrengthOf)), bagOf(WORLD_ID) ?? {})})`, 4000);
 }
 function inspectorDispatch(action, payload, field, opts = {}) {
   const id = worldSel() ? WORLD_ID : sceneSelected(); const obj = entities.get(id);
@@ -824,17 +814,19 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   }
   if (action === 'ifilter') { ifilter = String(payload ?? ''); repaintAll(); return; }
   if (action.startsWith('selup:')) { sceneSelect(action.slice(6)); return; }
+  const many = id && id !== WORLD_ID && selection().length > 1 ? selection() : null;
+  if (action === 'myhide' && many) { const on = !many.every(isMineHidden); for (const x of many) if (isMineHidden(x) !== on) toggleMineHidden(x); repaintAll(); return; }
   if (action === 'myhide' && id && id !== WORLD_ID) { myHide(id); return; }
   if (action === 'retry' && id && id !== WORLD_ID) { retryMaterialization(id); repaintAll(); return; }
   const canEditHere = id === WORLD_ID ? Edits.hasBuildRights() : hasLevel(lvl, 'edit');
   if (!canEditHere) { if (!opts.live) Edits.warnNoBuildRights(); return; }
   if (action === '__run' && id && payload && typeof payload === 'object') {
     const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
-    const ids = id === WORLD_ID ? null : selection();
-    let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
+    const r = commitMany(many ?? id, edits, 'channels');
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
+  if (action === 'hlock' && many) { toggleLocks(many); return; }
   if (action === 'hlock' && id && id !== WORLD_ID) { commitEdit(id, 'flags.lock', !bagOf(id)?.lock); return; }
-  if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(id, payload !== false); return; }
+  if (action === 'henabled' && id && id !== WORLD_ID) { setEnabled(many ?? [id], payload !== false); return; }
   if (action === 'ed:grabbable.gripedit') { openGripEditor(id); return; }
   if (action === 'ed:home.sethere') { void Edits.setHomeHere([id]); return; }
   if (id === WORLD_ID && WORLD_PICKS[action]) { pickWorld(action, payload); repaintAll(); return; }
@@ -854,7 +846,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     if (q && v !== 'cancel') { const r = commitEdit(id, q.key, v); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000); }
     repaintAll(); return;
   }
-  if (!obj) return;
+  if (!obj && !many) return;
 
   if ((action.startsWith('ed:') || action.startsWith('ch:')) && payload === undefined) {
     const key = action.slice(3);
@@ -867,51 +859,21 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     }
   }
   const live = !!opts.live;
-  const ids = selection();
-  if (ids.length > 1) {
-    if (live) return;
-    if (action === 'remove') { removeMany(ids); return; }
+  if (many) {
+    if (live) { if (/^(ch|ed):/.test(action)) commitEdit(many, action.slice(3), payload, opts); return; }
+    if (action === 'remove') { removeMany(many); return; }
     if (action.startsWith('ch:') || action.startsWith('ed:')) {
+      if (payload === DIFFERS) return;
       const key = action.slice(3);
       const isDelta = typeof payload === 'object' && payload && 'delta' in payload;
-      const vs = resolveDeltaEach(ids, action, payload, (each) => fieldAt(schemaFor(each), key), painted);
-      const ops = [], errors = [];
-      for (const each of ids) { const v = vs.get(each); if (isDelta && v == null) continue; const plan = planEdit(each, key, v); keepView(each, plan); errors.push(...plan.errors); ops.push(...plan.ops); }
-      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things` });
+      const vs = resolveDeltaEach(many, action, payload, (each) => fieldAt(schemaFor(each), key), painted);
+      const { errors } = commitEach(new Map([...vs].filter(([, v]) => !isDelta || v != null)), key);
       if (errors.length) flashHint(errors.join(' · '), 5000);
       repaintAll();
     }
     return;
   }
 
-  if (/^ch:pos\.(x|y|z|yaw|scale)$/.test(action)) {
-    const k = action.slice(7);
-    const driven = drivenBy(id, obj);
-    if (gesture?.id === id && !Edits.holds(gesture.gen, id)) gesture = null;
-    const before = gesture?.before ?? restPose(id, obj);
-    const shown = gesture?.cur ?? before;
-    const next = { ...shown, pos: [...shown.pos] };
-    const val = (cur) => (typeof payload === 'object' && payload && 'delta' in payload ? cur + payload.delta : payload);
-    if (k === 'yaw') next.yaw = round(val(before.yaw), 4);
-    else if (k === 'scale') next.scale = Math.max(0.01, round(val(before.scale)));
-    else next.pos['xyz'.indexOf(k)] = round(val(before.pos['xyz'.indexOf(k)]));
-    if (next.pos.some(Number.isNaN)) return;
-    if (live) {
-      if (!opts.end) { gesture ??= { id, before, gen: Edits.hold([id]) }; gesture.cur = next; }
-      if (!driven) {
-        obj.position.set(...next.pos); obj.rotation.y = next.yaw; obj.scale.setScalar(next.scale);
-        reindexCollider(id); refreshOutline();
-      }
-      if (opts.end) { endPoseScrub(); endGesture(); }
-      return;
-    }
-    if (JSON.stringify(next) === JSON.stringify(before)) { endPoseScrub(); return; }
-    const patch = { pos: next.pos, ...(k === 'yaw' ? { yaw: next.yaw } : {}), ...(k === 'scale' ? { scale: next.scale } : {}) };
-    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}` });
-    endPoseScrub();
-    repaintAll();
-    return;
-  }
   if (action === 'ed:add.Text' && !live && frontOf(id)) { addOnFace(id, 'text', { text: 'Hello' }); repaintAll(); return; }
   if (action.startsWith('ch:') || action.startsWith('ed:')) {
     const key = action.slice(3);
@@ -919,7 +881,6 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     const v = isDelta ? resolveDelta(painted, action, payload) : payload;
     if (isDelta && v == null) return;
     const r = commitEdit(id, key, v, opts);
-    if (live && opts.end) endPoseScrub();
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000);
     const ask = r.asks?.find((q) => q.kind === 'confirm' || q.options?.length);
     if (ask) pendingAsk = { id, ask };
@@ -1054,15 +1015,15 @@ function worldBuildFields() {
     { t: 'tiles', k: 'wtint', value: ch.tint, options: names(groundPal?.tints).map((n) => ({ v: n, label: n, hint: `${groundPal.tints[n].layer} ground; blade grass planted after this matches (${owner ? 'replant to recolour what grows' : 'replanting, which needs editWorld, recolours what grows'})` })), ...rg },
     { t: 'info', label: 'grass', value: ch.plant ? `${ch.plant} growing` : state.st.grass ? 'something the palette does not name is growing' : 'nothing growing' },
     { t: 'tiles', k: 'wplant', value: ch.plant, options: [...names(groundPal?.plantings).map((n) => ({ v: n, label: n, hint: 'plant it (replaces what grows now)' })), ...(groundPal ? [{ v: '@mow', label: 'mow', hint: 'clear the field' }] : [])], ...ro },
-    { t: 'info', label: 'weather', value: state.st.sky?.forecast ? 'a forecast governs — a pick holds until its next change' : 'a pick sets it' },
-    { t: 'tiles', k: 'wwx', value: ch.weather, options: WEATHERS.map((w) => ({ v: w, label: w })), ...ro },
+    ...(hasWeather() ? [{ t: 'info', label: 'weather', value: state.st.sky?.forecast ? 'a forecast governs — a pick holds until its next change' : 'a pick sets it' },
+      { t: 'tiles', k: 'wwx', value: ch.weather, options: WEATHERS.map((w) => ({ v: w, label: w })), ...ro }] : []),
   ];
   return f;
 }
 const WORLD_PICKS = { wsky: 'sky', wshape: 'shape', wtint: 'tint', wplant: 'plant', wwx: 'weather' };
 function pickWorld(action, v) {
   const kind = action === 'wplant' && v === '@mow' ? 'mow' : WORLD_PICKS[action];
-  const r = worldPick(state.st, kind, v, { pal: groundPal, presets: skyPresets, now: serverNow(), mayShape: mayShape(), mayGround: mayGround() });
+  const r = worldPick(loggedView(), kind, v, { pal: groundPal, presets: skyPresets, now: serverNow(), mayShape: mayShape(), mayGround: mayGround() });
   if (r.errors.length) { flashHint(r.errors.join(' · '), 5000); return r; }
   Edits.sendOps(r.ops, { what: kind === 'mow' ? 'mowing' : `the ${kind === 'shape' || kind === 'tint' ? 'ground' : kind === 'plant' ? 'grass' : kind}`, expect: false });
   flashHint(kind === 'mow' ? 'field cleared' : html`${kind === 'plant' ? 'grass' : kind}: <b>${v}</b>`, 2500);
@@ -1236,7 +1197,7 @@ function repaintAll() {
     queued = false;
     globalThis.__panelTrace?.push(['paint', performance.now() | 0]);
     lastAway = null;
-    for (const p of PANELS) frames.get(p.id)?.set(p.fields(), (a, v, fld, o) => p.dispatch(a, v, fld, o));
+    for (const p of PANELS) frames.get(p.id)?.set(p.fields(), (a, v, fld, o) => p.dispatch(a, v, fld, o), Sel.mark());
     bus.emit('xr:repaint');
   });
 }
@@ -1269,7 +1230,7 @@ export function initEditPanels() {
     if (wantSee()) return;
     if (id) revealPath(id);
   });
-  for (const ev of ['entity', 'materialization', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state']) bus.on(ev, repaintAll);
+  for (const ev of ['entity', 'materialization', 'comp', 'mount', 'build-mode', 'selection', 'structure-tool', 'tool', 'your-rights', 'log-applied', 'view-prefs', 'video:state', 'gi-status']) bus.on(ev, repaintAll);
   for (const ev of ['entity', 'comp', 'view-adopted', 'your-rights']) bus.on(ev, () => { if (wantSee()) refreshSeeList(); });
   bus.on('snapshot-adopted', () => { resetSeeState(); if (wantSee()) refreshSeeList(); });
   setSeePickFilter((id) => (seeState.loaded ? seeState.ids.has(id) : Edits.clientLevelFor(id) !== 'none'));
@@ -1278,7 +1239,7 @@ export function initEditPanels() {
   onWorldChange(({ type, id, what, comp }) => { if (type === 'reset' || type === 'hydrated') lockStrength.clear(); else if (type === 'change' && (what === 'gone' || comp === 'lock')) lockStrength.delete(id); });
   loadWorldDefs(); bus.on('defs-updated', loadWorldDefs);
   let lastPrimary = null;
-  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; endPoseScrub(); pendingAsk = null; endGesture(); } });
+  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; pendingAsk = null; endGesture(); } });
   bus.on('edit-extend', (id) => extendSelection(id));
   bus.on('edit-select-add', (ids) => { const list = (ids ?? []).filter((id) => entities.get(id)); if (list.length) Sel.extend(list); });
   bus.on('selection', ({ ids, kind }) => {
@@ -1295,7 +1256,7 @@ export function initEditPanels() {
   bus.on('disabled-changed', () => repaintAll());
   bus.on('build-mode', () => {
     if (workspaceMode() !== 'edit') {
-      arming = null; armingRef = null; endPoseScrub(); endGesture();
+      arming = null; armingRef = null; endGesture();
     }
     if (!workspaceMode()) {
       // Preserve primary selection when leaving builder mode (main's behavior); read-only already cleared Sel in build.js.
@@ -1303,7 +1264,7 @@ export function initEditPanels() {
     }
   });
   setEditHooks({ casting: lightCasting });
-  setRemoveHook(() => removeMany(removable()));
+  setRemoveHook(() => removeMany(selection()));
   bus.on('edit-find', () => findSelected());
   bus.on('edit-reset', (what) => resetTransform(what));
   bus.on('key', (e) => {   // Ctrl+D duplicates (Maya, Unity, Godot), Alt+D as well; preventDefault stops the bookmark
@@ -1315,12 +1276,11 @@ export function initEditPanels() {
   });
   bus.on('key', (e) => {
     if (!workspaceMode() || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
-    const sel = Sel.selection();
-    const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
+    const ids = selection(); if (!ids.length) return;
     e.preventDefault();
     if (workspaceMode() !== 'edit' || !ids.every((id) => hasLevel(thingLevel(id), 'edit'))) { if (workspaceMode() === 'see') refuseWrite(); else if (!Edits.hasBuildRights()) Edits.warnNoBuildRights(); return; }
     const on = state.st.entities[ids[0]]?.disabled === true;
-    for (const id of ids) setEnabled(id, on);
+    setEnabled(ids, on);
   });
   const hf = frames.get('hierarchy');
   if (hf) {

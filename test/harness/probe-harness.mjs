@@ -13,6 +13,7 @@ import { GPU_LOST_WHY, lostVerdict, lostOptional } from './gpu-noise.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SKY_GUARD, skyGuard } from './sky-guard.mjs';
 
 // vrMicChoice: the pre-VR mic step (client/lib/xr/vrmic.js) would stop every visor-clicking probe, so pages from the
 // returned page() and browser.newContext() start as a browser that answered "not now"; test/client/vrmic-probe.mjs
@@ -111,9 +112,9 @@ export function iwerSource(raw = readFileSync(new URL('../../node_modules/iwer/b
 
 /** Before any client code: an emulated Quest 3 installed with forceInstall (headless Chromium ships a navigator.xr stub
  *  IWER otherwise won't replace), kept as window.__iwerDevice and hidden from the product (no window.IWER: a real
- *  headset's branch). `cloud`: the ew-cloud-quality the page boots with (null leaves it alone). */
+ *  headset's branch). `cloud`: the sky.clouds setting (settings.js) the page boots with (null leaves it alone). */
 export async function iwerInit(pg, { cloud = null } = {}) {
-  if (cloud != null) await pg.addInitScript((q) => { try { localStorage.setItem('ew-cloud-quality', q); } catch {} }, cloud);
+  if (cloud != null) await pg.addInitScript(skyGuard(cloud));
   await pg.addInitScript(iwerSource());
   await pg.addInitScript(() => {
     const { XRDevice, metaQuest3 } = window.IWER ?? {};
@@ -236,7 +237,7 @@ export async function exitVR(pg, { timeout = 60000 } = {}) {
  *  world needs `owner: name` + TRUST_NAMES so the write is admitted) and, with `baked`, the baked tier waited for. */
 export async function skyBoot(pg, world, name, { sky = null, baked = false, query = '&lite=0', ready = () => globalThis.__ewEngineUp } = {}) {
   await pg.goto(`${world.origin}/`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await pg.evaluate(() => localStorage.setItem('ew-cloud-quality', 'off'));
+  await pg.evaluate(SKY_GUARD);
   await pg.goto(`${world.origin}/?world=staging&name=${name}&key=${world.key}${query}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(ready, null, { timeout: 120000 });
   if (sky) await pg.evaluate(async (v) => { const { sendRequest } = await import('./lib/net.js'); const r = await sendRequest('set', { id: '@world', component: 'sky', value: v, merge: true }); if (!r.ok) throw new Error(`sky refused: ${JSON.stringify(r.refused)}`); }, sky);

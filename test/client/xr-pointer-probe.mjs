@@ -22,6 +22,7 @@
 import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa, visorShown, enterVR } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 
 const C = checker(), { check, done } = C;
 const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-pointer.lab.mjs: every row; the gate: the smoke pass
@@ -51,7 +52,7 @@ try {
   const L = await launchBrowser(); browser = L.browser;
   await xrGLOrNa('xr-pointer', L.page, C, async () => { await browser.close(); await world.close(); });
   const pg = await L.page();
-  await pg.addInitScript(() => { if (window.__probeInit) return; window.__probeInit = true; try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });   // THE SKY GUARD
+  await pg.addInitScript(SKY_GUARD);   // THE SKY GUARD
   await iwerInit(pg);
   pg.on('pageerror', (e) => errs.push(String(e)));
   pg.on('console', (m) => { if (m.type() === 'error') conErrs.push(m.text().slice(0, 200)); });

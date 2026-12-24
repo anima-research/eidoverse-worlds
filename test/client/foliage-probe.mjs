@@ -62,6 +62,8 @@ try {
     const { THREE, scene, renderer } = await import('./lib/core.js');
     const { prepareObject } = await import('./lib/render/materials.js');
     const F = await import('./lib/vegetation/foliage.js');
+    const { settings } = await import('./lib/settings.js');
+    const blend = (v) => settings.set('foliage.blend', v === 'auto' ? null : v);
     const { renderAside } = await import('./lib/render/render.js');
     // leaf texture: vertical leaflets — solid (255), a 1-texel 50% rim, see-through gaps (0)
     const N = 64, px = new Uint8Array(N * N * 4);
@@ -83,7 +85,7 @@ try {
     glass.position.set(2.5, 0, 0.5); root.add(glass);
     scene.add(root); root.updateMatrixWorld(true);
     const glassFunc0 = glass.material.depthFunc;
-    F.setFoliageMode('soft');
+    blend('soft');
     prepareObject(root, { kind: 'model' });
     const reg = F.foliageDebug();
     const cam = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 1000);
@@ -133,7 +135,7 @@ try {
     step('soft overdraw');
     const odSoft = pixels ? await bounded(EW.overdraw({ mode: 'actual', w: W, camera: cam })) : null;
     step('fast warm');
-    F.setFoliageMode('fast');
+    blend('fast');
     for (let i = 0; i < 600 && F.foliageDebug().showing < reg.meshes; i++) await frame();
     const fastDbg = F.foliageDebug();
     step('fast shot');
@@ -143,7 +145,7 @@ try {
     const glassUntouched = glass.material.depthFunc === glassFunc0 && !glass.children.length;
     const rc = new THREE.Raycaster(new THREE.Vector3(0.1, 50, -190), new THREE.Vector3(0, 0, -1));
     const hits = rc.intersectObjects(leaves, true).map((h) => h.object.name || 'leaf');
-    F.setFoliageMode('soft');
+    blend('soft');
     step('soft shot again');
     const soft2 = pixels ? await shot() : null;
     // the control: soft → 30 world frames → soft, no fast between (different = time alone moved the picture)
@@ -161,7 +163,7 @@ try {
     prepareObject(proto, { kind: 'model', foliage: false });
     const protoCores = proto.children[0].children.length;
     const c1 = skeletonClone(proto); F.registerFoliage(c1); c1.position.set(10, 50, -200); scene.add(c1);
-    F.setFoliageMode('fast');
+    blend('fast');
     const c2 = skeletonClone(proto); F.registerFoliage(c2); c2.position.set(14, 50, -200); scene.add(c2);
     for (let i = 0; i < 600 && F.foliageDebug().showing < reg.meshes + 2; i++) await frame();
     // a clone BEHIND the viewer (its own material): the warm must compile it anyway (review 5: frustum culling made the
@@ -185,10 +187,10 @@ try {
     const cloneFast = { k1: !!k1, k2: !!k2, shared: k1?.material === k2?.material, vis: !!k1?.material.visible, depth: pmat.depthFunc === THREE.LessDepth };
     const rc2 = new THREE.Raycaster(new THREE.Vector3(10, 50, -190), new THREE.Vector3(0, 0, -1)); c1.updateMatrixWorld(true);
     const cloneHits = rc2.intersectObject(c1, true).map((h) => h.object.name || 'leaf');
-    F.setFoliageMode('soft');
+    blend('soft');
     const cloneSoft = { vis: !!k1?.material.visible, depth: pmat.depthFunc };
     scene.remove(c1); scene.remove(c2);
-    F.setFoliageMode('auto');
+    blend('auto');
     const autoEff = F.foliageEffective();
     scene.remove(root);
     const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);

@@ -75,7 +75,7 @@ function build(q) {
   makeHandle(q);
 }
 
-/** The quad's material: undoes the renderer's ACES output pass and applies the VR panel grade (exported for the probe). */
+/** The quad's material: keeps out of the world's tone curve and applies the VR panel grade (exported for the probe). */
 // Every HTMLMesh (a frame's quad, the tip, the VR nameplate card in avatar/platecard.js) comes through here before its first draw: its texture's level is set at our
 // call site, under the viewer's dial, in place of the vendored HTMLTexture's fixed 16.
 export const prepareQuadMaterial = (mesh) => {

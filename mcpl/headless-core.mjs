@@ -3,8 +3,6 @@ import * as TSL from 'three/tsl';
 export { THREE, TSL };
 export const scene = new THREE.Scene();
 export const ground = null;
-export const grid = null;
-export const axisLines = null;
 export const backendName = () => 'none';
 export const XR_BOOT = false;
 export const camera = new THREE.PerspectiveCamera();

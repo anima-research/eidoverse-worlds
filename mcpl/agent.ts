@@ -1035,10 +1035,6 @@ export class WorldAgent {
     if (this.pockets?.st !== this.st) { const zs = zonesOf(foldOfView(this.st)); this.pockets = { st: this.st, z: zs, v: waterVolumes(zs) }; }
     return worldLevelAt([x, this.pos.y, z], this.pockets.z, level, { volumes: this.pockets.v });
   }
-  worldFold(): { sky: unknown; terrain: unknown; grass: unknown } {
-    const s = this.st as any;
-    return { sky: s.sky ?? null, terrain: s.terrain ?? null, grass: s.grass ?? null };
-  }
   copyLine(id: string): string | null {
     const E = this.st.entities as Record<string, any>; const f = E[id]?.["copy-of"]?.from; if (typeof f !== "string") return null;
     const name = this.worldBlueprints()[f.replace(/^sha256:/, "")]?.name ?? f.slice(7, 19);

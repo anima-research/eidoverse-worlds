@@ -63,9 +63,14 @@ const stub: any = await import('../stubs/texture-filter-stub.mjs');
 const A: any = await import('../../client/lib/assets.js');
 await A.negotiationReady;
 const M: any = await import('../../client/lib/render/anisotropy.js');
-// the page reads the level once, at boot: each row stores its level and boots it
+const SET: any = await import('../../client/lib/settings.js');   // the level is the settings table's textures.anisotropy row
+const ROW = 'textures.anisotropy';
+const storedRow = () => JSON.parse(localStorage.getItem('ew-settings') || '{}').set?.[ROW];
+// the page reads the level once, at boot: each row stores its level and boots it. A pref that is not a level stores nothing,
+// as the settings table refuses it (what an old ew-anisotropy of junk reads as: OLD below)
 function bootAt(v: string | null) {
-  if (v === null) localStorage.removeItem('ew-anisotropy'); else localStorage.setItem('ew-anisotropy', v);
+  SET.settings.set(ROW, null);
+  if (v !== null && String(Number(v)) === v) SET.settings.set(ROW, Number(v));
   M.__resetForTest();
 }
 
@@ -101,7 +106,7 @@ const all = (r: any, v: number) => r.levels.length === 2 && r.levels.every((x: n
 
 console.log('MODEL — primeTextures sets the level on a model\'s textures before their upload');
 { const r = await load(null);
-  check('A1 no ew-anisotropy: both textures upload at 4', all(r, 4), r);
+  check('A1 no level set: both textures upload at 4', all(r, 4), r);
   const c = await load('16', 8);
   check('A4 16 on a GPU that reports 8: the textures upload at 8', all(c, 8), c); }
 
@@ -184,25 +189,25 @@ console.log('KTX2 — a compressed image takes its level before the upload too')
   const up = stub.uploads.slice(from);
   check('K1 the KTX2 branch, dial 16: a stated 16 uploads at 16, an unstated one at 1', parsed === 2 && up.find((u: any) => u.tex === t1)?.anisotropy === 16 && up.find((u: any) => u.tex === td)?.anisotropy === 1, { parsed, err, up: up.map((u: any) => u.anisotropy) }); }
 
-console.log('PREF — setAnisotropy, storage that throws, and the level read once at boot');
+console.log('PREF — an old ew-anisotropy, storage that throws, and the level read once at boot');
 { bootAt(null);
-  M.setAnisotropy(8);
-  for (const bad of [3, 0, 32, 'x', NaN]) M.setAnisotropy(bad);
-  check('M2 setAnisotropy(8) stores "8" and storedAnisotropy() reads it back; 3, 0, 32, "x", NaN after it store nothing', localStorage.getItem('ew-anisotropy') === '8' && M.storedAnisotropy() === 8, localStorage.getItem('ew-anisotropy'));
-  const realLS = (globalThis as any).localStorage;
-  (globalThis as any).localStorage = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
-  let threw = false, got: unknown, booted: unknown;
-  try { M.__resetForTest(); booted = M.anisotropy(); got = M.storedAnisotropy(); M.setAnisotropy(8); } catch { threw = true; }
-  (globalThis as any).localStorage = realLS;
-  check('M3 storage that throws (site data blocked): 4 stored and booted, and saving does not throw', !threw && got === 4 && booted === 4, { threw, got, booted }); }
+  // #449's own key, ew-anisotropy, is the row's old key: a browser that set it before the settings table keeps its level
+  const fake = (m: Record<string, string>) => ({ getItem: (k: string) => m[k] ?? null, setItem: (k: string, v: string) => { m[k] = v; } });
+  const old = (raw: string) => SET.makeSettings({ store: fake({ 'ew-anisotropy': raw }) }).get(ROW);
+  const OLD: [string, number][] = [['8', 8], ['16', 16], ['1', 1], ...['3', '0', '32', 'abc', '', '8.5', '-8'].map((v): [string, number] => [v, 4])];
+  const missOld = OLD.filter(([raw, want]) => old(raw) !== want).map(([raw, want]) => ({ raw, want, got: old(raw) }));
+  check(`OLD ${OLD.length} old ew-anisotropy values: a level carries over into the settings row, junk reads as 4`, missOld.length === 0, missOld);
+  let threw = false, got: unknown;
+  try { const S = SET.makeSettings({ store: { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } } }); got = S.get(ROW); S.set(ROW, 8); } catch { threw = true; }
+  check('M3 storage that throws (site data blocked): the row reads 4, and saving does not throw', !threw && got === 4, { threw, got }); }
 { bootAt('8');
   const pic = { srgb: true, anisotropy: 16 };
   const before = await load(undefined), img = await image(undefined, pic);
-  M.setAnisotropy(16);
+  SET.settings.set(ROW, 16);
   const after = await load(undefined), img2 = await image(undefined, pic);
   check('R1 booted at 8, the dial set to 16 mid-session: a new model and a new picture still upload at 8, and 16 is what is stored',
-    all(before, 8) && all(after, 8) && img.at.join() === '8' && img2.at.join() === '8' && M.storedAnisotropy() === 16,
-    { before: before.levels, after: after.levels, img: img.at, img2: img2.at, stored: M.storedAnisotropy() }); }
+    all(before, 8) && all(after, 8) && img.at.join() === '8' && img2.at.join() === '8' && SET.settings.get(ROW) === 16,
+    { before: before.levels, after: after.levels, img: img.at, img2: img2.at, stored: SET.settings.get(ROW) }); }
 
 // every texture level the client writes goes through the dial: a fixed level anywhere in client/lib is a texture the
 // viewer's ceiling cannot reach (the XR panels, signs, pointer and ring icons each had a fixed 4; an HTMLMesh a vendored 16)

@@ -210,7 +210,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["the moderation log reads a grant as the fold does", "protocol/authority/moderation.js", "const v = canonRoles(o.id, o.comp, o.value);", "const v = o.value;", ["PL20"]],
   ["a write naming member stores basic", "protocol/authority/gate.js", "if (op.op === \"set\" && \"value\" in op) op.value = writtenRoles(op.id, op.comp, op.value);", "", ["PL11", "PL28"]],
   ["a role-defs naming member and basic is refused", "protocol/authority/checks.js", "Object.hasOwn(v, \"member\") && Object.hasOwn(v, \"basic\"))", "false)", ["PL28", "PL29"]],
-  ["a merge patch reads member as basic before it merges", "protocol/authority/writes.js", "merge7396(e.c[a.component], writtenRoles(a.id, a.component, a.value))", "merge7396(e.c[a.component], a.value)", ["PL27"]],
+  ["a merge patch reads member as basic before it merges", "protocol/authority/writes.js", ": e.c[a.component], writtenRoles(a.id, a.component, a.value))", ": e.c[a.component], a.value)", ["PL27"]],
   ["a reaction's would-be value is checked as the gate will write it", "protocol/authority/checks.js", "valueCheck(s, { id, comp, value: writtenRoles(id, comp, value) })", "valueCheck(s, { id, comp, value })", ["PL11", "PL29"]],
   ["a reaction's would-be role-defs is refused as the gate refuses it", "protocol/authority/checks.js", "valueCheck(s, { id, comp, value: writtenRoles(id, comp, value) })", "valueCheck(s, { id, comp, value: canonRoles(id, comp, value) })", ["PL29"]],
   ["REDACTED folds as itself", "protocol/fold.js", "(v === REDACTED ? v : canonRoles(id, comp, clone(v)))", "canonRoles(id, comp, clone(v))", ["PL30"]],
@@ -967,10 +967,10 @@ const cases: Case[] = [
       const a = set(s, "bob", "label", "b", "mine"), b = set(s, "bob", "label", "b", "hers");
       return { mine: show(a), hers: code(b), needs: b.refused?.needs }; },
     good: (o) => o.mine === "ok" && o.hers === "rights" && o.needs === "editOthers" },
-  { id: "S2", what: "editWorld: a crew holder sets sky and about, but not roles:*, access or physics-engine (the owner may)", run(s) { cast(s, { crew: true });
-      return { sky: show(s.call("cy", "sky", { hours: 9 })), about: show(set(s, "cy", "about", { name: "x", text: "y" })), roles: code(set(s, "cy", "roles:vic", { role: "builder" })),
+  { id: "S2", what: "editWorld: a crew holder sets sky, environment (the world's look, 12-07) and about, but not roles:*, access or physics-engine (the owner may); a builder sets neither sky nor environment", run(s) { cast(s, { crew: true });
+      return { sky: show(s.call("cy", "sky", { hours: 9 })), env: show(set(s, "cy", "environment", { tonemapExposure: 1.2 })), bobEnv: code(set(s, "bob", "environment", { tonemapExposure: 0.8 })), about: show(set(s, "cy", "about", { name: "x", text: "y" })), roles: code(set(s, "cy", "roles:vic", { role: "builder" })),
         access: code(set(s, "cy", "access", { join: "anyone" })), sim: code(set(s, "cy", "physics-engine", { engine: "eidosim@1.0.0" })), simOwner: show(set(s, "olive", "physics-engine", { engine: "eidosim@1.0.0" })), bob: code(s.call("bob", "sky", { hours: 3 })) }; },
-    good: (o) => o.sky === "ok" && o.about === "ok" && o.roles === "rights" && o.access === "rights" && o.sim === "rights" && o.simOwner === "ok" && o.bob === "rights" },
+    good: (o) => o.sky === "ok" && o.env === "ok" && o.bobEnv === "rights" && o.about === "ok" && o.roles === "rights" && o.access === "rights" && o.sim === "rights" && o.simOwner === "ok" && o.bob === "rights" },
   { id: "S3", what: "scripts: can.scripts false refuses a builder's upload and install", run(s) { cast(s);
       role(s, "bob", { role: "builder", can: { scripts: false } });
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });

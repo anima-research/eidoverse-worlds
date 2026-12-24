@@ -25,6 +25,7 @@
 // and lift (lod-client-test holds both on the real governor); a reload with no new recovery (gpulost-test: the reason is
 // taken once).
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 import { until, tryUntil } from '../gate/wait.ts';
 import { askGpuGone, beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { mkdirSync } from 'node:fs';
@@ -78,7 +79,7 @@ let gone = async () => false;   // set once the page exists: askGpuGone on it
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   // THE SKY GUARD, before any module reads localStorage (sky.js): a cloudy sky bakes on the CPU in headless and has frozen the host
-  await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+  await ctx.addInitScript(SKY_GUARD);
   // a real recovery leaves the reason (read once by the next boot) and the recent losses: seeded once per `probe-seed`
   // value, so the reload below can seed a second recovery on purpose
   await ctx.addInitScript(() => { try { const want = localStorage.getItem('probe-seed') ?? '1'; if (sessionStorage.getItem('probe-seeded') !== want) { sessionStorage.setItem('probe-seeded', want);

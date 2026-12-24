@@ -33,6 +33,7 @@ import { custodyAt } from "../../server/custody.ts";
 import { translate, TRANSLATOR } from "../../tools/import-v1/translate-v1.js";
 import { openWorld } from "../harness/filehost.ts";
 import { openLive } from "../harness/labhost.ts";
+import { CHANGE } from "../../shared/protocol/authority/storage.js";   // LK1 writes old light shapes straight into the log, as the v1 translator did
 import { v1FoldBuild, v1FoldFiles } from "../../tools/import-v1/build.ts";
 import { emptyState as v1Empty, foldEntry as v1fold } from "../../tools/import-v1/fold.js";
 import { worldPose } from "../../shared/hierarchy.js";
@@ -618,6 +619,79 @@ if (runs("EV1")) { let now = clock.t + 7000; const w = openLive(root + "erased/"
   const r = call("vic", "use", { id: "box", action: "tag" });
   ok(!r.ok && r.refused?.code === "rights" && /erased/.test(r.refused?.reason ?? "") && w.state().entities.box.c.label !== "tagged",
     "EV1 the purge erased whose rights installed tag: it acts for nobody (not as a newcomer, which here builds), and says why", r); }
+
+// ---- TN: a new world's tone curve is Neutral (R 12-09); a fork copies its parent's, so it writes none ----
+if (runs("TN1", "TN2")) { let now = clock.t + 7200; const w = openLive(root + "neutral/", "neutral", { kindOf: LABKIND, now: () => now });
+  const f = request(w, "ann", "create-world", { title: "neutral" }), w2 = openLive(root + "neutral-fork/", "neutral-fork", { kindOf: LABKIND, now: () => now });
+  const k = request(w2, "ann", "create-world", { title: "fork", from: { world: w.worldId, seq: 1, head: "0".repeat(64) } });
+  const w3 = openLive(root + "neutral-reset/", "neutral-reset", { kindOf: LABKIND, now: () => now });
+  const z = request(w3, "ann", "create-world", { title: "reset", from: { world: w.worldId, head: "0".repeat(64) } });   // a reset names its predecessor without a seq
+  const gr = [w, w2, w3].map((x) => x.state().entities["@world"]?.c.ground?.style ?? null);
+  ok(JSON.stringify(gr) === '["tiles",null,"tiles"]', "TN2 …and ground {style: tiles} the same way: founded and reset worlds store it, a fork's founding writes none", gr);
+  ok(f.ok && w.state().entities["@world"]?.c.environment?.tonemapMode === "neutral" && k.ok && w2.state().entities["@world"]?.c.environment === undefined && z.ok && w3.state().entities["@world"]?.c.environment?.tonemapMode === "neutral",
+    "TN1 founding writes environment {tonemapMode: neutral}, and so does a reset (a fresh empty world); a fork's founding writes none (its copy brings the parent's)", [w.state().entities["@world"]?.c.environment, w2.state().entities["@world"]?.c.environment, w3.state().entities["@world"]?.c.environment, f.refused ?? k.refused ?? z.refused]); }
+
+// ---- LK: a light keeps what its kind reads (componentspec LIGHT_READS) and drops the rest at the door's resolve, as Godot's Change
+// Type; stored values are never judged (cold read 12-10 round 3, B1: the door refused every old sun on a colour merge, a duplicate and
+// an undo after delete). The two old sun shapes are written straight into the log, as the v1 translator and main wrote them.
+if (runs("LK1")) { let now = clock.t + 7300; const dir = root + "kinds/", K = LABKIND; let w = openLive(dir, "kinds", { kindOf: K, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
+  call("ann", "create-world", { title: "kinds" });
+  const make = (label) => Object.values(call("ann", "create", { id: "$x", components: { label } }).ids ?? {})[0];
+  const t53 = make("sun-53"), main = make("sun-main"), spot = make("spot");
+  const raw = (id, value) => { now += 100; w.append({ kind: "change", actor: "system", cause: w.entries.length - 1, ts: now, op: "set", body: { id, comp: "light", value, salt: "00".repeat(16) } }, CHANGE); };
+  raw(t53, { kind: "directional", color: 0xfff4df, intensity: 3, decay: 2, daytime: "full" });                                         // translate-v1 @51-@53
+  raw(main, { kind: "directional", color: 0xffffff, intensity: 2.6, range: 10, decay: 2, important: false, daytime: "dim" });          // main's defaults
+  w = openLive(dir, "kinds", { kindOf: K, now: () => now });   // read back from the log, as a translated world is
+  const L = (id) => w.state().entities[id]?.c.light, SUN = JSON.stringify(["color", "intensity", "kind"]), sunOnly = (id) => JSON.stringify(Object.keys(L(id) ?? {}).sort()) === SUN;
+  const merged = [t53, main].map((id) => call("ann", "set", { id, component: "light", value: { color: 0xff0000 }, merge: true }));
+  const dups = [t53, main].map((id) => call("ann", "create", { from: id })), dupIds = dups.map((d) => Object.values(d.ids ?? {})[0] ?? d.id);
+  const del = call("ann", "delete", { id: t53 }), undo = call("ann", "undo", {});
+  let proto; try { proto = call("ann", "set", { id: spot, component: "light", value: { kind: "constructor" } }); } catch (e) { proto = { threw: String(e) }; }
+  ok(merged.every((m) => m.ok) && sunOnly(t53) && sunOnly(main) && L(t53).color === 0xff0000 && dups.every((d) => d.ok) && del.ok && undo.ok && !!L(t53)
+      && !proto.ok && !proto.threw && proto.refused?.code === "shape" && /light\.kind must be one of point \| spot \| directional, got "constructor"/.test(proto.refused?.reason ?? ""),
+    "LK1 old suns (translate @53's, main's) take a colour merge (keeping only a sun's fields), a duplicate and an undo after delete; a prototype name as kind is the enum's refusal",
+    { merged: merged.map((m) => m.refused ?? m.ok), t53: L(t53), main: L(main), dups: dups.map((d) => d.refused ?? d.ok), del: del.refused ?? del.ok, undo: undo.refused ?? undo.ok, proto: proto.refused ?? proto, dupIds }); }
+
+if (runs("LK2")) { let now = clock.t + 7350; const dir = root + "cone/", K = LABKIND; let w = openLive(dir, "cone", { kindOf: K, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
+  call("ann", "create-world", { title: "cone" });
+  const sp = Object.values(call("ann", "create", { id: "$s", components: { label: "spot" } }).ids ?? {})[0];
+  now += 100; w.append({ kind: "change", actor: "system", cause: w.entries.length - 1, ts: now, op: "set", body: { id: sp, comp: "light", value: { kind: "spot", color: 0xffffff, intensity: 20, range: 10, decay: 2, important: false, daytime: "dim", angle: 0.3, inner: 0.5 }, salt: "00".repeat(16) } }, CHANGE);
+  w = openLive(dir, "cone", { kindOf: K, now: () => now });
+  const tint = call("ann", "set", { id: sp, component: "light", value: { color: 0xff0000 }, merge: true }), wider = call("ann", "set", { id: sp, component: "light", value: { inner: 0.6 }, merge: true });
+  const del = call("ann", "delete", { id: sp }), undo = call("ann", "undo", {});
+  ok(tint.ok && !wider.ok && wider.refused?.code === "bounds" && /must be smaller than its cone half-angle/.test(wider.refused?.reason ?? "") && del.ok && undo.ok,
+    "LK2 a spot stored with its inner past its cone (before the rule) takes a colour merge and an undo after delete; a write that changes its cone is judged and refused with why",
+    { tint: tint.refused ?? tint.ok, wider: wider.refused ?? wider.ok, del: del.refused ?? del.ok, undo: undo.refused ?? undo.ok }); }
+
+// ---- SK: a hosted world's old sky, as its log holds it (liminal-thoughts, 12-21): a write that drops exposure and fog moves them to
+// environment (writes.js carryOldSkyLook); undo puts the sky back without them, and the look never moves
+if (runs("SK1")) { let now = clock.t + 7400; const dir = root + "oldsky/", K = LABKIND; let w = openLive(dir, "oldsky", { kindOf: K, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
+  call("ann", "create-world", { title: "oldsky" }); call("ann", "delete", { id: "@world", component: "environment" });
+  now += 100; w.append({ kind: "change", actor: "system", cause: w.entries.length - 1, ts: now, op: "set", body: { id: "@world", comp: "sky", value: { hours: 9, rate: 0, clouds: "cumulus", azimuth: Math.PI, ambient: 1, exposure: 1, fog: 0.444, ts: now }, salt: "00".repeat(16) } }, CHANGE);
+  w = openLive(dir, "oldsky", { kindOf: K, now: () => now });
+  const C = () => w.state().entities["@world"].c, looks = () => viewState(w.state()).environment?.fogDensity;
+  const f0 = looks(), rain = call("ann", "weather", { weather: "rain" }), f1 = looks(), held = [C().environment, C().sky.fog];
+  const undo = call("ann", "undo", {}), f2 = looks(), back = [C().environment, C().sky.fog], redo = call("ann", "undo", { act: undo.act }), f3 = looks();
+  ok(rain.ok && undo.ok && redo.ok && [f0, f1, f2, f3].every((f) => f === 0.007992) && JSON.stringify(held) === '[{"fogDensity":0.007992},null]' && JSON.stringify(back) === JSON.stringify(held),
+    "SK1 a sky stored with exposure 1 and fog 0.444 looks 0.007992 before a weather change, after it (environment holds it, the sky doesn't), after its undo (taken, not refused for the old fields) and after the redo",
+    { fogs: [f0, f1, f2, f3], held, back, rain: rain.refused ?? rain.notes, undo: undo.refused ?? undo.notes, redo: redo.refused ?? redo.notes }); }
+
+// SK2: the same for its old gradient (view.js, componentspec.js withoutDropped): read as a two-stop colour, and carried as one by any write that keeps the sky
+if (runs("SK2")) { let now = clock.t + 7450; const dir = root + "oldgrad/", K = LABKIND; let w = openLive(dir, "oldgrad", { kindOf: K, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); }; const gradient = { top: [0.0685, 0.0232, 0.2542], horizon: [1, 0.1946, 0.4793], bottom: [0, 0, 0] };
+  call("ann", "create-world", { title: "oldgrad" });
+  const store = (value) => { now += 100; w.append({ kind: "change", actor: "system", cause: w.entries.length - 1, ts: now, op: "set", body: { id: "@world", comp: "sky", value: { hours: 12, rate: 0, clouds: "cumulus", azimuth: Math.PI, ambient: 1, ts: now, ...value }, salt: "00".repeat(16) } }, CHANGE); w = openLive(dir, "oldgrad", { kindOf: K, now: () => now }); };
+  const seen = () => { const s = viewState(w.state()).sky, g = s.color; return JSON.stringify([g?.stops ? [g.stops.map((x: any) => [x.at, x.color]), g.blend, g.space] : g, s.gradient, s.clouds]); }, C = () => w.state().entities["@world"].c.sky;
+  const want = JSON.stringify([[[[0, 0xff7ab8], [1, 0x4a2a8a]], "linear", "linear"], undefined, "cumulus"]);
+  store({ gradient }); const v0 = seen(), rain = call("ann", "weather", { weather: "rain" }), v1 = seen(), stored = [C().gradient, !!C().color], undo = call("ann", "undo", {}), v2 = seen();
+  store({ gradient }); const taken = call("ann", "set", { id: "@world", component: "sky", value: { color: null }, merge: true }), v3 = seen();
+  store({ gradient, color: 0x123456 }); const both = seen();
+  ok(v0 === want && rain.ok && v1 === want && JSON.stringify(stored) === "[null,true]" && undo.ok && v2 === want && taken.ok && v3 === '[null,null,"cumulus"]' && both === '[1193046,null,"cumulus"]',
+    "SK2 a stored sky.gradient is read as a two-stop color with its clouds kept (bottom dropped), through a weather change and its undo; color: null takes it away; a sky that holds both shows its color",
+    { v0, v1, v2, v3, both, stored, rain: rain.refused, undo: undo.refused, taken: taken.refused }); }
 
 // ---- E-169: a set reaction targeting component "reactions" never recurses infinitely (RangeError) ----
 if (runs("EV2")) { let now = clock.t + 7200; const w = openLive(root + "react-rec/", "react-rec", { kindOf: LABKIND, now: () => now });

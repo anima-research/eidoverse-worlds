@@ -20,6 +20,7 @@
 // in index.html, show the mention button in VR (the mention row).
 import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 
 const C = checker(), { check, done } = C;
 const WORLD = 'plates';
@@ -47,7 +48,7 @@ try {
   const L = await launchBrowser(); browser = L.browser;
   await xrGLOrNa('xr-plate-card', L.page, C, async () => { await browser.close(); await world.close(); });
   const pg = await L.page();
-  await pg.addInitScript(() => { if (window.__probeInit) return; window.__probeInit = true; try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });   // THE SKY GUARD
+  await pg.addInitScript(SKY_GUARD);   // THE SKY GUARD
   await iwerInit(pg);
   pg.on('pageerror', (e) => errs.push(String(e)));
   pg.on('console', (m) => { if (m.type() === 'error') conErrs.push(m.text().slice(0, 200)); });

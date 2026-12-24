@@ -8,6 +8,7 @@ import * as Edits from './writes.js';
 import { foldRecord } from './inspect.js';
 import { inspectSchema, fieldAt } from '../../../shared/editschema.js';
 import { clickPick } from '../../../shared/protocol/objects.js';
+import { CLAIM_MS, SAMPLE_MS } from '../../../shared/live-edit.js';
 
 const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : [0, 0, 0]; };
 
@@ -79,8 +80,7 @@ export function skippedHint(n, mode) {
   return `${n} selected ${n === 1 ? "thing can't" : "things can't"} ${verb} this way, so ${n === 1 ? 'it stays where it is' : 'they stay where they are'}.`;
 }
 
-export const RELAY_PER_TICK = 1, RELAY_MS = 66;
-export const CLAIM_MS = 1500;
+export const RELAY_PER_TICK = 1, RELAY_MS = SAMPLE_MS;
 /** The most things one drag moves: the grabbed thing is relayed every tick, and every other one again within CLAIM_MS at
  *  RELAY_PER_TICK a tick. */
 export const MAX_GROUP = 1 + Math.floor(CLAIM_MS / (1.5 * RELAY_MS)) * RELAY_PER_TICK;

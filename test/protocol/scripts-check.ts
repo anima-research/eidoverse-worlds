@@ -635,9 +635,10 @@ const cases: Case[] = [
       install(s, "bob", "box", "mk", onUse(`world.create({ model: "ball", parent: { to: world.self } });`), { scope: { ids: "subtree", comps: ["model", "parent"] }, on: ["use"] });
       install(s, "bob", "box", "out", onUse(`world.create({ model: "ball" });`), { scope: { ids: "subtree", comps: ["model", "parent"], create: true }, on: ["use"] });
       s.call("bob", "set", { id: "box", component: "reactions", value: { mk: { kind: "script", script: "mk" }, out: { kind: "script", script: "out" } } });
+      const n = () => Object.keys(s.w().state().entities).length, before = n();
       const mk = s.call("vic", "use", { id: "box", action: "mk" }), out = s.call("vic", "use", { id: "box", action: "out" });
-      return { mk: st(s, mk), out: st(s, out), things: Object.keys(s.w().state().entities).length }; },
-    good: (o) => o.mk === "refused scope" && o.out === "refused scope" && o.things === 2 },
+      return { mk: st(s, mk), out: st(s, out), made: n() - before }; },
+    good: (o) => o.mk === "refused scope" && o.out === "refused scope" && o.made === 0 },
   // ---------------- D: determinism and the reader's audit ----------------
   { id: "D1", what: "41 #14/#15: a reader re-runs every activation from what its act records (head, event, ts, seed, presence reads) and gets the logged batch; a forged sponsor and an altered op are flagged", run(s) { cast(s);
       s.call("bob", "create", { id: "dice", model: "crate", place: { at: [0, 0] } });

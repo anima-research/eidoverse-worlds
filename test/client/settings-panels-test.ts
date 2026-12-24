@@ -3,6 +3,7 @@
 // stubbed (test/stubs/settings-panels-stub.mjs). Each block names the product line that must turn it red:
 //   · setPanelAlpha not persisted (stylepanel.js)          → "survives a re-apply from storage"
 //   · renderer select without needsReload (videopanel.js) → "grows the reload button"
+//   · a row not generated from the registry (videopanel.js)  → "auto is first and says what it is now"
 //   · presence dispatch not reaching setPresence (profile.js) → "presence() is busy" / "dock dot"
 //   · announceWorn not emitting avatar-worn (mybody.js)          → "announceWorn emits avatar-worn with the name (the switch site and the initial body call it)"
 //   · "never allow" waiting on a re-read (consentpanel.js)     → "never allow folds the row at once"
@@ -14,10 +15,8 @@ import { stubResolve } from '../harness/stub.ts';
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'settings-stubs', setup(b) {
   const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
-  for (const m of ['core', 'base', '(render/)?governor', '(render/)?lightrig', '(render/)?materials', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reachnet', '(audio/)?mictoggle'])
+  for (const m of ['core', 'base', 'assets', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reachnet', '(audio/)?mictoggle'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
-  // vegetation/foliage.js asks for core one folder up
-  stubResolve(b, /^\.\.\/core\.js$/, (a) => (/\/vegetation\/foliage\.js$/.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
 } });
 
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -195,8 +194,10 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
 }
 
 // ============================================================ video rows
-console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload');
-{ localStorage.setItem('ew-anisotropy', '2'); video.initVideoPanel();
+console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); the renderer persists and needs a reload');
+{ const { settings } = await import('../../client/lib/settings.js');
+  const stored = () => JSON.parse(localStorage.getItem('ew-settings') || '{}').set ?? {};
+  settings.set('textures.anisotropy', 2); video.initVideoPanel();
   const body = await openSection('video');
   const sel = (label: string) => body.querySelector(`select[aria-label^="${label}"]`) as HTMLSelectElement;
   const row = (el: Element) => el.closest('.row') as HTMLElement;
@@ -204,74 +205,163 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   check('renderer row exists with three choices', !!renderer && renderer.options.length === 3);
   check('no reload button before a change', !row(renderer).querySelector('.reload'));
   renderer.value = 'webgl'; fire(renderer, 'change');
-  check('force WebGL writes PREF_BACKEND', localStorage.getItem(stub.PREF_BACKEND) === 'webgl', String(localStorage.getItem(stub.PREF_BACKEND)));
+  check('force WebGL is stored as the viewer\'s render.backend', stored()['render.backend'] === 'webgl', JSON.stringify(stored()));
   check('grows the reload button (the row needs a reload)', !!row(renderer).querySelector('button.reload'));
   renderer.value = 'webgpu'; fire(renderer, 'change');
-  check('force WebGPU writes PREF_BACKEND', localStorage.getItem(stub.PREF_BACKEND) === 'webgpu');
+  check('force WebGPU is stored', stored()['render.backend'] === 'webgpu');
   check('the reload button is not duplicated', row(renderer).querySelectorAll('button.reload').length === 1);
   { const t = (row(renderer).querySelector('button.reload') as HTMLElement).title;
     check('its reload title names the renderer\'s own override (?webgl=1 / ?webgpu=1), not ?msaa= (G2-050)', t.includes('?webgl=1 or ?webgpu=1') && !t.includes('msaa'), t); }
   renderer.value = 'auto'; fire(renderer, 'change');
-  check('auto removes the key', localStorage.getItem(stub.PREF_BACKEND) === null);
-  check('reverting renderer back to boot value clears the reload chip (SHOULD #5)', !row(renderer).querySelector('button.reload'));
+  check('auto clears the viewer\'s value', !('render.backend' in stored()) && settings.source('render.backend') === 'tier');
+  check('…and back at the booted value the reload button goes', !row(renderer).querySelector('button.reload'));
   check('force WebGPU is greyed on a machine without WebGPU (stub: WEBGPU_POSSIBLE=false)', (renderer.querySelector('option[value=webgpu]') as HTMLOptionElement).disabled);
 
-  console.log('VIDEO — render scale reaches the governor and repaints the label');
-  const c0 = calls.length;
+  console.log('VIDEO — render scale: auto is plain (the governor moves the pixel ratio outside the registry); a choice is stored as a number');
   const scale = sel('Render scale');
+  check('auto is first, and claims no "now" it cannot know: render scale says it adapts, and clouds (the shader limit and the VR cap move them outside the registry) say plain Auto',
+    scale.options[0]?.value === 'auto' && scale.options[0]?.text === 'Auto (adaptive)' && scale.value === 'auto' && sel('Clouds').options[0]?.text === 'Auto', [scale.options[0]?.text, sel('Clouds').options[0]?.text]);
   scale.value = '0.7'; fire(scale, 'change');
-  check('setRenderScale("0.7") called once', since(c0, 'setRenderScale').length === 1 && since(c0, 'setRenderScale')[0][1] === '0.7', JSON.stringify(since(c0, 'setRenderScale')));
+  check('choosing 70% stores render.scale = 0.7', settings.get('render.scale') === 0.7 && stored()['render.scale'] === 0.7, JSON.stringify(stored()));
   check('the hint bar repaints "Render scale: 70%"', ui.el.hint.innerHTML.includes('Render scale: 70%'), ui.el.hint.innerHTML);
   check('the select shows 70%', scale.selectedOptions[0]?.text === '70%', scale.selectedOptions[0]?.text);
 
+  console.log('VIDEO — particles: auto (now: …) follows the governor');
+  const particles = sel('Particles');
+  settings.shed('particles.density');
+  check('a governor shed repaints the auto label', particles.options[0]?.text === 'Auto (now: Med)', particles.options[0]?.text);
+  settings.restore('particles.density');
+  check('…and its restore', particles.options[0]?.text === 'Auto (now: Full)', particles.options[0]?.text);
+
   console.log('VIDEO — shadows / shadow resolution / antialiasing');
-  const c1 = calls.length;
-  const res = sel('Shadow resolution');
+  const res = sel('Sun shadow resolution');
   res.value = '4096'; fire(res, 'change');
-  check('setShadowRes(4096) called with a NUMBER', since(c1, 'setShadowRes').length === 1 && since(c1, 'setShadowRes')[0][1] === 4096, JSON.stringify(since(c1, 'setShadowRes')));
+  check('shadow resolution 4096 is stored as a NUMBER', settings.get('shadows.sunResolution') === 4096, JSON.stringify(stored()));
   check('the hint says High (4096)', ui.el.hint.innerHTML.includes('High (4096)'), ui.el.hint.innerHTML);
   const boxes = [...body.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[];
-  const shadows = boxes.find((b) => row(b).textContent?.includes('Shadows'))!;
-  const msaa = boxes.find((b) => row(b).textContent?.includes('Antialiasing'))!;
+  const shadows = boxes.find((b) => row(b).querySelector('.nm')?.textContent === 'Shadows')!;
+  const msaa = boxes.find((b) => row(b).querySelector('.nm')?.textContent === 'Antialiasing')!;
   check('shadows row starts on; resolution row shown', shadows.checked && !row(res).hidden);
   shadows.checked = false; fire(shadows, 'change');
-  check('unchecking calls setShadows(false)', since(c1, 'setShadows').length === 1 && since(c1, 'setShadows')[0][1] === false, JSON.stringify(since(c1, 'setShadows')));
+  check('unchecking sets shadows.enabled false', settings.get('shadows.enabled') === false);
   check('…and hides the resolution row', row(res).hidden === true);
   shadows.checked = true; fire(shadows, 'change');
-  check('re-checking shows it again', row(res).hidden === false && since(c1, 'setShadows')[1]?.[1] === true);
+  check('re-checking shows it again', row(res).hidden === false && settings.get('shadows.enabled') === true);
+  const lampSel = sel('Shadowed lamps');
+  check('a "shadowed lamps" row offers auto, 1, 2, 4, 8 and follows the tier until chosen', !!lampSel && [...lampSel.options].map((o) => o.value).join(',') === 'auto,1,2,4,8' && lampSel.value === 'auto', lampSel && [...lampSel.options].map((o) => o.value));
+  const lampHint = lampSel ? (row(lampSel).querySelector('.nm') as HTMLElement)?.title ?? '' : '';
+  check('…its hint says what becomes of the lamps past the count', /next 15/.test(lampHint) && /not lit/.test(lampHint), lampHint);
+  shadows.checked = false; fire(shadows, 'change');
+  check('…hidden while shadows are off, like its neighbours', !!lampSel && row(lampSel).hidden === true);
+  shadows.checked = true; fire(shadows, 'change');
+  check('…and shown again with them', !!lampSel && row(lampSel).hidden === false);
+  if (lampSel) { lampSel.value = '4'; fire(lampSel, 'change'); }
+  check('choosing 4 stores shadows.lampCount as the NUMBER 4', stored()['shadows.lampCount'] === 4, JSON.stringify(stored()));
+  check('…and it applies live: the row offers no reload', !!lampSel && !row(lampSel).querySelector('button.reload'));
   check('antialiasing starts on', msaa.checked);
   msaa.checked = false; fire(msaa, 'change');
-  check('unchecking writes PREF_MSAA=0', localStorage.getItem(stub.PREF_MSAA) === '0', String(localStorage.getItem(stub.PREF_MSAA)));
+  check('unchecking stores render.msaa false', stored()['render.msaa'] === false, JSON.stringify(stored()));
   check('…and the row needs a reload', !!row(msaa).querySelector('button.reload'));
   { const t = (row(msaa).querySelector('button.reload') as HTMLElement).title;
     check('its reload title names ?msaa=, not the renderer\'s parameters (G2-050)', t.includes('?msaa=') && !t.includes('webgl'), t); }
-  // texture filtering (render/anisotropy.js, real here: it reads and writes the pref itself): the viewer's dial, on reload
+  // texture filtering (render/anisotropy.js reads it from the registry's textures.anisotropy row): the viewer's dial, on reload
   const aniso = sel('Texture filtering');
-  check('a "Texture filtering" row offers 1, 2, 4, 8, 16 (×) and shows the stored 2', !!aniso && [...aniso.options].map((o) => o.value).join(',') === '1,2,4,8,16' && aniso.value === '2' && aniso.selectedOptions[0]?.text === '2×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
+  check('a "texture filtering" row offers auto, 1, 2, 4, 8, 16 (×) and shows the stored 2', !!aniso && [...aniso.options].map((o) => o.value).join(',') === 'auto,1,2,4,8,16' && aniso.value === '2' && aniso.selectedOptions[0]?.text === '2×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
   aniso.value = '8'; fire(aniso, 'change');
   { const t = (row(aniso).querySelector('button.reload') as HTMLElement)?.title ?? '';
-    check('choosing 8× writes ew-anisotropy=8, the hint says so (on reload), and the row offers a reload with its own title (no address override, no "undefined")', localStorage.getItem('ew-anisotropy') === '8' && ui.el.hint.innerHTML.includes('Texture filtering: 8×') && ui.el.hint.innerHTML.includes('on reload') && !!t && !t.includes('undefined') && !t.includes('address'), { stored: localStorage.getItem('ew-anisotropy'), hint: ui.el.hint.innerHTML, title: t }); }
+    check('choosing 8× stores 8, the hint says so (on reload), and the row offers a reload with its own title (no address override, no "undefined")', stored()['textures.anisotropy'] === 8 && ui.el.hint.innerHTML.includes('Texture filtering: 8×') && ui.el.hint.innerHTML.includes('on reload') && !!t && !t.includes('undefined') && !t.includes('address'), { stored: stored()['textures.anisotropy'], hint: ui.el.hint.innerHTML, title: t }); }
+
+  console.log('VIDEO — the four rows that left the sky panel (clouds, sky detail, grass, model detail) are Video rows');
+  for (const label of ['Sky detail', 'Clouds', 'Grass', 'Model detail']) check(`${label} is a Video row`, !!sel(label));
+  const clouds = sel('Clouds');
+  const detail = sel('Sky detail');
+  detail.value = 'high'; fire(detail, 'change');
+  check('sky detail high is stored, and needs a reload (the sky reads it when it is next built)', settings.get('sky.detail') === 'high' && !!row(detail).querySelector('button.reload'));
+  { const tierRow = row(sel('Quality')), before = settings.get('tier'), chip = () => !!tierRow.querySelector('button.reload');
+    for (const id of ['sky.detail']) settings.set(id, null);   // left to the level
+    settings.set('tier', 'medium'); check('quality at the booted level offers no reload', !chip());
+    settings.set('tier', 'ultra'); check('…and offers one when rows it moves (sky detail) wait for it', chip());
+    settings.set('tier', before); }
+  { const models = sel('Model detail');
+    stub.lod.askable = true;
+    models.value = 'eco'; fire(models, 'change');
+    check('model detail where reduced tiers can be asked: the hint carries no note', ui.el.hint.innerHTML.includes('Model detail: Eco (reduce sooner)') && !ui.el.hint.innerHTML.includes('be asked'), ui.el.hint.innerHTML);
+    stub.lod.askable = false;
+    models.value = 'full'; fire(models, 'change');
+    check('…and where none can be asked yet (lodNegotiable false), the hint says so', ui.el.hint.innerHTML.includes('Model detail: Full detail — reduced tiers can’t be asked here yet'), ui.el.hint.innerHTML);
+    stub.lod.askable = true;
+    models.value = 'auto'; fire(models, 'change'); }
+  const capNote = row(clouds).nextElementSibling as HTMLElement;
+  for (const inXR of [false, true]) for (const capped of [false, true]) {
+    bus.emit('xr:state', inXR); bus.emit('cloud-cap', capped ? { from: 'high', to: 'medium' } : null);
+    const high = clouds.querySelector('option[value="high"]') as HTMLOptionElement;
+    const noted = capNote?.classList.contains('cloud-cap-note') && !capNote.hidden && /medium \(baked\)/.test(capNote.textContent ?? '');
+    check(`clouds ${inXR ? 'in VR' : 'out of VR'}, ${capped ? 'high chosen (capped)' : 'not capped'}: high ${inXR ? 'greyed' : 'available'}, ${inXR && capped ? 'a note' : 'no note'}`,
+      high.disabled === inXR && noted === (inXR && capped), JSON.stringify({ disabled: high.disabled, note: capNote?.hidden ? null : capNote?.textContent }));
+  }
+  bus.emit('xr:state', false); bus.emit('cloud-cap', null);
 
   console.log('VIDEO — the same dials as a VR quad');
   const quad = xrPanels.get('settings');
   check('registered under the rail\'s settings id', !!quad && quad.title === 'settings · video');
-  const c2 = calls.length, e2 = emitted.length;
-  quad.dispatch('scale', '0.85');
-  check('quad dispatch(scale) reaches setRenderScale', since(c2, 'setRenderScale')[0]?.[1] === '0.85');
+  const e2 = emitted.length;
+  quad.dispatch('render.scale', '0.85');
+  check('quad dispatch(render.scale) stores 0.85', settings.get('render.scale') === 0.85);
   check('…and asks the quad to repaint', emits(e2, 'xr:repaint') === 1);
-  quad.dispatch('shadowres', '1024');
-  check('quad dispatch(shadowres) is numeric', since(c2, 'setShadowRes')[0]?.[1] === 1024);
+  check('…and the desktop select follows', scale.value === '0.85', scale.value);
+  quad.dispatch('shadows.sunResolution', '1024');
+  check('quad dispatch(shadows.sunResolution) is numeric', settings.get('shadows.sunResolution') === 1024);
+  quad.dispatch('render.scale', '0.42');
+  check('a value the row does not have is refused, and the viewer\'s choice stands', settings.get('render.scale') === 0.85 && settings.source('render.scale') === 'viewer', [settings.get('render.scale'), settings.source('render.scale')]);
   const f = quad.fields();
-  const scaleList = f.find((x: any) => x.label === 'render scale');
+  const scaleList = f.find((x: any) => x.label === 'Render scale');
   check('the quad\'s scale list marks the current value active', scaleList?.rows.find((r: any) => r.active)?.id === '0.85', JSON.stringify(scaleList?.rows.map((r: any) => [r.id, r.active])));
-  check('the quad\'s msaa check reads the pref', f.find((x: any) => x.k === 'msaa')?.value === false);
-  const anisoList = (fs: any[]) => fs.find((x: any) => x.label === 'texture filtering (on reload)');
-  check('the quad lists texture filtering (on reload), 1–16, the stored 8 active', anisoList(f)?.rows.map((r: any) => r.id).join(',') === '1,2,4,8,16' && anisoList(f)?.rows.find((r: any) => r.active)?.id === '8', JSON.stringify(anisoList(f)));
-  quad.dispatch('aniso', '2');
-  check('quad dispatch(aniso, "2") writes ew-anisotropy=2 and the quad shows 2 active', localStorage.getItem('ew-anisotropy') === '2' && anisoList(quad.fields())?.rows.find((r: any) => r.active)?.id === '2', { stored: localStorage.getItem('ew-anisotropy'), list: anisoList(quad.fields()) });
-  quad.dispatch('fulldetail', true);
-  check('quad dispatch(fulldetail) reaches setFullDetail', since(c2, 'setFullDetail')[0]?.[1] === true);
-  check('…and the quad\'s full-detail check reads it back', quad.fields().find((x: any) => x.k === 'fulldetail')?.value === true);
+  check('the quad\'s msaa check reads the setting', f.find((x: any) => x.k === 'render.msaa')?.value === false);
+  check('the quad lists the renderer too (it had no row before the registry)', f.some((x: any) => x.label === 'Renderer'));
+  quad.dispatch('quality.fullDetail', true);
+  check('quad dispatch(quality.fullDetail) sets it', settings.get('quality.fullDetail') === true);
+  check('…and the quad\'s full-detail check reads it back', quad.fields().find((x: any) => x.k === 'quality.fullDetail')?.value === true);
+  quad.dispatch('shadows.enabled', false);
+  check('with shadows off the quad hides the rows that need them', !quad.fields().some((x: any) => x.label === 'Sun shadow resolution'));
+  quad.dispatch('shadows.enabled', true);
+  quad.dispatch('render.scale', 'auto');
+  check('quad auto clears the viewer\'s value', settings.source('render.scale') === 'tier');
+  quad.dispatch('shadows.lampCount', '2');
+  check('quad dispatch(shadows.lampCount) stores the number', settings.get('shadows.lampCount') === 2, settings.get('shadows.lampCount'));
+  const lampList = quad.fields().find((x: any) => x.label === 'Shadowed lamps');
+  check('the quad lists shadowed lamps with the chosen count active', lampList?.rows.find((r: any) => r.active)?.id === '2', JSON.stringify(lampList));
+  const anisoList = (fs: any[]) => fs.find((x: any) => x.label === 'Texture filtering');
+  check('the quad lists texture filtering, auto then 1–16, the stored 8 active', anisoList(f)?.rows.map((r: any) => r.id).join(',') === 'auto,1,2,4,8,16' && anisoList(f)?.rows.find((r: any) => r.active)?.id === '8', JSON.stringify(anisoList(f)));
+  quad.dispatch('textures.anisotropy', '2');
+  check('quad dispatch(textures.anisotropy, "2") stores 2 and the quad shows 2 active', stored()['textures.anisotropy'] === 2 && anisoList(quad.fields())?.rows.find((r: any) => r.active)?.id === '2', { stored: stored()['textures.anisotropy'], list: anisoList(quad.fields()) });
+
+  console.log('VIDEO — quality: one row moves every row still on auto, and leaves a chosen one');
+  { const tier = sel('Quality'), first = [...body.querySelectorAll('.row .nm')][0]?.textContent, auto = (l: string) => sel(l)?.options[0]?.text;
+    check('Quality is the first row, offering auto (which says it is medium), low, medium, high, ultra', first === 'Quality' && !!tier && [...tier.options].map((o) => o.text).join() === 'Auto (Medium),Low,Medium,High,Ultra' && tier.value === 'auto', { first, options: tier && [...tier.options].map((o) => o.text) });
+    settings.set('shadows.casters', 48); const before = auto('Particles');
+    if (tier) { tier.value = 'low'; fire(tier, 'change'); }
+    check('low: a row on auto takes low\'s value and says so, one the viewer chose stays', settings.tier() === 'low' && stored().tier === 'low' && before === 'Auto (now: Full)' && auto('Particles') === 'Auto (now: Low)' && settings.get('shadows.casters') === 48, { before, after: auto('Particles'), casters: settings.get('shadows.casters') });
+    check('…it is on the VR quad too', quad.fields().find((x: any) => x.label === 'Quality')?.rows.find((r: any) => r.active)?.id === 'low');
+    if (tier) { tier.value = 'auto'; fire(tier, 'change'); } settings.set('shadows.casters', null); check('auto again is medium', settings.tier() === 'medium'); }
+
+  console.log('VIDEO — cards and reset: every row in a card, ↺ and Reset this tab give back the unset value (the tier\'s), Undo what was chosen');
+  { const caps = [...body.querySelectorAll('.sec-cap')].map((e) => e.textContent), loose = [...body.querySelectorAll('.row')].filter((x) => !x.closest('.sec-card'));
+    check('the rows sit in the cards Display, Shadows, Effects, Quality', caps.join() === 'Display,Shadows,Effects,Quality' && !loose.length, { caps, loose: loose.length }); }
+  quad.dispatch('render.scale', '0.7'); await tick();
+  const rev = row(scale).querySelector('.row-revert') as HTMLButtonElement;
+  check('a choice made on the VR quad lights the desktop row\'s ↺', !rev.classList.contains('clean'));
+  rev.click();
+  check('↺ clears the viewer\'s value, not writes the default over it', settings.source('render.scale') === 'tier' && !('render.scale' in stored()) && scale.value === 'auto' && rev.classList.contains('clean'), stored());
+  quad.dispatch('shadows.casters', '48'); await tick();
+  document.querySelector('#toasts')?.replaceChildren();
+  const before = JSON.stringify(stored()), tabReset = body.querySelector('.tab-reset-btn') as HTMLButtonElement;
+  tabReset.click();
+  check('Reset this tab puts every Video row at its default (a toggle left stored at it counts) and then has nothing to reset',
+    Object.entries(stored()).every(([id, v]) => v === settings.onTier(id, settings.tier())) && settings.source('shadows.casters') === 'tier' && tabReset.disabled, stored());
+  (document.querySelector('#toasts .toast-act') as HTMLButtonElement)?.click();
+  const sorted = (s: string) => JSON.stringify(Object.entries(JSON.parse(s)).sort());
+  check('Undo puts the choices back', sorted(JSON.stringify(stored())) === sorted(before) && before !== '{}', { before, after: stored() });
+  tabReset.click(); document.querySelector('#toasts')?.replaceChildren();
 }
 
 console.log('BODY — "never allow" on a refused try folds its row at once, even while the authority still reads it as open');

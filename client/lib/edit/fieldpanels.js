@@ -3,7 +3,7 @@ import { parseEntry } from '../../../shared/editschema.js';
 import { paintEdit } from './paint.js';
 import { WIDGETS, FACTS, paintFields, el, put, trimNum, R2D } from './widgets.js';
 export { trimNum, WIDGETS } from './widgets.js';
-import { KEYHINTS, engage, release } from './keyhints.js';
+import { KEYHINTS, engage, onEscape, release } from './keyhints.js';
 export { parseEntry };
 
 export function makeSchemaFrame(key, opts) {
@@ -13,28 +13,31 @@ export function makeSchemaFrame(key, opts) {
   const scroll = document.createElement('div');
   scroll.className = 'schema-scroll';
   frame.body.append(scroll);
-  guardActions(scroll);
-  let live = null;
+  // a rebuild would take the field out from under the pointer: it waits for the lift
+  const pressed = guardActions(scroll, () => { if (owed) set(...owed); });
+  let live = null, owed = null;
   let lastFields = null, pendingWhileFocused = false;
 
-  function set(fields, edit) {
-    lastFields = { fields, edit };
+  /** `subject`: what the fields are of. Another subject's fields never wait. */
+  function set(fields, edit, subject = null) {
+    lastFields = { fields, edit }; owed = null;
     const key = shapeKey(fields);
     if (live && live.key === key) {
-      live.box.edit = edit;
-      fields.forEach((f, i) => { const r = live.rows[i]; r?.update?.(f); if (r && f.t === 'group' && (r.title ?? '') !== (f.hint ?? '')) r.title = f.hint ?? ''; });
+      live.box.edit = edit; const other = live.subject !== subject; live.subject = subject;
+      fields.forEach((f, i) => { const r = live.rows[i]; r?.update?.(f, other); if (r && f.t === 'group' && (r.title ?? '') !== (f.hint ?? '')) r.title = f.hint ?? ''; });
       holdUntilBlur();
       return;
     }
+    if (pressed() && live?.subject === subject) { owed = [fields, edit, subject]; return; }
     if (holdUntilBlur()) return;
     const top = scroll.getBoundingClientRect().top; let anchor = null;
     if (scroll.scrollTop > 0) for (const e of scroll.querySelectorAll('[data-id]')) { const t = e.getBoundingClientRect().top; if (t >= top) { anchor = { id: e.dataset.id, at: t }; break; } }
-    live = { key, ...renderDOM(scroll, fields, edit, ro) };
+    live = { key, subject, ...renderDOM(scroll, fields, edit, ro) };
     if (anchor) { const e = [...scroll.querySelectorAll('[data-id]')].find((x) => x.dataset.id === anchor.id); if (e) scroll.scrollTop += e.getBoundingClientRect().top - anchor.at; }
   }
   function holdUntilBlur() {
     const a = document.activeElement;
-    if (!scroll.contains(a) || !/INPUT|TEXTAREA/.test(a.tagName)) return false;
+    if (!scroll.contains(a) || !/INPUT|TEXTAREA/.test(a.tagName) || a.type === 'range') return false;   // a bar holds nothing half typed
     if (!pendingWhileFocused) {
       pendingWhileFocused = true;
       // repaint directly, not via set() (during 'blur' the input may still read as active and the hold would re-arm);
@@ -42,7 +45,8 @@ export function makeSchemaFrame(key, opts) {
       a.addEventListener('blur', () => setTimeout(() => {
         pendingWhileFocused = false;
         if (holdUntilBlur()) return;
-        if (lastFields) live = { key: shapeKey(lastFields.fields), ...renderDOM(scroll, lastFields.fields, lastFields.edit, ro) };
+        if (pressed()) { owed = lastFields && [lastFields.fields, lastFields.edit, live?.subject]; return; }
+        if (lastFields) live = { key: shapeKey(lastFields.fields), subject: live?.subject, ...renderDOM(scroll, lastFields.fields, lastFields.edit, ro) };
       }, 0), { once: true });
     }
     return true;
@@ -64,17 +68,19 @@ export function shapeKey(fields) {
   ].join('|')).join('\n');
 }
 
-function guardActions(root) {
+/** Is a pointer down in `root`? `lifted` runs once it no longer is. */
+function guardActions(root, lifted) {
   let down = null;
   root.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; }, true);
   // forget the origin on release, or the next keyboard activation (clientX/Y 0) reads as travel and is swallowed
-  for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => { setTimeout(() => { down = null; }, 0); }, true);
+  for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => { setTimeout(() => { down = null; lifted(); }, 0); }, true);
   root.addEventListener('click', (e) => {
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
     if (moved > 6 && !e.target.closest('.sp-num')) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
+  return () => down !== null;
 }
 
 let fieldClip = null;
@@ -164,7 +170,8 @@ function stepper(value, f, commit) {
   const toFace = (w) => { const v = deg ? w * R2D : w, dp = deg ? 0 : cur.dp; return trimNum(v, Math.abs(v - +v.toFixed(dp)) > 1e-9 ? Math.max(dp, 3) : dp); };
   const toWire = (face) => (deg ? face / R2D : face);
   const hard = (w) => Math.min(cur.max ?? Infinity, Math.max(cur.min ?? -Infinity, w));
-  const soft = (w) => Math.min(cur.softMax ?? cur.max ?? Infinity, Math.max(cur.softMin ?? cur.min ?? -Infinity, w));
+  // a drag stays in the soft range, widened to take in where it started: a stored value outside it isn't snapped on the first pixel
+  const soft = (w, w0 = w) => Math.min(Math.max(cur.softMax ?? cur.max ?? Infinity, Math.min(w0, cur.max ?? Infinity)), Math.max(Math.min(cur.softMin ?? cur.min ?? -Infinity, Math.max(w0, cur.min ?? -Infinity)), w));
   let wire = +value;
   let shownFace = '';
   const show = (w) => { num.value = cur.mixed ? '—' : toFace(w); shownFace = num.value; };
@@ -191,33 +198,34 @@ function stepper(value, f, commit) {
   };
 
   const perPx = () => cur.drag ?? cur.step * 0.2;
-  let drag = null;
-  const onDragKey = (e) => { if (e.key === 'Escape' && drag?.armed) { e.stopImmediatePropagation(); e.preventDefault(); cancelDrag(); } };
+  let drag = null, unlisten = null;
   const cancelDrag = () => {
     if (!drag) return;
     const d = drag; drag = null;
-    document.removeEventListener('keydown', onDragKey, true);
+    unlisten?.();
     num.classList.remove('scrub');
     try { (d.src ?? num).releasePointerCapture(d.id); } catch { }
     scrubHint(false);
-    if (d.armed) { cur.mixed = d.mixed; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); show(d.w0); commit(d.w0, { live: true, end: true }); wire = d.w0; }
+    if (d.armed) { cur.mixed = d.mixed; for (const q of d.peers ?? []) q.p.peer.restore(); show(d.w0); commit(d.w0, { live: true, end: true }); wire = d.w0; }
   };
-  wrap.peer = { begin: () => ({ w0: wire, face0: +toFace(wire) }),
-    to: (face, live) => { cur.mixed = false; const w = soft(toWire(face)); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
-    restore: (w0) => { show(w0); commit(w0, { live: true }); wire = w0; } };
+  let was = null;   // where this one stood when another's drag took it along
+  wrap.peer = { begin: () => { was = { wire, mixed: cur.mixed }; return { face0: +toFace(wire) }; },
+    to: (face, live) => { cur.mixed = false; const w = soft(toWire(face), was.wire); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
+    restore: () => { ({ wire, mixed: cur.mixed } = was); show(wire); commit(wire, { live: true }); } };
   const peersOf = () => (wrap.peers?.() ?? []).filter((p) => p && p !== wrap && p.peer).map((p) => ({ p, ...p.peer.begin() }));
   const liftDrag = (d) => {
-    document.removeEventListener('keydown', onDragKey, true);
+    unlisten?.();
     num.classList.remove('scrub');
     scrubHint(false);
     try { d.src.releasePointerCapture(d.id); } catch { /* fine */ }
-    if (d.cur != null && d.cur !== d.w0 && d.peers?.length && wrap.commitRun && wrap.key) {
+    const moved = d.cur != null && (d.mixed || d.cur !== d.w0);   // several that differ all show where it was let go, wherever that is
+    if (moved && d.peers?.length && wrap.commitRun && wrap.key) {
       const pairs = { [wrap.key]: +toFace(d.cur) };
       for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
       wrap.commitRun(pairs);
     } else {
-      if (d.cur != null && d.cur !== d.w0) { commit(d.cur); for (const q of d.peers ?? []) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); }
-      else if (d.cur != null) { for (const q of d.peers ?? []) q.p.peer.restore(q.w0); commit(d.w0, { live: true, end: true }); }
+      if (moved) { commit(d.cur); for (const q of d.peers ?? []) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); }
+      else if (d.cur != null) { for (const q of d.peers ?? []) q.p.peer.restore(); commit(d.w0, { live: true, end: true }); }
     }
   };
   const bindScrub = (src, onClick) => {
@@ -243,12 +251,12 @@ function stepper(value, f, commit) {
       num.classList.add('scrub');
       num.blur();
       scrubHint(true);
-      document.addEventListener('keydown', onDragKey, true);
+      unlisten = onEscape(cancelDrag);
       drag.peers = peersOf();
     }
     let face = drag.face0 + scrubTravel(drag.dist) * perPx();
-    if (e.ctrlKey || e.metaKey) face = Math.round(face);   // keys: scrub
-    const w = soft(toWire(face));
+    if (e.ctrlKey || e.metaKey || (cur.dp === 0 && !deg)) face = Math.round(face);   // keys: scrub. A field of whole numbers is dragged through them
+    const w = soft(toWire(face), drag.w0);
     drag.cur = w; wire = w; show(w);
     commit(w, { live: true });
     drag.dFace = face - drag.face0;
@@ -280,7 +288,7 @@ function stepper(value, f, commit) {
   if (unit || deg) wrap.append(el('span', 'sp-unit', deg ? (cur.rate ? '°/s' : '°') : unit));
 
   wrap.update = (nf) => {
-    Object.assign(cur, nf); cur.mixed = !!nf.mixed;
+    Object.assign(cur, nf); cur.mixed = !!nf.mixed && !drag?.armed;
     if (drag || document.activeElement === num) return;
     wire = +nf.value; show(wire);
   };
@@ -362,6 +370,9 @@ function menuButton(row) {
     row.oncontextmenu?.(new MouseEvent('contextmenu', { bubbles: false, cancelable: true, clientX: r.left, clientY: r.bottom })); };
   return b;
 }
+const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)) : a === b);
+/** Is there a default to go back to? Several things that differ aren't all at it. */
+const canReset = (f) => f.def !== undefined && !f.disabled && (!!f.mixed || !same(f.value, f.def));
 function fieldDOM(f, edit, ro = {}) {
   const row = el('div', `sp-row sp-f-${f.t}${f.bar ? ' sp-bar' : ''}${f.cls ? ' ' + f.cls : ''}`);
   const ax = /(?:^|:)(?:pos|rot|scale)\.s?([xyz])$/.exec(f.k ?? '');
@@ -379,18 +390,18 @@ function fieldDOM(f, edit, ro = {}) {
   if (f.k != null && ['num', 'text', 'enum', 'check', 'color', 'range', 'json'].includes(f.t)) {
     let live = f;
     const upd = row.update;
-    row.update = (nf) => { live = nf; upd?.(nf); };
-    row._reset = (dry = false) => { const can = live.def !== undefined && live.value !== live.def && !live.disabled; if (can && !dry) edit(live.k, live.def); return can; };
+    row.update = (nf, other) => { live = nf; upd?.(nf, other); };
+    row._reset = (dry = false) => { const can = canReset(live); if (can && !dry) edit(live.k, live.def); return can; };
     row.oncontextmenu = (e) => {
       if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName ?? '') && e.target.type !== 'checkbox' && e.target.type !== 'color') return;
       e.preventDefault();
       const canPaste = fieldClip != null && typeof fieldClip.value === typeof live.value && !live.disabled;
       const items = [
-        { k: 'copy', label: 'copy value' },
+        ...(live.mixed ? [] : [{ k: 'copy', label: 'copy value' }]),
         ...(canPaste ? [{ k: 'paste', label: `paste value  (${String(fieldClip.value).slice(0, 18)})` }] : []),
         ...(live.path ? [{ k: 'path', label: `copy path  (${live.path})` }] : []),
         ...((() => { const sc = row.closest?.('.schema-scroll') ?? row.parentElement; const many = row.classList.contains('chan-sel') ? [...(sc?.querySelectorAll('.sp-row.chan-sel') ?? [])].filter((r) => r._reset?.(true)) : [];
-          return many.length > 1 ? [{ k: 'resetsel', label: `reset the ${many.length} selected channels` }] : live.def !== undefined && live.value !== live.def && !live.disabled ? [{ k: 'reset', label: 'reset to default' }] : []; })()),
+          return many.length > 1 ? [{ k: 'resetsel', label: `reset the ${many.length} selected channels` }] : canReset(live) ? [{ k: 'reset', label: 'reset to default' }] : []; })()),
       ];
       contextMenu(e.clientX, e.clientY, items, (k) => {
         if (k === 'copy') { fieldClip = { value: live.value }; try { void navigator.clipboard?.writeText?.(typeof live.value === 'string' ? live.value : JSON.stringify(live.value))?.catch(() => { }); } catch { } }
@@ -407,16 +418,13 @@ function fieldDOM(f, edit, ro = {}) {
       });
     };
     row.append(menuButton(row));
-  }
-  if (f.def !== undefined && ['num', 'enum', 'color', 'range'].includes(f.t) && !/(?:^|:)(?:pos|rot)\./.test(f.k ?? '')) {
-    const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)) : a === b);
-    const face = f.t === 'color' ? FACTS.hex(+f.def) : f.deg ? `${Math.round(f.def * R2D)}°` : String(f.def);
-    const rv = el('button', 'sp-revert', '↺'); rv.tabIndex = -1; rv.title = `revert to default (${face})`;
-    rv.onclick = (e) => { e.stopPropagation(); edit(f.k, f.def); };
-    rv.hidden = same(f.value, f.def) || !!f.disabled;
-    row.append(rv);
-    const up = row.update;
-    row.update = (nf) => { up?.(nf); rv.hidden = same(nf.value, nf.def) || !!nf.disabled; };
+    if (['num', 'enum', 'color', 'range'].includes(f.t) && !/(?:^|:)(?:pos|rot)\./.test(f.k)) {
+      const rv = el('button', 'sp-revert', '↺'); rv.tabIndex = -1;
+      rv.onclick = (e) => { e.stopPropagation(); edit(live.k, live.def); };
+      const offer = () => { rv.hidden = !canReset(live); if (!rv.hidden) rv.title = `revert to default (${live.t === 'color' ? FACTS.hex(+live.def) : live.deg ? `${Math.round(live.def * R2D)}°` : live.def})`; };
+      const up = row.update; row.update = (nf, other) => { up(nf, other); offer(); };
+      offer(); row.append(rv);
+    }
   }
   return row;
 }
@@ -502,6 +510,19 @@ export function resolveDeltaEach(ids, k, payload, fieldOf, painted) {
   const out = new Map();
   for (const id of ids) { const f = fieldOf(id); out.set(id, resolveDelta(f ? [{ ...f, k }] : painted, k, payload)); }
   return out;
+}
+
+export const DIFFERS = '__differs';
+const SHARED = new Set(['num', 'range', 'check', 'enum', 'color', 'text']), speaks = (f) => `${f?.t} ${f?.unit ?? ''} ${!!f?.deg} ${!!f?.rate}`;
+/** A row that stands for several things: the active one's (`r`), with the others' rows at its address. Null when they aren't the same field:
+ *  another type, unit or conversion, or no choice in common. Nor for a row that is only this viewer's (`client`): it is no value to write. Where their values differ it is `mixed`: it has no value to show or copy. */
+export function sharedRow(r, others) {
+  if (r.client || !SHARED.has(r.t) || others.some((x) => speaks(x) !== speaks(r))) return null;
+  const options = r.options?.filter((o) => others.every((x) => x.options.some((y) => y.v === o.v))); if (options?.length === 0) return null;
+  const mixed = others.some((x) => (typeof r.value === 'number' && typeof x.value === 'number' ? Math.abs(x.value - r.value) > 1e-9 : JSON.stringify(x.value ?? null) !== JSON.stringify(r.value ?? null)));
+  const face = !mixed ? {} : r.t === 'text' ? { value: '', placeholder: '—' } : r.t === 'enum' ? { value: DIFFERS, options: [{ v: DIFFERS, label: '—' }, ...options] } : r.t === 'color' ? { label: `${r.label ?? ''} —` } : {};
+  return { ...r, ...(options ? { options } : {}), ...face, def: others.every((x) => x.def === r.def) ? r.def : undefined, disabled: r.disabled || others.some((x) => x.disabled) || undefined, driven: undefined, mixed,
+    ...(mixed ? { hint: `They differ. ${r.t === 'num' || r.t === 'text' ? 'Typing' : 'Choosing'} sets every one.${r.hint ? `\n${r.hint}` : ''}` } : {}) };
 }
 
 function roundRect(g, x, y, w, h, r) {

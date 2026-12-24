@@ -23,12 +23,13 @@ plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
 } });
-localStorage.removeItem('ew-foliage');
 const { renderer, THREE } = await import('../stubs/core-stub.mjs');
 const compiled = []; let onCompile = null;
 renderer.compileAsync = async (o) => { compiled.push(o); onCompile?.(o); };
 const wq = await import('../../client/lib/render/warmqueue.js');
 const fol = await import('../../client/lib/vegetation/foliage.js');
+const { settings } = await import('../../client/lib/settings.js');
+const setBlend = (v) => settings.set('foliage.blend', v);
 const { discardObject } = await import('../../client/lib/render/discard.js');
 const { check, done } = suite('warm-release');
 // a barrier, not a clock: a no-op warm at the same priority runs after every warm already queued (warm's stable insert)
@@ -54,20 +55,20 @@ const coreOf = (g) => { let c = null; g.traverse((o) => { if (o.userData?.foliag
 
 // WR3: the only clone is discarded in soft mode, then fast is chosen
 {
-  fol.setFoliageMode('soft');
+  setBlend('soft');
   const g = clone(), core = coreOf(g);
   discardObject(g); compiled.length = 0;
-  fol.setFoliageMode('fast'); await queued();
+  setBlend('fast'); await queued();
   check('WR3 fast foliage after the last clone is discarded: nothing is compiled against the discarded core', !!core && !compiled.includes(core), { core: !!core, compiled: compiled.map((o) => o.name) });
 }
 
 // WR4: a warm queued, the core discarded before it runs (a second material, so this state is fresh)
 {
-  fol.setFoliageMode('soft');
+  setBlend('soft');
   const mat2 = new THREE.NodeMaterial({ transparent: true, opacity: 1 }); mat2.map = new THREE.Texture();
   const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(), mat2));
   compiled.length = 0;
-  fol.setFoliageMode('fast');          // fast already: registering queues the core's warm at once
+  setBlend('fast');          // fast already: registering queues the core's warm at once
   fol.registerFoliage(g); const core = coreOf(g);
   discardObject(g);                    // before the queue runs it
   await queued();
@@ -82,7 +83,7 @@ const coreOf = (g) => { let c = null; g.traverse((o) => { if (o.userData?.foliag
 // WR6: two clones of one material, the warm queued for the first: whichever is discarded, the other's core is warmed
 // (#378 cold read: a warm that dropped out with the core it was queued for left the material cold for good)
 for (const drop of ['first', 'second']) {
-  fol.setFoliageMode('fast');
+  setBlend('fast');
   const mat = new THREE.NodeMaterial({ transparent: true, opacity: 1 }); mat.map = new THREE.Texture();
   const mk = () => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(), mat)); fol.registerFoliage(g); return g; };
   compiled.length = 0;

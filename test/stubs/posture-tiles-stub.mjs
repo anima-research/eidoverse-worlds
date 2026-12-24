@@ -48,9 +48,9 @@ export { html } from '../../client/lib/ui/markup.js';
 // truth: no renderer, no socket, no DOM panels — a knob or a recorder, never a behaviour)
 // core.js
 export const BASE_PIXEL_RATIO = 1;
-export const PREF_HEADSET_SEEN = 'ew-headset-seen', PREF_MSAA = 'ew-msaa';
+export const PREF_HEADSET_SEEN = 'ew-headset-seen';
 export const WEBGPU_POSSIBLE = false, WEBGPU_XR = false, XR_BOOT = null;
-export const axisLines = new THREE_RAW.Object3D(), grid = new THREE_RAW.Object3D(), ground = new THREE_RAW.Object3D();
+export const ground = new THREE_RAW.Object3D();
 export const renderer = { backend: {}, xr: { isPresenting: false, getSession: () => null }, setPixelRatio() {}, render() {} };
 export const backendName = () => 'none';
 export const headsetSeenRecently = () => false;
@@ -69,7 +69,6 @@ export function tee() {}
 export function teeNow() {}
 export const wornNameOf = (v) => (typeof v === 'string' ? v : v?.name) ?? '';
 // terrain.js
-export const GRASS_QUALITY = ['off', 'low', 'medium', 'high'];
 export const clearGrass = () => {};
 export function getGrassApplied() { return null; }
 export const getGrassDensity = () => 0, getGrassField = () => null, getGrassQuality = () => 'off', getGrassShed = () => 0;
@@ -78,7 +77,6 @@ export function grassTiles() { return []; }
 export const hasGrass = () => false;
 export function setGrass() {}
 export function setGrassDensity() {}
-export function setGrassQuality() {}
 export function setTerrain() {}
 export function setWaterField() {}   // water.js hands the browser's water to terrain.js (upstream #242, merged 10-15)
 // colliders.js

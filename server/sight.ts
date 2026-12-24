@@ -3,6 +3,7 @@
 // becomes hidden or shown, or a person whose rights change, can't be fixed up by later ops (they can't add what was
 // never sent, or take back what was), so that connection gets a fresh cut of the world instead: a `view` message, at
 // most one per connection per VIEW_MS however many flips land in between.
+import { enc } from "../shared/protocol/names.js";
 import { opsOf } from "../shared/protocol/fold.js";
 import { actorSeen, baseKinds, entryFor, flipsBetween, inspects, kindFor, levelFor, physicsFor, touchesSight, wireStateFor } from "../shared/protocol/perceive.js";
 import type { Client, World } from "./world.ts";
@@ -67,8 +68,15 @@ export class Sight {
   frameFor(c: Client, msg: Any): Any | null {
     if (!msg || typeof msg !== "object") return msg;
     if (msg.type === "holds") { const h = this.holdsFor(c, msg.holds); return h === msg.holds ? msg : { ...msg, holds: h }; }
-    if (msg.type === "drag" || msg.type === "drive") { const sees = this.idsFor(c); return !sees || sees(String(msg.id)) ? msg : null; }
+    if (msg.type === "drag" && msg.ops) { if (this.inspects(c)) return msg; const ops = this.valuesSeen(msg.ops); return ops.length || msg.end ? { ...msg, ops } : null; }
+    if (msg.type === "drag" || msg.type === "drive") { const sees = this.idsFor(c); return !sees || sees(enc(String(msg.id))) ? msg : null; }
     return msg;
+  }
+  /** Values being dragged ([{id, comp, value}]) as a connection without inspect is told them: as the log would tell it the write. */
+  private valuesSeen(ops: Any[]): Any[] {
+    const base = this.kinds(), has = (id: string) => kindFor(base, id);
+    return opsOf(entryFor({ kind: "change", op: "batch", body: { ops: ops.map((o) => ({ op: "set", ...o })) } }, null, has, has, this.w.log.live.state()))
+      .filter((o: Any) => o.op === "set").map(({ id, comp, value }: Any) => ({ id, comp, value }));
   }
   /** This connection's per-thing access level ("none" | "see" | "inspect" | "edit", perceive.js levelFor). */
   levelFor(c: Client, id: string): "none" | "see" | "inspect" | "edit" {

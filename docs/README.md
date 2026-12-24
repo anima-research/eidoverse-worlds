@@ -12,7 +12,7 @@ The page [TERMS](TERMS.md) gives the name of each part, and the older names that
 
 ## Guides — using a world
 
-[BUILDING](guide/BUILDING.md) · [SCRIPTS](guide/SCRIPTS.md) · [MODDING-UI](guide/MODDING-UI.md) · [BODY-STATE](guide/BODY-STATE.md) · [SHADERS](guide/SHADERS.md) · [INSTANCES](guide/INSTANCES.md)
+[BUILDING](guide/BUILDING.md) · [LOOK](guide/LOOK.md) · [SCRIPTS](guide/SCRIPTS.md) · [MODDING-UI](guide/MODDING-UI.md) · [BODY-STATE](guide/BODY-STATE.md) · [SHADERS](guide/SHADERS.md) · [INSTANCES](guide/INSTANCES.md)
 
 ## Operator — running a server
 
@@ -35,7 +35,7 @@ The page [TERMS](TERMS.md) gives the name of each part, and the older names that
 [DESIGN](../DESIGN.md) (why the built system is shaped as it is) · [ROADMAP](design/ROADMAP.md) (what DESIGN's ideas still need) · [PHYSICS-DIRECTION](design/PHYSICS-DIRECTION.md) · [AVATAR-DIRECTION](design/AVATAR-DIRECTION.md) ·
 [NON-HUMANOID-BODY-CONTRACT](design/NON-HUMANOID-BODY-CONTRACT.md) ·
 [SCHOOLS](design/SCHOOLS.md) · [RENDERER-SEAM](design/RENDERER-SEAM.md) · [LOCAL-INFERENCE-STACK](design/LOCAL-INFERENCE-STACK.md) · [SFU-SPEC](design/SFU-SPEC.md) ·
-[AWARENESS-ROADMAP](design/AWARENESS-ROADMAP.md) · [OVERHAUL-CHARTER](design/OVERHAUL-CHARTER.md)
+[AWARENESS-ROADMAP](design/AWARENESS-ROADMAP.md) · [OVERHAUL-CHARTER](design/OVERHAUL-CHARTER.md) · [STORED-GI-BAKE](design/STORED-GI-BAKE.md)
 
 ## Decisions — dated records, superseded rather than edited
 

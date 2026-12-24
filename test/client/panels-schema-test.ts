@@ -24,7 +24,8 @@ HTMLCanvasElement.prototype.getContext = function () {
   }) as any;
 };
 
-const { renderDOM, renderCanvas, hitRegion, makeSchemaFrame } = await import('../../client/lib/edit/fieldpanels.js');
+(globalThis as any).Option ??= function (text: string, value: string) { const o = document.createElement('option'); o.textContent = text; o.value = value; return o; };
+const { renderDOM, renderCanvas, hitRegion, makeSchemaFrame, sharedRow, DIFFERS } = await import('../../client/lib/edit/fieldpanels.js');
 
 const S = suite("panels-schema");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -68,13 +69,42 @@ check('info shows the value as text', rows[0].querySelector('.sp-info')?.textCon
   check('a typed value is handed on as typed, not clamped to min: edit("h", -4)', last() === '["h",-4]', last());
   num.value = 'nope'; const n = edits.length; num.onchange!(new Event('change'));
   check('a non-number is ignored', edits.length === n); }
-{ const sl = rows[3].querySelector('input.sp-range') as HTMLInputElement, out = rows[3].querySelector('.sp-range-val')!;
-  check('slider: type=range with min/max/step and a unit readout', sl?.type === 'range' && sl.min === '0' && sl.max === '1' && sl.step === '0.05' && out.textContent === '0.25×', `${sl?.type} ${sl?.min}..${sl?.max}/${sl?.step} "${out.textContent}"`);
+{ const sl = rows[3].querySelector('input.sp-range') as HTMLInputElement, out = rows[3].querySelector('input.sp-num') as HTMLInputElement;
+  check('slider: type=range with min/max/step and a unit readout', sl?.type === 'range' && sl.min === '0' && sl.max === '1' && sl.step === '0.05' && out.value === '0.25' && rows[3].querySelector('.sp-unit')?.textContent === '×', `${sl?.type} ${sl?.min}..${sl?.max}/${sl?.step} "${out.value}"`);
   check('progress fill --p follows the value', sl.style.getPropertyValue('--p') === '25%', sl.style.getPropertyValue('--p'));
   sl.value = '0.6'; sl.oninput!(new Event('input'));
-  check('slider drag PREVIEWS: edit("vol", 0.6, null, {live}) as a NUMBER, readout repainted', last() === '["vol",0.6,null,{"live":true}]' && out.textContent === '0.6×', `${last()} "${out.textContent}"`);
+  check('slider drag PREVIEWS: edit("vol", 0.6, null, {live}) as a NUMBER, readout repainted', last() === '["vol",0.6,null,{"live":true}]' && out.value === '0.6', `${last()} "${out.value}"`);
   sl.onchange!(new Event('change'));
-  check('slider release COMMITS once: edit("vol", 0.6)', last() === '["vol",0.6]', last()); }
+  check('slider release COMMITS once: edit("vol", 0.6)', last() === '["vol",0.6]', last());
+  out.value = '3'; out.onchange!(new Event('change'));
+  check('its number is typed too, past the bar\'s end: edit("vol", 3), the bar full', last() === '["vol",3]' && sl.value === '1' && sl.style.getPropertyValue('--p') === '100%', `${last()} ${sl.value}`); }
+console.log('PANELS — a row that stands for several things (sharedRow), and what each widget does with one that differs (mixed)');
+{ const r: any = { t: 'num', k: 'a', path: 'a', label: 'a', value: 2, unit: 'm', def: 2, step: 1, dp: 1, compact: true }, twin = (more = {}) => sharedRow(r, [{ ...r, ...more }]);
+  check('another type, unit or conversion is another field, and a default they do not share is none', [{ t: 'range' }, { unit: 's' }, { deg: true }].every((x) => twin(x) === null) && sharedRow(r, [undefined]) === null
+    && twin().def === 2 && twin({ def: 3 }).def === undefined && twin().mixed === false && twin({ value: 9 }).mixed === true);
+  const at = (e: any, x: number, type: string) => e.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, button: 0, bubbles: true })), esc = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  const shown = (fields: any[]) => { const b = document.createElement('div'); document.body.append(b); renderDOM(b, fields, edit, { icons: true }); edits.length = 0; return [...b.children] as any[]; }, face = (x: any) => x.querySelector('.sp-num').value;
+  const mixed = twin({ value: 9 });
+  { const [a, b] = shown([mixed, { ...mixed, k: 'b' }]); for (const x of [a, b]) x.classList.add('chan-sel');
+    const n = a.querySelector('.sp-num'); at(n, 0, 'pointerdown'); at(n, 50, 'pointermove'); const dragged = [face(a), face(b)]; esc();
+    check('Esc in a drag of two channels that differ: both show — again', !dragged.includes('—') && face(a) === '—' && face(b) === '—', JSON.stringify([dragged, face(a), face(b)])); }
+  { const [a] = shown([mixed]), n = a.querySelector('.sp-num'); at(n, 0, 'pointerdown'); at(n, 50, 'pointermove'); at(n, 0, 'pointermove'); at(n, 0, 'pointerup');
+    check('a differing number dragged out and back to where the active one stands is written: every one is shown there', last() === '["a",2]', last()); }
+  { const bar = { ...mixed, t: 'range', softMax: 10 }, [a] = shown([bar]), sl = a.querySelector('.sp-range'), slide = (v: string) => { sl.value = v; sl.oninput(new Event('input')); };
+    sl.onpointerdown(); slide('5'); esc(); const back = face(a); sl.onpointerup(); sl.onpointerdown(); slide('5'); slide('2'); sl.onpointerup(); await tryUntil('the let-go slider answers', () => !/"live":true/.test(last()), { ms: 2000, step: 1 });
+    check('…and so with a slider: Esc gives the — back, out and back is written', back === '—' && last() === '["a",2]', JSON.stringify([back, last()])); }
+  { const [a] = shown([mixed]); check('↺ shows while they differ, though the active one stands at its default', a.querySelector('.sp-revert').hidden === false && shown([twin()])[0].querySelector('.sp-revert').hidden === true);
+    const items = (x: any) => { x.oncontextmenu(new MouseEvent('contextmenu', { cancelable: true })); return [...document.querySelectorAll('.sp-ctx-item')].map((i) => i.textContent).join(); }, pick = { ...r, t: 'enum', unit: undefined, options: [{ v: 2, label: 'x' }, { v: 9, label: 'y' }] };
+    const menu = items(shown([sharedRow(pick, [{ ...pick, value: 9 }])])[0]);
+    check('…and its menu resets it, and has no value to copy (a choice that differs copied its placeholder)', /reset/.test(menu) && !/copy value/.test(menu) && /copy value/.test(items(shown([twin()])[0])), menu); }
+}
+{ const { barEnd, FACTS } = await import('../../client/lib/edit/widgets.js');
+  check('R 12-23: a slider with a soft end stretches to what was typed (1000 in brightness: 0 to 1000), and one with a real limit never does',
+    [[64, 20], [64, 64], [64, 70], [64, 1000], [64, 1001], [0.1, 0.3]].map((a) => barEnd(...a)).join() === '64,64,100,1000,2000,0.5' && FACTS.range({ softMax: 64, value: 1000 }).hi === 1000 && FACTS.range({ max: 180, value: 500 }).hi === 180 && Number.isFinite(barEnd(64, 1.5e308)));
+  const { frame, set } = makeSchemaFrame('t-soft', {}), lamp = (value: number) => [{ t: 'range', k: 'b', label: 'brightness', value, min: 0, softMax: 64, step: 1, dp: 0 }];
+  const end = () => (frame.body.querySelector('input.sp-range') as HTMLInputElement).max; set(lamp(5000), edit, 'lamp a'); const a = end(); set(lamp(300), edit, 'lamp a'); const still = end(); set(lamp(3), edit, 'lamp b'); const lampEnd = end();
+  const sun = [{ ...lamp(3)[0], softMax: 8, step: 0.1, dp: 1 }]; set(sun, edit, 'sun'); const bar = frame.body.querySelector('input.sp-range') as HTMLInputElement;
+  check('…it stays stretched for the same thing, and another picked gets a bar of its own: its end, and its step', a === '5000' && still === '5000' && lampEnd === '64' && bar.max === '8' && bar.step === '0.1', [a, still, lampEnd, bar.max, bar.step].join()); }
 { const on = rows[4].querySelector('input[type=checkbox]') as HTMLInputElement, off = rows[5].querySelector('input[type=checkbox]') as HTMLInputElement;
   check('check: checkbox reflects value', on?.checked === true && off?.checked === false);
   on.checked = false; on.onchange!(new Event('change'));
@@ -131,7 +161,6 @@ check('rows stack: every region lies inside the canvas', regions.every((r: any) 
 // every field type is ONE entry in widgets.js's WIDGETS table, read by the desktop and both quads: one row per entry
 console.log('PANELS — every WIDGETS entry draws on every surface: the desktop, the legacy quad, the edit quad');
 {
-  (globalThis as any).Option ??= function (text: string, value: string) { const o = document.createElement('option'); o.textContent = text; o.value = value; return o; };
   const { WIDGETS } = await import('../../client/lib/edit/widgets.js');
   // a sample per type, and the action(s) its quad target dispatches ([]: painted, takes no hit)
   const SAMPLE: Record<string, [any, string[]]> = {

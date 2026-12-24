@@ -19,6 +19,7 @@
 //   D   duplicate (Alt+D) is create {from: <thing>}: one act
 //   M   deleting two selected things is ONE batch act
 //   S   Save as blueprint is the authority's publish; its tile places a copy (create {from: <hash>})
+//   EG  the builder's grid: builder mode only, Viewport ▾ grid, on the ground's level
 //   …and the later sections (H lock icons, K my own lock, V basic, F mesh drag, I Inspector … CP chat parity, CW World
 //   Settings, EK Esc/Tab/F11), each headed where it starts
 // The writes go through the real edit code (build.js, gizmo.js, inspect.js, edit/panels.js); a few gestures are driven
@@ -288,7 +289,6 @@ try {
 
   // ---- M: multi-delete is one batch ----
   n0 = myActs().length;
-  // the selection takes only a thing with an object (edit/panels.js extendSelection; a stand-in counts): realized covers it
   check("M setup: both things are realized on my page before I select them", await allRealized([crate, dup]), await hostsOf([crate, dup]));
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('${crate}'); (await import('/lib/base.js')).bus.emit('edit-extend', '${dup}'); return true;`);
   check("M0 two things selected", await waitFor(`import('/lib/edit/panels.js').then((m) => m.selection().length === 2)`), await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`));
@@ -304,11 +304,9 @@ try {
 
   // ---- S: Save as blueprint, and a copy from its tile ----
   await evalJson(`document.querySelector('.edit-tab[data-tab="build"]')?.click(), true`);
-  // Bob made the table in L, moments ago, and its model may still be loading. Until it loads, the panel leaves the table
-  // out of its selection (edit/panels.js selection()), and a click saves nothing. The button can also still show the
-  // earlier selection until the next paint. So wait until the table is drawn. Then S0 reads the selection too, because
-  // the click uses it.
-  check("S setup: my page has drawn the table, so the panel can select it", await allRealized(["tbl"]), await hostsOf(["tbl"]));
+  // Bob made the table in L, moments ago, and its model may still be loading. The button can also still show the earlier
+  // selection until the next paint: S0 reads the selection too, because the click uses it.
+  check("S setup: my page has drawn the table", await allRealized(["tbl"]), await hostsOf(["tbl"]));
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('tbl'); return true;`);
   const bf = `document.querySelector('[data-frame="build"]')`;
   check("S0 Build › Blueprints offers 'save as blueprint' for the selection", await waitFor(`import('/lib/edit/panels.js').then((m) => m.selection().join() === 'tbl' && [...${bf}.querySelectorAll('.sp-btn')].some((b) => /save as blueprint/.test(b.textContent) && !b.disabled))`),
@@ -703,7 +701,7 @@ try {
       head?.title === shown?.[B]?.name && head?.handle === shown?.[B]?.handle && head?.more === "+ 1 more" && head?.line, { head, shown });
     check("MS4 …hovering '+ 1 more' names the others (never a raw id), and no raw id is anywhere in the header",
       head?.tip?.includes(shown?.[A]?.name) && !head?.top?.includes(A) && !head?.top?.includes(B), { head, A, B });
-    check("MS5 …the hint still says typing sets every one, Ctrl-click drops one, one undo", await evalJson(`${insp}.textContent.includes('typing sets every one · Ctrl-click to drop one · one undo')`), await evalJson(`${insp}.textContent.slice(0, 400)`));
+    check("MS5 …and says typing sets every one in one undo, and Ctrl-click drops one", await evalJson(`[...${insp}.querySelectorAll('[title]')].some((e) => e.title.includes('Typing sets every one, in one undo. Ctrl-click one to drop it.'))`), await evalJson(`${insp}.textContent.slice(0, 400)`));
     // differing values: Unity's '—' in the field, never a '≠' on the label
     const chans = await evalJson(`(async () => { const W = await import('/lib/world.js'); const a = W.entities.get(${JSON.stringify(A)}).position, b = W.entities.get(${JSON.stringify(B)}).position;
       const x = [...${insp}.querySelectorAll('.sp-row')].find((r) => r.dataset.axis === 'x');   // the first x channel: translate x
@@ -982,6 +980,21 @@ try {
       w.noteTerrainSent(a); w.applyTerrainState(a); w.applyTerrainState({ kind: 'flat', height: 1 }); const base = w.terrainEditBase(); w.applyTerrainState(keep); return JSON.stringify(base);`);
     check("GR5 a flat terrain edit's echo releases it: the next terrain to land is the edit base", JSON.parse(gr5)?.height === 1, gr5);
     await evalJson(`(window.__gp.remove(), true)`); }
+
+  // ---- EG: the builder's grid is an editor's overlay (edit/editgrid.js): drawn in builder mode only, for this viewer
+  // only, on the level the ground stands at. The ground a visitor sees carries no grid of its own ----
+  { const grid = () => page(`const g = await import('/lib/edit/editgrid.js'); await g.editGridShown().ready; const s = g.editGridShown(); return { shown: s.shown, y: s.y, wanted: g.editGridWanted(), kept: localStorage.getItem('ew-edit-grid') };`);
+    const mode = (on: boolean) => evalJson(`import('/lib/edit/build.js').then((m) => m.setBuildMode(${on}, { quiet: true }))`);
+    await mode(true); const building = await grid();
+    await mode(false); const looking = await grid();
+    await mode(true); const again = await grid();
+    check("EG1 the builder's grid is drawn in builder mode and not while looking", building.shown === true && looking.shown === false && again.shown === true, { building, looking, again });
+    await page(`(await import('/lib/edit/editgrid.js')).setEditGridShown(false); return true;`); const off = await grid();
+    await page(`(await import('/lib/edit/editgrid.js')).setEditGridShown(true); return true;`); const on = await grid();
+    check("EG2 Viewport ▾ grid switches it off in builder mode, and the choice is kept on this device", off.shown === false && off.kept === "0" && on.shown === true && on.kept === "1", { off, on });
+    const lifted = await page(`const w = await import('/lib/world.js'), g = await import('/lib/edit/editgrid.js'); const keep = w.currentTerrainArgs();
+      w.applyTerrainState({ kind: 'flat', height: 0.5 }); const up = g.editGridShown().y; w.applyTerrainState(keep); return { up, back: g.editGridShown().y };`);
+    check("EG3 it lies on the level the ground stands at: a flat ground at 0.5 m carries it there, and it comes back", lifted.up === 0.5 && lifted.back === 0, lifted); }
 
   // ---- ST: a seat on a socket that's switched off is no seat on the client either (review 10-12 S3-3) ----
   // The authority clears its record when a socket is disabled; the occupant's own client must let go too (not stay mounted,

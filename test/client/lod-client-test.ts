@@ -70,7 +70,10 @@ const S: any = await import('../../client/lib/state.js');
 const { scratchWorld } = await import('../harness/scratchworld.ts');
 const { emptyView } = await import('../../shared/protocol/view.js');
 const { bus } = await import('../../client/lib/base.js');
-const { makeModelQuality, askFor, tierOf } = await import('../../client/lib/render/lod_policy.js');
+const { askFor, tierOf } = await import('../../client/lib/render/lod_policy.js');
+const { settings } = await import('../../client/lib/settings.js');
+const dial = (q: string) => settings.set('models.detail', q === 'auto' ? null : q);
+const lodShed = () => settings.source('models.detail') === 'tier' && settings.effective('models.detail') !== settings.get('models.detail');
 const { keyFromVersion, lodFromVersion, negotiate, withLod } = await import('../../shared/ktx2.js');
 const { LOD_RECIPE } = await import('../../server/store-variants.ts');
 const rig: any = await import('../../tools/assets/rig-load.mjs');
@@ -147,9 +150,9 @@ stub.camera.position.set(0, 0, 0);
 {
   const worldBefore = JSON.stringify(S.state.st);
   const farBefore = obj('far');
-  M.modelQuality.setQuality('full');
-  check('the dial persists in THIS browser (localStorage) and reads back on the next boot',
-    store.get('ew-model-quality') === 'full' && makeModelQuality(globalThis.localStorage).quality === 'full');
+  dial('full');
+  check('the dial persists in THIS browser (localStorage, settings.js models.detail) and reads back on the next boot',
+    JSON.parse(store.get('ew-settings') ?? '{}').set?.['models.detail'] === 'full');
   M.residencySweep(); await settle();
   const last = loadsOf('far').at(-1);
   check('"full detail" re-tiers far in place: a FULL load, the old lod proto released, the new object worn',
@@ -167,12 +170,12 @@ stub.camera.position.set(0, 0, 0);
   spawnAt('mid', 25);   // under "full": a full load, 25m inside the auto edge anyway
   await settle();
   check('mid (25m) joined full', obj('mid')?.userData.tierAsked === 'full');
-  M.modelQuality.setQuality('eco');
+  dial('eco');
   M.residencySweep(); await settle();
   check('"eco" halves the edge: mid (25m > 19.5m) re-tiers to LOD; near (5m) stays full — no dial reduces what you stand beside',
     obj('mid')?.userData.tierAsked === 'lod' && obj('mid')?.userData.tier === 'lod' && loadsOf('near').length === 1,
     JSON.stringify({ mid: obj('mid')?.userData.tierAsked, nearLoads: loadsOf('near').length }));
-  M.modelQuality.setQuality('auto');
+  dial('auto');
 }
 
 // ---- 3. a browser that cannot ask: the wire decides, and reports honestly (review point 2)
@@ -184,10 +187,10 @@ stub.camera.position.set(0, 0, 0);
   const l = loadsOf('nolod')[0];
   check('no transcoder: far placement loads FULL with NO lod= (and no ktx2=) on the wire', l?.tier === 'full' && l?.url === lib('nolod'), l?.url);
   check('…and is reported as never asked: tierAsked full, lodAsked unchanged', obj('nolod')?.userData.tierAsked === 'full' && res().lodAsked === askedBefore);
-  M.modelQuality.setQuality('eco');
+  dial('eco');
   for (let i = 0; i < 2; i++) { M.residencySweep(); await settle(); }
   check('even on "eco" it never re-asks: the policy sees no recipe where none can cross the wire', loadsOf('nolod').length === 1);
-  M.modelQuality.setQuality('auto');
+  dial('auto');
   stub.server.capable = true;
   stub.server.recipe = null;               // a sequencer that published no recipe
   spawnAt('norecipe', 70);
@@ -398,8 +401,8 @@ console.log('\n  same-tier keeps — shared libs, in-flight interleavings, the p
   // R7: the dial path with a kept object: "full detail" then "auto" at distance
   spawnAt('dl', 70, false); await settle(); drain();
   const D0 = obj('dl'); const dn = loadsOf('dl').length;
-  M.modelQuality.setQuality('full'); for (const id of ['dl']) cool(id); await beat(); drain();
-  M.modelQuality.setQuality('auto'); cool('dl'); await beat(); drain();
+  dial('full'); for (const id of ['dl']) cool(id); await beat(); drain();
+  dial('auto'); cool('dl'); await beat(); drain();
   for (let i = 0; i < 3; i++) await beat();
   check('R7 dial full → auto at 70m: two asks (full, lod), same object throughout, collider kept, then quiet',
     obj('dl') === D0 && loadsOf('dl').length === dn + 2 && ud('dl')?.tierAsked === 'lod' && stub.colliders.get('dl')?.obj === D0, JSON.stringify({ loads: loadsOf('dl').length - dn, ud: ud('dl') }));
@@ -474,46 +477,53 @@ console.log('\n  entry points — the governor lever and the dial callback\n');
 {
   const G: any = await import('../../client/lib/render/governor.js');   // real, over the same stub cone: every lever below "lod" answers "nothing to shed"
   const GN: any = await import('../../client/lib/ui/graphics-notice.js');
-  M.modelQuality.setQuality('auto');
+  const cut = () => GN.simplifiedCuts().some((c: any) => c.id === 'gov:lod');
+  dial('auto');
+  // a model-detail change while the lever is shed (the cold read's repro): the cut follows the row, not the lever
+  { dial('auto'); drain();
+    for (let i = 0; i < 200; i++) G.governPerformance(12);
+    const chipped = cut() && lodShed();
+    dial('balanced'); dial('auto');
+    for (let i = 0; i < 600; i++) G.governPerformance(60);
+    check('model detail set and unset mid-shed: once the frame rate is back, the simplified cut is gone',
+      chipped && !cut() && !lodShed(), JSON.stringify({ chipped, cuts: GN.simplifiedCuts(), shed: lodShed() })); }
+  // a tier change while the lever is shed: the shed ends, and its cut with it, even where the new tier's default is eco too
+  { drain();
+    for (let i = 0; i < 200 && !lodShed(); i++) G.governPerformance(12);
+    const chipped = cut() && settings.effective('models.detail') === 'eco';
+    settings.set('tier', 'low');
+    check('shed to eco at medium, then the tier goes low: the shed is over and its cut clears',
+      chipped && !lodShed() && !cut(), JSON.stringify({ chipped, cuts: GN.simplifiedCuts(), shed: lodShed() }));
+    settings.set('tier', null); drain(); }
   spawnAt('gov', 25); await settle();                          // inside the auto edge (39m) — full
   drain();
   check('gov (25m) joined full under "auto"', obj('gov')?.userData.tierAsked === 'full');
   const toastsBefore = stub.toasts.length;
-  const hist = () => G.governorDebug().history as string[];
+  const hist = () => G.governorDebug().history as string[];   // capped at 60 entries, full by now: rows read the shed itself
   let windows = 0;
-  while (!hist().some((h) => h.startsWith('− lod')) && windows++ < 4) for (let i = 0; i < 4; i++) G.governPerformance(12);
+  while (!lodShed() && windows++ < 4) for (let i = 0; i < 4; i++) G.governPerformance(12);
   const cutsShed = GN.simplifiedCuts();
   const noticeShed = GN.graphicsNotice();
   check('slow seconds with nothing else to shed: the ladder reaches "lod" — the session dial sheds, and reports to the general simplified chip (no toast)',
-    M.modelQuality.shed === true && hist().some((h) => h.startsWith('− lod'))
+    lodShed()
       && cutsShed.some((c: any) => c.id === 'gov:lod') && noticeShed?.label === 'shaders simplified' && stub.toasts.length === toastsBefore,
-    JSON.stringify({ shed: M.modelQuality.shed, hist: hist().slice(-3), cuts: cutsShed, toasts: stub.toasts.slice(-1) }));
+    JSON.stringify({ shed: lodShed(), hist: hist().slice(-3), cuts: cutsShed, toasts: stub.toasts.slice(-1) }));
   M.residencySweep(); await settle(); drain();   // drained: the governor's grace holds while a promote tail is pending
   check('…and it CROSSES into the realizer: gov (25m > the halved 19.5m edge) re-tiers to lod on the next beat',
     obj('gov')?.userData.tierAsked === 'lod' && obj('gov')?.userData.tier === 'lod', JSON.stringify(obj('gov')?.userData));
   windows = 0;
-  while (M.modelQuality.shed && windows++ < 4) for (let i = 0; i < 6; i++) G.governPerformance(60);
+  while (lodShed() && windows++ < 4) for (let i = 0; i < 6; i++) G.governPerformance(60);
   check('smooth seconds: "lod" restores SILENTLY — the dial is off, no toast, and the simplified cut clears',
-    !M.modelQuality.shed && hist().some((h) => h.startsWith('+ lod')) && stub.toasts.length === toastsBefore && !GN.simplifiedCuts().some((c: any) => c.id === 'gov:lod'),
-    JSON.stringify({ shed: M.modelQuality.shed, hist: hist().slice(-3), cuts: GN.simplifiedCuts() }));
-  M.modelQuality.setQuality('full');
+    !lodShed() && stub.toasts.length === toastsBefore && !GN.simplifiedCuts().some((c: any) => c.id === 'gov:lod'),
+    JSON.stringify({ shed: lodShed(), hist: hist().slice(-3), cuts: GN.simplifiedCuts() }));
+  dial('full');
   drain();
-  const histLen = hist().length;
-  for (let i = 0; i < 4; i++) G.governPerformance(12);
-  check('the resident\'s "full detail" is never overridden: under load the lever declines and the ladder passes it by',
-    M.modelQuality.shed === false && !hist().slice(histLen).some((h) => h.startsWith('− lod')), JSON.stringify(hist().slice(histLen)));
-  M.modelQuality.setQuality('auto');
+  for (let i = 0; i < 12; i++) G.governPerformance(12);
+  const underFull = settings.effective('models.detail');
+  dial('auto');
+  check('the resident\'s "full detail" is never overridden: under load the lever declines, so clearing it finds no shed held underneath',
+    underFull === 'full' && !lodShed() && !cut(), JSON.stringify({ underFull, shed: lodShed(), cuts: GN.simplifiedCuts() }));
 
-  // the dial's callback — skypanel.js binds it to the models⚙ row and shows what it returns
-  const hintEco = M.dialModelQuality('eco');
-  check('the row\'s callback sets and persists the dial and says it is yours only',
-    M.modelQuality.quality === 'eco' && store.get('ew-model-quality') === 'eco' && hintEco === 'models: eco (yours only)', hintEco);
-  stub.server.recipe = null;
-  const hintNone = M.dialModelQuality('auto');
-  check('…and where no reduced tier can be asked from this browser, the hint says so', /cannot be asked/.test(hintNone) && M.modelQuality.quality === 'auto', hintNone);
-  stub.server.recipe = REC;
-  const hintUnknown = M.dialModelQuality('ultra');
-  check('an unknown level is refused; the dial stands', M.modelQuality.quality === 'auto' && hintUnknown.startsWith('models: auto'), hintUnknown);
 }
 
 // ============================================================================

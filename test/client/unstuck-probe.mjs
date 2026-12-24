@@ -6,6 +6,7 @@
 // dock-test. (killz-slumped is the agent's limp respawn; it has no browser, so these person rows can't fold into it.)
 //   bun test/client/unstuck-probe.mjs
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 import { tryUntil, pause } from '../gate/wait.ts';
 import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 
@@ -15,7 +16,7 @@ const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' },
 const { browser } = await launchBrowser();
 try {
   const ctx = await browser.newContext();
-  await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+  await ctx.addInitScript(SKY_GUARD);
   const pg = await ctx.newPage();
   const errs = []; pg.on('pageerror', (e) => errs.push(e.message));
   await pg.goto(`${world.origin}/?world=unstuck&name=stuck&key=${world.key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });

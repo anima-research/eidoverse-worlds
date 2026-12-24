@@ -2,8 +2,8 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/editcommit-test.ts
 //
-// The client's half of the shared schema: a live call previews through the
-// group's handler and never sends; the final call sends ONE door request whose
+// The client's half of the shared schema: a live call is shown over the log's
+// view and never written; the final call sends ONE door request whose
 // `expect` names what it changes AS IT STOOD WHEN THE GESTURE BEGAN — the
 // form of the "a scrub's before leaked into the next selection" bug the first
 // review round found (v1 computed an undo inverse from it; now it is sent as
@@ -16,6 +16,7 @@
 import { inspectHarness } from "../harness/inspectharness.ts";
 import { qFromEuler, sameRotation } from "../../shared/euler.js";
 import { qFromYaw } from "../../shared/rot.js";
+import { pause } from "../gate/wait.ts";
 const H = inspectHarness("editcommit");
 const { commitEdit, registerHandler, endGesture, schemaFor } = await import("../../client/lib/edit/inspect.js");
 const Edits = await import("../../client/lib/edit/writes.js");
@@ -25,8 +26,10 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (ok) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${name}`); }
   else { fail++; console.log(`  \x1b[31m✗\x1b[0m ${name}${detail ? ` — ${detail}` : ""}`); }
 };
-const previews: any[] = [];
-registerHandler("light", (id: string, _obj: any, k: string, v: any, opts: any) => { if (!opts?.live) return false; previews.push({ id, k, v }); return true; });
+const { loggedView } = await import("../../client/lib/state.js");
+/** one step of a drag: its own event, as a pointer's is (the channels said in one turn are shown together after it) */
+const live = async (id: any, key: string, v: any, more = {}) => { commitEdit(id, key, v, { live: true, ...more }); await 0; };
+const shown = (id: string) => H.state.st.entities[id];
 registerHandler("sockets", (_id: string, _obj: any, k: string) => k === "add");   // a viewport gesture: handled, never sent
 const { Object3D } = await import("../../client/node_modules/three/build/three.module.js");
 const realized = () => new Object3D();   // a pos edit is a live drag for everyone else: inspect.js reads the object's world pose
@@ -45,16 +48,17 @@ H.entities.set("lamp", realized()); H.entities.set("c1", realized()); H.entities
 
 console.log("\nlive → preview only; final → one request whose expect is the gesture's start:");
 {
-  commitEdit("lamp", "light.intensity", 20, { live: true });
-  commitEdit("lamp", "light.intensity", 24, { live: true });
-  await H.flush();
-  check("two live calls previewed and sent nothing", previews.length === 2 && H.sent.length === 0);
+  await live("lamp", "light.intensity", 20);
+  await live("lamp", "light.intensity", 24);
+  check("LE1 a dragged value is what is drawn, while the log's record and every request stay as they were", shown("lamp").light.intensity === 24 && loggedView().entities.lamp.light.intensity === 16 && c("lamp").light.intensity === 16 && H.sent.length === 0, JSON.stringify([shown("lamp").light, H.sent]));
+  check("LE2 …and the others are sent it, whole, as the log would hold it", JSON.stringify(H.samples[0]) === JSON.stringify({ ops: [{ id: "lamp", comp: "light", value: { ...c("lamp").light, intensity: 20 } }], end: false }), JSON.stringify(H.samples));
   H.other("set", { id: "lamp", component: "light", value: { ...c("lamp").light, intensity: 22 } });   // someone else writes mid-drag
   const r = commitEdit("lamp", "light.intensity", 24);
   await H.flush();
   const req = last();
   check("the final is ONE set light (intensity 24)", r.ok && H.sent.length === 1 && req.verb === "set" && req.args.component === "light" && req.args.value.intensity === 24, JSON.stringify(H.sent));
   check("its expect is the PRE-DRAG light (16), not the mid-drag one (22)", expectOf(req, "light")?.value?.intensity === 16, JSON.stringify(req.args.expect));
+  check("LE3 …and once it is refused, what is drawn is what the log has", shown("lamp").light.intensity === 22, JSON.stringify(shown("lamp").light));
   check("…so the door refuses it `changed`, naming who wrote it, and nothing is written", c("lamp").light.intensity === 22 && H.toasts.some((t: string) => /changed/.test(t) && /bob/.test(t)), JSON.stringify(H.toasts));
 }
 
@@ -171,10 +175,10 @@ console.log("\nI23. a scrubbed run edits the whole selection, and the world:");
     JSON.stringify([r.errors, H.sent.slice(n0), c("m1")?.transform, c("m2")?.transform]));
   const { WORLD_ID } = await import("../../shared/worldentity.js");
   const n1 = H.sent.length;
-  const w = commitMany(WORLD_ID, { "sky.exposure": 0.8, "sky.fog": 2 }, "channels");
+  const w = commitMany(WORLD_ID, { "sky.ambient": 0.8, "sky.rate": 2 }, "channels");
   await H.flush();
   const t = H.W.state().entities["@world"]?.c?.sky;
-  check("a World run is ONE request, and both fields land", w.ok && H.sent.length === n1 + 1 && t?.exposure === 0.8 && t?.fog === 2, JSON.stringify([w.errors, H.sent.slice(n1), t]));
+  check("a World run is ONE request, and both fields land", w.ok && H.sent.length === n1 + 1 && t?.ambient === 0.8 && t?.rate === 2, JSON.stringify([w.errors, H.sent.slice(n1), t]));
 }
 
 console.log("\na group with more locked members than the old round bound (8), each answered unlock:");
@@ -206,16 +210,10 @@ console.log("\nan edit landing while an undo is in flight (house I162, #260):");
   check("…and the racing edit's act is still there to undo", st.length > 0 && st.at(-1) !== target && st.at(-1) > target, JSON.stringify({ target, st }));
 }
 
-// SWEEP-3 N4: a lamp's brightness and range are sliders, and a drag reaches inspect.js's light handler, which calls
-// realize/models.js previewLight (stubbed here: test/harness/inspectharness.ts) before anything is sent. The real
-// previewLight touching the light is not covered.
-{ const got: any[] = []; (globalThis as any).__previewLight = (id: string, patch: any) => { got.push({ id, ...patch }); return true; };
-  const lg = schemaFor("lamp").groups.find((g: any) => g.group === "light"); const f = (k: string) => lg?.fields.find((x: any) => x.k === k);
-  check("the light card's brightness and range are sliders (t: range, bounded; range's floor is the registry's > 0, its slider starts at softMin 1)", f("intensity")?.t === "range" && f("intensity").max >= 64 && f("range")?.t === "range" && f("range").min === 0 && f("range").softMin === 1 && f("range").max >= 40, JSON.stringify([f("intensity"), f("range")]));
-  const n0 = H.sent.length; previews.length = 0;
-  commitEdit("lamp", "light.intensity", 30, { live: true }); commitEdit("lamp", "light.range", 12, { live: true });
-  check("a drag reaches previewLight with the dragged values, nothing sent", got.some((g) => g.id === "lamp" && g.intensity === 30) && got.some((g) => g.range === 12) && H.sent.length === n0, JSON.stringify({ got, sent: H.sent.length - n0 }));
-  (globalThis as any).__previewLight = undefined; endGesture?.("lamp"); }
+// SWEEP-3 N4: a lamp's brightness and range are sliders
+{  const lg = schemaFor("lamp").groups.find((g: any) => g.group === "light"); const f = (k: string) => lg?.fields.find((x: any) => x.k === k);
+  check("the light card's brightness and range are sliders (t: range, a soft end that stretches to what is typed; range's floor is the registry's > 0, its slider starts at softMin 1)", f("intensity")?.t === "range" && f("intensity").softMax >= 64 && f("intensity").max === undefined && f("range")?.t === "range" && f("range").min === 0 && f("range").softMin === 1 && f("range").softMax >= 40, JSON.stringify([f("intensity"), f("range")]));
+ }
 
 console.log("\nan answer to an old edit never puts back a newer one:");
 {
@@ -278,7 +276,7 @@ console.log("\nRV: an older refusal mid-scrub:");
   H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
   const older = commitEdit("g1", "pos.x", 8).reply;
   const obj = H.entities.get("g1"); obj.position.x = 9; obj.updateMatrixWorld(true);
-  commitEdit("g1", "pos.x", 9, { live: true });
+  await live("g1", "pos.x", 9);
   const d0 = H.drags.length;
   release(); await older; await H.flush();
   const ends = H.drags.slice(d0).filter((a: any) => a[0] === "g1" && a[4]?.end);
@@ -299,7 +297,7 @@ console.log("\nscrub exits and groups:");
   const x0 = c("g1").transform.pos[0];
 
   refuseLater(); const older = commitEdit("g1", "pos.x", x0 + 1).reply;
-  commitEdit("g1", "pos.x", x0 + 2, { live: true });
+  await live("g1", "pos.x", x0 + 2);
   reverts.length = 0; commitEdit("g1", "pos.x", x0, { live: true, end: true });
   const atEnd = [...reverts];
   await answered(older);
@@ -307,7 +305,7 @@ console.log("\nscrub exits and groups:");
     atEnd.includes("g1"), JSON.stringify({ atEnd, after: reverts }));
 
   refuseLater(); const olderMesh = commitEdit("g3", "pos.x", 5).reply;
-  commitEdit("g3", "mesh.size.x", 2, { live: true });
+  await live("g3", "mesh.size.x", 2);
   const rv4: any[] = []; const offRv4 = bus.on("pose-revert", (e: any) => rv4.push(e));
   reverts.length = 0; await answered(olderMesh); offRv4();
   const g3 = rv4.filter((e) => e.id === "g3");
@@ -316,12 +314,12 @@ console.log("\nscrub exits and groups:");
   commitEdit("g3", "mesh.size.x", 1, { live: true, end: true });
 
   refuseLater(); const olderLamp = commitEdit("lamp", "pos.x", 1).reply;
-  commitEdit("lamp", "light.intensity", 30, { live: true });
+  await live("lamp", "light.intensity", 30);
   reverts.length = 0; await answered(olderLamp);
   check("RV5 a light scrub takes nothing (not a pose): an older move refused mid-scrub still puts the move back", reverts.includes("lamp"), JSON.stringify(reverts));
   commitEdit("lamp", "light.intensity", 16, { live: true, end: true });
 
-  commitEdit("g1", "pos.x", x0 + 3, { live: true });
+  await live("g1", "pos.x", x0 + 3);
   reverts.length = 0; const d1 = H.drags.length;
   commitEdit("g2", "flags.hidden", true); await H.flush();
   const endsG1 = H.drags.slice(d1).filter((a: any) => a[0] === "g1" && a[4]?.end);
@@ -333,28 +331,28 @@ console.log("\nscrub exits and groups:");
   commitEdit("g1", "flags.hidden", false); commitEdit("g2", "flags.hidden", false); await H.flush();
 
   for (const [field, a, b] of [["pos.y", 0.5, 0.25], ["rot.y", 0.3, 0.6]] as const) {
-    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    await live("g1", "pos.x", x0 + 3);
     await commitEdit("g1", field, a).reply; await H.flush();
-    commitEdit("g1", "pos.x", x0 + 4, { live: true });
+    await live("g1", "pos.x", x0 + 4);
     reverts.length = 0; commitEdit("g1", "pos.x", x0, { live: true, end: true });
     check(`RV7 scrub pos.x, commit ${field}, scrub on, end writing nothing: the end still puts g1 back`, reverts.includes("g1"), JSON.stringify(reverts));
 
-    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    await live("g1", "pos.x", x0 + 3);
     await commitEdit("g1", field, b).reply; await H.flush();
-    commitEdit("g1", "pos.x", x0 + 5, { live: true });
+    await live("g1", "pos.x", x0 + 5);
     const t0 = H.toasts.length;
     await commitEdit("g1", "pos.x", x0 + 5).reply; await H.flush();
     check(`RV7 …a release after a ${field} commit mid-scrub writes: its base is the log after that commit, not before it`, c("g1").transform.pos[0] === x0 + 5, JSON.stringify({ t: c("g1").transform, toasts: H.toasts.slice(t0) }));
 
-    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    await live("g1", "pos.x", x0 + 3);
     refuseLater(); const other = commitEdit("g1", field, a).reply;
-    commitEdit("g1", "pos.x", x0 + 4, { live: true });
+    await live("g1", "pos.x", x0 + 4);
     reverts.length = 0; await answered(other);
     check(`RV7 …and ${field} refused mid-scrub (after the scrub sampled on) leaves the scrub's preview alone`, !reverts.includes("g1"), JSON.stringify(reverts));
     commitEdit("g1", "pos.x", x0, { live: true, end: true });
   }
   for (const [field, v] of [["rot.order", "ZXY"], ["pos.y", "abc"]] as const) {
-    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    await live("g1", "pos.x", x0 + 3);
     reverts.length = 0; const n0 = H.sent.length; commitEdit("g1", field, v); await H.flush();
     check(`RV7 …a ${field} commit that sends nothing mid-scrub leaves the scrub's preview alone`, H.sent.length === n0 && !reverts.includes("g1"), JSON.stringify({ reverts, sent: H.sent.slice(n0) }));
     commitEdit("g1", "pos.x", x0, { live: true, end: true });
@@ -413,6 +411,108 @@ console.log("\nPAR: a reparent writes the parent and the transform under it, one
   release(); await alone; await H.flush();
   check("PAR2 …and a reparent refused with nothing newer puts the thing back", evs.some((e) => e.id === "k1"), JSON.stringify(evs));
   off(); H.W.call = call;
+}
+
+console.log("\na drag, over several things and the world, and somebody else's (docs/reference/WIRE.md `drag`):");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  const { commitMany } = await import("../../client/lib/edit/inspect.js");
+  const { WORLD_ID } = await import("../../shared/worldentity.js");
+  const CLAIM = (await import("../../shared/live-edit.js")).CLAIM_MS;
+  const light = { kind: "point", color: 0xffffff, intensity: 5, range: 6 };
+  H.W.seed({ s1: { pos: [0, 0, 20], light }, s2: { pos: [3, 0, 20], light }, base1: { pos: [50, 0, 50] }, kid1: { parent: { to: "base1", offset: [1, 0, 0] } }, sign: { pos: [0, 0, 25], text: { text: "Hello", size: 0.3 } } }); H.sync();
+  for (const id of ["s1", "s2", "base1", "kid1", "sign"]) H.entities.set(id, realized());
+  const samples = (k: number) => H.samples.slice(k);
+
+  let k = H.samples.length, n = H.sent.length;
+  commitEdit(["s1", "s2"], "light.intensity", 9, { live: true }); await live(["s1", "s2"], "light.range", 3);
+  check("LE4 two channels dragged together over two things: both show both, and the others are told in one sample", ["s1", "s2"].every((id) => shown(id).light.intensity === 9 && shown(id).light.range === 3) && samples(k).length === 1 && samples(k)[0].ops.length === 2, JSON.stringify(samples(k)));
+  commitMany(["s1", "s2"], { "light.intensity": 9, "light.range": 3 }, "channels"); await H.flush();
+  check("LE5 …and letting go writes both in one request, after one last sample that says so", H.sent.length === n + 1 && c("s2").light.range === 3 && samples(k).filter((s: any) => s.end).length === 1 && samples(k).at(-1).ops.length === 2 && loggedView() === H.state.st, JSON.stringify(samples(k)));
+
+  k = H.samples.length; n = H.sent.length;
+  await live("s1", "light.intensity", 20); await live("s1", "light.intensity", 9, { end: true });
+  check("LE6 Esc: what the log has is drawn again, nothing is written, and the others are told to drop it", shown("s1").light.intensity === 9 && H.sent.length === n && JSON.stringify(samples(k).at(-1)) === '{"ops":[],"end":true}', JSON.stringify(samples(k)));
+
+  k = H.samples.length;
+  await live("kid1", "pos.x", 2);
+  check("LE7 a child's drag is said in its parent's frame, as its record is", samples(k)[0]?.ops[0]?.value.pos[0] === 2 && shown("kid1").pos[0] === 2, JSON.stringify(samples(k)));
+  endGesture();
+
+  await live(WORLD_ID, "environment.fogDensity", 0.05);
+  check("LE8 the world's environment shows while it is dragged", H.state.st.environment?.fogDensity === 0.05 && loggedView().environment?.fogDensity !== 0.05, JSON.stringify(H.state.st.environment));
+  endGesture();
+  check("LE8 …and goes back", H.state.st.environment?.fogDensity !== 0.05, JSON.stringify(H.state.st.environment));
+
+  // Bob's drags, as net.js hands them on
+  const bob = (ops: any[], end = false) => bus.emit("drag", { type: "drag", by: "bob", ops, ...(end ? { end: true } : {}) });
+  const text = (size: number) => [{ id: "sign", comp: "text", value: { text: "Hello", size } }];
+  const size = () => shown("sign").text.size;
+  bob([{ id: WORLD_ID, comp: "sky", value: { ...c(WORLD_ID)?.sky, ambient: 2.2 } }]);
+  commitEdit(WORLD_ID, "sky.hours", 9); await H.flush();
+  check("LE9 my edit of the sky while Bob drags it is planned from the log: his ambient isn't written with it", c(WORLD_ID).sky.hours === 9 && c(WORLD_ID).sky.ambient !== 2.2, JSON.stringify(c(WORLD_ID).sky));
+  bob([], true);
+
+  bob(text(1)); const during = size(); bob([], true);
+  check("LE10 Bob's drag shows here, and his Esc takes it back at once", during === 1 && size() === 0.3, JSON.stringify([during, size()]));
+  bob(text(1)); bob(text(1.2), true); const held = size();
+  H.other("set", { id: "sign", component: "text", value: { text: "Hello", size: 1.2 } });
+  check("LE11 let go, it stays until the log says it: never the old size between", held === 1.2 && size() === 1.2 && loggedView() === H.state.st, JSON.stringify([held, size()]));
+  bob(text(2), true); const waiting = size(); await pause("a second of silence from the log is what is tested", 1100);
+  check("LE12 let go but refused, so the log says nothing: back within about a second", waiting === 2 && size() === 1.2, JSON.stringify([waiting, size()]));
+  const carol = () => bus.emit("drag", { type: "drag", by: "carol", ops: [{ id: "sign", comp: "transform", value: { pos: [7, 0, 25], q: [0, 0, 0, 1], scale: [1, 1, 1] } }] });
+  bob(text(3)); carol(); await pause("Bob silent, his claim not yet over", CLAIM - 300); const still = size(); carol(); await pause("…and over, while Carol drags the same sign", 500);
+  check("LE13 Bob gone in the middle of a drag: back once he has been silent as long as a claim lasts", still === 3 && size() === 1.2 && shown("sign").pos[0] === 7, JSON.stringify([still, size(), shown("sign").pos]));
+
+  bob(text(3)); bus.emit("participant-teardown", "bob");
+  check("LE16 Bob gone from the world in the middle of a drag: back at once", size() === 1.2, JSON.stringify(size()));
+  // a hidden thing with a solid shape reaches somebody who may not inspect as that shape alone: it moves under them, and is neither boxed nor named
+  const { claimsNow } = await import("../../client/lib/edit/live-edit.js"), rights = H.myRights, named = () => Object.keys(claimsNow());
+  bob(text(3)); const seen = named(); bob([], true);
+  H.W.call("set", { id: "sign", component: "hidden", value: true }); H.sync();
+  H.myRights = { role: "basic", permissions: [] }; bob(text(3)); const [moved, told] = [size(), named()]; bob([], true); H.myRights = rights;
+  H.W.call("delete", { id: "sign", component: "hidden" }); H.sync();
+  check("LE17 a hidden thing's drag names nothing to somebody who can't inspect", seen.join() === "sign" && moved === 3 && told.length === 0, JSON.stringify([seen, moved, told]));
+
+  k = H.samples.length; await live("s1", "light.intensity", 30); await pause("a drag held still for a while", 1200); const said = samples(k).length;
+  endGesture();
+  check("LE14 a drag held still is said again, so nobody takes it for gone", said >= 3 && said <= 4, JSON.stringify(said));
+}
+
+// LE15: every number and colour the inspector has is seen while it is dragged, by whoever drags it and by the others
+{
+  const { DESCRIPTORS } = await import("../../shared/descriptors.js"), { WORLD_ID } = await import("../../shared/worldentity.js");
+  const PNG = "eidoverse/assets/particle_textures/circle_01.png", box = { shape: "box", size: [1, 1, 1] }, zone = { shape: "box", size: [3, 3, 3] }, DRAG = ["num", "range", "color"];
+  const things: any = {
+    v_box: { yaw: 0.5, mesh: box, "hesperus/material": { color: 0x808080 }, pivot: { pos: [0, 0, 0] } }, v_point: { light: { kind: "point", range: 8 } }, v_spot: { light: { kind: "spot", range: 8, angle: 0.6, inner: 0.2 } }, v_sun: { light: { kind: "directional" } },
+    v_gi: { zone, "gi-volume": {} }, v_ball: { zone: { shape: "sphere", radius: 2 } }, v_drum: { zone: { shape: "cylinder", radius: 2, height: 2 } }, v_pool: { zone, water: { color: 0x2266aa } },
+    v_spin: { mesh: box, motion: { type: "spin", degPerSec: 10 } }, v_swing: { mesh: box, motion: { type: "pendulum", amp: 0.4, period: 2 } }, v_orbit: { mesh: box, motion: { type: "orbit", radius: 1, degPerSec: 10 } }, v_bob: { mesh: box, motion: { type: "oscillate", amp: 0.2, period: 2 } },
+    v_path: { mesh: box, motion: { type: "path", points: [[0, 0, 0], [1, 0, 0]], speed: 1 } }, v_timed: { mesh: box, motion: { type: "path", points: [[0, 0, 0], [1, 0, 0]], duration: 3 } },
+    v_door: { mesh: box, openable: { open: false, angle: 1 } }, v_drawer: { mesh: box, openable: { open: false, slide: [0, 0, 0.4] } }, v_look: { mesh: box, "look-at": { target: "@viewer", speed: 2, range: 9 } },
+    v_cup: { mesh: box, grabbable: {}, home: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } }, v_fire: { particles: { effect: "fire" } }, v_pic: { picture: { src: PNG } }, v_decal: { decal: { texture: PNG } }, v_song: { sound: { src: "eidoverse/assets/audio/crow_caw_says_claude.wav" } },
+    v_sign: { text: { text: "Hi", outline: true, outlineColor: 0, background: 0x101010 } }, v_tv: { video: { source: "solstice", width: 2 } } };
+  const { admitVideoSources } = await import("../../shared/video.js"); admitVideoSources(["solstice"]);
+  H.W.seed(Object.fromEntries(Object.entries(things).map(([k, v]: any, i) => [k, { pos: [i, 0, 60], ...v }])));
+  for (const [component, value] of Object.entries({ environment: { ambientLightColor: 0x808080, fogLightColor: 0x808080 }, terrain: { kind: "noise", seed: 1, size: 80, amplitude: 2, segments: 100, flatRadius: 3, layers: [{ color: 0x557733, repeat: 16 }] }, grass: { species: "grass", width: 20, depth: 20, height: 0.4, density: 1 } })) H.W.call("set", { id: WORLD_ID, component, value });
+  H.W.call("sky", { hours: 9 }); H.sync();
+  const { wouldTake } = await import("../../shared/protocol/authority.js"), { showable } = await import("../../shared/live-edit.js"), W = H.W.world();
+  const relayed = (s: any) => s.ops.every((o: any) => showable(W.state().entities[o.id]?.c, o)) && wouldTake(W, H.W.owner, s.ops);   // server/messages.ts drag
+  const unseen: string[] = [], stopped: string[] = [], walked = new Set<string>(); let n = 0;
+  for (const id of [...Object.keys(things), WORLD_ID]) for (const g of schemaFor(id).groups) for (const f of g.fields) {
+    if (!DRAG.includes(f.t) || f.disabled) continue;
+    if (id !== WORLD_ID && /^(pos|rot)$/.test(g.group) && id !== "v_box") continue;
+    n++; const lo = f.min ?? -Infinity, hi = f.max ?? Infinity, by = (f.step ?? 0.1) * (f.deg ? Math.PI / 180 : 1), at = +f.value, v = f.t === "color" ? at ^ 0x3f3f3f : at + by <= hi ? at + by : Math.max(lo, at - by);
+    walked.add(`${g.group}.${String(f.k).split(/[.|]/).at(f.k.startsWith("param|") ? 1 : 0)}`);
+    const k = H.samples.length, was = JSON.stringify(H.state.st.entities[id] ?? H.state.st); await live(id, `${g.group}.${f.k}`, v);
+    if (!H.samples.slice(k).some((s: any) => s.ops.length) || JSON.stringify(H.state.st.entities[id] ?? H.state.st) === was) unseen.push(`${id} ${g.group}.${f.k}`);
+    if (!H.samples.slice(k).filter((s: any) => s.ops.length).every(relayed)) stopped.push(`${id} ${g.group}.${f.k}`);
+    endGesture();
+  }
+  check("LE15 every number and colour field of the inspector is shown while it is dragged, and said to the others", n > 150 && unseen.length === 0, `${n} walked; unseen: ${unseen.join(", ")}`);
+  check("LE15 …and the server passes every one of them on", stopped.length === 0, stopped.join(", "));
+  const groupOf: any = { "gi-volume": "gi", "look-at": "look-at", "hesperus/material": "hmat" };
+  const missed = Object.values(DESCRIPTORS).flatMap((d: any) => d.fields.filter((f: any) => DRAG.includes(f.ui?.t)).map((f: any) => `${groupOf[d.key] ?? d.key}.${String(f.k).split(".")[0]}`)).filter((x: string) => !walked.has(x));
+  check("LE15 …with none left out of the walk: a new component's numbers need a thing above that has them", missed.length === 0, missed.join(", "));
 }
 
 // G3-029: a refused or cancelled gesture's revert tells the watchers the size too (a scale drag streams it live)

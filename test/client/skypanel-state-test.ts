@@ -28,7 +28,7 @@ const check = (name: string, ok: boolean, detail = "") => {
   else { fail++; console.log(`  \x1b[31m✗\x1b[0m ${name}${detail ? ` — ${detail}` : ""}`); }
 };
 
-const { S, logSky, previewSky, bus } = await import("../stubs/skypanel-stub.mjs");
+const { S, logSky, logEnvironment, previewSky, bus } = await import("../stubs/skypanel-stub.mjs");
 const { paintSky } = await import("../../client/lib/edit/skypanel.js");
 
 const body = document.createElement("div");
@@ -41,9 +41,9 @@ S.cloudQuality = "off";
 logSky({ hours: 18.5, rate: 0, weather: "clear" });   // no clouds authored: the detailed sky builds cumulus
 paintSky(body);
 check("a log with no clouds reads as the cumulus the detailed sky draws", world() === "world: 18:30 · clear · clouds cumulus", world());
-check("...and clouds⚙ off says so against it", /no clouds \(your clouds⚙ is off\)/.test(you()), you());
+check("...and the viewer's clouds off says so against it", /no clouds \(your clouds setting in Video settings is off\)/.test(you()), you());
 S.cloudsOffByBudget = true; bus.emit("sky-state");
-check("...but clouds turned off by the shader limit say that, not the viewer's choice", /no clouds \(the shader limit: see the sky chip\)/.test(you()) && !/your clouds⚙ is off/.test(you()), you());
+check("...but clouds turned off by the shader limit say that, not the viewer's choice", /no clouds \(the shader limit: see the sky chip\)/.test(you()) && !/your clouds setting in Video settings is off/.test(you()), you());
 S.cloudsOffByBudget = false; bus.emit("sky-state");
 logSky({ hours: 18.5, rate: 0, weather: "clear", clouds: "nimbus" });
 check("an unknown clouds value reads as cumulus too", world() === "world: 18:30 · clear · clouds cumulus", world());
@@ -51,9 +51,9 @@ logSky({ hours: 18.5, rate: 0, weather: "clear", system: "skymesh" });
 check("the basic sky with none authored names none", world() === "world: basic sky · 18:30 · clear", world());
 logSky({ hours: 18.5, rate: 0, weather: "clear", system: "skymesh", clouds: "stratus" });
 check("...an authored value is still the log's to name", world() === "world: basic sky · 18:30 · clear · clouds stratus", world());
-check("...and the clouds⚙ note is not about the basic sky, which draws none", !/clouds⚙/.test(you()), you());
+check("...and the clouds note is not about the basic sky, which draws none", !/your clouds setting/.test(you()), you());
 logSky({ hours: 18.5, rate: 0, weather: "clear", clouds: "clear" });
-check("authored clear: no note either", !/clouds⚙/.test(you()), you());
+check("authored clear: no note either", !/your clouds setting/.test(you()), you());
 S.cloudQuality = "medium";
 
 console.log("SKY PANEL — the clock line names what drives the sun");
@@ -89,7 +89,7 @@ console.log("SKY PANEL — every shared select commits what it shows");
   // fillClocks fills the clock select from defsRegistry() (async): wait for the stub's clock to land
   await tryUntil("the clock select filled", () => [...body.querySelectorAll("option")].some((o) => (o as HTMLOptionElement).value === "Europe/Paris"), { ms: 3000 });
   const dead: string[] = []; const tried: string[] = [];
-  for (const sel of [...body.querySelectorAll("select")] as HTMLSelectElement[]) { if (local(sel)) continue;
+  for (const sel of [...body.querySelectorAll("select")] as HTMLSelectElement[]) { if (local(sel) || sel.closest(".gradient-field")) continue;   // the sky colour's own row writes as it is let go, not with ✓: the bar's row below
     const name = (sel.closest(".row")?.querySelector(".nm")?.textContent ?? "?").toLowerCase();
     for (const o of [...sel.options].map((x) => x.value)) {
       sel.value = o; sel.dispatchEvent(new Event("change")); (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click();
@@ -108,6 +108,27 @@ console.log("SKY PANEL — the sun and fill sliders commit");
     inp.value = "1.5"; inp.dispatchEvent(new Event("input")); (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click(); got[key] = S.sent.at(-1)?.[1]?.[key]; }
   check("sun 1.5 and fill 1.5 are in what ✓ sends", got.sun === 1.5 && got.fill === 1.5, JSON.stringify(got)); }
 
+// exposure and fog are the world's environment (12-07): their sliders preview it and ✓ writes a merge of only what moved,
+// beside the sky; the sky's args carry neither, not even an old stored one
+console.log("SKY PANEL — the exposure and fog sliders write the environment, not the sky");
+{ logSky({ ...S.args, exposure: 0.7, fog: 2 });   // a sky stored before the move still carries the old fields
+  logEnvironment({ ambientLightSkyContribution: 0.5 });
+  const row = (nm: string) => [...body.querySelectorAll(".row")].find((r) => r.querySelector(".nm")?.textContent === nm)?.querySelector('input[type="range"]') as HTMLInputElement | null;
+  const ex = row("Exposure"), fg = row("Fog");
+  const n0 = S.sent.length;
+  if (ex) { ex.value = "1.5"; ex.dispatchEvent(new Event("input")); }
+  const pv = S.envPreview;
+  (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click();
+  const sent = S.sent.slice(n0), sky = sent.find(([v]) => v === "sky")?.[1] ?? {}, env = sent.find(([v, a]) => v === "set" && a.component === "environment")?.[1];
+  check("(setup) the panel has an exposure and a fog slider", !!ex && !!fg, `${!!ex} ${!!fg}`);
+  check("moving exposure previews the environment over the logged one", JSON.stringify(pv) === JSON.stringify({ ambientLightSkyContribution: 0.5, tonemapExposure: 1.5 }), JSON.stringify(pv));
+  check("✓ sends the sky and ONE merge of only the moved field into @world environment", !!env && env.id === "@world" && env.merge === true && JSON.stringify(env.value) === JSON.stringify({ tonemapExposure: 1.5 }), JSON.stringify(sent));
+  check("…and the sky's args carry no exposure or fog (the stored old ones are not resent)", !("exposure" in sky) && !("fog" in sky) && "hours" in sky, JSON.stringify(sky));
+  const n1 = S.sent.length; logEnvironment({ tonemapExposure: 1.5 });
+  const h = row("time"); if (h) { h.value = "9"; h.dispatchEvent(new Event("input")); } (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click();
+  check("a sky edit alone writes no environment", S.sent.slice(n1).every(([v]) => v === "sky"), JSON.stringify(S.sent.slice(n1)));
+  check("the sliders follow the world's environment (exposure 1.5 shown)", ex?.value === "1.5", ex?.value ?? "none"); }
+
 
 console.log("SKY PANEL — each you: cause, on each sky, says itself only while it applies");
 const fresh = () => { const b = document.createElement("div"); document.body.append(b); paintSky(b); return b; };
@@ -118,8 +139,8 @@ const CASES: [boolean, string, string, (b: HTMLElement) => Promise<void> | void,
   [false, "cumulus", "previewing", () => previewSky({ ...S.args, hours: 7 }), /previewing \(not logged\)/],
   [false, "cumulus", "unsaved edits under a new log", (b) => { const r = b.querySelector('input[type="range"]') as HTMLInputElement; r.value = "7";
     r.dispatchEvent(new Event("input")); logSky({ ...S.args, hours: 15 }); }, /unsaved edits aren't shown/],
-  [false, "cumulus", "clouds⚙ off", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, /no clouds \(your clouds⚙ is off\)/],
-  [true, "cumulus", "clouds⚙ off", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, null],
+  [false, "cumulus", "clouds off (the viewer's)", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, /no clouds \(your clouds setting in Video settings is off\)/],
+  [true, "cumulus", "clouds off (the viewer's)", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, null],
   [false, "cumulus", "degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, /the basic sky \(this GPU can't run the full one\)/],
   [true, "cumulus", "degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, null],
 ];
@@ -170,20 +191,6 @@ for (const impl of ["eidoverse", "skymesh"]) for (const real of [false, true]) {
   check("no-op refreshes leave the readout untouched (0 mutations)", n === 0, String(n));
   b.remove();
 }
-
-console.log("SKY PANEL — clouds⚙ in a headset: high greyed, a note only while high is your capped choice");
-for (const inXR of [false, true]) for (const capped of [false, true]) {
-  const b = fresh();
-  S.inXR = inXR; bus.emit("xr:state", inXR); S.cap = capped ? { from: "high" } : null; bus.emit("cloud-cap");
-  const cloudRow = [...b.querySelectorAll(".row")].find((r) => /^clouds\s*⚙$/i.test(r.querySelector(".nm")?.textContent?.trim() ?? ""));   // detail⚙ offers a high too
-  const high = cloudRow?.querySelector('option[value="high"]') as HTMLOptionElement;
-  const note = b.querySelector(".cloud-cap-note") as HTMLElement;
-  const noted = !note.hidden && /medium \(baked\)/.test(note.textContent ?? "");
-  check(`${inXR ? "in VR" : "out of VR"}, ${capped ? "high chosen (capped)" : "not capped"}: high ${inXR ? "greyed" : "available"}, ${inXR && capped ? "a note" : "no note"}`,
-    high.disabled === inXR && noted === (inXR && capped), JSON.stringify({ disabled: high.disabled, note: note.hidden ? null : note.textContent }));
-  b.remove();
-}
-S.inXR = false; S.cap = null; bus.emit("xr:state", false);
 
 // G2-084: ✓ says "logged" only when the authority took the write; a refusal leaves the edit unsaved (dirty) to try again
 console.log("SKY PANEL — ✓ says logged only once the write landed");
@@ -281,12 +288,18 @@ console.log("SKY PANEL — #551 optional -extras absent and gradient sky");
   logSky({ hours: 12, rate: 0, system: "eidoverse" });
   check("#551 absent -extras with explicit system: eidoverse says extras not installed (never blames GPU)",
     /extras not installed/.test(youOf(b)) && !/GPU/.test(youOf(b)), youOf(b));
-  logSky({ hours: 12, rate: 0, gradient: { top: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8] } });
-  S.degraded = true; bus.emit("sky-degraded");
+  logSky({ hours: 12, rate: 0, color: { stops: [{ at: 0, color: 0xff7ab8 }, { at: 1, color: 0x4a2a8a }], blend: "linear", space: "oklab" } });
   const wLine = b.querySelector(".state-world")?.textContent ?? "";
-  check("#551 gradient sky names itself cleanly in the world line with no GPU-fault note even if degraded",
-    wLine.includes("gradient sky") && youOf(b) === "", JSON.stringify({ wLine, you: youOf(b) }));
-  S.degraded = false;
+  check("a sky with a gradient says so in the world line",
+    wLine.includes("gradient"), JSON.stringify({ wLine, you: youOf(b) }));
+  {
+    const strip = b.querySelector(".gradient-bar canvas") as HTMLCanvasElement, wrap = strip.parentElement!; strip.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect;
+    const ev = (t: string, x: number) => wrap.dispatchEvent(Object.assign(new Event(t, { bubbles: true, cancelable: true }), { button: 0, pointerId: 1, clientX: x }));
+    S.sent.length = 0; ev("pointerdown", 50); for (const x of [45, 40, 30]) ev("pointermove", x); const during = S.sent.length; ev("pointerup", 30); await pause("the write's reply", 0);
+    const a = S.sent[0]?.[1];
+    check("a press on the gradient bar adds a colour and drags it: nothing is written until it is let go, then one merge of color alone, its stops in order",
+      during === 0 && S.sent.length === 1 && S.sent[0][0] === "set" && a.merge === true && Object.keys(a.value).join() === "color" && a.value.color.stops.map((s: any) => s.at).join() === "0,0.3,1", JSON.stringify({ during, sent: S.sent }));
+  }
   // Opening panel while extrasAvailable is true, then 404 arrives: Sky select flips from disabled eidoverse -> skymesh
   Object.assign(S, { extrasAvailable: true, impl: "eidoverse" });
   logSky({ hours: 12, rate: 0 });

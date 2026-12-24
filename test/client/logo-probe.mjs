@@ -19,6 +19,7 @@ import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs
 import { tryUntil, pause } from '../gate/wait.ts';
 import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { mkdirSync } from 'node:fs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 
 const { check, done } = checker();
 let gpuNote = '';
@@ -57,7 +58,7 @@ try {
   // ------------------------------------------------------------ the splash, driven
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+    await ctx.addInitScript(SKY_GUARD);
     // hold the engine back: the static splash is what paints before any module, and the probe drives boot.js
     await ctx.route(/\/(main|lite)\.js(\?.*)?$/, (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));   // an EMPTY engine, not a failed one (a failed load paints the watchdog's error)
     const pg = await ctx.newPage();
@@ -133,7 +134,7 @@ try {
   // ------------------------------------------------------------ the real boot
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+    await ctx.addInitScript(SKY_GUARD);
     // every transform the peg is given, in order, as boot paints it
     await ctx.addInitScript(() => {
       globalThis.__pegSeen = [];

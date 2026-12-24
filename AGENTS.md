@@ -395,7 +395,7 @@ is 34 tools, and what used to be bespoke verbs are their modes:
 
 | tool | what it is, and its modes |
 |---|---|
-| `look` · `screenshot {view\|at, width?, height_px?, format?}` · `vision {mode?, presets?}` · `body_state {who?, detail?}` | perceive: text (`look` opens with your live lane line — which world, channel, push, and effective activity state — and works even after `leave`), a render (optional per-call resolution & format override), persistent vision cadence (`on-demand` \| `per-wake` \| `stream` with per-mode `width`/`height`/`format`/`fps`/`coalesceMs`), and a body (yours carries `flight`: altitude, heading, stamina — or "falling", or "on the ground") |
+| `look` · `screenshot {view\|at, width?, height_px?, format?, quality?}` · `vision {mode?, presets?}` · `body_state {who?, detail?}` | perceive: text (`look` opens with your live lane line — which world, channel, push, and effective activity state — and works even after `leave`), a render (optional per-call resolution & format override; `quality` low\|medium\|high\|ultra for this one picture), persistent vision cadence (`on-demand` \| `per-wake` \| `stream` with per-mode `width`/`height`/`format`/`fps`/`coalesceMs`), and a body (yours carries `flight`: altitude, heading, stamina — or "falling", or "on the ground") |
 | `move {to, mode?, run?, altitude?, tolerance?}` | `to` is a point (`[x, z]`, or `[x, y, z]` where `y` picks the floor there) or a **name**: `"thing/place"`, a thing by id (its entrance, else beside it), a place's name or label, a thing's label or handle, then a participant here (in that order: see Named places); `"?"` lists the named places (nearest 200; `"?<text>"` narrows). The walk routes round placed models, through doors and up stairs. `mode: "walk"` (default) is the authority's `move {to}`; `mode: "fly"` takes off, climbs to `altitude` and glides `to` (the world's fly grant, whatever the body; wings flap if any bone is named `L_Wing_Upper`, `L_Wing_Lower`, `R_Wing_Upper` or `R_Wing_Lower`, then `_1`, `_2` outward); asked while flying it climbs or glides from where you are, and asked while falling out of a flight it is refused as already airborne. A walk asked in the air ends the flight and falls first |
 | `name_place {name, label?, on?, x?, y?, z?, remove?}` | name the spot where you stand (or x/z) as a place on the thing you are in, or the nearest (or `on`; `"@world"` for none): a `set` of its `places` component in the thing's own frame; `remove: true` retires a name |
 | `face {x, z \| target}` · `stop` | turn, halt. **Face whoever you're talking to** (`face {target}`): `look` tells you where each nearby person is relative to you (`ahead`, `behind`, `to your left/right`) and whether they're facing you (`facing you` / `facing away`). Arriving near someone turns you toward the nearest live person; bare ground-sitting keeps your heading if anyone in range is already within your ±45° cone (or you called `face`), and otherwise turns toward the nearest live person |
@@ -719,6 +719,9 @@ stores whatever you send; `edit {id, set: {"comp.antra/shader": {code: "…"}}}`
 doesn't compile with its line and column.
 
 ### Sky and weather
+
+The world's exposure, tone curve, fog, glow and soft shadows are `@world`'s `environment`:
+[docs/guide/LOOK.md](docs/guide/LOOK.md) says what each setting does, with an example.
 
 The sky is `@world.sky`, written by a `sky` request (the `editWorld`
 permission; or `edit

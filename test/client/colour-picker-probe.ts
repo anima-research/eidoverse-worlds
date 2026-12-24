@@ -46,11 +46,15 @@ check('closed at first: a swatch in the lamp\'s colour, the picker hidden', awai
   await evalJson(`getComputedStyle(${row}.querySelector('.sp-color-sw')).backgroundColor`));
 await evalJson(`${row}.querySelector('.sp-color-sw').click(), true`);
 check('the swatch opens the picker in the Inspector', await open());
-const pick = await evalJson(`(() => { const c = ${row}.querySelectorAll('.sp-pick-grid .sp-pick-cell')[12 + 12 * 2 + 4]; c.click(); return +c.dataset.c; })()`);
-check('a cell click in the Inspector recolours the light to that cell', await waitFor(`${lampColour}.then((c) => c === ${pick})`), String(pick));
+// a real press on the ring's right side (a quarter of the way round: a yellow-green), let go on it
+await evalJson(`${row}.scrollIntoView({ block: 'center' }), true`); await painted();
+const at = await evalJson(`(() => { const b = ${row}.querySelector('.sp-wheel').getBoundingClientRect(); return { x: b.left + b.width * 0.955, y: b.top + b.height / 2, w: b.width }; })()`);
+for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+check('a press on the wheel\'s ring gives the light that hue', await waitFor(`${lampColour}.then((c) => c !== 0xffd9a0 && (c >> 8 & 255) === 255 && (c >> 16 & 255) > (c & 255))`), JSON.stringify([at, await evalJson(lampColour)]));
+const pick = await evalJson(lampColour);
 // (#376 review 5) the edit folds and the real Inspector repaints: the picker is still open, the cell marked, the colour first
 // in the recents (the row may be the same one updated or a rebuilt one: read it afresh)
-const stateOf = `(() => { const r = ${row}; return { open: !r.querySelector('.sp-picker').hidden, on: +r.querySelector('.sp-pick-grid .sp-pick-cell.on')?.dataset.c, recent: +r.querySelector('.sp-pick-recent .sp-pick-cell')?.dataset.c, value: r.querySelector('.sp-pick-hex')?.value }; })()`;
+const stateOf = `(() => { const r = ${row}; return { open: !r.querySelector('.sp-picker').hidden, on: +r.querySelector('.sp-pick-recent .sp-pick-cell.on')?.dataset.c, recent: +r.querySelector('.sp-pick-recent .sp-pick-cell')?.dataset.c, value: r.querySelector('.sp-pick-hex')?.value }; })()`;
 // two paints first (as on main): the click alone makes the three conditions true, and the Inspector repaints a frame later
 // (panels.js repaintAll), so a poll begun at once could pass before any repaint. The poll stays, for a rebuilt row (#376 review)
 await painted(); await painted();
@@ -63,6 +67,9 @@ const typed1 = await waitFor(`${lampColour}.then((c) => c === 0x123456)`);
 await typeHex('#abc');
 check('a typed hex in the Inspector recolours the light, and a three-digit one right after it too (#abc is #aabbcc)', typed1 && await waitFor(`${lampColour}.then((c) => c === 0xaabbcc)`),
   String(await evalJson(lampColour)));
+await evalJson(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), true`);
+check('a press outside the picker closes it', !(await open()));
+await evalJson(`${row}.querySelector('.sp-color-sw').click(), true`);
 if (process.env.EDIT_SHOT) {
   await evalJson(`${row}.scrollIntoView({ block: "center" }), true`);
   await painted();

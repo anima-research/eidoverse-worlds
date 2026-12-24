@@ -178,7 +178,8 @@ function stepLeaving(dt) {
 }
 
 const _camUp = new THREE.Vector3(), _camQ = new THREE.Quaternion(), _camO = new THREE.Vector3(), _camD = new THREE.Vector3();
-let lastSeat = null;
+let lastSeat = null, seat = null, seatedFor = 0;
+const SETTLE_S = 0.4;   // sitting down is eased; after it the seat's own motion is the view's
 /** /vacate (and /stand up): get off what I occupy, as the get-up key does; a seat that holds me says how to get up anyway. */
 export function vacateSeat() {
   if (!avatarMounts.has(CONFIG.name)) { logChat('*', "you're not on anything"); return false; }
@@ -207,7 +208,7 @@ export function updateMountedMe(dt) {
   me.pitch = 0;
   const r = driveOccupied(me, CONFIG.name, { dt, nowMs: serverNow(), local: true });
   if (!r) { updateFollowCamera(dt, me); return; }
-  lastSeat = r;
+  seatedFor = seat === m ? seatedFor + dt : 0; seat = m; lastSeat = r;
   myState.pos.copy(r.pos);
   myState.yaw = r.yaw;
   myState.speed = 0;
@@ -216,7 +217,7 @@ export function updateMountedMe(dt) {
   me.root.position.copy(r.pos);
   me.root.quaternion.copy(r.q);
   if (body.input.look === 'locked') setCamYaw(r.yaw + Math.PI);
-  updateFollowCamera(dt, me);
+  updateFollowCamera(dt, me, seatedFor > SETTLE_S);
   if (body.look.up === 'socket') {
     _camQ.fromArray(r.sw.socketQ); const f = new THREE.Vector3(0, 0, 1).applyQuaternion(_camQ);
     const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(f.x, f.z)).invert().premultiply(_camQ);
@@ -336,7 +337,7 @@ export function stepRagdoll(dt) {
       myState.floor = { y: floorUnderLyingBody(me), root: me.root.position.toArray() };
     }
   }
-  if (me) updateFollowCamera(dt, me);
+  if (me) updateFollowCamera(dt, me, true);
 }
 
 function beginDraggedMode(by) {

@@ -1,8 +1,7 @@
-// gate: also=mutants:"--mutants"
-// lightrig.js's shadows, three sequences, one suite: casters FADE in and out of the budget (R 10-11); the follow box,
+// lightrig.js's shadows, three sequences, one suite: casters FADE in and out of the budget; the sun's cascades,
 // the caster budget and the light slots rank from the camera's WORLD position (VR parents the camera to the rig); the
-// resident's shadow switch and the lamp's casting slot agree. lightrig reads the shadow preference AT IMPORT, so those
-// boot cases each run as a child (`--case <name>`); `--mutants` runs the child mutation controls, each must go red.
+// resident's shadow switch governs the sun and the lamps alike. lightrig reads the shadow preference AT IMPORT, so those
+// boot cases each run as a child (`--case <name>`).
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
@@ -13,7 +12,6 @@ const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, 
 const ARGV = process.argv.slice(2);
 const argOf = (f) => { const i = ARGV.indexOf(f); return i < 0 ? null : ARGV[i + 1]; };
 const CASE = argOf('--case');
-const MUTATE = argOf('--mutate');
 
 // ---- the child: one shadow-preference boot state, measured ----
 if (CASE) {
@@ -23,64 +21,32 @@ if (CASE) {
     stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
   } });
 
-  // the preference, set BEFORE the import that reads it
-  if (CASE === 'boot-off') localStorage.setItem('ew-shadows', 'off');
-  else localStorage.removeItem('ew-shadows');   // absent = on (the default)
-  if (CASE === 'res') localStorage.setItem('ew-shadow-res', '4096');   // the module-init path reads it (a TDZ there takes the client down)
-  else localStorage.removeItem('ew-shadow-res');
+  // the preference, set BEFORE the import that reads it (settings.js); absent = shadows on at 2048 (the defaults)
+  const pref = { ...(CASE === 'boot-off' ? { 'shadows.enabled': false } : {}),
+    ...(CASE === 'res' ? { 'shadows.sunResolution': 4096 } : {}) };   // the module-init path reads it (a TDZ there takes the client down)
+  localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: pref }));
 
-  const { renderer, sun } = await import('../stubs/core-stub.mjs');
+  const { renderer, sun, scene, camera } = await import('../stubs/core-stub.mjs');
   const rig = await import('../../client/lib/render/lightrig.js');
 
-  // The mutation controls reproduce the state a reverted source line left
-  // behind. #1 cannot be re-run at import (the slot is already born), so it is
-  // written onto the live slot. A module namespace is read-only, so #2 wraps a
-  // local alias rather than patching `rig.setShadows` in place.
-  const lamp = () => rig.rigDebug()._slots[0];
-  let setShadows = rig.setShadows;
-  let updateRig = rig.updateRig;
-  let setLampShadow = rig.setLampShadow;
-  // #1/#2 revert the uniform-level switch (applyShadowPref: shadow.intensity + autoUpdate), not castShadow
-  if (MUTATE === '1') { lamp().shadow.intensity = 1; lamp().shadow.autoUpdate = true; }   // born casting regardless of the preference
-  if (MUTATE === '2') setShadows = (on) => {                  // setShadows forgets the lamp slot
-    const { intensity, autoUpdate } = lamp().shadow; rig.setShadows(on); Object.assign(lamp().shadow, { intensity, autoUpdate });
-  };
-  if (MUTATE === '5') {                                      // bias pinned to a constant, as before
-    const real = rig.setLampShadow;
-    setLampShadow = (o) => { const r = real(o); lamp().shadow.normalBias = 0.02; return r; };
-  }
-  if (MUTATE === '4') {                                      // the old claim: FREE slot + unassigned request only
-    // The old guard was `!used.has(SHADOW_SLOT) && r.slot < 0`, whose end
-    // state from assign #2 onward is: the casting slot is NOT the one that
-    // casts for the lamp. Reproduced at the cheapest honest seam -- take the
-    // caster flag off slot 0 and put it on a slot the lamp does not hold, so
-    // the lamp's own slot does not cast. No test-only export in production.
-    const realUpdate = rig.updateRig;
-    updateRig = (t) => {
-      realUpdate(t);
-      const sl = rig.rigDebug()._slots;
-      const lampSlot = (rig.rigDebug().requests.find((r) => r.key === 'lamp:body:janus:1') || {}).slot;
-      if (lampSlot >= 0) for (let i = 0; i < sl.length; i++) sl[i].castShadow = i !== lampSlot && i === 1;
-    };
-  }
-  if (MUTATE === '3') {                                      // far left at three's default
-    lamp().shadow.camera.far = 500;
-    const cam = lamp().shadow.camera;
-    Object.defineProperty(cam, 'far', { get: () => 500, set: () => {}, configurable: true });
-  }
-
   const out = (o) => console.log(`__RESULT__${JSON.stringify(o)}`);
-  // `slotIsCaster`, not a per-request row: the boot/flip cases make no lamp
-  // request, so what is under test is the casting SLOT's own wiring following
-  // the resident's switch. (The contend case below is the one that asks the
-  // other question -- whether the lamp actually HOLDS that slot.)
-  const snap = () => { const d = rig.rigDebug(); return { pref: d.shadows.pref, map: renderer.shadowMap.enabled, sun: d.shadows.sunCasting, lamp: d.shadows.slotIsCaster, shapeOn: renderer.shadowMap.enabled && sun.castShadow }; };   // sun/lamp = EFFECTIVE casting: the switch is uniform-level since 09-27
-
-  if (CASE === 'boot-on' || CASE === 'boot-off') { out({ boot: snap() }); }
+  const K = 'lamp:body:janus:1', snap = () => { const d = rig.rigDebug(); return { pref: d.shadows.pref, map: renderer.shadowMap.enabled, sun: d.shadows.sunCasting, lamp: d.shadows.wantsShadows.some((w) => w.key === K && w.casting), shapeOn: renderer.shadowMap.enabled && sun.castShadow, sunBornAsk: sun.shadow.needsUpdate === true }; };   // sun/lamp = EFFECTIVE casting: the switch is uniform-level since 09-27
+  let now = 1000; const frames = (n = 30) => { for (let i = 0; i < n; i++) { rig.updateRig(now += 16); scene.onBeforeRender(renderer, scene, camera, null); } };
+  const holdLamp = () => { rig.requestLight(K, { keep: true, intensity: 8, range: 10, shadows: true, body: true, pos: [0, 1, 0] }); frames(); };
+  if (CASE === 'boot-on' || CASE === 'boot-off') { const boot = snap(); holdLamp(); out({ boot, held: snap() }); }
   if (CASE === 'res') {   // Video › shadow resolution governs every caster: the sun takes n, the lamp slot scales from its tuned 256
     const at = () => ({ sun: sun.shadow.mapSize.x, lamp: rig.lampShadowState()?.map });
     const boot = at(); rig.setShadowRes(1024); const low = at(); rig.setShadowRes(2048);
     out({ boot, low, def: at() });
+  }
+  if (CASE === 'resize') {
+    // the sun's map RESIZED while the switch is off must be redrawn in that frame: three r186 refreshes a classic material's bind
+    // group only in the frame light.shadow.mapSize changes (NodeMaterialObserver), while the texture is recreated in the frame the
+    // map is next drawn, so every classic-material model stayed on the destroyed texture (render lab 2026-11-27 night, 4080). The
+    // mock cannot show the GPU half; this pins the ask. The lamps' texture has its own way (late-caster-check LC2)
+    const ask = () => { const a = sun.shadow.needsUpdate === true; sun.shadow.needsUpdate = false; return a; };
+    ask(); rig.setShadowRes(4096); const on = ask(); rig.setShadows(false); ask(); rig.setShadowRes(1024); const off = ask(); rig.setShadowRes(1024);
+    out({ on, off, same: ask(), map: sun.shadow.mapSize.x });
   }
   if (CASE === 'bias') {
     // A SMALLER MAP SHOWING MORE LIGHT is a bias symptom, not a resolution
@@ -93,61 +59,19 @@ if (CASE) {
                       forward: born.forward, up: born.up, side: born.side };
     const at = {};
     for (const n of [256, 280, 512, 1024]) {
-      setLampShadow({ map: n });
+      rig.setLampShadow({ map: n });
       const st = rig.lampShadowState();
       at[n] = { map: st.map, normalBias: st.normalBias, texelMM: st.texelMM };
     }
-    setLampShadow({ map: 280 });
-    const retuned = setLampShadow({ texels: 3 });
+    rig.setLampShadow({ map: 280 });
+    const retuned = rig.setLampShadow({ texels: 3 });
     out({ born, at, retuned, shipped });
   }
-  if (CASE === 'contend') {
-    // THE WORLD LOADS BEFORE YOUR BODY DOES. A placed orb / emissive model
-    // realizes first and takes slot 0; then the avatar's lamp arrives wanting
-    // shadows. The lamp must END UP on the casting slot, and the incumbent
-    // must keep its light.
-    rig.requestLight('orb:world:1', { authored: true, intensity: 10, range: 8, pos: [0, 1, 0] });
-    updateRig(1000);
-    const before = rig.rigDebug();
-    rig.requestLight('lamp:body:janus:1', { keep: true, intensity: 8, range: 10, shadows: true, pos: [0, 1, 0] });
-    // several passes: the original bug was invisible on the FIRST assign and
-    // permanent from the second, so a one-pass test would have missed it
-    for (const t of [2000, 3000, 4000, 9000, 20000]) updateRig(t);
-    const d = rig.rigDebug();
-    const slotOf = (k) => (d.requests.find((r) => r.key === k) || {}).slot;
-    out({
-      orbFirstSlot: (before.requests.find((r) => r.key === 'orb:world:1') || {}).slot,
-      lampSlot: slotOf('lamp:body:janus:1'),
-      orbSlot: slotOf('orb:world:1'),
-      castingSlot: d.shadows.castingSlot,
-      anyCasting: d.shadows.anyCasting,
-      lampRow: d.shadows.wantsShadows.find((w) => w.key === 'lamp:body:janus:1') || null,
-      slotState: d.slotState,
-      distinct: new Set(d.requests.filter((r) => r.slot >= 0).map((r) => r.slot)).size,
-      assignedCount: d.requests.filter((r) => r.slot >= 0).length,
-    });
-  }
-  if (CASE === 'far') {
-    // The lamp's shadow camera must be BOUNDED at body scale. A PointLight
-    // defaults to 0.5/500; near alone was set to 0.03, which made the ratio
-    // WORSE than the default pair (16,667:1 vs 1000:1) and quantised every
-    // shadow at 0.6 m to nothing.
-    const born = { near: lamp().shadow.camera.near, far: lamp().shadow.camera.far };
-    // a lamp request with a tight range must pull `far` down to match, since
-    // pl.distance is rewritten from the winning request every frame
-    rig.requestLight('lamp:test', { keep: true, intensity: 8, range: 3, shadows: true });
-    rig.updateRig(1000);
-    const tight = { far: lamp().shadow.camera.far, distance: lamp().distance };
-    // ...and a wide one must push it back up
-    rig.requestLight('lamp:test', { keep: true, intensity: 8, range: 9, shadows: true });
-    rig.updateRig(2000);
-    const wide = { far: lamp().shadow.camera.far, distance: lamp().distance };
-    out({ born, tight, wide });
-  }
   if (CASE === 'flip') {
+    holdLamp();
     const boot = snap();
-    setShadows(false); const off = snap();
-    setShadows(true); const on = snap();
+    rig.setShadows(false); frames(1); const off = snap();
+    rig.setShadows(true); frames(); const on = snap();
     out({ boot, off, on });
   }
   process.exit(0);
@@ -165,10 +89,11 @@ const check = (name, ok, note) => S.check(name, ok, note);
 const { THREE, camera, sun } = await import('../stubs/core-stub.mjs');
 const rig = await import('../../client/lib/render/lightrig.js');
 const mats = await import('../../client/lib/render/materials.js');
-const { updateRig, registerCaster, setCasterBudget, rigDebug, requestLight, releaseLight, isCasting, setSlotCap } = rig;
+const { updateRig, registerCaster, setCasterBudget, rigDebug, requestLight, releaseLight, sunCascades } = rig;
+const isCasting = (k) => (rigDebug().requests.find((r) => r.key === k)?.slot ?? -1) >= 0;   // has a slot of the pool
 const settle = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
-if (!ARGV.includes('--mutants')) {
+{
 camera.position.set(0, 1.6, 0); camera.updateMatrixWorld(true);
 const made = [];
 const makeCaster = (id, x, node = true) => {
@@ -308,36 +233,15 @@ check('castShadow flips true, no amount written', plain.castShadow === true && p
 // the follow rows' clock starts after the fade rows' (lightrig's caster pass runs on elapsed time)
 const T0 = t + 1000;
 {
-const close = (a, b, eps = 1e-3) => Math.abs(a - b) < eps;
-
 // the rig: where you STAND; the camera: your head's offset inside it (xr.js)
 sun.position.set(14, 22, 10);
 const rig = new THREE.Group(); rig.position.set(50, 0, 60); rig.add(camera);
 camera.position.set(0, 1.6, 0); rig.updateMatrixWorld(true);
-const world = camera.getWorldPosition(new THREE.Vector3());
 
-// expected extents, from the WORLD position expressed in the light's view frame (the module's own math)
-const HALF = 46, DEPTH = 90;
-const basis = new THREE.Matrix4().lookAt(sun.position, new THREE.Vector3(), THREE.Object3D.DEFAULT_UP);
-const sx = new THREE.Vector3(), sy = new THREE.Vector3(), sz = new THREE.Vector3(); basis.extractBasis(sx, sy, sz);
-const expect = (pos) => { const rel = pos.clone().sub(sun.position); const texel = (2 * HALF) / sun.shadow.mapSize.x; const fx = Math.round(rel.dot(sx) / texel) * texel, fy = Math.round(rel.dot(sy) / texel) * texel; const dist = -rel.dot(sz); return { left: fx - HALF, right: fx + HALF, top: fy + HALF, bottom: fy - HALF, near: dist - DEPTH, far: dist + DEPTH }; };
-
-console.log('SHADOW FOLLOW — camera parented to a rig 78 m from the origin');
-const cam = sun.shadow.camera;
-const matrixBefore = cam.projectionMatrix.elements.slice();
-updateRig(T0 + 1000);
-{ const e = expect(world);
-  check('box centred on the WORLD position (left/right)', close(cam.left, e.left) && close(cam.right, e.right), `got ${cam.left.toFixed(2)}..${cam.right.toFixed(2)} want ${e.left.toFixed(2)}..${e.right.toFixed(2)}`);
-  check('box centred on the WORLD position (top/bottom)', close(cam.top, e.top) && close(cam.bottom, e.bottom), `got ${cam.bottom.toFixed(2)}..${cam.top.toFixed(2)} want ${e.bottom.toFixed(2)}..${e.top.toFixed(2)}`);
-  check('near/far bracket the world focus (near may be negative — ortho)', close(cam.near, e.near) && close(cam.far, e.far), `got ${cam.near.toFixed(2)}..${cam.far.toFixed(2)} want ${e.near.toFixed(2)}..${e.far.toFixed(2)}`);
-  const local = expect(camera.position);
-  check('…and NOT on the local head offset', !close(cam.left, local.left, 1) || !close(cam.top, local.top, 1), 'world and local extents coincide — the test cannot tell them apart');
-  const want = new THREE.OrthographicCamera(cam.left, cam.right, cam.top, cam.bottom, cam.near, cam.far).projectionMatrix.elements;
-  check('the projection matrix was rebuilt FROM the new extents', cam.projectionMatrix.elements.some((v, i) => Math.abs(v - matrixBefore[i]) > 1e-6) && cam.projectionMatrix.elements.every((v, i) => Math.abs(v - want[i]) < 1e-6)); }
-console.log('SHADOW FOLLOW — the rig walks 30 m');
-{ rig.position.x += 30; rig.updateMatrixWorld(true); updateRig(T0 + 2000);
-  const e = expect(camera.getWorldPosition(new THREE.Vector3()));
-  check('the box follows the rig', close(cam.left, e.left) && close(cam.top, e.top), `got ${cam.left.toFixed(2)} want ${e.left.toFixed(2)}`); }
+console.log('SUN CASCADES — camera parented to a rig 78 m from the origin');
+{ sunCascades();   // fits them
+  const near = sun.shadow.shadowNode.cams[0], holds = (o) => { const p = new THREE.Vector3(0, 0, -1).applyMatrix4(o).applyMatrix4(near.matrixWorldInverse).applyMatrix4(near.projectionMatrix); return Math.abs(p.x) < 1 && Math.abs(p.y) < 1; };
+  check('the near cascade holds what is a metre ahead of the camera\'s WORLD position, and not of its place in the rig', holds(camera.matrixWorld) && !holds(camera.matrix)); }
 
 console.log('CASTER BUDGET — ranked by WORLD distance');
 { const mk = (id, x, y, z) => { const o = new THREE.Group(); o.position.set(x, y, z); o.add(new THREE.Mesh(new THREE.BoxGeometry())); o.updateMatrixWorld(true); registerCaster(id, o); return o; };
@@ -360,7 +264,8 @@ console.log('CASTER BUDGET — ranked by WORLD distance');
 
 console.log('POINT-LIGHT SLOTS — ranked by WORLD distance (review 10a M4)');
 { const wp = camera.getWorldPosition(new THREE.Vector3());
-  setSlotCap(1);
+  const fill = rigDebug().slots - 1;   // one free slot: important lamps far below hold the rest
+  for (let i = 0; i < fill; i++) requestLight(`fill:${i}`, { keep: true, intensity: 1, range: 1, pos: [wp.x + i, -50, wp.z] });
   requestLight('lamp-near-local', { pos: [1, 1.6, 0] });                 // 1 m from camera.position, far from where you stand
   requestLight('lamp-near-world', { pos: [wp.x + 2, 1, wp.z] });        // 2 m from where you stand
   updateRig(T0 + 5000);
@@ -374,13 +279,13 @@ console.log('POINT-LIGHT SLOTS — ranked by WORLD distance (review 10a M4)');
   updateRig(T0 + 5200);                                                      // 100 ms later: only the movement trigger can fire
   check('walking 39 m toward a lamp re-assigns within the 600 ms cadence (the move trigger reads the WORLD position)', !before && isCasting('lamp-ahead'),
     JSON.stringify({ before, after: isCasting('lamp-ahead') }));
-  for (const k of ['lamp-near-local', 'lamp-near-world', 'lamp-ahead']) releaseLight(k); }
+  for (const k of ['lamp-near-local', 'lamp-near-world', 'lamp-ahead']) releaseLight(k);
+  for (let i = 0; i < fill; i++) releaseLight(`fill:${i}`); }
 }
 }
 
-async function runCase(name, mutate = null) {
+async function runCase(name) {
   const args = [process.execPath, import.meta.path, '--case', name];
-  if (mutate) args.push('--mutate', String(mutate));
   const p = Bun.spawnSync(args, { stdout: 'pipe', stderr: 'pipe' });
   const text = p.stdout.toString();
   const line = text.split('\n').find((l) => l.startsWith('__RESULT__'));
@@ -388,20 +293,17 @@ async function runCase(name, mutate = null) {
   return JSON.parse(line.slice('__RESULT__'.length));
 }
 
-// One case's assertions, as a function, so the mutation controls can reuse the
-// exact same checks rather than a paraphrase of them.
 const bootOnChecks = (r, c = check) => {
   c('preference default is ON', r.boot.pref === true);
   c('shadow map enabled at boot', r.boot.map === true);
-  c('the lamp slot casts at boot', r.boot.lamp === true);
+  c('the body lamp casts', r.boot.lamp === false && r.held.lamp === true);
 };
 const bootOffChecks = (r, c = check) => {
   c('preference OFF is read at boot', r.boot.pref === false);
   c('pref off at boot: the sun draws no shadow (uniform-level; the map stays in the pipeline shape)', r.boot.sun === false && r.boot.shapeOn === true);
-  // THE DEFECT: a casting lamp with shadows off. Agreement is the invariant,
-  // not "off" -- a lamp that casts while the switch is off is a lamp pretending.
-  c('the lamp slot does NOT cast when the preference is off', r.boot.lamp === false,
-    'slot 0 born casting with shadows off — boot disagrees with the switch');
+  c('...nor does the body lamp', r.held.lamp === false, 'the lamp\'s ask overrode the resident\'s switch');
+  // drawn first when the switch is turned on, after the world's models, its texture would be made again under them: three r186
+  c('pref off at boot: the sun asks for its one draw at birth', r.boot.sunBornAsk === true, 'the sun never asked while the switch is off');
 };
 const flipChecks = (r, c = check) => {
   c('setShadows(false) keeps the pipeline shape (no scene recompile)', r.off.shapeOn === true);
@@ -411,46 +313,8 @@ const flipChecks = (r, c = check) => {
   c('setShadows(false) is reported by shadowsOn()', r.off.pref === false);
   c('setShadows(true) leaves the map enabled (fixed on at boot)', r.on.map === true);
   c('setShadows(true) restores the sun', r.on.sun === true);
-  c('setShadows(true) RESTORES the lamp', r.on.lamp === true,
-    'the lamp never came back — the slot is built once at boot and was never revisited');
+  c('setShadows(true) RESTORES the lamp', r.on.lamp === true);
   c('setShadows(true) is reported by shadowsOn()', r.on.pref === true);
-};
-
-const farChecks = (r, c = check) => {
-  c('the lamp is born with a bounded near', r.born.near > 0 && r.born.near <= 0.05,
-    `near=${r.born.near}`);
-  // THE DEFECT: far=500 with near=0.03. The invariant is the RATIO, which is
-  // what actually sets a perspective shadow map's depth precision.
-  c('the lamp is born with a bounded far (NOT three\'s 500)', r.born.far <= 10,
-    `far=${r.born.far} — a 512 cube map spread over ${r.born.far} m has no precision at 0.6 m`);
-  c('born near/far ratio is usable at body scale', r.born.far / r.born.near <= 1000,
-    `ratio=${Math.round(r.born.far / r.born.near)}:1`);
-  c('far follows a TIGHT lamp range', r.tight.far <= 3 + 1e-6,
-    `range 3 -> far ${r.tight.far} (distance ${r.tight.distance})`);
-  c('far follows a WIDE lamp range', Math.abs(r.wide.far - 9) < 1e-6,
-    `range 9 -> far ${r.wide.far} (distance ${r.wide.distance})`);
-};
-
-const contendChecks = (r, c = check) => {
-  c('the world light takes the casting slot first (the setup)', r.orbFirstSlot === r.castingSlot,
-    `orb landed on slot ${r.orbFirstSlot}, casting slot is ${r.castingSlot}`);
-  // THE DEFECT: the lamp is assigned by the general pass on its first assign,
-  // so `r.slot < 0` was false from the second pass onward and it never claimed
-  // the casting slot. Janus had to set castShadow on the lamp's own slot by
-  // hand, every session.
-  c('the lamp ends up on the CASTING slot', r.lampSlot === r.castingSlot,
-    `lamp on slot ${r.lampSlot}, casting slot is ${r.castingSlot}`);
-  c('...and is actually casting', r.lampRow?.casting === true,
-    `wantsShadows row: ${JSON.stringify(r.lampRow)}`);
-  c('anyCasting agrees', r.anyCasting === true);
-  // the swap must not cost the incumbent its light, or "shadows work now" is
-  // paid for with a world light going dark
-  c('the evicted world light keeps a slot', r.orbSlot >= 0, `orb slot ${r.orbSlot}`);
-  c('the evicted world light is still lit', (r.slotState[r.orbSlot] || {}).intensity > 0,
-    `slot ${r.orbSlot} intensity ${(r.slotState[r.orbSlot] || {}).intensity}`);
-  // and no two requests may share one slot (the first cut of the swap did)
-  c('no two requests share a slot', r.distinct === r.assignedCount,
-    `${r.assignedCount} assigned across ${r.distinct} distinct slots`);
 };
 
 const biasChecks = (r, c = check) => {
@@ -496,41 +360,23 @@ const biasChecks = (r, c = check) => {
     JSON.stringify(r.retuned));
 };
 
-if (ARGV.includes('--mutants')) {
-  // Each control reverts one half of the fix; the case that covers that half
-  // must go red. A control that leaves the suite green means the test is not
-  // measuring what its name claims.
-  console.log('MUTATION CONTROLS — each must KILL its case');
-  for (const [n, name, checks, label] of [
-    [1, 'boot-off', bootOffChecks, 'slot born casting regardless of preference'],
-    [2, 'flip', flipChecks, 'setShadows forgets the lamp slot'],
-    [3, 'far', farChecks, "shadow far left at three's default 500"],
-    [4, 'contend', contendChecks, 'lamp parked on a non-casting slot'],
-    [5, 'bias', biasChecks, 'normalBias pinned to the old 0.02 constant'],
-  ]) {
-    const r = await runCase(name, n);
-    let died = 0;
-    checks(r, (_nm, ok) => { if (!ok) died++; });
-    check(`control ${n} (${label}) is caught`, died > 0, 'the mutant survived — this test proves nothing');
-  }
-} else {
+{
   console.log('SHADOW PREFERENCE — boot, default ON');
   bootOnChecks(await runCase('boot-on'));
   console.log('SHADOW PREFERENCE — boot, preference OFF');
   bootOffChecks(await runCase('boot-off'));
   console.log('SHADOW PREFERENCE — the switch flips both casters');
   flipChecks(await runCase('flip'));
-  console.log('LAMP SHADOW CAMERA — near and far are bounded together');
-  farChecks(await runCase('far'));
-  console.log('CONTENDED CASTING SLOT — the world light loaded first');
-  contendChecks(await runCase('contend'));
   console.log('LAMP SHADOW BIAS — derived from the map, not guessed');
   biasChecks(await runCase('bias'));
-  console.log('SHADOW RESOLUTION — one dial for every caster (moved down from shadow-res-probe)');
+  console.log('SHADOW RESOLUTION — the sun\'s map, and the body lamp\'s dial with it');
   { const r = await runCase('res');
     check('boot with a stored 4096: sun 4096, lamp 512', r.boot.sun === 4096 && r.boot.lamp === 512, JSON.stringify(r.boot));
     check('1024: sun 1024, lamp 128', r.low.sun === 1024 && r.low.lamp === 128, JSON.stringify(r.low));
     check('2048 (default): sun 2048, lamp exactly its tuned 256', r.def.sun === 2048 && r.def.lamp === 256, JSON.stringify(r.def)); }
+  console.log('A RESIZE WHILE A MAP IS NOT DRAWING — redrawn in the frame its size changes');
+  { const r = await runCase('resize');
+    check('resize: a resolution change asks the sun to redraw in that frame, with the shadows switch off all the same; the size it has asks for nothing', r.on && r.off && !r.same && r.map === 1024, JSON.stringify(r)); }
 }
 
 S.done();

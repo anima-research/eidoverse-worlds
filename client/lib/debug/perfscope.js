@@ -266,7 +266,7 @@ function applyTint() {
     if (outlinesOn && !_box.isEmpty()) {
       const o = new THREE.Box3Helper(_box.clone(), new THREE.Color(TIERS[t]));
       o.userData.perfscopeIgnore = true;
-      o.userData.isDebug = true;
+      o.userData.isDebug = o.userData.overlay = true;
       outlines.add(o);
       scene.add(o);
     }
@@ -543,7 +543,7 @@ function flashSubject(key) {
   if (!target) return;
   const box = new THREE.BoxHelper(rec.kind === 'entity' ? entities.get(key.slice(2)) ?? target : target, 0xffffff);
   box.userData.perfscopeIgnore = true;
-  box.userData.isDebug = true;
+  box.userData.isDebug = box.userData.overlay = true;
   scene.add(box);
   setTimeout(() => { scene.remove(box); box.dispose?.(); }, 1800);
 }
@@ -572,11 +572,9 @@ function environment() {
 
 async function quality() {
   try {
-    const g = await import('../render/governor.js');
-    const d = g.governorDebug();
-    return { renderScale: g.getRenderScale(), particleTier: g.getParticleTier(), avatarDetail: g.getAvatarDetail(),
-      fullDetail: d.fullDetail, pixelRatio: d.pixelRatio, casterBudget: d.casterBudget, slotCap: d.slotCap,
-      emitters: d.emitters, grass: d.grass, detailShed: d.detailShed };
+    const [{ governorDebug }, { settings }] = await Promise.all([import('../render/governor.js'), import('../settings.js')]);
+    const { renderScale, fullDetail, pixelRatio, casterBudget, emitters, grass, detailShed } = governorDebug();
+    return { renderScale, particleTier: settings.effective('particles.density'), avatarDetail: settings.effective('avatars.updateRate'), fullDetail, pixelRatio, casterBudget, emitters, grass, detailShed };
   } catch { return null; }
 }
 

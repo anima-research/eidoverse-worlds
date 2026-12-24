@@ -37,6 +37,7 @@ import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SI
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from './groundstep.js';
+import { easeEye, makeEyeEase, resetEye } from './eyeease.js';
 
 let flight = null, flightCfg = null, flightProv = null;
 let lastFlightEnd = null;
@@ -786,21 +787,23 @@ export function updateMe(dt, me) {
 }
 
 const STANDING_CLIPS = new Set(['idle', 'walk', 'run', 'jump', 'climb']);
-const _headWp = new THREE.Vector3();
+const _headWp = new THREE.Vector3(), eyeEase = makeEyeEase();
 
-export function updateFollowCamera(dt, me) {
-  if (xrPresenting()) return;
+/** `carried`: what moves the body isn't its own feet (localbody.js: a ride, a limp body). */
+export function updateFollowCamera(dt, me, carried = false) {
+  if (xrPresenting()) { resetEye(eyeEase); return; }
   const headY = deskEyeY(me?.userScale);
   const focus = _eye.set(myState.pos.x, myState.pos.y + headY, myState.pos.z);
   const free = isFreeCam();
+  if (firstPerson && me && (myState.pose || !STANDING_CLIPS.has(myState.clip))) {
+    const hp = me.headWorldPosition(_headWp);
+    if (hp) focus.set(hp.x, hp.y + FP_EYE_LIFT, hp.z);
+  }
+  focus.fromArray(easeEye(eyeEase, focus.toArray(), dt, { speed: myState.speed, vy, carried: carried || !!flight || !!mantle }));
   if (free) focus.copy(freeCam.focus); else
   if (buildingNow() && !firstPerson) focus.add(editPan);
 
   if (firstPerson) {
-    if (me && (myState.pose || !STANDING_CLIPS.has(myState.clip))) {
-      const hp = me.headWorldPosition(_headWp);
-      if (hp) focus.set(hp.x, hp.y + FP_EYE_LIFT, hp.z);
-    }
     _facing.set(Math.sin(camYaw), 0, Math.cos(camYaw));
     camera.position.copy(focus).addScaledVector(_facing, 0.16);
     _dir.set(
@@ -928,6 +931,9 @@ export function updateSpectator(dt, remote) {
 
 export function setCamYaw(v) { camYaw = Math.atan2(Math.sin(v), Math.cos(v)); }
 export function setCamPitch(v) { camPitch = THREE.MathUtils.clamp(v, -0.9, 1.2); }
+/** How the camera looks at me, and putting it back (camview.js: a refresh keeps it). Never the editor's far camera. */
+export const camView = () => ({ yaw: camYaw, pitch: camPitch, dist: Math.min(camDist, PLAY_DIST) });
+export function setCamView({ yaw, pitch, dist }) { setCamYaw(yaw); setCamPitch(pitch); camDist = THREE.MathUtils.clamp(dist, 0, PLAY_DIST); firstPerson = camDist < 0.4; }
 export function setPosture(p) { posture = p; }
 let mountedHook = () => false, offToSitHook = () => false;
 /** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (localbody.js dismountMe) */
@@ -949,7 +955,7 @@ export function setRespawnHooks({ fold, send, ask, tracked, limp, rise: up, occu
 function placeMe(pos, yaw = null) {
   cancelClimb(); mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; swimNow = false; vy = 0; grounded = true; airborneFor = 0;
   if (flight) { flight = null; releaseWings(); }
-  myState.pos.fromArray(pos);
+  myState.pos.fromArray(pos); resetEye(eyeEase);
   if (yaw !== null) { myState.yaw = yaw; setCamYaw(yaw + Math.PI); }
 }
 /** Put my body at the world's arrival place, spreading within radius so arrivals don't stack; with a reason, the authority records it. */

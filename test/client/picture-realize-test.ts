@@ -116,6 +116,13 @@ try {
   check('B2 the older load (the cache\'s texture), released late, does not overwrite it and is left to the cache', !older.tex.disposed && mapOf('easel') === IMG('b2') && quadsOn(r) === 1, shown('easel', r));
   remove('easel');
 }
+{ // W: its width dragged while it loads, and after: the image isn't asked for again, and the picture never goes back to its empty plate
+  const r = spawn('easel'), n = loads.length, wide = (width: number) => comp('easel', { src: IMG('w'), width, description: 'a held image' });
+  wide(1); const l = await held(IMG('w'), n); wide(2); wide(3); l.release(); await settled(l);
+  const landed = [pics._hung.get('easel')?.picture.width, mapOf('easel')], quad = pics._hung.get('easel')?.quad; wide(4);
+  check('W1 a picture dragged wider keeps its image: one load, and the width it ends on', loads.length === n + 1 && landed[0] === 3 && landed[1] === IMG('w') && pics._hung.get('easel')?.quad === quad && pics._hung.get('easel')?.picture.width === 4 && textured(r) === 2, JSON.stringify([loads.length - n, landed, shown('easel', r)]));
+  remove('easel');
+}
 { // C
   const r = spawn('easel'), n = loads.length;
   comp('easel', { src: IMG('c'), description: 'a held image' }); const l = await held(IMG('c'), n);
@@ -205,7 +212,8 @@ console.log('\n9. a picture set before its thing spawns (ported from batch2-prob
 
 console.log('\n10. a picture takes the viewer\'s anisotropy, a library file and a link alike (render/anisotropy.js)');
 {
-  localStorage.setItem('ew-anisotropy', '8');
+  const { settings } = await import('../../client/lib/settings.js');   // the dial is the settings table's textures.anisotropy row
+  settings.set('textures.anisotropy', 8);
   (await import('../../client/lib/render/anisotropy.js')).__resetForTest();
   const g: any = globalThis;
   const saved = { door: g.loadImageTexture, Deno: g.Deno, Image: g.Image, bitmap: g.createImageBitmap, make: document.createElement.bind(document), CT: stub.THREE.CanvasTexture };
@@ -220,7 +228,7 @@ console.log('\n10. a picture takes the viewer\'s anisotropy, a library file and 
   try { await pics.imageTexture('store/images/0123456789abcdef.png', true); link = await pics.imageTexture('https://example.com/a.png', true); } catch (e: any) { err = String(e); }
   Object.assign(g, { loadImageTexture: saved.door, Deno: saved.Deno, Image: saved.Image, createImageBitmap: saved.bitmap });
   (document as any).createElement = saved.make; stub.THREE.CanvasTexture = saved.CT;
-  localStorage.removeItem('ew-anisotropy'); (await import('../../client/lib/render/anisotropy.js')).__resetForTest();
+  settings.set('textures.anisotropy', null); (await import('../../client/lib/render/anisotropy.js')).__resetForTest();
   check('A1 a library picture asks the image door for up to 16, and a link\'s texture is set to the booted 8 before its upload',
     !err && asked.length === 1 && asked[0]?.anisotropy === 16 && link?.anisotropy === 8, { err, asked, link: link?.anisotropy });
 }

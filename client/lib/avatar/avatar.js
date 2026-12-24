@@ -8,8 +8,9 @@ import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
 import { solveTaggedChain, solveAimChain } from '../../../shared/bodyreach.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
-import { attachLamps, releaseOwner, updateRequest, glowScale } from '../render/lightrig.js';
-import { setBodyShadows } from '../render/materials.js';
+import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts, sunOrSpotReaches } from '../render/lightrig.js';
+import { RENDER_LAYER_BODY } from '../render/casters.js';
+import { setBodyShadows, BODY_NO_CAST } from '../render/materials.js';
 import { BREATH } from '../../../shared/breath.js';
 import {
   loadVRM, clipFor, vrmaBytes, loadTrack, loadDone,
@@ -19,6 +20,7 @@ import { beginWork, idleYield, nextFrame, loadNote } from '../render/loadwork.js
 import { warm, P_GATE } from '../render/warmqueue.js';
 import { heightAt } from '../terrain.js';
 import { surfaceUnder } from '../colliders.js';
+import { buildGroundPatch, groundDecalMaterial, receiversAt, receiverKey, takeRebuild, DECAL } from './groundecal.js';
 import { DRIVEN_BONES } from '../ragdoll/ragdoll.js';
 import { Nameplate } from './nameplate.js';
 import { clampBodyScale, clampPlateY, clipRate } from '../../../shared/bodyscale.js';
@@ -59,7 +61,6 @@ const _rq = new THREE.Quaternion();
 const _rq2 = new THREE.Quaternion();
 const _rq3 = new THREE.Quaternion();
 const _rv = new THREE.Vector3();
-const _rv2 = new THREE.Vector3();
 const _rv3 = new THREE.Vector3();
 const _rv4 = new THREE.Vector3();
 const _Y2 = new THREE.Vector3(0, 1, 0);
@@ -98,6 +99,7 @@ function clipTakeoff(clip) {
   clip.userData.takeoff = out;
   return out;
 }
+const _wearerAt = new THREE.Vector3();
 function restoreReachNodes(av) {
   if (!av?._reach?.size) return;
   for (const r of av._reach.values()) {
@@ -138,7 +140,7 @@ export class Avatar {
     this.root.userData.isBody = true;
     this.root.userData.who = id;
     this.root.add(vrm.scene);
-    this.userScale = 1; this.plateY = 0; this._puppet = 1; this._bodyHidden = false; this._shadowWant = true; this._ghost = null;
+    this.userScale = 1; this.plateY = 0; this._puppet = 1; this._bodyHidden = false; this._shadowWant = true; this._decalWant = false; this._ghost = null;
     vrm.scene.scale.setScalar(1);
     this._lampOwner = `body:${id}:${++Avatar._seq}`;
     this._lamps = [];
@@ -146,9 +148,18 @@ export class Avatar {
       try { this._lamps = attachLamps(vrm.scene, this._lampOwner, { shadows: true }) ?? []; }
       catch { }
     }
+    // A body meets the ground as things do: a lamp-wearer casts always (its lamp's own shadow); every other body is a
+    // caster in the one budget (casters.js), ranked with the things around it. Its blob stands in only while it casts
+    // no real shadow (Godot and EEVEE ground characters with the same shadow maps).
+    this._casterId = null;
     if (this._lamps.length) {
-      try { setBodyShadows(vrm.scene, true); }
+      // on the body layer like every body, so world point lamps leave it out; its own lamp's map takes every layer (lightrig aimPlaces)
+      try { setBodyShadows(vrm.scene, true); vrm.scene.traverse((o) => { if (o.isMesh) o.userData.renderLayers = RENDER_LAYER_BODY; }); }
       catch { }
+    } else {
+      this._casterId = `${this._lampOwner}:caster`;
+      try { registerCaster(this._casterId, vrm.scene, { body: true, skip: BODY_NO_CAST }); }
+      catch { this._casterId = null; }
     }
 
     this.mixer = new THREE.AnimationMixer(vrm.scene);
@@ -185,6 +196,16 @@ export class Avatar {
     this._composed = new Map();
     this.shadow = makeBlobShadow();
     this.root.add(this.shadow);
+    // the ground cue: a projected decal (groundecal.js, Godot's Decal on three's DecalGeometry) where it can be built,
+    // the flat sprite above only past the decal's triangle cap. In world space, seen only while the body is.
+    this.groundDecal = new THREE.Mesh(new THREE.BufferGeometry(), groundDecalMaterial(this.shadow.material.map));
+    this.groundDecal.renderOrder = 1; this.groundDecal.matrixAutoUpdate = false;   // world-space patch; culled by its sphere
+    this.groundDecal.userData.noWet = this.groundDecal.userData.noCloudShadow = true;   // a cue, not a surface: the sky's rain/cloud wrap would rebuild its program when a sky arrives (render-real SH4)
+    this._decal = { patch: null, sig: '', tick: 0, ok: false };
+    { const root = this.root; let show = false;
+      Object.defineProperty(this.groundDecal, 'visible', { get: () => show && root.visible, set: (v) => { show = !!v; }, configurable: true }); }
+    this.groundDecal.visible = false;
+    scene.add(this.groundDecal);
 
     scene.add(this.root);
   }
@@ -1258,6 +1279,7 @@ export class Avatar {
     this._bodyHidden = next;
     if (this.vrm?.scene) this.vrm.scene.visible = !next;
     if (this.shadow) this.shadow.visible = !next && this._shadowWant;
+    if (this.groundDecal) this.groundDecal.visible = !next && this._decalWant;
     if (next) {
       for (const { key } of this._lamps ?? []) updateRequest(key, { intensity: 0 });
       if (!this._ghost) {
@@ -1436,7 +1458,12 @@ export class Avatar {
       const k = THREE.MathUtils.clamp(1 - gap / 3, 0, 1);
       this.shadow.scale.setScalar((0.55 + 0.45 * k) * (this.userScale ?? 1));
       this.shadow.material.opacity = k * k;
-      this._shadowWant = k > 0.02;
+      this.groundDecal.material.userData.decal.opacity.value = k * k;
+      const cue = k > 0.02 && !this.castsRealShadow();
+      if (cue) this._placeDecal(rp.x, gy, rp.z, 0.5 * BLOB_SIZE * (0.55 + 0.45 * k) * (this.userScale ?? 1), now);
+      this._decalWant = cue && this._decal.ok;
+      this._shadowWant = cue && !this._decal.ok;
+      this.groundDecal.visible = !this._bodyHidden && this._decalWant;
       this.shadow.visible = !this._bodyHidden && this._shadowWant;
     }
 
@@ -1446,14 +1473,47 @@ export class Avatar {
     this.plate.update(dt, now);
   }
 
+  /** Point the decal at (x, ground y, z) at size `half` (uniforms: no rebuild), and rebuild its surface patch only when the
+   *  body has left it (DECAL.slack across, DECAL.regroundY up or down), outgrown it, or (checked every 20 updates) a receiver
+   *  under it appeared, went, moved or changed shape; at most DECAL.rebuildsPerFrame rebuilds a frame across every body.
+   *  `ok` false: past the triangle cap, so the flat sprite stands in. */
+  _placeDecal(x, y, z, half, frame) {
+    const d = this._decal, u = this.groundDecal.material.userData.decal;
+    u.at.value.set(x, y, z); u.half.value = half;
+    const p = d.patch;
+    const left = !p || Math.hypot(x - p.x, z - p.z) > DECAL.slack * 0.8 || Math.abs(y - p.gy) > DECAL.regroundY || half > p.half + DECAL.slack * 0.2;
+    if (!left && ++d.tick % 20 !== 0) return;
+    const receivers = receiversAt(x, z, half + DECAL.slack);
+    const sig = receivers.map(receiverKey).join('|');
+    if (!left && sig === d.sig) return;
+    if (!takeRebuild(frame)) return;   // this frame's rebuilds are spent: next frame
+    d.sig = sig;
+    const geo = buildGroundPatch(x, y, z, half, receivers);
+    d.ok = !!geo;
+    d.patch = geo ? geo.userData.patch : { x, gy: y, z, half };
+    if (geo) { this.groundDecal.geometry.dispose(); this.groundDecal.geometry = geo; }
+  }
+
+  /** Whether this body throws a real shadow now: its lamp's, or a seat in the caster budget, with shadows on. */
+  castsRealShadow() {
+    if (!shadowsOn()) return false;
+    if (this._lamps.length) {   // a wearer always draws into the sun's and spots' maps (no caster seat): its lamps, or the sun or a spot reaching it
+      if (this._lamps.some(({ key }) => lampCasts(key))) return true;
+      this.root.getWorldPosition(_wearerAt); _wearerAt.y += 0.9; return sunOrSpotReaches(_wearerAt, 1);
+    }
+    return !!this._casterId && casterCasting(this._casterId);
+  }
+
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
     releaseOwner(this._lampOwner);
+    if (this._casterId) releaseCaster(this._casterId);
     for (const { m, base } of this._lampMats ?? []) m.emissiveIntensity = base;
     if (this._ghost) { this.root.remove(this._ghost); this._ghost = null; }
     scene.remove(this.root);
     scene.remove(this.gaze);
+    if (this.groundDecal) { scene.remove(this.groundDecal); this.groundDecal.geometry.dispose(); this.groundDecal.material.dispose(); }
     this.plate.dispose();
     for (const node of this._rawComposed?.keys() ?? []) this._rawRelease(node);
     this._rawComposed?.clear();
@@ -1471,24 +1531,26 @@ export class Avatar {
 }
 
 let blobTex = null;
+const BLOB_SIZE = 1.15;
 function makeBlobShadow() {
   if (!blobTex) {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-    g.addColorStop(0, 'rgba(0,0,0,0.5)');
-    g.addColorStop(0.6, 'rgba(0,0,0,0.22)');
+    // strong enough to read as contact on flat ground through the decal's fades (0.5 / 0.22 gave ~2 % on a step)
+    g.addColorStop(0, 'rgba(0,0,0,0.75)');
+    g.addColorStop(0.6, 'rgba(0,0,0,0.32)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     blobTex = new THREE.CanvasTexture(c);
   }
   const m = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.15, 1.15).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(BLOB_SIZE, BLOB_SIZE).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }),
   );
   m.position.y = 0.02;
-  m.renderOrder = 1;
+  m.renderOrder = 1; m.userData.noWet = m.userData.noCloudShadow = true;
   return m;
 }
 

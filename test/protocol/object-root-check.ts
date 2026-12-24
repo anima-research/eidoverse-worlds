@@ -477,7 +477,7 @@ const mk0 = (id: string, components: any) => { const r = W0.call("create", { id,
 mk0("beam", { transform: T([0, 2.5, 0]), mesh: { shape: "box", size: [2, 0.2, 0.2] } });
 mk0("seat", { transform: T([5, 0, 5]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] } });
 const h0 = W0.call("place", { id: "seat", hang: "beam", height: 0.5 });
-check("there, what is made has no root, and a hang writes a pivot at the hinge and makes no part, as before", h0.ok && Array.isArray(c0("seat")?.pivot?.pos) && !!c0("seat")?.mesh && !Object.values(st0().entities).some((e: any) => e.c["object-root"] !== undefined) && Object.keys(st0().entities).length === 3,
+check("there, what is made has no root, and a hang writes a pivot at the hinge and makes no part, as before", h0.ok && Array.isArray(c0("seat")?.pivot?.pos) && !!c0("seat")?.mesh && !Object.values(st0().entities).some((e: any) => e.c["object-root"] !== undefined) && Object.keys(st0().entities).length === 4,   // @world, the founded key light, beam, seat
   JSON.stringify([h0.refused, c0("seat")?.pivot]));
 const p0 = W0.call("set", { id: "beam", component: "object-root", value: {} });
 const { OBJECT_ROOTS } = await import("../../shared/protocol/features.js");

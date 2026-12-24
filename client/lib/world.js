@@ -1,21 +1,24 @@
 import { bodyOf } from '../../shared/components.js';
 import { socketsUnder, resolveSeat } from '../../shared/sockbody.js';
-import { THREE, scene, camera, renderer } from './core.js';
+import { THREE, scene, camera, renderer, showPlainGround } from './core.js';
 import { report, bus, CONFIG } from './base.js';
 import { net, replica } from './net.js';
+import { drawnRecord } from './state.js';
 import { enc, dec } from '../../shared/protocol/names.js';
 import { loadEidoModule, noiseTexture, loadTrack, loadDone, libLabels, modelName } from './assets.js';
 import { prepareObject } from './render/materials.js';
 import { beginWork } from './render/loadwork.js';
 import { reindexCollider } from './colliders.js';
-import { setTerrain, setGrass, clearGrass, hasGrass, heightAt, setFlatGround } from './terrain.js';
+import { setTerrain, setGrass, clearGrass, hasGrass, getGrassField, heightAt, setFlatGround, terrainMoved } from './terrain.js';
+import { remold, madeOf, sliced } from './terrainmesh.js';
 import { flatHeightOf } from '../../shared/terrainmath.js';
 import { shapeParams, shapedHeightAt, requestGrid, setGridFetcher, gridRetryIn, shapeReady, shapingOf, tileIndex, SCULPT } from '../../shared/terrainshape.js';
 import { materialLayerSpecs } from '../../shared/terrainlayers.js';
 setGridFetcher(async (ref) => { const r = await fetch(`/library/${ref}`); if (!r.ok) throw new Error(`${r.status}`); return r.json(); });
 import { applyWater } from './water.js';
 import { buildFloraField, warmField, loadFloraModule } from './vegetation/flora.js';
-import { applySky, whenSkyWarm } from './sky/sky.js';
+import { applySky, clearSky, previewSky, whenSkyWarm, applyEnvironment, previewEnvironment } from './sky/sky.js';
+import { serverNow } from './serverclock.js';
 import { whenBooted, bootDone } from './boot.js';
 import { warm, P_GATE } from './render/warmqueue.js';
 import { occupyCorrectionFor } from './player/occupants.js';
@@ -29,10 +32,12 @@ export const entities = new Map();
  *  spells them (shared/protocol/names.js). The one record for every reader, so nothing is held beside the fold to
  *  drift. Frozen in dev. Never keep it across an ingest: a write replaces the record. */
 export const bagOf = (id) => replica.st?.entities?.[enc(String(id))]?.c ?? null;
-/** Every placed thing's [id, record], ids as the page spells them (the world entity excluded). */
+/** The record as it is drawn: with what somebody is dragging now (state.js preview). Never what an edit is planned from. */
+export const drawnBagOf = (id) => drawnRecord(String(id), bagOf(id));
+/** Every placed thing's [id, record as it is drawn], ids as the page spells them (the world entity excluded). */
 export function* bags() {
   const es = replica.st?.entities; if (!es) return;
-  for (const k in es) if (k !== '@world') yield [dec(k) ?? k, es[k].c];
+  for (const k in es) if (k !== '@world') { const id = dec(k) ?? k; yield [id, drawnRecord(id, es[k].c)]; }
 }
 /** A thing's model, for the panels: {model?}, read from the fold. */
 export const metaOf = (id) => { const c = bagOf(id); return c ? { ...(typeof c.model === 'string' ? { model: c.model } : {}) } : null; };
@@ -140,20 +145,67 @@ export function applyTerrainState(args) {
   const flat = flatHeightOf(args);
   const key = args ? JSON.stringify(args) : null;
   if (pendingTerrain && JSON.stringify(pendingTerrain.args) === key) pendingTerrain = null;
+  const shown = groundPreviewed; groundPreviewed = false; draggedGround = null;
   if (!args || args.stageFloor === true || flat !== null) {
     wanted = null;
-    if (lastTerrainArgs !== key) { lastTerrainArgs = key; lastShaping = ''; lastSegs = 0; if (!stageFloor) { stageFloor = true; setTerrain(null); built = null; builtFor = null; } setFlatGround(flat ?? 0);
+    if (lastTerrainArgs !== key) { lastTerrainArgs = key; lastShaping = ''; lastSegs = 0; if (!stageFloor) { stageFloor = true; setTerrain(null); built = null; builtFor = stoodFor = null; } setFlatGround(flat ?? 0);
       try { applyWater(args, heightAt); } catch (e) { report('water', e); } }
     return;
   }
   stageFloor = false; setFlatGround(0);
   const segs = segmentsFor(args), shaping = shapingKey(args), full = `${key}#${segs}`;
   wanted = { key, full, args };
-  if (lastTerrainArgs === key && lastSegs === segs) {
+  if (!shown && lastTerrainArgs === key && lastSegs === segs) {
     if (lastShaping !== shaping) { lastShaping = shaping; queueReshape(); }
     return;
   }
   lastTerrainArgs = key; lastShaping = shaping; lastSegs = segs;
+  if (canRemold(args)) {   // the same ground with other numbers: the standing one takes them
+    worldBuild = worldBuild.then(async () => { if (lastTerrainArgs !== key) return;
+      const a = wanted?.full === full ? wanted.args : args; if (!canRemold(a)) { buildTerrain(args, key, segs, full); return; }
+      if (await regroundBuilt(a, segs)) { builtFor = full; groundStands(a, key, full); } }).catch((e) => report('world build (terrain)', e));
+  } else buildTerrain(args, key, segs, full);
+}
+/** Can the terrain that stands take these args as it is (terrainmesh.js), without a new material? */
+const canRemold = (args) => !!built?.mesh && built.made === madeOf(args) && shapeReady(shapeParams(args));
+/** Give the standing terrain these args' numbers and colours. False: it was taken away meanwhile. */
+async function regroundBuilt(a, segs) {
+  const t = built; materialLayerSpecs(a.layers).slice(0, 3).forEach((l, i) => t.layerTextures[i]?.userData.paint?.(l.color ?? '#4a5d33'));
+  await remold(t, a, segs || a.segments || 128); if (built !== t) return false;
+  t.shaping = shapingOf(a); terrainMoved(); return true;
+}
+let stoodFor = null, wetFor = null, grownFor = null;   // the ground args things were last stood on, the water was filled over, the grass was grown on
+/** A terrain stands as the log has it: what lies on it follows. */
+function groundStands(a, key, full) {
+  if (wetFor !== full) { wetFor = full; try { applyWater(a, heightAt); } catch (e) { report('water', e); } }
+  if (hasGrass() && grownFor !== full) regrowGrassSoon(50);
+  if (stoodFor === key) return; stoodFor = key;
+  for (const [id, obj] of entities) {
+    if (obj && !obj.userData.mountedTo && Math.abs(obj.position.y) < 0.02) {
+      obj.position.y = heightAt(obj.position.x, obj.position.z);
+      if (obj.userData.base) obj.userData.base.pos[1] = obj.position.y;
+      reindexCollider(id);
+    }
+  }
+}
+
+// ---- the ground while somebody drags a number of it ----
+let draggedGround = null, groundPreviewed = false, draggedGrass = null, grassPreviewed = false, dragQueued = false;
+/** Show the terrain with `args`' numbers, or the grass with `grass`'s: the newest there is once the last has been shown, a few
+ *  milliseconds a frame, so a big ground follows a drag more slowly and nobody's frames are long. The water over it waits for the release. */
+function previewGround({ terrain, grass }) {
+  if (terrain) { draggedGround = terrain; groundPreviewed = true; }
+  if (grass) { draggedGrass = grass; grassPreviewed = true; }
+  if (dragQueued) return; dragQueued = true;
+  worldBuild = worldBuild.then(async () => {
+    dragQueued = false; const a = draggedGround, g = draggedGrass ?? (a && lastGrassArgs ? JSON.parse(lastGrassArgs) : null); draggedGround = draggedGrass = null;
+    if (a && canRemold(a)) { builtFor = null; await regroundBuilt(a, segmentsFor(a)); }
+    if (g && !g.clear) { grownFor = null; await getGrassField()?.regrow?.(g, sliced()); }
+  }).catch((e) => report('ground preview', e));
+}
+
+/** Make the terrain anew, material and all, and stand on it. */
+function buildTerrain(args, key, segs, full) {
   enqueueWorldBuild('terrain', async () => {
     await loadEidoModule('terrain.js');
     const latest = () => (wanted?.full === full ? wanted.args : args);
@@ -179,17 +231,9 @@ export function applyTerrainState(args) {
     if (t?.mesh) {
       await warm('compile terrain', () => renderer.compileAsync(t.mesh, camera, scene).catch(() => {}), { p: P_GATE });
     }
-    const redrawn = builtFor !== null && builtFor.startsWith(`${key}#`);
-    setTerrain(t); built = t ?? null; builtFor = t ? full : null;
-    try { applyWater(a, heightAt); } catch (e) { report('water', e); }
-    if (hasGrass()) regrowGrassSoon();
-    if (!redrawn) for (const [id, obj] of entities) {
-      if (obj && !obj.userData.mountedTo && Math.abs(obj.position.y) < 0.02) {
-        obj.position.y = heightAt(obj.position.x, obj.position.z);
-        if (obj.userData.base) obj.userData.base.pos[1] = obj.position.y;
-        reindexCollider(id);
-      }
-    }
+    if (t) t.made = madeOf(a);
+    setTerrain(t); built = t ?? null; builtFor = t ? full : null; wetFor = null;
+    groundStands(a, key, full);
   });
 }
 
@@ -257,13 +301,13 @@ let waterTimer = null, grassTimer = null;
 function settleGround() {
   clearTimeout(waterTimer);
   waterTimer = setTimeout(() => { const w = wanted; if (!w || builtFor !== w.full) return;
-    try { applyWater(w.args, heightAt); } catch (e) { report('water', e); } }, 300);
+    wetFor = w.full; try { applyWater(w.args, heightAt); } catch (e) { report('water', e); } }, 300);
   regrowGrassSoon();
 }
-function regrowGrassSoon() {
+function regrowGrassSoon(ms = 2500) {
   clearTimeout(grassTimer);
   grassTimer = setTimeout(() => { const g = lastGrassArgs ? JSON.parse(lastGrassArgs) : null; if (!g || g.clear) return;
-    lastGrassArgs = null; applyGrassState(g); }, 2500);
+    lastGrassArgs = null; applyGrassState(g); }, ms);
 }
 
 bus.on('defs-updated', async () => {
@@ -271,9 +315,7 @@ bus.on('defs-updated', async () => {
     const mod = await loadFloraModule();
     await mod.refreshFloraDefs?.();
     if (!lastGrassArgs) return;
-    const args = JSON.parse(lastGrassArgs);
-    lastGrassArgs = null;
-    applyGrassState(args);
+    const args = JSON.parse(lastGrassArgs); if (!args.clear) growGrass(args);   // from the new definitions, so not on the old field's
   } catch (e) {
     console.warn('[defs] hot reload failed — old defs stand:', e);
   }
@@ -282,10 +324,16 @@ bus.on('defs-updated', async () => {
 /** Grow (or mow) the grass field; deduped by args. */
 export function applyGrassState(args) {
   if (!args) return;
-  const key = JSON.stringify(args);
-  if (lastGrassArgs === key) return;
+  const key = JSON.stringify(args), shown = grassPreviewed; grassPreviewed = false; draggedGrass = null;
+  if (!shown && lastGrassArgs === key) return;
   lastGrassArgs = key;
   if (args.clear) { clearGrass(); return; }
+  if (!hasGrass()) { growGrass(args); return; }
+  worldBuild = worldBuild.then(async () => { if (lastGrassArgs !== key) return;
+    if (await getGrassField()?.regrow?.(args, sliced())) grownFor = builtFor; else growGrass(args);
+  }).catch((e) => report('world build (grass)', e));
+}
+function growGrass(args) {
   enqueueWorldBuild('grass', async () => {
     await whenBooted();
     const field = await buildFloraField(args, { scene, heightFn: heightAt });
@@ -293,15 +341,33 @@ export function applyGrassState(args) {
     // warm every render object off the render path: a field-level compileAsync would skip whatever the boot camera
     // culled (flora.js warmField)
     if (field?.mesh) await warmField(field, renderer, camera, scene);
-    setGrass(field);
+    setGrass(field); grownFor = builtFor;
   });
 }
 
+/** Apply the world's folded environment (state.st.environment; null: none, every field as before). Sync: it sets
+ *  numbers on the renderer, the fog and the lights, and builds nothing. */
+export function applyEnvironmentState(e) {
+  try { applyEnvironment(e); } catch (err) { report('environment', err); }
+}
+
+/** The world's sky or environment while somebody drags a value of it (state.js preview); the log's own is applied when they let go. */
+export function previewLook(key, value) {
+  if (key === 'terrain') { if (value && !value.stageFloor && flatHeightOf(value) === null) previewGround({ terrain: value }); }
+  else if (key === 'grass') { if (value) previewGround({ grass: value }); }
+  else if (key === 'environment') previewEnvironment(value);
+  else if (key === 'sky') previewSky({ ...value, ts: serverNow() }).catch((e) => report('sky preview', e));
+}
+
+/** Which default ground a world with no terrain stands on: the plain one it was made on, or the tiled one (core.js). */
+export const applyGroundLook = (plain) => showPlainGround(plain);
+
 let skyGated = false;
 const SKY_GATE_MAX_MS = 25000;
-/** Apply an already-folded sky bag (state.st.sky). `ts` anchors live transition timing; a snapshot passes the bag's own. */
+/** Apply an already-folded sky bag (state.st.sky). `ts` anchors live transition timing; a snapshot passes the bag's own.
+ *  No bag is no sky: what was drawn is taken down (the construct; realize/environment.js skyOf). */
 export function applySkyFolded(bag, ts) {
-  if (!bag) return Promise.resolve();
+  if (!bag) return Promise.resolve(clearSky()).catch((e) => report('sky', e));
   const p = Promise.resolve(applySky(bag, ts ?? bag.ts)).catch((e) => report('sky', e));
   if (!skyGated && !bootDone()) {
     skyGated = true;

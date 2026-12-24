@@ -193,43 +193,51 @@ export function linkSubEmitters(emitters, sims) {
   }
 }
 
+/** Can a running emitter become this one by its numbers alone (makeSim's retune)? What is given, named or listed is what it is made of. */
+export function retunable(a, b) {
+  if (typeof a === 'number' && typeof b === 'number') return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
+  const k = Object.keys(a); return Array.isArray(a) === Array.isArray(b) && k.length === Object.keys(b).length && k.every((x) => x in b && retunable(a[x], b[x]));
+}
+
 export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {}) {
-  const n = em.spawn.amount | 0;
+  let n = em.spawn.amount | 0, cap = n;   // cap: the slots the arrays hold (retune may take fewer, or make more)
   const F64 = () => new Float64Array(n);
-  const active = new Uint8Array(n), drawn = new Uint8Array(n), rest = new Uint8Array(n), pseed = new Uint32Array(n), emitted = new Uint8Array(n), pscale = F64().fill(1);   // emitted[i]: born by emit()
-  const ox = F64(), oy = F64(), oz = F64(), vx = F64(), vy = F64(), vz = F64(), ptime = F64(), plife = F64();
-  const angleRand = F64(), scaleRand = F64(), hueRand = F64(), animRand = F64(), c0 = F64(), c1 = F64(), c2 = F64(), pdrift = F64(), pphase = F64();
+  let active = new Uint8Array(n), drawn = new Uint8Array(n), rest = new Uint8Array(n), pseed = new Uint32Array(n), emitted = new Uint8Array(n), pscale = F64().fill(1);   // emitted[i]: born by emit()
+  let ox = F64(), oy = F64(), oz = F64(), vx = F64(), vy = F64(), vz = F64(), ptime = F64(), plife = F64();
+  let angleRand = F64(), scaleRand = F64(), hueRand = F64(), animRand = F64(), c0 = F64(), c1 = F64(), c2 = F64(), pdrift = F64(), pphase = F64();
   const WORLD = em.space === 'world';   // Unity's simulationSpace World (Godot: local_coords off): particles stay where they were born
-  const pk = WORLD ? F64().fill(1) : null, bx = WORLD ? F64() : null, bz = WORLD ? F64() : null;   // the frame's scale and origin at birth
-  const startCol = em.color.initialRamp ? new Float64Array(n * 4) : null;
-  const outR = new Float32Array(n), outG = new Float32Array(n), outB = new Float32Array(n), outA = new Float32Array(n), outSz = new Float32Array(n), outTv = new Float32Array(n);
-  const sim = { amount: n, alive: new Uint8Array(n), pos: new Float32Array(n * 3), size: new Float32Array(n), angle: new Float32Array(n),
+  let pk = WORLD ? F64().fill(1) : null, bx = WORLD ? F64() : null, bz = WORLD ? F64() : null;   // the frame's scale and origin at birth
+  let startCol = em.color.initialRamp ? new Float64Array(n * 4) : null;
+  let outR = new Float32Array(n), outG = new Float32Array(n), outB = new Float32Array(n), outA = new Float32Array(n), outSz = new Float32Array(n), outTv = new Float32Array(n);
+  const sim = { amount: n, capacity: n, alive: new Uint8Array(n), pos: new Float32Array(n * 3), size: new Float32Array(n), angle: new Float32Array(n),
     color: new Float32Array(n * 4), frame: new Float32Array(n), vel: new Float32Array(n * 3), age: new Float32Array(n), clock: 0, emitting: true,
     active: false, time: 0, cycle: 0, started: false, finished: false,
     ratio: 1, dropped: 0, driven: false };   // ratio: the share born (quality); dropped: emits a full pool refused; driven: drive()
-  const S = em.spawn, V = em.velocity, F = em.forces, R = em.rotation, Z = em.size, C = em.color, SH = em.shape, FB = em.render.flipbook;
-  const lifetime = S.lifetime;
-  const ramp = decodeRamp(C.ramp), initRamp = decodeRamp(C.initialRamp), rgba = new Float64Array(4);
-  const d0 = V.direction ?? [0, 1, 0]; const dl0 = Math.hypot(d0[0], d0[1], d0[2]); const dirN = dl0 > 0 ? [d0[0] / dl0, d0[1] / dl0, d0[2] / dl0] : [0, 0, 1];
-  let bin = cross([0, 1, 0], dirN); if (bin[0] * bin[0] + bin[1] * bin[1] + bin[2] * bin[2] < 1e-8) bin = [0, 0, 1];
-  bin = norm3(bin); const nrm = cross(bin, dirN);
-  const gN = norm3(F.gravity);
-  let gx = F.gravity[0], gy = F.gravity[1], gz = F.gravity[2];
-  const hueOn = C.hue[0] !== 0 || C.hue[1] !== 0;
+  const rgba = new Float64Array(4);
+  let S, V, F, R, Z, C, SH, FB, lifetime, ramp, initRamp, dirN, bin, nrm, gN, gx, gy, gz, hueOn, RADIAL, INHERIT, COL, SUBS, BURSTS;
+  /** What the document says, as the steps read it. */
+  function read() {
+    ({ spawn: S, velocity: V, forces: F, rotation: R, size: Z, color: C, shape: SH } = em); FB = em.render.flipbook; lifetime = S.lifetime; BURSTS = S.bursts ?? [];
+    ramp = decodeRamp(C.ramp); initRamp = decodeRamp(C.initialRamp); hueOn = C.hue[0] !== 0 || C.hue[1] !== 0;
+    const d0 = V.direction ?? [0, 1, 0], dl0 = Math.hypot(d0[0], d0[1], d0[2]); dirN = dl0 > 0 ? [d0[0] / dl0, d0[1] / dl0, d0[2] / dl0] : [0, 0, 1];
+    bin = cross([0, 1, 0], dirN); if (bin[0] * bin[0] + bin[1] * bin[1] + bin[2] * bin[2] < 1e-8) bin = [0, 0, 1];
+    bin = norm3(bin); nrm = cross(bin, dirN); gN = norm3(F.gravity); [gx, gy, gz] = F.gravity;
+    RADIAL = V.radial[0] !== 0 || V.radial[1] !== 0; INHERIT = V.inherit ?? 0; COL = em.collision ?? null; SUBS = em.sub ?? [];
+  }
+  read();
   let base = (seed >>> 0);
   let alt = 0;
   const rs = () => { let s = alt | 0; if (s === 0) s = 305420679; const k = Math.trunc(s / 127773); s = 16807 * (s - k * 127773) - 2836 * k; if (s < 0) s += 2147483647; alt = s >>> 0; return (alt % 65536) / 65535.0; };
-  const RADIAL = V.radial[0] !== 0 || V.radial[1] !== 0;
-  const INHERIT = V.inherit ?? 0, COL = em.collision ?? null, SUBS = em.sub ?? [];
   const HITS = COL?.mask ? colliders.filter((c) => COL.mask.includes(c.name)) : colliders;   // collision.mask: the surfaces it meets
   // contact state, kept between steps: rest[i] the collider (index + 1) it lies on, sides[i·NH + c] its side of each
   // two-sided one (0: not seen yet), so a wave rising past it is met, never taken as a crossing from below
-  const NH = HITS.length, sides = new Int8Array(n * NH);
+  const NH = HITS.length; let sides = new Int8Array(n * NH);
   const radiusOf = (size) => COL.radius * size * 0.5 * sk;   // × half its size (Unity's radiusScale: 1 rests on its edge), in the world (sk: the frame's mean scale)
   const ON_BIRTH = SUBS.some((x) => x.on === 'birth'), ON_DEATH = SUBS.some((x) => x.on === 'death');
   // rate mode (spawn.rate or spawn.bursts: Unity's Emission): no cycle; `amount` is the pool, births take free slots and live
   // their own lives. first[i]: a birth's age in the step it was born (s), integrated instead of the whole step
-  const RATE = S.rate != null, BURSTS = S.bursts ?? [], first = RATE ? F64().fill(-1) : null, burstAcc = new Float64Array(BURSTS.length), nextCycle = new Int32Array(BURSTS.length);   // nextCycle: each burst's next cycle
+  const RATE = S.rate != null; let first = RATE ? F64().fill(-1) : null; const burstAcc = new Float64Array(BURSTS.length), nextCycle = new Int32Array(BURSTS.length);   // nextCycle: each burst's next cycle
   let spawnClock = 0, rateAcc = 0;
   let subTargets = [], emitAcc = 0, emitSerial = 0, cursor = 0, live = 0;   // live: slots in use, so a full pool refuses without a walk
   const L = new Float64Array(9), Li = new Float64Array(9), T = [0, 0, 0]; let framed = false;   // the world matrix: linear part, its inverse, translation
@@ -568,6 +576,19 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     if (WORLD) { gx = G[0] * fk; gy = G[1] * fk; gz = G[2] * fk; } else { lin(Li, G[0] * s, G[1] * s, G[2] * s, SV); gx = SV[0]; gy = SV[1]; gz = SV[2]; }
     if (!WORLD) fk = 1;   // a local emitter's frame scales its lengths already
     return sim;
+  };
+  /** The same emitter with other numbers (retunable), while it runs: the living keep their places and take the new ones from
+   *  here on, and what is drawn at birth (a launch, a lifetime) is the next births' (Unity's and Godot's inspectors). More
+   *  particles than it has slots for makes room for twice as many, so a dragged amount seldom does (sim.capacity). */
+  sim.retune = (next) => {
+    em = next; read(); const to = S.amount | 0;
+    if (to > cap) { cap = Math.max(to, cap * 2); const w = (a, k = 1) => { if (!a) return a; const b = new a.constructor(cap * k); b.set(a); return b; };
+      active = w(active); drawn = w(drawn); rest = w(rest); pseed = w(pseed); emitted = w(emitted); pscale = w(pscale); ox = w(ox); oy = w(oy); oz = w(oz); vx = w(vx); vy = w(vy); vz = w(vz); ptime = w(ptime); plife = w(plife);
+      angleRand = w(angleRand); scaleRand = w(scaleRand); hueRand = w(hueRand); animRand = w(animRand); c0 = w(c0); c1 = w(c1); c2 = w(c2); pdrift = w(pdrift); pphase = w(pphase); pk = w(pk); bx = w(bx); bz = w(bz);
+      startCol = w(startCol, 4); outR = w(outR); outG = w(outG); outB = w(outB); outA = w(outA); outSz = w(outSz); outTv = w(outTv); sides = w(sides, NH || 1); first = w(first);
+      for (const [k, x] of [['alive', 1], ['pos', 3], ['size', 1], ['angle', 1], ['color', 4], ['frame', 1], ['vel', 3], ['age', 1]]) sim[k] = w(sim[k], x); }
+    for (let i = to; i < n; i++) { kill(i); sim.alive[i] = 0; }
+    n = to; sim.amount = n; sim.capacity = cap; return sim;
   };
   /** Unity's Clear(): every particle gone now, emitting left as it is (a world change takes a burst pool's drops). */
   sim.clear = () => { active.fill(0); live = 0; drawn.fill(0); emitted.fill(0); sim.active = sim.emitting; return sim; };

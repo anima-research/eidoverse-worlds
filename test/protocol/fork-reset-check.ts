@@ -137,12 +137,12 @@ ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { r
   ok(arch.length === 1 && fs.existsSync(path.join(W, "src", arch[0], "world.jsonl")) && readLog(fs.readFileSync(path.join(W, "src", arch[0], "world.jsonl"))).some((e) => e.kind === "say"),
     "RS3 the old log is archived beside it (chat and all), never deleted", arch);
   const { fold } = await import("../../shared/protocol/fold.js"); const fresh = fold(logOf("src"));
-  ok(fresh.worldId !== oldId && Object.keys(fresh.entities).length === 1, "RS4 a fresh world: a new genesis, nothing in it but @world", Object.keys(fresh.entities));
+  ok(fresh.worldId !== oldId && Object.keys(fresh.entities).sort().join() === "@world,key-light", "RS4 a fresh world: a new genesis, nothing in it but @world and the light a world is founded with", Object.keys(fresh.entities));
   ok(founding("src")?.body?.args?.from?.world === oldId, "RS4 its founding act names the world it replaced", founding("src")?.body?.args?.from);
   const roles = Object.entries(fresh.entities["@world"].c).filter(([k, v]) => k.startsWith("roles:") && v.role === "owner").length;
   ok(roles === 2, "RS5 both owners are still owners", fresh.entities["@world"].c);
   const again = await sock(S.port); const ja = await again.join("src", "Ann");
-  ok(!!ja.snapshot && ja.snapshot.yourRights?.role === "owner" && Object.keys(ja.snapshot.state ?? { x: 1 }).filter((x) => x !== "@world").length === 0, "RS6 rejoining finds the fresh, empty world, still Ann's", [ja.errors, ja.snapshot?.yourRights]);
+  ok(!!ja.snapshot && ja.snapshot.yourRights?.role === "owner" && Object.keys(ja.snapshot.state ?? { x: 1 }).filter((x) => x !== "@world" && x !== "key-light").length === 0, "RS6 rejoining finds the fresh world (its founding light and nothing else), still Ann's", [ja.errors, ja.snapshot?.yourRights]);
   const w2 = await again.req("create", { id: "new-crate", model: MODEL });
   // the fresh world's scripts run (the server's tick and arrivals reach THIS world's script host, not the archived one's)
   const up = await again.req("upload", { text: 'world.on("enter", (e) => { world.set("self", "t/greet", { last: e.by }); });' });

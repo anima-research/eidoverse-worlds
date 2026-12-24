@@ -15,8 +15,8 @@ export function retireEmitter(handle, autos) {
 /** The world's emitter registry. `build(emitter, {id})` is the host's (THREE-bound) half: it returns, or resolves
  *  to, a handle `{mesh?, update?, hooks?, dispose()}`. `autos` is the per-frame hook array the frame loop drains.
  *  `apply(id, emitter)` is the only entry point the fold uses: the normalized emitter to attach or replace, `null`
- *  to end it. */
-export function makeEmitterRegistry({ autos, build, onError } = {}) {
+ *  to end it. `same(a, b)`: may the emitter running as `a` become `b` by its handle's retune(b)? Absent: every change is a new one. */
+export function makeEmitterRegistry({ autos, build, same, onError } = {}) {
   const live = new Map();
   let gen = 0;
 
@@ -26,6 +26,8 @@ export function makeEmitterRegistry({ autos, build, onError } = {}) {
     const key = keyOf(emitter);
     const cur = live.get(id);
     if (cur && cur.key === key) return cur.handle;
+    // the same one with other numbers goes on running and takes them (one still being made takes them when it is)
+    if (cur && emitter && same?.(cur.emitter, emitter)) { cur.key = key; cur.emitter = emitter; cur.handle?.retune(emitter); return cur.handle; }
 
     const mine = ++gen;
     if (cur) {
@@ -48,7 +50,7 @@ export function makeEmitterRegistry({ autos, build, onError } = {}) {
       retireEmitter(handle, autos);
       return null;
     }
-    slot.handle = handle;
+    slot.handle = handle; if (slot.emitter !== emitter) handle.retune(slot.emitter);
     return handle;
   }
 
@@ -71,9 +73,6 @@ export function makeEmitterRegistry({ autos, build, onError } = {}) {
     has: (id) => live.has(id),
     get: (id) => live.get(id)?.handle ?? null,
     emitterOf: (id) => live.get(id)?.emitter ?? null,
-    /** The same emitter stops or resumes spawning (emitters.js's playing-only path): the slot's key follows, so the bag it
-     *  now matches is recognised as already applied. */
-    setPlaying(id, on) { const s = live.get(id); if (!s) return false; s.emitter.playing = on; s.key = keyOf(s.emitter); s.handle?.setEmitting?.(on); return true; },
     get size() { return live.size; },
   };
 }

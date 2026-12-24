@@ -1,18 +1,17 @@
 import { sendOps } from './writes.js';
+import * as OP from '../../../shared/requests.js';
+import { withoutDropped } from '../../../shared/protocol/componentspec.js';
 import { bus, report } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { defsRegistry } from '../defs.js';
-import { flashHint } from '../ui/ui.js';
 import { selectRow } from './rows.js';
-import { previewSky, skyArgs, skyImpl, WEATHERS, CLOUDS, SKY_QUALITY, skyQuality, setSkyQuality,
-  CLOUD_QUALITY, getCloudChoice, setCloudQuality, cloudCap, skyInXR } from '../sky/sky.js';
-import { GRASS_QUALITY, getGrassQuality, setGrassQuality,
-  getGrassDensity, getGrassShed, getGrassApplied } from '../terrain.js';
-import { MODEL_QUALITY } from '../render/lod_policy.js';
+import { gradientBar } from './gradientbar.js';
+import { isGradient } from '../../../shared/gradient.js';
+import { previewSky, skyArgs, skyImpl, WEATHERS, CLOUDS } from '../sky/sky.js';
 import { loggedSky, skyPreviewing, skyRendering, skyDegraded, skyExtrasAvailable, getCloudQuality, cloudsOffByBudget } from '../sky/sky.js';
+import { loggedEnvironment, previewEnvironment } from '../sky/sky.js';
 import { effectiveClock } from '../../../shared/forecast.js';
 import { stateLines } from '../ui/statelines.js';
-import { modelQuality, dialModelQuality } from '../realize/models.js';
 
 const SLIDERS = [
   ['hours', 'Time', 0, 24, 0.1, 12],
@@ -21,8 +20,11 @@ const SLIDERS = [
   ['sun', 'Sun', 0, 2.5, 0.05, 1],
   ['ambient', 'Ambient', 0, 2.5, 0.05, 1],
   ['fill', 'Fill', 0, 2.5, 0.05, 1],
-  ['exposure', 'Exposure', 0.3, 1.8, 0.05, 1],
-  ['fog', 'Fog', 0, 3, 0.05, 1],
+];
+// the world's environment (its own component, not the sky's): written with a merge, only the fields you moved
+const ENV_SLIDERS = [
+  ['tonemapExposure', 'Exposure', 0.3, 1.8, 0.05, 1],
+  ['fogDensity', 'Fog', 0, 0.054, 0.001, 0.018],
 ];
 
 export function paintSky(body) {
@@ -47,8 +49,8 @@ export function paintSky(body) {
     if (!L) { lines.set('no sky logged yet', skyRendering() ? 'loading…' : null); return; }
     const a = L.args;
     const parts = [];
-    if (a.gradient) parts.push('gradient sky');
-    else if (a.system === 'skymesh') parts.push('basic sky');
+    if (a.system === 'skymesh') parts.push('basic sky');
+    if (a.color != null) parts.push(isGradient(a.color) ? 'gradient' : 'one colour');
     const ec = effectiveClock({ ...a, ts: L.t0 }, serverNow());
     if (ec.mode === 'real') parts.push(`real clock (${ec.tz})`);
     else {
@@ -57,7 +59,7 @@ export function paintSky(body) {
         + `${ec.mode === 'rated' ? ' (running)' : ''}${ec.requestedTz ? ` (tz ${ec.requestedTz} not recognised)` : ''}`);
     }
     if (a.weather) parts.push(a.weather);
-    const basic = a.system === 'skymesh' || !!a.gradient || !skyExtrasAvailable();
+    const basic = a.system === 'skymesh' || !skyExtrasAvailable();
     const clouds = basic ? a.clouds : (CLOUDS.includes(a.clouds) ? a.clouds : 'cumulus');
     if (clouds) parts.push(`clouds ${clouds}`);
     if (a.world && a.world !== 'earth') parts.push(a.world);
@@ -65,9 +67,9 @@ export function paintSky(body) {
     if (skyRendering()) you.push('loading…');
     if (skyPreviewing()) you.push('previewing (not logged)');
     else if (commit.classList.contains('dirty')) you.push("your unsaved edits aren't shown — a new sky was logged");
-    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your clouds⚙ is off)');
-    if (skyDegraded() && a.system !== 'skymesh' && !a.gradient) you.push("the basic sky (this GPU can't run the full one)");
-    else if (!skyExtrasAvailable() && a.system === 'eidoverse' && !a.gradient) you.push('built-in sky (detailed sky extras not installed)');
+    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your clouds setting in Video settings is off)');
+    if (skyDegraded() && a.system !== 'skymesh') you.push("the basic sky (this GPU can't run the full one)");
+    else if (!skyExtrasAvailable() && a.system === 'eidoverse') you.push('built-in sky (detailed sky extras not installed)');
     lines.set(parts.join(' · '), you.join(' · '));
   };
   bus.on('sky-state', readState);
@@ -83,7 +85,7 @@ export function paintSky(body) {
   };
 
   const gather = () => {
-    const a = { ...skyArgs(), ...local };
+    const a = { ...withoutDropped('sky', loggedSky()?.args ?? {}), ...local };
     for (const [key, , , , , dflt] of SLIDERS) {
       const v = Number(inputs[key].value);
       if (key === 'hours' || key === 'azimuth' || v !== dflt) a[key] = key === 'azimuth' ? v * Math.PI / 180 : v;
@@ -133,84 +135,16 @@ export function paintSky(body) {
   body.appendChild(clRow);
 
   const { row: syRow, select: sy } = selectRow('Sky', [['skymesh', 'SkyMesh (built-in)'], ['eidoverse', 'Detailed (extras)']], 'skymesh',
-    (v) => preview({ system: v, gradient: undefined }));
+    (v) => preview({ system: v }));
   body.appendChild(syRow);
-  const { row: sqRow, select: sq } = selectRow('Detail ⚙', SKY_QUALITY, skyQuality(), (v) => { setSkyQuality(v); flashHint(`sky detail ${v}: applies when the sky is next built (reload to see it now)`); });
-  sqRow.title = 'Local performance setting — not shared with the world'; void sq;
-  body.appendChild(sqRow);
-
-  const { row: cqRow, select: cq } = selectRow('Clouds ⚙', CLOUD_QUALITY, getCloudChoice(),
-    (v) => { setCloudQuality(v); flashHint(`clouds: ${v} (yours only). The first time a setting is used, your GPU may pause a few seconds to compile it`); });
-  cqRow.title = 'Local performance setting — not shared with the world';
-  body.appendChild(cqRow);
-  const cqNote = document.createElement('div');
-  cqNote.className = 'cloud-cap-note';
-  cqNote.style.cssText = 'font-size:10px;color:var(--dim);padding:0 2px 4px;line-height:1.35';
-  cqNote.hidden = true;
-  body.appendChild(cqNote);
-  let inXR = skyInXR();
-  const syncCap = () => {
-    const live = [...cq.options].find((o) => o.value === 'high');
-    if (live && live.disabled !== inXR) live.disabled = inXR;
-    const cap = cloudCap();
-    const text = inXR && cap ? `In VR your clouds run at medium (baked). High clouds march every pixel for each eye, which halves a headset's frame rate; your high setting comes back when you leave VR.` : '';
-    if (cqNote.textContent !== text) cqNote.textContent = text;
-    if (cqNote.hidden !== !text) cqNote.hidden = !text;
-    cq.value = getCloudChoice();
-  };
-  bus.on('xr:state', (on) => { inXR = !!on; syncCap(); });
-  bus.on('cloud-cap', syncCap);
-  syncCap();
-
-  const { row: gqRow, select: gq } = selectRow('Grass ⚙', GRASS_QUALITY, null, null);
-  gq.setAttribute('aria-label', 'grass quality — local only, never shared with the world');
-  const gqState = document.createElement('span');
-  gqState.style.cssText = 'margin-left:auto; white-space:nowrap; color:var(--accent); font-size:10px;';
-  gqState.setAttribute('aria-live', 'polite');
-  const gqStateEye = document.createElement('span');
-  gqStateEye.setAttribute('aria-hidden', 'true');
-  const gqStateEar = document.createElement('span');
-  gqStateEar.style.cssText = 'position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);';
-  gqState.append(gqStateEye, gqStateEar);
-  gqRow.appendChild(gqState);
-  const syncGrassRow = () => {
-    gq.value = getGrassQuality();
-    const shed = getGrassShed(), eff = getGrassDensity();
-    const active = shed < 1 && gq.value !== 'off';
-    const rep = getGrassApplied();
-    const bad = rep.field && rep.status !== 'applied';
-    if (bad) {
-      const names = rep.strokes.filter((s) => !s.ok).map((s) => s.stroke).join(', ');
-      gqStateEye.textContent = `⚠${rep.status}`;
-      gqStateEar.textContent = `grass cap ${gq.value} ${rep.status}` +
-        (names ? `: stroke ${names} has no working density dial` : '');
-      gqRow.title = `your cap asked for ×${eff} but the renderer did not fully apply it` +
-        ` (${rep.status}${names ? `: ${names}` : ''}) — affected strokes draw at their built density`;
-      return;
-    }
-    gqStateEye.textContent = active ? `⚙${shed}→${eff}` : '';
-    gqStateEar.textContent = active ? `auto governor dial ${shed}, drawing ${eff}` : '';
-    gqRow.title = active
-      ? `your cap: ${gq.value} — the auto governor's session dial is ×${shed}; the field draws the lower of the two`
-      : 'local performance setting — not shared with the world';
-  };
-  gq.onchange = () => {
-    setGrassQuality(gq.value);
-    syncGrassRow();
-    flashHint(`grass: ${gq.value} (yours only)`);
-  };
-  syncGrassRow();
-  bus.on('grass-budget', syncGrassRow);
-  body.appendChild(gqRow);
-
-  const { row: mqRow, select: mq } = selectRow('Models ⚙',
-    MODEL_QUALITY.map((v) => [v, v === 'auto' ? 'Auto' : v === 'full' ? 'Full detail' : 'Eco (reduce sooner)']),
-    modelQuality.quality,
-    (v) => flashHint(dialModelQuality(v)));
-  mq.setAttribute('aria-label', 'model detail tier — local only, never shared with the world');
-  mqRow.title = 'local performance setting — not shared with the world';
-  body.appendChild(mqRow);
-
+  // the sky's own colour: written as you let go (a merge of `color` alone), so each drag is one act and one undo, and the
+  // unsaved sliders stay unsaved
+  const bar = gradientBar({ label: 'Sky colour', none: 'The sky\'s own', ends: ['horizon', 'straight up'], start: { flat: 0x7fb2e5, gradient: [0xff7ab8, 0x4a2a8a] },
+    preview: (color) => previewSky({ ...gather(), color: color ?? undefined }).catch((e) => report('sky preview', e)),
+    commit: async (color) => { const before = loggedSky();
+      const r = await sendOps([OP.set('@world', 'sky', { color }, { merge: true })], { what: 'the sky colour', expect: false });
+      if (!r?.ok && loggedSky() === before && before) { bar.set(before.args.color); previewSky({ ...gather(), color: before.args.color }).catch((e) => report('sky preview', e)); } } });   // refused: what stands
+  body.appendChild(bar.el);
   const BASIC_ONLY = new Set(['azimuth', 'fill']);
   const basicRows = [];
   const syncBasicOnly = () => {
@@ -243,6 +177,36 @@ export function paintSky(body) {
     if (BASIC_ONLY.has(key)) basicRows.push({ row, input });
     body.appendChild(row);
   }
+  const envInputs = {}, envTouched = new Set();
+  let envDirty = false;
+  const envGather = () => Object.fromEntries([...envTouched].map((k) => [k, Number(envInputs[k].value)]));
+  for (const [key, label, min, max, step, dflt] of ENV_SLIDERS) {
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = min; input.max = max; input.step = step; input.value = dflt;
+    const val = document.createElement('span');
+    val.className = 'v';
+    val.textContent = dflt;
+    input.oninput = () => {
+      val.textContent = input.value;
+      envTouched.add(key); envDirty = true;
+      previewEnvironment({ ...loggedEnvironment(), ...envGather() });
+      commit.classList.add('dirty');
+    };
+    envInputs[key] = input;
+    const row = mkRow(label, input, val);
+    row.title = 'the world\'s environment, not the sky: it holds whatever lights the world';
+    body.appendChild(row);
+  }
+  const syncEnv = () => {
+    if (envDirty) return;
+    const e = loggedEnvironment();
+    for (const [key, , , , , dflt] of ENV_SLIDERS) {
+      envInputs[key].value = e[key] ?? dflt;
+      envInputs[key].parentNode.querySelector('.v').textContent = envInputs[key].value;
+    }
+  };
+  bus.on('environment-state', syncEnv);
   syncBasicOnly();
   bus.on('sky-ready', syncBasicOnly);
   bus.on('sky-state', syncBasicOnly);
@@ -296,11 +260,18 @@ export function paintSky(body) {
     commit.classList.remove('dirty');
     const seq = ++commitSeq;
     const before = loggedSky();
-    const r = await sendOps([{ verb: 'sky', args: gather() }], { what: 'the sky', expect: false });
+    const envPatch = envDirty && envTouched.size ? envGather() : null;
+    envDirty = false; envTouched.clear();   // clean at once, as the sky's mark is; a refusal makes it unsaved again
+    const ops = [{ verb: 'sky', args: gather() }, ...(envPatch ? [OP.set('@world', 'environment', envPatch, { merge: true })] : [])];
+    const r = await sendOps(ops, { what: envPatch ? 'the sky and its environment' : 'the sky', expect: false });
     if (seq !== commitSeq) return;
     // writes.js said why; never "logged" (G2-084). Unsaved again only if no log landed meanwhile (a timeout that landed,
     // or someone else's sky): then the log speaks, and an unsaved mark would sit over its values
-    if (!r?.ok) { if (loggedSky() === before) commit.classList.add('dirty'); return; }
+    if (!r?.ok) {
+      if (loggedSky() === before) commit.classList.add('dirty');
+      if (envPatch && !envDirty) { for (const k of Object.keys(envPatch)) envTouched.add(k); envDirty = true; commit.classList.add('dirty'); }
+      return;
+    }
     commit.textContent = '✓ Logged';
     loggedTimer = setTimeout(() => { commit.textContent = '✓ Log to world'; }, 1200);
   };
@@ -315,13 +286,14 @@ export function paintSky(body) {
     }
     if (a.weather) wx.value = a.weather;
     if (a.clouds) cl.value = a.clouds;
+    bar.set(a.color);
     sy.value = a.system === 'skymesh' || (!a.system && !skyExtrasAvailable()) ? 'skymesh' : 'eidoverse';
     const realTz = typeof a.tz === 'string' ? a.tz : '';
     ck.value = realTz;
     if (realTz && ck.value !== realTz) fillClocks();
     syncClockUi();
     syncBasicOnly();
-    syncGrassRow();
+    syncEnv();
   };
   body._sync();
   readState();

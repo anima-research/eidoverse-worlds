@@ -1,0 +1,427 @@
+// A LAMP'S SHADOW MAP IS DRAWN AGAIN ONLY WHEN SOMETHING IT SHOWS HAS CHANGED (client/lib/render/shadowcache.js).
+//
+// A point lamp's map is six passes of everything it reaches. Drawn every frame, one lamp was 90 to 160 draw calls in the greybox
+// room. Godot redraws a positional shadow only when it is dirty (renderer_scene_cull.cpp at 8f2e46bca3, :230-232, :1738-1746,
+// :3635-3670). Here, once a frame at scene.onBeforeRender, what each lamp's map would show is compared with what it showed, and the
+// changed ones are drawn there, at most the budget of them (oldest-stale first).
+//
+// A frame here is what the client does: updateRig (arms the check), the renderer's matrix update, the first view render's
+// scene.onBeforeRender (the check, and the drawing: `passes` counts the faces drawn). Rows read rigDebug().shadows.places[].cache.
+// Each boot state runs as a child (`--case <name>`).
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { plugin } from 'bun';
+import { stubResolve } from '../harness/stub.ts';
+import { suite } from '../gate/suite.ts';
+GlobalRegistrator.register();
+HTMLCanvasElement.prototype.getContext = function () { const a = new Proxy(function () {}, { get: (_t, k) => (k === 'width' ? 100 : a), apply: () => a, set: () => true }); return new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 100 }) : a), set: () => true }); };
+const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, '')}`;
+const ARGV = process.argv.slice(2);
+const argOf = (f) => { const i = ARGV.indexOf(f); return i < 0 ? null : ARGV[i + 1]; };
+const CASE = argOf('--case');
+
+// main: four shadowed lamps at full detail; default: the medium quality's; nocache: ?shadowcache=0, the lab's A/B switch
+const CASES = { main: { dial: '4', url: '' }, starve: { dial: '4', url: '' }, default: { dial: null, url: '' }, nocache: { dial: '4', url: '?shadowcache=0' } };
+
+if (CASE) {
+  const C = CASES[CASE];
+  globalThis.happyDOM?.setURL?.(`http://localhost/${C.url}`);
+  plugin({ name: 'core-stub', setup(build) {
+    stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
+    stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
+    stubResolve(build, /^(\.\.?\/)+(render\/)?warmqueue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
+    if (CASE === 'main') stubResolve(build, /^\.\/render\.js$/, () => ({ path: here('../stubs/render-world-stub.mjs') }));   // capture.js's renderWorld (SN1)
+  } });
+  localStorage.removeItem('ew-shadows');
+  localStorage.removeItem('ew-shadow-res');
+  if (C.dial == null) localStorage.removeItem('ew-lamp-shadows'); else localStorage.setItem('ew-lamp-shadows', C.dial);
+  const stub = await import('../stubs/core-stub.mjs');
+  const { THREE, camera, renderer } = stub;
+  // the stub's scene is inert; this one is a real graph, so the rig's rigGroup and the test's things live in it
+  const world = new THREE.Scene();
+  Object.assign(stub.scene, { add: (...o) => world.add(...o), remove: (...o) => world.remove(...o), children: world.children, visible: true, layers: world.layers });
+  const scene = stub.scene;
+  const rig = await import('../../client/lib/render/lightrig.js');
+  const { settings } = await import('../../client/lib/settings.js');
+  const rows = [];
+  const check = (name, ok, note = '') => rows.push([name, Boolean(ok), typeof note === 'string' ? note : JSON.stringify(note)]);
+  const out = () => { console.log(`__RESULT__${JSON.stringify(rows)}`); process.exit(0); };
+
+  camera.position.set(0, 1.6, 0); camera.updateMatrixWorld(true);   // looking down -Z
+  let passes = 0; renderer.render = () => { passes++; };   // a face of a lamp's map
+  let t = 1000;
+  /** One client frame (see the header); `cams` are the frame's view renders (an XR mirror is a second one). */
+  const frame = (ms = 16, cams = [camera]) => {
+    rig.updateRig(t += ms);
+    world.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+    for (const cam of cams) {
+      scene.onBeforeRender(renderer, scene, cam, null);
+    }
+  };
+  const frames = (n, ms) => { for (let i = 0; i < n; i++) frame(ms); };
+  const settle = () => { frames(3, 700); frames(4); };   // past a re-rank and a hand-over, then a few frames
+  const d = () => rig.rigDebug();
+  const row = (k) => d().shadows.places.find((p) => p.holder === k) ?? null, cache = (k) => row(k)?.cache ?? {};
+  const ho = (k) => cache(k)?.handoffs ?? NaN;
+  /** handoffs per key over `fn` (which runs frames) */
+  const over = (keys, fn) => { const a = keys.map(ho); fn(); return keys.map((k, i) => ho(k) - a[i]); };
+  const box = (pos, s = 0.5) => { const m = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), new THREE.MeshStandardMaterial()); m.position.set(...pos); m.castShadow = true; world.add(m); return m; };
+
+  if (CASE === 'nocache') {
+    rig.requestLight('room:a', { authored: true, intensity: 20, range: 5, shadows: true, pos: [0, 2, -4] });
+    settle(); const [n] = over(['room:a'], () => frames(10));
+    check('N1 ?shadowcache=0: a lamp\'s map is drawn every frame, and it casts', n === 10 && rig.shadowCacheOn() === false && row('room:a')?.drawing === true, { n, row: row('room:a') });
+    out();
+  }
+
+  if (CASE === 'default') {
+    // the body lamp, its skinned body round it: no world light asks
+    const bones = [new THREE.Bone()]; const skel = new THREE.Skeleton(bones);
+    const geo = new THREE.BoxGeometry(0.4, 1.6, 0.3);
+    const n = geo.attributes.position.count;
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(n * 4).fill(0), 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(n * 4).fill(0).map((_, i) => (i % 4 ? 0 : 1)), 4));
+    const body = new THREE.SkinnedMesh(geo, new THREE.MeshStandardMaterial()); body.add(bones[0]); body.bind(skel);
+    body.position.set(0, 0.8, -1.5); body.castShadow = true; world.add(body);
+    rig.requestLight('lamp:body:me:0', { keep: true, intensity: 8, range: 12, shadows: true, body: true, pos: [0, 1.3, -1.5] });
+    rig.requestLight('complight:room', { authored: true, intensity: 10, range: 6, pos: [2, 2, -3] });   // a world lamp that did not ask
+    box([0.5, 0.25, -2]);
+    settle();
+    const k = 'lamp:body:me:0';
+    check('D1 (setup) the body lamp alone has a map', d().shadows.places.filter((p) => p.holder).length === 1 && !!row(k), d().shadows.places);
+    const [n30] = over([k], () => frames(30));
+    check('D2 the body lamp lights a skinned, moving body: its map is drawn every frame', n30 === 30 && cache(k).reason === 'deforming', { n30, c: cache(k) });
+    out();
+  }
+
+  if (CASE === 'starve') {
+    // OVER BUDGET, THE VIEW GOES FIRST, AND NOTHING WAITS FOREVER: four casting lamps, each over a caster that moves every
+    // frame, two in view and two behind, budget 2. Ordered by staleness alone the four took turns (30 redraws of 60 each
+    // in view, cold read 12-07 exp-starve); left out of view for good, the two behind would never redraw.
+    const lamps = { 'front:1': [-2, 2, -4], 'front:2': [2, 2, -4], 'back:1': [-2, 2, 8], 'back:2': [2, 2, 8] };
+    for (const [k, pos] of Object.entries(lamps)) { rig.requestLight(k, { authored: true, intensity: 20, range: 3, shadows: true, pos }); box([pos[0], 0.25, pos[2]]).material.positionNode = { isNode: true }; }
+    settle();
+    const keys = Object.keys(lamps), n = over(keys, () => frames(60));
+    check('ST1 four dirty lamps, budget 2: the two in view redraw nearly every frame, and the two behind still redraw', rig.shadowUpdateBudget() === 2 && n[0] >= 56 && n[1] >= 56 && n[2] >= 1 && n[3] >= 1, Object.fromEntries(keys.map((k, i) => [k, n[i]])));
+    out();
+  }
+
+  // ---- CASE main ----
+  check('M0 (setup) the cache on, budget 2', d().shadows.cache?.on === true && d().shadows.cache?.budget === 2, d().shadows.cache);
+  rig.setShadowUpdateBudget(4);   // the rows below are about the dirty rule; the budget has its own section
+  rig.requestLight('room:a', { authored: true, intensity: 20, range: 5, shadows: true, pos: [0, 2, -4] });
+  rig.requestLight('room:b', { authored: true, intensity: 20, range: 5, shadows: true, pos: [3, 2, -12] });
+  const chair = box([0, 0.25, -4]);          // under lamp a, out of b's reach (8.5 m off, range 5)
+  const crate = box([-30, 0.25, -6]);        // out of every lamp's range
+  frame();
+  check('M9 the first frame a lamp asks, its map is drawn', (cache('room:a')?.handoffs ?? 0) >= 1 && (cache('room:b')?.handoffs ?? 0) >= 1, { a: cache('room:a'), b: cache('room:b') });
+  settle();
+
+  console.log('STILL ROOM');
+  { const seen0 = passes;
+    const [a, b] = over(['room:a', 'room:b'], () => frames(60));
+    check('M1c ...and no face of any map is drawn in those frames', passes === seen0 && seen0 > 0, { passes, seen0 });
+    check('M1 a still room: neither lamp\'s map is drawn again over 60 frames', a === 0 && b === 0, { a, b, ca: cache('room:a') });
+    check('M1b ...and both still cast', row('room:a').drawing && row('room:b').drawing, d().shadows.places.map((s) => s.drawing)); }
+
+  console.log('A CHAIR MOVED UNDER LAMP A');
+  { chair.position.x += 0.3;
+    const [a1, b1] = over(['room:a', 'room:b'], () => frame());
+    check('M2 the chair moved: lamp a redraws that frame, lamp b does not', a1 === 1 && b1 === 0, { a1, b1 });
+    check('M2b ...the reason is its matrix', cache('room:a').reason === 'matrix', cache('room:a'));
+    const [a2] = over(['room:a'], () => frames(30));
+    check('M2c ...and then it stops', a2 === 0, { a2 });
+    chair.rotation.y = 0.4;
+    const [a3] = over(['room:a'], () => frame());
+    check('M2d a turn in place is a move', a3 === 1, { a3 });
+    // an unlamped body (casters.js: render layer 2, which point lamps' shadowCasterMask leaves out) is drawn in no point
+    // lamp's map, so its walking dirties none
+    const walker = box([0.4, 0.25, -4]); walker.userData.renderLayers = 2; frames(3);
+    walker.position.x += 0.3; walker.rotation.y = 0.7;
+    const [a4] = over(['room:a'], () => frames(5));
+    check('M2e a body that wears no lamp walks under lamp a: the point map does not redraw (bodies cast from the sun and spots only)', a4 === 0, { a4, c: cache('room:a') });
+    walker.removeFromParent(); frames(2); }
+
+  console.log('A CRATE MOVED OUT OF EVERY LAMP\'S RANGE');
+  { crate.position.set(-0.5, 0.25, -14.5);   // into b's range (12 m, 3 m to the side)
+    const [a2, b2] = over(['room:a', 'room:b'], () => frames(3));
+    check('M3b moved INTO lamp b\'s range: b redraws once, a not', b2 === 1 && a2 === 0 && cache('room:b').reason === 'casters', { a2, b2, c: cache('room:b') });
+    crate.position.set(-30, 0.25, -6);
+    const [b3] = over(['room:b'], () => frames(3));
+    check('M3c ...and out of it again: b redraws once (the shadow it left must go)', b3 === 1, { b3 }); }
+
+  console.log('THE HOLDER');
+  { rig.updateRequest('room:a', { pos: [0.2, 2, -4] });
+    const [a] = over(['room:a'], () => frames(3));
+    check('M4 the holder moves: a redraw, reason light', a === 1 && cache('room:a').reason === 'light', { a, c: cache('room:a') });
+    rig.updateRequest('room:a', { range: 4 });
+    const [a2] = over(['room:a'], () => frames(3));
+    check('M4b its range changes (the far plane): a redraw', a2 === 1 && cache('room:a').reason === 'range', { a2, c: cache('room:a') });
+    rig.updateRequest('room:a', { range: 5 }); frames(3);
+    rig.releaseLight('room:a');
+    rig.requestLight('room:a2', { authored: true, intensity: 20, range: 5, shadows: true, pos: [0.2, 2, -4] });   // the same place
+    settle();
+    check('M4c another lamp takes the place in the same spot: its map is its own drawing', ho('room:a2') >= 1 && row('room:a2').drawing, row('room:a2')); }
+  const A = 'room:a2';
+
+  console.log('A CASTER APPEARS, LEAVES, FLIPS, FADES');
+  { const stool = box([0.5, 0.25, -3.5]);
+    const [a] = over([A], () => frames(3));
+    check('M5 a caster appears in range: one redraw', a === 1 && cache(A).reason === 'casters', { a, c: cache(A) });
+    stool.castShadow = false;
+    const [a2] = over([A], () => frames(3));
+    check('M5b it stops casting (castShadow false): one redraw', a2 === 1, { a2 });
+    stool.castShadow = true; frames(2);
+    const g = new THREE.Group(); world.add(g); g.add(stool); frames(2);
+    g.visible = false;
+    const [a4] = over([A], () => frames(3));
+    check('M5d its parent is hidden: one redraw', a4 === 1, { a4 });
+    g.visible = true; frames(2);
+    world.remove(g); frames(3);
+    // the caster budget's own fade: a registered thing dithers in over FADE_MS through userData.shadowFade
+    const thing = new THREE.Group(); thing.position.set(-0.6, 0.25, -4.2);
+    const mat = new THREE.MeshStandardMaterial(); mat.userData.shadowFade = true;
+    thing.add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), mat)); world.add(thing); thing.updateMatrixWorld(true);
+    rig.registerCaster('fade-thing', thing);
+    const tick = async (ms) => { frame(ms); for (let i = 0; i < 4; i++) await Promise.resolve(); };
+    for (let i = 0; i < 10 && !d().casterList.find((c) => c.id === 'fade-thing')?.casting; i++) await tick(310);   // warm, then flip (the fade starts at 0)
+    const casting = () => d().casterList.find((c) => c.id === 'fade-thing');
+    check('M5f (setup) the budget flips it on and it fades in', casting()?.casting === true, casting());
+    let n = 0, fading = 0; const h0 = ho(A);
+    for (let i = 0; i < 30; i++) { const f0 = casting().fade; await tick(16); if (casting().fade !== f0) fading++; }
+    n = ho(A) - h0;
+    check('M5g it redraws through the fade (every frame the dither moves), then stops', fading > 3 && n >= fading - 1 && n <= fading + 1 && casting().fade === 1, { n, fading, fade: casting().fade, reason: cache(A).reason });
+    const [a6] = over([A], () => frames(20));
+    check('M5h ...and holds once it is in', a6 === 0, { a6 });
+    rig.releaseCaster('fade-thing'); world.remove(thing); frames(3); }
+
+  console.log('THINGS THAT MOVE WITHOUT THEIR MATRIX');
+  { const geo = new THREE.BoxGeometry(0.4, 1.6, 0.3); const n = geo.attributes.position.count;
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(n * 4).fill(0), 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(n * 4).fill(0).map((_, i) => (i % 4 ? 0 : 1)), 4));
+    const bone = new THREE.Bone(); const sk = new THREE.SkinnedMesh(geo, new THREE.MeshStandardMaterial()); sk.add(bone); sk.bind(new THREE.Skeleton([bone]));
+    sk.castShadow = true; sk.position.set(1, 0.8, -4); world.add(sk);
+    const [a, b] = over([A, 'room:b'], () => frames(20));
+    check('M6 a skinned caster in range: its lamp redraws every frame', a === 20 && cache(A).reason === 'deforming', { a, c: cache(A) });
+    check('M6b ...the lamp it is not in range of does not', b === 0, { b });
+    sk.position.set(40, 0.8, -4); frames(2);
+    const [a2] = over([A], () => frames(20));
+    check('M6c the skinned caster walks out of range: no redraws', a2 === 0, { a2 });
+    world.remove(sk);
+    const wind = new THREE.MeshStandardMaterial(); wind.positionNode = { isNode: true };   // a vertex-stage position node (wind)
+    const bush = box([-1, 0.3, -4]); bush.material = wind; frames(2);
+    const [a3] = over([A], () => frames(10));
+    check('M6d a wind (vertex position node) caster in range: every frame', a3 === 10, { a3 });
+    world.remove(bush); frames(2);
+    const mgeo = new THREE.BoxGeometry(0.5, 0.5, 0.5); mgeo.morphAttributes.position = [mgeo.attributes.position.clone()];
+    const blob = new THREE.Mesh(mgeo, new THREE.MeshStandardMaterial()); blob.castShadow = true; blob.position.set(1, 0.3, -3.6); blob.updateMorphTargets(); world.add(blob); frames(3);
+    blob.morphTargetInfluences[0] = 0.5;
+    const [a5] = over([A], () => frames(3));
+    check('M6f a morph influence changes: one redraw', a5 === 1 && cache(A).reason === 'morph', { a5, c: cache(A) });
+    world.remove(blob); frames(2);
+    // vegetation.js's stems as built: identity instances, frustumCulled off, each placed by its vertex stage (here
+    // wherever the field is); the object itself sits 40 m off, so its own sphere says out of every lamp's reach
+    const stems = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.6, 0.05), wind, 8);
+    for (let i = 0; i < 8; i++) stems.setMatrixAt(i, new THREE.Matrix4());
+    stems.frustumCulled = false; stems.castShadow = true; stems.position.set(-40, 0, -4); world.add(stems); frames(2);
+    const [a6] = over([A], () => frames(10));
+    check('M6g an uncullable vertex-placed caster with no sphere of its own (stems) redraws every frame', a6 === 10, { a6 });
+    stems.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.3, 0), 2); frames(2);   // flora.js wireFieldCulling's field sphere, 40 m off
+    const [a7] = over([A], () => frames(10));
+    stems.boundingSphere = null; stems.count = 0; frames(2);   // a field that placed nothing (vegetation.js warns, and builds it)
+    const [a8] = over([A], () => frames(10));
+    check('M6h ...given a sphere of its own out of reach, or no copies to draw: none', a7 === 0 && a8 === 0, { a7, a8 });
+    world.remove(stems); frames(2);
+    // an uncullable skinned body (a VRM: frustumCulled off, its sphere computed and doubled) far from every lamp
+    const vgeo = new THREE.BoxGeometry(0.4, 1.6, 0.3); const vn = vgeo.attributes.position.count;
+    vgeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(vn * 4).fill(0), 4));
+    vgeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(vn * 4).fill(0).map((_, i) => (i % 4 ? 0 : 1)), 4));
+    const vbone = new THREE.Bone(); const vrm = new THREE.SkinnedMesh(vgeo, new THREE.MeshStandardMaterial()); vrm.add(vbone); vrm.bind(new THREE.Skeleton([vbone]));
+    vrm.castShadow = true; vrm.frustumCulled = false; vrm.position.set(40, 0.8, -4); world.add(vrm); frames(2);
+    const [a9] = over([A], () => frames(10));
+    world.remove(vrm); frames(2);
+    // a plain mesh far from every lamp, made uncullable and back (xr.js compileEverything does this to every mesh)
+    const all = () => d().shadows.places.reduce((n, x) => n + (x.cache?.handoffs ?? 0), 0);
+    const far = box([-40, 0.25, -4]); frames(3);
+    const h0 = all(); far.frustumCulled = false; frames(3); far.position.x += 0.5; frames(3); far.frustumCulled = true; frames(3);
+    const a10 = all() - h0;
+    world.remove(far); frames(2);
+    check('M6i ...but an uncullable skinned body or plain mesh far from every lamp redraws none', a9 === 0 && a10 === 0, { skinned: a9, plain: a10 }); }
+
+  console.log('SWAPS');
+  { chair.geometry = new THREE.BoxGeometry(0.6, 0.6, 0.6);
+    const [a] = over([A], () => frames(3));
+    check('M7 a geometry swap on a caster (a load finishing, a reshape): one redraw', a === 1 && cache(A).reason === 'geometry', { a, c: cache(A) });
+    chair.geometry.attributes.position.needsUpdate = true;
+    const [a2] = over([A], () => frames(3));
+    check('M7b its positions edited in place: one redraw', a2 === 1 && cache(A).reason === 'geometry', { a2, c: cache(A) });
+    chair.material = new THREE.MeshPhysicalMaterial();   // the transmission upgrade swaps a material
+    const [a3] = over([A], () => frames(3));
+    check('M7c a material swap: one redraw', a3 === 1 && cache(A).reason === 'material', { a3, c: cache(A) });
+    chair.material.alphaTest = 0.5;
+    const [a4] = over([A], () => frames(3));
+    check('M7d an alpha-test change on its material: one redraw', a4 === 1, { a4 });
+    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial(), 4);
+    inst.castShadow = true; for (let i = 0; i < 4; i++) inst.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i * 0.3, 0.1, -4.5)); inst.computeBoundingSphere(); world.add(inst); frames(3);
+    inst.setMatrixAt(0, new THREE.Matrix4().makeTranslation(-0.3, 0.1, -4.5)); inst.instanceMatrix.needsUpdate = true;
+    const [a5] = over([A], () => frames(3));
+    check('M7e an InstancedMesh\'s copies move: one redraw', a5 === 1 && cache(A).reason === 'instances', { a5, c: cache(A) });
+    world.remove(inst); frames(2); }
+
+  console.log('THE VIEWER\'S DIALS');
+  { rig.setShadows(false); frames(3);
+    rig.setShadows(true);
+    const [a] = over([A], () => frames(10));
+    check('M8 shadows off and on with nothing moved: the map is still good, and is not drawn again', a === 0 && row(A).drawing, { a, c: cache(A) });
+    rig.setShadows(false); frames(3); chair.position.x += 0.1; frames(2); rig.setShadows(true); const [a1] = over([A], () => frames(10));
+    check('M8a ...something moved meanwhile: one redraw', a1 === 1, { a1, c: cache(A) });
+    settings.set('shadows.spotResolution', 512);
+    const [a2] = over([A], () => frames(10));
+    check('M8b the resolution dial: one redraw at the new size', a2 === 1 && cache(A).reason === 'map' && row(A).map === Math.floor(512 / 3), { a2, row: row(A) });
+    settings.set('shadows.spotResolution', null); frames(3); }
+
+  console.log('SMALL LAMPS, LAYERS, HOLDS');
+  { rig.requestLight('room:tiny', { authored: true, intensity: 5, range: 1.5, shadows: true, pos: [-1.5, 1, -6] });
+    settle();
+    const [n] = over(['room:tiny'], () => frames(30));
+    check('M11 a lamp of range 1.5 holds still ', n === 0 && row('room:tiny').far === 1.5, row('room:tiny'));
+    rig.releaseLight('room:tiny'); settle();
+    camera.layers.enable(3);
+    const [a] = over([A], () => frames(3));
+    check('M12 the view camera\'s layers change (three\'s shadow camera borrows them): one redraw', a === 1 && cache(A).reason === 'layers', { a, c: cache(A) });
+    camera.layers.disable(3); frames(3);
+    chair.layers.set(5);
+    const [a2] = over([A], () => frames(3));
+    check('M12b a caster moved onto a layer the view does not see: one redraw', a2 === 1, { a2 });
+    chair.layers.set(0); frames(3);
+    rig.holdShadowCache(true);
+    chair.position.z -= 0.2;
+    const [a3] = over([A], () => frames(5));
+    check('M13 held (a debug A/B): no redraw is handed out', a3 === 0 && d().shadows.cache?.held === 1, { a3 });
+    rig.holdShadowCache(false);
+    const [a4, b4] = over([A, 'room:b'], () => frames(5));
+    check('M13b released: every lamp\'s map is drawn once', a4 === 1 && b4 === 1 && cache('room:b').reason === 'release', { a4, b4, c: cache('room:b') }); }
+
+  console.log('ONE DECISION A FRAME (XR: the eyes, then the desktop mirror)');
+  { chair.position.z += 0.2;
+    const desk = new THREE.PerspectiveCamera(); desk.position.set(0, 3, 3); desk.updateMatrixWorld(true);
+    const wind = new THREE.MeshStandardMaterial(); wind.positionNode = { isNode: true };
+    const fern = box([0.8, 0.3, -4.4]); fern.material = wind;   // dirty every frame: a second check WOULD redraw it
+    const before = passes, h0 = ho(A);
+    frame(16, [camera, desk]);
+    check('M14 a second view camera in the same frame (the XR desktop mirror) draws no second map', passes - before === 6 && ho(A) - h0 === 1, { passes: passes - before });
+    world.remove(fern);
+    scene.overrideMaterial = new THREE.MeshBasicMaterial(); rig.updateRig(t += 16); chair.position.z -= 0.2; world.updateMatrixWorld(true);
+    scene.onBeforeRender(renderer, scene, camera, null);   // a shadow pass renders the scene with an override material
+    const h1 = ho(A);
+    scene.overrideMaterial = null;
+    renderer._compilationPromises = []; scene.onBeforeRender(renderer, scene, camera, null); const h2 = ho(A); renderer._compilationPromises = null;   // programs made ahead run the hook too, and draw nothing
+    scene.onBeforeRender(renderer, scene, camera, null);
+    check('M14b a shadow pass, or a compile, is never the deciding render: the next view is', h1 === h0 + 1 && h2 === h1 && ho(A) === h1 + 1 && cache(A).reason === 'matrix', { h0, h1, h2, c: cache(A) });
+    const glass = new THREE.PerspectiveCamera(); glass.userData.renderLane = 'mirror'; glass.position.set(0, 1, -30); glass.updateMatrixWorld(true);
+    chair.position.z += 0.2; const p1 = passes, a1 = ho(A); frame(16, [glass]); const p2 = passes, a2 = ho(A); frame(16, [glass, camera]);
+    check('M14c a mirror\'s picture, drawn before the view with your own body shown in it, draws no map: the view after it does', p2 === p1 && a2 === a1 && ho(A) === a1 + 1 && passes === p1 + 6, { mirror: p2 - p1, both: passes - p2 }); chair.position.z -= 0.2;
+    frames(3); }
+
+  console.log('A CAPTURE RIGHT AFTER A CASTER MOVES');
+  { const { captureFrame } = await import('../../client/lib/render/capture.js');
+    renderer.domElement = { toDataURL: () => 'data:image/png;base64,' + 'A'.repeat(2400) };
+    globalThis.__renderWorld = () => { world.updateMatrixWorld(true); scene.onBeforeRender(renderer, scene, camera, null); };
+    chair.position.z += 0.2; frames(2);
+    chair.position.z -= 0.2;
+    const h0 = ho(A); captureFrame();   // no rig update between (the snap path: net_capture.js, outside the frame loop)
+    check('SN1 a capture right after a caster moves asks its lamp\'s map to redraw for that render', ho(A) - h0 === 1, { handoffs: ho(A) - h0, c: cache(A) });
+    frames(3); }
+
+  console.log('THE CASTER BUDGET\'S REACH RULE');
+  { rig.requestLight('far:lamp', { authored: true, intensity: 40, range: 6, shadows: true, pos: [150, 1, 0] });   // outside the sun's ±46 m box
+    settle();
+    const g = new THREE.Group(); g.position.set(150.5, 0.5, 0); g.add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshStandardMaterial())); world.add(g); g.updateMatrixWorld(true);
+    rig.registerCaster('by-far', g);
+    for (let i = 0; i < 6; i++) { frame(310); for (let j = 0; j < 4; j++) await Promise.resolve(); }
+    const c = d().casterList.find((x) => x.id === 'by-far');
+    check('M15 a thing by a shadowed lamp is in shadow reach and casts', c?.casting === true, c);
+    rig.releaseCaster('by-far'); world.remove(g); rig.releaseLight('far:lamp'); settle(); }
+
+  console.log('OUT OF VIEW');
+  { // a screenshot or the XR mirror draws from another pose with no frame between (render-real LS5 is the pixel row)
+    rig.requestLight('room:behind', { authored: true, intensity: 20, range: 3, shadows: true, pos: [0, 1, 8] });   // 8 m behind the eye
+    settle();
+    const k = 'room:behind', near = box([0.3, 0.25, 8]); frames(2);
+    near.position.x += 0.2;
+    const [n] = over([k], () => frame());
+    check('M10 a caster moves by a lamp whose whole range is behind the viewer: it redraws that frame all the same', n === 1 && cache(k).stale === false, { n, c: cache(k) });
+    world.remove(near); rig.releaseLight(k); settle(); }
+
+  console.log('A CASTING SPOT IS CACHED TOO');
+  { const down = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];   // -Z turned to point straight down
+    rig.requestLight('spot:desk', { authored: true, intensity: 30, range: 5, shadows: true, pos: [1, 3, -5], q: down, spot: { angle: 0.6, inner: 0.4 } });
+    settle();
+    const srow = () => row('spot:desk');
+    const sho = () => srow()?.cache?.handoffs ?? NaN;
+    check('SC0 (setup) the spot has a map and draws', srow()?.drawing === true, d().shadows.places);
+    const h0 = sho(); frames(30);
+    check('SC1 a still spot: no redraw over 30 frames', sho() - h0 === 0, srow());
+    const lamp = box([1.2, 0.25, -5.2]); lamp.userData.renderLayers = 2;   // a body that wears no lamp: spots still see it
+    frames(1); const h1 = sho(); frames(3);
+    lamp.position.x += 0.2; const h2 = sho(); frame();
+    check('SC2 a caster moved in its range (a body with no lamp, which casts from spots): one redraw, reason matrix', sho() - h2 === 1 && srow().cache.reason === 'matrix', { c: srow()?.cache, settled: h2 - h1 });
+    rig.updateRequest('spot:desk', { q: [-0.6, 0, 0, 0.8] }); frames(1); const h3 = sho(); void h3;
+    check('SC3 the spot turns (its cone points elsewhere): a redraw, reason cone', srow()?.cache?.reason === 'cone', srow());
+    frames(5); const h4 = sho(); const past = box([4.6, 0.25, -5]); frames(3); past.position.x += 0.1; frames(3); const h5 = sho(); world.remove(past); frames(3);
+    check('SC5 something moves in the spot\'s range but outside its cone: its map is not drawn', h5 === h4, { h4, h5 });
+    rig.updateRequest('spot:desk', { spot: { angle: 0.4, inner: 0.3 } }); frames(3);
+    check('SC4 its angle changes: one redraw, reason cone', sho() - h5 === 1 && srow().cache.reason === 'cone', srow());
+    world.remove(lamp); rig.releaseLight('spot:desk'); settle(); }
+
+  console.log('THE BUDGET');
+  { // four slots, each kept dirty by a skinned body walking among them
+    for (const [i, p] of [[0, [-1.5, 2, -6]], [1, [1.5, 2, -6]], [2, [-1.5, 2, -12]], [3, [1.5, 2, -12]]]) rig.requestLight(`bud:${i}`, { authored: true, keep: true, intensity: 30, range: 4, shadows: true, pos: p });
+    rig.releaseLight(A); rig.releaseLight('room:b');
+    settle();
+    const keys = [0, 1, 2, 3].map((i) => `bud:${i}`);
+    check('B0 (setup) the four lamps have a map each', keys.every((k) => row(k)?.drawing), keys.map(row));
+    const geo = new THREE.BoxGeometry(0.4, 1.6, 0.3); const n = geo.attributes.position.count;
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(n * 4).fill(0), 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(n * 4).fill(0).map((_, i) => (i % 4 ? 0 : 1)), 4));
+    const bone = new THREE.Bone(); const walker = new THREE.SkinnedMesh(geo, new THREE.MeshStandardMaterial()); walker.add(bone); walker.bind(new THREE.Skeleton([bone]));
+    walker.castShadow = true; walker.position.set(0, 0.8, -9); world.add(walker);
+    rig.setShadowUpdateBudget(1);
+    frames(4);
+    const seq = [];
+    for (let f = 0; f < 8; f++) { const h = keys.map(ho); frame(); seq.push(keys.map((k, i) => ho(k) - h[i])); }
+    const per = keys.map((_, i) => seq.reduce((s, r) => s + r[i], 0));
+    check('B1 four dirty slots, budget 1: one redraw a frame', seq.every((r) => r.reduce((a, b) => a + b, 0) === 1), seq);
+    check('B1b ...each redraws once every 4 frames, in turn, none starved', per.every((p) => p === 2) && seq.slice(0, 4).every((r, f) => r.indexOf(1) === seq[f + 4].indexOf(1)), { per, seq });
+    check('B1c ...the readout shows it (redraws and deferrals in the last second)', keys.every((k) => cache(k).deferred1s > 0 && cache(k).redraws1s > 0), keys.map((k) => cache(k)));
+    rig.setShadowUpdateBudget(4);
+    const [x0, x1, x2, x3] = over(keys, () => frames(5));
+    check('B2 budget = N: every dirty slot redraws every frame (the unbudgeted rule)', [x0, x1, x2, x3].every((v) => v === 5), [x0, x1, x2, x3]);
+    world.remove(walker);
+    rig.setShadowUpdateBudget(1); frames(10);
+    // a crate in reach of bud:0 and bud:1 (not 2 and 3) moves one frame and back the next: the one that waited is clean again
+    const crate2 = box([0, 0.25, -6]); frames(10);
+    crate2.position.x += 0.3;
+    const h = keys.map(ho); frame();
+    const first = keys.findIndex((k, i) => ho(k) - h[i] === 1);
+    const waiting = keys.filter((k, i) => i !== first && cache(k).stale);
+    crate2.position.x -= 0.3;
+    const h2 = keys.map(ho); frames(4);
+    const after = keys.map((k, i) => ho(k) - h2[i]);
+    check('B3 (setup) the move dirtied two slots, one drew and one waited', first >= 0 && waiting.length === 1, { first, waiting });
+    check('B3b the waiting slot, clean again when the crate went back, does not redraw', after[keys.indexOf(waiting[0])] === 0 && !cache(waiting[0]).stale, { after, w: cache(waiting[0]) });
+    check('B3c the one that drew the moved crate redraws once more (it went back)', after[first] === 1, { after });
+    check('B4 the budget never goes below 1', (rig.setShadowUpdateBudget(0), rig.shadowUpdateBudget()) === 1);
+    rig.setShadowUpdateBudget(4); }
+  out();
+}
+
+// ---- the parent: every case, as a child process ----
+const S = suite('shadow-cache');
+for (const name of Object.keys(CASES)) {
+  const p = Bun.spawnSync([process.execPath, import.meta.path, '--case', name], { stdout: 'pipe', stderr: 'pipe', env: process.env });
+  const text = p.stdout.toString();
+  const line = text.split('\n').find((l) => l.startsWith('__RESULT__'));
+  if (!line || p.exitCode !== 0) { S.check(`case ${name} ran`, false, `exit ${p.exitCode}: ${(text + p.stderr.toString()).slice(-1500)}`); continue; }
+  for (const [what, ok, note] of JSON.parse(line.slice('__RESULT__'.length))) S.check(`[${name}] ${what}`, ok, note);
+}
+S.done();

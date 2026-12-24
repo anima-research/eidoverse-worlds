@@ -147,6 +147,61 @@ console.log("\nedits → the fewest door ops:");
   const rL = editOps(lamp, "lamp", { "light.intensity": "-=10%", "light.daytime": true, "light.color": "#00ff00" });
   const lv = sets(rL, "light");
   check("light edits = ONE set light: intensity 18, daytime full (was day:false), color parsed, range and important kept", lv.length === 1 && flat(rL.ops).length === 1 && lv[0].args.value.intensity === 18 && lv[0].args.value.daytime === "full" && lv[0].args.value.color === 0x00ff00 && lv[0].args.value.range === 6 && lv[0].args.value.important === true, JSON.stringify(lv));
+  // the Light card's kind, cone and shadows (review 12-10: "light.kind: no such field"); rows follow the kind, as Unity's Light
+  { const store = (over: any, L: any = { intensity: 20 }) => { const g = inspectSchema({ ...lamp, light: L }, "k", { giOver: () => over }); return [fieldAt(g, "light.status")?.value, fieldAt(g, "light.store")?.label]; };
+    check("a lamp in a GI volume says where its bake stands and can bake it again; one in none, and a sun, say nothing",
+      store({ is: "stale", why: "x" }).join() === "out of date,Bake" && store({ is: "none" })[1] === "Bake" && !store(null)[1] && !store({ is: "baked" }, { kind: "directional", intensity: 2 })[1]); }
+  const kinds = (L: any) => { const g = inspectSchema({ ...lamp, light: L }, "k"); return ["kind", "range", "angle", "inner", "projector", "shadows", "size", "daytime", "bakeMode", "skyMode", "angularDistance"].map((k) => fieldAt(g, `light.${k}`) ? k : "-").join(" "); };
+  const rK = editOps(lamp, "lamp", { "light.kind": "spot", "light.angle": 30, "light.inner": 10, "light.shadows": true }), kv = sets(rK, "light")[0]?.args.value;
+  const rKx = editOps(lamp, "lamp", { "light.kind": "area" });
+  const sunL = { ...lamp, light: { kind: "directional", intensity: 2 } }, rS = editOps(sunL, "k", { "light.skyMode": "light-and-sky" });
+  { const old = { ...lamp, light: { kind: "directional", intensity: 2, skyMode: "light-and-sky" } }, w = sets(editOps(old, "k", { "light.intensity": 3 }), "light")[0]?.args.value;
+    check("a sun put in the sky is coloured by the air from then on, and one that was there keeps the colour it was given (R 12-23)", sets(rS, "light")[0]?.args.value.atmosphere === true && w?.intensity === 3 && w.atmosphere === undefined
+      && fieldAt(inspectSchema(old, "k"), "light.atmosphere")?.t === "check" && !fieldAt(inspectSchema(sunL, "k"), "light.atmosphere")); }
+  check("light kind, cone and shadows: point shows kind/range/shadows, spot adds the cone, a sun drops reach, cone, shadows and the day cycle and has its part in the sky, a list that can be picked from; one edit makes a point a spot with a 30° cone (inner 10°) that casts; an unknown kind is refused",
+    kinds({ intensity: 20 }) === "kind range - - - shadows size daytime bakeMode - -" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner projector shadows size daytime bakeMode - -" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - - - - - skyMode angularDistance"
+      && fieldAt(inspectSchema(sunL, "k"), "light.skyMode")?.t === "enum" && !rS.errors.length && sets(rS, "light")[0]?.args.value.skyMode === "light-and-sky"
+      && fieldAt(inspectSchema({ ...lamp, light: { kind: "spot", angle: 0.5 } }, "k"), "light.angle")?.value === 0.5 && fieldAt(inspectSchema(lamp, "lamp"), "light.kind")?.value === "point"
+      && !rK.errors.length && kv?.kind === "spot" && near(kv.angle, Math.PI / 6, 1e-6) && near(kv.inner, Math.PI / 18, 1e-6) && kv.shadows === true && kv.range === 6
+      && rKx.errors.length === 1 && !rKx.ops.length,
+    JSON.stringify({ point: kinds({ intensity: 20 }), spot: kinds({ kind: "spot" }), sun: kinds({ kind: "directional" }), errs: [rK.errors, rKx.errors], kv }));
+  { const says = (ent: any, live = {}) => (inspectSchema(ent, "k", live).groups.find((g: any) => g.group === "light")?.fields.find((f: any) => f.label === "mode") as any), cart = { pos: [0, 0, 0], motion: { type: "spin" } };
+    const still = says(lamp), carried = says({ ...lamp, grabbable: {} }), riding = says({ ...lamp, parent: { to: "cart" } }, { world: { cart } }), set = editOps(lamp, "lamp", { "light.bakeMode": "disabled" });
+    check("a lamp's card offers Realtime, Mixed and Baked; one that moves, itself or on what carries it, says it is Realtime, and offers nothing",
+      still?.t === "enum" && still.value === "dynamic" && [carried, riding].every((f) => f?.t === "info" && /Realtime/.test(f.value) && /moves/.test(f.value)) && sets(set, "light")[0]?.args.value.bakeMode === "disabled" && sets(editOps(lamp, "lamp", { "light.bakeMode": "static" }), "light")[0]?.args.value.bakeMode === "static" && editOps(lamp, "lamp", { "light.bakeMode": "baked" }).errors.length === 1, JSON.stringify([still, carried, riding, set])); }
+  // round 2 (cold read S6, S9): a kind brings its own brightness; a field the kind doesn't read is refused; a spot's inner stays inside its cone
+  { const iv = (r: any) => sets(r, "light")[0]?.args.value?.intensity;
+    const toSun = editOps(lamp, "lamp", { "light.kind": "directional" }), toSunAt = editOps(lamp, "lamp", { "light.kind": "directional", "light.intensity": 4 });
+    const toLamp = editOps({ ...lamp, light: { kind: "directional", intensity: 2.6 } }, "s", { "light.kind": "point" });
+    const coneOnPoint = editOps(lamp, "lamp", { "light.angle": 30 }), reachOnSun = editOps({ ...lamp, light: { kind: "directional", intensity: 2.6 } }, "s", { "light.range": 5 });
+    const spot = { ...lamp, light: { kind: "spot", intensity: 20, angle: Math.PI / 4, inner: 0.2 } };
+    const wide = editOps(spot, "sp", { "light.inner": 50 }), narrow = editOps(spot, "sp", { "light.angle": 5 }), fine = editOps(spot, "sp", { "light.inner": 30 });
+    const W = scratchWorld("editschema-cone"), made = W.call("create", { id: "$s", components: { light: { kind: "spot", angle: 0.5, inner: 0.6 } } }), sun = W.call("create", { id: "$d", components: { light: { kind: "directional" } } });
+    const sunI = sun.ok ? W.state().entities[sun.ids?.$d ?? Object.values(sun.ids ?? {})[0]]?.c.light?.intensity : null;
+    check("light by kind: a point made a sun takes 2.6 (the sky's noon), unless the edit sets one; a sun made a point takes 25.93; the door writes a new sun 2.6; a point refuses a cone and a sun a range; inner at or past the cone half-angle is refused (editor and door) with why, inside it is fine",
+      iv(toSun) === 2.6 && iv(toSunAt) === 4 && iv(toLamp) === 25.93 && sunI === 2.6
+        && !coneOnPoint.ops.length && /a point light doesn't use angle\. Only a spot light does/.test(coneOnPoint.errors[0] ?? "") && !reachOnSun.ops.length && /a directional light doesn't use range/.test(reachOnSun.errors[0] ?? "")
+        && !wide.ops.length && /inner angle \(50°\) must be smaller than its cone half-angle \(45°\)/.test(wide.errors.join(" ")) && !narrow.ops.length && narrow.errors.length === 1 && !fine.errors.length && fine.ops.length === 1
+        && !made.ok && made.refused?.code === "bounds" && /must be smaller than its cone half-angle/.test(made.refused?.reason ?? ""),
+      JSON.stringify({ toSun: iv(toSun), toSunAt: iv(toSunAt), toLamp: iv(toLamp), sunI, cone: coneOnPoint.errors, reach: reachOnSun.errors, wide: wide.errors, narrow: narrow.errors, fine: fine.errors, door: made.refused ?? made.ok })); }
+  // round 3/4 (cold reads S-1, S-4, B1): one default per kind for the card, and one table of what each kind reads; the door's resolve
+  // drops what the written kind doesn't read (a spot made a point loses its cone in the stored value), never refuses it
+  { const C = await import("../../shared/components.js"), Z = await import("../../shared/zone.js");
+    const sunRow = fieldAt(inspectSchema({ ...lamp, light: { kind: "directional", intensity: 1 } }, "s"), "light.intensity");
+    const W = scratchWorld("editschema-kinds"), idOf = (r: any) => Object.values(r.ids ?? {})[0] as string;
+    const sp = idOf(W.call("create", { id: "$sp", components: { light: { kind: "spot", intensity: 20, range: 6, angle: 0.5, inner: 0.1 } } }));
+    const lp = idOf(W.call("create", { id: "$lp", components: { light: { kind: "point", intensity: 20, range: 6, important: true } } }));
+    const sendAll = (id: string, edits: any) => { const r = editOps(W.state().entities[id].c, id, edits); return r.errors.length ? { errors: r.errors } : W.sendAll(r.ops); };
+    const toPoint: any = sendAll(sp, { "light.kind": "point" }), toSun: any = sendAll(lp, { "light.kind": "directional" });
+    const P = W.state().entities[sp].c.light, S = W.state().entities[lp].c.light;
+    const pt = W.call("create", { id: "$p", components: { light: { kind: "point", angle: 0.5 } } }), dl = W.call("create", { id: "$d", components: { light: { kind: "directional", range: 5, shadows: true } } });
+    const ptL = pt.ok ? W.state().entities[idOf(pt)]?.c.light : null, dlL = dl.ok ? W.state().entities[idOf(dl)]?.c.light : null;
+    const st = { entities: { s: { c: { light: { kind: "directional" }, transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } } };
+    check("one default and one table per kind: a sun's brightness resets to 2.6; through the door a spot made a point keeps its range and drops its cone, a lamp made a sun keeps only a sun's fields at 2.6; a point sent a cone and a sun sent a range and shadows are written without them, saying so; a sun with no intensity reads 2.6 in lightOf and lookOf",
+      sunRow?.def === 2.6 && toPoint.ok && !("angle" in P) && !("inner" in P) && P.range === 6 && toSun.ok && JSON.stringify(Object.keys(S).sort()) === '["color","intensity","kind"]' && S.intensity === 2.6
+        && pt.ok && ptL && !("angle" in ptL) && JSON.stringify(pt).includes('"dropped":["angle"]') && dl.ok && dlL && !("range" in dlL) && !("shadows" in dlL)
+        && C.lightOf({ light: { kind: "directional" } })?.intensity === 2.6 && Z.lookOf(st)?.sun?.intensity === 2.6,
+      JSON.stringify({ def: sunRow?.def, toPoint: toPoint.refused ?? toPoint.errors ?? P, toSun: toSun.refused ?? toSun.errors ?? S, pt: pt.refused ?? ptL, dl: dl.refused ?? dlL, notes: (pt as any).notes })); }
   const rM = editOps(swing, "s", { "motion.amp": "+=10", "motion.plank|degPerSec": 90 });
   const mv = sets(rM, "motion"), cv = sets(rM, "motion:plank");
   check("whole motion → set motion keeping t0; part → set motion:plank; rpm retired", mv.length === 1 && mv[0].args.value.t0 === 123 && near(mv[0].args.value.amp, 0.4 + 10 / 180 * Math.PI, 1e-4) && cv.length === 1 && cv[0].args.value.degPerSec === 90 && cv[0].args.value.rpm === undefined, JSON.stringify(rM));
@@ -287,6 +342,12 @@ console.log("\npicture + sound: schema groups, validated before any op:");
   check("…and picture is claimed (no raw-JSON row)", !fieldAt(inspectSchema(hung, "c", { parts }), "comp.picture"));
   const lit = editOps(hung, "c", { "picture.lit": "self" }, { parts });
   check("changing lit keeps src", val(lit, "picture")?.lit === "self" && val(lit, "picture").src === PNG, JSON.stringify(lit));
+  { // a decal's card: its box a side at a time, its image by a picture's rule
+    const laid = { ...crate, decal: { texture: PNG, size: [1, 0.4, 2] } }, dv = (r: any) => val(r, "decal");
+    const deep = editOps(laid, "c", { "decal.size.y": 0.8 }), fresh = editOps(crate, "c", { "decal.texture": PNG }), bad = editOps(laid, "c", { "decal.size.x": 0 }), tint = editOps(laid, "c", { "decal.modulate": "#ff8000", "decal.opacity": 0.5 });
+    check("decal: one side of its box is written alone, a side of 0 is refused, and the image, tint and opacity are written as typed",
+      JSON.stringify(dv(deep)?.size) === "[1,0.8,2]" && dv(fresh)?.texture === PNG && bad.errors.length === 1 && !dv(bad) && dv(tint)?.modulate === 0xff8000 && dv(tint).opacity === 0.5 && dv(tint).texture === PNG, JSON.stringify([deep, fresh, bad, tint]));
+  }
   check("take down → delete picture", dels(editOps(hung, "c", { "picture.down": true }), "picture").length === 1);
 
   const snd = editOps(crate, "c", { "sound.src": MP3 }, { parts, now: 1000 });
@@ -497,6 +558,9 @@ console.log("\ntrusted drafts (the ladder's second rung):");
       if (ui.own || (ui.t === "enum" && !ui.closed)) { skipped.push(`${card}.${fd.k}`); continue; }   // the row's own widget, or an open enum: nothing to refuse
       const v = materializedOf(card); if (card === "Path") v.points = [[0, 0, 0], [0, 0, 4]];
       if (card === "Path" && fd.k === "duration") delete v.speed;   // a path shows duration only when it has no speed
+      if (card === "Zone") v.shape = fd.k === "radius" || fd.k === "height" ? "cylinder" : "box";   // a zone shows radius and height only on a round shape
+      if (card === "Light" && (fd.k === "angle" || fd.k === "inner")) v.kind = "spot";   // a light shows its cone only as a spot
+      if (card === "Light" && (fd.k === "skyMode" || fd.k === "angularDistance")) v.kind = "directional";   // …and its part in the sky only as a sun
       if (ui.def === false && v[fd.path] === undefined) v[fd.path] = ui.t === "color" ? 0 : (ui.softMin ?? ui.min ?? 0) + 1;   // a def:false field has a row only once it has a value
       const ent = { ...(d.key === "mesh" ? {} : { model: "crate.glb" }), pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, [d.key]: v };
       const g = inspectSchema(ent, "x").groups.find((gr: any) => gr.group !== "pos" && gr.fields.some((x: any) => x.k === fd.k && (x.t === ui.t || (ui.t === "num" && x.t === "range"))));
@@ -562,6 +626,57 @@ console.log("\nInstances, the draft antra/instances:");
   const bad = editOps(ring, "m1", { "comp.antra/instances": '{"scatter": {"count": 0}}' }, live);
   check("IC4 a value that would draw nothing is refused before it is sent, with the two ways to say something", bad.ops.length === 0 && /this draws no copies: give at:.*or scatter:/.test(bad.errors[0] ?? ""), JSON.stringify(bad));
   check("IC5 removing the card deletes the component", editOps(ring, "m1", { "remove.antra/instances": true }, live).ops[0]?.verb === "delete");
+}
+
+// GV (12-09): a GI volume is set in the Inspector, not raw JSON: a Zone card (its extent) and a GI Volume card, fields in
+// Godot's and Unity's order (VoxelGI: size, then its data's energy; Unity APV: Size, then Override Probe Spacing; LightmapGI's
+// bounces beside its energy), units from the registry, and a status line saying where its stored bake stands (live.gi)
+{
+  const vol = { pos: [0, 1.5, 0], actor: "r", ts: 1, label: "GI volume", zone: { shape: "box", size: [6, 3, 6] }, "gi-volume": {} };
+  const S = inspectSchema(vol, "v", { gi: () => ({ is: "baked" }) });
+  const card = (t: string) => S.sections.list.find((x: any) => x.title === t);
+  const titles = S.sections.list.map((x: any) => x.title);
+  check("GV1 a box zone and a gi-volume read as two cards, Zone then GI Volume, both removable, under Volumes",
+    titles.indexOf("Zone") > 0 && titles.indexOf("GI Volume") === titles.indexOf("Zone") + 1 && card("Zone")?.removable && card("GI Volume")?.removable && card("GI Volume")?.category === "Volumes", titles);
+  const zrows = (card("Zone")?.fields ?? []).filter((k: string) => !k.includes("json|")), grows = (card("GI Volume")?.fields ?? []).filter((k: string) => !k.includes("json|"));
+  check("GV1 …Zone: shape, size x / y / z, blend, weight, priority, global", JSON.stringify(zrows) === JSON.stringify(["zone.shape", "zone.size.x", "zone.size.y", "zone.size.z", "zone.blend", "zone.weight", "zone.priority", "zone.global"]), zrows);
+  check("GV1 …GI Volume: probe spacing, energy, bounces, then where its bake stands, and the button that bakes", JSON.stringify(grows) === JSON.stringify(["gi.spacing", "gi.energy", "gi.bounces", "gi.status", "gi.store"]), grows);
+  const F = (k: string) => fieldAt(S, k);
+  check("GV1 …each row reads its value or what absence means, in the registry's units and range (size 6 3 6 m; spacing 1.5 m in 0.25..8; energy 1 ×; bounces 1 in 0..2; blend 0 m)",
+    F("zone.size.x")?.value === 6 && F("zone.size.y")?.value === 3 && F("zone.size.x")?.unit === "m" && F("gi.spacing")?.value === 1.5 && F("gi.spacing")?.unit === "m" && F("gi.spacing")?.min === 0.25 && F("gi.spacing")?.max === 8
+      && F("gi.energy")?.value === 1 && F("gi.energy")?.unit === "×" && F("gi.bounces")?.value === 1 && F("gi.bounces")?.max === 2 && F("zone.blend")?.value === 0 && F("zone.blend")?.unit === "m", [F("zone.size.x"), F("gi.spacing"), F("gi.energy")]);
+  const r = editOps(vol, "v", { "zone.size.x": 8, "zone.blend": 0.5, "gi.energy": 2, "gi.spacing": 1, "gi.bounces": 1.6 });
+  const zs = r.ops.find((o: any) => o.args?.component === "zone")?.args.value, gs = r.ops.find((o: any) => o.args?.component === "gi-volume")?.args.value;
+  check("GV2 an edit writes one set per component: the zone's size on that axis only and its blend; the volume's energy, spacing and bounces (a whole number)",
+    r.errors.length === 0 && r.ops.length === 2 && JSON.stringify(zs) === JSON.stringify({ shape: "box", size: [8, 3, 6], blend: 0.5 }) && JSON.stringify(gs) === JSON.stringify({ energy: 2, spacing: 1, bounces: 2 }), r);
+  const bad = [["gi.spacing", 20], ["gi.energy", -1], ["gi.bounces", 3], ["zone.size.y", 0], ["zone.blend", -1]].map(([k, v]) => ({ k, r: editOps(vol, "v", { [k as string]: v }) }));
+  check("GV2 …a value past the registry's range is an error and no op (spacing 20, energy −1, bounces 3, a 0 m side, blend −1)", bad.every((b) => b.r.ops.length === 0 && b.r.errors.length === 1), bad.filter((b) => b.r.ops.length || b.r.errors.length !== 1));
+  const door = scratchWorld("gv-door"); door.seed({ v: vol });
+  const okd = door.call("batch", { requests: r.ops });
+  check("GV2 …and the door takes what the cards write", okd.ok === true, okd.refused);
+  const said = (st: any) => (fieldAt(inspectSchema(vol, "v", { gi: () => st }), "gi.status") as any)?.value;
+  check("GV3 the status line says where the bake stands: not baked, how far a running one is, baked, out of date or not shown and why, and not known yet",
+    said({ is: "none" }) === "not baked" && said({ is: "baking", done: 0.4 }) === "baking… 40%" && said({ is: "baked" }) === "baked" && said({ is: "stale", why: "W" }) === "out of date: W" && said({ is: "refused", why: "W" }) === "not shown: W" && said(null) === "checking…", [{ is: "none" }, { is: "baked" }, null].map(said));
+  check("GV3 …a builder who sees no baked light is told why", /setting off/.test((fieldAt(inspectSchema(vol, "v", { gi: () => ({ is: "baked", unseen: "setting off" }) }), "gi.unseen") as any)?.value ?? "") && !fieldAt(S, "gi.unseen"));
+  const loose = inspectSchema({ ...vol, zone: undefined }, "v", { gi: () => ({ is: "baked" }) }).groups.find((g: any) => g.group === "gi");
+  check("GV3 …a GI volume with no box zone says so first, and shows no status", /box zone/.test(loose?.fields?.[0]?.value ?? "") && !loose?.fields?.some((f: any) => f.k === "status"), loose?.fields?.[0]);
+  check("GV4 a zone carrying a GI volume offers only box (the volume reads a box); a plain zone offers all four",
+    JSON.stringify(F("zone.shape")?.options?.map((o: any) => o.v)) === '["box"]' && JSON.stringify(fieldAt(inspectSchema({ pos: [0, 0, 0], zone: { shape: "box", size: [2, 2, 2] } }, "z"), "zone.shape")?.options?.map((o: any) => o.v)) === '["box","sphere","capsule","cylinder"]'
+      && editOps(vol, "v", { "zone.shape": "sphere" }).errors.length === 1, F("zone.shape")?.options);
+  const plain = { pos: [0, 0, 0], actor: "r", ts: 1, zone: { shape: "box", size: [2, 2, 2], blend: 1 } };
+  const toSph = editOps(plain, "z", { "zone.shape": "sphere" }).ops[0]?.args?.value, toCyl = editOps(plain, "z", { "zone.shape": "cylinder" }).ops[0]?.args?.value;
+  const back = editOps({ ...plain, zone: { shape: "cylinder", radius: 2, height: 3 } }, "z", { "zone.shape": "box" }).ops[0]?.args?.value;
+  const d2 = scratchWorld("gv-shapes"); d2.seed({ z: plain });
+  check("GV4 …a shape change writes what that shape takes and drops the rest (sphere: radius, no size; cylinder: radius and height; back to box: a size, no radius), and the door takes each",
+    JSON.stringify(toSph) === JSON.stringify({ shape: "sphere", blend: 1, radius: 1 }) && JSON.stringify(toCyl) === JSON.stringify({ shape: "cylinder", blend: 1, radius: 1, height: 2 }) && JSON.stringify(back) === JSON.stringify({ shape: "box", size: [6, 3, 6] })
+      && [toSph, toCyl].every((v) => d2.call("set", { id: "z", component: "zone", value: v }).ok), [toSph, toCyl, back]);
+  const add = addOps({ pos: [0, 0, 0] }, "w", "GiVolume");
+  check("GV5 Add Component ▸ GI Volume on a bare thing brings a 6 × 3 × 6 m box zone with it, in one step",
+    add.errors.length === 0 && JSON.stringify(add.ops.map((o: any) => [o.args.component, o.args.value])) === JSON.stringify([["zone", { shape: "box", size: [6, 3, 6] }], ["gi-volume", {}]]) && /box zone/.test(add.brings ?? ""), add);
+  const ask = addOps({ pos: [0, 0, 0], zone: { shape: "sphere", radius: 2 } }, "w", "GiVolume");
+  check("GV5 …on a thing whose zone is a sphere it asks before making it a box, and sends nothing", ask.ops.length === 0 && ask.choice?.options?.[0]?.v === "box" && /GI volume reads a box zone/.test(ask.choice?.prompt ?? ""), ask);
+  const rm = editOps(vol, "v", { "remove.zone": true });
+  check("GV5 …and removing the zone from under a GI volume asks first (remove both?), sending nothing", rm.ops.length === 0, rm);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

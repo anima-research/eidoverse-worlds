@@ -1,5 +1,8 @@
 import { THREE, renderer, scene, camera } from '../core.js';
 import { renderWorld } from './render.js';
+import { armShadowCache } from './shadowcache.js';
+import { settleExposure, drawStill } from './post.js';
+import { settleMirrors } from './mirrors.js';
 
 const FORMAT_MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
 const _prevSize = new THREE.Vector2();
@@ -7,7 +10,7 @@ let _scaleCanvas = null;
 
 /** Render the live scene through the live camera and read the frame back
  *  as an image data URL (`png` default, or `jpeg`/`webp` when requested).
- *  Optional `{ width, height, format, quality }` sets camera aspect and either
+ *  Optional `{ width, height, format, quality }` (quality: JPEG/WebP compression, 0–1, not a quality tier) sets camera aspect and either
  *  downscales via a 2D canvas (avoiding WebGPU swapchain teardown on macOS Metal)
  *  or temporarily resizes the drawing buffer when upscaling above the live buffer.
  *  Throws on a readback under 400 chars (or 2000 chars for PNG) so blank contexts fail loudly. */
@@ -50,10 +53,13 @@ export function captureFrame(opts = null) {
     }
   }
   try {
+    armShadowCache(performance.now());   // a map dirtied since the last frame is redrawn for this pose (shadow-cache SN1)
+    settleExposure();   // a still takes its converged exposure at once, never a frame of an eye still adapting (post.js)
     // A deferred shader link skips its object's draw (syncgate.js), and the frame sent is the only one: so the draw
     // runs in the sync gate's one-shot scope, where every link (except a giant > 400 KB program) completes before draw.
-    const gate = globalThis.__syncGate;
-    if (gate?.oneShot) gate.oneShot(renderWorld); else renderWorld();
+    // Under TAA the still is its draws averaged (post.js drawStill), every one of them in that scope.
+    const gate = globalThis.__syncGate, still = () => drawStill(() => { settleMirrors(); renderWorld(); });
+    if (gate?.oneShot) gate.oneShot(still); else still();
     let targetEl = domEl;
     if (canBlit && domEl) {
       _scaleCanvas ??= document.createElement('canvas');

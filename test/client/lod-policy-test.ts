@@ -6,17 +6,17 @@
 // the fetch from the resident's dial, the distance against the entity's own
 // residency radius, and device pressure — and NEVER asked for unless the
 // running sequencer published a recipe (the split-brain gate, third time
-// applied). Hysteresis keeps a band-edge placement from flip-flopping; the
-// governor's shed and GPU pressure pull the reduce-at edge inward; the dial
-// pins full; 'eco' is the pressured band, always — near stays full on every
+// applied). Hysteresis keeps a band-edge placement from flip-flopping; GPU
+// pressure pulls the reduce-at edge inward (the governor's shed is 'eco',
+// settings.js models.detail); the dial pins full; 'eco' is the pressured band, always — near stays full on every
 // dial (the first field run's arm's-length slabs). The served tier is read
 // off the reducer's identity stamp — lodOf plus the RUNNING recipe, never a
 // bare `recipe` extra an author may have written — and the tier a load IS
 // is what crossed the wire (askFor), never what the policy wished: no KTX2
 // transcoder, no key, no recipe, no .glb → no lod ask, reported as none.
 
-import { MODEL_QUALITY, LOD_FRACTION, LOD_HYST, PRESSURE_EDGE, PRESSURE_AT, LOD_NEAR_MIN,
-  makeModelQuality, chooseTier, tierOf, askFor } from "../../client/lib/render/lod_policy.js";
+import { LOD_FRACTION, LOD_HYST, PRESSURE_EDGE, PRESSURE_AT, LOD_NEAR_MIN,
+  chooseTier, tierOf, askFor } from "../../client/lib/render/lod_policy.js";
 import { residencyRadiusFor, lodNearest } from "../../shared/lod-distance.js";
 import { LOD_RECIPE } from "../../server/store-variants.ts";
 
@@ -34,7 +34,7 @@ const edge = R * LOD_FRACTION;
 // ---- the gate: no recipe, no tier — ever
 check("no recipe published → 'full', however far", chooseTier({ dist: 1e6, radius: R, recipe: null }) === "full");
 check("…even on 'eco'", chooseTier({ dist: 1e6, radius: R, recipe: null, quality: "eco" }) === "full");
-check("…even under pressure and shed", chooseTier({ dist: 1e6, radius: R, recipe: null, pressure: 9, shed: true }) === "full");
+check("…even under pressure", chooseTier({ dist: 1e6, radius: R, recipe: null, pressure: 9 }) === "full");
 
 // ---- the dial's extremes: 'full' ignores distance, 'eco' halves the edge
 check("'full' never reduces", chooseTier({ dist: 1e6, radius: R, recipe: REC, quality: "full" }) === "full");
@@ -45,7 +45,7 @@ check("…and what you stand beside stays full on 'eco': no dial reduces near",
   chooseTier({ dist: edge * PRESSURE_EDGE * 0.8, radius: R, recipe: REC, quality: "eco" }) === "full"
   && chooseTier({ dist: 1, radius: R, recipe: REC, quality: "eco" }) === "full");
 
-// ---- 'auto': the distance band against the entity's OWN radius
+// ---- 'balanced': the distance band against the entity's OWN radius
 check("near → full", chooseTier({ dist: edge * 0.5, radius: R, recipe: REC }) === "full");
 check("far → lod", chooseTier({ dist: edge * 1.5, radius: R, recipe: REC }) === "lod");
 check("a bigger entity (bigger radius) goes reduced later", chooseTier({ dist: 60, radius: 100, recipe: REC }) === "lod"
@@ -77,9 +77,9 @@ check("a 3× placement goes reduced at 3× the distance: full at 2× the edge, w
 check("a 0.5× placement goes reduced at half the distance",
   chooseTier({ dist: edge * 0.6, radius: R, recipe: REC, scale: 0.5 }) === "lod" && chooseTier({ dist: edge * 0.6, radius: R, recipe: REC }) === "full");
 check(`…but nothing is reduced inside ${LOD_NEAR_MIN} m — on any dial, at any scale, wearing either tier`,
-  [["auto", 0.01], ["eco", 0.01], ["auto", 0.001]].every(([q, sc]) => ["full", "lod", null].every((cur) =>
+  [["balanced", 0.01], ["eco", 0.01], ["balanced", 0.001]].every(([q, sc]) => ["full", "lod", null].every((cur) =>
     chooseTier({ dist: LOD_NEAR_MIN * 0.99, radius: R, recipe: REC, quality: q as string, scale: sc as number, current: cur as any }) === "full"))
-  && chooseTier({ dist: LOD_NEAR_MIN * 0.99, radius: R, recipe: REC, pressure: 9, shed: true, scale: 0.01, current: "lod" }) === "full");
+  && chooseTier({ dist: LOD_NEAR_MIN * 0.99, radius: R, recipe: REC, pressure: 9, quality: "eco", scale: 0.01, current: "lod" }) === "full");
 check("…and a tiny placement past the floor's band IS reduced (the floor is a floor, not a wall)",
   chooseTier({ dist: LOD_NEAR_MIN / (1 - LOD_HYST) * 1.01, radius: R, recipe: REC, scale: 0.01 }) === "lod");
 check("…and it is STATEFUL: a 3× placement wearing lod upgrades at 3× the inner edge, a 0.5× one holds lod to half of it",
@@ -97,26 +97,13 @@ check("the client's closest LOD distance (auto, unpressured, scale 1) IS the ser
     && chooseTier({ dist: lodNearest(diag) * 0.999, radius: residencyRadiusFor(diag), recipe: REC, current: "lod" }) === "full"
     && chooseTier({ dist: lodNearest(diag) * 1.001, radius: residencyRadiusFor(diag), recipe: REC, current: "lod" }) === "lod"));
 
-// ---- pressure and shed pull the edge inward
+// ---- pressure pulls the edge inward
 const pressuredEdge = edge * PRESSURE_EDGE;
 check("under GPU pressure the edge halves (a mid-distance object goes reduced)",
   chooseTier({ dist: pressuredEdge * 1.2, radius: R, recipe: REC, pressure: PRESSURE_AT }) === "lod"
   && chooseTier({ dist: pressuredEdge * 1.2, radius: R, recipe: REC, pressure: PRESSURE_AT * 0.5 }) === "full");
-check("the governor's shed does the same, without pressure", chooseTier({ dist: pressuredEdge * 1.2, radius: R, recipe: REC, shed: true }) === "lod");
-check("but neither overrides the resident's 'full'", chooseTier({ dist: 1e6, radius: R, recipe: REC, quality: "full", pressure: 9, shed: true }) === "full");
-
-// ---- the dial: persisted, refuses unknowns, shed is session-only
-{
-  const store = new Map<string, string>();
-  const fake = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
-  const q = makeModelQuality(fake);
-  check("defaults to 'auto'", q.quality === "auto" && MODEL_QUALITY[0] === "auto");
-  check("a choice persists", q.setQuality("eco") === "eco" && store.get("ew-model-quality") === "eco");
-  check("…and comes back on the next boot", makeModelQuality(fake).quality === "eco");
-  check("an unknown level is refused, the current one stands", q.setQuality("ultra" as any) === "eco");
-  check("the governor's shed is a session dial — never written", q.setShed(true) === true && store.size === 1 && makeModelQuality(fake).shed === false);
-  check("no store at all → session-only, still works", makeModelQuality(undefined).setQuality("full") === "full");
-}
+check("'eco' (the resident's, or the governor's shed) does the same, without pressure", chooseTier({ dist: pressuredEdge * 1.2, radius: R, recipe: REC, quality: "eco" }) === "lod");
+check("but pressure never overrides the resident's 'full'", chooseTier({ dist: 1e6, radius: R, recipe: REC, quality: "full", pressure: 9 }) === "full");
 
 // ---- the served tier is the REDUCER's stamp, bound to the running recipe (review of #170, point 1)
 const stamped = (recipe: string) => ({ asset: { extras: { lodOf: "9f2c…", recipe, tools: { meshoptimizer: "0.2x", encoder: "toktx" } } } });
