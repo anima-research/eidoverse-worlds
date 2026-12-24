@@ -20,7 +20,9 @@ export function valueNoise2D(seed) {
     };
 }
 
-export function placeInstances(o, spec) {
+export function placeInstances(o, spec) { const it = placing(o, spec); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+/** placeInstances a row of plants at a time (it yields after each), for a page that has frames to draw meanwhile. */
+export function* placing(o, spec) {
     const rng = (() => { let s = (o.seed ?? 7) * 2654435761 % 2147483647;
         return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
     const noise = valueNoise2D(o.seed ?? 7);
@@ -30,7 +32,7 @@ export function placeInstances(o, spec) {
     const organic = o.footprint === 'organic';
     const sstep = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
     const EXT = 1.25;
-    for (let gx = -W * EXT / 2; gx < W * EXT / 2; gx += step) for (let gz = -D * EXT / 2; gz < D * EXT / 2; gz += step) {
+    for (let gx = -W * EXT / 2; gx < W * EXT / 2; gx += step, yield) for (let gz = -D * EXT / 2; gz < D * EXT / 2; gz += step) {
         const x = cx + gx + (rng() - 0.5) * step, z = cz + gz + (rng() - 0.5) * step;
         if (o.clipFn && o.clipFn(x, z)) continue;
         const r = Math.sqrt(((x - cx) / (W / 2)) ** 2 + ((z - cz) / (D / 2)) ** 2);

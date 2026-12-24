@@ -446,6 +446,13 @@ const cases: Case[] = [
   { id: "G8", what: "the same seed is the same effect on two machines; another seed is another", run() { const e = em({ velocity: { spread: Math.PI, speed: [0, 2] } });
       const a = run(e, 0.7, 11), b = run(e, 0.7, 11), c = run(e, 0.7, 12); return { same: a.pos.join() === b.pos.join(), diff: a.pos.join() !== c.pos.join() }; },
     good: (o) => o.same && o.diff },
+  { id: "G8b", what: "retune: a running effect takes other numbers and its living stay where they are: bigger at once, more of them within a lifetime, fewer at once; another shape isn't a retune", run() {
+      const a = em({ spawn: { amount: 40, lifetime: 1, preprocess: 1 }, size: { base: 0.1 } }), b = em({ spawn: { amount: 200, lifetime: 1, preprocess: 1 }, size: { base: 0.4 } }), c = em({ spawn: { amount: 10, lifetime: 1, preprocess: 1 }, size: { base: 0.4 } });
+      const s = PS.makeSim(a, { seed: 5 }); s.step(1 / 60); const was = [...s.pos.slice(0, 120)]; s.retune(b); s.step(1e-6); const n0 = alive(s).length;
+      const stay = alive(s).filter((i) => i < 40).every((i) => Math.abs(s.pos[i * 3 + 1] - was[i * 3 + 1]) < 1e-3), size = Math.max(...alive(s).map((i) => s.size[i]));
+      for (let i = 0; i < 70; i++) s.step(1 / 60); const more = alive(s).length; s.retune(c); s.step(1e-6);
+      return { n0, stay, size, more, few: alive(s).length, max: Math.max(...alive(s)), same: PS.retunable(a, b), other: PS.retunable(a, { ...b, shape: { ...b.shape, type: "box" } }), rate: PS.retunable(a, em({ spawn: { amount: 40, lifetime: 1, rate: 5 } })) }; },
+    good: (o) => o.n0 >= 38 && o.n0 <= 48 && o.stay && Math.abs(o.size - 0.4) < 1e-6 && o.more > 180 && o.few >= 8 && o.max < 10 && o.same && !o.other && !o.rate },
   { id: "G9", what: "emit (Godot's emit_particle): an emitter playing off bursts count × ratio about `at`, its shape and launch × scale, plus velocity.inherit × emitterVelocity; each lives its own lifetime, not the cycle's; a full pool drops the rest and counts them, in O(1) (8 bursts of 4000 a frame into one: no walk; a 30 s preprocess of them: counted, not called), a non-finite emit or frame is refused where it enters, and an empty one takes a whole pool's worth; and the quality share is born, not hidden: a cycle at ratio 0.25 has a quarter of its particles alive", run() {
       const s = PS.makeSim(em({ spawn: { amount: 8, lifetime: 0.5 }, shape: { type: "sphere", extents: [1, 1, 1] }, velocity: { direction: [0, 1, 0], spread: 0, speed: [2, 2], inherit: 0.5 }, forces: { gravity: [0, 0, 0] } }), { seed: 4 });
       s.setEmitting(false); const made = s.emit(6, { at: [10, 0, 0], scale: 0.5, emitterVelocity: [4, 0, 0] }); s.step(0.1);

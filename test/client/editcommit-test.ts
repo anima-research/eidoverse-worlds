@@ -469,6 +469,38 @@ console.log("\na drag, over several things and the world, and somebody else's (d
   check("LE14 a drag held still is said again, so nobody takes it for gone", said >= 3 && said <= 4, JSON.stringify(said));
 }
 
+// LE15: every number and colour the inspector has is seen while it is dragged, by whoever drags it and by the others
+{
+  const { DESCRIPTORS } = await import("../../shared/descriptors.js"), { WORLD_ID } = await import("../../shared/worldentity.js");
+  const PNG = "eidoverse/assets/particle_textures/circle_01.png", box = { shape: "box", size: [1, 1, 1] }, zone = { shape: "box", size: [3, 3, 3] }, DRAG = ["num", "range", "color"];
+  const things: any = {
+    v_box: { yaw: 0.5, mesh: box, "hesperus/material": { color: 0x808080 }, pivot: { pos: [0, 0, 0] } }, v_point: { light: { kind: "point", range: 8 } }, v_spot: { light: { kind: "spot", range: 8, angle: 0.6, inner: 0.2 } }, v_sun: { light: { kind: "directional" } },
+    v_gi: { zone, "gi-volume": {} }, v_ball: { zone: { shape: "sphere", radius: 2 } }, v_drum: { zone: { shape: "cylinder", radius: 2, height: 2 } }, v_pool: { zone, water: { color: 0x2266aa } },
+    v_spin: { mesh: box, motion: { type: "spin", degPerSec: 10 } }, v_swing: { mesh: box, motion: { type: "pendulum", amp: 0.4, period: 2 } }, v_orbit: { mesh: box, motion: { type: "orbit", radius: 1, degPerSec: 10 } }, v_bob: { mesh: box, motion: { type: "oscillate", amp: 0.2, period: 2 } },
+    v_path: { mesh: box, motion: { type: "path", points: [[0, 0, 0], [1, 0, 0]], speed: 1 } }, v_timed: { mesh: box, motion: { type: "path", points: [[0, 0, 0], [1, 0, 0]], duration: 3 } },
+    v_door: { mesh: box, openable: { open: false, angle: 1 } }, v_drawer: { mesh: box, openable: { open: false, slide: [0, 0, 0.4] } }, v_look: { mesh: box, "look-at": { target: "@viewer", speed: 2, range: 9 } },
+    v_cup: { mesh: box, grabbable: {}, home: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } }, v_fire: { particles: { effect: "fire" } }, v_pic: { picture: { src: PNG } }, v_decal: { decal: { texture: PNG } }, v_song: { sound: { src: "eidoverse/assets/audio/crow_caw_says_claude.wav" } },
+    v_sign: { text: { text: "Hi", outline: true, outlineColor: 0, background: 0x101010 } }, v_tv: { video: { source: "solstice", width: 2 } } };
+  const { admitVideoSources } = await import("../../shared/video.js"); admitVideoSources(["solstice"]);
+  H.W.seed(Object.fromEntries(Object.entries(things).map(([k, v]: any, i) => [k, { pos: [i, 0, 60], ...v }])));
+  for (const [component, value] of Object.entries({ environment: { ambientLightColor: 0x808080, fogLightColor: 0x808080 }, terrain: { kind: "noise", seed: 1, size: 80, amplitude: 2, segments: 100, flatRadius: 3, layers: [{ color: 0x557733, repeat: 16 }] }, grass: { species: "grass", width: 20, depth: 20, height: 0.4, density: 1 } })) H.W.call("set", { id: WORLD_ID, component, value });
+  H.W.call("sky", { hours: 9 }); H.sync();
+  const unseen: string[] = [], walked = new Set<string>(); let n = 0;
+  for (const id of [...Object.keys(things), WORLD_ID]) for (const g of schemaFor(id).groups) for (const f of g.fields) {
+    if (!DRAG.includes(f.t) || f.disabled) continue;
+    if (id !== WORLD_ID && /^(pos|rot)$/.test(g.group) && id !== "v_box") continue;
+    n++; const lo = f.min ?? -Infinity, hi = f.max ?? Infinity, by = (f.step ?? 0.1) * (f.deg ? Math.PI / 180 : 1), at = +f.value, v = f.t === "color" ? at ^ 0x3f3f3f : at + by <= hi ? at + by : Math.max(lo, at - by);
+    walked.add(`${g.group}.${String(f.k).split(/[.|]/).at(f.k.startsWith("param|") ? 1 : 0)}`);
+    const k = H.samples.length, was = JSON.stringify(H.state.st.entities[id] ?? H.state.st); await live(id, `${g.group}.${f.k}`, v);
+    if (!H.samples.slice(k).some((s: any) => s.ops.length) || JSON.stringify(H.state.st.entities[id] ?? H.state.st) === was) unseen.push(`${id} ${g.group}.${f.k}`);
+    endGesture();
+  }
+  check("LE15 every number and colour field of the inspector is shown while it is dragged, and said to the others", n > 150 && unseen.length === 0, `${n} walked; unseen: ${unseen.join(", ")}`);
+  const groupOf: any = { "gi-volume": "gi", "look-at": "look-at", "hesperus/material": "hmat" };
+  const missed = Object.values(DESCRIPTORS).flatMap((d: any) => d.fields.filter((f: any) => DRAG.includes(f.ui?.t)).map((f: any) => `${groupOf[d.key] ?? d.key}.${String(f.k).split(".")[0]}`)).filter((x: string) => !walked.has(x));
+  check("LE15 …with none left out of the walk: a new component's numbers need a thing above that has them", missed.length === 0, missed.join(", "));
+}
+
 // G3-029: a refused or cancelled gesture's revert tells the watchers the size too (a scale drag streams it live)
 { const o = H.entities.get("c1"); o.scale.set(1.5, 1.5, 1.5);   // where pose-revert puts it back to (the log's size)
   const n0 = H.drags.length;

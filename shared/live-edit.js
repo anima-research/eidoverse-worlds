@@ -13,14 +13,12 @@ export const SAMPLE_MS = 66, REPEAT_MS = 500, CLAIM_MS = 1500;
 /** How long a released value stays shown while the log's own is on its way. */
 export const SETTLE_MS = 1000;
 
-const WORLD = new Set(["sky", "environment"]);
-/** Would each step of a drag make the thing again (a stream dialled, a shader compiled: a fifth of a second a step, for everybody)? */
-const remade = (c, comp) => comp === "video" || comp === "particles" || comp === "water" || (comp === "zone" && c.water !== undefined);
+const WORLD = new Set(["sky", "environment", "terrain", "grass"]);
 
 /** Is `now` the logged `was` with only numbers changed, added or dropped? What a drag can do; and nobody can be shown words or
  *  pictures by a message that leaves no trace in the log. */
 function onlyNumbers(was, now) {
-  if (typeof now === "number") return was == null || typeof was === "number";
+  if (typeof now === "number") return was == null || typeof was === "number" || (Array.isArray(was) && was.every((n) => typeof n === "number"));
   if (Array.isArray(now)) return (was == null || (Array.isArray(was) && was.length === now.length)) && now.every((v, i) => onlyNumbers(was?.[i], v));
   if (isObj(now)) return (was == null || isObj(was)) && Object.keys(now).every((k) => onlyNumbers(was?.[k], now[k]));
   return now === was;
@@ -31,6 +29,6 @@ const poseOk = (t) => vec(t?.pos, (n) => n <= 1e5) && vec(t.scale, (n) => n >= 1
 /** May {id, comp, value} be shown over `c`, the record the log holds of that thing? */
 export function showable(c, { id, comp, value }) {
   if (!c || !isComponent(comp) || !isObj(value)) return false;
-  if (id === "@world" ? !WORLD.has(comp) : baseOf(comp) === "script" || remade(c, comp)) return false;
+  if (id === "@world" ? !WORLD.has(comp) : baseOf(comp) === "script") return false;
   return onlyNumbers(c[comp], value) && (comp === "transform" ? poseOk(value) : schemaRefusal(comp, value) === null);
 }

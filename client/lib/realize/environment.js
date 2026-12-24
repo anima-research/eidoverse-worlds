@@ -26,7 +26,7 @@ function reconcileEnvironment() {
 
 function onWorld({ key, ts, preview }) {
   const st = state.st;
-  if (preview) { previewLook(key, st[key]); return; }
+  if (preview) { previewLook(key, key === 'terrain' ? groundArgs(st) : st[key]); return; }
   if (key === 'terrain' || key === 'sky' || key === 'ground') applyGroundLook(plainGroundOf(st));
   switch (key) {
     case 'terrain': case 'water': case 'terrainFeatures': case 'terrainTiles': applyTerrainState(groundArgs(st));

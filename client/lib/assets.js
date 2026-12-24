@@ -629,21 +629,21 @@ export async function clipFor(vrm, slot, { priority = 1 } = {}) {
   return retargetPoseAnimation(await vrmaAnimation(slot, priority), vrm);
 }
 
+/** A flat colour with a little noise in it. `userData.paint(hex)` gives it another colour with the same noise. */
 export function noiseTexture(hex, scale = 0.22) {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const ctx = c.getContext('2d');
-  const base = new THREE.Color(hex);
+  const base = new THREE.Color();
   const img = ctx.createImageData(64, 64);
-  for (let i = 0; i < 64 * 64; i++) {
-    const n = 1 - scale + Math.random() * scale * 2;
-    img.data[i * 4] = Math.min(255, base.r * 255 * n);
-    img.data[i * 4 + 1] = Math.min(255, base.g * 255 * n);
-    img.data[i * 4 + 2] = Math.min(255, base.b * 255 * n);
-    img.data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
+  const noise = Float32Array.from({ length: 64 * 64 }, () => 1 - scale + Math.random() * scale * 2);
   const tex = new THREE.CanvasTexture(c);
+  tex.userData.paint = (colour) => {
+    base.set(colour);
+    noise.forEach((n, i) => { for (const [k, v] of [base.r, base.g, base.b].entries()) img.data[i * 4 + k] = Math.min(255, v * 255 * n); img.data[i * 4 + 3] = 255; });
+    ctx.putImageData(img, 0, 0); tex.needsUpdate = true;
+  };
+  tex.userData.paint(hex);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;

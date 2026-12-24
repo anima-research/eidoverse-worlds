@@ -415,7 +415,7 @@ function rosetteGeometry(spec, rng) {
     return blendNormalsUp(mergeAll(parts), 0.5);
 }
 
-import { resetFloraOccupancy, valueNoise2D, placeInstances, placeRows, placeExplicit } from '../../../shared/flora-placement.js';
+import { resetFloraOccupancy, valueNoise2D, placing, placeRows, placeExplicit } from '../../../shared/flora-placement.js';
 export { resetFloraOccupancy } from '../../../shared/flora-placement.js';
 
 function surfaceSampler(surface) {
@@ -456,8 +456,8 @@ function gustTex() {
     return _gustTex;
 }
 
-export async function createFlora(opts = {}) {
-    await ensureFloraDefs();
+/** A stroke's args as createFlora reads them: {o, spec}. */
+function floraOptions(opts) {
     let spec = FLORA_SPECIES[opts.species === 'meadow_blades' ? 'grass' : opts.species];
     if (!spec) throw new Error(`[grass2] unknown species '${opts.species}' — have: ${Object.keys(FLORA_SPECIES).join(', ')}`);
     const o = {
@@ -491,6 +491,30 @@ export async function createFlora(opts = {}) {
             },
         };
     }
+    return { o, spec };
+}
+/** How many more plants than it has a stroke keeps room for, so a denser or wider one can be grown where it stands. */
+const ROOM = 2;
+/** Where a stroke's plants stand, as the shader reads them, in arrays with room for more. `breathe` is awaited between rows. */
+async function plantings(o, spec, breathe = null) {
+    let inst;
+    if (o.placements) inst = placeExplicit(o, spec);
+    else if (o.rows) inst = placeRows(o, spec);
+    else { const it = placing(o, spec); for (;;) { const r = it.next(); if (r.done) { inst = r.value; break; } if (breathe) await breathe(); } }
+    const count = inst.length, cap = Math.ceil(count * ROOM);
+    const posRot = new Float32Array(cap * 4), scaleVar = new Float32Array(cap * 4), phase = new Float32Array(cap * 3);
+    for (let i = 0; i < count; i++) {
+        const p = inst[i];
+        posRot.set([p.x, p.y, p.z, p.yaw], i * 4);
+        scaleVar.set([p.scale, p.scale * (0.85 + p.colorVar * 0.3), p.tilt, p.colorVar], i * 4);
+        phase.set([p.phase, p.tx ?? 0, p.tz ?? 0], i * 3);
+    }
+    return { posRot, scaleVar, phase, count, cap };
+}
+
+export async function createFlora(opts = {}) {
+    await ensureFloraDefs();
+    const { o, spec } = floraOptions(opts);
     const wantOpaque = !!o.opaqueBlades && spec.archetype === 'blades' && !!spec.maps;
     const palette = wantOpaque ? await sampleBladePalette(spec.maps + '_albedo.png', 8, 4) : null;
     if (wantOpaque && !palette) console.warn('[grass2] opaque-blade palette sample failed — atlas cards fallback');
@@ -501,8 +525,9 @@ export async function createFlora(opts = {}) {
         catch { }
     }
 
-    const gRng = (() => { let s = (o.seed + 13) * 48271 % 2147483647;
-        return () => { s = (s * 48271) % 2147483647; return s / 2147483647; }; })();
+    const seeded = () => { let s = (o.seed + 13) * 48271 % 2147483647;
+        return () => { s = (s * 48271) % 2147483647; return s / 2147483647; }; };
+    const gRng = seeded();
     let shrubAnchor = null;
     if (spec.archetype === 'shrub') {
         try { shrubAnchor = JSON.parse(await Deno.readTextFile(ASSET_DIR + 'shrub_anchors.json'))[spec.maps] ?? null; }
@@ -535,20 +560,8 @@ export async function createFlora(opts = {}) {
         : spec.archetype === 'blades' ? bunchGeometry(spec, gRng, bladeFit, palette)
         : tuftGeometry(spec, gRng);
 
-    const inst = o.placements
-        ? placeExplicit(o, spec)
-        : o.rows ? placeRows(o, spec)
-        : placeInstances(o, spec);
-    if (!inst.length) { console.warn('[grass2] zero instances placed'); }
-    const count = inst.length;
-    const posRot = new Float32Array(count * 4), scaleVar = new Float32Array(count * 4),
-        phase = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-        const p = inst[i];
-        posRot.set([p.x, p.y, p.z, p.yaw], i * 4);
-        scaleVar.set([p.scale, p.scale * (0.85 + p.colorVar * 0.3), p.tilt, p.colorVar], i * 4);
-        phase.set([p.phase, p.tx ?? 0, p.tz ?? 0], i * 3);
-    }
+    const { posRot, scaleVar, phase, count, cap } = await plantings(o, spec);
+    if (!count) { console.warn('[grass2] zero instances placed'); }
     const geo = baseGeo;
     geo.setAttribute('aPosRot', new T3.InstancedBufferAttribute(posRot, 4));
     geo.setAttribute('aScaleVar', new T3.InstancedBufferAttribute(scaleVar, 4));
@@ -571,6 +584,7 @@ export async function createFlora(opts = {}) {
     const uBase = uniform(spec.wind.base * (o.wind ?? 1));
     const uGust = uniform(spec.wind.gust * (o.wind ?? 1));
     const uGustFreq = uniform(spec.wind.gustFreq);
+    const uFlutter = uniform(0.1 * spec.wind.flutter);
     const uSunDir = uniform(new T3.Vector3(...o.sunDir).normalize());
     const pushArr = uniformArray([new T3.Vector4(0, 0, 0, 0), new T3.Vector4(0, 0, 0, 0),
         new T3.Vector4(0, 0, 0, 0), new T3.Vector4(0, 0, 0, 0)]);
@@ -631,7 +645,7 @@ export async function createFlora(opts = {}) {
             texNode(gustTex(), world.xz.mul(0.02).add(vec2(uT.mul(0.3 / 8))) ).r);
         const gustSway = uWindDir.mul(sin(gustPhase)).mul(uGust).mul(env).toVar();
         const tPhase = uT.mul(3.0).add(aPh.x);
-        const turb = vec2(sin(tPhase), cos(tPhase.mul(0.7))).mul(0.1 * spec.wind.flutter).toVar();
+        const turb = vec2(sin(tPhase), cos(tPhase.mul(0.7))).mul(uFlutter).toVar();
 
         const windXZ = gSway.add(gustSway).add(turb).mul(h2).toVar();
 
@@ -728,8 +742,9 @@ export async function createFlora(opts = {}) {
             }
             smat.positionNode = mat.positionNode;
             smat.normalNode = mat.normalNode;
-            stemMesh = new T3.InstancedMesh(stemGeo, smat, count);
-            for (let i = 0; i < count; i++) stemMesh.setMatrixAt(i, _m4.identity());
+            stemMesh = new T3.InstancedMesh(stemGeo, smat, cap);
+            stemMesh.count = count;
+            for (let i = 0; i < cap; i++) stemMesh.setMatrixAt(i, _m4.identity());
             stemMesh.instanceMatrix.needsUpdate = true;
             stemMesh.frustumCulled = false;
             stemMesh.userData.noSupportCheck = stemMesh.userData.noClippingCheck = true;
@@ -739,8 +754,9 @@ export async function createFlora(opts = {}) {
         }
     }
 
-    const mesh = new T3.InstancedMesh(geo, mat, count);
-    for (let i = 0; i < count; i++) mesh.setMatrixAt(i, _m4.identity());
+    const mesh = new T3.InstancedMesh(geo, mat, cap);
+    mesh.count = count;
+    for (let i = 0; i < cap; i++) mesh.setMatrixAt(i, _m4.identity());
     mesh.instanceMatrix.needsUpdate = true;
     mesh.frustumCulled = false;
     mesh.userData.noSupportCheck = mesh.userData.noClippingCheck = true;
@@ -769,9 +785,22 @@ export async function createFlora(opts = {}) {
         }
     };
 
+    /** The same stroke denser or thinner, wider, taller or on other ground: its new plantings (as `plantings`), the blade and
+     *  the wind already set. The material stands, so nothing is compiled. */
+    const replant = async (next, breathe) => {
+        const n = floraOptions(next);
+        if (spec.archetype === 'blades') {
+            const g = bunchGeometry(n.spec, seeded(), bladeFit, palette);
+            for (const k of ['position', 'normal']) { geo.attributes[k].array.set(g.attributes[k].array); geo.attributes[k].needsUpdate = true; }
+            geo.computeBoundingBox(); g.dispose();
+        }
+        uBase.value = n.spec.wind.base * (n.o.wind ?? 1); uGust.value = n.spec.wind.gust * (n.o.wind ?? 1); uFlutter.value = 0.1 * n.spec.wind.flutter;
+        return plantings(n.o, n.spec, breathe);
+    };
+
     if (stemMesh) mesh.add(stemMesh);
     console.log(`[grass2] ${opts.species}: ${count} instances × ${geo.attributes.position.count} verts (${spec.archetype}${stemMesh ? '+stems' : ''})`);
-    return { mesh, stemMesh, material: mat, update, setPushers, dispose,
+    return { mesh, stemMesh, material: mat, update, setPushers, dispose, replant,
         uniforms: { time: uT, windDir: uWindDir, base: uBase, gust: uGust, sunDir: uSunDir },
         count };
 }

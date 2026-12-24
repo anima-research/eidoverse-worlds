@@ -43,6 +43,8 @@ function extentOf(t) {
   }
   return e;
 }
+/** The standing terrain was given another shape (terrainmesh.js). */
+export function terrainMoved() { if (current) extents.delete(current); bus.emit('ground-changed'); }
 /** The terrain mesh, for the perf diagnostics' cost attribution. */
 export const getTerrainMesh = () => current?.mesh ?? null;
 

@@ -86,7 +86,7 @@ console.log("\nlifecycle — attach, replace, remove, late join, no hook growth\
 // Stand-in for the host's build (emitters.js build, over particlefx.js buildEmitter): a handle with update and dispose(),
 // the stub's dispose counting so the registry's retire can be seen. Like the real build it pushes its own update into the
 // hook array (the registry never pushes, only releases). A browserless run can't load the real one (THREE, core.js's scene).
-type Sys = { update: () => void; disposed: number; count: number; seed?: number; inScene: boolean };
+type Sys = { update: () => void; disposed: number; count: number; seed?: number; inScene: boolean; took?: any };
 function makeUpstreamStub(autos: (() => void)[]) {
   const built: Sys[] = [];
   return {
@@ -98,6 +98,7 @@ function makeUpstreamStub(autos: (() => void)[]) {
       return {
         update: sys.update,
         dispose() { sys.disposed++; sys.inScene = false; },
+        retune(e: any) { sys.took = e; },
         sys,
       };
     },
@@ -107,7 +108,7 @@ function makeUpstreamStub(autos: (() => void)[]) {
 {
   const autos: (() => void)[] = [() => {}];       // the sky already has one
   const up = makeUpstreamStub(autos);
-  const reg = makeEmitterRegistry({ autos, build: (e: any) => up.build(e) });
+  const reg = makeEmitterRegistry({ autos, build: (e: any) => up.build(e), same: (a: any, b: any) => a.effect === b.effect });
   const base = autos.length;
 
   const fireE = resolveParticles({ effect: "fire" }, { entityId: "hearth" });
@@ -126,13 +127,12 @@ function makeUpstreamStub(autos: (() => void)[]) {
   check("replace leaves one hook, not two", autos.length === base + 1);
   check("...and only the survivor is in the scene", up.built[0].inScene === false && up.built[1].inScene === true);
 
-  // house I159 (#260): the playing-only fast path (emitters.js) changes the live emitter without a rebuild; the slot's key
-  // must follow, or replaying the bag it now matches (a snapshot repeating the stop) rebuilds the fire
-  const stoppedE = { ...smokeE, playing: false };
-  if (typeof (reg as any).setPlaying === "function") (reg as any).setPlaying("hearth", false);
-  else (reg.emitterOf("hearth") as any).playing = false;   // what the fast path did before setPlaying
-  await reg.apply("hearth", stoppedE);
-  check("a stop through the fast path, then the stopped bag replayed, rebuilds nothing", up.built.length === 2, `built ${up.built.length}`);
+  // a drag of its size, and a stop: the running one takes them (`same`), and the slot's key follows (house I159, #260), or
+  // replaying the bag it now matches (a snapshot repeating the stop) rebuilds the fire
+  const stoppedE = { ...resolveParticles({ effect: "smoke", params: { size: 2 } }, { entityId: "hearth" }), playing: false };
+  await reg.apply("hearth", stoppedE); const took = up.built[1].took; up.built[1].took = null;
+  await reg.apply("hearth", { ...stoppedE });
+  check("other numbers and a stop are taken by the one running, and the same bag again is nothing", up.built.length === 2 && took === stoppedE && up.built[1].took === null, `built ${up.built.length}`);
 
   reg.retire("hearth");
   check("remove disposes", up.built[1].disposed === 1);
@@ -147,11 +147,11 @@ function makeUpstreamStub(autos: (() => void)[]) {
     && up.built[2].seed === emitterSeed("hearth", { preset: "fire" }), `late ${up.built[2]?.seed} live ${up.built[0]?.seed}`);
   check("...and one hook", autos.length === base + 1);
 
-  // ten replaces in a row — the shape of someone tuning a live emitter
+  // ten replaces in a row
   for (let i = 0; i < 10; i++) {
-    await reg.apply("hearth", resolveParticles({ effect: "fire", params: { size: 0.4 + i * 0.01 } }, { entityId: "hearth" }));
+    await reg.apply("hearth", resolveParticles({ effect: i % 2 ? "fire" : "smoke" }, { entityId: "hearth" }));
   }
-  check("ten tuning passes leave ONE hook", autos.length === base + 1);
+  check("ten replaces leave ONE hook", autos.length === base + 1);
   check("...and one live system", up.built.filter((s) => s.disposed === 0).length === 1);
   reg.retireAll();
   check("retireAll returns the hook array to the sky's own", autos.length === base);
@@ -174,6 +174,13 @@ function makeUpstreamStub(autos: (() => void)[]) {
   check("a build that lands after removal retires itself", up.built[0]?.disposed === 1);
   check("...and leaves no hook behind", autos.length === 0);
   check("...and no registry entry", reg.size === 0);
+
+  // someone arrives while a number is being dragged: each step comes sooner than the build, and must not start it over
+  const held = Promise.withResolvers<void>(), up2 = makeUpstreamStub([]);
+  const reg2 = makeEmitterRegistry({ autos: [], same: (a: any, b: any) => a.effect === b.effect, build: async (e: any) => { await held.promise; return up2.build(e); } });
+  const step = (size: number) => resolveParticles({ effect: "fire", params: { size } }, { entityId: "hearth" });
+  const all = [0.5, 0.6, 0.7].map((s) => reg2.apply("hearth", step(s))); held.resolve(); await Promise.all(all);
+  check("numbers that change while it is being made start no second one: it takes the newest when it stands", up2.built.length === 1 && up2.built[0].disposed === 0 && (up2.built[0].took as any)?.emitters[0].size.base === 0.7, JSON.stringify(up2.built.map((b) => [b.disposed, !!b.took])));
 }
 
 {

@@ -254,7 +254,7 @@ function stepper(value, f, commit) {
       drag.peers = peersOf();
     }
     let face = drag.face0 + scrubTravel(drag.dist) * perPx();
-    if (e.ctrlKey || e.metaKey) face = Math.round(face);   // keys: scrub
+    if (e.ctrlKey || e.metaKey || (cur.dp === 0 && !deg)) face = Math.round(face);   // keys: scrub. A field of whole numbers is dragged through them
     const w = soft(toWire(face), drag.w0);
     drag.cur = w; wire = w; show(w);
     commit(w, { live: true });
