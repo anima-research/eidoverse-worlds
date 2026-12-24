@@ -57,14 +57,14 @@ async function put(id, data) {
   const root = entities.get(id), d = decalOf(data), had = made.get(id);
   // the same picture on the same thing: a value being dragged, so what is there is changed where it stands
   if (had && d && had.root === root && had.d.texture === d.texture && had.why !== 'image' && had.why !== 'untrusted') {
-    had.d = d; had.key = null; had.mesh.material.userData.look?.(d); if (had.lines) { had.lines.removeFromParent(); disposeGiBoxLines(had.lines); had.lines = null; } syncLines(had); return;
+    had.d = d; had.key = null; had.look = true; had.mesh.material.userData.look?.(d); if (had.lines) { had.lines.removeFromParent(); disposeGiBoxLines(had.lines); had.lines = null; } syncLines(had); return;
   }
   drop(id); if (!root || !d) return;
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicNodeMaterial({ visible: false }));
   mesh.name = 'decal'; mesh.renderOrder = orderOf(id); mesh.raycast = pick; mesh.visible = false;   // until a patch is cut: three keeps the program a mesh first draws with, and one made for no vertices draws none after (seen on WebGL 2)
   mesh.userData = { decal: true, collision: false, noCamCollide: true, noWet: true, noCloudShadow: true };
   Object.defineProperty(mesh, 'castShadow', { get: () => false, set() {} });   // the surface under it casts already (render/casters.js marks a thing's meshes)
-  const e = { id, d, root, mesh, tex: null, key: null, on: [], lines: null, why: null, ms: 0, at: 0 };
+  const e = { id, d, root, mesh, tex: null, key: null, on: [], lines: null, why: null, ms: 0, at: 0, look: true };   // look: what lies in its box is to be found again, at its next turn
   root.add(mesh); made.set(id, e); syncLines(e);
   if (!clientMayFetch(d.texture, 'image', allowUntrusted())) { e.why = 'untrusted'; return; }
   let tex; try { tex = await imageTexture(d.texture, true); } catch (err) { if (made.get(id) === e) e.why = 'image'; console.warn(`[decals] ${id}: ${d.texture} could not be loaded`, err?.message ?? err); return; }
