@@ -236,7 +236,6 @@ const sinceMark = (mark: number, id: string) => stub.colliderLog.slice(mark).fil
 }
 const deps: [string, (id: string) => void][] = [
   ['a body sits on it (avatarMounts)', (id) => stub.avatarMounts.set(`occupant-of-${id}`, { to: id })],
-  ['cargo is parented to it (parent.to)', (id) => { spawnAt(`cargo-${id}`, 10); door('set', { id: `cargo-${id}`, component: 'parent', value: { to: id } }); }],
   ['a part motion arrives (motion:<slot> {node})', (id) => door('set', { id, component: 'motion:door', value: { node: 'Door', type: 'pendulum', axis: [0, 1, 0], amp: 0.3, period: 2 } })],
   ['an edit hold begins (editHolds)', (id) => stub.editHolds.add(id)],
 ];
@@ -250,6 +249,20 @@ for (const [what, dep] of deps) {
     JSON.stringify({ same, asked: obj(id)?.userData.tierAsked, colliderOps: sinceMark(mark, id), refused: res().retiersRefused - refusedBefore }));
   check(`${what}: the refused clone is discarded (its meshes got three's object dispose) and the standing object is not`,
     lastClone(id) !== before && discarded(lastClone(id)) && untouched(before), JSON.stringify({ clone: disposals(lastClone(id)), standing: disposals(before) }));
+}
+{ // a thing that rides another, or carries one, changes level like any other, and neither moves on any frame of it
+  const at = (id: string) => { const o = obj(id); o.updateWorldMatrix(true, false); return o.matrixWorld.elements.slice(12, 15).map((x: number) => +x.toFixed(3)).join(); };
+  const id = 'carrier', rider = `rider-${id}`;
+  spawnAt(id, 70); spawnAt(rider, 70); door('set', { id, component: 'transform', value: { pos: [0, 0, 70], q: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: 2 } });
+  door('set', { id: rider, component: 'parent', value: { to: id } }); door('set', { id: rider, component: 'transform', value: { pos: [1, 0.5, 0], q: [0, 0, 0, 1], scale: 1 } });
+  await settle(); drain();
+  const far = [obj(id), obj(rider)], rode = obj(rider)?.parent === far[0], t0 = [tracked.get(id), tracked.get(rider)] as any[]; for (const t of t0) t.retierAt = 0;
+  const lod = far.map((o: any) => o?.userData.tier).join(); M.setResidencyFocus(() => ({ x: 0, y: 0, z: 60 }));
+  const places = [at(id), at(rider)]; M.residencySweep(); await settle();
+  const between = [at(id), at(rider)]; drain(); const after = [at(id), at(rider)]; M.setResidencyFocus(() => null);
+  check('walked up to: a carrier and its rider both take the full model, the rider hangs on the new carrier, and neither stood anywhere else before or after the mount',
+    rode && lod === 'lod,lod' && obj(id) !== far[0] && obj(rider) !== far[1] && obj(id)?.userData.tier === 'full' && obj(rider)?.userData.tier === 'full' && obj(rider)?.parent === obj(id) && places.join(' ') === between.join(' ') && places.join(' ') === after.join(' '),
+    JSON.stringify({ rode, lod, now: [obj(id)?.userData.tier, obj(rider)?.userData.tier], hung: obj(rider)?.parent === obj(id), places, between, after }));
 }
 check('no realizer error was reported through the whole realizer half', stub.reports.length === 0,
   stub.reports.map((r: any) => `${r.where}: ${r.e?.message ?? r.e}`).join(' | '));

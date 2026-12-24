@@ -171,8 +171,7 @@ function scheduleLoad(id, ent, gen, tier = null) {
   t0.loading = true;
   schedule({
     key: `entity:${id}`, owner: `entity:${id}`, lane: 'net',
-    priority: () => bandForDistance(camWorld().distanceTo(
-      _v.set(...(state.st.entities[id]?.pos ?? [0, 0, 0])))),
+    priority: () => bandForDistance(camWorld().distanceTo(foldWorldPos(state.st.entities[id], _v))),
     run: async (signal) => {
       if (signal.aborted || tracked.get(id)?.gen !== gen) return;
       t0.phase = 'loading';
@@ -232,18 +231,19 @@ function teardownRealized(id, obj, phase) {
   discardObject(obj);
 }
 
+/** What rides `id` stands in the scene, where it is now, until execMount hangs it on the object that takes id's place. */
+function unhangCargo(id) {
+  const cargo = [...(sceneChildren.get(id) ?? [])].filter((k) => entities.get(k)?.userData.mountedTo === id && entities.get(k).parent);
+  for (const k of cargo) { const o = entities.get(k); scene.attach(o); delete o.userData.mountRel; }
+  return cargo;
+}
+
 function realizeModel(id, cur, obj) {
   const stand = entities.get(id);
+  let at = null;   // a riding thing's own place in the world: its new object stands there until the tail mounts it
   if (stand && (isPlaceholder(stand) || stand.userData?.lib)) {
-    const kids = sceneChildren.get(id);
-    if (kids) for (const cid of [...kids]) {
-      const cobj = entities.get(cid);
-      if (cobj?.userData?.mountedTo === id && cobj.parent) {
-        scene.attach(cobj);
-        delete cobj.userData.mountRel;
-      }
-    }
-    if (stand.userData.mountedTo) indexSceneMount(id, null);
+    unhangCargo(id);
+    if (stand.userData.mountedTo) { stand.updateWorldMatrix(true, false); at = stand.matrixWorld.clone(); indexSceneMount(id, null); }
     if (!isPlaceholder(stand)) teardownRealized(id, stand, 'swap');
     (stand.parent ?? scene).remove(stand);
     if (isPlaceholder(stand)) discardObject(stand);
@@ -256,7 +256,8 @@ function realizeModel(id, cur, obj) {
   obj.position.set(...(cur.pos ?? [0, 0, 0]));
   orientObj(obj, cur);
   if (sc) applyScale(obj, sc);
-  obj.userData.base = restOf(obj, cur);
+  if (at) at.decompose(obj.position, obj.quaternion, obj.scale);
+  obj.userData.base = restOf(obj, at ? null : cur);
   entities.set(id, obj);
   scene.add(obj);
   syncParts(id);
@@ -697,7 +698,8 @@ function tierFor(ent, current = null) {
     recipe: lodNegotiable(ent?.model) ? lodRecipe : null, pressure: gpuPressure(), current, scale: ent?.scale ?? 1 });
 }
 
-const canRetier = (id, ent) => canDemote(id, ent);
+/** May a stand-in box take its place? It has no named nodes, so what sits on a part keeps the model. */
+const canDemote = (id, ent) => canRetier(id, ent) && !childrenOf(id).some((k) => typeof state.st.entities[k]?.socket?.part === 'string');
 
 const R_HYST = 20;
 const DIAG_DEFAULT = 12;
@@ -737,13 +739,13 @@ function entDist(ent) {
   return d;
 }
 
-function canDemote(id, ent) {
-  if (!ent || !modelOf(ent) || ent.parent) return false;
+/** May its model be swapped for another level's now? What rides it is hung on the new one, and what it rides keeps it. */
+function canRetier(id, ent) {
+  if (!ent || !modelOf(ent)) return false;
   const obj = entities.get(id);
   if (!obj || isPlaceholder(obj) || isEditHeld(id)) return false;
   if (!libGeom.get(ent.model)?.bbox) return false;
   const kids = childrenOf(id);
-  for (const k of kids) { const sk = state.st.entities[k]?.socket; if (!sk || typeof sk.part === 'string' || childrenOf(k).length) return false; }
   for (const rel of avatarMounts.values()) if (rel.to === id || kids.includes(rel.to)) return false;
   const bag = recordComponents(state.st.entities[id]);
   if (bag) {
@@ -756,18 +758,18 @@ function canDemote(id, ent) {
 function demote(id) {
   const ent = state.st.entities[id];
   const obj = entities.get(id);
-  const socks = [...(sceneChildren.get(id) ?? [])].filter((k) => entities.get(k)?.userData?.socket);
-  for (const k of socks) { const so = entities.get(k); scene.attach(so); delete so.userData.mountRel; }
+  const cargo = unhangCargo(id);
   teardownRealized(id, obj, 'demote');
   (obj.parent ?? scene).remove(obj);
   const grp = makePlaceholder(id, ent, libGeom.get(ent.model), { visible: true });
   entities.set(id, grp);
   scene.add(grp);
+  if (ent.parent) execMount(id);
   syncParts(id);
   applyHidden(id);
   syncCompLight(id);
   resStats.demotes++;
-  for (const k of socks) execMount(k);
+  for (const k of cargo) execMount(k);
   bus.emit('entity', { id, kind: 'demote' });
 }
 
