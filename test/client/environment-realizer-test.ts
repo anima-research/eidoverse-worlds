@@ -39,6 +39,9 @@ check('…a change hands the new one, and nothing else is rebuilt (no sky, no gr
 calls.length = 0; S.preview('bob', '@world', { environment: { fogDensity: 0.05 } }); const seenDrag = [last('preview')?.[1], last('env')];
 S.endPreview('bob', '@world');
 check('an environment being dragged is a preview, never handed over as the log\'s; let go, the log\'s is', JSON.stringify(seenDrag) === JSON.stringify([['environment', { fogDensity: 0.05 }], undefined]) && JSON.stringify(last('env')?.[1]) === JSON.stringify({ ...env, fogDensity: 0.03 }), JSON.stringify(calls));
+S.applyView({ ...emptyView(), terrain: { size: 160 }, grass: { density: 1 }, water }); calls.length = 0; S.preview('bob', '@world', { terrain: { size: 90 }, grass: { density: 2 } });
+const dragged = JSON.stringify(calls); calls.length = 0; S.endPreview('bob', '@world');
+check('…and so are the ground (with the world\'s water) and the grass; let go with nothing written, both get the log\'s', dragged === JSON.stringify([['preview', ['terrain', { size: 90, water }]], ['preview', ['grass', { density: 2 }]]]) && JSON.stringify([last('terrain')?.[1], last('grass')?.[1]]) === JSON.stringify([{ size: 160, water }, { density: 1 }]), dragged + JSON.stringify(calls));
 calls.length = 0; S.hydrate(emptyView());
 check('…and a rejoin with no environment hands null, so the last world\'s look does not linger', last('env') !== undefined && last('env')![1] === null, JSON.stringify(calls));
 

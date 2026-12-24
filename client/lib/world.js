@@ -163,15 +163,16 @@ export function applyTerrainState(args) {
   if (canRemold(args)) {   // the same ground with other numbers: the standing one takes them
     worldBuild = worldBuild.then(async () => { if (lastTerrainArgs !== key) return;
       const a = wanted?.full === full ? wanted.args : args; if (!canRemold(a)) { buildTerrain(args, key, segs, full); return; }
-      await regroundBuilt(a, segs); builtFor = full; groundStands(a, key, full); }).catch((e) => report('world build (terrain)', e));
+      if (await regroundBuilt(a, segs)) { builtFor = full; groundStands(a, key, full); } }).catch((e) => report('world build (terrain)', e));
   } else buildTerrain(args, key, segs, full);
 }
 /** Can the terrain that stands take these args as it is (terrainmesh.js), without a new material? */
 const canRemold = (args) => !!built?.mesh && built.made === madeOf(args) && shapeReady(shapeParams(args));
-/** Give the standing terrain these args' numbers and colours. */
+/** Give the standing terrain these args' numbers and colours. False: it was taken away meanwhile. */
 async function regroundBuilt(a, segs) {
   const t = built; materialLayerSpecs(a.layers).slice(0, 3).forEach((l, i) => t.layerTextures[i]?.userData.paint?.(l.color ?? '#4a5d33'));
-  await remold(t, a, segs || a.segments || 128); t.shaping = shapingOf(a); terrainMoved();
+  await remold(t, a, segs || a.segments || 128); if (built !== t) return false;
+  t.shaping = shapingOf(a); terrainMoved(); return true;
 }
 let stoodFor = null, wetFor = null, grownFor = null;   // the ground args things were last stood on, the water was filled over, the grass was grown on
 /** A terrain stands as the log has it: what lies on it follows. */
@@ -314,9 +315,7 @@ bus.on('defs-updated', async () => {
     const mod = await loadFloraModule();
     await mod.refreshFloraDefs?.();
     if (!lastGrassArgs) return;
-    const args = JSON.parse(lastGrassArgs);
-    lastGrassArgs = null;
-    applyGrassState(args);
+    const args = JSON.parse(lastGrassArgs); if (!args.clear) growGrass(args);   // from the new definitions, so not on the old field's
   } catch (e) {
     console.warn('[defs] hot reload failed — old defs stand:', e);
   }
