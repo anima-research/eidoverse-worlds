@@ -515,9 +515,9 @@ export function resolveDeltaEach(ids, k, payload, fieldOf, painted) {
 export const DIFFERS = '__differs';
 const SHARED = new Set(['num', 'range', 'check', 'enum', 'color', 'text']), speaks = (f) => `${f?.t} ${f?.unit ?? ''} ${!!f?.deg} ${!!f?.rate}`;
 /** A row that stands for several things: the active one's (`r`), with the others' rows at its address. Null when they aren't the same field:
- *  another type, unit or conversion, or no choice in common. Where their values differ it is `mixed`: it has no value to show or copy. */
+ *  another type, unit or conversion, or no choice in common. Nor for a row that is only this viewer's (`client`): it is no value to write. Where their values differ it is `mixed`: it has no value to show or copy. */
 export function sharedRow(r, others) {
-  if (!SHARED.has(r.t) || others.some((x) => speaks(x) !== speaks(r))) return null;
+  if (r.client || !SHARED.has(r.t) || others.some((x) => speaks(x) !== speaks(r))) return null;
   const options = r.options?.filter((o) => others.every((x) => x.options.some((y) => y.v === o.v))); if (options?.length === 0) return null;
   const mixed = others.some((x) => (typeof r.value === 'number' && typeof x.value === 'number' ? Math.abs(x.value - r.value) > 1e-9 : JSON.stringify(x.value ?? null) !== JSON.stringify(r.value ?? null)));
   const face = !mixed ? {} : r.t === 'text' ? { value: '', placeholder: '—' } : r.t === 'enum' ? { value: DIFFERS, options: [{ v: DIFFERS, label: '—' }, ...options] } : r.t === 'color' ? { label: `${r.label ?? ''} —` } : {};

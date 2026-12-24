@@ -66,7 +66,11 @@ console.log("a row is shared only where it is the same field:");
 { pick({ o: { mesh: box, motion: { type: "oscillate", amp: 0.5, period: 2 } }, p: { mesh: box, motion: { type: "pendulum", amp: 0.5, period: 2 } } });
   check("MC4 an Oscillate (metres) and a Pendulum (degrees) share no card: a number typed for both would mean two things", !row("motion.amp") && !!row("pos.x"), J(row("motion.amp")));
   pick({ g: { zone: { shape: "box", size: [2, 2, 2] }, "gi-volume": {} }, z: { zone: { shape: "box", size: [3, 3, 3] } } });
-  check("MC5 a zone and a GI volume's zone offer only the shapes both can take", row("zone.shape")?.options.map((o) => o.v).join() === "box", J(row("zone.shape"))); }
+  check("MC5 a zone and a GI volume's zone offer only the shapes both can take", row("zone.shape")?.options.map((o) => o.v).join() === "box", J(row("zone.shape")));
+  const heard = (sound) => ({ transform: {}, sound }), src = "store/audio/0123456789abcdef.mp3";
+  pick({ s1: heard({ src }) }); const alone = !!row("sound.mute");
+  pick({ s2: heard({ src }), s3: heard({ src }) });
+  check("MC6 mute for me is your own client's and no value of the sound: several share its other fields, and it is not offered for a write the door has no field for", alone && !!row("sound.src") && !row("sound.mute"), J([alone, row("sound.src"), row("sound.mute")])); }
 
 console.log("the padlock, together:");
 { pick({ l1: { mesh: box }, l2: { mesh: box }, l3: { mesh: box } });
