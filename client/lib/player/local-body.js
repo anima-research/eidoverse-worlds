@@ -315,12 +315,12 @@ export function updateSeatHint(dt) {
   _hintAcc = 0;
   if (CONFIG.renderer || CONFIG.spectate) return;
   if (_building) { setAmbientHint(null); return; }
-  let hint = null;
+  let hint = null, near;
   if (avatarMounts.has(CONFIG.name)) { const b = occupiedBody(); const key = cancelPrompt();
     const scriptHint = html`this seat lets you go when the world does · hold <kbd>${key}</kbd> to get up anyway`;
     hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> drive` : html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> hop off`)
       : b.leaveBy === 'script' ? scriptHint : b.leaveBy === 'jump' ? html`<kbd>${jumpPrompt()}</kbd> or <kbd>${key}</kbd> get up` : html`<kbd>${key}</kbd> get up`; }
-  else if (!downed && nearestSeat(null, OCCUPY_REACH.r)) hint = html`<kbd>${keyLabel('body:sit')}</kbd> — sit`;
+  else if (!downed && (near = nearestSeat(null, OCCUPY_REACH.r))) hint = html`<kbd>${keyLabel('body:sit')}</kbd> — ${near.body?.action ?? 'sit'} on ${called(near.id)}`;
   if (!downed) { const hh = handsHint(); if (hh && (myHoldsNow() || !hint)) hint = hh; }
   if (!hint && !downed) hint = usePromptHint();
   setAmbientHint(hint);

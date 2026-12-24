@@ -48,6 +48,7 @@ import {
 import { initUsePrompt } from './lib/ui/use-prompt.js';
 import { setClimbObjects } from './lib/player/climb.js';
 import { initClickUse, clickUseApi } from './lib/player/click-use.js';
+import { lookAt } from './lib/ui/look-tip.js';
 import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remotes.js';
 import { bodyAvoidRadius } from '../shared/spawn.js';
 import { initOccupants } from './lib/player/occupants.js';
@@ -400,10 +401,10 @@ initClickUse({
   myPos: () => myState.pos,
   personAt,
   openPersonMenu: (who, x, y) => personMenuAt(who, x, y),
-  canInspect: () => maySee(),
-  canInspectThing: (id) => canInspectThing(id),
-  pickInspect: (x, y) => pickVisibleAt(x, y),
-  inspect: (id) => inspectThing(id),
+  canLook: () => maySee(),
+  canLookAt: (id) => canInspectThing(id),
+  pickLook: (x, y) => pickVisibleAt(x, y),
+  look: lookAt,
 });
 initReachNet({
   me: () => getMe(),

@@ -97,37 +97,37 @@ tp.held.splice(0, Infinity); panels.menus.length = 0; click(2);
 check('holding nothing, a right-click on the desk opens no menu', panels.menus.length === 0, JSON.stringify(panels.menus));
 check('holding nothing, the crate offers pick up', keys(cu.offersOf('crate')).includes('grab'));
 
-// ---- #161 looking-mode right-click Inspect: plain visible things offer read-only inspect, interactive things list it after actions, left-click stays quiet, spectator omits it
+// ---- right-click Look: plain visible things offer look (never inspect: the full info is build mode's), interactive things list it after their actions, left-click stays quiet, a spectator has none
 {
-  const inspected: string[] = [];
-  let allowInspect = true;
+  const looked: any[] = [];
+  let allowLook = true;
   cu.initClickUse({
     editing: () => false, busy: () => false, myPos: () => new THREE.Vector3(0, 0, 0),
-    canInspect: () => allowInspect,
-    pickInspect: () => 'desk',
-    inspect: (id: string) => inspected.push(id),
+    canLook: () => allowLook,
+    pickLook: () => 'desk',
+    look: (id: string, x: number, y: number) => looked.push([id, x, y]),
   });
   panels.menus.length = 0; tp.calls.length = 0;
   click(0);
-  check('#161 left-click on plain desk still does nothing (no accidental inspect)', inspected.length === 0 && tp.calls.length === 0);
+  check('left-click on a plain desk does nothing (no accidental look)', looked.length === 0 && tp.calls.length === 0);
   click(2);
   const deskMenuEntry = panels.menus.at(-1);
   const deskMenu = deskMenuEntry?.items?.map((i: any) => i.k) ?? null;
-  deskMenuEntry?.pick?.('inspect');
-  check('#161 right-click on plain decorative desk offers read-only inspect and invokes hooks.inspect',
-    JSON.stringify(deskMenu) === '["inspect"]' && JSON.stringify(inspected) === '["desk"]' && tp.calls.length === 0,
-    JSON.stringify({ deskMenu, inspected, calls: tp.calls }));
-  // Interactive crate right-click offers grab first and inspect second
+  deskMenuEntry?.pick?.('look');
+  check('right-click on a plain desk offers look, and only that, and looks where the click was',
+    JSON.stringify(deskMenu) === '["look"]' && JSON.stringify(looked) === '[["desk",50,50]]' && tp.calls.length === 0,
+    JSON.stringify({ deskMenu, looked, calls: tp.calls }));
+  // Interactive crate right-click offers grab first and look last
   world.entities.get('crate').position.set(0, 0.8, -2); world.entities.get('crate').updateMatrixWorld(true);
   panels.menus.length = 0; click(2);
   const crateMenu = panels.menus.at(-1)?.items?.map((i: any) => i.k) ?? null;
-  check('#161 right-click on interactive crate offers grab first and inspect after',
-    !!crateMenu && crateMenu[0] === 'grab' && crateMenu.includes('inspect'), JSON.stringify(crateMenu));
-  // Spectator (canInspect: false) sees no inspect entry on desk or crate
-  allowInspect = false;
+  check('right-click on the crate offers grab first and look last, no inspect',
+    !!crateMenu && crateMenu[0] === 'grab' && crateMenu.at(-1) === 'look' && !crateMenu.includes('inspect'), JSON.stringify(crateMenu));
+  // Spectator (canLook: false) sees no look entry on desk or crate
+  allowLook = false;
   world.entities.get('crate').position.set(3, 0.25, 0); world.entities.get('crate').updateMatrixWorld(true);
   panels.menus.length = 0; click(2);
-  check('#161 spectator right-click on plain desk opens no inspect menu', panels.menus.length === 0, JSON.stringify(panels.menus));
+  check('a spectator right-clicking a plain desk gets no menu', panels.menus.length === 0, JSON.stringify(panels.menus));
   cu.initClickUse({ editing: () => false, busy: () => false, myPos: () => new THREE.Vector3(0, 0, 0) });
 }
 
