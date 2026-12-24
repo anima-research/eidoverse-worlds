@@ -455,6 +455,8 @@ check("stale position → forwards (fail-open)", s.inEarshot("a","b")===true);
 // at near-equal distance from swapping the last slot every tick and stuttering.
 {
   const room = new Sfu(); const s = room as any;
+  check("default maxAudiblePerListener is 10", room.maxAudiblePerListener === 10, `got ${room.maxAudiblePerListener}`);
+  room.maxAudiblePerListener = 0;
 
 for (const id of ["L","a","b","c","d"]) room.createLeg(id,1);
 room.setPosition("L",0,0,0);
@@ -491,6 +493,55 @@ for (let i=0;i<40;i++){
 }
 check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)`, swaps<=1);
 
+// NEAREST-10 CAP + "+N nearby" + PROMOTION ON APPROACH (table-driven)
+{
+  const capEvents: [string, number, number][] = [];
+  const crowd = new Sfu({ onCapChange: (id, extra, cap) => capEvents.push([id, extra, cap]) });
+  const c: any = crowd;
+  const now = Date.now();
+  crowd.createLeg("L", 1);
+  crowd.setPosition("L", 0, 0, 0, now);
+  const speakers = Array.from({ length: 15 }, (_, i) => `s${i + 1}`);
+  for (let i = 0; i < speakers.length; i++) {
+    crowd.createLeg(speakers[i], 1);
+    crowd.setPosition(speakers[i], i + 1, 0, 0, now);
+  }
+  const results = speakers.map((id) => [id, c.withinCap("L", id, now)] as const);
+  const heard = results.filter(([, ok]) => ok).map(([id]) => id);
+  const capped = results.filter(([, ok]) => !ok).map(([id]) => id);
+  check("nearest 10 speakers are heard; 11th..15th are capped and counted as extra=5",
+    heard.length === 10 && heard.every((id, i) => id === `s${i + 1}`)
+    && capped.length === 5 && crowd.extraNearby("L", now) === 5
+    && capEvents.at(-1)?.[1] === 5 && capEvents.at(-1)?.[2] === 10,
+    JSON.stringify({ heard: heard.length, capped: capped.length, extra: crowd.extraNearby("L", now), last: capEvents.at(-1) }));
+
+  // Moving closer to a previously capped speaker (s14) promotes it into the nearest 10 and displaces farthest incumbent (s10)
+  crowd.setPosition("s14", 0.5, 0, 0, now + 10);
+  const promoted = c.withinCap("L", "s14", now + 10);
+  const displacedOut = c.withinCap("L", "s10", now + 10);
+  check("moving closer promotes capped speaker s14 into nearest 10 and displaces farthest incumbent s10",
+    promoted === true && displacedOut === false && crowd.extraNearby("L", now + 10) === 5,
+    JSON.stringify({ promoted, displacedOut, extra: crowd.extraNearby("L", now + 10) }));
+
+  // Capped speakers stopping / expiring clears extra back to 0
+  check("extraNearby expires to 0 after quiet window", crowd.extraNearby("L", now + 5000) === 0);
+
+  // Authoritative posOf fallback (SpeechGate) ranks speakers even without sfu-pos
+  const gated = new Sfu();
+  const g: any = gated;
+  const coords: Record<string, [number, number, number]> = { L: [0, 0, 0] };
+  gated.createLeg("L", 1);
+  for (let i = 1; i <= 12; i++) { gated.createLeg(`p${i}`, 1); coords[`p${i}`] = [i, 0, 0]; }
+  gated.setSpeechGate(() => true, (id) => coords[id] ?? null);
+  const gHeard = Array.from({ length: 12 }, (_, i) => g.withinCap("L", `p${i + 1}`, now));
+  check("posOf fallback enforces nearest-10 cap and counts +2 nearby without sfu-pos",
+    gHeard.slice(0, 10).every(Boolean) && gHeard.slice(10).every((v) => !v) && gated.extraNearby("L", now) === 2,
+    JSON.stringify({ gHeard, extra: gated.extraNearby("L", now) }));
+
+  crowd.closeAll(); gated.closeAll();
+}
+
+room.closeAll(); r2.closeAll(); r3.closeAll();
 }
 
 // ── #130 item 6: STALE POSITIONS MUST NOT BE CAP-RANKED ────────────────────

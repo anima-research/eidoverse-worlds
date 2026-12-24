@@ -532,6 +532,12 @@ export class SpeechGate {
     return this.evalSpeech(speaker.actorId ?? null, speaker.actorId ?? speaker.id, this.posOf(speaker), listener, "voice", true).audible;
   }
 
+  /** Authoritative position for SFU speaker-cap distance ranking. */
+  voicePosOf(legId: string): [number, number, number] | null {
+    const c = this.primaryFor(legId);
+    return c ? this.posOf(c) : null;
+  }
+
   /** Live caption filter (`server/messages.ts`). */
   broadcastCaption(sender: Client, msg: Record<string, unknown>) {
     if (!this.isActive()) { this.w.broadcast(msg, sender); return; }

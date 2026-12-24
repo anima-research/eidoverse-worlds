@@ -58,7 +58,8 @@ const XR_SVG = (on) => {
 <svg viewBox="0 0 256 256" width="26" height="26" fill="${c}"><path d="${VISOR.regular}"/>${on ? '' : `<line x1="56" y1="32" x2="200" y2="224" stroke="${INK.slash}" stroke-width="14" stroke-linecap="round"/>`}</svg>`;
 };
 
-let micBtn = null, earBtn = null, xrBtn = null;
+let micBtn = null, earBtn = null, xrBtn = null, capBadge = null;
+let voiceCapExtra = 0, voiceCapLimit = 10;
 let xrHook = null;
 let xrAbsent = false;
 export function markXrAbsent(on = true) { xrAbsent = !!on; paint(); if (on && xrBtn) { xrBtn.classList.remove('hud-blink'); void xrBtn.offsetWidth; xrBtn.classList.add('hud-blink'); } }
@@ -142,8 +143,16 @@ function paint() {
       ? 'not receiving voices at all — click to allow (world sound unaffected)'
       : isHushed()
         ? 'hushed — voices still arriving, click to listen again mid-sentence'
-        : 'hearing voices — click to hush (Audio panel revokes entirely)';
+        : voiceCapExtra > 0
+          ? `hearing ${voiceCapLimit} nearest voices (+${voiceCapExtra} nearby) — click to hush (Audio panel revokes entirely)`
+          : 'hearing voices — click to hush (Audio panel revokes entirely)';
     earBtn.title += SHARED;
+    if (capBadge) {
+      const show = on && _pinned.ear && voiceCapExtra > 0;
+      capBadge.textContent = show ? `+${voiceCapExtra} nearby` : '';
+      capBadge.title = show ? `Hearing the ${voiceCapLimit} nearest voices (+${voiceCapExtra} nearby)` : '';
+      capBadge.style.display = show ? 'inline-block' : 'none';
+    }
   }
 }
 setInterval(() => {
@@ -229,6 +238,10 @@ function ensure() {
   xrBtn.id = 'xrbtn'; xrBtn.style.cssText = 'cursor:pointer;display:none;line-height:0;position:fixed;z-index:45;';
   xrBtn.onclick = flipXr;
   document.body.appendChild(xrBtn);
+  capBadge = document.createElement('span');
+  capBadge.id = 'voice-cap-badge';
+  capBadge.style.cssText = 'display:none;position:fixed;z-index:45;pointer-events:none;white-space:nowrap;font:11px/1.2 var(--font,sans-serif);padding:2px 6px;border-radius:999px;background:var(--panel,rgba(16,20,24,0.82));color:var(--brand,#8fe8c8);border:1px solid var(--edge,rgba(255,255,255,0.16));';
+  document.body.appendChild(capBadge);
   paint();
   applyPairVisibility();
   placeMic();
@@ -265,6 +278,11 @@ function placeMic() {
     }
   }
   applyPairVisibility();
+  if (capBadge && earBtn) {
+    const el = parseFloat(earBtn.style.left) || 0, et = parseFloat(earBtn.style.top) || 0;
+    capBadge.style.left = (edge === 'right' ? Math.max(4, el - 76) : el + 32) + 'px';
+    capBadge.style.top = (et + 4) + 'px';
+  }
   if (hud !== _hudSeen) {
     _hudSeen = hud;
     _hudRO?.disconnect();
@@ -286,6 +304,15 @@ bus.on('audio:ptt-held', paint);
 bus.on('audio:ptt-tail-end', paint);
 bus.on('style', paint);
 bus.on('xr:state', paint);
+bus.on('sfu-cap', (m) => {
+  const next = Math.max(0, Math.floor(Number(m?.extra) || 0));
+  const lim = Math.max(1, Math.floor(Number(m?.cap) || 10));
+  if (next === voiceCapExtra && lim === voiceCapLimit) return;
+  voiceCapExtra = next; voiceCapLimit = lim;
+  paint(); placeMic();
+});
+bus.on('rejoin-sent', () => { if (voiceCapExtra) { voiceCapExtra = 0; paint(); } });
+bus.on('net', (n) => { if (!n?.joined && voiceCapExtra) { voiceCapExtra = 0; paint(); } });
 bus.on('build-mode', () => requestAnimationFrame(() => { paint(); placeMic(); }));
 setInterval(ensure, 1000);
 ensure();

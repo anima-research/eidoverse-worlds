@@ -24,15 +24,20 @@ export function sfuState(world: string): SfuWorldState {
   if (!s) {
     s = {
       incarnation: currentIncarnation(),
-      sfu: new Sfu({ onNegotiationNeeded: (legId) => {
-        const send = senders.get(wkey(world, legId));
-        if (send) void sfuNegotiate(world, legId, send);
-      } }),
+      sfu: new Sfu({
+        onNegotiationNeeded: (legId) => {
+          const send = senders.get(wkey(world, legId));
+          if (send) void sfuNegotiate(world, legId, send);
+        },
+        onCapChange: (legId, extra, cap) => {
+          senders.get(wkey(world, legId))?.({ type: "sfu-cap", extra, cap });
+        },
+      }),
       legs: new Map(), consent: new Map(), usedNonces: new Set(),
       standingConsent: new Map(), admitted: new Set(),
     };
     const gate = speechGates.get(world);
-    if (gate) s.sfu.setSpeechGate(gate);
+    if (gate) s.sfu.setSpeechGate(gate.gate, gate.posOf);
     worlds.set(world, s);
   }
   return s;
@@ -244,8 +249,15 @@ export function sfuSetPosition(world: string, legId: string, x: number, y: numbe
 }
 
 /** Attach the world's authoritative SpeechGate (#67) to this world's SFU (lazily applied if SFU opens later). */
-const speechGates = new Map<string, (listenerId: string, speakerId: string) => boolean>();
-export function setSfuSpeechGate(world: string, gate: ((listenerId: string, speakerId: string) => boolean) | null) {
-  if (gate) speechGates.set(world, gate); else speechGates.delete(world);
-  worlds.get(world)?.sfu.setSpeechGate(gate);
+const speechGates = new Map<string, {
+  gate: (listenerId: string, speakerId: string) => boolean;
+  posOf: ((id: string) => [number, number, number] | null) | null;
+}>();
+export function setSfuSpeechGate(
+  world: string,
+  gate: ((listenerId: string, speakerId: string) => boolean) | null,
+  posOf: ((id: string) => [number, number, number] | null) | null = null,
+) {
+  if (gate) speechGates.set(world, { gate, posOf }); else speechGates.delete(world);
+  worlds.get(world)?.sfu.setSpeechGate(gate, posOf);
 }
