@@ -764,6 +764,7 @@ function writeClusters() {
     e.sh = r.sh; e.size = r.size > 0 ? r.size : 0; e.intensity = intensity; e.key = r.key; r._litAtFrame = _rigFrames; n++;
   }
   clusters.write(n === _cluster.length ? _cluster : _cluster.slice(0, n));
+  clusters.writeShadows();   // each lamp's own, wherever it stands in the list now: a mirror's picture is drawn before this frame's maps are
 }
 /** How a request is lit this frame: 'pool' (a slot shows it), 'grid' (the cluster grid), or null (dark). */
 export const litBy = (key) => { const r = requests.get(key); return !r || r._litAtFrame !== _rigFrames ? null : (shown.includes(r) || _spotShown.includes(r)) ? 'pool' : 'grid'; };
