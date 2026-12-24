@@ -122,6 +122,7 @@ function makeSurface(n) {
   const material=new THREE.MeshStandardNodeMaterial({metalness:.12,roughness:.19,side:THREE.DoubleSide,transparent:true,depthWrite:false});
   // plain uniforms share one buffer: a uniformArray is a buffer each, and a lit material under the water's fog has no room for more (12 a stage)
   const u={centre:uniform(new THREE.Vector2()),size:uniform(new THREE.Vector2(1,1)),turn:uniform(new THREE.Vector2(1,0)),
+    slot:uniform(1,'int'),opacity:uniform(.72),
     waves:Array.from({length:n},()=>({along:uniform(new THREE.Vector2()),k:uniform(0),amplitude:uniform(0),rate:uniform(0),phase:uniform(0)}))};
   const wave=(p)=>{
     let h=float(0),dx=float(0),dz=float(0);
@@ -139,15 +140,19 @@ function makeSurface(n) {
   const p=TSL.positionLocal,{dx,dz}=wave(p);
   const ripple=p.x.mul(2.1).add(p.z.mul(1.7)).add(clock).sin().mul(.035);
   material.normalNode=TSL.transformNormalToView(vec3(dx.negate().add(ripple),1,dz.negate().sub(ripple)).normalize());
+  material.opacityNode=u.opacity.mul(float(1).sub(dryAt(positionWorld,u.slot)));
   const o=new THREE.Mesh(unitSheet(),material);
   o.userData.skyExempt=true;o.userData.noWet=true;o.userData.noCloudShadow=true;o.userData.waves=n;o.userData.u=u;
   o.frustumCulled=false;scene.add(o);return o;
 }
-function fitSurface(o,w) {
+function fitSurface(o,w,slot) {
   const {u}=o.userData,turn=headingOf(w.q);
   o.position.set(w.center[0],w.top,w.center[2]);u.centre.value.set(w.center[0],w.center[2]);
   u.size.value.set(w.size[0],w.size[2]);u.turn.value.set(Math.cos(turn),Math.sin(turn));
-  o.material.color.setHex(Number.isInteger(w.color)?w.color:0x235363);o.material.opacity=Number.isFinite(w.opacity)?w.opacity:.72;
+  u.slot.value=slot;
+  const op=Number.isFinite(w.opacity)?w.opacity:.72;
+  u.opacity.value=op;o.material.opacity=op;
+  o.material.color.setHex(Number.isInteger(w.color)?w.color:0x235363);
   w.waves.forEach((v,i)=>{const k=2*Math.PI/v.wavelength;const x=u.waves[i];x.along.value.set(v.direction[0],v.direction[1]);x.k.value=k;x.amplitude.value=v.amplitude;x.rate.value=Math.sqrt(9.81*k);x.phase.value=v.phase;});
 }
 const LEVEL_OPTICS = { still: { vis: 8, tint: [0.42, 0.6, 0.52] }, river: { vis: 3.5, tint: [0.4, 0.42, 0.28] }, ocean: { vis: 15, tint: [0.1, 0.36, 0.55] } };
@@ -251,7 +256,7 @@ export function updateWater() {
     maxs.array[slot].set(bx.max[0],w.top,bx.max[2],0);
     absorption.array[slot].set(...w.absorption,0);scatter.array[slot].set(...w.scatter,0);
     if(rebuild){const at=old.findIndex((o)=>o.userData.waves===w.waves.length);surfaces.push(at<0?makeSurface(w.waves.length):old.splice(at,1)[0]);}
-    if(surfaces[i])fitSurface(surfaces[i],w);
+    if(surfaces[i])fitSurface(surfaces[i],w,slot);
   }
   old.forEach(dropSurface);
   if(vol.airs.length>MAX_AIR)warn(`Water renderer clears fog for ${MAX_AIR} dry volumes; the extras, lowest priority first, still keep water out but are fogged as if wet`);
@@ -266,14 +271,15 @@ export function updateWater() {
 const volumeIds = new Set();
 onWorldChange(ev=>{ if(zoneChangeTouches(ev,state.st.entities,volumeIds))dirty=true; });
 
-/** 1 where a point is inside one of the MAX_AIR dry boxes the shader holds that clears @world's level (mask bit 0;
- *  fogSlots' order; the extras read 0), else 0 (portable TSL). water.js masks the level's sheet with it: a dry
- *  shaft or room reaching up through the surface has no water across its mouth. */
-export const dryAt = Fn(([p]) => {
+/** 1 where a point is inside one of the MAX_AIR dry boxes the shader holds that clears `slot` (0 = @world's level,
+ *  1..MAX_WATER = placed waters; fogSlots' order; the extras read 0), else 0 (portable TSL). water.js masks the level's
+ *  sheet with slot 0 and makeSurface masks each placed water's sheet with its slot: a dry shaft or room reaching up
+ *  through the surface has no water across its mouth. */
+export const dryAt = Fn(([p, slot = int(0)]) => {
   const dry = float(0).toVar();
   Loop({ start: int(0), end: airCount, type: 'int', name: 'j' }, ({ j }) => {
     const q = dryInverse.element(j).mul(vec4(p, 1)).xyz;
-    If(clears(dryExtent.element(j).w, int(0)).and(all(q.abs().lessThanEqual(dryExtent.element(j).xyz))), () => { dry.assign(1); Break(); });
+    If(clears(dryExtent.element(j).w, slot).and(all(q.abs().lessThanEqual(dryExtent.element(j).xyz))), () => { dry.assign(1); Break(); });
   });
   return dry;
 });
