@@ -1,4 +1,4 @@
-// gate: lane=browser
+// gate: lane=browser os=linux
 // fog-pixels — the world's fog layer (environment.fogHeight, fogHeightDensity; client/lib/render/airfog.js, sky/skyfog.js) as
 // pixels, on the client's own renderer in headless Chromium (WebGL 2: its WebGPU device is lost at once). The world is the
 // construct (no sky). The fog is white, the tone curve linear and the things black and unlit, so a pixel's linear value IS

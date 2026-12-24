@@ -153,8 +153,9 @@ export function describeWorld(st, now = 0, { presets = null, clock = true } = {}
     const h = hoursAt(sky, now);
     const name = skyPresetOf(sky, presets);
     const hm = clock ? ` ${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}` : '';
-    parts.push(`sky${name ? ` ${name}` : ''}${hm}${sky.clouds ? ` ${sky.clouds}` : ''}`.replace(/^sky$/, 'sky authored'));
-    const e = effectiveSky(sky, now);
+    const eanpa = sky.system !== 'skymesh';   // clouds and weather are Eanpa Sky's
+    parts.push(`sky${name ? ` ${name}` : ''}${hm}${eanpa && sky.clouds ? ` ${sky.clouds}` : ''}`.replace(/^sky$/, 'sky authored'));
+    const e = eanpa ? effectiveSky(sky, now) : {};
     if (e.weather) parts.push(`${e.weather}${e.source !== 'authored' ? ` (${e.source})` : ''}`);
   } else parts.push('no sky');
   parts.push(isBag(terrain) ? `ground ${terrain.amplitude ?? 0} m relief` : 'flat ground');

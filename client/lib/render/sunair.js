@@ -7,8 +7,9 @@ const SET = 4;   // degrees under the horizon, and the last of it is gone
 
 const through = (up) => { const cos = Math.max(0, up), air = 1 / (cos + 0.15 * (93.885 - Math.acos(cos) * 180 / Math.PI) ** -1.253); return RAYLEIGH.map((r, i) => Math.exp(-(r * RAYLEIGH_UP + MIE[i] * MIE_UP) * air)); };
 const HIGH = through(1);
-/** [r, g, b] to multiply the light by (linear), 1 each with the sun straight up. `up`: the height of the unit vector toward the sun. */
+/** What to multiply the light by, `up` the height of the unit vector toward the sun: `tint` its colour (linear, its strongest channel 1) and `left`
+ *  its strength, 1 with the sun straight up and 0 once it has set, when it casts no shadow and lights no water. */
 export function sunAir(up) {
-  const deg = Math.asin(Math.max(-1, Math.min(1, up))) * 180 / Math.PI, left = Math.max(0, Math.min(1, 1 + deg / SET));
-  return through(up).map((x, i) => (x / HIGH[i]) * left);
+  const high = Math.max(-1, Math.min(1, up)), deg = Math.asin(high) * 180 / Math.PI, air = through(high).map((x, i) => x / HIGH[i]), most = Math.max(...air);
+  return { tint: air.map((x) => x / most), left: most * Math.max(0, Math.min(1, 1 + deg / SET)) };
 }

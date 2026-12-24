@@ -100,7 +100,7 @@ try {
   const gf = await js(`const { THREE, scene, renderer, camera, ground } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
     const S = c.myState.pos.clone().add(new THREE.Vector3(-8, 0, 0)); S.y = ground.position.y;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicNodeMaterial({ color: 0xff0000, fog: false }));
-    floor.position.copy(S); scene.add(floor); globalThis.__gf = floor;
+    floor.position.copy(S); scene.add(floor); globalThis.__gf = floor; await renderer.compileAsync(floor, camera, scene);   // linked first: a slow machine shot the ground before the floor's program was there
     for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
     let url = null, error = null; try { url = captureFrom(S.clone().add(new THREE.Vector3(0, 3, 7)), S); } catch (e) { error = e.message; }
     const W = renderer.domElement.width, H = renderer.domElement.height, at = [];

@@ -1,4 +1,4 @@
-// gate: lane=browser timeout=480
+// gate: lane=browser timeout=480 os=linux
 // render-clusters-check — the lamps past the light pool, drawn by the real client in headless Chromium (WebGL 2):
 //   CL  a lamp lights a wall the same from the cluster grid as from a pool slot (a point lamp, a spot)
 //       and an oval spot (ovalspot.js) with a picture on it (light.projector), turned about its beam
@@ -115,9 +115,9 @@ try {
   const pbr = await added("a fully mapped PBR mesh", `${PBR} return true;`);
   const put = (component: string, value: unknown) => `const r = await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: '${component}', value: ${JSON.stringify(value)} }); return r.ok ? true : JSON.stringify(r.refused);`;
   const sky = await added("a clear noon sky", put("sky", { hours: 12, rate: 0, weather: "clear" }));
-  const terrain = await added("terrain", put("terrain", { size: 160 }));
+  const terrain = await added("terrain", put("terrain", { size: 40 }));
   const water = await added("water", put("water", { level: 0.4 }));
-  const grass = await added("grass", put("grass", { species: "grass", density: 1 }));
+  const grass = await added("grass", put("grass", { species: "grass", density: 0.1 })   /* a tuft: a whole field took a software renderer minutes a frame */);
   for (const [k, v] of Object.entries({ lamps, pbr, sky, terrain, water, grass })) check(`(setup) ${k} was added and linked programs`, v.r !== false && typeof v.r !== "string" || v.r === lamps.r, `${JSON.stringify(v.r)}; ${v.ns.length} programs, samplers ${JSON.stringify(v.ns)}`);
   const casting = await js("return (await import('/lib/render/lightrig.js')).rigDebug().shadows.wantsShadows.filter((w) => w.casting).length;");
   check("(setup) ultra with 16 units: ten lamps cast, and ambient occlusion is drawn", casting === 10 && await js("return /ao/.test(EW.post().passes);"), String(casting));

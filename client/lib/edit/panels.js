@@ -23,7 +23,7 @@ import { setRemoveHook, holdGhost, getTool as transformTool, setTool as setTrans
 import { armSocketPlacement, socketArmed, cancelSocketArm } from './socketedit.js';
 import { defsRegistry } from '../defs.js';
 import { WORLD_ID, describeWorld, worldPick, worldChoice } from '../../../shared/worldentity.js';
-import { WEATHERS } from '../../../shared/forecast.js';
+import { WEATHERS, effectiveSky } from '../../../shared/forecast.js';
 import { openNewScript, mayScript } from './scriptcard.js';
 import { structureTools, currentTool as structureTool, setTool as setStructureTool, newBuilding } from './structure_ui.js';
 import { starterModels } from './catalog.js';
@@ -115,7 +115,7 @@ const ENV = [
   { key: 'environment', label: 'Environment', icon: 'lightbulb', gone: 'the plain look: no fog, glow or ambient light of the world\'s own' },
 ];
 const hasWeather = () => state.st.sky?.system !== 'skymesh';   // the default sky has none
-const wxOf = () => !hasWeather() ? null : state.st.sky?.weather ?? state.st.sky?.override?.weather ?? null;
+const wxOf = () => (hasWeather() && state.st.sky ? effectiveSky(state.st.sky, serverNow()).weather ?? null : null);   // a forecast's too
 function removeEnv(key) {
   const e = ENV.find((x) => x.key === key); if (!e) return;
   const path = key === 'grass' ? 'grass.mow' : `${key}.remove`;

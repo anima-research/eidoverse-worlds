@@ -291,7 +291,7 @@ const _dir = new THREE.Vector3();
 
 function deriveTargets() {
   const a = state.st?.sky;
-  if (!a) { target.wet = 0; target.cover = 0; return; }
+  if (!a || a.system === 'skymesh') { target.wet = 0; target.cover = 0; return; }   // the default sky has no weather, whatever a stored one had
   const eff = effectiveSky(a, serverNow(), cursor);
   cursor = eff.cursor;
   const w = eff.weather && WET[eff.weather] !== undefined ? eff.weather : 'clear';

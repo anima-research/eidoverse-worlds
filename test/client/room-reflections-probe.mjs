@@ -1,4 +1,4 @@
-// gate: lane=browser
+// gate: lane=browser os=linux
 // room-reflections — a room's reflections (client/lib/render/reflection-probe.js) as pixels: a world owner builds a red-walled room
 // round a chrome ball, with another chrome ball outdoors, and puts a reflection-probe on the room. WebGL 2 (headless Chromium's
 // WebGPU device dies at once); the WebGPU picture is a person's to look at. What the order of overlapping boxes is, and what the

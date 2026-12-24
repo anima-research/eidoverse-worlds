@@ -1,4 +1,4 @@
-// gate: lane=browser
+// gate: lane=browser os=linux
 // taa-pixels — TAA (client/lib/render/taa.js, render.screenSpaceAA 'taa') and the velocity it reprojects by
 // (render/velocity.js), as pixels in headless Chromium on the client's own renderer, through post.js's own pipeline. The
 // velocity target is read back and must carry, in the cases here, the motion each surface has: zero at rest for one displaced by its

@@ -316,7 +316,7 @@ try {
     const ON = { glowEnabled: true, glowIntensity: 2, glowBlendMode: 'additive', glowStrength: 1.3 };
     // drawn inside a session frame, where the eye framebuffer is bound
     const inFrame = (f) => new Promise((ok, no) => renderer.xr.getSession().requestAnimationFrame(() => { try { ok(f()); } catch (x) { no(x); } }));
-    let glow; for (let i = 0; i < 400 && !((glow = await inFrame(() => frame(ON))).eyes.drawn > 2); i++);
+    let glow; const late = performance.now() + 90000; while (!((glow = await inFrame(() => frame(ON))).eyes.drawn > 2) && performance.now() < late);   // as long as its shaders take, not a count of frames
     const plain = await inFrame(() => frame(null));
     // the most any channel moved between the two frames, over columns [x0, x1) of rows [y0, y1), as shares of the picture
     const moved = (x0, x1, y0 = 0, y1 = 1) => { let m = 0; for (let y = Math.floor(y0 * H); y < y1 * H; y++) for (let x = Math.floor(x0 * W); x < x1 * W; x++) for (let k = 0; k < 3; k++) m = Math.max(m, Math.abs(glow.px[(y * W + x) * 4 + k] - plain.px[(y * W + x) * 4 + k])); return m; };

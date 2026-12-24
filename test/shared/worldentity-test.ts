@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { canon, RECORDS, addable, componentsOf } from '../../shared/components.js';
 import { fieldAt, describeSchema } from '../../shared/editschema.js';
 import { terrainArgs, grassArgs, paletteDefaults } from '../../shared/grounddefs.js';
-import { WORLD_ID, worldComponents, worldOf, worldState, worldSchema, worldEditOps, worldPick, worldChoice, skyPresetOf, pickSky } from '../../shared/worldentity.js';
+import { WORLD_ID, describeWorld, worldComponents, worldOf, worldState, worldSchema, worldEditOps, worldPick, worldChoice, skyPresetOf, pickSky } from '../../shared/worldentity.js';
 import { viewState, emptyView } from '../../shared/protocol/view.js';
 import { translate } from '../../tools/import-v1/translate-v1.js';
 import { emptyState, applyInPlace, opsOf } from '../../shared/protocol/fold.js';
@@ -377,5 +377,8 @@ console.log('\nthe Weather has a strength:');
   set({ 'weather.weatherK': 0.7 });
   check('under a forecast it holds until the next segment, as a pick does', W.view().sky.override?.state === 'rain' && W.view().sky.override?.k === 0.7 && K()?.value === 0.7, JSON.stringify(W.view().sky));
 }
+
+{ const at = (sky: any) => describeWorld({ sky }, 0, { presets: {}, clock: false }), stored = { clouds: 'cumulus', weather: 'rain', hours: 12, rate: 0, ts: 0 };
+  check("a world on the default sky is not said to have the clouds and rain it kept from Eanpa Sky", /cumulus/.test(at(stored)) && /rain/.test(at(stored)) && !/cumulus|rain/.test(at({ ...stored, system: 'skymesh' })), [at(stored), at({ ...stored, system: 'skymesh' })]); }
 
 S.done();

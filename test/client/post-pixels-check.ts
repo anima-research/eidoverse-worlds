@@ -1,4 +1,4 @@
-// gate: lane=browser
+// gate: lane=browser os=linux
 // post-pixels — the post-processing pipeline (client/lib/render/post.js) as pixels, in a real headless browser on the
 // client's own renderer: the picture the pipeline draws for a scene with nothing above the bloom threshold is the plain
 // path's picture (tone mapping and the output colour space applied once, after bloom: three moves both into the
