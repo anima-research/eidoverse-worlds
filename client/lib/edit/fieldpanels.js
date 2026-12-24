@@ -23,8 +23,8 @@ export function makeSchemaFrame(key, opts) {
     lastFields = { fields, edit }; owed = null;
     const key = shapeKey(fields);
     if (live && live.key === key) {
-      live.box.edit = edit;
-      fields.forEach((f, i) => { const r = live.rows[i]; r?.update?.(f); if (r && f.t === 'group' && (r.title ?? '') !== (f.hint ?? '')) r.title = f.hint ?? ''; });
+      live.box.edit = edit; const other = live.subject !== subject; live.subject = subject;
+      fields.forEach((f, i) => { const r = live.rows[i]; r?.update?.(f, other); if (r && f.t === 'group' && (r.title ?? '') !== (f.hint ?? '')) r.title = f.hint ?? ''; });
       holdUntilBlur();
       return;
     }
@@ -386,7 +386,7 @@ function fieldDOM(f, edit, ro = {}) {
   if (f.k != null && ['num', 'text', 'enum', 'check', 'color', 'range', 'json'].includes(f.t)) {
     let live = f;
     const upd = row.update;
-    row.update = (nf) => { live = nf; upd?.(nf); };
+    row.update = (nf, other) => { live = nf; upd?.(nf, other); };
     row._reset = (dry = false) => { const can = live.def !== undefined && live.value !== live.def && !live.disabled; if (can && !dry) edit(live.k, live.def); return can; };
     row.oncontextmenu = (e) => {
       if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName ?? '') && e.target.type !== 'checkbox' && e.target.type !== 'color') return;
@@ -423,7 +423,7 @@ function fieldDOM(f, edit, ro = {}) {
     rv.hidden = same(f.value, f.def) || !!f.disabled;
     row.append(rv);
     const up = row.update;
-    row.update = (nf) => { up?.(nf); rv.hidden = same(nf.value, nf.def) || !!nf.disabled; };
+    row.update = (nf, other) => { up?.(nf, other); rv.hidden = same(nf.value, nf.def) || !!nf.disabled; };
   }
   return row;
 }

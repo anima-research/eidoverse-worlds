@@ -204,10 +204,10 @@ function build() {
             title: `${b.parts ?? '?'} part${b.parts === 1 ? '' : 's'} — place a copy where the camera is looking`,
           }))
         : [{ label: 'None yet', disabled: true, title: 'Select something and click Save as blueprint to publish one here' }];
-      const envs = [['sky', 'Sky', 'skymesh'], ['sky', 'Eanpa sky', 'eidoverse'], ['terrain', 'Terrain'], ['grass', 'Grass'], ['environment', 'Ambient light and fog']].map(([k, lab, kind]) => ({
+      const envs = [['sky', 'Sky', 'skymesh'], ['sky', 'Eanpa Sky', 'eidoverse'], ['terrain', 'Terrain'], ['grass', 'Grass'], ['environment', 'Ambient light and fog']].map(([k, lab, kind]) => ({
         label: lab,
         run: () => { L = useTab(L, 'build'); save(); apply(); if (kind) createSky(kind); else openWorldCard(k); },
-        title: kind ? (kind === 'skymesh' ? 'A plain clear sky with a sun' : 'The Eanpa sky: clouds, stars and weather, each on its card') : `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
+        title: kind ? (kind === 'skymesh' ? 'The default sky: clear, with a sun' : 'The Eanpa sky: clouds, stars and weather, each on its card') : `Open the world's ${lab.toLowerCase()} settings in the Inspector`,
       }));
       return [
         { label: 'Empty', run: () => createAtLook({ label: 'empty' }, { what: 'create empty' }), title: 'Create a bare entity for grouping or parenting' },

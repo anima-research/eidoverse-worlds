@@ -50,7 +50,7 @@ import { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, toggleOf } from 
 import { buildCreateFrom, buildPublish, buildUpdate, thingSaid } from "./authority/blueprints.js";
 import { READ_VERBS } from "./authority/reads.js";
 import { actIndexOf, buildSky, buildUndo, buildWeather } from "./authority/undo.js";
-export { actIndexFresh, actIndexOf, entityBefore } from "./authority/undo.js";
+export { actIndexFresh, actIndexOf, entityBefore, undoDepth } from "./authority/undo.js";
 import { DRY, DUTY, allScripts, budgetOf, dutyLeft, dutyLog, installCheck, logRt, overCpu, particlesCheck, pauseOnly, pausedBy, presentOf, rtKey, rtOf, sampleOf, scopeIds, scriptCeiling, scriptDefaults, scriptDepth, scriptMemo, scriptRights, scriptsCfg, sponsorOf, uploadEffect } from "./authority/scripts.js";
 export { DUTY, scriptCeiling, scriptDefaults, setScriptConfig, setScriptDuty, unpaused } from "./authority/scripts.js";
 import { SCRIPT_VERBS, activate, drainAll, heldEvent } from "./authority/scriptrun.js";

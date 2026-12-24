@@ -186,7 +186,7 @@ async function undo1() {
   if (act === undefined) { flashHint('nothing of yours to undo here'); return { ok: false, refused: { code: 'nothing' } }; }
   const r = await send({ verb: 'undo', args: { act } }, { what: 'undo', record: false });
   if (r.ok) { dropAct(undoStack, act); redoStack.push(r.act); flashHint(`undid your act ${act}${r.notes?.some((n) => n.skipped) ? ' (some of it had been changed since: kept theirs)' : ''}`); }
-  else if (['nothing', 'conflict', 'physical', 'founding'].includes(r.refused?.code) && undoStack.at(-1) === act) undoStack.pop();
+  else if (['nothing', 'conflict', 'physical', 'founding', 'undo-unavailable'].includes(r.refused?.code) && undoStack.at(-1) === act) undoStack.pop();
   return r;
 }
 async function redo1() {

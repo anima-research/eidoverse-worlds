@@ -46,6 +46,8 @@ function indexEntry(x, E, i) {
 }
 const malformedSeqs = (st) => new Set((st?.diagnostics ?? []).filter(([, c]) => String(c).startsWith("malformed")).map(([q]) => q));
 /** The act index for a world, advanced to the log's end (rebuilt from scratch when a purge arrives). */
+/** How many undos deep an act is: 0 no undo, 1 an undo, 2 a redo (the undo of an undo), and so on: an even one's work stands. */
+export function undoDepth(w, seq) { let d = 0, q = seq; while (q !== undefined && w.entries[q]?.verb === "undo" && d < 64) { d++; q = readback(w, q)?.undoes; } return d; }
 export function actIndexOf(w) {
   const E = w.entries; let x = w.__actIndex;
   const fresh = () => { const y = freshIndex(); y.entries = E; y.bad = malformedSeqs(w.state ? w.state() : fold(E)); purgeTargets(E, y); return (w.__actIndex = y); };
@@ -202,7 +204,7 @@ function buildUndo(ctx, a, w) {
   const changedNothing = (seq) => { const r = X.resultOf.get(seq); if (r === undefined) return false;
     return [...new Set(opsQuiet(E[r]).map((o) => o.id))].every((id) => JSON.stringify(entityBefore(w, id, r, X)) === JSON.stringify(entityBefore(w, id, r + 1, X))); };
   const pick = (pred) => { for (let k = mine.length - 1; k >= 0; k--) if (pred(mine[k])) return E[mine[k]]; return undefined; };
-  const depthOf = (seq) => { let d = 0, q = seq; while (q !== undefined && E[q]?.verb === "undo" && d < 64) { d++; q = readBody(q)?.undoes; } return d; };
+  const depthOf = (seq) => undoDepth(w, seq);
   const undoneBy = (seq) => { for (let k = mine.length - 1; k >= 0; k--) if (E[mine[k]].verb === "undo" && readBody(mine[k])?.undoes === seq) return mine[k]; return undefined; };
   if (a.actor !== undefined || a.since !== undefined) {
     if (roleOf(ctx.st, ctx.actor) !== "owner") refuse("rights", "rolling back someone's work needs owner", "undo {act} takes back one act, along rank");

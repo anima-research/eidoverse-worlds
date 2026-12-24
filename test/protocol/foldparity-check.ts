@@ -139,7 +139,7 @@ async function equivalent(label, dir, { writes = true, wantTail = true, mustWrit
     const E = La.live.entries, X = actIndexOf(La.live), hist = [];
     for (let i = E.length - 1; i >= 0; i--) { const e = E[i]; if (!e || e.kind !== "say" || e.body?.commit !== undefined) continue; hist.push(e.seq); }
     const paged = logReaders(La).pages.flatMap((p) => p.entries.map((x) => x.seq)).sort((a, b) => b - a);
-    const cuts = ["rowan", "ash"].filter((a) => J(La.clientSnapshot(a).mine) !== J((X.actsOf.get(a) ?? []).filter((q) => !["undo", "create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && !X.undone.has(q) && X.resultOf.has(q)).slice(-UNDO_DEPTH)));
+    const cuts = ["rowan", "ash"].filter((a) => J(La.clientSnapshot(a).mine) !== J((X.actsOf.get(a) ?? []).filter((q) => !["create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && A.undoDepth(La.live, q) % 2 === 0 && !X.undone.has(q) && X.resultOf.has(q)).slice(-UNDO_DEPTH)));
     ok(!cr.length && ml && J(paged) === J(hist) && !cuts.length, `FP10 ${label}: creatorOf (born line), modlog (@world's index), chat pages (say index) and client cuts (newest UNDO_DEPTH) answer as their whole-log formulas`, { cr, ml, pages: paged.length, says: hist.length, cuts }); }
   ok(await wa.cacheChecked !== false, `FP2 ${label}: the re-derive agrees with the cache`);
   return { wa, wb, a, b };
@@ -281,7 +281,9 @@ if (process.env.FP_FROM) { const dir = path.join(W, "from"); fs.mkdirSync(dir, {
 // ---- FP12 (R 12-23: "I ran out before I could reset the scene"): a join hands back enough of your acts to undo an afternoon ----
 { const dir = path.join(W, "deep"); fs.mkdirSync(dir, { recursive: true }); const w = open(dir); grow(w, 60, "deep"); const id = Object.keys(w.state().entities).find((k) => k !== "@world");
   for (let i = 0; i < 120; i++) { T += 900; request(w, "rowan", "set", { id, component: "label", value: `take ${i}` }); }
-  await settle(w); const { r: L } = await said(() => new WorldLog("deep")); const n = L.clientSnapshot("rowan").mine.length;
+  T += 900; const gone = request(w, "rowan", "undo", {}); T += 900; const back = request(w, "rowan", "undo", { act: gone.act });
+  await settle(w); const { r: L } = await said(() => new WorldLog("deep")); const mine = L.clientSnapshot("rowan").mine, n = mine.length;
+  ok(back.ok && mine.at(-1) === back.act && !mine.includes(gone.act), "FP12 …an edit undone and done again is among them, as the redo that stands", { back: back.act, last: mine.at(-1) });
   ok(n >= 120, "FP12 120 edits in a row are all there to undo after a reload (a join handed back 40)", { n }); }
 
 // ---- FP11 (review L18): the boot sweep's script peek reads the log in chunks, and finds the bytes across a chunk's edge ----

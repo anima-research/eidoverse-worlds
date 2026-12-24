@@ -304,7 +304,8 @@ if (runs("WB7")) {
   const k = vic.msgs.length;
   const g = await ann.req("grab", { id: gem }); ann.send({ type: "drag", id: idol, pos: [-3, 0, 0.5], yaw: 0 });
   const dragged = (id: string, comp: string, value: any) => ({ id, comp, value });   // values dragged in the inspector, of the hidden thing and of the seen one
-  ann.send({ type: "drag", ops: [dragged(idol, "transform", tf([-3, 0, 0.6])), dragged(crate, "transform", tf([1.7, 0, 0])), dragged(crate, "grabbable", { who: "basic" })] });
+  const reach = (await ann.req("inspect", { id: crate })).components?.grabbable;   // whole, as it is stored: a drag changes a number in it
+  ann.send({ type: "drag", ops: [dragged(idol, "transform", tf([-3, 0, 0.6])), dragged(crate, "transform", tf([1.7, 0, 0])), dragged(crate, "grabbable", { ...reach, range: 1.6 })] });
   const vg = await vic.req("grab", { id: crate }); const hid = await ann.req("set", { id: crate, component: "hidden", value: true });
   await settled(vic, ann.rep.seq);
   const kh = vic.msgs.length; const dg = await ann.req("drop", { id: gem });   // a fresh holds frame, sent after the crate went hidden

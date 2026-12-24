@@ -79,7 +79,10 @@ check('info shows the value as text', rows[0].querySelector('.sp-info')?.textCon
   check('its number is typed too, past the bar\'s end: edit("vol", 3), the bar full', last() === '["vol",3]' && sl.value === '1' && sl.style.getPropertyValue('--p') === '100%', `${last()} ${sl.value}`); }
 { const { barEnd, FACTS } = await import('../../client/lib/edit/widgets.js');
   check('R 12-23: a slider with a soft end stretches to what was typed (1000 in brightness: 0 to 1000), and one with a real limit never does',
-    [[64, 20], [64, 64], [64, 70], [64, 1000], [64, 1001], [0.1, 0.3]].map((a) => barEnd(...a)).join() === '64,64,100,1000,2000,0.5' && FACTS.range({ softMax: 64, value: 1000 }).hi === 1000 && FACTS.range({ max: 180, value: 500 }).hi === 180); }
+    [[64, 20], [64, 64], [64, 70], [64, 1000], [64, 1001], [0.1, 0.3]].map((a) => barEnd(...a)).join() === '64,64,100,1000,2000,0.5' && FACTS.range({ softMax: 64, value: 1000 }).hi === 1000 && FACTS.range({ max: 180, value: 500 }).hi === 180 && Number.isFinite(barEnd(64, 1.5e308)));
+  const { frame, set } = makeSchemaFrame('t-soft', {}), lamp = (value: number) => [{ t: 'range', k: 'b', label: 'brightness', value, min: 0, softMax: 64, step: 1, dp: 0 }];
+  const end = () => (frame.body.querySelector('input.sp-range') as HTMLInputElement).max; set(lamp(5000), edit, 'lamp a'); const a = end(); set(lamp(300), edit, 'lamp a'); const still = end(); set(lamp(3), edit, 'lamp b');
+  check('…it stays stretched for the same thing, and another lamp picked gets a bar of its own', a === '5000' && still === '5000' && end() === '64', [a, still, end()].join()); }
 { const on = rows[4].querySelector('input[type=checkbox]') as HTMLInputElement, off = rows[5].querySelector('input[type=checkbox]') as HTMLInputElement;
   check('check: checkbox reflects value', on?.checked === true && off?.checked === false);
   on.checked = false; on.onchange!(new Event('change'));

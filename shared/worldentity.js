@@ -68,7 +68,7 @@ export function worldOf({ components = [], stamps = {} } = {}) {
 }
 
 /** The skies a world can have, by the name people know them by. */
-export const SKY_KINDS = [{ v: 'skymesh', label: 'Plain' }, { v: 'eidoverse', label: 'Eanpa (clouds and weather)' }];
+export const SKY_KINDS = [{ v: 'skymesh', label: 'Default' }, { v: 'eidoverse', label: 'Eanpa Sky' }];
 /** The timezone meant by `text`: its full name, or its city alone ("los angeles"); null when there is no such place. */
 export function zoneNamed(text) {
   const t = String(text).trim().replace(/\s+/g, '_'); if (t.toUpperCase() === 'UTC') return 'UTC';
@@ -179,7 +179,7 @@ export function worldSchema(st, live = {}) {
 
   const real = realClock(sky);
   const s = isBag(sky) ? sky : {};
-  const plain = s.system === 'skymesh', noClouds = plain ? { disabled: true, hint: 'the plain sky draws no clouds: pick Eanpa above for them' } : ro;
+  const plain = s.system === 'skymesh', noClouds = plain ? { disabled: true, hint: 'the default sky draws no clouds: pick Eanpa above for them' } : ro;
   const skyFields = [
     { t: 'enum', k: 'system', label: 'kind', value: plain ? 'skymesh' : 'eidoverse', def: 'eidoverse', options: SKY_KINDS, ...ro, hint: ro.hint ?? 'Eanpa: clouds, weather and stars, and a heavier sky to draw (a server without it shows the plain one). Plain: a clear sky with a sun' },
     { t: 'text', k: 'tz', label: 'timezone', value: real ? (s.tz ?? DEFAULT_TZ) : '', suggest: 'timezone', placeholder: 'none: the hour below', ...ro,

@@ -608,9 +608,11 @@ try {
   check("TW5 …and as they are drawn, in the shading context of the frame (ambient occlusion, reflections)", tw5.kinds >= 1 && tw5.late === 0, JSON.stringify(tw5));
 
   // TW6: two looks at what the scene is drawn into, one begun during the other, leave the renderer as it was
-  const tw6 = await js(`const p = globalThis.__tp, { scene } = await import('/lib/core.js'), { warmTwin, warmMeshes } = await import('/lib/render/twin-warm.js'), get = p.renderer._objects.get, wait = () => new Promise((r) => requestAnimationFrame(r));
-    const a = warmMeshes([], () => true); await wait(); const b = warmTwin({ light: new p.THREE.PointLight(0xffffff, 1) }, () => true); await a; await b; for (let i = 0; i < 5; i++) await wait(); return p.renderer._objects.get === get;`);
-  check("TW6 …and two of these at once leave nothing behind on the renderer's every draw", tw6 === true, JSON.stringify(tw6));
+  const tw6 = await js(`const p = globalThis.__tp, T = p.THREE, { scene, camera } = await import('/lib/core.js'), { warmTwin, warmMeshes } = await import('/lib/render/twin-warm.js'), wait = () => new Promise((r) => requestAnimationFrame(r));
+    const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; scene.add(m); let on = true; const going = (async () => { while (on) { p.post.postPass(p.renderer, scene, camera)?.(); await wait(); } })();
+    const all = [warmTwin({ light: new T.PointLight(0xffffff, 1) }, () => true)]; for (let i = 0; i < 12; i++) { await wait(); all.push(warmMeshes([m], () => true)); }
+    await Promise.all(all); on = false; await going; for (let i = 0; i < 5; i++) await wait(); scene.remove(m); const r = p.renderer; return [r._objects.get, r._pipelines.getForRender, r._nodes.getForRenderAsync].map((f) => f.layers?.length);`);
+  check("TW6 …and looks and compiles begun during each other leave nothing behind on the renderer's every draw", tw6?.join() === '0,0,0', JSON.stringify(tw6));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));

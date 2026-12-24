@@ -9,20 +9,27 @@ import { warm, P_AMBIENT } from './warmqueue.js';
 /** What the live scene is drawn into (three's render context): part of a program's name, and another one while a post effect draws.
  *  Seen from the next frames that draw the scene, with the target, the outputs and the shading context (ambient occlusion,
  *  reflections: post.js) it is drawn with. One for each way it is drawn: a mirror's picture has no ambient occlusion, so its programs
- *  are others. [null] when none does (in a headset the view has a camera of its own: made as before). */
-let looking = null;   // one look at a time, shared: two that overlapped left the first one's ear on every draw for good
+ *  are others. First your own view's, or null when it wasn't seen (in a headset it has cameras of its own: made as before). */
+/** Put `how(next, args)` round `on[name]`; returns what takes it off again. Several may be on at once and come off in any order: each used
+ *  to put back what it had found, and two that overlapped left one on every draw for good (12-23, twice). */
+function layer(on, name, how) {
+  let f = on[name];
+  if (!f.layers) { const base = f, layers = []; f = on[name] = function (...a) { const at = (i) => (i < 0 ? (...b) => base.apply(on, b) : (...b) => layers[i](at(i - 1), b)); return layers.length ? at(layers.length - 1)(...a) : base.apply(on, a); }; f.layers = layers; }
+  f.layers.push(how); return () => { f.layers.splice(f.layers.indexOf(how), 1); };
+}
+let looking = null;   // one look at a time, shared
 function drawnInto() {
   if (looking) return looking;
   const mine = looking = look(), over = () => { if (looking === mine) looking = null; }; mine.then(over, over);   // one that failed is not remembered
   return mine;
 }
 const look = () => new Promise((done) => {
-  const objects = renderer._objects, get = objects.get, tally = new Map(), t0 = performance.now(); let frame = 0;
-  objects.get = function (...a) {
+  const tally = new Map(), t0 = performance.now(); let frame = 0;
+  const off = layer(renderer._objects, 'get', (next, a) => {
     if (a[2] === scene && (a[3] === camera || a[3]?.userData?.renderLane === 'mirror') && !a[7] && !scene.overrideMaterial && !renderer._compilationPromises) {
       const k = `${a[5].id} ${renderer.contextNode?.id}`; if (!tally.has(k)) tally.set(k, { context: a[5], main: a[3] === camera, target: renderer.getRenderTarget(), mrt: renderer.getMRT(), shading: renderer.contextNode }); }
-    return get.apply(objects, a); };
-  const next = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(next); return; } objects.get = get; done(tally.size ? [...tally.values()].sort((x, y) => y.main - x.main) : [null]); };
+    return next(...a); });
+  const next = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(next); return; } off(); const ways = [...tally.values()].sort((x, y) => y.main - x.main); done(ways[0]?.main ? ways : [null, ...ways]); };
   requestAnimationFrame(next);
 });
 /** Run `f` with the renderer as `into` was drawn. A shader is written for the outputs set at that moment: without TAA's
@@ -45,12 +52,12 @@ async function compileInto(into, start, mine) {
   // three keeps one record a thing for each pass it names, and which side it is for is told nowhere else: a way of drawing has records
   // of its own (the mirror's would throw the frame's away), and the backs are remembered
   const backs = new WeakSet(), as = (r, f) => pointedAt(into, () => sided(r.material, backs.has(r), f));
-  const instead = (on, name, is, how) => { const f = on[name]; on[name] = function (...a) { return is(a) ? how(f, on, a) : f.apply(on, a); }; undo.push(() => { on[name] = f; }); };
+  const instead = (on, name, is, how) => undo.push(layer(on, name, (next, a) => (is(a) ? how(next, a) : next(...a))));
   const ours = ([r]) => r.context === into.context && mine(r.object, r.scene);
-  instead(objects, 'get', (a) => a[5] === into.context && mine(a[0], a[2]), (f, on, a) => { const back = a[7] === 'backSide'; if (!into.main) a[7] = `${a[7] ?? 'default'} ${into.shading?.id}`;
-    const r = pointedAt(into, () => sided(a[1], back, () => f.apply(on, a))); if (back) backs.add(r); return r; });
-  instead(pipes, 'getForRender', ours, (f, on, a) => as(a[0], () => f.apply(on, a)));
-  instead(nodes, 'getForRenderAsync', ours, (f, on, [r]) => Promise.resolve(as(r, () => nodes.getForRender(r))));
+  instead(objects, 'get', (a) => a[5] === into.context && mine(a[0], a[2]), (next, a) => { const back = a[7] === 'backSide'; if (!into.main) a[7] = `${a[7] ?? 'default'} ${into.shading?.id}`;
+    const r = pointedAt(into, () => sided(a[1], back, () => next(...a))); if (back) backs.add(r); return r; });
+  instead(pipes, 'getForRender', ours, (next, a) => as(a[0], () => next(...a)));
+  instead(nodes, 'getForRenderAsync', ours, (next, [r]) => Promise.resolve(as(r, () => nodes.getForRender(r))));
   try {
     let done; contexts.get = () => into.context;   // compileAsync looks its context up before its first await
     try { done = pointedAt(into, start); } finally { contexts.get = get; }
