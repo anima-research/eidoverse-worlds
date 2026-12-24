@@ -9,7 +9,7 @@ import { Fn, If, Discard, float, vec2, vec4, uniform, texture, positionGeometry,
 
 const COLOR = 0x8fe8c8, WIDTH_PX = 3, REST = 0.55;   // the first thing picked is the brighter one
 const LAYER = 30, NONE = 99;
-const texel = uniform(new THREE.Vector2(1, 1)), size = new THREE.Vector2(), clear = new THREE.Color(), BLACK = new THREE.Color(0);
+const texel = uniform(new THREE.Vector2(1, 1)), inward = uniform(0), size = new THREE.Vector2(), clear = new THREE.Color(), BLACK = new THREE.Color(0);
 let meshes = [], drawn = new Map(), order = new Map(), failed = false, quad = null, mask = null, maskMat = null, warm = false;
 
 function build() {
@@ -18,12 +18,14 @@ function build() {
   maskMat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false });
   maskMat.fragmentNode = vec4(1, positionView.z.negate(), uniform(1).onObjectUpdate(({ object }) => order.get(object) ?? 1), 1);
   const world = viewportDepthTexture(), picked = texture(mask.texture);
-  const at = (off) => { const uv = screenUV.add(vec2(off[0], off[1]).mul(texel)), m = picked.sample(uv), r = m.r.max(0.001); return { uv, cover: m.r, z: m.g.div(r), which: m.b.div(r) }; };
+  // On a sharp screen a step is up to 2 of its pixels: each sample is taken between them, a little nearer than the step (`inward`), and reads both, so a wire one pixel wide is never stepped over.
+  const step = (off) => vec2(...off.map((n) => float(n).sub(inward.mul(Math.sign(n)))));
+  const at = (off) => { const uv = screenUV.add(step(off).mul(texel)), m = picked.sample(uv), r = m.r.max(0.001); return { uv, cover: m.r, z: m.g.div(r), which: m.b.div(r) }; };
   // How far (in px) a sample at `off` puts this pixel from the edge of the thing there; a partly covered pixel holds the edge itself.
   const reach = (off, here) => { const s = at(off), front = perspectiveDepthToViewZ(world.sample(s.uv).r, cameraNear, cameraFar).negate();
     const seen = s.cover.greaterThan(0.05).and(s.z.lessThan(front.add(s.z.mul(0.01)).add(0.02)));
     const over = here.cover.greaterThan(0.99).and(s.which.sub(here.which).abs().greaterThan(0.01)).and(s.z.lessThan(here.z.mul(0.99).sub(0.01)));   // another selected thing, in front of the one here
-    return { which: s.which, over, far: seen.and(here.cover.lessThan(0.99).or(over)).select(float(Math.hypot(...off) + 0.5).sub(s.cover), float(NONE)) }; };
+    return { which: s.which, over, far: seen.and(here.cover.lessThan(0.99).or(over)).select(step(off).length().add(0.5).sub(s.cover), float(NONE)) }; };
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
   m.name = 'select-outline'; m.allowOverride = false;   // the wireframe and flat views override every other material
   m.vertexNode = vec4(positionGeometry.xy, 0, 1);
@@ -54,7 +56,7 @@ function drawMask() {
   if (!meshes.length || failed) { quad.visible = first; return; }   // drawn once with nothing picked: the shader compiles on entering, not on the first pick
   renderer.getDrawingBufferSize(size);
   if (mask.width !== size.x || mask.height !== size.y) mask.setSize(size.x, size.y);
-  texel.value.set(1 / size.x, 1 / size.y).multiplyScalar(renderer.getPixelRatio());
+  const ratio = renderer.getPixelRatio(); texel.value.set(1 / size.x, 1 / size.y).multiplyScalar(ratio); inward.value = Math.max(0, 0.5 - 0.5 / ratio);
   const was = { over: scene.overrideMaterial, bg: scene.background, bgNode: scene.backgroundNode, cam: camera.layers.mask, alpha: renderer.getClearAlpha(), on: meshes.map((m) => m.layers.mask) };
   renderer.getClearColor(clear); renderer.setClearColor(BLACK, 0);
   scene.overrideMaterial = maskMat; scene.background = null; scene.backgroundNode = null;
