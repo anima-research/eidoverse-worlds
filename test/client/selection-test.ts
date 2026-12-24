@@ -1,7 +1,7 @@
 // selection-test — the ONE selection store (client/lib/edit/selection.js) and the listener that
 // depends on it. Headless: no three, no DOM.
 //
-// Pins (C6, PLAN-refactor-2026-10-12): set/extend/toggle/clear semantics; primary = first id;
+// Pins (C6, PLAN-refactor-2026-10-12): set/extend/toggle/pick/clear semantics; the primary is the active thing, the last one clicked, and first in ids;
 // exactly one 'selection' bus event per change and none for a no-op; the old `extending` flag's
 // contract ("un-primary promotes the next and the set survives") as "toggle(primary) emits once";
 // and structure_ui follows 'selection', not the retired 'sg:selected' (the mutation: emit
@@ -67,11 +67,11 @@ Sel.toggle('d');
 check('toggle removes a present non-primary', J(Sel.selection().ids) === J(['b', 'c', 'e', 'f']), J(Sel.selection().ids));
 check('toggle emits once', drain().length === 1);
 Sel.toggle('g');
-check('toggle adds an absent id at the end', J(Sel.selection().ids) === J(['b', 'c', 'e', 'f', 'g']) && drain().length === 1, J(Sel.selection().ids));
-Sel.toggle('b');
-check("toggle(primary) promotes the next id and KEEPS the rest (the old `extending` contract)", J(Sel.selection().ids) === J(['c', 'e', 'f', 'g']), J(Sel.selection().ids));
+check('toggle adds an absent id, active: first', J(Sel.selection().ids) === J(['g', 'b', 'c', 'e', 'f']) && drain().length === 1, J(Sel.selection().ids));
+Sel.toggle('g');
+check("toggle(primary) promotes the next id and KEEPS the rest (the old `extending` contract)", J(Sel.selection().ids) === J(['b', 'c', 'e', 'f']), J(Sel.selection().ids));
 check('…in ONE event (the old path emitted sg:selected mid-promotion and relied on a flag to survive it)', drain().length === 1);
-check('primary moved', Sel.primary() === 'c');
+check('primary moved', Sel.primary() === 'b');
 
 Sel.clear();
 check('clear → empty, kind null', J(Sel.selection()) === J({ ids: [], kind: null }));
@@ -93,31 +93,25 @@ check('set([]) clears (kind null), one event', J(Sel.selection()) === J({ ids: [
 Sel.set(['x'], 'things'); drain();
 check('isSelected', Sel.isSelected('x') && !Sel.isSelected('y'));
 
-// ---- the ACTIVE id (R, gym 10-17 20:39): the last one clicked, which the multi-selection Inspector names. It is NOT
-// the primary (the first, which the gizmo and every single-thing tool keep); it is only ever one of the ids.
+// ---- the ACTIVE thing: the last one clicked. The Inspector names it, and every single-thing tool and the move arrows take it
 console.log('ACTIVE — the last one clicked');
-Sel.set(['a1']); drain();
-check('one selected: it is the active one', Sel.active() === 'a1');
-Sel.toggle('a2');
-check('a Ctrl-click adds it AND makes it active; the primary stays the first', Sel.active() === 'a2' && Sel.primary() === 'a1', J({ a: Sel.active(), p: Sel.primary() }));
+Sel.set(['a1']); Sel.toggle('a2'); Sel.toggle('a3'); drain();
+check('each Ctrl-click makes the one it adds active', Sel.primary() === 'a3' && J(Sel.selection().ids) === J(['a3', 'a2', 'a1']), J(Sel.selection().ids));
 Sel.toggle('a3');
-check('…again: the newest is active', Sel.active() === 'a3' && J(Sel.selection().ids) === J(['a1', 'a2', 'a3']));
-Sel.toggle('a3');
-check('dropping the active one falls back to the primary (never an id no longer selected)', Sel.active() === 'a1' && !Sel.isSelected('a3'), String(Sel.active()));
-Sel.extend(['a4']);
-check('a box select (extend) leaves the active one alone', Sel.active() === 'a1', String(Sel.active()));
-drain();
+check('taking the active one out makes the one clicked before it active', Sel.primary() === 'a2' && !Sel.isSelected('a3') && drain().length === 1, String(Sel.primary()));
+Sel.extend(['a4']); drain();
+check('a box select (extend) leaves the active one alone', Sel.primary() === 'a2', String(Sel.primary()));
+Sel.pick('a1');
+check('a Shift-click on a selected thing makes it active and takes nothing out', J(Sel.selection().ids) === J(['a1', 'a2', 'a4']) && drain().length === 1, J(Sel.selection().ids));
+Sel.pick('a1'); Sel.pick('a5'); drain();
+check('…on the active one it takes it out, and on another thing it adds it, active', J(Sel.selection().ids) === J(['a5', 'a2', 'a4']), J(Sel.selection().ids));
+Sel.set(['r1', 'r2', 'r3'], 'things', 'r3'); drain();
+check('set(list, kind, active): a Shift range names the row clicked as active', Sel.primary() === 'r3');
 Sel.set(['r1', 'r2', 'r3'], 'things', 'r3');
-check("set(list, kind, active): a Shift range names the row clicked as active, the anchor stays primary", Sel.active() === 'r3' && Sel.primary() === 'r1' && drain().length === 1, String(Sel.active()));
-Sel.set(['r1', 'r2', 'r3'], 'things', 'r2');
-check('same ids, a new active one: a change (one event, so the Inspector repaints)', Sel.active() === 'r2' && drain().length === 1);
-Sel.set(['r1', 'r2', 'r3'], 'things', 'r2');
 check('…and the same again is a no-op (no event)', drain().length === 0);
 Sel.set(['r1', 'r2'], 'things', 'zz');
-check('an active id that is not in the list is ignored (the primary stands in)', Sel.active() === 'r1');
-Sel.clear();
-check('empty: active null', Sel.active() === null);
-drain();
+check("an active id that is not in the list is ignored (the list's first stands in)", Sel.primary() === 'r1');
+Sel.clear(); drain();
 
 // ---- a listener's view: the payload is the state at emit time, and reading the store inside agrees
 {
