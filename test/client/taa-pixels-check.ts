@@ -13,7 +13,7 @@
 // velocity projected through the jittered matrix (TV1); taa.js's clip gamma × 100 (TG1, TC1); its disocclusion dropped (TG2);
 // post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); lightgizmo.js's fog: false dropped (TZ1);
 // auto exposure handed a node with no texture (TA1); the scene pass left to three's FRAME pull under TAA (TS2); the reactive
-// mask's motion gate dropped (TR2); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
+// mask's motion gate dropped (TR2); sunatlas.js's test of a cascade's own tile dropped (SV1); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
 // (any change: 1) (TR4); TAA fed the scene colour without the bounce, or auto exposure handed it (TB1); taa.js's own
 // cam.updateMatrixWorld() in jitter dropped (TJ1); a row's subject removed (its subject check: TR1 without its sprite);
 // helpers.js: layers.js drawnLast always false (TH1), its clear alpha left at 1 or its depth fill dropped (TH2), the bare depth in the fill (TH3).
@@ -481,6 +481,19 @@ try {
   console.log(`  · TC1 ${JSON.stringify(tc1)}`);
   check("TC1 a sun shadow sliding 2 px a frame over a still floor does not drag: its trailing edge under TAA is within 1.5 px of a frame with no history (green 12-10: 0.7; the clip off: 1.9)",
     tc1.lag != null && tc1.taa.hi - tc1.taa.lo > 40 && tc1.lag < 1.5, JSON.stringify(tc1));
+
+  // SV1: the sun's cascades are fitted to one view (yours, facing -Z) and drawn by another, a mirror 1 m ahead of you looking back: slabs 4, 13
+  // and 20 m behind you each darken the floor under them. By that camera's depth the last two are in a cascade whose tile does not hold them
+  // (it read the neighbour's: lit); with "outside a tile is lit" they are lit still
+  const sv1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { renderer } = p, { CascadedSunShadowNode } = await import('/lib/render/sunatlas.js'); p.clear();
+    const slab = (w, z, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, w === 60 ? 60 : 2), p.mat({ color: 0xc0c0c0 })); m.position.set(0, y, z); m.castShadow = m.receiveShadow = true; p.S.add(m); return m; };
+    slab(60, 0, -0.05); const zs = [4, 13, 20]; for (const z of zs) slab(2, z, 5);
+    const sun = new THREE.DirectionalLight(0xffffff, 3), you = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 100), cam0 = p.cam.clone(); sun.position.set(0, 10, 0); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); p.S.add(sun, sun.target);
+    const node = sun.shadow.shadowNode = new CascadedSunShadowNode(sun, { cascades: 4, maxFar: 100, margin: 100, normalBiasTexels: 2 }); node.fitCamera = you; you.position.set(0, 1.6, 0); you.updateMatrixWorld();
+    p.cam.position.set(0, 1.6, -1); p.cam.lookAt(0, 1.2, 20); p.cam.updateMatrixWorld();
+    try { for (let i = 0; i < 6; i++) await p.frame(); const px = p.grab(), g = (x, z) => px[p.at(new THREE.Vector3(x, 0, z)) + 1]; return zs.map((z) => [z, g(0, z), g(2, z)]); }
+    finally { p.S.remove(sun, sun.target); sun.dispose(); p.cam.copy(cam0); p.cam.updateMatrixWorld(); }`);
+  check("SV1 the sun's shadows behind you stand in a view the cascades were not fitted to (a mirror), at every distance", sv1.length === 3 && sv1.every(([, under, beside]: number[]) => beside - under > 60), JSON.stringify(sv1));
 
   // TS1: a still (capture.js, through post.js drawStill) under TAA is antialiased at least as well as SMAA's: a white plane
   // turned 20° on black, against the truth (the plain frame at 4× the pixels, averaged down): mean error on the edge pixels

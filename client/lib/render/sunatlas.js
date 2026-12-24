@@ -18,7 +18,7 @@ import { Compatibility, DepthTexture, GreaterEqualCompare, LessEqualCompare, Lin
   RedFormat, ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, Frustum, WebGPUCoordinateSystem } from 'three/webgpu';
 import { FOOTPRINT_TEXELS } from './shadowfilter.js';
 import { softSun } from './softshadow.js';
-import { Fn, If, float, mix, normalWorld, positionView, reference, renderGroup, shadowPositionWorld, smoothstep, uniform, vec3, vec4 } from 'three/tsl';
+import { Fn, If, abs, all, float, mix, normalWorld, positionView, reference, renderGroup, shadowPositionWorld, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl';
 
 export const SPLITS = [0.1, 0.2, 0.5];          // Light3D directional_shadow_split_1..3
 export const BLEND = 0.1;                         // pssm_blend: smoothstep(split − 0.1 split, split)
@@ -47,7 +47,7 @@ export class CascadedSunShadowNode extends ShadowNode {
     const sh = this.shadow;
     this._filterShadow = { mapSize: this._atlas, get radius() { return sh.radius; } };   // the filter reads texels of the atlas
     this.cams = []; this.matrices = []; this.viewports = [];
-    // per cascade: (begin, end, blend start, normal bias) and its depth bias, read by the shader each render
+    // per cascade: (begin, end, blend start, normal bias) and its depth bias, read by the shader each render (not where one begins: fit's own)
     this.data = []; this.bias = []; this.texel = [];
     // for a sun with a size (softshadow.js): each tile's rectangle in the atlas (y down), its width and depth span in metres, the light's axes
     this.softBox = []; this.softSpan = []; this.axes = [new Vector3(), new Vector3(), new Vector3()];
@@ -56,6 +56,8 @@ export class CascadedSunShadowNode extends ShadowNode {
       this.data.push(new Vector4()); this.bias.push(0); this.texel.push(0); this.softBox.push(new Vector4()); this.softSpan.push(new Vector2());
     }
   }
+  /** Cascade i's tile: its column and its row, from the bottom. */
+  at(i) { return [i % this.cols, Math.floor(i / this.cols)]; }
   tile() { return Math.max(16, Math.round(this.shadow.mapSize.x / 2)); }
   setupRenderTarget(shadow, builder) {
     const t = this.tile(), w = t * this.cols, h = t * this.rows;
@@ -114,7 +116,7 @@ export class CascadedSunShadowNode extends ShadowNode {
       cam.near = 0; cam.far = top - Math.min(..._corner.map((v) => v.z)) + this.margin + r;
       cam.coordinateSystem = sh.camera.coordinateSystem; cam._reversedDepth = sh.camera.reversedDepth;
       cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
-      const col = i % this.cols, row = Math.floor(i / this.cols);
+      const [col, row] = this.at(i);
       this.viewports[i].set(col + inset, row + inset, 1 - 2 * inset, 1 - 2 * inset);
       this._matrix(cam, this.matrices[i], this.viewports[i]);
       { const v = this.viewports[i], x = v.x / this.cols, y = 1 - (v.y + v.w) / this.rows; this.softBox[i].set(x, y, x + v.z / this.cols, y + v.w / this.rows); this.softSpan[i].set(2 * r, cam.far - cam.near); }
@@ -146,18 +148,23 @@ export class CascadedSunShadowNode extends ShadowNode {
       const intensity = reference('intensity', 'float', this.shadow).setGroup(renderGroup);
       const world = shadowPositionWorld.toVar(), nrm = normalWorld.toVar();
       const depth = positionView.z.negate().toVar();
-      const value = float(1).toVar('sunShadow');
-      // back to front, so each blend band mixes with the cascade behind it (the last one's band with no shadow)
-      for (let i = this.cascades - 1; i >= 0; i--) {
+      const value = float(1).toVar('sunShadow'), left = float(1).toVar();   // left: the share no cascade has taken yet
+      // near to far, each blend band leaving the rest to the cascade behind it (the last one's to no shadow). The tiles are fitted
+      // to one view and read by others too (a mirror, the desktop view of a headset): a point that is not in a cascade's own tile
+      // goes to the next that has it, where it used to read the neighbour's (12-23: no shadows 9 to 18 m behind you in a mirror)
+      for (let i = 0; i < this.cascades; i++) {
         const M = uniform('mat4').setGroup(renderGroup).onRenderUpdate(() => this.matrices[i]);
         const D = uniform('vec4').setGroup(renderGroup).onRenderUpdate(() => this.data[i]);
         const B = uniform('float').setGroup(renderGroup).onRenderUpdate(() => this.bias[i]);
-        If(depth.greaterThanEqual(D.x).and(depth.lessThan(D.y)), () => {
+        If(left.greaterThan(0).and(depth.lessThan(D.y)), () => {
           const p = M.mul(vec4(world.add(nrm.mul(D.w)), 1));
-          const q = p.xyz.div(p.w);
-          const coord = vec3(q.x, q.y.oneMinus(), reversed ? q.z.sub(B) : q.z.add(B));
-          const s = this.setupShadowFilter(b, { filterFn: softSun(this, i, filterFn), shadowTexture: shadowMap.texture, depthTexture, shadowCoord: coord, shadow: this._filterShadow, depthLayer: this.depthLayer });
-          value.assign(mix(s, value, smoothstep(D.z, D.y, depth)));
+          const q = p.xyz.div(p.w).toVar();
+          If(all(abs(vec3(q.xy.mul(vec2(this.cols, this.rows)).sub(vec2(...this.at(i))), q.z).sub(0.5)).lessThanEqual(vec3(0.5))), () => {
+            const coord = vec3(q.x, q.y.oneMinus(), reversed ? q.z.sub(B) : q.z.add(B));
+            const s = this.setupShadowFilter(b, { filterFn: softSun(this, i, filterFn), shadowTexture: shadowMap.texture, depthTexture, shadowCoord: coord, shadow: this._filterShadow, depthLayer: this.depthLayer });
+            const rest = left.mul(smoothstep(D.z, D.y, depth)).toVar();
+            value.subAssign(left.sub(rest).mul(s.oneMinus())); left.assign(rest);
+          });
         });
       }
       return mix(1, value, intensity);
