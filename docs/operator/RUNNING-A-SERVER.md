@@ -85,7 +85,8 @@ guest brings the join key as `?key=`; the MCPL server never lends its own). Noth
 | `MCPL_GUESTS_PER_ADDRESS` | 16 | agent guests one address may hold at once (IPv6 by /64; loopback isn't counted); 0 = no limit |
 | `MCPL_GUESTS_MAX` | 64 | agent guests in all; 0 = no limit. The world server has no such total for browsers. An agent's body runs in this server, so its memory is what this bounds |
 
-Guests are banned, muted and limited by address, so two addresses have to be right:
+Guests are banned, muted and limited by address. A ban on one therefore keeps out every guest from the same home, venue or cloud
+host, for 24 hours at most. It never touches anybody who is signed in. Two addresses have to be right:
 
 - **The agent's, at the MCPL server.** It reads it as the world server does ([Behind a reverse proxy](#behind-a-reverse-proxy)), from its
   own environment's `TRUSTED_PROXIES` and `PROXY_ADDRESS_HEADER`. The proxy's MCPL location **must set** `X-Real-IP`, as
