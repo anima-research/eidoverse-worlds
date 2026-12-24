@@ -18,6 +18,7 @@
 //   updateSwimming's stroke not setting swimNow → P16; placeMe not clearing it → P17
 import { fileURLToPath } from "node:url";
 import { plugin } from 'bun';
+import { mock } from 'bun:test';
 import { stubResolve } from '../harness/stub.ts';
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
@@ -34,7 +35,7 @@ GlobalRegistrator.register();
 
 const stub = await import('../stubs/posture-tiles-stub.mjs');
 const ctl = await import('../../client/lib/player/controller.js');
-const { sitHere, standUp, setPosture, setMountedHook, setOccupyHook, getPosture, loopAnim, myState, updateMe } = ctl;
+const { sitHere, standUp, setPosture, setMountedHook, setOccupyHook, getPosture, loopAnim, walkTo, myState, updateMe } = ctl;
 const { THREE, world } = stub;
 
 const S = suite("posture-tiles");
@@ -79,6 +80,17 @@ console.log('\na dance');
   const looped = Object.keys(ANIM_MODES).filter((n) => loopAnim(n));
   check('of the shared table\'s anims a person\'s button loops dance alone; it is my clip while I stand, and the stand tile ends it',
     looped.join() === 'dance' && tick() === 'dance' && myState.bodyMode === 'stand' && (standUp(), tick()) === 'idle', JSON.stringify({ looped, clip: myState.clip, mode: myState.bodyMode }));
+  // the button (action-bar.js) and a step: the step ends the dance for good, a second press of the button stops it
+  mock.module('../../client/lib/player/my-body.js', () => ({ getMe: () => null }));
+  mock.module('../../client/lib/xr/xr-panels.js', () => ({ registerXRPanel() {} })); mock.module('../../client/lib/ui/windows.js', () => ({ makeFrame() {}, chromeCost() {} }));
+  mock.module('../../client/lib/ui/actions.js', () => ({ register() {} }));
+  const { triggerAnim } = await import('../../client/lib/ui/action-bar.js');
+  reset();
+  triggerAnim('dance'); const one = tick(); triggerAnim('dance'); const two = tick();
+  triggerAnim('dance'); let stop = false; void walkTo(0, 9, { until: () => stop });
+  for (let i = 0; i < 30; i++) tick(); const step = myState.clip;
+  stop = true; for (let i = 0; i < 60; i++) tick();
+  check('its button starts it and stops it, and a step ends it for good', [one, two, step, myState.clip, getPosture()].join() === 'dance,idle,run,idle,', JSON.stringify([one, two, step, myState.clip, getPosture()]));
 }
 
 console.log('\nlie');
