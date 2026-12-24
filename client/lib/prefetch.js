@@ -3,8 +3,15 @@ import { bus, CONFIG, report } from './base.js';
 import { whenBooted } from './boot.js';
 import { whenCalm } from './render/governor.js';
 import { demandState, listLibrary, ktx2Capable, ktx2KeyReady } from './assets.js';
-import { prefetchSkipReason, shouldSkipPrefetch, prefetchAllowed, gatherPrefetchEnv } from './prefetch-policy.js';
-export { prefetchSkipReason, shouldSkipPrefetch, prefetchAllowed, gatherPrefetchEnv };
+import { standaloneUA } from './xr/xr-layer-choice.js';
+
+/** Phones, headsets, small memory and metered links don't get the background download; ?prefetch=1 asks for it anyway. */
+export function prefetchSkip({ userAgent: ua = '', deviceMemory: gb = 8, connection: c } = globalThis.navigator ?? {}, coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches ?? false) {
+  if (c?.saveData || c?.type === 'cellular' || /2g|3g/.test(c?.effectiveType ?? '')) return 'metered or slow connection';
+  if (gb <= 4) return 'little memory';
+  if (coarse || standaloneUA(ua) || /iPhone|iPad|iPod|Mobi/i.test(ua)) return 'phone or headset';
+  return null;
+}
 
 const QUIET_MS = 1500;
 const SESSION_CAP = 600e6;
@@ -84,37 +91,22 @@ async function buildQueue() {
 }
 
 export async function startPrefetch() {
-  const currentEnv = () => gatherPrefetchEnv({
-    renderer: CONFIG.renderer,
-    param: CONFIG.params.get('prefetch'),
-  });
-  const skip = prefetchSkipReason(currentEnv());
-  if (skip) {
-    stats.skipReason = skip;
-    if (skip !== 'renderer') console.log(`[prefetch] skipped (${skip})`);
-    return;
-  }
+  if (CONFIG.renderer) return;
+  const param = CONFIG.params.get('prefetch');
+  if (param === '0') return;
+  const skip = param === '1' ? null : prefetchSkip();
+  if (skip) { stats.skipReason = skip; console.log(`[prefetch] skipped (${skip})`); return; }
   await whenBooted();
   await whenCalm();
   await quietWindow();
-  const lateSkip = prefetchSkipReason(currentEnv());
-  if (lateSkip) {
-    stats.skipReason = lateSkip;
-    console.log(`[prefetch] skipped (${lateSkip})`);
-    return;
-  }
   const queue = await buildQueue().catch((e) => { report('prefetch', e); return []; });
   if (!queue.length) return;
   stats.queued = queue.length;
   const listed = queue.reduce((s, f) => s + f.size, 0);
   console.log(`[prefetch] ${queue.length} assets queued (~${(listed / 1e6).toFixed(0)}MB listed)`);
   while (queue.length) {
-    const midSkip = prefetchSkipReason(currentEnv());
-    if (midSkip) {
-      stats.skipReason = midSkip;
-      console.log(`[prefetch] stopped (${midSkip})`);
-      break;
-    }
+    const midSkip = param === '1' ? null : prefetchSkip();
+    if (midSkip) { stats.skipReason = midSkip; console.log(`[prefetch] stopped (${midSkip})`); break; }
     if (stats.bytes >= SESSION_CAP) { console.log('[prefetch] session cap reached'); break; }
     if (stats.fetched % 25 === 0 && (await quotaTight())) { console.log('[prefetch] storage quota tight — stopping'); break; }
     await quietWindow();
