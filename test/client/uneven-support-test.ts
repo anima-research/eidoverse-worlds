@@ -16,7 +16,7 @@ import { suite } from "../gate/suite.ts";
 import { until } from "../gate/wait.ts";
 import { qFromYaw } from "../../shared/rot.js";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { decideSupportClass, CERT_MAX_WORLD } from "../../shared/supportclass.js";
+import { decideSupportClass, CERT_MAX_WORLD } from "../../shared/support-class.js";
 
 const { check, done } = suite("uneven-support");
 const WORLD = "uneventest";

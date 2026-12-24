@@ -5,16 +5,16 @@ is the checklist that follows from them. R and Hesperus, 2026-10-10.
 
 ## Files you'll touch (promoting a component; `picture` is a good template)
 
-1. `shared/protocol/componentspec.js`: the definition (fields, defaults, `absentMeans`, `help`, `aliases`)
-2. `spec/registry-pin.json`: re-pinned by `bun test/protocol/pretrans-check.ts --pin`
+1. `shared/protocol/component-spec.js`: the definition (fields, defaults, `absentMeans`, `help`, `aliases`)
+2. `spec/registry-pin.json`: re-pinned by `bun test/protocol/pre-trans-check.ts --pin`
 3. `shared/<name>.js`: what the value means, for every reader (e.g. `shared/picture.js`)
 4. `shared/protocol/authority/checks.js`: checks beyond the shape, and `dropped` pointers
 5. `shared/components.js`: the Add Component catalogue line
-6. `shared/editschema.js`: the Inspector card
+6. `shared/edit-schema.js`: the Inspector card
 7. `client/lib/realize/<name>s.js`: the browser host (e.g. `client/lib/realize/pictures.js`)
 8. `client/main.js`: a side-effect `import './lib/realize/<name>s.js'`, or the host never loads
 9. `mcpl/agent-senses.ts`: if agents should read it, describe it in `look`, then add it to `spoken` (which keeps it out of the raw `components:` list)
-10. `spec/PROTOCOL.md` §4 (only if a reader should meet it first), and tests: `test/shared/editschema-test.ts` plus browser rows for what only a browser shows (grow an existing probe first)
+10. `spec/PROTOCOL.md` §4 (only if a reader should meet it first), and tests: `test/shared/edit-schema-test.ts` plus browser rows for what only a browser shows (grow an existing probe first)
 
 The rungs below say why each one is needed.
 
@@ -24,14 +24,14 @@ The rungs below say why each one is needed.
 registry. It is stored as written, but the engine doesn't know it and no rule reads it.
 
 **Trial**, **trial-kernel**, **reserved** and **stable** are the *status* of a name that **is** in the registry (`status` on every
-definition in `shared/protocol/componentspec.js`; `schema` returns it, and the Inspector shows it on the card):
+definition in `shared/protocol/component-spec.js`; `schema` returns it, and the Inspector shows it on the card):
 - **trial**: admitted and written, but its shape may still change during the alpha (about a year). When it changes we
   translate or repair stored values where we can. Every registered name that isn't reserved is trial at v1.
 - **trial-kernel** (reviewer item 5, 10-18): the kernel's status. `roles` and `access` carry it in the registry, and the kernel
   pins their field shape only (recut C11b: the kernel is what the fold reads, so `transform`, `parent` and `model` left it and
   are trial again; C11: the ladder's vocabulary is the registry's `roles.vocab`, a trial break needing
   --ack; the four doors are client presets that write `access`), and
-  shared/protocol/kernelspec.js extends it below the registry to the log envelope and its kinds, the fold's operations and
+  shared/protocol/kernel-spec.js extends it below the registry to the log envelope and its kinds, the fold's operations and
   batch body, the identity grammar and the version (PROTOCOL §1–§3, §13). The shapes are pinned in `spec/kernel-pin.json`;
   test/protocol/kernel-check.ts (the gate's core lane) is red the moment the code differs from the pin, and
   `kernel-check.ts --pin` refuses to re-pin unless the same change carries all three companions: a translator change
@@ -56,7 +56,7 @@ definition in `shared/protocol/componentspec.js`; `schema` returns it, and the I
 - **reserved inside a trial component**: a field or a kind can be held the same way, refused with code `reserved` while
   its name is kept for an addition later (the registry's `reservedFields` / `reservedKinds`, pinned):
   - `station`: `poses`, `sync`, `approach`, `enter`, `leave`, `reach`, `look`, `fromSeat` (researched 2026-10-06,
-    read by shared/sockbody.js, unused in any stored world; each comes back with its `absentMeans`). `hold` (bone
+    read by shared/socket-body.js, unused in any stored world; each comes back with its `absentMeans`). `hold` (bone
     overrides over the pose) is cut, not held.
   - `grabbable`: `fx` (presence-only particles while use is held). A grip's `hold` is cut.
   - `terrain`: the kind `raster` (an imported height raster; no reader draws or walks it yet, so its fields stay
@@ -81,8 +81,8 @@ definition in `shared/protocol/componentspec.js`; `schema` returns it, and the I
 - **a component split out of another**: `water` (trial, 10-16) left `terrain`, as every engine keeps water apart from
   ground. `@world`'s `water {level (m, required), color?, opacity?, kind?: still|river|ocean, flow? [x, z] m/s}`; no
   `water` is a dry world, and absent fields read as `0x1d5a6e`, 0.82, a kind decided from the ground
-  (shared/waterkind.js) and no current. Its readers moved with it: the authority's ground (spatial.js), the browser client
-  (drawing, ground panel), the headless client, and the mover's water law (shared/mover.js), through shared/terrainshape.js's
+  (shared/water-kind.js) and no current. Its readers moved with it: the authority's ground (spatial.js), the browser client
+  (drawing, ground panel), the headless client, and the mover's water law (shared/mover.js), through shared/terrain-shape.js's
   `worldWater`.
 - **stable**: promised. Its meaning never changes; it only grows by additions, and a changed meaning is a new versioned
   name (rung 4). None is stable at v1.
@@ -93,9 +93,9 @@ So a draft is not trial: a draft isn't admitted at all, and a trial component is
 ranges, required fields, meanings of absence and grammars. `test:protocol` (pretrans D8) goes red when any of them is
 removed, changed or narrowed. Then:
 - an **addition** (a new name, field, default, enum member or widened range) re-pins with a plain
-  `bun test/protocol/pretrans-check.ts --pin`;
+  `bun test/protocol/pre-trans-check.ts --pin`;
 - a **break on a trial or reserved name** re-pins only with an acknowledgement:
-  `bun test/protocol/pretrans-check.ts --pin --ack "<why>"`. That appends a line to `spec/REGISTRY-CHANGELOG.md`
+  `bun test/protocol/pre-trans-check.ts --pin --ack "<why>"`. That appends a line to `spec/REGISTRY-CHANGELOG.md`
   naming every break and why, in the same commit as the pin;
 - a **break on a stable name** never re-pins, acknowledged or not.
 
@@ -119,13 +119,13 @@ A draft needs:
 - **a reader**: the client code that does something with it (a host in `client/lib/realize/`), which must treat a malformed value as
   absent, never throw, and which **registers what it reads** (`registerDraft` in `shared/drafts.js`: the name, a title,
   a summary, a category, the blank value Add Component writes, and where it applies);
-- **a card**: its fields in the Inspector (`shared/editschema.js`), checked before they are sent;
+- **a card**: its fields in the Inspector (`shared/edit-schema.js`), checked before they are sent;
 - **its chip**: the card's title wears an AMBER chip, "draft" (a draft this client reads); a component this client can't
   read wears a hollow grey one, "unknown";
 - **its offer**: Add Component lists it under a **"drafts"** heading, amber chip, with the hint "unproven: this client
   reads it; the engine doesn't" — ONLY on a client that registered a reader for it (a server, or an agent's `inspect`,
   has none and never offers it);
-- **tests**: the card's edits (`test/shared/editschema-test.ts`) and the reader in a browser (rows in the area's probe in `test/client/`; a new `<name>-probe.mjs` only if none fits);
+- **tests**: the card's edits (`test/shared/edit-schema-test.ts`) and the reader in a browser (rows in the area's probe in `test/client/`; a new `<name>-probe.mjs` only if none fits);
 - **a page**: what each field means, its units, and **what its absence means**, written now (see rung 3).
 
 A draft can't change a rule: the authority doesn't read it. Anything that needs the authority (a check, an effect on
@@ -158,13 +158,13 @@ signal on the way there, not the promotion.
 ## Rung 3: promotion (a bare name) — official, no chip
 
 One commit, reviewed by a second agent before it ships:
-1. **The definition** in `shared/protocol/componentspec.js`: its fields and types, enums, ranges, `defaults` (the
+1. **The definition** in `shared/protocol/component-spec.js`: its fields and types, enums, ranges, `defaults` (the
    authority writes them into every stored bare-name value; a keyed `<name>:<key>` gets them only where `resolve()` in
    `shared/protocol/authority/writes.js` says so: today `motion:` and `look-at:`), `absentMeans` for every field whose absence carries meaning, a
    `help` line, and `aliases: ["<handle>/<name>"]` so every draft value already in a world keeps working.
 2. **Decide every field now.** A field added after registration must say what its absence means, and that meaning is
    frozen. If today's behaviour wouldn't be acceptable forever as "absent", the field is added at promotion or not at all.
-3. **The pin**: `bun test/protocol/pretrans-check.ts --pin` (additions re-pin freely; a change, removal or narrowing of a
+3. **The pin**: `bun test/protocol/pre-trans-check.ts --pin` (additions re-pin freely; a change, removal or narrowing of a
    trial name needs `--ack "<why>"` and leaves a REGISTRY-CHANGELOG line; a stable name's never re-pins). A promoted
    name is `trial` until it is promised (`stable`).
 4. **The authority's checks** for anything a reader can't be trusted to check (ranges that matter to everyone, refs).

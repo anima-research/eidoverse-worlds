@@ -150,7 +150,7 @@ console.log('\na low box is a step, not a wall (a 10 cm floor could not be walke
 console.log('\nthings too tall to be boxes (the pillar rule):');
 {
   // forced to 'box' so it becomes a pillar: at room scale (6×5×6 m) decide()
-  // would otherwise make it exact (size decides: shared/supportclass.js).
+  // would otherwise make it exact (size decides: shared/support-class.js).
   C.clearColliders(); prop('tree', { w: 6, h: 5, d: 6, y0: 0, collide: 'box' });
   check('you walk under a canopy', at(3, 0, 0).push === 0);
   check('you do not walk through the trunk', at(0.1, 0, 0).push > 0);
@@ -377,7 +377,7 @@ console.log('These rows hold a crate while its collider is fitted.');
   prop('demote');   // promoted again, still held
   check('I hold a crate, and its model is swapped out and back in. The crate does not block me.', at(0.4, 0, 0).push === 0, `push ${at(0.4, 0, 0).push}`);
 
-  C.clearColliders();   // everything cleared at once (tests, and server/buildcheck.ts around an upload's fit): no suspension survives it
+  C.clearColliders();   // everything cleared at once (tests, and server/build-check.ts around an upload's fit): no suspension survives it
   prop('demote');
   check('Clearing all colliders forgets which crates are held.', !C.isSuspended('demote') && at(0.4, 0, 0).push > 0.1);
 

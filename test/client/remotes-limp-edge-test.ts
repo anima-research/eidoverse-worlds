@@ -10,7 +10,7 @@ const check = (label: string, ok: boolean, detail?: string) => {
 
 const stubs: any = await import("../stubs/remotes-stubs.mjs");
 const { mock } = await import("bun:test");
-for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp_view", "boot", "ui/ui", "avatar/avatar", "xr/xrbody"]) {
+for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp-view", "boot", "ui/ui", "avatar/avatar", "xr/xr-body"]) {
   mock.module(`${import.meta.dir}/../../client/lib/${m}.js`, () => stubs);
 }
 const remotesMod: any = await import("../../client/lib/player/remotes.js");

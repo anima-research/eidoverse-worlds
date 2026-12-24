@@ -19,7 +19,7 @@ const SPY = fileURLToPath(new URL("../stubs/unknown-comp-report-spy.mjs", import
 plugin({
   name: "compose-stub",
   setup(b) {
-    for (const f of ["^\\.\\./(core|assets|colliders|(render/)?lightrig|(render/)?lightgizmo|world|(render/)?materials)\\.js$"]) stubResolve(b, new RegExp(f), () => ({ path: STUB }));
+    for (const f of ["^\\.\\./(core|assets|colliders|(render/)?light-rig|(render/)?light-gizmo|world|(render/)?materials)\\.js$"]) stubResolve(b, new RegExp(f), () => ({ path: STUB }));
     stubResolve(b, /^\.\.\/base\.js$/, (args) => (args.importer.replace(/\\/g, "/").endsWith("realize/models.js") ? { path: SPY } : undefined));
   },
 });
@@ -77,8 +77,8 @@ check("the realizer reported nothing", spy.reports.length === 0, spy.reports);
 
 console.log("\nthe door, capacity, delete and a late join agree (a scratch world behind the real authority)");
 {
-  const { scratchWorld } = await import("../harness/scratchworld.ts");
-  const { openWorld } = await import("../harness/filehost.ts");
+  const { scratchWorld } = await import("../harness/scratch-world.ts");
+  const { openWorld } = await import("../harness/file-host.ts");
   const { viewState } = await import("../../shared/protocol/view.js");
   const { SOCKETS_PER_HOST } = await import("../../shared/protocol/authority/sockets.js");
   S.reset();

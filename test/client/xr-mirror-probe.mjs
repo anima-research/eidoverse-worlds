@@ -48,7 +48,7 @@ try {
   await ev(pg, () => { globalThis.__xrMirror.holdKill = true; });
   // the page's own module instances, imported once (the header says why); every later step reads them synchronously
   let ms = step('imports', 60000);
-  await ev(pg, async () => { const [prefs, mirror, render] = await Promise.all([import('./lib/xr/xr-prefs.js'), import('./lib/xr/xrmirror.js'), import('./lib/render/render.js')]);
+  await ev(pg, async () => { const [prefs, mirror, render] = await Promise.all([import('./lib/xr/xr-prefs.js'), import('./lib/xr/xr-mirror.js'), import('./lib/render/render.js')]);
     globalThis.__mirrorProbe = { prefs, mirror, render }; }, null, ms);
   const banner = () => ev(pg, () => globalThis.__mirrorProbe.mirror.mirrorBannerText());
   const IN_VR = /^In VR/, KILLED = /dropping frames while mirroring/;

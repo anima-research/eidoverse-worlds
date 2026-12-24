@@ -22,7 +22,7 @@ import { noWorldUrl } from "../harness/no-world.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { registerSupport, registerSupportGrid, registerMeshSupport, removeSupport, standOn, inWorld, supportShape } from "../../mcpl/physics.ts";
 import { boxMesh } from "../fixtures/two-storey-fixture.ts";
-import { LIE_GRID, TOPGRID_VERSION } from "../../shared/supportclass.js";
+import { LIE_GRID, TOPGRID_VERSION } from "../../shared/support-class.js";
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: string) => {

@@ -19,8 +19,8 @@ import { bus, tee } from '../base.js';
 import { state, onWorldChange } from '../state.js';
 import { settings } from '../settings.js';
 import { isOverlay, onBody } from './layers.js';
-import { mirrorView } from './mirrorview.js';
-import { warm, P_AMBIENT } from './warmqueue.js';
+import { mirrorView } from './mirror-view.js';
+import { warm, P_AMBIENT } from './warm-queue.js';
 
 /** How many work at once, how near (m; the last FADE of it fades), and the longest side of a mirror's picture. */
 const MIRROR_BOUNDS = Object.freeze({ live: 2, reach: 15, fade: 2, px: 2048 });

@@ -1,11 +1,11 @@
 // test/shared/schema-layers-test.ts — ONE description, derived readers (review 10-14 §3.4 "component description ×4"; R: fix).
 //
-// The registry (shared/protocol/componentspec.js) is the one place a component's fields are described: type, default,
+// The registry (shared/protocol/component-spec.js) is the one place a component's fields are described: type, default,
 // limits (ranges), unit (units) and one-line doc (docs). Everything else READS it:
 //   shared/descriptors.js   which fields a card shows and with what widget; limits/units/docs come from the registry
 //   shared/components.js             the records' params, derived through the descriptors; only alias spellings and READS by hand
-//   shared/editschema.js             the inspector's rows (hand cards included) read limits through limitsOf
-//   shared/worldentity.js            @world's terrain and grass rows likewise
+//   shared/edit-schema.js             the inspector's rows (hand cards included) read limits through limitsOf
+//   shared/world-entity.js            @world's terrain and grass rows likewise
 //   the agent                        `schema {component}` returns the registry itself (authority.js), so its docs are these
 // Before this (10-14) a field's range lived in up to three of them and drifted: the Light card's floor was 1 m where the door
 // takes > 0, the records' Collider offered two shapes where the registry takes three.
@@ -15,7 +15,7 @@
 // Mutation that MUST go red: write `min: 1` into the Light descriptor's range ui → "Light.range states min here".
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
+import { COMPONENTS, materialize } from "../../shared/protocol/component-spec.js";
 import { suite } from "../gate/suite.ts";
 
 const S = suite("schema-layers");
@@ -26,7 +26,7 @@ const src = (p: string) => readFileSync(join(ROOT, p), "utf8");
 
 // 1. the derived layers load (a registry field a reader names that isn't there throws at import)
 let D: any = null, C: any = null, E: any = null, W: any = null, loadErr = "";
-try { D = await import("../../shared/descriptors.js"); C = await import("../../shared/components.js"); E = await import("../../shared/editschema.js"); W = await import("../../shared/worldentity.js"); }
+try { D = await import("../../shared/descriptors.js"); C = await import("../../shared/components.js"); E = await import("../../shared/edit-schema.js"); W = await import("../../shared/world-entity.js"); }
 catch (e: any) { loadErr = String(e?.message ?? e); }
 check("the derived layers (descriptors, components, editschema, worldentity) load against the registry", !!D && !!C && !!E && !!W, loadErr);
 if (!D || !C || !E || !W) { console.log(`\n${S.pass} passed, ${S.fail} failed`); process.exit(1); }

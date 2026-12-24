@@ -1,4 +1,4 @@
-// sky-domes-test — the REAL client/lib/sky/sky_baked.js live-dome hold and cadence bakes, and the REAL sky_interim.js
+// sky-domes-test — the REAL client/lib/sky/sky-baked.js live-dome hold and cadence bakes, and the REAL sky_interim.js
 // gradient, the neighbours sky-lifecycle-test fakes. Only their own neighbours are fakes: core.js (a real three scene and camera, a
 // renderer that is never drawn with), base.js (a recording bus), warmqueue.js and framebudget.js.
 //
@@ -16,7 +16,7 @@ import { mock } from 'bun:test';
 import { suite } from '../gate/suite.ts';
 import { until } from '../gate/wait.ts';
 import { fakeSkyEngine } from '../stubs/sky-engine-fake.mjs';
-import { serializeBakes } from '../../client/lib/sky/sky_bakelock.js';
+import { serializeBakes } from '../../client/lib/sky/sky-bake-lock.js';
 
 const S = suite('sky-domes');
 const check = (n, ok, d) => S.check(n, ok, d);
@@ -34,11 +34,11 @@ const renderer = { autoClear: true, getRenderTarget: () => bound, setRenderTarge
 const camera = new THREE.PerspectiveCamera();
 mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera }));
 mock.module(lib('base.js'), () => ({ bus, tee() {}, CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
-mock.module(lib('render/framebudget.js'), () => ({ ask: () => true, spent() {}, turn() {} }));
+mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
+mock.module(lib('render/frame-budget.js'), () => ({ ask: () => true, spent() {}, turn() {} }));
 
-const sb = await import('../../client/lib/sky/sky_baked.js');
-const si = await import('../../client/lib/sky/sky_interim.js');
+const sb = await import('../../client/lib/sky/sky-baked.js');
+const si = await import('../../client/lib/sky/sky-interim.js');
 
 console.log('In a headset, sky_baked.js hides the live cloud domes until the baked sky is ready.');
 {

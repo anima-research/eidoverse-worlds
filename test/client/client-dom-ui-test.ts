@@ -82,8 +82,8 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 // ---- 3. bus-events (keyhint & lantern events on module bus) ----
 {
   const { bus } = await import("../../client/lib/base.js");
-  const kh = await import("../../client/lib/edit/keyhints.js");
-  const L = await import("../../client/lib/ui/commandbar.js");
+  const kh = await import("../../client/lib/edit/key-hints.js");
+  const L = await import("../../client/lib/ui/command-bar.js");
   const heard: any[] = [];
   bus.on("keyhint", (h: any) => heard.push(h == null ? null : String(h)));
   check("the setup: scrub has a during line", !!kh.KEYHINTS.scrub.during);

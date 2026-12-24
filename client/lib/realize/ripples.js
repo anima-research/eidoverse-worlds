@@ -2,7 +2,7 @@
 // From socketteer's #265; analytic rings, not a render-target sim (the PR description says why).
 
 import { THREE, TSL } from '../core.js';
-import { weakestRing } from '../../../shared/splashlogic.js';
+import { weakestRing } from '../../../shared/splash-logic.js';
 
 const { uniform, uniformArray, Fn, Loop, If, Continue, int, float, vec2, vec3, length, exp, cos, sqrt, max, smoothstep } = TSL;
 

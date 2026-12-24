@@ -21,7 +21,7 @@ plugin({
   name: 'lod-client-stub',
   setup(b) {
     for (const f of ['^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$',
-      '^(\\.\\.?/)+(render/)?lightrig\\.js$', '^(\\.\\.?/)+(render/)?lightgizmo\\.js$', '^\\.\\./world\\.js$', '^(\\.\\.?/)+(render/)?materials\\.js$']) {
+      '^(\\.\\.?/)+(render/)?light-rig\\.js$', '^(\\.\\.?/)+(render/)?light-gizmo\\.js$', '^\\.\\./world\\.js$', '^(\\.\\.?/)+(render/)?materials\\.js$']) {
       stubResolve(b, new RegExp(f), () => ({ path: STUB }));
     }
   },
@@ -36,9 +36,9 @@ const store = new Map<string, string>();
 const stub: any = await import('../stubs/lod-client-stub.mjs');
 const M: any = await import('../../client/lib/realize/models.js');
 const S: any = await import('../../client/lib/state.js');
-const H: any = await import('../../client/lib/arrivalhold.js');
-const { groundStep } = await import('../../client/lib/player/groundstep.js');
-const { scratchWorld } = await import('../harness/scratchworld.ts');
+const H: any = await import('../../client/lib/arrival-hold.js');
+const { groundStep } = await import('../../client/lib/player/ground-step.js');
+const { scratchWorld } = await import('../harness/scratch-world.ts');
 const { emptyView } = await import('../../shared/protocol/view.js');
 const { qFromYaw } = await import('../../shared/rot.js');
 const { bus } = await import('../../client/lib/base.js');

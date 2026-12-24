@@ -162,7 +162,7 @@ const COMMAND_RAW = [
   new RegExp(String.raw`[\w$]\??\.key\s*[!=]==?\s*${CHAR}|${CHAR}\s*[!=]==?\s*[\w$]+\??\.key\b`),
   /\bgetGamepads\b|\.buttons\??\.?\[/,
 ];
-const HINT_IDS = new Set([...readFileSync(path.join(root, 'client/lib/edit/keyhints.js'), 'utf8').matchAll(/^\s+(\w+):\s*\{\s*before:/gm)].map((m) => m[1]));
+const HINT_IDS = new Set([...readFileSync(path.join(root, 'client/lib/edit/key-hints.js'), 'utf8').matchAll(/^\s+(\w+):\s*\{\s*before:/gm)].map((m) => m[1]));
 assert(HINT_IDS.has('toolKeys') && HINT_IDS.size > 10, 'fixture: the keyhints.js ids are read');
 const optedOut = (line: string) => { const t = /\/\/\s*keys:\s*([A-Za-z]+)(.*)$/.exec(line); return !!t && (t[1] === 'none' ? /^\s+—\s*\S/.test(t[2]) : HINT_IDS.has(t[1])); };
 const offendersIn = (src: string, rel: string) => {

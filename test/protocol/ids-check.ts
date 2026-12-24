@@ -27,9 +27,9 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 const only = opt("only")?.split(",") ?? null;
 const T = ENGINE;
 const imp = async (p: string) => await import(path.join(T, p));
-const FOLD = await imp("shared/protocol/fold.js"), D = await imp("shared/protocol/authority.js"), CAT = await imp("shared/protocol/componentspec.js");
+const FOLD = await imp("shared/protocol/fold.js"), D = await imp("shared/protocol/authority.js"), CAT = await imp("shared/protocol/component-spec.js");
 const IDS = await imp("shared/protocol/ids.js");
-const SD = await imp("test/harness/scratchworld.ts");
+const SD = await imp("test/harness/scratch-world.ts");
 const S = suite("ids", { cap: 700 });
 const ok = (id: string, cond: any, what: string, detail?: any) => { if (S.runs(id)) S.ok(cond, `${id} ${what}`, detail); };
 async function C(id: string, what: string, fn: () => any) {
@@ -178,7 +178,7 @@ await C("T1", "imported-behavior.attach holds an entity id and is typed ref", ()
 
 // ---- S: scripts ----
 await C("S1", "the script API is 2: world.create mints an opaque id from the activation's seed; an api-1 re-run mints as it did", async () => {
-  const SR = await imp("shared/protocol/scriptrules.js"); const SB = await imp("shared/protocol/sandbox.js");
+  const SR = await imp("shared/protocol/script-rules.js"); const SB = await imp("shared/protocol/sandbox.js");
   const st = { entities: { "@world": { born: 0, c: {} }, bell: { born: 1, c: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } } } };
   const text = "world.on('use', () => { world.create({ model: 'crate', label: 'health potion' }); });";
   const seed = "ab".repeat(32); const base = { text, self: "bell", key: "script:s", event: { on: "use", who: "u-abcdefghijklmnopqrst" }, knobs: {}, now: 1, seed, st, reads: { near: [], count: [], names: [] }, limits: { wallMs: 10000 } };
@@ -186,7 +186,7 @@ await C("S1", "the script API is 2: world.create mints an opaque id from the act
   const id2 = r2.ops?.find((o) => o.op === "create")?.id, id1 = r1.ops?.find((o) => o.op === "create")?.id;
   return [SR.API === 2 && /^[a-z0-9-]+$/.test(id2 ?? "") && !/potion|crate/.test(id2) && /^crate-/.test(id1 ?? ""), [SR.API, id2, id1, r2.why, r1.why]]; });
 await C("S2", "world.create(components, id) is refused at api 2: a script never chooses an id (it gets the minted one back)", async () => {
-  const SR = await imp("shared/protocol/scriptrules.js"); const SB = await imp("shared/protocol/sandbox.js");
+  const SR = await imp("shared/protocol/script-rules.js"); const SB = await imp("shared/protocol/sandbox.js");
   const st = { entities: { "@world": { born: 0, c: {} }, bell: { born: 1, c: {} } } };
   const text = "world.on('use', () => { world.create({ model: 'crate' }, 'my-id'); });";
   const r = await SB.runScript({ text, self: "bell", key: "script:s", event: { on: "use" }, knobs: {}, now: 1, seed: "cd".repeat(32), st, reads: { near: [], count: [], names: [] }, limits: { wallMs: 10000 }, api: SR.API });
@@ -194,22 +194,22 @@ await C("S2", "world.create(components, id) is refused at api 2: a script never 
 
 // ---- H: handles and names (R 10-17 (5); duplicate labels stay allowed, ambiguity is surfaced) ----
 await C("H1", "resolveThing: an exact id, else a label (case and outer spaces ignored), else a unique id prefix of 4+", async () => {
-  const TR = await imp("shared/thingref.js");
+  const TR = await imp("shared/entity-ref.js");
   const things = [{ id: "a7futnmnitnhrxbmcxvcjzhx3d", label: "Tower" }, { id: "a7fuzzzzzzzzzzzzzzzzzzzzzz", label: "shed" }, { id: "q2kkkkkkkkkkkkkkkkkkkkkkkk" }];
   const r = [TR.resolveThing("a7futnmnitnhrxbmcxvcjzhx3d", things), TR.resolveThing("  tower ", things), TR.resolveThing("q2kk", things), TR.resolveThing("a7fut", things), TR.resolveThing("q2k", things)];
   return [r[0].id === things[0].id && r[0].by === "id" && r[1].id === things[0].id && r[1].by === "label" && r[2].id === things[2].id && r[2].by === "prefix" && r[3].id === things[0].id && r[4].none, r]; });
 await C("H2", "a label two things share, or a prefix two ids share, is refused with the candidates — never resolved to one", async () => {
-  const TR = await imp("shared/thingref.js");
+  const TR = await imp("shared/entity-ref.js");
   const things = [{ id: "a7futnmnitnhrxbmcxvcjzhx3d", label: "Belfry" }, { id: "a7fuzzzzzzzzzzzzzzzzzzzzzz", label: "belfry" }];
   const l = TR.resolveThing("Belfry", things), p = TR.resolveThing("a7fu", things);
   return [l.ambiguous?.length === 2 && l.by === "label" && !("id" in l) && p.ambiguous?.length === 2 && p.by === "prefix", [l, p]]; });
 await C("H3", "handleOf: the shortest unique prefix of 4+, lengthened until no other id starts with it; a short id is its own handle", async () => {
-  const TR = await imp("shared/thingref.js");
+  const TR = await imp("shared/entity-ref.js");
   const ids = ["a7futnmnitnhrxbmcxvcjzhx3d", "a7fuzzzzzzzzzzzzzzzzzzzzzz", "q2kkkkkkkkkkkkkkkkkkkkkkkk", "tower"];
   const h = ids.map((x) => TR.handleOf(x, ids));
   return [JSON.stringify(h) === JSON.stringify(["a7fut", "a7fuz", "q2kk", "tower"]), h]; });
 await C("H4", "labelTwins marks only the things whose label another shares (the Hierarchy's dim disambiguator)", async () => {
-  const TR = await imp("shared/thingref.js");
+  const TR = await imp("shared/entity-ref.js");
   const t = TR.labelTwins([{ id: "a", label: "Chair" }, { id: "b", label: "chair " }, { id: "c", label: "table" }, { id: "d" }]);
   return [t.has("a") && t.has("b") && !t.has("c") && !t.has("d"), [...t]]; });
 await C("H5", "the editor's Hierarchy hides ids (an unlabelled row says what it is), marks only sibling twins with a short handle; the inspector's name line carries the same #handle (over every id but the world's), and the inspector has no 'show id' button (the Hierarchy's 'show ids' option is on purpose)", () => {
@@ -239,10 +239,10 @@ await C("G1", "fixtureIds (tests' fixtures seed known ids, like a fork's copy) a
 
 await C("G2", "at runtime, loading the server's and the agent door's own code never enables the seam: a fresh process that imports them refuses a chosen id", () => {
   const src = `
-    await import(${JSON.stringify(path.join(T, "server/worldlog.ts"))}); await import(${JSON.stringify(path.join(T, "server/messages.ts"))});
+    await import(${JSON.stringify(path.join(T, "server/world-log.ts"))}); await import(${JSON.stringify(path.join(T, "server/messages.ts"))});
     await import(${JSON.stringify(path.join(T, "mcpl/tools.ts"))}); await import(${JSON.stringify(path.join(T, "mcpl/agent.ts"))});
-    const { request } = await import(${JSON.stringify(path.join(T, "shared/protocol/authority.js"))}); const { LAB_CATALOGUE } = await import(${JSON.stringify(path.join(T, "test/harness/labmodels.js"))});
-    const { openWorld } = await import(${JSON.stringify(path.join(T, "test/harness/filehost.ts"))});
+    const { request } = await import(${JSON.stringify(path.join(T, "shared/protocol/authority.js"))}); const { LAB_CATALOGUE } = await import(${JSON.stringify(path.join(T, "test/harness/lab-models.js"))});
+    const { openWorld } = await import(${JSON.stringify(path.join(T, "test/harness/file-host.ts"))});
     const { scratch } = await import(${JSON.stringify(path.join(T, "test/gate/common.ts"))});
     const { pin } = await import(${JSON.stringify(path.join(T, "test/gate/clock.ts"))});
     pin(1800000000000); const w = openWorld(scratch("g2"), "g2"); w.catalogue = LAB_CATALOGUE;

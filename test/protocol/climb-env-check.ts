@@ -2,7 +2,7 @@
 // (shared/spawn.js arrivals and KillZ, @world.sky.color, the directional sun): the door, the shared readers, the authority.
 //   bun test/protocol/climb-env-check.ts                 every case
 //   bun test/protocol/climb-env-check.ts --only K1,K3    just those
-//   bun test/protocol/climb-env-check.ts --tree <dir>    against another checkout's shared/ and server/posecheck.ts (a mutant, or the base);
+//   bun test/protocol/climb-env-check.ts --tree <dir>    against another checkout's shared/ and server/pose-check.ts (a mutant, or the base);
 //                                                        motioneval.js, durable.ts and custody.ts stay this checkout's
 //   bun test/protocol/climb-env-check.ts --mutants       remove each rule in turn (a copy of the tree): its cases must go red
 // @ts-nocheck
@@ -14,14 +14,14 @@ import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 const MUTANTS: [string, string, string, string, string[]][] = [
   ["the spatial index keeps a collision-off thing", "protocol/authority/spatial.js", "const unindexed = (st, id) => !!offChain(st, id) || solidOff(st.entities[id]?.c, \"bodies\");", "const unindexed = (st, id) => !!offChain(st, id);", ["K1"]],
-  ["the engine keeps a collision-off thing", "protocol/simlayer.js", "|| sphereShape(e.c.physics)) || solidOff(e.c, \"things\")) return null;", "|| sphereShape(e.c.physics))) return null;", ["K1"]],
-  ["physics none is still not solid to the engine", "protocol/simlayer.js", "|| sphereShape(e.c.physics)) || solidOff(e.c, \"things\")) return null;", "|| sphereShape(e.c.physics)) || solidOff(e.c, \"things\") || e.c.physics?.kind === \"none\") return null;", ["K3"]],
+  ["the engine keeps a collision-off thing", "protocol/sim-layer.js", "|| sphereShape(e.c.physics)) || solidOff(e.c, \"things\")) return null;", "|| sphereShape(e.c.physics))) return null;", ["K1"]],
+  ["physics none is still not solid to the engine", "protocol/sim-layer.js", "|| sphereShape(e.c.physics)) || solidOff(e.c, \"things\")) return null;", "|| sphereShape(e.c.physics)) || solidOff(e.c, \"things\") || e.c.physics?.kind === \"none\") return null;", ["K3"]],
   ["dynamic + collision off taken", "protocol/authority/checks.js", "if (c.collider?.enabled === false && c.physics?.kind === \"dynamic\") return", "if (false) return", ["K2"]],
   ["climb points unchecked", "protocol/authority/checks.js", "if (comp === \"climb\" && obj && v.points !== undefined && !(", "if (false && !(", ["K4"]],
   ["progress ignores the host's rotation", "climb.js", "const s = v3(pose?.scale) ? pose.scale : [1, 1, 1], r = qRotate(pose?.q ?? [0, 0, 0, 1],", "const s = v3(pose?.scale) ? pose.scale : [1, 1, 1], r = qRotate([0, 0, 0, 1],", ["K5"]],
@@ -30,18 +30,18 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["spawn yaw unread", "spawn.js", "yaw: Number.isFinite(sp.yaw) ? sp.yaw : 0,", "yaw: 0,", ["K8"]],
   ["participants may arrive only at @world.spawn", "spawn.js", "return !all.length || all.some(", "return !all.length || all.slice(0, 1).some(", ["K8"]],
   ["riding bodies fall out too", "spawn.js", "return !riding && !!B", "return !!B", ["K9"]],
-  ["the fall is the client's word", "protocol/authority/bodyverbs.js", "if (fell && B && !(me && me.at[1] < B.min[1] - KILL_MARGIN + TRACK.cap))", "if (false)", ["K13"]],
-  ["a fall loses its reason on the record", "protocol/authority/bodyverbs.js", "...(fell ? { reason: FELL } : {})", "", ["K9"]],
-  ["the fall-back point is refused as an arrival", "protocol/authority/bodyverbs.js", "back = !!home && home.id === null && dist(home.pos, to) <= home.radius;", "back = false;", ["K9e"]],
+  ["the fall is the client's word", "protocol/authority/body-verbs.js", "if (fell && B && !(me && me.at[1] < B.min[1] - KILL_MARGIN + TRACK.cap))", "if (false)", ["K13"]],
+  ["a fall loses its reason on the record", "protocol/authority/body-verbs.js", "...(fell ? { reason: FELL } : {})", "", ["K9"]],
+  ["the fall-back point is refused as an arrival", "protocol/authority/body-verbs.js", "back = !!home && home.id === null && dist(home.pos, to) <= home.radius;", "back = false;", ["K9e"]],
   ["no arrival place, nowhere to fall back to", "spawn.js", "spawnOf(st) ?? { id: null, pos: [0, 0, 0], yaw: 0, radius: MOVER.track.spawnR };", "spawnOf(st); if (!sp) return null;", ["K9b"]],
   ["a place below the kill line given", "spawn.js", "const fails = (p) => belowWorld(st, p) || ", "const fails = (p) => ", ["K9c", "K9d"]],
   ["a place outside the box given", "spawn.js", " || (boxed && outsideWorld(B, p))", "", ["K9c", "K9d"]],
   ["a place under the floor refused", "spawn.js", "const fails = (p) => belowWorld(st, p) || ", "const fails = (p) => p[1] < B.min[1] || ", ["K9c", "K9d"]],
   ["an unreachable place leaves a fall nowhere to end", "spawn.js", "return mid && !fails(mid) ? { id: null, pos: mid, yaw: 0, radius: MOVER.track.spawnR } : null;", "return null;", ["K9c", "K9d"]],
-  ["a flat terrain is noise to the height law", "terrainmath.js", "if (typeof P.flat === 'number') { const h = P.flat; return () => h; }", "", ["K12"]],
+  ["a flat terrain is noise to the height law", "terrain-math.js", "if (typeof P.flat === 'number') { const h = P.flat; return () => h; }", "", ["K12"]],
   ["a flat terrain takes noise fields", "protocol/authority/checks.js", "if (extra.length) refuse(", "if (false) refuse(", ["K12"]],
   ["a stop outside 0..1 is stored", "gradient.js", "|| s.at < 0 || s.at > 1", "", ["K10"]],
-  ["a gradient is stored without its blend and space", "protocol/componentspec.js", "if (comp === \"sky\" && out.color !== undefined) out.color = withGradientDefaults(out.color);", "", ["K10"]],
+  ["a gradient is stored without its blend and space", "protocol/component-spec.js", "if (comp === \"sky\" && out.color !== undefined) out.color = withGradientDefaults(out.color);", "", ["K10"]],
   ["CONTROL (no-op: must stay green)", "climb.js", "export const CLIMB = Object.freeze({ reach: 1.4, speed: 1.3 });", "export const  CLIMB = Object.freeze({ reach: 1.4, speed: 1.3 });", []],
 ];
 if (argv.includes("--mutants")) await runMutants("climb-env-check", MUTANTS, {
@@ -55,10 +55,10 @@ const imp = async (p: string) => { try { return await import(TREE + p); } catch 
 const D = await import(TREE + "shared/protocol/authority.js");
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
-const SL = await import(TREE + "shared/protocol/simlayer.js");
+const SL = await import(TREE + "shared/protocol/sim-layer.js");
 const CL = await imp("shared/climb.js"), SP = await imp("shared/spawn.js"), Z = await import(TREE + "shared/zone.js");
-const PC = await imp("server/posecheck.ts");
-const ME = await import(ENGINE + "shared/motioneval.js");
+const PC = await imp("server/pose-check.ts");
+const ME = await import(ENGINE + "shared/motion-eval.js");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("climbenv");
 
@@ -349,7 +349,7 @@ await C("K11", "a pose's climb {host, progress} rides the wire as sent (rounded 
   return [JSON.stringify(ok?.climb) === JSON.stringify({ host: "ladder", progress: 1.235 }) && bad && !("climb" in bad) && nan && !("climb" in nan), { ok, bad, nan }]; });
 
 await C("K12", "floor = terrain: @world.terrain {kind: 'flat', height} is the ground (groundOf, supportBelow) at its height, below 0 too; noise fields, features or a heightmap on it are refused; no terrain stands at 0", () => {
-  const TM = imp("shared/terrainmath.js"), SPx = import(TREE + "shared/protocol/authority/spatial.js");
+  const TM = imp("shared/terrain-math.js"), SPx = import(TREE + "shared/protocol/authority/spatial.js");
   return Promise.all([TM, SPx]).then(([tm, sp]) => {
     const s = session();
     const none = sp.groundOf(s.st()).height(3, 4);

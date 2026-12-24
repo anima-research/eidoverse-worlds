@@ -1,4 +1,4 @@
-// panels (client/lib/edit/fieldpanels.js): one schema, two renderers. renderDOM builds the desktop rows and wires each control to
+// panels (client/lib/edit/field-panels.js): one schema, two renderers. renderDOM builds the desktop rows and wires each control to
 // edit(k, payload); renderCanvas paints the VR quad and returns hit REGIONS carrying the same (action, payload);
 // hitRegion turns a laser UV into one of them, snapping a slider to its step. The REAL module under happy-dom with a
 // recording 2D context. `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/panels-schema-test.ts`
@@ -25,7 +25,7 @@ HTMLCanvasElement.prototype.getContext = function () {
 };
 
 (globalThis as any).Option ??= function (text: string, value: string) { const o = document.createElement('option'); o.textContent = text; o.value = value; return o; };
-const { renderDOM, renderCanvas, hitRegion, makeSchemaFrame, sharedRow, DIFFERS } = await import('../../client/lib/edit/fieldpanels.js');
+const { renderDOM, renderCanvas, hitRegion, makeSchemaFrame, sharedRow, DIFFERS } = await import('../../client/lib/edit/field-panels.js');
 
 const S = suite("panels-schema");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);

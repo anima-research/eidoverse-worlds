@@ -12,11 +12,11 @@ export const bus = {
   },
 };
 
-import { isWorldName } from '../../shared/worldname.js';
+import { isWorldName } from '../../shared/world-name.js';
 
 export const LAST_WORLD_KEY = 'ew-world';
 export const TAB_WORLD_KEY = 'ew-world-tab';
-/** A name a world can have — owned by shared/worldname.js
+/** A name a world can have — owned by shared/world-name.js
  *  (index.html's early-socket script carries its own inline copy: it runs before modules). */
 export { isWorldName };
 export function pickWorld(params, last, tab = null) {

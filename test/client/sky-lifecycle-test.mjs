@@ -27,7 +27,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
 import { suite } from "../gate/suite.ts";
-import { virtualTimers } from "../gate/vtimers.ts";
+import { virtualTimers } from "../gate/v-timers.ts";
 import { pause } from "../gate/wait.ts";
 import { fakeSkyEngine, fakeSkyApi } from '../stubs/sky-engine-fake.mjs';
 import { skyNeighbours, lib } from '../stubs/sky-neighbours.mjs';
@@ -59,9 +59,9 @@ const { bus, log, reports, scene, renderer, interim, SB } = skyNeighbours({ THRE
   // a compile records the target bound when it is asked for, and again once the caller's synchronous code has run (held)
   compileAsync: async (sc) => { const e = { op: 'compile', sc, into: bound }; GPU.push(e); await null; e.held = bound; },
 }, mocks: {
-  'render/framebudget.js': { busy: () => LOAD.busy }, 'terrain.js': { rainSurfaceAt },
-  'sky/construct.js': { showConstructSky(on) { CON.shown = !!on; if (on) CON.shows++; }, constructSkyShown: () => CON.shown },
-  'sky/sky_baked.js': { bandCuts: () => BANDS.cuts, bandedBakeRender: async (...a) => { BANDS.calls.push(a[4]); return BANDS.cuts.length - 1; } },
+  'render/frame-budget.js': { busy: () => LOAD.busy }, 'terrain.js': { rainSurfaceAt },
+  'sky/default-sky.js': { showConstructSky(on) { CON.shown = !!on; if (on) CON.shows++; }, constructSkyShown: () => CON.shown },
+  'sky/sky-baked.js': { bandCuts: () => BANDS.cuts, bandedBakeRender: async (...a) => { BANDS.calls.push(a[4]); return BANDS.cuts.length - 1; } },
 } });
 bus.on('cloud-cap', (v) => capTold.push(v));
 const RA0 = renderer.renderAsync;   // the renderer's own renderAsync: anything else at a bake is an interceptor
@@ -458,7 +458,7 @@ try {
   {
     // the stand-in gradient is an ARRIVAL: skyBusy() and the panel's skyRendering() go up at once (only a render waits
     // LOAD_SHOW_MS), and come down with it
-    const si = await import(lib('sky/sky_interim.js'));
+    const si = await import(lib('sky/sky-interim.js'));
     const states = []; const off = bus.on('sky-state', () => states.push(sky.skyRendering()));
     si.showInterimSky(null); const up = { busy: sky.skyBusy(), rendering: sky.skyRendering(), told: states.at(-1) };
     si.hideInterimSky(); const down = { busy: sky.skyBusy(), rendering: sky.skyRendering() }; off();

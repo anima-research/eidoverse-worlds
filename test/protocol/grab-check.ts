@@ -24,7 +24,7 @@
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
-import { ENGINES } from "../../shared/protocol/simlayer.js";
+import { ENGINES } from "../../shared/protocol/sim-layer.js";
 import path from "node:path";
 import { ENGINE, scratch, copyTree, linkInto } from "../gate/common.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
@@ -32,7 +32,7 @@ import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
 import { runMutants, mutantTree, selfRunner, type Mutant } from "../gate/mutants.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 // --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
@@ -45,84 +45,84 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 // find may be [find, replace, file?][] for a gate held in two places (file: another one under shared/)
 const MUTANTS: [string, string, string | [string, string, string?][], string, string[]][] = [
   ["the physics fallback (migration)", "grab.js", "if (v === undefined && isObj(c.physics) && c.physics.kind === 'dynamic') return", "if (false) return", ["M1", "M2", "M3"]],
-  ["grab reads grabOf (a static grabbable is carried)", "protocol/authority/bodyverbs.js", "const g = grabOf(e.c);\n    if (!g) refuse(\"not-grabbable\"", "const g = e.c.physics?.kind === \"dynamic\" ? grabOf(e.c) : null;\n    if (!g) refuse(\"not-grabbable\"", ["G2", "G3"]],
+  ["grab reads grabOf (a static grabbable is carried)", "protocol/authority/body-verbs.js", "const g = grabOf(e.c);\n    if (!g) refuse(\"not-grabbable\"", "const g = e.c.physics?.kind === \"dynamic\" ? grabOf(e.c) : null;\n    if (!g) refuse(\"not-grabbable\"", ["G2", "G3"]],
   ["the hand's settlement reads grabOf", "protocol/authority/gate.js", "else if (cap.kind === \"handle\") { const g = grabOf(st.entities[op.id]?.c);", "else if (cap.kind === \"handle\") { const g = st.entities[op.id]?.c.physics?.kind === \"dynamic\" ? grabOf(st.entities[op.id]?.c) : null;", ["G2", "G3"]],
-  ["enabled", "protocol/authority/bodyverbs.js", "if (!g.enabled) refuse(\"not-grabbable\"", "if (false) refuse(\"not-grabbable\"", ["G5"]],
-  ["who", "protocol/authority/bodyverbs.js", "const need = g.who; const role = roleOf(st, actor); if (!admits(st, actor, need)) refuse(", "const need = g.who; const role = roleOf(st, actor); if (false) refuse(", ["G6"]],
+  ["enabled", "protocol/authority/body-verbs.js", "if (!g.enabled) refuse(\"not-grabbable\"", "if (false) refuse(\"not-grabbable\"", ["G5"]],
+  ["who", "protocol/authority/body-verbs.js", "const need = g.who; const role = roleOf(st, actor); if (!admits(st, actor, need)) refuse(", "const need = g.who; const role = roleOf(st, actor); if (false) refuse(", ["G6"]],
   ["punt keeps physics.who (a kick-only ball is still punted)", "protocol/authority/gate.js", "if (cap.kind === \"handle\" && cap.via === \"punt\") {", "if (false) {", ["G6"]],
-  ["steal", "protocol/authority/bodyverbs.js", "if (held && !g.steal && !R.isOwner(role))", "if (false)", ["G7"]],
-  ["steal: owners may", "protocol/authority/bodyverbs.js", "if (held && !g.steal && !R.isOwner(role))", "if (held && !g.steal)", ["G7"]],
-  ["range", "protocol/authority/bodyverbs.js", "if (d > g.range) refuse(\"out-of-reach\"", "if (d > REACH) refuse(\"out-of-reach\"", ["G8"]],
-  ["a throw with no sim is a drop", "protocol/authority/bodyverbs.js", "const why = !fliesIn(w.state(), a.id) ?", "const why = false ?", ["G4"]],
+  ["steal", "protocol/authority/body-verbs.js", "if (held && !g.steal && !R.isOwner(role))", "if (false)", ["G7"]],
+  ["steal: owners may", "protocol/authority/body-verbs.js", "if (held && !g.steal && !R.isOwner(role))", "if (held && !g.steal)", ["G7"]],
+  ["range", "protocol/authority/body-verbs.js", "if (d > g.range) refuse(\"out-of-reach\"", "if (d > REACH) refuse(\"out-of-reach\"", ["G8"]],
+  ["a throw with no sim is a drop", "protocol/authority/body-verbs.js", "const why = !fliesIn(w.state(), a.id) ?", "const why = false ?", ["G4"]],
   ["only a dynamic thing in a sim world flies", "protocol/authority/manipulate.js", "const fliesIn = (st, id) => !!st.entities[\"@world\"]?.c[\"physics-engine\"] && st.entities[id]?.c.physics?.kind === \"dynamic\";", "const fliesIn = (st, id) => !!st.entities[\"@world\"]?.c[\"physics-engine\"];", ["G3"]],
   ["the shape check", "protocol/schema-check.js", "if (name === \"grabbable\") { const bad = checkGrabbable(v, at);", "if (false) { const bad = checkGrabbable(v, at);", ["G9"]],
-  ["the throw multiplier", "protocol/launchplan.js", "if (g && typeof g.throw === \"number\" && g.throw !== 1 && verb === \"throw\") {", "if (false) {", ["R1"]],
-  ["throw: 0 only drops", "protocol/authority/bodyverbs.js", ": g?.throw === 0 ? `${a.id} can't be thrown", ": false ? `${a.id} can't be thrown", ["R1"]],
-  ["stay: a put with no pos stays at the hand", "protocol/authority/bodyverbs.js", "if (pos === undefined && stay) pos = h.pose.pos.map(r3);", "", ["R2"]],
-  ["stay: never called floating", "protocol/authority/bodyverbs.js", ".filter((x) => !(stay && (x.kind === \"floating\" || x.kind === \"sunk\")))", ".filter(() => true)", ["R2"]],
-  ["release: return goes home at once", "protocol/authority/bodyverbs.js", "if (g?.release === \"return\" && g.home) {\n      const ret = returnPlan(w, st, a.id, g);", "if (false) {\n      const ret = returnPlan(w, st, a.id, g);", ["R3", "O1"]],
-  ["a returning drop doesn't fly", "protocol/authority/bodyverbs.js", "const sets = !fliesIn(st, a.id) || g?.release === \"return\" ||", "const sets = !fliesIn(st, a.id) ||", ["R3"]],
-  ["a returning throw doesn't fly", "protocol/authority/bodyverbs.js", ": g?.release === \"return\" ? null : undefined;", ": undefined;", ["R3"]],
+  ["the throw multiplier", "protocol/launch-plan.js", "if (g && typeof g.throw === \"number\" && g.throw !== 1 && verb === \"throw\") {", "if (false) {", ["R1"]],
+  ["throw: 0 only drops", "protocol/authority/body-verbs.js", ": g?.throw === 0 ? `${a.id} can't be thrown", ": false ? `${a.id} can't be thrown", ["R1"]],
+  ["stay: a put with no pos stays at the hand", "protocol/authority/body-verbs.js", "if (pos === undefined && stay) pos = h.pose.pos.map(r3);", "", ["R2"]],
+  ["stay: never called floating", "protocol/authority/body-verbs.js", ".filter((x) => !(stay && (x.kind === \"floating\" || x.kind === \"sunk\")))", ".filter(() => true)", ["R2"]],
+  ["release: return goes home at once", "protocol/authority/body-verbs.js", "if (g?.release === \"return\" && g.home) {\n      const ret = returnPlan(w, st, a.id, g);", "if (false) {\n      const ret = returnPlan(w, st, a.id, g);", ["R3", "O1"]],
+  ["a returning drop doesn't fly", "protocol/authority/body-verbs.js", "const sets = !fliesIn(st, a.id) || g?.release === \"return\" ||", "const sets = !fliesIn(st, a.id) ||", ["R3"]],
+  ["a returning throw doesn't fly", "protocol/authority/body-verbs.js", ": g?.release === \"return\" ? null : undefined;", ": undefined;", ["R3"]],
   ["home is stamped", "protocol/authority/manipulate.js", "if (!h || (born && !sameHome(after, id, h))) home = homeHere(after, id);", "if (false) home = homeHere(after, id);", ["R3", "R4"]],
   ["home follows an edit that moves it from home", "protocol/authority/manipulate.js", "else if (!setsH && was && sameHome(ctx.st, id, was) && !sameHome(after, id, was)) home = homeHere(after, id);", "", ["R4"]],
   ["returnAfter runs at each request", "protocol/authority.js", "settleSim(w); returnDue(w); CTX.work", "settleSim(w); CTX.work", ["R4"]],
   ["returnAfter: not while held", "protocol/authority/manipulate.js", "if (!g?.home || w.presence.holds[id] || lostPlace(st, id)) continue;", "if (!g?.home || lostPlace(st, id)) continue;", ["R4"]],
   ["returnAfter: only a hand or physics moving it counts", "protocol/authority/manipulate.js", "const byManipulation = (c.kind === \"request\" && (MANIPULATE_VERBS.has(c.verb)", "const byManipulation = true || (c.kind === \"request\" && (MANIPULATE_VERBS.has(c.verb)", ["R4"]],
   ["returnAfter: the time", "protocol/authority/manipulate.js", "now - r.ts < g.returnAfter * 1000 ||", "", ["R4"]],
-  ["snapping", "protocol/authority/bodyverbs.js", "const snap = aimed ? { to: aimed, notes: [] } : snapTarget(st, a.id, g, a.pos ?? h.pose.pos, w);", "const snap = aimed ? { to: aimed, notes: [] } : { to: null, notes: [] };", ["R5", "R5s", "R6", "R7", "R9"]],
+  ["snapping", "protocol/authority/body-verbs.js", "const snap = aimed ? { to: aimed, notes: [] } : snapTarget(st, a.id, g, a.pos ?? h.pose.pos, w);", "const snap = aimed ? { to: aimed, notes: [] } : { to: null, notes: [] };", ["R5", "R5s", "R6", "R7", "R9"]],
   ["snapping: within the radius", "protocol/authority/manipulate.js", "if (d > socketRadius(sk)) continue;", "", ["R5", "R5s"]],
   ["snapping: fits meets accepts", "protocol/authority/manipulate.js", "if (!fitsSocket(g, sk)) continue;", "", ["R6"]],
   ["snapping: an occupied socket is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return", "if (false) return", ["R6", "R6a"]],
   ["snapping: a locked host is passed over (an aimed put refused)", "protocol/authority/manipulate.js", "if (lk) return { code: \"locked\", why: CTX.seen ? \"that socket can't take it right now\" : `${lk} is locked`, lock: lk };", "", ["R6", "R6a"]],
-  ["an aimed put lists a socket the asker can't perceive", "protocol/authority/bodyverbs.js", " && E[k].c.parent?.to === host && !unseen(k)).map(sock);", " && E[k].c.parent?.to === host).map(sock);", ["R6a"]],
-  ["an aimed put: fits meets accepts", "protocol/authority/bodyverbs.js", "const fit = live.filter((x) => fitsSocket(g, x.sock));", "const fit = live;", ["R6a"]],
-  ["an aimed put: the free socket nearest the hand", "protocol/authority/bodyverbs.js", "const free = looked.filter((y) => !y.no).sort((p, q) => p.d - q.d);", "const free = looked.filter((y) => !y.no);", ["R6a"]],
-  ["an aimed put: a release-return thing isn't docked", "protocol/authority/bodyverbs.js", "if (aimed && g?.release === \"return\" && g.home) refuse(", "if (false) refuse(", ["R6a"]],
-  ["a snap of a returnAfter thing says when it goes home", "protocol/authority/bodyverbs.js", "...(g?.returnAfter > 0 && g.home ? [{", "...(false ? [{", ["R6a"]],
-  ["snapping: a drop in a physics world snaps instead of flying", "protocol/authority/bodyverbs.js", "|| (g && w.presence.holds[a.id]?.by === actor && snapTarget(st, a.id, g, a.pos ?? w.presence.holds[a.id].pose.pos).to);", ";", ["R9"]],
+  ["an aimed put lists a socket the asker can't perceive", "protocol/authority/body-verbs.js", " && E[k].c.parent?.to === host && !unseen(k)).map(sock);", " && E[k].c.parent?.to === host).map(sock);", ["R6a"]],
+  ["an aimed put: fits meets accepts", "protocol/authority/body-verbs.js", "const fit = live.filter((x) => fitsSocket(g, x.sock));", "const fit = live;", ["R6a"]],
+  ["an aimed put: the free socket nearest the hand", "protocol/authority/body-verbs.js", "const free = looked.filter((y) => !y.no).sort((p, q) => p.d - q.d);", "const free = looked.filter((y) => !y.no);", ["R6a"]],
+  ["an aimed put: a release-return thing isn't docked", "protocol/authority/body-verbs.js", "if (aimed && g?.release === \"return\" && g.home) refuse(", "if (false) refuse(", ["R6a"]],
+  ["a snap of a returnAfter thing says when it goes home", "protocol/authority/body-verbs.js", "...(g?.returnAfter > 0 && g.home ? [{", "...(false ? [{", ["R6a"]],
+  ["snapping: a drop in a physics world snaps instead of flying", "protocol/authority/body-verbs.js", "|| (g && w.presence.holds[a.id]?.by === actor && snapTarget(st, a.id, g, a.pos ?? w.presence.holds[a.id].pose.pos).to);", ";", ["R9"]],
   // the socket child's own component (sockbody.js checkSocket: the one call site)
-  ["socket.accepts/radius are checked", "sockbody.js", "if ((r = checkAccepts(v, at))) return r;", "", ["R8"]],
-  ["the hold record keeps hand and grip or offset", "protocol/authority/bodyverbs.js", "...(facing !== null ? { facing } : {}), handled, ...how };", "...(facing !== null ? { facing } : {}), handled };", ["H1", "H4"]],
+  ["socket.accepts/radius are checked", "socket-body.js", "if ((r = checkAccepts(v, at))) return r;", "", ["R8"]],
+  ["the hold record keeps hand and grip or offset", "protocol/authority/body-verbs.js", "...(facing !== null ? { facing } : {}), handled, ...how };", "...(facing !== null ? { facing } : {}), handled };", ["H1", "H4"]],
   ["a named grip must exist", "protocol/authority/manipulate.js", "if (!g.grips[a.grip]) refuse(\"no-grip\", `it has no grip called '${a.grip}'`, `its grips: ${names.join(\", \")}`", "if (false) refuse(\"no-grip\", `it has no grip called '${a.grip}'`, `its grips: ${names.join(\", \")}`", ["H2"]],
   ["a named grip must suit the hand", "protocol/authority/manipulate.js", "if (a.grip !== undefined && !pickGrip(g, hand, { named: a.grip })) refuse(\"wrong-hand\"", "if (false) refuse(\"wrong-hand\"", ["H2"]],
   ["a hand takes a grip that suits it", "protocol/authority/manipulate.js", "const grip = a.grip ?? pickGrip(g, hand);", "const grip = a.grip;", ["H2", "H3", "H4"]],
   ["an offset is kept", "protocol/authority/manipulate.js", "return { hand, ...(a.offset ? { offset:", "return { hand, ...(false ? { offset:", ["H3"]],
-  ["an offset is checked", "protocol/authority/bodyverbs.js", "if (a.offset !== undefined && !offsetOk(a.offset)) refuse(", "if (false) refuse(", ["H3"]],
+  ["an offset is checked", "protocol/authority/body-verbs.js", "if (a.offset !== undefined && !offsetOk(a.offset)) refuse(", "if (false) refuse(", ["H3"]],
   ["twoHanded takes a second hand", "protocol/authority/manipulate.js", "if (g.twoHanded) {\n    if (a.grip", "if (false) {\n    if (a.grip", ["H4"]],
-  ["one hand of two lets go", "protocol/authority/bodyverbs.js", "if (h.second && (a.hand === h.second.hand || a.hand === h.hand)) {", "if (false) {", ["H4"]],
+  ["one hand of two lets go", "protocol/authority/body-verbs.js", "if (h.second && (a.hand === h.second.hand || a.hand === h.hand)) {", "if (false) {", ["H4"]],
   ["a second hand takes a secondary grip", "grab.js", "const exact = all.find(([, x]) => x.role === role && x.hand === hand) ?? all.find(([, x]) => x.role === role);", "const exact = null;", ["H4"]],
   ["every client is told the hand", "grab.js", "...(h.hand ? { hand: h.hand } : {}),", "", ["H1", "H4"]],
-  ["orphans: a hold whose holder isn't here is settled", "protocol/authority/scriptrun.js", ".filter((who) => !here.has(who));", ".filter(() => false);", ["O1"]],
-  ["orphans: the log's lift is settled", "protocol/authority/scriptrun.js", "for (const [id, lift] of orphanLifts(w)) {", "for (const [id, lift] of []) {", ["O2", "O3d"]],
-  ["orphans: a lift is settled once", "protocol/authority/scriptrun.js", "for (const o of ops) { if (o.op === \"create\" || ends(o)) lifted.delete(o.id);", "for (const o of ops) { if (false) lifted.delete(o.id);", ["O2"]],
-  ["orphans: a hold ends under a thing switched off", "protocol/authority/scriptrun.js", "if (endsUnder(o)) for (const k of [...lifted.keys()]) if (under(k, o.id)) lifted.delete(k); }", "}", ["O3", "O3b", "O3c"]],
-  ["orphans: a returning thing goes home", "protocol/authority/scriptrun.js", "if (g?.release === \"return\" && g.home) { const { plan } = returnPlan(w, w.state(), id, g); if (plan) { const back = returnHome(w, id, plan, lift.seq);", "if (false) { const { plan } = returnPlan(w, w.state(), id, g); if (plan) { const back = returnHome(w, id, plan, lift.seq);", ["O2", "O3d"]],
-  ["orphans: a holder who's here keeps it", "protocol/authority/scriptrun.js", "if (w.presence.holds[id] || !st.entities[id] || lostPlace(st, id)) continue;", "if (!st.entities[id] || lostPlace(st, id)) continue;", ["O2"]],
+  ["orphans: a hold whose holder isn't here is settled", "protocol/authority/script-run.js", ".filter((who) => !here.has(who));", ".filter(() => false);", ["O1"]],
+  ["orphans: the log's lift is settled", "protocol/authority/script-run.js", "for (const [id, lift] of orphanLifts(w)) {", "for (const [id, lift] of []) {", ["O2", "O3d"]],
+  ["orphans: a lift is settled once", "protocol/authority/script-run.js", "for (const o of ops) { if (o.op === \"create\" || ends(o)) lifted.delete(o.id);", "for (const o of ops) { if (false) lifted.delete(o.id);", ["O2"]],
+  ["orphans: a hold ends under a thing switched off", "protocol/authority/script-run.js", "if (endsUnder(o)) for (const k of [...lifted.keys()]) if (under(k, o.id)) lifted.delete(k); }", "}", ["O3", "O3b", "O3c"]],
+  ["orphans: a returning thing goes home", "protocol/authority/script-run.js", "if (g?.release === \"return\" && g.home) { const { plan } = returnPlan(w, w.state(), id, g); if (plan) { const back = returnHome(w, id, plan, lift.seq);", "if (false) { const { plan } = returnPlan(w, w.state(), id, g); if (plan) { const back = returnHome(w, id, plan, lift.seq);", ["O2", "O3d"]],
+  ["orphans: a holder who's here keeps it", "protocol/authority/script-run.js", "if (w.presence.holds[id] || !st.entities[id] || lostPlace(st, id)) continue;", "if (!st.entities[id] || lostPlace(st, id)) continue;", ["O2"]],
   ["use while held fires grabbable.use", "protocol/authority/use.js", "if (a.action === undefined && g?.use) { const action", "if (false) { const action", ["U1"]],
   ["use while held: up fires the up", "protocol/authority/use.js", "const action = phase === \"up\" ? g.use.up : g.use.down;", "const action = g.use.down;", ["U1"]],
   ["held: true needs a hold", "protocol/authority/use.js", "if (a.args?.held === true && !holding) refuse(", "if (false) refuse(", ["U1"]],
   ["a held use's script event says held, hand, phase", "protocol/authority/use.js", ", ...(held ?? {}) };", " };", ["U2"]],
-  ["grab and release are script events", "protocol/componentspec.js", "itemEnums: { on: [\"use\", \"say\", \"enter\", \"leave\", \"grab\", \"release\", \"changed:*\"]", "itemEnums: { on: [\"use\", \"say\", \"enter\", \"leave\", \"changed:*\"]", ["U3", "U4"]],
-  ["grab and release reach scripts", "protocol/authority/scriptrun.js", "for (let k = 0; k < 8; k++) { drainHeld(w); drainScripts(w);", "for (let k = 0; k < 8; k++) { drainScripts(w);", ["U3", "U4"]],
-  ["only scripts whose scope covers the thing", "protocol/authority/scriptrun.js", "if (!(Array.isArray(v.on) && v.on.includes(kind)) || !scopeIds(st, sid, v.scope?.ids).includes(id)) continue;", "if (!(Array.isArray(v.on) && v.on.includes(kind))) continue;", ["U3"]],
-  ["a release says how", "protocol/authority/bodyverbs.js", "heldEvent(w, \"release\", a.id, { by: actor, how: stay ? \"stay\" : how, seq: act });", "heldEvent(w, \"release\", a.id, { by: actor, how: \"put\", seq: act });", ["U3"]],
+  ["grab and release are script events", "protocol/component-spec.js", "itemEnums: { on: [\"use\", \"say\", \"enter\", \"leave\", \"grab\", \"release\", \"changed:*\"]", "itemEnums: { on: [\"use\", \"say\", \"enter\", \"leave\", \"changed:*\"]", ["U3", "U4"]],
+  ["grab and release reach scripts", "protocol/authority/script-run.js", "for (let k = 0; k < 8; k++) { drainHeld(w); drainScripts(w);", "for (let k = 0; k < 8; k++) { drainScripts(w);", ["U3", "U4"]],
+  ["only scripts whose scope covers the thing", "protocol/authority/script-run.js", "if (!(Array.isArray(v.on) && v.on.includes(kind)) || !scopeIds(st, sid, v.scope?.ids).includes(id)) continue;", "if (!(Array.isArray(v.on) && v.on.includes(kind))) continue;", ["U3"]],
+  ["a release says how", "protocol/authority/body-verbs.js", "heldEvent(w, \"release\", a.id, { by: actor, how: stay ? \"stay\" : how, seq: act });", "heldEvent(w, \"release\", a.id, { by: actor, how: \"put\", seq: act });", ["U3"]],
   ["a throw's release says throw", "protocol/authority/manipulate.js", "heldEvent(w, \"release\", a.id, { by: actor, how: verb, seq: act });", "heldEvent(w, \"release\", a.id, { by: actor, how: \"drop\", seq: act });", ["U4"]],
-  ["the inspector adds grabbable with its defaults spelled out", "editschema.js", "const spec = Object.fromEntries(Object.entries(GRAB_DEFAULTS).filter(", "const spec = {} ?? Object.fromEntries(Object.entries(GRAB_DEFAULTS).filter(", ["I1"]],
-  ["the card's edits are checked as the authority checks them", "editschema.js", "const bad = checkGrabbable(next);\n      if (bad)", "const bad = null;\n      if (bad)", ["I2"]],
+  ["the inspector adds grabbable with its defaults spelled out", "edit-schema.js", "const spec = Object.fromEntries(Object.entries(GRAB_DEFAULTS).filter(", "const spec = {} ?? Object.fromEntries(Object.entries(GRAB_DEFAULTS).filter(", ["I1"]],
+  ["the card's edits are checked as the authority checks them", "edit-schema.js", "const bad = checkGrabbable(next);\n      if (bad)", "const bad = null;\n      if (bad)", ["I2"]],
   ["look says what a hand may do with it", "protocol/authority/reads.js", "    ...(g ? { grab: describeGrab(g, typeof name === \"string\" ? name : id) } : {}),", "", ["A1"]],
-  ["review: a put's pos is reach-checked before it snaps", "protocol/authority/bodyverbs.js", "const d0 = dist(gripPoint(me), a.pos); if (d0 > REACH) refuse(", "const d0 = 0; if (d0 > REACH) refuse(", ["F1"]],
-  ["review: a refused orphan's hold still ends", "protocol/authority/scriptrun.js", "if (!r.ok) { for (const [id, h] of Object.entries(w.presence.holds)) if (h.by === who) {", "if (false) { for (const [id, h] of Object.entries(w.presence.holds)) if (h.by === who) {", ["F2b"]],
+  ["review: a put's pos is reach-checked before it snaps", "protocol/authority/body-verbs.js", "const d0 = dist(gripPoint(me), a.pos); if (d0 > REACH) refuse(", "const d0 = 0; if (d0 > REACH) refuse(", ["F1"]],
+  ["review: a refused orphan's hold still ends", "protocol/authority/script-run.js", "if (!r.ok) { for (const [id, h] of Object.entries(w.presence.holds)) if (h.by === who) {", "if (false) { for (const [id, h] of Object.entries(w.presence.holds)) if (h.by === who) {", ["F2b"]],
   ["review: the up from whoever pressed down", "protocol/authority/use.js", "const lateUp = a.args?.phase === \"up\" && P[a.id]?.by === actor && hold?.by !== actor;", "const lateUp = false;", ["F3"]],
   ["review: a copy goes home where it was made", "protocol/authority/manipulate.js", "(born && !sameHome(after, id, h))", "false", ["F4"]],
   // the put's own check, then the hand's settlement in the gate: either refuses the demoted holder
-  ["review: the holder's rank before a return", "protocol/authority/bodyverbs.js", [["if (g && !admits(st, actor, g.who)) refuse(\"rights\"", "if (false) refuse(\"rights\""], ["if (!admits(st, actor, g.who)) refuse(\"rights\", `only ${whoWords(g.who)} may move ${op.id} by hand", "if (false) refuse(\"rights\", `only ${whoWords(g.who)} may move ${op.id} by hand", "protocol/authority/gate.js"]], "", ["F5"]],
-  ["review: a handover drops the old hand's offset", "protocol/authority/bodyverbs.js", "h.hand = h.second.hand; delete h.offset;", "h.hand = h.second.hand;", ["F6"]],
-  ["review: what rests on it must be enabled", "protocol/authority/bodyverbs.js", "!(gk && gk.enabled && admits(st, actor, gk.who))", "!(gk && admits(st, actor, gk.who))", ["F6"]],
-  ["the inspector's JSON hatch is checked too", "editschema.js", "if (k === 'grabbable' && data != null) { const bad = checkGrabbable(data);", "if (false) { const bad = checkGrabbable(data);", ["I3"]],
-  ["putyaw: a put lands as carried (turned with the body), not as taken", "protocol/authority/bodyverbs.js", "const q = a.q ?? heldQ(w, h);", "const q = a.q ?? h.pose.q;", ["Y1"]],
-  ["putyaw: the hold keeps the holder's facing as taken", "protocol/authority/bodyverbs.js", "...(facing !== null ? { facing } : {}), handled", "handled", ["Y1", "Y2", "Y3"]],
+  ["review: the holder's rank before a return", "protocol/authority/body-verbs.js", [["if (g && !admits(st, actor, g.who)) refuse(\"rights\"", "if (false) refuse(\"rights\""], ["if (!admits(st, actor, g.who)) refuse(\"rights\", `only ${whoWords(g.who)} may move ${op.id} by hand", "if (false) refuse(\"rights\", `only ${whoWords(g.who)} may move ${op.id} by hand", "protocol/authority/gate.js"]], "", ["F5"]],
+  ["review: a handover drops the old hand's offset", "protocol/authority/body-verbs.js", "h.hand = h.second.hand; delete h.offset;", "h.hand = h.second.hand;", ["F6"]],
+  ["review: what rests on it must be enabled", "protocol/authority/body-verbs.js", "!(gk && gk.enabled && admits(st, actor, gk.who))", "!(gk && admits(st, actor, gk.who))", ["F6"]],
+  ["the inspector's JSON hatch is checked too", "edit-schema.js", "if (k === 'grabbable' && data != null) { const bad = checkGrabbable(data);", "if (false) { const bad = checkGrabbable(data);", ["I3"]],
+  ["putyaw: a put lands as carried (turned with the body), not as taken", "protocol/authority/body-verbs.js", "const q = a.q ?? heldQ(w, h);", "const q = a.q ?? h.pose.q;", ["Y1"]],
+  ["putyaw: the hold keeps the holder's facing as taken", "protocol/authority/body-verbs.js", "...(facing !== null ? { facing } : {}), handled", "handled", ["Y1", "Y2", "Y3"]],
   ["putyaw: a drop's launch starts as carried", "protocol/authority/manipulate.js", "else h.pose.q = heldQ(w, h);", "else;", ["Y2"]],
-  ["putyaw: a taker's hold starts as the giver's hand turned it", "protocol/authority/bodyverbs.js", ": prev ? heldQ(w, prev) : t.q;", ": t.q;", ["Y3"]],
+  ["putyaw: a taker's hold starts as the giver's hand turned it", "protocol/authority/body-verbs.js", ": prev ? heldQ(w, prev) : t.q;", ": t.q;", ["Y3"]],
   ["putyaw: a launch re-bases the hold's facing (a refused one isn't turned twice)", "protocol/authority/manipulate.js", "{ const f = facingOf(w, actor); if (f !== null) h.facing = f; else delete h.facing; }", "", ["Y4"]],
   ["CONTROL (no-op: must stay green)", "grab.js", "export const WHO = BUILTIN_IDS;", "export const  WHO = BUILTIN_IDS;", []],
 ];
@@ -130,7 +130,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
 const migrationProof = ([, , , , cases]: Mutant, d: string) => {
   if (!cases.includes("M1")) return null;
   const env = { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
-  const reds = ["phys-check.ts", "physlive-check.ts"].map((s) => { const x = Bun.spawnSync(["bun", path.join(d, "test/protocol", s)], { cwd: d, env });
+  const reds = ["phys-check.ts", "phys-live-check.ts"].map((s) => { const x = Bun.spawnSync(["bun", path.join(d, "test/protocol", s)], { cwd: d, env });
     const out = x.stdout.toString() + x.stderr.toString(); return { s, code: x.exitCode, fails: (out.match(/^\s*FAIL\b/gm) ?? []).length }; });
   return { good: !reds.some((x) => x.code === 0 || x.fails === 0), note: reds.map((x) => `${x.s}: exit ${x.code}, ${x.fails} FAIL`).join(", ") };
 };
@@ -147,14 +147,14 @@ const D = await import(TREE + "shared/protocol/authority.js");
 // fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (a mutant) imports another instance
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
-const SL = await import(TREE + "shared/protocol/simlayer.js");
-const { MODELS: LABM } = await import(ENGINE + "test/harness/labmodels.js");
-const { KILL_MARGIN = 0 } = await import(TREE + "shared/protocol/physconst.js");
+const SL = await import(TREE + "shared/protocol/sim-layer.js");
+const { MODELS: LABM } = await import(ENGINE + "test/harness/lab-models.js");
+const { KILL_MARGIN = 0 } = await import(TREE + "shared/protocol/phys-const.js");
 const G = await import(TREE + "shared/grab.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const ST = await import(TREE + "shared/protocol/authority/storage.js");
-const ES = await import(TREE + "shared/editschema.js");
-const PC = await import(TREE + "server/posecheck.ts");
+const ES = await import(TREE + "shared/edit-schema.js");
+const PC = await import(TREE + "server/pose-check.ts");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("grab");
 
@@ -181,7 +181,7 @@ function session(o: any = {}) {
   const walk = (actor: string, to: number[]) => { for (let i = 0; i < 40; i++) { const at = W().presence.bodies[actor]?.at; if (!at) return call(actor, "move", { to });
     const d = Math.hypot(to[0] - at[0], to[2] - at[2]); if (d < 1e-9) return { ok: true }; const k = Math.min(1, 3.5 / d);
     const r = call(actor, "move", { to: [at[0] + (to[0] - at[0]) * k, to[1], at[2] + (to[2] - at[2]) * k] }, 1000); if (!r.ok) return r; } };
-  // a restart: the same log, a new door; presence as the host kept it (a copy: persisted, as test/harness/filehost.ts; fresh: in memory, as livehost.ts)
+  // a restart: the same log, a new door; presence as the host kept it (a copy: persisted, as test/harness/file-host.ts; fresh: in memory, as livehost.ts)
   const reopen = (presence: any) => { w = openWorld(name, { ...o, presence: JSON.parse(JSON.stringify(presence ?? { bodies: {}, holds: {} })) }); return w; };
   return { name, call, walk, reopen, w: W, advance: (ms: number) => { clock.advance(ms); }, entries: () => W().entries };
 }
@@ -848,7 +848,7 @@ const cases: Case[] = [
       const a = PC.sanePose({ p: [0, 0, 0], use: { id: "hose", hand: "left" } }); const b = PC.sanePose({ p: [0, 0, 0], use: { id: "hose", n: 3 } }); const c = PC.sanePose({ p: [0, 0, 0], use: "hose" });
       return { a: a?.use ?? null, b: b ? ("use" in b ? b.use : "dropped") : null, c: c ? ("use" in c ? c.use : "dropped") : null }; },
     good: (o) => JSON.stringify(o.a) === '{"id":"hose","hand":"left"}' && o.b === "dropped" && o.c === "dropped" },
-  // ---------------- I: the inspector's Grabbable card (shared/editschema.js, shared/components.js) ----------------
+  // ---------------- I: the inspector's Grabbable card (shared/edit-schema.js, shared/components.js) ----------------
   { id: "I1", what: "Add Component › Grabbable writes the component with its defaults spelled out from shared/grab.js (the data), and the authority takes that value as it is", run(s) { cast(s);
       const ent = { model: "book", pos: [0, 0, 0] };
       const add = ES.inspectSchema(ent, "b1").sections.add.find((a: any) => a.name === "Grabbable");

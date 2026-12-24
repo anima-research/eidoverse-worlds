@@ -1,14 +1,14 @@
 import { THREE, scene } from '../core.js';
 import { bus } from '../base.js';
-import { registerXRPanel, xrPanelOpen } from '../xr/xrpanels.js';
-import { gpuLine, shadowPassLine, setGpuTimer, gpuTimerOn, gpuTimerState, measureShadowPass } from './gputime.js';
+import { registerXRPanel, xrPanelOpen } from '../xr/xr-panels.js';
+import { gpuLine, shadowPassLine, setGpuTimer, gpuTimerOn, gpuTimerState, measureShadowPass } from './gpu-time.js';
 import { perf } from '../render/perf.js';
 import { drawStats } from '../render/render.js';
-import { MODES, setMode, activeMode, setSolid, isSolid } from './perfscope.js';
+import { MODES, setMode, activeMode, setSolid, isSolid } from './perf-scope.js';
 import { MeshBVHHelper } from 'three-mesh-bvh';
 import { colliders, frameOf } from '../colliders.js';
 import { closestParams, TUNING } from '../ragdoll/ragdoll.js';
-import { JOINT_SPECS, HAIR_TUNING, WING_TUNING } from '../ragdoll/ammodoll-tuning.js';
+import { JOINT_SPECS, HAIR_TUNING, WING_TUNING } from '../ragdoll/ammo-ragdoll-tuning.js';
 import { BLINK, WING_IDLE, LIMP_SPRINGS } from '../avatar/avatar.js';
 import { makeFrame, fitTabStrip } from '../ui/windows.js';
 import { sliderTable, checkRow, selectRow, btn, sectionHead } from '../edit/rows.js';
@@ -475,7 +475,7 @@ export function initDebug(p = {}) {
   tabs.group('body', 'hair (while ragdolled)', (body) => buildHairPanel(body));
   tabs.group('body', 'limp hair (no local sim)', (body) => buildLimpPanel(body));
   tabs.group('body', 'wings', (body) => buildWingPanel(body));
-  import('./perfscope.js').then((m) => m.mountPerfPanel(stack, { toast: toastLike, section: (_parent, title, build) => tabs.group('perf', title, build) })).catch(() => {});
+  import('./perf-scope.js').then((m) => m.mountPerfPanel(stack, { toast: toastLike, section: (_parent, title, build) => tabs.group('perf', title, build) })).catch(() => {});
 
   tabs.group('perf', 'gpu timer', (body) => {
     const out = document.createElement('pre'); out.className = 'dbg-stats'; out.style.whiteSpace = 'pre-wrap';

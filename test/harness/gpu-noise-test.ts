@@ -72,8 +72,8 @@ check("G13 lost(): failed and the precondition+device say gone: n/a", (await los
 check("G14 lost(): failed on a live device (or a precondition that holds), or gone() can't answer: red",
   (await lostVerdict(false, goneSays(false))) === "fail" && (await lostVerdict(null, goneSays("true"))) === "fail"
   && (await lostVerdict(false, () => Promise.reject(new Error("no page")))) === "fail");
-const opt = lostOptional("/x/test/client/capnotice-probe.mjs", "…past the mic/ear glyphs", "the page lost its graphics device: {}");
-check("G15 lostOptional: one OPTIONAL line run.ts reads, id = probe + row, one token", /^OPTIONAL capnotice-probe-past-the-mic-ear-glyphs: not checked, because the page lost/.test(opt), opt);
+const opt = lostOptional("/x/test/client/cap-notice-probe.mjs", "…past the mic/ear glyphs", "the page lost its graphics device: {}");
+check("G15 lostOptional: one OPTIONAL line run.ts reads, id = probe + row, one token", /^OPTIONAL cap-notice-probe-past-the-mic-ear-glyphs: not checked, because the page lost/.test(opt), opt);
 
 // ---- wp5-verdict (folded from wp5-verdict) ----
 {

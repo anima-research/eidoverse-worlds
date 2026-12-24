@@ -48,7 +48,7 @@ audio-driven), presence streams **intent state**
 (locomotion vector, active clip + phase, gesture, viseme envelope) and each
 client's local systems reproduce the motion. Replicate inputs to the animation
 systems, not bone poses (the exception: a held pose and a ragdoll, which the owner streams as bones,
-client/lib/player/localbody.js).
+client/lib/player/local-body.js).
 
 ## Authority
 
@@ -79,7 +79,7 @@ are presence-only today and join the hierarchy later (docs/design/ROADMAP.md).
 
 Entities carry **components**: `transform`, `model`, `parent`, `light`,
 `motion`, `socket`, `reactions`, `lock`, `grabbable`… (the registry is
-`shared/protocol/componentspec.js`). The fold applies them blindly (one exception: a stored `member` in a role position reads as `basic`, PROTOCOL §7) — it never learns
+`shared/protocol/component-spec.js`). The fold applies them blindly (one exception: a stored `member` in a role position reads as `basic`, PROTOCOL §7) — it never learns
 what a `swing` means; meaning lives in whichever reader consumes a
 component: `motion` in the client's evaluator, `socket` and `station` in
 seating, `reactions` in the authority. Unknown components are kept and replayed,

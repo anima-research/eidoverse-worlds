@@ -106,8 +106,8 @@ console.log("\nthe sim fold (tools/import-v1/eidosim-v1.js) — " + SIM_ID);
 }
 
 { // terrain-aware ground (§24t-3): the law since eidosim@0.2.0, run here
-  // under the current SIM_ID (shared/terrainmath.js)
-  const { makeHeightField, terrainParams } = await import("../../../shared/terrainmath.js");
+  // under the current SIM_ID (shared/terrain-math.js)
+  const { makeHeightField, terrainParams } = await import("../../../shared/terrain-math.js");
   const TARGS = { seed: 7, size: 160, segments: 8, amplitude: 2.6, flatRadius: 16 };
   const HILLS: LogEntry[] = [
     mk(0, 0, "genesis", { v: 3, dialect: "eidoverse-log" }),

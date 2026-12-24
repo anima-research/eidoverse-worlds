@@ -5,8 +5,8 @@ const PAGE = `<!doctype html><html><body>${RAW3_IMPORTMAP}
 <script type="module">
 import * as THREE from 'three';
 import { vec3 } from 'three/tsl';
-import { separateXRPass, withXREyes } from './lib/xr/xrpass.js';
-import { installDualWarm } from './lib/xr/xrwarm.js';
+import { separateXRPass, withXREyes } from './lib/xr/xr-pass.js';
+import { installDualWarm } from './lib/xr/xr-warm.js';
 const N = ${N}, M = ${M}, W = 64, H = 32;
 async function run(mode) {
   const canvas = document.createElement('canvas'); document.body.appendChild(canvas);

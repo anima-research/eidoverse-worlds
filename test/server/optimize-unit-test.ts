@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { transcodeVrmKtx2, KTX2_TF_MARK, getSharp, optimizeGlb } from "../../server/optimize.ts";
-import { parseGlb } from "../../server/glbparse.ts";
+import { parseGlb } from "../../server/glb-parse.ts";
 import { KTX2_TEXEL_CAP } from "../../server/store-variants.ts";
 import { convertedLinear, overCap, staleOversize } from "../../tools/assets/ktx2-tf-purge.ts";
 import { fakeKtx2Encoder } from "../fixtures/fake-ktx2.ts";

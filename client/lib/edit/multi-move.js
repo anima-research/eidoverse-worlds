@@ -6,7 +6,7 @@ import { reindexCollider } from '../colliders.js';
 import * as Sel from './selection.js';
 import * as Edits from './writes.js';
 import { foldRecord } from './inspect.js';
-import { inspectSchema, fieldAt } from '../../../shared/editschema.js';
+import { inspectSchema, fieldAt } from '../../../shared/edit-schema.js';
 import { clickPick } from '../../../shared/protocol/objects.js';
 import { CLAIM_MS, SAMPLE_MS } from '../../../shared/live-edit.js';
 

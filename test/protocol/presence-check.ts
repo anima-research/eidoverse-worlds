@@ -27,10 +27,10 @@ import { startServer } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { makeReplica } from "../../shared/protocol/replica.js";
 import { readLog } from "../../shared/protocol/fold.js";
-import { auditScripts } from "../../shared/protocol/scriptaudit.js";
+import { auditScripts } from "../../shared/protocol/script-audit.js";
 import { runScript } from "../../shared/protocol/sandbox.js";
 import { SpeechGate } from "../../server/speech-gate.ts";
-import { openLive } from "../../server/livehost.ts";
+import { openLive } from "../../server/live-host.ts";
 import { request as authRequest } from "../../shared/protocol/authority.js";
 import { WorldAgent } from "../../mcpl/agent.ts";
 

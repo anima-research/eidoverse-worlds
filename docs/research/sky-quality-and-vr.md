@@ -4,7 +4,7 @@ Design notes behind `client/lib/sky/sky.js`, `skycolor.js`, `sky_baked.js` and `
 
 ## Engine default vs. `-extras` seam
 
-- **Built-in engine default:** `client/lib/sky/sky.js` ships three.js `SkyMesh` (atmospheric scattering driven by the world clock and azimuth) or, when `@world.sky.color` is authored, a dome in that colour with the same clouds and sun (`client/lib/sky/skycolor.js`). Both are first-class engine skies requiring zero external modules or network fetches.
+- **Built-in engine default:** `client/lib/sky/sky.js` ships three.js `SkyMesh` (atmospheric scattering driven by the world clock and azimuth) or, when `@world.sky.color` is authored, a dome in that colour with the same clouds and sun (`client/lib/sky/sky-color.js`). Both are first-class engine skies requiring zero external modules or network fetches.
 - **Optional `-extras` cinematic sky:** The volumetric cloud, weather, and celestial-world modules (`eidoverse/sky_worlds.js`, `sky_system.js`, `weather_system.js`, `cloud_spatial.js`, `ringworld.js`, `redgiant.js`, `asteroid_moon.js`, `weather_audio.js`) live in `-extras` and are lazy-loaded on demand from `/library/eidoverse/`.
 - **Clean degradation vs. absence:** `buildSky()` loads `sky_worlds.js` before priming the remaining `-extras` modules. When a server runs without `-extras` (HTTP 404), `sky.js` latches `skyExtrasAvailable() === false` on the first check and uses the built-in `SkyMesh` cleanly — zero retry loops, zero error toasts, and `skyDegraded()` stays `false` (reserved strictly for GPU/shader limits).
 

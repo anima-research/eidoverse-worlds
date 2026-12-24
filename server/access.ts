@@ -5,15 +5,15 @@ import { worldCaller } from "./auth.ts";
 import { bearerOf } from "./caller.ts";
 export { bearerOf };
 import { directoryFor } from "./directory.ts";
-import { accountAgeRefusal } from "./accountage.ts";
+import { accountAgeRefusal } from "./account-age.ts";
 import { effectiveOf, isOwner, MOD_POWERS, roleLabel } from "../shared/protocol/roles.js";
 import { isBanned } from "../shared/protocol/authority.js";
-import { addressOf } from "./peer.ts";
+import { addressOf } from "./client-address.ts";
 import { entryOf, doorOf as doorOfWc, listedIn, timedGrants, leftWords, ACCESS_WARN_MS } from "../shared/protocol/access.js";
 import { type World, type Client } from "./world.ts";
 import { WORLD_NAME_RE } from "./limits.ts";
-import { type OldWorld } from "./oldworlds.ts";
-import { lookup, ownerIn, type IndexEntry, type DoorRead } from "./worldindex.ts";
+import { type OldWorld } from "./old-worlds.ts";
+import { lookup, ownerIn, type IndexEntry, type DoorRead } from "./world-index.ts";
 import { sha256 } from "../shared/protocol/hash.js";
 
 /** Close code for "this world is not open to you": refused at the door, or removed because access ended or changed.

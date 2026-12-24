@@ -1,13 +1,13 @@
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ROOT } from "./config.ts";
-import { validateFloraDef, validateFloraColors, validateFloraPresets } from "../shared/floradefs.js";
-import { validateAvatarDef } from "../shared/avatardefs.js";
-import { validateAnimationDef, validateActionBar } from "../shared/animdefs.js";
-import { validateSkyPresets, validateSkyClocks } from "../shared/skydefs.js";
-import { validateStructurePalette } from "../shared/structdefs.js";
-import { validateGroundPalette } from "../shared/grounddefs.js";
-import { validateUiHelp } from "../shared/uidefs.js";
+import { validateFloraDef, validateFloraColors, validateFloraPresets } from "../shared/flora-defs.js";
+import { validateAvatarDef } from "../shared/avatar-defs.js";
+import { validateAnimationDef, validateActionBar } from "../shared/anim-defs.js";
+import { validateSkyPresets, validateSkyClocks } from "../shared/sky-defs.js";
+import { validateStructurePalette } from "../shared/struct-defs.js";
+import { validateGroundPalette } from "../shared/ground-defs.js";
+import { validateUiHelp } from "../shared/ui-defs.js";
 
 export const DEFS_DIR = resolve(process.env.DEFS_DIR ?? join(ROOT, "defs"));
 

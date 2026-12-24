@@ -1,6 +1,6 @@
 import { THREE } from '../core.js';
 import { BREATH } from '../../../shared/breath.js';
-import { WINGS_FOLDED } from '../../../shared/wingpresence.js';
+import { WINGS_FOLDED } from '../../../shared/wing-presence.js';
 
 const WING_RE = /^([LR])_Wing_(Upper|Lower)(?:_(\d+))?$/;
 

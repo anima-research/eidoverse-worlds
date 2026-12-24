@@ -28,7 +28,7 @@ import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.t
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
@@ -55,9 +55,9 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["entryBy reads a purged cause act", "protocol/authority/rights.js", "if (b === null) return { seq: e.seq, by, rights: null };", "if (b === null) return { seq: e.seq, by, rights: by };", ["Q2"]],
   ["readback ignores the purge index", "protocol/authority/storage.js", "if (purgedSeqs(w).has(seq)) return null;", "", ["Q3"]],
   ["undo's act index reads a purged body", "protocol/authority/undo.js", "const b = x.purged.has(i) ? null : e.body;", "const b = e.body;", ["Q3"]],
-  ["an unregistered refusal code", "protocol/authority/scriptrun.js", "refuse(\"stale\", `${a.id}.${key}", "refuse(\"stale-x\", `${a.id}.${key}", ["G1"]],
+  ["an unregistered refusal code", "protocol/authority/script-run.js", "refuse(\"stale\", `${a.id}.${key}", "refuse(\"stale-x\", `${a.id}.${key}", ["G1"]],
   ["an unregistered single-quoted code on a path the suite never runs", "protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "if (globalThis.__never) refuse('zz-unregistered', 'x');\nexport function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", ["G1"]],
-  ["a verb without a row", "protocol/verbspec.js", "  inbox: {", "  inbox_gone: {", ["V1"]],
+  ["a verb without a row", "protocol/verb-spec.js", "  inbox: {", "  inbox_gone: {", ["V1"]],
   ["a reserved request is just unknown", "protocol/authority.js", "if (!h && Object.hasOwn(RESERVED_VERBS, verb)) refuse(\"reserved\"", "if (false) refuse(\"reserved\"", ["X4"]],
   ["CONTROL (no-op: must stay green)", "protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "export function  seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", []],
 ];
@@ -129,8 +129,8 @@ const cases: Case[] = [
       const walk = (d: string): string[] => fs.readdirSync(path.join(TREE, d), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === "node_modules" ? [] : walk(path.join(d, e.name))) : /\.(js|ts|mjs)$/.test(e.name) ? [path.join(d, e.name)] : []);
       const WRITE = /\.(poseBy|poseSponsor|draggedBy|dragSponsor|tumble)\s*(=[^=]|\?\?=)|reaches\s*\?\?=|\.reaches\)?\[[^\]]+\]\s*=[^=]/;
       const files = [...walk("shared"), ...walk("server")];
-      const around = files.filter((f) => !f.endsWith(path.join("authority", "bodyconsent.js"))).flatMap((f) => read(f).split("\n").map((l, i) => [f, i + 1, l] as const).filter(([, , l]) => WRITE.test(l) && !/^\s*\/\//.test(l)).map(([f, n]) => `${f}:${n}`));
-      const inside = read("shared/protocol/authority/bodyconsent.js").split("\n").filter((l) => WRITE.test(l)).length;
+      const around = files.filter((f) => !f.endsWith(path.join("authority", "body-consent.js"))).flatMap((f) => read(f).split("\n").map((l, i) => [f, i + 1, l] as const).filter(([, , l]) => WRITE.test(l) && !/^\s*\/\//.test(l)).map(([f, n]) => `${f}:${n}`));
+      const inside = read("shared/protocol/authority/body-consent.js").split("\n").filter((l) => WRITE.test(l)).length;
       return { files: files.length, around, inside }; },
     good: (o) => o.files > 50 && o.around.length === 0 && o.inside >= 4 },
   { id: "L6", what: "a consented pose keeps who posed you (poseBy: the 'who posed me' answer and the revoke read it), never the pose itself: the authority sends no body's pose, so a copy of it was write-only (recut A4, house plan #260 10-20)", run(s) { cast(s);
@@ -320,7 +320,7 @@ const cases: Case[] = [
         wearer: /stored in the wearer's log, never the world's/.test(dir), ladder: spec.includes("consent > body owner and grantees > world") || dir.includes("consent > body owner and grantees > world"), b4out: /\*\*B4 [\s\S]{0,120}?taken out\*\*/.test(dir) }; },
     good: (o) => o.bone && o.noRules && o.pointer && o.sealed && !o.moved.length && o.stamped && o.grant && o.wearer && !o.ladder && o.b4out },
   { id: "X4", what: "the names the guard rails use are held: body-owner, edit-grant, avatar-deny reserved in the registry; the request arrive {wearing} refused as reserved; the refusal code body registered", async run(s) { cast(s);
-      const CS = await import(TREE + "shared/protocol/componentspec.js"); const VS = (globalThis as any).__VS; const RC = (globalThis as any).__REG?.REFUSAL_CODES ?? {};
+      const CS = await import(TREE + "shared/protocol/component-spec.js"); const VS = (globalThis as any).__VS; const RC = (globalThis as any).__REG?.REFUSAL_CODES ?? {};
       const arrive = s.call("vic", "arrive", { wearing: { avatar: "x", hash: "sha256:" + "0".repeat(64) } });
       const squat = s.call("olive", "set", { id: "@world", component: "avatar-deny", value: { ids: ["u-x"] } });
       return { comps: ["body-owner", "edit-grant", "avatar-deny"].map((n) => CS.statusOf?.(n) ?? null), arrive: code(arrive), wearing: !!VS?.RESERVED_VERBS?.arrive?.args?.wearing, body: !!RC.body?.reserved, squat: code(squat) }; },
@@ -358,9 +358,9 @@ const cases: Case[] = [
 }
 
 const SUITE = suite("scars-check", { cap: 900 });
-try { (globalThis as any).__REG = await import(TREE + "shared/protocol/refusalcodes.js"); } catch { /* G1 says so */ }
-(globalThis as any).__VS = await import(TREE + "shared/protocol/verbspec.js");
-(globalThis as any).__VC = await import(TREE + "shared/protocol/verbclasses.js");
+try { (globalThis as any).__REG = await import(TREE + "shared/protocol/refusal-codes.js"); } catch { /* G1 says so */ }
+(globalThis as any).__VS = await import(TREE + "shared/protocol/verb-spec.js");
+(globalThis as any).__VC = await import(TREE + "shared/protocol/verb-classes.js");
 for (const c of [...cases.filter((x) => x.id !== "G1"), ...cases.filter((x) => x.id === "G1")]) {   // G1 last: it reads what every other row met
   if (ONLY && !ONLY.includes(c.id)) continue;
   let o: any; try { o = await c.run(session()); } catch (e) { o = { threw: String(e?.stack ?? e).slice(0, 600) }; }

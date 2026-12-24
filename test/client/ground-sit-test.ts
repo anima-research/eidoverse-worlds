@@ -37,7 +37,7 @@ const seat = (host: string, label: string, at: number[], station: any = { action
   return sid;
 };
 
-const REAL = new Set(['player/localbody.js', 'ui/commands/handlers.js', 'ui/commands/registry.js']);
+const REAL = new Set(['player/local-body.js', 'ui/commands/handlers.js', 'ui/commands/registry.js']);
 const overrides: Record<string, Record<string, unknown>> = {
   'core.js': { THREE, camera: new THREE.PerspectiveCamera(60, 1, 0.05, 100) },
   'base.js': { CONFIG: { name: 'me' }, bus: { on() {}, emit(t: string, p?: any) { busEvents.push([t, p]); } }, report() {} },
@@ -55,16 +55,16 @@ const overrides: Record<string, Record<string, unknown>> = {
   'net.js': { sendRequest: async (verb: string, args: any) => { requests.push([verb, args]); return requestHandler ? requestHandler(verb, args) : { ok: true }; }, identities: new Map() },
   'ui/chat.js': { logChat: (_w: string, t: string) => { chats.push(t); } },
   'ui/ui.js': { flashHint: () => {}, html: (s: TemplateStringsArray, ...v: unknown[]) => String.raw({ raw: s }, ...v) },
-  'ui/plainwords.js': { plain: (w: string) => w, called: (id: string) => id, typeable: (w: string) => w },
-  'edit/myview.js': { outOfMyView: () => false },
-  'player/mybody.js': { getMe: () => me },
-  'thingphysics.js': { physicsApi: { mine: () => [] } },
+  'ui/entity-names.js': { plain: (w: string) => w, called: (id: string) => id, typeable: (w: string) => w },
+  'edit/my-view.js': { outOfMyView: () => false },
+  'player/my-body.js': { getMe: () => me },
+  'hand-actions.js': { physicsApi: { mine: () => [] } },
 };
 const wanted = new Map<string, Set<string>>();
 for (const file of REAL) {
   const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/') + 1) : '';
   const src = readFileSync(base + file, 'utf8');
-  for (const m of src.matchAll(/import\s+(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?\s*from\s*'(\.\.?\/[\w./]+\.js)'/g)) {
+  for (const m of src.matchAll(/import\s+(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?\s*from\s*'(\.\.?\/[\w./-]+\.js)'/g)) {
     const abs = resolve(base, dir, m[4]);
     if (!abs.startsWith(resolve(base) + sep)) continue;   // shared/ stays real
     const target = relative(base, abs).split(sep).join('/');
@@ -84,7 +84,7 @@ for (const [file, names] of wanted) {
 
 await import('../../client/lib/ui/commands/handlers.js');
 const { dispatch } = await import('../../client/lib/ui/commands/registry.js');
-const { dismountMe, updateMountedMe } = await import('../../client/lib/player/localbody.js');
+const { dismountMe, updateMountedMe } = await import('../../client/lib/player/local-body.js');
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };   // sendRequest's answer, then take()
 const reset = () => { requests.length = 0; postures.length = 0; chats.length = 0; busEvents.length = 0; requestHandler = null; groundSits = 0; myState.seat = null; myState.pos.set(0, 0, 0); avatarMounts.clear(); me = null; };
 
@@ -128,7 +128,7 @@ check('G3 /sit <name> with no free seat or unknown/short name logs a clear messa
   const P = await import('../../shared/protocol/perceive.js');
   const { custodyAt } = await import('../../server/custody.ts');
   const { scratch } = await import('../gate/common.ts');
-  const { trySitOn } = await import('../../client/lib/player/localbody.js');
+  const { trySitOn } = await import('../../client/lib/player/local-body.js');
   const root = scratch('ground-sit-vacate');
   P.untypedLoud(true);
   let clockMs = 1_700_000_000_000;

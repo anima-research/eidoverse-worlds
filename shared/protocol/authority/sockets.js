@@ -5,7 +5,7 @@ import { worldT } from "./math.js";
 
 const liveObj = (v) => !!v && typeof v === "object" && !Array.isArray(v) && v !== REDACTED;
 export const isSocketC = (c) => liveObj(c?.socket);
-export { socketRole } from "../../sockbody.js";
+export { socketRole } from "../../socket-body.js";
 export const SOCKETS_PER_HOST = 64;
 const UNIT = (sc) => sc === undefined || (Array.isArray(sc) && sc.length === 3 && sc.every((x) => x === 1));
 

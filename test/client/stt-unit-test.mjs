@@ -22,7 +22,7 @@ mock.module(lib('ui/ui.js'), () => ({ flashHint: (m) => { hints.push(m); } }));
 const chat = [];
 mock.module(lib('ui/chat.js'), () => ({ logChat: (_who, m) => { chat.push(m); } }));
 const { state: audio, audioContext } = stubAudioContext();
-mock.module(lib('audio/audioctx.js'), () => ({ audioContext }));
+mock.module(lib('audio/audio-ctx.js'), () => ({ audioContext }));
 
 let rec = null;
 class FakeSR {
@@ -43,8 +43,8 @@ window.SpeechRecognition = FakeSR;
 window.__sfuMicOn = () => true;
 
 localStorage.clear();
-const vc = await import(lib('audio/voiceconsent.js'));
-const ms = await import(lib('audio/micstate.js'));
+const vc = await import(lib('audio/voice-consent.js'));
+const ms = await import(lib('audio/mic-state.js'));
 const { setSTT } = await import(lib('audio/stt.js'));
 const { bus, setErrorSink } = await import(lib('base.js'));
 

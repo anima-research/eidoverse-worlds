@@ -13,31 +13,31 @@ import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.
 import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, type Told, type Expel } from "./access.ts";
 import { isOperator, mintSetupToken } from "./operators.ts";
 import { setupLine } from "./setup.ts";
-import { resolveLibFile } from "./libfile.ts";
-import { bodyProfileForAvatarPath } from "./vrmheight.ts";
-import { standingYFromLyingRoot } from "../shared/presencewire.js";
+import { resolveLibFile } from "./lib-file.ts";
+import { bodyProfileForAvatarPath } from "./vrm-height.ts";
+import { standingYFromLyingRoot } from "../shared/presence-wire.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
-import { isWorldSaved } from "./worldlog.ts";
+import { isWorldSaved } from "./world-log.ts";
 import { modelsOf } from "./sight.ts";
-import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
-import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
-import { warmIndex, collidedWorlds, caseCollidedWorlds, lookup } from "./worldindex.ts";
+import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./old-worlds.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./role-conflict.ts";
+import { warmIndex, collidedWorlds, caseCollidedWorlds, lookup } from "./world-index.ts";
 import { oldFormatRefused, provenWho } from "./upgrade.ts";
 import { detach } from "./detach.ts";
-import { releaseSocket } from "./sockcount.ts";
+import { releaseSocket } from "./ws-count.ts";
 import { backupsDirProblem } from "./backups.ts";
 import { isNativeSession } from "./native-login.ts";
-import { custodyFileIn, directoryFileIn } from "./keyfiles.ts";
-import { requestHandler, actorOf as actorIdOf, gagged, guestSanctionByAddress, requestAs } from "./requestwire.ts";
-import { withoutOnceAnim } from "../shared/onceanim.js";
+import { custodyFileIn, directoryFileIn } from "./key-files.ts";
+import { requestHandler, actorOf as actorIdOf, gagged, guestSanctionByAddress, requestAs } from "./request-wire.ts";
+import { withoutOnceAnim } from "../shared/once-anim.js";
 import { FrameRecorder } from "./frames.ts";
 import { directoryFor, foldName, accountTag, nameTagKey } from "./directory.ts";
 import { route, avatarRoster } from "./routes.ts";
 import { joinBriefing } from "./briefing.ts";
 import { screenshots } from "./screenshots.ts";
 import { registerSystem, startTick } from "./tick.ts";
-import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./videosources.ts";
+import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./video-sources.ts";
 import { MESSAGES } from "./messages.ts";
 import { LIMITS, envNumber, WORLD_NAME_RE } from "./limits.ts";
 import { defsFingerprint } from "./defs.ts";
@@ -45,14 +45,14 @@ import { seatStore } from "./seats.ts";
 import { announceProfileUpdate } from "./seats.ts";
 import { PATCH_DIR, ensureServerDirs } from "./config.ts";
 import { relayEnabled, bootIncarnation, currentIncarnation, voiceTransport } from "./transport.ts";
-import { installSfuTransportGuard } from "./sfuguard.ts";
-import { onVoiceServiceChange, markVoiceDegraded, voiceServiceState } from "./sfusupervisor.ts";
+import { installSfuTransportGuard } from "./sfu-guard.ts";
+import { onVoiceServiceChange, markVoiceDegraded, voiceServiceState } from "./sfu-supervisor.ts";
 import { isOwner } from "../shared/protocol/roles.js";
 import { inForceOf } from "../shared/protocol/authority.js";
-import { newBucket, admitMessage } from "./msgrate.ts";
-import { DEFAULT_BODY } from "../shared/avatardefs.js";
+import { newBucket, admitMessage } from "./msg-rate.ts";
+import { DEFAULT_BODY } from "../shared/avatar-defs.js";
 import { mintSfuCredential, setSfuConsent, setSfuModeratorMute, revokeSfuLeg, sfuDiag,
-  sfuAcceptAnswer, sfuAcceptIce, sfuNegotiate, sfuSetPosition, registerSfuSender, admitSfuLeg, liveLegState, sfuLegAdmitted, sfuLegGen, markSfuLegAdmitted } from "./sfuadapter.ts";
+  sfuAcceptAnswer, sfuAcceptIce, sfuNegotiate, sfuSetPosition, registerSfuSender, admitSfuLeg, liveLegState, sfuLegAdmitted, sfuLegGen, markSfuLegAdmitted } from "./sfu-adapter.ts";
 ensureServerDirs();
 bootIncarnation(process.env.RELAY_STATE_DIR ?? OPT_DIR);
 
@@ -767,7 +767,7 @@ const server = Bun.serve({
           // (`clock: true`): the world's authority clock, the one frames and
           // clock replies carry (spec/PHYSICS.md §5.1). A browser seeks shared
           // sounds in it, and an agent evaluates motion in it (serverNow in
-          // client/lib/serverclock.js and mcpl/agent.ts); both learn it from a
+          // client/lib/server-clock.js and mcpl/agent.ts); both learn it from a
           // message's `t`, until a browser's first round trip lands. The snapshot's own transfer time would
           // bias the first sample, so a small message carries it first. A join
           // that doesn't ask gets the messages it always did, so a client that

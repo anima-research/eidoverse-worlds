@@ -2,8 +2,8 @@
 // consolidated from sclock, server-clock-readers, and latestread.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/clock-pure-test.ts
 // @ts-nocheck
-import { inspectHarness } from "../harness/inspectharness.ts";
-import { latestRead } from "../../client/lib/edit/latestread.js";
+import { inspectHarness } from "../harness/inspect-harness.ts";
+import { latestRead } from "../../client/lib/edit/latest-read.js";
 import { backoff } from "../../client/lib/edit/backoff.js";
 import { suite } from "../gate/suite.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
@@ -11,12 +11,12 @@ import { withFakeClock } from "../harness/fake-clock.ts";
 const S = suite("clock-pure", { cap: Infinity });
 const { check, done } = S;
 
-// ---- 1. sclock (client/lib/serverclock.js slew, step retirement, floor doubt) ----
+// ---- 1. sclock (client/lib/server-clock.js slew, step retirement, floor doubt) ----
 await withFakeClock({ perf: true }, async (clk) => {
   const advance = (ms: number) => clk.advance(ms);
   let resetDoubt: (() => void) | null = null;
   try {
-    const { noteRoundTrip, serverNow, localNow, clockDebug, noteServerFloor, onClockDoubt } = await import("../../client/lib/serverclock.js");
+    const { noteRoundTrip, serverNow, localNow, clockDebug, noteServerFloor, onClockDoubt } = await import("../../client/lib/server-clock.js");
     resetDoubt = () => onClockDoubt(null);
     const t = localNow();
     noteRoundTrip(t - 20, t + 1000 - 10, t);
@@ -58,7 +58,7 @@ await withFakeClock({ perf: true }, async (clk) => {
 {
   inspectHarness("server-clock-readers");
   const { worldLive } = await import("../../client/lib/edit/inspect.js");
-  const { serverNow, noteRoundTrip, localNow } = await import("../../client/lib/serverclock.js");
+  const { serverNow, noteRoundTrip, localNow } = await import("../../client/lib/server-clock.js");
   const t = localNow(); noteRoundTrip(t, t + 5, t + 10);
   const SKEW = 2 * 3600e3;
   withFakeClock({ date: (real) => real() + SKEW }, () => {
@@ -68,7 +68,7 @@ await withFakeClock({ perf: true }, async (clk) => {
   });
 }
 
-// ---- 3. latestread & backoff (client/lib/edit/latestread.js + backoff.js) ----
+// ---- 3. latestread & backoff (client/lib/edit/latest-read.js + backoff.js) ----
 {
   let t = 0; let timers: { at: number; f: () => void }[] = [];
   const later = (f: () => void, ms: number) => { timers.push({ at: t + ms, f }); return timers.length; };

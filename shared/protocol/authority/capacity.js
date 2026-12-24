@@ -1,10 +1,10 @@
-import { resolveVersioned } from "../componentspec.js";
+import { resolveVersioned } from "../component-spec.js";
 import { CTX } from "./ctx.js";
 import { refuse } from "./refuse.js";
 import { isE, opsQuiet } from "./storage.js";
 import { SOCKETS_PER_HOST, isSocketC } from "./sockets.js";
 import { RESERVED, entryBy } from "./rights.js";
-import { SHADER_KB } from "../../shaderbudget.js";
+import { SHADER_KB } from "../../shader-budget.js";
 
 export const CAPACITY = { entities: 10000, guestEntities: 500, avatar: 2000, shaderKB: SHADER_KB };
 export const CAPACITY_CEILING = { entities: 50000, guestEntities: 50000, avatar: 5000 };
@@ -14,7 +14,7 @@ const capacityOf = (st) => { const ok = (x) => Number.isInteger(x) && x >= 0;
 const guestKind = (w, id) => { if (typeof id !== "string" || !w.kindOf || RESERVED.has(id)) return null; const k = w.kindOf(id);
   return k === "anon" ? "anon" : k == null ? "unknown" : null; };
 /** The scan behind guestMade: made (id → its creator's rights, while it stands) and the ids whose kind isn't read yet
- *  (pending). A host seeds {n, made} from its fold cache (server/foldviews.ts), every id pending, as a scan from genesis has it. */
+ *  (pending). A host seeds {n, made} from its fold cache (server/fold-views.ts), every id pending, as a scan from genesis has it. */
 export function guestScan(w, G = (w.__guests ??= { n: 0, made: new Map(), pending: new Map(), ids: new Map() })) {
   for (; G.n < w.entries.length; G.n++) { const e = w.entries[G.n]; if (!isE(e) || e.kind !== "change") continue; let rights;
     for (const o of opsQuiet(e)) { if (o.op === "create") { if (rights === undefined) rights = entryBy(w, e).rights; G.made.set(o.id, rights); G.pending.set(o.id, rights); } else if (o.op === "delete" && o.comp === undefined) { G.made.delete(o.id); G.pending.delete(o.id); G.ids.delete(o.id); } } }

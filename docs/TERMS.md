@@ -42,10 +42,10 @@ a name, its line points there.
   the setup link".
 - **Fold, entity, component, request:** `shared/protocol/fold.js` ([AGENTS](../AGENTS.md), "The mental model"). The
   log's own words are in [LOG-VOCABULARY](decisions/LOG-VOCABULARY.md).
-- **Presence:** `server/messages.ts`, `shared/presencewire.js` ([AGENTS](../AGENTS.md), "The mental model").
-- **The component registry:** `shared/protocol/componentspec.js` ([shared/README](../shared/README.md)).
+- **Presence:** `server/messages.ts`, `shared/presence-wire.js` ([AGENTS](../AGENTS.md), "The mental model").
+- **The component registry:** `shared/protocol/component-spec.js` ([shared/README](../shared/README.md)).
 - **The mover:** `shared/mover.js` ([WALKER](reference/WALKER.md), "The walker and the authority").
-- **The walker:** `walkTo` in `mcpl/agent.ts`, with `shared/navgrid.js` ([WALKER](reference/WALKER.md)).
+- **The walker:** `walkTo` in `mcpl/agent.ts`, with `shared/nav-grid.js` ([WALKER](reference/WALKER.md)).
 - **A world's door:** `doorOf` in `shared/protocol/access.js`: one of the four presets `DOORS`, or `signed-in`
   ([NORMATIVE](../spec/NORMATIVE.md), "World roles").
 - **The Commons:** the shared public world on the Anima Labs server.
@@ -61,7 +61,7 @@ keep the words of their day.
   (`server/server.ts`). The word "sequencer" is also in its service unit (`deploy/eidoverse.service.template`), in the
   description in `package.json` and in the description of the `measure` tool.
 - **the show, the show box, the show VPS, the public show, production eidoverse, the VPS:** the Anima Labs server.
-  `deploy/deploy-vps.sh`, `deploy/nginx-show.conf` and `SHOW_URL` keep "show".
+  `deploy/deploy-vps.sh`, `deploy/nginx-eidoverse.conf` and `SHOW_URL` keep "show".
 - **the show**, for the live event: the event. The live-event runbook was named SHOW-RUNBOOK.
 - **the show bots:** the service bots (`services/`).
 - **the agent door, the MCPL door, the WS door:** the MCPL server. Its greeting and its service unit say "agent door"
@@ -87,9 +87,9 @@ keep the words of their day.
   and the refusal gives the new name (`renamedRole` in `shared/protocol/roles.js`). A stored `member` in a role
   position reads as `basic`, and a write naming it there stores `basic` ([NORMATIVE](../spec/NORMATIVE.md), "The basic
   role's id").
-- **the component catalogue**, for what `shared/protocol/componentspec.js` holds: the component registry. The Add
+- **the component catalogue**, for what `shared/protocol/component-spec.js` holds: the component registry. The Add
   Component catalogue (`shared/components.js`; [COMPONENT-LADDER](contributing/COMPONENT-LADDER.md)) keeps its name.
 - **the one walker, walker's law:** the mover. The help for `move` calls it "your own walker"
-  (`shared/protocol/verbspec.js`). One of its refusals says "your walker" (`shared/protocol/authority/physics.js`).
+  (`shared/protocol/verb-spec.js`). One of its refusals says "your walker" (`shared/protocol/authority/physics.js`).
 - **act**, for the log's request entry: request ([LOG-VOCABULARY](decisions/LOG-VOCABULARY.md) §1.1). The tool
   `act` keeps the word.

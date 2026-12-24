@@ -75,7 +75,7 @@ rolling our own, and it does not apply to this design.
 | **SDP/ICE signaling** | `server.ts` case `"rtc"` (:1005) | **DONE.** Point-to-point, never logged, already carries production mesh voice. Has `toSurface` addressing explicitly designed so a *voice leg* is a distinct rtc endpoint from a browser primary — i.e. it already anticipates a non-browser peer. |
 | mic capture, PC lifecycle, ontrack playback | `client/lib/voice.js` (1388 ln) | working mesh impl; PLAN §1 already marks capture/consent/playback as "PORT into relay leg" (transport-agnostic halves) |
 | credential mint / revoke / incarnation / consent enforcement | `server/relayadapter.ts` (263 ln) | policy layer — **keep**, swap only the LiveKit calls underneath |
-| pure decisions (23-vector test) | `server/relaydecision.ts` (97 ln) | transport-agnostic — **keep unchanged** |
+| pure decisions (23-vector test) | `server/relay-decision.ts` (97 ln) | transport-agnostic — **keep unchanged** |
 | surface/generation model | #103, merged | media leg binds to `(id, surface, gen)`; the SFU must honor the same binding |
 
 ## The design
@@ -317,7 +317,7 @@ unhandled `'error'` on a Node EventEmitter throws globally.
 noise for hours. They were never noise — they were unhandled, and the only reason
 nothing died is that the test harness exits before it matters.
 
-Contained in `server/sfuguard.ts`: narrow by design — matches only the four
+Contained in `server/sfu-guard.ts`: narrow by design — matches only the four
 errnos a dead UDP peer produces and **re-throws everything else**, so a genuine
 bug still crashes loudly. A per-connection guard was tried first and does nothing:
 the socket is created inside werift and is unreachable through any exported API.
@@ -458,7 +458,7 @@ sequenced AFTER the gates. I built them first because they were interesting.
 Noting it plainly rather than quietly reordering the story.
 
 **The good news: the gates are already proven, and they carry over.**
-`server/relaydecision.ts` + its tests (`test/server/relay-decision-test.ts`: identity, incarnation, consent;
+`server/relay-decision.ts` + its tests (`test/server/relay-decision-test.ts`: identity, incarnation, consent;
 `test/server/sfu-adapter-test.ts`: the admission refusals) are
 transport-agnostic — they decide admission from claims vs live state and never
 mention LiveKit. All seven refusals are pinned:

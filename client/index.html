@@ -360,7 +360,7 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
 #splash.refused .sp-status { justify-content: center; margin-top: 0; }
 #splash.refused .sp-phase { color: var(--fg); text-align: center; text-wrap: balance; }
 #splash.refused .sp-phase::after { content: none; }
-/* an old-format world's splash (client/lib/ui/upgradeview.js): the server's words, the doc, the operator's Review upgrade */
+/* an old-format world's splash (client/lib/ui/upgrade-view.js): the server's words, the doc, the operator's Review upgrade */
 .sp-upgrade { width: min(640px, 90vw); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .sp-up-doc { color: var(--brand); }
 .sp-up-area { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
@@ -1883,7 +1883,7 @@ body.touch #touch { display: block; }
    Blender/Maya"). The chrome is grey; the WORLD is the only colour. Colour in the chrome means one of:
    selection/focus (accent), an axis (x/y/z), danger, or a driven value.
    The --e-* values are kept twice: here, as literals so first paint needs no script, and in
-   client/lib/edit/theme.js (the VR painter imports it). Change both; test/client/edittheme-test.ts fails if they differ.
+   client/lib/edit/theme.js (the VR painter imports it). Change both; test/client/edit-theme-test.ts fails if they differ.
    Scoped to the edit workspace / edit frames only — the HUD outside build mode never sees them. */
 body.edit-workspace, .frame.edit {
   --e-bg0: #141818; --e-bg1: #1b2020; --e-bg2: #232929; --e-well: #101414; --e-line: #2c3434;

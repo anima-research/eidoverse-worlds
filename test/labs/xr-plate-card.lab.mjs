@@ -63,7 +63,7 @@ try {
 
   // in-page helpers: frames, the head, the hands, controller aiming (one calibration per hand: ray world = R · pose)
   await ev(pg, async () => {
-    const xr = await import('./lib/xr/xr.js'), pc = await import('./lib/avatar/platecard.js'), dq = await import('./lib/xr/domquad.js');
+    const xr = await import('./lib/xr/xr.js'), pc = await import('./lib/avatar/plate-card.js'), dq = await import('./lib/xr/dom-quad.js');
     const T = EW.THREE, dev = window.__iwerDevice;
     const H = globalThis.__h = { xr, pc, dq, T, R: {} };
     H.frames = (n) => new Promise((res) => { const f0 = globalThis.__perf.frameNo; const t0 = performance.now();
@@ -281,7 +281,7 @@ try {
   check('leaving VR closes the card, drops its quad, and clears the VR styling', !after.s.open && !after.s.vr && after.hidden && !after.xr && after.mesh === null && !after.inScene,
     JSON.stringify(after));
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
-  // IWER's null eye framebuffer is client/lib/xr/xr_nullfb.js's: its WeakMap error is a regression here, not an artifact
+  // IWER's null eye framebuffer is client/lib/xr/xr-null-fb.js's: its WeakMap error is a regression here, not an artifact
   const other = conErrs.filter((t) => !/401|whoami/.test(t));
   check('no console errors', other.length === 0, other.slice(0, 3).join(' | '));
 } catch (e) { check('probe ran', false, e?.stack?.split('\n').slice(0, 3).join(' ') ?? String(e)); }

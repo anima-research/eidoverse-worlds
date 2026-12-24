@@ -1,10 +1,10 @@
-import { checkSocket, checkStation } from "../sockbody.js";
+import { checkSocket, checkStation } from "../socket-body.js";
 import { checkGrabbable } from "../grab.js";
 import { forecastSpellingRefusal } from "../forecast.js";
 import { isEntityId, isIdentity } from "./fold.js";
-import { COMPONENTS, registered, baseOf, isNamespaced, materialize, outOfRange, rangeWords } from "./componentspec.js";
+import { COMPONENTS, registered, baseOf, isNamespaced, materialize, outOfRange, rangeWords } from "./component-spec.js";
 import { graphemes, cleanText } from "../text.js";
-import { mediaTier } from "../mediasrc.js";
+import { mediaTier } from "../media-src.js";
 import { sourceIdProblem } from "../video.js";
 import { shapeError } from "./shapes.js";
 import { isNum } from "./is.js";
@@ -112,7 +112,7 @@ export function schemaCheck(at, comp, v, { carry = false, guess = guessKey, allo
   if (name === "placer") refuse("derived", `${at}: who made a thing is a view over the log (§0 rule 2), never stored`, "inspect {id} → derived.madeBy");
   if (!def) { if (isNamespaced(base) || carry) return;
     const ver = /^(.*)@[1-9][0-9]*$/.exec(name);
-    if (ver && COMPONENTS[ver[1]]) refuse("schema", `${at}: '${name}' isn't registered yet: a changed meaning of '${ver[1]}' is a new name, registered (saying what it supersedes) before anyone writes it`, `use '${ver[1]}' as it is defined (schema {component: '${ver[1]}'}), or propose ${name} for the registry (shared/protocol/componentspec.js); a meaning of your own goes under your namespace: 'example.org/${name}'`, { didYouMean: [ver[1]] });
+    if (ver && COMPONENTS[ver[1]]) refuse("schema", `${at}: '${name}' isn't registered yet: a changed meaning of '${ver[1]}' is a new name, registered (saying what it supersedes) before anyone writes it`, `use '${ver[1]}' as it is defined (schema {component: '${ver[1]}'}), or propose ${name} for the registry (shared/protocol/component-spec.js); a meaning of your own goes under your namespace: 'example.org/${name}'`, { didYouMean: [ver[1]] });
     const near = nearMiss(name);
     if (near.length) refuse("schema", `${at}: '${name}' isn't a component; did you mean '${near[0]}'?`, `${near[0]}: ${COMPONENTS[near[0]].help ?? ""}. A component of your own carries a namespace (e.g. 'example.org/${name}')`, { didYouMean: near });
     refuse("schema", `${at}: '${name}' isn't a registered component; bare names belong to the registry (PROTOCOL §4)`, `a component of your own carries a namespace: '<your domain or handle>/${name}', e.g. 'example.org/${name}'. It's kept and shown as it is; schema lists the registered ones`, { didYouMean: [`example.org/${name}`] });

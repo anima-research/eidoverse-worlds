@@ -1,5 +1,5 @@
-import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug } from './lib/realize/watervolumes.js';
-import { applyWorldLook } from './lib/render/worldlook.js';
+import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug } from './lib/realize/water-volumes.js';
+import { applyWorldLook } from './lib/render/active-sun.js';
 import { updateGi, giDebug } from './lib/render/gi.js';
 import { updateReflectionProbes, reflectionProbeDebug } from './lib/render/reflection-probe.js';
 import { setMirrorHost, mirrorDebug } from './lib/render/mirrors.js';
@@ -8,9 +8,9 @@ import { setRoomObjects } from './lib/render/static-room.js';
 import { say } from './lib/net.js';
 import { setInputAvailable } from './lib/player/input.js';
 import { updateHelm, helmHull } from './lib/player/vehicles.js';
-import { chooseClient } from './lib/ui/litechoice.js';
+import { chooseClient } from './lib/ui/lite-choice.js';
 import { THREE, scene, camera, renderer, canvas, groundUnderFog } from './lib/core.js';
-import { releaseBodyGate, armBodyGate } from './lib/render/bodygate.js';
+import { releaseBodyGate, armBodyGate } from './lib/render/body-gate.js';
 import { CONFIG, bus, report, tee, colorFor, emptyWorldNotice } from './lib/base.js';
 import { versionReady } from './lib/version.js';
 import { makeAvatar, makeCapsuleAvatar, ANIM_ORDER } from './lib/avatar/avatar.js';
@@ -20,15 +20,15 @@ import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
 import { updateSky, updateAutoSystems, skyArgs, setCloudQuality, hideSkyForWater } from './lib/sky/sky.js';
 import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, bagOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainEditBase, noteTerrainSent, terrainPending } from './lib/world.js';
 import { presence } from './lib/ui/presence.js';
-import { initWorldQuad } from './lib/xr/worldquad.js';
+import { initWorldQuad } from './lib/xr/world-quad.js';
 import { foldParity } from './lib/debug/parity.js';
 import { initModelsRealizer, reconcileModels, residencyDebug, setResidencyFocus, drainPromoteTail } from './lib/realize/models.js';
 import { initEnvironmentRealizer } from './lib/realize/environment.js';
-import { initShaderBudget } from './lib/realize/shaderbudget.js';
+import { initShaderBudget } from './lib/realize/shader-budget.js';
 import { initSocialRealizer } from './lib/realize/social.js';
 import { initStructureRealizer } from './lib/realize/structure.js';
-import { initStructureUI } from './lib/edit/structure_ui.js';
-import { initCauses } from './lib/realize/livechat.js';
+import { initStructureUI } from './lib/edit/structure-ui.js';
+import { initCauses } from './lib/realize/live-chat.js';
 import './lib/realize/emitters.js';
 import './lib/realize/pictures.js';
 import './lib/edit/gi-card.js';
@@ -36,7 +36,7 @@ import './lib/realize/material.js';
 import { tickSounds } from './lib/realize/sounds.js';
 import { tickVideos } from './lib/realize/videos.js';
 import { tickMotion } from './lib/motion.js';
-import { tickLookAt } from './lib/realize/lookats.js';
+import { tickLookAt } from './lib/realize/look-ats.js';
 import { tickTexts } from './lib/realize/texts.js';
 import { tickDecals } from './lib/realize/decals.js';
 import { tickOpenables } from './lib/realize/openable.js';
@@ -45,107 +45,107 @@ import {
   setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, flying as flyingNow, capSpeed,
   camView, setCamView,
 } from './lib/player/controller.js';
-import { initUsePrompt } from './lib/ui/useprompt.js';
+import { initUsePrompt } from './lib/ui/use-prompt.js';
 import { setClimbObjects } from './lib/player/climb.js';
-import { initClickUse, clickUseApi } from './lib/player/clickuse.js';
+import { initClickUse, clickUseApi } from './lib/player/click-use.js';
 import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remotes.js';
 import { bodyAvoidRadius } from '../shared/spawn.js';
 import { initOccupants } from './lib/player/occupants.js';
 import * as participants from './lib/player/remotes.js';
-import { capture, setScreenshotReadiness, setScreenshotPrepare, setScreenshotLook } from './lib/render/net_capture.js';
-import { holdLook, lookInfo } from './lib/render/shotlook.js';
+import { capture, setScreenshotReadiness, setScreenshotPrepare, setScreenshotLook } from './lib/render/net-capture.js';
+import { holdLook, lookInfo } from './lib/render/screenshot-quality.js';
 import { setWaveClock, surfaceHeightAt } from './lib/water.js';
 import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.js';
 import { addRipple } from './lib/realize/ripples.js';
-import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachRefusedFor, reachToward, releaseReachAt } from './lib/player/reachnet.js';
+import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachRefusedFor, reachToward, releaseReachAt } from './lib/player/reach-net.js';
 import {
   replica, net, connect, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
   setPoseOverride, sendPuppet, sendAnim, builtIn,
 } from './lib/net.js';
-import { poseCommands } from './lib/debug/posecommands.js';
+import { poseCommands } from './lib/debug/pose-commands.js';
 import { updateBuild, toggleBuildMode, isBuilding, isReadOnly, isWorkspaceOpen, workspaceMode, editSurface, mayEdit, maySee, inspectThing, canInspectThing, pickVisibleAt } from './lib/edit/build.js';
 import { hasBuildRights } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
 import { state as worldState } from './lib/state.js';
-import { micLive, earOn } from './lib/audio/mictoggle.js';
-import { initAudioPanel } from './lib/audio/audiopanel.js';
-import { initSceneGraph, sceneSelect } from './lib/scenegraph.js';
+import { micLive, earOn } from './lib/audio/mic-toggle.js';
+import { initAudioPanel } from './lib/audio/audio-panel.js';
+import { initSceneGraph, sceneSelect } from './lib/scene-graph.js';
 import { initEditPanels } from './lib/edit/panels.js';
 import { initEditLayout } from './lib/edit/layout.js';
 import { initGizmo } from './lib/edit/gizmo.js';
-import { initGripEdit } from './lib/edit/gripedit.js';
-import { initMaterialOverrides } from './lib/realize/material_draft.js';
+import { initGripEdit } from './lib/edit/grip-edit.js';
+import { initMaterialOverrides } from './lib/realize/material-draft.js';
 import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
-import { initEditGrid } from './lib/edit/editgrid.js';
+import { initEditGrid } from './lib/edit/edit-grid.js';
 import { initXR, updateXR, bindXRSelf, isPresenting, withHeadShown } from './lib/xr/xr.js';
 import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, badgeHtml as personBadge } from './lib/ui/people.js';
-import { initRolesPanels, openModeration, mayDebug } from './lib/ui/rolespanels.js';
-import { tickXRMirror } from './lib/xr/xrmirror.js';
-import { ensureXRBodyHook, bindXRBodySelf, xrAvatarYaw, xrLookPitch, xrWire, xrSimActive } from './lib/xr/xrbody.js';
-import { tickXRVignette } from './lib/xr/xrvignette.js';
-import { initVRPanel } from './lib/xr/vrpanel.js';
+import { initRolesPanels, openModeration, mayDebug } from './lib/ui/roles-panels.js';
+import { tickXRMirror } from './lib/xr/xr-mirror.js';
+import { ensureXRBodyHook, bindXRBodySelf, xrAvatarYaw, xrLookPitch, xrWire, xrSimActive } from './lib/xr/xr-body.js';
+import { tickXRVignette } from './lib/xr/xr-vignette.js';
+import { initVRPanel } from './lib/xr/vr-panel.js';
 import {
   toast, flashHint, buildHelp, toggleHelp,
   togglePeopleHere, panelFrame, settingsFrame, setLoadingItems,
 } from './lib/ui/ui.js';
-import { initDock, paintPresence } from './lib/ui/ui-dock.js';
-import { setMenuSources } from './lib/ui/ui-menu.js';
-import { openDoor } from './lib/ui/ui-door.js';
-import { registerXRPanel } from './lib/xr/xrpanels.js';
+import { initDock, paintPresence } from './lib/ui/dock.js';
+import { setMenuSources } from './lib/ui/main-menu.js';
+import { openDoor } from './lib/ui/join-screen.js';
+import { registerXRPanel } from './lib/xr/xr-panels.js';
 import { initDebug, updateDebug, toggleDebug } from './lib/debug/debug.js';
 
 versionReady.then((v) => console.log(v ? `[eidoverse] server build ${v.sha}${v.dirty === true ? ' (DIRTY TREE)' : v.dirty === false ? '' : ' (dirty: unknown)'} (code from ${v.commitTime}), up since ${v.startedAt}` : '[eidoverse] server build unknown (/version unavailable)'));
-import { dragSim, updateBodyDrag, dragState } from './lib/ragdoll/bodydrag.js';
+import { dragSim, updateBodyDrag, dragState } from './lib/ragdoll/body-drag.js';
 import { initChat, logChat, chatXRPanel, mentionPerson } from './lib/ui/chat.js';
-import { initPlates, updatePlates } from './lib/avatar/platecard.js';
-import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/bodysim.js';
-import { initThingPhysics, physicsApi, simShown, requestWithBody as thingPhysicsRequest, moveTracked, trackedPlace } from './lib/thingphysics.js';
+import { initPlates, updatePlates } from './lib/avatar/plate-card.js';
+import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/body-sim.js';
+import { initThingPhysics, physicsApi, simShown, requestWithBody as thingPhysicsRequest, moveTracked, trackedPlace } from './lib/hand-actions.js';
 import { initMods, tickMods, modsApi } from './lib/mods.js';
 import { initBoot, markPhase, finishBoot, bootDone, setBootAssets } from './lib/boot.js';
 import { protoStats, forgetBytes, loadingItems, bootBytes } from './lib/assets.js';
 import { grassTiles, heightAt, hasTerrain } from './lib/terrain.js';
-import { grassDiag } from './lib/debug/grassdiag.js';
-import { warmStats } from './lib/render/warmqueue.js';
-import { budgetStats } from './lib/render/framebudget.js';
+import { grassDiag } from './lib/debug/grass-diag.js';
+import { warmStats } from './lib/render/warm-queue.js';
+import { budgetStats } from './lib/render/frame-budget.js';
 import { pending, P, onIdle, laneStats as schedLaneStats } from './lib/render/scheduler.js';
-import { laneStats as loadLaneStats } from './lib/render/loadwork.js';
+import { laneStats as loadLaneStats } from './lib/render/load-work.js';
 import { colliderCacheStats } from './lib/colliders.js';
-import { statusChip, paintHud } from './lib/ui/statuschips.js';
+import { statusChip, paintHud } from './lib/ui/status-chips.js';
 import { governPerformance, governorDebug, whenCalm, applyPendingPixelRatio } from './lib/render/governor.js';
-import { registerSystem, setSystemEnabled, startFrame, frameDebug } from './lib/render/frameloop.js';
+import { registerSystem, setSystemEnabled, startFrame, frameDebug } from './lib/render/frame-loop.js';
 import { prepareCapture } from './lib/render/capture.js';
 import { perf } from './lib/render/perf.js';
 import { renderWorld, drawStats, setDrawBatching } from './lib/render/render.js';
 import { updateMaterials, materialsDebug } from './lib/render/materials.js';
-import { updateRig, rigDebug, setLampShadow, lampShadowState } from './lib/render/lightrig.js';
+import { updateRig, rigDebug, setLampShadow, lampShadowState } from './lib/render/light-rig.js';
 import { postDebug } from './lib/render/post.js';
 import { settings } from './lib/settings.js';
 import { startPrefetch } from './lib/prefetch.js';
 import {
   getMe, setMe, getMyAvatarPath, getMyAvatarName, resolveMyAvatarPath,
-  rosterLazy, chooseAvatar, announceWorn } from './lib/player/mybody.js';
+  rosterLazy, chooseAvatar, announceWorn } from './lib/player/my-body.js';
 import {
   initLocalBody, isDowned, activeRagdoll, goLimp, getUp, updateGetUp,
   stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving,
-} from './lib/player/localbody.js';
+} from './lib/player/local-body.js';
 import { posable, pushable, setPosable, setPushable } from './lib/player/consent.js';
-import { updateVoiceMouths } from './lib/audio/voicemouths.js';
-import { initActionBar, canPlayAnim } from './lib/ui/actionbar.js';
-import { initXRKeyboard } from './lib/xr/xrkeyboard.js';
-import { initXRAsk } from './lib/xr/xrask.js';
+import { updateVoiceMouths } from './lib/audio/voice-mouths.js';
+import { initActionBar, canPlayAnim } from './lib/ui/action-bar.js';
+import { initXRKeyboard } from './lib/xr/xr-keyboard.js';
+import { initXRAsk } from './lib/xr/xr-ask.js';
 import { initCommands, saveScreenshot } from './lib/ui/commands/handlers.js';
 import { register as registerAction } from './lib/ui/actions.js';
-import { initLantern } from './lib/ui/commandbar.js';
+import { initLantern } from './lib/ui/command-bar.js';
 import { deriveLandmarks, debugMarkers, landmarkWorld } from './lib/avatar/landmarks.js';
-import { measureChain, solveChain } from './lib/avatar/reachbone.js';
+import { measureChain, solveChain } from './lib/avatar/reach-bone.js';
 import { canonicalPoint } from '../shared/contact.js';
-import { initReachNet, setMyReach, clearMyReach } from './lib/player/reachnet.js';
-import { DEFAULT_BODY } from '../shared/avatardefs.js';
-import { holdHeightUntilSolid } from './lib/arrivalhold.js';
+import { initReachNet, setMyReach, clearMyReach } from './lib/player/reach-net.js';
+import { DEFAULT_BODY } from '../shared/avatar-defs.js';
+import { holdHeightUntilSolid } from './lib/arrival-hold.js';
 import { restoreMyBody } from './lib/player/restore.js';
-import { keepCamView, takeCamView } from './lib/player/camview.js';
+import { keepCamView, takeCamView } from './lib/player/cam-view.js';
 
 if (CONFIG.params.has('mintthumbs')) {
   await (await import('./lib/debug/portraits.js')).mintThumbnails();
@@ -287,7 +287,7 @@ function start() {
   initPalette();
   initConjure();
   window.__voiceTransport = 'pending:sfu';
-  import('./lib/audio/voicesfubridge.js').then((m) => { m.initVoiceSfu(CONFIG.name); window.__voiceTransport = 'sfu'; })
+  import('./lib/audio/voice-sfu-bridge.js').then((m) => { m.initVoiceSfu(CONFIG.name); window.__voiceTransport = 'sfu'; })
     .catch((e) => { window.__voiceTransport = 'failed:sfu'; window.__voiceTransportError = String(e); console.error('voice init failed', e); });
   initAudioPanel();
   import('./lib/audio/tts.js')
@@ -587,7 +587,7 @@ registerSystem('render', renderWorld);
 // detail for this page (otherwise the governor would judge detail by an fps that no longer includes drawing)
 if (CONFIG.drawOnDemand) { setSystemEnabled('render', false); settings.hold({ 'quality.fullDetail': true }); setScreenshotPrepare(prepareCapture); }
 registerSystem('xrmirror', () => tickXRMirror());
-bus.on('xr:mic', async () => { const { xrMicPress } = await import('./lib/xr/vrmic.js'); await xrMicPress(); });
+bus.on('xr:mic', async () => { const { xrMicPress } = await import('./lib/xr/vr-mic.js'); await xrMicPress(); });
 bus.on('xr:select', (id) => sceneSelect(id));
 globalThis.__waterDebug = waterDebug;
 let _pulseAt = 0;
@@ -618,7 +618,7 @@ async function setVoice(name) {
     fetch(`${base}.onnx.json`).then((r) => { if (!r.ok) throw new Error(`${name}.onnx.json: ${r.status}`); return r.blob(); }),
   ]);
   const files = [new File([onnx], `${name}.onnx`), new File([cfg], `${name}.onnx.json`)];
-  const { loadFromFiles } = await import('./lib/audio/voiceengines.js');
+  const { loadFromFiles } = await import('./lib/audio/voice-engines.js');
   await import('./lib/audio/engines.js');
   const { label } = await loadFromFiles(files, (p) =>
     console.log(`[voice] ${p.text || p.phase || 'loading'}`));
@@ -637,7 +637,7 @@ if (typeof window !== 'undefined') window.setVoice = setVoice;
   const q = CONFIG.params;
   if (q.has('tts')) {
     const port = Number(q.get('tts')) || 8927;
-    import('./lib/audio/piperbridge.js')
+    import('./lib/audio/piper-bridge.js')
       .then((m) => m.initPiperVoice({ port }))
       .then(async (ok) => {
         console.log(ok ? `[voice] synthesized voice ready on :${port}`
@@ -660,7 +660,7 @@ if (typeof window !== 'undefined') window.setVoice = setVoice;
         const vs = await import('./lib/audio/tts.js');
         globalThis.__voiceProbe = () => ({ ...vs.mouthInfo(), track: vs.genTrackInfo() });
         globalThis.__voiceSpeak = (t) => vs.speak(t);
-        const { toggleMic, micOn } = await import('./lib/audio/micstate.js');
+        const { toggleMic, micOn } = await import('./lib/audio/mic-state.js');
         if (typeof window.__sfuMic === 'function') {
           if (!window.__sfuMicOn?.()) await window.__sfuMic();
         } else if (!micOn()) {
@@ -687,7 +687,7 @@ globalThis.__bodies = () => [
 // The audio isolation test, from the console. It needs a click first for the context, so it reports the context state.
 globalThis.testAudioLayers = async () => {
   // the shared context: one of its own could exhaust the context budget and report silence it caused
-  const { audioContext } = await import('./lib/audio/audioctx.js');
+  const { audioContext } = await import('./lib/audio/audio-ctx.js');
   const ctx = audioContext();
   await ctx.resume().catch(() => {});
   const SRC = '/assets/audio_test_beacon.ogg';

@@ -5,7 +5,7 @@ import { seal } from "../shared/protocol/authority.js";
 import { dec } from "../shared/protocol/names.js";
 import { directoryFor, mintId, isMinted, type Entry } from "../server/directory.ts";
 import { custodyAt, modLogAt } from "../server/custody.ts";
-import { custodyFileIn } from "../server/keyfiles.ts";
+import { custodyFileIn } from "../server/key-files.ts";
 import { agentTokens } from "../server/auth.ts";
 import { syncDir, syncFile } from "../server/durable.ts";
 import { ENGINE } from "../test/gate/common.ts";

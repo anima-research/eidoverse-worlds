@@ -1,32 +1,32 @@
 import { bodyOf, socketQ } from "../components.js";
 import { MOVER, TRACK, bodyBox, bodyScale, floorStep, sweep, tokensAfter } from "../mover.js";
-import { checkSocket, checkStation, inOccupyReach, OCCUPY_REACH } from "../sockbody.js";
+import { checkSocket, checkStation, inOccupyReach, OCCUPY_REACH } from "../socket-body.js";
 import { DEFAULT_WHO, grabOf, homeOf, checkGrabbable, wantsHome, fitsSocket, socketRadius, pickGrip, offsetOk, describeGrab } from "../grab.js";
 import { fold, opsOf, applyOps, cowState, applyCow, checkIJSON, isEntityId, isComponent, isIdentity, jcs, sha256, REDACTED, DIALECT, VERSION, keyOk } from "./fold.js";
 import { mintId, PERSON_ID, isPlaceholder } from "./ids.js";
-import { COMPONENTS, PENDULUM, defOf, registered, baseOf, isNamespaced, materialize, mapRefs, refsOf, refFields, outOfRange, rangeWords, resolveVersioned, statusOf, canonicalName, STATUSES } from "./componentspec.js";
-import { validate, verbHelp, VERBSPEC, RESERVED_VERBS, REMOVED_VERBS } from "./verbspec.js";
+import { COMPONENTS, PENDULUM, defOf, registered, baseOf, isNamespaced, materialize, mapRefs, refsOf, refFields, outOfRange, rangeWords, resolveVersioned, statusOf, canonicalName, STATUSES } from "./component-spec.js";
+import { validate, verbHelp, VERBSPEC, RESERVED_VERBS, REMOVED_VERBS } from "./verb-spec.js";
 import { dec, partSlot } from "./names.js";
-import { READ_ONLY } from "./verbclasses.js";
-import { isRefusalCode } from "./refusalcodes.js";
+import { READ_ONLY } from "./verb-classes.js";
+import { isRefusalCode } from "./refusal-codes.js";
 import { FEATURE_VERBS, KNOWN_FEATURES, featureDecision, declaredBefore, undeclared } from "./features.js";
 import { NEWER_ENGINE } from "./hello.js";
 import { foldSkyEntry } from "../forecast.js";
 import { normalizeCaptionArgs, captionRefusal, foldCaption } from "../captions.js";
 import * as C from "./consent.js";
-import * as SR from "./scriptrules.js";
+import * as SR from "./script-rules.js";
 import * as R from "./roles.js";
 import { graphemes, cleanText } from "../text.js";
-import { mediaTier, tierWords } from "../mediasrc.js";
+import { mediaTier, tierWords } from "../media-src.js";
 import { saysOf } from "../says.js";
 import { readOut } from "../a11y.js";
-import { instanceProblem, effectFor, effectBlobName, effectProblem, EFFECT_KIND, ESSENTIAL_NAMES, isEssential, LEGACY_FIELDS } from "../particle_effects.js";
-import { livePoses, digestOf, restEta, ENGINES, carried, worldPose, TICK_MS, offChain, simSnapshotOf } from "./simlayer.js";
-import { atWrite } from "./assetref.js";
+import { instanceProblem, effectFor, effectBlobName, effectProblem, EFFECT_KIND, ESSENTIAL_NAMES, isEssential, LEGACY_FIELDS } from "../particle-effects.js";
+import { livePoses, digestOf, restEta, ENGINES, carried, worldPose, TICK_MS, offChain, simSnapshotOf } from "./sim-layer.js";
+import { atWrite } from "./asset-ref.js";
 import { eidoHex } from "../eido.js";
 import { trustRefusal } from "../drafts.js";
-import { planLaunch } from "./launchplan.js";
-import { REACH, HAND_Y, MAX_HELD, KICK, SHOVE, BODY_REACH } from "./physconst.js";
+import { planLaunch } from "./launch-plan.js";
+import { REACH, HAND_Y, MAX_HELD, KICK, SHOVE, BODY_REACH } from "./phys-const.js";
 import { reachTo, massOf, shoveCap, feetOn, sweptCovers } from "../shove.js";
 import { r3, noNeg0, unNegZero } from "./round.js";
 import { shapeError, isBoxShape } from "./shapes.js";
@@ -43,8 +43,8 @@ import { SPATIAL, WORK_BUDGET, clockMs, familyOf, groundOf, groundReady, hitsIx,
 export { WORK_BUDGET, indexAudit } from "./authority/spatial.js";
 import { RANK, RESERVED, backward, banOf, creatorOf, effective, entryBy, inForce, inForceOf, isBanned, isScriptActor, lastSetterOf, madeBy, may, modHolder, muteOf, ownersOf, rankOf, roleOf, sanctionsNow, wcOf, whoRank, youHold } from "./authority/rights.js";
 export { effectiveIn, roleIn, inForceOf, banOf, isBanned, muteOf, sanctionsNow, creatorOf, lastSetterOf } from "./authority/rights.js";
-import { BODY_VERBS, bodyGate, forgetReaches, inboxPush, shieldOf } from "./authority/bodyconsent.js";
-export { reachAdmits, reachLetGo, noteRefused } from "./authority/bodyconsent.js";
+import { BODY_VERBS, bodyGate, forgetReaches, inboxPush, shieldOf } from "./authority/body-consent.js";
+export { reachAdmits, reachLetGo, noteRefused } from "./authority/body-consent.js";
 import { MOD_VERBS } from "./authority/moderation.js";
 import { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, toggleOf } from "./authority/use.js";
 import { buildCreateFrom, buildPublish, buildUpdate, thingSaid } from "./authority/blueprints.js";
@@ -53,12 +53,12 @@ import { actIndexOf, buildSky, buildUndo, buildWeather } from "./authority/undo.
 export { actIndexFresh, actIndexOf, entityBefore, undoDepth } from "./authority/undo.js";
 import { DRY, DUTY, allScripts, budgetOf, dutyLeft, dutyLog, installCheck, logRt, overCpu, particlesCheck, pauseOnly, pausedBy, presentOf, rtKey, rtOf, sampleOf, scopeIds, scriptCeiling, scriptDefaults, scriptDepth, scriptMemo, scriptRights, scriptsCfg, sponsorOf, uploadEffect } from "./authority/scripts.js";
 export { DUTY, scriptCeiling, scriptDefaults, setScriptConfig, setScriptDuty, unpaused } from "./authority/scripts.js";
-import { SCRIPT_VERBS, activate, drainAll, heldEvent } from "./authority/scriptrun.js";
-export { ORPHANS, checkpointNow, expireRoles, presenceEvent, scriptsView, settle, settleOrphans, tick } from "./authority/scriptrun.js";
+import { SCRIPT_VERBS, activate, drainAll, heldEvent } from "./authority/script-run.js";
+export { ORPHANS, checkpointNow, expireRoles, presenceEvent, scriptsView, settle, settleOrphans, tick } from "./authority/script-run.js";
 import { clearOccupant, leftOccupied, occupiedRefuse, occupantOf, occupyRights, setOccupant, occupantOn, vacateAt, vacateWhy, vacatesFor } from "./authority/occupants.js";
 import { arrivalBox, body, buildEpoch, dist, gripPoint, gripOf, lawOf, pathBlocked, restampEngine, settleSim, shearFree, sizeOf, solidAt } from "./authority/physics.js";
 import { fliesIn, flyingWorld, gripHow, homeScale, launch, recentRests, releasePos, returnDue, returnHome, returnPlan, sameHome, secondGrip, shaped, shoveGate, snapTarget, stampHomes, stampResetHomes, vec3s } from "./authority/manipulate.js";
-import { EMBODIED_VERBS } from "./authority/bodyverbs.js";
+import { EMBODIED_VERBS } from "./authority/body-verbs.js";
 import { DRIVE_VERBS } from "./authority/drive.js";
 export { drives, hullHit } from "./authority/drive.js";
 import { CAPACITY, CAPACITY_CEILING, capacityCheck } from "./authority/capacity.js";
@@ -67,8 +67,8 @@ import { isLookAt, isNum, nearMiss, restCheck, unknownKeys, valueCheck } from ".
 export { schemaRefusal } from "./authority/checks.js";
 import { Admitted, REPAIR_COMP, SAY_MAX, admit, countRefused, lacks, lockCheck, needWords, rateCheck, spokenOf } from "./authority/gate.js";
 export { keyKind, seniorOwnerOf } from "./authority/gate.js";
-import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouching, stampMedia, stampModelHash, stampShapes, stripDry, touched, touchedOf, warnOrNot, warnings, withoutRefs } from "./authority/followups.js";
-export { TOUCH_HORIZON } from "./authority/followups.js";
+import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouching, stampMedia, stampModelHash, stampShapes, stripDry, touched, touchedOf, warnOrNot, warnings, withoutRefs } from "./authority/follow-ups.js";
+export { TOUCH_HORIZON } from "./authority/follow-ups.js";
 import { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needThing, notAThing, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
 import { objectIn } from "./objects.js";
@@ -172,7 +172,7 @@ function readerSees(w, actor) {
   return (id) => perceivable(w.state(), id) || w.presence?.holds?.[id]?.by === actor;
 }
 UP.readerSees = readerSees;
-/** A person's inbox messages as the inbox verb tells them (perceivedReply): server/worldlog.ts forwardInbox's body-inbox. */
+/** A person's inbox messages as the inbox verb tells them (perceivedReply): server/world-log.ts forwardInbox's body-inbox. */
 export function inboxSeen(w, actor, messages) { const sees = readerSees(w, actor);
   return sees ? perceivedReply({ ok: true, messages }, w.state(), sees).messages ?? [] : messages; }
 /** The verbs that change how the world is made: refused `rights` to a reader without inspect before anything named is read (PROTOCOL §7). */
@@ -311,7 +311,7 @@ const VERBS = {
 };
 /** Every verb the authority answers (VERBSPEC must have a row for each: scars-check's verb-row check). */
 export const VERB_NAMES = Object.freeze(Object.keys(VERBS));
-/** Sends one act of a fork's copy (server/worldlog.ts copyInto), as create, set and delete requests. It is logged as the verb fork-copy. */
+/** Sends one act of a fork's copy (server/world-log.ts copyInto), as create, set and delete requests. It is logged as the verb fork-copy. */
 export function forkCopy(w, actor, args) { const prev = CTX.forking; CTX.forking = true; try { return request(w, actor, "fork-copy", args); } finally { CTX.forking = prev; } }
 /** A server operator's recorded repair. NARROW: set / delete of @world's door components (roles:<id>, access,
  *  default-role, role-defs) and unban; everything else is refused before the authority is entered.

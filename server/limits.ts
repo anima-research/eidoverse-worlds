@@ -9,8 +9,8 @@ export function envNumber(name: string, fallback: number, ok: (n: number) => boo
   return fallback;
 }
 const env = (k: string, d: number) => envNumber(k, d, (n) => Number.isInteger(n) && n >= 0);
-/** A world's name at the serving doors (the sequencer, the agent door, the routes): re-exported from shared/worldname.js (the one owner). */
-export { WORLD_NAME_RE } from "../shared/worldname.js";
+/** A world's name at the serving doors (the sequencer, the agent door, the routes): re-exported from shared/world-name.js (the one owner). */
+export { WORLD_NAME_RE } from "../shared/world-name.js";
 
 export const LIMITS = {
   ID_LEN: env("EW_ID_LEN", 64),

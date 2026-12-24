@@ -1,7 +1,7 @@
-// named-pose-test: every registered pose name (plus a synthetic one on the wire rows) through every owner and reader; shared/wingpresence.js.
+// named-pose-test: every registered pose name (plus a synthetic one on the wire rows) through every owner and reader; shared/wing-presence.js.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/named-pose-test.ts (the browser parts re-run this file with --part, for their own mocks)
 import { noWorldUrl } from "../harness/no-world.ts";
-import { FOLD_RELEASED, WING_NAMES } from "../../shared/flightbody.js";
+import { FOLD_RELEASED, WING_NAMES } from "../../shared/flight-body.js";
 import { join } from "node:path";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -9,7 +9,7 @@ const part = process.argv.includes("--part") ? process.argv[process.argv.indexOf
 const { mkCheck } = await import("../harness/harness.ts");
 const { until: waitUntil } = await import("../gate/wait.ts");
 const { check, tally } = mkCheck();
-const WP: any = await import("../../shared/wingpresence.js");
+const WP: any = await import("../../shared/wing-presence.js");
 const { WINGS_FOLDED, MAX_NAMED_POSES, POSE_NAME_RE, cleanPoses, foldedIn, wingFoldPresence, applyWingFoldPresence, applyOwnedWingFold } = WP;
 const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const SYNTHETIC = "held-synthetic";   // a valid name no owner strikes: the wire must carry it like any other
@@ -254,9 +254,9 @@ async function wirePart() {
   for (const p of ["browser-owner", "remote"]) await child(p);
 }
 
-/** A refresh keeps the camera (client/lib/player/camview.js): once, for the same world, on a reload only. */
+/** A refresh keeps the camera (client/lib/player/cam-view.js): once, for the same world, on a reload only. */
 function camViewRows() {
-  const { keepCamView, takeCamView } = require("../../client/lib/player/camview.js");
+  const { keepCamView, takeCamView } = require("../../client/lib/player/cam-view.js");
   const box = new Map<string, string>(); let gone = () => {};
   const win: any = { sessionStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) }, addEventListener: (_: string, fn: () => void) => { gone = fn; } };
   const view = { yaw: 1, pitch: 0.7, dist: 9 }, take = (world: string, isReload = true) => takeCamView({ world, win, isReload: () => isReload });
@@ -317,15 +317,15 @@ async function browserOwnerPart() {
   mock.module(base + "terrain.js", () => ({ heightAt: () => 0, setWaterField() {}, rainSurfaceAt: () => 0 }));
   mock.module(base + "colliders.js", () => ({ resolveColliders: () => 0, lastBlockedTop: () => 0, findSeat: () => null, raySegment: () => null, bodyRoom: () => ({ inside: false, room: true }),
     frameOf: () => null, lastContacts: () => [], colliders: new Map() }));
-  mock.module(base + "arrivalhold.js", () => ({ heightHeld: () => false, heldFloor: () => null, holdHeightUntilSolid() {}, releaseHeightHold() {} }));   // the arrival hold reads the models realizer, which is not under test
+  mock.module(base + "arrival-hold.js", () => ({ heightHeld: () => false, heldFloor: () => null, holdHeightUntilSolid() {}, releaseHeightHold() {} }));   // the arrival hold reads the models realizer, which is not under test
   mock.module(base + "assets.js", () => ({ forgetBytes() {}, primeFiles: async () => {} }));
   mock.module(base + "world.js", () => ({ avatarMounts: new Map() }));
   mock.module(base + "state.js", () => ({ state: { st: { entities: {}, roles: {}, recentChat: [] }, lastSeq: -1, hydrated: false }, hydrate() {}, applyView() {}, reset() {}, onWorldChange: () => () => {} }));
   mock.module(base + "render/scheduler.js", () => ({ pending: new Map(), P: {} }));
   mock.module(base + "player/remotes.js", () => ({ remotes: new Map(), ensureRemote: async () => null, dropRemote: () => null, pushPose() {}, noteServerTime() {}, noteSpeaking() {} }));
-  mock.module(base + "player/reachnet.js", () => ({ myReachBag: () => undefined }));
+  mock.module(base + "player/reach-net.js", () => ({ myReachBag: () => undefined }));
   mock.module(base + "ui/chat.js", () => ({ chat: {}, logChat() {}, noteTyping() {}, noteHistoryContext() {}, async resyncChatAfter() {}, moderatorHeader: (w) => `From a moderator of world ‹${w}›, not from Eidoverse` }));
-  mock.module(base + "avatar/fp_view.js", () => ({ resolveFirstPersonAnchor: () => null, FP_FORWARD: 0, FP_EYE_LIFT: 0, FP_GAZE_AHEAD: 0, FP_GAZE_DROP: 0, composeFirstPerson() {}, poseFirstPersonCamera() {} }));
+  mock.module(base + "avatar/fp-view.js", () => ({ resolveFirstPersonAnchor: () => null, FP_FORWARD: 0, FP_EYE_LIFT: 0, FP_GAZE_AHEAD: 0, FP_GAZE_DROP: 0, composeFirstPerson() {}, poseFirstPersonCamera() {} }));
   mock.module(base + "boot.js", () => ({ markPhase() {}, refuseBoot() {}, waitBoot() {} }));
   const { html } = await import(base + "ui/markup.js");
   mock.module(base + "ui/ui.js", () => ({ isOverlayOpen: () => false, flashHint: (s: any) => hints.push(String(s)), toast() {}, html }));
@@ -341,7 +341,7 @@ async function browserOwnerPart() {
 
   const controller: any = await import("../../client/lib/player/controller.js");
   const netmod: any = await import("../../client/lib/net.js");
-  const mybody: any = await import("../../client/lib/player/mybody.js");
+  const mybody: any = await import("../../client/lib/player/my-body.js");
   let owner: any = body(WING_BONES);
   controller.setMeHook(() => owner);
   controller.setRightsHook(() => ({ role: "basic", can: [] }));
@@ -366,7 +366,7 @@ async function browserOwnerPart() {
     check(`${r.name}: releasing it publishes an explicit empty list`, !r.browser.held() && eq(off?.poses, []), JSON.stringify(off?.poses));
   }
 
-  console.log("\nSWAPPED BODIES (client/lib/player/mybody.js, every registered name)");
+  console.log("\nSWAPPED BODIES (client/lib/player/my-body.js, every registered name)");
   for (const r of REGISTERED) {
     r.browser.toggle();
     const first = body(WING_BONES); mybody.setMe(first); owner = first;
@@ -480,10 +480,10 @@ async function remotePart() {
   const camera = new THREE.PerspectiveCamera();
   const avatar = () => ({ root: new THREE.Object3D(), wingsFolded: false, dispose() {}, resetTransients() {}, setTyping() {}, playAnimation() {},
     setClip() {}, setPose() {}, clearPose() {}, setLimp() {}, playOnce() {}, setGazeTarget() {}, update() {}, setSeatApprox() {} });
-  for (const m of ["assets", "world", "ui/chat", "avatar/fp_view", "boot", "ui/ui", "xr/xrbody"]) mock.module(`${lib}${m}.js`, () => stubs);
+  for (const m of ["assets", "world", "ui/chat", "avatar/fp-view", "boot", "ui/ui", "xr/xr-body"]) mock.module(`${lib}${m}.js`, () => stubs);
   mock.module(`${lib}core.js`, () => ({ ...stubs, camera }));
   mock.module(`${lib}avatar/avatar.js`, () => ({ ...stubs, makeAvatar: async () => avatar(), makeCapsuleAvatar: () => avatar() }));
-  mock.module(`${lib}avatar/occupybody.js`, () => ({ releaseOccupied() {},
+  mock.module(`${lib}avatar/occupy-body.js`, () => ({ releaseOccupied() {},
     driveOccupied: () => ({ pos: new THREE.Vector3(), q: new THREE.Quaternion(), clip: "sitchair", sw: { seatState: "ok", host: "chair", slot: "seat" } }) }));
   const { remotes, ensureRemote, pushPose, updateRemotes } = await import("../../client/lib/player/remotes.js") as any;
   let t = 1000;

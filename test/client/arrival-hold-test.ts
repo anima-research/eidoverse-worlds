@@ -1,8 +1,8 @@
-// the arrival hold's rules (client/lib/arrivalnear.js): which placed models a
+// the arrival hold's rules (client/lib/arrival-near.js): which placed models a
 // restored body waits for, and which are near it. Pure: no page, no renderer.
 //   bun test/client/arrival-hold-test.ts
-// Through the real realizer: test/client/realized-lifecycle-test.ts; in a real browser: test/client/getup-browser-probe.ts.
-import { stillArriving, footprintOf, arrivingNear, NEAR } from '../../client/lib/arrivalnear.js';
+// Through the real realizer: test/client/realized-lifecycle-test.ts; in a real browser: test/client/get-up-browser-probe.ts.
+import { stillArriving, footprintOf, arrivingNear, NEAR } from '../../client/lib/arrival-near.js';
 import { mkCheck } from '../harness/harness.ts';
 
 const { check, tally } = mkCheck();

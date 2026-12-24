@@ -5,7 +5,7 @@
 // The browser half: test/client/heightmap-readiness-browser-test.ts.
 process.env.AGENT_BODY_ENGINE = "verlet";
 const { WorldAgent } = await import("../../mcpl/agent.ts");
-const { encodeGrid, shapeReady, shapeParams } = await import("../../shared/terrainshape.js");
+const { encodeGrid, shapeReady, shapeParams } = await import("../../shared/terrain-shape.js");
 const { collidersReady } = await import("../../mcpl/physics.ts");
 const { suite } = await import("../gate/suite.ts");
 const { until, tryUntil, pause } = await import("../gate/wait.ts");

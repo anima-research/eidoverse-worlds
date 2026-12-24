@@ -1,5 +1,5 @@
 import { socketQ } from "../../shared/components.js";
-import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
+import { COMPONENTS, materialize } from "../../shared/protocol/component-spec.js";
 import { REDACTED, cowState, applyCow } from "../../shared/protocol/fold.js";
 import { sha256, hexBytes } from "../../shared/protocol/hash.js";
 import { worldT, qrot, qinv, qmul } from "../../shared/protocol/authority/math.js";

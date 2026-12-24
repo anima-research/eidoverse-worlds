@@ -5,7 +5,7 @@
 // says, uses, body effects and the console. Scope, rights, consent and budgets are the authority's: not checked here.
 import { SANDBOX, waitReady } from "../shared/protocol/sandbox.js";
 import { cowState, applyCow } from "../shared/protocol/fold.js";
-import { seedOf } from "../shared/protocol/scriptrules.js";
+import { seedOf } from "../shared/protocol/script-rules.js";
 
 type Ev = { on: string; [k: string]: unknown };
 type Person = { id: string; d: number };

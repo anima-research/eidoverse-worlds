@@ -1,4 +1,4 @@
-import { sinT, cosT, atan2T, PI } from './simmath.js';
+import { sinT, cosT, atan2T, PI } from './sim-math.js';
 
 /** A usable quaternion arg, normalized — or null (the fold's "finite or
  *  nothing" rule: a malformed q shapes nothing). */

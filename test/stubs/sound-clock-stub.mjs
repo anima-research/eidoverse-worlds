@@ -2,7 +2,7 @@
 // guard-label stub (main's) does not cover. Unlike sound-guard-stub, this one
 // BUILDS a graph: the playhead test needs a real applyFrom → seekTo pass, so
 // the audio context is a connectable fake, and the clock is a dial the test
-// turns — `serverNow` here stands in for client/lib/serverclock.js's estimate.
+// turns — `serverNow` here stands in for client/lib/server-clock.js's estimate.
 export const registerHandler = () => {};   // the Inspector's gestures (upload): not under test here
 export const commitEdit = () => ({ ok: true, errors: [] });
 export const toast = () => {};

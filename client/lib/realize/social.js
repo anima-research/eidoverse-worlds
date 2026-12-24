@@ -1,7 +1,7 @@
 import { state, onWorldChange } from '../state.js';
 import { applyGrantState } from '../world.js';
 import { logChat } from '../ui/chat.js';
-import { replayRecentChat } from './recentchat.js';
+import { replayRecentChat } from './recent-chat.js';
 
 function reconcileSocial() {
   const st = state.st;

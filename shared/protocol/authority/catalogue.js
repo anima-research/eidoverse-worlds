@@ -1,5 +1,5 @@
 import { REDACTED } from "../fold.js";
-import { COMPONENTS } from "../componentspec.js";
+import { COMPONENTS } from "../component-spec.js";
 import { collisionBoxes } from "../../structure.js";
 import { CTX } from "./ctx.js";
 import { isNum } from "../is.js";

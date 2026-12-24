@@ -21,7 +21,7 @@ probes alone, *Bake Probe Volumes*.
 
 `gi-volume.bake: "sha256:<64 hex>"` names a file in the content store. The numbers are never in the world's log.
 
-The file (`shared/gibake.js`, one reader and writer for server, client and tests), little-endian:
+The file (`shared/gi-bake.js`, one reader and writer for server, client and tests), little-endian:
 
 | bytes | what |
 |---|---|
@@ -118,7 +118,7 @@ in a baked lamp's light), and one thing more: where the bake is not shown, the l
 
 **The files.** The probes' file is version 2 when it holds a static lamp (version 1 otherwise, byte for byte what it was): it
 names the lamps whose light it holds (their hashes, from its own list) and its lightmap by sha256. The lightmap is a second
-file in the same store (`shared/gilightmap.js`): `EILM`, its size, for each mesh the hash of its thing, which mesh of it, and
+file in the same store (`shared/gi-lightmap.js`): `EILM`, its size, for each mesh the hash of its thing, which mesh of it, and
 its triangles' corners in the atlas (stored, never re-derived by a viewer: what lays charts out may change, a file must not),
 then the texels as RGB9E5, 4 bytes each. At most 2048 × 2048 and 200,000 triangles: 19.2 MB. The white test room (6 × 3 × 6 m,
 8 meshes) is 512 × 208 and 417 KB; a 40 × 40 m hall with 24 pillars is 2048 × 1026 and 8.2 MB.

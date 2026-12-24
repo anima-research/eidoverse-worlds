@@ -1,4 +1,4 @@
-import { mediaTier } from './mediasrc.js';
+import { mediaTier } from './media-src.js';
 import { graphemes, graphemeList, quoted } from './text.js';
 
 export const SOUND_DIR = 'eidoverse/assets/';
@@ -61,7 +61,7 @@ export function gainAt(d, near = SOUND_DEFAULTS.near, radius = SOUND_DEFAULTS.ra
 }
 
 /** Validate an authored bag. `ok:false` carries WHY; `ok:true` the normalized sound, notes for anything coerced, and
- *  `tier` (shared/mediasrc.js: who may fetch an https src). `clip`: as normalizePicture's. */
+ *  `tier` (shared/media-src.js: who may fetch an https src). `clip`: as normalizePicture's. */
 export function normalizeSound(data, { clip = false } = {}) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { ok: false, why: 'sound data must be an object {src, playing?, loop?, volume?, pitch?, near?, radius?, spatial?, t0?, description?}' };

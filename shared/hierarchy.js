@@ -3,7 +3,7 @@ import { enc } from './protocol/names.js';
 import { scale3, scaleWire, entScale } from './scale3.js';
 import { qNorm, qMul, qRotate, qFromYaw, qHeading, qConj as conj, composePose } from './rot.js';
 import { socketQ, lightOf, isMeshBag } from './components.js';
-import { socketRole } from './sockbody.js';
+import { socketRole } from './socket-body.js';
 import { r9 } from './protocol/round.js';
 import { modelWord } from './eido.js';
 

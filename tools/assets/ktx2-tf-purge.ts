@@ -5,7 +5,7 @@
 // unmarked images exceed KTX2_TEXEL_CAP² (built before the cap), and each purged variant's .failed/.deferred markers.
 // After --apply, restart: the boot sweep (upload.ts) rebuilds what is missing, and VARIANT_CC (routes.ts) lets caches
 // pick the new bytes up within about a minute. No key bump needed.
-import { parseGlb } from "../../server/glbparse.ts";
+import { parseGlb } from "../../server/glb-parse.ts";
 import { KTX2_TF_MARK } from "../../server/optimize.ts";
 import { KTX2_TEXEL_CAP } from "../../server/store-variants.ts";
 import { existsSync, readFileSync, rmSync } from "node:fs";

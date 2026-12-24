@@ -1,7 +1,7 @@
 // surface-hold-test.ts — B3 (#57 review): the client half's founding receipt.
 // surface-test.py exercises the server's matrix over an external door; NOTHING
 // in-tree executed the browser's hold-then-fallback path. This does, headless,
-// through the real dispatcher (client/lib/realize/livechat.js, below; world.js and net.js aren't loaded) with only its heavy deps stubbed
+// through the real dispatcher (client/lib/realize/live-chat.js, below; world.js and net.js aren't loaded) with only its heavy deps stubbed
 // (test/stubs/world-hold-stub.mjs — a REAL bus, because the whole contract is bus
 // traffic). The six pinned behaviors are Antra's list, verbatim.
 //
@@ -27,7 +27,7 @@ plugin({
 const stub = await import("../stubs/world-hold-stub.mjs");
 // livechat.js takes its bus from ../base.js now (not core.js): drive THAT bus, or nothing reaches it
 const { bus } = await import("../../client/lib/base.js");
-const causes = await import("../../client/lib/realize/livechat.js");
+const causes = await import("../../client/lib/realize/live-chat.js");
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, extra = "") => {

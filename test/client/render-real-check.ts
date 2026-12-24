@@ -81,7 +81,7 @@ try {
   const FRAME_MS = Math.round(10000 * WAIT_SCALE);
   // after a section's first shot has compiled what it draws, a few frames and a short quiet stretch are enough
   const settle = async (what: string, min: number, quiet = 30) => {
-    await js(`const g = globalThis, [w, l, k] = await Promise.all([import('/lib/render/warmqueue.js'), import('/lib/render/loadwork.js'), import('/lib/sky/sky.js')]);
+    await js(`const g = globalThis, [w, l, k] = await Promise.all([import('/lib/render/warm-queue.js'), import('/lib/render/load-work.js'), import('/lib/sky/sky.js')]);
       g.__busy = () => { const s = w.warmStats(); return s.pending > 0 || s.running || l.laneBusy() || k.skyBusy(); };
       g.__s = { f0: g.__frames, last: g.__made.gl + g.__made.gpu, quiet: g.__frames }; return true;`);
     for (;;) {
@@ -108,7 +108,7 @@ try {
   await until("The sun is high in the sky, as it should be at noon.", () => js(`const { sun } = await import('/lib/core.js'); sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
     const d = sun.getWorldPosition(new sun.position.constructor()).sub(sun.target.getWorldPosition(new sun.position.constructor())).normalize(); return d.y > 0.5;`), { ms: 30000 });
   // one shot: the camera 6 m over the shadow spot, and where the shadow spot and the lit spot land in the frame
-  const shShot = (name: string) => js(`const { THREE, sun, renderer, camera } = await import('/lib/core.js'), { captureFrom } = await import('/lib/render/capture.js'), { rigDebug } = await import('/lib/render/lightrig.js'), { S, box } = globalThis.__sh;
+  const shShot = (name: string) => js(`const { THREE, sun, renderer, camera } = await import('/lib/core.js'), { captureFrom } = await import('/lib/render/capture.js'), { rigDebug } = await import('/lib/render/light-rig.js'), { S, box } = globalThis.__sh;
     sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
     const d = sun.getWorldPosition(new THREE.Vector3()).sub(sun.target.getWorldPosition(new THREE.Vector3())).normalize();
     const shadow = box.position.clone().addScaledVector(d, -(box.position.y - 0.03) / d.y);
@@ -118,7 +118,7 @@ try {
     const at = { shadow: px(shadow), lit: px(lit) }, r = rigDebug().shadows;   // projected before any await: the client's next frame moves the camera
     const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);
     return { url, error, gone, ...at, sunCasting: r.sunCasting, pref: r.pref, renderPath: globalThis.__syncGate?.renderPath ?? null, made: globalThis.__made.gl + globalThis.__made.gpu };`);
-  const setShadows = (on: boolean) => js(`(await import('/lib/render/lightrig.js')).setShadows(${on}); return true;`);
+  const setShadows = (on: boolean) => js(`(await import('/lib/render/light-rig.js')).setShadows(${on}); return true;`);
   await setShadows(true); await settle("the shadow scene", 60); await shShot("sh-warm"); await settle("the first shadow shot", 5, 10);
   const read = async (name: string) => { const r = await shShot(name), img = r.url ? shot(r.url, name) : null;
     const lit = img ? patch(img, r.lit[0], r.lit[1]) : null;
@@ -198,7 +198,7 @@ try {
   // reference is a floor spot as far from the lamp on its other side, so with no shadow both get the same light ----
   const night = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 0, rate: 0, weather: 'clear' }, merge: true });`);
   check("(setup) The test world's sky is set to a clear midnight.", night?.ok, JSON.stringify(night));
-  // a new world is founded with a light and a fill that no clock turns off (shared/defaultrig.js): out they go, or midnight isn't dark
+  // a new world is founded with a light and a fill that no clock turns off (shared/default-lighting.js): out they go, or midnight isn't dark
   const unlit = await js(`const { sendRequest } = await import('/lib/net.js'), a = await sendRequest('delete', { id: 'key-light' }), b = await sendRequest('set', { id: '@world', component: 'environment', value: { ambientLightColor: 0 }, merge: true }); return { ok: a?.ok && b?.ok, a, b };`);
   check("(setup) The world's founding light and its fill are out.", unlit?.ok, JSON.stringify(unlit));
   const lsSetup = await js(`const { THREE, scene } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), net = await import('/lib/net.js'), g = globalThis;
@@ -213,7 +213,7 @@ try {
     const id = made?.refs?.[0]?.id ?? null;
     g.__ls = { S, L, floor, box, id }; return { ok: made?.ok && !!id, id, made };`);
   check("(setup) A world lamp that asks for shadows is placed.", lsSetup?.ok, JSON.stringify(lsSetup));
-  const lsShot = (name: string) => js(`const { THREE, renderer, camera } = await import('/lib/core.js'), { captureFrom } = await import('/lib/render/capture.js'), { rigDebug } = await import('/lib/render/lightrig.js'), { L, box } = globalThis.__ls;
+  const lsShot = (name: string) => js(`const { THREE, renderer, camera } = await import('/lib/core.js'), { captureFrom } = await import('/lib/render/capture.js'), { rigDebug } = await import('/lib/render/light-rig.js'), { L, box } = globalThis.__ls;
     const toBox = box.position.clone().sub(L), shadow = L.clone().addScaledVector(toBox, (L.y - 0.03) / (L.y - box.position.y)); shadow.y = 0.03;
     const lit = shadow.clone(); lit.x = 2 * L.x - shadow.x;
     let url = null, error = null; try { globalThis.__ls.unpin?.(); delete globalThis.__ls.unpin; url = captureFrom(new THREE.Vector3(L.x, 6, L.z + 0.01), new THREE.Vector3(L.x, 0, L.z)); } catch (e) { error = e.message; }
@@ -246,7 +246,7 @@ try {
   check("(setup) The lamp's owner turns its shadows off.", lsOff0?.ok, JSON.stringify(lsOff0));
   // told to stop casting, a lamp fades its shadow out (casters.js FADE_MS) and then gives its map back: a fast machine draws the frames
   // settle asks for before that, and the picture shows the last of the shadow
-  await until("The lamp's shadow has faded out.", () => js("return (await import('/lib/render/lightrig.js')).rigDebug().shadows.places.every((p) => !String(p.holder).includes(globalThis.__ls.id));"), { ms: 30000 });
+  await until("The lamp's shadow has faded out.", () => js("return (await import('/lib/render/light-rig.js')).rigDebug().shadows.places.every((p) => !String(p.holder).includes(globalThis.__ls.id));"), { ms: 30000 });
   await settle("the lamp's shadows off", 5, 10);
   const lsOff = await lsRead("ls-off");
   const lsEv = JSON.stringify({ lsOn, lsMoved, lsSnap, lsOff }), ls1 = seen([lsOn]), ls2 = seen([lsOn, lsOff]), ls4 = seen([lsOn, lsMoved]), ls5 = seen([lsMoved, lsSnap]);
@@ -280,7 +280,7 @@ try {
     root.add(yellow); yellow.position.copy(root.worldToLocal(head.clone().addScaledVector(f, 1)));
     globalThis.__fp = { red, green, y0: y }; return true;`);
   await settle("the markers", 30);
-  const first = () => js(`const { capture } = await import('/lib/render/net_capture.js'), r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'), { renderer } = await import('/lib/core.js');
+  const first = () => js(`const { capture } = await import('/lib/render/net-capture.js'), r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'), { renderer } = await import('/lib/core.js');
     const root = r.avatar.root, shown = []; let v = root.visible;
     Object.defineProperty(root, 'visible', { configurable: true, get: () => v, set: (x) => { shown.push(x); v = x; } });
     let out; try { out = await capture({ follow: '${BODY}', view: 'first', frame: { pitch: 0 } }); } finally { delete root.visible; root.visible = v; }

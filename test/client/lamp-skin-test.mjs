@@ -1,5 +1,5 @@
 // A lamp inside a SKINNED body is located through the SKELETON, not by
-// rotating its bind-pose centre (client/lib/render/lightrig.js worldPosOf).
+// rotating its bind-pose centre (client/lib/render/light-rig.js worldPosOf).
 //
 // The symptom: a directional bias to a body's own lamp as it turned in place
 // (the light orbited its own mean by ~0.17m, inside a chest about 0.2m deep).
@@ -29,11 +29,11 @@ const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, 
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
 } });
 // the rig's own THREE, so Skeleton/Bone are the same classes it tests against
 const { THREE } = await import('../stubs/core-stub.mjs');
-const rig = await import('../../client/lib/render/lightrig.js');
+const rig = await import('../../client/lib/render/light-rig.js');
 
 const S = suite("lamp-skin");
 const check = (name, ok, note) => S.check(name, ok, note);

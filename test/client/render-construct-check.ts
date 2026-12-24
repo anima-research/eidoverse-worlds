@@ -71,7 +71,7 @@ try {
   const FRAME_MS = Math.round(10000 * WAIT_SCALE);
   // after a section's first shot has compiled what it draws, a few frames and a short quiet stretch are enough
   const settle = async (what: string, min: number, quiet = 30) => {
-    await js(`const g = globalThis, [w, l, k] = await Promise.all([import('/lib/render/warmqueue.js'), import('/lib/render/loadwork.js'), import('/lib/sky/sky.js')]);
+    await js(`const g = globalThis, [w, l, k] = await Promise.all([import('/lib/render/warm-queue.js'), import('/lib/render/load-work.js'), import('/lib/sky/sky.js')]);
       g.__busy = () => { const s = w.warmStats(); return s.pending > 0 || s.running || l.laneBusy() || k.skyBusy(); };
       g.__s = { f0: g.__frames, last: g.__made.gl + g.__made.gpu, quiet: g.__frames }; return true;`);
     for (;;) {
@@ -121,8 +121,8 @@ try {
   // ---- CL: this world has no terrain, so with its sky removed it is the construct: no sky is drawn, and the scene stands
   // at rest (core.js REST) as it does before any sky, under the construct's own dome (sky/construct.js), which is never
   // shown under a sky ----
-  const rest = () => js(`const { scene, sun, hemi, REST } = await import('/lib/core.js'), sky = await import('/lib/sky/sky.js'), con = await import('/lib/sky/construct.js');
-    return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), dome: con.constructSkyShown(), envNow: await (await import('/lib/sky/sky_baked.js')).environmentProbe(), want: REST.env, env: scene.environment?.name ?? null, exposure: (await import('/lib/core.js')).renderer.toneMappingExposure, bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
+  const rest = () => js(`const { scene, sun, hemi, REST } = await import('/lib/core.js'), sky = await import('/lib/sky/sky.js'), con = await import('/lib/sky/default-sky.js');
+    return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), dome: con.constructSkyShown(), envNow: await (await import('/lib/sky/sky-baked.js')).environmentProbe(), want: REST.env, env: scene.environment?.name ?? null, exposure: (await import('/lib/core.js')).renderer.toneMappingExposure, bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
       sun: sun.intensity, hemi: hemi.intensity, wantSun: REST.sun[1], wantHemi: REST.hemi[2], impl: sky.skyImpl(), logged: !!sky.loggedSky() };`);
   const drawn = await rest();
   const gone2 = await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
@@ -155,7 +155,7 @@ try {
       level[0] > level[2] * 1.5 && level[2] > level[1] * 1.3 && up[2] > up[0] * 2 && !!night && night[1][0] < 0.1 && night[1][0] > 0, JSON.stringify({ noon, night })); }
   // ---- EN4: that image is only reflected. A mirror ball shows the sky; a rough box, on its shaded side and on top, is what it
   // is with a black environment, to a level: the hemisphere is this sky's light on it, and a world lit so keeps its look ----
-  const en4 = (name: string, black: boolean) => js(`const { THREE, scene, renderer, camera } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), B = await import('/lib/sky/sky_baked.js'), g = globalThis;
+  const en4 = (name: string, black: boolean) => js(`const { THREE, scene, renderer, camera } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), B = await import('/lib/sky/sky-baked.js'), g = globalThis;
     const S = c.myState.pos.clone().add(new THREE.Vector3(-8, 0, -8)); S.y = 0;
     if (!g.__en4) { const M = (p) => new THREE.MeshStandardNodeMaterial(p), box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), M({ color: 0x808080, roughness: 0.8 })), ball = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 24), M({ color: 0xffffff, roughness: 0.05, metalness: 1 }));
       box.position.set(S.x, 0.5, S.z); ball.position.set(S.x + 1.6, 0.5, S.z); scene.add(box, ball); g.__en4 = [box, ball]; }
@@ -230,7 +230,7 @@ try {
     .then((r: any) => { const img = r.url ? shot(r.url, name) : null; return { ...r, url: undefined, floorC: img ? patch(img, r.floor[0], r.floor[1]) : null, behindC: img ? patch(img, r.behind[0], r.behind[1]) : null }; });
   const dry0 = await view("wa-dry");
   const wet = await req("set", { id: "@world", component: "water", value: { level: 30, color: 0x2a7f9f, opacity: 0.6 } });
-  await until("The eye is under the water.", async () => (await js(`return (await import('/lib/realize/watervolumes.js')).waterDebug().background;`)) === true, { ms: 30000 }).catch(() => null);
+  await until("The eye is under the water.", async () => (await js(`return (await import('/lib/realize/water-volumes.js')).waterDebug().background;`)) === true, { ms: 30000 }).catch(() => null);
   await settle("the water", 30);
   const under = await rest();
   const wa = await view("wa-under");
@@ -243,7 +243,7 @@ try {
   const skyUp = await req("sky", { hours: 12, rate: 0, clouds: "clear" });
   await until("A sky is drawn again.", async () => (await rest()).impl !== null, { ms: 90000 }).catch(() => null);
   const dry = await req("delete", { id: "@world", component: "water" });
-  await until("The water is gone.", async () => (await js(`return (await import('/lib/realize/watervolumes.js')).waterDebug().background;`)) !== true, { ms: 30000 }).catch(() => null);
+  await until("The water is gone.", async () => (await js(`return (await import('/lib/realize/water-volumes.js')).waterDebug().background;`)) !== true, { ms: 30000 }).catch(() => null);
   await settle("the water gone", 30);
   const dryUnderSky = await rest();
   const noSky = await req("delete", { id: "@world", component: "sky" });

@@ -10,7 +10,7 @@
 //                                               can't finish in it is red
 //   bun test/protocol/scale-check.ts --mutants       remove each new gate in turn (a copy of the tree): its cases must go red;
 //                                               a no-op control mutation must stay green
-// Cases (worlds open as the server opens them: server/livehost.ts):
+// Cases (worlds open as the server opens them: server/live-host.ts):
 //   S   scale: ten requests, each run once: at 72 (the Commons' size) their replies, and at 2 000 their counted work: delete
 //       (with what rested on it set down), a 3.5 m step of a tracked body, check {}, place on a table scaled 20× (a builder;
 //       a basic-role participant is refused), look, create, set, a batch of 50 creates, grab (with what rests on it set down). S4–S6
@@ -19,7 +19,7 @@
 //   Q   the gates in front of the work: a basic-role participant's place on a 1000× table is refused at once; a search that can't end
 //       inside the work budget is refused (too-costly), and so is one past the work clock; check {} on a heap likewise, while
 //       a write into it still lands;
-//       reads per connection (server/readmeter.ts); settling orphaned holds at load is bounded
+//       reads per connection (server/read-meter.ts); settling orphaned holds at load is bounded
 //   C   capacity: @world.capacity.entities (and its default; sockets count like any entity), and guests together
 //       (capacity.guestEntities)
 //   I   indoors: a refused move is never logged; a house measured from its triangles can be walked into through its door
@@ -36,10 +36,10 @@ import { suite } from "../gate/suite.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
 
 import { CAPACITY, CAPACITY_CEILING } from "../../shared/protocol/authority.js";
-import { COMPONENTS } from "../../shared/protocol/componentspec.js";
+import { COMPONENTS } from "../../shared/protocol/component-spec.js";
 import { labClock, pinned } from "../gate/clock.ts";
 import { counted as countWork } from "../gate/counted.ts";
-import { LAB_CATALOGUE } from "../harness/labmodels.js";
+import { LAB_CATALOGUE } from "../harness/lab-models.js";
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 const BASE = "d374d2ef";
@@ -52,17 +52,17 @@ const BACKSTOP_MS = 2000;
 const MUTANTS: [string, string, string | [string, string, string?][], string, string[]][] = [
   ["supportBelow asks the index", "shared/protocol/authority/spatial.js", "  for (const id of near(st, [x, -Infinity, z], [x, Infinity, z])) {\n    if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) {\n    if (ignore.has(id)) continue;\n    for (const s of ownSurfaces(st, id))", ["S3"]],
   ["supportUnder asks the index", "shared/protocol/authority/spatial.js", "  for (const id of near(st, [b.min[0], -Infinity, b.min[2]], [b.max[0], Infinity, b.max[2]])) { if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) { if (ignore.has(id)) continue;\n    for (const s of ownSurfaces(st, id))", ["S3"]],
-  ["warnings: each thing against what its box meets", "shared/protocol/authority/followups.js", "for (const o of near(st, g.q.min, g.q.max)) { if (fam.has(o)) continue; const go = ix.rec.get(o);", "for (const o of Object.keys(st.entities)) { if (fam.has(o) || !ix.rec.has(o)) continue; const go = ix.rec.get(o);", ["S3", "S5"]],
+  ["warnings: each thing against what its box meets", "shared/protocol/authority/follow-ups.js", "for (const o of near(st, g.q.min, g.q.max)) { if (fam.has(o)) continue; const go = ix.rec.get(o);", "for (const o of Object.keys(st.entities)) { if (fam.has(o) || !ix.rec.has(o)) continue; const go = ix.rec.get(o);", ["S3", "S5"]],
   ["a step asks the index (the old per-sub-step scan of every thing back)", "shared/protocol/authority/physics.js", [["const swept = near(st, lo, hi);", "const swept = null;"], ["for (const id of cands ?? near(st, box.min, box.max)) {", "for (const id of Object.keys(st.entities)) {"], ["    if (hitsIx(st, box, id, 0.01)) return id; }", "    if (ownHits(box, st, id, 0.01)) return id; }"], ["import { descendants, localFrom, worldT } from \"./math.js\";", "import { descendants, localFrom, ownHits, worldT } from \"./math.js\";"]], "", ["S3", "S6"]],
   ["delete asks the index (the old set-down scan back: every thing, every support)", "shared/protocol/authority/writes.js", [["for (const id of Object.keys(after.entities)) { if (!over.has(id)) continue; const b = objectAabb(after, id);", "for (const id of Object.keys(after.entities)) { const b = objectAabb(after, id);"], ["  for (const id of near(st, [x, -Infinity, z], [x, Infinity, z])) {\n    if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) {\n    if (ignore.has(id)) continue;\n    for (const s of ownSurfaces(st, id))", "shared/protocol/authority/spatial.js"]], "", ["S3"]],
-  ["grab asks the index (the old scan for what rests on it back)", "shared/protocol/authority/bodyverbs.js", [["if (fam.has(k) || !over.has(k)) return false;", "if (fam.has(k)) return false;"], ["  for (const id of near(st, [b.min[0], -Infinity, b.min[2]], [b.max[0], Infinity, b.max[2]])) { if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) { if (ignore.has(id)) continue;\n    for (const s of ownSurfaces(st, id))", "shared/protocol/authority/spatial.js"]], "", ["S3"]],
+  ["grab asks the index (the old scan for what rests on it back)", "shared/protocol/authority/body-verbs.js", [["if (fam.has(k) || !over.has(k)) return false;", "if (fam.has(k)) return false;"], ["  for (const id of near(st, [b.min[0], -Infinity, b.min[2]], [b.max[0], Infinity, b.max[2]])) { if (ignore.has(id)) continue;\n    for (const s of ix.rec.get(id).surfs)", "  for (const id of Object.keys(st.entities)) { if (ignore.has(id)) continue;\n    for (const s of ownSurfaces(st, id))", "shared/protocol/authority/spatial.js"]], "", ["S3"]],
   ["place: nearest first, stopping when no ring can be nearer", "shared/protocol/authority/writes.js", "            if (lb > best.d) break; }", "            }", ["S1", "S3", "Q6"]],
   ["place: the one gate before solving", "shared/protocol/authority/writes.js", "if (!a.__made) admit(ctx.w, ctx.st, { actor: ctx.actor }, [setOp(a.id, \"transform\", COMPONENTS.transform.defaults)]);", "", ["Q1"]],
   ["previews and batches copy only what they touch (the deep copy per preview back)", "shared/protocol/authority/storage.js", [["const scratch = (st, ops) => { const s = applyCow(cowState(st), ops);", "const scratch = (st, ops) => { const s = applyInPlace(cloneState(st), ops);"], ["all.push(...ops); st = applyCow(work, ops); forget(st);", "all.push(...ops); st = scratch(st, ops);", "shared/protocol/authority/verbs.js"], ["import { VOLATILE, createOps, delOp, nonce16, setOp } from \"./storage.js\";", "import { VOLATILE, createOps, delOp, nonce16, setOp, scratch } from \"./storage.js\";", "shared/protocol/authority/verbs.js"]], "", ["S3"]],
   ["place: its family through the index (the walk of every thing's parent chain back)", "shared/protocol/authority/writes.js", "  const fam = familyOf(st, a.id, 32);", "  const fam = new Set([a.id, ...descendants(st, a.id)]);", ["S7"]],
   ["returns: the things that return, once per state (the scan of every thing per request back)", "shared/protocol/authority/manipulate.js", "  if (!VOLATILE.has(st.entities)) RETURNERS.set(st.entities, a); return a; };", "  return a; };", ["S7"]],
   ["socket rules: a write that touches no socket asks the state before's socket children", "shared/protocol/authority/gate.js", "socketRules(s, new Set(norm.map((o) => o.id)), st)", "socketRules(s, new Set(norm.map((o) => o.id)))", ["S7"]],
-  ["shapes: no preview when no op can stamp one", "shared/protocol/authority/followups.js", "o.comp === \"physics-engine\")) return ops;", "o.comp === \"physics-engine\") && false) return ops;", ["S7"]],
+  ["shapes: no preview when no op can stamp one", "shared/protocol/authority/follow-ups.js", "o.comp === \"physics-engine\")) return ops;", "o.comp === \"physics-engine\") && false) return ops;", ["S7"]],
   ["homes: no preview when nothing it weighs wants a home", "shared/protocol/authority/manipulate.js", "o.comp === \"grabbable\")))) return ops;", "o.comp === \"grabbable\"))) && false) return ops;", ["S7"]],
   ["place: a ring's sides bound its distance", "shared/protocol/authority/writes.js", "if (lb > best.d) break; }", "if (lb > best.d + 1e9) break; }", ["Q6"]],
   ["the work budget", "shared/protocol/authority/spatial.js", "if ((CTX.work.left -= n) < 0) trip(", "if (false) trip(", ["Q2", "Q3"]],
@@ -71,33 +71,33 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["the work clock says busy, not too-costly", "shared/protocol/authority/spatial.js", "if (W.spent === \"busy\") refuse(\"busy\"", "if (false) refuse(\"busy\"", ["Q2c"]],
   ["a world's own work clock", "shared/protocol/authority.js", "until: clockMs() + (w.workClockMs ?? WORK_BUDGET.ms), k: 0 });", "until: clockMs() + WORK_BUDGET.ms, k: 0 });", ["Q2c"]],
   ["durable writes run off the work clock", "shared/protocol/authority/ctx.js", "work.offClock = false; work.until += ms;", "work.offClock = false;", ["Q2d"]],
-  ["r4: the busy meter doesn't bill a durable write's disk wait (MUST 2)", "server/worldlog.ts", "performance.now() - t0 - (DISK.ms - disk0))", "performance.now() - t0)", ["Q4e"]],
+  ["r4: the busy meter doesn't bill a durable write's disk wait (MUST 2)", "server/world-log.ts", "performance.now() - t0 - (DISK.ms - disk0))", "performance.now() - t0)", ["Q4e"]],
   ["r4: a disk wait is counted as one", "shared/protocol/authority/ctx.js", "if (disk) DISK.ms += ms;", "", ["Q4e"]],
-  ["a write's warnings never refuse it", "shared/protocol/authority/followups.js", "if (strict || !(e instanceof Refusal) || (e.code !== \"too-costly\" && e.code !== \"busy\")) throw e;", "throw e;", ["Q3"]],
+  ["a write's warnings never refuse it", "shared/protocol/authority/follow-ups.js", "if (strict || !(e instanceof Refusal) || (e.code !== \"too-costly\" && e.code !== \"busy\")) throw e;", "throw e;", ["Q3"]],
   ["look walks the children map", "shared/protocol/authority/reads.js", "for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };", "for (const k of Object.keys(st.entities).filter((x) => st.entities[x].c.parent?.to === id)) tree(k, fold ? d : d + 1, n + 1); };", ["S4"]],
   ["capacity.entities", "shared/protocol/authority/capacity.js", "if (after > before && after > cap.entities) refuse(\"full\"", "if (false) refuse(\"full\"", ["C1", "C2"]],
   ["capacity.guestEntities, all guests together", "shared/protocol/authority/capacity.js", "if (made <= gone || g - gone + made <= cap.guestEntities) return;", "return;", ["C3", "C3b"]],
   ["a refused move is never logged", "shared/protocol/authority.js", [["    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(actEntry(w, actor, verb, { refused: { code } }));\n"], ["const PRESENCE_VERBS = new Set([\"move\", \"drive\",", "const PRESENCE_VERBS = new Set([\"drive\","]], "", ["I1"]],
   ["solids: an enclosed cell is solid", "server/solids.ts", "const solid = (c: number) => occ[c] === 1 || out[c] === 0;", "const solid = (c: number) => occ[c] === 1;", ["I3"]],
   ["solids: cells merge only where their bounds line up", "server/solids.ts", "while (i1 + 1 < nx && free(i1 + 1, j, k) && same(idx(i1 + 1, j, k), s0, 1) && same(idx(i1 + 1, j, k), s0, 2)) i1++;", "while (i1 + 1 < nx && free(i1 + 1, j, k)) i1++;", ["I2"]],
-  ["the catalogue measures solids", "server/modelcatalogue.ts", "...(sum!.solids ? { solids: sum!.solids } : {})", "", ["I4"]],
+  ["the catalogue measures solids", "server/model-catalogue.ts", "...(sum!.solids ? { solids: sum!.solids } : {})", "", ["I4"]],
   ["a nested request keeps the outer call's queues", "shared/protocol/authority.js", "w.changedQ = wq.changedQ; w.sayQ = wq.sayQ; w.heldQ = wq.heldQ; ", "", ["R1"]],
   ["a nested request keeps the outer call's release queue", "shared/protocol/authority.js", "w.heldQ = wq.heldQ; w.now", "w.now", ["R1"]],
-  ["a nested leave keeps the outer leave's flag", "shared/protocol/authority/bodyverbs.js", "w.leaving = wasLeaving ?? null; }", "w.leaving = null; }", ["R2"]],
-  ["settling orphans: at most ORPHANS.holders", "shared/protocol/authority/scriptrun.js", "if (holders.length > ORPHANS.holders) {", "if (false) {", ["Q5"]],
-  ["reads per connection: how many", "server/readmeter.ts", "if (!timeOnly && a.length >= limits.n) return", "if (false) return", ["Q4"]],
-  ["reads per connection: how long", "server/readmeter.ts", "if (ms >= limits.ms) return", "if (false) return", ["Q4"]],
+  ["a nested leave keeps the outer leave's flag", "shared/protocol/authority/body-verbs.js", "w.leaving = wasLeaving ?? null; }", "w.leaving = null; }", ["R2"]],
+  ["settling orphans: at most ORPHANS.holders", "shared/protocol/authority/script-run.js", "if (holders.length > ORPHANS.holders) {", "if (false) {", ["Q5"]],
+  ["reads per connection: how many", "server/read-meter.ts", "if (!timeOnly && a.length >= limits.n) return", "if (false) return", ["Q4"]],
+  ["reads per connection: how long", "server/read-meter.ts", "if (ms >= limits.ms) return", "if (false) return", ["Q4"]],
   ["a derived index re-files what rides on a change", "shared/protocol/authority/spatial.js", "for (const k of pk.get(t) ?? []) if (!touched.has(k)) todo.push(k);", "", ["G2"]],
   ["the work meter stays a count: spend(Infinity) refuses without adding to it", "shared/protocol/authority/spatial.js", "if (Number.isFinite(n)) WORK_METER.units += n;", "WORK_METER.units += n;", ["Q2b"]],
-  ["the busy meter's cap as shipped", "server/requestwire.ts", "ms: scaledMs(3000, 10_000)", "ms: scaledMs(30000, 10_000)", ["Q4c"]],
+  ["the busy meter's cap as shipped", "server/request-wire.ts", "ms: scaledMs(3000, 10_000)", "ms: scaledMs(30000, 10_000)", ["Q4c"]],
   ["a drive sample is charged to the busy meter", "server/messages.ts", "const { r: got, no } = chargeBusy(c, () => w.log!.requestSync(", "const { r: got, no } = ((c: any, f: any) => ({ r: f(), no: null }))(c, () => w.log!.requestSync(", ["Q4d"]],
   ["r4: a drive the busy meter refuses snaps to the pose that stands (SHOULD 3)", "server/messages.ts", "refused: { ...no, pose: w.log!.live ? standingPose(w.log!.live, msg.id, actor) : null } }", "refused: no }", ["Q4d"]],
   ["r5: standingPose answers only the sender's own lease, never another lease or hidden entity (MUST 2)", "shared/protocol/authority/drive.js", "return L?.by === actor && L.pose ? { pos: L.pose.pos.slice(), q: L.pose.q.slice() } : null;", "return L?.pose ? { pos: L.pose.pos.slice(), q: L.pose.q.slice() } : null;", ["Q4d"]],
-  ["whois is on the busy meter", "server/requestwire.ts", "      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", "      if (verb === \"whois\") { reply(whois(w, args)); return; }\n      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", ["Q4d"]],
-  ["a whois is charged its own time on the busy meter", "server/requestwire.ts", "r = whois(w, args); spent.ms = performance.now() - t0;", "r = whois(w, args);", ["Q4d"]],
-  ["the busy meter checks each request", "server/requestwire.ts", "?? busy.check(c, Date.now()); if (no)", "?? null; if (no)", ["Q4c"]],
-  ["the busy meter is told how long each request took", "server/requestwire.ts", "if (mark) mark.ms = ms; spent.ms = ms;", "if (mark) mark.ms = ms;", ["Q4c"]],
-  ["reads per connection: a read is charged when it answers", "server/readmeter.ts", "set ms(v: number) { this.#ms = v; this.t = this.clock(); }", "set ms(v: number) { this.#ms = v; }", ["Q4b"]],
+  ["whois is on the busy meter", "server/request-wire.ts", "      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", "      if (verb === \"whois\") { reply(whois(w, args)); return; }\n      { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(", ["Q4d"]],
+  ["a whois is charged its own time on the busy meter", "server/request-wire.ts", "r = whois(w, args); spent.ms = performance.now() - t0;", "r = whois(w, args);", ["Q4d"]],
+  ["the busy meter checks each request", "server/request-wire.ts", "?? busy.check(c, Date.now()); if (no)", "?? null; if (no)", ["Q4c"]],
+  ["the busy meter is told how long each request took", "server/request-wire.ts", "if (mark) mark.ms = ms; spent.ms = ms;", "if (mark) mark.ms = ms;", ["Q4c"]],
+  ["reads per connection: a read is charged when it answers", "server/read-meter.ts", "set ms(v: number) { this.#ms = v; this.t = this.clock(); }", "set ms(v: number) { this.#ms = v; }", ["Q4b"]],
   ["capacity: an owner's value at or below this server's ceiling", "shared/protocol/authority/checks.js", "if (Number.isFinite(v[k]) && v[k] > n) refuse(\"bounds\"", "if (false) refuse(\"bounds\"", ["C2", "C2a"]],
   ["the index looks in every cell the query's box spans", "shared/protocol/authority/spatial.js", "const x0 = cellOf(min[0]), x1 = cellOf(max[0]),", "const x0 = cellOf(min[0]), x1 = cellOf(min[0]),", ["G3"]],
   ["CONTROL (no-op: must stay green)", "shared/protocol/authority.js", "export { posAt, worldOf, seal, readback } from \"./authority/storage.js\";", "export {  posAt, worldOf, seal, readback } from \"./authority/storage.js\";", []],
@@ -149,10 +149,10 @@ const imp1 = async (...ps: string[]) => { let err: unknown; for (const p of ps) 
 const D = await imp1("shared/protocol/authority.js", "shared/" + "v4/door.js");   // (split: the base's path, not a stale one)
 // fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (mutants, control) imports another instance
 D.fixtureIds?.(true);
-const L = await imp1("server/livehost.ts", "server/" + "v4/live.ts");
+const L = await imp1("server/live-host.ts", "server/" + "v4/live.ts");
 const SB = await imp1("shared/protocol/sandbox.js", "shared/" + "v4/sandbox.js");
 const SOL = await imp1("server/solids.ts", "server/" + "v4/solids.ts").catch(() => null);         // absent at the base commit
-const RM = await imp1("server/readmeter.ts", "server/" + "v4/readmeter.ts").catch(() => null);       // absent at the base commit
+const RM = await imp1("server/read-meter.ts", "server/" + "v4/readmeter.ts").catch(() => null);       // absent at the base commit
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("scale");
 
@@ -344,7 +344,7 @@ const cases: Case[] = [
         unchecked: mk.r?.warnings?.find((x: any) => x.kind === "unchecked")?.things ?? 0, why: c.r?.refused?.reason }; },
     // the refusal names what it was checking
     good: (o) => o.check === "too-costly" && o.units >= o.budget && o.units <= o.budget + 1000 && /^checking \d+ things would take more of the authority's time/.test(o.why ?? "") && o.ms <= o.bound && o.one === "ok" && o.oneMs <= o.bound && o.batch === "ok" && o.made && o.unchecked > 0 && o.batchMs <= 2 * o.bound },
-  { id: "Q4", what: "reads are metered per connection (server/readmeter.ts): 300 in 10 s, or 1.5 s of the authority's time, then refused (rate) until the window moves", run() {
+  { id: "Q4", what: "reads are metered per connection (server/read-meter.ts): 300 in 10 s, or 1.5 s of the authority's time, then refused (rate) until the window moves", run() {
       if (!RM) return { missing: true };
       const m = RM.readMeter(); const a = {}, b = {}; let t = 1000; const out: any = {};
       for (let i = 0; i < RM.READ.n; i++) { if (m.check(a, t)) return { refusedEarly: i }; m.record(a, t); }
@@ -359,7 +359,7 @@ const cases: Case[] = [
       return { then: m.check(a, clock + 1)?.code ?? "ok", gone: m.check(a, clock + RM.READ.window + 1)?.code ?? "ok" }; },
     good: (o) => o.then === "rate" && o.gone === "ok" },
   { id: "Q4c", what: "each connection may use 3 s of the authority's time in 10 s, the shipped cap (EIDO_METER_SCALE 1). After that, its next request is refused with \"rate\"", async run() {
-      const RW = await imp1("server/requestwire.ts").catch(() => null); if (!RM?.authorityTime || !RW) return { missing: true };
+      const RW = await imp1("server/request-wire.ts").catch(() => null); if (!RM?.authorityTime || !RW) return { missing: true };
       const me: any = { id: "me", actorId: "u-meterbusymeterbusyme" };
       const w: any = { name: "meter", clients: new Set([me]), debug: () => {}, log: { roleOf: () => null, bannedHere: () => false, mutedHere: () => false,
         request: async () => { const r = { ok: true }; RM.authorityTime.set(r, 1000 * RM.METER_SCALE); return r; } } }; me.world = w;
@@ -372,7 +372,7 @@ const cases: Case[] = [
       return { got, why: why[3], scale: RM.METER_SCALE, cap: 3000 * RM.METER_SCALE }; },
     good: (o) => o.scale === 1 && o.cap === 3000 && o.got?.join() === "ok,ok,ok,rate" && (o.why ?? "").includes(`took ${o.cap} ms of the server's time in 10 s (at most ${o.cap};`) },
   { id: "Q4d", what: "a drive sample and a whois are on the busy meter too (Carbon 12-16): three drives that each held the authority 1 s leave the connection's next request refused \"rate\", and a whois then is refused, not answered; a fourth drive snaps its lease holder to the pose that stands, while a refused drive naming another driver's lease or a hidden entity leaks no pose; a whois is charged its own time, so one that held the authority for the whole cap leaves the next request refused", async run() {
-      const RW = await imp1("server/requestwire.ts").catch(() => null), MS = await imp1("server/messages.ts").catch(() => null); if (!RM?.authorityTime || !RW || !MS) return { missing: true };
+      const RW = await imp1("server/request-wire.ts").catch(() => null), MS = await imp1("server/messages.ts").catch(() => null); if (!RM?.authorityTime || !RW || !MS) return { missing: true };
       const me: any = { id: "me", actorId: "u-meterdrivemeterdrive" }; let drives = 0; const sent: any[] = [];
       const w: any = { name: "meter", clients: new Set([me]), debug: () => {}, broadcast: () => {}, log: { roleOf: () => null, bannedHere: () => false, mutedHere: () => false, knownIds: () => [],
         live: { presence: { drives: { cart: { by: me.actorId, pose: { pos: [1, 2, 3], q: [0, 0, 0, 1] } }, other: { by: "u-otherdriverotherdriv", pose: { pos: [7, 8, 9], q: [0, 0, 0, 1] } } } },
@@ -403,11 +403,11 @@ const cases: Case[] = [
         req: req.reply?.refused?.code ?? "ok", who: who.reply?.refused?.code ?? (who.reply?.ok ? "answered" : "?"),
         slow, slowWho: slowWho.reply?.ok === true ? "answered" : slowWho.reply?.refused?.code ?? "?", after: after.reply?.refused?.code ?? "ok" }; },
     good: (o) => o.drives === 3 && o.snaps === 3 && o.snapTo === "[[1,2,3],[0,0,0,1]]" && o.otherPose === null && o.hiddenPose === null && o.req === "rate" && o.who === "rate" && o.slow === 1 && o.slowWho === "answered" && o.after === "rate" },
-  { id: "Q4e", what: `the busy meter bills the authority's work, not its disk (Carbon r3 MUST 2, Windows SH7): a served world (server/worldlog.ts) whose every fsync takes ${SLOW_FSYNC_MS * 3} ms answers six writes in a row on one connection, none refused "rate", each billed well under its fsync`, run() {
-      if (!fs.existsSync(TREE + "server/worldlog.ts")) return { missing: true };
+  { id: "Q4e", what: `the busy meter bills the authority's work, not its disk (Carbon r3 MUST 2, Windows SH7): a served world (server/world-log.ts) whose every fsync takes ${SLOW_FSYNC_MS * 3} ms answers six writes in a row on one connection, none refused "rate", each billed well under its fsync`, run() {
+      if (!fs.existsSync(TREE + "server/world-log.ts")) return { missing: true };
       const dir = path.join(root, "q4e-worlds"); fs.mkdirSync(dir, { recursive: true });
       const code = `import fs from "node:fs"; const T = process.env.Q4E_TREE;
-        const { WorldLog, foundWorld } = await import(T + "server/worldlog.ts"); const RW = await import(T + "server/requestwire.ts"), RM = await import(T + "server/readmeter.ts");
+        const { WorldLog, foundWorld } = await import(T + "server/world-log.ts"); const RW = await import(T + "server/request-wire.ts"), RM = await import(T + "server/read-meter.ts");
         const { owner } = foundWorld(process.env.WORLDS_DIR + "/slow", "slow", "builder"); const log = new WorldLog("slow");
         const f0 = fs.fsyncSync; let fsyncs = 0; fs.fsyncSync = (fd) => { fsyncs++; const t = performance.now() + ${SLOW_FSYNC_MS * 3}; while (performance.now() < t); return f0(fd); };   // a slow disk, as slowDisk spins
         const c = {}, got = [], billed = []; const t0 = performance.now();
@@ -473,7 +473,7 @@ const cases: Case[] = [
       return { per: [/^the whole world's entities/.test(D.entities ?? ""), /^all account-less people's entities together/.test(D.guestEntities ?? ""), /^one worn avatar's/.test(D.avatar ?? ""), /not enforced/.test(D.avatar ?? ""), /not enforced/.test(H), /sockets included/.test(D.entities ?? "")], fields: Object.keys(COMPONENTS.capacity.fields), cap: Object.keys(CAPACITY), def, rng, unset, set: code(set), avatar: after?.avatar, entities: after?.entities, guestEntities: after?.guestEntities, low: code(low), high: code(high), builder: code(builder), gone: code(gone), kept: cap()?.avatar, stored: Object.keys(cap() ?? {}).sort() }; },
     good: (o) => o.per.every(Boolean) && JSON.stringify(o.fields) === '["entities","guestEntities","avatar","shaderKB"]' && JSON.stringify(o.cap) === JSON.stringify(o.fields) && o.def === CAPACITY.avatar && o.def === 2000 && o.rng?.min === 1 && o.rng?.max === 5000 && o.unset === null && o.set === "ok" && o.avatar === 3000 && o.entities === undefined && o.guestEntities === undefined
       && o.low === "bounds" && o.high === "bounds" && o.builder === "rights" && o.gone !== "ok" && o.kept === 3000 && JSON.stringify(o.stored) === '["avatar"]' && !COMPONENTS.capacity.defaults },
-  { id: "C2s", what: `capacity.shaderKB (Rab 12-01: one shader stage's generated source at most, in KB; a WebGL client draws a longer one plain): unset it reads ${CAPACITY.shaderKB}, the engine's default (shared/shaderbudget.js), which schema reports; the owner sets any whole number from 1 up, with NO ceiling (100000 is admitted); 0 is refused (bounds); a builder may not; only that field is stored; its docs say per what first`, run(s) { cast(s);
+  { id: "C2s", what: `capacity.shaderKB (Rab 12-01: one shader stage's generated source at most, in KB; a WebGL client draws a longer one plain): unset it reads ${CAPACITY.shaderKB}, the engine's default (shared/shader-budget.js), which schema reports; the owner sets any whole number from 1 up, with NO ceiling (100000 is admitted); 0 is refused (bounds); a builder may not; only that field is stored; its docs say per what first`, run(s) { cast(s);
       const cap = () => s.w().state().entities["@world"]?.c.capacity;
       const old = s.call("olive", "set", { id: "@world", component: "capacity", value: { entities: 12000 } }, 20000);
       const unset = cap()?.shaderKB ?? null, oldKept = cap()?.entities;
@@ -686,7 +686,7 @@ function scenario() {
   return out;
 }
 async function realGlbs() {
-  const C = await import(TREE + "server/modelcatalogue.ts"); const { LIBRARY_DIR } = await import(TREE + "server/config.ts");
+  const C = await import(TREE + "server/model-catalogue.ts"); const { LIBRARY_DIR } = await import(TREE + "server/config.ts");
   const [tower, box] = I4_GLBS;
   if (!I4_GLBS.every((g) => fs.existsSync(path.join(LIBRARY_DIR, g)))) return { skipped: true, why: `the library isn't on this host (${LIBRARY_DIR})` };
   await C.warm([tower, box]);

@@ -1,26 +1,26 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, statSync, statfsSync, rmSync, unlinkSync } from "node:fs";
-import { addressOf } from "./peer.ts";
+import { addressOf } from "./client-address.ts";
 import { bearerOf, principalStillHolds } from "./caller.ts";
 import { join, basename, dirname, relative } from "node:path";
 import { JOIN_TOKEN, UPLOAD_CAP, IMAGE_CAP, ROOT, OPT_DIR, PATCH_DIR, STORE_MIN, LIBRARY_DIR, SKIP_OPT_SWEEP, OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, optChildTimeoutMs, optStopGraceMs } from "./config.ts";
 import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, verdictStands, freshOver, diskIdentity, sourceSidecar, recordedSource, sameIdentity, verdictMarker, readVerdict, KTX2_RECIPE, LOD_RECIPE } from "./store-variants.ts";
 import { worldCaller } from "./auth.ts";
 import { worlds } from "./world.ts";
-import { atomicWrite } from "./fsutil.ts";
+import { atomicWrite } from "./fs-util.ts";
 import { storeNew, mkdirDurable, replaceDurable, syncFile, syncDir } from "./durable.ts";
 import { ingestHeightmap } from "./heightmap.ts";
-import { decodeBake, MAX_BYTES } from "../shared/gibake.js";
-import { decodeLightmap, MAX_BYTES as MAX_LIGHTMAP_BYTES } from "../shared/gilightmap.js";
+import { decodeBake, MAX_BYTES } from "../shared/gi-bake.js";
+import { decodeLightmap, MAX_BYTES as MAX_LIGHTMAP_BYTES } from "../shared/gi-lightmap.js";
 import { readCappedBytes } from "./request-body.ts";
-import { checkFile } from "./buildcheck-queue.ts";
+import { checkFile } from "./build-check-queue.ts";
 import { envNumber } from "./limits.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { avatarDefs } from "./defs.ts";
-import { resolveLibFile } from "./libfile.ts";
-import { bodyProfileForAvatarPath } from "./vrmheight.ts";
-import { bodyTagsFromGltf } from "../shared/bodytags.js";
-import { ipBucketKey } from "./clientlog.ts";
-import { disposable } from "./disposable.ts";
+import { resolveLibFile } from "./lib-file.ts";
+import { bodyProfileForAvatarPath } from "./vrm-height.ts";
+import { bodyTagsFromGltf } from "../shared/body-tags.js";
+import { ipBucketKey } from "./client-log.ts";
+import { disposable } from "./oom-killable.ts";
 
 type UploadSrv = { requestIP(req: Request): { address: string } | null };
 
@@ -475,7 +475,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
     console.log(`[upload] heightmap ${r.grid} (${r.w}×${r.h}, ${r.bits}-bit) by ${upBy}`);
     return new Response(JSON.stringify(r), { headers: { "content-type": "application/json" } });
   }
-  // a gi-volume's stored bake (shared/gibake.js; docs/design/STORED-GI-BAKE.md) and the lightmap one names (shared/gilightmap.js):
+  // a gi-volume's stored bake (shared/gi-bake.js; docs/design/STORED-GI-BAKE.md) and the lightmap one names (shared/gi-lightmap.js):
   // read whole and checked before it is kept
   if (bakeCap !== null) {
     const map = url.searchParams.get("as") === "gi-lightmap" ? decodeLightmap(body) : null, bake = map ? null : decodeBake(body), error = map?.error ?? bake?.error;

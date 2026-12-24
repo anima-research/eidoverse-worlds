@@ -1,4 +1,4 @@
-// WHICH LAMPS THROW SHADOWS, AND WHAT THE REST DO (client/lib/render/shadowplaces.js, lightrig.js, lampshadows.js).
+// WHICH LAMPS THROW SHADOWS, AND WHAT THE REST DO (client/lib/render/shadow-places.js, lightrig.js, lampshadows.js).
 //
 // R, 12-23, in a closed room of three shadowed spots: "this strange effect where the light doesn't shine through the wall at some
 // angles, but rotate just a bit and it does". Two lamps could cast at once and the view chose which. What this pins:
@@ -18,13 +18,13 @@ const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, 
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
 } });
 localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { tier: 'high' } }));
 const { THREE, camera, renderer, scene, sun } = await import('../stubs/core-stub.mjs');
-const rig = await import('../../client/lib/render/lightrig.js');
+const rig = await import('../../client/lib/render/light-rig.js');
 const { settings } = await import('../../client/lib/settings.js');
-const { placesFor, makePlaces, seatLamps, arrive, STAY_M, FAR_PLACES } = await import('../../client/lib/render/shadowplaces.js');
+const { placesFor, makePlaces, seatLamps, arrive, STAY_M, FAR_PLACES } = await import('../../client/lib/render/shadow-places.js');
 
 const S = suite("lamp-slot-policy");
 const check = (name, ok, note) => S.check(name, ok, note);

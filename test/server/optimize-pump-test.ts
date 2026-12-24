@@ -81,10 +81,10 @@ if (process.platform === "linux") {
   // 6. under the unit's MemoryMax= the kernel kills the server's children, not the server: each runs at oom_score_adj 1000
   const score = `require("node:fs").readFileSync("/proc/self/oom_score_adj", "utf8").trim()`;
   const s7 = src("s7.glb", 1000, "oom"); queueOptimize(s7); await optIdle();
-  const Q = await import("../../server/buildcheck-queue.ts");
+  const Q = await import("../../server/build-check-queue.ts");
   Q.checkConfig.runner = join(root, "oom-runner.ts"); writeFileSync(Q.checkConfig.runner, `console.log(JSON.stringify({ levels: [${score}] }));`);
   const model = join(root, "model.glb"); writeFileSync(model, "a model");
-  const { runOneShot } = await import("../../server/oneshot.ts");
+  const { runOneShot } = await import("../../server/one-shot.ts");
   const own = readFileSync("/proc/self/oom_score_adj", "utf8").trim();
   const scores = {
     optimizer: existsSync(s7 + ".oom") ? readFileSync(s7 + ".oom", "utf8").trim() : "none",

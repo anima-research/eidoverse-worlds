@@ -7,11 +7,11 @@ import { enc } from "../shared/protocol/names.js";
 import { opsOf } from "../shared/protocol/fold.js";
 import { actorSeen, baseKinds, entryFor, flipsBetween, inspects, kindFor, levelFor, physicsFor, touchesSight, wireStateFor } from "../shared/protocol/perceive.js";
 import type { Client, World } from "./world.ts";
-import { wireEntry } from "./worldlog.ts";
+import { wireEntry } from "./world-log.ts";
 
 type Any = any;
 /** The pose fields that name a thing, each with where its id is: a seat (`seat.to`, a socket), a held thing pressed use
- *  on (`use.id`), a climbed route (`climb.host`). server/posecheck.ts lets these through; the client fills them. */
+ *  on (`use.id`), a climbed route (`climb.host`). server/pose-check.ts lets these through; the client fills them. */
 const POSE_THINGS: Record<string, (v: Any) => unknown> = { seat: (v) => v?.to, use: (v) => v?.id, climb: (v) => v?.host };
 const namesThing = (p: Any) => !!p && typeof p === "object" && Object.keys(POSE_THINGS).some((k) => p[k] != null);
 /** A pose without the fields naming a thing `sees` says no to (or that name nothing it can read); the same object when
@@ -41,7 +41,7 @@ export class Sight {
   inspects(c: Client): boolean { return !!c.actorId && inspects(this.w.log.rightsOf(c.actorId)); }
   private kinds(): Map<string, string> { return (this.base ??= baseKinds(this.w.log.live.state())); }
 
-  /** The join snapshot (server/worldlog.ts clientSnapshot) as this connection is sent it: its fold, and its physics
+  /** The join snapshot (server/world-log.ts clientSnapshot) as this connection is sent it: its fold, and its physics
    *  snapshot (perceive.js physicsFor), through the same rule as the log. */
   snapshotFor(c: Client, snap: Any): Any {
     c.sightAll = this.inspects(c);

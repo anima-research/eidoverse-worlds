@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "n
 import { join, resolve } from "node:path";
 import { JtiCache, type Aid1Payload } from "./aid1.ts";
 import { ROOT, JOIN_TOKEN, RENDERER_TOKEN } from "./config.ts";
-import { writePrivate } from "./fsutil.ts";
+import { writePrivate } from "./fs-util.ts";
 import { readTokenRegistry } from "../mcpl/token-registry.ts";
 import {
   resolveCaller, sessionIdOf, type HnSession,

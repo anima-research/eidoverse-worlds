@@ -15,13 +15,13 @@
 import {
   PARTICLE_PRESETS, describeParticles, emitterTransition, transitionLine, emitterSeed, mulberry32, drawnCount,
 } from "../../shared/particles.js";
-import { resolveParticles, instanceOf, legacyOffsetOf, ESSENTIALS } from "../../shared/particle_effects.js";
+import { resolveParticles, instanceOf, legacyOffsetOf, ESSENTIALS } from "../../shared/particle-effects.js";
 import {
   makeEmitterRegistry, retireEmitter,
-} from "../../client/lib/realize/emitter_field.js";
+} from "../../client/lib/realize/emitter-field.js";
 import {
   autoHooks, ownHook, pushHostHook, releaseHook, isHostOwned, claimUnowned,
-} from "../../client/lib/render/autohooks.js";
+} from "../../client/lib/render/auto-hooks.js";
 
 let passed = 0, failed = 0;
 function check(name: string, ok: unknown, detail = "") {
@@ -31,7 +31,7 @@ function check(name: string, ok: unknown, detail = "") {
 
 // ---- 1. declaration --------------------------------------------------------
 // R 10-07: a value names an effect (an Essential or a stored document) and sets its params; the first protocol's flat bag
-// reads as {effect: preset, at: origin, params: {count, …}}. What a viewer resolves (shared/particle_effects.js).
+// reads as {effect: preset, at: origin, params: {count, …}}. What a viewer resolves (shared/particle-effects.js).
 console.log("\ndeclaration — effects, params, bounds, legible failure\n");
 
 const fire = resolveParticles({ effect: "fire", at: [0, 0.25, 0] }, { entityId: "hearth" });

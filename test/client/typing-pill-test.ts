@@ -13,7 +13,7 @@ plugin({
   setup(b) {
     stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here("../stubs/core-stub.mjs") }));
     stubResolve(b, /^(\.\.?\/)+assets\.js$/, () => ({ path: here("../stubs/assets-stub.mjs") }));
-    stubResolve(b, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here("../stubs/loadwork-stub.mjs") }));
+    stubResolve(b, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here("../stubs/load-work-stub.mjs") }));
   },
 });
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -143,15 +143,15 @@ bo.plate.repaintLabel(); bo.plate.say("hello");
       && bo.plate._bubbleState === "streaming" && bo.plate._bubbleUtt === 6,
     JSON.stringify({ state: bo.plate._bubbleState, utt: bo.plate._bubbleUtt, finalTexts }));
 
-  // Real browser wiring (net._dispatch -> bus 'caption'/'speech' -> client/lib/audio/voicemouths.js -> Avatar -> Nameplate):
+  // Real browser wiring (net._dispatch -> bus 'caption'/'speech' -> client/lib/audio/voice-mouths.js -> Avatar -> Nameplate):
   // proves streaming (▍), empty-text abort (—), durable say replacement (no utt), and 12+ line '▴ …' overflow all work end-to-end.
   const vmBody = remoteBody("vm");
   const vmRemotes = new Map([["vm", { avatar: vmBody }]]);
   const vmSpoke: [string, number][] = [];
-  mock.module(here("../../client/lib/audio/micstate.js"), () => ({ micOn: () => false, isMuted: () => false, micAnalyserLevel: () => 0 }));
+  mock.module(here("../../client/lib/audio/mic-state.js"), () => ({ micOn: () => false, isMuted: () => false, micAnalyserLevel: () => 0 }));
   mock.module(here("../../client/lib/player/remotes.js"), () => ({ remotes: vmRemotes, noteSpeaking: (id: string, ms: number) => { vmSpoke.push([id, ms]); } }));
-  mock.module(here("../../client/lib/player/mybody.js"), () => ({ getMe: () => null }));
-  await import("../../client/lib/audio/voicemouths.js");
+  mock.module(here("../../client/lib/player/my-body.js"), () => ({ getMe: () => null }));
+  await import("../../client/lib/audio/voice-mouths.js");
 
   drawn.length = 0;
   withFakeClock(t3 + 1000, () => net._dispatch({ type: "caption", id: "vm", text: "Hello live", utt: 1, state: "streaming" }));

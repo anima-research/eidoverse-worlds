@@ -52,8 +52,8 @@ const makeCtx = ({ delay = true, dest = true, state = 'running' } = {}) => ({
   ...(dest ? { createMediaStreamDestination: () => ({ ...node(), stream: streamOf() }) } : {}),
 });
 let ctx = makeCtx();
-mock.module(lib('audio/audioctx.js'), () => ({ audioContext: () => ctx }));
-const mg = await import(lib('audio/micgate.js'));
+mock.module(lib('audio/audio-ctx.js'), () => ({ audioContext: () => ctx }));
+const mg = await import(lib('audio/mic-gate.js'));
 const { check, done } = suite("mic-gate-envelope");
 
 // time passes on both clocks, or on the wall clock alone (a suspended or stalled context)

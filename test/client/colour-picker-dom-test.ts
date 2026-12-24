@@ -12,7 +12,7 @@ GlobalRegistrator.register();
 try { localStorage.removeItem("eido-recent-colours"); } catch { /* none */ }
 const W = await import(path.join(ENGINE, "client/lib/edit/widgets.js"));
 const SU = suite("colour-picker-dom");
-const { toHsv, fromHsv } = await import(path.join(ENGINE, "client/lib/edit/colorwheel.js"));
+const { toHsv, fromHsv } = await import(path.join(ENGINE, "client/lib/edit/color-wheel.js"));
 SU.ok([0, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff, 0x123456, 0xffd9a0, 0x808080, 0x7f0001].every((c) => fromHsv(toHsv(c)) === c), "CP0 hue, saturation and brightness come back as the same colour");
 const edits: [string, number, any?][] = [];
 // the number field (fieldpanels.js), as much of it as the picker asks for

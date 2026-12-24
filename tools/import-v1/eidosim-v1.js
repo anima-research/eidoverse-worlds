@@ -22,7 +22,7 @@
 //   replay to the same bits they always did (replaybench holds the proof).
 //
 // eidosim@0.2.0 — terrain-aware ground: the sim folds the world's `terrain`
-//   entries and grounds every body on shared/terrainmath.js — the toolkit's
+//   entries and grounds every body on shared/terrain-math.js — the toolkit's
 //   own height law re-expressed in exact ops (Covenant I; ≥99.8%
 //   bit-identical to the mesh the client walks, worst divergence ~1e-15).
 //   Grounded bodies are GLUED to the terrain while sliding; a flight meeting
@@ -82,8 +82,8 @@
 // per-tick fixed-step, so any advance schedule reaching tick T yields the
 // same state: snapshots may cut anywhere.
 
-import { terrainParams, makeHeightField } from '../../shared/terrainmath.js';
-import { sinT, cosT } from '../../shared/simmath.js';
+import { terrainParams, makeHeightField } from '../../shared/terrain-math.js';
+import { sinT, cosT } from '../../shared/sim-math.js';
 
 // What the epoch verb MINTS (new epochs enter this sim)…
 export const SIM_ID = 'eidosim@0.5.0';

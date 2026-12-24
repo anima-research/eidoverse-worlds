@@ -1,4 +1,4 @@
-import { diffThing, diffView } from '../../shared/viewdiff.js';
+import { diffThing, diffView } from '../../shared/view-diff.js';
 import { emptyView, environmentWithOldSky, idOut, tf } from '../../shared/protocol/view.js';
 
 export const state = {

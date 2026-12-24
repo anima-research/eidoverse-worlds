@@ -473,7 +473,7 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
       const landed = await within(() => existsSync(ktx2VariantPath(join(STORE, `${hash}.glb`))), 30_000);
       check("the queue built the KTX2 shadow beside the original", landed, ktx2VariantPath(join(STORE, `${hash}.glb`)));
       if (landed) {   // every image this encoder writes carries the transfer mark — the purge tells fixed from old by it
-        const { parseGlb } = await import("../../server/glbparse.ts"); const { KTX2_TF_MARK } = await import("../../server/optimize.ts");
+        const { parseGlb } = await import("../../server/glb-parse.ts"); const { KTX2_TF_MARK } = await import("../../server/optimize.ts");
         const ims = (parseGlb(new Uint8Array(readFileSync(ktx2VariantPath(join(STORE, `${hash}.glb`))))).json.images ?? []).filter((i: any) => i.mimeType === "image/ktx2");
         check(`…and every KTX2 image in it carries the transfer mark (${ims.length} image(s))`, ims.length > 0 && ims.every((i: any) => i.extras?.[KTX2_TF_MARK]), ims.map((i: any) => i.extras));
       }
@@ -676,7 +676,7 @@ console.log("\n  the canary — a pull lands under a running sequencer:");
 // naming itself, its parent and its temp dir, until the block releases it; a min-pass marker makes --ktx2 the first pass.
 console.log("\n  a pass ends with its server, or at its timeout:");
 {
-  const { processTable } = await import("../../server/procgroup.ts");
+  const { processTable } = await import("../../server/proc-group.ts");
   // an empty or failed table read proves nothing: every pid then counts as running (fail closed)
   const table = () => { try { return processTable(); } catch { return []; } };
   const running = (pids: number[]) => { const t = table(); return t.length ? pids.filter((p) => t.some((r) => r.pid === p && !r.zombie)) : pids; };

@@ -1,14 +1,14 @@
 // test/shared/descriptor-defaults-test.ts — the registry is the schema: every default the records (shared/components.js
-// RECORDS), the inspector (shared/editschema.js) and the hand (shared/grab.js) state equals what the authority writes,
+// RECORDS), the inspector (shared/edit-schema.js) and the hand (shared/grab.js) state equals what the authority writes,
 // materialize(key, {type}), read through the descriptor's editor translation (shared/descriptors.js).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/descriptor-defaults-test.ts
 // Mutation: a registry pendulum period of 2.9 → 2 red.
 import { DESCRIPTORS, editorDefault, materializedOf, toWire, axisLetter, axisVector } from "../../shared/descriptors.js";
-import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
+import { COMPONENTS, materialize } from "../../shared/protocol/component-spec.js";
 import { RECORDS, LIGHT_DEFAULTS } from "../../shared/components.js";
-import { inspectSchema, fieldAt, addOps, editOps } from "../../shared/editschema.js";
+import { inspectSchema, fieldAt, addOps, editOps } from "../../shared/edit-schema.js";
 import { DEFAULTS as GRAB_DEFAULTS } from "../../shared/grab.js";
-import { scratchWorld } from "../harness/scratchworld.ts";
+import { scratchWorld } from "../harness/scratch-world.ts";
 import { admitVideoSources } from "../../shared/video.js";
 // a video names a source the operator admitted (the door refuses any other): this process admits the one the seeds name
 admitVideoSources(["solstice"]);

@@ -11,7 +11,7 @@ import { suite } from "../gate/suite.ts";
 const S = suite("finger-curl");
 const check = (name, ok, extra) => S.check(name, ok, extra);
 
-const src = readFileSync(new URL('../../client/lib/xr/xr-fingercurl.js', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../../client/lib/xr/xr-finger-curl.js', import.meta.url), 'utf8');
 
 // ---- extract the real product source, constants and all
 const constRe = /const CURL_MIN_CUTOFF = ([\d.]+);[\s\S]*?const CURL_BETA = ([\d.]+);[\s\S]*?const CURL_D_CUTOFF = ([\d.]+);/;

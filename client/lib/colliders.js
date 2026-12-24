@@ -3,7 +3,7 @@ import { MOVER } from '../../shared/mover.js';
 import { bus } from './base.js';
 import { MeshBVH, estimateMemoryInBytes } from 'three-mesh-bvh';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { gridAccumulator, decideSupportClass, validTopGrid } from '../../shared/supportclass.js';
+import { gridAccumulator, decideSupportClass, validTopGrid } from '../../shared/support-class.js';
 import { BODY_AVOID_R, occupiedEntry } from '../../shared/spawn.js';
 
 const UP = new THREE.Vector3(0, 1, 0);

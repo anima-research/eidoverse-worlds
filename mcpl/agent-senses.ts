@@ -1,17 +1,17 @@
 import type { WorldAgent, Person } from "./agent.ts";
 import { bodyOf } from "../shared/components.js";
-import { describeBody, resolveSeat } from "../shared/sockbody.js";
+import { describeBody, resolveSeat } from "../shared/socket-body.js";
 import { grabOf, describeGrab } from "../shared/grab.js";
 import { type Entity, type Pose, bodyStructure, noOwnCollider, offSwitches, solidOffRecord, isSocketRec, posePosition, PLACE_SIGHT_M } from "./agent-result.ts";
 import { briefingLines } from "../shared/briefing.js";
-import { compass } from "../shared/waterkind.js";
+import { compass } from "../shared/water-kind.js";
 import { groundChange, groundLine } from "./ground-words.ts";
 import { SHORT_STINT_MS, APPROACH_REFRACT_MS, APPROACH_RADIUS, REARM_RADIUS, APPROACH_DWELL_MS, APPROACH_STILL_MPS, APPROACH_MAX_WAIT_MS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS, MOVER_MIN_M } from "./denoise.ts";
 import { waterStance } from "../shared/mover.js";
-import { foldedIn } from "../shared/wingpresence.js";
-import { presenceLabel } from "../shared/presencewire.js";
-import { onceAnimOf } from "../shared/onceanim.js";
-import { readBodyMode } from "../shared/bodymode.js";
+import { foldedIn } from "../shared/wing-presence.js";
+import { presenceLabel } from "../shared/presence-wire.js";
+import { onceAnimOf } from "../shared/once-anim.js";
+import { readBodyMode } from "../shared/body-mode.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
@@ -30,7 +30,7 @@ import { R2D } from "../shared/euler.js";
 import { relativeBearing, facingRelation } from "../shared/facing.js";
 
 const EMITTER_COALESCE_MS = Number(process.env.EW_EMITTER_COALESCE_SEC ?? 4) * 1000;
-/** What a person's voice state means for YOU, in words. Read from the live pose (shared/presencewire.js voiceWire,
+/** What a person's voice state means for YOU, in words. Read from the live pose (shared/presence-wire.js voiceWire,
  *  docs/reference/POSE-WIRE.md). The headphones gate spoken voice only (mics and synthesized speech, an agent's included); chat
  *  text always arrives. Absent = the client didn't say: no claim is made. */
 export function voiceNote(pose: unknown): string {

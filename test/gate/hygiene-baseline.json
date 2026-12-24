@@ -14,7 +14,7 @@
  "test/client/colour-picker-probe.ts": {
   "bare-wait": 1
  },
- "test/client/confirmcenter-test.ts": {
+ "test/client/confirm-center-test.ts": {
   "own-ok": 1
  },
  "test/client/consent-client-test.ts": {
@@ -27,7 +27,7 @@
  "test/client/dismount-height-test.ts": {
   "own-ok": 1
  },
- "test/client/editcommit-test.ts": {
+ "test/client/edit-commit-test.ts": {
   "own-ok": 1
  },
  "test/client/environment-realizer-test.ts": {
@@ -58,7 +58,7 @@
  "test/client/models-field-test.ts": {
   "own-ok": 1
  },
- "test/client/originof-test.ts": {
+ "test/client/origin-of-test.ts": {
   "own-ok": 1
  },
  "test/client/panels-test.ts": {
@@ -71,10 +71,10 @@
  "test/client/predict-pending-test.ts": {
   "own-ok": 1
  },
- "test/client/scriptcard-expect-test.ts": {
+ "test/client/script-card-expect-test.ts": {
   "own-ok": 1
  },
- "test/client/skypanel-state-test.ts": {
+ "test/client/sky-panel-state-test.ts": {
   "bare-wait": 1,
   "own-ok": 1
  },
@@ -88,17 +88,17 @@
   "bare-wait": 2,
   "own-ok": 1
  },
- "test/harness/inspectharness.ts": {
+ "test/harness/inspect-harness.ts": {
   "bare-wait": 1
  },
- "test/mcpl/door-body-test.ts": {
-  "bare-wait": 2
- },
- "test/mcpl/door-is-error-test.ts": {
-  "bare-wait": 1,
+ "test/mcpl/event-wire-test.ts": {
   "own-ok": 1
  },
- "test/mcpl/event-wire-test.ts": {
+ "test/mcpl/mcpl-body-test.ts": {
+  "bare-wait": 2
+ },
+ "test/mcpl/mcpl-is-error-test.ts": {
+  "bare-wait": 1,
   "own-ok": 1
  },
  "test/protocol/access-check.ts": {
@@ -125,7 +125,7 @@
  "test/protocol/drive-check.ts": {
   "own-ok": 1
  },
- "test/protocol/foldparity-check.ts": {
+ "test/protocol/fold-parity-check.ts": {
   "own-ok": 1
  },
  "test/protocol/force-check.ts": {
@@ -140,7 +140,7 @@
  "test/protocol/hello-refused-check.ts": {
   "own-ok": 1
  },
- "test/protocol/inplace-check.ts": {
+ "test/protocol/in-place-check.ts": {
   "bare-wait": 3
  },
  "test/protocol/owners-check.ts": {
@@ -161,16 +161,16 @@
  "test/protocol/scripts-check.ts": {
   "bare-wait": 15
  },
- "test/protocol/shiplist-probe.ts": {
+ "test/protocol/ship-list-probe.ts": {
   "bare-wait": 116
  },
- "test/protocol/simckpt-check.ts": {
+ "test/protocol/sim-ckpt-check.ts": {
   "own-ok": 1
  },
- "test/protocol/siminputs-check.ts": {
+ "test/protocol/sim-inputs-check.ts": {
   "own-ok": 1
  },
- "test/protocol/statecache-check.ts": {
+ "test/protocol/state-cache-check.ts": {
   "own-ok": 1
  },
  "test/protocol/translate-check.ts": {
@@ -192,16 +192,16 @@
   "bare-wait": 8,
   "own-ok": 1
  },
- "test/server/msgrate-test.ts": {
+ "test/server/msg-rate-test.ts": {
   "own-ok": 1
  },
- "test/server/navgrid-test.ts": {
+ "test/server/nav-grid-test.ts": {
   "bare-wait": 1
  },
- "test/server/oldworlds-test.ts": {
+ "test/server/old-worlds-test.ts": {
   "own-ok": 1
  },
- "test/shared/channelbox-test.ts": {
+ "test/shared/channel-box-test.ts": {
   "own-ok": 1
  },
  "test/shared/compose-test.ts": {
@@ -210,13 +210,13 @@
  "test/shared/descriptor-defaults-test.ts": {
   "own-ok": 1
  },
+ "test/shared/edit-schema-test.ts": {
+  "own-ok": 1
+ },
  "test/shared/editor-range-test.ts": {
   "own-ok": 1
  },
- "test/shared/editschema-test.ts": {
-  "own-ok": 1
- },
- "test/shared/physconst-test.ts": {
+ "test/shared/phys-const-test.ts": {
   "own-ok": 1
  },
  "test/shared/shape-attach-test.ts": {

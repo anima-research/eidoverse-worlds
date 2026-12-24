@@ -15,14 +15,14 @@ import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 const MUTANTS: [string, string, string, string, string[]][] = [
   ["the walk ignores the volume", "mover.js", "const k = env.speedAt ? volumeFactor(env.speedAt(pos, st0?.swimming ? \"swim\" : \"walk\")) : 1;", "const k = 1;", ["A3", "A5"]],
   ["the 3D stroke ignores the volume", "mover.js", "* volumeFactor(water.factor) *", "*", ["A3"]],
-  ["the track never widens", "protocol/authority/bodyverbs.js", "tokensAfter(me.tokens, now - (me.ts ?? now), k)", "tokensAfter(me.tokens, now - (me.ts ?? now))", ["A4", "A5"]],
+  ["the track never widens", "protocol/authority/body-verbs.js", "tokensAfter(me.tokens, now - (me.ts ?? now), k)", "tokensAfter(me.tokens, now - (me.ts ?? now))", ["A4", "A5"]],
   ["the track narrows in mud", "mover.js", "k = Math.max(1, volumeFactor(factor));", "k = volumeFactor(factor);", ["A4"]],
   ["the lowest priority wins", "zone.js", "for (let i = (volumes?.length ?? 0) - 1; i >= 0; i--) { const a = volumes[i];", "for (let i = 0; i < (volumes?.length ?? 0); i++) { const a = volumes[i];", ["A2"]],
   ["any zone holds a volume", "protocol/authority/checks.js", "if (c[\"physics-volume\"] !== undefined && !(c.zone?.shape === \"box\" || c.zone?.global === true)) return", "if (false) return", ["A1"]],

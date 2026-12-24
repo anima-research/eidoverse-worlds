@@ -1,4 +1,4 @@
-import { COMPONENTS } from "../componentspec.js";
+import { COMPONENTS } from "../component-spec.js";
 import { r3 } from "../round.js";
 import { boxOfM, geomE } from "./catalogue.js";
 import { qr3 } from "./storage.js";

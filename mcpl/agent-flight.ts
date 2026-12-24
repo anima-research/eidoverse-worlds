@@ -7,8 +7,8 @@ import {
   foldDown as flightFold, unfold as flightUnfold,
   bestGlide, glideRange, ceilingOf,
 } from "../shared/flight.js";
-import { resolveFlight, worldFlightProvider } from "../shared/flightcap.js";
-import { FOLD_RELEASED, WING_NAMES, inspectBody } from "../shared/flightbody.js";
+import { resolveFlight, worldFlightProvider } from "../shared/flight-cap.js";
+import { FOLD_RELEASED, WING_NAMES, inspectBody } from "../shared/flight-body.js";
 
 const legWaitMs = (legS: number) => Math.round((legS * 1.5 + 8) * 1000);
 /** A glide arrives, in the air or touching down, within this many metres of its target, or at its closest approach

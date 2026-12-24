@@ -1,5 +1,5 @@
 import { THREE, renderer, scene, camera } from '../core.js';
-import { warm, P_AMBIENT } from '../render/warmqueue.js';
+import { warm, P_AMBIENT } from '../render/warm-queue.js';
 import { settings } from '../settings.js';
 
 const CORE_ALPHA = 0.999;

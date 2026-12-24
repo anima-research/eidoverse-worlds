@@ -14,15 +14,15 @@ let gridModuleLoads = 0;   // how often anything asked for three's LightProbeGri
 plugin({ name: 'gi-stubs', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/gi-core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/gi-base-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
   stubResolve(build, /^(\.\.\/)+shared\/zone\.js$/, (args) => (/[\\/]render[\\/]gi[^\\/]*\.js$/.test(args.importer) ? { path: here('../stubs/gi-zone-count-stub.mjs') } : undefined));   // gi.js's folds, counted
-  stubResolve(build, /^three\/addons\/(lighting|tsl\/lighting)\/LightProbeGrid(Node)?\.js$/, () => { gridModuleLoads++; return { path: here('../stubs/lightprobegrid-stub.mjs') }; });
+  stubResolve(build, /^three\/addons\/(lighting|tsl\/lighting)\/LightProbeGrid(Node)?\.js$/, () => { gridModuleLoads++; return { path: here('../stubs/light-probe-grid-stub.mjs') }; });
 } });
 const read = (p) => fs.readFileSync(`${HERE}/../../${p}`, 'utf8');
 
 const S = suite('gi');
 const check = (name, ok, note) => S.check(name, ok, note);
-const G = await import('../../client/lib/render/gi.js'), GB = await import('../../shared/gibake.js'), SRoom = await import('../../client/lib/render/static-room.js');
+const G = await import('../../client/lib/render/gi.js'), GB = await import('../../shared/gi-bake.js'), SRoom = await import('../../client/lib/render/static-room.js');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const prod = (c) => c[0] * c[1] * c[2];
 
@@ -71,9 +71,9 @@ const prod = (c) => c[0] * c[1] * c[2];
     [G.giSupport({ isWebGPURenderer: false }), G.giSupport({ isWebGPURenderer: true, backend: { isWebGLBackend: true, extensions: { has: () => false } } })]);
 }
 
-// ---- the frame loop, against three's grid stand-in (test/stubs/lightprobegrid-stub.mjs) ----
-const core = await import('../stubs/gi-core-stub.mjs'), St = await import('../../client/lib/state.js'), FB = await import('../../client/lib/render/framebudget.js'), LP = await import('../stubs/lightprobegrid-stub.mjs');
-const LR = await import('../../client/lib/render/lightrig.js');
+// ---- the frame loop, against three's grid stand-in (test/stubs/light-probe-grid-stub.mjs) ----
+const core = await import('../stubs/gi-core-stub.mjs'), St = await import('../../client/lib/state.js'), FB = await import('../../client/lib/render/frame-budget.js'), LP = await import('../stubs/light-probe-grid-stub.mjs');
+const LR = await import('../../client/lib/render/light-rig.js');
 { // G11: what a bake lights the room with
   LR.requestLight('complight:lamp', { authored: true, pos: [1, 2, 3], intensity: 40, range: 8, decay: 2, dayAware: true, color: 0xffaa00 });
   LR.requestLight('complight:noon', { authored: true, pos: [0, 2, 0], intensity: 10, range: 6, decay: 2, dayAware: false });
@@ -110,7 +110,7 @@ const run = async (frames) => { for (let i = 0; i < frames; i++) { now += 20; FB
 const giRoom = (gi, things = {}) => ({ entities: { walls: { pos: [0, 0, 0] }, room: { pos: [0, 1.5, 0], zone: { shape: 'box', size: [3, 3, 3] }, ...(gi ? { 'gi-volume': gi } : {}) }, ...things } });   // things: more entities beside the room
 const { settings } = await import('../../client/lib/settings.js'), dial = (on) => settings.set('gi.enabled', on);
 const Z = await import('../../shared/zone.js'), { sha256Bytes } = await import('../../shared/protocol/hash.js'), { tryUntil } = await import('../gate/wait.ts');
-const BUS = await import('../stubs/gi-base-stub.mjs'), LW = await import('../stubs/loadwork-stub.mjs');
+const BUS = await import('../stubs/gi-base-stub.mjs'), LW = await import('../stubs/load-work-stub.mjs');
 const fresh = async () => { St.reset(); await run(20); LP.bakes.length = LP.made.length = added.length = removed.length = asked.length = 0; for (const k of [...roomMeshes.keys()]) if (k !== 'walls') roomMeshes.delete(k); };
 const edit = (fn) => { const nx = structuredClone(St.state.st); fn(nx.entities); St.applyView(nx); };
 const gridsIn = () => [...inScene].filter((o) => o.isLightProbeGrid);
@@ -320,7 +320,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
 
   // ---- (A13) gi.js moves five of three's PRIVATE fields to the render group (fix A): a three upgrade that renames one must not
   // pass silently
-  const three = read('client/node_modules/three/examples/jsm/tsl/lighting/LightProbeGridNode.js'), names = (await import('../../client/lib/render/gigrid.js')).GRID_UNIFORMS;
+  const three = read('client/node_modules/three/examples/jsm/tsl/lighting/LightProbeGridNode.js'), names = (await import('../../client/lib/render/gi-grid.js')).GRID_UNIFORMS;
   const made = (k) => new RegExp(`this\\.${k} = uniform\\(`).test(three);
   check('W2 three\'s own LightProbeGridNode.js (this install) makes each uniform gi.js moves to the render group, under the private names gi.js reads',
     names.length === 5 && names.every(made) && same(names, LP.GRID_UNIFORMS), { names, missing: names.filter((k) => !made(k)) });
@@ -367,7 +367,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   const lay = read('client/lib/edit/layout.js'), bld = read('client/lib/edit/build.js');
   check('O5 Create ▸ GI volume (the editor loads only render/gioutline.js, never the bake) writes a thing with a box zone of GI_PLACE\'s size, standing where the camera looks, and a gi-volume',
     /label: 'GI volume',\s*run: \(\) => createAtLook\(\{ zone: \{ shape: 'box', size: \[\.\.\.GI_PLACE\.size\] \}, 'gi-volume': \{\}, label: GI_PLACE\.label \}, \{ what: 'create GI volume', yOffset: GI_PLACE\.size\[1\] \/ 2 \}/.test(lay)
-      && same((await import('../../client/lib/render/gioutline.js')).GI_PLACE.size, [6, 3, 6]) && /from '\.\.\/render\/gioutline\.js'/.test(lay) && !/render\/gi\.js'/.test(lay + bld), '');
+      && same((await import('../../client/lib/render/gi-outline.js')).GI_PLACE.size, [6, 3, 6]) && /from '\.\.\/render\/gi-outline\.js'/.test(lay) && !/render\/gi\.js'/.test(lay + bld), '');
 }
 
 check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi reads giDebug (main.js)', /registerSystem\('gi', updateGi\)/.test(read('client/main.js')) && /setRoomObjects\(\(\) => entities\)/.test(read('client/main.js')) && /\bgi: giDebug\b/.test(read('client/main.js')), '');
@@ -383,7 +383,7 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
   // term's sign. R3: TAPS 1. S1: every lamp baked whole, not only static ones in the box. S2: lampsNow not asked again after a change;
   // clear() not telling the rig. L1: glass let in; dark faces given texels. L2: the second look at edges off. L3: the half texel
   // left out. L4: the mesh's own material not put back. S4: a changed thing not looked at again; a bake not holding the lightmap off.
-  const D = await import('../../client/lib/render/gidirect.js'), V = (x, y, z) => new T3.Vector3(x, y, z), I = new T3.Matrix4();
+  const D = await import('../../client/lib/render/gi-direct.js'), V = (x, y, z) => new T3.Vector3(x, y, z), I = new T3.Matrix4();
   const wall = new T3.Mesh(new T3.BoxGeometry(0.1, 4, 4)); wall.position.set(0.5, 0, 0); wall.updateMatrixWorld(true);
   const room = D.roomTriangles([wall], I), L = (over = {}, own) => D.lampsIn([{ pos: V(2, 0, 0), color: 0xffffff, intensity: 8, range: 10, decay: 2, spot: null, dir: null, ...over }], I, () => own ?? null)[0];
   const win = (d) => (1 - (d / 10) ** 4) ** 2, near = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b));
@@ -424,7 +424,7 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
   check('S2 a viewer shown that bake does not draw the lamp it holds; with the setting off, the bake gone, or the lamp moved since, the lamp is drawn live (nobody stands unlit), and put back it is undrawn again',
     same(say, { off: 'false,false,false', on: 'true,false,false', lamps: 1, moved: 'false,false,false', back: 'true,false,false', unbaked: 'false,false,false', again: 'true,false,false', offAgain: 'false' }), say);
   // ---- the lightmap the same bake lays over still, flat-faced meshes (gilightmap.js)
-  const M = await import('../../client/lib/render/gilightmap.js'), LMF = await import('../../shared/gilightmap.js');
+  const M = await import('../../client/lib/render/gi-lightmap.js'), LMF = await import('../../shared/gi-lightmap.js');
   const slab = (w, hgt, d, x, y, z) => { const m = new T3.Mesh(new T3.BoxGeometry(w, hgt, d), new T3.MeshStandardMaterial()); m.position.set(x, y, z); m.updateMatrixWorld(true); return m; };
   // a 4 × 3 × 4 m box about the origin: a floor whose top is the box's bottom face, a lamp 2 m above its middle, a small slab between them, and a ball
   const floor = slab(4, 0.1, 4, 0, -1.55, 0), shade = slab(1, 0.1, 1, 0, -0.5, 0), ball = new T3.Mesh(new T3.SphereGeometry(0.4, 24, 16), new T3.MeshStandardMaterial()); ball.updateMatrixWorld(true);
@@ -463,7 +463,7 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
     same([on, movedOff, backOn, afterBake, dark, lightAgain], [[1, true], [0, true], 1, 1, [true, 0, false], true]), [on, movedOff, backOn, afterBake, dark, lightAgain]);
   check('S4 …and a bake pressed while a lightmap is shown sees the room\'s own materials, never the lightmapped copies', again.said?.ok && proxyMats.length > 0 && proxyMats.every(Boolean), [again.said, proxyMats]);
   // the probes' light node, asked to build for a material (three's builder): a lightmapped copy must not take the probes' light as well
-  const GG = await import('../../client/lib/render/gigrid.js'), U = core.TSL.uniform, Node = GG.localGridNode(class { constructor(l) { this.light = l; for (const k of GG.GRID_UNIFORMS) this[k] = U(0); } }, core.TSL.renderGroup);
+  const GG = await import('../../client/lib/render/gi-grid.js'), U = core.TSL.uniform, Node = GG.localGridNode(class { constructor(l) { this.light = l; for (const k of GG.GRID_UNIFORMS) this[k] = U(0); } }, core.TSL.renderGroup);
   const builds = (material) => { let n = 0; new Node({ texture: {}, falloff: 0, userData: {} }).setup({ material, context: { irradiance: { addAssign: () => { n++; } } } }); return n; };
   check('S5 a mesh that wears the lightmap is not lit by the probes as well (its texels hold what they would give); every other material is', builds({ userData: { giLightmap: true } }) === 0 && builds({ userData: {} }) === 1 && builds({}) === 1, [builds({ userData: { giLightmap: true } }), builds({})]);
   for (const k of ['fixed', 'live', 'porch']) LR.releaseLight(`complight:${k}`);

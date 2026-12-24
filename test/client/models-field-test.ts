@@ -1,4 +1,4 @@
-// client/lib/realize/models_field.js — the models realizer's pure planner
+// client/lib/realize/models-field.js — the models realizer's pure planner
 // (TEL0S_NOTES §11.4), tested headless.
 //
 //   bun test/client/models-field-test.ts
@@ -10,7 +10,7 @@
 // every linkage a completed spawn could unblock); distance bands promote
 // what is in front of you.
 
-import { planReconcile, bandForDistance, mountsTouching, collisionOwnedElsewhere, readMesh, meshKeyOf, loadStatus } from "../../client/lib/realize/models_field.js";
+import { planReconcile, bandForDistance, mountsTouching, collisionOwnedElsewhere, readMesh, meshKeyOf, loadStatus } from "../../client/lib/realize/models-field.js";
 import { P } from "../../client/lib/render/scheduler.js";
 
 let passed = 0, failed = 0;

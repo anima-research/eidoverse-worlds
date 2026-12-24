@@ -34,10 +34,10 @@ import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
 import { resolveCaller, queryTokenOf } from "../server/caller.ts";
 import { HN_ISSUER_KEY, HN_ISS, HN_AUD } from "../server/aid1-issuer.ts";
-import { atomicWrite } from "../server/fsutil.ts";
+import { atomicWrite } from "../server/fs-util.ts";
 import { displayNameIndex, lookupToken, readTokenRegistry, wireAuthors, type TokenAuth } from "./token-registry.ts";
 import { WORLD_NAME_RE } from "../server/limits.ts";
-import { leavePhrase } from "../shared/presencewire.js";
+import { leavePhrase } from "../shared/presence-wire.js";
 
 const PORT = Number(process.env.MCPL_PORT ?? 8941);
 const WAIT_FLOOR_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : REDIAL.full))(Number(process.env.MCPL_WAIT_FLOOR_MS || REDIAL.full));

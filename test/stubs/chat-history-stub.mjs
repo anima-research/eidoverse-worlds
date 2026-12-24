@@ -1,5 +1,5 @@
 // chat-scrollback-test substitutes this for net.js: requestHistory pages a
-// fake world log like the server's readHistory (server/worldlog.ts) —
+// fake world log like the server's readHistory (server/world-log.ts) —
 // the NEWEST `limit` matching entries strictly between after and before,
 // handed back oldest-first; but hasMore is looser (true while the oldest seq
 // is > 0; the server's only when the limit cut the page).

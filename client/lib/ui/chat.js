@@ -1,6 +1,6 @@
 import { CONFIG, bus, colorFor, assignColors } from '../base.js';
 import { mentionRx, mentionPattern } from './mention-rx.js';
-import { lastWhy } from '../debuglog.js';
+import { lastWhy } from '../debug-log.js';
 import { initAttention, mountAttentionControls } from './attention.js';
 import { makeFrame } from './windows.js';
 import { fsvg } from './icons.js';
@@ -9,8 +9,8 @@ import { COMMANDS, resolveCommand } from './commands/registry.js';
 import { register as registerAction } from './actions.js';
 import { escapeHtml as esc } from './markup.js';
 import { versionReady } from '../version.js';
-import { presenceMark, presenceLabel } from '../../../shared/presencewire.js';
-import { chatLogStore } from './chatlog-store.js';
+import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
+import { chatLogStore } from './chat-log-store.js';
 
 const MAX_LINES = 400;
 const HISTORY = 'ew-chat-history';

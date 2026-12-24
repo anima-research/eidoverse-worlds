@@ -1,7 +1,7 @@
-import { REACH } from './protocol/physconst.js';
-import { materialize, COMPONENTS } from './protocol/componentspec.js';
+import { REACH } from './protocol/phys-const.js';
+import { materialize, COMPONENTS } from './protocol/component-spec.js';
 import { BUILTIN_IDS, isWhoValue, isBase, whoWords, readWho } from './protocol/roles.js';
-import { isReservedAnimName } from './animdefs.js';
+import { isReservedAnimName } from './anim-defs.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
 

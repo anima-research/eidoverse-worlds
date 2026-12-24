@@ -23,7 +23,7 @@ import * as THREE from "../../client/node_modules/three/build/three.module.js";
 import { GLTFLoader } from "../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMMetaLoaderPlugin, VRMUtils } from "../../client/node_modules/@pixiv/three-vrm/lib/three-vrm.module.js";
 import { poseChannels } from "../../shared/humanoid.js";
-import { parsePoseAnimation, retargetPoseAnimation } from "../../client/lib/avatar/poseclips.js";
+import { parsePoseAnimation, retargetPoseAnimation } from "../../client/lib/avatar/pose-clips.js";
 import { BodyStateReader } from "../../mcpl/body-state.ts";
 import { HeadlessBody, ReachBody } from "../../mcpl/physics.ts";
 import { fixture, postureFixture } from "../fixtures/body-fixture.ts";

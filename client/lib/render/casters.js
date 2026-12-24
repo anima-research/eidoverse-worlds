@@ -1,5 +1,5 @@
 import { THREE } from '../core.js';
-import { warmDepth } from './warmqueue.js';
+import { warmDepth } from './warm-queue.js';
 import { settings } from '../settings.js';
 
 export function emitterGlow(m) {

@@ -2,19 +2,19 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { FRAME_SKIP_BUFFERED, WORLDS_DIR } from "./config.ts";
 import type { FrameRecorder } from "./frames.ts";
-import { WorldLog, isWorldSaved, resetWorld } from "./worldlog.ts";
+import { WorldLog, isWorldSaved, resetWorld } from "./world-log.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
-import { gateReach, reachHitsOf } from "./reachgate.ts";
+import { gateReach, reachHitsOf } from "./reach-gate.ts";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
-import { admitMessage, newBucket, type MsgBucket } from "./msgrate.ts";
-import { accessTrace, lookup } from "./worldindex.ts";
-import { collidedVisitorText, caseCollidedOperatorText } from "./collided.ts";
+import { admitMessage, newBucket, type MsgBucket } from "./msg-rate.ts";
+import { accessTrace, lookup } from "./world-index.ts";
+import { collidedVisitorText, caseCollidedOperatorText } from "./role-conflict.ts";
 import { SpeechGate } from "./speech-gate.ts";
 import { Sight } from "./sight.ts";
-import { setSfuSpeechGate } from "./sfuadapter.ts";
+import { setSfuSpeechGate } from "./sfu-adapter.ts";
 import type { BodyBounds } from "../shared/contact.js";
-import { commitRelayedPose, type RangeTrack } from "./rangetrack.ts";
-export { worldDirConflict } from "./livehost.ts";
+import { commitRelayedPose, type RangeTrack } from "./range-track.ts";
+export { worldDirConflict } from "./live-host.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
   throw new Error("settledPose not wired — server.ts wires it at boot");
@@ -55,8 +55,8 @@ export type Client = {
   actorId?: string;
   replica?: boolean;
   bcRing?: unknown[];
-  msgs: import("./msgrate.ts").MsgBucket;
-  joins?: import("./msgrate.ts").MsgBucket;
+  msgs: import("./msg-rate.ts").MsgBucket;
+  joins?: import("./msg-rate.ts").MsgBucket;
   heldRejoin?: string;
   heldRejoinTimer?: ReturnType<typeof setTimeout>;
   verbQueue?: Promise<void>;
@@ -300,7 +300,7 @@ export class World {
   }
   rememberPose(id: string, pose: unknown) { this.log.rememberPose(id, pose, settle); }
 
-  /** Erase the world back to zero (server/worldlog.ts resetWorld: archived beside it, founded again by the same owners);
+  /** Erase the world back to zero (server/world-log.ts resetWorld: archived beside it, founded again by the same owners);
    *  the fresh log replaces this one in place, so the people present rejoin the new world on their reload. Returns
    *  the archive directory. */
   resetWorld(): string {

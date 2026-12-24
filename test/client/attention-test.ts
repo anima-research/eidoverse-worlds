@@ -119,8 +119,8 @@ class Audio {
 const { bus, CONFIG } = await import('../stubs/chat-base-stub.mjs');
 const { initChat, logChat } = await import('../../client/lib/ui/chat.js');
 const { attentionPrefs, setAttentionPrefs } = await import('../../client/lib/ui/attention.js');
-const { audioPrefs } = await import('../../client/lib/audio/voiceconsent.js');
-const { audioContext } = await import('../../client/lib/audio/audioctx.js');
+const { audioPrefs } = await import('../../client/lib/audio/voice-consent.js');
+const { audioContext } = await import('../../client/lib/audio/audio-ctx.js');
 const unrelated = JSON.stringify(audioPrefs());
 initChat({ send() {}, people: () => [] });
 document.querySelector<HTMLButtonElement>('.chat-gear')!.click();

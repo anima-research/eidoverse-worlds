@@ -1,7 +1,7 @@
 // bun test/client/ragdoll-floor-test.ts — a body that goes limp inside a building
 // lands on the building's floor.
 //
-// The Bullet ragdoll (client/lib/ragdoll/ammodoll.js) builds its static world from
+// The Bullet ragdoll (client/lib/ragdoll/ammo-ragdoll.js) builds its static world from
 // the terrain and the boxes of nearby colliders, and skips room-scale
 // INTERIORS — their box would seal the room into a block. Nothing replaced
 // them, so a body that ragdolled indoors had no floor and fell through to
@@ -19,9 +19,9 @@ plugin({ name: 'core-stub', setup(b) { stubResolve(b, /^(\.\.?\/)+core\.js$/, ()
 const { THREE } = await import('../stubs/core-stub.mjs');
 const { mergeGeometries } = await import('../../client/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js');
 const C: any = await import('../../client/lib/colliders.js');
-const { AmmoRagdoll } = await import('../../client/lib/ragdoll/ammodoll.js');
+const { AmmoRagdoll } = await import('../../client/lib/ragdoll/ammo-ragdoll.js');
 const { ensureAmmo } = await import('../../client/lib/ragdoll/ammo-load.js');
-const { interiorTriangles, INTERIOR_MAX_TRIS } = await import('../../client/lib/ragdoll/ammodoll-interior.js');
+const { interiorTriangles, INTERIOR_MAX_TRIS } = await import('../../client/lib/ragdoll/ammo-ragdoll-interior.js');
 const { makeAvatar, toppleLean } = await import('../../tools/assets/rig-load.mjs');
 const { wingRig } = await import('../fixtures/doll-fixture.mjs');
 
@@ -150,7 +150,7 @@ const warns: string[] = [];
     fallLooked > 0 && fallLooked <= 8 * INTERIOR_MAX_TRIS, `${fallLooked} triangles looked at (budget ${INTERIOR_MAX_TRIS}, size ${tris})`);
   // the fallback is observable where it ships: the `ragdoll` debuglog topic
   // (entity, cap, floor) and one console warning per thing — not per fall
-  const { lastWhy } = await import('../../client/lib/debuglog.js');
+  const { lastWhy } = await import('../../client/lib/debug-log.js');
   const said = lastWhy('ragdoll');
   check('the fallback is reported where it ships: the ragdoll debug topic names the thing, the cap and the floor',
     /interior fallback — dense: over 20000 triangles .* floor slab at 1\.00m/.test(said), said);

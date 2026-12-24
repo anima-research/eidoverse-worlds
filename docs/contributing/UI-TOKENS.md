@@ -26,5 +26,5 @@ Build mode stays colour-neutral so builders can judge lighting and materials acc
 
 - **One row grid (`.row.wide`):** Right-aligned labels (`--fg`) against stretched controls (`--val`), grouped inside `sectionCard(title, ...rows)` under `.sec-cap` headings.
 - **Switches vs. checkboxes:** Use `toggleRow(...)` (pill switches) for live on/off preferences in Settings; reserve checkboxes for multi-select matrices (such as Roles permissions).
-- **Godot-style Settings reset (`client/lib/ui/settingsreset.js`):** User Settings tabs only (never Manage world). Per-field `↺` in a reserved 20px right gutter (hidden when clean), right-click `Reset to default`, and bottom `Reset this tab` with an `Undo` toast.
+- **Godot-style Settings reset (`client/lib/ui/settings-reset.js`):** User Settings tabs only (never Manage world). Per-field `↺` in a reserved 20px right gutter (hidden when clean), right-click `Reset to default`, and bottom `Reset this tab` with an `Undo` toast.
 - **Copy voice:** Sentence case, brief, factual, down-to-earth. Never show raw code identifiers (`editOthers`, `eidosim@1.0.0`, `panel sat`) as user labels. Keep panel descriptions to one short line and move detailed explanations behind `infoBadge(tip)` (`ⓘ`).

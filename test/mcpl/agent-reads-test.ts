@@ -143,7 +143,7 @@ try {
 
   // G2-062: the rig and skeleton reads have a deadline too, and a skeleton read that threw or met a 5xx isn't kept as
   // "this body has no skeleton": the next body asks again
-  { const { rigBonesFor } = await import("../../mcpl/rigbones.ts");
+  { const { rigBonesFor } = await import("../../mcpl/rig-bones.ts");
     const { HeadlessBody } = await import("../../mcpl/physics.ts");
     const { fixture } = await import("../fixtures/body-fixture.ts");
     const vrm = fixture();
@@ -185,7 +185,7 @@ try {
     ag4.close();
     // a skeleton whose avatar changed while it downloaded isn't kept: the read in flight is what forgetReadings forgets
     // (the skeleton is built from rigbones.ts's one read of the file's JSON, as the rig and stature are)
-    const { forgetReadings } = await import("../../mcpl/rigbones.ts");
+    const { forgetReadings } = await import("../../mcpl/rig-bones.ts");
     seen.length = 0;
     let release!: () => void; const held = new Promise<void>((r) => { release = r; });
     answer = async () => { await held; return new Response(vrm); };

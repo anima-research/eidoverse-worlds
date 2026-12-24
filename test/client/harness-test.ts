@@ -425,7 +425,7 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
   // touch). Without them a loss reloads the page (gpulost.js) and starts the probe's state over (Neon #453 r1: four HUD
   // probes' newContext pages had none). Judged by gpulost.js's own rule: the first real loss stops, never reloads.
   const { launchBrowser } = await import('../harness/probe-harness.mjs');
-  const { gpuLostAction } = await import('../../client/lib/render/gpulost.js');
+  const { gpuLostAction } = await import('../../client/lib/render/gpu-lost.js');
   const srv = Bun.serve({ port: 0, fetch: () => new Response('<link rel="icon" href="data:,">', { headers: { 'content-type': 'text/html' } }) });
   const { browser, page, close } = await launchBrowser();
   const seeded = async (pg: any) => { await pg.goto(`http://127.0.0.1:${srv.port}/`);

@@ -32,7 +32,7 @@ if (process.env.__EIDO_TEST_CACHE_OFF !== '1') {
 
 const { WorldAgent } = await import("../../mcpl/agent.ts");
 const { tryUntil, pause } = await import("../gate/wait.ts");
-const { DRAG_SILENCE_MS } = await import("../../shared/protocol/physconst.js");
+const { DRAG_SILENCE_MS } = await import("../../shared/protocol/phys-const.js");
 
 const W = process.env.WORLD ?? `kd-${Math.random().toString(36).slice(2, 8)}`;   // WORLD: the door's own world (bot #318)
 console.log(`[knockdown] world ${W}${process.env.WORLD_URL ? ` at ${process.env.WORLD_URL}` : " (scratch sequencer)"}`);

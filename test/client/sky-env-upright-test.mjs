@@ -31,10 +31,10 @@ const renderer = {
 const bus = { on() { return () => {}; }, emit() {} };
 mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera: new THREE.PerspectiveCamera() }));
 mock.module(lib('base.js'), () => ({ bus, tee() {}, teeNow() {}, report() {}, CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
-mock.module(lib('render/framebudget.js'), () => ({ ask: () => true, spent() {}, turn() {}, busy: () => false }));
+mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
+mock.module(lib('render/frame-budget.js'), () => ({ ask: () => true, spent() {}, turn() {}, busy: () => false }));
 
-const SB = await import(lib('sky/sky_baked.js'));
+const SB = await import(lib('sky/sky-baked.js'));
 
 // a mesh's vertices as (clip y, uv v) pairs, through the camera it was drawn with
 const clipUV = (mesh, cam) => {

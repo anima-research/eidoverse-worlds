@@ -19,7 +19,7 @@ Read 2026-11-24 from each project's own file:
 The one difference: the checkout belongs to the deploy user, not the service user (`deploy-vps.sh` runs `git` and
 `bun install` as it), so the server cannot change its own code. `systemd-analyze security <unit>` checks the result.
 
-## What the server needs at runtime (read from server/, mcpl/, services/chatbridge/)
+## What the server needs at runtime (read from server/, mcpl/, services/chat-bridge/)
 
 - **Writes:** `WORLDS_DIR` (worlds, `.directory.json`, `.custody.json`, `.clientlogs/`, `.perflogs.jsonl`), `BACKUPS_DIR`,
   `OPT_DIR` (store, store-min, variants, seats, thumbs, checks, the relay incarnation), `SESSIONS_PATH` (written by
@@ -30,7 +30,7 @@ The one difference: the checkout belongs to the deploy user, not the service use
   (`/etc/eidoverse/agent-tokens.json`, root's, group `eidoverse`), the env files. Not a checkout `.env` it can't read:
   bun skips that silently, so `deploy-vps.sh` refuses one.
 - **Children:** the optimizer (`bun run server/optimize.ts`), buildcheck, the avatar importer and one-shots, each under
-  `/bin/sh`, which raises its `oom_score_adj` first (`server/disposable.ts`); an encoder
+  `/bin/sh`, which raises its `oom_score_adj` first (`server/oom-killable.ts`); an encoder
   it kills for memory ends the optimizer with exit 137, so the item is deferred. `toktx`/`ktx` when installed, and `git` (world
   provenance, `/version`), which refuses a checkout another user owns unless it is named in `safe.directory` by its
   physical path (measured: "dubious ownership" without, and with `/opt/eidoverse` when `/opt` is a symlink): the server

@@ -181,7 +181,7 @@ if (runs("F23-O7", "F23-O8", "F23-O9", "F23-O10", "F23-O11")) { const attic = pa
     ok(tool(["found", "lampfall", "--owner", "Ann"]).code === 0, "(F23-O7 setup) found lampfall");
     fs.cpSync(path.join(W, "lampfall"), path.join(W, "Lampfall"), { recursive: true });
   }
-  const TRACE = path.join(root, "access-trace.jsonl");   // server/worldindex.ts accessTrace: the test seam (F23-O10/O11)
+  const TRACE = path.join(root, "access-trace.jsonl");   // server/world-index.ts accessTrace: the test seam (F23-O10/O11)
   const s3 = await start({ SERVER_OPERATORS: "agent:token:ivy", EIDO_TEST_ACCESS_TRACE: TRACE });
   ok(!s3.dead, "(F23-O7 setup) a server with an operator is up", s3.dead ? fs.readFileSync(s3.errPath, "utf8").slice(-400) : "");
   const raw = async (world, extra = {}) => (await transcript(`ws://127.0.0.1:${s3.port}/ws`,
@@ -380,7 +380,7 @@ if (runs("A3", "A14", "A8", "A10")) { const s2 = await start();
       "A10 an old native session (nativeWorld water) reads another world as its account does (/geom 200, on /worlds, /access enter): no per-world fence",
       { geom: [gN, gF], map: [mapN.map((x) => x.name), mapF.map((x) => x.name)], access: [aN, aF] }); }
   try { s2.proc.kill(); await s2.proc.exited; } catch {} }
-if (runs("A11", "A11b", "A12", "A12b", "A12c")) { // A11 (review of PR #260; server/requestwire.ts operator-repair): a server operator (SERVER_OPERATORS) has a NARROW, RECORDED repair capability through the
+if (runs("A11", "A11b", "A12", "A12b", "A12c")) { // A11 (review of PR #260; server/request-wire.ts operator-repair): a server operator (SERVER_OPERATORS) has a NARROW, RECORDED repair capability through the
   // authority: Fen, an operator not listed in the invite-only world, gets in (the bypass) but an ordinary write is still the
   // world's to judge; operator-repair lifts Moss's ban and lists Fen, each the operator's own act / record marked operator;
   // a non-operator's operator-repair is refused
@@ -449,7 +449,7 @@ if (runs("A11", "A11b", "A12", "A12b", "A12c")) { // A11 (review of PR #260; ser
     { heard: heard.map((m: any) => m.type + ":" + String(m.error ?? m.text).slice(0, 60)) });
   fen.close(); row.close(); try { s3.proc.kill(); await s3.proc.exited; } catch {} }
 // ---- A13 (security review 10-18 H2): the client's address, from a trusted proxy only (pure) ----
-if (runs("A13", "A13b")) { const { clientAddress } = await import("../../server/peer.ts");
+if (runs("A13", "A13b")) { const { clientAddress } = await import("../../server/client-address.ts");
   const hdr = (h) => ({ headers: { get: (k) => h[k.toLowerCase()] ?? null } });
   const trusted = new Set(["127.0.0.1", "10.0.0.9"]);
   const fromProxy = clientAddress(hdr({ "x-real-ip": "203.0.113.7" }), "127.0.0.1", trusted), fromProxy2 = clientAddress(hdr({ "x-forwarded-for": "203.0.113.8, 10.0.0.9" }), "10.0.0.9", trusted, "x-forwarded-for");
@@ -467,7 +467,7 @@ if (runs("A13", "A13b")) { const { clientAddress } = await import("../../server/
     "A13b only the header the proxy writes is read: behind an X-Forwarded-For proxy, a client's own X-Real-IP or left-hand hop is never taken; behind an X-Real-IP proxy, a client's X-Forwarded-For isn't either", { forged, chained, realThrough, xffThrough }); }
 // ---- A13e (house 6340433633): PROXY_ADDRESS_HEADER itself picks the header the routes read: the rows above name the header
 // as an argument, so nothing went through the setting. addressOf (what routes.ts and upload.ts call) in a fresh process per value
-if (runs("A13e")) { const peerTs = new URL("../../server/peer.ts", import.meta.url).href;   // a file URL: a pathname is "/D:/…" on Windows
+if (runs("A13e")) { const peerTs = new URL("../../server/client-address.ts", import.meta.url).href;   // a file URL: a pathname is "/D:/…" on Windows
   const probe = (env) => { const code = `const { addressOf } = await import(${JSON.stringify(peerTs)});
     const req = new Request("http://x/", { headers: { "x-real-ip": "203.0.113.7", "x-forwarded-for": "198.51.100.66, 203.0.113.8" } });
     console.log(addressOf(req, { requestIP: () => ({ address: "127.0.0.1" }) }));`;
@@ -796,7 +796,7 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
     const now = Date.now(), out = { door: A.doorFor("torn")?.wc?.access?.join, old: { e: R.effectiveOf(ow, "u-aaaaaaaaaaaaaaaaaaaa"), grant: ow["roles:u-aaaaaaaaaaaaaaaaaaaa"]?.role, dr: ow["default-role"], defs: Object.keys(ow["role-defs"] ?? {}) }, sweep: {}, exists: { lower: Wd.worldExists("keep"), upper: Wd.worldExists("KEEP") } };
     { const as = { account: "agent:token:str", actorId: "u-str0000000000000000000" };   // §7: a collided log
       const told = async (n) => (await A.toldOf(n, as)).kind;
-      const L = await import(${JSON.stringify(new URL("../../server/worldlog.ts", import.meta.url).href)}), bs = String.fromCharCode(92);
+      const L = await import(${JSON.stringify(new URL("../../server/world-log.ts", import.meta.url).href)}), bs = String.fromCharCode(92);
       const pa = await import("node:path"), fsx = await import("node:fs"), mk = (n, defs, edit = (t) => t) => { const owner = L.foundWorld(pa.join(process.env.WORLDS_DIR, n), n, "olive").owner;
         let w = new Wd.World(n); for (const d of defs) w.log.requestSync(owner, "set", { id: "@world", component: "role-defs", value: d });
         const f = pa.join(process.env.WORLDS_DIR, n, "world.jsonl"); fsx.writeFileSync(f, edit(fsx.readFileSync(f, "utf8"))); return owner; };
@@ -805,7 +805,7 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
       mk("esc", [{ "zz-crew": { name: "Crew", rank: 150 } }], (t) => crew(t).replaceAll('"@world"', '"' + bs + 'u0040world"').replaceAll('"role-defs"', '"role' + bs + 'u002ddefs"'));
       const ada = mk("adm", [{ "zz-adm": { name: "Admin", rank: 150, can: { build: true } } }], (t) => t.replaceAll('"zz-adm"', '"admin"'));
       const opens = (n) => { try { new Wd.World(n); return "open"; } catch (e) { return String(e?.message ?? e); } };
-      const IX = await import(${JSON.stringify(new URL("../../server/worldindex.ts", import.meta.url).href)}), cp = await import("node:child_process"), WD = process.env.WORLDS_DIR, ref = pa.join(WD, "..", "mtime-ref");
+      const IX = await import(${JSON.stringify(new URL("../../server/world-index.ts", import.meta.url).href)}), cp = await import("node:child_process"), WD = process.env.WORLDS_DIR, ref = pa.join(WD, "..", "mtime-ref");
       await A.toldOf("plain", as); cp.execFileSync("touch", ["-r", WD, ref]);   // the listing is fresh; then a collided world is copied in and the directory's mtime put back
       fsx.cpSync(pa.join(WD, "gone"), pa.join(WD, "late"), { recursive: true }); cp.execFileSync("touch", ["-r", ref, WD]); const late = opens("late");
       const fk = await L.forkWorld(new Wd.World("adm").log, "adm-fork", ada), defsOf = (n) => new Wd.World(n).log.live.state().entities["@world"].c["role-defs"];

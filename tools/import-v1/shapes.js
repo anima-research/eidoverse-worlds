@@ -1,6 +1,6 @@
-import { grassAtWrite } from "../../shared/protocol/assetref.js";
+import { grassAtWrite } from "../../shared/protocol/asset-ref.js";
 import { eidoHex } from "../../shared/eido.js";
-import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
+import { COMPONENTS, materialize } from "../../shared/protocol/component-spec.js";
 import { partSlot } from "../../shared/protocol/names.js";
 import { AXES as AXIS_VECTORS } from "../../shared/axes.js";
 import { isSocketC } from "../../shared/protocol/authority/sockets.js";

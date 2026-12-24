@@ -73,7 +73,7 @@ try {
   const failed = await status(rec);
   check('L1 a model that fails every attempt reads failed, with its error and a Retry', failed?.state === 'failed' && !!failed.error && failed.retryAvailable === true && attempts === 3, J({ failed, attempts }));
   const RETRY_SEL = '[data-frame="inspector"] button[data-act="retry"]';
-  await js(`(await import('/lib/edit/build.js')).setBuildMode(true, { quiet: true }); (await import('/lib/scenegraph.js')).sceneSelect(${J(rec)}); return true;`);
+  await js(`(await import('/lib/edit/build.js')).setBuildMode(true, { quiet: true }); (await import('/lib/scene-graph.js')).sceneSelect(${J(rec)}); return true;`);
   await until('the Inspector Retry button shows', () => evalJson(`!!document.querySelector(${J(RETRY_SEL)})`), { ms: 20000 });
   const uiFailed = await evalJson(`({
     hier: document.querySelector('[data-frame="hierarchy"] [data-id="' + CSS.escape(${J(rec)}) + '"]')?.textContent ?? '',
@@ -105,7 +105,7 @@ try {
   const farRetry = await js(`return L.models.retryMaterialization(${J(far)});`);
   const host = await js(`const r = await L.ask('create', { id: '$h', components: { transform: { pos: L.near() }, light: { kind: 'point', color: 0xffffff, intensity: 4, range: 10 } } }); return r.ids.$h;`);
   const hostStatus = await status(host);
-  await js(`(await import('/lib/scenegraph.js')).sceneSelect(${J(host)}); return true;`);
+  await js(`(await import('/lib/scene-graph.js')).sceneSelect(${J(host)}); return true;`);
   await until('the Inspector paints the host', () => evalJson(`!document.querySelector('[data-frame="inspector"] [role="status"]')`), { ms: 5000 }).catch(() => {});
   const hostUiStatus = await evalJson(`!!document.querySelector('[data-frame="inspector"] [role="status"]')`);
   check('L5 a far object reads deferred with no Retry, and a non-model host reports null status', farHeard && farStatus?.state === 'deferred' && !farStatus.retryAvailable && farRetry === false && hostStatus === null && !hostUiStatus, J({ farHeard, farStatus, farRetry, hostStatus, hostUiStatus }));

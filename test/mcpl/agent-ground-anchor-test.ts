@@ -2,7 +2,7 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/agent-ground-anchor-test.ts
 //
-// A `structure` entity's model is only its anchor: the browser fits it no collider (client/lib/realize/models_field.js
+// A `structure` entity's model is only its anchor: the browser fits it no collider (client/lib/realize/models-field.js
 // collisionOwnedElsewhere; test/client/models-field-test.ts §8), and the agent's syncSupport (mcpl/agent-ground.ts) must
 // register no support for it either. Drives the agent's own syncSupport and comp event, geometry stubbed.
 

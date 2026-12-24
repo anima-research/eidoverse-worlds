@@ -4,7 +4,7 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/shove-walker-test.ts
 // @ts-nocheck
 import { createShover, contactOf, footprint, obbOf, aabbOfObb, shoveV, massOf, shoveCap, keptOf, occupied, smoother, SHOVE_FEEL } from "../../shared/shove.js";
-import { SHOVE, BODY_MASS } from "../../shared/protocol/physconst.js";
+import { SHOVE, BODY_MASS } from "../../shared/protocol/phys-const.js";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail: unknown = "") => { if (ok) pass++; else fail++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `  ${typeof detail === "string" ? detail : JSON.stringify(detail)}`}`); };

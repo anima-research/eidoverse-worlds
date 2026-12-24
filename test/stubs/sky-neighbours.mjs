@@ -3,8 +3,8 @@
 // library and sky engine (test/stubs/sky-engine-fake.mjs, or its own).
 import { fileURLToPath } from 'node:url';
 import { mock } from 'bun:test';
-import { BAKE_INTERCEPT } from '../../client/lib/sky/sky_bakelock.js';   // the product's symbol (Symbol.for), so the bake lock really installs sky.js's interceptor
-import { REST } from '../../client/lib/render/rest.js';   // the real numbers, not a copy
+import { BAKE_INTERCEPT } from '../../client/lib/sky/sky-bake-lock.js';   // the product's symbol (Symbol.for), so the bake lock really installs sky.js's interceptor
+import { REST } from '../../client/lib/render/scene-defaults.js';   // the real numbers, not a copy
 
 export const lib = (f) => fileURLToPath(new URL(`../../client/lib/${f}`, import.meta.url));
 
@@ -22,17 +22,17 @@ export function skyNeighbours({ THREE, TSL = {}, renderer = {}, mocks = {} }) {
   stand('core.js', { THREE, TSL, scene, renderer: gpu, camera: new THREE.PerspectiveCamera(), sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {}, REST });
   stand('base.js', { bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`), CONFIG: { params: new URLSearchParams('') } });
   stand('boot.js', { markPhase() {}, bootDone: () => true });
-  stand('render/loadwork.js', { beginWork: () => ({ end() {} }) });
-  stand('render/framebudget.js', { busy: () => false });
-  stand('render/lightrig.js', { setDayness() {}, releaseForeignLights() {} });
-  stand('render/warmqueue.js', { warm: async (_n, fn) => fn(), P_AMBIENT: 0 });
+  stand('render/load-work.js', { beginWork: () => ({ end() {} }) });
+  stand('render/frame-budget.js', { busy: () => false });
+  stand('render/light-rig.js', { setDayness() {}, releaseForeignLights() {} });
+  stand('render/warm-queue.js', { warm: async (_n, fn) => fn(), P_AMBIENT: 0 });
   stand('terrain.js', { rainSurfaceAt: () => null });   // all sky.js reads of terrain
-  stand('render/autohooks.js', { claimUnowned: () => [], releaseHook() {}, autoHooks: [], ownHook: (fn) => fn });
-  stand('sky/construct.js', { showConstructSky() {}, hideConstructForWater() {}, constructSkyShown: () => false });   // the sky of a world with none
+  stand('render/auto-hooks.js', { claimUnowned: () => [], releaseHook() {}, autoHooks: [], ownHook: (fn) => fn });
+  stand('sky/default-sky.js', { showConstructSky() {}, hideConstructForWater() {}, constructSkyShown: () => false });   // the sky of a world with none
 
   // the interim gradient: a flag, announced as sky_interim does
   const interim = { shown: false, set(on) { if (interim.shown !== on) { interim.shown = on; bus.emit('sky-interim', on); } } };
-  stand('sky/sky_interim.js', { showInterimSky: () => interim.set(true), hideInterimSky: () => interim.set(false), updateInterimSky() {}, interimSkyShown: () => interim.shown, interimSkyObject: () => null });
+  stand('sky/sky-interim.js', { showInterimSky: () => interim.set(true), hideInterimSky: () => interim.set(false), updateInterimSky() {}, interimSkyShown: () => interim.shown, interimSkyObject: () => null });
 
   // hold: take the live domes out of the scene (true if it took them); release: put held ones back, under their parent;
   // attach: the baked dome goes up and PARKS the live domes (out of the scene) — refused when `attachRefuses`;
@@ -40,7 +40,7 @@ export function skyNeighbours({ THREE, TSL = {}, renderer = {}, mocks = {} }) {
   const SB = { held: null, parked: null, baked: null, attachRefuses: false, attaches: [], gen: 1 };
   const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
   const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
-  stand('sky/sky_baked.js', {
+  stand('sky/sky-baked.js', {
     BAKE_INTERCEPT, paintEnvironment() {}, paintSkyEnvironment() {}, bakedDomeObject: () => null,
     bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,
     holdLiveDomes(api) { if (SB.held || SB.parked) return false; const l = takeOut(api); if (!l.length) return false; SB.held = l; return true; },

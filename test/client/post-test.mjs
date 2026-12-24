@@ -58,9 +58,9 @@ const renderer = {
 const tees = [];
 mock.module(lib('core.js'), () => ({ THREE, TSL: {}, scene, renderer, camera }));
 mock.module(lib('base.js'), () => ({ bus: { on() {}, emit() {} }, tee: (l) => tees.push(String(l)), teeNow: (l) => tees.push(String(l)), report() {}, CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), warmDepth: async () => {}, P_AMBIENT: 2 }));
-mock.module(lib('debug/gputime.js'), () => ({ gpuBegin() {}, gpuEnd() {} }));
-mock.module(lib('xr/quadcolour.js'), () => ({ quadMaterial() {} }));
+mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), warmDepth: async () => {}, P_AMBIENT: 2 }));
+mock.module(lib('debug/gpu-time.js'), () => ({ gpuBegin() {}, gpuEnd() {} }));
+mock.module(lib('xr/quad-colour.js'), () => ({ quadMaterial() {} }));
 
 let post = {}, R = {}, settings = null, SETTINGS = null, imported = null;
 try { post = await import(lib('render/post.js')); } catch (e) { imported = `post.js: ${e?.message ?? e}`; }
@@ -272,7 +272,7 @@ console.log('AUTO EXPOSURE — Godot 3\'s auto_exposure_*: a pass of the same pi
   frame();
 
   // the clock: Godot 3's force on the first frame and after a second's gap; our k = 1 − exp(−speed × dt); settle() forces
-  const A = await import(lib('render/autoexposure.js'));
+  const A = await import(lib('render/auto-exposure.js'));
   const st = { toneMapping: 0, toneMappingExposure: 1, outputColorSpace: 'srgb', autoClear: true, _rt: null, getRenderTarget() { return this._rt; }, setRenderTarget(t) { this._rt = t; }, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
     getRenderObjectFunction: () => null, setRenderObjectFunction() {}, getPixelRatio: () => 1, setPixelRatio() {}, getMRT: () => null, setMRT() {}, getClearColor: (c) => c, setClearColor() {}, getClearAlpha: () => 1,
     getScissorTest: () => false, setScissorTest() {}, quads: [], render(q) { this.quads.push(q.name); } };
@@ -404,7 +404,7 @@ console.log('BATCHING, GPU LOST');
 console.log('SYNCGATE — the pipeline\'s scene pass is the world\'s own pass');
 {
   glow(ON); frame();
-  const sg = await import(lib('render/syncgate.js'));
+  const sg = await import(lib('render/sync-gate.js'));
   const asked = []; let rt = null;
   const be = { isWebGLBackend: true, parallel: { COMPLETION_STATUS_KHR: 1 }, createRenderPipeline(ro, promises) { asked.push(promises); if (promises) promises.push(Promise.resolve()); } };
   sg.installSyncGate({ backend: be, getRenderTarget: () => rt }, { tee() {} });

@@ -1,7 +1,7 @@
-// bun test/water/splash-test.ts — which bodies ring the water and throw it, and how hard (shared/splashlogic.js). Pure.
+// bun test/water/splash-test.ts — which bodies ring the water and throw it, and how hard (shared/splash-logic.js). Pure.
 // Ported from socketteer's splash test in #265.
-import { makeSplashTracker, SPLASH, SPLASH_EFFECT, weakestRing } from "../../shared/splashlogic.js";
-import { effectProblem } from "../../shared/particle_effects.js";
+import { makeSplashTracker, SPLASH, SPLASH_EFFECT, weakestRing } from "../../shared/splash-logic.js";
+import { effectProblem } from "../../shared/particle-effects.js";
 import { suite } from "../gate/suite.ts";
 const { check, done } = suite("splash");
 

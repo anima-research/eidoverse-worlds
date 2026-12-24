@@ -1,7 +1,7 @@
 import { entities, bags, bagOf, findPart } from '../world.js';
 import { claimPartRest, releasePartRest } from '../parts.js';
 import { reindexCollider } from '../colliders.js';
-import { qAxisAngle, openFraction, openPose, OPEN_DEFAULTS } from '../../../shared/motioneval.js';
+import { qAxisAngle, openFraction, openPose, OPEN_DEFAULTS } from '../../../shared/motion-eval.js';
 export { openFraction, openPose, OPEN_DEFAULTS };
 
 const tweens = new Map();

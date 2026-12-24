@@ -3,7 +3,7 @@
 import { launchBrowser, iwerInit, visorShown } from './probe-harness.mjs';
 import { until } from '../gate/wait.ts';
 
-// pages that flush their log lines on demand, from one address, pass /clientlog's 30 posts per 10 min (server/clientlog.ts)
+// pages that flush their log lines on demand, from one address, pass /clientlog's 30 posts per 10 min (server/client-log.ts)
 // and then hold their lines for the Retry-After: the owned world's env. 0 is no limit
 export const UNMETERED_LOG = { CLIENTLOG_IP_PER_10MIN: '0', CLIENTLOG_SENDER_PER_10MIN: '0' };
 // instrumentation before boot: the fake binding method (three reads it when the renderer is built), and a wrapped

@@ -1,0 +1,160 @@
+import { bus, CONFIG } from '../base.js';
+import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined, sendEarmuffs } from '../net.js';
+import { sfuConnect, sfuOnOffer, sfuOnIce, sfuMic, sfuPeerLevels, sfuMyLevel,
+  sfuDiagClient, sfuClose, sfuActive, sfuSpeakerEntries, sfuInboundStats, sfuMicOn,
+  sfuMicWanted, sfuDropSpeaker, sfuRestoreSpeaker, sfuRepublishSynth } from './voice-sfu.js';
+import { remotes } from '../player/remotes.js';
+import { myState } from '../player/controller.js';
+import { state, onWorldChange } from '../state.js';
+import { isHushed, volumeFor, receivingVoice, earmuffsRadius } from './voice-consent.js';
+import { setGeneratorRebuildHook, synthProvider } from './voice-source.js';
+import { setModeratorMute } from './mic-state.js';
+import { audioVolumesOf, foldOfView, zoneChangeTouches } from '../../../shared/zone.js';
+import { speechConfigOf, speechGain } from '../../../shared/speech.js';
+
+const send = (o) => { sendJoined(o); };
+
+const voiceMuted = (r) => !!r?.muted?.channels?.includes('voice');
+setModeratorMute(voiceMuted(net.myRights));
+bus.on('your-rights', (r) => setModeratorMute(voiceMuted(r)));
+
+setGeneratorRebuildHook(() => {
+  if (!synthProvider()?.available?.()) return;
+  if (sfuMicOn()) return void sfuRepublishSynth();
+  void sfuMic(false);
+});
+
+export function initVoiceSfu(name) {
+  let askedSeq = -1;
+  let recoveryAttempts = 0, recoveryTimer = null;
+  const clearRecovery = () => {
+    recoveryAttempts = 0;
+    if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
+  };
+  const askForJoin = (n) => {
+    if (!n?.joined) { askedSeq = -1; clearRecovery(); return; }
+    const seq = n.joinSeq ?? 0;
+    if (askedSeq === seq) return;
+    askedSeq = seq;
+    clearRecovery();
+    sfuClose();
+    sendRelayCredRequest();
+    sendVoiceConsent(receivingVoice());
+    const r = earmuffsRadius();
+    if (r != null) sendEarmuffs(r);
+  };
+  bus.on('rejoin-sent', () => { clearRecovery(); sfuClose(); });
+  bus.on('net', askForJoin);
+  askForJoin(net);
+
+  bus.on('surface-transition', ({ actor, surface, gen }) => {
+    if (surface !== 'voice' && surface !== 'voice-relay') return;
+    if (actor === CONFIG.name) return;
+    if (gen == null) {
+      sfuDropSpeaker(actor);
+      return;
+    }
+    if (sfuRestoreSpeaker(actor)) {
+      console.info(`[sfu] ${actor} returned on reused voice route (gen ${gen}) — re-attached`);
+      return;
+    }
+    if (!sfuActive()) return;
+    console.info(`[sfu] ${actor} has a new voice leg (gen ${gen}) — asking to re-negotiate`);
+    send({ type: 'sfu-want-negotiate' });
+  });
+
+  bus.on('sfu-media-live', clearRecovery);
+  bus.on('sfu-media-dead', ({ reason }) => {
+    if (recoveryTimer) return;
+    if (!net.joined) return;
+    if (recoveryAttempts >= 3) {
+      console.error(`[sfu] media path dead (${reason}) — giving up after 3 recovery attempts; reload to retry`);
+      return;
+    }
+    const delay = [2000, 8000, 20000][recoveryAttempts++];
+    console.warn(`[sfu] media path dead (${reason}) — re-joining voice in ${delay / 1000}s (attempt ${recoveryAttempts}/3)`);
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = null;
+      if (!net.joined) return;
+      sendRelayCredRequest();
+      sendVoiceConsent(receivingVoice());
+    }, delay);
+  });
+
+  bus.on('relay-cred', async (cred) => {
+    if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
+    await sfuConnect(cred, send);
+    if (sfuMicWanted()) { await sfuMic(true); bus.emit('audio:mic', sfuMicOn()); }
+    send({ type: 'sfu-want-negotiate' });
+  });
+
+  bus.on('audio:receive', (on) => sendVoiceConsent(on));
+  bus.on('audio:earmuffs', (r) => sendEarmuffs(r));
+
+  bus.on('sfu-offer', (m) => sfuOnOffer(m.sdp, send));
+  bus.on('sfu-ice', (m) => sfuOnIce(m.candidate));
+  bus.on('sfu-want-negotiate', () => send({ type: 'sfu-want-negotiate' }));
+
+  let audioVols = [];
+  let audioVolIds = new Set();
+  let speechCfg = speechConfigOf(state.st);
+  const refreshSpeech = () => {
+    speechCfg = speechConfigOf(state.st);
+    const fold = foldOfView(state.st);
+    audioVols = audioVolumesOf(fold);
+    // Include disabled / off-chain audio-volume entities too so re-enabling a parent triggers refreshSpeech.
+    const ids = new Set(audioVols.map((v) => v.id));
+    for (const [id, ent] of Object.entries(fold?.entities ?? {})) {
+      if (ent?.c?.['audio-volume'] !== undefined) ids.add(id);
+    }
+    audioVolIds = ids;
+  };
+  refreshSpeech();
+  onWorldChange((ev) => {
+    if (zoneChangeTouches(ev, state.st.entities, audioVolIds)) refreshSpeech();
+  });
+
+  setInterval(() => {
+    const myPos = [myState.pos.x, myState.pos.y, myState.pos.z];
+    const ear = earmuffsRadius();
+    for (const [id, s] of sfuSpeakers()) {
+      const r = remotes.get(id);
+      if (!r?.avatar?.root || !s.audio?.srcObject) continue;
+      const sp = r.avatar.root.position;
+      const g = speechGain(speechCfg, audioVols, [sp.x, sp.y, sp.z], myPos, { mode: 'voice', earmuffs: ear }).gain;
+      s.wantVolume = isHushed() ? 0 : g * volumeFor('voices');
+    }
+  }, 300);
+  const STEP = 60 / 700;
+  setInterval(() => {
+    for (const [, s] of sfuSpeakers()) {
+      if (!s.audio?.srcObject || s.wantVolume == null) continue;
+      const d = s.wantVolume - s.audio.volume;
+      s.audio.volume = Math.abs(d) <= STEP ? s.wantVolume : s.audio.volume + Math.sign(d) * STEP;
+    }
+  }, 60);
+
+  setInterval(() => {
+    if (!sfuActive()) return;
+    const p = myState.pos;
+    send({ type: 'sfu-pos', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) });
+  }, 500);
+
+  window.relayDiag = sfuDiagClient;
+  window.__voiceSpeakerEls = () =>
+    sfuSpeakerEntries().map(([id, s]) => ({ id, audio: s.audio }));
+  window.relayMic = () => sfuMic(true);
+  window.relayPeerLevels = sfuPeerLevels;
+  window.__sfuMicOn = sfuMicOn;
+  window.__sfuMyLevel = sfuMyLevel;
+  window.sfuStats = sfuInboundStats;
+  window.__sfuMic = async () => {
+    await sfuMic(!sfuMicOn());
+    const on = sfuMicOn();
+    bus.emit('audio:mic', on);
+    return on;
+  };
+  addEventListener('beforeunload', sfuClose);
+}
+
+const sfuSpeakers = sfuSpeakerEntries;

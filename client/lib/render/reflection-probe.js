@@ -18,15 +18,15 @@
 import { THREE, TSL, scene, camera, renderer, sun } from '../core.js';
 import { bus, tee } from '../base.js';
 import { state, onWorldChange } from '../state.js';
-import { envTexture } from './envmap.js';
-import { laneBusy } from './loadwork.js';
+import { envTexture } from './env-map.js';
+import { laneBusy } from './load-work.js';
 import { pending, P } from './scheduler.js';
-import { ask, spent } from './framebudget.js';
-import { warm, P_AMBIENT } from './warmqueue.js';
-import { warmTwin } from './twin-warm.js';
-import { aimOval, penumbraOf } from './ovalspot.js';
+import { ask, spent } from './frame-budget.js';
+import { warm, P_AMBIENT } from './warm-queue.js';
+import { warmTwin } from './shader-prewarm.js';
+import { aimOval, penumbraOf } from './oval-spot.js';
 import { discardNow } from './discard.js';
-import { glowScale } from './lightrig.js';
+import { glowScale } from './light-rig.js';
 import { staticSet, signatureOf, moves, touchesRoom, toLocalOf, worldBox } from './static-room.js';
 import { foldOfView, reflectionProbesOf } from '../../../shared/zone.js';
 

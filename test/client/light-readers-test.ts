@@ -4,13 +4,13 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/light-readers-test.ts
 //
 // lightgizmo.js, material_draft.js, inspect.js and realize/models.js boxOf are real. inspect.js runs in the inspect harness
-// (test/harness/inspectharness.ts); the realizer in the lod-client stub cone (test/stubs/lod-client-stub.mjs); the light rig
+// (test/harness/inspect-harness.ts); the realizer in the lod-client stub cone (test/stubs/lod-client-stub.mjs); the light rig
 // is a Set of the keys that hold a slot.
 // @ts-nocheck
 import { plugin } from "bun";
 import { stubResolve } from "../harness/stub.ts";
 import { fileURLToPath } from "node:url";
-import { inspectHarness } from "../harness/inspectharness.ts";
+import { inspectHarness } from "../harness/inspect-harness.ts";
 
 const H = inspectHarness("light-readers");
 const LOD = fileURLToPath(new URL("../stubs/lod-client-stub.mjs", import.meta.url));
@@ -18,23 +18,23 @@ const castingKeys = (globalThis.__castingKeys = new Set());
 plugin({
   name: "light-readers",
   setup(b) {
-    for (const f of ["^\\.\\./core\\.js$", "^\\.\\./assets\\.js$", "^\\.\\./colliders\\.js$", "^(\\.\\.?/)+(render/)?lightrig\\.js$", "^(\\.\\.?/)+(render/)?lightgizmo\\.js$", "^\\.\\./world\\.js$", "^(\\.\\.?/)+(render/)?materials\\.js$"]) {
+    for (const f of ["^\\.\\./core\\.js$", "^\\.\\./assets\\.js$", "^\\.\\./colliders\\.js$", "^(\\.\\.?/)+(render/)?light-rig\\.js$", "^(\\.\\.?/)+(render/)?light-gizmo\\.js$", "^\\.\\./world\\.js$", "^(\\.\\.?/)+(render/)?materials\\.js$"]) {
       stubResolve(b, new RegExp(f), (a) => (a.importer.replace(/\\/g, "/").includes("/client/lib/realize/") ? { path: LOD } : undefined));
     }
-    stubResolve(b, /^(\.\.?\/)+(render\/)?(lightrig|materials)\.js$/, (a) =>
-      (/\/client\/lib\/(render\/lightgizmo|realize\/material_draft)\.js$/.test(a.importer.replace(/\\/g, "/")) ? { path: a.path, namespace: "light-readers" } : undefined));
+    stubResolve(b, /^(\.\.?\/)+(render\/)?(light-rig|materials)\.js$/, (a) =>
+      (/\/client\/lib\/(render\/light-gizmo|realize\/material-draft)\.js$/.test(a.importer.replace(/\\/g, "/")) ? { path: a.path, namespace: "light-readers" } : undefined));
     b.onLoad({ filter: /.*/, namespace: "light-readers" }, (a) => ({
       loader: "js",
-      contents: a.path.includes("lightrig")
+      contents: a.path.includes("light-rig")
         ? "export const isCasting = (k) => globalThis.__castingKeys.has(k); export const shedALight = () => false; export const litCount = () => 0;"
         : "export const prepareMaterial = () => {};",
     }));
   },
 });
 
-const { makeLightGizmo, lightCasting, lightLines, shapeLightGizmo, radiusFor, sizeShape } = await import("../../client/lib/render/lightgizmo.js");
-const { ovalOfHost } = await import("../../client/lib/render/ovalspot.js");
-const { materialsOf } = await import("../../client/lib/realize/material_draft.js");
+const { makeLightGizmo, lightCasting, lightLines, shapeLightGizmo, radiusFor, sizeShape } = await import("../../client/lib/render/light-gizmo.js");
+const { ovalOfHost } = await import("../../client/lib/render/oval-spot.js");
+const { materialsOf } = await import("../../client/lib/realize/material-draft.js");
 const { liveFor, setEditHooks } = await import("../../client/lib/edit/inspect.js");
 const lod: any = await import("../stubs/lod-client-stub.mjs");
 const { boxOf } = await import("../../client/lib/realize/models.js");

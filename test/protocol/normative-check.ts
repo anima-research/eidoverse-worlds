@@ -19,10 +19,10 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as C from "../../shared/protocol/consent.js";
 import * as R from "../../shared/protocol/roles.js";
-import * as RC from "../../shared/protocol/refusalcodes.js";
-import * as VC from "../../shared/protocol/verbclasses.js";
+import * as RC from "../../shared/protocol/refusal-codes.js";
+import * as VC from "../../shared/protocol/verb-classes.js";
 import { writeFileSync, appendFileSync } from "node:fs";
-import * as PH from "../harness/pinhistory.ts";
+import * as PH from "../harness/pin-history.ts";
 import { suite } from "../gate/suite.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));

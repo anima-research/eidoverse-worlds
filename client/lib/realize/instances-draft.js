@@ -4,7 +4,7 @@ import { entities, drawnBagOf } from '../world.js';
 import { heightAt } from '../terrain.js';
 import { registerDraft } from '../../../shared/drafts.js';
 import { INSTANCES, readInstances } from '../../../shared/instances.js';
-import { meshes } from './material_draft.js';
+import { meshes } from './material-draft.js';
 
 registerDraft(INSTANCES, { title: 'Instances', summary: 'draw it many times: copies placed by hand, or scattered by a seed (a draft this client reads)', category: 'Look',
   blank: { scatter: { count: 12, shape: 'ring', radius: 4 } }, applies: (ent) => ent?.model != null || (ent?.mesh && typeof ent.mesh === 'object') });

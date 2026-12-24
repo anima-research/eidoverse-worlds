@@ -1,9 +1,9 @@
 import { say } from '../net.js';
 import { report, bus } from '../base.js';
-import { sttConsented, pttMode } from './voiceconsent.js';
+import { sttConsented, pttMode } from './voice-consent.js';
 import { flashHint } from '../ui/ui.js';
 const logChat = (who, text) => import('../ui/chat.js').then((m) => m.logChat(who, text)).catch(() => {});
-import { micOn as meshMicOn, pttHeld, isMuted, roomHeardAt, roomHearsDespiteModerator } from './micstate.js';
+import { micOn as meshMicOn, pttHeld, isMuted, roomHeardAt, roomHearsDespiteModerator } from './mic-state.js';
 function micIsLive() {
   try {
     if (isMuted()) return false;

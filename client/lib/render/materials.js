@@ -1,6 +1,6 @@
 import { THREE, TSL, sun, ground, renderer } from '../core.js';
 import { report, CONFIG } from '../base.js';
-import { serverNow } from '../serverclock.js';
+import { serverNow } from '../server-clock.js';
 import { registerFoliage } from '../vegetation/foliage.js';
 import { state } from '../state.js';
 import { shadowMaskBase } from './layers.js';

@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { optimizeGlbLod, optimizeGlbKtx2 } from "../../server/optimize.ts";
-import { glbPerf } from "../../server/glbperf.ts";
+import { glbPerf } from "../../server/glb-perf.ts";
 import { findKtx2Encoder } from "../../server/tools-stamp.ts";
 import { LOD_RECIPE, LOD_RATIO, LOD_TEX_ONLY } from "../../server/store-variants.ts";
 

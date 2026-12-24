@@ -1,6 +1,6 @@
 # Conformant Resident-Body Guide (glTF 2.0 / GLB & VRM)
 
-Eidoverse has **no privileged body types** — humanoids, birds, quadrupeds, dragons, and floating clouds all speak one shared tag contract (`shared/bodytags.js`, design in [NON-HUMANOID-BODY-CONTRACT.md](../design/NON-HUMANOID-BODY-CONTRACT.md)).
+Eidoverse has **no privileged body types** — humanoids, birds, quadrupeds, dragons, and floating clouds all speak one shared tag contract (`shared/body-tags.js`, design in [NON-HUMANOID-BODY-CONTRACT.md](../design/NON-HUMANOID-BODY-CONTRACT.md)).
 
 VRM 1.0 avatars automatically populate this same `BodyTagMap` via their `VRMC_vrm.humanoid.humanBones`. Any plain **glTF 2.0 / `.glb`** avatar can be uploaded (`POST /upload?as=avatar&name=<name>`) and worn directly by tagging nodes in `extras.eidoverse`.
 

@@ -27,12 +27,12 @@ import { readLog, fold as replica, opsOf, applyInPlace, emptyState } from "../..
 import { translate as translateV1, DROPPED, hasEpoch, puntedLives, lifeTracker } from "../../tools/import-v1/translate-v1.js";
 import { liftProjection } from "../../tools/import-v1/shapes.js";
 import { translate as translateD3 } from "../../tools/import-v1/translate-d3.js";
-import { DEFAULT_ENGINE } from "../../shared/protocol/simlayer.js";
-import { simFold } from "../harness/labmodels.js";   // the sim over the lab table (its logs name lab models)
+import { DEFAULT_ENGINE } from "../../shared/protocol/sim-layer.js";
+import { simFold } from "../harness/lab-models.js";   // the sim over the lab table (its logs name lab models)
 import { emptyState as v1Empty, foldEntry } from "../../tools/import-v1/fold.js";
 import * as eidosim from "../../tools/import-v1/eidosim-v1.js";   // HER engine (the first eidosim): what v1 logs mean
 import { localOf } from "../../shared/hierarchy.js";
-import { mapGrassArgs, isLegacyArgs } from "../../shared/flora_args.js";   // the grass READER's own mapping (not the repair)
+import { mapGrassArgs, isLegacyArgs } from "../../shared/flora-args.js";   // the grass READER's own mapping (not the repair)
 import { suite } from "../gate/suite.ts";
 
 const { check, done } = suite("sweep", { quiet: true, cap: Infinity });
@@ -75,7 +75,7 @@ for (const name of Object.keys(golden)) {
   const where = Object.entries(s0.bodies).every(([id, b]: [string, any]) => c(back.entities?.[id]?.c.transform.pos) === c(b.p));
   check(`${name}: with no engine at all, everything rests where hers rests`, where);
   // @11: nothing asks a reader to fly her engine (no launch, no digest), the world runs today's eidosim, and the live
-  // host's sim layer (server/livehost.ts: no catalogue of its own) reads the whole history without a disagreement
+  // host's sim layer (server/live-host.ts: no catalogue of its own) reads the whole history without a disagreement
   const sf = simFold(readLog(text(r.out)), Math.max(...r.out.map((e: any) => e.ts ?? 0)), { models: {} });
   const flown = r.out.filter((e: any) => e.kind === "physics");
   check(`${name}: no launch or digest; the world runs ${DEFAULT_ENGINE}; its sim layer reads the history clean`,

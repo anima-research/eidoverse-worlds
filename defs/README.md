@@ -16,7 +16,7 @@ engine edit, no client edit, no deploy beyond the file.
   (the `_palette.json` sidecar: the instance's building style, an overlay
   mutating the realizer's live materials — restyles standing buildings on
   the hot-reload push; missing def keeps the built-in style).
-- **Avatars are an overlay, not a gate** (`shared/avatardefs.js`): dropping
+- **Avatars are an overlay, not a gate** (`shared/avatar-defs.js`): dropping
   a .vrm into the library/overlay stays a live avatar with no def. A def
   matching a discovered name overrides its metadata (`height`); a def
   carrying `vrm` (a /library path) declares an avatar the scan wouldn't
@@ -26,7 +26,7 @@ engine edit, no client edit, no deploy beyond the file.
   reviewed runtime built into this Worlds client. Avatar assets never name
   executable module URLs; adding a kind requires a Worlds source review.
   The runtime runs at two places in the avatar's frame
-  (`client/lib/avatar/bodyruntime_core.js`): right after the clip's mixer, and last
+  (`client/lib/avatar/body-runtime-core.js`): right after the clip's mixer, and last
   before `vrm.update`. Kind `claude-robot-dof` holds Claude's machine body
   to its real joints, whoever drives it (`avatars/claude_robot.json`).
   `runtime.skip` lists built-in steps this instance doesn't run. A body's glow
@@ -35,7 +35,7 @@ engine edit, no client edit, no deploy beyond the file.
   its emissive strength. `provenance` records the exact external body bytes
   and the source bytes vendored into the reviewed runtime.
 - The contract per domain lives in `shared/` as a pure validator
-  (`shared/floradefs.js`) — the server refuses to serve a def that fails it
+  (`shared/flora-defs.js`) — the server refuses to serve a def that fails it
   (loudly, at load), so a typo becomes a boot log line, not a broken world.
 - Served at **`GET /defs`** as `{flora: {name: def}}`. The browser engine
   hydrates its species registry from this before the first flora build

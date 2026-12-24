@@ -1,11 +1,11 @@
 import { isComponent, isIdentity, REDACTED } from "../fold.js";
-import { COMPONENTS, defOf, baseOf, YAW_LIMIT } from "../componentspec.js";
+import { COMPONENTS, defOf, baseOf, YAW_LIMIT } from "../component-spec.js";
 import { motionNode, partSlot } from "../names.js";
 import * as R from "../roles.js";
 import { canonRoles } from "../old-roles.js";
 import { isAdmittedSource, admittedSources } from "../../video.js";
-import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS, unchangedStoredAt } from "../../particle_effects.js";
-import { LAYER_DEFAULT, scans, worldPose } from "../simlayer.js";
+import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS, unchangedStoredAt } from "../../particle-effects.js";
+import { LAYER_DEFAULT, scans, worldPose } from "../sim-layer.js";
 import { trustRefusal } from "../../drafts.js";
 import { VOLUME_MODES } from "../../zone.js";
 import { colorProblem } from "../../gradient.js";
@@ -18,7 +18,7 @@ import { toggleOf } from "./use.js";
 import { scriptCeiling } from "./scripts.js";
 import { CAPACITY_CEILING } from "./capacity.js";
 import { isNum } from "../is.js";
-import { featureOf, shapeable, tileIndex, tileOf, MAX_NAMED, MAX_TILES, SCULPT } from "../../terrainshape.js";
+import { featureOf, shapeable, tileIndex, tileOf, MAX_NAMED, MAX_TILES, SCULPT } from "../../terrain-shape.js";
 const guess = (...a) => UP.guess(...a);
 const guessThing = (...a) => UP.guessThing(...a);
 

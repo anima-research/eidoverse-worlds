@@ -30,7 +30,7 @@ import * as THREE from "three";
 import { ENGINE } from "../gate/common.ts";
 import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { suite } from "../gate/suite.ts";
-import { virtualTimers } from "../gate/vtimers.ts";
+import { virtualTimers } from "../gate/v-timers.ts";
 
 const argv = process.argv.slice(2);
 // [name, file, find, replace, rows that must turn red]
@@ -78,7 +78,7 @@ mock.module(M("world.js"), () => ({ entities, bagOf: () => null }));
 const camera = new THREE.PerspectiveCamera();
 mock.module(M("core.js"), () => ({ THREE, camera }));
 const node = () => ({ connect() {}, disconnect() {} });
-mock.module(M("audio/audioctx.js"), () => ({ audioContext: () => ({
+mock.module(M("audio/audio-ctx.js"), () => ({ audioContext: () => ({
   createMediaStreamSource: () => node(), createGain: () => ({ ...node(), gain: { value: 0 } }),
   createPanner: () => ({ ...node(), positionX: { value: 0 }, positionY: { value: 0 }, positionZ: { value: 0 } }) }) }));
 mock.module(M("realize/sounds.js"), () => ({ worldBusNode: () => node() }));
@@ -89,7 +89,7 @@ const vt = virtualTimers({ name: "videos-test" });
 vt.install();
 const { bus } = await import(M("base.js"));
 const V = await import(M("realize/videos.js"));
-const { toggleMineMuted } = await import(M("mediaprefs.js"));
+const { toggleMineMuted } = await import(M("media-prefs.js"));
 const { videoGain, OFFER_GAP_MS } = await import(path.join(ROOT, "shared", "video.js"));
 const S = suite("videos-test"), { ok } = S;
 

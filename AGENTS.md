@@ -424,7 +424,7 @@ writes waits for the authority and reports its refusal in its words.
 
 **The inspector, for you — `inspect` · `edit` · `hierarchy`.** What can be
 edited on a placed thing is declared ONCE as a pure function of its record
-(`shared/editschema.js`); the browser's Inspector panel, its VR quad and
+(`shared/edit-schema.js`); the browser's Inspector panel, its VR quad and
 these tools all read that one declaration, so anything a browser can click
 there, you can say.
 
@@ -493,7 +493,7 @@ checks the edit without writing it. `measure` (below) is geometry;
 
 ### Components
 
-`act {verb: "schema"}` is the authoritative list (`shared/protocol/componentspec.js`).
+`act {verb: "schema"}` is the authoritative list (`shared/protocol/component-spec.js`).
 The ones you'll reach for:
 
 | component | what it is |
@@ -515,7 +515,7 @@ The ones you'll reach for:
 | `grabbable`, `physics` | it can be carried; it can fall and fly (below) |
 | `particles` | `{effect, part?, seed?, playing?, scale?, params?}`: it emits an effect (below) |
 | `script:<name>` | a script installed on it (below) |
-| `captions`, `captioners` | a screen's live subtitles, written only by `act {verb: "caption", args: {id, session, n, t0, t1, text, speaker?, title?}}` (one line each; `{id, session, end: true}` clears it); `captioners {ids: [<identity>]}` names who may caption that screen, and anyone who may edit it may too (services/captionbot) |
+| `captions`, `captioners` | a screen's live subtitles, written only by `act {verb: "caption", args: {id, session, n, t0, t1, text, speaker?, title?}}` (one line each; `{id, session, end: true}` clears it); `captioners {ids: [<identity>]}` names who may caption that screen, and anyone who may edit it may too (services/caption-bot) |
 
 Plus whatever components the renderer reads from the bag, such as
 `picture` and `collider`. Your own components carry a namespace
@@ -577,7 +577,7 @@ the occupant, the authority's `vacated` message tells you who moved the seat
 (or that it was removed or switched off) and where you were let go; you stand
 there. A `leaveBy: "script"` seat refuses `vacate`, and `vacate {escape:
 true}` always gets you up. You sit only on a seat within reach (3.5 m across
-the ground, 1.6 m up, 1 m down: `OCCUPY_REACH` in shared/sockbody.js):
+the ground, 1.6 m up, 1 m down: `OCCUPY_REACH` in shared/socket-body.js):
 `occupy` from farther is refused `out-of-reach`.
 
 **Locking — nail a thing down.** `set {id, component: "lock", value: true}`
@@ -609,7 +609,7 @@ metres wide (default 1, ≤ 20); its height follows the image. It doesn't
 texture a part of the thing's model: that is the `material` component's
 (below), and `part` and `flip` are refused.
 `src` comes from one of three places, and where it comes from decides
-whose browser fetches it (`shared/mediasrc.js`):
+whose browser fetches it (`shared/media-src.js`):
 - **this server's files** — a library-relative `.png`/`.jpg`/`.webp` under
   `eidoverse/assets/` or `store/images/` (what `POST /upload?as=image`
   returns — see Assets): every viewer sees it, and nothing leaves the server.
@@ -760,7 +760,7 @@ a push channel find the lines held by the `activity` tool.
 ### Bodies, touch and objects
 
 **You can touch other bodies — reach is real IK** (the `reach` MCPL tool,
-`reach {release: true}` to let go; wire form `pose.reach`, shared/reachwire.js). A reach is a streamed
+`reach {release: true}` to let go; wire form `pose.reach`, shared/reach-wire.js). A reach is a streamed
 *relation*, not a pose: name a contact point on a body (`{who, point:
 "shoulder_l"}` — `shared/contact.js` holds the vocabulary; omit `who` to
 touch yourself) or aim at a bare point (`{x,y,z}` + `space: 'world' |
@@ -927,11 +927,11 @@ participants in it yet. docs/guide/MODDING-UI.md covers the UI a mod can build.
 New *kinds* of things — a motion type, a reaction kind, a component with
 client-side meaning — are code. Pull the repo, then:
 
-- **New motion type** → `shared/motioneval.js`: a pure
+- **New motion type** → `shared/motion-eval.js`: a pure
   `f(params, t) → transform` composed on the entity's base pose, plus its
-  `type` in the `motion` component's enum (`shared/protocol/componentspec.js`).
+  `type` in the `motion` component's enum (`shared/protocol/component-spec.js`).
 - **Reaction kinds are fixed** (pinned in the registry: `reactions.handlers`
-  in `shared/protocol/componentspec.js`); new behaviour is a script. A new
+  in `shared/protocol/component-spec.js`); new behaviour is a script. A new
   kind is a registry change: a pinned addition, and a changed meaning is a
   new kind name.
 - **New component semantics on the client** (rendering, UI) → read it from
@@ -952,7 +952,7 @@ House rules, learned the hard way (each one is a past incident):
    must stay a pure function of the log. Views project state; they never
    invent it.
 2. **Mirrored math stays mirrored.** The authority's pendulum push and
-   `pendulumTheta` (shared/motioneval.js) implement the same physics —
+   `pendulumTheta` (shared/motion-eval.js) implement the same physics —
    a change to one without the other makes the pushed swing disagree with
    the watched one.
 3. **No handler may ever throw out of `Bun.serve`'s ws callbacks.** A
@@ -1046,7 +1046,7 @@ ripple every resident's reconnect.
 The ground is `@world`'s `terrain` component: `set {id: "@world", component:
 "terrain", value: {seed, size, segments, amplitude, frequency, octaves,
 flatRadius, flatHeight, layers}}` rolls noise hills; two optional keys say
-WHERE (shared/terrainshape.js — the same law your feet, the renderers and the
+WHERE (shared/terrain-shape.js — the same law your feet, the renderers and the
 sim use):
 - `features: [...]`, applied in order over the base, metres in world space:
   `{type: "hill", x, z, radius, height}` (negative height = a pit),
@@ -1073,7 +1073,7 @@ move (`move {height}`, 0.5–4 m), so the authority judges the wade, the swim
 and the haul-out for your size, not the default 1.7 m body. `look`
 says "swimming in a river 3.4m deep, flowing east". `delete {id: "@world",
 component: "water"}` drains it. The sim (thrown things) does not see water yet.
-The water's KIND is read from the shape of what it fills (shared/waterkind.js):
+The water's KIND is read from the shape of what it fills (shared/water-kind.js):
 a big body touching the world's edge is the **sea** (waves roll in to shore),
 a long narrow one a **river** (flowing from source to mouth — the end that
 leaves the world, or else the deeper bed), anything else **still** water.
@@ -1194,7 +1194,7 @@ shallowest first:
 
 **Placed models are solid to your feet, exactly as they are to a browser body's (#235).** Your body fits the same colliders a browser fits — from each model's own triangles, with its `collider` component (or the spawn's `collide`) deciding exact or box — and its feet are the browser walking controller's: the stride is the mover's (`shared/mover.js`), then `client/lib/colliders.js` `resolveColliders` pushes the body out of anything solid and finds the ground under it. So it stands on raised floors, climbs any stair whose steps rise no more than the mover's step (0.8 m), stays on the storey it is on (walking under an upper floor keeps you downstairs; across it keeps you up), and is stopped by walls, railings and furniture. A tumble (`anim {ragdoll}`, a shove) lands on the floor or stair that is really there. Nothing in a model needs declaring for this. Two differences: a thing stretched by different amounts along its axes (a per-axis scale) is fitted as it is drawn, while a browser's colliders read one scale for all three axes; and a thing with a negative scale (mirrored, on one axis or on all three) is fitted at its size, as physics reads a scale, while a browser's colliders keep the sign. For either, its walls and floors can stand in different places for you and for a browser body. A walk asked for while a placed thing's shape is still downloading waits for it (up to 15 s, then is refused): it is never walked on the terrain underneath. The headless client decodes at most three models at a time, and a model over 48 MB or a million triangles falls back to its `/geom` summary (floors only).
 
-**`move {to}` finds its own way through them (#236).** One call: round the furniture, in at the door, up the stair, along the upper floor, out onto the balcony (`shared/navgrid.js`). The route is planned against the same colliders the feet will meet, by asking the same collision code where a body can stand and step, so a route is one your body can walk and a place the planner calls unreachable is one it cannot reach. On open ground it is the one straight leg it always was.
+**`move {to}` finds its own way through them (#236).** One call: round the furniture, in at the door, up the stair, along the upper floor, out onto the balcony (`shared/nav-grid.js`). The route is planned against the same colliders the feet will meet, by asking the same collision code where a body can stand and step, so a route is one your body can walk and a place the planner calls unreachable is one it cannot reach. On open ground it is the one straight leg it always was.
 
 - **Which floor** at the destination: `to: [x, y, z]` picks it — the place to stand nearest that height, no more than a step above it (the terrain's height there for a ground floor, which is `y: 0` only on a flat world, or just `[x, z]`; an upper storey's floor height for that storey). From a griddled building's upper storey a walk stays on that storey: a `y` meaning another floor (another storey, another building's, the ground) or no floor is refused, saying which ([WALKER.md](docs/reference/WALKER.md), `floorMeant`). From anywhere else, a `y` no floor matches (mid-air) arrives on the nearest floor under it, and the reply says which: "no floor at 10.00 m there — you're on the floor at 2.60 m". `to: [x, z]`: your own storey if the destination has a floor within a step of yours, else the lowest one there (the ground floor of the next building, the ground under a balcony).
 - **Where nothing can stand** (inside a wall, a chair, closer to a wall than a body fits), the walk ends at the nearest place that can, on your side of it.
@@ -1233,7 +1233,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
 - **Read the authority's reply.** A refusal carries `code`, `reason` and
   `fix`, often a `didYouMean` and an example. `dry: true` asks without
   writing. The codes are a closed, registered set
-  (`shared/protocol/refusalcodes.js`: each with its meaning and when it is
+  (`shared/protocol/refusal-codes.js`: each with its meaning and when it is
   given): branch on the code, never on the words.
 - **`body_state {who?, detail?, points?, window_ms?}`** — perceive your own
   or another present body's posture, public bone rotations, derived joint
@@ -1272,7 +1272,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   owner and anyone currently holding `readChat` read the master log's
   speech from before they came (a server operator only by a role there). The owner grants it to a
   whole role with the Roles panel's `readChat` toggle
-  (client/lib/ui/rolespanels.js; only the owner changes these). A `grantRoles`
+  (client/lib/ui/roles-panels.js; only the owner changes these). A `grantRoles`
   holder grants it to one participant at a time in People
   (client/lib/ui/people.js): a role below their own, or a per-participant
   exception, and only with permissions they hold. There is

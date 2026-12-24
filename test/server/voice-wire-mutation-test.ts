@@ -5,13 +5,13 @@
 import { join } from "node:path";
 const TEST = "voice-wire-test.ts";
 const cases = [
-  { name: "the sender drops `hear`", file: "shared/presencewire.js",
+  { name: "the sender drops `hear`", file: "shared/presence-wire.js",
     from: "if (typeof v?.hear === 'boolean') o.hear = v.hear;", to: "",
     witness: "a browser peer 1 km away reads mic on, hearing off" },
-  { name: "the fence relays non-booleans", file: "server/posecheck.ts",
+  { name: "the fence relays non-booleans", file: "server/pose-check.ts",
     from: 'for (const k of ["mic", "hear"]) if (k in p && typeof p[k] !== "boolean") delete p[k];', to: "",
     witness: "a string mic and a numeric hear never reach the peer" },
-  { name: "the fence deletes voice state outright", file: "server/posecheck.ts",
+  { name: "the fence deletes voice state outright", file: "server/pose-check.ts",
     from: 'for (const k of ["mic", "hear"]) if (k in p && typeof p[k] !== "boolean") delete p[k];', to: 'delete p.mic; delete p.hear;',
     witness: "a spectator reads the same" },
   { name: "settledPose remembers voice state for joiners", file: "server/server.ts",

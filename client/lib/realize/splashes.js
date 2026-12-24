@@ -1,4 +1,4 @@
-// splashes — the water answering the bodies in it: samples every drawn body once a frame (shared/splashlogic.js says what
+// splashes — the water answering the bodies in it: samples every drawn body once a frame (shared/splash-logic.js says what
 // it does), rings the water (ripples.js) and throws drops from it: bursts emitted into three world-wide particlesim pools
 // (particlefx.js) whose drops streak along their flight, keep a share of the thrower's way, and ring the water where they
 // land. From socketteer's #265. Visual only, per viewer, nothing on the wire.
@@ -6,18 +6,18 @@
 import { THREE, scene, renderer, camera } from '../core.js';
 import { surfaceHeightAt, waterLevel } from '../water.js';
 import { remotes } from '../player/remotes.js';
-import { getMe } from '../player/mybody.js';
+import { getMe } from '../player/my-body.js';
 import { onWorldChange } from '../state.js';
-import { makeSplashTracker, SPLASH_EFFECT, splashBursts } from '../../../shared/splashlogic.js';
-import { resolveParticles, effectAddress } from '../../../shared/particle_effects.js';
-import { FAR } from './particlefx.js';
+import { makeSplashTracker, SPLASH_EFFECT, splashBursts } from '../../../shared/splash-logic.js';
+import { resolveParticles, effectAddress } from '../../../shared/particle-effects.js';
+import { FAR } from './particle-fx.js';
 import { buildEffect, updateEffect } from './emitters.js';
 import { addRipple, liveRipples, ripplesMade } from './ripples.js';
-import { warm, P_AMBIENT } from '../render/warmqueue.js';
+import { warm, P_AMBIENT } from '../render/warm-queue.js';
 
 const PARTS = ['hips', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot'];
 const LAND_RING = 0.18;   // the share of landing drops that ring the water (#265)
-// the drops: shared/splashlogic.js SPLASH_EFFECT, read through the same door as any stored effect, never playing on its own
+// the drops: shared/splash-logic.js SPLASH_EFFECT, read through the same door as any stored effect, never playing on its own
 const SPLASH_ADDRESS = effectAddress(SPLASH_EFFECT);
 const SPLASH = resolveParticles({ effect: SPLASH_ADDRESS, playing: false }, { entityId: 'splash', lookup: (h) => (h === SPLASH_ADDRESS ? SPLASH_EFFECT : null) });
 const landed = (hit) => { if (hit.collider === 'water' && Math.random() < LAND_RING) addRipple(hit.x, hit.z, 0.12 + hit.size * 2); };

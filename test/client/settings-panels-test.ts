@@ -15,7 +15,7 @@ import { stubResolve } from '../harness/stub.ts';
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'settings-stubs', setup(b) {
   const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
-  for (const m of ['core', 'base', 'assets', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reachnet', '(audio/)?mictoggle'])
+  for (const m of ['core', 'base', 'assets', '(xr/)?xr-panels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reach-net', '(audio/)?mic-toggle'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
 } });
 
@@ -38,12 +38,12 @@ const dockBtn = document.createElement('button'); dockBtn.dataset.toggles = 'pro
 const stub = await import('../stubs/settings-panels-stub.mjs');
 const { calls, emitted, xrPanels, net, bus } = stub;
 const ui = await import('../../client/lib/ui/ui.js');
-await import('../../client/lib/ui/ui-menu.js');   // the ∃ menu, as the page loads it (it was part of ui.js)
+await import('../../client/lib/ui/main-menu.js');   // the ∃ menu, as the page loads it (it was part of ui.js)
 const { getFrame } = await import('../../client/lib/ui/windows.js');
-const style = await import('../../client/lib/ui/stylepanel.js');
-const video = await import('../../client/lib/ui/videopanel.js');
+const style = await import('../../client/lib/ui/style-panel.js');
+const video = await import('../../client/lib/ui/video-panel.js');
 const profile = await import('../../client/lib/ui/profile.js');
-const mybody = await import('../../client/lib/player/mybody.js');
+const mybody = await import('../../client/lib/player/my-body.js');
 const presence = await import('../../client/lib/ui/presence.js');
 
 const S = suite("settings-panels");
@@ -375,7 +375,7 @@ console.log('BODY — "never allow" on a refused try folds its row at once, even
 
 console.log('BODY — distance guard (#559): local toggle persists without wire traffic, reads back on fresh load, and syncs via lantern action');
 { const body = await openSection('body'); await tick();
-  const dgMod = await import('../../client/lib/player/distanceguard.js');
+  const dgMod = await import('../../client/lib/player/distance-guard.js');
   const { get: getAction } = await import('../../client/lib/ui/actions.js');
   const dgCb = body.querySelector('[data-distance-guard]') as HTMLInputElement;
   const reqBefore = since(0, 'sendRequest').length;
@@ -384,7 +384,7 @@ console.log('BODY — distance guard (#559): local toggle persists without wire 
   check('toggling distance guard on persists locally with zero wire traffic',
     dgMod.distanceGuard() === true && localStorage.getItem('ew-distance-guard') === '1' && since(0, 'sendRequest').length === reqBefore,
     { on: dgMod.distanceGuard(), ls: localStorage.getItem('ew-distance-guard'), reqs: since(0, 'sendRequest').length - reqBefore });
-  const freshDg = await import('../../client/lib/player/distanceguard.js?reload=1');
+  const freshDg = await import('../../client/lib/player/distance-guard.js?reload=1');
   check('fresh module load restores persisted ew-distance-guard=1', freshDg.distanceGuard() === true);
   const act = getAction('consent:distance-guard');
   check('lantern action consent:distance-guard toggles off, syncs checkbox, and persists 0',

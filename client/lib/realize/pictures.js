@@ -6,8 +6,8 @@ import { entities, bags } from '../world.js';
 import { registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
 import { normalizePicture, PICTURE_STORE } from '../../../shared/picture.js';
-import { clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
-import { allowUntrusted, RIGHTS_WARNING } from '../mediaprefs.js';
+import { clientMayFetch, mediaUrl } from '../../../shared/media-src.js';
+import { allowUntrusted, RIGHTS_WARNING } from '../media-prefs.js';
 import { setCookieSource, retryCookies } from '../render/cookies.js';
 
 const QUAD_MAX_EXTENT = 50;
@@ -57,7 +57,7 @@ const bump = (id) => { const r = (revision.get(id) ?? 0) + 1; revision.set(id, r
 const current = (id, r) => revision.get(id) === r;
 const pending = new Map();
 
-/** An image's texture, by the media rule (shared/mediasrc.js): a link decoded here, a library file through the asset
+/** An image's texture, by the media rule (shared/media-src.js): a link decoded here, a library file through the asset
  *  cache. flipY: a PlaneGeometry's UVs are WebGL's (v up: true); a modelled node's are glTF's (false). Both take the
  *  viewer's anisotropy (render/anisotropy.js) before their upload: a picture or a worn image is often seen at a slant. */
 export async function imageTexture(src, flipY) {
@@ -207,7 +207,7 @@ registerHandler('comp', (id, _obj, k) => {
   uploadThenFace(id); return true;
 });
 async function uploadThenFace(id) {
-  const fm = await import('../facemedia.js');
+  const fm = await import('../face-media.js');
   if (!fm.frontOf(id)) return uploadThenSet(id, 'picture.src');
   flashHint(`🖼 ${RIGHTS_WARNING}`, 4000);
   const file = await pickFile(PICTURE_ACCEPT); if (!file) return;

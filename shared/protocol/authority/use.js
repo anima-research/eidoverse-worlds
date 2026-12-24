@@ -1,8 +1,8 @@
 import { bodyOf } from "../../components.js";
-import { inOccupyReach, OCCUPY_REACH } from "../../sockbody.js";
+import { inOccupyReach, OCCUPY_REACH } from "../../socket-body.js";
 import { grabOf } from "../../grab.js";
 import { REDACTED } from "../fold.js";
-import { COMPONENTS, PENDULUM, unitTransform } from "../componentspec.js";
+import { COMPONENTS, PENDULUM, unitTransform } from "../component-spec.js";
 import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
 import { Refusal, cantRun, idSaid, refuse, said, unseen } from "./refuse.js";

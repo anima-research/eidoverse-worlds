@@ -51,7 +51,7 @@ header comes from a native client and is not checked.
 client's start and poll are unaffected.
 
 The native session cookie is `Secure` on an https origin. The cookie is also `Secure` behind a proxy that says
-`X-Forwarded-Proto: https`. deploy/nginx-show.conf sends that header and overwrites one that a client sent. An older
+`X-Forwarded-Proto: https`. deploy/nginx-eidoverse.conf sends that header and overwrites one that a client sent. An older
 copy of the conf passes a client's header on.
 
 With `HN_NATIVE_ORIGIN` unset, main defaulted to https. In that same case, some proxies send `X-Real-IP` or

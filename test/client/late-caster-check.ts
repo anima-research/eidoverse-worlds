@@ -1,6 +1,6 @@
 // gate: lane=browser
 // late-caster — the lamps' shadow texture made, or made again, after the world's models have drawn, in a real headless browser on the
-// client's own renderer (forced to WebGL 2) and rig (client/lib/render/lampshadows.js). A classic material's bind state (every GLB
+// client's own renderer (forced to WebGL 2) and rig (client/lib/render/lamp-shadows.js). A classic material's bind state (every GLB
 // model's) keeps the texture it first bound, and three r186 looks again only when it sees the object change: WebGL 2 then reports
 // GL_INVALID_OPERATION and the browser logs "bindTexture: attempt to use a deleted object" every frame, WebGPU draws black (render
 // lab 2026-11-27, RTX 4080; software WebGL shows the same). Two pages, and waits on what the rig says rather than on counted
@@ -69,7 +69,7 @@ async function page(tag: string, store: Record<string, string> = {}, url = "", f
   catch (e) { const why = await evalJson("import('/lib/render/render.js').then(() => 'loaded', (x) => String(x?.stack ?? x).slice(0, 300))").catch((x: any) => String(x)); return { noGl: /getSupportedExtensions|WebGL|getContext|context/i.test(why), why }; }
   await until("the world hydrated", () => js("return (await import('/lib/state.js')).state.hydrated;"), { ms: 30000 });
   consoleGl.length = 0;
-  return js(`const g = globalThis, { THREE, renderer, camera, scene, sun } = await import('/lib/core.js'), A = await import('/lib/assets.js'), rig = await import('/lib/render/lightrig.js');
+  return js(`const g = globalThis, { THREE, renderer, camera, scene, sun } = await import('/lib/core.js'), A = await import('/lib/assets.js'), rig = await import('/lib/render/light-rig.js');
     g.raf = (n) => new Promise((res) => { let k = 0; const f = () => (++k >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
     const P = new THREE.Vector3(0, 1.2, 3), L = new THREE.Vector3(0, 0.5, 0);
     const Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(P, L, new THREE.Vector3(0, 1, 0)));

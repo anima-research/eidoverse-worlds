@@ -1,9 +1,9 @@
 import { bus, wornNameOf } from '../base.js';
 import { net } from '../net.js';
-import { renderDOM } from '../edit/fieldpanels.js';
+import { renderDOM } from '../edit/field-panels.js';
 import { switchAvatar } from '../edit/catalog.js';
-import { getMyAvatarName, getMe, myBodyPrefs, setMyBodyPref } from '../player/mybody.js';
-import { BODY_SCALE_MIN, BODY_SCALE_MAX, PLATE_Y_MIN, PLATE_Y_MAX } from '../../../shared/bodyscale.js';
+import { getMyAvatarName, getMe, myBodyPrefs, setMyBodyPref } from '../player/my-body.js';
+import { BODY_SCALE_MIN, BODY_SCALE_MAX, PLATE_Y_MIN, PLATE_Y_MAX } from '../../../shared/body-scale.js';
 
 const WORN_LS = 'ew-worn';
 let worn = [];

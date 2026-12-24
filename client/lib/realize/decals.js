@@ -15,14 +15,14 @@ import { entities, bags, drawnBagOf } from '../world.js';
 import { getTerrainMesh, flatGroundY } from '../terrain.js';
 import { RENDER_LAYER_BODY } from '../render/casters.js';
 import { prepareMaterial } from '../render/materials.js';
-import { giBoxLines, disposeGiBoxLines } from '../render/gioutline.js';
-import { boxesWanted } from '../edit/viewprefs.js';
+import { giBoxLines, disposeGiBoxLines } from '../render/gi-outline.js';
+import { boxesWanted } from '../edit/view-prefs.js';
 import { isSelected } from '../edit/selection.js';
-import { clipInto, patchGeometry } from '../render/decalpatch.js';
+import { clipInto, patchGeometry } from '../render/decal-patch.js';
 import { imageTexture } from './pictures.js';
 import { decalOf } from '../../../shared/decal.js';
-import { clientMayFetch } from '../../../shared/mediasrc.js';
-import { allowUntrusted } from '../mediaprefs.js';
+import { clientMayFetch } from '../../../shared/media-src.js';
+import { allowUntrusted } from '../media-prefs.js';
 
 const FADE = 0.3;                // Godot's upper_fade and lower_fade defaults: toward the top and bottom of the box
 const SQUARE = [0.05, 0.35];     // it fades out as a surface turns edge-on, so a picture does not smear down the side of a thing

@@ -1,7 +1,7 @@
 import { objectIn } from "../objects.js";
 import { TRACK } from "../../mover.js";
-import { baseOf } from "../componentspec.js";
-import { offChain } from "../simlayer.js";
+import { baseOf } from "../component-spec.js";
+import { offChain } from "../sim-layer.js";
 import { feetOn } from "../../shove.js";
 import { r3 } from "../round.js";
 import { UP } from "./ctx.js";

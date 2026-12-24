@@ -1,6 +1,6 @@
 # ammodoll tuning notes: hair, wings, leg limits
 
-Measurements and reasoning behind the tables in `client/lib/ragdoll/ammodoll-tuning.js` (`HAIR_TUNING`, `WING_TUNING`,
+Measurements and reasoning behind the tables in `client/lib/ragdoll/ammo-ragdoll-tuning.js` (`HAIR_TUNING`, `WING_TUNING`,
 `JOINT_SPECS`). The values in the code are current; the tables here are the measurements that led to them.
 
 ## Hair (`HAIR_TUNING`)
@@ -67,4 +67,4 @@ the wrong side. Range-centering (rotate the parent frame by the range midpoint, 
 the narrow row holds: every leg joint stays within limits through a full topple on both fleet rigs (worst
 constraint-frame excursion 6°, the ERP slack). The 125°-signature reads that remained were the tumble suite's
 positional instrument misreading a legal fetal fold; it now predicts the legal fold direction from the thigh's own
-swing (test/client/ammodoll-test.ts).
+swing (test/client/ammo-ragdoll-test.ts).

@@ -14,7 +14,7 @@ import { DIALECT, VERSION } from "../../shared/protocol/fold.js";
 const { check, tally } = mkCheck();
 const stubs: any = await import("../stubs/remotes-stubs.mjs");
 const { mock } = await import("bun:test");
-for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp_view", "boot", "ui/ui", "avatar/avatar", "xr/xrbody"]) {
+for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp-view", "boot", "ui/ui", "avatar/avatar", "xr/xr-body"]) {
   mock.module(`${import.meta.dir}/../../client/lib/${m}.js`, () => stubs);
 }
 const { net, identities, say, sendPuppet, sendBodyDrag, sendTyping, sendJoined, _dispatch } = (await import("../../client/lib/net.js")) as any;

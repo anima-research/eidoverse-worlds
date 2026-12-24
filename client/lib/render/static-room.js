@@ -2,8 +2,8 @@
 // reflection-probe.js). Never the live scene, whose people, gizmos and hundred systems are no part of a still picture.
 import { THREE } from '../core.js';
 import { state } from '../state.js';
-import { worldLights } from './lightrig.js';
-import { moves as movesIn, movingParts, LOOK_DRAFT } from '../../../shared/gibake.js';
+import { worldLights } from './light-rig.js';
+import { moves as movesIn, movingParts, LOOK_DRAFT } from '../../../shared/gi-bake.js';
 
 let objects = () => new Map();
 /** The world's live objects by id (main.js). */
@@ -15,7 +15,7 @@ export const toLocalOf = (v) => new THREE.Matrix4().compose(new THREE.Vector3(..
 /** The world box that holds a volume's turned one. */
 export const worldBox = (v) => new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(...v.size)).applyMatrix4(toLocalOf(v).invert());
 
-// What moves is no part of a still picture, by the components that move it (shared/gibake.js movesWhole): the thing itself or
+// What moves is no part of a still picture, by the components that move it (shared/gi-bake.js movesWhole): the thing itself or
 // anything it hangs under. A lamp counts as the thing that holds it, so the light of a carried lantern is never left on the
 // walls it was baked beside.
 /** A part by name under `root`: its first descendant so named (world.js findPart's rule). */

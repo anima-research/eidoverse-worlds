@@ -3,10 +3,10 @@ import { attribute, mix, smoothstep, vec3, float, positionGeometry, uniform, sin
 import { OCEAN, RIVER, STILL, waveClock, cyc, surfaceOffset } from '../../shared/waves.js';
 import { setWaterField } from './terrain.js';
 import { onWorldChange } from './state.js';
-import { dryAt } from './realize/watervolumes.js';
-import { waterParams } from '../../shared/terrainshape.js';
-import { analyzeWater, waterGridSeg } from '../../shared/waterkind.js';
-import { warm, P_AMBIENT } from './render/warmqueue.js';
+import { dryAt } from './realize/water-volumes.js';
+import { waterParams } from '../../shared/terrain-shape.js';
+import { analyzeWater, waterGridSeg } from '../../shared/water-kind.js';
+import { warm, P_AMBIENT } from './render/warm-queue.js';
 import { rippleField, tickRipples, clearRipples } from './realize/ripples.js';
 
 let current = null;
@@ -198,5 +198,5 @@ export function showUnderside(eyeY) {
 
 onWorldChange((ev) => { if (ev.type === 'reset') { applyWater(null); clearRipples(); } });
 
-/** What kind of water is at a point, for the HUD and probes (shared/waterkind.js sample). */
+/** What kind of water is at a point, for the HUD and probes (shared/water-kind.js sample). */
 export const waterAt = (x, z) => current?.analysis?.sample(x, z) ?? null;

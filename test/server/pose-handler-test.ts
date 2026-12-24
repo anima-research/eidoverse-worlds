@@ -1,11 +1,11 @@
-// bun test/server/pose-handler-test.ts — the pose fence (server/posecheck.ts sanePose), and that it is PRODUCT-BOUND: the real "pose" message handler
+// bun test/server/pose-handler-test.ts — the pose fence (server/pose-check.ts sanePose), and that it is PRODUCT-BOUND: the real "pose" message handler
 // (server/messages.ts) neither updates lastPose nor stages a frame for a malformed sample, and does both
 // for a finite one. Deleting sanePose() from the handler turns this red; so does deleting posecheck.ts.
 // a scratch dir of its own, removed at the end; an inherited WORLDS_DIR is someone's worlds and is left alone
 const ownDir = process.env.WORLDS_DIR ? null : (process.env.WORLDS_DIR = require("node:fs").mkdtempSync(require("node:os").tmpdir() + "/pose-handler-"));
 process.env.JOIN_TOKEN ??= "test-door";
 const { MESSAGES } = await import("../../server/messages.ts");
-const { sanePose } = await import("../../server/posecheck.ts");
+const { sanePose } = await import("../../server/pose-check.ts");
 let passed = 0;
 const ok = (v: unknown, why: string) => { if (!v) { console.error("FAIL", why); process.exit(1); } passed++; };
 const sent: string[] = [];
@@ -57,7 +57,7 @@ ok(sanePose({ ...good, xr: { ...xr, h: [NaN, 0, 0, 1] } }) === null, "NaN head q
 ok(sanePose({ ...good, xr: { ...xr, r: [0, 1, 2] } }) === null, "short grip dropped");
 ok(sanePose({ ...good, xr: { h: [0, 0, 0, 1] } }) !== null, "xr with head only passes");
 ok(sanePose({ ...good, xr: null }) === null, "null xr dropped");
-// orientation and locomotion (moved from underwater-presence-test, #333 backlog G4-230), both optional (server/posecheck.ts):
+// orientation and locomotion (moved from underwater-presence-test, #333 backlog G4-230), both optional (server/pose-check.ts):
 // a q, when present, is four finite numbers whose squared length is within 0.02 of 1; a locomotion object, when present,
 // has only finite values, and its mode, body and medium, when present, are strings of at most 32 characters. Such a pose
 // passes untouched, deep underwater included; a q or locomotion that breaks those rules drops the pose
@@ -97,7 +97,7 @@ ok(sanePose({ ...good, pins: wide }) === null, "a container wider than MAX_KEYS 
   const f = sanePose({ ...good, scale: 1.5, plateY: 0.3 })!;
   ok(f?.scale === 1.5 && f?.plateY === 0.3, "in-range scale/plateY relay as sent");
 }
-// the floor a lying body measured (client/lib/getup.js, #263): kept if finite, 0 included; anything else dropped,
+// the floor a lying body measured (client/lib/get-up.js, #263): kept if finite, 0 included; anything else dropped,
 // with the rest of the pose kept
 {
   for (const bad of [null, "1.8", { y: 1.8 }, NaN, Infinity]) {

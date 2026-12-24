@@ -3,8 +3,8 @@
 //
 // The box is `size` metres about the thing's origin, turned and scaled with the thing. The picture is seen looking down the box's
 // -Y, its right along +X and its top toward -Z, stretched to size x by size z; size y is how deep it reaches, half of it each way.
-import { mediaTier } from './mediasrc.js';
-import { COMPONENTS } from './protocol/componentspec.js';
+import { mediaTier } from './media-src.js';
+import { COMPONENTS } from './protocol/component-spec.js';
 import { PICTURE_DESCRIPTION_MAX } from './picture.js';
 import { quoted } from './text.js';
 

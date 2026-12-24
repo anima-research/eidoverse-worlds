@@ -57,6 +57,6 @@ The page [TERMS](TERMS.md) gives the name of each part, and the older names that
 ## Local READMEs
 
 [shared](../shared/README.md) · [defs](../defs/README.md) · [patched](../patched/README.md) ·
-[import-v1](../tools/import-v1/README.md) · [water](../tools/water/README.md) · [seatlab](../bench/seatlab/README.md) ·
+[import-v1](../tools/import-v1/README.md) · [water](../tools/water/README.md) · [seatlab](../bench/seat-lab/README.md) ·
 [projector](../deploy/projector/README.md) · [client](../client/README.md) · [mcpl](../mcpl/README.md) · [test](../test/README.md) ·
 [test fixtures](../test/fixtures/README.md) · [v1-worlds fixtures](../test/fixtures/v1-worlds/README.md) · [replay fixtures](../spec/fixtures/replay/README.md)

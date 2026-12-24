@@ -2,7 +2,7 @@
 // marks the top of one, and every descendant down to the next root is one of its parts. An entity belongs to its
 // nearest object-root ancestor-or-self, and with none to itself, so a world without roots reads as before. A click,
 // use or grab on a part goes to its object; the object's box and collider are its parts' together.
-import { BODY_COMPONENTS, COMPONENTS } from "./componentspec.js";
+import { BODY_COMPONENTS, COMPONENTS } from "./component-spec.js";
 import { r3, r6 } from "./round.js";
 
 export const ROOT = "object-root";

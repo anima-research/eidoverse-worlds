@@ -21,12 +21,12 @@ const here = (p) => `${import.meta.dir}/${p}`;
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
 } });
 const { renderer, THREE } = await import('../stubs/core-stub.mjs');
 const compiled = []; let onCompile = null;
 renderer.compileAsync = async (o) => { compiled.push(o); onCompile?.(o); };
-const wq = await import('../../client/lib/render/warmqueue.js');
+const wq = await import('../../client/lib/render/warm-queue.js');
 const fol = await import('../../client/lib/vegetation/foliage.js');
 const { settings } = await import('../../client/lib/settings.js');
 const setBlend = (v) => settings.set('foliage.blend', v);

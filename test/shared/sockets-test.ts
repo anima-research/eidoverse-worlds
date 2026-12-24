@@ -3,15 +3,15 @@
 // attaches by using it (VRChat Station, Roblox Seat). A socket is a child entity of its host, edited as itself (its
 // transform, its socket, its station). usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/sockets-test.ts
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
-import { inspectSchema, editOps } from '../../shared/editschema.js';
+import { inspectSchema, editOps } from '../../shared/edit-schema.js';
 import { bodyOf, socketQ } from '../../shared/components.js';
 import { localOf, kindHint } from '../../shared/hierarchy.js';
-import { scratchWorld } from '../harness/scratchworld.ts';
+import { scratchWorld } from '../harness/scratch-world.ts';
 import * as OP from '../../shared/requests.js';
-import { checkStation, evalPose, choosePose, mayLeave, reachWins, describeBody, NEAR_M, resolveSeat, socketsIn } from '../../shared/sockbody.js';
-import { socketSignals, cycleOf, travelOf } from '../../client/lib/avatar/socksignals.js';
+import { checkStation, evalPose, choosePose, mayLeave, reachWins, describeBody, NEAR_M, resolveSeat, socketsIn } from '../../shared/socket-body.js';
+import { socketSignals, cycleOf, travelOf } from '../../client/lib/avatar/socket-signals.js';
 import { opsOf } from '../../shared/protocol/fold.js';
-import { worldPose } from '../../shared/protocol/simlayer.js';
+import { worldPose } from '../../shared/protocol/sim-layer.js';
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail: any = '') => { if (ok) pass++; else fail++; console.log(`${ok ? '✓' : '✗'} ${name}${!ok && detail !== '' ? `  — ${JSON.stringify(detail).slice(0, 300)}` : ''}`); };
@@ -66,7 +66,7 @@ check('a thing attached at a tilted socket rides it with the socket\'s rotation'
 
 } catch (e) { check('the Inspector\'s socket section ran to its end', false, String(e)); }
 
-// ===================================================================== the station (shared/sockbody.js checkStation)
+// ===================================================================== the station (shared/socket-body.js checkStation)
 // its core, closed; the researched keys are reserved (held for later); the door refuses with these words
 const sk = (st: any) => checkStation(st);
 const code = (st: any) => sk(st)?.code ?? 'ok';
@@ -278,7 +278,7 @@ check('…and a station is materialized: the anchor is written down, an absent l
 
 // a purged station is no station, to the client and the authority alike, in the fold's form and in a view's JSON form
 // (audit 10-22: the client's socketRole read isObj and called a purged station a station; the authority's said attach)
-{ const { socketRole: viewRole } = await import('../../shared/sockbody.js'); const { socketRole: authRole } = await import('../../shared/protocol/authority/sockets.js');
+{ const { socketRole: viewRole } = await import('../../shared/socket-body.js'); const { socketRole: authRole } = await import('../../shared/protocol/authority/sockets.js');
   const { REDACTED } = await import('../../shared/protocol/fold.js');
   const cases = [{ socket: { name: 's' }, station: REDACTED }, { socket: { name: 's' }, station: { redacted: true } }, { socket: { name: 's', accepts: ['x'] }, station: REDACTED }];
   const got = cases.map((c) => [viewRole(c), authRole(c)]);

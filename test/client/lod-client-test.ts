@@ -50,8 +50,8 @@ plugin({
     // the realizer's cone (imported from realize/ as ../x.js) and the
     // governor's cone (imported from render/ as ./x.js or ../x.js) — state, scheduler,
     // policy, fold and the bus stay REAL, and so do models.js and governor.js
-    for (const f of ['^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?lightrig\\.js$', '^(\\.\\.?/)+(render/)?lightgizmo\\.js$', '^\\.\\./world\\.js$',
-      '^(\\.\\.?/)+(render/)?materials\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frameloop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$']) {
+    for (const f of ['^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?light-rig\\.js$', '^(\\.\\.?/)+(render/)?light-gizmo\\.js$', '^\\.\\./world\\.js$',
+      '^(\\.\\.?/)+(render/)?materials\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frame-loop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$']) {
       stubResolve(b, new RegExp(f), () => ({ path: STUB }));
     }
   },
@@ -67,10 +67,10 @@ const store = new Map<string, string>();
 const stub: any = await import('../stubs/lod-client-stub.mjs');
 const M: any = await import('../../client/lib/realize/models.js');
 const S: any = await import('../../client/lib/state.js');
-const { scratchWorld } = await import('../harness/scratchworld.ts');
+const { scratchWorld } = await import('../harness/scratch-world.ts');
 const { emptyView } = await import('../../shared/protocol/view.js');
 const { bus } = await import('../../client/lib/base.js');
-const { askFor, tierOf } = await import('../../client/lib/render/lod_policy.js');
+const { askFor, tierOf } = await import('../../client/lib/render/lod-policy.js');
 const { settings } = await import('../../client/lib/settings.js');
 const dial = (q: string) => settings.set('models.detail', q === 'auto' ? null : q);
 const lodShed = () => settings.source('models.detail') === 'tier' && settings.effective('models.detail') !== settings.get('models.detail');

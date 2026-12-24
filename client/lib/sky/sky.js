@@ -5,31 +5,31 @@
 import { THREE, TSL, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
 import { reportSimplified, clearSimplified } from '../ui/graphics-notice.js';
-import { serverNow } from '../serverclock.js';
+import { serverNow } from '../server-clock.js';
 import { loadEidoModule, primeFiles, listLibrary, fetchBytes } from '../assets.js';
 import { markPhase } from '../boot.js';
-import { bandCuts, bandedBakeRender, bakeGeneration } from './sky_baked.js';
-import { bakedDomeObject } from './sky_baked.js';
+import { bandCuts, bandedBakeRender, bakeGeneration } from './sky-baked.js';
+import { bakedDomeObject } from './sky-baked.js';
 import { BAKE_INTERCEPT, attachBakedDome, detachBakedDome, updateBakedDome, bakedActive, requestBake, holdLiveDomes, releaseLiveDomes, liveDomesHeld, takeHeldDomes,
-  envTexture, adoptEnvironment, paintEnvironment, paintSkyEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
-import { beginWork } from '../render/loadwork.js';
+  envTexture, adoptEnvironment, paintEnvironment, paintSkyEnvironment, whenBakeReady, bakedRefreshing } from './sky-baked.js';
+import { beginWork } from '../render/load-work.js';
 import { setTonemap } from '../render/tonemap.js';
 import { setAdjustments } from '../render/adjust.js';
 import { setGlow, setAutoExposure, setSsao, setSsil, settleExposure } from '../render/post.js';
-import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
-import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
-import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, interimSkyShown } from './sky_interim.js';
-import { setSkyColor, skyColorOn, skyColorKey, setBrightness, horizonAt, softAt, detailedSkyOptions, dressDetailedSky, showColorSky, updateColorSky, hideColorSky, colorSkyObject, colorSkyReflected, standInReflected } from './skycolor.js';
+import { makeSwapChain, SHOWN_UNKNOWN } from './sky-swapchain.js';
+import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky-bake-lock.js';
+import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, interimSkyShown } from './sky-interim.js';
+import { setSkyColor, skyColorOn, skyColorKey, setBrightness, horizonAt, softAt, detailedSkyOptions, dressDetailedSky, showColorSky, updateColorSky, hideColorSky, colorSkyObject, colorSkyReflected, standInReflected } from './sky-color.js';
 import { colorProblem, skyBrightness } from '../../../shared/gradient.js';
-import { busy as loadingBusy } from '../render/framebudget.js';
-import { showConstructSky, hideConstructForWater } from './construct.js';
-import { setFogLayer } from '../render/airfog.js';
-import { updateSkyFog, hideSkyFogForWater } from './skyfog.js';
+import { busy as loadingBusy } from '../render/frame-budget.js';
+import { showConstructSky, hideConstructForWater } from './default-sky.js';
+import { setFogLayer } from '../render/air-fog.js';
+import { updateSkyFog, hideSkyFogForWater } from './sky-fog.js';
 import { bootDone } from '../boot.js';
-import { setDayness, releaseForeignLights } from '../render/lightrig.js';
-import { warm, P_AMBIENT } from '../render/warmqueue.js';
+import { setDayness, releaseForeignLights } from '../render/light-rig.js';
+import { warm, P_AMBIENT } from '../render/warm-queue.js';
 import { WEATHERS, CLOUDS, effectiveSky, hoursAt, skyTicks } from '../../../shared/forecast.js';
-import { claimUnowned, releaseHook } from '../render/autohooks.js';
+import { claimUnowned, releaseHook } from '../render/auto-hooks.js';
 import { rainSurfaceAt } from '../terrain.js';
 import { settings } from '../settings.js';
 
@@ -84,7 +84,7 @@ if (THREE.EnvironmentNode && THREE.MeshStandardNodeMaterial) {
 const DIMS = CONFIG.params.get('skydim') !== '0';
 let clock = null;
 
-// The world's `environment` component (shared/protocol/componentspec.js), Godot's single Environment: applied in one place,
+// The world's `environment` component (shared/protocol/component-spec.js), Godot's single Environment: applied in one place,
 // applyWorldEnvironment, over what the sky (or the construct, at rest) last wrote as its own: its hemisphere strength and
 // its exposure. It runs when the environment changes and after the detailed sky's per-frame rewrite. Absent fields are the
 // look before them. A preview (the sky panel's sliders) stands in until the world's own arrives.

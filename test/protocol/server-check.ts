@@ -36,9 +36,9 @@ const asHeld = (c: any, st: any) => { const r = c.of("your-rights").at(-1)?.righ
 import { viewState } from "../../shared/protocol/view.js";
 import { enc } from "../../shared/protocol/names.js";
 import { worldPose } from "../../shared/hierarchy.js";
-import { idAliases } from "../harness/idalias.ts";
+import { idAliases } from "../harness/id-alias.ts";
 import { scratchState, startServer as startServerIn } from "../harness/harness.ts";
-import { shellWord } from "../../server/oldworlds.ts";
+import { shellWord } from "../../server/old-worlds.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 const IDS = idAliases();
@@ -102,7 +102,7 @@ async function client(port: number, world: string, id: string, extra: any = {}) 
   await tryUntil(`${id}'s join is answered`, () => msgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 3000, step: 50 });
   const c = {
     id, ws, msgs, snapshot: msgs.find((m) => m.type === "snapshot"),
-    // R 10-17: the suite's names for things ride as placeholders and minted ids (test/harness/idalias.ts)
+    // R 10-17: the suite's names for things ride as placeholders and minted ids (test/harness/id-alias.ts)
     req: (verb: string, args: any = {}) => new Promise<any>((res) => { const rid = `${id}-${++n}`; waiters.set(rid, (r: any) => res(IDS.back(r))); ws.send(JSON.stringify({ type: "request", id: rid, verb, args: IDS.out(verb, args) })); setTimeout(() => { if (waiters.delete(rid)) res({ ok: false, refused: { code: "timeout" } }); }, 6000); }),
     send: (m: any) => ws.send(JSON.stringify(m)),
     of: (type: string) => msgs.filter((m) => m.type === type),
@@ -180,7 +180,7 @@ bob.send({ type: "verb", verb: "remove", args: { id: "cup" } }); await pause("an
 { const vr = await new Promise((res) => { const rid = "raw-1"; const on = (ev) => { const m = JSON.parse(String(ev.data)); if (m.type === "reply" && m.id === rid) { bob.ws.removeEventListener("message", on); res(m.reply); } }; bob.ws.addEventListener("message", on); bob.send({ type: "request", id: rid, tool: "remove", args: { id: "cup" } }); });
   ok(vr?.ok === false && readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))).length === headBefore && bob.ws.readyState === 1,
     "S3 an old-style request (a v1 verb message, or a request in the old {tool} spelling with no verb) writes nothing, and the connection stays up", vr); }
-{ const { editOps } = await import("../../shared/editschema.js");
+{ const { editOps } = await import("../../shared/edit-schema.js");
   const r = editOps({ pos: [0, 0.75, 0], q: [0, 0, 0, 1], scale: 1, model: "test/cup.glb" }, "cup", { "flags.guard": true });
   ok(!r.ops.length && /merged into `lock`/.test(r.errors.join(" ")), "S3 the old guard flag is refused by name by the shared planner every surface plans with: guard merged into lock (§7 Locks)", r); }
 ok((await vic.req("create", { id: "vics", model: "test/cup.glb" })).refused?.code === "rights", "S3 a basic-role participant's create is refused (rights)");
@@ -307,7 +307,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(await saidOnDisk(), "S5d the agent's say reaches a world's log (as a request, spelled by the agent)");
   const wh = await H5.world_history(ag, { limit: 20 }, {} as any, "world_history");
   ok(!wh.isError && /Bob: set /.test(wh.content[0].text) && /say "hello, Ann"|hello, Ann/.test(wh.content[0].text), "S5d world_history in a world reads the log (acts and says), not v1's chat-only history", wh.content[0].text.slice(0, 400));
-  // S5e: the agent at a thing's sockets (shared/sockbody.js; its seats are socket children): look says what each does;
+  // S5e: the agent at a thing's sockets (shared/socket-body.js; its seats are socket children): look says what each does;
   // occupy picks by action/socket, asks the authority (who), and keeps to how the seat lets you go (leaveBy) and whether
   // it takes you from another (fromSeat)
   const { addSocket } = await import("../../shared/requests.js");
@@ -637,7 +637,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   const fenced = await tryUntil("Ann is sent her own later say", () => a.of("log").slice(n).flatMap((m) => m.entries).some((e) => e?.kind === "say" && e.body?.text === "sp3 barrier"), { ms: 2000, step: 20 });
   const launched = a.of("log").slice(n).flatMap((m) => m.entries).filter((e) => e?.kind === "physics" && e.verb === "launch" && e.body?.id === IDS.of("ball"));
   ok(!!fenced && launched.length === 1 && a.of("holds").at(-1)?.holds?.[IDS.of("ball")] === undefined, "SP3 Bob leaves holding it: it's dropped into the world (a launch), and nobody holds it", [launched.length, a.of("holds").at(-1)]);
-  // wait until the authority has it at rest: the authority's clock is the wall clock made monotonic (server/livehost.ts), so a
+  // wait until the authority has it at rest: the authority's clock is the wall clock made monotonic (server/live-host.ts), so a
   // wall clock that steps back (seen under load) stalls physics time for as long (never reorders it)
   let wr = null; await tryUntil("the authority has it at rest", async () => { wr = await a.req("wait", {}); return !Object.keys(wr?.inFlight ?? {}).length; }, { ms: 10_000, step: 500 });
   let k = null; await tryUntil("Cy's fold agrees with the authority's rest", () => (k = heldBy(c))?.sim?.checks?.agree >= 1, { ms: 4000, step: 100 }); // (the rest's log reaching Cy)
@@ -655,9 +655,9 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(mk.ok && answers.length === 60 && !answers.includes("timeout") && answers.every((x) => x === "ok" || x === "rate"), "MR1 30 sets and 30 history reads, back to back: 60 answers (run, or refused 'rate'), never silence", answers.join(" "));
   await pause("the next rows start in a fresh message window", 1100); }
 await bye(ann, bob, vic, spec);
-// ================= CB: the captioner bot (services/captionbot/world.ts) through a real server: the authority's caption tool, the
+// ================= CB: the captioner bot (services/caption-bot/world.ts) through a real server: the authority's caption tool, the
 // screen's captioners list, the server-stamped leg generation, a duplicate read as a receipt (CB-R) =================
-{ const { WorldClient } = await import("../../services/captionbot/world.ts");
+{ const { WorldClient } = await import("../../services/caption-bot/world.ts");
   const own = await client(srv.port, "garden", "Ann", REPLICA);
   ok((await own.req("create", { id: "screen1", model: "test/table.glb", place: { at: [6, 6] } })).ok, "CB (setup) a screen");
   const logs: string[] = [];

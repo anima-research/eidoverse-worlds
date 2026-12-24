@@ -6,8 +6,8 @@
 `frame` messages and keeps `lastPose` for late joiners. Nothing here reaches the log; a signed-in body's settled last pose
 is kept by identity in `poses.json` for `restore`. `settledPose` (server/server.ts) strips mic/hear/t/seq, a once-anim and
 `floor`, and remembers a ragdoll standing: `clip` idle, its held `pose` dropped, `p` raised to its `floor`, or without one
-by how far a lying root sits below its floor at its `scale` (shared/presencewire.js standingYFromLyingRoot). At the source
-(`server/posecheck.ts`) a sample is dropped whole when `p`, `yaw`/`pitch`/`speed`, `q`, `locomotion`, `xr` or
+by how far a lying root sits below its floor at its `scale` (shared/presence-wire.js standingYFromLyingRoot). At the source
+(`server/pose-check.ts`) a sample is dropped whole when `p`, `yaw`/`pitch`/`speed`, `q`, `locomotion`, `xr` or
 `pose`/`pins`/`reach`/`seat` is non-finite or malformed, or it is too big; a bad optional field (`use`, `mic`, `hear`,
 `poses`, `wingsFolded`, `bodyMode`, `climb`, `t`, `seq`, `scale`, `plateY`, `floor`, an over-long string) is deleted and the
 rest kept.
@@ -20,10 +20,10 @@ rest kept.
 | `speed`, `clip` | | locomotion for the remote's mixer |
 | `anim` | string | an anim played once (a gesture); sent once (its pre-release key is still read for one release) |
 | `pose` | `{bone: quat}` | a held custom pose (bodydrag / gestures); blended a→b by receivers |
-| `bodyMode` | string | stand \| sit \| lie \| swim \| fly \| fall: the body's mode, apart from `clip` (what plays); the mover sets it on real transitions, the owner may declare any for looks; it grants nothing (`shared/bodymode.js`; a sample without it: read off `clip`) |
-| `poses` | `[name]` | the poses this body holds by NAME (one frame each; R 10-17): `"wings-folded"` today, each rig resolving it its own way; `[]` holds none, absent says nothing (`shared/wingpresence.js`; was the boolean `wingsFolded`, still read) |
-| `floor` | number | sent only while lying limp (`clip: 'ragdoll'`): the height of the surface the settled body lies on (client/lib/getup.js), and only while its root is still where it measured it (shared/presencewire.js floorStillUnder). `settledPose` stands a remembered body on it, then strips it |
-| `pins`, `reach`, presence | | see their modules (`shared/reachwire.js`, `shared/presencewire.js`) |
+| `bodyMode` | string | stand \| sit \| lie \| swim \| fly \| fall: the body's mode, apart from `clip` (what plays); the mover sets it on real transitions, the owner may declare any for looks; it grants nothing (`shared/body-mode.js`; a sample without it: read off `clip`) |
+| `poses` | `[name]` | the poses this body holds by NAME (one frame each; R 10-17): `"wings-folded"` today, each rig resolving it its own way; `[]` holds none, absent says nothing (`shared/wing-presence.js`; was the boolean `wingsFolded`, still read) |
+| `floor` | number | sent only while lying limp (`clip: 'ragdoll'`): the height of the surface the settled body lies on (client/lib/get-up.js), and only while its root is still where it measured it (shared/presence-wire.js floorStillUnder). `settledPose` stands a remembered body on it, then strips it |
+| `pins`, `reach`, presence | | see their modules (`shared/reach-wire.js`, `shared/presence-wire.js`) |
 | `xr` | object | **tracked head + hands (C18, 2026-09-06)** — below |
 | `mic`, `hear` | boolean | this body's mic is live / it is hearing voices — **shared with everyone in the world**, below |
 | `t` | number | this sample's **capture time** on the world's authority clock (ms; spec/PHYSICS.md §5.1). Sent once a `clock` round trip has measured the offset; receivers interpolate at it when it's sane against the frame (not after the frame's `t`, not older than 1 s), else at the frame's `t`. A live reading: never remembered for late joiners |
@@ -44,7 +44,7 @@ xr: {
 ```
 
 Receivers **re-solve**, they do not receive bones: the same distributed look-at (spine→head weights),
-the same two-bone arm IK to the grip, the same finger curl (`client/lib/xr/xrbody.js: applyRemoteXR`),
+the same two-bone arm IK to the grip, the same finger curl (`client/lib/xr/xr-body.js: applyRemoteXR`),
 composed at the avatar's pre-`vrm.update` seam. Same law as `reach`: send the relation, let every
 body solve it for its own skeleton. ~25 numbers per sample. Feet are not on the wire (remotes keep
 the mixer's legs; the sender plants its own — C14).
@@ -66,15 +66,15 @@ sockets (`mcpl/agent.ts` keeps the raw pose in `people`, and `look`, in `mcpl/ag
 - **Live only.** The server never remembers them: `settledPose` (server.ts) strips both, so a late joiner's
   `present` roster and a returning sender's `restore` carry neither; the next live frame does.
 - **Absent = unknown.** A client that predates this sends neither field; receivers show "not shared" and never
-  assume "can't hear you". The fence (`server/posecheck.ts`) drops a non-boolean field and keeps the rest of the pose.
+  assume "can't hear you". The fence (`server/pose-check.ts`) drops a non-boolean field and keeps the rest of the pose.
 - **Display is narrower than the data: hover only** (owner, 2026-10-02). Nothing is drawn beside a nameplate; mic
-  and headphones appear only in the hover card (`client/lib/avatar/platecard.js`): "mic on/off", "headphones on/off", and
+  and headphones appear only in the hover card (`client/lib/avatar/plate-card.js`): "mic on/off", "headphones on/off", and
   in VR or not. In VR, a laser resting on a plate is the hover. The headphone toggle gates voice only (mic and TTS, not
   world sound), so an always-on mark mattered only to someone speaking aloud. Agents get it in words: `look`
   (mcpl/agent-senses.ts `voiceNote`) says e.g. "headphones off: they won't hear anything spoken aloud, yours included, but
   they still see chat text", or "mic on: they may be talking aloud", or "in VR"; no claim when the client didn't say. None of this narrows the field itself, which reaches the whole world.
 - **The UI says so.** The HUD mic and headphone tooltips end with "mic and hearing on/off are visible to everyone
-  in this world" (`client/lib/audio/mictoggle.js`).
+  in this world" (`client/lib/audio/mic-toggle.js`).
 - **No per-person opt-out yet.** A sharing switch (or server-scoped nearby state) would be a later change; it would
   need to stop sending and have peers already holding a value forget it: absence reads as unknown only to someone who
   never got one (`applyVoiceWire` leaves the last value in place when a frame omits the field).
@@ -105,7 +105,7 @@ Named poses
   match and is skipped silently). In Blender,
   pose the wing bones into an Action named `wings-folded`, then export as
   VRM 1.0 with the VRM Add-on's **Export glTF Animations** option enabled
-  (under Advanced Options). At load time (`shared/rigposes.js`), every
+  (under Advanced Options). At load time (`shared/rig-poses.js`), every
   valid-named glTF animation in the file is read once into
   `vrm.userData.rigPoses` (first rotation key per bone, supporting
   `LINEAR`, `STEP`, and `CUBICSPLINE`) so each consumer looks up its own
@@ -152,7 +152,7 @@ Named poses
 
   Receivers MUST clamp `scale`/`plateY` to their ranges and read a
   non-number as absent; a non-boolean `mic`/`hear` is absent
-  (shared/presencewire.js holds the clamps; the server's pose fence applies
+  (shared/presence-wire.js holds the clamps; the server's pose fence applies
   the same ones). `scale`/`plateY` are body state and ride the settled pose
   a server keeps for late joiners, as `poses` does; `mic`/`hear` are
   a live reading re-sent with every packet and are never part of it. The

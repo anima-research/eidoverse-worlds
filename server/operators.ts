@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { WORLDS_DIR } from "./config.ts";
-import { writePrivate } from "./fsutil.ts";
+import { writePrivate } from "./fs-util.ts";
 
 /** The operators the setup link made: beside the worlds' other server files (.bans.json), 0600. */
 export const OPERATORS_FILE = join(WORLDS_DIR, ".operators.json");

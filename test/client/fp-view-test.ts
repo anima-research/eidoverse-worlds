@@ -8,7 +8,7 @@
 // humanoid constant that the socket transform and any head-volume rig defeat),
 // and nothing hid the resident's own mesh.
 //
-// client/lib/avatar/fp_view.js now owns the answer. These checks pin its contract:
+// client/lib/avatar/fp-view.js now owns the answer. These checks pin its contract:
 // live-anchor eye (head bone, bounds fallback), socket-yaw gaze, own-body
 // exclusion scoped strictly to the render (restored even on throw), and a
 // legible failure for rigs offering no anchor.
@@ -19,7 +19,7 @@
 // receipt (in #75's history), where main's mounted first-person cannot
 // see a marker the branch sees. (Sky-contract review N2 case law.)
 
-import * as fp from "../../client/lib/avatar/fp_view.js";
+import * as fp from "../../client/lib/avatar/fp-view.js";
 import { suite } from "../gate/suite.ts";
 
 const S = suite("fp-view");
@@ -190,9 +190,9 @@ console.log("mounted geometry regression");
     anchoredInside && JSON.stringify(seq) === JSON.stringify([false, "render", true]));
 }
 
-// the screenshot path's wiring (client/lib/render/net_capture.js): the live head and the own-body toggle reach composeFirstPerson.
+// the screenshot path's wiring (client/lib/render/net-capture.js): the live head and the own-body toggle reach composeFirstPerson.
 // A source anchor; the deleted 4e3b6e3e6^:tools/fp-snap-probe.ts checked it in a browser
-{ const src = (await import("node:fs")).readFileSync(new URL("../../client/lib/render/net_capture.js", import.meta.url), "utf8");
+{ const src = (await import("node:fs")).readFileSync(new URL("../../client/lib/render/net-capture.js", import.meta.url), "utf8");
   const call = src.slice(src.indexOf("composeFirstPerson({"), src.indexOf("});", src.indexOf("composeFirstPerson({")));
   check("net_capture: the first-person screenshot passes the live head bone and hides its own root around the render",
     /head: head \? \[head\.x, head\.y, head\.z\] : null,/.test(call) && /setOwnVisible: \(v\) => \{ root\.visible = v && was; \},/.test(call) && /render: (?:\(\) => )?captureFrame\b/.test(call)); }

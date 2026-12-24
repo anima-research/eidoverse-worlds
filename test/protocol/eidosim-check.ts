@@ -4,7 +4,7 @@
 //    with a JSON clone between ticks. Review 49d4fb0d #1: a body resting mid-call stayed dynamic in the live world.
 import * as S from "../../shared/sim.js";
 import { mulberry32 } from "../../shared/rand.js";
-import { restsOf, ENGINES } from "../../shared/protocol/simlayer.js";
+import { restsOf, ENGINES } from "../../shared/protocol/sim-layer.js";
 import { makeReplica } from "../../shared/protocol/replica.js";
 import { suite } from "../gate/suite.ts";
 const { ok, done } = suite("eidosim-check", { quiet: true, cap: Infinity });

@@ -3,7 +3,7 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/lock-strength-test.ts
 import { scratchBench, mkCheck } from '../harness/harness.ts';
-import { pagedEval } from '../harness/idalias.ts';
+import { pagedEval } from '../harness/id-alias.ts';
 import { pageWaiter, tryUntil } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
 
@@ -127,7 +127,7 @@ try {
   const press = (label: string) => evalJson(`(() => { const b = [...document.querySelectorAll('#confirm-center button')].find((x) => x.textContent === ${JSON.stringify(label)}); b?.click(); return !!b; })()`);
   check('(setup) LS8 the crate holds bob\'s lock', await folded(`!!e['crate']?.c.lock`));
   // the owner's page has read who set it (the inspector names bob): the question is asked, as it is once the panel has painted
-  await evalJson(`import('/lib/scenegraph.js').then((S) => { S.sceneSelect('crate'); return true; })`);
+  await evalJson(`import('/lib/scene-graph.js').then((S) => { S.sceneSelect('crate'); return true; })`);
   await tryUntil('LS8: the inspector has read the lock', async () => (await evalJson(`/bob/.test(document.querySelector('[data-frame="inspector"]')?.textContent ?? '')`)) || null, { ms: 15000 });
   await evalJson(`import('/lib/edit/panels.js').then((E) => { E.editPanelsDebug().hierDo('lock', 'crate'); return true; })`);
   const asked1 = await waitFor(armedUnlock);

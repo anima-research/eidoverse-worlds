@@ -36,12 +36,12 @@ mock.module(fileURLToPath(new URL('../../client/lib/net.js', import.meta.url)), 
 // The analyser reports a level WE set, so the level side of the machine can
 // be driven: `audio.room` is the RMS the "microphone" hears right now.
 const { state: audio, audioContext } = stubAudioContext();
-mock.module(fileURLToPath(new URL('../../client/lib/audio/audioctx.js', import.meta.url)), () => ({ audioContext }));
+mock.module(fileURLToPath(new URL('../../client/lib/audio/audio-ctx.js', import.meta.url)), () => ({ audioContext }));
 
 localStorage.clear();
-const vc = await import('../../client/lib/audio/voiceconsent.js');
-const ms = await import('../../client/lib/audio/micstate.js');
-const mg = await import('../../client/lib/audio/micgate.js');
+const vc = await import('../../client/lib/audio/voice-consent.js');
+const ms = await import('../../client/lib/audio/mic-state.js');
+const mg = await import('../../client/lib/audio/mic-gate.js');
 
 const track = { kind: 'audio', enabled: true, stop() {} };
 const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
@@ -168,7 +168,7 @@ t('After the test restores both real clocks, the onset machine has no time stamp
 // that says it is closed.
 // ui.js (reached through mictoggle's graph) takes its HUD elements at load: the page's shell, empty
 for (const id of ['hud', 'loading', 'toasts', 'hintbar', 'door', 'help', 'dock', 'touch']) { const d = document.createElement('div'); d.id = id; document.body.append(d); }
-const MT = await import('../../client/lib/audio/mictoggle.js');
+const MT = await import('../../client/lib/audio/mic-toggle.js');
 // a glyph's pin is stored where the next load reads it (dock-test reads its stub's memory, not this)
 MT.setGlyphPinned('mic', false);
 t('mictoggle: unpinning the mic glyph is stored (ew-mic-pinned = 0) and reported unpinned (the load-time read of that key is not re-run here)', localStorage.getItem('ew-mic-pinned') === '0' && MT.glyphPinned('mic') === false);

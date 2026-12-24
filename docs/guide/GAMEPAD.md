@@ -53,7 +53,7 @@ or use B / Circle.
 ## Using things
 
 X / Square is the same act as E: it uses the nearest thing in reach that offers
-an action, through the world's use prompt (`client/lib/ui/useprompt.js`), which
+an action, through the world's use prompt (`client/lib/ui/use-prompt.js`), which
 also shows the hint-bar line and follows the active input device (`E`,
 `X / □`). It sends the existing `use {id, action}` verb, so rights, reactions
 and scripts still own the effects. A climb route takes E first (marking the

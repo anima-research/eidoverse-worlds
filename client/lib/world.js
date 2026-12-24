@@ -1,5 +1,5 @@
 import { bodyOf } from '../../shared/components.js';
-import { socketsUnder, resolveSeat } from '../../shared/sockbody.js';
+import { socketsUnder, resolveSeat } from '../../shared/socket-body.js';
 import { THREE, scene, camera, renderer, showPlainGround } from './core.js';
 import { report, bus, CONFIG } from './base.js';
 import { net, replica } from './net.js';
@@ -7,22 +7,22 @@ import { drawnRecord } from './state.js';
 import { enc, dec } from '../../shared/protocol/names.js';
 import { loadEidoModule, noiseTexture, loadTrack, loadDone, libLabels, modelName } from './assets.js';
 import { prepareObject } from './render/materials.js';
-import { beginWork } from './render/loadwork.js';
+import { beginWork } from './render/load-work.js';
 import { reindexCollider } from './colliders.js';
 import { setTerrain, setGrass, clearGrass, hasGrass, getGrassField, heightAt, setFlatGround, terrainMoved } from './terrain.js';
-import { remold, madeOf, sliced } from './terrainmesh.js';
-import { flatHeightOf } from '../../shared/terrainmath.js';
-import { shapeParams, shapedHeightAt, requestGrid, setGridFetcher, gridRetryIn, shapeReady, shapingOf, tileIndex, SCULPT } from '../../shared/terrainshape.js';
-import { materialLayerSpecs } from '../../shared/terrainlayers.js';
+import { remold, madeOf, sliced } from './terrain-mesh.js';
+import { flatHeightOf } from '../../shared/terrain-math.js';
+import { shapeParams, shapedHeightAt, requestGrid, setGridFetcher, gridRetryIn, shapeReady, shapingOf, tileIndex, SCULPT } from '../../shared/terrain-shape.js';
+import { materialLayerSpecs } from '../../shared/terrain-layers.js';
 setGridFetcher(async (ref) => { const r = await fetch(`/library/${ref}`); if (!r.ok) throw new Error(`${r.status}`); return r.json(); });
 import { applyWater } from './water.js';
 import { buildFloraField, warmField, loadFloraModule } from './vegetation/flora.js';
 import { applySky, clearSky, previewSky, whenSkyWarm, applyEnvironment, previewEnvironment } from './sky/sky.js';
-import { serverNow } from './serverclock.js';
+import { serverNow } from './server-clock.js';
 import { whenBooted, bootDone } from './boot.js';
-import { warm, P_GATE } from './render/warmqueue.js';
+import { warm, P_GATE } from './render/warm-queue.js';
 import { occupyCorrectionFor } from './player/occupants.js';
-import { applySeatCorrection } from '../../shared/seatcore.js';
+import { applySeatCorrection } from '../../shared/seat-core.js';
 import { isOwner } from '../../shared/protocol/roles.js';
 import { drawnModel, objectName, rootOf } from '../../shared/protocol/objects.js';
 
@@ -67,7 +67,7 @@ import { avatarMounts } from './player/mounts.js';
 export { avatarMounts };
 /** A body's seat is presence, not logged: its owner's pose frame carries `seat: {to: <socket id>}` while seated, so
  *  every receiver sets it from the frame and clears it when a frame comes without one. An older frame's {to: <host>,
- *  slot} names the host's socket child of that name (shared/sockbody.js resolveSeat). My own is set by localbody.js. */
+ *  slot} names the host's socket child of that name (shared/socket-body.js resolveSeat). My own is set by localbody.js. */
 export function setBodySeat(id, seat) {
   const cur = avatarMounts.get(id);
   const to = seat?.to ? seatSocketId(seat) : null;
@@ -439,7 +439,7 @@ const _mtR = new THREE.Quaternion(), _mtS = new THREE.Quaternion(), _UP = new TH
 /** Fill outPos with the occupant's root position on its seat; returns {q, socketPos, socketQ, body, sock, upright, yaw,
  *  pose, to (the socket), host, slot, seatState, seatReason} or null when not mounted. `occ` is {path, av}.
  *
- *  The root goes where the socket's anchor (shared/sockbody.js: hips, feet, head or root) lands on the socket,
+ *  The root goes where the socket's anchor (shared/socket-body.js: hips, feet, head or root) lands on the socket,
  *  measured from the occupant's posed skeleton (avatar.anchorOffset); a pose may add an offset. Until the body is
  *  measured the root sits at the socket, declared approximate. A 'surface' anchor takes the seat-profile correction
  *  (occupants.js) instead. */

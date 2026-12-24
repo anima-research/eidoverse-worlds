@@ -1,14 +1,14 @@
 import { enc } from '../../../shared/protocol/names.js';
 import * as OP from '../../../shared/requests.js';
 import { sendOps } from './writes.js';
-import { TIER_COLORS } from '../../../shared/perfrank.js';
+import { TIER_COLORS } from '../../../shared/perf-rank.js';
 import { CONFIG, report, bus } from '../base.js';
 import { libLabels } from '../assets.js';
 import { makeSection, toast } from '../ui/ui.js';
 import { escapeHtml } from '../ui/markup.js';
 import { holdGhost } from './build.js';
-import { paintGround } from './groundpanel.js';
-import { paintSky } from './skypanel.js';
+import { paintGround } from './ground-panel.js';
+import { paintSky } from './sky-panel.js';
 
 const STARTER = [
   ['crate (red)', 'eidoverse/assets/models/crate_large_red.glb'],

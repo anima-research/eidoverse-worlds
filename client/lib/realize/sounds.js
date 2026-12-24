@@ -27,7 +27,7 @@
 //      paused (their playhead is found again on the shared clock when they come back).
 //   8. A limiter (DynamicsCompressor, −6 dB, 20:1, 3 ms) sits between the world bus and the speakers: a clipped upload
 //      can't go past full scale.
-//   9. Where the bytes come from (shared/mediasrc.js): a store file always; a trusted host's link always, unless it is a page
+//   9. Where the bytes come from (shared/media-src.js): a store file always; a trusted host's link always, unless it is a page
 //      (mediasrc.js tier.page: never fetched, it can't play yet); any other link ONLY if this viewer turned on
 //      "allow untrusted links" (mediaprefs.js); otherwise nothing is fetched. Links go with no Referer (the page's <meta name="referrer">). Every link is tried as a CORS request first (Web Audio
 //      needs it; its host sees the page's Origin); a host without CORS headers plays from a plain element instead,
@@ -36,15 +36,15 @@
 import { THREE, camera } from '../core.js';
 import { bus, CONFIG } from '../base.js';
 import { entities, bags } from '../world.js';
-import { audioContext, existingAudioContext } from '../audio/audioctx.js';
-import { serverNow } from '../serverclock.js';
-import { playWhenAllowed } from '../audio/audiounlock.js';
-import { volumeFor } from '../audio/voiceconsent.js';
+import { audioContext, existingAudioContext } from '../audio/audio-ctx.js';
+import { serverNow } from '../server-clock.js';
+import { playWhenAllowed } from '../audio/audio-unlock.js';
+import { volumeFor } from '../audio/voice-consent.js';
 import { registerHandler, commitEdit } from '../edit/inspect.js';
 import { toast, flashHint } from '../ui/ui.js';
 import { normalizeSound, gainAt, evenGainAt, SOUND_STORE } from '../../../shared/sound.js';
-import { mediaTier, clientMayFetch, mediaUrl } from '../../../shared/mediasrc.js';
-import { allowUntrusted, isMineMuted, toggleMineMuted, RIGHTS_WARNING } from '../mediaprefs.js';
+import { mediaTier, clientMayFetch, mediaUrl } from '../../../shared/media-src.js';
+import { allowUntrusted, isMineMuted, toggleMineMuted, RIGHTS_WARNING } from '../media-prefs.js';
 
 export const VOICES = 32;
 const playing = new Map();

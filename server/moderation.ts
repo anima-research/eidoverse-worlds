@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import { writePrivate } from "./fsutil.ts";
+import { writePrivate } from "./fs-util.ts";
 import { join } from "node:path";
 import { WORLDS_DIR } from "./config.ts";
 import { ACCOUNT_SHAPE } from "./directory.ts";
-import { mainKnowledge, type Known } from "./mainknew.ts";
+import { mainKnowledge, type Known } from "./old-known-accounts.ts";
 type Any = any;
 
 export type BanRec = { by: string; ts: number; reason?: string; name?: string; account?: string; addr?: string; until?: number; world?: string; legacySub?: boolean; boundFrom?: string };

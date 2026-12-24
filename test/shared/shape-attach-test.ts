@@ -4,10 +4,10 @@
 //   usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/shape-attach-test.ts
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
-import { scratchWorld } from '../harness/scratchworld.ts';
-import { COMPONENTS, statusOf, pinOf, refsOf, mapRefs, materialize } from '../../shared/protocol/componentspec.js';
+import { scratchWorld } from '../harness/scratch-world.ts';
+import { COMPONENTS, statusOf, pinOf, refsOf, mapRefs, materialize } from '../../shared/protocol/component-spec.js';
 import { legacyHosts, liftHostOps } from '../../tools/import-v1/shapes.js';
-import { evalLookAt } from '../../shared/lookat.js';
+import { evalLookAt } from '../../shared/look-at.js';
 import { toWorld, toLocal } from '../../shared/places.js';
 import { translate } from '../../tools/import-v1/translate-v1.js';
 

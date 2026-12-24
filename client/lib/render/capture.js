@@ -1,6 +1,6 @@
 import { THREE, renderer, scene, camera } from '../core.js';
 import { renderWorld } from './render.js';
-import { armShadowCache } from './shadowcache.js';
+import { armShadowCache } from './shadow-cache.js';
 import { settleExposure, drawStill } from './post.js';
 import { settleMirrors } from './mirrors.js';
 

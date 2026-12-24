@@ -36,7 +36,7 @@ import { tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 // [name, file, find, replace, rows it must turn red]: the mutation each row exists to catch
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["unpublished lines: publish only when the authority returned (no finally)", "server/worldlog.ts", "    finally { this.publish(from, held); }\n    const o = txnOutcome(live, from, { threw: threw !== null, error: threw, refused: !!r && typeof r === \"object\" && r.ok === false, wedgedBefore });\n    if (threw !== null) {\n      console.error(", "    if (threw === null) this.publish(from, held);\n    const o = txnOutcome(live, from, { threw: threw !== null, error: threw, refused: !!r && typeof r === \"object\" && r.ok === false, wedgedBefore });\n    if (threw !== null) {\n      console.error(", ["T1"]],
+  ["unpublished lines: publish only when the authority returned (no finally)", "server/world-log.ts", "    finally { this.publish(from, held); }\n    const o = txnOutcome(live, from, { threw: threw !== null, error: threw, refused: !!r && typeof r === \"object\" && r.ok === false, wedgedBefore });\n    if (threw !== null) {\n      console.error(", "    if (threw === null) this.publish(from, held);\n    const o = txnOutcome(live, from, { threw: threw !== null, error: threw, refused: !!r && typeof r === \"object\" && r.ok === false, wedgedBefore });\n    if (threw !== null) {\n      console.error(", ["T1"]],
   ["unknown called failure: a throw from a durable write reported rolled-back", "shared/protocol/authority/storage.js", "  if (newLog || newMod) return { outcome: \"ambiguous\"", "  if (false) return { outcome: \"ambiguous\"", ["T2"]],
   ["persist before publish: entries before the disk", "shared/protocol/authority/storage.js", "durably(\"log\", () => io.writeLine(line));", "entries.push(posAt(parsed, seq)); durably(\"log\", () => io.writeLine(line)); entries.pop();", ["T3c", "T3d"]],
   ["the door decided at join only: recheck without it", "server/request-capability.ts", "  if (door) return", "  if (false) return", ["T4", "T5"]],
@@ -44,21 +44,21 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the identity recheck dropped: a connection that became someone else while waiting is not refused", "server/request-capability.ts", "  if (c.actorId !== cap.actorId ||", "  if (false &&", ["T6", "T6b"]],
   ["an await in the authority's commit", "shared/protocol/authority/writes.js", "function commit(w, actor, verb, args, build) {", "async function __m() { await 0; }\nfunction commit(w, actor, verb, args, build) {", ["T7"]],
   ["new directories' names not synced: mkdir alone", "server/durable.ts", "  if (first === undefined) return;", "  return;", ["T8c"]],
-  ["a founded world's directory made by plain mkdir", "server/worldlog.ts", "  mkdirDurable(dir);", "  fs.mkdirSync(dir, { recursive: true });", ["T8c"]],
+  ["a founded world's directory made by plain mkdir", "server/world-log.ts", "  mkdirDurable(dir);", "  fs.mkdirSync(dir, { recursive: true });", ["T8c"]],
   ["a replaced file renamed in unsynced", "server/durable.ts", "writeAll(fd, typeof data === \"string\" ? Buffer.from(data, \"utf8\") : data); fs.fsyncSync(fd); }", "writeAll(fd, typeof data === \"string\" ? Buffer.from(data, \"utf8\") : data); }", ["T8d"]],
   ["the keys file's directory made by plain mkdir", "server/custody.ts", "    mkdirDurable(path.dirname(file));", "    fs.mkdirSync(path.dirname(file), { recursive: true });", ["T8e"]],
   ["a replaced file's new name left unsynced", "server/durable.ts", "  fs.renameSync(tmp, file);\n  syncDir(path.dirname(file));", "  fs.renameSync(tmp, file);\n  path.dirname(file);", ["T8e"]],
   ["fchmod put back: a durable file's mode ignores the umask", "server/durable.ts", "  const fd = fs.openSync(tmp, \"wx\", mode);   //", "  const fd = fs.openSync(tmp, \"wx\", mode); fs.fchmodSync(fd, mode);   //", ["T8j"]],
   ["short writes: writeSync's count ignored", "server/durable.ts", "    const n = fs.writeSync(fd, buf, off, buf.length - off);", "    fs.writeSync(fd, buf, off, buf.length - off); const n = buf.length - off;", ["T8", "T8b"]],
-  ["operator status checked before the queue only: operator-repair rechecks liveness only", "server/requestwire.ts", "      const gone = recheck(cap, Date.now(), { role: false });", "      const gone = c.world === w && !c.superseded && w.clients.has(c) ? null : \"gone\";", ["T9"]],
-  ["a non-operator sent to the world's owners", "server/requestwire.ts", 'reason: "operator-repair needs a server operator\'s account (SERVER_OPERATORS)", fix: "ask whoever runs this server" } }); return; }', 'reason: "operator-repair needs a server operator\'s account (SERVER_OPERATORS)", fix: "repair through the world\'s own roles: ask an owner" } }); return; }', ["T9f"]],
-  ["a false refusal: operator-repair compares the world role", "server/requestwire.ts", "recheck(cap, Date.now(), { role: false })", "recheck(cap, Date.now())", ["T9c"]],
+  ["operator status checked before the queue only: operator-repair rechecks liveness only", "server/request-wire.ts", "      const gone = recheck(cap, Date.now(), { role: false });", "      const gone = c.world === w && !c.superseded && w.clients.has(c) ? null : \"gone\";", ["T9"]],
+  ["a non-operator sent to the world's owners", "server/request-wire.ts", 'reason: "operator-repair needs a server operator\'s account (SERVER_OPERATORS)", fix: "ask whoever runs this server" } }); return; }', 'reason: "operator-repair needs a server operator\'s account (SERVER_OPERATORS)", fix: "repair through the world\'s own roles: ask an owner" } }); return; }', ["T9f"]],
+  ["a false refusal: operator-repair compares the world role", "server/request-wire.ts", "recheck(cap, Date.now(), { role: false })", "recheck(cap, Date.now())", ["T9c"]],
   ["a false refusal: the account compared un-normalised (undefined vs null)", "server/request-capability.ts", "(c.account ?? null) !== cap.account", "c.account !== cap.account", ["T10"]],
-  ["a person's founding as it was: no sync after the rename, the ledger written unsynced", "server/worldlog.ts", "    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;\n    try { syncDir(WORLDS_DIR); }", "    fs.writeFileSync(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;\n    try { }", ["T8f"]],
-  ["founding renames the world in before its ledger row (bot #31)", "server/worldlog.ts", "    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;", "    fs.renameSync(tmp, dest); renamed = true;\n    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;", ["T8g"]],
-  ["an unreadable ledger reads as empty (bot #31)", "server/worldlog.ts", "const v = JSON.parse(text); if (!v", "let v = {}; try { v = JSON.parse(text); } catch {} if (!v", ["T8h"]],
-  ["a fork's copied blobs left unsynced", "server/worldlog.ts", " syncTree(path.join(tmp, \"blobs\")); }", " }", ["T8f"]],
-  ["a reset's fresh log renamed in unsynced", "server/worldlog.ts", "  try { syncDir(dir); } catch (e) { console.warn(`[world] reset:", "  try { } catch (e) { console.warn(`[world] reset:", ["T8f"]],
+  ["a person's founding as it was: no sync after the rename, the ledger written unsynced", "server/world-log.ts", "    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;\n    try { syncDir(WORLDS_DIR); }", "    fs.writeFileSync(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;\n    try { }", ["T8f"]],
+  ["founding renames the world in before its ledger row (bot #31)", "server/world-log.ts", "    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;\n    fs.renameSync(tmp, dest); renamed = true;", "    fs.renameSync(tmp, dest); renamed = true;\n    replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;", ["T8g"]],
+  ["an unreadable ledger reads as empty (bot #31)", "server/world-log.ts", "const v = JSON.parse(text); if (!v", "let v = {}; try { v = JSON.parse(text); } catch {} if (!v", ["T8h"]],
+  ["a fork's copied blobs left unsynced", "server/world-log.ts", " syncTree(path.join(tmp, \"blobs\")); }", " }", ["T8f"]],
+  ["a reset's fresh log renamed in unsynced", "server/world-log.ts", "  try { syncDir(dir); } catch (e) { console.warn(`[world] reset:", "  try { } catch (e) { console.warn(`[world] reset:", ["T8f"]],
   ["CONTROL (no-op: must stay green)", "server/request-capability.ts", "export function capture(c: Client, w: World): ReqCap {", "export function  capture(c: Client, w: World): ReqCap {", []],
 ];
 // T8c, T8e and T8f check directory syncs, which the server doesn't make on win32 (durable.ts syncDir), and T8j mode bits, which
@@ -68,7 +68,7 @@ if (process.argv.includes("--mutants")) await runMutants("txn-check", MUTANTS, {
   skip: ([, , , , rows]) => process.platform === "win32" && rows.length && rows.every((x) => DIR_SYNC_ROWS.has(x))
     ? "the server syncs no directory and sets no mode bits on win32" : null,
   tree: () => mutantTree("txnmut", {
-    copy: ["server", "shared", "client", "mcpl", "test/gate/common.ts", "test/gate/mutants.ts", "test/gate/suite.ts", "test/gate/wait.ts", "test/protocol/txn-check.ts", "test/harness/labhost.ts", "test/harness/labmodels.js", "package.json"],
+    copy: ["server", "shared", "client", "mcpl", "test/gate/common.ts", "test/gate/mutants.ts", "test/gate/suite.ts", "test/gate/wait.ts", "test/protocol/txn-check.ts", "test/harness/lab-host.ts", "test/harness/lab-models.js", "package.json"],
   }),
   run: (d) => {
     const r = Bun.spawnSync(["bun", path.join(d, "test/protocol/txn-check.ts")], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 300_000 });
@@ -80,15 +80,15 @@ process.env.WORLDS_DIR = path.join(root, "w"); process.env.OPT_DIR = path.join(r
 process.env.SERVER_OPERATORS = "local:opie";
 fs.mkdirSync(process.env.WORLDS_DIR, { recursive: true });
 const ENGINE = path.resolve(import.meta.dir, "../..");
-const { foundWorld, WorldLog, wireEntry } = await import("../../server/worldlog.ts");
+const { foundWorld, WorldLog, wireEntry } = await import("../../server/world-log.ts");
 const { World } = await import("../../server/world.ts");
 const { entryFor } = await import("../../shared/protocol/perceive.js");
 /** A stored line as this connection is sent it: the log as it is to someone who inspects, else as perceived (these
  *  worlds hold nothing hidden, so every thing is seen; someone else's request body goes as its commitment) */
 const asSent = (c, line) => wireEntry(c.sightAll ? line : entryFor(line, c.actorId ?? null, () => "seen", () => "seen"));
-const { REQUEST_MESSAGES } = await import("../../server/requestwire.ts");
+const { REQUEST_MESSAGES } = await import("../../server/request-wire.ts");
 const { directoryFor } = await import("../../server/directory.ts");
-const { openLive } = await import("../harness/labhost.ts");
+const { openLive } = await import("../harness/lab-host.ts");
 const { appendDurable } = await import("../../server/durable.ts");
 const { OPERATORS } = await import("../../server/operators.ts");
 const nodefs = (await import("node:fs")).default;
@@ -237,7 +237,7 @@ for (const row of WAITED) {
 { const strip = (s) => s.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
   const files = ["shared/protocol/authority.js", ...fs.readdirSync(path.join(ENGINE, "shared/protocol/authority")).filter((f) => f.endsWith(".js")).map((f) => `shared/protocol/authority/${f}`)];
   const awaits = files.flatMap((f) => [...strip(fs.readFileSync(path.join(ENGINE, f), "utf8")).matchAll(/\b(await|async)\b/g)].map(() => f));
-  const wl = fs.readFileSync(path.join(ENGINE, "server/worldlog.ts"), "utf8");
+  const wl = fs.readFileSync(path.join(ENGINE, "server/world-log.ts"), "utf8");
   const body = wl.slice(wl.indexOf("  async request(actor"), wl.indexOf("  requestSync(actor"));
   const seam = body.slice(body.indexOf("gone = still?.()"), body.indexOf("return this.requestSync("));
   ok(files.length > 10 && !awaits.length && body.length > 0 && seam.length > 0 && !/\bawait\b/.test(seam),
@@ -277,7 +277,7 @@ for (const row of WAITED) {
 // (the directory they land in synced AFTER the rename, a sync that throws logged, not refused; a fork's copied blobs synced
 // before its directory moves). None on
 // win32, where the server can't sync a directory
-{ const WL = await import("../../server/worldlog.ts"); const { putBlobFile } = await import("../../server/durable.ts");
+{ const WL = await import("../../server/world-log.ts"); const { putBlobFile } = await import("../../server/durable.ts");
   const o = { openSync: nodefs.openSync, fsyncSync: nodefs.fsyncSync, renameSync: nodefs.renameSync, linkSync: nodefs.linkSync }; let fdPath = new Map(), ev = [];
   const watch = () => { fdPath = new Map(); ev = [];
     nodefs.openSync = function (p, ...r) { const fd = o.openSync.call(nodefs, p, ...r); fdPath.set(fd, path.resolve(String(p))); return fd; };
@@ -311,7 +311,7 @@ for (const row of WAITED) {
 // ---------------- T8g ----------------
 // founding writes the ledger row before the world lands: a failed ledger write leaves no world (a retry founds it); an
 // unreadable ledger refuses the founding and is left as it was (it used to be replaced by a one-row ledger)
-{ const WL = await import("../../server/worldlog.ts"); const lp = path.join(W, ".founders.json"); const fay = idOf("local:fay", "fay");
+{ const WL = await import("../../server/world-log.ts"); const lp = path.join(W, ".founders.json"); const fay = idOf("local:fay", "fay");
   const before = nodefs.existsSync(lp) ? nodefs.readFileSync(lp, "utf8") : null;
   const jam = `${lp}.${process.pid}.tmp`; nodefs.mkdirSync(jam);   // replaceDurable's temp name, taken by a directory: its write fails
   let f1; try { f1 = WL.foundOwnedWorld("t8g-crash", fay, "local:fay"); } finally { nodefs.rmdirSync(jam); }
@@ -415,7 +415,7 @@ ok(!publishedNotOnDisk.length, "T3d every line any client was sent was on disk w
 // ---------------- T11 (review r14 M1, 10-18) ----------------
 // every request a socket sends goes through requestwire (one capability, the queue, the meters, both recheck seams; a drive frame's periodic lease commit is the exception, messages.ts requestSync): server.ts
 // itself calls w.log.request nowhere; voice-moderate goes through requestAs. A static row: the wire has no other door to a write.
-{ const srv = fs.readFileSync(path.join(ENGINE, "server/server.ts"), "utf8"); const rw = fs.readFileSync(path.join(ENGINE, "server/requestwire.ts"), "utf8");
+{ const srv = fs.readFileSync(path.join(ENGINE, "server/server.ts"), "utf8"); const rw = fs.readFileSync(path.join(ENGINE, "server/request-wire.ts"), "utf8");
   const direct = srv.split("\n").map((l, i) => [i + 1, l] as const).filter(([, l]) => /\.log\.request\(/.test(l) && !/^\s*\/\//.test(l)).map(([n, l]) => `${n}: ${l.trim().slice(0, 100)}`);
   ok(!direct.length && /requestAs\(c, ws, w,/.test(srv) && /export function requestAs\(/.test(rw) && /recheck\(cap\)/.test(rw.slice(rw.indexOf("export function requestAs"))),
     "T11 server.ts has no direct w.log.request caller (voice-moderate goes through requestwire.requestAs: capture, the connection's queue, the busy meter, recheck at both seams)", direct); }

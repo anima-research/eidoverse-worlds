@@ -16,7 +16,7 @@
 
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { emptyState, foldEntry } from "../../tools/import-v1/fold.js";
-import { diffView } from "../../shared/viewdiff.js";
+import { diffView } from "../../shared/view-diff.js";
 import { emptyView } from "../../shared/protocol/view.js";
 import { makeReplica, wireState, snapshotVersion } from "../../shared/protocol/replica.js";
 import { agentOnDoor } from "../harness/agent-scratch.ts";
@@ -296,7 +296,7 @@ const distOf = (line: string) => { const m = line.match(/:\s*([\d.]+)m\s+(\w+)\s
 }
 
 // another body's seat rides its presence frame as a socket id; an older client's {to: host, slot} names that host's
-// socket child of that name (shared/sockbody.js resolveSeat, one release) — and its line says where, by name
+// socket child of that name (shared/socket-body.js resolveSeat, one release) — and its line says where, by name
 {
   const a = offlineAgent();
   await fold(a, { verb: "spawn", args: { id: "swing1", lib: "models/bench.glb", pos: [10, 0, 10], yaw: 0 } });

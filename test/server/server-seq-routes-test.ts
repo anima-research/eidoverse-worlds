@@ -4,8 +4,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratchSequencer } from "../harness/harness.ts";
-import { openLive } from "../harness/labhost.ts";
-import { foundWorld } from "../../server/worldlog.ts";
+import { openLive } from "../harness/lab-host.ts";
+import { foundWorld } from "../../server/world-log.ts";
 import { request } from "../../shared/protocol/authority.js";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { until } from "../gate/wait.ts";

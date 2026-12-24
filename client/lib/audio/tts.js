@@ -1,8 +1,8 @@
 import { report, bus } from '../base.js';
-import { setSynthProvider, notifySynthTrackChanged } from './voicesource.js';
-import { volumeFor } from './voiceconsent.js';
-import { audioContext } from './audioctx.js';
-import { SYNTH_AUDIBLE } from './micgate.js';
+import { setSynthProvider, notifySynthTrackChanged } from './voice-source.js';
+import { volumeFor } from './voice-consent.js';
+import { audioContext } from './audio-ctx.js';
+import { SYNTH_AUDIBLE } from './mic-gate.js';
 
 let ttsFn = null;
 let ttsName = '';
@@ -26,7 +26,7 @@ export function setTtsEnabled(on) {
   const was = ttsEnabled;
   ttsEnabled = !!on && !!ttsFn;
   if (ttsEnabled !== was && typeof window !== 'undefined') {
-    import('./micstate.js').then((v) => {
+    import('./mic-state.js').then((v) => {
       const micLive = (typeof window !== 'undefined' && typeof window.__sfuMicOn === 'function')
         ? !!window.__sfuMicOn() : v.micOn?.();
       if (ttsEnabled && canSynthesize() && !micLive) {
@@ -298,7 +298,7 @@ export function speakOwnSays(bus, myId) {
     if (performed) return;
     if (!isTtsEnabled()) { console.warn(`[voice] own say NOT spoken — tts disabled`); return; }
     const micLive = (typeof window !== 'undefined' && typeof window.__sfuMicOn === 'function')
-      ? !!window.__sfuMicOn() : (await import('./micstate.js')).micOn?.();
+      ? !!window.__sfuMicOn() : (await import('./mic-state.js')).micOn?.();
     if (micLive) { console.warn(`[voice] own say NOT synthesized — mic is live, mic beats TTS: "${String(text).slice(0, 40)}"`); return; }
     console.log(`[voice] own say → speaking: "${String(text).slice(0, 60)}"`);
     void speak(text, actor);

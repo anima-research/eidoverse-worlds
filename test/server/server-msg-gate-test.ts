@@ -32,7 +32,7 @@ try {
 
   // ---- 2. drag: a live drag is shown only where its release would be taken ----
   {
-    const { scratchWorld } = await import("../harness/scratchworld.ts");
+    const { scratchWorld } = await import("../harness/scratch-world.ts");
     const { effectiveIn } = await import("../../shared/protocol/authority.js");
     const D = scratchWorld("msg-gate"), W = D.world(), must = (r: any) => { if (!r.ok) throw new Error(JSON.stringify(r.refused)); return r; };
     const world = (id: string, component: string, value: unknown, who = "olive") => must(D.call("set", { id, component, value }, who));

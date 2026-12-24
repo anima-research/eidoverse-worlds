@@ -5,7 +5,7 @@
 import { isObj } from "./is.js";
 import { sha256 } from "./hash.js";
 import { jcs, opsOf, REDACTED } from "./fold.js";
-import { baseOf, defOf, isNamespaced, mapRefs, refsOf } from "./componentspec.js";
+import { baseOf, defOf, isNamespaced, mapRefs, refsOf } from "./component-spec.js";
 import { DRAWN } from "../drafts.js";
 import { MINTED } from "./ids.js";
 

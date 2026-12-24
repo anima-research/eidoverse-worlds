@@ -1,8 +1,8 @@
 import { opsOf, applyInPlace, emptyState, REDACTED, Malformed, DIALECT, VERSION } from "./fold.js";
-import { simFolder, simSnapshotOf, advanceSim, simCopy, tickOf, carried } from "./simlayer.js";
+import { simFolder, simSnapshotOf, advanceSim, simCopy, tickOf, carried } from "./sim-layer.js";
 import { viewState, idOut } from "./view.js";
 import { learnNames, actorName } from "./names.js";
-import { simInputsMissing } from "./siminputs.js";
+import { simInputsMissing } from "./sim-inputs.js";
 import { effectiveClock } from "../forecast.js";
 
 export const spokenOf = (b) => (b?.spoken === true && Number.isSafeInteger(b.utt) ? { spoken: true, utt: b.utt, ...(Number.isFinite(b.t0) ? { t0: b.t0 } : {}) } : {});
@@ -146,7 +146,7 @@ export function makeReplica({ freeze = true } = {}) {
   return v;
 }
 
-/** The snapshot a joining client adopts (server side; server/worldlog.ts clientSnapshot): the fold, its seq, and the physics layer
+/** The snapshot a joining client adopts (server side; server/world-log.ts clientSnapshot): the fold, its seq, and the physics layer
  *  where the authority's clock stands (what flies, from which launch), so a joiner sees a flight already in the air. */
 export function clientSnapshotOf(w) {
   const sf = w.sim();

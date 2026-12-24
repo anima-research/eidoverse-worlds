@@ -49,10 +49,10 @@ mock.module(`${base}world.js`, () => ({ entities, findPart: () => null }));
 mock.module(`${base}assets.js`, () => ({ primeFiles: async () => {} }));
 mock.module(`${base}net.js`, () => ({ sendRequest: async (verb: string, args: any) => { asked.push(`${verb}:${args?.name}`); return verb === 'effect' && args?.name === `sha256:${HEX}` ? { ok: true, effect: DOC } : verb === 'effect' && args?.name === `sha256:${LATER_HEX}` ? { ok: true, effect: LATER } : verb === 'effect' && SUBS[String(args?.name).slice(7)] ? { ok: true, effect: SUBS[String(args.name).slice(7)] } : { ok: false }; } }));
 // the GPU half: one mesh per emitter, counted, with a dispose the host must call
-const { makeSim } = await import('../../shared/particlesim.js');
+const { makeSim } = await import('../../shared/particle-sim.js');
 const built: { name: string; seed: number; em: any; fx?: any }[] = [];
 let disposed = 0;
-mock.module(`${base}realize/particlefx.js`, () => ({
+mock.module(`${base}realize/particle-fx.js`, () => ({
   buildEmitter: (em: any, { seed, name }: { seed: number; name: string }) => {
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()); mesh.name = name;
     let on = true;

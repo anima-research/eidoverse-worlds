@@ -17,8 +17,8 @@ import fs from 'node:fs';
 import { suite } from '../gate/suite.ts';
 const STUB = fileURLToPath(new URL('../stubs/lod-client-stub.mjs', import.meta.url));
 plugin({ name: 'governor-refresh-stub', setup(b) {
-  for (const f of ['^(\\.\\.?/)+(render/)?lightrig\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frameloop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$',
-    '^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?lightgizmo\\.js$', '^\\.\\./world\\.js$',
+  for (const f of ['^(\\.\\.?/)+(render/)?light-rig\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frame-loop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$',
+    '^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?light-gizmo\\.js$', '^\\.\\./world\\.js$',
     '^(\\.\\.?/)+(render/)?materials\\.js$'])
     stubResolve(b, new RegExp(f), () => ({ path: STUB }));
   // the real frameloop.js (P5) imports breadcrumbs.js, whose only import is net.js: a leaf stands in for it
@@ -35,8 +35,8 @@ let session: any = null;   // the XRSession the governor may read frameRate from
 stub.renderer.xr = { isPresenting: false, getSession: () => session };
 const G: any = await import('../../client/lib/render/governor.js');
 const { settings }: any = await import('../../client/lib/settings.js');
-const FB: any = await import('../../client/lib/render/framebudget.js');
-const R: any = await import('../../client/lib/render/refresh.js');
+const FB: any = await import('../../client/lib/render/frame-budget.js');
+const R: any = await import('../../client/lib/render/display-refresh-rate.js');
 const dbg = () => G.governorDebug();
 const strip = (h: string) => h.replace(/ @\d+s$/, '');
 const hist = () => (dbg().history as string[]).map(strip);
@@ -185,7 +185,7 @@ check('P3 fps 0 (no window measured yet): the background share is 0.2, as before
 { R.resetRefresh();
   let cb: any = null; (globalThis as any).requestAnimationFrame = (f: any) => { cb = f; return 1; };
   (globalThis as any).location ??= { search: '' };   // breadcrumbs.js reads ?bc at load
-  const FL: any = await import(fileURLToPath(new URL('../../client/lib/render/frameloop.js', import.meta.url)));
+  const FL: any = await import(fileURLToPath(new URL('../../client/lib/render/frame-loop.js', import.meta.url)));
   FL.startFrame();
   const t0 = performance.now();
   let t = t0;

@@ -42,7 +42,7 @@ export const myReachBag = null;
 export function syncClipPhase() {}
 export async function parsePoseAnimation() { return null; }
 export function retargetPoseAnimation() { return null; }
-// shared/wingpresence.js
+// shared/wing-presence.js
 export function applyWingFoldPresence() {}
 export function applyOwnedWingFold() {}
 export function wingFoldPresence() { return null; }
@@ -52,7 +52,7 @@ export function applyRemoteXR() {}
 export function xrHandWorld() { return null; }   // occupybody.js: a socket's vr policy asks where a tracked hand is
 export function resetFingers() {}
 export const xrBodyDebug = () => null;
-// shared/presencewire.js — same: #197 wires presence through it; recovery never sends one.
+// shared/presence-wire.js — same: #197 wires presence through it; recovery never sends one.
 export function applyPresenceWire() { return false; }
 export function applyStalledWire() { return false; }
 export function presenceMark(p) { return p?.stalled ? 'away' : (p?.presence ?? 'present'); }

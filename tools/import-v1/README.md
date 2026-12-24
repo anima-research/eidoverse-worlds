@@ -4,7 +4,7 @@ Everything here exists to read a world saved on disk in the first protocol's for
 and write it out as a new v4 world. No runtime module imports it: the server, the browser client and the agents speak v4
 only, and a directory that holds only an old log is refused at open. The one runtime path to it is a child process: an
 owner's in-world upgrade (`world-upgrade-review`, `world-upgrade`, server/upgrade.ts) runs `tools/world.ts translate`,
-which loads it. It lives under `tools/`, so the server never serves it; `test/protocol/nov1-check.ts` (in `bun run test:protocol`) fails if anything under
+which loads it. It lives under `tools/`, so the server never serves it; `test/protocol/no-v1-check.ts` (in `bun run test:protocol`) fails if anything under
 `client/`, `mcpl/`, `server/`, `shared/` or the deployed `services/` bots imports anything under `tools/import-v1/`. In this README and in the upgrade's messages, "main" is this repository's code before pull request #260 merged, which spoke the first protocol. It is not today's `main` branch.
 
 | file | what it is |
@@ -86,7 +86,7 @@ made file the server has written to since (the v4 world's acts, places, bans) re
 `--discard-changes`. The content-address index (`OPT_DIR/eido-index.json`) is a cache of library bytes, not world state,
 and is left. A directory translated before 2026-10-18 has no manifest: `rollback` says so and what to rename by hand. At boot the server prints, for
 each old world, the exact commands (in place; a world saved before the 2026-10-07 names, under a new name from its
-original old log), with `WORLDS_DIR` filled in and a placeholder for the report hash (`server/oldworlds.ts` `bootNotice`).
+original old log), with `WORLDS_DIR` filled in and a placeholder for the report hash (`server/old-worlds.ts` `bootNotice`).
 An operator, or the world's recognised old owner, who arrives is told in plain words that the world
 needs a one-time conversion by whoever runs the server and that nothing is lost (`visitorText`; the browser keeps that
 sentence on its splash, suite `refusedjoin`). The sweep

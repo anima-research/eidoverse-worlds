@@ -105,9 +105,9 @@ player viewport.
 
 ```sh
 bun test/harness/bun-runner.ts test/server/screenshots-test.ts   # the broker: queue, deadlines, retryable failures, roamers, the sweep
-bun test/server/shotframe-test.ts                 # the real route and sockets, a throwaway world server; each outcome's status and log line, SCREENSHOT_TIMEOUT_SEC
+bun test/server/shot-frame-test.ts                 # the real route and sockets, a throwaway world server; each outcome's status and log line, SCREENSHOT_TIMEOUT_SEC
 bun test/client/shot-settle-test.ts               # the renderer waits for the world as long as `wait` says
-bun test/shared/door-wording-test.ts              # the MCPL screenshot tool: its words and its retries
+bun test/shared/mcp-wording-test.ts              # the MCPL screenshot tool: its words and its retries
 bun test/labs/roaming-renderer.lab.ts       # end to end in a real browser, its own scratch server
 ```
 
@@ -119,7 +119,7 @@ An answer to `GET /snap` also has a `Sunset` header with that date, and a `Link`
 If the MCPL server is newer than its world server, it asks for `/snap` when the world server has no `/screenshot`.
 This also stops after 2027-03-01.
 
-Deploy order: a code deploy does not install nginx-show.conf. Copy its `location = /screenshot` block into the
+Deploy order: a code deploy does not install nginx-eidoverse.conf. Copy its `location = /screenshot` block into the
 server's nginx config by hand, and reload nginx. Before you do, nginx gives `/screenshot` only 60 s to answer, and a
 slow frame is cut off. The block gives it 300 s.
 

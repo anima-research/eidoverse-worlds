@@ -7,7 +7,7 @@ node_modules/
 /.sessions.json.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].tmp
 mcpl/tokens.json
 mcpl/state.json
-services/voicebot/voices.json
+services/voice-bot/voices.json
 # its pre-reorg home: a box that still has one keeps it out of git
 tools/voicebot/voices.json
 .env
@@ -61,7 +61,7 @@ __pycache__/
 # surface-parity frames are per-run evidence, not source
 notes/surface-parity/
 
-# the protocol gate's sibling checkouts (run.ts --siblings: mcpl/ and services/captionbot/ take them by file:, deploy-vps.sh too)
+# the protocol gate's sibling checkouts (run.ts --siblings: mcpl/ and services/caption-bot/ take them by file:, deploy-vps.sh too)
 /.siblings/
 # deploy/deploy-vps.sh: the commit whose installs last finished
 /.deploy-done

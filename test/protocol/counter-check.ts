@@ -11,7 +11,7 @@
 // fallback (C10, C11 assert it).
 //
 // Harness: test/shared/blueprint-test.ts's pattern (a scratch world dir, identities with roles, requests through request(), the
-// fold read back), over openLive (server/livehost.ts, through test/harness/labhost.ts) rather than test/harness/scratchworld.ts's filehost, for two reasons
+// fold read back), over openLive (server/live-host.ts, through test/harness/lab-host.ts) rather than test/harness/scratch-world.ts's filehost, for two reasons
 // the list needs: scripts run only with a sandbox (openLive's default is QuickJS, SANDBOX), and blobs are PER WORLD DIR
 // there (<dir>/blobs, livehost.ts blobDir) where filehost's store is per ROOT (filehost.ts storeDir) — C2 is a test of exactly that.
 // @ts-nocheck
@@ -21,7 +21,7 @@ import path from "node:path";
 import { scratch } from "../gate/common.ts";
 import { request } from "../../shared/protocol/authority.js";
 import { creatorOf } from "../../shared/protocol/authority/rights.js";
-import { openLive } from "../harness/labhost.ts";
+import { openLive } from "../harness/lab-host.ts";
 import { SANDBOX } from "../../shared/protocol/sandbox.js";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
@@ -104,7 +104,7 @@ let H = "";
   const W2 = scratchLive();
   const there = (red("C2") ? W : W2).call("create", { id: "copy-x", from: H, at: { pos: [5, 0, 5] } });
   const blobThere = fs.existsSync(path.join(W2.dir, "blobs", `${H.replace(/[^a-z0-9]/g, "-")}.json`));
-  check("C2 create {from: hash} succeeds in the publishing world; a second world that never received it refuses it not-found (blobs are per world dir: server/livehost.ts blobDir)",
+  check("C2 create {from: hash} succeeds in the publishing world; a second world that never received it refuses it not-found (blobs are per world dir: server/live-host.ts blobDir)",
     here.ok && !!W.c("copy-a") && there.ok === false && there.refused?.code === "not-found" && !blobThere, J({ here: code(here), there: code(there), why: there.refused?.reason, blobThere }));
 }
 

@@ -1,19 +1,19 @@
 import * as THREE from "three";
 import { glbJson, humanBones, worldPositions, worldRotations, isVrm0 } from "./rig.ts";
-import { headerAndJson, ModelRefusal } from "./rigbones.ts";
+import { headerAndJson, ModelRefusal } from "./rig-bones.ts";
 import { CONTACT_POINTS, canonicalPoint, contactsFromGltf, contactsMatchingTags, normalizeContactTags } from "../shared/contact.js";
-import { bodyTagsFromGltf } from "../shared/bodytags.js";
-import { normalizeReachBag, reachTargetsWho, classifyIncomingReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
+import { bodyTagsFromGltf } from "../shared/body-tags.js";
+import { normalizeReachBag, reachTargetsWho, classifyIncomingReach, TOUCH_GAP, sameReach } from "../shared/reach-wire.js";
 import { ReachBody } from "./physics.ts";
 import { PoseClips } from "./pose-clips.ts";
-import { CLIP_SLOTS } from "../shared/clipdefs.js";
-import { swimTargets, swimPose, usesSwimPose, SWIM_CLIPS } from "../shared/swimpose.js";
-import { planReaches, reachKey } from "../shared/reachorder.js";
-import { clampBodyScale } from "../shared/presencewire.js";
+import { CLIP_SLOTS } from "../shared/clip-defs.js";
+import { swimTargets, swimPose, usesSwimPose, SWIM_CLIPS } from "../shared/swim-pose.js";
+import { planReaches, reachKey } from "../shared/reach-order.js";
+import { clampBodyScale } from "../shared/presence-wire.js";
 import { R2D, wrapDeg } from "../shared/euler.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
-import { foldedIn } from "../shared/wingpresence.js";
-import { readBodyMode } from "../shared/bodymode.js";
+import { foldedIn } from "../shared/wing-presence.js";
+import { readBodyMode } from "../shared/body-mode.js";
 import { poseChannels } from "../shared/humanoid.js";
 import { shown } from "../shared/shown.js";
 
@@ -22,7 +22,7 @@ export type PublicPose = {
   pose?: Record<string, number[]> | null; wingsFolded?: boolean; poses?: string[]; reach?: unknown;
   clipTime?: number; clipRate?: number; clipTimeSlot?: string; pitch?: number; q?: number[];
   locomotion?: { mode?: string; medium?: string; body?: string } | null;
-  /** The wearer's chosen body size (shared/presencewire.js bodyWire): sent only
+  /** The wearer's chosen body size (shared/presence-wire.js bodyWire): sent only
    *  when not 1, so absent = 1; untrusted, read through clampBodyScale. */
   scale?: number;
 };

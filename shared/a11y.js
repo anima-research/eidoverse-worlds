@@ -1,7 +1,7 @@
 import { quoted } from './text.js';
 import { isBase, whoWords } from './protocol/roles.js';
 import { grabOf } from './grab.js';
-import { bodyOf } from './sockbody.js';
+import { bodyOf } from './socket-body.js';
 import { describeParticles } from './particles.js';
 
 export const DESCRIPTION_LOOK_MAX = 200;

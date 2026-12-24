@@ -3,7 +3,7 @@
 // kinds, the fold's operations, the identity grammar, the version, roles or access (each as its component shape; transform,
 // parent and model are the registry's since recut C11, as is the ladder's vocabulary) is IMPOSSIBLE to land unless the same
 // change carries (a) a translator change, (b) a REGISTRY-CHANGELOG.md line and (c) vectors an old reader refuses and the new
-// reader folds. shared/protocol/kernelspec.js is the pure half; spec/kernel-pin.json the pin.
+// reader folds. shared/protocol/kernel-spec.js is the pure half; spec/kernel-pin.json the pin.
 //   bun test/protocol/kernel-check.ts                         the gate's check (CORE lane)
 //   bun test/protocol/kernel-check.ts --pin                   re-pin an unchanged kernel (companions kept) — a no-op when nothing moved
 //   bun test/protocol/kernel-check.ts --pin --ack "<why>" --vectors <dir> [--translator <step>] [--base <commit>]
@@ -33,7 +33,7 @@ import { CORE } from "../gate/suites.ts";
 import { suite } from "../gate/suite.ts";
 const T = ENGINE;
 const imp = async (p: string) => await import(path.join(T, p));
-const KS = await imp("shared/protocol/kernelspec.js"), CAT = await imp("shared/protocol/componentspec.js"), FOLD = await imp("shared/protocol/fold.js");
+const KS = await imp("shared/protocol/kernel-spec.js"), CAT = await imp("shared/protocol/component-spec.js"), FOLD = await imp("shared/protocol/fold.js");
 const TV1 = await imp("tools/import-v1/translate-v1.js");
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };

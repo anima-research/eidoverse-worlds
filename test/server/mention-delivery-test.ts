@@ -7,7 +7,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratchSequencer, scratchState, startDoor, startServer } from "../harness/harness.ts";
-import { openLive } from "../../server/livehost.ts";
+import { openLive } from "../../server/live-host.ts";
 import { until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 

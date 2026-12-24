@@ -2,42 +2,42 @@ import { THREE, camera, canvas, DESKTOP_FOV } from '../core.js';
 import { CONFIG, angleDelta, bus } from '../base.js';
 import { heightAt } from '../terrain.js';
 import { resolveColliders, lastBlockedTop, lastContacts, findSeat, raySegment, bodyRoom } from '../colliders.js';
-import { bumpTick } from './hiddenbump.js';
-import { outOfMyView } from '../edit/myview.js';
-import { colliderFor, deskEyeY, canMantle, mantleStep } from '../../../shared/bodyscale.js';
+import { bumpTick } from './hidden-bump.js';
+import { outOfMyView } from '../edit/my-view.js';
+import { colliderFor, deskEyeY, canMantle, mantleStep } from '../../../shared/body-scale.js';
 import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, MOVER } from '../../../shared/mover.js';
 import { waterLevel, waterAt, waveTime } from '../water.js';
 import { surfaceOffset } from '../../../shared/waves.js';
 import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
-import { heldFloor, releaseHeightHold } from '../arrivalhold.js';
+import { heldFloor, releaseHeightHold } from '../arrival-hold.js';
 import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
 import * as Win from '../ui/windows.js';
-import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion_clip.js';
-import { bodyModeOf } from '../../../shared/bodymode.js';
-import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/watervolumes.js';
+import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion-clip.js';
+import { bodyModeOf } from '../../../shared/body-mode.js';
+import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/water-volumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
 import { touchState, xrIntent, inputBlocked, readActions, pollInput, noteInput, requestAction, deviceLabel } from './input.js';
 import { moving as isMoving, commandIs, keyLabel, moveLabel, PAD_LABELS, TOUCH_LABELS } from '../../../shared/input.js';
 import { register as registerAction } from '../ui/actions.js';
 import {
   resolveFirstPersonAnchor, FP_FORWARD, FP_EYE_LIFT, FP_GAZE_AHEAD, FP_GAZE_DROP,
-} from '../avatar/fp_view.js';
+} from '../avatar/fp-view.js';
 
 import {
   makeConfig as flightConfig, initialState as flightState, step as flightStep,
   takeOff as flightTakeOff, bestGlide, bodyDown as flightDown,
 } from '../../../shared/flight.js';
-import { pilotInput } from '../../../shared/flightpilot.js';
-import { worldFlightProvider, resolveFlight } from '../../../shared/flightcap.js';
-import { FOLD_RELEASED, inspectBody } from '../../../shared/flightbody.js';
-import { applyOwnedWingFold } from '../../../shared/wingpresence.js';
+import { pilotInput } from '../../../shared/flight-pilot.js';
+import { worldFlightProvider, resolveFlight } from '../../../shared/flight-cap.js';
+import { FOLD_RELEASED, inspectBody } from '../../../shared/flight-body.js';
+import { applyOwnedWingFold } from '../../../shared/wing-presence.js';
 import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
-import { groundStep } from './groundstep.js';
-import { easeEye, makeEyeEase, resetEye } from './eyeease.js';
+import { groundStep } from './ground-step.js';
+import { easeEye, makeEyeEase, resetEye } from './eye-ease.js';
 
 let flight = null, flightCfg = null, flightProv = null;
 let lastFlightEnd = null;
@@ -941,7 +941,7 @@ export function setMountedHook(fn, offToSit) { if (typeof fn === 'function') mou
 let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [], liveOccupiedHook = () => occupiedHook();
 export const occupiedPositions = () => occupiedHook();
 /** fold: the world's state; send: a fall's move (sent after the body lands); ask: a move asked before the body goes
- *  (client/lib/thingphysics.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered;
+ *  (client/lib/hand-actions.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered;
  *  tracked: where the authority has my body ([x, y, z], thingphysics.js trackedPlace), null when it tracks none.
  *  limp: where a limp body would stand ({x, y, z}, localbody.js standingPlace), null when it isn't limp; rise: gets it up
  *  (getUp), run only once a move is agreed, so a refused or needless one leaves it lying, as an agent's (agent.ts placeBody). */

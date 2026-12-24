@@ -1,7 +1,7 @@
 import { scene, ground } from './core.js';
 import { bus } from './base.js';
-import { retireField } from './vegetation/flora_field.js';
-import { makeGrassQuality } from './vegetation/grass_quality.js';
+import { retireField } from './vegetation/flora-field.js';
+import { makeGrassQuality } from './vegetation/grass-quality.js';
 import { settings } from './settings.js';
 
 let current = null;

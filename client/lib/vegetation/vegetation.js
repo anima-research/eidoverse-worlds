@@ -32,9 +32,9 @@ const ASSET_DIR = 'eidoverse/assets/grass/';
 export const GRASS_COLORS = {};
 export const FLORA_PRESETS = {};
 
-import { buildShrubGeometry } from './vegetation_shrub_gen.js';
-import { buildCornGeometry } from './vegetation_corn_gen.js';
-import { buildSunflowerGeometry } from './vegetation_sunflower_gen.js';
+import { buildShrubGeometry } from './vegetation-shrub-gen.js';
+import { buildCornGeometry } from './vegetation-corn-gen.js';
+import { buildSunflowerGeometry } from './vegetation-sunflower-gen.js';
 
 export const FLORA_SPECIES = {};
 

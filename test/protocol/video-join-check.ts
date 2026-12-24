@@ -14,7 +14,7 @@ import { ENGINE, scratch } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { startServer } from "../harness/harness.ts";
-import { idAliases } from "../harness/idalias.ts";
+import { idAliases } from "../harness/id-alias.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const root = scratch("video-join");

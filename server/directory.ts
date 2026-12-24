@@ -7,9 +7,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { directoryFileIn, custodyFileIn } from "./keyfiles.ts";
+import { directoryFileIn, custodyFileIn } from "./key-files.ts";
 import { secretOf } from "./custody.ts";
-import { readCustody } from "./custodycheck.ts";
+import { readCustody } from "./custody-check.ts";
 import { replaceDurable, withFileLock } from "./durable.ts";
 import { sha256 } from "../shared/protocol/hash.js";
 import { envNumber } from "./limits.ts";

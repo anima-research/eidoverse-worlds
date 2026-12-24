@@ -4,14 +4,14 @@ import { primeFiles } from '../assets.js';
 import { colliders } from '../colliders.js';
 import { myState } from '../player/controller.js';
 import { remotes } from '../player/remotes.js';
-import { mapGrassArgs, presetStrokes } from '../../../shared/flora_args.js';
-import { composeField } from './flora_field.js';
-import { bladeLodIndex, bladeCoarseIndex } from './flora_lod.js';
-import { densityCount } from './grass_quality.js';
+import { mapGrassArgs, presetStrokes } from '../../../shared/flora-args.js';
+import { composeField } from './flora-field.js';
+import { bladeLodIndex, bladeCoarseIndex } from './flora-lod.js';
+import { densityCount } from './grass-quality.js';
 import { wireDensityDial, shufflePlants } from './flora-dial.js';
-import { pushHostHook } from '../render/autohooks.js';
+import { pushHostHook } from '../render/auto-hooks.js';
 
-export { retireField } from './flora_field.js';
+export { retireField } from './flora-field.js';
 
 let floraMod = null;
 /** Import the vegetation engine (client/lib/vegetation/). A lazy dynamic import: it reads globalThis.THREE and

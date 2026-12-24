@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 const STUB = fileURLToPath(new URL('../stubs/lod-client-stub.mjs', import.meta.url));
 plugin({ name: 'governor-xr-stub', setup(b) {
   // the same cone lod-client-test stubs: governor.js and the REAL realize/models.js it imports stay real
-  for (const f of ['^(\\.\\.?/)+(render/)?lightrig\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frameloop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$',
-    '^(\\.\\.?/)+(ui/)?graphics-notice\\.js$', '^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?lightgizmo\\.js$', '^\\.\\./world\\.js$',
+  for (const f of ['^(\\.\\.?/)+(render/)?light-rig\\.js$', '^\\.\\.?/realize/emitters\\.js$', '^\\.\\.?/terrain\\.js$', '^(\\.\\.?/)+(render/)?frame-loop\\.js$', '^(\\.\\.?/)+(player/)?remotes\\.js$',
+    '^(\\.\\.?/)+(ui/)?graphics-notice\\.js$', '^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?light-gizmo\\.js$', '^\\.\\./world\\.js$',
     '^(\\.\\.?/)+(render/)?materials\\.js$'])
     stubResolve(b, new RegExp(f), () => ({ path: STUB }));
 } });
@@ -50,7 +50,7 @@ for (let i = 0; i < 40; i++) tick(40);
 check('headset, sustained mid fps (cruise regime): no pixel-ratio write', ratios.length === r1 && pixelMoves() === p1, { writes: ratios.slice(r1), hist: hist().slice(-4) });
 
 // 2b. A glowing headset session that drops frames loses its glow, and the governor's second runs to its end: it threw there (12-23)
-{ const E: any = await import('../../client/lib/render/eyeglow-standing.js'), glowing = E.setEyeSession({ ...E.fresh(), warmed: true, since: 1 }); let threw = '';
+{ const E: any = await import('../../client/lib/render/vr-glow-eligibility.js'), glowing = E.setEyeSession({ ...E.fresh(), warmed: true, since: 1 }); let threw = '';
   tick(72); try { for (let i = 0; i < 4; i++) tick(12); } catch (e) { threw = String(e); }
   check('headset, slow, glow drawn: the glow goes, and nothing throws', glowing.shed && !threw && hist().some((h) => h.startsWith('− glow')), { threw, shed: glowing.shed, hist: hist().slice(-4) });
   E.setEyeSession(null); }
@@ -103,7 +103,7 @@ check('control — desktop, slow: the governor DOES move the pixel ratio', ratio
   G.applyPendingPixelRatio();
   check('…and only once', ratios.length === before + 1, ratios.slice(before)); }
 // review 10a M3: the headset's cap on loading's share holds WHILE loading too (entering VR mid-load, the usual cold entry)
-{ const FB: any = await import('../../client/lib/render/framebudget.js');
+{ const FB: any = await import('../../client/lib/render/frame-budget.js');
   stub.renderer.xr.isPresenting = false;
   for (let i = 0; i < 10; i++) tick(72);                               // smooth desktop: the share is the desktop 0.36
   const desk = FB.budgetStats().share;

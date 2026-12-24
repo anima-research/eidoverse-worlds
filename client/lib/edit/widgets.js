@@ -1,7 +1,7 @@
 import { svg as strokeSvg, rsvg, has as hasIcon, fsvg, hasFill, hasLine, stroke as strokeIcon } from '../ui/icons.js';
 import { EDIT as T, EDIT_VR as V, pictoRuns, hasPicto } from './theme.js';
-import { KEYHINTS, onEscape, withKeys } from './keyhints.js';
-import { makeColorWheel } from './colorwheel.js';
+import { KEYHINTS, onEscape, withKeys } from './key-hints.js';
+import { makeColorWheel } from './color-wheel.js';
 
 export const R2D = 180 / Math.PI;
 export const iconSvg = (name, size = 18) => (hasIcon(name) ? strokeSvg(name, size) : hasFill(name) ? fsvg(name, size) : '');

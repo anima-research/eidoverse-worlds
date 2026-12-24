@@ -1,6 +1,6 @@
 import { bus } from '../base.js';
 import { vrmaShaLoaded } from '../assets.js';
-import { makeVerdictCache, seatGate, occupantScalar, nameFromAvatarPath, SEAT_CLIP_FILE } from '../../../shared/seatcore.js';
+import { makeVerdictCache, seatGate, occupantScalar, nameFromAvatarPath, SEAT_CLIP_FILE } from '../../../shared/seat-core.js';
 
 const cache = makeVerdictCache(async () => {
   const res = await fetch('/avatars', { cache: 'no-store' });

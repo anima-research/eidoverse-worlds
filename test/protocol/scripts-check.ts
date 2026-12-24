@@ -22,13 +22,13 @@ import { ENGINE, scratch } from "../gate/common.ts";
 import { runMutants, mutantTree, selfRunner } from "../gate/mutants.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
-import { idAliases } from "../harness/idalias.ts";
+import { idAliases } from "../harness/id-alias.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
 import { counted } from "../gate/counted.ts";
 const IDS = idAliases();   // the real-server rows: the suite's names ride as placeholders and minted ids
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { scratchState, startServer } from "../harness/harness.ts";
 
@@ -47,41 +47,41 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["sponsor's role NOW", "authority/scripts.js", "const need = lacks(w, st, cap.sponsor, op,", "const need = null && lacks(w, st, cap.sponsor, op,", ["B2", "B3", "B24"]],
   ["scope narrowing", "authority/scripts.js", "if (!mine || (op.comp !== undefined && !root && !inComps(cap.comps, op.comp))", "if (false && (!mine || (op.comp !== undefined && !root && !inComps(cap.comps, op.comp)))", ["B4"]],
   ["sponsor = latest write (not creator)", "authority/scripts.js", "const W = scriptWrites(w, id, key);\n  for (let k = 0; k < W.length; k++)", "const W = scriptWrites(w, id, key).slice(-1);\n  for (let k = 0; k < W.length; k++)", ["B18"]],
-  ["no-op elision", "authority/scriptrun.js", "const ops = SR.elide(st, SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now));", "const ops = SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now);", ["B16", "B5"]],
-  ["timers sleep with nobody present", "authority/scriptrun.js", "if (!present && v.always !== true) { rt.sleepingSince ??= now;", "if (false) { rt.sleepingSince ??= now;", ["B5", "E4"]],
-  ["world hourly budget", "authority/scriptrun.js", ": B.all + cost > cfg.budget ?", ": false ?", ["B6"]],
-  ["sponsor's fair share", "authority/scriptrun.js", ": B.bySponsor + cost > B.share ?", ": false ?", ["B6b"]],
-  ["per-script rate", "authority/scriptrun.js", "(B.mine >= cfg.rate ?", "(false ?", ["B6c"]],
+  ["no-op elision", "authority/script-run.js", "const ops = SR.elide(st, SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now));", "const ops = SR.stampMotions(st, SR.stampRoots(res.ops, objectsOn(w)), now);", ["B16", "B5"]],
+  ["timers sleep with nobody present", "authority/script-run.js", "if (!present && v.always !== true) { rt.sleepingSince ??= now;", "if (false) { rt.sleepingSince ??= now;", ["B5", "E4"]],
+  ["world hourly budget", "authority/script-run.js", ": B.all + cost > cfg.budget ?", ": false ?", ["B6"]],
+  ["sponsor's fair share", "authority/script-run.js", ": B.bySponsor + cost > B.share ?", ": false ?", ["B6b"]],
+  ["per-script rate", "authority/script-run.js", "(B.mine >= cfg.rate ?", "(false ?", ["B6c"]],
   ["script count", "authority/scripts.js", "if (n > cfg.max) refuse(\"too-many\"", "if (false) refuse(\"too-many\"", ["B7"]],
   ["the excess taken from both places", "authority/scripts.js", "if (!ways.length) ways.push(", "if (false) ways.push(", ["Q1d"]],
-  ["cascade depth", "authority/scriptrun.js", "if (depth > cfg.depth) return out(\"refused\"", "if (false) return out(\"refused\"", ["B8"]],
+  ["cascade depth", "authority/script-run.js", "if (depth > cfg.depth) return out(\"refused\"", "if (false) return out(\"refused\"", ["B8"]],
   ["locks bind scripts", "authority/gate.js", "if (k) lockCheck(w, st, who, role, k, op, at); }", "if (k && !cap) lockCheck(w, st, who, role, k, op, at); }", ["B9"]],
   ["in flight binds scripts", "authority/gate.js", "if (inFlight(op.id) && !fu) refuse(\"in-flight\"", "if (inFlight(op.id) && !fu && who.cap?.kind !== \"script\") refuse(\"in-flight\"", ["B10"]],
   ["hygiene at install", "authority/scripts.js", "const dirty = SR.hygiene(blob.text); if (dirty) refuse(dirty.code, `${at}: ${dirty.reason}`", "const dirty = null; if (dirty) refuse(dirty.code, `${at}: ${dirty.reason}`", ["H2"]],
-  ["hygiene at upload", "authority/scriptrun.js", "const dirty = SR.hygiene(a.text); if (dirty) refuse(dirty.code, dirty.reason", "const dirty = null; if (dirty) refuse(dirty.code, dirty.reason", ["H1"]],
+  ["hygiene at upload", "authority/script-run.js", "const dirty = SR.hygiene(a.text); if (dirty) refuse(dirty.code, dirty.reason", "const dirty = null; if (dirty) refuse(dirty.code, dirty.reason", ["H1"]],
   ["scope names checked for typos at install", "authority/scripts.js", "if (near.length) refuse(\"schema\", `${at}.scope.comps:", "if (false) refuse(\"schema\", `${at}.scope.comps:", ["H4"]],
   ["syntax at install", "authority/scripts.js", "const syn = w.scripts?.checkSyntax?.(blob.text); if (syn)", "const syn = null; if (syn)", ["H3"]],
-  ["chat-muted sponsor can't say", "authority/scriptrun.js", "if (res.says.length && muteOf(w, sp.sponsor, \"chat\"))", "if (false)", ["B15b"]],
-  ["banned → suspended", "authority/scriptrun.js", "if (isBanned(w, sp.sponsor)) return out(\"suspended\"", "if (false) return out(\"suspended\"", ["B15"]],
-  ["adopt base", "authority/scriptrun.js", "if (base !== undefined && lt && lt.seq > base) refuse(\"stale\", `${a.id}.${key}", "if (false) refuse(\"stale\", `${a.id}.${key}", ["B14"]],
+  ["chat-muted sponsor can't say", "authority/script-run.js", "if (res.says.length && muteOf(w, sp.sponsor, \"chat\"))", "if (false)", ["B15b"]],
+  ["banned → suspended", "authority/script-run.js", "if (isBanned(w, sp.sponsor)) return out(\"suspended\"", "if (false) return out(\"suspended\"", ["B15"]],
+  ["adopt base", "authority/script-run.js", "if (base !== undefined && lt && lt.seq > base) refuse(\"stale\", `${a.id}.${key}", "if (false) refuse(\"stale\", `${a.id}.${key}", ["B14"]],
   ["always needs an owner", "authority/scripts.js", "if (v.always === true && prev?.always !== true && !Roles.isOwner(role))", "if (false)", ["B17"]],
   ["install rank", "authority/scripts.js", "if (!may(st, installer, \"scripts\")) refuse(\"rights\"", "if (false) refuse(\"rights\"", ["B17"]],
-  ["timer floor", "componentspec.js", "units: { every: \"s\" }, ranges: { every: { min: 5 } },", "units: { every: \"s\" },", ["B17"]],
-  ["paused", "authority/scriptrun.js", "if (v.paused === true) { const pb = pausedBy(w, id, key); return out(\"paused\"", "if (false) { const pb = pausedBy(w, id, key); return out(\"paused\"", ["B20", "PA1"]],
-  ["run: false", "authority/scriptrun.js", "if (cfg.run === false) return out(\"stopped\"", "if (false) return out(\"stopped\"", ["B20"]],
-  ["pause after repeated failures", "authority/scriptrun.js", "if (!dry && (rt.fails ?? 0) >= cfg.fails) return out(\"paused\"", "if (false) return out(\"paused\"", ["B20"]],
-  ["say needs scope.say", "authority/scriptrun.js", "if (res.says.length && !v.scope?.say) return mark(\"scope\"", "if (false) return mark(\"scope\"", ["B21"]],
+  ["timer floor", "component-spec.js", "units: { every: \"s\" }, ranges: { every: { min: 5 } },", "units: { every: \"s\" },", ["B17"]],
+  ["paused", "authority/script-run.js", "if (v.paused === true) { const pb = pausedBy(w, id, key); return out(\"paused\"", "if (false) { const pb = pausedBy(w, id, key); return out(\"paused\"", ["B20", "PA1"]],
+  ["run: false", "authority/script-run.js", "if (cfg.run === false) return out(\"stopped\"", "if (false) return out(\"stopped\"", ["B20"]],
+  ["pause after repeated failures", "authority/script-run.js", "if (!dry && (rt.fails ?? 0) >= cfg.fails) return out(\"paused\"", "if (false) return out(\"paused\"", ["B20"]],
+  ["say needs scope.say", "authority/script-run.js", "if (res.says.length && !v.scope?.say) return mark(\"scope\"", "if (false) return mark(\"scope\"", ["B21"]],
   ["create needs scope.create", "authority/scripts.js", "if (!cap.create) refuse(\"scope\", `${cap.key} doesn't declare create: true`", "if (false) refuse(\"scope\", `${cap.key} doesn't declare create: true`", ["B22"]],
   ["created things stay in the subtree", "authority/gate.js", "if (cap?.kind === \"script\") for (const id of cap.made ?? []) if (s.entities[id] && !cap.ids.some(", "if (false) for (const id of cap.made ?? []) if (s.entities[id] && !cap.ids.some(", ["B22"]],
-  ["a script's body effect meets consent", "authority/scriptrun.js", "const g = bodyGate(w, `script:${id}`, b.to, b.kind, { spec: b.spec, script: key, sponsor: sp.sponsor }); if (!g.ok) return mark(g.code, g.reason);", "const g = { ok: true, consent: \"standing\", deliver: () => {} };", ["C1"]],
-  ["the beat drains scripts", "authority/scriptrun.js", "budgeted as a request's are\n    drainAll(w);", "budgeted as a request's are\n    ;", ["E6"]],
+  ["a script's body effect meets consent", "authority/script-run.js", "const g = bodyGate(w, `script:${id}`, b.to, b.kind, { spec: b.spec, script: key, sponsor: sp.sponsor }); if (!g.ok) return mark(g.code, g.reason);", "const g = { ok: true, consent: \"standing\", deliver: () => {} };", ["C1"]],
+  ["the beat drains scripts", "authority/script-run.js", "budgeted as a request's are\n    drainAll(w);", "budgeted as a request's are\n    ;", ["E6"]],
   ["enter() restores the outer call's queues", "authority.js", "Object.assign(CTX, outer); w.changedQ = wq.changedQ; w.sayQ = wq.sayQ;", "Object.assign(CTX, outer); w.sayQ = wq.sayQ;", ["E5"]],
-  ["a dry run meets the range too", "authority/scriptrun.js", "if (far) return mark(far.code,", "if (far && !dry) return mark(far.code,", ["C7"]],
-  ["a script on @world has no place", "authority/scriptrun.js", "id === \"@world\" ? null : worldT(st, id)?.pos", "worldT(st, id)?.pos", ["C6"]],
-  ["a script's body act is held to the range first", "authority/scriptrun.js", "if (far) return mark(far.code,", "if (false) return mark(far.code,", ["C5"]],
-  ["bodies need scope.bodies", "authority/scriptrun.js", "for (const b of res.bodies) if (!(v.scope?.bodies ?? []).includes(b.kind)) return mark(\"scope\"", "for (const b of res.bodies) if (false) return mark(\"scope\"", ["C2"]],
-  ["sponsor-wide body allowance", "authority/bodyconsent.js", "&& !named(from) && named(`scripts-by:${sponsor}`) ?", "&& false ?", ["C3"]],
-  ["a behaviour's own entry answers for it", "authority/bodyconsent.js", "&& !named(from) && named(`scripts-by:${sponsor}`) ?", "&& named(`scripts-by:${sponsor}`) ?", ["C4"]],
+  ["a dry run meets the range too", "authority/script-run.js", "if (far) return mark(far.code,", "if (far && !dry) return mark(far.code,", ["C7"]],
+  ["a script on @world has no place", "authority/script-run.js", "id === \"@world\" ? null : worldT(st, id)?.pos", "worldT(st, id)?.pos", ["C6"]],
+  ["a script's body act is held to the range first", "authority/script-run.js", "if (far) return mark(far.code,", "if (false) return mark(far.code,", ["C5"]],
+  ["bodies need scope.bodies", "authority/script-run.js", "for (const b of res.bodies) if (!(v.scope?.bodies ?? []).includes(b.kind)) return mark(\"scope\"", "for (const b of res.bodies) if (false) return mark(\"scope\"", ["C2"]],
+  ["sponsor-wide body allowance", "authority/body-consent.js", "&& !named(from) && named(`scripts-by:${sponsor}`) ?", "&& false ?", ["C3"]],
+  ["a behaviour's own entry answers for it", "authority/body-consent.js", "&& !named(from) && named(`scripts-by:${sponsor}`) ?", "&& named(`scripts-by:${sponsor}`) ?", ["C4"]],
   ["frozen clock", "sandbox.js", "FrozenDate.now = () => NOW;", "FrozenDate.now = () => RealDate.now();", ["D2"]],
   ["seeded randomness", "sandbox.js", "Math.random = function random() { return sfc(); };", "", ["D2"]],
   ["presence reads replayed from the act (stand-ins for who)", "sandbox.js", "const got = x.reads ? (Array.isArray(was?.ids) ? was.ids : standIns(nearAt, was?.n)).map((id) => ({ id, d: r }))", "const got = false ? []", ["D1"]],
@@ -90,19 +90,19 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["nearby() is nearest first", "sandbox.js", "got.sort((p, q) => p.d - q.d ||", "got.sort((p, q) => 0 ||", ["N1"]],
   ["a re-run's nearby() stand-ins carry a number for d", "sandbox.js", ".map((id) => ({ id, d: r }))", ".map((id) => ({ id, d: null }))", ["N1"]],
   ["a name() read records the name", "sandbox.js", "nameAt++; reads.names++; return n; }", "nameAt++; reads.names++; reads.near.push({ r: 0, n: 0, ids: [n] }); return n; }", ["D4"]],
-  ["the auditor counts an identity-dependent act verified (or flags it)", "scriptaudit.js", "if (whoReads(b.reads)) { skipped.push(", "if (false) { skipped.push(", ["D4"]],
-  ["the auditor checks the read shape", "scriptaudit.js", "if (jcs(readShape(res.reads)) !== jcs(readShape(b.reads))) {", "if (false) {", ["D4"]],
-  ["a script's body effect records its consent mode", "authority/scriptrun.js", "bodies: gates.map((g) => ({ kind: g.kind, to: `body:${g.to}` }))", "bodies: gates.map((g) => ({ kind: g.kind, to: `body:${g.to}`, consent: g.consent }))", ["C1"]],
+  ["the auditor counts an identity-dependent act verified (or flags it)", "script-audit.js", "if (whoReads(b.reads)) { skipped.push(", "if (false) { skipped.push(", ["D4"]],
+  ["the auditor checks the read shape", "script-audit.js", "if (jcs(readShape(res.reads)) !== jcs(readShape(b.reads))) {", "if (false) {", ["D4"]],
+  ["a script's body effect records its consent mode", "authority/script-run.js", "bodies: gates.map((g) => ({ kind: g.kind, to: `body:${g.to}` }))", "bodies: gates.map((g) => ({ kind: g.kind, to: `body:${g.to}`, consent: g.consent }))", ["C1"]],
   ["fuel", "sandbox.js", "if (fuel > L.fuel) {", "if (false) {", ["R1"]],
   ["host-call cap", "sandbox.js", "if (++calls > L.calls) {", "if (false) {", ["R4"]],
   ["write cap", "sandbox.js", "if (ops.length >= L.ops) {", "if (false) {", ["R5"]],
   ["params keys have a grammar", "schema-check.js", "if (bad !== undefined) refuse(\"shape\", `${at}: '${bad}' isn't a name here", "if (false) refuse(\"shape\", `${at}: '${bad}' isn't a name here", ["P2"]],
   ["params holds at most maxKeys", "schema-check.js", "if (def.maxKeys !== undefined && Object.keys(v).length > def.maxKeys)", "if (false)", ["P2"]],
-  ["changed:<comp> cascades", "authority/scriptrun.js", "if (hit) activate(w, id, name, { on: `changed:${hit.comp}`", "if (false) activate(w, id, name, { on: `changed:${hit.comp}`", ["E3", "B8"]],
-  ["say events", "authority/scriptrun.js", "activate(w, id, name, { on: \"say\", by: e.actor", "void (w, id, name, { on: \"say\", by: e.actor", ["E1"]],
-  ["a script never hears its own say", "authority/scriptrun.js", "if (!(Array.isArray(v.on) && v.on.includes(\"say\")) || e.actor === `script:${id}`) continue;", "if (!(Array.isArray(v.on) && v.on.includes(\"say\"))) continue;", ["E1"]],
+  ["changed:<comp> cascades", "authority/script-run.js", "if (hit) activate(w, id, name, { on: `changed:${hit.comp}`", "if (false) activate(w, id, name, { on: `changed:${hit.comp}`", ["E3", "B8"]],
+  ["say events", "authority/script-run.js", "activate(w, id, name, { on: \"say\", by: e.actor", "void (w, id, name, { on: \"say\", by: e.actor", ["E1"]],
+  ["a script never hears its own say", "authority/script-run.js", "if (!(Array.isArray(v.on) && v.on.includes(\"say\")) || e.actor === `script:${id}`) continue;", "if (!(Array.isArray(v.on) && v.on.includes(\"say\"))) continue;", ["E1"]],
   ["use of an imported binding says re-install", "authority/use.js", "if (old || (isE(ce) && ce.kind === \"request\" && ce.verb === \"imported\"))", "if (false)", ["V1"]],
-  ["imported behaviours are listed", "authority/scriptrun.js", "...(id && id !== \"@world\" ? {} : { imported: importedBehaviours(w, st) })", "...{}", ["V1"]],
+  ["imported behaviours are listed", "authority/script-run.js", "...(id && id !== \"@world\" ? {} : { imported: importedBehaviours(w, st) })", "...{}", ["V1"]],
   ["UTC inside the sandbox", "sandbox.js", "P.getTimezoneOffset = function getTimezoneOffset() { return 0; };", "", ["D3"]],
   ["local-time methods are UTC", "sandbox.js", "P[\"get\" + k] = P[\"getUTC\" + k];", "", ["D3"]],
   ["zoneless ISO date-time parses as UTC without consulting host DST", "sandbox.js", "if (m) return RealDate.parse(m[1] + \"T\" + m[2] + \"Z\");", "", ["D3"]],
@@ -110,62 +110,62 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["runs per script per minute", "authority/scripts.js", "if (runs >= cfg.runs) return", "if (false) return", ["B23"]],
   ["cpu per sponsor per minute", "authority/scripts.js", "if (ms >= cfg.cpu) return", "if (false) return", ["B23"]],
   ["a guest sponsor is a guest", "authority/gate.js", "const n = needOf(op); const eff = effective(st, holder);", "const n = needOf(op); const eff = effective(st, holder, false);", ["B24"]],
-  ["upload rate", "authority/scriptrun.js", "if (U.length >= SR.LIMITS.uploads) refuse(\"rate\", `${said(actor)} has uploaded ${U.length} sources", "if (false) refuse(\"rate\", `${said(actor)} has uploaded ${U.length} sources", ["H5"]],
-  ["acts point at a say's text, never copy it", "authority/scriptrun.js", "const recorded = (ev) => { const { text, to, args, ...rest } = ev; return ev.seq !== undefined ? rest : ev; };", "const recorded = (ev) => ev;", ["E1"]],
-  ["the auditor reads a say's text from the say", "scriptaudit.js", "event.text = trig.body.text;", "", ["E1"]],
+  ["upload rate", "authority/script-run.js", "if (U.length >= SR.LIMITS.uploads) refuse(\"rate\", `${said(actor)} has uploaded ${U.length} sources", "if (false) refuse(\"rate\", `${said(actor)} has uploaded ${U.length} sources", ["H5"]],
+  ["acts point at a say's text, never copy it", "authority/script-run.js", "const recorded = (ev) => { const { text, to, args, ...rest } = ev; return ev.seq !== undefined ? rest : ev; };", "const recorded = (ev) => ev;", ["E1"]],
+  ["the auditor reads a say's text from the say", "script-audit.js", "event.text = trig.body.text;", "", ["E1"]],
   ["an authority runs activations isolated (in a killable process)", "sandbox.js", "canIsolate() ? runIsolated(x) : runScript(x))", "runScript(x))", ["I1", "I2"]],
   ["Windows runs no script unless the operator opts in", "sandbox.js", "winRefuses() ? { ok: false, code: \"unavailable\", why: WINDOWS, logs: [], fuel: 0 } : ", "", ["U2w"]],
   ["Windows says the sandbox is unavailable", "sandbox.js", "!Q ? unavailable : winRefuses() ? WINDOWS : true", "!Q ? unavailable : true", ["U2w"]],
   ["the kill at the deadline", "sandbox.js", "deadline = sentAt + L.wallMs + GRACE,", "deadline = sentAt + L.wallMs + GRACE + 60000,", ["I1"]],
   ["a pause write adopts nothing (sponsor skips it)", "authority/scripts.js", "if (k === W.length - 1 || !pauseOnly(W[k].value, W[k + 1].value)) {", "if (true) {", ["PA1"]],
-  ["the auditor's sponsor skips pause writes too", "scriptaudit.js", "|| jcs(unp(W[k].value)) !== jcs(unp(W[k + 1].value))) return by(L, W[k].seq);", "|| true) return by(L, W[k].seq);", ["PA1"]],
+  ["the auditor's sponsor skips pause writes too", "script-audit.js", "|| jcs(unp(W[k].value)) !== jcs(unp(W[k + 1].value))) return by(L, W[k].seq);", "|| true) return by(L, W[k].seq);", ["PA1"]],
   ["a pause write skips install checks", "authority/gate.js", "&& !pauseOnly(op.value, prevOf.get(op))) installCheck(", ") installCheck(", ["PA2"]],
-  ["the inspector's script permission", "../editschema.js", "ops.push(OP.set(id, `script:${k}`, { paused: bool(raw) }, { merge: true }));", "", ["PA3"]],
-  ["status says who paused it", "authority/scriptrun.js", "...(pb ? { pausedBy: pb.by, pausedAt: pb.at, pausedTs: pb.ts } : {}),", "", ["PA1"]],
+  ["the inspector's script permission", "../edit-schema.js", "ops.push(OP.set(id, `script:${k}`, { paused: bool(raw) }, { merge: true }));", "", ["PA3"]],
+  ["status says who paused it", "authority/script-run.js", "...(pb ? { pausedBy: pb.by, pausedAt: pb.at, pausedTs: pb.ts } : {}),", "", ["PA1"]],
   ["bounded wait for a warm process", "sandbox.js", "const WARM_MS = 300;", "const WARM_MS = 5000;", ["I3"]],
   ["a pause write is judged against the value just before it", "authority/gate.js", "&& !pauseOnly(op.value, prevOf.get(op))) installCheck(", "&& !pauseOnly(op.value, st.entities[op.id]?.c[op.comp])) installCheck(", ["PA4"]],
-  ["dry runs spend the duty", "authority/scriptrun.js", "  { const ms = performance.now() - t0; dutyLog.push({ at: performance.now(), ms, w: w.worldId }); }", "  if (!dry) { const ms = performance.now() - t0; dutyLog.push({ at: performance.now(), ms, w: w.worldId }); }", ["I4"]],
+  ["dry runs spend the duty", "authority/script-run.js", "  { const ms = performance.now() - t0; dutyLog.push({ at: performance.now(), ms, w: w.worldId }); }", "  if (!dry) { const ms = performance.now() - t0; dutyLog.push({ at: performance.now(), ms, w: w.worldId }); }", ["I4"]],
   ["one world gets a share of the duty", "authority/scripts.js", "return Math.min(DUTY.maxMs - all, DUTY.maxMs * DUTY.worldShare - mine); };", "return DUTY.maxMs - all; };", ["I7"]],
   ["admit copies one entity per op, not the world", "authority/gate.js", "    applyCow(s, [op]); norm.push(op);", "    s = applyOps(s, [op]); norm.push(op);", ["I5"]],
-  ["elision copies one entity per op, not the world", "scriptrules.js", "out.push(o); try { applyCow(s, [o]); }", "out.push(o); try { JSON.parse(JSON.stringify(s.entities)); applyCow(s, [o]); }", ["I5"]],
+  ["elision copies one entity per op, not the world", "script-rules.js", "out.push(o); try { applyCow(s, [o]); }", "out.push(o); try { JSON.parse(JSON.stringify(s.entities)); applyCow(s, [o]); }", ["I5"]],
   ["read-your-writes without copying the world", "sandbox.js", "const writable = (id) => { if (ov.has(id)) return ov.get(id); const b = base[id]; if (!b) return null; const e = { born: b.born, c: Object.assign(Object.create(null), b.c) }; ov.set(id, e); return e; };", "const writable = (id) => { const b = ov.has(id) ? ov.get(id) : base[id]; if (!b) return null; for (const k of Object.keys(base)) JSON.parse(JSON.stringify(base[k])); const e = { born: b.born, c: Object.assign(Object.create(null), b.c) }; ov.set(id, e); return e; };", ["I5"]],
   // (not a mutation: the check between host answers is defence in depth; a process can't send its next call before its
   // answer arrives, so the authority finds the pipe empty first and its ordinary deadline check fires, as I9 measures)
   ["time spent answering isn't the process's starvation", "sandbox.js", "used !== null ? own > 0.5 * wall && used < STARVED * own :", "used !== null ? used < STARVED * wall :", ["I9"]],
   ["a starved process isn't the script's failure", "sandbox.js", "export const STARVED = 0.3;", "export const STARVED = 0;", ["I8"]],
   ["end of file means the process died", "sandbox.js", "if ((n === 0 && c.opened) || c.proc.exitCode !== null", "if (c.proc.exitCode !== null", ["I6"]],
-  ["the process's script duty", "authority/scriptrun.js", "if (dutyLeft(w.worldId) <= 0) return out(\"refused\", { code: \"busy\"", "if (false) return out(\"refused\", { code: \"busy\"", ["I2", "I4", "I7"]],
+  ["the process's script duty", "authority/script-run.js", "if (dutyLeft(w.worldId) <= 0) return out(\"refused\", { code: \"busy\"", "if (false) return out(\"refused\", { code: \"busy\"", ["I2", "I4", "I7"]],
   ["world.use stays inside scope.ids", "authority/use.js", "const to = useReach(st, u.id); if (cap.ids.includes(to)) return null;", "const to = useReach(st, u.id); return null;", ["W2", "W1q", "W1r"]],
-  ["world.use's scope is read after the act's own ops", "authority/scriptrun.js", "useScopeWhy(cap, plan?.after ?? st, u)", "useScopeWhy(cap, st, u)", ["W1r"]],
+  ["world.use's scope is read after the act's own ops", "authority/script-run.js", "useScopeWhy(cap, plan?.after ?? st, u)", "useScopeWhy(cap, st, u)", ["W1r"]],
   ["world.use's scope is asked again as each use runs", "authority/use.js", "    if (scope) refuse(\"scope\", scope,", "    if (false) refuse(\"scope\", scope,", ["W1r"]],
   ["world.use meets the target's who as the sponsor", "authority/use.js", "if (h?.who && !admits(ctx.st, ctx.asker ?? ctx.actor, h.who))", "if (h?.who && !admits(ctx.st, ctx.actor, h.who))", ["W3"]],
-  ["the script act records its world.use calls", "authority/scriptrun.js", ", ...(uses.length ? { uses } : {}) } };", " } };", ["W1"]],
-  ["the auditor compares body effects", "scriptaudit.js", "if (!sameB) flags.push(", "if (false) flags.push(", ["C1b"]],
-  ["a name-steered read shape is skipped", "scriptaudit.js", "{ if (named && readShape(res.reads).names > 0) { skipped.push(", "{ if (false) { skipped.push(", ["D4b"]],
-  ["a name-dependent re-run that throws is skipped, not flagged", "scriptaudit.js", "if (named) skipped.push(", "if (false) skipped.push(", ["D4c"]],
-  ["a recorded name count hides a forged near read", "scriptaudit.js", "if (named && readShape(res.reads).names > 0) { skipped.push(", "if (named) { skipped.push(", ["D4d"]],
-  ["the auditor compares world.use calls", "scriptaudit.js", "if (!sameU) { flags.push({ seq, check: \"rerun-use\"", "if (false) { flags.push({ seq, check: \"rerun-use\"", ["W1"]],
-  ["a who-dependent world.use is flagged, not skipped", "scriptaudit.js", "if (whoReads(b.reads)) { skipped.push(", "if (sameU && whoReads(b.reads)) { skipped.push(", ["W1b"]],
-  ["the arrival's stand-ins compare their uses", "scriptaudit.js", "[!sameU, \"world.use calls\", jcs(r2.uses ?? []) === jcs(res.uses ?? [])]", "[!sameU, \"world.use calls\", true]", ["W1c", "W1d"]],
-  ["an arrival's parts are judged each on its own", "scriptaudit.js", "if (!parts.length) { skipped.push(", "if (parts.length < [!sameW, !sameS, !sameU].filter(Boolean).length) { skipped.push(", ["W1d"]],
-  ["an arrival's stand-ins must read alike", "scriptaudit.js", "const parts = !r2.ok || jcs(readShape(r2.reads)) !== jcs(readShape(res.reads)) ? [] :", "const parts = !r2.ok ? [] :", ["W1e"]],
+  ["the script act records its world.use calls", "authority/script-run.js", ", ...(uses.length ? { uses } : {}) } };", " } };", ["W1"]],
+  ["the auditor compares body effects", "script-audit.js", "if (!sameB) flags.push(", "if (false) flags.push(", ["C1b"]],
+  ["a name-steered read shape is skipped", "script-audit.js", "{ if (named && readShape(res.reads).names > 0) { skipped.push(", "{ if (false) { skipped.push(", ["D4b"]],
+  ["a name-dependent re-run that throws is skipped, not flagged", "script-audit.js", "if (named) skipped.push(", "if (false) skipped.push(", ["D4c"]],
+  ["a recorded name count hides a forged near read", "script-audit.js", "if (named && readShape(res.reads).names > 0) { skipped.push(", "if (named) { skipped.push(", ["D4d"]],
+  ["the auditor compares world.use calls", "script-audit.js", "if (!sameU) { flags.push({ seq, check: \"rerun-use\"", "if (false) { flags.push({ seq, check: \"rerun-use\"", ["W1"]],
+  ["a who-dependent world.use is flagged, not skipped", "script-audit.js", "if (whoReads(b.reads)) { skipped.push(", "if (sameU && whoReads(b.reads)) { skipped.push(", ["W1b"]],
+  ["the arrival's stand-ins compare their uses", "script-audit.js", "[!sameU, \"world.use calls\", jcs(r2.uses ?? []) === jcs(res.uses ?? [])]", "[!sameU, \"world.use calls\", true]", ["W1c", "W1d"]],
+  ["an arrival's parts are judged each on its own", "script-audit.js", "if (!parts.length) { skipped.push(", "if (parts.length < [!sameW, !sameS, !sameU].filter(Boolean).length) { skipped.push(", ["W1d"]],
+  ["an arrival's stand-ins must read alike", "script-audit.js", "const parts = !r2.ok || jcs(readShape(r2.reads)) !== jcs(readShape(res.reads)) ? [] :", "const parts = !r2.ok ? [] :", ["W1e"]],
   ["a world.use act is a link, not a depth level", "authority/scripts.js", "if (e.kind === \"request\" && e.verb === \"script\") n++; e = w.entries[e.cause]; } return n; }", "if (e.kind === \"request\") n++; e = w.entries[e.cause]; } return n; }", ["W4"]],
   ["a script on @world hears every use (world-level)", "authority/use.js", "out.push(activate(w, \"@world\", name,", "out.push(void (w, \"@world\", name,", ["WL1"]],
   ["a script on @world is the owner's to install", "authority/gate.js", "if (base === \"roles\") return \"grant\";\n  return \"owner\";", "if (base === \"roles\") return \"grant\";\n  return base === \"script\" ? \"thing\" : \"owner\";", ["WL2"]],
-  ["a script set off by a reader without inspect runs under their view", "authority/scriptrun.js", "  if (!CTX.seen && !CTX.alias) return activateAs(w, id, name, ev);\n", "  return activateAs(w, id, name, ev);\n", ["PV1"]],
-  ["ruling 1: a re-run the auditor's host stopped is skipped", "scriptaudit.js", "else if (HOST_STOPS.has(fail))", "else if (false)", ["D5b"]],
-  ["r3: an act carrying `limits` is flagged, not skipped (C1)", "scriptaudit.js", "if (!lim.limits) { flags.push({ seq, check: \"limits\", why: lim.why }); return; }", "if (!lim.limits) { skipped.push({ seq, why: lim.why }); return; }", ["D5c"]],
-  ["r3: a `limits` field is never read past", "scriptaudit.js", "  if (b.limits !== undefined) return", "  if (false) return", ["D5c"]],
-  ["r3: an api with no row is flagged, not skipped", "scriptaudit.js", "{ limits: COUNTED_BY_API[api], api } : { why: `api ${JSON.stringify(api)} has no frozen counted limits here` };", "{ limits: COUNTED_BY_API[api], api } : { limits: COUNTED_BY_API[1], api: 1 };", ["D5c"]],
-  ["r3: sandbox isn't a host stop (C2)", "scriptaudit.js", "new Set([\"time\", \"unavailable\"])", "new Set([\"time\", \"unavailable\", \"sandbox\"])", ["D5c"]],
-  ["r4: an api is a whole number (SHOULD 2)", "scriptaudit.js", "Number.isInteger(api) && Object.hasOwn(", "Object.hasOwn(", ["D5c"]],
-  ["r4: only an absent api is api 1 (SHOULD 2)", "scriptaudit.js", "const api = b.api === undefined ? 1 : b.api;", "const api = b.api ?? 1;", ["D5c"]],
-  ["r4: a write's warnings give back the budget they ran out of (SHOULD 1)", "authority/followups.js", "    Object.assign(W, before);\n", "", ["E8"]],
-  ["a script's run is off the request's clock", "authority/scriptrun.js", "const res = offClock(() => w.scripts.run(", "const res = ((f) => f())(() => w.scripts.run(", ["E7"]],
-  ["the beat's cascades run on a request's budget", "authority/scriptrun.js", "    CTX.work = UP.workOf(w);", "    ", ["E6"]],
+  ["a script set off by a reader without inspect runs under their view", "authority/script-run.js", "  if (!CTX.seen && !CTX.alias) return activateAs(w, id, name, ev);\n", "  return activateAs(w, id, name, ev);\n", ["PV1"]],
+  ["ruling 1: a re-run the auditor's host stopped is skipped", "script-audit.js", "else if (HOST_STOPS.has(fail))", "else if (false)", ["D5b"]],
+  ["r3: an act carrying `limits` is flagged, not skipped (C1)", "script-audit.js", "if (!lim.limits) { flags.push({ seq, check: \"limits\", why: lim.why }); return; }", "if (!lim.limits) { skipped.push({ seq, why: lim.why }); return; }", ["D5c"]],
+  ["r3: a `limits` field is never read past", "script-audit.js", "  if (b.limits !== undefined) return", "  if (false) return", ["D5c"]],
+  ["r3: an api with no row is flagged, not skipped", "script-audit.js", "{ limits: COUNTED_BY_API[api], api } : { why: `api ${JSON.stringify(api)} has no frozen counted limits here` };", "{ limits: COUNTED_BY_API[api], api } : { limits: COUNTED_BY_API[1], api: 1 };", ["D5c"]],
+  ["r3: sandbox isn't a host stop (C2)", "script-audit.js", "new Set([\"time\", \"unavailable\"])", "new Set([\"time\", \"unavailable\", \"sandbox\"])", ["D5c"]],
+  ["r4: an api is a whole number (SHOULD 2)", "script-audit.js", "Number.isInteger(api) && Object.hasOwn(", "Object.hasOwn(", ["D5c"]],
+  ["r4: only an absent api is api 1 (SHOULD 2)", "script-audit.js", "const api = b.api === undefined ? 1 : b.api;", "const api = b.api ?? 1;", ["D5c"]],
+  ["r4: a write's warnings give back the budget they ran out of (SHOULD 1)", "authority/follow-ups.js", "    Object.assign(W, before);\n", "", ["E8"]],
+  ["a script's run is off the request's clock", "authority/script-run.js", "const res = offClock(() => w.scripts.run(", "const res = ((f) => f())(() => w.scripts.run(", ["E7"]],
+  ["the beat's cascades run on a request's budget", "authority/script-run.js", "    CTX.work = UP.workOf(w);", "    ", ["E6"]],
   ["an inner time-out on a starved host is unavailable", "sandbox.js", "return h.finish(sv?.starved ? {", "return h.finish(false ? {", ["I8t"]],
   ["r4: a starved inner time-out reads the CPU the process reports itself, on every OS (MUST 1)", "sandbox-child.js", "write({ done, cpu: cpu() });", "write({ done });", ["I8t"]],
-  ["a starved run isn't billed to its sponsor", "authority/scriptrun.js", "if (!dry && res.code !== \"unavailable\") {", "if (!dry) {", ["I8"]],
+  ["a starved run isn't billed to its sponsor", "authority/script-run.js", "if (!dry && res.code !== \"unavailable\") {", "if (!dry) {", ["I8"]],
   ["CONTROL (no-op: must stay green)", "authority/scripts.js", "export const DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", "export const  DUTY = { windowMs: 1000, maxMs: 500, worldShare: 0.6 };", []],
 ];
 if (argv.includes("--mutants")) await runMutants("scripts-check", MUTANTS, {
@@ -177,15 +177,15 @@ if (argv.includes("--mutants")) await runMutants("scripts-check", MUTANTS, {
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const D = await import(TREE + "shared/protocol/authority.js");
 const SD = await import(TREE + "shared/protocol/authority/scripts.js");   // the duty log and constants (I7 calibrates from them)
-const SR = await import(TREE + "shared/protocol/scriptrules.js");   // the caps an activation runs under (R5b stands at their edge)
+const SR = await import(TREE + "shared/protocol/script-rules.js");   // the caps an activation runs under (R5b stands at their edge)
 D.fixtureIds?.(true);   // the fixtures below seed the ids they read (a writer never chooses one; ids-check covers the refusal)
 const F = await import(TREE + "shared/protocol/fold.js");
 const STOR = await import(TREE + "shared/protocol/authority/storage.js");   // B25 stores an old spelling as an old log holds it
 const SB = await import(TREE + "shared/protocol/sandbox.js");
-const AU = await import(TREE + "shared/protocol/scriptaudit.js");
+const AU = await import(TREE + "shared/protocol/script-audit.js");
 const ONLY = opt("only")?.split(",") ?? null;
 // the edit UI's schema and the view record it reads (shared code: from the same tree as the authority, so a mutant reaches it)
-const await_ES = await import(TREE + "shared/editschema.js"), await_RV = await import(TREE + "shared/protocol/view.js");
+const await_ES = await import(TREE + "shared/edit-schema.js"), await_RV = await import(TREE + "shared/protocol/view.js");
 // the process-wide script duty (DUTY, authority/scripts.js) is about real seconds; these cases fire hundreds of activations in a tight
 // loop on a simulated clock, so it's opened wide here, and I2 sets it on purpose
 const DUTY0 = D.setScriptDuty ? D.setScriptDuty({ maxMs: 1e9 }) : null;
@@ -231,7 +231,7 @@ function timedUse(s: any, actor: string, args: any, step?: number) {
   return { r, ms, runs: runs.length, act: runs.length === 1 ? runs[0].ms : null }; }
 const root = scratch("scripts");
 
-// a world on disk over THIS tree's door (as test/harness/filehost.ts does with the checkout's)
+// a world on disk over THIS tree's door (as test/harness/file-host.ts does with the checkout's)
 function openWorld(name: string, o: any = {}) {
   const logPath = path.join(root, "worlds", `${name}.jsonl`), storeDir = path.join(root, "store");
   const entries = F.readLog(readLogBytes(logPath)).map(D.posAt);
@@ -579,7 +579,7 @@ const cases: Case[] = [
       const pause = s.call("bob", "set", { id: "bell1", component: "script:bell", value: { paused: true }, merge: true }); // a pause is still his to flip (creator)
       return { owner: show(owner), adopt: code(adopt), reset: code(reset), twice: code(twice), pause: show(pause), sponsor: s.call("olive", "scripts", {}).scripts?.[0]?.sponsor }; },
     good: (o) => o.owner === "ok" && o.adopt === "rights" && o.reset === "rights" && o.twice === "rights" && o.pause === "ok" && o.sponsor === "olive" },
-  { id: "PA3", what: "the edit UI's permission: the inspector (shared/editschema.js, the same schema the VR quad and agents' edit use) shows each script as a card with a 'paused' check; flipping it plans one merged {paused} set, which the authority takes from an owner, and the sponsor stays", run(s) { cast(s);
+  { id: "PA3", what: "the edit UI's permission: the inspector (shared/edit-schema.js, the same schema the VR quad and agents' edit use) shows each script as a card with a 'paused' check; flipping it plans one merged {paused} set, which the authority takes from an owner, and the sponsor stays", run(s) { cast(s);
       bell(s, "bob");
       const ES = await_ES; const RV = await_RV;
       const ent = () => RV.viewOf("bell1", s.w().state().entities.bell1.c);

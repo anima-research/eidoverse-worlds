@@ -8,13 +8,13 @@ import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-1
 import fs from "node:fs";
 import { scratch, labAt, controlNote } from "../gate/common.ts";
 import * as doorNow from "../../shared/protocol/authority.js";
-import * as simNow from "../../shared/protocol/simlayer.js";
-import { openWorld as openNow } from "../harness/filehost.ts";
+import * as simNow from "../../shared/protocol/sim-layer.js";
+import { openWorld as openNow } from "../harness/file-host.ts";
 import { labClock } from "../gate/clock.ts";
 
 const root = scratch("attack");
-const B = labAt("4f62913", ["door.js", "fold.js", "simlayer.js", "catalogue.js", "toolspec.js", "legacy"], "attack");
-const doors = { baseline: B ? { ...(await import(B + "authority.js")), sim: await import(B + "simlayer.js"), root: B } : null,
+const B = labAt("4f62913", ["door.js", "fold.js", "sim-layer.js", "catalogue.js", "toolspec.js", "legacy"], "attack");
+const doors = { baseline: B ? { ...(await import(B + "authority.js")), sim: await import(B + "sim-layer.js"), root: B } : null,
   now: { ...doorNow, openWorld: openNow, sim: simNow, root } };
 const clock = labClock();
 function session(d, name) {

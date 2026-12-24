@@ -1,7 +1,7 @@
 // NodeMaterial.copy shares the vertex node graph; scene.overrideMaterial would drop custom vertex positionNodes.
 import { THREE, TSL, renderer, scene, camera } from '../core.js';
 import { renderAside, setWorldHold } from '../render/render.js';
-import { reassertShadowPref, holdShadowCache } from '../render/lightrig.js';
+import { reassertShadowPref, holdShadowCache } from '../render/light-rig.js';
 
 const { vec4 } = TSL;
 

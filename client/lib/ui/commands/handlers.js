@@ -1,15 +1,15 @@
 import { CONFIG, bus, report } from '../../base.js';
-import { isNewWorldName, isFoundWorldName } from '../../../../shared/worldname.js';
-import { SHOVE_REACH } from '../../../../shared/protocol/physconst.js';
+import { isNewWorldName, isFoundWorldName } from '../../../../shared/world-name.js';
+import { SHOVE_REACH } from '../../../../shared/protocol/phys-const.js';
 import { CUSTOM_ID, isOwner, effectiveOf, roleWords, roleName } from '../../../../shared/protocol/roles.js';
 import { DOORS, doorOf, doorWrites, durationMs, leftWords, notADoor } from '../../../../shared/protocol/access.js';
 import { actorName as actorLabel } from '../../../../shared/protocol/names.js';
 const worldComponents = () => replica.st?.entities?.['@world']?.c ?? {};
 import { captureFrame } from '../../render/capture.js';
 import { register, dispatch } from './registry.js';
-import { plain } from '../plainwords.js';
+import { plain } from '../entity-names.js';
 import { entities, worldHasOwner, bagOf, avatarMounts } from '../../world.js';
-import { resolveThing, handleOf } from '../../../../shared/thingref.js';
+import { resolveThing, handleOf } from '../../../../shared/entity-ref.js';
 function thingNamed(word) {
   if (!word) return null;
   const visibleIds = [...entities.keys()].filter((id) => clientLevelFor(id) !== 'none');
@@ -22,25 +22,25 @@ import {
   net, replica, identityOf, sendMod, sendPuppet, sendWorldFork, sendWorldFound, sendWorldReset, requestDebug, sendRequest,
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
-import { serverNow, serverUntil } from '../../serverclock.js';
+import { serverNow, serverUntil } from '../../server-clock.js';
 import { myState, flightReport, standUp, sitHere, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
-import { punt as puntThing, grab, put, drop, throwHeld } from '../../thingphysics.js';
+import { punt as puntThing, grab, put, drop, throwHeld } from '../../hand-actions.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
-import { sceneAttach, sceneDetach } from '../../scenegraph.js';
+import { sceneAttach, sceneDetach } from '../../scene-graph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
-import { LOCOMOTION_SLOTS } from '../../../../shared/clipdefs.js';
+import { LOCOMOTION_SLOTS } from '../../../../shared/clip-defs.js';
 import { setPushable, pushable } from '../../player/consent.js';
-import { trySitOn, vacateSeat } from '../../player/localbody.js';
-import { getMe } from '../../player/mybody.js';
-import { clearMyReach, limbLabel, myReachLimbs, myDefaultReachLimb, contactSpecsOf, reachToward } from '../../player/reachnet.js';
+import { trySitOn, vacateSeat } from '../../player/local-body.js';
+import { getMe } from '../../player/my-body.js';
+import { clearMyReach, limbLabel, myReachLimbs, myDefaultReachLimb, contactSpecsOf, reachToward } from '../../player/reach-net.js';
 import { SIM_ID } from '../../../../shared/sim.js';
 import { keyLabel } from '../../../../shared/input.js';
 import { send, clientLevelFor } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
-import { canonicalLimb } from '../../../../shared/reachwire.js';
-import { panelAlpha, setPanelAlpha } from '../stylepanel.js';
+import { canonicalLimb } from '../../../../shared/reach-wire.js';
+import { panelAlpha, setPanelAlpha } from '../style-panel.js';
 
 register('help', () => toggleHelp());
 register('flight', () => { for (const line of flightReport().split('\n')) logChat('*', line); });
@@ -427,7 +427,7 @@ register('debug', (arg) => {
 register('receipt', (arg) => {
   const secs = Math.min(20, Math.max(1, parseInt(arg, 10) || 5));
   logChat('*', `sampling frames for ${secs} s — keep this tab in front`);
-  import('../../debug/perfscope.js').then((m) => m.perfReceipt({ secs })).then((r) => {
+  import('../../debug/perf-scope.js').then((m) => m.perfReceipt({ secs })).then((r) => {
     const a = document.createElement('a');
     // a data: URL, as saveScreenshot's: no blob URL to revoke, and nothing modhole MH1 has to vouch for
     a.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(r, null, 1))}`;

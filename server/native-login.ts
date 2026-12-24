@@ -92,7 +92,7 @@ export function createNativeLogin(o: Options) {
         claims: s.claims, exp, native: true });
       const seconds = Math.max(1, Math.floor((exp - t) / 1000));
       // Secure on an https origin, or when a proxy sends X-Forwarded-Proto: https. With no origin stated (main's https default),
-      // a proxy that sends only the client's address is the TLS front the repo ships (deploy/nginx-show.conf from before its
+      // a proxy that sends only the client's address is the TLS front the repo ships (deploy/nginx-eidoverse.conf from before its
       // X-Forwarded-Proto line; deploy-vps.sh never installs nginx). Plain http with neither is a direct request: no Secure, or a
       // cookie jar drops it over http. An operator's readable http HN_NATIVE_ORIGIN is believed over the guess (a typo is no statement)
       const stated = own !== "" && (typeof o.origin === "string" || !!process.env.HN_NATIVE_ORIGIN);

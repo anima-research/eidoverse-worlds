@@ -1,4 +1,4 @@
-import { offChain, solidOff } from "../simlayer.js";
+import { offChain, solidOff } from "../sim-layer.js";
 import { CTX, clockMs } from "./ctx.js";
 import { refuse } from "./refuse.js";
 import { NO_CATALOGUE, boxOfM, geomE } from "./catalogue.js";
@@ -6,8 +6,8 @@ import { boxToObb, inRect, overlap, ownAabb, ownObbs, ownSurfaces, qinv, qrot, r
 import { objectIn, partsOf } from "../objects.js";
 import { ROOTS, VOLATILE, isRoot } from "./storage.js";
 import { perceivedAround } from "../perceive.js";
-import { terrainParams, makeHeightField } from "../../terrainmath.js";
-import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrainshape.js";
+import { terrainParams, makeHeightField } from "../../terrain-math.js";
+import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrain-shape.js";
 export const WORK_BUDGET = { units: 350000, ms: 150 };
 export const WORK_METER = { units: 0 };
 // units judge the work (too-costly); the clock only shares the host's thread and says busy, never "too big" (ruling 1, 12-16: refusalcodes.js)

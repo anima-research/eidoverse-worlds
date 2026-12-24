@@ -5,18 +5,18 @@
 import "../harness/fixture-ids.ts";
 import fs from "node:fs";
 import { ENGINE } from "../gate/common.ts";
-import { openWorld } from "../harness/filehost.ts";
-import { simFold } from "../harness/labmodels.js";
-import { ENG, labWorld } from "../harness/labworld.ts";
-import { scratchWorld } from "../harness/scratchworld.ts";
+import { openWorld } from "../harness/file-host.ts";
+import { simFold } from "../harness/lab-models.js";
+import { ENG, labWorld } from "../harness/lab-world.ts";
+import { scratchWorld } from "../harness/scratch-world.ts";
 import { readLog, fold, digest } from "../../shared/protocol/fold.js";
-import { worldHistoryRows, mergeHistory } from "../../client/lib/edit/historyrows.js";
+import { worldHistoryRows, mergeHistory } from "../../client/lib/edit/history-rows.js";
 import { suite } from "../gate/suite.ts";
 
 const SU = suite("authority-unit", { quiet: true, cap: Infinity });
 const { ok, done } = SU;
 
-// ---- 1. history-rows (client/lib/edit/historyrows.js + authority history pagination) ----
+// ---- 1. history-rows (client/lib/edit/history-rows.js + authority history pagination) ----
 {
   const nameOf = (id: string) => ({ "u-a": "Ann", "u-b": "Bob" } as any)[id] ?? id;
   const entries = [

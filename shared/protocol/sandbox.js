@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { jcs, isEntityId, isComponent } from "./fold.js";
-import { LIMITS, isParamName, API } from "./scriptrules.js";
-import { materialize } from "./componentspec.js";
+import { LIMITS, isParamName, API } from "./script-rules.js";
+import { materialize } from "./component-spec.js";
 import { isEido, modelWord } from "../eido.js";
 
 let Q = null, unavailable = null;

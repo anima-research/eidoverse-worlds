@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
-import { atomicWrite } from "./fsutil.ts";
-import { nextIncarnation } from "./relaydecision.ts";
+import { atomicWrite } from "./fs-util.ts";
+import { nextIncarnation } from "./relay-decision.ts";
 
 /** Which voice transport is live.
  *  - "sfu": our in-process SFU (no external service, so the flag alone enables it).

@@ -1,13 +1,13 @@
 import { bodyOf } from "../shared/components.js";
-import { describeBody, socketRole } from "../shared/sockbody.js";
+import { describeBody, socketRole } from "../shared/socket-body.js";
 import { dec as decName, enc as encId } from "../shared/protocol/names.js";
 import { actorName } from "../shared/protocol/names.js";
 import { refusalText, warningText, touchWords } from "../shared/protocol/refusal.js";
-import { shapeable } from "../shared/terrainshape.js";
+import { shapeable } from "../shared/terrain-shape.js";
 import { readdirSync } from "node:fs";
 import sharp from "sharp";
 import { validatePose, validateTracks, tracksSpan, poseReport, HUMANOID_BONES, mergePose, puppetPose } from "../shared/humanoid.js";
-import { rigBonesFor, contactsFor, bodyTagsFor } from "./rigbones.ts";
+import { rigBonesFor, contactsFor, bodyTagsFor } from "./rig-bones.ts";
 /** How long the door waits on one world-server read before the tool answers as failed (a hung server never holds a turn). */
 export const HTTP_READ_MS = 10_000;
 const READ = () => ({ signal: AbortSignal.timeout(HTTP_READ_MS) });
@@ -16,17 +16,17 @@ const readWhy = (e: unknown, what: string) => (e as Error)?.name === "TimeoutErr
   ? `the world's server didn't send ${what} within ${HTTP_READ_MS / 1000} s; calling again may work`
   : `couldn't read ${what} from the world's server (${(e as Error)?.message || "no reason given"}); calling again may work`;
 import { CONTACT_POINTS, MAX_CONTACT_POINTS, MAX_CONTACT_TAGS, canonicalPoint } from "../shared/contact.js";
-import { LOCOMOTION_SLOTS } from "../shared/clipdefs.js";
-import { readBake, bakeStanding } from "../shared/gibake.js";
+import { LOCOMOTION_SLOTS } from "../shared/clip-defs.js";
+import { readBake, bakeStanding } from "../shared/gi-bake.js";
 import { foldOfView } from "../shared/zone.js";
-import { inspectSchema, editOps, describeSchema, faceSchema, absentWord } from "../shared/editschema.js";
+import { inspectSchema, editOps, describeSchema, faceSchema, absentWord } from "../shared/edit-schema.js";
 import { qFromEuler, rotOrderOf, rotDegOf, R2D } from "../shared/euler.js";
 import { qFromYaw } from "../shared/rot.js";
 import * as OP from "../shared/requests.js";
 import { REDACTED } from "../shared/protocol/fold.js";
 import { childrenOf, kindHint } from "../shared/hierarchy.js";
-import { WORLD_ID, worldSchema, worldEditOps, describeWorld } from "../shared/worldentity.js";
-/** Where a GI volume's stored bake stands, as its card says it (shared/gibake.js), or null when its file can't be asked for now. */
+import { WORLD_ID, worldSchema, worldEditOps, describeWorld } from "../shared/world-entity.js";
+/** Where a GI volume's stored bake stands, as its card says it (shared/gi-bake.js), or null when its file can't be asked for now. */
 const bakeAt = async (ag: any, id: string, address: unknown) => {
   if (typeof address !== "string") return { is: "none" };
   let file: any;
@@ -41,7 +41,7 @@ const foldWorld = (ag: any): Record<string, any> => {
 };
 import { type ActResult, type WorldAgent, WALK_ARGS_REASON } from "./agent.ts";
 import type { Destination } from "../shared/places.js";
-import { normalizeShotFrame, normalizeShotQuality, shotRenderLine, SHOT_QUALITY } from "../shared/shotframe.js";
+import { normalizeShotFrame, normalizeShotQuality, shotRenderLine, SHOT_QUALITY } from "../shared/shot-frame.js";
 import { envName, oldRouteOf } from "../shared/shims.js";
 import { shown } from "../shared/shown.js";
 import { partHint } from "./effective.ts";
@@ -124,7 +124,7 @@ const TOOL_ROWS = [
   { name: "travel", description: "Walk to another world this server fronts, keeping your identity, avatar and attention settings — no reconnect. The world you name decides whether you may come in (its owners' access and roles), and a credential limited to certain worlds keeps you to them; you are asked about before anything moves, so a refusal leaves you where you are. Joining never founds a world: a name that doesn't exist is refused. The anims you hold do NOT survive the move (they are world-local, like a disconnect), and your chat cursor resets to the new world.", inputSchema: { type: "object", properties: { world: { type: "string", description: "world name, e.g. \"commons\"" } }, required: ["world"] } },
   { name: "leave", description: "Leave the world you are currently in without closing your connection to this door: your body disappears immediately and cleanly (broadcast as 'left', not a timeout). You can still call `worlds`, `look`, and `travel <world>` afterwards to confirm you left, browse open worlds, or enter another world. Idempotent if you are already not in any world.", inputSchema: { type: "object", properties: {} } },
   { name: "measure", description: "Geometry as data: bounding box, up-facing flat zones (candidates for a station, a table, a deck), and named parts of a placed thing (id) or a library model (lib). Flat-zone coords are the MODEL's local frame — the same frame sockets use, so a zone's center IS a socket's pos (the body's root goes there; anchor: 'hips' puts the hips joint there instead): a socket is a child entity, made with create {components: {parent: {to: id}, transform: {pos: [cx, y, cz]}, socket: {name: 'seat'}, station: {anim: 'sitchair'}}} (station makes it a place a body occupies: sit, ride, stand…; without one it is an attach point for things). Use this to find where a body can go before declaring the station; verify by occupying it yourself (occupy {to: <the socket's id>}) and taking a selfie screenshot. Raw GLB bytes are at GET <sequencer>/library/<lib> if you want to process the mesh locally. check: true asks the build check instead (#241): what the model is like to walk into, measured with the walking body's own rules before or after it is placed — whether it is walk-in at all, its floors and how much of each can be reached from outside, why any part can't (a passage narrower than a body, a rise too high to step, a climb an overhanging floor blocks, no way in), the render budget — and suggested rooms, doors and stairs, ready to name as places. Advisory: nothing is refused. With id it is checked as placed (its scale, clamped to 0.05–20; its collider); with lib at its own size, or at scale (0.05–20). The first check of a model at a scale takes a few seconds." + named("id"), inputSchema: { type: "object", properties: { check: { type: "boolean", description: "the build check: walk-in, reachable floors, why not, suggested places" }, scale: { type: "number", description: "with lib and check: as if placed at this scale (0.05–20)" },  id: { type: "string" }, lib: { type: "string" } } } },
-  { name: "inspect", description: "The inspector, for you: every editable field on a placed thing with its current value, units, limits, and the verb that changes it — the same declaration the browser's Inspector panel renders (shared/editschema.js). Fields are addressed group.field: pos.x pos.yaw (heading, degrees) pos.scale · rot.x rot.y rot.z (Rotate in degrees, read from q in the thing's rotation order) rot.qx…rot.qw rot.order · flags.lock flags.hidden flags.label flags.description (how it is described; flags.reads is how it reads: name, description, what it can do, its state) · light.color light.intensity light.range light.important light.daytime (on: daytime full, burns at noon) · motion.type motion.axis motion.amp motion.period … (a part's motion as motion.<part>|amp) · sockets.del (a host's socket children by name; each is a thing of its own: edit its pos, rot, comp.socket and comp.station by its id) · particles.effect particles.playing particles.param|<name> (the effect's own knobs) · comp.<type> (raw JSON for any component no group speaks for; comp.+ adds one; raw JSON is the component as stored, here and in a group's json|<type> rows, so its angles are radians) · parent.to (its parent; set an id to parent it where it stands, \"\" or null to make it a root) · parent.unparent. Says its parent and children; a child's Transform is LOCAL to its parent. Each read-only field says why it is read-only. A locked thing shows flags.lock = yes, and its pose fields stay editable. The authority refuses an edit to a locked thing. Anyone who may lift the lock can send the edit anyway, with throughLock: true. id \"@world\" is the world entity: its Sky (sky.tz sky.hours sky.rate sky.clouds …; sky.tz empty is the authored clock), Weather (weather.state), Terrain (terrain.amplitude terrain.color …) and Grass (grass.density … grass.mow) — the world's sky/terrain/grass, edited with edit {id: \"@world\", …} (the editWorld permission; the terrain takes build). Pass json:true for the schema as data (its angles in degrees, as shown here and as edit takes them)." + named("id"), inputSchema: { type: "object", properties: { id: { type: "string" }, json: { type: "boolean" } }, required: ["id"] } },
+  { name: "inspect", description: "The inspector, for you: every editable field on a placed thing with its current value, units, limits, and the verb that changes it — the same declaration the browser's Inspector panel renders (shared/edit-schema.js). Fields are addressed group.field: pos.x pos.yaw (heading, degrees) pos.scale · rot.x rot.y rot.z (Rotate in degrees, read from q in the thing's rotation order) rot.qx…rot.qw rot.order · flags.lock flags.hidden flags.label flags.description (how it is described; flags.reads is how it reads: name, description, what it can do, its state) · light.color light.intensity light.range light.important light.daytime (on: daytime full, burns at noon) · motion.type motion.axis motion.amp motion.period … (a part's motion as motion.<part>|amp) · sockets.del (a host's socket children by name; each is a thing of its own: edit its pos, rot, comp.socket and comp.station by its id) · particles.effect particles.playing particles.param|<name> (the effect's own knobs) · comp.<type> (raw JSON for any component no group speaks for; comp.+ adds one; raw JSON is the component as stored, here and in a group's json|<type> rows, so its angles are radians) · parent.to (its parent; set an id to parent it where it stands, \"\" or null to make it a root) · parent.unparent. Says its parent and children; a child's Transform is LOCAL to its parent. Each read-only field says why it is read-only. A locked thing shows flags.lock = yes, and its pose fields stay editable. The authority refuses an edit to a locked thing. Anyone who may lift the lock can send the edit anyway, with throughLock: true. id \"@world\" is the world entity: its Sky (sky.tz sky.hours sky.rate sky.clouds …; sky.tz empty is the authored clock), Weather (weather.state), Terrain (terrain.amplitude terrain.color …) and Grass (grass.density … grass.mow) — the world's sky/terrain/grass, edited with edit {id: \"@world\", …} (the editWorld permission; the terrain takes build). Pass json:true for the schema as data (its angles in degrees, as shown here and as edit takes them)." + named("id"), inputSchema: { type: "object", properties: { id: { type: "string" }, json: { type: "boolean" } }, required: ["id"] } },
   { name: "edit", description: "Change fields on a placed thing by address (see inspect) — ONE request for the whole edit (one act; undo {act} takes it back), exactly what a person's edit sends: the transform channels become one whole `set transform` (local to its parent for a child). Numbers take Maya's relative math: \"+=1\", \"-=0.5\", \"*=-1\", \"+=10%\". Angles are typed in DEGREES: 90, \"90°\" or \"+=15\"; radians only by name, \"1.5708rad\"; a value with any other text after the number is refused, never read in part. Edits that can't be planned (unknown field, a cycle, bad JSON) are reported by name and the rest still go; a locked thing is refused by the authority with the way through (throughLock: true, if you may lift locks). \"parent.to\": \"lamp\" parents it under lamp where it stands (lamp is read the same way id is; null = make it a root); a child's pos/rot are local to its parent. set: {\"pos.x\": \"+=1\", \"light.intensity\": 24, \"flags.label\": \"the good chair\", \"comp.recipe\": \"{...}\"}. id \"@world\" edits the world entity: {\"sky.hours\": 17.5, \"weather.state\": \"rain\", \"terrain.amplitude\": \"+=1\"}. Pass dry:true to have the authority check it without writing." + named("id and parent.to"), inputSchema: { type: "object", properties: { id: { type: "string" }, set: { type: "object" }, dry: { type: "boolean" }, throughLock: { type: "boolean" } }, required: ["id", "set"] } },
   { name: "hierarchy", description: "The scene tree, as the browser's Hierarchy panel shows it: every placed thing, mounted things indented under their carrier, seated people as occupants, with each thing's label, lib, components and lock state. filter narrows to ids/labels/libs/component types containing the text (matches keep their ancestors). Cheaper than look() when you want structure, not surroundings.", inputSchema: { type: "object", properties: { filter: { type: "string" } } } },
   { name: "blueprints", description: "This world's blueprints: every published blueprint (a thing and everything under it, saved as one content-hashed record) with its short hash, name, part count and the copies placed from it. Pass hash for one. Publish with act {verb: \"publish\", args: {from, name}}; place a copy with create {from: \"sha256:<hash>\", at?}.", inputSchema: { type: "object", properties: { hash: { type: "string" } } } },
@@ -190,12 +190,12 @@ import { perceivedComp } from "../shared/protocol/perceive.js";
 import { bodyStructure, noOwnCollider } from "./agent-result.ts";
 import { modelWord } from "../shared/eido.js";
 import { OBJECT_ROOTS } from "../shared/protocol/features.js";
-import { WINGS_FOLDED } from "../shared/wingpresence.js";
+import { WINGS_FOLDED } from "../shared/wing-presence.js";
 import { PoseClips } from "./pose-clips.ts";
-import { BODY_MODES, isBodyMode } from "../shared/bodymode.js";
-import { bodyRangeWords, BLAST } from "../shared/protocol/physconst.js";
+import { BODY_MODES, isBodyMode } from "../shared/body-mode.js";
+import { bodyRangeWords, BLAST } from "../shared/protocol/phys-const.js";
 import { durationMs } from "../shared/protocol/access.js";
-import { isReservedAnimName } from "../shared/animdefs.js";
+import { isReservedAnimName } from "../shared/anim-defs.js";
 const MODELS_DIR = process.env.EIDOVERSE_DIR
   ? `${process.env.EIDOVERSE_DIR}/eidoverse/assets/models`
   : null;

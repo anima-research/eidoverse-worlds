@@ -4,10 +4,10 @@
 //     if (true) { // MUTANT: every busy verdict retries
 // still passed the policy's own test, which checked the WIRING with regexes.
 //
-// This suite imports client/lib/xr/xr_entry_effects.js — the same module xr.js imports — and runs it
+// This suite imports client/lib/xr/xr-entry-effects.js — the same module xr.js imports — and runs it
 // with fake timers. Breaking the scheduling breaks this.
-import { makeEntryEffects, handleEntryFailure } from '../../client/lib/xr/xr_entry_effects.js';
-import { decideEntryFailure, retryIsCurrent, BUSY_RETRY_MS } from '../../client/lib/xr/xr_entry_policy.js';
+import { makeEntryEffects, handleEntryFailure } from '../../client/lib/xr/xr-entry-effects.js';
+import { decideEntryFailure, retryIsCurrent, BUSY_RETRY_MS } from '../../client/lib/xr/xr-entry-policy.js';
 import { readFileSync } from 'node:fs';
 import { suite } from "../gate/suite.ts";
 
@@ -234,7 +234,7 @@ console.log('\n— 6. The product itself uses this owner, so this tests the wiri
 {
   const xr = readFileSync(new URL('../../client/lib/xr/xr.js', import.meta.url), 'utf8');
   check('xr.js imports the effect owner and the seam',
-    /import \{ makeEntryEffects, handleEntryFailure \} from '\.\/xr_entry_effects\.js'/.test(xr));
+    /import \{ makeEntryEffects, handleEntryFailure \} from '\.\/xr-entry-effects\.js'/.test(xr));
   check('xr.js constructs it with real timers', /makeEntryEffects\(\{[\s\S]*?setTimeout/.test(xr));
   check('the entry catch delegates through the tested seam',
     /handleEntryFailure\(\{ effects: entryEffects, decide: decideEntryFailure,/.test(xr));

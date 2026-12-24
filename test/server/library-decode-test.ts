@@ -1,4 +1,4 @@
-// /library/ percent-decoding (server/libfile.ts libraryRel, read by routes.ts): spaces resolve, a literal "%xx" file
+// /library/ percent-decoding (server/lib-file.ts libraryRel, read by routes.ts): spaces resolve, a literal "%xx" file
 // name is served as itself, a bare "%" or a malformed escape keeps its own
 // characters while the rest of the name decodes, and a decoded ".." can't
 // reach a sibling directory that shares the library's name prefix. The

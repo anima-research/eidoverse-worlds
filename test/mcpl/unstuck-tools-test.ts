@@ -115,7 +115,7 @@ noSlab();
 // AR1: the walk through the REAL authority (shared/protocol/authority.js request, in process, on a scratch world): a spot on
 // the last ring a ledge's height up is judged as an ordinary walk, inside its 4 m (measured in 3D) — not too-fast
 { const { request } = await import("../../shared/protocol/authority.js");
-  const { openWorld } = await import("../harness/filehost.ts");
+  const { openWorld } = await import("../harness/file-host.ts");
   const { scratch } = await import("../gate/common.ts");
   const root = scratch("unstuck-tools"), call = (actor: string, verb: string, args: any) => request(openWorld(root, "w"), actor, verb, args);
   const made = call("olive", "create-world", { title: "w" });

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { canon } from '../../shared/components.js';
 import { TABS, openingTab, useTab, TAB_V } from '../../client/lib/edit/tabs.js';
-import { KEYHINTS } from '../../client/lib/edit/keyhints.js';
+import { KEYHINTS } from '../../client/lib/edit/key-hints.js';
 import { suite } from '../gate/suite.ts';
 
 const S = suite('edit-chrome');
@@ -23,10 +23,10 @@ console.log('\nthe left column\'s tab memory (edit/tabs.js):');
   check('an unknown tab changes nothing; a stored unknown tab opens on Build', canon(useTab(used, 'create')) === before && canon(used) === before && openingTab({ leftTab: 'create', tabV: TAB_V }) === 'build');
 }
 
-// ---- 2. keyhints (client/lib/edit/keyhints.js source check) ----
+// ---- 2. keyhints (client/lib/edit/key-hints.js source check) ----
 {
   const ROOT = path.resolve(import.meta.dir, '..', '..');
-  const FILES = ['edit/build', 'edit/gizmo', 'edit/fieldpanels', 'edit/panels', 'edit/layout', 'edit/socketedit', 'edit/structure_ui', 'edit/tabs', 'edit/paint', 'edit/widgets', 'player/controller']
+  const FILES = ['edit/build', 'edit/gizmo', 'edit/field-panels', 'edit/panels', 'edit/layout', 'edit/socket-edit', 'edit/structure-ui', 'edit/tabs', 'edit/paint', 'edit/widgets', 'player/controller']
     .map((f) => `client/lib/${f}.js`);
   const MOD = /\be\.(shiftKey|ctrlKey|altKey|metaKey)\b|\bkey\s*===\s*['"](Control|Shift|Alt|Meta)['"]/;
   const untagged = [], badIds = [], shownIds = new Set();

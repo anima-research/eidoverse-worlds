@@ -66,7 +66,7 @@ try {
 
   // ---- in-page helpers ----------------------------------------------------------------------------------------------
   await ev(pg, async () => {
-    const [xr, pc, dq, xp, prefs] = await Promise.all(['./lib/xr/xr.js', './lib/avatar/platecard.js', './lib/xr/domquad.js', './lib/xr/xrpointer.js', './lib/xr/xr-prefs.js'].map((m) => import(m)));
+    const [xr, pc, dq, xp, prefs] = await Promise.all(['./lib/xr/xr.js', './lib/avatar/plate-card.js', './lib/xr/dom-quad.js', './lib/xr/xr-pointer.js', './lib/xr/xr-prefs.js'].map((m) => import(m)));
     const T = EW.THREE, dev = window.__iwerDevice;
     const H = globalThis.__h = { xr, prefs, pc, dq, xp, T, R: {}, clicks: 0 };
     // every frame wait: polled on the app's frame number until `step(frames so far)` says done (anything but undefined);
@@ -595,7 +595,7 @@ try {
   const gone = await ev(pg, () => { const hs = __h.xr.xrHands(); return { beams: ['left', 'right'].map((k) => !!hs[k]?.laser.parent), held: __h.xr.xrDebug().held }; });
   check('leaving VR takes the beams out of the scene', !gone.beams.some(Boolean) && gone.held === null, J(gone));
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
-  // IWER's null eye framebuffer is client/lib/xr/xr_nullfb.js's: its WeakMap error is a regression here, not an artifact
+  // IWER's null eye framebuffer is client/lib/xr/xr-null-fb.js's: its WeakMap error is a regression here, not an artifact
   const other = conErrs.filter((t) => !/401|whoami/.test(t));
   check('no console errors', other.length === 0, other.slice(0, 3).join(' | '));
   if (FULL) {

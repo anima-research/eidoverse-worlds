@@ -1,6 +1,6 @@
 // test/gate/chrome.ts — the one place a Chromium is found and its launch flags are chosen: the gate's preflight
 // (run.ts), the bench harness (test/harness/harness.ts), browser-check's CDP launch (cdpPage), and most standalone
-// benches (bench/drawbench.ts and test/labs/roaming-renderer.lab.ts pick their own).
+// benches (bench/draw.ts and test/labs/roaming-renderer.lab.ts pick their own).
 //   findChrome()            CHROME, else playwright's own build, else this OS's installed Chrome/Edge, else (Linux) the
 //                           newest full Chromium in playwright's cache, else its newest headless shell
 //   chromeArgs({…})         a CDP-driven launch: headless, debugging port, fresh profile, quiet profile flags, this OS's flags
@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { until } from "./wait.ts";
-import { killChild, killTreeAtExit } from "./procgroup.ts";
+import { killChild, killTreeAtExit } from "./proc-group.ts";
 
 const SYSTEM: Record<string, string[]> = {
   win32: [

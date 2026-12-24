@@ -56,7 +56,7 @@ const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
 globalThis.setTimeout = (f, ms, ...a) => (ms === 45000 ? (ceiling = f, 'ceiling') : realSet(f, ms, ...a));
 globalThis.clearTimeout = (t) => (t === 'ceiling' ? void (ceiling = null) : realClear(t));
 initBoot({ world: 'w', name: 'n' });
-check('one worker started, module type, from splashrays.worker.js', workers.length === 1 && workers[0].opts?.type === 'module' && /splashrays\.worker\.js/.test(workers[0].url), workers[0]?.url);
+check('one worker started, module type, from splashrays.worker.js', workers.length === 1 && workers[0].opts?.type === 'module' && /splash-rays\.worker\.js/.test(workers[0].url), workers[0]?.url);
 check('init carries the offscreen canvas', workers[0].msgs[0]?.type === 'init' && workers[0].msgs[0].canvas?.offscreen === true);
 check('resize listener registered', resizeListeners.size === 1);
 check('harness handle advertised', globalThis.__raysWorker === workers[0]);

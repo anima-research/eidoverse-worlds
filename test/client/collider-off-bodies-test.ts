@@ -31,7 +31,7 @@ const STUB = fileURLToPath(new URL('../stubs/collider-off-stub.mjs', import.meta
 plugin({
   name: 'collider-off-stub',
   setup(b) {
-    for (const f of ['^\\.\\./(core|assets|(render/)?lightrig|(render/)?lightgizmo|world|(render/)?materials|defs)\\.js$', '^\\./(core|world|player/remotes)\\.js$']) {
+    for (const f of ['^\\.\\./(core|assets|(render/)?light-rig|(render/)?light-gizmo|world|(render/)?materials|defs)\\.js$', '^\\./(core|world|player/remotes)\\.js$']) {
       stubResolve(b, new RegExp(f), () => ({ path: STUB }));
     }
   },
@@ -48,7 +48,7 @@ const C: any = await import('../../client/lib/colliders.js');
 const M: any = await import('../../client/lib/realize/models.js');
 const ST: any = await import('../../client/lib/realize/structure.js');
 const S: any = await import('../../client/lib/state.js');
-const { scratchWorld } = await import('../harness/scratchworld.ts');
+const { scratchWorld } = await import('../harness/scratch-world.ts');
 const { until, tryUntil } = await import('../gate/wait.ts');
 
 const MESH = { shape: 'box', size: [2, 2, 2] };

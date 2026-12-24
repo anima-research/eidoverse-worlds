@@ -18,7 +18,7 @@ plugin({
   name: "dock-stubs",
   setup(b) {
     const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
-    for (const m of ["base", "(audio/)?mictoggle", "defs", "(ui/)?profile", "(ui/)?stylepanel", "(ui/)?videopanel", "(ui/)?capnotice"])
+    for (const m of ["base", "(audio/)?mic-toggle", "defs", "(ui/)?profile", "(ui/)?style-panel", "(ui/)?video-panel", "(ui/)?cap-notice"])
       stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, "/")) ? { path: here("../stubs/dock-stub.mjs") } : undefined));
     stubModule(b, /^(\.\.?\/)+net\.js$/, "export async function requestHistory() { return { entries: [], hasMore: false }; }");   // chat.js, for the Escape closers row
   },
@@ -49,14 +49,14 @@ const { makeFrame, getFrame, isLocked } = await import("../../client/lib/ui/wind
 // id. The old id is ui-dock.js's ACTIONBAR_OLD_ID (the word lives on that one line, names-check E3); a literal copy here would
 // be a second spelling, so it is read the only way that does not import ui-dock.js first: from the source line.
 // Seeded after windows.js has stamped its layout version (so the frame key is not purged) and before ui-dock.js reads pins.
-const OLD = /export const ACTIONBAR_OLD_ID = '(\w+)';/.exec(await Bun.file(here("../../client/lib/ui/ui-dock.js")).text())![1];
+const OLD = /export const ACTIONBAR_OLD_ID = '(\w+)';/.exec(await Bun.file(here("../../client/lib/ui/dock.js")).text())![1];
 const RENAMED_FRAME = JSON.stringify({ x: 336, y: 10, w: 352, h: 32 });
 localStorage.setItem("ew-dock-pins", JSON.stringify(["search", "profile", "world", "chat", OLD, "debug", "settings", "edit"]));
 // the pin list a FRESH install gets (ui-dock.js), read from the source like OLD: the seed above is what a saved install reads instead
-const DEFAULT_PINS: string[] = JSON.parse(/const DEFAULT_PINS = (\[[^\]]*\]);/.exec(await Bun.file(here("../../client/lib/ui/ui-dock.js")).text())![1].replace(/'/g, '"'));
+const DEFAULT_PINS: string[] = JSON.parse(/const DEFAULT_PINS = (\[[^\]]*\]);/.exec(await Bun.file(here("../../client/lib/ui/dock.js")).text())![1].replace(/'/g, '"'));
 localStorage.setItem(`ew-frame-${OLD}`, RENAMED_FRAME);
 // the rail, the ∃ menu and the frames are three modules; the menu binds itself to the dock as it loads
-const ui = { ...(await import("../../client/lib/ui/ui.js")), ...(await import("../../client/lib/ui/ui-dock.js")), ...(await import("../../client/lib/ui/ui-menu.js")) };
+const ui = { ...(await import("../../client/lib/ui/ui.js")), ...(await import("../../client/lib/ui/dock.js")), ...(await import("../../client/lib/ui/main-menu.js")) };
 const { initDock, registerPanel, dockPins, toggleEMenu, makeSection, settingsFrame, paintPresence } = ui;
 
 const S = suite("dock");
@@ -286,7 +286,7 @@ check("every window with a frame has a row; a frameless entry has none", ["chat"
 check("the wrench has a row while gated open", !!row("edit"));
 { // THE LANTERN'S RESTING LINE pins from here too (owner, 10-01: "add it as a pin feature for the reverse-E menu (might
   // need its own logo to differentiate), and have it obey the 'esc to hide' feature")
-  const L = await import("../../client/lib/ui/commandbar.js");
+  const L = await import("../../client/lib/ui/command-bar.js");
   const r = row("lantern"), p = pin("lantern");
   const rows = [...sub().querySelectorAll(".mrow[data-row]")].map((x) => (x as HTMLElement).dataset.row);
   // its own area (owner, 10-01: "It's not *quite* a conventional panel so it can't get docked"): a group of one, after
@@ -421,7 +421,7 @@ check("the wrench has a row while gated open", !!row("edit"));
 { // EVERY PIN, on → off → on with the menu open (owner, 10-01: "make sure they pin/unpin and highlight/unhighlight
   // correctly"): the highlight follows at once, the menu stays open, and the choice is where the next boot reads it
   const { glyphPinned } = await import("../stubs/dock-stub.mjs");
-  const L = await import("../../client/lib/ui/commandbar.js");
+  const L = await import("../../client/lib/ui/command-bar.js");
   const stored = (id: string) => id === "lantern" ? L.pillPinned() && localStorage.getItem("ew-lantern-pinned") !== "0"
     : id.startsWith("glyph:") ? glyphPinned(id.slice(6)) : (savedPins() ?? []).includes(id);
   const ids = [...sub().querySelectorAll(".mpin[data-pin]:not([disabled])")].map((p) => (p as HTMLElement).dataset.pin!);
@@ -710,9 +710,9 @@ console.log("DOCK — #481 Escape closers: closing one is never also a cancel");
 {
   const { commandIs } = await import("../../shared/input.js");
   const A = await import("../../client/lib/ui/actions.js");
-  const { statusChip } = await import("../../client/lib/ui/statuschips.js");
+  const { statusChip } = await import("../../client/lib/ui/status-chips.js");
   const { initChat } = await import("../../client/lib/ui/chat.js");
-  const { contextMenu } = await import("../../client/lib/edit/fieldpanels.js");
+  const { contextMenu } = await import("../../client/lib/edit/field-panels.js");
   const { skinSelect } = await import("../../client/lib/edit/dropdown.js");
   initChat({ send() {}, people: () => [] });
   let cancels = 0;
@@ -757,7 +757,7 @@ const CHROME = `<button id="hud" class="emark">∃</button><div id="dock" class=
 let boots = 0;
 async function boot(gate: { open: boolean }) {
   document.body.innerHTML = CHROME;
-  const fresh = await import(`../../client/lib/ui/ui-dock.js?boot=${++boots}`);
+  const fresh = await import(`../../client/lib/ui/dock.js?boot=${++boots}`);
   fresh.initDock([{ id: "edit", label: "🔧", icon: "wrench", last: true, action: () => {}, active: () => false, gate: () => gate.open }]);
   await tick();
   const btn = () => document.querySelector('#dock button[data-toggles="edit"]') as HTMLButtonElement;
@@ -802,7 +802,7 @@ console.log("HUD POLISH — dock flush corner, dynamic lantern bindings, 3-state
 {
   localStorage.removeItem("ew-dock-pos");
   document.body.innerHTML = CHROME;
-  const freshDock = await import(`../../client/lib/ui/ui-dock.js?boot=${++boots}`);
+  const freshDock = await import(`../../client/lib/ui/dock.js?boot=${++boots}`);
   freshDock.initDock([]);
   const dk = document.getElementById("dock") as HTMLElement;
   check("default dock sits flush in the top corner (along=0, top=0px, data-corner=1)",
@@ -811,7 +811,7 @@ console.log("HUD POLISH — dock flush corner, dynamic lantern bindings, 3-state
 
   localStorage.removeItem("ew-lantern-seen");
   const { BINDINGS } = await import("../../shared/input.js");
-  const cb = await import(`../../client/lib/ui/commandbar.js?hud=${++boots}`);
+  const cb = await import(`../../client/lib/ui/command-bar.js?hud=${++boots}`);
   const origJump = [...BINDINGS.jump];
   try {
     cb.initLantern({ submit: () => {}, settleMs: 25 });

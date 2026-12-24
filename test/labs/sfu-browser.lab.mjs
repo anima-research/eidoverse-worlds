@@ -65,7 +65,7 @@ const mk = async (name) => {
   pg.on('pageerror', (e) => console.log(`  [${name}] PAGEERROR ${String(e).slice(0, 140)}`));
   await pg.goto(`${BASE}/?world=staging&key=${KEY}&name=${name}`);
   // 🔴 THERE IS A FRONT DOOR. main.js calls start() ONLY from openDoor's
-  // onEnter (client/lib/ui/ui-door.js, button #d-go) — a probe that merely
+  // onEnter (client/lib/ui/join-screen.js, button #d-go) — a probe that merely
   // LOADS the url sits at the panel forever while the HUD paints behind the
   // overlay. Click through like a participant.
   await pg.waitForSelector('#d-go', { timeout: 20000 }).catch(() => {});
@@ -92,7 +92,7 @@ try {
   await A.waitForFunction(() => relayDiag().micPublished === true, null, { timeout: 30000 });
   ok('A publishing a real getUserMedia track');
 
-  await B.evaluate(async () => (await import('./lib/audio/voiceconsent.js')).setReceiveVoice(true));
+  await B.evaluate(async () => (await import('./lib/audio/voice-consent.js')).setReceiveVoice(true));
   await B.waitForFunction(() => relayDiag().speakers.some((s) => s.hasStream), null, { timeout: 30000 });
   ok('B subscribed to A — server-enforced, POST-consent');
 
@@ -117,7 +117,7 @@ try {
   // into a green row (observed 2026-08-20). A dead instrument fails BOTH rows.
   if (!(level > 0.02)) bad('revocation unmeasurable — envelope instrument was dead before revoke');
   const t0 = Date.now();
-  await B.evaluate(async () => (await import('./lib/audio/voiceconsent.js')).setReceiveVoice(false));
+  await B.evaluate(async () => (await import('./lib/audio/voice-consent.js')).setReceiveVoice(false));
   const quiet = await B.evaluate(async () => {
     for (let i = 0; i < 30; i++) {
       let peak = 0;

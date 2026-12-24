@@ -8,7 +8,7 @@ Eanpa is Skye's: the detailed, cloudy sky (`eidoverse/sky_system.js`, `weather_s
 hers, unedited, and an option. What had grown round it in `client/lib/sky/` is the engine's work, and other things need it.
 This note says which pieces move, and which don't yet.
 
-## Baking in slices: `client/lib/render/slicedbake.js`
+## Baking in slices: `client/lib/render/sliced-bake.js`
 
 A picture that takes the graphics card too long is drawn as strips, one a frame, into a texture. In one go it can hold the
 card long enough for the system to reset it, and in a headset any long frame is felt.
@@ -24,7 +24,7 @@ engine there, not to one sky. It went wrong for them when the automatic mode's c
 (godot#118110: matte things went black as soon as a sky used `TIME`). Here the caller owns the target and nothing is chosen
 behind its back. Unity's realtime reflection probes have the same idea ("time slicing", 9 or 14 frames).
 
-## The reflection map: `client/lib/render/envmap.js`
+## The reflection map: `client/lib/render/env-map.js`
 
 The one texture that metal and ambient light read (`scene.environment`), with its three writers: a copy of a finished bake,
 a sky's own shader laid flat, and the dim gradient of a world with no sky. The texture object never changes, because
@@ -66,7 +66,7 @@ smoother edges, a phone or a Quest loses some. Nobody has measured either yet, a
 
 ## The world's own colour: `sky.color`
 
-A flat colour or a gradient, written in the field (`shared/gradient.js`). `client/lib/sky/skycolor.js` bakes it into one
+A flat colour or a gradient, written in the field (`shared/gradient.js`). `client/lib/sky/sky-color.js` bakes it into one
 256-wide strip that every reader samples by height, 0 at the horizon and 1 straight up, by the angle.
 
 | place | how it gets there |

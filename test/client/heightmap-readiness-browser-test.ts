@@ -8,8 +8,8 @@
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { encodeGrid } from '../../shared/terrainshape.js';
-import { terrainParams, makeHeightField } from '../../shared/terrainmath.js';
+import { encodeGrid } from '../../shared/terrain-shape.js';
+import { terrainParams, makeHeightField } from '../../shared/terrain-math.js';
 import { scratchBench, mkCheck } from '../harness/harness.ts';
 import { untilOr, pause } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
@@ -79,7 +79,7 @@ try {
   s = await state();
   check(`the ground is the authored grid's (${s.y.toFixed(2)} m), not noise`, Math.abs(s.y - 12) < 1e-6 && !s.pending, JSON.stringify(s));
   const first = s.mesh;
-  // the client's grid backoff starts at 1 s (shared/terrainshape.js FETCH_RETRY_MS): a second build would come within it
+  // the client's grid backoff starts at 1 s (shared/terrain-shape.js FETCH_RETRY_MS): a second build would come within it
   await pause('no second build within two and a half backoffs is the test', 2500);
   check('...built exactly once', (await state()).mesh === first && first === 1, JSON.stringify(await state()));
 
@@ -94,10 +94,10 @@ try {
   failing = false;
   // its retry is due when the grid's backoff ends (terrainshape.js gridRetryIn, 1 s doubling, world.js's floor 250 ms):
   // the window is that backoff and 1.5 s more, so a retry that would build has had its turn
-  const due = await evalJson(`import('/shared/terrainshape.js').then((t) => t.gridRetryIn('${REF_B}'))`);
+  const due = await evalJson(`import('/shared/terrain-shape.js').then((t) => t.gridRetryIn('${REF_B}'))`);
   await pause("the superseded heightmap's retry coming due, with no build, is the test", due + 1500);
   // the control: the grid really is there now (the page fetches it, through the fault, and holds it)
-  const servedBefore = served, got = await evalJson(`import('/shared/terrainshape.js').then(async (t) => !!(await t.requestGrid('${REF_B}')))`);
+  const servedBefore = served, got = await evalJson(`import('/shared/terrain-shape.js').then(async (t) => !!(await t.requestGrid('${REF_B}')))`);
   s = await state();
   check('the superseded heightmap never builds, though its grid is now there', got && served > servedBefore && Math.abs(s.y - plainAt(P[0], P[1])) < 1e-4 && !s.pending,
     JSON.stringify({ ...s, due, got, served: [servedBefore, served] }));

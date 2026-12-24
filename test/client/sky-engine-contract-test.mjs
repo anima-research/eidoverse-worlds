@@ -109,7 +109,7 @@ else {
   // the world's own colour on the real engine (skycolor.js): its hooks are the library's, and our copy of its weather greying
   // has to say what it says, or the old blue shows through the new colour
   mock.module(fileURLToPath(new URL('../../client/lib/core.js', import.meta.url)), () => ({ THREE, TSL, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() }));
-  const C = await import('../../client/lib/sky/skycolor.js');
+  const C = await import('../../client/lib/sky/sky-color.js');
   C.setSkyColor({ stops: [{ at: 0, color: 0xff7ab8 }, { at: 1, color: 0x4a2a8a }], blend: 'linear', space: 'oklab' });
   { const o = C.detailedSkyOptions(); let make, frame, w = null;
     Object.defineProperty(globalThis, 'makeSkySystem', { configurable: true, set: (f) => { make = f; }, get: () => async (a) => { const s = await make({ ...a, opts: { ...a.opts, ...o } }); frame = C.dressDetailedSky(s, () => w, o.paletteTint); return s; } });

@@ -1,11 +1,11 @@
 // sound-editor-test — client/lib/realize/sounds.js under the house stubs: the shared playhead runs on the SERVER clock, not the
 // machine's, and a sound comp's graph in the world. (The World panel's html sound editor and its rows went with the old scene
-// tab, #543: the Inspector's Sound card edits sounds, through shared/editschema.js; the authority stamps t0, soundclock-check.)
+// tab, #543: the Inspector's Sound card edits sounds, through shared/edit-schema.js; the authority stamps t0, soundclock-check.)
 //
 //   bun test/client/sound-editor-test.ts
 //
 // The seek reads the server clock: Date.now() is skewed from it by a known amount, and a seek on Date.now() goes red.
-// test/protocol/soundclock-check.ts holds the playhead arithmetic.
+// test/protocol/sound-clock-check.ts holds the playhead arithmetic.
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 import { withFakeClock } from '../harness/fake-clock.ts';
@@ -20,7 +20,7 @@ const check = (name: string, ok: unknown, detail = '') => {
 plugin({ name: 'sound-editor-stubs', setup(b) {
   for (const m of ['core', 'base', 'world'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: here('../stubs/guard-label-stub.mjs') }));
-  for (const m of ['edit/inspect', '(ui/)?ui', '(audio/)?audioctx', '(audio/)?audiounlock', '(audio/)?voiceconsent', 'serverclock'])
+  for (const m of ['edit/inspect', '(ui/)?ui', '(audio/)?audio-ctx', '(audio/)?audio-unlock', '(audio/)?voice-consent', 'server-clock'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: here('../stubs/sound-clock-stub.mjs') }));
 } });
 import { GlobalRegistrator } from '@happy-dom/global-registrator';

@@ -76,7 +76,7 @@ pg.on('requestfailed', (r) => { pending.delete(r); failed.push(`${r.failure()?.e
 try {
 // pageerror never sees an exception thrown inside a frame callback (frameloop.js catches per system and hands it to
 // report(), which console.error()s; tee() goes to the network, not the console): capture console errors
-// IWER's null XRWebGLLayer.framebuffer is handled by client/lib/xr/xr_nullfb.js: its WeakMap error counts here like any other
+// IWER's null XRWebGLLayer.framebuffer is handled by client/lib/xr/xr-null-fb.js: its WeakMap error counts here like any other
 const reports = [], consoleTail = [];
 pg.on('console', (m) => {
   consoleTail.push(`${m.type()}: ${m.text().replace(/\s+/g, ' ').slice(0, 200)}`); if (consoleTail.length > 40) consoleTail.shift();
@@ -86,7 +86,7 @@ pg.on('console', (m) => {
   reports.push(t);
 });
 // ?xr=1 IS THE BOOT MODE: without it a WebGPU host's first click reloads to WebGL and leaves the probe's state; with it
-// the click enters in place on any host (client/lib/render/backend_choice.js decideBackend)
+// the click enters in place on any host (client/lib/render/backend-choice.js decideBackend)
 await pg.goto(`${world.origin}/?world=staging&name=xrprobe&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 // wait for the glyph to be VISIBLE: mictoggle shows it only once the product's own isSessionSupported answered and the
 // XR hook is registered; clicking earlier is before the product said it was ready

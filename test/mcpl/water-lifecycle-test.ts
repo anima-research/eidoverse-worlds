@@ -84,7 +84,7 @@ console.log("\nstature follows a re-upload at the same path");
   a.invalidateBodyAsset("short");
   await tryUntil("the body height settles", () => Math.abs(a.bodyH - SHORT) < 0.01, { ms: 10000, step: 10 });
   // a peer's body: the rig a pose is checked against is read again too
-  const { rigBonesFor } = await import("../../mcpl/rigbones.ts");
+  const { rigBonesFor } = await import("../../mcpl/rig-bones.ts");
   const base = `http://127.0.0.1:${srv.port}`;
   a.people.set("peer", { id: "peer", avatar: "fix/tall.vrm", pose: null, declares: null, observedAt: null, bodyGeneration: 0 });
   const before = (await rigBonesFor(base, "fix/tall.vrm"))?.bones;

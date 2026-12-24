@@ -13,26 +13,26 @@
 import { THREE, TSL, scene, camera, renderer, backendName } from '../core.js';
 import { bus } from '../base.js';
 import { state, onWorldChange } from '../state.js';
-import { laneBusy } from './loadwork.js';
+import { laneBusy } from './load-work.js';
 import { pending, P } from './scheduler.js';
-import { ask, spent } from './framebudget.js';
-import { glowScale, setBakedLamps } from './lightrig.js';
-import { roomTriangles, lampsIn, addLampsToProbe, probeAt, fromHalf, toHalf } from './gidirect.js';
-import { GRID_UNIFORMS, localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
-import { warmTwin, warmMeshes } from './twin-warm.js';
-import { warmDepth } from './warmqueue.js';
-import { aimOval, penumbraOf } from './ovalspot.js';
+import { ask, spent } from './frame-budget.js';
+import { glowScale, setBakedLamps } from './light-rig.js';
+import { roomTriangles, lampsIn, addLampsToProbe, probeAt, fromHalf, toHalf } from './gi-direct.js';
+import { GRID_UNIFORMS, localGridNode, atlasOf, coefficientsOf } from './gi-grid.js';
+import { warmTwin, warmMeshes } from './shader-prewarm.js';
+import { warmDepth } from './warm-queue.js';
+import { aimOval, penumbraOf } from './oval-spot.js';
 import { discardNow } from './discard.js';
 import { roomObjects, moves, staticSet, toLocalOf, worldBox } from './static-room.js';
 import { settings } from '../settings.js';
-import { giBoxLines, disposeGiBoxLines } from './gioutline.js';
+import { giBoxLines, disposeGiBoxLines } from './gi-outline.js';
 import { foldOfView } from '../../../shared/zone.js';
-import { encodeBake, readBake, giVolumesOf, settingsOf, roomThings, listFor, fitsBox, bakeStanding, bakedLamps, lampsToBake, MAX_LISTED, MAX_PROBES, MAX_BYTES as BAKE_MAX } from '../../../shared/gibake.js';
-import { entityOf } from './syncgate.js';
-import { decodeLightmap, MAX_BYTES as MAP_MAX } from '../../../shared/gilightmap.js';
+import { encodeBake, readBake, giVolumesOf, settingsOf, roomThings, listFor, fitsBox, bakeStanding, bakedLamps, lampsToBake, MAX_LISTED, MAX_PROBES, MAX_BYTES as BAKE_MAX } from '../../../shared/gi-bake.js';
+import { entityOf } from './sync-gate.js';
+import { decodeLightmap, MAX_BYTES as MAP_MAX } from '../../../shared/gi-lightmap.js';
 import { sha256Bytes } from '../../../shared/protocol/hash.js';
-import { mappable, meshesUnder, layout, cornersOf, light as lightTexels, makeShown, DENSITY } from './gilightmap.js';
-import { encodeLightmap } from '../../../shared/gilightmap.js';
+import { mappable, meshesUnder, layout, cornersOf, light as lightTexels, makeShown, DENSITY } from './gi-lightmap.js';
+import { encodeLightmap } from '../../../shared/gi-lightmap.js';
 const giOn = () => settings.effective('gi.enabled');
 
 // What one bake may hold, since a page builds and draws it: the strongest lights at the volume (each a real three light in every
@@ -328,7 +328,7 @@ export const giWork = () => (making ? { baking: making.steps ? making.i / making
 /** Why this viewer is shown no baked light at all, or null. */
 const unseen = () => (giOn() ? failed ?? giSupport(renderer) : 'Global illumination is off');
 const known = new Map();   // volume id -> { key, at, standing }
-/** {is: 'none' | 'baking' | 'baked' | 'stale' | 'refused', why?, done? (0..1), unseen?} (shared/gibake.js bakeStanding), or null until its file is here. Asked again
+/** {is: 'none' | 'baking' | 'baked' | 'stale' | 'refused', why?, done? (0..1), unseen?} (shared/gi-bake.js bakeStanding), or null until its file is here. Asked again
  *  at most once a second while the world changes; 'gi-status' says when the answer is another. */
 export function bakeStatus(id) {
   if (making?.id === id) return { is: 'baking', done: making.late === undefined ? making.i / making.steps : 0.8 * (making.i / making.steps) + 0.2 * making.late };

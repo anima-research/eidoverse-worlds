@@ -44,7 +44,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
 import { ENGINE, scratch } from "../gate/common.ts";
-import { idAliases } from "../harness/idalias.ts";
+import { idAliases } from "../harness/id-alias.ts";
 import { tryUntil, until } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 const IDS = idAliases();   // R 10-17: the suite's names ride as placeholders and minted ids
@@ -497,7 +497,7 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
   for (const x of [own, fern, wren]) x.close(); S4.proc.kill(); }
 
 // ---- AG (pure): a Discord account's age is its snowflake's timestamp; the gate's policy, case by case ----
-if (runs("AG1", "AG2")) { let A = null; try { A = await import(path.join(ENGINE, "server/accountage.ts")); } catch (e) { A = null; }
+if (runs("AG1", "AG2")) { let A = null; try { A = await import(path.join(ENGINE, "server/account-age.ts")); } catch (e) { A = null; }
   // Discord's own documented example: snowflake 175928847299117063 was made at 1462015105796 ms (2016-04-30 11:18:25.796 UTC)
   const t = A?.accountCreatedAt?.("human:discord:175928847299117063");
   ok(t === 1462015105796 && new Date(t).toISOString() === "2016-04-30T11:18:25.796Z" && A.accountCreatedAt("human:discord:abc") === null
@@ -604,7 +604,7 @@ if (runs("TV5")) { const a = await sock(srv.port); const ja = await a.join("gard
 if (runs("M2")) { const names = ["Guest0", "Guest1", "Guest2", "Guest3", "Guest4"];
   const socks = await Promise.all(names.map(() => sock(srv.port)));
   const ids = (await Promise.all(socks.map((s, i) => s.join("garden", names[i])))).map(you);
-  const { directoryFileIn } = await import("../../server/keyfiles.ts");
+  const { directoryFileIn } = await import("../../server/key-files.ts");
   const dir = JSON.parse(fs.readFileSync(directoryFileIn(W), "utf8"));
   ok(ids.every(Boolean) && new Set(ids).size === ids.length && ids.every((id) => dir.ids?.[id]?.subs?.length), "M2 five joins at once each get their own id, and the directory file holds every one", [ids, ids.map((id) => !!dir.ids?.[id])]);
   for (const s of socks) s.close(); }

@@ -12,16 +12,16 @@
 // read as the view (shared/protocol/view.js); a translated light is a thing with a light component.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { inspectSchema, fieldAt, editOps, partLabel, libLabel } from '../../shared/editschema.js';
+import { inspectSchema, fieldAt, editOps, partLabel, libLabel } from '../../shared/edit-schema.js';
 import { componentsOf } from '../../shared/components.js';
 import { translate } from '../../tools/import-v1/translate-v1.js';
 import { viewState } from '../../shared/protocol/view.js';
 import { enc } from '../../shared/protocol/names.js';
 import { emptyState, applyInPlace, opsOf } from '../../shared/protocol/fold.js';
 import { v1FoldBuild } from '../../tools/import-v1/build.ts';
-import { scratchWorld, flat } from '../harness/scratchworld.ts';
+import { scratchWorld, flat } from '../harness/scratch-world.ts';
 import { registerDraft, trustedOf } from '../../shared/drafts.js';
-import { materialize } from '../../shared/protocol/componentspec.js';
+import { materialize } from '../../shared/protocol/component-spec.js';
 import { pathList } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
 

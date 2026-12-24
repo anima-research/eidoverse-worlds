@@ -1,6 +1,6 @@
 import { RTCPeerConnection, MediaStreamTrack, MediaStream, RTCRtpCodecParameters } from "werift";
 import type { RtpPacket } from "werift";
-import { transportErrorsSwallowed } from "./sfuguard.ts";
+import { transportErrorsSwallowed } from "./sfu-guard.ts";
 
 const AUDIO_CODEC = new RTCRtpCodecParameters({
   mimeType: "audio/opus", clockRate: 48000, channels: 2, payloadType: 111,
@@ -163,7 +163,7 @@ export class Sfu {
   }
 
   /** Speaker ids this leg has routes for, in insertion order (a Map's): the order werift added the transceivers, hence
-   *  the order the browser's ontrack fires (client/lib/audio/voicesfu.js pairs by msid first, this order as the fallback). */
+   *  the order the browser's ontrack fires (client/lib/audio/voice-sfu.js pairs by msid first, this order as the fallback). */
   routesFor(legId: string): string[] {
     return [...(this.legs.get(legId)?.outbound.keys() ?? [])];
   }

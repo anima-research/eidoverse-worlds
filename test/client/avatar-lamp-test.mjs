@@ -24,13 +24,13 @@ plugin({
     stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(build, /^(\.\.?\/)+assets\.js$/, () => ({ path: here('../stubs/assets-stub.mjs') }));
-    stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+    stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
   },
 });
 const { THREE, scene, renderer, camera } = await import('../stubs/core-stub.mjs');
 const { Avatar } = await import('../../client/lib/avatar/avatar.js');
 const { requestLight, releaseOwner, updateRequest, rigDebug, updateRig }
-  = await import('../../client/lib/render/lightrig.js');
+  = await import('../../client/lib/render/light-rig.js');
 
 const S = suite("avatar-lamp");
 const check = (name, ok, note) => S.check(name, ok, note);
@@ -126,7 +126,7 @@ console.log('\nLAMP LIFECYCLE -- the rig\'s own contract');
 
 console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget; the blob only without a real shadow (R 12-07)');
 { const { settings } = await import('../../client/lib/settings.js');
-  const { casterCasting, setCasterBudget } = await import('../../client/lib/render/lightrig.js');
+  const { casterCasting, setCasterBudget } = await import('../../client/lib/render/light-rig.js');
   const { casterDebug } = await import('../../client/lib/render/casters.js');
   const { camera } = await import('../stubs/core-stub.mjs');
   camera.position.set(0, 1.6, 4); camera.lookAt(0, 1, 0); camera.updateMatrixWorld(true);
@@ -184,7 +184,7 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   // G10 a lamp-wearer is a body like any other to the world's point lamps (they leave bodies out: POINT_CASTER_MASK, Godot's
   // shadow_caster_mask), but its own lamp's map still holds it (a carried lantern throws its carrier's shadow)
   { const { castsInto } = await import('../../client/lib/render/casters.js');
-    const { setDayness } = await import('../../client/lib/render/lightrig.js'); setDayness(0);   // night: the body's lamp is lit
+    const { setDayness } = await import('../../client/lib/render/light-rig.js'); setDayness(0);   // night: the body's lamp is lit
     const lit = new Avatar('wearer10', glowingVrm(), {});
     requestLight('lamp:g10', { authored: true, intensity: 40, range: 8, shadows: true, pos: [0, 2.4, 0.5] }); await passes();
     const maskOf = (key) => rigDebug().shadows.places.find((x) => x.holder === key)?.casterMask ?? null;
@@ -204,7 +204,7 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   check('…and a disposed body leaves the budget', !casterDebug().casterList.some((c) => c.id.startsWith('body:walker')));
   // G8 a body that wears a lamp counts as shadowed only while one of its lamps casts: with lamp shadows shed (the
   // governor's last rung) or no place left for it, it keeps its ground cue (cold read F4, 12-08)
-  { const { shedLampShadows } = await import('../../client/lib/render/lightrig.js');
+  { const { shedLampShadows } = await import('../../client/lib/render/light-rig.js');
     const lit = new Avatar('lampwearer', glowingVrm(), {}); await passes();
     const cueOf = async () => { lit.update(1 / 60, t); return lit.shadow.visible || lit.groundDecal.visible; };
     const { sun } = await import('../stubs/core-stub.mjs'), sun0 = sun.intensity;
@@ -218,7 +218,7 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
 console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on three\'s DecalGeometry (groundecal.js); the flat sprite past the cap');
 { const { settings } = await import('../../client/lib/settings.js');
   const C = await import('../../client/lib/colliders.js');
-  const { groundDecalStats, DECAL } = await import('../../client/lib/avatar/groundecal.js');
+  const { groundDecalStats, DECAL } = await import('../../client/lib/avatar/ground-decal.js');
   settings.set('shadows.groundCue', 'blob');
   const placed = [];
   const put = (id, geo, at, rot = [0, 0, 0], collide = 'box') => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial()); m.position.set(...at); m.rotation.set(...rot); m.updateMatrixWorld(true); C.fitCollider(id, m, { collide }); placed.push([id, m]); return m; };
@@ -335,7 +335,7 @@ console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on thre
 
 console.log('\nTHE DEFAULT GROUND IS A PLANE -- the decal on a world with no terrain (cold read F5, 12-08)');
 // A PLACED DECAL'S PATCH (render/decalpatch.js; the `decal` component), the same idea for a box at any angle
-{ const { clipInto, patchGeometry } = await import('../../client/lib/render/decalpatch.js');
+{ const { clipInto, patchGeometry } = await import('../../client/lib/render/decal-patch.js');
   const half = new THREE.Vector3(0.5, 0.4, 0.5), I = new THREE.Matrix4(), cut = (g, m = I) => { const out = []; return { fits: clipInto(out, g, m, half), out }; };
   const tri = (o) => { let a = 0; for (let i = 0; i < o.length; i += 18) { const [p, q, r] = [0, 6, 12].map((k) => new THREE.Vector3(o[i + k], o[i + k + 1], o[i + k + 2])); a += q.sub(p).cross(r.sub(p)).length() / 2; } return a; };
   // a drum lying on its side under the box: only its upper face, no wider than the box, its own round normals kept
@@ -349,7 +349,7 @@ console.log('\nTHE DEFAULT GROUND IS A PLANE -- the decal on a world with no ter
   const g = patchGeometry(flat.out, half, I), P = g.attributes.position, U = g.attributes.uv; let worst = 0; for (let i = 0; i < P.count; i++) worst = Math.max(worst, Math.abs(U.getX(i) - (P.getX(i) + 0.5)), Math.abs(U.getY(i) - (0.5 - P.getZ(i))));
   check('DP3 the picture lies with its right along +X and its top toward -Z, edge to edge', worst < 1e-6, worst);
 }
-{ const { buildGroundPatch, groundDecalStats } = await import('../../client/lib/avatar/groundecal.js');
+{ const { buildGroundPatch, groundDecalStats } = await import('../../client/lib/avatar/ground-decal.js');
   // core.js's default ground: a 96-wedge disc out to 120 m and a ring to 260 m, drawn round the eye by its vertex shader,
   // so on the CPU it stands at the origin; it is marked as the endless plane it draws
   const disc = new THREE.Mesh(new THREE.CircleGeometry(120, 96).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());

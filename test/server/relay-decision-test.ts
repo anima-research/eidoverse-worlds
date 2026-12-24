@@ -2,7 +2,7 @@
 // table in test/server/sfu-adapter-test.ts. bun test/server/relay-decision-test.ts
 import { relayIdentity, parseRelayIdentity, nextIncarnation,
   subscriptionActive, applyConsentUpdate,
-} from "../../server/relaydecision.ts";
+} from "../../server/relay-decision.ts";
 import { bootIncarnation } from "../../server/transport.ts";
 import { scratch } from "../gate/common.ts";
 import { readFileSync, rmSync } from "node:fs";

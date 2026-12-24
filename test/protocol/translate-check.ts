@@ -31,10 +31,10 @@ import { reportV1World } from "../../tools/import-v1/world.ts";
 import * as LAMPS from "../../tools/import-v1/lamps.ts";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-import * as PE from "../../shared/particle_effects.js";
+import * as PE from "../../shared/particle-effects.js";
 import * as R from "../../shared/protocol/roles.js";
 import { sha256 } from "../../shared/protocol/hash.js";
-import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
+import { COMPONENTS, materialize } from "../../shared/protocol/component-spec.js";
 const LIGHT_D = materialize("light", {}).value;   // a point's defaults written in (intensity is by kind: the registry's when rules)
 import * as ACC from "../../shared/protocol/access.js";
 import * as FOLD1 from "../../tools/import-v1/fold.js";

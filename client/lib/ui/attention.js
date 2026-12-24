@@ -1,4 +1,4 @@
-import { audioContext } from '../audio/audioctx.js';
+import { audioContext } from '../audio/audio-ctx.js';
 import { createAttentionGate } from './attention-policy.js';
 
 const KEY = 'ew-attention';

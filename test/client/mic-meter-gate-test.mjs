@@ -17,7 +17,7 @@ mock.module(at('../../client/lib/ui/ui.js'), () => ({
 }));
 // ttsrow.js is the real module: its tick is a row of the audio panel built by its own build(), and the teardown loop below clicks it
 let level = 0;   // the RMS the stub microphone hears
-mock.module(at('../../client/lib/audio/audioctx.js'), () => ({
+mock.module(at('../../client/lib/audio/audio-ctx.js'), () => ({
   audioContext: () => ({
     currentTime: 0, sampleRate: 48000, state: 'running',
     createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData(buf) { buf.fill(level); }, connect() {}, disconnect() {} }),
@@ -30,9 +30,9 @@ mock.module(at('../../client/lib/audio/audioctx.js'), () => ({
 mock.module(at('../../client/lib/net.js'), () => ({ say: () => {}, sendTyping: () => {}, sendRequest: async () => ({ ok: true }), net: {} }));
 
 localStorage.clear();
-const vc = await import('../../client/lib/audio/voiceconsent.js');
-const { initAudioPanel } = await import('../../client/lib/audio/audiopanel.js');
-const ms = await import('../../client/lib/audio/micstate.js');
+const vc = await import('../../client/lib/audio/voice-consent.js');
+const { initAudioPanel } = await import('../../client/lib/audio/audio-panel.js');
+const ms = await import('../../client/lib/audio/mic-state.js');
 // the transport carries whatever lane it is given: this suite is the gate's side (mic-room-hears-test.mjs runs the real one)
 ms.setLaneCarrier?.(() => true);
 const track = { kind: 'audio', enabled: true, stop() {} };

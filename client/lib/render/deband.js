@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Fn, vec2, vec3, vec4, dot, fract, uniform, screenCoordinate } from 'three/tsl';
 import { settings } from '../settings.js';
-import { keepPanels } from './panelmark.js';
+import { keepPanels } from './ui-tonemap-bypass.js';
 
 const uDeband = uniform(settings.effective('render.debanding') ? 1 : 0);
 settings.subscribe('render.debanding', (v) => { uDeband.value = v ? 1 : 0; });

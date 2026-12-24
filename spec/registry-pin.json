@@ -109,7 +109,7 @@
    ]
   },
   "absentMeans": {
-   "shape": "its size decides, for each reader: physics collides it as its measured box; walking uses its triangles (mesh) when it is room-scale (footprint ≥ 16 m² and ≥ 2.2 m tall) or floor-shaped and uneven (footprint ≥ 2 m², ≤ 1.0 m tall, its box top > 0.10 m above its surface), else its box (shared/supportclass.js)",
+   "shape": "its size decides, for each reader: physics collides it as its measured box; walking uses its triangles (mesh) when it is room-scale (footprint ≥ 16 m² and ≥ 2.2 m tall) or floor-shaped and uneven (footprint ≥ 2 m², ≤ 1.0 m tall, its box top > 0.10 m above its surface), else its box (shared/support-class.js)",
    "enabled": "true: it is solid",
    "blocks": "everything: bodies, hulls and things",
    "layer": "[1] (Godot's default): every mover that scans the default layer (bodies and things always; a hull by its own mask)",
@@ -3041,7 +3041,7 @@
    "octaves": "noise octaves (1–8)",
    "frequency": "noise frequency",
    "layers": "its colour layers, at most 8: [{color: 0xRRGGBB (sRGB), repeat: tiles across its size}]",
-   "features": "placed shapes over the base, in order (at most 64): {type: hill|ridge|flatten, …} (shared/terrainshape.js)",
+   "features": "placed shapes over the base, in order (at most 64): {type: hill|ridge|flatten, …} (shared/terrain-shape.js)",
    "heightmap": "an uploaded grayscale grid as the base: {grid: 'store/heightmaps/<hash>.json', min, max} (m)"
   },
   "units": {
@@ -3116,7 +3116,7 @@
   "absentMeans": {
    "color": "0x1d5a6e",
    "opacity": "0.82",
-   "kind": "decided from the ground it fills (shared/waterkind.js)",
+   "kind": "decided from the ground it fills (shared/water-kind.js)",
    "flow": "still: no current",
    "level": "on @world never (it is required there); on a thing, its zone's top",
    "waves": "a flat surface",
@@ -3310,7 +3310,7 @@
    "energy": "× the baked bounce light, 0..16 (Godot's word: VoxelGIData.energy and LightmapGI's energy scale their bake)",
    "spacing": "metres between light probes, 0.25..8 (Unity probe spacing): past 1,000 probes they stand wider apart",
    "bounces": "how many times light bounces after the first hit, 0..2 (0: lamp light off the first surface only)",
-   "bake": "a stored bake, sha256:<64 hex> of its file (shared/gibake.js): made in a browser by whoever may edit the volume, with the Bake GI volume button on its card. Where the room has static lamps (light.bakeMode) it also holds their own light, and names a lightmap for the room's still, flat-faced meshes. When something in the room changes it is out of date, and is shown until somebody bakes again. If the box is resized it is not shown"
+   "bake": "a stored bake, sha256:<64 hex> of its file (shared/gi-bake.js): made in a browser by whoever may edit the volume, with the Bake GI volume button on its card. Where the room has static lamps (light.bakeMode) it also holds their own light, and names a lightmap for the room's still, flat-faced meshes. When something in the room changes it is out of date, and is shown until somebody bakes again. If the box is resized it is not shown"
   },
   "units": {
    "spacing": "m",

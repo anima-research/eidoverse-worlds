@@ -3,19 +3,19 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { TRUST_NAMES } from "../../server/config.ts";
-import { OPERATOR_BIND } from "../../server/oldworlds.ts";
+import { OPERATOR_BIND } from "../../server/old-worlds.ts";
 import { directoryFor, foldName, idOfBytes, ACCOUNT_SHAPE, type Entry } from "../../server/directory.ts";
-import { mainKnowledge, type Known } from "../../server/mainknew.ts";
-import { recogniseOwner } from "../../server/ownerrecognise.ts";
+import { mainKnowledge, type Known } from "../../server/old-known-accounts.ts";
+import { recogniseOwner } from "../../server/owner-recognise.ts";
 import { agentTokens, HN_ISS } from "../../server/auth.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
-import { custodyFileIn } from "../../server/keyfiles.ts";
+import { custodyFileIn } from "../../server/key-files.ts";
 import { seal, operatorRepair } from "../../shared/protocol/authority.js";
 import { emptyState as v1Empty, foldEntry } from "./fold.js";
-import { openLive } from "../../server/livehost.ts";
-import { ENGINE_CATALOGUE, warm } from "../../server/modelcatalogue.ts";
+import { openLive } from "../../server/live-host.ts";
+import { ENGINE_CATALOGUE, warm } from "../../server/model-catalogue.ts";
 import { readLog, fold, digest, keyOk } from "../../shared/protocol/fold.js";
-import { simFold } from "../../shared/protocol/simlayer.js";
+import { simFold } from "../../shared/protocol/sim-layer.js";
 import { translate, TRANSLATOR, translatorVersion, DROPPED, deferredFeatures, deferredRefusal, watchGrants, watchRefusal, roleCollisionRefusal, redactRoleCollision, accountIn, isAccount, isAccountName } from "./translate-v1.js";
 import { sha256 } from "../../shared/protocol/hash.js";
 import { jcs } from "../../shared/protocol/fold.js";
@@ -23,7 +23,7 @@ import { idWithName } from "../../shared/protocol/names.js";
 import { putBlobFile } from "../../server/durable.ts";
 import { v1FoldBuild } from "./build.ts";
 import { provenanceAt } from "../../server/provenance.ts";
-import { contentAddressOf, recordEido, storeNameMatches } from "../../server/eidoindex.ts";
+import { contentAddressOf, recordEido, storeNameMatches } from "../../server/eido-index.ts";
 
 type Any = any;
 
@@ -128,7 +128,7 @@ function identitySalt(worldsDir: string, sourceSha256: string): { salt: Buffer; 
 }
 const sha256Hex = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex");
 
-/** The old world's owners as an upgrade checks them (server/ownerrecognise.ts; the server holds them in its access index, world.ts owners-of): the v1 fold's final owner
+/** The old world's owners as an upgrade checks them (server/owner-recognise.ts; the server holds them in its access index, world.ts owners-of): the v1 fold's final owner
  *  roles, each through the translation's own identity mapper (mints no identity, writes none; the host's custody key, if none yet, is minted). Accounts stay in this process. */
 export function oldOwners(srcDir: string) {
   const srcBytes = fs.readFileSync(path.join(srcDir, "log.jsonl")), { old } = readOld(srcBytes);

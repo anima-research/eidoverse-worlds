@@ -91,16 +91,16 @@ const MUTANTS = [
   ["a hidden thing's script told as a name of its own", "shared/protocol/perceive.js", "!sees(actor.slice(7)) ? WORLD_SCRIPT : actor);", "!sees(actor.slice(7)) ? \"world\" : actor);", ["WB8"]],
   ["a world without proximity speech gets the raw log", "server/speech-gate.ts", "        if (mine !== wired) { this.sendRuns(c, from, entries, mine, allNames); continue; }", "", ["WB9"]],
   ["a connection with no identity inspects", "server/sight.ts", "  inspects(c: Client): boolean { return !!c.actorId && inspects(", "  inspects(c: Client): boolean { return !c.actorId || inspects(", ["WB9"]],
-  ["the body-inbox frame sent raw", "server/worldlog.ts", "messages: inboxSeen(this.live, who, fresh) }", "messages: fresh }", ["WB11"]],
+  ["the body-inbox frame sent raw", "server/world-log.ts", "messages: inboxSeen(this.live, who, fresh) }", "messages: fresh }", ["WB11"]],
   ["the debug frame's scripts roster told to everyone", "server/messages.ts", "events: (all ? c.world.scripts.list() : []).map(", "events: c.world.scripts.list().map(", ["WB12"]],
   ["a script's debug log told to everyone", "server/messages.ts", "const b = all ? c.world.scripts.inspect(", "const b = true ? c.world.scripts.inspect(", ["WB12"]],
   ["others' debug lines told to everyone", "server/messages.ts", " && (all || (!!c.actorId && e.actor === c.actorId && e.inspects === false)))", ")", ["WB12"]],
   ["the frame broadcast's poses sent as they are", "server/server.ts", "c.ws.send(seen !== data && !w.sight.inspects(c) ? seen : data);", "c.ws.send(data);", ["WB13"]],
   ["the join's present poses sent as they are", "server/server.ts", "pose: w.sight.poseFor(c, settledPose(o.lastPose)),", "pose: settledPose(o.lastPose),", ["WB13"]],
   ["a booth's label told to a listener who doesn't perceive it", "server/speech-gate.ts", "const named = (v: any) => (v && this.w.sight && !this.w.sight.perceives(c, v.id) ?", "const named = (v: any) => (false ?", ["WB14"]],
-  ["a viewer is offered video of a screen it doesn't perceive", "server/videosources.ts", "  const v = perceives(c, c.world, msg.id) ? videoOf(c.world, msg.id) : undefined;", "  const v = videoOf(c.world, msg.id);", ["WB15"]],
-  ["a session outlives its screen being hidden", "server/videosources.ts", "boundOf(s.world, s.entity) !== s.bound || !perceives(s.client, s.world, s.entity)) await", "boundOf(s.world, s.entity) !== s.bound) await", ["WB15"]],
-  ["an offer whose screen is hidden while it connects is answered", "server/videosources.ts", "boundOf(world, msg.id) !== bound || !perceives(c, world, msg.id) ||", "boundOf(world, msg.id) !== bound ||", ["WB15"]],
+  ["a viewer is offered video of a screen it doesn't perceive", "server/video-sources.ts", "  const v = perceives(c, c.world, msg.id) ? videoOf(c.world, msg.id) : undefined;", "  const v = videoOf(c.world, msg.id);", ["WB15"]],
+  ["a session outlives its screen being hidden", "server/video-sources.ts", "boundOf(s.world, s.entity) !== s.bound || !perceives(s.client, s.world, s.entity)) await", "boundOf(s.world, s.entity) !== s.bound) await", ["WB15"]],
+  ["an offer whose screen is hidden while it connects is answered", "server/video-sources.ts", "boundOf(world, msg.id) !== bound || !perceives(c, world, msg.id) ||", "boundOf(world, msg.id) !== bound ||", ["WB15"]],
   ["WB18 look skips levelFor gate (counts and lists hidden things)", "shared/protocol/authority/reads.js", "if (n > 64 || levelFor(real, eff, id, actor) === \"none\") return;", "if (n > 64) return;", ["WB18"]],
   ["WB18 look skips perceivedRecord projection (leaks secret actions)", "shared/protocol/authority/reads.js", "const told = order.slice(0, lim); st = seenAround(real, told.map(([id]) => id));", "const told = order.slice(0, lim); st = real;", ["WB18"]],
   ["WB18 levelFor upgrades basic readers past see", "shared/protocol/perceive.js", "return perceivable(st, id) ? \"see\" : \"none\";", "return perceivable(st, id) ? \"edit\" : \"none\";", ["WB18"]],
@@ -121,7 +121,7 @@ const { handleTool } = await import(ENGINE + "/mcpl/tools.ts");
 const { makeReplica } = await import(ENGINE + "/shared/protocol/replica.js");
 const { readLog, REDACTED } = await import(ENGINE + "/shared/protocol/fold.js");
 const { chainStep } = await import(ENGINE + "/shared/protocol/authority/storage.js");
-const { wireEntry } = await import(ENGINE + "/server/worldlog.ts");
+const { wireEntry } = await import(ENGINE + "/server/world-log.ts");
 const { VIEW_MS } = await import(ENGINE + "/server/sight.ts");
 
 const root = scratch("perceive");

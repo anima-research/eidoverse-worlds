@@ -27,7 +27,7 @@ import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.t
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
-import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
+import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/lab-models.js";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { scratchState, startServer } from "../harness/harness.ts";
 
@@ -39,8 +39,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the credential declares for you", "server/server.ts", "c.tokenVerified = true; }", "c.tokenVerified = true; c.declares = \"agent\"; }", ["D1", "D2"]],
   ["the enrolment declares a person", "server/server.ts", "c.tokenVerified = true; }", "c.tokenVerified = true; c.declares = c.declares ?? \"person\"; }", ["D1", "D2"]],
   ["any value is a declaration", "server/server.ts", "return typeof v === \"string\" && /^[a-z][a-z0-9-]{0,31}$/.test(v) ? v : null;", "return v == null ? null : String(v);", ["D3"]],
-  ["a say carries its sender's declaration into the log", "server/requestwire.ts", "const r = await w.log.request(cap.actorId, verb, args, () => { if", "const r = await w.log.request(cap.actorId, verb, verb === \"say\" && c.declares ? { ...args, text: `${args.text} ${JSON.stringify({ declares: c.declares })}` } : args, () => { if", ["D7"]],
-  ["a say carries its sender's agent flag into the log", "server/requestwire.ts", "const r = await w.log.request(cap.actorId, verb, args, () => { if", "const r = await w.log.request(cap.actorId, verb, verb === \"say\" && c.declares ? { ...args, text: `${args.text} ${JSON.stringify({ agent: true })}` } : args, () => { if", ["D7"]],
+  ["a say carries its sender's declaration into the log", "server/request-wire.ts", "const r = await w.log.request(cap.actorId, verb, args, () => { if", "const r = await w.log.request(cap.actorId, verb, verb === \"say\" && c.declares ? { ...args, text: `${args.text} ${JSON.stringify({ declares: c.declares })}` } : args, () => { if", ["D7"]],
+  ["a say carries its sender's agent flag into the log", "server/request-wire.ts", "const r = await w.log.request(cap.actorId, verb, args, () => { if", "const r = await w.log.request(cap.actorId, verb, verb === \"say\" && c.declares ? { ...args, text: `${args.text} ${JSON.stringify({ agent: true })}` } : args, () => { if", ["D7"]],
   ["the old agent key declares", "server/server.ts", "c.declares = declarationOf(msg.declares) ?? undefined;", "c.declares = declarationOf(msg.declares) ?? (msg.agent ? \"agent\" : undefined);", ["D5"]],
   ["arrive drops the declaration", "server/server.ts", "...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c),", "session: presenceSession(c),", ["D3", "D4"]],
   ["present drops the declaration", "server/server.ts", "pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}),", "pose: w.sight.poseFor(c, settledPose(o.lastPose)),", ["D3", "D4"]],
@@ -48,16 +48,16 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the agent declares nothing", "mcpl/agent.ts", "process.env.AGENT_DECLARES ?? \"agent\";", "process.env.AGENT_DECLARES ?? \"\";", ["D8"]],
   ["the agent reads the old key", "mcpl/agent.ts", "this.rememberBody(msg.id, msg.avatar, null, msg.declares);", "this.rememberBody(msg.id, msg.avatar, null, !!msg.agent);", ["D8"]],
   ["the browser reads the old key", "client/lib/net.js", "ensureRemote(msg.id, msg.avatar, { declares: msg.declares ?? null, authority: true });", "ensureRemote(msg.id, msg.avatar, { declares: msg.agent ? 'agent' : null, authority: true });", ["D9"]],
-  ["move takes client again", "shared/protocol/verbspec.js", "teleport: { type: \"bool\", doc: \"jump there", "client: { type: \"string\", doc: \"a presence claim\" }, teleport: { type: \"bool\", doc: \"jump there", ["M1"]],
-  ["the track keeps a client kind", "shared/protocol/authority/bodyverbs.js", "tokens: TRACK.cap, ...(size ? { size } : {})", "tokens: TRACK.cap, client: \"agent\", ...(size ? { size } : {})", ["M1"]],
-  ["the browser sends client", "client/lib/thingphysics.js", "sendRequest('move', { to: to.map(r3) });", "sendRequest('move', { to: to.map(r3), client: 'human' });", ["M2"]],
-  ["a say's trio by kind (doc)", "shared/protocol/verbspec.js", "spoken: { type: \"any\", doc: \"true: the words were voice-performed", "spoken: { type: \"any\", doc: \"true: a voice leg performs it (an agent)", ["V1"]],
+  ["move takes client again", "shared/protocol/verb-spec.js", "teleport: { type: \"bool\", doc: \"jump there", "client: { type: \"string\", doc: \"a presence claim\" }, teleport: { type: \"bool\", doc: \"jump there", ["M1"]],
+  ["the track keeps a client kind", "shared/protocol/authority/body-verbs.js", "tokens: TRACK.cap, ...(size ? { size } : {})", "tokens: TRACK.cap, client: \"agent\", ...(size ? { size } : {})", ["M1"]],
+  ["the browser sends client", "client/lib/hand-actions.js", "sendRequest('move', { to: to.map(r3) });", "sendRequest('move', { to: to.map(r3), client: 'human' });", ["M2"]],
+  ["a say's trio by kind (doc)", "shared/protocol/verb-spec.js", "spoken: { type: \"any\", doc: \"true: the words were voice-performed", "spoken: { type: \"any\", doc: \"true: a voice leg performs it (an agent)", ["V1"]],
   ["§6a gone", "spec/PROTOCOL.md", "## 6a. One kind of participant", "## 6a. Participants", ["X1"]],
   ["§8 agent-shaped again", "docs/guide/SCRIPTS.md", "one minted-shaped (`u-` and 20 lowercase) and one of another valid shape", "one person-shaped (`u-` and 20 lowercase) and one agent-shaped", ["X2"]],
-  ["verbspec: arrival on the record", "shared/protocol/verbspec.js", "Arriving is presence (nothing is logged); teleport: true is an act on the record, and can't carry things", "Your first move (arriving) and teleport: true are acts on the record, and can't carry things", ["X3"]],
+  ["verbspec: arrival on the record", "shared/protocol/verb-spec.js", "Arriving is presence (nothing is logged); teleport: true is an act on the record, and can't carry things", "Your first move (arriving) and teleport: true are acts on the record, and can't carry things", ["X3"]],
   ["WIRE: the agent flag", "docs/reference/WIRE.md", "`{world, id?, token?, avatar?, surface?, spectate?, declares?, renderer?", "`{world, id?, token?, avatar?, surface?, spectate?, agent?, renderer?", ["X5"]],
-  ["whois infers a kind", "server/requestwire.ts", "...(said.has(id) ? { declares: said.get(id) } : {}),", "kind: dir.entry(id)?.subs?.some((x) => /^(agent|aid1):/.test(x)) ? \"agent\" : \"person\",", ["W1"]],
-  ["whois drops the declaration", "server/requestwire.ts", "...(said.has(id) ? { declares: said.get(id) } : {}),", "", ["W1"]],
+  ["whois infers a kind", "server/request-wire.ts", "...(said.has(id) ? { declares: said.get(id) } : {}),", "kind: dir.entry(id)?.subs?.some((x) => /^(agent|aid1):/.test(x)) ? \"agent\" : \"person\",", ["W1"]],
+  ["whois drops the declaration", "server/request-wire.ts", "...(said.has(id) ? { declares: said.get(id) } : {}),", "", ["W1"]],
   ["the directory infers a kind", "server/directory.ts", "return add({ name, subs: [sub], kind: \"account\", since: now() }); }", "return add({ name, subs: [sub], kind: (/^(agent|aid1):/.test(sub) ? \"agent\" : \"human\") as any, since: now() }); }", ["W1"]],
   ["the whois tool says a kind", "mcpl/tools.ts", "the word they declare for themselves if they declared one while here", "what they are (person, agent, guest)", ["W2"]],
   ["an old file's kind is kept", "server/directory.ts", "for (const [id, e] of Object.entries(d.ids)) index(id, unkind(e));", "for (const [id, e] of Object.entries(d.ids)) index(id, e);", ["W3"]],
@@ -65,8 +65,8 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the notes say unseated", "shared/protocol/authority/gate.js", "({ who: u.who, vacated: true, socket: u.socket,", "({ who: u.who, unseated: true, seat: u.socket,", ["O1"]],
   ["presence keeps seats", "shared/protocol/authority/occupants.js", "(w.presence.occupants ??= {})[who]", "(w.presence.seats ??= {})[who]", ["O1"]],
   ["no read-both for an old presence file", "shared/protocol/authority/storage.js", "if (w.presence.seats && !w.presence.occupants) w.presence.occupants = w.presence.seats;", "", ["O2"]],
-  ["body kind seat again", "shared/protocol/authority/bodyconsent.js", "\"drag\", \"occupy\", \"carry\"]", "\"drag\", \"seat\", \"carry\"]", ["O3"]],
-  ["sockbody reads seat", "shared/sockbody.js", "typeof u.socket === 'string' && u.socket === mount.to", "typeof u.seat === 'string' && u.seat === mount.to", ["O4"]],
+  ["body kind seat again", "shared/protocol/authority/body-consent.js", "\"drag\", \"occupy\", \"carry\"]", "\"drag\", \"seat\", \"carry\"]", ["O3"]],
+  ["sockbody reads seat", "shared/socket-body.js", "typeof u.socket === 'string' && u.socket === mount.to", "typeof u.seat === 'string' && u.seat === mount.to", ["O4"]],
   ["CONTROL (no-op: must stay green)", "server/server.ts", "import { requestHandler, actorOf as actorIdOf,", "import { requestHandler,  actorOf as actorIdOf,", []],
 ];
 const runSelf = selfRunner("test/protocol/parity-check.ts");
@@ -141,7 +141,7 @@ const D = await import(TREE + "shared/protocol/authority.js");
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
-const VS = await import(TREE + "shared/protocol/verbspec.js");
+const VS = await import(TREE + "shared/protocol/verb-spec.js");
 function openWorld(name: string) {
   const logPath = path.join(root, "worlds", `${name}.jsonl`), storeDir = path.join(root, "store");
   const entries = F.readLog(readLogBytes(logPath)).map(D.posAt);
@@ -214,7 +214,7 @@ const cases: Case[] = [
       return { r: one(r), m: one(m), i: one(i), words: /"(person|agent|human)"/.test(JSON.stringify([r, m, i])), dirKinds: files.some((t) => /"kind":\s*"(agent|human)"/.test(t)), dirs: files.length }; },
     good: (o) => !!o.r && !!o.m && !!o.i && ![o.r, o.m, o.i].some((p: any) => "kind" in p) && !o.words && o.m.declares === "ai" && !("declares" in o.r) && !("declares" in o.i) && o.dirs > 0 && !o.dirKinds },
   { id: "W2", what: "…and nothing user-facing reads a person/agent kind from whois: no KIND_WORD in requestwire, the chat line and the agent's whois tool say a declared word, not \"(an agent)\" or \"(person, agent, guest)\"; the founding gate reads the account, never a directory kind", run() {
-      const rw = readText("server/requestwire.ts"), h = readText("client/lib/ui/commands/handlers.js"), t = readText("mcpl/tools.ts"), d = readText("server/directory.ts");
+      const rw = readText("server/request-wire.ts"), h = readText("client/lib/ui/commands/handlers.js"), t = readText("mcpl/tools.ts"), d = readText("server/directory.ts");
       return { kindWord: /KIND_WORD/.test(rw), dirKind: /\?\.kind === "agent"/.test(rw), chat: /\(an agent\)/.test(h), tool: /person, agent, guest/.test(t) || /\$\{p\.kind\}/.test(t), infer: /kindOfSub|kind: agent \?/.test(d) }; },
     good: (o) => !o.kindWord && !o.dirKind && !o.chat && !o.tool && !o.infer },
   { id: "W3", what: "…a directory file written before keeps no inferred kind: its \"agent\"/\"human\" entries read as \"account\"", async run() {
@@ -249,11 +249,11 @@ const cases: Case[] = [
   { id: "O3", what: "…body consent's kind is `occupy` (`seat` is no kind), and the reach that bounds taking any station is OCCUPY_REACH (no SIT_REACH/SEAT_REACH)", async run(s) {
       s.call("olive", "create-world", { title: s.name }); s.call("olive", "move", { to: [0, 0, 0] }); s.call("vic", "move", { to: [0.5, 0, 0] });
       const occ = s.call("olive", "body", { to: "vic", kind: "occupy" }), seat = s.call("olive", "body", { to: "vic", kind: "seat" });
-      const SK = await import(TREE + "shared/sockbody.js"); const C = await import(TREE + "shared/protocol/consent.js");
+      const SK = await import(TREE + "shared/socket-body.js"); const C = await import(TREE + "shared/protocol/consent.js");
       return { occ: show(occ), seat: show(seat), reach: !!SK.OCCUPY_REACH, old: "SIT_REACH" in SK || "SEAT_REACH" in SK, cls: C.KIND_CLASS?.occupy ?? null, oldCls: C.KIND_CLASS?.seat ?? null }; },
     good: (o) => !/^refused shape/.test(o.occ) && /^refused shape/.test(o.seat) && o.reach && !o.old && o.cls === "displace" && o.oldCls === null },
   { id: "O4", what: "…the readers and the words follow: sockbody's vacatedAt/vacatedFromMine read `socket`, the browser and the agent read `vacated`, the spec, AGENTS.md, docs/guide/SCRIPTS.md and docs/reference/WIRE.md say `vacated {socket, …}` and never `unseated`, and the version history records it", async run() {
-      const SK = await import(TREE + "shared/sockbody.js"); const lb = readText("client/lib/player/localbody.js"), ag = readText("mcpl/agent.ts"), md = readText("spec/PROTOCOL.md"), a = readText("AGENTS.md"), sc = readText("docs/guide/SCRIPTS.md"), wi = readText("docs/reference/WIRE.md");
+      const SK = await import(TREE + "shared/socket-body.js"); const lb = readText("client/lib/player/local-body.js"), ag = readText("mcpl/agent.ts"), md = readText("spec/PROTOCOL.md"), a = readText("AGENTS.md"), sc = readText("docs/guide/SCRIPTS.md"), wi = readText("docs/reference/WIRE.md");
       return { mine: SK.vacatedFromMine?.({ socket: "s1" }, { to: "s1" }) === true && SK.vacatedFromMine?.({ seat: "s1" }, { to: "s1" }) === false, at: JSON.stringify(SK.vacatedAt?.({ at: [1, 2, 3] })),
         lb: /m\?\.type === 'vacated'/.test(lb) && !/'unseated'/.test(lb), ag: /m\.type === "vacated"/.test(ag) && !/"unseated"/.test(ag),
         docs: [md.slice(0, md.indexOf("## Version history")), a, sc, wi].every((t) => !/\bunseat/i.test(t)) && /`vacated \{socket, by,\s+why, at\}`/.test(md) && /`vacated`/.test(a) && /`vacated \{socket, host\?, by, why, at\?\}`/.test(wi), vh: /occupy/.test(md.slice(md.indexOf("## Version history")) + readText("spec/history/PRE-RELEASE-RENAMES.md")) }; },
@@ -309,7 +309,7 @@ const cases: Case[] = [
       return { a: show(a), keys: body ? Object.keys(body) : null, c: show(c), spec: Object.keys(VS.VERBSPEC?.move?.args ?? {}) }; },
     good: (o) => o.a === "ok" && Array.isArray(o.keys) && !o.keys.includes("client") && /^refused unknown-arg/.test(o.c) && o.spec.includes("to") && !o.spec.includes("client") },
   { id: "M2", what: "…and nobody sends it: the browser's arrival (thingphysics.js) and the agent's moves (agent.ts) carry no client", run() {
-      const tp = readText("client/lib/thingphysics.js"), ag = readText("mcpl/agent.ts");
+      const tp = readText("client/lib/hand-actions.js"), ag = readText("mcpl/agent.ts");
       return { tp: /client: '(human|agent)'/.test(tp), ag: /client: "(human|agent)"/.test(ag), tpMoves: (tp.match(/sendRequest\('move'/g) ?? []).length }; },
     good: (o) => !o.tp && !o.ag && o.tpMoves >= 2 },
   // ---------------- V: the spoken trio is anyone's ----------------
@@ -332,7 +332,7 @@ const cases: Case[] = [
         s31: /§6a/.test(s31) && /shape MUST NOT encode what holds it/.test(s31), s5: /the same way for every kind of\s+body/.test(s5) && /Arriving is presence/.test(s5) }; },
     good: (o) => o.head && o.rules === "123456" && o.r1 && o.r2 && o.r3 && o.tts && o.r4 && o.r5 && o.r6 && o.s31 && o.s5 },
   { id: "X2", what: "(research #18) §8, docs/guide/SCRIPTS.md and scriptaudit.js name the stand-ins by shape (minted-shaped and another valid shape), never person- or agent-shaped, and no script \"greets people and not agents\"", run() {
-      const md = readText("spec/PROTOCOL.md"), sc = readText("docs/guide/SCRIPTS.md"), au = readText("shared/protocol/scriptaudit.js"); const s8 = section(md, /\n## 8\. /);
+      const md = readText("spec/PROTOCOL.md"), sc = readText("docs/guide/SCRIPTS.md"), au = readText("shared/protocol/script-audit.js"); const s8 = section(md, /\n## 8\. /);
       const kindWords = /(person|agent)-\s*shaped|greets people and not\s+agents|stand-ins? of (different|another) KINDS?\b/i;
       return { s8: /one minted-shaped \(`u-` and 20 lowercase\) and one of another valid shape/.test(sc) && /auditor's re-run of a script is a\s+check/.test(s8),   // the procedure is docs/guide/SCRIPTS.md since the house's view (#260 10-20)
         md: kindWords.test(md), sc: kindWords.test(sc), au: kindWords.test(au), scMint: /minted-shaped/.test(sc), auMint: /minted-shaped/.test(au) }; },

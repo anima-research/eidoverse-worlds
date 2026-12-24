@@ -45,7 +45,7 @@ const {
   fitSupportBox, removeCollider, resolveColliders, surfaceUnder,
 } = await import('../../client/lib/colliders.js');
 const { planStructure, collisionBoxes } = await import('../../shared/structure.js');
-const { transformOf: structureTf } = await import('../../client/lib/realize/structuretf.js');
+const { transformOf: structureTf } = await import('../../client/lib/realize/structure-tf.js');
 
 const S = suite("structure-collider");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);

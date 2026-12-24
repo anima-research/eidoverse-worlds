@@ -31,7 +31,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) =
 
 const stubs = await import("../stubs/remotes-stubs.mjs");
 const { mock } = await import("bun:test");
-for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp_view", "boot", "ui/ui", "avatar/avatar", "xr/xrbody"]) {   // xrbody: remotes.js imports applyRemoteXR/resetFingers (VR PR); its cone reaches xr.js
+for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp-view", "boot", "ui/ui", "avatar/avatar", "xr/xr-body"]) {   // xrbody: remotes.js imports applyRemoteXR/resetFingers (VR PR); its cone reaches xr.js
   mock.module(`${import.meta.dir}/../../client/lib/${m}.js`, () => stubs);
 }
 const remotesMod = await import("../../client/lib/player/remotes.js");
@@ -287,7 +287,7 @@ console.log("\n━━ #530: ping→pong, server presence stalled transitions, sn
 console.log("\n━━ distance guard (#559): 1.0 m from viewer head, headset/agent xr hands & desktop body, nameplate + ghost marker, VR exit, rotation, toggle off ━━");
 {
   const { updateRemotes, pushPose, serverNow } = await import("../../client/lib/player/remotes.js") as any;
-  const { setDistanceGuard, distanceGuard, intrudesDistanceGuard, DISTANCE_GUARD_M } = await import("../../client/lib/player/distanceguard.js") as any;
+  const { setDistanceGuard, distanceGuard, intrudesDistanceGuard, DISTANCE_GUARD_M } = await import("../../client/lib/player/distance-guard.js") as any;
   const viewer = { head: [0, 1.5, 0] };
 
   check("distance guard uses its own fixed ~1.0 m radius separate from #524's 0.35 m reach margin", DISTANCE_GUARD_M === 1.0, DISTANCE_GUARD_M);

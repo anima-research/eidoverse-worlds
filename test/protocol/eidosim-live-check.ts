@@ -1,14 +1,14 @@
 // @ts-nocheck
 // test/protocol/eidosim-live-check.ts — eidosim at the authority: who may be knocked, knocked children, a sphere on the live
-// host (K0-K5), and the surfaces of tumbled or laid-down things (K6-K10). openLive is test/harness/labhost.ts's. Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/eidosim-live-check.ts
+// host (K0-K5), and the surfaces of tumbled or laid-down things (K6-K10). openLive is test/harness/lab-host.ts's. Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/eidosim-live-check.ts
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import { request } from "../../shared/protocol/authority.js";
-import { openWorld } from "../harness/filehost.ts";
-import { openLive } from "../harness/labhost.ts";
+import { openWorld } from "../harness/file-host.ts";
+import { openLive } from "../harness/lab-host.ts";
 import { fold, readLog } from "../../shared/protocol/fold.js";
-import { restsOf, worldPose, ENGINES } from "../../shared/protocol/simlayer.js";
-import { simFold } from "../harness/labmodels.js";   // the sim over the lab table (its logs name lab models)
+import { restsOf, worldPose, ENGINES } from "../../shared/protocol/sim-layer.js";
+import { simFold } from "../harness/lab-models.js";   // the sim over the lab table (its logs name lab models)
 import { scratch } from "../gate/common.ts";
 import { labClock } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
@@ -64,7 +64,7 @@ function shoot(W, who = "vic", v = [0, -1, 6]) {   // vic throws crate-1 at tgt
 // K6 (review of b398d7e3 #1): a tumbling engine lays things on their sides, so a surface is read from the full rotation:
 // a lamp placed on a crate resting on its side stands on its true top (yaw-only reading floated it half a crate higher),
 // and what the authority writes composes to a unit rotation
-{ const { worldPose: wp } = await import("../../shared/protocol/simlayer.js");
+{ const { worldPose: wp } = await import("../../shared/protocol/sim-layer.js");
   const qr = (q, v) => { const [x, y, z, w] = q; const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
     return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)]; };
   const root2 = fs.mkdtempSync(root + "/side-") + "/"; let now = 1800000000000; const dir = root2 + "w/"; fs.mkdirSync(dir);

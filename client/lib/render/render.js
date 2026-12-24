@@ -1,9 +1,9 @@
 import { THREE, renderer, scene, camera } from '../core.js';
 import { CONFIG, bus, tee, report } from '../base.js';
-import { DrawBatches } from './draw_batches.js';
-import { warm, warmDepth, P_AMBIENT } from './warmqueue.js';
-import { gpuBegin, gpuEnd } from '../debug/gputime.js';
-import { quadMaterial } from '../xr/quadcolour.js';
+import { DrawBatches } from './draw-batches.js';
+import { warm, warmDepth, P_AMBIENT } from './warm-queue.js';
+import { gpuBegin, gpuEnd } from '../debug/gpu-time.js';
+import { quadMaterial } from '../xr/quad-colour.js';
 import { postPass } from './post.js';
 import { drawMirrors } from './mirrors.js';
 

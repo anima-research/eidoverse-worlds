@@ -88,7 +88,7 @@ try {
 
   // ── G: the ring ──
   const g = await ev(async () => {
-    const xr = await import('./lib/xr/xr.js'); const ui = await import('./lib/ui/ui-dock.js');
+    const xr = await import('./lib/xr/xr.js'); const ui = await import('./lib/ui/dock.js');
     const pins = ui.dockPins().map((p) => ({ id: p.id, icon: p.icon ?? null }));
     const entries = xr.radialEntries(); const ring = xr.makeRadial(entries);
     // a slot "draws its glyph" when its canvas has ink INSIDE the disc beyond the plain panel fill: pixels that differ
@@ -113,7 +113,7 @@ try {
 
   // the laser helpers both D and P use: a ray aimed at DOM point (px, py) of quad `id` (CSS px from the frame's top-left)
   await ev(async () => {
-    const dq = await import('./lib/xr/domquad.js'); const THREE = await import('three');
+    const dq = await import('./lib/xr/dom-quad.js'); const THREE = await import('three');
     const meshOf = (id) => dq.domQuadMesh(id);
     const rayAt = (id, px, py) => {
       const mesh = meshOf(id), fr = dq.domQuadTexture(id).dom.getBoundingClientRect();
@@ -301,7 +301,7 @@ try {
   // eye alone sees (layer 2) far from it. The world is held and each frame read back in the task that drew it
   const e = await ev(async () => {
     window.__iwerDevice.stereoEnabled = true;
-    const { THREE, renderer, camera } = await import('./lib/core.js'), post = await import('./lib/render/post.js'), R = await import('./lib/render/render.js'), pm = await import('./lib/render/panelmark.js'), TSL = await import('three/tsl');
+    const { THREE, renderer, camera } = await import('./lib/core.js'), post = await import('./lib/render/post.js'), R = await import('./lib/render/render.js'), pm = await import('./lib/render/ui-tonemap-bypass.js'), TSL = await import('three/tsl');
     R.setXRCurtain(false);
     await globalThis.__byFrame(() => (renderer.xr.getCamera().cameras[1]?.viewport?.z ?? 0) > 0, 30000);
     R.setWorldHold(true);

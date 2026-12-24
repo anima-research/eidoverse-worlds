@@ -103,7 +103,7 @@ done
 sudo systemd-sysusers eidoverse.conf
 sudo systemd-tmpfiles --create eidoverse.conf
 # bun skips a .env it can't read without a word: a JOIN_TOKEN there would leave the door open
-for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
+for f in .env .env.* services/chat-bridge/.env services/chat-bridge/.env.*; do
   [ ! -e "$f" ] || sudo -u eidoverse test -r "$f" || refuse "$f is not readable by the units' user, eidoverse: move what it sets to /etc/eidoverse/<unit>.env"
 done
 reachable() { if sudo test -e "$1"; then sudo -u eidoverse test -r "$1"; else sudo -u eidoverse test -x "$(dirname "$1")"; fi; }
@@ -125,9 +125,9 @@ changed() { [ -n "$done_at" ] && git diff --quiet "$done_at" "$after" -- "$@" 2>
 if changed client/package.json client/bun.lock; then
   (cd client && "$BUN" install)
 fi
-# mcpl/'s siblings (mcpl-core-ts, which the door imports, and agent-framework) and services/captionbot's: run.ts pins them,
+# mcpl/'s siblings (mcpl-core-ts, which the door imports, and agent-framework) and services/caption-bot's: run.ts pins them,
 # checks them out in .siblings/ (gitignored, so the reset keeps them), builds them, and installs mcpl/ and
-# services/captionbot/ with --frozen-lockfile; at the pin it only re-checks. Every deploy, since a pin can move in run.ts alone. A
+# services/caption-bot/ with --frozen-lockfile; at the pin it only re-checks. Every deploy, since a pin can move in run.ts alone. A
 # plain `bun install` in mcpl/ dropped a missing optional sibling without a word and the door stopped on restart; this
 # fails here instead, under set -e, before the restarts.
 "$BUN" test/gate/run.ts --siblings
@@ -137,10 +137,10 @@ fi
 if changed package.json bun.lock; then
   "$BUN" install
 fi
-# chat bridge (services/chatbridge) — optional service; deps on manifest change,
+# chat bridge (services/chat-bridge) — optional service; deps on manifest change,
 # restarted below only where its unit is installed
-if changed services/chatbridge/package.json services/chatbridge/bun.lock; then
-  (cd services/chatbridge && "$BUN" install)
+if changed services/chat-bridge/package.json services/chat-bridge/bun.lock; then
+  (cd services/chat-bridge && "$BUN" install)
 fi
 
 # Each deploy/*.service the box has installed is re-installed when it differs (docs/operator/RUNNING-A-SERVER.md).

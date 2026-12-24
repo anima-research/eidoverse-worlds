@@ -3,13 +3,13 @@ import path from "node:path";
 import { WORLDS_DIR, BACKUPS_DIR, OPT_DIR, ROOT } from "./config.ts";
 import { worldCaller } from "./auth.ts";
 import { isOperator } from "./operators.ts";
-import { type OldWorldKind, forOperator } from "./oldworlds.ts";
+import { type OldWorldKind, forOperator } from "./old-worlds.ts";
 import { toldOf, unavailable } from "./access.ts";
-import { caseCollidedOperatorText } from "./collided.ts";
-import { OLD_FORMAT_DOC } from "../shared/oldformat.js";
+import { caseCollidedOperatorText } from "./role-conflict.ts";
+import { OLD_FORMAT_DOC } from "../shared/old-format.js";
 import { escapedText } from "../shared/protocol/names.js";
 import type { Client } from "./world.ts";
-import { runOneShot, FORCED } from "./oneshot.ts";
+import { runOneShot, FORCED } from "./one-shot.ts";
 import { detach } from "./detach.ts";
 
 type Any = any;

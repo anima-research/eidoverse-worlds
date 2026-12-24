@@ -1,4 +1,4 @@
-import { BLAST } from "./protocol/physconst.js";
+import { BLAST } from "./protocol/phys-const.js";
 
 const clamp = (v, b) => { const n = v === undefined ? b.dflt : Number(v); return Number.isFinite(n) ? Math.min(b.max, Math.max(b.min, n)) : null; };
 

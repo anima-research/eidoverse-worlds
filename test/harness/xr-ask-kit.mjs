@@ -13,13 +13,13 @@ export async function askKit({ page: openPage = null } = {}) {
   pg.on('pageerror', (e) => errs.push(String(e)));
   // a native dialog in a headset is the bug: record it and dismiss it so the page doesn't hang on it
   pg.on('dialog', (d) => { dialogs.push(`${d.type()}: ${d.message().slice(0, 60)}`); d.dismiss().catch(() => {}); });
-  const xrOn = () => pg.evaluate(async () => (await import('./lib/xr/xrask.js')).xrActive());
+  const xrOn = () => pg.evaluate(async () => (await import('./lib/xr/xr-ask.js')).xrActive());
   // ---- the page's side: one helper object per page load (a reload starts it over) ----
   // __px.pull aims a laser at a DOM point inside quad `id` and pulls the trigger: the real pick → mousedown/up/click path.
   // __r holds what page-side promises settled to ('unsettled' until then), so the probe waits on them from here.
   const install = () => pg.evaluate(async () => {
-    const dq = await import('./lib/xr/domquad.js'); const THREE = await import('three');
-    const ask = await import('./lib/xr/xrask.js');
+    const dq = await import('./lib/xr/dom-quad.js'); const THREE = await import('three');
+    const ask = await import('./lib/xr/xr-ask.js');
     // a hand ray aimed at DOM point `pt` (client coords of the offscreen frame) on quad `id`
     const ray = (id, pt) => {
       const mesh = dq.domQuadMesh(id), dom = dq.domQuadTexture(id).dom, fr = dom.getBoundingClientRect();
@@ -73,7 +73,7 @@ export async function askKit({ page: openPage = null } = {}) {
     if (await pg.evaluate(() => !!globalThis.__px?.ask?.xrAskState())) await outVR();
     await pg.evaluate(() => { localStorage.removeItem('eido.audio.prefs'); dispatchEvent(new StorageEvent('storage', { key: 'eido.audio.prefs', newValue: null })); return true; });
   };
-  const startConsent = () => pg.evaluate(async () => globalThis.__px.track('cr', (await import('./lib/audio/voiceconsent.js')).ensureSttConsent()));
+  const startConsent = () => pg.evaluate(async () => globalThis.__px.track('cr', (await import('./lib/audio/voice-consent.js')).ensureSttConsent()));
   // the XR framebuffer at its smallest: no row reads a pixel
   await pg.goto(`${world.origin}/?world=staging&name=askprobe&key=${world.key}&xr=1&xrres=0.2`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await visorShown(pg);

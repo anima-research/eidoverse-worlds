@@ -6,9 +6,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as TSL from "../../client/node_modules/three/build/three.tsl.js";
 import * as THREE from "../../client/node_modules/three/build/three.webgpu.js";
-import { compileShader, SHADER_FUNCTIONS, SHADER_INPUTS, SHADER_OUTPUTS } from "../../shared/shaderlang.js";
+import { compileShader, SHADER_FUNCTIONS, SHADER_INPUTS, SHADER_OUTPUTS } from "../../shared/shader-lang.js";
 import { emitShader, shaderFunctions, shaderInputs } from "../../client/lib/render/shader-emit.js";
-import { decideBackend } from "../../client/lib/render/backend_choice.js";
+import { decideBackend } from "../../client/lib/render/backend-choice.js";
 import { suite } from "../gate/suite.ts";
 
 const { check, done } = suite("render-boot");
@@ -120,7 +120,7 @@ const { check, done } = suite("render-boot");
   check("index.html returns for lite before it preloads a single engine module", ret > 0 && pre > ret, `return at ${ret}, preload at ${pre}`);
 }
 
-// ---- 3. backend-choice (client/lib/render/backend_choice.js) ----
+// ---- 3. backend-choice (client/lib/render/backend-choice.js) ----
 console.log("\nBACKEND CHOICE");
 {
   const d = (q, o = {}) => decideBackend({ params: new URLSearchParams(q), backendPref: null, headsetSeen: false, webgpuXR: false, ...o });

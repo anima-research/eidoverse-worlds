@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { foundWorlds, freePort } from "../../test/harness/harness.ts";
-import { idAliases } from "../../test/harness/idalias.ts";
+import { idAliases } from "../../test/harness/id-alias.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { PERSON_ID } from "../../shared/protocol/ids.js";
 const IDS = idAliases();

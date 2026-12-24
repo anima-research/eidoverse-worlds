@@ -9,7 +9,7 @@ import { mock } from "bun:test";
 import { suite } from "../gate/suite.ts";
 const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 const { bus } = await import(lib("base.js"));
-const { repaintSlots, followMicIndicator, liveGlyph } = await import(lib("xr/xrringpaint.js"));
+const { repaintSlots, followMicIndicator, liveGlyph } = await import(lib("xr/xr-ring-paint.js"));
 const { check, done } = suite("xr-ring-repaint");
 
 let drawn = [], disposed = [];
@@ -55,7 +55,7 @@ off();
 { const made = [];
   const realImage = globalThis.Image;
   globalThis.Image = class { constructor() { made.push(this); } set src(v) { this.asked = v; } };
-  const { svgImage } = await import(lib("xr/svgimage.js"));
+  const { svgImage } = await import(lib("xr/svg-image.js"));
   const draws = [];
   const A = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>', B = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1"/></svg>';
   const first = svgImage(A, (img) => draws.push(['first', img]));
@@ -103,9 +103,9 @@ off();
   mock.module(lib("core.js"), () => ({ THREE: { CanvasTexture: class {}, SRGBColorSpace: 'srgb', PlaneGeometry: class {},
     MeshBasicMaterial: class { constructor(o) { Object.assign(this, o); } }, Mesh: class extends Obj { constructor(geo, m) { super(); this.material = m; } } },
     camera: new Obj(), renderer: {} }));
-  mock.module(lib("xr/quadcolour.js"), () => ({ quadMaterial() {} }));
-  mock.module(lib("audio/mictoggle.js"), () => ({ micIndicator: () => ind }));
-  await import(lib("xr/xrmicicon.js"));
+  mock.module(lib("xr/quad-colour.js"), () => ({ quadMaterial() {} }));
+  mock.module(lib("audio/mic-toggle.js"), () => ({ micIndicator: () => ind }));
+  await import(lib("xr/xr-mic-icon.js"));
   const uri = (svg) => 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   const n0 = made.length;
   bus.emit('xr:state', true);   // in VR, mic on and quiet: the plain glyph, for the first time

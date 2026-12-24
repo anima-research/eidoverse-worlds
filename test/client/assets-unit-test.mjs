@@ -14,20 +14,20 @@ const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, 
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
 } });
 
 let fetchHandler = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = (...a) => fetchHandler(...a);
 
-const { works } = await import('../stubs/loadwork-stub.mjs');
-const { armBodyGate, bodyGateArmed, releaseBodyGate, bodyGateOpen, awaitBodyGate } = await import('../../client/lib/render/bodygate.js');
+const { works } = await import('../stubs/load-work-stub.mjs');
+const { armBodyGate, bodyGateArmed, releaseBodyGate, bodyGateOpen, awaitBodyGate } = await import('../../client/lib/render/body-gate.js');
 const { fetchBytes, makeLoader, loadGLB, loadVRM } = await import('../../client/lib/assets.js');
 const { Avatar } = await import('../../client/lib/avatar/avatar.js');
 const { deriveLandmarks } = await import('../../client/lib/avatar/landmarks.js');
 const { resolveWingFold } = await import('../../client/lib/avatar/wings.js');
-const { WINGS_FOLDED } = await import('../../shared/wingpresence.js');
-const { parseGlb } = await import('../../server/glbparse.ts');
+const { WINGS_FOLDED } = await import('../../shared/wing-presence.js');
+const { parseGlb } = await import('../../server/glb-parse.ts');
 
 const S = suite('assets-unit');
 const check = (name, ok, note) => S.check(name, ok, note);

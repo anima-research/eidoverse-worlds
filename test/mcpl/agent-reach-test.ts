@@ -4,15 +4,15 @@
  *
  * Run: bun test/mcpl/agent-reach-test.ts
  *
- * The wire grammar itself is test/shared/reachwire-test.ts; the geometry is
- * test/client/reachlive-test.ts. What THIS suite owns is the seam between them:
+ * The wire grammar itself is test/shared/reach-wire-test.ts; the geometry is
+ * test/client/reach-live-test.ts. What THIS suite owns is the seam between them:
  * a blind body resolving a descriptor from streamed presence, solving its
  * own arm, attesting `reached`, and hearing about other people's hands.
  */
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { ReachBody } from "../../mcpl/physics.ts";
-import { normalizeReachBag } from "../../shared/reachwire.js";
+import { normalizeReachBag } from "../../shared/reach-wire.js";
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: string) => {

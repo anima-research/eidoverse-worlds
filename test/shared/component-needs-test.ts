@@ -1,7 +1,7 @@
 // component-needs-test — Add Component with needs, and Remove with dependants:
-// shared/editschema.js addOps / removeOps / editOps
+// shared/edit-schema.js addOps / removeOps / editOps
 // and the Add Component list, through the real door (a scratch world,
-// test/harness/scratchworld.ts).
+// test/harness/scratch-world.ts).
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/component-needs-test.ts
 //
@@ -13,9 +13,9 @@
 // the protocol port (2026-10-06): ops are door requests; "folded" means "sent to the door and read back". v1's
 // server pendulumImpulse is replaced by the door's own `use {action: 'push'}`. Light-verb lights are gone.
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
-import { inspectSchema, editOps, addOps, removeOps, needMet } from '../../shared/editschema.js';
+import { inspectSchema, editOps, addOps, removeOps, needMet } from '../../shared/edit-schema.js';
 import { RECORDS, addable, componentsOf } from '../../shared/components.js';
-import { scratchWorld, flat } from '../harness/scratchworld.ts';
+import { scratchWorld, flat } from '../harness/scratch-world.ts';
 import { suite } from "../gate/suite.ts";
 
 const S = suite("component-needs");

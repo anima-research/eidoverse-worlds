@@ -15,21 +15,21 @@ import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-1
 import fs from "node:fs";
 import { scratch, labAt, controlNote } from "../gate/common.ts";
 import * as doorNow from "../../shared/protocol/authority.js";
-import * as simNow from "../../shared/protocol/simlayer.js";
-import { MODELS as LABM } from "../harness/labmodels.js";
-import { openWorld as openNow } from "../harness/filehost.ts";
+import * as simNow from "../../shared/protocol/sim-layer.js";
+import { MODELS as LABM } from "../harness/lab-models.js";
+import { openWorld as openNow } from "../harness/file-host.ts";
 import { fold as foldNow, readLog as readNow } from "../../shared/protocol/fold.js";
 import { labClock } from "../gate/clock.ts";
 
 const root = scratch("gaps");
 const BASE = "c9b4a67";
-const B = labAt(BASE, ["door.js", "fold.js", "simlayer.js", "catalogue.js", "toolspec.js", "legacy"], "gaps");
+const B = labAt(BASE, ["door.js", "fold.js", "sim-layer.js", "catalogue.js", "toolspec.js", "legacy"], "gaps");
 const doors = { baseline: B ? { ...(await import(B + "authority.js")), root: B } : null, now: { ...doorNow, openWorld: openNow, root, sim: simNow } };
 const nowFold = (buf) => foldNow(readNow(buf));
 // a real WorldLog for G3h (delivery, not the authority's array): its config reads WORLDS_DIR at import, so it is pointed at
 // scratch first, and checked (nothing above may have loaded server/config.ts with the checkout's own worlds/)
 const WL_DIR = `${root}wl`; fs.mkdirSync(WL_DIR, { recursive: true }); process.env.WORLDS_DIR = WL_DIR; process.env.OPT_DIR ??= `${root}opt`; process.env.SKIP_OPT_SWEEP = "1";
-const WL = await import("../../server/worldlog.ts"); const { WORLDS_DIR: WL_SEEN } = await import("../../server/config.ts");
+const WL = await import("../../server/world-log.ts"); const { WORLDS_DIR: WL_SEEN } = await import("../../server/config.ts");
 if (WL_SEEN !== (await import("node:path")).resolve(WL_DIR)) throw new Error(`gaps G3h: server/config.ts was loaded before WORLDS_DIR pointed at scratch (${WL_SEEN})`);
 let g3hRuns = 0;
 const clock = labClock();
@@ -299,9 +299,9 @@ const cases = [
       return { r: show(r), code: code(r), landed, written: E().length - before, kib: Math.round(bytes / 1024), each: Math.round(bytes / 1024 / Math.max(1, landed)) }; },
     nowGood: (o) => o.code === "rate" && o.written === 0 && o.landed > 0 && o.kib <= 2048 && o.kib + o.each > 2048 },
   // H1 (holes review 10-15): the authority keeps at most 200 in an inbox, and a browser never drains its own, so delivery
-  // must not go by the array's length. This row reads DELIVERY: a real WorldLog (server/worldlog.ts) with a toActor sink
+  // must not go by the array's length. This row reads DELIVERY: a real WorldLog (server/world-log.ts) with a toActor sink
   // that never calls `inbox`. Mutation (must go red): forward by msgs.length in forwardInbox, or drop the `n` stamp in
-  // inboxPush (shared/protocol/authority/bodyconsent.js).
+  // inboxPush (shared/protocol/authority/body-consent.js).
   { id: "G3h", guard: true, what: "300 allowed body acts: at most 200 kept in the target's inbox, and all 300 reach their socket (a browser never drains it)", run() {
       const name = `g3h-${++g3hRuns}`; const { owner } = WL.foundWorld(`${WL_DIR}/${name}`, name, "olive");
       const log = new WL.WorldLog(name); const got = [];

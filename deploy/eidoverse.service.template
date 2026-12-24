@@ -53,7 +53,7 @@ SystemCallFilter=~@privileged @resources
 SystemCallErrorNumber=EPERM
 # netlink: the interfaces WebRTC offers
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-# also the cap of the server's children, which ask to be killed first (server/disposable.ts)
+# also the cap of the server's children, which ask to be killed first (server/oom-killable.ts)
 MemoryMax=80%
 OOMPolicy=continue
 TasksMax=1024

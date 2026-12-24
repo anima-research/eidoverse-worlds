@@ -65,7 +65,7 @@ try {
   const shots = await page.evaluate(async () => {
     const { captureFrame } = await import("/lib/render/capture.js");
     const { renderWorld } = await import("/lib/render/render.js");
-    const { setSystemEnabled, frameDebug } = await import("/lib/render/frameloop.js");
+    const { setSystemEnabled, frameDebug } = await import("/lib/render/frame-loop.js");
     for (const system of frameDebug()) setSystemEnabled(system.name, false);
     const settle = async () => { for (let i = 0; i < 600 && (EW.warm().pending || EW.warm().running); i++) await new Promise((r) => setTimeout(r, 50)); };
     const g = globalThis.__syncGate, deferred0 = g?.deferred ?? 0, linked0 = g?.oneShotLinked ?? 0;

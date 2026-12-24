@@ -23,7 +23,7 @@ const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
   name: 'posture-tiles-stubs',
   setup(b) {
-    for (const m of ['core', 'base', 'terrain', 'colliders', '(ui/)?chat', '(ui/)?ui', 'arrivalhold']) {
+    for (const m of ['core', 'base', 'terrain', 'colliders', '(ui/)?chat', '(ui/)?ui', 'arrival-hold']) {
       stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: here('../stubs/posture-tiles-stub.mjs') }));
     }
   },
@@ -154,7 +154,7 @@ world.inside = (x: number, _y: number, z: number) => Math.hypot(x - 3, z - 3) < 
 world.inside = null;
 
 console.log('\nswimming in a water volume is swimming, to /unstuck too (offGround)');
-{ const st = await import('../../client/lib/state.js'); const wv = await import('../../client/lib/realize/watervolumes.js'); wv.setWaterObjects(() => new Map());
+{ const st = await import('../../client/lib/state.js'); const wv = await import('../../client/lib/realize/water-volumes.js'); wv.setWaterObjects(() => new Map());
   const pool = (on: boolean) => { st.applyView({ ...(st.state.st ?? {}), entities: on ? { pool: { pos: [0, 5, 0], q: [0, 0, 0, 1], scale: 1, zone: { shape: 'box', size: [40, 10, 40] }, water: {} } } : {} });
     try { wv.updateWater(); } catch {} };   // its surface mesh needs a renderer and throws here; the volumes the swim query reads are set before it
   reset(); pool(true); myState.pos.set(0, 5, 0);

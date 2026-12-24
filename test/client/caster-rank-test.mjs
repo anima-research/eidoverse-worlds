@@ -1,4 +1,4 @@
-// WHAT THE CASTER BUDGET SPENDS ITSELF ON (client/lib/render/lightrig.js casterPass).
+// WHAT THE CASTER BUDGET SPENDS ITSELF ON (client/lib/render/light-rig.js casterPass).
 //
 // The budget lets K things cast. It ranked by distance from the camera alone, so in the lab's furnished night room
 // (2026-11-23, budget 48, ~110 things) fifteen 3 cm fairy-light beads, a candle flame and a dozen glowing lamp bodies
@@ -28,11 +28,11 @@ const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, 
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?warmqueue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
+  stubResolve(build, /^(\.\.?\/)+(render\/)?warm-queue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
 } });
 const { THREE, camera } = await import('../stubs/core-stub.mjs');
 localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { 'shadows.casters': 48 } }));   // a viewer's stored ceiling, read at boot
-const rig = await import('../../client/lib/render/lightrig.js');
+const rig = await import('../../client/lib/render/light-rig.js');
 const { updateRig, registerCaster, releaseCaster, setCasterBudget, rigDebug } = rig;
 const { settings } = await import('../../client/lib/settings.js');
 
@@ -272,7 +272,7 @@ console.log('HYSTERESIS — a ratio on the score: inside 1.25× of the edge a ca
 // body re-dirties all six faces every frame), in Godot's shape: Light3D.shadow_caster_mask against each object's render
 // layers (renderer_scene_cull.cpp). Real three here (three/webgpu), a renderer that only records; the point slots' mask
 // is lightrig's own, and a light with no mask (Godot's default: every layer) is the control.
-{ const T3 = await import('three/webgpu'), { makeLampShadows } = await import('../../client/lib/render/lampshadows.js'), { makePlaces } = await import('../../client/lib/render/shadowplaces.js');
+{ const T3 = await import('three/webgpu'), { makeLampShadows } = await import('../../client/lib/render/lamp-shadows.js'), { makePlaces } = await import('../../client/lib/render/shadow-places.js');
   const mk = (n, layers) => { const m = new T3.Mesh(); m.name = n; m.castShadow = true; if (layers != null) m.userData.renderLayers = layers; return m; }, things = [mk('prop'), mk('body', 2)];
   let fn = null, faces = 0; const drawn = new Set(), r = { xr: {}, autoClear: true, getRenderTarget: () => null, setRenderTarget() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getMRT: () => null, setMRT() {},
     getRenderObjectFunction: () => fn, setRenderObjectFunction: (f) => { fn = f; }, renderObject: (o) => drawn.add(o.name), render(sc, cam) { if (!fn) return; faces++; for (const o of things) fn(o, sc, cam, null, null, null, null, null, null); } };

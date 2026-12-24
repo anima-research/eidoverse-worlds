@@ -20,7 +20,7 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join, relative, basename } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { ALL_SUITES as SUITES, browserLauncher, bunTestCall, suitePath } from "../gate/suites.ts";   // every OS's gate rows
-import { killSuiteAsync, killSuiteAtExit } from "../gate/procgroup.ts";
+import { killSuiteAsync, killSuiteAtExit } from "../gate/proc-group.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const args = process.argv.slice(2);

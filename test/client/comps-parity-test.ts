@@ -14,10 +14,10 @@
 // Hygiene (memory reference_browser_probe_hygiene.md): wait on conditions, every gate prints its stage, teardown in finally.
 import { scratchBench, mkCheck } from '../harness/harness.ts';
 import { tryUntil } from '../gate/wait.ts';
-import { pagedEval } from '../harness/idalias.ts';
+import { pagedEval } from '../harness/id-alias.ts';
 
 const { cdp, evalJson: evalRaw, boot, pageErrors, cleanup, die, BASE } = await scratchBench('comps-parity', { worlds: ['parity'], owner: 'editbot', serverEnv: { TRUST_NAMES: '1', ACT_RATE: '1000' } });
-// R 10-17: the page names its crate with a placeholder (test/harness/idalias.ts pageIds); 'crate' in page code is its id
+// R 10-17: the page names its crate with a placeholder (test/harness/id-alias.ts pageIds); 'crate' in page code is its id
 const evalJson = pagedEval(evalRaw, ['crate']);
 const { check, tally } = mkCheck();
 let gpuNote = '';   // gpu-noise.ts: on the last line, the only one a passing suite shows in the gate log
@@ -39,7 +39,7 @@ try {
   const made = await evalJson(`import('/lib/net.js').then((m) => m.sendRequest('create', { id: 'crate', components: { transform: { pos: [1, 0, 2], q: [0, 0, 0, 1], scale: [1, 1, 1] }, label: 'crate' } }))`);
   check('the owner makes a crate (an Empty: no asset to download)', made?.ok === true, JSON.stringify(made?.refused));
   check('…it is realized', await becomes(`import('/lib/world.js').then((m) => !!m.entities.get('crate'))`));
-  await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelect('crate')), true`);
+  await evalJson(`import('/lib/scene-graph.js').then((m) => m.sceneSelect('crate')), true`);
   check('…and selected', await becomes(`import('/lib/edit/panels.js').then((m) => m.editPanelsDebug().selected === 'crate')`));
 
   // the probe: at the change event, read both surfaces' label synchronously

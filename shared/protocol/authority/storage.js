@@ -1,7 +1,7 @@
 import { readLog, fold, opsOf, cascadeOf, applyInPlace, cloneState, cowState, applyCow, checkEntry, jcs, sha256, utf8Len, worldIdOf, Malformed, REDACTED, redactedBodies, isE, opsQuiet } from "../fold.js";
 import { sha256Bytes, hexBytes } from "../hash.js";
 import * as R from "../roles.js";
-import { simFold } from "../simlayer.js";
+import { simFold } from "../sim-layer.js";
 import { r3 } from "../round.js";
 import { refuse } from "./refuse.js";
 import { offClock } from "./ctx.js";
@@ -70,7 +70,7 @@ export function worldOf(io) {
     return (cache = { n: entries.length, st: fold(entries) }).st; };
   // §2.4 chain heads as a view over the log (the lab authority doesn't sign them): head(i) = sha256(head(i-1) ‖
   // sha256(JCS(skeleton(i)))), exactly as spec/conformance/chain.py computes them. A version is {seq, head} (§3d M7).
-  // heads[k] is head(hb + k); a host that knows head(at) (server/statecache.ts) seeds hb = at, and heads below it are chained
+  // heads[k] is head(hb + k); a host that knows head(at) (server/state-cache.ts) seeds hb = at, and heads below it are chained
   // from genesis only when one is asked for (low)
   let hb = 0, low = null; const heads = [];
   const lowHeads = () => { if (!low) { low = []; for (let i = 0; i < hb; i++) { const e = entries[i], prev = i === 0 ? "00".repeat(32) : low[i - 1]; low[i] = isE(e) && prev ? chainStep(prev, e) : null; } } return low; };
@@ -171,7 +171,7 @@ export function txnRefusal(o) {
 // already rewritten to its {commitment} stub on disk. Null is UNKNOWN, and each reader says what unknown means for it (never
 // "the default": a purged cause act must not make an owner's chosen build look stamped, or a handler's write the participant's).
 const purgeIx = new WeakMap();
-/** Seed the purge index for a log whose first n lines hold no purge (server/foldviews.ts). */
+/** Seed the purge index for a log whose first n lines hold no purge (server/fold-views.ts). */
 export const seedPurgedSeqs = (w, n) => { purgeIx.set(w.entries, { n, seqs: new Set() }); };
 export function purgedSeqs(w) {
   const E = w.entries; let c = purgeIx.get(E); if (!c) purgeIx.set(E, (c = { n: 0, seqs: new Set() }));

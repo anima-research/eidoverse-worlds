@@ -1,20 +1,20 @@
 import * as THREE from 'three';
-import { REST } from './render/rest.js';
+import { REST } from './render/scene-defaults.js';
 import * as TSL from 'three/tsl';
 import { CONFIG, tee, teeNow, bus } from './base.js';
-import { installGpuLostRecovery } from './render/gpulost.js';
-import { decideBackend } from './render/backend_choice.js';
-import { headsetSeenRecently as _headsetSeenRecently, migrateHeadsetSeen as _migrateHeadsetSeen } from './xr/headset_seen.js';
-import { guardPixelRatioInXR } from './xr/xrpixelratio.js';
-import { gridLine, axisLine, grazeFade } from './render/gridnode.js';
-import { separateXRPass } from './xr/xrpass.js';
-import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
-import { patchShadowNodeForXR } from './xr/xrshadow.js';
-import { installSyncGate, syncGateParams } from './render/syncgate.js';
+import { installGpuLostRecovery } from './render/gpu-lost.js';
+import { decideBackend } from './render/backend-choice.js';
+import { headsetSeenRecently as _headsetSeenRecently, migrateHeadsetSeen as _migrateHeadsetSeen } from './xr/headset-seen.js';
+import { guardPixelRatioInXR } from './xr/xr-pixel-ratio.js';
+import { gridLine, axisLine, grazeFade } from './render/grid-node.js';
+import { separateXRPass } from './xr/xr-pass.js';
+import { tolerateNullXRFramebuffer } from './xr/xr-null-fb.js';
+import { patchShadowNodeForXR } from './xr/xr-shadow.js';
+import { installSyncGate, syncGateParams } from './render/sync-gate.js';
 import { settings, AUTO_TIER } from './settings.js';
 import { classifyDevice, gatherDeviceInputs } from './render/device-class.js';
 import { installOutput } from './render/deband.js';
-import { airFogNode, withFogLayer } from './render/airfog.js';
+import { airFogNode, withFogLayer } from './render/air-fog.js';
 
 export { THREE, TSL };
 

@@ -2,8 +2,8 @@ import { bus } from '../base.js';
 import { entities, findPart, bags } from '../world.js';
 import { prepareMaterial } from '../render/materials.js';
 import { normalizeMaterial } from '../../../shared/material.js';
-import { clientMayFetch } from '../../../shared/mediasrc.js';
-import { allowUntrusted } from '../mediaprefs.js';
+import { clientMayFetch } from '../../../shared/media-src.js';
+import { allowUntrusted } from '../media-prefs.js';
 import { imageTexture } from './pictures.js';
 
 const worn = new Map();

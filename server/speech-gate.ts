@@ -8,11 +8,11 @@
 //   7. speech-state presence updates (event-driven + 250 ms zone debounce; honest notice on private & attenuated rooms)
 
 import type { Client, World } from "./world.ts";
-import { wireEntry } from "./worldlog.ts";
+import { wireEntry } from "./world-log.ts";
 import { opsOf } from "../shared/protocol/fold.js";
 import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
 import { TAPER_START } from "../shared/sound.js";
-import { liveWorldPose } from "../shared/protocol/simlayer.js";
+import { liveWorldPose } from "../shared/protocol/sim-layer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, readChatRolesOf, clampEarmuffs, SPEECH_DEFAULTS } from "../shared/speech.js";
 

@@ -51,7 +51,7 @@ import { pass, mrt, output, texture, vec4, float, renderOutput } from 'three/tsl
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa as smaaNode } from 'three/addons/tsl/display/SMAANode.js';
 import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
-import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
+import { autoExposure, AE_ABSENT, exposureOf } from './auto-exposure.js';
 import { makePrePass } from './prepass.js';
 import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
 import { makeSsil, albedoOutput, SSIL_ABSENT } from './ssil.js';
@@ -60,7 +60,7 @@ import { makeHelperPass } from './helpers.js';
 import { deband } from './deband.js';
 import { adjust, adjustDebug } from './adjust.js';
 import { held, viewerGlow, glowOf, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
-import { eyeGlowPass, dropEyeGlow, eyeGlowDebug } from './eyeglow.js';
+import { eyeGlowPass, dropEyeGlow, eyeGlowDebug } from './vr-glow.js';
 
 export { GLOW_ABSENT, GLOW_LEVELS } from './glow.js';
 const WATCH_FRAMES = 3;   // a new pipeline's first frames run inside a WebGPU error scope

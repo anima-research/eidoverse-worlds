@@ -1,8 +1,8 @@
 // admitParticipant's eight refusal branches (#104 amendment 1's seven, less expiry, plus two), through the decision layer
 // AND the in-process SFU adapter, one table: this proves reusing relaydecision.ts is a real inheritance
-import { admitParticipant } from "../../server/relaydecision.ts";
+import { admitParticipant } from "../../server/relay-decision.ts";
 import { mintSfuCredential, admitSfuLeg, setSfuConsent, setSfuModeratorMute,
-  revokeSfuLeg, sfuDiag, sfuState, registerSfuSender } from "../../server/sfuadapter.ts";
+  revokeSfuLeg, sfuDiag, sfuState, registerSfuSender } from "../../server/sfu-adapter.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 
@@ -193,7 +193,7 @@ check("retirement clears the leg's moderator mute", (sfuDiag(W) as any).moderato
 // ── #130 item 4: ICE IS GENERATION-BOUND, LIKE ANSWERS ─────────────────────
 // A stale predecessor must not trickle candidates into its successor's pc.
 {
-  const { sfuAcceptIce } = await import("../../server/sfuadapter.ts");
+  const { sfuAcceptIce } = await import("../../server/sfu-adapter.ts");
   const W = "ice-gen";
   const s6 = sfuState(W);
   mintSfuCredential(W, "walker", 1, 3);
@@ -215,7 +215,7 @@ check("retirement clears the leg's moderator mute", (sfuDiag(W) as any).moderato
 // degraded is sticky (no silence timer) until a POSITIVE receipt: a completed negotiation calls markVoiceLive
 {
   const { markVoiceDegraded, markVoiceLive, voiceServiceState } =
-    await import("../../server/sfusupervisor.ts");
+    await import("../../server/sfu-supervisor.ts");
   markVoiceDegraded("fault-1");
   markVoiceDegraded("fault-2");                            // repeat, mid-degraded
   check("repeat fault UPDATES the reason (latest fault is what an operator needs)",
@@ -260,7 +260,7 @@ check("retirement clears the leg's moderator mute", (sfuDiag(W) as any).moderato
 
 // ── speechGate overrides the default 20 m radius (stage widening + booth isolation, #67) ─
 {
-  const { setSfuSpeechGate } = await import("../../server/sfuadapter.ts");
+  const { setSfuSpeechGate } = await import("../../server/sfu-adapter.ts");
   const WG = "speech-gate";
   const st = sfuState(WG);
   const inEarshot = (l: string, sp: string) =>

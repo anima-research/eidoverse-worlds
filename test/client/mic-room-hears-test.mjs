@@ -42,7 +42,7 @@ globalThis.MediaStream = FakeStream;
 Object.defineProperty(globalThis.navigator, 'mediaDevices', { value: { getUserMedia: async () => {
   if (gumFails) throw new DOMException('no microphone', 'NotFoundError');
   return new FakeStream([mkTrack('device')]); } }, configurable: true });
-mock.module(lib('audio/audioctx.js'), () => ({
+mock.module(lib('audio/audio-ctx.js'), () => ({
   audioContext: () => ({
     currentTime: 0, sampleRate: 48000, get state() { return ctxOwn.get(this._fn) ?? ctxState; }, destination: node(),
     addEventListener(type, fn) { if (type === 'statechange') { ctxListeners.push(fn); this._fn = fn; } },
@@ -65,8 +65,8 @@ mock.module(lib('net.js'), () => ({ ...Object.fromEntries(NET.filter(n => n !== 
 let sttAv = false;   // speech-to-text available: the mute tooltip's captions clause reads it
 mock.module(lib('audio/stt.js'), () => ({ setSTT() {}, sttAvailable: () => sttAv, sttOn: () => false }));
 mock.module(lib('ui/chat.js'), () => ({ logChat: () => {} }));
-mock.module(lib('audio/audiounlock.js'), () => ({ playWhenAllowed: () => {} }));
-mock.module(lib('audio/ttsrow.js'), () => ({ ttsSection: () => document.createElement('div') }));
+mock.module(lib('audio/audio-unlock.js'), () => ({ playWhenAllowed: () => {} }));
+mock.module(lib('audio/tts-row.js'), () => ({ ttsSection: () => document.createElement('div') }));
 mock.module(lib('player/remotes.js'), () => ({ remotes: new Map() }));
 mock.module(lib('player/controller.js'), () => ({ myState: { pos: { x: 0, y: 0, z: 0 } } }));
 // the in-VR indicator's world: a camera that takes children, a canvas with a 2d context, an Image that records each paint
@@ -81,7 +81,7 @@ mock.module(lib('core.js'), () => ({
     Mesh: class extends Obj { constructor(g, m) { super(); this.material = m; } } },
   camera: new Obj(), renderer: {},
 }));
-mock.module(lib('xr/quadcolour.js'), () => ({ quadMaterial() {} }));
+mock.module(lib('xr/quad-colour.js'), () => ({ quadMaterial() {} }));
 // the indicator's canvas: drawImage records the glyph actually drawn; an Image loads (fires onload) after the code that set
 // its src, never inside it, as a browser's does. A paint asks for its glyph once: by setting a src, or (a glyph loaded
 // before, svgimage.js) by drawing the kept Image at once; xrPaints has one entry per paint either way.
@@ -114,21 +114,21 @@ const STAMP = process.env.MRH_WALL ? () => Date.now() : () => performance.now();
 setInterval(() => { if (playing) heardAt = STAMP(); }, 10);
 
 document.body.innerHTML = '<div id="hud"></div>';
-const vc = await import(lib('audio/voiceconsent.js'));
-const vsrc = await import(lib('audio/voicesource.js'));
+const vc = await import(lib('audio/voice-consent.js'));
+const vsrc = await import(lib('audio/voice-source.js'));
 vsrc.setSynthProvider({ available: () => synthOn, start: () => { const t = mkTrack('synth'); synthTracks.push(t); return t; }, stop() {},
   audibleAt: () => heardAt });
-const ms = await import(lib('audio/micstate.js'));
-const sfu = await import(lib('audio/voicesfu.js'));
-const { initVoiceSfu } = await import(lib('audio/voicesfubridge.js'));
+const ms = await import(lib('audio/mic-state.js'));
+const sfu = await import(lib('audio/voice-sfu.js'));
+const { initVoiceSfu } = await import(lib('audio/voice-sfu-bridge.js'));
 const { bus } = await import(lib('base.js'));
 initVoiceSfu('p');
-const mt = await import(lib('audio/mictoggle.js'));
-const { initAudioPanel } = await import(lib('audio/audiopanel.js'));
+const mt = await import(lib('audio/mic-toggle.js'));
+const { initAudioPanel } = await import(lib('audio/audio-panel.js'));
 initAudioPanel();
 // before the mic has ever been on there is no gate, so the panel can't know yet whether a release will have a tail
 const pttHintBeforeGate = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /^Transmit only while holding V/.test(x)) || '';
-await import(lib('xr/xrmicicon.js'));
+await import(lib('xr/xr-mic-icon.js'));
 bus.emit('xr:state', true);   // in VR: the indicator ticks at the HUD's cadence
 
 let ok = 0, bad = 0;
@@ -456,7 +456,7 @@ t('...and the bar fails toward not gold while it throws (its frame loop reads a 
 delete laneTrack.enabled; laneTrack.enabled = realEnabled;
 t('...and the bar\'s frame loop outlives the throw: gold again once the answer is', !!(await tryUntil('the bar gold again', () => gold() && barGold())), state());
 // the bar's loop across a VR exit: a frame still waiting on the session when it ends
-const { installFrameClock } = await import(lib('xr/xr_frame_clock.js'));
+const { installFrameClock } = await import(lib('xr/xr-frame-clock.js'));
 const ses = { cbs: new Map(), n: 0, ends: [],
   requestAnimationFrame(cb) { this.cbs.set(++this.n, cb); return this.n; }, cancelAnimationFrame(id) { this.cbs.delete(id); },
   addEventListener(type, cb) { if (type === 'end') this.ends.push(cb); },

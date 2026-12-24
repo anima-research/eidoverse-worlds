@@ -18,14 +18,14 @@ GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 const M = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 mock.module(M('net.js'), () => ({ sendTyping: () => {}, requestHistory: () => {} }));
 mock.module(M('ui/chat.js'), () => ({ logChat: () => {} }));
-mock.module(M('audio/audiounlock.js'), () => ({ playWhenAllowed: () => {} }));
+mock.module(M('audio/audio-unlock.js'), () => ({ playWhenAllowed: () => {} }));
 const mkTrack = (label) => ({ kind: 'audio', label, enabled: true, readyState: 'live', stopped: false, stop() { this.stopped = true; } });
 const mkStream = (tr) => ({ track: tr, getTracks: () => [tr], getAudioTracks: () => [tr] });
 const node = () => ({ connect() {}, disconnect() {} });
 const param = () => ({ value: 0, setTargetAtTime(v) { this.value = v; } });
 // every gate graph built: its destination's stream is what the gate hands the transport
 const gated = [];
-mock.module(M('audio/audioctx.js'), () => ({
+mock.module(M('audio/audio-ctx.js'), () => ({
   audioContext: () => ({
     currentTime: 0, sampleRate: 48000, state: 'running', destination: node(),
     createAnalyser: () => ({ ...node(), fftSize: 0, getFloatTimeDomainData() {} }),
@@ -36,7 +36,7 @@ mock.module(M('audio/audioctx.js'), () => ({
   }),
 }));
 const acquisitions = [];
-mock.module(M('audio/voicesource.js'), () => ({
+mock.module(M('audio/voice-source.js'), () => ({
   synthProvider: () => null,
   voiceSource: ({ micWanted = true } = {}) => new Promise((resolve, reject) => acquisitions.push({ micWanted, resolve, reject })),
 }));
@@ -55,8 +55,8 @@ const mkTx = (role, direction, currentDirection) => ({
 });
 globalThis.RTCPeerConnection = FakePC;
 
-const mg = await import('../../client/lib/audio/micgate.js');
-const sfu = await import('../../client/lib/audio/voicesfu.js');
+const mg = await import('../../client/lib/audio/mic-gate.js');
+const sfu = await import('../../client/lib/audio/voice-sfu.js');
 
 let ok = 0, bad = 0;
 const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${n}`); };

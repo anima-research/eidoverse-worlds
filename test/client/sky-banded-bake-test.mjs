@@ -1,5 +1,5 @@
 // gate: lane=browser
-// sky-banded-bake-test — the REAL bandedBakeRender (client/lib/sky/sky_baked.js) on real three and a software GPU, on a
+// sky-banded-bake-test — the REAL bandedBakeRender (client/lib/sky/sky-baked.js) on real three and a software GPU, on a
 // bare page (core.js, base.js, warmqueue.js stubbed): strips are byte-identical to one full-quad draw, one per frame,
 // budgeted, between XR frames, cancelled at teardown. Why: owner 09-23, an 89 s one-draw boot bake lost the context.
 // One sky across strips: sky-domes-test's refresh block.
@@ -16,15 +16,15 @@ export const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), 
   '/lib/base.js': `export const tee = () => {}, teeNow = tee, report = () => {};
 export const bus = { on: () => () => {}, emit() {} };
 export const CONFIG = { params: new URLSearchParams('') };`,
-  '/lib/render/warmqueue.js': `export const P_AMBIENT = 0; export const warm = async (_n, fn) => fn();`,
+  '/lib/render/warm-queue.js': `export const P_AMBIENT = 0; export const warm = async (_n, fn) => fn();`,
 };
 
 const PAGE = `<!doctype html><html><body>${RAW3_IMPORTMAP}
 <script type="module">
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
-import { bandedBakeRender, bandCuts } from './lib/sky/sky_baked.js';
-import * as fb from './lib/render/framebudget.js';
+import { bandedBakeRender, bandCuts } from './lib/sky/sky-baked.js';
+import * as fb from './lib/render/frame-budget.js';
 const WEBGPU = new URLSearchParams(location.search).get('backend') === 'webgpu';
 async function run() {
   const renderer = new THREE.WebGPURenderer({ canvas: document.createElement('canvas'), forceWebGL: !WEBGPU, antialias: false });

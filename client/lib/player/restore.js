@@ -1,8 +1,8 @@
 // restore — a rejoin's remembered sample put back on my body: net.js wireNet's onRestore, wired by main.js. Pure over
 // its deps, so test/client/named-pose-test.ts runs this function rather than a copy lifted out of main.js.
-import { foldedIn } from '../../../shared/wingpresence.js';
-import { readBodyMode } from '../../../shared/bodymode.js';
-import { standingYFromLyingRoot } from '../../../shared/presencewire.js';
+import { foldedIn } from '../../../shared/wing-presence.js';
+import { readBodyMode } from '../../../shared/body-mode.js';
+import { standingYFromLyingRoot } from '../../../shared/presence-wire.js';
 
 /** @param deps {{ myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }} */
 export function restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }) {
@@ -19,7 +19,7 @@ export function restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, ho
   // A record from before the server's sanitizer still says ragdoll: its root
   // lies below the floor the body lay on, so it wakes on that floor if the
   // record carries it, else at its root raised by how far a root lies below
-  // its floor at its scale (shared/presencewire.js), not at height 0.
+  // its floor at its scale (shared/presence-wire.js), not at height 0.
   // Current records arrive standing (server.ts settledPose).
   if (r.clip === 'ragdoll') { myState.pos.y = standingYFromLyingRoot(fin(r.p[1]), { floor: r.floor, scale: r.scale }); return; }
   if (r.pose) myState.pose = r.pose;
