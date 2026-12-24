@@ -204,8 +204,10 @@ if (FULL) {
 // ── 4. a CONTROLLED busy failure: exactly one retry, then give up ─────────────
 await ev(() => { window.__probe.failNext = 1; window.__probe.requests = 0; window.__probe.grants = 0; });
 await clickVisor();
-// WAIT FOR THE CONDITION, NOT THE CLOCK: the 1.5 s retry timer runs late under a SwiftShader render storm
-await pg.waitForFunction(() => window.__probe.grants >= 1 || window.__probe.requests >= 3, null, { timeout: 15000 }).catch(() => {});
+// WAIT FOR THE CONDITION, NOT THE CLOCK: back on the desktop a slow host gives a page task every 1.5 to 3 s, so the first request came
+// 12 s after the click and the 1.5 s retry later still. The bound only ends a run where no retry comes
+const RETRY_BOUND = 90_000;
+await pg.waitForFunction(() => window.__probe.grants >= 1 || window.__probe.requests >= 3, null, { timeout: RETRY_BOUND }).catch(() => {});
 const afterBusy = await ev(() => ({ requests: window.__probe.requests, grants: window.__probe.grants }));
 check('a busy failure is retried EXACTLY once by the shipping path — handleEntryFailure ran',
   afterBusy.requests === 2 && afterBusy.grants === 1,
@@ -222,7 +224,7 @@ await ev(() => { window.__probe.failNext = 2; window.__probe.requests = 0; windo
 await clickVisor();
 // the give-up toast is the page's own verdict (latched as added); then one retry window on the PAGE's clock, a late retry's timer first
 const gaveUp = await pg.waitForFunction(() => window.__probe.requests >= 2 && window.__probe.toasts.some((t) => /\bwarn\b.*still held by another tab/.test(t)),
-  null, { timeout: 15000 }).then(() => true, () => false);
+  null, { timeout: RETRY_BOUND }).then(() => true, () => false);
 const third = gaveUp && await ev(() => new Promise((r) => setTimeout(() => setTimeout(() => r(window.__probe.requests >= 3), 300), 2500)));
 const afterGiveUp = await ev(() => ({ requests: window.__probe.requests, grants: window.__probe.grants }));
 check('a SECOND busy failure gives up rather than retrying forever',
